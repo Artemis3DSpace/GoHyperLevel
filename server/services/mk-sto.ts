@@ -100,14 +100,14 @@ export function sendAt(at: Date, hour: number, tz: string, contactId: string, wi
 }
 
 /** Reads the people's events of a sub-account in buckets (one query), optionally only for some contacts. */
-export function loadBuckets(app: App, locationId: string, opts: { contactIds?: Set<string>; days?: number } = {}): Map<string, Bucket[]> {
+export async function loadBuckets(app: App, locationId: string, opts: { contactIds?: Set<string>; days?: number } = {}): Promise<Map<string, Bucket[]>> {
   const since = new Date(Date.now() - (opts.days ?? HISTORY_DAYS) * 864e5).toISOString();
-  const rows = app.db.all<{ contact_id: string; ym: string; h: number; w: number }>(
+  const rows = (await app.db.all<{ contact_id: string; ym: string; h: number; w: number }>(
     `SELECT contact_id, strftime('%Y-%m', at) ym, CAST(strftime('%H', at) AS INTEGER) h, SUM(CASE kind WHEN 'click' THEN 2 ELSE 1 END) w
      FROM email_events WHERE location_id = ? AND classification = 'human' AND contact_id IS NOT NULL AND at >= ? GROUP BY contact_id, ym, h`,
     locationId,
     since,
-  );
+  ));
   const out = new Map<string, Bucket[]>();
   for (const r of rows) {
     if (opts.contactIds && !opts.contactIds.has(r.contact_id)) continue;
@@ -128,10 +128,10 @@ export interface StoPlan {
 }
 
 /** The send time for each contact of a campaign. */
-export function planCampaign(app: App, locationId: string, contactIds: string[], opts: { at?: Date; tz?: string; windowHours?: number; defaultHour?: number } = {}): StoPlan {
-  const tz = opts.tz ?? app.location(locationId)?.timezone ?? 'Europe/Berlin';
+export async function planCampaign(app: App, locationId: string, contactIds: string[], opts: { at?: Date; tz?: string; windowHours?: number; defaultHour?: number } = {}): Promise<StoPlan> {
+  const tz = opts.tz ?? (await app.location(locationId))?.timezone ?? 'Europe/Berlin';
   const at = opts.at ?? new Date();
-  const buckets = loadBuckets(app, locationId);
+  const buckets = (await loadBuckets(app, locationId));
   const hours = planHours(buckets, tz, opts.defaultHour);
   const out = new Map<string, Date>();
   let own = 0;
@@ -145,9 +145,9 @@ export function planCampaign(app: App, locationId: string, contactIds: string[],
 }
 
 /** A contact's best hour with its source, for the contact view and the API. */
-export function hourOfContact(app: App, locationId: string, contactId: string, opts: { defaultHour?: number } = {}): { hour: number; source: 'contact' | 'account' | 'default' } {
-  const tz = app.location(locationId)?.timezone ?? 'Europe/Berlin';
-  const hours = planHours(loadBuckets(app, locationId), tz, opts.defaultHour);
+export async function hourOfContact(app: App, locationId: string, contactId: string, opts: { defaultHour?: number } = {}): Promise<{ hour: number; source: 'contact' | 'account' | 'default' }> {
+  const tz = (await app.location(locationId))?.timezone ?? 'Europe/Berlin';
+  const hours = planHours((await loadBuckets(app, locationId)), tz, opts.defaultHour);
   const mine = hours.own.get(contactId);
   return mine !== undefined ? { hour: mine, source: 'contact' } : { hour: hours.fallback, source: hours.fallback_from };
 }

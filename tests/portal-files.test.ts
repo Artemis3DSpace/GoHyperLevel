@@ -11,9 +11,9 @@ let mia = '';
 let ole = '';
 let key = '';
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
-const cookieFor = (contactId: string) => {
+const cookieFor = async (contactId: string) => {
   const raw = token(32);
-  t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(raw), loc, contactId, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
+  await t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(raw), loc, contactId, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
   return `pm_${loc}=${raw}`;
 };
 const get = async (path: string, cookie = '') => {
@@ -22,7 +22,7 @@ const get = async (path: string, cookie = '') => {
 };
 const page = async (path: string, cookie: string) => (await get(path, cookie)).body.toString('utf8');
 const addDoc = async (contact: string, name: string, data: Buffer, extra: Record<string, unknown> = {}) => (await t.api.post(`/api/contacts/${contact}/documents`, { name, data: data.toString('base64'), ...extra })).data;
-const share = (contact: string, doc: string, shared = true) => t.api.put(`/api/contacts/${contact}/documents/${doc}/portal`, { shared });
+const share = async (contact: string, doc: string, shared = true) => (await t.api.put(`/api/contacts/${contact}/documents/${doc}/portal`, { shared }));
 /** Posts the portal's upload form as a browser would (multipart). */
 const upload = async (cookie: string, filename: string, data: Buffer, csrf?: string) => {
   const html = await page(`/portal/${loc}/documents`, cookie);
@@ -69,8 +69,8 @@ describe('sharing a contact document in the portal', () => {
     expect(r.data.portal_url).toContain(`/portal/${loc}/documents`);
     await share(ole, other.id);
 
-    const miaCookie = cookieFor(mia);
-    const oleCookie = cookieFor(ole);
+    const miaCookie = (await cookieFor(mia));
+    const oleCookie = (await cookieFor(ole));
     const html = await page(`/portal/${loc}/documents`, miaCookie);
     expect(html).toContain('Meine Dateien');
     expect(html).toContain('Angebot &lt;Mia&gt;.pdf');
@@ -88,9 +88,9 @@ describe('sharing a contact document in the portal', () => {
     expect(dl.body.equals(PDF)).toBe(true);
     const after = (await t.api.get(`/api/contacts/${mia}/portal-files`)).data.files[0];
     expect(after.downloads).toBe(1);
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM activities WHERE contact_id = ? AND type = 'portal.file_downloaded'`, mia).n).toBe(1);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM activities WHERE contact_id = ? AND type = 'portal.file_downloaded'`, mia)).n).toBe(1);
     await get(`/portal/${loc}/documents/${offer.id}`, miaCookie);
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM activities WHERE contact_id = ? AND type = 'portal.file_downloaded'`, mia).n).toBe(1);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM activities WHERE contact_id = ? AND type = 'portal.file_downloaded'`, mia)).n).toBe(1);
 
     // IDOR: Ole cannot fetch Mia's file by id, nor anybody without a session.
     expect((await get(`/portal/${loc}/documents/${offer.id}`, oleCookie)).status).toBe(404);
@@ -114,22 +114,22 @@ describe('sharing a contact document in the portal', () => {
     const open = await addDoc(mia, 'spaeter-privat.pdf', PDF);
     await share(mia, open.id);
     await t.api.patch(`/api/contacts/${mia}/documents/${open.id}`, { private: true });
-    expect((await get(`/portal/${loc}/documents/${open.id}`, cookieFor(mia))).status).toBe(404);
+    expect((await get(`/portal/${loc}/documents/${open.id}`, (await cookieFor(mia)))).status).toBe(404);
   });
 
-  it('lets a contact with shared files log in to the portal', () => {
+  it('lets a contact with shared files log in to the portal', async () => {
     const checks = t.app.services.portalMemberCheck as ((l: string, c: string) => boolean)[];
     expect(checks.some((fn) => fn(loc, mia))).toBe(true);
-    const nobody = t.app.db.get<any>(`SELECT id FROM contacts WHERE location_id = ? AND id NOT IN (?, ?)`, loc, mia, ole);
+    const nobody = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE location_id = ? AND id NOT IN (?, ?)`, loc, mia, ole));
     if (nobody) expect(checks.some((fn) => fn(loc, nobody.id))).toBe(false);
   });
 });
 
 describe('customer uploads', () => {
   it('are off by default', async () => {
-    const r = await upload(cookieFor(ole), 'scan.pdf', PDF);
+    const r = await upload((await cookieFor(ole)), 'scan.pdf', PDF);
     expect(r.location).toContain('error=off');
-    expect(await page(`/portal/${loc}/documents`, cookieFor(ole))).not.toContain('enctype="multipart/form-data"');
+    expect(await page(`/portal/${loc}/documents`, (await cookieFor(ole)))).not.toContain('enctype="multipart/form-data"');
   });
 
   it('land on the contact with an activity, an event and a notification', async () => {
@@ -139,7 +139,7 @@ describe('customer uploads', () => {
     const events: any[] = [];
     t.app.events.on('portal.file_uploaded', (e: any) => void events.push(e));
 
-    const cookie = cookieFor(ole);
+    const cookie = (await cookieFor(ole));
     expect(await page(`/portal/${loc}/documents`, cookie)).toContain('enctype="multipart/form-data"');
     const r = await upload(cookie, 'Lohnzettel.pdf', PDF);
     expect(r.status).toBe(303);
@@ -149,18 +149,18 @@ describe('customer uploads', () => {
     expect(doc).toMatchObject({ mime: 'application/pdf', size: PDF.length, private: false });
     const pf = (await t.api.get(`/api/contacts/${ole}/portal-files`)).data.files.find((f: any) => f.doc_id === doc.id);
     expect(pf.source).toBe('customer');
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM activities WHERE contact_id = ? AND type = 'portal.file_uploaded'`, ole).n).toBe(1);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM activities WHERE contact_id = ? AND type = 'portal.file_uploaded'`, ole)).n).toBe(1);
     expect(events.some((e) => e.data?.documentId === doc.id || e.documentId === doc.id)).toBe(true);
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM pm_notifications WHERE ref = ?`, `portal-file:${doc.id}`).n).toBe(1);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM pm_notifications WHERE ref = ?`, `portal-file:${doc.id}`)).n).toBe(1);
     // The customer sees their own upload, Mia does not.
     expect(await page(`/portal/${loc}/documents`, cookie)).toContain('Von dir gesendet');
-    expect((await get(`/portal/${loc}/documents/${doc.id}`, cookieFor(mia))).status).toBe(404);
+    expect((await get(`/portal/${loc}/documents/${doc.id}`, (await cookieFor(mia)))).status).toBe(404);
   });
 
   it('refuses HTML, SVG, disguised content, wrong tokens, oversize files and a full quota', async () => {
-    const cookie = cookieFor(ole);
-    const count = () => t.app.db.get<any>(`SELECT COUNT(*) AS n FROM contact_documents WHERE contact_id = ?`, ole).n;
-    const before = count();
+    const cookie = (await cookieFor(ole));
+    const count = async () => (await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM contact_documents WHERE contact_id = ?`, ole)).n;
+    const before = (await count());
     expect((await upload(cookie, 'seite.html', Buffer.from('<html><script>alert(1)</script></html>'))).location).toContain('error=type');
     expect((await upload(cookie, 'bild.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'))).location).toContain('error=type');
     expect((await upload(cookie, 'notiz.txt', Buffer.from('<script>alert(1)</script>'))).location).toContain('error=content');
@@ -173,7 +173,7 @@ describe('customer uploads', () => {
     expect((await upload(cookie, 'teil1.pdf', part)).location).toContain('ok=1');
     expect((await upload(cookie, 'teil2.pdf', part)).location).toContain('ok=1');
     expect((await upload(cookie, 'teil3.pdf', part)).location).toContain('error=quota');
-    expect(count()).toBe(before + 2);
+    expect((await count())).toBe(before + 2);
     // A text file with plain text is fine – and it comes back as a download, never inline.
     await t.api.put('/api/portal-files/settings', { quota_mb: 10 });
     expect((await upload(cookie, 'notiz.txt', Buffer.from('Hallo, anbei die Nummer.'))).location).toContain('ok=1');

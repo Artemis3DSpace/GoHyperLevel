@@ -1,5 +1,7 @@
+import { asyncMap } from '../server/core/async.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pinClock, startTestApp, unpinClock } from './helpers.js';
+import { tableColumns } from './security-fixtures.js';
 import { seedDemo } from '../server/services/demo-seed.js';
 import { adoptStragglers } from '../server/services/invoice-flow.js';
 import { installOutboundGuard, uninstallOutboundGuard } from '../server/services/outbound-guard.js';
@@ -22,11 +24,12 @@ afterAll(() => {
   uninstallOutboundGuard();
 });
 
-const counts = (t: T) =>
+const counts = async (t: T) =>
   Object.fromEntries(
-    t.app.db
-      .all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%fts%'`)
-      .map(({ name }) => [name, Number(t.app.db.get(`SELECT COUNT(*) n FROM "${name}"`)?.n ?? 0)]),
+    await asyncMap(
+      [...(await tableColumns(t.app)).keys()].filter((name) => !name.startsWith('_') && !name.includes('fts')),
+      async (name) => [name, Number((await t.app.db.get(`SELECT COUNT(*) AS n FROM "${name}"`))?.n ?? 0)],
+    ),
   );
 const grown = (a: Record<string, number>, b: Record<string, number>) => Object.keys(b).filter((k) => b[k] > (a[k] ?? 0)).map((k) => `${k}: ${a[k] ?? 0} → ${b[k]}`);
 
@@ -39,15 +42,15 @@ async function sweep(seed: boolean) {
     await t.app.tick();
     // batched backfills (health scores: 200 contacts per tick) need a second tick on the demo data
     if (seed) await t.app.tick();
-    const first = counts(t);
+    const first = (await counts(t));
     await t.app.tick();
-    const second = counts(t);
+    const second = (await counts(t));
     // a day and an hour later: the daily jobs run again – once
     pinClock(new Date(Date.now() + 25 * 3600_000).toISOString());
     await t.app.tick();
-    const third = counts(t);
+    const third = (await counts(t));
     await t.app.tick();
-    const fourth = counts(t);
+    const fourth = (await counts(t));
     unpinClock();
     const jobs = [...((t.app.perf as any).jobs as Map<string, { maxMs: number }>).entries()];
     return { logs: logs.slice(l0), again: grown(first, second), dayLater: grown(third, fourth), jobs };
@@ -88,15 +91,19 @@ describe('background jobs', () => {
     const t = await startTestApp();
     try {
       const seen: string[] = [];
-      const prepare = t.app.db.prepare.bind(t.app.db);
-      (t.app.db as any).prepare = (sql: string) => {
+      const all = t.app.db.all.bind(t.app.db);
+      (t.app.db as any).all = async (sql: string, ...p: any[]) => {
         if (/FROM invoices WHERE finalised_at IS NULL/.test(sql)) seen.push(sql);
-        return prepare(sql);
+        return all(sql, ...p);
       };
-      adoptStragglers(t.app);
+      await adoptStragglers(t.app);
       expect(seen).toHaveLength(1);
-      const plan = t.app.db.raw.prepare(`EXPLAIN QUERY PLAN ${seen[0]}`).all(50) as { detail: string }[];
-      expect(plan.map((p) => p.detail).join(' | ')).toContain('USING INDEX invoices_unadopted');
+      const plan = await t.app.db.tx(async (tx) => {
+        await tx.run('SET LOCAL enable_seqscan = off');
+        const rows = await tx.all<{ 'QUERY PLAN': string }>(`EXPLAIN (FORMAT TEXT) ${seen[0]}`, 50);
+        return rows.map((r) => r['QUERY PLAN']).join(' | ');
+      });
+      expect(plan).toContain('invoices_unadopted');
     } finally {
       await t.close();
     }

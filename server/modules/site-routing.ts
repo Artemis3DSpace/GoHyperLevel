@@ -1,3 +1,4 @@
+import { asyncFilter } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { HttpError, bad, html, notFound, str, type Ctx, type RawResult } from '../core/http.js';
@@ -49,8 +50,8 @@ export const siteRoutingModule: Module = {
     const { db, router } = app;
     const serve = () => app.services.siteServe as { page(ctx: Ctx, f: any, segments: string[]): unknown; bySlug(slug: string): any; gone(): RawResult; sandbox: string };
 
-    const funnelOr404 = (ctx: Ctx, fid = ctx.params.id) => {
-      const f = parseJson(db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId), ['settings']);
+    const funnelOr404 = async (ctx: Ctx, fid = ctx.params.id) => {
+      const f = parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId)), ['settings']);
       if (!f) throw notFound('Website nicht gefunden');
       return f;
     };
@@ -61,10 +62,10 @@ export const siteRoutingModule: Module = {
     // --- redirect rules ---------------------------------------------------------------------------------------------------
     /** Rules per site, kept in memory (read on every page request); changes through the API drop the entry. */
     const cache = new Map<string, RedirectRule[]>();
-    const rulesOf = (fid: string): RedirectRule[] => {
+    const rulesOf = async (fid: string): Promise<RedirectRule[]> => {
       let r = cache.get(fid);
       if (!r) {
-        r = db.all('SELECT id, source, target, code, wildcard, keep_query, position FROM site_redirects WHERE funnel_id = ? ORDER BY position, created_at', fid).map((x) => ({ ...x, wildcard: !!x.wildcard, keep_query: !!x.keep_query }) as RedirectRule);
+        r = (await db.all('SELECT id, source, target, code, wildcard, keep_query, position FROM site_redirects WHERE funnel_id = ? ORDER BY position, created_at', fid)).map((x) => ({ ...x, wildcard: !!x.wildcard, keep_query: !!x.keep_query }) as RedirectRule);
         if (cache.size > 2000) cache.clear();
         cache.set(fid, r);
       }
@@ -72,12 +73,12 @@ export const siteRoutingModule: Module = {
     };
     const changed = (fid: string) => void cache.delete(fid);
 
-    const pageConflict = (fid: string, source: string, wildcard: boolean) => {
+    const pageConflict = async (fid: string, source: string, wildcard: boolean) => {
       if (wildcard) return false;
       const seg = source.replace(/^\//, '');
-      return !seg.includes('/') && !!db.get('SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = ?', fid, seg);
+      return !seg.includes('/') && !!(await db.get('SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = ?', fid, seg));
     };
-    const ruleOut = (r: any, fid: string) => ({ ...r, wildcard: !!r.wildcard, keep_query: !!r.keep_query, page_conflict: pageConflict(fid, r.source, !!r.wildcard) });
+    const ruleOut = async (r: any, fid: string) => ({ ...r, wildcard: !!r.wildcard, keep_query: !!r.keep_query, page_conflict: await pageConflict(fid, r.source, !!r.wildcard) });
 
     /** Validated fields of a rule from a request body; German messages. */
     function ruleFields(b: any, cur?: any) {
@@ -94,13 +95,13 @@ export const siteRoutingModule: Module = {
       }
     }
 
-    function assertNoLoop(fid: string, row: { id: string; source: string; target: string; code: number; wildcard: any; keep_query?: any }) {
-      const loop = findLoop(rulesOf(fid), { ...row, wildcard: !!row.wildcard, keep_query: row.keep_query !== 0 });
+    async function assertNoLoop(fid: string, row: { id: string; source: string; target: string; code: number; wildcard: any; keep_query?: any }) {
+      const loop = findLoop((await rulesOf(fid)), { ...row, wildcard: !!row.wildcard, keep_query: row.keep_query !== 0 });
       if (loop) throw bad(loop);
     }
 
-    app.services.siteRedirect = (ctx: Ctx, f: any, segments: string[]): RawResult | undefined => {
-      const rules = rulesOf(f.id);
+    app.services.siteRedirect = async (ctx: Ctx, f: any, segments: string[]): Promise<RawResult | undefined> => {
+      const rules = (await rulesOf(f.id));
       if (!rules.length) return undefined;
       const path = `/${segments.join('/')}`;
       const m = matchRedirect(rules, path);
@@ -116,107 +117,107 @@ export const siteRoutingModule: Module = {
         return undefined;
       }
       if (normPath(new URL(url).pathname) === normPath(ctx.url.pathname) && new URL(url).host === String(ctx.req.headers.host ?? '')) return undefined;
-      db.run('UPDATE site_redirects SET hits = hits + 1, last_hit_at = ? WHERE id = ?', now(), m.rule.id);
+      await db.run('UPDATE site_redirects SET hits = hits + 1, last_hit_at = ? WHERE id = ?', now(), m.rule.id);
       return { __raw: true, status: m.rule.code, headers: { location: url, 'cache-control': m.rule.code === 301 || m.rule.code === 308 ? 'public, max-age=300' : 'no-store' }, body: '' };
     };
 
     /** The 404 page was shown: remember the path so the owner can point it somewhere (visitors only, no bots, no probes). */
-    app.services.siteMissed = (ctx: Ctx, f: any) => {
+    app.services.siteMissed = async (ctx: Ctx, f: any) => {
       try {
         if (isBot(String(ctx.req.headers['user-agent'] ?? ''))) return;
         const path = normPath(ctx.url.pathname.replace(/^\/p\/[^/]+/, '') || '/');
         if (path === '/' || path.length > 200 || NOISE.test(path) || !/^[\w\-./~%*]+$/.test(path)) return;
         const at = now();
-        db.run(
+        await db.run(
           `INSERT INTO site_misses (funnel_id, location_id, path, hits, first_at, last_at) VALUES (?, ?, ?, 1, ?, ?)
-           ON CONFLICT(funnel_id, path) DO UPDATE SET hits = hits + 1, last_at = excluded.last_at`,
+           ON CONFLICT(funnel_id, path) DO UPDATE SET hits = site_misses.hits + 1, last_at = excluded.last_at`,
           f.id,
           f.location_id,
           path,
           at,
           at,
         );
-        const n = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_misses WHERE funnel_id = ?', f.id)!.n;
-        if (n > MISS_CAP) db.run('DELETE FROM site_misses WHERE funnel_id = ? AND path IN (SELECT path FROM site_misses WHERE funnel_id = ? ORDER BY last_at ASC, hits ASC LIMIT ?)', f.id, f.id, n - MISS_CAP);
+        const n = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_misses WHERE funnel_id = ?', f.id))!.n;
+        if (n > MISS_CAP) await db.run('DELETE FROM site_misses WHERE funnel_id = ? AND path IN (SELECT path FROM site_misses WHERE funnel_id = ? ORDER BY last_at ASC, hits ASC LIMIT ?)', f.id, f.id, n - MISS_CAP);
       } catch (e) {
         console.error('[site-routing] misses:', (e as Error).message);
       }
     };
 
-    router.get('/api/funnels/:id/redirects', 'location', (ctx) => {
-      const f = funnelOr404(ctx);
+    router.get('/api/funnels/:id/redirects', 'location', async (ctx) => {
+      const f = (await funnelOr404(ctx));
       return {
-        rules: db.all('SELECT * FROM site_redirects WHERE funnel_id = ? ORDER BY position, created_at', f.id).map((r) => ruleOut(r, f.id)),
-        misses: db.all('SELECT path, hits, last_at FROM site_misses WHERE funnel_id = ? ORDER BY hits DESC, last_at DESC LIMIT 50', f.id).filter((m) => !matchRedirect(rulesOf(f.id), m.path)),
+        rules: await Promise.all((await db.all('SELECT * FROM site_redirects WHERE funnel_id = ? ORDER BY position, created_at', f.id)).map((r) => ruleOut(r, f.id))),
+        misses: (await asyncFilter((await db.all('SELECT path, hits, last_at FROM site_misses WHERE funnel_id = ? ORDER BY hits DESC, last_at DESC LIMIT 50', f.id)), async (m) => !matchRedirect((await rulesOf(f.id)), m.path))),
         max: MAX_RULES,
       };
     });
-    router.post('/api/funnels/:id/redirects', 'location', (ctx) => {
+    router.post('/api/funnels/:id/redirects', 'location', async (ctx) => {
       writable(ctx);
-      const f = funnelOr404(ctx);
+      const f = (await funnelOr404(ctx));
       const b = ctx.body ?? {};
       const fields = ruleFields(b);
-      if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_redirects WHERE funnel_id = ?', f.id)!.n >= MAX_RULES) throw bad(`Höchstens ${MAX_RULES} Umleitungen je Website`);
-      if (db.get('SELECT id FROM site_redirects WHERE funnel_id = ? AND source = ?', f.id, fields.source)) throw bad('Für diese Quelle gibt es schon eine Umleitung');
-      const row = { id: id(), location_id: ctx.locationId, funnel_id: f.id, keep_query: 1, note: '', position: db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM site_redirects WHERE funnel_id = ?', f.id)!.n, hits: 0, created_at: now(), updated_at: now(), ...fields } as any;
-      assertNoLoop(f.id, row);
-      db.insert('site_redirects', row);
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_redirects WHERE funnel_id = ?', f.id))!.n >= MAX_RULES) throw bad(`Höchstens ${MAX_RULES} Umleitungen je Website`);
+      if ((await db.get('SELECT id FROM site_redirects WHERE funnel_id = ? AND source = ?', f.id, fields.source))) throw bad('Für diese Quelle gibt es schon eine Umleitung');
+      const row = { id: id(), location_id: ctx.locationId, funnel_id: f.id, keep_query: 1, note: '', position: (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM site_redirects WHERE funnel_id = ?', f.id))!.n, hits: 0, created_at: now(), updated_at: now(), ...fields } as any;
+      await assertNoLoop(f.id, row);
+      await db.insert('site_redirects', row);
       changed(f.id);
       return ruleOut(row, f.id);
     });
-    router.patch('/api/site-redirects/:id', 'location', (ctx) => {
+    router.patch('/api/site-redirects/:id', 'location', async (ctx) => {
       writable(ctx);
-      const cur = db.get('SELECT * FROM site_redirects WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+      const cur = (await db.get('SELECT * FROM site_redirects WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!cur) throw notFound('Umleitung nicht gefunden');
       const fields = ruleFields(ctx.body ?? {}, cur);
-      if (fields.source && fields.source !== cur.source && db.get('SELECT id FROM site_redirects WHERE funnel_id = ? AND source = ? AND id != ?', cur.funnel_id, fields.source, cur.id)) throw bad('Für diese Quelle gibt es schon eine Umleitung');
-      assertNoLoop(cur.funnel_id, { ...cur, ...fields } as any);
-      db.update('site_redirects', cur.id, { ...fields, updated_at: now() });
+      if (fields.source && fields.source !== cur.source && (await db.get('SELECT id FROM site_redirects WHERE funnel_id = ? AND source = ? AND id != ?', cur.funnel_id, fields.source, cur.id))) throw bad('Für diese Quelle gibt es schon eine Umleitung');
+      await assertNoLoop(cur.funnel_id, { ...cur, ...fields } as any);
+      await db.update('site_redirects', cur.id, { ...fields, updated_at: now() });
       changed(cur.funnel_id);
-      return ruleOut(db.get('SELECT * FROM site_redirects WHERE id = ?', cur.id), cur.funnel_id);
+      return ruleOut((await db.get('SELECT * FROM site_redirects WHERE id = ?', cur.id)), cur.funnel_id);
     });
-    router.delete('/api/site-redirects/:id', 'location', (ctx) => {
+    router.delete('/api/site-redirects/:id', 'location', async (ctx) => {
       writable(ctx);
-      const cur = db.get('SELECT funnel_id FROM site_redirects WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+      const cur = (await db.get('SELECT funnel_id FROM site_redirects WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!cur) throw notFound('Umleitung nicht gefunden');
-      db.run('DELETE FROM site_redirects WHERE id = ?', ctx.params.id);
+      await db.run('DELETE FROM site_redirects WHERE id = ?', ctx.params.id);
       changed(cur.funnel_id);
       return { ok: true };
     });
-    router.post('/api/funnels/:id/redirects/test', 'location', (ctx) => {
-      const f = funnelOr404(ctx);
+    router.post('/api/funnels/:id/redirects/test', 'location', async (ctx) => {
+      const f = (await funnelOr404(ctx));
       const path = str(ctx.body?.path, 'Pfad', { required: true, max: 300 });
-      const m = matchRedirect(rulesOf(f.id), path);
+      const m = matchRedirect((await rulesOf(f.id)), path);
       if (!m) return { match: null };
       return { match: { id: m.rule.id, source: m.rule.source, code: m.rule.code }, url: resolveTarget(m.to, pageUrl(app, f), '', false) };
     });
-    router.post('/api/funnels/:id/redirects/import', 'location', (ctx) => {
+    router.post('/api/funnels/:id/redirects/import', 'location', async (ctx) => {
       writable(ctx);
-      const f = funnelOr404(ctx);
+      const f = (await funnelOr404(ctx));
       const parsed = parseRuleLines(String(ctx.body?.text ?? ''));
       let created = 0;
       let skipped = 0;
       const errors = [...parsed.errors];
-      let pos = db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM site_redirects WHERE funnel_id = ?', f.id)!.n;
-      let total = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_redirects WHERE funnel_id = ?', f.id)!.n;
-      db.tx(() => {
+      let pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM site_redirects WHERE funnel_id = ?', f.id))!.n;
+      let total = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_redirects WHERE funnel_id = ?', f.id))!.n;
+      await db.tx(async () => {
         for (const r of parsed.rules) {
           if (total >= MAX_RULES) {
             errors.push(`Höchstens ${MAX_RULES} Umleitungen je Website – der Rest wurde nicht übernommen`);
             break;
           }
           const { source, wildcard } = cleanSource(r.source);
-          if (db.get('SELECT id FROM site_redirects WHERE funnel_id = ? AND source = ?', f.id, source)) {
+          if ((await db.get('SELECT id FROM site_redirects WHERE funnel_id = ? AND source = ?', f.id, source))) {
             skipped++;
             continue;
           }
           const row = { id: id(), location_id: ctx.locationId, funnel_id: f.id, source, target: r.target, code: r.code, wildcard: wildcard ? 1 : 0, keep_query: 1, note: '', position: pos++, hits: 0, created_at: now(), updated_at: now() };
-          const loop = findLoop(rulesOf(f.id), { ...row, wildcard, keep_query: true });
+          const loop = findLoop((await rulesOf(f.id)), { ...row, wildcard, keep_query: true });
           if (loop) {
             errors.push(`${source}: ${loop}`);
             continue;
           }
-          db.insert('site_redirects', row);
+          await db.insert('site_redirects', row);
           changed(f.id);
           total++;
           created++;
@@ -224,80 +225,80 @@ export const siteRoutingModule: Module = {
       });
       return { created, skipped, errors };
     });
-    router.delete('/api/funnels/:id/redirects/misses', 'location', (ctx) => {
+    router.delete('/api/funnels/:id/redirects/misses', 'location', async (ctx) => {
       writable(ctx);
-      const f = funnelOr404(ctx);
+      const f = (await funnelOr404(ctx));
       const p = ctx.query.get('path');
-      if (p) db.run('DELETE FROM site_misses WHERE funnel_id = ? AND path = ?', f.id, normPath(p));
-      else db.run('DELETE FROM site_misses WHERE funnel_id = ?', f.id);
+      if (p) await db.run('DELETE FROM site_misses WHERE funnel_id = ? AND path = ?', f.id, normPath(p));
+      else await db.run('DELETE FROM site_misses WHERE funnel_id = ?', f.id);
       return { ok: true };
     });
 
     // --- deeper public paths ----------------------------------------------------------------------------------------------------
     for (const depth of [2, 3, 4]) {
       const names = ['a', 'b', 'c', 'd'].slice(0, depth);
-      router.get(`/p/:funnel/${names.map((n) => `:${n}`).join('/')}`, 'public', (ctx) => {
-        const f = serve().bySlug(ctx.params.funnel);
+      router.get(`/p/:funnel/${names.map((n) => `:${n}`).join('/')}`, 'public', async (ctx) => {
+        const f = await serve().bySlug(ctx.params.funnel);
         return f ? serve().page(ctx, f, names.map((n) => ctx.params[n])) : serve().gone();
       });
     }
 
     // --- translations (hreflang) ----------------------------------------------------------------------------------------------
     /** A copy of a page for another language: same group key, own path ("<path>-en"), same blocks to translate. */
-    router.post('/api/funnel-pages/:id/translation', 'location', (ctx) => {
+    router.post('/api/funnel-pages/:id/translation', 'location', async (ctx) => {
       writable(ctx);
-      const p = parseJson(db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId), ['blocks', 'seo', 'layout']);
+      const p = parseJson((await db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)), ['blocks', 'seo', 'layout']);
       if (!p) throw notFound('Seite nicht gefunden');
-      const f = funnelOr404(ctx, p.funnel_id);
+      const f = (await funnelOr404(ctx, p.funnel_id));
       const lang = String(ctx.body?.lang ?? '').trim().toLowerCase();
       if (!/^[a-z]{2,3}(-[a-z]{2,4})?$/.test(lang)) throw bad('Sprache: ein Kürzel wie en oder fr');
       const group = String(p.layout?.group || id(8));
-      const taken = pagesIn(f.id);
+      const taken = (await pagesIn(f.id));
       if (taken.some((x) => String(x.layout?.group ?? '') === group && x.layout?.lang === lang)) throw bad('Für diese Sprache gibt es die Seite schon');
       const own = String(p.layout?.lang || f.settings?.languages?.default || 'de');
       if (lang === own) throw bad('Das ist die Sprache dieser Seite');
       let slug = slugify(String(ctx.body?.slug || `${p.slug}-${lang}`));
-      for (let i = 2; db.get('SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = ?', f.id, slug); i++) slug = `${slugify(String(ctx.body?.slug || `${p.slug}-${lang}`))}-${i}`;
-      const pos = db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM funnel_pages WHERE funnel_id = ?', f.id)!.n;
+      for (let i = 2; (await db.get('SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = ?', f.id, slug)); i++) slug = `${slugify(String(ctx.body?.slug || `${p.slug}-${lang}`))}-${i}`;
+      const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM funnel_pages WHERE funnel_id = ?', f.id))!.n;
       const copy = { id: id(), location_id: ctx.locationId, funnel_id: f.id, name: `${p.name} (${lang.toUpperCase()})`, slug, position: pos, blocks: reId(p.blocks), seo: { ...p.seo }, layout: cleanPageLayout({ ...p.layout, lang, group }), created_at: now(), updated_at: now() };
-      db.tx(() => {
-        db.insert('funnel_pages', copy);
-        if (!p.layout?.group) db.update('funnel_pages', p.id, { layout: cleanPageLayout({ ...p.layout, lang: own, group }), updated_at: now() });
+      await db.tx(async () => {
+        await db.insert('funnel_pages', copy);
+        if (!p.layout?.group) await db.update('funnel_pages', p.id, { layout: cleanPageLayout({ ...p.layout, lang: own, group }), updated_at: now() });
       });
       // The site knows the language afterwards (header switcher, hreflang labels).
       const langs = f.settings?.languages ?? { default: own, list: [] };
       if (!langs.list?.some((l: any) => l.code === lang)) {
         const known: { code: string; label: string }[] = langs.list?.length ? langs.list : [{ code: own, label: own === 'de' ? 'Deutsch' : own.toUpperCase() }];
-        db.update('funnels', f.id, { settings: { ...f.settings, languages: { default: langs.default || own, list: [...known, { code: lang, label: lang.toUpperCase() }].slice(0, 8) } }, updated_at: now() });
+        await db.update('funnels', f.id, { settings: { ...f.settings, languages: { default: langs.default || own, list: [...known, { code: lang, label: lang.toUpperCase() }].slice(0, 8) } }, updated_at: now() });
       }
       return { ...copy, url: pageUrl(app, f, copy) };
     });
-    const pagesIn = (fid: string) => sitePages(app, fid);
+    const pagesIn = async (fid: string) => (await sitePages(app, fid));
     const reId = (blocks: any): any => JSON.parse(JSON.stringify(blocks ?? []), (k, v) => (k === 'id' && typeof v === 'string' ? id(8) : v));
 
     // --- site search ---------------------------------------------------------------------------------------------------------
-    const docsOf = (f: any): SearchDoc[] =>
-      db.memo(`site-search:${f.id}`, 30_000, () => {
+    const docsOf = async (f: any): Promise<SearchDoc[]> =>
+      (await db.memo(`site-search:${f.id}`, 30_000, async () => {
         const docs: SearchDoc[] = [];
         // Pages other modules keep from visitors stay out (e.g. password-protected ones, modules/site-protect.ts):
         // app.services.siteSearchHide = [(funnel) => page ids].
         const hidden = new Set<string>();
-        for (const fn of (app.services.siteSearchHide ?? []) as ((f: any) => string[])[]) for (const pid of fn(f) ?? []) hidden.add(pid);
-        const pages = parseRows(db.all('SELECT id, name, slug, seo, blocks, layout FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 300', f.id), ['seo', 'blocks', 'layout']);
+        for (const fn of (app.services.siteSearchHide ?? []) as ((f: any) => string[] | Promise<string[]>)[]) for (const pid of (await fn(f)) ?? []) hidden.add(pid);
+        const pages = parseRows((await db.all('SELECT id, name, slug, seo, blocks, layout FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 300', f.id)), ['seo', 'blocks', 'layout']);
         pages.forEach((p, i) => {
           if (p.seo?.noindex || p.slug === '404' || p.layout?.hide_search || hidden.has(p.id)) return;
           docs.push({ kind: 'page', title: String(p.seo?.title || p.name), url: pageUrl(app, f, p, i === 0), text: `${p.seo?.description ?? ''} ${pageText(p.blocks)}`.trim(), label: 'Seite' });
         });
         // Blog posts, CMS items and others: app.services.siteSearchDocs = [(funnel) => SearchDoc[]].
-        for (const fn of (app.services.siteSearchDocs ?? []) as ((f: any) => SearchDoc[])[]) {
+        for (const fn of (app.services.siteSearchDocs ?? []) as ((f: any) => SearchDoc[] | Promise<SearchDoc[]>)[]) {
           try {
-            docs.push(...(fn(f) ?? []));
+            docs.push(...((await fn(f)) ?? []));
           } catch (e) {
             console.error('[site-search]', (e as Error).message);
           }
         }
         return docs;
-      });
+      }));
 
     const limited = (ip: string) => {
       const t = Date.now();
@@ -308,9 +309,9 @@ export const siteRoutingModule: Module = {
       return l.length > 40;
     };
 
-    function searchPage(ctx: Ctx, f: any): RawResult {
+    async function searchPage(ctx: Ctx, f: any): Promise<RawResult> {
       const q = String(ctx.query.get('q') ?? '').trim().slice(0, 80);
-      const hits = q && !limited(ctx.ip) ? runSearch(docsOf(f), q, 20) : [];
+      const hits = q && !limited(ctx.ip) ? runSearch((await docsOf(f)), q, 20) : [];
       const page = {
         id: 'search',
         name: 'Suche',
@@ -319,12 +320,12 @@ export const siteRoutingModule: Module = {
         layout: {},
         blocks: [{ id: 'search1', type: 'search', q, results: hits.map((h) => ({ title: h.title, url: h.url, snippet: h.snippet, label: h.label })), padding: 56 }],
       };
-      const r = html(renderPage(app, f, page, false, { ctx, noindex: true }));
+      const r = html((await renderPage(app, f, page, false, { ctx, noindex: true })));
       r.headers['cache-control'] = 'private, no-cache';
       r.headers['content-security-policy'] = serve().sandbox;
       return r;
     }
-    app.services.sitePaths = [...(app.services.sitePaths ?? []), (f: any, path: string, _q: URLSearchParams, ctx: Ctx) => (path === 'search' && f.settings?.search?.enabled && !db.get(`SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = 'search'`, f.id) ? searchPage(ctx, f) : undefined)];
+    app.services.sitePaths = [...(app.services.sitePaths ?? []), async (f: any, path: string, _q: URLSearchParams, ctx: Ctx) => (path === 'search' && f.settings?.search?.enabled && !(await db.get(`SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = 'search'`, f.id)) ? searchPage(ctx, f) : undefined)];
 
     siteBlocks(app).set('search', {
       type: 'search',

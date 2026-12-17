@@ -48,25 +48,25 @@ const TOOLS: Tool[] = [
 
 export const fieldCleanupModule: Module = {
   name: 'field-cleanup',
-  register(app) {
+  async register(app) {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
-    const usage = (locationId: string): Usage[] => {
-      const fields = db.all<{ id: string; key: string; label: string; type: string }>('SELECT id, key, label, type FROM custom_fields WHERE location_id = ? ORDER BY position, label', locationId);
+    const usage = async (locationId: string): Promise<Usage[]> => {
+      const fields = (await db.all<{ id: string; key: string; label: string; type: string }>('SELECT id, key, label, type FROM custom_fields WHERE location_id = ? ORDER BY position, label', locationId));
       if (!fields.length) return [];
       // One pass over the contacts: how many hold a non-empty value per key.
       const counts = new Map(
-        db
+        (await db
           .all<{ key: string; n: number }>(
-            `SELECT j.key AS key, COUNT(*) AS n FROM contacts c, json_each(CASE WHEN json_valid(c.custom) THEN c.custom ELSE '{}' END) j
+            `SELECT j.key AS key, COUNT(*) AS n FROM contacts c, json_each(CASE WHEN json_valid(c.custom) = 1 THEN c.custom ELSE '{}' END) j
              WHERE c.location_id = ? AND j.value IS NOT NULL AND j.value != '' AND j.value != '[]' GROUP BY j.key`,
             locationId,
-          )
+          ))
           .map((r) => [r.key, r.n]),
       );
-      const forms = db.all<{ id: string; name: string; text: string }>('SELECT id, name, fields AS text FROM forms WHERE location_id = ?', locationId);
-      const wfs = db.all<{ id: string; name: string; text: string }>(`SELECT id, name, trigger || ' ' || steps AS text FROM workflows WHERE location_id = ?`, locationId);
+      const forms = (await db.all<{ id: string; name: string; text: string }>('SELECT id, name, fields AS text FROM forms WHERE location_id = ?', locationId));
+      const wfs = (await db.all<{ id: string; name: string; text: string }>(`SELECT id, name, trigger || ' ' || steps AS text FROM workflows WHERE location_id = ?`, locationId));
       const names = (rows: { id: string; name: string; text: string }[], key: string) => rows.filter((r) => new RegExp(`custom\\.${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_])`).test(r.text)).map((r) => ({ id: r.id, name: r.name }));
       return fields.map((f) => {
         const contacts = counts.get(f.key) ?? 0;
@@ -76,18 +76,18 @@ export const fieldCleanupModule: Module = {
       });
     };
 
-    router.get('/api/custom-fields/usage', 'location', (ctx) => ({ fields: usage(ctx.locationId) }));
+    router.get('/api/custom-fields/usage', 'location', async (ctx) => ({ fields: (await usage(ctx.locationId)) }));
 
-    router.post('/api/custom-fields/bulk-delete', 'location', (ctx) => {
+    router.post('/api/custom-fields/bulk-delete', 'location', async (ctx) => {
       const ids = bodyIds(ctx.body);
       if (!ids.length) throw bad('ids: die gewählten Felder angeben');
       const force = ctx.body?.force === true;
-      const all = new Map(usage(ctx.locationId).map((f) => [f.id, f]));
+      const all = new Map((await usage(ctx.locationId)).map((f) => [f.id, f]));
       const unknown = ids.filter((x) => !all.has(x));
       if (unknown.length) throw bad('Unbekanntes Feld');
       const go = ids.filter((x) => force || all.get(x)!.unused);
       const skipped = ids.filter((x) => !go.includes(x)).map((x) => ({ id: x, label: all.get(x)!.label, contacts: all.get(x)!.contacts, forms: all.get(x)!.forms.length, workflows: all.get(x)!.workflows.length }));
-      if (go.length) db.run(`DELETE FROM custom_fields WHERE location_id = ? AND id IN (${go.map(() => '?').join(',')})`, ctx.locationId, ...go);
+      if (go.length) await db.run(`DELETE FROM custom_fields WHERE location_id = ? AND id IN (${go.map(() => '?').join(',')})`, ctx.locationId, ...go);
       return { count: go.length, deleted: go, skipped };
     });
 
@@ -95,7 +95,7 @@ export const fieldCleanupModule: Module = {
     if (undo) {
       undo.register(
         'custom_field',
-        tableEntity(app, {
+        (await tableEntity(app, {
           noun: 'Kontaktfeld',
           plural: 'Kontaktfelder',
           area: 'settings',
@@ -103,7 +103,7 @@ export const fieldCleanupModule: Module = {
           title: (r) => String(r.label),
           contactCol: null,
           fields: { label: { label: 'Bezeichnung' }, key: { label: 'Schlüssel' }, type: { label: 'Typ' } },
-        }),
+        })),
       );
       undo.track({
         method: 'POST',

@@ -66,7 +66,7 @@ describe('every action with empty settings', () => {
     ] as const) {
       const r = await runWorkflow(t, [{ id: 's', type, subject: '{{contact.custom.leer}}', body: '{{contact.custom.leer}}' }], { contact });
       expect(r.log.find((l: any) => l.type === type)?.error, type).toBe(error);
-      expect(Number(t.app.db.get(`SELECT COUNT(*) n FROM messages WHERE contact_id = ? AND direction = 'out'`, r.contact.id)!.n), type).toBe(0);
+      expect(Number((await t.app.db.get(`SELECT COUNT(*) n FROM messages WHERE contact_id = ? AND direction = 'out'`, r.contact.id))!.n), type).toBe(0);
     }
   });
 });

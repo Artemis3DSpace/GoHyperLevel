@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Ctx } from '../core/http.js';
 import { now } from '../core/util.js';
@@ -59,41 +60,41 @@ export const communityExtModule: Module = {
   ],
   register(app) {
     const { router } = app;
-    const mustGroup = (ctx: Ctx) => {
-      const g = getGroup(app, ctx.locationId, ctx.params.id);
+    const mustGroup = async (ctx: Ctx) => {
+      const g = (await getGroup(app, ctx.locationId, ctx.params.id));
       if (!g) throw notFound('Gruppe nicht gefunden');
       return g;
     };
 
-    router.get('/api/community/groups/:id/ext', 'location', (ctx) => extOf(app, mustGroup(ctx).id));
-    router.put('/api/community/groups/:id/ext', 'location', (ctx) => {
-      const g = mustGroup(ctx) as { id: string; location_id: string };
-      const next = cleanExt(ctx.body, extOf(app, g.id));
+    router.get('/api/community/groups/:id/ext', 'location', async (ctx) => (await extOf(app, (await mustGroup(ctx)).id)));
+    router.put('/api/community/groups/:id/ext', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx)) as { id: string; location_id: string };
+      const next = cleanExt(ctx.body, (await extOf(app, g.id)));
       // Referenced rows must belong to this group / sub-account.
       const w = next.welcome.post;
-      if (w.channel_id && !app.db.get('SELECT id FROM community_channels WHERE id = ? AND group_id = ?', w.channel_id, g.id)) throw bad('Kanal für den Willkommens-Beitrag nicht gefunden');
-      if (next.start_here.post_id && !app.db.get('SELECT id FROM community_posts WHERE id = ? AND group_id = ?', next.start_here.post_id, g.id)) throw bad('Beitrag für „Hier starten“ nicht gefunden');
-      if (next.affiliate.program_id && !app.db.get('SELECT id FROM affiliate_programs WHERE id = ? AND location_id = ?', next.affiliate.program_id, ctx.locationId)) throw bad('Partnerprogramm nicht gefunden');
-      saveExt(app, g, next);
+      if (w.channel_id && !(await app.db.get('SELECT id FROM community_channels WHERE id = ? AND group_id = ?', w.channel_id, g.id))) throw bad('Kanal für den Willkommens-Beitrag nicht gefunden');
+      if (next.start_here.post_id && !(await app.db.get('SELECT id FROM community_posts WHERE id = ? AND group_id = ?', next.start_here.post_id, g.id))) throw bad('Beitrag für „Hier starten“ nicht gefunden');
+      if (next.affiliate.program_id && !(await app.db.get('SELECT id FROM affiliate_programs WHERE id = ? AND location_id = ?', next.affiliate.program_id, ctx.locationId))) throw bad('Partnerprogramm nicht gefunden');
+      await saveExt(app, g, next);
       return next;
     });
 
     // --- admins and moderators among the members ---------------------------------------------------------------------
-    const staffOut = (groupId: string, locationId: string) =>
-      staffOf(app, groupId).map((r) => {
-        const c = getContact(app, locationId, r.contact_id);
-        const pr = app.db.get<{ display_name: string; handle: string }>('SELECT display_name, handle FROM community_profiles WHERE location_id = ? AND contact_id = ?', locationId, r.contact_id);
+    const staffOut = async (groupId: string, locationId: string) =>
+      (await asyncMap((await staffOf(app, groupId)), async (r) => {
+        const c = (await getContact(app, locationId, r.contact_id));
+        const pr = (await app.db.get<{ display_name: string; handle: string }>('SELECT display_name, handle FROM community_profiles WHERE location_id = ? AND contact_id = ?', locationId, r.contact_id));
         return { ...r, name: pr?.display_name || [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.email || '', handle: pr?.handle ?? '', email: c?.email ?? '' };
-      });
-    router.get('/api/community/groups/:id/staff', 'location', (ctx) => staffOut(mustGroup(ctx).id, ctx.locationId));
-    router.post('/api/community/groups/:id/staff', 'location', (ctx) => {
-      const g = mustGroup(ctx);
+      }));
+    router.get('/api/community/groups/:id/staff', 'location', async (ctx) => staffOut((await mustGroup(ctx)).id, ctx.locationId));
+    router.post('/api/community/groups/:id/staff', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx));
       const role = String(ctx.body?.role ?? '') as Role;
       if (role !== 'admin' && role !== 'moderator') throw bad('Rolle: admin oder moderator');
       const contactId = str(ctx.body?.contact_id, 'Kontakt', { required: true });
-      if (!getContact(app, ctx.locationId, contactId)) throw notFound('Kontakt nicht gefunden');
-      if (!app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ? AND banned_at IS NULL', g.id, contactId)) throw new HttpError(400, 'Nur Mitglieder der Gruppe können Admin oder Moderator werden');
-      app.db.run(
+      if (!(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
+      if (!(await app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ? AND banned_at IS NULL', g.id, contactId))) throw new HttpError(400, 'Nur Mitglieder der Gruppe können Admin oder Moderator werden');
+      await app.db.run(
         'INSERT INTO community_roles (group_id, contact_id, location_id, role, granted_by, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(group_id, contact_id) DO UPDATE SET role = excluded.role, granted_by = excluded.granted_by',
         g.id,
         contactId,
@@ -104,9 +105,9 @@ export const communityExtModule: Module = {
       );
       return staffOut(g.id, ctx.locationId);
     });
-    router.delete('/api/community/groups/:id/staff/:contactId', 'location', (ctx) => {
-      const g = mustGroup(ctx);
-      app.db.run('DELETE FROM community_roles WHERE group_id = ? AND contact_id = ?', g.id, ctx.params.contactId);
+    router.delete('/api/community/groups/:id/staff/:contactId', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx));
+      await app.db.run('DELETE FROM community_roles WHERE group_id = ? AND contact_id = ?', g.id, ctx.params.contactId);
       return staffOut(g.id, ctx.locationId);
     });
   },

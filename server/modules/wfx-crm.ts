@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { render } from '../core/template.js';
@@ -28,27 +29,27 @@ const CONDITIONS: FieldDef[] = [
 const gate = (step: any, vars: Record<string, any>) => evalConditions({ id: step.id, type: step.type, conditions: step.conditions, match: step.match, expression: step.expression }, vars);
 
 /** Users who work in a sub-account: members assigned to it, plus admins when nobody else is. */
-export function teamOf(app: App, locationId: string): { id: string; name: string; email: string; role: string }[] {
-  const all = app.db.all<any>('SELECT id, name, email, role, locations FROM users ORDER BY created_at');
+export async function teamOf(app: App, locationId: string): Promise<{ id: string; name: string; email: string; role: string }[]> {
+  const all = (await app.db.all<any>('SELECT id, name, email, role, locations FROM users ORDER BY created_at'));
   const members = all.filter((u) => u.role !== 'admin' && JSON.parse(u.locations || '[]').includes(locationId));
   return (members.length ? members : all.filter((u) => u.role === 'admin')).map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role }));
 }
 
 /** Smooth weighted round robin (the algorithm nginx uses): picks the next of `candidates` and remembers the state. */
-export function nextWeighted(app: App, locationId: string, key: string, candidates: { id: string; weight: number }[]): string | null {
+export async function nextWeighted(app: App, locationId: string, key: string, candidates: { id: string; weight: number }[]): Promise<string | null> {
   const list = candidates.filter((c) => c.weight > 0);
   if (!list.length) return null;
   const db = app.db;
   const total = list.reduce((a, c) => a + c.weight, 0);
   let best: { id: string; cur: number } | null = null;
-  db.tx(() => {
+  await db.tx(async () => {
     for (const c of list) {
-      const row = db.get<{ current: number }>('SELECT current FROM wfx_rr WHERE location_id = ? AND key = ? AND user_id = ?', locationId, key, c.id);
+      const row = (await db.get<{ current: number }>('SELECT current FROM wfx_rr WHERE location_id = ? AND key = ? AND user_id = ?', locationId, key, c.id));
       const cur = (row?.current ?? 0) + c.weight;
-      db.run('INSERT INTO wfx_rr (location_id, key, user_id, current) VALUES (?, ?, ?, ?) ON CONFLICT(location_id, key, user_id) DO UPDATE SET current = excluded.current', locationId, key, c.id, cur);
+      await db.run('INSERT INTO wfx_rr (location_id, key, user_id, current) VALUES (?, ?, ?, ?) ON CONFLICT(location_id, key, user_id) DO UPDATE SET current = excluded.current', locationId, key, c.id, cur);
       if (!best || cur > best.cur) best = { id: c.id, cur };
     }
-    if (best) db.run('UPDATE wfx_rr SET current = current - ? WHERE location_id = ? AND key = ? AND user_id = ?', total, locationId, key, best.id);
+    if (best) await db.run('UPDATE wfx_rr SET current = current - ? WHERE location_id = ? AND key = ? AND user_id = ?', total, locationId, key, best.id);
   });
   return (best as { id: string } | null)?.id ?? null;
 }
@@ -57,7 +58,7 @@ export function crmActions(app: App): ActionDef[] {
   const db = app.db;
   const defs: ActionDef[] = [];
   const add = (d: ActionDef) => defs.push(d);
-  const userMap = (loc: string) => new Map(teamOf(app, loc).map((u) => [u.id, u]));
+  const userMap = async (loc: string) => new Map((await teamOf(app, loc)).map((u) => [u.id, u]));
 
   /** When something should happen "in X minutes/…" or "at <date>" – shared by appointment steps. */
   const whenFields = (prefix = ''): FieldDef[] => [
@@ -67,8 +68,8 @@ export function crmActions(app: App): ActionDef[] {
     { key: `${prefix}date`, label: 'Date / time', type: 'text', placeholder: '{{var.slot}}  ·  2026-12-01 14:00', showIf: { field: `${prefix}when`, in: ['at'] } },
     { key: `${prefix}time`, label: 'Time (HH:mm)', type: 'time', default: '10:00', help: 'Set to the calculated date (sub-account time zone).' },
   ];
-  const whenDate = (run: any, step: any, vars: Record<string, any>, prefix = ''): Date => {
-    const tz = tzOf(app, run.location_id);
+  const whenDate = async (run: any, step: any, vars: Record<string, any>, prefix = ''): Promise<Date> => {
+    const tz = (await tzOf(app, run.location_id));
     let d: Date | null;
     if (step[`${prefix}when`] === 'at') {
       d = parseDate(text(step[`${prefix}date`], vars), tz);
@@ -112,12 +113,12 @@ export function crmActions(app: App): ActionDef[] {
       ],
       sample: { source: 'current', value: '{{var.summe}}', value_mode: 'set' },
     },
-    run: (run, step, vars) => {
+    run: async (run, step, vars) => {
       const loc = run.location_id;
       let opp: any;
-      if (step.source === 'id') opp = db.get('SELECT * FROM opportunities WHERE id = ? AND location_id = ?', text(step.deal_id, vars).trim(), loc);
+      if (step.source === 'id') opp = (await db.get('SELECT * FROM opportunities WHERE id = ? AND location_id = ?', text(step.deal_id, vars).trim(), loc));
       else {
-        opp = db.get(`SELECT * FROM opportunities WHERE contact_id = ? AND location_id = ? AND status = 'open' ${step.pipeline_id ? 'AND pipeline_id = ?' : ''} ORDER BY updated_at DESC LIMIT 1`, run.contact_id, loc, ...(step.pipeline_id ? [step.pipeline_id] : []));
+        opp = (await db.get(`SELECT * FROM opportunities WHERE contact_id = ? AND location_id = ? AND status = 'open' ${step.pipeline_id ? 'AND pipeline_id = ?' : ''} ORDER BY updated_at DESC LIMIT 1`, run.contact_id, loc, ...(step.pipeline_id ? [step.pipeline_id] : [])));
       }
       const patch: Record<string, any> = {};
       if (step.name) patch.name = text(step.name, vars);
@@ -136,14 +137,14 @@ export function crmActions(app: App): ActionDef[] {
       }
       if (!opp) {
         if (step.if_missing === 'create' && step.pipeline_id) {
-          const o = createOpportunity(app, loc, { pipeline_id: step.pipeline_id, stage_id: step.stage_id, contact_id: run.contact_id, name: patch.name, value: patch.value, status: patch.status, lost_reason: patch.lost_reason, currency: patch.currency, expected_close_date: patch.expected_close_date, assigned_to: patch.assigned_to, source: 'Workflow' });
+          const o = (await createOpportunity(app, loc, { pipeline_id: step.pipeline_id, stage_id: step.stage_id, contact_id: run.contact_id, name: patch.name, value: patch.value, status: patch.status, lost_reason: patch.lost_reason, currency: patch.currency, expected_close_date: patch.expected_close_date, assigned_to: patch.assigned_to, source: 'Workflow' }));
           return { result: `Deal created: ${o.name}`, vars: { deal_id: o.id }, output: o };
         }
         if (step.if_missing === 'error') throw new Error('No deal found');
         return { result: 'No deal found – skipped' };
       }
       if (!Object.keys(patch).length) return { result: 'No change specified' };
-      const next = updateOpportunity(app, loc, opp.id, patch);
+      const next = (await updateOpportunity(app, loc, opp.id, patch));
       return { result: `Deal “${next.name}” updated: ${Object.keys(patch).join(', ')}`, vars: { deal_id: next.id }, output: next };
     },
   });
@@ -169,12 +170,12 @@ export function crmActions(app: App): ActionDef[] {
       ],
       sample: { match: 'title', title_contains: 'Quote', action: 'complete' },
     },
-    run: (run, step, vars) => {
+    run: async (run, step, vars) => {
       const loc = run.location_id;
       let tasks: any[];
-      if (step.match === 'id') tasks = db.all('SELECT * FROM tasks WHERE id = ? AND location_id = ?', text(step.task_id, vars).trim(), loc);
+      if (step.match === 'id') tasks = (await db.all('SELECT * FROM tasks WHERE id = ? AND location_id = ?', text(step.task_id, vars).trim(), loc));
       else {
-        tasks = db.all('SELECT * FROM tasks WHERE contact_id = ? AND location_id = ? ORDER BY created_at DESC LIMIT 200', run.contact_id, loc);
+        tasks = (await db.all('SELECT * FROM tasks WHERE contact_id = ? AND location_id = ? ORDER BY created_at DESC LIMIT 200', run.contact_id, loc));
         if (step.match === 'title') tasks = tasks.filter((t) => String(t.title).toLowerCase().includes(text(step.title_contains, vars).toLowerCase()));
         if (step.action !== 'reopen') tasks = tasks.filter((t) => !t.done);
         else tasks = tasks.filter((t) => t.done);
@@ -191,7 +192,7 @@ export function crmActions(app: App): ActionDef[] {
           if (step.assigned_to) patch.assigned_to = step.assigned_to;
         }
         if (!Object.keys(patch).length) continue;
-        db.update('tasks', t.id, patch, loc);
+        await db.update('tasks', t.id, patch, loc);
         n++;
         if (step.action === 'complete') app.events.emit(loc, 'task.completed', { contactId: t.contact_id ?? undefined, task: { ...t, ...patch }, viaWorkflow: run.workflow_id, wfDepth: Number(run.event?.wfDepth ?? 0) + 1 });
       }
@@ -218,11 +219,11 @@ export function crmActions(app: App): ActionDef[] {
       provides: ['var.appointment_id'],
       sample: { when: 'in', amount: 2, unit: 'business_days', time: '10:00' },
     },
-    run: (run, step, vars) => {
-      const cal = parseJson(db.get<any>('SELECT * FROM calendars WHERE id = ? AND location_id = ?', step.calendar_id, run.location_id), ['availability', 'settings']) as CalendarRow | undefined;
+    run: async (run, step, vars) => {
+      const cal = parseJson((await db.get<any>('SELECT * FROM calendars WHERE id = ? AND location_id = ?', step.calendar_id, run.location_id)), ['availability', 'settings']) as CalendarRow | undefined;
       if (!cal) throw new Error('Calendar not found');
-      const start = whenDate(run, step, vars);
-      const appt = bookAppointment(app, cal, { start: start.toISOString(), contact: { id: run.contact_id }, notes: text(step.notes, vars), source: 'Workflow', skipCheck: !step.check });
+      const start = (await whenDate(run, step, vars));
+      const appt = (await bookAppointment(app, cal, { start: start.toISOString(), contact: { id: run.contact_id }, notes: text(step.notes, vars), source: 'Workflow', skipCheck: !step.check }));
       return { result: `Appointment booked: ${start.toISOString()}`, vars: { appointment_id: appt.id }, output: { id: appt.id, start_at: appt.start_at } };
     },
   });
@@ -244,27 +245,27 @@ export function crmActions(app: App): ActionDef[] {
       ],
       sample: { which: 'next', action: 'cancelled' },
     },
-    run: (run, step, vars) => {
+    run: async (run, step, vars) => {
       const loc = run.location_id;
       let a: any;
-      if (step.which === 'id') a = db.get('SELECT * FROM appointments WHERE id = ? AND location_id = ?', text(step.appointment_id, vars).trim(), loc);
-      else if (step.which === 'last') a = db.get(`SELECT * FROM appointments WHERE contact_id = ? AND location_id = ? AND status != 'blocked' ORDER BY start_at DESC LIMIT 1`, run.contact_id, loc);
-      else a = db.get(`SELECT * FROM appointments WHERE contact_id = ? AND location_id = ? AND status = 'confirmed' AND start_at >= ? ORDER BY start_at LIMIT 1`, run.contact_id, loc, now());
+      if (step.which === 'id') a = (await db.get('SELECT * FROM appointments WHERE id = ? AND location_id = ?', text(step.appointment_id, vars).trim(), loc));
+      else if (step.which === 'last') a = (await db.get(`SELECT * FROM appointments WHERE contact_id = ? AND location_id = ? AND status != 'blocked' ORDER BY start_at DESC LIMIT 1`, run.contact_id, loc));
+      else a = (await db.get(`SELECT * FROM appointments WHERE contact_id = ? AND location_id = ? AND status = 'confirmed' AND start_at >= ? ORDER BY start_at LIMIT 1`, run.contact_id, loc, now()));
       if (!a) return { result: 'No matching appointment' };
       const action = String(step.action ?? 'cancelled');
       if (action === 'reschedule') {
-        const start = whenDate(run, step, vars, 'new_');
+        const start = (await whenDate(run, step, vars, 'new_'));
         const dur = Date.parse(a.end_at) - Date.parse(a.start_at);
-        db.update('appointments', a.id, { start_at: start.toISOString(), end_at: new Date(start.getTime() + dur).toISOString(), reminder_sent: 0 });
-        const next = db.get<any>('SELECT * FROM appointments WHERE id = ?', a.id)!;
-        logActivity(app, loc, a.contact_id, 'appointment.rescheduled', `Appointment rescheduled to ${start.toISOString()}`);
+        await db.update('appointments', a.id, { start_at: start.toISOString(), end_at: new Date(start.getTime() + dur).toISOString(), reminder_sent: 0 });
+        const next = (await db.get<any>('SELECT * FROM appointments WHERE id = ?', a.id))!;
+        await logActivity(app, loc, a.contact_id, 'appointment.rescheduled', `Appointment rescheduled to ${start.toISOString()}`);
         app.events.emit(loc, 'appointment.rescheduled', { contactId: a.contact_id, appointment: next, previousStart: a.start_at, calendarId: a.calendar_id, viaWorkflow: run.workflow_id, wfDepth: Number(run.event?.wfDepth ?? 0) + 1 });
         return { result: `Appointment rescheduled to ${start.toISOString()}`, output: next };
       }
       if (!['cancelled', 'confirmed', 'showed', 'noshow'].includes(action)) throw new Error('Unknown action');
       if (a.status === action) return { result: `Appointment is already “${action}”` };
-      db.update('appointments', a.id, { status: action });
-      logActivity(app, loc, a.contact_id, 'appointment.status_changed', `Appointment: ${action}`);
+      await db.update('appointments', a.id, { status: action });
+      await logActivity(app, loc, a.contact_id, 'appointment.status_changed', `Appointment: ${action}`);
       app.events.emit(loc, 'appointment.status_changed', { contactId: a.contact_id, appointment: { ...a, status: action }, status: action, calendarId: a.calendar_id, viaWorkflow: run.workflow_id, wfDepth: Number(run.event?.wfDepth ?? 0) + 1 });
       return { result: `Appointment: ${action}` };
     },
@@ -287,18 +288,18 @@ export function crmActions(app: App): ActionDef[] {
       ],
       sample: { value: 'on', channels: ['sms', 'whatsapp'] },
     },
-    run: (run, step) => {
+    run: async (run, step) => {
       const on = step.value !== 'off';
       const chosen: string[] = (Array.isArray(step.channels) && step.channels.length ? step.channels : ['all']).map((c: unknown) => String(c).trim().toLowerCase()).filter((c: string) => DND_CHANNELS.some((d) => d[0] === c));
       if (!chosen.length) throw new Error('Not a valid channel (all, email, sms, whatsapp, call, chat)');
       for (const ch of chosen) {
         if (ch === 'all') {
-          db.update('contacts', run.contact_id, { dnd: on ? 1 : 0, updated_at: now() }, run.location_id);
-          if (!on) db.run('DELETE FROM wfx_dnd WHERE contact_id = ?', run.contact_id);
-        } else if (on) db.run('INSERT OR REPLACE INTO wfx_dnd (contact_id, channel, at) VALUES (?, ?, ?)', run.contact_id, ch, now());
-        else db.run('DELETE FROM wfx_dnd WHERE contact_id = ? AND channel = ?', run.contact_id, ch);
+          await db.update('contacts', run.contact_id, { dnd: on ? 1 : 0, updated_at: now() }, run.location_id);
+          if (!on) await db.run('DELETE FROM wfx_dnd WHERE contact_id = ?', run.contact_id);
+        } else if (on) await db.run('INSERT INTO wfx_dnd (contact_id, channel, at) VALUES (?, ?, ?) ON CONFLICT (contact_id, channel) DO UPDATE SET at = EXCLUDED.at', run.contact_id, ch, now());
+        else await db.run('DELETE FROM wfx_dnd WHERE contact_id = ? AND channel = ?', run.contact_id, ch);
       }
-      logActivity(app, run.location_id, run.contact_id, 'dnd.changed', `Do Not Disturb ${on ? 'on' : 'off'}: ${chosen.join(', ')}`);
+      await logActivity(app, run.location_id, run.contact_id, 'dnd.changed', `Do Not Disturb ${on ? 'on' : 'off'}: ${chosen.join(', ')}`);
       return { result: `Do Not Disturb ${on ? 'on' : 'off'} (${chosen.join(', ')})` };
     },
   });
@@ -322,13 +323,13 @@ export function crmActions(app: App): ActionDef[] {
       ],
       sample: { expression: 'number(contact.custom.budget) > 1000', add: ['vip'], else_add: ['standard'] },
     },
-    run: (run, step, vars) => {
+    run: async (run, step, vars) => {
       const ok = !((Array.isArray(step.conditions) && step.conditions.length) || String(step.expression ?? '').trim()) ? true : gate(step, vars);
       const addT = (ok ? step.add : step.else_add) ?? [];
       const rem = (ok ? step.remove : step.else_remove) ?? [];
       const clean = (l: unknown[]) => l.map((t) => text(t, vars).trim()).filter(Boolean);
-      if (clean(addT).length) addTags(app, run.location_id, run.contact_id, clean(addT));
-      if (clean(rem).length) removeTags(app, run.location_id, run.contact_id, clean(rem));
+      if (clean(addT).length) await addTags(app, run.location_id, run.contact_id, clean(addT));
+      if (clean(rem).length) await removeTags(app, run.location_id, run.contact_id, clean(rem));
       return { result: `${ok ? 'Condition met' : 'Condition not met'}: +${clean(addT).join(', ') || '–'} −${clean(rem).join(', ') || '–'}` };
     },
   });
@@ -354,20 +355,20 @@ export function crmActions(app: App): ActionDef[] {
     },
     run: async (run, step, vars) => {
       const loc = run.location_id;
-      const team = userMap(loc);
+      const team = (await userMap(loc));
       const rows = rowsOf<{ user_id: string; weight: number }>(step.rows, ['user_id']);
-      const cands = (rows.length ? rows.map((r) => ({ id: String(r.user_id), weight: Math.max(0, Number(r.weight ?? 1)) })) : [...team.keys()].map((id) => ({ id, weight: 1 }))).filter((c) => team.has(c.id) || db.get('SELECT 1 FROM users WHERE id = ?', c.id));
+      const cands = (await asyncFilter((rows.length ? rows.map((r) => ({ id: String(r.user_id), weight: Math.max(0, Number(r.weight ?? 1)) })) : [...team.keys()].map((id) => ({ id, weight: 1 }))), async (c) => team.has(c.id) || (await db.get('SELECT 1 FROM users WHERE id = ?', c.id))));
       if (!cands.length) throw new Error('No team member to assign');
-      const contact = getContact(app, loc, run.contact_id);
+      const contact = (await getContact(app, loc, run.contact_id));
       if (step.skip_if_assigned && contact?.assigned_to) return { result: 'Already assigned – not changed' };
-      const uid = nextWeighted(app, loc, `${run.workflow_id}:${step.id}`, cands);
+      const uid = (await nextWeighted(app, loc, `${run.workflow_id}:${step.id}`, cands));
       if (!uid) throw new Error('All weights are 0');
-      const user = db.get<any>('SELECT id, name, email FROM users WHERE id = ?', uid)!;
+      const user = (await db.get<any>('SELECT id, name, email FROM users WHERE id = ?', uid))!;
       const target = String(step.target ?? 'contact');
-      if (target === 'contact' || target === 'both') db.update('contacts', run.contact_id, { assigned_to: uid, updated_at: now() }, loc);
-      if (target === 'opportunity' || target === 'both') db.run(`UPDATE opportunities SET assigned_to = ?, updated_at = ? WHERE contact_id = ? AND location_id = ? AND status = 'open'`, uid, now(), run.contact_id, loc);
-      logActivity(app, loc, run.contact_id, 'assigned', `Zugewiesen an ${user.name}`);
-      if (step.task_notify) void Promise.resolve(app.services.pushNotify?.({ userIds: [uid], kind: 'tasks', title: 'Neu zugewiesen', body: String(vars.contact?.name ?? ''), url: `/app/contacts/${run.contact_id}`, tag: `assign-${run.contact_id}` })).catch(() => {});
+      if (target === 'contact' || target === 'both') await db.update('contacts', run.contact_id, { assigned_to: uid, updated_at: now() }, loc);
+      if (target === 'opportunity' || target === 'both') await db.run(`UPDATE opportunities SET assigned_to = ?, updated_at = ? WHERE contact_id = ? AND location_id = ? AND status = 'open'`, uid, now(), run.contact_id, loc);
+      await logActivity(app, loc, run.contact_id, 'assigned', `Zugewiesen an ${user.name}`);
+      if (step.task_notify) void Promise.resolve((await app.services.pushNotify?.({ userIds: [uid], kind: 'tasks', title: 'Neu zugewiesen', body: String(vars.contact?.name ?? ''), url: `/app/contacts/${run.contact_id}`, tag: `assign-${run.contact_id}` }))).catch(() => {});
       return { result: `Zugewiesen an ${user.name}`, vars: { assigned_user: { id: user.id, name: user.name, email: user.email } }, output: { id: user.id, name: user.name } };
     },
   });
@@ -385,9 +386,9 @@ export function crmActions(app: App): ActionDef[] {
       fields: [{ key: 'keep_current', label: 'Diesen Workflow weiterlaufen lassen', type: 'bool', default: true }],
       sample: { keep_current: true },
     },
-    run: (run, step) => {
+    run: async (run, step) => {
       const keep = step.keep_current !== false;
-      const r = db.run(`UPDATE workflow_runs SET status = 'stopped', updated_at = ? WHERE contact_id = ? AND location_id = ? AND status IN ('active','waiting') ${keep ? 'AND id != ?' : ''}`, now(), run.contact_id, run.location_id, ...(keep ? [run.id] : []));
+      const r = (await db.run(`UPDATE workflow_runs SET status = 'stopped', updated_at = ? WHERE contact_id = ? AND location_id = ? AND status IN ('active','waiting') ${keep ? 'AND id != ?' : ''}`, now(), run.contact_id, run.location_id, ...(keep ? [run.id] : [])));
       return { result: `${r.changes} run${r.changes === 1 ? '' : 's'} stopped` };
     },
   });
@@ -417,33 +418,33 @@ export function crmActions(app: App): ActionDef[] {
       const title = text(step.title, vars).slice(0, 120) || 'Notification';
       const body = text(step.body, vars);
       const channels: string[] = (Array.isArray(step.channels) && step.channels.length ? step.channels : ['app']).map((c: unknown) => String(c).trim().toLowerCase());
-      const team = userMap(loc);
+      const team = (await userMap(loc));
       let ids: string[];
       if (step.recipients === 'users') ids = (Array.isArray(step.user_ids) ? step.user_ids : []).map(String).filter((u: string) => team.has(u));
       else if (step.recipients === 'all') ids = [...team.keys()];
       else {
-        const owner = getContact(app, loc, run.contact_id)?.assigned_to;
-        ids = owner && db.get('SELECT 1 FROM users WHERE id = ?', owner) ? [owner] : [...team.keys()];
+        const owner = (await getContact(app, loc, run.contact_id))?.assigned_to;
+        ids = owner && (await db.get('SELECT 1 FROM users WHERE id = ?', owner)) ? [owner] : [...team.keys()];
       }
       const done: string[] = [];
       const link = `/app/contacts/${run.contact_id}`;
       if (channels.includes('app') && ids.length) {
         let n = 0;
-        for (const u of ids) n += Number(app.services.mobileFeed?.({ locationId: loc, type: 'workflow', area: '', userId: u, title, body, link, ref: `wf:${run.id}:${step.id}:${u}` }) ?? 0);
+        for (const u of ids) n += Number((await app.services.mobileFeed?.({ locationId: loc, type: 'workflow', area: '', userId: u, title, body, link, ref: `wf:${run.id}:${step.id}:${u}` })) ?? 0);
         done.push(`App (${n})`);
       }
       if (channels.includes('push') && ids.length) {
-        const r = await Promise.resolve(app.services.pushNotify?.({ userIds: ids, kind: 'tasks', title, body, url: link, tag: `wf-${run.id}` })).catch(() => undefined);
+        const r = await Promise.resolve((await app.services.pushNotify?.({ userIds: ids, kind: 'tasks', title, body, url: link, tag: `wf-${run.id}` }))).catch(() => undefined);
         done.push(`Push (${r?.sent ?? 0})`);
       }
       if (channels.includes('email')) {
-        const emails = ids.map((u) => team.get(u)?.email ?? db.get<any>('SELECT email FROM users WHERE id = ?', u)?.email).filter(Boolean);
+        const emails = (await asyncMap(ids, async (u) => team.get(u)?.email ?? (await db.get<any>('SELECT email FROM users WHERE id = ?', u))?.email)).filter(Boolean);
         for (const e of emails.length ? emails : [undefined]) await notifyTeam(app, loc, title, `${body}\n\n${app.baseUrl()}${link}`, e);
         done.push(`Email (${emails.length || 1})`);
       }
       if (channels.includes('sms')) {
         const numbers = text(step.sms_to, vars).split(/[,;\s]+/).filter(Boolean);
-        const l = app.location(loc);
+        const l = (await app.location(loc));
         let sent = 0;
         for (const n of numbers.slice(0, 5)) {
           try {
@@ -527,7 +528,7 @@ export function crmActions(app: App): ActionDef[] {
       const items = rowsOf<any>(step.rows, ['name']).map((r) => ({ name: text(r.name, vars), qty: Number(text(r.qty ?? 1, vars)) || 1, price_cents: euro(r.price ?? 0, vars), ...(r.tax !== undefined && String(r.tax).trim() !== '' ? { tax_rate: Number(parseNumber(text(r.tax, vars))) } : {}) }));
       if (!items.length) throw new Error('Give at least one line item');
       const issued = now();
-      let inv: any = createInvoice(app, loc, { kind: step.kind === 'estimate' ? 'estimate' : 'invoice', contact_id: run.contact_id, title: text(step.title, vars), items, due_at: step.due_days ? new Date(Date.now() + Number(step.due_days) * 864e5).toISOString() : undefined, issued_at: issued });
+      let inv: any = await createInvoice(app, loc, { kind: step.kind === 'estimate' ? 'estimate' : 'invoice', contact_id: run.contact_id, title: text(step.title, vars), items, due_at: step.due_days ? new Date(Date.now() + Number(step.due_days) * 864e5).toISOString() : undefined, issued_at: issued });
       // Sending finalises the invoice (it gets its number then), so the outcome is read afterwards.
       if (step.send !== false) inv = await sendInvoice(app, loc, inv, { channel: step.channel, subject: step.subject ? text(step.subject, vars) : undefined, body: step.message ? text(step.message, vars) : undefined });
       const out: ActionOutcome = { result: `${inv.kind === 'estimate' ? 'Quote' : 'Invoice'}${inv.number ? ` ${inv.number}` : ''} created${step.send !== false ? ' and sent' : ''}`, vars: { invoice_url: invoiceUrl(inv), invoice_number: inv.number, invoice_id: inv.id }, output: { id: inv.id, number: inv.number, total_cents: inv.total_cents } };
@@ -561,20 +562,20 @@ export function crmActions(app: App): ActionDef[] {
       let url: string;
       const out: ActionOutcome = { result: '' };
       if (step.mode === 'product') {
-        const p = db.get<any>('SELECT * FROM products WHERE (id = ? OR id = ?) AND location_id = ?', text(step.product_id, vars).trim(), String(step.product_id ?? ''), loc);
+        const p = (await db.get<any>('SELECT * FROM products WHERE (id = ? OR id = ?) AND location_id = ?', text(step.product_id, vars).trim(), String(step.product_id ?? ''), loc));
         if (!p) throw new Error('Product not found');
         url = p.payment_link || `${app.baseUrl()}/buy/${encodeURIComponent(p.id)}`;
       } else {
         const gross = euro(step.amount, vars);
         if (gross <= 0) throw new Error('The amount must be greater than 0');
-        const settings = app.location(loc)?.settings.invoices ?? {};
+        const settings = (await app.location(loc))?.settings.invoices ?? {};
         const rate = settings.small_business ? 0 : Number(settings.tax_rate ?? 19);
-        const draft = createInvoice(app, loc, { kind: 'invoice', contact_id: run.contact_id, title: text(step.title, vars) || 'Payment', items: [{ name: text(step.title, vars) || 'Payment', qty: 1, price_cents: Math.round(gross / (1 + rate / 100)), tax_rate: rate }] });
+        const draft = (await createInvoice(app, loc, { kind: 'invoice', contact_id: run.contact_id, title: text(step.title, vars) || 'Payment', items: [{ name: text(step.title, vars) || 'Payment', qty: 1, price_cents: Math.round(gross / (1 + rate / 100)), tax_rate: rate }] }));
         // The customer sees this invoice: it is finalised now (number, freeze).
-        const inv = ensureFinal(app, loc, draft.id);
+        const inv = (await ensureFinal(app, loc, draft.id));
         url = invoiceUrl(inv);
         out.vars = { payment_url: url, invoice_id: inv.id, invoice_number: inv.number };
-        app.db.run(`UPDATE invoices SET sent_at = ? WHERE id = ?`, now(), inv.id);
+        await app.db.run(`UPDATE invoices SET sent_at = ? WHERE id = ?`, now(), inv.id);
       }
       out.vars = { ...(out.vars ?? {}), payment_url: url };
       if (step.send) {
@@ -609,19 +610,19 @@ export function crmActions(app: App): ActionDef[] {
     },
     run: async (run, step, vars) => {
       const loc = run.location_id;
-      const tpl = db.get<any>(`SELECT * FROM contracts WHERE id = ? AND location_id = ? AND kind = 'template'`, String(step.template_id ?? ''), loc);
+      const tpl = (await db.get<any>(`SELECT * FROM contracts WHERE id = ? AND location_id = ? AND kind = 'template'`, String(step.template_id ?? ''), loc));
       if (!tpl) throw new Error('Contract template not found');
-      const contact = getContact(app, loc, run.contact_id)!;
+      const contact = (await getContact(app, loc, run.contact_id))!;
       const url = (c: any) => `${app.baseUrl()}/s/${c.public_token}`;
       const row = { id: newId(), location_id: loc, kind: 'contract', contact_id: contact.id, title: text(step.title || tpl.title, vars).slice(0, 200), content: render(tpl.content, vars), status: 'draft', public_token: token(24), created_at: now(), updated_at: now() };
-      db.insert('contracts', row);
+      await db.insert('contracts', row);
       const out: ActionOutcome = { result: `Contract “${row.title}” created`, vars: { contract_url: url(row), contract_id: row.id }, output: { id: row.id, url: url(row) } };
       if (step.send !== false) {
-        db.update('contracts', row.id, { status: 'sent', sent_at: now(), updated_at: now() });
-        const v = { contact: contactVars(contact), location: app.location(loc), contract: { title: row.title, url: url(row) } };
+        await db.update('contracts', row.id, { status: 'sent', sent_at: now(), updated_at: now() });
+        const v = { contact: contactVars(contact), location: (await app.location(loc)), contract: { title: row.title, url: url(row) } };
         const m = await sendToContact(app, loc, { contactId: contact.id, channel: step.channel === 'sms' ? 'sms' : 'email', subject: render('Please sign: {{contract.title}}', v), body: render('Hello {{contact.first_name|}},\n\nhere is the contract “{{contract.title}}” to read and sign:\n{{contract.url}}\n\nKind regards\n{{location.name}}', v), source: 'Contract' });
         if (m.status === 'failed') throw new Error(m.error);
-        logActivity(app, loc, contact.id, 'contract.sent', `Contract “${row.title}” sent`);
+        await logActivity(app, loc, contact.id, 'contract.sent', `Contract “${row.title}” sent`);
         out.result += ' and sent';
       }
       return out;
@@ -629,7 +630,7 @@ export function crmActions(app: App): ActionDef[] {
   });
 
   // --- community ----------------------------------------------------------------------------------
-  const group = (loc: string, gid: unknown) => db.get<any>('SELECT * FROM community_groups WHERE id = ? AND location_id = ?', String(gid ?? ''), loc);
+  const group = async (loc: string, gid: unknown) => (await db.get<any>('SELECT * FROM community_groups WHERE id = ? AND location_id = ?', String(gid ?? ''), loc));
   add({
     meta: {
       type: 'community_join',
@@ -642,14 +643,14 @@ export function crmActions(app: App): ActionDef[] {
       fields: [{ key: 'group_id', label: 'Group', type: 'group', required: true }, { key: 'tier', label: 'Tier (name or ID, on joining only)', type: 'text', placeholder: 'blank = first active tier' }],
       sample: { group_id: '', tier: '' },
     },
-    run: (run, step) => {
-      const g = group(run.location_id, step.group_id);
+    run: async (run, step) => {
+      const g = (await group(run.location_id, step.group_id));
       if (!g) throw new Error('Community group not found');
-      const contact = getContact(app, run.location_id, run.contact_id)!;
+      const contact = (await getContact(app, run.location_id, run.contact_id))!;
       // Groups that let people in by joining (page, tiers, payments) take a real membership.
       const kit = app.services.communityMembers;
-      if (kit?.joinMode(g)) return { result: `${g.name}: ${kit.add(g, contact, String(step.tier ?? '').trim())}` };
-      const joined = joinGroup(app, g, contact);
+      if (kit && (await kit.joinMode(g))) return { result: `${g.name}: ${await kit.add(g, contact, String(step.tier ?? '').trim())}` };
+      const joined = (await joinGroup(app, g, contact));
       return { result: joined ? `Added to “${g.name}”` : `Already a member of “${g.name}”` };
     },
   });
@@ -665,12 +666,12 @@ export function crmActions(app: App): ActionDef[] {
       fields: [{ key: 'group_id', label: 'Group', type: 'group', required: true }],
       sample: { group_id: '' },
     },
-    run: (run, step) => {
-      const g = group(run.location_id, step.group_id);
+    run: async (run, step) => {
+      const g = (await group(run.location_id, step.group_id));
       if (!g) throw new Error('Community group not found');
       const kit = app.services.communityMembers;
-      if (kit?.joinMode(g)) return { result: kit.remove(g, { id: run.contact_id }) };
-      const r = db.run('DELETE FROM community_members WHERE group_id = ? AND contact_id = ? AND location_id = ?', g.id, run.contact_id, run.location_id);
+      if (kit && (await kit.joinMode(g))) return { result: await kit.remove(g, { id: run.contact_id }) };
+      const r = (await db.run('DELETE FROM community_members WHERE group_id = ? AND contact_id = ? AND location_id = ?', g.id, run.contact_id, run.location_id));
       return { result: r.changes ? `Removed from “${g.name}”` : `Not a member of “${g.name}”` };
     },
   });

@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, LocationRow, Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, text, type Ctx } from '../core/http.js';
 import { applyDelivery, channelFetch, deleteAccount, firstSeen, getAccount, header, noteError, noteWebhook, publicUrl, safeEqual, saveAccount, secretsSet, type ChannelAccount } from '../services/channel-kit.js';
@@ -45,19 +46,19 @@ export const smsProvidersModule: Module = {
         last_error: a?.last_error ?? null,
       };
     };
-    const settingsOf = (loc: string) => app.location(loc)?.settings ?? {};
-    const writeSmsSettings = (loc: string, patch: Record<string, any>) => {
-      const s = settingsOf(loc);
-      db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ ...s, sms: { ...(s.sms ?? {}), ...patch } }), loc);
+    const settingsOf = async (loc: string) => (await app.location(loc))?.settings ?? {};
+    const writeSmsSettings = async (loc: string, patch: Record<string, any>) => {
+      const s = (await settingsOf(loc));
+      await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ ...s, sms: { ...(s.sms ?? {}), ...patch } }), loc);
     };
 
     // --- settings ----------------------------------------------------------------------------
-    router.get('/api/settings/channels/sms', 'location', (ctx) => ({
-      active: String(settingsOf(ctx.locationId).sms?.provider ?? 'log'),
-      providers: Object.fromEntries((Object.keys(SMS_PROVIDERS) as SmsProvider[]).map((p) => [p, out(p, ctx.locationId, getAccount(app, ctx.locationId, chan(p)))])),
+    router.get('/api/settings/channels/sms', 'location', async (ctx) => ({
+      active: String((await settingsOf(ctx.locationId)).sms?.provider ?? 'log'),
+      providers: Object.fromEntries((await asyncMap((Object.keys(SMS_PROVIDERS) as SmsProvider[]), async (p) => [p, out(p, ctx.locationId, (await getAccount(app, ctx.locationId, chan(p))))]))),
     }));
 
-    router.put('/api/settings/channels/sms/:provider', 'location', (ctx) => {
+    router.put('/api/settings/channels/sms/:provider', 'location', async (ctx) => {
       const p = providerOf(ctx);
       const spec = SMS_PROVIDERS[p];
       const b = ctx.body ?? {};
@@ -77,28 +78,28 @@ export const smsProvidersModule: Module = {
         if (v && f.pattern && !f.pattern.test(v)) throw bad(`${f.label} sieht ungültig aus${f.hint ? ` (z. B. ${f.hint})` : ''}`);
         config[f.key] = v;
       }
-      const a = saveAccount(app, ctx.locationId, chan(p), { config, secrets, regenerateKey: !!b.regenerate_webhook });
+      const a = (await saveAccount(app, ctx.locationId, chan(p), { config, secrets, regenerateKey: !!b.regenerate_webhook }));
       if (b.activate) {
         if (!smsConfigured(p, a)) throw bad(`${spec.label}: bitte alle Pflichtfelder ausfüllen`);
-        writeSmsSettings(ctx.locationId, { provider: p });
+        await writeSmsSettings(ctx.locationId, { provider: p });
       }
       return out(p, ctx.locationId, a);
     });
 
-    router.delete('/api/settings/channels/sms/:provider', 'location', (ctx) => {
+    router.delete('/api/settings/channels/sms/:provider', 'location', async (ctx) => {
       const p = providerOf(ctx);
-      deleteAccount(app, ctx.locationId, chan(p));
-      if (settingsOf(ctx.locationId).sms?.provider === p) writeSmsSettings(ctx.locationId, { provider: 'log' });
+      await deleteAccount(app, ctx.locationId, chan(p));
+      if ((await settingsOf(ctx.locationId)).sms?.provider === p) await writeSmsSettings(ctx.locationId, { provider: 'log' });
       return { ok: true };
     });
 
     router.post('/api/settings/channels/sms/:provider/test', 'location', async (ctx) => {
       const p = providerOf(ctx);
-      const a = getAccount(app, ctx.locationId, chan(p));
+      const a = (await getAccount(app, ctx.locationId, chan(p)));
       if (!smsConfigured(p, a)) throw bad(`${SMS_PROVIDERS[p].label} ist noch nicht vollständig eingerichtet`);
       try {
         const info = await testSms(p, { secrets: a.secrets, config: a.config }, fetcher());
-        noteError(app, ctx.locationId, chan(p), null);
+        await noteError(app, ctx.locationId, chan(p), null);
         return { ok: true, info };
       } catch (e) {
         throw new HttpError(502, (e as Error).message);
@@ -107,7 +108,7 @@ export const smsProvidersModule: Module = {
 
     // --- sending: plugs into deliverSms -----------------------------------------------------------
     const transport = (p: SmsProvider) => async (loc: LocationRow, to: string, body: string) => {
-      const a = getAccount(app, loc.id, chan(p));
+      const a = (await getAccount(app, loc.id, chan(p)));
       if (!smsConfigured(p, a)) throw new Error(`${SMS_PROVIDERS[p].label} ist nicht eingerichtet (Einstellungen → E-Mail & SMS)`);
       const r = await sendSms(p, { secrets: a.secrets, config: a.config }, to, body, fetcher(), `${app.baseUrl()}${path(p, loc.id, a)}`);
       return { status: 'sent' as const, providerId: r.providerId || undefined };
@@ -115,10 +116,10 @@ export const smsProvidersModule: Module = {
     app.services.smsTransports = { ...(app.services.smsTransports ?? {}), ...Object.fromEntries((Object.keys(SMS_PROVIDERS) as SmsProvider[]).map((p) => [p, transport(p)])) };
 
     // --- webhooks: delivery reports + inbound SMS ---------------------------------------------------
-    router.post('/hooks/sms/:provider/:loc/:key', 'public', (ctx) => {
+    router.post('/hooks/sms/:provider/:loc/:key', 'public', async (ctx) => {
       if (!isSmsProvider(ctx.params.provider)) throw notFound();
       const p: SmsProvider = ctx.params.provider;
-      const a = getAccount(app, ctx.params.loc, chan(p));
+      const a = (await getAccount(app, ctx.params.loc, chan(p)));
       if (!a || !safeEqual(ctx.params.key, a.hook_key)) throw notFound();
       const loc = a.location_id;
       const url = publicUrl(app, ctx.url.pathname, ctx.url.search);
@@ -142,16 +143,16 @@ export const smsProvidersModule: Module = {
           w = parsePlivo(ctx.body);
           break;
       }
-      noteWebhook(app, loc, chan(p));
+      await noteWebhook(app, loc, chan(p));
       let events = 0;
       let inbound = 0;
       for (const e of w.events) {
-        if (e.eventId && !firstSeen(app, loc, chan(p), `ev:${e.eventId}`)) continue;
-        events += applyDelivery(app, loc, 'sms', e);
+        if (e.eventId && !(await firstSeen(app, loc, chan(p), `ev:${e.eventId}`))) continue;
+        events += (await applyDelivery(app, loc, 'sms', e));
       }
       for (const m of w.inbound) {
-        if (m.id && !firstSeen(app, loc, chan(p), `in:${m.id}`)) continue;
-        receiveMessage(app, loc, { channel: 'sms', from: m.from, body: m.text || '(leer)', to: m.to });
+        if (m.id && !(await firstSeen(app, loc, chan(p), `in:${m.id}`))) continue;
+        await receiveMessage(app, loc, { channel: 'sms', from: m.from, body: m.text || '(leer)', to: m.to });
         inbound++;
       }
       // Plivo's message URL may expect XML; an empty <Response/> sends no auto-reply.
@@ -179,10 +180,10 @@ export const smsProvidersModule: Module = {
   },
 };
 
-function probe(app: App, loc: string) {
-  const p = app.location(loc)?.settings.sms?.provider;
+async function probe(app: App, loc: string) {
+  const p = (await app.location(loc))?.settings.sms?.provider;
   if (!isSmsProvider(p)) return { status: 'info' as const, detail: p === 'twilio' ? 'Twilio active' : p === 'http' ? 'HTTP gateway active' : 'No API provider selected' };
-  const a = getAccount(app, loc, chan(p));
+  const a = (await getAccount(app, loc, chan(p)));
   if (!smsConfigured(p, a)) return { status: 'partial' as const, detail: `${SMS_PROVIDERS[p].label} incomplete` };
   if (a.last_error) return { status: 'partial' as const, detail: `${SMS_PROVIDERS[p].label}: ${a.last_error.slice(0, 80)}` };
   return { status: 'ok' as const, detail: SMS_PROVIDERS[p].label };

@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad, html, notFound, num, str } from '../core/http.js';
@@ -58,13 +59,13 @@ const TOOLS: Tool[] = [
   },
 ];
 
-function cleanDownloads(app: App, locationId: string, input: unknown) {
+async function cleanDownloads(app: App, locationId: string, input: unknown) {
   if (!Array.isArray(input)) throw bad('Downloads: list expected');
-  return input.slice(0, 30).map((d: any) => {
-    const u = app.db.get('SELECT id, name FROM uploads WHERE id = ? AND location_id = ?', String(d?.upload_id ?? ''), locationId);
+  return (await asyncMap(input.slice(0, 30), async (d: any) => {
+    const u = (await app.db.get('SELECT id, name FROM uploads WHERE id = ? AND location_id = ?', String(d?.upload_id ?? ''), locationId));
     if (!u) throw bad('Download file not found');
     return { upload_id: u.id, name: str(d?.name, 'Dateiname', { max: 200 }) || u.name };
-  });
+  }));
 }
 
 function cleanVideo(v: unknown): string {
@@ -74,10 +75,10 @@ function cleanVideo(v: unknown): string {
 }
 
 /** A hosted video of this sub-account (finished upload) or none. */
-function cleanVideoId(app: App, locationId: string, v: unknown): string | null {
+async function cleanVideoId(app: App, locationId: string, v: unknown): Promise<string | null> {
   const s = str(v, 'Video', { max: 60 });
   if (!s) return null;
-  if (!readyVideo(app, locationId, s)) throw bad('Video not found or upload not finished yet');
+  if (!(await readyVideo(app, locationId, s))) throw bad('Video not found or upload not finished yet');
   return s;
 }
 
@@ -153,50 +154,50 @@ export const coursesModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
-    const uniqueSlug = (loc: string, base: string, except = '') => {
+    const uniqueSlug = async (loc: string, base: string, except = '') => {
       const root = slugify(base) || 'kurs';
       let slug = root;
-      for (let i = 2; db.get('SELECT id FROM courses WHERE location_id = ? AND slug = ? AND id != ?', loc, slug, except); i++) slug = `${root}-${i}`;
+      for (let i = 2; (await db.get('SELECT id FROM courses WHERE location_id = ? AND slug = ? AND id != ?', loc, slug, except)); i++) slug = `${root}-${i}`;
       return slug;
     };
-    const mustCourse = (loc: string, cid: string) => {
-      const c = getCourse(app, loc, cid);
+    const mustCourse = async (loc: string, cid: string) => {
+      const c = (await getCourse(app, loc, cid));
       if (!c) throw notFound('Course not found');
       return c;
     };
-    const touch = (cid: string) => db.run('UPDATE courses SET updated_at = ? WHERE id = ?', now(), cid);
-    const stats = (cid: string) =>
-      db.get(
+    const touch = async (cid: string) => (await db.run('UPDATE courses SET updated_at = ? WHERE id = ?', now(), cid));
+    const stats = async (cid: string) =>
+      (await db.get(
         `SELECT (SELECT COUNT(*) FROM course_modules WHERE course_id = ?) AS modules,
                 (SELECT COUNT(*) FROM course_lessons WHERE course_id = ?) AS lessons,
                 (SELECT COALESCE(SUM(duration_min), 0) FROM course_lessons WHERE course_id = ? AND published = 1) AS minutes,
                 (SELECT COUNT(*) FROM course_enrollments WHERE course_id = ? AND status = 'active') AS members,
                 (SELECT COUNT(*) FROM course_enrollments WHERE course_id = ? AND status = 'active' AND completed_at IS NOT NULL) AS completed`,
         cid, cid, cid, cid, cid,
-      );
-    const courseOut = (c: any) => ({ ...c, settings: courseSettings(c), ...stats(c.id), url: `${portalUrl(app, c.location_id)}/c/${encodeURIComponent(c.slug)}` });
+      ));
+    const courseOut = async (c: any) => ({ ...c, settings: courseSettings(c), ...(await stats(c.id)), url: `${(await portalUrl(app, c.location_id))}/c/${encodeURIComponent(c.slug)}` });
 
     // --- portal settings (before /api/courses/:id) -------------------------------------
-    const portalOf = (loc: string) => {
-      const row = parseJson(db.get('SELECT * FROM course_portals WHERE location_id = ?', loc), ['settings']);
-      const l = app.location(loc)!;
+    const portalOf = async (loc: string) => {
+      const row = parseJson((await db.get('SELECT * FROM course_portals WHERE location_id = ?', loc)), ['settings']);
+      const l = (await app.location(loc))!;
       const brand = l.settings?.branding ?? {};
       return {
         slug: row?.slug ?? '',
         settings: { title: '', welcome: '', color: '', logo_url: '', support_email: '', ...(row?.settings ?? {}) },
         defaults: { title: `${brand.name || l.name} – members’ area`, color: brand.color || '#2563eb', logo_url: brand.logo_url || l.logo_url || '', support_email: brand.support_email || l.email || '' },
-        url: portalUrl(app, loc),
+        url: (await portalUrl(app, loc)),
       };
     };
     router.get('/api/courses/portal', 'location', (ctx) => portalOf(ctx.locationId));
-    router.patch('/api/courses/portal', 'location', (ctx) => {
-      const cur = portalOf(ctx.locationId);
+    router.patch('/api/courses/portal', 'location', async (ctx) => {
+      const cur = (await portalOf(ctx.locationId));
       const b = ctx.body ?? {};
       let slug: string | null = cur.slug || null;
       if (b.slug !== undefined) {
         slug = b.slug ? slugify(String(b.slug)) : null;
-        if (slug && db.get('SELECT location_id FROM course_portals WHERE slug = ? AND location_id != ?', slug, ctx.locationId)) throw bad('This address is already taken');
-        if (slug && db.get('SELECT id FROM locations WHERE id = ? AND id != ?', slug, ctx.locationId)) throw bad('This address is already taken');
+        if (slug && (await db.get('SELECT location_id FROM course_portals WHERE slug = ? AND location_id != ?', slug, ctx.locationId))) throw bad('This address is already taken');
+        if (slug && (await db.get('SELECT id FROM locations WHERE id = ? AND id != ?', slug, ctx.locationId))) throw bad('This address is already taken');
       }
       const s = { ...cur.settings };
       const p = b.settings ?? {};
@@ -208,7 +209,7 @@ export const coursesModule: Module = {
         if (p.color && !HEX.test(p.color)) throw bad('Colour as #rrggbb');
         s.color = p.color || '';
       }
-      db.run(
+      await db.run(
         'INSERT INTO course_portals (location_id, slug, settings, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET slug = excluded.slug, settings = excluded.settings, updated_at = excluded.updated_at',
         ctx.locationId,
         slug,
@@ -219,15 +220,14 @@ export const coursesModule: Module = {
     });
 
     // --- courses -------------------------------------------------------------------------
-    router.get('/api/courses', 'location', (ctx) =>
-      db
-        .all('SELECT * FROM courses WHERE location_id = ? ORDER BY position, created_at', ctx.locationId)
-        .map((c) => courseOut(parseJson(c, ['access', 'settings']))),
+    router.get('/api/courses', 'location', async (ctx) =>
+      (await asyncMap((await db
+        .all('SELECT * FROM courses WHERE location_id = ? ORDER BY position, created_at', ctx.locationId)), (c) => courseOut(parseJson(c, ['access', 'settings'])))),
     );
-    router.post('/api/courses', 'location', (ctx) => {
+    router.post('/api/courses', 'location', async (ctx) => {
       const title = str(ctx.body.title, 'Title', { required: true, max: 160 });
-      const slug = uniqueSlug(ctx.locationId, ctx.body.slug || title);
-      const pos = db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM courses WHERE location_id = ?', ctx.locationId)!.n;
+      const slug = (await uniqueSlug(ctx.locationId, ctx.body.slug || title));
+      const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM courses WHERE location_id = ?', ctx.locationId))!.n;
       const c = {
         id: id(),
         location_id: ctx.locationId,
@@ -242,27 +242,27 @@ export const coursesModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.tx(() => {
-        db.insert('courses', c);
+      await db.tx(async () => {
+        await db.insert('courses', c);
         // A starting point instead of an empty page.
         if (ctx.body.empty !== true) {
           const m = { id: id(), location_id: ctx.locationId, course_id: c.id, title: 'Module 1', position: 0, created_at: now(), updated_at: now() };
-          db.insert('course_modules', m);
-          db.insert('course_lessons', { id: id(), location_id: ctx.locationId, course_id: c.id, module_id: m.id, title: 'Welcome', position: 0, body: 'Glad you are here! In this course you will learn …', created_at: now(), updated_at: now() });
+          await db.insert('course_modules', m);
+          await db.insert('course_lessons', { id: id(), location_id: ctx.locationId, course_id: c.id, module_id: m.id, title: 'Welcome', position: 0, body: 'Glad you are here! In this course you will learn …', created_at: now(), updated_at: now() });
         }
       });
-      return courseOut(getCourse(app, ctx.locationId, c.id));
+      return courseOut((await getCourse(app, ctx.locationId, c.id)));
     });
-    router.get('/api/courses/:id', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      return { ...courseOut(c), modules: courseOutline(app, c.id), defaults: { welcome_subject: DEFAULT_WELCOME_SUBJECT, welcome_body: DEFAULT_WELCOME_BODY } };
+    router.get('/api/courses/:id', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      return { ...(await courseOut(c)), modules: (await courseOutline(app, c.id)), defaults: { welcome_subject: DEFAULT_WELCOME_SUBJECT, welcome_body: DEFAULT_WELCOME_BODY } };
     });
-    router.patch('/api/courses/:id', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
+    router.patch('/api/courses/:id', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { updated_at: now() };
       if (b.title !== undefined) patch.title = str(b.title, 'Title', { required: true, max: 160 });
-      if (b.slug !== undefined) patch.slug = uniqueSlug(ctx.locationId, String(b.slug || c.title), c.id);
+      if (b.slug !== undefined) patch.slug = await uniqueSlug(ctx.locationId, String(b.slug || c.title), c.id);
       if (b.description !== undefined) patch.description = str(b.description, 'Description', { max: 5000 });
       if (b.cover_image !== undefined) patch.cover_image = cleanImage(b.cover_image, 'Cover image');
       if (b.position !== undefined) patch.position = num(b.position);
@@ -275,65 +275,65 @@ export const coursesModule: Module = {
       if (b.access !== undefined) {
         patch.access = cleanAccess(b.access, c.access);
         added = patch.access.tags.filter((t: string) => !(c.access?.tags ?? []).includes(t));
-        for (const pid of patch.access.product_ids) if (!db.get('SELECT id FROM products WHERE id = ? AND location_id = ?', pid, ctx.locationId)) throw bad('Product not found');
+        for (const pid of patch.access.product_ids) if (!(await db.get('SELECT id FROM products WHERE id = ? AND location_id = ?', pid, ctx.locationId))) throw bad('Product not found');
       }
-      db.update('courses', c.id, patch);
+      await db.update('courses', c.id, patch);
       // Contacts that already carry a newly added access tag get access right away.
       let synced = 0;
       for (const tag of added) {
-        const ids = db.all<{ id: string }>(`SELECT id FROM contacts WHERE location_id = ? AND EXISTS (SELECT 1 FROM json_each(contacts.tags) WHERE value = ?)`, ctx.locationId, tag);
-        for (const r of ids) if (grantAccess(app, ctx.locationId, c.id, r.id, 'tag', tag).changed) synced++;
+        const ids = (await db.all<{ id: string }>(`SELECT id FROM contacts WHERE location_id = ? AND EXISTS (SELECT 1 FROM json_each(contacts.tags) WHERE value = ?)`, ctx.locationId, tag));
+        for (const r of ids) if ((await grantAccess(app, ctx.locationId, c.id, r.id, 'tag', tag)).changed) synced++;
       }
-      return { ...courseOut(getCourse(app, ctx.locationId, c.id)), synced };
+      return { ...(await courseOut((await getCourse(app, ctx.locationId, c.id)))), synced };
     });
-    router.delete('/api/courses/:id', 'location', (ctx) => {
-      if (!db.run('DELETE FROM courses WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound('Course not found');
+    router.delete('/api/courses/:id', 'location', async (ctx) => {
+      if (!(await db.run('DELETE FROM courses WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Course not found');
       return { ok: true };
     });
 
     // --- modules & lessons -----------------------------------------------------------------
-    const mustModule = (cid: string, mid: string) => {
-      const m = db.get('SELECT * FROM course_modules WHERE id = ? AND course_id = ?', mid, cid);
+    const mustModule = async (cid: string, mid: string) => {
+      const m = (await db.get('SELECT * FROM course_modules WHERE id = ? AND course_id = ?', mid, cid));
       if (!m) throw notFound('Module not found');
       return m;
     };
-    const mustLesson = (cid: string, lid: string) => {
-      const l = parseJson(db.get('SELECT * FROM course_lessons WHERE id = ? AND course_id = ?', lid, cid), ['downloads', 'chapters']);
+    const mustLesson = async (cid: string, lid: string) => {
+      const l = parseJson((await db.get('SELECT * FROM course_lessons WHERE id = ? AND course_id = ?', lid, cid)), ['downloads', 'chapters']);
       if (!l) throw notFound('Lesson not found');
       return l;
     };
     const days = (v: unknown) => Math.min(Math.max(Math.round(num(v)), 0), 3650);
 
-    router.post('/api/courses/:id/modules', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      const pos = db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM course_modules WHERE course_id = ?', c.id)!.n;
+    router.post('/api/courses/:id/modules', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM course_modules WHERE course_id = ?', c.id))!.n;
       const m = { id: id(), location_id: ctx.locationId, course_id: c.id, title: str(ctx.body.title, 'Title', { max: 160 }) || `Module ${pos + 1}`, position: pos, drip_days: days(ctx.body.drip_days), published: ctx.body.published === false ? 0 : 1, created_at: now(), updated_at: now() };
-      db.insert('course_modules', m);
-      touch(c.id);
+      await db.insert('course_modules', m);
+      await touch(c.id);
       return { ...m, lessons: [] };
     });
-    router.patch('/api/courses/:id/modules/:mid', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      const m = mustModule(c.id, ctx.params.mid);
+    router.patch('/api/courses/:id/modules/:mid', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      const m = (await mustModule(c.id, ctx.params.mid));
       const patch: Record<string, any> = { updated_at: now() };
       if (ctx.body.title !== undefined) patch.title = str(ctx.body.title, 'Title', { required: true, max: 160 });
       if (ctx.body.drip_days !== undefined) patch.drip_days = days(ctx.body.drip_days);
       if (ctx.body.published !== undefined) patch.published = ctx.body.published ? 1 : 0;
-      db.update('course_modules', m.id, patch);
-      touch(c.id);
-      return db.get('SELECT * FROM course_modules WHERE id = ?', m.id);
+      await db.update('course_modules', m.id, patch);
+      await touch(c.id);
+      return (await db.get('SELECT * FROM course_modules WHERE id = ?', m.id));
     });
-    router.delete('/api/courses/:id/modules/:mid', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      db.run('DELETE FROM course_modules WHERE id = ? AND course_id = ?', ctx.params.mid, c.id);
-      touch(c.id);
+    router.delete('/api/courses/:id/modules/:mid', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      await db.run('DELETE FROM course_modules WHERE id = ? AND course_id = ?', ctx.params.mid, c.id);
+      await touch(c.id);
       return { ok: true };
     });
 
-    router.post('/api/courses/:id/lessons', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      const m = mustModule(c.id, String(ctx.body.module_id ?? ''));
-      const pos = db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM course_lessons WHERE module_id = ?', m.id)!.n;
+    router.post('/api/courses/:id/lessons', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      const m = (await mustModule(c.id, String(ctx.body.module_id ?? '')));
+      const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM course_lessons WHERE module_id = ?', m.id))!.n;
       const l = {
         id: id(),
         location_id: ctx.locationId,
@@ -342,65 +342,67 @@ export const coursesModule: Module = {
         title: str(ctx.body.title, 'Title', { max: 160 }) || `Lesson ${pos + 1}`,
         position: pos,
         video_url: cleanVideo(ctx.body.video_url),
-        video_id: cleanVideoId(app, ctx.locationId, ctx.body.video_id),
+        video_id: (await cleanVideoId(app, ctx.locationId, ctx.body.video_id)),
         chapters: cleanChapters(ctx.body.chapters),
         complete_percent: cleanCompletePercent(ctx.body.complete_percent),
         body: str(ctx.body.body, 'Text', { max: 100_000 }),
-        downloads: ctx.body.downloads ? cleanDownloads(app, ctx.locationId, ctx.body.downloads) : [],
+        downloads: ctx.body.downloads ? await cleanDownloads(app, ctx.locationId, ctx.body.downloads) : [],
         duration_min: days(ctx.body.duration_min),
         drip_days: days(ctx.body.drip_days),
         published: ctx.body.published === false ? 0 : 1,
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('course_lessons', l);
-      touch(c.id);
+      await db.insert('course_lessons', l);
+      await touch(c.id);
       return l;
     });
-    router.patch('/api/courses/:id/lessons/:lid', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      const l = mustLesson(c.id, ctx.params.lid);
+    router.patch('/api/courses/:id/lessons/:lid', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      const l = (await mustLesson(c.id, ctx.params.lid));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { updated_at: now() };
       if (b.title !== undefined) patch.title = str(b.title, 'Title', { required: true, max: 160 });
       if (b.video_url !== undefined) patch.video_url = cleanVideo(b.video_url);
-      if (b.video_id !== undefined) patch.video_id = cleanVideoId(app, ctx.locationId, b.video_id);
+      if (b.video_id !== undefined) patch.video_id = (await cleanVideoId(app, ctx.locationId, b.video_id));
       if (b.chapters !== undefined) patch.chapters = cleanChapters(b.chapters);
       if (b.complete_percent !== undefined) patch.complete_percent = cleanCompletePercent(b.complete_percent);
       if (b.body !== undefined) patch.body = str(b.body, 'Text', { max: 100_000 });
-      if (b.downloads !== undefined) patch.downloads = cleanDownloads(app, ctx.locationId, b.downloads);
+      if (b.downloads !== undefined) patch.downloads = await cleanDownloads(app, ctx.locationId, b.downloads);
       if (b.duration_min !== undefined) patch.duration_min = days(b.duration_min);
       if (b.drip_days !== undefined) patch.drip_days = days(b.drip_days);
       if (b.published !== undefined) patch.published = b.published ? 1 : 0;
-      if (b.module_id !== undefined && b.module_id !== l.module_id) patch.module_id = mustModule(c.id, String(b.module_id)).id;
-      db.update('course_lessons', l.id, patch);
-      touch(c.id);
+      if (b.module_id !== undefined && b.module_id !== l.module_id) patch.module_id = (await mustModule(c.id, String(b.module_id))).id;
+      await db.update('course_lessons', l.id, patch);
+      await touch(c.id);
       return mustLesson(c.id, l.id);
     });
-    router.delete('/api/courses/:id/lessons/:lid', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      db.run('DELETE FROM course_lessons WHERE id = ? AND course_id = ?', ctx.params.lid, c.id);
-      touch(c.id);
+    router.delete('/api/courses/:id/lessons/:lid', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      await db.run('DELETE FROM course_lessons WHERE id = ? AND course_id = ?', ctx.params.lid, c.id);
+      await touch(c.id);
       return { ok: true };
     });
     /** New order of modules and lessons (lessons may move between modules): {modules: [{id, lessons: [id…]}]}. */
-    router.post('/api/courses/:id/reorder', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
+    router.post('/api/courses/:id/reorder', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
       const list = Array.isArray(ctx.body.modules) ? ctx.body.modules : [];
-      const own = new Set(db.all<{ id: string }>('SELECT id FROM course_modules WHERE course_id = ?', c.id).map((r) => r.id));
-      const ownLessons = new Set(db.all<{ id: string }>('SELECT id FROM course_lessons WHERE course_id = ?', c.id).map((r) => r.id));
-      db.tx(() => {
-        list.forEach((m: any, mi: number) => {
-          if (!own.has(String(m?.id))) throw bad('Module does not belong to this course');
-          db.run('UPDATE course_modules SET position = ? WHERE id = ?', mi, m.id);
-          (Array.isArray(m.lessons) ? m.lessons : []).forEach((lid: string, li: number) => {
-            if (!ownLessons.has(String(lid))) throw bad('Lesson does not belong to this course');
-            db.run('UPDATE course_lessons SET position = ?, module_id = ? WHERE id = ?', li, m.id, lid);
-          });
-        });
+      const own = new Set((await db.all<{ id: string }>('SELECT id FROM course_modules WHERE course_id = ?', c.id)).map((r) => r.id));
+      const ownLessons = new Set((await db.all<{ id: string }>('SELECT id FROM course_lessons WHERE course_id = ?', c.id)).map((r) => r.id));
+      for (const m of list) {
+        if (!own.has(String(m?.id))) throw bad('Module does not belong to this course');
+        for (const lid of Array.isArray(m.lessons) ? m.lessons : []) if (!ownLessons.has(String(lid))) throw bad('Lesson does not belong to this course');
+      }
+      await db.tx(async () => {
+        for (let mi = 0; mi < list.length; mi++) {
+          const m = list[mi];
+          await db.run('UPDATE course_modules SET position = ? WHERE id = ?', mi, m.id);
+          const lessons = Array.isArray(m.lessons) ? m.lessons : [];
+          for (let li = 0; li < lessons.length; li++) await db.run('UPDATE course_lessons SET position = ?, module_id = ? WHERE id = ?', li, m.id, lessons[li]);
+        }
       });
-      touch(c.id);
-      return { modules: courseOutline(app, c.id) };
+      await touch(c.id);
+      return { modules: (await courseOutline(app, c.id)) };
     });
     /** Chapters of an unsaved draft: text from the editor is read like on save; what does not parse falls back to the saved ones. */
     const draftChapters = (input: unknown, fallback: unknown) => {
@@ -411,50 +413,49 @@ export const coursesModule: Module = {
       }
     };
     /** The lesson as members will see it (unsaved changes included). */
-    router.post('/api/courses/:id/lessons/:lid/preview', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      const l = mustLesson(c.id, ctx.params.lid);
+    router.post('/api/courses/:id/lessons/:lid/preview', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      const l = (await mustLesson(c.id, ctx.params.lid));
       const b = ctx.body ?? {};
       const draft = { ...l, title: b.title ?? l.title, video_url: b.video_url ?? l.video_url, video_id: b.video_id === undefined ? l.video_id : b.video_id || null, chapters: b.chapters === undefined ? l.chapters : draftChapters(b.chapters, l.chapters), body: b.body ?? l.body, downloads: Array.isArray(b.downloads) ? b.downloads : l.downloads, duration_min: b.duration_min ?? l.duration_min };
       const render = app.services.renderLessonPreview;
       if (!render) throw new HttpError(501, 'Preview not available');
-      return html(render(ctx.locationId, c, draft));
+      return html(await render(ctx.locationId, c, draft));
     });
 
     // --- members ---------------------------------------------------------------------------
-    router.get('/api/courses/:id/enrollments', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      const outline = courseOutline(app, c.id, { publishedOnly: true });
+    router.get('/api/courses/:id/enrollments', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      const outline = (await courseOutline(app, c.id, { publishedOnly: true }));
       const total = flatLessons(outline).length;
-      return db
+      return (await asyncMap((await db
         .all(
           `SELECT e.*, k.first_name, k.last_name, k.email, k.phone FROM course_enrollments e JOIN contacts k ON k.id = e.contact_id
            WHERE e.course_id = ? ORDER BY e.status, e.enrolled_at DESC LIMIT 2000`,
           c.id,
-        )
-        .map((e) => ({ ...e, progress: total ? enrollmentProgress(app, e, outline) : { done: 0, total: 0, percent: 0 } }));
+        )), async (e) => ({ ...e, progress: total ? (await enrollmentProgress(app, e, outline)) : { done: 0, total: 0, percent: 0 } })));
     });
-    router.post('/api/courses/:id/enrollments', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
+    router.post('/api/courses/:id/enrollments', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
       let contactId = str(ctx.body.contact_id, 'Contact');
-      if (contactId && !getContact(app, ctx.locationId, contactId)) throw notFound('Contact not found');
+      if (contactId && !(await getContact(app, ctx.locationId, contactId))) throw notFound('Contact not found');
       if (!contactId) {
         const email = normalizeEmail(ctx.body.email);
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Provide a contact or a valid email');
-        contactId = upsertContact(app, ctx.locationId, { email, name: str(ctx.body.name, 'Name', { max: 120 }) }, { source: 'Courses' }).contact.id;
+        contactId = (await upsertContact(app, ctx.locationId, { email, name: str(ctx.body.name, 'Name', { max: 120 }) }, { source: 'Courses' })).contact.id;
       }
       const source = ctx.viaApiKey ? 'api' : 'manual';
-      const r = grantAccess(app, ctx.locationId, c.id, contactId, source, ctx.user?.name ?? '');
+      const r = (await grantAccess(app, ctx.locationId, c.id, contactId, source, ctx.user?.name ?? ''));
       return { ...r.enrollment, changed: r.changed };
     });
-    router.delete('/api/courses/:id/enrollments/:contactId', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      if (!revokeAccess(app, ctx.locationId, c.id, ctx.params.contactId, ctx.user?.name ? `by ${ctx.user.name}` : '')) throw notFound('No active access');
+    router.delete('/api/courses/:id/enrollments/:contactId', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      if (!(await revokeAccess(app, ctx.locationId, c.id, ctx.params.contactId, ctx.user?.name ? `by ${ctx.user.name}` : ''))) throw notFound('No active access');
       return { ok: true };
     });
     router.post('/api/courses/:id/enrollments/:contactId/login-link', 'location', async (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      const e = db.get(`SELECT * FROM course_enrollments WHERE course_id = ? AND contact_id = ? AND status = 'active'`, c.id, ctx.params.contactId);
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      const e = (await db.get(`SELECT * FROM course_enrollments WHERE course_id = ? AND contact_id = ? AND status = 'active'`, c.id, ctx.params.contactId));
       if (!e) throw notFound('No active access');
       const send = app.services.sendMemberLoginLink;
       if (!send) throw new HttpError(501, 'Members’ area not available');
@@ -463,54 +464,54 @@ export const coursesModule: Module = {
       return { status: r.status, link: r.status === 'logged' && ctx.user?.role === 'admin' ? r.link : undefined };
     });
 
-    router.get('/api/contacts/:id/courses', 'location', (ctx) => {
-      if (!getContact(app, ctx.locationId, ctx.params.id)) throw notFound('Contact not found');
+    router.get('/api/contacts/:id/courses', 'location', async (ctx) => {
+      if (!(await getContact(app, ctx.locationId, ctx.params.id))) throw notFound('Contact not found');
       return contactEnrollments(app, ctx.locationId, ctx.params.id);
     });
 
     // --- automatic access ----------------------------------------------------------------
-    const coursesWithTag = (loc: string, tag: string) =>
-      db.all(`SELECT id FROM courses WHERE location_id = ? AND EXISTS (SELECT 1 FROM json_each(courses.access, '$.tags') WHERE value = ?)`, loc, tag);
-    app.events.on('contact.tag_added', (e) => {
+    const coursesWithTag = async (loc: string, tag: string) =>
+      (await db.all(`SELECT id FROM courses WHERE location_id = ? AND EXISTS (SELECT 1 FROM json_each(courses.access, '$.tags') WHERE value = ?)`, loc, tag));
+    app.events.on('contact.tag_added', async (e) => {
       const { contactId, tag } = e.data;
       if (!contactId || !tag) return;
-      for (const c of coursesWithTag(e.locationId, String(tag))) grantAccess(app, e.locationId, c.id, contactId, 'tag', String(tag));
+      for (const c of (await coursesWithTag(e.locationId, String(tag)))) await grantAccess(app, e.locationId, c.id, contactId, 'tag', String(tag));
     });
-    app.events.on('contact.tag_removed', (e) => {
+    app.events.on('contact.tag_removed', async (e) => {
       const { contactId, tag } = e.data;
       if (!contactId || !tag) return;
-      const contact = getContact(app, e.locationId, contactId);
+      const contact = (await getContact(app, e.locationId, contactId));
       if (!contact) return;
-      for (const row of coursesWithTag(e.locationId, String(tag))) {
-        const c = getCourse(app, e.locationId, row.id)!;
-        const en = db.get(`SELECT * FROM course_enrollments WHERE course_id = ? AND contact_id = ? AND status = 'active'`, c.id, contactId);
+      for (const row of (await coursesWithTag(e.locationId, String(tag)))) {
+        const c = (await getCourse(app, e.locationId, row.id))!;
+        const en = (await db.get(`SELECT * FROM course_enrollments WHERE course_id = ? AND contact_id = ? AND status = 'active'`, c.id, contactId));
         if (!en || en.source !== 'tag' || c.access?.revoke_on_tag_removal === false) continue;
         // Still holding another access tag of this course? Then access stays.
         if ((c.access?.tags ?? []).some((t: string) => contact.tags.includes(t))) continue;
-        revokeAccess(app, e.locationId, c.id, contactId, `Tag „${tag}“ entfernt`);
+        await revokeAccess(app, e.locationId, c.id, contactId, `Tag „${tag}“ entfernt`);
       }
     });
     // Product purchases (payments) grant the courses linked to that product.
-    app.events.on('product.purchased', (e) => {
+    app.events.on('product.purchased', async (e) => {
       const { contactId, productId } = e.data;
       if (!contactId || !productId) return;
-      const list = db.all(`SELECT id FROM courses WHERE location_id = ? AND EXISTS (SELECT 1 FROM json_each(courses.access, '$.product_ids') WHERE value = ?)`, e.locationId, String(productId));
-      for (const c of list) grantAccess(app, e.locationId, c.id, contactId, 'purchase', String(productId));
+      const list = (await db.all(`SELECT id FROM courses WHERE location_id = ? AND EXISTS (SELECT 1 FROM json_each(courses.access, '$.product_ids') WHERE value = ?)`, e.locationId, String(productId)));
+      for (const c of list) await grantAccess(app, e.locationId, c.id, contactId, 'purchase', String(productId));
     });
 
     // Workflow actions “Grant course access” / “Revoke course access”.
     app.services.workflowActions = {
       ...(app.services.workflowActions ?? {}),
       course_grant: async (run: any, step: any) => {
-        const c = getCourse(app, run.location_id, String(step.course_id ?? ''));
+        const c = (await getCourse(app, run.location_id, String(step.course_id ?? '')));
         if (!c) throw new Error('Course not found');
-        const r = grantAccess(app, run.location_id, c.id, run.contact_id, 'workflow', run.workflow_id);
+        const r = (await grantAccess(app, run.location_id, c.id, run.contact_id, 'workflow', run.workflow_id));
         return r.changed ? `Access to “${c.title}” granted` : 'already had access';
       },
       course_revoke: async (run: any, step: any) => {
-        const c = getCourse(app, run.location_id, String(step.course_id ?? ''));
+        const c = (await getCourse(app, run.location_id, String(step.course_id ?? '')));
         if (!c) throw new Error('Course not found');
-        return revokeAccess(app, run.location_id, c.id, run.contact_id, 'Workflow') ? `Access to “${c.title}” revoked` : 'had no access';
+        return (await revokeAccess(app, run.location_id, c.id, run.contact_id, 'Workflow')) ? `Access to “${c.title}” revoked` : 'had no access';
       },
     };
   },

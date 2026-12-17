@@ -172,7 +172,7 @@ describe('ID token verification', () => {
     const nowS = Math.floor(Date.now() / 1000);
     return { iss: 'https://auth.openai.com', aud: 'oaiapp_1', sub: 's1', email: 'a@b.de', iat: nowS, exp: nowS + 600, nonce: 'n1' };
   };
-  const check = (payload: object, o: Parameters<typeof signJwt>[1] = {}, clientId = 'oaiapp_1', nonce: string | undefined = 'n1') => verifyIdToken(ai.fetch, signJwt(payload as any, o), { clientId, nonce });
+  const check = async (payload: object, o: Parameters<typeof signJwt>[1] = {}, clientId = 'oaiapp_1', nonce: string | undefined = 'n1') => (await verifyIdToken(ai.fetch, signJwt(payload as any, o), { clientId, nonce }));
 
   it('accepts a good token and rejects forged ones', async () => {
     await expect(check(base())).resolves.toMatchObject({ subject: 's1', email: 'a@b.de' });
@@ -239,7 +239,7 @@ describe('Responses request rules of the ChatGPT-plan route', () => {
 });
 
 describe('Responses stream', () => {
-  const post = (r: ChatRequest) => chatWithTools(r, ai.fetch as any);
+  const post = async (r: ChatRequest) => (await chatWithTools(r, ai.fetch as any));
   const login = async () => {
     // an access token the fake accepts
     const p = newPkce();

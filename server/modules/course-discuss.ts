@@ -102,27 +102,27 @@ export const courseDiscussModule: Module = {
     const reviewLimit = limiter(6, 3600_000);
     const mailedAt = new Map<string, number>();
 
-    const mustCourse = (loc: string, cid: string) => {
-      const c = getCourse(app, loc, cid);
+    const mustCourse = async (loc: string, cid: string) => {
+      const c = (await getCourse(app, loc, cid));
       if (!c) throw notFound('Course not found');
       return c;
     };
-    const lessonUrl = (loc: string, course: { slug: string }, lessonId: string) => `${portalUrl(app, loc)}/c/${encodeURIComponent(course.slug)}/${encodeURIComponent(lessonId)}`;
+    const lessonUrl = async (loc: string, course: { slug: string }, lessonId: string) => `${(await portalUrl(app, loc))}/c/${encodeURIComponent(course.slug)}/${encodeURIComponent(lessonId)}`;
 
     /** Team gets a push and (at most every 10 minutes per course) an e-mail. */
-    const tellTeam = (loc: string, course: any, title: string, text: string, url: string) => {
-      void Promise.resolve(app.services.pushNotify?.({ locationId: loc, kind: 'courses', title: title.slice(0, 100), body: text, url: `/app/courses/${course.id}`, tag: `course-${course.id}` })).catch(() => undefined);
+    const tellTeam = async (loc: string, course: any, title: string, text: string, url: string) => {
+      void Promise.resolve((await app.services.pushNotify?.({ locationId: loc, kind: 'courses', title: title.slice(0, 100), body: text, url: `/app/courses/${course.id}`, tag: `course-${course.id}` }))).catch(() => undefined);
       if (Date.now() - (mailedAt.get(course.id) ?? 0) < 10 * 60_000) return;
       mailedAt.set(course.id, Date.now());
       void notifyTeam(app, loc, title, `${text}\n\n${url}`).catch((e) => console.error('[course-discuss] mail', (e as Error).message));
     };
-    const tellMember = (loc: string, contactId: string, course: any, lessonId: string, from: string, text: string) => {
-      const lesson = db.get<{ title: string }>('SELECT title FROM course_lessons WHERE id = ?', lessonId);
+    const tellMember = async (loc: string, contactId: string, course: any, lessonId: string, from: string, text: string) => {
+      const lesson = (await db.get<{ title: string }>('SELECT title FROM course_lessons WHERE id = ?', lessonId));
       void sendToContact(app, loc, {
         contactId,
         channel: 'email',
         subject: `New reply to your comment on “${course.title}”`,
-        body: `Hello,\n\n${from} replied to your comment on the lesson “${lesson?.title ?? ''}”:\n\n${clip(text, 400)}\n\nTo the discussion:\n${lessonUrl(loc, course, lessonId)}#diskussion`,
+        body: `Hello,\n\n${from} replied to your comment on the lesson “${lesson?.title ?? ''}”:\n\n${clip(text, 400)}\n\nTo the discussion:\n${(await lessonUrl(loc, course, lessonId))}#diskussion`,
         source: 'Courses',
         purpose: 'transactional',
       }).catch((e) => console.error('[course-discuss] mail', (e as Error).message));
@@ -130,8 +130,8 @@ export const courseDiscussModule: Module = {
 
     // --- comments: the team ------------------------------------------------------------------------------------------------------
     const commentOut = (r: any) => ({ ...r, staff: !!r.staff });
-    router.get('/api/courses/:id/comments', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
+    router.get('/api/courses/:id/comments', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
       const where = ['k.course_id = ?'];
       const args: (string | number)[] = [c.id];
       const status = ctx.query.get('status');
@@ -140,37 +140,37 @@ export const courseDiscussModule: Module = {
       if (lesson) (where.push('k.lesson_id = ?'), args.push(lesson));
       const q = String(ctx.query.get('q') ?? '').trim().slice(0, 100);
       if (q) (where.push(`(k.body LIKE ? ESCAPE '\\' OR k.author_name LIKE ? ESCAPE '\\')`), args.push(`%${q.replace(/[%_\\]/g, '\\$&')}%`, `%${q.replace(/[%_\\]/g, '\\$&')}%`));
-      const rows = db.all<any>(
+      const rows = (await db.all<any>(
         `SELECT k.*, l.title AS lesson_title,
            (SELECT COUNT(*) FROM course_comments r WHERE r.parent_id = k.id AND r.staff = 1 AND r.status = 'visible') AS team_replies
          FROM course_comments k JOIN course_lessons l ON l.id = k.lesson_id WHERE ${where.join(' AND ')} ORDER BY k.created_at DESC LIMIT 500`,
         ...args,
-      );
+      ));
       const out = rows.map((r) => ({ ...commentOut(r), needs_reply: !r.staff && !r.parent_id && r.status === 'visible' && !r.team_replies }));
       return ctx.query.get('needs_reply') === '1' ? out.filter((r) => r.needs_reply) : out;
     });
-    router.post('/api/courses/:id/comments', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      const lesson = db.get<any>('SELECT id, title FROM course_lessons WHERE id = ? AND course_id = ?', String(ctx.body?.lesson_id ?? ''), c.id);
+    router.post('/api/courses/:id/comments', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      const lesson = (await db.get<any>('SELECT id, title FROM course_lessons WHERE id = ? AND course_id = ?', String(ctx.body?.lesson_id ?? ''), c.id));
       if (!lesson) throw notFound('Lesson not found');
       let parent: string | null = null;
       if (ctx.body?.parent_id) {
-        const p = db.get<any>('SELECT * FROM course_comments WHERE id = ? AND lesson_id = ?', String(ctx.body.parent_id), lesson.id);
+        const p = (await db.get<any>('SELECT * FROM course_comments WHERE id = ? AND lesson_id = ?', String(ctx.body.parent_id), lesson.id));
         if (!p) throw notFound('Comment not found');
-        parent = replyTarget(db.all('SELECT id, parent_id FROM course_comments WHERE lesson_id = ?', lesson.id), p.id);
+        parent = replyTarget((await db.all('SELECT id, parent_id FROM course_comments WHERE lesson_id = ?', lesson.id)), p.id);
       }
       const body = cleanText(ctx.body?.body, 'Antwort', { min: COMMENT_MIN, max: COMMENT_MAX });
       const row = { id: id(), location_id: ctx.locationId, course_id: c.id, lesson_id: lesson.id, parent_id: parent, contact_id: null, author_name: ctx.user?.name || 'Instructor', staff: 1, user_id: ctx.user?.id ?? null, body, status: 'visible', created_at: now(), edited_at: null };
-      db.insert('course_comments', row);
+      await db.insert('course_comments', row);
       app.events.emit(ctx.locationId, 'course.comment_posted', { courseId: c.id, lessonId: lesson.id, commentId: row.id, parentId: parent, staff: true });
       // The member who wrote the comment below gets told.
-      const target = parent ? db.get<any>('SELECT * FROM course_comments WHERE id = ?', parent) : undefined;
-      if (target?.contact_id && !target.staff) tellMember(ctx.locationId, target.contact_id, c, lesson.id, row.author_name, body);
+      const target = parent ? (await db.get<any>('SELECT * FROM course_comments WHERE id = ?', parent)) : undefined;
+      if (target?.contact_id && !target.staff) await tellMember(ctx.locationId, target.contact_id, c, lesson.id, row.author_name, body);
       return commentOut(row);
     });
-    router.patch('/api/courses/:id/comments/:cid', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      const k = db.get<any>('SELECT * FROM course_comments WHERE id = ? AND course_id = ?', ctx.params.cid, c.id);
+    router.patch('/api/courses/:id/comments/:cid', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      const k = (await db.get<any>('SELECT * FROM course_comments WHERE id = ? AND course_id = ?', ctx.params.cid, c.id));
       if (!k) throw notFound('Comment not found');
       const patch: Record<string, any> = {};
       if (ctx.body?.status !== undefined) {
@@ -182,45 +182,45 @@ export const courseDiscussModule: Module = {
         patch.body = cleanText(ctx.body.body, 'Antwort', { min: COMMENT_MIN, max: COMMENT_MAX });
         patch.edited_at = now();
       }
-      if (Object.keys(patch).length) db.update('course_comments', k.id, patch);
-      return commentOut(db.get('SELECT * FROM course_comments WHERE id = ?', k.id));
+      if (Object.keys(patch).length) await db.update('course_comments', k.id, patch);
+      return commentOut((await db.get('SELECT * FROM course_comments WHERE id = ?', k.id)));
     });
-    router.delete('/api/courses/:id/comments/:cid', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      if (!removeComment(c.id, ctx.params.cid)) throw notFound('Comment not found');
+    router.delete('/api/courses/:id/comments/:cid', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      if (!(await removeComment(c.id, ctx.params.cid))) throw notFound('Comment not found');
       return { ok: true };
     });
     /** A comment and everything below it. */
-    function removeComment(courseId: string, commentId: string): boolean {
-      const rows = db.all<{ id: string; parent_id: string | null }>('SELECT id, parent_id FROM course_comments WHERE course_id = ?', courseId);
+    async function removeComment(courseId: string, commentId: string): Promise<boolean> {
+      const rows = (await db.all<{ id: string; parent_id: string | null }>('SELECT id, parent_id FROM course_comments WHERE course_id = ?', courseId));
       if (!rows.some((r) => r.id === commentId)) return false;
       const gone = new Set([commentId]);
       for (let grew = true; grew; ) {
         grew = false;
         for (const r of rows) if (r.parent_id && gone.has(r.parent_id) && !gone.has(r.id)) (gone.add(r.id), (grew = true));
       }
-      db.tx(() => {
-        for (const g of gone) db.run('DELETE FROM course_comments WHERE id = ?', g);
+      await db.tx(async () => {
+        for (const g of gone) await db.run('DELETE FROM course_comments WHERE id = ?', g);
       });
       return true;
     }
 
     // --- comments: members ----------------------------------------------------------------------------------------------------------
-    const seatAndLesson = (ctx: Ctx) => {
-      const p = portal()?.resolve(ctx.params.p);
+    const seatAndLesson = async (ctx: Ctx) => {
+      const p = await portal()?.resolve(ctx.params.p);
       if (!p) return { error: portal()?.unknownPortal() as RawResult };
-      const m = portal().memberOf(ctx, p);
+      const m = await portal().memberOf(ctx, p);
       if (!m) return { error: redirect(p.base, 303) };
-      if (!portal().sameOrigin(ctx)) return { error: portal().notFoundPage(p, m) as RawResult };
-      const s = kit().seat(p, m.contact.id, ctx.params.course);
+      if (!portal().sameOrigin(ctx)) return { error: await portal().notFoundPage(p, m) as RawResult };
+      const s = await kit().seat(p, m.contact.id, ctx.params.course);
       const l = s?.lessons.find((x: any) => x.id === ctx.params.lesson);
-      if (!s || !l || !kit().open(s, l)) return { error: portal().notFoundPage(p, m) as RawResult };
+      if (!s || !l || !(await kit().open(s, l))) return { error: await portal().notFoundPage(p, m) as RawResult };
       return { p, m, s, l };
     };
     const back = (p: any, s: any, l: any, query = '') => redirect(`${kit().lessonHref(p, s.course, l)}${query}#diskussion`, 303);
 
-    router.post('/portal/:p/c/:course/:lesson/comments', 'public', (ctx) => {
-      const got = seatAndLesson(ctx);
+    router.post('/portal/:p/c/:course/:lesson/comments', 'public', async (ctx) => {
+      const got = await seatAndLesson(ctx);
       if (got.error) return got.error;
       const { p, m, s, l } = got as any;
       if (!courseSettings(s.course).comments_enabled) return portal().notFoundPage(p, m);
@@ -233,25 +233,25 @@ export const courseDiscussModule: Module = {
       }
       let parent: string | null = null;
       if (ctx.body?.parent) {
-        const par = db.get<any>(`SELECT id FROM course_comments WHERE id = ? AND lesson_id = ? AND status = 'visible'`, String(ctx.body.parent), l.id);
+        const par = (await db.get<any>(`SELECT id FROM course_comments WHERE id = ? AND lesson_id = ? AND status = 'visible'`, String(ctx.body.parent), l.id));
         if (!par) return back(p, s, l);
-        parent = replyTarget(db.all('SELECT id, parent_id FROM course_comments WHERE lesson_id = ?', l.id), par.id);
+        parent = replyTarget((await db.all('SELECT id, parent_id FROM course_comments WHERE lesson_id = ?', l.id)), par.id);
       }
       const row = { id: id(), location_id: p.locationId, course_id: s.course.id, lesson_id: l.id, parent_id: parent, contact_id: m.contact.id, author_name: nameOf(m.contact), staff: 0, user_id: null, body, status: 'visible', created_at: now(), edited_at: null };
-      db.insert('course_comments', row);
-      logActivity(app, p.locationId, m.contact.id, 'course.comment', `Comment on “${l.title}” (${s.course.title})`);
+      await db.insert('course_comments', row);
+      await logActivity(app, p.locationId, m.contact.id, 'course.comment', `Comment on “${l.title}” (${s.course.title})`);
       app.events.emit(p.locationId, 'course.comment_posted', { contactId: m.contact.id, courseId: s.course.id, lessonId: l.id, commentId: row.id, parentId: parent, staff: false, course: { id: s.course.id, title: s.course.title }, lesson: { id: l.id, title: l.title } });
-      tellTeam(p.locationId, s.course, `New comment on “${s.course.title}”`, `${row.author_name} on “${l.title}”:\n${clip(body, 300)}`, `${lessonUrl(p.locationId, s.course, l.id)}#diskussion`);
-      const target = parent ? db.get<any>('SELECT * FROM course_comments WHERE id = ?', parent) : undefined;
-      if (target?.contact_id && target.contact_id !== m.contact.id) tellMember(p.locationId, target.contact_id, s.course, l.id, row.author_name, body);
+      await tellTeam(p.locationId, s.course, `New comment on “${s.course.title}”`, `${row.author_name} on “${l.title}”:\n${clip(body, 300)}`, `${(await lessonUrl(p.locationId, s.course, l.id))}#diskussion`);
+      const target = parent ? (await db.get<any>('SELECT * FROM course_comments WHERE id = ?', parent)) : undefined;
+      if (target?.contact_id && target.contact_id !== m.contact.id) await tellMember(p.locationId, target.contact_id, s.course, l.id, row.author_name, body);
       return back(p, s, l, '?kommentar=ok');
     });
-    router.post('/portal/:p/c/:course/:lesson/comments/:cid/delete', 'public', (ctx) => {
-      const got = seatAndLesson(ctx);
+    router.post('/portal/:p/c/:course/:lesson/comments/:cid/delete', 'public', async (ctx) => {
+      const got = await seatAndLesson(ctx);
       if (got.error) return got.error;
       const { m, s, l, p } = got as any;
-      const k = db.get<any>('SELECT * FROM course_comments WHERE id = ? AND lesson_id = ? AND contact_id = ?', ctx.params.cid, l.id, m.contact.id);
-      if (k) removeComment(s.course.id, k.id);
+      const k = (await db.get<any>('SELECT * FROM course_comments WHERE id = ? AND lesson_id = ? AND contact_id = ?', ctx.params.cid, l.id, m.contact.id));
+      if (k) await removeComment(s.course.id, k.id);
       return back(p, s, l);
     });
 
@@ -259,9 +259,9 @@ export const courseDiscussModule: Module = {
     const flash: Record<string, string> = { ok: 'Thanks – your comment is in.', zulang: `The comment is too long (maximum ${COMMENT_MAX} characters).`, leer: 'Please write something (at least two characters).', zuviele: 'That was a lot of comments in a short time – please try again in a few minutes.' };
     app.services.lessonExtras = [
       ...((app.services.lessonExtras as unknown[] | undefined) ?? []),
-      (p: any, m: any, s: any, l: any, query: URLSearchParams) => {
+      async (p: any, m: any, s: any, l: any, query: URLSearchParams) => {
         if (!courseSettings(s.course).comments_enabled) return undefined;
-        const rows = db.all<any>('SELECT * FROM course_comments WHERE lesson_id = ? ORDER BY created_at', l.id);
+        const rows = (await db.all<any>('SELECT * FROM course_comments WHERE lesson_id = ? ORDER BY created_at', l.id));
         const tree = buildThreads(rows);
         const action = `${kit().lessonHref(p, s.course, l)}/comments`;
         const tz = p.loc.timezone;
@@ -279,19 +279,19 @@ ${tree.map(item).join('') || '<p class="muted">No comments yet – ask the first
     ];
 
     // --- reviews: the team -----------------------------------------------------------------------------------------------------------
-    router.get('/api/courses/:id/reviews', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
+    router.get('/api/courses/:id/reviews', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
       const status = ctx.query.get('status');
-      const rows = db.all<any>(
+      const rows = (await db.all<any>(
         `SELECT r.*, k.email FROM course_reviews r LEFT JOIN contacts k ON k.id = r.contact_id WHERE r.course_id = ? ${REVIEW_STATUS.includes(String(status)) ? 'AND r.status = ?' : ''} ORDER BY r.created_at DESC LIMIT 500`,
         ...(REVIEW_STATUS.includes(String(status)) ? [c.id, status] : [c.id]),
-      );
-      const published = db.all<{ rating: number }>(`SELECT rating FROM course_reviews WHERE course_id = ? AND status = 'published'`, c.id).map((r) => r.rating);
-      return { summary: ratingSummary(published), pending: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM course_reviews WHERE course_id = ? AND status = 'pending'`, c.id)!.n, reviews: rows };
+      ));
+      const published = (await db.all<{ rating: number }>(`SELECT rating FROM course_reviews WHERE course_id = ? AND status = 'published'`, c.id)).map((r) => r.rating);
+      return { summary: ratingSummary(published), pending: (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM course_reviews WHERE course_id = ? AND status = 'pending'`, c.id))!.n, reviews: rows };
     });
-    router.patch('/api/courses/:id/reviews/:rid', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      const r = db.get<any>('SELECT * FROM course_reviews WHERE id = ? AND course_id = ?', ctx.params.rid, c.id);
+    router.patch('/api/courses/:id/reviews/:rid', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      const r = (await db.get<any>('SELECT * FROM course_reviews WHERE id = ? AND course_id = ?', ctx.params.rid, c.id));
       if (!r) throw notFound('Review not found');
       const patch: Record<string, any> = { updated_at: now() };
       if (ctx.body?.status !== undefined) {
@@ -302,28 +302,28 @@ ${tree.map(item).join('') || '<p class="muted">No comments yet – ask the first
         patch.reply = cleanText(ctx.body.reply, 'Antwort', { max: 1000 });
         patch.replied_at = patch.reply ? now() : null;
       }
-      db.update('course_reviews', r.id, patch);
-      return db.get('SELECT * FROM course_reviews WHERE id = ?', r.id);
+      await db.update('course_reviews', r.id, patch);
+      return (await db.get('SELECT * FROM course_reviews WHERE id = ?', r.id));
     });
-    router.delete('/api/courses/:id/reviews/:rid', 'location', (ctx) => {
-      const c = mustCourse(ctx.locationId, ctx.params.id);
-      if (!db.run('DELETE FROM course_reviews WHERE id = ? AND course_id = ?', ctx.params.rid, c.id).changes) throw notFound('Review not found');
+    router.delete('/api/courses/:id/reviews/:rid', 'location', async (ctx) => {
+      const c = (await mustCourse(ctx.locationId, ctx.params.id));
+      if (!(await db.run('DELETE FROM course_reviews WHERE id = ? AND course_id = ?', ctx.params.rid, c.id)).changes) throw notFound('Review not found');
       return { ok: true };
     });
 
     // --- reviews: members -----------------------------------------------------------------------------------------------------------------
-    const seatOnly = (ctx: Ctx) => {
-      const p = portal()?.resolve(ctx.params.p);
+    const seatOnly = async (ctx: Ctx) => {
+      const p = await portal()?.resolve(ctx.params.p);
       if (!p) return { error: portal()?.unknownPortal() as RawResult };
-      const m = portal().memberOf(ctx, p);
+      const m = await portal().memberOf(ctx, p);
       if (!m) return { error: redirect(p.base, 303) };
-      if (!portal().sameOrigin(ctx)) return { error: portal().notFoundPage(p, m) as RawResult };
-      const s = kit().seat(p, m.contact.id, ctx.params.course);
-      if (!s) return { error: portal().notFoundPage(p, m) as RawResult };
+      if (!portal().sameOrigin(ctx)) return { error: await portal().notFoundPage(p, m) as RawResult };
+      const s = await kit().seat(p, m.contact.id, ctx.params.course);
+      if (!s) return { error: await portal().notFoundPage(p, m) as RawResult };
       return { p, m, s };
     };
-    router.post('/portal/:p/c/:course/review', 'public', (ctx) => {
-      const got = seatOnly(ctx);
+    router.post('/portal/:p/c/:course/review', 'public', async (ctx) => {
+      const got = await seatOnly(ctx);
       if (got.error) return got.error;
       const { p, m, s } = got as any;
       const st = courseSettings(s.course);
@@ -340,30 +340,30 @@ ${tree.map(item).join('') || '<p class="muted">No comments yet – ask the first
       } catch {
         return redirect(`${here}?bewertung=fehler#bewertungen`, 303);
       }
-      const cur = db.get<any>('SELECT * FROM course_reviews WHERE course_id = ? AND contact_id = ?', s.course.id, m.contact.id);
+      const cur = (await db.get<any>('SELECT * FROM course_reviews WHERE course_id = ? AND contact_id = ?', s.course.id, m.contact.id));
       const status = st.reviews_moderation ? 'pending' : 'published';
-      if (cur) db.update('course_reviews', cur.id, { rating, title, body, status, updated_at: now(), author_name: nameOf(m.contact) });
-      else db.insert('course_reviews', { id: id(), location_id: p.locationId, course_id: s.course.id, contact_id: m.contact.id, author_name: nameOf(m.contact), rating, title, body, status, reply: '', replied_at: null, created_at: now(), updated_at: now() });
-      logActivity(app, p.locationId, m.contact.id, 'course.review', `Rated course “${s.course.title}” with ${rating} stars`);
+      if (cur) await db.update('course_reviews', cur.id, { rating, title, body, status, updated_at: now(), author_name: nameOf(m.contact) });
+      else await db.insert('course_reviews', { id: id(), location_id: p.locationId, course_id: s.course.id, contact_id: m.contact.id, author_name: nameOf(m.contact), rating, title, body, status, reply: '', replied_at: null, created_at: now(), updated_at: now() });
+      await logActivity(app, p.locationId, m.contact.id, 'course.review', `Rated course “${s.course.title}” with ${rating} stars`);
       app.events.emit(p.locationId, 'course.review_posted', { contactId: m.contact.id, courseId: s.course.id, rating, status, course: { id: s.course.id, title: s.course.title } });
-      tellTeam(p.locationId, s.course, `New review for “${s.course.title}”`, `${nameOf(m.contact)}: ${rating} of 5 stars${title ? ` – ${title}` : ''}${st.reviews_moderation ? '\n(awaiting approval)' : ''}`, `${app.baseUrl()}/app/courses/${s.course.id}`);
+      await tellTeam(p.locationId, s.course, `New review for “${s.course.title}”`, `${nameOf(m.contact)}: ${rating} of 5 stars${title ? ` – ${title}` : ''}${st.reviews_moderation ? '\n(awaiting approval)' : ''}`, `${app.baseUrl()}/app/courses/${s.course.id}`);
       return redirect(`${here}?bewertung=ok#bewertungen`, 303);
     });
-    router.post('/portal/:p/c/:course/review/delete', 'public', (ctx) => {
-      const got = seatOnly(ctx);
+    router.post('/portal/:p/c/:course/review/delete', 'public', async (ctx) => {
+      const got = await seatOnly(ctx);
       if (got.error) return got.error;
       const { p, m, s } = got as any;
-      db.run('DELETE FROM course_reviews WHERE course_id = ? AND contact_id = ?', s.course.id, m.contact.id);
+      await db.run('DELETE FROM course_reviews WHERE course_id = ? AND contact_id = ?', s.course.id, m.contact.id);
       return redirect(`${kit().courseHref(p, s.course)}#bewertungen`, 303);
     });
 
     const reviewFlash: Record<string, string> = { ok: 'Thanks for your review!', fehler: 'Please give 1 to 5 stars.', zuviele: 'Please try again in a few minutes.' };
     app.services.courseExtras = [
       ...((app.services.courseExtras as unknown[] | undefined) ?? []),
-      (p: any, m: any, s: any, query: URLSearchParams) => {
+      async (p: any, m: any, s: any, query: URLSearchParams) => {
         const st = courseSettings(s.course);
         if (!st.reviews_enabled) return undefined;
-        const all = db.all<any>(`SELECT * FROM course_reviews WHERE course_id = ? ORDER BY created_at DESC`, s.course.id);
+        const all = (await db.all<any>(`SELECT * FROM course_reviews WHERE course_id = ? ORDER BY created_at DESC`, s.course.id));
         const published = all.filter((r) => r.status === 'published');
         const sum = ratingSummary(published.map((r) => r.rating));
         const mine = all.find((r) => r.contact_id === m.contact.id);
@@ -394,10 +394,10 @@ ${tree.map(item).join('') || '<p class="muted">No comments yet – ask the first
     // finds no row of theirs). Reviews have a contact link and are deleted with it.
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (_a: App, loc: string, c: { id: string }) => {
-        for (const r of db.all<{ id: string }>('SELECT id FROM course_comments WHERE contact_id = ? AND location_id = ?', c.id, loc)) {
-          const answered = db.get('SELECT 1 AS x FROM course_comments WHERE parent_id = ? AND location_id = ?', r.id, loc);
-          if (answered) db.run(`UPDATE course_comments SET contact_id = NULL, author_name = 'Deleted (GDPR)', body = '[Comment deleted]' WHERE id = ?`, r.id);
+      async (_a: App, loc: string, c: { id: string }) => {
+        for (const r of (await db.all<{ id: string }>('SELECT id FROM course_comments WHERE contact_id = ? AND location_id = ?', c.id, loc))) {
+          const answered = (await db.get('SELECT 1 AS x FROM course_comments WHERE parent_id = ? AND location_id = ?', r.id, loc));
+          if (answered) await db.run(`UPDATE course_comments SET contact_id = NULL, author_name = 'Deleted (GDPR)', body = '[Comment deleted]' WHERE id = ?`, r.id);
         }
       },
     ];

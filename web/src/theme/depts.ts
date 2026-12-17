@@ -92,6 +92,7 @@ export const DEPT_OF_ROUTE: Record<string, DeptId> = {
   contracts: 'revenue',
   products: 'revenue',
   'payment-plans': 'revenue',
+  collections: 'revenue',
   dunning: 'revenue',
   sepa: 'revenue',
   shop: 'revenue',

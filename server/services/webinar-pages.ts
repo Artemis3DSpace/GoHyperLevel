@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { randomBytes } from 'node:crypto';
 import type { App } from '../core/app.js';
 import type { RawResult } from '../core/http.js';
@@ -59,12 +60,12 @@ const REG_CSS = `
 `;
 
 /** The registration page: honest label, sessions in the viewer's time zone, form with consent. */
-export function registrationPage(app: App, w: Webinar, opts: { embed: boolean; attr?: string }): RawResult {
+export async function registrationPage(app: App, w: Webinar, opts: { embed: boolean; attr?: string }): Promise<RawResult> {
   const n = nonce();
-  const loc = app.location(w.location_id);
+  const loc = (await app.location(w.location_id));
   const reg = w.settings.registration;
-  const sessions = bookable(app, w);
-  const tz = webinarTz(app, w);
+  const sessions = (await bookable(app, w));
+  const tz = (await webinarTz(app, w));
   const anySms = w.settings.reminders.items.some((r) => r.sms);
   const when = (iso: string) => formatInTz(iso, tz, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
   const list = sessions.length
@@ -142,7 +143,7 @@ if(C.embed)new ResizeObserver(function(){parent.postMessage({pghlHeight:document
 export type RoomMode = 'live' | 'replay' | 'preview';
 
 /** Everything the room's script needs, for one registration (or the team's preview). */
-export function roomConfig(app: App, w: Webinar, reg: Registration | undefined, mode: RoomMode, at: Date, opts: { token?: string; previewOffset?: number } = {}) {
+export async function roomConfig(app: App, w: Webinar, reg: Registration | undefined, mode: RoomMode, at: Date, opts: { token?: string; previewOffset?: number } = {}) {
   const token = opts.token ?? '';
   const slug = encodeURIComponent(w.slug);
   const base = `/api/public/webinars/${slug}`;
@@ -154,8 +155,8 @@ export function roomConfig(app: App, w: Webinar, reg: Registration | undefined, 
   const playback = playbackOf(w.video, { mediaUrl });
   const o = w.settings.offer;
   const deadline = reg && mode !== 'preview' ? offerDeadline(w, reg) : o.countdown_s > 0 ? startMs + (o.at_s + o.countdown_s) * 1000 : null;
-  const contactEmail = reg ? (app.db.get<{ email: string }>('SELECT email FROM contacts WHERE id = ? AND location_id = ?', reg.contact_id, w.location_id)?.email ?? '') : '';
-  const target = offerTarget(app, w, contactEmail);
+  const contactEmail = reg ? ((await app.db.get<{ email: string }>('SELECT email FROM contacts WHERE id = ? AND location_id = ?', reg.contact_id, w.location_id))?.email ?? '') : '';
+  const target = (await offerTarget(app, w, contactEmail));
   const replay = reg ? replayWindow(w, reg, at) : { available: false as boolean, reason: 'disabled' as string | undefined };
   const convo = reg && mode !== 'preview' ? conversationOf(app, w, reg) : { questions: [], answers: [] };
   const votes = (id: string) => (reg && mode !== 'preview' ? pollCounts(app, w, id, reg.id) : { counts: [] as number[], mine: [] as number[] });
@@ -176,10 +177,10 @@ export function roomConfig(app: App, w: Webinar, reg: Registration | undefined, 
     features: { counter: w.settings.room.show_counter, questions: w.settings.room.questions, scripted: w.settings.room.scripted_enabled },
     scripted_label: SCRIPTED_LABEL,
     scripted: w.settings.room.scripted_enabled ? w.settings.room.scripted : [],
-    polls: w.settings.room.polls.map((p) => {
-      const v = votes(p.id);
+    polls: (await asyncMap(w.settings.room.polls, async (p) => {
+      const v = (await votes(p.id));
       return { ...p, mine: v.mine, counts: p.show_results && v.mine.length ? v.counts : null };
-    }),
+    })),
     offer: { enabled: o.enabled && !!target, at_s: o.at_s, title: o.title, text: o.text, button_text: o.button_text, deadline_ms: deadline, replay_ok: o.show_in_replay, ...(mode === 'preview' && target ? { preview_url: target } : {}) },
     replay: { available: replay.available, reason: replay.reason, until: (replay as { until?: string }).until, url: links?.replay_url ?? '' },
     conversation: convo,
@@ -188,7 +189,7 @@ export function roomConfig(app: App, w: Webinar, reg: Registration | undefined, 
 }
 
 /** The room as a page. `hls` = whether the optional hls.js file is installed (it needs `connect-src` to the stream's host). */
-export function roomPage(app: App, w: Webinar, cfg: ReturnType<typeof roomConfig>, hls: boolean): RawResult {
+export function roomPage(app: App, w: Webinar, cfg: Awaited<ReturnType<typeof roomConfig>>, hls: boolean): RawResult {
   const n = nonce();
   const replayMode = cfg.mode === 'replay';
   const b = cfg.presenter;

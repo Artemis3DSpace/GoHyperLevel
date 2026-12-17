@@ -68,10 +68,10 @@ const COUNTED = `('confirmed', 'showed', 'noshow')`;
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 /** Bookings of the calendar starting in [fromYmd, toYmd) (local days), cancelled and blocked times not counted. */
-export function bookedBetween(app: App, cal: { id: string; timezone: string }, fromYmd: string, toYmd: string, except?: string): number {
+export async function bookedBetween(app: App, cal: { id: string; timezone: string }, fromYmd: string, toYmd: string, except?: string): Promise<number> {
   const from = zonedToUtc(fromYmd, '00:00', cal.timezone).toISOString();
   const to = zonedToUtc(toYmd, '00:00', cal.timezone).toISOString();
-  return app.db.get<{ n: number }>(`SELECT COUNT(*) n FROM appointments WHERE calendar_id = ? AND status IN ${COUNTED} AND start_at >= ? AND start_at < ? AND id != ?`, cal.id, from, to, except ?? '')!.n;
+  return (await app.db.get<{ n: number }>(`SELECT COUNT(*) n FROM appointments WHERE calendar_id = ? AND status IN ${COUNTED} AND start_at >= ? AND start_at < ? AND id != ?`, cal.id, from, to, except ?? ''))!.n;
 }
 
 /** Monday of the week (calendar's zone) a day belongs to. */
@@ -82,12 +82,12 @@ export const weekStartOf = (ymd: string) => addDaysYmd(ymd, -DAYS.indexOf(weekda
  * public page, the staff form, the phone agent and workflow bookings all see the same free times. `except` = an appointment
  * that is being moved (it does not count against its own day).
  */
-export function limitBlocks(app: App, cal: { id: string; timezone: string; settings: Record<string, any> }, ymd: string, except?: string): { start_at: string; end_at: string }[] {
+export async function limitBlocks(app: App, cal: { id: string; timezone: string; settings: Record<string, any> }, ymd: string, except?: string): Promise<{ start_at: string; end_at: string }[]> {
   const day = Number(cal.settings.limit_day) || 0;
   const week = Number(cal.settings.limit_week) || 0;
   if (!day && !week) return [];
-  const full = day > 0 && bookedBetween(app, cal, ymd, addDaysYmd(ymd, 1), except) >= day;
-  const wk = !full && week > 0 && bookedBetween(app, cal, weekStartOf(ymd), addDaysYmd(weekStartOf(ymd), 7), except) >= week;
+  const full = day > 0 && (await bookedBetween(app, cal, ymd, addDaysYmd(ymd, 1), except)) >= day;
+  const wk = !full && week > 0 && (await bookedBetween(app, cal, weekStartOf(ymd), addDaysYmd(weekStartOf(ymd), 7), except)) >= week;
   if (!full && !wk) return [];
   return [{ start_at: zonedToUtc(ymd, '00:00', cal.timezone).toISOString(), end_at: zonedToUtc(addDaysYmd(ymd, 1), '00:00', cal.timezone).toISOString() }];
 }

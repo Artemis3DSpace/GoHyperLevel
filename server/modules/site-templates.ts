@@ -1,3 +1,4 @@
+import { asyncForEach } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, html, notFound, str, type Ctx } from '../core/http.js';
 import { id, now, slugify } from '../core/util.js';
@@ -36,14 +37,14 @@ export const siteTemplatesModule: Module = {
     router.get('/api/site-templates/:id', 'location', (ctx) => templateMeta(tplOr404(ctx.params.id)));
 
     /** The template as a visitor would see it (no site is created): with example content, mock form and calendar. */
-    router.get('/api/site-templates/:id/preview', 'location', (ctx) => {
+    router.get('/api/site-templates/:id/preview', 'location', async (ctx) => {
       const t = tplOr404(ctx.params.id);
       const slug = String(ctx.query.get('page') || t.pages[0].slug);
       const page = t.pages.find((p) => p.slug === slug) ?? t.pages[0];
       const w: Wiring = { firma: 'Your company', form_id: '', calendar_slug: '', product_id: '', collections: new Map((t.collections ?? []).map((c) => [c.preset, `preset:${c.preset}`])), pages: new Map(t.pages.map((p) => [p.slug, p.slug])), now: new Date() };
       const funnel = { id: '', location_id: ctx.locationId, slug: 'preview', domain: null, kind: t.kind, name: t.name, settings: settingsOf(t, w) };
       const pages = t.pages.map((p, i) => ({ id: p.slug, name: p.name, slug: p.slug, position: i, seo: p.seo ?? {}, layout: p.layout ?? {} }));
-      const full = renderPage(app, funnel, { id: page.slug, name: page.name, slug: page.slug, seo: page.seo ? wireSeo(page.seo, w.firma) : {}, layout: page.layout ?? {}, blocks: cleanBlocks(wireBlocks(page.blocks as any, w)) }, page.slug === t.pages[0].slug, { preview: true, pages });
+      const full = (await renderPage(app, funnel, { id: page.slug, name: page.name, slug: page.slug, seo: page.seo ? wireSeo(page.seo, w.firma) : {}, layout: page.layout ?? {}, blocks: cleanBlocks(wireBlocks(page.blocks as any, w)) }, page.slug === t.pages[0].slug, { preview: true, pages }));
       // Links lead nowhere in a preview (the frame would show the app's 404).
       const r = html(full.replace(/href="http:\/\/[^"]*\/p\/preview[^"]*"/g, 'href="#"'));
       r.headers['content-security-policy'] = "sandbox allow-scripts; default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src 'none'";
@@ -52,10 +53,10 @@ export const siteTemplatesModule: Module = {
     });
 
     const wireSeo = (seo: Record<string, any>, firma: string) => Object.fromEntries(Object.entries(seo).map(([k, v]) => [k, typeof v === 'string' ? v.replace(/\{\{firma\}\}/g, firma) : v]));
-    const uniqueSlug = (base: string) => {
+    const uniqueSlug = async (base: string) => {
       const root = slugify(base) || 'website';
       let slug = root;
-      for (let i = 2; db.get('SELECT id FROM funnels WHERE slug = ?', slug); i++) slug = `${root}-${i}`;
+      for (let i = 2; (await db.get('SELECT id FROM funnels WHERE slug = ?', slug)); i++) slug = `${root}-${i}`;
       return slug;
     };
 
@@ -64,35 +65,35 @@ export const siteTemplatesModule: Module = {
       writable(ctx);
       const t = tplOr404(ctx.params.id);
       const b = ctx.body ?? {};
-      const firma = str(b.name, 'Name', { max: 120 }) || (app.location(ctx.locationId)?.name ?? t.name);
+      const firma = str(b.name, 'Name', { max: 120 }) || ((await app.location(ctx.locationId))?.name ?? t.name);
       const fid = id();
-      const slug = uniqueSlug(b.slug || firma);
+      const slug = (await uniqueSlug(b.slug || firma));
       const notes: string[] = [];
       const loc = ctx.locationId;
 
       // What the account contributes: the chosen form / calendar / product – or a new form, when the template has a form.
-      const own = (table: string, col: string, v: unknown) => (typeof v === 'string' && v ? db.get(`SELECT * FROM ${table} WHERE ${col} = ? AND location_id = ?`, v, loc) : undefined);
+      const own = async (table: string, col: string, v: unknown) => (typeof v === 'string' && v ? (await db.get(`SELECT * FROM ${table} WHERE ${col} = ? AND location_id = ?`, v, loc)) : undefined);
       const wiring: Wiring = { firma, form_id: '', calendar_slug: '', product_id: '', collections: new Map(), pages: new Map(), now: new Date() };
       let createdForm = false;
       if (t.needs.includes('form')) {
-        const chosen = own('forms', 'id', b.form_id);
+        const chosen = (await own('forms', 'id', b.form_id));
         if (b.form_id && !chosen) throw bad('Form not found');
         wiring.form_id = chosen?.id ?? '';
       }
       if (t.needs.includes('calendar')) {
-        const chosen = own('calendars', 'slug', b.calendar_slug) ?? (b.calendar_slug ? undefined : db.get('SELECT * FROM calendars WHERE location_id = ? ORDER BY created_at LIMIT 1', loc));
+        const chosen = (await own('calendars', 'slug', b.calendar_slug)) ?? (b.calendar_slug ? undefined : (await db.get('SELECT * FROM calendars WHERE location_id = ? ORDER BY created_at LIMIT 1', loc)));
         if (b.calendar_slug && !chosen) throw bad('Calendar not found');
         wiring.calendar_slug = chosen?.slug ?? '';
         if (!chosen) notes.push('You do not have a calendar yet: create one under “Calendars” and select it in the “Calendar” block.');
       }
       if (t.needs.includes('product')) {
-        const chosen = own('products', 'id', b.product_id);
+        const chosen = (await own('products', 'id', b.product_id));
         if (b.product_id && !chosen) throw bad('Product not found');
         wiring.product_id = chosen?.id ?? '';
         if (!chosen) notes.push('In the “Product” block, choose the product sold here (Invoices → Products; connect Stripe so the buy button appears).');
       }
 
-      db.insert('funnels', { id: fid, location_id: loc, name: firma, slug: uniqueSlug(slug), kind: t.kind, settings: {}, created_at: now(), updated_at: now() });
+      await db.insert('funnels', { id: fid, location_id: loc, name: firma, slug: (await uniqueSlug(slug)), kind: t.kind, settings: {}, created_at: now(), updated_at: now() });
       try {
         if (t.needs.includes('form') && !wiring.form_id) {
           try {
@@ -112,16 +113,16 @@ export const siteTemplatesModule: Module = {
           wiring.collections.set(c.preset, created.id);
         }
         const settings = settingsOf(t, wiring);
-        db.update('funnels', fid, { settings });
-        db.tx(() => {
-          pageIds.forEach((p, i) => {
-            db.insert('funnel_pages', { id: p.pid, location_id: loc, funnel_id: fid, name: p.name, slug: p.slug, position: i, blocks: cleanBlocks(wireBlocks(p.blocks as any, wiring)), seo: wireSeo({ title: p.name, ...(p.seo ?? {}) }, firma), layout: p.layout ?? {}, created_at: now(), updated_at: now() });
-          });
+        await db.update('funnels', fid, { settings });
+        await db.tx(async () => {
+          (await asyncForEach(pageIds, async (p, i) => {
+            await db.insert('funnel_pages', { id: p.pid, location_id: loc, funnel_id: fid, name: p.name, slug: p.slug, position: i, blocks: cleanBlocks(wireBlocks(p.blocks as any, wiring)), seo: wireSeo({ title: p.name, ...(p.seo ?? {}) }, firma), layout: p.layout ?? {}, created_at: now(), updated_at: now() });
+          }));
         });
         // After the form: to the thank-you page (only for a form this step created – a form the owner brought keeps its settings).
         if (createdForm && t.thanks) {
           const to = pageIds.find((p) => p.slug === t.thanks);
-          const f = db.get('SELECT * FROM funnels WHERE id = ?', fid)!;
+          const f = (await db.get('SELECT * FROM funnels WHERE id = ?', fid))!;
           if (to) await callRoute(app, ctx, 'PATCH', `/api/forms/${wiring.form_id}`, { settings: { redirect_url: pageUrl(app, { ...f, settings: {} }, to) } });
         }
         // Legal pages: the generator fills them from the company data; without it the placeholders stay and say so.
@@ -135,20 +136,20 @@ export const siteTemplatesModule: Module = {
           }
           if (!legal.applied) notes.push(legal.message || 'Imprint and privacy still contain placeholders: enter your company details under “Consent & legal” and generate the texts there in one click.');
         }
-        const out = db.get('SELECT * FROM funnels WHERE id = ?', fid)!;
+        const out = (await db.get('SELECT * FROM funnels WHERE id = ?', fid))!;
         const f = JSON.parse(JSON.stringify({ ...out, settings: JSON.parse(out.settings || '{}') }));
         return {
           ...f,
           url: pageUrl(app, f),
           template: t.id,
-          pages: db.all('SELECT id, name, slug, position FROM funnel_pages WHERE funnel_id = ? ORDER BY position', fid),
+          pages: (await db.all('SELECT id, name, slug, position FROM funnel_pages WHERE funnel_id = ? ORDER BY position', fid)),
           wiring: { form_id: wiring.form_id, form_created: createdForm, calendar_slug: wiring.calendar_slug, product_id: wiring.product_id, collections: [...wiring.collections.values()] },
           legal,
           notes,
         };
       } catch (e) {
         // A half-built site is worse than none: take everything back (pages and collections go with the site).
-        db.run('DELETE FROM funnels WHERE id = ?', fid);
+        await db.run('DELETE FROM funnels WHERE id = ?', fid);
         throw e;
       }
     });

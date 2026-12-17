@@ -48,6 +48,11 @@ export const UMZUG_TOURS: Tour[] = [
       { title: 'Your sender', target: 'dl-sender', text: 'The sender address and sending provider come from Settings → Email & SMS. The domain behind the @ is what is checked.' },
       { title: 'Check domain', target: 'dl-check-sender', optional: true, text: 'One click checks SPF, DKIM, DMARC and MX via DNS lookup. Nothing is changed, and neither passwords nor keys are needed.', missing: 'The sender domain is already in the list — continue from here.' },
       { title: 'The outcome', target: 'dl-domain', optional: true, text: 'Per domain you see the overall status and a traffic light for each check. “Error” means it must be fixed; “Check” is a recommendation or a small issue.', missing: 'Check a domain first.' },
+      { title: 'The traffic lights', target: 'dl-badges', optional: true, text: 'SPF allows your sending provider to send, DKIM signs the mail, DMARC tells mailboxes what to do with forgeries, MX shows that the domain can receive mail.', missing: 'Check a domain first.' },
+      { title: 'Copy records', target: 'dl-records', optional: true, text: 'What is missing appears as a ready-made DNS record: type, name and value with “Copy”. Add it at the provider where your domain is managed – it often takes only a few minutes to apply.', missing: 'Everything is fine – then there is nothing to copy.' },
+      { title: 'Check again', target: 'dl-recheck', optional: true, text: 'After adding the records, check again. If it stays red, read the notes: usually the record is still missing in DNS or the name was added twice with the domain.', missing: 'Check a domain first.' },
+      { title: 'Another domain', target: 'dl-add', text: 'If you also send from another domain, add it here. You can specify the sending provider and, if needed, the DKIM selector.' },
+      { title: 'What providers require', target: 'dl-rules', text: 'For campaigns {brand} sets the one-click unsubscribe link in the mail header (RFC 8058) automatically. In the campaign send dialog a notice also warns you if the domain still has problems.' },
     ],
   },
 ];

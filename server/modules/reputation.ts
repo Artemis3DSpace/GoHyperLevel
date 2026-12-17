@@ -25,12 +25,12 @@ export const reputationModule: Module = {
   register(app) {
     const { db, router } = app;
 
-    router.get('/api/reviews', 'location', (ctx) => {
-      const rows = db.all(
+    router.get('/api/reviews', 'location', async (ctx) => {
+      const rows = (await db.all(
         `SELECT r.*, c.first_name, c.last_name, c.email FROM review_requests r LEFT JOIN contacts c ON c.id = r.contact_id
          WHERE r.location_id = ? ORDER BY COALESCE(r.responded_at, r.created_at) DESC LIMIT 1000`,
         ctx.locationId,
-      );
+      ));
       const rated = rows.filter((r) => r.rating);
       return {
         requests: rows,
@@ -45,22 +45,22 @@ export const reputationModule: Module = {
     });
     router.post('/api/reviews/request', 'location', async (ctx) => {
       const cid = str(ctx.body.contact_id, 'Contact', { required: true });
-      if (!getContact(app, ctx.locationId, cid)) throw notFound('Contact not found');
+      if (!(await getContact(app, ctx.locationId, cid))) throw notFound('Contact not found');
       try {
         return await sendReviewRequest(app, ctx.locationId, cid, ctx.body.channel === 'sms' ? 'sms' : 'email');
       } catch (e) {
         throw bad((e as Error).message);
       }
     });
-    router.patch('/api/reviews/:id', 'location', (ctx) => {
-      if (!db.update('review_requests', ctx.params.id, { public: ctx.body.public ? 1 : 0 }, ctx.locationId)) throw notFound();
-      return db.get('SELECT * FROM review_requests WHERE id = ?', ctx.params.id);
+    router.patch('/api/reviews/:id', 'location', async (ctx) => {
+      if (!(await db.update('review_requests', ctx.params.id, { public: ctx.body.public ? 1 : 0 }, ctx.locationId))) throw notFound();
+      return (await db.get('SELECT * FROM review_requests WHERE id = ?', ctx.params.id));
     });
 
-    router.get('/r/:token', 'public', (ctx) => {
-      const r = db.get('SELECT * FROM review_requests WHERE token = ?', ctx.params.token);
+    router.get('/r/:token', 'public', async (ctx) => {
+      const r = (await db.get('SELECT * FROM review_requests WHERE token = ?', ctx.params.token));
       if (!r) return html(messagePage('Not found', 'This link is not valid.'), 404);
-      const loc = app.location(r.location_id)!;
+      const loc = (await app.location(r.location_id))!;
       if (r.rating) return html(messagePage('Thank you!', 'Your review has already been received.'));
       const body = `<div class="wrap" style="max-width:560px"><div class="card" style="text-align:center">
         <h1>How was your experience with ${escapeHtml(loc.name)}?</h1><p class="muted" id="rv-hint">Tap a star to rate.</p>${noscriptNotice('to submit a review')}
@@ -81,36 +81,36 @@ export const reputationModule: Module = {
         </script>`;
       return html(publicPage({ title: `Review – ${loc.name}`, body }));
     });
-    router.post('/api/public/reviews/:token', 'public', (ctx) => {
-      const r = db.get('SELECT * FROM review_requests WHERE token = ?', ctx.params.token);
+    router.post('/api/public/reviews/:token', 'public', async (ctx) => {
+      const r = (await db.get('SELECT * FROM review_requests WHERE token = ?', ctx.params.token));
       if (!r) throw notFound();
       if (r.rating) throw new HttpError(409, 'Already reviewed');
       const rating = Math.round(num(ctx.body.rating));
       if (rating < 1 || rating > 5) throw bad('1 to 5 stars');
       const comment = str(ctx.body.comment, 'Comment', { max: 5000 });
-      db.run('UPDATE review_requests SET rating = ?, comment = ?, public = ?, responded_at = ? WHERE id = ?', rating, comment, ctx.body.public ? 1 : 0, now(), r.id);
-      const loc = app.location(r.location_id)!;
+      await db.run('UPDATE review_requests SET rating = ?, comment = ?, public = ?, responded_at = ? WHERE id = ?', rating, comment, ctx.body.public ? 1 : 0, now(), r.id);
+      const loc = (await app.location(r.location_id))!;
       const settings = loc.settings.reviews ?? {};
-      if (r.contact_id) logActivity(app, r.location_id, r.contact_id, 'review.received', `Review: ${'★'.repeat(rating)}${comment ? ` – ${comment.slice(0, 80)}` : ''}`);
-      const c = r.contact_id ? getContact(app, r.location_id, r.contact_id) : undefined;
+      if (r.contact_id) await logActivity(app, r.location_id, r.contact_id, 'review.received', `Review: ${'★'.repeat(rating)}${comment ? ` – ${comment.slice(0, 80)}` : ''}`);
+      const c = r.contact_id ? (await getContact(app, r.location_id, r.contact_id)) : undefined;
       if (rating < Number(settings.threshold ?? 4)) void notifyTeam(app, r.location_id, `Critical feedback (${rating}★)`, `${contactName(c)}: ${comment || '(no comment)'}`);
       app.events.emit(r.location_id, 'review.received', { contactId: r.contact_id, rating, comment });
       // Happy customers go on to the public profile (Google, Trustpilot…), the rest stays internal.
       const redirect = rating >= Number(settings.threshold ?? 4) && /^https?:\/\//.test(settings.public_url ?? '') ? settings.public_url : undefined;
       return { ok: true, redirect };
     });
-    router.get('/r/widget/:loc', 'public', (ctx) => {
-      const loc = app.location(ctx.params.loc);
+    router.get('/r/widget/:loc', 'public', async (ctx) => {
+      const loc = (await app.location(ctx.params.loc));
       if (!loc) throw notFound();
-      const rows = db.all(
+      const rows = (await db.all(
         `SELECT r.rating, r.comment, r.responded_at, c.first_name, c.last_name FROM review_requests r LEFT JOIN contacts c ON c.id = r.contact_id
          WHERE r.location_id = ? AND r.public = 1 AND r.rating >= 4 AND r.comment != '' ORDER BY r.responded_at DESC LIMIT 30`,
         loc.id,
-      );
+      ));
       // Google rating badge and reviews (google-reviews), then every other platform (review-sources: app.services.reviewWidgetParts).
-      const parts: { header: string; cards: string[] }[] = [app.services.reviewWidgetGoogle?.(loc.id), ...((app.services.reviewWidgetParts ?? []) as ((l: string) => { header: string; cards: string[] } | undefined)[]).map((fn) => fn(loc.id))].filter(
-        (x): x is { header: string; cards: string[] } => !!x,
-      );
+      const googlePart = (await app.services.reviewWidgetGoogle?.(loc.id));
+      const otherParts = await Promise.all(((app.services.reviewWidgetParts ?? []) as ((l: string) => Promise<{ header: string; cards: string[] } | undefined> | { header: string; cards: string[] } | undefined)[]).map((fn) => fn(loc.id)));
+      const parts: { header: string; cards: string[] }[] = [googlePart, ...otherParts].filter((x): x is { header: string; cards: string[] } => !!x);
       const body = `<div class="wrap" style="max-width:none">${parts.map((p) => p.header).join('')}<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px">${rows
         .map((r) => `<div class="card" style="padding:18px"><div style="color:#f59e0b">${'★'.repeat(r.rating)}</div><p>${escapeHtml(r.comment)}</p><p class="muted" style="font-size:13px">${escapeHtml(r.first_name ?? '')} ${escapeHtml((r.last_name ?? '').slice(0, 1))}.</p></div>`)
         .join('')}${parts.flatMap((p) => p.cards).join('')}</div></div>`;

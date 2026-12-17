@@ -11,7 +11,7 @@ beforeAll(async () => {
   t = await newApp();
   loc = t.api.location;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 const set = (name: string, value: string, id?: string) => ({ ...(id ? { id } : {}), type: 'set_variable', rows: [{ name, value }] });
 const create = async (steps: any[], extra: Record<string, unknown> = {}) => {
   const r = await t.api.post('/api/workflows', { name: `wf ${Math.random()}`, trigger: { type: 'manual', config: {} }, steps, ...extra });
@@ -98,9 +98,9 @@ describe('test run', () => {
     expect(['a', 'b']).toContain(r.vars.p);
     expect(r.summary.skipped).toBe(4); // e-mail, tag, http, field
     // nothing really happened
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM workflow_runs WHERE workflow_id = ?', wf.id)!.n).toBe(0);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM messages WHERE subject LIKE ?', 'Hallo ERIKA%')!.n).toBe(0);
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM wfx_split WHERE workflow_id = ?`, wf.id)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM workflow_runs WHERE workflow_id = ?', wf.id))!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM messages WHERE subject LIKE ?', 'Hallo ERIKA%'))!.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM wfx_split WHERE workflow_id = ?`, wf.id))!.n).toBe(0);
   });
 
   it('takes sample data, a real contact and an unsaved draft; sets event data from the trigger', async () => {

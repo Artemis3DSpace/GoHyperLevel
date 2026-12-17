@@ -142,7 +142,7 @@ describe('hubspot: import end to end (mocked HubSpot)', () => {
     await t.app.services.hubspotRunning;
     await new Promise((r) => setTimeout(r, 5));
   };
-  const count = (sql: string, ...p: any[]) => Number(t.app.db.get(sql, ...p)?.n ?? 0);
+  const count = async (sql: string, ...p: any[]) => Number((await t.app.db.get(sql, ...p))?.n ?? 0);
   let helpdeskImport: any;
 
   beforeAll(async () => {
@@ -156,14 +156,14 @@ describe('hubspot: import end to end (mocked HubSpot)', () => {
     helpdeskImport = t.app.services.ticketsImport;
     delete t.app.services.ticketsImport;
   });
-  afterAll(async () => t.close());
+  afterAll(async () => (await t.close()));
 
   it('stores the private app token sealed and never returns it', async () => {
     expect((await t.api.post('/api/import/hubspot/dry-run', {})).status).toBe(400);
     expect((await t.api.put('/api/import/hubspot/connection', { token: 'pat-falsch' })).data.error).toContain('ungültig');
     const r = await t.api.put('/api/import/hubspot/connection', { token: TOKEN });
     expect(r.data).toMatchObject({ connected: true, portal_id: '4711', token_hint: '…5555', currency: 'EUR' });
-    const row = t.app.db.get('SELECT * FROM hubspot_connections WHERE location_id = ?', loc);
+    const row = (await t.app.db.get('SELECT * FROM hubspot_connections WHERE location_id = ?', loc));
     expect(row.token_sealed).not.toContain(TOKEN);
     expect(row.token_sealed.startsWith('v1:')).toBe(true);
     const view = await t.api.get('/api/import/hubspot');
@@ -189,13 +189,13 @@ describe('hubspot: import end to end (mocked HubSpot)', () => {
       const started = Date.now();
       const r = await t.api.put('/api/import/hubspot/connection', { token: 'pat-eu1-00000000-0000-0000-0000-000000009999' });
       expect(r.status).toBe(502);
-      expect(r.data.error).toMatch(/HubSpot ist nicht erreichbar.*später/);
+      expect(r.data.error).toMatch(/HubSpot is not reachable.*later/);
       expect(Date.now() - started).toBeLessThan(3000);
       expect(calls).toBe(1);
       t.app.services.hubspotFetch = (async () => (calls++, new Response('{}', { status: 503 }))) as any;
       const down = await t.api.put('/api/import/hubspot/connection', { token: 'pat-eu1-00000000-0000-0000-0000-000000009999' });
       expect(down.status).toBe(502);
-      expect(down.data.error).toContain('Fehler 503');
+      expect(down.data.error).toContain('error 503');
       expect(calls).toBe(2);
       expect(waits.length).toBe(before);
       // The stored connection is untouched.
@@ -233,60 +233,60 @@ describe('hubspot: import end to end (mocked HubSpot)', () => {
     expect(job.progress.notes.join(' ')).not.toContain('kein Firmen-Modul');
     expect(waits.filter((w) => w === 2000)).toHaveLength(2);
 
-    const anna = t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND email = 'anna@example.com'`, loc);
+    const anna = (await t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND email = 'anna@example.com'`, loc));
     expect(anna).toMatchObject({ first_name: 'Anna', last_name: 'Alt', phone: '+49301234567', company: 'Muster GmbH', assigned_to: adminId, source: 'HubSpot' });
     expect(JSON.parse(anna.custom)).toEqual({ budget: '5000', interessen: 'SEO, Ads', lifecyclestage: 'Kunde' });
     expect(JSON.parse(anna.tags)).toEqual(['Newsletter']);
     expect(anna.created_at).toBe('2024-01-05T10:00:00.000Z');
     // Companies land in the companies module, linked (primary) with their contacts; a re-import changes nothing.
-    const co = t.app.db.get(`SELECT * FROM companies WHERE location_id = ? AND external_source = 'hubspot' AND external_id = 'c100'`, loc);
+    const co = (await t.app.db.get(`SELECT * FROM companies WHERE location_id = ? AND external_source = 'hubspot' AND external_id = 'c100'`, loc));
     expect(co).toMatchObject({ name: 'Muster GmbH', domain: 'muster.de' });
-    const link = t.app.db.get(`SELECT primary_of FROM associations WHERE location_id = ? AND a_type = 'company' AND a_id = ? AND b_type = 'contact' AND b_id = ?`, loc, co.id, anna.id);
+    const link = (await t.app.db.get(`SELECT primary_of FROM associations WHERE location_id = ? AND a_type = 'company' AND a_id = ? AND b_type = 'contact' AND b_id = ?`, loc, co.id, anna.id));
     expect(link.primary_of).toBe(anna.id);
-    const ben = t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND email = 'ben@example.com'`, loc);
+    const ben = (await t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND email = 'ben@example.com'`, loc));
     expect(ben.phone).toBe('+4917612345678');
-    expect(t.app.db.get(`SELECT company FROM contacts WHERE email = 'cleo@example.com'`).company).toBe('Eigene AG');
-    const fields = t.app.db.all('SELECT key, type, label, options FROM custom_fields WHERE location_id = ? ORDER BY key', loc);
+    expect((await t.app.db.get(`SELECT company FROM contacts WHERE email = 'cleo@example.com'`)).company).toBe('Eigene AG');
+    const fields = (await t.app.db.all('SELECT key, type, label, options FROM custom_fields WHERE location_id = ? ORDER BY key', loc));
     expect(fields.map((f) => f.key)).toEqual(['budget', 'interessen', 'lifecyclestage']);
     expect(fields.find((f) => f.key === 'budget').type).toBe('number');
     expect(JSON.parse(fields.find((f) => f.key === 'interessen').options)).toEqual(['SEO', 'Ads']);
     expect(fields.find((f) => f.key === 'lifecyclestage').label).toBe('Lebenszyklus-Phase');
 
-    const pipe = t.app.db.get(`SELECT * FROM pipelines WHERE location_id = ? AND name = 'Sales Pipeline'`, loc);
+    const pipe = (await t.app.db.get(`SELECT * FROM pipelines WHERE location_id = ? AND name = 'Sales Pipeline'`, loc));
     expect(JSON.parse(pipe.stages).map((s: any) => s.name)).toEqual(['Termin', 'Gewonnen', 'Verloren']);
-    const opps = t.app.db.all('SELECT * FROM opportunities WHERE location_id = ? ORDER BY name', loc);
+    const opps = (await t.app.db.all('SELECT * FROM opportunities WHERE location_id = ? ORDER BY name', loc));
     expect(opps.map((o) => [o.name, o.status, o.value])).toEqual([
       ['SEO', 'open', 900],
       ['Website', 'won', 4500],
     ]);
     expect(opps.find((o) => o.name === 'Website')).toMatchObject({ contact_id: anna.id, assigned_to: adminId, pipeline_id: pipe.id });
-    expect(t.app.db.get('SELECT body, created_at FROM notes WHERE contact_id = ?', anna.id)).toEqual({ body: 'Erstes Gespräch\ngut gelaufen', created_at: '2024-02-01T09:00:00.000Z' });
-    const tasks = t.app.db.all('SELECT title, done, contact_id, assigned_to FROM tasks WHERE location_id = ? ORDER BY title', loc);
+    expect((await t.app.db.get('SELECT body, created_at FROM notes WHERE contact_id = ?', anna.id))).toEqual({ body: 'Erstes Gespräch\ngut gelaufen', created_at: '2024-02-01T09:00:00.000Z' });
+    const tasks = (await t.app.db.all('SELECT title, done, contact_id, assigned_to FROM tasks WHERE location_id = ? ORDER BY title', loc));
     expect(tasks).toEqual([
       { title: 'Angebot schicken', done: 1, contact_id: anna.id, assigned_to: adminId },
       { title: 'Nachfassen', done: 0, contact_id: null, assigned_to: null },
     ]);
-    const acts = t.app.db.all(`SELECT type, summary, contact_id, created_at FROM activities WHERE location_id = ? AND type LIKE 'hubspot.%' ORDER BY created_at`, loc);
+    const acts = (await t.app.db.all(`SELECT type, summary, contact_id, created_at FROM activities WHERE location_id = ? AND type LIKE 'hubspot.%' ORDER BY created_at`, loc));
     expect(acts).toEqual([
       { type: 'hubspot.call', summary: 'Anruf (HubSpot): Erstgespräch', contact_id: ben.id, created_at: '2024-01-20T10:00:00.000Z' },
       { type: 'hubspot.email', summary: 'E-Mail (HubSpot): Angebot', contact_id: anna.id, created_at: '2024-01-21T10:00:00.000Z' },
     ]);
     // quiet import: no workflow/webhook events for imported contacts
-    expect(count(`SELECT COUNT(*) n FROM workflow_runs`)).toBe(0);
+    expect((await count(`SELECT COUNT(*) n FROM workflow_runs`))).toBe(0);
     expect((await t.api.get('/api/integrations/catalog')).data.items.find((i: any) => i.key === 'hubspot')).toMatchObject({ status: 'ok' });
   });
 
   it('is idempotent: a second run updates instead of duplicating', async () => {
-    const before = { contacts: count('SELECT COUNT(*) n FROM contacts WHERE location_id = ?', loc), opps: count('SELECT COUNT(*) n FROM opportunities WHERE location_id = ?', loc), notes: count('SELECT COUNT(*) n FROM notes'), tasks: count('SELECT COUNT(*) n FROM tasks'), acts: count(`SELECT COUNT(*) n FROM activities WHERE type LIKE 'hubspot.%'`), pipes: count('SELECT COUNT(*) n FROM pipelines WHERE location_id = ?', loc) };
+    const before = { contacts: (await count('SELECT COUNT(*) n FROM contacts WHERE location_id = ?', loc)), opps: (await count('SELECT COUNT(*) n FROM opportunities WHERE location_id = ?', loc)), notes: (await count('SELECT COUNT(*) n FROM notes')), tasks: (await count('SELECT COUNT(*) n FROM tasks')), acts: (await count(`SELECT COUNT(*) n FROM activities WHERE type LIKE 'hubspot.%'`)), pipes: (await count('SELECT COUNT(*) n FROM pipelines WHERE location_id = ?', loc)) };
     hs.contacts[0].properties.firstname = 'Anna-Lena';
     hs.deals[1].properties.dealstage = 'closedlost';
     const start = await t.api.post('/api/import/hubspot/start', {});
     await settle();
     expect((await t.api.get(`/api/import/hubspot/jobs/${start.data.id}`)).data.status).toBe('done');
-    const after = { contacts: count('SELECT COUNT(*) n FROM contacts WHERE location_id = ?', loc), opps: count('SELECT COUNT(*) n FROM opportunities WHERE location_id = ?', loc), notes: count('SELECT COUNT(*) n FROM notes'), tasks: count('SELECT COUNT(*) n FROM tasks'), acts: count(`SELECT COUNT(*) n FROM activities WHERE type LIKE 'hubspot.%'`), pipes: count('SELECT COUNT(*) n FROM pipelines WHERE location_id = ?', loc) };
+    const after = { contacts: (await count('SELECT COUNT(*) n FROM contacts WHERE location_id = ?', loc)), opps: (await count('SELECT COUNT(*) n FROM opportunities WHERE location_id = ?', loc)), notes: (await count('SELECT COUNT(*) n FROM notes')), tasks: (await count('SELECT COUNT(*) n FROM tasks')), acts: (await count(`SELECT COUNT(*) n FROM activities WHERE type LIKE 'hubspot.%'`)), pipes: (await count('SELECT COUNT(*) n FROM pipelines WHERE location_id = ?', loc)) };
     expect(after).toEqual(before);
-    expect(t.app.db.get(`SELECT first_name FROM contacts WHERE email = 'anna@example.com'`).first_name).toBe('Anna-Lena');
-    expect(t.app.db.get(`SELECT status FROM opportunities WHERE name = 'SEO'`).status).toBe('lost');
+    expect((await t.app.db.get(`SELECT first_name FROM contacts WHERE email = 'anna@example.com'`)).first_name).toBe('Anna-Lena');
+    expect((await t.app.db.get(`SELECT status FROM opportunities WHERE name = 'SEO'`)).status).toBe('lost');
     const dry = await t.api.post('/api/import/hubspot/dry-run', { parts: ['contacts', 'deals'] });
     expect(dry.data.result.find((r: any) => r.object === 'contacts')).toMatchObject({ hubspot: 3, imported: 3, new: 0 });
   });
@@ -309,19 +309,19 @@ describe('hubspot: import end to end (mocked HubSpot)', () => {
     expect(job.status).toBe('done');
     expect(job.progress.done_steps).toEqual(['properties', 'contacts', 'pipelines', 'deals', 'notes']);
     expect(hs.hits('/crm/v3/objects/contacts') - contactCalls).toBe(fetchedContacts);
-    expect(job.log.join('\n')).toContain('Fortgesetzt bei „deals“');
+    expect(job.log.join('\n')).toContain('Continued at ‘deals’');
     expect((await t.api.post(`/api/import/hubspot/jobs/${start.data.id}/resume`, {})).status).toBe(400);
   });
 
   it('re-imports companies without duplicates (companies module, idempotent by HubSpot id)', async () => {
-    const count = (sql: string) => t.app.db.get(sql, loc).n;
-    const before = count('SELECT COUNT(*) AS n FROM companies WHERE location_id = ?');
+    const count = async (sql: string) => (await t.app.db.get(sql, loc)).n;
+    const before = (await count('SELECT COUNT(*) AS n FROM companies WHERE location_id = ?'));
     const start = await t.api.post('/api/import/hubspot/start', { parts: ['companies', 'contacts'] });
     await settle();
     expect((await t.api.get(`/api/import/hubspot/jobs/${start.data.id}`)).data.status).toBe('done');
-    expect(count('SELECT COUNT(*) AS n FROM companies WHERE location_id = ?')).toBe(before);
-    expect(count(`SELECT COUNT(*) AS n FROM companies WHERE location_id = ? AND external_source = 'hubspot' AND external_id = 'c100'`)).toBe(1);
-    expect(count(`SELECT COUNT(*) AS n FROM associations WHERE location_id = ? AND a_type = 'company' AND b_type = 'contact'`)).toBeGreaterThan(0);
+    expect((await count('SELECT COUNT(*) AS n FROM companies WHERE location_id = ?'))).toBe(before);
+    expect((await count(`SELECT COUNT(*) AS n FROM companies WHERE location_id = ? AND external_source = 'hubspot' AND external_id = 'c100'`))).toBe(1);
+    expect((await count(`SELECT COUNT(*) AS n FROM associations WHERE location_id = ? AND a_type = 'company' AND b_type = 'contact'`))).toBeGreaterThan(0);
   });
 
   it('uses a companies module and a tickets importer when they exist', async () => {
@@ -336,11 +336,11 @@ describe('hubspot: import end to end (mocked HubSpot)', () => {
     const job = (await t.api.get(`/api/import/hubspot/jobs/${start.data.id}`)).data;
     expect(job.status).toBe('done');
     expect(companies[0]).toMatchObject({ name: 'Muster GmbH', domain: 'muster.de', external_source: 'hubspot', external_id: 'c100' });
-    const anna = t.app.db.get(`SELECT id FROM contacts WHERE email = 'anna@example.com'`);
+    const anna = (await t.app.db.get(`SELECT id FROM contacts WHERE email = 'anna@example.com'`));
     expect(links).toEqual([['co_c100', anna.id]]);
     expect(tickets[0]).toMatchObject({ subject: 'Login geht nicht', content: 'Hilfe', pipeline: 'Support', stage: 'Neu', priority: 'high', external_id: 'x1' });
-    expect(tickets[0].contact_id).toBe(t.app.db.get(`SELECT id FROM contacts WHERE email = 'cleo@example.com'`).id);
-    expect(t.app.db.get(`SELECT local_id FROM hubspot_ids WHERE object = 'ticket' AND hubspot_id = 'x1'`).local_id).toBe('tk_x1');
+    expect(tickets[0].contact_id).toBe((await t.app.db.get(`SELECT id FROM contacts WHERE email = 'cleo@example.com'`)).id);
+    expect((await t.app.db.get(`SELECT local_id FROM hubspot_ids WHERE object = 'ticket' AND hubspot_id = 'x1'`)).local_id).toBe('tk_x1');
     delete t.app.services.companies;
     delete t.app.services.ticketsImport;
   });
@@ -353,11 +353,11 @@ describe('hubspot: import end to end (mocked HubSpot)', () => {
       await settle();
       expect((await t.api.get(`/api/import/hubspot/jobs/${start.data.id}`)).data.status).toBe('done');
     }
-    const rows = t.app.db.all(`SELECT * FROM tickets WHERE location_id = ? AND external_source = 'hubspot'`, loc);
+    const rows = (await t.app.db.all(`SELECT * FROM tickets WHERE location_id = ? AND external_source = 'hubspot'`, loc));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ subject: 'Login geht nicht', description: 'Hilfe', priority: 'hoch', status_kind: 'new', stage_id: 'neu', external_id: 'x1', source: 'Import' });
-    expect(rows[0].contact_id).toBe(t.app.db.get(`SELECT id FROM contacts WHERE email = 'cleo@example.com'`).id);
-    expect(t.app.db.get(`SELECT local_id FROM hubspot_ids WHERE object = 'ticket' AND hubspot_id = 'x1'`).local_id).toBe(rows[0].id);
+    expect(rows[0].contact_id).toBe((await t.app.db.get(`SELECT id FROM contacts WHERE email = 'cleo@example.com'`)).id);
+    expect((await t.app.db.get(`SELECT local_id FROM hubspot_ids WHERE object = 'ticket' AND hubspot_id = 'x1'`)).local_id).toBe(rows[0].id);
   });
 
   it('disconnects', async () => {

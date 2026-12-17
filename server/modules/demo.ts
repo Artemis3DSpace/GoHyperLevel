@@ -111,30 +111,18 @@ export function dueResetSlot(at: Date, timeZone: string, hours: number[]): strin
 }
 
 /** Empties every data table (keeps the migrations and the demo bookkeeping) and the upload folders. */
-export function wipeData(app: App) {
-  const virtual = app.db
-    .all(`SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%'`)
-    .map((r: any) => String(r.name));
-  // the shadow tables of a virtual table (FTS5: _data, _idx, _content, _docsize, _config) belong to it – emptying them by hand corrupts the index
-  const shadow = (t: string) => virtual.some((v) => t.startsWith(`${v}_`));
-  const tables = app.db
-    .all(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('_migrations', 'demo_state') AND sql NOT LIKE 'CREATE VIRTUAL TABLE%'`)
-    .map((r: any) => String(r.name))
-    .filter((t: string) => !shadow(t));
+export async function wipeData(app: App) {
+  const tables = (
+    await app.db.all<{ name: string }>(
+      `SELECT tablename AS name FROM pg_tables WHERE schemaname = ? AND tablename NOT IN ('_migrations', '_pghl_pg_migrations', 'demo_state') ORDER BY tablename`,
+      app.db.schema,
+    )
+  ).map((r) => r.name);
   const q = (t: string) => `"${t.replace(/"/g, '')}"`;
-  app.db.raw.exec('PRAGMA foreign_keys = OFF');
-  try {
-    app.db.tx(() => {
-      for (const t of tables) app.db.run(`DELETE FROM ${q(t)}`);
-    });
-  } finally {
-    app.db.raw.exec('PRAGMA foreign_keys = ON');
-  }
-  // resync each index with its (now empty) content: rebuild for content tables, delete-all for contentless ones
-  for (const v of virtual) {
-    try { app.db.run(`INSERT INTO ${q(v)}(${q(v)}) VALUES('rebuild')`); } catch {
-      try { app.db.run(`INSERT INTO ${q(v)}(${q(v)}) VALUES('delete-all')`); } catch { /* not an FTS table */ }
-    }
+  // Truncate in bounded batches to stay well below PostgreSQL max_locks_per_transaction.
+  for (let i = 0; i < tables.length; i += 20) {
+    const chunk = tables.slice(i, i + 20).map(q).join(', ');
+    await app.db.exec(`TRUNCATE TABLE ${chunk} CASCADE`);
   }
   for (const dir of ['uploads', 'form-files', 'community', 'video-studio', 'mobile-app', 'teamchat-files']) {
     const full = join(app.config.dataDir, dir);
@@ -146,10 +134,10 @@ export function wipeData(app: App) {
 export const demoModule: Module = {
   name: 'demo',
   migrations: [['001-init', `CREATE TABLE demo_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);`]],
-  register(app) {
+  async register(app) {
     const enabled = demoEnabled(app);
-    const getState = (key: string) => app.db.get<{ value: string }>('SELECT value FROM demo_state WHERE key = ?', key)?.value;
-    const setState = (key: string, value: string) => app.db.run('INSERT INTO demo_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
+    const getState = async (key: string) => (await app.db.get<{ value: string }>('SELECT value FROM demo_state WHERE key = ?', key))?.value;
+    const setState = async (key: string, value: string) => (await app.db.run('INSERT INTO demo_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value));
     const tz = () => process.env.PGHL_TIMEZONE || 'Europe/Berlin';
     const resetHours = () => demoResetHours();
     /** The slot stored after a reset: the one due now, or just the day before the first reset hour has passed. */
@@ -160,17 +148,17 @@ export const demoModule: Module = {
     /** Wipe + seed; refuses a database with real users that demo mode never seeded. */
     const reset = async (reason: string) => {
       if (busy) return busy;
-      const hasUsers = !!app.db.get('SELECT id FROM users LIMIT 1');
-      if (hasUsers && !getState(SEEDED_KEY)) {
+      const hasUsers = !!(await app.db.get('SELECT id FROM users LIMIT 1'));
+      if (hasUsers && !(await getState(SEEDED_KEY))) {
         if (!refused) console.error('[demo] PGHL_DEMO_MODE=1, aber die Datenbank enthält echte Daten – sie wird NICHT zurückgesetzt. Demo-Modus nur mit leerem Datenordner starten.');
         refused = true;
         return null;
       }
       busy = (async () => {
-        wipeData(app);
+        await wipeData(app);
         const r = await seedDemo(app, demoCredentials());
-        setState(SEEDED_KEY, now());
-        setState(RESET_KEY, currentSlot());
+        await setState(SEEDED_KEY, now());
+        await setState(RESET_KEY, currentSlot());
         console.log(`[demo] Demo-Daten ${reason}: ${r.locations.length} Sub-Accounts, ${r.ok} Schritte${r.failed.length ? `, ${r.failed.length} übersprungen` : ''}`);
         if (r.failed.length) console.warn('[demo] übersprungen:', r.failed.slice(0, 20).join(' | '));
         return r;
@@ -181,7 +169,7 @@ export const demoModule: Module = {
       enabled,
       reset,
       blocked: blockedConnections,
-      info: () => (enabled ? { enabled: true, login: demoCredentials(), reset_hour: resetHours()[0], reset_hours: resetHours(), timezone: tz(), last_reset: getState(SEEDED_KEY) ?? null } : null),
+      info: async () => (enabled ? { enabled: true, login: demoCredentials(), reset_hour: resetHours()[0], reset_hours: resetHours(), timezone: tz(), last_reset: (await getState(SEEDED_KEY)) ?? null } : null),
     };
 
     if (!enabled) return;
@@ -197,14 +185,14 @@ export const demoModule: Module = {
     // Public pages (websites, forms, booking, help centre …) carry a visible note and stay out of search engines – a page a
     // visitor builds in the demo must not pass for a real one. Only a visitor inside the demo (a live demo session) sees them:
     // a link to a demo page sent to a stranger shows a neutral notice, so nobody can host a phishing page on the demo.
-    const inDemo = (ctx: Ctx) => {
+    const inDemo = async (ctx: Ctx) => {
       const sid = ctx.cookies[SESSION_COOKIE];
-      return !!sid && !!app.db.get('SELECT 1 FROM sessions WHERE token_hash = ? AND expires_at > ?', sha256(sid), now());
+      return !!sid && !!(await app.db.get('SELECT 1 FROM sessions WHERE token_hash = ? AND expires_at > ?', sha256(sid), now()));
     };
     app.services.htmlTransforms = [
       ...(app.services.htmlTransforms ?? []),
-      (ctx: Ctx, r: RawResult) => {
-        if (inDemo(ctx)) r.body = withDemoNote(String(r.body));
+      async (ctx: Ctx, r: RawResult) => {
+        if ((await inDemo(ctx))) r.body = withDemoNote(String(r.body));
         else {
           r.status = 403;
           r.body = demoOutsideHtml();
@@ -215,35 +203,35 @@ export const demoModule: Module = {
     ];
 
     /** Signs the browser in as the demo user; false while the first seed is still running. */
-    const enter = (ctx: Ctx) => {
-      const u = app.db.get('SELECT id FROM users WHERE email = ?', demoCredentials().email);
+    const enter = async (ctx: Ctx) => {
+      const u = (await app.db.get('SELECT id FROM users WHERE email = ?', demoCredentials().email));
       if (!u) return false;
       const t = token(32);
-      app.db.insert('sessions', { token_hash: sha256(t), user_id: u.id, created_at: now(), expires_at: new Date(Date.now() + 864e5).toISOString() });
-      app.services.onSessionStart?.(sha256(t), ctx, u.id);
+      await app.db.insert('sessions', { token_hash: sha256(t), user_id: u.id, created_at: now(), expires_at: new Date(Date.now() + 864e5).toISOString() });
+      await app.services.onSessionStart?.(sha256(t), ctx, u.id);
       ctx.setCookie(SESSION_COOKIE, t, { maxAge: 86400 });
       return true;
     };
 
     // One click "Demo öffnen" (no password typing, no account lockout by strangers' wrong guesses).
-    app.router.post('/api/demo/login', 'public', (ctx) => {
-      if (!enter(ctx)) throw new HttpError(503, 'Die Demo wird gerade vorbereitet – bitte in ein paar Sekunden noch einmal.');
+    app.router.post('/api/demo/login', 'public', async (ctx) => {
+      if (!(await enter(ctx))) throw new HttpError(503, 'Die Demo wird gerade vorbereitet – bitte in ein paar Sekunden noch einmal.');
       return { ok: true };
     });
 
     // No click at all: the landing page's "Live-Demo testen" links here and lands in the app. Only paths inside the app
     // are accepted as `next` (no open redirect); while the first seed runs, the login page with its demo card answers.
-    app.router.get('/demo', 'public', (ctx) => {
+    app.router.get('/demo', 'public', async (ctx) => {
       const next = ctx.query.get('next') ?? '';
       const target = /^\/app(\/[^\\]*)?$/.test(next) && !next.includes('..') ? next : '/app';
-      return enter(ctx) ? redirect(target) : redirect('/');
+      return (await enter(ctx)) ? redirect(target) : redirect('/');
     });
 
     // What would have been sent (admins only, for curious visitors and for tests).
     app.router.get('/api/demo/outbox', 'admin', () => ({ guard: outboundGuardActive(), blocked: blockedConnections() }));
 
     // First seed as soon as the server listens (the seed talks to the app's own routes in-process).
-    if (!getState(SEEDED_KEY)) {
+    if (!(await getState(SEEDED_KEY))) {
       const wait = setInterval(() => {
         if (!app.selfUrl) return;
         clearInterval(wait);
@@ -255,7 +243,7 @@ export const demoModule: Module = {
     // A reset each time one of the reset hours has passed in the demo's time zone (once a night by default).
     app.onTick(async () => {
       const slot = dueResetSlot(new Date(), tz(), resetHours());
-      if (!slot || getState(RESET_KEY) === slot || !getState(SEEDED_KEY)) return;
+      if (!slot || (await getState(RESET_KEY)) === slot || !(await getState(SEEDED_KEY))) return;
       await reset('zurückgesetzt');
     });
   },

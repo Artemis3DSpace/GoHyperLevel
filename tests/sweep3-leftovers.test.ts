@@ -83,7 +83,7 @@ describe('through the app', () => {
       await new Promise((r) => setTimeout(r, 15));
     }
   }
-  const setEmail = (email: Record<string, unknown>) => t.api.patch('/api/location', { settings: { email } });
+  const setEmail = async (email: Record<string, unknown>) => (await t.api.patch('/api/location', { settings: { email } }));
   const contact = async (email: string, extra: Record<string, unknown> = {}) => (await t.api.post('/api/contacts', { email, ...extra })).data;
   const invoiceMail = async (email: string) => {
     const c = await contact(email);
@@ -110,7 +110,7 @@ describe('through the app', () => {
     t.app.services.emailTransports = { capture: async (_l: any, mail: any) => (mails.push(mail), { status: 'sent', providerId: `m${mails.length}` }) };
     await setEmail({ provider: 'capture' });
   });
-  afterAll(async () => t?.close());
+  afterAll(async () => (await t?.close()));
 
   it('the double opt-in mail carries no pixel, no tracked link and no "Abmelden" (no consent yet)', async () => {
     const put = await t.api.put('/api/consent/settings', { doi: { body: 'Hallo,\n\nbitte bestätige: {{confirm_url}}\n\nMehr über uns: https://example.com/ueber-uns' } });
@@ -126,9 +126,9 @@ describe('through the app', () => {
     expect(mail.text).not.toContain('/u/');
     expect(mail.text).toMatch(/\n--\nTestfirma$/);
     expect(mail.headers?.['List-Unsubscribe']).toBeUndefined();
-    const msg = t.app.db.get<any>(`SELECT id, purpose FROM messages WHERE contact_id = ? AND source = 'Double-Opt-in'`, c.id)!;
+    const msg = (await t.app.db.get<any>(`SELECT id, purpose FROM messages WHERE contact_id = ? AND source = 'Double-Opt-in'`, c.id))!;
     expect(msg.purpose).toBe('transactional');
-    expect(t.app.db.all('SELECT id FROM tracked_links WHERE message_id = ?', msg.id)).toHaveLength(0);
+    expect((await t.app.db.all('SELECT id FROM tracked_links WHERE message_id = ?', msg.id))).toHaveLength(0);
   });
 
   it('service mails have no "Abmelden"; their opens are measured unless "Öffnungen bei Geschäftsmails messen" is off', async () => {
@@ -162,7 +162,7 @@ describe('through the app', () => {
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     const mail = await until(() => mailTo('termin@kunde.example')[0]);
     expect(mail.text).not.toContain('\n\n\n');
-    expect(mail.text).toMatch(/ist bestätigt\.\n\nTermin verwalten oder absagen:/);
+    expect(mail.text).toMatch(/is confirmed\.\n\nManage or cancel your appointment:/);
     expect(mail.text).not.toContain('Abmelden');
   });
 
@@ -180,7 +180,7 @@ describe('through the app', () => {
     const mail = mailTo('sepa@kunde.example').at(-1);
     const until_ = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' }).format(new Date(r.data.capture_expires_at));
     expect(until_).toMatch(/^0\d\.\d\d\.\d{4}$/);
-    expect(mail.text).toContain(`Der Link gilt bis ${until_}.`);
+    expect(mail.text).toContain(`This link is valid until ${until_}.`);
     expect(mail.text).not.toContain('Abmelden');
   });
 
@@ -225,7 +225,7 @@ describe('through the app', () => {
   });
 
   it('booking, webinar and review pages tell visitors without JavaScript what to do', async () => {
-    const noscript = /<noscript><p class="error">Bitte JavaScript einschalten, um [^<]+\.<\/p><\/noscript>/;
+    const noscript = /<noscript><p class="error">Please enable JavaScript to use [^<]+\.<\/p><\/noscript>/;
     const cal = (await t.api.post('/api/calendars', { name: 'Ohne JS' })).data;
     expect(await (await t.api.raw(`/book/${cal.slug}`)).text()).toMatch(noscript);
     // the team booking page (here: with a cancellation policy) has its own markup

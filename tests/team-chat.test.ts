@@ -252,7 +252,7 @@ describe('team chat: messages', () => {
     expect((await maria('DELETE', `/api/team-chat/messages/${v.id}`)).status).toBe(200); // Maria owns the channel
     const gone = (await maria('GET', `/api/team-chat/channels/${ch.id}/messages?limit=50`)).data.messages.find((x: any) => x.id === v.id);
     expect(gone).toMatchObject({ deleted: true, body: '', html: '', text: '' }); // a tombstone, the text is gone
-    expect(t.app.db.get('SELECT body FROM teamchat_messages WHERE id = ?', v.id)!.body).toBe('');
+    expect((await t.app.db.get('SELECT body FROM teamchat_messages WHERE id = ?', v.id))!.body).toBe('');
     const w = await say(vera, ch.id, 'Noch eine');
     expect((await admin('DELETE', `/api/team-chat/messages/${w.id}`)).status).toBe(200);
     // not through the wrong channel
@@ -387,9 +387,9 @@ describe('team chat: files', () => {
     expect(readdirSync(dir).length).toBe(before - 2);
     expect((await maria('GET', up.data.url)).status).toBe(404);
     // unsent uploads older than a day are cleaned up
-    t.app.db.run('UPDATE teamchat_files SET created_at = ? WHERE id = ?', new Date(Date.now() - 2 * 864e5).toISOString(), other1.data.id);
+    await t.app.db.run('UPDATE teamchat_files SET created_at = ? WHERE id = ?', new Date(Date.now() - 2 * 864e5).toISOString(), other1.data.id);
     await t.app.tick();
-    expect(t.app.db.get('SELECT COUNT(*) n FROM teamchat_files WHERE id = ?', other1.data.id)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM teamchat_files WHERE id = ?', other1.data.id))!.n).toBe(0);
     expect(existsSync(join(dir, `${other1.data.id}.png`))).toBe(false);
   });
 });
@@ -403,8 +403,8 @@ describe('team chat: mentions, unread counters and notifications', () => {
   });
 
   it('turns @names into mentions and tells only the people involved', async () => {
-    t.app.db.run('DELETE FROM push_log');
-    t.app.db.run('DELETE FROM mobile_feed');
+    await t.app.db.run('DELETE FROM push_log');
+    await t.app.db.run('DELETE FROM mobile_feed');
     // an Android device exists, so the feed is filled
     await t.api.post('/api/mobile/pair', { device_name: 'Test' });
     const m = await say(admin, ch, 'Bitte prüfen @Maria Muster und @vera – danke');
@@ -413,14 +413,14 @@ describe('team chat: mentions, unread counters and notifications', () => {
     expect(m.body).toContain(`[@Vera Vogel](user:${ids['Vera Vogel']})`); // a unique first name works too
     expect(m.html).toContain('wk-mention');
     await t.app.services.collabIdle();
-    const pushed = t.app.db.all(`SELECT user_id, title, url FROM push_log WHERE kind = 'chat' ORDER BY user_id`);
+    const pushed = (await t.app.db.all(`SELECT user_id, title, url FROM push_log WHERE kind = 'chat' ORDER BY user_id`));
     expect(pushed.map((p: any) => p.user_id).sort()).toEqual([ids['Maria Muster'], ids['Vera Vogel']].sort());
     expect(pushed[0].title).toBe('Chef mentioned you in #projekt-x');
     expect(pushed[0].url).toBe(`/app/team-chat/${ch}`);
     // Kai was not mentioned: no push for an ordinary channel message
     expect(pushed.some((p: any) => p.user_id === ids['Kai Klein'])).toBe(false);
     // …and the Android feed got "chat" events for exactly those two
-    const feed = t.app.db.all(`SELECT type, user_id, title, deep_link FROM mobile_feed WHERE type = 'chat'`);
+    const feed = (await t.app.db.all(`SELECT type, user_id, title, deep_link FROM mobile_feed WHERE type = 'chat'`));
     expect(feed.map((f: any) => f.user_id).sort()).toEqual([ids['Maria Muster'], ids['Vera Vogel']].sort());
     expect(feed[0].deep_link).toContain(`/app/team-chat/${ch}`);
     // the author is never notified of their own message
@@ -428,12 +428,12 @@ describe('team chat: mentions, unread counters and notifications', () => {
   });
 
   it('@alle reaches everybody in the channel; code and strangers do not count', async () => {
-    t.app.db.run('DELETE FROM push_log');
+    await t.app.db.run('DELETE FROM push_log');
     const m = await say(admin, ch, '@alle Meeting um 10');
     expect(m.mentions.sort()).toEqual([ids['Kai Klein'], ids['Maria Muster'], ids['Vera Vogel']].sort());
     await t.app.services.collabIdle();
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM push_log WHERE kind = 'chat'`)!.n).toBe(3);
-    t.app.db.run('DELETE FROM push_log');
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM push_log WHERE kind = 'chat'`))!.n).toBe(3);
+    await t.app.db.run('DELETE FROM push_log');
     const code = await say(admin, ch, 'Ein `@Maria Muster` im Code und ```\n@Vera\n``` auch');
     expect(code.mentions).toEqual([]);
     // a private channel never reveals who is outside: mentions of non-members are plain text
@@ -479,29 +479,29 @@ describe('team chat: mentions, unread counters and notifications', () => {
 
   it('direct messages notify for every message; muted ones and people who are looking do not', async () => {
     const dm = (await admin('POST', '/api/team-chat/dms', { user_ids: [ids['Kai Klein']] })).data.id;
-    t.app.db.run('DELETE FROM push_log');
+    await t.app.db.run('DELETE FROM push_log');
     await say(admin, dm, 'Hast du kurz Zeit?');
     await t.app.services.collabIdle();
-    expect(t.app.db.get(`SELECT title FROM push_log WHERE kind = 'chat' AND user_id = ?`, ids['Kai Klein'])).toMatchObject({ title: 'Chef' });
+    expect((await t.app.db.get(`SELECT title FROM push_log WHERE kind = 'chat' AND user_id = ?`, ids['Kai Klein']))).toMatchObject({ title: 'Chef' });
     // someone with a tab in the foreground reads it there – no push
-    t.app.db.run('DELETE FROM push_log');
+    await t.app.db.run('DELETE FROM push_log');
     const s = await openStream(kai, 'kai-tab-1');
     expect(await s.until(/event: hello/)).toBe(true);
     await kai('POST', '/api/team-chat/presence', { client_id: 'kai-tab-1', active: true });
     await say(admin, dm, 'Zweite Nachricht');
     await t.app.services.collabIdle();
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM push_log WHERE kind = 'chat'`)!.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM push_log WHERE kind = 'chat'`))!.n).toBe(0);
     // tab in the background: push again
     await kai('POST', '/api/team-chat/presence', { client_id: 'kai-tab-1', active: false });
     await say(admin, dm, 'Dritte Nachricht');
     await t.app.services.collabIdle();
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM push_log WHERE kind = 'chat'`)!.n).toBe(1);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM push_log WHERE kind = 'chat'`))!.n).toBe(1);
     // muted: nothing, not even a mention
     await kai('PATCH', `/api/team-chat/channels/${dm}`, { notify: 'none' });
-    t.app.db.run('DELETE FROM push_log');
+    await t.app.db.run('DELETE FROM push_log');
     await say(admin, dm, 'Vierte Nachricht');
     await t.app.services.collabIdle();
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM push_log WHERE kind = 'chat'`)!.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM push_log WHERE kind = 'chat'`))!.n).toBe(0);
     await s.close();
   });
 
@@ -509,12 +509,12 @@ describe('team chat: mentions, unread counters and notifications', () => {
     const solo = await mkChannel(admin, 'ehemalige');
     await vera('POST', `/api/team-chat/channels/${solo.id}/join`);
     await vera('PATCH', `/api/team-chat/channels/${solo.id}`, { notify: 'all' });
-    t.app.db.run('DELETE FROM push_log');
-    t.app.db.run(`UPDATE users SET permissions = '["contacts"]' WHERE id = ?`, ids['Vera Vogel']);
+    await t.app.db.run('DELETE FROM push_log');
+    await t.app.db.run(`UPDATE users SET permissions = '["contacts"]' WHERE id = ?`, ids['Vera Vogel']);
     await say(admin, solo.id, 'Neuigkeiten');
     await t.app.services.collabIdle();
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM push_log WHERE user_id = ?`, ids['Vera Vogel'])!.n).toBe(0);
-    t.app.db.run(`UPDATE users SET permissions = '["teamchat"]' WHERE id = ?`, ids['Vera Vogel']);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM push_log WHERE user_id = ?`, ids['Vera Vogel']))!.n).toBe(0);
+    await t.app.db.run(`UPDATE users SET permissions = '["teamchat"]' WHERE id = ?`, ids['Vera Vogel']);
   });
 });
 
@@ -586,18 +586,18 @@ describe('team chat: realtime (SSE + POST)', () => {
     const hub = t.app.services.chatHub;
     expect(hub.online(ids['Maria Muster'])).toBe(true);
     // somebody loses the right: the next check closes the stream – for good (`bye`: the browser does not reconnect)
-    t.app.db.run(`UPDATE users SET permissions = '["contacts"]' WHERE id = ?`, ids['Maria Muster']);
-    hub.sweep();
+    await t.app.db.run(`UPDATE users SET permissions = '["contacts"]' WHERE id = ?`, ids['Maria Muster']);
+    await hub.sweep();
     expect(hub.online(ids['Maria Muster'])).toBe(false);
     expect(await sm.until(BYE)).toBe(true);
-    t.app.db.run(`UPDATE users SET permissions = '["teamchat","contacts","wiki"]' WHERE id = ?`, ids['Maria Muster']);
+    await t.app.db.run(`UPDATE users SET permissions = '["teamchat","contacts","wiki"]' WHERE id = ?`, ids['Maria Muster']);
     await so.close();
     await sm.close();
   });
 
   it('ends a stream with the login it was opened with: signed out, revoked, a new password, run out (no messages after the session)', async () => {
     const hub = t.app.services.chatHub;
-    const again = () => loginAgain(t.base, loc, 'kai@example.com', 'geheim-12345');
+    const again = async () => (await loginAgain(t.base, loc, 'kai@example.com', 'geheim-12345'));
     const open = async (c: { cookie: () => string }, clientId: string) => {
       const s = await openSse(`${t.base}/api/team-chat/stream?clientId=${clientId}&locationId=${loc}`, { cookie: c.cookie() });
       expect(await s.until(/event: hello/)).toBe(true);
@@ -624,8 +624,8 @@ describe('team chat: realtime (SSE + POST)', () => {
     // a session that ran out: the next check (every 20 s) ends its stream
     const fifth = await again();
     const s4 = await open(fifth, 'kai-login-4');
-    expireSession(t.app.db, fifth.cookie());
-    hub.sweep();
+    await expireSession(t.app.db, fifth.cookie());
+    await hub.sweep();
     expect(await s4.until(BYE)).toBe(true);
     // the own login was never touched: it stays and still gets the messages – the ended ones get nothing more
     expect(await own.quiet(/event: bye/)).toBe(true);
@@ -735,23 +735,23 @@ describe('team chat: retention, settings and Slack', () => {
     const otherOld = await say(otto, och.id, 'Alt aber andere Firma');
     await admin('POST', `/api/team-chat/messages/${pinned.id}/pin`);
     const ago = new Date(Date.now() - 100 * 864e5).toISOString();
-    for (const m of [old, pinned, withFile, otherOld]) t.app.db.run('UPDATE teamchat_messages SET created_at = ? WHERE id = ?', ago, m.id);
+    for (const m of [old, pinned, withFile, otherOld]) await t.app.db.run('UPDATE teamchat_messages SET created_at = ? WHERE id = ?', ago, m.id);
     // not set: nothing happens
-    expect(t.app.services.teamchatRetention()).toBe(0);
+    expect(await t.app.services.teamchatRetention()).toBe(0);
     // settings: members without the settings right cannot change it
     expect((await vera('PUT', '/api/team-chat/settings', { retention_days: 90 })).status).toBe(403);
     expect((await admin('PUT', '/api/team-chat/settings', { retention_days: 3 })).status).toBe(400);
     expect((await admin('PUT', '/api/team-chat/settings', { retention_days: 'viel' })).status).toBe(400);
     expect((await admin('PUT', '/api/team-chat/settings', { retention_days: 90 })).data).toMatchObject({ retention_days: 90, scope: 'location' });
     expect((await vera('GET', '/api/team-chat/settings')).data).toMatchObject({ retention_days: 90, can_edit: false });
-    expect(t.app.services.teamchatRetention()).toBe(3); // old, its thread reply, and the one with the file
+    expect(await t.app.services.teamchatRetention()).toBe(3); // old, its thread reply, and the one with the file
     const left = (await admin('GET', `/api/team-chat/channels/${ch.id}/messages`)).data.messages.map((m: any) => m.text);
     expect(left).toEqual(['Alt und angepinnt', 'Neu']);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM teamchat_messages WHERE id = ?', thread.id)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM teamchat_messages WHERE id = ?', thread.id))!.n).toBe(0);
     expect(existsSync(join(t.app.config.dataDir, 'teamchat-files', `${up.data.id}.png`))).toBe(false);
     expect((await channels(otto)).find((c) => c.id === och.id)).toBeTruthy();
-    expect(t.app.db.get('SELECT COUNT(*) n FROM teamchat_messages WHERE id = ?', otherOld.id)!.n).toBe(1); // no setting there
-    expect(t.app.db.get('SELECT COUNT(*) n FROM teamchat_messages WHERE id = ?', fresh.id)!.n).toBe(1);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM teamchat_messages WHERE id = ?', otherOld.id))!.n).toBe(1); // no setting there
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM teamchat_messages WHERE id = ?', fresh.id))!.n).toBe(1);
     // the search index follows
     expect((await admin('GET', '/api/team-chat/search?q=alt+datei')).data).toEqual([]);
     // agency-wide settings: the agency only; they apply to agency channels and direct messages
@@ -759,11 +759,11 @@ describe('team chat: retention, settings and Slack', () => {
     expect((await admin('PUT', '/api/team-chat/settings?scope=agency', { retention_days: 30 })).data.scope).toBe('agency');
     const dm = (await admin('POST', '/api/team-chat/dms', { user_ids: [ids['Maria Muster']] })).data.id;
     const oldDm = await say(admin, dm, 'Alte Direktnachricht');
-    t.app.db.run('UPDATE teamchat_messages SET created_at = ? WHERE id = ?', ago, oldDm.id);
-    expect(t.app.services.teamchatRetention()).toBeGreaterThanOrEqual(1);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM teamchat_messages WHERE id = ?', oldDm.id)!.n).toBe(0);
+    await t.app.db.run('UPDATE teamchat_messages SET created_at = ? WHERE id = ?', ago, oldDm.id);
+    expect(await t.app.services.teamchatRetention()).toBeGreaterThanOrEqual(1);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM teamchat_messages WHERE id = ?', oldDm.id))!.n).toBe(0);
     // the sub-account's channels are not touched by the agency setting
-    expect(t.app.db.get('SELECT COUNT(*) n FROM teamchat_messages WHERE id = ?', pinned.id)!.n).toBe(1);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM teamchat_messages WHERE id = ?', pinned.id))!.n).toBe(1);
   });
 
   it('copies messages of switched-on channels to Slack, one way', async () => {
@@ -824,11 +824,11 @@ describe('team chat: slash commands /aufgabe and /kontakt', () => {
   it('creates a task with assignee and due date, as the person who typed it', async () => {
     const ch = await mkChannel(admin, 'befehle');
     await maria('POST', `/api/team-chat/channels/${ch.id}/join`);
-    t.app.db.run('DELETE FROM push_log');
+    await t.app.db.run('DELETE FROM push_log');
     const r = await admin('POST', `/api/team-chat/channels/${ch.id}/messages`, { body: '/aufgabe Angebot schicken übermorgen @Maria' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data.command).toBe('aufgabe');
-    const task = t.app.db.get<any>('SELECT * FROM tasks WHERE id = ?', r.data.task.id)!;
+    const task = (await t.app.db.get<any>('SELECT * FROM tasks WHERE id = ?', r.data.task.id))!;
     expect(task).toMatchObject({ title: 'Angebot schicken', location_id: loc, assigned_to: ids['Maria Muster'] });
     expect(task.due_at).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00.000Z$/);
     expect(task.description).toContain('#befehle');
@@ -838,10 +838,10 @@ describe('team chat: slash commands /aufgabe and /kontakt', () => {
     expect(r.data.message.meta).toMatchObject({ command: 'aufgabe', task_id: task.id });
     // the CRM's own task notification went to Maria (assignment) – the chat adds none
     await t.app.services.collabIdle();
-    expect(t.app.db.all(`SELECT kind FROM push_log WHERE user_id = ?`, ids['Maria Muster']).map((x: any) => x.kind)).toEqual(['tasks']);
+    expect((await t.app.db.all(`SELECT kind FROM push_log WHERE user_id = ?`, ids['Maria Muster'])).map((x: any) => x.kind)).toEqual(['tasks']);
     // the task shows in the CRM and in the audit log
     expect((await admin('GET', '/api/tasks')).data.some((x: any) => x.id === task.id)).toBe(true);
-    expect(t.app.db.get(`SELECT via FROM audit_log WHERE route = 'POST /api/tasks' ORDER BY at DESC LIMIT 1`)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT via FROM audit_log WHERE route = 'POST /api/tasks' ORDER BY at DESC LIMIT 1`))).toBeTruthy();
     // no title → a helpful error and nothing posted
     const before = (await admin('GET', `/api/team-chat/channels/${ch.id}/messages`)).data.messages.length;
     const bad = await admin('POST', `/api/team-chat/channels/${ch.id}/messages`, { body: '/aufgabe morgen' });
@@ -852,7 +852,7 @@ describe('team chat: slash commands /aufgabe and /kontakt', () => {
     await vera('POST', `/api/team-chat/channels/${ch.id}/join`);
     const denied = await vera('POST', `/api/team-chat/channels/${ch.id}/messages`, { body: '/aufgabe Heimlich' });
     expect(denied.status).toBe(403);
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM tasks WHERE title = 'Heimlich'`)!.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM tasks WHERE title = 'Heimlich'`))!.n).toBe(0);
     // commands work in threads, and a text that only looks like one is just text
     const th = await admin('POST', `/api/team-chat/channels/${ch.id}/messages`, { body: '/aufgabe Im Thread erledigen', thread_id: r.data.message.id });
     expect(th.data.message.thread_id).toBe(r.data.message.id);
@@ -889,7 +889,7 @@ describe('team chat: slash commands /aufgabe and /kontakt', () => {
     expect(r.status).toBe(200);
     const m = await r.json();
     expect(m).toMatchObject({ text: '/aufgabe sollte Text bleiben', kind: 'bot', author: { id: null, name: 'API: Claude' } });
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM tasks WHERE title LIKE 'sollte%'`)!.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM tasks WHERE title LIKE 'sollte%'`))!.n).toBe(0);
   });
 });
 
@@ -941,10 +941,10 @@ describe('team chat: notes, MCP tools and the mobile API', () => {
     const foreign = await realFetch(`${t.base}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ghl_chat_history', arguments: { location_id: other, channel: 'general' } } }) });
     expect((await foreign.json()).result.isError).toBe(true);
     // the audit log names the key
-    expect(t.app.db.get(`SELECT via FROM audit_log WHERE via = 'mcp' AND route LIKE '%team-chat%' LIMIT 1`)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT via FROM audit_log WHERE via = 'mcp' AND route LIKE '%team-chat%' LIMIT 1`))).toBeTruthy();
     // mentions from a key notify too
     await t.app.services.collabIdle();
-    expect(t.app.db.get(`SELECT title FROM push_log WHERE kind = 'chat' AND user_id = ? ORDER BY created_at DESC LIMIT 1`, ids['Maria Muster'])).toMatchObject({ title: 'API: Claude mentioned you in #agenten' });
+    expect((await t.app.db.get(`SELECT title FROM push_log WHERE kind = 'chat' AND user_id = ? ORDER BY created_at DESC LIMIT 1`, ids['Maria Muster']))).toMatchObject({ title: 'API: Claude mentioned you in #agenten' });
   });
 
   it('mobile API: channels with unread counters, messages, posting, reading – and the wiki pages', async () => {

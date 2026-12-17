@@ -49,18 +49,18 @@ export const eventCheckinModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...CHECKIN_TOOLS];
 
-    const apptByToken = (tok: string) =>
-      db.get<any>(
+    const apptByToken = async (tok: string) =>
+      (await db.get<any>(
         `SELECT a.*, c.name AS calendar_name, c.timezone, k.first_name, k.last_name, k.email, ci.checked_in_at
          FROM appointments a JOIN calendars c ON c.id = a.calendar_id LEFT JOIN contacts k ON k.id = a.contact_id LEFT JOIN appointment_checkins ci ON ci.appointment_id = a.id
          WHERE a.manage_token = ?`,
         tok,
-      );
+      ));
 
     router.get('/book/ticket/:token', 'public', async (ctx) => {
-      const a = apptByToken(ctx.params.token);
+      const a = (await apptByToken(ctx.params.token));
       if (!a || a.status === 'blocked') return html(messagePage('Nicht gefunden', 'Dieses Ticket gibt es nicht.'), 404);
-      const loc = app.location(a.location_id)!;
+      const loc = (await app.location(a.location_id))!;
       const svg = String(await renderQr(`${app.baseUrl()}/book/ticket/${encodeURIComponent(a.manage_token)}`, { format: 'svg', size: 260, margin: 2, ec: 'M', fg: '#111827', bg: '#ffffff' }));
       const who = [a.first_name, a.last_name].filter(Boolean).join(' ') || a.email || '';
       const state = a.status === 'cancelled' ? '<p class="error">Dieser Termin wurde abgesagt.</p>' : a.checked_in_at ? `<p class="muted">Eingecheckt am ${escapeHtml(formatInTz(a.checked_in_at, a.timezone || loc.timezone))} Uhr</p>` : '';
@@ -86,30 +86,30 @@ export const eventCheckinModule: Module = {
       if (m) raw = m[1];
       const code = raw.replace(/[^A-Za-z0-9_-]/g, '');
       if (code.length < 10) throw bad('Ticket-Code: mindestens 10 Zeichen');
-      const rows = db.all<any>(`SELECT id, manage_token, status FROM appointments WHERE location_id = ? AND upper(substr(manage_token, 1, 10)) = ? LIMIT 2`, ctx.locationId, code.slice(0, 10).toUpperCase());
+      const rows = (await db.all<any>(`SELECT id, manage_token, status FROM appointments WHERE location_id = ? AND upper(substr(manage_token, 1, 10)) = ? LIMIT 2`, ctx.locationId, code.slice(0, 10).toUpperCase()));
       const hit = rows.length === 1 ? rows[0] : rows.find((r) => r.manage_token === code);
       if (!hit) throw notFound('Kein Ticket mit diesem Code');
-      const a = apptByToken(hit.manage_token);
+      const a = (await apptByToken(hit.manage_token));
       const who = [a.first_name, a.last_name].filter(Boolean).join(' ') || a.email || '';
       const out = { appointment_id: a.id, name: who, calendar: a.calendar_name, start_at: a.start_at };
       if (a.status === 'cancelled') throw new HttpError(409, `Abgesagt: ${who || 'dieser Termin'} – ${a.calendar_name}`);
       if (a.checked_in_at) return { ...out, status: 'already', checked_in_at: a.checked_in_at };
       await callRoute(app, ctx, 'PATCH', `/api/appointments/${encodeURIComponent(a.id)}`, { status: 'showed' });
       const at = new Date().toISOString();
-      db.run('INSERT OR IGNORE INTO appointment_checkins (appointment_id, location_id, checked_in_at, by_user) VALUES (?, ?, ?, ?)', a.id, ctx.locationId, at, ctx.user?.id ?? null);
+      await db.run('INSERT OR IGNORE INTO appointment_checkins (appointment_id, location_id, checked_in_at, by_user) VALUES (?, ?, ?, ?)', a.id, ctx.locationId, at, ctx.user?.id ?? null);
       return { ...out, status: 'checked_in', checked_in_at: at };
     });
-    router.get('/api/appointment-checkin/summary', 'location', (ctx) => {
+    router.get('/api/appointment-checkin/summary', 'location', async (ctx) => {
       const cal = String(ctx.query.get('calendar_id') ?? '');
       const day = String(ctx.query.get('date') ?? new Date().toISOString().slice(0, 10));
       if (!/^\d{4}-\d\d-\d\d$/.test(day)) throw bad('Datum als JJJJ-MM-TT');
-      const rows = db.all<any>(
+      const rows = (await db.all<any>(
         `SELECT a.id, a.start_at, a.status, k.first_name, k.last_name, k.email, ci.checked_in_at FROM appointments a LEFT JOIN contacts k ON k.id = a.contact_id LEFT JOIN appointment_checkins ci ON ci.appointment_id = a.id
          WHERE a.location_id = ? AND a.status != 'blocked' AND a.status != 'cancelled' AND substr(a.start_at, 1, 10) = ? ${cal ? 'AND a.calendar_id = ?' : ''} ORDER BY a.start_at LIMIT 1000`,
         ctx.locationId,
         day,
         ...(cal ? [cal] : []),
-      );
+      ));
       return { date: day, total: rows.length, checked_in: rows.filter((r) => r.checked_in_at).length, people: rows.map((r) => ({ appointment_id: r.id, start_at: r.start_at, name: [r.first_name, r.last_name].filter(Boolean).join(' ') || r.email || '', checked_in_at: r.checked_in_at })) };
     });
   },

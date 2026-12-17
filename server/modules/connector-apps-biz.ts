@@ -566,10 +566,10 @@ export const connectorAppsBizModule: Module = {
           const direct = !usesNango(cfg);
           if (direct && !(cfg.account_id && cfg.client_id && cfg.client_secret)) throw new Error('Zoom: credentials missing (Apps → Direct connections)');
           const topic = short(requireText(text(step.topic, vars), 'Topic'), 200);
-          const { start, minutes } = whenOf(app, loc(run), step, vars);
+          const { start, minutes } = (await whenOf(app, loc(run), step, vars));
           const host = text(step.host, vars).trim() || cfg.default_host || 'me';
           if (host !== 'me' && !/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(host) && !/^[\w-]{10,40}$/.test(host)) throw new Error('Invalid host (email or user ID)');
-          const body = { topic, type: 2, start_time: start.toISOString().replace(/\.\d{3}Z$/, 'Z'), duration: minutes, timezone: tzOf(app, loc(run)), agenda: short(text(step.agenda, vars), 2000), settings: { waiting_room: step.waiting_room !== false, join_before_host: false, host_video: true, participant_video: true } };
+          const body = { topic, type: 2, start_time: start.toISOString().replace(/\.\d{3}Z$/, 'Z'), duration: minutes, timezone: (await tzOf(app, loc(run))), agenda: short(text(step.agenda, vars), 2000), settings: { waiting_room: step.waiting_room !== false, join_before_host: false, host_video: true, participant_video: true } };
           const headers = direct ? { authorization: `Bearer ${await zoomToken(a, loc(run), cfg)}` } : undefined;
           const r = await appCall(a, loc(run), cfg, zoomSpec, { method: 'POST', path: `/users/${encodeURIComponent(host)}/meetings`, body, headers });
           const url = r.data?.join_url;

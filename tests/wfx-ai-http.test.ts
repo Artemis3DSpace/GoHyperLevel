@@ -8,7 +8,7 @@ let t: T;
 beforeAll(async () => {
   t = await newApp();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 afterEach(() => {
   delete t.app.services.aiRun;
   delete t.app.services.connectorFetch;
@@ -62,8 +62,8 @@ describe('AI steps', () => {
       [{ type: 'ai_extract', input: 'Wir haben 2.500 € und brauchen es zum 1. Dezember.', rows: [{ name: 'budget', description: 'Budget', type: 'number', to: 'custom.budget' }, { name: 'termin', type: 'date', to: 'var.termin' }, { name: 'firma', to: 'company' }, { name: 'dringend', type: 'boolean', to: 'var.dringend' }] }],
       { contact: { company: 'Alt GmbH' } },
     );
-    expect(contactOf(t, contact.id).custom.budget).toBe('2500');
-    expect(contactOf(t, contact.id).company).toBe('Alt GmbH');
+    expect((await contactOf(t, contact.id)).custom.budget).toBe('2500');
+    expect((await contactOf(t, contact.id)).company).toBe('Alt GmbH');
     expect(vars).toMatchObject({ termin: '2026-12-01', dringend: true });
     expect(results(log)[0]).toContain('budget=2500');
     expect(results(log)[0]).not.toContain('firma');
@@ -82,8 +82,8 @@ describe('AI steps', () => {
       { type: 'ai_translate', input: 'Hallo Erika', to: 'English', save_to: 'custom.englisch' },
     ]);
     expect(vars).toMatchObject({ stimmung: 'negativ', stimmung_wert: -0.8, zusammenfassung: '- Wunsch A\n- Wunsch B' });
-    expect(contactOf(t, contact.id).custom.englisch).toBe('Hello Erika');
-    expect(t.app.db.get('SELECT body FROM notes WHERE contact_id = ?', contact.id)!.body).toContain('AI summary:');
+    expect((await contactOf(t, contact.id)).custom.englisch).toBe('Hello Erika');
+    expect((await t.app.db.get('SELECT body FROM notes WHERE contact_id = ?', contact.id))!.body).toContain('AI summary:');
     expect(results(log)[2]).toContain('Deutsch → English');
   });
 
@@ -140,7 +140,7 @@ describe('HTTP request', () => {
     expect(seen[0]).toMatchObject({ method: 'POST', url: 'https://api.example.com/leads?src=gohigh' });
     expect(seen[0].headers).toMatchObject({ authorization: 'Bearer tok-123', 'x-trace': 'Erika', 'content-type': 'application/json' });
     expect(JSON.parse(seen[0].body!)).toEqual({ email: 'http-map@example.com', name: 'Erika' });
-    expect(contactOf(t, contact.id).custom.crm_id).toBe('crm-77');
+    expect((await contactOf(t, contact.id)).custom.crm_id).toBe('crm-77');
     expect(vars).toMatchObject({ second_tag: 'b', code: 201, rid: 'r-1' });
     expect(vars.response).toMatchObject({ status: 201, ok: true, data: { name: 'Erika' } });
     expect(vars.response.headers['set-cookie']).toBeUndefined();

@@ -71,47 +71,47 @@ export const contactPushModule: Module = {
       `,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
 
     // --- VAPID keys: own pair for contacts (separate from the team's push), private half sealed ---
     let keys: VapidKeys;
-    const row = db.get('SELECT * FROM contact_push_keys WHERE id = 1');
+    const row = (await db.get('SELECT * FROM contact_push_keys WHERE id = 1'));
     if (row) keys = { publicKey: row.public_key, privateKey: openSecret(app, row.private_key) };
     else {
       keys = generateVapidKeys();
-      db.run('INSERT INTO contact_push_keys (id, public_key, private_key, created_at) VALUES (1, ?, ?, ?)', keys.publicKey, sealSecret(app, keys.privateKey), now());
+      await db.run('INSERT INTO contact_push_keys (id, public_key, private_key, created_at) VALUES (1, ?, ?, ?)', keys.publicKey, sealSecret(app, keys.privateKey), now());
     }
-    const subject = () => {
-      const admin = db.get(`SELECT email FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`);
-      return process.env.PGHL_PUSH_CONTACT || (admin?.email ? `mailto:${admin.email}` : app.baseUrl().startsWith('https://') ? app.baseUrl() : 'mailto:push@example.com');
+    const subject = async () => {
+      const admin = (await db.get(`SELECT email FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`));
+      return process.env.PGHL_PUSH_CONTACT || (admin?.email ? `mailto:${admin.email}` : (await app.baseUrl()).startsWith('https://') ? app.baseUrl() : 'mailto:push@example.com');
     };
     const conf = (a: ChannelAccount | undefined) => ({ ...DEFAULTS, ...Object.fromEntries(Object.entries(a?.config ?? {}).filter(([, v]) => typeof v === 'string' && v)) });
     const on = (a: ChannelAccount | undefined): a is ChannelAccount => !!a?.enabled;
 
     // --- settings ----------------------------------------------------------------------------
-    const out = (loc: string) => {
-      const a = getAccount(app, loc, CH);
+    const out = async (loc: string) => {
+      const a = (await getAccount(app, loc, CH));
       const c = conf(a);
-      const n = db.get<{ all: number; linked: number }>('SELECT COUNT(*) AS "all", COUNT(contact_id) AS linked FROM contact_push_subs WHERE location_id = ?', loc)!;
+      const n = (await db.get<{ all: number; linked: number }>('SELECT COUNT(*) AS "all", COUNT(contact_id) AS linked FROM contact_push_subs WHERE location_id = ?', loc))!;
       return { enabled: on(a), button: c.button, title: c.title, text: c.text, subscribers: n.all, linked: n.linked, subscribe_url: `${app.baseUrl()}/push/${loc}/subscribe` };
     };
-    router.get('/api/settings/channels/push', 'location', (ctx) => out(ctx.locationId));
-    router.put('/api/settings/channels/push', 'location', (ctx) => {
+    router.get('/api/settings/channels/push', 'location', async (ctx) => (await out(ctx.locationId)));
+    router.put('/api/settings/channels/push', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const config: Record<string, string> = {};
       if (b.button !== undefined) config.button = str(b.button, 'Button-Text', { max: 40 });
       if (b.title !== undefined) config.title = str(b.title, 'Überschrift', { max: 80 });
       if (b.text !== undefined) config.text = str(b.text, 'Text', { max: 400 });
-      saveAccount(app, ctx.locationId, CH, { config, enabled: b.enabled === undefined ? undefined : !!b.enabled });
-      return out(ctx.locationId);
+      await saveAccount(app, ctx.locationId, CH, { config, enabled: b.enabled === undefined ? undefined : !!b.enabled });
+      return (await out(ctx.locationId));
     });
 
     // --- public opt-in (popup on the app's own domain) ------------------------------------------
     const pushHeaders = { 'content-security-policy': "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'cache-control': 'no-store' };
-    router.get('/push/:loc/subscribe', 'public', (ctx) => {
-      const loc = app.location(ctx.params.loc);
-      const a = loc ? getAccount(app, loc.id, CH) : undefined;
+    router.get('/push/:loc/subscribe', 'public', async (ctx) => {
+      const loc = (await app.location(ctx.params.loc));
+      const a = loc ? (await getAccount(app, loc.id, CH)) : undefined;
       if (!loc || !on(a)) return html('<!doctype html><meta charset="utf-8"><title>Unavailable</title><p style="font-family:system-ui;padding:24px">Notifications are not set up here.</p>', 404);
       const c = conf(a);
       const attr = String(ctx.query.get('a') ?? '').slice(0, 200).replace(/[^\w.-]/g, '');
@@ -140,9 +140,9 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
     });
 
     /** The browser's subscription; the visitor token (attribution) links it to the contact. */
-    router.post('/api/public/push/:loc', 'public', (ctx) => {
-      const loc = app.location(ctx.params.loc);
-      if (!loc || !on(getAccount(app, loc.id, CH))) throw notFound();
+    router.post('/api/public/push/:loc', 'public', async (ctx) => {
+      const loc = (await app.location(ctx.params.loc));
+      if (!loc || !on((await getAccount(app, loc.id, CH)))) throw notFound();
       const s = ctx.body?.subscription ?? {};
       const endpoint = str(s.endpoint, 'endpoint', { required: true, max: 1000 });
       const p256dh = str(s.keys?.p256dh, 'p256dh', { required: true, max: 200 });
@@ -154,13 +154,13 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
       let contactId: string | null = null;
       if (vid) {
         try {
-          contactId = db.get('SELECT contact_id FROM attribution_visitors WHERE location_id = ? AND visitor_id = ?', loc.id, vid)?.contact_id ?? null;
+          contactId = (await db.get('SELECT contact_id FROM attribution_visitors WHERE location_id = ? AND visitor_id = ?', loc.id, vid))?.contact_id ?? null;
         } catch {
           contactId = null; // attribution module missing
         }
       }
-      if (db.get<{ n: number }>('SELECT COUNT(*) n FROM contact_push_subs WHERE location_id = ?', loc.id)!.n > 100_000) throw new HttpError(429, 'Zu viele Anmeldungen');
-      db.run(
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM contact_push_subs WHERE location_id = ?', loc.id))!.n > 100_000) throw new HttpError(429, 'Zu viele Anmeldungen');
+      await db.run(
         `INSERT INTO contact_push_subs (id, location_id, contact_id, visitor_id, endpoint, p256dh, auth, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(location_id, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, visitor_id = CASE WHEN excluded.visitor_id != '' THEN excluded.visitor_id ELSE contact_push_subs.visitor_id END,
            contact_id = COALESCE(excluded.contact_id, contact_push_subs.contact_id), fails = 0, last_error = ''`,
@@ -168,22 +168,22 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
       );
       return { ok: true, linked: !!contactId };
     });
-    router.post('/api/public/push/:loc/unsubscribe', 'public', (ctx) => {
-      db.run('DELETE FROM contact_push_subs WHERE location_id = ? AND endpoint = ?', ctx.params.loc, str(ctx.body?.endpoint, 'endpoint', { required: true, max: 1000 }));
+    router.post('/api/public/push/:loc/unsubscribe', 'public', async (ctx) => {
+      await db.run('DELETE FROM contact_push_subs WHERE location_id = ? AND endpoint = ?', ctx.params.loc, str(ctx.body?.endpoint, 'endpoint', { required: true, max: 1000 }));
       return { ok: true };
     });
 
     // A visitor who allowed push and later fills in a form becomes reachable as that contact.
     app.services.attributionHooks = [
       ...(app.services.attributionHooks ?? []),
-      { onLink: (x: { locationId: string; contactId: string; visitorId: string }) => x.visitorId && db.run('UPDATE contact_push_subs SET contact_id = ? WHERE location_id = ? AND visitor_id = ? AND contact_id IS NULL', x.contactId, x.locationId, x.visitorId) },
+      { onLink: async (x: { locationId: string; contactId: string; visitorId: string }) => x.visitorId && (await db.run('UPDATE contact_push_subs SET contact_id = ? WHERE location_id = ? AND visitor_id = ? AND contact_id IS NULL', x.contactId, x.locationId, x.visitorId)) },
     ];
 
     // The bell on funnel pages (sandboxed: the popup escapes the sandbox; the visitor token rides along).
     app.services.pageVisit = [
       ...(app.services.pageVisit ?? []),
-      (_ctx: Ctx, funnel: any, _page: any, page: string) => {
-        const a = getAccount(app, funnel.location_id, CH);
+      async (_ctx: Ctx, funnel: any, _page: any, page: string) => {
+        const a = (await getAccount(app, funnel.location_id, CH));
         if (!on(a)) return page;
         const c = conf(a);
         const href = `${app.baseUrl()}/push/${funnel.location_id}/subscribe`;
@@ -193,34 +193,34 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
     ];
 
     // --- sending ------------------------------------------------------------------------------
-    const devicesOf = (loc: string, contactId: string) => db.all('SELECT * FROM contact_push_subs WHERE location_id = ? AND contact_id = ?', loc, contactId);
+    const devicesOf = async (loc: string, contactId: string) => (await db.all('SELECT * FROM contact_push_subs WHERE location_id = ? AND contact_id = ?', loc, contactId));
     const pushToContact = async (loc: string, input: ContactPushInput) => {
-      const c = getContact(app, loc, input.contactId);
+      const c = (await getContact(app, loc, input.contactId));
       if (!c) throw notFound('Contact not found');
-      const subs = devicesOf(loc, c.id);
+      const subs = (await devicesOf(loc, c.id));
       if (!subs.length) throw bad('Contact has not allowed notifications');
-      const title = String(input.title || app.location(loc)?.name || 'Update').trim().slice(0, 80);
+      const title = String(input.title || (await app.location(loc))?.name || 'Update').trim().slice(0, 80);
       const body = String(input.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
       if (!body) throw bad('Message is required');
       const url = String(input.url ?? '').trim();
       if (url && !/^https:\/\/\S{3,1000}$/.test(url)) throw bad('Link must start with https://');
-      const rec = recordOutbound(app, loc, c, CH, body, { subject: title, userId: input.userId, source: input.source });
+      const rec = (await recordOutbound(app, loc, c, CH, body, { subject: title, userId: input.userId, source: input.source }));
       const payload = JSON.stringify({ title, body, url, tag: `c${rec.id.slice(0, 8)}` });
       let sent = 0;
       let lastError = '';
       for (const s of subs) {
-        const r = await sendWebPush(s as any, payload, keys, subject(), { urgency: 'normal' });
-        if (r.gone) db.run('DELETE FROM contact_push_subs WHERE id = ?', s.id);
+        const r = await sendWebPush(s as any, payload, keys, (await subject()), { urgency: 'normal' });
+        if (r.gone) await db.run('DELETE FROM contact_push_subs WHERE id = ?', s.id);
         else if (r.error) {
           lastError = r.error;
-          db.run('UPDATE contact_push_subs SET last_error = ?, fails = fails + 1 WHERE id = ?', r.error.slice(0, 300), s.id);
+          await db.run('UPDATE contact_push_subs SET last_error = ?, fails = fails + 1 WHERE id = ?', r.error.slice(0, 300), s.id);
         } else {
           sent++;
-          db.run(`UPDATE contact_push_subs SET last_ok_at = ?, last_error = '', fails = 0 WHERE id = ?`, now(), s.id);
+          await db.run(`UPDATE contact_push_subs SET last_ok_at = ?, last_error = '', fails = 0 WHERE id = ?`, now(), s.id);
         }
       }
       if (!sent) return finishOutbound(app, rec, { ok: false, error: lastError ? `Push failed: ${lastError}` : 'No device reachable (notifications unsubscribed)' });
-      return { ...finishOutbound(app, rec, { ok: true, activity: `Push sent (${sent} ${sent === 1 ? 'device' : 'devices'})` }), devices: sent };
+      return { ...(await finishOutbound(app, rec, { ok: true, activity: `Push sent (${sent} ${sent === 1 ? 'device' : 'devices'})` })), devices: sent };
     };
     app.services.contactPush = pushToContact;
 
@@ -232,33 +232,33 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
       async send(loc: string, contactId: string, p: { title: string; body: string; url?: string; tag?: string }): Promise<number> {
         let sent = 0;
         const payload = JSON.stringify({ title: String(p.title).slice(0, 80), body: String(p.body).slice(0, 300), url: p.url ?? '', tag: p.tag ?? '' });
-        for (const s of devicesOf(loc, contactId)) {
-          const r = await sendWebPush(s as any, payload, keys, subject(), { urgency: 'normal' });
-          if (r.gone) db.run('DELETE FROM contact_push_subs WHERE id = ?', s.id);
-          else if (r.error) db.run('UPDATE contact_push_subs SET last_error = ?, fails = fails + 1 WHERE id = ?', r.error.slice(0, 300), s.id);
+        for (const s of (await devicesOf(loc, contactId))) {
+          const r = await sendWebPush(s as any, payload, keys, (await subject()), { urgency: 'normal' });
+          if (r.gone) await db.run('DELETE FROM contact_push_subs WHERE id = ?', s.id);
+          else if (r.error) await db.run('UPDATE contact_push_subs SET last_error = ?, fails = fails + 1 WHERE id = ?', r.error.slice(0, 300), s.id);
           else {
             sent++;
-            db.run(`UPDATE contact_push_subs SET last_ok_at = ?, last_error = '', fails = 0 WHERE id = ?`, now(), s.id);
+            await db.run(`UPDATE contact_push_subs SET last_ok_at = ?, last_error = '', fails = 0 WHERE id = ?`, now(), s.id);
           }
         }
         return sent;
       },
-      devices: (loc: string, contactId: string): number => devicesOf(loc, contactId).length,
-      subscribe(loc: string, contactId: string, s: any, userAgent = '') {
+      devices: async (loc: string, contactId: string): Promise<number> => (await devicesOf(loc, contactId)).length,
+      async subscribe(loc: string, contactId: string, s: any, userAgent = '') {
         const endpoint = str(s?.endpoint, 'endpoint', { required: true, max: 1000 });
         const p256dh = str(s?.keys?.p256dh, 'p256dh', { required: true, max: 200 });
         const auth = str(s?.keys?.auth, 'auth', { required: true, max: 100 });
         if (!isPushEndpoint(endpoint)) throw bad('Unknown push service');
         const pk = fromB64u(p256dh);
         if (pk.length !== 65 || pk[0] !== 4 || fromB64u(auth).length < 16) throw bad('Invalid keys');
-        if (db.get<{ n: number }>('SELECT COUNT(*) n FROM contact_push_subs WHERE location_id = ?', loc)!.n > 100_000) throw new HttpError(429, 'Too many subscriptions');
-        db.run(
+        if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM contact_push_subs WHERE location_id = ?', loc))!.n > 100_000) throw new HttpError(429, 'Too many subscriptions');
+        await db.run(
           `INSERT INTO contact_push_subs (id, location_id, contact_id, visitor_id, endpoint, p256dh, auth, user_agent, created_at) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?)
            ON CONFLICT(location_id, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, contact_id = excluded.contact_id, fails = 0, last_error = ''`,
           id(), loc, contactId, endpoint, p256dh, auth, String(userAgent).slice(0, 200), now(),
         );
       },
-      unsubscribe: (loc: string, contactId: string, endpoint: string) => db.run('DELETE FROM contact_push_subs WHERE location_id = ? AND contact_id = ? AND endpoint = ?', loc, contactId, String(endpoint).slice(0, 1000)).changes > 0,
+      unsubscribe: async (loc: string, contactId: string, endpoint: string) => (await db.run('DELETE FROM contact_push_subs WHERE location_id = ? AND contact_id = ? AND endpoint = ?', loc, contactId, String(endpoint).slice(0, 1000))).changes > 0,
     };
 
     app.services.messageChannels = {
@@ -275,9 +275,9 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
     };
     app.services.channelStatus = {
       ...(app.services.channelStatus ?? {}),
-      push: (loc: string, c: { id: string }) => {
-        const n = db.get<{ n: number }>('SELECT COUNT(*) n FROM contact_push_subs WHERE location_id = ? AND contact_id = ?', loc, c.id)!.n;
-        return { configured: n > 0 || on(getAccount(app, loc, CH)), reachable: n > 0, devices: n, reason: n ? undefined : 'Contact has not allowed notifications', limit: 300 };
+      push: async (loc: string, c: { id: string }) => {
+        const n = (await db.get<{ n: number }>('SELECT COUNT(*) n FROM contact_push_subs WHERE location_id = ? AND contact_id = ?', loc, c.id))!.n;
+        return { configured: n > 0 || on((await getAccount(app, loc, CH))), reachable: n > 0, devices: n, reason: n ? undefined : 'Contact has not allowed notifications', limit: 300 };
       },
     };
 
@@ -285,9 +285,9 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
       ...(app.services.catalogExtra ?? []),
       {
         entry: { key: 'contact_push', name: 'Web push to contacts', category: 'Marketing', icon: 'push', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'Funnel visitors allow browser notifications; workflow action “Push to contact”.', credentials: 'None – just enable under Settings → More channels (own VAPID keys).', docs: 'docs/channels.md#web-push-to-contacts' },
-        location: (_ctx: Ctx, loc: string) => {
-          if (!on(getAccount(app, loc, CH))) return { status: 'info', detail: 'Aus' };
-          const n = db.get<{ all: number; linked: number }>('SELECT COUNT(*) AS "all", COUNT(contact_id) AS linked FROM contact_push_subs WHERE location_id = ?', loc)!;
+        location: async (_ctx: Ctx, loc: string) => {
+          if (!on((await getAccount(app, loc, CH)))) return { status: 'info', detail: 'Aus' };
+          const n = (await db.get<{ all: number; linked: number }>('SELECT COUNT(*) AS "all", COUNT(contact_id) AS linked FROM contact_push_subs WHERE location_id = ?', loc))!;
           return { status: 'ok', detail: `${n.all} Anmeldungen, ${n.linked} mit Kontakt` };
         },
       },

@@ -75,16 +75,16 @@ export const SYSTEM: Who = { userId: null, name: 'System', via: 'system' };
 
 export const hubOf = (app: App) => app.services.inboxHub as ChatHub | undefined;
 
-export function settingsOf(app: App, locationId: string): InboxSettings {
-  const row = app.db.get<{ data: string }>('SELECT data FROM inbox_settings WHERE location_id = ?', locationId);
+export async function settingsOf(app: App, locationId: string): Promise<InboxSettings> {
+  const row = (await app.db.get<{ data: string }>('SELECT data FROM inbox_settings WHERE location_id = ?', locationId));
   try {
     return withDefaults(row ? JSON.parse(row.data) : null);
   } catch {
     return withDefaults(null);
   }
 }
-export function saveSettings(app: App, locationId: string, s: InboxSettings) {
-  app.db.run(
+export async function saveSettings(app: App, locationId: string, s: InboxSettings) {
+  await app.db.run(
     `INSERT INTO inbox_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
     locationId,
     JSON.stringify(s),
@@ -92,20 +92,23 @@ export function saveSettings(app: App, locationId: string, s: InboxSettings) {
   );
 }
 
-export const calendarFor = (app: App, locationId: string, s = settingsOf(app, locationId)) => calendarOf(s, app.location(locationId)?.timezone || 'Europe/Berlin');
+export const calendarFor = async (app: App, locationId: string, s?: Awaited<ReturnType<typeof settingsOf>>) => {
+  s ??= await settingsOf(app, locationId);
+  return calendarOf(s, (await app.location(locationId))?.timezone || 'Europe/Berlin');
+};
 
-export function getConv(app: App, locationId: string, convId: string): ConvRow {
-  const row = app.db.get<ConvRow>('SELECT * FROM conversations WHERE id = ? AND location_id = ?', convId, locationId);
+export async function getConv(app: App, locationId: string, convId: string): Promise<ConvRow> {
+  const row = (await app.db.get<ConvRow>('SELECT * FROM conversations WHERE id = ? AND location_id = ?', convId, locationId));
   if (!row) throw notFound('Conversation not found');
   return row;
 }
 
-const userName = (app: App, uid: string | null | undefined) => (uid ? (app.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', uid)?.name ?? 'Unbekannt') : '');
+const userName = async (app: App, uid: string | null | undefined) => (uid ? ((await app.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', uid))?.name ?? 'Unbekannt') : '');
 
 /** Short description of a conversation for events, webhooks and notifications. */
-export function brief(app: App, c: ConvRow) {
-  const contact = getContact(app, c.location_id, c.contact_id);
-  const lastChannel = app.db.get<{ channel: string }>('SELECT channel FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1', c.id)?.channel ?? '';
+export async function brief(app: App, c: ConvRow) {
+  const contact = (await getContact(app, c.location_id, c.contact_id));
+  const lastChannel = (await app.db.get<{ channel: string }>('SELECT channel FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1', c.id))?.channel ?? '';
   return {
     id: c.id,
     contact_id: c.contact_id,
@@ -114,7 +117,7 @@ export function brief(app: App, c: ConvRow) {
     status: c.inbox_status,
     priority: c.priority,
     assignee_id: c.assignee_id,
-    assignee_name: userName(app, c.assignee_id),
+    assignee_name: (await userName(app, c.assignee_id)),
     team_id: c.team_id,
     snoozed_until: c.snoozed_until,
     sla_state: c.sla_state,
@@ -141,7 +144,7 @@ export interface TimelineRow {
   edited_at: string | null;
 }
 
-export function addTimeline(app: App, c: ConvRow, type: string, o: { userId?: string | null; name?: string; body?: string; mentions?: string[]; data?: Record<string, any>; at?: string } = {}): TimelineRow {
+export async function addTimeline(app: App, c: ConvRow, type: string, o: { userId?: string | null; name?: string; body?: string; mentions?: string[]; data?: Record<string, any>; at?: string } = {}): Promise<TimelineRow> {
   const row = {
     id: id(),
     location_id: c.location_id,
@@ -155,13 +158,13 @@ export function addTimeline(app: App, c: ConvRow, type: string, o: { userId?: st
     data: JSON.stringify(o.data ?? {}),
     created_at: o.at ?? now(),
   };
-  app.db.insert('inbox_timeline', row);
+  await app.db.insert('inbox_timeline', row);
   return { ...row, mentions: o.mentions ?? [], data: o.data ?? {}, edited_at: null };
 }
 
-export function timeline(app: App, c: ConvRow, limit = 300): TimelineRow[] {
-  return app.db
-    .all<any>('SELECT * FROM inbox_timeline WHERE conversation_id = ? AND location_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', c.id, c.location_id, limit)
+export async function timeline(app: App, c: ConvRow, limit = 300): Promise<TimelineRow[]> {
+  return (await app.db
+    .all<any>('SELECT * FROM inbox_timeline WHERE conversation_id = ? AND location_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', c.id, c.location_id, limit))
     .reverse()
     .map((r) => ({ ...r, mentions: safe(r.mentions, []), data: safe(r.data, {}) }));
 }
@@ -180,28 +183,28 @@ function announce(app: App, c: Pick<ConvRow, 'id' | 'location_id'>, reason: stri
 }
 export const announceConversation = announce;
 
-function audit(app: App, who: Who, c: ConvRow, action: string, summary: string) {
+async function audit(app: App, who: Who, c: ConvRow, action: string, summary: string) {
   // A request is logged by the router (afterWrite); system, rule and workflow changes are not.
   if (who.ctx) return;
-  app.services.audit?.({ action, actor: who.name, userId: who.userId, locationId: c.location_id, entityId: c.id, summary, route: who.via });
+  await app.services.audit?.({ action, actor: who.name, userId: who.userId, locationId: c.location_id, entityId: c.id, summary, route: who.via });
 }
 
 const url = (c: Pick<ConvRow, 'id'>) => `/app/conversations/${c.id}`;
 
 /** Push and Android-feed notice for people (or, with an empty list, everybody who works on the conversations of the sub-account). */
-export function pushToUsers(app: App, userIds: string[], title: string, body: string, c: ConvRow, tag: string, urgency: 'normal' | 'high' = 'normal', everyone = false) {
+export async function pushToUsers(app: App, userIds: string[], title: string, body: string, c: ConvRow, tag: string, urgency: 'normal' | 'high' = 'normal', everyone = false) {
   if (!userIds.length && !everyone) return;
-  track(app, Promise.resolve(app.services.pushNotify?.({ locationId: c.location_id, ...(everyone ? {} : { userIds }), kind: 'inbox', title, body: body.slice(0, 200), url: url(c), tag, urgency })));
-  for (const uid of userIds) app.services.mobileFeed?.({ locationId: c.location_id, type: 'message', area: 'conversations', userId: uid, title, body: body.slice(0, 200), link: `${url(c)}`, ref: `${tag}:${uid}` });
+  track(app, Promise.resolve((await app.services.pushNotify?.({ locationId: c.location_id, ...(everyone ? {} : { userIds }), kind: 'inbox', title, body: body.slice(0, 200), url: url(c), tag, urgency }))));
+  for (const uid of userIds) await app.services.mobileFeed?.({ locationId: c.location_id, type: 'message', area: 'conversations', userId: uid, title, body: body.slice(0, 200), link: `${url(c)}`, ref: `${tag}:${uid}` });
 }
 
-const contactLabel = (app: App, c: ConvRow) => {
-  const contact = getContact(app, c.location_id, c.contact_id);
+const contactLabel = async (app: App, c: ConvRow) => {
+  const contact = (await getContact(app, c.location_id, c.contact_id));
   return contact ? contactName(contact) : 'Unknown';
 };
 
 /** The people allowed to be assigned or mentioned in a sub-account (area Konversationen). */
-export const agentsOf = (app: App, locationId: string) => peopleOf(app, locationId, 'conversations').map((u) => ({ id: u.id, name: u.name, email: u.email }));
+export const agentsOf = async (app: App, locationId: string) => (await peopleOf(app, locationId, 'conversations')).map((u) => ({ id: u.id, name: u.name, email: u.email }));
 
 // --- assignment ---------------------------------------------------------------------------------
 
@@ -215,34 +218,34 @@ export interface AssignInput {
   reason?: string;
 }
 
-export function setAssignee(app: App, who: Who, conv: ConvRow, input: AssignInput): ConvRow {
+export async function setAssignee(app: App, who: Who, conv: ConvRow, input: AssignInput): Promise<ConvRow> {
   const loc = conv.location_id;
-  const agents = agentsOf(app, loc);
+  const agents = (await agentsOf(app, loc));
   let userId = input.userId === undefined ? conv.assignee_id : input.userId;
   if (userId && !agents.some((a) => a.id === userId)) throw bad('This person does not have access to conversations in this sub-account');
   let teamId = input.teamId === undefined ? conv.team_id : input.teamId;
-  if (teamId && !app.db.get('SELECT 1 FROM helpdesk_teams WHERE id = ? AND location_id = ?', teamId, loc)) throw bad('Unknown team');
+  if (teamId && !(await app.db.get('SELECT 1 FROM helpdesk_teams WHERE id = ? AND location_id = ?', teamId, loc))) throw bad('Unknown team');
   if (userId === '') userId = null;
   if (teamId === '') teamId = null;
   if (userId === conv.assignee_id && teamId === conv.team_id) return conv;
   const at = now();
-  app.db.run('UPDATE conversations SET assignee_id = ?, team_id = ?, assigned_at = ? WHERE id = ?', userId, teamId, userId ? at : null, conv.id);
-  const next = getConv(app, loc, conv.id);
-  const teamName = teamId ? (app.db.get<{ name: string }>('SELECT name FROM helpdesk_teams WHERE id = ?', teamId)?.name ?? '') : '';
-  const what = userId ? `${userName(app, userId)}${teamName ? ` (${teamName})` : ''}` : teamName ? `Team ${teamName}` : 'nobody';
-  addTimeline(app, next, 'assigned', {
+  await app.db.run('UPDATE conversations SET assignee_id = ?, team_id = ?, assigned_at = ? WHERE id = ?', userId, teamId, userId ? at : null, conv.id);
+  const next = (await getConv(app, loc, conv.id));
+  const teamName = teamId ? ((await app.db.get<{ name: string }>('SELECT name FROM helpdesk_teams WHERE id = ?', teamId))?.name ?? '') : '';
+  const what = userId ? `${(await userName(app, userId))}${teamName ? ` (${teamName})` : ''}` : teamName ? `Team ${teamName}` : 'nobody';
+  await addTimeline(app, next, 'assigned', {
     userId: who.userId,
     name: who.name,
     body: `${who.name} → ${what}${input.reason ? ` · ${input.reason}` : ''}`,
     data: { from: conv.assignee_id, to: userId, team_id: teamId, via: who.via, reason: input.reason ?? '' },
   });
-  audit(app, who, next, 'inbox.assign', `${contactLabel(app, next)} → ${what}`);
-  app.events.emit(loc, 'conversation.assigned', { contactId: next.contact_id, conversationId: next.id, assigneeId: userId, previousAssigneeId: conv.assignee_id, teamId, by: who.name, via: who.via, conversation: brief(app, next) });
+  await audit(app, who, next, 'inbox.assign', `${(await contactLabel(app, next))} → ${what}`);
+  app.events.emit(loc, 'conversation.assigned', { contactId: next.contact_id, conversationId: next.id, assigneeId: userId, previousAssigneeId: conv.assignee_id, teamId, by: who.name, via: who.via, conversation: (await brief(app, next)) });
   announce(app, next, 'assigned');
-  const s = settingsOf(app, loc);
+  const s = (await settingsOf(app, loc));
   if (userId && userId !== who.userId && userId !== conv.assignee_id && !input.quiet) {
-    const label = contactLabel(app, next);
-    if (s.notifications.assign_push) pushToUsers(app, [userId], `${who.name} assigned you a conversation`, `${label}${next.last_message ? ` – ${next.last_message}` : ''}`, next, `inbox-assign-${next.id}`);
+    const label = (await contactLabel(app, next));
+    if (s.notifications.assign_push) await pushToUsers(app, [userId], `${who.name} assigned you a conversation`, `${label}${next.last_message ? ` – ${next.last_message}` : ''}`, next, `inbox-assign-${next.id}`);
     if (s.notifications.assign_email) {
       const u = agents.find((a) => a.id === userId);
       if (u?.email) track(app, notifyTeam(app, loc, `Conversation assigned: ${label}`, `${who.name} assigned you the conversation with ${label}.\n\n${app.baseUrl()}${url(next)}`, u.email).catch(() => undefined));
@@ -260,7 +263,7 @@ export interface StatusInput {
   reason?: string;
 }
 
-export function setStatus(app: App, who: Who, conv: ConvRow, input: StatusInput): ConvRow {
+export async function setStatus(app: App, who: Who, conv: ConvRow, input: StatusInput): Promise<ConvRow> {
   const loc = conv.location_id;
   const at = now();
   let status = input.status ?? conv.inbox_status;
@@ -284,7 +287,7 @@ export function setStatus(app: App, who: Who, conv: ConvRow, input: StatusInput)
     // Closing without an answer ends the answer timer; a missed deadline stays in the numbers.
     if (conv.awaiting_since) {
       if (conv.response_due_at && at > conv.response_due_at) {
-        app.db.run(
+        await app.db.run(
           `INSERT INTO inbox_response_log (id, location_id, conversation_id, contact_id, kind, inbound_at, responded_at, responder_id, assignee_id, due_at, breached, outcome) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
           id(), loc, conv.id, conv.contact_id, conv.awaiting_kind || 'first', conv.awaiting_since, at, who.userId, conv.assignee_id, conv.response_due_at, who.via === 'system' ? 'auto_closed' : 'closed',
         );
@@ -292,29 +295,29 @@ export function setStatus(app: App, who: Who, conv: ConvRow, input: StatusInput)
       Object.assign(patch, { awaiting_since: null, awaiting_kind: '', response_due_at: null, response_warn_at: null, sla_state: '', sla_dirty: 0 });
     }
   } else if (conv.inbox_status === 'closed') patch.closed_at = null;
-  app.db.update('conversations', conv.id, patch);
-  const next = getConv(app, loc, conv.id);
+  await app.db.update('conversations', conv.id, patch);
+  const next = (await getConv(app, loc, conv.id));
   if (statusChanged) {
-    addTimeline(app, next, 'status', { userId: who.userId, name: who.name, body: `Status: ${STATUS_LABEL[conv.inbox_status]} → ${STATUS_LABEL[status]}${input.reason ? ` · ${input.reason}` : ''}`, data: { from: conv.inbox_status, to: status, via: who.via, reason: input.reason ?? '' } });
-    audit(app, who, next, 'inbox.status', `${contactLabel(app, next)}: ${STATUS_LABEL[status]}`);
+    await addTimeline(app, next, 'status', { userId: who.userId, name: who.name, body: `Status: ${STATUS_LABEL[conv.inbox_status]} → ${STATUS_LABEL[status]}${input.reason ? ` · ${input.reason}` : ''}`, data: { from: conv.inbox_status, to: status, via: who.via, reason: input.reason ?? '' } });
+    await audit(app, who, next, 'inbox.status', `${(await contactLabel(app, next))}: ${STATUS_LABEL[status]}`);
   }
   if (snoozeChanged) {
-    const until = snooze ? new Date(snooze).toLocaleString('en-GB', { timeZone: app.location(loc)?.timezone || 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-    addTimeline(app, next, 'snooze', { userId: who.userId, name: who.name, body: snooze ? `Snoozed until ${until}` : 'Snooze cleared', data: { until: snooze, via: who.via } });
-    audit(app, who, next, 'inbox.snooze', `${contactLabel(app, next)}: ${snooze ? `until ${until}` : 'cleared'}`);
+    const until = snooze ? new Date(snooze).toLocaleString('en-GB', { timeZone: (await app.location(loc))?.timezone || 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    await addTimeline(app, next, 'snooze', { userId: who.userId, name: who.name, body: snooze ? `Snoozed until ${until}` : 'Snooze cleared', data: { until: snooze, via: who.via } });
+    await audit(app, who, next, 'inbox.snooze', `${(await contactLabel(app, next))}: ${snooze ? `until ${until}` : 'cleared'}`);
   }
-  app.events.emit(loc, 'conversation.status_changed', { contactId: next.contact_id, conversationId: next.id, status, previous: conv.inbox_status, snoozedUntil: snooze ?? null, by: who.name, via: who.via, reason: input.reason ?? '', conversation: brief(app, next) });
+  app.events.emit(loc, 'conversation.status_changed', { contactId: next.contact_id, conversationId: next.id, status, previous: conv.inbox_status, snoozedUntil: snooze ?? null, by: who.name, via: who.via, reason: input.reason ?? '', conversation: (await brief(app, next)) });
   announce(app, next, 'status');
   return next;
 }
 
-export function setPriority(app: App, who: Who, conv: ConvRow, priority: unknown): ConvRow {
+export async function setPriority(app: App, who: Who, conv: ConvRow, priority: unknown): Promise<ConvRow> {
   if (!isPriority(priority)) throw bad('Unknown priority (low, normal, high or urgent)');
   if (priority === conv.priority) return conv;
-  app.db.run('UPDATE conversations SET priority = ? WHERE id = ?', priority, conv.id);
-  const next = getConv(app, conv.location_id, conv.id);
-  addTimeline(app, next, 'priority', { userId: who.userId, name: who.name, body: `Priority: ${PRIORITY_LABEL[conv.priority]} → ${PRIORITY_LABEL[priority]}`, data: { from: conv.priority, to: priority, via: who.via } });
-  audit(app, who, next, 'inbox.priority', `${contactLabel(app, next)}: ${PRIORITY_LABEL[priority]}`);
+  await app.db.run('UPDATE conversations SET priority = ? WHERE id = ?', priority, conv.id);
+  const next = (await getConv(app, conv.location_id, conv.id));
+  await addTimeline(app, next, 'priority', { userId: who.userId, name: who.name, body: `Priority: ${PRIORITY_LABEL[conv.priority]} → ${PRIORITY_LABEL[priority]}`, data: { from: conv.priority, to: priority, via: who.via } });
+  await audit(app, who, next, 'inbox.priority', `${(await contactLabel(app, next))}: ${PRIORITY_LABEL[priority]}`);
   announce(app, next, 'priority');
   return next;
 }
@@ -325,20 +328,20 @@ export function setPriority(app: App, who: Who, conv: ConvRow, priority: unknown
  * Adds an internal note: visible to the team only, never sent to the contact. @mentions notify the person in the app
  * (the Erwähnungen view), by push and on the Android feed – and by e-mail unless the sub-account switched that off.
  */
-export function addNote(app: App, who: Who, conv: ConvRow, raw: unknown): { note: TimelineRow; mentioned: string[] } {
+export async function addNote(app: App, who: Who, conv: ConvRow, raw: unknown): Promise<{ note: TimelineRow; mentioned: string[] }> {
   const text = String(raw ?? '').trim();
   if (!text) throw bad('The note is empty');
   if (text.length > 10_000) throw bad('The note is too long (10,000 characters max)');
-  const people = agentsOf(app, conv.location_id);
+  const people = (await agentsOf(app, conv.location_id));
   const m = resolveMentions(text, people, who.userId);
-  const note = addTimeline(app, conv, 'note', { userId: who.userId, name: who.name, body: m.body, mentions: m.ids });
-  audit(app, who, conv, 'inbox.note', `${contactLabel(app, conv)}: Internal note`);
+  const note = (await addTimeline(app, conv, 'note', { userId: who.userId, name: who.name, body: m.body, mentions: m.ids }));
+  await audit(app, who, conv, 'inbox.note', `${(await contactLabel(app, conv))}: Internal note`);
   announce(app, conv, 'note');
   if (m.ids.length) {
-    const s = settingsOf(app, conv.location_id);
-    const label = contactLabel(app, conv);
+    const s = (await settingsOf(app, conv.location_id));
+    const label = (await contactLabel(app, conv));
     const plain = plainNote(m.body).replace(/\s+/g, ' ');
-    pushToUsers(app, m.ids, `${who.name} mentioned you in a note`, `${label}: ${plain}`, conv, `inbox-mention-${note.id}`, 'high');
+    await pushToUsers(app, m.ids, `${who.name} mentioned you in a note`, `${label}: ${plain}`, conv, `inbox-mention-${note.id}`, 'high');
     if (s.notifications.mention_email) {
       for (const uid of m.ids) {
         const u = people.find((p) => p.id === uid);
@@ -350,8 +353,8 @@ export function addNote(app: App, who: Who, conv: ConvRow, raw: unknown): { note
 }
 
 /** The person has seen their mentions in this conversation. */
-export function markMentionsSeen(app: App, conv: ConvRow, userId: string) {
-  app.db.run(
+export async function markMentionsSeen(app: App, conv: ConvRow, userId: string) {
+  await app.db.run(
     `INSERT OR IGNORE INTO inbox_mention_seen (note_id, user_id, at)
      SELECT t.id, ?, ? FROM inbox_timeline t WHERE t.conversation_id = ? AND t.type = 'note' AND EXISTS (SELECT 1 FROM json_each(t.mentions) WHERE value = ?)`,
     userId,
@@ -361,11 +364,11 @@ export function markMentionsSeen(app: App, conv: ConvRow, userId: string) {
   );
 }
 
-export function deleteNote(app: App, who: Who, conv: ConvRow, noteId: string, canDeleteOthers: boolean) {
-  const row = app.db.get<{ id: string; user_id: string | null }>(`SELECT id, user_id FROM inbox_timeline WHERE id = ? AND conversation_id = ? AND type = 'note'`, noteId, conv.id);
+export async function deleteNote(app: App, who: Who, conv: ConvRow, noteId: string, canDeleteOthers: boolean) {
+  const row = (await app.db.get<{ id: string; user_id: string | null }>(`SELECT id, user_id FROM inbox_timeline WHERE id = ? AND conversation_id = ? AND type = 'note'`, noteId, conv.id));
   if (!row) throw notFound('Note not found');
   if (row.user_id !== who.userId && !canDeleteOthers) throw new HttpError(403, 'Only the author (or an admin) may delete the note');
-  app.db.run('DELETE FROM inbox_timeline WHERE id = ?', row.id);
+  await app.db.run('DELETE FROM inbox_timeline WHERE id = ?', row.id);
   announce(app, conv, 'note');
 }
 

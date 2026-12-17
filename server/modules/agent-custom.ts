@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Ctx, type User } from '../core/http.js';
 import { render } from '../core/template.js';
@@ -106,18 +107,18 @@ export const agentCustomModule: Module = {
     const canSee = (u: User, a: any) => a.owner_id === u.id || (mayOpen(u, a.location_id) && (a.visibility === 'location' || (a.visibility === 'team' && u.role === 'admin')));
     const canEdit = (u: User, a: any) => a.owner_id === u.id || (u.role === 'admin' && a.visibility !== 'private');
     const mayAutomate = (u: User) => u.role === 'admin' || !u.permissions || u.permissions.includes('settings');
-    const get = (aid: string, loc: string) => db.get('SELECT * FROM agents WHERE id = ? AND location_id = ?', aid, loc);
+    const get = async (aid: string, loc: string) => (await db.get('SELECT * FROM agents WHERE id = ? AND location_id = ?', aid, loc));
 
     /** The identity automatic runs use: the owner, limited to the agent's sub-account (never agency-wide). */
-    const automationUser = (a: any): User | null => {
-      const row = db.get('SELECT * FROM users WHERE id = ?', a.owner_id);
+    const automationUser = async (a: any): Promise<User | null> => {
+      const row = (await db.get('SELECT * FROM users WHERE id = ?', a.owner_id));
       if (!row) return null;
       const u = userFromRow(row);
       if (!mayOpen(u, a.location_id)) return null;
       return { ...u, role: 'member', locations: [a.location_id], permissions: u.role === 'admin' ? null : u.permissions };
     };
 
-    const toConfig = (a: any): AgentConfig => ({
+    const toConfig = async (a: any): Promise<AgentConfig> => ({
       id: a.id,
       name: a.name,
       emoji: a.emoji,
@@ -127,18 +128,18 @@ export const agentCustomModule: Module = {
       confirmSensitive: !!a.confirm_sensitive,
       tools: a.tools ? parse<string[] | null>(a.tools, null) : null,
       knowledge: { sources: parse<any>(a.knowledge, {}).sources ?? [], text: parse<any>(a.knowledge, {}).text ?? '' },
-      webFetch: !!a.web_fetch && svc()?.agencySettings().web_fetch_allowed !== false,
+      webFetch: !!a.web_fetch && (await svc()?.agencySettings())?.web_fetch_allowed !== false,
       maxSteps: Math.min(Math.max(Number(a.max_steps) || 12, 1), 30),
       memory: !!a.memory,
     });
 
-    const out = (a: any, u?: User) => {
+    const out = async (a: any, u?: User) => {
       const k = parse<any>(a.knowledge, {});
       return {
         id: a.id,
         location_id: a.location_id,
         owner_id: a.owner_id,
-        owner: db.get('SELECT name FROM users WHERE id = ?', a.owner_id)?.name ?? '–',
+        owner: (await db.get('SELECT name FROM users WHERE id = ?', a.owner_id))?.name ?? '–',
         name: a.name,
         emoji: a.emoji,
         color: a.color,
@@ -183,7 +184,7 @@ export const agentCustomModule: Module = {
         };
       });
     };
-    const clean = (b: any, u: User, loc: string, cur?: any) => {
+    const clean = async (b: any, u: User, loc: string, cur?: any) => {
       const p: Record<string, unknown> = {};
       if (b.name !== undefined || !cur) p.name = str(b.name, 'Name', { required: true, max: 60 });
       if (b.emoji !== undefined) p.emoji = str(b.emoji, 'Emoji', { max: 16 }) || '🤖';
@@ -196,7 +197,7 @@ export const agentCustomModule: Module = {
       if (b.instructions !== undefined) p.instructions = str(b.instructions, 'Anweisungen', { max: 20_000 });
       if (b.connection_id !== undefined) {
         const cid = str(b.connection_id, 'Modell-Verbindung', { max: 80 });
-        if (cid && cid !== 'bridge' && !app.services.aiConnections?.resolve(loc, 'text', cid)) throw bad('Diese Modell-Verbindung gibt es hier nicht (oder sie kann keinen Text).');
+        if (cid && cid !== 'bridge' && !(await app.services.aiConnections?.resolve(loc, 'text', cid))) throw bad('Diese Modell-Verbindung gibt es hier nicht (oder sie kann keinen Text).');
         p.connection_id = cid;
       }
       if (b.model !== undefined) {
@@ -245,35 +246,35 @@ export const agentCustomModule: Module = {
     };
 
     /** Only one auto-responder per sub-account and channel: enabling one takes the channels from the others. */
-    const claimChannels = (loc: string, aid: string, channels: string[]) => {
-      for (const other of db.all('SELECT id, responder FROM agents WHERE location_id = ? AND id <> ?', loc, aid)) {
+    const claimChannels = async (loc: string, aid: string, channels: string[]) => {
+      for (const other of (await db.all('SELECT id, responder FROM agents WHERE location_id = ? AND id <> ?', loc, aid))) {
         const r = parse<Responder>(other.responder, { enabled: false, channels: [], mode: 'draft', outside_hours: false });
         if (!r.enabled) continue;
         const rest = r.channels.filter((c) => !channels.includes(c));
-        if (rest.length !== r.channels.length) db.run('UPDATE agents SET responder = ? WHERE id = ?', JSON.stringify({ ...r, channels: rest, enabled: rest.length > 0 }), other.id);
+        if (rest.length !== r.channels.length) await db.run('UPDATE agents SET responder = ? WHERE id = ?', JSON.stringify({ ...r, channels: rest, enabled: rest.length > 0 }), other.id);
       }
     };
 
     // --- service for the core ------------------------------------------------------------------------------
     app.services.agentDefs = {
-      config: (aid: string, u: User, loc: string) => {
-        const a = get(aid, loc);
+      config: async (aid: string, u: User, loc: string) => {
+        const a = (await get(aid, loc));
         if (!a || !canSee(u, a)) throw notFound('Agent nicht gefunden');
-        return { cfg: toConfig(a), connectionId: a.connection_id || null, model: a.model, ownerId: a.owner_id };
+        return { cfg: await toConfig(a), connectionId: a.connection_id || null, model: a.model, ownerId: a.owner_id };
       },
       /** Who an API-key/MCP/automation run acts as (null: not allowed). */
-      owner: (aid: string, loc: string, keyUser: User | null) => {
-        const a = get(aid, loc);
+      owner: async (aid: string, loc: string, keyUser: User | null) => {
+        const a = (await get(aid, loc));
         if (!a) return null;
         if (a.visibility === 'private' && keyUser?.id !== a.owner_id) return null;
         return automationUser(a);
       },
-      listFor: (u: User, loc: string) =>
-        db
-          .all('SELECT * FROM agents WHERE location_id = ? ORDER BY name', loc)
+      listFor: async (u: User, loc: string) =>
+        (await db
+          .all('SELECT * FROM agents WHERE location_id = ? ORDER BY name', loc))
           .filter((a) => canSee(u, a))
           .map((a) => ({ id: a.id, name: a.name, emoji: a.emoji, color: a.color, description: a.description, mode: a.mode, starters: parse<string[]>(a.starters, []), visibility: a.visibility, connection_id: a.connection_id, model: a.model })),
-      name: (aid: string) => db.get('SELECT name FROM agents WHERE id = ?', aid)?.name as string | undefined,
+      name: async (aid: string) => (await db.get('SELECT name FROM agents WHERE id = ?', aid))?.name as string | undefined,
     };
 
     // --- routes ----------------------------------------------------------------------------------------------
@@ -281,115 +282,115 @@ export const agentCustomModule: Module = {
       if (!ctx.user) throw new HttpError(403, 'Nur mit Anmeldung');
       return ctx.user;
     };
-    const visible = (ctx: Ctx) => {
-      const a = get(ctx.params.id, ctx.locationId);
+    const visible = async (ctx: Ctx) => {
+      const a = (await get(ctx.params.id, ctx.locationId));
       if (!a || !canSee(needUser(ctx), a)) throw notFound('Agent nicht gefunden');
       return a;
     };
-    const editable = (ctx: Ctx) => {
-      const a = visible(ctx);
+    const editable = async (ctx: Ctx) => {
+      const a = await visible(ctx);
       if (!canEdit(needUser(ctx), a)) throw new HttpError(403, 'Diesen Agenten kann nur die Person ändern, die ihn angelegt hat.');
       return a;
     };
-    const create = (u: User, loc: string, b: any, template = '') => {
-      const p = clean(b, u, loc);
+    const create = async (u: User, loc: string, b: any, template = '') => {
+      const p = (await clean(b, u, loc));
       const row: Record<string, unknown> & { id: string } = { id: id(), location_id: loc, owner_id: u.id, emoji: '🤖', mode: 'ask', visibility: 'private', ...p, template, created_at: now(), updated_at: now() };
-      db.insert('agents', row);
+      await db.insert('agents', row);
       const r = parse<Responder>(row.responder as string, { enabled: false, channels: [], mode: 'draft', outside_hours: false });
-      if (r.enabled) claimChannels(loc, row.id, r.channels);
-      return out(get(row.id, loc), u);
+      if (r.enabled) await claimChannels(loc, row.id, r.channels);
+      return out((await get(row.id, loc)), u);
     };
 
-    router.get('/api/agents', 'location', (ctx) => {
+    router.get('/api/agents', 'location', async (ctx) => {
       // A sub-account API key (MCP) sees the shared agents only.
-      if (!ctx.user) return db.all(`SELECT * FROM agents WHERE location_id = ? AND visibility <> 'private' ORDER BY name`, ctx.locationId).map((a) => out(a));
+      if (!ctx.user) return (await asyncMap((await db.all(`SELECT * FROM agents WHERE location_id = ? AND visibility <> 'private' ORDER BY name`, ctx.locationId)), (a) => out(a)));
       const u = ctx.user;
-      const rows = db.all('SELECT * FROM agents WHERE location_id = ? ORDER BY name', ctx.locationId).filter((a) => canSee(u, a));
+      const rows = (await db.all('SELECT * FROM agents WHERE location_id = ? ORDER BY name', ctx.locationId)).filter((a) => canSee(u, a));
       // For the workflow editor: agents a workflow may run (shared ones and the user's own).
       const list = ctx.query.get('usable') === 'automation' ? rows.filter((a) => a.visibility !== 'private' || a.owner_id === u.id) : rows;
-      return list.map((a) => out(a, u));
+      return (await asyncMap(list, (a) => out(a, u)));
     });
     router.get('/api/agents/templates', 'location', () => TEMPLATES);
-    router.post('/api/agents', 'location', (ctx) => {
+    router.post('/api/agents', 'location', async (ctx) => {
       const u = needUser(ctx);
       const b = ctx.body ?? {};
       if (b.template) {
         const t = templateByKey(String(b.template));
         if (!t) throw bad('Vorlage nicht gefunden');
         const { key, suggestion: _s, knowledge, web_fetch, ...rest } = t;
-        return create(u, ctx.locationId, { ...rest, knowledge: { sources: knowledge, text: '' }, web_fetch: !!web_fetch, ...b, template: undefined }, key);
+        return (await create(u, ctx.locationId, { ...rest, knowledge: { sources: knowledge, text: '' }, web_fetch: !!web_fetch, ...b, template: undefined }, key));
       }
-      return create(u, ctx.locationId, b);
+      return (await create(u, ctx.locationId, b));
     });
-    router.get('/api/agents/:id', 'location', (ctx) => out(visible(ctx), ctx.user));
-    router.patch('/api/agents/:id', 'location', (ctx) => {
-      const a = editable(ctx);
-      const p = clean(ctx.body ?? {}, needUser(ctx), ctx.locationId, a);
-      db.update('agents', a.id, { ...p, updated_at: now() });
+    router.get('/api/agents/:id', 'location', async (ctx) => out((await visible(ctx)), ctx.user));
+    router.patch('/api/agents/:id', 'location', async (ctx) => {
+      const a = (await editable(ctx));
+      const p = (await clean(ctx.body ?? {}, needUser(ctx), ctx.locationId, a));
+      await db.update('agents', a.id, { ...p, updated_at: now() });
       if (p.responder) {
         const r = parse<Responder>(p.responder as string, { enabled: false, channels: [], mode: 'draft', outside_hours: false });
-        if (r.enabled) claimChannels(ctx.locationId, a.id, r.channels);
+        if (r.enabled) await claimChannels(ctx.locationId, a.id, r.channels);
       }
-      return out(get(a.id, ctx.locationId), ctx.user);
+      return out((await get(a.id, ctx.locationId)), ctx.user);
     });
-    router.delete('/api/agents/:id', 'location', (ctx) => {
-      const a = editable(ctx);
-      db.run('DELETE FROM agents WHERE id = ?', a.id);
-      db.run('DELETE FROM agent_memory WHERE agent_key = ?', a.id);
+    router.delete('/api/agents/:id', 'location', async (ctx) => {
+      const a = (await editable(ctx));
+      await db.run('DELETE FROM agents WHERE id = ?', a.id);
+      await db.run('DELETE FROM agent_memory WHERE agent_key = ?', a.id);
       return { ok: true, id: a.id, name: a.name };
     });
-    const exportable = (a: any) => {
-      const o = out(a);
+    const exportable = async (a: any) => {
+      const o = (await out(a));
       return { format: 'gohigh-agent', version: 1, agent: { name: o.name, emoji: o.emoji, color: o.color, description: o.description, instructions: o.instructions, model: o.model, tools: o.tools, mode: o.mode, knowledge: o.knowledge, starters: o.starters, web_fetch: o.web_fetch, max_steps: o.max_steps, memory: o.memory, schedules: o.schedules } };
     };
-    router.post('/api/agents/:id/clone', 'location', (ctx) => {
-      const a = visible(ctx);
-      return create(needUser(ctx), ctx.locationId, { ...exportable(a).agent, name: `${a.name} (Kopie)`.slice(0, 60) }, a.template);
+    router.post('/api/agents/:id/clone', 'location', async (ctx) => {
+      const a = (await visible(ctx));
+      return (await create(needUser(ctx), ctx.locationId, { ...(await exportable(a)).agent, name: `${a.name} (Kopie)`.slice(0, 60) }, a.template));
     });
-    router.get('/api/agents/:id/export', 'location', (ctx) => exportable(visible(ctx)));
-    router.post('/api/agents/import', 'location', (ctx) => {
+    router.get('/api/agents/:id/export', 'location', async (ctx) => exportable((await visible(ctx))));
+    router.post('/api/agents/import', 'location', async (ctx) => {
       const u = needUser(ctx);
       const data = ctx.body?.agent ? ctx.body : ctx.body?.data;
       if (!data || data.format !== 'gohigh-agent' || typeof data.agent !== 'object') throw bad('Das ist kein exportierter KI-Agent (format „gohigh-agent“).');
       const { visibility: _v, responder: _r, confirm_sensitive: _c, connection_id: _cid, ...rest } = data.agent;
-      return create(u, ctx.locationId, rest);
+      return (await create(u, ctx.locationId, rest));
     });
-    router.get('/api/agents/:id/runs', 'location', (ctx) => {
-      const a = visible(ctx);
-      return db
-        .all('SELECT r.*, u.name AS user_name FROM agent_runs r LEFT JOIN users u ON u.id = r.user_id WHERE r.agent_id = ? ORDER BY r.started_at DESC LIMIT 50', a.id)
+    router.get('/api/agents/:id/runs', 'location', async (ctx) => {
+      const a = (await visible(ctx));
+      return (await db
+        .all('SELECT r.*, u.name AS user_name FROM agent_runs r LEFT JOIN users u ON u.id = r.user_id WHERE r.agent_id = ? ORDER BY r.started_at DESC LIMIT 50', a.id))
         .map((r) => ({ id: r.id, source: r.source, status: r.status, steps: r.steps, cost_usd: r.cost_micros / 1e6, error: r.error, summary: r.summary, user: r.user_name, conversation_id: r.user_id === needUser(ctx).id ? r.conversation_id : null, started_at: r.started_at, finished_at: r.finished_at }));
     });
     router.post('/api/agents/:id/schedules/:sid/run', 'location', async (ctx) => {
-      const a = editable(ctx);
+      const a = (await editable(ctx));
       const s = parse<Schedule[]>(a.schedules, []).find((x) => x.id === ctx.params.sid);
       if (!s) throw notFound('Zeitplan nicht gefunden');
       ctx.skipAfterWrite = true;
-      return runSchedule(a, s);
+      return (await runSchedule(a, s));
     });
 
     // --- automatic runs --------------------------------------------------------------------------------------
     const automatic = async (a: any, text: string, source: 'workflow' | 'schedule' | 'inbound', extra: Partial<RunOptions> = {}): Promise<RunResult> => {
-      const u = automationUser(a);
+      const u = (await automationUser(a));
       if (!u) throw new Error(`Der Besitzer von „${a.name}“ hat keinen Zugriff mehr auf diesen Sub-Account.`);
       return svc().run({ user: u, locationId: a.location_id, agentId: a.id, text, source, automatic: true, baseCtx: backgroundCtx(u, a.location_id), title: `${a.emoji} ${source === 'schedule' ? 'Zeitplan' : source === 'workflow' ? 'Workflow' : 'Auto-Antwort'}: ${text}`.slice(0, 80), ...extra });
     };
 
     const runSchedule = async (a: any, s: Schedule) => {
-      const owner = db.get('SELECT * FROM users WHERE id = ?', a.owner_id);
+      const owner = (await db.get('SELECT * FROM users WHERE id = ?', a.owner_id));
       const r = await automatic(a, s.prompt, 'schedule');
       const text = r.text || r.error || 'Keine Antwort.';
       const pendingNote = r.pending.length ? `\n\nWartet auf Freigabe: ${r.pending.map((p) => p.summary).join('; ')}` : '';
       const title = `${a.emoji} ${a.name}: ${s.prompt}`.slice(0, 110);
-      const u = automationUser(a);
+      const u = (await automationUser(a));
       if (s.deliver === 'email' && owner?.email) {
-        const loc = app.location(a.location_id)!;
+        const loc = (await app.location(a.location_id))!;
         const body = `${text}${pendingNote}\n\nIm KI-Agenten öffnen: ${app.baseUrl()}/app/agents`;
         await deliverEmail(loc, { to: owner.email, subject: title, text: body, html: `<pre style="font-family:inherit;white-space:pre-wrap">${body.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)}</pre>` }).catch((e) => console.error('[agent] schedule mail', (e as Error).message));
       } else if (s.deliver === 'task' && u) {
-        await callRoute(app, { ...backgroundCtx(u, a.location_id), via: 'agent' as Ctx['via'], user: { ...u, name: `KI-Agent (im Auftrag von ${owner?.name ?? ''})` } }, 'POST', '/api/tasks', { locationId: a.location_id, body: { title, description: `${text}${pendingNote}`.slice(0, 5000), due_at: new Date().toISOString(), assigned_to: a.owner_id } }).catch((e) => console.error('[agent] schedule task', (e as Error).message));
+        await callRoute(app, { ...backgroundCtx(u, a.location_id), via: 'agent' as Ctx['via'], user: { ...u, name: `KI-Agent (im Auftrag von ${owner?.name ?? ''})` } }, 'POST', '/api/tasks', { locationId: a.location_id, body: { title, description: `${text}${pendingNote}`.slice(0, 5000), due_at: new Date().toISOString(), assigned_to: a.owner_id } }).catch((e: unknown) => console.error('[agent] schedule task', (e as Error).message));
       } else {
-        await Promise.resolve(app.services.pushNotify?.({ userIds: [a.owner_id], kind: 'agent', title, body: `${text}${pendingNote}`.slice(0, 300), url: `/app/agents?conversation=${r.conversation_id}`, locationId: a.location_id })).catch(() => undefined);
+        await Promise.resolve((await app.services.pushNotify?.({ userIds: [a.owner_id], kind: 'agent', title, body: `${text}${pendingNote}`.slice(0, 300), url: `/app/agents?conversation=${r.conversation_id}`, locationId: a.location_id }))).catch(() => undefined);
       }
       app.events.emit(a.location_id, 'agent.run_finished', { agentId: a.id, source: 'schedule', status: r.status, conversationId: r.conversation_id });
       return { ...r, delivered: s.deliver };
@@ -400,14 +401,14 @@ export const agentCustomModule: Module = {
       if (ticking) return;
       ticking = true;
       try {
-        for (const a of db.all(`SELECT * FROM agents WHERE schedules <> '[]'`)) {
-          const tz = app.location(a.location_id)?.timezone || 'Europe/Berlin';
+        for (const a of (await db.all(`SELECT * FROM agents WHERE schedules <> '[]'`))) {
+          const tz = (await app.location(a.location_id))?.timezone || 'Europe/Berlin';
           const state = parse<Record<string, string>>(a.schedule_state, {});
           for (const s of parse<Schedule[]>(a.schedules, [])) {
             const due = scheduleDue(s, tz, state[s.id]);
             if (!due) continue;
             state[s.id] = due;
-            db.run('UPDATE agents SET schedule_state = ? WHERE id = ?', JSON.stringify(state), a.id);
+            await db.run('UPDATE agents SET schedule_state = ? WHERE id = ?', JSON.stringify(state), a.id);
             try {
               await runSchedule(a, s);
             } catch (e) {
@@ -424,11 +425,11 @@ export const agentCustomModule: Module = {
     app.services.workflowActions = {
       ...(app.services.workflowActions ?? {}),
       agent_run: async (run: any, step: any, vars: Record<string, any>) => {
-        const a = get(String(step.agent_id ?? ''), run.location_id);
+        const a = (await get(String(step.agent_id ?? ''), run.location_id));
         if (!a) throw new Error('Agent nicht gefunden (im Workflow-Schritt einen Agenten wählen)');
         const prompt = render(String(step.prompt ?? ''), vars).trim();
         if (!prompt) throw new Error('Auftrag fehlt');
-        const contact = run.contact_id ? getContact(app, run.location_id, run.contact_id) : undefined;
+        const contact = run.contact_id ? (await getContact(app, run.location_id, run.contact_id)) : undefined;
         const event = vars.event && typeof vars.event === 'object' ? JSON.stringify(vars.event).slice(0, 4000) : '';
         const context = [
           contact ? `Kontakt: ${[contact.first_name, contact.last_name].filter(Boolean).join(' ') || contact.email || contact.phone} (contact_id ${contact.id}${contact.email ? `, ${contact.email}` : ''})` : '',
@@ -441,13 +442,13 @@ export const agentCustomModule: Module = {
         const text = (r.text || '').slice(0, 10_000);
         const short = text.length > 80 ? `${text.slice(0, 80)}…` : text;
         const target = String(step.target ?? 'log');
-        const u = automationUser(a)!;
+        const u = (await automationUser(a))!;
         const ctx = { ...backgroundCtx(u, a.location_id), via: 'agent' as Ctx['via'], user: { ...u, name: `KI-Agent „${a.name}“ (Workflow)` } };
         if (target === 'note' && contact && text) await callRoute(app, ctx, 'POST', `/api/contacts/${contact.id}/notes`, { locationId: a.location_id, body: { body: `${a.emoji} ${a.name}:\n${text}` } });
         else if (target === 'field' && contact && text) {
           const field = String(step.field ?? '');
           if (!/^custom\.[a-z0-9_]{1,60}$/.test(field)) throw new Error('Feld als custom.<schlüssel> angeben');
-          db.update('contacts', contact.id, { custom: { ...contact.custom, [field.slice(7)]: text.slice(0, 5000) }, updated_at: now() });
+          await db.update('contacts', contact.id, { custom: { ...contact.custom, [field.slice(7)]: text.slice(0, 5000) }, updated_at: now() });
         }
         const waiting = r.pending.length ? ` · ${r.pending.length} zur Freigabe` : '';
         return `${a.name}: ${short || '(ohne Antwort)'}${waiting}`;
@@ -455,50 +456,50 @@ export const agentCustomModule: Module = {
     };
 
     // --- auto-responder on inbound conversations ----------------------------------------------------------------
-    const aiSettings = (loc: string) => {
+    const aiSettings = async (loc: string) => {
       try {
-        return withDefaults(parse(db.get('SELECT data FROM ai_settings WHERE location_id = ?', loc)?.data, null));
+        return withDefaults(parse((await db.get('SELECT data FROM ai_settings WHERE location_id = ?', loc))?.data, null));
       } catch {
         return withDefaults(null);
       }
     };
-    const responderFor = (loc: string, channel: string) => {
-      for (const a of db.all(`SELECT * FROM agents WHERE location_id = ? AND responder LIKE '%"enabled":true%'`, loc)) {
+    const responderFor = async (loc: string, channel: string) => {
+      for (const a of (await db.all(`SELECT * FROM agents WHERE location_id = ? AND responder LIKE '%"enabled":true%'`, loc))) {
         const r = parse<Responder>(a.responder, { enabled: false, channels: [], mode: 'draft', outside_hours: false });
         if (r.enabled && r.channels.includes(channel)) return { a, r };
       }
       return null;
     };
     /** Why the agent leaves this message alone (KI-Assistent in charge, team active, limits), or null. */
-    const skipReason = (loc: string, m: any, r: Responder): string | null => {
-      const ai = aiSettings(loc);
+    const skipReason = async (loc: string, m: any, r: Responder): Promise<string | null> => {
+      const ai = (await aiSettings(loc));
       if (m.channel === 'chat' && ai.enabled && ai.bot_mode !== 'off') return 'Der Chat-Bot des KI-Assistenten antwortet im Website-Chat.';
       if (m.channel === 'email' && ai.enabled && ai.email_drafts) return 'Der KI-Assistent schreibt schon E-Mail-Entwürfe.';
       try {
-        const st = db.get('SELECT bot_status FROM ai_conversations WHERE conversation_id = ?', m.conversation_id);
+        const st = (await db.get('SELECT bot_status FROM ai_conversations WHERE conversation_id = ?', m.conversation_id));
         if (st && st.bot_status !== 'active') return 'Das Team hat diese Unterhaltung übernommen.';
       } catch {
         /* no KI-Assistent tables */
       }
-      const tz = app.location(loc)?.timezone || 'Europe/Berlin';
+      const tz = (await app.location(loc))?.timezone || 'Europe/Berlin';
       if (r.outside_hours && isOpenAt(ai.business_hours, tz)) return 'Innerhalb der Geschäftszeiten antwortet das Team.';
-      if (db.get(`SELECT id FROM messages WHERE conversation_id = ? AND direction = 'out' AND user_id IS NOT NULL AND created_at > ?`, m.conversation_id, new Date(Date.now() - 2 * 3600_000).toISOString())) return 'Das Team hat hier gerade geschrieben.';
-      const n = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM agent_runs WHERE location_id = ? AND source = 'inbound' AND started_at > ?`, loc, new Date(Date.now() - 3600_000).toISOString())!.n;
+      if ((await db.get(`SELECT id FROM messages WHERE conversation_id = ? AND direction = 'out' AND user_id IS NOT NULL AND created_at > ?`, m.conversation_id, new Date(Date.now() - 2 * 3600_000).toISOString()))) return 'Das Team hat hier gerade geschrieben.';
+      const n = (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM agent_runs WHERE location_id = ? AND source = 'inbound' AND started_at > ?`, loc, new Date(Date.now() - 3600_000).toISOString()))!.n;
       if (n >= RESPONDER_HOURLY_CAP) return 'Stundenlimit der Auto-Antworten erreicht.';
       return null;
     };
     const busy = new Set<string>();
     const respond = async (loc: string, m: any) => {
-      const hit = responderFor(loc, m.channel);
+      const hit = (await responderFor(loc, m.channel));
       if (!hit || busy.has(m.conversation_id)) return;
       const { a, r } = hit;
-      if (skipReason(loc, m, r)) return;
+      if ((await skipReason(loc, m, r))) return;
       busy.add(m.conversation_id);
       try {
-        const contact = getContact(app, loc, m.contact_id);
+        const contact = (await getContact(app, loc, m.contact_id));
         if (!contact) return;
-        const tz = app.location(loc)?.timezone || 'Europe/Berlin';
-        const history = db.all<any>('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at', m.conversation_id);
+        const tz = (await app.location(loc))?.timezone || 'Europe/Berlin';
+        const history = (await db.all<any>('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at', m.conversation_id));
         const send = r.mode === 'send' && a.mode === 'auto';
         // "Termin buchen" (and "Autonom"): the reply may book a free slot for this contact – reads and the two booking tools only.
         const book = a.mode === 'book' || a.mode === 'auto';
@@ -517,12 +518,12 @@ export const agentCustomModule: Module = {
         const lastSubject = [...history].reverse().find((x) => x.channel === 'email' && x.subject)?.subject ?? '';
         const subject = m.channel === 'email' ? (/^(re|aw):/i.test(lastSubject) ? lastSubject : lastSubject ? `Re: ${lastSubject}` : '') : '';
         if (send) {
-          const u = automationUser(a)!;
+          const u = (await automationUser(a))!;
           const ctx = { ...backgroundCtx(u, loc), via: 'agent' as Ctx['via'], user: { ...u, name: `KI-Agent „${a.name}“ (Auto-Antwort)` } };
           await callRoute(app, ctx, 'POST', '/api/messages', { locationId: loc, body: { contact_id: contact.id, channel: m.channel, subject, body: reply } });
         } else {
-          db.run(`DELETE FROM messages WHERE conversation_id = ? AND status = 'draft' AND source = ?`, m.conversation_id, RESPONDER_SOURCE);
-          db.insert('messages', { id: id(), location_id: loc, conversation_id: m.conversation_id, contact_id: contact.id, channel: m.channel, direction: 'out', subject, body: reply, status: 'draft', error: '', source: RESPONDER_SOURCE, user_id: null, created_at: now() });
+          await db.run(`DELETE FROM messages WHERE conversation_id = ? AND status = 'draft' AND source = ?`, m.conversation_id, RESPONDER_SOURCE);
+          await db.insert('messages', { id: id(), location_id: loc, conversation_id: m.conversation_id, contact_id: contact.id, channel: m.channel, direction: 'out', subject, body: reply, status: 'draft', error: '', source: RESPONDER_SOURCE, user_id: null, created_at: now() });
         }
         app.events.emit(loc, 'agent.replied', { contactId: contact.id, conversationId: m.conversation_id, agentId: a.id, mode: send ? 'sent' : 'draft' });
       } catch (e) {
@@ -536,11 +537,11 @@ export const agentCustomModule: Module = {
       if (!m || m.direction !== 'in' || !CHANNELS.includes(m.channel)) return;
       await respond(e.locationId, m);
     });
-    app.services.agentResponderStatus = (loc: string) => {
+    app.services.agentResponderStatus = async (loc: string) => {
       const out: Record<string, { agent: string; mode: string; skip: string | null }> = {};
       for (const c of CHANNELS) {
-        const hit = responderFor(loc, c);
-        if (hit) out[c] = { agent: hit.a.name, mode: hit.r.mode === 'send' && hit.a.mode === 'auto' ? 'send' : 'draft', skip: skipReason(loc, { channel: c, conversation_id: '' }, hit.r) };
+        const hit = (await responderFor(loc, c));
+        if (hit) out[c] = { agent: hit.a.name, mode: hit.r.mode === 'send' && hit.a.mode === 'auto' ? 'send' : 'draft', skip: (await skipReason(loc, { channel: c, conversation_id: '' }, hit.r)) };
       }
       return out;
     };

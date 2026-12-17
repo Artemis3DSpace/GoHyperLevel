@@ -1,20 +1,19 @@
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { Db } from '../core/db.js';
 import { SEALED_IN_TEXT, kidOf, openWith, sealWith } from '../core/secrets.js';
 
 /**
  * Re-seals every stored secret with a new data key (used by `npm run rotate-secret`).
  * Sealed values are found by their format in every text column (also inside JSON blobs), opened with the
- * old keys and sealed again – all in one transaction. The new key is written to data.key.next first and only
- * becomes data.key after the commit, so a crash in between never leaves values nobody can open
- * (config.ts also reads data.key.next as a fallback key).
+ * old keys and sealed again – all in one PostgreSQL transaction.
  */
 
 export interface RotateOptions {
   dataDir: string;
-  dbFile: string;
+  databaseUrl: string;
+  postgresSchema?: string;
   secret: string;
   dataKey?: string;
   previousDataKeys?: string[];
@@ -35,27 +34,29 @@ export interface RotateResult {
   wroteKeyFile: boolean;
 }
 
-export function rotateDataKey(o: RotateOptions): RotateResult {
+export async function rotateDataKey(o: RotateOptions): Promise<RotateResult> {
   const newKey = (o.newKey ?? randomBytes(32).toString('hex')).trim();
   if (!/^[0-9a-f]{64}$/i.test(newKey)) throw new Error('Neuer Schlüssel: 64 Hex-Zeichen erwartet');
   const oldCfg = { secret: o.secret, dataKey: o.dataKey, previousDataKeys: o.previousDataKeys ?? [] };
   const newCfg = { secret: o.secret, dataKey: newKey, previousDataKeys: [] };
-  const db = new DatabaseSync(o.dbFile);
-  db.exec('PRAGMA busy_timeout = 10000');
+  const db = await Db.connect({ connectionString: o.databaseUrl, schema: o.postgresSchema, skipMigrations: true });
   const result: RotateResult = { values: 0, rows: 0, tables: [], failed: [], newKey, kid: kidOf(Buffer.from(newKey, 'hex')), wroteKeyFile: false };
-  const updates: { table: string; col: string; rowid: number; value: string }[] = [];
+  const updates: { table: string; col: string; ctid: string; value: string }[] = [];
   try {
-    const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).all() as { name: string }[];
-    for (const { name: t } of tables) {
-      const cols = (db.prepare(`PRAGMA table_info("${t.replace(/"/g, '""')}")`).all() as { name: string; type: string }[]).filter((c) => !c.type || /TEXT|CHAR|CLOB/i.test(c.type));
+    const tables = await db.all<{ name: string }>('SELECT tablename AS name FROM pg_tables WHERE schemaname = ?', db.schema);
+    // Batch-check which tables actually contain any rows so empty tables cost zero column queries.
+    const nonEmpty: string[] = [];
+    for (let i = 0; i < tables.length; i += 40) {
+      const batch = tables.slice(i, i + 40);
+      const sql = batch.map((x) => `SELECT '${x.name.replace(/'/g, "''")}' AS name WHERE EXISTS (SELECT 1 FROM "${x.name.replace(/"/g, '""')}" LIMIT 1)`).join(' UNION ALL ');
+      const hit = await db.all<{ name: string }>(sql);
+      for (const r of hit) nonEmpty.push(r.name);
+    }
+    for (const t of nonEmpty) {
+      const cols = (await db.tableInfo(t)).filter((c) => /text|character|varchar/i.test(c.type));
       for (const { name: c } of cols) {
-        const q = `SELECT rowid AS r, "${c.replace(/"/g, '""')}" AS v FROM "${t.replace(/"/g, '""')}" WHERE "${c.replace(/"/g, '""')}" LIKE '%v1:%' OR "${c.replace(/"/g, '""')}" LIKE '%v2:%'`;
-        let rows: { r: number; v: unknown }[];
-        try {
-          rows = db.prepare(q).all() as { r: number; v: unknown }[];
-        } catch {
-          continue; // WITHOUT ROWID tables or virtual tables: nothing sealed lives there
-        }
+        const q = `SELECT ctid::text AS r, "${c.replace(/"/g, '""')}" AS v FROM "${t.replace(/"/g, '""')}" WHERE "${c.replace(/"/g, '""')}" LIKE '%v1:%' OR "${c.replace(/"/g, '""')}" LIKE '%v2:%'`;
+        const rows = await db.all<{ r: string; v: unknown }>(q);
         for (const row of rows) {
           if (typeof row.v !== 'string') continue;
           let n = 0;
@@ -65,12 +66,12 @@ export function rotateDataKey(o: RotateOptions): RotateResult {
               n++;
               return sealWith(newCfg, plain);
             } catch {
-              result.failed.push(`${t}.${c} (rowid ${row.r})`);
+              result.failed.push(`${t}.${c} (ctid ${row.r})`);
               return m;
             }
           });
           if (n) {
-            updates.push({ table: t, col: c, rowid: row.r, value: next });
+            updates.push({ table: t, col: c, ctid: row.r, value: next });
             result.values += n;
             if (!result.tables.includes(t)) result.tables.push(t);
           }
@@ -82,25 +83,25 @@ export function rotateDataKey(o: RotateOptions): RotateResult {
 
     const nextFile = join(o.dataDir, 'data.key.next');
     if (!o.keysFromEnv) writeFileSync(nextFile, `${newKey}\n`, { mode: 0o600 });
-    db.exec('BEGIN IMMEDIATE');
     try {
-      for (const u of updates) db.prepare(`UPDATE "${u.table.replace(/"/g, '""')}" SET "${u.col.replace(/"/g, '""')}" = ? WHERE rowid = ?`).run(u.value, u.rowid);
-      db.exec('COMMIT');
+      await db.tx(async () => {
+        for (const u of updates) {
+          await db.run(`UPDATE "${u.table.replace(/"/g, '""')}" SET "${u.col.replace(/"/g, '""')}" = ? WHERE ctid = ?::tid`, u.value, u.ctid);
+        }
+      });
     } catch (e) {
-      db.exec('ROLLBACK');
       if (!o.keysFromEnv) rmSync(nextFile, { force: true });
       throw e;
     }
     if (!o.keysFromEnv) {
       const keyFile = join(o.dataDir, 'data.key');
-      // The old key stays as a fallback (backups taken before the rotation still open).
       if (o.dataKey) appendFileSync(join(o.dataDir, 'data.key.previous'), `${o.dataKey}\n`, { mode: 0o600 });
       renameSync(nextFile, keyFile);
       result.wroteKeyFile = true;
     }
     return result;
   } finally {
-    db.close();
+    await db.close();
   }
 }
 

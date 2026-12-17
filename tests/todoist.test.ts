@@ -78,7 +78,7 @@ describe('todoist sync – one project per sub-account', () => {
     expect(r.status).toBe(200);
     expect(r.data).toMatchObject({ token_set: true, token_hint: '…1234', enabled: true, direction: 'both', account: { name: 'Paul', email: 'inhaber@example.com' } });
     expect(JSON.stringify(r.data)).not.toContain(fake.token);
-    expect(JSON.stringify(t.app.db.all("SELECT value FROM agency_settings WHERE key = 'todoist'"))).not.toContain(fake.token);
+    expect(JSON.stringify((await t.app.db.all("SELECT value FROM agency_settings WHERE key = 'todoist'")))).not.toContain(fake.token);
     // members and location keys can't see it
     expect((await t.api.get('/api/agency/todoist', { authorization: 'Bearer pghl_nope' })).status).toBe(403);
   });
@@ -139,7 +139,7 @@ describe('todoist sync – one project per sub-account', () => {
     await t.api.del(`/api/tasks/${timed.id}`);
     await sync();
     expect(fake.items.get(timedItem.id).is_deleted).toBe(true);
-    expect(t.app.db.get('SELECT * FROM todoist_links WHERE task_id = ?', timed.id)).toBeUndefined();
+    expect((await t.app.db.get('SELECT * FROM todoist_links WHERE task_id = ?', timed.id))).toBeUndefined();
   });
 
   it('reads incrementally with the sync token and imports, updates, completes tasks from Todoist', async () => {
@@ -182,7 +182,7 @@ describe('todoist sync – one project per sub-account', () => {
     fake.edit(item.id, { is_deleted: true });
     await sync();
     expect(await task(created.id)).toMatchObject({ done: 1, title: 'Wird drüben gelöscht' });
-    expect(t.app.db.get('SELECT status FROM todoist_links WHERE task_id = ?', created.id).status).toBe('remote_deleted');
+    expect((await t.app.db.get('SELECT status FROM todoist_links WHERE task_id = ?', created.id)).status).toBe('remote_deleted');
     const log = (await t.api.get('/api/agency/todoist')).data.log;
     expect(log[0].message).toContain('in Todoist gelöscht');
     // reopening it here does not bring it back to Todoist
@@ -239,11 +239,11 @@ describe('todoist sync – one project per sub-account', () => {
     const r = await t.api.post('/api/agency/todoist/sync', {});
     expect(r.status).toBe(502);
     expect(r.data.error).toContain('nicht erreichbar');
-    expect(t.app.db.get(`SELECT status FROM todoist_links l JOIN tasks t ON t.id = l.task_id WHERE t.title = 'Antwort verloren'`).status).toBe('pending');
+    expect((await t.app.db.get(`SELECT status FROM todoist_links l JOIN tasks t ON t.id = l.task_id WHERE t.title = 'Antwort verloren'`)).status).toBe('pending');
     await sync();
     expect([...fake.items.values()].filter((i) => i.content === 'Antwort verloren').length).toBe(1);
     expect((await t.api.get('/api/tasks')).data.filter((x: any) => x.title === 'Antwort verloren').length).toBe(1);
-    expect(t.app.db.get(`SELECT status, todoist_id FROM todoist_links l JOIN tasks t ON t.id = l.task_id WHERE t.title = 'Antwort verloren'`)).toMatchObject({ status: 'active', todoist_id: fake.byContent('Antwort verloren').id });
+    expect((await t.app.db.get(`SELECT status, todoist_id FROM todoist_links l JOIN tasks t ON t.id = l.task_id WHERE t.title = 'Antwort verloren'`))).toMatchObject({ status: 'active', todoist_id: fake.byContent('Antwort verloren').id });
   });
 
   it('maps a sub-account to an existing project and imports from it', async () => {
@@ -280,7 +280,7 @@ describe('todoist sync – one project per sub-account', () => {
     t.app.services.todoistPushDelayMs = -1;
     expect(fake.byContent('Sofort rüber')).toBeTruthy();
     // a task created without a request (workflow, AI) is found by the tick scan
-    t.app.db.insert('tasks', { id: 'wf-task-1', location_id: me.locations[0].id, title: 'Vom Workflow', description: '', due_at: null, done: 0, created_at: new Date().toISOString() });
+    await t.app.db.insert('tasks', { id: 'wf-task-1', location_id: me.locations[0].id, title: 'Vom Workflow', description: '', due_at: null, done: 0, created_at: new Date().toISOString() });
     await t.app.tick();
     expect(fake.byContent('Vom Workflow')).toBeTruthy();
   });
@@ -319,7 +319,7 @@ describe('todoist sync – one project per sub-account', () => {
     // changed without showing up in an incremental read
     fake.byContent('Verpasst').checked = true;
     fake.byContent('Gerade erst abgeglichen').checked = true;
-    t.app.db.run('UPDATE todoist_links SET synced_at = ? WHERE task_id = ?', new Date(Date.now() - 3600_000).toISOString(), lost.id);
+    await t.app.db.run('UPDATE todoist_links SET synced_at = ? WHERE task_id = ?', new Date(Date.now() - 3600_000).toISOString(), lost.id);
     await sync(true);
     expect((await task(lost.id)).done).toBe(1);
     // synced moments before the snapshot: the snapshot may lag behind, so it is left alone
@@ -328,8 +328,8 @@ describe('todoist sync – one project per sub-account', () => {
     const many = [];
     for (let i = 0; i < 30; i++) many.push((await t.api.post('/api/tasks', { title: `Massen ${i}` })).data.id);
     await sync();
-    const linkedBefore = Number(t.app.db.get(`SELECT COUNT(*) AS n FROM todoist_links WHERE status = 'active'`).n);
-    t.app.db.run(`DELETE FROM tasks WHERE title LIKE 'Massen %' OR (location_id = ? AND title NOT LIKE 'Massen %')`, me.locations[0].id);
+    const linkedBefore = Number((await t.app.db.get(`SELECT COUNT(*) AS n FROM todoist_links WHERE status = 'active'`)).n);
+    await t.app.db.run(`DELETE FROM tasks WHERE title LIKE 'Massen %' OR (location_id = ? AND title NOT LIKE 'Massen %')`, me.locations[0].id);
     const v = await sync();
     expect(v.log[0].message).toContain('Sicherheitsstopp');
     expect([...fake.items.values()].filter((i) => i.content.startsWith('Massen') && !i.is_deleted).length).toBe(30);
@@ -357,7 +357,7 @@ describe('todoist sync – one project with a section per sub-account', () => {
       t2.api.setLocation(prev);
     }
   };
-  const tasksOf = (loc: string) => inLoc(loc, async () => (await t2.api.get('/api/tasks?status=all')).data as any[]);
+  const tasksOf = async (loc: string) => (await inLoc(loc, async () => (await t2.api.get('/api/tasks?status=all')).data as any[]));
 
   beforeAll(async () => {
     t2 = await startTestApp();
@@ -386,8 +386,8 @@ describe('todoist sync – one project with a section per sub-account', () => {
   it('creates one project with a section per sub-account and sends tasks into the sections', async () => {
     await t2.api.put(`/api/agency/todoist/mapping/${locC}`, { mode: 'off' });
     await t2.api.post('/api/tasks', { title: 'Website-Relaunch' });
-    await inLoc(locB, () => t2.api.post('/api/tasks', { title: 'Steuer abgeben' }));
-    await inLoc(locC, () => t2.api.post('/api/tasks', { title: 'Intern bleibt hier' }));
+    await inLoc(locB, async () => (await t2.api.post('/api/tasks', { title: 'Steuer abgeben' })));
+    await inLoc(locC, async () => (await t2.api.post('/api/tasks', { title: 'Intern bleibt hier' })));
     const v = await sync2();
     expect([...fake2.projects.values()].map((p) => p.name)).toEqual(['HyperLevel']);
     const home = fake2.projectByName('HyperLevel');
@@ -408,7 +408,7 @@ describe('todoist sync – one project with a section per sub-account', () => {
     expect(fake2.sections.size).toBe(2);
 
     // renaming a sub-account renames its section
-    await inLoc(locB, () => t2.api.patch('/api/location', { name: 'Privat & Familie' }));
+    await inLoc(locB, async () => (await t2.api.patch('/api/location', { name: 'Privat & Familie' })));
     await sync2();
     expect(fake2.sections.get(secB.id).name).toBe('Privat & Familie');
     expect(fake2.sections.size).toBe(2);
@@ -473,7 +473,7 @@ describe('todoist sync – one project with a section per sub-account', () => {
   it('stops at a Todoist plan limit with a clear message instead of retrying', async () => {
     // a new sub-account needs a section, but the project already has the maximum
     const locD = (await t2.api.post('/api/locations', { name: 'Neukunde' })).data.id;
-    await inLoc(locD, () => t2.api.post('/api/tasks', { title: 'Erstgespräch' }));
+    await inLoc(locD, async () => (await t2.api.post('/api/tasks', { title: 'Erstgespräch' })));
     fake2.maxSections = [...fake2.sections.values()].filter((x) => !x.is_deleted).length;
     const v = await sync2();
     expect(v.state.limit_error).toContain('Todoist-Limit erreicht');
@@ -481,14 +481,14 @@ describe('todoist sync – one project with a section per sub-account', () => {
     expect(v.state.limit_error).toContain('Ein Projekt mit Abschnitten');
     expect(v.state.last_error).toBe('');
     expect(fake2.byContent('Erstgespräch')).toBeUndefined();
-    const logged = () => t2.app.db.all(`SELECT * FROM todoist_log WHERE message LIKE 'Todoist-Limit%'`).length;
-    expect(logged()).toBe(1);
+    const logged = async () => (await t2.app.db.all(`SELECT * FROM todoist_log WHERE message LIKE 'Todoist-Limit%'`)).length;
+    expect((await logged())).toBe(1);
 
     // background runs do not hammer Todoist with the same request
     const before = fake2.commands().filter((c: any) => c.type === 'section_add').length;
     await t2.app.tick();
     expect(fake2.commands().filter((c: any) => c.type === 'section_add').length).toBe(before);
-    expect(logged()).toBe(1);
+    expect((await logged())).toBe(1);
 
     // one project per sub-account on a free plan: the project limit is reported the same way
     fake2.maxProjects = fake2.projects.size + 1;

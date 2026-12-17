@@ -32,8 +32,8 @@ let loc = '';
 let contactId = '';
 const providers = async () => (await t.api.get('/api/settings/channels/sms')).data;
 const send = async (body = 'Ihr Termin morgen um 10 Uhr') => (await t.api.post('/api/messages', { contact_id: contactId, channel: 'sms', body })).data;
-const providerId = (id: string) => t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', id).provider_id;
-const status = (id: string) => t.app.db.get('SELECT status FROM messages WHERE id = ?', id).status;
+const providerId = async (id: string) => (await t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', id)).provider_id;
+const status = async (id: string) => (await t.app.db.get('SELECT status FROM messages WHERE id = ?', id)).status;
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -42,7 +42,7 @@ beforeAll(async () => {
   loc = t.api.location;
   contactId = (await t.api.post('/api/contacts', { first_name: 'Sam', phone: '+491701234567' })).data.id;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('SMS providers: signatures and parsing', () => {
   const now = Math.floor(Date.now() / 1000);
@@ -91,13 +91,13 @@ describe('SMS providers: per sub-account sending and webhooks', () => {
       const ts = String(Math.floor(Date.now() / 1000));
       return t.api.raw(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-timestamp': ts, 'x-nonce': 'abc', 'x-signature': signSeven({ timestamp: ts, nonce: 'abc', method: 'POST', url, body: raw }, secret) }, body: raw });
     };
-    expect((await signed({ webhook_event: 'dlr', data: { msg_id: providerId(m.id), status: 'DELIVERED' } }, 'wrong')).status).toBe(401);
-    expect((await signed({ webhook_event: 'dlr', data: { msg_id: providerId(m.id), status: 'DELIVERED' } })).status).toBe(200);
-    expect(status(m.id)).toBe('delivered');
+    expect((await signed({ webhook_event: 'dlr', data: { msg_id: (await providerId(m.id)), status: 'DELIVERED' } }, 'wrong')).status).toBe(401);
+    expect((await signed({ webhook_event: 'dlr', data: { msg_id: (await providerId(m.id)), status: 'DELIVERED' } })).status).toBe(200);
+    expect((await status(m.id))).toBe('delivered');
     const inbound = await signed({ webhook_event: 'sms_mo', data: { id: 'mo1', sender: '491701234567', system: '4930123', text: 'STOP' } });
     expect(await inbound.json()).toMatchObject({ inbound: 1 });
-    expect(t.app.db.get('SELECT dnd FROM contacts WHERE id = ?', contactId).dnd).toBe(1);
-    t.app.db.run('UPDATE contacts SET dnd = 0 WHERE id = ?', contactId);
+    expect((await t.app.db.get('SELECT dnd FROM contacts WHERE id = ?', contactId)).dnd).toBe(1);
+    await t.app.db.run('UPDATE contacts SET dnd = 0 WHERE id = ?', contactId);
     // provider errors are reported on the message
     const other = (await t.api.post('/api/contacts', { first_name: 'Falsch', phone: '+4915000000000' })).data.id;
     const bad = (await t.api.post('/api/messages', { contact_id: other, channel: 'sms', body: 'x' })).data;
@@ -109,11 +109,11 @@ describe('SMS providers: per sub-account sending and webhooks', () => {
     const m = await send();
     expect(calls.at(-1)).toMatchObject({ url: 'https://api.bird.com/workspaces/11111111-2222-3333-4444-555555555555/channels/66666666-7777-8888-9999-000000000000/messages', headers: { authorization: 'AccessKey bird-access-key-0123456789' }, body: { receiver: { contacts: [{ identifierValue: '+491701234567' }] } } });
     const url = (await providers()).providers.bird.webhook_url as string;
-    const raw = JSON.stringify({ service: 'channels', event: 'sms.outbound', payload: { id: providerId(m.id), status: 'delivered' } });
+    const raw = JSON.stringify({ service: 'channels', event: 'sms.outbound', payload: { id: (await providerId(m.id)), status: 'delivered' } });
     const ts = String(Math.floor(Date.now() / 1000));
     const r = await t.api.raw(new URL(url).pathname, { method: 'POST', headers: { 'content-type': 'application/json', 'messagebird-request-timestamp': ts, 'messagebird-signature': signBird(ts, url, raw, 'bird-signing') }, body: raw });
     expect(r.status).toBe(200);
-    expect(status(m.id)).toBe('delivered');
+    expect((await status(m.id))).toBe('delivered');
   });
 
   it('Vonage: Messages API send, JWT-signed status and inbound', async () => {
@@ -125,11 +125,11 @@ describe('SMS providers: per sub-account sending and webhooks', () => {
       const raw = JSON.stringify(payload);
       return t.api.raw(path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${signVonageJwt(raw, secret)}` }, body: raw });
     };
-    expect((await post({ message_uuid: providerId(m.id), status: 'delivered' }, 'wrongwrongwrongwrong')).status).toBe(401);
-    await post({ message_uuid: providerId(m.id), status: 'delivered', channel: 'sms' });
-    expect(status(m.id)).toBe('delivered');
+    expect((await post({ message_uuid: (await providerId(m.id)), status: 'delivered' }, 'wrongwrongwrongwrong')).status).toBe(401);
+    await post({ message_uuid: (await providerId(m.id)), status: 'delivered', channel: 'sms' });
+    expect((await status(m.id))).toBe('delivered');
     await post({ message_uuid: 'in-1', from: '491709998887', to: '4930123456', text: 'Neue Anfrage', channel: 'sms', message_type: 'text' });
-    expect(t.app.db.get(`SELECT * FROM contacts WHERE phone = '+491709998887'`)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT * FROM contacts WHERE phone = '+491709998887'`))).toBeTruthy();
   });
 
   it('Plivo: send with status URL, always-signed callbacks (XML answer for inbound)', async () => {
@@ -139,12 +139,12 @@ describe('SMS providers: per sub-account sending and webhooks', () => {
     expect(calls.at(-1)!.body).toMatchObject({ src: '4930123456', dst: '491701234567', url, method: 'POST' });
     const form = (fields: Record<string, string>, token = 'plivoAuthToken0123456789') =>
       t.api.raw(new URL(url).pathname, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-plivo-signature-v2-nonce': 'n42', 'x-plivo-signature-v2': signPlivo(url, 'n42', token) }, body: new URLSearchParams(fields).toString() });
-    expect((await form({ MessageUUID: providerId(m.id), Status: 'delivered' }, 'wrongtoken000000000000')).status).toBe(401);
-    await form({ MessageUUID: providerId(m.id), Status: 'failed', ErrorCode: '200' });
-    expect(t.app.db.get('SELECT status, error FROM messages WHERE id = ?', m.id)).toEqual({ status: 'failed', error: 'Fehlercode 200' });
+    expect((await form({ MessageUUID: (await providerId(m.id)), Status: 'delivered' }, 'wrongtoken000000000000')).status).toBe(401);
+    await form({ MessageUUID: (await providerId(m.id)), Status: 'failed', ErrorCode: '200' });
+    expect((await t.app.db.get('SELECT status, error FROM messages WHERE id = ?', m.id))).toEqual({ status: 'failed', error: 'Fehlercode 200' });
     const r = await form({ MessageUUID: 'in-plivo-1', From: '491707776665', To: '4930123456', Text: 'Rückruf bitte', Type: 'sms' });
     expect(r.headers.get('content-type')).toContain('xml');
-    expect(t.app.db.get(`SELECT * FROM contacts WHERE phone = '+491707776665'`)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT * FROM contacts WHERE phone = '+491707776665'`))).toBeTruthy();
     const cat = await t.api.get('/api/integrations/catalog');
     expect(cat.data.items.find((x: any) => x.key === 'sms_providers')).toMatchObject({ status: 'ok', detail: 'Plivo' });
   });

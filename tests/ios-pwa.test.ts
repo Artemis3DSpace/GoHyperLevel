@@ -138,7 +138,7 @@ describe('routes', () => {
     mkdirSync(t.app.config.webDir, { recursive: true });
     copyFileSync(join(__dirname, '../web/public/icon-1024.png'), join(t.app.config.webDir, 'icon-1024.png'));
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
   const png = async (path: string, init?: RequestInit) => {
     const r = await t.api.raw(path, init);
     return { r, buf: Buffer.from(await r.arrayBuffer()) };
@@ -217,15 +217,15 @@ describe('routes', () => {
     for (const body of ['Hallo', 'Noch da?']) await t.api.raw(u.pathname + u.search, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `From=%2B4915112399&Body=${encodeURIComponent(body)}` });
     expect((await t.api.get('/api/app-badge')).data).toEqual({ unread: 2, total: 2, here: 2 });
     const me = (await t.api.get('/api/me')).data.user;
-    expect(t.app.services.pushBadge(me.id)).toBe(2);
-    expect(t.app.services.pushBadge('nobody')).toBe(0);
+    expect((await t.app.services.pushBadge(me.id))).toBe(2);
+    expect((await t.app.services.pushBadge('nobody'))).toBe(0);
     // a second sub-account: the icon counts both, the bar the one on screen
     const second = (await t.api.post('/api/locations', { name: 'Zweite Firma' })).data;
-    t.app.db.insert('contacts', { id: 'c-second', location_id: second.id, first_name: 'Zoe', last_name: 'Zwei', email: 'zoe@x.de', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
-    t.app.db.insert('conversations', { id: 'conv-second', location_id: second.id, contact_id: 'c-second', unread: 3, last_message: 'Hi', last_message_at: new Date().toISOString(), created_at: new Date().toISOString() });
+    await t.app.db.insert('contacts', { id: 'c-second', location_id: second.id, first_name: 'Zoe', last_name: 'Zwei', email: 'zoe@x.de', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    await t.app.db.insert('conversations', { id: 'conv-second', location_id: second.id, contact_id: 'c-second', unread: 3, last_message: 'Hi', last_message_at: new Date().toISOString(), created_at: new Date().toISOString() });
     expect((await t.api.get('/api/app-badge')).data).toEqual({ unread: 5, total: 5, here: 2 });
     expect((await t.api.get('/api/app-badge', { 'x-location-id': second.id })).data).toEqual({ unread: 5, total: 5, here: 3 });
-    t.app.db.run('DELETE FROM conversations WHERE id = ?', 'conv-second');
+    await t.app.db.run('DELETE FROM conversations WHERE id = ?', 'conv-second');
     // reading the conversation clears it
     const conv = (await t.api.get('/api/conversations')).data.find((x: any) => x.contact_id === c.id);
     await t.api.get(`/api/conversations/${conv.id}/messages`);
@@ -237,9 +237,9 @@ describe('routes', () => {
     const member = await t.api.post('/api/users', { email: 'nur-kontakte@example.com', name: 'Nur Kontakte', password: 'geheim123', role: 'member', locations: [loc], permissions: ['contacts'] });
     expect([200, 201]).toContain(member.status);
     const id = member.data.id;
-    t.app.db.run('UPDATE conversations SET unread = 4');
-    expect(t.app.services.pushBadge(id)).toBe(0);
+    await t.app.db.run('UPDATE conversations SET unread = 4');
+    expect((await t.app.services.pushBadge(id))).toBe(0);
     const admin = (await t.api.get('/api/me')).data.user;
-    expect(t.app.services.pushBadge(admin.id)).toBe(4);
+    expect((await t.app.services.pushBadge(admin.id))).toBe(4);
   });
 });

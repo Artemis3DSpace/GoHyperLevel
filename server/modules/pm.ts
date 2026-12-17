@@ -118,10 +118,21 @@ export const pmModule: Module = {
     ['001-init', PM_INIT],
     ['002-time', PM_TIME],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
     const who = (ctx: Ctx): Actor => actorOf(ctx);
-    const task = (ctx: Ctx, id = ctx.params.id) => taskRow(app, ctx.locationId, id);
+    const task = async (ctx: Ctx, id = ctx.params.id) => (await taskRow(app, ctx.locationId, id));
+
+    // Data migration carried over from the old SQLite module migration: every sub-account gets its default project,
+    // old unassigned tasks are adopted with their status and assignees. Idempotent, so a second start changes nothing.
+    for (const loc of await db.all<{ id: string }>('SELECT id FROM locations')) {
+      await ensureDefaultProject(app, loc.id);
+      await db.run(
+        `INSERT OR IGNORE INTO pm_assignees (task_id, user_id, created_at)
+         SELECT id, assigned_to, created_at FROM tasks WHERE location_id = ? AND assigned_to IS NOT NULL`,
+        loc.id,
+      );
+    }
 
     // The plain task list and every other writer of `tasks` keep working; "Meine Aufgaben" links go to the planner.
     app.services.pm = { getTask: (loc: string, id: string) => getTask(app, loc, id) };
@@ -129,15 +140,15 @@ export const pmModule: Module = {
     // The contact's tasks (and their subtasks) go with it – the files attached to them are deleted with it (erase or plain delete).
     app.services.contactFiles = [
       ...(app.services.contactFiles ?? []),
-      (_a: unknown, loc: string, cid: string) =>
-        db
+      async (_a: unknown, loc: string, cid: string) =>
+        (await db
           .all<{ file: string }>(
             `WITH RECURSIVE sub(id) AS (SELECT id FROM tasks WHERE location_id = ? AND contact_id = ? UNION SELECT t.id FROM tasks t JOIN sub ON t.parent_id = sub.id)
              SELECT file FROM pm_attachments WHERE location_id = ? AND COALESCE(file, '') != '' AND task_id IN (SELECT id FROM sub)`,
             loc,
             cid,
             loc,
-          )
+          ))
           .map((a) => storedPath(app, a.file)),
     ];
 
@@ -150,12 +161,12 @@ export const pmModule: Module = {
         plural: 'Aufgaben',
         icon: 'tasks',
         table: 'tasks',
-        get: (loc: string, rid: string) => {
-          const t = db.get('SELECT id, title, due_at, done FROM tasks WHERE id = ? AND location_id = ?', rid, loc);
+        get: async (loc: string, rid: string) => {
+          const t = (await db.get('SELECT id, title, due_at, done FROM tasks WHERE id = ? AND location_id = ?', rid, loc));
           return t ? { id: t.id, name: t.title, sub: t.done ? 'erledigt' : t.due_at ? `due ${t.due_at.slice(0, 10)}` : 'offen', link: `pm/task/${t.id}` } : undefined;
         },
-        search: (loc: string, q: string, limit: number) =>
-          db.all('SELECT id, title, done FROM tasks WHERE location_id = ? AND title LIKE ? ORDER BY done, created_at DESC LIMIT ?', loc, `%${q}%`, limit).map((t) => ({ id: t.id, name: t.title, sub: t.done ? 'erledigt' : 'offen' })),
+        search: async (loc: string, q: string, limit: number) =>
+          (await db.all('SELECT id, title, done FROM tasks WHERE location_id = ? AND title LIKE ? ORDER BY done, created_at DESC LIMIT ?', loc, `%${q}%`, limit)).map((t) => ({ id: t.id, name: t.title, sub: t.done ? 'erledigt' : 'offen' })),
       });
       assoc.registerType({
         type: 'pm_project',
@@ -163,19 +174,19 @@ export const pmModule: Module = {
         plural: 'Projects (Planning)',
         icon: 'kanban',
         table: 'pm_projects',
-        get: (loc: string, rid: string) => {
-          const p = db.get('SELECT id, name, status FROM pm_projects WHERE id = ? AND location_id = ?', rid, loc);
+        get: async (loc: string, rid: string) => {
+          const p = (await db.get('SELECT id, name, status FROM pm_projects WHERE id = ? AND location_id = ?', rid, loc));
           return p ? { id: p.id, name: p.name, sub: p.status, link: `pm/${p.id}` } : undefined;
         },
-        search: (loc: string, q: string, limit: number) => db.all('SELECT id, name, status FROM pm_projects WHERE location_id = ? AND name LIKE ? ORDER BY name LIMIT ?', loc, `%${q}%`, limit).map((p) => ({ id: p.id, name: p.name, sub: p.status })),
+        search: async (loc: string, q: string, limit: number) => (await db.all('SELECT id, name, status FROM pm_projects WHERE location_id = ? AND name LIKE ? ORDER BY name LIMIT ?', loc, `%${q}%`, limit)).map((p) => ({ id: p.id, name: p.name, sub: p.status })),
       });
     }
 
     // --- meta ---------------------------------------------------------------------------------------
-    router.get('/api/pm/meta', 'location', (ctx) => {
-      ensureDefaultProject(app, ctx.locationId);
+    router.get('/api/pm/meta', 'location', async (ctx) => {
+      await ensureDefaultProject(app, ctx.locationId);
       return {
-        team: team(app, ctx.locationId),
+        team: (await team(app, ctx.locationId)),
         priorities: PRIORITY_LABELS.map((label, value) => ({ value, label })),
         categories: CATEGORY_LABELS,
         dependency_types: DEP_TYPES.map((t) => ({ type: t, label: DEP_LABELS[t] })),
@@ -183,8 +194,8 @@ export const pmModule: Module = {
         views: VIEW_KINDS,
         max_depth: MAX_DEPTH,
         me: viewerOf(ctx),
-        settings: getSettings(app, ctx.locationId),
-        timezone: tzOf(app, ctx.locationId),
+        settings: (await getSettings(app, ctx.locationId)),
+        timezone: (await tzOf(app, ctx.locationId)),
         max_file_bytes: MAX_FILE_BYTES,
         automation: { triggers: AUTOMATION_TRIGGERS, actions: AUTOMATION_ACTIONS },
       };
@@ -201,13 +212,13 @@ export const pmModule: Module = {
     });
 
     // --- projects -----------------------------------------------------------------------------------
-    router.get('/api/pm/projects', 'location', (ctx) =>
-      cached(app, ctx, 8_000, () => listProjects(app, ctx.locationId, { status: ctx.query.get('status') ?? undefined, contact_id: ctx.query.get('contact_id') ?? undefined, company_id: ctx.query.get('company_id') ?? undefined, q: ctx.query.get('q') ?? undefined })),
+    router.get('/api/pm/projects', 'location', async (ctx) =>
+      (await cached(app, ctx, 8_000, () => listProjects(app, ctx.locationId, { status: ctx.query.get('status') ?? undefined, contact_id: ctx.query.get('contact_id') ?? undefined, company_id: ctx.query.get('company_id') ?? undefined, q: ctx.query.get('q') ?? undefined }))),
     );
     router.post('/api/pm/projects', 'location', (ctx) => createProject(app, ctx.locationId, ctx.body ?? {}, who(ctx)));
-    router.get('/api/pm/projects/:id', 'location', (ctx) => {
-      const p = getProjectOut(app, ctx.locationId, ctx.params.id);
-      return { ...p, statuses: statusesOf(app, p.id), sections: sectionsOf(app, p.id), fields: fieldsFor(app, ctx.locationId, p.id) };
+    router.get('/api/pm/projects/:id', 'location', async (ctx) => {
+      const p = (await getProjectOut(app, ctx.locationId, ctx.params.id));
+      return { ...p, statuses: (await statusesOf(app, p.id)), sections: (await sectionsOf(app, p.id)), fields: (await fieldsFor(app, ctx.locationId, p.id)) };
     });
     router.patch('/api/pm/projects/:id', 'location', (ctx) => updateProject(app, ctx.locationId, ctx.params.id, ctx.body ?? {}));
     router.delete('/api/pm/projects/:id', 'location', (ctx) => deleteProject(app, ctx.locationId, ctx.params.id, ctx.query.get('tasks') === 'delete' ? 'delete' : 'move', who(ctx)));
@@ -215,24 +226,24 @@ export const pmModule: Module = {
     router.post('/api/pm/projects/:id/save-template', 'location', (ctx) => saveProjectTemplate(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx)));
 
     // --- templates (built-in + saved) ---------------------------------------------------------------
-    router.get('/api/pm/templates', 'location', (ctx) => ({
+    router.get('/api/pm/templates', 'location', async (ctx) => ({
       projects: [
         ...BUILTIN_TEMPLATES.map((t) => ({ id: t.key, name: t.name, description: t.description, builtin: true, tasks: t.data.tasks.length, sections: t.data.sections?.length ?? 0 })),
-        ...db.all<any>(`SELECT id, name, description, data, created_at FROM pm_templates WHERE location_id = ? AND kind = 'project' ORDER BY name COLLATE NOCASE`, ctx.locationId).map((t) => ({ id: t.id, name: t.name, description: t.description, builtin: false, tasks: json<any>(t.data, {}).tasks?.length ?? 0, sections: json<any>(t.data, {}).sections?.length ?? 0, created_at: t.created_at })),
+        ...(await db.all<any>(`SELECT id, name, description, data, created_at FROM pm_templates WHERE location_id = ? AND kind = 'project' ORDER BY LOWER(name)`, ctx.locationId)).map((t) => ({ id: t.id, name: t.name, description: t.description, builtin: false, tasks: json<any>(t.data, {}).tasks?.length ?? 0, sections: json<any>(t.data, {}).sections?.length ?? 0, created_at: t.created_at })),
       ],
-      tasks: listTaskTemplates(app, ctx.locationId),
+      tasks: (await listTaskTemplates(app, ctx.locationId)),
     }));
     router.post('/api/pm/templates', 'location', (ctx) => saveTaskTemplate(app, ctx.locationId, ctx.body ?? {}, who(ctx)));
     router.delete('/api/pm/templates/:id', 'location', (ctx) => deleteTemplate(app, ctx.locationId, ctx.params.id));
 
     // --- statuses, sections, fields -------------------------------------------------------------------
-    router.get('/api/pm/projects/:id/statuses', 'location', (ctx) => statusesOf(app, getProject(app, ctx.locationId, ctx.params.id).id));
+    router.get('/api/pm/projects/:id/statuses', 'location', async (ctx) => statusesOf(app, (await getProject(app, ctx.locationId, ctx.params.id)).id));
     router.post('/api/pm/projects/:id/statuses', 'location', (ctx) => addStatus(app, ctx.locationId, ctx.params.id, ctx.body ?? {}));
     router.put('/api/pm/projects/:id/statuses/order', 'location', (ctx) => reorderStatuses(app, ctx.locationId, ctx.params.id, ctx.body?.ids));
     router.patch('/api/pm/statuses/:id', 'location', (ctx) => updateStatus(app, ctx.locationId, ctx.params.id, ctx.body ?? {}));
     router.delete('/api/pm/statuses/:id', 'location', (ctx) => deleteStatus(app, ctx.locationId, ctx.params.id, ctx.query.get('move_to') ?? undefined));
-    router.get('/api/pm/projects/:id/sections', 'location', (ctx) => sectionsOf(app, getProject(app, ctx.locationId, ctx.params.id).id));
-    router.post('/api/pm/projects/:id/sections', 'location', (ctx) => addSection(app, ctx.locationId, ctx.params.id, ctx.body ?? {}));
+    router.get('/api/pm/projects/:id/sections', 'location', async (ctx) => sectionsOf(app, (await getProject(app, ctx.locationId, ctx.params.id)).id));
+    router.post('/api/pm/projects/:id/sections', 'location', async (ctx) => (await addSection(app, ctx.locationId, ctx.params.id, ctx.body ?? {})));
     router.put('/api/pm/projects/:id/sections/order', 'location', (ctx) => reorderSections(app, ctx.locationId, ctx.params.id, ctx.body?.ids));
     router.patch('/api/pm/sections/:id', 'location', (ctx) => updateSection(app, ctx.locationId, ctx.params.id, ctx.body ?? {}));
     router.delete('/api/pm/sections/:id', 'location', (ctx) => deleteSection(app, ctx.locationId, ctx.params.id));
@@ -242,53 +253,53 @@ export const pmModule: Module = {
     router.delete('/api/pm/custom-fields/:id', 'location', (ctx) => deleteField(app, ctx.locationId, ctx.params.id));
 
     // --- tasks ----------------------------------------------------------------------------------------
-    router.get('/api/pm/tasks', 'location', (ctx) => {
-      ensureDefaultProject(app, ctx.locationId);
+    router.get('/api/pm/tasks', 'location', async (ctx) => {
+      await ensureDefaultProject(app, ctx.locationId);
       const viewer = viewerOf(ctx);
-      return cached(app, ctx, 8_000, () => listTasks(app, ctx.locationId, { ...taskFilter(ctx.query), who: ctx }, viewer.id));
+      return (await cached(app, ctx, 8_000, async () => (await listTasks(app, ctx.locationId, { ...taskFilter(ctx.query), who: ctx }, viewer.id))));
     });
-    router.post('/api/pm/tasks', 'location', (ctx) => createTask(app, ctx.locationId, ctx.body ?? {}, who(ctx)));
+    router.post('/api/pm/tasks', 'location', async (ctx) => (await createTask(app, ctx.locationId, ctx.body ?? {}, who(ctx))));
     router.post('/api/pm/tasks/bulk', 'location', (ctx) => bulkTasks(app, ctx.locationId, ctx.body ?? {}, who(ctx)));
-    router.get('/api/pm/tasks/:id', 'location', (ctx) => {
-      const t = getTask(app, ctx.locationId, ctx.params.id);
-      const kids = db.all<TaskRow>('SELECT * FROM tasks WHERE parent_id = ? AND location_id = ? ORDER BY position, created_at', t.id, ctx.locationId);
-      const tree = treeAround(app, ctx.locationId, [t.id]);
+    router.get('/api/pm/tasks/:id', 'location', async (ctx) => {
+      const t = (await getTask(app, ctx.locationId, ctx.params.id));
+      const kids = (await db.all<TaskRow>('SELECT * FROM tasks WHERE parent_id = ? AND location_id = ? ORDER BY position, created_at', t.id, ctx.locationId));
+      const tree = (await treeAround(app, ctx.locationId, [t.id]));
       const trail: { id: string; title: string }[] = [];
       for (let p = tree.get(t.id); p && trail.length < 8; p = tree.get(p)) {
-        const r = db.get<{ title: string }>('SELECT title FROM tasks WHERE id = ?', p);
+        const r = (await db.get<{ title: string }>('SELECT title FROM tasks WHERE id = ?', p));
         trail.unshift({ id: p, title: r?.title ?? '' });
       }
-      const project = getProjectOut(app, ctx.locationId, t.project_id!);
+      const project = (await getProjectOut(app, ctx.locationId, t.project_id!));
       return {
         task: t,
-        subtasks: decorate(app, ctx.locationId, kids),
+        subtasks: (await decorate(app, ctx.locationId, kids)),
         trail,
-        comments: listComments(app, ctx.locationId, t.id),
-        attachments: listAttachments(app, ctx.locationId, t.id),
-        dependencies: dependencyList(ctx.locationId, t.id),
-        activity: db.all<any>('SELECT id, user_id, user_name, kind, data, created_at FROM pm_activity WHERE task_id = ? ORDER BY id DESC LIMIT 100', t.id).map((a) => ({ ...a, data: json(a.data, {}) })),
+        comments: (await listComments(app, ctx.locationId, t.id)),
+        attachments: (await listAttachments(app, ctx.locationId, t.id)),
+        dependencies: (await dependencyList(ctx.locationId, t.id)),
+        activity: (await db.all<any>('SELECT id, user_id, user_name, kind, data, created_at FROM pm_activity WHERE task_id = ? ORDER BY id DESC LIMIT 100', t.id)).map((a) => ({ ...a, data: json(a.data, {}) })),
         project: { id: project.id, name: project.name, color: project.color, skip_weekends: project.skip_weekends, billable: project.billable },
-        statuses: statusesOf(app, t.project_id!),
-        sections: sectionsOf(app, t.project_id!),
-        fields: fieldsFor(app, ctx.locationId, t.project_id),
+        statuses: (await statusesOf(app, t.project_id!)),
+        sections: (await sectionsOf(app, t.project_id!)),
+        fields: (await fieldsFor(app, ctx.locationId, t.project_id)),
       };
     });
     router.patch('/api/pm/tasks/:id', 'location', (ctx) => updateTask(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx)));
     router.delete('/api/pm/tasks/:id', 'location', (ctx) => deleteTask(app, ctx.locationId, ctx.params.id, who(ctx)));
     router.patch('/api/pm/tasks/:id/dates', 'location', (ctx) => moveTaskDates(app, ctx.locationId, ctx.params.id, { start: ctx.body?.start, due: ctx.body?.due, cascade: ctx.body?.cascade !== false }, who(ctx)));
     /** Drag and drop: new status / section and place between two tasks. */
-    router.post('/api/pm/tasks/:id/move', 'location', (ctx) => {
+    router.post('/api/pm/tasks/:id/move', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const patch: Record<string, any> = {};
       for (const k of ['status_id', 'status', 'category', 'section_id', 'project_id'] as const) if (b[k] !== undefined) patch[k] = b[k];
-      const pos = positionBetween(app, ctx.locationId, b.before_id, b.after_id);
+      const pos = await positionBetween(app, ctx.locationId, b.before_id, b.after_id);
       if (pos !== undefined) patch.position = pos;
       return updateTask(app, ctx.locationId, ctx.params.id, patch, who(ctx));
     });
-    router.post('/api/pm/tasks/:id/duplicate', 'location', (ctx) => {
-      const src = task(ctx);
-      const copy = (s: TaskRow, parent: string | null, top: boolean): string => {
-        const made = createTask(
+    router.post('/api/pm/tasks/:id/duplicate', 'location', async (ctx) => {
+      const src = (await task(ctx));
+      const copy = async (s: TaskRow, parent: string | null, top: boolean): Promise<string> => {
+        const made = (await createTask(
           app,
           ctx.locationId,
           {
@@ -307,41 +318,41 @@ export const pmModule: Module = {
             milestone: !!s.milestone,
             start_at: s.start_at,
             due_at: s.due_at,
-            assignees: db.all<{ user_id: string }>('SELECT user_id FROM pm_assignees WHERE task_id = ?', s.id).map((r) => r.user_id),
+            assignees: (await db.all<{ user_id: string }>('SELECT user_id FROM pm_assignees WHERE task_id = ?', s.id)).map((r) => r.user_id),
           },
           who(ctx),
           { quiet: !top },
-        );
-        if (ctx.body?.with_subtasks !== false) for (const k of db.all<TaskRow>('SELECT * FROM tasks WHERE parent_id = ? ORDER BY position', s.id)) copy(k, made.id, false);
+        ));
+        if (ctx.body?.with_subtasks !== false) for (const k of (await db.all<TaskRow>('SELECT * FROM tasks WHERE parent_id = ? ORDER BY position', s.id))) await copy(k, made.id, false);
         return made.id;
       };
-      return getTask(app, ctx.locationId, copy(src, null, true));
+      return getTask(app, ctx.locationId, (await copy(src, null, true)));
     });
-    router.post('/api/pm/tasks/:id/watch', 'location', (ctx) => {
-      const t = task(ctx);
+    router.post('/api/pm/tasks/:id/watch', 'location', async (ctx) => {
+      const t = (await task(ctx));
       const uid = ctx.body?.user_id ? String(ctx.body.user_id) : who(ctx).id;
       if (!uid) throw bad('Nutzer angeben');
-      if (!team(app, ctx.locationId).some((p) => p.id === uid)) throw bad('Nutzer nicht gefunden');
-      db.run('INSERT OR IGNORE INTO pm_watchers (task_id, user_id, created_at) VALUES (?, ?, ?)', t.id, uid, now());
+      if (!(await team(app, ctx.locationId)).some((p) => p.id === uid)) throw bad('Nutzer nicht gefunden');
+      await db.run('INSERT OR IGNORE INTO pm_watchers (task_id, user_id, created_at) VALUES (?, ?, ?)', t.id, uid, now());
       return getTask(app, ctx.locationId, t.id);
     });
-    router.delete('/api/pm/tasks/:id/watch', 'location', (ctx) => {
-      const t = task(ctx);
+    router.delete('/api/pm/tasks/:id/watch', 'location', async (ctx) => {
+      const t = (await task(ctx));
       const uid = ctx.query.get('user_id') ?? who(ctx).id;
-      if (uid) db.run('DELETE FROM pm_watchers WHERE task_id = ? AND user_id = ?', t.id, uid);
+      if (uid) await db.run('DELETE FROM pm_watchers WHERE task_id = ? AND user_id = ?', t.id, uid);
       return getTask(app, ctx.locationId, t.id);
     });
 
     // --- comments, attachments, dependencies, activity ----------------------------------------------
-    router.get('/api/pm/tasks/:id/comments', 'location', (ctx) => listComments(app, ctx.locationId, ctx.params.id));
-    router.post('/api/pm/tasks/:id/comments', 'location', (ctx) => addComment(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx)));
+    router.get('/api/pm/tasks/:id/comments', 'location', async (ctx) => (await listComments(app, ctx.locationId, ctx.params.id)));
+    router.post('/api/pm/tasks/:id/comments', 'location', async (ctx) => (await addComment(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx))));
     router.patch('/api/pm/comments/:id', 'location', (ctx) => editComment(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx), viewerOf(ctx).manager));
     router.delete('/api/pm/comments/:id', 'location', (ctx) => deleteComment(app, ctx.locationId, ctx.params.id, who(ctx), viewerOf(ctx).manager));
     router.get('/api/pm/tasks/:id/attachments', 'location', (ctx) => listAttachments(app, ctx.locationId, ctx.params.id));
     router.post('/api/pm/tasks/:id/attachments', 'location', (ctx) => addLink(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx)));
     router.post('/api/pm/tasks/:id/attachments/file', 'location', (ctx) => addFile(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx)));
-    router.get('/api/pm/attachments/:id/file', 'location', (ctx): RawResult => {
-      const f = attachmentFile(app, ctx.locationId, ctx.params.id);
+    router.get('/api/pm/attachments/:id/file', 'location', async (ctx): Promise<RawResult> => {
+      const f = (await attachmentFile(app, ctx.locationId, ctx.params.id));
       const image = /^image\/(png|jpeg|gif|webp)$/.test(f.mime);
       return {
         __raw: true,
@@ -357,73 +368,73 @@ export const pmModule: Module = {
     });
     router.delete('/api/pm/attachments/:id', 'location', (ctx) => deleteAttachment(app, ctx.locationId, ctx.params.id));
 
-    const dependencyList = (loc: string, taskId: string) => {
-      const rows = db.all<any>(
+    const dependencyList = async (loc: string, taskId: string) => {
+      const rows = (await db.all<any>(
         `SELECT d.id, d.type, d.lag, d.task_id, d.depends_on, p.title AS on_title, p.done AS on_done, p.start_at AS on_start, p.due_at AS on_due, s.title AS task_title, s.done AS task_done, s.start_at AS task_start, s.due_at AS task_due
          FROM pm_dependencies d JOIN tasks p ON p.id = d.depends_on JOIN tasks s ON s.id = d.task_id
          WHERE d.location_id = ? AND (d.task_id = ? OR d.depends_on = ?)`,
         loc,
         taskId,
         taskId,
-      );
+      ));
       return {
         blocked_by: rows.filter((r) => r.task_id === taskId).map((r) => ({ id: r.id, task_id: r.depends_on, title: r.on_title, done: !!r.on_done, type: r.type, lag: r.lag, start_at: r.on_start, due_at: r.on_due })),
         blocking: rows.filter((r) => r.depends_on === taskId).map((r) => ({ id: r.id, task_id: r.task_id, title: r.task_title, done: !!r.task_done, type: r.type, lag: r.lag, start_at: r.task_start, due_at: r.task_due })),
       };
     };
-    router.get('/api/pm/tasks/:id/dependencies', 'location', (ctx) => dependencyList(ctx.locationId, task(ctx).id));
-    router.post('/api/pm/tasks/:id/dependencies', 'location', (ctx) => {
-      addDependency(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx));
+    router.get('/api/pm/tasks/:id/dependencies', 'location', async (ctx) => dependencyList(ctx.locationId, (await task(ctx)).id));
+    router.post('/api/pm/tasks/:id/dependencies', 'location', async (ctx) => {
+      await addDependency(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx));
       return dependencyList(ctx.locationId, ctx.params.id);
     });
     router.patch('/api/pm/dependencies/:id', 'location', (ctx) => updateDependency(app, ctx.locationId, ctx.params.id, ctx.body ?? {}));
-    router.delete('/api/pm/dependencies/:id', 'location', (ctx) => {
-      if (!db.run('DELETE FROM pm_dependencies WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound('Abhängigkeit nicht gefunden');
+    router.delete('/api/pm/dependencies/:id', 'location', async (ctx) => {
+      if (!(await db.run('DELETE FROM pm_dependencies WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Abhängigkeit nicht gefunden');
       return { ok: true };
     });
-    router.get('/api/pm/tasks/:id/activity', 'location', (ctx) => {
-      task(ctx);
-      return db.all<any>('SELECT id, user_id, user_name, kind, data, created_at FROM pm_activity WHERE task_id = ? ORDER BY id DESC LIMIT ?', ctx.params.id, clampLimit(ctx.query.get('limit'), 50, 300)).map((a) => ({ ...a, data: json(a.data, {}) }));
+    router.get('/api/pm/tasks/:id/activity', 'location', async (ctx) => {
+      await task(ctx);
+      return (await db.all<any>('SELECT id, user_id, user_name, kind, data, created_at FROM pm_activity WHERE task_id = ? ORDER BY id DESC LIMIT ?', ctx.params.id, clampLimit(ctx.query.get('limit'), 50, 300))).map((a) => ({ ...a, data: json(a.data, {}) }));
     });
 
     // --- views ----------------------------------------------------------------------------------------
-    router.get('/api/pm/projects/:id/gantt', 'location', (ctx) => cached(app, ctx, 8_000, () => ganttOf(app, ctx.locationId, ctx.params.id, ctx)));
+    router.get('/api/pm/projects/:id/gantt', 'location', async (ctx) => (await cached(app, ctx, 8_000, async () => (await ganttOf(app, ctx.locationId, ctx.params.id, ctx)))));
     router.post('/api/pm/projects/:id/baseline', 'location', (ctx) => setBaseline(app, ctx.locationId, ctx.params.id));
     router.delete('/api/pm/projects/:id/baseline', 'location', (ctx) => clearBaseline(app, ctx.locationId, ctx.params.id));
     router.post('/api/pm/projects/:id/auto-schedule', 'location', (ctx) => autoScheduleProject(app, ctx.locationId, ctx.params.id, who(ctx), ctx.body?.dry_run === true));
-    router.get('/api/pm/workload', 'location', (ctx) => cached(app, ctx, 8_000, () => workloadOf(app, ctx.locationId, { from: ctx.query.get('from') ?? undefined, to: ctx.query.get('to') ?? undefined, project_id: ctx.query.get('project_id') ?? undefined, who: ctx })));
-    router.get('/api/pm/my-tasks', 'location', (ctx) => {
+    router.get('/api/pm/workload', 'location', async (ctx) => (await cached(app, ctx, 8_000, () => workloadOf(app, ctx.locationId, { from: ctx.query.get('from') ?? undefined, to: ctx.query.get('to') ?? undefined, project_id: ctx.query.get('project_id') ?? undefined, who: ctx }))));
+    router.get('/api/pm/my-tasks', 'location', async (ctx) => {
       // A key has no person of its own: `user_id` names whose tasks to show (the leadership may ask for anyone).
       const wanted = ctx.query.get('user_id');
       const viewer = viewerOf(ctx);
-      const me = wanted && (viewer.manager || wanted === viewer.id) && team(app, ctx.locationId).some((p) => p.id === wanted) ? wanted : who(ctx).id;
+      const me = wanted && (viewer.manager || wanted === viewer.id) && (await team(app, ctx.locationId)).some((p) => p.id === wanted) ? wanted : who(ctx).id;
       if (!me) throw bad('„Meine Aufgaben“ gibt es nur mit persönlicher Anmeldung (oder user_id angeben)');
-      ensureDefaultProject(app, ctx.locationId);
-      return myTasks(app, ctx.locationId, me, { include_watching: ctx.query.get('watching') === '1' });
+      await ensureDefaultProject(app, ctx.locationId);
+      return (await myTasks(app, ctx.locationId, me, { include_watching: ctx.query.get('watching') === '1' }));
     });
 
     // saved views: personal or shared with the team
     const viewOut = (v: any) => ({ ...v, shared: !!v.shared, config: json(v.config, {}) });
-    router.get('/api/pm/views', 'location', (ctx) => {
+    router.get('/api/pm/views', 'location', async (ctx) => {
       const me = who(ctx).id ?? '';
       const pid = ctx.query.get('project_id');
-      return db
-        .all<any>(`SELECT * FROM pm_views WHERE location_id = ? AND (shared = 1 OR user_id = ?) AND (project_id IS NULL OR project_id IS ?) ORDER BY position, name COLLATE NOCASE`, ctx.locationId, me, pid)
+      return (await db
+        .all<any>(`SELECT * FROM pm_views WHERE location_id = ? AND (shared = 1 OR user_id = ?) AND (project_id IS NULL OR project_id IS ?) ORDER BY position, LOWER(name)`, ctx.locationId, me, pid))
         .map(viewOut);
     });
-    router.post('/api/pm/views', 'location', (ctx) => {
+    router.post('/api/pm/views', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const kind = VIEW_KINDS.includes(b.kind) ? b.kind : 'list';
       const config = b.config && typeof b.config === 'object' && !Array.isArray(b.config) ? b.config : {};
       if (JSON.stringify(config).length > 8000) throw bad('Ansicht ist zu groß');
-      const projectId = b.project_id ? getProject(app, ctx.locationId, String(b.project_id)).id : null;
+      const projectId = b.project_id ? (await getProject(app, ctx.locationId, String(b.project_id))).id : null;
       const me = who(ctx).id;
       const row = { id: newId(), location_id: ctx.locationId, project_id: projectId, user_id: me, name: str(b.name, 'Name', { required: true, max: 80 }), kind, config, shared: b.shared && viewerOf(ctx).manager ? 1 : 0, position: 0, created_at: now(), updated_at: now() };
-      db.insert('pm_views', row);
+      await db.insert('pm_views', row);
       return viewOut({ ...row, config: JSON.stringify(config) });
     });
-    router.patch('/api/pm/views/:id', 'location', (ctx) => {
-      const v = db.get<any>('SELECT * FROM pm_views WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.patch('/api/pm/views/:id', 'location', async (ctx) => {
+      const v = (await db.get<any>('SELECT * FROM pm_views WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!v) throw notFound('Ansicht nicht gefunden');
       const viewer = viewerOf(ctx);
       if (v.user_id !== viewer.id && !viewer.manager) throw bad('Nur eigene Ansichten ändern');
@@ -432,32 +443,32 @@ export const pmModule: Module = {
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true, max: 80 });
       if (b.config !== undefined && b.config && typeof b.config === 'object' && JSON.stringify(b.config).length <= 8000) patch.config = b.config;
       if (b.shared !== undefined && viewer.manager) patch.shared = b.shared ? 1 : 0;
-      db.update('pm_views', v.id, patch);
-      return viewOut(db.get('SELECT * FROM pm_views WHERE id = ?', v.id));
+      await db.update('pm_views', v.id, patch);
+      return viewOut((await db.get('SELECT * FROM pm_views WHERE id = ?', v.id)));
     });
-    router.delete('/api/pm/views/:id', 'location', (ctx) => {
-      const v = db.get<any>('SELECT * FROM pm_views WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/pm/views/:id', 'location', async (ctx) => {
+      const v = (await db.get<any>('SELECT * FROM pm_views WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!v) throw notFound('Ansicht nicht gefunden');
       const viewer = viewerOf(ctx);
       if (v.user_id !== viewer.id && !viewer.manager) throw bad('Nur eigene Ansichten löschen');
-      db.run('DELETE FROM pm_views WHERE id = ?', v.id);
+      await db.run('DELETE FROM pm_views WHERE id = ?', v.id);
       return { ok: true };
     });
 
     // --- notifications (mentions, assignments, due dates …) --------------------------------------------
-    router.get('/api/pm/notifications', 'location', (ctx) => {
+    router.get('/api/pm/notifications', 'location', async (ctx) => {
       const me = who(ctx).id;
       if (!me) return { unread: 0, items: [] };
       const unreadOnly = ctx.query.get('unread') === '1';
-      const items = db.all<any>(`SELECT * FROM pm_notifications WHERE user_id = ? AND location_id = ? ${unreadOnly ? 'AND read_at IS NULL' : ''} ORDER BY created_at DESC LIMIT ?`, me, ctx.locationId, clampLimit(ctx.query.get('limit'), 30, 100));
-      const unread = Number(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM pm_notifications WHERE user_id = ? AND location_id = ? AND read_at IS NULL', me, ctx.locationId)?.n ?? 0);
+      const items = (await db.all<any>(`SELECT * FROM pm_notifications WHERE user_id = ? AND location_id = ? ${unreadOnly ? 'AND read_at IS NULL' : ''} ORDER BY created_at DESC LIMIT ?`, me, ctx.locationId, clampLimit(ctx.query.get('limit'), 30, 100)));
+      const unread = Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM pm_notifications WHERE user_id = ? AND location_id = ? AND read_at IS NULL', me, ctx.locationId))?.n ?? 0);
       return { unread, items };
     });
-    router.post('/api/pm/notifications/read', 'location', (ctx) => {
+    router.post('/api/pm/notifications/read', 'location', async (ctx) => {
       const me = who(ctx).id;
       if (!me) return { ok: true, updated: 0 };
       const ids: string[] = Array.isArray(ctx.body?.ids) ? ctx.body.ids.map(String).slice(0, 200) : [];
-      const r = ctx.body?.all ? db.run('UPDATE pm_notifications SET read_at = ? WHERE user_id = ? AND location_id = ? AND read_at IS NULL', now(), me, ctx.locationId) : ids.length ? db.run(`UPDATE pm_notifications SET read_at = ? WHERE user_id = ? AND location_id = ? AND read_at IS NULL AND id IN (${ids.map(() => '?').join(',')})`, now(), me, ctx.locationId, ...ids) : { changes: 0 };
+      const r = ctx.body?.all ? (await db.run('UPDATE pm_notifications SET read_at = ? WHERE user_id = ? AND location_id = ? AND read_at IS NULL', now(), me, ctx.locationId)) : ids.length ? (await db.run(`UPDATE pm_notifications SET read_at = ? WHERE user_id = ? AND location_id = ? AND read_at IS NULL AND id IN (${ids.map(() => '?').join(',')})`, now(), me, ctx.locationId, ...ids)) : { changes: 0 };
       return { ok: true, updated: r.changes };
     });
 

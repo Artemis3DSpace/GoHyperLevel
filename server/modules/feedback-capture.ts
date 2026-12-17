@@ -36,13 +36,13 @@ export function ignorable(e: { message: string; stack?: string; source?: string 
   return /(chrome|moz|safari(-web)?)-extension:\/\//.test(`${e.source ?? ''} ${e.stack ?? ''}`);
 }
 
-export function captureError(app: App, input: CaptureInput, newTickets: RateLimiter): { id: string; created: boolean; dropped?: boolean } | null {
+export async function captureError(app: App, input: CaptureInput, newTickets: RateLimiter): Promise<{ id: string; created: boolean; dropped?: boolean } | null> {
   const { db } = app;
   const message = redact(input.message, 500) || 'Unbekannter Fehler';
   const stack = redact(input.stack ?? '', 6000);
   const fp = fingerprint(input.source, message, stack);
   const user = input.user ?? null;
-  const optedIn = !!user && autoCaptureOn(app, user.id);
+  const optedIn = !!user && (await autoCaptureOn(app, user.id));
   const v = serverVersion(app);
   const sample = {
     at: now(),
@@ -54,9 +54,9 @@ export function captureError(app: App, input: CaptureInput, newTickets: RateLimi
     version: input.source === 'android' ? input.diagnostics?.device?.app_version || input.diagnostics?.app_version : input.source === 'client' ? input.diagnostics?.build || undefined : v.version,
     browser: input.diagnostics?.user_agent ? input.diagnostics.user_agent.slice(0, 120) : undefined,
   };
-  const existing = db.get('SELECT id FROM feedback_items WHERE fingerprint = ?', fp);
+  const existing = (await db.get('SELECT id FROM feedback_items WHERE fingerprint = ?', fp));
   if (existing) {
-    const f = canonical(app, getItem(app, existing.id)!);
+    const f = (await canonical(app, (await getItem(app, existing.id))!));
     const d: any = { ...(f.diagnostics ?? {}) };
     d.samples = [...(Array.isArray(d.samples) ? d.samples : []), sample].slice(-SAMPLES);
     if (input.locationId) {
@@ -64,19 +64,19 @@ export function captureError(app: App, input: CaptureInput, newTickets: RateLimi
       if (locs[input.locationId] !== undefined || Object.keys(locs).length < 200) locs[input.locationId] = (Number(locs[input.locationId]) || 0) + 1;
       d.locations = locs;
     }
-    db.run('UPDATE feedback_items SET occurrences = occurrences + 1, last_seen_at = ?, diagnostics = ?, updated_at = ? WHERE id = ?', now(), JSON.stringify(d), now(), f.id);
-    if (optedIn) link(app, f.id, user!.id, input.locationId ?? null, 'affected');
+    await db.run('UPDATE feedback_items SET occurrences = occurrences + 1, last_seen_at = ?, diagnostics = ?, updated_at = ? WHERE id = ?', now(), JSON.stringify(d), now(), f.id);
+    if (optedIn) await link(app, f.id, user!.id, input.locationId ?? null, 'affected');
     const n = f.occurrences + 1;
-    const t = ticketOf(app, f);
+    const t = (await ticketOf(app, f));
     if (t && MILESTONES.includes(n)) {
-      const users = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feedback_links WHERE feedback_id = ?', f.id)!.n;
-      addTicketEvent(app, t, 'note', { body: `Dieser Fehler ist jetzt ${n}× aufgetreten (${Object.keys(d.locations ?? {}).length} Sub-Accounts, ${users} Nutzer mit Fehlerberichten).`, data: { via: 'system', occurrences: n } });
+      const users = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feedback_links WHERE feedback_id = ?', f.id))!.n;
+      await addTicketEvent(app, t, 'note', { body: `Dieser Fehler ist jetzt ${n}× aufgetreten (${Object.keys(d.locations ?? {}).length} Sub-Accounts, ${users} Nutzer mit Fehlerberichten).`, data: { via: 'system', occurrences: n } });
     }
     // Fixed, but it happens again: back to work (the people affected only hear about the next fix).
-    const st = statusOf(app, f, t);
+    const st = await statusOf(app, f, t);
     if (t && (st.key === 'behoben' || st.key === 'ausgeliefert')) {
-      db.run('UPDATE feedback_items SET fixed_at = NULL WHERE id = ?', f.id);
-      setStatus(app, f, 'bestaetigt', { via: 'system' }, { note: `Der Fehler tritt wieder auf${f.version ? ` (war behoben in Version ${f.version})` : ''}.` });
+      await db.run('UPDATE feedback_items SET fixed_at = NULL WHERE id = ?', f.id);
+      await setStatus(app, f, 'bestaetigt', { via: 'system' }, { note: `Der Fehler tritt wieder auf${f.version ? ` (war behoben in Version ${f.version})` : ''}.` });
     }
     return { id: f.id, created: false };
   }
@@ -94,7 +94,7 @@ export function captureError(app: App, input: CaptureInput, newTickets: RateLimi
     sample.version ? `Version: ${sample.version}` : '',
     stack ? `\nStack:\n${stack.split('\n').slice(0, 25).join('\n')}` : '',
   ].filter((l) => l !== '').join('\n');
-  const f = createItem(app, {
+  const f = (await createItem(app, {
     kind: 'auto',
     user: optedIn ? user : null,
     originLocationId: input.locationId ?? null,
@@ -105,7 +105,7 @@ export function captureError(app: App, input: CaptureInput, newTickets: RateLimi
     fingerprint: fp,
     priority: input.source === 'server' ? 'hoch' : 'normal',
     tags: [input.source === 'server' ? 'server-fehler' : input.source === 'android' ? 'android-fehler' : 'browser-fehler'],
-  });
+  }));
   return { id: f.id, created: true };
 }
 
@@ -121,12 +121,12 @@ export const feedbackCaptureModule: Module = {
      * Unexpected server error (core: app.ts → services.serverError): one grouped ticket, the answer
      * gets a request id the user can quote. Never throws.
      */
-    app.services.serverError = (e: unknown, ctx: Ctx, route?: Route): string => {
+    app.services.serverError = async (e: unknown, ctx: Ctx, route?: Route): Promise<string> => {
       const requestId = id(12);
       try {
-        if (!loadFeedbackSettings(app).capture_server) return requestId;
+        if (!(await loadFeedbackSettings(app)).capture_server) return requestId;
         const err = e instanceof Error ? e : new Error(String(e));
-        captureError(
+        await captureError(
           app,
           {
             source: 'server',
@@ -148,16 +148,16 @@ export const feedbackCaptureModule: Module = {
     };
 
     /** Browser (web app) and Android app send their uncaught errors here – only for users who opted in. */
-    const clientErrors = (ctx: Ctx) => {
+    const clientErrors = async (ctx: Ctx) => {
       const user = ctx.user!;
-      const s = loadFeedbackSettings(app);
-      if (!s.capture_client || !autoCaptureOn(app, user.id)) return { ok: true, skipped: 'off', results: [] };
+      const s = (await loadFeedbackSettings(app));
+      if (!s.capture_client || !(await autoCaptureOn(app, user.id))) return { ok: true, skipped: 'off', results: [] };
       const b = ctx.body ?? {};
       const list = (Array.isArray(b.errors) ? b.errors : [b]).slice(0, 5);
       const source = ctx.via === 'app' || b.platform === 'android' ? 'android' : 'client';
       const diagnostics = cleanDiagnostics(b.diagnostics ?? {});
       const loc = String(b.location_id ?? diagnostics.location_id ?? '').trim();
-      const locationId = loc && app.location(loc) && (user.role === 'admin' || user.locations.includes(loc)) ? loc : null;
+      const locationId = loc && (await app.location(loc)) && (user.role === 'admin' || user.locations.includes(loc)) ? loc : null;
       const results: any[] = [];
       for (const raw of list) {
         const e = cleanClientError(raw);
@@ -166,7 +166,7 @@ export const feedbackCaptureModule: Module = {
           continue;
         }
         if (!perUser.take(user.id)) throw new HttpError(429, 'Zu viele Fehlerberichte – bitte kurz warten');
-        const r = captureError(app, { source, message: e.message, stack: e.stack || (e.source ? `at ${e.source}:${e.line}:${e.col}` : ''), route: diagnostics.route || diagnostics.url, user, locationId, diagnostics: { ...diagnostics, errors: undefined, api_errors: diagnostics.api_errors?.slice(-5) } }, newTickets);
+        const r = (await captureError(app, { source, message: e.message, stack: e.stack || (e.source ? `at ${e.source}:${e.line}:${e.col}` : ''), route: diagnostics.route || diagnostics.url, user, locationId, diagnostics: { ...diagnostics, errors: undefined, api_errors: diagnostics.api_errors?.slice(-5) } }, newTickets));
         results.push(r ? { id: r.id, created: r.created, dropped: r.dropped || undefined } : { skipped: 'error' });
       }
       return { ok: true, results };

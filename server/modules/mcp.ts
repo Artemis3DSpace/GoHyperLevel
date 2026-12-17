@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { isRelay } from '../core/app.js';
 import { HttpError, notFound, str, type Ctx, type User } from '../core/http.js';
@@ -478,7 +479,7 @@ export function searchTools(list: Tool[], query: string, limit = 8) {
       for (const term of terms) {
         let best = 0;
         for (const [w, weight] of [[term, 1] as [string, number], ...(SYNONYMS[term] ?? []).map((x): [string, number] => [x, 0.6])]) {
-          best = Math.max(best, ((name.includes(w) ? 6 : 0) + (title.includes(w) ? 3 : 0) + (desc.includes(w) ? 1 : 0)) * weight);
+          best = Math.max(best, ((name.includes(w) ? 10 : 0) + (title.includes(w) ? 3 : 0) + (desc.includes(w) ? 1 : 0)) * weight);
         }
         if (best > 0) hits++;
         score += best;
@@ -573,8 +574,8 @@ class RpcError extends Error {
   }
 }
 
-function keyUser(app: App, k: any): User {
-  const creator = (k.created_by && app.db.get('SELECT * FROM users WHERE id = ?', k.created_by)) || app.db.get(`SELECT * FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`);
+async function keyUser(app: App, k: any): Promise<User> {
+  const creator = (k.created_by && (await app.db.get('SELECT * FROM users WHERE id = ?', k.created_by))) || (await app.db.get(`SELECT * FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`));
   return { id: creator?.id ?? `key:${k.id}`, email: creator?.email ?? '', name: `API: ${k.name}`, role: 'admin', locations: [], permissions: null };
 }
 
@@ -607,37 +608,37 @@ export const mcpModule: Module = {
       CREATE INDEX mcp_uploads_expiry ON mcp_uploads(expires_at);`,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
     // MCP is authenticated inside the handler (bearer key): tool arguments get the logged-in limit.
     app.services.bodyLimits = [
       ...(app.services.bodyLimits ?? []),
       {
         // Only with a known key: without one the request stays at the small public limit.
-        match: (m: string, p: string, req: { headers: Record<string, any> }) => {
+        match: async (m: string, p: string, req: { headers: Record<string, any> }) => {
           if (m !== 'POST' || p !== '/mcp') return false;
           const bearer = String(req.headers.authorization ?? '').match(/^Bearer\s+(pghla?_\S+)$/i)?.[1];
-          return !!bearer && !!db.get(`SELECT 1 AS x FROM ${bearer.startsWith('pghla_') ? 'agency_api_keys' : 'api_keys'} WHERE key_hash = ?`, sha256(bearer));
+          return !!bearer && !!(await db.get(`SELECT 1 AS x FROM ${bearer.startsWith('pghla_') ? 'agency_api_keys' : 'api_keys'} WHERE key_hash = ?`, sha256(bearer)));
         },
         bytes: 12 * 1024 * 1024,
       },
     ];
 
     // Agency keys: act as an admin across all sub-accounts (location via x-location-id).
-    app.bearerAuth.push((ctx: Ctx, tokenValue: string, auth) => {
+    app.bearerAuth.push(async (ctx: Ctx, tokenValue: string, auth) => {
       if (!tokenValue.startsWith('pghla_')) return false;
-      const k = db.get('SELECT * FROM agency_api_keys WHERE key_hash = ?', sha256(tokenValue));
+      const k = (await db.get('SELECT * FROM agency_api_keys WHERE key_hash = ?', sha256(tokenValue)));
       if (!k) throw new HttpError(401, 'Ungültiger Agentur-Schlüssel');
       if (k.scope === 'read' && ctx.method !== 'GET' && !isReadOnlyToolRelay(ctx)) throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
-      db.run('UPDATE agency_api_keys SET last_used_at = ? WHERE id = ?', now(), k.id);
-      ctx.user = keyUser(app, k);
+      await db.run('UPDATE agency_api_keys SET last_used_at = ? WHERE id = ?', now(), k.id);
+      ctx.user = (await keyUser(app, k));
       ctx.viaApiKey = true;
       ctx.scope = k.scope;
       ctx.via = isRelay(ctx) ? 'mcp' : 'agency_key';
       if (auth === 'location') {
         const loc = String(ctx.req.headers['x-location-id'] ?? ctx.query.get('locationId') ?? '');
         if (!loc) throw new HttpError(400, 'Kein Sub-Account gewählt (x-location-id)');
-        if (!app.location(loc)) throw new HttpError(404, 'Sub-Account nicht gefunden');
+        if (!(await app.location(loc))) throw new HttpError(404, 'Sub-Account nicht gefunden');
         ctx.locationId = loc;
       }
       return true;
@@ -654,17 +655,17 @@ export const mcpModule: Module = {
       if (ctx.scope === 'read' && ctx.viaApiKey && !['GET', 'HEAD'].includes(ctx.method) && !isReadOnlyToolRelay(ctx)) throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
     });
 
-    router.get('/api/agency/api-keys', 'admin', () => db.all('SELECT id, name, prefix, scope, created_at, last_used_at FROM agency_api_keys ORDER BY created_at DESC'));
-    router.post('/api/agency/api-keys', 'admin', (ctx) => {
+    router.get('/api/agency/api-keys', 'admin', async () => (await db.all('SELECT id, name, prefix, scope, created_at, last_used_at FROM agency_api_keys ORDER BY created_at DESC')));
+    router.post('/api/agency/api-keys', 'admin', async (ctx) => {
       if (ctx.viaApiKey) throw new HttpError(403, 'Schlüssel nur mit Anmeldung anlegen');
       const key = `pghla_${token(32)}`;
       const row = { id: id(), name: str(ctx.body.name, 'Name', { required: true, max: 100 }), prefix: key.slice(0, 12), key_hash: sha256(key), scope: ctx.body.scope === 'read' ? 'read' : 'write', created_by: ctx.user?.id ?? null, created_at: now() };
-      db.insert('agency_api_keys', row);
+      await db.insert('agency_api_keys', row);
       const { key_hash: _h, ...out } = row;
       return { ...out, key, mcp_url: `${app.baseUrl()}/mcp` };
     });
-    router.delete('/api/agency/api-keys/:id', 'admin', (ctx) => {
-      if (!db.run('DELETE FROM agency_api_keys WHERE id = ?', ctx.params.id).changes) throw notFound();
+    router.delete('/api/agency/api-keys/:id', 'admin', async (ctx) => {
+      if (!(await db.run('DELETE FROM agency_api_keys WHERE id = ?', ctx.params.id)).changes) throw notFound();
       return { ok: true };
     });
 
@@ -691,39 +692,39 @@ export const mcpModule: Module = {
       return out;
     };
     /** Who a bearer is (agency key, sub-account key, OAuth token), or null. */
-    const resolveCaller = (bearer: string): Caller | null => {
+    const resolveCaller = async (bearer: string): Promise<Caller | null> => {
       if (bearer.startsWith('pghla_')) {
-        const k = db.get<any>('SELECT id FROM agency_api_keys WHERE key_hash = ?', sha256(bearer));
+        const k = (await db.get<any>('SELECT id FROM agency_api_keys WHERE key_hash = ?', sha256(bearer)));
         return k ? ({ agency: true, principal: `akey:${k.id}`, api: () => Promise.resolve() } as Caller) : null;
       }
       if (bearer.startsWith('pghl_')) {
-        const k = db.get<any>('SELECT id, location_id FROM api_keys WHERE key_hash = ?', sha256(bearer));
+        const k = (await db.get<any>('SELECT id, location_id FROM api_keys WHERE key_hash = ?', sha256(bearer)));
         return k ? ({ agency: false, locationId: k.location_id, principal: `key:${k.id}`, api: () => Promise.resolve() } as Caller) : null;
       }
       if (!bearer) return null;
       // Other credentials, e.g. OAuth access tokens (modules/mcp-oauth.ts): same scoping as the keys.
-      for (const resolve of (app.services.mcpAuth ?? []) as ((b: string) => { agency: boolean; locationId?: string; principal?: string } | null)[]) {
-        const r = resolve(bearer);
+      for (const resolve of (app.services.mcpAuth ?? []) as ((b: string) => Promise<{ agency: boolean; locationId?: string; principal?: string } | null> | { agency: boolean; locationId?: string; principal?: string } | null)[]) {
+        const r = await resolve(bearer);
         if (r) return { agency: r.agency, locationId: r.agency ? undefined : r.locationId, principal: r.principal ?? `token:${sha256(bearer).slice(0, 24)}`, api: () => Promise.resolve() } as Caller;
       }
       return null;
     };
 
     // --- Skills over MCP: built-in skills plus wiki pages in a space „Skills“ (services/mcp-skills.ts) -------------------------
-    const skillsFor = (c: Caller): Skill[] => {
+    const skillsFor = async (c: Caller): Promise<Skill[]> => {
       const out: Skill[] = [...BUILTIN_SKILLS];
       const taken = new Set(out.map((s) => s.name));
       try {
-        const rows = db.all<any>(
+        const rows = (await db.all<any>(
           `SELECT p.title, p.body, l.name AS loc_name FROM wiki_pages p JOIN wiki_spaces s ON s.id = p.space_id JOIN locations l ON l.id = p.location_id
            WHERE p.trashed_at IS NULL AND lower(trim(s.name)) IN ('skills', 'skill', 'mcp-skills', 'mcp skills') ${c.agency ? '' : 'AND p.location_id = ?'}
            ORDER BY l.name, p.position, p.title LIMIT 200`,
           ...(c.agency ? [] : [c.locationId]),
-        );
+        ));
         for (const r of rows) {
           if (!String(r.body ?? '').trim()) continue;
-          let s = wikiSkill({ title: r.title, body: portableMarkdown(r.body, app.baseUrl()) }, c.agency ? `${skillName(r.loc_name)}-` : '');
-          for (let i = 2; taken.has(s.name); i++) s = wikiSkill({ title: `${r.title} ${i}`, body: portableMarkdown(r.body, app.baseUrl()) }, c.agency ? `${skillName(r.loc_name)}-` : '');
+          let s = wikiSkill({ title: r.title, body: portableMarkdown(r.body, (await app.baseUrl())) }, c.agency ? `${skillName(r.loc_name)}-` : '');
+          for (let i = 2; taken.has(s.name); i++) s = wikiSkill({ title: `${r.title} ${i}`, body: portableMarkdown(r.body, (await app.baseUrl())) }, c.agency ? `${skillName(r.loc_name)}-` : '');
           taken.add(s.name);
           out.push(s);
           if (out.length >= 100) break;
@@ -739,7 +740,7 @@ export const mcpModule: Module = {
     const TASK_TTL_MS = 24 * 3600_000;
     const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
     // A restart ends what ran in this process: such tasks fail instead of staying "working" forever.
-    db.run(`UPDATE mcp_tasks SET status = 'failed', error = ?, status_message = 'Abgebrochen', updated_at = ? WHERE status = 'working'`, JSON.stringify({ code: -32603, message: 'Der Server wurde neu gestartet – bitte erneut ausführen.' }), now());
+    await db.run(`UPDATE mcp_tasks SET status = 'failed', error = ?, status_message = 'Abgebrochen', updated_at = ? WHERE status = 'working'`, JSON.stringify({ code: -32603, message: 'Der Server wurde neu gestartet – bitte erneut ausführen.' }), now());
     const taskView = (r: any) => ({
       taskId: r.id,
       status: r.status,
@@ -751,10 +752,10 @@ export const mcpModule: Module = {
       ...(r.status === 'completed' && r.result ? { result: JSON.parse(r.result) } : {}),
       ...(r.status === 'failed' && r.error ? { error: JSON.parse(r.error) } : {}),
     });
-    const startTask = (c: Caller, t: Tool, work: () => Promise<any>) => {
-      db.run('DELETE FROM mcp_tasks WHERE expires_at < ?', now());
+    const startTask = async (c: Caller, t: Tool, work: () => Promise<any>) => {
+      await db.run('DELETE FROM mcp_tasks WHERE expires_at < ?', now());
       const row = { id: `task_${token(16)}`, principal: c.principal ?? '', tool: t.name, status: 'working', status_message: `${t.title} läuft`, created_at: now(), updated_at: now(), expires_at: new Date(Date.now() + TASK_TTL_MS).toISOString() };
-      db.insert('mcp_tasks', row);
+      await db.insert('mcp_tasks', row);
       void (async () => {
         let res: any;
         try {
@@ -762,12 +763,12 @@ export const mcpModule: Module = {
         } catch (e) {
           res = { content: [{ type: 'text', text: `Fehler: ${(e as Error).message}` }], isError: true };
         }
-        db.run(`UPDATE mcp_tasks SET status = 'completed', result = ?, status_message = ?, updated_at = ? WHERE id = ? AND status = 'working'`, JSON.stringify(complete(res)), res?.isError ? 'Mit Fehler beendet' : 'Fertig', now(), row.id);
+        await db.run(`UPDATE mcp_tasks SET status = 'completed', result = ?, status_message = ?, updated_at = ? WHERE id = ? AND status = 'working'`, JSON.stringify(complete(res)), res?.isError ? 'Mit Fehler beendet' : 'Fertig', now(), row.id);
       })();
       return { resultType: 'task', ...taskView(row) };
     };
-    const ownTask = (c: Caller, taskId: unknown) => {
-      const r = typeof taskId === 'string' ? db.get<any>('SELECT * FROM mcp_tasks WHERE id = ? AND principal = ?', taskId, c.principal ?? '') : null;
+    const ownTask = async (c: Caller, taskId: unknown) => {
+      const r = typeof taskId === 'string' ? (await db.get<any>('SELECT * FROM mcp_tasks WHERE id = ? AND principal = ?', taskId, c.principal ?? '')) : null;
       if (!r) throw new RpcError(-32602, 'Unbekannter Task');
       return r;
     };
@@ -784,16 +785,16 @@ export const mcpModule: Module = {
     const prevRaw = app.services.rawBodyLimit;
     app.services.rawBodyLimit = (method: string, path: string, req: any, cookies: Record<string, string>): number | undefined =>
       method === 'PUT' && path.startsWith('/mcp/uploads/') && req.headers.authorization ? 32 * 1024 * 1024 : prevRaw?.(method, path, req, cookies);
-    router.add('PUT', '/mcp/uploads/:token', 'public', (ctx) => {
+    router.add('PUT', '/mcp/uploads/:token', 'public', async (ctx) => {
       const bearer = String(ctx.req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
-      const c = resolveCaller(bearer);
-      const f = db.get<any>('SELECT f.token, f.size, f.data IS NOT NULL AS has, u.principal, u.expires_at, u.used FROM mcp_upload_files f JOIN mcp_uploads u ON u.id = f.upload_id WHERE f.token = ?', ctx.params.token);
+      const c = (await resolveCaller(bearer));
+      const f = (await db.get<any>('SELECT f.token, f.size, f.data IS NOT NULL AS has, u.principal, u.expires_at, u.used FROM mcp_upload_files f JOIN mcp_uploads u ON u.id = f.upload_id WHERE f.token = ?', ctx.params.token));
       const no = (status: number, error: string) => ({ __raw: true as const, status, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ error }) });
       if (!c || !f || f.principal !== c.principal || f.expires_at < now() || f.used) return no(404, 'Upload nicht gefunden oder abgelaufen');
       if (f.has) return no(409, 'Diese Datei ist schon angekommen');
       const buf = ctx.rawBuffer ?? Buffer.alloc(0);
       if (buf.length !== f.size) return no(400, `Größe passt nicht (${buf.length} statt ${f.size} Bytes)`);
-      db.run('UPDATE mcp_upload_files SET data = ?, received_at = ? WHERE token = ? AND data IS NULL', buf, now(), f.token);
+      await db.run('UPDATE mcp_upload_files SET data = ?, received_at = ? WHERE token = ? AND data IS NULL', buf, now(), f.token);
       return { __raw: true as const, status: 201, headers: {}, body: '' };
     });
 
@@ -802,10 +803,10 @@ export const mcpModule: Module = {
     router.post('/mcp', 'public', async (ctx) => {
       const auth = String(ctx.req.headers.authorization ?? '');
       const bearer = auth.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
-      const caller = resolveCaller(bearer);
+      const caller = (await resolveCaller(bearer));
       if (!caller) {
         // The challenge points MCP clients to the OAuth metadata (when the OAuth module is there).
-        const challenge: string = app.services.mcpChallenge?.(ctx, bearer ? 'invalid_token' : undefined) ?? 'Bearer realm="gohigh"';
+        const challenge: string = (await app.services.mcpChallenge?.(ctx, bearer ? 'invalid_token' : undefined)) ?? 'Bearer realm="gohigh"';
         return { __raw: true, status: 401, headers: { 'content-type': 'application/json', 'www-authenticate': challenge }, body: JSON.stringify({ error: bearer ? 'Schlüssel oder Token ungültig oder abgelaufen' : 'Authorization: Bearer <Schlüssel oder OAuth-Token> fehlt' }) };
       }
       const c = caller;
@@ -875,21 +876,21 @@ export const mcpModule: Module = {
             if (new Set(files.map((x) => String(x.f.id))).size !== files.length) return errorResult(new HttpError(400, 'Zwei Dateien haben dieselbe id'));
             const digest = argsDigest(t.name, args);
             if (params.requestState === undefined) {
-              db.run('DELETE FROM mcp_uploads WHERE expires_at < ?', now());
+              await db.run('DELETE FROM mcp_uploads WHERE expires_at < ?', now());
               const up = { id: `up_${token(24)}`, principal, tool: t.name, digest, used: 0, created_at: now(), expires_at: new Date(Date.now() + UPLOAD_TTL_MS).toISOString() };
-              db.insert('mcp_uploads', up);
+              await db.insert('mcp_uploads', up);
               const base = originOf(ctx);
-              const uploads = pending.map((x) => {
+              const uploads = (await asyncMap(pending, async (x) => {
                 const tok = token(32);
-                db.insert('mcp_upload_files', { token: tok, upload_id: up.id, file_id: String(x.f.id), size: Number(x.f.size) });
+                await db.insert('mcp_upload_files', { token: tok, upload_id: up.id, file_id: String(x.f.id), size: Number(x.f.size) });
                 return { fileId: String(x.f.id), url: `${base}/mcp/uploads/${tok}`, headers: { 'Content-Type': 'application/octet-stream' }, credentials: 'include' };
-              });
+              }));
               return { resultType: 'upload_required', content: [], uploads, requestState: up.id };
             }
-            const up = typeof params.requestState === 'string' ? db.get<any>('SELECT * FROM mcp_uploads WHERE id = ?', params.requestState) : null;
+            const up = typeof params.requestState === 'string' ? (await db.get<any>('SELECT * FROM mcp_uploads WHERE id = ?', params.requestState)) : null;
             if (!up || up.principal !== principal || up.expires_at < now() || up.used) throw new RpcError(-32602, 'requestState ungültig, abgelaufen oder schon benutzt');
             if (up.tool !== t.name || up.digest !== digest) throw new RpcError(-32602, 'Die Argumente passen nicht zum Upload');
-            const staged = db.all<any>('SELECT file_id, size, data FROM mcp_upload_files WHERE upload_id = ?', up.id);
+            const staged = (await db.all<any>('SELECT file_id, size, data FROM mcp_upload_files WHERE upload_id = ?', up.id));
             for (const x of pending) {
               const s = staged.find((r) => r.file_id === String(x.f.id));
               const buf: Buffer | null = s?.data ? Buffer.from(s.data) : null;
@@ -898,13 +899,13 @@ export const mcpModule: Module = {
               if (want && createHash('sha256').update(buf).digest('base64url') !== want.replace(/=+$/, '')) return errorResult(new HttpError(400, `Prüfsumme von „${String(x.f.name ?? x.f.id).slice(0, 80)}“ stimmt nicht`));
               args[x.arg] = { ...x.f, data: buf.toString('base64') };
             }
-            if (!db.run('UPDATE mcp_uploads SET used = 1 WHERE id = ? AND used = 0', up.id).changes) throw new RpcError(-32602, 'requestState schon benutzt');
+            if (!(await db.run('UPDATE mcp_uploads SET used = 1 WHERE id = ? AND used = 0', up.id)).changes) throw new RpcError(-32602, 'requestState schon benutzt');
             try {
               return toResult(await t.run(c, args));
             } catch (e) {
               return errorResult(e);
             } finally {
-              db.run('DELETE FROM mcp_uploads WHERE id = ?', up.id);
+              await db.run('DELETE FROM mcp_uploads WHERE id = ?', up.id);
             }
           }
         }
@@ -933,15 +934,15 @@ export const mcpModule: Module = {
           }
         };
         // Long-running tools run as a task for clients that declare the Tasks extension.
-        if (own && t.task && can.tasks) return startTask(c, t, () => runIt(t.task!));
+        if (own && t.task && can.tasks) return (await startTask(c, t, () => runIt(t.task!)));
         return runIt(t.run);
       };
 
-      const discover = () =>
+      const discover = async () =>
         complete({
           supportedVersions: SUPPORTED_VERSIONS,
           capabilities: { tools: { listChanged: false }, resources: {}, extensions: { [EXT.skills]: {}, [EXT.tasks]: {}, [EXT.files]: { upload: {} } } },
-          _meta: { [META.serverInfo]: { name: 'gohigh', title: app.services.brandName?.() ?? 'HyperLevel', version: APP_VERSION } },
+          _meta: { [META.serverInfo]: { name: 'gohigh', title: (await app.services.brandName?.()) ?? 'HyperLevel', version: APP_VERSION } },
           instructions:
             'HyperLevel-CRM: Jedes Projekt ist ein Sub-Account (location_id) – starte mit ghl_list_projects. Die Skills (hyperlevel-basics u. a.) erklären die Abläufe. Schreibende Tools wirken sofort und landen im Protokoll; vor Senden, Löschen und Bezahlen fragt der Server nach.',
           ttlMs: 3_600_000,
@@ -962,14 +963,14 @@ export const mcpModule: Module = {
           let result: any;
           switch (msg.method) {
             case 'server/discover':
-              result = discover();
+              result = await discover();
               break;
             case 'initialize': {
               const wanted = msg.params?.protocolVersion;
               result = {
                 protocolVersion: PROTOCOL_VERSIONS.includes(wanted) ? wanted : PROTOCOL_VERSIONS[0],
                 capabilities: { tools: { listChanged: false }, resources: {}, extensions: { [EXT.skills]: {} } },
-                serverInfo: { name: 'gohigh', title: app.services.brandName?.() ?? 'HyperLevel', version: APP_VERSION },
+                serverInfo: { name: 'gohigh', title: (await app.services.brandName?.()) ?? 'HyperLevel', version: APP_VERSION },
                 instructions:
                   (compact ? 'Kompaktmodus: Finde das passende Werkzeug mit ghl_search (Stichworte, z. B. „Kontakt anlegen“) und führe es mit ghl_execute {tool, arguments} aus. ' : '') +
                   (c.agency
@@ -1018,17 +1019,17 @@ export const mcpModule: Module = {
             }
             // Skills over MCP: the catalogue, one entry, and the files through resources/read.
             case 'skills/list':
-              result = complete({ skills: skillsFor(c).map(skillEntry), ttlMs: 300_000, cacheScope: 'private' });
+              result = complete({ skills: (await skillsFor(c)).map(skillEntry), ttlMs: 300_000, cacheScope: 'private' });
               break;
             case 'skills/get': {
-              const hit = findSkillFile(skillsFor(c), String(msg.params?.uri ?? ''));
+              const hit = findSkillFile((await skillsFor(c)), String(msg.params?.uri ?? ''));
               if (!hit || hit.file !== hit.skill.files[0]) throw new RpcError(-32602, 'Unbekannter Skill');
               result = complete({ skill: skillEntry(hit.skill), ttlMs: 300_000, cacheScope: 'private' });
               break;
             }
             case 'resources/list':
               result = complete({
-                resources: skillsFor(c).flatMap((s) => s.files.map((f) => ({ uri: f.uri, name: `${s.name}/${f.uri.split('/').slice(3).join('/')}`, mimeType: 'text/markdown' }))),
+                resources: (await skillsFor(c)).flatMap((s) => s.files.map((f) => ({ uri: f.uri, name: `${s.name}/${f.uri.split('/').slice(3).join('/')}`, mimeType: 'text/markdown' }))),
                 ttlMs: 300_000,
                 cacheScope: 'private',
               });
@@ -1038,22 +1039,22 @@ export const mcpModule: Module = {
               break;
             case 'resources/read': {
               const uri = String(msg.params?.uri ?? '');
-              const hit = findSkillFile(skillsFor(c), uri);
+              const hit = findSkillFile((await skillsFor(c)), uri);
               if (!hit) throw new RpcError(-32602, 'Resource not found');
               result = complete({ contents: [{ uri, mimeType: 'text/markdown', text: hit.file.text }], ttlMs: 300_000, cacheScope: 'private' });
               break;
             }
             // Tasks: state, input (none needed – confirmations happen before a task starts) and cooperative cancel.
             case 'tasks/get':
-              result = complete(taskView(ownTask(c, msg.params?.taskId)));
+              result = complete(taskView((await ownTask(c, msg.params?.taskId))));
               break;
             case 'tasks/update':
-              ownTask(c, msg.params?.taskId);
+              await ownTask(c, msg.params?.taskId);
               result = complete({});
               break;
             case 'tasks/cancel': {
-              const r = ownTask(c, msg.params?.taskId);
-              if (!TERMINAL.has(r.status)) db.run(`UPDATE mcp_tasks SET status = 'cancelled', status_message = 'Abgebrochen', updated_at = ? WHERE id = ? AND status = 'working'`, now(), r.id);
+              const r = (await ownTask(c, msg.params?.taskId));
+              if (!TERMINAL.has(r.status)) await db.run(`UPDATE mcp_tasks SET status = 'cancelled', status_message = 'Abgebrochen', updated_at = ? WHERE id = ? AND status = 'working'`, now(), r.id);
               result = complete({});
               break;
             }

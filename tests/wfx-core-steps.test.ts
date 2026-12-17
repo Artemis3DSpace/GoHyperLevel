@@ -12,18 +12,18 @@ beforeAll(async () => {
   t = await newApp();
   loc = t.api.location;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 const set = (name: string, value: string) => ({ type: 'set_variable', rows: [{ name, value }] });
 
 describe('tags, DND and goal', () => {
   it('adds and removes tags (only the named ones) and sets and clears Nicht stören', async () => {
     const r = await runWorkflow(t, [{ type: 'add_tag', tags: ['kunde', 'vip', 'alt'] }, { type: 'remove_tag', tags: ['alt', 'gibt-es-nicht'] }, { type: 'set_dnd', value: true }], { contact: { tags: ['lead'] } });
-    const c = contactOf(t, r.contact.id);
+    const c = (await contactOf(t, r.contact.id));
     expect([...c.tags].sort()).toEqual(['kunde', 'lead', 'vip']);
     expect(c.dnd).toBe(1);
     expect(results(r.log)).toEqual(['kunde, vip, alt', 'alt, gibt-es-nicht', 'DND on']);
     const again = await runWorkflow(t, [{ type: 'set_dnd', value: false }], { contact: { dnd: 1 } });
-    expect(contactOf(t, again.contact.id).dnd).toBe(0);
+    expect((await contactOf(t, again.contact.id)).dnd).toBe(0);
     expect(results(again.log)).toEqual(['DND off']);
   });
 
@@ -41,18 +41,18 @@ describe('deals and the review request', () => {
   it('creates a deal for the contact and sets the status of the newest one', async () => {
     const pipe = (await t.api.post('/api/pipelines', { name: 'Neukunden', stages: ['Neu', 'Gespräch'] })).data;
     const r = await runWorkflow(t, [{ type: 'create_opportunity', pipeline_id: pipe.id, stage_id: pipe.stages[1].id, name: 'Paket für {{contact.first_name}}', value: '1.200' }, { type: 'set_opportunity_status', pipeline_id: pipe.id, status: 'won' }, { type: 'set_opportunity_status', pipeline_id: 'andere-pipeline', status: 'lost' }]);
-    const deal = t.app.db.get<any>('SELECT * FROM opportunities WHERE contact_id = ?', r.contact.id)!;
+    const deal = (await t.app.db.get<any>('SELECT * FROM opportunities WHERE contact_id = ?', r.contact.id))!;
     expect(deal).toMatchObject({ name: 'Paket für Erika', stage_id: pipe.stages[1].id, status: 'won', pipeline_id: pipe.id });
     expect(results(r.log)[2]).toBe('no opportunity');
-    expect(t.app.db.all('SELECT id FROM opportunities WHERE location_id = ? AND contact_id = ?', loc, r.contact.id)).toHaveLength(1);
+    expect((await t.app.db.all('SELECT id FROM opportunities WHERE location_id = ? AND contact_id = ?', loc, r.contact.id))).toHaveLength(1);
   });
 
   it('sends a review request by e-mail with a personal link and records it for the sub-account', async () => {
     const r = await runWorkflow(t, [{ type: 'review_request', channel: 'email' }]);
     expect(results(r.log)).toEqual(['Review request sent']);
-    const req = t.app.db.all<any>('SELECT * FROM review_requests WHERE contact_id = ?', r.contact.id);
+    const req = (await t.app.db.all<any>('SELECT * FROM review_requests WHERE contact_id = ?', r.contact.id));
     expect(req).toHaveLength(1);
-    const msg = t.app.db.get<any>(`SELECT * FROM messages WHERE contact_id = ? AND direction = 'out' ORDER BY created_at DESC`, r.contact.id)!;
+    const msg = (await t.app.db.get<any>(`SELECT * FROM messages WHERE contact_id = ? AND direction = 'out' ORDER BY created_at DESC`, r.contact.id))!;
     expect(msg.body).toContain(`/r/${req[0].token}`);
     // the request belongs to the sub-account of the run
     expect(req[0].location_id).toBe(loc);
@@ -72,8 +72,8 @@ describe('workflow membership', () => {
     const r = await runWorkflow(t, [{ type: 'add_to_workflow', workflow_id: target.id }, { type: 'add_to_workflow', workflow_id: target.id }, { type: 'add_to_workflow', workflow_id: paused.id }]);
     await new Promise((res) => setTimeout(res, 30));
     expect(results(r.log)).toEqual(['started', 'already enrolled', 'Target workflow not active']);
-    expect(readRun(t, target.id, r.contact.id).run.status).toBe('waiting');
-    expect(readRun(t, paused.id, r.contact.id).run).toBeUndefined();
+    expect((await readRun(t, target.id, r.contact.id)).run.status).toBe('waiting');
+    expect((await readRun(t, paused.id, r.contact.id)).run).toBeUndefined();
   });
 
   it('removes only the contact of the run from the other workflow', async () => {
@@ -81,13 +81,13 @@ describe('workflow membership', () => {
     const a = await runWorkflow(t, [{ type: 'add_to_workflow', workflow_id: target.id }]);
     const b = await runWorkflow(t, [{ type: 'add_to_workflow', workflow_id: target.id }]);
     await new Promise((res) => setTimeout(res, 30));
-    expect(readRun(t, target.id, a.contact.id).run.status).toBe('waiting');
-    expect(readRun(t, target.id, b.contact.id).run.status).toBe('waiting');
+    expect((await readRun(t, target.id, a.contact.id)).run.status).toBe('waiting');
+    expect((await readRun(t, target.id, b.contact.id)).run.status).toBe('waiting');
     const rm = await mk('Raus', 'active', [{ type: 'remove_from_workflow', workflow_id: target.id }]);
     await t.api.post(`/api/workflows/${rm.id}/enroll`, { contact_ids: [a.contact.id] });
-    expect(results(readRun(t, rm.id, a.contact.id).log)).toEqual(['removed']);
-    expect(readRun(t, target.id, a.contact.id).run.status).toBe('stopped');
-    expect(readRun(t, target.id, b.contact.id).run.status).toBe('waiting');
+    expect(results((await readRun(t, rm.id, a.contact.id)).log)).toEqual(['removed']);
+    expect((await readRun(t, target.id, a.contact.id)).run.status).toBe('stopped');
+    expect((await readRun(t, target.id, b.contact.id)).run.status).toBe('waiting');
   });
 });
 
@@ -100,7 +100,7 @@ describe('team notice and steps whose service is not set up', () => {
   it('creates a ticket for the contact', async () => {
     const r = await runWorkflow(t, [{ type: 'ticket_create', subject: 'Rückruf für {{contact.first_name}}', description: 'Automatisch angelegt', priority: 'hoch' }]);
     expect(results(r.log)[0]).toMatch(/^Ticket #\d+ created$/);
-    const ticket = t.app.db.get<any>('SELECT * FROM tickets WHERE contact_id = ?', r.contact.id)!;
+    const ticket = (await t.app.db.get<any>('SELECT * FROM tickets WHERE contact_id = ?', r.contact.id))!;
     expect(ticket).toMatchObject({ subject: 'Rückruf für Erika', priority: 'hoch', location_id: loc });
   });
 
@@ -124,7 +124,7 @@ describe('triggers that only needed the event', () => {
     await t.api.patch(`/api/workflows/${w.id}`, { status: 'active' });
     t.app.events.emit(loc, type, { contactId: c.id, ...data });
     await t.app.events.flush();
-    return { run: readRun(t, w.id, c.id).run, wf: w, contact: c };
+    return { run: (await readRun(t, w.id, c.id)).run, wf: w, contact: c };
   };
 
   it('tag removed: only for the configured tag', async () => {
@@ -152,6 +152,6 @@ describe('triggers that only needed the event', () => {
     await t.api.patch(`/api/workflows/${w.id}`, { status: 'active' });
     t.app.events.emit(other.id ?? 'unbekannt', 'contract.declined', { contactId: c.id });
     await t.app.events.flush();
-    expect(readRun(t, w.id, c.id).run).toBeUndefined();
+    expect((await readRun(t, w.id, c.id)).run).toBeUndefined();
   });
 });

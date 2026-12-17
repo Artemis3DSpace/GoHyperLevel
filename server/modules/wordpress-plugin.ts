@@ -88,15 +88,15 @@ export const wordpressPluginModule: Module = {
   name: 'wordpress-plugin',
   register(app: App) {
     const { db, router } = app;
-    const brandOf = () => getBranding(app).name || 'HyperLevel';
+    const brandOf = async () => (await getBranding(app)).name || 'HyperLevel';
 
-    router.get('/api/wordpress-plugin', 'location', (ctx) => ({
+    router.get('/api/wordpress-plugin', 'location', async (ctx) => ({
       download_url: `/api/wordpress-plugin.zip?locationId=${encodeURIComponent(ctx.locationId)}`,
-      forms: db.all<any>('SELECT id, name FROM forms WHERE location_id = ? ORDER BY name LIMIT 50', ctx.locationId).map((f) => ({ name: f.name, shortcode: `[hyperlevel_form id="${f.id}"]` })),
-      calendars: db.all<any>('SELECT name, slug FROM calendars WHERE location_id = ? AND active = 1 ORDER BY name LIMIT 50', ctx.locationId).map((c) => ({ name: c.name, shortcode: `[hyperlevel_calendar slug="${c.slug}"]` })),
+      forms: (await db.all<any>('SELECT id, name FROM forms WHERE location_id = ? ORDER BY name LIMIT 50', ctx.locationId)).map((f) => ({ name: f.name, shortcode: `[hyperlevel_form id="${f.id}"]` })),
+      calendars: (await db.all<any>('SELECT name, slug FROM calendars WHERE location_id = ? AND active = 1 ORDER BY name LIMIT 50', ctx.locationId)).map((c) => ({ name: c.name, shortcode: `[hyperlevel_calendar slug="${c.slug}"]` })),
     }));
-    router.get('/api/wordpress-plugin.zip', 'location', (ctx) => {
-      const php = pluginPhp({ base: app.baseUrl(), locationId: ctx.locationId, brand: brandOf() || 'HyperLevel', version: '1.0.0' });
+    router.get('/api/wordpress-plugin.zip', 'location', async (ctx) => {
+      const php = pluginPhp({ base: (await app.baseUrl()), locationId: ctx.locationId, brand: (await brandOf()) || 'HyperLevel', version: '1.0.0' });
       const readme = `=== HyperLevel ===\nStable tag: 1.0.0\n\nFormulare: [hyperlevel_form id="…"]\nTermine: [hyperlevel_calendar slug="…"]\nLive-Chat und Attribution: Einstellungen → HyperLevel.\n`;
       const zip = zipStore([
         { name: 'hyperlevel/hyperlevel.php', data: php },

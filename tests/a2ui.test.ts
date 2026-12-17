@@ -168,9 +168,9 @@ describe('appointment picker in the website chat', () => {
     const ok = await a2(visitor, action(surfaceId, { calendar_id: calId, slot: [`${day}T08:00`], name: 'Karla Klick', email: 'karla@example.com' }));
     expect(ok.status).toBe(200);
     expect(ok.j.messages[0].updateComponents.components.find((c: any) => c.id === 'done').text).toContain('Gebucht: Erstbefund');
-    const appt = t.app.db.get<any>('SELECT * FROM appointments WHERE id = ?', ok.j.appointment_id);
+    const appt = (await t.app.db.get<any>('SELECT * FROM appointments WHERE id = ?', ok.j.appointment_id));
     expect(appt).toMatchObject({ calendar_id: calId, source: 'KI-Assistent' });
-    expect(t.app.db.get<any>('SELECT * FROM contacts WHERE id = ?', appt.contact_id)).toMatchObject({ first_name: 'Karla', last_name: 'Klick', email: 'karla@example.com' });
+    expect((await t.app.db.get<any>('SELECT * FROM contacts WHERE id = ?', appt.contact_id))).toMatchObject({ first_name: 'Karla', last_name: 'Klick', email: 'karla@example.com' });
     const log = await chatLog(visitor);
     expect(log.some((m) => m.direction === 'in' && m.body.startsWith('Termin gewählt: Erstbefund'))).toBe(true);
     expect(log.at(-1).body).toContain(`Verschieben: http://localhost/book/move/${appt.manage_token}`);
@@ -179,7 +179,7 @@ describe('appointment picker in the website chat', () => {
     expect(componentsOf(again).some((c: any) => c.id === 'done')).toBe(true);
     const twice = await a2(visitor, action(surfaceId, { calendar_id: calId, slot: [`${day}T08:30`], name: 'Karla Klick', email: 'karla@example.com' }));
     expect(twice.j.messages[0].updateDataModel.value).toMatch(/schon gebucht/);
-    expect(t.app.db.get<any>(`SELECT COUNT(*) n FROM appointments WHERE contact_id = ?`, appt.contact_id).n).toBe(1);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) n FROM appointments WHERE contact_id = ?`, appt.contact_id)).n).toBe(1);
   });
 
   it('keeps surfaces to their visitor and refuses broken messages', async () => {

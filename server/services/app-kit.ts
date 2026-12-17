@@ -137,8 +137,8 @@ export const WHEN_FIELDS: FieldDef[] = [
 ];
 
 /** Start and end of the step's "Timing" in the sub-account's time zone (DST-safe). */
-export function whenOf(app: App, locationId: string, step: any, vars: Record<string, any>): { start: Date; end: Date; minutes: number } {
-  const tz = tzOf(app, locationId);
+export async function whenOf(app: App, locationId: string, step: any, vars: Record<string, any>): Promise<{ start: Date; end: Date; minutes: number }> {
+  const tz = (await tzOf(app, locationId));
   let start: Date;
   if (step.when === 'at') {
     const d = parseDate(text(step.date, vars), tz);

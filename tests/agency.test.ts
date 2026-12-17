@@ -74,11 +74,11 @@ describe('white-label branding', () => {
   });
 
   it('shows the new product name where a saved branding still has the old default "GoHigh"', async () => {
-    const row = t.app.db.get('SELECT value FROM agency_settings WHERE key = ?', 'branding');
+    const row = (await t.app.db.get('SELECT value FROM agency_settings WHERE key = ?', 'branding'));
     const saved = JSON.parse(row.value);
-    t.app.db.run('UPDATE agency_settings SET value = ? WHERE key = ?', JSON.stringify({ ...saved, name: 'GoHigh' }), 'branding');
+    await t.app.db.run('UPDATE agency_settings SET value = ? WHERE key = ?', JSON.stringify({ ...saved, name: 'GoHigh' }), 'branding');
     expect((await t.api.get('/api/branding')).data).toMatchObject({ name: 'HyperLevel', color: '#ff5500' });
-    t.app.db.run('UPDATE agency_settings SET value = ? WHERE key = ?', row.value, 'branding');
+    await t.app.db.run('UPDATE agency_settings SET value = ? WHERE key = ?', row.value, 'branding');
   });
 });
 
@@ -190,7 +190,7 @@ describe('custom domains and the agent', () => {
     const site = (await t.api.get('/api/funnels')).data[0];
     await t.api.patch(`/api/funnels/${site.id}`, { domain: 'kunde-test.de' });
     expect(await getWithHost('/', 'www.kunde-test.de')).toContain('<html');
-    expect(await getWithHost('/impressum', 'kunde-test.de')).toContain('Impressum');
+    expect(await getWithHost('/imprint', 'kunde-test.de')).toContain('Imprint');
     expect((await t.api.patch(`/api/funnels/${site.id}`, { domain: 'localhost' })).status).toBe(400);
 
     expect((await t.api.raw('/api/agent/domains')).status).toBe(404);

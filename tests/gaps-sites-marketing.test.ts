@@ -28,7 +28,7 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const connectPostiz = async () => {
   await t.api.patch('/api/agency/social', { url: 'https://postiz.test', api_key: 'k' });
@@ -103,7 +103,7 @@ describe('evergreen queues', () => {
     expect(posted.at(-1).posts[0].value[0].content).toBe('Tipp 1');
     expect(posted.at(-1).type).toBe('now');
     // Due now: the scheduler posts the next one.
-    t.app.db.run('UPDATE social_queues SET next_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), q.id);
+    await t.app.db.run('UPDATE social_queues SET next_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), q.id);
     await t.app.services.socialQueues.run(q.id);
     expect(posted.at(-1).posts[0].value[0].content).toBe('Tipp 2');
     expect(posted.length).toBe(before + 2);
@@ -209,14 +209,14 @@ describe('own wording for system mails', () => {
     expect(mails[0].text).toMatch(/^Moin Chef! Klick: http:\/\/localhost\/app\/\?magic=/);
     // Back to the built-in text.
     await t.api.del('/api/agency/system-mails/magic_login');
-    const fallback = t.app.services.systemMail('magic_login', { subject: 'S', text: 'T' }, { link: 'x' });
+    const fallback = (await t.app.services.systemMail('magic_login', { subject: 'S', text: 'T' }, { link: 'x' }));
     expect(fallback).toEqual({ subject: 'S', text: 'T' });
   });
 });
 
 describe('review requests in bulk and reminders', () => {
   it('sends to everyone with a tag, skips missing addresses and recent ones, and reminds once', async () => {
-    const mk = (b: any) => t.api.post('/api/contacts', { ...b, tags: ['bewerten'] });
+    const mk = async (b: any) => (await t.api.post('/api/contacts', { ...b, tags: ['bewerten'] }));
     const a = (await mk({ first_name: 'A', email: 'rq-a@example.com' })).data;
     const b = (await mk({ first_name: 'B', phone: '+49 151 1112223' })).data;
     const c = (await mk({ first_name: 'C', email: 'rq-c@example.com' })).data;
@@ -227,9 +227,9 @@ describe('review requests in bulk and reminders', () => {
     expect((await t.api.post('/api/reviews/request/bulk', {})).status).toBe(400);
     // Reminder after 3 days for the unanswered request of A.
     expect((await t.api.put('/api/reviews/request-settings', { followup_days: 3, skip_days: 90 })).data).toEqual({ followup_days: 3, skip_days: 90 });
-    t.app.db.run("UPDATE review_requests SET created_at = ? WHERE contact_id = ?", new Date(Date.now() - 4 * 864e5).toISOString(), a.id);
+    await t.app.db.run("UPDATE review_requests SET created_at = ? WHERE contact_id = ?", new Date(Date.now() - 4 * 864e5).toISOString(), a.id);
     expect(await t.app.services.reviewFollowups()).toBe(1);
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM review_requests WHERE contact_id = ?', a.id)!.n).toBe(2);
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM review_requests WHERE contact_id = ?', a.id))!.n).toBe(2);
     // Only once.
     expect(await t.app.services.reviewFollowups()).toBe(0);
   });

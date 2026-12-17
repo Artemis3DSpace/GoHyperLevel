@@ -212,7 +212,7 @@ export function requireText(v: unknown, label: string): string {
 }
 
 /** The sub-account's time zone. */
-export const tzOf = (app: App, locationId: string) => app.location(locationId)?.timezone || 'Europe/Berlin';
+export const tzOf = async (app: App, locationId: string) => (await app.location(locationId))?.timezone || 'Europe/Berlin';
 
 /** `def`s of one module as the registry shapes the engine and the editor use. */
 export function registerActions(app: App, defs: ActionDef[]) {

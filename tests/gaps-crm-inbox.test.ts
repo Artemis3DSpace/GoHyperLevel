@@ -12,11 +12,11 @@ beforeAll(async () => {
   t = await startTestApp();
   me = (await t.setup()).user?.id ?? '';
   loc = t.api.location;
-  if (!me) me = t.app.db.get<{ id: string }>('SELECT id FROM users LIMIT 1')!.id;
+  if (!me) me = (await t.app.db.get<{ id: string }>('SELECT id FROM users LIMIT 1'))!.id;
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
-const convOf = (contactId: string) => t.app.db.get<{ id: string }>('SELECT id FROM conversations WHERE contact_id = ?', contactId)!.id;
+const convOf = async (contactId: string) => (await t.app.db.get<{ id: string }>('SELECT id FROM conversations WHERE contact_id = ?', contactId))!.id;
 const listIds = async (qs: string) => ((await t.api.get(`/api/conversations?${qs}`)).data as any[]).map((c) => c.contact_id).sort();
 
 describe('inbox filters and message search', () => {
@@ -29,12 +29,12 @@ describe('inbox filters and message search', () => {
   });
 
   it('filters conversations by tag, open deal in a pipeline/stage and contact owner', async () => {
-    receiveMessage(t.app, loc, { channel: 'email', from: 'anna@example.com', subject: 'Angebot', body: 'Bitte schicken Sie mir das Angebot für die Küchenrenovierung.' });
-    receiveMessage(t.app, loc, { channel: 'sms', from: '+491701234567', body: 'Ist die Rechnung 2026-17 schon bezahlt?' });
-    receiveMessage(t.app, loc, { channel: 'email', from: 'cem@example.com', subject: 'Termin', body: '<p>Können wir den Termin verschieben? Grüße</p>' });
-    for (const [k, v] of Object.entries({ anna: `email = 'anna@example.com'`, ben: `phone = '+491701234567'`, cem: `email = 'cem@example.com'` })) ids[k] = t.app.db.get<{ id: string }>(`SELECT id FROM contacts WHERE location_id = ? AND ${v}`, loc)!.id;
+    await receiveMessage(t.app, loc, { channel: 'email', from: 'anna@example.com', subject: 'Angebot', body: 'Bitte schicken Sie mir das Angebot für die Küchenrenovierung.' });
+    await receiveMessage(t.app, loc, { channel: 'sms', from: '+491701234567', body: 'Ist die Rechnung 2026-17 schon bezahlt?' });
+    await receiveMessage(t.app, loc, { channel: 'email', from: 'cem@example.com', subject: 'Termin', body: '<p>Können wir den Termin verschieben? Grüße</p>' });
+    for (const [k, v] of Object.entries({ anna: `email = 'anna@example.com'`, ben: `phone = '+491701234567'`, cem: `email = 'cem@example.com'` })) ids[k] = (await t.app.db.get<{ id: string }>(`SELECT id FROM contacts WHERE location_id = ? AND ${v}`, loc))!.id;
     await t.api.patch(`/api/contacts/${ids.anna}`, { tags: ['vip'] });
-    t.app.db.run('UPDATE contacts SET assigned_to = ? WHERE id = ?', me, ids.cem);
+    await t.app.db.run('UPDATE contacts SET assigned_to = ? WHERE id = ?', me, ids.cem);
     const pipe = (await t.api.post('/api/pipelines', { name: 'Vertrieb', stages: [{ name: 'Neu' }, { name: 'Angebot' }] })).data;
     const stage = pipe.stages[1].id;
     expect((await t.api.post('/api/opportunities', { pipeline_id: pipe.id, stage_id: stage, contact_id: ids.ben, name: 'Deal Ben' })).status).toBe(200);
@@ -58,7 +58,7 @@ describe('inbox filters and message search', () => {
     expect(r.data.fts).toBe(true);
     expect(r.data.complete).toBe(true);
     expect(r.data.hits).toHaveLength(1);
-    expect(r.data.hits[0]).toMatchObject({ conversation_id: convOf(ids.anna), contact_id: ids.anna, channel: 'email', direction: 'in', subject: 'Angebot' });
+    expect(r.data.hits[0]).toMatchObject({ conversation_id: (await convOf(ids.anna)), contact_id: ids.anna, channel: 'email', direction: 'in', subject: 'Angebot' });
     expect(r.data.hits[0].snippet).toContain('\u0001Küchenrenovierung\u0002');
     expect((await t.api.get('/api/conversations/search?q=termin verschieben')).data.hits[0].snippet).not.toContain('<p>');
     expect((await t.api.get('/api/conversations/search?q=rechnung&channel=email')).data.hits).toHaveLength(0);
@@ -74,12 +74,12 @@ describe('inbox filters and message search', () => {
     expect(sent.status).toBe(200);
     const hits = (await t.api.get('/api/conversations/search?q=zahlung eingegangen')).data.hits;
     expect(hits).toEqual([expect.objectContaining({ direction: 'out', message_id: sent.data.id })]);
-    t.app.db.run(`UPDATE messages SET body = 'Zahlungseingang bestätigt' WHERE id = ?`, sent.data.id);
+    await t.app.db.run(`UPDATE messages SET body = 'Zahlungseingang bestätigt' WHERE id = ?`, sent.data.id);
     expect((await t.api.get('/api/conversations/search?q=eingegangen')).data.hits).toHaveLength(0);
     expect((await t.api.get('/api/conversations/search?q=zahlungseingang')).data.hits).toHaveLength(1);
     await t.api.del(`/api/contacts/${ids.ben}`);
     expect((await t.api.get('/api/conversations/search?q=zahlungseingang')).data.hits).toHaveLength(0);
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages_fts')!.n).toBe(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages')!.n);
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages_fts'))!.n).toBe((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages'))!.n);
   });
 
   it('hides blocked senders from the search like from the list, and other sub-accounts never match', async () => {
@@ -87,7 +87,7 @@ describe('inbox filters and message search', () => {
     expect((await t.api.get('/api/conversations/search?q=termin')).data.hits).toHaveLength(0);
     expect((await t.api.get('/api/conversations/search?q=termin&filter=spam')).data.hits).toHaveLength(1);
     const other = (await t.api.post('/api/locations', { name: 'Zweiter Kunde' })).data.id;
-    receiveMessage(t.app, other, { channel: 'email', from: 'x@example.com', body: 'Küchenrenovierung woanders' });
+    await receiveMessage(t.app, other, { channel: 'email', from: 'x@example.com', body: 'Küchenrenovierung woanders' });
     expect((await t.api.get('/api/conversations/search?q=kuchenrenovierung')).data.hits).toHaveLength(1);
   });
 
@@ -103,39 +103,43 @@ describe('inbox filters and message search', () => {
 
 describe('message index on an existing database', () => {
   it('indexes the messages of a database that had none – large ones in slices, new messages right away', async () => {
-    const { mkdtempSync, rmSync } = await import('node:fs');
-    const { tmpdir } = await import('node:os');
-    const { join } = await import('node:path');
-    const dir = mkdtempSync(join(tmpdir(), 'pghl-fts-'));
-    const dbFile = join(dir, 'keep.db');
-    const a = await startTestApp({ dataDir: dir, dbFile });
+    const postgres = (await import('postgres')).default;
+    const { testWorkerSchema } = await import('./helpers.js');
+    const schema = testWorkerSchema('fts');
+    const databaseUrl = process.env.DATABASE_URL || process.env.PGHL_POSTGRES_URL || 'postgresql:///pghl_migration_20261216?host=/tmp';
+    const admin = postgres(databaseUrl, { prepare: false, max: 1, onnotice: () => {} });
+    await admin.unsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    const a = await startTestApp({ postgresSchema: schema, skipMigrations: false });
     await a.setup();
     const l = a.api.location;
-    receiveMessage(a.app, l, { channel: 'email', from: 'alt@example.com', body: 'Seit Jahren treuer Kunde' });
-    const conv = a.app.db.get<{ id: string; contact_id: string }>('SELECT id, contact_id FROM conversations LIMIT 1')!;
-    // A database from before the index: no FTS table, 25 000 old messages.
-    a.app.db.raw.exec('DROP TRIGGER messages_fts_ai; DROP TRIGGER messages_fts_ad; DROP TRIGGER messages_fts_au; DROP TABLE messages_fts; DROP TABLE messages_fts_state;');
-    a.app.db.raw.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 25000)
+    await receiveMessage(a.app, l, { channel: 'email', from: 'alt@example.com', body: 'Seit Jahren treuer Kunde' });
+    const conv = (await a.app.db.get<{ id: string; contact_id: string }>('SELECT id, contact_id FROM conversations LIMIT 1'))!;
+    // A database from before the index: no index table or triggers, 25 000 old messages.
+    for (const t of ['messages_fts_ai', 'messages_fts_ad', 'messages_fts_au']) await a.app.db.run(`DROP TRIGGER IF EXISTS ${t} ON messages`);
+    await a.app.db.run('DROP TABLE IF EXISTS messages_fts');
+    await a.app.db.run('DROP TABLE IF EXISTS messages_fts_state');
+    await a.app.db.run(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 25000)
       INSERT INTO messages (id, location_id, conversation_id, contact_id, channel, direction, subject, body, status, created_at)
       SELECT 'old' || i, '${l}', '${conv.id}', '${conv.contact_id}', 'email', 'in', '', 'Altnachricht Nummer ' || i, 'received', '2020-01-01T00:00:00.000Z' FROM n`);
     const cookie = a.api.cookie;
     await a.close().catch(() => undefined);
-    const b = await startTestApp({ dataDir: dir, dbFile });
+    const b = await startTestApp({ postgresSchema: schema, skipMigrations: false });
     try {
-      const call = (p: string) => b.api.get(p, { cookie, 'x-location-id': l });
-      receiveMessage(b.app, l, { channel: 'email', from: 'neu@example.com', body: 'Brandneue Anfrage zur Wärmepumpe' });
+      const call = async (p: string) => (await b.api.get(p, { cookie, 'x-location-id': l }));
+      await receiveMessage(b.app, l, { channel: 'email', from: 'neu@example.com', body: 'Brandneue Anfrage zur Wärmepumpe' });
       const early = (await call('/api/conversations/search?q=warmepumpe')).data;
       expect(early.hits).toHaveLength(1);
       expect(early.complete).toBe(false);
-      (b.app.services.messageSearchBackfill as () => void)();
+      await b.app.services.messageSearchBackfill();
       const done = (await call('/api/conversations/search?q=treuer kunde')).data;
       expect(done.complete).toBe(true);
       expect(done.hits).toHaveLength(1);
       expect((await call('/api/conversations/search?q=altnachricht&limit=100')).data.hits).toHaveLength(100);
-      expect(b.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages_fts')!.n).toBe(b.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages')!.n);
+      expect((await b.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages_fts'))!.n).toBe((await b.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages'))!.n);
     } finally {
       await b.close().catch(() => undefined);
-      rmSync(dir, { recursive: true, force: true });
+      await admin.unsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
+      await admin.end({ timeout: 2 }).catch(() => undefined);
     }
   }, 60_000);
 });

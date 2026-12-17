@@ -49,13 +49,13 @@ describe('web push to contacts', () => {
     // visitor known by attribution, contact created later by a form
     const contact = (await t.api.post('/api/contacts', { first_name: 'Pia', email: 'pia@example.com' })).data;
     const vid = 'visitor0123456789abcd';
-    t.app.db.run('INSERT INTO attribution_visitors (location_id, visitor_id, created_at, last_seen_at) VALUES (?, ?, ?, ?)', loc, vid, new Date().toISOString(), new Date().toISOString());
+    await t.app.db.run('INSERT INTO attribution_visitors (location_id, visitor_id, created_at, last_seen_at) VALUES (?, ?, ?, ?)', loc, vid, new Date().toISOString(), new Date().toISOString());
     const d1 = device();
     let r = await t.api.raw(`/api/public/push/${loc}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subscription: d1, attr: signVisitor('test-secret', vid) }) });
     expect(await r.json()).toEqual({ ok: true, linked: false });
     // the visitor fills in a form → attribution links → the subscription follows
-    t.app.services.attribution.capture(undefined, loc, contact.id, 'form', { visitorId: vid });
-    expect(t.app.db.get('SELECT contact_id FROM contact_push_subs WHERE endpoint = ?', d1.endpoint).contact_id).toBe(contact.id);
+    await t.app.services.attribution.capture(undefined, loc, contact.id, 'form', { visitorId: vid });
+    expect((await t.app.db.get('SELECT contact_id FROM contact_push_subs WHERE endpoint = ?', d1.endpoint)).contact_id).toBe(contact.id);
     // a second device of an already linked visitor is linked right away
     const d2 = { ...device(), endpoint: 'https://fcm.googleapis.com/fcm/send/gone-device' };
     r = await t.api.raw(`/api/public/push/${loc}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subscription: d2, attr: signVisitor('test-secret', vid) }) });
@@ -68,11 +68,11 @@ describe('web push to contacts', () => {
     expect(pushed.map((p) => p.url)).toEqual([d1.endpoint, d2.endpoint]);
     expect(pushed[0].headers.authorization).toMatch(/^vapid t=.+, k=/);
     // the gone device was removed
-    expect(t.app.db.get('SELECT COUNT(*) n FROM contact_push_subs WHERE contact_id = ?', contact.id).n).toBe(1);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM contact_push_subs WHERE contact_id = ?', contact.id)).n).toBe(1);
   });
 
   it('workflow action „Push an Kontakt“ and the funnel bell', async () => {
-    const contact = t.app.db.get(`SELECT * FROM contacts WHERE email = 'pia@example.com'`);
+    const contact = (await t.app.db.get(`SELECT * FROM contacts WHERE email = 'pia@example.com'`));
     const wf = await t.api.post('/api/workflows', { name: 'Push', trigger: { type: 'manual', config: {} }, steps: [{ id: 'p', type: 'push_contact', title: 'Hallo {{contact.first_name}}', body: 'Dein Termin ist bestätigt', url: 'https://example.com/termin' }] });
     expect(wf.status).toBe(200);
     await t.api.patch(`/api/workflows/${wf.data.id}`, { status: 'active' });
@@ -82,7 +82,7 @@ describe('web push to contacts', () => {
     await t.app.events.flush();
     for (let i = 0; i < 20 && pushed.length === n; i++) await new Promise((res) => setTimeout(res, 25));
     expect(pushed.length).toBe(n + 1);
-    const msg = t.app.db.get(`SELECT * FROM messages WHERE contact_id = ? AND channel = 'push' ORDER BY created_at DESC LIMIT 1`, contact.id);
+    const msg = (await t.app.db.get(`SELECT * FROM messages WHERE contact_id = ? AND channel = 'push' ORDER BY created_at DESC LIMIT 1`, contact.id));
     expect(msg).toMatchObject({ subject: 'Hallo Pia', body: 'Dein Termin ist bestätigt', source: 'Workflow', status: 'sent' });
     // funnel pages get the bell button
     const f = (await t.api.post('/api/funnels', { name: 'Herbst' })).data;

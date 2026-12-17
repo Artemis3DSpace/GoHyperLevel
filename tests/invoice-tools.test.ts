@@ -31,7 +31,7 @@ beforeAll(async () => {
   agency = (await t.api.post('/api/agency/api-keys', { name: 'Rechnungen' })).data.key;
   locKey = (await t.api.post('/api/api-keys', { name: 'Sub-Account' })).data.key;
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 describe('invoice MCP tools', () => {
   it('are listed with their safety hints', async () => {
@@ -56,7 +56,7 @@ describe('invoice MCP tools', () => {
     const part = await ok('ghl_invoice_record_payment', { location_id: loc, invoice_id: d.id, amount_cents: 5000, method: 'Überweisung' });
     expect(part).toMatchObject({ paid: false, state: 'partially_paid', open_cents: 6900 });
     const x = await ok('ghl_invoice_xrechnung', { location_id: loc, invoice_id: d.id, syntax: 'ubl' });
-    expect(x).toMatchObject({ syntax: 'ubl', filename: 'Rechnung-RE-1001-xrechnung-ubl.xml' });
+    expect(x).toMatchObject({ syntax: 'ubl', filename: 'Invoice-RE-1001-xrechnung-ubl.xml' });
     expect(x.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(x.validation).toMatchObject({ valid: true, errors: [] });
     expect(validateEInvoice(x.xml).valid).toBe(true);

@@ -42,7 +42,7 @@ export const connectorSheetsModule: Module = {
     const { db, router } = app;
     const oauthFetch = (): typeof fetch => app.services.oauthFetch ?? fetch;
     const redirectUri = () => `${app.baseUrl()}/oauth/google/sheets/callback`;
-    const conn = (loc: string) => db.get('SELECT * FROM sheets_connections WHERE location_id = ?', loc);
+    const conn = async (loc: string) => (await db.get('SELECT * FROM sheets_connections WHERE location_id = ?', loc));
 
     registerConnector(app, {
       key: 'google_sheets',
@@ -58,23 +58,23 @@ export const connectorSheetsModule: Module = {
         'In the sub-account Apps → Direct connections → Google Sheets → “Connect with Google”.',
         'Export creates a new spreadsheet (or a new sheet); import reads the first row as column names (email, first name, phone …).',
       ],
-      probe: (_a, loc) => {
-        const c = conn(loc);
+      probe: async (_a, loc) => {
+        const c = (await conn(loc));
         if (c) return { status: 'ok', detail: `Connected: ${c.account_email || 'Google account'}` };
-        return clientConfig(app, 'google') ? { status: 'info', detail: 'Ready – connect with Google' } : { status: 'missing', detail: 'Google OAuth app missing (agency)' };
+        return (await clientConfig(app, 'google')) ? { status: 'info', detail: 'Ready – connect with Google' } : { status: 'missing', detail: 'Google OAuth app missing (agency)' };
       },
     });
 
     /** A valid access token for the sub-account (refreshed when it is about to expire). */
     const accessToken = async (loc: string): Promise<string> => {
-      const c = conn(loc);
+      const c = (await conn(loc));
       if (!c) throw new HttpError(409, 'Google Sheets is not connected (Apps → Direct connections).');
       if (c.access_token && c.expires_at && Date.parse(c.expires_at) - Date.now() > 60_000) return openSecret(app, c.access_token);
-      const cfg = clientConfig(app, 'google');
+      const cfg = (await clientConfig(app, 'google'));
       if (!cfg) throw new HttpError(409, 'The agency Google OAuth app is missing (Agency → Integrations).');
       try {
         const t = await refreshTokens(oauthFetch(), 'google', cfg, { refreshToken: openSecret(app, c.refresh_token), scopes: SCOPES });
-        db.run(
+        await db.run(
           'UPDATE sheets_connections SET access_token = ?, expires_at = ?, refresh_token = COALESCE(?, refresh_token), updated_at = ? WHERE location_id = ?',
           sealSecret(app, t.access_token),
           new Date(Date.now() + t.expires_in * 1000).toISOString(),
@@ -101,10 +101,10 @@ export const connectorSheetsModule: Module = {
     /** For workflow steps (modules/connector-apps-work.ts): one authenticated Sheets call of a sub-account. */
     app.services.sheetsApi = sheets;
 
-    router.get('/api/sheets', 'location', (ctx) => {
-      const c = conn(ctx.locationId);
+    router.get('/api/sheets', 'location', async (ctx) => {
+      const c = (await conn(ctx.locationId));
       return {
-        oauth_ready: !!clientConfig(app, 'google'),
+        oauth_ready: !!(await clientConfig(app, 'google')),
         connected: !!c,
         account_email: c?.account_email ?? '',
         redirect_uri: redirectUri(),
@@ -112,15 +112,15 @@ export const connectorSheetsModule: Module = {
         last_import: c ? JSON.parse(c.last_import || '{}') : {},
       };
     });
-    router.post('/api/sheets/connect', 'location', (ctx) => {
+    router.post('/api/sheets/connect', 'location', async (ctx) => {
       const sid = ctx.cookies[SESSION_COOKIE];
       if (!sid || ctx.via !== 'session') throw new HttpError(403, 'Connect only works while signed in in the browser.');
-      const cfg = clientConfig(app, 'google');
+      const cfg = (await clientConfig(app, 'google'));
       if (!cfg) throw new HttpError(409, 'The agency has not set up a Google OAuth app yet (Agency → Integrations).');
       const nonce = token(18);
       const { verifier, challenge } = pkcePair();
-      db.run('DELETE FROM sheets_pending WHERE expires_at < ?', now());
-      db.insert('sheets_pending', { nonce, location_id: ctx.locationId, user_id: ctx.user!.id, verifier, redirect_uri: redirectUri(), expires_at: new Date(Date.now() + STATE_TTL_MS).toISOString() });
+      await db.run('DELETE FROM sheets_pending WHERE expires_at < ?', now());
+      await db.insert('sheets_pending', { nonce, location_id: ctx.locationId, user_id: ctx.user!.id, verifier, redirect_uri: redirectUri(), expires_at: new Date(Date.now() + STATE_TTL_MS).toISOString() });
       const state = signState(app.config.secret, { n: nonce, p: 'google', k: PURPOSE, u: ctx.user!.id, s: sha256(sid), l: ctx.locationId, e: Date.now() + STATE_TTL_MS });
       return { url: authorizeUrl('google', cfg, { redirectUri: redirectUri(), scopes: SCOPES, state, challenge }) };
     });
@@ -128,7 +128,7 @@ export const connectorSheetsModule: Module = {
     const back = (params: Record<string, string>) => redirect(`/app/apps/direct?${new URLSearchParams(params)}`);
     router.get('/oauth/google/sheets/callback', 'public', async (ctx) => {
       const sid = ctx.cookies[SESSION_COOKIE];
-      const user = sid ? db.get(`SELECT u.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`, sha256(sid), now()) : undefined;
+      const user = sid ? (await db.get(`SELECT u.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`, sha256(sid), now())) : undefined;
       if (!user) return html(messagePage('Nicht angemeldet', 'Bitte zuerst anmelden und dann noch einmal verbinden.'), 401);
       let st;
       try {
@@ -137,11 +137,11 @@ export const connectorSheetsModule: Module = {
       } catch (e) {
         return html(messagePage('Connection failed', (e as Error).message), 400);
       }
-      const pending = db.get('SELECT * FROM sheets_pending WHERE nonce = ?', st.n);
-      db.run('DELETE FROM sheets_pending WHERE nonce = ?', st.n);
+      const pending = (await db.get('SELECT * FROM sheets_pending WHERE nonce = ?', st.n));
+      await db.run('DELETE FROM sheets_pending WHERE nonce = ?', st.n);
       if (!pending || pending.user_id !== user.id || pending.location_id !== st.l || Date.parse(pending.expires_at) < Date.now()) return back({ sheets: 'error', msg: 'Die Anmeldung ist abgelaufen – bitte noch einmal verbinden.' });
       if (ctx.query.get('error')) return back({ sheets: 'error', msg: ctx.query.get('error') === 'access_denied' ? 'Zugriff wurde nicht erlaubt.' : String(ctx.query.get('error')).slice(0, 100) });
-      const cfg = clientConfig(app, 'google');
+      const cfg = (await clientConfig(app, 'google'));
       if (!cfg) return back({ sheets: 'error', msg: 'Die Google-OAuth-App der Agentur fehlt.' });
       try {
         const t = await exchangeCode(oauthFetch(), 'google', cfg, { code: String(ctx.query.get('code') ?? ''), verifier: pending.verifier, redirectUri: pending.redirect_uri, scopes: SCOPES });
@@ -151,8 +151,8 @@ export const connectorSheetsModule: Module = {
         }
         if (!t.refresh_token) return back({ sheets: 'error', msg: 'Google hat keinen dauerhaften Zugriff erteilt – bitte noch einmal verbinden.' });
         const claims = idTokenClaims(t.id_token);
-        db.run('DELETE FROM sheets_connections WHERE location_id = ?', pending.location_id);
-        db.insert('sheets_connections', {
+        await db.run('DELETE FROM sheets_connections WHERE location_id = ?', pending.location_id);
+        await db.insert('sheets_connections', {
           location_id: pending.location_id,
           account_email: claims.email,
           refresh_token: sealSecret(app, t.refresh_token),
@@ -162,21 +162,21 @@ export const connectorSheetsModule: Module = {
           created_at: now(),
           updated_at: now(),
         });
-        app.services.audit?.({ ctx, action: 'sheets.connect', summary: `Google Sheets verbunden: ${claims.email}`, userId: user.id, locationId: pending.location_id, entityId: pending.location_id });
+        await app.services.audit?.({ ctx, action: 'sheets.connect', summary: `Google Sheets verbunden: ${claims.email}`, userId: user.id, locationId: pending.location_id, entityId: pending.location_id });
         return back({ sheets: 'ok' });
       } catch (e) {
         return back({ sheets: 'error', msg: (e as Error).message.slice(0, 200) });
       }
     });
     router.delete('/api/sheets', 'location', async (ctx) => {
-      const c = conn(ctx.locationId);
-      const cfg = clientConfig(app, 'google');
+      const c = (await conn(ctx.locationId));
+      const cfg = (await clientConfig(app, 'google'));
       if (c && cfg) await revokeToken(oauthFetch(), 'google', cfg, openSecret(app, c.refresh_token)).catch(() => false);
-      db.run('DELETE FROM sheets_connections WHERE location_id = ?', ctx.locationId);
+      await db.run('DELETE FROM sheets_connections WHERE location_id = ?', ctx.locationId);
       return { ok: true };
     });
 
-    const customFields = (loc: string) => db.all('SELECT key, label FROM custom_fields WHERE location_id = ? ORDER BY label', loc).map((f) => ({ key: String(f.key), label: String(f.label ?? f.key) }));
+    const customFields = async (loc: string) => (await db.all('SELECT key, label FROM custom_fields WHERE location_id = ? ORDER BY label', loc)).map((f) => ({ key: String(f.key), label: String(f.label ?? f.key) }));
 
     /** Export: a new spreadsheet, or a new tab in an existing one – never overwrites data. */
     router.post('/api/sheets/export', 'location', async (ctx) => {
@@ -185,9 +185,9 @@ export const connectorSheetsModule: Module = {
       const target = str(ctx.body.spreadsheet, 'Spreadsheet', { max: 300 });
       const sheetId = target ? spreadsheetId(target) : null;
       if (target && !sheetId) throw bad('Spreadsheet link or ID invalid');
-      const { contacts } = findContacts(app, loc, { tags: tag ? [tag] : undefined, limit: MAX_ROWS, sort: 'name' });
-      const rows = contactsToRows(contacts, customFields(loc));
-      const stamp = new Date().toLocaleString('de-DE', { timeZone: app.location(loc)?.timezone || 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' });
+      const { contacts } = (await findContacts(app, loc, { tags: tag ? [tag] : undefined, limit: MAX_ROWS, sort: 'name' }));
+      const rows = contactsToRows(contacts, (await customFields(loc)));
+      const stamp = new Date().toLocaleString('de-DE', { timeZone: (await app.location(loc))?.timezone || 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' });
       const tab = `Kontakte ${stamp}`.replace(/[[\]*?:/\\]/g, '-').slice(0, 90);
       let idOut: string;
       let url: string;
@@ -196,7 +196,7 @@ export const connectorSheetsModule: Module = {
         idOut = sheetId;
         url = `https://docs.google.com/spreadsheets/d/${sheetId}/edit`;
       } else {
-        const created = await sheets(loc, 'POST', SHEETS, { properties: { title: `${app.location(loc)?.name ?? 'HyperLevel'} – ${tab}` }, sheets: [{ properties: { title: tab } }] });
+        const created = await sheets(loc, 'POST', SHEETS, { properties: { title: `${(await app.location(loc))?.name ?? 'HyperLevel'} – ${tab}` }, sheets: [{ properties: { title: tab } }] });
         idOut = String(created?.spreadsheetId ?? '');
         if (!idOut) throw new HttpError(502, 'Google did not create a spreadsheet.');
         url = String(created?.spreadsheetUrl ?? `https://docs.google.com/spreadsheets/d/${idOut}/edit`);
@@ -204,7 +204,7 @@ export const connectorSheetsModule: Module = {
       const range = `'${tab.replace(/'/g, "''")}'!A1`;
       await sheets(loc, 'PUT', `${SHEETS}/${idOut}/values/${encodeURIComponent(range)}?valueInputOption=RAW`, { range, majorDimension: 'ROWS', values: rows });
       const info = { at: now(), rows: rows.length - 1, url, tab };
-      db.run('UPDATE sheets_connections SET last_export = ? WHERE location_id = ?', JSON.stringify(info), loc);
+      await db.run('UPDATE sheets_connections SET last_export = ? WHERE location_id = ?', JSON.stringify(info), loc);
       return { ok: true, spreadsheet_id: idOut, ...info };
     });
 
@@ -216,23 +216,23 @@ export const connectorSheetsModule: Module = {
       const sheet = str(ctx.body.sheet, 'Reiter', { max: 100 });
       const range = sheet ? `'${sheet.replace(/'/g, "''")}'!A1:AZ${MAX_ROWS + 1}` : `A1:AZ${MAX_ROWS + 1}`;
       const data = await sheets(loc, 'GET', `${SHEETS}/${sid}/values/${encodeURIComponent(range)}?majorDimension=ROWS`);
-      const parsed = rowsToContacts(Array.isArray(data?.values) ? data.values : [], customFields(loc));
+      const parsed = rowsToContacts(Array.isArray(data?.values) ? data.values : [], (await customFields(loc)));
       if (!parsed.columns.some((c) => c.field === 'email' || c.field === 'phone')) throw bad('Keine Spalte „E-Mail“ oder „Telefon“ in der ersten Zeile gefunden.');
       const tag = str(ctx.body.tag, 'Tag', { max: 100 });
       if (ctx.body.dry_run) return { dry_run: true, rows: parsed.contacts.length, skipped: parsed.skipped, columns: parsed.columns, sample: parsed.contacts.slice(0, 5) };
       let created = 0;
       let updated = 0;
       for (const input of parsed.contacts) {
-        const r = upsertContact(app, loc, input, { source: 'Google Sheets', tags: tag ? [tag] : [], quiet: !ctx.body.trigger_workflows });
+        const r = (await upsertContact(app, loc, input, { source: 'Google Sheets', tags: tag ? [tag] : [], quiet: !ctx.body.trigger_workflows }));
         if (r.created) created++;
         else updated++;
       }
       const info = { at: now(), created, updated, skipped: parsed.skipped, spreadsheet_id: sid };
-      db.run('UPDATE sheets_connections SET last_import = ? WHERE location_id = ?', JSON.stringify(info), loc);
+      await db.run('UPDATE sheets_connections SET last_import = ? WHERE location_id = ?', JSON.stringify(info), loc);
       return { ok: true, ...info, columns: parsed.columns };
     });
 
-    app.onTick(() => void db.run('DELETE FROM sheets_pending WHERE expires_at < ?', now()));
+    app.onTick(async () => void (await db.run('DELETE FROM sheets_pending WHERE expires_at < ?', now())));
   },
 };
 

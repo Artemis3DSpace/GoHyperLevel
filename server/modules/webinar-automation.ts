@@ -72,13 +72,13 @@ export const webinarAutomationModule: Module = {
       run: async (run, step) => {
         const id = String(step.webinar_id ?? '').trim();
         if (!id) throw new Error('Bitte ein Webinar wählen');
-        const w = getWebinar(app, { id }, run.location_id);
+        const w = (await getWebinar(app, { id }, run.location_id));
         if (!w) throw new Error('Das Webinar gibt es in diesem Sub-Account nicht');
         try {
-          const r = registerContact(app, w, { contact_id: run.contact_id, session: step.session === 'ondemand' ? 'ondemand' : '', source: 'workflow', silent: step.silent === true || step.silent === 'true' });
-          app.services.audit?.({ action: 'webinars.registrations.create', actor: 'Workflow', locationId: run.location_id, entityId: r.registration.id, summary: `${w.title}: ${r.contact.email}` });
+          const r = (await registerContact(app, w, { contact_id: run.contact_id, session: step.session === 'ondemand' ? 'ondemand' : '', source: 'workflow', silent: step.silent === true || step.silent === 'true' }));
+          await app.services.audit?.({ action: 'webinars.registrations.create', actor: 'Workflow', locationId: run.location_id, entityId: r.registration.id, summary: `${w.title}: ${r.contact.email}` });
           const join = linksOf(app, w, r.registration.id).join_url;
-          return { result: `${r.created ? 'Angemeldet' : 'Already logged in'}: „${w.title}“, ${whenText(r.session.start, webinarTz(app, w))}`, vars: { webinar_join_url: join, webinar_session: r.session.start } };
+          return { result: `${r.created ? 'Angemeldet' : 'Already logged in'}: „${w.title}“, ${whenText(r.session.start, (await webinarTz(app, w)))}`, vars: { webinar_join_url: join, webinar_session: r.session.start } };
         } catch (e) {
           // A full or missing session is a message for the run log, not a crash.
           if (e instanceof HttpError) throw new Error(e.message);
@@ -89,20 +89,20 @@ export const webinarAutomationModule: Module = {
     registerActions(app, [register]);
 
     // Forms that register their senders (Anmeldung → „Formulare, die anmelden“): the next free session.
-    app.events.on('form.submitted', (e) => {
+    app.events.on('form.submitted', async (e) => {
       const formId = e.data.formId;
       const contactId = e.data.contactId;
       if (!formId || !contactId) return;
-      const list = db.all<{ id: string }>(
+      const list = (await db.all<{ id: string }>(
         `SELECT id FROM webinars WHERE location_id = ? AND status = 'published' AND EXISTS (SELECT 1 FROM json_each(json_extract(settings, '$.registration.form_ids')) WHERE value = ?)`,
         e.locationId,
         formId,
-      );
+      ));
       for (const row of list) {
-        const w = getWebinar(app, { id: row.id }, e.locationId);
+        const w = (await getWebinar(app, { id: row.id }, e.locationId));
         if (!w) continue;
         try {
-          registerContact(app, w, { contact_id: contactId, source: 'form', consent: true });
+          await registerContact(app, w, { contact_id: contactId, source: 'form', consent: true });
         } catch (err) {
           console.warn(`[webinar] form ${formId} → ${w.slug}:`, (err as Error).message);
         }
@@ -110,8 +110,8 @@ export const webinarAutomationModule: Module = {
     });
 
     // A purchase of the offer's product by somebody who clicked the offer belongs to the webinar.
-    app.events.on('product.purchased', (e) => {
-      attributePurchase(app, e.locationId, { contactId: e.data.contactId, productId: e.data.productId, amount_cents: e.data.amount_cents });
+    app.events.on('product.purchased', async (e) => {
+      await attributePurchase(app, e.locationId, { contactId: e.data.contactId, productId: e.data.productId, amount_cents: e.data.amount_cents });
     });
 
     // Reminders and the end-of-session bookkeeping; uploads without a row are swept once a day.
@@ -120,7 +120,7 @@ export const webinarAutomationModule: Module = {
       await app.services.webinars.tick();
       if (Date.now() - swept > 86_400_000) {
         swept = Date.now();
-        app.services.webinars.sweep();
+        await app.services.webinars.sweep();
       }
     });
   },

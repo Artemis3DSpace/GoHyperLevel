@@ -77,7 +77,7 @@ beforeAll(async () => {
   t.app.services.emailTransports = { capture: async (_l: any, mail: any) => (mails.push({ to: mail.to, html: mail.html, text: mail.text }), { status: 'sent', providerId: `m${mails.length}` }) };
   await t.api.patch('/api/location', { address: 'Hauptstraße 1, 80331 München', settings: { email: { provider: 'capture', fromEmail: 'info@absender.example' } } });
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 describe('campaign footer: the preference centre setting of the consent settings applies', () => {
   const send = async (tag: string) => {
@@ -107,7 +107,7 @@ describe('campaign footer: the preference centre setting of the consent settings
 
   it('the tracking leaves the preference link direct (it is no click of a campaign link)', async () => {
     const m = await send('track');
-    const tracked = t.app.db.all<{ url: string }>(`SELECT url FROM tracked_links WHERE contact_id = (SELECT id FROM contacts WHERE email = 'track@kunde.example')`).map((l) => l.url);
+    const tracked = (await t.app.db.all<{ url: string }>(`SELECT url FROM tracked_links WHERE contact_id = (SELECT id FROM contacts WHERE email = 'track@kunde.example')`)).map((l) => l.url);
     expect(tracked.some((u) => u.includes('/consent/p/'))).toBe(false);
     expect(tracked.some((u) => u.includes('/u/'))).toBe(false);
     expect(m.html).toContain('/consent/p/');

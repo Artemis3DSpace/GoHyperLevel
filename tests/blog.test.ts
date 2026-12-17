@@ -163,12 +163,12 @@ describe('blog', () => {
     expect((await t.api.get(`/api/funnels/${site.id}/posts/${r.data.id}`)).data.status).toBe('scheduled');
     const published: any[] = [];
     t.app.events.on('blog.post_published', (e) => void published.push(e.data));
-    t.app.db.run('UPDATE blog_posts SET publish_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), r.data.id);
+    await t.app.db.run('UPDATE blog_posts SET publish_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), r.data.id);
     await t.app.tick();
     await t.app.events.flush();
     const after = (await t.api.get(`/api/funnels/${site.id}/posts/${r.data.id}`)).data;
     expect(after.status).toBe('published');
-    expect(after.published_at).toBe(t.app.db.get('SELECT publish_at FROM blog_posts WHERE id = ?', r.data.id)!.publish_at);
+    expect(after.published_at).toBe((await t.app.db.get('SELECT publish_at FROM blog_posts WHERE id = ?', r.data.id))!.publish_at);
     expect(published.map((p) => p.postId)).toContain(r.data.id);
     expect((await t.api.get(`/p/${site.slug}/blog/fruhjahrsputz`)).status).toBe(200);
   });
@@ -206,7 +206,7 @@ describe('blog', () => {
     expect((await viaHost('/blog/rss.xml', 'maler-meier.de')).body).toContain(`<link>https://maler-meier.de/blog/${post.slug}</link>`);
     expect((await viaHost(`/blog/${hidden.slug}`, 'maler-meier.de')).body).toContain('noindex');
     // Pages of the website still work next to the blog.
-    expect((await viaHost('/impressum', 'maler-meier.de')).status).toBe(200);
+    expect((await viaHost('/imprint', 'maler-meier.de')).status).toBe(200);
   });
 
   it('creates drafts through MCP by default', async () => {
@@ -226,7 +226,7 @@ describe('blog', () => {
     const other = (await t.api.post('/api/funnels', { name: 'Zweitseite', kind: 'website', template: 'blank' })).data;
     await t.api.post(`/api/funnels/${other.id}/posts`, { title: 'Weg damit', status: 'published' });
     await t.api.del(`/api/funnels/${other.id}`);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM blog_posts WHERE funnel_id = ?', other.id)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM blog_posts WHERE funnel_id = ?', other.id))!.n).toBe(0);
     // Sites without posts don't get a /blog page.
     const fresh = (await t.api.post('/api/funnels', { name: 'Ohne Blog', kind: 'website', template: 'blank' })).data;
     expect((await t.api.get(`/p/${fresh.slug}/blog`)).status).toBe(404);

@@ -40,7 +40,7 @@ const mcp = async (name: string, args: any, key = keyA) => {
   return { isError: !!j.result?.isError, text, data, error: j.error };
 };
 
-const audit = (action: string) => t.app.db.all<any>('SELECT * FROM audit_log WHERE action = ? ORDER BY at', action);
+const audit = async (action: string) => (await t.app.db.all<any>('SELECT * FROM audit_log WHERE action = ? ORDER BY at', action));
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -81,7 +81,7 @@ describe('reference data', () => {
 
 describe('run', () => {
   it('calculates the defaults and answers in one sentence', async () => {
-    const before = audit('calc.run.create').length;
+    const before = (await audit('calc.run.create')).length;
     const r = await t.api.post('/api/calc/run', {});
     expect(r.status).toBe(200);
     expect(r.data.headline).toMatch(/^At 100 customers at .+?: net revenue/);
@@ -95,7 +95,7 @@ describe('run', () => {
     expect(r.data.focus.cell.m.net_profit).toBeCloseTo(direct.focus.cell.m.net_profit, 2);
     expect(r.data.input.customers.count).toBe(100);
     // a calculation is not a write: no audit entry
-    expect(audit('calc.run.create')).toHaveLength(before);
+    expect((await audit('calc.run.create'))).toHaveLength(before);
   });
 
   it('takes a preset, a partial input over it and the customer count of the question', async () => {
@@ -241,7 +241,7 @@ describe('scenarios', () => {
     expect(r.data.input.pricing.plans[0].cap).toBe(499);
     expect(r.data.summary.customers).toBe(400);
     expect(r.data.summary.net_profit_month).toBeCloseTo(run(resolveInput(r.data.input)).focus.cell.m.net_profit, 1);
-    const log = audit('calc.scenarios.create').at(-1);
+    const log = (await audit('calc.scenarios.create')).at(-1);
     expect(log).toMatchObject({ entity_id: sid, summary: 'Standort-Modell', via: 'session', location_id: loc });
     const b = await t.api.post('/api/calc/scenarios', { name: 'Handwerk', preset: 'handwerk' });
     sid2 = b.data.id;
@@ -277,7 +277,7 @@ describe('scenarios', () => {
     expect(r.data.input.customers.unit_mix).toEqual(before.input.unit_mix ?? before.input.customers.unit_mix);
     expect(r.data.summary.cac).toBe(400);
     expect(r.data.summary.net_profit_month).toBeLessThan(before.summary.net_profit_month);
-    expect(audit('calc.scenarios.update').at(-1)).toMatchObject({ entity_id: sid });
+    expect((await audit('calc.scenarios.update')).at(-1)).toMatchObject({ entity_id: sid });
     // renaming alone keeps the numbers
     const keep = (await t.api.patch(`/api/calc/scenarios/${sid}`, { note: '' })).data;
     expect(keep.note).toBe('');
@@ -324,17 +324,17 @@ describe('scenarios', () => {
     expect(body.slice(1).startsWith('Customers;Price;Gross revenue/month')).toBe(true);
     expect(body.split('\r\n').length).toBeGreaterThan(30);
     expect(body).toContain('Estimate, not tax advice');
-    expect(audit('export:calc/scenarios/:id/export.csv').length).toBeGreaterThan(0);
+    expect((await audit('export:calc/scenarios/:id/export.csv')).length).toBeGreaterThan(0);
   });
 
   it('deletes a scenario and keeps the limit per sub-account', async () => {
     expect((await t.api.del(`/api/calc/scenarios/${sid2}`)).status).toBe(200);
     expect((await t.api.get(`/api/calc/scenarios/${sid2}`)).status).toBe(404);
     expect((await t.api.del(`/api/calc/scenarios/${sid2}`)).status).toBe(404);
-    expect(audit('calc.scenarios.delete').at(-1)).toMatchObject({ entity_id: sid2 });
-    const row = t.app.db.get<any>('SELECT * FROM calc_scenarios WHERE id = ?', sid)!;
-    const n = t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM calc_scenarios WHERE location_id = ?', loc)!.n;
-    for (let i = n; i < MAX_SCENARIOS; i++) t.app.db.insert('calc_scenarios', { ...row, id: `fill${i}`, name: `Füller ${i}` });
+    expect((await audit('calc.scenarios.delete')).at(-1)).toMatchObject({ entity_id: sid2 });
+    const row = (await t.app.db.get<any>('SELECT * FROM calc_scenarios WHERE id = ?', sid))!;
+    const n = (await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM calc_scenarios WHERE location_id = ?', loc))!.n;
+    for (let i = n; i < MAX_SCENARIOS; i++) await t.app.db.insert('calc_scenarios', { ...row, id: `fill${i}`, name: `Füller ${i}` });
     const over = await t.api.post('/api/calc/scenarios', { name: 'Eins zu viel' });
     expect(over.status).toBe(400);
     expect(over.data.error).toMatch(/At most 200/);
@@ -342,7 +342,7 @@ describe('scenarios', () => {
     t.api.setLocation(other);
     expect((await t.api.post('/api/calc/scenarios', { name: 'Zweite Firma' })).status).toBe(200);
     t.api.setLocation(loc);
-    t.app.db.run(`DELETE FROM calc_scenarios WHERE id LIKE 'fill%'`);
+    await t.app.db.run(`DELETE FROM calc_scenarios WHERE id LIKE 'fill%'`);
   });
 });
 
@@ -371,7 +371,7 @@ describe('isolation and rights', () => {
     expect((await t.api.raw(`/api/calc/scenarios/${mine}/export.csv`, { headers: { cookie: t.api.cookie, 'x-location-id': other, 'x-pghl': '1' } })).status).toBe(404);
     t.api.setLocation(loc);
     expect((await t.api.get(`/api/calc/scenarios/${mine}`)).data.name).toBe('Nur Firma A');
-    expect(t.app.db.get<any>('SELECT name FROM calc_scenarios WHERE id = ?', mine)!.name).toBe('Nur Firma A');
+    expect((await t.app.db.get<any>('SELECT name FROM calc_scenarios WHERE id = ?', mine))!.name).toBe('Nur Firma A');
   });
 
   it('a key belongs to its sub-account: no other location, no other scenarios', async () => {
@@ -384,7 +384,7 @@ describe('isolation and rights', () => {
     const ok = await asKey('POST', '/api/calc/scenarios', { name: 'per Schlüssel', preset: 'kurs-community' }, keyA, loc);
     expect(ok.status).toBe(200);
     expect(ok.data.created_by).toBe('API key');
-    expect(audit('calc.scenarios.create').at(-1)).toMatchObject({ via: 'api_key', summary: 'per Schlüssel' });
+    expect((await audit('calc.scenarios.create')).at(-1)).toMatchObject({ via: 'api_key', summary: 'per Schlüssel' });
   });
 
   it('a member of the first sub-account has no access to the second', async () => {
@@ -414,7 +414,7 @@ describe('isolation and rights', () => {
       const r = await limited(method, path, body);
       expect(r.status, `${method} ${path}`).toBe(403);
     }
-    expect(t.app.db.get<any>('SELECT name FROM calc_scenarios WHERE id = ?', mine)!.name).toBe('Nur Firma A');
+    expect((await t.app.db.get<any>('SELECT name FROM calc_scenarios WHERE id = ?', mine))!.name).toBe('Nur Firma A');
   });
 
   it('needs a login: anonymous requests are refused', async () => {
@@ -466,7 +466,7 @@ describe('MCP tools and the HyperLevel Agent', () => {
     scenario = saved.data.id;
     expect(saved.data.link).toBe(`/app/calc/${scenario}`);
     expect(saved.data.key_figures.customers).toBe(80);
-    expect(audit('calc.scenarios.create').at(-1)).toMatchObject({ via: 'mcp', summary: 'Agent-Szenario' });
+    expect((await audit('calc.scenarios.create')).at(-1)).toMatchObject({ via: 'mcp', summary: 'Agent-Szenario' });
 
     const list = await mcp('ghl_calc_scenarios_list', { location_id: loc });
     expect(list.data.scenarios.some((s: any) => s.id === scenario && s.key_figures.customers === 80)).toBe(true);
@@ -497,7 +497,7 @@ describe('MCP tools and the HyperLevel Agent', () => {
     const mineElsewhere = await mcp('ghl_calc_scenario_run', { location_id: loc, scenario_id: scenario }, keyB);
     expect(mineElsewhere.isError).toBe(true);
     expect(mineElsewhere.text).toMatch(/nicht gefunden|Sub-Account/);
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM calc_scenarios WHERE location_id = ?', other)!.n).toBe(1);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM calc_scenarios WHERE location_id = ?', other))!.n).toBe(1);
   });
 
   it('an agency key calculates without naming a sub-account; a read-only agency key can look but not save', async () => {
@@ -542,20 +542,20 @@ describe('the native app', () => {
     const s = list.data.scenarios.find((x: any) => x.name === 'Agent-Szenario 2');
     expect(s).toMatchObject({ customers: 80 });
     expect(Object.keys(s).sort()).toEqual(['breakeven_customers', 'customers', 'ebit_month', 'id', 'margin_pct', 'name', 'net_profit_month', 'note', 'revenue_net_month', 'updated_at']);
-    const before = t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM audit_log')!.n;
+    const before = (await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM audit_log'))!.n;
     const r = await app('POST', `/api/mobile/calc/scenarios/${s.id}/run`, { location_id: loc, customers: 200, input: { customers: { churn: 4 } } });
     expect(r.status).toBe(200);
     expect(r.data.focus.customers).toBe(200);
     expect(r.data.assumptions.churn_pct_per_month).toBe(4);
     expect(r.data.disclaimer).toBe('Estimate, not tax advice');
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM audit_log')!.n).toBe(before);
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM audit_log'))!.n).toBe(before);
     expect((await app('POST', `/api/mobile/calc/scenarios/${s.id}/run`, { location_id: loc, input: { nope: 1 } })).status).toBe(400);
   });
 
   it('keeps the sub-account and the member areas: no foreign scenarios, no access without the area', async () => {
     const mine = (await app('GET', `/api/mobile/calc/scenarios?location=${loc}`)).data.scenarios[0].id;
     // a scenario of another sub-account is "not found" through the first one
-    const theirs = t.app.db.get<any>('SELECT id FROM calc_scenarios WHERE location_id = ?', other)!.id;
+    const theirs = (await t.app.db.get<any>('SELECT id FROM calc_scenarios WHERE location_id = ?', other))!.id;
     expect((await app('POST', `/api/mobile/calc/scenarios/${theirs}/run`, { location_id: loc })).status).toBe(404);
     // and naming the other sub-account in the request gives that account's own list
     const otherList = await app('GET', `/api/mobile/calc/scenarios?location=${other}`);

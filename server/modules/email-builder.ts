@@ -103,7 +103,7 @@ export const emailBuilderModule: Module = {
     });
 
     router.post('/api/email-builder/test', 'location', async (ctx) => {
-      const loc = app.location(ctx.locationId)!;
+      const loc = (await app.location(ctx.locationId))!;
       const to = normalizeEmail(str(ctx.body.to, 'Empfänger', { required: true, max: 200 }));
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw bad('Ungültige E-Mail-Adresse');
       const design: EmailDesign = parseDesign(ctx.body.design);
@@ -111,7 +111,7 @@ export const emailBuilderModule: Module = {
       const hits = (testHits.get(ctx.locationId) ?? []).filter((x) => t - x < 10 * 60_000);
       if (hits.length >= TEST_LIMIT) throw new HttpError(429, 'Zu viele Testmails – bitte in ein paar Minuten noch einmal');
       testHits.set(ctx.locationId, [...hits, t]);
-      const contact = ctx.body.contact_id ? getContact(app, ctx.locationId, String(ctx.body.contact_id)) : undefined;
+      const contact = ctx.body.contact_id ? (await getContact(app, ctx.locationId, String(ctx.body.contact_id))) : undefined;
       if (ctx.body.contact_id && !contact) throw notFound('Kontakt nicht gefunden');
       const vars = { contact: contact ? contactVars(contact) : SAMPLE_CONTACT, location: loc };
       const mail = composeEmail({
@@ -132,8 +132,8 @@ export const emailBuilderModule: Module = {
 
     // --- reusable sections ---------------------------------------------------------------------
     const out = (r: any) => ({ ...r, section: typeof r.section === 'string' ? JSON.parse(r.section) : r.section });
-    router.get('/api/email-builder/sections', 'location', (ctx) => parseRows(db.all('SELECT * FROM email_sections WHERE location_id = ? ORDER BY name', ctx.locationId), ['section']));
-    router.post('/api/email-builder/sections', 'location', (ctx) => {
+    router.get('/api/email-builder/sections', 'location', async (ctx) => parseRows((await db.all('SELECT * FROM email_sections WHERE location_id = ? ORDER BY name', ctx.locationId)), ['section']));
+    router.post('/api/email-builder/sections', 'location', async (ctx) => {
       const name = str(ctx.body.name, 'Name', { required: true, max: 120 });
       let section;
       try {
@@ -142,13 +142,13 @@ export const emailBuilderModule: Module = {
         throw bad((e as Error).message);
       }
       if (!section) throw bad('Abschnitt fehlt');
-      if ((db.get<{ n: number }>('SELECT COUNT(*) n FROM email_sections WHERE location_id = ?', ctx.locationId)?.n ?? 0) >= 200) throw bad('Höchstens 200 gespeicherte Abschnitte');
+      if (((await db.get<{ n: number }>('SELECT COUNT(*) n FROM email_sections WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= 200) throw bad('Höchstens 200 gespeicherte Abschnitte');
       const row = { id: id(), location_id: ctx.locationId, name, section, created_at: now() };
-      db.insert('email_sections', row);
+      await db.insert('email_sections', row);
       return out(row);
     });
-    router.delete('/api/email-builder/sections/:id', 'location', (ctx) => {
-      if (!db.run('DELETE FROM email_sections WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound();
+    router.delete('/api/email-builder/sections/:id', 'location', async (ctx) => {
+      if (!(await db.run('DELETE FROM email_sections WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound();
       return { ok: true };
     });
   },

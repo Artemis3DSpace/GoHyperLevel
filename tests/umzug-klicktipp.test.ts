@@ -12,7 +12,7 @@ beforeAll(async () => {
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('KlickTipp');
 });
-afterAll(() => h.t.close());
+afterAll(async () => (await h.t.close()));
 
 describe('KlickTipp: parsing (pure)', () => {
   it('reads status, bounce and the opt-in time', () => {
@@ -61,7 +61,7 @@ describe('KlickTipp: connect', () => {
   it('the sealed credentials never come back from the API', async () => {
     const all = await h.t.api.get('/api/umzug');
     expect(JSON.stringify(all.data)).not.toContain(KT_PASS);
-    const row = h.t.app.db.get<any>('SELECT secret_sealed, hint FROM umzug_connections WHERE source = ?', 'klicktipp');
+    const row = (await h.t.app.db.get<any>('SELECT secret_sealed, hint FROM umzug_connections WHERE source = ?', 'klicktipp'));
     expect(row.secret_sealed).not.toContain('geheim');
     expect(row.hint).toBe('');
   });
@@ -84,44 +84,44 @@ describe('KlickTipp: import', () => {
   it('imports contacts in bulk batches with standard and own fields (dates recognised, decimals left alone)', async () => {
     const job = await h.run({ source: 'klicktipp', parts: ['contacts'] }, 'dry-run');
     expect(job.status, job.error).toBe('done');
-    expect(h.count('contacts')).toBe(0);
+    expect((await h.count('contacts'))).toBe(0);
     imported = await h.run({ source: 'klicktipp', parts: ['contacts'] });
     expect(imported.status, imported.error).toBe('done');
     expect(fake.seen('/subscriber/bulk').length).toBeGreaterThan(0);
-    const anna = h.email('anna@example.com');
+    const anna = (await h.email('anna@example.com'));
     expect(anna).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', address: 'Hauptstr. 1', postal_code: '10115', city: 'Berlin', phone: '+491511234567', date_of_birth: '1985-05-05', dnd: 0 });
     expect(JSON.parse(anna.custom)).toMatchObject({ lieblingsfarbe: 'Blau', kundennummer: '1042', kunde_seit: '2023-11-14', preis_dezimal: '1999' });
-    expect(h.count('contacts')).toBe(4);
+    expect((await h.count('contacts'))).toBe(4);
   });
-  it('gives the tags: the tag list and who carries which tag', () => {
-    expect(h.tags('anna@example.com').sort()).toEqual(['Käufer', 'Webinar']);
-    expect(h.tags('ben@example.com')).toEqual(['Webinar']);
-    expect(h.q('SELECT name FROM tags WHERE location_id = ? ORDER BY name').map((t) => t.name)).toEqual(expect.arrayContaining(['Käufer', 'Webinar']));
+  it('gives the tags: the tag list and who carries which tag', async () => {
+    expect((await h.tags('anna@example.com')).sort()).toEqual(['Käufer', 'Webinar']);
+    expect((await h.tags('ben@example.com'))).toEqual(['Webinar']);
+    expect((await h.q('SELECT name FROM tags WHERE location_id = ? ORDER BY name')).map((t) => t.name)).toEqual(expect.arrayContaining(['Käufer', 'Webinar']));
   });
-  it('maps status to do-not-disturb and the ledger: confirmed with the opt-in time, legacy, pending = nothing', () => {
-    expect(h.email('cleo@example.com').dnd).toBe(1);
-    expect(h.tags('cleo@example.com')).toContain('KlickTipp: unconfirmed');
-    expect(h.ledger('cleo@example.com')).toEqual([]);
-    expect(h.email('dora@example.com').dnd).toBe(1);
-    expect(h.tags('dora@example.com')).toContain('KlickTipp: undeliverable');
-    expect(h.ledger('dora@example.com')).toMatchObject([{ action: 'revoked' }]);
-    const anna = h.ledger('anna@example.com');
+  it('maps status to do-not-disturb and the ledger: confirmed with the opt-in time, legacy, pending = nothing', async () => {
+    expect((await h.email('cleo@example.com')).dnd).toBe(1);
+    expect((await h.tags('cleo@example.com'))).toContain('KlickTipp: unconfirmed');
+    expect((await h.ledger('cleo@example.com'))).toEqual([]);
+    expect((await h.email('dora@example.com')).dnd).toBe(1);
+    expect((await h.tags('dora@example.com'))).toContain('KlickTipp: undeliverable');
+    expect((await h.ledger('dora@example.com'))).toMatchObject([{ action: 'revoked' }]);
+    const anna = (await h.ledger('anna@example.com'));
     expect(anna).toMatchObject([{ channel: 'email', action: 'granted', purpose: 'newsletter', created_at: '2024-02-01T09:00:00.000Z', source_label: 'Moving from KlickTipp' }]);
     expect(anna[0].note).toContain('Opt-in confirmed during the KlickTipp registration process');
-    expect(h.ledger('ben@example.com')).toMatchObject([{ action: 'legacy' }]);
-    const gate = (e: string) => h.t.app.services.consent.allowMarketing(h.loc(), { id: h.email(e).id, dnd: h.email(e).dnd }, 'email');
-    expect(gate('anna@example.com')).toMatchObject({ allow: true, basis: 'confirmed' });
-    expect(gate('cleo@example.com').allow).toBe(false);
+    expect((await h.ledger('ben@example.com'))).toMatchObject([{ action: 'legacy' }]);
+    const gate = async (e: string) => h.t.app.services.consent.allowMarketing(h.loc(), { id: (await h.email(e)).id, dnd: (await h.email(e)).dnd }, 'email');
+    expect((await gate('anna@example.com'))).toMatchObject({ allow: true, basis: 'confirmed' });
+    expect((await gate('cleo@example.com')).allow).toBe(false);
   });
   it('a re-run changes nothing; undo removes it all', async () => {
-    const before = { c: h.count('contacts'), e: h.count('consent_events') };
+    const before = { c: (await h.count('contacts')), e: (await h.count('consent_events')) };
     const again = await h.run({ source: 'klicktipp', parts: ['contacts'] });
     expect(again.status, again.error).toBe('done');
-    expect({ c: h.count('contacts'), e: h.count('consent_events') }).toEqual(before);
+    expect({ c: (await h.count('contacts')), e: (await h.count('consent_events')) }).toEqual(before);
     const done = await h.undo(imported.id);
     expect(done.status).toBe('undone');
-    expect(h.count('contacts')).toBe(0);
-    expect(h.count('consent_events')).toBe(0);
+    expect((await h.count('contacts'))).toBe(0);
+    expect((await h.count('consent_events'))).toBe(0);
   });
   it('reads one subscriber at a time when the account has no bulk call', async () => {
     const f = new FakeKlickTipp();
@@ -131,7 +131,7 @@ describe('KlickTipp: import', () => {
     expect((await h.t.api.put('/api/umzug/connections/klicktipp', { username: KT_USER, password: KT_PASS })).status).toBe(200);
     const job = await h.run({ source: 'klicktipp', parts: ['contacts'] });
     expect(job.status, job.error).toBe('done');
-    expect(h.count('contacts')).toBe(4);
+    expect((await h.count('contacts'))).toBe(4);
     expect(f.seen('/subscriber/').filter((r) => /^\/subscriber\/\d+$/.test(r.path)).length).toBe(4);
     h.t.app.services.umzugFetch = fake.fetch;
   });

@@ -69,7 +69,7 @@ describe('the operator and a customer’s consent', () => {
   it('the operator’s audit log leaves out what happened in a customer’s account until the customer allows support', async () => {
     // A's contact creation above is in the log of A's sub-account
     const auditOf = async () => ((await operator('GET', '/api/admin/audit?limit=500')).data as { location_id: string | null; summary: string }[]);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM audit_log WHERE location_id = ?', A.loc)!.n).toBeGreaterThan(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM audit_log WHERE location_id = ?', A.loc))!.n).toBeGreaterThan(0);
     expect((await auditOf()).some((e) => e.location_id === A.loc || e.location_id === B.loc)).toBe(false);
     expect(((await operator('GET', `/api/admin/audit?location_id=${A.loc}`)).data as unknown[]).length).toBe(0);
     expect((await auditOf()).some((e) => e.location_id === opLoc || e.location_id === null)).toBe(true);
@@ -84,7 +84,7 @@ describe('the operator and a customer’s consent', () => {
     expect(await list()).not.toContain('a@alpha.de');
     expect(await list()).not.toContain('b@beta.de');
     expect(await list()).toContain('chef@example.com');
-    const before = t.app.db.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', A.userId)!.password_hash;
+    const before = (await t.app.db.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', A.userId))!.password_hash;
     const attempts: [string, string, unknown][] = [
       ['PATCH', `/api/users/${A.userId}`, { password: 'operator-wuenscht-1' }],
       ['PATCH', `/api/users/${A.userId}`, { name: 'Operator' }],
@@ -98,8 +98,8 @@ describe('the operator and a customer’s consent', () => {
       const r = await operator(method, path, body);
       expect(r.status, `${method} ${path}: ${r.text}`).toBe(403);
     }
-    expect(t.app.db.get('SELECT 1 AS x FROM users WHERE email = ?', 'support@operator.example')).toBeUndefined();
-    expect(t.app.db.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', A.userId)!.password_hash).toBe(before);
+    expect((await t.app.db.get('SELECT 1 AS x FROM users WHERE email = ?', 'support@operator.example'))).toBeUndefined();
+    expect((await t.app.db.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', A.userId))!.password_hash).toBe(before);
     expect((await A.b.api('GET', '/api/me')).status).toBe(200);
     // the operator's own people stay editable
     expect((await operator('POST', '/api/users', { email: 'kollege@operator.example', password: 'passwort-123', name: 'Kollege', locations: [opLoc] })).status).toBe(200);
@@ -126,7 +126,7 @@ describe('hosts a sub-account may claim', () => {
     }
     // a host nobody uses is fine
     expect((await claim('shop.alpha-team.example')).status).toBe(200);
-    expect(t.app.db.get('SELECT domain FROM funnels WHERE id = ?', funnel.data.id)?.domain).toBe('shop.alpha-team.example');
+    expect((await t.app.db.get('SELECT domain FROM funnels WHERE id = ?', funnel.data.id))?.domain).toBe('shop.alpha-team.example');
     // the help center follows the same rules
     const hc = (domain: string) => callA('PUT', '/api/helpdesk/settings', { help_center: { enabled: true, domain } }, A.h);
     for (const host of ['login.beta-solo.example', 'beta.cloud.example.org']) expect((await hc(host)).status, host).toBe(400);
@@ -145,9 +145,9 @@ describe('the storage fair-use meter', () => {
     const meter = async () => (await callB('GET', '/api/cloud/me', undefined, B.h)).data.tenant.meters.storage_mb;
     expect((await meter()).used).toBe(0);
     // Solo: 5 000 MB. Four big files of other kinds already sit there.
-    db.insert('course_videos', { id: 'vid-b-1', location_id: B.loc, name: 'Kurs.mp4', file: 'vid-b-1.mp4', size: 2000 * MB, received: 2000 * MB, status: 'complete', created_at: at });
-    db.insert('call_intel', { id: 'ci-b-1', location_id: B.loc, source: 'upload', status: 'done', audio_bytes: 1500 * MB, created_at: at });
-    db.insert('call_audio', { id: 'ca-b-1', location_id: B.loc, name: 'Ansage', kind: 'greeting', mime: 'audio/mpeg', bytes: 1000 * MB, file: 'x.mp3', created_at: at });
+    await db.insert('course_videos', { id: 'vid-b-1', location_id: B.loc, name: 'Kurs.mp4', file: 'vid-b-1.mp4', size: 2000 * MB, received: 2000 * MB, status: 'complete', created_at: at });
+    await db.insert('call_intel', { id: 'ci-b-1', location_id: B.loc, source: 'upload', status: 'done', audio_bytes: 1500 * MB, created_at: at });
+    await db.insert('call_audio', { id: 'ca-b-1', location_id: B.loc, name: 'Ansage', kind: 'greeting', mime: 'audio/mpeg', bytes: 1000 * MB, file: 'x.mp3', created_at: at });
     expect((await meter()).used).toBe(4500);
     expect((await meter()).limit).toBe(5000);
     // a chunked course video that would pass the plan is refused when it starts; a small one is fine
@@ -160,7 +160,7 @@ describe('the storage fair-use meter', () => {
     // 2000 + 1500 + 1000 MB and the 100 MB video that was just started: 4600 MB, a few bytes more still fit
     const up = await fetch(`${t.base}/api/call-intel/upload?consent=1&title=x`, { method: 'POST', headers: { cookie: `pghl_session=${B.b.cookie('pghl_session')}`, 'x-pghl': '1', 'x-location-id': B.loc, 'content-type': 'application/octet-stream' }, body: over });
     expect(up.status).not.toBe(403);
-    db.run('UPDATE call_audio SET bytes = ? WHERE id = ?', 1500 * MB, 'ca-b-1');
+    await db.run('UPDATE call_audio SET bytes = ? WHERE id = ?', 1500 * MB, 'ca-b-1');
     const refused = await fetch(`${t.base}/api/call-intel/upload?consent=1&title=x`, { method: 'POST', headers: { cookie: `pghl_session=${B.b.cookie('pghl_session')}`, 'x-pghl': '1', 'x-location-id': B.loc, 'content-type': 'application/octet-stream' }, body: over });
     expect(refused.status).toBe(403);
     expect(await refused.text()).toMatch(/Speicher-Limit/);

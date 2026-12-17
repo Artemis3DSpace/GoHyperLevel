@@ -82,16 +82,16 @@ export const composioAutomationModule: Module = {
       // Later steps read the result as {{event.app_result.…}}.
       run.event = { ...(run.event ?? {}), app_result: r.data };
       try {
-        app.db.run(`UPDATE workflow_runs SET event = json_set(COALESCE(event, '{}'), '$.app_result', json(?)) WHERE id = ?`, clip(r.data, 50_000).endsWith('…') ? '{"truncated":true}' : JSON.stringify(r.data ?? null), run.id);
+        await app.db.run(`UPDATE workflow_runs SET event = json_set(COALESCE(event, '{}'), '$.app_result', json(?)) WHERE id = ?`, clip(r.data, 50_000).endsWith('…') ? '{"truncated":true}' : JSON.stringify(r.data ?? null), run.id);
       } catch {
         /* result too odd for JSON – the log still has it */
       }
       let mapped = '';
       if (Array.isArray(step.map) && step.map.length) {
         const m = mapResult(r.data, step.map);
-        const c = getContact(app, run.location_id, run.contact_id);
+        const c = (await getContact(app, run.location_id, run.contact_id));
         if (c && (Object.keys(m.fields).length || Object.keys(m.custom).length)) {
-          app.db.update('contacts', c.id, { ...m.fields, ...(Object.keys(m.custom).length ? { custom: { ...c.custom, ...m.custom } } : {}), updated_at: now() });
+          await app.db.update('contacts', c.id, { ...m.fields, ...(Object.keys(m.custom).length ? { custom: { ...c.custom, ...m.custom } } : {}), updated_at: now() });
           mapped = ` · übernommen: ${[...Object.keys(m.fields), ...Object.keys(m.custom).map((k) => `custom.${k}`)].join(', ')}`;
         }
         if (m.skipped.length) mapped += ` · nicht gefunden: ${m.skipped.join(', ')}`;
@@ -102,7 +102,7 @@ export const composioAutomationModule: Module = {
     // --- AI agent with allow-listed app actions -----------------------------------------------------
     const toolBlock = async (loc: string, slugs: string[]) => {
       const c = composio();
-      const info = c.requireKey(loc);
+      const info = (await c.requireKey(loc));
       const lines: string[] = [];
       for (const s of slugs.slice(0, 12)) {
         try {
@@ -119,15 +119,15 @@ export const composioAutomationModule: Module = {
       const c = composio();
       const aiRun = app.services.aiRun as ((i: Record<string, unknown>) => Promise<{ text: string; model: string }>) | undefined;
       if (!aiRun) throw new HttpError(409, 'Der KI-Assistent ist nicht installiert.');
-      const allow = c.allowOf(loc);
+      const allow = await c.allowOf(loc);
       if (!allow.length) throw new HttpError(409, 'Für die KI ist noch keine App-Aktion freigegeben (Apps → Composio → KI & MCP).');
       const explicit = allow.filter((a) => !a.endsWith(':*'));
       const apps = allow.filter((a) => a.endsWith(':*')).map((a) => a.slice(0, -2));
-      const contact = opts.contactId ? getContact(app, loc, opts.contactId) : undefined;
+      const contact = opts.contactId ? (await getContact(app, loc, opts.contactId)) : undefined;
       const tools = explicit.length ? await toolBlock(loc, explicit) : '';
       const history: string[] = [];
       const steps: AgentStep[] = [];
-      const loc_ = app.location(loc);
+      const loc_ = (await app.location(loc));
       for (let i = 0; i < MAX_AGENT_STEPS; i++) {
         const user = [
           `Du erledigst eine Aufgabe für „${loc_?.name ?? 'diesen Sub-Account'}“ und darfst dafür Aktionen in verbundenen Apps ausführen – ausschließlich die unten erlaubten.`,
@@ -188,7 +188,7 @@ export const composioAutomationModule: Module = {
     app.router.post('/api/composio/ai', 'location', async (ctx) => {
       const prompt = str(ctx.body.prompt, 'Aufgabe', { required: true, max: 4000 });
       const contactId = str(ctx.body.contact_id, 'Kontakt', { max: 64 }) || null;
-      if (contactId && !getContact(app, ctx.locationId, contactId)) throw notFound('Kontakt nicht gefunden');
+      if (contactId && !(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
       return runAgent(ctx.locationId, prompt, { contactId, userId: ctx.user?.id ?? null, purpose: 'app_agent' });
     });
 
@@ -198,8 +198,8 @@ export const composioAutomationModule: Module = {
       const r = await runAgent(run.location_id, prompt, { contactId: run.contact_id, purpose: 'workflow' });
       const field = String(step.save_field ?? '');
       if (field.startsWith('custom.') && /^custom\.[\w-]{1,60}$/.test(field)) {
-        const c = getContact(app, run.location_id, run.contact_id);
-        if (c) app.db.update('contacts', c.id, { custom: { ...c.custom, [field.slice(7)]: r.answer.slice(0, 5000) }, updated_at: now() });
+        const c = (await getContact(app, run.location_id, run.contact_id));
+        if (c) await app.db.update('contacts', c.id, { custom: { ...c.custom, [field.slice(7)]: r.answer.slice(0, 5000) }, updated_at: now() });
       }
       run.event = { ...(run.event ?? {}), app_answer: r.answer };
       const did = r.steps.filter((s) => s.action === 'execute').map((s) => `${s.tool}${s.ok ? '' : ' (Fehler)'}`);

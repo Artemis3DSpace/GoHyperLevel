@@ -3,6 +3,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync
 import { safeFetch } from '../services/net.js';
 import { join } from 'node:path';
 import { SESSION_COOKIE, type App, type Module } from '../core/app.js';
+import { createAuthenticationStore } from '../core/authentication.js';
 import { parseRows } from '../core/db.js';
 import { contentMatches, extFor } from '../core/files.js';
 import { HttpError, bad, notFound, str, text, type Ctx } from '../core/http.js';
@@ -55,16 +56,16 @@ function checkPassword(v: unknown, field: string): string {
 }
 
 /** Signs the browser in; returns the session's token hash. Lifetime: login policy (app.services.sessionDays) or 30 days. */
-export function startSession(ctx: Ctx, app: App, userId: string): string {
+export async function startSession(ctx: Ctx, app: App, userId: string): Promise<string> {
   // A session id the browser brought along (planted by someone else, or the previous user's) never survives a login.
   const old = ctx.cookies[SESSION_COOKIE];
-  if (old) app.db.run('DELETE FROM sessions WHERE token_hash = ?', sha256(old));
+  if (old) await app.db.run('DELETE FROM sessions WHERE token_hash = ?', sha256(old));
   const t = token(32);
-  const days = Math.min(365, Math.max(1, Number(app.services.sessionDays?.(userId)) || SESSION_DAYS));
+  const days = Math.min(365, Math.max(1, Number(await app.services.sessionDays?.(userId)) || SESSION_DAYS));
   const expires = new Date(Date.now() + days * 864e5).toISOString();
-  app.db.insert('sessions', { token_hash: sha256(t), user_id: userId, created_at: now(), expires_at: expires });
+  await app.db.insert('sessions', { token_hash: sha256(t), user_id: userId, created_at: now(), expires_at: expires });
   // Device info for "signed-in devices" (security module).
-  app.services.onSessionStart?.(sha256(t), ctx, userId);
+  await app.services.onSessionStart?.(sha256(t), ctx, userId);
   ctx.setCookie(SESSION_COOKIE, t, { maxAge: days * 86400 });
   return sha256(t);
 }
@@ -84,12 +85,12 @@ function accountLocked(email: string): boolean {
  * The user needs access to the sub-account, and nobody hands out more than they have: only agency admins bind
  * keys to admins, a member only to people whose areas are within their own.
  */
-export function keyUserFor(app: App, ctx: Ctx, raw: unknown): string | null {
+export async function keyUserFor(app: App, ctx: Ctx, raw: unknown): Promise<string | null> {
   const userId = typeof raw === 'string' ? raw.trim() : '';
   if (!userId) return null;
   const me = ctx.user;
   if (!me || ctx.viaApiKey) throw new HttpError(403, 'Schlüssel nur mit Anmeldung an Nutzer binden');
-  const u = app.db.get('SELECT id, role, locations, permissions FROM users WHERE id = ?', userId);
+  const u = (await app.db.get('SELECT id, role, locations, permissions FROM users WHERE id = ?', userId));
   if (!u) throw bad('Nutzer nicht gefunden');
   const locs: string[] = JSON.parse(u.locations || '[]');
   if (u.role !== 'admin' && !locs.includes(ctx.locationId!)) throw bad('Dieser Nutzer hat keinen Zugriff auf den Sub-Account');
@@ -101,7 +102,7 @@ export function keyUserFor(app: App, ctx: Ctx, raw: unknown): string | null {
   return u.id;
 }
 
-export function createLocation(db: any, name: string, timezone = 'Europe/Berlin', extra: Record<string, any> = {}) {
+export async function createLocation(db: any, name: string, timezone = 'Europe/Berlin', extra: Record<string, any> = {}) {
   const loc = {
     id: id(),
     name,
@@ -113,14 +114,14 @@ export function createLocation(db: any, name: string, timezone = 'Europe/Berlin'
     settings: extra.settings ?? { email: { provider: 'log' }, sms: { provider: 'log' } },
     created_at: now(),
   };
-  db.insert('locations', loc);
+  await db.insert('locations', loc);
   // Every sub-account starts with the default sales pipeline (English for Artemis Fusion).
   const pipeName = fe('Vertrieb', 'Sales');
   const stageNames = fe(
     ['Neuer Lead', 'Kontaktiert', 'Termin gebucht', 'Angebot', 'Gewonnen'],
     ['New lead', 'Contacted', 'Appointment booked', 'Proposal', 'Won'],
   );
-  db.insert('pipelines', {
+  await db.insert('pipelines', {
     id: id(),
     location_id: loc.id,
     name: pipeName,
@@ -172,7 +173,7 @@ export const coreModule: Module = {
     [
       '004-tasks-area',
       `UPDATE users SET permissions = json_insert(permissions, '$[#]', 'tasks')
-       WHERE permissions IS NOT NULL AND json_valid(permissions)
+       WHERE permissions IS NOT NULL AND json_valid(permissions) = 1
          AND EXISTS (SELECT 1 FROM json_each(users.permissions) WHERE value = 'contacts')
          AND NOT EXISTS (SELECT 1 FROM json_each(users.permissions) WHERE value = 'tasks');`,
     ],
@@ -184,18 +185,18 @@ export const coreModule: Module = {
     const uploadDir = join(app.config.dataDir, 'uploads');
 
     // --- auth ---------------------------------------------------------------
-    router.get('/api/auth/status', 'public', () => ({
-      needsSetup: !db.get('SELECT id FROM users LIMIT 1'),
+    router.get('/api/auth/status', 'public', async () => ({
+      needsSetup: !(await db.get('SELECT id FROM users LIMIT 1')),
     }));
 
-    router.post('/api/auth/setup', 'public', (ctx) => {
-      if (db.get('SELECT id FROM users LIMIT 1')) throw new HttpError(409, 'Schon eingerichtet');
+    router.post('/api/auth/setup', 'public', async (ctx) => {
+      if ((await db.get('SELECT id FROM users LIMIT 1'))) throw new HttpError(409, 'Schon eingerichtet');
       const email = str(ctx.body.email, 'E-Mail', { required: true }).toLowerCase();
       const password = checkPassword(ctx.body.password, 'Passwort');
       const user = { id: id(), email, name: str(ctx.body.name, 'Name') || email, password_hash: hashPassword(password), role: 'admin', locations: [], created_at: now() };
-      db.insert('users', user);
-      createLocation(db, str(ctx.body.locationName, 'Firma') || 'Meine Firma', str(ctx.body.timezone, 'Zeitzone') || 'Europe/Berlin');
-      startSession(ctx, app, user.id);
+      await db.insert('users', user);
+      await createLocation(db, str(ctx.body.locationName, 'Firma') || 'Meine Firma', str(ctx.body.timezone, 'Zeitzone') || 'Europe/Berlin');
+      await startSession(ctx, app, user.id);
       return { user: userOut({ ...user, locations: '[]' }) };
     });
 
@@ -205,63 +206,64 @@ export const coreModule: Module = {
       if (att && att.until > Date.now()) throw new HttpError(429, 'Zu viele Versuche, bitte kurz warten');
       const email = str(ctx.body.email, 'E-Mail', { required: true, max: 320 }).toLowerCase();
       // Login policy (login-policy module): password sign-in off here, or SSO enforced for the domain.
-      const refused = app.services.passwordRefused?.(ctx, email);
+      const refused = (await app.services.passwordRefused?.(ctx, email));
       if (refused) throw new HttpError(403, refused);
       if (accountLocked(email)) {
-        app.services.audit?.({ ctx, action: 'login.locked', summary: email });
+        await app.services.audit?.({ ctx, action: 'login.locked', summary: email });
         throw new HttpError(429, 'Zu viele Fehlversuche für dieses Konto – bitte in 15 Minuten wieder');
       }
-      const failed = (what: string, userId?: string) => {
+      const failed = async (what: string, userId?: string) => {
         const n = (att?.n ?? 0) + 1;
         loginAttempts.set(key, { n, until: n >= 5 ? Date.now() + 60_000 : 0 });
         if (loginAttempts.size > 50_000) loginAttempts.clear();
         accountFails.get(email)!.push(Date.now());
-        app.services.audit?.({ ctx, action: what, summary: email, userId });
+        await app.services.audit?.({ ctx, action: what, summary: email, userId });
       };
-      const u = db.get('SELECT * FROM users WHERE email = ?', email);
+      const u = (await db.get('SELECT * FROM users WHERE email = ?', email));
       // Unknown e-mails cost the same scrypt run, so response times don't reveal which accounts exist.
       const password = String(ctx.body.password ?? '').slice(0, 1024);
       if (!(await verifyPasswordAsync(password, u?.password_hash)) || !u) {
-        failed('login.failed', u?.id);
+        await failed('login.failed', u?.id);
         throw new HttpError(401, 'E-Mail oder Passwort falsch');
       }
       // Optional second factor (twofactor module): ask for the code before starting a session.
-      const second = app.services.secondFactor?.(u, ctx.body.code, ctx) ?? 'ok';
+      const second = (await app.services.secondFactor?.(u, ctx.body.code, ctx)) ?? 'ok';
       // Which second factors the user has (code, passkey) – passkeys module adds a WebAuthn challenge.
-      if (second === 'needed') return { needs_code: true, ...(app.services.secondFactorOptions?.(u, ctx) ?? {}) };
+      if (second === 'needed') return { needs_code: true, ...((await app.services.secondFactorOptions?.(u, ctx)) ?? {}) };
       if (second === 'invalid') {
         // Wrong codes count against the account too: guessing 6 digits from many IPs must not work.
-        failed('login.2fa_failed', u.id);
+        await failed('login.2fa_failed', u.id);
         throw new HttpError(401, 'Code falsch');
       }
       loginAttempts.delete(key);
       accountFails.delete(email);
-      if (needsRehash(u.password_hash)) db.run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPasswordAsync(password), u.id);
-      startSession(ctx, app, u.id);
-      app.services.audit?.({ ctx, action: 'login', summary: u.email, userId: u.id, actor: u.name });
+      if (needsRehash(u.password_hash)) await db.run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPasswordAsync(password), u.id);
+      await startSession(ctx, app, u.id);
+      await app.services.audit?.({ ctx, action: 'login', summary: u.email, userId: u.id, actor: u.name });
       return { user: userOut(u) };
     });
 
-    router.post('/api/auth/logout', 'user', (ctx) => {
+    router.post('/api/auth/logout', 'user', async (ctx) => {
       const sid = ctx.cookies[SESSION_COOKIE];
-      if (sid) db.run('DELETE FROM sessions WHERE token_hash = ?', sha256(sid));
+      if (sid) await createAuthenticationStore(db).revokeSession(sha256(sid));
       ctx.setCookie(SESSION_COOKIE, '', { maxAge: 0 });
       return { ok: true };
     });
 
-    router.get('/api/me', 'user', (ctx) => {
+    router.get('/api/me', 'user', async (ctx) => {
       const u = ctx.user!;
       const locs =
         u.role === 'admin'
-          ? db.all('SELECT id, name, timezone FROM locations ORDER BY name')
-          : db.all(`SELECT id, name, timezone FROM locations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name`, JSON.stringify(u.locations));
+          ? (await db.all('SELECT id, name, timezone FROM locations ORDER BY name'))
+          : (await db.all(`SELECT id, name, timezone FROM locations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name`, JSON.stringify(u.locations)));
       // Modules add fields of their own to the user (app.services.meFields, e.g. the UI language of modules/language.ts).
-      const extra = ((app.services.meFields ?? []) as ((user: typeof u) => Record<string, unknown>)[]).reduce((o, fn) => ({ ...o, ...fn(u) }), {});
-      return { user: { ...extra, ...u }, locations: visibleLocations(app, u, locs) };
+      const extra: Record<string, unknown> = {};
+      for (const fn of (app.services.meFields ?? []) as ((user: typeof u) => Record<string, unknown> | Promise<Record<string, unknown>>)[]) Object.assign(extra, (await fn(u)) ?? {});
+      return { user: { ...extra, ...u }, locations: (await visibleLocations(app, u, locs)) };
     });
 
     router.post('/api/me/password', 'user', async (ctx) => {
-      const u = db.get('SELECT * FROM users WHERE id = ?', ctx.user!.id)!;
+      const u = (await db.get('SELECT * FROM users WHERE id = ?', ctx.user!.id))!;
       // A stolen session must not be able to guess the current password at full speed.
       if (accountLocked(`pw:${u.id}`)) throw new HttpError(429, 'Zu viele Fehlversuche – bitte in 15 Minuten wieder');
       if (!(await verifyPasswordAsync(String(ctx.body.current ?? '').slice(0, 1024), u.password_hash))) {
@@ -269,19 +271,19 @@ export const coreModule: Module = {
         throw bad('Aktuelles Passwort falsch');
       }
       const next = checkPassword(ctx.body.next, 'Neues Passwort');
-      db.run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPasswordAsync(next), u.id);
-      app.services.audit?.({ ctx, action: 'me.password.change', summary: u.email });
+      await db.run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPasswordAsync(next), u.id);
+      await app.services.audit?.({ ctx, action: 'me.password.change', summary: u.email });
       // Other devices must sign in again with the new password.
       const sid = ctx.cookies[SESSION_COOKIE];
-      db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', u.id, sid ? sha256(sid) : '');
+      await db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', u.id, sid ? sha256(sid) : '');
       return { ok: true };
     });
 
     // --- users (agency level) ----------------------------------------------
-    router.get('/api/users', 'admin', () => db.all('SELECT * FROM users ORDER BY created_at').map(userOut));
+    router.get('/api/users', 'admin', async () => (await db.all('SELECT * FROM users ORDER BY created_at')).map(userOut));
     router.post('/api/users', 'admin', async (ctx) => {
       const email = str(ctx.body.email, 'E-Mail', { required: true }).toLowerCase();
-      if (db.get('SELECT id FROM users WHERE email = ?', email)) throw bad('E-Mail schon vergeben');
+      if ((await db.get('SELECT id FROM users WHERE email = ?', email))) throw bad('E-Mail schon vergeben');
       const password = checkPassword(ctx.body.password, 'Passwort');
       const u = {
         id: id(),
@@ -293,7 +295,7 @@ export const coreModule: Module = {
         permissions: cleanPermissions(ctx.body.permissions),
         created_at: now(),
       };
-      db.insert('users', u);
+      await db.insert('users', u);
       return userOut({ ...u, locations: JSON.stringify(u.locations) });
     });
     router.patch('/api/users/:id', 'admin', async (ctx) => {
@@ -306,49 +308,49 @@ export const coreModule: Module = {
       if (ctx.body.password) patch.password_hash = await hashPasswordAsync(checkPassword(ctx.body.password, 'Passwort'));
       if (ctx.params.id === ctx.user!.id && patch.role === 'member') throw bad('Du kannst dir die Admin-Rolle nicht selbst nehmen');
       if (patch.permissions === null) {
-        db.run('UPDATE users SET permissions = NULL WHERE id = ?', ctx.params.id);
+        await db.run('UPDATE users SET permissions = NULL WHERE id = ?', ctx.params.id);
         delete patch.permissions;
       }
-      if (!db.update('users', ctx.params.id, patch)) throw notFound();
+      if (!(await db.update('users', ctx.params.id, patch))) throw notFound();
       // A password set by the admin (lost or leaked password) signs the person out everywhere else.
       if (patch.password_hash) {
         const sid = ctx.cookies[SESSION_COOKIE];
-        db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', ctx.params.id, sid ? sha256(sid) : '');
+        await db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', ctx.params.id, sid ? sha256(sid) : '');
       }
-      return userOut(db.get('SELECT * FROM users WHERE id = ?', ctx.params.id));
+      return userOut((await db.get('SELECT * FROM users WHERE id = ?', ctx.params.id)));
     });
-    router.delete('/api/users/:id', 'admin', (ctx) => {
+    router.delete('/api/users/:id', 'admin', async (ctx) => {
       if (ctx.params.id === ctx.user!.id) throw bad('Du kannst dich nicht selbst löschen');
       // The login and what is private to it (AI chats, own credentials, private views …); the team's records keep the name.
-      db.tx(() => {
-        if (db.run('DELETE FROM users WHERE id = ?', ctx.params.id).changes) forgetUser(app, ctx.params.id);
+      await db.tx(async () => {
+        if ((await db.run('DELETE FROM users WHERE id = ?', ctx.params.id)).changes) await forgetUser(app, ctx.params.id);
       });
       return { ok: true };
     });
 
     // --- locations (sub-accounts) -------------------------------------------
-    router.get('/api/locations', 'admin', (ctx) => visibleLocations(app, ctx.user, parseRows(db.all('SELECT * FROM locations ORDER BY name'), ['settings'])).map((l) => ({ ...l, settings: maskSettings(l.settings) })));
+    router.get('/api/locations', 'admin', async (ctx) => (await visibleLocations(app, ctx.user, parseRows((await db.all('SELECT * FROM locations ORDER BY name')), ['settings']))).map((l) => ({ ...l, settings: maskSettings(l.settings) })));
     router.post('/api/locations', 'admin', (ctx) => {
       const tz = str(ctx.body.timezone, 'Zeitzone') || 'Europe/Berlin';
       if (!isValidTz(tz)) throw bad('Unbekannte Zeitzone');
       return createLocation(db, str(ctx.body.name, 'Name', { required: true, max: 120 }), tz, ctx.body);
     });
-    router.delete('/api/locations/:id', 'admin', (ctx) => {
-      if (db.get<{ n: number }>('SELECT COUNT(*) n FROM locations')!.n <= 1) throw bad('Der letzte Sub-Account kann nicht gelöscht werden');
+    router.delete('/api/locations/:id', 'admin', async (ctx) => {
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM locations'))!.n <= 1) throw bad('Der letzte Sub-Account kann nicht gelöscht werden');
       if (!/^[A-Za-z0-9_-]+$/.test(ctx.params.id)) throw notFound();
       // Everything of the sub-account goes – also rows without a foreign key (web hook payloads, tracked links …) and the people's
       // files (form uploads, HR documents, certificates, imports, recordings …). The media library stays (pages of other
       // sub-accounts may show its pictures), and so does the audit log (the agency's own record).
-      return { ok: true, ...eraseLocations(app, [ctx.params.id], { keep: ['uploads', 'audit_log', 'docs'] }) };
+      return { ok: true, ...(await eraseLocations(app, [ctx.params.id], { keep: ['uploads', 'audit_log', 'docs'] })) };
     });
 
     /** The current sub-account's profile and settings (providers, branding, review link). */
-    router.get('/api/location', 'location', (ctx) => {
-      const l = app.location(ctx.locationId)!;
+    router.get('/api/location', 'location', async (ctx) => {
+      const l = (await app.location(ctx.locationId))!;
       return { ...l, settings: maskSettings(l.settings) };
     });
-    router.patch('/api/location', 'location', (ctx) => {
-      const cur = app.location(ctx.locationId)!;
+    router.patch('/api/location', 'location', async (ctx) => {
+      const cur = (await app.location(ctx.locationId))!;
       const patch: Record<string, any> = {};
       for (const k of ['name', 'email', 'phone', 'address', 'website', 'logo_url']) if (ctx.body[k] !== undefined) patch[k] = str(ctx.body[k], k, { max: 500 });
       if (ctx.body.timezone !== undefined) {
@@ -360,50 +362,50 @@ export const coreModule: Module = {
         const { branding: _b, ...rest } = ctx.body.settings;
         patch.settings = sealSettings(app, mergeSettings(cur.settings, rest)).value;
       }
-      db.update('locations', ctx.locationId, patch);
-      const l = app.location(ctx.locationId)!;
+      await db.update('locations', ctx.locationId, patch);
+      const l = (await app.location(ctx.locationId))!;
       return { ...l, settings: maskSettings(l.settings) };
     });
 
     // --- API keys -----------------------------------------------------------
-    router.get('/api/api-keys', 'location', (ctx) =>
-      db.all(
+    router.get('/api/api-keys', 'location', async (ctx) =>
+      (await db.all(
         `SELECT k.id, k.name, k.prefix, k.scope, k.created_at, k.last_used_at, k.user_id, u.name AS user_name FROM api_keys k LEFT JOIN users u ON u.id = k.user_id
          WHERE k.location_id = ? ORDER BY k.created_at DESC`,
         ctx.locationId,
-      ),
+      )),
     );
-    router.post('/api/api-keys', 'location', (ctx) => {
+    router.post('/api/api-keys', 'location', async (ctx) => {
       if (ctx.viaApiKey) throw new HttpError(403, 'API-Schlüssel können keine Schlüssel anlegen');
-      const userId = keyUserFor(app, ctx, ctx.body.user_id);
+      const userId = await keyUserFor(app, ctx, ctx.body.user_id);
       const key = `pghl_${token(24)}`;
       const row = { id: id(), location_id: ctx.locationId, name: str(ctx.body.name, 'Name') || 'API', key_hash: sha256(key), prefix: key.slice(0, 10), user_id: userId, scope: ctx.body.scope === 'read' ? 'read' : 'write', created_at: now() };
-      db.insert('api_keys', row);
+      await db.insert('api_keys', row);
       return { id: row.id, name: row.name, user_id: userId, scope: row.scope, key };
     });
-    router.delete('/api/api-keys/:id', 'location', (ctx) => {
-      db.run('DELETE FROM api_keys WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/api-keys/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM api_keys WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
 
     // --- outbound webhooks --------------------------------------------------
     // Signing secrets are stored sealed; the owner sees them to verify deliveries.
-    router.get('/api/webhooks', 'location', (ctx) => parseRows(db.all('SELECT * FROM webhooks WHERE location_id = ?', ctx.locationId), ['events']).map((h) => ({ ...h, secret: openIfSealed(app, h.secret) })));
-    router.post('/api/webhooks', 'location', (ctx) => {
+    router.get('/api/webhooks', 'location', async (ctx) => parseRows((await db.all('SELECT * FROM webhooks WHERE location_id = ?', ctx.locationId)), ['events']).map((h) => ({ ...h, secret: openIfSealed(app, h.secret) })));
+    router.post('/api/webhooks', 'location', async (ctx) => {
       const url = str(ctx.body.url, 'URL', { required: true, max: 2000 });
       if (!/^https?:\/\//.test(url)) throw bad('URL muss mit http(s):// beginnen');
       const secret = token(18);
       const row = { id: id(), location_id: ctx.locationId, url, events: Array.isArray(ctx.body.events) && ctx.body.events.length ? ctx.body.events.map(String).slice(0, 100) : ['*'], secret: sealSecret(app, secret), active: 1, created_at: now() };
-      db.insert('webhooks', row);
+      await db.insert('webhooks', row);
       return { ...row, secret };
     });
-    router.delete('/api/webhooks/:id', 'location', (ctx) => {
-      db.run('DELETE FROM webhooks WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/webhooks/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM webhooks WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
 
     app.events.on('*', async (e) => {
-      const hooks = parseRows(db.all('SELECT * FROM webhooks WHERE location_id = ? AND active = 1', e.locationId), ['events']);
+      const hooks = parseRows((await db.all('SELECT * FROM webhooks WHERE location_id = ? AND active = 1', e.locationId)), ['events']);
       for (const h of hooks) {
         if (!h.events.includes('*') && !h.events.includes(e.type)) continue;
         const body = JSON.stringify({ type: e.type, locationId: e.locationId, at: e.at, data: e.data });
@@ -415,15 +417,15 @@ export const coreModule: Module = {
             body,
             timeoutMs: 10_000,
           });
-          db.run('UPDATE webhooks SET last_status = ? WHERE id = ?', `${r.status} ${e.type}`, h.id);
+          await db.run('UPDATE webhooks SET last_status = ? WHERE id = ?', `${r.status} ${e.type}`, h.id);
         } catch (err) {
-          db.run('UPDATE webhooks SET last_status = ? WHERE id = ?', `Fehler: ${(err as Error).message}`, h.id);
+          await db.run('UPDATE webhooks SET last_status = ? WHERE id = ?', `Fehler: ${(err as Error).message}`, h.id);
         }
       }
     });
 
     // --- uploads (images for funnels, logos) --------------------------------
-    router.post('/api/uploads', 'location', (ctx) => {
+    router.post('/api/uploads', 'location', async (ctx) => {
       const name = str(ctx.body.name, 'Dateiname', { required: true, max: 200 });
       const m = String(ctx.body.data ?? '').match(/^data:([\w/+.-]+);base64,(.+)$/);
       if (!m) throw bad('Erwarte eine data:-URL');
@@ -439,14 +441,14 @@ export const coreModule: Module = {
       const file = `${id(20)}${extFor(mime)}`;
       writeFileSync(join(uploadDir, file), buf);
       const row = { id: id(), location_id: ctx.locationId, name, file, mime, size: buf.length, created_at: now() };
-      db.insert('uploads', row);
+      await db.insert('uploads', row);
       return { ...row, url: `${app.baseUrl()}/uploads/${file}` };
     });
-    router.get('/api/uploads', 'location', (ctx) =>
-      db.all('SELECT * FROM uploads WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId).map((u) => ({ ...u, url: `${app.baseUrl()}/uploads/${u.file}` })),
+    router.get('/api/uploads', 'location', async (ctx) =>
+      (await db.all('SELECT * FROM uploads WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId)).map((u) => ({ ...u, url: `${app.baseUrl()}/uploads/${u.file}` })),
     );
-    router.get('/uploads/:file', 'public', (ctx) => {
-      const row = db.get('SELECT * FROM uploads WHERE file = ?', ctx.params.file);
+    router.get('/uploads/:file', 'public', async (ctx) => {
+      const row = (await db.get('SELECT * FROM uploads WHERE file = ?', ctx.params.file));
       const path = row && join(uploadDir, row.file);
       if (!row || !path || !existsSync(path)) throw notFound();
       return { __raw: true, status: 200, headers: { 'content-type': row.mime, 'cache-control': 'public, max-age=31536000', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" }, body: readFileSync(path) };
@@ -454,16 +456,14 @@ export const coreModule: Module = {
 
     /** A consistent snapshot of the whole database, to download as a backup. */
     router.get('/api/admin/backup', 'admin', async () => {
-      const file = join(app.config.dataDir, `backup-${Date.now()}-${id(6)}.db`);
-      // The copy is made by a worker thread (the request loop keeps answering) and streamed, never read into memory as a whole.
-      if (app.config.dbFile === ':memory:') db.raw.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
-      else await snapshotInto(app, file);
+      const file = join(app.config.dataDir, `backup-${Date.now()}-${id(6)}.sql`);
+      await snapshotInto(app, file);
       const body = createReadStream(file);
       body.once('close', () => rmSync(file, { force: true }));
       return {
         __raw: true,
         status: 200,
-        headers: { 'content-type': 'application/vnd.sqlite3', 'content-disposition': `attachment; filename="pghl-backup-${new Date().toISOString().slice(0, 10)}.db"`, 'content-length': String(statSync(file).size) },
+        headers: { 'content-type': 'application/sql; charset=utf-8', 'content-disposition': `attachment; filename="pghl-backup-${new Date().toISOString().slice(0, 10)}.sql"`, 'content-length': String(statSync(file).size) },
         body,
       };
     });

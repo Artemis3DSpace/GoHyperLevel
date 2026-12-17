@@ -237,10 +237,10 @@ const flush = async () => {
 const invoice = async (items: any[], extra: Record<string, unknown> = {}) => (await t.api.post('/api/invoices', { items, ...extra })).data;
 const setStatus = async (id: string, status: string) => (await t.api.patch(`/api/invoices/${id}`, { status })).data;
 /** Creates an invoice and finalises it (drafts have no number) – returns it with its number. */
-const sentInvoice = async (items: any[], extra: Record<string, unknown> = {}) => setStatus((await invoice(items, extra)).id, 'sent');
-const payOf = (invoiceId: string) => t.app.db.get<any>(`SELECT * FROM acc_entries WHERE location_id = ? AND source_id = ? AND source IN ('payment', 'stripe') ORDER BY seq LIMIT 1`, loc, invoiceId);
-const entryOf = (key: string) => t.app.db.get<any>('SELECT * FROM acc_entries WHERE location_id = ? AND source_key = ?', loc, key);
-const linesOf = (entryId: string) => t.app.db.all<any>('SELECT account, side, cents, tax_code FROM acc_lines WHERE entry_id = ? ORDER BY line_no', entryId);
+const sentInvoice = async (items: any[], extra: Record<string, unknown> = {}) => (await setStatus((await invoice(items, extra)).id, 'sent'));
+const payOf = async (invoiceId: string) => (await t.app.db.get<any>(`SELECT * FROM acc_entries WHERE location_id = ? AND source_id = ? AND source IN ('payment', 'stripe') ORDER BY seq LIMIT 1`, loc, invoiceId));
+const entryOf = async (key: string) => (await t.app.db.get<any>('SELECT * FROM acc_entries WHERE location_id = ? AND source_key = ?', loc, key));
+const linesOf = async (entryId: string) => (await t.app.db.all<any>('SELECT account, side, cents, tax_code FROM acc_lines WHERE entry_id = ? ORDER BY line_no', entryId));
 
 beforeAll(async () => {
   setStripeFetch(fakeStripe);
@@ -278,12 +278,12 @@ describe('setup and settings', () => {
   });
 
   it('validates settings and the account mapping, and manages own accounts', async () => {
-    const put = (b: any) => t.api.put('/api/accounting/settings', b);
+    const put = async (b: any) => (await t.api.put('/api/accounting/settings', b));
     expect((await put({ vat_method: 'ist' })).data.vat_method).toBe('ist');
     await put({ vat_method: 'soll' });
     expect((await put({ vat_method: 'x' })).status).toBe(400);
     expect((await put({ fy_start_month: 13 })).status).toBe(400);
-    expect((await put({ mapping: { bank: '9999' } })).data.error).toMatch(/gibt es nicht/);
+    expect((await put({ mapping: { bank: '9999' } })).data.error).toMatch(/does not exist/);
     expect((await put({ autopost: { skip_linked: true } })).data.autopost.skip_linked).toBe(true);
     await put({ autopost: { skip_linked: false } });
     expect((await t.api.post('/api/accounting/accounts', { number: '4999', name: 'Eigenes Konto', type: 'expense', grp: 'other_costs' })).status).toBe(200);
@@ -352,7 +352,7 @@ describe('receipts', () => {
     expect(lines.find((l: any) => l.account === '1577')).toMatchObject({ side: 'S', cents: 1900 });
     expect(lines.find((l: any) => l.account === '1787')).toMatchObject({ side: 'H', cents: 1900 });
     expect(lines.find((l: any) => l.account === '1600')).toMatchObject({ side: 'H', cents: 10000 });
-    expect(openItems(t.app, loc, 'payable', '2099-12-31').items.find((i) => i.doc_ref === 'RC-1')!.open_cents).toBe(10000);
+    expect((await openItems(t.app, loc, 'payable', '2099-12-31')).items.find((i) => i.doc_ref === 'RC-1')!.open_cents).toBe(10000);
   });
 
   it('books a supplier credit note the other way round', async () => {
@@ -385,13 +385,13 @@ describe('receipts', () => {
     expect(seen).toHaveLength(1);
     const content = seen[0].body.messages[0].content;
     expect(content.some((b: any) => b.type === 'image' && b.source.media_type === 'image/png')).toBe(true);
-    expect(JSON.stringify(seen[0].body.system)).toContain('4530 Laufende Kfz-Betriebskosten');
+    expect(JSON.stringify(seen[0].body.system)).toContain('4530 Ongoing vehicle operating costs');
     expect(seen[0].body.tools).toBeUndefined();
     const r = (await t.api.get(`/api/accounting/receipts/${up.data.receipt.id}`)).data;
     expect(r).toMatchObject({ status: 'review', source: 'mobile', supplier: 'Tankstelle Nord', gross_cents: 6000, net_cents: 5042, vat_cents: 958, vat_rate: 19, account: '4530', extraction: { method: 'ai' } });
     // Nothing is booked by the AI; the injected sentence is just a note.
     expect(r.entry_id).toBeNull();
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM acc_entries WHERE receipt_id = ?', r.id)!.n).toBe(0);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM acc_entries WHERE receipt_id = ?', r.id))!.n).toBe(0);
     const book = await t.api.post(`/api/accounting/receipts/${r.id}/book`, { payment: 'bank' });
     expect(book.status, JSON.stringify(book.data)).toBe(200);
     expect(book.data.entry.lines.reduce((n: number, l: any) => n + (l.side === 'S' ? l.cents : 0), 0)).toBe(6000);
@@ -413,8 +413,8 @@ describe('receipts', () => {
     expect(((await t.api.get('/api/accounting/receipts')).data as any[]).some((r) => r.id === id)).toBe(false);
     expect(((await t.api.get('/api/accounting/receipts?status=discarded')).data as any[]).some((r) => r.id === id)).toBe(true);
     expect((await t.api.get(`/api/accounting/documents/${docId}/verify`)).data.ok).toBe(true);
-    expect(() => t.app.db.run('DELETE FROM acc_documents WHERE id = ?', docId)).toThrow(/nicht löschen/);
-    expect(() => t.app.db.run('UPDATE acc_documents SET sha256 = ? WHERE id = ?', 'x', docId)).toThrow(/unveränderbar/);
+    await expect((async () => await t.app.db.run('DELETE FROM acc_documents WHERE id = ?', docId))()).rejects.toThrow(/nicht löschen/);
+    await expect((async () => await t.app.db.run('UPDATE acc_documents SET sha256 = ? WHERE id = ?', 'x', docId))()).rejects.toThrow(/unveränderbar/);
     // A booking needs an account, a date and an amount.
     const bare = await t.api.post('/api/accounting/receipts', { name: 'leer.png', data: dataUrl('image/png', Buffer.concat([PNG, Buffer.from('bare')])) });
     expect((await t.api.post(`/api/accounting/receipts/${bare.data.receipt.id}/book`, {})).data.error).toMatch(/Konto/);
@@ -438,7 +438,7 @@ describe('receipts', () => {
     expect(body).toMatchObject({ ok: true, created: 2 });
     expect(body.skipped).toEqual(['sig.vcf']);
     await flush();
-    const mail = t.app.db.get<any>(`SELECT * FROM acc_receipts WHERE location_id = ? AND invoice_no = 'MAIL-1'`, loc)!;
+    const mail = (await t.app.db.get<any>(`SELECT * FROM acc_receipts WHERE location_id = ? AND invoice_no = 'MAIL-1'`, loc))!;
     expect(mail).toMatchObject({ source: 'email', from_email: 'chef@firma.de', status: 'review' });
     expect((await post(`/hooks/${loc}/receipts?key=falsch`, { attachments: [] })).status).toBe(401);
     expect((await post(`/hooks/${loc}/receipts`, { attachments: [] })).status).toBe(401);
@@ -454,7 +454,7 @@ describe('receipts', () => {
     expect((await post(path, { attachments: [att('z.png', 'image/png', PNG)] })).status).toBe(401);
     await flush();
     // The inbound request is in the general audit log (public route, so no automatic entry).
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'accounting.receipt.inbound'`)!.n).toBeGreaterThan(0);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'accounting.receipt.inbound'`))!.n).toBeGreaterThan(0);
   });
 
   it('summarises the inbox for the MCP tool', async () => {
@@ -469,50 +469,50 @@ describe('receipts', () => {
 describe('auto-posting through the invoice routes and events', () => {
   it('books an invoice when it is sent and its payment when it is paid – right after the request', async () => {
     const draft = await invoice([{ name: 'Beratung', qty: 2, price_cents: 25000, tax_rate: 19 }], { title: 'Workshop' });
-    expect(entryOf(`invoice:${draft.id}:issue`)).toBeUndefined();
+    expect((await entryOf(`invoice:${draft.id}:issue`))).toBeUndefined();
     const inv = await setStatus(draft.id, 'sent');
     expect(inv.number).toMatch(/^RE-\d+$/);
-    const issue = entryOf(`invoice:${inv.id}:issue`);
+    const issue = (await entryOf(`invoice:${inv.id}:issue`));
     expect(issue).toBeTruthy();
     expect(issue.doc_ref).toBe(inv.number);
-    expect(linesOf(issue.id).map((l) => [l.account, l.side, l.cents])).toEqual([['8400', 'H', 50000], ['1776', 'H', 9500], ['1400', 'S', 59500]]);
+    expect((await linesOf(issue.id)).map((l) => [l.account, l.side, l.cents])).toEqual([['8400', 'H', 50000], ['1776', 'H', 9500], ['1400', 'S', 59500]]);
     await setStatus(inv.id, 'paid');
     await flush();
-    const pay = payOf(inv.id);
+    const pay = (await payOf(inv.id));
     expect(pay).toBeTruthy();
-    expect(linesOf(pay.id).map((l) => [l.account, l.side, l.cents])).toEqual([['1200', 'S', 59500], ['1400', 'H', 59500]]);
+    expect((await linesOf(pay.id)).map((l) => [l.account, l.side, l.cents])).toEqual([['1200', 'S', 59500], ['1400', 'H', 59500]]);
     // Replays change nothing.
     await t.api.post('/api/accounting/autopost/run', {});
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM acc_entries WHERE source_id = ?`, inv.id)!.n).toBe(2);
-    expect(openItems(t.app, loc, 'receivable', '2099-12-31').items.find((i) => i.doc_ref === inv.number)).toBeUndefined();
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM acc_entries WHERE source_id = ?`, inv.id))!.n).toBe(2);
+    expect((await openItems(t.app, loc, 'receivable', '2099-12-31')).items.find((i) => i.doc_ref === inv.number)).toBeUndefined();
     // Voiding after the fact cancels the issue entry.
     await setStatus(inv.id, 'void');
-    expect(t.app.db.get<any>('SELECT reversed_by FROM acc_entries WHERE id = ?', issue.id)!.reversed_by).toBeTruthy();
+    expect((await t.app.db.get<any>('SELECT reversed_by FROM acc_entries WHERE id = ?', issue.id))!.reversed_by).toBeTruthy();
   });
 
   it('skips estimates and drafts, and can leave invoices linked to an external accounting system to it', async () => {
     const est = (await t.api.post('/api/invoices', { kind: 'estimate', items: [{ name: 'Angebot', qty: 1, price_cents: 1000, tax_rate: 19 }] })).data;
     await setStatus(est.id, 'sent');
     await t.api.post('/api/accounting/autopost/run', {});
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM acc_entries WHERE source_id = ?', est.id)!.n).toBe(0);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM acc_entries WHERE source_id = ?', est.id))!.n).toBe(0);
     const linked = await invoice([{ name: 'Norman', qty: 1, price_cents: 1000, tax_rate: 19 }]);
     await t.api.put('/api/accounting/settings', { autopost: { skip_linked: true } });
-    t.app.db.run(`INSERT INTO invoice_links (invoice_id, location_id, provider, external_id, synced_at) VALUES (?, ?, 'norman', 'n1', ?)`, linked.id, loc, new Date().toISOString());
+    await t.app.db.run(`INSERT INTO invoice_links (invoice_id, location_id, provider, external_id, synced_at) VALUES (?, ?, 'norman', 'n1', ?)`, linked.id, loc, new Date().toISOString());
     await setStatus(linked.id, 'sent');
-    expect(entryOf(`invoice:${linked.id}:issue`)).toBeUndefined();
+    expect((await entryOf(`invoice:${linked.id}:issue`))).toBeUndefined();
     await t.api.put('/api/accounting/settings', { autopost: { skip_linked: false } });
     await t.api.post('/api/accounting/autopost/run', {});
-    expect(entryOf(`invoice:${linked.id}:issue`)).toBeTruthy();
+    expect((await entryOf(`invoice:${linked.id}:issue`))).toBeTruthy();
   });
 
   it('puts the payment of a Stripe-paid invoice in the clearing account and books payouts, fees and refunds from the webhook', async () => {
     expect((await t.api.put('/api/stripe', { secret_key: KEY, webhook_secret: WHSEC })).status).toBe(200);
     const inv = await sentInvoice([{ name: 'Online-Kurs', qty: 1, price_cents: 10000, tax_rate: 19 }]);
-    t.app.db.run(`INSERT INTO stripe_checkouts (id, location_id, kind, invoice_id, amount_cents, status, created_at, paid_at) VALUES ('cs_x1', ?, 'invoice', ?, 11900, 'paid', ?, ?)`, loc, inv.id, new Date().toISOString(), new Date().toISOString());
+    await t.app.db.run(`INSERT INTO stripe_checkouts (id, location_id, kind, invoice_id, amount_cents, status, created_at, paid_at) VALUES ('cs_x1', ?, 'invoice', ?, 11900, 'paid', ?, ?)`, loc, inv.id, new Date().toISOString(), new Date().toISOString());
     await setStatus(inv.id, 'paid');
     await flush();
-    const pay = payOf(inv.id);
-    expect(linesOf(pay.id).map((l) => [l.account, l.side, l.cents])).toEqual([['1360', 'S', 11900], ['1400', 'H', 11900]]);
+    const pay = (await payOf(inv.id));
+    expect((await linesOf(pay.id)).map((l) => [l.account, l.side, l.cents])).toEqual([['1360', 'S', 11900], ['1400', 'H', 11900]]);
     expect(pay.source).toBe('stripe');
     // Payout: net to the bank, fees from the balance transactions (380 + 100).
     const payout = { id: 'evt_po1', type: 'payout.paid', data: { object: { id: 'po_1', amount: 11420, currency: 'eur', arrival_date: 1760000000, status: 'paid' } } };
@@ -523,16 +523,16 @@ describe('auto-posting through the invoice routes and events', () => {
       return r.json() as Promise<any>;
     };
     expect(await send()).toMatchObject({ received: true, handled: 'payout_booked' });
-    const po = entryOf('stripe:payout:po_1');
+    const po = (await entryOf('stripe:payout:po_1'));
     expect(po).toBeTruthy();
     expect(po.date).toBe('2025-10-09');
-    expect(linesOf(po.id).map((l) => [l.account, l.side, l.cents])).toEqual([['1200', 'S', 11420], ['1360', 'H', 11420]]);
-    const fee = entryOf('stripe:payout:po_1:fees');
-    expect(linesOf(fee.id).map((l) => [l.account, l.side, l.cents])).toEqual([['4970', 'S', 480], ['1360', 'H', 480]]);
+    expect((await linesOf(po.id)).map((l) => [l.account, l.side, l.cents])).toEqual([['1200', 'S', 11420], ['1360', 'H', 11420]]);
+    const fee = (await entryOf('stripe:payout:po_1:fees'));
+    expect((await linesOf(fee.id)).map((l) => [l.account, l.side, l.cents])).toEqual([['4970', 'S', 480], ['1360', 'H', 480]]);
     expect(stripeCalls.some((c) => c.startsWith('/v1/balance_transactions?') && c.includes('payout=po_1'))).toBe(true);
     // A retried webhook adds nothing.
     expect(await send()).toMatchObject({ duplicate: true });
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM acc_entries WHERE source_key LIKE 'stripe:payout:po_1%'`)!.n).toBe(2);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM acc_entries WHERE source_key LIKE 'stripe:payout:po_1%'`))!.n).toBe(2);
     // The clearing account: 11 900 in − 11 420 payout − 480 fees = 0.
     const susa = (await t.api.get('/api/accounting/reports/susa?from=2025-01-01&to=2099-12-31')).data.rows.find((r: any) => r.account === '1360');
     expect(susa.closing_cents).toBe(0);
@@ -542,7 +542,7 @@ describe('auto-posting through the invoice routes and events', () => {
     await flush();
     t.app.events.emit(loc, 'payment.refunded', { invoiceId: inv.id, amount_cents: 6000 });
     await flush();
-    const open = openItems(t.app, loc, 'receivable', '2099-12-31').items.find((i) => i.doc_ref === inv.number)!;
+    const open = (await openItems(t.app, loc, 'receivable', '2099-12-31')).items.find((i) => i.doc_ref === inv.number)!;
     expect(open.open_cents).toBe(6000);
   });
 });
@@ -550,7 +550,7 @@ describe('auto-posting through the invoice routes and events', () => {
 describe('bank import and matching', () => {
   const sparkasse = (rows: string[]) => `"Auftragskonto";"Buchungstag";"Valutadatum";"Buchungstext";"Verwendungszweck";"Beguenstigter/Zahlungspflichtiger";"Kontonummer/IBAN";"BIC (SWIFT-Code)";"Betrag";"Waehrung";"Info"\n${rows.join('\n')}\n`;
   const row = (date: string, purpose: string, name: string, amount: string) => `"DE89370400440532013000";"${date}";"${date}";"BUCHUNG";"${purpose}";"${name}";"DE02120300000000202051";"X";"${amount}";"EUR";"ok"`;
-  const importCsv = (csv: string, as: 'data' | 'content' = 'data', enc: 'utf8' | 'latin1' = 'latin1') => t.api.post('/api/accounting/bank/import', { name: 'umsaetze.csv', ...(as === 'data' ? { data: dataUrl('text/csv', Buffer.from(csv, enc)) } : { content: csv }) });
+  const importCsv = async (csv: string, as: 'data' | 'content' = 'data', enc: 'utf8' | 'latin1' = 'latin1') => (await t.api.post('/api/accounting/bank/import', { name: 'umsaetze.csv', ...(as === 'data' ? { data: dataUrl('text/csv', Buffer.from(csv, enc)) } : { content: csv }) }));
 
   it('imports once, proposes matches, and a confirmed invoice match books the payment on the bank date and marks the invoice paid', async () => {
     const inv = await sentInvoice([{ name: 'Wartung', qty: 1, price_cents: 30000, tax_rate: 19 }], { issued_at: '2025-08-01T08:00:00Z' });
@@ -576,24 +576,24 @@ describe('bank import and matching', () => {
     // Confirm the invoice: payment dated on the bank line, invoice paid, open item gone.
     const c1 = await t.api.post(`/api/accounting/bank/txns/${byPurpose('Wartung').id}/confirm`, {});
     expect(c1.status, JSON.stringify(c1.data)).toBe(200);
-    const payEntry = t.app.db.get<any>('SELECT * FROM acc_entries WHERE id = ?', c1.data.entry_id)!;
+    const payEntry = (await t.app.db.get<any>('SELECT * FROM acc_entries WHERE id = ?', c1.data.entry_id))!;
     expect(payEntry).toMatchObject({ date: '2025-08-15', doc_ref: inv.number, source_key: `bank:${byPurpose('Wartung').id}` });
     expect((await t.api.get(`/api/invoices/${inv.id}`)).data.status).toBe('paid');
     await flush();
     // The invoice.paid listener must not book the payment a second time.
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM acc_entries WHERE doc_ref = ? AND source IN ('payment', 'stripe')`, inv.number)!.n).toBe(1);
-    expect(openItems(t.app, loc, 'receivable', '2099-12-31').items.find((i) => i.doc_ref === inv.number)).toBeUndefined();
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM acc_entries WHERE doc_ref = ? AND source IN ('payment', 'stripe')`, inv.number))!.n).toBe(1);
+    expect((await openItems(t.app, loc, 'receivable', '2099-12-31')).items.find((i) => i.doc_ref === inv.number)).toBeUndefined();
     expect((await t.api.post(`/api/accounting/bank/txns/${byPurpose('Wartung').id}/confirm`, {})).data.error).toMatch(/schon erledigt/);
     // A partial payment books what arrived; the invoice stays open for the rest.
     const c2 = await t.api.post(`/api/accounting/bank/txns/${byPurpose('Anzahlung').id}/confirm`, {});
     expect(c2.status, JSON.stringify(c2.data)).toBe(200);
-    expect(openItems(t.app, loc, 'receivable', '2099-12-31').items.find((i) => i.doc_ref === small.number)!.open_cents).toBe(small.total_cents - 500);
+    expect((await openItems(t.app, loc, 'receivable', '2099-12-31')).items.find((i) => i.doc_ref === small.number)!.open_cents).toBe(small.total_cents - 500);
     expect((await t.api.get(`/api/invoices/${small.id}`)).data.status).toBe('sent');
     // A supplier payment settles the open payable.
     const c3 = await t.api.post(`/api/accounting/bank/txns/${byPurpose('DS-9').id}/confirm`, {});
     expect(c3.status, JSON.stringify(c3.data)).toBe(200);
-    expect(openItems(t.app, loc, 'payable', '2099-12-31').items.find((i) => i.doc_ref === 'DS-9')).toBeUndefined();
-    expect(t.app.db.get<any>('SELECT payment_entry_id, bank_txn_id FROM acc_receipts WHERE id = ?', rec.id)).toMatchObject({ bank_txn_id: byPurpose('DS-9').id });
+    expect((await openItems(t.app, loc, 'payable', '2099-12-31')).items.find((i) => i.doc_ref === 'DS-9')).toBeUndefined();
+    expect((await t.app.db.get<any>('SELECT payment_entry_id, bank_txn_id FROM acc_receipts WHERE id = ?', rec.id))).toMatchObject({ bank_txn_id: byPurpose('DS-9').id });
     // Overpayments and wrong directions are refused.
     const wrong = await t.api.post(`/api/accounting/bank/txns/${byPurpose('Unbekannt').id}/confirm`, { kind: 'invoice', id: small.id });
     expect(wrong.status).toBe(400);
@@ -646,11 +646,11 @@ describe('journal export, documents and the audit trail', () => {
   });
 
   it('writes exports, uploads and bookings to the general audit log, and exports of the accounting trail', async () => {
-    const actions = t.app.db.all<any>('SELECT DISTINCT action FROM audit_log').map((r) => r.action);
+    const actions = (await t.app.db.all<any>('SELECT DISTINCT action FROM audit_log')).map((r) => r.action);
     expect(actions).toEqual(expect.arrayContaining(['accounting.receipts.create', 'accounting.receipts.book.create', 'accounting.bank.import.create', 'accounting.setup.create', 'accounting.autopost.run.create', 'export:accounting/datev/documents']));
-    const trail = t.app.db.all<any>('SELECT DISTINCT action FROM acc_audit').map((r) => r.action);
+    const trail = (await t.app.db.all<any>('SELECT DISTINCT action FROM acc_audit')).map((r) => r.action);
     expect(trail).toEqual(expect.arrayContaining(['setup', 'entry.post', 'receipt.archive', 'bank.import', 'bank.confirm']));
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM audit_log WHERE action LIKE 'export:accounting/%'`)!.n).toBeGreaterThan(0);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM audit_log WHERE action LIKE 'export:accounting/%'`))!.n).toBeGreaterThan(0);
   });
 });
 
@@ -684,8 +684,8 @@ describe('permissions, isolation and retention', () => {
     expect((await t.api.post('/api/accounting/setup', { standard: 'skr04' }, h)).status).toBe(200);
     expect((await t.api.get('/api/accounting/entries', h)).data.total).toBe(0);
     const mine = (await t.api.get('/api/accounting/entries?limit=5')).data.entries[0];
-    const rec = t.app.db.get<any>('SELECT id, document_id FROM acc_receipts WHERE location_id = ? LIMIT 1', loc)!;
-    const txn = t.app.db.get<any>('SELECT id FROM acc_bank_txns WHERE location_id = ? LIMIT 1', loc)!;
+    const rec = (await t.app.db.get<any>('SELECT id, document_id FROM acc_receipts WHERE location_id = ? LIMIT 1', loc))!;
+    const txn = (await t.app.db.get<any>('SELECT id FROM acc_bank_txns WHERE location_id = ? LIMIT 1', loc))!;
     expect((await t.api.get(`/api/accounting/entries/${mine.id}`, h)).status).toBe(404);
     expect((await t.api.post(`/api/accounting/entries/${mine.id}/storno`, {}, h)).status).toBe(404);
     expect((await t.api.get(`/api/accounting/receipts/${rec.id}`, h)).status).toBe(404);
@@ -699,10 +699,10 @@ describe('permissions, isolation and retention', () => {
     // The lock of the other sub-account does not touch this one.
     expect((await t.api.post('/api/accounting/entries', { date: '2025-06-01', text: 'frei', postings: [{ debit: '1200', credit: '8200', amount_cents: 100, tax_code: 'ust0' }] })).status).toBe(200);
     // Removing a sub-account (cascade) is allowed although its entries are immutable.
-    t.app.db.run('DELETE FROM acc_receipts WHERE location_id = ?', other);
-    t.app.db.run('DELETE FROM locations WHERE id = ?', other);
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM acc_accounts WHERE location_id = ?', other)!.n).toBe(0);
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM acc_periods WHERE location_id = ?', other)!.n).toBe(0);
+    await t.app.db.run('DELETE FROM acc_receipts WHERE location_id = ?', other);
+    await t.app.db.run('DELETE FROM locations WHERE id = ?', other);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM acc_accounts WHERE location_id = ?', other))!.n).toBe(0);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM acc_periods WHERE location_id = ?', other))!.n).toBe(0);
   });
 
   it('keeps entries when a contact is erased (retention) – they only lose the link', async () => {
@@ -710,14 +710,14 @@ describe('permissions, isolation and retention', () => {
     const cid = c.id ?? c.contact?.id;
     const inv = await invoice([{ name: 'Leistung', qty: 1, price_cents: 8000, tax_rate: 19 }], { contact_id: cid });
     await setStatus(inv.id, 'sent');
-    const issue = entryOf(`invoice:${inv.id}:issue`);
+    const issue = (await entryOf(`invoice:${inv.id}:issue`));
     expect(issue.contact_id).toBe(cid);
     expect(issue.party_name).toBe('Dora Datenschutz');
     const exp = (await t.api.get(`/api/contacts/${cid}/privacy-export`)).data;
     expect(JSON.stringify(exp)).toContain('Buchhaltung: Buchungen');
     const er = await t.api.post(`/api/contacts/${cid}/erase`, { confirm: 'kunde.dsgvo@example.com' });
     expect(er.status, JSON.stringify(er.data)).toBe(200);
-    const after = entryOf(`invoice:${inv.id}:issue`);
+    const after = (await entryOf(`invoice:${inv.id}:issue`));
     expect(after).toBeTruthy();
     expect(after.contact_id).toBeNull();
     expect(after.party_name).toBe('Dora Datenschutz');
@@ -781,6 +781,6 @@ describe('MCP tools (HyperLevel Agent, Claude, Codex)', () => {
     const foreign = await rpc('ghl_booking_summary', { location_id: other });
     expect(JSON.stringify(foreign.data ?? foreign.text)).not.toContain('Nur Zweitfirma');
     expect(foreign.data?.income_cents ?? foreign.data?.income ?? 0).not.toBe(777700);
-    t.app.db.run('DELETE FROM locations WHERE id = ?', other);
+    await t.app.db.run('DELETE FROM locations WHERE id = ?', other);
   });
 });

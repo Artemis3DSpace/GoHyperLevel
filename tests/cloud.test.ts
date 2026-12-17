@@ -26,8 +26,8 @@ afterAll(async () => {
 const { hook, signUp, createCustomer, path, lastMail } = cloudKit(() => t, stripe, mails);
 type Customer = Awaited<ReturnType<typeof createCustomer>>;
 const cloud = () => t.app.services.cloud;
-const sub = (c: Customer) => t.app.db.get('SELECT * FROM saas_subscriptions WHERE location_id = ?', c.loc);
-const tenant = (c: Customer) => t.app.db.get('SELECT * FROM cloud_tenants WHERE id = ?', c.tenantId);
+const sub = async (c: Customer) => (await t.app.db.get('SELECT * FROM saas_subscriptions WHERE location_id = ?', c.loc));
+const tenant = async (c: Customer) => (await t.app.db.get('SELECT * FROM cloud_tenants WHERE id = ?', c.tenantId));
 
 describe('cloud signup', () => {
   it('serves the public pages without cookies', async () => {
@@ -82,7 +82,7 @@ describe('cloud signup', () => {
     expect(cloud.data).toMatchObject({ customer: true, role: 'owner', tenant: { name: 'Muster GmbH', plan: { key: 'team', interval: 'year' }, phase: 'trial', status: 'trialing', billing: 'stripe' } });
     expect(cloud.data.tenant.entitlements.users).toBeNull();
     // The versions of AGB, AVV and Datenschutz that were accepted are stored.
-    const acc = t.app.db.all('SELECT doc, version FROM cloud_acceptances WHERE tenant_id = ?', cloud.data.tenant.id);
+    const acc = (await t.app.db.all('SELECT doc, version FROM cloud_acceptances WHERE tenant_id = ?', cloud.data.tenant.id));
     expect(acc.map((a: any) => a.doc).sort()).toEqual(['agb', 'avv', 'datenschutz']);
     expect(lastMail('mia@muster.de', /Willkommen/)?.text).toContain('Muster GmbH');
     // The first sub-account has the pipeline and the starter templates.
@@ -101,7 +101,7 @@ describe('abuse protection', () => {
     const b = browser(t.base);
     const tok = /name="t" value="([^"]+)"/.exec((await b.get('/start')).text)![1];
     void wait;
-    return b.form('/start', { plan: 'solo', interval: 'month', company: 'Spam GmbH', email: 'spam@firma.de', password: 'geheim1234', agb: '1', avv: '1', datenschutz: '1', business: '1', t: tok, via: 'email', ...over });
+    return (await b.form('/start', { plan: 'solo', interval: 'month', company: 'Spam GmbH', email: 'spam@firma.de', password: 'geheim1234', agb: '1', avv: '1', datenschutz: '1', business: '1', t: tok, via: 'email', ...over }));
   };
   const before = () => mails.length;
 
@@ -110,7 +110,7 @@ describe('abuse protection', () => {
     const r = await form({ website: 'http://spam.example', email: 'bot@firma.de' });
     expect(r.status).toBe(200);
     expect(mails.length).toBe(n);
-    expect(t.app.db.get(`SELECT 1 AS x FROM cloud_signups WHERE email = 'bot@firma.de'`)).toBeUndefined();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM cloud_signups WHERE email = 'bot@firma.de'`))).toBeUndefined();
   });
 
   it('rejects a form that was sent too fast or with a forged time token', async () => {
@@ -119,7 +119,7 @@ describe('abuse protection', () => {
     t.app.services.cloudFormMinMs = 0;
     const r = await form({ t: `${Date.now() - 10_000}.${'0'.repeat(32)}`, email: 'forged@firma.de' });
     expect(r.status).toBe(400);
-    expect(t.app.db.get(`SELECT 1 AS x FROM cloud_signups WHERE email = 'forged@firma.de'`)).toBeUndefined();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM cloud_signups WHERE email = 'forged@firma.de'`))).toBeUndefined();
     // The empty form sent at once names the missing fields first; the time check only meets submissions that would sign up.
     t.app.services.cloudFormMinMs = 60_000;
     try {
@@ -132,7 +132,7 @@ describe('abuse protection', () => {
       expect((await form({ email: 'eilig@firma.de' })).data).toContain('zu schnell');
       expect((await form({ email: 'eilig@firma.de', via: 'google' })).data).toContain('zu schnell');
       expect(mails.length).toBe(n);
-      expect(t.app.db.get(`SELECT 1 AS x FROM cloud_signups WHERE email IN ('halb@firma.de', 'eilig@firma.de')`)).toBeUndefined();
+      expect((await t.app.db.get(`SELECT 1 AS x FROM cloud_signups WHERE email IN ('halb@firma.de', 'eilig@firma.de')`))).toBeUndefined();
     } finally {
       t.app.services.cloudFormMinMs = 0;
     }
@@ -163,20 +163,20 @@ describe('abuse protection', () => {
   });
 
   it('limits signups per address and per mail', async () => {
-    t.app.db.run(`UPDATE agency_settings SET value = json_set(value, '$.signups_per_ip_hour', 3) WHERE key = 'cloud'`);
+    await t.app.db.run(`UPDATE agency_settings SET value = json_set(value, '$.signups_per_ip_hour', 3) WHERE key = 'cloud'`);
     const codes: number[] = [];
     for (let i = 0; i < 5; i++) codes.push((await form({ email: `flood${i}@firma.de` })).status);
     expect(codes.filter((c) => c === 429).length).toBeGreaterThanOrEqual(1);
     // a mail address gets at most three verification mails an hour
     const n = before();
-    t.app.db.run(`UPDATE agency_settings SET value = json_set(value, '$.signups_per_ip_hour', 100) WHERE key = 'cloud'`);
+    await t.app.db.run(`UPDATE agency_settings SET value = json_set(value, '$.signups_per_ip_hour', 100) WHERE key = 'cloud'`);
     for (let i = 0; i < 5; i++) await form({ email: 'mailbomb@firma.de' });
     expect(mails.slice(n).filter((m) => m.to === 'mailbomb@firma.de').length).toBe(3);
   });
 });
 
 const DAY = 864e5;
-const setting = (patch: Record<string, unknown>) => t.api.put('/api/cloud/console/settings', patch);
+const setting = async (patch: Record<string, unknown>) => (await t.api.put('/api/cloud/console/settings', patch));
 
 describe('trial without a card', () => {
   it('starts at once, runs out into read-only, can be extended by the operator', async () => {
@@ -196,7 +196,7 @@ describe('trial without a card', () => {
     expect(new Date(me.tenant.trial_end).getTime()).toBeGreaterThan(Date.now() + 13 * DAY);
     const c = { b, loc: me.tenant.location_id as string, tenantId: me.tenant.id as string, h: { 'x-location-id': me.tenant.location_id as string } } as Customer;
     // The banner for a trial without payment data does not promise an automatic renewal.
-    t.app.db.run('UPDATE saas_subscriptions SET trial_end = ? WHERE location_id = ?', new Date(Date.now() + 2 * DAY).toISOString(), c.loc);
+    await t.app.db.run('UPDATE saas_subscriptions SET trial_end = ? WHERE location_id = ?', new Date(Date.now() + 2 * DAY).toISOString(), c.loc);
     const banner = (await b.api('GET', '/api/saas/account', undefined, c.h)).data.banner;
     expect(banner.text).toMatch(/schreibgeschützt/);
     expect(banner.text).not.toMatch(/automatisch weiter/);
@@ -207,14 +207,14 @@ describe('trial without a card', () => {
     expect((await b.api('POST', '/api/contacts', { email: 'a@b.de', first_name: 'A' }, c.h)).status).toBe(200);
     // The trial ends: read-only, nothing is overdue.
     await cloud().reconcile(new Date(Date.now() + 3 * DAY));
-    expect(sub(c).status).toBe('paused');
+    expect((await sub(c)).status).toBe('paused');
     expect((await b.api('GET', '/api/contacts', undefined, c.h)).status).toBe(200);
     const blocked = await b.api('POST', '/api/contacts', { email: 'c@d.de', first_name: 'C' }, c.h);
     expect(blocked.status).toBe(403);
     expect(blocked.data.error).toMatch(/pausiert|schreibgeschützt/);
     expect((await b.api('GET', '/api/saas/account', undefined, c.h)).data.banner.text).toMatch(/Testphase ist abgelaufen/);
     expect(lastMail('ok@ohnekarte.de', /abgelaufen/)).toBeTruthy();
-    expect(t.app.db.get(`SELECT 1 AS x FROM cloud_events WHERE tenant_id = ? AND type = 'trial_expired'`, c.tenantId)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM cloud_events WHERE tenant_id = ? AND type = 'trial_expired'`, c.tenantId))).toBeTruthy();
     // The operator extends the trial: writing works again, the clock restarts.
     const ext = await t.api.post(`/api/cloud/console/tenants/${c.tenantId}/extend-trial`, { days: 7 });
     expect(ext.status, JSON.stringify(ext.data)).toBe(200);
@@ -256,7 +256,7 @@ describe('payment failed → read-only → deletion', () => {
     stripe.store.subs.set(c.sub.id, active);
     await hook(stripe.event('customer.subscription.updated', active));
     expect((await c.b.api('GET', '/api/cloud/me')).data.tenant).toMatchObject({ phase: 'active' });
-    expect(t.app.db.get(`SELECT 1 AS x FROM cloud_events WHERE tenant_id = ? AND type = 'trial_converted'`, c.tenantId)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM cloud_events WHERE tenant_id = ? AND type = 'trial_converted'`, c.tenantId))).toBeTruthy();
     expect(lastMail('z@zahltnicht.de', /Danke/)).toBeTruthy();
     // The next payment fails: banner, mail, still working.
     await hook(stripe.event('invoice.payment_failed', stripe.invoice(c.sub.customer, { subscription: c.sub.id, status: 'open' })));
@@ -266,14 +266,14 @@ describe('payment failed → read-only → deletion', () => {
     expect(lastMail('z@zahltnicht.de', /Zahlung fehlgeschlagen/)?.text).toMatch(/Zahlungsmethode/);
     expect((await c.b.api('POST', '/api/contacts', { email: 'x@y.de', first_name: 'X' }, c.h)).status).toBe(200);
     // Reminders: after three days, then the last one before the grace period ends – each once.
-    const pastDue = new Date(sub(c).past_due_since).getTime();
+    const pastDue = new Date((await sub(c)).past_due_since).getTime();
     await cloud().reconcile(new Date(pastDue + 3.5 * DAY));
     await cloud().reconcile(new Date(pastDue + 3.6 * DAY));
     expect(mails.filter((m) => m.to === 'z@zahltnicht.de' && /Erinnerung: Zahlung offen/.test(m.subject))).toHaveLength(1);
     await cloud().reconcile(new Date(pastDue + 6.5 * DAY));
     expect(mails.filter((m) => m.to === 'z@zahltnicht.de' && /Letzte Erinnerung/.test(m.subject))).toHaveLength(1);
     // The grace period is over (the SaaS clock pauses the account) → read-only.
-    t.app.db.run('UPDATE saas_subscriptions SET grace_until = ? WHERE location_id = ?', new Date(Date.now() - 1000).toISOString(), c.loc);
+    await t.app.db.run('UPDATE saas_subscriptions SET grace_until = ? WHERE location_id = ?', new Date(Date.now() - 1000).toISOString(), c.loc);
     await t.app.tick();
     await cloud().reconcile();
     me = (await c.b.api('GET', '/api/cloud/me')).data.tenant;
@@ -289,41 +289,41 @@ describe('payment failed → read-only → deletion', () => {
     await hook(stripe.event('invoice.paid', stripe.invoice(c.sub.customer, { subscription: c.sub.id })));
     me = (await c.b.api('GET', '/api/cloud/me')).data.tenant;
     expect(me).toMatchObject({ phase: 'active', read_only: false });
-    expect(tenant(c).read_only_since).toBeNull();
+    expect((await tenant(c)).read_only_since).toBeNull();
     expect((await c.b.api('POST', '/api/contacts', { email: 'p@q.de', first_name: 'P' }, c.h)).status).toBe(200);
   });
 
   it('offers the export and schedules the deletion after the retention time, then deletes', async () => {
     const c = await createCustomer({ plan: 'team', company: 'Loeschkandidat GmbH', email: 'l@loesch.de' });
     await c.b.api('POST', '/api/contacts', { email: 'kunde@loesch.de', first_name: 'Kunde', last_name: 'LEAKCHECK' }, c.h);
-    const customerId = sub(c).stripe_customer;
+    const customerId = (await sub(c)).stripe_customer;
     const readOnlyAt = new Date();
     await hook(stripe.event('invoice.payment_failed', stripe.invoice(customerId, { subscription: c.sub.id, status: 'open' })));
-    t.app.db.run('UPDATE saas_subscriptions SET grace_until = ? WHERE location_id = ?', new Date(Date.now() - 1000).toISOString(), c.loc);
+    await t.app.db.run('UPDATE saas_subscriptions SET grace_until = ? WHERE location_id = ?', new Date(Date.now() - 1000).toISOString(), c.loc);
     await t.app.tick();
     await cloud().reconcile(readOnlyAt);
-    expect(tenant(c).read_only_since).toBeTruthy();
-    expect(tenant(c).deletion_at).toBeNull();
+    expect((await tenant(c)).read_only_since).toBeTruthy();
+    expect((await tenant(c)).deletion_at).toBeNull();
     // 29 days read-only: nothing scheduled yet; after 30 days the notice goes out with the export link.
     await cloud().reconcile(new Date(readOnlyAt.getTime() + 29 * DAY));
-    expect(tenant(c).deletion_at).toBeNull();
+    expect((await tenant(c)).deletion_at).toBeNull();
     await cloud().reconcile(new Date(readOnlyAt.getTime() + 31 * DAY));
-    expect(tenant(c).deletion_at).toBeTruthy();
+    expect((await tenant(c)).deletion_at).toBeTruthy();
     const mail = lastMail('l@loesch.de', /gelöscht/)!;
     expect(mail.text).toMatch(/exportieren/);
     expect((await c.b.api('GET', '/api/cloud/me')).data.tenant).toMatchObject({ phase: 'deletion_scheduled' });
     expect((await t.api.get('/api/cloud/console/overview')).data.counts.deletion_scheduled).toBeGreaterThanOrEqual(1);
     // The notice period passes: everything is gone, only a tombstone without personal data is left.
     await cloud().reconcile(new Date(readOnlyAt.getTime() + 31 * DAY + 15 * DAY));
-    expect(t.app.db.get('SELECT 1 AS x FROM locations WHERE id = ?', c.loc)).toBeUndefined();
-    expect(t.app.db.get(`SELECT 1 AS x FROM users WHERE email = 'l@loesch.de'`)).toBeUndefined();
-    expect(t.app.db.get(`SELECT 1 AS x FROM contacts WHERE location_id = ?`, c.loc)).toBeUndefined();
-    const tomb = t.app.db.get('SELECT * FROM cloud_tenants WHERE id = ?', c.tenantId);
+    expect((await t.app.db.get('SELECT 1 AS x FROM locations WHERE id = ?', c.loc))).toBeUndefined();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM users WHERE email = 'l@loesch.de'`))).toBeUndefined();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM contacts WHERE location_id = ?`, c.loc))).toBeUndefined();
+    const tomb = (await t.app.db.get('SELECT * FROM cloud_tenants WHERE id = ?', c.tenantId));
     expect(tomb).toMatchObject({ name: '', email: '', owner_user_id: null });
     expect(tomb.deleted_at).toBeTruthy();
     expect(stripe.store.subs.get(c.sub.id).status).toBe('canceled');
     expect((await c.b.api('GET', '/api/me')).status).toBe(401);
-    expect(JSON.stringify(t.app.db.all('SELECT * FROM cloud_events WHERE tenant_id = ?', c.tenantId))).not.toMatch(/loesch|Loeschkandidat/i);
+    expect(JSON.stringify((await t.app.db.all('SELECT * FROM cloud_events WHERE tenant_id = ?', c.tenantId)))).not.toMatch(/loesch|Loeschkandidat/i);
   });
 });
 
@@ -342,7 +342,7 @@ describe('plans, users and fair use', () => {
     expect(change.params.get('proration_behavior')).toBe('create_prorations');
     expect(stripe.store.prices.get(change.params.get('items[0][price]')!)).toMatchObject({ unit_amount: 95900, recurring: { interval: 'year' } });
     expect(stripe.store.subs.get(c.sub.id).items.data[0].price.id).toBe(change.params.get('items[0][price]'));
-    expect(sub(c).plan_id).toBe('cloud-team');
+    expect((await sub(c)).plan_id).toBe('cloud-team');
     // Team: unlimited users – invite two, they get an invitation mail with a link that sets the password.
     for (const [email, name] of [['kollege@wechsler.de', 'Kollege'], ['kollegin@wechsler.de', 'Kollegin']]) {
       const r = await c.b.api('POST', '/api/cloud/team', { email, name });
@@ -368,7 +368,7 @@ describe('plans, users and fair use', () => {
     for (const m of team.members.filter((x: any) => x.role !== 'owner')) expect((await c.b.api('DELETE', `/api/cloud/team/${m.id}`)).status).toBe(200);
     const down = await c.b.api('POST', '/api/cloud/plan', { plan: 'solo', interval: 'month' });
     expect(down.data).toMatchObject({ plan: { key: 'solo', interval: 'month' } });
-    expect(sub(c).plan_id).toBe('cloud-solo');
+    expect((await sub(c)).plan_id).toBe('cloud-solo');
     // The removed colleague is gone.
     expect((await guest.api('GET', '/api/me')).status).toBe(401);
     // Unknown plans and a read-only account are refused.
@@ -383,10 +383,10 @@ describe('plans, users and fair use', () => {
     await setting({ fair_use: { solo: { emails: 2, storage_mb: 0 } } });
     expect((await c.b.api('GET', '/api/cloud/me')).data.tenant.meters.emails.limit).toBe(2);
     const ct = (await c.b.api('POST', '/api/contacts', { email: 'k@kunde.de', first_name: 'K' }, c.h)).data;
-    const gate = (kind: string) => t.app.services.usageGate(c.loc, kind);
-    expect(gate('email')).toBeUndefined();
-    expect(gate('email')).toBeUndefined();
-    expect(gate('email')).toMatch(/Limit erreicht/);
+    const gate = async (kind: string) => (await t.app.services.usageGate(c.loc, kind));
+    expect((await gate('email'))).toBeUndefined();
+    expect((await gate('email'))).toBeUndefined();
+    expect((await gate('email'))).toMatch(/Limit erreicht/);
     expect((await c.b.api('GET', '/api/cloud/me')).data.tenant.meters.emails.used).toBe(2);
     const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
     const up = await c.b.api('POST', '/api/uploads', { name: 'a.png', data: png }, c.h);
@@ -396,9 +396,9 @@ describe('plans, users and fair use', () => {
     expect((await c.b.api('POST', '/api/uploads', { name: 'a.png', data: png }, c.h)).status).toBe(200);
     // Unlimited contacts: the plans carry no contact limit at all.
     expect(ct.id).toBeTruthy();
-    for (const k of ['cloud-solo', 'cloud-team', 'cloud-agency']) expect(JSON.parse(t.app.db.get('SELECT limits FROM saas_plans WHERE id = ?', k).limits).contacts).toBeUndefined();
+    for (const k of ['cloud-solo', 'cloud-team', 'cloud-agency']) expect(JSON.parse((await t.app.db.get('SELECT limits FROM saas_plans WHERE id = ?', k)).limits).contacts).toBeUndefined();
     // Every plan includes every area: nothing is locked.
-    for (const k of ['cloud-solo', 'cloud-team', 'cloud-agency']) expect(JSON.parse(t.app.db.get('SELECT features FROM saas_plans WHERE id = ?', k).features).length).toBeGreaterThanOrEqual(20);
+    for (const k of ['cloud-solo', 'cloud-team', 'cloud-agency']) expect(JSON.parse((await t.app.db.get('SELECT features FROM saas_plans WHERE id = ?', k)).features).length).toBeGreaterThanOrEqual(20);
     expect((await c.b.api('GET', '/api/campaigns', undefined, c.h)).status).toBe(200);
     expect((await c.b.api('GET', '/api/accounting/entries', undefined, c.h)).status).not.toBe(403);
   });
@@ -410,12 +410,12 @@ describe('plans, users and fair use', () => {
     expect(r.data.cancel_at_period_end).toBe(true);
     const call = stripe.called('POST', `/v1/subscriptions/${c.sub.id}`).find((x) => x.params.get('cancel_at_period_end') === 'true')!;
     expect(call.params.get('cancellation_details[feedback]')).toBe('too_expensive');
-    expect(tenant(c)).toMatchObject({ cancel_reason: 'price', cancel_comment: 'zu teuer für mich' });
+    expect((await tenant(c))).toMatchObject({ cancel_reason: 'price', cancel_comment: 'zu teuer für mich' });
     expect(lastMail('k@kuendiger.de', /Kündigung/)).toBeTruthy();
     expect((await c.b.api('GET', '/api/saas/account', undefined, c.h)).data.banner.text).toMatch(/endet am/);
     const undo = await c.b.api('POST', '/api/cloud/cancel', { undo: true });
     expect(undo.data.cancel_at_period_end).toBe(false);
-    expect(tenant(c).cancel_reason).toBe('');
+    expect((await tenant(c)).cancel_reason).toBe('');
     // The invoice list comes from Stripe (and is kept), the portal link too.
     stripe.invoice(c.sub.customer, { number: 'RE-2026-0001', total: 7900 });
     const inv = (await c.b.api('GET', '/api/cloud/invoices')).data;
@@ -461,9 +461,9 @@ describe('export, deletion and support access', () => {
     // Deleted for good the second time round, once the date has passed.
     await c.b.api('POST', '/api/cloud/delete', { confirm: 'Export GmbH', password: 'export-passwort1' });
     await cloud().reconcile(new Date(Date.now() + 8 * DAY));
-    expect(t.app.db.get('SELECT 1 AS x FROM locations WHERE id = ?', c.loc)).toBeUndefined();
-    expect(t.app.db.get(`SELECT 1 AS x FROM contacts WHERE email = 'kontakt@kunde.de'`)).toBeUndefined();
-    expect(t.app.db.get(`SELECT 1 AS x FROM api_keys WHERE location_id = ?`, c.loc)).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 AS x FROM locations WHERE id = ?', c.loc))).toBeUndefined();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM contacts WHERE email = 'kontakt@kunde.de'`))).toBeUndefined();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM api_keys WHERE location_id = ?`, c.loc))).toBeUndefined();
     expect(lastMail('e@export.de', /wurde gelöscht/)).toBeTruthy();
   });
 
@@ -520,7 +520,7 @@ describe('Agentur: client sub-accounts and white-label', () => {
     expect(home.entitlements).toMatchObject({ client_accounts: true, white_label: true, custom_domain: true, users: null });
     expect(home.subdomain).toBe('pixel-agentur.cloud.example.com');
     // The subdomain is the tenant's login domain (white-label, served by the domain agent).
-    expect(t.app.db.get('SELECT json_extract(settings, \'$.branding.app_domain\') AS d FROM locations WHERE id = ?', c.loc).d).toBe('pixel-agentur.cloud.example.com');
+    expect((await t.app.db.get('SELECT json_extract(settings, \'$.branding.app_domain\') AS d FROM locations WHERE id = ?', c.loc)).d).toBe('pixel-agentur.cloud.example.com');
     // Two clients; the owner sees all three accounts in the switcher.
     const k1 = (await c.b.api('POST', '/api/cloud/clients', { name: 'Kunde Eins' })).data;
     const k2 = (await c.b.api('POST', '/api/cloud/clients', { name: 'Kunde Zwei' })).data;
@@ -550,9 +550,9 @@ describe('Agentur: client sub-accounts and white-label', () => {
     expect((await c.b.api('PUT', '/api/cloud/domain', { location_id: k2.id, domain: 'crm.kunde-eins.de' })).status).toBe(400);
     expect((await c.b.api('PUT', '/api/cloud/domain', { location_id: k2.id, domain: 'evil.cloud.example.com' })).status).toBe(400);
     // Client accounts inherit read-only from the agency's subscription.
-    const customerId = sub(c).stripe_customer;
+    const customerId = (await sub(c)).stripe_customer;
     await hook(stripe.event('invoice.payment_failed', stripe.invoice(customerId, { subscription: c.sub.id, status: 'open' })));
-    t.app.db.run('UPDATE saas_subscriptions SET grace_until = ? WHERE location_id = ?', new Date(Date.now() - 1000).toISOString(), c.loc);
+    await t.app.db.run('UPDATE saas_subscriptions SET grace_until = ? WHERE location_id = ?', new Date(Date.now() - 1000).toISOString(), c.loc);
     await t.app.tick();
     await cloud().reconcile();
     for (const loc of [c.loc, k1.id, k2.id]) {
@@ -564,7 +564,7 @@ describe('Agentur: client sub-accounts and white-label', () => {
     await cloud().reconcile();
     expect((await c.b.api('POST', '/api/contacts', { email: 'w@x.de', first_name: 'W' }, { 'x-location-id': k1.id })).status).toBe(200);
     // Per-client fair use: the metering counts each account on its own.
-    expect(t.app.services.usageGate(k1.id, 'email')).toBeUndefined();
+    expect((await t.app.services.usageGate(k1.id, 'email'))).toBeUndefined();
     const list = (await c.b.api('GET', '/api/cloud/clients')).data.items;
     expect(list.find((x: any) => x.id === k1.id).meters.emails.used).toBe(1);
     expect(list.find((x: any) => x.id === k2.id).meters.emails.used).toBe(0);
@@ -572,7 +572,7 @@ describe('Agentur: client sub-accounts and white-label', () => {
     expect((await c.b.api('POST', '/api/cloud/plan', { plan: 'team' })).status).toBe(409);
     expect((await c.b.api('DELETE', `/api/cloud/clients/${k2.id}`, { confirm: 'falsch' })).status).toBe(400);
     expect((await c.b.api('DELETE', `/api/cloud/clients/${k2.id}`, { confirm: 'Kunde Zwei' })).status).toBe(200);
-    expect(t.app.db.get('SELECT 1 AS x FROM locations WHERE id = ?', k2.id)).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 AS x FROM locations WHERE id = ?', k2.id))).toBeUndefined();
     expect((await c.b.api('GET', '/api/me')).data.locations).toHaveLength(2);
     expect((await c.b.api('DELETE', `/api/cloud/clients/${c.loc}`, { confirm: 'Pixel Agentur' })).status).toBe(400);
     // A Team customer has neither clients nor white-label.
@@ -622,9 +622,9 @@ describe('Google signup', () => {
     expect(done.location).toBe('/app');
     expect((await b.api('GET', '/api/me')).data.user.email).toBe('solo@gmail-test.de');
     // The Google identity is linked (so "Mit Google anmelden" works later); there is no password.
-    const u = t.app.db.get(`SELECT * FROM users WHERE email = 'solo@gmail-test.de'`);
+    const u = (await t.app.db.get(`SELECT * FROM users WHERE email = 'solo@gmail-test.de'`));
     expect(u.password_set).toBe(0);
-    expect(t.app.db.get('SELECT provider, subject FROM auth_identities WHERE user_id = ?', u.id)).toMatchObject({ provider: 'google', subject: 'g-solo-1' });
+    expect((await t.app.db.get('SELECT provider, subject FROM auth_identities WHERE user_id = ?', u.id))).toMatchObject({ provider: 'google', subject: 'g-solo-1' });
     // An unverified Google address is refused; so is an address that has an account.
     const b2 = browser(t.base);
     const tok2 = /name="t" value="([^"]+)"/.exec((await b2.get('/start')).text)![1];
@@ -696,7 +696,7 @@ describe('operator console', () => {
     expect((await t.api.post(`/api/cloud/console/tenants/${c.tenantId}/comp`, { plan: 'team' })).status).toBe(400);
     stripe.store.subs.get(c.sub.id).status = 'canceled';
     await hook(stripe.event('customer.subscription.deleted', stripe.store.subs.get(c.sub.id)));
-    expect(sub(c).status).toBe('canceled');
+    expect((await sub(c)).status).toBe('canceled');
     const comp = await t.api.post(`/api/cloud/console/tenants/${c.tenantId}/comp`, { plan: 'team', months: 1 });
     expect(comp.status, JSON.stringify(comp.data)).toBe(200);
     expect(comp.data).toMatchObject({ phase: 'comped', comped: true, read_only: false, billing: 'manual' });
@@ -704,7 +704,7 @@ describe('operator console', () => {
     // Comped plans bring no MRR; when they run out the account turns read-only.
     expect((await t.api.get('/api/cloud/console/tenants?q=mrr%20test')).data.items[0].mrr_cents).toBe(0);
     await cloud().reconcile(new Date(Date.now() + 40 * DAY));
-    expect(sub(c).status).toBe('paused');
+    expect((await sub(c)).status).toBe('paused');
     expect((await c.b.api('POST', '/api/contacts', { email: 'i@j.de', first_name: 'I' }, c.h)).status).toBe(403);
     expect(lastMail('m@mrr.de', /schreibgeschützt/)).toBeTruthy();
   });
@@ -724,8 +724,8 @@ describe('operator console', () => {
     const r = await setting({ prices: { solo: 5900 }, yearly_discount_percent: 10, trial_days: 7, grace_days: 5, status_url: 'https://status.example.com' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data.derived.prices.solo).toEqual({ month: 5900, year: 63700 });
-    expect(t.app.db.get(`SELECT price_month_cents, price_year_cents, trial_days FROM saas_plans WHERE id = 'cloud-solo'`)).toMatchObject({ price_month_cents: 5900, price_year_cents: 63700, trial_days: 7 });
-    expect(saasGrace()).toBe(5);
+    expect((await t.app.db.get(`SELECT price_month_cents, price_year_cents, trial_days FROM saas_plans WHERE id = 'cloud-solo'`))).toMatchObject({ price_month_cents: 5900, price_year_cents: 63700, trial_days: 7 });
+    expect((await saasGrace())).toBe(5);
     await new Promise((res) => setTimeout(res, 50));
     const pricing = (await browser(t.base).get('/cloud')).text.replace(/ /g, ' ');
     expect(pricing).toContain('59 €');
@@ -758,7 +758,7 @@ describe('operator console', () => {
     const me = (await c.b.api('GET', '/api/cloud/me')).data;
     expect(me.legal.pending).toEqual([{ doc: 'agb', version: 2 }]);
     expect((await c.b.api('POST', '/api/cloud/legal/accept', {})).data.pending).toEqual([]);
-    expect(t.app.db.all(`SELECT version FROM cloud_acceptances WHERE tenant_id = ? AND doc = 'agb' ORDER BY version`, c.tenantId).map((r: any) => r.version)).toEqual([1, 2]);
+    expect((await t.app.db.all(`SELECT version FROM cloud_acceptances WHERE tenant_id = ? AND doc = 'agb' ORDER BY version`, c.tenantId)).map((r: any) => r.version)).toEqual([1, 2]);
     // The AVV the customer accepted, with their company filled in – as PDF or HTML.
     const avv = await t.api.raw('/api/cloud/avv', { headers: { cookie: `pghl_session=${c.b.cookie('pghl_session')}` } });
     expect(avv.headers.get('content-type')).toBe('application/pdf');
@@ -775,18 +775,18 @@ describe('operator console', () => {
     const go = await b.form(link, {});
     const sid = go.location.split('/').pop()!;
     // Meanwhile somebody else registered the address (a race): provisioning fails, the subscription is ended again.
-    t.app.db.insert('users', { id: 'racer00000000001', email: 'doppelt@doppelt.de', name: 'Racer', password_hash: '!x', role: 'member', locations: [], created_at: new Date().toISOString() });
+    await t.app.db.insert('users', { id: 'racer00000000001', email: 'doppelt@doppelt.de', name: 'Racer', password_hash: '!x', role: 'member', locations: [], created_at: new Date().toISOString() });
     const { sub: st } = stripe.complete(sid);
     const back = await b.get(`/start/done?session_id=${sid}`);
     expect(back.text).toContain('nicht geklappt');
     expect(stripe.store.subs.get(st.id).status).toBe('canceled');
-    expect(t.app.db.get(`SELECT status, error FROM cloud_signups WHERE session_id = ?`, sid)).toMatchObject({ status: 'failed', error: expect.stringContaining('schon ein Konto') });
+    expect((await t.app.db.get(`SELECT status, error FROM cloud_signups WHERE session_id = ?`, sid))).toMatchObject({ status: 'failed', error: expect.stringContaining('schon ein Konto') });
     const failed = (await t.api.get('/api/cloud/console/overview')).data.failed_signups;
     expect(failed).toBeGreaterThanOrEqual(1);
     expect((await t.api.get('/api/cloud/console/signups')).data.some((s: any) => s.status === 'failed' && s.email === 'doppelt@doppelt.de')).toBe(true);
-    t.app.db.run(`DELETE FROM users WHERE id = 'racer00000000001'`);
+    await t.app.db.run(`DELETE FROM users WHERE id = 'racer00000000001'`);
     stripe.store.subs.get(st.id).status = 'active';
-    const id = t.app.db.get(`SELECT id FROM cloud_signups WHERE session_id = ?`, sid).id;
+    const id = (await t.app.db.get(`SELECT id FROM cloud_signups WHERE session_id = ?`, sid)).id;
     expect((await t.api.post(`/api/cloud/console/signups/${id}/retry`, {})).data.handled).toBe('account_created');
     expect((await b.get(`/start/done?session_id=${sid}`)).location).toBe('/app');
   });
@@ -804,20 +804,20 @@ describe('operator console', () => {
     // No keys at all: the cloud falls back to the waitlist mode (docs/cloud.md#waitlist-mode) – the link is refused, nothing is created.
     cloud().resetLimits();
     const x = await signUp({ plan: 'solo', company: 'Ohne Stripe', email: 'os@ohne-stripe.de' });
-    const saved = t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'saas'`).value;
-    t.app.db.run(`UPDATE agency_settings SET value = json_set(value, '$.secret_key', '') WHERE key = 'saas'`);
+    const saved = (await t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'saas'`)).value;
+    await t.app.db.run(`UPDATE agency_settings SET value = json_set(value, '$.secret_key', '') WHERE key = 'saas'`);
     expect((await x.b.form(x.link, {})).status).toBe(403);
     // Forced open without Stripe (PGHL_CLOUD_WAITLIST=0): the operator is told, the customer is not charged and nothing is created.
     process.env.PGHL_CLOUD_WAITLIST = '0';
     try {
       expect((await x.b.form(x.link, {})).status).toBe(503);
-      expect(t.app.db.get(`SELECT 1 AS x FROM cloud_events WHERE type = 'signup_blocked'`)).toBeTruthy();
+      expect((await t.app.db.get(`SELECT 1 AS x FROM cloud_events WHERE type = 'signup_blocked'`))).toBeTruthy();
     } finally {
       delete process.env.PGHL_CLOUD_WAITLIST;
     }
-    expect(t.app.db.get(`SELECT id FROM users WHERE email = 'os@ohne-stripe.de'`)).toBeUndefined();
-    t.app.db.run(`UPDATE agency_settings SET value = ? WHERE key = 'saas'`, saved);
+    expect((await t.app.db.get(`SELECT id FROM users WHERE email = 'os@ohne-stripe.de'`))).toBeUndefined();
+    await t.app.db.run(`UPDATE agency_settings SET value = ? WHERE key = 'saas'`, saved);
   });
 });
 
-const saasGrace = () => JSON.parse(t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'saas'`).value).grace_days;
+const saasGrace = async () => JSON.parse((await t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'saas'`)).value).grace_days;

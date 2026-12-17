@@ -38,10 +38,10 @@ export function zugferdXml(doc: DocSnapshot, profile: FxProfile): { xml: string;
   return { xml, validation };
 }
 
-export function zugferdOf(app: App, inv: Inv, profile: FxProfile = 'en16931'): ZugferdOut {
+export async function zugferdOf(app: App, inv: Inv, profile: FxProfile = 'en16931'): Promise<ZugferdOut> {
   if (inv.kind === 'estimate') throw new HttpError(409, 'Für Angebote gibt es keine E-Rechnung');
   if (!inv.finalised_at) throw new HttpError(409, 'Die ZUGFeRD-Rechnung gibt es erst, wenn die Rechnung festgeschrieben ist – vorher kann sich noch etwas ändern');
-  const base = invoicePdfOf(app, inv);
+  const base = (await invoicePdfOf(app, inv));
   const doc = base.doc;
   const { xml, validation } = zugferdXml(doc, profile);
   const fx = FX_PROFILES[profile];

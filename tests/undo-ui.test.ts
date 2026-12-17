@@ -13,7 +13,7 @@ beforeAll(async () => {
   ui = await import('../web/src/undo/shared');
   t = await startTestApp();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('undo UI', () => {
   it('knows an icon and a name for every kind of record the journal registers', () => {

@@ -39,7 +39,7 @@ beforeAll(async () => {
   loc2 = (await t.api.post('/api/locations', { name: 'Zweitfirma' })).data.id;
   expect((await t.api.post('/api/accounting/setup', { standard: 'skr03' })).status).toBe(200);
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('receipts from the phone', () => {
   it('lets the bookkeeper photograph a receipt and see the inbox, and keeps everybody else out', async () => {
@@ -48,7 +48,7 @@ describe('receipts from the phone', () => {
     const up = await app('POST', '/api/mobile/receipts', acc.tok, { location_id: loc, data: PNG, note: 'Tankstelle' });
     expect(up.status, JSON.stringify(up.data)).toBe(200);
     expect(up.data.location_name).toBe('Testfirma');
-    expect(t.app.db.get<any>(`SELECT source FROM acc_receipts WHERE location_id = ? ORDER BY created_at DESC LIMIT 1`, loc)!.source).toBe('mobile');
+    expect((await t.app.db.get<any>(`SELECT source FROM acc_receipts WHERE location_id = ? ORDER BY created_at DESC LIMIT 1`, loc))!.source).toBe('mobile');
     const list = await app('GET', '/api/mobile/receipts?location=' + loc, acc.tok);
     expect(list.status).toBe(200);
     expect(list.data.counts.inbox).toBeGreaterThanOrEqual(1);
@@ -56,7 +56,7 @@ describe('receipts from the phone', () => {
     // The same photo twice is recognised by its hash (no second archive entry).
     const again = await app('POST', '/api/mobile/receipts', acc.tok, { location_id: loc, data: PNG });
     expect(again.status).toBe(200);
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM acc_documents WHERE location_id = ?', loc)!.n).toBe(1);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM acc_documents WHERE location_id = ?', loc))!.n).toBe(1);
 
     expect((await app('POST', '/api/mobile/receipts', acc.tok, { location_id: loc, data: 'kein bild' })).status).toBe(400);
     expect((await app('POST', '/api/mobile/receipts', acc.tok, { data: PNG })).status).toBe(400);
@@ -99,8 +99,8 @@ describe('absences on the phone', () => {
     const list = await app('GET', `/api/mobile/absences?location=${loc}&year=2030`, anna.tok);
     expect(list.data[0].absences.map((a: any) => a.type).sort()).toEqual(['sick', 'vacation']);
     // The rules are the web app's: too long, overlapping, not an employee.
-    expect((await app('POST', '/api/mobile/absences', anna.tok, { location_id: loc, type: 'vacation', start_date: '2030-02-04', end_date: '2030-06-28' })).data.error).toMatch(/Nicht genug Urlaub/);
-    expect((await app('POST', '/api/mobile/absences', anna.tok, { location_id: loc, type: 'sick', start_date: '2030-01-14' })).data.error).toMatch(/schon eine Abwesenheit/);
+    expect((await app('POST', '/api/mobile/absences', anna.tok, { location_id: loc, type: 'vacation', start_date: '2030-02-04', end_date: '2030-06-28' })).data.error).toMatch(/Not enough leave/);
+    expect((await app('POST', '/api/mobile/absences', anna.tok, { location_id: loc, type: 'sick', start_date: '2030-01-14' })).data.error).toMatch(/already booked/);
     expect((await app('POST', '/api/mobile/absences', anna.tok, { type: 'vacation', start_date: '2030-02-04' })).status).toBe(400);
     expect((await app('POST', '/api/mobile/absences', anna.tok, { location_id: loc2, type: 'vacation', start_date: '2030-02-04' })).status).toBe(403);
     const stranger = await phone('extern', ['contacts']);
@@ -130,7 +130,7 @@ describe('absences on the phone', () => {
     expect(items.find((i: any) => i.start_date === '2030-07-01')).toMatchObject({ type: 'vacation', name: 'Anna App' });
     expect(items.find((i: any) => i.start_date === '2030-01-14')).toMatchObject({ type: 'away' });
     // The audit log records the relayed writes as coming from the app.
-    const log = t.app.db.all<any>(`SELECT via, action FROM audit_log WHERE via = 'app'`);
+    const log = (await t.app.db.all<any>(`SELECT via, action FROM audit_log WHERE via = 'app'`));
     expect(log.length).toBeGreaterThan(0);
   });
 

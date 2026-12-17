@@ -82,22 +82,22 @@ describe('managing values', () => {
   });
 
   it('keeps sub-accounts apart: same key, own value, no access to the other one', async () => {
-    const own = (await inLoc(B, () => t.api.post('/api/custom-values', { name: 'Telefon Hotline', value: '0900 999 999' }))).data;
+    const own = (await inLoc(B, async () => (await t.api.post('/api/custom-values', { name: 'Telefon Hotline', value: '0900 999 999' })))).data;
     expect(own.key).toBe('telefon_hotline');
     expect((await t.api.get('/api/custom-values')).data.values.find((v: any) => v.key === 'telefon_hotline').value).toBe('0800 333 444');
     // A's session pointed at B's row
     expect((await t.api.patch(`/api/custom-values/${own.id}`, { value: 'gehackt' })).status).toBe(404);
     expect((await t.api.del(`/api/custom-values/${own.id}`)).status).toBe(404);
-    expect((await inLoc(B, () => t.api.get('/api/custom-values'))).data.values.map((v: any) => v.value)).toEqual(['0900 999 999']);
+    expect((await inLoc(B, async () => (await t.api.get('/api/custom-values')))).data.values.map((v: any) => v.value)).toEqual(['0900 999 999']);
     // the renderer answers with the value of the sub-account the data belongs to
-    expect(render('Ruf an: {{custom_values.telefon_hotline}}', { location: t.app.location(A)! })).toBe('Ruf an: 0800 333 444');
-    expect(render('Ruf an: {{custom_values.telefon_hotline}}', { location: t.app.location(B)! })).toBe('Ruf an: 0900 999 999');
+    expect(render('Ruf an: {{custom_values.telefon_hotline}}', { location: (await t.app.location(A))! })).toBe('Ruf an: 0800 333 444');
+    expect(render('Ruf an: {{custom_values.telefon_hotline}}', { location: (await t.app.location(B))! })).toBe('Ruf an: 0900 999 999');
     expect(render('Ruf an: {{custom_values.telefon_hotline}}', { contact: { location_id: B } })).toBe('Ruf an: 0900 999 999');
     // no sub-account in the data, unknown key, fallback
     expect(render('Ruf an: {{custom_values.telefon_hotline|später}}', {})).toBe('Ruf an: später');
-    expect(render('Hallo {{custom_values.gibt_es_nicht}}!', { location: t.app.location(A)! })).toBe('Hallo!');
+    expect(render('Hallo {{custom_values.gibt_es_nicht}}!', { location: (await t.app.location(A))! })).toBe('Hallo!');
     // data that brings its own custom_values wins
-    expect(render('{{custom_values.firma}}', { custom_values: { firma: 'Eigen' }, location: t.app.location(A)! })).toBe('Eigen');
+    expect(render('{{custom_values.firma}}', { custom_values: { firma: 'Eigen' }, location: (await t.app.location(A))! })).toBe('Eigen');
   });
 
   it('previews a text the way the sub-account sends it', async () => {
@@ -113,7 +113,7 @@ describe('everywhere merge fields work', () => {
       { type: 'send_email', subject: 'Hallo von {{custom_values.firma}}', body: 'Erreichbar unter {{custom_values.telefon_hotline}} ({{custom_values.oeffnungszeiten}}).' },
       { type: 'send_sms', body: 'Fragen? {{custom_values.telefon_hotline}}' },
     ], { contact: { phone: '+4915112345678' } });
-    const msgs = t.app.db.all<any>(`SELECT channel, subject, body FROM messages WHERE contact_id = ? AND direction = 'out' ORDER BY created_at`, r.contact.id);
+    const msgs = (await t.app.db.all<any>(`SELECT channel, subject, body FROM messages WHERE contact_id = ? AND direction = 'out' ORDER BY created_at`, r.contact.id));
     const mail = msgs.find((m) => m.channel === 'email');
     const sms = msgs.find((m) => m.channel === 'sms');
     expect(mail.subject).toBe('Hallo von Muster & Söhne GmbH');
@@ -122,8 +122,8 @@ describe('everywhere merge fields work', () => {
   });
 
   it('the same workflow in another sub-account sends that sub-account’s value', async () => {
-    const r = await inLoc(B, () => runWorkflow(t, [{ type: 'send_sms', body: 'Fragen? {{custom_values.telefon_hotline}}' }], { contact: { phone: '+4915187654321' } }));
-    const sms = t.app.db.get<any>(`SELECT body FROM messages WHERE contact_id = ? AND direction = 'out'`, r.contact.id);
+    const r = await inLoc(B, async () => (await runWorkflow(t, [{ type: 'send_sms', body: 'Fragen? {{custom_values.telefon_hotline}}' }], { contact: { phone: '+4915187654321' } })));
+    const sms = (await t.app.db.get<any>(`SELECT body FROM messages WHERE contact_id = ? AND direction = 'out'`, r.contact.id));
     expect(sms.body).toBe('Fragen? 0900 999 999');
   });
 
@@ -142,8 +142,8 @@ describe('everywhere merge fields work', () => {
     expect(html).toContain('Willkommen bei Muster &amp; Söhne GmbH');
     expect(html).toContain('Hotline 0800 333 444');
     expect(html).not.toContain('custom_values');
-    const other = (await inLoc(B, () => t.api.post('/api/funnels', { name: 'CV-Seite B', kind: 'funnel', template: 'blank' }))).data;
-    await inLoc(B, () => t.api.patch(`/api/funnel-pages/${other.pages[0].id}`, { blocks: [{ id: 'h1', type: 'hero', heading: 'Hotline {{custom_values.telefon_hotline}}' }] }));
+    const other = (await inLoc(B, async () => (await t.api.post('/api/funnels', { name: 'CV-Seite B', kind: 'funnel', template: 'blank' })))).data;
+    await inLoc(B, async () => (await t.api.patch(`/api/funnel-pages/${other.pages[0].id}`, { blocks: [{ id: 'h1', type: 'hero', heading: 'Hotline {{custom_values.telefon_hotline}}' }] })));
     const htmlB = await t.api.raw(`/p/${other.slug}`).then((r) => r.text());
     expect(htmlB).toContain('Hotline 0900 999 999');
   });
@@ -155,17 +155,17 @@ describe('form target „Custom Value setzen“', () => {
     await t.api.post('/api/custom-values', { name: 'Aktionscode', value: 'ALT' });
     expect((await t.api.post('/api/custom-values/form-targets', { form_id: form.id, field_id: 'f9', value_key: 'aktionscode' })).status).toBe(400);
     expect((await t.api.post('/api/custom-values/form-targets', { form_id: form.id, field_id: 'f2', value_key: 'unbekannt' })).status).toBe(400);
-    expect((await inLoc(B, () => t.api.post('/api/custom-values/form-targets', { form_id: form.id, field_id: 'f2', value_key: 'telefon_hotline' }))).status).toBe(404);
+    expect((await inLoc(B, async () => (await t.api.post('/api/custom-values/form-targets', { form_id: form.id, field_id: 'f2', value_key: 'telefon_hotline' })))).status).toBe(404);
     const target = await t.api.post('/api/custom-values/form-targets', { form_id: form.id, field_id: 'f2', value_key: 'aktionscode' });
     expect(target.data).toMatchObject({ form_name: 'Aktion', field_label: 'Aktionscode', value_key: 'aktionscode' });
     expect((await t.api.post('/api/custom-values/form-targets', { form_id: form.id, field_id: 'f2', value_key: 'aktionscode' })).status).toBe(409);
     expect((await t.api.get('/api/custom-values/form-targets')).data).toHaveLength(1);
-    expect((await inLoc(B, () => t.api.get('/api/custom-values/form-targets'))).data).toHaveLength(0);
+    expect((await inLoc(B, async () => (await t.api.get('/api/custom-values/form-targets')))).data).toHaveLength(0);
     const sub = await t.api.raw(`/api/public/forms/${form.id}/submit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'aktion@example.com', code: 'HERBST26' }) });
     expect(sub.status, await sub.text()).toBe(200);
     await t.app.events.flush();
     expect((await t.api.get('/api/custom-values')).data.values.find((v: any) => v.key === 'aktionscode').value).toBe('HERBST26');
-    expect((await inLoc(B, () => t.api.del(`/api/custom-values/form-targets/${target.data.id}`))).status).toBe(404);
+    expect((await inLoc(B, async () => (await t.api.del(`/api/custom-values/form-targets/${target.data.id}`)))).status).toBe(404);
     expect((await t.api.del(`/api/custom-values/form-targets/${target.data.id}`)).data).toEqual({ ok: true });
   });
 });
@@ -186,14 +186,14 @@ describe('snapshots carry placeholders', () => {
     expect(JSON.stringify(items)).not.toContain('0800 333 444');
 
     const client = (await t.api.post('/api/agency/clients', { name: 'Kunde C', snapshot_id: snap.data.id })).data.location.id;
-    const after = (await inLoc(client, () => t.api.get('/api/custom-values'))).data;
+    const after = (await inLoc(client, async () => (await t.api.get('/api/custom-values')))).data;
     expect(after.values.find((v: any) => v.key === 'firma')).toMatchObject({ value: '', needs_value: true, description: 'Name der Firma, wie er in Mails steht' });
     expect(after.values.find((v: any) => v.key === 'oeffnungszeiten')).toMatchObject({ value: 'Mo–Sa 8–18 Uhr', needs_value: false });
     expect(after.pending).toBeGreaterThanOrEqual(2);
     const id = after.values.find((v: any) => v.key === 'firma').id;
-    const filled = (await inLoc(client, () => t.api.patch(`/api/custom-values/${id}`, { value: 'Kunde C GmbH' }))).data;
+    const filled = (await inLoc(client, async () => (await t.api.patch(`/api/custom-values/${id}`, { value: 'Kunde C GmbH' })))).data;
     expect(filled).toMatchObject({ value: 'Kunde C GmbH', needs_value: false });
-    expect(render('{{custom_values.firma}}', { location: t.app.location(client)! })).toBe('Kunde C GmbH');
+    expect(render('{{custom_values.firma}}', { location: (await t.app.location(client))! })).toBe('Kunde C GmbH');
   });
 
   it('copying one website takes the values its pages use', async () => {
@@ -201,7 +201,7 @@ describe('snapshots carry placeholders', () => {
     const site = (await t.api.get('/api/funnels')).data.find((f: any) => f.name === 'CV-Seite');
     const r = await t.api.post(`/api/funnels/${site.id}/copy`, { location_id: target });
     expect(r.status).toBe(200);
-    const keys = (await inLoc(target, () => t.api.get('/api/custom-values'))).data.values.map((v: any) => v.key).sort();
+    const keys = (await inLoc(target, async () => (await t.api.get('/api/custom-values')))).data.values.map((v: any) => v.key).sort();
     expect(keys).toEqual(['firma', 'telefon_hotline']);
   });
 });

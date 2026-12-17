@@ -54,8 +54,8 @@ export interface MailboxRow {
 
 const JSON_COLS = ['folders', 'rules', 'state', 'push', 'last_result'];
 
-export function getMailbox(app: App, id: string): MailboxRow | undefined {
-  return parseJson(app.db.get('SELECT * FROM mailboxes WHERE id = ?', id), JSON_COLS) as MailboxRow | undefined;
+export async function getMailbox(app: App, id: string): Promise<MailboxRow | undefined> {
+  return parseJson((await app.db.get('SELECT * FROM mailboxes WHERE id = ?', id)), JSON_COLS) as MailboxRow | undefined;
 }
 
 export const MAX_BATCH = 50;
@@ -75,9 +75,9 @@ export function apiFor(app: App, mb: Pick<MailboxRow, 'provider' | 'connection_i
 export const needsReconnect = (mb: Pick<MailboxRow, 'status' | 'last_error'>) => mb.status === 'error' && /neu verbinden/.test(mb.last_error ?? '');
 
 /** May the owner of a personal mailbox file mail into this sub-account? (Rights can change after the rules were set.) */
-export function ownerMayUse(app: App, userId: string | null, locationId: string): boolean {
+export async function ownerMayUse(app: App, userId: string | null, locationId: string): Promise<boolean> {
   if (!userId) return false;
-  const u = app.db.get('SELECT role, locations FROM users WHERE id = ?', userId);
+  const u = (await app.db.get('SELECT role, locations FROM users WHERE id = ?', userId));
   if (!u) return false;
   if (u.role === 'admin') return true;
   try {
@@ -113,11 +113,11 @@ export interface MapRow {
 }
 const MAP_JSON = ['labels', 'attachments', 'addrs'];
 
-export const getMap = (app: App, mailboxId: string, remoteId: string) => parseJson(app.db.get('SELECT * FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mailboxId, remoteId), MAP_JSON) as MapRow | undefined;
+export const getMap = async (app: App, mailboxId: string, remoteId: string) => parseJson((await app.db.get('SELECT * FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mailboxId, remoteId)), MAP_JSON) as MapRow | undefined;
 
-export function saveMap(app: App, row: Partial<MapRow> & Pick<MapRow, 'mailbox_id' | 'remote_id' | 'location_id' | 'message_id' | 'conversation_id'>) {
+export async function saveMap(app: App, row: Partial<MapRow> & Pick<MapRow, 'mailbox_id' | 'remote_id' | 'location_id' | 'message_id' | 'conversation_id'>) {
   const full = { thread_id: '', internet_id: '', refs: '', folder: 'inbox', folder_id: '', labels: [], unread: 0, starred: 0, draft_id: '', attachments: [], addrs: { from: { email: '', name: '' }, to: [], cc: [] }, synced_at: now(), ...row };
-  app.db.run(
+  await app.db.run(
     `INSERT INTO mailbox_messages (mailbox_id, remote_id, location_id, message_id, conversation_id, thread_id, internet_id, refs, folder, folder_id, labels, unread, starred, draft_id, attachments, addrs, synced_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(mailbox_id, remote_id) DO UPDATE SET location_id = excluded.location_id, message_id = excluded.message_id, conversation_id = excluded.conversation_id, thread_id = excluded.thread_id,
@@ -146,17 +146,17 @@ export function saveMap(app: App, row: Partial<MapRow> & Pick<MapRow, 'mailbox_i
 const addrsOf = (m: RemoteMessage) => ({ from: m.from, to: m.to, cc: m.cc });
 
 /** The preview of a conversation follows its newest message. */
-export function refreshPreview(app: App, conversationId: string) {
-  const last = app.db.get('SELECT subject, body, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1', conversationId);
-  if (last) app.db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', last.created_at, String(last.subject || last.body).replace(/\s+/g, ' ').slice(0, 140), conversationId);
+export async function refreshPreview(app: App, conversationId: string) {
+  const last = (await app.db.get('SELECT subject, body, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1', conversationId));
+  if (last) await app.db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', last.created_at, String(last.subject || last.body).replace(/\s+/g, ' ').slice(0, 140), conversationId);
 }
 
 /** A local message that is the same mail (RFC Message-ID) in this sub-account: another mailbox's copy, or one we sent ourselves. */
-function findLocal(app: App, locationId: string, internetId: string): { message_id: string; conversation_id: string } | undefined {
+async function findLocal(app: App, locationId: string, internetId: string): Promise<{ message_id: string; conversation_id: string } | undefined> {
   if (!internetId) return undefined;
   return (
-    app.db.get<{ message_id: string; conversation_id: string }>('SELECT message_id, conversation_id FROM mailbox_messages WHERE location_id = ? AND internet_id = ? LIMIT 1', locationId, internetId) ??
-    app.db.get<{ message_id: string; conversation_id: string }>('SELECT id AS message_id, conversation_id FROM messages WHERE location_id = ? AND provider_id IN (?, ?) LIMIT 1', locationId, internetId, `<${internetId}>`)
+    (await app.db.get<{ message_id: string; conversation_id: string }>('SELECT message_id, conversation_id FROM mailbox_messages WHERE location_id = ? AND internet_id = ? LIMIT 1', locationId, internetId)) ??
+    (await app.db.get<{ message_id: string; conversation_id: string }>('SELECT id AS message_id, conversation_id FROM messages WHERE location_id = ? AND provider_id IN (?, ?) LIMIT 1', locationId, internetId, `<${internetId}>`))
   );
 }
 
@@ -178,11 +178,11 @@ function directionOf(mb: MailboxRow, m: RemoteMessage): 'in' | 'out' {
   return sameAddress(m.from.email, own) ? 'out' : 'in';
 }
 
-function targetLocation(app: App, mb: MailboxRow, m: RemoteMessage, direction: 'in' | 'out'): string | null {
-  if (mb.scope === 'location') return mb.location_id && app.location(mb.location_id) ? mb.location_id : null;
+async function targetLocation(app: App, mb: MailboxRow, m: RemoteMessage, direction: 'in' | 'out'): Promise<string | null> {
+  if (mb.scope === 'location') return mb.location_id && (await app.location(mb.location_id)) ? mb.location_id : null;
   const loc = routeMail(mb.rules ?? [], mb.default_location_id, { from: m.from.email, to: m.to.map((a) => a.email), cc: m.cc.map((a) => a.email), subject: m.subject, body: m.text, direction });
-  if (!loc || !app.location(loc)) return null;
-  return ownerMayUse(app, mb.owner_user_id, loc) ? loc : null;
+  if (!loc || !(await app.location(loc))) return null;
+  return (await ownerMayUse(app, mb.owner_user_id, loc)) ? loc : null;
 }
 
 /** Who the conversation is with: the sender of mail we received, the first recipient of mail we sent. */
@@ -198,16 +198,16 @@ interface Applied {
  * Writes one batch: updates what is known, links copies (same Message-ID) and files new mail into the
  * sub-account its mailbox or rules point to. Runs in one transaction; events go out after it.
  */
-export function applyBatch(app: App, mb: MailboxRow, messages: RemoteMessage[], counts: SyncCounts, pending: Set<string>): Applied {
+export async function applyBatch(app: App, mb: MailboxRow, messages: RemoteMessage[], counts: SyncCounts, pending: Set<string>): Promise<Applied> {
   const { db } = app;
   const applied: Applied = { newInbound: [] };
   const fresh: { remote: RemoteMessage; loc: string; direction: 'in' | 'out'; party: { email: string; name: string } }[] = [];
-  db.tx(() => {
+  await db.tx(async () => {
     for (const remote of messages) {
       counts.fetched++;
-      const map = getMap(app, mb.id, remote.id);
+      const map = (await getMap(app, mb.id, remote.id));
       if (map) {
-        updateMapped(app, mb, map, remote, counts, pending.has(remote.id));
+        await updateMapped(app, mb, map, remote, counts, pending.has(remote.id));
         continue;
       }
       if (remote.partial) continue;
@@ -216,21 +216,21 @@ export function applyBatch(app: App, mb: MailboxRow, messages: RemoteMessage[], 
         continue;
       }
       const direction = directionOf(mb, remote);
-      const loc = targetLocation(app, mb, remote, direction);
+      const loc = (await targetLocation(app, mb, remote, direction));
       const party = counterparty(remote, direction);
       const own = (mb.shared_address || mb.address).toLowerCase();
       if (!loc || !party?.email || sameAddress(party.email, own)) {
         counts.skipped++;
         continue;
       }
-      if (mb.contact_policy === 'known' && !db.get('SELECT id FROM contacts WHERE location_id = ? AND email = ?', loc, party.email.toLowerCase())) {
+      if (mb.contact_policy === 'known' && !(await db.get('SELECT id FROM contacts WHERE location_id = ? AND email = ?', loc, party.email.toLowerCase()))) {
         counts.skipped++;
         continue;
       }
       // The same mail again (copy in another mailbox, or sent from here / by a workflow): link, don't duplicate.
-      const same = findLocal(app, loc, remote.internetId);
+      const same = (await findLocal(app, loc, remote.internetId));
       if (same) {
-        link(app, mb, remote, loc, same);
+        await link(app, mb, remote, loc, same);
         counts.linked++;
         continue;
       }
@@ -239,7 +239,7 @@ export function applyBatch(app: App, mb: MailboxRow, messages: RemoteMessage[], 
     const byLoc = new Map<string, typeof fresh>();
     for (const f of fresh) byLoc.set(f.loc, [...(byLoc.get(f.loc) ?? []), f]);
     for (const [loc, list] of byLoc) {
-      importMessages(
+      await importMessages(
         app,
         loc,
         list.map(({ remote, direction, party }) => ({
@@ -256,12 +256,12 @@ export function applyBatch(app: App, mb: MailboxRow, messages: RemoteMessage[], 
         { source: sourceLabel(mb) },
       );
       for (const { remote, direction } of list) {
-        const row = db.get<{ id: string; conversation_id: string; contact_id: string }>('SELECT id, conversation_id, contact_id FROM messages WHERE location_id = ? AND external_id = ?', loc, externalId(mb.id, remote.id));
+        const row = (await db.get<{ id: string; conversation_id: string; contact_id: string }>('SELECT id, conversation_id, contact_id FROM messages WHERE location_id = ? AND external_id = ?', loc, externalId(mb.id, remote.id)));
         if (!row) {
           counts.skipped++;
           continue;
         }
-        saveMap(app, {
+        await saveMap(app, {
           mailbox_id: mb.id,
           remote_id: remote.id,
           location_id: loc,
@@ -278,12 +278,12 @@ export function applyBatch(app: App, mb: MailboxRow, messages: RemoteMessage[], 
           attachments: remote.attachments,
           addrs: addrsOf(remote),
         });
-        if (remote.starred) db.run('UPDATE conversations SET starred = 1 WHERE id = ?', row.conversation_id);
+        if (remote.starred) await db.run('UPDATE conversations SET starred = 1 WHERE id = ?', row.conversation_id);
         counts.created++;
         if (direction === 'in' && !remote.draft) {
           // Receive hook (services/inbound-gate.ts): mail of a blocked sender is archived silently and starts no workflow.
-          const claim = inboundGate(app, { locationId: loc, contactId: row.contact_id, channel: 'email' });
-          if (claim) claim.archive(row.conversation_id, row.id);
+          const claim = await inboundGate(app, { locationId: loc, contactId: row.contact_id, channel: 'email' });
+          if (claim) await claim.archive(row.conversation_id, row.id);
           else applied.newInbound.push({ locationId: loc, messageId: row.id });
         }
       }
@@ -293,18 +293,18 @@ export function applyBatch(app: App, mb: MailboxRow, messages: RemoteMessage[], 
 }
 
 /** Another copy of a mail we already have: the mapping points at the existing message; a draft that was sent becomes a sent message. */
-function link(app: App, mb: MailboxRow, remote: RemoteMessage, loc: string, same: { message_id: string; conversation_id: string }) {
+async function link(app: App, mb: MailboxRow, remote: RemoteMessage, loc: string, same: { message_id: string; conversation_id: string }) {
   const { db } = app;
-  const local = db.get<{ status: string; direction: string }>('SELECT status, direction FROM messages WHERE id = ?', same.message_id);
-  if (local?.status === 'draft' && !remote.draft) db.run(`UPDATE messages SET status = 'sent' WHERE id = ?`, same.message_id);
+  const local = (await db.get<{ status: string; direction: string }>('SELECT status, direction FROM messages WHERE id = ?', same.message_id));
+  if (local?.status === 'draft' && !remote.draft) await db.run(`UPDATE messages SET status = 'sent' WHERE id = ?`, same.message_id);
   // A draft edited over there (Gmail: a new message with the same Message-ID): its text follows.
   if (local?.status === 'draft' && remote.draft) {
-    db.run('UPDATE messages SET subject = ?, body = ? WHERE id = ?', remote.subject, remote.text || remote.snippet, same.message_id);
-    refreshPreview(app, same.conversation_id);
+    await db.run('UPDATE messages SET subject = ?, body = ? WHERE id = ?', remote.subject, remote.text || remote.snippet, same.message_id);
+    await refreshPreview(app, same.conversation_id);
   }
   // A mail sent from here has no external id until it comes back: it gets the one of this mailbox.
-  db.run('UPDATE messages SET external_id = ? WHERE id = ? AND external_id IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE location_id = ? AND external_id = ?)', externalId(mb.id, remote.id), same.message_id, loc, externalId(mb.id, remote.id));
-  saveMap(app, {
+  await db.run('UPDATE messages SET external_id = ? WHERE id = ? AND external_id IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE location_id = ? AND external_id = ?)', externalId(mb.id, remote.id), same.message_id, loc, externalId(mb.id, remote.id));
+  await saveMap(app, {
     mailbox_id: mb.id,
     remote_id: remote.id,
     location_id: loc,
@@ -323,7 +323,7 @@ function link(app: App, mb: MailboxRow, remote: RemoteMessage, loc: string, same
   });
 }
 
-function updateMapped(app: App, mb: MailboxRow, map: MapRow, remote: RemoteMessage, counts: SyncCounts, hasPendingChange: boolean) {
+async function updateMapped(app: App, mb: MailboxRow, map: MapRow, remote: RemoteMessage, counts: SyncCounts, hasPendingChange: boolean) {
   const { db } = app;
   const patch: Record<string, unknown> = { synced_at: now() };
   let starChanged = false;
@@ -331,10 +331,10 @@ function updateMapped(app: App, mb: MailboxRow, map: MapRow, remote: RemoteMessa
   if (!hasPendingChange) {
     const unread = remote.unread ? 1 : 0;
     const starred = remote.starred ? 1 : 0;
-    const dir = db.get<{ direction: string }>('SELECT direction FROM messages WHERE id = ?', map.message_id)?.direction;
+    const dir = (await db.get<{ direction: string }>('SELECT direction FROM messages WHERE id = ?', map.message_id))?.direction;
     if (unread !== map.unread && dir === 'in') {
-      if (unread) db.run('UPDATE conversations SET unread = unread + 1 WHERE id = ?', map.conversation_id);
-      else db.run('UPDATE conversations SET unread = MAX(0, unread - 1) WHERE id = ?', map.conversation_id);
+      if (unread) await db.run('UPDATE conversations SET unread = unread + 1 WHERE id = ?', map.conversation_id);
+      else await db.run('UPDATE conversations SET unread = GREATEST(0, unread - 1) WHERE id = ?', map.conversation_id);
     }
     patch.unread = unread;
     patch.starred = starred;
@@ -350,37 +350,37 @@ function updateMapped(app: App, mb: MailboxRow, map: MapRow, remote: RemoteMessa
     if (remote.references) patch.refs = remote.references;
     if (remote.attachments.length || remote.hasAttachments === false) patch.attachments = JSON.stringify(remote.attachments);
     patch.addrs = JSON.stringify(addrsOf(remote));
-    const local = db.get<{ status: string }>('SELECT status FROM messages WHERE id = ?', map.message_id);
+    const local = (await db.get<{ status: string }>('SELECT status FROM messages WHERE id = ?', map.message_id));
     if (local?.status === 'draft' && remote.draft) {
-      db.run('UPDATE messages SET subject = ?, body = ? WHERE id = ?', remote.subject, remote.text || remote.snippet, map.message_id);
-      refreshPreview(app, map.conversation_id);
+      await db.run('UPDATE messages SET subject = ?, body = ? WHERE id = ?', remote.subject, remote.text || remote.snippet, map.message_id);
+      await refreshPreview(app, map.conversation_id);
     }
   }
   // A draft that was sent over there (the DRAFT label is gone, or it moved to Sent Items) is a sent message now.
   if (!remote.draft && map.folder === 'drafts' && remote.folder !== 'drafts') {
-    db.run(`UPDATE messages SET status = 'sent' WHERE id = ? AND status = 'draft'`, map.message_id);
+    await db.run(`UPDATE messages SET status = 'sent' WHERE id = ? AND status = 'draft'`, map.message_id);
     patch.draft_id = '';
   }
   const keys = Object.keys(patch);
-  db.run(`UPDATE mailbox_messages SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE mailbox_id = ? AND remote_id = ?`, ...keys.map((k) => patch[k] as any), mb.id, map.remote_id);
-  if (starChanged) db.run('UPDATE conversations SET starred = EXISTS (SELECT 1 FROM mailbox_messages WHERE conversation_id = ? AND starred = 1) WHERE id = ?', map.conversation_id, map.conversation_id);
+  await db.run(`UPDATE mailbox_messages SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE mailbox_id = ? AND remote_id = ?`, ...keys.map((k) => patch[k] as any), mb.id, map.remote_id);
+  if (starChanged) await db.run('UPDATE conversations SET starred = CASE WHEN EXISTS (SELECT 1 FROM mailbox_messages WHERE conversation_id = ? AND starred = 1) THEN 1 ELSE 0 END WHERE id = ?', map.conversation_id, map.conversation_id);
   counts.updated++;
 }
 
 /** Messages gone at the provider: unsent drafts disappear here too, everything else stays in the conversation. */
-export function applyDeletes(app: App, mb: MailboxRow, deleted: { id: string; folderId?: string }[], counts: SyncCounts) {
+export async function applyDeletes(app: App, mb: MailboxRow, deleted: { id: string; folderId?: string }[], counts: SyncCounts) {
   const { db } = app;
-  db.tx(() => {
+  await db.tx(async () => {
     for (const d of deleted) {
-      const map = getMap(app, mb.id, d.id);
+      const map = (await getMap(app, mb.id, d.id));
       if (!map) continue;
       // Graph reports a move as "removed" from the old folder: the message lives on in another one.
       if (d.folderId && map.folder_id && map.folder_id !== d.folderId) continue;
-      const local = db.get<{ status: string }>('SELECT status FROM messages WHERE id = ?', map.message_id);
+      const local = (await db.get<{ status: string }>('SELECT status FROM messages WHERE id = ?', map.message_id));
       if (map.folder === 'drafts' || local?.status === 'draft') {
-        if (removeDraft(app, map)) counts.deleted++;
+        if ((await removeDraft(app, map))) counts.deleted++;
       } else {
-        db.run(`UPDATE mailbox_messages SET folder = 'deleted', unread = 0 WHERE mailbox_id = ? AND remote_id = ?`, mb.id, map.remote_id);
+        await db.run(`UPDATE mailbox_messages SET folder = 'deleted', unread = 0 WHERE mailbox_id = ? AND remote_id = ?`, mb.id, map.remote_id);
         counts.deleted++;
       }
     }
@@ -388,12 +388,12 @@ export function applyDeletes(app: App, mb: MailboxRow, deleted: { id: string; fo
 }
 
 /** Removes a draft here (the message too, unless another mailbox still holds a copy of it). */
-export function removeDraft(app: App, map: Pick<MapRow, 'mailbox_id' | 'remote_id' | 'message_id' | 'conversation_id'>): boolean {
+export async function removeDraft(app: App, map: Pick<MapRow, 'mailbox_id' | 'remote_id' | 'message_id' | 'conversation_id'>): Promise<boolean> {
   const { db } = app;
-  db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', map.mailbox_id, map.remote_id);
-  if (db.get('SELECT 1 AS x FROM mailbox_messages WHERE message_id = ?', map.message_id)) return false;
-  const gone = db.run(`DELETE FROM messages WHERE id = ? AND status = 'draft'`, map.message_id).changes > 0;
-  refreshPreview(app, map.conversation_id);
+  await db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', map.mailbox_id, map.remote_id);
+  if ((await db.get('SELECT 1 AS x FROM mailbox_messages WHERE message_id = ?', map.message_id))) return false;
+  const gone = (await db.run(`DELETE FROM messages WHERE id = ? AND status = 'draft'`, map.message_id)).changes > 0;
+  await refreshPreview(app, map.conversation_id);
   return gone;
 }
 
@@ -414,15 +414,15 @@ export function mergeChange(old: MsgChange, next: MsgChange): MsgChange {
   return out;
 }
 
-export function queueChange(app: App, mailboxId: string, remoteId: string, change: MsgChange) {
+export async function queueChange(app: App, mailboxId: string, remoteId: string, change: MsgChange) {
   const { db } = app;
-  const cur = db.get<{ id: number; args: string }>(`SELECT id, args FROM mailbox_outbox WHERE mailbox_id = ? AND ref = ? AND op = 'modify' ORDER BY id DESC LIMIT 1`, mailboxId, remoteId);
-  if (cur) db.run('UPDATE mailbox_outbox SET args = ?, attempts = 0, next_attempt_at = NULL, last_error = NULL WHERE id = ?', JSON.stringify(mergeChange(JSON.parse(cur.args), change)), cur.id);
-  else db.run(`INSERT INTO mailbox_outbox (mailbox_id, op, ref, args, created_at) VALUES (?, 'modify', ?, ?, ?)`, mailboxId, remoteId, JSON.stringify(change), now());
+  const cur = (await db.get<{ id: number; args: string }>(`SELECT id, args FROM mailbox_outbox WHERE mailbox_id = ? AND ref = ? AND op = 'modify' ORDER BY id DESC LIMIT 1`, mailboxId, remoteId));
+  if (cur) await db.run('UPDATE mailbox_outbox SET args = ?, attempts = 0, next_attempt_at = NULL, last_error = NULL WHERE id = ?', JSON.stringify(mergeChange(JSON.parse(cur.args), change)), cur.id);
+  else await db.run(`INSERT INTO mailbox_outbox (mailbox_id, op, ref, args, created_at) VALUES (?, 'modify', ?, ?, ?)`, mailboxId, remoteId, JSON.stringify(change), now());
 }
 
-export function queueDraftDelete(app: App, mailboxId: string, ref: { id: string; draftId: string }) {
-  app.db.run(`INSERT INTO mailbox_outbox (mailbox_id, op, ref, args, created_at) VALUES (?, 'delete_draft', ?, ?, ?)`, mailboxId, ref.id, JSON.stringify(ref), now());
+export async function queueDraftDelete(app: App, mailboxId: string, ref: { id: string; draftId: string }) {
+  await app.db.run(`INSERT INTO mailbox_outbox (mailbox_id, op, ref, args, created_at) VALUES (?, 'delete_draft', ?, ?, ?)`, mailboxId, ref.id, JSON.stringify(ref), now());
 }
 
 const backoffMs = (attempts: number) => Math.min(30_000 * 2 ** Math.max(0, attempts - 1), 3600_000);
@@ -432,11 +432,11 @@ const MAX_ATTEMPTS = 12;
 export async function flushOutbox(app: App, mailboxId?: string): Promise<{ done: number; failed: number }> {
   const { db } = app;
   const out = { done: 0, failed: 0 };
-  const ids = mailboxId ? [mailboxId] : db.all<{ mailbox_id: string }>(`SELECT DISTINCT mailbox_id FROM mailbox_outbox WHERE next_attempt_at IS NULL OR next_attempt_at <= ?`, now()).map((r) => r.mailbox_id);
+  const ids = mailboxId ? [mailboxId] : (await db.all<{ mailbox_id: string }>(`SELECT DISTINCT mailbox_id FROM mailbox_outbox WHERE next_attempt_at IS NULL OR next_attempt_at <= ?`, now())).map((r) => r.mailbox_id);
   for (const mid of ids) {
-    const mb = getMailbox(app, mid);
+    const mb = (await getMailbox(app, mid));
     if (!mb) continue;
-    const rows = db.all<{ id: number; op: string; ref: string; args: string; attempts: number }>(`SELECT * FROM mailbox_outbox WHERE mailbox_id = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY id LIMIT 100`, mid, now());
+    const rows = (await db.all<{ id: number; op: string; ref: string; args: string; attempts: number }>(`SELECT * FROM mailbox_outbox WHERE mailbox_id = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY id LIMIT 100`, mid, now()));
     if (!rows.length) continue;
     const api = apiFor(app, mb);
     for (const row of rows) {
@@ -444,21 +444,21 @@ export async function flushOutbox(app: App, mailboxId?: string): Promise<{ done:
         const args = JSON.parse(row.args);
         if (row.op === 'delete_draft') await api.deleteDraft(args);
         else await api.modify(row.ref, args, mb.state);
-        db.run('DELETE FROM mailbox_outbox WHERE id = ?', row.id);
+        await db.run('DELETE FROM mailbox_outbox WHERE id = ?', row.id);
         out.done++;
       } catch (e) {
         if (e instanceof OAuthError) {
-          db.run('UPDATE mailboxes SET status = ?, last_error = ?, updated_at = ? WHERE id = ?', 'error', e.needsReconnect ? 'Zugriff abgelaufen oder entzogen – bitte neu verbinden' : e.message.slice(0, 300), now(), mid);
+          await db.run('UPDATE mailboxes SET status = ?, last_error = ?, updated_at = ? WHERE id = ?', 'error', e.needsReconnect ? 'Zugriff abgelaufen oder entzogen – bitte neu verbinden' : e.message.slice(0, 300), now(), mid);
           break;
         }
         const err = e as MailError;
         const attempts = row.attempts + 1;
         if (err instanceof MailError && err.transient && attempts < MAX_ATTEMPTS) {
-          db.run('UPDATE mailbox_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?', attempts, new Date(Date.now() + Math.max(backoffMs(attempts), (err.retryAfter || 0) * 1000)).toISOString(), err.message.slice(0, 300), row.id);
+          await db.run('UPDATE mailbox_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?', attempts, new Date(Date.now() + Math.max(backoffMs(attempts), (err.retryAfter || 0) * 1000)).toISOString(), err.message.slice(0, 300), row.id);
         } else {
           // Gone (404) or not allowed (403): retrying will not help.
-          db.run('DELETE FROM mailbox_outbox WHERE id = ?', row.id);
-          if (err instanceof MailError && err.status === 403) db.run('UPDATE mailboxes SET last_error = ?, updated_at = ? WHERE id = ?', `Keine Berechtigung zum Ändern von Mails: ${err.message}`.slice(0, 300), now(), mid);
+          await db.run('DELETE FROM mailbox_outbox WHERE id = ?', row.id);
+          if (err instanceof MailError && err.status === 403) await db.run('UPDATE mailboxes SET last_error = ?, updated_at = ? WHERE id = ?', `Keine Berechtigung zum Ändern von Mails: ${err.message}`.slice(0, 300), now(), mid);
         }
         out.failed++;
       }
@@ -468,7 +468,7 @@ export async function flushOutbox(app: App, mailboxId?: string): Promise<{ done:
 }
 
 /** Applies a change to our own copy right away (the provider hears about it through the outbox). */
-export function applyLocal(app: App, map: Pick<MapRow, 'mailbox_id' | 'remote_id' | 'conversation_id' | 'folder' | 'labels'>, change: MsgChange) {
+export async function applyLocal(app: App, map: Pick<MapRow, 'mailbox_id' | 'remote_id' | 'conversation_id' | 'folder' | 'labels'>, change: MsgChange) {
   const { db } = app;
   const sets: string[] = [];
   const args: unknown[] = [];
@@ -489,7 +489,7 @@ export function applyLocal(app: App, map: Pick<MapRow, 'mailbox_id' | 'remote_id
     sets.push('labels = ?');
     args.push(JSON.stringify(labels));
   }
-  if (sets.length) db.run(`UPDATE mailbox_messages SET ${sets.join(', ')} WHERE mailbox_id = ? AND remote_id = ?`, ...(args as any[]), map.mailbox_id, map.remote_id);
+  if (sets.length) await db.run(`UPDATE mailbox_messages SET ${sets.join(', ')} WHERE mailbox_id = ? AND remote_id = ?`, ...(args as any[]), map.mailbox_id, map.remote_id);
 }
 
 // --- one sync run -------------------------------------------------------------------------------------
@@ -516,13 +516,13 @@ const failDelay = (fails: number) => Math.min(POLL_MS * 2 ** Math.max(0, fails -
 
 export async function syncMailbox(app: App, mailboxId: string, opts: SyncOptions = {}): Promise<SyncResult> {
   const { db } = app;
-  const first = getMailbox(app, mailboxId);
+  const first = (await getMailbox(app, mailboxId));
   if (!first) throw notFound('Postfach nicht gefunden');
   const counts = zero();
   if (running.has(mailboxId)) return { ...counts, more: false, busy: true };
   if (!canRead(first.access)) {
     // Send-only mailboxes have nothing to read.
-    db.run(`UPDATE mailboxes SET status = 'ok', sync_due = 0, last_error = NULL, updated_at = ? WHERE id = ?`, now(), mailboxId);
+    await db.run(`UPDATE mailboxes SET status = 'ok', sync_due = 0, last_error = NULL, updated_at = ? WHERE id = ?`, now(), mailboxId);
     return { ...counts, more: false, skippedRun: 'send-only' };
   }
   running.add(mailboxId);
@@ -535,29 +535,30 @@ export async function syncMailbox(app: App, mailboxId: string, opts: SyncOptions
   try {
     // What was changed here goes out first, so the provider's state does not flip it back.
     await flushOutbox(app, mailboxId).catch(() => undefined);
-    let mb = getMailbox(app, mailboxId)!;
+    let mb = (await getMailbox(app, mailboxId))!;
     const api = apiFor(app, mb);
     const ready = !!state.ready;
-    if (!ready) db.run(`UPDATE mailboxes SET status = 'importing', updated_at = ? WHERE id = ?`, now(), mailboxId);
+    if (!ready) await db.run(`UPDATE mailboxes SET status = 'importing', updated_at = ? WHERE id = ?`, now(), mailboxId);
     const since = new Date(Date.now() - Math.max(1, mb.window_days) * 864e5).toISOString();
     const newInbound: Applied['newInbound'] = [];
     let read = 0;
     for (;;) {
-      const pending = new Set(db.all<{ ref: string }>('SELECT ref FROM mailbox_outbox WHERE mailbox_id = ?', mailboxId).map((r) => r.ref));
-      const out = await api.sync({ since, folders: mb.folders ?? [], state, known: (rid) => !!db.get('SELECT 1 AS x FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mailboxId, rid), limit: Math.min(MAX_BATCH, Math.max(1, maxMessages - read)) });
+      const pending = new Set((await db.all<{ ref: string }>('SELECT ref FROM mailbox_outbox WHERE mailbox_id = ?', mailboxId)).map((r) => r.ref));
+      const knownIds = new Set((await db.all<{ remote_id: string }>('SELECT remote_id FROM mailbox_messages WHERE mailbox_id = ?', mailboxId)).map((r) => r.remote_id));
+      const out = await api.sync({ since, folders: mb.folders ?? [], state, known: (rid) => knownIds.has(rid), limit: Math.min(MAX_BATCH, Math.max(1, maxMessages - read)) });
       state = out.reset ? { ...out.state } : out.state;
       read += out.messages.length;
-      if (out.messages.length) newInbound.push(...applyBatch(app, mb, out.messages, counts, pending).newInbound);
+      if (out.messages.length) newInbound.push(...(await applyBatch(app, mb, out.messages, counts, pending)).newInbound);
       removals.push(...out.deleted);
-      db.run('UPDATE mailboxes SET state = ?, updated_at = ? WHERE id = ?', JSON.stringify(state), now(), mailboxId);
+      await db.run('UPDATE mailboxes SET state = ?, updated_at = ? WHERE id = ?', JSON.stringify(state), now(), mailboxId);
       more = out.more;
       if (!more) break;
       if (read >= maxMessages || Date.now() > deadline) break;
       await pause();
-      mb = getMailbox(app, mailboxId) ?? mb;
+      mb = (await getMailbox(app, mailboxId)) ?? mb;
     }
     // Removals last: a message that only moved to another folder was seen again in the meantime.
-    if (removals.length) applyDeletes(app, mb, removals, counts);
+    if (removals.length) await applyDeletes(app, mb, removals, counts);
     if (!more && api.drafts && (mb.folders.length === 0 || mb.folders.includes('DRAFT') || mb.folders.includes('*'))) await reconcileDrafts(app, mb, api, counts);
     if (!more) {
       state.ready = true;
@@ -573,7 +574,7 @@ export async function syncMailbox(app: App, mailboxId: string, opts: SyncOptions
     }
     const finished = !more;
     const interval = mb.push?.id ? POLL_WITH_PUSH_MS : POLL_MS;
-    db.run(
+    await db.run(
       // sync_due 2 = a push arrived while this run was going: run again.
       `UPDATE mailboxes SET state = ?, status = 'ok', last_sync_at = ?, last_error = NULL, last_result = ?, sync_due = CASE WHEN sync_due = 2 THEN 1 ELSE ? END, next_sync_at = CASE WHEN sync_due = 2 THEN NULL ELSE ? END, updated_at = ? WHERE id = ?`,
       JSON.stringify({ ...state, fails: 0 }),
@@ -587,17 +588,17 @@ export async function syncMailbox(app: App, mailboxId: string, opts: SyncOptions
     // New mail that arrives after the first import can start workflows (the import itself never does).
     if (ready && mb.trigger_workflows) {
       for (const n of newInbound) {
-        const msg = db.get('SELECT * FROM messages WHERE id = ?', n.messageId);
+        const msg = (await db.get('SELECT * FROM messages WHERE id = ?', n.messageId));
         if (!msg || Date.now() - Date.parse(msg.created_at) > FRESH_MS) continue;
-        app.events.emit(n.locationId, 'message.inbound', { contactId: msg.contact_id, contact: db.get('SELECT * FROM contacts WHERE id = ?', msg.contact_id), message: msg });
+        app.events.emit(n.locationId, 'message.inbound', { contactId: msg.contact_id, contact: (await db.get('SELECT * FROM contacts WHERE id = ?', msg.contact_id)), message: msg });
       }
     }
     if (counts.created || counts.deleted) {
-      app.services.audit?.({ action: 'mailbox.sync', summary: `${mb.name}: ${counts.created} neu${counts.linked ? `, ${counts.linked} verknüpft` : ''}${counts.deleted ? `, ${counts.deleted} gelöscht` : ''}`, locationId: mb.location_id, entityId: mb.id });
+      await app.services.audit?.({ action: 'mailbox.sync', summary: `${mb.name}: ${counts.created} neu${counts.linked ? `, ${counts.linked} verknüpft` : ''}${counts.deleted ? `, ${counts.deleted} gelöscht` : ''}`, locationId: mb.location_id, entityId: mb.id });
     }
     return { ...counts, more };
   } catch (e) {
-    const cur = getMailbox(app, mailboxId);
+    const cur = (await getMailbox(app, mailboxId));
     const fails = Number(cur?.state?.fails ?? 0) + 1;
     let msg = (e as Error).message || 'Fehler';
     let nextMs = failDelay(fails);
@@ -608,7 +609,7 @@ export async function syncMailbox(app: App, mailboxId: string, opts: SyncOptions
       }
     } else if (e instanceof MailError && (e.status === 403 || e.status === 401)) nextMs = Math.max(nextMs, 30 * 60_000);
     else if (e instanceof MailError && e.retryAfter) nextMs = Math.max(nextMs, e.retryAfter * 1000);
-    db.run(
+    await db.run(
       `UPDATE mailboxes SET state = ?, status = 'error', last_error = ?, last_sync_at = ?, sync_due = 0, next_sync_at = ?, updated_at = ? WHERE id = ?`,
       JSON.stringify({ ...state, fails }),
       msg.slice(0, 500),
@@ -628,50 +629,50 @@ async function reconcileDrafts(app: App, mb: MailboxRow, api: MailApi, counts: S
   const { db } = app;
   const live = await api.drafts!();
   const byDraft = new Map(live.map((d) => [d.draftId, d]));
-  for (const row of db.all<{ remote_id: string; draft_id: string }>(`SELECT remote_id, draft_id FROM mailbox_messages WHERE mailbox_id = ? AND draft_id != ''`, mb.id)) {
-    const map = getMap(app, mb.id, row.remote_id)!;
+  for (const row of (await db.all<{ remote_id: string; draft_id: string }>(`SELECT remote_id, draft_id FROM mailbox_messages WHERE mailbox_id = ? AND draft_id != ''`, mb.id))) {
+    const map = (await getMap(app, mb.id, row.remote_id))!;
     const d = byDraft.get(row.draft_id);
     if (!d) {
       // Sent or deleted over there (a sent draft was already promoted when its sent copy was read).
-      if (removeDraft(app, map)) counts.deleted++;
+      if ((await removeDraft(app, map))) counts.deleted++;
     } else if (d.id !== row.remote_id) {
       // Edited over there: the draft kept its id, the message got a new one.
       const m = await api.get(d.id);
       if (!m) continue;
-      db.tx(() => {
-        db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mb.id, row.remote_id);
-        db.run('UPDATE messages SET external_id = ?, subject = ?, body = ? WHERE id = ?', externalId(mb.id, m.id), m.subject, m.text || m.snippet, map.message_id);
-        saveMap(app, { ...map, remote_id: m.id, thread_id: m.threadId || map.thread_id, internet_id: m.internetId || map.internet_id, draft_id: d.draftId, attachments: m.attachments, addrs: addrsOf(m), labels: m.labels, synced_at: now() });
-        refreshPreview(app, map.conversation_id);
+      await db.tx(async () => {
+        await db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mb.id, row.remote_id);
+        await db.run('UPDATE messages SET external_id = ?, subject = ?, body = ? WHERE id = ?', externalId(mb.id, m.id), m.subject, m.text || m.snippet, map.message_id);
+        await saveMap(app, { ...map, remote_id: m.id, thread_id: m.threadId || map.thread_id, internet_id: m.internetId || map.internet_id, draft_id: d.draftId, attachments: m.attachments, addrs: addrsOf(m), labels: m.labels, synced_at: now() });
+        await refreshPreview(app, map.conversation_id);
       });
       counts.updated++;
     }
   }
   // Drafts imported this run learn their draft id (unmapped ones were read by the normal flow).
   for (const d of live) {
-    const map = getMap(app, mb.id, d.id);
-    if (map && map.folder === 'drafts' && map.draft_id !== d.draftId) db.run('UPDATE mailbox_messages SET draft_id = ? WHERE mailbox_id = ? AND remote_id = ?', d.draftId, mb.id, d.id);
+    const map = (await getMap(app, mb.id, d.id));
+    if (map && map.folder === 'drafts' && map.draft_id !== d.draftId) await db.run('UPDATE mailbox_messages SET draft_id = ? WHERE mailbox_id = ? AND remote_id = ?', d.draftId, mb.id, d.id);
   }
 }
 
 /** Something changed at the provider (push, or a person asked): sync soon. A run that is going on runs once more. */
-export function markDue(app: App, mailboxId: string) {
-  app.db.run('UPDATE mailboxes SET sync_due = ?, next_sync_at = NULL WHERE id = ?', running.has(mailboxId) ? 2 : 1, mailboxId);
+export async function markDue(app: App, mailboxId: string) {
+  await app.db.run('UPDATE mailboxes SET sync_due = ?, next_sync_at = NULL WHERE id = ?', running.has(mailboxId) ? 2 : 1, mailboxId);
 }
 
 /** Starts a sync in the background (push notifications answer first, then read). */
 export function kickSync(app: App, mailboxId: string) {
   markDue(app, mailboxId);
-  setImmediate(() => void syncMailbox(app, mailboxId, { maxMessages: 150, deadlineMs: 8_000 }).catch(() => undefined));
+  setImmediate(async () => void syncMailbox(app, mailboxId, { maxMessages: 150, deadlineMs: 8_000 }).catch(() => undefined));
 }
 
 /** Background pass: mailboxes whose time has come (push marks them due), oldest first, a few per tick. */
 export async function syncDue(app: App, limit = 3): Promise<void> {
-  const rows = app.db.all<{ id: string; status: string; last_error: string | null }>(
-    `SELECT id, status, last_error FROM mailboxes WHERE enabled = 1 AND access != 'send' AND (sync_due = 1 OR next_sync_at IS NULL OR next_sync_at <= ?) ORDER BY COALESCE(next_sync_at, '') LIMIT ?`,
+  const rows = (await app.db.all<{ id: string; status: string; last_error: string | null }>(
+    "SELECT id, status, last_error FROM mailboxes WHERE enabled = 1 AND access <> 'send' AND (sync_due = 1 OR next_sync_at IS NULL OR next_sync_at <= /*pghl-bind*/?) ORDER BY COALESCE(next_sync_at, '') NULLS FIRST LIMIT /*pghl-bind*/?",
     now(),
     limit * 3,
-  );
+  ));
   let n = 0;
   for (const r of rows) {
     if (n >= limit) break;

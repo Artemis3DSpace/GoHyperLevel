@@ -41,16 +41,16 @@ export const mailboxPushModule: Module = {
   register(app) {
     const { db, router } = app;
     const fetcher = (): typeof fetch => app.services.oauthFetch ?? fetch;
-    const tokenFn = (mb: MailboxRow) => (force?: boolean) => app.services.oauth.token(mb.connection_id, force) as Promise<string>;
+    const tokenFn = (mb: MailboxRow) => async (force?: boolean) => (await app.services.oauth.token(mb.connection_id, force)) as Promise<string>;
 
     // --- agency settings ---------------------------------------------------------------------------
-    const read = (): Record<string, any> => {
-      const row = db.get<{ value: string }>('SELECT value FROM agency_settings WHERE key = ?', KEY);
+    const read = async (): Promise<Record<string, any>> => {
+      const row = (await db.get<{ value: string }>('SELECT value FROM agency_settings WHERE key = ?', KEY));
       return row ? JSON.parse(row.value) : {};
     };
-    const write = (v: Record<string, any>) => db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', KEY, JSON.stringify(v));
-    const config = (): PushConfig => {
-      const s = read();
+    const write = async (v: Record<string, any>) => (await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', KEY, JSON.stringify(v)));
+    const config = async (): Promise<PushConfig> => {
+      const s = (await read());
       let secret = '';
       if (s.secret) {
         try {
@@ -62,29 +62,29 @@ export const mailboxPushModule: Module = {
       return { gmail_topic: String(s.gmail_topic ?? process.env.PGHL_GMAIL_PUBSUB_TOPIC ?? ''), audience: String(s.audience ?? ''), service_account: String(s.service_account ?? ''), secret };
     };
     /** The shared secret exists from the first look at the settings on (it is part of the URL shown to the admin). */
-    const ensureSecret = (): string => {
-      const c = config();
+    const ensureSecret = async (): Promise<string> => {
+      const c = (await config());
       if (c.secret) return c.secret;
       const secret = token(24);
-      write({ ...read(), secret: sealSecret(app, secret) });
+      await write({ ...(await read()), secret: sealSecret(app, secret) });
       return secret;
     };
     const gmailUrl = () => `${app.baseUrl()}/hooks/mailbox/gmail`;
     const audienceOf = (c: PushConfig) => c.audience || gmailUrl();
-    const publicHttps = () => {
+    const publicHttps = async () => {
       try {
-        const u = new URL(app.baseUrl());
+        const u = new URL((await app.baseUrl()));
         return u.protocol === 'https:' && !['localhost', '127.0.0.1', '::1'].includes(u.hostname) && !u.hostname.endsWith('.local');
       } catch {
         return false;
       }
     };
     const graphReady = () => publicHttps();
-    const status = () => ({ gmail: !!config().gmail_topic, graph: graphReady() });
+    const status = async () => ({ gmail: !!(await config()).gmail_topic, graph: (await graphReady()) });
 
-    const settingsOut = () => {
-      const c = config();
-      const secret = ensureSecret();
+    const settingsOut = async () => {
+      const c = (await config());
+      const secret = (await ensureSecret());
       return {
         gmail: {
           topic: c.gmail_topic,
@@ -96,17 +96,17 @@ export const mailboxPushModule: Module = {
           endpoint_url: gmailUrl(),
           ready: !!c.gmail_topic,
         },
-        graph: { ready: graphReady(), notification_url: `${app.baseUrl()}/hooks/mailbox/graph`, lifecycle_url: `${app.baseUrl()}/hooks/mailbox/graph/lifecycle`, reason: graphReady() ? '' : 'HyperLevel needs a public https address (PGHL_BASE_URL) so Microsoft can send notifications.' },
+        graph: { ready: (await graphReady()), notification_url: `${app.baseUrl()}/hooks/mailbox/graph`, lifecycle_url: `${app.baseUrl()}/hooks/mailbox/graph/lifecycle`, reason: (await graphReady()) ? '' : 'HyperLevel needs a public https address (PGHL_BASE_URL) so Microsoft can send notifications.' },
         active: {
-          gmail: Number(db.get(`SELECT COUNT(*) AS n FROM mailboxes WHERE json_extract(push, '$.kind') = 'gmail_watch' AND json_extract(push, '$.id') IS NOT NULL`)?.n ?? 0),
-          graph: Number(db.get(`SELECT COUNT(*) AS n FROM mailboxes WHERE json_extract(push, '$.kind') = 'graph_subscription' AND json_extract(push, '$.id') IS NOT NULL`)?.n ?? 0),
+          gmail: Number((await db.get(`SELECT COUNT(*) AS n FROM mailboxes WHERE json_extract(push, '$.kind') = 'gmail_watch' AND json_extract(push, '$.id') IS NOT NULL`))?.n ?? 0),
+          graph: Number((await db.get(`SELECT COUNT(*) AS n FROM mailboxes WHERE json_extract(push, '$.kind') = 'graph_subscription' AND json_extract(push, '$.id') IS NOT NULL`))?.n ?? 0),
         },
       };
     };
-    router.get('/api/agency/mailbox-push', 'admin', () => settingsOut());
-    router.put('/api/agency/mailbox-push', 'admin', (ctx) => {
+    router.get('/api/agency/mailbox-push', 'admin', async () => (await settingsOut()));
+    router.put('/api/agency/mailbox-push', 'admin', async (ctx) => {
       const b = ctx.body ?? {};
-      const s = read();
+      const s = (await read());
       if (b.gmail_topic !== undefined) {
         const t = str(b.gmail_topic, 'Pub/Sub-Thema', { max: 300 });
         if (t && !TOPIC.test(t)) throw bad('Pub/Sub-Thema ungültig (projects/<projekt>/topics/<name>)');
@@ -123,15 +123,15 @@ export const mailboxPushModule: Module = {
         s.service_account = e;
       }
       if (b.rotate_secret) s.secret = sealSecret(app, token(24));
-      write(s);
-      return settingsOut();
+      await write(s);
+      return (await settingsOut());
     });
 
     // --- registering and renewing -----------------------------------------------------------------------
-    const savePush = (id: string, push: Record<string, any>) => db.run('UPDATE mailboxes SET push = ? WHERE id = ?', JSON.stringify(push), id);
+    const savePush = async (id: string, push: Record<string, any>) => (await db.run('UPDATE mailboxes SET push = ? WHERE id = ?', JSON.stringify(push), id));
 
     async function stop(mailboxId: string): Promise<void> {
-      const mb = getMailbox(app, mailboxId);
+      const mb = (await getMailbox(app, mailboxId));
       if (!mb?.push?.id) return;
       try {
         if (mb.push.kind === 'gmail_watch') await gmailStop(fetcher(), tokenFn(mb));
@@ -139,30 +139,30 @@ export const mailboxPushModule: Module = {
       } catch {
         /* the subscription expires by itself */
       }
-      savePush(mailboxId, {});
+      await savePush(mailboxId, {});
     }
 
     /** Starts push for one mailbox. Failure is recorded on the mailbox ("nur Abruf alle 3 Minuten"), never thrown. */
     async function register(mailboxId: string): Promise<{ ok: boolean; error?: string }> {
-      const mb = getMailbox(app, mailboxId);
+      const mb = (await getMailbox(app, mailboxId));
       if (!mb || !mb.enabled || !canRead(mb.access)) return { ok: false, error: 'Postfach nicht bereit' };
-      const fail = (error: string) => {
-        savePush(mailboxId, { kind: mb.provider === 'google' ? 'gmail_watch' : 'graph_subscription', error, tried_at: new Date().toISOString() });
+      const fail = async (error: string) => {
+        await savePush(mailboxId, { kind: mb.provider === 'google' ? 'gmail_watch' : 'graph_subscription', error, tried_at: new Date().toISOString() });
         return { ok: false, error };
       };
       try {
         if (mb.provider === 'google') {
-          const c = config();
+          const c = (await config());
           if (!c.gmail_topic) return fail('Kein Pub/Sub-Thema eingetragen (Agentur → Integrationen)');
           const r = await gmailWatch(fetcher(), tokenFn(mb), c.gmail_topic, mb.folders);
-          savePush(mailboxId, { kind: 'gmail_watch', id: 'watch', expires_at: r.expiresAt, registered_at: new Date().toISOString() });
+          await savePush(mailboxId, { kind: 'gmail_watch', id: 'watch', expires_at: r.expiresAt, registered_at: new Date().toISOString() });
           return { ok: true };
         }
-        if (!graphReady()) return fail('Push braucht eine öffentliche https-Adresse');
+        if (!(await graphReady())) return fail('Push braucht eine öffentliche https-Adresse');
         if (mb.push?.id && mb.push.kind === 'graph_subscription') await graphUnsubscribe(fetcher(), tokenFn(mb), String(mb.push.id)).catch(() => undefined);
         const clientState = token(24);
         const r = await graphSubscribe(fetcher(), tokenFn(mb), { shared: mb.shared_address, notificationUrl: `${app.baseUrl()}/hooks/mailbox/graph`, lifecycleUrl: `${app.baseUrl()}/hooks/mailbox/graph/lifecycle`, clientState });
-        savePush(mailboxId, { kind: 'graph_subscription', id: r.id, expires_at: r.expiresAt, client_state: sealSecret(app, clientState), registered_at: new Date().toISOString() });
+        await savePush(mailboxId, { kind: 'graph_subscription', id: r.id, expires_at: r.expiresAt, client_state: sealSecret(app, clientState), registered_at: new Date().toISOString() });
         return { ok: true };
       } catch (e) {
         return fail((e as Error).message.slice(0, 300));
@@ -171,16 +171,16 @@ export const mailboxPushModule: Module = {
 
     /** Renews what runs out soon and retries mailboxes that have no push yet (at most every few hours). */
     async function renewDue(): Promise<void> {
-      const rows = db.all<{ id: string }>(`SELECT id FROM mailboxes WHERE enabled = 1 AND access != 'send'`);
+      const rows = (await db.all<{ id: string }>(`SELECT id FROM mailboxes WHERE enabled = 1 AND access != 'send'`));
       for (const r of rows) {
-        const mb = getMailbox(app, r.id);
+        const mb = (await getMailbox(app, r.id));
         if (!mb) continue;
         const left = mb.push?.expires_at ? Date.parse(mb.push.expires_at) - Date.now() : -1;
         if (mb.push?.id && mb.push.kind === 'graph_subscription') {
           if (left > GRAPH_RENEW_BEFORE_MS) continue;
           try {
             const res = await graphRenew(fetcher(), tokenFn(mb), String(mb.push.id));
-            if (res) savePush(mb.id, { ...mb.push, expires_at: res.expiresAt });
+            if (res) await savePush(mb.id, { ...mb.push, expires_at: res.expiresAt });
             else await register(mb.id);
           } catch {
             await register(mb.id);
@@ -191,7 +191,7 @@ export const mailboxPushModule: Module = {
         } else {
           // No push yet: try again when it could work now (topic added, https address set).
           const tried = mb.push?.tried_at ? Date.parse(mb.push.tried_at) : 0;
-          const possible = mb.provider === 'google' ? !!config().gmail_topic : graphReady();
+          const possible = mb.provider === 'google' ? !!(await config()).gmail_topic : graphReady();
           if (possible && Date.now() - tried > RETRY_REGISTER_MS && !/neu verbinden/.test(mb.last_error ?? '')) await register(mb.id);
         }
       }
@@ -205,7 +205,7 @@ export const mailboxPushModule: Module = {
     app.services.mailboxPush = { register, stop, renewDue, status };
 
     router.post('/api/mailboxes/:id/push', 'location', async (ctx) => {
-      const mb = getMailbox(app, ctx.params.id);
+      const mb = (await getMailbox(app, ctx.params.id));
       if (!mb || !mailboxManageable(ctx, mb)) throw notFound('Postfach nicht gefunden');
       if (ctx.body?.enable === false) {
         await stop(mb.id);
@@ -213,7 +213,7 @@ export const mailboxPushModule: Module = {
       }
       const r = await register(mb.id);
       if (!r.ok) throw new HttpError(409, r.error ?? 'Push konnte nicht eingerichtet werden');
-      const next = getMailbox(app, mb.id)!;
+      const next = (await getMailbox(app, mb.id))!;
       return { ok: true, push: { active: true, kind: next.push.kind, expires_at: next.push.expires_at } };
     });
 
@@ -225,7 +225,7 @@ export const mailboxPushModule: Module = {
     });
 
     router.post('/hooks/mailbox/gmail', 'public', async (ctx: Ctx) => {
-      const c = config();
+      const c = (await config());
       const bearer = /^Bearer\s+(.+)$/i.exec(String(ctx.req.headers.authorization ?? ''))?.[1];
       let authed = false;
       // Preferred: the OIDC token Pub/Sub signs for the push subscription's service account.
@@ -244,7 +244,7 @@ export const mailboxPushModule: Module = {
       const notice = parsePubSub(ctx.body);
       // Acknowledged either way: Pub/Sub would redeliver a message we cannot use forever.
       if (!notice) return { ok: true, ignored: true };
-      const rows = db.all<{ id: string }>(`SELECT id FROM mailboxes WHERE provider = 'google' AND enabled = 1 AND access != 'send' AND address = ?`, notice.address);
+      const rows = (await db.all<{ id: string }>(`SELECT id FROM mailboxes WHERE provider = 'google' AND enabled = 1 AND access != 'send' AND address = ?`, notice.address));
       for (const r of rows) kickSync(app, r.id);
       return { ok: true, mailboxes: rows.length };
     });
@@ -258,8 +258,8 @@ export const mailboxPushModule: Module = {
       let accepted = 0;
       let rejected = 0;
       for (const n of notices) {
-        const mb = db.get<any>(`SELECT id FROM mailboxes WHERE json_extract(push, '$.kind') = 'graph_subscription' AND json_extract(push, '$.id') = ?`, n.subscriptionId);
-        const full = mb ? getMailbox(app, mb.id) : undefined;
+        const mb = (await db.get<any>(`SELECT id FROM mailboxes WHERE json_extract(push, '$.kind') = 'graph_subscription' AND json_extract(push, '$.id') = ?`, n.subscriptionId));
+        const full = mb ? (await getMailbox(app, mb.id)) : undefined;
         let expected = '';
         try {
           expected = full?.push?.client_state ? openSecret(app, String(full.push.client_state)) : '';
@@ -275,7 +275,7 @@ export const mailboxPushModule: Module = {
         if (n.lifecycleEvent === 'reauthorizationRequired') {
           void graphRenew(fetcher(), tokenFn(full), String(full.push.id)).then((r) => r && savePush(full.id, { ...full.push, expires_at: r.expiresAt })).catch(() => undefined);
         } else if (n.lifecycleEvent === 'subscriptionRemoved') {
-          savePush(full.id, {});
+          await savePush(full.id, {});
           void register(full.id);
         } else kickSync(app, full.id); // a change, or "missed" (notifications were lost): read now
       }

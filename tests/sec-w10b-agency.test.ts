@@ -34,7 +34,7 @@ beforeAll(async () => {
   mia = client(t.base, { 'x-pghl': '1', 'x-location-id': loc });
   expect((await mia('POST', '/api/auth/login', { email: 'mia@example.com', password: 'passwort-123' })).status).toBe(200);
 }, 60_000);
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 const cases = [{ input: 'Was kostet es?', expect: 'Nennt keinen erfundenen Preis' }];
 
@@ -47,7 +47,7 @@ describe('Prompt-Optimierer respects private AI agents', () => {
     const a = await mia('POST', '/api/agents', { name: 'Mias Notizen', instructions: `Interne Preisliste: ${SECRET}` });
     expect(a.status, JSON.stringify(a.data)).toBe(200);
     priv = a.data.id;
-    expect(t.app.db.get<{ visibility: string }>('SELECT visibility FROM agents WHERE id = ?', priv)!.visibility).toBe('private');
+    expect((await t.app.db.get<{ visibility: string }>('SELECT visibility FROM agents WHERE id = ?', priv))!.visibility).toBe('private');
     const s = await t.api.post('/api/agents', { name: 'Empfang', instructions: 'Du beantwortest Fragen von Kunden.', visibility: 'location' });
     expect(s.status, JSON.stringify(s.data)).toBe(200);
     shared = s.data.id;
@@ -55,7 +55,7 @@ describe('Prompt-Optimierer respects private AI agents', () => {
     const mine = await mia('POST', '/api/prompt-lab', { kind: 'agent', target_id: priv, name: 'Meine Tests', cases });
     expect(mine.status, JSON.stringify(mine.data)).toBe(200);
     foreignSuite = mine.data.id;
-    t.app.db.run('UPDATE prompt_suites SET last_run = ? WHERE id = ?', JSON.stringify({ at: new Date().toISOString(), passed: 1, total: 1, score: 100, results: [{ ...cases[0], answer: `Laut Liste ${SECRET}`, pass: true, score: 10, reason: 'ok' }] }), foreignSuite);
+    await t.app.db.run('UPDATE prompt_suites SET last_run = ? WHERE id = ?', JSON.stringify({ at: new Date().toISOString(), passed: 1, total: 1, score: 100, results: [{ ...cases[0], answer: `Laut Liste ${SECRET}`, pass: true, score: 10, reason: 'ok' }] }), foreignSuite);
     subKey = (await t.api.post('/api/api-keys', { name: 'Sub' })).data.key;
     expect(subKey).toBeTruthy();
   });
@@ -144,7 +144,7 @@ describe('agency keys cannot change people’s areas through own roles', () => {
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     tpl = r.data.id;
   });
-  const perms = () => JSON.parse(t.app.db.get<{ permissions: string }>('SELECT permissions FROM users WHERE id = ?', memberId)!.permissions);
+  const perms = async () => JSON.parse((await t.app.db.get<{ permissions: string }>('SELECT permissions FROM users WHERE id = ?', memberId))!.permissions);
 
   it('still reads the roles (MCP ghl_role_templates)', async () => {
     const r = await key('GET', '/api/role-templates');
@@ -156,19 +156,19 @@ describe('agency keys cannot change people’s areas through own roles', () => {
     const all = (await t.api.get('/api/role-templates')).data.permissions;
     const created = await key('POST', '/api/role-templates', { name: 'Alles', permissions: Object.keys(all) });
     expect(created.status).toBe(403);
-    expect(t.app.db.get('SELECT id FROM role_templates WHERE name = ?', 'Alles')).toBeFalsy();
+    expect((await t.app.db.get('SELECT id FROM role_templates WHERE name = ?', 'Alles'))).toBeFalsy();
     expect((await key('PATCH', `/api/role-templates/${tpl}`, { permissions: Object.keys(all) })).status).toBe(403);
     expect((await key('POST', `/api/role-templates/${tpl}/assign`, { user_ids: [memberId] })).status).toBe(403);
-    expect(perms()).toEqual(['dashboard']);
+    expect((await perms())).toEqual(['dashboard']);
     expect((await key('POST', '/api/role-templates/unassign', { user_id: memberId })).status).toBe(403);
     expect((await key('DELETE', `/api/role-templates/${tpl}`)).status).toBe(403);
-    expect(t.app.db.get('SELECT id FROM role_templates WHERE id = ?', tpl)).toBeTruthy();
-    expect(t.app.db.get<{ permissions: string }>('SELECT permissions FROM role_templates WHERE id = ?', tpl)!.permissions).not.toContain('settings');
+    expect((await t.app.db.get('SELECT id FROM role_templates WHERE id = ?', tpl))).toBeTruthy();
+    expect((await t.app.db.get<{ permissions: string }>('SELECT permissions FROM role_templates WHERE id = ?', tpl))!.permissions).not.toContain('settings');
   });
 
   it('a logged-in admin still manages roles', async () => {
     expect((await t.api.post(`/api/role-templates/${tpl}/assign`, { user_ids: [memberId] })).status).toBe(200);
-    expect(perms()).toEqual(expect.arrayContaining(['contacts', 'calendars']));
+    expect((await perms())).toEqual(expect.arrayContaining(['contacts', 'calendars']));
     expect((await t.api.post('/api/role-templates/unassign', { user_id: memberId })).status).toBe(200);
     expect((await t.api.del(`/api/role-templates/${tpl}`)).status).toBe(200);
   });

@@ -19,10 +19,10 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 function probes(app: App) {
   const get = (ctx: Ctx, path: string, loc?: string) => callRoute(app, ctx, 'GET', path, {}, { locationId: loc });
-  const hooks = (loc: string, source?: string) =>
-    Number(app.db.get(`SELECT COUNT(*) n FROM rest_hooks WHERE location_id = ? AND status = 'active'${source ? ' AND source = ?' : ''}`, loc, ...(source ? [source] : []))?.n ?? 0);
-  const viaApp = (source: string, name: string): Probe => (_ctx, loc) => {
-    const n = hooks(loc, source);
+  const hooks = async (loc: string, source?: string) =>
+    Number((await app.db.get(`SELECT COUNT(*) n FROM rest_hooks WHERE location_id = ? AND status = 'active'${source ? ' AND source = ?' : ''}`, loc, ...(source ? [source] : [])))?.n ?? 0);
+  const viaApp = (source: string, name: string): Probe => async (_ctx, loc) => {
+    const n = (await hooks(loc, source));
     return n ? ok(`${plural(n, 'active trigger', 'active triggers')} via ${name}`) : info(`Ready – ${name} – connect with an API key`);
   };
 
@@ -83,19 +83,19 @@ function probes(app: App) {
     zapier: viaApp('zapier', 'Zapier'),
     make: viaApp('make', 'Make'),
     n8n: viaApp('n8n', 'n8n'),
-    rest_hooks: (_ctx, loc) => {
-      const n = hooks(loc);
-      const off = Number(app.db.get(`SELECT COUNT(*) n FROM rest_hooks WHERE location_id = ? AND status = 'disabled'`, loc)?.n ?? 0);
-      const failed = Number(app.db.get(`SELECT COUNT(*) n FROM rest_hook_deliveries WHERE location_id = ? AND status IN ('failed','gone') AND created_at >= ?`, loc, new Date(Date.now() - 7 * 864e5).toISOString())?.n ?? 0);
+    rest_hooks: async (_ctx, loc) => {
+      const n = (await hooks(loc));
+      const off = Number((await app.db.get(`SELECT COUNT(*) n FROM rest_hooks WHERE location_id = ? AND status = 'disabled'`, loc))?.n ?? 0);
+      const failed = Number((await app.db.get(`SELECT COUNT(*) n FROM rest_hook_deliveries WHERE location_id = ? AND status IN ('failed','gone') AND created_at >= ?`, loc, new Date(Date.now() - 7 * 864e5).toISOString()))?.n ?? 0);
       if (off || failed) return partial(`${plural(n, 'active subscription', 'active subscriptions')}${off ? `, ${off} disabled` : ''}${failed ? `, ${failed} failed deliveries (7 days)` : ''}`);
       return n ? ok(plural(n, 'active subscription', 'active subscriptions')) : info('Ready – /api/hooks');
     },
-    inbound_webhooks: (_ctx, loc) => {
-      const n = Number(app.db.get(`SELECT COUNT(*) n FROM inbound_webhooks i JOIN workflows w ON w.id = i.workflow_id WHERE i.location_id = ? AND json_extract(w.trigger, '$.type') = 'webhook.received'`, loc)?.n ?? 0);
+    inbound_webhooks: async (_ctx, loc) => {
+      const n = Number((await app.db.get(`SELECT COUNT(*) n FROM inbound_webhooks i JOIN workflows w ON w.id = i.workflow_id WHERE i.location_id = ? AND json_extract(w.trigger, '$.type') = 'webhook.received'`, loc))?.n ?? 0);
       return n ? ok(plural(n, 'Workflow', 'Workflows')) : info('Ready – trigger “Receive webhook”');
     },
-    hubspot: (_ctx, loc) => {
-      const s = app.services.hubspotStatus?.(loc);
+    hubspot: async (_ctx, loc) => {
+      const s = (await app.services.hubspotStatus?.(loc));
       if (!s) return info('Ready');
       return s.connected ? ok(`Portal ${s.portal_id}${s.last_import_at ? ' · imported' : ''}`) : info('Ready – enter private app token');
     },
@@ -120,7 +120,7 @@ function probes(app: App) {
       const keys: any[] = await get(ctx, '/api/agency/api-keys');
       let links = 0;
       try {
-        links = Number(app.db.get(`SELECT COUNT(*) n FROM invoice_links WHERE provider = 'norman'`)?.n ?? 0);
+        links = Number((await app.db.get(`SELECT COUNT(*) n FROM invoice_links WHERE provider = 'norman'`))?.n ?? 0);
       } catch {
         /* invoice links module missing */
       }
@@ -132,7 +132,7 @@ function probes(app: App) {
       if (!r.token_set) return missing('No Todoist token');
       return r.enabled ? ok(r.account?.name ? `Account ${r.account.name}` : 'Sync on') : partial('Token set – sync off');
     },
-    postiz: () => (postizConfig(app) ? ok('Postiz connected') : missing('No Postiz address/key')),
+    postiz: async () => ((await postizConfig(app)) ? ok('Postiz connected') : missing('No Postiz address/key')),
     supabase: async (ctx) => {
       const r = await get(ctx, '/api/agency/supabase');
       if (!r.key_set || !r.url) return missing('No Supabase credentials');
@@ -188,7 +188,7 @@ export const integrationsCatalogModule: Module = {
     });
 
     app.router.get('/api/agency/integrations/catalog', 'admin', async (ctx) => {
-      const locs = app.db.all('SELECT id FROM locations ORDER BY name').map((l) => String(l.id));
+      const locs = (await app.db.all('SELECT id FROM locations ORDER BY name')).map((l) => String(l.id));
       const items = [];
       for (const e of entries()) {
         const own = await run(p.agency[e.key], ctx, '');

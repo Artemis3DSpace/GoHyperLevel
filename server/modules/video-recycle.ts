@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, createReadStream } from 'node:fs';
 import { extname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
@@ -101,14 +102,14 @@ export const videoRecycleModule: Module = {
       if (!s) throw new HttpError(404, 'Video-Studio ist nicht installiert');
       return s;
     };
-    const cfgOrFail = (): os.OsConfig => {
-      const c = vs().config();
+    const cfgOrFail = async (): Promise<os.OsConfig> => {
+      const c = (await vs().config());
       if (!c) throw new HttpError(409, 'Video-Studio ist noch nicht verbunden (Agentur → Integrationen → Einrichtung)');
       return c;
     };
-    const tableExists = (t: string) => !!db.get(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, t);
+    const tableExists = async (t: string) => !!(await db.get(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, t));
     const sig = (purpose: string, ref: string) => createHmac('sha256', app.config.secret).update(`${purpose}:${ref}`).digest('base64url').slice(0, 24);
-    const clipsOf = (jobId: string) => db.all(`SELECT * FROM video_clips WHERE job_id = ? AND status = 'ready' ORDER BY COALESCE(score, -1) DESC, os_index`, jobId);
+    const clipsOf = async (jobId: string) => (await db.all(`SELECT * FROM video_clips WHERE job_id = ? AND status = 'ready' ORDER BY COALESCE(score, -1) DESC, os_index`, jobId));
 
     // --- clip thumbnails (captured in the browser) and permanent public copies ------------------
     const thumbFile = (clipId: string) => join(thumbDir, `${clipId}.jpg`);
@@ -123,7 +124,7 @@ export const videoRecycleModule: Module = {
         mkdirSync(publicDir, { recursive: true });
         const path = os.mediaPath(clip.video_path);
         if (!path) throw new HttpError(404, 'Clip-Pfad ungültig');
-        const r = await os.osFetch(vs().fetch(), cfgOrFail(), 'GET', path.split('/').map(encodeURIComponent).join('/'), { stream: true, timeoutMs: 30_000 });
+        const r = await os.osFetch(vs().fetch(), await cfgOrFail(), 'GET', path.split('/').map(encodeURIComponent).join('/'), { stream: true, timeoutMs: 30_000 });
         if (!r.ok || !r.body) {
           await r.body?.cancel().catch(() => {});
           throw new HttpError(r.status === 404 ? 404 : 502, r.status === 404 ? 'Der Clip ist in OpenShorts nicht mehr vorhanden' : `OpenShorts liefert den Clip nicht (${r.status})`);
@@ -149,12 +150,12 @@ export const videoRecycleModule: Module = {
 
     // --- transcript ---------------------------------------------------------------------------
     const transcriptOf = async (job: any): Promise<string> => {
-      const cached = db.get('SELECT text FROM video_transcripts WHERE job_id = ?', job.id);
+      const cached = (await db.get('SELECT text FROM video_transcripts WHERE job_id = ?', job.id));
       if (cached) return cached.text;
       let text = '';
-      const clips = db.all(`SELECT * FROM video_clips WHERE job_id = ? AND status = 'ready' ORDER BY os_index`, job.id);
+      const clips = (await db.all(`SELECT * FROM video_clips WHERE job_id = ? AND status = 'ready' ORDER BY os_index`, job.id));
       if (job.kind === 'clips' && job.os_job_id && clips.length) {
-        const cfg = cfgOrFail();
+        const cfg = await cfgOrFail();
         try {
           const edl: any = await os.osJson(vs().fetch(), cfg, 'GET', `/api/clip/${encodeURIComponent(job.os_job_id)}/${clips[0].os_index}/edl`, { timeoutMs: 60_000 });
           text = rc.transcriptFromWords(Array.isArray(edl?.words) ? edl.words : []);
@@ -173,7 +174,7 @@ export const videoRecycleModule: Module = {
           text = parts.join('\n');
         }
       }
-      if (text) db.run('INSERT OR REPLACE INTO video_transcripts (job_id, text, created_at) VALUES (?, ?, ?)', job.id, text, now());
+      if (text) await db.run('INSERT INTO video_transcripts (job_id, text, created_at) VALUES (?, ?, ?) ON CONFLICT (job_id) DO UPDATE SET text = EXCLUDED.text, created_at = EXCLUDED.created_at', job.id, text, now());
       return text;
     };
 
@@ -183,37 +184,37 @@ export const videoRecycleModule: Module = {
       const k = row.kind as rc.RecycleKind;
       return { ...row, label: rc.RECYCLE_KINDS[k]?.label ?? k, text: row.status === 'ready' || row.status === 'applied' ? rc.asText(k, row.content ?? {}) : '' };
     };
-    const itemsOf = (jobId: string) =>
-      db
-        .all('SELECT * FROM video_recycle WHERE job_id = ?', jobId)
+    const itemsOf = async (jobId: string) =>
+      (await db
+        .all('SELECT * FROM video_recycle WHERE job_id = ?', jobId))
         .map(itemOut)
         .sort((a, b) => rc.KIND_KEYS.indexOf(a.kind) - rc.KIND_KEYS.indexOf(b.kind));
-    const getItem = (itemId: string, loc: string) => db.get('SELECT * FROM video_recycle WHERE id = ? AND location_id = ?', itemId, loc);
+    const getItem = async (itemId: string, loc: string) => (await db.get('SELECT * FROM video_recycle WHERE id = ? AND location_id = ?', itemId, loc));
 
     /** Which pieces make sense in this sub-account (modules installed, something to attach to). */
-    const availableKinds = (loc: string) =>
-      rc.KIND_KEYS.map((k) => {
+    const availableKinds = async (loc: string) =>
+      (await asyncMap(rc.KIND_KEYS, async (k) => {
         const need = rc.RECYCLE_KINDS[k].needs;
         let reason = '';
-        if (need === 'blog' && !tableExists('blog_posts')) reason = 'Blog-Modul fehlt';
-        if (need === 'campaigns' && !tableExists('campaigns')) reason = 'Campaigns are missing';
+        if (need === 'blog' && !(await tableExists('blog_posts'))) reason = 'Blog-Modul fehlt';
+        if (need === 'campaigns' && !(await tableExists('campaigns'))) reason = 'Campaigns are missing';
         if (need === 'social' && !app.services.socialPost) reason = 'Social Planner fehlt';
-        if (need === 'community' && (!tableExists('community_groups') || !db.get(`SELECT id FROM community_groups WHERE location_id = ? AND status = 'active'`, loc))) reason = 'No community group';
-        if (need === 'courses' && (!tableExists('course_lessons') || !db.get('SELECT id FROM course_lessons WHERE location_id = ?', loc))) reason = 'No course lessons';
+        if (need === 'community' && (!(await tableExists('community_groups')) || !(await db.get(`SELECT id FROM community_groups WHERE location_id = ? AND status = 'active'`, loc)))) reason = 'No community group';
+        if (need === 'courses' && (!(await tableExists('course_lessons')) || !(await db.get('SELECT id FROM course_lessons WHERE location_id = ?', loc)))) reason = 'No course lessons';
         return { key: k, label: rc.RECYCLE_KINDS[k].label, icon: rc.RECYCLE_KINDS[k].icon, draft: rc.RECYCLE_KINDS[k].draft, available: !reason, reason };
-      });
+      }));
 
-    const aiProblem = (loc: string): string | null => {
+    const aiProblem = async (loc: string): Promise<string | null> => {
       if (!app.services.aiRun) return 'Der KI-Assistent ist nicht installiert.';
-      return app.services.aiReady?.(loc) ?? null;
+      return (await app.services.aiReady?.(loc)) ?? null;
     };
 
     /** Writes every item of the job that waits ("generating"), one after the other. */
     const generate = async (jobId: string) => {
-      const job = vs().getJob(jobId);
+      const job = (await vs().getJob(jobId));
       if (!job) return;
-      const loc = app.location(job.location_id)!;
-      const clips = clipsOf(job.id);
+      const loc = (await app.location(job.location_id))!;
+      const clips = (await clipsOf(job.id));
       let transcript = '';
       try {
         transcript = await transcriptOf(job);
@@ -221,7 +222,7 @@ export const videoRecycleModule: Module = {
         /* the clip infos still carry the gist */
       }
       for (let guard = 0; guard < 20; guard++) {
-        const row = db.get(`SELECT * FROM video_recycle WHERE job_id = ? AND status = 'generating' ORDER BY created_at LIMIT 1`, jobId);
+        const row = (await db.get(`SELECT * FROM video_recycle WHERE job_id = ? AND status = 'generating' ORDER BY created_at LIMIT 1`, jobId));
         if (!row) break;
         const kind = row.kind as rc.RecycleKind;
         const context: rc.RecycleContext = {
@@ -237,20 +238,20 @@ export const videoRecycleModule: Module = {
           const r = await app.services.aiRun({ locationId: job.location_id, purpose: 'video_recycle', system: rc.systemBlocks(context, transcript), user: p.user, schema: p.schema, maxTokens: p.maxTokens, timeoutMs: 180_000, userId: row.user_id ?? null });
           const content = rc.cleanContent(kind, rc.parseJsonAnswer(r.text));
           rc.assertUsable(kind, content);
-          db.run(`UPDATE video_recycle SET status = 'ready', content = ?, error = NULL, edited = 0, updated_at = ? WHERE id = ?`, JSON.stringify(content), now(), row.id);
+          await db.run(`UPDATE video_recycle SET status = 'ready', content = ?, error = NULL, edited = 0, updated_at = ? WHERE id = ?`, JSON.stringify(content), now(), row.id);
         } catch (e) {
           const msg = (e as Error).message.slice(0, 300);
-          db.run(`UPDATE video_recycle SET status = 'failed', error = ?, updated_at = ? WHERE id = ?`, msg, now(), row.id);
+          await db.run(`UPDATE video_recycle SET status = 'failed', error = ?, updated_at = ? WHERE id = ?`, msg, now(), row.id);
           // AI off, no key, monthly limit: the rest would fail the same way.
-          if ((e as HttpError).status === 409) db.run(`UPDATE video_recycle SET status = 'failed', error = ?, updated_at = ? WHERE job_id = ? AND status = 'generating'`, msg, now(), jobId);
+          if ((e as HttpError).status === 409) await db.run(`UPDATE video_recycle SET status = 'failed', error = ?, updated_at = ? WHERE job_id = ? AND status = 'generating'`, msg, now(), jobId);
         }
       }
     };
 
     /** One generation loop per job – the UI, workflows and the autopilot share it (no double AI calls). */
     const loops = new Map<string, Promise<void>>();
-    const runGenerate = (jobId: string, again = true): Promise<void> => {
-      const cur = loops.get(jobId);
+    const runGenerate = async (jobId: string, again = true): Promise<void> => {
+      const cur = (await loops.get(jobId));
       if (cur) return cur;
       const p = (async () => {
         try {
@@ -259,28 +260,28 @@ export const videoRecycleModule: Module = {
           loops.delete(jobId);
         }
         // Pieces added while the loop was finishing.
-        if (again && db.get(`SELECT id FROM video_recycle WHERE job_id = ? AND status = 'generating' LIMIT 1`, jobId)) await runGenerate(jobId, false);
+        if (again && (await db.get(`SELECT id FROM video_recycle WHERE job_id = ? AND status = 'generating' LIMIT 1`, jobId))) await runGenerate(jobId, false);
       })();
       loops.set(jobId, p);
       return p;
     };
 
     /** Marks the pieces as "generating" and writes them in the background. */
-    const startRecycle = (jobId: string, kinds: rc.RecycleKind[], opts: { language?: string; userId?: string | null; origin?: string }) => {
-      const job = vs().getJob(jobId);
+    const startRecycle = async (jobId: string, kinds: rc.RecycleKind[], opts: { language?: string; userId?: string | null; origin?: string }) => {
+      const job = (await vs().getJob(jobId));
       if (!job) throw notFound('Job nicht gefunden');
       if (job.status !== 'completed') throw bad('Recycling geht, sobald der Job fertig ist');
-      const problem = aiProblem(job.location_id);
+      const problem = (await aiProblem(job.location_id));
       if (problem) throw new HttpError(409, `${problem} Recycling braucht den KI-Assistenten (Einstellungen → KI-Assistent).`);
-      const avail = new Set(availableKinds(job.location_id).filter((k) => k.available).map((k) => k.key));
+      const avail = new Set((await availableKinds(job.location_id)).filter((k) => k.available).map((k) => k.key));
       const list = [...new Set(kinds)].filter((k) => avail.has(k));
       if (!list.length) throw bad('Keine passenden Inhalte gewählt');
       const language = opts.language && rc.LANGUAGES[opts.language] ? opts.language : 'auto';
       for (const kind of list) {
-        const cur = db.get('SELECT id, status FROM video_recycle WHERE job_id = ? AND kind = ?', jobId, kind);
+        const cur = (await db.get('SELECT id, status FROM video_recycle WHERE job_id = ? AND kind = ?', jobId, kind));
         if (cur?.status === 'generating') continue;
-        if (cur) db.run(`UPDATE video_recycle SET status = 'generating', error = NULL, language = ?, origin = ?, user_id = ?, updated_at = ? WHERE id = ?`, language, opts.origin ?? 'manuell', opts.userId ?? null, now(), cur.id);
-        else db.insert('video_recycle', { id: id(), job_id: jobId, location_id: job.location_id, kind, status: 'generating', language, origin: opts.origin ?? 'manuell', user_id: opts.userId ?? null, created_at: now(), updated_at: now() });
+        if (cur) await db.run(`UPDATE video_recycle SET status = 'generating', error = NULL, language = ?, origin = ?, user_id = ?, updated_at = ? WHERE id = ?`, language, opts.origin ?? 'manuell', opts.userId ?? null, now(), cur.id);
+        else await db.insert('video_recycle', { id: id(), job_id: jobId, location_id: job.location_id, kind, status: 'generating', language, origin: opts.origin ?? 'manuell', user_id: opts.userId ?? null, created_at: now(), updated_at: now() });
       }
       vs().bg(`recycle:${jobId}`, () => runGenerate(jobId));
       return itemsOf(jobId);
@@ -289,10 +290,10 @@ export const videoRecycleModule: Module = {
     // --- übernehmen ---------------------------------------------------------------------------------
     /** An admin-like context for background work (autopilot, workflows): the user who set it up, else the first admin. */
     const background = new WeakSet<Ctx>();
-    const systemCtx = (loc: string, userId?: string | null): Ctx => {
-      const own = userId ? db.get('SELECT * FROM users WHERE id = ?', userId) : null;
+    const systemCtx = async (loc: string, userId?: string | null): Promise<Ctx> => {
+      const own = userId ? (await db.get('SELECT * FROM users WHERE id = ?', userId)) : null;
       const allowed = own && (own.role === 'admin' || JSON.parse(own.locations || '[]').includes(loc));
-      const u = (allowed ? own : null) || db.get(`SELECT * FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`);
+      const u = (allowed ? own : null) || (await db.get(`SELECT * FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`));
       const ctx: Ctx = {
         req: { headers: {} } as any,
         res: undefined as any,
@@ -339,10 +340,10 @@ export const videoRecycleModule: Module = {
       const kind = item.kind as rc.RecycleKind;
       const c = rc.cleanContent(kind, typeof item.content === 'string' ? JSON.parse(item.content) : item.content);
       rc.assertUsable(kind, c);
-      const job = vs().getJob(item.job_id);
+      const job = (await vs().getJob(item.job_id));
       if (!job) throw notFound('Job nicht gefunden');
       const loc = job.location_id;
-      const best = clipsOf(job.id)[0];
+      const best = (await clipsOf(job.id))[0];
       const ytUrl = job.source_type === 'url' && rc.youtubeId(job.source_url) ? job.source_url : null;
       switch (kind) {
         case 'blog': {
@@ -370,14 +371,14 @@ export const videoRecycleModule: Module = {
               status: 'draft',
               ...(cover ? { cover_image: cover } : {}),
               // Autopilot drafts are signed by the business, not by "Autopilot".
-              ...(background.has(ctx) ? { author: app.location(loc)?.name ?? '' } : {}),
+              ...(background.has(ctx) ? { author: (await app.location(loc))?.name ?? '' } : {}),
             },
             { locationId: loc },
           );
           return { ref: post.id, url: `funnels/${fid}?tab=blog`, label: 'Blog draft' };
         }
         case 'newsletter': {
-          const clips = clipsOf(job.id).slice(0, 3);
+          const clips = (await clipsOf(job.id)).slice(0, 3);
           const linked = [];
           for (const x of clips) {
             const url = await publicClip(x).catch(() => null); // expired in OpenShorts: leave it out
@@ -402,23 +403,23 @@ export const videoRecycleModule: Module = {
           if (kind === 'x_thread') Object.assign(input, { content: c.tweets[0], thread: c.tweets.slice(1) });
           else if (kind === 'instagram') {
             if (!best) throw bad('Instagram braucht ein Video – der Job hat keinen Clip');
-            if (!vs().isPublicBase()) throw bad('HyperLevel muss öffentlich per https erreichbar sein, damit Postiz den Clip abholen kann');
+            if (!(await vs().isPublicBase())) throw bad('HyperLevel muss öffentlich per https erreichbar sein, damit Postiz den Clip abholen kann');
             Object.assign(input, { content: rc.asText(kind, c), mediaUrls: [vs().mediaUrl(best.id)], video: true, title: best.title });
           } else input.content = c.text;
           const post = await app.services.socialPost(loc, input);
           return { ref: post?.id ?? null, url: 'social', label: type === 'schedule' ? 'Im Social Planner geplant' : 'Design in Social Planner' };
         }
         case 'youtube': {
-          if (!tableExists('video_tasks')) throw new HttpError(409, 'Das YouTube-Studio ist nicht installiert');
+          if (!(await tableExists('video_tasks'))) throw new HttpError(409, 'Das YouTube-Studio ist nicht installiert');
           const taskId = id();
-          db.insert('video_tasks', { id: taskId, location_id: loc, kind: 'youtube', title: job.title.slice(0, 200), status: 'ready', input: { from: 'recycling', job_id: job.id }, result: { titles: c.titles, recommended: c.titles.slice(0, 1), thumbnail_texts: [], description: rc.youtubeDescription(c), description_title: c.titles[0] ?? '', history: [] }, user_id: ctx.user?.id ?? null, created_at: now(), updated_at: now() });
+          await db.insert('video_tasks', { id: taskId, location_id: loc, kind: 'youtube', title: job.title.slice(0, 200), status: 'ready', input: { from: 'recycling', job_id: job.id }, result: { titles: c.titles, recommended: c.titles.slice(0, 1), thumbnail_texts: [], description: rc.youtubeDescription(c), description_title: c.titles[0] ?? '', history: [] }, user_id: ctx.user?.id ?? null, created_at: now(), updated_at: now() });
           return { ref: taskId, url: 'video-studio/youtube', label: 'Im YouTube-Studio' };
         }
         case 'shownotes': {
           if (!app.services.saveDocs) throw new HttpError(409, 'Das Dokumente-Modul ist nicht installiert');
-          if (!app.baseUrl().startsWith('https://')) throw bad('Dokumente brauchen eine https-Adresse von HyperLevel – Text bitte kopieren');
+          if (!(await app.baseUrl()).startsWith('https://')) throw bad('Dokumente brauchen eine https-Adresse von HyperLevel – Text bitte kopieren');
           const url = `${app.baseUrl()}/app/video-studio/${job.id}?tab=recycling&item=${item.id}`;
-          app.services.saveDocs([{ url, title: `Shownotes: ${c.title || job.title}`.slice(0, 300), kind: 'doc', source: 'Video-Recycling', summary: rc.asText(kind, c).slice(0, 2000), location_id: loc }], { force: true });
+          await app.services.saveDocs([{ url, title: `Shownotes: ${c.title || job.title}`.slice(0, 300), kind: 'doc', source: 'Video-Recycling', summary: rc.asText(kind, c).slice(0, 2000), location_id: loc }], { force: true });
           return { ref: null, url: 'project', label: 'As a document within the project' };
         }
         case 'community': {
@@ -445,15 +446,15 @@ export const videoRecycleModule: Module = {
         }
       }
     };
-    const markApplied = (item: any, r: { ref: string | null; url: string | null; label: string }) =>
-      db.run(`UPDATE video_recycle SET status = 'applied', applied_ref = ?, applied_url = ?, applied_label = ?, applied_at = ?, updated_at = ? WHERE id = ?`, r.ref, r.url, r.label, now(), now(), item.id);
+    const markApplied = async (item: any, r: { ref: string | null; url: string | null; label: string }) =>
+      (await db.run(`UPDATE video_recycle SET status = 'applied', applied_ref = ?, applied_url = ?, applied_label = ?, applied_at = ?, updated_at = ? WHERE id = ?`, r.ref, r.url, r.label, now(), now(), item.id));
 
     // --- autopilot --------------------------------------------------------------------------------
-    const apOf = (loc: string) => {
-      const row = parseJson(db.get('SELECT * FROM video_autopilot WHERE location_id = ?', loc), ['settings', 'state']);
+    const apOf = async (loc: string) => {
+      const row = parseJson((await db.get('SELECT * FROM video_autopilot WHERE location_id = ?', loc)), ['settings', 'state']);
       return { settings: { ...AUTOPILOT_DEFAULT, ...(row?.settings ?? {}) } as Autopilot, state: (row?.state ?? {}) as Record<string, any>, user_id: row?.user_id as string | null };
     };
-    const saveState = (loc: string, state: Record<string, any>) => db.run('UPDATE video_autopilot SET state = ?, updated_at = ? WHERE location_id = ?', JSON.stringify(state), now(), loc);
+    const saveState = async (loc: string, state: Record<string, any>) => (await db.run('UPDATE video_autopilot SET state = ?, updated_at = ? WHERE location_id = ?', JSON.stringify(state), now(), loc));
     const log = (state: Record<string, any>, text: string) => {
       state.log = [{ at: now(), text: text.slice(0, 300) }, ...(state.log ?? [])].slice(0, 30);
     };
@@ -504,14 +505,14 @@ export const videoRecycleModule: Module = {
 
     /** Looks for new videos in the sub-account's feeds; the first look only remembers what is there. */
     const checkFeeds = async (loc: string) => {
-      const ap = apOf(loc);
+      const ap = (await apOf(loc));
       const s = ap.settings;
       const state = ap.state;
       state.feeds = state.feeds ?? {};
       state.last_run = now();
       if (!s.enabled || !s.feeds.length) return (saveState(loc, state), state);
       const today = new Date(Date.now() - 24 * 3600_000).toISOString();
-      let budget = s.max_per_day - Number(db.get(`SELECT COUNT(*) n FROM video_job_plans WHERE location_id = ? AND autopilot = 1 AND created_at > ?`, loc, today)?.n ?? 0);
+      let budget = s.max_per_day - Number((await db.get(`SELECT COUNT(*) n FROM video_job_plans WHERE location_id = ? AND autopilot = 1 AND created_at > ?`, loc, today))?.n ?? 0);
       for (const feed of s.feeds) {
         const st = (state.feeds[feed.id] = { seen: [], ...(state.feeds[feed.id] ?? {}) });
         st.last_checked = now();
@@ -541,7 +542,7 @@ export const videoRecycleModule: Module = {
             }
             try {
               const job = await vs().createJob(loc, { url: e.url, title: e.title, options: s.options, origin: 'Autopilot', user_id: ap.user_id });
-              db.insert('video_job_plans', { job_id: job.id, location_id: loc, kinds: s.recycle, autopilot: 1, feed_id: feed.id, item_id: e.id, created_at: now() });
+              await db.insert('video_job_plans', { job_id: job.id, location_id: loc, kinds: s.recycle, autopilot: 1, feed_id: feed.id, item_id: e.id, created_at: now() });
               st.seen = [e.id, ...st.seen].slice(0, 200);
               st.last_item = e.title;
               budget--;
@@ -557,23 +558,23 @@ export const videoRecycleModule: Module = {
           st.last_error = (e as Error).message.slice(0, 200);
         }
       }
-      saveState(loc, state);
+      await saveState(loc, state);
       return state;
     };
 
     /** After an autopilot job: best clips into the planner, recycling as drafts, tell the team. */
     const autopilotAfter = async (job: any) => {
       const loc = job.location_id;
-      const ap = apOf(loc);
+      const ap = (await apOf(loc));
       const s = ap.settings;
       const state = ap.state;
-      const ctx = systemCtx(loc, ap.user_id);
-      const tz = app.location(loc)?.timezone || 'Europe/Berlin';
+      const ctx = (await systemCtx(loc, ap.user_id));
+      const tz = (await app.location(loc))?.timezone || 'Europe/Berlin';
       const notes: string[] = [];
       const channels = await socialChannels(ctx);
       const chosen = channels.filter((c) => s.integration_ids.includes(c.id) && !c.disabled);
       const videoChannels = chosen.filter((c) => c.video);
-      const clips = clipsOf(job.id).slice(0, s.top_n);
+      const clips = (await clipsOf(job.id)).slice(0, s.top_n);
       const type = s.mode === 'auto' ? 'schedule' : 'draft';
       const socialKinds = s.recycle.filter((k) => rc.SOCIAL_KINDS.includes(k));
       const after = new Date(Math.max(Date.now() + 3600_000, state.last_slot ? Date.parse(state.last_slot) : 0));
@@ -602,16 +603,16 @@ export const videoRecycleModule: Module = {
       let drafts = 0;
       const kinds = s.recycle;
       if (kinds.length) {
-        const problem = aiProblem(loc);
+        const problem = (await aiProblem(loc));
         if (problem) notes.push(`Recycling skipped: ${problem}`);
         else {
           try {
-            startRecycle(job.id, kinds, { userId: ap.user_id, origin: 'Autopilot' });
+            await startRecycle(job.id, kinds, { userId: ap.user_id, origin: 'Autopilot' });
           } catch (e) {
             notes.push(`Recycling: ${(e as Error).message}`);
           }
           await runGenerate(job.id);
-          for (const item of db.all(`SELECT * FROM video_recycle WHERE job_id = ? AND status = 'ready'`, job.id)) {
+          for (const item of (await db.all(`SELECT * FROM video_recycle WHERE job_id = ? AND status = 'ready'`, job.id))) {
             recycled++;
             const kind = item.kind as rc.RecycleKind;
             let target: Target | null = null;
@@ -627,7 +628,7 @@ export const videoRecycleModule: Module = {
             }
             if (!target) continue;
             try {
-              markApplied(item, await apply(ctx, item, target));
+              await markApplied(item, await apply(ctx, item, target));
               drafts++;
             } catch (e) {
               notes.push(`${rc.RECYCLE_KINDS[kind].label}: ${(e as Error).message}`);
@@ -637,47 +638,47 @@ export const videoRecycleModule: Module = {
       }
       const summary = `${planned} ${planned === 1 ? 'Clip' : 'Clips'} ${type === 'schedule' ? 'eingeplant' : 'as a draft in Social Planner'}, ${recycled} Recycled content (${drafts} taken over as a draft)`;
       log(state, `„${job.title}“: ${summary}${notes.length ? ` – ${notes.length} Hinweise` : ''}`);
-      saveState(loc, state);
-      db.run('UPDATE video_job_plans SET note = ? WHERE job_id = ?', [summary, ...notes].join('\n').slice(0, 2000), job.id);
+      await saveState(loc, state);
+      await db.run('UPDATE video_job_plans SET note = ? WHERE job_id = ?', [summary, ...notes].join('\n').slice(0, 2000), job.id);
       const title = type === 'schedule' ? 'Autopilot: neue Shorts eingeplant' : 'Autopilot: new Shorts awaiting approval';
       const body = `${job.title}: ${summary}.${notes.length ? `\n\nHinweise:\n- ${notes.join('\n- ')}` : ''}`;
-      if (s.notify_push) await Promise.resolve(app.services.pushNotify?.({ locationId: loc, kind: 'shorts', title, body: `${job.title}: ${summary}`, url: `/app/video-studio/${job.id}`, tag: `autopilot-${job.id}` })).catch(() => {});
+      if (s.notify_push) await Promise.resolve((await app.services.pushNotify?.({ locationId: loc, kind: 'shorts', title, body: `${job.title}: ${summary}`, url: `/app/video-studio/${job.id}`, tag: `autopilot-${job.id}` }))).catch(() => {});
       if (s.notify_email) await notifyTeam(app, loc, title, `${body}\n\n${app.baseUrl()}/app/video-studio/${job.id}`).catch(() => {});
     };
 
     app.services.videoStudioReady = [
       ...(app.services.videoStudioReady ?? []),
       async (job: any) => {
-        const plan = db.get('SELECT * FROM video_job_plans WHERE job_id = ? AND done = 0', job?.id ?? '');
+        const plan = (await db.get('SELECT * FROM video_job_plans WHERE job_id = ? AND done = 0', job?.id ?? ''));
         if (!plan) return;
-        db.run('UPDATE video_job_plans SET done = 1 WHERE job_id = ?', job.id);
-        if (plan.autopilot) return autopilotAfter(job);
+        await db.run('UPDATE video_job_plans SET done = 1 WHERE job_id = ?', job.id);
+        if (plan.autopilot) return (await autopilotAfter(job));
         const kinds = JSON.parse(plan.kinds || '[]').filter(rc.isKind);
         if (!kinds.length) return;
         try {
-          startRecycle(job.id, kinds, { origin: job.origin || 'Workflow', userId: job.user_id ?? null });
+          await startRecycle(job.id, kinds, { origin: job.origin || 'Workflow', userId: job.user_id ?? null });
           await runGenerate(job.id);
         } catch (e) {
-          db.run('UPDATE video_job_plans SET note = ? WHERE job_id = ?', (e as Error).message.slice(0, 500), job.id);
+          await db.run('UPDATE video_job_plans SET note = ? WHERE job_id = ?', (e as Error).message.slice(0, 500), job.id);
         }
       },
     ];
 
-    app.onTick(() => {
-      for (const row of db.all(`SELECT location_id, state FROM video_autopilot WHERE json_extract(settings, '$.enabled') = 1`)) {
+    app.onTick(async () => {
+      for (const row of (await db.all(`SELECT location_id, state FROM video_autopilot WHERE json_extract(settings, '$.enabled') = 1`))) {
         const last = Date.parse(JSON.parse(row.state || '{}').last_run ?? '') || 0;
-        if (Date.now() - last >= AUTOPILOT_EVERY_MS && vs().config()) vs().bg(`autopilot:${row.location_id}`, () => checkFeeds(row.location_id).then(() => undefined));
+        if (Date.now() - last >= AUTOPILOT_EVERY_MS && (await vs().config())) vs().bg(`autopilot:${row.location_id}`, () => checkFeeds(row.location_id).then(() => undefined));
       }
       // Generation cut off by a restart (no loop running for the job): mark as failed so it can be started again.
-      const stale = db.all(`SELECT id, job_id FROM video_recycle WHERE status = 'generating' AND updated_at < ?`, new Date(Date.now() - 15 * 60_000).toISOString());
-      for (const r of stale.filter((x) => !loops.has(x.job_id))) db.run(`UPDATE video_recycle SET status = 'failed', error = 'Abgebrochen – bitte neu erzeugen' WHERE id = ?`, r.id);
+      const stale = (await db.all(`SELECT id, job_id FROM video_recycle WHERE status = 'generating' AND updated_at < ?`, new Date(Date.now() - 15 * 60_000).toISOString()));
+      for (const r of stale.filter((x) => !loops.has(x.job_id))) await db.run(`UPDATE video_recycle SET status = 'failed', error = 'Abgebrochen – bitte neu erzeugen' WHERE id = ?`, r.id);
     });
 
     app.services.videoRecycle = { startRecycle, generate: runGenerate, apply, checkFeeds, autopilotAfter, transcriptOf, publicClip, systemCtx };
 
     // --- routes -----------------------------------------------------------------------------------
-    const jobOf = (ctx: Ctx) => {
-      const j = vs().getJob(ctx.params.id, ctx.locationId);
+    const jobOf = async (ctx: Ctx) => {
+      const j = (await vs().getJob(ctx.params.id, ctx.locationId));
       if (!j) throw notFound('Job nicht gefunden');
       return j;
     };
@@ -705,31 +706,31 @@ export const videoRecycleModule: Module = {
     };
 
     router.get('/api/video-studio/jobs/:id/recycle', 'location', async (ctx) => {
-      const j = jobOf(ctx);
-      return { kinds: availableKinds(ctx.locationId), ai: aiProblem(ctx.locationId), languages: rc.LANGUAGES, items: itemsOf(j.id), targets: ctx.query.get('targets') === '0' ? undefined : await targets(ctx), public_base: vs().isPublicBase(), youtube: !!(j.source_type === 'url' && rc.youtubeId(j.source_url)) };
+      const j = (await jobOf(ctx));
+      return { kinds: (await availableKinds(ctx.locationId)), ai: (await aiProblem(ctx.locationId)), languages: rc.LANGUAGES, items: (await itemsOf(j.id)), targets: ctx.query.get('targets') === '0' ? undefined : await targets(ctx), public_base: (await vs().isPublicBase()), youtube: !!(j.source_type === 'url' && rc.youtubeId(j.source_url)) };
     });
-    router.post('/api/video-studio/jobs/:id/recycle', 'location', (ctx) => {
-      const j = jobOf(ctx);
-      const kinds = Array.isArray(ctx.body.kinds) && ctx.body.kinds.length ? ctx.body.kinds.filter(rc.isKind) : availableKinds(ctx.locationId).filter((k) => k.available).map((k) => k.key);
-      return { items: startRecycle(j.id, kinds, { language: ctx.body.language, userId: ctx.user?.id ?? null, origin: ctx.via === 'mcp' ? 'MCP' : ctx.viaApiKey ? 'API' : 'manuell' }) };
+    router.post('/api/video-studio/jobs/:id/recycle', 'location', async (ctx) => {
+      const j = (await jobOf(ctx));
+      const kinds = Array.isArray(ctx.body.kinds) && ctx.body.kinds.length ? ctx.body.kinds.filter(rc.isKind) : (await availableKinds(ctx.locationId)).filter((k) => k.available).map((k) => k.key);
+      return { items: (await startRecycle(j.id, kinds, { language: ctx.body.language, userId: ctx.user?.id ?? null, origin: ctx.via === 'mcp' ? 'MCP' : ctx.viaApiKey ? 'API' : 'manuell' })) };
     });
     /** A link instead of a job: start shorts and recycle once they are done (workflows, MCP). */
     router.post('/api/video-studio/recycle', 'location', async (ctx) => {
-      const kinds = (Array.isArray(ctx.body.kinds) && ctx.body.kinds.length ? ctx.body.kinds.filter(rc.isKind) : availableKinds(ctx.locationId).filter((k) => k.available).map((k) => k.key)) as rc.RecycleKind[];
+      const kinds = (Array.isArray(ctx.body.kinds) && ctx.body.kinds.length ? ctx.body.kinds.filter(rc.isKind) : (await availableKinds(ctx.locationId)).filter((k) => k.available).map((k) => k.key)) as rc.RecycleKind[];
       const job = await vs().createJob(ctx.locationId, { url: ctx.body.url, title: ctx.body.title, options: ctx.body.options, contact_id: ctx.body.contact_id, user_id: ctx.user?.id ?? null, origin: ctx.via === 'mcp' ? 'MCP' : ctx.viaApiKey ? 'API' : 'manuell' });
-      db.insert('video_job_plans', { job_id: job.id, location_id: ctx.locationId, kinds, autopilot: 0, created_at: now() });
+      await db.insert('video_job_plans', { job_id: job.id, location_id: ctx.locationId, kinds, autopilot: 0, created_at: now() });
       return { job, kinds };
     });
-    router.patch('/api/video-studio/recycle/:id', 'location', (ctx) => {
-      const it = getItem(ctx.params.id, ctx.locationId);
+    router.patch('/api/video-studio/recycle/:id', 'location', async (ctx) => {
+      const it = (await getItem(ctx.params.id, ctx.locationId));
       if (!it) throw notFound('Inhalt nicht gefunden');
       if (it.status === 'generating') throw new HttpError(409, 'Wird gerade erzeugt');
       const content = rc.cleanContent(it.kind, { ...JSON.parse(it.content || '{}'), ...(ctx.body.content ?? {}) });
-      db.run(`UPDATE video_recycle SET content = ?, edited = 1, status = CASE WHEN status = 'failed' THEN 'ready' ELSE status END, error = NULL, updated_at = ? WHERE id = ?`, JSON.stringify(content), now(), it.id);
-      return itemOut(getItem(it.id, ctx.locationId));
+      await db.run(`UPDATE video_recycle SET content = ?, edited = 1, status = CASE WHEN status = 'failed' THEN 'ready' ELSE status END, error = NULL, updated_at = ? WHERE id = ?`, JSON.stringify(content), now(), it.id);
+      return itemOut((await getItem(it.id, ctx.locationId)));
     });
     router.post('/api/video-studio/recycle/:id/apply', 'location', async (ctx) => {
-      const it = getItem(ctx.params.id, ctx.locationId);
+      const it = (await getItem(ctx.params.id, ctx.locationId));
       if (!it) throw notFound('Inhalt nicht gefunden');
       if (!['ready', 'applied'].includes(it.status)) throw bad('Der Inhalt ist noch nicht fertig');
       const b = ctx.body ?? {};
@@ -744,16 +745,16 @@ export const videoRecycleModule: Module = {
         lesson_id: b.lesson_id ? String(b.lesson_id) : undefined,
       };
       const r = await apply(ctx, it, target);
-      markApplied(it, r);
-      return itemOut(getItem(it.id, ctx.locationId));
+      await markApplied(it, r);
+      return itemOut((await getItem(it.id, ctx.locationId)));
     });
-    router.delete('/api/video-studio/recycle/:id', 'location', (ctx) => {
-      if (!db.run('DELETE FROM video_recycle WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound('Inhalt nicht gefunden');
+    router.delete('/api/video-studio/recycle/:id', 'location', async (ctx) => {
+      if (!(await db.run('DELETE FROM video_recycle WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Inhalt nicht gefunden');
       return { ok: true };
     });
 
-    router.post('/api/video-studio/clips/:id/thumb', 'location', (ctx) => {
-      const c = db.get(`SELECT id FROM video_clips WHERE id = ? AND location_id = ? AND status = 'ready'`, ctx.params.id, ctx.locationId);
+    router.post('/api/video-studio/clips/:id/thumb', 'location', async (ctx) => {
+      const c = (await db.get(`SELECT id FROM video_clips WHERE id = ? AND location_id = ? AND status = 'ready'`, ctx.params.id, ctx.locationId));
       if (!c) throw notFound('Clip nicht gefunden');
       const m = String(ctx.body.data ?? '').match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/);
       if (!m) throw bad('Erwarte ein JPEG als data:-URL');
@@ -783,33 +784,33 @@ export const videoRecycleModule: Module = {
     });
     // Files of clips that no longer exist (job deleted) go once a day.
     let lastSweep = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - lastSweep < 864e5) return;
       lastSweep = Date.now();
       for (const d of [thumbDir, publicDir]) {
         if (!existsSync(d)) continue;
         for (const f of readdirSync(d)) {
           const clipId = f.split('.')[0];
-          if (!db.get('SELECT id FROM video_clips WHERE id = ?', clipId)) rmSync(join(d, f), { force: true });
+          if (!(await db.get('SELECT id FROM video_clips WHERE id = ?', clipId))) rmSync(join(d, f), { force: true });
         }
       }
     });
 
-    router.get('/api/video-studio/autopilot', 'location', (ctx) => {
-      const ap = apOf(ctx.locationId);
-      return { settings: ap.settings, state: { feeds: ap.state.feeds ?? {}, last_run: ap.state.last_run ?? null, last_slot: ap.state.last_slot ?? null, log: ap.state.log ?? [] }, kinds: availableKinds(ctx.locationId), ai: aiProblem(ctx.locationId), public_base: vs().isPublicBase() };
+    router.get('/api/video-studio/autopilot', 'location', async (ctx) => {
+      const ap = (await apOf(ctx.locationId));
+      return { settings: ap.settings, state: { feeds: ap.state.feeds ?? {}, last_run: ap.state.last_run ?? null, last_slot: ap.state.last_slot ?? null, log: ap.state.log ?? [] }, kinds: (await availableKinds(ctx.locationId)), ai: (await aiProblem(ctx.locationId)), public_base: (await vs().isPublicBase()) };
     });
-    router.put('/api/video-studio/autopilot', 'location', (ctx) => {
-      const ap = apOf(ctx.locationId);
+    router.put('/api/video-studio/autopilot', 'location', async (ctx) => {
+      const ap = (await apOf(ctx.locationId));
       const next = cleanAutopilot(ctx.body ?? {}, ap.settings);
       // The blog target must be one of this sub-account's websites (no references into other tenants).
-      if (next.funnel_id && next.funnel_id !== ap.settings.funnel_id && !db.get('SELECT id FROM funnels WHERE id = ? AND location_id = ?', next.funnel_id, ctx.locationId)) throw bad('Website nicht gefunden');
+      if (next.funnel_id && next.funnel_id !== ap.settings.funnel_id && !(await db.get('SELECT id FROM funnels WHERE id = ? AND location_id = ?', next.funnel_id, ctx.locationId))) throw bad('Website nicht gefunden');
       if (next.enabled && !next.feeds.length) throw bad('Mindestens eine Quelle (YouTube-Kanal oder Podcast) eintragen');
-      if (next.enabled && !vs().config()) throw new HttpError(409, 'Video-Studio ist noch nicht verbunden (Agentur → Integrationen → Einrichtung)');
+      if (next.enabled && !(await vs().config())) throw new HttpError(409, 'Video-Studio ist noch nicht verbunden (Agentur → Integrationen → Einrichtung)');
       // Feeds that were removed or changed start over (first look only remembers).
       const state = ap.state;
       state.feeds = Object.fromEntries(Object.entries(state.feeds ?? {}).filter(([fid]) => next.feeds.some((f) => f.id === fid && ap.settings.feeds.find((o) => o.id === fid)?.url === f.url)));
-      db.run(
+      await db.run(
         `INSERT INTO video_autopilot (location_id, settings, state, user_id, updated_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(location_id) DO UPDATE SET settings = excluded.settings, state = excluded.state, user_id = excluded.user_id, updated_at = excluded.updated_at`,
         ctx.locationId, JSON.stringify(next), JSON.stringify(state), ctx.user?.id ?? ap.user_id ?? null, now(),
@@ -817,7 +818,7 @@ export const videoRecycleModule: Module = {
       return { settings: next };
     });
     router.post('/api/video-studio/autopilot/check', 'location', async (ctx) => {
-      if (!apOf(ctx.locationId).settings.enabled) throw bad('Der Autopilot ist aus');
+      if (!(await apOf(ctx.locationId)).settings.enabled) throw bad('Der Autopilot ist aus');
       const st = await checkFeeds(ctx.locationId);
       return { state: { feeds: st.feeds ?? {}, last_run: st.last_run, last_slot: st.last_slot ?? null, log: st.log ?? [] } };
     });
@@ -826,17 +827,17 @@ export const videoRecycleModule: Module = {
     app.services.workflowActions = {
       ...(app.services.workflowActions ?? {}),
       video_recycle: async (run: any, step: any, vars: Record<string, any>) => {
-        const all = availableKinds(run.location_id).filter((k) => k.available).map((k) => k.key);
+        const all = (await availableKinds(run.location_id)).filter((k) => k.available).map((k) => k.key);
         const kinds = (Array.isArray(step.kinds) && step.kinds.length ? step.kinds.filter(rc.isKind) : all) as rc.RecycleKind[];
         const jobId = render(String(step.job_id || '{{event.jobId}}'), vars).trim();
-        if (jobId && vs().getJob(jobId, run.location_id)) {
-          const items = startRecycle(jobId, kinds, { origin: 'Workflow' });
+        if (jobId && (await vs().getJob(jobId, run.location_id))) {
+          const items = (await startRecycle(jobId, kinds, { origin: 'Workflow' }));
           return `Recycling started (${items.filter((i: any) => i.status === 'generating').length} content, approval in the video studio)`;
         }
         const url = render(String(step.url ?? ''), vars).trim();
         if (!url) throw new Error('Kein fertiger Job (z. B. {{event.jobId}} aus „Shorts fertig“) und kein Video-Link');
         const job = await vs().createJob(run.location_id, { url, title: render(String(step.title ?? ''), vars).trim(), contact_id: run.contact_id, origin: 'Workflow' });
-        db.insert('video_job_plans', { job_id: job.id, location_id: run.location_id, kinds, autopilot: 0, created_at: now() });
+        await db.insert('video_job_plans', { job_id: job.id, location_id: run.location_id, kinds, autopilot: 0, created_at: now() });
         return `Shorts job started – recycling to follow as soon as it’s finished`;
       },
     };

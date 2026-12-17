@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad } from '../core/http.js';
@@ -41,8 +42,8 @@ export interface Message {
 export const pairOf = (x: string, y: string): [string, string] => (x < y ? [x, y] : [y, x]);
 
 /** Groups two members both belong to (not banned) – the places a conversation may happen in. */
-export function sharedGroups(app: App, locationId: string, x: string, y: string): any[] {
-  return app.db
+export async function sharedGroups(app: App, locationId: string, x: string, y: string): Promise<any[]> {
+  return (await app.db
     .all<any>(
       `SELECT g.* FROM community_groups g
        JOIN community_members a ON a.group_id = g.id AND a.contact_id = ? AND a.banned_at IS NULL
@@ -51,51 +52,50 @@ export function sharedGroups(app: App, locationId: string, x: string, y: string)
       x,
       y,
       locationId,
-    )
+    ))
     .map((g) => parseJson(g, ['access', 'settings']));
 }
 
 /** Groups in which this member may use messages at all. */
-export function dmGroups(app: App, locationId: string, contactId: string): any[] {
-  return app.db
-    .all<any>(`SELECT g.* FROM community_groups g JOIN community_members m ON m.group_id = g.id AND m.contact_id = ? AND m.banned_at IS NULL WHERE g.location_id = ? AND g.status = 'active'`, contactId, locationId)
-    .map((g) => parseJson(g, ['access', 'settings']))
-    .filter((g) => extOf(app, g.id).dms.enabled);
+export async function dmGroups(app: App, locationId: string, contactId: string): Promise<any[]> {
+  return (await asyncFilter((await app.db
+    .all<any>(`SELECT g.* FROM community_groups g JOIN community_members m ON m.group_id = g.id AND m.contact_id = ? AND m.banned_at IS NULL WHERE g.location_id = ? AND g.status = 'active'`, contactId, locationId))
+    .map((g) => parseJson(g, ['access', 'settings'])), async (g) => (await extOf(app, g.id)).dms.enabled));
 }
 
-export function isBlocked(app: App, locationId: string, blocker: string, blocked: string): boolean {
-  return !!app.db.get('SELECT 1 FROM community_blocks WHERE location_id = ? AND blocker_id = ? AND blocked_id = ?', locationId, blocker, blocked);
+export async function isBlocked(app: App, locationId: string, blocker: string, blocked: string): Promise<boolean> {
+  return !!(await app.db.get('SELECT 1 FROM community_blocks WHERE location_id = ? AND blocker_id = ? AND blocked_id = ?', locationId, blocker, blocked));
 }
 
-export function setBlocked(app: App, locationId: string, blocker: string, blocked: string, on: boolean) {
-  if (on) app.db.run('INSERT OR IGNORE INTO community_blocks (location_id, blocker_id, blocked_id, created_at) VALUES (?, ?, ?, ?)', locationId, blocker, blocked, now());
-  else app.db.run('DELETE FROM community_blocks WHERE location_id = ? AND blocker_id = ? AND blocked_id = ?', locationId, blocker, blocked);
+export async function setBlocked(app: App, locationId: string, blocker: string, blocked: string, on: boolean) {
+  if (on) await app.db.run('INSERT OR IGNORE INTO community_blocks (location_id, blocker_id, blocked_id, created_at) VALUES (?, ?, ?, ?)', locationId, blocker, blocked, now());
+  else await app.db.run('DELETE FROM community_blocks WHERE location_id = ? AND blocker_id = ? AND blocked_id = ?', locationId, blocker, blocked);
 }
 
 /** Why `from` may not write to `to` – or undefined when it is fine. */
-export function whyNot(app: App, locationId: string, from: string, to: string): string | undefined {
+export async function whyNot(app: App, locationId: string, from: string, to: string): Promise<string | undefined> {
   if (from === to) return 'Du kannst dir nicht selbst schreiben.';
-  if (from === TEAM) return getContact(app, locationId, to) ? undefined : 'Dieses Mitglied gibt es nicht.';
-  if (to === TEAM) return dmGroups(app, locationId, from).length ? undefined : 'Nachrichten sind in deinen Gruppen ausgeschaltet.';
-  if (!getContact(app, locationId, to)) return 'Dieses Mitglied gibt es nicht.';
-  const groups = sharedGroups(app, locationId, from, to).filter((g) => extOf(app, g.id).dms.enabled);
+  if (from === TEAM) return (await getContact(app, locationId, to)) ? undefined : 'Dieses Mitglied gibt es nicht.';
+  if (to === TEAM) return (await dmGroups(app, locationId, from)).length ? undefined : 'Nachrichten sind in deinen Gruppen ausgeschaltet.';
+  if (!(await getContact(app, locationId, to))) return 'Dieses Mitglied gibt es nicht.';
+  const groups = (await asyncFilter((await sharedGroups(app, locationId, from, to)), async (g) => (await extOf(app, g.id)).dms.enabled));
   if (!groups.length) return 'Nachrichten sind hier nicht möglich – ihr habt keine Gruppe gemeinsam, in der sie eingeschaltet sind.';
-  if (isBlocked(app, locationId, to, from)) return 'Die Nachricht kann nicht zugestellt werden.';
-  if (isBlocked(app, locationId, from, to)) return 'Du hast dieses Mitglied blockiert. Hebe die Blockierung auf, um zu schreiben.';
+  if ((await isBlocked(app, locationId, to, from))) return 'Die Nachricht kann nicht zugestellt werden.';
+  if ((await isBlocked(app, locationId, from, to))) return 'Du hast dieses Mitglied blockiert. Hebe die Blockierung auf, um zu schreiben.';
   return undefined;
 }
 
-export function threadOf(app: App, locationId: string, x: string, y: string): Thread | undefined {
+export async function threadOf(app: App, locationId: string, x: string, y: string): Promise<Thread | undefined> {
   const [a, b] = pairOf(x, y);
-  return app.db.get<Thread>('SELECT * FROM community_dm_threads WHERE location_id = ? AND contact_a = ? AND contact_b = ?', locationId, a, b);
+  return (await app.db.get<Thread>('SELECT * FROM community_dm_threads WHERE location_id = ? AND contact_a = ? AND contact_b = ?', locationId, a, b));
 }
 
-function ensureThread(app: App, locationId: string, x: string, y: string): Thread {
-  const cur = threadOf(app, locationId, x, y);
+async function ensureThread(app: App, locationId: string, x: string, y: string): Promise<Thread> {
+  const cur = (await threadOf(app, locationId, x, y));
   if (cur) return cur;
   const [a, b] = pairOf(x, y);
   const row = { id: id(), location_id: locationId, contact_a: a, contact_b: b, created_at: now(), last_message_at: now(), last_preview: '' };
-  app.db.insert('community_dm_threads', row);
+  await app.db.insert('community_dm_threads', row);
   return row;
 }
 
@@ -109,13 +109,13 @@ function cleanBody(body: unknown): string {
 }
 
 /** Limits: messages per hour, new conversations per day (the strictest shared group counts). */
-function checkLimits(app: App, locationId: string, from: string, to: string, groups: any[]) {
-  const perHour = Math.min(...groups.map((g) => extOf(app, g.id).dms.per_hour));
-  const newPerDay = Math.min(...groups.map((g) => extOf(app, g.id).dms.new_per_day));
-  const hour = app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_dm_messages WHERE location_id = ? AND sender_id = ? AND created_at > ?', locationId, from, new Date(Date.now() - 36e5).toISOString())!.n;
+async function checkLimits(app: App, locationId: string, from: string, to: string, groups: any[]) {
+  const perHour = Math.min(...(await asyncMap(groups, async (g) => (await extOf(app, g.id)).dms.per_hour)));
+  const newPerDay = Math.min(...(await asyncMap(groups, async (g) => (await extOf(app, g.id)).dms.new_per_day)));
+  const hour = (await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_dm_messages WHERE location_id = ? AND sender_id = ? AND created_at > ?', locationId, from, new Date(Date.now() - 36e5).toISOString()))!.n;
   if (hour >= perHour) throw new HttpError(429, `Du kannst höchstens ${perHour} Nachrichten pro Stunde schreiben – bitte später noch einmal.`);
-  if (!threadOf(app, locationId, from, to)) {
-    const day = app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_dm_threads t WHERE t.location_id = ? AND t.created_at > ? AND EXISTS (SELECT 1 FROM community_dm_messages m WHERE m.thread_id = t.id AND m.sender_id = ?)', locationId, new Date(Date.now() - 864e5).toISOString(), from)!.n;
+  if (!(await threadOf(app, locationId, from, to))) {
+    const day = (await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_dm_threads t WHERE t.location_id = ? AND t.created_at > ? AND EXISTS (SELECT 1 FROM community_dm_messages m WHERE m.thread_id = t.id AND m.sender_id = ?)', locationId, new Date(Date.now() - 864e5).toISOString(), from))!.n;
     if (day >= newPerDay) throw new HttpError(429, `Du kannst höchstens ${newPerDay} neue Gespräche pro Tag beginnen.`);
   }
 }
@@ -126,12 +126,12 @@ export interface Sent {
 }
 
 /** A member writes to a member (or to the team). */
-export function sendDm(app: App, locationId: string, from: string, to: string, body: unknown, opts: { fromName?: string; skipLimits?: boolean; via?: string } = {}): Sent {
-  const why = whyNot(app, locationId, from, to);
+export async function sendDm(app: App, locationId: string, from: string, to: string, body: unknown, opts: { fromName?: string; skipLimits?: boolean; via?: string } = {}): Promise<Sent> {
+  const why = (await whyNot(app, locationId, from, to));
   if (why) throw new HttpError(403, why);
   let text = cleanBody(body);
-  const groups = from === TEAM ? [] : to === TEAM ? dmGroups(app, locationId, from) : sharedGroups(app, locationId, from, to).filter((g) => extOf(app, g.id).dms.enabled);
-  if (groups.length && !opts.skipLimits) checkLimits(app, locationId, from, to, groups);
+  const groups = from === TEAM ? [] : to === TEAM ? (await dmGroups(app, locationId, from)) : (await asyncFilter((await sharedGroups(app, locationId, from, to)), async (g) => (await extOf(app, g.id)).dms.enabled));
+  if (groups.length && !opts.skipLimits) await checkLimits(app, locationId, from, to, groups);
   // The strictest word filter of the shared groups: a "block" refuses, a "mask" replaces.
   if (from !== TEAM) {
     for (const g of groups) {
@@ -141,56 +141,56 @@ export function sendDm(app: App, locationId: string, from: string, to: string, b
       text = r.text;
     }
   }
-  const fromName = opts.fromName ?? (from === TEAM ? 'Team' : nameOf(app, locationId, from));
-  const thread = ensureThread(app, locationId, from, to);
-  const lastOwn = from !== TEAM && to === TEAM ? app.db.get<{ created_at: string }>('SELECT created_at FROM community_dm_messages WHERE thread_id = ? AND sender_id = ? ORDER BY created_at DESC LIMIT 1', thread.id, from)?.created_at : undefined;
+  const fromName = opts.fromName ?? (from === TEAM ? 'Team' : (await nameOf(app, locationId, from)));
+  const thread = (await ensureThread(app, locationId, from, to));
+  const lastOwn = from !== TEAM && to === TEAM ? (await app.db.get<{ created_at: string }>('SELECT created_at FROM community_dm_messages WHERE thread_id = ? AND sender_id = ? ORDER BY created_at DESC LIMIT 1', thread.id, from))?.created_at : undefined;
   const msg: Message = { id: id(), thread_id: thread.id, location_id: locationId, sender_id: from, sender_name: fromName, body: text, status: 'visible', created_at: now() };
-  app.db.tx(() => {
-    app.db.insert('community_dm_messages', msg);
-    app.db.run('UPDATE community_dm_threads SET last_message_at = ?, last_preview = ? WHERE id = ?', msg.created_at, previewOf(text), thread.id);
+  await app.db.tx(async () => {
+    await app.db.insert('community_dm_messages', msg);
+    await app.db.run('UPDATE community_dm_threads SET last_message_at = ?, last_preview = ? WHERE id = ?', msg.created_at, previewOf(text), thread.id);
     // The sender has read everything up to here.
-    markRead(app, thread.id, from, msg.created_at);
+    await markRead(app, thread.id, from, msg.created_at);
   });
   const next = { ...thread, last_message_at: msg.created_at, last_preview: previewOf(text) };
   if (to !== TEAM) {
-    const g = groups[0] ?? dmGroups(app, locationId, to)[0];
+    const g = groups[0] ?? (await dmGroups(app, locationId, to))[0];
     // One bell entry per thread until it has been read.
-    if (g && !app.db.get(`SELECT 1 FROM community_notifications WHERE contact_id = ? AND kind = 'dm' AND post_id = ? AND read_at IS NULL`, to, thread.id)) {
-      notify(app, g, [to], { kind: 'dm', postId: thread.id, actor: fromName, text: `${fromName}: ${previewOf(text).slice(0, 80)}` });
+    if (g && !(await app.db.get(`SELECT 1 FROM community_notifications WHERE contact_id = ? AND kind = 'dm' AND post_id = ? AND read_at IS NULL`, to, thread.id))) {
+      await notify(app, g, [to], { kind: 'dm', postId: thread.id, actor: fromName, text: `${fromName}: ${previewOf(text).slice(0, 80)}` });
     }
     app.events.emit(locationId, 'community.dm_received', { contactId: to, from: { id: from === TEAM ? '' : from, name: fromName, team: from === TEAM }, message: { id: msg.id, text: previewOf(text) }, threadId: thread.id, ...(opts.via ? { viaWorkflow: opts.via } : {}) });
-    if (from !== TEAM) logActivity(app, locationId, from, 'community.dm_sent', `Nachricht an ${nameOf(app, locationId, to)} geschrieben`);
+    if (from !== TEAM) await logActivity(app, locationId, from, 'community.dm_sent', `Nachricht an ${(await nameOf(app, locationId, to))} geschrieben`);
   } else {
     // A member writes to the team: a workflow trigger and a line in the member's timeline; the team answers in the CRM.
     app.events.emit(locationId, 'community.dm_received', { contactId: from, from: { id: from, name: fromName, team: false }, toTeam: true, message: { id: msg.id, text: previewOf(text) }, threadId: thread.id });
-    logActivity(app, locationId, from, 'community.dm_to_team', `Nachricht an das Community-Team: ${previewOf(text).slice(0, 80)}`);
+    await logActivity(app, locationId, from, 'community.dm_to_team', `Nachricht an das Community-Team: ${previewOf(text).slice(0, 80)}`);
     // The team gets one mail per member and hour, not one per line.
-    if (!lastOwn || Date.parse(lastOwn) < Date.now() - 36e5) void notifyStaff(app, locationId, `Community: Nachricht von ${fromName}`, `${fromName} hat dem Team geschrieben:\n\n${text}\n\nAntworten kannst du im CRM am Kontakt (Community → Nachrichten).`);
+    if (!lastOwn || Date.parse(lastOwn) < Date.now() - 36e5) await notifyStaff(app, locationId, `Community: Nachricht von ${fromName}`, `${fromName} hat dem Team geschrieben:\n\n${text}\n\nAntworten kannst du im CRM am Kontakt (Community → Nachrichten).`);
   }
   return { message: msg, thread: next };
 }
 
-export function nameOf(app: App, locationId: string, contactId: string): string {
+export async function nameOf(app: App, locationId: string, contactId: string): Promise<string> {
   if (contactId === TEAM) return 'Team';
-  const pr = app.db.get<{ display_name: string }>('SELECT display_name FROM community_profiles WHERE location_id = ? AND contact_id = ?', locationId, contactId);
+  const pr = (await app.db.get<{ display_name: string }>('SELECT display_name FROM community_profiles WHERE location_id = ? AND contact_id = ?', locationId, contactId));
   if (pr?.display_name) return pr.display_name;
-  const c = getContact(app, locationId, contactId);
+  const c = (await getContact(app, locationId, contactId));
   return [c?.first_name, c?.last_name].filter(Boolean).join(' ') || 'Mitglied';
 }
 
-export function markRead(app: App, threadId: string, contactId: string, at = now()) {
-  app.db.run(
+export async function markRead(app: App, threadId: string, contactId: string, at = now()) {
+  await app.db.run(
     'INSERT INTO community_dm_reads (thread_id, contact_id, last_read_at) VALUES (?, ?, ?) ON CONFLICT(thread_id, contact_id) DO UPDATE SET last_read_at = MAX(community_dm_reads.last_read_at, excluded.last_read_at)',
     threadId,
     contactId,
     at,
   );
-  app.db.run(`UPDATE community_notifications SET read_at = COALESCE(read_at, ?) WHERE contact_id = ? AND kind = 'dm' AND post_id = ?`, at, contactId, threadId);
+  await app.db.run(`UPDATE community_notifications SET read_at = COALESCE(read_at, ?) WHERE contact_id = ? AND kind = 'dm' AND post_id = ?`, at, contactId, threadId);
 }
 
 /** Threads of a member with the other side, the preview and the unread count, newest first. */
-export function inbox(app: App, locationId: string, contactId: string) {
-  const rows = app.db.all<any>(
+export async function inbox(app: App, locationId: string, contactId: string) {
+  const rows = (await app.db.all<any>(
     `SELECT t.*, (SELECT COUNT(*) FROM community_dm_messages m WHERE m.thread_id = t.id AND m.sender_id != ? AND m.status = 'visible' AND m.created_at > COALESCE((SELECT last_read_at FROM community_dm_reads r WHERE r.thread_id = t.id AND r.contact_id = ?), '')) AS unread
      FROM community_dm_threads t WHERE t.location_id = ? AND (t.contact_a = ? OR t.contact_b = ?) AND EXISTS (SELECT 1 FROM community_dm_messages x WHERE x.thread_id = t.id AND x.status = 'visible') ORDER BY t.last_message_at DESC LIMIT 200`,
     contactId,
@@ -198,12 +198,12 @@ export function inbox(app: App, locationId: string, contactId: string) {
     locationId,
     contactId,
     contactId,
-  );
+  ));
   return rows.map((t) => ({ ...t, other: t.contact_a === contactId ? t.contact_b : t.contact_a }));
 }
 
-export function unreadCount(app: App, locationId: string, contactId: string): number {
-  return app.db.get<{ n: number }>(
+export async function unreadCount(app: App, locationId: string, contactId: string): Promise<number> {
+  return (await app.db.get<{ n: number }>(
     `SELECT COUNT(*) AS n FROM community_dm_messages m JOIN community_dm_threads t ON t.id = m.thread_id
      WHERE t.location_id = ? AND (t.contact_a = ? OR t.contact_b = ?) AND m.sender_id != ? AND m.status = 'visible'
        AND m.created_at > COALESCE((SELECT last_read_at FROM community_dm_reads r WHERE r.thread_id = t.id AND r.contact_id = ?), '')`,
@@ -212,20 +212,20 @@ export function unreadCount(app: App, locationId: string, contactId: string): nu
     contactId,
     contactId,
     contactId,
-  )!.n;
+  ))!.n;
 }
 
-export function messagesOf(app: App, threadId: string, since = '', limit = 200): Message[] {
-  return app.db.all<Message>(`SELECT * FROM community_dm_messages WHERE thread_id = ? AND status = 'visible' AND created_at > ? ORDER BY created_at, rowid LIMIT ?`, threadId, since, limit);
+export async function messagesOf(app: App, threadId: string, since = '', limit = 200): Promise<Message[]> {
+  return (await app.db.all<Message>(`SELECT * FROM community_dm_messages WHERE thread_id = ? AND status = 'visible' AND created_at > ? ORDER BY created_at, rowid LIMIT ?`, threadId, since, limit));
 }
 
 // --- reports ------------------------------------------------------------------------------------------------------------------
 
-export function reportMessage(app: App, locationId: string, reporter: string, messageId: string, reason: unknown) {
-  const m = app.db.get<Message>('SELECT m.* FROM community_dm_messages m JOIN community_dm_threads t ON t.id = m.thread_id WHERE m.id = ? AND m.location_id = ? AND (t.contact_a = ? OR t.contact_b = ?)', messageId, locationId, reporter, reporter);
+export async function reportMessage(app: App, locationId: string, reporter: string, messageId: string, reason: unknown) {
+  const m = (await app.db.get<Message>('SELECT m.* FROM community_dm_messages m JOIN community_dm_threads t ON t.id = m.thread_id WHERE m.id = ? AND m.location_id = ? AND (t.contact_a = ? OR t.contact_b = ?)', messageId, locationId, reporter, reporter));
   if (!m) throw new HttpError(404, 'Nachricht nicht gefunden');
   if (m.sender_id === reporter) throw bad('Eigene Nachrichten kann man nicht melden.');
-  const r = app.db.run(
+  const r = (await app.db.run(
     'INSERT OR IGNORE INTO community_dm_reports (id, location_id, thread_id, message_id, reporter_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     id(),
     locationId,
@@ -234,7 +234,7 @@ export function reportMessage(app: App, locationId: string, reporter: string, me
     reporter,
     String(reason ?? '').trim().slice(0, 500),
     now(),
-  );
-  if (r.changes) logActivity(app, locationId, reporter, 'community.dm_reported', 'Eine Nachricht an das Team gemeldet');
+  ));
+  if (r.changes) await logActivity(app, locationId, reporter, 'community.dm_reported', 'Eine Nachricht an das Team gemeldet');
   return { created: r.changes > 0 };
 }

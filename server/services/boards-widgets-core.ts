@@ -254,7 +254,7 @@ async function inboxView(w: WidgetCtx, c: Record<string, any>): Promise<View> {
 async function wikiView(w: WidgetCtx, c: Record<string, any>): Promise<View> {
   if (!c.page_id) return msg('Wähle in den Einstellungen eine Wiki-Seite.', 'gray');
   try {
-    const { page } = loadPage(w.app, w.ctx, String(c.page_id));
+    const { page } = (await loadPage(w.app, w.ctx, String(c.page_id)));
     return { kind: 'markdown', text: page.body.slice(0, 6000), title: page.title, url: `/app/wiki/${page.id}` };
   } catch {
     // Never a hint whether the page exists in another space or sub-account.
@@ -275,7 +275,7 @@ async function actionsView(w: WidgetCtx, c: Record<string, any>): Promise<View> 
   for (const [i, a] of list.entries()) {
     const base = { id: String(i), label: String(a.label), icon: String(a.icon || ''), kind: a.kind as ActionView['kind'] };
     if (a.kind === 'workflow') {
-      if (!w.allowed('/api/workflows')) {
+      if (!(await w.allowed('/api/workflows'))) {
         out.push({ ...base, target: '', enabled: false, why: 'Dafür fehlt dir das Recht „Automationen“.' });
         continue;
       }
@@ -288,11 +288,11 @@ async function actionsView(w: WidgetCtx, c: Record<string, any>): Promise<View> 
       out.push({ ...base, target: String(a.form_id), enabled: !!f, why: f ? undefined : 'Das Formular gibt es nicht mehr.', href: f ? `${w.app.baseUrl()}/f/${f.id}` : undefined });
     } else if (a.kind === 'page') {
       const t = PAGE_TARGETS[String(a.page)];
-      out.push({ ...base, target: String(a.page), href: t ? `/app/${a.page}` : undefined, enabled: !!t && w.allowed(t.access), why: !t ? 'Unbekannte Seite.' : w.allowed(t.access) ? undefined : `Dafür fehlt dir das Recht „${t.label}“.` });
+      out.push({ ...base, target: String(a.page), href: t ? `/app/${a.page}` : undefined, enabled: !!t && (await w.allowed(t.access)), why: !t ? 'Unbekannte Seite.' : (await w.allowed(t.access)) ? undefined : `Dafür fehlt dir das Recht „${t.label}“.` });
     } else if (a.kind === 'task') {
-      out.push({ ...base, target: '', enabled: w.allowed('/api/tasks'), why: w.allowed('/api/tasks') ? undefined : 'Dafür fehlt dir das Recht „Kontakte & Aufgaben“.' });
+      out.push({ ...base, target: '', enabled: await w.allowed('/api/tasks'), why: (await w.allowed('/api/tasks')) ? undefined : 'Dafür fehlt dir das Recht „Kontakte & Aufgaben“.' });
     } else if (a.kind === 'contact') {
-      out.push({ ...base, target: '', enabled: w.allowed('/api/contacts'), why: w.allowed('/api/contacts') ? undefined : 'Dafür fehlt dir das Recht „Kontakte & Aufgaben“.' });
+      out.push({ ...base, target: '', enabled: await w.allowed('/api/contacts'), why: (await w.allowed('/api/contacts')) ? undefined : 'Dafür fehlt dir das Recht „Kontakte & Aufgaben“.' });
     }
   }
   return { kind: 'actions', actions: out };
@@ -326,7 +326,7 @@ async function pluginView(w: WidgetCtx, c: Record<string, any>): Promise<View> {
   if (!slug || !widgetId) return msg('Wähle in den Einstellungen ein Plugin-Widget.', 'gray');
   const svc = w.app.services.plugins;
   if (!svc || !w.ctx.user) return msg('Plugin-Widgets gibt es nur mit persönlicher Anmeldung.', 'gray');
-  const active: any[] = svc.activeFor(w.ctx.user, w.locationId);
+  const active: any[] = await svc.activeFor(w.ctx.user, w.locationId);
   const a = active.find((x) => x.plugin.slug === slug && (x.manifest.entries.widgets ?? []).some((wd: any) => wd.id === widgetId));
   if (!a) return { kind: 'message', text: 'Dieses Plugin ist hier nicht installiert oder nicht aktiv.', tone: 'yellow', action: { label: 'Zum Marktplatz', url: '/app/marktplatz' } };
   const wd = a.manifest.entries.widgets.find((x: any) => x.id === widgetId);
@@ -411,7 +411,7 @@ export const CORE_WIDGETS: WidgetDef[] = [
     async data(w, c) {
       const a = LIST_ACCESS[String(c.entity)];
       if (!a) return msg('Unbekannte Liste.', 'yellow');
-      if (!w.allowed(a.path)) return { kind: 'locked', reason: `Dafür fehlt dir das Recht „${a.label}“.` };
+      if (!(await w.allowed(a.path))) return { kind: 'locked', reason: `Dafür fehlt dir das Recht „${a.label}“.` };
       let v: View;
       if (c.entity === 'contacts') v = await contactsList(w, c);
       else if (c.entity === 'deals') v = await dealsList(w, c);

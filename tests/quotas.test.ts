@@ -74,9 +74,9 @@ async function member(name: string, permissions: string[] = ['contacts', 'opport
 }
 
 /** A deal won at `when` (the close time is what counts), owned by `owner`. */
-function won(owner: string | null, value: number, when: string, extra: Record<string, unknown> = {}) {
+async function won(owner: string | null, value: number, when: string, extra: Record<string, unknown> = {}) {
   const idd = `d${Math.random().toString(36).slice(2, 12)}`;
-  t.app.db.insert('opportunities', { id: idd, location_id: loc, pipeline_id: pipe.id, stage_id: pipe.stages[1].id, contact_id: contactId, name: `Deal ${idd}`, value, status: 'won', assigned_to: owner, source: '', currency: 'EUR', created_at: when, updated_at: when, stage_changed_at: when, closed_at: when, ...extra });
+  await t.app.db.insert('opportunities', { id: idd, location_id: loc, pipeline_id: pipe.id, stage_id: pipe.stages[1].id, contact_id: contactId, name: `Deal ${idd}`, value, status: 'won', assigned_to: owner, source: '', currency: 'EUR', created_at: when, updated_at: when, stage_changed_at: when, closed_at: when, ...extra });
   return idd;
 }
 const thisMonth = () => currentPeriod('month', new Date(), tz);
@@ -88,12 +88,12 @@ beforeAll(async () => {
   const me = await t.setup();
   loc = t.api.location;
   adminId = me.user.id;
-  tz = t.app.location(loc)?.timezone || 'Europe/Berlin';
+  tz = (await t.app.location(loc))?.timezone || 'Europe/Berlin';
   pipe = (await t.api.post('/api/pipelines', { name: 'Vertrieb', stages: ['Neu', 'Gewonnen'] })).data;
   contactId = (await t.api.post('/api/contacts', { first_name: 'Kunde', email: 'kunde@example.com' })).data.id;
   for (const n of ['alice', 'bob', 'carol']) people[n] = await member(n);
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('quotas and attainment', () => {
   it('only people who may configure set quotas; targets are checked', async () => {
@@ -111,14 +111,14 @@ describe('quotas and attainment', () => {
     const team = (await t.api.post('/api/sales/teams', { name: 'Nord', members: [{ user_id: people.alice.id }, { user_id: people.bob.id }] })).data;
     const set = await t.api.put('/api/quotas', { period: 'month', metric: 'won_value', quotas: [{ scope: 'user', subject_id: people.alice.id, target: 10000 }, { scope: 'user', subject_id: people.bob.id, target: 5000 }, { scope: 'team', subject_id: team.id, target: 20000 }] });
     expect(set.status, JSON.stringify(set.data)).toBe(200);
-    won(people.alice.id, 6000, inside(2));
-    won(people.alice.id, 1500, inside(3));
-    won(people.alice.id, 9999, lastMonthDay()); // another month
-    won(people.alice.id, 777, inside(4), { currency: 'USD' }); // another currency
-    won(people.bob.id, 5200, inside(5));
-    won(null, 4000, inside(5)); // nobody's deal counts for nobody
-    won(people.carol.id, 300, inside(6)); // no quota: shows up with a figure only
-    t.app.db.insert('opportunities', { id: 'open1', location_id: loc, pipeline_id: pipe.id, stage_id: pipe.stages[0].id, contact_id: contactId, name: 'Offen', value: 8000, status: 'open', assigned_to: people.alice.id, source: '', currency: 'EUR', expected_close_date: thisMonth().start.slice(0, 8) + '27', created_at: inside(1), updated_at: inside(1), stage_changed_at: inside(1) });
+    await won(people.alice.id, 6000, inside(2));
+    await won(people.alice.id, 1500, inside(3));
+    await won(people.alice.id, 9999, lastMonthDay()); // another month
+    await won(people.alice.id, 777, inside(4), { currency: 'USD' }); // another currency
+    await won(people.bob.id, 5200, inside(5));
+    await won(null, 4000, inside(5)); // nobody's deal counts for nobody
+    await won(people.carol.id, 300, inside(6)); // no quota: shows up with a figure only
+    await t.app.db.insert('opportunities', { id: 'open1', location_id: loc, pipeline_id: pipe.id, stage_id: pipe.stages[0].id, contact_id: contactId, name: 'Offen', value: 8000, status: 'open', assigned_to: people.alice.id, source: '', currency: 'EUR', expected_close_date: thisMonth().start.slice(0, 8) + '27', created_at: inside(1), updated_at: inside(1), stage_changed_at: inside(1) });
 
     const r = (await t.api.get('/api/quotas')).data;
     expect(r.period).toMatchObject({ kind: 'month', start: thisMonth().start, label: thisMonth().label });
@@ -162,8 +162,8 @@ describe('quotas and attainment', () => {
 
 describe('leaderboard', () => {
   it('ranks people and teams by what they won, with the quota, the previous period and ties sharing a place', async () => {
-    won(people.carol.id, 5200, inside(7), {}); // carol: 5.500 now
-    won(people.bob.id, 300, inside(8)); // bob: 5.500 as well
+    await won(people.carol.id, 5200, inside(7), {}); // carol: 5.500 now
+    await won(people.bob.id, 300, inside(8)); // bob: 5.500 as well
     const r = (await t.api.get('/api/leaderboard')).data;
     expect(r).toMatchObject({ scope: 'user', metric: 'won_value', visibility: 'all', currency: 'EUR' });
     expect(r.rows.map((x: any) => [x.name.split(' ')[0], x.rank, x.achieved])).toEqual([['Alice', 1, 7500], ['Bob', 2, 5500], ['Carol', 2, 5500]]);

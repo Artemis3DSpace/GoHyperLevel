@@ -1,3 +1,4 @@
+import { asyncFilter, asyncSome } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { ymdInTz, zonedToUtc } from '../core/time.js';
@@ -177,40 +178,40 @@ export function decodeImage(dataUrl: string, maxBytes = MAX_IMAGE_BYTES): { mime
 
 // --- access ---------------------------------------------------------------------------
 
-export function getGroup(app: App, locationId: string, groupId: string) {
-  return parseJson(app.db.get('SELECT * FROM community_groups WHERE id = ? AND location_id = ?', groupId, locationId), ['access', 'settings']);
+export async function getGroup(app: App, locationId: string, groupId: string) {
+  return parseJson((await app.db.get('SELECT * FROM community_groups WHERE id = ? AND location_id = ?', groupId, locationId)), ['access', 'settings']);
 }
 
 export const groupSettings = (g: any): GroupSettings => cleanGroupSettings(g?.settings ?? {});
 
-const hasActiveEnrollment = (app: App, contactId: string, courseIds?: string[]) =>
-  !!app.db.get(
+const hasActiveEnrollment = async (app: App, contactId: string, courseIds?: string[]) =>
+  !!(await app.db.get(
     `SELECT 1 FROM course_enrollments WHERE contact_id = ? AND status = 'active'${courseIds ? ` AND course_id IN (${courseIds.map(() => '?').join(',') || "''"})` : ''} LIMIT 1`,
     contactId,
     ...(courseIds ?? []),
-  );
+  ));
 
 /**
  * Does a membership of the public join page let the person in? Active and trial memberships do; a past-due one only for
  * the tier's grace days; one that is set to end (cancel at period end) until then.
  */
-export function membershipGrants(app: App, m: { status: string; past_due_at: string | null; tier_id: string | null; cancel_at?: string | null } | undefined, at = Date.now()): boolean {
+export async function membershipGrants(app: App, m: { status: string; past_due_at: string | null; tier_id: string | null; cancel_at?: string | null } | undefined, at = Date.now()): Promise<boolean> {
   if (!m) return false;
   if (m.cancel_at && Date.parse(m.cancel_at) <= at) return false;
   if (m.status === 'active' || m.status === 'trialing') return true;
   if (m.status === 'past_due' && m.past_due_at && m.tier_id) {
-    const grace = app.db.get<{ grace_days: number }>('SELECT grace_days FROM community_tiers WHERE id = ?', m.tier_id)?.grace_days ?? 0;
+    const grace = (await app.db.get<{ grace_days: number }>('SELECT grace_days FROM community_tiers WHERE id = ?', m.tier_id))?.grace_days ?? 0;
     return grace > 0 && Date.parse(m.past_due_at) + grace * 864e5 > at;
   }
   return false;
 }
 
 /** Does the contact get in through this group's rule (ignoring bans and "all")? */
-function ruleGrants(app: App, g: any, contact: Pick<Contact, 'id' | 'tags'>): boolean {
+async function ruleGrants(app: App, g: any, contact: Pick<Contact, 'id' | 'tags'>): Promise<boolean> {
   const a: GroupAccess = cleanGroupAccess(g.access);
   if (a.mode === 'tags') return a.tags.some((t) => (contact.tags ?? []).includes(t));
-  if (a.mode === 'courses') return a.course_ids.length > 0 && hasActiveEnrollment(app, contact.id, a.course_ids);
-  if (a.mode === 'join') return membershipGrants(app, app.db.get('SELECT status, past_due_at, tier_id, cancel_at FROM community_memberships WHERE group_id = ? AND contact_id = ?', g.id, contact.id));
+  if (a.mode === 'courses') return a.course_ids.length > 0 && (await hasActiveEnrollment(app, contact.id, a.course_ids));
+  if (a.mode === 'join') return membershipGrants(app, (await app.db.get('SELECT status, past_due_at, tier_id, cancel_at FROM community_memberships WHERE group_id = ? AND contact_id = ?', g.id, contact.id)));
   return false;
 }
 
@@ -218,58 +219,57 @@ function ruleGrants(app: App, g: any, contact: Pick<Contact, 'id' | 'tags'>): bo
  * May the contact log in to the member area at all? Course members, and everyone a group lets in
  * by course or tag. ("all" groups don't let anyone in by themselves.)
  */
-export function isPortalMember(app: App, locationId: string, contact: Pick<Contact, 'id' | 'tags'>): boolean {
-  if (hasActiveEnrollment(app, contact.id)) return true;
-  const groups = app.db.all(`SELECT * FROM community_groups WHERE location_id = ? AND status = 'active'`, locationId).map((g) => parseJson(g, ['access']));
-  return groups.some((g) => ruleGrants(app, g, contact));
+export async function isPortalMember(app: App, locationId: string, contact: Pick<Contact, 'id' | 'tags'>): Promise<boolean> {
+  if ((await hasActiveEnrollment(app, contact.id))) return true;
+  const groups = (await app.db.all(`SELECT * FROM community_groups WHERE location_id = ? AND status = 'active'`, locationId)).map((g) => parseJson(g, ['access']));
+  return (await asyncSome(groups, (g) => ruleGrants(app, g, contact)));
 }
 
 export type AccessResult = 'ok' | 'banned' | 'none';
 
 /** Who sees a group: its access rule, never when banned, never archived groups. */
-export function groupAccess(app: App, g: any, contact: Pick<Contact, 'id' | 'tags'>): AccessResult {
+export async function groupAccess(app: App, g: any, contact: Pick<Contact, 'id' | 'tags'>): Promise<AccessResult> {
   if (!g || g.status !== 'active') return 'none';
   const a: GroupAccess = cleanGroupAccess(g.access);
-  const ok = a.mode === 'all' ? isPortalMember(app, g.location_id, contact) : ruleGrants(app, g, contact);
+  const ok = a.mode === 'all' ? (await isPortalMember(app, g.location_id, contact)) : (await ruleGrants(app, g, contact));
   if (!ok) return 'none';
-  const m = app.db.get('SELECT banned_at FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contact.id);
+  const m = (await app.db.get('SELECT banned_at FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contact.id));
   return m?.banned_at ? 'banned' : 'ok';
 }
 
 /** The groups a contact may open, in order. */
-export function accessibleGroups(app: App, locationId: string, contact: Pick<Contact, 'id' | 'tags'>) {
-  return app.db
-    .all(`SELECT * FROM community_groups WHERE location_id = ? AND status = 'active' ORDER BY position, created_at`, locationId)
-    .map((g) => parseJson(g, ['access', 'settings']))
-    .filter((g) => groupAccess(app, g, contact) === 'ok');
+export async function accessibleGroups(app: App, locationId: string, contact: Pick<Contact, 'id' | 'tags'>) {
+  return (await asyncFilter((await app.db
+    .all(`SELECT * FROM community_groups WHERE location_id = ? AND status = 'active' ORDER BY position, created_at`, locationId))
+    .map((g) => parseJson(g, ['access', 'settings'])), async (g) => (await groupAccess(app, g, contact)) === 'ok'));
 }
 
 /** Points in a group since a date (or all-time). */
-export function memberPoints(app: App, groupId: string, contactId: string, since?: string): number {
-  return app.db.get<{ n: number }>(`SELECT COALESCE(SUM(points), 0) AS n FROM community_points WHERE group_id = ? AND contact_id = ?${since ? ' AND created_at >= ?' : ''}`, groupId, contactId, ...(since ? [since] : []))!.n;
+export async function memberPoints(app: App, groupId: string, contactId: string, since?: string): Promise<number> {
+  return (await app.db.get<{ n: number }>(`SELECT COALESCE(SUM(points), 0) AS n FROM community_points WHERE group_id = ? AND contact_id = ?${since ? ' AND created_at >= ?' : ''}`, groupId, contactId, ...(since ? [since] : [])))!.n;
 }
 
 export const PERIODS = { week: 7, month: 30, all: 0 } as const;
 export type Period = keyof typeof PERIODS;
 
 /** Leaderboard of a group: 7 days, 30 days or all-time. */
-export function leaderboard(app: App, groupId: string, period: Period = 'all', limit = 50, at = Date.now()) {
+export async function leaderboard(app: App, groupId: string, period: Period = 'all', limit = 50, at = Date.now()) {
   const days = PERIODS[period] ?? 0;
   let since = days ? new Date(at - days * 864e5).toISOString() : '';
   if (period === 'month') {
     // With the monthly reset (group setting of the community extras) "month" is the calendar month, not the last 30 days.
-    const g = app.db.get<{ location_id: string; reset: string | null }>(`SELECT g.location_id, json_extract(e.settings, '$.leaderboard.reset') AS reset FROM community_groups g LEFT JOIN community_ext e ON e.group_id = g.id WHERE g.id = ?`, groupId);
+    const g = (await app.db.get<{ location_id: string; reset: string | null }>(`SELECT g.location_id, json_extract(e.settings, '$.leaderboard.reset') AS reset FROM community_groups g LEFT JOIN community_ext e ON e.group_id = g.id WHERE g.id = ?`, groupId));
     if (g?.reset === 'monthly') {
-      const tz = app.location(g.location_id)?.timezone || 'Europe/Berlin';
+      const tz = (await app.location(g.location_id))?.timezone || 'Europe/Berlin';
       since = zonedToUtc(`${ymdInTz(new Date(at), tz).slice(0, 7)}-01`, '00:00', tz).toISOString();
     }
   }
-  return app.db.all<{ contact_id: string; points: number }>(
+  return (await app.db.all<{ contact_id: string; points: number }>(
     `SELECT p.contact_id, SUM(p.points) AS points FROM community_points p
      JOIN community_members m ON m.group_id = p.group_id AND m.contact_id = p.contact_id AND m.banned_at IS NULL
      WHERE p.group_id = ?${since ? ' AND p.created_at >= ?' : ''} GROUP BY p.contact_id HAVING SUM(p.points) > 0 ORDER BY points DESC, MIN(p.created_at) LIMIT ?`,
     groupId,
     ...(since ? [since] : []),
     limit,
-  );
+  ));
 }

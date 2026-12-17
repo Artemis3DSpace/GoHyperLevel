@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { cached } from '../core/cache.js';
@@ -65,8 +66,8 @@ function cleanProfile(b: any, cur: any = {}) {
   return out;
 }
 
-export function projectStats(app: App, locationId: string) {
-  const s = locationStats(app, [locationId]).get(locationId)!;
+export async function projectStats(app: App, locationId: string) {
+  const s = (await locationStats(app, [locationId])).get(locationId)!;
   return {
     contacts: s.contacts,
     open_opportunities: s.open_opportunities,
@@ -80,11 +81,11 @@ export function projectStats(app: App, locationId: string) {
   };
 }
 
-export function getProfile(app: App, locationId: string) {
-  const row = parseJson(app.db.get('SELECT * FROM project_profiles WHERE location_id = ?', locationId), ['data']);
+export async function getProfile(app: App, locationId: string) {
+  const row = parseJson((await app.db.get('SELECT * FROM project_profiles WHERE location_id = ?', locationId)), ['data']);
   const data = row?.data ?? {};
-  const last = app.db.get('SELECT at, ok, status, ms FROM project_checks WHERE location_id = ? ORDER BY at DESC LIMIT 1', locationId);
-  const week = app.db.get<{ n: number; up: number }>('SELECT COUNT(*) AS n, COALESCE(SUM(ok), 0) AS up FROM project_checks WHERE location_id = ? AND at > ?', locationId, new Date(Date.now() - 7 * 864e5).toISOString())!;
+  const last = (await app.db.get('SELECT at, ok, status, ms FROM project_checks WHERE location_id = ? ORDER BY at DESC LIMIT 1', locationId));
+  const week = (await app.db.get<{ n: number; up: number }>('SELECT COUNT(*) AS n, COALESCE(SUM(ok), 0) AS up FROM project_checks WHERE location_id = ? AND at > ?', locationId, new Date(Date.now() - 7 * 864e5).toISOString()))!;
   return {
     status: 'entwicklung',
     category: '',
@@ -111,7 +112,7 @@ export function getProfile(app: App, locationId: string) {
 }
 
 export async function checkWebsite(app: App, locationId: string) {
-  const p = getProfile(app, locationId);
+  const p = (await getProfile(app, locationId));
   if (!p.website) return null;
   const t = Date.now();
   let status = 0;
@@ -124,15 +125,15 @@ export async function checkWebsite(app: App, locationId: string) {
     status = 0;
   }
   const row = { location_id: locationId, at: now(), ok: ok ? 1 : 0, status, ms: Date.now() - t };
-  const prev = app.db.get('SELECT ok FROM project_checks WHERE location_id = ? ORDER BY at DESC LIMIT 1', locationId);
-  app.db.insert('project_checks', row);
+  const prev = (await app.db.get('SELECT ok FROM project_checks WHERE location_id = ? ORDER BY at DESC LIMIT 1', locationId));
+  await app.db.insert('project_checks', row);
   // Tell the team when the site goes down or comes back.
   if (prev && prev.ok !== row.ok) {
-    const name = app.location(locationId)?.name ?? 'Projekt';
+    const name = (await app.location(locationId))?.name ?? 'Projekt';
     void notifyTeam(app, locationId, row.ok ? `✅ ${name} is back online` : `⚠️ ${name} is not accessible`, `${p.website}\nStatus: ${status || 'keine Antwort'} (${row.ms} ms)\n\n${app.baseUrl()}/app/project`);
     app.events.emit(locationId, row.ok ? 'website.up' : 'website.down', { website: p.website, status, ms: row.ms });
   }
-  app.db.run(`DELETE FROM project_checks WHERE location_id = ? AND at < ?`, locationId, new Date(Date.now() - 30 * 864e5).toISOString());
+  await app.db.run(`DELETE FROM project_checks WHERE location_id = ? AND at < ?`, locationId, new Date(Date.now() - 30 * 864e5).toISOString());
   return row;
 }
 
@@ -154,46 +155,46 @@ export const projectsModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
-    const save = (locationId: string, body: any) => {
-      const cur = parseJson(db.get('SELECT * FROM project_profiles WHERE location_id = ?', locationId), ['data'])?.data ?? {};
+    const save = async (locationId: string, body: any) => {
+      const cur = parseJson((await db.get('SELECT * FROM project_profiles WHERE location_id = ?', locationId)), ['data'])?.data ?? {};
       const data = cleanProfile(body ?? {}, cur);
-      db.run('INSERT INTO project_profiles (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', locationId, JSON.stringify(data), now());
-      return getProfile(app, locationId);
+      await db.run('INSERT INTO project_profiles (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', locationId, JSON.stringify(data), now());
+      return (await getProfile(app, locationId));
     };
     app.services.saveProjectProfile = save;
 
-    router.get('/api/project', 'location', (ctx) => ({ ...getProfile(app, ctx.locationId), stats: projectStats(app, ctx.locationId) }));
+    router.get('/api/project', 'location', async (ctx) => ({ ...(await getProfile(app, ctx.locationId)), stats: (await projectStats(app, ctx.locationId)) }));
     router.put('/api/project', 'location', (ctx) => save(ctx.locationId, ctx.body));
     router.post('/api/project/check', 'location', async (ctx) => ({ check: await checkWebsite(app, ctx.locationId) }));
-    router.get('/api/agency/projects', 'admin', (ctx) =>
+    router.get('/api/agency/projects', 'admin', async (ctx) =>
       // One grouped query per table for all sub-accounts (was nine per account); cached until the next write.
-      visibleLocations(app, ctx.user, db.memo('agency:projects', 20_000, () => {
-        const stats = locationStats(app);
-        return db.all('SELECT id, name, timezone, created_at FROM locations ORDER BY name').map((l) => {
-          const { new_contacts: _new, ...s } = stats.get(l.id) ?? locationStats(app, [l.id]).get(l.id)!;
-          return { ...l, profile: getProfile(app, l.id), stats: s };
-        });
-      })),
+      (await visibleLocations(app, ctx.user, (await db.memo('agency:projects', 20_000, async () => {
+        const stats = (await locationStats(app));
+        return (await asyncMap((await db.all('SELECT id, name, timezone, created_at FROM locations ORDER BY name')), async (l) => {
+          const { new_contacts: _new, ...s } = stats.get(l.id) ?? (await locationStats(app, [l.id])).get(l.id)!;
+          return { ...l, profile: (await getProfile(app, l.id)), stats: s };
+        }));
+      })))),
     );
 
     // Open tasks of every project in one list (overdue first, then by due date).
-    router.get('/api/agency/tasks', 'admin', (ctx) => cached(app, ctx, 10_000, () => {
+    router.get('/api/agency/tasks', 'admin', async (ctx) => (await cached(app, ctx, 10_000, async () => {
       const status = ctx.query.get('status') === 'done' ? 1 : 0;
-      return db.all(
+      return (await db.all(
         `SELECT t.id, t.title, t.description, t.due_at, t.done, t.created_at, t.location_id, l.name AS project, t.contact_id, c.first_name, c.last_name, c.email
          FROM tasks t JOIN locations l ON l.id = t.location_id LEFT JOIN contacts c ON c.id = t.contact_id
          WHERE t.done = ? ORDER BY COALESCE(t.due_at, '9999'), t.created_at LIMIT 1000`,
         status,
-      );
-    }));
+      ));
+    })));
 
     // Websites are checked every 10 minutes.
     let last = 0;
     app.onTick(async () => {
       if (Date.now() - last < 10 * 60_000) return;
       last = Date.now();
-      for (const l of db.all('SELECT location_id FROM project_profiles')) {
-        const p = getProfile(app, l.location_id);
+      for (const l of (await db.all('SELECT location_id FROM project_profiles'))) {
+        const p = (await getProfile(app, l.location_id));
         if (p.website && p.monitor !== false) await checkWebsite(app, l.location_id);
       }
     });

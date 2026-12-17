@@ -8,7 +8,7 @@ const fake = new FakeMailchimp();
 const wait = async () => {
   await t.app.services.umzug.idle();
 };
-const contacts = () => t.app.db.all<any>('SELECT * FROM contacts WHERE location_id = ? ORDER BY email', t.api.location);
+const contacts = async () => (await t.app.db.all<any>('SELECT * FROM contacts WHERE location_id = ? ORDER BY email', t.api.location));
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -17,7 +17,7 @@ beforeAll(async () => {
   t.app.services.umzugSleep = async () => undefined;
   t.app.services.umzugPauseMs = 0;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('Mailchimp import', () => {
   it('connects, seals the key and never returns it', async () => {
@@ -27,7 +27,7 @@ describe('Mailchimp import', () => {
     expect(r.status).toBe(200);
     expect(r.data).toMatchObject({ connected: true, label: 'Muster Newsletter', hint: '…8a13' });
     expect(JSON.stringify(r.data)).not.toContain(MC_KEY);
-    const row = t.app.db.get<any>('SELECT * FROM umzug_connections WHERE location_id = ?', t.api.location);
+    const row = (await t.app.db.get<any>('SELECT * FROM umzug_connections WHERE location_id = ?', t.api.location));
     expect(row.secret_sealed).toMatch(/^v[12]:/);
     expect(row.secret_sealed).not.toContain(MC_KEY);
     const all = JSON.stringify((await t.api.get('/api/umzug')).data);
@@ -58,8 +58,8 @@ describe('Mailchimp import', () => {
     const lines = Object.fromEntries(job.report.map((l: any) => [l.key, l]));
     expect(lines.contacts.created).toBe(5);
     expect(lines.templates.created).toBe(2);
-    expect(contacts()).toHaveLength(0);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM umzug_ids')!.n).toBe(0);
+    expect((await contacts())).toHaveLength(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM umzug_ids'))!.n).toBe(0);
   });
 
   let importJob = '';
@@ -70,7 +70,7 @@ describe('Mailchimp import', () => {
     await wait();
     const job = (await t.api.get(`/api/umzug/jobs/${importJob}`)).data;
     expect(job.status).toBe('done');
-    const list = contacts();
+    const list = (await contacts());
     expect(list.map((c) => c.email)).toEqual(['anna@example.com', 'ben@example.com', 'cleo@example.com', 'dirk@example.com', 'emil@example.com']);
     const anna = list[0];
     expect(anna).toMatchObject({ first_name: 'Anna', last_name: 'Alt', phone: '+49301234567', company: 'Muster GmbH', address: 'Hauptstr. 1', city: 'Berlin', postal_code: '10115', country: 'DE', dnd: 0 });
@@ -84,33 +84,33 @@ describe('Mailchimp import', () => {
     const dirk = list[3];
     expect(dirk.dnd).toBe(1);
     expect(JSON.parse(dirk.tags)).toContain('Mailchimp: undeliverable');
-    expect(t.app.db.get<any>(`SELECT COUNT(*) n FROM activities WHERE type = 'umzug.consent'`)!.n).toBe(2);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) n FROM activities WHERE type = 'umzug.consent'`))!.n).toBe(2);
     // segments: static → tag + smart list; saved → frozen list with a warning
     expect(JSON.parse(list[1].tags)).toContain('Segment: Messe 2023');
-    const sl = t.app.db.all<any>('SELECT name, filter FROM smart_lists WHERE location_id = ? ORDER BY name', t.api.location);
+    const sl = (await t.app.db.all<any>('SELECT name, filter FROM smart_lists WHERE location_id = ? ORDER BY name', t.api.location));
     expect(sl.map((s) => s.name)).toEqual(['Aktive Kunden (Newsletter)', 'Messe 2023 (Newsletter)']);
     expect(JSON.parse(sl[1].filter)).toEqual({ tags: ['Segment: Messe 2023'] });
     expect(job.warnings.join('\n')).toContain('Aktive Kunden');
     // templates: merge tags converted, script removed
-    const tpl = t.app.db.all<any>('SELECT * FROM templates WHERE location_id = ? ORDER BY name', t.api.location);
+    const tpl = (await t.app.db.all<any>('SELECT * FROM templates WHERE location_id = ? ORDER BY name', t.api.location));
     expect(tpl.map((x) => x.name)).toEqual(['Angebot', 'Willkommen']);
     expect(tpl[1].body).toContain('Hallo {{contact.first_name|}}!');
     expect(tpl[1].body).toContain('%%unsubscribe_url%%');
     expect(tpl[1].body).not.toContain('<script');
     expect(job.warnings.join('\n')).toContain('*|WEIRD_TAG|*');
     // custom field created on the fly
-    expect(t.app.db.get<any>(`SELECT type FROM custom_fields WHERE location_id = ? AND key = 'lieblingsfarbe'`, t.api.location)?.type).toBe('select');
+    expect((await t.app.db.get<any>(`SELECT type FROM custom_fields WHERE location_id = ? AND key = 'lieblingsfarbe'`, t.api.location))?.type).toBe('select');
   });
 
   it('a second run updates instead of duplicating', async () => {
-    const before = contacts().length;
+    const before = (await contacts()).length;
     const r = await t.api.post('/api/umzug/jobs', { source: 'mailchimp', parts: ['contacts', 'segments', 'templates'] });
     await wait();
     const job = (await t.api.get(`/api/umzug/jobs/${r.data.id}`)).data;
     expect(job.status).toBe('done');
-    expect(contacts()).toHaveLength(before);
-    expect(t.app.db.get<any>('SELECT COUNT(*) n FROM templates WHERE location_id = ?', t.api.location)!.n).toBe(2);
-    expect(t.app.db.get<any>('SELECT COUNT(*) n FROM smart_lists WHERE location_id = ?', t.api.location)!.n).toBe(2);
+    expect((await contacts())).toHaveLength(before);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) n FROM templates WHERE location_id = ?', t.api.location))!.n).toBe(2);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) n FROM smart_lists WHERE location_id = ?', t.api.location))!.n).toBe(2);
     const lines = Object.fromEntries(job.report.map((l: any) => [l.key, l]));
     expect(lines.contacts.created).toBe(0);
     expect(lines.contacts.updated).toBe(6);
@@ -123,8 +123,8 @@ describe('Mailchimp import', () => {
     const job = (await t.api.get(`/api/umzug/jobs/${importJob}`)).data;
     expect(job.status).toBe('undone');
     expect(job.undo.deleted.contacts).toBe(5);
-    expect(contacts()).toHaveLength(0);
-    expect(t.app.db.get<any>('SELECT COUNT(*) n FROM templates WHERE location_id = ?', t.api.location)!.n).toBe(0);
-    expect(t.app.db.get<any>(`SELECT COUNT(*) n FROM custom_fields WHERE key = 'lieblingsfarbe'`)!.n).toBe(0);
+    expect((await contacts())).toHaveLength(0);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) n FROM templates WHERE location_id = ?', t.api.location))!.n).toBe(0);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) n FROM custom_fields WHERE key = 'lieblingsfarbe'`))!.n).toBe(0);
   });
 });

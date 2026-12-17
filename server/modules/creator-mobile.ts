@@ -18,7 +18,7 @@ export const creatorMobileModule: Module = {
     /** Runs `fn` for every sub-account the user can open; the ones that refuse (no right, plan) are skipped – unless all refuse. */
     async function each<T>(ctx: Ctx, fn: (loc: { id: string; name: string }) => Promise<T>): Promise<{ loc: { id: string; name: string }; value: T }[]> {
       const want = String(ctx.query.get('location') ?? '').trim() || 'all';
-      const visible = visibleLocations(app, ctx);
+      const visible = (await visibleLocations(app, ctx));
       const list = want === 'all' ? visible : visible.filter((l) => l.id === want);
       if (want !== 'all' && !list.length) throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
       const out: { loc: { id: string; name: string }; value: T }[] = [];
@@ -40,7 +40,7 @@ export const creatorMobileModule: Module = {
     /** Counters for the home screen: an area the user lacks counts as zero; a sub-account they cannot open is still an error. */
     router.get('/api/mobile/creator/overview', 'user', async (ctx) => {
       const want = String(ctx.query.get('location') ?? '').trim();
-      if (want && want !== 'all' && !visibleLocations(app, ctx).some((l) => l.id === want)) throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
+      if (want && want !== 'all' && !(await visibleLocations(app, ctx)).some((l) => l.id === want)) throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
       const lenient = <T>(p: Promise<T[]>) =>
         p.catch((e) => {
           if (e instanceof HttpError && e.status < 500) return [] as T[];
@@ -53,7 +53,7 @@ export const creatorMobileModule: Module = {
             return { subs, dun };
           }),
         ),
-        lenient(each(ctx, (loc) => get(ctx, loc, '/api/quizzes/reviews'))),
+        lenient(each(ctx, async (loc) => (await get(ctx, loc, '/api/quizzes/reviews')))),
       ]);
       const plans = { active: 0, defaulted: 0, completed: 0 };
       const dunning = { open_cases: 0, failed_cases: 0, pending_notices: 0, at_risk_cents: 0 };

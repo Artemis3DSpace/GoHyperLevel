@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -96,30 +97,30 @@ export const webinarsModule: Module = {
     const dir = join(app.config.dataDir, 'webinars');
     const actor = (ctx: Ctx) => ctx.user?.name || (ctx.via === 'mcp' ? 'MCP' : ctx.viaApiKey ? 'API-Schlüssel' : '');
 
-    const mine = (ctx: Ctx, wid = ctx.params.id): Webinar => {
-      const w = getWebinar(app, { id: wid }, ctx.locationId);
+    const mine = async (ctx: Ctx, wid = ctx.params.id): Promise<Webinar> => {
+      const w = (await getWebinar(app, { id: wid }, ctx.locationId));
       if (!w) throw notFound('Webinar nicht gefunden');
       return w;
     };
     const asInput = (w: Webinar): WebinarInput => ({ title: w.title, description: w.description, presenter_name: w.presenter_name, presenter_photo: w.presenter_photo, video: w.video, duration_s: w.duration_s, status: w.status, schedule: w.schedule, settings: w.settings });
 
     /** What the settings point at must exist in this sub-account (a product, a form, a video) – never in another one. */
-    const checkRefs = (locationId: string, webinarId: string | undefined, input: WebinarInput) => {
+    const checkRefs = async (locationId: string, webinarId: string | undefined, input: WebinarInput) => {
       const o = input.settings.offer;
-      if (o.enabled && o.target.type === 'product' && !db.get('SELECT id FROM products WHERE id = ? AND location_id = ?', o.target.product_id, locationId)) throw bad('Angebot: Das Produkt gibt es in diesem Sub-Account nicht');
-      if (o.enabled && o.target.type === 'form' && !db.get('SELECT id FROM forms WHERE id = ? AND location_id = ?', o.target.form_id, locationId)) throw bad('Angebot: Das Formular gibt es in diesem Sub-Account nicht');
-      input.settings.registration.form_ids = input.settings.registration.form_ids.filter((f) => db.get('SELECT id FROM forms WHERE id = ? AND location_id = ?', f, locationId));
+      if (o.enabled && o.target.type === 'product' && !(await db.get('SELECT id FROM products WHERE id = ? AND location_id = ?', o.target.product_id, locationId))) throw bad('Angebot: Das Produkt gibt es in diesem Sub-Account nicht');
+      if (o.enabled && o.target.type === 'form' && !(await db.get('SELECT id FROM forms WHERE id = ? AND location_id = ?', o.target.form_id, locationId))) throw bad('Angebot: Das Formular gibt es in diesem Sub-Account nicht');
+      input.settings.registration.form_ids = (await asyncFilter(input.settings.registration.form_ids, async (f) => (await db.get('SELECT id FROM forms WHERE id = ? AND location_id = ?', f, locationId))));
       const v = input.video;
-      if (v.type === 'upload' && !db.get(`SELECT id FROM webinar_uploads WHERE id = ? AND location_id = ? AND webinar_id = ? AND status = 'complete'`, v.upload_id, locationId, webinarId ?? '')) throw bad('Video: Der Upload gehört nicht zu diesem Webinar oder ist noch nicht fertig');
-      if (v.type === 'studio_clip' && !db.get(`SELECT id FROM video_clips WHERE id = ? AND location_id = ? AND status = 'ready'`, v.clip_id, locationId)) throw bad('Video: Den Clip gibt es im Video-Studio dieses Sub-Accounts nicht');
-      if (v.type === 'studio_upload' && !db.get(`SELECT id FROM video_uploads WHERE id = ? AND location_id = ? AND status IN ('complete', 'used')`, v.upload_id, locationId)) throw bad('Video: Das Video gibt es im Video-Studio dieses Sub-Accounts nicht');
+      if (v.type === 'upload' && !(await db.get(`SELECT id FROM webinar_uploads WHERE id = ? AND location_id = ? AND webinar_id = ? AND status = 'complete'`, v.upload_id, locationId, webinarId ?? ''))) throw bad('Video: Der Upload gehört nicht zu diesem Webinar oder ist noch nicht fertig');
+      if (v.type === 'studio_clip' && !(await db.get(`SELECT id FROM video_clips WHERE id = ? AND location_id = ? AND status = 'ready'`, v.clip_id, locationId))) throw bad('Video: Den Clip gibt es im Video-Studio dieses Sub-Accounts nicht');
+      if (v.type === 'studio_upload' && !(await db.get(`SELECT id FROM video_uploads WHERE id = ? AND location_id = ? AND status IN ('complete', 'used')`, v.upload_id, locationId))) throw bad('Video: Das Video gibt es im Video-Studio dieses Sub-Accounts nicht');
     };
 
-    const removeFiles = (webinarId: string, keep?: string) => {
-      for (const u of db.all<{ id: string; file: string }>('SELECT id, file FROM webinar_uploads WHERE webinar_id = ?', webinarId)) {
+    const removeFiles = async (webinarId: string, keep?: string) => {
+      for (const u of (await db.all<{ id: string; file: string }>('SELECT id, file FROM webinar_uploads WHERE webinar_id = ?', webinarId))) {
         if (u.id === keep) continue;
         rmSync(join(dir, u.file), { force: true });
-        db.run('DELETE FROM webinar_uploads WHERE id = ?', u.id);
+        await db.run('DELETE FROM webinar_uploads WHERE id = ?', u.id);
       }
     };
 
@@ -138,112 +139,117 @@ export const webinarsModule: Module = {
       url: pageUrl(app, w),
       updated_at: w.updated_at,
     });
-    const nextSession = (w: Webinar): string | null => (w.status === 'published' ? (bookable(app, w).find((s) => s.kind !== 'ondemand')?.start ?? null) : null);
+    const nextSession = async (w: Webinar): Promise<string | null> => (w.status === 'published' ? ((await bookable(app, w)).find((s) => s.kind !== 'ondemand')?.start ?? null) : null);
 
-    const outFull = (w: Webinar) => ({
+    const outFull = async (w: Webinar) => ({
       ...w,
       urls: urlsOf(app, w),
-      tz: webinarTz(app, w),
-      upcoming: w.status === 'published' || w.schedule.fixed.enabled || w.schedule.dates.length || w.schedule.jit.enabled || w.schedule.ondemand.enabled ? bookable(app, w) : [],
+      tz: (await webinarTz(app, w)),
+      upcoming: w.status === 'published' || w.schedule.fixed.enabled || w.schedule.dates.length || w.schedule.jit.enabled || w.schedule.ondemand.enabled ? await bookable(app, w) : [],
       problems: publishProblems(w),
-      counts: counts(w.id),
+      counts: await counts(w.id),
     });
-    const counts = (webinarId: string) => {
-      const r = db.get<{ n: number; a: number; c: number }>(`SELECT COUNT(*) n, SUM(attended_at IS NOT NULL) a, SUM(status = 'cancelled') c FROM webinar_registrations WHERE webinar_id = ?`, webinarId);
-      return { registrations: Number(r?.n ?? 0) - Number(r?.c ?? 0), attended: Number(r?.a ?? 0), cancelled: Number(r?.c ?? 0), questions: Number(db.get<{ n: number }>('SELECT COUNT(*) n FROM webinar_questions WHERE webinar_id = ?', webinarId)?.n ?? 0) };
+    const counts = async (webinarId: string) => {
+      const r = (await db.get<{ n: number; a: number; c: number }>(`SELECT COUNT(*) n, SUM(CASE WHEN attended_at IS NOT NULL THEN 1 ELSE 0 END) a, SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) c FROM webinar_registrations WHERE webinar_id = ?`, webinarId));
+      return { registrations: Number(r?.n ?? 0) - Number(r?.c ?? 0), attended: Number(r?.a ?? 0), cancelled: Number(r?.c ?? 0), questions: Number((await db.get<{ n: number }>('SELECT COUNT(*) n FROM webinar_questions WHERE webinar_id = ?', webinarId))?.n ?? 0) };
     };
 
     // --- lookups for the editor ------------------------------------------------------------------------------------
     /** Video-Studio assets of this sub-account the room can play (clips and uploads) – empty without the Video-Studio. */
-    router.get('/api/webinars/studio-assets', 'location', (ctx) => {
-      const have = (t: string) => !!db.get(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, t);
-      const clips = have('video_clips') ? db.all<any>(`SELECT id, title, duration, created_at FROM video_clips WHERE location_id = ? AND status = 'ready' ORDER BY created_at DESC LIMIT 100`, ctx.locationId) : [];
-      const uploads = have('video_uploads') ? db.all<any>(`SELECT id, name, size, created_at FROM video_uploads WHERE location_id = ? AND status IN ('complete', 'used') ORDER BY created_at DESC LIMIT 100`, ctx.locationId) : [];
+    router.get('/api/webinars/studio-assets', 'location', async (ctx) => {
+      const have = async (t: string) => !!(await db.get(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, t));
+      const clips = (await have('video_clips')) ? (await db.all<any>(`SELECT id, title, duration, created_at FROM video_clips WHERE location_id = ? AND status = 'ready' ORDER BY created_at DESC LIMIT 100`, ctx.locationId)) : [];
+      const uploads = (await have('video_uploads')) ? (await db.all<any>(`SELECT id, name, size, created_at FROM video_uploads WHERE location_id = ? AND status IN ('complete', 'used') ORDER BY created_at DESC LIMIT 100`, ctx.locationId)) : [];
       return { clips: clips.map((c) => ({ id: c.id, title: c.title, duration_s: Math.round(Number(c.duration) || 0), created_at: c.created_at })), uploads };
     });
 
     // --- webinars ------------------------------------------------------------------------------------------------------
-    router.get('/api/webinars', 'location', (ctx) => {
-      const rows = db.all(`SELECT * FROM webinars WHERE location_id = ? ORDER BY updated_at DESC LIMIT 500`, ctx.locationId).map(parseWebinar);
+    router.get('/api/webinars', 'location', async (ctx) => {
+      const rows = (await db.all(`SELECT * FROM webinars WHERE location_id = ? ORDER BY updated_at DESC LIMIT 500`, ctx.locationId)).map(parseWebinar);
       // One grouped query for the numbers of all of them (never one per row).
       const nowIso = nowOf(app).toISOString();
       const agg = new Map(
-        db
+        (await db
           .all<{ webinar_id: string; n: number; a: number; up: number }>(
-            `SELECT webinar_id, COUNT(*) n, SUM(attended_at IS NOT NULL) a, SUM(CASE WHEN session_start > ? THEN 1 ELSE 0 END) up FROM webinar_registrations WHERE location_id = ? AND status = 'registered' GROUP BY webinar_id`,
+            `SELECT webinar_id, COUNT(*) n, SUM(CASE WHEN attended_at IS NOT NULL THEN 1 ELSE 0 END) a, SUM(CASE WHEN session_start > ? THEN 1 ELSE 0 END) up FROM webinar_registrations WHERE location_id = ? AND status = 'registered' GROUP BY webinar_id`,
             nowIso,
             ctx.locationId,
-          )
+          ))
           .map((r) => [r.webinar_id, r]),
       );
-      return rows.map((w) => outList(w, { registrations: Number(agg.get(w.id)?.n ?? 0), attended: Number(agg.get(w.id)?.a ?? 0), upcoming: Number(agg.get(w.id)?.up ?? 0) }, nextSession(w)));
+      return (await asyncMap(rows, async (w) => outList(w, { registrations: Number(agg.get(w.id)?.n ?? 0), attended: Number(agg.get(w.id)?.a ?? 0), upcoming: Number(agg.get(w.id)?.up ?? 0) }, (await nextSession(w)))));
     });
 
-    router.post('/api/webinars', 'location', (ctx) => {
+    router.post('/api/webinars', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const input = cleanWebinar({ ...b, status: undefined }, { title: '', description: '', presenter_name: '', presenter_photo: '', video: NO_VIDEO, duration_s: 0, status: 'draft', schedule: DEFAULT_SCHEDULE, settings: defaultSettings() });
       if (b.status === 'published') throw bad('Ein neues Webinar startet als Entwurf – veröffentlichen kannst du es, sobald Video, Dauer und Termine eingerichtet sind');
-      if (Number(db.get<{ n: number }>('SELECT COUNT(*) n FROM webinars WHERE location_id = ?', ctx.locationId)?.n ?? 0) >= 200) throw new HttpError(429, 'Höchstens 200 Webinare je Sub-Account');
-      checkRefs(ctx.locationId, undefined, input);
-      const row = { id: newId(), location_id: ctx.locationId, slug: uniqueSlug(String(b.slug || input.title), (s) => !!db.get('SELECT 1 FROM webinars WHERE slug = ?', s)), ...input, created_by: actor(ctx), created_at: now(), updated_at: now() };
-      db.insert('webinars', row);
-      return outFull(getWebinar(app, { id: row.id })!);
+      if (Number((await db.get<{ n: number }>('SELECT COUNT(*) n FROM webinars WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= 200) throw new HttpError(429, 'Höchstens 200 Webinare je Sub-Account');
+      await checkRefs(ctx.locationId, undefined, input);
+      const slugs = new Set((await db.all<{ slug: string }>('SELECT slug FROM webinars')).map((r) => r.slug));
+      const row = { id: newId(), location_id: ctx.locationId, slug: uniqueSlug(String(b.slug || input.title), (s) => slugs.has(s)), ...input, created_by: actor(ctx), created_at: now(), updated_at: now() };
+      await db.insert('webinars', row);
+      return await outFull((await getWebinar(app, { id: row.id }))!);
     });
 
-    router.get('/api/webinars/:id', 'location', (ctx) => outFull(mine(ctx)));
+    router.get('/api/webinars/:id', 'location', async (ctx) => await outFull((await mine(ctx))));
 
-    router.patch('/api/webinars/:id', 'location', (ctx) => {
-      const w = mine(ctx);
+    router.patch('/api/webinars/:id', 'location', async (ctx) => {
+      const w = (await mine(ctx));
       const b = ctx.body ?? {};
       const input = cleanWebinar(b, asInput(w));
       let slug = w.slug;
-      if (b.slug !== undefined && String(b.slug).trim() && String(b.slug) !== w.slug) slug = uniqueSlug(String(b.slug), (s) => s !== w.slug && !!db.get('SELECT 1 FROM webinars WHERE slug = ?', s));
+      if (b.slug !== undefined && String(b.slug).trim() && String(b.slug) !== w.slug) {
+        const slugs = new Set((await db.all<{ slug: string }>('SELECT slug FROM webinars')).map((r) => r.slug));
+        slug = uniqueSlug(String(b.slug), (s) => s !== w.slug && slugs.has(s));
+      }
       if (input.status === 'published') {
         const problems = publishProblems(input);
         if (problems.length) throw bad(`Noch nicht bereit zum Veröffentlichen: ${problems.join('; ')}`);
       }
-      checkRefs(ctx.locationId, w.id, input);
+      await checkRefs(ctx.locationId, w.id, input);
       // The video changed away from an upload: the file goes (and with it its disk space).
-      if (input.video.type !== 'upload' && w.video.type === 'upload') removeFiles(w.id);
-      else if (input.video.type === 'upload') removeFiles(w.id, input.video.upload_id);
-      db.update('webinars', w.id, { ...input, slug, updated_at: now() }, ctx.locationId);
-      return outFull(getWebinar(app, { id: w.id })!);
+      if (input.video.type !== 'upload' && w.video.type === 'upload') await removeFiles(w.id);
+      else if (input.video.type === 'upload') await removeFiles(w.id, input.video.upload_id);
+      await db.update('webinars', w.id, { ...input, slug, updated_at: now() }, ctx.locationId);
+      return await outFull((await getWebinar(app, { id: w.id }))!);
     });
 
-    router.delete('/api/webinars/:id', 'location', (ctx) => {
-      const w = mine(ctx);
-      removeFiles(w.id);
-      db.run('DELETE FROM webinars WHERE id = ? AND location_id = ?', w.id, ctx.locationId);
+    router.delete('/api/webinars/:id', 'location', async (ctx) => {
+      const w = (await mine(ctx));
+      await removeFiles(w.id);
+      await db.run('DELETE FROM webinars WHERE id = ? AND location_id = ?', w.id, ctx.locationId);
       return { ok: true, id: w.id, title: w.title };
     });
 
     router.post('/api/webinars/:id/duplicate', 'location', async (ctx) => {
-      const w = mine(ctx);
+      const w = (await mine(ctx));
       const copy = { ...asInput(w), title: `${w.title} (Kopie)`.slice(0, 160), status: 'draft' as const };
       const wid = newId();
       const keep = w.video.type === 'upload' ? NO_VIDEO : w.video;
-      db.insert('webinars', { id: wid, location_id: ctx.locationId, slug: uniqueSlug(copy.title, (s) => !!db.get('SELECT 1 FROM webinars WHERE slug = ?', s)), ...copy, video: keep, created_by: actor(ctx), created_at: now(), updated_at: now() });
+      const slugs = new Set((await db.all<{ slug: string }>('SELECT slug FROM webinars')).map((r) => r.slug));
+      await db.insert('webinars', { id: wid, location_id: ctx.locationId, slug: uniqueSlug(copy.title, (s) => slugs.has(s)), ...copy, video: keep, created_by: actor(ctx), created_at: now(), updated_at: now() });
       if (w.video.type === 'upload') {
-        const up = db.get<any>(`SELECT * FROM webinar_uploads WHERE id = ? AND webinar_id = ? AND status = 'complete'`, w.video.upload_id, w.id);
+        const up = (await db.get<any>(`SELECT * FROM webinar_uploads WHERE id = ? AND webinar_id = ? AND status = 'complete'`, w.video.upload_id, w.id));
         if (up && existsSync(join(dir, up.file))) {
           const file = `${newId(20)}${extOf(up.file)}`;
           await copyFile(join(dir, up.file), join(dir, file));
           const uid = newId();
-          db.insert('webinar_uploads', { id: uid, location_id: ctx.locationId, webinar_id: wid, name: up.name, file, size: up.size, received: up.size, status: 'complete', created_by: actor(ctx), created_at: now(), updated_at: now() });
-          db.run('UPDATE webinars SET video = ? WHERE id = ?', JSON.stringify({ type: 'upload', upload_id: uid, name: up.name }), wid);
+          await db.insert('webinar_uploads', { id: uid, location_id: ctx.locationId, webinar_id: wid, name: up.name, file, size: up.size, received: up.size, status: 'complete', created_by: actor(ctx), created_at: now(), updated_at: now() });
+          await db.run('UPDATE webinars SET video = ? WHERE id = ?', JSON.stringify({ type: 'upload', upload_id: uid, name: up.name }), wid);
         }
       }
-      return outFull(getWebinar(app, { id: wid })!);
+      return await outFull((await getWebinar(app, { id: wid }))!);
     });
 
     // --- sessions, registrations, numbers -----------------------------------------------------------------------------
-    router.get('/api/webinars/:id/sessions', 'location', (ctx) => {
-      const w = mine(ctx);
-      return { tz: webinarTz(app, w), sessions: bookable(app, w) };
+    router.get('/api/webinars/:id/sessions', 'location', async (ctx) => {
+      const w = (await mine(ctx));
+      return { tz: (await webinarTz(app, w)), sessions: (await bookable(app, w)) };
     });
 
-    router.get('/api/webinars/:id/registrations', 'location', (ctx) => {
-      const w = mine(ctx);
+    router.get('/api/webinars/:id/registrations', 'location', async (ctx) => {
+      const w = (await mine(ctx));
       const where = ['r.webinar_id = ?', 'r.location_id = ?'];
       const params: (string | number)[] = [w.id, ctx.locationId];
       const session = String(ctx.query.get('session') ?? '').trim();
@@ -255,13 +261,13 @@ export const webinarsModule: Module = {
       if (ctx.query.get('attended') === '0') where.push(`r.attended_at IS NULL AND r.session_start <= ?`), params.push(nowOf(app).toISOString());
       const q = String(ctx.query.get('q') ?? '').trim().slice(0, 80);
       if (q) (where.push(`(c.first_name || ' ' || c.last_name || ' ' || c.email) LIKE ?`), params.push(`%${q}%`));
-      const total = Number(db.get<{ n: number }>(`SELECT COUNT(*) n FROM webinar_registrations r JOIN contacts c ON c.id = r.contact_id WHERE ${where.join(' AND ')}`, ...params)?.n ?? 0);
-      const rows = db.all<any>(
+      const total = Number((await db.get<{ n: number }>(`SELECT COUNT(*) n FROM webinar_registrations r JOIN contacts c ON c.id = r.contact_id WHERE ${where.join(' AND ')}`, ...params))?.n ?? 0);
+      const rows = (await db.all<any>(
         `SELECT r.*, c.first_name, c.last_name, c.email, c.phone FROM webinar_registrations r JOIN contacts c ON c.id = r.contact_id WHERE ${where.join(' AND ')} ORDER BY r.session_start DESC, r.created_at DESC LIMIT ? OFFSET ?`,
         ...params,
         clampLimit(ctx.query.get('limit'), 100, 500),
         Math.max(0, num(ctx.query.get('offset'), 0)),
-      );
+      ));
       return {
         total,
         registrations: rows.map((r) => ({
@@ -288,11 +294,11 @@ export const webinarsModule: Module = {
       };
     });
 
-    router.post('/api/webinars/:id/registrations', 'location', (ctx) => {
-      const w = mine(ctx);
+    router.post('/api/webinars/:id/registrations', 'location', async (ctx) => {
+      const w = (await mine(ctx));
       const b = ctx.body ?? {};
-      if (b.contact_id && !getContact(app, ctx.locationId, String(b.contact_id))) throw notFound('Kontakt nicht gefunden');
-      const r = registerContact(app, w, {
+      if (b.contact_id && !(await getContact(app, ctx.locationId, String(b.contact_id)))) throw notFound('Kontakt nicht gefunden');
+      const r = (await registerContact(app, w, {
         contact_id: b.contact_id ? String(b.contact_id) : undefined,
         email: b.email ? normalizeEmail(b.email) : undefined,
         first_name: str(b.first_name, 'Vorname', { max: 100 }),
@@ -302,24 +308,24 @@ export const webinarsModule: Module = {
         tz: b.tz ? String(b.tz) : undefined,
         source: ctx.via === 'mcp' ? 'mcp' : ctx.via === 'app' ? 'app' : 'team',
         silent: b.silent === true,
-      });
+      }));
       const links = linksOf(app, w, r.registration.id);
       return { id: r.registration.id, contact_id: r.contact.id, created: r.created, session: r.session, join_url: links.join_url, replay_url: links.replay_url, title: `${w.title}: ${r.contact.email}` };
     });
 
-    router.delete('/api/webinars/:id/registrations/:rid', 'location', (ctx) => {
-      const w = mine(ctx);
-      const reg = getRegistration(app, ctx.params.rid);
+    router.delete('/api/webinars/:id/registrations/:rid', 'location', async (ctx) => {
+      const w = (await mine(ctx));
+      const reg = (await getRegistration(app, ctx.params.rid));
       if (!reg || reg.webinar_id !== w.id || reg.location_id !== ctx.locationId) throw notFound('Anmeldung nicht gefunden');
-      cancelRegistration(app, w, reg, actor(ctx) || 'Team');
+      await cancelRegistration(app, w, reg, actor(ctx) || 'Team');
       return { ok: true, id: reg.id };
     });
 
-    router.get('/api/webinars/:id/stats', 'location', (ctx) => webinarStats(app, mine(ctx)));
+    router.get('/api/webinars/:id/stats', 'location', async (ctx) => (await webinarStats(app, (await mine(ctx)))));
 
-    router.get('/api/webinars/:id/questions', 'location', (ctx) => {
-      const w = mine(ctx);
-      return db
+    router.get('/api/webinars/:id/questions', 'location', async (ctx) => {
+      const w = (await mine(ctx));
+      return (await db
         .all<any>(
           `SELECT q.id, q.contact_id, q.session_start, q.offset_s, q.body, q.created_at, c.first_name, c.last_name, c.email, m.conversation_id
            FROM webinar_questions q JOIN contacts c ON c.id = q.contact_id LEFT JOIN messages m ON m.id = q.message_id
@@ -327,13 +333,13 @@ export const webinarsModule: Module = {
           w.id,
           ctx.locationId,
           clampLimit(ctx.query.get('limit'), 100, 500),
-        )
+        ))
         .map((q) => ({ id: q.id, contact_id: q.contact_id, name: [q.first_name, q.last_name].filter(Boolean).join(' ') || q.email, email: q.email, session_start: q.session_start, offset_s: q.offset_s === null ? null : Math.round(q.offset_s), body: q.body, conversation_id: q.conversation_id, created_at: q.created_at }));
     });
 
     /** A link to the room for the team: runs from a chosen second, counts nothing, stores nothing. */
-    router.post('/api/webinars/:id/preview-link', 'location', (ctx) => {
-      const w = mine(ctx);
+    router.post('/api/webinars/:id/preview-link', 'location', async (ctx) => {
+      const w = (await mine(ctx));
       const offset = Math.max(0, Math.min(Math.round(num(ctx.body?.offset_s, 0)), Math.max(0, w.duration_s - 1), 999_999));
       const exp = Math.floor(Date.now() / 1000) + 6 * 3600;
       const url = `${pageUrl(app, w)}/watch?p=${encodeURIComponent(previewToken(app.config.secret, w.id, exp, offset))}`;
@@ -345,14 +351,14 @@ export const webinarsModule: Module = {
     app.services.rawBodyLimit = (method: string, path: string, req: any, cookies: Record<string, string>): number | undefined =>
       method === 'PUT' && /^\/api\/webinars\/[A-Za-z0-9]{8,32}\/video\/upload\/[A-Za-z0-9]{8,32}$/.test(path) && (cookies.pghl_session || req.headers.authorization) ? CHUNK + 4096 : prevLimit?.(method, path, req, cookies);
 
-    router.post('/api/webinars/:id/video/upload', 'location', (ctx) => {
-      const w = mine(ctx);
+    router.post('/api/webinars/:id/video/upload', 'location', async (ctx) => {
+      const w = (await mine(ctx));
       const name = str(ctx.body?.name, 'Dateiname', { required: true, max: 200 });
       const size = Math.round(Number(ctx.body?.size));
       if (!VIDEO_EXT.includes(extOf(name))) throw bad(`Nur Videodateien (${VIDEO_EXT.join(', ')})`);
       if (!(size > 0)) throw bad('Dateigröße fehlt');
       if (size > maxUploadMb() * 1024 * 1024) throw bad(`Datei größer als ${maxUploadMb()} MB (Grenze einstellbar mit PGHL_WEBINAR_MAX_MB)`);
-      if (Number(db.get<{ n: number }>(`SELECT COUNT(*) n FROM webinar_uploads WHERE location_id = ? AND status = 'open'`, ctx.locationId)?.n ?? 0) >= 3) throw new HttpError(429, 'Es laufen schon 3 Uploads – bitte warten');
+      if (Number((await db.get<{ n: number }>(`SELECT COUNT(*) n FROM webinar_uploads WHERE location_id = ? AND status = 'open'`, ctx.locationId))?.n ?? 0) >= 3) throw new HttpError(429, 'Es laufen schon 3 Uploads – bitte warten');
       mkdirSync(dir, { recursive: true });
       try {
         const fs = statfsSync(dir);
@@ -361,19 +367,19 @@ export const webinarsModule: Module = {
         if (e instanceof HttpError) throw e;
       }
       // An unfinished earlier upload of this webinar is dropped.
-      for (const o of db.all<{ id: string; file: string }>(`SELECT id, file FROM webinar_uploads WHERE webinar_id = ? AND status = 'open'`, w.id)) {
+      for (const o of (await db.all<{ id: string; file: string }>(`SELECT id, file FROM webinar_uploads WHERE webinar_id = ? AND status = 'open'`, w.id))) {
         rmSync(join(dir, o.file), { force: true });
-        db.run('DELETE FROM webinar_uploads WHERE id = ?', o.id);
+        await db.run('DELETE FROM webinar_uploads WHERE id = ?', o.id);
       }
       const row = { id: newId(), location_id: ctx.locationId, webinar_id: w.id, name, file: `${newId(20)}${extOf(name)}`, size, received: 0, status: 'open', created_by: actor(ctx), created_at: now(), updated_at: now() };
       writeFileSync(join(dir, row.file), '');
-      db.insert('webinar_uploads', row);
+      await db.insert('webinar_uploads', row);
       return { id: row.id, chunk_size: CHUNK, size, received: 0 };
     });
 
-    router.put('/api/webinars/:id/video/upload/:uid', 'location', (ctx) => {
-      const w = mine(ctx);
-      const up = db.get<any>('SELECT * FROM webinar_uploads WHERE id = ? AND webinar_id = ? AND location_id = ?', ctx.params.uid, w.id, ctx.locationId);
+    router.put('/api/webinars/:id/video/upload/:uid', 'location', async (ctx) => {
+      const w = (await mine(ctx));
+      const up = (await db.get<any>('SELECT * FROM webinar_uploads WHERE id = ? AND webinar_id = ? AND location_id = ?', ctx.params.uid, w.id, ctx.locationId));
       if (!up) throw notFound('Upload nicht gefunden');
       if (up.status !== 'open') return { id: up.id, received: up.received, complete: true };
       const buf = ctx.rawBuffer;
@@ -387,30 +393,30 @@ export const webinarsModule: Module = {
       if (offset + buf.length > up.size) throw bad('Mehr Daten als angekündigt');
       if (offset === 0 && !looksLikeVideo(buf)) {
         rmSync(join(dir, up.file), { force: true });
-        db.run('DELETE FROM webinar_uploads WHERE id = ?', up.id);
+        await db.run('DELETE FROM webinar_uploads WHERE id = ?', up.id);
         throw bad('Das ist keine Videodatei (MP4, MOV, WebM, MKV, Ogg)');
       }
       appendFileSync(join(dir, up.file), buf);
       const received = offset + buf.length;
       const complete = received === up.size;
-      db.run('UPDATE webinar_uploads SET received = ?, status = ?, updated_at = ? WHERE id = ?', received, complete ? 'complete' : 'open', now(), up.id);
+      await db.run('UPDATE webinar_uploads SET received = ?, status = ?, updated_at = ? WHERE id = ?', received, complete ? 'complete' : 'open', now(), up.id);
       if (complete) {
         // The finished file becomes the webinar's video; an earlier file is deleted.
-        db.run('UPDATE webinars SET video = ?, updated_at = ? WHERE id = ?', JSON.stringify({ type: 'upload', upload_id: up.id, name: up.name }), now(), w.id);
-        removeFiles(w.id, up.id);
+        await db.run('UPDATE webinars SET video = ?, updated_at = ? WHERE id = ?', JSON.stringify({ type: 'upload', upload_id: up.id, name: up.name }), now(), w.id);
+        await removeFiles(w.id, up.id);
       }
       return { id: up.id, received, complete };
     });
 
     // --- background: reminders and end-of-session bookkeeping run in webinar-automation.ts -----------------------------
     app.services.webinars = {
-      get: (id: string, locationId?: string) => getWebinar(app, { id }, locationId),
+      get: async (id: string, locationId?: string) => (await getWebinar(app, { id }, locationId)),
       tick: async (at?: Date) => ({ finalized: await finalizeDue(app, at), reminders: await sendDueReminders(app, at) }),
       uploadDir: dir,
       /** Removes upload files that belong to no row (deleted sub-account, interrupted delete). */
-      sweep: () => {
+      sweep: async () => {
         if (!existsSync(dir)) return 0;
-        const known = new Set(db.all<{ file: string }>('SELECT file FROM webinar_uploads').map((r) => r.file));
+        const known = new Set((await db.all<{ file: string }>('SELECT file FROM webinar_uploads')).map((r) => r.file));
         let n = 0;
         for (const f of readdirSync(dir)) {
           const p = join(dir, f);

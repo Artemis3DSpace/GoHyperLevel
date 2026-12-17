@@ -22,9 +22,9 @@ afterAll(async () => {
 });
 
 const product = async (body: any) => (await t.api.post('/api/products', body)).data;
-const tags = (email: string) => JSON.parse(t.app.db.get<any>('SELECT tags FROM contacts WHERE email = ?', email)!.tags) as string[];
-const mails = (email: string, source?: string) =>
-  t.app.db.all<any>(`SELECT m.* FROM messages m JOIN contacts c ON c.id = m.contact_id WHERE c.email = ? AND m.direction = 'out' ${source ? 'AND m.source = ?' : ''} ORDER BY m.created_at, m.rowid`, email, ...(source ? [source] : []));
+const tags = async (email: string) => JSON.parse((await t.app.db.get<any>('SELECT tags FROM contacts WHERE email = ?', email))!.tags) as string[];
+const mails = async (email: string, source?: string) =>
+  (await t.app.db.all<any>(`SELECT m.* FROM messages m JOIN contacts c ON c.id = m.contact_id WHERE c.email = ? AND m.direction = 'out' ${source ? 'AND m.source = ?' : ''} ORDER BY m.created_at, m.rowid`, email, ...(source ? [source] : [])));
 const lastEvents = (type: string) => events.filter((e) => e.type === type);
 
 describe('maths', () => {
@@ -98,7 +98,7 @@ describe('failed subscription payments', () => {
     const session = { ...stripe.sessions.get(sid), subscription: sub, customer: 'cus_club', customer_details: { email, name: 'Anna Abo' }, status: 'complete', payment_status: 'paid' };
     meta = session.metadata;
     expect((await sendEvent(t, 'checkout.session.completed', session)).data.handled).toBe('product_purchased');
-    expect(tags(email)).toContain('kauf:club');
+    expect((await tags(email))).toContain('kauf:club');
 
     const next = Math.floor(Date.now() / 1000) + 3 * 86400;
     await sendEvent(t, 'invoice.payment_failed', failed({ id: 'in_f1', next }));
@@ -107,30 +107,30 @@ describe('failed subscription payments', () => {
     expect(cases).toHaveLength(1);
     expect(cases[0]).toMatchObject({ status: 'open', attempts: 1, product_name: 'Club', amount_cents: 2900, contact: { email }, stripe_subscription: sub });
     expect(lastEvents('dunning.started')).toHaveLength(1);
-    const m = mails(email, 'Dunning');
+    const m = (await mails(email, 'Collections'));
     expect(m).toHaveLength(1);
     expect(m[0].subject).toContain('Club');
     expect(m[0].body).toMatch(new RegExp(`${t.app.baseUrl().replace(/\//g, '\\/')}/abo/[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+`));
     expect(m[0].body).toContain('29,00');
-    expect(tags(email)).toContain('kauf:club');
+    expect((await tags(email))).toContain('kauf:club');
 
     // a second attempt updates the same case, no second mail
     await sendEvent(t, 'invoice.payment_failed', failed({ id: 'in_f1', next, attempt: 2 }));
     const again = (await t.api.get('/api/dunning/cases')).data;
     expect(again).toHaveLength(1);
     expect(again[0].attempts).toBe(2);
-    expect(mails(email, 'Dunning')).toHaveLength(1);
+    expect((await mails(email, 'Collections'))).toHaveLength(1);
     expect(lastEvents('dunning.started')).toHaveLength(1);
   });
 
   it('sends the reminder on its day', async () => {
-    t.app.db.run(`UPDATE dunning_cases SET first_failed_at = ? WHERE stripe_subscription = ?`, new Date(Date.now() - 3.2 * 864e5).toISOString(), sub);
+    await t.app.db.run(`UPDATE dunning_cases SET first_failed_at = ? WHERE stripe_subscription = ?`, new Date(Date.now() - 3.2 * 864e5).toISOString(), sub);
     await t.app.services.dunning.sweep(true);
-    const m = mails(email, 'Dunning');
+    const m = (await mails(email, 'Collections'));
     expect(m).toHaveLength(2);
     expect(m[1].subject).toContain('Reminder');
     await t.app.services.dunning.sweep(true);
-    expect(mails(email, 'Dunning')).toHaveLength(2); // not twice
+    expect((await mails(email, 'Collections'))).toHaveLength(2); // not twice
     const c = (await t.api.get('/api/dunning/cases')).data[0];
     expect((await t.api.get(`/api/dunning/cases/${c.id}`)).data.events.map((e: any) => e.kind)).toEqual(expect.arrayContaining(['started', 'failed_again', 'message_first', 'message_reminder']));
   });
@@ -140,15 +140,15 @@ describe('failed subscription payments', () => {
     await new Promise((r) => setTimeout(r, 30));
     const c = (await t.api.get('/api/dunning/cases')).data[0];
     expect(c).toMatchObject({ status: 'failed', access_paused: true });
-    expect(tags(email)).not.toContain('kauf:club');
+    expect((await tags(email))).not.toContain('kauf:club');
     expect(lastEvents('dunning.final_failed')).toHaveLength(1);
     expect(lastEvents('dunning.final_failed')[0].data).toMatchObject({ access: 'paused', productId: p.id });
-    expect(mails(email, 'Dunning').at(-1)!.subject).toContain('paused');
+    expect((await mails(email, 'Collections')).at(-1)!.subject).toContain('paused');
 
     await sendEvent(t, 'invoice.paid', stripeInvoice({ id: 'in_f1', sub, amount: 2900, metadata: meta, email }));
     const after = (await t.api.get('/api/dunning/cases')).data[0];
     expect(after).toMatchObject({ status: 'recovered', access_paused: false });
-    expect(tags(email)).toContain('kauf:club');
+    expect((await tags(email))).toContain('kauf:club');
     expect(lastEvents('dunning.recovered')).toHaveLength(1);
     expect(lastEvents('dunning.recovered')[0].data.access_restored).toBe(true);
     const o = (await t.api.get('/api/dunning/overview')).data;
@@ -161,7 +161,7 @@ describe('failed subscription payments', () => {
     const c = (await t.api.get('/api/dunning/cases?status=failed')).data;
     expect(c).toHaveLength(1);
     expect(c[0].access_paused).toBe(false);
-    expect(tags(email)).toContain('kauf:club');
+    expect((await tags(email))).toContain('kauf:club');
     await sendEvent(t, 'invoice.payment_failed', stripeInvoice({ id: 'in_x', sub: 'sub_foreign', amount: 500, metadata: {}, email: 'fremd@kunde.de', status: 'open' }));
     expect((await t.api.get('/api/dunning/cases')).data.filter((x: any) => x.stripe_subscription === 'sub_foreign')).toHaveLength(0);
     await t.api.put('/api/dunning/settings', { sub: { access_on_final: 'pause', reminder_days: [0, 3, 7] } });
@@ -172,27 +172,27 @@ describe('failed subscription payments', () => {
     const sub2 = 'sub_own1';
     const session = { id: 'cs_own', mode: 'subscription', subscription: sub2, customer: 'cus_own', customer_details: { email: e2, name: 'Otto Own' }, status: 'complete', payment_status: 'paid', metadata: { ...meta }, currency: 'eur', amount_total: 2900 };
     stripe.sessions.set(session.id, session);
-    t.app.db.insert('stripe_checkouts', { id: 'cs_own', location_id: loc(), kind: 'product', product_id: p.id, url: '', mode: 'subscription', amount_cents: 2900, currency: 'EUR', status: 'open', email: e2, meta: session.metadata, created_at: new Date().toISOString() });
+    await t.app.db.insert('stripe_checkouts', { id: 'cs_own', location_id: loc(), kind: 'product', product_id: p.id, url: '', mode: 'subscription', amount_cents: 2900, currency: 'EUR', status: 'open', email: e2, meta: session.metadata, created_at: new Date().toISOString() });
     await sendEvent(t, 'checkout.session.completed', session);
     await t.api.put('/api/dunning/settings', { sub: { retry_mode: 'own', retry_days: [1], final_after_days: 0, reminder_days: [0] } });
     await sendEvent(t, 'invoice.payment_failed', stripeInvoice({ id: 'in_own1', sub: sub2, amount: 2900, metadata: session.metadata, email: e2, status: 'open', next: null }));
     const c = (await t.api.get('/api/dunning/cases')).data.find((x: any) => x.stripe_subscription === sub2);
     expect(c.status).toBe('open'); // with own retries the app is the one deciding
     expect(stripe.last('/v1/invoices/in_own1/pay')).toBeUndefined();
-    t.app.db.run('UPDATE dunning_cases SET first_failed_at = ? WHERE id = ?', new Date(Date.now() - 1.5 * 864e5).toISOString(), c.id);
+    await t.app.db.run('UPDATE dunning_cases SET first_failed_at = ? WHERE id = ?', new Date(Date.now() - 1.5 * 864e5).toISOString(), c.id);
     await t.app.services.dunning.sweep(true);
     expect(stripe.last('/v1/invoices/in_own1/pay')).toBeDefined();
     await t.app.services.dunning.sweep(true);
     expect(stripe.calls.filter((x) => x.path === '/v1/invoices/in_own1/pay')).toHaveLength(1);
     // a retry that fails is logged, not thrown
-    t.app.db.run('UPDATE dunning_cases SET own_retries = ? WHERE id = ?', '[]', c.id);
+    await t.app.db.run('UPDATE dunning_cases SET own_retries = ? WHERE id = ?', '[]', c.id);
     stripe.state.payResult = 'failed';
     const r = await t.api.post(`/api/dunning/cases/${c.id}/retry`);
     expect(r.status).toBe(400);
     stripe.state.payResult = 'paid';
     // the grace period ends the case
     await t.api.put('/api/dunning/settings', { sub: { final_after_days: 14 } });
-    t.app.db.run('UPDATE dunning_cases SET first_failed_at = ? WHERE id = ?', new Date(Date.now() - 15 * 864e5).toISOString(), c.id);
+    await t.app.db.run('UPDATE dunning_cases SET first_failed_at = ? WHERE id = ?', new Date(Date.now() - 15 * 864e5).toISOString(), c.id);
     await t.app.services.dunning.sweep(true);
     expect((await t.api.get(`/api/dunning/cases/${c.id}`)).data).toMatchObject({ status: 'failed' });
     await t.api.put('/api/dunning/settings', { sub: { retry_mode: 'stripe', reminder_days: [0, 3, 7] } });
@@ -201,9 +201,9 @@ describe('failed subscription payments', () => {
   it('lets the team remind, close and switch the access by hand', async () => {
     const e3 = 'hand2@kunde.de';
     const contact = (await t.api.post('/api/contacts', { email: e3, first_name: 'Hanna' })).data;
-    t.app.db.insert('dunning_cases', { id: 'case_hand', location_id: loc(), contact_id: contact.id, product_id: p.id, product_name: 'Club', stripe_subscription: 'sub_hand', stripe_invoice: 'in_hand', status: 'open', amount_cents: 2900, currency: 'EUR', attempts: 1, first_failed_at: new Date().toISOString(), last_failed_at: new Date().toISOString(), reminders: [], own_retries: [], created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    await t.app.db.insert('dunning_cases', { id: 'case_hand', location_id: loc(), contact_id: contact.id, product_id: p.id, product_name: 'Club', stripe_subscription: 'sub_hand', stripe_invoice: 'in_hand', status: 'open', amount_cents: 2900, currency: 'EUR', attempts: 1, first_failed_at: new Date().toISOString(), last_failed_at: new Date().toISOString(), reminders: [], own_retries: [], created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
     expect((await t.api.post('/api/dunning/cases/case_hand/remind')).data.channels).toEqual(['email']);
-    expect(mails(e3, 'Dunning')).toHaveLength(1);
+    expect((await mails(e3, 'Collections'))).toHaveLength(1);
     expect((await t.api.post('/api/dunning/cases/case_hand/access', { on: false })).data.access_paused).toBe(true);
     expect((await t.api.post('/api/dunning/cases/case_hand/close', { reason: 'Kunde hat gekündigt' })).data).toMatchObject({ status: 'closed', closed_reason: 'Kunde hat gekündigt' });
     expect((await t.api.post('/api/dunning/cases/case_hand/close')).status).toBe(400);
@@ -228,7 +228,7 @@ describe('the billing page', () => {
     const sid = new URL(r.headers.get('location')!).pathname.split('/').pop()!;
     const session = { ...stripe.sessions.get(sid), subscription: sub, customer: 'cus_bill', customer_details: { email, name: 'Berta Bill' }, status: 'complete', payment_status: 'paid' };
     await sendEvent(t, 'checkout.session.completed', session);
-    contactId = t.app.db.get<any>('SELECT id FROM contacts WHERE email = ?', email)!.id;
+    contactId = (await t.app.db.get<any>('SELECT id FROM contacts WHERE email = ?', email))!.id;
     stripe.subs.set(sub, { id: sub, object: 'subscription', status: 'active', customer: 'cus_bill', currency: 'eur', current_period_end: Math.floor(Date.UTC(2026, 10, 5) / 1000), items: { data: [{ id: 'si_b', quantity: 1, price: { unit_amount: 1000, currency: 'eur' } }] }, metadata: {} });
     const link = (await t.api.post('/api/dunning/billing-link', { contact_id: contactId })).data;
     expect(link.url).toContain('/abo/');
@@ -338,7 +338,7 @@ describe('the billing page', () => {
     expect((await t.api.put(`/api/dunning/products/${basic.id}`, { switch_to: [oneTime.id] })).status).toBe(400);
     await t.api.put(`/api/dunning/products/${basic.id}`, { switch_to: [pro.id] });
     expect(await page()).toContain('Switch plan');
-    expect(tags(email)).toContain('kauf:basic');
+    expect((await tags(email))).toContain('kauf:basic');
     expect((await post('switch', { sub, product: pro.id })).headers.get('location')).toContain('m=switched');
     const sw = stripe.last(`/v1/subscriptions/${sub}`)!.params;
     expect(sw.get('items[0][id]')).toBe('si_b');
@@ -346,12 +346,12 @@ describe('the billing page', () => {
     expect(sw.get('items[0][price_data][recurring][interval]')).toBe('month');
     expect(sw.get('proration_behavior')).toBe('create_prorations');
     expect(sw.get('metadata[product_id]')).toBe(pro.id);
-    expect(tags(email)).toContain('kauf:pro');
-    expect(tags(email)).not.toContain('kauf:basic');
+    expect((await tags(email))).toContain('kauf:pro');
+    expect((await tags(email))).not.toContain('kauf:basic');
 
     // cancel immediately, when the product says so
     await t.api.put(`/api/dunning/products/${pro.id}`, { cancel_mode: 'now' });
-    t.app.db.run(`UPDATE stripe_checkouts SET product_id = ? WHERE subscription = ?`, pro.id, sub);
+    await t.app.db.run(`UPDATE stripe_checkouts SET product_id = ? WHERE subscription = ?`, pro.id, sub);
     expect(await page()).toContain('Cancel immediately');
     await post('cancel', { sub });
     expect(stripe.subs.get(sub).status).toBe('canceled');
@@ -409,7 +409,7 @@ describe('Mahnstufen for invoices', () => {
     expect(edited.edited).toBe(true);
     const sent = (await t.api.post(`/api/dunning/notices/${list[0].id}/send`)).data;
     expect(sent).toMatchObject({ status: 'sent', channels: ['email'] });
-    const m = mails('privat@kunde.de', 'Payment reminder');
+    const m = (await mails('privat@kunde.de', 'Payment reminder'));
     expect(m).toHaveLength(1);
     expect(m[0].subject).toBe('Kurze Erinnerung');
     expect(m[0].body).toBe('Hallo Paula, bitte zahlen.');
@@ -424,7 +424,7 @@ describe('Mahnstufen for invoices', () => {
     expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
     expect(bytes.toString('latin1')).toContain('Payment reminder');
     expect(bytes.toString('latin1')).toContain('119,00');
-    const row = t.app.db.get<any>('SELECT token FROM dunning_notices WHERE id = ?', list[0].id)!;
+    const row = (await t.app.db.get<any>('SELECT token FROM dunning_notices WHERE id = ?', list[0].id))!;
     expect((await t.api.raw(`/mahnung/${row.token}/pdf`)).status).toBe(200);
     expect((await t.api.raw('/mahnung/nonsense/pdf')).status).toBe(404);
     expect((await t.api.raw(`/mahnung/${'a'.repeat(24)}/pdf`)).status).toBe(404);
@@ -443,8 +443,8 @@ describe('Mahnstufen for invoices', () => {
     expect(n).toMatchObject({ label: '1st dunning notice', status: 'sent', fee_cents: 500, flat_fee_cents: 4000, days_overdue: 40, interest_rate: 10.27 });
     expect(n.interest_cents).toBe(Math.round((100000 * 0.1027 * 40) / 365));
     expect(n.total_cents).toBe(100000 + 500 + 4000 + n.interest_cents);
-    expect(mails('firma@kunde.de', '1st dunning notice')).toHaveLength(1);
-    const body = mails('firma@kunde.de', '1st dunning notice')[0].body as string;
+    expect((await mails('firma@kunde.de', '1st dunning notice'))).toHaveLength(1);
+    const body = (await mails('firma@kunde.de', '1st dunning notice'))[0].body as string;
     expect(body).toContain('/mahnung/');
     expect(body).toContain('late fee');
     // the third level waits for its day
@@ -475,7 +475,7 @@ describe('Mahnstufen for invoices', () => {
     // …and sending a notice for a paid invoice is refused even if the status was missed
     const later = await mkInvoice(contactId, 30);
     const made = (await t.api.post('/api/dunning/run', { invoice_id: later.id })).data.created[0];
-    t.app.db.run(`UPDATE invoices SET status = 'paid' WHERE id = ?`, later.id);
+    await t.app.db.run(`UPDATE invoices SET status = 'paid' WHERE id = ?`, later.id);
     expect((await t.api.post(`/api/dunning/notices/${made.id}/send`)).status).toBe(400);
     expect((await notices(`?invoice_id=${later.id}`))[0].status).toBe('canceled');
     // lifting the hold lets it through
@@ -498,7 +498,7 @@ describe('Mahnstufen for invoices', () => {
     expect(out).toBe(200);
     const failed = (await notices(`?invoice_id=${gi.id}`))[0];
     expect(failed).toMatchObject({ status: 'failed' });
-    expect(failed.error).toContain('Kanal');
+    expect(failed.error).toMatch(/channel/);
     // preview of the amounts
     const pv = (await t.api.get(`/api/dunning/preview?invoice_id=${inv.id}&level=2`)).data;
     expect(pv).toMatchObject({ level: 2, label: '1st dunning notice' });
@@ -515,12 +515,12 @@ describe('Mahnstufen for invoices', () => {
     const act = t.app.services.workflowActions.invoice_dunning_send;
     const run = { location_id: loc(), contact_id: contactId, workflow_id: 'w' } as any;
     const res = await act(run, { mode: 'draft', invoice_id: inv.id }, { event: {} });
-    expect(res.result).toContain('zur Freigabe');
-    expect((await act(run, { mode: 'draft', invoice_id: inv.id }, { event: {} }))).toContain('wartet schon');
-    await expect(act(run, { mode: 'draft', invoice_id: 'unknown' }, { event: {} })).rejects.toThrow('nicht gefunden');
+    expect(res.result).toContain('for approval');
+    expect((await act(run, { mode: 'draft', invoice_id: inv.id }, { event: {} }))).toContain('awaiting approval');
+    await expect(act(run, { mode: 'draft', invoice_id: 'unknown' }, { event: {} })).rejects.toThrow(/not found|nicht gefunden/);
     const link = await t.app.services.workflowActions.dunning_send_link(run, { channel: 'email', subject: 'Link', body: 'Hier: {{dunning.url}}' }, { event: {}, contact: { first_name: 'Paula' } });
     expect(link.vars.billing_url).toContain('/abo/');
-    expect(mails('privat@kunde.de').at(-1)!.body).toContain('/abo/');
+    expect((await mails('privat@kunde.de')).at(-1)!.body).toContain('/abo/');
   });
 });
 
@@ -544,13 +544,13 @@ describe('settings, permissions and isolation', () => {
     expect((await t.api.get('/api/dunning/notices')).data).toEqual([]);
     expect((await t.api.get('/api/dunning/invoices')).data).toEqual([]);
     expect((await t.api.get('/api/dunning/settings')).data.settings.inv.interest.base_rate).toBe(1.27);
-    const c = t.app.db.get<any>('SELECT id FROM dunning_cases LIMIT 1')!;
-    const n = t.app.db.get<any>('SELECT id, invoice_id FROM dunning_notices LIMIT 1')!;
+    const c = (await t.app.db.get<any>('SELECT id FROM dunning_cases LIMIT 1'))!;
+    const n = (await t.app.db.get<any>('SELECT id, invoice_id FROM dunning_notices LIMIT 1'))!;
     for (const [m, path] of [['GET', `/api/dunning/cases/${c.id}`], ['POST', `/api/dunning/cases/${c.id}/remind`], ['POST', `/api/dunning/notices/${n.id}/send`], ['GET', `/api/dunning/notices/${n.id}/pdf`], ['POST', `/api/dunning/invoices/${n.invoice_id}/hold`], ['GET', `/api/dunning/preview?invoice_id=${n.invoice_id}`]] as const) {
       const r = m === 'GET' ? await t.api.get(path) : await t.api.post(path, {});
       expect(r.status, `${m} ${path}`).toBe(404);
     }
-    expect((await t.api.post('/api/dunning/billing-link', { contact_id: t.app.db.get<any>('SELECT id FROM contacts LIMIT 1')!.id })).status).toBe(404);
+    expect((await t.api.post('/api/dunning/billing-link', { contact_id: (await t.app.db.get<any>('SELECT id FROM contacts LIMIT 1'))!.id })).status).toBe(404);
     t.api.setLocation(own);
   });
 });

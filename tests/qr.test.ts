@@ -16,7 +16,7 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const png = async (qs: string) => {
   const r = await t.api.raw(`/api/qr?${qs}`, { headers: { cookie: t.api.cookie } });

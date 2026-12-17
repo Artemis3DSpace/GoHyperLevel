@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { randomBytes } from 'node:crypto';
 import type { App, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
@@ -40,15 +41,15 @@ export const storePublicModule: Module = {
   register(app: App) {
     const { db, router } = app;
     const money = (c: number, cur: string) => centsToMoney(c, cur);
-    const open = (key: string) => {
-      const s = storeByKey(app, key);
+    const open = async (key: string) => {
+      const s = (await storeByKey(app, key));
       if (!s) throw notFound('This store no longer exists');
       return s;
     };
-    const smallBusiness = (loc: string) => invoiceSettings(app, loc).tax_mode === 'small_business';
-    const law = (loc: string) => {
-      const l = cleanLaw(app.location(loc)?.settings.checkout_law);
-      const profile = app.services.legalTexts?.profile?.(loc) as { company?: string; email?: string; street?: string } | undefined;
+    const smallBusiness = async (loc: string) => (await invoiceSettings(app, loc)).tax_mode === 'small_business';
+    const law = async (loc: string) => {
+      const l = cleanLaw((await app.location(loc))?.settings.checkout_law);
+      const profile = (await app.services.legalTexts?.profile?.(loc)) as { company?: string; email?: string; street?: string } | undefined;
       const hosted = !!profile?.company && (!!profile.email || !!profile.street);
       return { terms_url: l.terms_url, withdrawal_url: l.withdrawal_url || (hosted ? String(app.services.legalTexts.hostedUrl(loc, 'widerruf')) : ''), button_text: l.button_text };
     };
@@ -74,12 +75,12 @@ export const storePublicModule: Module = {
     }
 
     /** The quote of a cart for a country (and the tax treatment that country, the cart and a VAT ID mean). */
-    function quoteOf(loc: string, settings: StoreSettings, products: CatalogProduct[], items: CartItem[], o: { country?: string; shipping_id?: string; vat_id?: string }) {
+    async function quoteOf(loc: string, settings: StoreSettings, products: CatalogProduct[], items: CartItem[], o: { country?: string; shipping_id?: string; vat_id?: string }) {
       const lines = items.map((it) => ({ p: quoteProduct(products.find((x) => x.id === it.product_id)!, it.article_id), qty: it.qty }));
       const country = String(o.country ?? '').toUpperCase().slice(0, 2) || settings.countries[0] || 'DE';
-      const inv = invoiceSettings(app, loc);
+      const inv = (await invoiceSettings(app, loc));
       const vat = o.vat_id ? checkVatId(o.vat_id) : null;
-      const seller = app.location(loc)?.settings.invoices ?? {};
+      const seller = (await app.location(loc))?.settings.invoices ?? {};
       const mode: TaxMode = taxModeFor({
         smallBusiness: inv.tax_mode === 'small_business',
         country,
@@ -91,25 +92,25 @@ export const storePublicModule: Module = {
       return { quote: buildQuote({ items: lines, settings, mode, country, shipping_id: o.shipping_id }), country, vat: vat?.valid ? vat.normalized : '' };
     }
     /** What a gift card would pay of a total (preview; the checkout holds it for real). */
-    function giftPreview(loc: string, code: string, total: number, currency: string): { gift_cents: number; gift_error: string } {
+    async function giftPreview(loc: string, code: string, total: number, currency: string): Promise<{ gift_cents: number; gift_error: string }> {
       if (!code) return { gift_cents: 0, gift_error: '' };
-      const c = app.services.giftCards?.check(loc, code, currency);
+      const c = await app.services.giftCards?.check(loc, code, currency);
       if (!c || c.available_cents <= 0) return { gift_cents: 0, gift_error: 'This gift card is invalid, expired or used up' };
       let gift = Math.min(c.available_cents, total);
       const rest = total - gift;
       if (rest > 0 && rest < MIN_CENTS) gift = Math.max(0, total - MIN_CENTS);
       return { gift_cents: gift, gift_error: gift > 0 ? '' : 'The gift card cannot be redeemed for this small amount' };
     }
-    const providersOf = (loc: string) => readyProviders(app, loc).map((p) => ({ id: p.id, label: p.label, methods: p.methods(app, loc) }));
+    const providersOf = async (loc: string) => asyncMap(await readyProviders(app, loc), async (p) => ({ id: p.id, label: p.label, methods: await p.methods(app, loc) }));
 
     // --- cart (server session; the browser keeps it in localStorage too) ---------------------------------------------------------
-    router.post('/api/public/store/:key/cart', 'public', (ctx) => {
-      const { locationId: loc, settings } = open(ctx.params.key);
+    router.post('/api/public/store/:key/cart', 'public', async (ctx) => {
+      const { locationId: loc, settings } = (await open(ctx.params.key));
       if (throttled(`cart:${ctx.ip}`, 600)) throw new HttpError(429, 'Too many requests – please wait a moment');
       const b = ctx.body ?? {};
-      const products = catalog(app, loc, { publishedOnly: true });
+      const products = (await catalog(app, loc, { publishedOnly: true }));
       const tok = typeof b.token === 'string' && /^[A-Za-z0-9_-]{16,40}$/.test(b.token) ? b.token : '';
-      let cart = tok ? parseJson(db.get<any>(`SELECT * FROM store_carts WHERE id = ? AND location_id = ? AND status = 'open'`, tok, loc), ['items']) : undefined;
+      let cart = tok ? parseJson((await db.get<any>(`SELECT * FROM store_carts WHERE id = ? AND location_id = ? AND status = 'open'`, tok, loc)), ['items']) : undefined;
       // A recovery link (?cart=…) brings the server's cart back when the browser has none.
       const raw = Array.isArray(b.items) && (b.items.length || !cart) ? b.items : (cart?.items ?? []);
       const { items, removed } = cleanItems(products, raw);
@@ -117,32 +118,32 @@ export const storePublicModule: Module = {
       if (email && !EMAIL.test(email)) throw bad('Please enter a valid email address');
       if (!cart && items.length) {
         cart = { id: token(18), location_id: loc, items, email, country: '', status: 'open', created_at: now(), updated_at: now() };
-        db.insert('store_carts', cart);
+        await db.insert('store_carts', cart);
       } else if (cart) {
         // Changing the cart starts the abandoned-cart clock again.
-        db.run('UPDATE store_carts SET items = ?, email = ?, updated_at = ?, reminded_at = NULL WHERE id = ?', JSON.stringify(items), email, now(), cart.id);
+        await db.run('UPDATE store_carts SET items = ?, email = ?, updated_at = ?, reminded_at = NULL WHERE id = ?', JSON.stringify(items), email, now(), cart.id);
       }
-      const q = items.length ? quoteOf(loc, settings, products, items, { country: b.country }).quote : null;
+      const q = items.length ? (await quoteOf(loc, settings, products, items, { country: b.country })).quote : null;
       return { token: cart?.id ?? '', items, removed, lines: q?.lines ?? [], goods_cents: q?.goods_cents ?? 0, currency: settings.currency };
     });
 
-    router.post('/api/public/store/:key/quote', 'public', (ctx) => {
-      const { locationId: loc, settings } = open(ctx.params.key);
+    router.post('/api/public/store/:key/quote', 'public', async (ctx) => {
+      const { locationId: loc, settings } = (await open(ctx.params.key));
       const b = ctx.body ?? {};
-      const products = catalog(app, loc, { publishedOnly: true });
+      const products = (await catalog(app, loc, { publishedOnly: true }));
       const { items } = cleanItems(products, b.items);
       if (!items.length) throw bad('The basket is empty');
-      const { quote, vat } = quoteOf(loc, settings, products, items, { country: b.country, shipping_id: b.shipping_id, vat_id: b.company ? b.vat_id : '' });
-      const gift = giftPreview(loc, String(b.gift_code ?? '').slice(0, 40), quote.total_cents, settings.currency);
-      return { ...quote, items: undefined, ...gift, due_cents: quote.total_cents - gift.gift_cents, vat_id: vat, providers: providersOf(loc), currency: settings.currency };
+      const { quote, vat } = (await quoteOf(loc, settings, products, items, { country: b.country, shipping_id: b.shipping_id, vat_id: b.company ? b.vat_id : '' }));
+      const gift = await giftPreview(loc, String(b.gift_code ?? '').slice(0, 40), quote.total_cents, settings.currency);
+      return { ...quote, items: undefined, ...gift, due_cents: quote.total_cents - gift.gift_cents, vat_id: vat, providers: await providersOf(loc), currency: settings.currency };
     });
 
     // --- checkout: the order, then the payment ------------------------------------------------------------------------------------
     router.post('/api/public/store/:key/checkout', 'public', async (ctx) => {
-      const { locationId: loc, settings } = open(ctx.params.key);
+      const { locationId: loc, settings } = (await open(ctx.params.key));
       if (throttled(`checkout:${ctx.ip}`, 30)) throw new HttpError(429, 'Too many order attempts – please try again in an hour');
       const b = ctx.body ?? {};
-      const products = catalog(app, loc, { publishedOnly: true });
+      const products = (await catalog(app, loc, { publishedOnly: true }));
       const { items } = cleanItems(products, b.items);
       if (!items.length) throw bad('The basket is empty');
       const email = normalizeEmail(b.email);
@@ -152,33 +153,33 @@ export const storePublicModule: Module = {
       const country = String(b.country ?? '').toUpperCase().slice(0, 2);
       if (!settings.countries.includes(country)) throw bad('Sorry, we do not deliver to this country');
       const company = str(b.company, 'Company', { max: 120 });
-      const { quote, vat } = quoteOf(loc, settings, products, items, { country, shipping_id: b.shipping_id, vat_id: company ? b.vat_id : '' });
+      const { quote, vat } = (await quoteOf(loc, settings, products, items, { country, shipping_id: b.shipping_id, vat_id: company ? b.vat_id : '' }));
       if (quote.problems.length) throw bad(quote.problems[0]);
       const address = { company, street: str(b.street, 'Street', { required: quote.needs_shipping, max: 150 }), postal_code: str(b.postal_code, 'Postcode', { required: quote.needs_shipping, max: 12 }), city: str(b.city, 'City', { required: quote.needs_shipping, max: 80 }), country };
-      const l = law(loc);
+      const l = (await law(loc));
       if (l.terms_url && settings.terms_required && b.accept_terms !== true) throw bad('Please accept the terms and conditions');
       const giftCode = String(b.gift_code ?? '').slice(0, 40);
-      const gift = giftPreview(loc, giftCode, quote.total_cents, settings.currency);
+      const gift = await giftPreview(loc, giftCode, quote.total_cents, settings.currency);
       if (giftCode && gift.gift_error) throw bad(gift.gift_error);
       const due = quote.total_cents - gift.gift_cents;
       const providerId = String(b.provider ?? '');
-      if (due > 0 && !readyProviders(app, loc).some((p) => p.id === providerId)) throw bad('Please choose a payment method');
+      if (due > 0 && !(await readyProviders(app, loc)).some((p) => p.id === providerId)) throw bad('Please choose a payment method');
       if (due > 0 && due < MIN_CENTS) throw bad('The amount is too small for an online payment');
       const recipientEmail = normalizeEmail(b.gift_recipient_email);
       if (recipientEmail && !EMAIL.test(recipientEmail)) throw bad('The email for the gift card is invalid');
       const name = `${first} ${last}`;
       const phone = str(b.phone, 'Phone', { max: 40 });
-      const contact = upsertContact(app, loc, { email, first_name: first, last_name: last, phone: phone || undefined, company: company || undefined, address: address.street || undefined, postal_code: address.postal_code || undefined, city: address.city || undefined, country }, { source: 'Online store', publicInput: true }).contact;
-      const cartId = typeof b.token === 'string' && db.get('SELECT 1 AS x FROM store_carts WHERE id = ? AND location_id = ?', b.token, loc) ? b.token : null;
-      if (cartId) db.run('UPDATE store_carts SET email = ?, contact_id = ?, updated_at = ? WHERE id = ?', email, contact.id, now(), cartId);
+      const contact = (await upsertContact(app, loc, { email, first_name: first, last_name: last, phone: phone || undefined, company: company || undefined, address: address.street || undefined, postal_code: address.postal_code || undefined, city: address.city || undefined, country }, { source: 'Online store', publicInput: true })).contact;
+      const cartId = typeof b.token === 'string' && (await db.get('SELECT 1 AS x FROM store_carts WHERE id = ? AND location_id = ?', b.token, loc)) ? b.token : null;
+      if (cartId) await db.run('UPDATE store_carts SET email = ?, contact_id = ?, updated_at = ? WHERE id = ?', email, contact.id, now(), cartId);
       const orderId = id();
       const orderToken = token(18);
       let number = '';
       const shippingCents = quote.shipping?.price_cents ?? 0;
-      const session = db.tx(() => {
-        const seq = db.get<{ seq: number }>('UPDATE store_settings SET seq = seq + 1 WHERE location_id = ? RETURNING seq', loc)!.seq;
+      const session = (await db.tx(async () => {
+        const seq = (await db.get<{ seq: number }>('UPDATE store_settings SET seq = seq + 1 WHERE location_id = ? RETURNING seq', loc))!.seq;
         number = `${settings.order_prefix}${seq}`;
-        db.insert('store_orders', {
+        await db.insert('store_orders', {
           id: orderId,
           location_id: loc,
           number,
@@ -211,14 +212,14 @@ export const storePublicModule: Module = {
           created_at: now(),
           updated_at: now(),
         });
-        const base = `${app.baseUrl()}/store/${encodeURIComponent(storeKey(app, loc))}`;
-        const s = startSession(app, {
+        const base = `${app.baseUrl()}/store/${encodeURIComponent((await storeKey(app, loc)))}`;
+        const s = (await startSession(app, {
           locationId: loc,
           purpose: 'store_order',
           refId: orderId,
           amountCents: quote.total_cents,
           currency: settings.currency,
-          description: `Order ${number} – ${app.location(loc)?.name ?? ''}`.slice(0, 120),
+          description: `Order ${number} – ${(await app.location(loc))?.name ?? ''}`.slice(0, 120),
           email,
           name,
           address: { name, street: address.street, postal_code: address.postal_code, city: address.city, country },
@@ -226,20 +227,20 @@ export const storePublicModule: Module = {
           returnUrl: `${base}/order/${orderToken}`,
           cancelUrl: `${base}/checkout`,
           giftCode: giftCode || undefined,
-        });
-        db.run('UPDATE store_orders SET pay_session_id = ?, gift_cents = ? WHERE id = ?', s.id, s.gift_cents, orderId);
+        }));
+        await db.run('UPDATE store_orders SET pay_session_id = ?, gift_cents = ? WHERE id = ?', s.id, s.gift_cents, orderId);
         return s;
-      });
-      app.events.emit(loc, 'store.order_placed', { contactId: contact.id, orderId, productIds: [...new Set(items.map((i) => i.product_id))], order: { id: orderId, number, total_cents: quote.total_cents, currency: settings.currency, items: quote.lines, status_url: `${app.baseUrl()}/store/${encodeURIComponent(storeKey(app, loc))}/order/${orderToken}` } });
+      }));
+      app.events.emit(loc, 'store.order_placed', { contactId: contact.id, orderId, productIds: [...new Set(items.map((i) => i.product_id))], order: { id: orderId, number, total_cents: quote.total_cents, currency: settings.currency, items: quote.lines, status_url: `${app.baseUrl()}/store/${encodeURIComponent((await storeKey(app, loc)))}/order/${orderToken}` } });
       let r: { url: string; settled?: boolean };
       try {
         r = await checkoutSession(app, session, session.amount_cents === 0 ? 'giftcard' : providerId);
       } catch (e) {
         // The provider did not make a page (down, refused): the order is cancelled and a held gift card is free again.
-        lapseSession(app, getSession(app, session.id) ?? session, 'cancelled');
+        await lapseSession(app, (await getSession(app, session.id)) ?? session, 'cancelled');
         throw e;
       }
-      return { order: { number, token: orderToken }, redirect: r.settled ? `/store/${encodeURIComponent(storeKey(app, loc))}/order/${orderToken}` : r.url };
+      return { order: { number, token: orderToken }, redirect: r.settled ? `/store/${encodeURIComponent((await storeKey(app, loc)))}/order/${orderToken}` : r.url };
     });
 
     // --- pages -------------------------------------------------------------------------------------------------------------------------
@@ -254,23 +255,23 @@ export const storePublicModule: Module = {
 .pill{display:inline-block;padding:2px 10px;border-radius:99px;background:#eef2ff;font-size:13px}
 </style>`;
 
-    router.get('/store/:key/checkout', 'public', (ctx) => {
-      const found = storeByKey(app, ctx.params.key);
+    router.get('/store/:key/checkout', 'public', async (ctx) => {
+      const found = (await storeByKey(app, ctx.params.key));
       if (!found) return html(publicPage({ title: 'Not found', body: '<div class="wrap"><div class="card"><h1>Not found</h1><p class="muted">This store no longer exists.</p></div></div>' }), 404);
       const { locationId: loc, settings } = found;
-      const location = app.location(loc)!;
-      const l = law(loc);
+      const location = (await app.location(loc))!;
+      const l = (await law(loc));
       const n = nonce();
       const rawButton = l.button_text === DEFAULT_BUTTON ? 'Place order with obligation to pay' : l.button_text;
       const data = {
-        key: storeKey(app, loc),
+        key: (await storeKey(app, loc)),
         currency: settings.currency,
         countries: settings.countries.map((c) => [c, COUNTRY_NAMES[c] ?? c]),
         terms_url: settings.terms_required ? l.terms_url : '',
         withdrawal_url: l.withdrawal_url,
         button: rawButton.charAt(0).toUpperCase() + rawButton.slice(1),
         note: settings.checkout_note,
-        small_business: smallBusiness(loc),
+        small_business: (await smallBusiness(loc)),
         gift: !!app.services.giftCards,
         eu: EU,
       };
@@ -310,18 +311,18 @@ export const storePublicModule: Module = {
 
     /** The buyer's page of an order: status, what was bought, tracking – and "Jetzt bezahlen" while the payment is open. */
     router.get('/store/:key/order/:token', 'public', async (ctx) => {
-      const found = storeByKey(app, ctx.params.key);
-      let o = found ? parseJson(db.get<any>('SELECT * FROM store_orders WHERE token = ? AND location_id = ?', ctx.params.token, found.locationId), ['items', 'address', 'shipping', 'meta']) : undefined;
+      const found = (await storeByKey(app, ctx.params.key));
+      let o = found ? parseJson((await db.get<any>('SELECT * FROM store_orders WHERE token = ? AND location_id = ?', ctx.params.token, found.locationId)), ['items', 'address', 'shipping', 'meta']) : undefined;
       if (!found || !o) return html(publicPage({ title: 'Not found', body: '<div class="wrap"><div class="card"><h1>Not found</h1><p class="muted">This order does not exist.</p></div></div>' }), 404);
       // Back from the provider before its webhook: ask once in a while.
       if (o.status === 'pending' && o.pay_session_id && !throttled(`ord:${ctx.ip}`, 120)) {
-        const s = getSession(app, o.pay_session_id);
+        const s = (await getSession(app, o.pay_session_id));
         if (s && s.provider_ref) await refreshSession(app, s).catch((e) => console.error('[store] refresh', (e as Error).message));
-        o = parseJson(db.get<any>('SELECT * FROM store_orders WHERE id = ?', o.id), ['items', 'address', 'shipping', 'meta']);
+        o = parseJson((await db.get<any>('SELECT * FROM store_orders WHERE id = ?', o.id)), ['items', 'address', 'shipping', 'meta']);
       }
-      const location = app.location(o.location_id)!;
-      const s = o.pay_session_id ? getSession(app, o.pay_session_id) : undefined;
-      const inv = o.invoice_id ? db.get<{ public_token: string; number: string; finalised_at: string | null }>('SELECT public_token, number, finalised_at FROM invoices WHERE id = ?', o.invoice_id) : undefined;
+      const location = (await app.location(o.location_id))!;
+      const s = o.pay_session_id ? (await getSession(app, o.pay_session_id)) : undefined;
+      const inv = o.invoice_id ? (await db.get<{ public_token: string; number: string; finalised_at: string | null }>('SELECT public_token, number, finalised_at FROM invoices WHERE id = ?', o.invoice_id)) : undefined;
       const state =
         o.status === 'paid'
           ? `<p class="ok">Thank you! Payment has been received.${o.fulfilment === 'shipped' ? ' Your order is on its way.' : o.fulfilment === 'delivered' ? ' Your order has been delivered.' : ''}</p>`
@@ -355,17 +356,17 @@ ${inv?.finalised_at ? `<p><a class="btn secondary" href="/i/${escapeHtml(inv.pub
 .sdetail h1,.sdetail h2{margin:0 0 .3em}.sdetail .sprice{font-weight:800;font-size:1.6em;margin:0}.sdetail .stax{font-size:.78em;color:var(--muted);margin:0}.sdetail form{margin-top:1em;display:flex;flex-direction:column;gap:.6em}
 .sdetail select,.sdetail input{padding:.55em;border:1px solid var(--line);border-radius:var(--r-sm);font:inherit;background:var(--c-bg);color:inherit}.sdetail .btn{width:100%;text-align:center;border:0;cursor:pointer;font:inherit}.sdetail .sqty{display:flex;gap:.5em;align-items:center}.sdetail .sqty input{width:5em}.sdetail .sout{color:var(--muted)}`;
 
-    const env2store = (env: BlockEnv) => {
-      const settings = settingsOf(app, env.locationId);
-      return settings.enabled ? { settings, url: `${app.baseUrl()}/store/${encodeURIComponent(storeKey(app, env.locationId))}/checkout` } : undefined;
+    const env2store = async (env: BlockEnv) => {
+      const settings = (await settingsOf(app, env.locationId));
+      return settings.enabled ? { settings, url: `${app.baseUrl()}/store/${encodeURIComponent((await storeKey(app, env.locationId)))}/checkout` } : undefined;
     };
-    const taxNote = (env: BlockEnv, p: CatalogProduct, physical: boolean) => {
-      const small = smallBusiness(env.locationId);
+    const taxNote = async (env: BlockEnv, p: CatalogProduct, physical: boolean) => {
+      const small = (await smallBusiness(env.locationId));
       const vat = p.kind === 'gift_card' ? 'Gift card, VAT-free at purchase' : small ? 'Exempt from VAT (§ 19 UStG)' : p.tax_rate ? `incl. ${p.tax_rate}% VAT` : 'excl. VAT';
       return `${vat}${physical ? ', plus shipping' : ''}`;
     };
-    const priceOf = (env: BlockEnv, p: CatalogProduct) => {
-      const mode: TaxMode = smallBusiness(env.locationId) ? 'small_business' : 'standard';
+    const priceOf = async (env: BlockEnv, p: CatalogProduct) => {
+      const mode: TaxMode = (await smallBusiness(env.locationId)) ? 'small_business' : 'standard';
       const prices = (p.variants.length ? p.variants.map((v) => v.net_cents) : [p.net_cents]).map((net) => grossUnit({ net_cents: net, tax_rate: p.tax_rate, kind: p.kind }, mode));
       const min = Math.min(...prices);
       return `${prices.some((x) => x !== min) ? 'from ' : ''}${money(min, p.currency)}`;
@@ -384,25 +385,24 @@ ${inv?.finalised_at ? `<p><a class="btn secondary" href="/i/${escapeHtml(inv.pub
     siteBlocks(app).set('store_products', {
       type: 'store_products',
       css: CARD_CSS,
-      render: (env, b, o) => {
-        const store = env2store(env);
+      render: async (env, b, o) => {
+        const store = (await env2store(env));
         if (!store) return hint(env, b, o, 'The online store is not enabled yet (Revenue → Online store → Settings).');
-        let list = catalog(app, env.locationId, { publishedOnly: true });
+        let list = (await catalog(app, env.locationId, { publishedOnly: true }));
         const col = String(b.collection ?? '').trim();
         if (col) {
-          const c = db.get<{ id: string }>('SELECT id FROM store_collections WHERE location_id = ? AND (slug = ? OR id = ?)', env.locationId, col.toLowerCase(), col);
+          const c = (await db.get<{ id: string }>('SELECT id FROM store_collections WHERE location_id = ? AND (slug = ? OR id = ?)', env.locationId, col.toLowerCase(), col));
           list = c ? list.filter((p) => p.collection_ids.includes(c.id)) : [];
         }
         list = list.slice(0, Math.max(1, Math.min(48, Math.round(Number(b.limit) || 12))));
         if (!list.length) return hint(env, b, o, 'No published products yet (Online store → Products).');
         const detail = String(b.detail_url ?? '').trim();
         const cols = Math.max(1, Math.min(4, Math.round(Number(b.columns) || 3)));
-        const cards = list
-          .map((p, i) => {
+        const cards = (await asyncMap(list, async (p, i) => {
             const link = detail ? `${resolveHref(env, detail)}${resolveHref(env, detail).includes('?') ? '&' : '?'}product=${encodeURIComponent(p.slug)}` : '';
             const image = p.images[0] ? imgTag(env, { src: p.images[0], alt: p.name, sizes: '(max-width:480px) 100vw, 33vw' }) : '';
-            return `<article class="scard"><div class="simg">${link ? `<a href="${escapeHtml(link)}" tabindex="-1" aria-hidden="true">${image}</a>` : image}</div><div class="sbody"><h3>${link ? `<a href="${escapeHtml(link)}">${escapeHtml(p.name)}</a>` : escapeHtml(p.name)}</h3><p class="sprice">${escapeHtml(priceOf(env, p))}</p><p class="stax">${escapeHtml(taxNote(env, p, p.kind === 'physical'))}</p>${addForm(store.url, p, variantSelect(p, `v-${b.id}-${i}`), String(b.button_text || 'Add to basket'))}</div></article>`;
-          })
+            return `<article class="scard"><div class="simg">${link ? `<a href="${escapeHtml(link)}" tabindex="-1" aria-hidden="true">${image}</a>` : image}</div><div class="sbody"><h3>${link ? `<a href="${escapeHtml(link)}">${escapeHtml(p.name)}</a>` : escapeHtml(p.name)}</h3><p class="sprice">${escapeHtml((await priceOf(env, p)))}</p><p class="stax">${escapeHtml((await taxNote(env, p, p.kind === 'physical')))}</p>${addForm(store.url, p, variantSelect(p, `v-${b.id}-${i}`), String(b.button_text || 'Add to basket'))}</div></article>`;
+          }))
           .join('');
         return wrap(env, b, o.bare, `${b.heading ? `<h2>${escapeHtml(String(b.heading))}</h2>` : ''}<div class="sgrid" style="--cols:${cols}">${cards}</div>`, { wide: true });
       },
@@ -411,10 +411,10 @@ ${inv?.finalised_at ? `<p><a class="btn secondary" href="/i/${escapeHtml(inv.pub
     siteBlocks(app).set('store_product', {
       type: 'store_product',
       css: DETAIL_CSS,
-      render: (env, b, o) => {
-        const store = env2store(env);
+      render: async (env, b, o) => {
+        const store = (await env2store(env));
         if (!store) return hint(env, b, o, 'The online store is not enabled yet (Revenue → Online store → Settings).');
-        const list = catalog(app, env.locationId, { publishedOnly: true });
+        const list = (await catalog(app, env.locationId, { publishedOnly: true }));
         // A fixed product, or the one the product list links to (?product=<slug>) – one detail page for the whole store.
         const want = String(b.product_id || env.ctx?.query.get('product') || '').slice(0, 80);
         const p = list.find((x) => x.id === want || x.slug === want) ?? (env.preview ? list[0] : undefined);
@@ -423,7 +423,7 @@ ${inv?.finalised_at ? `<p><a class="btn secondary" href="/i/${escapeHtml(inv.pub
         const level = b.heading_level === '2' ? 'h2' : 'h1';
         const stock = p.variants.length ? '' : p.stock !== null && p.stock > 0 && p.stock <= 5 ? `<p class="stax">Only ${p.stock} available</p>` : '';
         const body = `<div class="sdetail"><div class="sgal">${imgs[0] ?? ''}${imgs.length > 1 ? `<div class="sthumbs">${imgs.slice(1, 6).join('')}</div>` : ''}</div><div>
-<${level}>${escapeHtml(String(b.heading || p.name))}</${level}><p class="sprice">${escapeHtml(priceOf(env, p))}</p><p class="stax">${escapeHtml(taxNote(env, p, p.kind === 'physical'))}</p>${stock}
+<${level}>${escapeHtml(String(b.heading || p.name))}</${level}><p class="sprice">${escapeHtml((await priceOf(env, p)))}</p><p class="stax">${escapeHtml((await taxNote(env, p, p.kind === 'physical')))}</p>${stock}
 ${b.show_description === false || !p.description ? '' : `<div class="sdesc">${miniMarkdown(p.description)}</div>`}
 ${addForm(store.url, p, `${variantSelect(p, `v-${b.id}`)}<div class="sqty"><label for="q-${b.id}">Quantity</label><input id="q-${b.id}" type="number" name="qty" min="1" max="99" value="1"></div>`, String(b.button_text || 'Add to basket'))}</div></div>`;
         return wrap(env, b, o.bare, body, { wide: true });

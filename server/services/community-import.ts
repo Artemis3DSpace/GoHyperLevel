@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { bad } from '../core/http.js';
 import { id, normalizeEmail, now } from '../core/util.js';
@@ -181,14 +182,14 @@ export interface MemberInput {
   tier_map?: Record<string, string>;
 }
 
-export function planMembers(app: App, g: any, input: MemberInput): MemberPlan {
+export async function planMembers(app: App, g: any, input: MemberInput): Promise<MemberPlan> {
   const rows = parseCsv(String(input.csv ?? ''));
   if (rows.length < 2) throw bad('Die Datei braucht eine Kopfzeile und mindestens eine Zeile mit einem Mitglied');
   const header = rows[0].map((x) => x.trim());
   const cols = detectColumns(header, input.mapping ?? {});
   if (cols.email === undefined) throw bad('In der Datei fehlt eine E-Mail-Spalte (z. B. „Email“). Die Kopfzeile lautet: ' + header.join(', '));
   const order = input.date_order === 'dmy' || input.date_order === 'mdy' ? input.date_order : 'auto';
-  const tiers = tiersOf(app, g.id);
+  const tiers = (await tiersOf(app, g.id));
   const byName = new Map(tiers.map((t) => [norm(t.name), t]));
   const defaultTier = input.tier_id ? tiers.find((t) => t.id === input.tier_id) : tiers.find((t) => !t.product_id && !t.annual_product_id) ?? tiers[0];
   if (input.tier_id && !defaultTier) throw bad('Die gewählte Stufe gehört nicht zu dieser Gruppe');
@@ -201,7 +202,7 @@ export function planMembers(app: App, g: any, input: MemberInput): MemberPlan {
   const cell = (r: string[], f: Field) => (cols[f] === undefined ? '' : String(r[cols[f]!] ?? '').trim());
   const seen = new Set<string>();
   const unmatched = new Set<string>();
-  const items: PlanItem[] = rows.slice(1).map((r, i) => {
+  const items: PlanItem[] = (await asyncMap(rows.slice(1), async (r, i) => {
     const email = normalizeEmail(cell(r, 'email'));
     const nameCell = cell(r, 'name');
     let first = cell(r, 'first_name');
@@ -233,16 +234,16 @@ export function planMembers(app: App, g: any, input: MemberInput): MemberPlan {
     if (seen.has(email)) return { ...item, state: 'duplicate', reason: 'Steht schon weiter oben in der Datei' };
     seen.add(email);
     if (cell(r, 'joined') && !item.joined_at) item.reason = `Datum „${cell(r, 'joined')}“ nicht erkannt – es gilt heute`;
-    const c = app.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', g.location_id, email);
+    const c = (await app.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', g.location_id, email));
     if (c) {
-      const m = membershipOf(app, g.id, c.id);
+      const m = (await membershipOf(app, g.id, c.id));
       if (m && (m.status === 'active' || m.status === 'trialing' || m.status === 'past_due')) return { ...item, state: 'member_exists', reason: 'Ist schon Mitglied' };
-      if (app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ? AND banned_at IS NOT NULL', g.id, c.id)) return { ...item, state: 'member_exists', reason: 'Ist in dieser Gruppe gesperrt' };
-      if (app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, c.id)) return { ...item, state: 'member_exists', reason: 'Ist schon in der Gruppe' };
+      if ((await app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ? AND banned_at IS NOT NULL', g.id, c.id))) return { ...item, state: 'member_exists', reason: 'Ist in dieser Gruppe gesperrt' };
+      if ((await app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, c.id))) return { ...item, state: 'member_exists', reason: 'Ist schon in der Gruppe' };
       return { ...item, state: 'contact_exists' };
     }
     return item;
-  });
+  }));
   const counts = { total: items.length, new: 0, contact_exists: 0, member_exists: 0, invalid: 0, duplicate: 0 } as MemberPlan['counts'];
   for (const it of items) counts[it.state]++;
   const mode = cleanGroupAccess(g.access).mode;
@@ -283,9 +284,9 @@ export interface RunResult {
 export async function runMembers(app: App, g: any, plan: MemberPlan, opts: RunOptions = {}): Promise<RunResult> {
   if (plan.access_mode !== 'join' && plan.access_mode !== 'tags') throw bad('Bitte stelle die Gruppe zuerst auf „Beitritt über die Community-Seite“ um');
   const { db } = app;
-  const page = db.get<{ slug: string }>('SELECT slug FROM community_pages WHERE group_id = ?', g.id);
+  const page = (await db.get<{ slug: string }>('SELECT slug FROM community_pages WHERE group_id = ?', g.id));
   const slug = page?.slug ?? g.slug;
-  const tiers = new Map(tiersOf(app, g.id).map((t) => [t.id, t]));
+  const tiers = new Map((await tiersOf(app, g.id)).map((t) => [t.id, t]));
   const accessTag = plan.access_mode === 'tags' ? cleanGroupAccess(g.access).tags[0] : undefined;
   const res: RunResult = { created: 0, updated: 0, skipped: 0, mails: 0, points: 0 };
   const mailTo: { email: string; first: string }[] = [];
@@ -297,37 +298,37 @@ export async function runMembers(app: App, g: any, plan: MemberPlan, opts: RunOp
     const tier = it.tier_id ? tiers.get(it.tier_id) : undefined;
     const joined = it.joined_at ?? now();
     const tags = ['community', `community:${slug}`, 'import', ...(accessTag ? [accessTag] : []), ...(tier ? [`stufe:${tier.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`, ...tier.tags] : []), ...it.tags];
-    const { contact, created } = upsertContact(app, g.location_id, { first_name: it.first_name, last_name: it.last_name, email: it.email, ...(it.phone ? { phone: it.phone } : {}) }, { source: 'Import (Community)', tags, quiet: !opts.trigger_workflows });
-    db.tx(() => {
-      const cur = membershipOf(app, g.id, contact.id);
+    const { contact, created } = (await upsertContact(app, g.location_id, { first_name: it.first_name, last_name: it.last_name, email: it.email, ...(it.phone ? { phone: it.phone } : {}) }, { source: 'Import (Community)', tags, quiet: !opts.trigger_workflows }));
+    await db.tx(async () => {
+      const cur = (await membershipOf(app, g.id, contact.id));
       if (!cur) {
-        db.insert('community_memberships', { id: id(), location_id: g.location_id, group_id: g.id, contact_id: contact.id, tier_id: tier?.id ?? null, status: 'active', source: 'import', billing: 'free', answers: {}, joined_at: joined, requested_at: joined, approved_at: now(), approved_by: opts.by ?? '', created_at: now(), updated_at: now(), note: 'Import', left_reason: '', coupon_code: '', consent: 0 });
+        await db.insert('community_memberships', { id: id(), location_id: g.location_id, group_id: g.id, contact_id: contact.id, tier_id: tier?.id ?? null, status: 'active', source: 'import', billing: 'free', answers: {}, joined_at: joined, requested_at: joined, approved_at: now(), approved_by: opts.by ?? '', created_at: now(), updated_at: now(), note: 'Import', left_reason: '', coupon_code: '', consent: 0 });
       } else {
-        db.update('community_memberships', cur.id, { tier_id: tier?.id ?? cur.tier_id, status: 'active', source: 'import', billing: 'free', joined_at: cur.joined_at && cur.joined_at < joined ? cur.joined_at : joined, approved_at: now(), canceled_at: null, cancel_at: null, past_due_at: null, left_reason: '', updated_at: now() });
+        await db.update('community_memberships', cur.id, { tier_id: tier?.id ?? cur.tier_id, status: 'active', source: 'import', billing: 'free', joined_at: cur.joined_at && cur.joined_at < joined ? cur.joined_at : joined, approved_at: now(), canceled_at: null, cancel_at: null, past_due_at: null, left_reason: '', updated_at: now() });
       }
-      db.run('INSERT OR IGNORE INTO community_members (group_id, contact_id, location_id, joined_at, last_seen_at, level) VALUES (?, ?, ?, ?, NULL, 1)', g.id, contact.id, g.location_id, joined);
+      await db.run('INSERT OR IGNORE INTO community_members (group_id, contact_id, location_id, joined_at, last_seen_at, level) VALUES (?, ?, ?, ?, NULL, 1)', g.id, contact.id, g.location_id, joined);
     });
-    ensureProfile(app, g.location_id, contact);
-    if (!created) addTags(app, g.location_id, contact.id, tags);
+    await ensureProfile(app, g.location_id, contact);
+    if (!created) await addTags(app, g.location_id, contact.id, tags);
     if (opts.grant_tier_access !== false) for (const cid of tier?.course_ids ?? []) {
       try {
-        grantAccess(app, g.location_id, cid, contact.id, 'community', `tier:${tier!.id}`);
+        await grantAccess(app, g.location_id, cid, contact.id, 'community', `tier:${tier!.id}`);
       } catch (e) {
         console.error('[community] import tier course', (e as Error).message);
       }
     }
-    if (opts.import_points && it.points > 0 && !db.get(`SELECT 1 FROM community_points WHERE group_id = ? AND contact_id = ? AND reason = 'import'`, g.id, contact.id)) {
-      db.insert('community_points', { id: id(), location_id: g.location_id, group_id: g.id, contact_id: contact.id, points: it.points, reason: 'import', target_id: '', actor_id: opts.by ?? '', created_at: now() });
+    if (opts.import_points && it.points > 0 && !(await db.get(`SELECT 1 FROM community_points WHERE group_id = ? AND contact_id = ? AND reason = 'import'`, g.id, contact.id))) {
+      await db.insert('community_points', { id: id(), location_id: g.location_id, group_id: g.id, contact_id: contact.id, points: it.points, reason: 'import', target_id: '', actor_id: opts.by ?? '', created_at: now() });
       res.points += it.points;
-      checkLevel(app, g, contact.id);
+      await checkLevel(app, g, contact.id);
     }
-    logActivity(app, g.location_id, contact.id, 'community.imported', `In die Community „${g.name}“ übernommen (Import, Mitglied seit ${joined.slice(0, 10)})`);
+    await logActivity(app, g.location_id, contact.id, 'community.imported', `In die Community „${g.name}“ übernommen (Import, Mitglied seit ${joined.slice(0, 10)})`);
     created ? res.created++ : res.updated++;
     // Contacts who asked not to be disturbed (dnd) are moved over like everybody else but get no mail.
     if (opts.send_mail && it.email && !contact.dnd) mailTo.push({ email: it.email, first: it.first_name });
   }
   for (const m of mailTo.slice(0, 2000)) {
-    const ok = await communityMail(app, g.location_id, m.email, `Willkommen in der Community „${g.name}“`, [`${m.first ? `Hallo ${m.first}` : 'Hallo'},`, `deine Mitgliedschaft in „${g.name}“ ist umgezogen – du bist schon drin. Melde dich einfach mit dieser E-Mail-Adresse an: du bekommst einen Link per Mail, ein Passwort brauchst du nicht.`], { label: 'Zur Community', url: portalCommunityUrl(app, g) });
+    const ok = await communityMail(app, g.location_id, m.email, `Willkommen in der Community „${g.name}“`, [`${m.first ? `Hallo ${m.first}` : 'Hallo'},`, `deine Mitgliedschaft in „${g.name}“ ist umgezogen – du bist schon drin. Melde dich einfach mit dieser E-Mail-Adresse an: du bekommst einen Link per Mail, ein Passwort brauchst du nicht.`], { label: 'Zur Community', url: (await portalCommunityUrl(app, g)) });
     if (ok) res.mails++;
   }
   return res;
@@ -370,15 +371,15 @@ export function parseMarkdownPost(name: string, content: string): { meta: Record
   return { meta, body: text.trim() };
 }
 
-export function planPosts(app: App, g: any, input: { files?: unknown; channel_id?: string; keep_dates?: boolean }): PostPlanItem[] {
+export async function planPosts(app: App, g: any, input: { files?: unknown; channel_id?: string; keep_dates?: boolean }): Promise<PostPlanItem[]> {
   const files = Array.isArray(input.files) ? (input.files as PostFile[]) : [];
   if (!files.length) throw bad('Bitte mindestens eine Markdown-Datei angeben');
   if (files.length > MAX_POST_FILES) throw bad(`Zu viele Dateien (höchstens ${MAX_POST_FILES})`);
-  const channels = app.db.all<{ id: string; name: string; slug: string; admin_only: number }>('SELECT id, name, slug, admin_only FROM community_channels WHERE group_id = ? ORDER BY position, created_at', g.id);
+  const channels = (await app.db.all<{ id: string; name: string; slug: string; admin_only: number }>('SELECT id, name, slug, admin_only FROM community_channels WHERE group_id = ? ORDER BY position, created_at', g.id));
   const fallback = (input.channel_id && channels.find((c) => c.id === input.channel_id)) || channels.find((c) => !c.admin_only) || channels[0];
   if (input.channel_id && !channels.some((c) => c.id === input.channel_id)) throw bad('Kanal nicht gefunden');
   if (!fallback) throw bad('Die Gruppe hat keinen Kanal');
-  const members = new Map(app.db.all<{ email: string; contact_id: string; display_name: string }>(`SELECT k.email, m.contact_id, p.display_name FROM community_members m JOIN contacts k ON k.id = m.contact_id LEFT JOIN community_profiles p ON p.location_id = m.location_id AND p.contact_id = m.contact_id WHERE m.group_id = ? AND m.banned_at IS NULL`, g.id).map((r) => [r.email, r]));
+  const members = new Map((await app.db.all<{ email: string; contact_id: string; display_name: string }>(`SELECT k.email, m.contact_id, p.display_name FROM community_members m JOIN contacts k ON k.id = m.contact_id LEFT JOIN community_profiles p ON p.location_id = m.location_id AND p.contact_id = m.contact_id WHERE m.group_id = ? AND m.banned_at IS NULL`, g.id)).map((r) => [r.email, r]));
   return files.map((f, i) => {
     const name = String(f?.name ?? `Datei ${i + 1}`).slice(0, 200);
     const out: PostPlanItem = { file: name, title: '', body: '', created_at: now(), channel_id: fallback.id, channel_name: fallback.name, author_contact_id: null, author_name: 'Team', pinned: false, warnings: [] };
@@ -415,21 +416,21 @@ export function planPosts(app: App, g: any, input: { files?: unknown; channel_id
 }
 
 /** Posts go in as they are: original date, no notification, no points, no rate limit. */
-export function runPosts(app: App, g: any, items: PostPlanItem[]): { created: number; skipped: number } {
+export async function runPosts(app: App, g: any, items: PostPlanItem[]): Promise<{ created: number; skipped: number }> {
   let created = 0;
   let skipped = 0;
-  app.db.tx(() => {
+  await app.db.tx(async () => {
     for (const it of items) {
       if (it.problem) {
         skipped++;
         continue;
       }
       // The same file imported twice (same title and text) does not make two posts.
-      if (app.db.get(`SELECT 1 FROM community_posts WHERE group_id = ? AND title = ? AND body = ? AND status != 'deleted'`, g.id, it.title, it.body)) {
+      if ((await app.db.get(`SELECT 1 FROM community_posts WHERE group_id = ? AND title = ? AND body = ? AND status != 'deleted'`, g.id, it.title, it.body))) {
         skipped++;
         continue;
       }
-      app.db.insert('community_posts', {
+      await app.db.insert('community_posts', {
         id: id(), location_id: g.location_id, group_id: g.id, channel_id: it.channel_id, contact_id: it.author_contact_id, user_id: it.author_contact_id ? null : 'import', author_name: it.author_name,
         title: it.title, body: it.body, images: [], pinned: it.pinned ? 1 : 0, status: 'visible', hidden_reason: '', like_count: 0, comment_count: 0, created_at: it.created_at, updated_at: it.created_at, last_activity_at: it.created_at,
       });
@@ -448,22 +449,22 @@ const csvCell = (v: unknown) => {
   return /[",;\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-export function exportMembersCsv(app: App, g: any): string {
-  const rows = app.db.all<any>(
+export async function exportMembersCsv(app: App, g: any): Promise<string> {
+  const rows = (await app.db.all<any>(
     `SELECT k.first_name, k.last_name, k.email, m.joined_at, m.level, m.banned_at, ms.status AS membership, t.name AS tier,
        (SELECT COALESCE(SUM(points), 0) FROM community_points WHERE group_id = m.group_id AND contact_id = m.contact_id) AS points
      FROM community_members m JOIN contacts k ON k.id = m.contact_id LEFT JOIN community_memberships ms ON ms.group_id = m.group_id AND ms.contact_id = m.contact_id
      LEFT JOIN community_tiers t ON t.id = ms.tier_id WHERE m.group_id = ? ORDER BY m.joined_at`,
     g.id,
-  );
+  ));
   const head = ['FirstName', 'LastName', 'Email', 'Joined', 'Tier', 'Level', 'Points', 'Status'];
   const lines = rows.map((r) => [r.first_name, r.last_name, r.email, String(r.joined_at ?? '').slice(0, 10), r.tier ?? '', r.level, r.points, r.banned_at ? 'gesperrt' : r.membership ?? 'Mitglied'].map(csvCell).join(','));
   return `﻿${[head.join(','), ...lines].join('\r\n')}\r\n`;
 }
 
-export function exportPostsJson(app: App, g: any) {
-  const channels = new Map(app.db.all<{ id: string; name: string }>('SELECT id, name FROM community_channels WHERE group_id = ?', g.id).map((c) => [c.id, c.name]));
-  return app.db.all<any>(`SELECT * FROM community_posts WHERE group_id = ? AND status != 'deleted' ORDER BY created_at LIMIT 20000`, g.id).map((p) => ({
+export async function exportPostsJson(app: App, g: any) {
+  const channels = new Map((await app.db.all<{ id: string; name: string }>('SELECT id, name FROM community_channels WHERE group_id = ?', g.id)).map((c) => [c.id, c.name]));
+  return (await asyncMap((await app.db.all<any>(`SELECT * FROM community_posts WHERE group_id = ? AND status != 'deleted' ORDER BY created_at LIMIT 20000`, g.id)), async (p) => ({
     id: p.id,
     title: p.title,
     body: p.body,
@@ -472,6 +473,6 @@ export function exportPostsJson(app: App, g: any) {
     created_at: p.created_at,
     pinned: !!p.pinned,
     likes: p.like_count,
-    comments: app.db.all<any>(`SELECT author_name, body, created_at FROM community_comments WHERE post_id = ? AND status = 'visible' ORDER BY created_at LIMIT 500`, p.id).map((c) => ({ author: c.author_name, body: c.body, created_at: c.created_at })),
-  }));
+    comments: (await app.db.all<any>(`SELECT author_name, body, created_at FROM community_comments WHERE post_id = ? AND status = 'visible' ORDER BY created_at LIMIT 500`, p.id)).map((c) => ({ author: c.author_name, body: c.body, created_at: c.created_at })),
+  })));
 }

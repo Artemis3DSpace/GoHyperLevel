@@ -1,3 +1,4 @@
+import { asyncForEach } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError } from '../core/http.js';
 import { getContact } from '../services/contacts.js';
@@ -57,65 +58,65 @@ export const communityAutomationModule: Module = {
     registerTriggers(app, COMMUNITY_TRIGGERS);
     app.services.workflowTriggerFilters = { ...(app.services.workflowTriggerFilters ?? {}), ...FILTERS };
 
-    const groupOf = (locationId: string, v: unknown, required = true) => {
+    const groupOf = async (locationId: string, v: unknown, required = true) => {
       const id = one(v);
       if (!id) {
         if (required) throw new Error('Bitte eine Community-Gruppe wählen');
         return undefined;
       }
-      const g = getGroup(app, locationId, id);
+      const g = (await getGroup(app, locationId, id));
       if (!g) throw new Error('Diese Community-Gruppe gibt es in diesem Sub-Account nicht');
       return g as unknown as { id: string; location_id: string; name: string; slug: string; access: any; [k: string]: any };
     };
-    const contactOf = (run: { location_id: string; contact_id: string }) => {
-      const c = run.contact_id ? getContact(app, run.location_id, run.contact_id) : undefined;
+    const contactOf = async (run: { location_id: string; contact_id: string }) => {
+      const c = run.contact_id ? (await getContact(app, run.location_id, run.contact_id)) : undefined;
       if (!c) throw new Error('Dieser Schritt braucht einen Kontakt');
       return c;
     };
-    const fail = <T>(fn: () => T): T => {
+    const fail = async <T>(fn: () => T | Promise<T>): Promise<T> => {
       try {
-        return fn();
+        return await fn();
       } catch (e) {
         if (e instanceof HttpError) throw new Error(e.message);
         throw e;
       }
     };
-    const tierByName = (g: { id: string }, v: string) => {
+    const tierByName = async (g: { id: string }, v: string) => {
       const w = v.toLowerCase();
-      return tiersOf(app, g.id).find((t) => t.id === v || t.name.toLowerCase() === w);
+      return (await tiersOf(app, g.id)).find((t) => t.id === v || t.name.toLowerCase() === w);
     };
 
     /** Puts a contact into a community that lets people in by joining: a free membership in the tier, with the welcome automation. */
-    const addTo = (g: ReturnType<typeof groupOf> & object, contact: { id: string; email: string }, tierName: string, by: string) => {
+    const addTo = async (g: Awaited<ReturnType<typeof groupOf>> & object, contact: { id: string; email: string }, tierName: string, by: string) => {
       if (cleanGroupAccess(g.access).mode !== 'join') throw new Error('Diese Gruppe lässt Mitglieder nicht über die Community-Seite herein');
-      const tier = tierName ? tierByName(g, tierName) : (tiersOf(app, g.id, true)[0] ?? undefined);
+      const tier = tierName ? (await tierByName(g, tierName)) : ((await tiersOf(app, g.id, true))[0] ?? undefined);
       if (tierName && !tier) throw new Error(`Stufe „${tierName}“ gibt es nicht`);
-      const cur = membershipOf(app, g.id, contact.id);
-      if (cur && grants(app, cur)) return 'War schon Mitglied';
-      const full = getContact(app, g.location_id, contact.id)!;
-      const m = openMembership(app, g, full, { tier_id: tier?.id ?? null, billing: 'free', source: 'workflow', status: 'pending', consent: 0 });
-      activateMembership(app, g, m, { by });
-      void sendWelcome(app, g, full);
+      const cur = (await membershipOf(app, g.id, contact.id));
+      if (cur && (await grants(app, cur))) return 'War schon Mitglied';
+      const full = (await getContact(app, g.location_id, contact.id))!;
+      const m = (await openMembership(app, g, full, { tier_id: tier?.id ?? null, billing: 'free', source: 'workflow', status: 'pending', consent: 0 }));
+      await activateMembership(app, g, m, { by });
+      void (await sendWelcome(app, g, full));
       return `Mitglied geworden${tier ? ` (Stufe ${tier.name})` : ''}`;
     };
 
     // The existing steps "In Community aufnehmen" / "Aus Community entfernen" (modules/wfx-crm.ts) hand groups that let people in
     // by joining (memberships with tiers) over to these two functions.
-    const removeFrom = (g: NonNullable<ReturnType<typeof groupOf>>, contact: { id: string }) => {
-      const m = membershipOf(app, g.id, contact.id);
-      if (!m || !grants(app, m)) return `War nicht Mitglied in „${g.name}“`;
-      endMembership(app, g, m, 'workflow');
+    const removeFrom = async (g: NonNullable<Awaited<ReturnType<typeof groupOf>>>, contact: { id: string }) => {
+      const m = (await membershipOf(app, g.id, contact.id));
+      if (!m || !(await grants(app, m))) return `War nicht Mitglied in „${g.name}“`;
+      await endMembership(app, g, m, 'workflow');
       return `Mitgliedschaft in „${g.name}“ beendet`;
     };
     // The step hands over the raw row of the group; the functions read it again with its settings parsed.
-    const parsed = (g: { id: string; location_id: string }) => groupOf(g.location_id, g.id)!;
+    const parsed = async (g: { id: string; location_id: string }) => (await groupOf(g.location_id, g.id))!;
     app.services.communityMembers = {
-      joinMode: (g: { id: string; location_id: string }) => cleanGroupAccess(parsed(g).access).mode === 'join',
-      add: (g: { id: string; location_id: string }, contact: { id: string; email: string }, tier: string) => fail(() => addTo(parsed(g), contact, tier, 'Workflow')),
-      remove: (g: { id: string; location_id: string }, contact: { id: string }) => fail(() => removeFrom(parsed(g), contact)),
+      joinMode: async (g: { id: string; location_id: string }) => cleanGroupAccess((await parsed(g)).access).mode === 'join',
+      add: async (g: { id: string; location_id: string }, contact: { id: string; email: string }, tier: string) => await fail(async () => (await addTo((await parsed(g)), contact, tier, 'Workflow'))),
+      remove: async (g: { id: string; location_id: string }, contact: { id: string }) => (await fail(async () => (await removeFrom((await parsed(g)), contact)))),
     };
 
-    const badgeBy = (g: { id: string }, v: string) => badgesOf(app, g.id).find((b) => b.id === v || b.name.toLowerCase() === v.toLowerCase());
+    const badgeBy = async (g: { id: string }, v: string) => (await badgesOf(app, g.id)).find((b) => b.id === v || b.name.toLowerCase() === v.toLowerCase());
     const grantBadge: ActionDef = {
       meta: {
         type: 'community_grant_badge',
@@ -129,12 +130,12 @@ export const communityAutomationModule: Module = {
         needs: 'A badge under Community → Badges',
         sample: { group_id: '', badge: 'Gründungsmitglied' },
       },
-      run: (run, step) => {
-        const g = groupOf(run.location_id, step.group_id)!;
-        const c = contactOf(run);
-        const b = badgeBy(g, one(step.badge));
+      run: async (run, step) => {
+        const g = (await groupOf(run.location_id, step.group_id))!;
+        const c = (await contactOf(run));
+        const b = (await badgeBy(g, one(step.badge)));
         if (!b) throw new Error(`Das Abzeichen „${one(step.badge)}“ gibt es in „${g.name}“ nicht`);
-        const done = fail(() => awardBadge(app, g, c.id, b, 'Workflow', one(step.reason)));
+        const done = (await fail(() => awardBadge(app, g, c.id, b, 'Workflow', one(step.reason))));
         return { result: done ? `Abzeichen „${b.name}“ vergeben` : `Hatte „${b.name}“ schon` };
       },
     };
@@ -151,13 +152,13 @@ export const communityAutomationModule: Module = {
         needs: 'The contact is a member of a community group',
         sample: { from_name: 'Team', text: 'Hallo {{contact.first_name}}, schön, dass du da bist!' },
       },
-      run: (run, step, vars) => {
-        const c = contactOf(run);
-        const inAny = db.get('SELECT 1 FROM community_members WHERE location_id = ? AND contact_id = ? AND banned_at IS NULL', run.location_id, c.id);
+      run: async (run, step, vars) => {
+        const c = (await contactOf(run));
+        const inAny = (await db.get('SELECT 1 FROM community_members WHERE location_id = ? AND contact_id = ? AND banned_at IS NULL', run.location_id, c.id));
         if (!inAny) throw new Error('Der Kontakt ist in keiner Community – die Nachricht würde ihn nicht erreichen');
         const body = text(step.text, vars);
         if (!body.trim()) throw new Error('Nachricht fehlt');
-        fail(() => sendDm(app, run.location_id, TEAM, c.id, body, { fromName: text(step.from_name, vars).trim() || 'Team', skipLimits: true, via: run.workflow_id }));
+        await fail(() => sendDm(app, run.location_id, TEAM, c.id, body, { fromName: text(step.from_name, vars).trim() || 'Team', skipLimits: true, via: run.workflow_id }));
         return { result: 'Nachricht gesendet' };
       },
     };
@@ -173,13 +174,13 @@ export const communityAutomationModule: Module = {
         keywords: 'punkte bonus level belohnung community',
         sample: { group_id: '', points: 10, reason: 'Kurs abgeschlossen' },
       },
-      run: (run, step) => {
-        const g = groupOf(run.location_id, step.group_id)!;
-        const c = contactOf(run);
+      run: async (run, step) => {
+        const g = (await groupOf(run.location_id, step.group_id))!;
+        const c = (await contactOf(run));
         const pts = Math.round(Number(step.points));
         if (!Number.isFinite(pts) || pts === 0 || Math.abs(pts) > 10_000) throw new Error('Punkte: eine Zahl zwischen -10000 und 10000 (nicht 0)');
-        if (!db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, c.id)) throw new Error(`${c.email || 'Der Kontakt'} ist kein Mitglied von „${g.name}“`);
-        award(app, g, c.id, pts, 'manual', one(step.reason).slice(0, 120), 'workflow');
+        if (!(await db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, c.id))) throw new Error(`${c.email || 'Der Kontakt'} ist kein Mitglied von „${g.name}“`);
+        await award(app, g, c.id, pts, 'manual', one(step.reason).slice(0, 120), 'workflow');
         return { result: `${pts > 0 ? '+' : ''}${pts} Punkte in „${g.name}“` };
       },
     };
@@ -195,16 +196,16 @@ export const communityAutomationModule: Module = {
         keywords: 'community beitrag post veröffentlichen ankündigung',
         sample: { group_id: '', title: 'Neu im Club', body: 'Sagt Hallo!', notify: false },
       },
-      run: (run, step, vars) => {
-        const g = groupOf(run.location_id, step.group_id)!;
+      run: async (run, step, vars) => {
+        const g = (await groupOf(run.location_id, step.group_id))!;
         const wanted = one(step.channel).toLowerCase();
-        const channels = db.all<any>('SELECT * FROM community_channels WHERE group_id = ? ORDER BY position, created_at', g.id);
+        const channels = (await db.all<any>('SELECT * FROM community_channels WHERE group_id = ? ORDER BY position, created_at', g.id));
         const ch = wanted ? channels.find((c) => c.id === one(step.channel) || c.name.toLowerCase() === wanted || c.slug === wanted) : channels.find((c) => !c.admin_only) ?? channels[0];
         if (!ch) throw new Error(wanted ? `Kanal „${one(step.channel)}“ gibt es nicht` : 'Die Gruppe hat keinen Kanal');
         const author: Author = { kind: 'team', userId: 'workflow', name: 'Team' };
         const ui = communityUi(app);
-        const post = fail(() => createPost(app, g, ch, author, { title: text(step.title, vars), body: text(step.body, vars) }, { pinned: step.pinned === true || step.pinned === 'true', notifyAll: step.notify === true || step.notify === 'true' }));
-        ui.postExtras.forEach((h) => h.attach?.(post, g, undefined, 'team'));
+        const post = (await fail(() => createPost(app, g, ch, author, { title: text(step.title, vars), body: text(step.body, vars) }, { pinned: step.pinned === true || step.pinned === 'true', notifyAll: step.notify === true || step.notify === 'true' })));
+        (await asyncForEach(ui.postExtras, (h) => h.attach?.(post, g, undefined, 'team')));
         return { result: `Beitrag „${post.title}“ in ${ch.name}`, vars: { community_post_id: post.id } };
       },
     };

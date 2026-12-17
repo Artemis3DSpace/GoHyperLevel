@@ -127,7 +127,7 @@ describe('Order bump', () => {
     expect(p.get('metadata[bump_product_id]')).toBe(bump.id);
     expect(p.get('metadata[bump_tax_rate]')).toBe('7');
     const sid = go.headers.get('location')!.split('/').pop()!;
-    expect(t.app.db.get('SELECT amount_cents FROM stripe_checkouts WHERE id = ?', sid)!.amount_cents).toBe(13505);
+    expect((await t.app.db.get('SELECT amount_cents FROM stripe_checkouts WHERE id = ?', sid))!.amount_cents).toBe(13505);
 
     const r = await hook(paid(sid, { payment_intent: 'pi_bump' }));
     expect(r.handled).toBe('product_purchased');
@@ -316,13 +316,13 @@ describe('One-click upsell', () => {
     expect(p.get('metadata[upsell_of]')).toBeTruthy();
     expect(p.get('success_url')).toBe(`http://localhost/buy/${up.id}/danke?session_id={CHECKOUT_SESSION_ID}`);
     const fsid = yes.headers.get('location')!.split('/').pop()!;
-    const row = t.app.db.get('SELECT status, fallback_session FROM buy_upsells WHERE fallback_session = ?', fsid)!;
+    const row = (await t.app.db.get('SELECT status, fallback_session FROM buy_upsells WHERE fallback_session = ?', fsid))!;
     expect(row.status).toBe('fallback');
     // Paid in Checkout: a normal purchase of the upsell product, no upsell of the upsell.
     sessions.set(fsid, paid(fsid, { payment_intent: 'pi_fallback' }));
     const done = await t.api.raw(`/buy/${up.id}/danke?session_id=${fsid}`, { redirect: 'manual' });
     expect(done.status).toBe(200);
-    expect(await done.text()).toContain('Die Zahlung ist eingegangen');
+    expect(await done.text()).toContain('The payment has been received');
     await t.app.events.flush();
     expect(events.filter((e) => e.data.productId === up.id).length).toBe(before + 1);
   });
@@ -341,7 +341,7 @@ describe('One-click upsell', () => {
     const { back } = await buy();
     const res = await t.api.raw(`${back.headers.get('location')}/accept`, { method: 'POST', redirect: 'manual' });
     expect(await res.text()).toContain('wird bearbeitet');
-    const row = t.app.db.get(`SELECT * FROM buy_upsells WHERE status = 'pending'`)!;
+    const row = (await t.app.db.get(`SELECT * FROM buy_upsells WHERE status = 'pending'`))!;
     intents.set(row.upsell_payment_intent, {
       ...intents.get(row.upsell_payment_intent),
       status: 'succeeded',
@@ -350,12 +350,12 @@ describe('One-click upsell', () => {
     });
     await t.app.tick();
     await t.app.events.flush();
-    expect(t.app.db.get('SELECT status, invoice_id FROM buy_upsells WHERE id = ?', row.id)).toMatchObject({ status: 'accepted' });
+    expect(await t.app.db.get('SELECT status, invoice_id FROM buy_upsells WHERE id = ?', row.id)).toMatchObject({ status: 'accepted' });
     piMode = 'succeeded';
 
     const { back: b2 } = await buy();
     const tok = b2.headers.get('location')!.split('/').pop()!;
-    t.app.db.run('UPDATE buy_upsells SET created_at = ? WHERE id = ?', new Date(Date.now() - 2 * 3600_000).toISOString(), tok);
+    await t.app.db.run('UPDATE buy_upsells SET created_at = ? WHERE id = ?', new Date(Date.now() - 2 * 3600_000).toISOString(), tok);
     const n = calls.length;
     const late = await t.api.raw(`/upsell/${tok}/accept`, { method: 'POST', redirect: 'manual' });
     expect(late.headers.get('location')).toMatch(/\/danke\?session_id=/);

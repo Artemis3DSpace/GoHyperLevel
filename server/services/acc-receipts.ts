@@ -217,7 +217,7 @@ export interface AiOutcome {
 /** Reads a photo or PDF with the sub-account's vision connection. Returns `unavailable` when no connection can do it. */
 export async function extractWithAi(app: App, locationId: string, file: { mime: string; data: Buffer; name: string }, accounts: AccountRow[]): Promise<AiOutcome> {
   const svc = app.services.aiConnections;
-  const conn = svc?.resolve?.(locationId, 'vision');
+  const conn = await svc?.resolve?.(locationId, 'vision');
   if (!conn) return { unavailable: 'Keine KI-Verbindung mit Bildverständnis eingerichtet (Einstellungen → KI-Anbieter) – bitte die Felder von Hand ausfüllen.' };
   if (conn.wire !== 'anthropic' && conn.wire !== 'openai') return { unavailable: `„${conn.label}“ kann keine Bilder lesen.` };
   const isPdf = file.mime === 'application/pdf';
@@ -239,8 +239,8 @@ export async function extractWithAi(app: App, locationId: string, file: { mime: 
         timeoutMs: 90_000,
         schema: AI_SCHEMA,
         // Denkstufe of the everyday texts (Einstellungen → KI-Anbieter → Denkstufe); a model that cannot take it is retried without.
-        effort: (app.services.aiEffort?.forPurpose(locationId, 'receipt') as { effort?: Effort } | undefined)?.effort,
-        app: { baseUrl: app.baseUrl(), name: 'HyperLevel' },
+        effort: ((await app.services.aiEffort?.forPurpose(locationId, 'receipt')) as { effort?: Effort } | undefined)?.effort,
+        app: { baseUrl: (await app.baseUrl()), name: 'HyperLevel' },
       },
       svc.fetchFor(conn),
     );
@@ -307,14 +307,14 @@ export const supplierKey = (s: string) =>
     .slice(0, 60);
 
 /** Expense account for a receipt: what this supplier was booked on before, else keywords, else nothing. */
-export function suggestAccount(app: App, locationId: string, supplier: string, text: string, standard: Standard, chart: Map<string, AccountRow>): { account: string; reason: string } | null {
+export async function suggestAccount(app: App, locationId: string, supplier: string, text: string, standard: Standard, chart: Map<string, AccountRow>): Promise<{ account: string; reason: string } | null> {
   const key = supplierKey(supplier);
   if (key) {
-    const prev = app.db.get<{ account: string; n: number }>(
-      `SELECT account, COUNT(*) AS n FROM acc_receipts WHERE location_id = ? AND supplier_key = ? AND status = 'booked' AND account != '' GROUP BY account ORDER BY n DESC, MAX(updated_at) DESC LIMIT 1`,
+    const prev = (await app.db.get<{ account: string; n: number }>(
+      "SELECT account, COUNT(*) AS n FROM acc_receipts WHERE location_id = /*pghl-bind*/? AND supplier_key = /*pghl-bind*/? AND status = 'booked' AND account <> '' GROUP BY account ORDER BY n DESC NULLS LAST, MAX(updated_at) DESC NULLS LAST LIMIT 1",
       locationId,
       key,
-    );
+    ));
     if (prev && chart.get(prev.account)?.active) return { account: prev.account, reason: `bisher bei „${supplier}“ so gebucht (${prev.n}×)` };
   }
   const hint = hintAccount(standard, `${supplier} ${text}`);

@@ -36,7 +36,7 @@ export const conversationsModule: Module = {
     app.services.bodyLimits = [...(app.services.bodyLimits ?? []), { match: (m: string, p: string) => m === 'POST' && /^\/hooks\/[^/]+\/email$/.test(p), bytes: 12 * 1024 * 1024 }];
     const { db, router } = app;
 
-    router.get('/api/conversations', 'location', (ctx) => {
+    router.get('/api/conversations', 'location', async (ctx) => {
       const where = ['v.location_id = ?'];
       const params: any[] = [ctx.locationId];
       if (ctx.query.get('filter') === 'unread') where.push('v.unread > 0');
@@ -53,37 +53,39 @@ export const conversationsModule: Module = {
         params.push(`%${q}%`);
       }
       // Modules narrow the list (mailbox filter) and decorate its rows (folder badges): conversationFilters / conversationRows.
-      for (const f of (app.services.conversationFilters ?? []) as ((ctx: Ctx, where: string[], params: any[]) => void)[]) f(ctx, where, params);
-      const rows = db.all(
+      for (const f of (app.services.conversationFilters ?? []) as ((ctx: Ctx, where: string[], params: any[]) => void | Promise<void>)[]) await f(ctx, where, params);
+      let outRows: any[] = (await db.all(
         `SELECT v.*, c.first_name, c.last_name, c.email, c.phone, c.dnd,
            (SELECT m.channel FROM messages m WHERE m.conversation_id = v.id ORDER BY m.created_at DESC LIMIT 1) AS last_channel
          FROM conversations v JOIN contacts c ON c.id = v.contact_id
          WHERE ${where.join(' AND ')} ORDER BY v.last_message_at DESC LIMIT ?`,
         ...params,
         clampLimit(ctx.query.get('limit'), 100, 500),
-      );
-      return ((app.services.conversationRows ?? []) as ((ctx: Ctx, rows: any[]) => any[])[]).reduce((r, f) => f(ctx, r), rows);
+      ));
+      for (const f of (app.services.conversationRows ?? []) as ((ctx: Ctx, rows: any[]) => any[] | Promise<any[]>)[]) outRows = await f(ctx, outRows);
+      return outRows;
     });
 
-    router.get('/api/conversations/:id/messages', 'location', (ctx) => {
-      const v = db.get('SELECT * FROM conversations WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.get('/api/conversations/:id/messages', 'location', async (ctx) => {
+      const v = (await db.get('SELECT * FROM conversations WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!v) throw notFound();
       // Opening a conversation marks it read – for people. An API key or an assistant over MCP reading it must not hide new messages from the team.
-      if (!ctx.viaApiKey) db.run('UPDATE conversations SET unread = 0 WHERE id = ?', v.id);
+      if (!ctx.viaApiKey) await db.run('UPDATE conversations SET unread = 0 WHERE id = ?', v.id);
       // messageRows: modules add per-message info (mailbox mail: folder, labels, attachments).
-      const messages = ((app.services.messageRows ?? []) as ((ctx: Ctx, conversationId: string, rows: any[]) => any[])[]).reduce((r, f) => f(ctx, v.id, r), db.all('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at', v.id));
-      return { conversation: v, contact: getContact(app, ctx.locationId, v.contact_id), messages };
+      let messages: any[] = (await db.all('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at', v.id));
+      for (const f of (app.services.messageRows ?? []) as ((ctx: Ctx, conversationId: string, rows: any[]) => any[] | Promise<any[]>)[]) messages = await f(ctx, v.id, messages);
+      return { conversation: v, contact: (await getContact(app, ctx.locationId, v.contact_id)), messages };
     });
-    router.patch('/api/conversations/:id', 'location', (ctx) => {
+    router.patch('/api/conversations/:id', 'location', async (ctx) => {
       const patch: Record<string, any> = {};
       if (ctx.body.unread !== undefined) patch.unread = ctx.body.unread ? 1 : 0;
       if (ctx.body.starred !== undefined) patch.starred = ctx.body.starred ? 1 : 0;
-      if (!db.update('conversations', ctx.params.id, patch, ctx.locationId)) throw notFound();
-      return db.get('SELECT * FROM conversations WHERE id = ?', ctx.params.id);
+      if (!(await db.update('conversations', ctx.params.id, patch, ctx.locationId))) throw notFound();
+      return (await db.get('SELECT * FROM conversations WHERE id = ?', ctx.params.id));
     });
 
-    router.get('/api/contacts/:id/messages', 'location', (ctx) =>
-      db.all('SELECT * FROM messages WHERE contact_id = ? AND location_id = ? ORDER BY created_at', ctx.params.id, ctx.locationId),
+    router.get('/api/contacts/:id/messages', 'location', async (ctx) =>
+      (await db.all('SELECT * FROM messages WHERE contact_id = ? AND location_id = ? ORDER BY created_at', ctx.params.id, ctx.locationId)),
     );
 
     router.post('/api/messages', 'location', async (ctx) => {
@@ -92,9 +94,9 @@ export const conversationsModule: Module = {
       if (typeof ctx.body.channel === 'string' && Object.hasOwn(extras, ctx.body.channel)) return extras[ctx.body.channel](ctx);
       const channel = ctx.body.channel === 'sms' ? 'sms' : ctx.body.channel === 'chat' ? 'chat' : 'email';
       const contactId = str(ctx.body.contact_id, 'Kontakt', { required: true });
-      if (!getContact(app, ctx.locationId, contactId)) throw notFound('Kontakt nicht gefunden');
+      if (!(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
       const body = str(ctx.body.body, 'Message', { required: true, max: 100_000 });
-      return sendToContact(app, ctx.locationId, {
+      return (await sendToContact(app, ctx.locationId, {
         contactId,
         channel,
         subject: str(ctx.body.subject, 'Betreff', { max: 300 }),
@@ -102,12 +104,12 @@ export const conversationsModule: Module = {
         isHtml: !!ctx.body.isHtml,
         userId: ctx.user?.id,
         ignoreDnd: !!ctx.body.ignoreDnd,
-      });
+      }));
     });
 
     /** Checks the configured provider by sending a real message to the given address/number. */
     router.post('/api/settings/test-message', 'location', async (ctx) => {
-      const loc = app.location(ctx.locationId)!;
+      const loc = (await app.location(ctx.locationId))!;
       const to = str(ctx.body.to, 'Recipient', { required: true });
       try {
         if (ctx.body.channel === 'sms') return await deliverSms(loc, to, `Test von ${loc.name}: SMS-Versand funktioniert.`);
@@ -119,40 +121,40 @@ export const conversationsModule: Module = {
     });
 
     /** Secret for the inbound webhooks; created on first request. */
-    router.get('/api/settings/inbound', 'location', (ctx) => {
-      const loc = app.location(ctx.locationId)!;
+    router.get('/api/settings/inbound', 'location', async (ctx) => {
+      const loc = (await app.location(ctx.locationId))!;
       let key = loc.settings.inbound_key;
       if (!key) {
         key = token(18);
-        db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, inbound_key: key }).value), loc.id);
+        await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, inbound_key: key }).value), loc.id);
       }
       const base = `${app.baseUrl()}/hooks/${loc.id}`;
       return { sms: `${base}/sms?key=${key}`, email: `${base}/email?key=${key}` };
     });
 
-    const checkKey = (locationId: string, key: string | null) => {
-      const loc = app.location(locationId);
+    const checkKey = async (locationId: string, key: string | null) => {
+      const loc = (await app.location(locationId));
       if (!loc || !loc.settings.inbound_key || !safeEqual(key, loc.settings.inbound_key)) throw new HttpError(401, 'Wrong key');
       return loc;
     };
 
     // Twilio (From/Body form post), SMS Gateway for Android ({payload:{phoneNumber,message}}) or plain JSON {from, body}.
     const scalar = (v: unknown) => (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)) ? String(v).trim() : '');
-    router.post('/hooks/:loc/sms', 'public', (ctx) => {
-      checkKey(ctx.params.loc, ctx.query.get('key'));
+    router.post('/hooks/:loc/sms', 'public', async (ctx) => {
+      await checkKey(ctx.params.loc, ctx.query.get('key'));
       const b = ctx.body ?? {};
       const from = scalar(b.From ?? b.from ?? b.payload?.phoneNumber ?? b.phoneNumber);
       const body = scalar(b.Body ?? b.body ?? b.payload?.message ?? b.message ?? b.text);
       if (!from || !body) throw bad('from/body fehlen');
       const reply = () => (b.From ? text('<Response></Response>', 'text/xml') : { ok: true });
       // Twilio and the SMS gateways resend a message they think was lost: one message id is taken once.
-      if (!firstSeen(app, ctx.params.loc, 'sms-hook', inboundMessageId(b))) return reply();
-      receiveMessage(app, ctx.params.loc, { channel: 'sms', from, body });
+      if (!(await firstSeen(app, ctx.params.loc, 'sms-hook', inboundMessageId(b)))) return reply();
+      await receiveMessage(app, ctx.params.loc, { channel: 'sms', from, body });
       return reply();
     });
     // Mail forwarding services (e.g. Cloudflare Email Workers, ImprovMX, Mailgun routes) post here.
-    router.post('/hooks/:loc/email', 'public', (ctx) => {
-      checkKey(ctx.params.loc, ctx.query.get('key'));
+    router.post('/hooks/:loc/email', 'public', async (ctx) => {
+      await checkKey(ctx.params.loc, ctx.query.get('key'));
       const b = ctx.body;
       const rawFrom = String(b.from ?? b.sender ?? b.From ?? '');
       const email = rawFrom.match(/<([^>]+)>/)?.[1] ?? rawFrom;
@@ -160,8 +162,8 @@ export const conversationsModule: Module = {
       const body = scalar(b.text ?? b['body-plain'] ?? b.body ?? b.html ?? '');
       if (!email.includes('@') || !body) throw bad('from/text fehlen');
       // Forwarding services retry when they miss our answer: the same Message-Id is taken once.
-      if (!firstSeen(app, ctx.params.loc, 'email-hook', inboundMessageId(b))) return { ok: true, duplicate: true };
-      receiveMessage(app, ctx.params.loc, { channel: 'email', from: email.trim(), name, subject: String(b.subject ?? b.Subject ?? ''), body, to: String(b.to ?? b.recipient ?? b.To ?? '').slice(0, 1000) });
+      if (!(await firstSeen(app, ctx.params.loc, 'email-hook', inboundMessageId(b)))) return { ok: true, duplicate: true };
+      await receiveMessage(app, ctx.params.loc, { channel: 'email', from: email.trim(), name, subject: String(b.subject ?? b.Subject ?? ''), body, to: String(b.to ?? b.recipient ?? b.To ?? '').slice(0, 1000) });
       return { ok: true };
     });
   },

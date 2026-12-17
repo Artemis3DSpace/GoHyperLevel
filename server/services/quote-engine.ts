@@ -70,24 +70,35 @@ const parse = (r: any): QuoteRow | undefined => {
   return q;
 };
 
-export const getQuote = (app: App, loc: string, qid: string): QuoteRow | undefined => parse(app.db.get('SELECT * FROM deal_quotes WHERE id = ? AND location_id = ?', qid, loc));
-export const quoteByToken = (app: App, tok: string): QuoteRow | undefined => parse(app.db.get('SELECT * FROM deal_quotes WHERE public_token = ?', tok));
+export const getQuote = async (app: App, loc: string, qid: string): Promise<QuoteRow | undefined> => parse((await app.db.get('SELECT * FROM deal_quotes WHERE id = ? AND location_id = ?', qid, loc)));
+export const quoteByToken = async (app: App, tok: string): Promise<QuoteRow | undefined> => parse((await app.db.get('SELECT * FROM deal_quotes WHERE public_token = ?', tok)));
 
 export const quoteUrl = (app: App, q: Pick<QuoteRow, 'public_token'>) => `${app.baseUrl()}/q/${q.public_token}`;
-const tzOf = (app: App, loc: string) => app.location(loc)?.timezone ?? 'Europe/Berlin';
-const todayOf = (app: App, loc: string) => ymdInTz(new Date(), tzOf(app, loc));
+const tzOf = async (app: App, loc: string) => (await app.location(loc))?.timezone ?? 'Europe/Berlin';
+const todayOf = async (app: App, loc: string) => ymdInTz(new Date(), (await tzOf(app, loc)));
 
 const asHttp = <T>(fn: () => T): T => {
   try {
-    return fn();
+    const r = fn();
+    if (r && typeof (r as any).then === 'function') {
+      return (r as any).catch((e: unknown) => {
+        if (e instanceof LineError) throw bad(e.message);
+        throw e;
+      });
+    }
+    return r;
   } catch (e) {
     if (e instanceof LineError) throw bad(e.message);
     throw e;
   }
 };
 
-const productOf = (app: App, loc: string) => (pid: string) => app.db.get<any>('SELECT id, name, description, price_cents, tax_rate FROM products WHERE id = ? AND location_id = ?', pid, loc);
-const lineOpts = (app: App, loc: string) => ({ defaultTax: invoiceSettings(app, loc).tax_rate, mint: () => id(8), product: productOf(app, loc) });
+const productMap = async (app: App, loc: string) =>
+  new Map((await app.db.all<any>('SELECT id, name, description, price_cents, tax_rate FROM products WHERE location_id = ?', loc)).map((p) => [p.id, p]));
+const lineOpts = async (app: App, loc: string) => {
+  const [settings, products] = [await invoiceSettings(app, loc), await productMap(app, loc)];
+  return { defaultTax: settings.tax_rate, mint: () => id(8), product: (pid: string) => products.get(pid) };
+};
 
 const cleanYmdOrNull = (v: unknown): string | null => {
   if (v === null || v === '') return null;
@@ -102,16 +113,16 @@ const cleanYmdOrNull = (v: unknown): string | null => {
  * A draft quote for a deal. Its positions are the deal's (or one position for the deal's amount), so the quote starts where the
  * deal stands; the person adds options and optional positions on top.
  */
-export function createQuote(app: App, loc: string, dealId: string, o: { userId?: string | null; title?: string; valid_days?: number; items?: unknown; options?: unknown } = {}): QuoteRow {
-  const deal = getOpportunity(app, loc, dealId) as { id: string; name: string; value: number; currency: string; contact_id: string } | undefined;
+export async function createQuote(app: App, loc: string, dealId: string, o: { userId?: string | null; title?: string; valid_days?: number; items?: unknown; options?: unknown } = {}): Promise<QuoteRow> {
+  const deal = (await getOpportunity(app, loc, dealId)) as { id: string; name: string; value: number; currency: string; contact_id: string } | undefined;
   if (!deal) throw notFound('Deal not found');
-  const settings = invoiceSettings(app, loc);
+  const settings = (await invoiceSettings(app, loc));
   let source: unknown = o.items;
   if (source === undefined) {
-    const lines = (app.services.dealLines?.get(loc, deal.id) ?? []) as any[];
+    const lines = ((await app.services.dealLines?.get(loc, deal.id)) ?? []) as any[];
     source = lines.length ? lines : [{ name: deal.name || 'Service', qty: 1, price_cents: Math.round(Number(deal.value) || 0) * 100, tax_rate: settings.tax_rate }];
   }
-  const doc = asHttp(() => cleanQuoteDoc({ items: source, options: o.options }, lineOpts(app, loc)));
+  const doc = (await asHttp(async () => cleanQuoteDoc({ items: source, options: o.options }, (await lineOpts(app, loc)))));
   const days = Number.isFinite(Number(o.valid_days)) && Number(o.valid_days) >= 0 ? Math.min(365, Math.round(Number(o.valid_days))) : DEFAULT_VALID_DAYS;
   const row = {
     id: id(),
@@ -125,7 +136,7 @@ export function createQuote(app: App, loc: string, dealId: string, o: { userId?:
     tax_mode: settings.tax_mode,
     intro: '',
     terms: '',
-    valid_until: validUntilFrom(new Date(), days, tzOf(app, loc)),
+    valid_until: validUntilFrom(new Date(), days, (await tzOf(app, loc))),
     doc,
     payment: NO_DEPOSIT,
     deal_on_accept: 'none',
@@ -136,13 +147,13 @@ export function createQuote(app: App, loc: string, dealId: string, o: { userId?:
     created_at: now(),
     updated_at: now(),
   };
-  app.db.insert('deal_quotes', row);
-  logActivity(app, loc, deal.contact_id, 'quote.created', `Quote "${row.title}" created for "${deal.name}"`, { quote_id: row.id });
-  return getQuote(app, loc, row.id)!;
+  await app.db.insert('deal_quotes', row);
+  await logActivity(app, loc, deal.contact_id, 'quote.created', `Quote "${row.title}" created for "${deal.name}"`, { quote_id: row.id });
+  return (await getQuote(app, loc, row.id))!;
 }
 
 /** A change to a draft; after the send only the validity can change (extending it re-opens an expired quote). */
-export function updateQuote(app: App, loc: string, q: QuoteRow, b: Record<string, any>): QuoteRow {
+export async function updateQuote(app: App, loc: string, q: QuoteRow, b: Record<string, any>): Promise<QuoteRow> {
   const patch: Record<string, any> = { updated_at: now() };
   const editing = ['title', 'intro', 'terms', 'items', 'options', 'payment', 'tax_mode', 'currency', 'deal_on_accept'].some((k) => b[k] !== undefined);
   if (editing && q.status !== 'draft') throw new HttpError(409, 'After sending, the quote can no longer be edited – create a new version');
@@ -158,12 +169,12 @@ export function updateQuote(app: App, loc: string, q: QuoteRow, b: Record<string
     patch.currency = String(b.currency).toUpperCase();
   }
   if (b.deal_on_accept !== undefined) patch.deal_on_accept = b.deal_on_accept === 'won' ? 'won' : 'none';
-  if (b.items !== undefined || b.options !== undefined) patch.doc = asHttp(() => cleanQuoteDoc({ items: b.items ?? q.doc.items, options: b.options ?? q.doc.options }, lineOpts(app, loc)));
+  if (b.items !== undefined || b.options !== undefined) patch.doc = (await asHttp(async () => cleanQuoteDoc({ items: b.items ?? q.doc.items, options: b.options ?? q.doc.options }, (await lineOpts(app, loc)))));
   if (b.payment !== undefined) patch.payment = asHttp(() => cleanDeposit(b.payment, q.payment));
   if (b.valid_until !== undefined) {
     if (['accepted', 'declined', 'void'].includes(q.status)) throw new HttpError(409, 'This quote is closed');
     patch.valid_until = cleanYmdOrNull(b.valid_until);
-    if (q.status === 'expired' && (!patch.valid_until || patch.valid_until >= todayOf(app, loc))) patch.status = 'sent';
+    if (q.status === 'expired' && (!patch.valid_until || patch.valid_until >= (await todayOf(app, loc)))) patch.status = 'sent';
   }
   const doc: QuoteDoc = patch.doc ?? q.doc;
   const mode: TaxMode = patch.tax_mode ?? q.tax_mode;
@@ -177,12 +188,12 @@ export function updateQuote(app: App, loc: string, q: QuoteRow, b: Record<string
       }
     }
   }
-  app.db.update('deal_quotes', q.id, patch, loc);
-  return getQuote(app, loc, q.id)!;
+  await app.db.update('deal_quotes', q.id, patch, loc);
+  return (await getQuote(app, loc, q.id))!;
 }
 
 /** A new draft with the same content (the next version of a quote that went out). */
-export function duplicateQuote(app: App, loc: string, q: QuoteRow, userId: string | null): QuoteRow {
+export async function duplicateQuote(app: App, loc: string, q: QuoteRow, userId: string | null): Promise<QuoteRow> {
   const copy = {
     ...q,
     id: id(),
@@ -191,7 +202,7 @@ export function duplicateQuote(app: App, loc: string, q: QuoteRow, userId: strin
     public_token: token(24),
     revision: q.revision + 1,
     parent_id: q.id,
-    valid_until: validUntilFrom(new Date(), DEFAULT_VALID_DAYS, tzOf(app, loc)),
+    valid_until: validUntilFrom(new Date(), DEFAULT_VALID_DAYS, (await tzOf(app, loc))),
     sent_at: null,
     viewed_at: null,
     accepted_at: null,
@@ -211,9 +222,9 @@ export function duplicateQuote(app: App, loc: string, q: QuoteRow, userId: strin
     created_at: now(),
     updated_at: now(),
   };
-  app.db.insert('deal_quotes', copy);
-  logActivity(app, loc, q.contact_id, 'quote.created', `Quote "${q.title}": version ${copy.revision} created`, { quote_id: copy.id });
-  return getQuote(app, loc, copy.id)!;
+  await app.db.insert('deal_quotes', copy);
+  await logActivity(app, loc, q.contact_id, 'quote.created', `Quote "${q.title}": version ${copy.revision} created`, { quote_id: copy.id });
+  return (await getQuote(app, loc, copy.id))!;
 }
 
 // --- what the screens show ---------------------------------------------------------------------------------------------------------
@@ -229,13 +240,13 @@ export function dueOnAccept(q: Pick<QuoteRow, 'payment' | 'tax_mode' | 'doc'>, t
   return { kind: 'deposit', label, total_cents: d.totals.total_cents, net_cents: d.totals.subtotal_cents };
 }
 
-export function quoteOut(app: App, q: QuoteRow, sel?: Selection | null) {
+export async function quoteOut(app: App, q: QuoteRow, sel?: Selection | null) {
   const selection = sel ?? q.selection ?? resolveSelection(q.doc);
   const totals = quoteTotals(q.doc, selection, q.tax_mode);
-  const deal = app.db.get<{ name: string; status: string; value: number }>('SELECT name, status, value FROM opportunities WHERE id = ?', q.deal_id);
-  const contact = getContact(app, q.location_id, q.contact_id);
-  const doc = (invoiceId: string | null) => {
-    const inv = invoiceId ? loadInvoice(app, q.location_id, invoiceId) : undefined;
+  const deal = (await app.db.get<{ name: string; status: string; value: number }>('SELECT name, status, value FROM opportunities WHERE id = ?', q.deal_id));
+  const contact = (await getContact(app, q.location_id, q.contact_id));
+  const doc = async (invoiceId: string | null) => {
+    const inv = invoiceId ? (await loadInvoice(app, q.location_id, invoiceId)) : undefined;
     return inv ? { id: inv.id, number: inv.number, kind: inv.kind, status: inv.status, total_cents: inv.total_cents, url: `${app.baseUrl()}/i/${inv.public_token}` } : null;
   };
   const { public_token: _t, ...rest } = q;
@@ -243,7 +254,7 @@ export function quoteOut(app: App, q: QuoteRow, sel?: Selection | null) {
     ...rest,
     url: quoteUrl(app, q),
     status_label: QUOTE_STATUS_LABEL[q.status],
-    expired: q.status === 'expired' || (OPEN_STATUSES.includes(q.status) && isExpired(q.valid_until, todayOf(app, q.location_id))),
+    expired: q.status === 'expired' || (OPEN_STATUSES.includes(q.status) && isExpired(q.valid_until, (await todayOf(app, q.location_id)))),
     deal: deal ? { id: q.deal_id, name: deal.name, status: deal.status, value: deal.value } : null,
     contact: contact ? { id: contact.id, name: contactName(contact), email: contact.email } : null,
     selection,
@@ -256,9 +267,9 @@ export function quoteOut(app: App, q: QuoteRow, sel?: Selection | null) {
         return null;
       }
     })(),
-    estimate: doc(q.estimate_id),
-    invoice: doc(q.invoice_id),
-    final_invoice: doc(q.final_invoice_id),
+    estimate: (await doc(q.estimate_id)),
+    invoice: (await doc(q.invoice_id)),
+    final_invoice: (await doc(q.final_invoice_id)),
   };
 }
 
@@ -295,8 +306,8 @@ async function sendQuoteNow(app: App, loc: string, q0: QuoteRow, o: SendOpts): P
   if (['accepted', 'declined', 'void'].includes(q.status)) throw new HttpError(409, 'This quote is closed');
   // Modules may hold a quote back here, for every caller (web, app, key, MCP, workflow) – e.g. the internal approval
   // (modules/quote-approvals.ts). A gate throws an HttpError.
-  for (const gate of (app.services.quoteSendGates ?? []) as ((loc: string, q: QuoteRow) => void)[]) gate(loc, q);
-  const contact = getContact(app, loc, q.contact_id);
+  for (const gate of (app.services.quoteSendGates ?? []) as ((loc: string, q: QuoteRow) => void | Promise<void>)[]) await gate(loc, q);
+  const contact = (await getContact(app, loc, q.contact_id));
   if (!contact) throw bad('Contact not found');
   const deliver = o.deliver !== false;
   const channel = o.channel === 'sms' ? 'sms' : 'email';
@@ -306,15 +317,15 @@ async function sendQuoteNow(app: App, loc: string, q0: QuoteRow, o: SendOpts): P
   if (quoteTotals(q.doc, selection, q.tax_mode).total_cents < 0) throw bad('The total amount cannot be negative');
   const patch: Record<string, any> = { updated_at: now() };
   if (!q.number) {
-    q = app.db.tx(() => {
-      const number = allocateNumber(app, loc, 'estimate', now());
-      app.db.run('UPDATE deal_quotes SET number = ?, updated_at = ? WHERE id = ?', number, now(), q.id);
-      return getQuote(app, loc, q.id)!;
-    });
+    q = (await app.db.tx(async () => {
+      const number = (await allocateNumber(app, loc, 'estimate', now()));
+      await app.db.run('UPDATE deal_quotes SET number = ?, updated_at = ? WHERE id = ?', number, now(), q.id);
+      return (await getQuote(app, loc, q.id))!;
+    }));
   }
-  if (!q.valid_until || q.status === 'expired') patch.valid_until = q.status === 'expired' && q.valid_until && q.valid_until >= todayOf(app, loc) ? q.valid_until : validUntilFrom(new Date(), DEFAULT_VALID_DAYS, tzOf(app, loc));
+  if (!q.valid_until || q.status === 'expired') patch.valid_until = q.status === 'expired' && q.valid_until && q.valid_until >= (await todayOf(app, loc)) ? q.valid_until : validUntilFrom(new Date(), DEFAULT_VALID_DAYS, (await tzOf(app, loc)));
   const url = quoteUrl(app, q);
-  const location = app.location(loc)!;
+  const location = (await app.location(loc))!;
   const totals = quoteTotals(q.doc, selection, q.tax_mode);
   let message: { status: string; error?: string | null } | undefined;
   if (deliver) {
@@ -332,17 +343,17 @@ async function sendQuoteNow(app: App, loc: string, q0: QuoteRow, o: SendOpts): P
     if (m.status === 'failed') throw bad(`Sending failed: ${m.error}`);
   }
   const first = !q.sent_at;
-  app.db.run(`UPDATE deal_quotes SET status = CASE WHEN status IN ('draft', 'expired') THEN 'sent' ELSE status END, sent_at = COALESCE(sent_at, ?), valid_until = COALESCE(?, valid_until), updated_at = ? WHERE id = ?`, now(), patch.valid_until ?? null, now(), q.id);
+  await app.db.run(`UPDATE deal_quotes SET status = CASE WHEN status IN ('draft', 'expired') THEN 'sent' ELSE status END, sent_at = COALESCE(sent_at, ?), valid_until = COALESCE(?, valid_until), updated_at = ? WHERE id = ?`, now(), patch.valid_until ?? null, now(), q.id);
   // The new version replaces the open ones it came from.
   if (q.parent_id) {
-    const old = getQuote(app, loc, q.parent_id);
+    const old = (await getQuote(app, loc, q.parent_id));
     if (old && OPEN_STATUSES.includes(old.status)) {
-      app.db.run(`UPDATE deal_quotes SET status = 'void', note = ?, updated_at = ? WHERE id = ?`, `Replaced by version ${q.revision}`, now(), old.id);
+      await app.db.run(`UPDATE deal_quotes SET status = 'void', note = ?, updated_at = ? WHERE id = ?`, `Replaced by version ${q.revision}`, now(), old.id);
     }
   }
-  const out = getQuote(app, loc, q.id)!;
+  const out = (await getQuote(app, loc, q.id))!;
   if (first) {
-    logActivity(app, loc, q.contact_id, 'quote.sent', `Quote ${out.number} "${out.title}" ${deliver ? 'sent' : 'approved'} (${centsToMoney(totals.total_cents, out.currency)})`, { quote_id: out.id });
+    await logActivity(app, loc, q.contact_id, 'quote.sent', `Quote ${out.number} "${out.title}" ${deliver ? 'sent' : 'approved'} (${centsToMoney(totals.total_cents, out.currency)})`, { quote_id: out.id });
     app.events.emit(loc, 'quote.sent', { contactId: q.contact_id, quote: eventQuote(out) });
   }
   return { quote: out, message };
@@ -351,29 +362,29 @@ async function sendQuoteNow(app: App, loc: string, q0: QuoteRow, o: SendOpts): P
 /** What events and workflows get to know about a quote (never the link's token). */
 export const eventQuote = (q: QuoteRow) => ({ id: q.id, number: q.number, title: q.title, status: q.status, deal_id: q.deal_id, currency: q.currency, total_cents: q.accepted_total_cents ?? null, valid_until: q.valid_until });
 
-export function markViewed(app: App, q: QuoteRow): void {
+export async function markViewed(app: App, q: QuoteRow): Promise<void> {
   if (q.status !== 'sent') return;
-  const r = app.db.run(`UPDATE deal_quotes SET status = 'viewed', viewed_at = ?, updated_at = ? WHERE id = ? AND status = 'sent'`, now(), now(), q.id);
+  const r = (await app.db.run(`UPDATE deal_quotes SET status = 'viewed', viewed_at = ?, updated_at = ? WHERE id = ? AND status = 'sent'`, now(), now(), q.id));
   if (!r.changes) return;
-  logActivity(app, q.location_id, q.contact_id, 'quote.viewed', `Quote ${q.number} viewed`, { quote_id: q.id });
+  await logActivity(app, q.location_id, q.contact_id, 'quote.viewed', `Quote ${q.number} viewed`, { quote_id: q.id });
   app.events.emit(q.location_id, 'quote.viewed', { contactId: q.contact_id, quote: eventQuote({ ...q, status: 'viewed' }) });
 }
 
-export function voidQuote(app: App, loc: string, q: QuoteRow, reason = ''): QuoteRow {
+export async function voidQuote(app: App, loc: string, q: QuoteRow, reason = ''): Promise<QuoteRow> {
   if (q.status === 'accepted') throw new HttpError(409, 'An accepted quote remains in place – it has already been signed');
   if (q.status === 'void') return q;
-  app.db.run(`UPDATE deal_quotes SET status = 'void', note = ?, updated_at = ? WHERE id = ?`, reason.slice(0, 300), now(), q.id);
-  logActivity(app, loc, q.contact_id, 'quote.void', `Quote ${q.number || q.title} withdrawn`, { quote_id: q.id });
-  return getQuote(app, loc, q.id)!;
+  await app.db.run(`UPDATE deal_quotes SET status = 'void', note = ?, updated_at = ? WHERE id = ?`, reason.slice(0, 300), now(), q.id);
+  await logActivity(app, loc, q.contact_id, 'quote.void', `Quote ${q.number || q.title} withdrawn`, { quote_id: q.id });
+  return (await getQuote(app, loc, q.id))!;
 }
 
 // --- the customer answers ----------------------------------------------------------------------------------------------------------------
 
-export function declineQuote(app: App, q: QuoteRow, reason: string): void {
+export async function declineQuote(app: App, q: QuoteRow, reason: string): Promise<void> {
   if (!OPEN_STATUSES.includes(q.status)) throw new HttpError(409, 'This quote can no longer be answered');
-  const r = app.db.run(`UPDATE deal_quotes SET status = 'declined', declined_at = ?, decline_reason = ?, updated_at = ? WHERE id = ? AND status IN ('sent', 'viewed')`, now(), reason.slice(0, 1000), now(), q.id);
+  const r = (await app.db.run(`UPDATE deal_quotes SET status = 'declined', declined_at = ?, decline_reason = ?, updated_at = ? WHERE id = ? AND status IN ('sent', 'viewed')`, now(), reason.slice(0, 1000), now(), q.id));
   if (!r.changes) throw new HttpError(409, 'This quote can no longer be answered');
-  logActivity(app, q.location_id, q.contact_id, 'quote.declined', `Quote ${q.number} declined${reason ? `: ${reason.slice(0, 120)}` : ''}`, { quote_id: q.id });
+  await logActivity(app, q.location_id, q.contact_id, 'quote.declined', `Quote ${q.number} declined${reason ? `: ${reason.slice(0, 120)}` : ''}`, { quote_id: q.id });
   void notifyTeam(app, q.location_id, `Quote declined: ${q.number}`, `${q.title}\nReason: ${reason || '–'}`);
   app.events.emit(q.location_id, 'quote.declined', { contactId: q.contact_id, quote: eventQuote({ ...q, status: 'declined' }), reason });
 }
@@ -400,13 +411,13 @@ export interface AcceptResult {
  * send the invoice the customer pays now. The signature and the estimate hold even when the invoice cannot be made (the team is told).
  */
 export async function acceptQuote(app: App, tok: string, input: AcceptInput): Promise<AcceptResult> {
-  const q = quoteByToken(app, tok);
+  const q = (await quoteByToken(app, tok));
   if (!q || q.status === 'draft') throw notFound();
   const loc = q.location_id;
   if (q.status === 'accepted') throw new HttpError(409, 'This quote has already been accepted');
   if (!OPEN_STATUSES.includes(q.status)) throw new HttpError(409, q.status === 'expired' ? 'This quote has expired' : 'This quote can no longer be accepted');
-  if (isExpired(q.valid_until, todayOf(app, loc))) {
-    app.db.run(`UPDATE deal_quotes SET status = 'expired', updated_at = ? WHERE id = ? AND status IN ('sent', 'viewed')`, now(), q.id);
+  if (isExpired(q.valid_until, (await todayOf(app, loc)))) {
+    await app.db.run(`UPDATE deal_quotes SET status = 'expired', updated_at = ? WHERE id = ? AND status IN ('sent', 'viewed')`, now(), q.id);
     throw new HttpError(409, 'This quote has expired');
   }
   const name = input.name.trim().slice(0, 200);
@@ -417,8 +428,8 @@ export async function acceptQuote(app: App, tok: string, input: AcceptInput): Pr
   const items = selectedItems(q.doc, selection);
   const totals = quoteTotals(q.doc, selection, q.tax_mode);
   if (!items.length || totals.total_cents <= 0) throw bad('This quote has no amount');
-  const contact = getContact(app, loc, q.contact_id);
-  const location = app.location(loc)!;
+  const contact = (await getContact(app, loc, q.contact_id));
+  const location = (await app.location(loc))!;
   const due = dueOnAccept(q, totals);
   const text = quoteContractText({
     number: q.number,
@@ -436,10 +447,10 @@ export async function acceptQuote(app: App, tok: string, input: AcceptInput): Pr
   });
 
   // 1. signature, estimate and the quote itself in one go
-  const done = app.db.tx(() => {
-    const claimed = app.db.run(`UPDATE deal_quotes SET status = 'accepted', accepted_at = ?, updated_at = ? WHERE id = ? AND status IN ('sent', 'viewed')`, now(), now(), q.id);
+  const done = (await app.db.tx(async () => {
+    const claimed = (await app.db.run(`UPDATE deal_quotes SET status = 'accepted', accepted_at = ?, updated_at = ? WHERE id = ? AND status IN ('sent', 'viewed')`, now(), now(), q.id));
     if (!claimed.changes) throw new HttpError(409, 'This quote has already been answered');
-    const estimate = createInvoice(app, loc, {
+    const estimate = (await createInvoice(app, loc, {
       kind: 'estimate',
       number: q.number,
       contact_id: q.contact_id,
@@ -448,25 +459,25 @@ export async function acceptQuote(app: App, tok: string, input: AcceptInput): Pr
       currency: q.currency,
       tax_mode: q.tax_mode,
       notes: [q.terms.trim(), `Accepted on ${new Date().toLocaleDateString('en-GB', { timeZone: location.timezone })} by ${name}.`].filter(Boolean).join('\n\n'),
-    });
-    const contract = createSignedContract(app, { locationId: loc, contactId: q.contact_id, title: `Quote ${q.number}: ${q.title}`, content: text, signerName: name, signature: input.signature, ip: input.ip, userAgent: input.userAgent });
-    app.db.run(`UPDATE invoices SET status = 'accepted', sent_at = COALESCE(sent_at, ?), updated_at = ? WHERE id = ?`, now(), now(), estimate.id);
-    invAudit(app, loc, estimate.id, 'quote.accepted', `accepted and signed online (${name})`, SYSTEM);
-    app.db.run(`UPDATE deal_quotes SET selection = ?, accepted_total_cents = ?, signer_name = ?, contract_id = ?, estimate_id = ?, updated_at = ? WHERE id = ?`, JSON.stringify(selection), totals.total_cents, name, contract.id, estimate.id, now(), q.id);
+    }));
+    const contract = (await createSignedContract(app, { locationId: loc, contactId: q.contact_id, title: `Quote ${q.number}: ${q.title}`, content: text, signerName: name, signature: input.signature, ip: input.ip, userAgent: input.userAgent }));
+    await app.db.run(`UPDATE invoices SET status = 'accepted', sent_at = COALESCE(sent_at, ?), updated_at = ? WHERE id = ?`, now(), now(), estimate.id);
+    await invAudit(app, loc, estimate.id, 'quote.accepted', `accepted and signed online (${name})`, SYSTEM);
+    await app.db.run(`UPDATE deal_quotes SET selection = ?, accepted_total_cents = ?, signer_name = ?, contract_id = ?, estimate_id = ?, updated_at = ? WHERE id = ?`, JSON.stringify(selection), totals.total_cents, name, contract.id, estimate.id, now(), q.id);
     return { contract, estimateId: estimate.id };
-  });
-  let cur = getQuote(app, loc, q.id)!;
-  logActivity(app, loc, q.contact_id, 'quote.accepted', `Quote ${q.number} accepted and signed (${centsToMoney(totals.total_cents, q.currency)})`, { quote_id: q.id, contract_id: done.contract.id, estimate_id: done.estimateId });
-  const est = loadInvoice(app, loc, done.estimateId);
+  }));
+  let cur = (await getQuote(app, loc, q.id))!;
+  await logActivity(app, loc, q.contact_id, 'quote.accepted', `Quote ${q.number} accepted and signed (${centsToMoney(totals.total_cents, q.currency)})`, { quote_id: q.id, contract_id: done.contract.id, estimate_id: done.estimateId });
+  const est = (await loadInvoice(app, loc, done.estimateId));
   if (est) app.events.emit(loc, 'estimate.accepted', { contactId: q.contact_id, invoice: stripSnapshot(est) });
   app.events.emit(loc, 'quote.accepted', { contactId: q.contact_id, quote: eventQuote(cur), total_cents: totals.total_cents });
 
   // 2. the deal follows the offer: the positions the customer took, their net sum as the amount, and optionally "won"
   try {
-    const deal = getOpportunity(app, loc, q.deal_id) as { id: string; contact_id: string; name: string; currency: string; status: string } | undefined;
+    const deal = (await getOpportunity(app, loc, q.deal_id)) as { id: string; contact_id: string; name: string; currency: string; status: string } | undefined;
     if (deal) {
-      if (deal.currency === q.currency) setDealLines(app, loc, deal, items);
-      if (q.deal_on_accept === 'won' && deal.status === 'open') updateOpportunity(app, loc, deal.id, { status: 'won' });
+      if (deal.currency === q.currency) await setDealLines(app, loc, deal, items);
+      if (q.deal_on_accept === 'won' && deal.status === 'open') await updateOpportunity(app, loc, deal.id, { status: 'won' });
     }
   } catch (e) {
     console.error('[quotes] deal not updated', (e as Error).message);
@@ -479,11 +490,11 @@ export async function acceptQuote(app: App, tok: string, input: AcceptInput): Pr
     try {
       const actor: Actor = { id: null, name: `Quote ${q.number}` };
       let inv;
-      if (due.kind === 'full') inv = convertEstimate(app, loc, done.estimateId, actor, { inv_type: 'standard' });
+      if (due.kind === 'full') inv = await convertEstimate(app, loc, done.estimateId, actor, { inv_type: 'standard' });
       else {
         const dep = depositLines(totals, q.payment, due.label, q.tax_mode);
-        inv = createInvoice(app, loc, { kind: 'invoice', inv_type: 'partial', contact_id: q.contact_id, title: `${due.label} for quote ${q.number}`, items: dep.items.map((i) => ({ ...i, name: `${i.name} – Quote ${q.number}`.slice(0, 300) })), currency: q.currency, tax_mode: q.tax_mode, notes: q.terms.trim() });
-        app.db.run('UPDATE invoices SET ref_id = ? WHERE id = ?', done.estimateId, inv.id);
+        inv = await createInvoice(app, loc, { kind: 'invoice', inv_type: 'partial', contact_id: q.contact_id, title: `${due.label} for quote ${q.number}`, items: dep.items.map((i) => ({ ...i, name: `${i.name} – Quote ${q.number}`.slice(0, 300) })), currency: q.currency, tax_mode: q.tax_mode, notes: q.terms.trim() });
+        await app.db.run('UPDATE invoices SET ref_id = ? WHERE id = ?', done.estimateId, inv.id);
       }
       let sent = false;
       try {
@@ -493,22 +504,22 @@ export async function acceptQuote(app: App, tok: string, input: AcceptInput): Pr
       } catch (e) {
         problem = `The invoice for quote ${q.number} is ready as a draft, but could not be sent: ${(e as Error).message}`;
       }
-      const fresh = mustInvoice(app, loc, inv.id);
-      app.db.run('UPDATE deal_quotes SET invoice_id = ?, invoice_kind = ?, updated_at = ? WHERE id = ?', fresh.id, due.kind === 'full' ? 'standard' : 'partial', now(), q.id);
+      const fresh = (await mustInvoice(app, loc, inv.id));
+      await app.db.run('UPDATE deal_quotes SET invoice_id = ?, invoice_kind = ?, updated_at = ? WHERE id = ?', fresh.id, due.kind === 'full' ? 'standard' : 'partial', now(), q.id);
       result = { id: fresh.id, number: fresh.number, url: `${app.baseUrl()}/i/${fresh.public_token}`, kind: due.kind, total_cents: fresh.total_cents, sent };
     } catch (e) {
       problem = `Could not create the invoice for quote ${q.number}: ${(e as Error).message}`;
     }
   }
   if (problem) {
-    app.db.run('UPDATE deal_quotes SET note = ? WHERE id = ?', problem.slice(0, 300), q.id);
-    logActivity(app, loc, q.contact_id, 'quote.problem', problem.slice(0, 200), { quote_id: q.id });
+    await app.db.run('UPDATE deal_quotes SET note = ? WHERE id = ?', problem.slice(0, 300), q.id);
+    await logActivity(app, loc, q.contact_id, 'quote.problem', problem.slice(0, 200), { quote_id: q.id });
   }
-  cur = getQuote(app, loc, q.id)!;
+  cur = (await getQuote(app, loc, q.id))!;
   void notifyTeam(app, loc, `Quote accepted: ${q.number}`, `${name} accepted and signed "${q.title}" (${centsToMoney(totals.total_cents, q.currency)}).${problem ? `\n\nWarning: ${problem}` : ''}\n\n${quoteUrl(app, q)}`);
   // A short confirmation with the signed copy; the invoice mail (if any) came separately.
   if (contact?.email && !result?.sent) {
-    void sendToContact(app, loc, { contactId: contact.id, channel: 'email', subject: `Thank you – your quote ${q.number} has been accepted`, body: `Hello ${contact.first_name || ''},\n\nThank you for your order. You can find your signed copy here:\n${done.contract.url}\n\nKind regards,\n${location.name}`, source: 'Quote', ignoreDnd: true });
+    void (await sendToContact(app, loc, { contactId: contact.id, channel: 'email', subject: `Thank you – your quote ${q.number} has been accepted`, body: `Hello ${contact.first_name || ''},\n\nThank you for your order. You can find your signed copy here:\n${done.contract.url}\n\nKind regards,\n${location.name}`, source: 'Quote', ignoreDnd: true }));
   }
   return { quote: cur, invoice: result };
 }
@@ -516,36 +527,36 @@ export async function acceptQuote(app: App, tok: string, input: AcceptInput): Pr
 // --- time and payments ----------------------------------------------------------------------------------------------------------------------
 
 /** Quotes whose last day has passed end as "abgelaufen". */
-export function expireQuotes(app: App, at = new Date()): number {
+export async function expireQuotes(app: App, at = new Date()): Promise<number> {
   let n = 0;
-  for (const row of app.db.all<{ id: string; location_id: string }>(`SELECT id, location_id FROM deal_quotes WHERE status IN ('sent', 'viewed') AND valid_until IS NOT NULL AND valid_until < ?`, ymdInTz(new Date(at.getTime() + 14 * 3_600_000), 'UTC'))) {
-    const q = getQuote(app, row.location_id, row.id);
-    if (!q || !isExpired(q.valid_until, ymdInTz(at, tzOf(app, q.location_id)))) continue;
-    if (!app.db.run(`UPDATE deal_quotes SET status = 'expired', updated_at = ? WHERE id = ? AND status IN ('sent', 'viewed')`, now(), q.id).changes) continue;
+  for (const row of (await app.db.all<{ id: string; location_id: string }>(`SELECT id, location_id FROM deal_quotes WHERE status IN ('sent', 'viewed') AND valid_until IS NOT NULL AND valid_until < ?`, ymdInTz(new Date(at.getTime() + 14 * 3_600_000), 'UTC')))) {
+    const q = (await getQuote(app, row.location_id, row.id));
+    if (!q || !isExpired(q.valid_until, ymdInTz(at, (await tzOf(app, q.location_id))))) continue;
+    if (!(await app.db.run(`UPDATE deal_quotes SET status = 'expired', updated_at = ? WHERE id = ? AND status IN ('sent', 'viewed')`, now(), q.id)).changes) continue;
     n++;
-    logActivity(app, q.location_id, q.contact_id, 'quote.expired', `Quote ${q.number} has expired`, { quote_id: q.id });
+    await logActivity(app, q.location_id, q.contact_id, 'quote.expired', `Quote ${q.number} has expired`, { quote_id: q.id });
     app.events.emit(q.location_id, 'quote.expired', { contactId: q.contact_id, quote: eventQuote({ ...q, status: 'expired' }) });
   }
   return n;
 }
 
 /** The deposit or invoice of a quote was paid. */
-export function invoicePaid(app: App, loc: string, invoiceId: string): void {
-  const q = parse(app.db.get('SELECT * FROM deal_quotes WHERE location_id = ? AND invoice_id = ? AND paid_at IS NULL', loc, invoiceId));
+export async function invoicePaid(app: App, loc: string, invoiceId: string): Promise<void> {
+  const q = parse((await app.db.get('SELECT * FROM deal_quotes WHERE location_id = ? AND invoice_id = ? AND paid_at IS NULL', loc, invoiceId)));
   if (!q) return;
-  app.db.run('UPDATE deal_quotes SET paid_at = ?, updated_at = ? WHERE id = ?', now(), now(), q.id);
-  logActivity(app, loc, q.contact_id, 'quote.paid', `${q.invoice_kind === 'partial' ? 'Deposit' : 'Invoice'} for quote ${q.number} paid`, { quote_id: q.id });
+  await app.db.run('UPDATE deal_quotes SET paid_at = ?, updated_at = ? WHERE id = ?', now(), now(), q.id);
+  await logActivity(app, loc, q.contact_id, 'quote.paid', `${q.invoice_kind === 'partial' ? 'Deposit' : 'Invoice'} for quote ${q.number} paid`, { quote_id: q.id });
   app.events.emit(loc, 'quote.paid', { contactId: q.contact_id, quote: eventQuote(q) });
 }
 
 // --- numbers -------------------------------------------------------------------------------------------------------------------------------------
 
-export function quoteStats(app: App, loc: string, scope?: { sql: string; params: any[] }) {
-  const rows = app.db.all<{ status: string; n: number; sum: number }>(
+export async function quoteStats(app: App, loc: string, scope?: { sql: string; params: any[] }) {
+  const rows = (await app.db.all<{ status: string; n: number; sum: number }>(
     `SELECT q.status, COUNT(*) AS n, COALESCE(SUM(q.accepted_total_cents), 0) AS sum FROM deal_quotes q JOIN opportunities o ON o.id = q.deal_id WHERE q.location_id = ?${scope ? ` AND ${scope.sql}` : ''} GROUP BY q.status`,
     loc,
     ...(scope?.params ?? []),
-  );
+  ));
   const by = (s: string) => rows.find((r) => r.status === s)?.n ?? 0;
   const answered = by('accepted') + by('declined') + by('expired');
   return {

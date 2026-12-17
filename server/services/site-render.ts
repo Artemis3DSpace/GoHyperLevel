@@ -21,8 +21,8 @@ export type MenuItem = { label: string; url: string; children?: MenuItem[] };
 export { pageUrl };
 
 /** The pages of a site in order (what menus, language links and search need). */
-export function sitePages(app: App, funnelId: string): any[] {
-  return parseRows(app.db.all('SELECT id, name, slug, position, seo, layout, updated_at FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', funnelId), ['seo', 'layout']);
+export async function sitePages(app: App, funnelId: string): Promise<any[]> {
+  return parseRows((await app.db.all('SELECT id, name, slug, position, seo, layout, updated_at FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', funnelId)), ['seo', 'layout']);
 }
 
 const LANG = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/;
@@ -140,7 +140,7 @@ const SLUG_LEGAL: [string, string][] = [
   ['barrierefreiheit', 'Accessibility'],
 ];
 
-function header(env: BlockEnv, here: string): string {
+async function header(env: BlockEnv, here: string): Promise<string> {
   const h = (env.funnel.settings ?? {}).header ?? {};
   const s = env.funnel.settings ?? {};
   const menus = s.menus ?? {};
@@ -149,18 +149,18 @@ function header(env: BlockEnv, here: string): string {
   const brand = String(h.brand || s.site_name || env.funnel.name || '');
   const logo = h.logo ? imgTag(env, { src: h.logo, alt: '', eager: 'auto', count: false, w: Number(h.logo_w) || undefined, h: Number(h.logo_h) || undefined }) : '';
   const search = s.search?.enabled && h.search !== false ? `<form class="gs" role="search" action="${escapeHtml(pageUrl(env.app, env.funnel, { slug: 'search' }))}" method="get"><input type="search" name="q" aria-label="Search the website" placeholder="Search…" maxlength="80"><button type="submit">Search</button></form>` : '';
-  const alt = languageLinks(env);
+  const alt = (await languageLinks(env));
   const cta = h.cta_text ? `<a class="btn cta-h" href="${escapeHtml(menuUrl(env, h.cta_url || '#'))}">${escapeHtml(h.cta_text)}</a>` : '';
   const nav = menuHtml(env, items, here);
   return `<a class="skip" href="#main">Skip to content</a><header class="gh${h.sticky ? ' sticky' : ''}" id="gh"><div class="ghi"><a class="brand" href="${escapeHtml(home)}">${logo}${brand ? `<span>${escapeHtml(brand)}</span>` : ''}</a>${nav ? `<button class="nt" id="nt" type="button" aria-expanded="false" aria-controls="gn" aria-label="Menu">☰</button><nav class="gn" id="gn" aria-label="Main navigation">${nav}</nav>` : '<span style="flex:1"></span>'}${alt}${search}${cta}</div></header><script>(function(){var b=document.getElementById('nt');if(!b)return;document.documentElement.classList.add('js');b.addEventListener('click',function(){var o=document.getElementById('gh').classList.toggle('open');b.setAttribute('aria-expanded',o)})})()</script>`;
 }
 
-function languageLinks(env: BlockEnv): string {
+async function languageLinks(env: BlockEnv): Promise<string> {
   const s = env.funnel.settings ?? {};
   if (!s.header?.lang_switch) return '';
   const group = String(env.page?.layout?.group ?? '');
   if (!group) return '';
-  const pages = env.pages();
+  const pages = (await env.pages());
   const same = pages.filter((p) => String(p.layout?.group ?? '') === group);
   if (same.length < 2) return '';
   const labels = new Map<string, string>((s.languages?.list ?? []).map((l: any) => [l.code, l.label]));
@@ -171,7 +171,7 @@ function languageLinks(env: BlockEnv): string {
   return `<nav class="gl" aria-label="Language">${links.join('')}</nav>`;
 }
 
-function footer(env: BlockEnv, here: string): string {
+async function footer(env: BlockEnv, here: string): Promise<string> {
   const s = env.funnel.settings ?? {};
   const f = s.footer ?? {};
   const cols = (Array.isArray(f.columns) ? f.columns : []).slice(0, 4);
@@ -182,9 +182,9 @@ function footer(env: BlockEnv, here: string): string {
       return `<div><h2>${escapeHtml(c.title ?? '')}</h2>${menuHtml(env, items, here)}</div>`;
     })
     .join('');
-  const pages = env.pages();
+  const pages = (await env.pages());
   const legal = SLUG_LEGAL.filter(([slug]) => pages.some((p) => p.slug === slug)).map(([slug, label]) => `<a href="${escapeHtml(pageUrl(env.app, env.funnel, { slug }))}">${label}</a>`);
-  if (env.app.services.cmp?.active?.(env.locationId)) legal.push('<a href="#cookie-settings">Cookie-Einstellungen</a>');
+  if ((await env.app.services.cmp?.active?.(env.locationId))) legal.push('<a href="#cookie-settings">Cookie-Einstellungen</a>');
   const text = String(f.text || s.footer_text || '');
   const site = s.site_name || env.funnel.name;
   return `<footer class="gf"><div class="gfi">${colsHtml ? `<div class="gfc">${colsHtml}</div>` : ''}<div class="gfb"><p>${text ? miniMarkdown(text, (u) => resolveHref(env, u)).replace(/^<p>|<\/p>$/g, '') : `© ${new Date().getFullYear()} ${escapeHtml(site)}`}</p>${legal.length ? `<nav aria-label="Legal">${legal.join(' · ')}</nav>` : ''}</div></div></footer>`;
@@ -210,8 +210,8 @@ hr{border:0;border-top:1px solid var(--line)}
 
 const emptyRules = () => new Rules();
 
-export function makeEnv(app: App, funnel: any, page: any, o: RenderOpts = {}): BlockEnv {
-  let pages: any[] | undefined;
+export async function makeEnv(app: App, funnel: any, page: any, o: RenderOpts = {}): Promise<BlockEnv> {
+  const pages = o.pages ?? (await sitePages(app, funnel.id));
   const reg = siteBlocks(app);
   registerLayout(reg);
   const env: BlockEnv = {
@@ -228,19 +228,19 @@ export function makeEnv(app: App, funnel: any, page: any, o: RenderOpts = {}): B
     imgs: 0,
     trail: [],
     item: o.item,
-    pages: () => (pages ??= o.pages ?? sitePages(app, funnel.id)),
+    pages: () => pages,
     render: (blocks, opts) => renderBlocks(env, blocks, opts),
   };
   return env;
 }
 
 /** Renders one page of a site (also the editor's live preview and CMS detail pages). */
-export function renderPage(app: App, funnel: any, page: any, isFirst = false, o: RenderOpts = {}): string {
+export async function renderPage(app: App, funnel: any, page: any, isFirst = false, o: RenderOpts = {}): Promise<string> {
   const s = funnel.settings ?? {};
   const seo = page.seo ?? {};
-  const env = makeEnv(app, funnel, page, o);
+  const env = await makeEnv(app, funnel, page, o);
   const blocks = Array.isArray(page.blocks) ? (page.blocks as Block[]) : [];
-  const main = env.render(blocks);
+  const main = (await env.render(blocks));
   const layout = page.layout ?? {};
   const chrome = !o.bare;
   const showHeader = chrome && layout.header !== false && !!s.header?.enabled;
@@ -250,7 +250,9 @@ export function renderPage(app: App, funnel: any, page: any, isFirst = false, o:
   const chat = s.chat_widget ? `<script src="/chat/${encodeURIComponent(funnel.location_id)}/widget.js" async></script>` : '';
   // Without the new footer the older one-line footer text stays as it was.
   const legacyFooter = !showFooter && s.footer_text ? `<footer style="text-align:center;padding:30px;color:var(--muted);font-size:13px">${miniMarkdown(s.footer_text)}</footer>` : '';
-  const body = `${chat}${showHeader ? header(env, here) : ''}<main id="main">${main}</main>${showFooter ? footer(env, here) : legacyFooter}`;
+  const headerHtml = showHeader ? await header(env, here) : '';
+  const footerHtml = showFooter ? await footer(env, here) : legacyFooter;
+  const body = `${chat}${headerHtml}<main id="main">${main}</main>${footerHtml}`;
   const doc = publicPage({ title: seo.title || page.name, description: seo.description || s.description, body, head, color: env.tokens.colors.brand });
   // The editor's preview cannot run the page's script (the app's policy covers its frames): it shows the page the way scripts leave it – menu folded on phones.
   // The shared page shell's own rules (forms, buttons) are minified like the rest.
@@ -269,8 +271,8 @@ function styles(app: App, env: BlockEnv, s: Record<string, any>, chrome: boolean
 }
 
 /** One block on its own (older callers): rendered with the site's tokens but no page around it. */
-export function renderBlock(app: App, b: Block, locationId?: string): string {
-  const env = makeEnv(app, { location_id: locationId ?? '', settings: {}, slug: '', id: '' }, { id: '', blocks: [] });
-  return env.render([b]);
+export async function renderBlock(app: App, b: Block, locationId?: string): Promise<string> {
+  const env = await makeEnv(app, { location_id: locationId ?? '', settings: {}, slug: '', id: '' }, { id: '', blocks: [] });
+  return (await env.render([b]));
 }
 

@@ -127,8 +127,8 @@ function requireContactsArea(ctx: Ctx): void {
   }
 }
 
-function cfgOrThrow(app: App, locationId: string): ConnectorConfig {
-  const cfg: ConnectorConfig | null = app.services.connectorConfig?.(locationId, 'treg') ?? null;
+async function cfgOrThrow(app: App, locationId: string): Promise<ConnectorConfig> {
+  const cfg: ConnectorConfig | null = (await app.services.connectorConfig?.(locationId, 'treg')) ?? null;
   if (!cfg?.base_url) throw bad('Treg is not configured (Apps → Direct connections → Treg).');
   return cfg;
 }
@@ -609,7 +609,7 @@ export const fusionGtmModule: Module = {
     // Async, location-scoped product service surface (used by routes/tests and future shared-core adapters).
     app.services.fusionGtm = {
       status: async (locationId: string) => {
-        const cfg: ConnectorConfig | null = app.services.connectorConfig?.(locationId, 'treg') ?? null;
+        const cfg: ConnectorConfig | null = (await app.services.connectorConfig?.(locationId, 'treg')) ?? null;
         const execution = executionState(cfg);
         if (!cfg?.base_url) {
           return {
@@ -653,7 +653,7 @@ export const fusionGtmModule: Module = {
 
     app.router.get('/api/gtm/providers', 'location', async (ctx) => {
       requireContactsArea(ctx);
-      const cfg = cfgOrThrow(app, ctx.locationId);
+      const cfg = await cfgOrThrow(app, ctx.locationId);
       const capability = clean(ctx.query.get('capability'), 80);
       if (capability && !(CAPABILITIES as string[]).includes(capability)) throw bad(`Unknown capability. Use one of: ${CAPABILITIES.join(', ')}.`);
       const q = clean(ctx.query.get('q'), 160) || capability || 'enrich';
@@ -672,7 +672,7 @@ export const fusionGtmModule: Module = {
 
     app.router.post('/api/gtm/search', 'location', async (ctx) => {
       requireContactsArea(ctx);
-      const cfg = cfgOrThrow(app, ctx.locationId);
+      const cfg = await cfgOrThrow(app, ctx.locationId);
       const execution = executionState(cfg);
       if (!execution.enabled) {
         throw new HttpError(503, execution.reason, { code: 'provider_execution_disabled' });
@@ -707,7 +707,7 @@ export const fusionGtmModule: Module = {
 
     app.router.post('/api/gtm/enrich', 'location', async (ctx) => {
       requireContactsArea(ctx);
-      const cfg = cfgOrThrow(app, ctx.locationId);
+      const cfg = await cfgOrThrow(app, ctx.locationId);
       const execution = executionState(cfg);
       if (!execution.enabled) {
         throw new HttpError(503, execution.reason, { code: 'provider_execution_disabled' });

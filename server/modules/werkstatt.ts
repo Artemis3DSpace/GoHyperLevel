@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Ctx, type User } from '../core/http.js';
 import { id as newId, now } from '../core/util.js';
@@ -73,7 +74,7 @@ export const werkstattModule: Module = {
     // Which model wrote it and with which Denkstufe (shown on every build and version).
     ['003-ai-meta', `ALTER TABLE werkstatt_builds ADD COLUMN ai TEXT NOT NULL DEFAULT '{}';`],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
     Object.assign(PURPOSES, { werkstatt_plan: `${NAMES.werkstatt}: Plan`, werkstatt_build: `${NAMES.werkstatt}: Build`, werkstatt_review: `${NAMES.werkstatt}: Safety inspection`, werkstatt_review2: `${NAMES.werkstatt}: Second opinion`, werkstatt_spec: `${NAMES.werkstatt}: Core feature specification`, plugin: 'Plugin' });
     // Members can switch these push notifications off in Einstellungen → Mein Konto like the other kinds.
@@ -88,16 +89,16 @@ export const werkstattModule: Module = {
 
     const user = (ctx: Ctx): User | undefined => ctx.user;
     const isAdmin = (u: User | undefined) => !!u && u.role === 'admin';
-    const loadUser = (id: string | null): User | null => {
-      const r = id ? db.get('SELECT * FROM users WHERE id = ?', id) : null;
+    const loadUser = async (id: string | null): Promise<User | null> => {
+      const r = id ? (await db.get('SELECT * FROM users WHERE id = ?', id)) : null;
       return r ? { id: r.id, email: r.email, name: r.name, role: r.role, locations: JSON.parse(r.locations || '[]'), permissions: r.permissions ? JSON.parse(r.permissions) : null } : null;
     };
 
     // --- AI: model, price, one call with cost tracking ---------------------------------------------------------------
-    const modelOf = (locId: string) => modelInfo(app, locId);
+    const modelOf = async (locId: string) => (await modelInfo(app, locId));
     /** What a plugin build typically costs: the system prompt, the plan and the code (output is the expensive part). */
-    const estimate = (locId: string, kind: 'plan' | 'build' | 'change') => {
-      const m = modelOf(locId);
+    const estimate = async (locId: string, kind: 'plan' | 'build' | 'change') => {
+      const m = (await modelOf(locId));
       const typical: Usage = kind === 'plan' ? { input_tokens: 5500, output_tokens: 1500, cache_read_tokens: 0, cache_write_tokens: 0 } : { input_tokens: 8500 + (kind === 'change' ? 4000 : 0), output_tokens: 7000, cache_read_tokens: 0, cache_write_tokens: 0 };
       // The worst case includes two repair rounds.
       const max: Usage = kind === 'plan' ? { ...typical, input_tokens: typical.input_tokens * 2, output_tokens: typical.output_tokens * 2 } : { ...typical, input_tokens: typical.input_tokens * 3, output_tokens: typical.output_tokens * 3 };
@@ -111,25 +112,25 @@ export const werkstattModule: Module = {
       effort?: EffortPlan;
     }
     /** Model and Denkstufe of the calls of a build: kept on the row, one line in the log per new combination. */
-    const noteAi = (id: string, purpose: string, r: CallResult) => {
-      const cur = jsonOr<Row>(get(id)?.ai, {});
+    const noteAi = async (id: string, purpose: string, r: CallResult) => {
+      const cur = jsonOr<Row>((await get(id))?.ai, {});
       const e = r.effort;
       const entry = { purpose, model: r.model, requested: e?.requested ?? null, applied: e?.applied ?? null, note: e?.note ?? '' };
       const calls: any[] = (cur.calls ?? []).filter((c: any) => !(c.purpose === purpose && c.model === entry.model && c.applied === entry.applied));
       const fresh = calls.length === (cur.calls ?? []).length;
       calls.push(entry);
       const main = purpose === 'werkstatt_build' || !cur.model ? entry : { model: cur.model, applied: cur.applied, requested: cur.requested, note: cur.note };
-      set(id, { ai: { model: main.model, requested: main.requested, applied: main.applied, label: main.applied ? EFFORT_LABELS[main.applied as keyof typeof EFFORT_LABELS] : '', note: main.note, calls: calls.slice(-12) } });
-      if (fresh) log(id, `AI: ${r.model} · Reasoning level ${e?.applied ? EFFORT_LABELS[e.applied] : 'not sent'}${e?.note ? ` (${e.note})` : ''}`);
+      await set(id, { ai: { model: main.model, requested: main.requested, applied: main.applied, label: main.applied ? EFFORT_LABELS[main.applied as keyof typeof EFFORT_LABELS] : '', note: main.note, calls: calls.slice(-12) } });
+      if (fresh) await log(id, `AI: ${r.model} · Reasoning level ${e?.applied ? EFFORT_LABELS[e.applied] : 'not sent'}${e?.note ? ` (${e.note})` : ''}`);
     };
     /** One AI call for a build: budget check first, cost and tokens added to the build afterwards. */
     const ask = async (b: Row, purpose: string, system: SystemBlock[], userText: string, schema: Record<string, unknown>, maxTokens: number): Promise<CallResult> => {
       const run = app.services.aiRun as ((i: Record<string, unknown>) => Promise<CallResult>) | undefined;
       if (!run) throw new HttpError(409, 'AI is not set up (Settings → AI Assistant).');
-      const over = budgetProblem(app, loadPolicy(app), b.location_id, 0);
+      const over = (await budgetProblem(app, (await loadPolicy(app)), b.location_id, 0));
       if (over) throw new HttpError(409, over);
       // Only a top model writes code and reviews it: refuse before anything is spent.
-      const refused = gateProblem(app, b.location_id, purpose, loadUser(b.user_id) ?? undefined);
+      const refused = (await gateProblem(app, b.location_id, purpose, (await loadUser(b.user_id)) ?? undefined));
       if (refused) throw new HttpError(409, refused);
       let r: CallResult | undefined;
       try {
@@ -138,39 +139,39 @@ export const werkstattModule: Module = {
       } finally {
         // aiRun logs failed calls itself; the build only counts what came back with usage.
         if (r) {
-          const cost = callCost(app, b.location_id, r);
-          db.run('UPDATE werkstatt_builds SET cost_micros = cost_micros + ?, tokens_in = tokens_in + ?, tokens_out = tokens_out + ?, ai_calls = ai_calls + 1, updated_at = ? WHERE id = ?', Math.round(cost), r.usage?.input_tokens ?? 0, r.usage?.output_tokens ?? 0, now(), b.id);
-          noteAi(b.id, purpose, r);
+          const cost = (await callCost(app, b.location_id, r));
+          await db.run('UPDATE werkstatt_builds SET cost_micros = cost_micros + ?, tokens_in = tokens_in + ?, tokens_out = tokens_out + ?, ai_calls = ai_calls + 1, updated_at = ? WHERE id = ?', Math.round(cost), r.usage?.input_tokens ?? 0, r.usage?.output_tokens ?? 0, now(), b.id);
+          await noteAi(b.id, purpose, r);
         }
       }
     };
 
     /** Model and Denkstufe of the build, as stored on the version. */
-    const versionAi = (id: string) => {
-      const a = jsonOr<Row>(get(id)?.ai, {});
+    const versionAi = async (id: string) => {
+      const a = jsonOr<Row>((await get(id))?.ai, {});
       return { model: String(a.model ?? ''), requested: (a.requested ?? null) as string | null, applied: (a.applied ?? null) as string | null, label: String(a.label ?? ''), note: String(a.note ?? '') };
     };
 
     // --- rows ---------------------------------------------------------------------------------------------------------------
-    const get = (id: string): Row | undefined => db.get('SELECT * FROM werkstatt_builds WHERE id = ?', id);
-    const log = (id: string, text: string, level: 'info' | 'error' = 'info') => {
-      const cur = jsonOr<any[]>(db.get<{ log: string }>('SELECT log FROM werkstatt_builds WHERE id = ?', id)?.log, []);
+    const get = async (id: string): Promise<Row | undefined> => (await db.get('SELECT * FROM werkstatt_builds WHERE id = ?', id));
+    const log = async (id: string, text: string, level: 'info' | 'error' = 'info') => {
+      const cur = jsonOr<any[]>((await db.get<{ log: string }>('SELECT log FROM werkstatt_builds WHERE id = ?', id))?.log, []);
       cur.push({ at: now(), level, text: text.slice(0, 400) });
-      db.run('UPDATE werkstatt_builds SET log = ?, updated_at = ? WHERE id = ?', JSON.stringify(cur.slice(-LOG_MAX)), now(), id);
+      await db.run('UPDATE werkstatt_builds SET log = ?, updated_at = ? WHERE id = ?', JSON.stringify(cur.slice(-LOG_MAX)), now(), id);
     };
-    const set = (id: string, patch: Row) => {
+    const set = async (id: string, patch: Row) => {
       const keys = Object.keys(patch);
-      db.run(`UPDATE werkstatt_builds SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...keys.map((k) => (patch[k] !== null && typeof patch[k] === 'object' ? JSON.stringify(patch[k]) : patch[k])), now(), id);
+      await db.run(`UPDATE werkstatt_builds SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...keys.map((k) => (patch[k] !== null && typeof patch[k] === 'object' ? JSON.stringify(patch[k]) : patch[k])), now(), id);
     };
     /** What the build is doing right now ("Schritt 2 von 3 …"): shown live next to the log. */
     const progress = (id: string, label: string, current = 0, total = 0) => set(id, { progress: { label, current, total } });
     /** In-app note + push (+ email for decisions people wait for), in the background. */
-    const notify = (t: Tell) => detach(tell(app, t));
-    const admins = () => db.all<{ id: string }>(`SELECT id FROM users WHERE role = 'admin'`).map((r) => r.id);
+    const notify = async (t: Tell) => detach(tell(app, t));
+    const admins = async () => (await db.all<{ id: string }>(`SELECT id FROM users WHERE role = 'admin'`)).map((r) => r.id);
 
-    const out = (b: Row, full = false) => {
+    const out = async (b: Row, full = false) => {
       const plan = jsonOr<Row>(b.plan, {});
-      const policy = loadPolicy(app);
+      const policy = (await loadPolicy(app));
       const brief = {
         id: b.id,
         kind: b.kind,
@@ -184,7 +185,7 @@ export const werkstattModule: Module = {
         plugin_id: b.plugin_id,
         user: b.user_name,
         location_id: b.location_id,
-        location: app.location(b.location_id)?.name ?? '',
+        location: (await app.location(b.location_id))?.name ?? '',
         est_cost_usd: Math.round(b.est_cost_micros) / 1e6,
         cost_usd: Math.round(b.cost_micros) / 1e6,
         tokens: b.tokens_in + b.tokens_out,
@@ -203,8 +204,8 @@ export const werkstattModule: Module = {
         plan: { stage: plan.stage ?? b.stage, title: plan.title, summary: plan.summary, rationale: plan.rationale, notes: plan.notes ?? [], steps: (plan.steps ?? []).map((s: PlanStep) => ({ block: s.block, title: s.title, area: s.area })), areas: plan.areas ?? [], scopes: (plan.scopes ?? []).map((k: string) => ({ key: k, label: SCOPES[k]?.label ?? k, hint: SCOPES[k]?.hint ?? '', risk: SCOPES[k]?.risk ?? 'medium', write: !!SCOPES[k]?.write })), risk: riskOf(plan.scopes ?? []), manifest: manifest ? { name: manifest.name, icon: manifest.icon, description: manifest.description, category: manifest.category, entries: manifest.entries, server: manifest.server } : null, change: plan.change ?? null, estimate: plan.estimate ?? null, missing_areas: plan.missing_areas ?? [], draft_issues: plan.draft_issues ?? [], model_gate: plan.model_gate ?? { ok: true }, ai: plan.ai ?? null, diff: plan.diff ?? null, new_scopes: plan.new_scopes ?? [] },
         log: jsonOr(b.log, []),
         created: jsonOr(b.created, []),
-        approval: b.approval_at ? { by: db.get('SELECT name FROM users WHERE id = ?', b.approval_by)?.name ?? '', at: b.approval_at, note: b.approval_note } : null,
-        budget: { limit_usd: budgetUsd(policy, b.location_id), used_usd: Math.round(spentMicros(app, b.location_id)) / 1e6 },
+        approval: b.approval_at ? { by: (await db.get('SELECT name FROM users WHERE id = ?', b.approval_by))?.name ?? '', at: b.approval_at, note: b.approval_note } : null,
+        budget: { limit_usd: budgetUsd(policy, b.location_id), used_usd: Math.round((await spentMicros(app, b.location_id))) / 1e6 },
         undoable: b.stage === 1 && b.status === 'done' && jsonOr<Created[]>(b.created, []).some((c) => !c.undone),
       };
     };
@@ -216,49 +217,48 @@ export const werkstattModule: Module = {
     const owner = (b: Row) => loadUser(b.user_id);
 
     // --- inventory for the prompt ---------------------------------------------------------------------------------
-    const inventory = (locId: string) => {
-      const names = (sql: string) => {
+    const inventory = async (locId: string) => {
+      const names = async (sql: string) => {
         try {
-          return db.all<{ n: string }>(sql, locId).map((r) => r.n).slice(0, 15).join(', ');
+          return (await db.all<{ n: string }>(sql, locId)).map((r) => r.n).slice(0, 15).join(', ');
         } catch {
           return '';
         }
       };
-      return [
+      return (await asyncFilter([
         ['Automationen', names('SELECT name AS n FROM workflows WHERE location_id = ? ORDER BY updated_at DESC LIMIT 15')],
         ['Custom contact fields', names('SELECT label AS n FROM custom_fields WHERE location_id = ? LIMIT 15')],
         ['Own properties', names('SELECT plural AS n FROM object_types WHERE location_id = ? LIMIT 15')],
         ['Pipelines', names('SELECT name AS n FROM pipelines WHERE location_id = ? LIMIT 15')],
         ['Formulare', names('SELECT name AS n FROM forms WHERE location_id = ? LIMIT 15')],
         ['Tags', names('SELECT name AS n FROM tags WHERE location_id = ? LIMIT 15')],
-      ]
-        .filter(([, v]) => v)
+      ], ([, v]) => v))
         .map(([k, v]) => `- ${k}: ${v}`)
         .join('\n');
     };
 
     // --- stage decision: the plan ------------------------------------------------------------------------------------
     const analyze = async (id: string) => {
-      const b = get(id);
+      const b = (await get(id));
       if (!b) return;
       try {
-        const u = owner(b);
-        const loc = app.location(b.location_id);
+        const u = (await owner(b));
+        const loc = (await app.location(b.location_id));
         const [title, ...rest] = String(b.text).split('\n');
         const system: SystemBlock[] = [{ text: PLAN_SYSTEM, cache: true }];
         let repair: string | undefined;
         let plan: ParsedPlan | undefined;
-        const rounds = 1 + loadPolicy(app).repair_rounds;
+        const rounds = 1 + (await loadPolicy(app)).repair_rounds;
         for (let attempt = 0; attempt < rounds && !plan; attempt++) {
-          log(id, attempt ? `The plan was unusable (${repair}) – the AI corrects it (attempt ${attempt + 1} by ${rounds}).` : 'The AI analyses the request …', attempt ? 'error' : 'info');
-          progress(id, attempt ? `Plan is being revised (attempt ${attempt + 1} by ${rounds})` : 'The AI analyses the request', attempt + 1, rounds);
-          const r = await ask(get(id)!, 'werkstatt_plan', system, planUser({ title: b.title || title, body: rest.join('\n').trim(), locationName: loc?.name ?? '', inventory: inventory(b.location_id), repair }), PLAN_SCHEMA, 4000);
+          await log(id, attempt ? `The plan was unusable (${repair}) – the AI corrects it (attempt ${attempt + 1} by ${rounds}).` : 'The AI analyses the request …', attempt ? 'error' : 'info');
+          await progress(id, attempt ? `Plan is being revised (attempt ${attempt + 1} by ${rounds})` : 'The AI analyses the request', attempt + 1, rounds);
+          const r = await ask((await get(id))!, 'werkstatt_plan', system, planUser({ title: b.title || title, body: rest.join('\n').trim(), locationName: loc?.name ?? '', inventory: (await inventory(b.location_id)), repair }), PLAN_SCHEMA, 4000);
           const parsed = parsePlan(r.text);
           if (parsed.ok) plan = parsed.value;
           else repair = parsed.error;
         }
         if (!plan) throw new HttpError(502, `Even after ${rounds} attempt${rounds === 1 ? '' : 's'}, the AI has not provided a usable plan (${repair}). Please describe your request in more detail – or check under Settings → AI Providers to see whether the selected model can provide structured responses (JSON).`);
-        const policy = loadPolicy(app);
+        const policy = (await loadPolicy(app));
         const notes = [...plan.notes];
         const areas = [...new Set(plan.steps.map((s) => s.area).filter((a): a is string => !!a))];
         const scopes = plan.manifest?.scopes ?? [];
@@ -268,57 +268,57 @@ export const werkstattModule: Module = {
           else if (plan.manifest.server?.mode === 'script' && policy.server_logic === 'declarative') notes.push('According to the guidelines, scripts are not permitted – the plugin must consist of declarative steps.');
           else if (plan.manifest.server?.mode === 'script' && !(await probeSandbox()).ok) notes.push('The script sandbox is not available on this server – server logic can only be implemented declaratively.');
         }
-        const est = plan.stage === 2 ? estimate(b.location_id, 'build') : { model: modelOf(b.location_id).model, typical_micros: 0, max_micros: 0 };
+        const est = plan.stage === 2 ? (await estimate(b.location_id, 'build')) : { model: (await modelOf(b.location_id)).model, typical_micros: 0, max_micros: 0 };
         const missing = missingAreas(u ?? undefined, plan.steps);
         // Stufe 1 may be planned with the everyday model; a Mini-App needs a top model – say so now, not after the click.
-        const modelGate = plan.stage === 2 ? gateProblem(app, b.location_id, 'werkstatt_build', u ?? undefined) : null;
+        const modelGate = plan.stage === 2 ? (await gateProblem(app, b.location_id, 'werkstatt_build', u ?? undefined)) : null;
         if (modelGate) notes.push(modelGate);
-        const buildAi = describeAi(app, b.location_id, 'werkstatt_build');
-        const stored = { stage: plan.stage, title: plan.title, summary: plan.summary, rationale: plan.rationale, notes, steps: plan.steps, areas, scopes, manifest: plan.manifest ?? null, estimate: { model: est.model, typical_usd: est.typical_micros / 1e6, max_usd: est.max_micros / 1e6 }, missing_areas: missing, model_gate: modelGate ? { ok: false, message: modelGate } : { ok: true }, ai: plan.stage === 2 ? { model: buildAi.model, effort: effortOverview(app, b.location_id, buildAi) } : null };
-        set(id, { plan: stored, stage: plan.stage, title: plan.title, status: 'planned', est_cost_micros: est.typical_micros, progress: {} });
-        log(id, `Plan: ${STAGE_LABELS[plan.stage]} – ${plan.title}`);
-        notify({ userIds: [b.user_id], kind: 'plan', title: `${NAMES.werkstatt}: Your plan is ready`, body: plan.title, path: `/app/werkstatt/${id}`, buildId: id, locationId: b.location_id });
+        const buildAi = (await describeAi(app, b.location_id, 'werkstatt_build'));
+        const stored = { stage: plan.stage, title: plan.title, summary: plan.summary, rationale: plan.rationale, notes, steps: plan.steps, areas, scopes, manifest: plan.manifest ?? null, estimate: { model: est.model, typical_usd: est.typical_micros / 1e6, max_usd: est.max_micros / 1e6 }, missing_areas: missing, model_gate: modelGate ? { ok: false, message: modelGate } : { ok: true }, ai: plan.stage === 2 ? { model: buildAi.model, effort: await effortOverview(app, b.location_id, buildAi) } : null };
+        await set(id, { plan: stored, stage: plan.stage, title: plan.title, status: 'planned', est_cost_micros: est.typical_micros, progress: {} });
+        await log(id, `Plan: ${STAGE_LABELS[plan.stage]} – ${plan.title}`);
+        await notify({ userIds: [b.user_id], kind: 'plan', title: `${NAMES.werkstatt}: Your plan is ready`, body: plan.title, path: `/app/workshop/${id}`, buildId: id, locationId: b.location_id });
       } catch (e) {
         const msg = (e as Error).message || 'Error';
-        log(id, `Analysis failed: ${msg}`, 'error');
-        set(id, { status: 'failed', error: msg, finished_at: now(), progress: {} });
-        const b2 = get(id);
-        if (b2) notify({ userIds: [b2.user_id], kind: 'failed', title: `${NAMES.werkstatt}: The plan has failed`, body: msg.slice(0, 200), path: `/app/werkstatt/${id}`, buildId: id, locationId: b2.location_id });
+        await log(id, `Analysis failed: ${msg}`, 'error');
+        await set(id, { status: 'failed', error: msg, finished_at: now(), progress: {} });
+        const b2 = (await get(id));
+        if (b2) await notify({ userIds: [b2.user_id], kind: 'failed', title: `${NAMES.werkstatt}: The plan has failed`, body: msg.slice(0, 200), path: `/app/workshop/${id}`, buildId: id, locationId: b2.location_id });
       }
     };
 
     // --- stage 1/2: the build -------------------------------------------------------------------------------------------
-    const finish = (id: string, status: 'done' | 'failed', patch: Row = {}) => {
-      set(id, { status, finished_at: now(), progress: {}, ...patch });
-      const b = get(id)!;
-      notify({ userIds: [b.user_id], kind: status === 'done' ? 'done' : 'failed', title: status === 'done' ? `${NAMES.werkstatt}: “${b.title}” is finished` : `${NAMES.werkstatt}: Build failed`, body: status === 'done' ? 'View now' : String(b.error).slice(0, 200), path: `/app/werkstatt/${id}`, buildId: id, locationId: b.location_id });
+    const finish = async (id: string, status: 'done' | 'failed', patch: Row = {}) => {
+      await set(id, { status, finished_at: now(), progress: {}, ...patch });
+      const b = (await get(id))!;
+      await notify({ userIds: [b.user_id], kind: status === 'done' ? 'done' : 'failed', title: status === 'done' ? `${NAMES.werkstatt}: “${b.title}” is finished` : `${NAMES.werkstatt}: Build failed`, body: status === 'done' ? 'View now' : String(b.error).slice(0, 200), path: `/app/workshop/${id}`, buildId: id, locationId: b.location_id });
     };
 
     /** Writes the plugin with the AI, repairing up to twice until the checks and the sandbox self-test pass. */
     const generate = async (id: string, input: (repair?: string) => { user: string }, version: string, keep: { slug?: string } | undefined): Promise<{ draft: PluginDraft; verification: Awaited<ReturnType<typeof verify>> } | { error: string; draft?: PluginDraft; issues?: string[] }> => {
       let repair: string | undefined;
       let last: PluginDraft | undefined;
-      const rounds = 1 + loadPolicy(app).repair_rounds;
+      const rounds = 1 + (await loadPolicy(app)).repair_rounds;
       for (let attempt = 0; attempt < rounds; attempt++) {
-        log(id, attempt ? `The AI is revising the plugin (attempt ${attempt + 1} by ${rounds}) …` : 'Die KI schreibt das Plugin …');
-        progress(id, attempt ? `Plugin is being revised (attempt ${attempt + 1} by ${rounds})` : 'Die KI schreibt das Plugin', attempt + 1, rounds);
-        const b = get(id)!;
+        await log(id, attempt ? `The AI is revising the plugin (attempt ${attempt + 1} by ${rounds}) …` : 'Die KI schreibt das Plugin …');
+        await progress(id, attempt ? `Plugin is being revised (attempt ${attempt + 1} by ${rounds})` : 'Die KI schreibt das Plugin', attempt + 1, rounds);
+        const b = (await get(id))!;
         const r = await ask(b, 'werkstatt_build', [{ text: PLUGIN_SYSTEM, cache: true }], input(repair).user, PLUGIN_SCHEMA, 14_000);
         const parsed = parsePluginOutput(r.text, version, keep);
         if (!parsed.ok) {
           repair = `Die Ausgabe war unbrauchbar: ${parsed.error}`;
-          log(id, repair, 'error');
+          await log(id, repair, 'error');
           continue;
         }
         last = parsed.value;
-        progress(id, 'Security check and self-test are running', attempt + 1, rounds);
+        await progress(id, 'Security check and self-test are running', attempt + 1, rounds);
         const v = await verify(app, { manifest: last.manifest, ui_html: last.ui_html, server_js: last.server_js, steps: last.steps }, b.location_id);
         if (v.ok) {
-          log(id, `Checks passed${v.issues.some((i) => i.level === 'warn') ? ` (${v.issues.filter((i) => i.level === 'warn').length} note(s))` : ''}.`);
+          await log(id, `Checks passed${v.issues.some((i) => i.level === 'warn') ? ` (${v.issues.filter((i) => i.level === 'warn').length} note(s))` : ''}.`);
           return { draft: last, verification: v };
         }
         repair = verificationText(v);
-        log(id, `The check has identified some issues:
+        await log(id, `The check has identified some issues:
 ${repair}`, 'error');
         if (attempt === rounds - 1) return { error: `The plugin failed the automatic check even after ${rounds} attempt${rounds === 1 ? '' : 's'}:
 ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map((i) => i.message) };
@@ -327,62 +327,62 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
     };
 
     const buildStage1 = async (id: string, runner: User) => {
-      const b = get(id)!;
+      const b = (await get(id))!;
       const plan = jsonOr<Row>(b.plan, {});
-      log(id, `Create ${plan.steps.length} step ${plan.steps.length === 1 ? '' : 'e'} in the sub-account “${app.location(b.location_id)?.name ?? ''}” …`);
+      await log(id, `Create ${plan.steps.length} step ${plan.steps.length === 1 ? '' : 'e'} in the sub-account “${(await app.location(b.location_id))?.name ?? ''}” …`);
       const r = await executeSteps(app, { user: runner, locationId: b.location_id, steps: plan.steps, label: NAMES.werkstatt, log: (t, l) => log(id, t, l), progress: (i, n, title) => progress(id, title, i, n) });
-      set(id, { created: r.created });
+      await set(id, { created: r.created });
       if (r.error) return finish(id, 'failed', { error: r.error });
-      finish(id, 'done');
+      await finish(id, 'done');
     };
 
     const buildStage2 = async (id: string, runner: User) => {
-      const b = get(id)!;
+      const b = (await get(id))!;
       const plan = jsonOr<Row>(b.plan, {});
       const manifest: Manifest = plan.manifest;
-      const policy = loadPolicy(app);
+      const policy = (await loadPolicy(app));
       if (policy.server_logic === 'off' && (manifest.entries.actions?.length || manifest.entries.jobs?.length)) return finish(id, 'failed', { error: 'According to the policy, server logic is disabled – actions and jobs cannot be built.' });
       const [title, ...rest] = String(b.text).split('\n');
       const planText = JSON.stringify({ title: plan.title, summary: plan.summary, manifest }, null, 1);
       const res = await generate(id, (repair) => ({ user: pluginUser({ title: b.title && b.wish_id ? b.title : title, body: rest.join('\n').trim(), plan: planText, repair }) }), '1.0.0', undefined);
       if ('error' in res) {
-        if (res.draft) set(id, { plan: { ...plan, draft_issues: res.issues ?? [] } });
+        if (res.draft) await set(id, { plan: { ...plan, draft_issues: res.issues ?? [] } });
         return finish(id, 'failed', { error: res.error });
       }
       const { draft, verification } = res;
-      const p = createPlugin(app, { manifest: draft.manifest, ownerLocationId: b.location_id, ownerUserId: runner.id, origin: 'werkstatt', wishId: b.wish_id });
-      const { version } = await storeVersion(app, p, { ...draft, changelog: draft.changelog || 'Erste Version', source: 'ai', buildId: id, meta: { ai: versionAi(id) } }, runner, b.location_id, verification);
-      activateVersion(app, p, version, runner, version.manifest.scopes);
-      upsertInstall(app, { pluginId: p.id, locationId: b.location_id, userId: runner.id, consent: version.manifest.scopes, by: runner.id });
-      log(id, `The “${draft.manifest.name}” plugin is now active for you – privately, only in this sub-account.`);
-      finish(id, 'done', { plugin_id: p.id, version_id: version.id, plan: { ...plan, notes: [...(plan.notes ?? []), ...draft.notes] } });
+      const p = (await createPlugin(app, { manifest: draft.manifest, ownerLocationId: b.location_id, ownerUserId: runner.id, origin: 'werkstatt', wishId: b.wish_id }));
+      const { version } = await storeVersion(app, p, { ...draft, changelog: draft.changelog || 'Erste Version', source: 'ai', buildId: id, meta: { ai: (await versionAi(id)) } }, runner, b.location_id, verification);
+      await activateVersion(app, p, version, runner, version.manifest.scopes);
+      await upsertInstall(app, { pluginId: p.id, locationId: b.location_id, userId: runner.id, consent: version.manifest.scopes, by: runner.id });
+      await log(id, `The “${draft.manifest.name}” plugin is now active for you – privately, only in this sub-account.`);
+      await finish(id, 'done', { plugin_id: p.id, version_id: version.id, plan: { ...plan, notes: [...(plan.notes ?? []), ...draft.notes] } });
     };
 
     const buildChange = async (id: string, runner: User) => {
-      const b = get(id)!;
+      const b = (await get(id))!;
       const plan = jsonOr<Row>(b.plan, {});
-      const p = b.plugin_id ? getPlugin(app, b.plugin_id) : undefined;
-      const cur = p && getVersion(app, p.active_version_id);
+      const p = b.plugin_id ? (await getPlugin(app, b.plugin_id)) : undefined;
+      const cur = p && (await getVersion(app, p.active_version_id));
       if (!p || !cur) return finish(id, 'failed', { error: 'The plugin is no longer available.' });
-      const version = nextVersion(app, p.id, versionsOf(app, p.id)[0]?.version ?? cur.version);
+      const version = (await nextVersion(app, p.id, (await versionsOf(app, p.id))[0]?.version ?? cur.version));
       const res = await generate(id, (repair) => ({ user: changeUser({ feedback: b.text, manifest: cur.manifest, ui_html: cur.ui_html, server_js: cur.server_js, steps: cur.steps, repair }) }), version, { slug: p.slug });
       if ('error' in res) return finish(id, 'failed', { error: res.error });
       const { draft, verification } = res;
-      const { version: v } = await storeVersion(app, p, { ...draft, changelog: draft.changelog || b.text.slice(0, 200), source: 'ai', buildId: id, meta: { ai: versionAi(id) } }, runner, b.location_id, verification);
+      const { version: v } = await storeVersion(app, p, { ...draft, changelog: draft.changelog || b.text.slice(0, 200), source: 'ai', buildId: id, meta: { ai: (await versionAi(id)) } }, runner, b.location_id, verification);
       const diff = diffVersions(cur, v);
-      setVersionMeta(app, v.id, { diff });
-      for (const line of diff.summary) log(id, `Change: ${line}`);
+      await setVersionMeta(app, v.id, { diff });
+      for (const line of diff.summary) await log(id, `Change: ${line}`);
       const added = newScopes(cur.manifest.scopes, draft.manifest.scopes);
       // A private plugin switches to the new version at once; a shared one, or one that asks for more, waits for its author's click.
       if (p.scope === 'private' && !added.length) {
-        activateVersion(app, p, v, runner);
-        log(id, `Version ${v.version} is active. The old version remains in the version list (rollback is possible).`);
-      } else log(id, `Version ${v.version} has been fully tested${added.length ? ` and requests new permissions (${added.join(', ')})` : ''} – please enable it in the plugin.`);
-      finish(id, 'done', { version_id: v.id, plan: { ...plan, new_scopes: added, diff } });
+        await activateVersion(app, p, v, runner);
+        await log(id, `Version ${v.version} is active. The old version remains in the version list (rollback is possible).`);
+      } else await log(id, `Version ${v.version} has been fully tested${added.length ? ` and requests new permissions (${added.join(', ')})` : ''} – please enable it in the plugin.`);
+      await finish(id, 'done', { version_id: v.id, plan: { ...plan, new_scopes: added, diff } });
     };
 
     const run = async (id: string, runner: User) => {
-      const b = get(id);
+      const b = (await get(id));
       if (!b || b.status !== 'building') return;
       try {
         if (b.kind === 'change') await buildChange(id, runner);
@@ -390,40 +390,40 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
         else await buildStage2(id, runner);
       } catch (e) {
         const msg = (e as Error).message || 'Error';
-        log(id, `Build failed: ${msg}`, 'error');
-        finish(id, 'failed', { error: msg });
+        await log(id, `Build failed: ${msg}`, 'error');
+        await finish(id, 'failed', { error: msg });
       }
     };
 
     // --- creating builds -------------------------------------------------------------------------------------------------
     const AI_HINT = 'AI is enabled on a per-sub-account basis: Settings → Enable AI Assistant and set up a connection under ‘AI Provider’ (Anthropic, OpenAI or any OpenAI-compatible service such as OpenRouter) – or the agency can set up a connection for all sub-accounts.';
-    const aiProblem = (locId: string): string | null => (app.services.aiReady?.(locId) as string | null | undefined) ?? (app.services.aiRun ? null : 'The AI has not been set up.');
-    const gate = (ctx: Ctx) => {
-      const policy = loadPolicy(app);
+    const aiProblem = async (locId: string): Promise<string | null> => ((await app.services.aiReady?.(locId)) as string | null | undefined) ?? (app.services.aiRun ? null : 'The AI has not been set up.');
+    const gate = async (ctx: Ctx) => {
+      const policy = (await loadPolicy(app));
       const can = mayBuild(policy, user(ctx), ctx.locationId);
       if (!can.ok) throw new HttpError(403, can.reason);
-      const ai = aiProblem(ctx.locationId);
+      const ai = (await aiProblem(ctx.locationId));
       if (ai) throw new HttpError(409, ai);
       // With "Stufe 1 darf das normale Modell" off, even planning needs a top model.
-      const refused = gateProblem(app, ctx.locationId, 'werkstatt_plan', user(ctx));
+      const refused = (await gateProblem(app, ctx.locationId, 'werkstatt_plan', user(ctx)));
       if (refused) throw new HttpError(409, refused);
       return policy;
     };
-    const create = (ctx: Ctx, o: { kind: 'new' | 'change'; text: string; title?: string; wishId?: string | null; pluginId?: string | null }) => {
+    const create = async (ctx: Ctx, o: { kind: 'new' | 'change'; text: string; title?: string; wishId?: string | null; pluginId?: string | null }) => {
       const u = user(ctx);
-      const row = { id: newId(), location_id: ctx.locationId, user_id: u?.id ?? null, user_name: (u ? (db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', u.id)?.name ?? u.name) : 'API key'), kind: o.kind, wish_id: o.wishId ?? null, plugin_id: o.pluginId ?? null, text: o.text, title: o.title ?? '', stage: o.kind === 'change' ? 2 : 0, status: o.kind === 'change' ? 'planned' : 'planning', plan: '{}', created: '[]', log: '[]', est_cost_micros: 0, cost_micros: 0, tokens_in: 0, tokens_out: 0, ai_calls: 0, error: '', consent: '{}', approval_note: '', created_at: now(), updated_at: now() };
-      db.insert('werkstatt_builds', row);
+      const row = { id: newId(), location_id: ctx.locationId, user_id: u?.id ?? null, user_name: (u ? ((await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', u.id))?.name ?? u.name) : 'API key'), kind: o.kind, wish_id: o.wishId ?? null, plugin_id: o.pluginId ?? null, text: o.text, title: o.title ?? '', stage: o.kind === 'change' ? 2 : 0, status: o.kind === 'change' ? 'planned' : 'planning', plan: '{}', created: '[]', log: '[]', est_cost_micros: 0, cost_micros: 0, tokens_in: 0, tokens_out: 0, ai_calls: 0, error: '', consent: '{}', approval_note: '', created_at: now(), updated_at: now() };
+      await db.insert('werkstatt_builds', row);
       return row.id;
     };
 
-    router.post('/api/werkstatt/builds', 'location', (ctx) => {
-      const policy = gate(ctx);
+    router.post('/api/werkstatt/builds', 'location', async (ctx) => {
+      const policy = (await gate(ctx));
       const u = user(ctx);
       let text = str(ctx.body?.text, 'Request', { max: 4000 });
       let title = str(ctx.body?.title, 'Title', { max: 150 });
       let wishId: string | null = null;
       if (ctx.body?.wish_id) {
-        const f = getItem(app, String(ctx.body.wish_id));
+        const f = (await getItem(app, String(ctx.body.wish_id)));
         if (!f || f.kind !== 'wish' || (f.hidden && !isAdmin(u))) throw notFound('Request not found');
         wishId = f.id;
         title = title || f.title;
@@ -431,33 +431,33 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
       }
       if (text.trim().length < 8) throw bad('Please describe your request in one or two sentences.');
       // Planning costs a little too: stop early when the month's budget is gone.
-      const over = budgetProblem(app, policy, ctx.locationId, 0);
+      const over = (await budgetProblem(app, policy, ctx.locationId, 0));
       if (over) throw new HttpError(409, over);
-      const open = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM werkstatt_builds WHERE location_id = ? AND user_id IS ? AND status IN ('planning', 'building')`, ctx.locationId, u?.id ?? null)!.n;
+      const open = (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM werkstatt_builds WHERE location_id = ? AND user_id IS ? AND status IN ('planning', 'building')`, ctx.locationId, u?.id ?? null))!.n;
       if (open >= 2) throw new HttpError(429, 'There are already two jobs running – please wait until one of them is finished.');
-      const id = create(ctx, { kind: 'new', text: wishId && !ctx.body?.text ? text : [title, text].filter((x, i, a) => x && a.indexOf(x) === i).join('\n'), title, wishId });
-      log(id, 'Order created.');
+      const id = (await create(ctx, { kind: 'new', text: wishId && !ctx.body?.text ? text : [title, text].filter((x, i, a) => x && a.indexOf(x) === i).join('\n'), title, wishId }));
+      await log(id, 'Order created.');
       detach(analyze(id));
-      return out(get(id)!, true);
+      return out((await get(id))!, true);
     });
-    router.get('/api/werkstatt/builds', 'location', (ctx) => {
+    router.get('/api/werkstatt/builds', 'location', async (ctx) => {
       const u = user(ctx);
-      const rows = db.all(`SELECT * FROM werkstatt_builds WHERE location_id = ? ${isAdmin(u) ? '' : 'AND user_id IS ?'} ORDER BY created_at DESC LIMIT 100`, ctx.locationId, ...(isAdmin(u) ? [] : [u?.id ?? null]));
-      return rows.map((b) => out(b));
+      const rows = (await db.all(`SELECT * FROM werkstatt_builds WHERE location_id = ? ${isAdmin(u) ? '' : 'AND user_id IS ?'} ORDER BY created_at DESC LIMIT 100`, ctx.locationId, ...(isAdmin(u) ? [] : [u?.id ?? null])));
+      return (await asyncMap(rows, (b) => out(b)));
     });
-    router.get('/api/werkstatt/builds/:id', 'location', (ctx) => out(mine(ctx, get(ctx.params.id)), true));
+    router.get('/api/werkstatt/builds/:id', 'location', async (ctx) => out(mine(ctx, (await get(ctx.params.id))), true));
 
-    const start = (id: string, runner: User) => {
-      set(id, { status: 'building' });
-      log(id, 'Build started.');
+    const start = async (id: string, runner: User) => {
+      await set(id, { status: 'building' });
+      await log(id, 'Build started.');
       detach(run(id, runner));
     };
     /** The requester (or an admin) accepts the plan; by policy it then waits for an admin's approval before anything is built. */
-    const confirm = (ctx: Ctx, b: Row, accept: { scopes?: unknown; areas?: unknown }) => {
+    const confirm = async (ctx: Ctx, b: Row, accept: { scopes?: unknown; areas?: unknown }) => {
       if (b.status !== 'planned') throw bad('This build is not awaiting confirmation.');
       const u = user(ctx);
       const plan = jsonOr<Row>(b.plan, {});
-      const policy = loadPolicy(app);
+      const policy = (await loadPolicy(app));
       if (plan.missing_areas?.length && !isAdmin(u)) throw new HttpError(403, `You do not have the necessary permissions for: ${plan.missing_areas.join(', ')}. An admin can approve the plan.`);
       // Consent: the confirm lists exactly the permissions the plan shows.
       const wantScopes = [...(plan.scopes ?? [])].sort().join(',');
@@ -467,21 +467,21 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
         if (!Array.isArray(accept.areas) || [...accept.areas.map(String)].sort().join(',') !== wantAreas) throw bad('Please confirm the areas that the plan covers.');
       }
       if (b.stage === 2 || b.kind === 'change') {
-        const refused = gateProblem(app, b.location_id, 'werkstatt_build', u);
+        const refused = (await gateProblem(app, b.location_id, 'werkstatt_build', u));
         if (refused) throw new HttpError(409, refused);
-        const over = budgetProblem(app, policy, b.location_id, b.kind === 'change' ? estimate(b.location_id, 'change').typical_micros : (plan.estimate?.typical_usd ?? 0) * 1e6);
+        const over = (await budgetProblem(app, policy, b.location_id, b.kind === 'change' ? (await estimate(b.location_id, 'change')).typical_micros : (plan.estimate?.typical_usd ?? 0) * 1e6));
         if (over) throw new HttpError(409, over);
       }
-      set(b.id, { consent: { scopes: plan.scopes ?? [], areas: plan.areas ?? [], by: u?.id ?? null, at: now() } });
+      await set(b.id, { consent: { scopes: plan.scopes ?? [], areas: plan.areas ?? [], by: u?.id ?? null, at: now() } });
       if (needsApproval(policy, u)) {
-        set(b.id, { status: 'awaiting_approval' });
-        log(b.id, `${u?.name ?? 'Der Auftraggeber'} has confirmed the plan – awaiting approval from an admin.`);
-        notify({
-          userIds: admins().filter((a) => a !== u?.id),
+        await set(b.id, { status: 'awaiting_approval' });
+        await log(b.id, `${u?.name ?? 'Der Auftraggeber'} has confirmed the plan – awaiting approval from an admin.`);
+        await notify({
+          userIds: (await admins()).filter((a) => a !== u?.id),
           kind: 'approval',
           title: `${NAMES.werkstatt}: Approval required – ${b.title || b.text.slice(0, 60)}`,
-          body: `${b.user_name} (${app.location(b.location_id)?.name ?? ''}) would like to have “${b.title || b.text.slice(0, 80)}” built${plan.estimate?.typical_usd ? ` – estimated ${plan.estimate.typical_usd.toLocaleString('de-DE', { minimumFractionDigits: 2 })} $ AI costs` : ''}.`,
-          path: `/app/werkstatt/${b.id}`,
+          body: `${b.user_name} (${(await app.location(b.location_id))?.name ?? ''}) would like to have “${b.title || b.text.slice(0, 80)}” built${plan.estimate?.typical_usd ? ` – estimated ${plan.estimate.typical_usd.toLocaleString('de-DE', { minimumFractionDigits: 2 })} $ AI costs` : ''}.`,
+          path: `/app/workshop/${b.id}`,
           buildId: b.id,
           locationId: b.location_id,
           actions: [{ action: 'approve', title: 'Approve' }, { action: 'reject', title: 'Decline' }],
@@ -489,145 +489,145 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
         });
       } else {
         // An admin confirming runs it under their own name; a member (no approval needed) under theirs.
-        const runner = u ?? owner(b);
+        const runner = u ?? (await owner(b));
         if (!runner) throw new HttpError(403, 'Building requires registration (not an API key).');
-        start(b.id, runner);
+        await start(b.id, runner);
       }
-      return out(get(b.id)!, true);
+      return out((await get(b.id))!, true);
     };
-    router.post('/api/werkstatt/builds/:id/confirm', 'location', (ctx) => {
-      const b = mine(ctx, get(ctx.params.id));
-      gate(ctx);
+    router.post('/api/werkstatt/builds/:id/confirm', 'location', async (ctx) => {
+      const b = mine(ctx, (await get(ctx.params.id)));
+      await gate(ctx);
       return confirm(ctx, b, { scopes: ctx.body?.accept_scopes, areas: ctx.body?.accept_areas });
     });
     /** "Plan neu erstellen": the same wish planned again – e.g. after the admin connected a top model. */
-    router.post('/api/werkstatt/builds/:id/replan', 'location', (ctx) => {
-      const b = mine(ctx, get(ctx.params.id));
+    router.post('/api/werkstatt/builds/:id/replan', 'location', async (ctx) => {
+      const b = mine(ctx, (await get(ctx.params.id)));
       if (b.kind !== 'new' || !['planned', 'failed'].includes(b.status)) throw bad('Only a plan that has been completed or has failed can be redrafted.');
-      const policy = gate(ctx);
-      const over = budgetProblem(app, policy, ctx.locationId, 0);
+      const policy = (await gate(ctx));
+      const over = (await budgetProblem(app, policy, ctx.locationId, 0));
       if (over) throw new HttpError(409, over);
       if (b.status === 'planned') {
-        set(b.id, { status: 'cancelled', finished_at: now() });
-        log(b.id, 'Cancelled – the plan will be redrafted.');
+        await set(b.id, { status: 'cancelled', finished_at: now() });
+        await log(b.id, 'Cancelled – the plan will be redrafted.');
       }
-      const id = create(ctx, { kind: 'new', text: b.text, title: b.title, wishId: b.wish_id });
-      log(id, 'Order created (new plan).');
+      const id = (await create(ctx, { kind: 'new', text: b.text, title: b.title, wishId: b.wish_id }));
+      await log(id, 'Order created (new plan).');
       detach(analyze(id));
-      return out(get(id)!, true);
+      return out((await get(id))!, true);
     });
-    router.post('/api/werkstatt/builds/:id/cancel', 'location', (ctx) => {
-      const b = mine(ctx, get(ctx.params.id));
+    router.post('/api/werkstatt/builds/:id/cancel', 'location', async (ctx) => {
+      const b = mine(ctx, (await get(ctx.params.id)));
       if (!['planning', 'planned', 'awaiting_approval'].includes(b.status)) throw bad('This order is either already in progress or has been completed.');
-      set(b.id, { status: 'cancelled', finished_at: now() });
-      log(b.id, 'Aborted.');
-      return out(get(b.id)!, true);
+      await set(b.id, { status: 'cancelled', finished_at: now() });
+      await log(b.id, 'Aborted.');
+      return out((await get(b.id))!, true);
     });
 
     // --- approval (admins) -----------------------------------------------------------------------------------------------
-    const pending = (id: string) => {
-      const b = get(id);
+    const pending = async (id: string) => {
+      const b = (await get(id));
       if (!b || b.status !== 'awaiting_approval') throw bad('This build is not awaiting approval.');
       return b;
     };
-    router.post('/api/werkstatt/builds/:id/approve', 'admin', (ctx) => {
-      const b = pending(ctx.params.id);
-      const policy = loadPolicy(app);
+    router.post('/api/werkstatt/builds/:id/approve', 'admin', async (ctx) => {
+      const b = (await pending(ctx.params.id));
+      const policy = (await loadPolicy(app));
       const plan = jsonOr<Row>(b.plan, {});
-      const over = b.stage === 2 || b.kind === 'change' ? budgetProblem(app, policy, b.location_id, ((plan.estimate?.typical_usd ?? 0) as number) * 1e6) : null;
+      const over = b.stage === 2 || b.kind === 'change' ? (await budgetProblem(app, policy, b.location_id, ((plan.estimate?.typical_usd ?? 0) as number) * 1e6)) : null;
       if (over) throw new HttpError(409, over);
       // It runs under the requester's rights (they consented), or the admin's when they are gone.
-      const runner = owner(b) ?? ctx.user!;
-      set(b.id, { approval_by: ctx.user!.id, approval_at: now(), approval_note: str(ctx.body?.note, 'Note', { max: 300 }) });
-      log(b.id, `Approved by ${ctx.user!.name}.`);
-      notify({ userIds: [b.user_id], kind: 'decision', title: `${NAMES.werkstatt}: Approved – “${b.title || b.text.slice(0, 60)}” is under construction`, body: `${ctx.user!.name} has approved the order.`, path: `/app/werkstatt/${b.id}`, buildId: b.id, locationId: b.location_id, email: true });
-      start(b.id, runner);
-      return out(get(b.id)!, true);
+      const runner = (await owner(b)) ?? ctx.user!;
+      await set(b.id, { approval_by: ctx.user!.id, approval_at: now(), approval_note: str(ctx.body?.note, 'Note', { max: 300 }) });
+      await log(b.id, `Approved by ${ctx.user!.name}.`);
+      await notify({ userIds: [b.user_id], kind: 'decision', title: `${NAMES.werkstatt}: Approved – “${b.title || b.text.slice(0, 60)}” is under construction`, body: `${ctx.user!.name} has approved the order.`, path: `/app/workshop/${b.id}`, buildId: b.id, locationId: b.location_id, email: true });
+      await start(b.id, runner);
+      return out((await get(b.id))!, true);
     });
-    router.post('/api/werkstatt/builds/:id/reject', 'admin', (ctx) => {
-      const b = pending(ctx.params.id);
+    router.post('/api/werkstatt/builds/:id/reject', 'admin', async (ctx) => {
+      const b = (await pending(ctx.params.id));
       const note = str(ctx.body?.note, 'Reasoning', { max: 300 });
-      set(b.id, { status: 'rejected', approval_by: ctx.user!.id, approval_at: now(), approval_note: note, finished_at: now(), error: note ? `Rejected: ${note}` : 'Rejected.' });
-      log(b.id, `Rejected by ${ctx.user!.name}${note ? `: ${note}` : ''}.`);
-      notify({ userIds: [b.user_id], kind: 'decision', title: `${NAMES.werkstatt}: Rejected – “${b.title || b.text.slice(0, 60)}”`, body: note || `${ctx.user!.name} has declined the assignment.`, path: `/app/werkstatt/${b.id}`, buildId: b.id, locationId: b.location_id, email: true });
-      return out(get(b.id)!, true);
+      await set(b.id, { status: 'rejected', approval_by: ctx.user!.id, approval_at: now(), approval_note: note, finished_at: now(), error: note ? `Rejected: ${note}` : 'Rejected.' });
+      await log(b.id, `Rejected by ${ctx.user!.name}${note ? `: ${note}` : ''}.`);
+      await notify({ userIds: [b.user_id], kind: 'decision', title: `${NAMES.werkstatt}: Rejected – “${b.title || b.text.slice(0, 60)}”`, body: note || `${ctx.user!.name} has declined the assignment.`, path: `/app/workshop/${b.id}`, buildId: b.id, locationId: b.location_id, email: true });
+      return out((await get(b.id))!, true);
     });
 
     // --- undo (stage 1) ---------------------------------------------------------------------------------------------------
     router.post('/api/werkstatt/builds/:id/undo', 'location', async (ctx) => {
-      const b = mine(ctx, get(ctx.params.id));
+      const b = mine(ctx, (await get(ctx.params.id)));
       const u = user(ctx);
       if (!u) throw new HttpError(403, 'By registration only');
       if (b.stage !== 1) throw bad('You can undo changes to settings – to remove a plugin, simply go to the plugin section.');
       if (!['done', 'failed'].includes(b.status)) throw bad('This order is still in progress.');
       const r = await undoCreated(app, { user: u, locationId: b.location_id, baseCtx: ctx, created: jsonOr<Created[]>(b.created, []), label: NAMES.werkstatt });
-      set(b.id, { created: r.created, ...(r.created.every((c) => c.undone) ? { status: 'undone' } : {}) });
-      log(b.id, `Undone: ${r.removed} removed ${r.failed ? `, ${r.failed} could not be removed` : ''}.`);
-      return { ...out(get(b.id)!, true), removed: r.removed, failed: r.failed };
+      await set(b.id, { created: r.created, ...(r.created.every((c) => c.undone) ? { status: 'undone' } : {}) });
+      await log(b.id, `Undone: ${r.removed} removed ${r.failed ? `, ${r.failed} could not be removed` : ''}.`);
+      return { ...(await out((await get(b.id))!, true)), removed: r.removed, failed: r.failed };
     });
 
     // --- change (Ändern lassen) ------------------------------------------------------------------------------------------
-    router.post('/api/werkstatt/plugins/:id/change', 'location', (ctx) => {
-      const policy = gate(ctx);
+    router.post('/api/werkstatt/plugins/:id/change', 'location', async (ctx) => {
+      const policy = (await gate(ctx));
       const u = user(ctx);
       if (!u) throw new HttpError(403, 'By registration only');
-      const p = getPlugin(app, ctx.params.id);
+      const p = (await getPlugin(app, ctx.params.id));
       if (!p || !canManage(u, p)) throw notFound('Plugin not found');
       if (p.status !== 'active') throw bad('The plugin has been disabled.');
-      if (!getVersion(app, p.active_version_id)) throw bad('There is no active version of the plugin yet.');
+      if (!(await getVersion(app, p.active_version_id))) throw bad('There is no active version of the plugin yet.');
       const feedback = str(ctx.body?.feedback, 'Request for amendment', { required: true, max: 3000 });
       if (feedback.length < 5) throw bad('Please describe the change in more detail.');
-      const refused = gateProblem(app, ctx.locationId, 'werkstatt_build', u);
+      const refused = (await gateProblem(app, ctx.locationId, 'werkstatt_build', u));
       if (refused) throw new HttpError(409, refused);
-      const est = estimate(ctx.locationId, 'change');
-      const over = budgetProblem(app, policy, ctx.locationId, est.typical_micros);
+      const est = (await estimate(ctx.locationId, 'change'));
+      const over = (await budgetProblem(app, policy, ctx.locationId, est.typical_micros));
       if (over) throw new HttpError(409, over);
-      const id = create(ctx, { kind: 'change', text: feedback, title: `Change: ${p.name}`, pluginId: p.id });
-      set(id, { plan: { stage: 2, title: `Change: ${p.name}`, summary: feedback, rationale: '', notes: [], steps: [], areas: [], scopes: [], manifest: null, change: { plugin: p.name, from: p.active_version_id }, estimate: { model: est.model, typical_usd: est.typical_micros / 1e6, max_usd: est.max_micros / 1e6 }, missing_areas: [] }, est_cost_micros: est.typical_micros });
-      log(id, 'Change request created.');
-      return confirm(ctx, get(id)!, {});
+      const id = (await create(ctx, { kind: 'change', text: feedback, title: `Change: ${p.name}`, pluginId: p.id }));
+      await set(id, { plan: { stage: 2, title: `Change: ${p.name}`, summary: feedback, rationale: '', notes: [], steps: [], areas: [], scopes: [], manifest: null, change: { plugin: p.name, from: p.active_version_id }, estimate: { model: est.model, typical_usd: est.typical_micros / 1e6, max_usd: est.max_micros / 1e6 }, missing_areas: [] }, est_cost_micros: est.typical_micros });
+      await log(id, 'Change request created.');
+      return confirm(ctx, (await get(id))!, {});
     });
     /** What a change would cost (shown before the button is pressed). */
-    router.get('/api/werkstatt/estimate', 'location', (ctx) => {
-      const e = estimate(ctx.locationId, ctx.query.get('kind') === 'plan' ? 'plan' : ctx.query.get('kind') === 'build' ? 'build' : 'change');
+    router.get('/api/werkstatt/estimate', 'location', async (ctx) => {
+      const e = (await estimate(ctx.locationId, ctx.query.get('kind') === 'plan' ? 'plan' : ctx.query.get('kind') === 'build' ? 'build' : 'change'));
       return { model: e.model, typical_usd: e.typical_micros / 1e6, max_usd: e.max_micros / 1e6 };
     });
 
     // --- status for the UI -----------------------------------------------------------------------------------------------
     router.get('/api/werkstatt/me', 'location', async (ctx) => {
       const u = user(ctx);
-      const policy = loadPolicy(app);
+      const policy = (await loadPolicy(app));
       const can = mayBuild(policy, u, ctx.locationId);
       const sandbox = await probeSandbox();
       return {
         names: NAMES,
         can_build: can.ok,
         reason: can.ok ? '' : can.reason,
-        ai_problem: aiProblem(ctx.locationId),
-        ai_hint: aiProblem(ctx.locationId) ? AI_HINT : '',
-        ai: describeAi(app, ctx.locationId),
-        model_gate: gateStatus(app, ctx.locationId, u),
+        ai_problem: (await aiProblem(ctx.locationId)),
+        ai_hint: (await aiProblem(ctx.locationId)) ? AI_HINT : '',
+        ai: (await describeAi(app, ctx.locationId)),
+        model_gate: (await gateStatus(app, ctx.locationId, u)),
         license: licenseInfo(app),
-        budget_problem: budgetProblem(app, policy, ctx.locationId, 0),
+        budget_problem: (await budgetProblem(app, policy, ctx.locationId, 0)),
         who: policy.who,
         approval: policy.approval,
         needs_approval: needsApproval(policy, u),
-        budget: { limit_usd: budgetUsd(policy, ctx.locationId), used_usd: Math.round(spentMicros(app, ctx.locationId)) / 1e6 },
+        budget: { limit_usd: budgetUsd(policy, ctx.locationId), used_usd: Math.round((await spentMicros(app, ctx.locationId))) / 1e6 },
         server_logic: policy.server_logic === 'script' && !sandbox.ok ? 'declarative' : policy.server_logic,
         admin: isAdmin(u),
-        pending_approvals: isAdmin(u) ? db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM werkstatt_builds WHERE status = 'awaiting_approval'`)!.n : 0,
+        pending_approvals: isAdmin(u) ? (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM werkstatt_builds WHERE status = 'awaiting_approval'`))!.n : 0,
       };
     });
 
     // --- notes in the app (strip on the page, badge in the menu) --------------------------------------------------------
-    router.get('/api/werkstatt/notices', 'user', (ctx) => ({
-      unread: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM werkstatt_notices WHERE user_id = ? AND read_at IS NULL', ctx.user!.id)!.n,
-      notices: db.all('SELECT id, build_id, kind, title, body, url, read_at, created_at FROM werkstatt_notices WHERE user_id = ? ORDER BY created_at DESC LIMIT 20', ctx.user!.id),
+    router.get('/api/werkstatt/notices', 'user', async (ctx) => ({
+      unread: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM werkstatt_notices WHERE user_id = ? AND read_at IS NULL', ctx.user!.id))!.n,
+      notices: (await db.all('SELECT id, build_id, kind, title, body, url, read_at, created_at FROM werkstatt_notices WHERE user_id = ? ORDER BY created_at DESC LIMIT 20', ctx.user!.id)),
     }));
-    router.post('/api/werkstatt/notices/read', 'user', (ctx) => {
+    router.post('/api/werkstatt/notices/read', 'user', async (ctx) => {
       const ids = Array.isArray(ctx.body?.ids) ? ctx.body.ids.slice(0, 100).map(String) : [];
-      if (ids.length) for (const nid of ids) db.run('UPDATE werkstatt_notices SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL', now(), nid, ctx.user!.id);
-      else db.run('UPDATE werkstatt_notices SET read_at = ? WHERE user_id = ? AND read_at IS NULL', now(), ctx.user!.id);
+      if (ids.length) for (const nid of ids) await db.run('UPDATE werkstatt_notices SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL', now(), nid, ctx.user!.id);
+      else await db.run('UPDATE werkstatt_notices SET read_at = ? WHERE user_id = ? AND read_at IS NULL', now(), ctx.user!.id);
       return { ok: true };
     });
 
@@ -635,22 +635,22 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
     // GET as well as POST: it only reads, so even a read-only agency key can run it (scripts/werkstatt-smoke.mjs).
     const dryRun = async (ctx: Ctx, wished: string) => {
       const u = user(ctx);
-      const policy = loadPolicy(app);
+      const policy = (await loadPolicy(app));
       const can = mayBuild(policy, u, ctx.locationId);
-      const ai = aiProblem(ctx.locationId);
-      const budget = budgetProblem(app, policy, ctx.locationId, 0);
+      const ai = (await aiProblem(ctx.locationId));
+      const budget = await budgetProblem(app, policy, ctx.locationId, 0);
       const text = wished.trim().slice(0, 4000);
-      const gatePlan = gateProblem(app, ctx.locationId, 'werkstatt_plan', u);
-      const status = gateStatus(app, ctx.locationId, u);
+      const gatePlan = (await gateProblem(app, ctx.locationId, 'werkstatt_plan', u));
+      const status = (await gateStatus(app, ctx.locationId, u));
       const problems = [...(can.ok ? [] : [can.reason]), ...(ai ? [ai] : []), ...(gatePlan ? [gatePlan] : []), ...(budget ? [budget] : []), ...(text && text.length < 8 ? ['The request is too short (it should be at least one sentence).'] : [])];
       const [title, ...rest] = (text || 'Beispielwunsch').split('\n');
-      const loc = app.location(ctx.locationId);
+      const loc = (await app.location(ctx.locationId));
       const sys = PLAN_SYSTEM;
-      const usr = planUser({ title, body: rest.join('\n').trim(), locationName: loc?.name ?? '', inventory: inventory(ctx.locationId) });
+      const usr = planUser({ title, body: rest.join('\n').trim(), locationName: loc?.name ?? '', inventory: (await inventory(ctx.locationId)) });
       const sandbox = await probeSandbox();
-      const gh = app.services.githubIssues as { hasToken?: (l: string) => boolean; defaultRepo?: (l: string) => string } | undefined;
-      const e = (k: 'plan' | 'build' | 'change') => {
-        const x = estimate(ctx.locationId, k);
+      const gh = app.services.githubIssues as { hasToken?: (l: string) => Promise<boolean> | boolean; defaultRepo?: (l: string) => Promise<string> | string } | undefined;
+      const e = async (k: 'plan' | 'build' | 'change') => {
+        const x = (await estimate(ctx.locationId, k));
         return { typical_usd: x.typical_micros / 1e6, max_usd: x.max_micros / 1e6 };
       };
       return {
@@ -659,15 +659,15 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
         user: u ? { name: u.name, role: u.role } : { name: 'API key', role: 'api' },
         location: { id: ctx.locationId, name: loc?.name ?? '' },
         policy: { who: policy.who, allowed: can.ok, approval: policy.approval, needs_approval: needsApproval(policy, u), repair_rounds: policy.repair_rounds, server_logic: policy.server_logic },
-        budget: { limit_usd: budgetUsd(policy, ctx.locationId), used_usd: Math.round(spentMicros(app, ctx.locationId)) / 1e6, problem: budget },
-        ai: { ...describeAi(app, ctx.locationId), ready: !ai, problem: ai },
+        budget: { limit_usd: budgetUsd(policy, ctx.locationId), used_usd: Math.round((await spentMicros(app, ctx.locationId))) / 1e6, problem: budget },
+        ai: { ...(await describeAi(app, ctx.locationId)), ready: !ai, problem: ai },
         model_gate: status,
         // Not blocking planning (Stufe 1 may use the everyday model) but a Mini-App cannot be built with it.
         warnings: status.ok ? [] : [status.message],
-        estimate: { plan: e('plan'), build: e('build'), change: e('change') },
+        estimate: { plan: (await e('plan')), build: (await e('build')), change: (await e('change')) },
         prompt: { system_chars: sys.length, user_chars: usr.length, approx_tokens: Math.round((sys.length + usr.length) / 3.5), schema_bytes: JSON.stringify(PLAN_SCHEMA).length },
         sandbox: { ok: sandbox.ok, network: sandbox.network ?? null, reason: sandbox.reason ?? null },
-        github: { token: !!gh?.hasToken?.(ctx.locationId), default_repo: gh?.defaultRepo?.(ctx.locationId) ?? '', core_repo: policy.core.repo },
+        github: { token: !!(await gh?.hasToken?.(ctx.locationId)), default_repo: (await gh?.defaultRepo?.(ctx.locationId)) ?? '', core_repo: policy.core.repo },
         note: 'Idle operation: No AI was requested, nothing was saved and nothing was consumed.',
       };
     };
@@ -676,34 +676,34 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
 
     // --- policy and the agency view (admins) ----------------------------------------------------------------------------------
     router.get('/api/werkstatt/policy', 'admin', async () => ({
-      policy: loadPolicy(app),
+      policy: (await loadPolicy(app)),
       defaults: DEFAULT_POLICY,
       gate_families: GATE_FAMILIES.map((f) => ({ id: f.id, label: f.label, patterns: f.patterns })),
       license: licenseInfo(app),
-      locations: db.all<{ id: string; name: string }>('SELECT id, name FROM locations ORDER BY name').map((l) => ({ ...l, spent_usd: Math.round(spentMicros(app, l.id)) / 1e6 })),
-      users: db.all<{ id: string; name: string; email: string; role: string; locations: string }>('SELECT id, name, email, role, locations FROM users ORDER BY name LIMIT 500').map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, locations: (JSON.parse(u.locations || '[]') as string[]).map((l) => app.location(l)?.name ?? '').filter(Boolean) })),
+      locations: (await asyncMap((await db.all<{ id: string; name: string }>('SELECT id, name FROM locations ORDER BY name')), async (l) => ({ ...l, spent_usd: Math.round((await spentMicros(app, l.id))) / 1e6 }))),
+      users: (await asyncMap((await db.all<{ id: string; name: string; email: string; role: string; locations: string }>('SELECT id, name, email, role, locations FROM users ORDER BY name LIMIT 500')), async (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, locations: (await asyncMap((JSON.parse(u.locations || '[]') as string[]), async (l) => (await app.location(l))?.name ?? '')).filter(Boolean) }))),
       sandbox: await probeSandbox(),
     }));
-    router.put('/api/werkstatt/policy', 'admin', (ctx) => {
-      const next = cleanPolicy(app, loadPolicy(app), ctx.body ?? {});
-      savePolicy(app, next);
+    router.put('/api/werkstatt/policy', 'admin', async (ctx) => {
+      const next = (await cleanPolicy(app, (await loadPolicy(app)), ctx.body ?? {}));
+      await savePolicy(app, next);
       return { policy: next };
     });
-    router.get('/api/werkstatt/agency', 'admin', () => ({
-      builds: db.all('SELECT * FROM werkstatt_builds ORDER BY CASE status WHEN \'awaiting_approval\' THEN 0 ELSE 1 END, created_at DESC LIMIT 200').map((b) => out(b)),
-      spent: db.all<{ id: string; name: string }>('SELECT id, name FROM locations ORDER BY name').map((l) => ({ location_id: l.id, location: l.name, spent_usd: Math.round(spentMicros(app, l.id)) / 1e6, limit_usd: budgetUsd(loadPolicy(app), l.id) })),
+    router.get('/api/werkstatt/agency', 'admin', async () => ({
+      builds: (await asyncMap((await db.all('SELECT * FROM werkstatt_builds ORDER BY CASE status WHEN \'awaiting_approval\' THEN 0 ELSE 1 END, created_at DESC LIMIT 200')), (b) => out(b))),
+      spent: (await asyncMap((await db.all<{ id: string; name: string }>('SELECT id, name FROM locations ORDER BY name')), async (l) => ({ location_id: l.id, location: l.name, spent_usd: Math.round((await spentMicros(app, l.id))) / 1e6, limit_usd: budgetUsd((await loadPolicy(app)), l.id) }))),
     }));
 
     // the wish's page: who built what for it
-    router.get('/api/werkstatt/wishes/:id', 'location', (ctx) => {
+    router.get('/api/werkstatt/wishes/:id', 'location', async (ctx) => {
       const u = user(ctx);
-      const rows = db.all(`SELECT * FROM werkstatt_builds WHERE wish_id = ? AND location_id = ? ${isAdmin(u) ? '' : 'AND user_id IS ?'} ORDER BY created_at DESC LIMIT 10`, ctx.params.id, ctx.locationId, ...(isAdmin(u) ? [] : [u?.id ?? null]));
-      return rows.map((b) => out(b));
+      const rows = (await db.all(`SELECT * FROM werkstatt_builds WHERE wish_id = ? AND location_id = ? ${isAdmin(u) ? '' : 'AND user_id IS ?'} ORDER BY created_at DESC LIMIT 10`, ctx.params.id, ctx.locationId, ...(isAdmin(u) ? [] : [u?.id ?? null])));
+      return (await asyncMap(rows, (b) => out(b)));
     });
 
     // Stale work after a restart: a build that was running cannot continue, say so instead of hanging.
-    for (const b of db.all(`SELECT id FROM werkstatt_builds WHERE status IN ('planning', 'building')`)) {
-      set(b.id, { status: 'failed', error: 'The server was restarted during construction – please restart the job.', finished_at: now() });
+    for (const b of (await db.all(`SELECT id FROM werkstatt_builds WHERE status IN ('planning', 'building')`))) {
+      await set(b.id, { status: 'failed', error: 'The server was restarted during construction – please restart the job.', finished_at: now() });
     }
   },
 };

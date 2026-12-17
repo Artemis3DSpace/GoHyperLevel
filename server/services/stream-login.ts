@@ -17,7 +17,7 @@ import { sha256 } from '../core/util.js';
  */
 
 /** Is the login behind a stream still valid (not signed out, revoked or expired)? */
-export type LoginCheck = () => boolean;
+export type LoginCheck = () => Promise<boolean> | boolean;
 
 const bearerOf = (ctx: Ctx) => String(ctx.req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
 
@@ -32,9 +32,9 @@ function keyAlive(app: App, bearer: string): LoginCheck {
     : bearer.startsWith('pghl_')
       ? 'SELECT 1 AS x FROM api_keys WHERE key_hash = ?'
       : `SELECT 1 AS x FROM mcp_oauth_tokens t JOIN mcp_oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = ? AND t.kind = 'access' AND t.expires_at > ? AND g.revoked_at IS NULL`;
-  return () => {
+  return async () => {
     try {
-      return !!hash && !!app.db.get(sql, hash, ...(sql.includes('expires_at') ? [new Date().toISOString()] : []));
+      return !!hash && !!(await app.db.get(sql, hash, ...(sql.includes('expires_at') ? [new Date().toISOString()] : [])));
     } catch {
       return false;
     }
@@ -46,9 +46,9 @@ export function loginOf(app: App, ctx: Ctx): LoginCheck | undefined {
   if (ctx.via === 'api_key' || ctx.via === 'agency_key' || ctx.via === 'mcp') return keyAlive(app, bearerOf(ctx));
   if (ctx.via === 'session') {
     const hash = sha256(ctx.cookies[SESSION_COOKIE] ?? '');
-    return () => {
+    return async () => {
       try {
-        return !!app.db.get('SELECT 1 AS x FROM sessions WHERE token_hash = ? AND expires_at > ?', hash, new Date().toISOString());
+        return !!(await app.db.get('SELECT 1 AS x FROM sessions WHERE token_hash = ? AND expires_at > ?', hash, new Date().toISOString()));
       } catch {
         return false;
       }
@@ -57,9 +57,9 @@ export function loginOf(app: App, ctx: Ctx): LoginCheck | undefined {
   if (ctx.via === 'app') {
     const bearer = bearerOf(ctx);
     const hash = bearer ? sha256(bearer) : '';
-    return () => {
+    return async () => {
       try {
-        return !!hash && !!app.db.get('SELECT 1 AS x FROM mobile_devices WHERE token_hash = ?', hash);
+        return !!hash && !!(await app.db.get('SELECT 1 AS x FROM mobile_devices WHERE token_hash = ?', hash));
       } catch {
         return false;
       }

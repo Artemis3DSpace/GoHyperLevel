@@ -147,27 +147,27 @@ export const boardsToolsModule: Module = {
     // --- native app (bearer ghm_…): read only --------------------------------------------------------------------------------
     const B = () => app.services.boards as any;
     /** Loads a board the way the web app would for this person, in the sub-account the app names. */
-    const open = (ctx: Ctx) => {
-      const l = bodyLocation(app, ctx, ctx.query.get('location'));
-      checkArea(app, ctx, l.id, 'dashboard');
+    const open = async (ctx: Ctx) => {
+      const l = (await bodyLocation(app, ctx, ctx.query.get('location')));
+      await checkArea(app, ctx, l.id, 'dashboard');
       const c: Ctx = { ...ctx, locationId: l.id };
-      return { l, c, ...(B().load(c, ctx.params.id, 'view') as { board: BoardRow; access: string }) };
+      return { l, c, ...((await B().load(c, ctx.params.id, 'view')) as { board: BoardRow; access: string }) };
     };
 
-    router.get('/api/mobile/boards', 'user', (ctx) => {
-      const locs = scope(app, ctx, 'dashboard', { strict: false });
+    router.get('/api/mobile/boards', 'user', async (ctx) => {
+      const locs = (await scope(app, ctx, 'dashboard', { strict: false }));
       const out: Record<string, unknown>[] = [];
       for (const l of locs) {
         const c: Ctx = { ...ctx, locationId: l.id };
-        const home = B().homeId(c);
-        for (const { board, access } of B().list(c) as { board: BoardRow; access: string }[]) {
+        const home = await B().homeId(c);
+        for (const { board, access } of (await B().list(c)) as { board: BoardRow; access: string }[]) {
           out.push({ id: board.id, location_id: l.id, location_name: l.name, name: board.name, icon: board.icon, accent: board.accent, scope: board.scope, access, widgets: parseSpec(board.spec).widgets.length, version: board.head, updated_at: board.updated_at, home: home === board.id });
         }
       }
       return { boards: out };
     });
-    router.get('/api/mobile/boards/:id', 'user', (ctx) => {
-      const { l, c, board, access } = open(ctx);
+    router.get('/api/mobile/boards/:id', 'user', async (ctx) => {
+      const { l, c, board, access } = (await open(ctx));
       const spec = parseSpec(board.spec);
       return {
         id: board.id,
@@ -183,11 +183,11 @@ export const boardsToolsModule: Module = {
         widgets: spec.widgets
           .map((w) => ({ id: w.id, type: w.type, title: w.title || B().registry.get(w.type)?.label || w.type, layout: { sm: w.layout.sm ?? { x: 0, y: 0, w: 1, h: w.layout.lg.h }, lg: w.layout.lg } }))
           .sort((a, b) => a.layout.sm.y - b.layout.sm.y),
-        home: B().homeId(c) === board.id,
+        home: (await B().homeId(c)) === board.id,
       };
     });
     router.get('/api/mobile/boards/:id/data', 'user', async (ctx) => {
-      const { c, board } = open(ctx);
+      const { c, board } = (await open(ctx));
       ctx.skipAfterWrite = true;
       const ids = String(ctx.query.get('ids') ?? '').split(',').filter(Boolean).slice(0, LIMITS.widgets);
       const data = await B().data(c, board, ids.length ? ids : undefined);

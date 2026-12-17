@@ -10,46 +10,46 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
   loc = t.api.location;
-  me = t.app.db.get<{ id: string }>('SELECT id FROM users LIMIT 1')!.id;
+  me = (await t.app.db.get<{ id: string }>('SELECT id FROM users LIMIT 1'))!.id;
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
-const ownerOf = (id: string) => t.app.db.get<{ assigned_to: string | null }>('SELECT assigned_to FROM contacts WHERE id = ?', id)!.assigned_to;
+const ownerOf = async (id: string) => (await t.app.db.get<{ assigned_to: string | null }>('SELECT assigned_to FROM contacts WHERE id = ?', id))!.assigned_to;
 
 describe('bulk owner for contacts', () => {
   const ids: string[] = [];
   it('hands many contacts to one person in one undoable step and fires "owner changed" per contact', async () => {
     for (const e of ['a@example.com', 'b@example.com', 'c@example.com']) ids.push((await t.api.post('/api/contacts', { email: e })).data.id);
-    t.app.db.run('UPDATE contacts SET assigned_to = ? WHERE id = ?', me, ids[2]);
+    await t.app.db.run('UPDATE contacts SET assigned_to = ? WHERE id = ?', me, ids[2]);
     const r = await t.api.post('/api/contacts/bulk-owner', { ids, assigned_to: me });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data).toEqual({ count: 2, skipped: 0 });
-    expect(ids.map(ownerOf)).toEqual([me, me, me]);
+    expect(await Promise.all(ids.map(ownerOf))).toEqual([me, me, me]);
     const undoId = r.headers.get('x-undo-id');
     expect(undoId).toBeTruthy();
     const u = await t.api.post(`/api/undo/${undoId}`, {});
     expect(u.status, JSON.stringify(u.data)).toBe(200);
-    expect(ids.map(ownerOf)).toEqual([null, null, me]);
+    expect(await Promise.all(ids.map(ownerOf))).toEqual([null, null, me]);
 
     const wf = (await t.api.post('/api/workflows', { name: 'Neuer Zuständiger', trigger: { type: 'contact.owner_changed' }, steps: [{ id: 's1', type: 'add_tag', tags: ['übergeben'] }] })).data;
     await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' });
     expect((await t.api.post('/api/contacts/bulk-owner', { ids, assigned_to: me })).data.count).toBe(2);
-    await new Promise((res) => setTimeout(res, 60));
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM workflow_runs WHERE workflow_id = ?', wf.id)!.n).toBe(2);
-    expect(JSON.parse(t.app.db.get<{ tags: string }>('SELECT tags FROM contacts WHERE id = ?', ids[0])!.tags)).toEqual(['übergeben']);
+    await t.app.events.flush();
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM workflow_runs WHERE workflow_id = ?', wf.id))!.n).toBe(2);
+    expect(JSON.parse((await t.app.db.get<{ tags: string }>('SELECT tags FROM contacts WHERE id = ?', ids[0]))!.tags)).toEqual(['übergeben']);
   });
 
   it('removes the owner, refuses unknown people and empty lists, ignores contacts of other sub-accounts', async () => {
     const r = await t.api.post('/api/contacts/bulk-owner', { ids, assigned_to: null });
     expect(r.data.count).toBe(3);
-    expect(ids.map(ownerOf)).toEqual([null, null, null]);
+    expect(await Promise.all(ids.map(ownerOf))).toEqual([null, null, null]);
     expect((await t.api.post('/api/contacts/bulk-owner', { ids, assigned_to: 'nobody' })).status).toBe(400);
     expect((await t.api.post('/api/contacts/bulk-owner', { ids: [] })).status).toBe(400);
     const other = (await t.api.post('/api/locations', { name: 'Zweiter Kunde' })).data.id;
     const foreign = (await t.api.post('/api/contacts', { email: 'x@example.com' }, { 'x-location-id': other })).data.id;
     const r2 = await t.api.post('/api/contacts/bulk-owner', { ids: [foreign, ids[0]], assigned_to: me });
     expect(r2.data).toEqual({ count: 1, skipped: 1 });
-    expect(ownerOf(foreign)).toBeNull();
+    expect((await ownerOf(foreign))).toBeNull();
   });
 
   it('is an MCP tool for agents', async () => {
@@ -86,13 +86,13 @@ describe('custom field clean-up', () => {
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data.count).toBe(2);
     expect(r.data.skipped).toEqual([expect.objectContaining({ id: f.budget, contacts: 2, workflows: 1 })]);
-    expect(t.app.db.all('SELECT key FROM custom_fields WHERE location_id = ? ORDER BY key', loc).map((x: any) => x.key)).toEqual(['branche', 'budget', 'budget2']);
+    expect((await t.app.db.all('SELECT key FROM custom_fields WHERE location_id = ? ORDER BY key', loc)).map((x: any) => x.key)).toEqual(['branche', 'budget', 'budget2']);
     expect((await t.api.post(`/api/undo/${r.headers.get('x-undo-id')}`, {})).status).toBe(200);
-    expect(t.app.db.all('SELECT key FROM custom_fields WHERE location_id = ? ORDER BY key', loc).map((x: any) => x.key)).toEqual(['alt', 'branche', 'budget', 'budget2', 'leer']);
+    expect((await t.app.db.all('SELECT key FROM custom_fields WHERE location_id = ? ORDER BY key', loc)).map((x: any) => x.key)).toEqual(['alt', 'branche', 'budget', 'budget2', 'leer']);
     const forced = await t.api.post('/api/custom-fields/bulk-delete', { ids: [f.budget], force: true });
     expect(forced.data.count).toBe(1);
     // The values stay on the contacts.
-    expect(t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM contacts WHERE location_id = ? AND json_extract(custom, '$.budget') IS NOT NULL`, loc)!.n).toBe(2);
+    expect((await t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM contacts WHERE location_id = ? AND json_extract(custom, '$.budget') IS NOT NULL`, loc))!.n).toBe(2);
     expect((await t.api.post('/api/custom-fields/bulk-delete', { ids: ['nope'] })).status).toBe(400);
     expect((await t.api.post('/api/custom-fields/bulk-delete', { ids: [] })).status).toBe(400);
   });

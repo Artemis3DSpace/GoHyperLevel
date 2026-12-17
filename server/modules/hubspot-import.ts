@@ -59,20 +59,20 @@ export const hubspotImportModule: Module = {
       `,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
     // A restart stops running imports – they continue with "Fortsetzen".
-    db.run(`UPDATE hubspot_jobs SET status = 'interrupted', updated_at = ? WHERE status = 'running'`, now());
+    await db.run(`UPDATE hubspot_jobs SET status = 'interrupted', updated_at = ? WHERE status = 'running'`, now());
 
-    const conn = (loc: string) => db.get('SELECT * FROM hubspot_connections WHERE location_id = ?', loc);
-    const connOut = (loc: string) => {
-      const c = conn(loc);
+    const conn = async (loc: string) => (await db.get('SELECT * FROM hubspot_connections WHERE location_id = ?', loc));
+    const connOut = async (loc: string) => {
+      const c = (await conn(loc));
       return c ? { connected: true, token_hint: c.token_hint, portal_id: c.portal_id, ui_domain: c.ui_domain, time_zone: c.time_zone, currency: c.currency, updated_at: c.updated_at } : { connected: false };
     };
     const client = (tokenStr: string) =>
       new HubSpotClient(tokenStr, { fetch: app.services.hubspotFetch, sleep: app.services.hubspotSleep, pauseMs: app.services.hubspotPauseMs ?? 110 });
-    const clientFor = (loc: string) => {
-      const c = conn(loc);
+    const clientFor = async (loc: string) => {
+      const c = (await conn(loc));
       if (!c) throw bad('Enter the HubSpot token first');
       let t = '';
       try {
@@ -83,23 +83,23 @@ export const hubspotImportModule: Module = {
       return client(t);
     };
     const jobOut = (j: any) => j && parseJson({ ...j }, ['parts', 'progress', 'result', 'log']);
-    const lastJob = (loc: string, kind: string) => jobOut(db.get('SELECT * FROM hubspot_jobs WHERE location_id = ? AND kind = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', loc, kind));
+    const lastJob = async (loc: string, kind: string) => jobOut((await db.get('SELECT * FROM hubspot_jobs WHERE location_id = ? AND kind = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', loc, kind)));
     const uiOnly = (ctx: Ctx) => {
       if (ctx.viaApiKey) throw new HttpError(403, 'Only in the interface');
     };
 
-    app.services.hubspotStatus = (loc: string) => {
-      const c = conn(loc);
-      const last = db.get(`SELECT finished_at FROM hubspot_jobs WHERE location_id = ? AND kind = 'import' AND status = 'done' ORDER BY finished_at DESC LIMIT 1`, loc);
+    app.services.hubspotStatus = async (loc: string) => {
+      const c = (await conn(loc));
+      const last = (await db.get(`SELECT finished_at FROM hubspot_jobs WHERE location_id = ? AND kind = 'import' AND status = 'done' ORDER BY finished_at DESC LIMIT 1`, loc));
       return { connected: !!c, portal_id: c?.portal_id ?? null, last_import_at: last?.finished_at ?? null };
     };
 
-    router.get('/api/import/hubspot', 'location', (ctx) => ({
-      connection: connOut(ctx.locationId),
+    router.get('/api/import/hubspot', 'location', async (ctx) => ({
+      connection: (await connOut(ctx.locationId)),
       parts: HUBSPOT_PARTS.map((k) => ({ key: k, label: PART_LABELS[k] })),
       modules: { companies: typeof app.services.companies?.upsert === 'function', tickets: typeof app.services.ticketsImport === 'function' },
-      dry_run: lastJob(ctx.locationId, 'dry_run'),
-      job: lastJob(ctx.locationId, 'import'),
+      dry_run: (await lastJob(ctx.locationId, 'dry_run')),
+      job: (await lastJob(ctx.locationId, 'import')),
     }));
 
     router.put('/api/import/hubspot/connection', 'location', async (ctx) => {
@@ -118,21 +118,21 @@ export const hubspotImportModule: Module = {
         throw bad(e instanceof HubSpotError ? e.message : `The HubSpot token could not be checked: ${(e as Error).message}`);
       }
       const row = { token_sealed: sealSecret(app, t), token_hint: `…${t.slice(-4)}`, portal_id: String(info.portalId ?? ''), ui_domain: String(info.uiDomain ?? ''), time_zone: String(info.timeZone ?? ''), currency: String(info.companyCurrency ?? ''), updated_at: now() };
-      if (conn(ctx.locationId)) db.run(`UPDATE hubspot_connections SET ${Object.keys(row).map((k) => `${k} = ?`).join(', ')} WHERE location_id = ?`, ...Object.values(row), ctx.locationId);
-      else db.insert('hubspot_connections', { location_id: ctx.locationId, created_at: now(), ...row });
+      if ((await conn(ctx.locationId))) await db.run(`UPDATE hubspot_connections SET ${Object.keys(row).map((k) => `${k} = ?`).join(', ')} WHERE location_id = ?`, ...Object.values(row), ctx.locationId);
+      else await db.insert('hubspot_connections', { location_id: ctx.locationId, created_at: now(), ...row });
       return connOut(ctx.locationId);
     });
-    router.delete('/api/import/hubspot/connection', 'location', (ctx) => {
+    router.delete('/api/import/hubspot/connection', 'location', async (ctx) => {
       uiOnly(ctx);
       if (running.has(ctx.locationId)) throw bad('An import is running right now');
-      db.run('DELETE FROM hubspot_connections WHERE location_id = ?', ctx.locationId);
+      await db.run('DELETE FROM hubspot_connections WHERE location_id = ?', ctx.locationId);
       return connOut(ctx.locationId);
     });
 
     router.post('/api/import/hubspot/dry-run', 'location', async (ctx) => {
       uiOnly(ctx);
       const parts = cleanParts(ctx.body.parts);
-      const c = clientFor(ctx.locationId);
+      const c = (await clientFor(ctx.locationId));
       let rows;
       try {
         rows = await hubspotDryRun(app, ctx.locationId, c, parts);
@@ -140,66 +140,72 @@ export const hubspotImportModule: Module = {
         throw bad((e as Error).message);
       }
       const job = { id: id(), location_id: ctx.locationId, kind: 'dry_run', status: 'done', parts, result: rows, progress: {}, log: [], created_at: now(), updated_at: now(), finished_at: now() };
-      db.insert('hubspot_jobs', job);
-      return jobOut(db.get('SELECT * FROM hubspot_jobs WHERE id = ?', job.id));
+      await db.insert('hubspot_jobs', job);
+      return jobOut((await db.get('SELECT * FROM hubspot_jobs WHERE id = ?', job.id)));
     });
 
-    function start(app: App, jobId: string) {
-      const job = jobOut(db.get('SELECT * FROM hubspot_jobs WHERE id = ?', jobId));
+    async function start(app: App, jobId: string): Promise<void> {
+      const job = jobOut((await db.get('SELECT * FROM hubspot_jobs WHERE id = ?', jobId)));
       const loc = job.location_id;
-      const c = clientFor(loc);
+      const c = (await clientFor(loc));
       const flag = { jobId, cancel: false };
       running.set(loc, flag);
       const progress: HubSpotProgress = { ...emptyProgress(), ...(job.progress ?? {}) };
       const log: string[] = job.log ?? [];
-      const save = (p: HubSpotProgress) => db.run('UPDATE hubspot_jobs SET progress = ?, log = ?, updated_at = ? WHERE id = ?', JSON.stringify(p), JSON.stringify(log.slice(-200)), now(), jobId);
-      const say = (s: string) => {
-        log.push(`${new Date().toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin' })} ${s}`);
-        save(progress);
+      // Writes are queued so a later progress save never overtakes an earlier one (the import calls save() without awaiting).
+      let saves: Promise<unknown> = Promise.resolve();
+      const save = (p: HubSpotProgress) => {
+        const snapshot = JSON.stringify(p);
+        const logJson = JSON.stringify(log.slice(-200));
+        saves = saves.then(() => db.run('UPDATE hubspot_jobs SET progress = ?, log = ?, updated_at = ? WHERE id = ?', snapshot, logJson, now(), jobId));
+        return saves;
       };
-      db.run(`UPDATE hubspot_jobs SET status = 'running', error = NULL, updated_at = ? WHERE id = ?`, now(), jobId);
+      const say = async (s: string) => {
+        log.push(`${new Date().toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin' })} ${s}`);
+        await save(progress);
+      };
+      await db.run(`UPDATE hubspot_jobs SET status = 'running', error = NULL, updated_at = ? WHERE id = ?`, now(), jobId);
       say(progress.done_steps.length ? `Continued at ‘${progress.step}’` : 'Import gestartet');
       const done = runHubSpotImport(app, loc, c, job.parts, progress, { save, log: say, cancelled: () => flag.cancel })
-        .then(() => {
-          say('Fertig');
-          db.run(`UPDATE hubspot_jobs SET status = 'done', finished_at = ?, updated_at = ? WHERE id = ?`, now(), now(), jobId);
+        .then(async () => {
+          await say('Fertig');
+          await db.run(`UPDATE hubspot_jobs SET status = 'done', finished_at = ?, updated_at = ? WHERE id = ?`, now(), now(), jobId);
         })
-        .catch((e) => {
+        .catch(async (e) => {
           const paused = e instanceof Cancelled;
-          say(paused ? 'Paused – click ‘Continue’ to resume from the same point' : `Aborted: ${(e as Error).message}`);
-          db.run(`UPDATE hubspot_jobs SET status = ?, error = ?, updated_at = ? WHERE id = ?`, paused ? 'interrupted' : 'failed', paused ? null : (e as Error).message, now(), jobId);
+          await say(paused ? 'Paused – click ‘Continue’ to resume from the same point' : `Aborted: ${(e as Error).message}`);
+          await db.run(`UPDATE hubspot_jobs SET status = ?, error = ?, updated_at = ? WHERE id = ?`, paused ? 'interrupted' : 'failed', paused ? null : (e as Error).message, now(), jobId);
         })
         .finally(() => running.delete(loc));
       app.services.hubspotRunning = done;
-      return done;
     }
 
-    router.post('/api/import/hubspot/start', 'location', (ctx) => {
+    router.post('/api/import/hubspot/start', 'location', async (ctx) => {
       uiOnly(ctx);
       if (running.has(ctx.locationId)) throw bad('An import is already running');
       const parts = cleanParts(ctx.body.parts);
-      clientFor(ctx.locationId);
+      await clientFor(ctx.locationId);
       const job = { id: id(), location_id: ctx.locationId, kind: 'import', status: 'running', parts, progress: emptyProgress(), log: [], created_at: now(), updated_at: now() };
-      db.insert('hubspot_jobs', job);
-      void start(app, job.id);
-      return jobOut(db.get('SELECT * FROM hubspot_jobs WHERE id = ?', job.id));
+      await db.insert('hubspot_jobs', job);
+      await start(app, job.id);
+      return jobOut((await db.get('SELECT * FROM hubspot_jobs WHERE id = ?', job.id)));
     });
-    router.get('/api/import/hubspot/jobs', 'location', (ctx) =>
-      parseRows(db.all(`SELECT id, kind, status, parts, error, created_at, finished_at FROM hubspot_jobs WHERE location_id = ? ORDER BY created_at DESC LIMIT 20`, ctx.locationId), ['parts']),
+    router.get('/api/import/hubspot/jobs', 'location', async (ctx) =>
+      parseRows((await db.all(`SELECT id, kind, status, parts, error, created_at, finished_at FROM hubspot_jobs WHERE location_id = ? ORDER BY created_at DESC LIMIT 20`, ctx.locationId)), ['parts']),
     );
-    router.get('/api/import/hubspot/jobs/:id', 'location', (ctx) => {
-      const j = db.get('SELECT * FROM hubspot_jobs WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.get('/api/import/hubspot/jobs/:id', 'location', async (ctx) => {
+      const j = (await db.get('SELECT * FROM hubspot_jobs WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!j) throw notFound();
       return jobOut(j);
     });
-    router.post('/api/import/hubspot/jobs/:id/resume', 'location', (ctx) => {
+    router.post('/api/import/hubspot/jobs/:id/resume', 'location', async (ctx) => {
       uiOnly(ctx);
-      const j = db.get(`SELECT * FROM hubspot_jobs WHERE id = ? AND location_id = ? AND kind = 'import'`, ctx.params.id, ctx.locationId);
+      const j = (await db.get(`SELECT * FROM hubspot_jobs WHERE id = ? AND location_id = ? AND kind = 'import'`, ctx.params.id, ctx.locationId));
       if (!j) throw notFound();
       if (running.has(ctx.locationId)) throw bad('An import is already running');
       if (!['failed', 'interrupted'].includes(j.status)) throw bad('Only cancelled or paused imports can be continued');
-      void start(app, j.id);
-      return jobOut(db.get('SELECT * FROM hubspot_jobs WHERE id = ?', j.id));
+      await start(app, j.id);
+      return jobOut((await db.get('SELECT * FROM hubspot_jobs WHERE id = ?', j.id)));
     });
     router.post('/api/import/hubspot/jobs/:id/pause', 'location', (ctx) => {
       const r = running.get(ctx.locationId);

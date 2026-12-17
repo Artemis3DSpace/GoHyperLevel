@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, html, notFound, num, type Ctx } from '../core/http.js';
 import { messagePage } from '../core/page.js';
@@ -123,29 +124,29 @@ const NAME = /^[\p{L}][\p{L}\p{M}' .-]{0,79}$/u;
 export const placeholder = (c: Contact) => !c.first_name || c.first_name === 'Website-Besucher';
 
 /** Fills empty contact fields from what the visitor said (like the KI-Assistent's lead capture: never an e-mail another contact has). */
-export function fillLead(app: App, locationId: string, c: Contact, lead: Record<string, unknown>): Contact {
+export async function fillLead(app: App, locationId: string, c: Contact, lead: Record<string, unknown>): Promise<Contact> {
   const s = (k: string) => String(lead?.[k] ?? '').trim();
   const patch: Record<string, string> = {};
   if (s('first_name') && NAME.test(s('first_name')) && placeholder(c)) patch.first_name = s('first_name');
   if (s('last_name') && NAME.test(s('last_name')) && !c.last_name) patch.last_name = s('last_name');
   if (s('email') && EMAIL.test(s('email')) && !c.email) {
     const email = s('email').toLowerCase();
-    if (!app.db.get('SELECT id FROM contacts WHERE location_id = ? AND email = ? AND id <> ?', locationId, email, c.id)) patch.email = email;
+    if (!(await app.db.get('SELECT id FROM contacts WHERE location_id = ? AND email = ? AND id <> ?', locationId, email, c.id))) patch.email = email;
   }
   if (s('phone') && PHONE.test(s('phone')) && !c.phone) patch.phone = s('phone');
   if (!Object.keys(patch).length) return c;
-  return upsertContact(app, locationId, { id: c.id, ...patch }, { source: 'Live-Chat', publicInput: true }).contact;
+  return (await upsertContact(app, locationId, { id: c.id, ...patch }, { source: 'Live-Chat', publicInput: true })).contact;
 }
 
 type Ask = (user: string, schema: Record<string, unknown>) => Promise<{ text: string; [k: string]: unknown }>;
 
 /** One turn of the website chat bot with the booking tool (up to three model calls: look up, then answer or book). */
 export async function chatTurn(app: App, o: { locationId: string; contact: Contact; conversationId: string; prompt: string; schema: Record<string, any>; ask: Ask }) {
-  const s = loadSettings(app, o.locationId);
-  const cals = s.chat_bot ? bookableCalendars(app, o.locationId, s) : [];
+  const s = (await loadSettings(app, o.locationId));
+  const cals = s.chat_bot ? (await bookableCalendars(app, o.locationId, s)) : [];
   if (!cals.length) return o.ask(o.prompt, o.schema);
   const schema = withBooking(o.schema);
-  let prompt = `${o.prompt}\n\n${slotsBlock(app, cals)}\n\n${BOOKING_TASK}`;
+  let prompt = `${o.prompt}\n\n${(await slotsBlock(app, cals))}\n\n${BOOKING_TASK}`;
   let last: { text: string; [k: string]: unknown } | null = null;
   // The day the bot looked up: its answer gets the appointment picker (A2UI, modules/a2ui.ts) so the visitor can tap a time.
   let pick: { calendar_id: string; date: string } | null = null;
@@ -165,7 +166,7 @@ export async function chatTurn(app: App, o: { locationId: string; contact: Conta
     }
     if (b.action === 'check_slots') {
       try {
-        tool(checkSlots(app, cal, b.date).text);
+        tool((await checkSlots(app, cal, b.date)).text);
         pick = { calendar_id: cal.id, date: b.date };
       } catch (e) {
         tool((e as Error).message);
@@ -173,32 +174,32 @@ export async function chatTurn(app: App, o: { locationId: string; contact: Conta
       continue;
     }
     // book: the visitor's name and e-mail (or phone) – said in this conversation – must be known.
-    let contact = getContact(app, o.locationId, o.contact.id) ?? o.contact;
-    contact = fillLead(app, o.locationId, contact, split.rest.lead ?? {});
+    let contact = (await getContact(app, o.locationId, o.contact.id)) ?? o.contact;
+    contact = (await fillLead(app, o.locationId, contact, split.rest.lead ?? {}));
     if (placeholder(contact) || (!contact.email && !contact.phone)) {
       tool('Buchung nicht möglich: Vorname und E-Mail-Adresse (oder Telefonnummer) des Besuchers fehlen – bitte zuerst danach fragen.');
       continue;
     }
-    const out = bookSlot(
+    const out = (await bookSlot(
       app,
       o.locationId,
       { calendarId: cal.id, date: b.date, time: b.time, contact: { id: contact.id }, notes: 'Gebucht im Website-Chat vom KI-Assistenten.', source: 'KI-Assistent' },
       s,
-    );
+    ));
     if (!out.ok) {
       tool(out.text);
       continue;
     }
-    logActivity(app, o.locationId, contact.id, 'ai.booked', `KI-Assistent hat im Website-Chat einen Termin gebucht: ${calLabel(cal)}`);
+    await logActivity(app, o.locationId, contact.id, 'ai.booked', `KI-Assistent hat im Website-Chat einen Termin gebucht: ${calLabel(cal)}`);
     const reply = [String(split.rest.reply ?? '').trim(), out.confirmation].filter(Boolean).join('\n\n').slice(0, 1500);
     const conf = typeof split.rest.confidence === 'number' ? split.rest.confidence : 1;
     return { ...r, text: JSON.stringify({ ...split.rest, reply, handoff: false, handoff_reason: '', confidence: Math.max(conf, 0.95) }), booked: out.appointment.id };
   }
-  return last ?? o.ask(o.prompt, o.schema);
+  return last ?? (await o.ask(o.prompt, o.schema));
 }
 
 /** The page behind the reschedule link: the appointment page with the picker of free times open (works for every calendar). */
-function movePage(app: App, a: any, cal: CalendarRow): string | null {
+async function movePage(app: App, a: any, cal: CalendarRow): Promise<string | null> {
   if (!app.services.teamcalManagePage) return null;
   const hostIds: string[] = (() => {
     try {
@@ -207,8 +208,8 @@ function movePage(app: App, a: any, cal: CalendarRow): string | null {
       return [];
     }
   })();
-  const hosts = hostNames(app, hostIds.length ? hostIds : a.assignee_id ? [a.assignee_id] : []).map((h) => h.name);
-  const page = managePage(app, a, cal, getConfig(app, cal.id), hosts);
+  const hosts = (await hostNames(app, hostIds.length ? hostIds : a.assignee_id ? [a.assignee_id] : [])).map((h) => h.name);
+  const page = managePage(app, a, cal, (await getConfig(app, cal.id)), hosts);
   const open = `<script>(function(){var b=document.getElementById('move');if(b)b.click();})();</script>`;
   return page.includes('</body>') ? page.replace('</body>', `${open}</body>`) : page + open;
 }
@@ -220,34 +221,34 @@ export const aiBookingModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...BOOKING_TOOLS];
     app.services.aiBooking = {
-      settings: (loc: string) => loadSettings(app, loc),
-      calendars: (loc: string) => bookableCalendars(app, loc),
+      settings: async (loc: string) => (await loadSettings(app, loc)),
+      calendars: async (loc: string) => (await bookableCalendars(app, loc)),
       book: (loc: string, r: Parameters<typeof bookSlot>[2]) => bookSlot(app, loc, r),
     };
     // The KI-Assistent's website chat bot asks here for every turn (modules/ai-assistant.ts → botTurn).
-    app.services.chatBotTurn = (o: Parameters<typeof chatTurn>[1]) => chatTurn(app, o);
+    app.services.chatBotTurn = async (o: Parameters<typeof chatTurn>[1]) => (await chatTurn(app, o));
     // The HyperLevel Agent learns how to use the two tools when the sub-account released calendars for the AI.
     app.services.agentPromptExtras = [
       ...(app.services.agentPromptExtras ?? []),
-      (i: { locationId: string }) =>
-        bookableCalendars(app, i.locationId).length
+      async (i: { locationId: string }) =>
+        (await bookableCalendars(app, i.locationId)).length
           ? 'Termine buchen: Wenn jemand einen Termin möchte, sieh mit ghl_booking_slots freie Zeiten nach, biete zwei, drei davon an und buche erst nach einer klaren Zusage mit ghl_book_appointment (contact_id des Kontakts). Die Bestätigung mit Links zum Verschieben und Absagen schickt das System selbst.'
           : '',
     ];
 
-    const settingsOut = (loc: string, s: AiBookingSettings) => {
-      const bookable = new Set(bookableCalendars(app, loc, { ...s, calendars: [] }).map((c) => c.id));
+    const settingsOut = async (loc: string, s: AiBookingSettings) => {
+      const bookable = new Set((await bookableCalendars(app, loc, { ...s, calendars: [] })).map((c) => c.id));
       return {
         settings: s,
-        calendars: db
-          .all<{ id: string; name: string; active: number }>('SELECT id, name, active FROM calendars WHERE location_id = ? ORDER BY name', loc)
+        calendars: (await db
+          .all<{ id: string; name: string; active: number }>('SELECT id, name, active FROM calendars WHERE location_id = ? ORDER BY name', loc))
           .map((c) => ({ id: c.id, name: c.name, active: !!c.active, bookable: !!c.active && bookable.has(c.id) })),
       };
     };
-    router.get('/api/ai-booking/settings', 'location', (ctx) => settingsOut(ctx.locationId, loadSettings(app, ctx.locationId)));
-    router.put('/api/ai-booking/settings', 'location', (ctx) => {
-      const next = cleanSettings(app, ctx.locationId, ctx.body ?? {}, loadSettings(app, ctx.locationId));
-      db.run(
+    router.get('/api/ai-booking/settings', 'location', async (ctx) => settingsOut(ctx.locationId, (await loadSettings(app, ctx.locationId))));
+    router.put('/api/ai-booking/settings', 'location', async (ctx) => {
+      const next = (await cleanSettings(app, ctx.locationId, ctx.body ?? {}, (await loadSettings(app, ctx.locationId))));
+      await db.run(
         `INSERT INTO ai_booking_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
         ctx.locationId,
         JSON.stringify(next),
@@ -256,8 +257,8 @@ export const aiBookingModule: Module = {
       return settingsOut(ctx.locationId, next);
     });
 
-    router.get('/api/ai-booking/slots', 'location', (ctx) => {
-      const cals = bookableCalendars(app, ctx.locationId);
+    router.get('/api/ai-booking/slots', 'location', async (ctx) => {
+      const cals = (await bookableCalendars(app, ctx.locationId));
       if (!cals.length) return { calendars: [], hint: 'Für die KI ist kein Kalender freigegeben (KI-Assistent → Termine buchen).' };
       const calId = ctx.query.get('calendar_id');
       const date = ctx.query.get('date');
@@ -265,30 +266,30 @@ export const aiBookingModule: Module = {
         const cal = pickCalendar(cals, calId);
         if (!cal) throw bad(`Kalender nicht freigegeben. Erlaubt: ${cals.map((c) => `${c.name} (${c.id})`).join(', ')}`);
         if (date) {
-          const r = checkSlots(app, cal, date);
+          const r = (await checkSlots(app, cal, date));
           return { calendar: { id: cal.id, name: cal.name, duration: cal.duration, timezone: cal.timezone }, date: r.date, times: r.times, next: r.next };
         }
       }
       const days = Math.min(Math.max(Math.round(num(ctx.query.get('days'), 7)), 1), 14);
       const list = calId ? cals.filter((c) => c.id === calId) : cals;
       return {
-        calendars: list.map((c) => {
+        calendars: (await asyncMap(list, async (c) => {
           const from = ymdInTz(new Date(), c.timezone);
-          return { id: c.id, name: c.name, duration: c.duration, timezone: c.timezone, days: freeDays(app, c, from, days, 6, days), until: addDaysYmd(from, days - 1) };
-        }),
+          return { id: c.id, name: c.name, duration: c.duration, timezone: c.timezone, days: (await freeDays(app, c, from, days, 6, days)), until: addDaysYmd(from, days - 1) };
+        })),
       };
     });
 
     router.post('/api/ai-booking/book', 'location', async (ctx: Ctx) => {
       const b = ctx.body ?? {};
-      const contact = getContact(app, ctx.locationId, String(b.contact_id ?? ''));
+      const contact = (await getContact(app, ctx.locationId, String(b.contact_id ?? '')));
       if (!contact) throw bad('Kontakt nicht gefunden');
       const source = (ctx.via as string) === 'agent' ? 'KI-Agent' : 'KI-Buchung';
-      const out = bookSlot(app, ctx.locationId, { calendarId: b.calendar_id, date: b.date, time: b.time, contact: { id: contact.id }, notes: typeof b.notes === 'string' ? b.notes : '', source });
+      const out = (await bookSlot(app, ctx.locationId, { calendarId: b.calendar_id, date: b.date, time: b.time, contact: { id: contact.id }, notes: typeof b.notes === 'string' ? b.notes : '', source }));
       if (!out.ok) throw new HttpError(409, out.text);
-      logActivity(app, ctx.locationId, contact.id, 'ai.booked', `${source === 'KI-Agent' ? 'KI-Agent' : 'KI'} hat einen Termin gebucht: ${calLabel(out.calendar)}`);
+      await logActivity(app, ctx.locationId, contact.id, 'ai.booked', `${source === 'KI-Agent' ? 'KI-Agent' : 'KI'} hat einen Termin gebucht: ${calLabel(out.calendar)}`);
       let sent: string | null = null;
-      const channel = b.confirm === false ? null : replyChannel(app, ctx.locationId, contact, b.channel);
+      const channel = b.confirm === false ? null : (await replyChannel(app, ctx.locationId, contact, b.channel));
       if (channel) {
         const send = app.services.channelSend as
           | undefined
@@ -324,12 +325,12 @@ export const aiBookingModule: Module = {
     });
 
     // --- the reschedule link -------------------------------------------------------------------------------------
-    router.get('/book/move/:token', 'public', (ctx) => {
-      const a = db.get<any>('SELECT * FROM appointments WHERE manage_token = ?', ctx.params.token);
+    router.get('/book/move/:token', 'public', async (ctx) => {
+      const a = (await db.get<any>('SELECT * FROM appointments WHERE manage_token = ?', ctx.params.token));
       if (!a) return html(messagePage('Nicht gefunden', 'Diesen Termin gibt es nicht.'), 404);
-      const cal = parseJson(db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ?', a.calendar_id), ['availability', 'settings']);
+      const cal = parseJson((await db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ?', a.calendar_id)), ['availability', 'settings']);
       if (!cal) throw notFound();
-      const page = movePage(app, a, cal);
+      const page = (await movePage(app, a, cal));
       if (!page) return { __raw: true, status: 302, headers: { location: `/book/manage/${a.manage_token}` }, body: '' };
       return html(page);
     });

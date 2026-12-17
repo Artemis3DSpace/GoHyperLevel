@@ -17,7 +17,7 @@ export function knownDomain(domain: string, own: string, wanted: { domain: strin
 export const tlsAskModule: Module = {
   name: 'tls-ask',
   register(app) {
-    app.router.get('/api/tls/ask', 'public', (ctx) => {
+    app.router.get('/api/tls/ask', 'public', async (ctx) => {
       let domain = '';
       try {
         domain = normalizeDomain(ctx.query.get('domain'));
@@ -25,7 +25,7 @@ export const tlsAskModule: Module = {
         throw new HttpError(400, 'Ungültige Domain');
       }
       const own = new URL(app.config.baseUrl).hostname;
-      const wanted: { domain: string; alias?: string }[] = app.services.wantedDomains?.() ?? [];
+      const wanted: { domain: string; alias?: string }[] = (await app.services.wantedDomains?.()) ?? [];
       if (!knownDomain(domain, own, wanted)) throw new HttpError(404, 'Unbekannte Domain');
       return text('ok');
     });

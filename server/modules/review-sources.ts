@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, clampLimit, notFound, str } from '../core/http.js';
 import { openSecret, sealSecret } from '../core/secrets.js';
@@ -154,8 +155,8 @@ export const reviewSourcesModule: Module = {
     const http = httpFor(app);
 
     // --- connections ------------------------------------------------------------------------------------------------
-    const connOf = (loc: string, key: string) => {
-      const c = db.get<Conn>('SELECT * FROM review_connections WHERE id = ? AND location_id = ?', key, loc);
+    const connOf = async (loc: string, key: string) => {
+      const c = (await db.get<Conn>('SELECT * FROM review_connections WHERE id = ? AND location_id = ?', key, loc));
       if (!c) throw notFound('Connection not found');
       return c;
     };
@@ -174,7 +175,7 @@ export const reviewSourcesModule: Module = {
         config,
         secrets: secretsOf(c),
         http,
-        graph: app.services.metaKit && config.page_id ? (method, path, body) => app.services.metaKit.graph(c.location_id, 'messenger', method, path, body, config.page_id) : undefined,
+        graph: app.services.metaKit && config.page_id ? async (method, path, body) => (await app.services.metaKit.graph(c.location_id, 'messenger', method, path, body, config.page_id)) : undefined,
         fetchUrl: async (url) => {
           if (app.services.reviewSourceFetch) return (await http(url)).text;
           const r = await safeFetch(url, { headers: { accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' }, timeoutMs: 15_000, maxBytes: 2_000_000 });
@@ -183,11 +184,11 @@ export const reviewSourcesModule: Module = {
         },
       };
     };
-    const connOut = (c: Conn) => {
+    const connOut = async (c: Conn) => {
       const a = reviewAdapter(c.source);
       const config = json(c.config);
       const secrets = secretsOf(c);
-      const count = db.get<{ n: number; avg: number | null }>('SELECT COUNT(*) n, AVG(rating) avg FROM review_items WHERE connection_id = ?', c.id)!;
+      const count = (await db.get<{ n: number; avg: number | null }>('SELECT COUNT(*) n, AVG(rating) avg FROM review_items WHERE connection_id = ?', c.id))!;
       return {
         id: c.id,
         source: c.source,
@@ -210,7 +211,7 @@ export const reviewSourcesModule: Module = {
     };
 
     /** Validates a connection's fields against its adapter; secrets are sealed, a masked or empty secret keeps the stored one. */
-    const cleanFields = (source: string, b: any, cur?: Conn) => {
+    const cleanFields = async (source: string, b: any, cur?: Conn) => {
       const a = reviewAdapter(source);
       if (!a) throw bad(`Unknown platform – available: ${reviewAdapters().map((x) => x.id).join(', ')}`);
       const config = cur ? json(cur.config) : {};
@@ -227,7 +228,7 @@ export const reviewSourcesModule: Module = {
       for (const f of a.fields) if (f.required && !(f.secret ? secrets[f.key] : config[f.key])) throw bad(`${f.label} is missing`);
       for (const k of ['profile_url', 'rss_url']) if (config[k] && !/^https:\/\/\S+$/.test(config[k])) throw bad(`${k === 'rss_url' ? 'Feed' : 'Profile link'}: https URLs only`);
       if (source === 'facebook') {
-        const ids = app.services.metaKit?.ids(cur?.location_id ?? b.__loc);
+        const ids = (await app.services.metaKit?.ids(cur?.location_id ?? b.__loc));
         if (!ids?.pages?.some((p: any) => p.page_id === config.page_id && p.messenger)) throw bad('This Facebook page is not connected under Settings → Channels');
       }
       return { config, secrets };
@@ -235,23 +236,23 @@ export const reviewSourcesModule: Module = {
 
     // --- storing what a fetch returned ------------------------------------------------------------------------------
     /** One review name that matches exactly one contact links the review to it (as for Google). */
-    const matchContact = (loc: string, author: string): string | null => {
+    const matchContact = async (loc: string, author: string): Promise<string | null> => {
       if (!author.trim() || /^(anonym|.*-nutzer)$/i.test(author.trim())) return null;
-      const rows = db.all(`SELECT id FROM contacts WHERE location_id = ? AND lower(trim(first_name || ' ' || last_name)) = lower(trim(?)) LIMIT 2`, loc, author);
+      const rows = (await db.all(`SELECT id FROM contacts WHERE location_id = ? AND lower(trim(first_name || ' ' || last_name)) = lower(trim(?)) LIMIT 2`, loc, author));
       return rows.length === 1 ? rows[0].id : null;
     };
 
     /** Upserts reviews of a connection; new ones (after the connection existed) are announced once. */
-    const store = (c: Conn, list: ReviewIn[], o: { mirror?: boolean; announce?: boolean } = {}) => {
+    const store = async (c: Conn, list: ReviewIn[], o: { mirror?: boolean; announce?: boolean } = {}) => {
       const label = labelOf(c);
-      const firstSync = !db.get('SELECT 1 FROM review_items WHERE connection_id = ? LIMIT 1', c.id);
+      const firstSync = !(await db.get('SELECT 1 FROM review_items WHERE connection_id = ? LIMIT 1', c.id));
       const fresh: any[] = [];
       const seen = new Set<string>();
       for (const r of list) {
         const ext = String(r.externalId ?? '').slice(0, 300);
         if (!ext || seen.has(ext)) continue;
         seen.add(ext);
-        const cur = db.get<{ id: string }>('SELECT id FROM review_items WHERE connection_id = ? AND external_id = ?', c.id, ext);
+        const cur = (await db.get<{ id: string }>('SELECT id FROM review_items WHERE connection_id = ? AND external_id = ?', c.id, ext));
         const fields = {
           author: String(r.author ?? '').slice(0, 200),
           author_url: r.authorUrl ?? '',
@@ -265,11 +266,11 @@ export const reviewSourcesModule: Module = {
           ...(r.replyText !== undefined && r.replyText !== '' ? { reply_text: r.replyText, reply_at: r.replyAt ?? null } : {}),
         };
         if (cur) {
-          db.update('review_items', cur.id, { ...fields, updated_at: now() });
+          await db.update('review_items', cur.id, { ...fields, updated_at: now() });
           continue;
         }
-        const row = { id: id(), location_id: c.location_id, connection_id: c.id, source: c.source, external_id: ext, ...fields, contact_id: matchContact(c.location_id, fields.author), first_seen_at: now(), updated_at: now() };
-        db.insert('review_items', row);
+        const row = { id: id(), location_id: c.location_id, connection_id: c.id, source: c.source, external_id: ext, ...fields, contact_id: (await matchContact(c.location_id, fields.author)), first_seen_at: now(), updated_at: now() };
+        await db.insert('review_items', row);
         // Reviews written before the connection existed are history, not news (the first sync imports them quietly).
         const old = firstSync && (!r.publishedAt || r.publishedAt < c.connected_at);
         if (o.announce !== false && !old) fresh.push(row);
@@ -277,11 +278,11 @@ export const reviewSourcesModule: Module = {
       // Yelp/Tripadvisor terms: keep only what the latest answer contained.
       if (o.mirror) {
         const keep = [...seen];
-        db.run(`DELETE FROM review_items WHERE connection_id = ?${keep.length ? ` AND external_id NOT IN (${keep.map(() => '?').join(',')})` : ''}`, c.id, ...keep);
+        await db.run(`DELETE FROM review_items WHERE connection_id = ?${keep.length ? ` AND external_id NOT IN (${keep.map(() => '?').join(',')})` : ''}`, c.id, ...keep);
       }
       for (const r of fresh) {
         const low = r.rating !== null && r.rating <= LOW;
-        if (r.contact_id) logActivity(app, c.location_id, r.contact_id, 'review.received', `${label} review: ${r.rating ? stars(r.rating) : ''}${r.text ? ` – ${String(r.text).slice(0, 80)}` : ''}`);
+        if (r.contact_id) await logActivity(app, c.location_id, r.contact_id, 'review.received', `${label} review: ${r.rating ? stars(r.rating) : ''}${r.text ? ` – ${String(r.text).slice(0, 80)}` : ''}`);
         if (low) void notifyTeam(app, c.location_id, `New ${label} review: ${r.rating}★ from ${r.author}`, `${r.author} gave ${r.rating} out of 5 stars:\n\n${r.text || '(no text)'}\n\n${r.link ? `View: ${r.link}\n` : ''}All reviews: ${app.baseUrl()}/app/reviews`);
         app.events.emit(c.location_id, 'review.received', { contactId: r.contact_id ?? undefined, reviewId: r.id, source: c.source, platform: label, rating: r.rating, comment: r.text, author: r.author, link: r.link, low });
       }
@@ -293,8 +294,8 @@ export const reviewSourcesModule: Module = {
       if (!a) throw bad('Platform no longer available');
       try {
         const r = await a.fetch(ctxFor(c));
-        const out = store(c, r.reviews, { mirror: a.mirror });
-        db.run(
+        const out = await store(c, r.reviews, { mirror: a.mirror });
+        await db.run(
           'UPDATE review_connections SET rating = COALESCE(?, rating), total = COALESCE(?, total), name = COALESCE(NULLIF(?, \'\'), name), profile_url = COALESCE(NULLIF(?, \'\'), profile_url), last_sync_at = ?, last_error = NULL, updated_at = ? WHERE id = ?',
           r.rating ?? null,
           r.total ?? null,
@@ -306,7 +307,7 @@ export const reviewSourcesModule: Module = {
         );
         return { ...out, rating: r.rating ?? null, total: r.total ?? null };
       } catch (e) {
-        db.run('UPDATE review_connections SET last_sync_at = ?, last_error = ? WHERE id = ?', now(), String((e as Error).message).slice(0, 500), c.id);
+        await db.run('UPDATE review_connections SET last_sync_at = ?, last_error = ? WHERE id = ?', now(), String((e as Error).message).slice(0, 500), c.id);
         throw e instanceof HttpError ? e : new HttpError(502, (e as Error).message);
       }
     };
@@ -317,7 +318,7 @@ export const reviewSourcesModule: Module = {
       if (running) return;
       running = true;
       try {
-        for (const c of db.all<Conn>(`SELECT * FROM review_connections WHERE enabled = 1 AND (source != 'import' OR json_extract(config, '$.rss_url') != '') LIMIT 500`)) {
+        for (const c of (await db.all<Conn>(`SELECT * FROM review_connections WHERE enabled = 1 AND (source != 'import' OR json_extract(config, '$.rss_url') != '') LIMIT 500`))) {
           const age = c.last_sync_at ? Date.now() - Date.parse(c.last_sync_at) : Infinity;
           if (age < (c.last_error ? 3600_000 : DAY)) continue;
           await sync(c).catch(() => undefined);
@@ -328,15 +329,15 @@ export const reviewSourcesModule: Module = {
     });
 
     // --- connection routes ------------------------------------------------------------------------------------------
-    router.get('/api/review-sources', 'location', (ctx) => ({
+    router.get('/api/review-sources', 'location', async (ctx) => ({
       adapters: reviewAdapters().map((a) => ({ id: a.id, label: a.label, kind: a.kind, hint: a.hint, mirror: !!a.mirror, replies: !!a.reply, fields: a.fields })),
-      connections: db.all<Conn>('SELECT * FROM review_connections WHERE location_id = ? ORDER BY created_at', ctx.locationId).map(connOut),
-      facebook_pages: (app.services.metaKit?.ids(ctx.locationId)?.pages ?? []).filter((p: any) => p.messenger).map((p: any) => ({ page_id: p.page_id, page_name: p.page_name })),
+      connections: (await asyncMap((await db.all<Conn>('SELECT * FROM review_connections WHERE location_id = ? ORDER BY created_at', ctx.locationId)), connOut)),
+      facebook_pages: ((await app.services.metaKit?.ids(ctx.locationId))?.pages ?? []).filter((p: any) => p.messenger).map((p: any) => ({ page_id: p.page_id, page_name: p.page_name })),
     }));
     router.post('/api/review-sources', 'location', async (ctx) => {
       const source = str(ctx.body?.source, 'Platform', { required: true, max: 40 });
-      const { config, secrets } = cleanFields(source, { ...(ctx.body ?? {}), __loc: ctx.locationId });
-      if (db.get<{ n: number }>('SELECT COUNT(*) n FROM review_connections WHERE location_id = ?', ctx.locationId)!.n >= 30) throw bad('Maximum of 30 review sources per sub-account');
+      const { config, secrets } = (await cleanFields(source, { ...(ctx.body ?? {}), __loc: ctx.locationId }));
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM review_connections WHERE location_id = ?', ctx.locationId))!.n >= 30) throw bad('Maximum of 30 review sources per sub-account');
       const row = {
         id: id(),
         location_id: ctx.locationId,
@@ -350,32 +351,32 @@ export const reviewSourcesModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('review_connections', row);
-      const c = connOf(ctx.locationId, row.id);
+      await db.insert('review_connections', row);
+      const c = (await connOf(ctx.locationId, row.id));
       // Fetch right away (quietly: what is there now is history) so the rating shows without waiting a day.
       let result: unknown = null;
       if (source !== 'import' || config.rss_url) result = await sync(c).catch((e) => ({ error: (e as Error).message }));
-      return { ...connOut(connOf(ctx.locationId, row.id)), sync: result };
+      return { ...(await connOut((await connOf(ctx.locationId, row.id)))), sync: result };
     });
-    router.patch('/api/review-sources/:id', 'location', (ctx) => {
-      const cur = connOf(ctx.locationId, ctx.params.id);
-      const { config, secrets } = cleanFields(cur.source, ctx.body ?? {}, cur);
+    router.patch('/api/review-sources/:id', 'location', async (ctx) => {
+      const cur = (await connOf(ctx.locationId, ctx.params.id));
+      const { config, secrets } = (await cleanFields(cur.source, ctx.body ?? {}, cur));
       const patch: Record<string, unknown> = { config: JSON.stringify(config), secrets: Object.keys(secrets).length ? sealSecret(app, JSON.stringify(secrets)) : '', updated_at: now(), last_error: null };
       if (ctx.body?.label !== undefined) patch.label = str(ctx.body.label, 'Name', { max: 80 });
       if (ctx.body?.enabled !== undefined) patch.enabled = ctx.body.enabled ? 1 : 0;
-      db.update('review_connections', cur.id, patch);
-      return connOut(connOf(ctx.locationId, cur.id));
+      await db.update('review_connections', cur.id, patch);
+      return connOut((await connOf(ctx.locationId, cur.id)));
     });
-    router.delete('/api/review-sources/:id', 'location', (ctx) => {
-      const cur = connOf(ctx.locationId, ctx.params.id);
-      db.run('DELETE FROM review_items WHERE connection_id = ?', cur.id);
-      db.run('DELETE FROM review_connections WHERE id = ?', cur.id);
+    router.delete('/api/review-sources/:id', 'location', async (ctx) => {
+      const cur = (await connOf(ctx.locationId, ctx.params.id));
+      await db.run('DELETE FROM review_items WHERE connection_id = ?', cur.id);
+      await db.run('DELETE FROM review_connections WHERE id = ?', cur.id);
       return { ok: true };
     });
-    router.post('/api/review-sources/:id/sync', 'location', async (ctx) => sync(connOf(ctx.locationId, ctx.params.id)));
+    router.post('/api/review-sources/:id/sync', 'location', async (ctx) => sync((await connOf(ctx.locationId, ctx.params.id))));
     /** CSV upload for the import adapter (header row: author/name, rating/sterne, text/kommentar, date/datum, link, id, reply). */
-    router.post('/api/review-sources/:id/import', 'location', (ctx) => {
-      const c = connOf(ctx.locationId, ctx.params.id);
+    router.post('/api/review-sources/:id/import', 'location', async (ctx) => {
+      const c = (await connOf(ctx.locationId, ctx.params.id));
       if (c.source !== 'import') throw bad('CSV import is only available for import sources');
       const csv = str(ctx.body?.csv, 'CSV', { required: true, max: 3_000_000 });
       const list = reviewsFromCsv(csv, json(c.config).profile_url ?? '');
@@ -384,20 +385,20 @@ export const reviewSourcesModule: Module = {
       return store(c, list, { announce: ctx.body?.announce === true });
     });
     /** Web hook of an import source: one review or {reviews: [...]} as JSON (Zapier, Make, a scraper you run yourself). */
-    router.post('/hooks/reviews/:id/:key', 'public', (ctx) => {
-      const c = db.get<Conn>('SELECT * FROM review_connections WHERE id = ?', ctx.params.id);
+    router.post('/hooks/reviews/:id/:key', 'public', async (ctx) => {
+      const c = (await db.get<Conn>('SELECT * FROM review_connections WHERE id = ?', ctx.params.id));
       if (!c || c.source !== 'import' || !safeEqual(ctx.params.key, c.hook_key)) throw notFound();
       if (!c.enabled) throw new HttpError(409, 'Source is disabled');
       const body = ctx.body ?? {};
       const raw: unknown[] = Array.isArray(body) ? body : Array.isArray(body.reviews) ? body.reviews : [body];
       const list = raw.slice(0, 200).map((r) => (r && typeof r === 'object' ? reviewFromRecord(r as Record<string, unknown>, json(c.config).profile_url ?? '') : null)).filter((x): x is ReviewIn => !!x);
       if (!list.length) throw bad('No review found in request body (fields: author, rating, text, date, link, id)');
-      return { ok: true, ...store(c, list) };
+      return { ok: true, ...(await store(c, list)) };
     });
 
     // --- the unified list -----------------------------------------------------------------------------------------------
-    const itemOf = (loc: string, key: string) => {
-      const r = db.get<any>('SELECT * FROM review_items WHERE id = ? AND location_id = ?', key, loc);
+    const itemOf = async (loc: string, key: string) => {
+      const r = (await db.get<any>('SELECT * FROM review_items WHERE id = ? AND location_id = ?', key, loc));
       if (!r) throw notFound('Review not found');
       return r;
     };
@@ -408,29 +409,29 @@ export const reviewSourcesModule: Module = {
       const canReply = !!(c && a?.reply && a.canReply({ config, secrets: secretsOf(c) }, r));
       return { ...r, recommend: r.recommend === null ? null : !!r.recommend, platform: c ? labelOf(c) : r.source, can_reply: canReply, reply_link: a ? a.replyLink({ ...config, profile_url: config.profile_url || c?.profile_url || '' }, r) : r.link };
     };
-    const connMap = (loc: string) => new Map(db.all<Conn>('SELECT * FROM review_connections WHERE location_id = ?', loc).map((c) => [c.id, c]));
+    const connMap = async (loc: string) => new Map((await db.all<Conn>('SELECT * FROM review_connections WHERE location_id = ?', loc)).map((c) => [c.id, c]));
 
     /** Rating and count per platform: the connected sources, Google (google-reviews) and the sub-account's own review requests. */
-    const summary = (loc: string) => {
+    const summary = async (loc: string) => {
       const out: { source: string; label: string; rating: number | null; total: number; url: string }[] = [];
-      for (const c of db.all<Conn>('SELECT * FROM review_connections WHERE location_id = ? AND enabled = 1 ORDER BY created_at', loc)) {
-        const o = connOut(c);
+      for (const c of (await db.all<Conn>('SELECT * FROM review_connections WHERE location_id = ? AND enabled = 1 ORDER BY created_at', loc))) {
+        const o = (await connOut(c));
         if (o.rating !== null || o.total) out.push({ source: c.source, label: o.label, rating: o.rating, total: Number(o.total ?? 0), url: o.profile_url });
       }
       try {
-        const g = db.get<any>('SELECT place_id, rating, total FROM google_places WHERE location_id = ?', loc);
+        const g = (await db.get<any>('SELECT place_id, rating, total FROM google_places WHERE location_id = ?', loc));
         if (g?.rating != null) out.unshift({ source: 'google', label: 'Google', rating: g.rating, total: Number(g.total ?? 0), url: g.place_id ? `https://search.google.com/local/reviews?placeid=${encodeURIComponent(g.place_id)}` : '' });
       } catch {
         /* google-reviews not loaded */
       }
-      const own = db.get<{ n: number; avg: number | null }>('SELECT COUNT(*) n, AVG(rating) avg FROM review_requests WHERE location_id = ? AND rating IS NOT NULL', loc);
+      const own = (await db.get<{ n: number; avg: number | null }>('SELECT COUNT(*) n, AVG(rating) avg FROM review_requests WHERE location_id = ? AND rating IS NOT NULL', loc));
       if (own?.n) out.push({ source: 'own', label: 'Eigene Anfragen', rating: Math.round((own.avg ?? 0) * 10) / 10, total: own.n, url: '' });
       const rated = out.filter((x) => x.rating !== null && x.total > 0);
       const total = rated.reduce((s, x) => s + x.total, 0);
       return { platforms: out, overall: total ? { rating: Math.round((rated.reduce((s, x) => s + (x.rating ?? 0) * x.total, 0) / total) * 10) / 10, total } : null };
     };
 
-    router.get('/api/review-items', 'location', (ctx) => {
+    router.get('/api/review-items', 'location', async (ctx) => {
       const where = ['location_id = ?'];
       const args: any[] = [ctx.locationId];
       const source = ctx.query.get('source');
@@ -440,9 +441,9 @@ export const reviewSourcesModule: Module = {
       const max = Number(ctx.query.get('max_rating'));
       if (max >= 1 && max <= 5) (where.push('rating <= ?'), args.push(max));
       if (ctx.query.get('open') === '1') where.push(`reply_text = ''`);
-      const conns = connMap(ctx.locationId);
-      const items = db.all(`SELECT * FROM review_items WHERE ${where.join(' AND ')} ORDER BY COALESCE(published_at, first_seen_at) DESC LIMIT ?`, ...args, clampLimit(ctx.query.get('limit'), 100, 500)).map((r) => itemOut(r, conns));
-      return { items, summary: summary(ctx.locationId) };
+      const conns = (await connMap(ctx.locationId));
+      const items = (await db.all(`SELECT * FROM review_items WHERE ${where.join(' AND ')} ORDER BY COALESCE(published_at, first_seen_at) DESC LIMIT ?`, ...args, clampLimit(ctx.query.get('limit'), 100, 500))).map((r) => itemOut(r, conns));
+      return { items, summary: (await summary(ctx.locationId)) };
     });
     router.get('/api/review-items/summary', 'location', (ctx) => summary(ctx.locationId));
 
@@ -450,62 +451,62 @@ export const reviewSourcesModule: Module = {
     const draft = async (loc: string, r: any, o: { tone?: unknown; instruction?: string; source: 'ai' | 'auto'; userId?: string | null }) => {
       const svc = app.services.reviewReplies;
       if (!svc?.suggest) throw new HttpError(409, 'AI replies are not available');
-      const c = connMap(loc).get(r.connection_id);
+      const c = (await connMap(loc)).get(r.connection_id);
       const out = await svc.suggest(loc, { author: r.author, rating: r.rating ?? (r.recommend ? 5 : 1), text: [r.title, r.text].filter(Boolean).join('\n'), language: r.language, published_at: r.published_at, platform: c ? labelOf(c) : r.source }, { tone: o.tone, instruction: o.instruction, userId: o.userId });
-      db.run('UPDATE review_items SET reply_draft = ?, reply_draft_at = ?, reply_draft_source = ?, updated_at = ? WHERE id = ?', out.text, now(), o.source, now(), r.id);
+      await db.run('UPDATE review_items SET reply_draft = ?, reply_draft_at = ?, reply_draft_source = ?, updated_at = ? WHERE id = ?', out.text, now(), o.source, now(), r.id);
       return out;
     };
     router.post('/api/review-items/:id/suggest-reply', 'location', async (ctx) => {
-      const r = itemOf(ctx.locationId, ctx.params.id);
+      const r = (await itemOf(ctx.locationId, ctx.params.id));
       const out = await draft(ctx.locationId, r, { tone: ctx.body?.tone, instruction: str(ctx.body?.instruction, 'Note', { max: 500 }), source: 'ai', userId: ctx.user?.id ?? null });
-      return { ...out, item: itemOut(itemOf(ctx.locationId, r.id), connMap(ctx.locationId)) };
+      return { ...out, item: itemOut((await itemOf(ctx.locationId, r.id)), (await connMap(ctx.locationId))) };
     });
-    router.put('/api/review-items/:id/reply-draft', 'location', (ctx) => {
-      const r = itemOf(ctx.locationId, ctx.params.id);
+    router.put('/api/review-items/:id/reply-draft', 'location', async (ctx) => {
+      const r = (await itemOf(ctx.locationId, ctx.params.id));
       const t = str(ctx.body?.text, 'Draft', { required: true, max: MAX_REPLY });
-      db.run('UPDATE review_items SET reply_draft = ?, reply_draft_at = ?, reply_draft_source = ?, updated_at = ? WHERE id = ?', t, now(), r.reply_draft === t ? r.reply_draft_source : 'edited', now(), r.id);
-      return itemOut(itemOf(ctx.locationId, r.id), connMap(ctx.locationId));
+      await db.run('UPDATE review_items SET reply_draft = ?, reply_draft_at = ?, reply_draft_source = ?, updated_at = ? WHERE id = ?', t, now(), r.reply_draft === t ? r.reply_draft_source : 'edited', now(), r.id);
+      return itemOut((await itemOf(ctx.locationId, r.id)), (await connMap(ctx.locationId)));
     });
-    router.delete('/api/review-items/:id/reply-draft', 'location', (ctx) => {
-      const r = itemOf(ctx.locationId, ctx.params.id);
-      db.run(`UPDATE review_items SET reply_draft = '', reply_draft_at = NULL, reply_draft_source = '', updated_at = ? WHERE id = ?`, now(), r.id);
-      return itemOut(itemOf(ctx.locationId, r.id), connMap(ctx.locationId));
+    router.delete('/api/review-items/:id/reply-draft', 'location', async (ctx) => {
+      const r = (await itemOf(ctx.locationId, ctx.params.id));
+      await db.run(`UPDATE review_items SET reply_draft = '', reply_draft_at = NULL, reply_draft_source = '', updated_at = ? WHERE id = ?`, now(), r.id);
+      return itemOut((await itemOf(ctx.locationId, r.id)), (await connMap(ctx.locationId)));
     });
     /** Public reply through the platform's API; platforms without one answer 409 with the link to reply there. */
     router.post('/api/review-items/:id/reply', 'location', async (ctx) => {
-      const r = itemOf(ctx.locationId, ctx.params.id);
+      const r = (await itemOf(ctx.locationId, ctx.params.id));
       const t = str(ctx.body?.text, 'Reply', { required: true, max: MAX_REPLY }).trim();
-      const c = connMap(ctx.locationId).get(r.connection_id);
+      const c = (await connMap(ctx.locationId)).get(r.connection_id);
       const a = reviewAdapter(r.source);
       if (!c || !a) throw notFound('Connection not found');
-      const out = itemOut(r, connMap(ctx.locationId));
+      const out = itemOut(r, (await connMap(ctx.locationId)));
       if (!out.can_reply || !a.reply) throw new HttpError(409, `${labelOf(c)} does not allow replying via API here – please reply on the platform`, { reply_link: out.reply_link });
       await a.reply(ctxFor(c), r, t).catch((e) => {
         throw e instanceof HttpError ? e : new HttpError(502, (e as Error).message);
       });
-      db.run(`UPDATE review_items SET reply_text = ?, reply_at = ?, reply_draft = '', reply_draft_at = NULL, reply_draft_source = '', updated_at = ? WHERE id = ?`, t, now(), now(), r.id);
-      return itemOut(itemOf(ctx.locationId, r.id), connMap(ctx.locationId));
+      await db.run(`UPDATE review_items SET reply_text = ?, reply_at = ?, reply_draft = '', reply_draft_at = NULL, reply_draft_source = '', updated_at = ? WHERE id = ?`, t, now(), now(), r.id);
+      return itemOut((await itemOf(ctx.locationId, r.id)), (await connMap(ctx.locationId)));
     });
     // Auto-draft for new reviews when the reply settings say so (a draft only – never posted).
     app.events.on('review.received', async (e) => {
       const rid = String(e.data?.reviewId ?? '');
-      if (!rid || !e.data?.source || !app.services.reviewReplies?.autoDraft?.(e.locationId)) return;
-      const r = db.get<any>('SELECT * FROM review_items WHERE id = ? AND location_id = ?', rid, e.locationId);
+      if (!rid || !e.data?.source || !(await app.services.reviewReplies?.autoDraft?.(e.locationId))) return;
+      const r = (await db.get<any>('SELECT * FROM review_items WHERE id = ? AND location_id = ?', rid, e.locationId));
       if (!r || r.reply_text || r.reply_draft) return;
       await draft(e.locationId, r, { source: 'auto' }).catch((err) => console.error(`[review-sources] auto-draft failed: ${(err as Error).message}`));
     });
 
     // DSGVO: a review stays public on its platform – erasing a contact only unlinks it (as for Google reviews).
-    app.services.privacyErase = [...(app.services.privacyErase ?? []), (_app: App, loc: string, contact: { id: string }) => void db.run('UPDATE review_items SET contact_id = NULL WHERE location_id = ? AND contact_id = ?', loc, contact.id)];
+    app.services.privacyErase = [...(app.services.privacyErase ?? []), async (_app: App, loc: string, contact: { id: string }) => void (await db.run('UPDATE review_items SET contact_id = NULL WHERE location_id = ? AND contact_id = ?', loc, contact.id))];
 
     // The review widget (modules/reputation.ts) shows a badge per platform and the best reviews of every source.
     app.services.reviewWidgetParts = [
       ...(app.services.reviewWidgetParts ?? []),
-      (loc: string): { header: string; cards: string[] } | undefined => {
-        const conns = db.all<Conn>('SELECT * FROM review_connections WHERE location_id = ? AND enabled = 1 ORDER BY created_at', loc).map(connOut).filter((c) => c.rating !== null && Number(c.total) > 0);
-        const items = db.all<any>(`SELECT * FROM review_items WHERE location_id = ? AND rating >= 4 AND text != '' ORDER BY COALESCE(published_at, first_seen_at) DESC LIMIT 9`, loc);
+      async (loc: string): Promise<{ header: string; cards: string[] } | undefined> => {
+        const conns = (await asyncMap((await db.all<Conn>('SELECT * FROM review_connections WHERE location_id = ? AND enabled = 1 ORDER BY created_at', loc)), connOut)).filter((c) => c.rating !== null && Number(c.total) > 0);
+        const items = (await db.all<any>(`SELECT * FROM review_items WHERE location_id = ? AND rating >= 4 AND text != '' ORDER BY COALESCE(published_at, first_seen_at) DESC LIMIT 9`, loc));
         if (!conns.length && !items.length) return undefined;
-        const map = connMap(loc);
+        const map = (await connMap(loc));
         const link = (url: string, label: string) => (/^https:\/\//.test(url) ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>` : escapeHtml(label));
         const header = conns.length
           ? `<div class="card" style="padding:12px 18px;margin-bottom:14px;display:flex;gap:18px;flex-wrap:wrap">${conns

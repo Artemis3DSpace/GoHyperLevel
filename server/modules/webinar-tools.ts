@@ -115,11 +115,11 @@ export const webinarToolsModule: Module = {
     /** Runs `fn` in the sub-accounts the request covers (one `?location=` or all the user can open); where the area is missing: skipped, or the refusal for one explicit sub-account. */
     async function each<T>(ctx: Ctx, fn: (loc: Loc) => Promise<T>): Promise<{ loc: Loc; data: T }[]> {
       const want = String(ctx.query.get('location') ?? '').trim() || 'all';
-      const visible = visibleLocations(app, ctx);
+      const visible = (await visibleLocations(app, ctx));
       if (want !== 'all') {
         const loc = visible.find((l) => l.id === want);
         if (!loc) {
-          if (!app.db.get('SELECT id FROM locations WHERE id = ?', want)) throw notFound('Sub-Account nicht gefunden');
+          if (!(await app.db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-Account nicht gefunden');
           throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
         }
         return [{ loc, data: await fn(loc) }];
@@ -152,7 +152,7 @@ export const webinarToolsModule: Module = {
     });
 
     router.get('/api/mobile/webinars/:id', 'user', async (ctx) => {
-      const loc = ownLocation(app, ctx, 'webinars', ctx.params.id, 'Webinar nicht gefunden');
+      const loc = (await ownLocation(app, ctx, 'webinars', ctx.params.id, 'Webinar nicht gefunden'));
       const w = await callRoute<any>(app, ctx, 'GET', `/api/webinars/${encodeURIComponent(ctx.params.id)}`, { locationId: loc.id });
       return {
         location_id: loc.id,
@@ -172,7 +172,7 @@ export const webinarToolsModule: Module = {
     });
 
     router.get('/api/mobile/webinars/:id/stats', 'user', async (ctx) => {
-      const loc = ownLocation(app, ctx, 'webinars', ctx.params.id, 'Webinar nicht gefunden');
+      const loc = (await ownLocation(app, ctx, 'webinars', ctx.params.id, 'Webinar nicht gefunden'));
       const s = await callRoute<any>(app, ctx, 'GET', `/api/webinars/${encodeURIComponent(ctx.params.id)}/stats`, { locationId: loc.id });
       return { location_id: loc.id, totals: s.totals, sessions: s.sessions.slice(0, 20), dropoff: s.dropoff };
     });

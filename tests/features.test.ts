@@ -62,11 +62,11 @@ describe('email tracking and trigger links', () => {
     await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' });
     const camp = (await t.api.post('/api/campaigns', { name: 'News', subject: 'Hallo', body: 'Neu: https://example.com/angebot?x=1&y=2 und https://example.com/blog', filter: { tags: ['nl'] } })).data;
     await t.api.post(`/api/campaigns/${camp.id}/send`);
-    const links = t.app.db.all('SELECT * FROM tracked_links WHERE contact_id = ?', c.id);
+    const links = (await t.app.db.all('SELECT * FROM tracked_links WHERE contact_id = ?', c.id));
     expect(links.map((l) => l.url).sort()).toEqual(['https://example.com/angebot?x=1&y=2', 'https://example.com/blog']);
-    const msg = t.app.db.get('SELECT id FROM messages WHERE contact_id = ? ORDER BY created_at DESC', c.id)!;
+    const msg = (await t.app.db.get('SELECT id FROM messages WHERE contact_id = ? ORDER BY created_at DESC', c.id))!;
     // A person reads the mail an hour later in a browser (an open or click seconds after sending is a prefetch or scanner: see email-tracking.test.ts).
-    t.app.db.run('UPDATE messages SET created_at = ? WHERE id = ?', new Date(Date.now() - 3600_000).toISOString(), msg.id);
+    await t.app.db.run('UPDATE messages SET created_at = ? WHERE id = ?', new Date(Date.now() - 3600_000).toISOString(), msg.id);
     const person = { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36', 'accept-language': 'de-DE,de;q=0.9' };
     const px = await t.api.raw(`/t/o/${msg.id}.gif`, { headers: person });
     expect(px.headers.get('content-type')).toBe('image/gif');
@@ -87,7 +87,7 @@ describe('email tracking and trigger links', () => {
     expect(link.short_url).toBe('http://localhost/l/webinar');
     await t.api.post('/api/messages', { contact_id: c.id, channel: 'sms', body: `Hier anmelden: ${link.short_url} – bis bald` });
     // The stored SMS keeps the plain link; the sent one was personal. Rebuild it the same way:
-    const personal = t.app.services.personalizeLinks(t.api.location, c.id, `x ${link.short_url} y`);
+    const personal = (await t.app.services.personalizeLinks(t.api.location, c.id, `x ${link.short_url} y`));
     expect(personal).toMatch(new RegExp(`/l/webinar/${c.id}\\.[0-9a-f]{16} y$`));
     const path = new URL(personal.split(' ')[1]).pathname;
     const r = await t.api.raw(path, { redirect: 'manual' });
@@ -164,7 +164,7 @@ describe('calendar sync (iCal)', () => {
     const ymd = `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`;
     const before = (await t.api.get(`/api/public/calendars/${cal.slug}/slots?from=${ymd}&days=1`)).data.days[0].slots.length;
     expect(before).toBeGreaterThan(0);
-    t.app.db.run(`UPDATE calendars SET settings = json_set(settings, '$.ical_import', json(?)) WHERE id = ?`, JSON.stringify(['https://calendar.example.com/private.ics']), cal.id);
+    await t.app.db.run(`UPDATE calendars SET settings = json_set(settings, '$.ical_import', json(?)) WHERE id = ?`, JSON.stringify(['https://calendar.example.com/private.ics']), cal.id);
     const fake = (async () => new Response(busy, { status: 200 })) as unknown as typeof fetch;
     const status = await syncCalendar(t.app, cal.id, fake);
     expect(status).toMatchObject({ ok: true, events: 1 });
@@ -194,23 +194,23 @@ describe('website SEO', () => {
       });
     const f = (await t.api.post('/api/funnels', { name: 'SEO-Site', kind: 'website', template: 'website' })).data;
     await t.api.patch(`/api/funnels/${f.id}`, { domain: 'seo-kunde.de', settings: { description: 'Malerbetrieb in Köln', og_image: 'https://img.example/og.jpg', site_name: 'Maler Meier' } });
-    const dsgvo = f.pages.find((p: any) => p.slug === 'datenschutz');
-    await t.api.patch(`/api/funnel-pages/${dsgvo.id}`, { seo: { noindex: true } });
+    const privacy = f.pages.find((p: any) => p.slug === 'privacy');
+    await t.api.patch(`/api/funnel-pages/${privacy.id}`, { seo: { noindex: true } });
 
     const home = await get('/', 'seo-kunde.de');
     expect(home.body).toContain('<link rel="canonical" href="https://seo-kunde.de/">');
     expect(home.body).toContain('<meta property="og:image" content="https://img.example/og.jpg">');
     expect(home.body).toContain('<meta property="og:description" content="Malerbetrieb in Köln">');
-    expect((await get('/datenschutz', 'seo-kunde.de')).body).toContain('noindex');
+    expect((await get('/privacy', 'seo-kunde.de')).body).toContain('noindex');
     const sm = await get('/sitemap.xml', 'www.seo-kunde.de');
     expect(sm.type).toContain('xml');
     expect(sm.body).toContain('<loc>https://seo-kunde.de/</loc>');
-    expect(sm.body).toContain('<loc>https://seo-kunde.de/impressum</loc>');
-    expect(sm.body).not.toContain('datenschutz');
+    expect(sm.body).toContain('<loc>https://seo-kunde.de/imprint</loc>');
+    expect(sm.body).not.toContain('privacy');
     expect((await get('/robots.txt', 'seo-kunde.de')).body).toContain('Sitemap: https://seo-kunde.de/sitemap.xml');
     const missing = await get('/gibts-nicht', 'seo-kunde.de');
     expect(missing.status).toBe(404);
-    expect(missing.body).toContain('Zur Startseite');
+    expect(missing.body).toContain('Back to home');
   });
 });
 
@@ -223,8 +223,8 @@ describe('backups', () => {
     await t.app.tick();
     expect(listBackups(t.app)).toHaveLength(1); // not again within 24h
     process.env.PGHL_BACKUP_KEEP = '2';
-    makeBackup(t.app, new Date(Date.now() + 1000));
-    makeBackup(t.app, new Date(Date.now() + 2000));
+    await makeBackup(t.app, new Date(Date.now() + 1000));
+    await makeBackup(t.app, new Date(Date.now() + 2000));
     expect(listBackups(t.app)).toHaveLength(2);
     delete process.env.PGHL_BACKUP_KEEP;
     const list = (await t.api.get('/api/admin/backups')).data.backups;
@@ -437,7 +437,7 @@ describe('contracts with e-signature', () => {
     expect(done).toMatchObject({ status: 'signed', signer_name: 'Uwe Unger', signer_email: 'unterschrift@kunde.de' });
     expect(done.content_hash).toMatch(/^[a-f0-9]{64}$/);
     expect(done.audit).toContain('SHA-256');
-    expect(await (await t.api.raw(path)).text()).toContain('Als PDF speichern');
+    expect(await (await t.api.raw(path)).text()).toContain('Save as PDF / print');
     expect((await t.api.del(`/api/contracts/${k.id}`)).status).toBe(400);
     await new Promise((r) => setTimeout(r, 50));
     expect((await t.api.get(`/api/contacts/${c.id}`)).data.tags).toContain('kunde-aktiv');

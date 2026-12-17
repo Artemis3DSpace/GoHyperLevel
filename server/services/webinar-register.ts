@@ -1,3 +1,4 @@
+import { asyncFind, asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad } from '../core/http.js';
 import { sliceTimer } from '../core/perf.js';
@@ -45,28 +46,28 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export const nowOf = (app: App): Date => (app.services.webinarNow ? new Date(Number(app.services.webinarNow())) : new Date());
 const iso = (app: App) => nowOf(app).toISOString();
 
-const countFor = (app: App, webinarId: string, start: string) => Number(app.db.get<{ n: number }>(`SELECT COUNT(*) n FROM webinar_registrations WHERE webinar_id = ? AND session_start = ? AND status = 'registered'`, webinarId, start)?.n ?? 0);
+const countFor = async (app: App, webinarId: string, start: string) => Number((await app.db.get<{ n: number }>(`SELECT COUNT(*) n FROM webinar_registrations WHERE webinar_id = ? AND session_start = ? AND status = 'registered'`, webinarId, start))?.n ?? 0);
 
 /** The sessions somebody can register for right now, with how many seats are left. */
-export function bookable(app: App, w: Webinar, at = nowOf(app)) {
+export async function bookable(app: App, w: Webinar, at = nowOf(app)) {
   const max = w.schedule.max_per_session;
-  return upcomingList(app, w, at).map((s) => {
-    const taken = s.kind === 'ondemand' ? 0 : countFor(app, w.id, s.start);
+  return (await asyncMap((await upcomingList(app, w, at)), async (s) => {
+    const taken = s.kind === 'ondemand' ? 0 : (await countFor(app, w.id, s.start));
     return { ...s, taken, full: max > 0 && taken >= max };
-  });
+  }));
 }
-const upcomingList = (app: App, w: Webinar, at: Date) => upcomingSessions(w.schedule, locationTz(app, w.location_id), at);
+const upcomingList = async (app: App, w: Webinar, at: Date) => upcomingSessions(w.schedule, (await locationTz(app, w.location_id)), at);
 
 /** Registers a contact; the same contact for the same session gives back the existing registration. */
-export function registerContact(app: App, w: Webinar, input: RegisterInput): Registered {
+export async function registerContact(app: App, w: Webinar, input: RegisterInput): Promise<Registered> {
   const at = nowOf(app);
-  const tz = isValidTz(String(input.tz ?? '')) ? String(input.tz) : webinarTz(app, w);
+  const tz = isValidTz(String(input.tz ?? '')) ? String(input.tz) : (await webinarTz(app, w));
   if (w.status !== 'published') throw new HttpError(409, 'Dieses Webinar ist noch nicht veröffentlicht');
 
   // 1) the person (an error about the input comes before the search for a seat)
   let contact: Contact | undefined;
   if (input.contact_id) {
-    contact = getContact(app, w.location_id, input.contact_id);
+    contact = (await getContact(app, w.location_id, input.contact_id));
     if (!contact) throw bad('Kontakt nicht gefunden');
     if (!contact.email) throw bad('Der Kontakt hat keine E-Mail-Adresse – ohne sie kann es keine Bestätigung geben');
   } else {
@@ -84,43 +85,43 @@ export function registerContact(app: App, w: Webinar, input: RegisterInput): Reg
     kind = 'ondemand';
   } else {
     if (!start) {
-      const next = upcomingList(app, w, at).find((s) => s.kind !== 'ondemand' && !(w.schedule.max_per_session > 0 && countFor(app, w.id, s.start) >= w.schedule.max_per_session));
+      const next = (await asyncFind((await upcomingList(app, w, at)), async (s) => s.kind !== 'ondemand' && !(w.schedule.max_per_session > 0 && (await countFor(app, w.id, s.start)) >= w.schedule.max_per_session)));
       if (!next) throw new HttpError(409, 'Zurzeit ist kein Termin buchbar');
       start = next.start;
     }
-    const k = offersSession(w.schedule, locationTz(app, w.location_id), start, at);
+    const k = offersSession(w.schedule, (await locationTz(app, w.location_id)), start, at);
     if (!k) throw bad('Diesen Termin gibt es nicht (mehr) – bitte einen anderen wählen');
     kind = k;
   }
 
   // 3) the seat
-  const existing = (c: Contact) => {
+  const existing = async (c: Contact) => {
     if (kind === 'ondemand') {
       // Somebody who clicks twice, or comes back, keeps the session that is still running.
-      return app.db.get<Registration>(`SELECT * FROM webinar_registrations WHERE webinar_id = ? AND contact_id = ? AND session_kind = 'ondemand' AND status = 'registered' AND session_start > ? ORDER BY session_start DESC LIMIT 1`, w.id, c.id, new Date(at.getTime() - Math.max(w.duration_s, 600) * 1000).toISOString());
+      return (await app.db.get<Registration>(`SELECT * FROM webinar_registrations WHERE webinar_id = ? AND contact_id = ? AND session_kind = 'ondemand' AND status = 'registered' AND session_start > ? ORDER BY session_start DESC LIMIT 1`, w.id, c.id, new Date(at.getTime() - Math.max(w.duration_s, 600) * 1000).toISOString()));
     }
-    return app.db.get<Registration>('SELECT * FROM webinar_registrations WHERE webinar_id = ? AND contact_id = ? AND session_start = ?', w.id, c.id, start);
+    return (await app.db.get<Registration>('SELECT * FROM webinar_registrations WHERE webinar_id = ? AND contact_id = ? AND session_start = ?', w.id, c.id, start));
   };
   if (contact) {
-    const have = existing(contact);
-    if (have) return reuse(app, w, have, contact, tz);
+    const have = (await existing(contact));
+    if (have) return (await reuse(app, w, have, contact, tz));
   }
   const max = w.schedule.max_per_session;
-  if (kind !== 'ondemand' && max > 0 && countFor(app, w.id, start) >= max) throw new HttpError(409, 'Dieser Termin ist leider ausgebucht – bitte einen anderen wählen');
+  if (kind !== 'ondemand' && max > 0 && (await countFor(app, w.id, start)) >= max) throw new HttpError(409, 'Dieser Termin ist leider ausgebucht – bitte einen anderen wählen');
 
   if (!contact) {
-    const r = upsertContact(
+    const r = (await upsertContact(
       app,
       w.location_id,
       { email: input.email, first_name: input.first_name, last_name: input.last_name, name: input.name, phone: input.phone, ...(input.extra ?? {}) },
       // The registration page is public: it never changes a stored e-mail address or phone number (services/contacts.ts).
       { source: `Webinar: ${w.title}`.slice(0, 120), tags: w.settings.registration.tags, publicInput: input.source === 'page' },
-    );
+    ));
     contact = r.contact;
-    const have = existing(contact);
-    if (have) return reuse(app, w, have, contact, tz);
-  } else if (w.settings.registration.tags.length) addTags(app, w.location_id, contact.id, w.settings.registration.tags);
-  if (input.phone && contact && !contact.phone) app.db.run('UPDATE contacts SET phone = ? WHERE id = ? AND phone = ?', String(input.phone).slice(0, 40), contact.id, '');
+    const have = (await existing(contact));
+    if (have) return (await reuse(app, w, have, contact, tz));
+  } else if (w.settings.registration.tags.length) await addTags(app, w.location_id, contact.id, w.settings.registration.tags);
+  if (input.phone && contact && !contact.phone) await app.db.run('UPDATE contacts SET phone = ? WHERE id = ? AND phone = ?', String(input.phone).slice(0, 40), contact.id, '');
 
   const row: Record<string, unknown> = {
     id: newId(),
@@ -136,20 +137,26 @@ export function registerContact(app: App, w: Webinar, input: RegisterInput): Reg
     sms_consent: input.sms_consent ? 1 : 0,
     created_at: iso(app),
   };
-  app.db.insert('webinar_registrations', row);
-  const reg = getRegistration(app, row.id as string)!;
+  await app.db.insert('webinar_registrations', row);
+  const reg = (await getRegistration(app, row.id as string))!;
   const links = linksOf(app, w, reg.id);
-  logActivity(app, w.location_id, contact.id, 'webinar.registered', `Registered for the webinar ‘${w.title}’ (${whenText(start, tz)})`, { webinar_id: w.id, session: start });
+  await logActivity(app, w.location_id, contact.id, 'webinar.registered', `Registered for the webinar ‘${w.title}’ (${whenText(start, tz)})`, { webinar_id: w.id, session: start });
   app.events.emit(w.location_id, 'webinar.registered', eventData(app, w, reg, contact, { join_url: links.join_url, replay_url: links.replay_url }));
-  if (!input.silent) void sendConfirmation(app, w, reg).catch((e) => console.error('[webinar] confirmation:', e));
-  if (w.settings.registration.notify_team) void notifyTeam(app, w.location_id, `Neue Webinar-Anmeldung: ${w.title}`, `${contact.first_name} ${contact.last_name} <${contact.email}>\nTermin: ${whenText(start, webinarTz(app, w))}`).catch(() => undefined);
+  if (!input.silent) {
+    try {
+      await sendConfirmation(app, w, reg);
+    } catch (e) {
+      console.error('[webinar] confirmation:', e);
+    }
+  }
+  if (w.settings.registration.notify_team) void notifyTeam(app, w.location_id, `Neue Webinar-Anmeldung: ${w.title}`, `${contact.first_name} ${contact.last_name} <${contact.email}>\nTermin: ${whenText(start, (await webinarTz(app, w)))}`).catch(() => undefined);
   return { registration: reg, contact, created: true, session: { start, kind } };
 }
 
-function reuse(app: App, w: Webinar, reg: Registration, contact: Contact, tz: string): Registered {
+async function reuse(app: App, w: Webinar, reg: Registration, contact: Contact, tz: string): Promise<Registered> {
   // A cancelled seat comes back when the person registers again.
-  if (reg.status === 'cancelled') app.db.run(`UPDATE webinar_registrations SET status = 'registered', tz = ? WHERE id = ?`, tz, reg.id);
-  return { registration: getRegistration(app, reg.id)!, contact, created: false, session: { start: reg.session_start, kind: reg.session_kind as SessionKind } };
+  if (reg.status === 'cancelled') await app.db.run(`UPDATE webinar_registrations SET status = 'registered', tz = ? WHERE id = ?`, tz, reg.id);
+  return { registration: (await getRegistration(app, reg.id))!, contact, created: false, session: { start: reg.session_start, kind: reg.session_kind as SessionKind } };
 }
 
 /** The data every webinar event carries (workflows read it as {{event.…}}). */
@@ -170,18 +177,18 @@ const linksOnly = (app: App, w: Webinar, reg: Registration) => {
   return { join_url: l.join_url, replay_url: l.replay_url };
 };
 
-export function cancelRegistration(app: App, w: Webinar, reg: Registration, by: string) {
+export async function cancelRegistration(app: App, w: Webinar, reg: Registration, by: string) {
   if (reg.status === 'cancelled') return;
-  app.db.run(`UPDATE webinar_registrations SET status = 'cancelled' WHERE id = ?`, reg.id);
-  logActivity(app, w.location_id, reg.contact_id, 'webinar.cancelled', `Webinar-Anmeldung „${w.title}“ abgesagt (${by})`, { webinar_id: w.id, session: reg.session_start });
+  await app.db.run(`UPDATE webinar_registrations SET status = 'cancelled' WHERE id = ?`, reg.id);
+  await logActivity(app, w.location_id, reg.contact_id, 'webinar.cancelled', `Webinar-Anmeldung „${w.title}“ abgesagt (${by})`, { webinar_id: w.id, session: reg.session_start });
 }
 
 // --- e-mail and SMS --------------------------------------------------------------------------------
 
-function mergeData(app: App, w: Webinar, reg: Registration, contact: Contact) {
-  const tz = isValidTz(reg.tz) ? reg.tz : webinarTz(app, w);
+async function mergeData(app: App, w: Webinar, reg: Registration, contact: Contact) {
+  const tz = isValidTz(reg.tz) ? reg.tz : (await webinarTz(app, w));
   const links = linksOf(app, w, reg.id);
-  const loc = app.location(w.location_id);
+  const loc = (await app.location(w.location_id));
   return {
     contact,
     location: { name: loc?.name ?? '' },
@@ -243,9 +250,9 @@ function fold(line: string): string[] {
 
 /** Confirmation with the .ics attached (where the sender supports attachments) and linked. */
 export async function sendConfirmation(app: App, w: Webinar, reg: Registration) {
-  const contact = getContact(app, w.location_id, reg.contact_id);
+  const contact = (await getContact(app, w.location_id, reg.contact_id));
   if (!contact?.email) return;
-  const data = mergeData(app, w, reg, contact);
+  const data = (await mergeData(app, w, reg, contact));
   const s = w.settings.reminders;
   await sendToContact(app, w.location_id, {
     contactId: contact.id,
@@ -256,12 +263,12 @@ export async function sendConfirmation(app: App, w: Webinar, reg: Registration) 
     ignoreDnd: true,
     attachments: [{ filename: 'webinar.ics', content: icsOf(app, w, reg), contentType: 'text/calendar; charset=utf-8; method=PUBLISH' }],
   });
-  app.db.run(`INSERT OR REPLACE INTO webinar_reminders (registration_id, key, channel, status, error, sent_at) VALUES (?, 'confirmation', 'email', 'sent', '', ?)`, reg.id, iso(app));
+  await app.db.run(`INSERT INTO webinar_reminders (registration_id, key, channel, status, error, sent_at) VALUES (?, 'confirmation', 'email', 'sent', '', ?) ON CONFLICT (registration_id, key, channel) DO UPDATE SET status = EXCLUDED.status, error = EXCLUDED.error, sent_at = EXCLUDED.sent_at`, reg.id, iso(app));
 }
 
 /** Asked to send the confirmation again (e.g. somebody registers twice): at most once in ten minutes. */
 export async function resendConfirmation(app: App, w: Webinar, reg: Registration): Promise<boolean> {
-  const last = app.db.get<{ sent_at: string }>(`SELECT sent_at FROM webinar_reminders WHERE registration_id = ? AND key = 'confirmation' AND channel = 'email'`, reg.id);
+  const last = (await app.db.get<{ sent_at: string }>("SELECT sent_at FROM webinar_reminders WHERE registration_id = /*pghl-bind*/? AND key = 'confirmation' AND channel = 'email'", reg.id));
   if (last && nowOf(app).getTime() - Date.parse(last.sent_at) < 10 * 60_000) return false;
   await sendConfirmation(app, w, reg);
   return true;
@@ -280,19 +287,19 @@ const REMINDER_GRACE_MS = 20 * 60_000;
 export async function sendDueReminders(app: App, at = nowOf(app)): Promise<number> {
   const nowMs = at.getTime();
   // Sessions that start within the longest reminder offset (14 days) and have not ended.
-  const rows = app.db.all<Registration & { w_status: string }>(
+  const rows = (await app.db.all<Registration & { w_status: string }>(
     `SELECT r.*, w.status AS w_status FROM webinar_registrations r JOIN webinars w ON w.id = r.webinar_id
      WHERE r.status = 'registered' AND r.attended_at IS NULL AND r.session_start > ? AND r.session_start <= ? AND w.status = 'published'
      ORDER BY r.session_start LIMIT 500`,
     new Date(nowMs - 60 * 60_000).toISOString(),
     new Date(nowMs + 15 * 86_400_000).toISOString(),
-  );
+  ));
   let sent = 0;
   const pause = sliceTimer(40);
   const cache = new Map<string, Webinar | undefined>();
   for (const reg of rows) {
     await pause();
-    if (!cache.has(reg.webinar_id)) cache.set(reg.webinar_id, getWebinar(app, { id: reg.webinar_id }));
+    if (!cache.has(reg.webinar_id)) cache.set(reg.webinar_id, (await getWebinar(app, { id: reg.webinar_id })));
     const w = cache.get(reg.webinar_id);
     if (!w || w.location_id !== reg.location_id) continue;
     const startMs = Date.parse(reg.session_start);
@@ -302,22 +309,22 @@ export async function sendDueReminders(app: App, at = nowOf(app)): Promise<numbe
       if (dueMs > nowMs || nowMs - dueMs > REMINDER_GRACE_MS) continue;
       // The moment lay before the registration – except "at the start", which always applies.
       if (item.offset_min > 0 && dueMs < createdMs) continue;
-      const contact = getContact(app, w.location_id, reg.contact_id);
+      const contact = (await getContact(app, w.location_id, reg.contact_id));
       if (!contact) continue;
-      const data = mergeData(app, w, reg, contact);
+      const data = (await mergeData(app, w, reg, contact));
       for (const channel of ['email', 'sms'] as const) {
         if (!item[channel]) continue;
         if (channel === 'sms' && (!reg.sms_consent || !contact.phone)) continue;
         // The row is the claim: whoever inserts it sends; a second tick finds it taken.
-        const claimed = app.db.run(`INSERT OR IGNORE INTO webinar_reminders (registration_id, key, channel, status, error, sent_at) VALUES (?, ?, ?, 'sending', '', ?)`, reg.id, item.key, channel, iso(app)).changes > 0;
+        const claimed = (await app.db.run(`INSERT OR IGNORE INTO webinar_reminders (registration_id, key, channel, status, error, sent_at) VALUES (?, ?, ?, 'sending', '', ?)`, reg.id, item.key, channel, iso(app))).changes > 0;
         if (!claimed) continue;
         try {
           const out = await sendToContact(app, w.location_id, channel === 'email' ? { contactId: contact.id, channel, subject: render(item.subject, data), body: render(item.body, data), source: 'Webinar-Erinnerung' } : { contactId: contact.id, channel, body: render(item.sms_text, data), source: 'Webinar-Erinnerung' });
           const failed = (out as { status?: string }).status === 'failed';
-          app.db.run('UPDATE webinar_reminders SET status = ?, error = ? WHERE registration_id = ? AND key = ? AND channel = ?', failed ? 'failed' : 'sent', failed ? String((out as { error?: string }).error ?? '').slice(0, 200) : '', reg.id, item.key, channel);
+          await app.db.run('UPDATE webinar_reminders SET status = ?, error = ? WHERE registration_id = ? AND key = ? AND channel = ?', failed ? 'failed' : 'sent', failed ? String((out as { error?: string }).error ?? '').slice(0, 200) : '', reg.id, item.key, channel);
           if (!failed) sent++;
         } catch (e) {
-          app.db.run(`UPDATE webinar_reminders SET status = 'failed', error = ? WHERE registration_id = ? AND key = ? AND channel = ?`, (e as Error).message.slice(0, 200), reg.id, item.key, channel);
+          await app.db.run(`UPDATE webinar_reminders SET status = 'failed', error = ? WHERE registration_id = ? AND key = ? AND channel = ?`, (e as Error).message.slice(0, 200), reg.id, item.key, channel);
         }
       }
     }

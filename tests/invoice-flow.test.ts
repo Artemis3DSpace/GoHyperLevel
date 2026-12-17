@@ -1,3 +1,4 @@
+import { asyncMap } from '../server/core/async.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Db } from '../server/core/db.js';
 import { actionFor, StateError, docState, openCents, formatNumber, rangeCfg, cleanRange, checkCompliance, TAX_MODES } from '../server/services/invoice-model.js';
@@ -17,7 +18,7 @@ const events: { type: string; data: any }[] = [];
 const SELLER = { street: 'Musterstraße 1', postal_code: '10115', city: 'Berlin', vat_id: 'DE811569869', tax_number: '37/123/45678', contact_name: 'Erika Muster', contact_phone: '+49 30 1234567', contact_email: 'rechnung@muster.example', iban: 'DE02120300000000202051', bic: 'BYLADEM1001', bank: 'DKB' };
 const item = (price = 10000, over: Record<string, unknown> = {}) => ({ name: 'Beratung', qty: 1, price_cents: price, tax_rate: 19, ...over });
 const draft = async (items: any[] = [item()], extra: Record<string, unknown> = {}) => (await t.api.post('/api/invoices', { contact_id: contactId, items, ...extra })).data;
-const finalise = async (id: string, body: Record<string, unknown> = {}) => t.api.post(`/api/invoices/${id}/finalise`, body);
+const finalise = async (id: string, body: Record<string, unknown> = {}) => (await t.api.post(`/api/invoices/${id}/finalise`, body));
 const issued = async (items: any[] = [item()], extra: Record<string, unknown> = {}) => {
   const d = await draft(items, extra);
   const r = await finalise(d.id);
@@ -25,7 +26,7 @@ const issued = async (items: any[] = [item()], extra: Record<string, unknown> = 
   return r.data;
 };
 const get = async (id: string) => (await t.api.get(`/api/invoices/${id}`)).data;
-const sql = <T = any>(q: string, ...p: any[]) => t.app.db.get<T>(q, ...p);
+const sql = async <T = any>(q: string, ...p: any[]) => (await t.app.db.get<T>(q, ...p));
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -36,7 +37,7 @@ beforeAll(async () => {
   expect(r.status, JSON.stringify(r.data)).toBe(200);
   for (const type of ['invoice.paid', 'invoice.finalised', 'invoice.cancelled', 'invoice.partially_paid']) t.app.events.on(type, (e) => void events.push({ type, data: e.data }));
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 describe('the state machine (pure)', () => {
   const inv = (over: Record<string, unknown> = {}) => ({ kind: 'invoice', status: 'draft', finalised_at: null, total_cents: 11900, paid_cents: 0, ...over });
@@ -79,8 +80,8 @@ describe('the state machine (pure)', () => {
     const c = cleanRange({ prefix: 'RE-', with_year: true, year_reset: true, digits: 4, start: 1 }, rangeCfg({}, 'invoice'));
     expect(formatNumber(c, 7, '2026')).toBe('RE-2026-0007');
     expect(() => cleanRange({ year_reset: true }, rangeCfg({}, 'invoice'))).toThrow(/Jahreszahl/);
-    expect(() => cleanRange({ prefix: 'a b' }, rangeCfg({}, 'invoice'))).toThrow(/Präfix/);
-    expect(() => cleanRange({ digits: 99 }, rangeCfg({}, 'invoice'))).toThrow(/Stellen/);
+    expect(() => cleanRange({ prefix: 'a b' }, rangeCfg({}, 'invoice'))).toThrow(/Prefix/);
+    expect(() => cleanRange({ digits: 99 }, rangeCfg({}, 'invoice'))).toThrow(/Digits/);
     expect(rangeCfg({}, 'storno').prefix).toBe('ST-');
     expect(rangeCfg({ next_estimate: 77 }, 'estimate')).toMatchObject({ prefix: 'AN-', start: 77 });
   });
@@ -96,7 +97,7 @@ describe('the state machine (pure)', () => {
     expect(checkCompliance({ ...base, buyer: { name: '', address: '', postal_code: '', city: '' } }).warnings.join(' ')).toMatch(/Recipient/);
     // a small invoice needs no recipient address (§ 33 UStDV)
     expect(checkCompliance({ ...base, total_cents: 20000, buyer: { name: '', address: '', postal_code: '', city: '' } }).warnings).toEqual([]);
-    expect(checkCompliance({ ...base, tax_mode: 'tax_free', tax_note: TAX_MODES.tax_free.note, items: [{ name: 'A', qty: 1, price_cents: 1000, tax_rate: 0 }] }).errors.join(' ')).toMatch(/placeholder/i);
+    expect(checkCompliance({ ...base, tax_mode: 'tax_free', tax_note: 'VAT-exempt supply …', items: [{ name: 'A', qty: 1, price_cents: 1000, tax_rate: 0 }] }).errors.join(' ')).toMatch(/placeholder/i);
     expect(checkCompliance({ ...base, supply_from: '2026-02-01', supply_to: '2026-01-01' }).errors.join(' ')).toMatch(/Supply period/i);
   });
 });
@@ -131,30 +132,26 @@ describe('finalising: number, freeze, snapshot', () => {
     expect(refused.status).toBe(400);
     expect(refused.data.error).toMatch(/VAT ID/i);
     // finalise the rest in parallel
-    const rs = await Promise.all([ds[0], ds[2], ds[3]].map((d) => finalise(d.id)));
+    const rs = await Promise.all((await asyncMap([ds[0], ds[2], ds[3]], async (d) => (await finalise(d.id)))));
     const nums = rs.map((r) => Number(String(r.data.number).replace('RE-', ''))).sort();
     expect(nums).toEqual([1002, 1003, 1004]);
     // …and a document made out of the failed attempt after fixing it gets the next number, not a later one
     await t.api.patch(`/api/invoices/${bad.id}`, { buyer_vat_id: 'FR12345678901' });
     expect((await finalise(bad.id)).data.number).toBe('RE-1005');
-    const all = t.app.db.all<{ number: string }>(`SELECT number FROM invoices WHERE location_id = ? AND kind = 'invoice' AND finalised_at IS NOT NULL`, loc).map((r) => Number(r.number.replace('RE-', ''))).sort();
+    const all = (await t.app.db.all<{ number: string }>(`SELECT number FROM invoices WHERE location_id = ? AND kind = 'invoice' AND finalised_at IS NOT NULL`, loc)).map((r) => Number(r.number.replace('RE-', ''))).sort();
     expect(all).toEqual(Array.from({ length: all.length }, (_, i) => 1001 + i));
   });
 
-  it('the counter is one atomic statement – two connections never get the same number', () => {
-    const other = new Db(t.app.config.dbFile);
+  it('the counter is one atomic statement – two connections never get the same number', async () => {
+    const other = await Db.connect({ connectionString: t.app.config.databaseUrl, schema: t.app.config.postgresSchema, maxConnections: 1, skipMigrations: true });
     try {
-      const q = `INSERT INTO invoice_counters (location_id, range, period, last) VALUES (?, ?, ?, ?) ON CONFLICT(location_id, range, period) DO UPDATE SET last = last + 1 RETURNING last`;
-      const seen = new Set<number>();
-      for (let i = 0; i < 60; i++) {
-        const db = i % 2 ? other : t.app.db;
-        seen.add(db.get<{ last: number }>(q, loc, 'storno-test', '', 1)!.last);
-      }
-      expect(seen.size).toBe(60);
+      const q = `INSERT INTO invoice_counters (location_id, range, period, last) VALUES (?, ?, ?, ?) ON CONFLICT(location_id, range, period) DO UPDATE SET last = invoice_counters.last + 1 RETURNING invoice_counters.last`;
+      const seen = await Promise.all(Array.from({ length: 60 }, async (_, i) => ((await (i % 2 ? other : t.app.db).get<{ last: number }>(q, loc, 'storno-test', '', 1))!.last)));
+      expect(new Set(seen).size).toBe(60);
       expect(Math.min(...seen)).toBe(1);
       expect(Math.max(...seen)).toBe(60);
     } finally {
-      other.close();
+      await other.close();
     }
   });
 
@@ -185,21 +182,21 @@ describe('finalising: number, freeze, snapshot', () => {
 
   it('the database enforces it, even for code that bypasses the routes', async () => {
     const inv = await issued([item(7000)]);
-    const raw = (q: string, ...p: any[]) => () => t.app.db.run(q, ...p);
-    expect(raw('UPDATE invoices SET items = ? WHERE id = ?', '[]', inv.id)).toThrow(/Festgeschrieben/);
-    expect(raw('UPDATE invoices SET total_cents = 1 WHERE id = ?', inv.id)).toThrow(/Festgeschrieben/);
-    expect(raw('UPDATE invoices SET number = ? WHERE id = ?', 'RE-9999', inv.id)).toThrow(/Festgeschrieben/);
-    expect(raw('UPDATE invoices SET doc_hash = ? WHERE id = ?', 'x', inv.id)).toThrow(/Prüfsumme/);
-    expect(raw(`UPDATE invoices SET status = 'draft' WHERE id = ?`, inv.id)).toThrow(/Entwurf/);
-    expect(raw('DELETE FROM invoices WHERE id = ?', inv.id)).toThrow(/gelöscht/);
-    expect(raw('UPDATE invoice_audit SET detail = ? WHERE invoice_id = ?', 'x', inv.id)).toThrow(/unveränderlich/);
-    expect(raw('DELETE FROM invoice_audit WHERE invoice_id = ?', inv.id)).toThrow(/unveränderlich/);
+    const deny = async (re: RegExp, q: string, ...p: any[]) => expect(t.app.db.run(q, ...p)).rejects.toThrow(re);
+    await deny(/Festgeschrieben/, 'UPDATE invoices SET items = ? WHERE id = ?', '[]', inv.id);
+    await deny(/Festgeschrieben/, 'UPDATE invoices SET total_cents = 1 WHERE id = ?', inv.id);
+    await deny(/Festgeschrieben/, 'UPDATE invoices SET number = ? WHERE id = ?', 'RE-9999', inv.id);
+    await deny(/Prüfsumme/, 'UPDATE invoices SET doc_hash = ? WHERE id = ?', 'x', inv.id);
+    await deny(/Entwurf/, `UPDATE invoices SET status = 'draft' WHERE id = ?`, inv.id);
+    await deny(/gelöscht/, 'DELETE FROM invoices WHERE id = ?', inv.id);
+    await deny(/unveränderlich/, 'UPDATE invoice_audit SET detail = ? WHERE invoice_id = ?', 'x', inv.id);
+    await deny(/unveränderlich/, 'DELETE FROM invoice_audit WHERE invoice_id = ?', inv.id);
     // what stays open is open
-    expect(raw('UPDATE invoices SET notes = ?, due_at = ? WHERE id = ?', 'ok', '2030-01-01T00:00:00Z', inv.id)).not.toThrow();
+    await expect(t.app.db.run('UPDATE invoices SET notes = ?, due_at = ? WHERE id = ?', 'ok', '2030-01-01T00:00:00Z', inv.id)).resolves.toBeTruthy();
     // an erased contact only loses the link
-    t.app.db.run('UPDATE invoices SET contact_id = NULL WHERE id = ?', inv.id);
+    await t.app.db.run('UPDATE invoices SET contact_id = NULL WHERE id = ?', inv.id);
     expect((await get(inv.id)).locked).toBe(true);
-    expect(raw('UPDATE invoices SET contact_id = ? WHERE id = ?', contactId, inv.id)).toThrow(/Kunde/); // a link is never added afterwards
+    await deny(/Kunde/, 'UPDATE invoices SET contact_id = ? WHERE id = ?', contactId, inv.id); // a link is never added afterwards
   });
 
   it('verifies the SHA-256 and notices tampering', async () => {
@@ -208,23 +205,23 @@ describe('finalising: number, freeze, snapshot', () => {
     expect(ok).toMatchObject({ ok: true, final: true, hash: inv.doc_hash });
     expect(ok.checks.every((c: any) => c.ok)).toBe(true);
     // someone with database access drops the trigger and edits an amount
-    t.app.db.raw.exec('DROP TRIGGER invoices_frozen');
-    t.app.db.run('UPDATE invoices SET total_cents = total_cents + 1, subtotal_cents = subtotal_cents + 1 WHERE id = ?', inv.id);
+    await t.app.db.run('DROP TRIGGER invoices_frozen ON invoices');
+    await t.app.db.run('UPDATE invoices SET total_cents = total_cents + 1, subtotal_cents = subtotal_cents + 1 WHERE id = ?', inv.id);
     const bad = (await t.api.get(`/api/invoices/${inv.id}/verify`)).data;
     expect(bad.ok).toBe(false);
     expect(bad.checks.find((c: any) => c.name === 'Beträge').ok).toBe(false);
-    t.app.db.run('UPDATE invoices SET total_cents = total_cents - 1, subtotal_cents = subtotal_cents - 1 WHERE id = ?', inv.id);
+    await t.app.db.run('UPDATE invoices SET total_cents = total_cents - 1, subtotal_cents = subtotal_cents - 1 WHERE id = ?', inv.id);
     expect((await t.api.get(`/api/invoices/${inv.id}/verify`)).data.ok).toBe(true);
     // put the trigger back for the other tests
     const frozen = (await import('../server/services/invoice-model.js')).FROZEN_COLUMNS.filter((c) => c !== 'snapshot' && c !== 'doc_hash');
-    t.app.db.raw.exec(`CREATE TRIGGER invoices_frozen BEFORE UPDATE OF ${frozen.join(', ')} ON invoices WHEN OLD.finalised_at IS NOT NULL AND (${frozen.map((c) => `NEW.${c} IS NOT OLD.${c}`).join(' OR ')}) BEGIN SELECT RAISE(ABORT, 'Festgeschriebene Rechnung: der Inhalt kann nicht mehr geändert werden'); END;`);
+    await t.app.db.run(`CREATE TRIGGER invoices_frozen BEFORE UPDATE OF ${frozen.join(', ')} ON invoices FOR EACH ROW EXECUTE FUNCTION guard_invoices_frozen()`);
   });
 
   it('keeps the invoice date of a draft chosen on purpose, and moves an automatic one to the day of finalising', async () => {
     const chosen = await draft([item()], { issued_at: '2025-03-04T10:00:00Z' });
     expect((await finalise(chosen.id)).data.issued_at).toBe('2025-03-04T10:00:00.000Z');
     const auto = await draft();
-    t.app.db.run(`UPDATE invoices SET issued_at = '2020-01-01T00:00:00.000Z' WHERE id = ?`, auto.id);
+    await t.app.db.run(`UPDATE invoices SET issued_at = '2020-01-01T00:00:00.000Z' WHERE id = ?`, auto.id);
     const r = await finalise(auto.id);
     expect(r.data.issued_at.slice(0, 10)).toBe(new Date().toISOString().slice(0, 10));
   });
@@ -310,33 +307,33 @@ describe('Storno and credit notes', () => {
     const a = await issued([item(100000)], { issued_at: '2025-05-02T09:00:00Z' }); // 1.190,00
     const b = await issued([item(50000)], { issued_at: '2025-05-03T09:00:00Z' }); // 595,00
     await t.api.post('/api/accounting/autopost/run', {});
-    const issue = (id: string) => sql(`SELECT * FROM acc_entries WHERE location_id = ? AND source_key = ?`, loc, `invoice:${id}:issue`);
-    expect(issue(a.id)).toBeTruthy();
-    const lines = (entryId: string) => t.app.db.all<any>('SELECT account, side, cents FROM acc_lines WHERE entry_id = ? ORDER BY line_no', entryId).map((l) => [l.account, l.side, l.cents]);
+    const issue = async (id: string) => (await sql(`SELECT * FROM acc_entries WHERE location_id = ? AND source_key = ?`, loc, `invoice:${id}:issue`));
+    expect((await issue(a.id))).toBeTruthy();
+    const lines = async (entryId: string) => (await t.app.db.all<any>('SELECT account, side, cents FROM acc_lines WHERE entry_id = ? ORDER BY line_no', entryId)).map((l) => [l.account, l.side, l.cents]);
     // Storno of A: the issue entry is reversed (with the number of the Stornorechnung in the text)
     const s = (await t.api.post(`/api/invoices/${a.id}/storno`, { reason: 'Irrtum' })).data.storno;
     await t.api.post('/api/accounting/autopost/run', {});
-    const orig = issue(a.id);
+    const orig = (await issue(a.id));
     expect(orig.reversed_by).toBeTruthy();
-    const rev = sql<any>('SELECT * FROM acc_entries WHERE id = ?', orig.reversed_by);
+    const rev = (await sql<any>('SELECT * FROM acc_entries WHERE id = ?', orig.reversed_by));
     expect(rev.text).toContain(`Stornorechnung ${s.number}`);
     expect(rev.doc_ref).toBe(a.number);
-    expect(lines(rev.id)).toEqual([['8400', 'S', 100000], ['1776', 'S', 19000], ['1400', 'H', 119000]]);
+    expect((await lines(rev.id))).toEqual([['8400', 'S', 100000], ['1776', 'S', 19000], ['1400', 'H', 119000]]);
     // the Storno document itself is not booked a second time
-    expect(sql(`SELECT 1 AS x FROM acc_entries WHERE source_key = ?`, `invoice:${s.id}:issue`)).toBeUndefined();
+    expect((await sql(`SELECT 1 AS x FROM acc_entries WHERE source_key = ?`, `invoice:${s.id}:issue`))).toBeUndefined();
     // a credit note of B (100,00 net + 19 % = 119,00): the receivable of B shrinks, revenue and VAT are reduced
     const cn = (await t.api.post(`/api/invoices/${b.id}/credit-note`, { items: [item(10000)] })).data;
     const gs = (await finalise(cn.id)).data;
     await t.api.post('/api/accounting/autopost/run', {});
-    const ce = issue(gs.id);
+    const ce = (await issue(gs.id));
     expect(ce).toBeTruthy();
     expect(ce.doc_ref).toBe(b.number);
     expect(ce.text).toContain(`Gutschrift ${gs.number} zu Rechnung ${b.number}`);
-    expect(lines(ce.id)).toEqual([['8400', 'S', 10000], ['1776', 'S', 1900], ['1400', 'H', 11900]]);
-    const open = openItems(t.app, loc, 'receivable', '2099-12-31').items;
+    expect((await lines(ce.id))).toEqual([['8400', 'S', 10000], ['1776', 'S', 1900], ['1400', 'H', 11900]]);
+    const open = (await openItems(t.app, loc, 'receivable', '2099-12-31')).items;
     expect(open.find((i) => i.doc_ref === a.number)).toBeUndefined();
     expect(open.find((i) => i.doc_ref === b.number)!.open_cents).toBe(59500 - 11900);
-    expect(verifyChain(t.app, loc).ok).toBe(true);
+    expect((await verifyChain(t.app, loc)).ok).toBe(true);
   });
 });
 
@@ -379,8 +376,8 @@ describe('payments', () => {
     const rows = (await get(inv.id)).payments;
     expect(rows.map((r: any) => [r.kind, r.amount_cents])).toEqual([['payment', 40000], ['payment', 79000]]);
     // payments are immutable rows
-    expect(() => t.app.db.run('UPDATE invoice_payments SET amount_cents = 1 WHERE invoice_id = ?', inv.id)).toThrow(/unveränderlich/);
-    expect(() => t.app.db.run('DELETE FROM invoice_payments WHERE invoice_id = ?', inv.id)).toThrow(/unveränderlich/);
+    await expect((async () => await t.app.db.run('UPDATE invoice_payments SET amount_cents = 1 WHERE invoice_id = ?', inv.id))()).rejects.toThrow(/unveränderlich/);
+    await expect((async () => await t.app.db.run('DELETE FROM invoice_payments WHERE invoice_id = ?', inv.id))()).rejects.toThrow(/unveränderlich/);
   });
 
   it('takes a payment back with a reversal row: the invoice is open again', async () => {
@@ -406,8 +403,8 @@ describe('payments', () => {
     expect(p.data).toMatchObject({ status: 'paid', locked: true });
     expect(p.data.number).toMatch(/^RE-/);
     // an invoice another module flipped to "sent" with raw SQL is numbered and frozen on first contact
-    const raw = createInvoice(t.app, loc, { contact_id: contactId, items: [item(2000)] });
-    t.app.db.run(`UPDATE invoices SET status = 'sent' WHERE id = ?`, raw.id);
+    const raw = (await createInvoice(t.app, loc, { contact_id: contactId, items: [item(2000)] }));
+    await t.app.db.run(`UPDATE invoices SET status = 'sent' WHERE id = ?`, raw.id);
     const seen = await get(raw.id);
     expect(seen).toMatchObject({ locked: true, status: 'sent' });
     expect(seen.number).toMatch(/^RE-\d+$/);
@@ -477,8 +474,8 @@ describe('tax treatment and fields', () => {
     const r = await finalise(d.id);
     expect(r.status).toBe(200);
     const page = await (await t.api.raw(`/i/${d.public_token}`)).text();
-    expect(page).toContain('§ 19 UStG');
-    expect(page).not.toContain('>USt.<');
+    expect(page).toContain('small-business VAT exemption');
+    expect(page).not.toContain('>VAT<');
     await t.api.put('/api/invoice-settings', { small_business: false });
   });
 
@@ -516,7 +513,7 @@ describe('tax treatment and fields', () => {
     const good = await mk();
     const fin = await finalise(good.id);
     expect(fin.status, JSON.stringify(fin.data)).toBe(200);
-    expect(sql<any>('SELECT snapshot FROM invoices WHERE id = ?', good.id).snapshot).toContain('FRANZÖSISCHE FIRMA SAS'); // the result is part of the frozen document
+    expect((await sql<any>('SELECT snapshot FROM invoices WHERE id = ?', good.id)).snapshot).toContain('FRANZÖSISCHE FIRMA SAS'); // the result is part of the frozen document
     answer = { isValid: false };
     const refused = await finalise((await mk()).id);
     expect(refused.status).toBe(409);
@@ -579,13 +576,13 @@ describe('number range settings', () => {
 });
 
 describe('finalising through the function (other modules)', () => {
-  it('createInvoice + finaliseInvoice give a numbered, frozen invoice with the same rules', () => {
-    const d = createInvoice(t.app, loc, { contact_id: contactId, items: [item(1000)] });
+  it('createInvoice + finaliseInvoice give a numbered, frozen invoice with the same rules', async () => {
+    const d = (await createInvoice(t.app, loc, { contact_id: contactId, items: [item(1000)] }));
     expect(d.number).toBe('');
-    const { invoice } = finaliseInvoice(t.app, loc, d.id);
+    const { invoice } = (await finaliseInvoice(t.app, loc, d.id));
     expect(invoice.number).toMatch(/^RE-\d+$/);
     expect(invoice.finalised_at).toBeTruthy();
-    expect(() => finaliseInvoice(t.app, loc, d.id)).toThrow(/schon festgeschrieben/);
+    await expect((async () => await finaliseInvoice(t.app, loc, d.id))()).rejects.toThrow(/schon festgeschrieben/);
   });
 });
 
@@ -597,11 +594,11 @@ describe('undo and the journal', () => {
     expect(undoId, 'a draft edit is journaled').toBeTruthy();
     const fin = await finalise(d.id);
     expect(fin.status).toBe(200);
-    const before = sql<any>('SELECT title, total_cents, doc_hash, number FROM invoices WHERE id = ?', d.id);
+    const before = (await sql<any>('SELECT title, total_cents, doc_hash, number FROM invoices WHERE id = ?', d.id));
     const u = await t.api.post(`/api/undo/${undoId}`, { force: true });
     expect(u.status).toBeGreaterThanOrEqual(400);
     // nothing of the frozen invoice changed – no matter how the journal answered
-    expect(sql<any>('SELECT title, total_cents, doc_hash, number FROM invoices WHERE id = ?', d.id)).toEqual(before);
+    expect((await sql<any>('SELECT title, total_cents, doc_hash, number FROM invoices WHERE id = ?', d.id))).toEqual(before);
     expect(before.title).toBe('Nachher');
   });
 });

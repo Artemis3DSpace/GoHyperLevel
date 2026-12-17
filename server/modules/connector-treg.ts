@@ -50,8 +50,8 @@ async function test(app: App, cfg: ConnectorConfig): Promise<string> {
   return `Connected with ${label}${n !== undefined ? ` · ${n} platform entries (catalogue)` : ''} · ${cfg.token ? 'identity verified' : 'public catalogue only; credentials not verified'}`;
 }
 
-function cfgOrThrow(app: App, locationId: string): ConnectorConfig {
-  const cfg: ConnectorConfig | null = app.services.connectorConfig?.(locationId, 'treg') ?? null;
+async function cfgOrThrow(app: App, locationId: string): Promise<ConnectorConfig> {
+  const cfg: ConnectorConfig | null = (await app.services.connectorConfig?.(locationId, 'treg')) ?? null;
   if (!cfg?.base_url) {
     throw new HttpError(400, 'Treg is not configured (Apps → Direct connections → Treg).');
   }
@@ -133,7 +133,7 @@ export const connectorTregModule: Module = {
 
     // Location-scoped read APIs for the Intelligence UI (credentials never returned).
     app.router.get('/api/treg/health', 'location', async (ctx) => {
-      const cfg = cfgOrThrow(app, ctx.locationId);
+      const cfg = await cfgOrThrow(app, ctx.locationId);
       try {
         const detail = await test(app, cfg);
         return { status: 'connected', detail, base_url: tregBase(cfg) };
@@ -147,12 +147,12 @@ export const connectorTregModule: Module = {
     });
 
     app.router.get('/api/treg/catalog/platforms', 'location', async (ctx) => {
-      const cfg = cfgOrThrow(app, ctx.locationId);
+      const cfg = await cfgOrThrow(app, ctx.locationId);
       return tregGet(app, cfg, '/catalog/platforms');
     });
 
     app.router.get('/api/treg/catalog/search', 'location', async (ctx) => {
-      const cfg = cfgOrThrow(app, ctx.locationId);
+      const cfg = await cfgOrThrow(app, ctx.locationId);
       const q = String(ctx.query.get('q') || 'enrich').slice(0, 200);
       return tregGet(app, cfg, `/catalog/search?q=${encodeURIComponent(q)}`);
     });

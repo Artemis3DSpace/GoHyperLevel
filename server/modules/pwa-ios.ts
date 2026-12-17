@@ -23,11 +23,11 @@ export const pwaIosModule: Module = {
     const { db, router } = app;
 
     /** The sub-account whose own domain this request came in on (the same rule as the manifest). */
-    const locationByHost = (ctx: Ctx) => {
+    const locationByHost = async (ctx: Ctx) => {
       const host = String(ctx.req.headers.host ?? '').split(':')[0].toLowerCase();
-      return host ? (db.get(`SELECT id FROM locations WHERE json_extract(settings, '$.branding.app_domain') = ?`, host)?.id as string | undefined) : undefined;
+      return host ? ((await db.get(`SELECT id FROM locations WHERE json_extract(settings, '$.branding.app_domain') = ?`, host))?.id as string | undefined) : undefined;
     };
-    const brandOf = (ctx: Ctx): PwaBrand => pwaBrand(effectiveBranding(app, locationByHost(ctx)));
+    const brandOf = async (ctx: Ctx): Promise<PwaBrand> => pwaBrand((await effectiveBranding(app, (await locationByHost(ctx)))));
 
     // --- pictures -------------------------------------------------------------------------------------------------------
     let stock: { at: number; bmp: Bitmap | null } | undefined;
@@ -48,8 +48,8 @@ export const pwaIosModule: Module = {
     };
 
     const logos = new Map<string, { at: number; bmp: Bitmap | null }>();
-    const uploadFile = (name: string) => {
-      const row = db.get('SELECT file FROM uploads WHERE file = ?', name);
+    const uploadFile = async (name: string) => {
+      const row = (await db.get('SELECT file FROM uploads WHERE file = ?', name));
       const path = row && join(app.config.dataDir, 'uploads', String(row.file));
       return path && existsSync(path) ? readFileSync(path) : null;
     };
@@ -75,12 +75,12 @@ export const pwaIosModule: Module = {
     const readLogo = async (address: string): Promise<Buffer | null> => {
       let u: URL;
       try {
-        u = new URL(address, app.baseUrl());
+        u = new URL(address, (await app.baseUrl()));
       } catch {
         return null;
       }
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-      const own = u.origin === new URL(app.baseUrl()).origin;
+      const own = u.origin === new URL((await app.baseUrl())).origin;
       const m = /^\/uploads\/([\w.-]+)$/.exec(u.pathname);
       if (m && (own || !/^https?:/i.test(address))) return uploadFile(m[1]);
       return download(u);
@@ -119,14 +119,14 @@ export const pwaIosModule: Module = {
     router.get('/pwa/icon/:file', 'public', async (ctx) => {
       const kind = String(ctx.params.file).replace(/\.png$/, '');
       if (!isIconKind(kind)) throw notFound();
-      const b = brandOf(ctx);
+      const b = (await brandOf(ctx));
       const src = await sourcesOf(b);
       return png(await memo(`icon|${kind}|${stamp(b, src)}`, () => iconPng(b, kind, src)), 3600);
     });
     router.get('/pwa/splash/:file', 'public', async (ctx) => {
       const spec = parseSplashFile(String(ctx.params.file));
       if (!spec) throw notFound();
-      const b = brandOf(ctx);
+      const b = (await brandOf(ctx));
       const src = await sourcesOf(b);
       return png(await memo(`splash|${ctx.params.file}|${stamp(b, src)}`, () => splashPng(b, spec.px, spec.py, spec.scheme, src)), 3600);
     });
@@ -141,16 +141,16 @@ export const pwaIosModule: Module = {
      * Unread messages in every sub-account this person may see (and only if they may use the inbox): `total` is for the app icon,
      * `here` for the sub-account the app shows (the bottom bar's number), `unread` the same as `total` before the cap.
      */
-    const countFor = (u: Who, want = '') => {
+    const countFor = async (u: Who, want = '') => {
       if (u.role !== 'admin' && u.permissions && !u.permissions.includes('conversations')) return { unread: 0, total: 0, here: 0 };
-      const locs = u.role === 'admin' ? db.all('SELECT id FROM locations').map((l) => String(l.id)) : u.locations;
+      const locs = u.role === 'admin' ? (await db.all('SELECT id FROM locations')).map((l) => String(l.id)) : u.locations;
       if (!locs.length) return { unread: 0, total: 0, here: 0 };
-      const sum = (ids: string[]) => Math.max(0, Math.round(Number(db.get(`SELECT COALESCE(SUM(unread), 0) n FROM conversations WHERE unread > 0 AND location_id IN (${ids.map(() => '?').join(',')})`, ...ids)?.n) || 0));
-      const unread = sum(locs);
-      return { unread, total: Math.min(999, unread), here: locs.includes(want) && locs.length > 1 ? sum([want]) : unread };
+      const sum = async (ids: string[]) => Math.max(0, Math.round(Number((await db.get(`SELECT COALESCE(SUM(unread), 0) n FROM conversations WHERE unread > 0 AND location_id IN (${ids.map(() => '?').join(',')})`, ...ids))?.n) || 0));
+      const unread = (await sum(locs));
+      return { unread, total: Math.min(999, unread), here: locs.includes(want) && locs.length > 1 ? await sum([want]) : unread };
     };
-    const whoIs = (userId: string): Who | null => {
-      const r = db.get('SELECT role, locations, permissions FROM users WHERE id = ?', userId);
+    const whoIs = async (userId: string): Promise<Who | null> => {
+      const r = (await db.get('SELECT role, locations, permissions FROM users WHERE id = ?', userId));
       if (!r) return null;
       const list = (v: unknown) => {
         try {
@@ -162,9 +162,9 @@ export const pwaIosModule: Module = {
       return { role: String(r.role), locations: (list(r.locations) as string[] | null) ?? [], permissions: list(r.permissions) as string[] | null };
     };
     /** Push messages carry the number, so the icon is right while the app is closed (modules/push.ts asks for it per user). */
-    app.services.pushBadge = (userId: string): number => {
-      const u = whoIs(userId);
-      return u ? countFor(u).total : 0;
+    app.services.pushBadge = async (userId: string): Promise<number> => {
+      const u = (await whoIs(userId));
+      return u ? (await countFor(u)).total : 0;
     };
     router.get('/api/app-badge', 'user', (ctx) => {
       const u = ctx.user!;

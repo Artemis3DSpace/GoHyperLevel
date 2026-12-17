@@ -19,9 +19,9 @@ const profileOf = (v: string | null): FxProfile => {
 };
 
 /** Writes the file into the invoice archive (identical bytes once) and notes it in the invoice trail. */
-function archive(app: App, inv: Inv, out: ZugferdOut, actor: Actor) {
-  const doc = archiveFile(app, inv, 'zugferd', { name: out.filename, mime: 'application/pdf', data: out.pdf }, actor);
-  if (!doc.duplicate) invAudit(app, inv.location_id, inv.id, 'zugferd.generated', `ZUGFeRD 2.3 / Factur-X ${FX_PROFILES[out.profile].conformance} · SHA-256 ${doc.sha256.slice(0, 16)}… · Aufbewahrung bis ${doc.retention_until}`, actor);
+async function archive(app: App, inv: Inv, out: ZugferdOut, actor: Actor) {
+  const doc = (await archiveFile(app, inv, 'zugferd', { name: out.filename, mime: 'application/pdf', data: out.pdf }, actor));
+  if (!doc.duplicate) await invAudit(app, inv.location_id, inv.id, 'zugferd.generated', `ZUGFeRD 2.3 / Factur-X ${FX_PROFILES[out.profile].conformance} · SHA-256 ${doc.sha256.slice(0, 16)}… · Aufbewahrung bis ${doc.retention_until}`, actor);
   return doc;
 }
 
@@ -48,11 +48,11 @@ const TOOL: Tool = {
 export const invoiceZugferdModule: Module = {
   name: 'invoice-zugferd',
   register(app) {
-    app.router.get('/api/invoices/:id/zugferd', 'location', (ctx) => {
-      const inv = mustInvoice(app, ctx.locationId, ctx.params.id);
+    app.router.get('/api/invoices/:id/zugferd', 'location', async (ctx) => {
+      const inv = (await mustInvoice(app, ctx.locationId, ctx.params.id));
       const profile = profileOf(ctx.query.get('profile'));
-      const out = zugferdOf(app, inv, profile);
-      const doc = archive(app, inv, out, actorOf(ctx));
+      const out = (await zugferdOf(app, inv, profile));
+      const doc = (await archive(app, inv, out, actorOf(ctx)));
       if (ctx.query.get('format') === 'json') {
         return {
           filename: out.filename,
@@ -79,16 +79,16 @@ export const invoiceZugferdModule: Module = {
 
     // The invoice mail: the hybrid PDF instead of the plain one when the setting (or the send request) asks for it.
     // A configured default falls back to the plain PDF when the e-invoice cannot be made; an explicit request refuses.
-    app.services.invoiceMailPdf = (inv: Inv, o: { actor: Actor; wanted?: boolean }): { pdf: Buffer; filename: string } | null => {
-      const cfg = app.location(inv.location_id)?.settings.invoices ?? {};
+    app.services.invoiceMailPdf = async (inv: Inv, o: { actor: Actor; wanted?: boolean }): Promise<{ pdf: Buffer; filename: string } | null> => {
+      const cfg = (await app.location(inv.location_id))?.settings.invoices ?? {};
       if (!(o.wanted ?? !!cfg.attach_zugferd) || inv.kind === 'estimate' || !inv.finalised_at) return null;
       try {
-        const out = zugferdOf(app, inv, 'en16931');
-        archive(app, inv, out, o.actor);
+        const out = (await zugferdOf(app, inv, 'en16931'));
+        await archive(app, inv, out, o.actor);
         return { pdf: out.pdf, filename: out.filename };
       } catch (e) {
         if (o.wanted) throw e;
-        invAudit(app, inv.location_id, inv.id, 'zugferd.attach_skipped', (e as Error).message.slice(0, 300), o.actor);
+        await invAudit(app, inv.location_id, inv.id, 'zugferd.attach_skipped', (e as Error).message.slice(0, 300), o.actor);
         return null;
       }
     };

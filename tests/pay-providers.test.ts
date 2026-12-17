@@ -122,9 +122,9 @@ async function invoice(total = 11900) {
   const inv = (await t.api.post('/api/invoices', { title: 'Beratung', items: [{ name: 'Beratung', qty: 1, price_cents: Math.round(total / 1.19), tax_rate: 19 }] })).data;
   const fin = await t.api.post(`/api/invoices/${inv.id}/finalise`, {});
   expect(fin.status, JSON.stringify(fin.data)).toBe(200);
-  return t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', inv.id)!;
+  return (await t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', inv.id))!;
 }
-const sessionOf = (id: string) => t.app.db.get<any>('SELECT * FROM pay_sessions WHERE id = ?', id)!;
+const sessionOf = async (id: string) => (await t.app.db.get<any>('SELECT * FROM pay_sessions WHERE id = ?', id))!;
 const loc303 = (r: { status: number; headers: Headers }) => {
   expect(r.status).toBe(303);
   return r.headers.get('location')!;
@@ -174,7 +174,7 @@ describe('settings', () => {
     expect(pp.methods).toEqual(['PayPal', 'Später bezahlen']);
     expect(JSON.stringify(ok.data)).not.toContain(PP.client_secret);
     expect(JSON.stringify(ok.data)).not.toContain(PP.client_id);
-    const row = t.app.db.get<any>('SELECT secrets FROM pay_accounts WHERE location_id = ? AND provider = ?', loc, 'paypal')!;
+    const row = (await t.app.db.get<any>('SELECT secrets FROM pay_accounts WHERE location_id = ? AND provider = ?', loc, 'paypal'))!;
     expect(row.secrets).toMatch(/^v\d:/);
     expect(row.secrets).not.toContain(PP.client_secret);
     // saving again without the secrets keeps them
@@ -187,7 +187,7 @@ describe('settings', () => {
     expect((await t.api.put('/api/pay/providers/mollie', { api_key: 'test_wrongMollieKeyForTests000000' })).status).toBe(400);
     const ok = await t.api.put('/api/pay/providers/mollie', { api_key: MOLLIE_KEY });
     expect(ok.status, JSON.stringify(ok.data)).toBe(200);
-    expect(ok.data.providers.find((p: any) => p.id === 'mollie')).toMatchObject({ ready: true, methods: ['iDEAL', 'Kreditkarte', 'SEPA bank transfer', 'Klarna'] });
+    expect(ok.data.providers.find((p: any) => p.id === 'mollie')).toMatchObject({ ready: true, methods: ['iDEAL', 'Credit card', 'SEPA bank transfer', 'Klarna'] });
     expect((await t.api.post('/api/pay/providers/mollie/test', {})).data).toMatchObject({ ok: true, mode: 'test', methods: ['ideal', 'creditcard', 'klarna'] });
     expect((await t.api.put('/api/pay/providers/stripe', {})).status).toBe(404);
   });
@@ -208,29 +208,29 @@ describe('invoices through the registry', () => {
     expect(pp).toContain('Weiter mit Mollie');
     const go = await t.api.raw(`/pay/${sid}/go`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'provider=paypal', redirect: 'manual' });
     expect(go.headers.get('location')).toMatch(/^https:\/\/www\.sandbox\.paypal\.com\/checkoutnow\?token=ORD/);
-    const s = sessionOf(sid);
+    const s = (await sessionOf(sid));
     const order = orders.get(s.provider_ref)!;
     expect(order.purchase_units[0]).toMatchObject({ custom_id: sid, amount: { currency_code: 'EUR', value: '119.00' } });
     const create = calls.find((c) => c.url.endsWith('/v2/checkout/orders'))!;
     expect(create.body.payment_source.paypal.experience_context).toMatchObject({ return_url: `http://localhost/pay/${sid}/return`, cancel_url: `http://localhost/pay/${sid}/cancel`, user_action: 'PAY_NOW' });
     // a forged webhook is refused
     expect((await paypalHook('CHECKOUT.ORDER.APPROVED', { id: order.id }, 'forged')).status).toBe(400);
-    expect(sessionOf(sid).status).toBe('open');
+    expect((await sessionOf(sid)).status).toBe('open');
     // the buyer approved on PayPal: the webhook captures
     order.status = 'APPROVED';
     const r = await paypalHook('CHECKOUT.ORDER.APPROVED', { id: order.id });
     expect(r).toMatchObject({ status: 200, data: { handled: 'captured' } });
-    expect(sessionOf(sid)).toMatchObject({ status: 'paid', provider: 'paypal', received_cents: 11900, capture_ref: expect.stringMatching(/^CAP/) });
-    const after = t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', inv.id)!;
+    expect((await sessionOf(sid))).toMatchObject({ status: 'paid', provider: 'paypal', received_cents: 11900, capture_ref: expect.stringMatching(/^CAP/) });
+    const after = (await t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', inv.id))!;
     expect(after).toMatchObject({ status: 'paid', paid_cents: 11900 });
-    expect(t.app.db.get<any>('SELECT method, amount_cents, source FROM invoice_payments WHERE invoice_id = ?', inv.id)).toEqual({ method: 'PayPal', amount_cents: 11900, source: 'auto' });
+    expect((await t.app.db.get<any>('SELECT method, amount_cents, source FROM invoice_payments WHERE invoice_id = ?', inv.id))).toEqual({ method: 'PayPal', amount_cents: 11900, source: 'auto' });
     expect(events.some((e) => e.type === 'invoice.paid' && e.data.invoice.id === inv.id && e.data.via === 'PayPal')).toBe(true);
     // the capture event and the buyer's return change nothing any more
     const cap = order.purchase_units[0].payments.captures[0];
     expect((await paypalHook('PAYMENT.CAPTURE.COMPLETED', { id: cap.id, amount: cap.amount, supplementary_data: { related_ids: { order_id: order.id } } })).status).toBe(200);
     const back = await t.api.raw(`/pay/${sid}/return?token=${order.id}`, { redirect: 'manual' });
     expect(back.headers.get('location')).toBe(`http://localhost/i/${inv.public_token}`);
-    expect(t.app.db.all('SELECT id FROM invoice_payments WHERE invoice_id = ?', inv.id)).toHaveLength(1);
+    expect((await t.app.db.all('SELECT id FROM invoice_payments WHERE invoice_id = ?', inv.id))).toHaveLength(1);
     // refund through the registry goes to the capture
     const ref = await t.api.post(`/api/pay/sessions/${sid}/refund`, { amount_cents: 1900 });
     expect(ref.status, JSON.stringify(ref.data)).toBe(200);
@@ -247,30 +247,30 @@ describe('invoices through the registry', () => {
     const sid = loc303(await t.api.post(`/i/${inv.public_token}/pay-options`, {})).split('/')[2];
     const go = await t.api.raw(`/pay/${sid}/go`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'provider=mollie', redirect: 'manual' });
     expect(go.headers.get('location')).toMatch(/^https:\/\/www\.mollie\.com\/checkout\/select-method\/tr_fake/);
-    const s = sessionOf(sid);
+    const s = (await sessionOf(sid));
     const p = payments.get(s.provider_ref)!;
     expect(p).toMatchObject({ amount: { currency: 'EUR', value: '59.50' }, metadata: { pay_session: sid } });
     expect(calls.find((c) => c.url === 'https://api.mollie.com/v2/payments' && c.body.metadata.pay_session === sid)!.body).toMatchObject({ webhookUrl: `http://localhost/hooks/mollie/${loc}`, redirectUrl: `http://localhost/pay/${sid}/return`, locale: 'de_DE' });
     // unknown ids and still-open payments do nothing
     expect((await mollieHook('tr_unknown1')).data).toMatchObject({ received: true, handled: 'ignored' });
     expect((await mollieHook(p.id)).data.handled).toBe('open');
-    expect(t.app.db.get<any>('SELECT status FROM invoices WHERE id = ?', inv.id)!.status).toBe('sent');
+    expect((await t.app.db.get<any>('SELECT status FROM invoices WHERE id = ?', inv.id))!.status).toBe('sent');
     // the buyer paid with iDEAL and comes back before the webhook
     p.status = 'paid';
     const back = await t.api.raw(`/pay/${sid}/return`, { redirect: 'manual' });
     expect(back.headers.get('location')).toBe(`http://localhost/i/${inv.public_token}`);
-    expect(t.app.db.get<any>('SELECT status, paid_cents FROM invoices WHERE id = ?', inv.id)).toEqual({ status: 'paid', paid_cents: 5950 });
+    expect((await t.app.db.get<any>('SELECT status, paid_cents FROM invoices WHERE id = ?', inv.id))).toEqual({ status: 'paid', paid_cents: 5950 });
     expect((await mollieHook(p.id)).data.handled).toBe('ignored');
-    expect(t.app.db.all('SELECT id FROM invoice_payments WHERE invoice_id = ?', inv.id)).toHaveLength(1);
+    expect((await t.app.db.all('SELECT id FROM invoice_payments WHERE invoice_id = ?', inv.id))).toHaveLength(1);
   });
 
   it('books what arrives, never more than is open, and flags differences (the Stripe rules)', async () => {
     const inv = await invoice(10000);
-    expect(bookInvoicePayment(t.app, loc, inv.id, { amount: 4000, currency: 'EUR', via: 'Mollie' })).toBe('invoice_partially_paid');
-    expect(bookInvoicePayment(t.app, loc, inv.id, { amount: 9000, currency: 'EUR', via: 'Mollie' })).toBe('invoice_paid');
-    expect(t.app.db.get<any>('SELECT status, paid_cents FROM invoices WHERE id = ?', inv.id)).toEqual({ status: 'paid', paid_cents: 10000 });
-    expect(bookInvoicePayment(t.app, loc, inv.id, { amount: 100, currency: 'EUR', via: 'Mollie' })).toBe('nothing_open');
-    const trail = t.app.db.all<any>(`SELECT detail FROM invoice_audit WHERE invoice_id = ? AND action = 'payment.mismatch'`, inv.id).map((r) => r.detail);
+    expect((await bookInvoicePayment(t.app, loc, inv.id, { amount: 4000, currency: 'EUR', via: 'Mollie' }))).toBe('invoice_partially_paid');
+    expect((await bookInvoicePayment(t.app, loc, inv.id, { amount: 9000, currency: 'EUR', via: 'Mollie' }))).toBe('invoice_paid');
+    expect((await t.app.db.get<any>('SELECT status, paid_cents FROM invoices WHERE id = ?', inv.id))).toEqual({ status: 'paid', paid_cents: 10000 });
+    expect((await bookInvoicePayment(t.app, loc, inv.id, { amount: 100, currency: 'EUR', via: 'Mollie' }))).toBe('nothing_open');
+    const trail = (await t.app.db.all<any>(`SELECT detail FROM invoice_audit WHERE invoice_id = ? AND action = 'payment.mismatch'`, inv.id)).map((r) => r.detail);
     expect(trail).toEqual([expect.stringContaining('weniger als der offene Betrag'), expect.stringContaining('zu viel gezahlt'), expect.stringContaining('nichts mehr offen')]);
   });
 
@@ -284,15 +284,15 @@ describe('invoices through the registry', () => {
     const sid = loc303(await t.api.post(`/i/${inv.public_token}/pay-options`, {})).split('/')[2];
     const go = await t.api.raw(`/pay/${sid}/go`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'provider=stripe', redirect: 'manual' });
     expect(go.headers.get('location')).toMatch(/^https:\/\/checkout\.stripe\.com\/c\/pay\/cs_test_reg/);
-    const cs = stripeSessions.get(sessionOf(sid).provider_ref)!;
+    const cs = stripeSessions.get((await sessionOf(sid)).provider_ref)!;
     expect(cs.metadata).toEqual({ location_id: loc, pay_session: sid });
     Object.assign(cs, { payment_status: 'paid', status: 'complete' });
     const raw = JSON.stringify({ id: `evt_reg${++n}`, type: 'checkout.session.completed', data: { object: cs } });
     const r = await t.api.raw(`/hooks/stripe/${loc}`, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': signStripePayload(raw, WHSEC) }, body: raw });
     expect(await r.json()).toMatchObject({ handled: 'pay_session' });
     await settle();
-    expect(sessionOf(sid)).toMatchObject({ status: 'paid', provider: 'stripe', capture_ref: cs.payment_intent });
-    expect(t.app.db.get<any>('SELECT status FROM invoices WHERE id = ?', inv.id)!.status).toBe('paid');
+    expect((await sessionOf(sid))).toMatchObject({ status: 'paid', provider: 'stripe', capture_ref: cs.payment_intent });
+    expect((await t.app.db.get<any>('SELECT status FROM invoices WHERE id = ?', inv.id))!.status).toBe('paid');
   });
 });
 
@@ -306,19 +306,19 @@ describe('buy links with another provider', () => {
     const r = await t.api.raw(`/buy/${p.id}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'provider=paypal&email=kaeufer%40example.com', redirect: 'manual' });
     expect(r.status).toBe(303);
     expect(r.headers.get('location')).toMatch(/sandbox\.paypal\.com\/checkoutnow/);
-    const s = t.app.db.get<any>(`SELECT * FROM pay_sessions WHERE purpose = 'product' AND ref_id = ?`, p.id)!;
+    const s = (await t.app.db.get<any>(`SELECT * FROM pay_sessions WHERE purpose = 'product' AND ref_id = ?`, p.id))!;
     expect(s.amount_cents).toBe(11900);
     orders.get(s.provider_ref).status = 'APPROVED';
     const back = await t.api.raw(`/pay/${s.id}/return`, { redirect: 'manual' });
     expect(back.headers.get('location')).toBe(`/pay/${s.id}`);
     await settle();
-    const done = t.app.db.get<any>('SELECT * FROM stripe_checkouts WHERE id = ?', s.id)!;
+    const done = (await t.app.db.get<any>('SELECT * FROM stripe_checkouts WHERE id = ?', s.id))!;
     expect(done).toMatchObject({ kind: 'product', status: 'paid', product_id: p.id });
-    const inv = t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', done.invoice_id)!;
+    const inv = (await t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', done.invoice_id))!;
     expect(inv).toMatchObject({ status: 'paid', total_cents: 11900 });
-    expect(inv.notes).toContain('über PayPal');
+    expect(inv.notes).toContain('via PayPal');
     expect(events.some((e) => e.type === 'product.purchased' && e.data.productId === p.id)).toBe(true);
-    const contact = t.app.db.get<any>('SELECT tags FROM contacts WHERE email = ?', 'kaeufer@example.com')!;
+    const contact = (await t.app.db.get<any>('SELECT tags FROM contacts WHERE email = ?', 'kaeufer@example.com'))!;
     expect(JSON.parse(contact.tags)).toContain('kauf:online-kurs');
     expect((await t.api.get(`/pay/${s.id}`)).data).toContain('Danke!');
   });
@@ -343,15 +343,15 @@ describe('bookings through the pay page', () => {
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data.checkout_url).toMatch(/^http:\/\/localhost\/pay\/ps_/);
     const sid = r.data.checkout_url.split('/').pop();
-    expect(sessionOf(sid)).toMatchObject({ purpose: 'teamcal_hold', amount_cents: 5000 });
+    expect((await sessionOf(sid))).toMatchObject({ purpose: 'teamcal_hold', amount_cents: 5000 });
     const go = await t.api.raw(`/pay/${sid}/go`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'provider=mollie', redirect: 'manual' });
     expect(go.status).toBe(303);
-    payments.get(sessionOf(sid).provider_ref).status = 'paid';
-    expect((await mollieHook(sessionOf(sid).provider_ref)).data.handled).toBe('paid');
+    payments.get((await sessionOf(sid)).provider_ref).status = 'paid';
+    expect((await mollieHook((await sessionOf(sid)).provider_ref)).data.handled).toBe('paid');
     await settle();
-    const hold = t.app.db.get<any>('SELECT * FROM teamcal_holds WHERE session_id = ?', sid)!;
+    const hold = (await t.app.db.get<any>('SELECT * FROM teamcal_holds WHERE session_id = ?', sid))!;
     expect(hold).toMatchObject({ status: 'paid', payment_intent: sid });
-    expect(t.app.db.get<any>('SELECT status FROM appointments WHERE id = ?', hold.appointment_id)!.status).toBe('confirmed');
-    expect(t.app.db.get<any>('SELECT status, total_cents FROM invoices WHERE id = ?', hold.invoice_id)).toEqual({ status: 'paid', total_cents: 5000 });
+    expect((await t.app.db.get<any>('SELECT status FROM appointments WHERE id = ?', hold.appointment_id))!.status).toBe('confirmed');
+    expect((await t.app.db.get<any>('SELECT status, total_cents FROM invoices WHERE id = ?', hold.invoice_id))).toEqual({ status: 'paid', total_cents: 5000 });
   });
 });

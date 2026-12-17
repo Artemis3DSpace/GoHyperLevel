@@ -63,8 +63,8 @@ export const discordModule: Module = {
 
     // --- gateway connections (one per sub-account with a bot) --------------------------------
     const gateways = new Map<string, DiscordGateway>();
-    const onMessage = (loc: string, d: any) => {
-      const a = getAccount(app, loc, CH);
+    const onMessage = async (loc: string, d: any) => {
+      const a = (await getAccount(app, loc, CH));
       if (!configured(a)) return;
       const m = parseMessage(d);
       if (!m) return;
@@ -73,7 +73,7 @@ export const discordModule: Module = {
       if (m.authorId === a.info.bot_id) return;
       const dm = !m.guildId;
       try {
-        receiveChat(app, loc, {
+        await receiveChat(app, loc, {
           channel: CH,
           externalUser: m.authorId,
           name: m.name,
@@ -87,11 +87,11 @@ export const discordModule: Module = {
         });
       } catch (e) {
         console.error('[discord] message failed', e);
-        noteError(app, loc, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
+        await noteError(app, loc, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
       }
     };
-    const ensure = (loc: string) => {
-      const a = getAccount(app, loc, CH);
+    const ensure = async (loc: string) => {
+      const a = (await getAccount(app, loc, CH));
       const want = configured(a) && a.config.gateway !== false;
       const g = gateways.get(loc);
       if (g && (!want || g.token !== a?.secrets.bot_token)) {
@@ -102,8 +102,8 @@ export const discordModule: Module = {
       const gw = new DiscordGateway({
         token: a!.secrets.bot_token,
         socket: socket(),
-        onDispatch: (t, d) => {
-          if (t === 'MESSAGE_CREATE') onMessage(loc, d);
+        onDispatch: async (t, d) => {
+          if (t === 'MESSAGE_CREATE') await onMessage(loc, d);
         },
         onState: (status, error) => {
           if (status === 'error') noteError(app, loc, CH, error ?? 'Gateway-Fehler');
@@ -113,12 +113,12 @@ export const discordModule: Module = {
       gateways.set(loc, gw);
       gw.start();
     };
-    app.onTick(() => {
+    app.onTick(async () => {
       const live = new Set<string>();
-      for (const a of accountsOf(app, CH)) {
+      for (const a of (await accountsOf(app, CH))) {
         live.add(a.location_id);
         // A fatal error (bad token, missing intent) waits for new settings instead of hammering Discord.
-        if (gateways.get(a.location_id)?.status !== 'error') ensure(a.location_id);
+        if (gateways.get(a.location_id)?.status !== 'error') await ensure(a.location_id);
       }
       for (const [loc, g] of gateways) if (!live.has(loc)) (g.stop(), gateways.delete(loc));
     });
@@ -144,11 +144,11 @@ export const discordModule: Module = {
     };
 
     // --- settings ----------------------------------------------------------------------------
-    router.get('/api/settings/channels/discord', 'location', (ctx) => out(ctx.locationId, getAccount(app, ctx.locationId, CH)));
+    router.get('/api/settings/channels/discord', 'location', async (ctx) => out(ctx.locationId, (await getAccount(app, ctx.locationId, CH))));
 
     router.put('/api/settings/channels/discord', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const cur = getAccount(app, ctx.locationId, CH);
+      const cur = (await getAccount(app, ctx.locationId, CH));
       const config: Record<string, any> = {};
       if (b.channel_ids !== undefined) {
         const ids = (Array.isArray(b.channel_ids) ? b.channel_ids : String(b.channel_ids).split(/[\s,]+/)).map((x: unknown) => String(x).trim()).filter(Boolean);
@@ -181,23 +181,23 @@ export const discordModule: Module = {
         if (!/^[0-9a-f]{64}$/.test(k)) throw bad('Public Key: 64 Hex-Zeichen (Developer Portal → General Information)');
         config.public_key = k;
       }
-      const a = saveAccount(app, ctx.locationId, CH, { config, secrets, info, enabled: b.enabled === undefined ? undefined : !!b.enabled });
+      const a = (await saveAccount(app, ctx.locationId, CH, { config, secrets, info, enabled: b.enabled === undefined ? undefined : !!b.enabled }));
       const g = gateways.get(ctx.locationId);
       if (g && (g.status === 'error' || g.token !== a.secrets.bot_token)) (g.stop(), gateways.delete(ctx.locationId));
-      ensure(ctx.locationId);
+      await ensure(ctx.locationId);
       return out(ctx.locationId, a);
     });
 
-    router.delete('/api/settings/channels/discord', 'location', (ctx) => {
+    router.delete('/api/settings/channels/discord', 'location', async (ctx) => {
       gateways.get(ctx.locationId)?.stop();
       gateways.delete(ctx.locationId);
-      deleteAccount(app, ctx.locationId, CH);
+      await deleteAccount(app, ctx.locationId, CH);
       return { ok: true };
     });
 
     /** Registers the /support slash command for the bot's application (global, also in DMs). */
     router.post('/api/settings/channels/discord/commands', 'location', async (ctx) => {
-      const a = getAccount(app, ctx.locationId, CH);
+      const a = (await getAccount(app, ctx.locationId, CH));
       if (!configured(a) || !a.info.app_id) throw bad(SETUP);
       try {
         const list = await rest<any[]>(a, 'PUT', `/applications/${a.info.app_id}/commands`, [SUPPORT_COMMAND]);
@@ -208,7 +208,7 @@ export const discordModule: Module = {
     });
 
     router.post('/api/settings/channels/discord/test', 'location', async (ctx) => {
-      const a = getAccount(app, ctx.locationId, CH);
+      const a = (await getAccount(app, ctx.locationId, CH));
       if (!configured(a)) throw bad(SETUP);
       try {
         const me = await rest(a, 'GET', '/users/@me');
@@ -222,16 +222,16 @@ export const discordModule: Module = {
 
     // --- sending ------------------------------------------------------------------------------
     const sendDiscord = async (loc: string, input: DiscordSendInput) => {
-      const a = getAccount(app, loc, CH);
+      const a = (await getAccount(app, loc, CH));
       if (!configured(a)) throw bad(SETUP);
-      const c = getContact(app, loc, input.contactId);
+      const c = (await getContact(app, loc, input.contactId));
       if (!c) throw notFound('Kontakt nicht gefunden');
-      const ident = identityOfContact(app, loc, c.id, CH);
+      const ident = (await identityOfContact(app, loc, c.id, CH));
       if (!ident) throw bad('Kontakt hat noch nicht über Discord geschrieben');
       const body = String(input.body ?? '').trim();
       if (!body) throw bad('Nachricht fehlt');
       if (body.length > TEXT_LIMIT) throw bad(`Zu lang für Discord: ${body.length} von max. ${TEXT_LIMIT} Zeichen`);
-      const rec = recordOutbound(app, loc, c, CH, body, { userId: input.userId, source: input.source });
+      const rec = (await recordOutbound(app, loc, c, CH, body, { userId: input.userId, source: input.source }));
       if (c.dnd && !input.ignoreDnd) return finishOutbound(app, rec, { ok: false, error: 'Kontakt hat „Nicht stören“ aktiv' });
       try {
         const d = ident.data ?? {};
@@ -246,7 +246,7 @@ export const discordModule: Module = {
             const dm = await rest(a, 'POST', '/users/@me/channels', { recipient_id: ident.external_id });
             channelId = String(dm?.id ?? '');
             if (!SNOWFLAKE.test(channelId)) throw new Error('Discord hat keinen Direktnachrichten-Kanal geöffnet');
-            linkIdentity(app, loc, CH, ident.external_id, c.id, { data: { dm_channel_id: channelId } });
+            await linkIdentity(app, loc, CH, ident.external_id, c.id, { data: { dm_channel_id: channelId } });
           }
         }
         const r = await rest(a, 'POST', `/channels/${channelId}/messages`, payload);
@@ -271,10 +271,10 @@ export const discordModule: Module = {
 
     app.services.channelStatus = {
       ...(app.services.channelStatus ?? {}),
-      discord: (loc: string, c: { id: string }) => {
-        const a = getAccount(app, loc, CH);
+      discord: async (loc: string, c: { id: string }) => {
+        const a = (await getAccount(app, loc, CH));
         if (!configured(a)) return { configured: false };
-        const ident = identityOfContact(app, loc, c.id, CH);
+        const ident = (await identityOfContact(app, loc, c.id, CH));
         return {
           configured: true,
           reachable: !!ident,
@@ -295,11 +295,11 @@ export const discordModule: Module = {
     };
 
     // --- interactions endpoint (/support) ------------------------------------------------------
-    router.post('/hooks/discord/:loc', 'public', (ctx) => {
-      const a = getAccount(app, ctx.params.loc, CH);
+    router.post('/hooks/discord/:loc', 'public', async (ctx) => {
+      const a = (await getAccount(app, ctx.params.loc, CH));
       if (!a?.config.public_key) throw notFound();
       if (!verifyInteraction(ctx.rawBody, header(ctx.req.headers, 'x-signature-ed25519'), header(ctx.req.headers, 'x-signature-timestamp'), a.config.public_key)) throw new HttpError(401, 'invalid request signature');
-      noteWebhook(app, a.location_id, CH);
+      await noteWebhook(app, a.location_id, CH);
       const i = ctx.body ?? {};
       if (i.type === 1) return { type: 1 }; // PING when the URL is saved in the Developer Portal
       const user = i.member?.user ?? i.user;
@@ -310,7 +310,7 @@ export const discordModule: Module = {
       if (!a.enabled) return { type: 4, data: { content: 'Gerade nicht erreichbar.', flags: 64 } };
       const dm = !i.guild_id;
       try {
-        receiveChat(app, a.location_id, {
+        await receiveChat(app, a.location_id, {
           channel: CH,
           externalUser: String(user.id),
           name: String(i.member?.nick || user.global_name || user.username || '').slice(0, 120),
@@ -321,7 +321,7 @@ export const discordModule: Module = {
           identityData: dm ? { dm_channel_id: String(i.channel_id ?? ''), last_from: 'dm' } : { last_from: 'command' },
         });
       } catch (e) {
-        noteError(app, a.location_id, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
+        await noteError(app, a.location_id, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
       }
       const reply = String(a.config.command_reply || 'Danke! Wir antworten dir per Direktnachricht.');
       return { type: 4, data: { content: render(reply, {}).slice(0, TEXT_LIMIT), flags: 64 } };
@@ -340,8 +340,8 @@ export const discordModule: Module = {
       ...(app.services.catalogExtra ?? []),
       {
         entry: { key: 'discord', name: 'Discord', category: 'Communication', icon: 'discord', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'Bot for your community server: direct messages, chosen channels and /support land in the inbox; replies go back.', credentials: 'Bot token from the Discord Developer Portal (Message Content Intent on) under Settings → More channels.', docs: 'docs/channels.md#discord' },
-        location: (_ctx: Ctx, loc: string) => {
-          const a = getAccount(app, loc, CH);
+        location: async (_ctx: Ctx, loc: string) => {
+          const a = (await getAccount(app, loc, CH));
           if (!configured(a)) return { status: 'missing', detail: 'No bot token' };
           const g = gateways.get(loc);
           if (g?.status === 'error' || a.last_error) return { status: 'partial', detail: `Fehler: ${(g?.error || a.last_error || '').slice(0, 80)}` };

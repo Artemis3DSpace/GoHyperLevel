@@ -25,7 +25,7 @@ beforeAll(async () => {
   await t.api.post('/api/users', { email: 'settings@example.com', name: 'Sabine', password: 'geheim123', role: 'member', locations: [locA], permissions: ['settings', 'conversations', 'contacts'] });
   await t.api.post('/api/users', { email: 'b@example.com', name: 'Bernd', password: 'geheim123', role: 'member', locations: [locB], permissions: ['settings'] });
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(() => net.reset());
 
 describe('presets and headers (pure)', () => {
@@ -104,47 +104,47 @@ describe('registry API', () => {
     expect(all).not.toContain('SUPERSECRET');
     expect(all).not.toContain('tenant-secret-42');
     expect(all).toContain('X-Tenant');
-    const row = t.app.db.get('SELECT api_key, extra_headers FROM ai_connections WHERE id = ?', c.id);
+    const row = (await t.app.db.get('SELECT api_key, extra_headers FROM ai_connections WHERE id = ?', c.id));
     expect(row.api_key).not.toContain('SUPERSECRET');
     expect(row.extra_headers).not.toContain('tenant-secret-42');
     // server-side resolve has them
-    const r = reg().resolve(locA, 'text', c.id);
+    const r = await reg().resolve(locA, 'text', c.id);
     expect(r).toMatchObject({ apiKey: secret, headers: { authorization: `Bearer ${secret}`, 'x-tenant': 'tenant-secret-42' }, model: 'm1', wire: 'openai' });
     // an empty value on edit keeps the stored header
     await t.api.patch(`/api/ai-connections/${c.id}`, { extra_headers: { 'X-Tenant': '' } });
-    expect(reg().resolve(locA, 'text', c.id).headers['x-tenant']).toBe('tenant-secret-42');
+    expect((await reg().resolve(locA, 'text', c.id)).headers['x-tenant']).toBe('tenant-secret-42');
     await t.api.del(`/api/ai-connections/${c.id}`);
   });
 
   it('hands media modules the agreed shape: auth style with header name, webhook secret, HTTP template', async () => {
     const el = (await t.api.post('/api/ai-connections', { provider: 'elevenlabs', api_key: 'sk_eleven_123', models: { audio_tts: 'eleven_multilingual_v2' } })).data;
-    expect(reg().resolve(locA, 'audio_tts', el.id)).toMatchObject({ provider: 'elevenlabs', authStyle: 'header:xi-api-key', headers: { 'xi-api-key': 'sk_eleven_123' }, baseUrl: 'https://api.elevenlabs.io', wire: 'http' });
-    expect(reg().resolve(locA, 'image')).toMatchObject({ provider: 'fal', authStyle: 'key', headers: { authorization: 'Key fal-key-local-abcdef' } });
+    expect(await reg().resolve(locA, 'audio_tts', el.id)).toMatchObject({ provider: 'elevenlabs', authStyle: 'header:xi-api-key', headers: { 'xi-api-key': 'sk_eleven_123' }, baseUrl: 'https://api.elevenlabs.io', wire: 'http' });
+    expect(await reg().resolve(locA, 'image')).toMatchObject({ provider: 'fal', authStyle: 'key', headers: { authorization: 'Key fal-key-local-abcdef' } });
 
     // kie.ai: the callback signing secret is sealed, write-only and handed to resolve() only
     const kie = (await t.api.post('/api/ai-connections', { provider: 'kie', api_key: 'kie-key-1', webhook_secret: 'kie-hmac-SECRET-123', models: { video: 'veo3_fast' } })).data;
     expect(kie).toMatchObject({ webhook_secret_set: true });
     expect(JSON.stringify((await t.api.get('/api/ai-connections')).data)).not.toContain('kie-hmac-SECRET');
-    expect(t.app.db.get('SELECT webhook_secret FROM ai_connections WHERE id = ?', kie.id).webhook_secret).not.toContain('kie-hmac-SECRET');
-    expect(reg().resolve(locA, 'video', kie.id)).toMatchObject({ authStyle: 'bearer', webhookSecret: 'kie-hmac-SECRET-123' });
+    expect((await t.app.db.get('SELECT webhook_secret FROM ai_connections WHERE id = ?', kie.id)).webhook_secret).not.toContain('kie-hmac-SECRET');
+    expect(await reg().resolve(locA, 'video', kie.id)).toMatchObject({ authStyle: 'bearer', webhookSecret: 'kie-hmac-SECRET-123' });
     await t.api.patch(`/api/ai-connections/${kie.id}`, { webhook_secret: '' });
-    expect(reg().resolve(locA, 'video', kie.id).webhookSecret).toBe('kie-hmac-SECRET-123');
+    expect((await reg().resolve(locA, 'video', kie.id)).webhookSecret).toBe('kie-hmac-SECRET-123');
     await t.api.patch(`/api/ai-connections/${kie.id}`, { webhook_secret: null });
-    expect(reg().resolve(locA, 'video', kie.id).webhookSecret).toBeUndefined();
+    expect((await reg().resolve(locA, 'video', kie.id)).webhookSecret).toBeUndefined();
     expect((await t.api.post('/api/ai-connections', { provider: 'groq', api_key: 'gsk_1', webhook_secret: 'x' })).status).toBe(400);
 
     // custom HTTP: key as URL parameter and a request template in options
     const template = { url: 'https://media.example.com/v1/generate', method: 'POST', body: '{"prompt": "{{prompt}}"}', result_path: 'images[0].url' };
     const http = (await t.api.post('/api/ai-connections', { provider: 'custom_http', base_url: 'https://media.example.com', api_key: 'qkey-1', auth_style: 'query', auth_header: 'key', capabilities: ['image'], models: { image: 'my-model' }, options: { template } })).data;
     expect(http.options.template).toEqual(template);
-    const r = reg().resolve(locA, 'image', http.id);
+    const r = await reg().resolve(locA, 'image', http.id);
     expect(r).toMatchObject({ provider: 'custom_http', authStyle: 'query:key', model: 'my-model', options: { template } });
     expect(Object.values(r.headers)).not.toContain('qkey-1');
     expect((await t.api.post('/api/ai-connections', { provider: 'openai', api_key: 'sk-1', auth_style: 'query', auth_header: 'key' })).status).toBe(400);
     expect((await t.api.post('/api/ai-connections', { provider: 'fal', api_key: 'f', options: { template } })).status).toBe(400);
     expect((await t.api.post('/api/ai-connections', { provider: 'custom_http', base_url: 'https://media.example.com', capabilities: ['image'], options: { template: { body: 'x' } } })).status).toBe(400);
     // list(): id, provider, label, capabilities and the default model for the capability asked for
-    expect(reg().list(locA, 'video')).toEqual(expect.arrayContaining([expect.objectContaining({ id: kie.id, provider: 'kie', model: 'veo3_fast', capabilities: expect.arrayContaining(['video']) })]));
+    expect(await reg().list(locA, 'video')).toEqual(expect.arrayContaining([expect.objectContaining({ id: kie.id, provider: 'kie', model: 'veo3_fast', capabilities: expect.arrayContaining(['video']) })]));
     for (const id of [el.id, kie.id, http.id]) await t.api.del(`/api/ai-connections/${id}`);
   });
 
@@ -153,22 +153,22 @@ describe('registry API', () => {
     const ag1 = (await t.api.post('/api/ai-connections', { scope: 'agency', provider: 'groq', api_key: 'gsk_agencyone', models: { text: 'llama-3.3-70b-versatile' } })).data;
     const ag2 = (await t.api.post('/api/ai-connections', { scope: 'agency', provider: 'mistral', api_key: 'mistral-two', models: { text: 'mistral-small-latest' } })).data;
     // nothing local: first agency text connection (the OpenRouter one from the first test)
-    expect(reg().resolve(locB, 'agent').provider).toBe('openrouter');
+    expect((await reg().resolve(locB, 'agent')).provider).toBe('openrouter');
     await t.api.put('/api/ai-connections/routing', { scope: 'agency', usage: 'agent', connection_id: ag2.id, model: 'mistral-large-latest' });
-    expect(reg().resolve(locB, 'agent')).toMatchObject({ connectionId: ag2.id, model: 'mistral-large-latest' });
+    expect(await reg().resolve(locB, 'agent')).toMatchObject({ connectionId: ag2.id, model: 'mistral-large-latest' });
     // a connection of the sub-account beats the agency's routing
     const own = (await t.api.post('/api/ai-connections', { provider: 'together', api_key: 'together-key', models: { text: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' } })).data;
-    expect(reg().resolve(locB, 'agent').connectionId).toBe(own.id);
+    expect((await reg().resolve(locB, 'agent')).connectionId).toBe(own.id);
     // … and the sub-account's routing beats its other connections
     await t.api.put('/api/ai-connections/routing', { usage: 'agent', connection_id: ag1.id });
-    expect(reg().resolve(locB, 'agent').connectionId).toBe(ag1.id);
+    expect((await reg().resolve(locB, 'agent')).connectionId).toBe(ag1.id);
     // explicit id wins; capability is checked
-    expect(reg().resolve(locB, 'agent', ag2.id).connectionId).toBe(ag2.id);
-    expect(reg().resolve(locB, 'image', ag2.id)).toBeNull();
+    expect((await reg().resolve(locB, 'agent', ag2.id)).connectionId).toBe(ag2.id);
+    expect(await reg().resolve(locB, 'image', ag2.id)).toBeNull();
     // routing needs the capability
     expect((await t.api.put('/api/ai-connections/routing', { usage: 'image', connection_id: ag1.id })).status).toBe(400);
     // media capability: no connection → null
-    expect(reg().resolve(locB, 'video')).toBeNull();
+    expect(await reg().resolve(locB, 'video')).toBeNull();
     const effective = (await t.api.get('/api/ai-connections')).data.routing.effective;
     expect(effective.agent.connection_id).toBe(ag1.id);
     // the KI-Assistent's own key is an implicit, read-only connection
@@ -177,7 +177,7 @@ describe('registry API', () => {
     await t.api.put('/api/ai/settings', { api_key: 'sk-ant-api03-implicit-abcdefghijklmnopqrstuv' });
     const list = (await t.api.get('/api/ai-connections')).data.connections;
     expect(list.find((c: any) => c.id === 'implicit:ai-anthropic')).toMatchObject({ implicit: true, editable: false, provider: 'anthropic' });
-    expect(reg().list(locA, 'image').map((c: any) => c.id)).not.toContain('implicit:ai-anthropic');
+    expect((await reg().list(locA, 'image')).map((c: any) => c.id)).not.toContain('implicit:ai-anthropic');
   });
 
   it('lists models live with a cache, falls back to suggestions, and always accepts a typed model', async () => {
@@ -204,7 +204,7 @@ describe('registry API', () => {
     const c = (await t.api.post('/api/ai-connections', { provider: 'groq', api_key: 'gsk_test_conn', models: { text: 'llama-3.3-70b-versatile' } })).data;
     net.reply(json({ data: [{ id: 'llama-3.3-70b-versatile' }] }), json({ id: 'x', model: 'llama-3.3-70b-versatile', choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: [{ id: 'c', type: 'function', function: { name: 'ping', arguments: '{"ok":true}' } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 20, completion_tokens: 5 } }));
     const r = (await t.api.post('/api/ai-connections/test', { id: c.id, deep: true })).data;
-    expect(r).toMatchObject({ ok: true, model_found: true, tools: true, message: 'Verbindung funktioniert.' });
+    expect(r).toMatchObject({ ok: true, model_found: true, tools: true, message: 'Connection works.' });
     net.reply(json({ error: { message: 'invalid api key' } }, 401));
     const bad = await t.api.post('/api/ai-connections/test', { id: c.id });
     expect(bad.status).toBe(502);

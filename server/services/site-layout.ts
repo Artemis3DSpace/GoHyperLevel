@@ -207,7 +207,7 @@ export const LAYOUT_CSS = `.sec{position:relative}.sec.ov::before{content:"";pos
 
 const spanRule = (cls: string, n: number) => `.${cls}{--s:${n}}`;
 
-function renderSection(env: BlockEnv, s: Block): string {
+async function renderSection(env: BlockEnv, s: Block): Promise<string> {
   const c = cid(s.id);
   const st: string[] = [];
   const cls = ['sec', hideClassesOf(s)];
@@ -250,12 +250,12 @@ function renderSection(env: BlockEnv, s: Block): string {
   const anchor = /^[a-z][a-z0-9_-]{0,39}$/.test(String(s.anchor ?? '')) ? ` id="${s.anchor}"` : '';
   const label = s.name ? ` aria-label="${escapeHtml(String(s.name).slice(0, 80))}"` : '';
   const style = [...Object.entries(vars).map(([k, v]) => `${k}:${v}`), ...st].join(';');
-  const rows = (Array.isArray(s.rows) ? s.rows : []).map((r: any) => renderRow(env, r)).join('');
+  const rows = (await Promise.all((Array.isArray(s.rows) ? s.rows : []).map((r: any) => renderRow(env, r)))).join('');
   return `<section class="${cls.filter(Boolean).join(' ')}"${anchor}${label} style="${escapeHtml(style)}"><div class="sin">${rows}</div></section>`;
 }
 
 const hideClassesOf = (x: Block) => hideClasses(x.hide);
-function renderRow(env: BlockEnv, r: any): string {
+async function renderRow(env: BlockEnv, r: any): Promise<string> {
   const cols: any[] = (Array.isArray(r?.cols) ? r.cols : []).slice(0, MAX_COLS);
   if (!cols.length) return '';
   const c = cid(r.id);
@@ -268,11 +268,11 @@ function renderRow(env: BlockEnv, r: any): string {
     // Stacked rows can show their columns in reverse order (picture above text on phones, text first on desktop).
     cols.forEach((_x, i) => env.rules.add(stacked, `.${c}.${stacked === 'tablet' ? 'st-t' : 'st-p'}>.col:nth-child(${i + 1}){order:${cols.length - i}}`));
   }
-  const html = cols.map((col) => renderCol(env, col, cols.length)).join('');
+  const html = (await Promise.all(cols.map((col) => renderCol(env, col, cols.length)))).join('');
   return `<div class="${cls.filter(Boolean).join(' ')}" style="--g:${int(r.gap, 0, 80, 24)}px">${html}</div>`;
 }
 
-function renderCol(env: BlockEnv, col: any, n: number): string {
+async function renderCol(env: BlockEnv, col: any, n: number): Promise<string> {
   const span = int(col?.span, 1, 12, Math.max(1, Math.floor(12 / n)));
   const cls = ['col', `s${span}`, hideClassesOf(col)];
   env.rules.once(`s${span}`, 'desktop', spanRule(`s${span}`, span));
@@ -302,10 +302,10 @@ function renderCol(env: BlockEnv, col: any, n: number): string {
   if (b && int(b.w, 0, 12, 0) > 0) st.push(`border:${int(b.w, 0, 12, 0)}px ${BORDER_STYLES.includes(b.style) ? b.style : 'solid'} ${colorCss(b.color, 'var(--line)')}`);
   const fz = fsClass(env, col?.id, col?.fs);
   if (fz) cls.push(fz);
-  return `<div class="${cls.filter(Boolean).join(' ')}"${st.length ? ` style="${escapeHtml(st.join(';'))}"` : ''}>${renderBlocks(env, col?.blocks ?? [], { bare: true })}</div>`;
+  return `<div class="${cls.filter(Boolean).join(' ')}"${st.length ? ` style="${escapeHtml(st.join(';'))}"` : ''}>${await renderBlocks(env, col?.blocks ?? [], { bare: true })}</div>`;
 }
 
-export const SECTION_BLOCK: BlockDef = { type: 'section', css: LAYOUT_CSS, render: (env, b) => renderSection(env, b) };
+export const SECTION_BLOCK: BlockDef = { type: 'section', css: LAYOUT_CSS, render: async (env, b) => renderSection(env, b) };
 
 /** Adds the layout renderer to a registry (done once per app by the page renderer). */
 export function registerLayout(reg: BlockRegistry) {

@@ -1,3 +1,4 @@
+import { asyncForEach } from '../core/async.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -209,7 +210,7 @@ function wrap(toks: Tok[], width: number, size: number): Line[] {
 
 // --- document --------------------------------------------------------------------------------------------
 
-export function buildWikiPdf(app: App, pages: PageRow[], opts: { space: string; baseUrl: string; author: string; publicView?: boolean }): Uint8Array {
+export async function buildWikiPdf(app: App, pages: PageRow[], opts: { space: string; baseUrl: string; author: string; publicView?: boolean }): Promise<Uint8Array> {
   const uploadDir = join(app.config.dataDir, 'uploads');
   const cache = new Map<string, PdfImage | null>();
   const imageOf = (src: string): PdfImage | undefined => {
@@ -228,7 +229,7 @@ export function buildWikiPdf(app: App, pages: PageRow[], opts: { space: string; 
     return cache.get(src) ?? undefined;
   };
   const L = new Layout();
-  const day = (iso: string) => new Date(iso).toLocaleDateString('de-DE', { timeZone: app.location(pages[0]?.location_id ?? '')?.timezone || 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' });
+  const day = async (iso: string) => new Date(iso).toLocaleDateString('de-DE', { timeZone: (await app.location(pages[0]?.location_id ?? ''))?.timezone || 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' });
 
   const emitLines = (lines: Line[], x: number, size: number, lh: number) => {
     for (const ln of lines) {
@@ -449,17 +450,17 @@ export function buildWikiPdf(app: App, pages: PageRow[], opts: { space: string; 
     flush();
   }
 
-  pages.slice(0, 200).forEach((p, i) => {
+  (await asyncForEach(pages.slice(0, 200), async (p, i) => {
     if (i > 0) L.newPage();
     const titleLines = wrap(tokens([{ tag: '#text', attrs: {}, children: [], text: p.title }], { bold: true }), CW, 26);
     emitLines(titleLines, ML, 26, 33);
     L.y += 2;
-    paragraph([{ tag: '#text', attrs: {}, children: [], text: [opts.space, `Aktualisiert am ${day(p.updated_at)}`, p.updated_by_name].filter(Boolean).join(' · ') }], ML, CW, 10.5, { color: MUTED }, 6);
+    paragraph([{ tag: '#text', attrs: {}, children: [], text: [opts.space, `Aktualisiert am ${(await day(p.updated_at))}`, p.updated_by_name].filter(Boolean).join(' · ') }], ML, CW, 10.5, { color: MUTED }, 6);
     L.page.prims.push({ t: 'path', d: [['M', ML, L.y], ['L', ML + CW, L.y]], stroke: '#e2e8f0', sw: 1 });
     L.y += 14;
     // the PDF is a copy: no live data, no links into the app
     block(parseHtml(renderMarkdown(p.body, { publicView: true, baseLevel: 2 }).html), ML, CW);
-  });
+  }));
 
   const total = L.pages.length;
   const out: PdfPage[] = L.pages.slice(0, 400).map((pg, i) => {

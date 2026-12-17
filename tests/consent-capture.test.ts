@@ -15,11 +15,11 @@ beforeAll(async () => {
   await t.setup();
   loc = t.api.location;
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
-const flush = () => t.app.events.flush();
-const contactByEmail = (email: string) => t.app.db.get<any>('SELECT * FROM contacts WHERE location_id = ? AND email = ?', loc, email)!;
-const consentOf = async (email: string) => (await t.api.get(`/api/contacts/${contactByEmail(email).id}/consent`)).data;
+const flush = async () => (await t.app.events.flush());
+const contactByEmail = async (email: string) => (await t.app.db.get<any>('SELECT * FROM contacts WHERE location_id = ? AND email = ?', loc, email))!;
+const consentOf = async (email: string) => (await t.api.get(`/api/contacts/${(await contactByEmail(email)).id}/consent`)).data;
 const post = async (path: string, body: unknown) => {
   const r = await t.api.raw(path, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': UA }, body: JSON.stringify(body) });
   return { status: r.status, data: (await r.json().catch(() => null)) as any };
@@ -45,7 +45,7 @@ describe('webinar registration', () => {
     expect(set.status, JSON.stringify(set.data)).toBe(200);
   });
 
-  const register = (email: string, extra: Record<string, unknown> = {}) => post(`/api/public/webinars/${slug}/register`, { first_name: 'Erika', email, consent: true, session: MONDAY, tz: 'Europe/Berlin', ...extra });
+  const register = async (email: string, extra: Record<string, unknown> = {}) => (await post(`/api/public/webinars/${slug}/register`, { first_name: 'Erika', email, consent: true, session: MONDAY, tz: 'Europe/Berlin', ...extra }));
 
   it('records the ticked consent box with the text of the page (default text included), source and proof link', async () => {
     expect((await register('web1@example.com')).status).toBe(200);
@@ -55,10 +55,10 @@ describe('webinar registration', () => {
     expect(e, JSON.stringify(c.events)).toBeTruthy();
     expect(e).toMatchObject({ action: 'granted', source_kind: 'webinar', source_label: 'Mehr Kunden' });
     expect(e.proof_url).toContain(`/w/${slug}`);
-    expect(e.text).toContain('Erinnerungen per E-Mail');
+    expect(e.text).toContain('receive reminders by email');
     expect(c.channels.email.purposes.webinar.status).toBe('confirmed');
     // no double opt-in by default for webinars: no extra mail
-    expect(t.app.db.all("SELECT id FROM consent_doi WHERE contact_id = ?", contactByEmail('web1@example.com').id)).toEqual([]);
+    expect((await t.app.db.all("SELECT id FROM consent_doi WHERE contact_id = ?", (await contactByEmail('web1@example.com')).id))).toEqual([]);
   });
 
   it('the SMS reminder box is its own consent on the channel SMS', async () => {
@@ -75,7 +75,7 @@ describe('webinar registration', () => {
     await t.api.put('/api/consent/settings', { doi: { sources: { webinar: true } } });
     expect((await register('web4@example.com')).status).toBe(200);
     await flush();
-    const row = t.app.db.get<any>('SELECT * FROM consent_doi WHERE contact_id = ?', contactByEmail('web4@example.com').id);
+    const row = (await t.app.db.get<any>('SELECT * FROM consent_doi WHERE contact_id = ?', (await contactByEmail('web4@example.com')).id));
     expect(row).toMatchObject({ status: 'pending', channel: 'email' });
     expect((await consentOf('web4@example.com')).channels.email.purposes.webinar.status).toBe('pending');
     await t.api.put('/api/consent/settings', { doi: { sources: { webinar: false } } });
@@ -117,7 +117,7 @@ describe('community sign-up', () => {
   it('asks for the confirmation when double opt-in is on for communities', async () => {
     await t.api.put('/api/consent/settings', { doi: { sources: { community: true } } });
     expect(await join({ name: 'Clara Beispiel', email: 'club3@example.com', consent: '1', terms: '1' })).toBeLessThan(400);
-    expect(t.app.db.get<any>('SELECT status FROM consent_doi WHERE contact_id = ?', contactByEmail('club3@example.com').id)).toMatchObject({ status: 'pending' });
+    expect((await t.app.db.get<any>('SELECT status FROM consent_doi WHERE contact_id = ?', (await contactByEmail('club3@example.com')).id))).toMatchObject({ status: 'pending' });
     await t.api.put('/api/consent/settings', { doi: { sources: { community: false } } });
   });
 });
@@ -148,8 +148,8 @@ describe('the inquiry acknowledgment of the "Neuer Lead" recipe', () => {
     await flush();
     await new Promise((r) => setTimeout(r, 50));
     await flush();
-    const mails = t.app.db.all<any>(`SELECT subject, status, purpose, consent_basis FROM messages WHERE contact_id = ? AND source = 'Workflow'`, contactByEmail('anfrage@example.com').id);
-    expect(mails).toMatchObject([{ subject: expect.stringContaining('Danke für deine Anfrage'), purpose: 'transactional', consent_basis: 'exempt' }]);
+    const mails = (await t.app.db.all<any>(`SELECT subject, status, purpose, consent_basis FROM messages WHERE contact_id = ? AND source = 'Workflow'`, (await contactByEmail('anfrage@example.com')).id));
+    expect(mails).toMatchObject([{ subject: expect.stringContaining('Thanks for your enquiry'), purpose: 'transactional', consent_basis: 'exempt' }]);
     expect(mails[0].status).not.toBe('failed');
     await t.api.put('/api/consent/settings', { policy: 'legacy' });
   });

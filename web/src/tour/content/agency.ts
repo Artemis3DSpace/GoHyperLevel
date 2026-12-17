@@ -206,7 +206,7 @@ export const AGENCY_TOURS: Tour[] = [
     routes: ['agency/audit', 'settings/locations'],
     keywords: 'betrieb backup protokoll audit server ressourcen down ausfall störung',
     learned: ['Backups herunterladen and wo sie liegen', 'in Protokoll nachsehen, who what geändert has', 'The weekly server routine', 'Was tun, wenn eine Website nicht erreichbar ist'],
-    docs: { label: 'Handbuch: Betrieb', file: 'handbook.de', anchor: 'kapitel-13-betrieb' },
+    docs: { label: 'Handbuch: Betrieb', file: 'handbook.de', anchor: 'kapitel-13-operations' },
     steps: [
       { title: 'Backups', route: 'settings/locations', target: 'backups', text: 'Jeden Tag sichert the Server the Datenbank automatisch, the letzten 14 bleiben. here lädst du eins herunter or legst immediately eins to – z. B. vor großen Änderungen.' },
       { title: 'Backups außer Haus', target: 'backups', text: 'Lade regelmäßig (z. B. monatlich) a Backup herunter and leg es to einen zweiten Ort (Cloud-Speicher). Uploads wie Bilder liegen zusätzlich in Datenordner des Servers.' },

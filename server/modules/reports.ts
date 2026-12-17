@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { cached } from '../core/cache.js';
 import { parseJson } from '../core/db.js';
@@ -48,7 +49,14 @@ const principal = (ctx: Ctx): Principal => ({ user: ctx.user, locationId: ctx.lo
 
 const asHttp = <T>(fn: () => T): T => {
   try {
-    return fn();
+    const r = fn();
+    if (r && typeof (r as any).then === 'function') {
+      return (r as any).catch((e: unknown) => {
+        if (e instanceof ReportError) throw bad(e.message);
+        throw e;
+      });
+    }
+    return r;
   } catch (e) {
     if (e instanceof ReportError) throw bad(e.message);
     throw e;
@@ -60,27 +68,27 @@ function cleanVisibility(v: unknown, fallback: Visibility = 'private'): Visibili
 }
 
 /** Report config from the builder/API (validated against the sources). */
-function cleanConfig(app: App, v: any): ReportConfig {
+async function cleanConfig(app: App, v: any): Promise<ReportConfig> {
   if (!v || typeof v !== 'object') throw bad('Bericht fehlt');
   const viz = VIZ.includes(v.viz) ? v.viz : 'table';
   const query = v.query && typeof v.query === 'object' ? v.query : null;
   if (!query) throw bad('Bericht ohne Abfrage');
-  asHttp(() => normalizeQuery(query, sources(app), app.db));
+  await asHttp(async () => (await normalizeQuery(query, (await sources(app)), app.db)));
   const keep = ['source', 'measures', 'group_by', 'filters', 'date_field', 'range', 'compare', 'sort', 'limit'];
   const q = Object.fromEntries(keep.filter((k) => query[k] !== undefined).map((k) => [k, query[k]]));
   return { viz, query: q, ...(v.title ? { title: str(v.title, 'Titel', { max: 120 }) } : {}), ...(v.fixed_range ? { fixed_range: true } : {}) };
 }
 
 /** Every registered source the database can serve (+ the "Sub-Account" group). */
-function sources(app: App): ReportSource[] {
+async function sources(app: App): Promise<ReportSource[]> {
   const list: ReportSource[] = app.services.reportSources ?? [];
-  return list.filter((s) => hasTables(app.db, s.requires)).map(withLocationField);
+  return (await asyncFilter(list, async (s) => (await hasTables(app.db, s.requires)))).map(withLocationField);
 }
 
 /** The sources one caller may see: custom objects/properties of other sub-accounts stay hidden. */
-function sourcesFor(app: App, p: Principal): ReportSource[] {
+async function sourcesFor(app: App, p: Principal): Promise<ReportSource[]> {
   const u = p.user;
-  return scopeSources(sources(app), u?.role === 'admin' ? 'all' : u ? [...new Set([p.locationId, ...u.locations])] : [p.locationId]);
+  return scopeSources((await sources(app)), u?.role === 'admin' ? 'all' : u ? [...new Set([p.locationId, ...u.locations])] : [p.locationId]);
 }
 
 // --- scoping ------------------------------------------------------------------------------------
@@ -88,7 +96,7 @@ function sourcesFor(app: App, p: Principal): ReportSource[] {
 const isAdmin = (p: Principal) => p.user?.role === 'admin';
 
 /** Sub-accounts a report may read for this caller, checked against member areas and SaaS plans. */
-function allowedLocations(app: App, p: Principal, src: ReportSource, scope: string, wanted?: unknown): string[] {
+async function allowedLocations(app: App, p: Principal, src: ReportSource, scope: string, wanted?: unknown): Promise<string[]> {
   const u = p.user;
   if (u && u.role !== 'admin' && u.permissions && !u.permissions.includes(src.area as Permission)) {
     throw new HttpError(403, `Kein Zugriff auf „${PERMISSIONS[src.area as Permission] ?? src.area}“`);
@@ -98,19 +106,19 @@ function allowedLocations(app: App, p: Principal, src: ReportSource, scope: stri
   else if (!u) locs = [p.locationId];
   else if (u.role === 'admin') {
     // Cloud mode: customers' sub-accounts that are not open for support stay out of the operator's reports (app.services.hiddenLocations).
-    const hidden = app.services.hiddenLocations?.(u) as Set<string> | undefined;
-    locs = app.db.all<{ id: string }>('SELECT id FROM locations ORDER BY created_at').map((r) => r.id).filter((id) => !hidden?.has(id));
+    const hidden = (await app.services.hiddenLocations?.(u)) as Set<string> | undefined;
+    locs = (await app.db.all<{ id: string }>('SELECT id FROM locations ORDER BY created_at')).map((r) => r.id).filter((id) => !hidden?.has(id));
   }
-  else locs = u.locations.filter((l) => app.db.get('SELECT id FROM locations WHERE id = ?', l));
+  else locs = (await asyncFilter(u.locations, async (l) => (await app.db.get('SELECT id FROM locations WHERE id = ?', l))));
   if (Array.isArray(wanted) && wanted.length) {
     const set = new Set(wanted.map(String));
     locs = locs.filter((l) => set.has(l));
   }
   // SaaS plans: customer logins and sub-account keys never read areas their plan leaves out.
-  const blocked = app.services.saasAreaBlocked as ((loc: string, area: string) => boolean) | undefined;
+  const blocked = app.services.saasAreaBlocked as ((loc: string, area: string) => Promise<boolean>) | undefined;
   if (!isAdmin(p) && blocked) {
     const before = locs.length;
-    locs = locs.filter((l) => !blocked(l, src.area) && !blocked(l, 'dashboard'));
+    locs = await asyncFilter(locs, async (l) => !(await blocked(l, src.area)) && !(await blocked(l, 'dashboard')));
     if (before && !locs.length) throw new HttpError(403, `„${PERMISSIONS[src.area as Permission] ?? src.area}“ ist in deinem Tarif nicht enthalten`);
   }
   return locs;
@@ -118,29 +126,29 @@ function allowedLocations(app: App, p: Principal, src: ReportSource, scope: stri
 
 /** Record-access rules (modules/record-access.ts): a person with a limited view reports on their own records only. */
 function rowScope(app: App, p: Principal, locations: string[]) {
-  const hook = app.services.reportRowScope as ((p: Principal, src: ReportSource, locations: string[]) => { sql: string; params: any[] } | undefined) | undefined;
+  const hook = app.services.reportRowScope as ((p: Principal, src: ReportSource, locations: string[]) => Promise<{ sql: string; params: any[] } | undefined> | { sql: string; params: any[] } | undefined) | undefined;
   return hook ? { rowScope: (src: ReportSource) => hook(p, src, locations) } : {};
 }
 
-function tzOf(app: App, locationId: string) {
-  return app.location(locationId)?.timezone || 'Europe/Berlin';
+async function tzOf(app: App, locationId: string) {
+  return (await app.location(locationId))?.timezone || 'Europe/Berlin';
 }
 
 /** Runs one report for a caller. `overrides` come from a dashboard (its range and scope). */
-function run(app: App, p: Principal, input: any, opts: { scope?: string; locationIds?: unknown; range?: unknown; compare?: boolean } = {}): ReportResult {
-  return asHttp(() => {
-    const list = sourcesFor(app, p);
+async function run(app: App, p: Principal, input: any, opts: { scope?: string; locationIds?: unknown; range?: unknown; compare?: boolean } = {}): Promise<ReportResult> {
+  return (await asHttp(async () => {
+    const list = (await sourcesFor(app, p));
     const q = { ...input };
     if (opts.range !== undefined) q.range = opts.range;
     if (opts.compare !== undefined) q.compare = opts.compare;
-    const norm = normalizeQuery(q, list, app.db);
+    const norm = (await normalizeQuery(q, list, app.db));
     const src = list.find((s) => s.key === norm.source)!;
-    const locations = allowedLocations(app, p, src, opts.scope ?? 'location', opts.locationIds);
+    const locations = (await allowedLocations(app, p, src, opts.scope ?? 'location', opts.locationIds));
     // Record-access rules: a source whose numbers would show a field hidden from this person is closed to them.
-    const why = (app.services.reportBlocked as ((p: Principal, sourceKey: string, locations: string[]) => string | undefined) | undefined)?.(p, src.key, locations);
+    const why = await (app.services.reportBlocked as ((p: Principal, sourceKey: string, locations: string[]) => Promise<string | undefined> | string | undefined) | undefined)?.(p, src.key, locations);
     if (why) throw new HttpError(403, why);
-    return runReport({ db: app.db, sources: list, locations, tz: tzOf(app, p.locationId), timeoutMs: app.services.reportTimeoutMs ?? 8000, maxRows: 1000, ...rowScope(app, p, locations) }, q);
-  });
+    return (await runReport({ db: app.db, sources: list, locations, tz: (await tzOf(app, p.locationId)), timeoutMs: app.services.reportTimeoutMs ?? 8000, maxRows: 1000, ...rowScope(app, p, locations) }, q));
+  }));
 }
 
 // --- access to saved things ---------------------------------------------------------------------
@@ -180,50 +188,50 @@ function cleanSettings(v: any, cur: Record<string, any> = {}) {
   return s;
 }
 
-function cleanWidgets(app: App, list: unknown): Widget[] {
+async function cleanWidgets(app: App, list: unknown): Promise<Widget[]> {
   if (!Array.isArray(list)) throw bad('Widgets fehlen');
   if (list.length > 40) throw bad('Höchstens 40 Widgets je Dashboard');
   const clamp = (v: unknown, lo: number, hi: number, d: number) => Math.max(lo, Math.min(hi, Math.round(Number.isFinite(Number(v)) ? Number(v) : d)));
-  return list.map((w: any) => {
+  return (await asyncMap(list, async (w: any) => {
     const reportId = w?.report_id ? String(w.report_id) : undefined;
-    if (reportId && !app.db.get('SELECT id FROM report_definitions WHERE id = ?', reportId)) throw bad('Gespeicherter Bericht nicht gefunden');
+    if (reportId && !(await app.db.get('SELECT id FROM report_definitions WHERE id = ?', reportId))) throw bad('Gespeicherter Bericht nicht gefunden');
     const width = clamp(w?.w, 1, 12, 6);
     return {
       id: w?.id && /^[\w-]{1,40}$/.test(String(w.id)) ? String(w.id) : id(10),
       title: str(w?.title, 'Titel', { max: 120 }) || 'Bericht',
-      ...(reportId ? { report_id: reportId } : { config: cleanConfig(app, w?.config) }),
+      ...(reportId ? { report_id: reportId } : { config: await cleanConfig(app, w?.config) }),
       w: width,
       h: clamp(w?.h, 1, 12, 4),
       x: clamp(w?.x, 0, 12 - width, 0),
       y: clamp(w?.y, 0, 1000, 0),
     };
-  });
+  }));
 }
 
 /** Widget configs with library reports resolved (a report the viewer may not see becomes an error). */
-function resolveWidget(app: App, p: Principal, w: Widget): { config?: ReportConfig; error?: string } {
+async function resolveWidget(app: App, p: Principal, w: Widget): Promise<{ config?: ReportConfig; error?: string }> {
   if (!w.report_id) return { config: w.config };
-  const r = parseJson(app.db.get('SELECT * FROM report_definitions WHERE id = ?', w.report_id), ['config']);
+  const r = parseJson((await app.db.get('SELECT * FROM report_definitions WHERE id = ?', w.report_id)), ['config']);
   if (!r) return { error: 'Bericht wurde gelöscht' };
   if (!canSee(p, r as Owned)) return { error: 'Kein Zugriff auf diesen Bericht' };
   return { config: r.config };
 }
 
-function dashboardData(app: App, p: Principal, dash: any, overrides: { range?: unknown; scope?: string; locationIds?: unknown; compare?: boolean } = {}) {
+async function dashboardData(app: App, p: Principal, dash: any, overrides: { range?: unknown; scope?: string; locationIds?: unknown; compare?: boolean } = {}) {
   const s = dash.settings ?? {};
   const range = overrides.range ?? s.range ?? 'last_30_days';
   const scope = overrides.scope ?? s.scope ?? 'location';
   const locationIds = overrides.locationIds ?? s.location_ids;
-  const widgets = (dash.widgets as Widget[]).map((w) => {
-    const { config, error } = resolveWidget(app, p, w);
+  const widgets = (await asyncMap((dash.widgets as Widget[]), async (w) => {
+    const { config, error } = (await resolveWidget(app, p, w));
     if (!config) return { id: w.id, error };
     try {
-      const result = run(app, p, config.query, { scope, locationIds, ...(config.fixed_range ? {} : { range }), ...(overrides.compare ? { compare: true } : {}) });
+      const result = await run(app, p, config.query, { scope, locationIds, ...(config.fixed_range ? {} : { range }), ...(overrides.compare ? { compare: true } : {}) });
       return { id: w.id, viz: config.viz, result };
     } catch (e) {
       return { id: w.id, viz: config.viz, error: (e as Error).message };
     }
-  });
+  }));
   return { widgets, range, scope };
 }
 
@@ -340,31 +348,31 @@ export const reportsModule: Module = {
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
     // Keep closed_at in step with the deal status.
-    app.events.on('opportunity.status_changed', (e) => {
+    app.events.on('opportunity.status_changed', async (e) => {
       const o = e.data.opportunity;
-      if (o?.id) db.run(`UPDATE opportunities SET closed_at = CASE WHEN status = 'open' THEN NULL ELSE COALESCE(?, closed_at) END WHERE id = ?`, e.at, o.id);
+      if (o?.id) await db.run(`UPDATE opportunities SET closed_at = CASE WHEN status = 'open' THEN NULL ELSE COALESCE(?, closed_at) END WHERE id = ?`, e.at, o.id);
     });
-    app.events.on('opportunity.created', (e) => {
+    app.events.on('opportunity.created', async (e) => {
       const o = e.data.opportunity;
-      if (o?.id && o.status && o.status !== 'open') db.run('UPDATE opportunities SET closed_at = COALESCE(closed_at, created_at) WHERE id = ?', o.id);
+      if (o?.id && o.status && o.status !== 'open') await db.run('UPDATE opportunities SET closed_at = COALESCE(closed_at, created_at) WHERE id = ?', o.id);
     });
 
     // --- metadata & running -------------------------------------------------------------------
-    router.get('/api/reports/sources', 'location', (ctx) => {
+    router.get('/api/reports/sources', 'location', async (ctx) => {
       const p = principal(ctx);
       const u = p.user;
-      const blocked = app.services.saasAreaBlocked as ((loc: string, area: string) => boolean) | undefined;
+      const blocked = app.services.saasAreaBlocked as ((loc: string, area: string) => Promise<boolean>) | undefined;
+      const visible = (await sourcesFor(app, p))
+        .filter((s) => !u || u.role === 'admin' || !u.permissions || u.permissions.includes(s.area as Permission));
+      const allowed = blocked && !isAdmin(p) ? await asyncFilter(visible, async (s) => !(await blocked(p.locationId, s.area))) : visible;
       return {
-        sources: sourcesFor(app, p)
-          .filter((s) => !u || u.role === 'admin' || !u.permissions || u.permissions.includes(s.area as Permission))
-          .filter((s) => isAdmin(p) || !blocked?.(p.locationId, s.area))
-          .map((s) => ({
+        sources: (await asyncMap(allowed, async (s) => ({
             key: s.key,
             label: s.label,
             description: s.description ?? '',
             dateField: s.dateField,
             countLabel: s.countLabel ?? 'Anzahl',
-            fields: usableFields(db, s).map((f) => ({
+            fields: (await usableFields(db, s)).map((f) => ({
               key: f.key,
               label: f.label,
               type: f.type,
@@ -376,50 +384,50 @@ export const reportsModule: Module = {
               ops: OPS[f.type],
             })),
             calcs: (s.calcs ?? []).filter((c) => !c.join || s.joins?.[c.join]).map((c) => ({ key: c.key, label: c.label, format: c.format ?? 'number', description: c.description ?? '' })),
-          })),
+          }))),
         ranges: RANGE_PRESETS,
         canAgency: isAdmin(p) || (u?.locations.length ?? 0) > 1,
-        locations: (isAdmin(p) ? visibleLocations(app, u, db.all('SELECT id, name FROM locations ORDER BY name')) : db.all(`SELECT id, name FROM locations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name`, JSON.stringify(u ? u.locations : [p.locationId]))),
+        locations: (isAdmin(p) ? (await visibleLocations(app, u, (await db.all('SELECT id, name FROM locations ORDER BY name')))) : (await db.all(`SELECT id, name FROM locations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name`, JSON.stringify(u ? u.locations : [p.locationId])))),
       };
     });
 
     const body = (ctx: Ctx) => (ctx.body?.query && typeof ctx.body.query === 'object' ? ctx.body.query : ctx.body);
     router.post('/api/reports/run', 'location', (ctx) => run(app, principal(ctx), body(ctx), { scope: ctx.body?.scope, locationIds: ctx.body?.location_ids }));
-    router.post('/api/reports/export.csv', 'location', (ctx) => {
-      const r = run(app, principal(ctx), body(ctx), { scope: ctx.body?.scope, locationIds: ctx.body?.location_ids });
+    router.post('/api/reports/export.csv', 'location', async (ctx) => {
+      const r = (await run(app, principal(ctx), body(ctx), { scope: ctx.body?.scope, locationIds: ctx.body?.location_ids }));
       const file = `${(str(ctx.body?.name, 'Name', { max: 80 }) || r.source.label).replace(/[^\wäöüÄÖÜß-]+/g, '-')}.csv`;
       return { __raw: true as const, status: 200, headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${encodeURIComponent(file)}"` }, body: toCsv(r) };
     });
     router.get('/api/reports/values', 'location', (ctx) =>
-      asHttp(() => {
-        const list = sourcesFor(app, principal(ctx));
+      asHttp(async () => {
+        const list = (await sourcesFor(app, principal(ctx)));
         const src = list.find((s) => s.key === ctx.query.get('source'));
         if (!src) throw bad('Unbekannte Datenquelle');
-        const locations = allowedLocations(app, principal(ctx), src, ctx.query.get('scope') ?? 'location');
-        return fieldValues({ db, sources: list, locations, tz: tzOf(app, ctx.locationId), timeoutMs: 4000, ...rowScope(app, principal(ctx), locations) }, src.key, String(ctx.query.get('field') ?? ''));
+        const locations = (await allowedLocations(app, principal(ctx), src, ctx.query.get('scope') ?? 'location'));
+        return (await fieldValues({ db, sources: list, locations, tz: (await tzOf(app, ctx.locationId)), timeoutMs: 4000, ...rowScope(app, principal(ctx), locations) }, src.key, String(ctx.query.get('field') ?? '')));
       }),
     );
 
     // --- library ------------------------------------------------------------------------------
-    const getReport = (rid: string) => parseJson(db.get('SELECT * FROM report_definitions WHERE id = ?', rid), ['config']);
-    const visibleReport = (ctx: Ctx, rid: string) => {
-      const r = getReport(rid);
+    const getReport = async (rid: string) => parseJson((await db.get('SELECT * FROM report_definitions WHERE id = ?', rid)), ['config']);
+    const visibleReport = async (ctx: Ctx, rid: string) => {
+      const r = (await getReport(rid));
       if (!r || !canSee(principal(ctx), r as Owned)) throw notFound('Bericht nicht gefunden');
       return r;
     };
-    router.get('/api/reports/library', 'location', (ctx) => {
+    router.get('/api/reports/library', 'location', async (ctx) => {
       const p = principal(ctx);
-      return db
-        .all('SELECT * FROM report_definitions ORDER BY updated_at DESC LIMIT 1000')
+      return (await db
+        .all('SELECT * FROM report_definitions ORDER BY updated_at DESC LIMIT 1000'))
         .map((r) => parseJson(r, ['config']))
         .filter((r) => canSee(p, r as Owned))
         .map((r) => ({ ...r, can_edit: canEdit(p, r as Owned) }));
     });
-    router.get('/api/reports/library/:id', 'location', (ctx) => {
-      const r = visibleReport(ctx, ctx.params.id);
+    router.get('/api/reports/library/:id', 'location', async (ctx) => {
+      const r = (await visibleReport(ctx, ctx.params.id));
       return { ...r, can_edit: canEdit(principal(ctx), r as Owned) };
     });
-    router.post('/api/reports/library', 'location', (ctx) => {
+    router.post('/api/reports/library', 'location', async (ctx) => {
       const u = needUser(principal(ctx));
       const row = {
         id: id(),
@@ -427,54 +435,54 @@ export const reportsModule: Module = {
         owner_id: u.id,
         name: str(ctx.body.name, 'Name', { required: true, max: 120 }),
         description: str(ctx.body.description, 'Beschreibung', { max: 1000 }),
-        config: cleanConfig(app, ctx.body.config),
+        config: (await cleanConfig(app, ctx.body.config)),
         visibility: cleanVisibility(ctx.body.visibility),
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('report_definitions', row);
+      await db.insert('report_definitions', row);
       return row;
     });
-    router.patch('/api/reports/library/:id', 'location', (ctx) => {
-      const r = visibleReport(ctx, ctx.params.id);
+    router.patch('/api/reports/library/:id', 'location', async (ctx) => {
+      const r = (await visibleReport(ctx, ctx.params.id));
       if (!canEdit(principal(ctx), r as Owned)) throw new HttpError(403, 'Nur die Person, die den Bericht angelegt hat, kann ihn ändern');
       const patch: Record<string, unknown> = { updated_at: now() };
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 120 });
       if (ctx.body.description !== undefined) patch.description = str(ctx.body.description, 'Beschreibung', { max: 1000 });
-      if (ctx.body.config !== undefined) patch.config = cleanConfig(app, ctx.body.config);
+      if (ctx.body.config !== undefined) patch.config = await cleanConfig(app, ctx.body.config);
       if (ctx.body.visibility !== undefined) patch.visibility = cleanVisibility(ctx.body.visibility);
-      db.update('report_definitions', r.id, patch);
+      await db.update('report_definitions', r.id, patch);
       return getReport(r.id);
     });
-    router.delete('/api/reports/library/:id', 'location', (ctx) => {
-      const r = visibleReport(ctx, ctx.params.id);
+    router.delete('/api/reports/library/:id', 'location', async (ctx) => {
+      const r = (await visibleReport(ctx, ctx.params.id));
       if (!canEdit(principal(ctx), r as Owned)) throw new HttpError(403, 'Nur die Person, die den Bericht angelegt hat, kann ihn löschen');
-      db.run('DELETE FROM report_definitions WHERE id = ?', r.id);
+      await db.run('DELETE FROM report_definitions WHERE id = ?', r.id);
       return { ok: true };
     });
 
     // --- dashboards ---------------------------------------------------------------------------
-    const getDash = (did: string) => parseJson(db.get('SELECT * FROM report_dashboards WHERE id = ?', did), DASH_JSON);
-    const visibleDash = (ctx: Ctx, did: string) => {
-      const d = getDash(did);
+    const getDash = async (did: string) => parseJson((await db.get('SELECT * FROM report_dashboards WHERE id = ?', did)), DASH_JSON);
+    const visibleDash = async (ctx: Ctx, did: string) => {
+      const d = (await getDash(did));
       if (!d || !canSee(principal(ctx), d as Owned)) throw notFound('Dashboard nicht gefunden');
       return d;
     };
     const withMeta = (p: Principal, d: any) => ({ ...d, can_edit: canEdit(p, d as Owned), is_owner: !!p.user && d.owner_id === p.user.id });
-    const defaultOf = (u?: User) => (u ? db.get('SELECT default_dashboard_id d FROM report_user_prefs WHERE user_id = ?', u.id)?.d ?? null : null);
+    const defaultOf = async (u?: User) => (u ? (await db.get('SELECT default_dashboard_id d FROM report_user_prefs WHERE user_id = ?', u.id))?.d ?? null : null);
 
-    router.get('/api/reports/dashboards', 'location', (ctx) => {
+    router.get('/api/reports/dashboards', 'location', async (ctx) => {
       const p = principal(ctx);
-      const list = db
-        .all('SELECT * FROM report_dashboards ORDER BY name COLLATE NOCASE LIMIT 1000')
+      const list = (await db
+        .all('SELECT * FROM report_dashboards ORDER BY LOWER(name) LIMIT 1000'))
         .map((d) => parseJson(d, DASH_JSON))
         .filter((d) => canSee(p, d as Owned))
         .map((d) => withMeta(p, d));
-      return { dashboards: list, default_id: defaultOf(p.user) };
+      return { dashboards: list, default_id: (await defaultOf(p.user)) };
     });
-    router.get('/api/reports/dashboards/:id', 'location', (ctx) => withMeta(principal(ctx), visibleDash(ctx, ctx.params.id)));
-    router.get('/api/reports/dashboards/:id/data', 'location', (ctx) => cached(app, ctx, 15_000, () => {
-      const d = visibleDash(ctx, ctx.params.id);
+    router.get('/api/reports/dashboards/:id', 'location', async (ctx) => withMeta(principal(ctx), (await visibleDash(ctx, ctx.params.id))));
+    router.get('/api/reports/dashboards/:id/data', 'location', async (ctx) => (await cached(app, ctx, 15_000, async () => {
+      const d = await visibleDash(ctx, ctx.params.id);
       const q = ctx.query;
       let range: unknown;
       const r = q.get('range');
@@ -491,8 +499,8 @@ export const reportsModule: Module = {
         locationIds: q.getAll('location_id').length ? q.getAll('location_id') : undefined,
         compare: q.get('compare') === '1' ? true : undefined,
       });
-    }));
-    router.post('/api/reports/dashboards', 'location', (ctx) => {
+    })));
+    router.post('/api/reports/dashboards', 'location', async (ctx) => {
       const u = needUser(principal(ctx));
       const row = {
         id: id(),
@@ -500,41 +508,41 @@ export const reportsModule: Module = {
         owner_id: u.id,
         name: str(ctx.body.name, 'Name', { required: true, max: 120 }),
         visibility: cleanVisibility(ctx.body.visibility),
-        widgets: cleanWidgets(app, ctx.body.widgets ?? []),
+        widgets: (await cleanWidgets(app, ctx.body.widgets ?? [])),
         settings: cleanSettings(ctx.body.settings, { range: 'last_30_days', scope: 'location', refresh: 0 }),
         template: null,
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('report_dashboards', row);
+      await db.insert('report_dashboards', row);
       return withMeta(principal(ctx), row);
     });
-    router.patch('/api/reports/dashboards/:id', 'location', (ctx) => {
+    router.patch('/api/reports/dashboards/:id', 'location', async (ctx) => {
       const p = principal(ctx);
-      const d = visibleDash(ctx, ctx.params.id);
+      const d = (await visibleDash(ctx, ctx.params.id));
       if (!canEdit(p, d as Owned)) throw new HttpError(403, 'Dieses Dashboard kannst du nur ansehen');
       const patch: Record<string, unknown> = { updated_at: now() };
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 120 });
       // Only the owner decides who else sees it.
       if (ctx.body.visibility !== undefined && d.owner_id === p.user!.id) patch.visibility = cleanVisibility(ctx.body.visibility);
-      if (ctx.body.widgets !== undefined) patch.widgets = cleanWidgets(app, ctx.body.widgets);
+      if (ctx.body.widgets !== undefined) patch.widgets = await cleanWidgets(app, ctx.body.widgets);
       if (ctx.body.settings !== undefined) patch.settings = cleanSettings(ctx.body.settings, d.settings);
-      db.update('report_dashboards', d.id, patch);
-      return withMeta(p, getDash(d.id));
+      await db.update('report_dashboards', d.id, patch);
+      return withMeta(p, (await getDash(d.id)));
     });
-    router.delete('/api/reports/dashboards/:id', 'location', (ctx) => {
+    router.delete('/api/reports/dashboards/:id', 'location', async (ctx) => {
       const p = principal(ctx);
-      const d = visibleDash(ctx, ctx.params.id);
+      const d = (await visibleDash(ctx, ctx.params.id));
       if (!p.user || (d.owner_id !== p.user.id && p.user.role !== 'admin')) throw new HttpError(403, 'Nur die Person, die das Dashboard angelegt hat, kann es löschen');
-      db.run('DELETE FROM report_dashboards WHERE id = ?', d.id);
-      db.run('UPDATE report_user_prefs SET default_dashboard_id = NULL WHERE default_dashboard_id = ?', d.id);
+      await db.run('DELETE FROM report_dashboards WHERE id = ?', d.id);
+      await db.run('UPDATE report_user_prefs SET default_dashboard_id = NULL WHERE default_dashboard_id = ?', d.id);
       return { ok: true };
     });
-    router.put('/api/reports/default', 'location', (ctx) => {
+    router.put('/api/reports/default', 'location', async (ctx) => {
       const u = needUser(principal(ctx));
       const did = ctx.body.dashboard_id ? String(ctx.body.dashboard_id) : null;
-      if (did) visibleDash(ctx, did);
-      db.run(
+      if (did) await visibleDash(ctx, did);
+      await db.run(
         `INSERT INTO report_user_prefs (user_id, default_dashboard_id, updated_at) VALUES (?, ?, ?)
          ON CONFLICT(user_id) DO UPDATE SET default_dashboard_id = excluded.default_dashboard_id, updated_at = excluded.updated_at`,
         u.id, did, now(),
@@ -544,11 +552,11 @@ export const reportsModule: Module = {
 
     // --- templates ----------------------------------------------------------------------------
     router.get('/api/reports/templates', 'location', () => TEMPLATES.map((t) => ({ key: t.key, name: t.name, description: t.description, widgets: t.widgets.map((w) => w.title) })));
-    router.post('/api/reports/templates/:key', 'location', (ctx) => {
+    router.post('/api/reports/templates/:key', 'location', async (ctx) => {
       const u = needUser(principal(ctx));
       const t = TEMPLATES.find((x) => x.key === ctx.params.key);
       if (!t) throw notFound('Vorlage nicht gefunden');
-      const available = new Set(sources(app).map((s) => s.key));
+      const available = new Set((await sources(app)).map((s) => s.key));
       const parts = t.widgets.filter((w) => available.has(String(w.config.query.source)));
       const pos = packWidgets(parts);
       const widgets: Widget[] = parts.map((w, i) => ({ id: id(10), title: w.title, config: w.config, w: w.w, h: w.h, ...pos[i] }));
@@ -564,16 +572,16 @@ export const reportsModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('report_dashboards', row);
+      await db.insert('report_dashboards', row);
       return withMeta(principal(ctx), row);
     });
 
     // --- scheduled e-mails --------------------------------------------------------------------
     const mailer = (loc: any, mail: OutMail): Promise<{ status: string }> => (app.services.reportMailer ?? deliverEmail)(loc, mail);
-    const getSchedule = (sid: string) => parseJson(db.get('SELECT * FROM report_schedules WHERE id = ?', sid), ['recipients']);
-    const mySchedule = (ctx: Ctx, sid: string) => {
+    const getSchedule = async (sid: string) => parseJson((await db.get('SELECT * FROM report_schedules WHERE id = ?', sid)), ['recipients']);
+    const mySchedule = async (ctx: Ctx, sid: string) => {
       const u = needUser(principal(ctx));
-      const s = getSchedule(sid);
+      const s = (await getSchedule(sid));
       if (!s || (s.owner_id !== u.id && u.role !== 'admin')) throw notFound('Zeitplan nicht gefunden');
       return s;
     };
@@ -594,8 +602,8 @@ export const reportsModule: Module = {
     };
 
     /** Builds the e-mail of a schedule with the owner's rights at send time. */
-    const buildEmail = (s: any) => {
-      const owner = db.get('SELECT * FROM users WHERE id = ?', s.owner_id);
+    const buildEmail = async (s: any) => {
+      const owner = (await db.get('SELECT * FROM users WHERE id = ?', s.owner_id));
       if (!owner) throw new Error('Die Person, die den Zeitplan angelegt hat, gibt es nicht mehr');
       const p: Principal = {
         user: { id: owner.id, email: owner.email, name: owner.name, role: owner.role, locations: JSON.parse(owner.locations || '[]'), permissions: owner.permissions ? JSON.parse(owner.permissions) : null },
@@ -608,55 +616,55 @@ export const reportsModule: Module = {
       let link = `${app.baseUrl()}/app/reports`;
       let widgets: { title: string; viz: string; result?: ReportResult; error?: string }[] = [];
       if (s.dashboard_id) {
-        const d = getDash(s.dashboard_id);
+        const d = (await getDash(s.dashboard_id));
         if (!d || !canSee(p, d as Owned)) throw new Error('Dashboard nicht gefunden');
         title = d.name;
         link = `${app.baseUrl()}/app/reports/d/${d.id}`;
-        const data = dashboardData(app, p, d, { range, compare: true });
-        widgets = (d.widgets as Widget[]).map((w) => {
-          const x = data.widgets.find((y) => y.id === w.id)!;
+        const data = (await dashboardData(app, p, d, { range, compare: true }));
+        widgets = (await asyncMap((d.widgets as Widget[]), async (w) => {
+          const x = (await data.widgets.find((y) => y.id === w.id))!;
           return { title: w.title, viz: x.viz ?? 'table', result: (x as any).result, error: x.error };
-        });
+        }));
       } else {
-        const r = getReport(s.report_id);
+        const r = (await getReport(s.report_id));
         if (!r || !canSee(p, r as Owned)) throw new Error('Bericht nicht gefunden');
         title = r.name;
         link = `${app.baseUrl()}/app/reports/r/${r.id}`;
         try {
-          widgets = [{ title: r.name, viz: r.config.viz, result: run(app, p, r.config.query, { ...(r.config.fixed_range ? {} : { range }), compare: true }) }];
+          widgets = [{ title: r.name, viz: r.config.viz, result: (await run(app, p, r.config.query, { ...(r.config.fixed_range ? {} : { range }), compare: true })) }];
         } catch (e) {
           widgets = [{ title: r.name, viz: r.config.viz, error: (e as Error).message }];
         }
       }
       // The period the schedule reports on (fixed-range widgets keep theirs, e.g. "open invoices").
-      const period = s.report_id ? (widgets[0]?.result?.range ?? resolveRange(range, tzOf(app, s.location_id)).current) : resolveRange(range, tzOf(app, s.location_id)).current;
-      const brand = effectiveBranding(app, s.location_id).name || 'HyperLevel';
+      const period = s.report_id ? (widgets[0]?.result?.range ?? resolveRange(range, (await tzOf(app, s.location_id))).current) : resolveRange(range, (await tzOf(app, s.location_id))).current;
+      const brand = (await effectiveBranding(app, s.location_id)).name || 'HyperLevel';
       const mail = renderReportEmail({ title, rangeLabel: `${period.label} · ${period.dates}`, link, brand, widgets });
       return { subject: s.subject || `${title} – ${period.label}`, ...mail };
     };
 
     const sendSchedule = async (s: any) => {
-      const loc = app.location(s.location_id);
+      const loc = (await app.location(s.location_id));
       if (!loc) return 'Sub-Account fehlt';
       let status = '';
       try {
-        const mail = buildEmail(s);
+        const mail = (await buildEmail(s));
         const results: string[] = [];
         for (const to of s.recipients as string[]) results.push((await mailer(loc, { to, subject: mail.subject, html: mail.html, text: mail.text })).status);
         status = results.includes('sent') ? `gesendet an ${results.length}` : results.includes('logged') ? 'nur protokolliert (kein E-Mail-Versand eingerichtet)' : results.join(', ');
       } catch (e) {
         status = `Fehler: ${(e as Error).message}`;
       }
-      db.run('UPDATE report_schedules SET last_sent_at = ?, last_status = ? WHERE id = ?', now(), status.slice(0, 300), s.id);
+      await db.run('UPDATE report_schedules SET last_sent_at = ?, last_status = ? WHERE id = ?', now(), status.slice(0, 300), s.id);
       return status;
     };
 
     /** Sends every due schedule once and moves it to its next date (also used by tests). */
     const runDue = async (at = new Date()) => {
-      const due = db.all('SELECT * FROM report_schedules WHERE active = 1 AND next_at IS NOT NULL AND next_at <= ? ORDER BY next_at LIMIT 50', at.toISOString());
+      const due = (await db.all('SELECT * FROM report_schedules WHERE active = 1 AND next_at IS NOT NULL AND next_at <= ? ORDER BY next_at LIMIT 50', at.toISOString()));
       for (const raw of due) {
         const s = parseJson(raw, ['recipients']);
-        db.run('UPDATE report_schedules SET next_at = ? WHERE id = ?', nextRun(s as any, tzOf(app, s.location_id), at).toISOString(), s.id);
+        await db.run('UPDATE report_schedules SET next_at = ? WHERE id = ?', nextRun(s as any, (await tzOf(app, s.location_id)), at).toISOString(), s.id);
         await sendSchedule(s);
       }
       return due.length;
@@ -664,23 +672,23 @@ export const reportsModule: Module = {
     app.services.reportSchedulesRun = runDue;
     app.onTick(() => runDue().then(() => undefined));
 
-    router.get('/api/reports/schedules', 'location', (ctx) => {
+    router.get('/api/reports/schedules', 'location', async (ctx) => {
       const u = needUser(principal(ctx));
-      const rows = u.role === 'admin' ? db.all('SELECT * FROM report_schedules ORDER BY created_at DESC') : db.all('SELECT * FROM report_schedules WHERE owner_id = ? ORDER BY created_at DESC', u.id);
-      return rows.map((r) => {
+      const rows = u.role === 'admin' ? (await db.all('SELECT * FROM report_schedules ORDER BY created_at DESC')) : (await db.all('SELECT * FROM report_schedules WHERE owner_id = ? ORDER BY created_at DESC', u.id));
+      return (await asyncMap(rows, async (r) => {
         const s = parseJson(r, ['recipients']);
-        const target = s.dashboard_id ? db.get('SELECT name FROM report_dashboards WHERE id = ?', s.dashboard_id) : db.get('SELECT name FROM report_definitions WHERE id = ?', s.report_id);
+        const target = s.dashboard_id ? (await db.get('SELECT name FROM report_dashboards WHERE id = ?', s.dashboard_id)) : (await db.get('SELECT name FROM report_definitions WHERE id = ?', s.report_id));
         return { ...s, target_name: target?.name ?? '–' };
-      });
+      }));
     });
-    router.post('/api/reports/schedules', 'location', (ctx) => {
+    router.post('/api/reports/schedules', 'location', async (ctx) => {
       const p = principal(ctx);
       const u = needUser(p);
       const b = ctx.body ?? {};
       const dashboardId = b.dashboard_id ? String(b.dashboard_id) : null;
       const reportId = !dashboardId && b.report_id ? String(b.report_id) : null;
-      if (dashboardId) visibleDash(ctx, dashboardId);
-      else if (reportId) visibleReport(ctx, reportId);
+      if (dashboardId) await visibleDash(ctx, dashboardId);
+      else if (reportId) await visibleReport(ctx, reportId);
       else throw bad('Dashboard oder Bericht wählen');
       const t = timing(b);
       const row = {
@@ -694,35 +702,35 @@ export const reportsModule: Module = {
         range: b.range && RANGE_PRESETS[b.range] ? String(b.range) : '',
         subject: str(b.subject, 'Betreff', { max: 200 }),
         active: b.active === false ? 0 : 1,
-        next_at: nextRun(t, tzOf(app, ctx.locationId), new Date()).toISOString(),
+        next_at: nextRun(t, (await tzOf(app, ctx.locationId)), new Date()).toISOString(),
         last_status: '',
         created_at: now(),
       };
-      db.insert('report_schedules', row);
+      await db.insert('report_schedules', row);
       return getSchedule(row.id);
     });
-    router.patch('/api/reports/schedules/:id', 'location', (ctx) => {
-      const s = mySchedule(ctx, ctx.params.id);
+    router.patch('/api/reports/schedules/:id', 'location', async (ctx) => {
+      const s = (await mySchedule(ctx, ctx.params.id));
       const b = ctx.body ?? {};
       const t = timing(b, s);
-      const patch: Record<string, unknown> = { ...t, next_at: nextRun(t, tzOf(app, s.location_id), new Date()).toISOString() };
+      const patch: Record<string, unknown> = { ...t, next_at: nextRun(t, (await tzOf(app, s.location_id)), new Date()).toISOString() };
       if (b.recipients !== undefined) patch.recipients = cleanRecipients(b.recipients);
       if (b.range !== undefined) patch.range = RANGE_PRESETS[b.range] ? String(b.range) : '';
       if (b.subject !== undefined) patch.subject = str(b.subject, 'Betreff', { max: 200 });
       if (b.active !== undefined) patch.active = b.active ? 1 : 0;
-      db.update('report_schedules', s.id, patch);
+      await db.update('report_schedules', s.id, patch);
       return getSchedule(s.id);
     });
-    router.delete('/api/reports/schedules/:id', 'location', (ctx) => {
-      const s = mySchedule(ctx, ctx.params.id);
-      db.run('DELETE FROM report_schedules WHERE id = ?', s.id);
+    router.delete('/api/reports/schedules/:id', 'location', async (ctx) => {
+      const s = (await mySchedule(ctx, ctx.params.id));
+      await db.run('DELETE FROM report_schedules WHERE id = ?', s.id);
       return { ok: true };
     });
-    router.post('/api/reports/schedules/:id/send', 'location', async (ctx) => ({ status: await sendSchedule(mySchedule(ctx, ctx.params.id)) }));
-    router.get('/api/reports/schedules/:id/preview', 'location', (ctx) => {
-      const s = mySchedule(ctx, ctx.params.id);
+    router.post('/api/reports/schedules/:id/send', 'location', async (ctx) => ({ status: await sendSchedule((await mySchedule(ctx, ctx.params.id))) }));
+    router.get('/api/reports/schedules/:id/preview', 'location', async (ctx) => {
+      const s = await mySchedule(ctx, ctx.params.id);
       try {
-        const mail = buildEmail(s);
+        const mail = (await buildEmail(s));
         return { subject: mail.subject, html: mail.html, text: mail.text };
       } catch (e) {
         throw bad((e as Error).message);

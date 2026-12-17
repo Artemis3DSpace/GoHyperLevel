@@ -54,7 +54,7 @@ export const msgDraftsModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...MSG_DRAFT_TOOLS];
 
-    router.post('/api/conversations/drafts', 'location', (ctx) => {
+    router.post('/api/conversations/drafts', 'location', async (ctx) => {
       const channel = ctx.body.channel as DraftChannel;
       if (!DRAFT_CHANNELS.includes(channel)) throw bad('Kanal: sms oder whatsapp (E-Mail-Entwürfe: ghl_draft_email)');
       const body = str(ctx.body.body, 'Nachricht', { required: true, max: DRAFT_LIMITS[channel] }).trim();
@@ -62,22 +62,22 @@ export const msgDraftsModule: Module = {
       let conversationId: string;
       let contactId: string;
       if (ctx.body.conversation_id) {
-        const v = db.get<{ id: string; contact_id: string }>('SELECT id, contact_id FROM conversations WHERE id = ? AND location_id = ?', String(ctx.body.conversation_id), ctx.locationId);
+        const v = (await db.get<{ id: string; contact_id: string }>('SELECT id, contact_id FROM conversations WHERE id = ? AND location_id = ?', String(ctx.body.conversation_id), ctx.locationId));
         if (!v) throw notFound('Konversation nicht gefunden');
         if (ctx.body.contact_id && String(ctx.body.contact_id) !== v.contact_id) throw bad('contact_id passt nicht zur Konversation');
         conversationId = v.id;
         contactId = v.contact_id;
       } else {
         contactId = str(ctx.body.contact_id, 'Kontakt', { required: true });
-        if (!getContact(app, ctx.locationId, contactId)) throw notFound('Kontakt nicht gefunden');
+        if (!(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
         conversationId = '';
       }
-      const contact = getContact(app, ctx.locationId, contactId)!;
+      const contact = (await getContact(app, ctx.locationId, contactId))!;
       if (!String(contact.phone ?? '').trim()) throw bad(`Der Kontakt hat keine Telefonnummer – kein ${channel === 'sms' ? 'SMS' : 'WhatsApp'}-Entwurf möglich`);
-      conversationId ||= getOrCreateConversation(app, ctx.locationId, contactId);
+      conversationId ||= (await getOrCreateConversation(app, ctx.locationId, contactId));
       const source = str(ctx.body.source, 'Quelle', { max: 60 }) || DEFAULT_SOURCE;
       // one open draft per channel and author: a new one replaces the previous one instead of piling up
-      const replaced = db.run(`DELETE FROM messages WHERE conversation_id = ? AND location_id = ? AND status = 'draft' AND channel = ? AND source = ?`, conversationId, ctx.locationId, channel, source).changes;
+      const replaced = (await db.run(`DELETE FROM messages WHERE conversation_id = ? AND location_id = ? AND status = 'draft' AND channel = ? AND source = ?`, conversationId, ctx.locationId, channel, source)).changes;
       const row = {
         id: id(),
         location_id: ctx.locationId,
@@ -93,15 +93,15 @@ export const msgDraftsModule: Module = {
         user_id: ctx.user?.id ?? null,
         created_at: now(),
       };
-      db.insert('messages', row);
+      await db.insert('messages', row);
       let windowOpen: boolean | undefined;
       let hint: string | undefined;
       if (channel === 'whatsapp') {
-        const at = db.get<{ at: string | null }>(`SELECT MAX(created_at) AS at FROM messages WHERE location_id = ? AND contact_id = ? AND channel = 'whatsapp' AND direction = 'in'`, ctx.locationId, contactId)?.at;
+        const at = (await db.get<{ at: string | null }>(`SELECT MAX(created_at) AS at FROM messages WHERE location_id = ? AND contact_id = ? AND channel = 'whatsapp' AND direction = 'in'`, ctx.locationId, contactId))?.at;
         windowOpen = !!at && new Date(at).getTime() + WINDOW_MS > Date.now();
         if (!windowOpen) hint = 'Das 24-Stunden-Fenster ist zu: der Text lässt sich erst nach einer neuen Nachricht des Kontakts senden, bis dahin nur eine freigegebene Vorlage.';
       }
-      app.services.audit?.({ ctx, action: 'message.draft', summary: `${channel === 'sms' ? 'SMS' : 'WhatsApp'}-Entwurf für ${[contact.first_name, contact.last_name].filter(Boolean).join(' ') || contact.phone} angelegt`, locationId: ctx.locationId, entityId: row.id });
+      await app.services.audit?.({ ctx, action: 'message.draft', summary: `${channel === 'sms' ? 'SMS' : 'WhatsApp'}-Entwurf für ${[contact.first_name, contact.last_name].filter(Boolean).join(' ') || contact.phone} angelegt`, locationId: ctx.locationId, entityId: row.id });
       return { id: row.id, conversation_id: conversationId, contact_id: contactId, channel, status: 'draft', replaced, window_open: windowOpen, hint };
     });
   },

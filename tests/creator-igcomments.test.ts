@@ -57,8 +57,8 @@ const fbComment = (id: string, text: string, from = '5551', post = '3333_900') =
 const callsTo = (pred: (c: (typeof calls)[number]) => boolean) => calls.filter(pred);
 const privateReplies = () => callsTo((c) => c.path === 'me/messages' && !!c.body?.recipient?.comment_id);
 const rule = async (over: Record<string, unknown> = {}) => (await t.api.post('/api/ig-comments/rules', { name: 'Guide', keywords: ['guide'], dm_text: 'Hier ist dein Guide!', link_url: 'https://example.com/guide.pdf', link_label: 'Guide laden', ...over })).data;
-const clearRules = () => t.app.db.run('DELETE FROM igc_rules WHERE location_id = ?', loc);
-const settle = () => new Promise((r) => setTimeout(r, 20));
+const clearRules = async () => (await t.app.db.run('DELETE FROM igc_rules WHERE location_id = ?', loc));
+const settle = async () => { await t.app.events.flush(); await new Promise((r) => setTimeout(r, 20)); };
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -175,7 +175,7 @@ describe('comment-to-DM: rules API', () => {
   });
 
   it('tests a sample comment without sending anything', async () => {
-    clearRules();
+    await clearRules();
     await rule();
     await rule({ name: 'Nur Reel', keywords: ['guide'], scope: 'post', media_id: '17900001', dm_text: 'Reel-Guide' });
     const before = calls.length;
@@ -218,13 +218,13 @@ describe('comment-to-DM: rules API', () => {
     expect(bad.facebook.ok).toBe(true);
     expect(bad.instagram.ok).toBe(false);
     expect(bad.instagram.error).toContain('Meta app');
-    expect(t.app.db.get(`SELECT 1 AS x FROM audit_log WHERE location_id = ? AND action = 'igcomments.subscribe'`, loc)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM audit_log WHERE location_id = ? AND action = 'igcomments.subscribe'`, loc))).toBeTruthy();
   });
 });
 
 describe('comment-to-DM: instagram comments', () => {
   it('replies publicly, sends the private reply once, creates the contact and tags it', async () => {
-    clearRules();
+    await clearRules();
     const r = await rule({ public_replies: ['Check deine DMs!', 'Schau in dein Postfach 📬'], tags: ['lead-magnet'], buttons: [{ type: 'reply', title: 'Mehr Tipps', value: 'tipps' }] });
     calls.length = 0;
     matched.length = 0;
@@ -237,18 +237,18 @@ describe('comment-to-DM: instagram comments', () => {
     const pub = callsTo((c) => c.path === 'c100/replies');
     expect(pub).toHaveLength(1);
     expect(pub[0].body).toEqual({ message: 'Check deine DMs!' });
-    const ev = t.app.db.get<any>('SELECT * FROM igc_events WHERE comment_id = ?', 'c100');
+    const ev = (await t.app.db.get<any>('SELECT * FROM igc_events WHERE comment_id = ?', 'c100'));
     expect(ev).toMatchObject({ status: 'done', dm_status: 'sent', public_status: 'sent', keyword: 'guide', rule_id: r.id, from_username: 'lena.insta' });
     // contact with @username, tag and the DM in the conversation
     const c = (await t.api.get(`/api/contacts/${ev.contact_id}`)).data;
     expect(c.tags).toEqual(expect.arrayContaining(['lead-magnet', 'instagram']));
     expect(c.custom.instagram).toBe('@lena.insta');
-    const out = t.app.db.get<any>(`SELECT * FROM messages WHERE contact_id = ? AND direction = 'out'`, ev.contact_id);
+    const out = (await t.app.db.get<any>(`SELECT * FROM messages WHERE contact_id = ? AND direction = 'out'`, ev.contact_id));
     expect(out).toMatchObject({ channel: 'instagram', source: 'Comment to DM', status: 'sent', external_id: 'ig:m_pr1' });
     expect(out.body).toContain('Hier ist dein Guide!');
     expect(out.body).toContain('[Guide laden → https://example.com/guide.pdf]');
     // the person is known under both ids, so their answer lands on the same contact
-    expect(t.app.db.get<any>(`SELECT contact_id FROM meta_identities WHERE location_id = ? AND channel = 'instagram' AND external_id = '6661'`, loc).contact_id).toBe(ev.contact_id);
+    expect((await t.app.db.get<any>(`SELECT contact_id FROM meta_identities WHERE location_id = ? AND channel = 'instagram' AND external_id = '6661'`, loc)).contact_id).toBe(ev.contact_id);
     expect(matched).toHaveLength(1);
     expect(matched[0]).toMatchObject({ ruleId: r.id, platform: 'instagram', keyword: 'guide', dm_sent: true, public_reply_sent: true, text: 'Guide bitte 🙏' });
     // stats on the rule
@@ -260,7 +260,7 @@ describe('comment-to-DM: instagram comments', () => {
     await hook(igComment('c100', 'Guide bitte 🙏'));
     await hook(igComment('c100', 'Guide bitte 🙏'));
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM igc_events WHERE comment_id = ?', 'c100').n).toBe(1);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM igc_events WHERE comment_id = ?', 'c100')).n).toBe(1);
   });
 
   it('rotates the public replies and sends the lead magnet to each person only once', async () => {
@@ -272,7 +272,7 @@ describe('comment-to-DM: instagram comments', () => {
     await hook(igComment('c102', 'guide nochmal', '6661'));
     expect(privateReplies()).toHaveLength(0);
     expect(callsTo((c) => c.path === 'c102/replies')[0].body.message).toBe('Check deine DMs!');
-    expect(t.app.db.get<any>('SELECT dm_status, status FROM igc_events WHERE comment_id = ?', 'c102')).toMatchObject({ dm_status: 'skipped', status: 'done' });
+    expect((await t.app.db.get<any>('SELECT dm_status, status FROM igc_events WHERE comment_id = ?', 'c102'))).toMatchObject({ dm_status: 'skipped', status: 'done' });
   });
 
   it('ignores what does not match, own comments, replies to comments and comments for other accounts', async () => {
@@ -284,31 +284,31 @@ describe('comment-to-DM: instagram comments', () => {
     other.entry[0].id = '9999';
     await hook(other);
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM igc_events WHERE comment_id IN ('c110', 'c111', 'c112', 'c113')`).n).toBe(0);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM igc_events WHERE comment_id IN ('c110', 'c111', 'c112', 'c113')`)).n).toBe(0);
   });
 
   it('refuses an unsigned or wrongly signed webhook', async () => {
     const raw = JSON.stringify(igComment('c120', 'guide'));
     expect((await t.api.raw(`/hooks/meta/${loc}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: raw })).status).toBe(401);
     expect((await hook(igComment('c120', 'guide'), { secret: 'ein-falsches-secret-0000000000000' })).status).toBe(401);
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM igc_events WHERE comment_id = ?', 'c120').n).toBe(0);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM igc_events WHERE comment_id = ?', 'c120')).n).toBe(0);
   });
 
   it('keeps the contact and the other steps when one Graph call fails', async () => {
-    clearRules();
+    await clearRules();
     await rule({ public_replies: ['Danke!'], tags: ['x-fail'] });
     failPublic = true;
     calls.length = 0;
     await hook(igComment('c130', 'guide', '6670', '17900001', 'tom'));
     failPublic = false;
-    const ev = t.app.db.get<any>('SELECT * FROM igc_events WHERE comment_id = ?', 'c130');
+    const ev = (await t.app.db.get<any>('SELECT * FROM igc_events WHERE comment_id = ?', 'c130'));
     expect(ev).toMatchObject({ status: 'done', dm_status: 'sent', public_status: 'failed' });
     expect(ev.error).toContain('Reply: ');
     expect((await t.api.get(`/api/contacts/${ev.contact_id}`)).data.tags).toContain('x-fail');
     // Meta refuses a second private reply for one comment: the event shows it as a failure
     privateReplied.add('c131');
     await hook(igComment('c131', 'guide', '6671', '17900001', 'tim'));
-    const f = t.app.db.get<any>('SELECT * FROM igc_events WHERE comment_id = ?', 'c131');
+    const f = (await t.app.db.get<any>('SELECT * FROM igc_events WHERE comment_id = ?', 'c131'));
     expect(f).toMatchObject({ dm_status: 'failed', public_status: 'sent', status: 'done' });
     expect(f.error).toContain('DM: ');
     expect(f.contact_id).toBeTruthy();
@@ -317,37 +317,37 @@ describe('comment-to-DM: instagram comments', () => {
     failPublic = true;
     await hook(igComment('c132', 'guide', '6672', '17900001', 'tam'));
     failPublic = false;
-    expect(t.app.db.get<any>('SELECT status FROM igc_events WHERE comment_id = ?', 'c132').status).toBe('failed');
+    expect((await t.app.db.get<any>('SELECT status FROM igc_events WHERE comment_id = ?', 'c132')).status).toBe('failed');
     const evs = (await t.api.get('/api/ig-comments/events?status=failed')).data;
     expect(evs.map((e: any) => e.comment_id)).toContain('c132');
     expect(evs[0].rule_name).toBe('Guide');
   });
 
   it('limits the answers per rule and hour', async () => {
-    clearRules();
+    await clearRules();
     const r = await rule({ max_per_hour: 2 });
     calls.length = 0;
     for (const n of [1, 2, 3]) await hook(igComment(`c14${n}`, 'guide', `668${n}`));
     expect(privateReplies()).toHaveLength(2);
-    const third = t.app.db.get<any>('SELECT * FROM igc_events WHERE comment_id = ?', 'c143');
+    const third = (await t.app.db.get<any>('SELECT * FROM igc_events WHERE comment_id = ?', 'c143'));
     expect(third.status).toBe('rate_limited');
     expect(third.error).toContain('2 per hour');
     expect((await t.api.get('/api/ig-comments/rules')).data.find((x: any) => x.id === r.id).stats.matches).toBe(3);
   });
 
   it('caps private replies per account', async () => {
-    clearRules();
+    await clearRules();
     await rule({ max_per_hour: 700 });
-    for (let i = 0; i < 200; i++) t.app.db.run(`INSERT INTO igc_events (id, location_id, platform, kind, comment_id, status, dm_status, created_at) VALUES (?, ?, 'instagram', 'comment', ?, 'done', 'sent', ?)`, `cap${i}`, loc, `cap${i}`, new Date().toISOString());
+    for (let i = 0; i < 200; i++) await t.app.db.run(`INSERT INTO igc_events (id, location_id, platform, kind, comment_id, status, dm_status, created_at) VALUES (?, ?, 'instagram', 'comment', ?, 'done', 'sent', ?)`, `cap${i}`, loc, `cap${i}`, new Date().toISOString());
     calls.length = 0;
     await hook(igComment('c150', 'guide', '6690'));
     expect(privateReplies()).toHaveLength(0);
-    expect(t.app.db.get<any>('SELECT error FROM igc_events WHERE comment_id = ?', 'c150').error).toContain('Account');
-    t.app.db.run(`DELETE FROM igc_events WHERE id LIKE 'cap%'`);
+    expect((await t.app.db.get<any>('SELECT error FROM igc_events WHERE comment_id = ?', 'c150')).error).toContain('Account');
+    await t.app.db.run(`DELETE FROM igc_events WHERE id LIKE 'cap%'`);
   });
 
   it('answers any comment on a rule for "any"', async () => {
-    clearRules();
+    await clearRules();
     await rule({ match_mode: 'any', keywords: [], name: 'Alles', dm_text: 'Danke fürs Kommentieren!', link_url: '' });
     calls.length = 0;
     await hook(igComment('c160', '🔥🔥', '6695'));
@@ -355,7 +355,7 @@ describe('comment-to-DM: instagram comments', () => {
   });
 
   it('starts the workflow of the rule and the matching trigger workflows', async () => {
-    clearRules();
+    await clearRules();
     const wf = (await t.api.post('/api/workflows', { name: 'Nach Kommentar', trigger: { type: 'igcomment.matched', config: {} }, steps: [{ type: 'add_tag', tags: ['kommentar-flow'] }] })).data;
     await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' });
     const wf2 = (await t.api.post('/api/workflows', { name: 'Nur andere Regel', trigger: { type: 'igcomment.matched', config: { rule_id: 'andere' } }, steps: [{ type: 'add_tag', tags: ['falsch'] }] })).data;
@@ -365,7 +365,7 @@ describe('comment-to-DM: instagram comments', () => {
     await rule({ workflow_id: wf3.id });
     await hook(igComment('c170', 'guide', '6700', '17900001', 'flow'));
     await settle();
-    const cid = t.app.db.get<any>('SELECT contact_id FROM igc_events WHERE comment_id = ?', 'c170').contact_id;
+    const cid = (await t.app.db.get<any>('SELECT contact_id FROM igc_events WHERE comment_id = ?', 'c170')).contact_id;
     const tags = (await t.api.get(`/api/contacts/${cid}`)).data.tags;
     expect(tags).toContain('regel-flow');
     expect(tags).toContain('kommentar-flow');
@@ -377,20 +377,20 @@ describe('comment-to-DM: instagram comments', () => {
 
 describe('comment-to-DM: facebook comments', () => {
   it('replies under the comment and sends the private reply through the page', async () => {
-    clearRules();
+    await clearRules();
     await rule({ platform: 'facebook', public_replies: ['Link kommt per Nachricht!'], link_url: 'https://example.com/fb' });
     calls.length = 0;
     await hook(fbComment('fbc1', 'Guide bitte'));
     expect(privateReplies()[0].body.recipient).toEqual({ comment_id: 'fbc1' });
     expect(callsTo((c) => c.path === 'fbc1/comments')[0].body).toEqual({ message: 'Link kommt per Nachricht!' });
-    const ev = t.app.db.get<any>('SELECT * FROM igc_events WHERE comment_id = ?', 'fbc1');
+    const ev = (await t.app.db.get<any>('SELECT * FROM igc_events WHERE comment_id = ?', 'fbc1'));
     expect(ev).toMatchObject({ platform: 'facebook', dm_status: 'sent', public_status: 'sent', from_name: 'Max Muster' });
     const c = (await t.api.get(`/api/contacts/${ev.contact_id}`)).data;
     expect(c).toMatchObject({ first_name: 'Max', last_name: 'Muster' });
     expect(c.tags).toContain('messenger');
-    expect(t.app.db.get<any>(`SELECT channel FROM messages WHERE contact_id = ? AND direction = 'out'`, ev.contact_id).channel).toBe('messenger');
+    expect((await t.app.db.get<any>(`SELECT channel FROM messages WHERE contact_id = ? AND direction = 'out'`, ev.contact_id)).channel).toBe('messenger');
     // an Instagram-only rule does not touch Facebook comments
-    clearRules();
+    await clearRules();
     await rule();
     calls.length = 0;
     await hook(fbComment('fbc2', 'Guide bitte'));
@@ -405,7 +405,7 @@ describe('comment-to-DM: story replies', () => {
   });
 
   it('answers a story reply with a keyword through the open 24-hour window', async () => {
-    clearRules();
+    await clearRules();
     const r = await rule({ kind: 'story_reply', keywords: ['rabatt'], dm_text: 'Dein Rabattcode: STORY10', link_url: '', tags: ['story-lead'] });
     calls.length = 0;
     matched.length = 0;
@@ -415,11 +415,11 @@ describe('comment-to-DM: story replies', () => {
     const sent = callsTo((c) => c.path === 'me/messages');
     expect(sent).toHaveLength(1);
     expect(sent[0].body).toMatchObject({ recipient: { id: '6661' }, message: { text: 'Dein Rabattcode: STORY10' } });
-    const ev = t.app.db.get<any>(`SELECT * FROM igc_events WHERE kind = 'story_reply'`);
+    const ev = (await t.app.db.get<any>(`SELECT * FROM igc_events WHERE kind = 'story_reply'`));
     expect(ev).toMatchObject({ status: 'done', dm_status: 'sent', rule_id: r.id, keyword: 'rabatt', media_id: 'story_1', text: 'Ich will Rabatt!' });
     expect((await t.api.get(`/api/contacts/${ev.contact_id}`)).data.tags).toContain('story-lead');
     expect(matched[0]).toMatchObject({ kind: 'story_reply', keyword: 'rabatt', dm_sent: true });
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM igc_story_pending').n).toBe(0);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM igc_story_pending')).n).toBe(0);
     // the same delivery again changes nothing
     calls.length = 0;
     await hook(storyReply('ig_ST1', 'Ich will Rabatt!', '6661'));
@@ -433,7 +433,7 @@ describe('comment-to-DM: story replies', () => {
     await hook({ object: 'instagram', entry: [{ id: '4444', messaging: [{ sender: { id: '6664' }, recipient: { id: '4444' }, timestamp: Date.now(), message: { mid: 'ig_PLAIN', text: 'rabatt' } }] }] });
     await settle();
     expect(callsTo((c) => c.path === 'me/messages')).toHaveLength(0);
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM igc_story_pending').n).toBe(0);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM igc_story_pending')).n).toBe(0);
   });
 });
 
@@ -442,24 +442,24 @@ describe('comment-to-DM: workflow action with buttons', () => {
   let contactId = '';
 
   it('sends Instagram quick replies and button templates inside the window', async () => {
-    contactId = (await hook({ object: 'instagram', entry: [{ id: '4444', messaging: [{ sender: { id: '6661' }, recipient: { id: '4444' }, timestamp: Date.now(), message: { mid: 'ig_B1', text: 'hallo' } }] }] }).then(() => t.app.db.get<any>(`SELECT contact_id FROM meta_identities WHERE external_id = '6661' AND channel = 'instagram'`).contact_id)) as string;
+    contactId = (await hook({ object: 'instagram', entry: [{ id: '4444', messaging: [{ sender: { id: '6661' }, recipient: { id: '4444' }, timestamp: Date.now(), message: { mid: 'ig_B1', text: 'hallo' } }] }] }).then(async () => (await t.app.db.get<any>(`SELECT contact_id FROM meta_identities WHERE external_id = '6661' AND channel = 'instagram'`)).contact_id)) as string;
     const act = t.app.services.workflowActions.meta_buttons_send;
     calls.length = 0;
-    const res = await act(run(), { channel: 'instagram', text: 'Hallo {{contact.first_name}}, was interessiert dich?', buttons: [{ type: 'reply', title: 'Anfänger', value: 'anfaenger' }, { type: 'reply', title: 'Profi', value: 'profi' }] }, { contact: { first_name: 'Lena' }, event: {} });
+    const res = await act((await run()), { channel: 'instagram', text: 'Hallo {{contact.first_name}}, was interessiert dich?', buttons: [{ type: 'reply', title: 'Anfänger', value: 'anfaenger' }, { type: 'reply', title: 'Profi', value: 'profi' }] }, { contact: { first_name: 'Lena' }, event: {} });
     expect(String(res.result ?? res)).toContain('2 buttons');
     expect(callsTo((c) => c.path === 'me/messages').at(-1)!.body).toMatchObject({ recipient: { id: '6661' }, message: { text: 'Hallo Lena, was interessiert dich?', quick_replies: [{ title: 'Anfänger', payload: 'anfaenger' }, { title: 'Profi', payload: 'profi' }] } });
-    await act(run(), { channel: 'instagram', text: 'Hier', buttons: [{ type: 'url', title: 'Öffnen', value: 'https://example.com' }] }, { event: {} });
+    await act((await run()), { channel: 'instagram', text: 'Hier', buttons: [{ type: 'url', title: 'Öffnen', value: 'https://example.com' }] }, { event: {} });
     expect(callsTo((c) => c.path === 'me/messages').at(-1)!.body.message.attachment.payload.buttons[0]).toMatchObject({ type: 'web_url', url: 'https://example.com' });
-    expect(t.app.db.get<any>(`SELECT body FROM messages WHERE contact_id = ? AND direction = 'out' ORDER BY created_at DESC, rowid DESC LIMIT 1`, contactId).body).toContain('[Öffnen → https://example.com]');
+    expect((await t.app.db.get<any>(`SELECT body FROM messages WHERE contact_id = ? AND direction = 'out' ORDER BY created_at DESC, rowid DESC LIMIT 1`, contactId)).body).toContain('[Öffnen → https://example.com]');
   });
 
   it('refuses unusable buttons before anything is sent', async () => {
     const act = t.app.services.workflowActions.meta_buttons_send;
     calls.length = 0;
-    await expect(act(run(), { channel: 'instagram', text: 'x', buttons: [] }, { event: {} })).rejects.toThrow('Mindestens ein Button');
-    await expect(act(run(), { channel: 'instagram', text: '', buttons: [{ type: 'reply', title: 'A' }] }, { event: {} })).rejects.toThrow();
-    await expect(act(run(), { channel: 'whatsapp', text: 'x', buttons: [{ type: 'url', title: 'A', value: 'https://a.de' }, { type: 'reply', title: 'B' }] }, { event: {} })).rejects.toThrow(/not mixed/i);
-    await expect(act(run(), { channel: 'instagram', text: 'x', buttons: [{ type: 'url', title: 'A', value: 'http://a.de' }] }, { event: {} })).rejects.toThrow(/https/);
+    await expect(act((await run()), { channel: 'instagram', text: 'x', buttons: [] }, { event: {} })).rejects.toThrow('Mindestens ein Button');
+    await expect(act((await run()), { channel: 'instagram', text: '', buttons: [{ type: 'reply', title: 'A' }] }, { event: {} })).rejects.toThrow();
+    await expect(act((await run()), { channel: 'whatsapp', text: 'x', buttons: [{ type: 'url', title: 'A', value: 'https://a.de' }, { type: 'reply', title: 'B' }] }, { event: {} })).rejects.toThrow(/not mixed/i);
+    await expect(act((await run()), { channel: 'instagram', text: 'x', buttons: [{ type: 'url', title: 'A', value: 'http://a.de' }] }, { event: {} })).rejects.toThrow(/https/);
     expect(callsTo((c) => c.method === 'POST')).toHaveLength(0);
   });
 
@@ -485,7 +485,7 @@ describe('comment-to-DM: MCP, permissions and isolation', () => {
   };
 
   it('manages rules through the MCP tool', async () => {
-    clearRules();
+    await clearRules();
     const key = (await t.api.post('/api/api-keys', { name: 'IG-Test' })).data.key;
     const made = await mcp({ location_id: loc, action: 'create', rule: { keywords: ['guide'], dm_text: 'Hi', name: 'Per MCP' } }, key);
     expect(made.data).toMatchObject({ name: 'Per MCP', keywords: ['guide'] });

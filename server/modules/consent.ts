@@ -142,7 +142,7 @@ export const consentModule: Module = {
     // The hooks other modules call (messaging, campaigns, forms, imports, webinars, community, unsubscribe).
     app.services.consentGate = (i: Parameters<typeof gate>[1]) => gate(app, i);
     app.services.consent = {
-      settings: (loc: string) => settingsOf(app, loc),
+      settings: async (loc: string) => (await settingsOf(app, loc)),
       status: (loc: string, contactId: string) => statusOf(app, loc, contactId),
       grant: (i: Parameters<typeof grantConsent>[1]) => grantConsent(app, i),
       revoke: (i: Parameters<typeof revokeConsent>[1]) => revokeConsent(app, i),
@@ -152,19 +152,19 @@ export const consentModule: Module = {
       ensureText: (loc: string, key: string, body: string) => ensureText(app, loc, key, body),
       metaOf,
       prefsUrl: (contactId: string) => prefsUrl(app, contactId),
-      proof: (loc: string, contactId: string) => buildProof(app, loc, contactId),
+      proof: async (loc: string, contactId: string) => (await buildProof(app, loc, contactId)),
       /** The unsubscribe link was used (contacts module): DND is set, the ledger records the withdrawal with the browser's proof data. */
       unsubscribed: (ctx: Ctx | undefined, loc: string, contactId: string) =>
-        void revokeConsent(app, { locationId: loc, contactId, channel: 'all', source: { kind: 'unsubscribe', label: 'Unsubscribe link in an email' }, meta: metaOf(ctx), actor: 'contact' }),
+        revokeConsent(app, { locationId: loc, contactId, channel: 'all', source: { kind: 'unsubscribe', label: 'Unsubscribe link in an email' }, meta: metaOf(ctx), actor: 'contact' }),
     };
 
     // "Nicht stören" changed by hand (contact page, bulk action, workflow step): the ledger keeps a line for it.
-    app.events.on('contact.updated', (e) => {
+    app.events.on('contact.updated', async (e) => {
       const d = e.data ?? {};
       if (!Array.isArray(d.changed) || !d.changed.includes('dnd') || !!d.previous?.dnd === !!d.contact?.dnd || !d.contactId) return;
       try {
-        if (d.contact?.dnd) revokeConsent(app, { locationId: e.locationId, contactId: d.contactId, channel: 'all', source: { kind: 'manual', label: 'Do not disturb' }, note: '‘Do Not Disturb’ set', actor: 'team' });
-        else resetConsent(app, e.locationId, d.contactId, { kind: 'manual', label: 'Do not disturb' }, { actor: 'team', note: '‘Do Not Disturb’ cancelled' });
+        if (d.contact?.dnd) await revokeConsent(app, { locationId: e.locationId, contactId: d.contactId, channel: 'all', source: { kind: 'manual', label: 'Do not disturb' }, note: '‘Do Not Disturb’ set', actor: 'team' });
+        else await resetConsent(app, e.locationId, d.contactId, { kind: 'manual', label: 'Do not disturb' }, { actor: 'team', note: '‘Do Not Disturb’ cancelled' });
       } catch (err) {
         console.error('[consent] dnd:', (err as Error).message);
       }
@@ -177,8 +177,8 @@ export const consentModule: Module = {
     // Part of the privacy export (Art. 15): the proof with texts and derived status, next to the raw rows the generic export lists.
     app.services.privacyExport = [
       ...(app.services.privacyExport ?? []),
-      (_app: App, loc: string, contact: { id: string }) => {
-        const p = buildProof(app, loc, contact.id);
+      async (_app: App, loc: string, contact: { id: string }) => {
+        const p = (await buildProof(app, loc, contact.id));
         return p.events.length || p.doi.length ? { 'Einwilligungsnachweis (Zusammenfassung)': [{ status: p.status, events: p.events, doi: p.doi, messages: p.messages }] } : {};
       },
     ];
@@ -186,26 +186,26 @@ export const consentModule: Module = {
     const writable = (ctx: Ctx) => {
       if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
-    const contactOf = (ctx: Ctx) => {
-      const c = getContact(app, ctx.locationId, ctx.params.id);
+    const contactOf = async (ctx: Ctx) => {
+      const c = (await getContact(app, ctx.locationId, ctx.params.id));
       if (!c) throw notFound('Contact not found');
       return c;
     };
 
     // --- settings -------------------------------------------------------------------------------------------------------
-    router.get('/api/consent/settings', 'location', (ctx) => ({ settings: settingsOf(app, ctx.locationId), channels: CHANNELS.map((c) => ({ key: c, label: CHANNEL_LABEL[c], purposes: CHANNEL_PURPOSES[c].map((p) => ({ key: p, label: PURPOSE_LABEL[p] })) })) }));
-    router.put('/api/consent/settings', 'location', (ctx) => {
+    router.get('/api/consent/settings', 'location', async (ctx) => ({ settings: (await settingsOf(app, ctx.locationId)), channels: CHANNELS.map((c) => ({ key: c, label: CHANNEL_LABEL[c], purposes: CHANNEL_PURPOSES[c].map((p) => ({ key: p, label: PURPOSE_LABEL[p] })) })) }));
+    router.put('/api/consent/settings', 'location', async (ctx) => {
       writable(ctx);
       const b = ctx.body ?? {};
       if (b.policy !== undefined && b.policy !== 'legacy' && b.policy !== 'confirmed') throw bad('Sending rule: “legacy” or “confirmed”');
-      return { settings: saveSettings(app, ctx.locationId, b) };
+      return { settings: (await saveSettings(app, ctx.locationId, b)) };
     });
 
     // --- overview and log ------------------------------------------------------------------------------------------------
-    router.get('/api/consent/overview', 'location', (ctx) =>
-      db.memo(`consent-overview:${ctx.locationId}`, 15_000, () => {
+    router.get('/api/consent/overview', 'location', async (ctx) =>
+      (await db.memo(`consent-overview:${ctx.locationId}`, 15_000, async () => {
         const byContact = new Map<string, any[]>();
-        for (const e of db.all<any>(`SELECT id, contact_id, channel, purpose, action, doi_required, expires_at, created_at FROM consent_events WHERE location_id = ? AND channel IN ('email', 'sms') ORDER BY created_at, rowid`, ctx.locationId)) {
+        for (const e of (await db.all<any>(`SELECT id, contact_id, channel, purpose, action, doi_required, expires_at, created_at FROM consent_events WHERE location_id = ? AND channel IN ('email', 'sms') ORDER BY created_at, rowid`, ctx.locationId))) {
           const l = byContact.get(e.contact_id) ?? [];
           l.push(e);
           byContact.set(e.contact_id, l);
@@ -213,7 +213,7 @@ export const consentModule: Module = {
         const out: Record<string, Record<string, number>> = {};
         for (const channel of ['email', 'sms'] as const) {
           const n = { confirmed: 0, pending: 0, revoked: 0, unknown_legacy: 0, unknown: 0, total: 0 };
-          for (const c of db.all<{ id: string; dnd: number }>(`SELECT id, dnd FROM contacts WHERE location_id = ? AND ${channel === 'email' ? 'email' : 'phone'} != ''`, ctx.locationId)) {
+          for (const c of (await db.all<{ id: string; dnd: number }>(`SELECT id, dnd FROM contacts WHERE location_id = ? AND ${channel === 'email' ? 'email' : 'phone'} != ''`, ctx.locationId))) {
             const s = deriveAll(byContact.get(c.id) ?? [], { dnd: !!c.dnd })[channel];
             n.total++;
             if (s.status === 'unknown') n[s.legacy ? 'unknown_legacy' : 'unknown']++;
@@ -221,16 +221,16 @@ export const consentModule: Module = {
           }
           out[channel] = n;
         }
-        const doi = db.get<{ pending: number }>(`SELECT COUNT(*) pending FROM consent_doi WHERE location_id = ? AND status = 'pending' AND expires_at > ?`, ctx.locationId, new Date().toISOString());
-        return { ...out, doi_pending: Number(doi?.pending ?? 0), policy: settingsOf(app, ctx.locationId).policy };
-      }),
+        const doi = (await db.get<{ pending: number }>(`SELECT COUNT(*) pending FROM consent_doi WHERE location_id = ? AND status = 'pending' AND expires_at > ?`, ctx.locationId, new Date().toISOString()));
+        return { ...out, doi_pending: Number(doi?.pending ?? 0), policy: (await settingsOf(app, ctx.locationId)).policy };
+      })),
     );
 
-    router.get('/api/consent/log', 'location', (ctx) => {
+    router.get('/api/consent/log', 'location', async (ctx) => {
       const limit = Math.min(Math.max(num(ctx.query.get('limit'), 100), 1), 500);
       const action = ctx.query.get('action');
       const channel = ctx.query.get('channel');
-      return db.all(
+      return (await db.all(
         `SELECT e.id, e.contact_id, e.channel, e.purpose, e.action, e.doi_required, e.source_kind, e.source_label, e.text_version, e.ip_net, e.note, e.created_at, c.first_name, c.last_name, c.email
          FROM consent_events e LEFT JOIN contacts c ON c.id = e.contact_id
          WHERE e.location_id = ?${action && (ACTIONS as readonly string[]).includes(action) ? ' AND e.action = ?' : ''}${channel && (CHANNELS as readonly string[]).includes(channel) ? ' AND e.channel = ?' : ''}
@@ -239,11 +239,11 @@ export const consentModule: Module = {
         ...(action && (ACTIONS as readonly string[]).includes(action) ? [action] : []),
         ...(channel && (CHANNELS as readonly string[]).includes(channel) ? [channel] : []),
         limit,
-      );
+      ));
     });
 
     // --- consent texts (versioned) --------------------------------------------------------------------------------------
-    router.get('/api/consent/texts', 'location', (ctx) => db.all('SELECT id, key, version, text, text_digest, created_at FROM consent_texts WHERE location_id = ? ORDER BY key, version DESC LIMIT 500', ctx.locationId));
+    router.get('/api/consent/texts', 'location', async (ctx) => (await db.all('SELECT id, key, version, text, text_digest, created_at FROM consent_texts WHERE location_id = ? ORDER BY key, version DESC LIMIT 500', ctx.locationId)));
     router.post('/api/consent/texts', 'location', (ctx) => {
       writable(ctx);
       const key = str(ctx.body?.key, 'Key', { required: true, max: 120 });
@@ -252,16 +252,16 @@ export const consentModule: Module = {
     });
 
     // --- one contact ----------------------------------------------------------------------------------------------------
-    const view = (ctx: Ctx) => {
-      const c = contactOf(ctx);
-      const events = eventsOf(app, c.id);
+    const view = async (ctx: Ctx) => {
+      const c = (await contactOf(ctx));
+      const events = (await eventsOf(app, c.id));
       const state = deriveAll(events, { dnd: !!c.dnd });
       const texts = new Map<string, string>();
-      for (const e of events) if (e.text_id && !texts.has(e.text_id)) texts.set(e.text_id, db.get<{ text: string }>('SELECT text FROM consent_texts WHERE id = ?', e.text_id)?.text ?? '');
-      const doi = doiOf(app, c.id).map((d) => ({ ...d, link: d.status === 'pending' ? confirmUrl(app, d) : undefined }));
+      for (const e of events) if (e.text_id && !texts.has(e.text_id)) texts.set(e.text_id, (await db.get<{ text: string }>('SELECT text FROM consent_texts WHERE id = ?', e.text_id))?.text ?? '');
+      const doi = (await doiOf(app, c.id)).map((d) => ({ ...d, link: d.status === 'pending' ? confirmUrl(app, d) : undefined }));
       return {
         contact: { id: c.id, dnd: !!c.dnd, email: c.email, phone: c.phone, source: c.source },
-        policy: settingsOf(app, ctx.locationId).policy,
+        policy: (await settingsOf(app, ctx.locationId)).policy,
         channels: Object.fromEntries(CHANNELS.map((ch) => [ch, { ...state[ch], label: STATUS_LABEL[state[ch].status], channel_label: CHANNEL_LABEL[ch] }])),
         events: events
           .slice()
@@ -273,11 +273,11 @@ export const consentModule: Module = {
       };
     };
     router.get('/api/contacts/:id/consent', 'location', view);
-    router.get('/api/contacts/:id/consent/proof', 'location', (ctx) => buildProof(app, ctx.locationId, contactOf(ctx).id));
+    router.get('/api/contacts/:id/consent/proof', 'location', async (ctx) => (await buildProof(app, ctx.locationId, (await contactOf(ctx)).id)));
 
-    router.post('/api/contacts/:id/consent', 'location', (ctx) => {
+    router.post('/api/contacts/:id/consent', 'location', async (ctx) => {
       writable(ctx);
-      const c = contactOf(ctx);
+      const c = (await contactOf(ctx));
       const b = ctx.body ?? {};
       const action = String(b.action ?? '');
       const channel = String(b.channel ?? 'email');
@@ -285,13 +285,13 @@ export const consentModule: Module = {
       const source: SourceInfo = ctx.viaApiKey ? { kind: 'api', label: 'API' } : { kind: 'manual', label: ctx.user?.name || ctx.user?.email || 'Team' };
       const actor = ctx.user?.id ?? (ctx.viaApiKey ? 'api' : 'team');
       if (action === 'reset') {
-        db.run('UPDATE contacts SET dnd = 0, updated_at = ? WHERE id = ?', new Date().toISOString(), c.id);
-        resetConsent(app, ctx.locationId, c.id, source, { actor, note: str(b.note, 'Note', { max: 1000 }) });
+        await db.run('UPDATE contacts SET dnd = 0, updated_at = ? WHERE id = ?', new Date().toISOString(), c.id);
+        await resetConsent(app, ctx.locationId, c.id, source, { actor, note: str(b.note, 'Note', { max: 1000 }) });
         return view(ctx);
       }
       if (action === 'revoked') {
         if (channel !== 'all' && !(CHANNELS as readonly string[]).includes(channel)) throw bad('Unknown channel');
-        revokeConsent(app, { locationId: ctx.locationId, contactId: c.id, channel: channel as ConsentChannel | 'all', purposes, source, note: str(b.note, 'Note', { max: 1000 }), actor });
+        await revokeConsent(app, { locationId: ctx.locationId, contactId: c.id, channel: channel as ConsentChannel | 'all', purposes, source, note: str(b.note, 'Note', { max: 1000 }), actor });
         return view(ctx);
       }
       if (action !== 'granted') throw bad('Action: granted, revoked or reset');
@@ -299,7 +299,7 @@ export const consentModule: Module = {
       const note = str(b.note, 'Nachweis', { max: 1000 });
       const doi = !!b.doi;
       if (!doi && !note && !b.text) throw bad('Please provide proof (e.g. “agreed by phone on 12/03”) – without proof, consent is worthless');
-      const r = grantConsent(app, {
+      const r = (await grantConsent(app, {
         locationId: ctx.locationId,
         contactId: c.id,
         channel: channel as ConsentChannel,
@@ -311,7 +311,7 @@ export const consentModule: Module = {
         actor,
         doi,
         clearDnd: !!b.clear_dnd,
-      });
+      }));
       if (r.doi && r.mailQueued) dispatchDoi(app, r.doi);
       return view(ctx);
     });
@@ -319,25 +319,25 @@ export const consentModule: Module = {
     /** Sends the confirmation mail of an open request again (or starts one). */
     router.post('/api/contacts/:id/consent/doi', 'location', async (ctx) => {
       writable(ctx);
-      const c = contactOf(ctx);
+      const c = (await contactOf(ctx));
       const doiId = String(ctx.body?.doi_id ?? '');
-      let d = doiId ? getDoi(app, doiId) : undefined;
+      let d = doiId ? (await getDoi(app, doiId)) : undefined;
       if (d && (d.contact_id !== c.id || d.location_id !== ctx.locationId)) throw notFound();
       if (!d) {
         const purposes = Array.isArray(ctx.body?.purposes) && ctx.body.purposes.length ? ctx.body.purposes.map(String) : ['newsletter'];
-        const r = grantConsent(app, { locationId: ctx.locationId, contactId: c.id, channel: 'email', purposes, source: { kind: 'manual', label: ctx.user?.name || 'Team' }, note: 'Confirmation request via double opt-in (consent still pending)', actor: ctx.user?.id ?? 'team', doi: true });
+        const r = (await grantConsent(app, { locationId: ctx.locationId, contactId: c.id, channel: 'email', purposes, source: { kind: 'manual', label: ctx.user?.name || 'Team' }, note: 'Confirmation request via double opt-in (consent still pending)', actor: ctx.user?.id ?? 'team', doi: true }));
         d = r.doi!;
       }
       if (d.status !== 'pending') throw bad('This confirmation is no longer open');
       const ok = await sendDoiMail(app, d);
       if (!ok) throw bad('The email could not be sent (contact without an email address or sending not set up)');
-      db.run('UPDATE consent_doi SET mailed_at = ? WHERE id = ?', new Date().toISOString(), d.id);
+      await db.run('UPDATE consent_doi SET mailed_at = ? WHERE id = ?', new Date().toISOString(), d.id);
       return view(ctx);
     });
 
-    const download = (ctx: Ctx, kind: 'csv' | 'pdf'): RawResult => {
-      const c = contactOf(ctx);
-      const proof = buildProof(app, ctx.locationId, c.id);
+    const download = async (ctx: Ctx, kind: 'csv' | 'pdf'): Promise<RawResult> => {
+      const c = (await contactOf(ctx));
+      const proof = (await buildProof(app, ctx.locationId, c.id));
       const name = `consent-${c.id.replace(/[^\w-]/g, '')}`;
       if (kind === 'csv') {
         const r = text(proofCsv(proof), 'text/csv; charset=utf-8');

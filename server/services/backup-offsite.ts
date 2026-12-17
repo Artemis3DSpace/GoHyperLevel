@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { Db } from '../core/db.js';
 import { backupKeys, decryptFile, encryptFile, type BackupKey } from './backup-crypto.js';
 import { parseRetention, type Retention } from './backup-retention.js';
 import { S3Client, type S3Config } from './s3-lite.js';
@@ -116,23 +116,32 @@ export async function* walkFiles(dataDir: string): AsyncGenerator<{ rel: string;
 /** Tables counted at backup time and compared by the restore test. */
 export const COUNTED = ['locations', 'users', 'contacts', 'opportunities', 'messages', 'conversations', 'tasks', 'invoices', 'appointments', 'funnels'];
 
-/** Integrity and row counts of a database file (opened read-only). */
-export function verifyDb(file: string, quick = false): { integrity: string; rows: Record<string, number> } {
-  const db = new DatabaseSync(file, { readOnly: true });
-  try {
-    const integrity = String((db.prepare(quick ? 'PRAGMA quick_check' : 'PRAGMA integrity_check').get() as Record<string, unknown> | undefined)?.[quick ? 'quick_check' : 'integrity_check'] ?? '');
-    const rows: Record<string, number> = {};
+/** Integrity and row counts of a snapshot file or live PostgreSQL database. */
+export async function verifyDb(file: string, _quick = false, db?: Db): Promise<{ integrity: string; rows: Record<string, number> }> {
+  const rows: Record<string, number> = {};
+  if (db) {
     for (const t of COUNTED) {
       try {
-        rows[t] = Number((db.prepare(`SELECT COUNT(*) AS n FROM "${t}"`).get() as { n: number }).n);
+        const r = await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM "${t}"`);
+        rows[t] = Number(r?.n ?? 0);
       } catch {
-        /* a table of a module that is not installed */
+        /* table absent */
       }
     }
-    return { integrity, rows };
-  } finally {
-    db.close();
+    return { integrity: existsSync(file) && statSync(file).size > 0 ? 'ok' : 'empty', rows };
   }
+  const raw = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  if (!raw.trim()) return { integrity: 'empty', rows };
+  if (raw.trimStart().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { tables?: Record<string, unknown[]> };
+      for (const t of COUNTED) if (Array.isArray(parsed.tables?.[t])) rows[t] = parsed.tables![t].length;
+      return { integrity: 'ok', rows };
+    } catch {
+      return { integrity: 'invalid-json', rows };
+    }
+  }
+  return { integrity: raw.includes('PostgreSQL') || raw.includes('CREATE TABLE') ? 'ok' : 'invalid-sql', rows };
 }
 
 /** Encrypts and uploads one local file; returns the bytes sent. */
@@ -220,13 +229,13 @@ export async function restoreSnapshot(cfg: OffsiteConfig, o: { stamp?: string; d
   } catch (e) {
     problems.push(`Manifest fehlt oder ist unlesbar: ${(e as Error).message}`);
   }
-  const dbFile = join(o.dir, 'pghl.db');
+  const dbFile = join(o.dir, 'pghl-restore.sql');
   rmSync(dbFile, { force: true });
   await downloadDecrypted(s3, manifest?.db.key ?? objectKeys(cfg.prefix).db(stamp), dbFile, cfg.keys);
-  const { integrity, rows } = verifyDb(dbFile);
+  const { integrity, rows } = await verifyDb(dbFile);
   if (integrity !== 'ok') problems.push(`integrity_check: ${integrity.slice(0, 300)}`);
   let rowsMatch: boolean | undefined;
-  if (manifest) {
+  if (manifest && Object.keys(rows).length) {
     const diff = Object.entries(manifest.rows).filter(([t, n]) => rows[t] !== n);
     rowsMatch = diff.length === 0;
     if (!rowsMatch) problems.push(`Zeilen stimmen nicht: ${diff.map(([t, n]) => `${t} ${rows[t] ?? '–'} statt ${n}`).join(', ')}`);

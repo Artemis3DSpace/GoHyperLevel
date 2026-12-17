@@ -25,23 +25,23 @@ export const siteProductModule: Module = {
     const money = (cents: number, cur: string) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: String(cur || 'EUR').toUpperCase() }).format(cents / 100);
 
     /** Product, price and link of a product that can be bought from this page (own sub-account, active, link on). */
-    function offer(env: BlockEnv, productId: string) {
+    async function offer(env: BlockEnv, productId: string) {
       const sb = app.services.stripeBuy;
       if (!sb || !productId) return undefined;
-      const found = sb.resolveProduct(productId);
+      const found = await sb.resolveProduct(productId);
       if (!found || found.p.location_id !== env.locationId) return undefined;
-      const { tax, gross } = sb.grossOf(found.p);
+      const { tax, gross } = await sb.grossOf(found.p);
       // Stripe, or (one-time products) another provider of the payment registry – modules/pay-registry.ts.
-      const other = !found.p.recurring && (app.services.payRegistry?.ready(env.locationId) ?? []).some((x: string) => x !== 'stripe');
-      return { p: found.p, link: found.link, tax: Number(tax), gross: Number(gross), stripe: !!sb.secretKey(env.locationId) || other };
+      const other = !found.p.recurring && ((await app.services.payRegistry?.ready(env.locationId)) ?? []).some((x: string) => x !== 'stripe');
+      return { p: found.p, link: found.link, tax: Number(tax), gross: Number(gross), stripe: !!(await sb.secretKey(env.locationId)) || other };
     }
 
     /** What a buyer is told about extras on the buy page: an order bump and discount codes (read-only, tables may be missing). */
-    function extras(productId: string, locationId: string) {
+    async function extras(productId: string, locationId: string) {
       try {
-        const o = db.get('SELECT * FROM buy_offers WHERE product_id = ? AND location_id = ?', productId, locationId);
-        const bump = o?.bump_product_id ? db.get('SELECT name, price_cents, currency, tax_rate FROM products WHERE id = ? AND location_id = ? AND active = 1', o.bump_product_id, locationId) : undefined;
-        const coupons = !!db.get('SELECT 1 AS x FROM buy_coupons WHERE product_id = ? AND active = 1 LIMIT 1', productId);
+        const o = (await db.get('SELECT * FROM buy_offers WHERE product_id = ? AND location_id = ?', productId, locationId));
+        const bump = o?.bump_product_id ? (await db.get('SELECT name, price_cents, currency, tax_rate FROM products WHERE id = ? AND location_id = ? AND active = 1', o.bump_product_id, locationId)) : undefined;
+        const coupons = !!(await db.get('SELECT 1 AS x FROM buy_coupons WHERE product_id = ? AND active = 1 LIMIT 1', productId));
         return { bump, bumpTitle: String(o?.bump_title ?? ''), coupons: coupons || !!o?.stripe_promo };
       } catch {
         return { bump: undefined, bumpTitle: '', coupons: false };
@@ -51,8 +51,8 @@ export const siteProductModule: Module = {
     siteBlocks(app).set('product', {
       type: 'product',
       css: CSS,
-      render: (env, b, o) => {
-        const of = offer(env, String(b.product_id ?? ''));
+      render: async (env, b, o) => {
+        const of = await offer(env, String(b.product_id ?? ''));
         if (!of || !of.stripe) {
           // Visitors see nothing for a product that cannot be bought; the editor says what is missing.
           if (!env.preview) return '';
@@ -61,21 +61,21 @@ export const siteProductModule: Module = {
           return wrap(env, b, o.bare, `<p class="muted" style="text-align:center">${!b.product_id || b.product_id.includes('{{') ? 'Produkt wählen' : of ? 'Stripe ist noch nicht verbunden – erst dann ist der Kauf-Button sichtbar.' : 'Dieses Produkt gibt es nicht (mehr) oder der Kauf-Link ist aus.'}</p>`);
         }
         const { p, link, tax, gross } = of;
-        const loc = app.location(env.locationId);
+        const loc = (await app.location(env.locationId));
         const small = !!loc?.settings.invoices?.small_business;
         const per = p.recurring === 'month' ? ' / Monat' : p.recurring === 'year' ? ' / Jahr' : '';
         const key = encodeURIComponent(link?.slug || p.id);
         const fp = /^[A-Za-z0-9]{1,40}$/.test(String(env.page?.id ?? '')) ? `?fp=${env.page.id}` : '';
         const law = (loc?.settings.checkout_law ?? {}) as { enabled?: boolean; button_text?: string; terms_url?: string; withdrawal_url?: string };
-        const profile = app.services.legalTexts?.profile?.(env.locationId) as { company?: string; email?: string; street?: string } | undefined;
+        const profile = (await app.services.legalTexts?.profile?.(env.locationId)) as { company?: string; email?: string; street?: string } | undefined;
         const hosted = !!profile?.company && (!!profile.email || !!profile.street);
         const widerruf = law.withdrawal_url || (hosted ? (app.services.legalTexts.hostedUrl(env.locationId, 'widerruf') as string) : '');
         const links = [widerruf ? `<a href="${escapeHtml(widerruf)}" target="_blank" rel="noopener">Informationen zum Widerrufsrecht</a>` : '', law.terms_url ? `<a href="${escapeHtml(law.terms_url)}" target="_blank" rel="noopener">AGB</a>` : ''].filter(Boolean);
-        const ex = b.show_bump === false ? { bump: undefined, bumpTitle: '', coupons: false } : extras(p.id, env.locationId);
+        const ex = b.show_bump === false ? { bump: undefined, bumpTitle: '', coupons: false } : (await extras(p.id, env.locationId));
         // what the checkout charges for the bump (the same rule as for the product: no VAT outside the regular tax mode)
-        const bumpGross = ex.bump ? Number(app.services.stripeBuy.grossOf({ ...ex.bump, location_id: env.locationId }).gross) : 0;
+        const bumpGross = ex.bump ? Number((await app.services.stripeBuy.grossOf({ ...ex.bump, location_id: env.locationId })).gross) : 0;
         const text = String(b.text || p.description || '');
-        const label = app.services.buyButtonLabel?.(p, loc) as string | undefined;
+        const label = (await app.services.buyButtonLabel?.(p, loc)) as string | undefined;
         const body = `<div class="pcard${b.highlight ? ' hl' : ''}">${b.badge ? `<span class="pbadge">${escapeHtml(String(b.badge))}</span>` : ''}${b.heading === '' ? '' : `<h3>${escapeHtml(String(b.heading || p.name))}</h3>`}${text ? `<div class="pdesc">${miniMarkdown(text)}</div>` : ''}<p class="pprice">${escapeHtml(money(gross, p.currency))}<span>${per}</span></p><p class="ptax">${small ? 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.' : tax ? `inkl. ${String(tax).replace('.', ',')} % USt.` : 'Preis ohne Umsatzsteuer'}</p>${ex.bump ? `<p class="pbump">${escapeHtml(ex.bumpTitle || `Optional dazu: ${ex.bump.name} für ${money(bumpGross, ex.bump.currency)}`)}</p>` : ''}<a class="btn" href="${escapeHtml(`${app.baseUrl()}/buy/${key}${fp}`)}">${escapeHtml(String(b.button_text || 'Zur Bestellung'))}</a><p class="plaw">${label ? `Auf der nächsten Seite bestellst du verbindlich mit „${escapeHtml(label)}“. ` : ''}${ex.coupons ? 'Einen Rabattcode gibst du dort ein. ' : ''}${links.length ? `${links.join(' · ')}` : ''}</p></div>`;
         return wrap(env, b, o.bare, body);
       },

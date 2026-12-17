@@ -14,8 +14,8 @@ export interface CaptchaKeys {
   secret: string;
 }
 
-export function captchaKeys(app: App, locationId: string): CaptchaKeys | null {
-  const row = app.db.get<{ site_key: string; secret_sealed: string }>('SELECT site_key, secret_sealed FROM form_captcha WHERE location_id = ?', locationId);
+export async function captchaKeys(app: App, locationId: string): Promise<CaptchaKeys | null> {
+  const row = (await app.db.get<{ site_key: string; secret_sealed: string }>('SELECT site_key, secret_sealed FROM form_captcha WHERE location_id = ?', locationId));
   if (!row?.site_key || !row.secret_sealed) return null;
   try {
     return { site_key: row.site_key, secret: openSecret(app, row.secret_sealed) };

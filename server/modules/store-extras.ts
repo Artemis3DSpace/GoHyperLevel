@@ -21,8 +21,8 @@ const parse = (v: unknown, fb: any) => {
 };
 
 /** One page per order: sender, ship-to address, order number and date, shipping method, the lines (no prices), the buyer's note. */
-export function packingSlipPdf(app: App, locationId: string, orders: any[]): Buffer {
-  const loc = app.location(locationId)!;
+export async function packingSlipPdf(app: App, locationId: string, orders: any[]): Promise<Buffer> {
+  const loc = (await app.location(locationId))!;
   const pages: Page[] = [];
   const L = 60;
   const W = A4.w - 120;
@@ -106,35 +106,35 @@ export const storeExtrasModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...STORE_EXTRA_TOOLS];
 
-    router.get('/api/store/orders/:id/packing-slip', 'location', (ctx) => {
-      const o = db.get<any>('SELECT * FROM store_orders WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.get('/api/store/orders/:id/packing-slip', 'location', async (ctx) => {
+      const o = (await db.get<any>('SELECT * FROM store_orders WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!o) throw notFound('Order not found');
-      return pdf(packingSlipPdf(app, ctx.locationId, [o]), `packing-slip-${String(o.number).replace(/[^\w-]/g, '')}.pdf`);
+      return pdf((await packingSlipPdf(app, ctx.locationId, [o])), `packing-slip-${String(o.number).replace(/[^\w-]/g, '')}.pdf`);
     });
     /** Several at once: `ids=a,b,c`, or `open=1` = every paid order that is not shipped yet (oldest first, at most 200). */
-    router.get('/api/store/packing-slips', 'location', (ctx) => {
+    router.get('/api/store/packing-slips', 'location', async (ctx) => {
       const ids = String(ctx.query.get('ids') ?? '')
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean)
         .slice(0, 200);
       const orders = ids.length
-        ? db.all<any>(`SELECT * FROM store_orders WHERE location_id = ? AND id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at`, ctx.locationId, ...ids)
+        ? (await db.all<any>(`SELECT * FROM store_orders WHERE location_id = ? AND id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at`, ctx.locationId, ...ids))
         : ctx.query.get('open') === '1'
-          ? db.all<any>(`SELECT * FROM store_orders WHERE location_id = ? AND status = 'paid' AND fulfilment IN ('unfulfilled', 'processing') ORDER BY created_at LIMIT 200`, ctx.locationId)
+          ? (await db.all<any>(`SELECT * FROM store_orders WHERE location_id = ? AND status = 'paid' AND fulfilment IN ('unfulfilled', 'processing') ORDER BY created_at LIMIT 200`, ctx.locationId))
           : [];
       if (!ids.length && ctx.query.get('open') !== '1') throw bad('Specify ids or open=1');
       if (!orders.length) throw notFound('No orders to pack');
-      return pdf(packingSlipPdf(app, ctx.locationId, orders), `packing-slips-${orders.length}.pdf`);
+      return pdf((await packingSlipPdf(app, ctx.locationId, orders)), `packing-slips-${orders.length}.pdf`);
     });
 
-    router.get('/api/store/abandoned', 'location', (ctx) => {
+    router.get('/api/store/abandoned', 'location', async (ctx) => {
       const days = Math.min(Math.max(Math.round(num(ctx.query.get('days'), 30)), 1), 90);
       const since = new Date(Date.now() - days * 86_400_000).toISOString();
-      const settings = settingsOf(app, ctx.locationId);
-      const products = catalog(app, ctx.locationId);
-      const key = encodeURIComponent(storeKey(app, ctx.locationId));
-      const rows = db.all<any>(
+      const settings = (await settingsOf(app, ctx.locationId));
+      const products = (await catalog(app, ctx.locationId));
+      const key = encodeURIComponent((await storeKey(app, ctx.locationId)));
+      const rows = (await db.all<any>(
         `SELECT c.id, c.email, c.contact_id, c.items, c.country, c.status, c.reminded_at, c.created_at, c.updated_at, k.first_name, k.last_name
          FROM store_carts c LEFT JOIN contacts k ON k.id = c.contact_id
          WHERE c.location_id = ? AND c.email != '' AND c.items != '[]' AND c.updated_at >= ? AND c.order_id IS NULL
@@ -142,7 +142,7 @@ export const storeExtrasModule: Module = {
          ORDER BY c.updated_at DESC LIMIT 500`,
         ctx.locationId,
         since,
-      );
+      ));
       const carts = rows.map((r) => {
         const items = (parse(r.items, []) as { product_id: string; qty: number }[]).map((it) => {
           const p = products.find((x) => x.id === it.product_id);

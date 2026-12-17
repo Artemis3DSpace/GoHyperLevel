@@ -15,9 +15,9 @@ beforeAll(async () => {
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('Salesforce');
 });
-afterAll(() => {
+afterAll(async () => {
   TUNING.block = 500;
-  return h.t.close();
+  return (await h.t.close());
 });
 
 describe('Salesforce: the org address', () => {
@@ -65,64 +65,64 @@ describe('Salesforce: import', () => {
   it('imports accounts, contacts and leads (converted leads skipped) by Id blocks', async () => {
     const dry = await h.run({ source: 'salesforce', parts: ALL }, 'dry-run');
     expect(dry.status, dry.error).toBe('done');
-    expect(h.count('contacts')).toBe(0);
+    expect((await h.count('contacts'))).toBe(0);
     imported = await h.run({ source: 'salesforce', parts: ALL });
     expect(imported.status, imported.error).toBe('done');
     expect(fake.seen('/services/data/v62.0/query').some((c) => /Id > '/.test(String(c.url.searchParams.get('q'))))).toBe(true);
-    const anna = h.email('anna@example.com');
+    const anna = (await h.email('anna@example.com'));
     expect(anna).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', phone: '+49301234567', city: 'Berlin', postal_code: '10115', date_of_birth: '1985-05-05', source: 'Web', dnd: 0 });
     expect(JSON.parse(anna.custom)).toMatchObject({ kundennummer: 'K-1', interesse: 'SEO' });
-    expect(h.email('konrad@example.com')).toBeUndefined();
-    expect(h.count('contacts')).toBe(4);
-    const lea = h.email('lea@example.com');
+    expect((await h.email('konrad@example.com'))).toBeUndefined();
+    expect((await h.count('contacts'))).toBe(4);
+    const lea = (await h.email('lea@example.com'));
     expect(lea).toMatchObject({ company: 'Lead GmbH', city: 'Köln', website: 'https://lead.example.com' });
-    expect(h.tags('lea@example.com').sort()).toEqual(['Lead status: Open - Not Contacted', 'Salesforce: Lead']);
-    expect(h.tags('cleo@example.com')).toContain('Salesforce: Do not call');
-    expect(h.count('companies')).toBe(2); // the accounts only – a lead's company stays the text in its "Firma" field
+    expect((await h.tags('lea@example.com')).sort()).toEqual(['Lead status: Open - Not Contacted', 'Salesforce: Lead']);
+    expect((await h.tags('cleo@example.com'))).toContain('Salesforce: Do not call');
+    expect((await h.count('companies'))).toBe(2); // the accounts only – a lead's company stays the text in its "Firma" field
   });
 
-  it('records no advertising consent: opt-out → do not disturb, everybody else "declined"', () => {
-    expect(h.email('ben@example.com').dnd).toBe(1);
-    expect(h.tags('ben@example.com')).toContain('Salesforce: unsubscribed');
-    expect(h.ledger('ben@example.com')).toMatchObject([{ action: 'revoked' }]);
-    expect(h.ledger('anna@example.com')).toMatchObject([{ action: 'declined', source_label: 'Moving from Salesforce' }]);
-    expect(h.ledger('anna@example.com')[0].note).toContain('opt-out');
-    const row = h.email('anna@example.com');
-    expect(h.t.app.services.consent.allowMarketing(h.loc(), { id: row.id, dnd: row.dnd }, 'email').allow).toBe(false);
+  it('records no advertising consent: opt-out → do not disturb, everybody else "declined"', async () => {
+    expect((await h.email('ben@example.com')).dnd).toBe(1);
+    expect((await h.tags('ben@example.com'))).toContain('Salesforce: unsubscribed');
+    expect((await h.ledger('ben@example.com'))).toMatchObject([{ action: 'revoked' }]);
+    expect((await h.ledger('anna@example.com'))).toMatchObject([{ action: 'declined', source_label: 'Moving from Salesforce' }]);
+    expect((await h.ledger('anna@example.com'))[0].note).toContain('opt-out');
+    const row = (await h.email('anna@example.com'));
+    expect((await h.t.app.services.consent.allowMarketing(h.loc(), { id: row.id, dnd: row.dnd }, 'email')).allow).toBe(false);
     expect(row.dnd).toBe(0);
   });
 
-  it('imports opportunities as deals in a pipeline with the org\'s stages (and the retired one)', () => {
-    const pipe = h.one("SELECT * FROM pipelines WHERE location_id = ? AND name = 'Salesforce'");
+  it('imports opportunities as deals in a pipeline with the org\'s stages (and the retired one)', async () => {
+    const pipe = (await h.one("SELECT * FROM pipelines WHERE location_id = ? AND name = 'Salesforce'"));
     expect(pipe.name).toBe('Salesforce');
     const stages = JSON.parse(pipe.stages);
     expect(stages.map((s: any) => s.name)).toEqual(['Prospecting', 'Negotiation', 'Closed Won', 'Closed Lost', 'Alte Phase']);
     expect(stages[1].probability).toBe(60);
-    const deals = h.q('SELECT name, value, status, stage_id, contact_id FROM opportunities WHERE location_id = ? ORDER BY name');
+    const deals = (await h.q('SELECT name, value, status, stage_id, contact_id FROM opportunities WHERE location_id = ? ORDER BY name'));
     expect(deals.map((d) => d.name)).toEqual(['Gewonnener Deal', 'Website']);
     const website = deals.find((d) => d.name === 'Website')!;
-    expect(website).toMatchObject({ value: 4500, status: 'open', contact_id: h.email('anna@example.com').id });
+    expect(website).toMatchObject({ value: 4500, status: 'open', contact_id: (await h.email('anna@example.com')).id });
     expect(stages.find((s: any) => s.id === website.stage_id).name).toBe('Negotiation');
     const won = deals.find((d) => d.name === 'Gewonnener Deal')!;
-    expect(won).toMatchObject({ value: 12000, status: 'won', contact_id: h.email('anna@example.com').id }); // no role: the account's oldest contact
+    expect(won).toMatchObject({ value: 12000, status: 'won', contact_id: (await h.email('anna@example.com')).id }); // no role: the account's oldest contact
     expect(h.lines(imported).deals_without_contact.skipped).toBe(1);
   });
 
-  it('imports tasks for contacts, leads and deals', () => {
-    const tasks = h.q('SELECT title, done, contact_id FROM tasks WHERE location_id = ? ORDER BY title');
+  it('imports tasks for contacts, leads and deals', async () => {
+    const tasks = (await h.q('SELECT title, done, contact_id FROM tasks WHERE location_id = ? ORDER BY title'));
     expect(tasks).toEqual([
-      { title: 'Call: Angebot nachfassen', done: 0, contact_id: h.email('anna@example.com').id },
-      { title: 'Email: Lead qualifiziert', done: 1, contact_id: h.email('lea@example.com').id },
+      { title: 'Call: Angebot nachfassen', done: 0, contact_id: (await h.email('anna@example.com')).id },
+      { title: 'Email: Lead qualifiziert', done: 1, contact_id: (await h.email('lea@example.com')).id },
     ]);
   });
 });
 
 describe('Salesforce: re-run, limits, undo', () => {
   it('a re-run creates nothing twice', async () => {
-    const before = { c: h.count('contacts'), o: h.count('opportunities'), t: h.count('tasks'), e: h.count('consent_events') };
+    const before = { c: (await h.count('contacts')), o: (await h.count('opportunities')), t: (await h.count('tasks')), e: (await h.count('consent_events')) };
     const again = await h.run({ source: 'salesforce', parts: ALL });
     expect(again.status, again.error).toBe('done');
-    expect({ c: h.count('contacts'), o: h.count('opportunities'), t: h.count('tasks'), e: h.count('consent_events') }).toEqual(before);
+    expect({ c: (await h.count('contacts')), o: (await h.count('opportunities')), t: (await h.count('tasks')), e: (await h.count('consent_events')) }).toEqual(before);
   });
   it('uses the client-credentials token once per run (not per call)', () => {
     expect(fake.tokenCalls).toBeLessThan(10);
@@ -130,11 +130,11 @@ describe('Salesforce: re-run, limits, undo', () => {
   it('undo removes it all', async () => {
     const done = await h.undo(imported.id);
     expect(done.status).toBe('undone');
-    expect(h.count('contacts')).toBe(0);
-    expect(h.count('companies')).toBe(0);
-    expect(h.count('opportunities')).toBe(0);
-    expect(h.one("SELECT 1 x FROM pipelines WHERE location_id = ? AND name = 'Salesforce'")).toBeUndefined();
-    expect(h.count('tasks')).toBe(0);
+    expect((await h.count('contacts'))).toBe(0);
+    expect((await h.count('companies'))).toBe(0);
+    expect((await h.count('opportunities'))).toBe(0);
+    expect((await h.one("SELECT 1 x FROM pipelines WHERE location_id = ? AND name = 'Salesforce'"))).toBeUndefined();
+    expect((await h.count('tasks'))).toBe(0);
   });
   it('a daily API limit stops the job so it can be resumed tomorrow – it is no missing right', async () => {
     const f = new FakeSalesforce();
@@ -159,6 +159,6 @@ describe('Salesforce: re-run, limits, undo', () => {
     const job = await h.run({ source: 'salesforce', parts: ['companies'] });
     expect(job.status, job.error).toBe('done');
     expect(f.tokenCalls).toBe(0);
-    expect(h.count('companies')).toBe(2);
+    expect((await h.count('companies'))).toBe(2);
   });
 });

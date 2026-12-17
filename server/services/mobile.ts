@@ -1,4 +1,5 @@
 import type { App } from '../core/app.js';
+import { runGuards } from '../core/guards.js';
 import { HttpError, bad, notFound, type Ctx } from '../core/http.js';
 import { ymdInTz, zonedToUtc, addDaysYmd } from '../core/time.js';
 
@@ -34,11 +35,11 @@ export const PROBE = {
 export type Area = keyof typeof PROBE;
 
 /** Sub-accounts the user can open at all: agency admins every one, client logins their own. */
-export function visibleLocations(app: App, ctx: Ctx): Loc[] {
+export async function visibleLocations(app: App, ctx: Ctx): Promise<Loc[]> {
   const u = ctx.user!;
   return u.role === 'admin'
-    ? app.db.all<Loc>('SELECT id, name, timezone FROM locations ORDER BY name')
-    : app.db.all<Loc>('SELECT id, name, timezone FROM locations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name', JSON.stringify(u.locations));
+    ? (await app.db.all<Loc>('SELECT id, name, timezone FROM locations ORDER BY name'))
+    : (await app.db.all<Loc>('SELECT id, name, timezone FROM locations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name', JSON.stringify(u.locations)));
 }
 
 /** A copy of the request as if it went to another route (same user, same "via"). */
@@ -47,15 +48,15 @@ function subCtx(ctx: Ctx, method: string, url: URL, params: Record<string, strin
 }
 
 /** Throws the guards' refusal (403 with the German reason) when the user may not use `area` in this sub-account. */
-export function checkArea(app: App, ctx: Ctx, locationId: string, area: Area, method = 'GET') {
+export async function checkArea(app: App, ctx: Ctx, locationId: string, area: Area, method = 'GET'): Promise<void> {
   const url = new URL(PROBE[area], 'http://local');
   const sub = subCtx(ctx, method, url, {}, undefined, locationId);
-  for (const g of app.guards) g(sub, 'location');
+  await runGuards(app, sub, 'location');
 }
 
-export function mayUse(app: App, ctx: Ctx, locationId: string, area: Area): boolean {
+export async function mayUse(app: App, ctx: Ctx, locationId: string, area: Area): Promise<boolean> {
   try {
-    checkArea(app, ctx, locationId, area);
+    await checkArea(app, ctx, locationId, area);
     return true;
   } catch (e) {
     if (e instanceof HttpError) return false;
@@ -69,24 +70,24 @@ export function mayUse(app: App, ctx: Ctx, locationId: string, area: Area): bool
  * the area are skipped – and if that leaves none, the first refusal is returned (strict). With
  * `strict: false` (summary counters) an area the user lacks simply yields no sub-accounts.
  */
-export function scope(app: App, ctx: Ctx, area: Area, opts: { strict?: boolean; param?: string } = {}): Loc[] {
+export async function scope(app: App, ctx: Ctx, area: Area, opts: { strict?: boolean; param?: string } = {}): Promise<Loc[]> {
   const want = String(ctx.query.get(opts.param ?? 'location') ?? '').trim() || 'all';
-  const visible = visibleLocations(app, ctx);
+  const visible = (await visibleLocations(app, ctx));
   if (want !== 'all') {
     const loc = visible.find((l) => l.id === want);
     if (!loc) {
-      if (!app.db.get('SELECT id FROM locations WHERE id = ?', want)) throw notFound('Sub-Account nicht gefunden');
+      if (!(await app.db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-Account nicht gefunden');
       throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
     }
-    if (opts.strict === false) return mayUse(app, ctx, loc.id, area) ? [loc] : [];
-    checkArea(app, ctx, loc.id, area);
+    if (opts.strict === false) return (await mayUse(app, ctx, loc.id, area)) ? [loc] : [];
+    await checkArea(app, ctx, loc.id, area);
     return [loc];
   }
   const ok: Loc[] = [];
   let first: HttpError | undefined;
   for (const l of visible) {
     try {
-      checkArea(app, ctx, l.id, area);
+      await checkArea(app, ctx, l.id, area);
       ok.push(l);
     } catch (e) {
       if (!(e instanceof HttpError)) throw e;
@@ -98,20 +99,20 @@ export function scope(app: App, ctx: Ctx, area: Area, opts: { strict?: boolean; 
 }
 
 /** The sub-account of one record, if the user can open it (otherwise "not found", never a hint that it exists). */
-export function ownLocation(app: App, ctx: Ctx, table: string, recordId: string, what = 'Nicht gefunden'): Loc {
-  const row = app.db.get<{ location_id: string }>(`SELECT location_id FROM ${table} WHERE id = ?`, recordId);
-  const loc = row && visibleLocations(app, ctx).find((l) => l.id === row.location_id);
+export async function ownLocation(app: App, ctx: Ctx, table: string, recordId: string, what = 'Nicht gefunden'): Promise<Loc> {
+  const row = (await app.db.get<{ location_id: string }>(`SELECT location_id FROM ${table} WHERE id = ?`, recordId));
+  const loc = row && (await visibleLocations(app, ctx)).find((l) => l.id === row.location_id);
   if (!loc) throw notFound(what);
   return loc;
 }
 
 /** A location the request names in its body (`location_id`), checked like an id in the query. */
-export function bodyLocation(app: App, ctx: Ctx, value: unknown): Loc {
+export async function bodyLocation(app: App, ctx: Ctx, value: unknown): Promise<Loc> {
   const want = String(value ?? '').trim();
   if (!want) throw bad('Sub-Account fehlt (location_id)');
-  const loc = visibleLocations(app, ctx).find((l) => l.id === want);
+  const loc = (await visibleLocations(app, ctx)).find((l) => l.id === want);
   if (!loc) {
-    if (!app.db.get('SELECT id FROM locations WHERE id = ?', want)) throw notFound('Sub-Account nicht gefunden');
+    if (!(await app.db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-Account nicht gefunden');
     throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
   }
   return loc;
@@ -135,15 +136,15 @@ export async function callRoute<T = any>(app: App, ctx: Ctx, method: string, pat
     locationId = opts.locationId ?? '';
     if (!locationId) throw bad('Kein Sub-Account gewählt');
     if (user.role !== 'admin' && !user.locations.includes(locationId)) throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
-    if (!app.db.get('SELECT id FROM locations WHERE id = ?', locationId)) throw notFound('Sub-Account nicht gefunden');
+    if (!(await app.db.get("SELECT id FROM locations WHERE id = /*pghl-bind*/?", locationId))) throw notFound('Sub-Account nicht gefunden');
   }
   const sub = subCtx(ctx, method, url, found.params, opts.body, locationId);
-  if (route.auth !== 'public') for (const g of app.guards) g(sub, route.auth);
+  if (route.auth !== 'public') for (const g of app.guards) await g(sub, route.auth);
   const result = await route.handler(sub);
   if (method !== 'GET' && route.auth !== 'public') {
     for (const fn of app.afterWrite) {
       try {
-        fn(sub, route, result);
+        await fn(sub, route, result);
       } catch (e) {
         console.error('[afterWrite]', e);
       }

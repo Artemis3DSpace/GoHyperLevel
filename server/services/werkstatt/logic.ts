@@ -49,8 +49,8 @@ export interface LogicResult {
 }
 
 /** Date and place a run sees (`gohigh.context` in scripts, `{{today}}` in steps). */
-export function runContext(app: App, locationId: string) {
-  const loc = app.location(locationId);
+export async function runContext(app: App, locationId: string) {
+  const loc = (await app.location(locationId));
   const tz = loc?.timezone || 'Europe/Berlin';
   const today = ymdInTz(new Date(), tz);
   return { today, today_md: today.slice(5), now: now(), location: { name: loc?.name ?? '', timezone: tz } };
@@ -59,15 +59,15 @@ export function runContext(app: App, locationId: string) {
 export async function runLogic(app: App, r: LogicRun): Promise<LogicResult> {
   const started = Date.now();
   const m = r.target.manifest;
-  const policy = loadPolicy(app);
+  const policy = (await loadPolicy(app));
   const bridge = new Bridge({ app, plugin: r.target.plugin, manifest: m, locationId: r.locationId, user: r.user, baseCtx: r.baseCtx, source: r.kind === 'job' ? 'job' : 'action', dry: r.dry, quiet: r.quiet });
   const mode = m.server?.mode;
-  const ctx = runContext(app, r.locationId);
-  const finish = (x: Omit<LogicResult, 'calls' | 'ms' | 'denials'>): LogicResult => {
+  const ctx = (await runContext(app, r.locationId));
+  const finish = async (x: Omit<LogicResult, 'calls' | 'ms' | 'denials'>): Promise<LogicResult> => {
     const out: LogicResult = { ...x, calls: bridge.calls, ms: Date.now() - started, denials: bridge.denials };
     if (!r.quiet) {
-      app.db.insert('plugin_runs', { id: newId(), plugin_id: r.target.plugin.id, location_id: r.locationId, kind: r.kind, entry_id: r.id, status: out.ok ? 'ok' : 'error', detail: (out.ok ? out.logs.join(' | ') : (out.error ?? '')).slice(0, 500), ms: out.ms, created_at: now() });
-      recordEvent(app, r.target.plugin.id, r.locationId, out.ok ? r.kind : 'error', out.ok ? r.id : `${r.id}: ${out.error ?? ''}`, out.ms);
+      await app.db.insert('plugin_runs', { id: newId(), plugin_id: r.target.plugin.id, location_id: r.locationId, kind: r.kind, entry_id: r.id, status: out.ok ? 'ok' : 'error', detail: (out.ok ? out.logs.join(' | ') : (out.error ?? '')).slice(0, 500), ms: out.ms, created_at: now() });
+      await recordEvent(app, r.target.plugin.id, r.locationId, out.ok ? r.kind : 'error', out.ok ? r.id : `${r.id}: ${out.error ?? ''}`, out.ms);
     }
     return out;
   };
@@ -76,12 +76,12 @@ export async function runLogic(app: App, r: LogicRun): Promise<LogicResult> {
     if (policy.server_logic === 'declarative') return finish({ ok: false, error: 'According to the guidelines, scripts are disabled – only declarative plugins run.', logs: [] });
     const status = await probeSandbox();
     if (!status.ok) return finish({ ok: false, error: `The script sandbox is not available on this server: ${status.reason ?? 'unknown'}`, logs: [] });
-    const res = await runSandbox({ mode: 'server', code: r.target.code, kind: r.kind, id: r.id, input: r.input ?? {}, ops: opsFor(m.scopes), context: { ...ctx, input: r.input ?? {} }, timeoutMs: r.timeoutMs ?? 10_000, maxCalls: 200, call: (op, args) => bridge.call(op, args) });
+    const res = await runSandbox({ mode: 'server', code: r.target.code, kind: r.kind, id: r.id, input: r.input ?? {}, ops: opsFor(m.scopes), context: { ...ctx, input: r.input ?? {} }, timeoutMs: r.timeoutMs ?? 10_000, maxCalls: 200, call: async (op, args) => (await bridge.call(op, args)) });
     return finish({ ok: res.ok, result: res.result, error: res.error, errorType: res.errorType, logs: res.logs, killed: res.killed });
   }
   if (mode === 'declarative') {
     try {
-      const out = await runSteps((r.target.steps ?? {}) as StepsSpec, r.kind === 'job' ? 'jobs' : 'actions', r.id, { ...ctx, input: r.input ?? {}, contact: (r.input as any)?.contact ?? {} }, (op, args) => bridge.call(op, args));
+      const out = await runSteps((r.target.steps ?? {}) as StepsSpec, r.kind === 'job' ? 'jobs' : 'actions', r.id, { ...ctx, input: r.input ?? {}, contact: (r.input as any)?.contact ?? {} }, async (op, args) => (await bridge.call(op, args)));
       return finish({ ok: true, result: out.result, logs: out.log });
     } catch (e) {
       return finish({ ok: false, error: (e as Error).message, logs: [] });
@@ -115,7 +115,7 @@ export async function selfTest(app: App, files: PluginFiles, locationId: string)
   const out: SelfTest = { ok: true, handlers: [], issues };
   const m = files.manifest;
   const plugin = { id: 'selftest', name: m.name };
-  const ctx = runContext(app, locationId);
+  const ctx = (await runContext(app, locationId));
   const status = await probeSandbox();
   // --- UI: scripts run once against a stub DOM; calls go through the bridge in sample mode ---
   if (files.ui_html.trim()) {
@@ -132,7 +132,7 @@ export async function selfTest(app: App, files: PluginFiles, locationId: string)
       out.entries = [];
       for (const pt of points) {
         const bridge = new Bridge({ app, plugin, manifest: m, locationId, user: SAMPLE_USER, source: 'selftest', dry: true, quiet: true });
-        const res = await runSandbox({ mode: 'ui', scripts, ops: opsFor(m.scopes), context: { ...ctx, entry: { kind: pt.kind, id: pt.id }, entity: pt.entity, plugin: { name: m.name, version: m.version }, demo: true }, timeoutMs: 6000, maxCalls: 60, call: (op, args) => bridge.call(op, args) });
+        const res = await runSandbox({ mode: 'ui', scripts, ops: opsFor(m.scopes), context: { ...ctx, entry: { kind: pt.kind, id: pt.id }, entity: pt.entity, plugin: { name: m.name, version: m.version }, demo: true }, timeoutMs: 6000, maxCalls: 60, call: async (op, args) => (await bridge.call(op, args)) });
         const where = `${pt.kind === 'page' ? 'Page' : pt.kind === 'panel' ? `Panel “${pt.id}”` : `‘${pt.id}’ widget`}`;
         out.ui.calls += bridge.calls;
         out.ui.errors.push(...(res.errors ?? []));
@@ -175,7 +175,7 @@ export interface Verification {
 
 /** Static checks, then the self-test (only when the static ones passed). The result is stored with the version. */
 export async function verify(app: App, files: PluginFiles, locationId: string): Promise<Verification> {
-  const policy = loadPolicy(app);
+  const policy = (await loadPolicy(app));
   const status = await probeSandbox();
   const st = staticChecks(files, { allowedHosts: policy.allowed_hosts, serverLogic: policy.server_logic, sandboxOk: status.ok });
   const issues: Verification['issues'] = st.issues.map((i) => ({ level: i.level, message: i.message, code: i.code }));

@@ -78,29 +78,31 @@ export const dealLinesModule: Module = {
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
     // pipelines.ts and the opportunity service ask: may the amount of this deal be set by hand?
     app.services.dealValueLocked = (loc: string, dealId: string) => hasDealLines(app, loc, dealId);
-    app.services.dealLines = { get: (loc: string, dealId: string) => dealLines(app, loc, dealId) };
+    app.services.dealLines = { get: async (loc: string, dealId: string) => (await dealLines(app, loc, dealId)) };
 
-    const product = (loc: string) => (pid: string): ProductRef | undefined => db.get<ProductRef>('SELECT id, name, description, price_cents, tax_rate FROM products WHERE id = ? AND location_id = ?', pid, loc);
+    const productsMap = async (loc: string) =>
+      new Map((await db.all<ProductRef>('SELECT id, name, description, price_cents, tax_rate FROM products WHERE location_id = ?', loc)).map((p) => [p.id, p]));
 
-    const must = (loc: string, dealId: string) => {
-      const deal = getOpportunity(app, loc, dealId);
+    const must = async (loc: string, dealId: string) => {
+      const deal = (await getOpportunity(app, loc, dealId));
       if (!deal) throw notFound('Deal nicht gefunden');
       return deal as { id: string; contact_id: string; name: string; value: number; currency: string };
     };
 
-    router.get('/api/opportunities/:id/lines', 'location', (ctx) => dealLineSummary(app, ctx.locationId, must(ctx.locationId, ctx.params.id)));
+    router.get('/api/opportunities/:id/lines', 'location', async (ctx) => dealLineSummary(app, ctx.locationId, (await must(ctx.locationId, ctx.params.id))));
 
-    router.put('/api/opportunities/:id/lines', 'location', (ctx) => {
-      const deal = must(ctx.locationId, ctx.params.id);
+    router.put('/api/opportunities/:id/lines', 'location', async (ctx) => {
+      const deal = (await must(ctx.locationId, ctx.params.id));
+      const products = await productsMap(ctx.locationId);
       let lines;
       try {
-        lines = cleanLines(ctx.body?.lines, { defaultTax: invoiceSettings(app, ctx.locationId).tax_rate, mint: mintLineId, product: product(ctx.locationId) });
+        lines = cleanLines(ctx.body?.lines, { defaultTax: (await invoiceSettings(app, ctx.locationId)).tax_rate, mint: mintLineId, product: (pid) => products.get(pid) });
       } catch (e) {
         if (e instanceof LineError) throw bad(e.message);
         throw e;
       }
-      setDealLines(app, ctx.locationId, deal, lines);
-      return dealLineSummary(app, ctx.locationId, must(ctx.locationId, ctx.params.id));
+      await setDealLines(app, ctx.locationId, deal, lines);
+      return dealLineSummary(app, ctx.locationId, (await must(ctx.locationId, ctx.params.id)));
     });
   },
 };

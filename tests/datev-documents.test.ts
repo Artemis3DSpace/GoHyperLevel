@@ -108,7 +108,9 @@ beforeAll(async () => {
   const pdf = makeHybridPdf(invoicePdf(supplier), { xml, profile: 'en16931', meta: { title: 'Rechnung LF-2026-77', author: 'Muster Beratung GmbH', subject: 'Rechnung', creator: 'x', producer: 'x', date: '2026-10-05T10:00:00Z' } });
   const up = await t.api.post('/api/accounting/receipts', { name: 'lieferant.pdf', data: `data:application/pdf;base64,${pdf.toString('base64')}` });
   expect(up.status, JSON.stringify(up.data)).toBe(200);
-  expect(up.data.receipt.extraction?.method ?? up.data.receipt.method).toBe('zugferd');
+  await t.app.services.accountingFlush();
+  const rec = (await t.api.get(`/api/accounting/receipts/${up.data.receipt.id}`)).data;
+  expect(rec.extraction?.method ?? rec.method).toBe('zugferd');
   const book = await t.api.post(`/api/accounting/receipts/${up.data.receipt.id}/book`, { account: '4930', payment: 'open' });
   expect(book.status, JSON.stringify(book.data)).toBe(200);
   // two own invoices: one with an archived ZUGFeRD PDF, one never archived (rendered for the export)
@@ -123,7 +125,7 @@ beforeAll(async () => {
   await t.api.post(`/api/invoices/${invP.id}/payments`, { amount_cents: 23800, method: 'Überweisung' });
   expect((await t.api.post('/api/accounting/autopost/run', {})).status).toBe(200);
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 describe('EXTF ↔ document.xml', () => {
   it('links every EXTF row with a document to the GUID of that document in document.xml, and its file is in the ZIP', async () => {

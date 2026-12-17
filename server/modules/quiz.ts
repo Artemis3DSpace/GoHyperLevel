@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { bad, clampLimit, notFound, str, type Ctx } from '../core/http.js';
 import { id, now } from '../core/util.js';
@@ -158,13 +159,13 @@ export const quizModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
-    const quizOf = (loc: string, qid: string): QuizRow | undefined => {
-      const r = db.get<any>('SELECT * FROM quizzes WHERE id = ? AND location_id = ?', qid, loc);
+    const quizOf = async (loc: string, qid: string): Promise<QuizRow | undefined> => {
+      const r = (await db.get<any>('SELECT * FROM quizzes WHERE id = ? AND location_id = ?', qid, loc));
       return r ? { ...r, questions: json<Question[]>(r.questions, []) } : undefined;
     };
     const attemptOut = (a: any): AttemptRow => ({ ...a, answers: json(a.answers, {}), reviews: json(a.reviews, {}) });
-    const mustQuiz = (ctx: Ctx) => {
-      const q = quizOf(ctx.locationId, ctx.params.id);
+    const mustQuiz = async (ctx: Ctx) => {
+      const q = (await quizOf(ctx.locationId, ctx.params.id));
       if (!q) throw notFound('Quiz nicht gefunden');
       return q;
     };
@@ -198,10 +199,10 @@ export const quizModule: Module = {
     };
 
     // --- admin API ---------------------------------------------------------------------------------------------
-    const quizOut = (q: QuizRow, withAnswers = true) => {
-      const stats = db.get<any>(`SELECT COUNT(*) AS attempts, COUNT(DISTINCT contact_id) AS people, SUM(passed = 1) AS passed, SUM(status = 'pending') AS pending FROM quiz_attempts WHERE quiz_id = ?`, q.id)!;
-      const lesson = db.get<any>('SELECT title FROM course_lessons WHERE id = ?', q.lesson_id);
-      const course = db.get<any>('SELECT title FROM courses WHERE id = ?', q.course_id);
+    const quizOut = async (q: QuizRow, withAnswers = true) => {
+      const stats = (await db.get<any>(`SELECT COUNT(*) AS attempts, COUNT(DISTINCT contact_id) AS people, SUM(passed = 1) AS passed, SUM(status = 'pending') AS pending FROM quiz_attempts WHERE quiz_id = ?`, q.id))!;
+      const lesson = (await db.get<any>('SELECT title FROM course_lessons WHERE id = ?', q.lesson_id));
+      const course = (await db.get<any>('SELECT title FROM courses WHERE id = ?', q.course_id));
       return {
         ...q,
         gate: !!q.gate,
@@ -223,14 +224,14 @@ export const quizModule: Module = {
       return { pass_percent: pass, max_attempts: attempts, gate: b.gate === undefined ? (cur?.gate ?? 1) : b.gate ? 1 : 0, shuffle: b.shuffle === undefined ? (cur?.shuffle ?? 0) : b.shuffle ? 1 : 0, show_answers: show };
     };
 
-    router.get('/api/quizzes/reviews', 'location', (ctx) => {
-      const attempts = db.all<any>(
+    router.get('/api/quizzes/reviews', 'location', async (ctx) => {
+      const attempts = (await db.all<any>(
         `SELECT a.id, a.quiz_id, a.contact_id, a.attempt_no, a.submitted_at, a.percent, q.title AS quiz_title, q.questions, a.answers, c.first_name, c.last_name, c.email, co.title AS course_title
          FROM quiz_attempts a JOIN quizzes q ON q.id = a.quiz_id JOIN courses co ON co.id = q.course_id LEFT JOIN contacts c ON c.id = a.contact_id
          WHERE a.location_id = ? AND a.status = 'pending' ORDER BY a.submitted_at LIMIT 200`,
         ctx.locationId,
-      );
-      const submissions = app.services.assignmentReviews?.(ctx.locationId) ?? [];
+      ));
+      const submissions = (await app.services.assignmentReviews?.(ctx.locationId)) ?? [];
       return {
         quiz_attempts: attempts.map((a) => {
           const qs = json<Question[]>(a.questions, []);
@@ -252,42 +253,42 @@ export const quizModule: Module = {
       };
     });
 
-    router.get('/api/quizzes', 'location', (ctx) => {
+    router.get('/api/quizzes', 'location', async (ctx) => {
       const cid = ctx.query.get('course_id');
-      const rows = db.all<any>(`SELECT * FROM quizzes WHERE location_id = ? ${cid ? 'AND course_id = ?' : ''} ORDER BY created_at DESC`, ctx.locationId, ...(cid ? [cid] : []));
-      return rows.map((r) => quizOut({ ...r, questions: json(r.questions, []) }, false));
+      const rows = (await db.all<any>(`SELECT * FROM quizzes WHERE location_id = ? ${cid ? 'AND course_id = ?' : ''} ORDER BY created_at DESC`, ctx.locationId, ...(cid ? [cid] : [])));
+      return (await asyncMap(rows, (r) => quizOut({ ...r, questions: json(r.questions, []) }, false)));
     });
-    router.post('/api/quizzes', 'location', (ctx) => {
+    router.post('/api/quizzes', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const course = getCourse(app, ctx.locationId, String(b.course_id ?? ''));
+      const course = (await getCourse(app, ctx.locationId, String(b.course_id ?? '')));
       if (!course) throw notFound('Kurs nicht gefunden');
-      const lesson = db.get<any>('SELECT * FROM course_lessons WHERE id = ? AND course_id = ? AND location_id = ?', String(b.lesson_id ?? ''), course.id, ctx.locationId);
+      const lesson = (await db.get<any>('SELECT * FROM course_lessons WHERE id = ? AND course_id = ? AND location_id = ?', String(b.lesson_id ?? ''), course.id, ctx.locationId));
       if (!lesson) throw notFound('Lektion nicht gefunden');
-      if (db.get('SELECT 1 FROM quizzes WHERE lesson_id = ?', lesson.id)) throw bad('Diese Lektion hat schon ein Quiz');
-      if (db.get('SELECT 1 FROM assignments WHERE lesson_id = ?', lesson.id)) throw bad('Diese Lektion hat schon eine Aufgabe – ein Quiz bitte an einer anderen Lektion anlegen');
+      if ((await db.get('SELECT 1 FROM quizzes WHERE lesson_id = ?', lesson.id))) throw bad('Diese Lektion hat schon ein Quiz');
+      if ((await db.get('SELECT 1 FROM assignments WHERE lesson_id = ?', lesson.id))) throw bad('Diese Lektion hat schon eine Aufgabe – ein Quiz bitte an einer anderen Lektion anlegen');
       const row = { id: id(), location_id: ctx.locationId, course_id: course.id, lesson_id: lesson.id, title: str(b.title, 'Titel', { max: 160 }) || lesson.title, intro: str(b.intro, 'Einleitung', { max: 3000 }), ...settingsFrom(b), questions: cleanQuestions(b.questions), created_at: now(), updated_at: now() };
-      db.insert('quizzes', row);
-      return quizOut(quizOf(ctx.locationId, row.id)!);
+      await db.insert('quizzes', row);
+      return quizOut((await quizOf(ctx.locationId, row.id))!);
     });
-    router.get('/api/quizzes/:id/attempts', 'location', (ctx) => {
-      const q = mustQuiz(ctx);
-      return db
-        .all<any>(`SELECT a.*, c.first_name, c.last_name, c.email FROM quiz_attempts a LEFT JOIN contacts c ON c.id = a.contact_id WHERE a.quiz_id = ? ORDER BY a.submitted_at DESC LIMIT ?`, q.id, clampLimit(ctx.query.get('limit'), 100, 500))
+    router.get('/api/quizzes/:id/attempts', 'location', async (ctx) => {
+      const q = (await mustQuiz(ctx));
+      return (await db
+        .all<any>(`SELECT a.*, c.first_name, c.last_name, c.email FROM quiz_attempts a LEFT JOIN contacts c ON c.id = a.contact_id WHERE a.quiz_id = ? ORDER BY a.submitted_at DESC LIMIT ?`, q.id, clampLimit(ctx.query.get('limit'), 100, 500)))
         .map((a) => ({ ...attemptOut(a), passed: !!a.passed, contact: { id: a.contact_id, name: [a.first_name, a.last_name].filter(Boolean).join(' ') || a.email || '' }, first_name: undefined, last_name: undefined, email: undefined }));
     });
-    router.post('/api/quizzes/:id/reset', 'location', (ctx) => {
-      const q = mustQuiz(ctx);
+    router.post('/api/quizzes/:id/reset', 'location', async (ctx) => {
+      const q = (await mustQuiz(ctx));
       const contactId = clip(ctx.body?.contact_id, 40);
-      if (!contactId || !getContact(app, ctx.locationId, contactId)) throw notFound('Kontakt nicht gefunden');
-      const n = db.run('DELETE FROM quiz_attempts WHERE quiz_id = ? AND contact_id = ?', q.id, contactId).changes;
-      auditLog(app, ctx, ctx.locationId, 'quiz.reset', `Attempts reset (${q.title}, ${n})`, q.id);
+      if (!contactId || !(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
+      const n = (await db.run('DELETE FROM quiz_attempts WHERE quiz_id = ? AND contact_id = ?', q.id, contactId)).changes;
+      await auditLog(app, ctx, ctx.locationId, 'quiz.reset', `Attempts reset (${q.title}, ${n})`, q.id);
       return { ok: true, removed: n };
     });
     router.post('/api/quizzes/attempts/:id/review', 'location', async (ctx) => {
-      const a = db.get<any>('SELECT * FROM quiz_attempts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+      const a = (await db.get<any>('SELECT * FROM quiz_attempts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!a) throw notFound('Versuch nicht gefunden');
       if (a.status !== 'pending') throw bad('Dieser Versuch ist schon bewertet');
-      const q = quizOf(ctx.locationId, a.quiz_id)!;
+      const q = (await quizOf(ctx.locationId, a.quiz_id))!;
       const given = ctx.body?.answers && typeof ctx.body.answers === 'object' ? ctx.body.answers : {};
       const reviews: Record<string, { correct: boolean; comment?: string }> = {};
       for (const question of q.questions.filter((x) => x.kind === 'short' && x.review === 'manual')) {
@@ -297,38 +298,38 @@ export const quizModule: Module = {
       }
       return kit.finishReview(a.id, reviews, ctx.user?.name ?? 'API', clip(ctx.body?.comment, 1000), ctx);
     });
-    router.get('/api/quizzes/:id', 'location', (ctx) => quizOut(mustQuiz(ctx)));
-    router.put('/api/quizzes/:id', 'location', (ctx) => {
-      const q = mustQuiz(ctx);
+    router.get('/api/quizzes/:id', 'location', async (ctx) => quizOut((await mustQuiz(ctx))));
+    router.put('/api/quizzes/:id', 'location', async (ctx) => {
+      const q = (await mustQuiz(ctx));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { ...settingsFrom(b, q), updated_at: now() };
       if (b.title !== undefined) patch.title = str(b.title, 'Titel', { required: true, max: 160 });
       if (b.intro !== undefined) patch.intro = str(b.intro, 'Einleitung', { max: 3000 });
       if (b.questions !== undefined) patch.questions = cleanQuestions(b.questions);
-      db.update('quizzes', q.id, patch, ctx.locationId);
-      return quizOut(quizOf(ctx.locationId, q.id)!);
+      await db.update('quizzes', q.id, patch, ctx.locationId);
+      return quizOut((await quizOf(ctx.locationId, q.id))!);
     });
-    router.delete('/api/quizzes/:id', 'location', (ctx) => {
-      const q = mustQuiz(ctx);
-      db.run('DELETE FROM quizzes WHERE id = ?', q.id);
+    router.delete('/api/quizzes/:id', 'location', async (ctx) => {
+      const q = (await mustQuiz(ctx));
+      await db.run('DELETE FROM quizzes WHERE id = ?', q.id);
       return { ok: true };
     });
 
     // --- taking a quiz: used by the member portal (quiz-portal.ts) -----------------------------------------------------
-    const attemptsOf = (quizId: string, contactId: string): AttemptRow[] =>
-      db.all<any>('SELECT * FROM quiz_attempts WHERE quiz_id = ? AND contact_id = ? ORDER BY attempt_no', quizId, contactId).map(attemptOut);
+    const attemptsOf = async (quizId: string, contactId: string): Promise<AttemptRow[]> =>
+      (await db.all<any>('SELECT * FROM quiz_attempts WHERE quiz_id = ? AND contact_id = ? ORDER BY attempt_no', quizId, contactId)).map(attemptOut);
 
     /** Where a person stands: attempts used, left, passed, waiting for review. */
-    function standing(quiz: QuizRow, contactId: string) {
-      const list = attemptsOf(quiz.id, contactId);
+    async function standing(quiz: QuizRow, contactId: string) {
+      const list = (await attemptsOf(quiz.id, contactId));
       const passed = list.some((a) => a.passed);
       const pending = list.some((a) => a.status === 'pending');
       const left = quiz.max_attempts ? Math.max(0, quiz.max_attempts - list.length) : null;
       return { attempts: list, passed, pending, left, canTry: !passed && !pending && (left === null || left > 0), last: list.at(-1) };
     }
 
-    function announce(quiz: QuizRow, a: AttemptRow, contactId: string) {
-      const course = getCourse(app, quiz.location_id, quiz.course_id);
+    async function announce(quiz: QuizRow, a: AttemptRow, contactId: string) {
+      const course = (await getCourse(app, quiz.location_id, quiz.course_id));
       const data = {
         contactId,
         quizId: quiz.id,
@@ -341,18 +342,18 @@ export const quizModule: Module = {
         attempts_left: quiz.max_attempts ? Math.max(0, quiz.max_attempts - a.attempt_no) : null,
       };
       if (a.passed) {
-        completeLesson(app, a.enrollment_id, quiz.lesson_id);
-        logActivity(app, quiz.location_id, contactId, 'quiz.passed', `Quiz „${quiz.title}“ bestanden (${a.percent} %, Versuch ${a.attempt_no})`);
+        await completeLesson(app, a.enrollment_id, quiz.lesson_id);
+        await logActivity(app, quiz.location_id, contactId, 'quiz.passed', `Quiz „${quiz.title}“ bestanden (${a.percent} %, Versuch ${a.attempt_no})`);
         app.events.emit(quiz.location_id, 'quiz.passed', data);
       } else {
-        logActivity(app, quiz.location_id, contactId, 'quiz.failed', `Failed the ‘${quiz.title}’ quiz (${a.percent} %, attempt ${a.attempt_no})`);
+        await logActivity(app, quiz.location_id, contactId, 'quiz.failed', `Failed the ‘${quiz.title}’ quiz (${a.percent} %, attempt ${a.attempt_no})`);
         app.events.emit(quiz.location_id, 'quiz.failed', data);
       }
     }
 
     /** Grades and stores one attempt. Throws German messages for "no more tries", "waiting for review", "already passed". */
-    function submit(quiz: QuizRow, enrollmentId: string, contactId: string, answers: Answers): { attempt: AttemptRow; result: ReturnType<typeof gradeAttempt> } {
-      const st = standing(quiz, contactId);
+    async function submit(quiz: QuizRow, enrollmentId: string, contactId: string, answers: Answers): Promise<{ attempt: AttemptRow; result: ReturnType<typeof gradeAttempt> }> {
+      const st = (await standing(quiz, contactId));
       if (st.passed) throw bad('Du hast dieses Quiz schon bestanden.');
       if (st.pending) throw bad('Dein letzter Versuch wird noch von der Kursleitung geprüft.');
       if (!st.canTry) throw bad('All attempts have been used. Please contact your instructor.');
@@ -362,33 +363,33 @@ export const quizModule: Module = {
         id: id(), location_id: quiz.location_id, quiz_id: quiz.id, enrollment_id: enrollmentId, contact_id: contactId, attempt_no: st.attempts.length + 1,
         status: result.pending ? 'pending' : 'graded', answers, reviews: {}, score: result.score, max_score: result.max, percent: result.percent, passed: passed ? 1 : 0, comment: '', submitted_at: now(), reviewed_at: null, reviewer: '',
       };
-      db.insert('quiz_attempts', row);
-      const attempt = attemptOut(db.get('SELECT * FROM quiz_attempts WHERE id = ?', row.id));
-      if (!result.pending) announce(quiz, attempt, contactId);
+      await db.insert('quiz_attempts', row);
+      const attempt = attemptOut((await db.get('SELECT * FROM quiz_attempts WHERE id = ?', row.id)));
+      if (!result.pending) await announce(quiz, attempt, contactId);
       else {
-        logActivity(app, quiz.location_id, contactId, 'quiz.submitted', `Quiz ‘${quiz.title}’ submitted – awaiting marking`);
-        void Promise.resolve(app.services.pushNotify?.({ locationId: quiz.location_id, kind: 'courses', title: 'Quiz awaiting marking', body: quiz.title, url: '/app/quizzes/reviews', tag: `quiz-${row.id}` })).catch(() => undefined);
+        await logActivity(app, quiz.location_id, contactId, 'quiz.submitted', `Quiz ‘${quiz.title}’ submitted – awaiting marking`);
+        void Promise.resolve((await app.services.pushNotify?.({ locationId: quiz.location_id, kind: 'courses', title: 'Quiz awaiting marking', body: quiz.title, url: '/app/quizzes/reviews', tag: `quiz-${row.id}` }))).catch(() => undefined);
       }
       return { attempt, result };
     }
 
     /** The instructor decided about the short answers: final score, pass or fail, message to the learner. */
     async function finishReview(attemptId: string, reviews: Record<string, { correct: boolean; comment?: string }>, by: string, comment: string, ctx?: Ctx) {
-      const a = attemptOut(db.get<any>('SELECT * FROM quiz_attempts WHERE id = ?', attemptId));
-      const quiz = quizOf(a.location_id, a.quiz_id)!;
+      const a = attemptOut((await db.get<any>('SELECT * FROM quiz_attempts WHERE id = ?', attemptId)));
+      const quiz = (await quizOf(a.location_id, a.quiz_id))!;
       const result = gradeAttempt(quiz.questions, a.answers, reviews);
       const passed = isPassed(result.percent, quiz.pass_percent);
-      db.run(`UPDATE quiz_attempts SET status = 'graded', reviews = ?, score = ?, max_score = ?, percent = ?, passed = ?, comment = ?, reviewed_at = ?, reviewer = ? WHERE id = ?`, JSON.stringify(reviews), result.score, result.max, result.percent, passed ? 1 : 0, comment, now(), by, a.id);
-      const done = attemptOut(db.get('SELECT * FROM quiz_attempts WHERE id = ?', a.id));
-      announce(quiz, done, a.contact_id);
-      auditLog(app, ctx, a.location_id, 'quiz.review', `Quiz-Versuch bewertet (${quiz.title}: ${result.percent} %, ${passed ? 'bestanden' : 'nicht bestanden'})`, a.id, ctx ? undefined : by);
-      const course = getCourse(app, a.location_id, quiz.course_id);
+      await db.run(`UPDATE quiz_attempts SET status = 'graded', reviews = ?, score = ?, max_score = ?, percent = ?, passed = ?, comment = ?, reviewed_at = ?, reviewer = ? WHERE id = ?`, JSON.stringify(reviews), result.score, result.max, result.percent, passed ? 1 : 0, comment, now(), by, a.id);
+      const done = attemptOut((await db.get('SELECT * FROM quiz_attempts WHERE id = ?', a.id)));
+      await announce(quiz, done, a.contact_id);
+      await auditLog(app, ctx, a.location_id, 'quiz.review', `Quiz-Versuch bewertet (${quiz.title}: ${result.percent} %, ${passed ? 'bestanden' : 'nicht bestanden'})`, a.id, ctx ? undefined : by);
+      const course = (await getCourse(app, a.location_id, quiz.course_id));
       const slug = course?.slug ?? '';
       void sendToContact(app, a.location_id, {
         contactId: a.contact_id,
         channel: 'email',
         subject: `Your quiz ‘${quiz.title}’ has been marked`,
-        body: `Hello ${getContact(app, a.location_id, a.contact_id)?.first_name || ''},\n\nYour answers to ‘${quiz.title}’ have been marked: ${result.percent} % – ${passed ? 'You’ve passed – congratulations!' : `Unfortunately, this has not yet been passed (required: ${quiz.pass_percent} %).`}${comment ? `\n\nNote from your instructor:\n${comment}` : ''}\n\nGo to lesson: ${portalUrl(app, a.location_id)}/c/${encodeURIComponent(slug)}/${encodeURIComponent(quiz.lesson_id)}\n\n${app.location(a.location_id)?.name ?? ''}`,
+        body: `Hello ${(await getContact(app, a.location_id, a.contact_id))?.first_name || ''},\n\nYour answers to ‘${quiz.title}’ have been marked: ${result.percent} % – ${passed ? 'You’ve passed – congratulations!' : `Unfortunately, this has not yet been passed (required: ${quiz.pass_percent} %).`}${comment ? `\n\nNote from your instructor:\n${comment}` : ''}\n\nGo to lesson: ${(await portalUrl(app, a.location_id))}/c/${encodeURIComponent(slug)}/${encodeURIComponent(quiz.lesson_id)}\n\n${(await app.location(a.location_id))?.name ?? ''}`,
         source: 'Kurse',
         ignoreDnd: true,
       }).catch(() => undefined);
@@ -396,14 +397,14 @@ export const quizModule: Module = {
     }
 
     // Lessons after a gated quiz stay closed until it is passed; a quiz lesson cannot be ticked off by hand.
-    const gatedLessons = (courseId: string) => db.all<{ lesson_id: string }>('SELECT lesson_id FROM quizzes WHERE course_id = ? AND gate = 1', courseId).map((r) => r.lesson_id);
+    const gatedLessons = async (courseId: string) => (await db.all<{ lesson_id: string }>('SELECT lesson_id FROM quizzes WHERE course_id = ? AND gate = 1', courseId)).map((r) => r.lesson_id);
     app.services.lessonGates = [
       ...(app.services.lessonGates ?? []),
-      (s: any, l: { id?: string }) => {
+      async (s: any, l: { id?: string }) => {
         if (!l.id || !s?.lessons) return undefined;
         const idx = s.lessons.findIndex((x: any) => x.id === l.id);
         if (idx < 0) return undefined;
-        const gated = new Set([...gatedLessons(s.course.id), ...((app.services.assignmentGates?.(s.course.id) as string[] | undefined) ?? [])]);
+        const gated = new Set([...(await gatedLessons(s.course.id)), ...(((await app.services.assignmentGates?.(s.course.id)) as string[] | undefined) ?? [])]);
         for (let i = 0; i < idx; i++) {
           const e = s.lessons[i];
           if (gated.has(e.id) && !s.done.has(e.id)) return `First complete ‘${e.title}’, then carry on here.`;
@@ -411,7 +412,7 @@ export const quizModule: Module = {
         return undefined;
       },
     ];
-    app.services.lessonCompleteBlock = [...(app.services.lessonCompleteBlock ?? []), (_s: any, l: { id: string }) => !!db.get('SELECT 1 FROM quizzes WHERE lesson_id = ?', l.id)];
+    app.services.lessonCompleteBlock = [...(app.services.lessonCompleteBlock ?? []), async (_s: any, l: { id: string }) => !!(await db.get('SELECT 1 FROM quizzes WHERE lesson_id = ?', l.id))];
 
     const kit = { quizOf, standing, submit, finishReview, attemptsOf, announce };
     app.services.quizKit = kit;

@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { smartListById } from '../services/smart-lists.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, clampLimit, notFound, num, str, type Ctx } from '../core/http.js';
@@ -115,31 +116,31 @@ export const sequencesModule: Module = {
     app.services.sequences = { runDue: (at?: Date, limit?: number) => runDue(app, at, limit), stopContact: (loc: string, cid: string, reason: any, o?: any) => stopContact(app, loc, cid, reason, o) };
 
     // --- what ends or moves an enrolment ----------------------------------------------------------------------------
-    app.events.on('message.inbound', (e) => {
+    app.events.on('message.inbound', async (e) => {
       const m = e.data?.message ?? {};
       if (!e.data?.contactId || m.channel === 'call') return;
-      replyReceived(app, e.locationId, e.data.contactId, { message: m.id ?? null, sinceOnly: typeof m.created_at === 'string' ? m.created_at : undefined, detail: String(m.subject ?? '').slice(0, 120) });
+      await replyReceived(app, e.locationId, e.data.contactId, { message: m.id ?? null, sinceOnly: typeof m.created_at === 'string' ? m.created_at : undefined, detail: String(m.subject ?? '').slice(0, 120) });
     });
     app.events.on('appointment.booked', (e) => e.data?.contactId && meetingBooked(app, e.locationId, e.data.contactId));
     app.events.on('opportunity.stage_changed', (e) => e.data?.contactId && stopContact(app, e.locationId, e.data.contactId, 'stage_change', { dealId: e.data.opportunity?.id }));
-    app.events.on('opportunity.status_changed', (e) => {
-      if (e.data?.contactId && (e.data.status === 'won' || e.data.status === 'lost')) stopContact(app, e.locationId, e.data.contactId, 'deal_closed', { dealId: e.data.opportunity?.id });
+    app.events.on('opportunity.status_changed', async (e) => {
+      if (e.data?.contactId && (e.data.status === 'won' || e.data.status === 'lost')) await stopContact(app, e.locationId, e.data.contactId, 'deal_closed', { dealId: e.data.opportunity?.id });
     });
     app.events.on('contact.unsubscribed', (e) => e.data?.contactId && stopContact(app, e.locationId, e.data.contactId, 'unsubscribed'));
-    app.events.on('consent.revoked', (e) => {
-      if (e.data?.contactId && (e.data.channel === 'email' || e.data.channel === 'all')) stopContact(app, e.locationId, e.data.contactId, 'unsubscribed', { detail: 'Consent revoked' });
+    app.events.on('consent.revoked', async (e) => {
+      if (e.data?.contactId && (e.data.channel === 'email' || e.data.channel === 'all')) await stopContact(app, e.locationId, e.data.contactId, 'unsubscribed', { detail: 'Consent revoked' });
     });
-    app.events.on('contact.updated', (e) => {
-      if (e.data?.contactId && Array.isArray(e.data.changed) && e.data.changed.includes('dnd') && e.data.contact?.dnd) stopContact(app, e.locationId, e.data.contactId, 'unsubscribed', { detail: 'Do not disturb' });
+    app.events.on('contact.updated', async (e) => {
+      if (e.data?.contactId && Array.isArray(e.data.changed) && e.data.changed.includes('dnd') && e.data.contact?.dnd) await stopContact(app, e.locationId, e.data.contactId, 'unsubscribed', { detail: 'Do not disturb' });
     });
-    app.events.on('task.completed', (e) => {
-      if (e.data?.task?.id) taskDone(app, e.locationId, e.data.task.id);
+    app.events.on('task.completed', async (e) => {
+      if (e.data?.task?.id) await taskDone(app, e.locationId, e.data.task.id);
     });
 
     // --- reading --------------------------------------------------------------------------------------------------------
     const out = (s: SeqRow) => ({ ...s, step_labels: Object.fromEntries(STEP_TYPES.map((t) => [t, STEP_LABEL[t]])) });
-    const brief = (loc: string, s: SeqRow) => {
-      const n = (sql: string, ...p: any[]) => Number(Object.values(db.get(sql, ...p) ?? { n: 0 })[0] ?? 0);
+    const brief = async (loc: string, s: SeqRow) => {
+      const n = async (sql: string, ...p: any[]) => Number(Object.values((await db.get(sql, ...p)) ?? { n: 0 })[0] ?? 0);
       return {
         id: s.id,
         name: s.name,
@@ -148,26 +149,26 @@ export const sequencesModule: Module = {
         mode: s.mode,
         steps: s.steps.length,
         email_steps: s.steps.filter((x) => x.type === 'email').length,
-        enrolled: n('SELECT COUNT(*) FROM sequence_enrollments WHERE sequence_id = ?', s.id),
-        active: n(`SELECT COUNT(*) FROM sequence_enrollments WHERE sequence_id = ? AND status IN ('active', 'waiting')`, s.id),
-        sent: n(`SELECT COUNT(*) FROM sequence_events WHERE sequence_id = ? AND kind = 'sent'`, s.id),
-        replied: n(`SELECT COUNT(DISTINCT enrollment_id) FROM sequence_events WHERE sequence_id = ? AND kind = 'reply'`, s.id),
-        meetings: n(`SELECT COUNT(DISTINCT enrollment_id) FROM sequence_events WHERE sequence_id = ? AND kind = 'meeting'`, s.id),
+        enrolled: (await n('SELECT COUNT(*) FROM sequence_enrollments WHERE sequence_id = ?', s.id)),
+        active: (await n(`SELECT COUNT(*) FROM sequence_enrollments WHERE sequence_id = ? AND status IN ('active', 'waiting')`, s.id)),
+        sent: (await n(`SELECT COUNT(*) FROM sequence_events WHERE sequence_id = ? AND kind = 'sent'`, s.id)),
+        replied: (await n(`SELECT COUNT(DISTINCT enrollment_id) FROM sequence_events WHERE sequence_id = ? AND kind = 'reply'`, s.id)),
+        meetings: (await n(`SELECT COUNT(DISTINCT enrollment_id) FROM sequence_events WHERE sequence_id = ? AND kind = 'meeting'`, s.id)),
         updated_at: s.updated_at,
       };
     };
-    const loadAll = (loc: string): SeqRow[] =>
-      db.all<{ id: string }>('SELECT id FROM sequences WHERE location_id = ? ORDER BY updated_at DESC', loc).map((r) => getSequence(app, loc, r.id)!);
-    const must = (ctx: Ctx): SeqRow => {
-      const s = getSequence(app, ctx.locationId, ctx.params.id);
+    const loadAll = async (loc: string): Promise<SeqRow[]> =>
+      (await asyncMap((await db.all<{ id: string }>('SELECT id FROM sequences WHERE location_id = ? ORDER BY updated_at DESC', loc)), async (r) => (await getSequence(app, loc, r.id))!));
+    const must = async (ctx: Ctx): Promise<SeqRow> => {
+      const s = (await getSequence(app, ctx.locationId, ctx.params.id));
       if (!s) throw notFound('Sequence not found');
       return s;
     };
 
-    router.get('/api/sequences', 'location', (ctx) => loadAll(ctx.locationId).map((s) => brief(ctx.locationId, s)));
-    router.get('/api/sequences/:id', 'location', (ctx) => {
-      const s = must(ctx);
-      return { ...out(s), stats: sequenceStats(app, ctx.locationId, s), stop_labels: STOP_LABEL, tokens: TOKENS };
+    router.get('/api/sequences', 'location', async (ctx) => (await asyncMap((await loadAll(ctx.locationId)), async (s) => (await brief(ctx.locationId, s)))));
+    router.get('/api/sequences/:id', 'location', async (ctx) => {
+      const s = (await must(ctx));
+      return { ...out(s), stats: (await sequenceStats(app, ctx.locationId, s)), stop_labels: STOP_LABEL, tokens: TOKENS };
     });
 
     // --- writing -----------------------------------------------------------------------------------------------------------
@@ -179,7 +180,7 @@ export const sequencesModule: Module = {
     };
     const tzOk = (tz: string) => isValidTz(tz);
 
-    router.post('/api/sequences', 'location', (ctx) => {
+    router.post('/api/sequences', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const mode = b.mode === 'individual' ? 'individual' : 'marketing';
       const row = {
@@ -196,12 +197,12 @@ export const sequencesModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('sequences', row);
-      return out(getSequence(app, ctx.locationId, row.id)!);
+      await db.insert('sequences', row);
+      return out((await getSequence(app, ctx.locationId, row.id))!);
     });
 
-    router.patch('/api/sequences/:id', 'location', (ctx) => {
-      const s = must(ctx);
+    router.patch('/api/sequences/:id', 'location', async (ctx) => {
+      const s = (await must(ctx));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { updated_at: now() };
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true, max: 120 });
@@ -217,32 +218,32 @@ export const sequencesModule: Module = {
         if (b.status === 'active') asHttp(() => cleanSteps(patch.steps ?? s.steps, () => id(8)));
         patch.status = b.status;
       }
-      db.update('sequences', s.id, patch, ctx.locationId);
-      return out(getSequence(app, ctx.locationId, s.id)!);
+      await db.update('sequences', s.id, patch, ctx.locationId);
+      return out((await getSequence(app, ctx.locationId, s.id))!);
     });
 
-    router.delete('/api/sequences/:id', 'location', (ctx) => {
-      const s = must(ctx);
-      db.run('DELETE FROM sequences WHERE id = ? AND location_id = ?', s.id, ctx.locationId);
+    router.delete('/api/sequences/:id', 'location', async (ctx) => {
+      const s = (await must(ctx));
+      await db.run('DELETE FROM sequences WHERE id = ? AND location_id = ?', s.id, ctx.locationId);
       return { ok: true };
     });
 
     // --- enrolling ------------------------------------------------------------------------------------------------------------
     /** The person whose mailbox sends: the caller; keys name a person. */
-    const senderOf = (ctx: Ctx): string => {
-      const people = new Set(peopleOf(app, ctx.locationId, '').map((p) => p.id));
+    const senderOf = async (ctx: Ctx): Promise<string> => {
+      const people = new Set((await peopleOf(app, ctx.locationId, '')).map((p) => p.id));
       const wanted = typeof ctx.body?.user_id === 'string' && ctx.body.user_id ? ctx.body.user_id : undefined;
       if (wanted) {
         if (!people.has(wanted)) throw bad('This person is not associated with this sub-account');
-        if (wanted !== ctx.user?.id && ctx.user?.role !== 'admin' && !ctx.viaApiKey && !canConfigure(app, ctx)) throw new HttpError(403, 'You can only add contacts for yourself');
+        if (wanted !== ctx.user?.id && ctx.user?.role !== 'admin' && !ctx.viaApiKey && !(await canConfigure(app, ctx))) throw new HttpError(403, 'You can only add contacts for yourself');
         return wanted;
       }
       if (ctx.user && !ctx.viaApiKey) return ctx.user.id;
       throw bad('user_id is missing: The person from whose mailbox the message is being sent must be identified using a key');
     };
 
-    router.post('/api/sequences/:id/enroll', 'location', (ctx) => {
-      const s = must(ctx);
+    router.post('/api/sequences/:id/enroll', 'location', async (ctx) => {
+      const s = (await must(ctx));
       const b = ctx.body ?? {};
       const ids = new Set<string>(Array.isArray(b.contact_ids) ? b.contact_ids.map(String).slice(0, 1000) : []);
       // From a list: a tag or a saved smart list (what the person may open, as everywhere).
@@ -251,91 +252,91 @@ export const sequencesModule: Module = {
         let exclude: string[] = [];
         let q = '';
         if (b.smart_list_id) {
-          const list = smartListById(app, ctx.locationId, b.smart_list_id, ctx);
+          const list = (await smartListById(app, ctx.locationId, b.smart_list_id, ctx));
           if (!list) throw notFound('There is no such list');
           const f = list.filter;
           tags = [...tags, ...(Array.isArray(f.tags) ? f.tags : [])];
           exclude = Array.isArray(f.excludeTags) ? f.excludeTags : [];
           q = String(f.q ?? '');
         }
-        for (const c of findContacts(app, ctx.locationId, { tags, excludeTags: exclude, q, limit: 1000, noTotal: true, who: ctx }).contacts) ids.add(c.id);
+        for (const c of (await findContacts(app, ctx.locationId, { tags, excludeTags: exclude, q, limit: 1000, noTotal: true, who: ctx })).contacts) ids.add(c.id);
       }
       if (!ids.size) throw bad('No contacts specified (contact_ids, tag or smart_list_id)');
-      const r = enroll(app, s, [...ids], { userId: senderOf(ctx), source: ctx.viaApiKey ? 'API' : String(b.source ?? 'manuell').slice(0, 40), dealId: typeof b.deal_id === 'string' ? b.deal_id : null });
+      const r = (await enroll(app, s, [...ids], { userId: (await senderOf(ctx)), source: ctx.viaApiKey ? 'API' : String(b.source ?? 'manuell').slice(0, 40), dealId: typeof b.deal_id === 'string' ? b.deal_id : null }));
       return { enrolled: r.enrolled.length, skipped: r.skipped, contact_ids: r.enrolled };
     });
 
-    router.get('/api/sequences/:id/enrollments', 'location', (ctx) => {
-      const s = must(ctx);
+    router.get('/api/sequences/:id/enrollments', 'location', async (ctx) => {
+      const s = (await must(ctx));
       const where = ['e.sequence_id = ?'];
       const params: any[] = [s.id];
       const status = ctx.query.get('status');
       if (status && ['active', 'waiting', 'finished', 'stopped'].includes(status)) (where.push('e.status = ?'), params.push(status));
-      const access = resolve(app, ctx);
+      const access = (await resolve(app, ctx));
       const scope = contactScopeClause(access, 'e.contact_id');
       if (scope) (where.push(scope.sql), params.push(...scope.params));
-      return db
+      return (await db
         .all(
           `SELECT e.id, e.contact_id, e.user_id, e.status, e.stop_reason, e.step_index, e.next_at, e.note, e.enrolled_at, e.finished_at, e.source, c.first_name, c.last_name, c.email, u.name AS user_name
            FROM sequence_enrollments e JOIN contacts c ON c.id = e.contact_id LEFT JOIN users u ON u.id = e.user_id WHERE ${where.join(' AND ')} ORDER BY e.enrolled_at DESC LIMIT ?`,
           ...params,
           clampLimit(ctx.query.get('limit'), 200, 1000),
-        )
+        ))
         .map((r) => ({ ...maskContactFields(access, r), stop_label: r.stop_reason ? (STOP_LABEL as Record<string, string>)[r.stop_reason] ?? r.stop_reason : '', step_total: s.steps.length }));
     });
 
-    router.post('/api/sequences/:id/preview', 'location', (ctx) => {
-      const s = must(ctx);
+    router.post('/api/sequences/:id/preview', 'location', async (ctx) => {
+      const s = (await must(ctx));
       const cid = str(ctx.body?.contact_id, 'Contact', { required: true, max: 64 });
-      const p = previewStep(app, s, String(ctx.body?.step_id ?? ''), cid, ctx.user?.id ?? null, typeof ctx.body?.deal_id === 'string' ? ctx.body.deal_id : null);
+      const p = (await previewStep(app, s, String(ctx.body?.step_id ?? ''), cid, ctx.user?.id ?? null, typeof ctx.body?.deal_id === 'string' ? ctx.body.deal_id : null));
       if (!p) throw notFound('Contact or step not found');
       return p;
     });
 
     /** A contact's sequences (the contact page): running and past. */
-    router.get('/api/sequence-enrollments', 'location', (ctx) => {
+    router.get('/api/sequence-enrollments', 'location', async (ctx) => {
       const cid = str(ctx.query.get('contact_id'), 'Contact', { required: true, max: 64 });
-      if (!getContact(app, ctx.locationId, cid)) throw notFound('Contact not found');
-      return db
+      if (!(await getContact(app, ctx.locationId, cid))) throw notFound('Contact not found');
+      return (await db
         .all(
           `SELECT e.id, e.sequence_id, e.status, e.stop_reason, e.step_index, e.next_at, e.note, e.enrolled_at, e.finished_at, s.name AS sequence_name, u.name AS user_name,
              (SELECT COUNT(*) FROM sequence_events v WHERE v.enrollment_id = e.id AND v.kind = 'sent') AS sent
            FROM sequence_enrollments e JOIN sequences s ON s.id = e.sequence_id LEFT JOIN users u ON u.id = e.user_id WHERE e.location_id = ? AND e.contact_id = ? ORDER BY e.enrolled_at DESC LIMIT 50`,
           ctx.locationId,
           cid,
-        )
+        ))
         .map((r) => ({ ...r, stop_label: r.stop_reason ? (STOP_LABEL as Record<string, string>)[r.stop_reason] ?? r.stop_reason : '' }));
     });
 
-    router.post('/api/sequence-enrollments/:id/stop', 'location', (ctx) => {
-      const row = db.get('SELECT * FROM sequence_enrollments WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId) as EnrollRow | undefined;
+    router.post('/api/sequence-enrollments/:id/stop', 'location', async (ctx) => {
+      const row = (await db.get('SELECT * FROM sequence_enrollments WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)) as EnrollRow | undefined;
       if (!row) throw notFound('Recording not found');
-      const stopped = stopEnrollment(app, { ...row, variants: {} } as EnrollRow, 'manual', ctx.user ? `by ${ctx.user.name}` : '');
+      const stopped = (await stopEnrollment(app, { ...row, variants: {} } as EnrollRow, 'manual', ctx.user ? `by ${ctx.user.name}` : ''));
       if (!stopped) throw new HttpError(409, 'This recording has already finished');
       return { ok: true };
     });
 
     // --- send limits and the person's own view ---------------------------------------------------------------------------------
-    router.get('/api/sequence-settings', 'location', (ctx) => {
-      const row = db.get<{ daily_limit: number; user_limits: string }>('SELECT daily_limit, user_limits FROM sequence_settings WHERE location_id = ?', ctx.locationId);
-      const mb = ctx.user ? senderMailbox(app, ctx.locationId, ctx.user.id, false) : undefined;
+    router.get('/api/sequence-settings', 'location', async (ctx) => {
+      const row = (await db.get<{ daily_limit: number; user_limits: string }>('SELECT daily_limit, user_limits FROM sequence_settings WHERE location_id = ?', ctx.locationId));
+      const mb = ctx.user ? (await senderMailbox(app, ctx.locationId, ctx.user.id, false)) : undefined;
       return {
         daily_limit: row?.daily_limit ?? DEFAULT_DAILY_LIMIT,
         user_limits: JSON.parse(row?.user_limits || '{}'),
         max_daily_limit: MAX_DAILY_LIMIT,
         max_steps: MAX_STEPS,
         tokens: TOKENS,
-        people: peopleOf(app, ctx.locationId, '').map((p) => ({ id: p.id, name: p.name })),
+        people: (await peopleOf(app, ctx.locationId, '')).map((p) => ({ id: p.id, name: p.name })),
         my_mailbox: mb ? { connected: true, address: mb.shared_address || mb.address, tracking: !!mb.track_engagement } : { connected: false },
-        can_configure: canConfigure(app, ctx),
+        can_configure: await canConfigure(app, ctx),
       };
     });
-    router.put('/api/sequence-settings', 'location', (ctx) => {
-      mustConfigure(app, ctx);
-      const cur = db.get<{ daily_limit: number; user_limits: string }>('SELECT daily_limit, user_limits FROM sequence_settings WHERE location_id = ?', ctx.locationId);
+    router.put('/api/sequence-settings', 'location', async (ctx) => {
+      await mustConfigure(app, ctx);
+      const cur = (await db.get<{ daily_limit: number; user_limits: string }>('SELECT daily_limit, user_limits FROM sequence_settings WHERE location_id = ?', ctx.locationId));
       const limit = ctx.body?.daily_limit === undefined ? (cur?.daily_limit ?? DEFAULT_DAILY_LIMIT) : Math.round(num(ctx.body.daily_limit, NaN));
       if (!Number.isFinite(limit) || limit < 0 || limit > MAX_DAILY_LIMIT) throw bad(`Daily limit: 0 to ${MAX_DAILY_LIMIT} emails per person`);
-      const people = new Set(peopleOf(app, ctx.locationId, '').map((p) => p.id));
+      const people = new Set((await peopleOf(app, ctx.locationId, '')).map((p) => p.id));
       const per: Record<string, number> = cur ? JSON.parse(cur.user_limits || '{}') : {};
       if (ctx.body?.user_limits && typeof ctx.body.user_limits === 'object') {
         for (const [uid, v] of Object.entries<any>(ctx.body.user_limits)) {
@@ -348,7 +349,7 @@ export const sequencesModule: Module = {
           }
         }
       }
-      db.run(
+      await db.run(
         `INSERT INTO sequence_settings (location_id, daily_limit, user_limits, updated_at) VALUES (?, ?, ?, ?)
          ON CONFLICT(location_id) DO UPDATE SET daily_limit = excluded.daily_limit, user_limits = excluded.user_limits, updated_at = excluded.updated_at`,
         ctx.locationId,
@@ -376,14 +377,14 @@ export const sequencesModule: Module = {
           ],
           sample: { sequence: 'New Customer Follow-up' },
         },
-        run: (run, step) => {
+        run: async (run, step) => {
           const ref = String(step.sequence ?? '').trim();
-          const row = db.get<{ id: string }>('SELECT id FROM sequences WHERE location_id = ? AND (id = ? OR lower(name) = lower(?)) ORDER BY updated_at DESC LIMIT 1', run.location_id, ref, ref);
-          const seq = row && getSequence(app, run.location_id, row.id);
+          const row = (await db.get<{ id: string }>('SELECT id FROM sequences WHERE location_id = ? AND (id = ? OR lower(name) = lower(?)) ORDER BY updated_at DESC LIMIT 1', run.location_id, ref, ref));
+          const seq = row && (await getSequence(app, run.location_id, row.id));
           if (!seq) throw new Error(ref ? `Sequence “${ref}” not found` : 'No sequence selected');
-          const contact = getContact(app, run.location_id, run.contact_id);
+          const contact = (await getContact(app, run.location_id, run.contact_id));
           const userId = String(step.user_id || contact?.assigned_to || seq.owner_user_id || '') || null;
-          const r = enroll(app, seq, [run.contact_id], { userId, source: 'Workflow' });
+          const r = (await enroll(app, seq, [run.contact_id], { userId, source: 'Workflow' }));
           return r.enrolled.length ? `Enrolled in “${seq.name}”` : `Not enrolled: ${r.skipped[0]?.reason ?? 'unknown'}`;
         },
       },

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './styles.css';
 import './theme/theme.css';
 import { api, currentLocation, name, setLocation } from './api';
+import { ScopedQueryProvider } from './query-foundation';
 import { BASE, ConfirmHost, Toasts, navigate, useFocusLayer, useRoute } from './ui';
 // UI language (docs/translating.md): German texts are the message ids; the English catalogs are chunks of their own.
 import { useLocale, useT, type TFn } from './i18n';
@@ -611,18 +612,18 @@ function App() {
   };
   if (consent)
     return (
-      <SessionCtx.Provider value={session}>
+      <ScopedQueryProvider key={JSON.stringify([session.user.id, session.locationId])}><SessionCtx.Provider value={session}>
         <PageSuspense>
           <OAuthConsent />
         </PageSuspense>
-      </SessionCtx.Provider>
+      </SessionCtx.Provider></ScopedQueryProvider>
     );
   return (
-    <SessionCtx.Provider value={session}>
+    <ScopedQueryProvider key={JSON.stringify([session.user.id, session.locationId])}><SessionCtx.Provider value={session}>
       <Shell session={session}>
         <Page route={route} session={session} />
       </Shell>
-    </SessionCtx.Provider>
+    </SessionCtx.Provider></ScopedQueryProvider>
   );
 }
 

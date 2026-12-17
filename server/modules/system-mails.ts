@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { bad, notFound, str } from '../core/http.js';
 import { render } from '../core/template.js';
@@ -42,11 +43,11 @@ export const systemMailsModule: Module = {
   migrations: [['001-init', `CREATE TABLE system_mail_texts (key TEXT PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL);`]],
   register(app: App) {
     const { db, router } = app;
-    const custom = (key: string) => db.get<{ subject: string; body: string; updated_at: string }>('SELECT subject, body, updated_at FROM system_mail_texts WHERE key = ?', key);
+    const custom = async (key: string) => (await db.get<{ subject: string; body: string; updated_at: string }>('SELECT subject, body, updated_at FROM system_mail_texts WHERE key = ?', key));
 
     /** The agency's text for a system mail, or the sender's built-in one. Values are plain text (the senders escape for HTML). */
-    app.services.systemMail = (key: string, fallback: { subject: string; text: string }, vars: Record<string, unknown>) => {
-      const c = custom(key);
+    app.services.systemMail = async (key: string, fallback: { subject: string; text: string }, vars: Record<string, unknown>) => {
+      const c = (await custom(key));
       if (!c) return fallback;
       try {
         const subject = render(c.subject, vars).replace(/[\r\n]+/g, ' ').trim();
@@ -58,23 +59,23 @@ export const systemMailsModule: Module = {
       }
     };
 
-    router.get('/api/agency/system-mails', 'admin', () =>
-      Object.entries(SYSTEM_MAILS).map(([key, d]) => {
-        const c = custom(key);
+    router.get('/api/agency/system-mails', 'admin', async () =>
+      (await asyncMap(Object.entries(SYSTEM_MAILS), async ([key, d]) => {
+        const c = (await custom(key));
         return { key, label: d.label, vars: d.vars, default_subject: d.subject, default_body: d.body, subject: c?.subject ?? '', body: c?.body ?? '', custom: !!c, updated_at: c?.updated_at ?? null };
-      }),
+      })),
     );
-    router.put('/api/agency/system-mails/:key', 'admin', (ctx) => {
+    router.put('/api/agency/system-mails/:key', 'admin', async (ctx) => {
       const d = SYSTEM_MAILS[ctx.params.key];
       if (!d) throw notFound('Unbekannte System-Mail');
       const subject = str(ctx.body?.subject, 'Betreff', { required: true, max: 200 });
       const body = str(ctx.body?.body, 'Text', { required: true, max: 5000 });
       if (!/\{\{\s*link\s*\}\}/.test(body)) throw bad('Der Text muss {{link}} enthalten – sonst kann sich niemand anmelden');
-      db.run('INSERT INTO system_mail_texts (key, subject, body, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET subject = excluded.subject, body = excluded.body, updated_at = excluded.updated_at', ctx.params.key, subject, body, now());
+      await db.run('INSERT INTO system_mail_texts (key, subject, body, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET subject = excluded.subject, body = excluded.body, updated_at = excluded.updated_at', ctx.params.key, subject, body, now());
       return { ok: true };
     });
-    router.delete('/api/agency/system-mails/:key', 'admin', (ctx) => {
-      db.run('DELETE FROM system_mail_texts WHERE key = ?', ctx.params.key);
+    router.delete('/api/agency/system-mails/:key', 'admin', async (ctx) => {
+      await db.run('DELETE FROM system_mail_texts WHERE key = ?', ctx.params.key);
       return { ok: true };
     });
   },

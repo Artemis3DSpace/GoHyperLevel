@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { bad, notFound } from '../core/http.js';
@@ -73,18 +74,18 @@ const assoc = (app: App): AssociationsService => app.services.associations;
 const isEmpty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
 
 /** Who a key belongs to: a standard column, a custom property (with its definition) or nothing a form may write. */
-function resolveKey(app: App, loc: string, target: MapTarget, key: string, object?: string): { std?: string; def?: PropertyDef; label: string } | string {
+async function resolveKey(app: App, loc: string, target: MapTarget, key: string, object?: string): Promise<{ std?: string; def?: PropertyDef; label: string } | string> {
   if (target === 'object') {
-    const t = object && CUSTOM_OBJECT_RE.test(object) ? objectType(app, loc, object) : undefined;
+    const t = object && CUSTOM_OBJECT_RE.test(object) ? (await objectType(app, loc, object)) : undefined;
     if (!t) return 'das Objekt gibt es in diesem Sub-Account nicht';
-    const def = schema(app).defs(loc, t.key).find((d) => d.key === key);
+    const def = (await schema(app).defs(loc, t.key)).find((d) => d.key === key);
     if (!def) return `die Eigenschaft „${key}“ gibt es bei ${t.singular} nicht`;
     if (NO_FORM_TYPES.includes(def.type)) return `„${def.label}“ (${def.type === 'user' ? 'Nutzer' : 'Datei'}) kann ein Formular nicht setzen`;
     return { def, label: `${t.singular}: ${def.label}` };
   }
   const obj = target;
   if (key.startsWith('custom.')) {
-    const def = schema(app).defs(loc, obj).find((d) => d.key === key.slice(7));
+    const def = (await schema(app).defs(loc, obj)).find((d) => d.key === key.slice(7));
     if (!def) return `die Eigenschaft „${key.slice(7)}“ gibt es nicht`;
     if (NO_FORM_TYPES.includes(def.type)) return `„${def.label}“ (${def.type === 'user' ? 'Nutzer' : 'Datei'}) kann ein Formular nicht setzen`;
     return { def, label: `${TARGET_LABEL[target]}: ${def.label}` };
@@ -98,7 +99,7 @@ function resolveKey(app: App, loc: string, target: MapTarget, key: string, objec
  * The editor's mapping → what is stored. Throws a German message for anything that cannot work (strict, when the mapping itself is
  * sent); `lenient` (the fields changed, the mapping was not sent) drops what no longer fits instead. Returns undefined for "none".
  */
-export function cleanMapping(app: App, loc: string, input: any, fields: FormField[], opts: { lenient?: boolean; legacyPipeline?: string; legacyStage?: string } = {}): FormMapping | undefined {
+export async function cleanMapping(app: App, loc: string, input: any, fields: FormField[], opts: { lenient?: boolean; legacyPipeline?: string; legacyStage?: string } = {}): Promise<FormMapping | undefined> {
   if (!input || typeof input !== 'object') return undefined;
   const fail = (msg: string) => {
     if (!opts.lenient) throw bad(`Zuordnung: ${msg}`);
@@ -123,7 +124,7 @@ export function cleanMapping(app: App, loc: string, input: any, fields: FormFiel
     }
     const key = String(m.key ?? '').trim().slice(0, 70);
     const object = target === 'object' ? String(m.object ?? '').trim().slice(0, 50) : undefined;
-    const r = resolveKey(app, loc, target, key, object);
+    const r = await resolveKey(app, loc, target, key, object);
     if (typeof r === 'string') {
       fail(`„${label}“: ${r}`);
       continue;
@@ -137,7 +138,7 @@ export function cleanMapping(app: App, loc: string, input: any, fields: FormFiel
   for (const [fid, m] of Object.entries(out.fields)) {
     const k = `${m.target}:${m.object ?? ''}:${m.key}`;
     if (seen.has(k)) {
-      fail(`zwei Felder schreiben in dasselbe Ziel (${resolveLabel(app, loc, m)})`);
+      fail(`zwei Felder schreiben in dasselbe Ziel (${(await resolveLabel(app, loc, m))})`);
       delete out.fields[fid];
     }
     seen.add(k);
@@ -145,7 +146,7 @@ export function cleanMapping(app: App, loc: string, input: any, fields: FormFiel
   if (list.some((m) => m.target === 'opportunity')) {
     const d = input.deal ?? {};
     const pid = String(d.pipeline_id || opts.legacyPipeline || '');
-    const p = pid ? getPipeline(app, loc, pid) : undefined;
+    const p = pid ? (await getPipeline(app, loc, pid)) : undefined;
     if (!p) {
       fail('für Deal-Felder bitte eine Pipeline wählen');
       for (const [fid, m] of Object.entries(out.fields)) if (m.target === 'opportunity') delete out.fields[fid];
@@ -160,31 +161,32 @@ export function cleanMapping(app: App, loc: string, input: any, fields: FormFiel
   if (objs.length) out.objects = Object.fromEntries(objs.map((o) => [o, { mode: input.objects?.[o]?.mode === 'linked' ? ('linked' as const) : ('new' as const) }]));
   // A new record needs every required property: say so at save, not at the first submission.
   if (!opts.lenient) {
-    const need = (obj: string, mapped: string[], what: string) => {
-      for (const d of schema(app).defs(loc, obj)) if (d.required && !mapped.includes(d.key)) fail(`${what}: die Pflicht-Eigenschaft „${d.label}“ fehlt in der Zuordnung`);
+    const need = async (obj: string, mapped: string[], what: string) => {
+      for (const d of (await schema(app).defs(loc, obj))) if (d.required && !mapped.includes(d.key)) fail(`${what}: die Pflicht-Eigenschaft „${d.label}“ fehlt in der Zuordnung`);
     };
     const keysOf = (target: MapTarget, object?: string) => Object.values(out.fields).filter((m) => m.target === target && m.object === object).map((m) => (target === 'object' ? m.key : m.key.replace(/^custom\./, '')));
-    if (list.some((m) => m.target === 'company')) need('company', keysOf('company'), 'Firma');
-    if (out.deal) need('opportunity', keysOf('opportunity'), 'Deal');
-    for (const o of objs) need(o, keysOf('object', o), objectType(app, loc, o)?.singular ?? o);
+    if (list.some((m) => m.target === 'company')) await need('company', keysOf('company'), 'Firma');
+    if (out.deal) await need('opportunity', keysOf('opportunity'), 'Deal');
+    for (const o of objs) await need(o, keysOf('object', o), (await objectType(app, loc, o))?.singular ?? o);
   }
   if (!Object.keys(out.fields).length) return undefined;
   if (input.overwrite) out.overwrite = true;
   return out;
 }
 
-function resolveLabel(app: App, loc: string, m: FieldMap): string {
-  const r = resolveKey(app, loc, m.target, m.key, m.object);
+async function resolveLabel(app: App, loc: string, m: FieldMap): Promise<string> {
+  const r = (await resolveKey(app, loc, m.target, m.key, m.object));
   return typeof r === 'string' ? `${TARGET_LABEL[m.target]}: ${m.key}` : r.label;
 }
 
 /** The mapping in words (editor list, agent tools): field → target. */
-export function describeMapping(app: App, form: { location_id: string; fields: FormField[]; settings?: any }) {
+export async function describeMapping(app: App, form: { location_id: string; fields: FormField[]; settings?: any }) {
   const m: FormMapping | undefined = form.settings?.mapping;
   if (!m?.fields) return [];
-  return Object.entries(m.fields).flatMap(([fid, x]) => {
-    const f = form.fields.find((y) => y.id === fid);
-    return f ? [{ field_id: fid, field: f.label || f.name, target: x.target, object: x.object, key: x.key, label: resolveLabel(app, form.location_id, x) }] : [];
+  const entries = Object.entries(m.fields).filter(([fid]) => form.fields.some((y) => y.id === fid));
+  return asyncMap(entries, async ([fid, x]) => {
+    const f = form.fields.find((y) => y.id === fid)!;
+    return { field_id: fid, field: f.label || f.name, target: x.target, object: x.object, key: x.key, label: await resolveLabel(app, form.location_id, x) };
   });
 }
 
@@ -236,18 +238,18 @@ function answerOf(plan: Plan, f: FormField, def?: PropertyDef): unknown {
 }
 
 /** Before anything is written: every mapped answer is checked against its target (a wrong number is a 400 for the visitor). */
-export function checkSubmission(app: App, form: any, plan: Plan): void {
+export async function checkSubmission(app: App, form: any, plan: Plan): Promise<void> {
   const m: FormMapping | undefined = form.settings?.mapping;
   if (!m?.fields || !Object.keys(m.fields).length) return;
   const loc = form.location_id;
-  const tz = app.location(loc)?.timezone || 'Europe/Berlin';
+  const tz = (await app.location(loc))?.timezone || 'Europe/Berlin';
   const out: Prepared = { objects: {}, skipped: [] };
   const reached = new Map(plan.reached.map((f) => [f.id, f]));
   for (const [fid, x] of Object.entries(m.fields)) {
     const f = reached.get(fid);
     if (!f || NO_ANSWER.includes(f.type)) continue;
     // Looked up again in the form's own sub-account: a copied form or a deleted property is skipped, never written elsewhere.
-    const r = resolveKey(app, loc, x.target, x.key, x.object);
+    const r = (await resolveKey(app, loc, x.target, x.key, x.object));
     if (typeof r === 'string') {
       out.skipped.push(`${f.label || f.name}: ${r}`);
       continue;
@@ -299,7 +301,7 @@ export interface MappingResult {
 }
 
 /** Writes the checked values once the contact exists. A failing target is noted (submission meta, server log), never a lost lead. */
-export function applySubmission(app: App, form: any, plan: Plan, contactId: string): MappingResult | undefined {
+export async function applySubmission(app: App, form: any, plan: Plan, contactId: string): Promise<MappingResult | undefined> {
   const p = prepared.get(plan);
   const m: FormMapping | undefined = form.settings?.mapping;
   if (!p || !m) return undefined;
@@ -309,52 +311,52 @@ export function applySubmission(app: App, form: any, plan: Plan, contactId: stri
   const contact = { type: 'contact', id: contactId };
   const res: MappingResult = {};
   const errors = [...p.skipped];
-  const attempt = (what: string, fn: () => void) => {
+  const attempt = async (what: string, fn: () => Promise<void>) => {
     try {
-      fn();
+      await fn();
     } catch (e) {
       errors.push(`${what}: ${(e as Error).message}`);
     }
   };
   if (p.company && (Object.keys(p.company.std).length || Object.keys(p.company.custom).length)) {
     const c = p.company;
-    attempt('Firma', () => {
-      const prim = assoc(app).primary(loc, contact, 'company');
-      let cur = prim ? getCompany(app, loc, prim) : undefined;
+    await attempt('Firma', async () => {
+      const prim = (await assoc(app).primary(loc, contact, 'company'));
+      let cur = prim ? (await getCompany(app, loc, prim)) : undefined;
       const dom = companyDomain(c.std.domain || c.std.website || '');
-      if (!cur && dom) cur = findCompanyByDomain(app, loc, dom);
-      if (!cur && c.std.name) cur = findCompanyByName(app, loc, String(c.std.name));
+      if (!cur && dom) cur = await findCompanyByDomain(app, loc, dom);
+      if (!cur && c.std.name) cur = await findCompanyByName(app, loc, String(c.std.name));
       if (cur) {
         const patch: Record<string, any> = fillOnly(cur, c.std, overwrite);
         const custom = fillOnly(cur.custom ?? {}, c.custom, overwrite);
         if (Object.keys(custom).length) patch.custom = custom;
-        if (Object.keys(patch).length) updateCompany(app, loc, cur.id, patch, { source });
-      } else cur = createCompany(app, loc, { ...c.std, custom: c.custom }, { source });
-      if (!assoc(app).ids(loc, contact, 'company').includes(cur.id)) assoc(app).link(loc, contact, { type: 'company', id: cur.id });
+        if (Object.keys(patch).length) await updateCompany(app, loc, cur.id, patch, { source });
+      } else cur = await createCompany(app, loc, { ...c.std, custom: c.custom }, { source });
+      if (!(await assoc(app).ids(loc, contact, 'company')).includes(cur.id)) await assoc(app).link(loc, contact, { type: 'company', id: cur.id });
       res.company_id = cur.id;
     });
   }
   if (p.deal && m.deal) {
     const d = p.deal;
     const cfg = m.deal;
-    attempt('Deal', () => {
-      const pipe = getPipeline(app, loc, cfg.pipeline_id);
+    await attempt('Deal', async () => {
+      const pipe = (await getPipeline(app, loc, cfg.pipeline_id));
       if (!pipe) throw new Error('Pipeline nicht gefunden');
       const open =
-        cfg.mode === 'open' ? app.db.get('SELECT * FROM opportunities WHERE location_id = ? AND contact_id = ? AND pipeline_id = ? AND status = ? ORDER BY updated_at DESC LIMIT 1', loc, contactId, pipe.id, 'open') : undefined;
+        cfg.mode === 'open' ? (await app.db.get('SELECT * FROM opportunities WHERE location_id = ? AND contact_id = ? AND pipeline_id = ? AND status = ? ORDER BY updated_at DESC LIMIT 1', loc, contactId, pipe.id, 'open')) : undefined;
       let opp: any;
       if (open) {
         const patch = fillOnly(open, d.std, overwrite);
-        opp = Object.keys(patch).length ? updateOpportunity(app, loc, open.id, patch) : open;
-      } else opp = createOpportunity(app, loc, { pipeline_id: pipe.id, stage_id: cfg.stage_id, contact_id: contactId, source, ...(d.std as any) });
+        opp = Object.keys(patch).length ? await updateOpportunity(app, loc, open.id, patch) : open;
+      } else opp = (await createOpportunity(app, loc, { pipeline_id: pipe.id, stage_id: cfg.stage_id, contact_id: contactId, source, ...(d.std as any) }));
       res.opportunity_id = opp.id;
       res.dealHandled = true;
       const changed = Object.keys(open ? fillOnly(open, d.std, overwrite) : {});
       if (Object.keys(d.custom).length) {
-        const cur = parseJson(app.db.get('SELECT props FROM record_props WHERE object_key = ? AND record_id = ?', 'opportunity', opp.id), ['props'])?.props ?? {};
-        const patch = schema(app).validate(loc, 'opportunity', open ? fillOnly(cur, d.custom, overwrite) : d.custom, { partial: true, current: cur, recordId: opp.id });
+        const cur = parseJson((await app.db.get('SELECT props FROM record_props WHERE object_key = ? AND record_id = ?', 'opportunity', opp.id)), ['props'])?.props ?? {};
+        const patch = await schema(app).validate(loc, 'opportunity', open ? fillOnly(cur, d.custom, overwrite) : d.custom, { partial: true, current: cur, recordId: opp.id });
         const next = { ...cur, ...patch };
-        app.db.run(
+        await app.db.run(
           `INSERT INTO record_props (location_id, object_key, record_id, props, updated_at) VALUES (?, 'opportunity', ?, ?, ?)
            ON CONFLICT(object_key, record_id) DO UPDATE SET props = excluded.props, updated_at = excluded.updated_at`,
           loc,
@@ -362,44 +364,44 @@ export function applySubmission(app: App, form: any, plan: Plan, contactId: stri
           JSON.stringify(next),
           now(),
         );
-        app.db.run('UPDATE opportunities SET updated_at = ? WHERE id = ?', now(), opp.id);
+        await app.db.run('UPDATE opportunities SET updated_at = ? WHERE id = ?', now(), opp.id);
         changed.push(...Object.keys(patch).map((k) => `custom.${k}`));
       }
       if (open && changed.length) {
-        schema(app).log(loc, 'opportunity', opp.id, 'opportunity.updated', `Aus ${source} ergänzt: ${changed.join(', ')}`.slice(0, 480), { changed });
-        app.events.emit(loc, 'opportunity.updated', { contactId, opportunity: app.db.get('SELECT * FROM opportunities WHERE id = ?', opp.id), changed, source: 'form' });
+        await schema(app).log(loc, 'opportunity', opp.id, 'opportunity.updated', `Aus ${source} ergänzt: ${changed.join(', ')}`.slice(0, 480), { changed });
+        app.events.emit(loc, 'opportunity.updated', { contactId, opportunity: (await app.db.get('SELECT * FROM opportunities WHERE id = ?', opp.id)), changed, source: 'form' });
       }
     });
   }
   for (const [key, props] of Object.entries(p.objects)) {
-    attempt(key, () => {
-      const t = objectType(app, loc, key);
+    await attempt(key, async () => {
+      const t = (await objectType(app, loc, key));
       if (!t || t.key !== key) throw new Error('Objekt nicht gefunden');
       const mode = m.objects?.[key]?.mode ?? 'new';
-      const linked = new Set(assoc(app).ids(loc, contact, t.key));
+      const linked = new Set((await assoc(app).ids(loc, contact, t.key)));
       // A unique value that already exists: the record is updated only when it belongs to this contact.
       let target: any;
-      for (const d of schema(app).defs(loc, t.key).filter((x) => x.unique)) {
+      for (const d of (await schema(app).defs(loc, t.key)).filter((x) => x.unique)) {
         const v = props[d.key];
         if (isEmpty(v)) continue;
-        const hit = app.db.get(`SELECT id FROM object_records WHERE type_id = ? AND lower(CAST(json_extract(properties, '$.${d.key}') AS TEXT)) = lower(?) LIMIT 1`, t.id, String(v).trim());
+        const hit = (await app.db.get(`SELECT id FROM object_records WHERE type_id = ? AND lower(CAST(json_extract(properties, '$.${d.key}') AS TEXT)) = lower(?) LIMIT 1`, t.id, String(v).trim()));
         if (hit && !linked.has(hit.id)) throw new Error(`„${d.label}“ „${String(v).slice(0, 60)}“ gehört zu einem anderen Datensatz – nicht geändert`);
-        if (hit) target = getRecord(app, loc, t.id, hit.id);
+        if (hit) target = await getRecord(app, loc, t.id, hit.id);
       }
       if (!target && mode === 'linked' && linked.size) {
-        const last = app.db.get(`SELECT id FROM object_records WHERE type_id = ? AND location_id = ? AND id IN (${[...linked].map(() => '?').join(',')}) ORDER BY updated_at DESC LIMIT 1`, t.id, loc, ...linked);
-        if (last) target = getRecord(app, loc, t.id, last.id);
+        const last = (await app.db.get(`SELECT id FROM object_records WHERE type_id = ? AND location_id = ? AND id IN (${[...linked].map(() => '?').join(',')}) ORDER BY updated_at DESC LIMIT 1`, t.id, loc, ...linked));
+        if (last) target = await getRecord(app, loc, t.id, last.id);
       }
       let rec: any;
       let created = false;
       if (target) {
         const patch = fillOnly(target.properties ?? {}, props, overwrite);
-        rec = Object.keys(patch).length ? updateRecord(app, loc, t, target.id, { properties: patch }) : target;
+        rec = Object.keys(patch).length ? await updateRecord(app, loc, t, target.id, { properties: patch }) : target;
       } else {
-        rec = createRecord(app, loc, t, { properties: props });
+        rec = await createRecord(app, loc, t, { properties: props });
         created = true;
       }
-      if (!linked.has(rec.id)) assoc(app).link(loc, contact, { type: t.key, id: rec.id });
+      if (!linked.has(rec.id)) await assoc(app).link(loc, contact, { type: t.key, id: rec.id });
       (res.records ??= []).push({ object: t.key, id: rec.id, created });
     });
   }
@@ -432,30 +434,31 @@ export const formMappingModule: Module = {
   name: 'form-mapping',
   register(app) {
     app.services.formMapping = {
-      clean: (loc: string, input: unknown, fields: FormField[], opts?: { lenient?: boolean; legacyPipeline?: string; legacyStage?: string }) => cleanMapping(app, loc, input, fields, opts),
-      check: (form: any, plan: Plan) => checkSubmission(app, form, plan),
+      clean: async (loc: string, input: unknown, fields: FormField[], opts?: { lenient?: boolean; legacyPipeline?: string; legacyStage?: string }) => (await cleanMapping(app, loc, input, fields, opts)),
+      check: async (form: any, plan: Plan) => (await checkSubmission(app, form, plan)),
       apply: (form: any, plan: Plan, contactId: string) => applySubmission(app, form, plan, contactId),
     };
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...FORM_MAPPING_TOOLS];
 
     /** The form's mapping in words plus everything the picker offers in this sub-account (standard fields, properties, objects, pipelines). */
-    app.router.get('/api/forms/:id/mapping', 'location', (ctx) => {
-      const f = parseJson(app.db.get('SELECT * FROM forms WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId), ['fields', 'settings']);
+    app.router.get('/api/forms/:id/mapping', 'location', async (ctx) => {
+      const f = parseJson((await app.db.get('SELECT * FROM forms WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)), ['fields', 'settings']);
       if (!f) throw notFound();
       const loc = ctx.locationId;
       const S = schema(app);
-      const props = (obj: string) => S.defs(loc, obj).filter((d) => !NO_FORM_TYPES.includes(d.type)).map((d) => ({ key: d.key, label: d.label, type: d.type, required: d.required }));
+      const props = async (obj: string) => (await S.defs(loc, obj)).filter((d) => !NO_FORM_TYPES.includes(d.type)).map((d) => ({ key: d.key, label: d.label, type: d.type, required: d.required }));
       const std = (obj: string, keys: readonly string[]) => keys.map((k) => ({ key: k, label: STANDARD_PROPS[obj]?.find((p) => p.key === k)?.label ?? k }));
       return {
         mapping: f.settings?.mapping ?? null,
-        fields: describeMapping(app, f as any),
+        fields: await describeMapping(app, f as any),
         targets: {
-          company: [...std('company', COMPANY_KEYS), ...props('company').map((p) => ({ ...p, key: `custom.${p.key}` }))],
-          opportunity: [...std('opportunity', DEAL_KEYS), ...props('opportunity').map((p) => ({ ...p, key: `custom.${p.key}` }))],
-          objects: S.objects(loc)
-            .filter((o) => !o.builtin && CUSTOM_OBJECT_RE.test(o.key))
-            .map((o) => ({ key: o.key, label: o.label, properties: props(o.key) })),
-          pipelines: app.db.all('SELECT id, name, stages FROM pipelines WHERE location_id = ? ORDER BY position IS NULL, position, created_at', loc).map((p: any) => ({ id: p.id, name: p.name, stages: (JSON.parse(p.stages || '[]') as any[]).map((s) => ({ id: s.id, name: s.name })) })),
+          company: [...std('company', COMPANY_KEYS), ...(await props('company')).map((p) => ({ ...p, key: `custom.${p.key}` }))],
+          opportunity: [...std('opportunity', DEAL_KEYS), ...(await props('opportunity')).map((p) => ({ ...p, key: `custom.${p.key}` }))],
+          objects: await asyncMap(
+            (await S.objects(loc)).filter((o) => !o.builtin && CUSTOM_OBJECT_RE.test(o.key)),
+            async (o) => ({ key: o.key, label: o.label, properties: await props(o.key) }),
+          ),
+          pipelines: (await app.db.all('SELECT id, name, stages FROM pipelines WHERE location_id = ? ORDER BY position IS NULL, position, created_at', loc)).map((p: any) => ({ id: p.id, name: p.name, stages: (JSON.parse(p.stages || '[]') as any[]).map((s) => ({ id: s.id, name: s.name })) })),
         },
       };
     });

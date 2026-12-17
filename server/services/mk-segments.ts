@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { bad } from '../core/http.js';
@@ -165,12 +166,12 @@ interface Ctx {
 }
 
 /** Contacts of the sub-account with a valid marketing consent for the channel (the send gate's verdict). */
-function consentSet(ctx: Ctx, channel: string): Set<string> {
+async function consentSet(ctx: Ctx, channel: string): Promise<Set<string>> {
   const have = ctx.consent.get(channel);
   if (have) return have;
   const { app, locationId } = ctx;
-  const rows = app.db.all<Contact>('SELECT id, dnd FROM contacts WHERE location_id = ?', locationId);
-  const verdicts: Map<string, { allow: boolean }> | undefined = app.services.consent?.allowMarketingMany?.(locationId, rows, channel);
+  const rows = (await app.db.all<Contact>('SELECT id, dnd FROM contacts WHERE location_id = ?', locationId));
+  const verdicts: Map<string, { allow: boolean }> | undefined = await app.services.consent?.allowMarketingMany?.(locationId, rows, channel);
   const out = new Set<string>();
   for (const r of rows) if (verdicts ? verdicts.get(r.id)?.allow : !r.dnd) out.add(r.id);
   ctx.consent.set(channel, out);
@@ -179,7 +180,7 @@ function consentSet(ctx: Ctx, channel: string): Set<string> {
 
 const OPEN_MSG = `m.contact_id = c.id AND m.channel = 'email' AND m.direction = 'out'`;
 
-function leaf(c: Condition, ctx: Ctx): Frag {
+async function leaf(c: Condition, ctx: Ctx): Promise<Frag> {
   const p: (string | number)[] = [];
   const since = (n: number) => iso(ctx.now, n);
   switch (c.type) {
@@ -207,7 +208,7 @@ function leaf(c: Condition, ctx: Ctx): Frag {
         case 'before': return { sql: `(${text} != '' AND substr(${text}, 1, 10) < ?)`, params: [...pre, ...pre, String(c.value)] };
         case 'after': return { sql: `(${text} != '' AND substr(${text}, 1, 10) > ?)`, params: [...pre, ...pre, String(c.value)] };
       }
-      return { sql: '0', params: [] };
+      return { sql: 'FALSE', params: [] };
     }
     case 'email': {
       const d = c.days as number | undefined;
@@ -252,7 +253,7 @@ function leaf(c: Condition, ctx: Ctx): Frag {
       return { sql: `${c.submitted === false ? 'NOT ' : ''}EXISTS (SELECT 1 FROM form_submissions f WHERE f.contact_id = c.id AND f.location_id = c.location_id${w})`, params: p };
     }
     case 'consent': {
-      const ids = consentSet(ctx, c.channel);
+      const ids = (await consentSet(ctx, c.channel));
       return { sql: `c.id ${c.state === 'missing' ? 'NOT ' : ''}IN (SELECT value FROM json_each(?))`, params: [JSON.stringify([...ids])] };
     }
     case 'activity':
@@ -277,48 +278,48 @@ function leaf(c: Condition, ctx: Ctx): Frag {
       return { sql: c.value === false ? 'c.dnd = 0' : 'c.dnd = 1', params: [] };
     case 'segment': {
       if (ctx.depth >= 3 || ctx.seen.includes(c.segment_id)) throw bad('Segment: verschachtelte Segmente verweisen im Kreis oder sind zu tief');
-      const row = ctx.app.db.get<{ definition: string }>('SELECT definition FROM mk_segments WHERE id = ? AND location_id = ?', c.segment_id, ctx.locationId);
+      const row = (await ctx.app.db.get<{ definition: string }>('SELECT definition FROM mk_segments WHERE id = ? AND location_id = ?', c.segment_id, ctx.locationId));
       if (!row) throw bad('Segment: das verknüpfte Segment gibt es nicht mehr');
-      return node(cleanDefinition(JSON.parse(row.definition)), { ...ctx, depth: ctx.depth + 1, seen: [...ctx.seen, c.segment_id] });
+      return (await node(cleanDefinition(JSON.parse(row.definition)), { ...ctx, depth: ctx.depth + 1, seen: [...ctx.seen, c.segment_id] }));
     }
   }
-  return { sql: '0', params: [] };
+  return { sql: 'FALSE', params: [] };
 }
 
-function node(n: Node, ctx: Ctx): Frag {
+async function node(n: Node, ctx: Ctx): Promise<Frag> {
   if (n.type === 'group') {
-    const parts = (n as Group).items.map((x) => node(x, ctx));
-    if (!parts.length) return { sql: n.negate ? '0' : '1', params: [] };
+    const parts = (await asyncMap((n as Group).items, async (x) => (await node(x, ctx))));
+    if (!parts.length) return { sql: n.negate ? 'FALSE' : 'TRUE', params: [] };
     const sql = `(${parts.map((x) => x.sql).join((n as Group).op === 'or' ? ' OR ' : ' AND ')})`;
     return { sql: n.negate ? `NOT ${sql}` : sql, params: parts.flatMap((x) => x.params) };
   }
-  const f = leaf(n as Condition, ctx);
+  const f = (await leaf(n as Condition, ctx));
   return n.negate ? { sql: `NOT (${f.sql})`, params: f.params } : f;
 }
 
 /** The WHERE for a definition (contacts alias `c`, sub-account condition included). */
-export function compile(app: App, locationId: string, def: Group, now = new Date(), seen: string[] = []): Frag {
-  const f = node(def, { app, locationId, now, depth: 0, seen, consent: new Map() });
+export async function compile(app: App, locationId: string, def: Group, now = new Date(), seen: string[] = []): Promise<Frag> {
+  const f = (await node(def, { app, locationId, now, depth: 0, seen, consent: new Map() }));
   return { sql: `c.location_id = ? AND ${f.sql}`, params: [locationId, ...f.params] };
 }
 
 /** How many contacts match. */
-export function countMembers(app: App, locationId: string, def: Group, now = new Date(), seen: string[] = []): number {
-  const f = compile(app, locationId, def, now, seen);
-  return Number(app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM contacts c WHERE ${f.sql}`, ...f.params)?.n ?? 0);
+export async function countMembers(app: App, locationId: string, def: Group, now = new Date(), seen: string[] = []): Promise<number> {
+  const f = (await compile(app, locationId, def, now, seen));
+  return Number((await app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM contacts c WHERE ${f.sql}`, ...f.params))?.n ?? 0);
 }
 
 /** The contacts that match (newest first). */
-export function listMembers(app: App, locationId: string, def: Group, opts: { limit?: number; offset?: number } = {}): Contact[] {
-  const f = compile(app, locationId, def);
-  const rows = app.db.all<Contact>(`SELECT c.* FROM contacts c WHERE ${f.sql} ORDER BY c.created_at DESC LIMIT ? OFFSET ?`, ...f.params, Math.min(opts.limit ?? 50, 100_000), opts.offset ?? 0);
+export async function listMembers(app: App, locationId: string, def: Group, opts: { limit?: number; offset?: number } = {}): Promise<Contact[]> {
+  const f = (await compile(app, locationId, def));
+  const rows = (await app.db.all<Contact>(`SELECT c.* FROM contacts c WHERE ${f.sql} ORDER BY c.created_at DESC LIMIT ? OFFSET ?`, ...f.params, Math.min(opts.limit ?? 50, 100_000), opts.offset ?? 0));
   return rows.map((r) => parseJson(r, ['tags', 'custom']));
 }
 
 /** Only the ids (campaign audiences and the membership watcher). */
-export function memberIds(app: App, locationId: string, def: Group, seen: string[] = []): string[] {
-  const f = compile(app, locationId, def, new Date(), seen);
-  return app.db.all<{ id: string }>(`SELECT c.id FROM contacts c WHERE ${f.sql}`, ...f.params).map((r) => r.id);
+export async function memberIds(app: App, locationId: string, def: Group, seen: string[] = []): Promise<string[]> {
+  const f = (await compile(app, locationId, def, new Date(), seen));
+  return (await app.db.all<{ id: string }>(`SELECT c.id FROM contacts c WHERE ${f.sql}`, ...f.params)).map((r) => r.id);
 }
 
 // --- saved segments -------------------------------------------------------------------------------------------
@@ -337,13 +338,13 @@ export interface SegmentRow {
   updated_at: string;
 }
 
-export const getSegment = (app: App, locationId: string, id: string): SegmentRow | undefined => parseJson(app.db.get<SegmentRow>('SELECT * FROM mk_segments WHERE id = ? AND location_id = ?', id, locationId), ['definition']);
-export const listSegments = (app: App, locationId: string): SegmentRow[] => parseRows(app.db.all<SegmentRow>('SELECT * FROM mk_segments WHERE location_id = ? ORDER BY name', locationId), ['definition']);
+export const getSegment = async (app: App, locationId: string, id: string): Promise<SegmentRow | undefined> => parseJson((await app.db.get<SegmentRow>('SELECT * FROM mk_segments WHERE id = ? AND location_id = ?', id, locationId)), ['definition']);
+export const listSegments = async (app: App, locationId: string): Promise<SegmentRow[]> => parseRows((await app.db.all<SegmentRow>('SELECT * FROM mk_segments WHERE location_id = ? ORDER BY name', locationId)), ['definition']);
 
 /** The ids of a saved segment's members; undefined when it does not exist in this sub-account. */
-export function segmentMemberIds(app: App, locationId: string, segmentId: string): string[] | undefined {
-  const s = getSegment(app, locationId, segmentId);
-  return s ? memberIds(app, locationId, cleanDefinition(s.definition), [s.id]) : undefined;
+export async function segmentMemberIds(app: App, locationId: string, segmentId: string): Promise<string[] | undefined> {
+  const s = (await getSegment(app, locationId, segmentId));
+  return s ? (await memberIds(app, locationId, cleanDefinition(s.definition), [s.id])) : undefined;
 }
 
 // --- reading a definition aloud ----------------------------------------------------------------------------------

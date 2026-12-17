@@ -77,14 +77,14 @@ export const telegramModule: Module = {
     });
 
     // --- settings (Einstellungen → Weitere Kanäle) ---------------------------------------
-    router.get('/api/settings/channels/telegram', 'location', (ctx) => {
-      const a = getAccount(app, ctx.locationId, CH);
+    router.get('/api/settings/channels/telegram', 'location', async (ctx) => {
+      const a = (await getAccount(app, ctx.locationId, CH));
       return { ...out(a), webhook_url: `${app.baseUrl()}/hooks/telegram/${ctx.locationId}` };
     });
 
     router.put('/api/settings/channels/telegram', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const cur = getAccount(app, ctx.locationId, CH);
+      const cur = (await getAccount(app, ctx.locationId, CH));
       const config: Record<string, any> = {};
       if (b.welcome !== undefined) config.welcome = str(b.welcome, 'Begrüßung', { max: 2000 });
       if (b.start_tags !== undefined) config.start_tags = (Array.isArray(b.start_tags) ? b.start_tags : String(b.start_tags).split(',')).map((t: unknown) => String(t).trim().slice(0, 60)).filter(Boolean).slice(0, 10);
@@ -108,20 +108,20 @@ export const telegramModule: Module = {
         info = { id: String(me.id), username: String(me.username ?? '').replace(/[^\w]/g, ''), name: String(me.first_name ?? '').slice(0, 120) };
       }
       if (!cur?.secrets.webhook_secret) secrets.webhook_secret = token(24);
-      const a = saveAccount(app, ctx.locationId, CH, { config, secrets, info, enabled: b.enabled === undefined ? undefined : !!b.enabled });
+      const a = (await saveAccount(app, ctx.locationId, CH, { config, secrets, info, enabled: b.enabled === undefined ? undefined : !!b.enabled }));
       return out(a);
     });
 
     router.delete('/api/settings/channels/telegram', 'location', async (ctx) => {
-      const a = getAccount(app, ctx.locationId, CH);
+      const a = (await getAccount(app, ctx.locationId, CH));
       if (a?.secrets.bot_token) await call(a, 'deleteWebhook', {}, 8000).catch(() => undefined);
-      deleteAccount(app, ctx.locationId, CH);
+      await deleteAccount(app, ctx.locationId, CH);
       return { ok: true };
     });
 
     /** Points the bot at this sub-account's webhook (with the secret token Telegram sends back on every update). */
     router.post('/api/settings/channels/telegram/webhook', 'location', async (ctx) => {
-      const a = getAccount(app, ctx.locationId, CH);
+      const a = (await getAccount(app, ctx.locationId, CH));
       if (!configured(a)) throw bad(SETUP);
       const url = `${app.baseUrl()}/hooks/telegram/${ctx.locationId}`;
       if (!url.startsWith('https://')) throw bad('Telegram braucht eine öffentliche https-Adresse (PGHL_BASE_URL)');
@@ -130,14 +130,14 @@ export const telegramModule: Module = {
       } catch (e) {
         throw new HttpError(502, (e as Error).message);
       }
-      setInfo(app, ctx.locationId, CH, { ...a.info, webhook_set_at: now() });
-      noteError(app, ctx.locationId, CH, null);
-      return out(getAccount(app, ctx.locationId, CH));
+      await setInfo(app, ctx.locationId, CH, { ...a.info, webhook_set_at: now() });
+      await noteError(app, ctx.locationId, CH, null);
+      return out((await getAccount(app, ctx.locationId, CH)));
     });
 
     /** "Verbindung testen": bot name and Telegram's view of the webhook (pending updates, last error). */
     router.post('/api/settings/channels/telegram/test', 'location', async (ctx) => {
-      const a = getAccount(app, ctx.locationId, CH);
+      const a = (await getAccount(app, ctx.locationId, CH));
       if (!configured(a)) throw bad(SETUP);
       try {
         const me = await call(a, 'getMe', undefined, 10_000);
@@ -153,8 +153,8 @@ export const telegramModule: Module = {
       }
     });
 
-    router.get('/api/settings/channels/telegram/link', 'location', (ctx) => {
-      const a = getAccount(app, ctx.locationId, CH);
+    router.get('/api/settings/channels/telegram/link', 'location', async (ctx) => {
+      const a = (await getAccount(app, ctx.locationId, CH));
       if (!a?.info.username) throw bad(SETUP);
       const campaign = str(ctx.query.get('campaign'), 'Kampagne', { max: 64 });
       if (campaign && !/^[A-Za-z0-9_-]{1,64}$/.test(campaign)) throw bad('Kampagne: 1–64 Zeichen, nur A–Z, a–z, 0–9, _ und -');
@@ -163,11 +163,11 @@ export const telegramModule: Module = {
 
     // --- sending ------------------------------------------------------------------------------
     const sendTelegram = async (loc: string, input: TelegramSendInput) => {
-      const a = getAccount(app, loc, CH);
+      const a = (await getAccount(app, loc, CH));
       if (!configured(a)) throw bad(SETUP);
-      const c = getContact(app, loc, input.contactId);
+      const c = (await getContact(app, loc, input.contactId));
       if (!c) throw notFound('Kontakt nicht gefunden');
-      const ident = identityOfContact(app, loc, c.id, CH);
+      const ident = (await identityOfContact(app, loc, c.id, CH));
       if (!ident?.chat_id) throw bad('Kontakt hat den Telegram-Bot noch nicht gestartet');
       const body = String(input.body ?? '').trim();
       const mediaUrl = String(input.mediaUrl ?? '').trim();
@@ -176,7 +176,7 @@ export const telegramModule: Module = {
       const limit = mediaUrl ? CAPTION_LIMIT : TEXT_LIMIT;
       if (body.length > limit) throw bad(`Zu lang für Telegram: ${body.length} von max. ${limit} Zeichen${mediaUrl ? ' (Bildunterschrift)' : ''}`);
       const m = mediaUrl ? sendMethodFor(mediaUrl) : null;
-      const rec = recordOutbound(app, loc, c, CH, body || (m ? `📎 ${mediaUrl.split(/[?#]/)[0].split('/').pop()}` : ''), { userId: input.userId, source: input.source, media: m ? { kind: m.kind, url: mediaUrl } : null });
+      const rec = (await recordOutbound(app, loc, c, CH, body || (m ? `📎 ${mediaUrl.split(/[?#]/)[0].split('/').pop()}` : ''), { userId: input.userId, source: input.source, media: m ? { kind: m.kind, url: mediaUrl } : null }));
       if (c.dnd && !input.ignoreDnd) return finishOutbound(app, rec, { ok: false, error: 'Kontakt hat „Nicht stören“ aktiv' });
       try {
         const r = m
@@ -184,7 +184,7 @@ export const telegramModule: Module = {
           : await call(a, 'sendMessage', { chat_id: ident.chat_id, text: body });
         return finishOutbound(app, rec, { ok: true, providerId: r?.message_id !== undefined ? String(r.message_id) : null });
       } catch (e) {
-        if (e instanceof TelegramError && e.code === 403) logActivity(app, loc, c.id, 'telegram.blocked', 'Kontakt hat den Telegram-Bot blockiert');
+        if (e instanceof TelegramError && e.code === 403) await logActivity(app, loc, c.id, 'telegram.blocked', 'Kontakt hat den Telegram-Bot blockiert');
         return finishOutbound(app, rec, { ok: false, error: (e as Error).message });
       }
     };
@@ -203,10 +203,10 @@ export const telegramModule: Module = {
 
     app.services.channelStatus = {
       ...(app.services.channelStatus ?? {}),
-      telegram: (loc: string, c: { id: string }) => {
-        const a = getAccount(app, loc, CH);
+      telegram: async (loc: string, c: { id: string }) => {
+        const a = (await getAccount(app, loc, CH));
         if (!configured(a)) return { configured: false };
-        const ident = identityOfContact(app, loc, c.id, CH);
+        const ident = (await identityOfContact(app, loc, c.id, CH));
         return { configured: true, reachable: !!ident?.chat_id, reason: ident?.chat_id ? undefined : 'Kontakt hat den Telegram-Bot noch nicht gestartet', limit: TEXT_LIMIT, media: true, handle: ident?.handle ? `@${ident.handle}` : ident?.name ?? '', bot: a.info.username ?? '' };
       },
     };
@@ -215,7 +215,7 @@ export const telegramModule: Module = {
       ...(app.services.channelMedia ?? {}),
       telegram: async (loc: string, media: any) => {
         if (!media.file_id || !/^[\w-]{10,300}$/.test(String(media.file_id))) throw notFound();
-        const a = getAccount(app, loc, CH);
+        const a = (await getAccount(app, loc, CH));
         if (!configured(a)) throw new HttpError(409, 'Telegram ist nicht mehr verbunden');
         let file: any;
         try {
@@ -235,40 +235,40 @@ export const telegramModule: Module = {
       const base = { channel: CH, externalUser: m.fromId, name: m.name, handle: m.username, chatId: m.chatId, externalId: `tg:${m.chatId}:${m.messageId}`, at: m.at };
       if (m.start !== null) {
         const campaign = m.start;
-        const r = receiveChat(app, loc, { ...base, body: campaign ? `▶️ Bot gestartet · Kampagne „${campaign}“` : '▶️ Bot gestartet', tags: a.config.start_tags ?? [], emit: false });
+        const r = (await receiveChat(app, loc, { ...base, body: campaign ? `▶️ Bot gestartet · Kampagne „${campaign}“` : '▶️ Bot gestartet', tags: a.config.start_tags ?? [], emit: false }));
         if (!r) return;
         // The deep link's campaign becomes the lead's source (Attribution: telegram / bot / <campaign>).
         if (campaign || r.created) {
-          app.services.attribution?.capture?.(undefined, loc, r.contact.id, 'telegram', { params: { utm_source: 'telegram', utm_medium: 'bot', ...(campaign ? { utm_campaign: campaign } : {}) } });
+          await app.services.attribution?.capture?.(undefined, loc, r.contact.id, 'telegram', { params: { utm_source: 'telegram', utm_medium: 'bot', ...(campaign ? { utm_campaign: campaign } : {}) } });
         }
-        app.events.emit(loc, 'telegram.started', { contactId: r.contact.id, contact: getContact(app, loc, r.contact.id), campaign, created: r.created });
+        app.events.emit(loc, 'telegram.started', { contactId: r.contact.id, contact: (await getContact(app, loc, r.contact.id)), campaign, created: r.created });
         const welcome = String(a.config.welcome ?? '').trim();
         if (welcome) {
-          const text = render(welcome, { contact: contactVars(getContact(app, loc, r.contact.id)), location: { name: app.location(loc)?.name ?? '' } });
+          const text = render(welcome, { contact: contactVars((await getContact(app, loc, r.contact.id))), location: { name: (await app.location(loc))?.name ?? '' } });
           await sendTelegram(loc, { contactId: r.contact.id, body: text, source: 'Begrüßung', ignoreDnd: true });
         }
         return;
       }
-      const r = receiveChat(app, loc, { ...base, body: m.body, media: m.media, fields: m.phone ? { phone: m.phone } : undefined });
-      if (r && m.phone && !r.contact.phone) app.db.run('UPDATE contacts SET phone = ?, updated_at = ? WHERE id = ?', m.phone, now(), r.contact.id);
+      const r = (await receiveChat(app, loc, { ...base, body: m.body, media: m.media, fields: m.phone ? { phone: m.phone } : undefined }));
+      if (r && m.phone && !r.contact.phone) await app.db.run('UPDATE contacts SET phone = ?, updated_at = ? WHERE id = ?', m.phone, now(), r.contact.id);
     };
 
     router.post('/hooks/telegram/:loc', 'public', async (ctx) => {
-      const a = getAccount(app, ctx.params.loc, CH);
+      const a = (await getAccount(app, ctx.params.loc, CH));
       if (!a || !a.secrets.webhook_secret) throw notFound();
       if (!safeEqual(header(ctx.req.headers, 'x-telegram-bot-api-secret-token'), a.secrets.webhook_secret)) throw new HttpError(401, 'Secret-Token stimmt nicht');
-      noteWebhook(app, a.location_id, CH);
+      await noteWebhook(app, a.location_id, CH);
       if (!a.enabled) return { ok: true, skipped: 'aus' };
       const m = parseUpdate(ctx.body);
       // Groups and channels stay out of the inbox; so do other bots.
       if (!m || m.chatType !== 'private' || m.isBot) return { ok: true, skipped: true };
-      if (!firstSeen(app, a.location_id, CH, `u:${m.updateId}`)) return { ok: true, duplicate: true };
+      if (!(await firstSeen(app, a.location_id, CH, `u:${m.updateId}`))) return { ok: true, duplicate: true };
       try {
         await handle(a, m);
       } catch (e) {
         // Answer 200 anyway: Telegram would otherwise retry the same update for hours.
         console.error('[telegram] update failed', e);
-        noteError(app, a.location_id, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
+        await noteError(app, a.location_id, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
       }
       return { ok: true };
     });
@@ -292,8 +292,8 @@ export const telegramModule: Module = {
       ...(app.services.catalogExtra ?? []),
       {
         entry: { key: 'telegram', name: 'Telegram', category: 'Communication', icon: 'telegram', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'Telegram bot in the inbox: messages, photos, voice notes, documents; deep links t.me/<bot>?start=<campaign> as lead source.', credentials: 'Bot token from @BotFather under Settings → More channels, then “Set webhook”.', docs: 'docs/channels.md#telegram' },
-        location: (_ctx: Ctx, loc: string) => {
-          const a = getAccount(app, loc, CH);
+        location: async (_ctx: Ctx, loc: string) => {
+          const a = (await getAccount(app, loc, CH));
           if (!configured(a)) return { status: 'missing', detail: 'No bot token' };
           if (a.last_error) return { status: 'partial', detail: `Fehler: ${a.last_error.slice(0, 80)}` };
           return a.info.webhook_set_at ? { status: 'ok', detail: `@${a.info.username}` } : { status: 'partial', detail: `@${a.info.username} · webhook not set yet` };

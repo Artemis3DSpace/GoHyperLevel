@@ -64,7 +64,7 @@ beforeAll(async () => {
   await mk('Dirk', { email: 'dirk@kunde.example', consent: { channels: ['email'] } }); // no phone
   await mk('Eva', { phone: '+4915199999999', consent: { channels: ['whatsapp'] } }); // Meta refuses this number
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 const wa = (name: string, values: Record<string, string> = {}, language = 'de') => ({ name, language, values });
 const campaign = async (template: unknown, extra: Record<string, unknown> = {}) => {
@@ -72,7 +72,7 @@ const campaign = async (template: unknown, extra: Record<string, unknown> = {}) 
   expect(r.status, JSON.stringify(r.data)).toBe(200);
   return r.data;
 };
-const rec = (cid: string) => Object.fromEntries(t.app.db.all<any>('SELECT r.*, c.first_name FROM campaign_recipients r JOIN contacts c ON c.id = r.contact_id WHERE r.campaign_id = ?', cid).map((r) => [r.first_name, r]));
+const rec = async (cid: string) => Object.fromEntries((await t.app.db.all<any>('SELECT r.*, c.first_name FROM campaign_recipients r JOIN contacts c ON c.id = r.contact_id WHERE r.campaign_id = ?', cid)).map((r) => [r.first_name, r]));
 
 describe('WhatsApp template campaign', () => {
   it('sends a marketing template to contacts with a WhatsApp consent only, and says who was skipped', async () => {
@@ -89,12 +89,12 @@ describe('WhatsApp template campaign', () => {
     const cur = (await t.api.get(`/api/campaigns/${c.id}`)).data;
     expect(cur.wa_template).toMatchObject({ name: 'angebot_herbst', language: 'de', category: 'MARKETING' });
     expect(cur.status).toBe('sent');
-    const r = rec(c.id);
+    const r = (await rec(c.id));
     expect(r.Anna).toMatchObject({ status: 'sent', error: '' });
     expect(r.Eva.status).toBe('failed');
     expect(r.Eva.error).toContain('nicht zustellbar');
     expect(r.Ben).toMatchObject({ status: 'skipped' });
-    expect(r.Ben.error).toContain('Einwilligung');
+    expect(r.Ben.error).toContain('No proven consent');
     expect(r.Carla).toBeUndefined(); // DND: never part of the audience
     expect(r.Dirk).toBeUndefined(); // no phone number
     // The messages that Meta received: the template with this contact's own values.
@@ -103,7 +103,7 @@ describe('WhatsApp template campaign', () => {
     expect(toAnna.body.template.components[0]).toEqual({ type: 'body', parameters: [{ type: 'text', text: 'Anna' }, { type: 'text', text: '20 % auf alles' }] });
     expect(sends().some((x) => x.body.to === '4915112345602')).toBe(false);
     // The message is recorded as advertising with its consent basis.
-    const msg = t.app.db.get<any>(`SELECT * FROM messages WHERE id = ?`, r.Anna.message_id);
+    const msg = (await t.app.db.get<any>(`SELECT * FROM messages WHERE id = ?`, r.Anna.message_id));
     expect(msg).toMatchObject({ channel: 'whatsapp', subject: 'Vorlage: angebot_herbst', status: 'sent', purpose: 'marketing', consent_basis: 'confirmed', source: 'Kampagne: WhatsApp' });
   });
 
@@ -114,17 +114,17 @@ describe('WhatsApp template campaign', () => {
     calls.length = 0;
     await t.api.post(`/api/campaigns/${c.id}/send`, {});
     expect((await t.api.get(`/api/campaigns/${c.id}`)).data.wa_template.category).toBe('UTILITY');
-    const r = rec(c.id);
+    const r = (await rec(c.id));
     expect(r.Ben.status).toBe('sent'); // no consent, but a service message
     expect(r.Anna.status).toBe('sent');
     expect(r.Carla).toBeUndefined(); // DND
     expect(sends().map((x) => x.body.to).sort()).toEqual(['4915112345601', '4915112345602', '4915199999999']);
-    const msg = t.app.db.get<any>('SELECT purpose, consent_basis FROM messages WHERE id = ?', r.Ben.message_id);
+    const msg = (await t.app.db.get<any>('SELECT purpose, consent_basis FROM messages WHERE id = ?', r.Ben.message_id));
     expect(msg.purpose).not.toBe('marketing');
   });
 
   it('refuses templates that cannot work, with the reason', async () => {
-    const send = async (tpl: unknown) => t.api.post(`/api/campaigns/${(await campaign(tpl)).id}/send`, {});
+    const send = async (tpl: unknown) => (await t.api.post(`/api/campaigns/${(await campaign(tpl)).id}/send`, {}));
     const auth = await send(wa('code_123', { 'body.1': '123456' }));
     expect(auth.status).toBe(400);
     expect(auth.data.error).toContain('Einmalcodes');
@@ -162,7 +162,7 @@ describe('WhatsApp template campaign', () => {
     calls.length = 0;
     await t.app.tick();
     expect(sends()).toHaveLength(0);
-    t.app.db.run(`UPDATE campaigns SET scheduled_at = ? WHERE id = ?`, new Date(Date.now() - 1000).toISOString(), c.id);
+    await t.app.db.run(`UPDATE campaigns SET scheduled_at = ? WHERE id = ?`, new Date(Date.now() - 1000).toISOString(), c.id);
     await t.app.tick();
     expect(sends().length).toBeGreaterThan(0);
     expect((await t.api.get(`/api/campaigns/${c.id}`)).data.status).toBe('sent');
@@ -196,18 +196,18 @@ describe('WhatsApp template campaign', () => {
 
 describe('"Nicht stören" for WhatsApp alone', () => {
   it('stops WhatsApp messages like the DND for e-mail and SMS stops those', async () => {
-    t.app.db.run(`INSERT INTO wfx_dnd (contact_id, channel, at) VALUES (?, 'whatsapp', ?)`, ids.Anna, new Date().toISOString());
+    await t.app.db.run(`INSERT INTO wfx_dnd (contact_id, channel, at) VALUES (?, 'whatsapp', ?)`, ids.Anna, new Date().toISOString());
     try {
       const c = await campaign(wa('termin_info', { 'body.1': '{{contact.first_name}}' }));
       calls.length = 0;
       await t.api.post(`/api/campaigns/${c.id}/send`, {});
-      const r = rec(c.id);
+      const r = (await rec(c.id));
       expect(r.Anna.status).not.toBe('sent');
-      expect(r.Anna.error).toBe('Kontakt hat „Nicht stören“ für WhatsApp aktiv');
+      expect(r.Anna.error).toBe('Contact has “Do Not Disturb” active for WhatsApp');
       expect(sends().some((x) => x.body.to === '4915112345601')).toBe(false);
       expect(r.Ben.status).toBe('sent');
     } finally {
-      t.app.db.run(`DELETE FROM wfx_dnd WHERE contact_id = ?`, ids.Anna);
+      await t.app.db.run(`DELETE FROM wfx_dnd WHERE contact_id = ?`, ids.Anna);
     }
   });
 });

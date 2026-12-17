@@ -111,29 +111,29 @@ export const meetingNotesModule: Module = {
     registerTriggers(app, TRIGGERS);
 
     /** The deal a summary belongs to when nobody said: the contact's most recently changed open deal. */
-    const dealOf = (loc: string, contactId: string): string | null =>
-      db.get<{ id: string }>(`SELECT id FROM opportunities WHERE location_id = ? AND contact_id = ? AND status = 'open' ORDER BY updated_at DESC LIMIT 1`, loc, contactId)?.id ?? null;
+    const dealOf = async (loc: string, contactId: string): Promise<string | null> =>
+      (await db.get<{ id: string }>(`SELECT id FROM opportunities WHERE location_id = ? AND contact_id = ? AND status = 'open' ORDER BY updated_at DESC LIMIT 1`, loc, contactId))?.id ?? null;
 
     const out = (r: any) => ({ ...r, action_items: JSON.parse(r.action_items || '[]') });
 
-    function attach(loc: string, input: CallSummaryInput): CallSummaryResult {
-      const contact = getContact(app, loc, String(input.contactId ?? ''));
+    async function attach(loc: string, input: CallSummaryInput): Promise<CallSummaryResult> {
+      const contact = (await getContact(app, loc, String(input.contactId ?? '')));
       if (!contact) throw notFound('Kontakt nicht gefunden');
       const summary = String(input.summary ?? '').trim().slice(0, 20_000);
       if (!summary) throw bad('Die Zusammenfassung fehlt');
       const source = String(input.source ?? '').trim().slice(0, 60);
       const external = input.externalId ? String(input.externalId).slice(0, 200) : null;
       if (external) {
-        const dup = db.get<{ id: string; deal_id: string | null; note_id: string | null }>('SELECT id, deal_id, note_id FROM deal_meeting_notes WHERE location_id = ? AND source = ? AND external_id = ?', loc, source, external);
+        const dup = (await db.get<{ id: string; deal_id: string | null; note_id: string | null }>('SELECT id, deal_id, note_id FROM deal_meeting_notes WHERE location_id = ? AND source = ? AND external_id = ?', loc, source, external));
         if (dup) return { id: dup.id, dealId: dup.deal_id, noteId: dup.note_id, taskIds: [], duplicate: true };
       }
       let dealId: string | null = null;
       if (input.dealId) {
-        const deal = getOpportunity(app, loc, String(input.dealId)) as { id: string; contact_id: string } | undefined;
+        const deal = (await getOpportunity(app, loc, String(input.dealId))) as { id: string; contact_id: string } | undefined;
         if (!deal) throw notFound('Deal nicht gefunden');
         if (deal.contact_id !== contact.id) throw bad('Der Deal gehört zu einem anderen Kontakt');
         dealId = deal.id;
-      } else dealId = dealOf(loc, contact.id);
+      } else dealId = (await dealOf(loc, contact.id));
       const at = input.at && !Number.isNaN(Date.parse(input.at)) ? new Date(input.at).toISOString() : now();
       const items = (Array.isArray(input.actionItems) ? input.actionItems : []).map((x) => String(x).trim().slice(0, 300)).filter(Boolean).slice(0, 20);
       const title = String(input.title ?? '').trim().slice(0, 200) || 'Gesprächsnotiz';
@@ -156,38 +156,38 @@ export const meetingNotesModule: Module = {
         created_at: now(),
       };
       const taskIds: string[] = [];
-      db.tx(() => {
+      await db.tx(async () => {
         // The contact's note shows up on the contact page like any other note; the deal's list shows the same text.
         const noteId = id();
-        db.insert('notes', { id: noteId, location_id: loc, contact_id: contact.id, body: `${title}${minutes ? ` (${minutes} Min.)` : ''}\n\n${summary}${items.length ? `\n\nFolgeschritte:\n${items.map((x) => `- ${x}`).join('\n')}` : ''}`, user_id: input.userId ?? null, created_at: at });
+        await db.insert('notes', { id: noteId, location_id: loc, contact_id: contact.id, body: `${title}${minutes ? ` (${minutes} Min.)` : ''}\n\n${summary}${items.length ? `\n\nFolgeschritte:\n${items.map((x) => `- ${x}`).join('\n')}` : ''}`, user_id: input.userId ?? null, created_at: at });
         row.note_id = noteId;
-        db.insert('deal_meeting_notes', row);
+        await db.insert('deal_meeting_notes', row);
         if (input.createTasks && items.length) {
-          const owner = dealId ? (db.get<{ assigned_to: string | null }>('SELECT assigned_to FROM opportunities WHERE id = ?', dealId)?.assigned_to ?? contact.assigned_to ?? null) : (contact.assigned_to ?? null);
+          const owner = dealId ? ((await db.get<{ assigned_to: string | null }>('SELECT assigned_to FROM opportunities WHERE id = ?', dealId))?.assigned_to ?? contact.assigned_to ?? null) : (contact.assigned_to ?? null);
           for (const item of items) {
             const tid = id();
-            db.insert('tasks', { id: tid, location_id: loc, contact_id: contact.id, title: item, description: `Aus der Gesprächsnotiz „${title}“`, due_at: null, done: 0, assigned_to: owner, created_at: now() });
+            await db.insert('tasks', { id: tid, location_id: loc, contact_id: contact.id, title: item, description: `Aus der Gesprächsnotiz „${title}“`, due_at: null, done: 0, assigned_to: owner, created_at: now() });
             taskIds.push(tid);
           }
         }
       });
-      logActivity(app, loc, contact.id, 'call.summary', `${title}: ${summary.replace(/\s+/g, ' ').slice(0, 140)}`, { meeting_note_id: row.id, deal_id: dealId, source, duration_sec: row.duration_sec });
+      await logActivity(app, loc, contact.id, 'call.summary', `${title}: ${summary.replace(/\s+/g, ' ').slice(0, 140)}`, { meeting_note_id: row.id, deal_id: dealId, source, duration_sec: row.duration_sec });
       app.events.emit(loc, 'meeting_note.added', { contactId: contact.id, dealId, note: { id: row.id, title, summary: summary.slice(0, 2000), action_items: items, source, duration_sec: row.duration_sec } });
       return { id: row.id, dealId, noteId: row.note_id, taskIds, duplicate: false };
     }
 
     // The hook other modules call (call intelligence, meeting recorders): no HTTP, no deal knowledge needed.
-    app.services.attachCallSummary = (loc: string, input: CallSummaryInput): CallSummaryResult => attach(loc, input);
+    app.services.attachCallSummary = async (loc: string, input: CallSummaryInput): Promise<CallSummaryResult> => (await attach(loc, input));
 
-    router.get('/api/opportunities/:id/meeting-notes', 'location', (ctx) => {
-      if (!getOpportunity(app, ctx.locationId, ctx.params.id)) throw notFound('Deal nicht gefunden');
-      return db.all('SELECT * FROM deal_meeting_notes WHERE location_id = ? AND deal_id = ? ORDER BY occurred_at DESC LIMIT ?', ctx.locationId, ctx.params.id, clampLimit(ctx.query.get('limit'), 50, 200)).map(out);
+    router.get('/api/opportunities/:id/meeting-notes', 'location', async (ctx) => {
+      if (!(await getOpportunity(app, ctx.locationId, ctx.params.id))) throw notFound('Deal nicht gefunden');
+      return (await db.all('SELECT * FROM deal_meeting_notes WHERE location_id = ? AND deal_id = ? ORDER BY occurred_at DESC LIMIT ?', ctx.locationId, ctx.params.id, clampLimit(ctx.query.get('limit'), 50, 200))).map(out);
     });
 
     /** From the deal's page (a person types it) or from outside (a key, the MCP tool). */
-    router.post('/api/meeting-notes', 'location', (ctx) => {
+    router.post('/api/meeting-notes', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const r = attach(ctx.locationId, {
+      const r = (await attach(ctx.locationId, {
         contactId: str(b.contact_id, 'Kontakt', { required: true, max: 64 }),
         dealId: b.deal_id ? String(b.deal_id) : null,
         summary: str(b.summary, 'Zusammenfassung', { required: true, max: 20_000 }),
@@ -200,16 +200,16 @@ export const meetingNotesModule: Module = {
         actionItems: Array.isArray(b.action_items) ? b.action_items : [],
         createTasks: b.create_tasks === true,
         userId: ctx.user?.id ?? null,
-      });
-      return { ...r, note: out(db.get('SELECT * FROM deal_meeting_notes WHERE id = ?', r.id)) };
+      }));
+      return { ...r, note: out((await db.get('SELECT * FROM deal_meeting_notes WHERE id = ?', r.id))) };
     });
 
-    router.delete('/api/meeting-notes/:id', 'location', (ctx) => {
-      const n = db.get<{ id: string; note_id: string | null; deal_id: string | null }>('SELECT id, note_id, deal_id FROM deal_meeting_notes WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/meeting-notes/:id', 'location', async (ctx) => {
+      const n = (await db.get<{ id: string; note_id: string | null; deal_id: string | null }>('SELECT id, note_id, deal_id FROM deal_meeting_notes WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!n) throw notFound('Notiz nicht gefunden');
-      db.tx(() => {
-        db.run('DELETE FROM deal_meeting_notes WHERE id = ?', n.id);
-        if (n.note_id) db.run('DELETE FROM notes WHERE id = ? AND location_id = ?', n.note_id, ctx.locationId);
+      await db.tx(async () => {
+        await db.run('DELETE FROM deal_meeting_notes WHERE id = ?', n.id);
+        if (n.note_id) await db.run('DELETE FROM notes WHERE id = ? AND location_id = ?', n.note_id, ctx.locationId);
       });
       return { ok: true };
     });

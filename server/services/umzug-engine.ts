@@ -96,8 +96,8 @@ export interface JobRow {
   undone_at: string | null;
 }
 
-export const jobRow = (app: App, jobId: string, loc?: string): JobRow | undefined => {
-  const r = app.db.get<any>(`SELECT * FROM umzug_jobs WHERE id = ?${loc ? ' AND location_id = ?' : ''}`, jobId, ...(loc ? [loc] : []));
+export const jobRow = async (app: App, jobId: string, loc?: string): Promise<JobRow | undefined> => {
+  const r = (await app.db.get<any>(`SELECT * FROM umzug_jobs WHERE id = ?${loc ? ' AND location_id = ?' : ''}`, jobId, ...(loc ? [loc] : [])));
   return r ? (parseJson({ ...r }, ['file_ids', 'parts', 'options', 'mapping', 'progress', 'result', 'log', 'warnings']) as JobRow) : undefined;
 };
 
@@ -130,7 +130,7 @@ export async function runJob(app: App, job: JobRow, input: JobInput, hooks: { ca
   // The custom fields of the mapping exist before the first contact arrives.
   if (job.parts.includes('contacts') && !p.done_steps.includes('fields')) {
     p.step = 'fields';
-    writer.ensureFields();
+    await writer.ensureFields();
     p.done_steps.push('fields');
     hooks.save(p, warnings);
   }
@@ -159,7 +159,7 @@ export async function runJob(app: App, job: JobRow, input: JobInput, hooks: { ca
       let read = 0;
       for await (const batch of step.run(ctx)) {
         if (hooks.cancelled()) throw new Cancelled('Paused');
-        applyBatch(app, writer, batch, p, warn, step.id);
+        await applyBatch(app, writer, batch, p, warn, step.id);
         read += batch.records.length;
         p.processed += batch.records.length;
         if (batch.total !== undefined) p.total = batch.total;
@@ -189,18 +189,16 @@ export async function runJob(app: App, job: JobRow, input: JobInput, hooks: { ca
 }
 
 /** One page: every record in a savepoint of one transaction. */
-function applyBatch(app: App, writer: Writer, batch: Batch, p: Progress, warn: (m: string) => void, stepId: string) {
+async function applyBatch(app: App, writer: Writer, batch: Batch, p: Progress, warn: (m: string) => void, stepId: string) {
   const db = app.db;
-  db.tx(() => {
+  await db.tx(async () => {
     for (const rec of batch.records as Rec[]) {
-      db.raw.exec('SAVEPOINT umzug_rec');
       try {
-        writer.apply(rec);
-        if (rec.kind === 'contact' && rec.org) writer.linkCompany(rec.ext, rec.org);
-        db.raw.exec('RELEASE umzug_rec');
+        await db.tx(async () => {
+          await writer.apply(rec);
+          if (rec.kind === 'contact' && rec.org) await writer.linkCompany(rec.ext, rec.org);
+        });
       } catch (e) {
-        db.raw.exec('ROLLBACK TO umzug_rec');
-        db.raw.exec('RELEASE umzug_rec');
         const key = FAIL_KEY[rec.kind] ?? `${rec.kind}s`;
         (p.stats[key] ??= { created: 0, updated: 0, skipped: 0, failed: 0 }).failed++;
         warn(`${stepId}: ${rec.kind} ${'ext' in rec ? String(rec.ext).slice(0, 40) : ''} not carried over – ${(e as Error).message}`.slice(0, 300));
@@ -223,20 +221,20 @@ export interface PreviewResult {
   warnings: string[];
 }
 
-export function customFields(app: App, loc: string) {
-  return app.db.all<{ key: string; label: string; type: string }>('SELECT key, label, type FROM custom_fields WHERE location_id = ? ORDER BY position, label', loc);
+export async function customFields(app: App, loc: string) {
+  return (await app.db.all<{ key: string; label: string; type: string }>('SELECT key, label, type FROM custom_fields WHERE location_id = ? ORDER BY position, label', loc));
 }
 
-export function existingCounts(app: App, loc: string, ns: string): Record<string, number> {
-  const rows = app.db.all<{ kind: string; n: number }>('SELECT kind, COUNT(*) n FROM umzug_ids WHERE location_id = ? AND ns = ? GROUP BY kind', loc, ns);
+export async function existingCounts(app: App, loc: string, ns: string): Promise<Record<string, number>> {
+  const rows = (await app.db.all<{ kind: string; n: number }>('SELECT kind, COUNT(*) n FROM umzug_ids WHERE location_id = ? AND ns = ? GROUP BY kind', loc, ns));
   return Object.fromEntries(rows.map((r) => [r.kind, r.n]));
 }
 
-export function buildPreview(app: App, loc: string, source: SourceKey, origin: 'api' | 'file', described: { counts: CountRow[]; fields: SourceField[]; warnings: string[] }, ns: string, savedMapping?: Mapping): PreviewResult {
-  const cf = customFields(app, loc);
+export async function buildPreview(app: App, loc: string, source: SourceKey, origin: 'api' | 'file', described: { counts: CountRow[]; fields: SourceField[]; warnings: string[] }, ns: string, savedMapping?: Mapping): Promise<PreviewResult> {
+  const cf = (await customFields(app, loc));
   const auto = autoMap(described.fields, cf);
   const mapping = savedMapping ? { ...auto, ...cleanMapping(savedMapping, described.fields) } : auto;
-  return { source, label: SOURCE_LABELS[source], origin, counts: described.counts, fields: described.fields, mapping, custom_fields: cf, existing: existingCounts(app, loc, ns), warnings: described.warnings };
+  return { source, label: SOURCE_LABELS[source], origin, counts: described.counts, fields: described.fields, mapping, custom_fields: cf, existing: (await existingCounts(app, loc, ns)), warnings: described.warnings };
 }
 
 // --- result and report ------------------------------------------------------------------------------------
@@ -275,7 +273,7 @@ export async function undoJob(app: App, job: JobRow, progress?: (done: number, t
   const res: UndoResult = { deleted: {}, restored: 0, kept: {}, notes: [] };
   const del = (k: string, n = 1) => (res.deleted[k] = (res.deleted[k] ?? 0) + n);
   const keep = (k: string, n = 1) => (res.kept[k] = (res.kept[k] ?? 0) + n);
-  const items = db.all<{ kind: string; local_id: string; ext_id: string; created: number; before: string | null }>('SELECT kind, local_id, ext_id, created, before FROM umzug_items WHERE job_id = ?', job.id);
+  const items = (await db.all<{ kind: string; local_id: string; ext_id: string; created: number; before: string | null }>('SELECT kind, local_id, ext_id, created, before FROM umzug_items WHERE job_id = ?', job.id));
   const of = (kind: string, created = 1) => items.filter((i) => i.kind === kind && i.created === created);
   const gone: string[] = [];
   let done = 0;
@@ -289,9 +287,9 @@ export async function undoJob(app: App, job: JobRow, progress?: (done: number, t
   };
   const simple = async (kind: string, table: string, label = kind) => {
     for (const batch of chunks(of(kind))) {
-      db.tx(() => {
+      await db.tx(async () => {
         for (const it of batch) {
-          if (db.run(`DELETE FROM ${table} WHERE id = ? AND location_id = ?`, it.local_id, loc).changes) {
+          if ((await db.run(`DELETE FROM ${table} WHERE id = ? AND location_id = ?`, it.local_id, loc)).changes) {
             del(label);
             gone.push(it.local_id);
           }
@@ -306,59 +304,59 @@ export async function undoJob(app: App, job: JobRow, progress?: (done: number, t
   await simple('opportunity', 'opportunities');
   // Enrollments (and their progress) first, so a course nobody uses any more can go.
   for (const batch of chunks(of('enrollment'))) {
-    db.tx(() => {
-      for (const it of batch) if (db.run('DELETE FROM course_enrollments WHERE id = ? AND location_id = ?', it.local_id, loc).changes) (del('enrollment'), gone.push(it.local_id));
+    await db.tx(async () => {
+      for (const it of batch) if ((await db.run('DELETE FROM course_enrollments WHERE id = ? AND location_id = ?', it.local_id, loc)).changes) (del('enrollment'), gone.push(it.local_id));
     });
     for (const _ of batch) await tick();
   }
   const courseIds = new Set(of('course').map((c) => c.local_id));
   for (const it of of('lesson')) {
-    if (!courseIds.has(db.get<{ course_id: string }>('SELECT course_id FROM course_lessons WHERE id = ?', it.local_id)?.course_id ?? '')) if (db.run('DELETE FROM course_lessons WHERE id = ? AND location_id = ?', it.local_id, loc).changes) (del('lesson'), gone.push(it.local_id));
+    if (!courseIds.has((await db.get<{ course_id: string }>('SELECT course_id FROM course_lessons WHERE id = ?', it.local_id))?.course_id ?? '')) if ((await db.run('DELETE FROM course_lessons WHERE id = ? AND location_id = ?', it.local_id, loc)).changes) (del('lesson'), gone.push(it.local_id));
   }
   for (const it of of('module')) {
-    if (!courseIds.has(db.get<{ course_id: string }>('SELECT course_id FROM course_modules WHERE id = ?', it.local_id)?.course_id ?? '')) if (db.run('DELETE FROM course_modules WHERE id = ? AND location_id = ?', it.local_id, loc).changes) (del('module'), gone.push(it.local_id));
+    if (!courseIds.has((await db.get<{ course_id: string }>('SELECT course_id FROM course_modules WHERE id = ?', it.local_id))?.course_id ?? '')) if ((await db.run('DELETE FROM course_modules WHERE id = ? AND location_id = ?', it.local_id, loc)).changes) (del('module'), gone.push(it.local_id));
   }
   for (const it of of('course')) {
-    if (db.get('SELECT 1 FROM course_enrollments WHERE course_id = ?', it.local_id)) {
+    if ((await db.get('SELECT 1 FROM course_enrollments WHERE course_id = ?', it.local_id))) {
       keep('course');
       res.notes.push('A course remains on the programme because people have enrolled in it since then.');
       continue;
     }
-    if (db.run('DELETE FROM courses WHERE id = ? AND location_id = ?', it.local_id, loc).changes) (del('course'), gone.push(it.local_id));
+    if ((await db.run('DELETE FROM courses WHERE id = ? AND location_id = ?', it.local_id, loc)).changes) (del('course'), gone.push(it.local_id));
   }
   for (const it of of('pipeline')) {
-    if (db.get('SELECT 1 FROM opportunities WHERE pipeline_id = ?', it.local_id)) {
+    if ((await db.get('SELECT 1 FROM opportunities WHERE pipeline_id = ?', it.local_id))) {
       keep('pipeline');
       res.notes.push('A pipeline remains because it still contains deals that are not part of the move.');
       continue;
     }
-    if (db.run('DELETE FROM pipelines WHERE id = ? AND location_id = ?', it.local_id, loc).changes) (del('pipeline'), gone.push(it.local_id));
+    if ((await db.run('DELETE FROM pipelines WHERE id = ? AND location_id = ?', it.local_id, loc)).changes) (del('pipeline'), gone.push(it.local_id));
   }
   await simple('template', 'templates');
   await simple('product', 'products');
-  undoSubmissions(app, loc, items, { del });
+  await undoSubmissions(app, loc, items, { del });
   await simple('form', 'forms');
   await simple('smart_list', 'smart_lists');
   for (const it of of('workflow')) {
-    const w = db.get<{ status: string }>('SELECT status FROM workflows WHERE id = ? AND location_id = ?', it.local_id, loc);
+    const w = (await db.get<{ status: string }>('SELECT status FROM workflows WHERE id = ? AND location_id = ?', it.local_id, loc));
     if (!w) continue;
     if (w.status !== 'draft') {
       keep('workflow');
       res.notes.push('An automation remains because it has now been activated.');
       continue;
     }
-    db.run('DELETE FROM workflows WHERE id = ? AND location_id = ?', it.local_id, loc);
+    await db.run('DELETE FROM workflows WHERE id = ? AND location_id = ?', it.local_id, loc);
     del('workflow');
     gone.push(it.local_id);
   }
   await simple('company', 'companies');
-  undoExtra(app, loc, items, { del, keep, gone, notes: res.notes });
+  await undoExtra(app, loc, items, { del, keep, gone, notes: res.notes });
 
   // Contacts: created ones go (unless something happened with them since), merged ones are put back.
-  const touched = (cid: string) => {
+  const touched = async (cid: string) => {
     for (const sql of ['SELECT 1 FROM messages WHERE contact_id = ? LIMIT 1', 'SELECT 1 FROM invoices WHERE contact_id = ? LIMIT 1', 'SELECT 1 FROM appointments WHERE contact_id = ? LIMIT 1', 'SELECT 1 FROM form_submissions WHERE contact_id = ? LIMIT 1']) {
       try {
-        if (db.get(sql, cid)) return true;
+        if ((await db.get(sql, cid))) return true;
       } catch {
         /* module not installed */
       }
@@ -366,13 +364,13 @@ export async function undoJob(app: App, job: JobRow, progress?: (done: number, t
     return false;
   };
   for (const batch of chunks(of('contact'), 200)) {
-    db.tx(() => {
+    await db.tx(async () => {
       for (const it of batch) {
-        if (touched(it.local_id)) {
+        if ((await touched(it.local_id))) {
           keep('contacts');
           continue;
         }
-        if (db.run('DELETE FROM contacts WHERE id = ? AND location_id = ?', it.local_id, loc).changes) (del('contacts'), gone.push(it.local_id));
+        if ((await db.run('DELETE FROM contacts WHERE id = ? AND location_id = ?', it.local_id, loc)).changes) (del('contacts'), gone.push(it.local_id));
       }
     });
     for (const _ of batch) await tick();
@@ -381,29 +379,29 @@ export async function undoJob(app: App, job: JobRow, progress?: (done: number, t
   for (const it of of('contact', 0)) {
     if (!it.before) continue;
     const b = JSON.parse(it.before);
-    if (!db.get('SELECT 1 FROM contacts WHERE id = ? AND location_id = ?', it.local_id, loc)) continue;
-    db.update('contacts', it.local_id, { ...b, updated_at: now() }, loc);
+    if (!(await db.get('SELECT 1 FROM contacts WHERE id = ? AND location_id = ?', it.local_id, loc))) continue;
+    await db.update('contacts', it.local_id, { ...b, updated_at: now() }, loc);
     res.restored++;
     await tick();
   }
 
   // Tags and custom fields the job created, if nothing uses them any more.
   for (const it of of('tag')) {
-    const used = db.get('SELECT 1 FROM contacts c, json_each(c.tags) j WHERE c.location_id = ? AND j.value = ? LIMIT 1', loc, it.ext_id);
+    const used = (await db.get('SELECT 1 FROM contacts c, json_each(c.tags) j WHERE c.location_id = ? AND j.value = ? LIMIT 1', loc, it.ext_id));
     if (used) {
       keep('tags');
       continue;
     }
-    if (db.run('DELETE FROM tags WHERE id = ? AND location_id = ?', it.local_id, loc).changes) del('tags');
+    if ((await db.run('DELETE FROM tags WHERE id = ? AND location_id = ?', it.local_id, loc)).changes) del('tags');
   }
   for (const it of of('custom_field')) {
-    if (db.run('DELETE FROM custom_fields WHERE id = ? AND location_id = ?', it.local_id, loc).changes) {
+    if ((await db.run('DELETE FROM custom_fields WHERE id = ? AND location_id = ?', it.local_id, loc)).changes) {
       del('custom_fields');
-      if (/^[a-z0-9_]+$/.test(it.ext_id)) db.run(`UPDATE contacts SET custom = json_remove(custom, '$.${it.ext_id}') WHERE location_id = ? AND json_type(custom, '$.${it.ext_id}') IS NOT NULL`, loc);
+      if (/^[a-z0-9_]+$/.test(it.ext_id)) await db.run(`UPDATE contacts SET custom = json_remove(custom, '$.${it.ext_id}') WHERE location_id = ? AND json_type(custom, '$.${it.ext_id}') IS NOT NULL`, loc);
     }
   }
   // The id map forgets deleted rows, so a new import creates them again.
-  for (const batch of chunks(gone)) db.run(`DELETE FROM umzug_ids WHERE location_id = ? AND local_id IN (${batch.map(() => '?').join(',')})`, loc, ...batch);
+  for (const batch of chunks(gone)) await db.run(`DELETE FROM umzug_ids WHERE location_id = ? AND local_id IN (${batch.map(() => '?').join(',')})`, loc, ...batch);
   progress?.(total, total);
   return res;
 }

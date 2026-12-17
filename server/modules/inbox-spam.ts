@@ -37,17 +37,17 @@ export const inboxSpamModule: Module = {
       `,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
-    const convCols = new Set(db.all<{ name: string }>(`PRAGMA table_info(conversations)`).map((c) => c.name));
+    const convCols = new Set(await db.tableColumns('conversations'));
     const teamInbox = convCols.has('inbox_status');
-    const blockOf = (locationId: string, contactId: string) => db.get<{ id: string }>('SELECT * FROM blocked_contacts WHERE location_id = ? AND contact_id = ?', locationId, contactId);
+    const blockOf = async (locationId: string, contactId: string) => (await db.get<{ id: string }>('SELECT * FROM blocked_contacts WHERE location_id = ? AND contact_id = ?', locationId, contactId));
 
     /** Out of the inbox: read, and – with the team inbox – done, with no answer timer running. */
-    const archiveConversation = (conversationId: string) => {
-      db.run('UPDATE conversations SET unread = 0 WHERE id = ?', conversationId);
+    const archiveConversation = async (conversationId: string) => {
+      await db.run('UPDATE conversations SET unread = 0 WHERE id = ?', conversationId);
       if (teamInbox)
-        db.run(
+        await db.run(
           `UPDATE conversations SET inbox_status = 'closed', closed_at = COALESCE(closed_at, ?), awaiting_since = NULL, awaiting_kind = '', sla_dirty = 0, response_due_at = NULL, response_warn_at = NULL, snoozed_until = NULL WHERE id = ?`,
           now(),
           conversationId,
@@ -55,59 +55,59 @@ export const inboxSpamModule: Module = {
     };
 
     /** Blocks a contact (or updates the reason of an existing block) and archives its conversations. */
-    const block = (locationId: string, contactId: string, o: { reason?: unknown; note?: unknown; source: string; by?: string | null }) => {
-      const contact = getContact(app, locationId, contactId);
+    const block = async (locationId: string, contactId: string, o: { reason?: unknown; note?: unknown; source: string; by?: string | null }) => {
+      const contact = (await getContact(app, locationId, contactId));
       if (!contact) throw notFound('Contact not found');
       const reason = BLOCK_REASONS.includes(o.reason as (typeof BLOCK_REASONS)[number]) ? String(o.reason) : 'spam';
       const note = String(o.note ?? '').trim().slice(0, 500);
-      const cur = blockOf(locationId, contactId);
-      db.tx(() => {
-        if (cur) db.run('UPDATE blocked_contacts SET reason = ?, note = ? WHERE id = ?', reason, note, cur.id);
-        else db.insert('blocked_contacts', { id: id(), location_id: locationId, contact_id: contactId, reason, note, source: o.source, blocked_by: o.by ?? null, created_at: now() });
-        for (const c of db.all<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locationId, contactId)) archiveConversation(c.id);
+      const cur = (await blockOf(locationId, contactId));
+      await db.tx(async () => {
+        if (cur) await db.run('UPDATE blocked_contacts SET reason = ?, note = ? WHERE id = ?', reason, note, cur.id);
+        else await db.insert('blocked_contacts', { id: id(), location_id: locationId, contact_id: contactId, reason, note, source: o.source, blocked_by: o.by ?? null, created_at: now() });
+        for (const c of (await db.all<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locationId, contactId))) await archiveConversation(c.id);
       });
-      if (!cur) logActivity(app, locationId, contactId, 'contact.blocked', `Marked as ${REASON_TEXT[reason]} and blocked`);
-      return { ...blockOf(locationId, contactId), blocked: true };
+      if (!cur) await logActivity(app, locationId, contactId, 'contact.blocked', `Marked as ${REASON_TEXT[reason]} and blocked`);
+      return { ...(await blockOf(locationId, contactId)), blocked: true };
     };
-    const unblock = (locationId: string, contactId: string) => {
-      const n = db.run('DELETE FROM blocked_contacts WHERE location_id = ? AND contact_id = ?', locationId, contactId).changes;
-      if (n) logActivity(app, locationId, contactId, 'contact.unblocked', 'Unblocked');
+    const unblock = async (locationId: string, contactId: string) => {
+      const n = (await db.run('DELETE FROM blocked_contacts WHERE location_id = ? AND contact_id = ?', locationId, contactId)).changes;
+      if (n) await logActivity(app, locationId, contactId, 'contact.unblocked', 'Unblocked');
       return n > 0;
     };
 
     // --- routes -----------------------------------------------------------------------------------------------------
-    router.get('/api/blocked-contacts', 'location', (ctx) =>
-      db.all(
+    router.get('/api/blocked-contacts', 'location', async (ctx) =>
+      (await db.all(
         `SELECT b.*, c.first_name, c.last_name, c.email, c.phone, u.name AS blocked_by_name
          FROM blocked_contacts b JOIN contacts c ON c.id = b.contact_id LEFT JOIN users u ON u.id = b.blocked_by
          WHERE b.location_id = ? ORDER BY b.created_at DESC LIMIT 1000`,
         ctx.locationId,
-      ),
+      )),
     );
-    router.get('/api/blocked-contacts/:contactId', 'location', (ctx) => {
-      if (!getContact(app, ctx.locationId, ctx.params.contactId)) throw notFound('Contact not found');
-      const b = blockOf(ctx.locationId, ctx.params.contactId);
+    router.get('/api/blocked-contacts/:contactId', 'location', async (ctx) => {
+      if (!(await getContact(app, ctx.locationId, ctx.params.contactId))) throw notFound('Contact not found');
+      const b = (await blockOf(ctx.locationId, ctx.params.contactId));
       return b ? { ...b, blocked: true } : { blocked: false, contact_id: ctx.params.contactId };
     });
-    router.post('/api/blocked-contacts', 'location', (ctx) => {
+    router.post('/api/blocked-contacts', 'location', async (ctx) => {
       const contactId = str(ctx.body?.contact_id, 'contact_id', { required: true, max: 64 });
       if (ctx.body?.reason !== undefined && !BLOCK_REASONS.includes(ctx.body.reason)) throw bad('Reason: spam, harassment or other');
-      return block(ctx.locationId, contactId, { reason: ctx.body?.reason, note: ctx.body?.note, source: ctx.viaApiKey ? 'api' : 'inbox', by: ctx.user?.id ?? null });
+      return (await block(ctx.locationId, contactId, { reason: ctx.body?.reason, note: ctx.body?.note, source: ctx.viaApiKey ? 'api' : 'inbox', by: ctx.user?.id ?? null }));
     });
-    router.delete('/api/blocked-contacts/:contactId', 'location', (ctx) => {
-      if (!unblock(ctx.locationId, ctx.params.contactId)) throw notFound('This contact is not blocked');
+    router.delete('/api/blocked-contacts/:contactId', 'location', async (ctx) => {
+      if (!(await unblock(ctx.locationId, ctx.params.contactId))) throw notFound('This contact is not blocked');
       return { ok: true, blocked: false };
     });
 
     // --- receive hook: archive what a blocked sender writes -----------------------------------------------------------
-    const gate: InboundGate = ({ locationId, contactId }) => {
-      const b = contactId ? blockOf(locationId, contactId) : undefined;
+    const gate: InboundGate = async ({ locationId, contactId }) => {
+      const b = contactId ? (await blockOf(locationId, contactId)) : undefined;
       if (!b) return null;
       return {
-        archive: (conversationId, messageId) => {
-          db.run(`UPDATE messages SET status = 'spam' WHERE id = ?`, messageId);
-          archiveConversation(conversationId);
-          db.run('UPDATE blocked_contacts SET blocked_messages = blocked_messages + 1, last_blocked_at = ? WHERE id = ?', now(), b.id);
+        archive: async (conversationId, messageId) => {
+          await db.run(`UPDATE messages SET status = 'spam' WHERE id = ?`, messageId);
+          await archiveConversation(conversationId);
+          await db.run('UPDATE blocked_contacts SET blocked_messages = blocked_messages + 1, last_blocked_at = ? WHERE id = ?', now(), b.id);
         },
       };
     };
@@ -115,17 +115,17 @@ export const inboxSpamModule: Module = {
 
     // --- calls: the first router rejects a blocked caller (before menus, ring groups and the AI agent) -------------------
     app.services.callRouters = [
-      (input: CallRouteInput): string | undefined => {
+      async (input: CallRouteInput): Promise<string | undefined> => {
         const cid = input.call.contact_id;
-        const b = cid ? blockOf(input.loc.id, cid) : undefined;
+        const b = cid ? (await blockOf(input.loc.id, cid)) : undefined;
         if (!b) return undefined;
         // Ended here: the later status callback is a no-op, so nothing counts as missed (no notice, no "missed call" workflow).
-        db.run(`UPDATE calls SET status = 'canceled', reason = 'blocked', ended_at = COALESCE(ended_at, ?), updated_at = ? WHERE id = ?`, now(), now(), input.call.id);
-        const call = db.get('SELECT * FROM calls WHERE id = ?', input.call.id);
-        if (call) syncMessage(app, call as any);
-        if (call?.message_id) db.run(`UPDATE messages SET status = 'spam' WHERE id = ?`, call.message_id);
-        for (const c of db.all<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', input.loc.id, cid)) archiveConversation(c.id);
-        db.run('UPDATE blocked_contacts SET blocked_calls = blocked_calls + 1, last_blocked_at = ? WHERE id = ?', now(), b.id);
+        await db.run(`UPDATE calls SET status = 'canceled', reason = 'blocked', ended_at = COALESCE(ended_at, ?), updated_at = ? WHERE id = ?`, now(), now(), input.call.id);
+        const call = (await db.get('SELECT * FROM calls WHERE id = ?', input.call.id));
+        if (call) await syncMessage(app, call as any);
+        if (call?.message_id) await db.run(`UPDATE messages SET status = 'spam' WHERE id = ?`, call.message_id);
+        for (const c of (await db.all<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', input.loc.id, cid))) await archiveConversation(c.id);
+        await db.run('UPDATE blocked_contacts SET blocked_calls = blocked_calls + 1, last_blocked_at = ? WHERE id = ?', now(), b.id);
         return twiml('<Reject reason="rejected"/>');
       },
       ...(app.services.callRouters ?? []),
@@ -157,8 +157,8 @@ export const inboxSpamModule: Module = {
           ],
           sample: { reason: 'spam', note: 'Advertising' },
         },
-        run: (run, step, vars) => {
-          block(run.location_id, run.contact_id, { reason: step.reason, note: text(step.note, vars), source: 'workflow' });
+        run: async (run, step, vars) => {
+          await block(run.location_id, run.contact_id, { reason: step.reason, note: text(step.note, vars), source: 'workflow' });
           return { result: `Blocked (${REASON_TEXT[BLOCK_REASONS.includes(step.reason) ? step.reason : 'spam']})` };
         },
       },
@@ -174,7 +174,7 @@ export const inboxSpamModule: Module = {
           fields: [],
           sample: {},
         },
-        run: (run) => ({ result: unblock(run.location_id, run.contact_id) ? 'Block removed' : 'Was not blocked' }),
+        run: async (run) => ({ result: (await unblock(run.location_id, run.contact_id)) ? 'Block removed' : 'Was not blocked' }),
       },
     ];
     registerActions(app, steps);
@@ -184,24 +184,24 @@ export const inboxSpamModule: Module = {
     if (undo) {
       undo.register(
         'blocked_contact',
-        tableEntity(app, {
+        (await tableEntity(app, {
           noun: 'Block',
           plural: 'Blocks',
           area: 'conversations',
           table: 'blocked_contacts',
-          title: (r) => {
-            const c = db.get<{ first_name: string; last_name: string; email: string; phone: string }>('SELECT first_name, last_name, email, phone FROM contacts WHERE id = ?', r.contact_id as string);
+          title: async (r) => {
+            const c = (await db.get<{ first_name: string; last_name: string; email: string; phone: string }>('SELECT first_name, last_name, email, phone FROM contacts WHERE id = ?', r.contact_id as string));
             return c ? [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || c.phone || 'Contact' : 'Contact';
           },
           fields: { reason: { label: 'Reason' }, note: { label: 'Note' } },
-        }),
+        })),
       );
       undo.track({
         method: 'DELETE',
         pattern: '/api/blocked-contacts/:contactId',
         entity: 'blocked_contact',
-        targets: (ctx: Ctx) => {
-          const b = blockOf(ctx.locationId, ctx.params.contactId);
+        targets: async (ctx: Ctx) => {
+          const b = (await blockOf(ctx.locationId, ctx.params.contactId));
           return b ? [{ id: b.id }] : [];
         },
       });

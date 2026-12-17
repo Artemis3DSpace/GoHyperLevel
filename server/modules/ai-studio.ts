@@ -56,28 +56,28 @@ export const aiStudioModule: Module = {
   register(app) {
     const { db, router } = app;
     const ws = (p: { id: string; location_id: string }) => new Workspace(app.config.dataDir, p.location_id, p.id);
-    const project = (ctx: Ctx) => {
-      const p = db.get<any>('SELECT * FROM studio_projects WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    const project = async (ctx: Ctx) => {
+      const p = (await db.get<any>('SELECT * FROM studio_projects WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!p) throw notFound('Project not found');
       return p;
     };
 
     // --- versions ------------------------------------------------------------------------------------------------
-    const snapshot = (p: any, label: string): number => {
+    const snapshot = async (p: any, label: string): Promise<number> => {
       const w = ws(p);
       const map = w.readAll();
-      const n = (db.get<{ n: number }>('SELECT COALESCE(MAX(n), 0) AS n FROM studio_versions WHERE project_id = ?', p.id)?.n ?? 0) + 1;
+      const n = ((await db.get<{ n: number }>('SELECT COALESCE(MAX(n), 0) AS n FROM studio_versions WHERE project_id = ?', p.id))?.n ?? 0) + 1;
       w.saveVersion(n, map);
-      db.insert('studio_versions', { project_id: p.id, location_id: p.location_id, n, label: label.slice(0, 120), files: Object.keys(map).length, bytes: Object.values(map).reduce((s, c) => s + Buffer.byteLength(c), 0), created_at: now() });
-      for (const old of db.all<{ n: number }>('SELECT n FROM studio_versions WHERE project_id = ? ORDER BY n DESC LIMIT -1 OFFSET ?', p.id, MAX_VERSIONS)) {
+      await db.insert('studio_versions', { project_id: p.id, location_id: p.location_id, n, label: label.slice(0, 120), files: Object.keys(map).length, bytes: Object.values(map).reduce((s, c) => s + Buffer.byteLength(c), 0), created_at: now() });
+      for (const old of (await db.all<{ n: number }>('SELECT n FROM studio_versions WHERE project_id = ? ORDER BY n DESC OFFSET ?', p.id, MAX_VERSIONS))) {
         w.dropVersion(old.n);
-        db.run('DELETE FROM studio_versions WHERE project_id = ? AND n = ?', p.id, old.n);
+        await db.run('DELETE FROM studio_versions WHERE project_id = ? AND n = ?', p.id, old.n);
       }
       return n;
     };
     const build = async (p: any) => {
       const r = await buildProject(ws(p), p.stack as Stack);
-      db.run('UPDATE studio_projects SET build_status = ?, build_log = ?, built_at = ?, updated_at = ? WHERE id = ?', r.ok ? 'ok' : 'error', [...r.errors, ...r.log].join('\n').slice(0, 8000), now(), now(), p.id);
+      await db.run('UPDATE studio_projects SET build_status = ?, build_log = ?, built_at = ?, updated_at = ? WHERE id = ?', r.ok ? 'ok' : 'error', [...r.errors, ...r.log].join('\n').slice(0, 8000), now(), now(), p.id);
       return r;
     };
 
@@ -87,11 +87,11 @@ export const aiStudioModule: Module = {
       const exp = Math.floor(Date.now() / 1000) + PREVIEW_TTL_S;
       return `/studio-preview/${pid}.${exp}.${sign(pid, exp)}/`;
     };
-    const servePreview = (ctx: Ctx): RawResult => {
+    const servePreview = async (ctx: Ctx): Promise<RawResult> => {
       const [pid, exp, sig] = String(ctx.params.token).split('.');
       const want = pid && exp ? Buffer.from(sign(pid, Number(exp))) : Buffer.alloc(0);
       if (!sig || Number(exp) < Date.now() / 1000 || want.length !== Buffer.from(sig).length || !timingSafeEqual(want, Buffer.from(sig))) throw notFound('Preview expired – please reload');
-      const p = db.get<any>('SELECT id, location_id FROM studio_projects WHERE id = ?', pid);
+      const p = (await db.get<any>('SELECT id, location_id FROM studio_projects WHERE id = ?', pid));
       if (!p) throw notFound();
       const dist = ws(p).dist;
       const rel = [ctx.params.a, ctx.params.b].filter(Boolean).join('/') || 'index.html';
@@ -110,101 +110,101 @@ export const aiStudioModule: Module = {
     // --- projects ----------------------------------------------------------------------------------------------------
     const view = (p: any) => ({ ...p, cost_usd: p.cost_micros / 1e6 });
     /** Whether a turn can run: a text connection of the sub-account (or the install) speaking OpenAI or Anthropic, or the test stub. */
-    const aiReady = (loc: string) => {
-      const r = app.services.aiConnections?.resolve(loc, 'text') as Resolved | null | undefined;
+    const aiReady = async (loc: string) => {
+      const r = (await app.services.aiConnections?.resolve(loc, 'text')) as Resolved | null | undefined;
       return !!app.services.aiStudioChat || r?.wire === 'openai' || r?.wire === 'anthropic';
     };
-    router.get('/api/ai-studio/setup', 'location', (ctx) => ({ ai_ready: aiReady(ctx.locationId), settings_path: 'settings/ai-providers' }));
-    router.get('/api/ai-studio/projects', 'location', (ctx) => db.all('SELECT * FROM studio_projects WHERE location_id = ? ORDER BY updated_at DESC', ctx.locationId).map(view));
+    router.get('/api/ai-studio/setup', 'location', async (ctx) => ({ ai_ready: (await aiReady(ctx.locationId)), settings_path: 'settings/ai-providers' }));
+    router.get('/api/ai-studio/projects', 'location', async (ctx) => (await db.all('SELECT * FROM studio_projects WHERE location_id = ? ORDER BY updated_at DESC', ctx.locationId)).map(view));
     router.post('/api/ai-studio/projects', 'location', async (ctx) => {
       const name = str(ctx.body?.name, 'Name', { required: true, max: 80 });
       const stack: Stack = ctx.body?.stack === 'html' ? 'html' : 'react';
-      if ((db.get<{ n: number }>('SELECT COUNT(*) AS n FROM studio_projects WHERE location_id = ?', ctx.locationId)?.n ?? 0) >= 50) throw bad('At most 50 projects per sub-account.');
+      if (((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM studio_projects WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= 50) throw bad('At most 50 projects per sub-account.');
       const p = { id: id(), location_id: ctx.locationId, name, stack, connection_id: str(ctx.body?.connection_id, 'Connection', { max: 64 }), created_by: ctx.user?.id ?? null, created_at: now(), updated_at: now() };
-      db.insert('studio_projects', p);
+      await db.insert('studio_projects', p);
       ws(p).replaceAll(starterFiles(stack, name));
-      snapshot(p, 'Template');
+      await snapshot(p, 'Template');
       await build(p);
-      return view(db.get('SELECT * FROM studio_projects WHERE id = ?', p.id));
+      return view((await db.get('SELECT * FROM studio_projects WHERE id = ?', p.id)));
     });
-    router.get('/api/ai-studio/projects/:id', 'location', (ctx) => {
-      const p = project(ctx);
+    router.get('/api/ai-studio/projects/:id', 'location', async (ctx) => {
+      const p = (await project(ctx));
       const w = ws(p);
       return {
         project: view(p),
         files: w.files(),
         usage: w.usage(),
-        turns: db.all('SELECT * FROM studio_turns WHERE project_id = ? ORDER BY created_at', p.id).map((t: any) => ({ ...t, tools: JSON.parse(t.tools), files: JSON.parse(t.files), cost_usd: t.cost_micros / 1e6 })),
-        versions: db.all('SELECT n, label, files, bytes, created_at FROM studio_versions WHERE project_id = ? ORDER BY n DESC', p.id),
+        turns: (await db.all('SELECT * FROM studio_turns WHERE project_id = ? ORDER BY created_at', p.id)).map((t: any) => ({ ...t, tools: JSON.parse(t.tools), files: JSON.parse(t.files), cost_usd: t.cost_micros / 1e6 })),
+        versions: (await db.all('SELECT n, label, files, bytes, created_at FROM studio_versions WHERE project_id = ? ORDER BY n DESC', p.id)),
         preview_url: previewPath(p.id),
-        connections: (app.services.aiConnections?.list(ctx.locationId, 'text') ?? []).map((c: any) => ({ id: c.id, label: c.label, model: c.model })),
-        budget: budget(app, ctx.locationId),
-        ai_ready: aiReady(ctx.locationId),
+        connections: ((await app.services.aiConnections?.list(ctx.locationId, 'text')) ?? []).map((c: any) => ({ id: c.id, label: c.label, model: c.model })),
+        budget: (await budget(app, ctx.locationId)),
+        ai_ready: (await aiReady(ctx.locationId)),
       };
     });
-    router.patch('/api/ai-studio/projects/:id', 'location', (ctx) => {
-      const p = project(ctx);
+    router.patch('/api/ai-studio/projects/:id', 'location', async (ctx) => {
+      const p = (await project(ctx));
       const name = ctx.body?.name !== undefined ? str(ctx.body.name, 'Name', { required: true, max: 80 }) : p.name;
       const conn = ctx.body?.connection_id !== undefined ? str(ctx.body.connection_id, 'Connection', { max: 64 }) : p.connection_id;
-      db.run('UPDATE studio_projects SET name = ?, connection_id = ?, updated_at = ? WHERE id = ?', name, conn, now(), p.id);
-      return view(db.get('SELECT * FROM studio_projects WHERE id = ?', p.id));
+      await db.run('UPDATE studio_projects SET name = ?, connection_id = ?, updated_at = ? WHERE id = ?', name, conn, now(), p.id);
+      return view((await db.get('SELECT * FROM studio_projects WHERE id = ?', p.id)));
     });
-    router.delete('/api/ai-studio/projects/:id', 'location', (ctx) => {
-      const p = project(ctx);
-      db.run('DELETE FROM studio_projects WHERE id = ?', p.id);
+    router.delete('/api/ai-studio/projects/:id', 'location', async (ctx) => {
+      const p = (await project(ctx));
+      await db.run('DELETE FROM studio_projects WHERE id = ?', p.id);
       ws(p).destroy();
       return { ok: true };
     });
-    router.get('/api/ai-studio/projects/:id/file', 'location', (ctx) => {
-      const p = project(ctx);
+    router.get('/api/ai-studio/projects/:id/file', 'location', async (ctx) => {
+      const p = (await project(ctx));
       const path = cleanPath(ctx.query.get('path'));
       return { path, content: ws(p).read(path) };
     });
-    router.put('/api/ai-studio/projects/:id/file', 'location', (ctx) => {
-      const p = project(ctx);
+    router.put('/api/ai-studio/projects/:id/file', 'location', async (ctx) => {
+      const p = (await project(ctx));
       const bytes = ws(p).write(ctx.body?.path, String(ctx.body?.content ?? ''));
-      db.run('UPDATE studio_projects SET updated_at = ? WHERE id = ?', now(), p.id);
+      await db.run('UPDATE studio_projects SET updated_at = ? WHERE id = ?', now(), p.id);
       return { ok: true, bytes };
     });
-    router.post('/api/ai-studio/projects/:id/build', 'location', async (ctx) => build(project(ctx)));
+    router.post('/api/ai-studio/projects/:id/build', 'location', async (ctx) => build((await project(ctx))));
     router.post('/api/ai-studio/projects/:id/versions/:n/restore', 'location', async (ctx) => {
-      const p = project(ctx);
+      const p = (await project(ctx));
       const n = Number(ctx.params.n);
-      if (!db.get('SELECT 1 AS x FROM studio_versions WHERE project_id = ? AND n = ?', p.id, n)) throw notFound('Version not found');
+      if (!(await db.get('SELECT 1 AS x FROM studio_versions WHERE project_id = ? AND n = ?', p.id, n))) throw notFound('Version not found');
       const w = ws(p);
       w.replaceAll(w.loadVersion(n));
-      const version = snapshot(p, `Wiederhergestellt: Version ${n}`);
+      const version = await snapshot(p, `Wiederhergestellt: Version ${n}`);
       const b = await build(p);
       return { ok: true, version, build: b };
     });
-    router.get('/api/ai-studio/projects/:id/export', 'location', (ctx) => {
-      const p = project(ctx);
+    router.get('/api/ai-studio/projects/:id/export', 'location', async (ctx) => {
+      const p = (await project(ctx));
       const files = Object.entries(ws(p).readAll()).map(([name, c]) => ({ name, data: Buffer.from(c) }));
       const slug = String(p.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'app';
       return { __raw: true, status: 200, headers: { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="${slug}.zip"` }, body: buildZip(files) } satisfies RawResult;
     });
 
     // --- the agent turn ----------------------------------------------------------------------------------------------
-    const logCall = (locationId: string, userId: string | null, conn: Resolved, r: ChatResult, cost: number) => {
-      if (!conn.connectionId.startsWith('implicit:') && !conn.connectionId.startsWith('stub')) app.services.aiConnections?.recordUsage(conn.connectionId, locationId, r.usage, cost);
+    const logCall = async (locationId: string, userId: string | null, conn: Resolved, r: ChatResult, cost: number) => {
+      if (!conn.connectionId.startsWith('implicit:') && !conn.connectionId.startsWith('stub')) await app.services.aiConnections?.recordUsage(conn.connectionId, locationId, r.usage, cost);
       try {
-        db.insert('ai_calls', { id: id(), location_id: locationId, purpose: 'ai_studio', model: `${conn.provider}:${r.model}`.slice(0, 120), status: 'ok', ...r.usage, cost_micros: cost, ms: r.ms, contact_id: null, conversation_id: null, user_id: userId, error: '', created_at: now() });
+        await db.insert('ai_calls', { id: id(), location_id: locationId, purpose: 'ai_studio', model: `${conn.provider}:${r.model}`.slice(0, 120), status: 'ok', ...r.usage, cost_micros: cost, ms: r.ms, contact_id: null, conversation_id: null, user_id: userId, error: '', created_at: now() });
       } catch {
         /* the KI-Assistent is not built in */
       }
     };
     router.post('/api/ai-studio/projects/:id/turns', 'location', async (ctx) => {
-      const p = project(ctx);
+      const p = (await project(ctx));
       const prompt = str(ctx.body?.prompt, 'Message', { required: true, max: 8000 });
       const stub = app.services.aiStudioChat as ((req: ChatRequest) => Promise<ChatResult>) | undefined;
-      const resolved: Resolved | null = app.services.aiConnections?.resolve(ctx.locationId, 'text', p.connection_id || undefined) ?? null;
+      const resolved: Resolved | null = (await app.services.aiConnections?.resolve(ctx.locationId, 'text', p.connection_id || undefined)) ?? null;
       const target = resolved ?? (stub ? ({ connectionId: 'stub', provider: 'stub', baseUrl: '', apiKey: '', headers: {}, authStyle: 'none', model: 'stub-1', label: 'Stub', wire: 'openai', capabilities: ['text'], options: {} } as unknown as Resolved) : null);
       if (!target || (target.wire !== 'openai' && target.wire !== 'anthropic')) throw new HttpError(409, 'No text model connected – please add a connection under Settings → AI providers (Claude, OpenAI, OpenRouter …).');
       if (busy.has(p.id)) throw new HttpError(409, 'A request is already running in this project.');
       busy.add(p.id);
       try {
         const fetchImpl = (app.services.aiStudioFetch as FetchLike | undefined) ?? app.services.aiConnections?.fetchFor(target);
-        const history = db.all<{ prompt: string; reply: string }>('SELECT prompt, reply FROM studio_turns WHERE project_id = ? ORDER BY created_at DESC LIMIT 6', p.id).reverse();
+        const history = (await db.all<{ prompt: string; reply: string }>('SELECT prompt, reply FROM studio_turns WHERE project_id = ? ORDER BY created_at DESC LIMIT 6', p.id)).reverse();
         const out = await runTurn(
           {
             chat: stub ?? ((req) => chatWithTools(req, fetchImpl)),
@@ -212,11 +212,11 @@ export const aiStudioModule: Module = {
             ws: ws(p),
             stack: p.stack,
             build: () => build(p),
-            logs: () => String(db.get<{ build_log: string }>('SELECT build_log FROM studio_projects WHERE id = ?', p.id)?.build_log ?? ''),
-            budgetProblem: () => budget(app, ctx.locationId).problem ?? ((app.services.usageGate?.(ctx.locationId, 'ai') as string | undefined) || null),
-            record: (r) => {
+            logs: async () => String((await db.get<{ build_log: string }>('SELECT build_log FROM studio_projects WHERE id = ?', p.id))?.build_log ?? ''),
+            budgetProblem: async () => (await budget(app, ctx.locationId)).problem ?? (((await app.services.usageGate?.(ctx.locationId, 'ai')) as string | undefined) || null),
+            record: async (r) => {
               const cost = target.provider === 'stub' ? Math.round(r.usage.input_tokens * 3 + r.usage.output_tokens * 15) : textCost({ ...target, model: r.model || target.model }, r.usage);
-              logCall(ctx.locationId, ctx.user?.id ?? null, target, r, cost);
+              await logCall(ctx.locationId, ctx.user?.id ?? null, target, r, cost);
               return cost;
             },
           },
@@ -224,10 +224,10 @@ export const aiStudioModule: Module = {
           history,
         );
         if (out.error && !out.tools.length && !out.input_tokens) throw new HttpError(402, out.error);
-        const version = out.changed ? snapshot(p, prompt) : null;
+        const version = out.changed ? (await snapshot(p, prompt)) : null;
         const turn = { id: id(), project_id: p.id, location_id: p.location_id, created_by: ctx.user?.id ?? null, prompt, reply: out.reply, tools: JSON.stringify(out.tools), files: JSON.stringify(out.files), error: out.error, model: out.model, thought_ms: out.thought_ms, input_tokens: out.input_tokens, output_tokens: out.output_tokens, cost_micros: out.cost_micros, version, created_at: now() };
-        db.insert('studio_turns', turn);
-        db.run('UPDATE studio_projects SET input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cost_micros = cost_micros + ?, updated_at = ? WHERE id = ?', out.input_tokens, out.output_tokens, out.cost_micros, now(), p.id);
+        await db.insert('studio_turns', turn);
+        await db.run('UPDATE studio_projects SET input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cost_micros = cost_micros + ?, updated_at = ? WHERE id = ?', out.input_tokens, out.output_tokens, out.cost_micros, now(), p.id);
         return { ...turn, tools: out.tools, files: out.files, cost_usd: out.cost_micros / 1e6 };
       } finally {
         busy.delete(p.id);

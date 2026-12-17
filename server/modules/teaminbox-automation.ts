@@ -146,9 +146,9 @@ export const teamInboxAutomationModule: Module = {
     app.services.reportSources = [...(app.services.reportSources ?? []), ...INBOX_REPORT_SOURCES];
 
     /** The conversation of the run's contact (created when the contact has none yet), and the steps' author. */
-    const convOf = (run: { location_id: string; contact_id: string }) => {
+    const convOf = async (run: { location_id: string; contact_id: string }) => {
       if (!run.contact_id) throw new Error('This step needs a contact');
-      const cid = getOrCreateConversation(app, run.location_id, run.contact_id);
+      const cid = (await getOrCreateConversation(app, run.location_id, run.contact_id));
       return getConv(app, run.location_id, cid);
     };
     const fail = (e: unknown): never => {
@@ -173,22 +173,22 @@ export const teamInboxAutomationModule: Module = {
         needs: 'The person needs access to conversations in the sub-account',
         sample: { mode: 'auto' },
       },
-      run: (run, step) => {
+      run: async (run, step) => {
         try {
-          const conv = convOf(run);
+          const conv = (await convOf(run));
           const who = workflow();
           let next = conv;
-          if (step.mode === 'none') next = setAssignee(app, who, conv, { userId: null, teamId: null, quiet: true });
+          if (step.mode === 'none') next = (await setAssignee(app, who, conv, { userId: null, teamId: null, quiet: true }));
           else if (step.mode === 'auto') {
-            const s = settingsOf(app, run.location_id);
+            const s = (await settingsOf(app, run.location_id));
             if (s.assignment.mode === 'manual') throw new Error('Automatic assignment is off (Settings → Team inbox)');
-            next = autoAssign(app, conv.id, run.location_id, s, { ...who, via: 'workflow' });
+            next = (await autoAssign(app, conv.id, run.location_id, s, { ...who, via: 'workflow' }));
           } else {
             const uid = String(step.assignee_id ?? '').trim();
             if (!uid) throw new Error('Please choose a person');
-            next = setAssignee(app, who, conv, { userId: uid, quiet: true });
+            next = (await setAssignee(app, who, conv, { userId: uid, quiet: true }));
           }
-          const name = next.assignee_id ? (app.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', next.assignee_id)?.name ?? '') : '';
+          const name = next.assignee_id ? ((await app.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', next.assignee_id))?.name ?? '') : '';
           return { result: next.assignee_id ? `Assigned to ${name}` : 'Nobody assigned', vars: { inbox_assignee: name } };
         } catch (e) {
           return fail(e);
@@ -212,17 +212,17 @@ export const teamInboxAutomationModule: Module = {
         keywords: 'inbox status: completed, close, pending, snooze, priority, conversation',
         sample: { status: 'closed' },
       },
-      run: (run, step) => {
+      run: async (run, step) => {
         try {
-          let conv = convOf(run);
+          let conv = (await convOf(run));
           const who = workflow();
           const st = String(step.status ?? 'closed');
           if (st === 'snooze') {
             const hours = Math.min(24 * 365, Math.max(1, Number(step.snooze_hours) || 24));
-            conv = setStatus(app, who, conv, { snoozeUntil: new Date(Date.now() + hours * 3600_000).toISOString() });
-          } else if (isStatus(st)) conv = setStatus(app, who, conv, { status: st, snoozeUntil: null });
+            conv = (await setStatus(app, who, conv, { snoozeUntil: new Date(Date.now() + hours * 3600_000).toISOString() }));
+          } else if (isStatus(st)) conv = (await setStatus(app, who, conv, { status: st, snoozeUntil: null }));
           else throw new Error('Unknown status');
-          if (step.priority) conv = setPriority(app, who, conv, step.priority);
+          if (step.priority) conv = (await setPriority(app, who, conv, step.priority));
           return { result: st === 'snooze' ? `Snoozed until ${conv.snoozed_until}` : `Status: ${STATUS_LABEL[conv.inbox_status]}` };
         } catch (e) {
           return fail(e);
@@ -241,12 +241,12 @@ export const teamInboxAutomationModule: Module = {
         keywords: 'inbox internal note mention team comment conversation',
         sample: { body: '@Anna please follow up' },
       },
-      run: (run, step, vars) => {
+      run: async (run, step, vars) => {
         try {
-          const conv = convOf(run);
+          const conv = (await convOf(run));
           const body = renderText(step.body, vars).trim();
           if (!body) throw new Error('The note is empty');
-          const r = addNote(app, workflow(), conv, body);
+          const r = (await addNote(app, workflow(), conv, body));
           return { result: `Note saved${r.mentioned.length ? ` (${r.mentioned.length} mentioned)` : ''}` };
         } catch (e) {
           return fail(e);

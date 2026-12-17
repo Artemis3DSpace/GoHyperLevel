@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, num, type Ctx } from '../core/http.js';
 import { id, now } from '../core/util.js';
@@ -76,27 +77,27 @@ export const quotasModule: Module = {
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
     // --- what a person may see ----------------------------------------------------------------------------------------------------
-    const settingsOf = (loc: string) => {
-      const r = db.get<{ leaderboard: string | null; currency: string }>('SELECT leaderboard, currency FROM quota_settings WHERE location_id = ?', loc);
+    const settingsOf = async (loc: string) => {
+      const r = (await db.get<{ leaderboard: string | null; currency: string }>('SELECT leaderboard, currency FROM quota_settings WHERE location_id = ?', loc));
       return { leaderboard: (r?.leaderboard === 'all' || r?.leaderboard === 'own' || r?.leaderboard === 'off' ? r.leaderboard : null) as 'all' | 'own' | 'off' | null, currency: r?.currency || 'EUR' };
     };
     /** Who sees whose numbers: a setting; without one everybody sees all – except people whose deals are limited by record access, who see their own. */
-    const visibility = (ctx: Ctx | WidgetCtx['ctx']): 'all' | 'own' | 'off' => {
-      const s = settingsOf(ctx.locationId).leaderboard;
-      if (s === 'off') return canConfigure(app, ctx) ? 'all' : 'off';
+    const visibility = async (ctx: Ctx | WidgetCtx['ctx']): Promise<'all' | 'own' | 'off'> => {
+      const s = (await settingsOf(ctx.locationId)).leaderboard;
+      if (s === 'off') return (await canConfigure(app, ctx)) ? 'all' : 'off';
       if (s) return s;
-      return limits(resolve(app, ctx), 'deals') ? 'own' : 'all';
+      return limits((await resolve(app, ctx)), 'deals') ? 'own' : 'all';
     };
 
-    const tzOf = (loc: string) => app.location(loc)?.timezone ?? 'Europe/Berlin';
-    const teamsOf = (loc: string) =>
-      db.all<{ id: string; name: string }>('SELECT id, name FROM sales_teams WHERE location_id = ? ORDER BY name', loc).map((t) => ({
+    const tzOf = async (loc: string) => (await app.location(loc))?.timezone ?? 'Europe/Berlin';
+    const teamsOf = async (loc: string) =>
+      (await asyncMap((await db.all<{ id: string; name: string }>('SELECT id, name FROM sales_teams WHERE location_id = ? ORDER BY name', loc)), async (t) => ({
         ...t,
-        members: db.all<{ user_id: string }>('SELECT user_id FROM sales_team_members WHERE team_id = ?', t.id).map((m) => m.user_id),
-      }));
-    const people = (loc: string) => peopleOf(app, loc, '').map((p) => ({ id: p.id, name: p.name }));
+        members: (await db.all<{ user_id: string }>('SELECT user_id FROM sales_team_members WHERE team_id = ?', t.id)).map((m) => m.user_id),
+      })));
+    const people = async (loc: string) => (await peopleOf(app, loc, '')).map((p) => ({ id: p.id, name: p.name }));
 
-    const parseWhen = (loc: string, q: URLSearchParams | Record<string, unknown>) => {
+    const parseWhen = async (loc: string, q: URLSearchParams | Record<string, unknown>) => {
       const get = (k: string) => (q instanceof URLSearchParams ? q.get(k) : (q[k] as string | undefined));
       const kind = (PERIODS as readonly string[]).includes(String(get('period'))) ? (get('period') as PeriodKind) : 'month';
       const metric = (METRICS as readonly string[]).includes(String(get('metric'))) ? (get('metric') as Metric) : 'won_value';
@@ -104,54 +105,54 @@ export const quotasModule: Module = {
       let start: string;
       if (/^\d{4}-\d{2}-\d{2}$/.test(raw) && !Number.isNaN(Date.parse(`${raw}T00:00:00Z`)) && new Date(`${raw}T00:00:00Z`).toISOString().slice(0, 10) === raw) start = periodStart(kind, raw);
       else if (raw) throw bad('Start: Datum als JJJJ-MM-TT angeben');
-      else start = currentPeriod(kind, new Date(), tzOf(loc)).start;
+      else start = currentPeriod(kind, new Date(), (await tzOf(loc))).start;
       return { kind, metric, start };
     };
 
-    const build = (loc: string, when: { kind: PeriodKind; start: string; metric: Metric }) => standings(app, loc, { ...when, currency: settingsOf(loc).currency, tz: tzOf(loc), people: people(loc), teams: teamsOf(loc) });
+    const build = async (loc: string, when: { kind: PeriodKind; start: string; metric: Metric }) => (await standings(app, loc, { ...when, currency: (await settingsOf(loc)).currency, tz: (await tzOf(loc)), people: (await people(loc)), teams: (await teamsOf(loc)) }));
 
     /** The rows this person may see (their own and their teams' when numbers are private). */
-    const visible = (ctx: Ctx | WidgetCtx['ctx'], rows: Standing[]): Standing[] => {
-      const mode = visibility(ctx);
+    const visible = async (ctx: Ctx | WidgetCtx['ctx'], rows: Standing[]): Promise<Standing[]> => {
+      const mode = (await visibility(ctx));
       if (mode === 'all') return rows;
       if (mode === 'off') return [];
       const me = ctx.user?.id;
-      const myTeams = new Set(teamsOf(ctx.locationId).filter((t) => me && t.members.includes(me)).map((t) => t.id));
+      const myTeams = new Set((await teamsOf(ctx.locationId)).filter((t) => me && t.members.includes(me)).map((t) => t.id));
       return rows.filter((r) => (r.scope === 'user' && r.subject_id === me) || (r.scope === 'team' && myTeams.has(r.subject_id)));
     };
 
     // --- quotas -----------------------------------------------------------------------------------------------------------------------
-    router.get('/api/quotas', 'location', (ctx) => {
-      const when = parseWhen(ctx.locationId, ctx.query);
-      const mode = visibility(ctx);
-      const b = build(ctx.locationId, when);
-      const s = settingsOf(ctx.locationId);
+    router.get('/api/quotas', 'location', async (ctx) => {
+      const when = (await parseWhen(ctx.locationId, ctx.query));
+      const mode = (await visibility(ctx));
+      const b = (await build(ctx.locationId, when));
+      const s = (await settingsOf(ctx.locationId));
       return {
         period: { kind: when.kind, start: b.range.start, end: b.range.end, label: b.range.label, prev: shiftPeriod(when.kind, when.start, -1), next: shiftPeriod(when.kind, when.start, 1), elapsed_pct: b.elapsed_pct, days_left: b.days_left },
         metric: when.metric,
         metric_labels: METRIC_LABEL,
         currency: s.currency,
-        rows: visible(ctx, b.rows),
-        can_edit: canConfigure(app, ctx),
+        rows: (await visible(ctx, b.rows)),
+        can_edit: await canConfigure(app, ctx),
         leaderboard: s.leaderboard,
         visibility: mode,
-        people: canConfigure(app, ctx) ? people(ctx.locationId) : [],
-        teams: canConfigure(app, ctx) ? teamsOf(ctx.locationId).map((t) => ({ id: t.id, name: t.name, members: t.members.length })) : [],
-        quotas: canConfigure(app, ctx) ? db.all<{ id: string; scope: string; subject_id: string; target: number }>('SELECT id, scope, subject_id, target FROM sales_quotas WHERE location_id = ? AND period = ? AND period_start = ? AND metric = ? AND currency = ?', ctx.locationId, when.kind, b.range.start, when.metric, s.currency) : [],
+        people: (await canConfigure(app, ctx)) ? people(ctx.locationId) : [],
+        teams: (await canConfigure(app, ctx)) ? (await teamsOf(ctx.locationId)).map((t) => ({ id: t.id, name: t.name, members: t.members.length })) : [],
+        quotas: (await canConfigure(app, ctx)) ? (await db.all<{ id: string; scope: string; subject_id: string; target: number }>('SELECT id, scope, subject_id, target FROM sales_quotas WHERE location_id = ? AND period = ? AND period_start = ? AND metric = ? AND currency = ?', ctx.locationId, when.kind, b.range.start, when.metric, s.currency)) : [],
       };
     });
 
-    router.put('/api/quotas', 'location', (ctx) => {
-      mustConfigure(app, ctx);
+    router.put('/api/quotas', 'location', async (ctx) => {
+      await mustConfigure(app, ctx);
       const loc = ctx.locationId;
-      const when = parseWhen(loc, ctx.body ?? {});
+      const when = (await parseWhen(loc, ctx.body ?? {}));
       const list = ctx.body?.quotas;
       if (!Array.isArray(list) || !list.length) throw bad('quotas: Liste von {scope, subject_id, target} erwartet');
       if (list.length > 500) throw bad('Höchstens 500 Quoten auf einmal');
-      const peopleIds = new Set(people(loc).map((p) => p.id));
-      const teamIds = new Set(teamsOf(loc).map((t) => t.id));
-      const currency = settingsOf(loc).currency;
-      db.tx(() => {
+      const peopleIds = new Set((await people(loc)).map((p) => p.id));
+      const teamIds = new Set((await teamsOf(loc)).map((t) => t.id));
+      const currency = (await settingsOf(loc)).currency;
+      await db.tx(async () => {
         for (const q of list) {
           const scope = q?.scope === 'team' ? 'team' : q?.scope === 'user' ? 'user' : null;
           if (!scope) throw bad('scope: user oder team');
@@ -160,10 +161,10 @@ export const quotasModule: Module = {
           const target = q.target === null || q.target === '' || q.target === undefined ? 0 : num(q.target, NaN);
           if (!Number.isFinite(target) || target < 0 || target > 1e12) throw bad('Ziel: Zahl von 0 bis 1.000.000.000.000');
           if (!target) {
-            db.run('DELETE FROM sales_quotas WHERE location_id = ? AND scope = ? AND subject_id = ? AND period = ? AND period_start = ? AND metric = ?', loc, scope, subject, when.kind, when.start, when.metric);
+            await db.run('DELETE FROM sales_quotas WHERE location_id = ? AND scope = ? AND subject_id = ? AND period = ? AND period_start = ? AND metric = ?', loc, scope, subject, when.kind, when.start, when.metric);
             continue;
           }
-          db.run(
+          await db.run(
             `INSERT INTO sales_quotas (id, location_id, scope, subject_id, period, period_start, metric, target, currency, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(location_id, scope, subject_id, period, period_start, metric) DO UPDATE SET target = excluded.target, currency = excluded.currency, updated_at = excluded.updated_at`,
             id(),
@@ -181,22 +182,22 @@ export const quotasModule: Module = {
           );
         }
       });
-      app.services.audit?.({ action: 'quota.set', summary: `Quoten ${periodRange(when.kind, when.start, tzOf(loc)).label}: ${list.length} Eintrag/Einträge`, locationId: loc, userId: ctx.user?.id });
-      const b = build(loc, when);
+      await app.services.audit?.({ action: 'quota.set', summary: `Quoten ${periodRange(when.kind, when.start, (await tzOf(loc))).label}: ${list.length} Eintrag/Einträge`, locationId: loc, userId: ctx.user?.id });
+      const b = (await build(loc, when));
       return { ok: true, rows: b.rows };
     });
 
     /** Last month's (quarter's) targets as this one's – the usual start of a new period. */
-    router.post('/api/quotas/copy', 'location', (ctx) => {
-      mustConfigure(app, ctx);
+    router.post('/api/quotas/copy', 'location', async (ctx) => {
+      await mustConfigure(app, ctx);
       const loc = ctx.locationId;
-      const to = parseWhen(loc, ctx.body ?? {});
+      const to = (await parseWhen(loc, ctx.body ?? {}));
       const from = shiftPeriod(to.kind, to.start, -1);
-      const rows = db.all<{ scope: string; subject_id: string; target: number; currency: string }>('SELECT scope, subject_id, target, currency FROM sales_quotas WHERE location_id = ? AND period = ? AND period_start = ? AND metric = ?', loc, to.kind, from, to.metric);
+      const rows = (await db.all<{ scope: string; subject_id: string; target: number; currency: string }>('SELECT scope, subject_id, target, currency FROM sales_quotas WHERE location_id = ? AND period = ? AND period_start = ? AND metric = ?', loc, to.kind, from, to.metric));
       if (!rows.length) throw new HttpError(409, 'In der vorigen Periode gibt es keine Quoten zum Kopieren');
       let n = 0;
       for (const r of rows) {
-        n += db.run(
+        n += (await db.run(
           `INSERT OR IGNORE INTO sales_quotas (id, location_id, scope, subject_id, period, period_start, metric, target, currency, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           id(),
           loc,
@@ -210,38 +211,38 @@ export const quotasModule: Module = {
           ctx.user?.id ?? null,
           now(),
           now(),
-        ).changes;
+        )).changes;
       }
       return { ok: true, copied: n, skipped: rows.length - n };
     });
 
     // --- leaderboard ------------------------------------------------------------------------------------------------------------------------
-    const board = (ctx: Ctx | WidgetCtx['ctx'], when: { kind: PeriodKind; start: string; metric: Metric }, scope: 'user' | 'team') => {
-      const mode = visibility(ctx);
+    const board = async (ctx: Ctx | WidgetCtx['ctx'], when: { kind: PeriodKind; start: string; metric: Metric }, scope: 'user' | 'team') => {
+      const mode = (await visibility(ctx));
       if (mode === 'off') throw new HttpError(403, 'Die Rangliste ist in diesem Sub-Account ausgeschaltet');
-      const b = build(ctx.locationId, when);
-      const prev = standings(app, ctx.locationId, { ...when, start: shiftPeriod(when.kind, when.start, -1), currency: settingsOf(ctx.locationId).currency, tz: tzOf(ctx.locationId), people: people(ctx.locationId), teams: teamsOf(ctx.locationId) });
+      const b = (await build(ctx.locationId, when));
+      const prev = (await standings(app, ctx.locationId, { ...when, start: shiftPeriod(when.kind, when.start, -1), currency: (await settingsOf(ctx.locationId)).currency, tz: (await tzOf(ctx.locationId)), people: (await people(ctx.locationId)), teams: (await teamsOf(ctx.locationId)) }));
       const before = new Map(prev.rows.filter((r) => r.scope === scope).map((r) => [r.subject_id, r.achieved]));
       const ranked = rank(b.rows.filter((r) => r.scope === scope && (r.achieved > 0 || r.target !== null)));
       const all = ranked.map((r) => ({ ...r, previous: before.get(r.subject_id) ?? 0 }));
       const me = ctx.user?.id;
-      const myTeams = new Set(teamsOf(ctx.locationId).filter((t) => me && t.members.includes(me)).map((t) => t.id));
+      const myTeams = new Set((await teamsOf(ctx.locationId)).filter((t) => me && t.members.includes(me)).map((t) => t.id));
       const shown = mode === 'all' ? all : all.filter((r) => (scope === 'user' ? r.subject_id === me : myTeams.has(r.subject_id)));
       return { range: b.range, elapsed_pct: b.elapsed_pct, days_left: b.days_left, mode, total: all.length, rows: shown.map((r) => ({ rank: r.rank, scope: r.scope, subject_id: r.subject_id, name: r.name, achieved: r.achieved, won_value: r.won_value, won_count: r.won_count, target: r.target, attainment_pct: r.attainment_pct, pace: r.pace, pace_label: r.pace_label, previous: r.previous, me: r.scope === 'user' && r.subject_id === me })) };
     };
 
-    router.get('/api/leaderboard', 'location', (ctx) => {
-      const when = parseWhen(ctx.locationId, ctx.query);
+    router.get('/api/leaderboard', 'location', async (ctx) => {
+      const when = (await parseWhen(ctx.locationId, ctx.query));
       const scope = ctx.query.get('scope') === 'team' ? 'team' : 'user';
-      const r = board(ctx, when, scope);
-      return { period: { kind: when.kind, start: r.range.start, end: r.range.end, label: r.range.label, prev: shiftPeriod(when.kind, when.start, -1), next: shiftPeriod(when.kind, when.start, 1), elapsed_pct: r.elapsed_pct, days_left: r.days_left }, metric: when.metric, metric_labels: METRIC_LABEL, currency: settingsOf(ctx.locationId).currency, scope, visibility: r.mode, total: r.total, rows: r.rows };
+      const r = (await board(ctx, when, scope));
+      return { period: { kind: when.kind, start: r.range.start, end: r.range.end, label: r.range.label, prev: shiftPeriod(when.kind, when.start, -1), next: shiftPeriod(when.kind, when.start, 1), elapsed_pct: r.elapsed_pct, days_left: r.days_left }, metric: when.metric, metric_labels: METRIC_LABEL, currency: (await settingsOf(ctx.locationId)).currency, scope, visibility: r.mode, total: r.total, rows: r.rows };
     });
 
     // --- settings ------------------------------------------------------------------------------------------------------------------------------
-    router.get('/api/quota-settings', 'location', (ctx) => ({ ...settingsOf(ctx.locationId), can_edit: canConfigure(app, ctx), effective: visibility(ctx) }));
-    router.put('/api/quota-settings', 'location', (ctx) => {
-      mustConfigure(app, ctx);
-      const cur = settingsOf(ctx.locationId);
+    router.get('/api/quota-settings', 'location', async (ctx) => ({ ...(await settingsOf(ctx.locationId)), can_edit: await canConfigure(app, ctx), effective: (await visibility(ctx)) }));
+    router.put('/api/quota-settings', 'location', async (ctx) => {
+      await mustConfigure(app, ctx);
+      const cur = (await settingsOf(ctx.locationId));
       const b = ctx.body ?? {};
       let leaderboard = cur.leaderboard;
       if (b.leaderboard !== undefined) {
@@ -257,7 +258,7 @@ export const quotasModule: Module = {
           throw bad((e as Error).message);
         }
       }
-      db.run(
+      await db.run(
         `INSERT INTO quota_settings (location_id, leaderboard, currency, updated_at) VALUES (?, ?, ?, ?)
          ON CONFLICT(location_id) DO UPDATE SET leaderboard = excluded.leaderboard, currency = excluded.currency, updated_at = excluded.updated_at`,
         ctx.locationId,
@@ -265,7 +266,7 @@ export const quotasModule: Module = {
         currency,
         now(),
       );
-      return { ...settingsOf(ctx.locationId), can_edit: true };
+      return { ...(await settingsOf(ctx.locationId)), can_edit: true };
     });
 
     // --- widgets for the living boards ---------------------------------------------------------------------------------------------------------
@@ -291,12 +292,12 @@ export const quotasModule: Module = {
       size: { w: 4, h: 3 },
       source: 'sales',
       fields: [{ key: 'who', label: 'For', type: 'select', options: [['me', 'Me'], ['all', 'Everyone combined']], default: 'me' }, periodField, metricField],
-      data: (w, c): View => {
+      data: async (w, c): Promise<View> => {
         const when = whenOf(w, c);
-        const cur = settingsOf(w.locationId).currency;
+        const cur = (await settingsOf(w.locationId)).currency;
         const fmt = (n: number) => (when.metric === 'won_value' ? money(n, cur) : String(n));
-        const b = build(w.locationId, when);
-        const mode = visibility(w.ctx);
+        const b = (await build(w.locationId, when));
+        const mode = (await visibility(w.ctx));
         if (mode === 'off') return { kind: 'locked', reason: 'Quotas are disabled in this sub-account.' };
         const user = b.rows.filter((r) => r.scope === 'user');
         if (c.who === 'all' && mode === 'all') {
@@ -330,16 +331,16 @@ export const quotasModule: Module = {
       size: { w: 5, h: 4 },
       source: 'sales',
       fields: [{ key: 'scope', label: 'Who', type: 'select', options: [['user', 'People'], ['team', 'Teams']], default: 'user' }, periodField, metricField, { key: 'limit', label: 'Limit', type: 'number', default: 5, min: 1, max: 20 }],
-      data: (w, c): View => {
+      data: async (w, c): Promise<View> => {
         const when = whenOf(w, c);
         const scope = c.scope === 'team' ? 'team' : 'user';
-        let r: ReturnType<typeof board>;
+        let r: Awaited<ReturnType<typeof board>>;
         try {
-          r = board(w.ctx, when, scope);
+          r = (await board(w.ctx, when, scope));
         } catch {
           return { kind: 'locked', reason: 'The leaderboard is disabled in this sub-account.' };
         }
-        const cur = settingsOf(w.locationId).currency;
+        const cur = (await settingsOf(w.locationId)).currency;
         const fmt = (n: number) => (when.metric === 'won_value' ? money(n, cur) : String(n));
         const limit = Math.min(20, Math.max(1, Math.round(Number(c.limit) || 5)));
         return {

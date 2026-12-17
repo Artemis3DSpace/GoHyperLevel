@@ -163,7 +163,7 @@ describe('vacation balance', () => {
 let t: Awaited<ReturnType<typeof startTestApp>>;
 let loc = '';
 const events: { type: string; data: any }[] = [];
-const flush = () => t.app.events.flush();
+const flush = async () => (await t.app.events.flush());
 
 const mkUser = async (email: string, permissions: string[] | null, role: 'member' | 'admin' = 'member') => {
   const r = await t.api.post('/api/users', { email, name: email.split('@')[0], password: 'geheim-12345', role, locations: [loc], permissions });
@@ -184,7 +184,7 @@ beforeAll(async () => {
   loc = t.api.location;
   for (const type of ['absence.requested', 'absence.approved', 'absence.rejected']) t.app.events.on(type, (e) => void events.push({ type, data: e.data }));
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('employees', () => {
   it('creates employees with defaults, numbers them and validates the contract data', async () => {
@@ -316,7 +316,7 @@ describe('absences: request, approval, balance', () => {
     await flush();
     expect(events.filter((e) => e.type === 'absence.approved').pop()?.data).toMatchObject({ type: 'sick', employeeId: anna.id });
     // Not stored anywhere.
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM hr_absences WHERE reason LIKE '%Grippe%'`)!.n).toBe(0);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM hr_absences WHERE reason LIKE '%Grippe%'`))!.n).toBe(0);
     // A colleague sees "abwesend", HR sees the type.
     const colleague = await mkUser('kollege@example.com', []);
     await emp({ first_name: 'Karl', last_name: 'Kollege', user_id: colleague.id });
@@ -454,13 +454,13 @@ describe('holidays and working-time overview', () => {
     expect(pent).toMatchObject({ target_hours: 32, holidays: 1 });
     // Hooks for the time-tracking module.
     const abs = t.app.services.absences;
-    expect(abs.forUser(loc, u.id, '2030-06-03', '2030-06-07')).toEqual([
+    expect(await abs.forUser(loc, u.id, '2030-06-03', '2030-06-07')).toEqual([
       { date: '2030-06-04', type: 'vacation', value: 1 },
       { date: '2030-06-05', type: 'vacation', value: 1 },
     ]);
-    expect(abs.forUser(loc, u.id, '2030-06-10', '2030-06-10')).toEqual([{ date: '2030-06-10', type: 'holiday', value: 1, name: 'Whit Monday' }]);
-    expect(abs.targetHours(loc, u.id, '2030-06-03', '2030-06-07')).toBe(24);
-    expect(abs.targetHours(loc, 'niemand', '2030-06-03', '2030-06-07')).toBeNull();
+    expect(await abs.forUser(loc, u.id, '2030-06-10', '2030-06-10')).toEqual([{ date: '2030-06-10', type: 'holiday', value: 1, name: 'Whit Monday' }]);
+    expect(await abs.targetHours(loc, u.id, '2030-06-03', '2030-06-07')).toBe(24);
+    expect(await abs.targetHours(loc, 'niemand', '2030-06-03', '2030-06-07')).toBeNull();
     // A part-time person: 20 hours over Monday, Wednesday, Friday.
     const part = await emp({ first_name: 'Teil', last_name: 'Zeit', weekly_hours: 20, work_days: [1, 3, 5], start_date: '2020-01-01' });
     const po = ((await t.api.get(`/api/hr/working-time${week}`)).data.employees as any[]).find((x) => x.employee_id === part.id);
@@ -493,22 +493,22 @@ describe('holidays and working-time overview', () => {
     const rejected = await add({ minutes: 120, date: '2026-09-15', note: 'abgelehnt' });
     await add({ minutes: 150, date: '2026-09-16', billable: false });
     await add({ minutes: 60, date: '2026-09-21', note: 'nächste Woche' });
-    t.app.db.run(`UPDATE pm_time_entries SET approval = 'rejected' WHERE id = ?`, rejected.id);
+    await t.app.db.run(`UPDATE pm_time_entries SET approval = 'rejected' WHERE id = ?`, rejected.id);
     const week = '?from=2026-09-14&to=2026-09-18';
     const r = (await t.api.get(`/api/hr/working-time${week}`)).data;
     expect(r.tracking_connected).toBe(true);
     expect(r.employees.find((x: any) => x.employee_id === e.id)).toMatchObject({ target_hours: 40, tracked_hours: 4, balance_hours: -36 });
     // One day is enough (a day-only entry sits at local midnight, which is the evening before in UTC).
-    expect(provider.hoursByUser(loc, '2026-09-14', '2026-09-14')).toEqual({ [u.id]: 1.5 });
-    expect(provider.hoursByUser(loc, '2026-09-13', '2026-09-13')).toEqual({});
-    expect(provider.hoursByUser(loc, '2026-09-14', '2026-09-27')).toEqual({ [u.id]: 5 });
+    expect(await provider.hoursByUser(loc, '2026-09-14', '2026-09-14')).toEqual({ [u.id]: 1.5 });
+    expect(await provider.hoursByUser(loc, '2026-09-13', '2026-09-13')).toEqual({});
+    expect(await provider.hoursByUser(loc, '2026-09-14', '2026-09-27')).toEqual({ [u.id]: 5 });
     // A running timer is not tracked time yet.
-    t.app.db.run(`UPDATE pm_time_entries SET ended_at = NULL WHERE user_id = ? AND started_at LIKE '2026-09-20%'`, u.id);
-    expect(provider.hoursByUser(loc, '2026-09-14', '2026-09-27')).toEqual({ [u.id]: 5 });
+    await t.app.db.run(`UPDATE pm_time_entries SET ended_at = NULL WHERE user_id = ? AND started_at LIKE '2026-09-20%'`, u.id);
+    expect(await provider.hoursByUser(loc, '2026-09-14', '2026-09-27')).toEqual({ [u.id]: 5 });
     // Another sub-account never sees these hours; bad ranges answer with nothing.
-    expect(provider.hoursByUser('anderes-projekt', '2026-09-14', '2026-09-27')).toEqual({});
-    expect(provider.hoursByUser(loc, '2026-09-18', '2026-09-14')).toEqual({});
-    expect(provider.hoursByUser(loc, 'gestern', '2026-09-14')).toEqual({});
+    expect(await provider.hoursByUser('anderes-projekt', '2026-09-14', '2026-09-27')).toEqual({});
+    expect(await provider.hoursByUser(loc, '2026-09-18', '2026-09-14')).toEqual({});
+    expect(await provider.hoursByUser(loc, 'gestern', '2026-09-14')).toEqual({});
   });
 });
 
@@ -593,7 +593,7 @@ describe('sensitive fields, documents and access control', () => {
     const got = (await t.api.get(`/api/hr/employees/${emp1.id}/sensitive`)).data;
     expect(got).toMatchObject({ salary_cents: SALARY, salary_period: 'month', iban: IBAN, tax_id: '12345678901', birth_date: '1990-01-01' });
     // Sealed in the database: neither the salary nor the IBAN is readable there.
-    const raw = t.app.db.get<any>('SELECT sensitive FROM hr_employees WHERE id = ?', emp1.id)!.sensitive as string;
+    const raw = (await t.app.db.get<any>('SELECT sensitive FROM hr_employees WHERE id = ?', emp1.id))!.sensitive as string;
     expect(raw).toMatch(/^v[12]:/);
     expect(raw).not.toContain(String(SALARY));
     expect(raw).not.toContain(IBAN);
@@ -610,7 +610,7 @@ describe('sensitive fields, documents and access control', () => {
     expect((await t.api.put(`/api/hr/employees/${emp1.id}/sensitive`, { salary_period: 'woche' })).status).toBe(400);
     expect((await t.api.put(`/api/hr/employees/${emp1.id}/sensitive`, { birth_date: '31.12.1990' })).status).toBe(400);
     // The audit trail has who looked, never the values.
-    const log = t.app.db.all<any>(`SELECT * FROM audit_log WHERE action LIKE 'hr.sensitive%'`);
+    const log = (await t.app.db.all<any>(`SELECT * FROM audit_log WHERE action LIKE 'hr.sensitive%'`));
     expect(log.some((l) => l.action === 'hr.sensitive.read' && l.entity_id === emp1.id)).toBe(true);
     expect(log.some((l) => l.action === 'hr.sensitive.update')).toBe(true);
     expect(JSON.stringify(log)).not.toContain(String(SALARY));
@@ -745,7 +745,7 @@ describe('sensitive fields, documents and access control', () => {
     await t.api.patch(`/api/hr/employees/${e.id}`, { status: 'inactive' });
     expect((await hrTrusted.call('DELETE', `/api/hr/employees/${e.id}`)).status).toBe(200);
     expect((await t.api.get(`/api/hr/employees/${e.id}`)).status).toBe(404);
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM hr_documents WHERE id = ?', d.id)!.n).toBe(0);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM hr_documents WHERE id = ?', d.id))!.n).toBe(0);
   });
 
   it('keeps sub-accounts apart', async () => {
@@ -757,7 +757,7 @@ describe('sensitive fields, documents and access control', () => {
     expect((await t.api.get(`/api/hr/employees/${emp1.id}/balance`, h)).status).toBe(404);
     expect((await t.api.post('/api/hr/absences', { employee_id: emp1.id, type: 'vacation', start_date: '2030-02-04' }, h)).status).toBe(404);
     expect((await t.api.post('/api/hr/checklists', { employee_id: emp1.id, template_id: 'x' }, h)).status).toBe(404);
-    const abs = t.app.db.get<any>('SELECT id FROM hr_absences LIMIT 1')!;
+    const abs = (await t.app.db.get<any>('SELECT id FROM hr_absences LIMIT 1'))!;
     expect((await t.api.post(`/api/hr/absences/${abs.id}/approve`, {}, h)).status).toBe(404);
     expect((await t.api.get('/api/hr/absences', h)).data).toEqual([]);
     expect((await t.api.get('/api/hr/checklist-templates', h)).data.templates).toHaveLength(2); // its own, freshly seeded
@@ -765,7 +765,7 @@ describe('sensitive fields, documents and access control', () => {
     // Another sub-account's contact or manager cannot be linked.
     const foreign = (await t.api.post('/api/contacts', { email: 'fremd-hr@example.com', first_name: 'F' }, h)).data;
     expect((await t.api.post('/api/hr/employees', { last_name: 'X', contact_id: foreign.id ?? foreign.contact?.id })).status).toBe(400);
-    t.app.db.run('DELETE FROM locations WHERE id = ?', other);
+    await t.app.db.run('DELETE FROM locations WHERE id = ?', other);
   });
 
   it('only unlinks the contact when it is erased (employees are HR data, not CRM data)', async () => {

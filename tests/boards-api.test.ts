@@ -13,7 +13,7 @@ let member: Call; // only "Dashboard": no contacts, no deals
 let colleague: Call; // dashboard + contacts + opportunities + calendars + conversations + helpdesk
 const H = () => ({ 'x-location-id': loc });
 const api = (c: Call, method: string, path: string, body?: unknown) => c(method, path, body, H());
-const admin = (method: string, path: string, body?: unknown) => (method === 'GET' ? t.api.get(path) : method === 'POST' ? t.api.post(path, body) : method === 'PATCH' ? t.api.patch(path, body) : method === 'PUT' ? t.api.put(path, body) : t.api.del(path));
+const admin = async (method: string, path: string, body?: unknown) => (method === 'GET' ? (await t.api.get(path)) : method === 'POST' ? (await t.api.post(path, body)) : method === 'PATCH' ? (await t.api.patch(path, body)) : method === 'PUT' ? (await t.api.put(path, body)) : (await t.api.del(path)));
 let pipeline: any;
 let contactId = '';
 
@@ -40,7 +40,7 @@ beforeAll(async () => {
   await t.api.post('/api/opportunities', { pipeline_id: pipeline.id, contact_id: contactId, name: 'Kleiner Auftrag', value: 800 });
   await t.api.post('/api/tasks', { title: 'Angebot nachfassen', contact_id: contactId, due_at: new Date().toISOString() });
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const widget = (b: any, type: string) => b.spec.widgets.find((w: any) => w.type === type);
 
@@ -61,7 +61,7 @@ describe('boards: catalogue and creation', () => {
     expect(empty.status).toBe(200);
     expect(empty.data).toMatchObject({ name: 'Leer', scope: 'personal', version: 1, widgets: 0, access: 'owner', mine: true, can_undo: false, can_redo: false });
     const starter = await t.api.post('/api/boards', { template: 'solo-cockpit' });
-    expect(starter.data.name).toBe('Solo-Cockpit');
+    expect(starter.data.name).toBe('Solo cockpit');
     expect(starter.data.widgets).toBe(10);
     expect(starter.data.template_key).toBe('solo-cockpit');
     const copy = await t.api.post('/api/boards', { name: 'Kopie', copy_of: starter.data.id });
@@ -447,14 +447,14 @@ describe('boards: realtime', () => {
     const b = (await t.api.post('/api/boards', { name: 'Live', scope: 'shared', team_access: 'edit' })).data;
     // the colleague has the board open, the admin changes it
     const cookie = colleague.cookie();
-    const events = await listen(`/api/boards/${b.id}/stream?clientId=tab-colleague-1`, (e) => e.some((x) => x.event === 'board'), () => t.api.post(`/api/boards/${b.id}/patch`, { ops: [{ op: 'add', type: 'notes', config: { text: 'Live!' }, title: 'Neu' }], client_id: 'tab-admin' }), { cookie });
+    const events = await listen(`/api/boards/${b.id}/stream?clientId=tab-colleague-1`, (e) => e.some((x) => x.event === 'board'), async () => (await t.api.post(`/api/boards/${b.id}/patch`, { ops: [{ op: 'add', type: 'notes', config: { text: 'Live!' }, title: 'Neu' }], client_id: 'tab-admin' })), { cookie });
     expect(events[0].event).toBe('hello');
     expect(events[0].data.viewers.map((v: any) => v.name)).toContain('Karl Kollege');
     const change = events.find((e) => e.event === 'board')!;
     expect(change.data).toMatchObject({ board_id: b.id, version: 2, kind: 'edit', actor: 'Chef', client_id: 'tab-admin', can_undo: true });
     expect(change.data.state.spec.widgets[0]).toMatchObject({ type: 'notes', title: 'Neu' });
     // undo is live too
-    const ev2 = await listen(`/api/boards/${b.id}/stream?clientId=tab-colleague-2`, (e) => e.some((x) => x.event === 'board'), () => t.api.post(`/api/boards/${b.id}/undo`, {}), { cookie });
+    const ev2 = await listen(`/api/boards/${b.id}/stream?clientId=tab-colleague-2`, (e) => e.some((x) => x.event === 'board'), async () => (await t.api.post(`/api/boards/${b.id}/undo`, {})), { cookie });
     expect(ev2.find((e) => e.event === 'board')!.data).toMatchObject({ kind: 'undo', version: 1 });
   });
 
@@ -465,14 +465,14 @@ describe('boards: realtime', () => {
     const noClient = await fetch(`${t.base}/api/boards/${mine.id}/stream`, { headers: { 'x-pghl': '1', 'x-location-id': loc, cookie: t.api.cookie } });
     expect(noClient.status).toBe(400);
     const shared = (await t.api.post('/api/boards', { name: 'Wird gelöscht', scope: 'shared' })).data;
-    const events = await listen(`/api/boards/${shared.id}/stream?clientId=tab-watcher-1`, (e) => e.some((x) => x.event === 'deleted'), () => t.api.del(`/api/boards/${shared.id}`), { cookie: colleague.cookie() });
+    const events = await listen(`/api/boards/${shared.id}/stream?clientId=tab-watcher-1`, (e) => e.some((x) => x.event === 'deleted'), async () => (await t.api.del(`/api/boards/${shared.id}`)), { cookie: colleague.cookie() });
     expect(events.some((e) => e.event === 'deleted')).toBe(true);
   });
 
   it('a stream ends with the login it was opened with: signed out, other devices signed out, a new password, run out', async () => {
     const hub = t.app.services.boardsHub;
     const b = (await t.api.post('/api/boards', { name: 'Live mit Anmeldung', scope: 'shared', team_access: 'edit' })).data;
-    const again = () => loginAgain(t.base, loc, 'kollege@example.com', 'passwort-12345');
+    const again = async () => (await loginAgain(t.base, loc, 'kollege@example.com', 'passwort-12345'));
     const open = async (c: { cookie: () => string }, clientId: string) => {
       const s = await openSse(`${t.base}/api/boards/${b.id}/stream?clientId=${clientId}&locationId=${loc}`, { cookie: c.cookie() });
       expect(await s.until(/event: hello/)).toBe(true);
@@ -498,7 +498,7 @@ describe('boards: realtime', () => {
     // a session that ran out: the next check ends its stream
     const fifth = await again();
     const s4 = await open(fifth, 'tab-karl-4');
-    expireSession(t.app.db, fifth.cookie());
+    await expireSession(t.app.db, fifth.cookie());
     hub.sweep();
     expect(await s4.until(BYE)).toBe(true);
     // the untouched login still sees the changes; the ended streams get nothing more

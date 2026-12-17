@@ -887,7 +887,7 @@ What it does: [docs/sites.md](sites.md). All routes belong to the area *Funnels 
 | Items | `GET/POST /api/site-collections/:id/items` (`?status=&q=`; POST `{data, slug, status}`), `PATCH/DELETE /api/site-items/:id`, `POST /api/site-items/:id/duplicate`, `PUT /api/site-collections/:id/order` `{ids}` |
 | Redirects | `GET/POST /api/funnels/:id/redirects` (POST `{source, target, code: 301\|302\|307\|308, keep_query, note}`; GET also returns `misses`), `PATCH/DELETE /api/site-redirects/:id`, `POST …/redirects/test` `{path}`, `POST …/redirects/import` `{text}`, `DELETE …/redirects/misses[?path=]` |
 | Translation | `POST /api/funnel-pages/:id/translation` `{lang, slug?}` |
-| Accessibility | `GET /api/funnels/:id/a11y[?page=]`, `POST /api/funnel-pages/:id/a11y` (draft: `{blocks, layout, seo, settings}`), `POST /api/funnels/:id/a11y/statement` `{apply: true}` (draft of the statement, with `apply` as the page “barrierefreiheit” (accessibility)) |
+| Accessibility | `GET /api/funnels/:id/a11y[?page=]`, `POST /api/funnel-pages/:id/a11y` (draft: `{blocks, layout, seo, settings}`) |
 | Statistics | `GET /api/funnels/:id/analytics?from=&to=` (steps, totals, devices, sources, days, A/B, attribution), `GET /api/funnels/:id/analytics.csv`, `GET /api/funnel-analytics?days=` (all websites of a sub-account) |
 | Public | `GET /p/:site/:a[/:b[/:c[/:d]]]` (collection items, search `/p/:site/search?q=`, redirects, 404), `POST /api/public/site/beat` (time on page, without cookies), `GET /uploads-opt/:width/:file` (scaled images: 320, 640, 960, 1280, 1920) |
 

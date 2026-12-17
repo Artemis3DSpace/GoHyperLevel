@@ -1,3 +1,4 @@
+import { asyncForEach, asyncMap } from '../core/async.js';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { App, Module } from '../core/app.js';
@@ -17,9 +18,9 @@ import { applySnapshot, exportSnapshot, type SnapshotPart } from '../services/sn
 const POST_STATUS = ['draft', 'scheduled', 'published'];
 
 /** A lesson download belongs to one sub-account: copy the file for the target (cached per run). */
-function copyUpload(app: App, locationId: string, uploadId: string, cache: Map<string, string | null>): string | null {
+async function copyUpload(app: App, locationId: string, uploadId: string, cache: Map<string, string | null>): Promise<string | null> {
   if (cache.has(uploadId)) return cache.get(uploadId)!;
-  const up = app.db.get('SELECT * FROM uploads WHERE id = ?', uploadId);
+  const up = (await app.db.get('SELECT * FROM uploads WHERE id = ?', uploadId));
   let out: string | null = null;
   if (up && up.location_id === locationId) out = up.id;
   else if (up) {
@@ -30,7 +31,7 @@ function copyUpload(app: App, locationId: string, uploadId: string, cache: Map<s
       const file = `${id(20)}${extname(up.file).toLowerCase().replace(/[^.a-z0-9]/g, '')}`;
       copyFileSync(src, join(dir, file));
       out = id();
-      app.db.insert('uploads', { id: out, location_id: locationId, name: up.name, file, mime: up.mime, size: up.size, created_at: now() });
+      await app.db.insert('uploads', { id: out, location_id: locationId, name: up.name, file, mime: up.mime, size: up.size, created_at: now() });
     }
   }
   cache.set(uploadId, out);
@@ -44,24 +45,24 @@ export const contentCopyModule: Module = {
 
     const blogPart: SnapshotPart = {
       key: 'blog_posts',
-      export: (_app, loc, only) => {
+      export: async (_app, loc, only) => {
         if (only && !only.funnelIds?.length) return [];
         const ids = only?.funnelIds;
         return parseRows(
-          db.all(`SELECT * FROM blog_posts WHERE location_id = ?${ids ? ` AND funnel_id IN (${ids.map(() => '?').join(',')})` : ''} ORDER BY created_at`, loc, ...(ids ?? [])),
+          (await db.all(`SELECT * FROM blog_posts WHERE location_id = ?${ids ? ` AND funnel_id IN (${ids.map(() => '?').join(',')})` : ''} ORDER BY created_at`, loc, ...(ids ?? []))),
           ['tags', 'seo'],
         ).map((p) => ({ funnel_id: p.funnel_id, title: p.title, slug: p.slug, excerpt: p.excerpt, cover_image: p.cover_image, content: p.content, author: p.author, tags: p.tags, status: p.status, publish_at: p.publish_at, published_at: p.published_at, seo: p.seo }));
       },
-      apply: (_app, loc, items, ctx) => {
+      apply: async (_app, loc, items, ctx) => {
         let n = 0;
         for (const p of items) {
           const fid = ctx.maps.funnels?.get(String(p.funnel_id ?? ''));
           if (!fid) continue;
           const root = slugify(p.slug || p.title || 'beitrag');
           let slug = root;
-          for (let i = 2; db.get('SELECT id FROM blog_posts WHERE funnel_id = ? AND slug = ?', fid, slug); i++) slug = `${root}-${i}`;
+          for (let i = 2; (await db.get('SELECT id FROM blog_posts WHERE funnel_id = ? AND slug = ?', fid, slug)); i++) slug = `${root}-${i}`;
           const status = POST_STATUS.includes(p.status) ? p.status : 'draft';
-          db.insert('blog_posts', {
+          await db.insert('blog_posts', {
             id: id(),
             location_id: loc,
             funnel_id: fid,
@@ -87,14 +88,13 @@ export const contentCopyModule: Module = {
 
     const coursePart: SnapshotPart = {
       key: 'courses',
-      export: (_app, loc, only) => {
+      export: async (_app, loc, only) => {
         if (only && !only.courseIds?.length) return [];
         const ids = only?.courseIds;
-        return db
-          .all(`SELECT * FROM courses WHERE location_id = ?${ids ? ` AND id IN (${ids.map(() => '?').join(',')})` : ''} ORDER BY position, created_at`, loc, ...(ids ?? []))
-          .map((raw) => {
+        return (await asyncMap((await db
+          .all(`SELECT * FROM courses WHERE location_id = ?${ids ? ` AND id IN (${ids.map(() => '?').join(',')})` : ''} ORDER BY position, created_at`, loc, ...(ids ?? []))), async (raw) => {
             const c = parseJson(raw, ['access', 'settings']);
-            const lessons = parseRows(db.all('SELECT * FROM course_lessons WHERE course_id = ? ORDER BY position, created_at', c.id), ['downloads']);
+            const lessons = parseRows((await db.all('SELECT * FROM course_lessons WHERE course_id = ? ORDER BY position, created_at', c.id)), ['downloads']);
             return {
               id: c.id,
               title: c.title,
@@ -105,7 +105,7 @@ export const contentCopyModule: Module = {
               position: c.position,
               access: c.access,
               settings: c.settings,
-              modules: db.all('SELECT * FROM course_modules WHERE course_id = ? ORDER BY position, created_at', c.id).map((m) => ({
+              modules: (await db.all('SELECT * FROM course_modules WHERE course_id = ? ORDER BY position, created_at', c.id)).map((m) => ({
                 title: m.title,
                 position: m.position,
                 drip_days: m.drip_days,
@@ -115,25 +115,25 @@ export const contentCopyModule: Module = {
                   .map((l) => ({ title: l.title, position: l.position, video_url: l.video_url, body: l.body, downloads: l.downloads, duration_min: l.duration_min, drip_days: l.drip_days, published: l.published })),
               })),
             };
-          });
+          }));
       },
       prepare: (_app, items, maps) => {
         maps.courses ??= new Map();
         for (const c of items) if (c.id) maps.courses.set(String(c.id), id());
       },
-      apply: (_app, loc, items, ctx) => {
+      apply: async (_app, loc, items, ctx) => {
         const uploads = new Map<string, string | null>();
         const created: { id: string; slug: string; title: string }[] = [];
-        let pos = db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM courses WHERE location_id = ?', loc)!.n;
+        let pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM courses WHERE location_id = ?', loc))!.n;
         for (const c of items) {
           const cid = (c.id && ctx.maps.courses?.get(String(c.id))) || id();
           const title = String(c.title ?? 'Kurs').slice(0, 160);
           const root = slugify(c.slug || title) || 'kurs';
           let slug = root;
-          for (let i = 2; db.get('SELECT id FROM courses WHERE location_id = ? AND slug = ?', loc, slug); i++) slug = `${root}-${i}`;
+          for (let i = 2; (await db.get('SELECT id FROM courses WHERE location_id = ? AND slug = ?', loc, slug)); i++) slug = `${root}-${i}`;
           // Products only carry over inside a full snapshot (they're copied along there).
           const access = cleanAccess({ ...(c.access ?? {}), product_ids: (c.access?.product_ids ?? []).map((p: string) => ctx.maps.products?.get(p) ?? '').filter(Boolean) });
-          db.insert('courses', {
+          await db.insert('courses', {
             id: cid,
             location_id: loc,
             title,
@@ -147,17 +147,16 @@ export const contentCopyModule: Module = {
             created_at: now(),
             updated_at: now(),
           });
-          (Array.isArray(c.modules) ? c.modules : []).forEach((m: any, mi: number) => {
+          (await asyncForEach((Array.isArray(c.modules) ? c.modules : []), async (m: any, mi: number) => {
             const mid = id();
-            db.insert('course_modules', { id: mid, location_id: loc, course_id: cid, title: String(m.title ?? `Modul ${mi + 1}`).slice(0, 160), position: Number(m.position ?? mi), drip_days: Number(m.drip_days) || 0, published: m.published === 0 ? 0 : 1, created_at: now(), updated_at: now() });
-            (Array.isArray(m.lessons) ? m.lessons : []).forEach((l: any, li: number) => {
-              const downloads = (Array.isArray(l.downloads) ? l.downloads : [])
-                .map((d: any) => {
-                  const up = copyUpload(app, loc, String(d?.upload_id ?? ''), uploads);
-                  return up ? { upload_id: up, name: String(d.name ?? '').slice(0, 200) } : null;
-                })
-                .filter(Boolean);
-              db.insert('course_lessons', {
+            await db.insert('course_modules', { id: mid, location_id: loc, course_id: cid, title: String(m.title ?? `Modul ${mi + 1}`).slice(0, 160), position: Number(m.position ?? mi), drip_days: Number(m.drip_days) || 0, published: m.published === 0 ? 0 : 1, created_at: now(), updated_at: now() });
+            await asyncForEach((Array.isArray(m.lessons) ? m.lessons : []), async (l: any, li: number) => {
+              const downloads: { upload_id: string; name: string }[] = [];
+              for (const d of (Array.isArray(l.downloads) ? l.downloads : [])) {
+                const up = (await copyUpload(app, loc, String(d?.upload_id ?? ''), uploads));
+                if (up) downloads.push({ upload_id: up, name: String(d.name ?? '').slice(0, 200) });
+              }
+              await db.insert('course_lessons', {
                 id: id(),
                 location_id: loc,
                 course_id: cid,
@@ -174,7 +173,7 @@ export const contentCopyModule: Module = {
                 updated_at: now(),
               });
             });
-          });
+          }));
           created.push({ id: cid, slug, title });
         }
         ctx.created.courses = created;
@@ -184,14 +183,14 @@ export const contentCopyModule: Module = {
     app.services.snapshotParts = [...(app.services.snapshotParts ?? []), blogPart, coursePart];
 
     /** Copy one course (modules, lessons, downloads – no members or progress) into another sub-account. */
-    router.post('/api/courses/:id/copy', 'location', (ctx) => {
-      const c = db.get('SELECT id FROM courses WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.post('/api/courses/:id/copy', 'location', async (ctx) => {
+      const c = (await db.get('SELECT id FROM courses WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!c) throw notFound('Kurs nicht gefunden');
       const target = str(ctx.body?.location_id, 'Ziel-Sub-Account') || ctx.locationId;
       const u = ctx.user;
-      if (!app.location(target)) throw notFound('Sub-Account nicht gefunden');
+      if (!(await app.location(target))) throw notFound('Sub-Account nicht gefunden');
       if (ctx.viaApiKey ? target !== ctx.locationId : u && u.role !== 'admin' && !u.locations.includes(target)) throw new HttpError(403, 'Kein Zugriff auf den Ziel-Sub-Account');
-      return applySnapshot(app, target, exportSnapshot(app, ctx.locationId, { courseIds: [c.id] }));
+      return (await applySnapshot(app, target, (await exportSnapshot(app, ctx.locationId, { courseIds: [c.id] }))));
     });
   },
 };

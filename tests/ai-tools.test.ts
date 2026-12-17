@@ -12,7 +12,7 @@ beforeAll(async () => {
   loc1 = t.api.location;
   loc2 = (await t.api.post('/api/locations', { name: 'Kunde Nord' })).data.id;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const mcpInit = async (key: string) =>
   t.api.raw('/mcp', { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
@@ -32,7 +32,7 @@ describe('KI-Werkzeuge: keys', () => {
     // the key really is limited to this sub-account
     const list = await (await mcpInit(r.data.key)).json();
     expect(list.result.tools.map((x: any) => x.name)).not.toContain('ghl_create_project');
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM agency_api_keys').n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM agency_api_keys')).n).toBe(0);
     // "last used" shows up after use
     expect((await t.api.get('/api/ai-tools')).data.keys.find((x: any) => x.id === r.data.id).last_used_at).toBeNull();
     await t.api.raw('/api/contacts', { headers: { authorization: `Bearer ${r.data.key}` } });
@@ -86,7 +86,7 @@ describe('KI-Werkzeuge: keys', () => {
     await t.api.post('/api/users', { email: 'team@example.com', name: 'Team', password: 'geheim1234', role: 'member', locations: [loc2], permissions: ['contacts'] });
     expect((await t.api.post('/api/auth/login', { email: 'kunde@example.com', password: 'geheim1234' })).status).toBe(200);
     t.api.setLocation(loc2);
-    const before = t.app.db.get('SELECT COUNT(*) AS n FROM agency_api_keys').n;
+    const before = (await t.app.db.get('SELECT COUNT(*) AS n FROM agency_api_keys')).n;
     expect((await t.api.post('/api/agency/ai-tools/keys', { tool: 'codex', label: 'Laptop' })).status).toBe(403);
     expect((await t.api.post('/api/agency/api-keys', { name: 'x' })).status).toBe(403);
     expect((await t.api.get('/api/agency/ai-tools')).status).toBe(403);
@@ -94,8 +94,8 @@ describe('KI-Werkzeuge: keys', () => {
     expect(r.status).toBe(200);
     expect(r.data.key).toMatch(/^pghl_/);
     expect(r.data.key).not.toMatch(/^pghla_/);
-    expect(t.app.db.get('SELECT location_id FROM api_keys WHERE id = ?', r.data.id).location_id).toBe(loc2);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM agency_api_keys').n).toBe(before);
+    expect((await t.app.db.get('SELECT location_id FROM api_keys WHERE id = ?', r.data.id)).location_id).toBe(loc2);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM agency_api_keys')).n).toBe(before);
     // not for a sub-account the login does not have
     t.api.setLocation(loc1);
     expect((await t.api.post('/api/ai-tools/keys', { tool: 'codex' })).status).toBe(403);
@@ -114,10 +114,10 @@ describe('integrations catalogue', () => {
   it('lists KI-Werkzeuge and OpenAI with live status', async () => {
     const cat = (await t.api.get('/api/integrations/catalog')).data.items;
     expect(cat.find((i: any) => i.key === 'ai_tools')).toMatchObject({ status: 'ok', setup: { location: 'settings/ai-tools' } });
-    expect(cat.find((i: any) => i.key === 'ai_tools').detail).toContain('Schlüssel');
-    expect(cat.find((i: any) => i.key === 'openai')).toMatchObject({ status: 'info', detail: 'Nicht gewählt (Claude aktiv)' });
+    expect(cat.find((i: any) => i.key === 'ai_tools').detail).toContain('keys');
+    expect(cat.find((i: any) => i.key === 'openai')).toMatchObject({ status: 'info', detail: 'Not selected (Claude active)' });
     const agency = (await t.api.get('/api/agency/integrations/catalog')).data.items;
-    expect(agency.find((i: any) => i.key === 'openai').detail).toContain('Standard: Claude');
+    expect(agency.find((i: any) => i.key === 'openai').detail).toContain('Default: Claude');
   });
 });
 

@@ -1,5 +1,6 @@
+import { asyncFind } from '../server/core/async.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { startTestApp } from './helpers.js';
+import { pinClock, startTestApp, unpinClock } from './helpers.js';
 
 /**
  * More concurrency, idempotency and retry regressions (continues tests/races.test.ts): the same thing twice or at the same
@@ -34,7 +35,7 @@ beforeAll(async () => {
       return { status: 'sent' };
     },
   };
-  t.app.db.run(`UPDATE locations SET settings = json_set(settings, '$.email', json(?)) WHERE id = ?`, JSON.stringify({ provider: 'racetest', fromEmail: 'team@firma.example' }), loc);
+  await t.app.db.run(`UPDATE locations SET settings = json_set(settings, '$.email', json(?)) WHERE id = ?`, JSON.stringify({ provider: 'racetest', fromEmail: 'team@firma.example' }), loc);
   expect((await t.api.put('/api/invoice-settings', SELLER)).status).toBe(200);
 });
 afterAll(async () => {
@@ -60,7 +61,7 @@ describe('"Senden" on an invoice or a quote mails the customer once', () => {
     const email = 'rechnung-doppelt@kunde.example';
     const c = await contact(email);
     const inv = (await t.api.post('/api/invoices', { contact_id: c.id, title: 'Beratung', items: [{ name: 'Beratung', qty: 1, price_cents: 10000, tax_rate: 19 }] })).data;
-    expect(await twice(() => t.api.post(`/api/invoices/${inv.id}/send`, {}))).toEqual([200, 409]);
+    expect(await twice(async () => (await t.api.post(`/api/invoices/${inv.id}/send`, {})))).toEqual([200, 409]);
     expect(sentTo(email)).toBe(1);
     // a deliberate resend (the customer lost the mail) still goes out
     expect((await t.api.post(`/api/invoices/${inv.id}/send`, {})).status).toBe(200);
@@ -71,7 +72,7 @@ describe('"Senden" on an invoice or a quote mails the customer once', () => {
     const email = 'angebot-doppelt@kunde.example';
     const c = await contact(email);
     const est = (await t.api.post('/api/invoices', { kind: 'estimate', contact_id: c.id, title: 'Umbau', items: [{ name: 'Umbau', qty: 1, price_cents: 50000, tax_rate: 19 }] })).data;
-    expect(await twice(() => t.api.post(`/api/invoices/${est.id}/send`, {}))).toEqual([200, 409]);
+    expect(await twice(async () => (await t.api.post(`/api/invoices/${est.id}/send`, {})))).toEqual([200, 409]);
     expect(sentTo(email)).toBe(1);
   });
 
@@ -81,7 +82,7 @@ describe('"Senden" on an invoice or a quote mails the customer once', () => {
     const pipe = (await t.api.post('/api/pipelines', { name: 'Vertrieb', stages: ['Neu', 'Angebot', 'Gewonnen'] })).data;
     const deal = (await t.api.post('/api/opportunities', { pipeline_id: pipe.id, contact_id: c.id, name: 'Website', value: 0 })).data;
     const q = (await t.api.post('/api/quotes', { deal_id: deal.id, title: 'Website', items: [{ name: 'Website', qty: 1, price_cents: 300000, tax_rate: 19 }] })).data;
-    expect(await twice(() => t.api.post(`/api/quotes/${q.id}/send`, {}))).toEqual([200, 409]);
+    expect(await twice(async () => (await t.api.post(`/api/quotes/${q.id}/send`, {})))).toEqual([200, 409]);
     expect(sentTo(email)).toBe(1);
     expect((await t.api.post(`/api/quotes/${q.id}/send`, {})).status).toBe(200);
     expect(sentTo(email)).toBe(2);
@@ -108,16 +109,16 @@ describe('a satisfaction survey (CSAT) goes out once per solved ticket', () => {
     } finally {
       delayMs = 0;
     }
-    expect(sentTo(email, /zufrieden/i)).toBe(1);
-    expect(t.app.db.get<any>('SELECT csat_sent_at FROM tickets WHERE id = ?', tk.id)!.csat_sent_at).toBeTruthy();
+    expect(sentTo(email, /How satisfied/i)).toBe(1);
+    expect((await t.app.db.get<any>('SELECT csat_sent_at FROM tickets WHERE id = ?', tk.id))!.csat_sent_at).toBeTruthy();
   });
 
   it('"Umfrage senden" clicked twice: one survey, the second click is told it is on its way', async () => {
     const email = 'csat-klick@kunde.example';
     const c = await contact(email);
     const tk = (await t.api.post('/api/tickets', { subject: 'Frage', contact_id: c.id })).data;
-    expect(await twice(() => t.api.post(`/api/surveys/csat/${tk.id}/send`))).toEqual([200, 409]);
-    expect(sentTo(email, /zufrieden/i)).toBe(1);
+    expect(await twice(async () => (await t.api.post(`/api/surveys/csat/${tk.id}/send`)))).toEqual([200, 409]);
+    expect(sentTo(email, /How satisfied/i)).toBe(1);
   });
 });
 
@@ -160,7 +161,7 @@ describe('a community invite or discount code with a limit is not used more ofte
     const cm = new URL(joined.location).searchParams.get('cm')!;
     return t.api.raw(`/buy/${product.id}`, form({ _cm: cm }));
   };
-  const sessionOf = (email: string) => [...stripe.sessions.values()].find((s: any) => s.metadata.community_membership === t.app.db.get<any>(`SELECT m.id FROM community_memberships m JOIN contacts c ON c.id = m.contact_id WHERE c.email = ?`, email)?.id);
+  const sessionOf = async (email: string) => (await asyncFind([...stripe.sessions.values()], async (s: any) => s.metadata.community_membership === (await t.app.db.get<any>(`SELECT m.id FROM community_memberships m JOIN contacts c ON c.id = m.contact_id WHERE c.email = ?`, email))?.id));
 
   it('a discount code for one: two buyers at once get it once, a third is told it is taken, an abandoned page frees it', async () => {
     const { sendEvent } = await import('./creator-fakes.js');
@@ -203,26 +204,28 @@ describe('a community invite or discount code with a limit is not used more ofte
     expect(c.html).toContain('gerade vergeben');
     // the first one pays: the invite is used up for good
     const firstEmail = first === a ? 'invite-a@kunde.example' : 'invite-b@kunde.example';
-    const s = sessionOf(firstEmail);
+    const s = (await sessionOf(firstEmail));
     expect((await sendEvent(t, 'checkout.session.completed', { ...s, status: 'complete', payment_status: 'paid', customer_details: { email: firstEmail } })).status).toBe(200);
-    expect(t.app.db.get<any>('SELECT uses FROM community_invites WHERE id = ?', inv.id)!.uses).toBe(1);
+    expect((await t.app.db.get<any>('SELECT uses FROM community_invites WHERE id = ?', inv.id))!.uses).toBe(1);
     expect((await checkout(second)).status).toBe(400);
     expect((await join('invite-d@kunde.example', { invite: inv.code })).status).toBe(400);
-    expect(t.app.db.get<any>('SELECT uses FROM community_invites WHERE id = ?', inv.id)!.uses).toBe(1);
+    expect((await t.app.db.get<any>('SELECT uses FROM community_invites WHERE id = ?', inv.id))!.uses).toBe(1);
   });
 });
 
 // --- date triggers after a server outage ---------------------------------------------------------------------------------------------
 
 describe('birthday and date workflows catch up on days the server was off (up to 3 days back, once per contact, date and year)', () => {
-  const runs = (wfId: string) => t.app.db.all<any>('SELECT contact_id, event FROM workflow_runs WHERE workflow_id = ? ORDER BY created_at', wfId).map((r) => ({ contact: r.contact_id, late: JSON.parse(r.event).late_days }));
+  const runs = async (wfId: string) => (await t.app.db.all<any>('SELECT contact_id, event FROM workflow_runs WHERE workflow_id = ? ORDER BY created_at', wfId)).map((r) => ({ contact: r.contact_id, late: JSON.parse(r.event).late_days }));
   const flow = async (trigger: { type: string; config: Record<string, unknown> }) => {
     const wf = (await t.api.post('/api/workflows', { name: `Datum ${Math.random()}`, trigger, steps: [{ type: 'set_variable', rows: [{ name: 'x', value: '1' }] }] })).data;
     expect((await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' })).status).toBe(200);
     return wf;
   };
+  beforeAll(() => pinClock('2026-10-31T08:00:00.000Z'));
   afterAll(() => {
     delete t.app.services.wfxNow;
+    unpinClock();
   });
 
   it('Geburtstag (contact.birthday): a missed day is sent late; older days, a new or a paused workflow are not', async () => {
@@ -237,23 +240,23 @@ describe('birthday and date workflows catch up on days the server was off (up to
     const c13 = await contact('geb-13nov@kunde.example', { date_of_birth: '1995-11-13' });
     const wf = await flow({ type: 'contact.birthday', config: { time: '09:00' } });
     await scan('2026-10-31T10:00:00Z');
-    expect(runs(wf.id)).toEqual([]);
+    expect((await runs(wf.id))).toEqual([]);
     // the server is off on 1 and 2 November: the birthday of the 2nd goes out on the 3rd, one day late – and only once
     await scan('2026-11-03T10:00:00Z');
     await scan('2026-11-03T10:05:00Z');
-    expect(runs(wf.id)).toEqual([{ contact: c2.id, late: 1 }]);
+    expect((await runs(wf.id))).toEqual([{ contact: c2.id, late: 1 }]);
     // off for six days: the last three are caught up (8th and 9th), the 5th is too long ago
     await scan('2026-11-10T10:00:00Z');
-    expect(runs(wf.id).map((r) => [r.contact, r.late]).sort()).toEqual([[c2.id, 1], [c8.id, 2], [c9.id, 1]].sort());
-    expect(runs(wf.id).some((r) => r.contact === c5.id)).toBe(false);
+    expect((await runs(wf.id)).map((r) => [r.contact, r.late]).sort()).toEqual([[c2.id, 1], [c8.id, 2], [c9.id, 1]].sort());
+    expect((await runs(wf.id)).some((r) => r.contact === c5.id)).toBe(false);
     // a workflow switched on today does not send what fell due before
     const fresh = await flow({ type: 'contact.birthday', config: { time: '09:00' } });
     await scan('2026-11-10T10:30:00Z');
-    expect(runs(fresh.id)).toEqual([]);
+    expect((await runs(fresh.id))).toEqual([]);
     // a workflow paused over the 13th and switched on again on the 14th does not send it afterwards
-    t.app.db.run('UPDATE workflows SET updated_at = ? WHERE id = ?', '2026-11-14T12:00:00.000Z', wf.id);
+    await t.app.db.run('UPDATE workflows SET updated_at = ? WHERE id = ?', '2026-11-14T12:00:00.000Z', wf.id);
     await scan('2026-11-14T13:00:00Z');
-    expect(runs(wf.id).some((r) => r.contact === c13.id)).toBe(false);
+    expect((await runs(wf.id)).some((r) => r.contact === c13.id)).toBe(false);
   });
 
   it('Datum erreicht (date.reached): the same rule', async () => {
@@ -261,14 +264,14 @@ describe('birthday and date workflows catch up on days the server was off (up to
     const c = await contact('datum-2dez@kunde.example', { date_of_birth: '1988-12-02' });
     const wf = await flow({ type: 'date.reached', config: { field: 'date_of_birth', time: '09:00', yearly: true } });
     await runDateTriggers(t.app, new Date('2026-11-30T10:00:00Z'));
-    expect(runs(wf.id)).toEqual([]);
+    expect((await runs(wf.id))).toEqual([]);
     // off on 1 and 2 December
     expect(await runDateTriggers(t.app, new Date('2026-12-03T10:00:00Z'))).toBe(1);
     expect(await runDateTriggers(t.app, new Date('2026-12-03T10:10:00Z'))).toBe(0);
-    expect(runs(wf.id)).toEqual([{ contact: c.id, late: 1 }]);
+    expect((await runs(wf.id))).toEqual([{ contact: c.id, late: 1 }]);
     // next year it comes on the day again
     await runDateTriggers(t.app, new Date('2027-12-02T08:30:00Z'));
-    expect(runs(wf.id)).toEqual([{ contact: c.id, late: 1 }, { contact: c.id, late: undefined }]);
+    expect((await runs(wf.id))).toEqual([{ contact: c.id, late: 1 }, { contact: c.id, late: undefined }]);
   });
 });
 
@@ -288,23 +291,26 @@ describe('a mail provider notification whose processing failed is processed when
       const url = new URL((await t.api.get('/api/settings/channels/mail')).data.providers.ses.webhook_url).pathname;
       const c = await contact('ses-race@kunde.example');
       const m = (await t.api.post('/api/messages', { contact_id: c.id, channel: 'email', subject: 'Hallo', body: 'Hallo' })).data;
-      t.app.db.run('UPDATE messages SET provider_id = ? WHERE id = ?', 'ses-race-1', m.id);
+      await t.app.db.run('UPDATE messages SET provider_id = ? WHERE id = ?', 'ses-race-1', m.id);
       const note: Record<string, any> = { Type: 'Notification', MessageId: 'sns-race-1', TopicArn: topic, Timestamp: new Date().toISOString(), SignatureVersion: '2', SigningCertURL: CERT, Message: JSON.stringify({ eventType: 'Delivery', mail: { messageId: 'ses-race-1' } }) };
       note.Signature = createSign('RSA-SHA256').update(snsStringToSign(note)).sign(privateKey, 'base64');
       const post = () => t.api.raw(url, { method: 'POST', headers: { 'content-type': 'text/plain; charset=UTF-8' }, body: JSON.stringify(note) });
       // the database is busy for a moment: processing fails, SNS will deliver the same notification again
-      t.app.db.run(`CREATE TEMP TRIGGER ses_race_busy BEFORE UPDATE OF status ON messages WHEN NEW.provider_id = 'ses-race-1' BEGIN SELECT RAISE(ABORT, 'database is locked'); END`);
+      await t.app.db.exec(`CREATE OR REPLACE FUNCTION ses_race_busy_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.provider_id = 'ses-race-1' THEN RAISE EXCEPTION 'database is locked'; END IF; RETURN NEW; END $$`);
+      await t.app.db.exec('DROP TRIGGER IF EXISTS ses_race_busy ON messages');
+      await t.app.db.exec(`CREATE TRIGGER ses_race_busy BEFORE UPDATE OF status ON messages FOR EACH ROW WHEN (NEW.provider_id = 'ses-race-1') EXECUTE FUNCTION ses_race_busy_fn()`);
       try {
         expect((await post()).status).toBeGreaterThanOrEqual(400);
       } finally {
-        t.app.db.run('DROP TRIGGER IF EXISTS ses_race_busy');
+        await t.app.db.exec('DROP TRIGGER IF EXISTS ses_race_busy ON messages');
+        await t.app.db.exec('DROP FUNCTION IF EXISTS ses_race_busy_fn()');
       }
-      expect(t.app.db.get<any>('SELECT status FROM messages WHERE id = ?', m.id)!.status).toBe('sent');
+      expect((await t.app.db.get<any>('SELECT status FROM messages WHERE id = ?', m.id))!.status).toBe('sent');
       // the retry
       const retry = await post();
       expect(retry.status).toBe(200);
       expect(await retry.json()).not.toMatchObject({ duplicate: true });
-      expect(t.app.db.get<any>('SELECT status FROM messages WHERE id = ?', m.id)!.status).toBe('delivered');
+      expect((await t.app.db.get<any>('SELECT status FROM messages WHERE id = ?', m.id))!.status).toBe('delivered');
       // a third delivery of the same notification is a real duplicate
       expect(await (await post()).json()).toMatchObject({ duplicate: true });
     } finally {
@@ -324,7 +330,7 @@ describe('a planned mail left "sending" by a crash does not stay there forever',
     mb = (await connect(m.t, m.fake, { provider: 'google', scope: 'location', access: 'full', name: 'Info' })).id;
     await settle(m.t, mb);
   });
-  afterAll(async () => m?.t.close());
+  afterAll(async () => (await m?.t.close()));
 
   const plan = async (subject: string) => {
     const r = await m.t.api.post('/api/mail/send', { mailbox_id: mb, to: 'geplant@kunde.example', subject, body: 'Hallo', send_at: new Date(Date.now() + 3600_000).toISOString() });
@@ -332,7 +338,7 @@ describe('a planned mail left "sending" by a crash does not stay there forever',
     return r.data.scheduled_id as string;
   };
   const sent = (subject: string) => m.fake.g.sentRaw.filter((x) => x.parsed.subject === subject).length;
-  const row = (id: string) => m.t.app.db.get<any>('SELECT status, error FROM mailbox_scheduled WHERE id = ?', id)!;
+  const row = async (id: string) => (await m.t.app.db.get<any>('SELECT status, error FROM mailbox_scheduled WHERE id = ?', id))!;
 
   it('after half an hour it is marked failed with a note to look in "Gesendet" – never sent again; a fresh claim is left alone', async () => {
     const stuck = await plan('Hängt fest');
@@ -340,15 +346,15 @@ describe('a planned mail left "sending" by a crash does not stay there forever',
     const busy = await plan('Gerade unterwegs');
     // the process died while Gmail had the mail (claimed 40 minutes ago); a row from before claims had a time (only send_at);
     // and one that a send is working on right now
-    m.t.app.db.run(`UPDATE mailbox_scheduled SET status = 'sending', send_at = ?, sent_at = ? WHERE id = ?`, new Date(Date.now() - 3600_000).toISOString(), new Date(Date.now() - 40 * 60_000).toISOString(), stuck);
-    m.t.app.db.run(`UPDATE mailbox_scheduled SET status = 'sending', send_at = ?, sent_at = NULL WHERE id = ?`, new Date(Date.now() - 2 * 3600_000).toISOString(), old);
-    m.t.app.db.run(`UPDATE mailbox_scheduled SET status = 'sending', send_at = ?, sent_at = ? WHERE id = ?`, new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() - 30_000).toISOString(), busy);
+    await m.t.app.db.run(`UPDATE mailbox_scheduled SET status = 'sending', send_at = ?, sent_at = ? WHERE id = ?`, new Date(Date.now() - 3600_000).toISOString(), new Date(Date.now() - 40 * 60_000).toISOString(), stuck);
+    await m.t.app.db.run(`UPDATE mailbox_scheduled SET status = 'sending', send_at = ?, sent_at = NULL WHERE id = ?`, new Date(Date.now() - 2 * 3600_000).toISOString(), old);
+    await m.t.app.db.run(`UPDATE mailbox_scheduled SET status = 'sending', send_at = ?, sent_at = ? WHERE id = ?`, new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() - 30_000).toISOString(), busy);
     await m.t.app.tick();
     for (const id of [stuck, old]) {
-      expect(row(id).status).toBe('failed');
-      expect(row(id).error).toMatch(/Gesendet/);
+      expect((await row(id)).status).toBe('failed');
+      expect((await row(id)).error).toMatch(/Gesendet/);
     }
-    expect(row(busy).status).toBe('sending');
+    expect((await row(busy)).status).toBe('sending');
     expect(sent('Hängt fest') + sent('Hängt seit dem Update') + sent('Gerade unterwegs')).toBe(0);
     // shown in the list with its note, and it can be dismissed
     const list = (await m.t.api.get('/api/mail/scheduled')).data;
@@ -371,9 +377,9 @@ describe('an NPS survey reaches every recipient once', () => {
     } finally {
       delayMs = 0;
     }
-    for (const e of emails) expect(sentTo(e, /weiterempfehlen/)).toBe(1);
-    expect(t.app.db.all<any>('SELECT status FROM nps_sends WHERE campaign_id = ?', c.id).map((r) => r.status)).toEqual(['sent', 'sent', 'sent']);
-    expect(t.app.db.get<any>('SELECT status FROM nps_campaigns WHERE id = ?', c.id)!.status).toBe('sent');
+    for (const e of emails) expect(sentTo(e, /recommend/i)).toBe(1);
+    expect((await t.app.db.all<any>('SELECT status FROM nps_sends WHERE campaign_id = ?', c.id)).map((r) => r.status)).toEqual(['sent', 'sent', 'sent']);
+    expect((await t.app.db.get<any>('SELECT status FROM nps_campaigns WHERE id = ?', c.id))!.status).toBe('sent');
   });
 
   it('a survey that was on its way when the server stopped is not sent again', async () => {
@@ -382,12 +388,12 @@ describe('an NPS survey reaches every recipient once', () => {
     const c = (await t.api.post('/api/surveys/nps', { name: 'NPS Neustart', tags: ['nps-neustart'] })).data;
     await t.api.post(`/api/surveys/nps/${c.id}/send`);
     // the run claimed the recipient and the process died before the answer of the mail server was written down
-    t.app.db.run(`UPDATE nps_sends SET status = 'sending', sent_at = ? WHERE campaign_id = ?`, new Date(Date.now() - 2 * 3600_000).toISOString(), c.id);
+    await t.app.db.run(`UPDATE nps_sends SET status = 'sending', sent_at = ? WHERE campaign_id = ?`, new Date(Date.now() - 2 * 3600_000).toISOString(), c.id);
     await t.app.services.npsTick();
     expect(sentTo(e)).toBe(0);
-    const row = t.app.db.get<any>('SELECT status, error FROM nps_sends WHERE campaign_id = ?', c.id)!;
+    const row = (await t.app.db.get<any>('SELECT status, error FROM nps_sends WHERE campaign_id = ?', c.id))!;
     expect(row.status).toBe('failed');
-    expect(row.error).toMatch(/unterbrochen/);
-    expect(t.app.db.get<any>('SELECT status FROM nps_campaigns WHERE id = ?', c.id)!.status).toBe('sent');
+    expect(row.error).toMatch(/interrupted/i);
+    expect((await t.app.db.get<any>('SELECT status FROM nps_campaigns WHERE id = ?', c.id))!.status).toBe('sent');
   });
 });

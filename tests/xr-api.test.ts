@@ -127,7 +127,7 @@ describe('xr layouts over the real app', () => {
     personal = (await t.api.post('/api/boards', { name: 'Nur Chef', scope: 'personal' })).data;
     canvasId = (await t.api.post('/api/canvas', { name: 'Whiteboard' })).data.id;
   }, 60_000);
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
 
   it('stores a board layout per person: the viewer of a view-only board arranges their own view, nobody sees it', async () => {
     const layout = { panels: { [wid[0]]: pose(-1), [wid[1]]: pose(1), nope: pose(5) }, radius: 2.6, hud: { x: 0, y: -0.7, z: -1.2, yaw: 0, scale: 1 } };
@@ -229,12 +229,12 @@ describe('xr layouts over the real app', () => {
   });
 
   it('removes a person\'s layouts with the account and keeps the table small', async () => {
-    const before = t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM xr_layouts')!.n;
+    const before = (await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM xr_layouts'))!.n;
     expect(before).toBeGreaterThan(0);
-    const mia = t.app.db.get<{ id: string }>(`SELECT id FROM users WHERE email = 'mia@example.com'`)!.id;
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM xr_layouts WHERE user_id = ?', mia)!.n).toBeGreaterThan(0);
+    const mia = (await t.app.db.get<{ id: string }>(`SELECT id FROM users WHERE email = 'mia@example.com'`))!.id;
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM xr_layouts WHERE user_id = ?', mia))!.n).toBeGreaterThan(0);
     const del = await t.api.del(`/api/users/${mia}`);
     expect(del.status).toBe(200);
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM xr_layouts WHERE user_id = ?', mia)!.n).toBe(0);
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM xr_layouts WHERE user_id = ?', mia))!.n).toBe(0);
   });
 });

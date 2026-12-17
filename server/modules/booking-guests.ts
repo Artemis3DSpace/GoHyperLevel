@@ -57,31 +57,31 @@ export async function inviteDueGuests(app: App, at = Date.now()): Promise<number
   const cutoff = new Date(at - GUEST_INVITE_DELAY_MS).toISOString();
   const nowIso = new Date(at).toISOString();
   let sent = 0;
-  for (const { location_id } of db.all<{ location_id: string }>(`SELECT DISTINCT location_id FROM appointment_guests WHERE state = '' AND created_at <= ? LIMIT 200`, cutoff)) {
-    let left = GUEST_INVITES_PER_HOUR - (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM appointment_guests WHERE location_id = ? AND invited_at > ?', location_id, new Date(at - 3600_000).toISOString())?.n ?? 0);
-    const loc = app.location(location_id);
+  for (const { location_id } of (await db.all<{ location_id: string }>(`SELECT DISTINCT location_id FROM appointment_guests WHERE state = '' AND created_at <= ? LIMIT 200`, cutoff))) {
+    let left = GUEST_INVITES_PER_HOUR - ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM appointment_guests WHERE location_id = ? AND invited_at > ?', location_id, new Date(at - 3600_000).toISOString()))?.n ?? 0);
+    const loc = (await app.location(location_id));
     if (!loc) continue;
-    const rows = db.all<Due>(
+    const rows = (await db.all<Due>(
       `SELECT g.id AS gid, g.location_id, g.email, a.id, a.status, a.start_at, a.end_at, a.meeting_url, c.name AS calendar_name, c.timezone, c.settings AS cal_settings
        FROM appointment_guests g JOIN appointments a ON a.id = g.appointment_id JOIN calendars c ON c.id = a.calendar_id
        WHERE g.location_id = ? AND g.state = '' AND g.created_at <= ? ORDER BY g.created_at LIMIT 100`,
       location_id,
       cutoff,
-    );
+    ));
     for (const r of rows) {
       // Cancelled (also a rolled-back multi booking) or already over: no invitation.
       if (r.status !== 'confirmed' || r.end_at <= nowIso) {
-        db.run(`UPDATE appointment_guests SET state = 'skipped' WHERE id = ?`, r.gid);
+        await db.run(`UPDATE appointment_guests SET state = 'skipped' WHERE id = ?`, r.gid);
         continue;
       }
       if (left <= 0) continue;
       left--;
       try {
         await deliverEmail(loc, invitation(loc, r));
-        db.run(`UPDATE appointment_guests SET state = 'sent', invited_at = ? WHERE id = ?`, now(), r.gid);
+        await db.run(`UPDATE appointment_guests SET state = 'sent', invited_at = ? WHERE id = ?`, now(), r.gid);
         sent++;
       } catch (err) {
-        db.run(`UPDATE appointment_guests SET state = 'failed' WHERE id = ?`, r.gid);
+        await db.run(`UPDATE appointment_guests SET state = 'failed' WHERE id = ?`, r.gid);
         console.error('[booking-guests]', (err as Error).message);
       }
     }
@@ -138,7 +138,7 @@ export const bookingGuestsModule: Module = {
       };
     });
 
-    app.events.on('appointment.booked', (e) => {
+    app.events.on('appointment.booked', async (e) => {
       const list = String(e.data.meta?.guests ?? '')
         .split(',')
         .map((x) => normalizeEmail(x))
@@ -146,40 +146,40 @@ export const bookingGuestsModule: Module = {
         .slice(0, 10);
       const appt = e.data.appointment;
       if (!list.length || !appt?.id) return;
-      if (!db.get('SELECT 1 FROM appointments WHERE id = ? AND location_id = ?', appt.id, e.locationId)) return;
-      for (const email of list) db.run('INSERT OR IGNORE INTO appointment_guests (id, location_id, appointment_id, email, created_at) VALUES (?, ?, ?, ?, ?)', id(), e.locationId, appt.id, email, now());
+      if (!(await db.get('SELECT 1 FROM appointments WHERE id = ? AND location_id = ?', appt.id, e.locationId))) return;
+      for (const email of list) await db.run('INSERT OR IGNORE INTO appointment_guests (id, location_id, appointment_id, email, created_at) VALUES (?, ?, ?, ?, ?)', id(), e.locationId, appt.id, email, now());
     });
-    app.onTick(() => inviteDueGuests(app).then(() => undefined));
+    app.onTick(async () => inviteDueGuests(app).then(() => undefined));
 
-    router.get('/api/appointments/:id/guests', 'location', (ctx) => {
-      if (!db.get('SELECT 1 FROM appointments WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)) throw notFound('Termin nicht gefunden');
-      return db.all('SELECT email, invited_at, created_at FROM appointment_guests WHERE appointment_id = ? ORDER BY created_at, email', ctx.params.id);
+    router.get('/api/appointments/:id/guests', 'location', async (ctx) => {
+      if (!(await db.get('SELECT 1 FROM appointments WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId))) throw notFound('Termin nicht gefunden');
+      return (await db.all('SELECT email, invited_at, created_at FROM appointment_guests WHERE appointment_id = ? ORDER BY created_at, email', ctx.params.id));
     });
     // Appointment lists (calendar page, app) get the guests – one query for the whole list.
     const prevRows = app.services.appointmentRows;
-    app.services.appointmentRows = (rows: any[]) => {
-      const out: any[] = prevRows ? prevRows(rows) : rows;
+    app.services.appointmentRows = async (rows: any[]) => {
+      const out: any[] = prevRows ? await prevRows(rows) : rows;
       const ids = out.map((r) => r?.id).filter(Boolean).slice(0, 2000);
       if (!ids.length) return out;
       const byAppt = new Map<string, string[]>();
-      for (const g of db.all<{ appointment_id: string; email: string }>(`SELECT appointment_id, email FROM appointment_guests WHERE appointment_id IN (${ids.map(() => '?').join(',')}) ORDER BY email`, ...ids))
+      for (const g of (await db.all<{ appointment_id: string; email: string }>(`SELECT appointment_id, email FROM appointment_guests WHERE appointment_id IN (${ids.map(() => '?').join(',')}) ORDER BY email`, ...ids)))
         byAppt.set(g.appointment_id, [...(byAppt.get(g.appointment_id) ?? []), g.email]);
       return byAppt.size ? out.map((r) => (byAppt.has(r.id) ? { ...r, guests: byAppt.get(r.id) } : r)) : out;
     };
 
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (_a: App, loc: string, contact: { id: string; email?: string }) => {
+      async (_a: App, loc: string, contact: { id: string; email?: string }) => {
         const email = normalizeEmail(contact.email);
-        if (email) db.run('DELETE FROM appointment_guests WHERE location_id = ? AND email = ?', loc, email);
+        if (email) await db.run('DELETE FROM appointment_guests WHERE location_id = ? AND email = ?', loc, email);
       },
     ];
     app.services.privacyExport = [
       ...(app.services.privacyExport ?? []),
-      (_a: App, loc: string, contact: { id: string; email?: string }) => {
+      async (_a: App, loc: string, contact: { id: string; email?: string }) => {
         const email = normalizeEmail(contact.email);
         if (!email) return {};
-        const rows = db.all('SELECT g.email, g.invited_at, a.start_at, a.title FROM appointment_guests g JOIN appointments a ON a.id = g.appointment_id WHERE g.location_id = ? AND g.email = ?', loc, email);
+        const rows = (await db.all('SELECT g.email, g.invited_at, a.start_at, a.title FROM appointment_guests g JOIN appointments a ON a.id = g.appointment_id WHERE g.location_id = ? AND g.email = ?', loc, email));
         return rows.length ? { 'appointment_guests (E-Mail)': rows } : {};
       },
     ];

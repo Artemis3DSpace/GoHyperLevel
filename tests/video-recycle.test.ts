@@ -140,7 +140,7 @@ afterAll(async () => {
 /** A finished job with three clips (scores 55, 91, 74). */
 async function finishedJob(url = 'https://www.youtube.com/watch?v=abcdef123', title = 'Wände streichen') {
   const job = (await t.api.post('/api/video-studio/jobs', { url, title })).data;
-  const osId = t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job.id)!.os_job_id;
+  const osId = (await t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job.id))!.os_job_id;
   osJobs.set(osId, { status: 'completed', result: { clips: [clipMeta(osId, 1, 55), clipMeta(osId, 2, 91), clipMeta(osId, 3, 74)] } });
   await t.api.post(`/api/video-studio/jobs/${job.id}/refresh`);
   await idle();
@@ -233,8 +233,8 @@ describe('content recycling', () => {
     const r = (await t.api.get(`/api/video-studio/jobs/${job.id}/recycle`)).data;
     expect(typeof r.ai).toBe('string');
     expect(r.youtube).toBe(true);
-    expect(r.kinds.find((k: any) => k.key === 'community')).toMatchObject({ available: false, reason: 'Keine Community-Gruppe' });
-    expect(r.kinds.find((k: any) => k.key === 'lesson')).toMatchObject({ available: false, reason: 'Keine Kurs-Lektionen' });
+    expect(r.kinds.find((k: any) => k.key === 'community')).toMatchObject({ available: false, reason: 'No community group' });
+    expect(r.kinds.find((k: any) => k.key === 'lesson')).toMatchObject({ available: false, reason: 'No course lessons' });
     expect(r.targets.channels.map((c: any) => c.id)).toEqual(['int-li', 'int-x', 'int-ig', 'int-fb', 'int-yt']);
     const start = await t.api.post(`/api/video-studio/jobs/${job.id}/recycle`, {});
     expect(start.status).toBe(409);
@@ -259,11 +259,11 @@ describe('content recycling', () => {
     expect(first).toMatchObject({ locationId: loc, purpose: 'video_recycle', timeoutMs: 180_000 });
     expect(first.system[1].cache).toBe(true);
     expect(first.system[1].text).toContain('[00:31] Heute geht es um Wandfarbe');
-    expect(first.system[1].text).toContain('Clip 2 (Viralität 91/100)');
-    expect(first.system[0].text).toContain('auf Deutsch');
+    expect(first.system[1].text).toContain('Clip 2 (Virality 91/100)');
+    expect(first.system[0].text).toContain('on Deutsch');
     // The transcript is fetched once (EDL of the first clip) and kept.
     expect(osCalls.filter((c) => c.endsWith('/edl'))).toHaveLength(1);
-    expect(t.app.db.get('SELECT text FROM video_transcripts WHERE job_id = ?', job.id)!.text).toMatch(/^\[00:00\] Hallo/);
+    expect((await t.app.db.get('SELECT text FROM video_transcripts WHERE job_id = ?', job.id))!.text).toMatch(/^\[00:00\] Hallo/);
     const insta = list.find((i) => i.kind === 'instagram');
     expect(insta.content).toEqual({ caption: 'Wände streichen in 30 Sekunden', hashtags: ['#malerei', '#diy'] });
     expect(insta.text).toBe('Wände streichen in 30 Sekunden\n\n#malerei #diy');
@@ -277,7 +277,7 @@ describe('content recycling', () => {
 
   it('falls back to the clip transcripts when the source transcript is gone', async () => {
     const j = await finishedJob('https://example.com/talk.mp4', 'Ohne EDL');
-    edlGone.add(t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', j.id)!.os_job_id);
+    edlGone.add((await t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', j.id))!.os_job_id);
     aiCalls.length = 0;
     await t.api.post(`/api/video-studio/jobs/${j.id}/recycle`, { kinds: ['linkedin'] });
     await idle();
@@ -287,7 +287,7 @@ describe('content recycling', () => {
 
   it('edits, then takes over blog, newsletter, social drafts and YouTube description – only on click', async () => {
     expect(postiz.filter((p) => p.path === '/posts')).toHaveLength(0);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM blog_posts')!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM blog_posts'))!.n).toBe(0);
     const site = (await t.api.post('/api/funnels', { name: 'Website', kind: 'website' })).data;
 
     // Blog: edit, then a draft in the chosen website with the YouTube video after the introduction.
@@ -297,8 +297,8 @@ describe('content recycling', () => {
     expect((await t.api.post(`/api/video-studio/recycle/${blog.id}/apply`, {})).data.error).toMatch(/Website/);
     const applied = await t.api.post(`/api/video-studio/recycle/${blog.id}/apply`, { funnel_id: site.id });
     expect(applied.status).toBe(200);
-    expect(applied.data).toMatchObject({ status: 'applied', applied_label: 'Blog-Entwurf', applied_url: `funnels/${site.id}?tab=blog` });
-    const post = t.app.db.get('SELECT * FROM blog_posts WHERE id = ?', applied.data.applied_ref)!;
+    expect(applied.data).toMatchObject({ status: 'applied', applied_label: 'Blog draft', applied_url: `funnels/${site.id}?tab=blog` });
+    const post = (await t.app.db.get('SELECT * FROM blog_posts WHERE id = ?', applied.data.applied_ref))!;
     expect(post).toMatchObject({ status: 'draft', title: 'Wände streichen wie ein Profi', author: 'Chef', cover_image: 'https://i.ytimg.com/vi/abcdef123/hqdefault.jpg' });
     expect(post.content).toBe('Kurze Einleitung.\n\nhttps://www.youtube.com/watch?v=abcdef123\n\n## Vorbereitung\nAbkleben.\n\n## Streichen\nVon oben nach unten.');
     expect(JSON.parse(post.seo)).toMatchObject({ title: 'Wände streichen – Tipps', description: 'So gelingt es.' });
@@ -307,8 +307,8 @@ describe('content recycling', () => {
     // Newsletter: campaign draft with video, takeaways, the clips as permanent HyperLevel links and a footer.
     const nl = await item(job.id, 'newsletter');
     const camp = (await t.api.post(`/api/video-studio/recycle/${nl.id}/apply`, {})).data;
-    expect(camp).toMatchObject({ status: 'applied', applied_label: 'Kampagnen-Entwurf' });
-    const c = t.app.db.get('SELECT * FROM campaigns WHERE id = ?', camp.applied_ref)!;
+    expect(camp).toMatchObject({ status: 'applied', applied_label: 'Campaign design' });
+    const c = (await t.app.db.get('SELECT * FROM campaigns WHERE id = ?', camp.applied_ref))!;
     expect(c).toMatchObject({ status: 'draft', subject: 'Neues Video: Wände streichen', channel: 'email' });
     const design = JSON.parse(c.design);
     const blocks = design.sections.flatMap((s: any) => s.columns.flatMap((col: any) => col.blocks));
@@ -331,12 +331,12 @@ describe('content recycling', () => {
     // X thread: a Postiz draft with the follow-ups as replies; a channel of the wrong platform is refused.
     const x = await item(job.id, 'x_thread');
     expect((await t.api.post(`/api/video-studio/recycle/${x.id}/apply`, { integration_ids: ['int-li'] })).data.error).toMatch(/passenden Kanal/);
-    expect((await t.api.post(`/api/video-studio/recycle/${x.id}/apply`, { integration_ids: ['int-x'] })).data).toMatchObject({ status: 'applied', applied_label: 'Entwurf im Social Planner' });
+    expect((await t.api.post(`/api/video-studio/recycle/${x.id}/apply`, { integration_ids: ['int-x'] })).data).toMatchObject({ status: 'applied', applied_label: 'Design in Social Planner' });
     const thread = postiz.filter((p) => p.path === '/posts' && p.body).pop()!.body;
     expect(thread.type).toBe('draft');
     expect(thread.posts[0].integration).toEqual({ id: 'int-x' });
     expect(thread.posts[0].value.map((v: any) => v.content)).toEqual(['Hook: so streichst du Wände wie ein Profi', 'Tipp 1: abkleben', 'Tipp 2: grundieren', 'Ganzes Video im Profil']);
-    expect(t.app.db.get(`SELECT * FROM social_posts WHERE source = 'Video-Recycling'`)).toMatchObject({ type: 'draft' });
+    expect((await t.app.db.get(`SELECT * FROM social_posts WHERE source = 'Video-Recycling'`))).toMatchObject({ type: 'draft' });
 
     // LinkedIn text post.
     const li = await item(job.id, 'linkedin');
@@ -368,9 +368,9 @@ describe('content recycling', () => {
     const sn = await item(job.id, 'shownotes');
     expect((await t.api.post(`/api/video-studio/recycle/${sn.id}/apply`, {})).data.error).toMatch(/https/);
     await withBase('https://gh.example.com', async () => {
-      expect((await t.api.post(`/api/video-studio/recycle/${sn.id}/apply`, {})).data.applied_label).toBe('Als Dokument im Projekt');
+      expect((await t.api.post(`/api/video-studio/recycle/${sn.id}/apply`, {})).data.applied_label).toBe('As a document within the project');
     });
-    expect(t.app.db.get(`SELECT * FROM docs WHERE title = 'Shownotes: Folge 12'`)).toMatchObject({ location_id: loc, source: 'Video-Recycling' });
+    expect((await t.app.db.get(`SELECT * FROM docs WHERE title = 'Shownotes: Folge 12'`))).toMatchObject({ location_id: loc, source: 'Video-Recycling' });
 
     // Facebook stays a suggestion until someone clicks.
     expect((await item(job.id, 'facebook')).status).toBe('ready');
@@ -391,17 +391,17 @@ describe('content recycling', () => {
     const com = await item(job.id, 'community');
     expect((await t.api.post(`/api/video-studio/recycle/${com.id}/apply`, {})).data.error).toMatch(/Gruppe/);
     const posted = (await t.api.post(`/api/video-studio/recycle/${com.id}/apply`, { group_id: group.id })).data;
-    expect(posted.applied_label).toBe('In der Community veröffentlicht');
-    expect(t.app.db.get('SELECT * FROM community_posts WHERE id = ?', posted.applied_ref)).toMatchObject({ title: 'Was ist euer bester Maler-Tipp?' });
+    expect(posted.applied_label).toBe('Published in the Community');
+    expect((await t.app.db.get('SELECT * FROM community_posts WHERE id = ?', posted.applied_ref))).toMatchObject({ title: 'Was ist euer bester Maler-Tipp?' });
 
     const les = await item(job.id, 'lesson');
     const att = (await t.api.post(`/api/video-studio/recycle/${les.id}/apply`, { course_id: course.id, lesson_id: lesson.id })).data;
-    expect(att.applied_label).toBe('Clip als Lektionsvideo');
-    const after = t.app.db.get('SELECT * FROM course_lessons WHERE id = ?', lesson.id)!;
+    expect(att.applied_label).toBe('Clip as a lesson video');
+    const after = (await t.app.db.get('SELECT * FROM course_lessons WHERE id = ?', lesson.id))!;
     expect(after.video_url).toMatch(/\/hooks\/openshorts\/clip\/.+\.mp4$/);
     expect(after.body).toBe('**Vorschau** – In dieser Lektion lernst du streichen.\n\n---\n\nWas du brauchst.');
     // Applying twice does not add the clip again.
-    expect((await t.api.post(`/api/video-studio/recycle/${les.id}/apply`, { course_id: course.id, lesson_id: lesson.id })).data.applied_label).toBe('Schon in der Lektion');
+    expect((await t.api.post(`/api/video-studio/recycle/${les.id}/apply`, { course_id: course.id, lesson_id: lesson.id })).data.applied_label).toBe('Already in the lesson');
   });
 
   it('stores clip thumbnails captured in the browser and serves them signed', async () => {
@@ -455,14 +455,14 @@ describe('workflows, MCP and reports', () => {
     const job = await finishedJob('https://youtu.be/wf0000001', 'Workflow-Video');
     aiCalls.length = 0;
     const msg = await t.app.services.workflowActions.video_recycle({ location_id: loc, contact_id: null }, { kinds: ['linkedin', 'facebook'] }, { event: { jobId: job.id } });
-    expect(msg).toMatch(/Recycling gestartet \(2 Inhalte/);
+    expect(msg).toMatch(/Recycling started \(2 content/);
     await idle();
     expect((await items(job.id)).map((i) => [i.kind, i.status, i.origin])).toEqual(expect.arrayContaining([['linkedin', 'ready', 'Workflow'], ['facebook', 'ready', 'Workflow']]));
 
     // With a link: shorts first, the recycling starts by itself once they are done.
     const msg2 = await t.app.services.workflowActions.video_recycle({ location_id: loc, contact_id: null }, { job_id: '', url: '{{contact.custom.video}}', kinds: ['x_thread'] }, { contact: { custom: { video: 'https://youtu.be/wf0000002' } } });
-    expect(msg2).toMatch(/Recycling folgt/);
-    const j2 = t.app.db.get(`SELECT * FROM video_jobs WHERE source_url = 'https://youtu.be/wf0000002'`)!;
+    expect(msg2).toMatch(/recycling to follow/);
+    const j2 = (await t.app.db.get(`SELECT * FROM video_jobs WHERE source_url = 'https://youtu.be/wf0000002'`))!;
     expect(j2.origin).toBe('Workflow');
     osJobs.set(j2.os_job_id, { status: 'completed', result: { clips: [clipMeta(j2.os_job_id, 1, 80)] } });
     await t.api.post(`/api/video-studio/jobs/${j2.id}/refresh`);
@@ -489,7 +489,7 @@ describe('workflows, MCP and reports', () => {
     await idle();
     const list = await call({ location_id: loc, job_id: job.id, list: true });
     expect(list).toEqual([expect.objectContaining({ kind: 'facebook', status: 'ready', text: 'Facebook: Frische Farbe für dein Zuhause!' })]);
-    expect(t.app.db.get('SELECT origin FROM video_recycle WHERE job_id = ?', job.id)!.origin).toBe('MCP');
+    expect((await t.app.db.get('SELECT origin FROM video_recycle WHERE job_id = ?', job.id))!.origin).toBe('MCP');
     const fromUrl = await call({ location_id: loc, url: 'https://youtu.be/mcp000002', kinds: ['blog'] });
     expect(fromUrl).toMatchObject({ status: 'queued', kinds: ['blog'] });
     expect((await call({ location_id: loc })).error).toMatch(/job_id oder url/);
@@ -541,21 +541,21 @@ describe('autopilot', () => {
     expect(saved.status).toBe(200);
     expect(saved.data.settings.feeds[0]).toMatchObject({ type: 'youtube', url: feedUrl, label: 'Malerei-Kanal' });
     // First look only remembers what is already there.
-    const jobsBefore = t.app.db.get('SELECT COUNT(*) n FROM video_jobs')!.n;
+    const jobsBefore = (await t.app.db.get('SELECT COUNT(*) n FROM video_jobs'))!.n;
     let st = (await t.api.post('/api/video-studio/autopilot/check')).data.state;
-    expect(st.log[0].text).toMatch(/2 vorhandene Videos gemerkt/);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM video_jobs')!.n).toBe(jobsBefore);
+    expect(st.log[0].text).toMatch(/2 existing videos noted/);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM video_jobs'))!.n).toBe(jobsBefore);
 
     // A new upload → a shorts job with the autopilot's options.
     feeds.set(feedUrl, ytFeed(['ap00000003', 'ap00000001', 'ap00000002']));
     st = (await t.api.post('/api/video-studio/autopilot/check')).data.state;
     expect(st.log[0].text).toMatch(/neues Video „Video ap00000003 &“/);
-    const job = t.app.db.get(`SELECT * FROM video_jobs WHERE source_url = 'https://www.youtube.com/watch?v=ap00000003'`)!;
+    const job = (await t.app.db.get(`SELECT * FROM video_jobs WHERE source_url = 'https://www.youtube.com/watch?v=ap00000003'`))!;
     expect(job).toMatchObject({ origin: 'Autopilot', status: 'queued' });
     expect(JSON.parse(job.options).clips).toBe(4);
     // Seen once, never twice.
     await t.api.post('/api/video-studio/autopilot/check');
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM video_jobs WHERE source_url LIKE '%ap00000003'`)!.n).toBe(1);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM video_jobs WHERE source_url LIKE '%ap00000003'`))!.n).toBe(1);
 
     // Job done → top 2 clips as Postiz drafts on the slots, recycling as drafts, the team hears about it.
     const postsBefore = postiz.filter((p) => p.path === '/posts' && p.body).length;
@@ -571,7 +571,7 @@ describe('autopilot', () => {
     const clipPosts = created.filter((b) => b.posts.some((p: any) => p.integration.id === 'int-yt'));
     expect(clipPosts).toHaveLength(2);
     const dates = created.map((b) => new Date(b.date));
-    const tz = t.app.location(loc)!.timezone || 'Europe/Berlin';
+    const tz = (await t.app.location(loc))!.timezone || 'Europe/Berlin';
     const local = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
     for (const d of dates) expect(local(d)).toMatch(/^(Mon|Wed|Fri) (09:00|17:30)$/);
     expect(new Set(dates.map((d) => d.getTime())).size).toBe(4);
@@ -582,12 +582,12 @@ describe('autopilot', () => {
       ['youtube', 'ready', 'Autopilot'],
     ]);
     expect(aiCalls).toHaveLength(3);
-    expect(pushes.pop()).toMatchObject({ locationId: loc, title: 'Autopilot: neue Shorts zur Freigabe', url: `/app/video-studio/${job.id}` });
+    expect(pushes.pop()).toMatchObject({ locationId: loc, title: 'Autopilot: new Shorts awaiting approval', url: `/app/video-studio/${job.id}` });
     const ap = (await t.api.get('/api/video-studio/autopilot')).data;
-    expect(ap.state.log[0].text).toMatch(/2 Clips als Entwurf im Social Planner, 3 Recycling-Inhalte \(2 als Entwurf übernommen\)/);
+    expect(ap.state.log[0].text).toMatch(/2 Clips as a draft in Social Planner, 3 Recycled content \(2 taken over as a draft\)/);
     // Drafts claim their slots: the next video continues after the last one.
     expect(ap.state.last_slot).toBe(new Date(Math.max(...dates.map((d) => d.getTime()))).toISOString());
-    expect(t.app.db.get('SELECT * FROM video_job_plans WHERE job_id = ?', job.id)).toMatchObject({ autopilot: 1, done: 1 });
+    expect((await t.app.db.get('SELECT * FROM video_job_plans WHERE job_id = ?', job.id))).toMatchObject({ autopilot: 1, done: 1 });
   });
 
   it('plans for real with „automatisch einplanen“ and skips audio-only podcast episodes', async () => {
@@ -599,8 +599,8 @@ describe('autopilot', () => {
     await t.api.post('/api/video-studio/autopilot/check');
     feeds.set(pod, `<rss><channel>${item('e3', 'video/mp4', 'https://cdn.test/e3.mp4')}${item('e2', 'audio/mpeg', 'https://cdn.test/e2.mp3')}${item('e1', 'audio/mpeg', 'https://cdn.test/e1.mp3')}</channel></rss>`);
     const st = (await t.api.post('/api/video-studio/autopilot/check')).data.state;
-    expect(st.log.map((l: any) => l.text)).toEqual(expect.arrayContaining([expect.stringMatching(/„e2“ übersprungen – nur Audio/), expect.stringMatching(/neues Video „e3“/)]));
-    const job = t.app.db.get(`SELECT * FROM video_jobs WHERE source_url = 'https://cdn.test/e3.mp4'`)!;
+    expect(st.log.map((l: any) => l.text)).toEqual(expect.arrayContaining([expect.stringMatching(/‘e2’ skipped – Audio only/), expect.stringMatching(/neues Video „e3“/)]));
+    const job = (await t.app.db.get(`SELECT * FROM video_jobs WHERE source_url = 'https://cdn.test/e3.mp4'`))!;
     const before = postiz.filter((p) => p.path === '/posts' && p.body).length;
     await withBase('https://gh.example.com', async () => {
       osJobs.set(job.os_job_id, { status: 'completed', result: { clips: [clipMeta(job.os_job_id, 1, 60)] } });
@@ -618,12 +618,12 @@ describe('autopilot', () => {
     const cur = (await t.api.get('/api/video-studio/autopilot')).data.settings;
     await t.api.put('/api/video-studio/autopilot', { ...cur, max_per_day: 1 });
     feeds.set(feedUrl, ytFeed(['ap00000004', 'ap00000003', 'ap00000001', 'ap00000002']));
-    t.app.db.run(`UPDATE video_autopilot SET state = json_set(state, '$.last_run', '2000-01-01T00:00:00.000Z')`);
+    await t.app.db.run(`UPDATE video_autopilot SET state = json_set(state, '$.last_run', '2000-01-01T00:00:00.000Z')`);
     await t.app.tick();
     await idle();
     const st = (await t.api.get('/api/video-studio/autopilot')).data.state;
-    expect(st.log[0].text).toMatch(/Tageslimit erreicht/);
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM video_jobs WHERE source_url LIKE '%ap00000004'`)!.n).toBe(0);
+    expect(st.log[0].text).toMatch(/Daily limit reached/);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM video_jobs WHERE source_url LIKE '%ap00000004'`))!.n).toBe(0);
     await t.api.put('/api/video-studio/autopilot', { enabled: false });
   });
 });

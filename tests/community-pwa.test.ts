@@ -1,3 +1,4 @@
+import { asyncMap } from '../server/core/async.js';
 import { createECDH } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestApp } from './helpers.js';
@@ -27,7 +28,7 @@ beforeAll(async () => {
   ben = (await t.api.post('/api/contacts', { email: 'ben@example.de', first_name: 'Ben', tags: ['mitglied'] })).data;
   g = (await t.api.post('/api/community/groups', { name: 'Barista-Club', access: { mode: 'tags', tags: ['mitglied'] } })).data;
   ch = g.channels[0].id;
-  [annaC, benC] = [anna, ben].map((c) => memberCookie(c.id));
+  [annaC, benC] = (await asyncMap([anna, ben], async (c) => (await memberCookie(c.id))));
   await page(gUrl(), annaC);
   await page(gUrl(), benC);
   // The push service is replaced by a spy: what would go to the devices ends up in `sent`.
@@ -45,9 +46,9 @@ afterAll(async () => {
 
 const base = () => `/portal/${loc}`;
 const gUrl = () => `${base()}/community/g/${g.slug}`;
-function memberCookie(contactId: string) {
+async function memberCookie(contactId: string) {
   const raw = token(32);
-  t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(raw), loc, contactId, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
+  await t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(raw), loc, contactId, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
   return `pm_${loc}=${raw}`;
 }
 const get = (path: string, cookie = '') => t.api.raw(path, { redirect: 'manual', headers: cookie ? { cookie } : {} });
@@ -68,7 +69,7 @@ const device = (cookie: string, endpoint: string, headers: Record<string, string
   ecdh.generateKeys();
   return t.api.raw(`${base()}/community/push`, { method: 'POST', headers: { 'content-type': 'application/json', cookie, ...headers }, body: JSON.stringify({ subscription: { endpoint, keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: token(16) } } }) });
 };
-const handleOf = (c: any) => t.app.db.get<{ handle: string }>('SELECT handle FROM community_profiles WHERE contact_id = ?', c.id)!.handle;
+const handleOf = async (c: any) => (await t.app.db.get<{ handle: string }>('SELECT handle FROM community_profiles WHERE contact_id = ?', c.id))!.handle;
 
 describe('app files', () => {
   it('serves a manifest with the client name, colour, icons and start page', async () => {
@@ -159,11 +160,11 @@ describe('devices', () => {
     const ok = await device(annaC, ep);
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({ ok: true, devices: 1 });
-    expect(t.app.db.get<{ contact_id: string }>('SELECT contact_id FROM contact_push_subs WHERE endpoint = ?', ep)!.contact_id).toBe(anna.id);
+    expect((await t.app.db.get<{ contact_id: string }>('SELECT contact_id FROM contact_push_subs WHERE endpoint = ?', ep))!.contact_id).toBe(anna.id);
     // The same device logging in as somebody else moves to that member.
     await device(benC, ep);
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM contact_push_subs WHERE endpoint = ?', ep)!.n).toBe(1);
-    expect(t.app.db.get<{ contact_id: string }>('SELECT contact_id FROM contact_push_subs WHERE endpoint = ?', ep)!.contact_id).toBe(ben.id);
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM contact_push_subs WHERE endpoint = ?', ep))!.n).toBe(1);
+    expect((await t.app.db.get<{ contact_id: string }>('SELECT contact_id FROM contact_push_subs WHERE endpoint = ?', ep))!.contact_id).toBe(ben.id);
     await device(annaC, ep);
     const un = await t.api.raw(`${base()}/community/push/unsubscribe`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: benC, 'x-community-pwa': '1' }, body: JSON.stringify({ endpoint: ep }) });
     expect((await un.json()).removed).toBe(false); // Ben no longer owns it
@@ -188,18 +189,18 @@ describe('push messages', () => {
   const mine = (cid: string) => sent.filter((s) => s.cid === cid);
 
   it('pushes a direct message once per thread and half a minute, to the member who wants it', async () => {
-    const r = await submit(`${base()}/community/messages/${handleOf(anna)}`, `${base()}/community/messages/${handleOf(anna)}`, { body: 'Hast du kurz Zeit für ein Rezept?' }, benC);
+    const r = await submit(`${base()}/community/messages/${(await handleOf(anna))}`, `${base()}/community/messages/${(await handleOf(anna))}`, { body: 'Hast du kurz Zeit für ein Rezept?' }, benC);
     expect(r.status).toBe(303);
     await flush();
     expect(mine(anna.id)).toHaveLength(1);
     expect(mine(anna.id)[0]).toMatchObject({ title: 'Ben', body: 'Hast du kurz Zeit für ein Rezept?' });
-    expect(mine(anna.id)[0].url).toBe(`http://localhost/portal/${loc}/community/messages/${handleOf(ben)}`);
-    await submit(`${base()}/community/messages/${handleOf(anna)}`, `${base()}/community/messages/${handleOf(anna)}`, { body: 'Noch eine Zeile' }, benC);
+    expect(mine(anna.id)[0].url).toBe(`http://localhost/portal/${loc}/community/messages/${(await handleOf(ben))}`);
+    await submit(`${base()}/community/messages/${(await handleOf(anna))}`, `${base()}/community/messages/${(await handleOf(anna))}`, { body: 'Noch eine Zeile' }, benC);
     await flush();
     expect(mine(anna.id)).toHaveLength(1); // throttled
     // A member who switched messages off hears nothing.
     await submit(`${base()}/community/profile`, `${base()}/community/profile`, { display_name: 'Anna', push_dms: '0', push_mentions: '1', push_replies: '1', push_announcements: '1', push_posts: '0' }, annaC);
-    expect(t.app.db.get<{ dms: number }>('SELECT dms FROM community_push_prefs WHERE contact_id = ?', anna.id)!.dms).toBe(0);
+    expect((await t.app.db.get<{ dms: number }>('SELECT dms FROM community_push_prefs WHERE contact_id = ?', anna.id))!.dms).toBe(0);
     await t.api.post(`/api/community/messages/${anna.id}`, { body: 'Team hier' });
     await flush();
     expect(mine(anna.id)).toHaveLength(1);
@@ -207,7 +208,7 @@ describe('push messages', () => {
   });
 
   it('pushes mentions and replies with a link to the post, honouring each choice', async () => {
-    const p = await submit(gUrl(), `${gUrl()}/posts`, { title: 'Welche Bohne?', body: `Was meint ihr, @${handleOf(ben)}?`, channel_id: ch }, annaC);
+    const p = await submit(gUrl(), `${gUrl()}/posts`, { title: 'Welche Bohne?', body: `Was meint ihr, @${(await handleOf(ben))}?`, channel_id: ch }, annaC);
     expect(p.status).toBe(303);
     const pid = p.location.split('/p/')[1];
     await flush();

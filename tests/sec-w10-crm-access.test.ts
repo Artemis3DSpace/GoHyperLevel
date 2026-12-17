@@ -21,9 +21,9 @@ beforeAll(async () => {
   miaId = u.data.id;
   mia = client(t.base, { 'x-pghl': '1', 'x-location-id': loc });
   expect((await mia('POST', '/api/auth/login', { email: 'mia@example.com', password: 'passwort-123' })).status).toBe(200);
-  chefId = t.app.db.get<{ id: string }>('SELECT id FROM users WHERE email = ?', 'chef@example.com')!.id;
+  chefId = (await t.app.db.get<{ id: string }>('SELECT id FROM users WHERE email = ?', 'chef@example.com'))!.id;
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 const settle = () => new Promise((r) => setTimeout(r, 80));
 const access = async (rules: Record<string, unknown> | null) => {
@@ -41,7 +41,7 @@ describe('field history follows the hidden fields and the deal scope', () => {
     await t.api.patch(`/api/contacts/${c}`, { custom: { budget: 'GEHEIM-5000', notiz: 'offen-sichtbar' } });
     const pipe = (await t.api.post('/api/pipelines', { name: 'Historie', stages: [{ name: 'Neu' }, { name: 'Angebot' }] })).data;
     deal = (await t.api.post('/api/opportunities', { pipeline_id: pipe.id, contact_id: c, name: 'Chefsache', value: 1000 })).data.id;
-    t.app.db.run('UPDATE opportunities SET assigned_to = ? WHERE id = ?', chefId, deal);
+    await t.app.db.run('UPDATE opportunities SET assigned_to = ? WHERE id = ?', chefId, deal);
     await t.api.patch(`/api/opportunities/${deal}`, { stage_id: pipe.stages[1].id, name: 'Chefsache GEHEIMNAME' });
     await settle();
   });
@@ -88,7 +88,7 @@ describe('deal forecast and smart-tags board follow record access', () => {
     const c = (await t.api.post('/api/contacts', { email: 'prog@example.com' })).data.id;
     const mk = async (name: string, value: number, owner: string, close: string) => {
       const id = (await t.api.post('/api/opportunities', { pipeline_id: pipe.id, stage_id: pipe.stages[1].id, contact_id: c, name, value, expected_close_date: close })).data.id as string;
-      t.app.db.run('UPDATE opportunities SET assigned_to = ? WHERE id = ?', owner, id);
+      await t.app.db.run('UPDATE opportunities SET assigned_to = ? WHERE id = ?', owner, id);
       return id;
     };
     mine = await mk('Mias Deal', 777, miaId, '2020-01-01');

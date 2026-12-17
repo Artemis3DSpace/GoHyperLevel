@@ -80,40 +80,40 @@ export const pmCostingModule: Module = {
       leitung(ctx, 'Cost rates are shown');
       return listCostRates(app, ctx.locationId);
     });
-    router.put('/api/pm/billing/cost-rates', 'location', (ctx) => {
+    router.put('/api/pm/billing/cost-rates', 'location', async (ctx) => {
       leitung(ctx, 'Changes to rate cards');
       const b = ctx.body ?? {};
-      if (b.default_cost_cents !== undefined) saveCostSettings(app, ctx.locationId, b);
-      if (b.user_id !== undefined) setCostRate(app, ctx.locationId, b);
+      if (b.default_cost_cents !== undefined) await saveCostSettings(app, ctx.locationId, b);
+      if (b.user_id !== undefined) await setCostRate(app, ctx.locationId, b);
       return listCostRates(app, ctx.locationId);
     });
 
     // --- external costs ---------------------------------------------------------------------------------------------------------------
-    router.get('/api/pm/billing/costs', 'location', (ctx) => ({ costs: listCosts(app, ctx.locationId, { project_id: ctx.query.get('project_id') ?? undefined, from: ymd(ctx.query.get('from')), to: ymd(ctx.query.get('to')), limit: Number(ctx.query.get('limit')) || undefined }) }));
-    router.post('/api/pm/billing/costs', 'location', (ctx) => {
+    router.get('/api/pm/billing/costs', 'location', async (ctx) => ({ costs: (await listCosts(app, ctx.locationId, { project_id: ctx.query.get('project_id') ?? undefined, from: ymd(ctx.query.get('from')), to: ymd(ctx.query.get('to')), limit: Number(ctx.query.get('limit')) || undefined })) }));
+    router.post('/api/pm/billing/costs', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       if (b.receipt_id && !hasArea(ctx, 'accounting')) throw new HttpError(403, 'Belege verknüpfen nur Personen mit Zugriff auf die Buchhaltung');
-      const row = addCost(app, ctx.locationId, b, actorOf(ctx));
-      checkBudget(app, ctx.locationId, row.project_id);
+      const row = (await addCost(app, ctx.locationId, b, actorOf(ctx)));
+      await checkBudget(app, ctx.locationId, row.project_id);
       return row;
     });
-    router.patch('/api/pm/billing/costs/:id', 'location', (ctx) => {
-      const row = updateCost(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, viewerOf(ctx));
-      checkBudget(app, ctx.locationId, row.project_id);
+    router.patch('/api/pm/billing/costs/:id', 'location', async (ctx) => {
+      const row = (await updateCost(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, viewerOf(ctx)));
+      await checkBudget(app, ctx.locationId, row.project_id);
       return row;
     });
-    router.delete('/api/pm/billing/costs/:id', 'location', (ctx) => {
-      const r = deleteCost(app, ctx.locationId, ctx.params.id, viewerOf(ctx));
-      checkBudget(app, ctx.locationId, r.project_id);
+    router.delete('/api/pm/billing/costs/:id', 'location', async (ctx) => {
+      const r = (await deleteCost(app, ctx.locationId, ctx.params.id, viewerOf(ctx)));
+      await checkBudget(app, ctx.locationId, r.project_id);
       return { ok: true };
     });
-    router.get('/api/pm/billing/receipts', 'location', (ctx) => {
+    router.get('/api/pm/billing/receipts', 'location', async (ctx) => {
       if (!hasArea(ctx, 'accounting')) throw new HttpError(403, 'Belege sehen nur Personen mit Zugriff auf die Buchhaltung');
-      return { receipts: linkableReceipts(app, ctx.locationId, ctx.query.get('q') ?? '') };
+      return { receipts: (await linkableReceipts(app, ctx.locationId, ctx.query.get('q') ?? '')) };
     });
 
     // --- budgets ------------------------------------------------------------------------------------------------------------------------
-    router.get('/api/pm/billing/budgets', 'location', (ctx) => ({ budgets: listBudgets(app, ctx.locationId) }));
+    router.get('/api/pm/billing/budgets', 'location', async (ctx) => ({ budgets: (await listBudgets(app, ctx.locationId)) }));
     router.get('/api/pm/billing/budgets/:projectId', 'location', (ctx) => budgetStatus(app, ctx.locationId, ctx.params.projectId));
     router.put('/api/pm/billing/budgets/:projectId', 'location', (ctx) => {
       leitung(ctx, 'Budget changes');
@@ -127,20 +127,20 @@ export const pmCostingModule: Module = {
 
     // --- profitability ------------------------------------------------------------------------------------------------------------------
     const filter = (ctx: Ctx) => ({ group: ctx.query.get('group') ?? undefined, from: ymd(ctx.query.get('from')), to: ymd(ctx.query.get('to')), project_id: ctx.query.get('project_id') || undefined });
-    router.get('/api/pm/billing/profitability', 'location', (ctx) => {
+    router.get('/api/pm/billing/profitability', 'location', async (ctx) => {
       leitung(ctx, 'Profitability looks');
-      return profitability(app, ctx.locationId, filter(ctx), retainerFacts(app, ctx.locationId));
+      return profitability(app, ctx.locationId, filter(ctx), (await retainerFacts(app, ctx.locationId)));
     });
-    router.get('/api/pm/billing/profitability/export.csv', 'location', (ctx): RawResult => {
+    router.get('/api/pm/billing/profitability/export.csv', 'location', async (ctx): Promise<RawResult> => {
       leitung(ctx, 'Profitability looks');
-      const report = profitability(app, ctx.locationId, filter(ctx), retainerFacts(app, ctx.locationId));
+      const report = (await profitability(app, ctx.locationId, filter(ctx), (await retainerFacts(app, ctx.locationId))));
       return { __raw: true, status: 200, headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="rentabilitaet-${report.group === 'client' ? 'kunden' : 'projekte'}.csv"` }, body: '﻿' + toCsv(profitCsv(report)) };
     });
 
     // --- thresholds ---------------------------------------------------------------------------------------------------------------------
-    app.events.on('time.logged', (e) => {
+    app.events.on('time.logged', async (e) => {
       const pid = e.data?.entry?.project_id;
-      if (pid) checkBudget(app, e.locationId, pid);
+      if (pid) await checkBudget(app, e.locationId, pid);
     });
     let last = 0;
     // In slices of ~40 ms, so requests are answered in between (docs/performance.md).
@@ -148,8 +148,8 @@ export const pmCostingModule: Module = {
       if (Date.now() - last < 10 * 60_000) return;
       last = Date.now();
       const pause = sliceTimer(40);
-      for (const r of app.db.all<{ location_id: string; project_id: string }>('SELECT location_id, project_id FROM pm_budgets LIMIT 5000')) {
-        checkBudget(app, r.location_id, r.project_id);
+      for (const r of (await app.db.all<{ location_id: string; project_id: string }>('SELECT location_id, project_id FROM pm_budgets LIMIT 5000'))) {
+        await checkBudget(app, r.location_id, r.project_id);
         await pause();
       }
     });

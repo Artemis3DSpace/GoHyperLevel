@@ -35,10 +35,10 @@ afterAll(async () => {
 
 describe('today() of the Back-Office helpers', () => {
   it('is 1 September in Berlin and still 31 August in Los Angeles at 00:30 Berlin time', async () => {
-    await at(SEP_1_0030_BERLIN, () => {
+    await at(SEP_1_0030_BERLIN, async () => {
       expect(new Date().toISOString().slice(0, 10)).toBe('2026-08-31');
-      expect(today(t.app, berlin)).toBe('2026-09-01');
-      expect(today(t.app, la)).toBe('2026-08-31');
+      expect(await today(t.app, berlin)).toBe('2026-09-01');
+      expect(await today(t.app, la)).toBe('2026-08-31');
     });
   });
 });
@@ -66,7 +66,7 @@ describe('HR uses the sub-account day', () => {
       expect((await t.api.get('/api/hr/calendar')).data.from).toBe('2026-09-01');
       const past = await staff.call('POST', '/api/me/hr/absences', { type: 'vacation', start_date: '2026-08-31' });
       expect(past.status).toBe(400);
-      expect(past.data.error).toMatch(/Vergangenheit/);
+      expect(past.data.error).toMatch(/past/);
     });
   });
 
@@ -94,8 +94,8 @@ describe('affiliate payouts use the sub-account day', () => {
     const program = (await t.api.post('/api/affiliates/programs', { name: 'Nachtprogramm', commission_type: 'percent', commission_value: 10, payout_threshold_cents: 1000 })).data;
     const aff = (await t.api.post('/api/affiliates', { program_id: program.id, name: 'Nina Nacht', email: 'nina@partner.example', iban: 'DE89 3704 0044 0532 0130 00' })).data;
     expect((await t.api.post('/api/affiliates/commissions', { affiliate_id: aff.id, amount_cents: 5000, note: 'Bonus' })).status).toBe(200);
-    const l = t.app.location(berlin)!;
-    t.app.db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ ...l.settings, invoices: { ...(l.settings.invoices ?? {}), iban: 'AT611904300234573201', bic: 'BKAUATWW' } }), berlin);
+    const l = (await t.app.location(berlin))!;
+    await t.app.db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ ...l.settings, invoices: { ...(l.settings.invoices ?? {}), iban: 'AT611904300234573201', bic: 'BKAUATWW' } }), berlin);
     await at(SEP_1_0030_BERLIN, async () => {
       const r = (await t.api.post('/api/affiliates/payouts', {})).data;
       expect(r.created[0].reference).toContain(' 2026-09 ');
@@ -112,7 +112,7 @@ describe('Back-Office "as of" defaults use the sub-account day', () => {
     expect((await t.api.post('/api/accounting/setup', { standard: 'skr03' })).status).toBe(200);
     await at(SEP_1_0030_BERLIN, async () => {
       expect((await t.api.get('/api/accounting/reports/open-items?type=receivable')).data.asof).toBe('2026-09-01');
-      expect(await header('/api/inventory/valuation?format=csv', 'content-disposition')).toContain('Lagerbewertung_2026-09-01.csv');
+      expect(await header('/api/inventory/valuation?format=csv', 'content-disposition')).toContain('Inventory_valuation_2026-09-01.csv');
     });
   });
 });

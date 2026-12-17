@@ -1,3 +1,4 @@
+import { asyncFilter } from '../core/async.js';
 import type { App } from '../core/app.js';
 import type { Ctx, User } from '../core/http.js';
 import { sha256 } from '../core/util.js';
@@ -15,12 +16,12 @@ export interface Actor {
   kind: 'user' | 'agent' | 'bot';
 }
 
-export function actorOf(app: App, ctx: Ctx): Actor {
+export async function actorOf(app: App, ctx: Ctx): Promise<Actor> {
   const via = String(ctx.via ?? '');
   if (ctx.viaApiKey || !ctx.user) {
     if (ctx.user) return { id: null, name: ctx.user.name.slice(0, 200), kind: 'bot' };
     const bearer = String(ctx.req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
-    const key = bearer ? app.db.get<{ name: string }>('SELECT name FROM api_keys WHERE key_hash = ?', sha256(bearer)) : undefined;
+    const key = bearer ? (await app.db.get<{ name: string }>('SELECT name FROM api_keys WHERE key_hash = ?', sha256(bearer))) : undefined;
     return { id: null, name: key ? `API: ${key.name}`.slice(0, 200) : 'AI App', kind: 'bot' };
   }
   if (via === 'agent') return { id: ctx.user.id, name: ctx.user.name.slice(0, 200), kind: 'agent' };
@@ -38,20 +39,20 @@ export interface TeamUser extends User {
 export const userFromRow = (r: any): TeamUser => ({ id: r.id, email: r.email, name: r.name, role: r.role, locations: JSON.parse(r.locations || '[]'), permissions: r.permissions ? JSON.parse(r.permissions) : null });
 
 /** People who can use `area` in a sub-account: agency admins and members of it with the right. */
-export function teamUsers(app: App, locationId: string | null, area: string): TeamUser[] {
-  return app.db
-    .all('SELECT id, name, email, role, locations, permissions FROM users ORDER BY name')
+export async function teamUsers(app: App, locationId: string | null, area: string): Promise<TeamUser[]> {
+  const rows = (await app.db
+    .all('SELECT id, name, email, role, locations, permissions FROM users ORDER BY name'))
     .map(userFromRow)
     .filter((u) => u.role === 'admin' || (locationId !== null && u.locations.includes(locationId)))
-    .filter((u) => locationId === null || !hiddenUser(app, u, locationId))
     .filter((u) => u.role === 'admin' || !u.permissions || grants(u.permissions, area));
+  return locationId === null ? rows : (await asyncFilter(rows, async (u) => !(await hiddenUser(app, u, locationId))));
 }
 
 /** A copy of the request as another user (to ask "may this person see it?"). */
 export const asUser = (ctx: Ctx, u: User): Ctx => ({ ...ctx, user: u, viaApiKey: false, via: 'session', scope: undefined });
 
-export const userById = (app: App, id: string): TeamUser | undefined => {
-  const r = app.db.get('SELECT id, name, email, role, locations, permissions FROM users WHERE id = ?', id);
+export const userById = async (app: App, id: string): Promise<TeamUser | undefined> => {
+  const r = (await app.db.get('SELECT id, name, email, role, locations, permissions FROM users WHERE id = ?', id));
   return r ? userFromRow(r) : undefined;
 };
 

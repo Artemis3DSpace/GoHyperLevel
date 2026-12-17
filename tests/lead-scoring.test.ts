@@ -3,7 +3,7 @@ import { startTestApp } from './helpers.js';
 import { applyDecay, cleanModel, eventPoints, labelFor, scoreFrom, ScoreError } from '../server/services/lead-scoring.js';
 
 let t: Awaited<ReturnType<typeof startTestApp>>;
-const flush = () => t.app.events.flush();
+const flush = async () => (await t.app.events.flush());
 const db = () => t.app.db;
 
 beforeAll(async () => {
@@ -112,7 +112,7 @@ describe('lead scoring in a sub-account', () => {
     expect((await scoreOf(anna.id)).score).toBe(70);
     // Booking jumps over SQL.
     const cal = (await t.api.post('/api/calendars', { name: 'Beratung' })).data;
-    db().run(`INSERT INTO appointments (id, location_id, calendar_id, contact_id, title, start_at, end_at, status, manage_token, created_at) VALUES ('ap1', ?, ?, ?, 'Termin', ?, ?, 'confirmed', 'tok-ap1', ?)`, t.api.location, cal.id, anna.id, new Date().toISOString(), new Date().toISOString(), new Date().toISOString());
+    await db().run(`INSERT INTO appointments (id, location_id, calendar_id, contact_id, title, start_at, end_at, status, manage_token, created_at) VALUES ('ap1', ?, ?, ?, 'Termin', ?, ?, 'confirmed', 'tok-ap1', ?)`, t.api.location, cal.id, anna.id, new Date().toISOString(), new Date().toISOString(), new Date().toISOString());
     t.app.events.emit(t.api.location, 'appointment.booked', { contactId: anna.id });
     await flush();
     await flush();
@@ -152,9 +152,9 @@ describe('lead scoring in a sub-account', () => {
     expect((await scoreOf(anna.id)).score).toBe(80);
     // Everything happened 40 days ago → one period → half.
     const old = new Date(Date.now() - 40 * 864e5).toISOString();
-    for (const table of ['form_submissions', 'appointments', 'attribution_touches']) db().run(`UPDATE ${table} SET created_at = ? WHERE contact_id = ?`, old, anna.id);
-    db().run('UPDATE contacts SET last_activity_at = ?, created_at = ? WHERE id = ?', old, old, anna.id);
-    expect(t.app.services.leadScoringNightly(true)).toBe(true);
+    for (const table of ['form_submissions', 'appointments', 'attribution_touches']) await db().run(`UPDATE ${table} SET created_at = ? WHERE contact_id = ?`, old, anna.id);
+    await db().run('UPDATE contacts SET last_activity_at = ?, created_at = ? WHERE id = ?', old, old, anna.id);
+    expect(await t.app.services.leadScoringNightly(true)).toBe(true);
     const a = await scoreOf(anna.id);
     expect(a.score).toBe(40);
     expect(a.breakdown.at(-1)).toMatchObject({ rule: 'decay', points: -40 });
@@ -178,7 +178,7 @@ describe('lead scoring in a sub-account', () => {
     const snap = (await t.api.post('/api/snapshots', { location_id: t.api.location, name: 'Scoring' })).data;
     const r = (await t.api.post('/api/agency/clients', { name: 'Scoring-Kunde', snapshot_id: snap.id })).data;
     expect(r.created.lead_score_models).toBe(2);
-    const copied = db().all('SELECT name, is_primary, rules FROM lead_score_models WHERE location_id = ? ORDER BY name', r.location.id);
+    const copied = (await db().all('SELECT name, is_primary, rules FROM lead_score_models WHERE location_id = ? ORDER BY name', r.location.id));
     expect(copied.map((x) => [x.name, x.is_primary])).toEqual([['Newsletter', 0], ['Vertrieb', 1]]);
     expect(JSON.parse(copied[1].rules)).toHaveLength(7);
 

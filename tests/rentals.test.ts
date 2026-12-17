@@ -83,7 +83,7 @@ describe('items', () => {
     expect(bikes.data.url).toMatch(/\/book\/rent\/e-bike$/);
     ids.bikes = bikes.data.id;
     ids.bikesCal = bikes.data.calendar_id;
-    const cal = t.app.db.get<any>('SELECT * FROM calendars WHERE id = ?', ids.bikesCal);
+    const cal = (await t.app.db.get<any>('SELECT * FROM calendars WHERE id = ?', ids.bikesCal));
     expect(JSON.parse(cal.settings).rental).toBe(true);
     // never offered as a time slot: the plain slot API has nothing
     const slots = (await pub(`/api/public/calendars/e-bike/slots?days=3`)).data;
@@ -115,10 +115,10 @@ describe('availability and overlap', () => {
     expect(r.data.booking).toMatchObject({ from: '2027-03-10', until: '2027-03-12', units: 3, qty: 2, total_cents: 0 });
     expect(await free(ids.bikes, '2027-03-09', 5)).toEqual([3, 1, 1, 1, 3]);
     // the appointment spans the days (shown across them in the calendar view), with the confirmation e-mail of the calendar
-    const a = t.app.db.get<any>('SELECT * FROM appointments WHERE id = ?', r.data.booking.appointment_id);
+    const a = (await t.app.db.get<any>('SELECT * FROM appointments WHERE id = ?', r.data.booking.appointment_id));
     expect(a).toMatchObject({ calendar_id: ids.bikesCal, start_at: '2027-03-10T08:00:00.000Z', end_at: '2027-03-12T17:00:00.000Z', status: 'confirmed', source: 'Buchungsseite' });
     expect(a.title).toContain('×2');
-    const mail = t.app.db.get<any>(`SELECT subject, body FROM messages WHERE contact_id = ? AND source = 'Terminbestätigung'`, a.contact_id);
+    const mail = (await t.app.db.get<any>(`SELECT subject, body FROM messages WHERE contact_id = ? AND source = 'Terminbestätigung'`, a.contact_id));
     expect(mail.subject).toBe('Buchung bestätigt: E-Bike');
     expect(mail.body).toContain('10.03.2027 – 12.03.2027 · 3 Tage · 2 Stück');
     // too many for the free rest, a day after the range is fine
@@ -129,7 +129,7 @@ describe('availability and overlap', () => {
   });
 
   it('nights: same-day turnover works, an overlap does not', async () => {
-    const book = (from: string, to: string, n: number) => t.api.post(`/api/rentals/${ids.room}/book`, { from, to, ...person(`n${n}`) });
+    const book = async (from: string, to: string, n: number) => (await t.api.post(`/api/rentals/${ids.room}/book`, { from, to, ...person(`n${n}`) }));
     expect((await book('2027-03-03', '2027-03-05', 1)).data.status).toBe('confirmed');
     expect((await book('2027-03-05', '2027-03-07', 2)).data.status).toBe('confirmed'); // check-in on the check-out day
     expect((await book('2027-03-01', '2027-03-03', 3)).data.status).toBe('confirmed'); // check-out on the check-in day
@@ -139,7 +139,7 @@ describe('availability and overlap', () => {
     expect((await book('2027-03-06', '2027-03-08', 5)).status).toBe(409);
     expect(await free(ids.room, '2027-03-01', 8)).toEqual([0, 0, 0, 0, 0, 0, 1, 1]);
     // the stays as appointments: check-out 10:00 and the next check-in 14:00 on the same day
-    const appts = t.app.db.all<any>(`SELECT start_at, end_at FROM appointments a JOIN rentals r ON r.calendar_id = a.calendar_id WHERE r.id = ? ORDER BY start_at`, ids.room);
+    const appts = (await t.app.db.all<any>(`SELECT start_at, end_at FROM appointments a JOIN rentals r ON r.calendar_id = a.calendar_id WHERE r.id = ? ORDER BY start_at`, ids.room));
     expect(appts[1]).toEqual({ start_at: '2027-03-03T13:00:00.000Z', end_at: '2027-03-05T09:00:00.000Z' });
     expect(appts[2].start_at).toBe('2027-03-05T13:00:00.000Z');
   });
@@ -162,7 +162,7 @@ describe('availability and overlap', () => {
 
   it('a cancelled booking gives its units back (link in the confirmation, until the start)', async () => {
     const r = await t.api.post(`/api/rentals/${ids.room}/book`, { from: '2027-03-20', to: '2027-03-22', ...person('c') });
-    const token = t.app.db.get<any>('SELECT manage_token FROM appointments WHERE id = ?', r.data.booking.appointment_id).manage_token;
+    const token = (await t.app.db.get<any>('SELECT manage_token FROM appointments WHERE id = ?', r.data.booking.appointment_id)).manage_token;
     expect(await (await t.api.raw(`/book/manage/${token}`)).text()).toContain('Buchung absagen');
     expect(await free(ids.room, '2027-03-20', 2)).toEqual([0, 0]);
     expect((await pub(`/api/public/appointments/${token}/cancel`, {})).status).toBe(200);
@@ -173,17 +173,17 @@ describe('availability and overlap', () => {
 
 describe('no overbooking under concurrency', () => {
   it('20 parallel requests for 3 units: exactly 3 get one', async () => {
-    const tries = Array.from({ length: 20 }, (_, i) => t.api.post(`/api/rentals/${ids.bikes}/book`, { from: '2027-04-05', to: '2027-04-07', ...person(`p${i}`) }));
+    const tries = Array.from({ length: 20 }, async (_, i) => (await t.api.post(`/api/rentals/${ids.bikes}/book`, { from: '2027-04-05', to: '2027-04-07', ...person(`p${i}`) })));
     const res = await Promise.all(tries);
     expect(res.filter((r) => r.status === 200 && r.data.status === 'confirmed')).toHaveLength(3);
     expect(res.filter((r) => r.status === 409)).toHaveLength(17);
     expect(await free(ids.bikes, '2027-04-05', 3)).toEqual([0, 0, 0]);
-    const n = t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM rental_bookings WHERE rental_id = ? AND from_date = '2027-04-05' AND status = 'confirmed'`, ids.bikes)!.n;
+    const n = (await t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM rental_bookings WHERE rental_id = ? AND from_date = '2027-04-05' AND status = 'confirmed'`, ids.bikes))!.n;
     expect(n).toBe(3);
   });
 
   it('parallel paid holds for the last unit: one hold, the others are refused', async () => {
-    const tries = Array.from({ length: 6 }, (_, i) => t.api.post(`/api/rentals/${ids.flat}/book`, { from: '2027-05-01', to: '2027-05-04', ...person(`h${i}`) }));
+    const tries = Array.from({ length: 6 }, async (_, i) => (await t.api.post(`/api/rentals/${ids.flat}/book`, { from: '2027-05-01', to: '2027-05-04', ...person(`h${i}`) })));
     const res = await Promise.all(tries);
     expect(res.filter((r) => r.data.status === 'payment_required')).toHaveLength(1);
     expect(res.filter((r) => r.status === 409)).toHaveLength(5);
@@ -200,40 +200,40 @@ describe('price and payment', () => {
     expect(r.data.checkout_url).toMatch(/\/pay\/ps_/);
     // held: nobody else gets it meanwhile
     expect((await pub('/api/public/rentals/ferienwohnung-seeblick/quote?from=2027-06-11&to=2027-06-14')).data.ok).toBe(false);
-    const b = t.app.db.get<any>('SELECT * FROM rental_bookings WHERE id = ?', r.data.booking.id);
-    const s = getSession(t.app, b.pay_session_id)!;
+    const b = (await t.app.db.get<any>('SELECT * FROM rental_bookings WHERE id = ?', r.data.booking.id));
+    const s = (await getSession(t.app, b.pay_session_id))!;
     expect(s).toMatchObject({ purpose: 'rental', amount_cents: 44000 });
     expect((await t.api.raw(`/book/rent/paid/${b.token}`).then((x) => x.text()))).toContain('Zahlung wird geprüft');
-    await settleSession(t.app, s, { status: 'paid', amount_cents: 44000, currency: 'EUR' }, 'fake').pending;
-    const done = t.app.db.get<any>('SELECT * FROM rental_bookings WHERE id = ?', b.id);
+    await (await settleSession(t.app, s, { status: 'paid', amount_cents: 44000, currency: 'EUR' }, 'fake')).pending;
+    const done = (await t.app.db.get<any>('SELECT * FROM rental_bookings WHERE id = ?', b.id));
     expect(done.status).toBe('confirmed');
     expect(done.paid_at).toBeTruthy();
-    const a = t.app.db.get<any>('SELECT * FROM appointments WHERE id = ?', done.appointment_id);
+    const a = (await t.app.db.get<any>('SELECT * FROM appointments WHERE id = ?', done.appointment_id));
     expect(a).toMatchObject({ start_at: '2027-06-10T13:00:00.000Z', end_at: '2027-06-13T09:00:00.000Z' });
-    const inv = t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', done.invoice_id);
+    const inv = (await t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', done.invoice_id));
     expect(inv).toMatchObject({ status: 'paid', total_cents: 44000, contact_id: a.contact_id });
     const items = JSON.parse(inv.items);
     expect(items.find((x: any) => x.name === 'Kaution')).toMatchObject({ price_cents: 20000, tax_rate: 0 });
     expect((await t.api.raw(`/book/rent/paid/${b.token}`).then((x) => x.text()))).toContain('Bezahlt und gebucht');
-    const mail = t.app.db.get<any>(`SELECT body FROM messages WHERE contact_id = ? AND source = 'Terminbestätigung'`, a.contact_id);
+    const mail = (await t.app.db.get<any>(`SELECT body FROM messages WHERE contact_id = ? AND source = 'Terminbestätigung'`, a.contact_id));
     expect(mail.body).toContain('Betrag: 440,00');
     expect(mail.body).toContain('bezahlt');
     // a second settle does nothing
-    await settleSession(t.app, getSession(t.app, s.id)!, { status: 'paid' }, 'fake').pending;
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ?', a.calendar_id)!.n).toBe(1);
+    await (await settleSession(t.app, (await getSession(t.app, s.id))!, { status: 'paid' }, 'fake')).pending;
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ?', a.calendar_id))!.n).toBe(1);
   });
 
   it('an unpaid hold runs out and frees the range; a late payment for a taken range is refunded', async () => {
     const r = await t.api.post(`/api/rentals/${ids.flat}/book`, { from: '2027-07-01', to: '2027-07-03', ...person('late') });
     expect(r.data.status).toBe('payment_required');
-    t.app.db.run('UPDATE rental_bookings SET expires_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), r.data.booking.id);
+    await t.app.db.run('UPDATE rental_bookings SET expires_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), r.data.booking.id);
     expect((await t.api.get(`/api/rentals/${ids.flat}/quote?from=2027-07-01&to=2027-07-03`)).data.ok).toBe(true);
     // somebody else books it without online payment (the team waived it)
     expect((await t.api.post(`/api/rentals/${ids.flat}/book`, { from: '2027-07-01', to: '2027-07-03', payment: 'waive', ...person('waive') })).data.status).toBe('confirmed');
-    const b = t.app.db.get<any>('SELECT * FROM rental_bookings WHERE id = ?', r.data.booking.id);
-    await settleSession(t.app, getSession(t.app, b.pay_session_id)!, { status: 'paid' }, 'fake').pending;
+    const b = (await t.app.db.get<any>('SELECT * FROM rental_bookings WHERE id = ?', r.data.booking.id));
+    await (await settleSession(t.app, (await getSession(t.app, b.pay_session_id))!, { status: 'paid' }, 'fake')).pending;
     await new Promise((res) => setTimeout(res, 20));
-    expect(t.app.db.get<any>('SELECT status FROM rental_bookings WHERE id = ?', b.id).status).toBe('refunded');
+    expect((await t.app.db.get<any>('SELECT status FROM rental_bookings WHERE id = ?', b.id)).status).toBe('refunded');
     expect(await free(ids.flat, '2027-07-01', 2)).toEqual([0, 0]);
   });
 
@@ -270,7 +270,7 @@ describe('isolation', () => {
   it('deleting an item with bookings ahead needs force', async () => {
     expect((await t.api.del(`/api/rentals/${ids.room}`)).status).toBe(409);
     expect((await t.api.del(`/api/rentals/${ids.room}?force=1`)).status).toBe(200);
-    expect(t.app.db.get('SELECT 1 FROM rental_bookings WHERE rental_id = ?', ids.room)).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 FROM rental_bookings WHERE rental_id = ?', ids.room))).toBeUndefined();
   });
 });
 

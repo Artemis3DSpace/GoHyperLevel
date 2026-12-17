@@ -106,8 +106,8 @@ describe('record access – own only', () => {
     }
     expect(wrong).toEqual([]);
     // …and nothing of Bob's changed.
-    expect(r.t.app.db.get('SELECT first_name, assigned_to FROM contacts WHERE id = ?', b.contact_b)).toMatchObject({ first_name: `${MARK}Kontakt`, assigned_to: r.ids.bob });
-    expect(r.t.app.db.get('SELECT done FROM tasks WHERE id = ?', b.task_b)?.done).toBe(0);
+    expect(await r.t.app.db.get('SELECT first_name, assigned_to FROM contacts WHERE id = ?', b.contact_b)).toMatchObject({ first_name: `${MARK}Kontakt`, assigned_to: r.ids.bob });
+    expect((await r.t.app.db.get('SELECT done FROM tasks WHERE id = ?', b.task_b))?.done).toBe(0);
   });
 
   it('opens her own records as before', async () => {
@@ -125,7 +125,7 @@ describe('record access – own only', () => {
     const b = r.rec;
     const res = await r.alice('POST', '/api/contacts/bulk', { ids: [b.contact_a, b.contact_b, b.contact_c], action: 'add_tag', tag: 'bulk-test' });
     expect(res.data.count).toBe(1);
-    expect(r.t.app.db.get('SELECT tags FROM contacts WHERE id = ?', b.contact_b)?.tags).not.toContain('bulk-test');
+    expect((await r.t.app.db.get('SELECT tags FROM contacts WHERE id = ?', b.contact_b))?.tags).not.toContain('bulk-test');
   });
 
   it('search, activity feed, dashboard and reports follow the rules', async () => {
@@ -204,7 +204,7 @@ describe('record access – own only', () => {
     const made = await r.alice('POST', '/api/contacts', { first_name: 'Neu', email: 'neu@example.com' });
     expect(made.status).toBe(200);
     expect(made.data.assigned_to).toBe(r.ids.alice);
-    expect(r.t.app.db.get('SELECT assigned_to FROM contacts WHERE id = ?', made.data.id)?.assigned_to).toBe(r.ids.alice);
+    expect((await r.t.app.db.get('SELECT assigned_to FROM contacts WHERE id = ?', made.data.id))?.assigned_to).toBe(r.ids.alice);
     const dup = await r.alice('POST', '/api/contacts', { first_name: 'Doppelt', email: `${MARK.toLowerCase()}@example.com` });
     expect(dup.status).toBe(409);
     expect(dup.text).not.toContain(MARK);
@@ -277,7 +277,7 @@ describe('record access – teams, rules per person, hidden fields', () => {
     expect((await r.alice('PATCH', `/api/contacts/${r.rec.contact_a}`, { email: 'neu@example.com' })).status).toBe(403);
     expect((await r.alice('PATCH', `/api/opportunities/${r.rec.deal_a}`, { value: 1 })).status).toBe(403);
     expect((await r.alice('PATCH', `/api/contacts/${r.rec.contact_a}`, { first_name: 'Anna' })).status).toBe(200);
-    expect(r.t.app.db.get('SELECT email FROM contacts WHERE id = ?', r.rec.contact_a)?.email).toBe('alpha@example.com');
+    expect((await r.t.app.db.get('SELECT email FROM contacts WHERE id = ?', r.rec.contact_a))?.email).toBe('alpha@example.com');
     const csv = await r.alice('GET', '/api/contacts/export.csv');
     expect(csv.text).not.toContain('alpha@example.com');
     expect((await phone('GET', '/api/mobile/contacts?limit=50')).text).not.toContain('alpha@example.com');

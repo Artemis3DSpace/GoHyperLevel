@@ -53,26 +53,26 @@ export const dealForecastModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
-    router.get('/api/deal-forecast', 'location', (ctx) => {
+    router.get('/api/deal-forecast', 'location', async (ctx) => {
       const pid = ctx.query.get('pipeline_id');
       const months = clampLimit(ctx.query.get('months'), 6, 24);
-      const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
+      const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
       const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
       const staleBefore = new Date(Date.now() - 14 * 864e5).toISOString();
-      const access = resolve(app, ctx);
+      const access = (await resolve(app, ctx));
       const scope = scopeClause(access, 'deals', 'o');
       // A hidden deal amount (record access) counts as 0 everywhere – counts and dates stay, sums and the order by size go.
       const valueHidden = !!access?.hidden.deals.has('value');
-      const deals = db.all<Deal>(
+      const deals = (await db.all<Deal>(
         `SELECT o.id, o.name, o.value, o.currency, o.pipeline_id, o.stage_id, o.expected_close_date, o.assigned_to, o.updated_at, o.created_at, c.last_activity_at
          FROM opportunities o LEFT JOIN contacts c ON c.id = o.contact_id
          WHERE o.location_id = ? AND o.status = 'open'${pid ? ' AND o.pipeline_id = ?' : ''}${scope ? ` AND ${scope.sql}` : ''} LIMIT 20000`,
         ctx.locationId,
         ...(pid ? [pid] : []),
         ...((scope?.params ?? []) as string[]),
-      );
+      ));
       const pipes = new Map(
-        db.all<{ id: string; stages: string }>('SELECT id, stages FROM pipelines WHERE location_id = ?', ctx.locationId).map((p) => {
+        (await db.all<{ id: string; stages: string }>('SELECT id, stages FROM pipelines WHERE location_id = ?', ctx.locationId)).map((p) => {
           const stages = JSON.parse(p.stages || '[]') as { id: string; probability?: number }[];
           return [p.id, new Map(stages.map((s, i) => [s.id, s.probability ?? defaultStageProbability(i, stages.length)]))];
         }),

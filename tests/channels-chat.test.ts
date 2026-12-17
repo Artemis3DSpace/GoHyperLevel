@@ -163,15 +163,16 @@ describe('Discord: settings, gateway messages, replies, /support', () => {
     ws.emit({ op: 0, t: 'MESSAGE_CREATE', s: 3, d: { id: '110000000000000011', channel_id: '120000000000000009', guild_id: '1', author, content: 'Frage im Kanal', type: 0 } });
     ws.emit({ op: 0, t: 'MESSAGE_CREATE', s: 4, d: { id: '110000000000000012', channel_id: '120000000000000555', guild_id: '1', author, content: 'anderer Kanal', type: 0 } });
     ws.emit({ op: 0, t: 'MESSAGE_CREATE', s: 5, d: { id: '110000000000000013', channel_id: '700000000000000001', author: { ...author, bot: true }, content: 'bot', type: 0 } });
+    await gw.idle();
     await t.app.events.flush();
-    const c = t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND first_name = 'Paula'`, loc);
+    const c = (await t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND first_name = 'Paula'`, loc));
     expect(c.source).toBe('Discord');
-    const bodies = t.app.db.all(`SELECT body FROM messages WHERE contact_id = ? ORDER BY created_at`, c.id).map((m) => m.body);
+    const bodies = (await t.app.db.all(`SELECT body FROM messages WHERE contact_id = ? ORDER BY created_at`, c.id)).map((m) => m.body);
     expect(bodies).toEqual(['Hallo per DM', 'Frage im Kanal']);
   });
 
   it('replies as DM by default, in the channel when switched on', async () => {
-    const c = t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND first_name = 'Paula'`, loc);
+    const c = (await t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND first_name = 'Paula'`, loc));
     let r = await t.api.post('/api/messages', { contact_id: c.id, channel: 'discord', body: 'Gern geholfen!' });
     expect(r.data.status).toBe('sent');
     expect(calls.at(-1)).toMatchObject({ url: 'https://discord.com/api/v10/channels/700000000000000001/messages', body: { content: 'Gern geholfen!', allowed_mentions: { parse: [] } } });
@@ -196,7 +197,7 @@ describe('Discord: settings, gateway messages, replies, /support', () => {
     expect(await (await send({ type: 1 })).json()).toEqual({ type: 1 });
     const r = await send({ id: '140000000000000001', type: 2, guild_id: '1', channel_id: '120000000000000009', member: { user: { id: '130000000000000077', username: 'otto' } }, data: { name: 'support', options: [{ name: 'nachricht', value: 'Mein Login geht nicht' }] } });
     expect(await r.json()).toMatchObject({ type: 4, data: { flags: 64 } });
-    const m = t.app.db.get(`SELECT * FROM messages WHERE body = 'Mein Login geht nicht'`);
+    const m = (await t.app.db.get(`SELECT * FROM messages WHERE body = 'Mein Login geht nicht'`));
     expect(m).toMatchObject({ channel: 'discord', direction: 'in' });
   });
 });
@@ -242,7 +243,7 @@ describe('Slack: team notifications and replies from threads', () => {
   });
 
   it('a thread reply goes to the customer on their channel; // stays internal; bad signatures are refused', async () => {
-    const thread = t.app.db.get('SELECT * FROM slack_threads WHERE location_id = ?', loc);
+    const thread = (await t.app.db.get('SELECT * FROM slack_threads WHERE location_id = ?', loc));
     const event = (text: string, ts: string, extra: Record<string, unknown> = {}) => ({ type: 'event_callback', event_id: `Ev${ts}`, event: { type: 'message', channel: 'C0123ABCD', user: 'U777', text, ts, thread_ts: thread.thread_ts, ...extra } });
     const post = (payload: unknown, secret = SLACK_SECRET) => {
       const raw = JSON.stringify(payload);
@@ -253,18 +254,18 @@ describe('Slack: team notifications and replies from threads', () => {
     expect((await post(event('Hi', '1.1'), 'f'.repeat(32))).status).toBe(401);
     let r = await post(event('Morgen um 10 Uhr passt &amp; ich bringe <https://x.de/farben|Farbmuster> mit', '2000.0001'));
     expect(r.status).toBe(200);
-    const sent = t.app.db.get(`SELECT * FROM messages WHERE conversation_id = ? AND direction = 'out' ORDER BY created_at DESC LIMIT 1`, thread.conversation_id);
+    const sent = (await t.app.db.get(`SELECT * FROM messages WHERE conversation_id = ? AND direction = 'out' ORDER BY created_at DESC LIMIT 1`, thread.conversation_id));
     expect(sent).toMatchObject({ channel: 'sms', source: 'Slack', body: 'Morgen um 10 Uhr passt & ich bringe Farbmuster (https://x.de/farben) mit' });
     expect(calls.at(-1)).toMatchObject({ url: 'https://slack.com/api/reactions.add', body: { timestamp: '2000.0001', name: 'white_check_mark' } });
     // the same event again (Slack retry) → nothing new
-    const count = () => t.app.db.get(`SELECT COUNT(*) n FROM messages WHERE conversation_id = ? AND direction = 'out'`, thread.conversation_id).n;
-    const before = count();
+    const count = async () => (await t.app.db.get(`SELECT COUNT(*) n FROM messages WHERE conversation_id = ? AND direction = 'out'`, thread.conversation_id)).n;
+    const before = (await count());
     await post(event('Morgen um 10 Uhr passt', '2000.0001'));
     await post(event('// intern: Preis noch klären', '2000.0002'));
     await post(event('vom Bot', '2000.0003', { bot_id: 'B1' }));
-    expect(count()).toBe(before);
+    expect((await count())).toBe(before);
     // DND: the reply fails and Slack gets a warning in the thread
-    t.app.db.run('UPDATE contacts SET dnd = 1 WHERE id = (SELECT contact_id FROM conversations WHERE id = ?)', thread.conversation_id);
+    await t.app.db.run('UPDATE contacts SET dnd = 1 WHERE id = (SELECT contact_id FROM conversations WHERE id = ?)', thread.conversation_id);
     r = await post(event('Noch eine Frage?', '2000.0004'));
     expect(calls.at(-1)).toMatchObject({ url: 'https://slack.com/api/chat.postMessage', body: { thread_ts: thread.thread_ts, text: expect.stringContaining('Nicht gesendet') } });
   });

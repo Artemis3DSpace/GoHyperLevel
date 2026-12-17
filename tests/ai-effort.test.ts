@@ -35,7 +35,7 @@ describe('what a model can take (pure)', () => {
 
   it('lowers a level to the highest the model takes and says so in plain German', () => {
     const sonnet = { provider: 'anthropic', wire: 'anthropic', model: 'claude-sonnet-5-5' };
-    expect(planEffort(sonnet, 'xhigh')).toEqual({ requested: 'xhigh', applied: 'high', sent: true, note: 'xhigh → high, vom Modell nicht unterstützt' });
+    expect(planEffort(sonnet, 'xhigh')).toEqual({ requested: 'xhigh', applied: 'high', sent: true, note: 'xhigh → high, not supported by the model' });
     expect(planEffort(sonnet, 'medium')).toMatchObject({ applied: 'medium', note: '' });
     expect(planEffort({ provider: 'openai', model: 'gpt-6-sol' }, 'xhigh')).toMatchObject({ applied: 'xhigh', note: '' });
     // a model without a Denkstufe gets nothing sent in everyday calls
@@ -98,7 +98,7 @@ describe('a provider that refuses the level (adapters)', () => {
     expect(bodies[1]).not.toHaveProperty('reasoning_effort');
     expect(r.text).toBe('Hallo');
     expect(r.effort).toMatchObject({ sent: false });
-    expect(r.effort!.note).toContain('abgelehnt');
+    expect(r.effort!.note).toContain('rejected');
   });
 
   it('the Werkstatt gets a clear error instead of thinking less quietly', async () => {
@@ -120,7 +120,7 @@ let member: ReturnType<typeof client>;
 const sent: any[] = [];
 const model = fakeModel();
 
-const ask = (loc: string, purpose: string, extra: Record<string, unknown> = {}) => t.app.services.aiRun({ locationId: loc, purpose, user: 'Hallo', maxTokens: 50, ...extra });
+const ask = async (loc: string, purpose: string, extra: Record<string, unknown> = {}) => (await t.app.services.aiRun({ locationId: loc, purpose, user: 'Hallo', maxTokens: 50, ...extra }));
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -145,7 +145,7 @@ beforeAll(async () => {
     return new Response(JSON.stringify({ id: 'x', model: body.model, choices: [{ index: 0, message: { role: 'assistant', content: 'Antwort' }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 20 } }), { status: 200, headers: { 'content-type': 'application/json' } });
   }) as unknown as typeof fetch;
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('the settings', () => {
   it('default is xhigh for everything, nothing is overridden', async () => {
@@ -155,7 +155,7 @@ describe('the settings', () => {
     expect(r.data.caps.map((c: any) => c.id)).toEqual(['agent', 'werkstatt', 'review', 'text', 'summary', 'voice']);
     expect(r.data.caps.every((c: any) => c.effective === 'xhigh' && c.own === null && c.agency === null)).toBe(true);
     expect(r.data.caps.filter((c: any) => c.strict).map((c: any) => c.id)).toEqual(['werkstatt', 'review']);
-    expect(r.data.note).toContain('Tokens');
+    expect(r.data.note).toContain('tokens');
   });
 
   it('the agency sets a default and overrides per capability; the Werkstatt stays at high at least', async () => {

@@ -8,12 +8,12 @@ let loc = '';
 let pipe: any;
 let car: any;
 const events: { type: string; data: any }[] = [];
-const settle = () => t.app.events.flush();
-const submit = (id: string, body: Record<string, unknown>) => t.api.post(`/api/public/forms/${id}/submit`, body);
-const mk = async (name: string, fields: any[], settings: Record<string, any> = {}) => t.api.post('/api/forms', { name, fields, settings });
+const settle = async () => (await t.app.events.flush());
+const submit = async (id: string, body: Record<string, unknown>) => (await t.api.post(`/api/public/forms/${id}/submit`, body));
+const mk = async (name: string, fields: any[], settings: Record<string, any> = {}) => (await t.api.post('/api/forms', { name, fields, settings }));
 const db = () => t.app.db;
-const contactByEmail = (email: string) => db().get('SELECT * FROM contacts WHERE location_id = ? AND email = ?', loc, email);
-const links = (contactId: string, type: string) => (t.app.services.associations as any).ids(loc, { type: 'contact', id: contactId }, type) as string[];
+const contactByEmail = async (email: string) => (await db().get<any>('SELECT * FROM contacts WHERE location_id = ? AND email = ?', loc, email));
+const links = (contactId: string, type: string) => (t.app.services.associations as any).ids(loc, { type: 'contact', id: contactId }, type) as Promise<string[]>;
 const BASE = [
   { id: 'f1', type: 'text', label: 'Vorname', name: 'first_name', required: true },
   { id: 'f2', type: 'email', label: 'E-Mail', name: 'email', required: true },
@@ -48,25 +48,25 @@ describe('form mapping', () => {
     const s = await submit(form.id, { first_name: 'Anna', email: 'anna@gmail.com', firma: 'Bäckerei Brandt', branche: 'Handwerk', notiz: '12 Leute' });
     expect(s.status, JSON.stringify(s.data)).toBe(200);
     await settle();
-    const c = contactByEmail('anna@gmail.com');
-    const companyIds = links(c.id, 'company');
+    const c = await contactByEmail('anna@gmail.com');
+    const companyIds = await links(c.id, 'company');
     expect(companyIds).toHaveLength(1);
-    const co = (t.app.services.companies as any).get(loc, companyIds[0]);
+    const co = await (t.app.services.companies as any).get(loc, companyIds[0]);
     expect(co).toMatchObject({ name: 'Bäckerei Brandt', industry: 'Handwerk', custom: { mitarbeiter_notiz: '12 Leute' } });
     expect(events.some((e) => e.type === 'company.created' && e.data.companyId === co.id)).toBe(true);
-    const sub = db().get('SELECT meta FROM form_submissions WHERE id = ?', s.data.id);
+    const sub = await db().get('SELECT meta FROM form_submissions WHERE id = ?', s.data.id);
     expect(JSON.parse(sub.meta).mapping.company_id).toBe(co.id);
     // second submission: the stored industry stays (no overwrite by an anonymous visitor), the same company is used
     await submit(form.id, { first_name: 'Anna', email: 'anna@gmail.com', firma: 'Bäckerei Brandt', branche: 'Gastro' });
     await settle();
-    expect(links(c.id, 'company')).toEqual([co.id]);
-    expect((t.app.services.companies as any).get(loc, co.id).industry).toBe('Handwerk');
+    expect(await links(c.id, 'company')).toEqual([co.id]);
+    expect((await (t.app.services.companies as any).get(loc, co.id)).industry).toBe('Handwerk');
     // with overwrite: it changes, company.updated fires
     await t.api.patch(`/api/forms/${form.id}`, { settings: { mapping: { ...form.settings.mapping, overwrite: true } } });
     events.length = 0;
     await submit(form.id, { first_name: 'Anna', email: 'anna@gmail.com', firma: 'Bäckerei Brandt', branche: 'Gastro' });
     await settle();
-    expect((t.app.services.companies as any).get(loc, co.id).industry).toBe('Gastro');
+    expect((await (t.app.services.companies as any).get(loc, co.id)).industry).toBe('Gastro');
     expect(events.some((e) => e.type === 'company.updated' && e.data.companyId === co.id)).toBe(true);
   });
 
@@ -81,19 +81,19 @@ describe('form mapping', () => {
     const s = await submit(r.data.id, { first_name: 'Ben', email: 'ben@gmail.com', budget: '1.500', rahmen: 'groß', start: '2026-12-01' });
     expect(s.status, JSON.stringify(s.data)).toBe(200);
     await settle();
-    const c = contactByEmail('ben@gmail.com');
-    const opps = db().all('SELECT * FROM opportunities WHERE contact_id = ?', c.id);
+    const c = await contactByEmail('ben@gmail.com');
+    const opps = await db().all('SELECT * FROM opportunities WHERE contact_id = ?', c.id);
     // the plain "create opportunity" setting does not add a second deal
     expect(opps).toHaveLength(1);
     expect(opps[0]).toMatchObject({ pipeline_id: pipe.id, stage_id: stage, value: 1500, expected_close_date: '2026-12-01', status: 'open' });
-    const props = JSON.parse(db().get('SELECT props FROM record_props WHERE object_key = ? AND record_id = ?', 'opportunity', opps[0].id).props);
+    const props = JSON.parse((await db().get('SELECT props FROM record_props WHERE object_key = ? AND record_id = ?', 'opportunity', opps[0].id)).props);
     expect(props.budget_rahmen).toBe('groß');
     expect(events.filter((e) => e.type === 'opportunity.created')).toHaveLength(1);
     // a value that is not a number is refused before anything is written
-    const before = db().get('SELECT COUNT(*) AS n FROM form_submissions').n;
+    const before = (await db().get('SELECT COUNT(*) AS n FROM form_submissions')).n;
     const bad = await submit(r.data.id, { first_name: 'Ben', email: 'ben@gmail.com', budget: 'viel' });
     expect(bad.status).toBe(400);
-    expect(db().get('SELECT COUNT(*) AS n FROM form_submissions').n).toBe(before);
+    expect((await db().get('SELECT COUNT(*) AS n FROM form_submissions')).n).toBe(before);
   });
 
   it('updates the contact’s open deal in mode "open" (fills gaps, fires opportunity.updated)', async () => {
@@ -108,14 +108,14 @@ describe('form mapping', () => {
     events.length = 0;
     await submit(r.data.id, { first_name: 'Cleo', email: 'cleo@gmail.com', budget: 900, quelle: 'Messe' });
     await settle();
-    const opps = db().all('SELECT * FROM opportunities WHERE contact_id = ?', c.id);
+    const opps = await db().all('SELECT * FROM opportunities WHERE contact_id = ?', c.id);
     expect(opps).toHaveLength(1);
     expect(opps[0]).toMatchObject({ id: opp.id, value: 900, name: 'Cleo Deal' });
     expect(events.some((e) => e.type === 'opportunity.updated' && e.data.opportunity.id === opp.id)).toBe(true);
     // no open deal any more → a new one
-    db().run("UPDATE opportunities SET status = 'won' WHERE id = ?", opp.id);
+    await db().run("UPDATE opportunities SET status = 'won' WHERE id = ?", opp.id);
     await submit(r.data.id, { first_name: 'Cleo', email: 'cleo@gmail.com', budget: 50 });
-    expect(db().all('SELECT * FROM opportunities WHERE contact_id = ?', c.id)).toHaveLength(2);
+    expect(await db().all('SELECT * FROM opportunities WHERE contact_id = ?', c.id)).toHaveLength(2);
   });
 
   it('writes to a custom object: creates a record linked to the contact, the unique value updates it next time', async () => {
@@ -126,24 +126,24 @@ describe('form mapping', () => {
     events.length = 0;
     await submit(r.data.id, { first_name: 'Dora', email: 'dora@gmail.com', kz: 'B-HL 1', km: '12000' });
     await settle();
-    const c = contactByEmail('dora@gmail.com');
-    const ids = links(c.id, car.key);
+    const c = await contactByEmail('dora@gmail.com');
+    const ids = await links(c.id, car.key);
     expect(ids).toHaveLength(1);
-    const rec = db().get('SELECT * FROM object_records WHERE id = ?', ids[0]);
+    const rec = await db().get('SELECT * FROM object_records WHERE id = ?', ids[0]);
     expect(JSON.parse(rec.properties)).toMatchObject({ name: 'B-HL 1', kilometer: 12000 });
     expect(events.some((e) => e.type === 'record.created' && e.data.recordId === rec.id)).toBe(true);
     await submit(r.data.id, { first_name: 'Dora', email: 'dora@gmail.com', kz: 'B-HL 1', km: '15000' });
     await settle();
-    expect(links(c.id, car.key)).toEqual([rec.id]);
-    expect(JSON.parse(db().get('SELECT properties FROM object_records WHERE id = ?', rec.id).properties).kilometer).toBe(15000);
+    expect(await links(c.id, car.key)).toEqual([rec.id]);
+    expect(JSON.parse((await db().get('SELECT properties FROM object_records WHERE id = ?', rec.id)).properties).kilometer).toBe(15000);
     expect(events.some((e) => e.type === 'record.updated' && e.data.recordId === rec.id)).toBe(true);
     // somebody else with the same plate does not take over or change Dora's car
     const s = await submit(r.data.id, { first_name: 'Eve', email: 'eve@gmail.com', kz: 'B-HL 1', km: '1' });
     expect(s.status).toBe(200);
     await settle();
-    expect(JSON.parse(db().get('SELECT properties FROM object_records WHERE id = ?', rec.id).properties).kilometer).toBe(15000);
-    expect(links(contactByEmail('eve@gmail.com').id, car.key)).toHaveLength(0);
-    expect(JSON.parse(db().get('SELECT meta FROM form_submissions WHERE id = ?', s.data.id).meta).mapping.errors[0]).toMatch(/anderen Datensatz/);
+    expect(JSON.parse((await db().get('SELECT properties FROM object_records WHERE id = ?', rec.id)).properties).kilometer).toBe(15000);
+    expect(await links((await contactByEmail('eve@gmail.com')).id, car.key)).toHaveLength(0);
+    expect(JSON.parse((await db().get('SELECT meta FROM form_submissions WHERE id = ?', s.data.id)).meta).mapping.errors[0]).toMatch(/anderen Datensatz/);
   });
 
   it('refuses protected columns and unknown targets at save', async () => {
@@ -169,17 +169,17 @@ describe('form mapping', () => {
     // a stored mapping edited behind the API's back: protected keys are still never written
     const ok = (await mk('Ok', field, { mapping: { fields: { x: { target: 'company', key: 'name' } } } })).data;
     const settings = { ...ok.settings, mapping: { fields: { x: { target: 'company', key: 'owner_id' } } } };
-    db().run('UPDATE forms SET settings = ? WHERE id = ?', JSON.stringify(settings), ok.id);
+    await db().run('UPDATE forms SET settings = ? WHERE id = ?', JSON.stringify(settings), ok.id);
     const s = await submit(ok.id, { first_name: 'Fred', email: 'fred@gmail.com', x: 'someone' });
     expect(s.status).toBe(200);
-    expect(JSON.parse(db().get('SELECT meta FROM form_submissions WHERE id = ?', s.data.id).meta).mapping.errors[0]).toMatch(/geschützt/);
+    expect(JSON.parse((await db().get('SELECT meta FROM form_submissions WHERE id = ?', s.data.id)).meta).mapping.errors[0]).toMatch(/geschützt/);
     // extra keys a visitor sends are ignored (only the form's fields count)
     const s2 = await submit(ok.id, { first_name: 'Gus', email: 'gus@gmail.com', x: 'Gus GmbH', owner_id: 'u1', status: 'won' });
     expect(s2.status).toBe(200);
   });
 
   it('refuses the protected owner column at save and skips it in older forms', async () => {
-    const owner = db().get('SELECT id FROM users LIMIT 1').id;
+    const owner = (await db().get('SELECT id FROM users LIMIT 1')).id;
     for (const name of ['assigned_to']) {
       for (const type of ['text', 'hidden']) {
         const r = await mk('Owner', [...BASE, { id: 'x', type, label: 'X', name, value: owner }]);
@@ -192,13 +192,13 @@ describe('form mapping', () => {
     expect((await t.api.patch(`/api/forms/${ok.id}`, { fields: [...BASE, { id: 'x', type: 'hidden', label: 'X', name: 'assigned_to' }] })).status).toBe(400);
     // a form stored before the rule (or copied in): the submission goes through, the owner stays untouched, meta says why; the source is allowed
     const fields = [...BASE, { id: 'x', type: 'hidden', label: 'Zuständig', name: 'assigned_to' }, { id: 'y', type: 'text', label: 'Quelle', name: 'source' }];
-    db().run('UPDATE forms SET fields = ? WHERE id = ?', JSON.stringify(fields), ok.id);
+    await db().run('UPDATE forms SET fields = ? WHERE id = ?', JSON.stringify(fields), ok.id);
     const s = await submit(ok.id, { first_name: 'Jana', email: 'jana@gmail.com', assigned_to: owner, source: 'Gefälscht' });
     expect(s.status, JSON.stringify(s.data)).toBe(200);
-    const c = contactByEmail('jana@gmail.com');
+    const c = await contactByEmail('jana@gmail.com');
     expect(c.assigned_to ?? null).toBeNull();
     expect(c.source).toBe('Gefälscht');
-    const meta = JSON.parse(db().get('SELECT meta FROM form_submissions WHERE id = ?', s.data.id).meta);
+    const meta = JSON.parse((await db().get('SELECT meta FROM form_submissions WHERE id = ?', s.data.id)).meta);
     expect(meta.mapping.errors).toEqual([expect.stringMatching(/assigned_to.*geschützt/)]);
     // the allowed contact keys still work
     expect((await mk('Erlaubt', [...BASE, { id: 'z', type: 'text', label: 'Ort', name: 'city' }, { id: 'w', type: 'text', label: 'Land', name: 'country' }])).status).toBe(200);
@@ -216,11 +216,11 @@ describe('form mapping', () => {
     // a form whose stored mapping points at my pipeline (e.g. a copy): the deal is not created anywhere
     const f = (await mk('Kopie', field, { mapping: { fields: { x: { target: 'opportunity', key: 'name' } }, deal: { pipeline_id: otherPipe.id } } })).data;
     const settings = { ...f.settings, mapping: { ...f.settings.mapping, deal: { mode: 'new', pipeline_id: pipe.id, stage_id: pipe.stages[0].id } } };
-    db().run('UPDATE forms SET settings = ? WHERE id = ?', JSON.stringify(settings), f.id);
-    const before = db().get('SELECT COUNT(*) AS n FROM opportunities WHERE pipeline_id = ?', pipe.id).n;
+    await db().run('UPDATE forms SET settings = ? WHERE id = ?', JSON.stringify(settings), f.id);
+    const before = (await db().get('SELECT COUNT(*) AS n FROM opportunities WHERE pipeline_id = ?', pipe.id)).n;
     const s = await submit(f.id, { first_name: 'Hans', email: 'hans@gmail.com', x: 'Deal' });
     expect(s.status).toBe(200);
-    expect(db().get('SELECT COUNT(*) AS n FROM opportunities WHERE pipeline_id = ?', pipe.id).n).toBe(before);
+    expect((await db().get('SELECT COUNT(*) AS n FROM opportunities WHERE pipeline_id = ?', pipe.id)).n).toBe(before);
     // the other sub-account cannot read my form's mapping
     t.api.setLocation(mine);
     const myForm = (await mk('Meins', field, { mapping: { fields: { x: { target: 'company', key: 'name' } } } })).data;
@@ -235,9 +235,9 @@ describe('form mapping', () => {
     const s = await submit(plain.id, { first_name: 'Ida', email: 'ida@gmail.com', consent: 'on' });
     expect(s.status, JSON.stringify(s.data)).toBe(200);
     await settle();
-    const c = contactByEmail('ida@gmail.com');
-    expect(db().all('SELECT * FROM opportunities WHERE contact_id = ?', c.id)).toHaveLength(1);
-    expect(JSON.parse(db().get('SELECT meta FROM form_submissions WHERE id = ?', s.data.id).meta).mapping).toBeUndefined();
+    const c = await contactByEmail('ida@gmail.com');
+    expect(await db().all('SELECT * FROM opportunities WHERE contact_id = ?', c.id)).toHaveLength(1);
+    expect(JSON.parse((await db().get('SELECT meta FROM form_submissions WHERE id = ?', s.data.id)).meta).mapping).toBeUndefined();
     // a field with a mapping removed: the mapping entry goes with it
     const f = (await mk('Weg', [...BASE, { id: 'x', type: 'text', label: 'X', name: 'x' }], { mapping: { fields: { x: { target: 'company', key: 'name' } } } })).data;
     const p = await t.api.patch(`/api/forms/${f.id}`, { fields: BASE });

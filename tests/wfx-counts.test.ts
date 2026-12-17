@@ -12,7 +12,7 @@ let t: T;
 beforeAll(async () => {
   t = await newApp();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const ROOT = join(__dirname, '..');
 

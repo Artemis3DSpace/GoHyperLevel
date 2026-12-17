@@ -9,7 +9,7 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const newSite = async (name: string) => (await t.api.post('/api/funnels', { name, kind: 'website' })).data;
 const visit = async (path: string, init: RequestInit = {}) => {

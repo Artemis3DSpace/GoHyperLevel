@@ -64,9 +64,9 @@ export const agentAiModule: Module = {
     };
     const catalogOf = (ctx: Ctx): CatalogTool[] => ((app.services.agent?.toolCatalog?.(userOf(ctx), true) ?? []) as any[]).map((t) => ({ name: t.name, title: t.title, group: t.group, klass: t.klass }));
 
-    router.get('/api/agent-ai/status', 'location', (ctx) => {
-      const reason: string | null = app.services.aiReady?.(ctx.locationId) ?? (app.services.aiRun ? null : 'Der KI-Assistent ist nicht verfügbar.');
-      const m = modelInfo(app, ctx.locationId, PURPOSE, ctx.user?.id);
+    router.get('/api/agent-ai/status', 'location', async (ctx) => {
+      const reason: string | null = (await app.services.aiReady?.(ctx.locationId)) ?? (app.services.aiRun ? null : 'Der KI-Assistent ist nicht verfügbar.');
+      const m = (await modelInfo(app, ctx.locationId, PURPOSE, ctx.user?.id));
       return { ready: !reason && !!app.services.agent, reason: reason ?? (app.services.agent ? null : 'Der KI-Agent ist nicht verfügbar.'), provider: { label: m.label, model: m.model, byok: m.byok }, examples: EXAMPLES };
     });
 
@@ -78,9 +78,9 @@ export const agentAiModule: Module = {
       const tools = catalogOf(ctx);
       if (!tools.length) throw new HttpError(409, 'Der KI-Agent ist nicht verfügbar.');
       const system = [{ text: `${RULES}\n\nWERKZEUG-KATALOG (name · Titel (read = liest, write = ändert, sensitive = versendet/löscht/bezahlt))\n${catalogText(tools)}`, cache: true }];
-      const est = estimate(app, ctx.locationId, PURPOSE, user.id, estimateTokens({ mode: 'write', systemChars: system[0].text.length, userChars: prompt.length }));
+      const est = (await estimate(app, ctx.locationId, PURPOSE, user.id, estimateTokens({ mode: 'write', systemChars: system[0].text.length, userChars: prompt.length })));
       if (tooMany(ctx.locationId)) throw new HttpError(429, 'Zu viele KI-Entwürfe in kurzer Zeit – bitte in einigen Minuten erneut versuchen.');
-      const ready: string | null = app.services.aiReady?.(ctx.locationId) ?? (app.services.aiRun ? null : 'Der KI-Assistent ist nicht verfügbar.');
+      const ready: string | null = (await app.services.aiReady?.(ctx.locationId)) ?? (app.services.aiRun ? null : 'Der KI-Assistent ist nicht verfügbar.');
       if (ready || est.problem) throw new HttpError(409, (ready ?? est.problem)!);
       const catalog = new Map(tools.map((t) => [t.name, t]));
       let extra = { summary: '', notes: [] as string[] };
@@ -99,26 +99,26 @@ export const agentAiModule: Module = {
       });
       const result = { config: r.value, summary: extra.summary, notes: extra.notes, warnings: r.warnings };
       const rid = id();
-      db.insert('agent_ai_runs', { id: rid, location_id: ctx.locationId, user_id: user.id, prompt, result: JSON.stringify(result), cost_micros: r.cost_micros, status: 'ok', applied_agent_id: null, created_at: now() });
+      await db.insert('agent_ai_runs', { id: rid, location_id: ctx.locationId, user_id: user.id, prompt, result: JSON.stringify(result), cost_micros: r.cost_micros, status: 'ok', applied_agent_id: null, created_at: now() });
       return { run_id: rid, ...result, tools: r.value.tools.map((n) => catalog.get(n)), attempts: r.attempts, model: r.model, cost_usd: r.cost_micros / 1e6, estimate_usd: est.usd };
     });
 
     /** Saves the proposal as a draft agent of the asker: private, schedule off, no auto-responder. */
     router.post('/api/agent-ai/runs/:id/apply', 'location', async (ctx) => {
       const user = userOf(ctx);
-      const run = db.get<any>('SELECT * FROM agent_ai_runs WHERE id = ? AND location_id = ? AND user_id = ?', ctx.params.id, ctx.locationId, user.id);
+      const run = (await db.get<any>('SELECT * FROM agent_ai_runs WHERE id = ? AND location_id = ? AND user_id = ?', ctx.params.id, ctx.locationId, user.id));
       if (!run) throw notFound('KI-Entwurf nicht gefunden');
       if (run.status === 'applied') throw new HttpError(409, 'Dieser KI-Entwurf wurde schon gespeichert.');
       const c = json<any>(run.result, {}).config as AgentDraft;
       const { schedule, ...rest } = c;
       const agent = await callRoute(app, ctx, 'POST', '/api/agents', { ...rest, visibility: 'private', responder: { enabled: false, channels: [], mode: 'draft', outside_hours: false }, schedules: schedule ? [{ ...schedule, enabled: false }] : [] });
-      db.run(`UPDATE agent_ai_runs SET status = 'applied', applied_agent_id = ? WHERE id = ?`, agent.id, run.id);
-      auditLog(app, ctx, ctx.locationId, 'agent_ai.apply', `KI-Entwurf „${c.name}“ als privater Agent gespeichert (Zeitplan aus)`, agent.id);
+      await db.run(`UPDATE agent_ai_runs SET status = 'applied', applied_agent_id = ? WHERE id = ?`, agent.id, run.id);
+      await auditLog(app, ctx, ctx.locationId, 'agent_ai.apply', `KI-Entwurf „${c.name}“ als privater Agent gespeichert (Zeitplan aus)`, agent.id);
       return { ...agent, draft: true, message: 'Als Entwurf gespeichert: privat, Zeitplan ausgeschaltet. Prüfen, testen und dann einschalten oder teilen.' };
     });
 
-    app.onTick(() => {
-      db.run('DELETE FROM agent_ai_runs WHERE created_at < ?', new Date(Date.now() - 30 * 864e5).toISOString());
+    app.onTick(async () => {
+      await db.run('DELETE FROM agent_ai_runs WHERE created_at < ?', new Date(Date.now() - 30 * 864e5).toISOString());
     });
   },
 };

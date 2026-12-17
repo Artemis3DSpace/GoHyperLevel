@@ -3,7 +3,7 @@ import { startTestApp } from './helpers.js';
 import { coerceValue, cleanPropertyDef, companyDomain, filterSql, isFreeMail, validateProps, ValueError } from '../server/services/objects.js';
 
 let t: Awaited<ReturnType<typeof startTestApp>>;
-const flush = () => t.app.events.flush();
+const flush = async () => (await t.app.events.flush());
 const db = () => t.app.db;
 
 beforeAll(async () => {
@@ -211,7 +211,7 @@ describe('companies', () => {
     expect((await t.api.get(`/api/associations?type=company&id=${co.id}`)).data).toHaveLength(1);
     await t.api.del(`/api/companies/${co.id}`);
     expect((await t.api.get(`/api/contacts/${hans.id}`)).data.company).toBe('');
-    expect(db().get<{ n: number }>('SELECT COUNT(*) AS n FROM associations WHERE a_id = ? OR b_id = ?', co.id, co.id)!.n).toBe(0);
+    expect((await db().get<{ n: number }>('SELECT COUNT(*) AS n FROM associations WHERE a_id = ? OR b_id = ?', co.id, co.id))!.n).toBe(0);
   });
 });
 
@@ -330,27 +330,27 @@ describe('associations', () => {
 
     // Cascades: record, contact, deal deleted → their links are gone.
     await t.api.del(`/api/objects/${car.key}/records/${rec.id}`);
-    expect(db().get<{ n: number }>('SELECT COUNT(*) AS n FROM associations WHERE a_id = ? OR b_id = ?', rec.id, rec.id)!.n).toBe(0);
+    expect((await db().get<{ n: number }>('SELECT COUNT(*) AS n FROM associations WHERE a_id = ? OR b_id = ?', rec.id, rec.id))!.n).toBe(0);
     const tmp = (await t.api.post('/api/contacts', { first_name: 'Temp', email: 'temp@acme.de' })).data;
     await flush();
-    expect(db().get<{ n: number }>('SELECT COUNT(*) AS n FROM associations WHERE a_id = ? OR b_id = ?', tmp.id, tmp.id)!.n).toBe(1);
+    expect((await db().get<{ n: number }>('SELECT COUNT(*) AS n FROM associations WHERE a_id = ? OR b_id = ?', tmp.id, tmp.id))!.n).toBe(1);
     await t.api.del(`/api/contacts/${tmp.id}`);
-    expect(db().get<{ n: number }>('SELECT COUNT(*) AS n FROM associations WHERE a_id = ? OR b_id = ?', tmp.id, tmp.id)!.n).toBe(0);
-    const opp = db().get('SELECT o.id FROM opportunities o WHERE o.name = ?', 'Lizenz')!;
+    expect((await db().get<{ n: number }>('SELECT COUNT(*) AS n FROM associations WHERE a_id = ? OR b_id = ?', tmp.id, tmp.id))!.n).toBe(0);
+    const opp = (await db().get('SELECT o.id FROM opportunities o WHERE o.name = ?', 'Lizenz'))!;
     await t.api.del(`/api/opportunities/${opp.id}`);
-    expect(db().get<{ n: number }>('SELECT COUNT(*) AS n FROM associations WHERE a_id = ? OR b_id = ?', opp.id, opp.id)!.n).toBe(0);
+    expect((await db().get<{ n: number }>('SELECT COUNT(*) AS n FROM associations WHERE a_id = ? OR b_id = ?', opp.id, opp.id))!.n).toBe(0);
   });
 
   it('other modules can register their own types (e.g. tickets)', async () => {
-    db().raw.exec(`CREATE TABLE IF NOT EXISTS test_tickets (id TEXT PRIMARY KEY, location_id TEXT, subject TEXT)`);
+    await db().exec(`CREATE TABLE IF NOT EXISTS test_tickets (id TEXT PRIMARY KEY, location_id TEXT, subject TEXT)`);
     const A = t.app.services.associations;
-    A.registerType({ type: 'ticket', label: 'Ticket', plural: 'Tickets', table: 'test_tickets', get: (loc: string, rid: string) => { const r = db().get('SELECT * FROM test_tickets WHERE id = ? AND location_id = ?', rid, loc); return r ? { id: r.id, name: r.subject } : undefined; } });
+    A.registerType({ type: 'ticket', label: 'Ticket', plural: 'Tickets', table: 'test_tickets', get: async (loc: string, rid: string) => { const r = (await db().get('SELECT * FROM test_tickets WHERE id = ? AND location_id = ?', rid, loc)); return r ? { id: r.id, name: r.subject } : undefined; } });
     expect(() => A.registerType({ type: 'p_nope', label: 'x', plural: 'x', get: () => undefined })).toThrow();
-    db().run('INSERT INTO test_tickets VALUES (?, ?, ?)', 'tk1', t.api.location, 'Drucker kaputt');
+    await db().run('INSERT INTO test_tickets VALUES (?, ?, ?)', 'tk1', t.api.location, 'Drucker kaputt');
     const acme = (await t.api.get('/api/companies?q=acme.de')).data.companies[0];
     expect((await t.api.post('/api/associations', { from_type: 'ticket', from_id: 'tk1', to_type: 'company', to_id: acme.id })).status).toBe(200);
     expect((await t.api.get(`/api/associations?type=company&id=${acme.id}&to_type=ticket`)).data[0].name).toBe('Drucker kaputt');
-    db().run('DELETE FROM test_tickets WHERE id = ?', 'tk1');
+    await db().run('DELETE FROM test_tickets WHERE id = ?', 'tk1');
     expect((await t.api.get(`/api/associations?type=company&id=${acme.id}&to_type=ticket`)).data).toHaveLength(0);
   });
 });
@@ -439,14 +439,14 @@ describe('snapshots: object definitions and property schemas', () => {
     const r = (await t.api.post('/api/agency/clients', { name: 'Neukunde Objekte', snapshot_id: snap.id })).data;
     const dst = r.location.id;
     expect(r.created.object_types).toBe(1);
-    expect(db().get('SELECT * FROM object_types WHERE location_id = ?', dst)).toMatchObject({ key: 'p_fahrzeuge', singular: 'Fahrzeug', plural: 'Autos' });
-    const props = db().all('SELECT object_key, key, type, is_unique FROM object_properties WHERE location_id = ? ORDER BY object_key, position', dst);
+    expect((await db().get('SELECT * FROM object_types WHERE location_id = ?', dst))).toMatchObject({ key: 'p_fahrzeuge', singular: 'Fahrzeug', plural: 'Autos' });
+    const props = (await db().all('SELECT object_key, key, type, is_unique FROM object_properties WHERE location_id = ? ORDER BY object_key, position', dst));
     expect(props.filter((p) => p.object_key === 'p_fahrzeuge').map((p) => p.key)).toEqual(['name', 'marke', 'kilometer', 'preis', 'erstzulassung', 'extras', 'elektro', 'datenblatt']);
     expect(props.find((p) => p.key === 'kundennummer')).toMatchObject({ object_key: 'company', is_unique: 1 });
-    expect(db().get('SELECT * FROM property_groups WHERE location_id = ? AND key = ?', dst, 'finanzen')).toBeTruthy();
-    expect(db().all('SELECT name FROM association_labels WHERE location_id = ? ORDER BY name', dst).map((l) => l.name)).toEqual(['Entscheider', 'Rechnungsempfänger']);
-    expect(db().get<{ n: number }>('SELECT COUNT(*) AS n FROM object_records WHERE location_id = ?', dst)!.n).toBe(0);
-    expect(db().get<{ n: number }>('SELECT COUNT(*) AS n FROM companies WHERE location_id = ?', dst)!.n).toBe(0);
+    expect((await db().get('SELECT * FROM property_groups WHERE location_id = ? AND key = ?', dst, 'finanzen'))).toBeTruthy();
+    expect((await db().all('SELECT name FROM association_labels WHERE location_id = ? ORDER BY name', dst)).map((l) => l.name)).toEqual(['Entscheider', 'Rechnungsempfänger']);
+    expect((await db().get<{ n: number }>('SELECT COUNT(*) AS n FROM object_records WHERE location_id = ?', dst))!.n).toBe(0);
+    expect((await db().get<{ n: number }>('SELECT COUNT(*) AS n FROM companies WHERE location_id = ?', dst))!.n).toBe(0);
   });
 });
 
@@ -529,7 +529,7 @@ describe('imports and reports', () => {
     // The importer's own id map wins (existing_id), even if the domain changed in HubSpot.
     const viaId = await S.upsert(loc, { ...input, domain: 'hub-neu.de', external_id: 'other', existing_id: first.id });
     expect(viaId.id).toBe(first.id);
-    expect(db().get<{ n: number }>(`SELECT COUNT(*) AS n FROM companies WHERE location_id = ? AND name LIKE 'Hub GmbH%'`, loc)!.n).toBe(1);
+    expect((await db().get<{ n: number }>(`SELECT COUNT(*) AS n FROM companies WHERE location_id = ? AND name LIKE 'Hub GmbH%'`, loc))!.n).toBe(1);
     // A second HubSpot record with a known domain lands on the existing company (domain dedupe).
     const dup = await S.upsert(loc, { name: 'Hub (Duplikat)', domain: 'hub-neu.de', external_source: 'hubspot', external_id: 'c901' });
     expect(dup.id).toBe(first.id);

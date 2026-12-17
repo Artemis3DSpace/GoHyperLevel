@@ -257,7 +257,7 @@ describe('boot guard – with the real server', () => {
     mkdirSync(web, { recursive: true });
     copyFileSync(join(ROOT, 'web/public/boot-guard.js'), join(web, 'boot-guard.js'));
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
 
   it('is served as a script that revalidates every time (a fixed guard reaches the app on the next start)', async () => {
     const r = await t.api.raw('/boot-guard.js');
@@ -273,7 +273,7 @@ describe('boot guard – with the real server', () => {
       const g = boot();
       g.emit('error', { message: 'Uncaught SyntaxError: Unexpected token', filename: 'https://crm.example.test/assets/index-1.js', lineno: 3, colno: 9, target: g.win });
       g.guard.check();
-      return t.api.post(g.fetchCalls[0].url, bodyOf(g.fetchCalls[0]));
+      return (await t.api.post(g.fetchCalls[0].url, bodyOf(g.fetchCalls[0])));
     };
     const first = await send();
     expect(first.status).toBe(200);

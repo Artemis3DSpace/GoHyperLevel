@@ -62,7 +62,7 @@ beforeAll(async () => {
   loc = t.api.location;
   contactId = (await t.api.post('/api/contacts', { first_name: 'Anna', email: 'anna@example.com' })).data.id;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('email providers: pure helpers', () => {
   it('SigV4 matches the AWS documentation example', () => {
@@ -134,7 +134,7 @@ describe('email providers: settings, sending, delivery reports, inbound', () => 
     const out = calls.find((c) => c.url === 'https://api.resend.com/emails')!;
     expect(out.body).toMatchObject({ from: '"Malerei Paul" <info@example.com>', to: ['anna@example.com'], subject: 'Test' });
     expect(out.body.html).toContain('Hallo Anna');
-    const row = t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', m.id);
+    const row = (await t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', m.id));
     const url = (await settings()).providers.resend.webhook_url;
     const signed = (payload: unknown, id: string) => {
       const raw = JSON.stringify(payload);
@@ -144,33 +144,33 @@ describe('email providers: settings, sending, delivery reports, inbound', () => 
     expect((await post(url, { type: 'email.delivered', data: { email_id: row.provider_id } }, { 'svix-id': 'a', 'svix-timestamp': '1', 'svix-signature': 'v1,x' })).status).toBe(401);
     expect((await post(url.replace(/\/[\w-]+$/, '/wrongkey'), {})).status).toBe(404);
     expect((await signed({ type: 'email.delivered', data: { email_id: row.provider_id } }, 'msg_a')).status).toBe(200);
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', m.id).status).toBe('delivered');
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', m.id)).status).toBe('delivered');
     let bounced: any = null;
     t.app.events.on('email.bounced', (e) => void (bounced = e.data));
     await signed({ type: 'email.bounced', data: { email_id: row.provider_id, bounce: { type: 'Permanent', message: 'Mailbox does not exist' } } }, 'msg_b');
     await t.app.events.flush();
-    expect(t.app.db.get('SELECT status, error FROM messages WHERE id = ?', m.id)).toEqual({ status: 'bounced', error: 'Mailbox does not exist' });
-    expect(t.app.db.get('SELECT dnd FROM contacts WHERE id = ?', contactId).dnd).toBe(1);
+    expect((await t.app.db.get('SELECT status, error FROM messages WHERE id = ?', m.id))).toEqual({ status: 'bounced', error: 'Mailbox does not exist' });
+    expect((await t.app.db.get('SELECT dnd FROM contacts WHERE id = ?', contactId)).dnd).toBe(1);
     expect(bounced).toMatchObject({ contactId, messageId: m.id });
-    t.app.db.run('UPDATE contacts SET dnd = 0 WHERE id = ?', contactId);
+    await t.app.db.run('UPDATE contacts SET dnd = 0 WHERE id = ?', contactId);
   });
 
   it('Postmark: sends, delivery + spam complaint, inbound mail', async () => {
     await t.api.put('/api/settings/channels/mail/postmark', { server_token: 'pm-server-token-0000000000', activate: true });
     const m = await send();
     expect(calls.at(-1)).toMatchObject({ url: 'https://api.postmarkapp.com/email', headers: { 'x-postmark-server-token': 'pm-server-token-0000000000' }, body: { To: 'anna@example.com', MessageStream: 'outbound' } });
-    const id = t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', m.id).provider_id;
+    const id = (await t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', m.id)).provider_id;
     const url = (await settings()).providers.postmark.webhook_url;
     await post(url, { RecordType: 'Delivery', MessageID: id, ID: 1 });
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', m.id).status).toBe('delivered');
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', m.id)).status).toBe('delivered');
     await post(url, { RecordType: 'SpamComplaint', MessageID: id, ID: 2 });
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', m.id).status).toBe('complained');
-    expect(t.app.db.get('SELECT dnd FROM contacts WHERE id = ?', contactId).dnd).toBe(1);
-    t.app.db.run('UPDATE contacts SET dnd = 0 WHERE id = ?', contactId);
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', m.id)).status).toBe('complained');
+    expect((await t.app.db.get('SELECT dnd FROM contacts WHERE id = ?', contactId)).dnd).toBe(1);
+    await t.app.db.run('UPDATE contacts SET dnd = 0 WHERE id = ?', contactId);
     const r = await post(url, { FromFull: { Email: 'neu@example.com', Name: 'Nele Neu' }, To: 'support@example.com', Subject: 'Anfrage', TextBody: 'Ich brauche ein Angebot', MessageID: 'pm-in-1' });
     expect(await r.json()).toMatchObject({ inbound: 1 });
     await post(url, { FromFull: { Email: 'neu@example.com', Name: 'Nele Neu' }, To: 'support@example.com', Subject: 'Anfrage', TextBody: 'Ich brauche ein Angebot', MessageID: 'pm-in-1' });
-    const msgs = t.app.db.all(`SELECT m.* FROM messages m JOIN contacts c ON c.id = m.contact_id WHERE c.email = 'neu@example.com'`);
+    const msgs = (await t.app.db.all(`SELECT m.* FROM messages m JOIN contacts c ON c.id = m.contact_id WHERE c.email = 'neu@example.com'`));
     expect(msgs).toHaveLength(1);
     expect(msgs[0]).toMatchObject({ channel: 'email', direction: 'in', subject: 'Anfrage' });
   });
@@ -184,7 +184,7 @@ describe('email providers: settings, sending, delivery reports, inbound', () => 
     expect(out.body).toMatchObject({ FromEmailAddress: '"Malerei Paul" <info@example.com>', Destination: { ToAddresses: ['anna@example.com'] }, ConfigurationSetName: 'gohigh' });
     expect(out.headers['x-amz-date']).toMatch(/^\d{8}T\d{6}Z$/);
     expect((await t.api.post('/api/settings/channels/mail/ses/test')).data.info).toContain('Sandbox');
-    const id = t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', m.id).provider_id;
+    const id = (await t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', m.id)).provider_id;
     const url = (await settings()).providers.ses.webhook_url;
     // forged signature
     const forged = snsMessage({ Message: JSON.stringify({ eventType: 'Delivery', mail: { messageId: id } }) });
@@ -195,7 +195,7 @@ describe('email providers: settings, sending, delivery reports, inbound', () => 
     r = { status: 0, data: null } as any;
     const ok = await post(url, snsMessage({ Message: JSON.stringify({ eventType: 'Delivery', mail: { messageId: id } }) }, '1'), { 'content-type': 'text/plain; charset=UTF-8' });
     expect(ok.status).toBe(200);
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', m.id).status).toBe('delivered');
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', m.id)).status).toBe('delivered');
     const conf = await post(url, snsMessage({ Type: 'SubscriptionConfirmation', Token: 'tok', SubscribeURL: 'https://sns.eu-central-1.amazonaws.com/?Action=ConfirmSubscription&Token=tok', Message: 'You have chosen to subscribe' }), { 'content-type': 'text/plain' });
     expect(await conf.json()).toMatchObject({ confirmed: true });
     expect(calls.at(-1)!.url).toContain('Action=ConfirmSubscription');
@@ -206,22 +206,22 @@ describe('email providers: settings, sending, delivery reports, inbound', () => 
     let m = await send();
     expect(calls.at(-1)).toMatchObject({ url: 'https://api.brevo.com/v3/smtp/email', body: { sender: { email: 'info@example.com', name: 'Malerei Paul' }, to: [{ email: 'anna@example.com' }] } });
     const bUrl = (await settings()).providers.brevo.webhook_url;
-    await post(bUrl, { event: 'delivered', 'message-id': `<${t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', m.id).provider_id}>`, id: 1 });
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', m.id).status).toBe('delivered');
+    await post(bUrl, { event: 'delivered', 'message-id': `<${(await t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', m.id)).provider_id}>`, id: 1 });
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', m.id)).status).toBe('delivered');
 
     await t.api.put('/api/settings/channels/mail/mailgun', { api_key: 'key-0123456789abcdef0123', webhook_signing_key: MAILGUN_KEY, domain: 'mg.example.com', region: 'eu', activate: true });
     m = await send();
     expect(calls.at(-1)).toMatchObject({ url: 'https://api.eu.mailgun.net/v3/mg.example.com/messages', body: { to: 'anna@example.com', from: '"Malerei Paul" <info@example.com>' } });
-    const id = t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', m.id).provider_id;
+    const id = (await t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', m.id)).provider_id;
     expect(id).toMatch(/^mg-\d+@mg\.example\.com$/);
     const mUrl = (await settings()).providers.mailgun.webhook_url;
     const ts = String(Math.floor(Date.now() / 1000));
     const ev = (event: string, token: string, extra = {}) => ({ signature: { timestamp: ts, token, signature: signMailgun(ts, token, MAILGUN_KEY) }, 'event-data': { id: token, event, message: { headers: { 'message-id': id } }, ...extra } });
     expect((await post(mUrl, { ...ev('delivered', 't1'), signature: { timestamp: ts, token: 't1', signature: 'bad' } })).status).toBe(401);
     await post(mUrl, ev('delivered', 't2'));
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', m.id).status).toBe('delivered');
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', m.id)).status).toBe('delivered');
     await post(mUrl, ev('failed', 't3', { severity: 'permanent', 'delivery-status': { description: 'No such user' } }));
-    expect(t.app.db.get('SELECT status, error FROM messages WHERE id = ?', m.id)).toEqual({ status: 'bounced', error: 'No such user' });
+    expect((await t.app.db.get('SELECT status, error FROM messages WHERE id = ?', m.id))).toEqual({ status: 'bounced', error: 'No such user' });
     // inbound route as multipart/form-data
     const boundary = 'BOUNDARY42';
     const field = (k: string, v: string) => `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`;
@@ -229,7 +229,7 @@ describe('email providers: settings, sending, delivery reports, inbound', () => 
     const raw = field('sender', 'otto@example.com') + field('from', 'Otto <otto@example.com>') + field('recipient', 'in@mg.example.com') + field('subject', 'Rückfrage') + field('body-plain', 'Passt Montag?') + field('timestamp', ts) + field('token', tok) + field('signature', signMailgun(ts, tok, MAILGUN_KEY)) + `--${boundary}--\r\n`;
     const r = await t.api.raw(new URL(mUrl).pathname, { method: 'POST', headers: { 'content-type': `multipart/form-data; boundary=${boundary}` }, body: raw });
     expect(await r.json()).toMatchObject({ inbound: 1 });
-    const c = t.app.db.get(`SELECT * FROM contacts WHERE email = 'otto@example.com'`);
+    const c = (await t.app.db.get(`SELECT * FROM contacts WHERE email = 'otto@example.com'`));
     expect(c.first_name).toBe('Otto');
   });
 
@@ -239,8 +239,8 @@ describe('email providers: settings, sending, delivery reports, inbound', () => 
     await t.api.del('/api/settings/channels/mail/mailgun');
     expect((await settings()).active).toBe('log');
     // the hard bounce above switched Anna to „Nicht stören“
-    expect(t.app.db.get('SELECT dnd FROM contacts WHERE id = ?', contactId).dnd).toBe(1);
-    t.app.db.run('UPDATE contacts SET dnd = 0 WHERE id = ?', contactId);
+    expect((await t.app.db.get('SELECT dnd FROM contacts WHERE id = ?', contactId)).dnd).toBe(1);
+    await t.app.db.run('UPDATE contacts SET dnd = 0 WHERE id = ?', contactId);
     expect((await send()).status).toBe('logged');
   });
 });

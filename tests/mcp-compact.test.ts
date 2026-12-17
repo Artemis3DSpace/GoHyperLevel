@@ -18,7 +18,7 @@ async function rpc(key: string, method: string, params: unknown, query = '?tools
   const r = await fetch(`${t.base}/mcp${query}`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
   return (await r.json()) as any;
 }
-const call = (name: string, args: unknown, key = agencyKey, query = '?tools=compact') => rpc(key, 'tools/call', { name, arguments: args }, query);
+const call = async (name: string, args: unknown, key = agencyKey, query = '?tools=compact') => (await rpc(key, 'tools/call', { name, arguments: args }, query));
 const search = async (query: string, key = agencyKey) => (await call('ghl_search', { query }, key)).result.structuredContent.tools.map((x: any) => x.name) as string[];
 
 beforeAll(async () => {
@@ -62,7 +62,7 @@ describe('compact MCP mode (search + execute)', () => {
   it('runs a tool through ghl_execute with the usual argument checks', async () => {
     const made = await call('ghl_execute', { tool: 'ghl_upsert_contact', arguments: { location_id: A, email: 'kompakt@example.com', first_name: 'Kim' } });
     expect(made.result.isError).toBe(false);
-    expect(t.app.db.get('SELECT first_name FROM contacts WHERE location_id = ? AND email = ?', A, 'kompakt@example.com')?.first_name).toBe('Kim');
+    expect((await t.app.db.get('SELECT first_name FROM contacts WHERE location_id = ? AND email = ?', A, 'kompakt@example.com'))?.first_name).toBe('Kim');
     const asText = await call('ghl_execute', { tool: 'ghl_search_contacts', arguments: JSON.stringify({ location_id: A, query: 'Kim' }) });
     expect(asText.result.structuredContent.total).toBe(1);
     expect((await call('ghl_execute', { arguments: {} })).error.code).toBe(-32602);

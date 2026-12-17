@@ -33,12 +33,12 @@ beforeAll(async () => {
   console.log('xss seed skipped:', s.failed);
   expect(s.failed.length, s.failed.join('\n')).toBeLessThan(6);
   // Public flavours of the records: published article, sent contract, review request, booking.
-  t.app.db.run(`UPDATE kb_articles SET status = 'published' WHERE location_id = ?`, L);
-  const contract = t.app.db.get(`SELECT id FROM contracts WHERE location_id = ?`, L);
-  if (contract) await admin('POST', `/api/contracts/${contract.id}/send`, { contact_id: t.app.db.get('SELECT id FROM contacts WHERE location_id = ?', L)?.id }, { 'x-location-id': L });
-  const contact = t.app.db.get('SELECT id FROM contacts WHERE location_id = ?', L);
+  await t.app.db.run(`UPDATE kb_articles SET status = 'published' WHERE location_id = ?`, L);
+  const contract = (await t.app.db.get(`SELECT id FROM contracts WHERE location_id = ?`, L));
+  if (contract) await admin('POST', `/api/contracts/${contract.id}/send`, { contact_id: (await t.app.db.get('SELECT id FROM contacts WHERE location_id = ?', L))?.id }, { 'x-location-id': L });
+  const contact = (await t.app.db.get('SELECT id FROM contacts WHERE location_id = ?', L));
   await admin('POST', '/api/reviews/request', { contact_id: contact?.id }, { 'x-location-id': L });
-  const inv = t.app.db.get(`SELECT id FROM invoices WHERE location_id = ?`, L);
+  const inv = (await t.app.db.get(`SELECT id FROM invoices WHERE location_id = ?`, L));
   if (inv) await admin('POST', `/api/invoices/${inv.id}/send`, {}, { 'x-location-id': L });
 }, 120_000);
 
@@ -48,13 +48,13 @@ afterAll(async () => {
 });
 
 /** Every value a public URL could be built from (ids, slugs, tokens, keys, numbers), per table. */
-function urlValues(): Map<string, string[]> {
+async function urlValues(): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>([['locations', [L]]]);
-  for (const [table, cols] of tableColumns(t.app)) {
+  for (const [table, cols] of (await tableColumns(t.app))) {
     const wanted = cols.filter((c) => c === 'id' || c === 'slug' || c === 'key' || c === 'handle' || c === 'number' || /token$/.test(c) || c === 'file');
     if (!wanted.length) continue;
     const vals = new Set<string>(out.get(table) ?? []);
-    for (const r of t.app.db.all(`SELECT ${wanted.map((c) => `"${c}"`).join(', ')} FROM "${table}" LIMIT 50`)) for (const c of wanted) if (r[c] !== null && r[c] !== undefined && String(r[c]).length < 120) vals.add(String(r[c]));
+    for (const r of (await t.app.db.all(`SELECT ${wanted.map((c) => `"${c}"`).join(', ')} FROM "${table}" LIMIT 50`))) for (const c of wanted) if (r[c] !== null && r[c] !== undefined && String(r[c]).length < 120) vals.add(String(r[c]));
     if (vals.size) out.set(table, [...vals]);
   }
   return out;
@@ -90,13 +90,13 @@ function* combos(lists: string[][], max: number): Generator<string[]> {
 describe('public pages escape stored content', () => {
   it('no public page renders the payload unescaped', { timeout: 300_000 }, async () => {
     const routes = ((t.app.router as any).routes as Route[]).filter((r) => r.auth === 'public' && r.method === 'GET');
-    const byTable = urlValues();
+    const byTable = (await urlValues());
     // Signed-in visitors too: a portal member (courses, community, tickets) and an affiliate.
-    const contact = t.app.db.get('SELECT id FROM contacts WHERE location_id = ? ORDER BY created_at', L)!;
-    t.app.db.run(`UPDATE courses SET status = 'published' WHERE location_id = ?`, L);
-    t.app.db.insert('member_sessions', { token_hash: sha256('member-raw'), location_id: L, contact_id: contact.id, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 864e5).toISOString() });
-    const aff = t.app.db.get('SELECT id, program_id FROM affiliates WHERE location_id = ?', L);
-    if (aff) t.app.db.insert('affiliate_sessions', { token_hash: sha256('aff-raw'), affiliate_id: aff.id, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 864e5).toISOString() });
+    const contact = (await t.app.db.get('SELECT id FROM contacts WHERE location_id = ? ORDER BY created_at', L))!;
+    await t.app.db.run(`UPDATE courses SET status = 'published' WHERE location_id = ?`, L);
+    await t.app.db.insert('member_sessions', { token_hash: sha256('member-raw'), location_id: L, contact_id: contact.id, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 864e5).toISOString() });
+    const aff = (await t.app.db.get('SELECT id, program_id FROM affiliates WHERE location_id = ?', L));
+    if (aff) await t.app.db.insert('affiliate_sessions', { token_hash: sha256('aff-raw'), affiliate_id: aff.id, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 864e5).toISOString() });
     const visitors = [client(t.base), client(t.base, { cookie: `pm_${L}=member-raw${aff ? `; pa_${aff.program_id}=aff-raw` : ''}` })];
     const hits: string[] = [];
     const sandboxed: string[] = [];

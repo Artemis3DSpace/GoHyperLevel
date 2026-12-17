@@ -27,7 +27,7 @@ beforeAll(async () => {
   expect((await t.api.patch('/api/agency/todoist', { layout: 'projects' })).data.layout).toBe('projects');
   await sync(); // creates the Todoist project of the sub-account
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('todoist sync with the planner', () => {
   it('pushes planner tasks, their due date and status changes to Todoist', async () => {

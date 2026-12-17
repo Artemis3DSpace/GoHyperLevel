@@ -39,24 +39,24 @@ export const magicLinkModule: Module = {
     const mailer = (loc: LocationRow, mail: OutMail): Promise<{ status: string }> => (app.services.authMailer ?? deliverEmail)(loc, mail);
 
     /** Whose e-mail settings send the link: chosen in the login settings, else the client of this domain, the user's first sub-account, the oldest one. */
-    function sender(user: any, locationId?: string): LocationRow | undefined {
-      const want = lp().get().mail_location_id;
-      if (want && app.location(want)) return app.location(want);
-      if (locationId) return app.location(locationId);
+    async function sender(user: any, locationId?: string): Promise<LocationRow | undefined> {
+      const want = (await lp().get()).mail_location_id;
+      if (want && (await app.location(want))) return (await app.location(want));
+      if (locationId) return (await app.location(locationId));
       const mine: string[] = user ? JSON.parse(user.locations || '[]') : [];
-      if (mine[0] && app.location(mine[0])) return app.location(mine[0]);
-      const first = db.get('SELECT id FROM locations ORDER BY created_at LIMIT 1');
-      return first ? app.location(first.id) : undefined;
+      if (mine[0] && (await app.location(mine[0]))) return (await app.location(mine[0]));
+      const first = (await db.get('SELECT id FROM locations ORDER BY created_at LIMIT 1'));
+      return first ? (await app.location(first.id)) : undefined;
     }
 
-    function create(email: string, o: { userId: string | null; kind: 'login' | 'invite'; origin: string; next: string; ttlMs: number; ip: string }) {
+    async function create(email: string, o: { userId: string | null; kind: 'login' | 'invite'; origin: string; next: string; ttlMs: number; ip: string }) {
       const t = token(32);
-      db.insert('magic_links', { token_hash: sha256(t), email, user_id: o.userId, kind: o.kind, origin: o.origin, next: safeNext(o.next), ip: o.ip, expires_at: new Date(Date.now() + o.ttlMs).toISOString(), created_at: now() });
+      await db.insert('magic_links', { token_hash: sha256(t), email, user_id: o.userId, kind: o.kind, origin: o.origin, next: safeNext(o.next), ip: o.ip, expires_at: new Date(Date.now() + o.ttlMs).toISOString(), created_at: now() });
       return `${o.origin}/app/?magic=${t}`;
     }
 
     async function send(to: string, user: any, locationId: string | undefined, subject: string, text: string, link: string) {
-      const loc = sender(user, locationId);
+      const loc = (await sender(user, locationId));
       if (!loc) return 'skipped';
       const htmlBody = `<!doctype html><html><body style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1f2937">${escapeHtml(text)
         .replace(/\n/g, '<br>')
@@ -71,12 +71,12 @@ export const magicLinkModule: Module = {
 
     app.services.magicLink = {
       async sendInvite(email: string, origin: string, days: number) {
-        const b = getBranding(app);
-        const link = create(email, { userId: null, kind: 'invite', origin, next: '/app', ttlMs: days * 864e5, ip: '' });
+        const b = (await getBranding(app));
+        const link = (await create(email, { userId: null, kind: 'invite', origin, next: '/app', ttlMs: days * 864e5, ip: '' }));
         const text = `Hallo,\n\ndu bist zu ${b.name} eingeladen. Mit diesem Link meldest du dich an (${days} Tage gültig, einmal nutzbar):\n${link}\n\nViele Grüße\n${b.name}`;
         // The agency's own wording, if set (modules/system-mails.ts).
-        const m = app.services.systemMail?.('invite', { subject: `Einladung zu ${b.name}`, text }, { brand: b, link, days }) ?? { subject: `Einladung zu ${b.name}`, text };
-        return send(email, null, undefined, m.subject, m.text, link);
+        const m = (await app.services.systemMail?.('invite', { subject: `Einladung zu ${b.name}`, text }, { brand: b, link, days })) ?? { subject: `Einladung zu ${b.name}`, text };
+        return (await send(email, null, undefined, m.subject, m.text, link));
       },
     };
 
@@ -91,54 +91,54 @@ export const magicLinkModule: Module = {
     };
 
     router.post('/api/auth/magic-link', 'public', async (ctx) => {
-      const h = lp().hostInfo(ctx);
-      if (!hostMethods(lp().get(), h.locationId).magic_link) throw new HttpError(403, 'Anmelden per E-Mail-Link ist hier ausgeschaltet');
+      const h = await lp().hostInfo(ctx);
+      if (!hostMethods(await lp().get(), h.locationId).magic_link) throw new HttpError(403, 'Anmelden per E-Mail-Link ist hier ausgeschaltet');
       if (throttleIp(ctx.ip)) throw new HttpError(429, 'Zu viele Anfragen – bitte in ein paar Minuten noch einmal');
       const email = str(ctx.body.email, 'E-Mail', { required: true, max: 200 }).toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) throw new HttpError(400, 'Bitte eine gültige E-Mail-Adresse angeben');
-      const sso = app.services.ssoEnforced?.(email);
+      const sso = await app.services.ssoEnforced?.(email);
       if (sso && !lp().breakGlass()) throw new HttpError(403, `Für @${emailDomain(email)} ist die Anmeldung über „${sso.label}“ vorgeschrieben`);
       const answer = { ok: true, message: 'Wenn es ein Konto für diese Adresse gibt, ist der Link unterwegs. Er gilt 15 Minuten.' };
-      const recent = db.get<{ n: number }>('SELECT COUNT(*) n FROM magic_links WHERE email = ? AND created_at > ?', email, new Date(Date.now() - WINDOW).toISOString())!.n;
+      const recent = (await db.get<{ n: number }>('SELECT COUNT(*) n FROM magic_links WHERE email = ? AND created_at > ?', email, new Date(Date.now() - WINDOW).toISOString()))!.n;
       if (recent >= MAX_PER_EMAIL) return answer;
-      const user = db.get('SELECT * FROM users WHERE email = ?', email);
+      const user = (await db.get('SELECT * FROM users WHERE email = ?', email));
       // Unknown address: only when an invite or an allowed domain would create the account on first login.
-      if (!user && !signupAllowed(lp().get(), email, !!lp().inviteOf(email))) return answer;
-      const b = getBranding(app);
-      const link = create(email, { userId: user?.id ?? null, kind: 'login', origin: h.origin, next: String(ctx.body.next ?? '/app'), ttlMs: LOGIN_TTL, ip: ctx.ip });
+      if (!user && !signupAllowed(await lp().get(), email, !!(await lp().inviteOf(email)))) return answer;
+      const b = (await getBranding(app));
+      const link = (await create(email, { userId: user?.id ?? null, kind: 'login', origin: h.origin, next: String(ctx.body.next ?? '/app'), ttlMs: LOGIN_TTL, ip: ctx.ip }));
       const text = `Hallo${user?.name ? ` ${user.name}` : ''},\n\nhier ist dein Anmelde-Link für ${b.name}. Er gilt 15 Minuten und nur einmal:\n${link}\n\nDu hast keinen Link angefordert? Dann ignoriere diese E-Mail einfach.\n\n${b.name}`;
-      const m = app.services.systemMail?.('magic_login', { subject: `Dein Anmelde-Link für ${b.name}`, text }, { brand: b, link, user: { name: user?.name ?? '' } }) ?? { subject: `Dein Anmelde-Link für ${b.name}`, text };
+      const m = (await app.services.systemMail?.('magic_login', { subject: `Dein Anmelde-Link für ${b.name}`, text }, { brand: b, link, user: { name: user?.name ?? '' } })) ?? { subject: `Dein Anmelde-Link für ${b.name}`, text };
       const status = await send(email, user, h.locationId, m.subject, m.text, link);
-      app.services.audit?.({ ctx, action: 'login.magic_link', summary: `${email} (${status})`, userId: user?.id });
+      await app.services.audit?.({ ctx, action: 'login.magic_link', summary: `${email} (${status})`, userId: user?.id });
       return answer;
     });
 
-    const valid = (t: unknown) => (typeof t === 'string' && /^[A-Za-z0-9_-]{20,100}$/.test(t) ? db.get('SELECT * FROM magic_links WHERE token_hash = ?', sha256(t)) : undefined);
+    const valid = async (t: unknown) => (typeof t === 'string' && /^[A-Za-z0-9_-]{20,100}$/.test(t) ? (await db.get('SELECT * FROM magic_links WHERE token_hash = ?', sha256(t))) : undefined);
     const usable = (row: any): row is Record<string, any> => !!row && !row.used_at && row.expires_at > now();
 
     /** Who the link signs in (shown before the click), without using it up. */
-    router.post('/api/auth/magic-link/peek', 'public', (ctx) => {
-      const row = valid(ctx.body.token);
+    router.post('/api/auth/magic-link/peek', 'public', async (ctx) => {
+      const row = (await valid(ctx.body.token));
       if (!usable(row)) throw new HttpError(410, 'Dieser Link ist abgelaufen oder wurde schon benutzt – fordere einfach einen neuen an');
       return { email: row.email, invite: row.kind === 'invite' };
     });
 
-    router.post('/api/auth/magic-link/consume', 'public', (ctx: Ctx) => {
+    router.post('/api/auth/magic-link/consume', 'public', async (ctx: Ctx) => {
       const t = String(ctx.body.token ?? '');
-      const row = valid(t);
-      if (!usable(row) || !db.run('UPDATE magic_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?', now(), row.token_hash, now()).changes) {
+      const row = (await valid(t));
+      if (!usable(row) || !(await db.run('UPDATE magic_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?', now(), row.token_hash, now())).changes) {
         throw new HttpError(410, 'Dieser Link ist abgelaufen oder wurde schon benutzt – fordere einfach einen neuen an');
       }
-      let user = db.get('SELECT * FROM users WHERE email = ?', row.email);
+      let user = (await db.get('SELECT * FROM users WHERE email = ?', row.email));
       if (user && row.user_id && user.id !== row.user_id) throw new HttpError(410, 'Dieser Link gilt nicht mehr');
       if (!user) {
-        user = lp().provision(row.email, '', row.kind === 'invite' ? 'Einladung' : 'E-Mail-Link');
+        user = await lp().provision(row.email, '', row.kind === 'invite' ? 'Einladung' : 'E-Mail-Link');
         if (!user) throw new HttpError(403, 'Für diese Adresse gibt es kein Konto');
       }
-      db.run('UPDATE magic_links SET used_at = ? WHERE email = ? AND used_at IS NULL AND kind = ?', now(), row.email, 'login');
+      await db.run('UPDATE magic_links SET used_at = ? WHERE email = ? AND used_at IS NULL AND kind = ?', now(), row.email, 'login');
       return lp().finish(ctx, user, { method: 'magic', next: row.next });
     });
 
-    app.onTick(() => void db.run('DELETE FROM magic_links WHERE expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)', new Date(Date.now() - 864e5).toISOString(), new Date(Date.now() - 864e5).toISOString()));
+    app.onTick(async () => void (await db.run('DELETE FROM magic_links WHERE expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)', new Date(Date.now() - 864e5).toISOString(), new Date(Date.now() - 864e5).toISOString())));
   },
 };

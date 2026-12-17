@@ -128,20 +128,20 @@ describe('programs and affiliates', () => {
     const v1 = await visit(`/p/${funnel.slug}?ref=annapartner`);
     expect(v1.token).not.toBe('');
     await visit(`/p/${funnel.slug}?ref=annapartner`, { 'user-agent': 'Other Browser' });
-    const clicks = t.app.db.all('SELECT counted, reason FROM affiliate_clicks WHERE affiliate_id = ? ORDER BY created_at, rowid', anna.id);
+    const clicks = (await t.app.db.all('SELECT counted, reason FROM affiliate_clicks WHERE affiliate_id = ? ORDER BY created_at, rowid', anna.id));
     expect(clicks.map((c) => [c.counted, c.reason])).toEqual([
       [1, ''],
       [0, 'duplicate'],
     ]);
     // Unknown or blocked codes are no clicks.
     await visit(`/p/${funnel.slug}?ref=nobody`);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM affiliate_clicks').n).toBe(2);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM affiliate_clicks')).n).toBe(2);
   });
 
   it('a lead from the affiliate link becomes a referral; sales earn commission', async () => {
     const v = await visit(`/p/${funnel.slug}?ref=annapartner`);
     const lead = await submit({ first_name: 'Kim', email: 'kim@kunde.de', consent: 'ja', _attr: v.token });
-    expect(t.app.db.get('SELECT affiliate_id FROM affiliate_referrals WHERE contact_id = ?', lead.contactId)?.affiliate_id).toBe(anna.id);
+    expect((await t.app.db.get('SELECT affiliate_id FROM affiliate_referrals WHERE contact_id = ?', lead.contactId))?.affiliate_id).toBe(anna.id);
     const inv = await paidInvoice(lead.contactId, 10000);
     const list = await commissions();
     expect(list).toHaveLength(1);
@@ -160,18 +160,18 @@ describe('programs and affiliates', () => {
     const v = await visit(`/p/${funnel.slug}?ref=annapartner`, { 'user-agent': 'Self' });
     const r = await submit({ first_name: 'Anna', email: 'anna@partner.de', consent: 'ja', _attr: v.token });
     expect(r.contactId).toBe(anna.contact_id);
-    expect(t.app.db.get('SELECT 1 AS x FROM affiliate_referrals WHERE contact_id = ?', anna.contact_id)).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 AS x FROM affiliate_referrals WHERE contact_id = ?', anna.contact_id))).toBeUndefined();
     await paidInvoice(anna.contact_id, 50000);
     expect(await commissions()).toHaveLength(1);
-    const acts = t.app.db.all("SELECT type FROM activities WHERE contact_id = ? AND type = 'affiliate.self_referral'", anna.contact_id);
+    const acts = (await t.app.db.all("SELECT type FROM activities WHERE contact_id = ? AND type = 'affiliate.self_referral'", anna.contact_id));
     expect(acts.length).toBeGreaterThan(0);
   });
 
   it('recurring commission only when the program says so', async () => {
-    const kim = t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'kim@kunde.de').id;
+    const kim = (await t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'kim@kunde.de')).id;
     const renew = async () => {
       const inv = (await t.api.post('/api/invoices', { contact_id: kim, items: [{ name: 'Abo', qty: 1, price_cents: 5000, tax_rate: 19 }] })).data;
-      t.app.db.run(`UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ?`, new Date().toISOString(), inv.id);
+      await t.app.db.run(`UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ?`, new Date().toISOString(), inv.id);
       t.app.events.emit(loc, 'invoice.paid', { contactId: kim, invoice: { ...inv, status: 'paid' }, via: 'Stripe-Abo' });
       await t.app.events.flush();
       return inv;
@@ -207,7 +207,7 @@ describe('programs and affiliates', () => {
   });
 
   it('partial refunds shrink, voided invoices reverse', async () => {
-    const kim = t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'kim@kunde.de').id;
+    const kim = (await t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'kim@kunde.de')).id;
     const inv = await paidInvoice(kim, 20000);
     const c = (await commissions()).find((x) => x.invoice_id === inv.id);
     expect(c.amount_cents).toBe(4000);
@@ -244,8 +244,8 @@ describe('approval and payouts', () => {
     const csv = await (await t.api.raw(`/api/affiliates/payouts/export.csv?locationId=${loc}`, { headers: { cookie: t.api.cookie } })).text();
     expect(csv).toContain('Anna Partner,anna@partner.de,SEPA,DE89370400440532013000');
     expect((await t.api.get('/api/affiliates/payouts/sepa.xml')).status).toBe(400);
-    const l = t.app.location(loc)!;
-    t.app.db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ ...l.settings, invoices: { ...(l.settings.invoices ?? {}), iban: 'AT611904300234573201', bic: 'BKAUATWW' } }), loc);
+    const l = (await t.app.location(loc))!;
+    await t.app.db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ ...l.settings, invoices: { ...(l.settings.invoices ?? {}), iban: 'AT611904300234573201', bic: 'BKAUATWW' } }), loc);
     const xml = await (await t.api.raw(`/api/affiliates/payouts/sepa.xml?locationId=${loc}`, { headers: { cookie: t.api.cookie } })).text();
     expect(xml).toContain('urn:iso:std:iso:20022:tech:xsd:pain.001.001.03');
     expect(xml).toContain('<NbOfTxs>1</NbOfTxs>');
@@ -291,11 +291,11 @@ describe('affiliate portal', () => {
     expect((await portal('/join', form({ name: 'Nora', email: 'nora@web.de' }))).status).toBe(400);
     const r = await portal('/join', form({ name: 'Nora Neu', email: 'nora@web.de', accept: '1' }));
     expect(await r.text()).toContain('Wir prüfen sie');
-    const nora = t.app.db.get('SELECT * FROM affiliates WHERE email = ?', 'nora@web.de');
+    const nora = (await t.app.db.get('SELECT * FROM affiliates WHERE email = ?', 'nora@web.de'));
     expect(nora).toMatchObject({ status: 'pending', source: 'signup', code: 'noraneu' });
     // Honeypot: bots get a friendly page, nothing is stored.
     await portal('/join', form({ name: 'Bot', email: 'bot@spam.de', accept: '1', website: 'http://spam' }));
-    expect(t.app.db.get('SELECT 1 AS x FROM affiliates WHERE email = ?', 'bot@spam.de')).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 AS x FROM affiliates WHERE email = ?', 'bot@spam.de'))).toBeUndefined();
     // Foreign origins cannot post the form.
     expect((await portal('/join', { ...form({ name: 'X', email: 'x@x.de', accept: '1' }), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://evil.example' } })).status).toBe(403);
   });
@@ -321,16 +321,16 @@ describe('affiliate portal', () => {
     // Payout details: invalid IBAN refused, valid saved.
     expect(await (await portal('/settings', form({ payout_method: 'sepa', iban: 'DE00 1234' }, cookie))).text()).toContain('IBAN ist ungültig');
     await portal('/settings', form({ payout_method: 'paypal', iban: '', paypal_email: 'Anna@PP.de' }, cookie));
-    expect(t.app.db.get('SELECT payout_method, paypal_email FROM affiliates WHERE id = ?', anna.id)).toEqual({ payout_method: 'paypal', paypal_email: 'anna@pp.de' });
+    expect((await t.app.db.get('SELECT payout_method, paypal_email FROM affiliates WHERE id = ?', anna.id))).toEqual({ payout_method: 'paypal', paypal_email: 'anna@pp.de' });
     // The admin cookie is no partner session and vice versa.
     expect(await (await portal('', { headers: { cookie: t.api.cookie } })).text()).toContain('Login-Link senden');
     expect((await t.api.raw('/api/affiliates', { headers: { cookie } })).status).toBe(401);
     // Clicks from the partner's own connection do not count.
-    const before = t.app.db.get('SELECT COUNT(*) AS n FROM affiliate_clicks WHERE affiliate_id = ? AND counted = 1', anna.id).n;
+    const before = (await t.app.db.get('SELECT COUNT(*) AS n FROM affiliate_clicks WHERE affiliate_id = ? AND counted = 1', anna.id)).n;
     await visit(`/p/${funnel.slug}?ref=annapartner`, { 'user-agent': 'Brand new' });
-    const last = t.app.db.get('SELECT counted, reason FROM affiliate_clicks WHERE affiliate_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', anna.id);
+    const last = (await t.app.db.get('SELECT counted, reason FROM affiliate_clicks WHERE affiliate_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', anna.id));
     expect(last).toEqual({ counted: 0, reason: 'self' });
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM affiliate_clicks WHERE affiliate_id = ? AND counted = 1', anna.id).n).toBe(before);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM affiliate_clicks WHERE affiliate_id = ? AND counted = 1', anna.id)).n).toBe(before);
     await portal('/logout', form({}, cookie));
     expect(await (await portal('', { headers: { cookie } })).text()).toContain('Login-Link senden');
   });

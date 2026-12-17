@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Module } from '../core/app.js';
@@ -111,7 +112,7 @@ export const quizCertificatesModule: Module = {
     // The certificates go with the contact – the PDFs cached on disk (with the person's name) are deleted with it.
     app.services.contactFiles = [
       ...(app.services.contactFiles ?? []),
-      (_a: unknown, loc: string, cid: string) => db.all<{ id: string }>('SELECT id FROM certificates WHERE location_id = ? AND contact_id = ?', loc, cid).map((r) => join(dir, `${r.id.replace(/[^\w-]/g, '')}.pdf`)),
+      async (_a: unknown, loc: string, cid: string) => (await db.all<{ id: string }>('SELECT id FROM certificates WHERE location_id = ? AND contact_id = ?', loc, cid)).map((r) => join(dir, `${r.id.replace(/[^\w-]/g, '')}.pdf`)),
     ];
 
     registerTriggers(app, [
@@ -129,106 +130,106 @@ export const quizCertificatesModule: Module = {
     app.services.workflowTriggerFilters = { ...(app.services.workflowTriggerFilters ?? {}), 'certificate.issued': (c: any, d: any) => !c.course_id || c.course_id === d.courseId };
 
     // --- templates ------------------------------------------------------------------------------------------------
-    const templateOf = (loc: string, tid: string): Template | undefined => {
-      const r = db.get<any>('SELECT * FROM certificate_templates WHERE id = ? AND location_id = ?', tid, loc);
+    const templateOf = async (loc: string, tid: string): Promise<Template | undefined> => {
+      const r = (await db.get<any>('SELECT * FROM certificate_templates WHERE id = ? AND location_id = ?', tid, loc));
       return r ? { ...r, config: cleanCertConfig(json(r.config, {})) } : undefined;
     };
-    const mustTemplate = (ctx: Ctx) => {
-      const t = templateOf(ctx.locationId, ctx.params.id);
+    const mustTemplate = async (ctx: Ctx) => {
+      const t = (await templateOf(ctx.locationId, ctx.params.id));
       if (!t) throw notFound('Vorlage nicht gefunden');
       return t;
     };
-    const templateOut = (t: Template) => ({
+    const templateOut = async (t: Template) => ({
       ...t,
       enabled: !!t.enabled,
-      course_title: t.course_id ? (db.get<any>('SELECT title FROM courses WHERE id = ?', t.course_id)?.title ?? '') : '',
-      issued: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM certificates WHERE template_id = ? AND revoked_at IS NULL', t.id)!.n,
+      course_title: t.course_id ? ((await db.get<any>('SELECT title FROM courses WHERE id = ?', t.course_id))?.title ?? '') : '',
+      issued: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM certificates WHERE template_id = ? AND revoked_at IS NULL', t.id))!.n,
     });
-    const brand = (loc: string) => {
-      const l = app.location(loc);
+    const brand = async (loc: string) => {
+      const l = (await app.location(loc));
       return { name: l?.settings?.branding?.name || l?.name || '', color: l?.settings?.branding?.color || '' };
     };
-    const fieldsOf = (ctx: Ctx, cur?: Template) => {
+    const fieldsOf = async (ctx: Ctx, cur?: Template) => {
       const b = ctx.body ?? {};
       let courseId = cur?.course_id ?? null;
       if (b.course_id !== undefined) {
         courseId = b.course_id ? String(b.course_id) : null;
-        if (courseId && !getCourse(app, ctx.locationId, courseId)) throw notFound('Kurs nicht gefunden');
+        if (courseId && !(await getCourse(app, ctx.locationId, courseId))) throw notFound('Kurs nicht gefunden');
       }
       const issueOn = b.issue_on ?? cur?.issue_on ?? 'completion';
       if (!['completion', 'quiz', 'manual'].includes(issueOn)) throw bad('Ausstellen bei: completion, quiz oder manual');
       let quizId = cur?.quiz_id ?? null;
       if (b.quiz_id !== undefined) {
         quizId = b.quiz_id ? String(b.quiz_id) : null;
-        if (quizId && !db.get('SELECT 1 FROM quizzes WHERE id = ? AND location_id = ?', quizId, ctx.locationId)) throw notFound('Quiz nicht gefunden');
+        if (quizId && !(await db.get('SELECT 1 FROM quizzes WHERE id = ? AND location_id = ?', quizId, ctx.locationId))) throw notFound('Quiz nicht gefunden');
       }
       if (issueOn === 'quiz' && !quizId) throw bad('Bitte das Quiz wählen, das zum Zertifikat führt');
-      const config = cleanCertConfig(b.config, cur?.config ?? { ...DEFAULT_CERT, issuer: brand(ctx.locationId).name, color: /^#[0-9a-f]{6}$/i.test(brand(ctx.locationId).color) ? brand(ctx.locationId).color : DEFAULT_CERT.color });
-      for (const k of ['logo_upload_id', 'signature_upload_id'] as const) if (config[k] && !db.get('SELECT 1 FROM uploads WHERE id = ? AND location_id = ?', config[k], ctx.locationId)) throw bad(k === 'logo_upload_id' ? 'Logo nicht gefunden' : 'Unterschrift nicht gefunden');
+      const config = cleanCertConfig(b.config, cur?.config ?? { ...DEFAULT_CERT, issuer: (await brand(ctx.locationId)).name, color: /^#[0-9a-f]{6}$/i.test((await brand(ctx.locationId)).color) ? (await brand(ctx.locationId)).color : DEFAULT_CERT.color });
+      for (const k of ['logo_upload_id', 'signature_upload_id'] as const) if (config[k] && !(await db.get('SELECT 1 FROM uploads WHERE id = ? AND location_id = ?', config[k], ctx.locationId))) throw bad(k === 'logo_upload_id' ? 'Logo nicht gefunden' : 'Unterschrift nicht gefunden');
       return { course_id: courseId, issue_on: issueOn, quiz_id: issueOn === 'quiz' ? quizId : null, config };
     };
 
-    router.get('/api/certificates/templates', 'location', (ctx) => db.all<any>('SELECT * FROM certificate_templates WHERE location_id = ? ORDER BY created_at', ctx.locationId).map((r) => templateOut({ ...r, config: cleanCertConfig(json(r.config, {})) })));
-    router.post('/api/certificates/templates', 'location', (ctx) => {
-      const f = fieldsOf(ctx);
+    router.get('/api/certificates/templates', 'location', async (ctx) => (await asyncMap((await db.all<any>('SELECT * FROM certificate_templates WHERE location_id = ? ORDER BY created_at', ctx.locationId)), (r) => templateOut({ ...r, config: cleanCertConfig(json(r.config, {})) }))));
+    router.post('/api/certificates/templates', 'location', async (ctx) => {
+      const f = (await fieldsOf(ctx));
       const row = { id: id(), location_id: ctx.locationId, name: str(ctx.body?.name, 'Name', { max: 120 }) || 'Zertifikat', enabled: ctx.body?.enabled === false ? 0 : 1, ...f, created_at: now(), updated_at: now() };
-      db.insert('certificate_templates', row);
-      return templateOut(templateOf(ctx.locationId, row.id)!);
+      await db.insert('certificate_templates', row);
+      return (await templateOut((await templateOf(ctx.locationId, row.id))!));
     });
     /** A PDF with sample data from a template that is being edited (nothing is saved or issued). */
-    router.post('/api/certificates/templates/preview', 'location', (ctx) => {
-      const config = cleanCertConfig(ctx.body?.config, { ...DEFAULT_CERT, issuer: brand(ctx.locationId).name });
-      for (const k of ['logo_upload_id', 'signature_upload_id'] as const) if (config[k] && !db.get('SELECT 1 FROM uploads WHERE id = ? AND location_id = ?', config[k], ctx.locationId)) config[k] = '';
-      const pdf = renderPdf(ctx.locationId, config, { name: 'Erika Musterfrau', course: clip(ctx.body?.course, 120) || 'Sample course', date: deDate(new Date(), app.location(ctx.locationId)?.timezone), number: `${config.number_prefix}-2026-0001`, score: 92, id: 'vorschau' });
+    router.post('/api/certificates/templates/preview', 'location', async (ctx) => {
+      const config = cleanCertConfig(ctx.body?.config, { ...DEFAULT_CERT, issuer: (await brand(ctx.locationId)).name });
+      for (const k of ['logo_upload_id', 'signature_upload_id'] as const) if (config[k] && !(await db.get('SELECT 1 FROM uploads WHERE id = ? AND location_id = ?', config[k], ctx.locationId))) config[k] = '';
+      const pdf = await renderPdf(ctx.locationId, config, { name: 'Erika Musterfrau', course: clip(ctx.body?.course, 120) || 'Sample course', date: deDate(new Date(), (await app.location(ctx.locationId))?.timezone), number: `${config.number_prefix}-2026-0001`, score: 92, id: 'vorschau' });
       return { pdf_base64: pdf.toString('base64') };
     });
-    router.patch('/api/certificates/templates/:id', 'location', (ctx) => {
-      const t = mustTemplate(ctx);
-      const patch: Record<string, any> = { ...fieldsOf(ctx, t), updated_at: now() };
+    router.patch('/api/certificates/templates/:id', 'location', async (ctx) => {
+      const t = (await mustTemplate(ctx));
+      const patch: Record<string, any> = { ...(await fieldsOf(ctx, t)), updated_at: now() };
       if (ctx.body?.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 120 });
       if (ctx.body?.enabled !== undefined) patch.enabled = ctx.body.enabled ? 1 : 0;
-      db.update('certificate_templates', t.id, patch, ctx.locationId);
-      return templateOut(templateOf(ctx.locationId, t.id)!);
+      await db.update('certificate_templates', t.id, patch, ctx.locationId);
+      return (await templateOut((await templateOf(ctx.locationId, t.id))!));
     });
-    router.delete('/api/certificates/templates/:id', 'location', (ctx) => {
-      const t = mustTemplate(ctx);
-      db.run('DELETE FROM certificate_templates WHERE id = ?', t.id);
+    router.delete('/api/certificates/templates/:id', 'location', async (ctx) => {
+      const t = (await mustTemplate(ctx));
+      await db.run('DELETE FROM certificate_templates WHERE id = ?', t.id);
       return { ok: true };
     });
 
     // --- the PDF ----------------------------------------------------------------------------------------------------
-    const imageOf = (loc: string, uploadId: string): Buffer | null => {
+    const imageOf = async (loc: string, uploadId: string): Promise<Buffer | null> => {
       if (!uploadId) return null;
-      const u = db.get<any>('SELECT file FROM uploads WHERE id = ? AND location_id = ?', uploadId, loc);
+      const u = (await db.get<any>('SELECT file FROM uploads WHERE id = ? AND location_id = ?', uploadId, loc));
       const path = u && join(uploads, u.file);
       return path && existsSync(path) ? readFileSync(path) : null;
     };
-    function renderPdf(loc: string, config: CertConfig, o: { name: string; course: string; date: string; number: string; score?: number | null; id: string }): Buffer {
-      return certificatePdf({ cfg: config, name: o.name, course: o.course, date: o.date, number: o.number, verifyUrl: `${app.baseUrl()}/zertifikat/${o.id}`, score: o.score, logo: imageOf(loc, config.logo_upload_id), signature: imageOf(loc, config.signature_upload_id) });
+    async function renderPdf(loc: string, config: CertConfig, o: { name: string; course: string; date: string; number: string; score?: number | null; id: string }): Promise<Buffer> {
+      return certificatePdf({ cfg: config, name: o.name, course: o.course, date: o.date, number: o.number, verifyUrl: `${app.baseUrl()}/zertifikat/${o.id}`, score: o.score, logo: (await imageOf(loc, config.logo_upload_id)), signature: (await imageOf(loc, config.signature_upload_id)) });
     }
-    const pdfOf = (c: Certificate): Buffer => {
+    const pdfOf = async (c: Certificate): Promise<Buffer> => {
       const file = join(dir, `${c.id}.pdf`);
       if (existsSync(file)) return readFileSync(file);
-      const tz = app.location(c.location_id)?.timezone;
-      const pdf = renderPdf(c.location_id, c.config, { name: c.recipient_name, course: c.course_title, date: deDate(c.issued_at, tz), number: c.number, score: c.score_percent, id: c.id });
+      const tz = (await app.location(c.location_id))?.timezone;
+      const pdf = (await renderPdf(c.location_id, c.config, { name: c.recipient_name, course: c.course_title, date: deDate(c.issued_at, tz), number: c.number, score: c.score_percent, id: c.id }));
       mkdirSync(dir, { recursive: true });
       writeFileSync(file, pdf);
       return pdf;
     };
-    const pdfResult = (c: Certificate, inline = true): RawResult => ({ __raw: true, status: 200, headers: { 'content-type': 'application/pdf', 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="zertifikat-${c.number}.pdf"`, 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff' }, body: pdfOf(c) });
+    const pdfResult = async (c: Certificate, inline = true): Promise<RawResult> => ({ __raw: true, status: 200, headers: { 'content-type': 'application/pdf', 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="zertifikat-${c.number}.pdf"`, 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff' }, body: (await pdfOf(c)) });
 
     // --- issuing --------------------------------------------------------------------------------------------------------
-    const certOf = (loc: string, cid: string): Certificate | undefined => {
-      const r = db.get<any>('SELECT * FROM certificates WHERE id = ? AND location_id = ?', cid, loc);
+    const certOf = async (loc: string, cid: string): Promise<Certificate | undefined> => {
+      const r = (await db.get<any>('SELECT * FROM certificates WHERE id = ? AND location_id = ?', cid, loc));
       return r ? { ...r, config: cleanCertConfig(json(r.config, {})) } : undefined;
     };
     const urls = (c: Pick<Certificate, 'id'>) => ({ url: `${app.baseUrl()}/zertifikat/${c.id}`, pdf_url: `${app.baseUrl()}/zertifikat/${c.id}/pdf` });
     const certOut = (c: Certificate) => ({ ...c, config: undefined, revoked: !!c.revoked_at, ...urls(c) });
-    const nextNumber = (loc: string, prefix: string) => {
+    const nextNumber = async (loc: string, prefix: string) => {
       const year = new Date().getUTCFullYear();
-      let n = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM certificates WHERE location_id = ?', loc)!.n + 1;
+      let n = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM certificates WHERE location_id = ?', loc))!.n + 1;
       let number = `${prefix}-${year}-${String(n).padStart(4, '0')}`;
-      while (db.get('SELECT 1 FROM certificates WHERE location_id = ? AND number = ?', loc, number)) number = `${prefix}-${year}-${String(++n).padStart(4, '0')}`;
+      while ((await db.get('SELECT 1 FROM certificates WHERE location_id = ? AND number = ?', loc, number))) number = `${prefix}-${year}-${String(++n).padStart(4, '0')}`;
       return number;
     };
 
@@ -237,34 +238,34 @@ export const quizCertificatesModule: Module = {
      * issuing finds no template (`auto`), so a course without a template simply has no certificate.
      */
     async function issue(loc: string, o: { courseId: string; contactId: string; templateId?: string; score?: number | null; source: string; by?: string; ctx?: Ctx; fallback?: boolean }) {
-      const course = getCourse(app, loc, o.courseId);
-      const contact = getContact(app, loc, o.contactId);
+      const course = (await getCourse(app, loc, o.courseId));
+      const contact = (await getContact(app, loc, o.contactId));
       if (!course) throw notFound('Kurs nicht gefunden');
       if (!contact) throw notFound('Kontakt nicht gefunden');
-      const existing = db.get<any>('SELECT * FROM certificates WHERE course_id = ? AND contact_id = ? AND revoked_at IS NULL', course.id, contact.id);
-      if (existing) return { certificate: certOf(loc, existing.id)!, created: false };
+      const existing = (await db.get<any>('SELECT * FROM certificates WHERE course_id = ? AND contact_id = ? AND revoked_at IS NULL', course.id, contact.id));
+      if (existing) return { certificate: (await certOf(loc, existing.id))!, created: false };
       let template: Template | undefined;
       if (o.templateId) {
-        template = templateOf(loc, o.templateId);
+        template = (await templateOf(loc, o.templateId));
         if (!template) throw notFound('Vorlage nicht gefunden');
       } else {
-        const t = db.get<any>(`SELECT * FROM certificate_templates WHERE location_id = ? AND enabled = 1 AND course_id = ? ORDER BY created_at LIMIT 1`, loc, course.id) ?? db.get<any>(`SELECT * FROM certificate_templates WHERE location_id = ? AND enabled = 1 AND course_id IS NULL ORDER BY created_at LIMIT 1`, loc);
+        const t = (await db.get<any>(`SELECT * FROM certificate_templates WHERE location_id = ? AND enabled = 1 AND course_id = ? ORDER BY created_at LIMIT 1`, loc, course.id)) ?? (await db.get<any>(`SELECT * FROM certificate_templates WHERE location_id = ? AND enabled = 1 AND course_id IS NULL ORDER BY created_at LIMIT 1`, loc));
         template = t ? { ...t, config: cleanCertConfig(json(t.config, {})) } : undefined;
       }
       if (!template && !o.fallback) return null;
-      const config = template?.config ?? cleanCertConfig({ issuer: brand(loc).name }, DEFAULT_CERT);
+      const config = template?.config ?? cleanCertConfig({ issuer: (await brand(loc)).name }, DEFAULT_CERT);
       const cid = id(22);
-      const number = nextNumber(loc, config.number_prefix);
-      const enrollment = db.get<any>('SELECT id FROM course_enrollments WHERE course_id = ? AND contact_id = ?', course.id, contact.id);
+      const number = (await nextNumber(loc, config.number_prefix));
+      const enrollment = (await db.get<any>('SELECT id FROM course_enrollments WHERE course_id = ? AND contact_id = ?', course.id, contact.id));
       const row = { id: cid, location_id: loc, template_id: template?.id ?? null, course_id: course.id, contact_id: contact.id, enrollment_id: enrollment?.id ?? null, number, recipient_name: contactName(contact).trim() || (contact.email ? contact.email.split('@')[0] : 'Teilnehmer:in'), course_title: course.title, score_percent: o.score ?? null, issued_at: now(), config, source: o.source, revoked_at: null, revoked_reason: '', created_at: now() };
-      db.insert('certificates', row);
-      const cert = certOf(loc, cid)!;
-      pdfOf(cert);
-      logActivity(app, loc, contact.id, 'certificate.issued', `Certificate ${number} issued for “${course.title}”`);
-      auditLog(app, o.ctx, loc, 'certificate.issue', `Certificate ${number} for ${row.recipient_name} (${course.title}, ${o.source})`, cid, o.ctx ? undefined : (o.by ?? 'System'));
+      await db.insert('certificates', row);
+      const cert = (await certOf(loc, cid))!;
+      await pdfOf(cert);
+      await logActivity(app, loc, contact.id, 'certificate.issued', `Certificate ${number} issued for “${course.title}”`);
+      await auditLog(app, o.ctx, loc, 'certificate.issue', `Certificate ${number} for ${row.recipient_name} (${course.title}, ${o.source})`, cid, o.ctx ? undefined : (o.by ?? 'System'));
       app.events.emit(loc, 'certificate.issued', { contactId: contact.id, certificateId: cid, courseId: course.id, course: { id: course.id, title: course.title }, certificate: { id: cid, number, ...urls({ id: cid }) }, percent: o.score ?? null, source: o.source });
       if (config.send_email && contact.email) {
-        void sendToContact(app, loc, { contactId: contact.id, channel: 'email', subject: `Your certificate for ‘${course.title}’`, body: `Hallo ${contact.first_name || ''},\n\nglückwunsch! Dein Zertifikat für „${course.title}“ ist fertig.\n\nPDF: ${urls({ id: cid }).pdf_url}\nPrüfseite (zum Teilen): ${urls({ id: cid }).url}\n\n${app.location(loc)?.name ?? ''}`, source: 'Kurse', ignoreDnd: true }).catch(() => undefined);
+        void sendToContact(app, loc, { contactId: contact.id, channel: 'email', subject: `Your certificate for ‘${course.title}’`, body: `Hallo ${contact.first_name || ''},\n\nglückwunsch! Dein Zertifikat für „${course.title}“ ist fertig.\n\nPDF: ${urls({ id: cid }).pdf_url}\nPrüfseite (zum Teilen): ${urls({ id: cid }).url}\n\n${(await app.location(loc))?.name ?? ''}`, source: 'Kurse', ignoreDnd: true }).catch(() => undefined);
       }
       return { certificate: cert, created: true };
     }
@@ -273,7 +274,7 @@ export const quizCertificatesModule: Module = {
     app.events.on('course.completed', async (e) => {
       const { contactId, courseId } = e.data;
       if (!contactId || !courseId) return;
-      const t = db.get<any>(`SELECT * FROM certificate_templates WHERE location_id = ? AND enabled = 1 AND issue_on = 'completion' AND (course_id = ? OR course_id IS NULL) ORDER BY course_id IS NULL LIMIT 1`, e.locationId, courseId);
+      const t = (await db.get<any>(`SELECT * FROM certificate_templates WHERE location_id = ? AND enabled = 1 AND issue_on = 'completion' AND (course_id = ? OR course_id IS NULL) ORDER BY course_id IS NULL LIMIT 1`, e.locationId, courseId));
       if (!t) return;
       try {
         await issue(e.locationId, { courseId, contactId, templateId: t.id, source: 'completion' });
@@ -283,7 +284,7 @@ export const quizCertificatesModule: Module = {
     });
     app.events.on('quiz.passed', async (e) => {
       const { contactId, courseId, quizId, percent } = e.data;
-      const t = db.get<any>(`SELECT * FROM certificate_templates WHERE location_id = ? AND enabled = 1 AND issue_on = 'quiz' AND quiz_id = ? LIMIT 1`, e.locationId, quizId);
+      const t = (await db.get<any>(`SELECT * FROM certificate_templates WHERE location_id = ? AND enabled = 1 AND issue_on = 'quiz' AND quiz_id = ? LIMIT 1`, e.locationId, quizId));
       if (!t || !contactId) return;
       try {
         await issue(e.locationId, { courseId: t.course_id ?? courseId, contactId, templateId: t.id, score: percent, source: 'quiz' });
@@ -293,46 +294,46 @@ export const quizCertificatesModule: Module = {
     });
 
     // --- admin API for issued certificates -------------------------------------------------------------------------------
-    router.get('/api/certificates', 'location', (ctx) => {
+    router.get('/api/certificates', 'location', async (ctx) => {
       const where = ['c.location_id = ?'];
       const args: any[] = [ctx.locationId];
       for (const [k, col] of [['course_id', 'c.course_id'], ['contact_id', 'c.contact_id']] as const) {
         const v = ctx.query.get(k);
         if (v) (where.push(`${col} = ?`), args.push(v));
       }
-      return db
-        .all<any>(`SELECT c.*, k.email FROM certificates c LEFT JOIN contacts k ON k.id = c.contact_id WHERE ${where.join(' AND ')} ORDER BY c.issued_at DESC LIMIT ?`, ...args, clampLimit(ctx.query.get('limit'), 100, 500))
+      return (await db
+        .all<any>(`SELECT c.*, k.email FROM certificates c LEFT JOIN contacts k ON k.id = c.contact_id WHERE ${where.join(' AND ')} ORDER BY c.issued_at DESC LIMIT ?`, ...args, clampLimit(ctx.query.get('limit'), 100, 500)))
         .map((r) => ({ ...certOut({ ...r, config: cleanCertConfig(json(r.config, {})) }), email: r.email ?? '' }));
     });
     router.post('/api/certificates/issue', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       let contactId = clip(b.contact_id, 40);
-      if (contactId && !getContact(app, ctx.locationId, contactId)) throw notFound('Kontakt nicht gefunden');
+      if (contactId && !(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
       if (!contactId) {
         const email = String(b.email ?? '').trim().toLowerCase();
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Kontakt oder gültige E-Mail angeben');
-        contactId = upsertContact(app, ctx.locationId, { email, name: clip(b.name, 120) }, { source: 'Zertifikate' }).contact.id;
+        contactId = (await upsertContact(app, ctx.locationId, { email, name: clip(b.name, 120) }, { source: 'Zertifikate' })).contact.id;
       }
       const r = await issue(ctx.locationId, { courseId: clip(b.course_id, 40), contactId, templateId: clip(b.template_id, 40) || undefined, source: 'manual', ctx, fallback: true });
       return { ...certOut(r!.certificate), created: r!.created };
     });
-    router.get('/api/certificates/:id/pdf', 'location', (ctx): RawResult => {
-      const c = certOf(ctx.locationId, ctx.params.id);
+    router.get('/api/certificates/:id/pdf', 'location', async (ctx): Promise<RawResult> => {
+      const c = (await certOf(ctx.locationId, ctx.params.id));
       if (!c) throw notFound('Zertifikat nicht gefunden');
       return pdfResult(c);
     });
-    router.post('/api/certificates/:id/revoke', 'location', (ctx) => {
-      const c = certOf(ctx.locationId, ctx.params.id);
+    router.post('/api/certificates/:id/revoke', 'location', async (ctx) => {
+      const c = (await certOf(ctx.locationId, ctx.params.id));
       if (!c) throw notFound('Zertifikat nicht gefunden');
       if (c.revoked_at) throw bad('Dieses Zertifikat ist schon widerrufen');
-      db.run('UPDATE certificates SET revoked_at = ?, revoked_reason = ? WHERE id = ?', now(), clip(ctx.body?.reason, 300), c.id);
-      logActivity(app, c.location_id, c.contact_id, 'certificate.revoked', `Zertifikat ${c.number} widerrufen`);
-      return certOut(certOf(ctx.locationId, c.id)!);
+      await db.run('UPDATE certificates SET revoked_at = ?, revoked_reason = ? WHERE id = ?', now(), clip(ctx.body?.reason, 300), c.id);
+      await logActivity(app, c.location_id, c.contact_id, 'certificate.revoked', `Zertifikat ${c.number} widerrufen`);
+      return certOut((await certOf(ctx.locationId, c.id))!);
     });
     router.post('/api/certificates/:id/resend', 'location', async (ctx) => {
-      const c = certOf(ctx.locationId, ctx.params.id);
+      const c = (await certOf(ctx.locationId, ctx.params.id));
       if (!c || c.revoked_at) throw notFound('Zertifikat nicht gefunden');
-      const m = await sendToContact(app, c.location_id, { contactId: c.contact_id, channel: 'email', subject: `Your certificate for ‘${c.course_title}’`, body: `Hallo,\n\nhier noch einmal dein Zertifikat für „${c.course_title}“:\nPDF: ${urls(c).pdf_url}\nPrüfseite: ${urls(c).url}\n\n${app.location(c.location_id)?.name ?? ''}`, source: 'Kurse', ignoreDnd: true, userId: ctx.user?.id });
+      const m = await sendToContact(app, c.location_id, { contactId: c.contact_id, channel: 'email', subject: `Your certificate for ‘${c.course_title}’`, body: `Hallo,\n\nhier noch einmal dein Zertifikat für „${c.course_title}“:\nPDF: ${urls(c).pdf_url}\nPrüfseite: ${urls(c).url}\n\n${(await app.location(c.location_id))?.name ?? ''}`, source: 'Kurse', ignoreDnd: true, userId: ctx.user?.id });
       if (m.status === 'failed') throw bad(String(m.error));
       return { ok: true };
     });
@@ -344,16 +345,16 @@ export const quizCertificatesModule: Module = {
       r.headers['x-robots-tag'] = 'noindex';
       return r;
     };
-    const publicCert = (cid: string): Certificate | undefined => {
+    const publicCert = async (cid: string): Promise<Certificate | undefined> => {
       if (!/^[A-Za-z0-9]{22}$/.test(cid)) return undefined;
-      const r = db.get<any>('SELECT * FROM certificates WHERE id = ?', cid);
+      const r = (await db.get<any>('SELECT * FROM certificates WHERE id = ?', cid));
       return r ? { ...r, config: cleanCertConfig(json(r.config, {})) } : undefined;
     };
-    router.get('/zertifikat/:id', 'public', (ctx) => {
+    router.get('/zertifikat/:id', 'public', async (ctx) => {
       if (VERIFY_LIMIT(ctx.ip)) return page('Zu viele Anfragen', '<h1>Too many enquiries</h1><p class="muted">Please try again in a few minutes.</p>', 429);
-      const c = publicCert(ctx.params.id);
+      const c = (await publicCert(ctx.params.id));
       if (!c) return page('Zertifikat nicht gefunden', '<h1>No certificate found</h1><p class="muted">There is no certificate for this address. Please check the link or the number.</p>', 404);
-      const loc = app.location(c.location_id);
+      const loc = (await app.location(c.location_id));
       const issuer = c.config.issuer || loc?.settings?.branding?.name || loc?.name || '';
       const date = deDate(c.issued_at, loc?.timezone);
       const color = /^#[0-9a-f]{6}$/i.test(c.config.color) ? c.config.color : undefined;
@@ -376,9 +377,9 @@ ${c.config.show_score && c.score_percent !== null ? `<tr><td class="muted">Ergeb
         color,
       );
     });
-    router.get('/zertifikat/:id/pdf', 'public', (ctx): RawResult => {
+    router.get('/zertifikat/:id/pdf', 'public', async (ctx): Promise<RawResult> => {
       if (VERIFY_LIMIT(ctx.ip)) throw notFound();
-      const c = publicCert(ctx.params.id);
+      const c = (await publicCert(ctx.params.id));
       if (!c || c.revoked_at) throw notFound('Zertifikat nicht gefunden');
       return pdfResult(c);
     });
@@ -386,8 +387,8 @@ ${c.config.show_score && c.score_percent !== null ? `<tr><td class="muted">Ergeb
     // --- member area: the person's certificates ---------------------------------------------------------------------------------
     app.services.portalDashboard = [
       ...(app.services.portalDashboard ?? []),
-      (p: any, m: any) => {
-        const list = db.all<Certificate>('SELECT * FROM certificates WHERE location_id = ? AND contact_id = ? AND revoked_at IS NULL ORDER BY issued_at DESC LIMIT 50', p.locationId, m.contact.id);
+      async (p: any, m: any) => {
+        const list = (await db.all<Certificate>('SELECT * FROM certificates WHERE location_id = ? AND contact_id = ? AND revoked_at IS NULL ORDER BY issued_at DESC LIMIT 50', p.locationId, m.contact.id));
         if (!list.length) return '';
         return `<h2 style="margin:34px 0 12px" id="zertifikate">Meine Zertifikate</h2><div class="grid">${list
           .map((c) => `<div class="panel"> <b> ${escapeHtml(c.course_title)} </b> <img id="5"/> <div class="muted small"> ${escapeHtml(c.number)} · ${escapeHtml(deDate(c.issued_at, p.loc.timezone))} </div> <p style="margin:12px 0 0"> <a class="btn" href="/zertifikat/${escapeHtml(c.id)}/pdf"> Open PDF </a> <a class="btn ghost" href="/zertifikat/${escapeHtml(c.id)}"> Test page </a></p></div>`)

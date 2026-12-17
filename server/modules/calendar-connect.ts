@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad, notFound, type User } from '../core/http.js';
@@ -93,63 +94,63 @@ export const calendarConnectModule: Module = {
     const { db, router } = app;
     const oauth = () => app.services.oauth;
 
-    const getConn = (cid: string) => parseJson(db.get(`SELECT * FROM oauth_connections WHERE id = ? AND purpose = 'calendar'`, cid), ['settings', 'state']) as OAuthConnection | undefined;
+    const getConn = async (cid: string) => parseJson((await db.get(`SELECT * FROM oauth_connections WHERE id = ? AND purpose = 'calendar'`, cid)), ['settings', 'state']) as OAuthConnection | undefined;
     const apiFor = (c: OAuthConnection): CalendarApi => calendarApi(c.provider, oauth().fetcher(), (force?: boolean) => oauth().token(c.id, force));
-    const links = (cid: string): string[] => db.all('SELECT calendar_id FROM oauth_calendar_links WHERE connection_id = ?', cid).map((r) => r.calendar_id);
-    const log = (cid: string, level: 'info' | 'warn' | 'error', message: string) => {
-      db.run('INSERT INTO oauth_sync_log (connection_id, at, level, message) VALUES (?, ?, ?, ?)', cid, now(), level, message.slice(0, 500));
-      db.run('DELETE FROM oauth_sync_log WHERE connection_id = ? AND id NOT IN (SELECT id FROM oauth_sync_log WHERE connection_id = ? ORDER BY id DESC LIMIT 100)', cid, cid);
+    const links = async (cid: string): Promise<string[]> => (await db.all('SELECT calendar_id FROM oauth_calendar_links WHERE connection_id = ?', cid)).map((r) => r.calendar_id);
+    const log = async (cid: string, level: 'info' | 'warn' | 'error', message: string) => {
+      await db.run('INSERT INTO oauth_sync_log (connection_id, at, level, message) VALUES (?, ?, ?, ?)', cid, now(), level, message.slice(0, 500));
+      await db.run('DELETE FROM oauth_sync_log WHERE connection_id = ? AND id NOT IN (SELECT id FROM oauth_sync_log WHERE connection_id = ? ORDER BY id DESC LIMIT 100)', cid, cid);
       if (level !== 'info') console.warn(`[calendar-connect] ${cid}: ${message}`);
     };
-    const patchState = (cid: string, patch: Record<string, any>) => {
-      const cur = getConn(cid)?.state ?? {};
+    const patchState = async (cid: string, patch: Record<string, any>) => {
+      const cur = (await getConn(cid))?.state ?? {};
       oauth().setState(cid, { ...cur, ...patch });
     };
     const label = (c: OAuthConnection) => (c.provider === 'google' ? 'Google' : 'Outlook');
 
     // --- busy times -------------------------------------------------------------------
     const prevBusy = app.services.externalBusy;
-    app.services.externalBusy = (cal: { id: string }, from: string, to: string) => [
-      ...(prevBusy?.(cal, from, to) ?? []),
-      ...db.all(
+    app.services.externalBusy = async (cal: { id: string }, from: string, to: string) => [
+      ...((await prevBusy?.(cal, from, to)) ?? []),
+      ...(await db.all(
         `SELECT b.start_at, b.end_at FROM oauth_busy b JOIN oauth_calendar_links l ON l.connection_id = b.connection_id
          WHERE l.calendar_id = ? AND b.end_at > ? AND b.start_at < ?`,
         cal.id,
         from,
         to,
-      ),
+      )),
     ];
 
     async function refreshBusy(c: OAuthConnection): Promise<number> {
       const check: string[] = c.settings.check_calendars ?? [];
-      const linked = links(c.id);
+      const linked = (await links(c.id));
       if (!check.length || !linked.length) {
-        db.run('DELETE FROM oauth_busy WHERE connection_id = ?', c.id);
-        patchState(c.id, { busy_at: now(), busy_count: 0, busy_error: null, busy_due: false });
+        await db.run('DELETE FROM oauth_busy WHERE connection_id = ?', c.id);
+        await patchState(c.id, { busy_at: now(), busy_count: 0, busy_error: null, busy_due: false });
         return 0;
       }
-      const days = Math.min(365, Math.max(...linked.map((id) => Number(db.get('SELECT max_days FROM calendars WHERE id = ?', id)?.max_days ?? 60))));
+      const days = Math.min(365, Math.max(...(await asyncMap(linked, async (id) => Number((await db.get('SELECT max_days FROM calendars WHERE id = ?', id))?.max_days ?? 60)))));
       const from = new Date(Date.now() - 864e5).toISOString();
       const to = new Date(Date.now() + (days + 2) * 864e5).toISOString();
-      const own = new Set(db.all(`SELECT external_event_id FROM oauth_event_map WHERE connection_id = ? AND external_event_id != ''`, c.id).map((r) => r.external_event_id as string));
+      const own = new Set((await db.all(`SELECT external_event_id FROM oauth_event_map WHERE connection_id = ? AND external_event_id != ''`, c.id)).map((r) => r.external_event_id as string));
       try {
         const busy = await apiFor(c).busy(check, from, to, own);
-        db.tx(() => {
-          db.run('DELETE FROM oauth_busy WHERE connection_id = ?', c.id);
-          for (const b of busy.slice(0, 5000)) db.run('INSERT INTO oauth_busy (connection_id, start_at, end_at) VALUES (?, ?, ?)', c.id, b.start_at, b.end_at);
+        await db.tx(async () => {
+          await db.run('DELETE FROM oauth_busy WHERE connection_id = ?', c.id);
+          for (const b of busy.slice(0, 5000)) await db.run('INSERT INTO oauth_busy (connection_id, start_at, end_at) VALUES (?, ?, ?)', c.id, b.start_at, b.end_at);
         });
-        patchState(c.id, { busy_at: now(), busy_count: busy.length, busy_error: null, busy_due: false });
+        await patchState(c.id, { busy_at: now(), busy_count: busy.length, busy_error: null, busy_due: false });
         return busy.length;
       } catch (e) {
         // Keep the last known busy times: better a blocked slot than a double booking.
-        patchState(c.id, { busy_at: now(), busy_error: (e as Error).message, busy_due: false });
+        await patchState(c.id, { busy_at: now(), busy_error: (e as Error).message, busy_due: false });
         throw e;
       }
     }
 
     // --- appointments → external calendar ----------------------------------------------
-    const apptRows = (cid: string) =>
-      db.all(
+    const apptRows = async (cid: string) =>
+      (await db.all(
         // Team calendars: an appointment with hosts goes only to its hosts' calendars (not to everybody who linked the booking calendar),
         // and its own video link is the place.
         `SELECT a.*, k.name AS calendar_name, k.location_id AS cal_location, COALESCE(NULLIF(a.meeting_url, ''), json_extract(k.settings, '$.meeting_location')) AS meeting_location,
@@ -162,11 +163,11 @@ export const calendarConnectModule: Module = {
         cid,
         new Date(Date.now() - 864e5).toISOString(),
         new Date(Date.now() + 400 * 864e5).toISOString(),
-      );
+      ));
     const hashOf = (a: any) => appointmentHash(a, a.meeting_location ?? '');
-    const inputOf = (c: OAuthConnection, a: any): EventInput => {
+    const inputOf = async (c: OAuthConnection, a: any): Promise<EventInput> => {
       const who = [a.first_name, a.last_name].filter(Boolean).join(' ');
-      const loc = app.location(a.location_id);
+      const loc = (await app.location(a.location_id));
       return {
         title: a.title,
         description: [
@@ -186,46 +187,46 @@ export const calendarConnectModule: Module = {
         key: `${c.id}:${a.id}`,
       };
     };
-    const saveMap = (cid: string, apptId: string, patch: Record<string, any>) => {
-      const cur = db.get('SELECT appointment_id FROM oauth_event_map WHERE connection_id = ? AND appointment_id = ?', cid, apptId);
-      if (!cur) db.insert('oauth_event_map', { connection_id: cid, appointment_id: apptId, ...patch });
+    const saveMap = async (cid: string, apptId: string, patch: Record<string, any>) => {
+      const cur = (await db.get('SELECT appointment_id FROM oauth_event_map WHERE connection_id = ? AND appointment_id = ?', cid, apptId));
+      if (!cur) await db.insert('oauth_event_map', { connection_id: cid, appointment_id: apptId, ...patch });
       else {
         const keys = Object.keys(patch);
-        db.run(`UPDATE oauth_event_map SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE connection_id = ? AND appointment_id = ?`, ...keys.map((k) => patch[k]), cid, apptId);
+        await db.run(`UPDATE oauth_event_map SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE connection_id = ? AND appointment_id = ?`, ...keys.map((k) => patch[k]), cid, apptId);
       }
     };
     const wrote = (cid: string, a: any, calId: string, ev: ExtEvent) =>
       saveMap(cid, a.id, { external_calendar_id: calId, external_event_id: ev.id, etag: ev.etag, synced_hash: hashOf(a), ext_start: ev.start || a.start_at, ext_end: ev.end || a.end_at, ext_updated: ev.updated || now(), deleted: 0, attempts: 0, next_attempt_at: null, last_error: null, synced_at: now() });
-    const touchedAt = (apptId: string): string => db.get('SELECT changed_at FROM oauth_appt_touch WHERE appointment_id = ?', apptId)?.changed_at ?? '';
+    const touchedAt = async (apptId: string): Promise<string> => (await db.get('SELECT changed_at FROM oauth_appt_touch WHERE appointment_id = ?', apptId))?.changed_at ?? '';
 
     /** Apply an external move or deletion to the appointment (marks it as in sync). */
-    function applyExternal(c: OAuthConnection, a: any, m: any, ev: ExtEvent | null) {
+    async function applyExternal(c: OAuthConnection, a: any, m: any, ev: ExtEvent | null) {
       const loc = a.location_id;
       if (!ev || ev.cancelled) {
         if (a.status !== 'cancelled') {
-          db.run(`UPDATE appointments SET status = 'cancelled' WHERE id = ?`, a.id);
-          const next = db.get('SELECT * FROM appointments WHERE id = ?', a.id)!;
-          if (a.contact_id) logActivity(app, loc, a.contact_id, 'appointment.status_changed', `Termin in ${label(c)} gelöscht – abgesagt`);
+          await db.run(`UPDATE appointments SET status = 'cancelled' WHERE id = ?`, a.id);
+          const next = (await db.get('SELECT * FROM appointments WHERE id = ?', a.id))!;
+          if (a.contact_id) await logActivity(app, loc, a.contact_id, 'appointment.status_changed', `Termin in ${label(c)} gelöscht – abgesagt`);
           app.events.emit(loc, 'appointment.status_changed', { contactId: a.contact_id, appointment: next, status: 'cancelled', calendarId: a.calendar_id, source: c.provider });
         }
-        saveMap(c.id, a.id, { deleted: 1, synced_hash: hashOf({ ...a, status: 'cancelled' }), ext_updated: ev?.updated || now(), attempts: 0, next_attempt_at: null, last_error: null, synced_at: now() });
-        log(c.id, 'info', `„${a.title}“ wurde in ${label(c)} gelöscht → hier abgesagt`);
+        await saveMap(c.id, a.id, { deleted: 1, synced_hash: hashOf({ ...a, status: 'cancelled' }), ext_updated: ev?.updated || now(), attempts: 0, next_attempt_at: null, last_error: null, synced_at: now() });
+        await log(c.id, 'info', `„${a.title}“ wurde in ${label(c)} gelöscht → hier abgesagt`);
         return;
       }
-      db.run('UPDATE appointments SET start_at = ?, end_at = ?, reminder_sent = 0 WHERE id = ?', ev.start, ev.end, a.id);
-      const tz = db.get('SELECT timezone FROM calendars WHERE id = ?', a.calendar_id)?.timezone ?? 'Europe/Berlin';
-      if (a.contact_id) logActivity(app, loc, a.contact_id, 'appointment.rescheduled', `Termin in ${label(c)} verschoben: ${formatInTz(ev.start, tz)}`);
-      saveMap(c.id, a.id, { synced_hash: hashOf({ ...a, start_at: ev.start, end_at: ev.end }), ext_start: ev.start, ext_end: ev.end, ext_updated: ev.updated || now(), etag: ev.etag || m?.etag || '', attempts: 0, next_attempt_at: null, last_error: null, synced_at: now() });
-      log(c.id, 'info', `„${a.title}“ in ${label(c)} verschoben auf ${formatInTz(ev.start, tz)}`);
+      await db.run('UPDATE appointments SET start_at = ?, end_at = ?, reminder_sent = 0 WHERE id = ?', ev.start, ev.end, a.id);
+      const tz = (await db.get('SELECT timezone FROM calendars WHERE id = ?', a.calendar_id))?.timezone ?? 'Europe/Berlin';
+      if (a.contact_id) await logActivity(app, loc, a.contact_id, 'appointment.rescheduled', `Termin in ${label(c)} verschoben: ${formatInTz(ev.start, tz)}`);
+      await saveMap(c.id, a.id, { synced_hash: hashOf({ ...a, start_at: ev.start, end_at: ev.end }), ext_start: ev.start, ext_end: ev.end, ext_updated: ev.updated || now(), etag: ev.etag || m?.etag || '', attempts: 0, next_attempt_at: null, last_error: null, synced_at: now() });
+      await log(c.id, 'info', `„${a.title}“ in ${label(c)} verschoben auf ${formatInTz(ev.start, tz)}`);
     }
 
     async function pushChanges(c: OAuthConnection, api: CalendarApi, res: SyncResult) {
       const target: string = c.settings.target_calendar ?? '';
       if (!target) return;
-      const maps = new Map(db.all('SELECT * FROM oauth_event_map WHERE connection_id = ?', c.id).map((m) => [m.appointment_id, m]));
+      const maps = new Map((await db.all('SELECT * FROM oauth_event_map WHERE connection_id = ?', c.id)).map((m) => [m.appointment_id, m]));
       const t = now();
       const ops: { kind: 'create' | 'patch' | 'delete' | 'move' | 'orphan'; a: any; m?: any }[] = [];
-      for (const a of apptRows(c.id)) {
+      for (const a of (await apptRows(c.id))) {
         const m = maps.get(a.id);
         const active = a.status !== 'cancelled';
         if (m?.next_attempt_at && m.next_attempt_at > t) continue;
@@ -237,27 +238,27 @@ export const calendarConnectModule: Module = {
         else if (hashOf(a) !== m.synced_hash) ops.push({ kind: 'patch', a, m });
       }
       // Appointments deleted here: remove their events.
-      for (const m of db.all(`SELECT * FROM oauth_event_map WHERE connection_id = ? AND deleted = 0 AND external_event_id != '' AND appointment_id NOT IN (SELECT id FROM appointments)`, c.id)) {
+      for (const m of (await db.all(`SELECT * FROM oauth_event_map WHERE connection_id = ? AND deleted = 0 AND external_event_id != '' AND appointment_id NOT IN (SELECT id FROM appointments)`, c.id))) {
         if (!(m.next_attempt_at && m.next_attempt_at > t)) ops.push({ kind: 'orphan', a: { id: m.appointment_id, title: '' }, m });
       }
       for (const op of ops.slice(0, MAX_OPS_PER_RUN)) {
         const { a, m } = op;
         try {
           if (op.kind === 'create') {
-            wrote(c.id, a, target, await api.create(target, inputOf(c, a)));
+            await wrote(c.id, a, target, await api.create(target, (await inputOf(c, a))));
             res.created++;
           } else if (op.kind === 'delete' || op.kind === 'orphan') {
             await api.remove(m.external_calendar_id, m.external_event_id);
-            if (op.kind === 'orphan') db.run('DELETE FROM oauth_event_map WHERE connection_id = ? AND appointment_id = ?', c.id, m.appointment_id);
-            else saveMap(c.id, a.id, { deleted: 1, synced_hash: hashOf(a), attempts: 0, next_attempt_at: null, last_error: null, synced_at: now() });
+            if (op.kind === 'orphan') await db.run('DELETE FROM oauth_event_map WHERE connection_id = ? AND appointment_id = ?', c.id, m.appointment_id);
+            else await saveMap(c.id, a.id, { deleted: 1, synced_hash: hashOf(a), attempts: 0, next_attempt_at: null, last_error: null, synced_at: now() });
             res.deleted++;
           } else if (op.kind === 'move') {
             await api.remove(m.external_calendar_id, m.external_event_id);
-            wrote(c.id, a, target, await api.create(target, { ...inputOf(c, a), key: `${c.id}:${a.id}:${target}` }));
+            await wrote(c.id, a, target, await api.create(target, { ...(await inputOf(c, a)), key: `${c.id}:${a.id}:${target}` }));
             res.updated++;
           } else {
             try {
-              wrote(c.id, a, m.external_calendar_id, await api.patch(m.external_calendar_id, m.external_event_id, inputOf(c, a), m.etag || undefined));
+              await wrote(c.id, a, m.external_calendar_id, await api.patch(m.external_calendar_id, m.external_event_id, (await inputOf(c, a)), m.etag || undefined));
               res.updated++;
             } catch (e) {
               const gone = e instanceof ProviderError && (e.status === 404 || e.status === 410);
@@ -265,16 +266,16 @@ export const calendarConnectModule: Module = {
               // Changed (or deleted) on both sides since the last sync: the later change wins.
               res.conflicts++;
               const ev = gone ? null : await api.get(m.external_calendar_id, m.external_event_id);
-              const local = touchedAt(a.id);
+              const local = (await touchedAt(a.id));
               const external = ev?.updated || (gone ? '' : now());
               if (local && local > external) {
-                if (ev && !ev.cancelled) wrote(c.id, a, m.external_calendar_id, await api.patch(m.external_calendar_id, m.external_event_id, inputOf(c, a)));
-                else wrote(c.id, a, target, await api.create(target, inputOf(c, a)));
-                log(c.id, 'warn', `Konflikt bei „${a.title}“: hier zuletzt geändert – ${label(c)} überschrieben`);
+                if (ev && !ev.cancelled) await wrote(c.id, a, m.external_calendar_id, await api.patch(m.external_calendar_id, m.external_event_id, (await inputOf(c, a))));
+                else await wrote(c.id, a, target, await api.create(target, (await inputOf(c, a))));
+                await log(c.id, 'warn', `Konflikt bei „${a.title}“: hier zuletzt geändert – ${label(c)} überschrieben`);
                 res.updated++;
               } else {
-                applyExternal(c, a, m, ev);
-                log(c.id, 'warn', `Konflikt bei „${a.title}“: in ${label(c)} zuletzt geändert – Termin hier angepasst`);
+                await applyExternal(c, a, m, ev);
+                await log(c.id, 'warn', `Konflikt bei „${a.title}“: in ${label(c)} zuletzt geändert – Termin hier angepasst`);
                 res.pulled++;
               }
             }
@@ -283,13 +284,13 @@ export const calendarConnectModule: Module = {
           if (e instanceof OAuthError) throw e;
           const attempts = Number(m?.attempts ?? 0) + 1;
           const msg = (e as Error).message;
-          saveMap(c.id, a.id, { attempts, next_attempt_at: new Date(Date.now() + backoffMs(attempts)).toISOString(), last_error: msg.slice(0, 500), ...(m ? {} : { external_calendar_id: target }) });
-          if (attempts === 1 || attempts % 5 === 0) log(c.id, 'error', `${a.title || 'Termin'}: ${msg} (Versuch ${attempts})`);
+          await saveMap(c.id, a.id, { attempts, next_attempt_at: new Date(Date.now() + backoffMs(attempts)).toISOString(), last_error: msg.slice(0, 500), ...(m ? {} : { external_calendar_id: target }) });
+          if (attempts === 1 || attempts % 5 === 0) await log(c.id, 'error', `${a.title || 'Termin'}: ${msg} (Versuch ${attempts})`);
           res.errors.push(msg);
         }
       }
       // Moved or cancelled appointments free their old slot sooner.
-      if (res.created || res.updated || res.deleted) patchState(c.id, { busy_due: true });
+      if (res.created || res.updated || res.deleted) await patchState(c.id, { busy_due: true });
     }
 
     // --- external calendar → appointments ------------------------------------------------
@@ -302,49 +303,49 @@ export const calendarConnectModule: Module = {
       const cs = await api.changes(target, fresh ? st.cursor : null, window);
       for (const ev of cs.events) {
         if (!ev.id) continue;
-        const m = db.get(`SELECT * FROM oauth_event_map WHERE connection_id = ? AND external_event_id = ? AND deleted = 0`, c.id, ev.id);
+        const m = (await db.get(`SELECT * FROM oauth_event_map WHERE connection_id = ? AND external_event_id = ? AND deleted = 0`, c.id, ev.id));
         if (!m) continue; // not one of ours: its time counts as busy via refreshBusy
-        const a = db.get('SELECT * FROM appointments WHERE id = ?', m.appointment_id);
+        const a = (await db.get('SELECT * FROM appointments WHERE id = ?', m.appointment_id));
         if (!a) continue; // deleted here: pushChanges removes the event
-        const ka = db.get(`SELECT json_extract(settings, '$.meeting_location') AS meeting_location FROM calendars WHERE id = ?`, a.calendar_id);
+        const ka = (await db.get(`SELECT json_extract(settings, '$.meeting_location') AS meeting_location FROM calendars WHERE id = ?`, a.calendar_id));
         a.meeting_location = a.meeting_url || ka?.meeting_location || '';
         if (!ev.cancelled && ev.start === m.ext_start && ev.end === m.ext_end) {
           // Our own write coming back, or a change we don't sync (title, colour…).
-          saveMap(c.id, a.id, { etag: ev.etag || m.etag, ext_updated: ev.updated || m.ext_updated });
+          await saveMap(c.id, a.id, { etag: ev.etag || m.etag, ext_updated: ev.updated || m.ext_updated });
           continue;
         }
         if (!ev.cancelled && ev.start === a.start_at && ev.end === a.end_at) {
-          saveMap(c.id, a.id, { etag: ev.etag || m.etag, ext_start: ev.start, ext_end: ev.end, ext_updated: ev.updated || m.ext_updated });
+          await saveMap(c.id, a.id, { etag: ev.etag || m.etag, ext_start: ev.start, ext_end: ev.end, ext_updated: ev.updated || m.ext_updated });
           continue;
         }
         if (ev.cancelled && a.status === 'cancelled') {
-          saveMap(c.id, a.id, { deleted: 1, synced_hash: hashOf(a) });
+          await saveMap(c.id, a.id, { deleted: 1, synced_hash: hashOf(a) });
           continue;
         }
         const localPending = hashOf(a) !== m.synced_hash;
-        const local = touchedAt(a.id);
+        const local = (await touchedAt(a.id));
         if (localPending && local && local > (ev.updated || '')) {
           // Changed here after the change over there: ours wins and goes out with the next push.
           res.conflicts++;
-          saveMap(c.id, a.id, ev.cancelled ? { deleted: 1, synced_hash: '' } : { etag: '' });
-          log(c.id, 'warn', `Konflikt bei „${a.title}“: hier zuletzt geändert – ${label(c)} wird überschrieben`);
+          await saveMap(c.id, a.id, ev.cancelled ? { deleted: 1, synced_hash: '' } : { etag: '' });
+          await log(c.id, 'warn', `Konflikt bei „${a.title}“: hier zuletzt geändert – ${label(c)} wird überschrieben`);
           continue;
         }
         if (localPending) {
           res.conflicts++;
-          log(c.id, 'warn', `Konflikt bei „${a.title}“: in ${label(c)} zuletzt geändert – Termin hier angepasst`);
+          await log(c.id, 'warn', `Konflikt bei „${a.title}“: in ${label(c)} zuletzt geändert – Termin hier angepasst`);
         }
         if (!ev.cancelled && a.status === 'cancelled') continue; // cancelled here: the push deletes it
-        applyExternal(c, a, m, ev);
+        await applyExternal(c, a, m, ev);
         res.pulled++;
       }
-      patchState(c.id, { cursor: cs.cursor, cursor_cal: target, ...(cs.reset || !fresh ? { cursor_at: now() } : {}), inbound_at: now(), inbound_error: null });
+      await patchState(c.id, { cursor: cs.cursor, cursor_cal: target, ...(cs.reset || !fresh ? { cursor_at: now() } : {}), inbound_at: now(), inbound_error: null });
     }
 
     /** One sync round for a connection; `force` ignores the intervals. */
     async function syncConnection(cid: string, force = false): Promise<SyncResult> {
       const res: SyncResult = { created: 0, updated: 0, deleted: 0, pulled: 0, conflicts: 0, errors: [] };
-      let c = getConn(cid);
+      let c = (await getConn(cid));
       if (!c) throw notFound();
       if (c.status === 'error' && /neu verbinden/.test(c.last_error ?? '') && !force) return res;
       const api = apiFor(c);
@@ -352,7 +353,7 @@ export const calendarConnectModule: Module = {
         await pushChanges(c, api, res);
         // Only rounds that talked to the provider update "last sync" and the shown error.
         let talked = res.created + res.updated + res.deleted + res.pulled + res.conflicts + res.errors.length > 0;
-        c = getConn(cid)!;
+        c = (await getConn(cid))!;
         const st = c.state ?? {};
         if (force || !st.inbound_at || Date.now() - Date.parse(st.inbound_at) >= INBOUND_EVERY_MS) {
           talked = true;
@@ -360,11 +361,11 @@ export const calendarConnectModule: Module = {
             await pullChanges(c, api, res);
           } catch (e) {
             if (e instanceof OAuthError) throw e;
-            patchState(cid, { inbound_at: now(), inbound_error: (e as Error).message });
-            log(cid, 'error', `Abgleich aus ${label(c)}: ${(e as Error).message}`);
+            await patchState(cid, { inbound_at: now(), inbound_error: (e as Error).message });
+            await log(cid, 'error', `Abgleich aus ${label(c)}: ${(e as Error).message}`);
             res.errors.push((e as Error).message);
           }
-          c = getConn(cid)!;
+          c = (await getConn(cid))!;
         }
         const st2 = c.state ?? {};
         if (force || st2.busy_due || !st2.busy_at || Date.now() - Date.parse(st2.busy_at) >= BUSY_EVERY_MS) {
@@ -373,18 +374,18 @@ export const calendarConnectModule: Module = {
             res.busy = await refreshBusy(c);
           } catch (e) {
             if (e instanceof OAuthError) throw e;
-            log(cid, 'error', `Belegte Zeiten: ${(e as Error).message}`);
+            await log(cid, 'error', `Belegte Zeiten: ${(e as Error).message}`);
             res.errors.push((e as Error).message);
           }
         }
-        if (talked) db.run(`UPDATE oauth_connections SET last_sync_at = ?, status = CASE WHEN last_error LIKE '%neu verbinden%' THEN status ELSE 'ok' END, last_error = CASE WHEN last_error LIKE '%neu verbinden%' THEN last_error ELSE ? END WHERE id = ?`, now(), res.errors[0]?.slice(0, 500) ?? null, cid);
+        if (talked) await db.run(`UPDATE oauth_connections SET last_sync_at = ?, status = CASE WHEN last_error LIKE '%neu verbinden%' THEN status ELSE 'ok' END, last_error = CASE WHEN last_error LIKE '%neu verbinden%' THEN last_error ELSE ? END WHERE id = ?`, now(), res.errors[0]?.slice(0, 500) ?? null, cid);
       } catch (e) {
         const msg = (e as Error).message;
-        if (!(e instanceof OAuthError && e.needsReconnect)) db.run('UPDATE oauth_connections SET last_error = ?, last_sync_at = ? WHERE id = ?', msg.slice(0, 500), now(), cid);
-        log(cid, 'error', msg);
+        if (!(e instanceof OAuthError && e.needsReconnect)) await db.run('UPDATE oauth_connections SET last_error = ?, last_sync_at = ? WHERE id = ?', msg.slice(0, 500), now(), cid);
+        await log(cid, 'error', msg);
         res.errors.push(msg);
       }
-      if (res.created || res.updated || res.deleted || res.pulled) log(cid, 'info', `Abgeglichen: ${res.created} neu, ${res.updated} geändert, ${res.deleted} gelöscht, ${res.pulled} aus ${label(c!)} übernommen`);
+      if (res.created || res.updated || res.deleted || res.pulled) await log(cid, 'info', `Abgeglichen: ${res.created} neu, ${res.updated} geändert, ${res.deleted} gelöscht, ${res.pulled} aus ${label(c!)} übernommen`);
       return res;
     }
     app.services.calendarConnectSync = syncConnection;
@@ -394,7 +395,7 @@ export const calendarConnectModule: Module = {
       if (running) return;
       running = true;
       try {
-        const due = db.all(`SELECT id FROM oauth_connections WHERE purpose = 'calendar' AND EXISTS (SELECT 1 FROM oauth_calendar_links l WHERE l.connection_id = oauth_connections.id)`);
+        const due = (await db.all(`SELECT id FROM oauth_connections WHERE purpose = 'calendar' AND EXISTS (SELECT 1 FROM oauth_calendar_links l WHERE l.connection_id = oauth_connections.id)`));
         for (const r of due) await syncConnection(r.id).catch((e) => console.error('[calendar-connect]', e));
       } finally {
         running = false;
@@ -402,46 +403,46 @@ export const calendarConnectModule: Module = {
     });
 
     // --- routes (per login: "Mein Konto") ------------------------------------------------
-    const mine = (user: User, cid: string) => {
-      const c = getConn(cid);
+    const mine = async (user: User, cid: string) => {
+      const c = (await getConn(cid));
       if (!c || c.user_id !== user.id) throw notFound('Verbindung nicht gefunden');
       return c;
     };
     /** Booking calendars this login may link (sub-accounts with access to "Kalender"). */
-    const usableCalendars = (user: User) => {
+    const usableCalendars = async (user: User) => {
       if (user.permissions && !user.permissions.includes('calendars') && user.role !== 'admin') return [];
-      const rows = db.all(`SELECT k.id, k.name, k.color, k.location_id, l.name AS location_name FROM calendars k JOIN locations l ON l.id = k.location_id ORDER BY l.name, k.name`);
+      const rows = (await db.all(`SELECT k.id, k.name, k.color, k.location_id, l.name AS location_name FROM calendars k JOIN locations l ON l.id = k.location_id ORDER BY l.name, k.name`));
       return user.role === 'admin' ? rows : rows.filter((r) => user.locations.includes(r.location_id));
     };
-    const out = (c: OAuthConnection) => {
+    const out = async (c: OAuthConnection) => {
       const st = c.state ?? {};
-      const counts = db.get(`SELECT SUM(CASE WHEN external_event_id != '' AND deleted = 0 THEN 1 ELSE 0 END) AS synced, SUM(CASE WHEN last_error IS NOT NULL THEN 1 ELSE 0 END) AS failing FROM oauth_event_map WHERE connection_id = ?`, c.id);
+      const counts = (await db.get(`SELECT SUM(CASE WHEN external_event_id != '' AND deleted = 0 THEN 1 ELSE 0 END) AS synced, SUM(CASE WHEN last_error IS NOT NULL THEN 1 ELSE 0 END) AS failing FROM oauth_event_map WHERE connection_id = ?`, c.id));
       return {
         ...connectionOut(c),
         settings: { check_calendars: c.settings.check_calendars ?? [], target_calendar: c.settings.target_calendar ?? '' },
-        booking_calendars: links(c.id),
+        booking_calendars: (await links(c.id)),
         busy: { count: st.busy_count ?? 0, at: st.busy_at ?? null, error: st.busy_error ?? null },
         inbound: { at: st.inbound_at ?? null, error: st.inbound_error ?? null },
         events: { synced: Number(counts?.synced ?? 0), failing: Number(counts?.failing ?? 0) },
-        log: db.all('SELECT at, level, message FROM oauth_sync_log WHERE connection_id = ? ORDER BY id DESC LIMIT 15', c.id),
+        log: (await db.all('SELECT at, level, message FROM oauth_sync_log WHERE connection_id = ? ORDER BY id DESC LIMIT 15', c.id)),
       };
     };
 
-    router.get('/api/me/calendar-connections', 'user', (ctx) => ({
-      providers: { google: oauth().configured('google'), microsoft: oauth().configured('microsoft') },
-      connections: db.all(`SELECT id FROM oauth_connections WHERE purpose = 'calendar' AND user_id = ? ORDER BY created_at`, ctx.user!.id).map((r) => out(getConn(r.id)!)),
+    router.get('/api/me/calendar-connections', 'user', async (ctx) => ({
+      providers: { google: await oauth().configured('google'), microsoft: await oauth().configured('microsoft') },
+      connections: (await asyncMap((await db.all(`SELECT id FROM oauth_connections WHERE purpose = 'calendar' AND user_id = ? ORDER BY created_at`, ctx.user!.id)), async (r) => out((await getConn(r.id))!))),
     }));
     router.get('/api/me/calendar-connections/booking-calendars', 'user', (ctx) => usableCalendars(ctx.user!));
     router.get('/api/me/calendar-connections/:id/calendars', 'user', async (ctx) => {
-      const c = mine(ctx.user!, ctx.params.id);
+      const c = (await mine(ctx.user!, ctx.params.id));
       try {
         return await apiFor(c).listCalendars();
       } catch (e) {
         throw new HttpError(502, (e as Error).message);
       }
     });
-    router.put('/api/me/calendar-connections/:id', 'user', (ctx) => {
-      const c = mine(ctx.user!, ctx.params.id);
+    router.put('/api/me/calendar-connections/:id', 'user', async (ctx) => {
+      const c = (await mine(ctx.user!, ctx.params.id));
       const b = ctx.body ?? {};
       const ids = (v: unknown, what: string) => {
         if (!Array.isArray(v)) throw bad(`${what} als Liste`);
@@ -459,33 +460,33 @@ export const calendarConnectModule: Module = {
       }
       oauth().setSettings(c.id, settings);
       if (b.booking_calendars !== undefined) {
-        const allowed = new Set(usableCalendars(ctx.user!).map((k) => k.id));
+        const allowed = new Set((await usableCalendars(ctx.user!)).map((k) => k.id));
         const want = ids(b.booking_calendars, 'Buchungskalender');
         for (const k of want) if (!allowed.has(k)) throw bad('Buchungskalender nicht gefunden oder kein Zugriff');
-        db.tx(() => {
-          db.run('DELETE FROM oauth_calendar_links WHERE connection_id = ?', c.id);
-          for (const k of want) db.run('INSERT INTO oauth_calendar_links (connection_id, calendar_id, created_at) VALUES (?, ?, ?)', c.id, k, now());
+        await db.tx(async () => {
+          await db.run('DELETE FROM oauth_calendar_links WHERE connection_id = ?', c.id);
+          for (const k of want) await db.run('INSERT INTO oauth_calendar_links (connection_id, calendar_id, created_at) VALUES (?, ?, ?)', c.id, k, now());
         });
       }
-      patchState(c.id, { busy_due: true });
-      return out(getConn(c.id)!);
+      await patchState(c.id, { busy_due: true });
+      return out((await getConn(c.id))!);
     });
     router.post('/api/me/calendar-connections/:id/sync', 'user', async (ctx) => {
-      const c = mine(ctx.user!, ctx.params.id);
+      const c = (await mine(ctx.user!, ctx.params.id));
       const result = await syncConnection(c.id, true);
-      return { result, connection: out(getConn(c.id)!) };
+      return { result, connection: (await out((await getConn(c.id))!)) };
     });
 
     /** Which connected Google/Outlook calendars feed a booking calendar (calendar editor). */
-    router.get('/api/calendars/:id/connections', 'location', (ctx) => {
-      const cal = db.get('SELECT id FROM calendars WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.get('/api/calendars/:id/connections', 'location', async (ctx) => {
+      const cal = (await db.get('SELECT id FROM calendars WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!cal) throw notFound();
-      return db
+      return (await db
         .all(
           `SELECT c.id, c.provider, c.account_email, c.status, c.last_error, c.last_sync_at, json_extract(c.settings, '$.target_calendar') AS target, u.name AS user_name
            FROM oauth_calendar_links l JOIN oauth_connections c ON c.id = l.connection_id LEFT JOIN users u ON u.id = c.user_id WHERE l.calendar_id = ?`,
           cal.id,
-        )
+        ))
         .map((r) => ({ ...r, provider_label: PROVIDER_LABEL[r.provider as 'google' | 'microsoft'], writes: !!r.target, target: undefined }));
     });
   },

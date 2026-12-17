@@ -32,7 +32,7 @@ export class ChatHub {
   private timer: NodeJS.Timeout | undefined;
   private typingAt = new Map<string, number>();
   /** Re-checks that a stream's person may still be here (rights removed, user deleted); set by the module. */
-  revalidate: (s: ChatSub) => boolean = () => true;
+  revalidate: (s: ChatSub) => Promise<boolean> | boolean = () => true;
 
   private ensureTimer() {
     if (this.timer) return;
@@ -41,16 +41,16 @@ export class ChatHub {
   }
 
   /** Closes streams that are dead, stuck, whose login ended or whose person lost the right to be here. */
-  sweep() {
+  async sweep() {
     for (const s of [...this.subs.values()]) {
       if (s.stream.destroyed || s.stream.writableLength > 1_000_000) this.drop(s);
       // signed out, session revoked or expired, removed, right taken: closed for good (`bye` – the browser does not reconnect)
-      else if (s.alive?.() === false || !this.revalidate(s)) this.drop(s, 'signed_out');
+      else if ((await s.alive?.()) === false || !(await this.revalidate(s))) this.drop(s, 'signed_out');
     }
   }
 
-  private heartbeat() {
-    this.sweep();
+  private async heartbeat() {
+    await this.sweep();
     for (const s of this.subs.values()) s.stream.write(': ping\n\n');
     if (!this.subs.size && this.timer) {
       clearInterval(this.timer);

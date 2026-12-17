@@ -20,7 +20,7 @@ const fake = (async (url: string, init: any = {}) => {
 
 const KEY = 'sk-ant-api03-testkey-abcdefghijklmnopqrstuvwxyz0123';
 let t: Awaited<ReturnType<typeof startTestApp>>;
-const flush = () => t.app.events.flush();
+const flush = async () => (await t.app.events.flush());
 const chat = (body: Record<string, unknown>) =>
   t.api.raw(`/api/public/chat/${t.api.location}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
 const chatLog = async (visitor: string) => (await (await t.api.raw(`/api/public/chat/${t.api.location}/messages?visitor=${visitor}`)).json()).messages as any[];
@@ -51,7 +51,7 @@ describe('KI-Assistent settings', () => {
     const s = (await t.api.get('/api/ai/settings')).data;
     expect(s).toMatchObject({ key_set: false, settings: { enabled: false, model: 'claude-sonnet-5-5', bot_mode: 'off', monthly_limit_usd: 20 } });
     expect(s.models.map((m: any) => m.id)).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5']);
-    expect((await t.api.put('/api/ai/settings', { enabled: true })).data.error).toContain('API-Schlüssel');
+    expect((await t.api.put('/api/ai/settings', { enabled: true })).data.error).toContain('API key');
     expect((await t.api.put('/api/ai/settings', { api_key: 'abc' })).data.error).toContain('sk-ant-');
     expect((await t.api.post('/api/ai/suggest', { contact_id: 'x' })).status).toBe(404);
 
@@ -67,10 +67,10 @@ describe('KI-Assistent settings', () => {
     expect(JSON.stringify(saved.data)).not.toContain(KEY);
     expect(JSON.stringify((await t.api.get('/api/ai/settings')).data)).not.toContain(KEY);
     expect(JSON.stringify((await t.api.get('/api/location')).data)).not.toContain('sk-ant');
-    const row = t.app.db.get('SELECT * FROM ai_settings WHERE location_id = ?', t.api.location)!;
+    const row = (await t.app.db.get('SELECT * FROM ai_settings WHERE location_id = ?', t.api.location))!;
     expect(row.api_key).toMatch(/^v1:/);
     expect(row.api_key).not.toContain(KEY);
-    expect((await t.api.get('/api/ai/status')).data).toEqual({ enabled: true, bot_mode: 'off', assistant_name: 'KI-Assistent' });
+    expect((await t.api.get('/api/ai/status')).data).toEqual({ enabled: true, bot_mode: 'off', assistant_name: 'AI Assistant' });
   });
 
   it('tests the connection without spending tokens', async () => {
@@ -86,8 +86,8 @@ describe('KI-Assistent settings', () => {
   });
 
   it('validates pipeline choices', async () => {
-    expect((await t.api.put('/api/ai/settings', { create_opportunity: true })).data.error).toContain('Pipeline');
-    expect((await t.api.put('/api/ai/settings', { pipeline_id: 'gibtsnicht' })).data.error).toContain('Pipeline nicht gefunden');
+    expect((await t.api.put('/api/ai/settings', { create_opportunity: true })).data.error).toContain('pipeline');
+    expect((await t.api.put('/api/ai/settings', { pipeline_id: 'gibtsnicht' })).data.error).toContain('Pipeline not found');
   });
 });
 
@@ -169,7 +169,7 @@ describe('reply suggestions and summaries', () => {
     respond = () => text('kein json');
     const bad = await t.api.post('/api/ai/summarize', { conversation_id: convId });
     expect(bad.status).toBe(502);
-    expect(bad.data.error).toContain('unbrauchbar');
+    expect(bad.data.error).toContain('unusable');
   });
 
   it('handles API errors in German and retries without the fallback beta when it is unknown', async () => {
@@ -218,7 +218,7 @@ describe('reply suggestions and summaries', () => {
     const { data } = await threadOf('bernd@kunde.de');
     const out = data.messages.filter((m: any) => m.direction === 'out');
     expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({ status: 'draft', source: 'KI-Entwurf', subject: 'Re: Angebot', channel: 'email' });
+    expect(out[0]).toMatchObject({ status: 'draft', source: 'AI draft', subject: 'Re: Angebot', channel: 'email' });
     expect((await t.api.get('/api/ai/usage')).data.recent[0].purpose).toBe('email_draft');
     await t.api.put('/api/ai/settings', { email_drafts: false });
   });
@@ -261,7 +261,7 @@ describe('live-chat bot', () => {
     const v = await chat({ body: 'Kann ich bitte mit einem Mitarbeiter sprechen?', name: 'Dora Druck', email: 'dora@test.de' });
     await flush();
     expect(calls).toHaveLength(0); // decided without the model
-    expect((await chatLog(v.visitor)).at(-1).body).toContain('Ich gebe dich an unser Team weiter');
+    expect((await chatLog(v.visitor)).at(-1).body).toContain('I am passing you on to our team');
     const { conv, data } = await threadOf('dora@test.de');
     const st = (await t.api.get(`/api/ai/conversations/${conv.id}`)).data;
     expect(st).toMatchObject({ bot_status: 'handoff', handoff_reason: 'Besucher möchte mit einem Menschen sprechen' });
@@ -282,8 +282,8 @@ describe('live-chat bot', () => {
     const cases: [string, () => Reply, string][] = [
       ['Habt ihr Rabatte für Vereine?', () => botJson({ confidence: 0.3 }), 'unsicher'],
       ['Macht ihr auch Apps?', () => text('{"reply": "Ja"}'), 'unbrauchbar'],
-      ['Ich habe eine Beschwerde', () => botJson(), 'Stichwort „beschwerde“'],
-      ['Geht das schnell?', () => ({ status: 401, json: { error: { message: 'bad key' } } }), 'KI nicht verfügbar'],
+      ['I have a complaint', () => botJson(), 'Stichwort „complaint“'],
+      ['Geht das schnell?', () => ({ status: 401, json: { error: { message: 'bad key' } } }), 'AI not available'],
     ];
     for (const [i, [msg, reply, reason]] of cases.entries()) {
       respond = reply;
@@ -381,7 +381,7 @@ describe('workflow action and MCP tool', () => {
     expect((await t.api.get(`/api/contacts/${c.id}`)).data.custom.anrede).toBe('Liebe Frau Klein');
     const msgs = (await t.api.get(`/api/contacts/${c.id}/messages`)).data;
     expect(msgs).toHaveLength(1);
-    expect(msgs[0]).toMatchObject({ status: 'draft', subject: 'Willkommen, Karla!', source: 'KI-Entwurf' });
+    expect(msgs[0]).toMatchObject({ status: 'draft', subject: 'Willkommen, Karla!', source: 'AI draft' });
     const usage = (await t.api.get('/api/ai/usage')).data;
     expect(usage.recent.filter((x: any) => x.purpose === 'workflow')).toHaveLength(2);
   });

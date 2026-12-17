@@ -340,7 +340,7 @@ export function viewSql(view: InboxView, userId: string | undefined, at: string)
     case 'open':
       return { sql: awake, params: [at] };
     case 'mine':
-      return userId ? { sql: `v.assignee_id = ? AND ${awake}`, params: [userId, at] } : { sql: '0', params: [] };
+      return userId ? { sql: `v.assignee_id = ? AND ${awake}`, params: [userId, at] } : { sql: 'FALSE', params: [] };
     case 'unassigned':
       return { sql: `v.assignee_id IS NULL AND ${awake}`, params: [at] };
     case 'team':
@@ -356,7 +356,7 @@ export function viewSql(view: InboxView, userId: string | undefined, at: string)
     case 'mentions':
       return userId
         ? { sql: `EXISTS (SELECT 1 FROM inbox_timeline t WHERE t.conversation_id = v.id AND t.type = 'note' AND EXISTS (SELECT 1 FROM json_each(t.mentions) WHERE value = ?) AND NOT EXISTS (SELECT 1 FROM inbox_mention_seen s WHERE s.note_id = t.id AND s.user_id = ?))`, params: [userId, userId] }
-        : { sql: '0', params: [] };
+        : { sql: 'FALSE', params: [] };
     default:
       return null;
   }

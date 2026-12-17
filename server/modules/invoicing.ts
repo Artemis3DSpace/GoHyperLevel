@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Module, App } from '../core/app.js';
 import { HttpError, bad, notFound, str, type RawResult } from '../core/http.js';
@@ -155,9 +156,9 @@ const attachment = (name: string, type: string, body: Buffer | string, inline = 
 const SETTING_STRINGS = ['street', 'postal_code', 'city', 'country', 'tax_number', 'contact_name', 'contact_phone', 'bank', 'paypal', 'footer', 'tax_id'] as const;
 
 /** Validates and cleans a patch of `settings.invoices` from the settings page. */
-export function cleanInvoiceSettings(app: App, loc: string, b: Record<string, any>): Record<string, any> {
+export async function cleanInvoiceSettings(app: App, loc: string, b: Record<string, any>): Promise<Record<string, any>> {
   const out: Record<string, any> = {};
-  const cur = billingSettings(app, loc);
+  const cur = await billingSettings(app, loc);
   for (const k of SETTING_STRINGS) if (b[k] !== undefined) out[k] = str(b[k], k, { max: k === 'footer' ? 400 : 150 });
   if (b.vat_id !== undefined) {
     const v = String(b.vat_id ?? '').trim();
@@ -215,15 +216,15 @@ export function cleanInvoiceSettings(app: App, loc: string, b: Record<string, an
 }
 
 /** Moves the counter of a range forward ("next number"): numbers already given out can never be given out again. */
-function setNextNumber(app: App, loc: string, key: RangeKey, next: unknown) {
+async function setNextNumber(app: App, loc: string, key: RangeKey, next: unknown) {
   const n = Number(next);
   if (!Number.isInteger(n) || n < 0 || n > 999_999_999) throw bad('Nächste Nummer: eine ganze Zahl');
-  const cfg = rangeCfg(billingSettings(app, loc), key);
-  const year = ymdInTz(new Date(), tzOf(app, loc)).slice(0, 4);
+  const cfg = rangeCfg((await billingSettings(app, loc)), key);
+  const year = ymdInTz(new Date(), (await tzOf(app, loc))).slice(0, 4);
   const period = rangePeriod(cfg, year);
-  const row = app.db.get<{ last: number }>('SELECT last FROM invoice_counters WHERE location_id = ? AND range = ? AND period = ?', loc, key, period);
+  const row = (await app.db.get<{ last: number }>('SELECT last FROM invoice_counters WHERE location_id = ? AND range = ? AND period = ?', loc, key, period));
   if (row && n <= row.last) throw new HttpError(409, `${RANGE_LABELS[key]}: die Nummer ${n} ist schon vergeben – die nächste muss größer als ${row.last} sein (Nummern werden nie zweimal verwendet)`);
-  app.db.run(`INSERT INTO invoice_counters (location_id, range, period, last) VALUES (?, ?, ?, ?) ON CONFLICT(location_id, range, period) DO UPDATE SET last = excluded.last`, loc, key, period, n - 1);
+  await app.db.run(`INSERT INTO invoice_counters (location_id, range, period, last) VALUES (?, ?, ?, ?) ON CONFLICT(location_id, range, period) DO UPDATE SET last = excluded.last`, loc, key, period, n - 1);
 }
 
 export const invoicingModule: Module = {
@@ -236,39 +237,39 @@ export const invoicingModule: Module = {
       '002-credited-closed',
       `
       INSERT INTO invoice_audit (id, location_id, invoice_id, at, actor, action, detail)
-      SELECT lower(hex(randomblob(8))), location_id, id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'Update', 'invoice.credited', 'Vollständig gutgeschrieben – beim Update geschlossen'
+      SELECT md5(random()::text || clock_timestamp()::text), location_id, id, to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'Update', 'invoice.credited', 'Vollständig gutgeschrieben – beim Update geschlossen'
         FROM invoices WHERE kind = 'invoice' AND status = 'sent' AND finalised_at IS NOT NULL AND paid_cents = 0 AND credited_cents > 0 AND total_cents - deducted_cents - credited_cents <= 0;
       UPDATE invoices SET status = 'void', cancelled_at = COALESCE(cancelled_at, updated_at)
        WHERE kind = 'invoice' AND status = 'sent' AND finalised_at IS NOT NULL AND paid_cents = 0 AND credited_cents > 0 AND total_cents - deducted_cents - credited_cents <= 0;
       `,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
 
     // The invoices of the update get their snapshot and SHA-256; invoices flipped to "sent" by raw SQL are adopted.
     try {
-      const n = backfillSnapshots(app);
+      const n = (await backfillSnapshots(app));
       if (n) console.log(`[invoices] ${n} bestehende Rechnungen festgeschrieben (Momentaufnahme + SHA-256)`);
     } catch (e) {
       console.error('[invoices] backfill', (e as Error).message);
     }
     let last = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - last < 30_000) return;
       last = Date.now();
-      adoptStragglers(app);
-      backfillSnapshots(app, 200);
+      await adoptStragglers(app);
+      await backfillSnapshots(app, 200);
     });
     // A cancelled invoice frees the time entries that were billed on it.
-    app.events.on('invoice.cancelled', (e) => {
+    app.events.on('invoice.cancelled', async (e) => {
       const invId = e.data?.invoice?.id;
-      if (invId && db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'pm_time_entries'`)) db.run('UPDATE pm_time_entries SET invoice_id = NULL, billed_at = NULL WHERE invoice_id = ? AND location_id = ?', invId, e.locationId);
+      if (invId && (await db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'pm_time_entries'`))) await db.run('UPDATE pm_time_entries SET invoice_id = NULL, billed_at = NULL WHERE invoice_id = ? AND location_id = ?', invId, e.locationId);
     });
 
     // --- the state changes --------------------------------------------------------------------------------------------------------
     router.post('/api/invoices/:id/finalise', 'location', async (ctx) => {
-      const inv = mustInvoice(app, ctx.locationId, ctx.params.id);
+      const inv = (await mustInvoice(app, ctx.locationId, ctx.params.id));
       if (inv.finalised_at) throw new HttpError(409, `Die Rechnung ${inv.number} ist schon festgeschrieben`);
       const fin = await finaliseChecked(app, ctx.locationId, inv.id, { actor: actorOf(ctx), issued_at: ctx.body?.issued_at, adopt: false });
       return invoiceOut(app, fin.invoice, { warnings: fin.warnings });
@@ -277,7 +278,7 @@ export const invoicingModule: Module = {
     router.get('/api/invoices/:id/precheck', 'location', (ctx) => precheck(app, ctx.locationId, ctx.params.id));
 
     router.post('/api/invoices/:id/storno', 'location', async (ctx) => {
-      const r = stornoInvoice(app, ctx.locationId, ctx.params.id, { reason: str(ctx.body?.reason, 'Grund', { max: 300 }), actor: actorOf(ctx) });
+      const r = (await stornoInvoice(app, ctx.locationId, ctx.params.id, { reason: str(ctx.body?.reason, 'Grund', { max: 300 }), actor: actorOf(ctx) }));
       let send_error: string | undefined;
       let storno = r.storno;
       if (ctx.body?.send) {
@@ -287,37 +288,37 @@ export const invoicingModule: Module = {
           send_error = (e as Error).message;
         }
       }
-      return { storno: invoiceOut(app, storno), original: invoiceOut(app, r.original), ...(send_error ? { send_error } : {}) };
+      return { storno: (await invoiceOut(app, storno)), original: (await invoiceOut(app, r.original)), ...(send_error ? { send_error } : {}) };
     });
 
-    router.post('/api/invoices/:id/credit-note', 'location', (ctx) => {
-      const cn = createCreditNote(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, actorOf(ctx));
+    router.post('/api/invoices/:id/credit-note', 'location', async (ctx) => {
+      const cn = (await createCreditNote(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, actorOf(ctx)));
       return invoiceOut(app, cn);
     });
 
-    router.post('/api/invoices/:id/convert', 'location', (ctx) => {
+    router.post('/api/invoices/:id/convert', 'location', async (ctx) => {
       const t = ctx.body?.inv_type;
-      return invoiceOut(app, convertEstimate(app, ctx.locationId, ctx.params.id, actorOf(ctx), { inv_type: t === 'partial' || t === 'final' ? t : 'standard' }));
+      return invoiceOut(app, (await convertEstimate(app, ctx.locationId, ctx.params.id, actorOf(ctx), { inv_type: t === 'partial' || t === 'final' ? t : 'standard' })));
     });
 
-    router.get('/api/invoices/:id/payments', 'location', (ctx) => {
-      mustInvoice(app, ctx.locationId, ctx.params.id);
-      return db.all('SELECT * FROM invoice_payments WHERE invoice_id = ? AND location_id = ? ORDER BY created_at', ctx.params.id, ctx.locationId);
+    router.get('/api/invoices/:id/payments', 'location', async (ctx) => {
+      await mustInvoice(app, ctx.locationId, ctx.params.id);
+      return (await db.all('SELECT * FROM invoice_payments WHERE invoice_id = ? AND location_id = ? ORDER BY created_at', ctx.params.id, ctx.locationId));
     });
-    router.post('/api/invoices/:id/payments', 'location', (ctx) => {
-      const r = recordPayment(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, actorOf(ctx));
-      return { ...invoiceOut(app, r.invoice), payment_id: r.payment_id, paid: r.paid };
+    router.post('/api/invoices/:id/payments', 'location', async (ctx) => {
+      const r = (await recordPayment(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, actorOf(ctx)));
+      return { ...(await invoiceOut(app, r.invoice)), payment_id: r.payment_id, paid: r.paid };
     });
-    router.post('/api/invoices/:id/payments/:pid/revert', 'location', (ctx) => invoiceOut(app, revertPayment(app, ctx.locationId, ctx.params.id, ctx.params.pid, actorOf(ctx), str(ctx.body?.reason, 'Grund', { max: 300 }))));
+    router.post('/api/invoices/:id/payments/:pid/revert', 'location', async (ctx) => invoiceOut(app, (await revertPayment(app, ctx.locationId, ctx.params.id, ctx.params.pid, actorOf(ctx), str(ctx.body?.reason, 'Grund', { max: 300 })))));
 
     // --- files ----------------------------------------------------------------------------------------------------------------------
-    router.get('/api/invoices/:id/pdf', 'location', (ctx) => {
-      const inv = mustInvoice(app, ctx.locationId, ctx.params.id);
-      const out = invoicePdfOf(app, inv);
+    router.get('/api/invoices/:id/pdf', 'location', async (ctx) => {
+      const inv = (await mustInvoice(app, ctx.locationId, ctx.params.id));
+      const out = (await invoicePdfOf(app, inv));
       return attachment(out.filename, 'application/pdf', out.pdf, ctx.query.get('download') !== '1');
     });
-    router.get('/api/invoices/:id/einvoice/check', 'location', (ctx) => {
-      const rep = einvoiceReport(app, mustInvoice(app, ctx.locationId, ctx.params.id), ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii');
+    router.get('/api/invoices/:id/einvoice/check', 'location', async (ctx) => {
+      const rep = (await einvoiceReport(app, (await mustInvoice(app, ctx.locationId, ctx.params.id)), ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii'));
       if (String(ctx.req.headers['x-pghl-lang'] ?? '') !== 'en') return rep;
       const PROBLEM_EN: Record<string, string> = {
         'Absender: Name fehlt (Einstellungen → Sub-Account)': 'Sender: name is missing (Settings → Sub-account)',
@@ -336,26 +337,26 @@ export const invoicingModule: Module = {
       };
       return { ...rep, problems: rep.problems.map((p: string) => PROBLEM_EN[p] ?? p) };
     });
-    router.get('/api/invoices/:id/xrechnung', 'location', (ctx) => {
-      const inv = mustInvoice(app, ctx.locationId, ctx.params.id);
-      const out = einvoiceOf(app, inv, ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii');
+    router.get('/api/invoices/:id/xrechnung', 'location', async (ctx) => {
+      const inv = (await mustInvoice(app, ctx.locationId, ctx.params.id));
+      const out = (await einvoiceOf(app, inv, ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii'));
       const actor = actorOf(ctx);
-      const doc = archiveEinvoice(app, inv, out, actor);
-      if (!doc.duplicate) invAudit(app, ctx.locationId, inv.id, 'einvoice.generated', `${out.syntax === 'ubl' ? 'UBL 2.1' : 'CII'} · SHA-256 ${doc.sha256.slice(0, 16)}… · Aufbewahrung bis ${doc.retention_until}`, actor);
+      const doc = (await archiveEinvoice(app, inv, out, actor));
+      if (!doc.duplicate) await invAudit(app, ctx.locationId, inv.id, 'einvoice.generated', `${out.syntax === 'ubl' ? 'UBL 2.1' : 'CII'} · SHA-256 ${doc.sha256.slice(0, 16)}… · Aufbewahrung bis ${doc.retention_until}`, actor);
       // format=json: the XML inside a JSON answer (MCP tools and API clients that only read JSON)
       if (ctx.query.get('format') === 'json') return { filename: out.filename, syntax: out.syntax, xml: out.xml, sha256: doc.sha256, retention_until: doc.retention_until, validation: { valid: out.validation.valid, errors: out.validation.errors, warnings: out.validation.warnings } };
       return attachment(out.filename, 'application/xml; charset=utf-8', out.xml, ctx.query.get('download') !== '1');
     });
-    router.get('/api/invoices/:id/documents', 'location', (ctx) => {
-      mustInvoice(app, ctx.locationId, ctx.params.id);
-      return db.all(
+    router.get('/api/invoices/:id/documents', 'location', async (ctx) => {
+      await mustInvoice(app, ctx.locationId, ctx.params.id);
+      return (await db.all(
         `SELECT d.id, d.kind, d.sha256, d.size, d.retention_until, d.created_at, a.name FROM invoice_documents d LEFT JOIN acc_documents a ON a.id = d.document_id WHERE d.invoice_id = ? AND d.location_id = ? ORDER BY d.created_at`,
         ctx.params.id,
         ctx.locationId,
-      );
+      ));
     });
-    router.get('/api/invoices/:id/documents/:docId/download', 'location', (ctx) => {
-      const d = db.get<any>(`SELECT d.*, a.name, a.mime FROM invoice_documents d JOIN acc_documents a ON a.id = d.document_id WHERE d.id = ? AND d.invoice_id = ? AND d.location_id = ?`, ctx.params.docId, ctx.params.id, ctx.locationId);
+    router.get('/api/invoices/:id/documents/:docId/download', 'location', async (ctx) => {
+      const d = (await db.get<any>(`SELECT d.*, a.name, a.mime FROM invoice_documents d JOIN acc_documents a ON a.id = d.document_id WHERE d.id = ? AND d.invoice_id = ? AND d.location_id = ?`, ctx.params.docId, ctx.params.id, ctx.locationId));
       if (!d) throw notFound();
       const path = archivedFile(app, { id: d.document_id, mime: d.mime });
       if (!existsSync(path)) throw new HttpError(410, 'Die archivierte Datei fehlt auf dem Server');
@@ -363,38 +364,38 @@ export const invoicingModule: Module = {
     });
 
     // --- trail and integrity ---------------------------------------------------------------------------------------------------------
-    router.get('/api/invoices/:id/audit', 'location', (ctx) => {
-      mustInvoice(app, ctx.locationId, ctx.params.id);
-      return db.all('SELECT id, at, actor, action, detail FROM invoice_audit WHERE invoice_id = ? AND location_id = ? ORDER BY at, rowid', ctx.params.id, ctx.locationId);
+    router.get('/api/invoices/:id/audit', 'location', async (ctx) => {
+      await mustInvoice(app, ctx.locationId, ctx.params.id);
+      return (await db.all('SELECT id, at, actor, action, detail FROM invoice_audit WHERE invoice_id = ? AND location_id = ? ORDER BY at, rowid', ctx.params.id, ctx.locationId));
     });
     router.get('/api/invoices/:id/verify', 'location', (ctx) => verifyInvoice(app, ctx.locationId, ctx.params.id));
 
     // --- VAT ID ---------------------------------------------------------------------------------------------------------------------
     router.post('/api/invoices/vat-check', 'location', async (ctx) => {
       const c = checkVatId(ctx.body?.vat_id);
-      const cfg = billingSettings(app, ctx.locationId);
+      const cfg = (await billingSettings(app, ctx.locationId));
       const out: Record<string, any> = { format_ok: c.valid, vat_id: c.normalized, country: c.country, ...(c.valid ? {} : { reason: c.reason }), vies: null, vies_enabled: !!cfg.vies_check };
       if (c.valid && cfg.vies_check) out.vies = await viesCheck(app, c.normalized);
       return out;
     });
 
     // --- settings: seller data, tax defaults and the number ranges ------------------------------------------------------------------------
-    const settingsOut = (loc: string) => ({
-      settings: billingSettings(app, loc),
-      ranges: Object.fromEntries(RANGE_KEYS.map((k) => [k, { label: RANGE_LABELS[k], ...rangeStatus(app, loc, k) }])),
+    const settingsOut = async (loc: string) => ({
+      settings: await billingSettings(app, loc),
+      ranges: Object.fromEntries(await Promise.all((await asyncMap(RANGE_KEYS, async (k) => [k, { label: RANGE_LABELS[k], ...(await rangeStatus(app, loc, k)) }])))),
       tax_modes: Object.entries(TAX_MODES).map(([key, m]) => ({ key, label: m.label, note: m.note, needs_buyer_vat: !!m.needsBuyerVat, needs_seller_vat: !!m.needsSellerVat })),
       units: Object.entries(UNITS).map(([code, label]) => ({ code, label })),
     });
     router.get('/api/invoice-settings', 'location', (ctx) => settingsOut(ctx.locationId));
-    router.put('/api/invoice-settings', 'location', (ctx) => {
+    router.put('/api/invoice-settings', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const patch = cleanInvoiceSettings(app, ctx.locationId, b);
-      db.tx(() => {
+      const patch = await cleanInvoiceSettings(app, ctx.locationId, b);
+      await db.tx(async () => {
         // counters first: a refused "next number" must not save the rest
-        if (b.ranges && typeof b.ranges === 'object') for (const key of RANGE_KEYS) if (b.ranges[key]?.next !== undefined && b.ranges[key].next !== '') setNextNumber(app, ctx.locationId, key, b.ranges[key].next);
+        if (b.ranges && typeof b.ranges === 'object') for (const key of RANGE_KEYS) if (b.ranges[key]?.next !== undefined && b.ranges[key].next !== '') await setNextNumber(app, ctx.locationId, key, b.ranges[key].next);
         if (Object.keys(patch).length) {
-          const cur = app.location(ctx.locationId)!;
-          db.update('locations', ctx.locationId, { settings: sealSettings(app, mergeSettings(cur.settings, { invoices: patch })).value });
+          const cur = (await app.location(ctx.locationId))!;
+          await db.update('locations', ctx.locationId, { settings: sealSettings(app, mergeSettings(cur.settings, { invoices: patch })).value });
         }
       });
       return settingsOut(ctx.locationId);

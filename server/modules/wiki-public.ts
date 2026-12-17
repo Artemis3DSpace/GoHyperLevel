@@ -66,39 +66,39 @@ export const wikiPublicModule: Module = {
   name: 'wiki-public',
   register(app) {
     const { db, router } = app;
-    const brand = () => String(app.services.brandName?.() ?? 'HyperLevel');
+    const brand = async () => (await app.services.brandName?.()) || 'HyperLevel';
 
     /** The share and its page for a token (revoked, unknown or trashed → undefined). */
-    const shared = (tok: string) => {
+    const shared = async (tok: string) => {
       if (!TOKEN_RE.test(tok)) return undefined;
-      const s = db.get<{ id: string; page_id: string; location_id: string }>('SELECT id, page_id, location_id FROM wiki_shares WHERE token_hash = ? AND revoked_at IS NULL', sha256(tok));
-      const p = s && db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ? AND location_id = ? AND trashed_at IS NULL', s.page_id, s.location_id);
-      const sp = p && db.get<SpaceRow>('SELECT * FROM wiki_spaces WHERE id = ?', p.space_id);
+      const s = (await db.get<{ id: string; page_id: string; location_id: string }>('SELECT id, page_id, location_id FROM wiki_shares WHERE token_hash = ? AND revoked_at IS NULL', sha256(tok)));
+      const p = s && (await db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ? AND location_id = ? AND trashed_at IS NULL', s.page_id, s.location_id));
+      const sp = p && (await db.get<SpaceRow>('SELECT * FROM wiki_spaces WHERE id = ?', p.space_id));
       return s && p && sp ? { share: s, page: p, space: sp } : undefined;
     };
-    const day = (iso: string, loc: string) => new Date(iso).toLocaleDateString('de-DE', { timeZone: app.location(loc)?.timezone || 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' });
+    const day = async (iso: string, loc: string) => new Date(iso).toLocaleDateString('de-DE', { timeZone: (await app.location(loc))?.timezone || 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' });
 
-    router.get('/wiki/s/:token', 'public', (ctx) => {
-      const hit = shared(ctx.params.token);
-      if (!hit) return publicPage({ title: 'Invalid link', html: '<p>This link has expired or been revoked.</p>', brand: brand(), updated: '', status: 404 });
-      db.run('UPDATE wiki_shares SET views = views + 1, last_used_at = ? WHERE id = ?', now(), hit.share.id);
+    router.get('/wiki/s/:token', 'public', async (ctx) => {
+      const hit = (await shared(ctx.params.token));
+      if (!hit) return publicPage({ title: 'Invalid link', html: '<p>This link has expired or been revoked.</p>', brand: await brand(), updated: '', status: 404 });
+      await db.run('UPDATE wiki_shares SET views = views + 1, last_used_at = ? WHERE id = ?', now(), hit.share.id);
       const r = renderMarkdown(hit.page.body, { publicView: true, baseLevel: 2 });
-      return publicPage({ title: hit.page.title, html: r.html, brand: brand(), updated: day(hit.page.updated_at, hit.page.location_id), pdfUrl: `/api/public/wiki/${ctx.params.token}/pdf` });
+      return publicPage({ title: hit.page.title, html: r.html, brand: await brand(), updated: (await day(hit.page.updated_at, hit.page.location_id)), pdfUrl: `/api/public/wiki/${ctx.params.token}/pdf` });
     });
 
-    router.get('/api/public/wiki/:token', 'public', (ctx) => {
-      const hit = shared(ctx.params.token);
+    router.get('/api/public/wiki/:token', 'public', async (ctx) => {
+      const hit = (await shared(ctx.params.token));
       if (!hit) throw notFound('Link ungültig oder widerrufen');
       const r = renderMarkdown(hit.page.body, { publicView: true, baseLevel: 2 });
       return { title: hit.page.title, html: r.html, toc: r.toc, updated_at: hit.page.updated_at };
     });
 
-    router.get('/api/public/wiki/:token/pdf', 'public', (ctx) => {
-      const hit = shared(ctx.params.token);
+    router.get('/api/public/wiki/:token/pdf', 'public', async (ctx) => {
+      const hit = (await shared(ctx.params.token));
       if (!hit) throw notFound('Link ungültig oder widerrufen');
-      const make = app.services.wikiPdf as ((a: unknown, p: PageRow[], opts: { space: string; baseUrl: string; author: string; publicView?: boolean }) => Uint8Array) | undefined;
+      const make = app.services.wikiPdf as ((a: unknown, p: PageRow[], opts: { space: string; baseUrl: string; author: string; publicView?: boolean }) => Promise<Uint8Array>) | undefined;
       if (!make) throw notFound();
-      const bytes = make(app, [hit.page], { space: hit.space.name, baseUrl: app.baseUrl(), author: hit.page.updated_by_name, publicView: true });
+      const bytes = await make(app, [hit.page], { space: hit.space.name, baseUrl: (await app.baseUrl()), author: hit.page.updated_by_name, publicView: true });
       return { __raw: true, status: 200, headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${slugify(hit.page.title) || 'seite'}.pdf"`, 'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff' }, body: Buffer.from(bytes) };
     });
   },

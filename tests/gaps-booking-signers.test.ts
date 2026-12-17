@@ -8,7 +8,7 @@ let t: Awaited<ReturnType<typeof startTestApp>>;
 let contactId = '';
 const events: AppEvent[] = [];
 const SIG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-const tokenOf = (contractId: string, position: number) => t.app.db.get<any>('SELECT token FROM contract_signers WHERE contract_id = ? AND position = ?', contractId, position).token;
+const tokenOf = async (contractId: string, position: number) => (await t.app.db.get<any>('SELECT token FROM contract_signers WHERE contract_id = ? AND position = ?', contractId, position)).token;
 const pub = (path: string, body: unknown) => t.api.raw(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, data: await r.json() }));
 
 beforeAll(async () => {
@@ -63,11 +63,11 @@ describe('contract signers', () => {
     expect(sent.data.status).toBe('sent');
     expect(sent.data.signers.signers.map((s: any) => s.status)).toEqual(['invited', 'waiting']);
     // Placeholders are filled on the first send, as before.
-    const row = t.app.db.get<any>('SELECT content FROM contracts WHERE id = ?', c.id);
+    const row = (await t.app.db.get<any>('SELECT content FROM contracts WHERE id = ?', c.id));
     expect(row.content).toBe('Zwischen Testfirma und Kunde GmbH.');
     // The contact's invitation went into its conversation with its own link (not the contract's /s/ link).
-    const msg = t.app.db.get<any>(`SELECT body FROM messages WHERE contact_id = ? AND subject = 'Bitte unterschreiben: Kooperationsvertrag'`, contactId);
-    expect(msg.body).toContain(`/sign/${tokenOf(c.id, 1)}`);
+    const msg = (await t.app.db.get<any>(`SELECT body FROM messages WHERE contact_id = ? AND subject = 'Bitte unterschreiben: Kooperationsvertrag'`, contactId));
+    expect(msg.body).toContain(`/sign/${(await tokenOf(c.id, 1))}`);
     expect((await t.api.put(`/api/contracts/${c.id}/signers`, { signers: [] })).status).toBe(400);
 
     // The single-signer routes refuse; /s/ shows the overview.
@@ -78,17 +78,17 @@ describe('contract signers', () => {
     expect(overview).not.toContain('id="pad"');
 
     // Signer 2 is not yet on: page without pad, signing refused.
-    const second = tokenOf(c.id, 2);
+    const second = (await tokenOf(c.id, 2));
     const waitPage = await (await t.api.raw(`/sign/${second}`)).text();
     expect(waitPage).toContain('noch nicht an der Reihe');
     expect(waitPage).not.toContain('id="pad"');
     expect((await pub(`/api/public/sign/${second}`, { name: 'Gerd Chef', agree: true, signature: SIG })).status).toBe(409);
 
     // Signer 1 opens (viewed) and signs.
-    const first = tokenOf(c.id, 1);
+    const first = (await tokenOf(c.id, 1));
     const page1 = await (await t.api.raw(`/sign/${first}`)).text();
     expect(page1).toContain('id="pad"');
-    expect(t.app.db.get<any>('SELECT status FROM contracts WHERE id = ?', c.id).status).toBe('viewed');
+    expect((await t.app.db.get<any>('SELECT status FROM contracts WHERE id = ?', c.id)).status).toBe('viewed');
     expect((await pub(`/api/public/sign/${first}`, { name: 'Klara Kundin', agree: false, signature: SIG })).status).toBe(400);
     expect((await pub(`/api/public/sign/${first}`, { name: 'Klara Kundin', agree: true, signature: 'data:text/plain,x' })).status).toBe(400);
     const s1 = await pub(`/api/public/sign/${first}`, { name: 'Klara Kundin', agree: true, signature: SIG });
@@ -112,7 +112,7 @@ describe('contract signers', () => {
     expect(signed[0].data.signers.map((s: any) => s.role)).toEqual(['Kunde', 'Geschäftsführung']);
     const final = await (await t.api.raw(`/sign/${second}`)).text();
     expect(final).toContain('Dokument-Prüfsumme');
-    expect(final.match(/alt="Unterschrift /g)).toHaveLength(2);
+    expect(final.match(/alt="Signature /g)).toHaveLength(2);
   });
 
   it('parallel: everybody is invited at once; one decline ends the contract', async () => {
@@ -129,14 +129,14 @@ describe('contract signers', () => {
     const sent = await t.api.post(`/api/contracts/${c.id}/send`, {});
     expect(sent.data.signers.signers.map((s: any) => s.status)).toEqual(['invited', 'invited', 'invited']);
     expect((await t.api.post(`/api/contracts/${c.id}/send`, { channel: 'sms' })).status).toBe(400);
-    expect((await pub(`/api/public/sign/${tokenOf(c.id, 3)}`, { name: 'Carla C', agree: true, signature: SIG })).data.remaining).toBe(2);
+    expect((await pub(`/api/public/sign/${(await tokenOf(c.id, 3))}`, { name: 'Carla C', agree: true, signature: SIG })).data.remaining).toBe(2);
     const sid = (await t.api.get(`/api/contracts/${c.id}/signers`)).data.signers[0].id;
     expect((await t.api.post(`/api/contracts/${c.id}/signers/${sid}/remind`, {})).status).toBe(200);
-    expect((await pub(`/api/public/sign/${tokenOf(c.id, 2)}/decline`, { reason: 'Passt nicht' })).status).toBe(200);
+    expect((await pub(`/api/public/sign/${(await tokenOf(c.id, 2))}/decline`, { reason: 'Passt nicht' })).status).toBe(200);
     const k = (await t.api.get(`/api/contracts/${c.id}`)).data;
     expect(k).toMatchObject({ status: 'declined', decline_reason: 'Passt nicht' });
     expect(events.find((e) => e.type === 'contract.declined')?.data.signer.role).toBe('Gesellschafter B');
-    expect((await pub(`/api/public/sign/${tokenOf(c.id, 1)}`, { name: 'Anna A', agree: true, signature: SIG })).status).toBe(409);
+    expect((await pub(`/api/public/sign/${(await tokenOf(c.id, 1))}`, { name: 'Anna A', agree: true, signature: SIG })).status).toBe(409);
   });
 
   it('a voided contract stops the links; signer rows are exported and erased with the person', async () => {
@@ -144,8 +144,8 @@ describe('contract signers', () => {
     await t.api.put(`/api/contracts/${c.id}/signers`, { signers: [{ role: 'Kunde', name: 'Klara Kundin', email: 'klara@example.com' }] });
     await t.api.post(`/api/contracts/${c.id}/send`, {});
     await t.api.patch(`/api/contracts/${c.id}`, { status: 'void' });
-    const tok = tokenOf(c.id, 1);
-    expect(await (await t.api.raw(`/sign/${tok}`)).text()).toContain('nicht mehr gültig');
+    const tok = (await tokenOf(c.id, 1));
+    expect(await (await t.api.raw(`/sign/${tok}`)).text()).toContain('This contract is no longer valid.');
     expect((await pub(`/api/public/sign/${tok}`, { name: 'Klara', agree: true, signature: SIG })).status).toBe(409);
     expect((await (await t.api.raw('/sign/unbekannt')).status)).toBe(404);
 
@@ -154,7 +154,7 @@ describe('contract signers', () => {
     const r = await t.api.post(`/api/contacts/${contactId}/erase`, { confirm: contactId });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     // The row of the signed contract stays (business record, like the contract), the void one goes.
-    const left = t.app.db.all<any>(`SELECT k.status FROM contract_signers s JOIN contracts k ON k.id = s.contract_id WHERE s.email = 'klara@example.com'`);
+    const left = (await t.app.db.all<any>(`SELECT k.status FROM contract_signers s JOIN contracts k ON k.id = s.contract_id WHERE s.email = 'klara@example.com'`));
     expect(left.map((x) => x.status)).toEqual(['signed']);
   });
 

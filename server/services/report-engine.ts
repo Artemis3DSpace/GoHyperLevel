@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import { asyncMap } from '../core/async.js';
 import type { Db, Param } from '../core/db.js';
 import { addDaysYmd, localDayStart, tzOffsetMinutes, ymdInTz, zonedToUtc } from '../core/time.js';
 import { csvSafe } from '../core/csv.js';
@@ -8,14 +8,14 @@ import { csvSafe } from '../core/csv.js';
  * into ONE parameterised SQL statement over a registered report source. Sources are plain objects
  * (see report-sources.ts and app.services.reportSources); their SQL snippets are trusted code, every
  * user value travels as a bound parameter, every query is scoped to the caller's sub-accounts, has a
- * row limit and a time limit (checked per scanned row by the rpt_tick() SQL function).
+ * row limit and a time limit (enforced via PostgreSQL statement_timeout inside readOnlyTx).
  */
 
 export type FieldType = 'string' | 'enum' | 'number' | 'date' | 'boolean' | 'tags';
 export type Format = 'number' | 'money' | 'percent' | 'days' | 'minutes';
 export type Agg = 'count' | 'sum' | 'avg' | 'min' | 'max' | 'count_distinct';
 export type Bucket = 'day' | 'week' | 'month' | 'quarter' | 'year' | 'weekday' | 'hour';
-export type Lookup = (db: Db, keys: string[]) => Map<string, { label: string; order?: number }>;
+export type Lookup = (db: Db, keys: string[]) => Map<string, { label: string; order?: number }> | Promise<Map<string, { label: string; order?: number }>>;
 
 export interface ReportField {
   key: string;
@@ -124,7 +124,7 @@ export interface RunContext {
   timeoutMs?: number;
   maxRows?: number;
   /** Narrows a source's rows to what the caller may see (record-access rules, docs/sales.md): a SQL condition over the source's aliases. */
-  rowScope?: (src: ReportSource) => { sql: string; params: Param[] } | undefined;
+  rowScope?: (src: ReportSource) => Promise<{ sql: string; params: Param[] } | undefined> | { sql: string; params: Param[] } | undefined;
 }
 
 export interface ResultRow {
@@ -387,12 +387,7 @@ export function bucketsBetween(fromYmd: string, toYmd: string, unit: Bucket, max
 
 // --- SQL functions ------------------------------------------------------------------------------
 
-let deadline = Infinity;
-let ticks = 0;
-/** Midnight (UTC instant) of today in the zone of the report being run: `rpt_day_start()` in a source's SQL ("overdue" = due before today). */
-let dayStart = '';
 const offsets = new Map<string, number>();
-const prepared = new WeakSet<DatabaseSync>();
 
 /** Local wall clock of an ISO timestamp in `tz` (date-only values are taken as local days). */
 export function localParts(ts: string, tz: string): [number, number, number, number] | null {
@@ -413,53 +408,44 @@ export function localParts(ts: string, tz: string): [number, number, number, num
   return [l.getUTCFullYear(), l.getUTCMonth() + 1, l.getUTCDate(), l.getUTCHours()];
 }
 
-/** Registers rpt_bucket(ts, unit, tz) and rpt_tick() on the connection (once). */
-export function prepareDb(db: Db): void {
-  if (prepared.has(db.raw)) return;
-  prepared.add(db.raw);
-  db.raw.function('rpt_bucket', { deterministic: true }, (ts: any, unit: any, tz: any) => {
-    if (ts === null || ts === undefined || ts === '') return null;
-    const p = localParts(String(ts), String(tz));
-    return p ? bucketKey(p[0], p[1], p[2], p[3], unit as Bucket) : null;
-  });
-  db.raw.function('rpt_day_start', { deterministic: false }, () => dayStart || new Date().toISOString());
-  db.raw.function('rpt_tick', { deterministic: false }, () => {
-    if (++ticks % 512 === 0 && Date.now() > deadline) throw new Error('RPT_TIMEOUT');
-    return 1;
-  });
-}
+/** No-op on PostgreSQL: rpt_bucket, rpt_day_start, and rpt_tick are registered by Drizzle migration 0005. */
+export function prepareDb(_db: Db): void {}
 
-function guarded<T>(timeoutMs: number, fn: () => T, today = ''): T {
-  deadline = Date.now() + timeoutMs;
-  dayStart = today;
+async function guarded<T>(db: Db, timeoutMs: number, fn: () => Promise<T>): Promise<T> {
+  if (timeoutMs <= 0) throw new ReportError('Der Bericht dauert zu lange – bitte Zeitraum oder Filter einschränken.');
   try {
-    return fn();
+    return await db.readOnlyTx(fn, timeoutMs);
   } catch (e) {
-    if (String((e as Error).message).includes('RPT_TIMEOUT')) throw new ReportError('Der Bericht dauert zu lange – bitte Zeitraum oder Filter einschränken.');
+    const msg = String((e as any)?.cause?.message ?? (e as Error).message ?? '');
+    if (msg.includes('statement timeout') || msg.includes('RPT_TIMEOUT')) {
+      throw new ReportError('Der Bericht dauert zu lange – bitte Zeitraum oder Filter einschränken.');
+    }
     throw e;
-  } finally {
-    deadline = Infinity;
-    dayStart = '';
   }
 }
 
 // --- query normalisation ------------------------------------------------------------------------
 
 /** Tables present in the database (sources/joins that need missing modules are hidden). */
-const tableCache = new WeakMap<DatabaseSync, Set<string>>();
-export function hasTables(db: Db, names: string[] | undefined): boolean {
+const tableCache = new WeakMap<Db, Set<string>>();
+export async function hasTables(db: Db, names: string[] | undefined): Promise<boolean> {
   if (!names?.length) return true;
-  let set = tableCache.get(db.raw);
+  let set = tableCache.get(db);
   if (!set) {
-    set = new Set(db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table'`).map((r) => r.name));
-    tableCache.set(db.raw, set);
+    const rows = await db.all<{ name: string }>('SELECT tablename AS name FROM pg_tables WHERE schemaname = ?', db.schema);
+    set = new Set(rows.map((r) => r.name));
+    tableCache.set(db, set);
   }
   return names.every((n) => set!.has(n));
 }
 
 /** The fields of a source that can be used right now (joins with missing tables dropped). */
-export function usableFields(db: Db, src: ReportSource): ReportField[] {
-  return src.fields.filter((f) => !f.join || (src.joins?.[f.join] && hasTables(db, src.joins[f.join].requires)));
+export async function usableFields(db: Db, src: ReportSource): Promise<ReportField[]> {
+  const out: ReportField[] = [];
+  for (const f of src.fields) {
+    if (!f.join || (src.joins?.[f.join] && (await hasTables(db, src.joins[f.join].requires)))) out.push(f);
+  }
+  return out;
 }
 
 export function findSource(sources: ReportSource[], key: string): ReportSource {
@@ -471,10 +457,10 @@ export function findSource(sources: ReportSource[], key: string): ReportSource {
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null || v === '' ? [] : [v]);
 
 /** Validates and completes a query from the API/MCP (strings like "sum:value" or "created_at:month" accepted). */
-export function normalizeQuery(input: any, sources: ReportSource[], db: Db): ReportQuery {
+export async function normalizeQuery(input: any, sources: ReportSource[], db: Db): Promise<ReportQuery> {
   if (!input || typeof input !== 'object') throw new ReportError('Bericht fehlt');
   const src = findSource(sources, String(input.source ?? ''));
-  const fields = new Map(usableFields(db, src).map((f) => [f.key, f]));
+  const fields = new Map((await usableFields(db, src)).map((f) => [f.key, f]));
   const measures = asList(input.measures).map(String).filter(Boolean);
   if (!measures.length) measures.push('count');
   if (measures.length > MAX_MEASURES) throw new ReportError(`Höchstens ${MAX_MEASURES} Kennzahlen`);
@@ -538,9 +524,9 @@ function measureOf(src: ReportSource, fields: Map<string, ReportField>, key: str
 }
 
 /** Human-readable label of a measure key (UI/email). */
-export function measureLabel(src: ReportSource, key: string, db: Db): string {
+export async function measureLabel(src: ReportSource, key: string, db: Db): Promise<string> {
   try {
-    return measureOf(src, new Map(usableFields(db, src).map((f) => [f.key, f])), key).label;
+    return measureOf(src, new Map((await usableFields(db, src)).map((f) => [f.key, f])), key).label;
   } catch {
     return key;
   }
@@ -609,10 +595,10 @@ function filterSql(f: ReportField, flt: ReportFilter, params: Param[], tz: strin
       return `COALESCE(${s}, 0) = 0`;
     case 'has':
       params.push(one());
-      return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${s}) THEN ${s} ELSE '[]' END) WHERE value = ?)`;
+      return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${s}) = 1 THEN ${s} ELSE '[]' END) WHERE value = ?)`;
     case 'not_has':
       params.push(one());
-      return `NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${s}) THEN ${s} ELSE '[]' END) WHERE value = ?)`;
+      return `NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${s}) = 1 THEN ${s} ELSE '[]' END) WHERE value = ?)`;
     case 'in_range': {
       const r = resolveRange(v && typeof v === 'object' && !Array.isArray(v) ? (v as { from: string; to: string }) : String(v ?? ''), tz, now).current;
       const parts: string[] = [];
@@ -644,9 +630,9 @@ interface Plan {
   measures: MeasureDef[];
 }
 
-function plan(rc: RunContext, q: ReportQuery): Plan {
+async function plan(rc: RunContext, q: ReportQuery): Promise<Plan> {
   const src = findSource(rc.sources, q.source);
-  const fields = new Map(usableFields(rc.db, src).map((f) => [f.key, f]));
+  const fields = new Map((await usableFields(rc.db, src)).map((f) => [f.key, f]));
   return {
     src,
     fields,
@@ -656,8 +642,8 @@ function plan(rc: RunContext, q: ReportQuery): Plan {
 }
 
 /** Builds the statement for one period. Exported for tests (the SQL text never contains user values). */
-export function buildSql(rc: RunContext, q: ReportQuery, range: RangeInfo, opts: { grouped: boolean; limit?: number }): { sql: string; params: Param[] } {
-  const p = plan(rc, q);
+export async function buildSql(rc: RunContext, q: ReportQuery, range: RangeInfo, opts: { grouped: boolean; limit?: number }): Promise<{ sql: string; params: Param[] }> {
+  const p = (await plan(rc, q));
   const now = rc.now ?? new Date();
   const joins = new Set<string>();
   const need = (j?: string) => j && joins.add(j);
@@ -677,13 +663,13 @@ export function buildSql(rc: RunContext, q: ReportQuery, range: RangeInfo, opts:
     select.push(`${m.sql} AS m${i}`);
   });
   const where: string[] = [];
-  if (!rc.locations.length) where.push('0');
+  if (!rc.locations.length) where.push('FALSE');
   else {
     where.push(`${p.src.location} IN (${rc.locations.map(() => '?').join(', ')})`);
     whereParams.push(...rc.locations);
   }
   if (p.src.where) where.push(`(${p.src.where})`);
-  const scoped = rc.rowScope?.(p.src);
+  const scoped = await rc.rowScope?.(p.src);
   if (scoped) {
     where.push(`(${scoped.sql})`);
     whereParams.push(...scoped.params);
@@ -716,16 +702,16 @@ export function buildSql(rc: RunContext, q: ReportQuery, range: RangeInfo, opts:
       params.push(opts.limit);
     }
   }
-  return { sql, params };
+  return { sql: sql.replace(/rpt_day_start\(\)/g, () => `'${localDayStart(rc.tz, now).replace(/'/g, "''")}'`), params };
 }
 
 const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
-function dimLabels(rc: RunContext, d: { f: ReportField; bucket?: Bucket }, keys: (string | null)[]): Map<string, { label: string; order?: number }> {
+async function dimLabels(rc: RunContext, d: { f: ReportField; bucket?: Bucket }, keys: (string | null)[]): Promise<Map<string, { label: string; order?: number }>> {
   const out = new Map<string, { label: string; order?: number }>();
   const present = [...new Set(keys.filter((k): k is string => k !== null && k !== ''))];
   if (d.f.type === 'date') for (const k of present) out.set(k, { label: bucketLabel(k, d.bucket!) });
-  else if (d.f.lookup && present.length) for (const [k, v] of d.f.lookup(rc.db, present)) out.set(k, v);
+  else if (d.f.lookup && present.length) for (const [k, v] of await d.f.lookup(rc.db, present)) out.set(k, v);
   else if (d.f.options) {
     const opts = Object.keys(d.f.options);
     for (const k of present) out.set(k, { label: d.f.options[k] ?? k, order: opts.includes(k) ? opts.indexOf(k) : opts.length });
@@ -736,26 +722,26 @@ function dimLabels(rc: RunContext, d: { f: ReportField; bucket?: Bucket }, keys:
 const keyOf = (v: unknown): string | null => (v === null || v === undefined ? null : typeof v === 'number' && Number.isInteger(v) ? String(v) : String(v));
 
 /** Runs the query (and its previous period when `compare` is on). */
-export function runReport(rc: RunContext, input: any): ReportResult {
+export async function runReport(rc: RunContext, input: any): Promise<ReportResult> {
   const started = Date.now();
   prepareDb(rc.db);
-  const q = normalizeQuery(input, rc.sources, rc.db);
-  const p = plan(rc, q);
+  const q = await normalizeQuery(input, rc.sources, rc.db);
+  const p = (await plan(rc, q));
   const now = rc.now ?? new Date();
   const { current, previous: prevRange } = resolveRange(q.range, rc.tz, now);
   const previous = q.compare ? prevRange : null;
   const maxRows = Math.min(q.limit ?? rc.maxRows ?? 500, rc.maxRows ?? 1000);
   const grouped = p.dims.length > 0;
-  const run = (range: RangeInfo, g: boolean, limit?: number) => {
-    const { sql, params } = buildSql(rc, q, range, { grouped: g, limit });
-    return guarded(rc.timeoutMs ?? 8000, () => rc.db.all(sql, ...params), localDayStart(rc.tz, now));
+  const run = async (range: RangeInfo, g: boolean, limit?: number) => {
+    const { sql, params } = (await buildSql(rc, q, range, { grouped: g, limit }));
+    return guarded(rc.db, rc.timeoutMs ?? 8000, async () => (await rc.db.all(sql, ...params)));
   };
 
-  const totalsRow = run(current, false)[0] ?? {};
+  const totalsRow = (await run(current, false))[0] ?? {};
   const totals: ReportResult['totals'] = { v: p.measures.map((_, i) => numOrNull(totalsRow[`m${i}`])) };
   let prevTotals: Record<string, any> | undefined;
   if (previous) {
-    prevTotals = run(previous, false)[0] ?? {};
+    prevTotals = (await run(previous, false))[0] ?? {};
     totals.p = p.measures.map((_, i) => numOrNull(prevTotals![`m${i}`]));
   }
 
@@ -764,7 +750,7 @@ export function runReport(rc: RunContext, input: any): ReportResult {
   let axis: { k: string; l: string }[] | undefined;
   let dimValues: { k: string | null; l: string }[][] = [];
   if (grouped) {
-    const raw = run(current, true, maxRows + 1);
+    const raw = await run(current, true, maxRows + 1);
     truncated = raw.length > maxRows;
     rows = raw.slice(0, maxRows).map((r) => ({ k: p.dims.map((_, i) => keyOf(r[`d${i}`])), l: [], v: p.measures.map((_, i) => numOrNull(r[`m${i}`])) }));
     const d0 = p.dims[0];
@@ -785,7 +771,7 @@ export function runReport(rc: RunContext, input: any): ReportResult {
       }
     }
     // Labels and natural order (stages, enum order, time).
-    const labelMaps = p.dims.map((d, i) => dimLabels(rc, d, rows.map((r) => r.k[i])));
+    const labelMaps = await Promise.all((await asyncMap(p.dims, async (d, i) => (await dimLabels(rc, d, rows.map((r) => r.k[i]))))));
     for (const r of rows) {
       r.l = p.dims.map((d, i) => {
         const k = r.k[i];
@@ -830,7 +816,7 @@ export function runReport(rc: RunContext, input: any): ReportResult {
     });
 
     if (previous) {
-      const prevRaw = run(previous, true, maxRows + 1);
+      const prevRaw = await run(previous, true, maxRows + 1);
       const pRows = prevRaw.map((r) => ({ k: p.dims.map((_, i) => keyOf(r[`d${i}`])), v: p.measures.map((_, i) => numOrNull(r[`m${i}`])) }));
       if (d0.f.type === 'date' && previous.fromYmd && previous.toYmd && current.fromYmd && current.toYmd && d0.bucket !== 'weekday' && d0.bucket !== 'hour') {
         // Time series: bucket n of this period against bucket n of the previous one.
@@ -867,10 +853,10 @@ export function runReport(rc: RunContext, input: any): ReportResult {
 }
 
 /** Distinct values of a field for the filter picker (scoped like reports). */
-export function fieldValues(rc: RunContext, sourceKey: string, fieldKey: string, limit = 200): { value: string; label: string }[] {
+export async function fieldValues(rc: RunContext, sourceKey: string, fieldKey: string, limit = 200): Promise<{ value: string; label: string }[]> {
   prepareDb(rc.db);
   const src = findSource(rc.sources, sourceKey);
-  const f = usableFields(rc.db, src).find((x) => x.key === fieldKey);
+  const f = (await usableFields(rc.db, src)).find((x) => x.key === fieldKey);
   if (!f) throw new ReportError(`Unbekanntes Feld: ${fieldKey}`);
   if (f.options) return Object.entries(f.options).map(([value, label]) => ({ value, label }));
   if (f.type === 'boolean') return [{ value: '1', label: 'Ja' }, { value: '0', label: 'Nein' }];
@@ -878,11 +864,12 @@ export function fieldValues(rc: RunContext, sourceKey: string, fieldKey: string,
   if (!rc.locations.length) return [];
   const loc = `${src.location} IN (${rc.locations.map(() => '?').join(', ')})`;
   const join = f.join ? src.joins?.[f.join]?.sql ?? '' : '';
-  const base = f.type === 'tags' ? `SELECT DISTINCT tg.value AS v FROM ${src.from} ${join}, json_each(CASE WHEN json_valid(${f.sql}) THEN ${f.sql} ELSE '[]' END) tg` : `SELECT DISTINCT ${f.sql} AS v FROM ${src.from} ${join}`;
-  const scoped = rc.rowScope?.(src);
-  const sql = `${base} WHERE ${loc}${src.where ? ` AND (${src.where})` : ''}${scoped ? ` AND (${scoped.sql})` : ''} AND rpt_tick() = 1 AND v IS NOT NULL AND v != '' LIMIT ?`;
-  const keys = guarded(rc.timeoutMs ?? 8000, () => rc.db.all(sql, ...rc.locations, ...(scoped?.params ?? []), limit), localDayStart(rc.tz, rc.now ?? new Date())).map((r) => String(r.v));
-  const labels = f.lookup ? f.lookup(rc.db, keys) : new Map();
+  const base = f.type === 'tags' ? `SELECT DISTINCT tg.value AS v FROM ${src.from} ${join}, json_each(CASE WHEN json_valid(${f.sql}) = 1 THEN ${f.sql} ELSE '[]' END) tg` : `SELECT DISTINCT ${f.sql} AS v FROM ${src.from} ${join}`;
+  const scoped = await rc.rowScope?.(src);
+  const sql = `SELECT DISTINCT sub.v FROM (${base} WHERE ${loc}${src.where ? ` AND (${src.where})` : ''}${scoped ? ` AND (${scoped.sql})` : ''} AND rpt_tick() = 1) sub WHERE sub.v IS NOT NULL AND sub.v != '' LIMIT ?`.replace(/rpt_day_start\(\)/g, () => `'${localDayStart(rc.tz, rc.now ?? new Date()).replace(/'/g, "''")}'`);
+  const rows = await guarded(rc.db, rc.timeoutMs ?? 8000, async () => (await rc.db.all(sql, ...rc.locations, ...(scoped?.params ?? []), limit)));
+  const keys = rows.map((r) => String(r.v));
+  const labels = f.lookup ? await f.lookup(rc.db, keys) : new Map();
   return keys.map((value) => ({ value, label: labels.get(value)?.label ?? value })).sort((a, b) => a.label.localeCompare(b.label, 'de'));
 }
 

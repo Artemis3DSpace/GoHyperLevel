@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../server/core/async.js';
 import { createHmac } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startTestApp } from './helpers.js';
@@ -42,21 +43,21 @@ afterAll(async () => {
   uninstallOutboundGuard();
 });
 
-const n = (sql: string, ...p: unknown[]) => Number(t.app.db.get(`SELECT COUNT(*) n FROM ${sql}`, ...(p as any[]))!.n);
+const n = async (sql: string, ...p: unknown[]) => Number((await t.app.db.get(`SELECT COUNT(*) n FROM ${sql}`, ...(p as any[])))!.n);
 const post = async (path: string, body: string, headers: Record<string, string>) => {
   const r = await t.api.raw(path, { method: 'POST', headers, body });
   const text = await r.text();
   await t.app.events.flush();
   return { status: r.status, text };
 };
-const asJson = (path: string, b: unknown, h: Record<string, string> = {}) => post(path, typeof b === 'string' ? b : JSON.stringify(b), { 'content-type': 'application/json', ...h });
-const asForm = (path: string, b: Record<string, string>, h: Record<string, string> = {}) => post(path, new URLSearchParams(b).toString(), { 'content-type': 'application/x-www-form-urlencoded', ...h });
+const asJson = async (path: string, b: unknown, h: Record<string, string> = {}) => (await post(path, typeof b === 'string' ? b : JSON.stringify(b), { 'content-type': 'application/json', ...h }));
+const asForm = async (path: string, b: Record<string, string>, h: Record<string, string> = {}) => (await post(path, new URLSearchParams(b).toString(), { 'content-type': 'application/x-www-form-urlencoded', ...h }));
 const pathOf = (url: string) => new URL(url).pathname + new URL(url).search;
 /** Only these tables may change when a request is refused: the hit counter of a generic webhook. */
 const tablesTouched = async (fn: () => Promise<unknown>) => {
-  const before = Object.fromEntries(['contacts', 'messages', 'conversations', 'workflow_runs', 'tickets', 'stripe_events', 'calls'].map((x) => [x, n(x)]));
+  const before = Object.fromEntries((await asyncMap(['contacts', 'messages', 'conversations', 'workflow_runs', 'tickets', 'stripe_events', 'calls'], async (x) => [x, (await n(x))])));
   await fn();
-  return Object.keys(before).filter((x) => n(x) !== before[x]);
+  return (await asyncFilter(Object.keys(before), async (x) => (await n(x)) !== before[x]));
 };
 
 describe('SMS and e-mail inbound URLs', () => {
@@ -65,15 +66,15 @@ describe('SMS and e-mail inbound URLs', () => {
     const tw = { MessageSid: `SM${'a'.repeat(32)}`, From: '+4915112345678', To: '+4930123456', Body: 'Hallo' };
     expect((await asForm(sms, tw)).status).toBe(200);
     expect((await asForm(sms, tw)).text).toBe('<Response></Response>');
-    expect(n(`messages WHERE body = 'Hallo' AND direction = 'in'`)).toBe(1);
+    expect((await n(`messages WHERE body = 'Hallo' AND direction = 'in'`))).toBe(1);
     const gw = { event: 'sms:received', id: 'evt-1', payload: { messageId: 'm-77', message: 'Hallo Gateway', phoneNumber: '+4915199999999' } };
     await asJson(sms, gw);
     await asJson(sms, gw);
-    expect(n(`messages WHERE body = 'Hallo Gateway'`)).toBe(1);
+    expect((await n(`messages WHERE body = 'Hallo Gateway'`))).toBe(1);
     // without a message id every post counts (nothing to recognise a resend by)
     await asJson(sms, { from: '+4915100000001', body: 'ohne id' });
     await asJson(sms, { from: '+4915100000001', body: 'ohne id' });
-    expect(n(`messages WHERE body = 'ohne id'`)).toBe(2);
+    expect((await n(`messages WHERE body = 'ohne id'`))).toBe(2);
     expect(await tablesTouched(async () => expect((await asJson(sms, { from: { a: 1 }, body: ['x'] })).status).toBe(400))).toEqual([]);
     expect(await tablesTouched(async () => expect((await asForm(sms.replace(/key=[^&]+/, 'key=falsch'), tw)).status).toBe(401))).toEqual([]);
     expect((await asJson(sms, '{"from": ')).status).toBe(400);
@@ -84,15 +85,15 @@ describe('SMS and e-mail inbound URLs', () => {
     const mail = { from: 'Erika <erika@example.com>', subject: 'Frage', text: 'Hallo per Mail', 'Message-Id': '<abc@example.com>' };
     await asJson(email, mail);
     expect((await asJson(email, mail)).text).toContain('"duplicate":true');
-    expect(n(`messages WHERE body = 'Hallo per Mail'`)).toBe(1);
+    expect((await n(`messages WHERE body = 'Hallo per Mail'`))).toBe(1);
     const support = pathOf((await t.api.get('/api/helpdesk/settings')).data.support_hook);
     const smail = { from: 'Kunde <kunde@example.com>', subject: 'Hilfe', text: 'Bitte helfen', headers: { 'Message-ID': '<sup1@example.com>' } };
     expect((await asJson(support, smail)).status).toBe(200);
-    const events = n('ticket_events');
+    const events = (await n('ticket_events'));
     expect((await asJson(support, smail)).text).toContain('"duplicate":true');
-    expect(n(`messages WHERE body = 'Bitte helfen'`)).toBe(1);
-    expect(n('tickets')).toBe(1);
-    expect(n('ticket_events')).toBe(events);
+    expect((await n(`messages WHERE body = 'Bitte helfen'`))).toBe(1);
+    expect((await n('tickets'))).toBe(1);
+    expect((await n('ticket_events'))).toBe(events);
     expect((await asJson(support, { from: { a: 1 }, text: ['x'] })).status).toBe(400);
   });
 });
@@ -105,9 +106,9 @@ describe('workflow webhooks', () => {
     const body = { email: 'webhook@example.com', first_name: 'Web' };
     expect((await asJson(path, body, { 'webhook-id': 'msg_1' })).status).toBe(200);
     expect((await asJson(path, body, { 'webhook-id': 'msg_1' })).text).toContain('"duplicate":true');
-    expect(n('workflow_runs WHERE workflow_id = ?', wf.id)).toBe(1);
+    expect((await n('workflow_runs WHERE workflow_id = ?', wf.id))).toBe(1);
     await asJson(path, body, { 'webhook-id': 'msg_2' });
-    expect(n('workflow_runs WHERE workflow_id = ?', wf.id)).toBe(2);
+    expect((await n('workflow_runs WHERE workflow_id = ?', wf.id))).toBe(2);
     expect((await asJson(path, '{"x":')).status).toBe(400);
     const secret = (await t.api.post(`/api/inbound-webhooks/${wf.id}/secret`, {})).data.secret;
     const raw = JSON.stringify({ email: 'signiert@example.com' });
@@ -126,7 +127,7 @@ describe('workflow webhooks', () => {
     }
     expect((await asJson(path, { email: 'hook@example.com' }, { 'x-github-delivery': 'd-1' })).status).toBe(200);
     expect((await asJson(path, { email: 'hook@example.com' }, { 'x-github-delivery': 'd-1' })).text).toContain('"duplicate":true');
-    expect(n('workflow_runs WHERE workflow_id = ?', wf.id)).toBe(1);
+    expect((await n('workflow_runs WHERE workflow_id = ?', wf.id))).toBe(1);
     expect((await asJson(path, { contact: { first_name: 'Nur Name' } })).status).toBe(200);
   });
 });
@@ -137,7 +138,7 @@ describe('provider webhooks (already idempotent – kept that way)', () => {
     const path = `/hooks/stripe/${loc}`;
     expect((await asJson(path, ev, { 'stripe-signature': signStripePayload(ev, WHSEC) })).status).toBe(200);
     expect((await asJson(path, ev, { 'stripe-signature': signStripePayload(ev, WHSEC) })).text).toContain('"duplicate":true');
-    expect(n('stripe_events')).toBe(1);
+    expect((await n('stripe_events'))).toBe(1);
     expect(await tablesTouched(async () => expect((await asJson(path, ev.replace('dup1', 'dup2'), { 'stripe-signature': signStripePayload(ev, 'whsec_other') })).status).toBe(400))).toEqual([]);
     expect((await asJson(path, '{"id":', { 'stripe-signature': signStripePayload('{"id":', WHSEC) })).status).toBe(400);
     expect((await asJson(path, '[1]', { 'stripe-signature': signStripePayload('[1]', WHSEC) })).status).toBe(400);
@@ -148,20 +149,20 @@ describe('provider webhooks (already idempotent – kept that way)', () => {
     const path = `/hooks/meta/${loc}`;
     await asJson(path, wa, { 'x-hub-signature-256': signBody(wa, APP_SECRET) });
     await asJson(path, wa, { 'x-hub-signature-256': signBody(wa, APP_SECRET) });
-    expect(n(`messages WHERE body = 'Hi Meta'`)).toBe(1);
+    expect((await n(`messages WHERE body = 'Hi Meta'`))).toBe(1);
     expect(await tablesTouched(async () => expect((await asJson(path, wa.replace('wamid.1', 'wamid.2'), { 'x-hub-signature-256': signBody(wa, 'nope') })).status).toBe(401))).toEqual([]);
     expect((await asJson(path, '{"o', { 'x-hub-signature-256': signBody('{"o', APP_SECRET) })).status).toBe(400);
   });
 
   it('Twilio voice: a repeated call or status callback counts once, unsigned or JSON requests are refused', async () => {
-    const hook = (name: string, params: Record<string, string>, sign = true) => {
+    const hook = async (name: string, params: Record<string, string>, sign = true) => {
       const path = `/hooks/twilio/${name}/${loc}`;
-      return asForm(path, params, sign ? { 'x-twilio-signature': twilioSignature(TW_TOKEN, `http://localhost${path}`, params) } : {});
+      return (await asForm(path, params, sign ? { 'x-twilio-signature': twilioSignature(TW_TOKEN, `http://localhost${path}`, params) } : {}));
     };
     const call = { CallSid: `CA${'1'.repeat(32)}`, From: '+4915112345678', To: '+4930123456' };
     await hook('voice', call);
     await hook('voice', call);
-    expect(n('calls WHERE sid = ?', call.CallSid)).toBe(1);
+    expect((await n('calls WHERE sid = ?', call.CallSid))).toBe(1);
     const events: string[] = [];
     t.app.events.on('call.completed', () => void events.push('completed'));
     t.app.events.on('call.missed', () => void events.push('missed'));

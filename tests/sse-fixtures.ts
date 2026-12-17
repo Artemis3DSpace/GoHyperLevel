@@ -79,6 +79,6 @@ export async function loginAgain(base: string, locationId: string, email: string
 export const sessionHash = (cookie: string) => sha256(decodeURIComponent(cookie.slice(cookie.indexOf('=') + 1)));
 
 /** Lets the session behind a cookie run out, as if its time was up. */
-export function expireSession(db: Db, cookie: string) {
-  expect(db.run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', new Date(Date.now() - 1000).toISOString(), sessionHash(cookie)).changes).toBe(1);
+export async function expireSession(db: Db, cookie: string) {
+  expect((await db.run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', new Date(Date.now() - 1000).toISOString(), sessionHash(cookie))).changes).toBe(1);
 }

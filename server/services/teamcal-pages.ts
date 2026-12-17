@@ -98,8 +98,8 @@ const money = (c: number, cur: string) => centsToMoney(c, cur);
 const nl = (s: string) => escapeHtml(s).replace(/\n/g, '<br>');
 
 /** The booking page of a team calendar. */
-export function bookingPage(app: App, cal: CalendarRow, cfg: TeamCalConfig, o: { embed: boolean }): string {
-  const loc = app.location(cal.location_id)!;
+export async function bookingPage(app: App, cal: CalendarRow, cfg: TeamCalConfig, o: { embed: boolean }): Promise<string> {
+  const loc = (await app.location(cal.location_id))!;
   const s = cal.settings;
   const pay = cfg.payment;
   const durs = cfg.kind === 'group' ? [cal.duration] : durationChoices(cal.duration, cfg);

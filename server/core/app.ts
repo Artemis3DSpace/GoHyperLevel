@@ -17,12 +17,11 @@ import {
   type Ctx,
   type RawResult,
   type Route,
-  type User,
 } from './http.js';
 import { PerfMonitor } from './perf.js';
 import { openSettings, sealSettings } from './secrets.js';
 import { serveStatic } from './static.js';
-import { sha256 } from './util.js';
+import { authenticateRequest, createAuthenticationStore, SESSION_COOKIE } from './authentication.js';
 import { errorText } from '../i18n/errors-en.js';
 import { FUSION_UI_EN } from '../i18n/fusion-en.js';
 import { ensureLocalGuestSession } from '../services/local-guest.js';
@@ -31,7 +30,13 @@ export interface Config {
   port: number;
   host: string;
   dataDir: string;
-  dbFile: string;
+  databaseUrl: string;
+  postgresSchema?: string;
+  postgresMaxConnections?: number;
+  postgresSsl?: string | boolean;
+  skipMigrations?: boolean;
+  /** Legacy unused path kept optional for compatibility with existing test configs. */
+  dbFile?: string;
   /** Public address used in links (booking confirmations, invoices, review requests). */
   baseUrl: string;
   webDir: string;
@@ -72,19 +77,19 @@ export interface App {
   onTick(fn: () => void | Promise<void>): void;
   tick(): Promise<void>;
   baseUrl(): string;
-  location(id: string): LocationRow | undefined;
+  location(id: string): Promise<LocationRow | undefined>;
   /** Host-based rewrites (custom funnel domains): return a new path, or undefined to pass. */
-  rewrites: ((host: string, path: string) => string | undefined)[];
+  rewrites: ((host: string, path: string) => string | undefined | Promise<string | undefined>)[];
   /** Run after authentication on every non-public route; throw an HttpError to refuse. */
-  guards: ((ctx: Ctx, auth: Auth) => void)[];
+  guards: ((ctx: Ctx, auth: Auth) => void | Promise<void>)[];
   /** Other bearer tokens (agency API keys): return true when the token was recognised and ctx filled in. */
-  bearerAuth: ((ctx: Ctx, token: string, auth: Auth) => boolean)[];
+  bearerAuth: ((ctx: Ctx, token: string, auth: Auth) => boolean | Promise<boolean>)[];
   /** Called after every successful authenticated write (audit log). */
-  afterWrite: ((ctx: Ctx, route: Route, result: unknown) => void)[];
+  afterWrite: ((ctx: Ctx, route: Route, result: unknown) => void | Promise<void>)[];
   /** Called after every successful authenticated read (the audit log records exports and downloads). */
-  afterRead: ((ctx: Ctx, route: Route) => void)[];
+  afterRead: ((ctx: Ctx, route: Route) => void | Promise<void>)[];
   /** Rewrite what an authenticated route answers for this caller (e.g. hide contact names from logins without the contacts area). */
-  resultFilters: ((ctx: Ctx, route: Route, result: unknown) => unknown)[];
+  resultFilters: ((ctx: Ctx, route: Route, result: unknown) => unknown | Promise<unknown>)[];
   /** The app's own address for in-process calls (MCP relays REST), set once listening. */
   selfUrl: string;
 }
@@ -101,23 +106,27 @@ export interface LocationRow {
 
 export interface Module {
   name: string;
-  /** Ordered, named SQL migrations. Names must never change once shipped. */
+  /** Ordered, named SQL migrations (legacy reference; PostgreSQL uses Drizzle migrations). */
   migrations?: [name: string, sql: string][];
-  register(app: App): void;
+  register(app: App): void | Promise<void>;
 }
 
-const SESSION_COOKIE = 'pghl_session';
-const CSRF_HEADER = 'x-pghl';
 
-export function createApp(config: Config, modules: Module[]) {
-  const db = new Db(config.dbFile);
+export async function createApp(config: Config, modules: Module[]) {
+  const db = await Db.connect({
+    connectionString: config.databaseUrl,
+    schema: config.postgresSchema,
+    maxConnections: config.postgresMaxConnections,
+    ssl: config.postgresSsl,
+    skipMigrations: config.skipMigrations,
+  });
   const perf = new PerfMonitor();
   if (perf.slowQueryMs > 0) {
     db.slowMs = perf.slowQueryMs;
     db.onSlow = (sql, ms) => perf.query(sql, ms);
   }
   const router = new Router();
-  const events = new EventBus();
+  const events = new EventBus((fn) => db.runOutsideTransaction(fn));
   // Each job is labelled with the module that registered it (admin metrics show which one is slow).
   // `running` is the run that is still going: a job is never started twice at once, and one that hangs (a mail server or an
   // API that never answers) is left behind after `jobBudgetMs` instead of holding up every job after it.
@@ -177,13 +186,13 @@ export function createApp(config: Config, modules: Module[]) {
     afterRead: [],
     resultFilters: [],
     selfUrl: '',
-    location(id) {
-      const row = db.get('SELECT * FROM locations WHERE id = ?', id);
+    async location(id) {
+      const row = await db.get('SELECT * FROM locations WHERE id = ?', id);
       if (!row) return undefined;
       // Credentials in the settings (SMTP password, SMS tokens…) are stored sealed; a value some code wrote
       // in plain text is sealed on the next read. Callers get them opened – responses go through maskSettings.
       const sealed = sealSettings(app, row.settings ? JSON.parse(row.settings) : {});
-      if (sealed.changed) db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealed.value), id);
+      if (sealed.changed) await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealed.value), id);
       row.settings = openSettings(app, sealed.value);
       // Senders other modules register (app.services.emailTransports/smsTransports) reach the app through
       // the row; not enumerable, so it never ends up in JSON.
@@ -192,13 +201,10 @@ export function createApp(config: Config, modules: Module[]) {
     },
   };
 
-  for (const m of modules) for (const [name, sql] of m.migrations ?? []) db.migrate(`${m.name}:${name}`, sql);
-  // Planner statistics for tables and indexes that have none yet (new indexes from the migrations above).
-  db.optimize(true);
   for (const m of modules) {
     registering = m.name;
     app.router.owner = m.name;
-    m.register(app);
+    await m.register(app);
     // MCP tools remember the module that brought them (agents' coverage matrix, services/agent-coverage.ts)
     for (const t of (app.services.mcpTools ?? []) as { module?: string }[]) t.module ??= m.name;
   }
@@ -216,12 +222,16 @@ export function createApp(config: Config, modules: Module[]) {
   server.on('upgrade', (req, socket, head) => {
     // A client that vanishes during the handshake must not crash the process (no listener = uncaught 'error').
     socket.on('error', () => undefined);
-    try {
-      for (const h of (app.services.upgradeHandlers ?? []) as ((req: IncomingMessage, socket: Duplex, head: Buffer) => boolean)[]) if (h(req, socket, head)) return;
-    } catch (e) {
-      console.error('[upgrade]', e);
-    }
-    socket.destroy();
+    void (async () => {
+      try {
+        for (const h of (app.services.upgradeHandlers ?? []) as ((req: IncomingMessage, socket: Duplex, head: Buffer) => boolean | Promise<boolean>)[]) {
+          if (await h(req, socket, head)) return;
+        }
+      } catch (e) {
+        console.error('[upgrade]', e);
+      }
+      socket.destroy();
+    })();
   });
   // Slow clients: headers must arrive within 20 s, a whole request within 5 min (large uploads), idle sockets close.
   server.headersTimeout = 20_000;
@@ -263,9 +273,10 @@ export function createApp(config: Config, modules: Module[]) {
       perf.stop();
       if (timer) clearInterval(timer);
       await events.flush();
-      await new Promise<void>((r) => server.close(() => r()));
+      const closed = new Promise<void>((r) => server.close(() => r()));
       server.closeAllConnections?.();
-      db.close();
+      await closed;
+      await db.close();
     },
   };
 }
@@ -336,8 +347,10 @@ export const AUTH_BODY_LIMIT = 12 * 1024 * 1024;
  * Public routes that need more register here (app.services.bodyLimits), e.g. form uploads or inbound mail:
  * `{ match: (method, path, req) => boolean, bytes }`.
  */
-function bodyLimit(app: App, method: string, path: string, auth: string, req: IncomingMessage): number {
-  for (const l of (app.services.bodyLimits ?? []) as { match: (m: string, p: string, req: IncomingMessage) => boolean; bytes: number }[]) if (l.match(method, path, req)) return l.bytes;
+async function bodyLimit(app: App, method: string, path: string, auth: string, req: IncomingMessage): Promise<number> {
+  for (const l of (app.services.bodyLimits ?? []) as { match: (m: string, p: string, req: IncomingMessage) => boolean | Promise<boolean>; bytes: number }[]) {
+    if (await l.match(method, path, req)) return l.bytes;
+  }
   return auth === 'public' ? PUBLIC_BODY_LIMIT : AUTH_BODY_LIMIT;
 }
 
@@ -382,6 +395,8 @@ async function handle(app: App, req: IncomingMessage, res: ServerResponse) {
 async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse, seen: { route?: string }) {
   // A leading `//` would otherwise be read as a host (`//api/users` → host `api`, path `/users`).
   const url = new URL((req.url ?? '/').replace(/^\/{2,}/, '/'), 'http://local');
+  // NUL bytes cannot be stored in PostgreSQL text and are never legitimate input (route fuzzing, malformed encoding).
+  if ([...url.searchParams.values()].some((v) => v.includes('\0'))) return send(res, 400, { error: 'Ungültiger Wert' });
   const method = (req.method ?? 'GET').toUpperCase();
   // One spelling per route: `//api//users/` must not slip past guards that compare `ctx.path` with `/api/users`.
   let path = url.pathname.replace(/\/{2,}/g, '/');
@@ -389,7 +404,7 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
   const host = String(req.headers.host ?? '').split(':')[0].toLowerCase();
   if (host && host !== new URL(app.config.baseUrl).hostname && host !== 'localhost' && host !== '127.0.0.1') {
     for (const rw of app.rewrites) {
-      const next = rw(host, path);
+      const next = await rw(host, path);
       if (next) {
         path = next;
         break;
@@ -464,42 +479,58 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
   };
 
   // Local Fusion evaluation: plant demo admin session before auth when guest flag + loopback hold.
-  ensureLocalGuestSession(app, ctx);
+  await ensureLocalGuestSession(app, ctx);
 
   // Who is asking is known from the headers alone: a request without a valid login is refused before
   // its body is read (nobody can make the server buffer 12 MB without credentials).
   try {
-    authenticate(app, ctx, found.route.auth);
+    const store = createAuthenticationStore(app.db);
+    await authenticateRequest(ctx, found.route.auth, {
+      store,
+      bearer: async (context, token, auth) => {
+        for (const fn of app.bearerAuth) {
+          if (await fn(context, token, auth)) return true;
+        }
+        return false;
+      },
+      relay: isRelay,
+    });
   } catch (e) {
-    if (e instanceof HttpError) return send(res, e.status, { error: e.message }, bodyless ? {} : { connection: 'close' });
+    if (e instanceof HttpError) {
+      if (!bodyless && !req.readableEnded) req.resume();
+      return send(res, e.status, { error: e.message });
+    }
     throw e;
   }
 
   // A module may take a binary upload on a route (app.services.rawBodyLimit → max bytes, e.g. the Android app).
-  const rawLimit: number | undefined = bodyless ? undefined : app.services.rawBodyLimit?.(method, path, req, cookies);
+  const rawLimit: number | undefined = bodyless ? undefined : await app.services.rawBodyLimit?.(method, path, req, cookies);
   try {
     if (rawLimit) ctx.rawBuffer = await readBodyBuffer(req, rawLimit);
-    else if (!bodyless) ctx.rawBody = await readBody(req, bodyLimit(app, method, path, found.route.auth, req));
+    else if (!bodyless) ctx.rawBody = await readBody(req, await bodyLimit(app, method, path, found.route.auth, req));
   } catch (e) {
-    // The rest of an oversized body is not read: close the connection after answering.
-    if (e instanceof HttpError) return send(res, e.status, { error: e.message }, { connection: 'close' });
+    // Discard unread payload and close this connection after answering: a kept-alive socket with a half-sent body stalls the client's next request.
+    if (e instanceof HttpError) {
+      if (!req.readableEnded) req.resume();
+      return send(res, e.status, { error: e.message }, { connection: 'close' });
+    }
     throw e;
   }
 
   try {
     ctx.body = parseBody(ctx.rawBody, req.headers['content-type']);
-    if (found.route.auth !== 'public') for (const g of app.guards) g(ctx, found.route.auth);
+    if (found.route.auth !== 'public') for (const g of app.guards) await g(ctx, found.route.auth);
     let result = await found.route.handler(ctx);
-    if (found.route.auth !== 'public') for (const f of app.resultFilters) result = f(ctx, found.route, result);
+    if (found.route.auth !== 'public') for (const f of app.resultFilters) result = await f(ctx, found.route, result);
     // Public pages as they leave the server: modules may rewrite the HTML for this visitor or answer in its place (the cookie
     // banner blocks third-party code until consent). app.services.htmlTransforms = [(ctx, result) => void]; they only see
     // GET pages with a 200 and a string body, and may set cookies and replace the result.
     if (found.route.auth === 'public' && method === 'GET' && result && typeof result === 'object' && (result as RawResult).__raw) {
       const r = result as RawResult;
       if (r.status === 200 && typeof r.body === 'string' && String(r.headers['content-type'] ?? '').startsWith('text/html')) {
-        for (const fn of (app.services.htmlTransforms ?? []) as ((ctx: Ctx, r: RawResult) => void)[]) {
+        for (const fn of (app.services.htmlTransforms ?? []) as ((ctx: Ctx, r: RawResult) => void | Promise<void>)[]) {
           try {
-            fn(ctx, r);
+            await fn(ctx, r);
           } catch (e) {
             console.error('[htmlTransforms]', e);
           }
@@ -509,7 +540,7 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
     if (method !== 'GET' && found.route.auth !== 'public' && !ctx.skipAfterWrite) {
       for (const fn of app.afterWrite) {
         try {
-          fn(ctx, found.route, result);
+          await fn(ctx, found.route, result);
         } catch (e) {
           console.error('[afterWrite]', e);
         }
@@ -518,7 +549,7 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
     if (method === 'GET' && found.route.auth !== 'public') {
       for (const fn of app.afterRead) {
         try {
-          fn(ctx, found.route);
+          await fn(ctx, found.route);
         } catch (e) {
           console.error('[afterRead]', e);
         }
@@ -559,7 +590,7 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
     // Unexpected error: a module may record it (app.services.serverError → request id for the answer).
     let requestId: string | undefined;
     try {
-      requestId = app.services.serverError?.(e, ctx, found.route);
+      requestId = await app.services.serverError?.(e, ctx, found.route);
     } catch {
       requestId = undefined;
     }
@@ -568,65 +599,6 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
       return send(res, 500, { error: `Interner Fehler (Request-ID ${requestId})`, request_id: requestId }, { 'x-request-id': requestId });
     }
     throw e;
-  }
-}
-
-function authenticate(app: App, ctx: Ctx, auth: string) {
-  if (auth === 'public') return;
-  const bearer = String(ctx.req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
-
-  if (bearer) {
-    for (const fn of app.bearerAuth) if (fn(ctx, bearer, auth as Auth)) return;
-    if (auth !== 'location') throw new HttpError(403, 'API-Schlüssel gelten nur für Sub-Account-Endpunkte');
-    const key = app.db.get('SELECT * FROM api_keys WHERE key_hash = ?', sha256(bearer));
-    if (!key) throw new HttpError(401, 'Ungültiger API-Schlüssel');
-    // A key bound to a team user (one per agent) acts with that user's sub-accounts and areas; a deleted user or
-    // one without access to the sub-account any more makes the key unusable, never unrestricted.
-    let keyUser: User | undefined;
-    if (key.user_id) {
-      const u = app.db.get('SELECT * FROM users WHERE id = ?', key.user_id);
-      if (!u) throw new HttpError(401, 'Der Nutzer dieses API-Schlüssels existiert nicht mehr');
-      keyUser = { id: u.id, email: u.email, name: u.name, role: u.role, locations: JSON.parse(u.locations || '[]'), permissions: u.permissions ? JSON.parse(u.permissions) : null };
-      if (keyUser.role !== 'admin' && !keyUser.locations.includes(key.location_id)) throw new HttpError(403, 'Der Nutzer dieses API-Schlüssels hat keinen Zugriff mehr auf den Sub-Account');
-    }
-    app.db.run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', new Date().toISOString(), key.id);
-    ctx.locationId = key.location_id;
-    ctx.viaApiKey = true;
-    ctx.via = isRelay(ctx) ? 'mcp' : 'api_key';
-    if (keyUser) ctx.user = keyUser;
-    // Read-only keys: the write check is a guard of modules/mcp.ts (it knows the read-only tool relays).
-    if (key.scope === 'read') ctx.scope = 'read';
-    return;
-  }
-
-  const sid = ctx.cookies[SESSION_COOKIE];
-  const row = sid
-    ? app.db.get(
-        `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`,
-        sha256(sid),
-        new Date().toISOString(),
-      )
-    : undefined;
-  if (!row) throw new HttpError(401, 'Nicht angemeldet');
-  // Cookie-authenticated writes must come from our own app (blocks cross-site form posts).
-  if (ctx.method !== 'GET' && ctx.req.headers[CSRF_HEADER] !== '1') throw new HttpError(403, 'CSRF-Schutz: Header fehlt');
-  const user: User = {
-    id: row.id,
-    email: row.email,
-    name: row.name,
-    role: row.role,
-    locations: JSON.parse(row.locations || '[]'),
-    permissions: row.permissions ? JSON.parse(row.permissions) : null,
-  };
-  ctx.user = user;
-  ctx.via = 'session';
-  if (auth === 'admin' && user.role !== 'admin') throw new HttpError(403, 'Nur für Admins');
-  if (auth === 'location') {
-    const loc = String(ctx.req.headers['x-location-id'] ?? ctx.query.get('locationId') ?? '');
-    if (!loc) throw new HttpError(400, 'Kein Sub-Account gewählt (x-location-id)');
-    if (user.role !== 'admin' && !user.locations.includes(loc)) throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
-    if (!app.db.get('SELECT id FROM locations WHERE id = ?', loc)) throw new HttpError(404, 'Sub-Account nicht gefunden');
-    ctx.locationId = loc;
   }
 }
 

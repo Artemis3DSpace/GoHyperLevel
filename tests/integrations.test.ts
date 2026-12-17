@@ -59,7 +59,7 @@ describe('integrations: pure helpers', () => {
     expect(verifyHmac('geheim', raw, undefined)).toBe(false);
   });
   it('aggregates per-sub-account status for the agency', () => {
-    expect(aggregate([{ status: 'ok', detail: '' }, { status: 'missing', detail: '' }, { status: 'partial', detail: '' }])).toEqual({ status: 'ok', detail: '1 von 3 Sub-Accounts eingerichtet, 1 unvollständig' });
+    expect(aggregate([{ status: 'ok', detail: '' }, { status: 'missing', detail: '' }, { status: 'partial', detail: '' }])).toEqual({ status: 'ok', detail: '1 of 3 sub-accounts set up, 1 incomplete' });
     expect(aggregate([{ status: 'missing', detail: '' }]).status).toBe('missing');
   });
 });
@@ -89,7 +89,7 @@ describe('integrations: REST hooks, actions, OpenAPI, inbound webhooks, catalogu
     };
     key = (await t.api.post('/api/api-keys', { name: 'Zapier' })).data.key;
   });
-  afterAll(async () => t.close());
+  afterAll(async () => (await t.close()));
 
   it('subscribes with a location key, delivers signed payloads and unsubscribes', async () => {
     expect((await keyCall('GET', '/api/hooks/me')).data).toMatchObject({ ok: true, location: { id: loc, name: 'Testfirma' } });
@@ -175,7 +175,7 @@ describe('integrations: REST hooks, actions, OpenAPI, inbound webhooks, catalogu
     // not due yet → nothing happens on a tick
     await t.app.tick();
     expect(calls).toHaveLength(1);
-    t.app.db.run('UPDATE rest_hook_deliveries SET next_attempt_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), d.id);
+    await t.app.db.run('UPDATE rest_hook_deliveries SET next_attempt_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), d.id);
     reply = () => 200;
     await t.app.tick();
     d = (await keyCall('GET', `/api/hooks/deliveries/${d.id}`)).data;
@@ -241,13 +241,13 @@ describe('integrations: REST hooks, actions, OpenAPI, inbound webhooks, catalogu
     expect(upd.data).toMatchObject({ email: 'dora@neu.de', city: 'Köln' });
     expect(upd.data.tags).toContain('vip');
 
-    const opp = await keyCall('POST', '/api/hooks/actions/create_opportunity', { email: 'dora@neu.de', pipeline: 'vertrieb', stage: 'Kontaktiert', value: '1500,5', name: 'Relaunch' });
+    const opp = await keyCall('POST', '/api/hooks/actions/create_opportunity', { email: 'dora@neu.de', pipeline: 'Sales', stage: 'Contacted', value: '1500,5', name: 'Relaunch' });
     expect(opp.status).toBe(200);
     const pipe = (await keyCall('GET', '/api/pipelines')).data[0];
-    expect(opp.data).toMatchObject({ pipeline_id: pipe.id, stage_id: pipe.stages.find((s: any) => s.name === 'Kontaktiert').id, name: 'Relaunch', value: 1501, contact_id: created.data.id });
-    expect((await keyCall('POST', '/api/hooks/actions/create_opportunity', { email: 'dora@neu.de', stage: 'Gibtsnicht' })).status).toBe(400);
-    const moved = await keyCall('POST', '/api/hooks/actions/move_stage', { opportunity_id: opp.data.id, stage: 'gewonnen', status: 'won' });
-    expect(moved.data).toMatchObject({ stage_id: pipe.stages.find((s: any) => s.name === 'Gewonnen').id, status: 'won' });
+    expect(opp.data).toMatchObject({ pipeline_id: pipe.id, stage_id: pipe.stages.find((s: any) => s.name === 'Contacted').id, name: 'Relaunch', value: 1501, contact_id: created.data.id });
+    expect((await keyCall('POST', '/api/hooks/actions/create_opportunity', { email: 'dora@neu.de', stage: 'Nope' })).status).toBe(400);
+    const moved = await keyCall('POST', '/api/hooks/actions/move_stage', { opportunity_id: opp.data.id, stage: 'Won', status: 'won' });
+    expect(moved.data).toMatchObject({ stage_id: pipe.stages.find((s: any) => s.name === 'Won').id, status: 'won' });
 
     const task = await keyCall('POST', '/api/hooks/actions/create_task', { email: 'dora@neu.de', title: 'Nachfassen', due_at: '2026-10-10T09:00:00Z' });
     expect(task.data).toMatchObject({ title: 'Nachfassen', contact_id: created.data.id, due_at: '2026-10-10T09:00:00.000Z' });
@@ -380,18 +380,18 @@ describe('integrations: REST hooks, actions, OpenAPI, inbound webhooks, catalogu
   it('shows live status in the catalogue (sub-account and agency)', async () => {
     let cat = (await t.api.get('/api/integrations/catalog')).data;
     const item = (k: string) => cat.items.find((i: any) => i.key === k);
-    expect(item('stripe')).toMatchObject({ status: 'missing', category: 'Zahlungen', setup: { location: 'settings/stripe' } });
+    expect(item('stripe')).toMatchObject({ status: 'missing', category: 'Payments', setup: { location: 'settings/stripe' } });
     expect(item('email').status).toBe('missing');
     expect(item('todoist').status).toBe('missing');
     expect(item('postiz').status).toBe('missing');
     expect(item('inbound_webhooks').status).toBe('ok');
-    t.app.db.run(`INSERT INTO stripe_accounts (location_id, secret_key, key_hint, account_name, updated_at) VALUES (?, 'v1:x', '…1234', 'Testfirma GmbH', ?)`, loc, new Date().toISOString());
+    await t.app.db.run(`INSERT INTO stripe_accounts (location_id, secret_key, key_hint, account_name, updated_at) VALUES (?, 'v1:x', '…1234', 'Testfirma GmbH', ?)`, loc, new Date().toISOString());
     await t.api.patch('/api/location', { settings: { email: { provider: 'smtp', host: 'smtp.example.com' } } });
     await keyCall('POST', '/api/hooks', { target_url: 'https://hooks.zapier.com/hooks/x', event: 'any', events: 'form.submitted, invoice.paid' });
     cat = (await t.api.get('/api/integrations/catalog')).data;
     expect(item('stripe')).toMatchObject({ status: 'partial' });
-    expect(item('stripe').detail).toContain('Webhook-Secret fehlt');
-    expect(item('email')).toMatchObject({ status: 'ok', detail: 'Versand über SMTP' });
+    expect(item('stripe').detail).toContain('webhook secret missing');
+    expect(item('email')).toMatchObject({ status: 'ok', detail: 'Sending via SMTP' });
     expect(item('zapier').status).toBe('ok');
     expect(item('make').status).toBe('info');
     expect(item('mcp').status).toBe('ok');
@@ -400,8 +400,8 @@ describe('integrations: REST hooks, actions, OpenAPI, inbound webhooks, catalogu
 
     const agency = (await t.api.get('/api/agency/integrations/catalog')).data;
     const a = (k: string) => agency.items.find((i: any) => i.key === k);
-    expect(a('stripe').detail).toBe('0 von 1 Sub-Account eingerichtet, 1 unvollständig');
-    expect(a('email').detail).toContain('1 von 1 Sub-Account eingerichtet');
+    expect(a('stripe').detail).toBe('0 of 1 sub-account set up, 1 incomplete');
+    expect(a('email').detail).toContain('1 of 1 sub-account set up');
     expect(a('mcp')).toMatchObject({ status: 'ok' });
 
     // a client login only sees agency items as "Agentur"
@@ -409,7 +409,7 @@ describe('integrations: REST hooks, actions, OpenAPI, inbound webhooks, catalogu
     t.api.clearCookie();
     await t.api.post('/api/auth/login', { email: 'kunde@example.com', password: 'geheim123' });
     const member = (await t.api.get('/api/integrations/catalog')).data;
-    expect(member.items.find((i: any) => i.key === 'todoist')).toMatchObject({ status: 'info', detail: 'Wird von der Agentur eingerichtet' });
+    expect(member.items.find((i: any) => i.key === 'todoist')).toMatchObject({ status: 'info', detail: 'Set up by the agency' });
     expect(member.items.find((i: any) => i.key === 'stripe').status).toBe('partial');
     expect((await t.api.get('/api/agency/integrations/catalog')).status).toBe(403);
   });

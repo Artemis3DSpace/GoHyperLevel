@@ -48,9 +48,9 @@ export const asHttp = (e: unknown): HttpError => {
 
 // --- settings (table of modules/voice.ts) ------------------------------------------------------------------------
 
-export function loadVoiceSettings(app: App, locationId: string): VoiceSettings {
+export async function loadVoiceSettings(app: App, locationId: string): Promise<VoiceSettings> {
   try {
-    const row = app.db.get<{ data: string }>('SELECT data FROM voice_settings WHERE location_id = ?', locationId);
+    const row = (await app.db.get<{ data: string }>('SELECT data FROM voice_settings WHERE location_id = ?', locationId));
     return withVoiceDefaults(row ? JSON.parse(row.data) : null);
   } catch {
     return withVoiceDefaults(null);
@@ -74,10 +74,10 @@ export async function voiceConnection(app: App, locationId: string, cap: VoiceCa
 }
 
 /** The connection for `cap`, or null when there is none (or it has no key) – for places that cannot await, like TwiML builders. */
-export function peekConnection(app: App, locationId: string, cap: VoiceCap, connectionId?: string | null): AiConnection | null {
+export async function peekConnection(app: App, locationId: string, cap: VoiceCap, connectionId?: string | null): Promise<AiConnection | null> {
   ensureVoiceAdapters();
   try {
-    const c = registry(app)?.resolve(locationId, cap, connectionId || undefined) as AiConnection | null | undefined;
+    const c = (await registry(app)?.resolve(locationId, cap, connectionId || undefined)) as AiConnection | null | undefined;
     if (!c) return null;
     const preset = presetById(c.provider);
     return c.apiKey || (preset ? !preset.keyRequired : c.provider === 'custom_http') ? c : null;
@@ -87,7 +87,7 @@ export function peekConnection(app: App, locationId: string, cap: VoiceCap, conn
 }
 
 /** Whether a usable connection for `cap` exists. */
-export const hasVoiceConnection = (app: App, locationId: string, cap: VoiceCap, connectionId?: string | null) => !!peekConnection(app, locationId, cap, connectionId);
+export const hasVoiceConnection = async (app: App, locationId: string, cap: VoiceCap, connectionId?: string | null) => !!(await peekConnection(app, locationId, cap, connectionId));
 
 // --- one-shot calls (KI-Studio adapters) ---------------------------------------------------------------------------
 
@@ -96,7 +96,7 @@ async function runAdapter(app: App, locationId: string, conn: AiConnection, cap:
   if (!supports(adapter, cap) || (adapter.id === 'custom_http' && cap === 'stt')) {
     throw new VoiceError(`${conn.label || adapter.label} kann ${cap === 'audio_tts' ? 'keine Sprachausgabe' : 'keine Transkription'}${adapter.id === 'custom_http' ? ' (eigene HTTP-Anbieter nur für Sprachausgabe)' : ''}`, false, 0, conn.provider);
   }
-  const base = adapterCtx(app, { model, capability: cap, input, location_id: locationId }, conn, null);
+  const base = await adapterCtx(app, { model, capability: cap, input, location_id: locationId }, conn, null);
   const ctx = bytes ? { ...base, bytes: async () => bytes } : base;
   let step = await adapter.submit(ctx);
   // Providers that work asynchronously (Replicate, AssemblyAI) are polled for up to ~2 minutes.
@@ -140,8 +140,8 @@ export interface SpeakOut {
 const clean = (t: string) => String(t ?? '').replace(/\s+/g, ' ').trim();
 
 /** The voice settings of the sub-account under the explicit values of the caller. */
-export function ttsDefaults(app: App, locationId: string, o: Pick<SpeakIn, 'connectionId' | 'model' | 'voice' | 'language' | 'speed' | 'instructions' | 'inherit'> = {}) {
-  const s = loadVoiceSettings(app, locationId).tts;
+export async function ttsDefaults(app: App, locationId: string, o: Pick<SpeakIn, 'connectionId' | 'model' | 'voice' | 'language' | 'speed' | 'instructions' | 'inherit'> = {}) {
+  const s = (await loadVoiceSettings(app, locationId)).tts;
   const own = o.inherit !== false;
   return {
     connectionId: o.connectionId || s.connection_id || null,
@@ -158,7 +158,7 @@ export async function synthesize(app: App, o: SpeakIn): Promise<SpeakOut> {
   const text = clean(o.text);
   if (!text) throw new HttpError(400, 'Text fehlt');
   if (text.length > MAX_TTS_CHARS) throw new HttpError(400, `Text ist zu lang (höchstens ${MAX_TTS_CHARS} Zeichen)`);
-  const d = ttsDefaults(app, o.locationId, o);
+  const d = (await ttsDefaults(app, o.locationId, o));
   const conn = await voiceConnection(app, o.locationId, 'audio_tts', d.connectionId);
   const model = d.model || conn.model || '';
   const started = Date.now();
@@ -177,7 +177,7 @@ export async function synthesize(app: App, o: SpeakIn): Promise<SpeakOut> {
   const mime = sniff(data, hint || 'audio/mpeg');
   if (!mime.startsWith('audio/') && mime !== 'video/mp4') throw new VoiceError('Der Anbieter hat keine Audiodatei geliefert', false, 0, conn.provider);
   const ms = Date.now() - started;
-  bumpUsage(app, o.locationId, 'tts', text.length, ms);
+  await bumpUsage(app, o.locationId, 'tts', text.length, ms);
   return { data, mime: mime === 'video/mp4' ? 'audio/mp4' : mime, provider: conn.provider, connection_id: conn.connectionId, model, voice: d.voice, chars: text.length, ms };
 }
 
@@ -209,7 +209,7 @@ export async function transcribe(app: App, o: ListenIn): Promise<ListenOut> {
   // The type comes from the bytes, never from the upload's header; WebM/MP4 count as audio here.
   const mime = sniff(o.audio, 'audio/');
   if (!mime.startsWith('audio/')) throw new HttpError(400, 'Das ist keine Audioaufnahme (erlaubt: WebM, Ogg, MP3, WAV, M4A, FLAC)');
-  const s = loadVoiceSettings(app, o.locationId).stt;
+  const s = (await loadVoiceSettings(app, o.locationId)).stt;
   const conn = await voiceConnection(app, o.locationId, 'stt', o.connectionId || s.connection_id || null);
   const model = o.model || s.model || conn.model || '';
   const language = o.language || s.language || 'de';
@@ -227,7 +227,7 @@ export async function transcribe(app: App, o: ListenIn): Promise<ListenOut> {
   );
   if (typeof step.text !== 'string') throw new VoiceError(`${conn.label || conn.provider} hat keinen Text geliefert`, false, 0, conn.provider);
   const ms = Date.now() - started;
-  bumpUsage(app, o.locationId, 'stt', o.audio.length, ms);
+  await bumpUsage(app, o.locationId, 'stt', o.audio.length, ms);
   return { text: step.text.replace(/\s+/g, ' ').trim(), provider: conn.provider, connection_id: conn.connectionId, model, bytes: o.audio.length, ms };
 }
 
@@ -238,7 +238,7 @@ const VOICE_CACHE_MS = 10 * 60_000;
 
 /** Voices the provider offers (live list or built-in); free text is always allowed on top. */
 export async function listVoices(app: App, locationId: string, o: { connectionId?: string | null; language?: string; refresh?: boolean } = {}): Promise<{ voices: VoiceInfo[]; connection: { id: string; provider: string; label: string } }> {
-  const d = ttsDefaults(app, locationId, { connectionId: o.connectionId });
+  const d = (await ttsDefaults(app, locationId, { connectionId: o.connectionId }));
   const conn = await voiceConnection(app, locationId, 'audio_tts', d.connectionId);
   const meta = { id: conn.connectionId, provider: conn.provider, label: conn.label || conn.provider };
   const adapter = adapterFor(conn.provider);
@@ -246,7 +246,7 @@ export async function listVoices(app: App, locationId: string, o: { connectionId
   const key = `${locationId}:${conn.connectionId}:${o.language ?? ''}`;
   const hit = voiceCache.get(key);
   if (hit && !o.refresh && Date.now() - hit.at < VOICE_CACHE_MS) return { voices: hit.list, connection: meta };
-  const base = adapterCtx(app, { model: '', capability: 'audio_tts', input: { prompt: '' }, location_id: locationId }, conn, null);
+  const base = (await adapterCtx(app, { model: '', capability: 'audio_tts', input: { prompt: '' }, location_id: locationId }, conn, null));
   let list: VoiceInfo[];
   try {
     list = await adapter.voices({ conn, fetch: base.fetch, language: o.language });
@@ -264,11 +264,11 @@ export async function listVoices(app: App, locationId: string, o: { connectionId
 export type UsageKind = 'tts' | 'stt' | 'phone';
 
 /** Counts what a call used per day: characters spoken, bytes/seconds heard, phone seconds. Never throws. */
-export function bumpUsage(app: App, locationId: string, kind: UsageKind, units: number, ms = 0) {
+export async function bumpUsage(app: App, locationId: string, kind: UsageKind, units: number, ms = 0) {
   try {
-    app.db.run(
+    await app.db.run(
       `INSERT INTO voice_usage (location_id, day, kind, calls, units, ms) VALUES (?, ?, ?, 1, ?, ?)
-       ON CONFLICT(location_id, day, kind) DO UPDATE SET calls = calls + 1, units = units + excluded.units, ms = ms + excluded.ms`,
+       ON CONFLICT(location_id, day, kind) DO UPDATE SET calls = voice_usage.calls + 1, units = voice_usage.units + excluded.units, ms = voice_usage.ms + excluded.ms`,
       locationId,
       new Date().toISOString().slice(0, 10),
       kind,
@@ -319,10 +319,10 @@ export interface LiveTts {
 }
 
 /** The text-to-speech side of a live call for a connection (null: this provider cannot stream). */
-export function liveTts(app: App, locationId: string, conn: AiConnection, o: { model?: string; voice?: string; language?: string; speed?: number; instructions?: string; ws?: boolean }): LiveTts | null {
+export async function liveTts(app: App, locationId: string, conn: AiConnection, o: { model?: string; voice?: string; language?: string; speed?: number; instructions?: string; ws?: boolean }): Promise<LiveTts | null> {
   const mode = ttsStreamMode(conn);
   if (!mode) return null;
-  const d = ttsDefaults(app, locationId, { connectionId: conn.connectionId, model: o.model, voice: o.voice, language: o.language, speed: o.speed, instructions: o.instructions });
+  const d = (await ttsDefaults(app, locationId, { connectionId: conn.connectionId, model: o.model, voice: o.voice, language: o.language, speed: o.speed, instructions: o.instructions }));
   const model = d.model || conn.model || '';
   const make = (text: string, signal: AbortSignal) => ({ text, voice: d.voice, language: d.language, model, speed: d.speed, instructions: d.instructions || undefined, signal, ws: o.ws });
   const native: TtsStreamer | undefined = TTS_STREAMERS[conn.provider];
@@ -331,7 +331,7 @@ export function liveTts(app: App, locationId: string, conn: AiConnection, o: { m
     return {
       mode: 'native',
       async *stream(text, signal) {
-        bumpUsage(app, locationId, 'tts', text.length, 0);
+        await bumpUsage(app, locationId, 'tts', text.length, 0);
         yield* native(ctx, make(text, signal));
       },
     };
@@ -352,7 +352,7 @@ async function synthesizeWav(app: App, locationId: string, conn: AiConnection, r
   const out = step.outputs[0];
   const data = out && 'data' in out ? out.data : null;
   if (!data || !parseWav(data)) throw new VoiceError(`${conn.label || conn.provider} liefert die Sprachausgabe nicht als WAV – für Telefonate bitte „Aufnahme-Runden“ wählen`, false, 0, conn.provider);
-  bumpUsage(app, locationId, 'tts', req.text.length, 0);
+  await bumpUsage(app, locationId, 'tts', req.text.length, 0);
   return wavToUlaw8k(data);
 }
 
@@ -393,16 +393,16 @@ export function publicHttps(baseUrl: string): boolean {
 }
 
 /** The connections and transport the next phone call of a sub-account uses (pure reading, no network). */
-export function phonePlan(app: App, locationId: string): PhonePlan {
-  const vs = loadVoiceSettings(app, locationId);
+export async function phonePlan(app: App, locationId: string): Promise<PhonePlan> {
+  const vs = (await loadVoiceSettings(app, locationId));
   if (vs.phone.engine !== 'own') return { engine: 'twilio', transport: 'twilio', problems: [] };
   const problems: string[] = [];
-  const tts = peekConnection(app, locationId, 'audio_tts', vs.phone.tts_connection_id || vs.tts.connection_id || null);
-  const stt = peekConnection(app, locationId, 'stt', vs.phone.stt_connection_id || vs.stt.connection_id || null);
+  const tts = await peekConnection(app, locationId, 'audio_tts', vs.phone.tts_connection_id || vs.tts.connection_id || null);
+  const stt = await peekConnection(app, locationId, 'stt', vs.phone.stt_connection_id || vs.stt.connection_id || null);
   if (!tts) problems.push('Für die Telefon-Stimme fehlt ein Anbieter mit Sprachausgabe (Einstellungen → KI-Anbieter).');
   if (!stt) problems.push('Für die Spracherkennung am Telefon fehlt ein Anbieter mit Transkription (Einstellungen → KI-Anbieter).');
   const stream = tts ? ttsStreamMode(tts) : null;
-  const pub = publicHttps(app.baseUrl());
+  const pub = publicHttps((await app.baseUrl()));
   let transport: 'stream' | 'turns' = vs.phone.transport === 'turns' ? 'turns' : vs.phone.transport === 'stream' ? 'stream' : stream && pub ? 'stream' : 'turns';
   if (transport === 'stream' && tts && !stream) {
     problems.push(`${tts.label || tts.provider} kann nicht live streamen – es werden Aufnahme-Runden benutzt.`);

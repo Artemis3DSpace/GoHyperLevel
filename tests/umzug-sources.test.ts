@@ -4,9 +4,9 @@ import { FakeKajabi, FakeKeap, FakeKit, FakePipedrive, FakeTeachable, KEAP_KEY, 
 
 let t: Awaited<ReturnType<typeof startTestApp>>;
 const loc = () => t.api.location;
-const q = <T = any>(sql: string, ...p: any[]) => t.app.db.all<T>(sql, loc(), ...p);
-const one = <T = any>(sql: string, ...p: any[]) => t.app.db.get<T>(sql, loc(), ...p);
-const email = (e: string) => one('SELECT * FROM contacts WHERE location_id = ? AND email = ?', e);
+const q = async <T = any>(sql: string, ...p: any[]) => (await t.app.db.all<T>(sql, loc(), ...p));
+const one = async <T = any>(sql: string, ...p: any[]) => (await t.app.db.get<T>(sql, loc(), ...p));
+const email = async (e: string) => (await one('SELECT * FROM contacts WHERE location_id = ? AND email = ?', e));
 const run = async (body: any) => {
   const r = await t.api.post('/api/umzug/jobs', body);
   expect(r.status, JSON.stringify(r.data)).toBe(200);
@@ -25,7 +25,7 @@ beforeAll(async () => {
   t.app.services.umzugSleep = async () => undefined;
   t.app.services.umzugPauseMs = 0;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('Kit (ConvertKit)', () => {
   const fake = new FakeKit();
@@ -40,19 +40,19 @@ describe('Kit (ConvertKit)', () => {
   it('imports subscribers with state, custom fields and tags; forms, sequences and broadcasts as drafts and templates', async () => {
     const job = await run({ source: 'kit', parts: ['contacts', 'forms', 'automations', 'templates'] });
     expect(job.status).toBe('done');
-    expect(email('anna@example.com')).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', dnd: 0 });
-    expect(JSON.parse(email('anna@example.com').tags)).toEqual(expect.arrayContaining(['Käufer', 'Webinar']));
-    expect(JSON.parse(email('ben@example.com').tags).sort()).toEqual(['Kit (ConvertKit): unsubscribed', 'Webinar']);
-    expect(email('ben@example.com').dnd).toBe(1);
-    expect(JSON.parse(email('cleo@example.com').tags)).toContain('Kit (ConvertKit): undeliverable');
-    expect(JSON.parse(email('dora@example.com').tags)).toContain('Kit (ConvertKit): spam complaint');
-    const forms = q('SELECT name FROM forms WHERE location_id = ? ORDER BY name');
+    expect((await email('anna@example.com'))).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', dnd: 0 });
+    expect(JSON.parse((await email('anna@example.com')).tags)).toEqual(expect.arrayContaining(['Käufer', 'Webinar']));
+    expect(JSON.parse((await email('ben@example.com')).tags).sort()).toEqual(['Kit (ConvertKit): unsubscribed', 'Webinar']);
+    expect((await email('ben@example.com')).dnd).toBe(1);
+    expect(JSON.parse((await email('cleo@example.com')).tags)).toContain('Kit (ConvertKit): undeliverable');
+    expect(JSON.parse((await email('dora@example.com')).tags)).toContain('Kit (ConvertKit): spam complaint');
+    const forms = (await q('SELECT name FROM forms WHERE location_id = ? ORDER BY name'));
     expect(forms.map((f) => f.name)).toEqual(['Landing: Webinar (from Kit (ConvertKit), please check)', 'Newsletter-Anmeldung (from Kit (ConvertKit), please check)']);
-    const wf = one('SELECT * FROM workflows WHERE location_id = ?');
+    const wf = (await one('SELECT * FROM workflows WHERE location_id = ?'));
     expect(wf.status).toBe('draft');
     expect(wf.name).toBe('Sequence: Willkommen (from Kit (ConvertKit), please check)');
     expect(JSON.parse(wf.steps).some((s: any) => /did not deliver|does not provide|not provided/i.test(s.body ?? ''))).toBe(true);
-    const tpl = one('SELECT * FROM templates WHERE location_id = ?');
+    const tpl = (await one('SELECT * FROM templates WHERE location_id = ?'));
     expect(tpl.subject).toBe('Neuigkeiten');
     expect(tpl.body).toContain('{{contact.first_name|}}');
     expect(tpl.body).toContain('%%unsubscribe_url%%');
@@ -77,17 +77,17 @@ describe('Kajabi', () => {
   it('imports contacts with tags and state, offers as products, products as course shells and purchases as access', async () => {
     const job = await run({ source: 'kajabi', parts: ['contacts', 'products', 'courses', 'students'] });
     expect(job.status).toBe('done');
-    expect(email('anna@example.com')).toMatchObject({ first_name: 'Anna', last_name: 'Alt', city: 'Berlin', postal_code: '10115', dnd: 0 });
-    expect(JSON.parse(email('anna@example.com').tags)).toEqual(['Kunde']);
-    expect(email('ben@example.com').dnd).toBe(1);
-    expect(q('SELECT name, price_cents, recurring FROM products WHERE location_id = ? ORDER BY name')).toEqual([
+    expect((await email('anna@example.com'))).toMatchObject({ first_name: 'Anna', last_name: 'Alt', city: 'Berlin', postal_code: '10115', dnd: 0 });
+    expect(JSON.parse((await email('anna@example.com')).tags)).toEqual(['Kunde']);
+    expect((await email('ben@example.com')).dnd).toBe(1);
+    expect((await q('SELECT name, price_cents, recurring FROM products WHERE location_id = ? ORDER BY name'))).toEqual([
       { name: 'Kurs Abo', price_cents: 4900, recurring: 'month' },
       { name: 'Kurs einmalig', price_cents: 29700, recurring: null },
     ]);
-    const courses = q('SELECT title, status, description FROM courses WHERE location_id = ?');
+    const courses = (await q('SELECT title, status, description FROM courses WHERE location_id = ?'));
     expect(courses).toEqual([{ title: 'Mein Kurs', status: 'draft', description: 'Alles drin' }]);
     // the podcast is not a course; the purchase that was deactivated gives no access
-    expect(q('SELECT COUNT(*) n FROM course_enrollments WHERE location_id = ?')[0].n).toBe(1);
+    expect((await q('SELECT COUNT(*) n FROM course_enrollments WHERE location_id = ?'))[0].n).toBe(1);
     expect(job.warnings.join('\n')).toContain('lessons');
     expect(job.warnings.join('\n')).toContain('Podcast');
   });
@@ -112,15 +112,15 @@ describe('Teachable', () => {
   it('imports students, courses with sections and lessons, plans and enrolments with progress', async () => {
     const job = await run({ source: 'teachable', parts: ['contacts', 'courses', 'products', 'students'] });
     expect(job.status).toBe('done');
-    expect(q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?')[0].n).toBe(3);
-    expect(email('cleo@example.com').first_name).toBe('Cleo');
-    const course = one('SELECT * FROM courses WHERE location_id = ?');
+    expect((await q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?'))[0].n).toBe(3);
+    expect((await email('cleo@example.com')).first_name).toBe('Cleo');
+    const course = (await one('SELECT * FROM courses WHERE location_id = ?'));
     expect(course).toMatchObject({ title: 'Fotografie Grundlagen', status: 'draft', cover_image: 'https://cdn.example.com/f.png' });
-    const mods = q('SELECT id, title FROM course_modules WHERE course_id = ? ORDER BY position', ...[]) as any[];
+    const mods = (await q('SELECT id, title FROM course_modules WHERE course_id = ? ORDER BY position', ...[])) as any[];
     void mods;
-    const modules = t.app.db.all<any>('SELECT id, title FROM course_modules WHERE course_id = ? ORDER BY position', course.id);
+    const modules = (await t.app.db.all<any>('SELECT id, title FROM course_modules WHERE course_id = ? ORDER BY position', course.id));
     expect(modules.map((m) => m.title)).toEqual(['Start', 'Praxis']);
-    const lessons = t.app.db.all<any>('SELECT title, video_url, body, published FROM course_lessons WHERE course_id = ? ORDER BY module_id, position', course.id);
+    const lessons = (await t.app.db.all<any>('SELECT title, video_url, body, published FROM course_lessons WHERE course_id = ? ORDER BY module_id, position', course.id));
     const welcome = lessons.find((l) => l.title === 'Willkommen');
     expect(welcome.video_url).toBe('https://videos.example.com/intro.mp4');
     expect(welcome.body).toContain('## Hallo');
@@ -130,19 +130,19 @@ describe('Teachable', () => {
     expect(lessons.find((l) => l.title === 'Entwurf').published).toBe(0);
     expect(lessons.find((l) => l.title === 'Blende').body).toContain('please add the link');
     // plans
-    expect(q('SELECT name, price_cents, recurring FROM products WHERE location_id = ? ORDER BY name')).toEqual([
+    expect((await q('SELECT name, price_cents, recurring FROM products WHERE location_id = ? ORDER BY name'))).toEqual([
       { name: 'Einmalzahlung', price_cents: 19900, recurring: null },
       { name: 'Monatlich', price_cents: 2900, recurring: 'month' },
       { name: 'Raten', price_cents: 6900, recurring: null },
     ]);
     // enrolments: finished course = all lessons done, 50 % = the first half
-    const anna = one('SELECT e.id FROM course_enrollments e JOIN contacts c ON c.id = e.contact_id WHERE e.location_id = ? AND c.email = ?', 'anna@example.com');
-    const ben = one('SELECT e.id FROM course_enrollments e JOIN contacts c ON c.id = e.contact_id WHERE e.location_id = ? AND c.email = ?', 'ben@example.com');
-    expect(t.app.db.get<any>('SELECT COUNT(*) n FROM course_progress WHERE enrollment_id = ?', anna.id)!.n).toBe(4);
-    expect(t.app.db.get<any>('SELECT COUNT(*) n FROM course_progress WHERE enrollment_id = ?', ben.id)!.n).toBe(2);
+    const anna = (await one('SELECT e.id FROM course_enrollments e JOIN contacts c ON c.id = e.contact_id WHERE e.location_id = ? AND c.email = ?', 'anna@example.com'));
+    const ben = (await one('SELECT e.id FROM course_enrollments e JOIN contacts c ON c.id = e.contact_id WHERE e.location_id = ? AND c.email = ?', 'ben@example.com'));
+    expect((await t.app.db.get<any>('SELECT COUNT(*) n FROM course_progress WHERE enrollment_id = ?', anna.id))!.n).toBe(4);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) n FROM course_progress WHERE enrollment_id = ?', ben.id))!.n).toBe(2);
     expect(job.warnings.join('\n')).toMatch(/approx/i);
     // imported access starts no events and sends no welcome mail
-    expect(q(`SELECT COUNT(*) n FROM messages WHERE location_id = ?`)[0].n).toBe(0);
+    expect((await q(`SELECT COUNT(*) n FROM messages WHERE location_id = ?`))[0].n).toBe(0);
   });
 });
 
@@ -159,25 +159,25 @@ describe('Keap', () => {
   it('imports contacts, tags, companies, opportunities, notes, tasks and products', async () => {
     const job = await run({ source: 'keap', parts: ['contacts', 'companies', 'deals', 'notes', 'tasks', 'products'] });
     expect(job.status).toBe('done');
-    expect(email('anna@example.com')).toMatchObject({ first_name: 'Anna', last_name: 'Alt', phone: '+4930111', address: 'Hauptstr. 1', city: 'Berlin', postal_code: '10115', website: 'https://muster.de', date_of_birth: '1980-05-17', company: 'Muster GmbH', dnd: 0 });
-    expect(JSON.parse(email('anna@example.com').custom)).toMatchObject({ budget: 1500, interesse: 'SEO' });
-    expect(JSON.parse(email('anna@example.com').tags)).toEqual(expect.arrayContaining(['Kunde', 'Messe']));
-    expect(email('ben@example.com').dnd).toBe(1);
+    expect((await email('anna@example.com'))).toMatchObject({ first_name: 'Anna', last_name: 'Alt', phone: '+4930111', address: 'Hauptstr. 1', city: 'Berlin', postal_code: '10115', website: 'https://muster.de', date_of_birth: '1980-05-17', company: 'Muster GmbH', dnd: 0 });
+    expect(JSON.parse((await email('anna@example.com')).custom)).toMatchObject({ budget: 1500, interesse: 'SEO' });
+    expect(JSON.parse((await email('anna@example.com')).tags)).toEqual(expect.arrayContaining(['Kunde', 'Messe']));
+    expect((await email('ben@example.com')).dnd).toBe(1);
     // a contact without e-mail but with a phone number is kept
-    expect(one('SELECT * FROM contacts WHERE location_id = ? AND phone = ?', '+491715551234')).toMatchObject({ first_name: 'Cleo', dnd: 1 });
-    expect(one('SELECT name FROM companies WHERE location_id = ?').name).toBe('Muster GmbH');
-    const pipe = one(`SELECT p.* FROM pipelines p JOIN umzug_ids i ON i.local_id = p.id AND i.kind = 'pipeline' WHERE p.location_id = ?`);
+    expect((await one('SELECT * FROM contacts WHERE location_id = ? AND phone = ?', '+491715551234'))).toMatchObject({ first_name: 'Cleo', dnd: 1 });
+    expect((await one('SELECT name FROM companies WHERE location_id = ?')).name).toBe('Muster GmbH');
+    const pipe = (await one(`SELECT p.* FROM pipelines p JOIN umzug_ids i ON i.local_id = p.id AND i.kind = 'pipeline' WHERE p.location_id = ?`));
     expect(JSON.parse(pipe.stages).map((s: any) => [s.name, s.probability])).toEqual([['Neu', 10], ['Angebot', 50], ['Gewonnen', 100]]);
-    expect(q('SELECT name, value, status FROM opportunities WHERE location_id = ? ORDER BY name')).toEqual([
+    expect((await q('SELECT name, value, status FROM opportunities WHERE location_id = ? ORDER BY name'))).toEqual([
       { name: 'Beratung', value: 900, status: 'open' },
       { name: 'Website', value: 4500, status: 'won' },
     ]);
-    expect(q('SELECT body FROM notes WHERE location_id = ?').map((n) => n.body)).toEqual(['Telefonat\nInteresse an SEO']);
-    expect(q('SELECT title, done FROM tasks WHERE location_id = ? ORDER BY title')).toEqual([
+    expect((await q('SELECT body FROM notes WHERE location_id = ?')).map((n) => n.body)).toEqual(['Telefonat\nInteresse an SEO']);
+    expect((await q('SELECT title, done FROM tasks WHERE location_id = ? ORDER BY title'))).toEqual([
       { title: 'Call: Angebot schicken', done: 0 },
       { title: 'Other: Rechnung prüfen', done: 1 },
     ]);
-    expect(q('SELECT name, price_cents, recurring FROM products WHERE location_id = ? ORDER BY name')).toEqual([
+    expect((await q('SELECT name, price_cents, recurring FROM products WHERE location_id = ? ORDER BY name'))).toEqual([
       { name: 'Beratung 1h', price_cents: 14900, recurring: null },
       { name: 'Wartung', price_cents: 4950, recurring: 'month' },
     ]);
@@ -206,27 +206,27 @@ describe('Pipedrive', () => {
     expect(preview.data.mapping.label).toBe('tag');
     const job = await run({ source: 'pipedrive', parts: ['contacts', 'companies', 'deals', 'tasks', 'notes'] });
     expect(job.status).toBe('done');
-    const anna = email('anna@example.com');
+    const anna = (await email('anna@example.com'));
     expect(anna).toMatchObject({ first_name: 'Anna', last_name: 'Alt', phone: '+49 30 111'.replace(/ /g, '').replace('+4930', '+4930'), company: 'Muster GmbH', dnd: 0 });
     expect(JSON.parse(anna.tags)).toEqual(['Kunde']);
     expect(JSON.parse(anna.custom)).toMatchObject({ budget: 2500, interesse: 'SEO' });
-    expect(email('ben@example.com').dnd).toBe(1);
+    expect((await email('ben@example.com')).dnd).toBe(1);
     // "no_consent" is the default of a CRM contact: no DND
-    expect(one('SELECT * FROM contacts WHERE location_id = ? AND first_name = ?', 'Nur')).toMatchObject({ dnd: 0 });
-    expect(one('SELECT name FROM companies WHERE location_id = ?').name).toBe('Muster GmbH');
-    const pipe = one(`SELECT p.* FROM pipelines p JOIN umzug_ids i ON i.local_id = p.id AND i.kind = 'pipeline' WHERE p.location_id = ?`);
+    expect((await one('SELECT * FROM contacts WHERE location_id = ? AND first_name = ?', 'Nur'))).toMatchObject({ dnd: 0 });
+    expect((await one('SELECT name FROM companies WHERE location_id = ?')).name).toBe('Muster GmbH');
+    const pipe = (await one(`SELECT p.* FROM pipelines p JOIN umzug_ids i ON i.local_id = p.id AND i.kind = 'pipeline' WHERE p.location_id = ?`));
     expect(JSON.parse(pipe.stages).map((s: any) => [s.name, s.probability])).toEqual([['Neu', 20], ['Angebot', 60]]);
     // a deal whose person was not imported creates that person from the deal's data
-    expect(q('SELECT name, status, value FROM opportunities WHERE location_id = ? ORDER BY name')).toEqual([
+    expect((await q('SELECT name, status, value FROM opportunities WHERE location_id = ? ORDER BY name'))).toEqual([
       { name: 'Neu-Deal', status: 'open', value: 100 },
       { name: 'Website', status: 'won', value: 4500 },
     ]);
-    expect(email('fremd@example.com')).toBeTruthy();
-    expect(q('SELECT title, done, due_at, contact_id FROM tasks WHERE location_id = ? ORDER BY title').map((x) => [x.title, x.done, !!x.contact_id])).toEqual([
+    expect((await email('fremd@example.com'))).toBeTruthy();
+    expect((await q('SELECT title, done, due_at, contact_id FROM tasks WHERE location_id = ? ORDER BY title')).map((x) => [x.title, x.done, !!x.contact_id])).toEqual([
       ['Call: Rückruf', 0, true],
       ['Meeting: Kick-off', 1, true],
     ]);
-    expect(q('SELECT body FROM notes WHERE location_id = ?').map((n) => n.body)).toEqual(['Gespräch gut']);
+    expect((await q('SELECT body FROM notes WHERE location_id = ?')).map((n) => n.body)).toEqual(['Gespräch gut']);
   });
   it('sends the token only as a header', () => {
     for (const r of fake.requests.filter((x) => x.headers['x-api-token'] !== 'wrong')) {
@@ -248,7 +248,7 @@ describe('rate limits and errors', () => {
     const job = await run({ source: 'kit', parts: ['contacts'] });
     expect(job.status).toBe('done');
     expect(waits.filter((w) => w === 2000).length).toBe(2);
-    expect(q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?')[0].n).toBe(4);
+    expect((await q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?'))[0].n).toBe(4);
     t.app.services.umzugSleep = async () => undefined;
   });
   it('a failing vendor pauses the job at its resume point and "Fortsetzen" continues', async () => {
@@ -260,15 +260,15 @@ describe('rate limits and errors', () => {
     const job = await run({ source: 'kit', parts: ['contacts'] });
     expect(job.status).toBe('failed');
     expect(job.error).toContain('Kit returns an error 502');
-    expect(q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?')[0].n).toBe(4);
+    expect((await q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?'))[0].n).toBe(4);
     fake.fail.clear();
     const r = await t.api.post(`/api/umzug/jobs/${job.id}/resume`, {});
     expect(r.status).toBe(200);
     await t.app.services.umzug.idle();
     const done = (await t.api.get(`/api/umzug/jobs/${job.id}`)).data;
     expect(done.status).toBe('done');
-    expect(q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?')[0].n).toBe(4);
-    expect(JSON.parse(email('ben@example.com').tags)).toContain('Webinar');
+    expect((await q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?'))[0].n).toBe(4);
+    expect(JSON.parse((await email('ben@example.com')).tags)).toContain('Webinar');
   });
   it('wrong credentials stop the job as failed (not paused)', async () => {
     const fake = new FakeKit();

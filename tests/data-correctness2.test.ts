@@ -21,7 +21,7 @@ beforeAll(async () => {
   contactId = (await t.api.post('/api/contacts', { email: 'kunde@kunde.example', first_name: 'Max', last_name: 'Kunde', company: 'Kunde GmbH', address: 'Hauptstraße 7', postal_code: '80331', city: 'München' })).data.id;
   expect((await t.api.put('/api/invoice-settings', SELLER)).status).toBe(200);
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 const finalised = async (body: Record<string, unknown>) => {
   const draft = (await t.api.post('/api/invoices', { contact_id: contactId, ...body })).data;
@@ -115,7 +115,7 @@ describe('days overdue are calendar days of the sub-account, not 24-hour blocks'
       const wf = (await t.api.post('/api/workflows', { name: 'Einen Tag überfällig', trigger: { type: 'invoice.overdue', config: { days_overdue: 1 } }, steps: [{ type: 'set_variable', rows: [{ name: 'nr', value: '{{event.invoice.number}}' }, { name: 'tage', value: '{{event.daysOverdue}}' }] }] })).data;
       await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' });
       await t.app.services.wfxRunScans(new Date());
-      const runs = t.app.db.all<any>('SELECT vars FROM workflow_runs WHERE workflow_id = ?', wf.id).map((r) => JSON.parse(r.vars));
+      const runs = (await t.app.db.all<any>('SELECT vars FROM workflow_runs WHERE workflow_id = ?', wf.id)).map((r) => JSON.parse(r.vars));
       expect(runs.map((v) => [v.nr, Number(v.tage)])).toEqual([[a.number, 1]]);
       await t.api.patch(`/api/workflows/${wf.id}`, { status: 'paused' });
     } finally {
@@ -135,7 +135,7 @@ describe('later dunning notices claim the fees of the earlier ones', () => {
       const r = await t.api.post(`/api/dunning/invoices/${inv.id}/notice`, { send: true });
       expect(r.status, JSON.stringify(r.data)).toBe(200);
       expect(r.data.sent[0].status).toBe('sent');
-      return t.app.db.get<any>('SELECT * FROM dunning_notices WHERE id = ?', r.data.sent[0].id)!;
+      return (await t.app.db.get<any>('SELECT * FROM dunning_notices WHERE id = ?', r.data.sent[0].id))!;
     };
     const reminder = await next();
     expect(reminder).toMatchObject({ level: 1, fee_cents: 0, prior_fee_cents: 0, total_cents: 10000 });
@@ -158,7 +158,7 @@ describe('later dunning notices claim the fees of the earlier ones', () => {
     const draft = async () => {
       const r = await t.api.post(`/api/dunning/invoices/${inv2.id}/notice`, { send: false });
       expect(r.status, JSON.stringify(r.data)).toBe(200);
-      return t.app.db.get<any>('SELECT * FROM dunning_notices WHERE id = ?', r.data.created[0].id)!;
+      return (await t.app.db.get<any>('SELECT * FROM dunning_notices WHERE id = ?', r.data.created[0].id))!;
     };
     const last = async () => (await t.api.get(`/api/dunning/preview?invoice_id=${inv2.id}&level=3`)).data.amounts;
     expect((await t.api.post(`/api/dunning/notices/${(await draft()).id}/send`)).status).toBe(200);
@@ -182,9 +182,9 @@ describe('affiliate commission follows credit notes (Gutschriften)', () => {
   let program: any;
   let aff: any;
   let buyer = '';
-  const commissions = () => t.app.db.all<any>('SELECT * FROM affiliate_commissions WHERE affiliate_id = ? ORDER BY created_at, rowid', aff.id);
-  const ofInvoice = (invoiceId: string) => commissions().find((c) => c.invoice_id === invoiceId && c.kind !== 'clawback');
-  const clawbacksOf = (c: any) => commissions().filter((x) => x.kind === 'clawback' && (x.reversal_of === c.id || x.invoice_id === c.invoice_id));
+  const commissions = async () => (await t.app.db.all<any>('SELECT * FROM affiliate_commissions WHERE affiliate_id = ? ORDER BY created_at, rowid', aff.id));
+  const ofInvoice = async (invoiceId: string) => (await commissions()).find((c) => c.invoice_id === invoiceId && c.kind !== 'clawback');
+  const clawbacksOf = async (c: any) => (await commissions()).filter((x) => x.kind === 'clawback' && (x.reversal_of === c.id || x.invoice_id === c.invoice_id));
   const paidInvoice = async (net: number) => {
     const inv = await finalised({ contact_id: buyer, items: [{ name: 'Projekt', qty: 1, price_cents: net, tax_rate: 19 }] });
     expect((await t.api.post(`/api/invoices/${inv.id}/payments`, {})).data.paid).toBe(true);
@@ -204,23 +204,23 @@ describe('affiliate commission follows credit notes (Gutschriften)', () => {
     program = (await t.api.post('/api/affiliates/programs', { name: 'Partner Gutschrift', commission_type: 'percent', commission_value: 20, payout_threshold_cents: 0 })).data;
     aff = (await t.api.post('/api/affiliates', { program_id: program.id, name: 'Gina Gutschrift', email: 'gina@partner.example' })).data;
     buyer = (await t.api.post('/api/contacts', { email: 'geworben@kunde.example', first_name: 'Gero', last_name: 'Geworben', company: 'Geworben GmbH', address: 'Weg 4', postal_code: '10115', city: 'Berlin' })).data.id;
-    t.app.db.run('INSERT INTO affiliate_referrals (location_id, contact_id, affiliate_id, program_id, touch_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', t.api.location, buyer, aff.id, program.id, new Date().toISOString(), new Date().toISOString());
+    await t.app.db.run('INSERT INTO affiliate_referrals (location_id, contact_id, affiliate_id, program_id, touch_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', t.api.location, buyer, aff.id, program.id, new Date().toISOString(), new Date().toISOString());
   });
 
   it('before payout: a credit note reduces the commission in proportion, a full credit reverses it', async () => {
     const inv = await paidInvoice(100000);
-    expect(ofInvoice(inv.id)).toMatchObject({ base_cents: 100000, amount_cents: 20000, status: 'pending' });
+    expect((await ofInvoice(inv.id))).toMatchObject({ base_cents: 100000, amount_cents: 20000, status: 'pending' });
     const cn = await credit(inv.id, 25000);
-    const c = ofInvoice(inv.id);
+    const c = (await ofInvoice(inv.id));
     expect(c).toMatchObject({ amount_cents: 15000, original_cents: 20000, status: 'pending' });
     expect(c.note).toContain(cn.number);
     // a repeated event changes nothing
     t.app.events.emit(t.api.location, 'invoice.finalised', { invoice: cn });
     await t.app.events.flush();
-    expect(ofInvoice(inv.id).amount_cents).toBe(15000);
+    expect((await ofInvoice(inv.id)).amount_cents).toBe(15000);
     await credit(inv.id, 75000);
-    expect(ofInvoice(inv.id)).toMatchObject({ status: 'reversed' });
-    expect(clawbacksOf(c)).toEqual([]);
+    expect((await ofInvoice(inv.id))).toMatchObject({ status: 'reversed' });
+    expect((await clawbacksOf(c))).toEqual([]);
   });
 
   it('a credit note before the payment: the commission is earned on what is left', async () => {
@@ -228,50 +228,50 @@ describe('affiliate commission follows credit notes (Gutschriften)', () => {
     await credit(inv.id, 40000);
     expect((await t.api.post(`/api/invoices/${inv.id}/payments`, {})).data.paid).toBe(true);
     await t.app.events.flush();
-    expect(ofInvoice(inv.id)).toMatchObject({ base_cents: 60000, amount_cents: 12000 });
+    expect((await ofInvoice(inv.id))).toMatchObject({ base_cents: 60000, amount_cents: 12000 });
   });
 
   it('after payout (or while in an open payout) the history stays: a negative clawback is booked for the next payout', async () => {
     const inv = await paidInvoice(50000);
-    const c = ofInvoice(inv.id);
+    const c = (await ofInvoice(inv.id));
     expect(c.amount_cents).toBe(10000);
     expect((await t.api.post('/api/affiliates/commissions/approve', { ids: [c.id] })).status).toBe(200);
     const payout = (await t.api.post('/api/affiliates/payouts', { program_id: program.id })).data.created.find((o: any) => o.affiliate_id === aff.id);
     expect(payout.amount_cents).toBeGreaterThanOrEqual(10000);
     // still in the open payout (the file may be at the bank already): not edited, a clawback instead
     await credit(inv.id, 10000);
-    expect(ofInvoice(inv.id)).toMatchObject({ amount_cents: 10000, status: 'approved', payout_id: payout.id });
-    expect(clawbacksOf(c).map((x) => [x.amount_cents, x.status, x.payout_id])).toEqual([[-2000, 'approved', null]]);
+    expect((await ofInvoice(inv.id))).toMatchObject({ amount_cents: 10000, status: 'approved', payout_id: payout.id });
+    expect((await clawbacksOf(c)).map((x) => [x.amount_cents, x.status, x.payout_id])).toEqual([[-2000, 'approved', null]]);
     expect((await t.api.post(`/api/affiliates/payouts/${payout.id}/paid`, {})).status).toBe(200);
-    expect(ofInvoice(inv.id)).toMatchObject({ amount_cents: 10000, status: 'paid' });
+    expect((await ofInvoice(inv.id))).toMatchObject({ amount_cents: 10000, status: 'paid' });
     // a second credit note: the open clawback grows to the cumulative 50 %
     await credit(inv.id, 15000);
-    expect(clawbacksOf(c).map((x) => x.amount_cents)).toEqual([-5000]);
+    expect((await clawbacksOf(c)).map((x) => x.amount_cents)).toEqual([-5000]);
     // the clawback goes out with a payout; a third credit note books the rest as a new clawback, never more than was paid
     const owed = (await t.api.post('/api/affiliates/commissions', { affiliate_id: aff.id, amount_cents: 20000, note: 'Bonus' })).data;
     expect(owed.amount_cents).toBe(20000);
     const p2 = (await t.api.post('/api/affiliates/payouts', { program_id: program.id })).data.created.find((o: any) => o.affiliate_id === aff.id);
     expect((await t.api.post(`/api/affiliates/payouts/${p2.id}/paid`, {})).status).toBe(200);
     await credit(inv.id, 25000);
-    expect(clawbacksOf(c).map((x) => x.amount_cents).sort((a, b) => a - b)).toEqual([-5000, -5000]);
-    expect(clawbacksOf(c).reduce((n, x) => n + x.amount_cents, 0)).toBe(-10000);
-    expect(ofInvoice(inv.id)).toMatchObject({ amount_cents: 10000, status: 'paid' });
+    expect((await clawbacksOf(c)).map((x) => x.amount_cents).sort((a, b) => a - b)).toEqual([-5000, -5000]);
+    expect((await clawbacksOf(c)).reduce((n, x) => n + x.amount_cents, 0)).toBe(-10000);
+    expect((await ofInvoice(inv.id))).toMatchObject({ amount_cents: 10000, status: 'paid' });
   });
 
   it('once clawed back, corrections stay clawbacks (also after the payout was deleted), and crediting the rest takes back the rest', async () => {
     const inv = await paidInvoice(30000);
-    const c = ofInvoice(inv.id);
+    const c = (await ofInvoice(inv.id));
     expect(c.amount_cents).toBe(6000);
     expect((await t.api.post('/api/affiliates/commissions/approve', { ids: [c.id] })).status).toBe(200);
     const payout = (await t.api.post('/api/affiliates/payouts', { program_id: program.id })).data.created.find((o: any) => o.affiliate_id === aff.id);
     await credit(inv.id, 10000);
-    expect(clawbacksOf(c).map((x) => x.amount_cents)).toEqual([-2000]);
+    expect((await clawbacksOf(c)).map((x) => x.amount_cents)).toEqual([-2000]);
     // the payout is deleted: the commission is free again, but the clawback already stands for the credit
     expect((await t.api.del(`/api/affiliates/payouts/${payout.id}`)).status).toBe(200);
-    expect(ofInvoice(inv.id)).toMatchObject({ amount_cents: 6000, status: 'approved', payout_id: null });
+    expect((await ofInvoice(inv.id))).toMatchObject({ amount_cents: 6000, status: 'approved', payout_id: null });
     await credit(inv.id, 5000);
-    expect(ofInvoice(inv.id)).toMatchObject({ amount_cents: 6000, status: 'approved' });
-    expect(clawbacksOf(c).map((x) => x.amount_cents)).toEqual([-3000]);
+    expect((await ofInvoice(inv.id))).toMatchObject({ amount_cents: 6000, status: 'approved' });
+    expect((await clawbacksOf(c)).map((x) => x.amount_cents)).toEqual([-3000]);
     // with credit notes a Storno is refused (it would credit more than the invoice was for); the rest is credited instead:
     // everything comes back, in the clawback – commission and clawback add up to 0
     expect((await t.api.post(`/api/invoices/${inv.id}/storno`, { reason: 'Auftrag storniert' })).status).toBe(409);
@@ -280,8 +280,8 @@ describe('affiliate commission follows credit notes (Gutschriften)', () => {
     expect((await t.api.post(`/api/invoices/${rest.data.id}/finalise`)).status).toBe(200);
     await t.app.events.flush();
     await t.app.tick();
-    expect(clawbacksOf(c).map((x) => x.amount_cents)).toEqual([-6000]);
-    expect(ofInvoice(inv.id).amount_cents + clawbacksOf(c).reduce((n, x) => n + x.amount_cents, 0)).toBe(0);
+    expect((await clawbacksOf(c)).map((x) => x.amount_cents)).toEqual([-6000]);
+    expect((await ofInvoice(inv.id)).amount_cents + (await clawbacksOf(c)).reduce((n, x) => n + x.amount_cents, 0)).toBe(0);
   });
 });
 
@@ -289,11 +289,11 @@ describe('an invoice credited in full with nothing paid is closed', () => {
   it('the update closes invoices that were credited in full before (they stayed "sent")', async () => {
     const inv = await finalised({ items: [{ name: 'Altfall', qty: 1, price_cents: 10000, tax_rate: 0 }] });
     // the state such an invoice was left in: everything credited, nothing paid, still "sent"
-    t.app.db.run('UPDATE invoices SET credited_cents = total_cents WHERE id = ?', inv.id);
+    await t.app.db.run('UPDATE invoices SET credited_cents = total_cents WHERE id = ?', inv.id);
     const partly = await finalised({ items: [{ name: 'Teilweise', qty: 1, price_cents: 10000, tax_rate: 0 }] });
-    t.app.db.run('UPDATE invoices SET credited_cents = 5000 WHERE id = ?', partly.id);
+    await t.app.db.run('UPDATE invoices SET credited_cents = 5000 WHERE id = ?', partly.id);
     const sql = invoicingModule.migrations!.find(([name]) => name === '002-credited-closed')![1] as string;
-    t.app.db.raw.exec(sql);
+    await t.app.db.exec(sql);
     expect((await t.api.get(`/api/invoices/${inv.id}`)).data).toMatchObject({ status: 'void', state: 'credited' });
     expect((await t.api.get(`/api/invoices/${partly.id}`)).data).toMatchObject({ status: 'sent', state: 'open' });
     expect(((await t.api.get(`/api/invoices/${inv.id}/audit`)).data as any[]).map((a) => [a.action, a.actor])).toContainEqual(['invoice.credited', 'Update']);
@@ -320,11 +320,11 @@ describe('an invoice credited in full with nothing paid is closed', () => {
     // the rest: nothing is open, nothing was paid – closed
     const last = await credit(1);
     const after = (await t.api.get(`/api/invoices/${inv.id}`)).data;
-    expect(after).toMatchObject({ status: 'void', state: 'credited', state_label: 'Gutgeschrieben', open_cents: 0, days_overdue: 0, storno_id: null });
+    expect(after).toMatchObject({ status: 'void', state: 'credited', state_label: 'Credited', open_cents: 0, days_overdue: 0, storno_id: null });
     expect(after.cancelled_at).toBeTruthy();
     expect(((await t.api.get(`/api/invoices/${inv.id}/audit`)).data as any[]).map((a) => a.action)).toContain('invoice.credited');
     // the waiting dunning notice is withdrawn, the run does not pick it up
-    expect(t.app.db.get<any>('SELECT status FROM dunning_notices WHERE id = ?', notice.id).status).toBe('canceled');
+    expect((await t.app.db.get<any>('SELECT status FROM dunning_notices WHERE id = ?', notice.id)).status).toBe('canceled');
     expect(((await t.api.post('/api/dunning/run', { dry_run: true })).data.due as any[]).some((d) => d.invoice_id === inv.id)).toBe(false);
     await t.api.put('/api/dunning/settings', { inv: { mode: 'off' } });
     // no payment, no further credit note, no Storno on top
@@ -335,7 +335,7 @@ describe('an invoice credited in full with nothing paid is closed', () => {
     expect((await t.api.post(`/api/invoices/${inv.id}/credit-note`, { items: [{ name: 'Mehr', qty: 1, price_cents: 100, tax_rate: 19 }] })).status).toBe(409);
     // the public page offers no payment and says what happened
     const page = await (await t.api.raw(`/i/${inv.public_token}`)).text();
-    expect(page).toContain('Gutgeschrieben');
+    expect(page).toContain('Credited');
     expect(page).not.toContain('Jetzt bezahlen');
     // reports: its own status, not "offen"; not counted as open
     const byStatus = (await t.api.post('/api/reports/run', { source: 'invoices', range: 'all', measures: ['count'], groupBy: [{ field: 'status' }], filters: [{ field: 'status', op: 'eq', value: 'credited' }, { field: 'contact', op: 'eq', value: buyer }] })).data;
@@ -344,16 +344,16 @@ describe('an invoice credited in full with nothing paid is closed', () => {
     expect(open.totals?.v?.[0] ?? 0).toBe(0);
     // the books: the invoice once, both credit notes reversed once – nothing left on the receivable, no Storno of the invoice on top
     const { syncInvoices } = await import('../server/services/acc-autopost.js');
-    syncInvoices(t.app, t.api.location);
-    syncInvoices(t.app, t.api.location);
-    const entries = t.app.db.all<any>(`SELECT e.source_key, e.reversed_by FROM acc_entries e WHERE e.location_id = ? AND (e.source_key LIKE ? OR e.doc_ref = ?)`, t.api.location, `invoice:${inv.id}:%`, inv.number);
+    await syncInvoices(t.app, t.api.location);
+    await syncInvoices(t.app, t.api.location);
+    const entries = (await t.app.db.all<any>(`SELECT e.source_key, e.reversed_by FROM acc_entries e WHERE e.location_id = ? AND (e.source_key LIKE ? OR e.doc_ref = ?)`, t.api.location, `invoice:${inv.id}:%`, inv.number));
     expect(entries.find((e) => e.source_key === `invoice:${inv.id}:issue`)).toMatchObject({ reversed_by: null });
-    const receivable = t.app.db.get<any>(
+    const receivable = (await t.app.db.get<any>(
       `SELECT COALESCE(SUM(CASE l.side WHEN 'S' THEN l.cents ELSE -l.cents END), 0) AS bal FROM acc_lines l JOIN acc_entries e ON e.id = l.entry_id JOIN acc_accounts a ON a.location_id = l.location_id AND a.number = l.account
        WHERE e.location_id = ? AND e.doc_ref = ? AND a.kind = 'receivable'`,
       t.api.location,
       inv.number,
-    ).bal;
+    )).bal;
     expect(receivable).toBe(0);
     expect(last.number).toBeTruthy();
   });

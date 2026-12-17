@@ -51,20 +51,20 @@ export const splitWinnerModule: Module = {
     const meta = app.services.workflowActionMeta?.split_test as { fields: { key: string }[] } | undefined;
     if (meta && !meta.fields.some((f) => f.key === FIELD.key)) meta.fields = [...meta.fields, FIELD];
 
-    const counts = (workflowId: string, stepId: string): PathCount[] =>
-      db.all<PathCount>(
+    const counts = async (workflowId: string, stepId: string): Promise<PathCount[]> =>
+      (await db.all<PathCount>(
         `SELECT s.variant AS "index", s.name AS name, COUNT(*) AS assigned,
                 SUM(CASE WHEN EXISTS (SELECT 1 FROM json_each(r.log) j WHERE json_extract(j.value, '$.type') IN ('goal','goal_jump') AND (json_extract(j.value, '$.result') LIKE 'reached%' OR json_extract(j.value, '$.result') LIKE 'erreicht%')) THEN 1 ELSE 0 END) AS goals
          FROM wfx_split s JOIN workflow_runs r ON r.id = s.run_id
          WHERE s.workflow_id = ? AND s.step_id = ? GROUP BY s.variant, s.name ORDER BY s.variant`,
         workflowId,
         stepId,
-      );
+      ));
 
     /** Checks every active workflow with an auto-winner split test once; returns the decisions taken. */
-    function check(): { workflowId: string; stepId: string; winner: string }[] {
+    async function check(): Promise<{ workflowId: string; stepId: string; winner: string }[]> {
       const decided: { workflowId: string; stepId: string; winner: string }[] = [];
-      const flows = db.all<{ id: string; steps: string }>(`SELECT id, steps FROM workflows WHERE status = 'active' AND steps LIKE '%"auto_winner":true%'`);
+      const flows = (await db.all<{ id: string; steps: string }>(`SELECT id, steps FROM workflows WHERE status = 'active' AND steps LIKE '%"auto_winner":true%'`));
       for (const wf of flows) {
         let steps: Step[];
         try {
@@ -76,7 +76,7 @@ export const splitWinnerModule: Module = {
         for (const { step } of walk(steps)) {
           const s = step as any;
           if (s.type !== 'split_test' || s.auto_winner !== true || s.auto_winner_result || !Array.isArray(s.variants)) continue;
-          const paths = counts(wf.id, s.id).filter((p) => p.index < s.variants.length);
+          const paths = (await counts(wf.id, s.id)).filter((p) => p.index < s.variants.length);
           if (paths.length < s.variants.length) continue;
           const win = decideWinner(paths);
           if (!win) continue;
@@ -85,16 +85,16 @@ export const splitWinnerModule: Module = {
           decided.push({ workflowId: wf.id, stepId: s.id, winner: win.name });
           changed = true;
         }
-        if (changed) db.run('UPDATE workflows SET steps = ?, updated_at = ? WHERE id = ?', JSON.stringify(steps), now(), wf.id);
+        if (changed) await db.run('UPDATE workflows SET steps = ?, updated_at = ? WHERE id = ?', JSON.stringify(steps), now(), wf.id);
       }
       return decided;
     }
     let last = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - last < EVERY_MS) return;
       last = Date.now();
       try {
-        check();
+        await check();
       } catch (e) {
         console.error('[split-winner]', (e as Error).message);
       }

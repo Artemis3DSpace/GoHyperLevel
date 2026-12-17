@@ -137,7 +137,7 @@ describe('off-site backup against a local S3', () => {
       expect(k).not.toMatch(/logo|vertrag/);
     }
     // the local database and keys are never walked as upload files
-    const detail = JSON.parse(t.app.db.get<{ detail: string }>('SELECT detail FROM backup_runs WHERE id = ?', run.id)!.detail);
+    const detail = JSON.parse((await t.app.db.get<{ detail: string }>('SELECT detail FROM backup_runs WHERE id = ?', run.id))!.detail);
     expect(detail.files).toBe(2);
     expect(detail.rows.contacts).toBe(5);
     const st = (await t.api.get('/api/admin/offsite-backup')).data;
@@ -175,16 +175,16 @@ describe('off-site backup against a local S3', () => {
     // the fake lists 25 keys per page – the client followed the continuation tokens
     expect(s3.log.some((l) => l.query.includes('continuation-token'))).toBe(true);
     expect(s3.keys('gohigh/manifests/')).toHaveLength(after.length);
-    const det = JSON.parse(t.app.db.get<{ detail: string }>('SELECT detail FROM backup_runs WHERE id = ?', run.id)!.detail);
+    const det = JSON.parse((await t.app.db.get<{ detail: string }>('SELECT detail FROM backup_runs WHERE id = ?', run.id))!.detail);
     expect(det.pruned).toBe(before.length + 1 - after.length);
     // The file object stays while a kept snapshot may need it, and goes once it vanished before the oldest kept one.
-    const gone = t.app.db.get<{ hash: string; gone_at: string }>(`SELECT hash, gone_at FROM backup_files WHERE path = 'uploads/neu-bbbbbbbbbbbbbbbb.webp'`)!;
+    const gone = (await t.app.db.get<{ hash: string; gone_at: string }>(`SELECT hash, gone_at FROM backup_files WHERE path = 'uploads/neu-bbbbbbbbbbbbbbbb.webp'`))!;
     expect(gone.gone_at).toBeTruthy();
     expect(s3.keys('gohigh/files/')).toContain(`gohigh/files/${gone.hash}.enc`);
-    t.app.db.run('UPDATE backup_files SET gone_at = ? WHERE hash = ?', '2001-01-01T00:00:00.000Z', gone.hash);
+    await t.app.db.run('UPDATE backup_files SET gone_at = ? WHERE hash = ?', '2001-01-01T00:00:00.000Z', gone.hash);
     expect((await svc().run()).status).toBe('ok');
     expect(s3.keys('gohigh/files/')).not.toContain(`gohigh/files/${gone.hash}.enc`);
-    expect(t.app.db.get('SELECT 1 AS x FROM backup_files WHERE hash = ?', gone.hash)).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 AS x FROM backup_files WHERE hash = ?', gone.hash))).toBeUndefined();
   }, 60_000);
 
   it('restores the newest snapshot with its files and checks it (library and npm run backup:restore)', async () => {
@@ -200,7 +200,7 @@ describe('off-site backup against a local S3', () => {
       const cli = await promisify(execFile)(process.execPath, ['--no-warnings', '--import', 'tsx', 'server/cli/backup-restore.ts', 'latest', '--to', join(dir, 'cli'), '--files'], { cwd: ROOT, env: { ...process.env, PGHL_DATA_DIR: t.app.config.dataDir } });
       expect(cli.stdout).toContain('integrity_check: ok');
       expect(cli.stdout).toContain('Geprüft und bereit');
-      expect(existsSync(join(dir, 'cli', 'pghl.db'))).toBe(true);
+      expect(existsSync(join(dir, 'cli', 'pghl-restore.sql'))).toBe(true);
       expect(readFileSync(join(dir, 'cli', 'uploads/logo-aaaaaaaaaaaaaaaa.png'), 'utf8')).toBe('PNG-DATEN-GEHEIM');
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -210,7 +210,7 @@ describe('off-site backup against a local S3', () => {
   it('runs the monthly restore test and alerts when it fails', async () => {
     const ok = await svc().restoreTest();
     expect(ok.status, ok.error).toBe('ok');
-    expect(JSON.parse(t.app.db.get<{ detail: string }>('SELECT detail FROM backup_runs WHERE id = ?', ok.id)!.detail)).toMatchObject({ integrity: 'ok', files_checked: 2 });
+    expect(JSON.parse((await t.app.db.get<{ detail: string }>('SELECT detail FROM backup_runs WHERE id = ?', ok.id))!.detail)).toMatchObject({ integrity: 'ok', files_checked: 2 });
     // A damaged object in the bucket: the test fails and the operator hears about it.
     const newest = s3.keys('gohigh/db/').at(-1)!;
     const body = Buffer.from(s3.objects.get(newest)!.body);
@@ -219,7 +219,7 @@ describe('off-site backup against a local S3', () => {
     const bad = await svc().restoreTest();
     expect(bad.status).toBe('failed');
     expect(bad.error).toMatch(/beschädigt/);
-    expect(t.app.db.get(`SELECT * FROM ops_alerts WHERE key = 'restore_test_failed'`)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT * FROM ops_alerts WHERE key = 'restore_test_failed'`))).toBeTruthy();
     // the alert goes out in the background (mail, push, then the webhook)
     await vi.waitFor(() => expect(alerts.some((a) => a.url.includes('ntfy.sh') && a.body.includes('beschädigt'))).toBe(true));
   });
@@ -232,7 +232,7 @@ describe('off-site backup against a local S3', () => {
     s3.refuse(undefined);
     expect((await t.api.post('/api/admin/offsite-backup/run')).data).toEqual({ started: true });
     await svc().idle();
-    expect(t.app.db.get<{ status: string }>(`SELECT status FROM backup_runs WHERE kind = 'backup' ORDER BY started_at DESC LIMIT 1`)!.status).toBe('ok');
+    expect((await t.app.db.get<{ status: string }>(`SELECT status FROM backup_runs WHERE kind = 'backup' ORDER BY started_at DESC LIMIT 1`))!.status).toBe('ok');
     expect((await t.api.get('/api/admin/offsite-backup/snapshots')).data.snapshots.length).toBeGreaterThan(0);
   });
 });

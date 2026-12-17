@@ -15,8 +15,8 @@ export const DEFAULT_LOST_REASONS = fe(
 export const AUTO_LOST_REASON = fe('Per Automation', 'Via automation');
 export const DEAL_CURRENCIES = ['EUR', 'USD', 'CHF', 'GBP'];
 
-export function getPipeline(app: App, locationId: string, pipelineId: string) {
-  return parseJson(app.db.get('SELECT * FROM pipelines WHERE id = ? AND location_id = ?', pipelineId, locationId), ['stages', 'lost_reasons']);
+export async function getPipeline(app: App, locationId: string, pipelineId: string) {
+  return parseJson((await app.db.get('SELECT * FROM pipelines WHERE id = ? AND location_id = ?', pipelineId, locationId)), ['stages', 'lost_reasons']);
 }
 
 /** The pipeline's reasons for a lost deal: its own list, or the defaults while it has none. */
@@ -60,11 +60,11 @@ export function cleanCurrency(v: unknown): string {
 
 const cleanReason = (v: unknown) => String(v ?? '').trim().slice(0, 200);
 
-export function getOpportunity(app: App, locationId: string, oppId: string) {
-  return app.db.get('SELECT * FROM opportunities WHERE id = ? AND location_id = ?', oppId, locationId);
+export async function getOpportunity(app: App, locationId: string, oppId: string) {
+  return (await app.db.get('SELECT * FROM opportunities WHERE id = ? AND location_id = ?', oppId, locationId));
 }
 
-export function createOpportunity(
+export async function createOpportunity(
   app: App,
   locationId: string,
   input: {
@@ -81,10 +81,10 @@ export function createOpportunity(
     lost_reason?: string;
   },
 ) {
-  const p = getPipeline(app, locationId, input.pipeline_id);
+  const p = (await getPipeline(app, locationId, input.pipeline_id));
   if (!p) throw new Error('Pipeline nicht gefunden');
   const stageId = input.stage_id && p.stages.some((s: any) => s.id === input.stage_id) ? input.stage_id : p.stages[0]?.id;
-  const contact = getContact(app, locationId, input.contact_id);
+  const contact = (await getContact(app, locationId, input.contact_id));
   if (!contact) throw new Error('Kontakt nicht gefunden');
   const status = OPP_STATUSES.includes(input.status as any) ? (input.status as string) : 'open';
   const lostReason = cleanReason(input.lost_reason);
@@ -107,30 +107,30 @@ export function createOpportunity(
     updated_at: now(),
     stage_changed_at: now(),
   };
-  app.db.insert('opportunities', opp);
+  await app.db.insert('opportunities', opp);
   const stage = p.stages.find((s: any) => s.id === stageId);
-  logActivity(app, locationId, contact.id, 'opportunity.created', `Opportunity „${opp.name}“ in ${p.name} / ${stage?.name ?? ''}`);
+  await logActivity(app, locationId, contact.id, 'opportunity.created', `Opportunity „${opp.name}“ in ${p.name} / ${stage?.name ?? ''}`);
   app.events.emit(locationId, 'opportunity.created', { contactId: contact.id, opportunity: opp, pipelineId: p.id, stageId });
   return opp;
 }
 
-export function updateOpportunity(app: App, locationId: string, oppId: string, patch: Record<string, any>) {
-  const cur = getOpportunity(app, locationId, oppId);
+export async function updateOpportunity(app: App, locationId: string, oppId: string, patch: Record<string, any>) {
+  const cur = (await getOpportunity(app, locationId, oppId));
   if (!cur) throw new Error('Opportunity nicht gefunden');
   const next: Record<string, any> = { updated_at: now() };
   for (const k of ['name', 'assigned_to', 'source']) if (patch[k] !== undefined) next[k] = patch[k];
   // A deal with positions keeps the amount they add up to (modules/deal-lines.ts); a workflow's value is ignored then.
-  if (patch.value !== undefined && !app.services.dealValueLocked?.(locationId, cur.id)) next.value = Math.round(Number(patch.value) || 0);
+  if (patch.value !== undefined && !(await app.services.dealValueLocked?.(locationId, cur.id))) next.value = Math.round(Number(patch.value) || 0);
   if (patch.expected_close_date !== undefined) next.expected_close_date = cleanCloseDate(patch.expected_close_date);
   if (patch.currency !== undefined) next.currency = cleanCurrency(patch.currency);
   if (patch.pipeline_id !== undefined && patch.pipeline_id !== cur.pipeline_id) {
-    const p = getPipeline(app, locationId, patch.pipeline_id);
+    const p = (await getPipeline(app, locationId, patch.pipeline_id));
     if (!p) throw new Error('Pipeline nicht gefunden');
     next.pipeline_id = p.id;
     if (!patch.stage_id) next.stage_id = p.stages[0]?.id;
   }
   if (patch.stage_id !== undefined) {
-    const p = getPipeline(app, locationId, next.pipeline_id ?? cur.pipeline_id)!;
+    const p = (await getPipeline(app, locationId, next.pipeline_id ?? cur.pipeline_id))!;
     if (!p.stages.some((s: any) => s.id === patch.stage_id)) throw new Error('Stufe gehört nicht zur Pipeline');
     next.stage_id = patch.stage_id;
   }
@@ -149,16 +149,16 @@ export function updateOpportunity(app: App, locationId: string, oppId: string, p
     }
   } else if (cur.lost_reason) next.lost_reason = '';
   if (next.stage_id && next.stage_id !== cur.stage_id) next.stage_changed_at = now();
-  app.db.update('opportunities', cur.id, next);
-  const opp = getOpportunity(app, locationId, cur.id)!;
+  await app.db.update('opportunities', cur.id, next);
+  const opp = (await getOpportunity(app, locationId, cur.id))!;
   if (next.stage_id && next.stage_id !== cur.stage_id) {
-    const p = getPipeline(app, locationId, opp.pipeline_id)!;
+    const p = (await getPipeline(app, locationId, opp.pipeline_id))!;
     const stage = p.stages.find((s: any) => s.id === opp.stage_id);
-    logActivity(app, locationId, opp.contact_id, 'opportunity.stage_changed', `„${opp.name}“ → ${stage?.name ?? '?'}`);
+    await logActivity(app, locationId, opp.contact_id, 'opportunity.stage_changed', `„${opp.name}“ → ${stage?.name ?? '?'}`);
     app.events.emit(locationId, 'opportunity.stage_changed', { contactId: opp.contact_id, opportunity: opp, fromStageId: cur.stage_id, stageId: opp.stage_id, pipelineId: opp.pipeline_id });
   }
   if (next.status && next.status !== cur.status) {
-    logActivity(app, locationId, opp.contact_id, 'opportunity.status_changed', `„${opp.name}“ ist jetzt ${next.status}${next.status === 'lost' && opp.lost_reason ? ` (Grund: ${opp.lost_reason})` : ''}`);
+    await logActivity(app, locationId, opp.contact_id, 'opportunity.status_changed', `„${opp.name}“ ist jetzt ${next.status}${next.status === 'lost' && opp.lost_reason ? ` (Grund: ${opp.lost_reason})` : ''}`);
     app.events.emit(locationId, 'opportunity.status_changed', { contactId: opp.contact_id, opportunity: opp, status: next.status, pipelineId: opp.pipeline_id });
   }
   return opp;

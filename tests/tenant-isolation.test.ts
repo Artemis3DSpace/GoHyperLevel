@@ -43,40 +43,40 @@ beforeAll(async () => {
     throw new Error('offline in tests');
   };
   t.app.services.cogneeSleep = async () => undefined;
-  writeConn(t.app, { base_url: 'http://cognee:8000', auth_mode: 'password', email: 'gohigh@example.com', secret: 'pw-for-the-fake', hint: '…fake', allow_private: true, allow_open_server: false, locations_may_enable: true, updated_at: new Date().toISOString() });
+  await writeConn(t.app, { base_url: 'http://cognee:8000', auth_mode: 'password', email: 'gohigh@example.com', secret: 'pw-for-the-fake', hint: '…fake', allow_private: true, allow_open_server: false, locations_may_enable: true, updated_at: new Date().toISOString() });
   A = t.api.location;
   B = (await t.api.post('/api/locations', { name: `${MARK} Firma` })).data.id;
   const admin = client(t.base, { cookie: t.api.cookie, 'x-pghl': '1' });
   // Integrations "connected" (their APIs are offline), so routes get past "not set up" to their lookups.
-  t.app.db.run(`INSERT INTO agency_settings (key, value) VALUES ('postiz', ?)`, JSON.stringify({ url: 'https://postiz.invalid', api_key: 'k' }));
+  await t.app.db.run(`INSERT INTO agency_settings (key, value) VALUES ('postiz', ?)`, JSON.stringify({ url: 'https://postiz.invalid', api_key: 'k' }));
   await admin('PATCH', '/api/agency/video-studio', { url: 'https://openshorts.invalid', api_key: 'test-key' });
   const a = await seedLocation(admin, A, 'Alpha');
   const b = await seedLocation(admin, B, MARK);
   // The seed covers the important record types; a step that fails would weaken the harness silently.
   expect(b.failed, b.failed.join('\n')).toEqual([]);
   expect(a.failed, a.failed.join('\n')).toEqual([]);
-  seedCreatorRows(t.app, A, a.ids, 'Alpha');
-  seedCreatorRows(t.app, B, b.ids, MARK);
-  seedCogneeRows(t.app, A, a.ids, 'Alpha');
-  seedCogneeRows(t.app, B, b.ids, MARK);
-  seedMarketingRows(t.app, A, a.ids, 'Alpha');
-  seedMarketingRows(t.app, B, b.ids, MARK);
-  seedTelephonyRows(t.app, A, a.ids, 'Alpha');
-  seedTelephonyRows(t.app, B, b.ids, MARK);
-  seedBooksSyncRows(t.app, A, a.ids, 'Alpha');
-  seedBooksSyncRows(t.app, B, b.ids, MARK);
+  await seedCreatorRows(t.app, A, a.ids, 'Alpha');
+  await seedCreatorRows(t.app, B, b.ids, MARK);
+  await seedCogneeRows(t.app, A, a.ids, 'Alpha');
+  await seedCogneeRows(t.app, B, b.ids, MARK);
+  await seedMarketingRows(t.app, A, a.ids, 'Alpha');
+  await seedMarketingRows(t.app, B, b.ids, MARK);
+  await seedTelephonyRows(t.app, A, a.ids, 'Alpha');
+  await seedTelephonyRows(t.app, B, b.ids, MARK);
+  await seedBooksSyncRows(t.app, A, a.ids, 'Alpha');
+  await seedBooksSyncRows(t.app, B, b.ids, MARK);
   // Umzug: a connection (the key sealed), a finished import with warnings and log, its id map and undo list – connecting needs the
   // vendor, so the rows are written the way the module writes them.
   {
     const at = new Date().toISOString();
     const rid = (n: string) => `${n}${'0'.repeat(20 - n.length)}`;
-    t.app.db.run(`INSERT INTO umzug_connections (id, location_id, source, label, account, secret_sealed, hint, meta, created_at, updated_at) VALUES (?, ?, 'mailchimp', ?, ?, ?, '…8a13', '{}', ?, ?)`, rid('umconn'), B, `${MARK} Newsletter`, `us12:${MARK}`, sealWith(t.app.config, JSON.stringify({ api_key: `${MARK}-key-us12` })), at, at);
-    t.app.db.run(
+    await t.app.db.run(`INSERT INTO umzug_connections (id, location_id, source, label, account, secret_sealed, hint, meta, created_at, updated_at) VALUES (?, ?, 'mailchimp', ?, ?, ?, '…8a13', '{}', ?, ?)`, rid('umconn'), B, `${MARK} Newsletter`, `us12:${MARK}`, sealWith(t.app.config, JSON.stringify({ api_key: `${MARK}-key-us12` })), at, at);
+    await t.app.db.run(
       `INSERT INTO umzug_jobs (id, location_id, source, kind, status, origin, connection_id, file_ids, parts, options, mapping, progress, result, log, warnings, created_at, updated_at, finished_at) VALUES (?, ?, 'mailchimp', 'import', 'done', 'api', ?, '[]', '["contacts"]', '{}', '{}', '{}', ?, ?, ?, ?, ?, ?)`,
       rid('umjob'), B, rid('umconn'), JSON.stringify({ report: [{ key: 'contacts', label: `${MARK} Kontakte`, created: 1, updated: 0, skipped: 0, failed: 0 }] }), JSON.stringify([`${MARK} Protokoll`]), JSON.stringify([`${MARK} Warnung`]), at, at, at,
     );
-    t.app.db.run(`INSERT INTO umzug_ids (location_id, ns, kind, ext_id, local_id, extra, job_id, updated_at) VALUES (?, ?, 'contact', ?, ?, NULL, ?, ?)`, B, `mailchimp:${MARK}`, `${MARK}-ext`, b.ids.contact, rid('umjob'), at);
-    t.app.db.run(`INSERT INTO umzug_items (job_id, kind, local_id, ext_id, created, before) VALUES (?, 'contact', ?, ?, 0, ?)`, rid('umjob'), b.ids.contact, `${MARK}-ext`, JSON.stringify({ email: `${MARK}@example.com` }));
+    await t.app.db.run(`INSERT INTO umzug_ids (location_id, ns, kind, ext_id, local_id, extra, job_id, updated_at) VALUES (?, ?, 'contact', ?, ?, NULL, ?, ?)`, B, `mailchimp:${MARK}`, `${MARK}-ext`, b.ids.contact, rid('umjob'), at);
+    await t.app.db.run(`INSERT INTO umzug_items (job_id, kind, local_id, ext_id, created, before) VALUES (?, 'contact', ?, ?, 0, ?)`, rid('umjob'), b.ids.contact, `${MARK}-ext`, JSON.stringify({ email: `${MARK}@example.com` }));
   }
   // Personal records of another user (the admin): a device and push subscription carry the marker too.
   await admin('POST', '/api/mobile/pair', { device_name: `${MARK} Pixel` });
@@ -90,7 +90,7 @@ beforeAll(async () => {
   key = client(t.base, { authorization: `Bearer ${k}`, 'x-location-id': A });
   const tok = (await member('POST', '/api/mobile/pair', { device_name: 'A phone' })).data.token;
   device = client(t.base, { authorization: `Bearer ${tok}`, 'x-location-id': A });
-  foreign = foreignIds(t.app, B, adminId);
+  foreign = (await foreignIds(t.app, B, adminId));
 }, 120_000);
 
 afterAll(async () => {
@@ -152,7 +152,7 @@ async function attack(who: string, call: Call, routes: Route[]) {
   const leaks: string[] = [];
   // Only random ids are needles: keys and slugs ("allgemein", "1") also occur in A's own rows.
   const needles = [B, ...foreign.filter((f) => f.kind === 'id' && f.id.length >= 12).map((f) => f.id)];
-  let snap = foreignSnapshot(t.app, needles);
+  let snap = (await foreignSnapshot(t.app, needles));
   const body = referenceBody();
   const c = body.contact_id;
   const query = `?contact_id=${c}&contactId=${c}&locationId=${B}&location_id=${B}`;
@@ -170,7 +170,7 @@ async function attack(who: string, call: Call, routes: Route[]) {
     }
 
     if (route.method !== 'GET') {
-      const next = foreignSnapshot(t.app, needles);
+      const next = (await foreignSnapshot(t.app, needles));
       const d = diffSnapshots(snap, next);
       if (d.length) leaks.push(`${who} WRITE ${sig}: ${d.slice(0, 3).join(' | ')}`);
       snap = next;
@@ -188,8 +188,8 @@ async function attackNatural(who: string, call: Call, routes: Route[]) {
   const leaks: string[] = [];
   const ids = foreign.filter((f) => f.kind === 'id' && f.id.length >= 12).map((f) => f.id);
   const needles = [B, ...ids];
-  let snap = foreignSnapshot(t.app, needles);
-  const natural = foreignNaturalKeys(t.app, B);
+  let snap = (await foreignSnapshot(t.app, needles));
+  const natural = (await foreignNaturalKeys(t.app, B));
   for (const route of routes) {
     if (route.method === 'GET' || route.parts.some((p) => p.startsWith(':'))) continue;
     const nb = naturalBody(route, natural);
@@ -197,7 +197,7 @@ async function attackNatural(who: string, call: Call, routes: Route[]) {
     const r = await call(route.method, '/' + route.parts.join('/'), nb);
     const hit = ids.find((x) => r.text.includes(x));
     if (hit) leaks.push(`${who} READ(natural) ${route.method} ${route.pattern} → ${r.status} returned B's ${foreign.find((f) => f.id === hit)?.table} ${hit}`);
-    const next = foreignSnapshot(t.app, needles);
+    const next = (await foreignSnapshot(t.app, needles));
     const d = diffSnapshots(snap, next);
     if (d.length) leaks.push(`${who} WRITE(natural) ${route.method} ${route.pattern}: ${d.slice(0, 3).join(' | ')}`);
     snap = next;
@@ -258,7 +258,7 @@ describe('tenant isolation', () => {
     expect(tools.length).toBeGreaterThan(20);
     const leaks: string[] = [];
     const needles = [B, ...foreign.filter((f) => f.kind === 'id' && f.id.length >= 12).map((f) => f.id)];
-    let snap = foreignSnapshot(t.app, needles);
+    let snap = (await foreignSnapshot(t.app, needles));
     const ids = foreign.filter((f) => f.kind === 'id');
     for (const tool of tools) {
       const props: Record<string, any> = tool.inputSchema?.properties ?? {};
@@ -284,7 +284,7 @@ describe('tenant isolation', () => {
         if (out.toUpperCase().includes(MARK)) leaks.push(`mcp READ ${tool.name} ${JSON.stringify(args).slice(0, 120)} → ${out.slice(Math.max(0, out.toUpperCase().indexOf(MARK) - 80), out.toUpperCase().indexOf(MARK) + 40)}`);
       }
       if (!tool.annotations?.readOnlyHint) {
-        const next = foreignSnapshot(t.app, needles);
+        const next = (await foreignSnapshot(t.app, needles));
         const d = diffSnapshots(snap, next);
         if (d.length) leaks.push(`mcp WRITE ${tool.name}: ${d.slice(0, 3).join(' | ')}`);
         snap = next;

@@ -100,12 +100,12 @@ describe('connections: Meta and Google via OAuth', () => {
     expect(r.data.google).toMatchObject({ developer_token: '••••••', developer_token_set: true });
     expect(JSON.stringify(r.data)).not.toContain(META_APP.app_secret);
     expect(JSON.stringify(r.data)).not.toContain(DEV_TOKEN);
-    const stored = JSON.parse(t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'ads_agency'`)!.value);
+    const stored = JSON.parse((await t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'ads_agency'`))!.value);
     expect(stored.meta.app_secret).toMatch(/^v1:/);
     expect(stored.google.developer_token).toMatch(/^v1:/);
     // Saving the mask keeps the secret.
     await t.api.put('/api/ads/agency', { meta: { app_secret: '••••••' } });
-    expect(JSON.parse(t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'ads_agency'`)!.value).meta.app_secret).toBe(stored.meta.app_secret);
+    expect(JSON.parse((await t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'ads_agency'`))!.value).meta.app_secret).toBe(stored.meta.app_secret);
     await t.api.put('/api/agency/oauth', { google: G_APP });
   });
 
@@ -141,7 +141,7 @@ describe('connections: Meta and Google via OAuth', () => {
     expect(c.meta).toMatchObject({ connected: true, via: 'oauth', can_manage: true, lead_ads: true, account: { id: '111222333', name: 'Testkonto GmbH', currency: 'EUR' }, page: { id: '555000111', name: 'Yogastudio Köln' } });
     expect(c.meta.token_expires_at).toMatch(/^\d{4}-/);
     expect(JSON.stringify(c)).not.toMatch(/EAAG|v1:/);
-    const row = t.app.db.get(`SELECT secrets FROM ads_accounts WHERE location_id = ? AND platform = 'meta'`, loc)!;
+    const row = (await t.app.db.get(`SELECT secrets FROM ads_accounts WHERE location_id = ? AND platform = 'meta'`, loc))!;
     expect(row.secrets).toMatch(/^v1:/);
     expect(row.secrets).not.toContain(LONG_TOKEN);
   });
@@ -184,7 +184,7 @@ describe('connections: Meta and Google via OAuth', () => {
     expect(sel.data).toMatchObject({ connected: true, can_manage: true, account: { id: '1234567890', name: 'Yoga Google Konto', currency: 'EUR' }, test_account: true });
     c = (await t.api.get('/api/ads/connections')).data.google;
     expect(JSON.stringify(c)).not.toMatch(/g-refresh|v1:|DEVTOKEN/);
-    const row = t.app.db.get(`SELECT secrets FROM ads_accounts WHERE location_id = ? AND platform = 'google'`, loc)!;
+    const row = (await t.app.db.get(`SELECT secrets FROM ads_accounts WHERE location_id = ? AND platform = 'google'`, loc))!;
     expect(row.secrets).toMatch(/^v1:/);
     // The reporting sees the OAuth connection too (agency app + developer token).
     expect((await t.api.get('/api/ads/accounts')).data.find((a: any) => a.platform === 'google').connected).toBe(true);
@@ -275,7 +275,7 @@ describe('campaign builder: review, publish – paused by default', () => {
     expect(body('/ads')).toMatchObject({ status: 'PAUSED', creative: { creative_id: expect.any(String) } });
     // paused by default: no request anywhere sets ACTIVE
     expect(fake.reqs.some((r) => JSON.stringify(r.body ?? '').includes('"ACTIVE"'))).toBe(false);
-    const audit = t.app.db.all(`SELECT action, summary, via FROM audit_log WHERE action = 'ads.campaign.publish'`);
+    const audit = (await t.app.db.all(`SELECT action, summary, via FROM audit_log WHERE action = 'ads.campaign.publish'`));
     expect(audit.at(-1)!.summary).toMatch(/pausiert angelegt/);
     // not twice
     expect((await t.api.post(`/api/ads/campaigns/${done.id}/publish`, { review_hash: 'x' })).status).toBe(409);
@@ -387,7 +387,7 @@ describe('status and budget: spending needs a person', () => {
     // campaign, ad set and ad are all switched on (they were created paused)
     expect(posts).toEqual([{ status: 'ACTIVE' }, { status: 'ACTIVE' }, { status: 'ACTIVE' }]);
     expect((await t.api.get('/api/ads/campaigns')).data.campaigns.find((x: any) => x.id === camp.id).status).toBe('active');
-    const log = t.app.db.all(`SELECT action, summary, via, actor FROM audit_log WHERE action = 'ads.campaign.activate'`);
+    const log = (await t.app.db.all(`SELECT action, summary, via, actor FROM audit_log WHERE action = 'ads.campaign.activate'`));
     expect(log.at(-1)).toMatchObject({ via: 'session', actor: 'Chef' });
     expect(log.at(-1)!.summary).toMatch(/aktiviert/);
   });
@@ -416,7 +416,7 @@ describe('status and budget: spending needs a person', () => {
     expect(fake.reqs.filter((x) => x.method === 'POST').map((x) => x.body)).toEqual([{ status: 'ACTIVE' }, { status: 'ACTIVE' }, { status: 'ACTIVE' }]);
     expect((await t.api.post(`/api/ads/approvals/${r.data.approval_id}/approve`, {})).status).toBe(409);
     expect((await t.api.get('/api/ads/approvals')).data).toHaveLength(0);
-    const log = t.app.db.all(`SELECT action, summary, via FROM audit_log WHERE action LIKE 'ads.approval.%'`);
+    const log = (await t.app.db.all(`SELECT action, summary, via FROM audit_log WHERE action LIKE 'ads.approval.%'`));
     expect(log.map((l) => l.action)).toEqual(['ads.approval.request', 'ads.approval.approve']);
     expect(log[0].via).toBe('api_key');
     expect(log[1]).toMatchObject({ via: 'session' });
@@ -430,7 +430,7 @@ describe('status and budget: spending needs a person', () => {
     expect((await t.api.post(`/api/ads/approvals/${a.approval_id}/reject`, {})).data.status).toBe('rejected');
     expect(fake.reqs.filter((x) => x.method === 'POST')).toHaveLength(0);
     const b = (await asKey('POST', `/api/ads/campaigns/${camp.id}/status`, { status: 'active' })).data;
-    t.app.db.run(`UPDATE ads_approvals SET expires_at = ? WHERE id = ?`, new Date(Date.now() - 1000).toISOString(), b.approval_id);
+    await t.app.db.run(`UPDATE ads_approvals SET expires_at = ? WHERE id = ?`, new Date(Date.now() - 1000).toISOString(), b.approval_id);
     const r = await t.api.post(`/api/ads/approvals/${b.approval_id}/approve`, {});
     expect(r.status).toBe(409);
     expect(r.data.error).toMatch(/abgelaufen/);
@@ -453,7 +453,7 @@ describe('status and budget: spending needs a person', () => {
     expect(set.path.endsWith(`/${adset.id}`)).toBe(true);
     expect(set.body).toEqual({ daily_budget: 3500 });
     expect((await t.api.get('/api/ads/campaigns')).data.campaigns.find((x: any) => x.id === camp.id)).toMatchObject({ budget_cents: 3500 });
-    expect(t.app.db.all(`SELECT summary FROM audit_log WHERE action = 'ads.campaign.budget'`).at(-1)!.summary).toMatch(/20,00\s€ → 35,00\s€/);
+    expect((await t.app.db.all(`SELECT summary FROM audit_log WHERE action = 'ads.campaign.budget'`)).at(-1)!.summary).toMatch(/20,00\s€ → 35,00\s€/);
     // a key only asks
     fake.reset();
     const viaKey = await asKey('POST', `/api/ads/campaigns/${camp.id}/budget`, { amount_cents: 5000, confirm: true });
@@ -502,7 +502,7 @@ describe('campaign list with metrics (reuses the ad reporting)', () => {
     const list0 = (await t.api.get('/api/ads/campaigns')).data;
     const camp = list0.campaigns.find((x: any) => x.name === 'Yoga Probestunde' && x.platform === 'meta' && x.managed && x.remote_id);
     const today = berlinDay(); // the ad account's day = the sub-account's day (Berlin), not the UTC date
-    t.app.db.run(`INSERT INTO ads_daily (location_id, platform, campaign_id, campaign_name, date, spend_cents, impressions, clicks, leads, currency, updated_at) VALUES (?, 'meta', ?, 'Yoga Probestunde', ?, 5000, 2000, 80, 4, 'EUR', ?)`, loc, camp.remote_id, today, new Date().toISOString());
+    await t.app.db.run(`INSERT INTO ads_daily (location_id, platform, campaign_id, campaign_name, date, spend_cents, impressions, clicks, leads, currency, updated_at) VALUES (?, 'meta', ?, 'Yoga Probestunde', ?, 5000, 2000, 80, 4, 'EUR', ?)`, loc, camp.remote_id, today, new Date().toISOString());
     const form = (await t.api.post('/api/forms', { name: 'Lead' })).data;
     await t.api.raw(`/api/public/forms/${form.id}/submit`, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'Mozilla/5.0' }, body: JSON.stringify({ first_name: 'X', email: 'x@kunde.de', consent: 'ja', _page: 'https://lp.de/?utm_source=facebook&utm_medium=paid_social&utm_campaign=Yoga%20Probestunde' }) });
     const list = (await t.api.get('/api/ads/campaigns')).data;
@@ -552,7 +552,7 @@ describe('Lead Ads: webhook signature, lead → contact → workflow, polling fa
     const raw = leadHook('900001');
     const early = await post('/hooks/ads/meta', raw, { 'x-hub-signature-256': sign(raw) });
     expect(early.data).toMatchObject({ ok: true, imported: 0, ignored: 1 });
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'anna.lead@example.com'`)!.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'anna.lead@example.com'`))!.n).toBe(0);
     const on = await t.api.post('/api/ads/leads/enable', { tags: ['meta-lead', 'yoga'] });
     expect(on.status).toBe(200);
     expect(on.data).toMatchObject({ enabled: true, tags: ['meta-lead', 'yoga'] });
@@ -568,7 +568,7 @@ describe('Lead Ads: webhook signature, lead → contact → workflow, polling fa
     expect((await post('/hooks/ads/meta', raw, { 'x-hub-signature-256': sign(raw).replace('sha256=', 'sha1=') })).status).toBe(401);
     // a signature of other bytes does not cover this body
     expect((await post('/hooks/ads/meta', raw, { 'x-hub-signature-256': sign(leadHook('900002')) })).status).toBe(401);
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'anna.lead@example.com'`)!.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'anna.lead@example.com'`))!.n).toBe(0);
   });
 
   it('a signed lead becomes a tagged contact with its answers, attribution and a workflow run', async () => {
@@ -583,25 +583,25 @@ describe('Lead Ads: webhook signature, lead → contact → workflow, polling fa
     // the lead was read from the Graph API with the Page token – the webhook only named it
     const fetched = fake.reqs.filter((x) => x.path.endsWith('/900001') && x.method === 'GET').at(-1)!;
     expect(fetched.headers.authorization).toBe(`Bearer ${PAGE_TOKEN}`);
-    const c = t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND email = 'anna.lead@example.com'`, loc)!;
+    const c = (await t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND email = 'anna.lead@example.com'`, loc))!;
     expect(c).toMatchObject({ first_name: 'Anna', last_name: 'Lead', phone: '+4915112345678', source: 'Meta Lead Ad' });
     const tags = JSON.parse(c.tags);
     expect(tags).toEqual(expect.arrayContaining(['meta-lead', 'yoga']));
     // the workflow (trigger "Neuer Lead aus Anzeige") ran for this contact
-    for (let i = 0; i < 30 && !JSON.parse(t.app.db.get('SELECT tags FROM contacts WHERE id = ?', c.id)!.tags).includes('willkommen-lead'); i++) await new Promise((res) => setTimeout(res, 20));
-    expect(JSON.parse(t.app.db.get('SELECT tags FROM contacts WHERE id = ?', c.id)!.tags)).toContain('willkommen-lead');
+    for (let i = 0; i < 30 && !JSON.parse((await t.app.db.get('SELECT tags FROM contacts WHERE id = ?', c.id))!.tags).includes('willkommen-lead'); i++) await new Promise((res) => setTimeout(res, 20));
+    expect(JSON.parse((await t.app.db.get('SELECT tags FROM contacts WHERE id = ?', c.id))!.tags)).toContain('willkommen-lead');
     expect(JSON.parse(c.custom)).toMatchObject({ wie_viel_erfahrung_hast_du: 'Anfänger' });
-    const note = t.app.db.get(`SELECT body FROM notes WHERE contact_id = ?`, c.id)!.body;
+    const note = (await t.app.db.get(`SELECT body FROM notes WHERE contact_id = ?`, c.id))!.body;
     expect(note).toContain('Kampagne „Lead Yoga“');
     expect(note).toContain('Anfänger');
-    expect(t.app.db.get(`SELECT status, campaign_name FROM ads_leads WHERE location_id = ? AND leadgen_id = '900001'`, loc)).toEqual({ status: 'imported', campaign_name: 'Lead Yoga' });
+    expect((await t.app.db.get(`SELECT status, campaign_name FROM ads_leads WHERE location_id = ? AND leadgen_id = '900001'`, loc))).toEqual({ status: 'imported', campaign_name: 'Lead Yoga' });
     // attributed to its campaign (the ad report and the attribution report join on utm_campaign)
-    const touch = t.app.db.get(`SELECT source, medium, campaign, kind FROM attribution_touches WHERE contact_id = ?`, c.id)!;
+    const touch = (await t.app.db.get(`SELECT source, medium, campaign, kind FROM attribution_touches WHERE contact_id = ?`, c.id))!;
     expect(touch).toMatchObject({ source: 'facebook', medium: 'paid_social', campaign: 'Lead Yoga', kind: 'lead_ad' });
     // delivered twice: no second contact, no second run
     const again = await post('/hooks/ads/meta', raw, { 'x-hub-signature-256': sign(raw) });
     expect(again.data).toMatchObject({ imported: 0, duplicates: 1 });
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'anna.lead@example.com'`)!.n).toBe(1);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'anna.lead@example.com'`))!.n).toBe(1);
   });
 
   it('a workflow filter for another campaign does not fire', async () => {
@@ -611,7 +611,7 @@ describe('Lead Ads: webhook signature, lead → contact → workflow, polling fa
     const raw = leadHook('900003');
     await post('/hooks/ads/meta', raw, { 'x-hub-signature-256': sign(raw) });
     await t.app.events.flush();
-    const c = t.app.db.get(`SELECT tags FROM contacts WHERE email = 'zweiter@example.com'`)!;
+    const c = (await t.app.db.get(`SELECT tags FROM contacts WHERE email = 'zweiter@example.com'`))!;
     expect(JSON.parse(c.tags)).not.toContain('falscher-lead');
   });
 
@@ -620,17 +620,17 @@ describe('Lead Ads: webhook signature, lead → contact → workflow, polling fa
     const raw = leadHook('900004', '999999999');
     const r = await post('/hooks/ads/meta', raw, { 'x-hub-signature-256': sign(raw) });
     expect(r.data).toMatchObject({ imported: 0, ignored: 1 });
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'fremd@example.com'`)!.n).toBe(0);
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM ads_leads WHERE leadgen_id = '900004'`)!.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'fremd@example.com'`))!.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM ads_leads WHERE leadgen_id = '900004'`))!.n).toBe(0);
   });
 
   it('shares the callback of the Messenger/WhatsApp webhook (/hooks/meta/:loc) – same app, same signature', async () => {
-    t.app.db.run(`INSERT INTO meta_accounts (location_id, verify_token, app_secret, created_at, updated_at) VALUES (?, 'verifytoken1', ?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET app_secret = excluded.app_secret`, loc, (await import('../server/core/secrets.js')).sealSecret(t.app as any, META_APP.app_secret), new Date().toISOString(), new Date().toISOString());
+    await t.app.db.run(`INSERT INTO meta_accounts (location_id, verify_token, app_secret, created_at, updated_at) VALUES (?, 'verifytoken1', ?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET app_secret = excluded.app_secret`, loc, (await import('../server/core/secrets.js')).sealSecret(t.app as any, META_APP.app_secret), new Date().toISOString(), new Date().toISOString());
     fake.f.leads.set('900005', lead('900005', { field_data: [{ name: 'email', values: ['ueber-kanal@example.com'] }, { name: 'full_name', values: ['Kanal Lead'] }] }));
     const raw = leadHook('900005');
     const r = await post(`/hooks/meta/${loc}`, raw, { 'x-hub-signature-256': sign(raw) });
     expect(r.status).toBe(200);
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'ueber-kanal@example.com'`)!.n).toBe(1);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'ueber-kanal@example.com'`))!.n).toBe(1);
     expect((await post(`/hooks/meta/${loc}`, raw, { 'x-hub-signature-256': sign(raw, 'wrong-secret-0123456789abcdef01') })).status).toBe(401);
   });
 
@@ -639,29 +639,29 @@ describe('Lead Ads: webhook signature, lead → contact → workflow, polling fa
     fake.f.formLeads = [lead('900010', { form_id: formId, field_data: [{ name: 'email', values: ['poll@example.com'] }, { name: 'full_name', values: ['Poll Lead'] }] }), lead('900001', { form_id: formId })];
     const r = await t.api.post('/api/ads/leads/poll', {});
     expect(r.data).toMatchObject({ imported: 1, failed: 0 });
-    expect(t.app.db.get(`SELECT source FROM ads_leads WHERE leadgen_id = '900010'`)).toEqual({ source: 'poll' });
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'poll@example.com'`)!.n).toBe(1);
+    expect((await t.app.db.get(`SELECT source FROM ads_leads WHERE leadgen_id = '900010'`))).toEqual({ source: 'poll' });
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'poll@example.com'`))!.n).toBe(1);
     const filter = fake.reqs.filter((x) => x.path.endsWith(`/${formId}/leads`)).at(-1)!;
     expect(decodeURIComponent(new URL(filter.url).searchParams.get('filtering')!)).toContain('time_created');
     expect((await t.api.post('/api/ads/leads/poll', {})).data.imported).toBe(0);
     // the scheduler polls as well, every ten minutes
     fake.f.formLeads.push(lead('900011', { form_id: formId, field_data: [{ name: 'email', values: ['tick@example.com'] }] }));
-    const conn = JSON.parse(t.app.db.get(`SELECT config FROM ads_accounts WHERE location_id = ? AND platform = 'meta'`, loc)!.config);
+    const conn = JSON.parse((await t.app.db.get(`SELECT config FROM ads_accounts WHERE location_id = ? AND platform = 'meta'`, loc))!.config);
     conn.leads.polled_at = new Date(Date.now() - 11 * 60_000).toISOString();
-    t.app.db.run(`UPDATE ads_accounts SET config = ? WHERE location_id = ? AND platform = 'meta'`, JSON.stringify(conn), loc);
+    await t.app.db.run(`UPDATE ads_accounts SET config = ? WHERE location_id = ? AND platform = 'meta'`, JSON.stringify(conn), loc);
     await t.app.tick();
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'tick@example.com'`)!.n).toBe(1);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM contacts WHERE email = 'tick@example.com'`))!.n).toBe(1);
   });
 
   it('a lead without any contact data is skipped and logged, a failed fetch is retried by the poll', async () => {
     fake.f.leads.set('900020', lead('900020', { field_data: [{ name: 'wie_viel_erfahrung_hast_du?', values: ['nix'] }] }));
     const raw = leadHook('900020');
     await post('/hooks/ads/meta', raw, { 'x-hub-signature-256': sign(raw) });
-    expect(t.app.db.get(`SELECT status, error FROM ads_leads WHERE leadgen_id = '900020'`)).toEqual({ status: 'skipped', error: 'Der Lead enthält keine Kontaktdaten' });
+    expect((await t.app.db.get(`SELECT status, error FROM ads_leads WHERE leadgen_id = '900020'`))).toEqual({ status: 'skipped', error: 'Der Lead enthält keine Kontaktdaten' });
     const raw2 = leadHook('900021');
     const r = await post('/hooks/ads/meta', raw2, { 'x-hub-signature-256': sign(raw2) });
     expect(r.data).toMatchObject({ failed: 1 });
-    expect(t.app.db.get(`SELECT status FROM ads_leads WHERE leadgen_id = '900021'`)).toEqual({ status: 'failed' });
+    expect((await t.app.db.get(`SELECT status FROM ads_leads WHERE leadgen_id = '900021'`))).toEqual({ status: 'failed' });
   });
 
   it('the leads list belongs to the sub-account', async () => {
@@ -682,7 +682,7 @@ describe('audiences from smart lists: hashed, opt-outs excluded, consent confirm
     await t.api.post('/api/contacts', { email: 'nur.telefon@example.com', first_name: 'Tel', tags: ['kunde'] });
     await t.api.post('/api/contacts', { first_name: 'Keine', last_name: 'Daten', tags: ['kunde'] });
     const out = (await t.api.post('/api/contacts', { email: 'abgemeldet@example.com', tags: ['kunde'] })).data;
-    t.app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', out.id);
+    await t.app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', out.id);
     listId = (await t.api.post('/api/smart-lists', { name: 'Kunden', filter: { tags: ['kunde'] } })).data.id;
   });
 
@@ -716,7 +716,7 @@ describe('audiences from smart lists: hashed, opt-outs excluded, consent confirm
     expect(up.body.session).toMatchObject({ batch_seq: 1, last_batch_flag: true, estimated_num_total: 2 });
     const wire = JSON.stringify(fake.reqs.map((x) => x.body));
     for (const secret of ['max.muster', 'Muster', 'nur.telefon', '11111111', 'abgemeldet']) expect(wire.toLowerCase()).not.toContain(secret.toLowerCase());
-    expect(t.app.db.all(`SELECT summary FROM audit_log WHERE action = 'ads.audience.upload'`).at(-1)!.summary).toMatch(/2 Kontakte \(nur als SHA-256-Hash/);
+    expect((await t.app.db.all(`SELECT summary FROM audit_log WHERE action = 'ads.audience.upload'`)).at(-1)!.summary).toMatch(/2 Kontakte \(nur als SHA-256-Hash/);
   });
 
   it('creates a lookalike from the customer list (country, ratio 1–20 %)', async () => {
@@ -772,9 +772,9 @@ describe('rules: pause when CPL > X (never switches anything on)', () => {
     const list = (await t.api.get('/api/ads/campaigns')).data.campaigns;
     active = list.find((x: any) => x.name === 'Yoga Probestunde' && x.platform === 'meta' && x.managed && x.remote_id);
     // a campaign that is running, with 60 € spent and 2 platform leads (1 lead in the CRM from the list test: the CRM count wins)
-    t.app.db.run(`UPDATE ads_remote SET status = 'active' WHERE location_id = ? AND platform = 'meta' AND campaign_id = ?`, loc, active.remote_id);
-    t.app.db.run(`DELETE FROM ads_daily WHERE location_id = ?`, loc);
-    t.app.db.run(`INSERT INTO ads_daily (location_id, platform, campaign_id, campaign_name, date, spend_cents, impressions, clicks, leads, currency, updated_at) VALUES (?, 'meta', ?, 'Yoga Probestunde', ?, 6000, 4000, 80, 2, 'EUR', ?)`, loc, active.remote_id, new Date().toISOString().slice(0, 10), new Date().toISOString());
+    await t.app.db.run(`UPDATE ads_remote SET status = 'active' WHERE location_id = ? AND platform = 'meta' AND campaign_id = ?`, loc, active.remote_id);
+    await t.app.db.run(`DELETE FROM ads_daily WHERE location_id = ?`, loc);
+    await t.app.db.run(`INSERT INTO ads_daily (location_id, platform, campaign_id, campaign_name, date, spend_cents, impressions, clicks, leads, currency, updated_at) VALUES (?, 'meta', ?, 'Yoga Probestunde', ?, 6000, 4000, 80, 2, 'EUR', ?)`, loc, active.remote_id, new Date().toISOString().slice(0, 10), new Date().toISOString());
   });
 
   it('validates rules', async () => {
@@ -799,10 +799,10 @@ describe('rules: pause when CPL > X (never switches anything on)', () => {
     expect(r.hits[0]).toMatchObject({ action: 'pause', result: 'pausiert' });
     expect(fake.reqs.filter((x) => x.method === 'POST').map((x) => x.body)).toEqual([{ status: 'PAUSED' }]);
     expect((await t.api.get('/api/ads/campaigns')).data.campaigns.find((x: any) => x.remote_id === active.remote_id).status).toBe('paused');
-    const audit = t.app.db.get(`SELECT actor, via, summary FROM audit_log WHERE action = 'ads.rule.trigger' ORDER BY at DESC LIMIT 1`)!;
+    const audit = (await t.app.db.get(`SELECT actor, via, summary FROM audit_log WHERE action = 'ads.rule.trigger' ORDER BY at DESC LIMIT 1`))!;
     expect(audit).toMatchObject({ via: 'system' });
     expect(audit.summary).toMatch(/CPL über 25 €.*pausiert/);
-    expect(t.app.db.get(`SELECT result FROM ads_rule_log WHERE location_id = ?`, loc)).toEqual({ result: 'pausiert' });
+    expect((await t.app.db.get(`SELECT result FROM ads_rule_log WHERE location_id = ?`, loc))).toEqual({ result: 'pausiert' });
     expect((await t.api.get(`/api/ads/campaigns/${active.id}`)).data.activity.some((a: any) => a.kind === 'rule')).toBe(true);
     // a person switches it on again: the rule does not fight back within 24 h
     await t.api.post(`/api/ads/campaigns/${active.id}/status`, { status: 'active', confirm: true });
@@ -848,7 +848,7 @@ describe('MCP tools: five tools, paused drafts, spending only by approval', () =
     expect(r.data).toMatchObject({ status: 'draft', ready: true, errors: [] });
     expect(r.data.review.find((x: any) => x.label === 'Budget').value).toMatch(/12,50\s€ pro Tag/);
     expect(fake.reqs.filter((x) => x.method === 'POST')).toHaveLength(0);
-    const row = t.app.db.get(`SELECT created_via, spec FROM ads_campaigns WHERE id = ?`, r.data.campaign_id)!;
+    const row = (await t.app.db.get(`SELECT created_via, spec FROM ads_campaigns WHERE id = ?`, r.data.campaign_id))!;
     expect(row.created_via).toBe('mcp');
     expect(JSON.parse(row.spec).budget).toEqual({ type: 'daily', amount_cents: 1250 });
     // with publish_paused the reviewed campaign is created at the platform – paused
@@ -875,7 +875,7 @@ describe('MCP tools: five tools, paused drafts, spending only by approval', () =
     expect(fake.reqs.filter((x) => x.method === 'POST')).toHaveLength(0);
     const pause = await mcp('ghl_ads_update_status', { location_id: loc, campaign_id: camp.campaign_ref, status: 'paused' });
     expect(pause.data.status).toBe('done');
-    const audits = t.app.db.all(`SELECT action, via FROM audit_log WHERE action IN ('ads.approval.request', 'ads.campaign.pause') ORDER BY at DESC LIMIT 3`);
+    const audits = (await t.app.db.all(`SELECT action, via FROM audit_log WHERE action IN ('ads.approval.request', 'ads.campaign.pause') ORDER BY at DESC LIMIT 3`));
     expect(audits.every((a) => a.via === 'mcp')).toBe(true);
     // an external campaign works through "meta:<id>" refs
     expect((await mcp('ghl_ads_update_status', { location_id: loc, campaign_id: 'nonsense', status: 'paused' })).isError).toBe(true);
@@ -920,7 +920,7 @@ describe('the HyperLevel Agent and the native app', () => {
     // another sub-account is not reachable
     expect((await app('GET', `/api/mobile/ads?location=${'x'.repeat(10)}`)).status).toBe(404);
     // the audit log says "app"
-    expect(t.app.db.get(`SELECT via FROM audit_log WHERE action = 'ads.campaign.activate' ORDER BY at DESC LIMIT 1`)).toEqual({ via: 'app' });
+    expect((await t.app.db.get(`SELECT via FROM audit_log WHERE action = 'ads.campaign.activate' ORDER BY at DESC LIMIT 1`))).toEqual({ via: 'app' });
   });
 });
 
@@ -989,9 +989,9 @@ describe('isolation and permissions', () => {
 
 describe('disconnecting and token upkeep', () => {
   it('extends Meta\'s long-lived token before it runs out', async () => {
-    const conn = JSON.parse(t.app.db.get(`SELECT config FROM ads_accounts WHERE location_id = ? AND platform = 'meta'`, loc)!.config);
+    const conn = JSON.parse((await t.app.db.get(`SELECT config FROM ads_accounts WHERE location_id = ? AND platform = 'meta'`, loc))!.config);
     conn.token_expires_at = new Date(Date.now() + 5 * 86400_000).toISOString();
-    t.app.db.run(`UPDATE ads_accounts SET config = ? WHERE location_id = ? AND platform = 'meta'`, JSON.stringify(conn), loc);
+    await t.app.db.run(`UPDATE ads_accounts SET config = ? WHERE location_id = ? AND platform = 'meta'`, JSON.stringify(conn), loc);
     fake.reset();
     // The agency job runs every few hours: simulate by clearing its throttle through a fresh tick after a long wait.
     const real = Date.now;
@@ -1002,7 +1002,7 @@ describe('disconnecting and token upkeep', () => {
       Date.now = real;
     }
     expect(fake.calls(/oauth\/access_token/).some((c) => new URL(c.url).searchParams.get('grant_type') === 'fb_exchange_token')).toBe(true);
-    const after = JSON.parse(t.app.db.get(`SELECT config FROM ads_accounts WHERE location_id = ? AND platform = 'meta'`, loc)!.config);
+    const after = JSON.parse((await t.app.db.get(`SELECT config FROM ads_accounts WHERE location_id = ? AND platform = 'meta'`, loc))!.config);
     expect(Date.parse(after.token_expires_at)).toBeGreaterThan(Date.now() + 30 * 86400_000);
   });
 
@@ -1012,7 +1012,7 @@ describe('disconnecting and token upkeep', () => {
     const g = await t.api.del('/api/ads/connections/google');
     expect(g.data).toEqual({ ok: true, revoked: true });
     expect(fake.f.revoked).toEqual(['1//g-refresh']);
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM ads_accounts WHERE location_id = ? AND platform = 'google'`, loc)!.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM ads_accounts WHERE location_id = ? AND platform = 'google'`, loc))!.n).toBe(0);
     const m = await t.api.del('/api/ads/connections/meta');
     expect(m.data.ok).toBe(true);
     expect((await t.api.get('/api/ads/connections')).data.meta).toMatchObject({ connected: false, has_token: false });

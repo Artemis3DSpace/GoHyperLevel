@@ -46,7 +46,7 @@ const login = async (email: string, loc = locA) => {
   expect((await t.api.post('/api/auth/login', { email, password: 'geheim123' })).status).toBe(200);
   t.api.setLocation(loc);
 };
-const admin = () => login('chef@example.com');
+const admin = async () => (await login('chef@example.com'));
 const upload = (buf: Buffer, type = 'audio/webm', path = '/api/voice/transcribe') =>
   t.api.raw(path, { method: 'POST', headers: { 'content-type': type, 'x-pghl': '1', cookie: t.api.cookie, 'x-location-id': t.api.location }, body: buf });
 const dataUrl = (buf: Buffer, type = 'audio/webm') => `data:${type};base64,${buf.toString('base64')}`;
@@ -68,7 +68,7 @@ beforeAll(async () => {
   openaiId = (await t.api.post('/api/ai-connections', { provider: 'openai', api_key: KEY, capabilities: ['audio_tts', 'stt'], models: { audio_tts: 'gpt-4o-mini-tts', stt: 'gpt-4o-transcribe' } })).data.id;
   elevenId = (await t.api.post('/api/ai-connections', { provider: 'elevenlabs', api_key: 'el-key-1234567890', capabilities: ['audio_tts'] })).data.id;
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(async () => {
   seen.length = 0;
   fail = null;
@@ -153,7 +153,7 @@ describe('settings API', () => {
     await admin();
     const r = await t.api.put('/api/voice/settings', { tts: { connection_id: bConn } });
     expect(r.status).toBe(400);
-    expect(r.data.error).toMatch(/gibt es nicht/);
+    expect(r.data.error).toMatch(/does not exist/);
     expect((await t.api.get('/api/voice/settings')).data.settings.tts.connection_id).toBe('');
   });
 
@@ -177,7 +177,7 @@ describe('settings API', () => {
 
   it('writes every change to the audit log', async () => {
     await t.api.put('/api/voice/settings', { tts: { speed: 1.05 } });
-    const row = t.app.db.get<any>(`SELECT * FROM audit_log WHERE action = 'voice.settings.update' AND location_id = ? ORDER BY at DESC LIMIT 1`, locA);
+    const row = (await t.app.db.get<any>(`SELECT * FROM audit_log WHERE action = 'voice.settings.update' AND location_id = ? ORDER BY at DESC LIMIT 1`, locA));
     expect(row).toBeTruthy();
     await t.api.put('/api/voice/settings', { tts: { speed: 1 } });
   });
@@ -433,11 +433,11 @@ describe('native app', () => {
 
 describe('latency of phone calls', () => {
   it('summarizes the recorded turns of the sub-account only', async () => {
-    const log = t.app.services.voiceTurnLog as (loc: string, sid: string, transport: string, m: any) => void;
+    const log = t.app.services.voiceTurnLog as (loc: string, sid: string, transport: string, m: any) => Promise<void>;
     const at = new Date().toISOString();
-    for (const total of [800, 900, 1000, 1100, 3000]) log(locA, 'CA1', 'stream', { n: 1, stt_ms: 100, llm_ms: 400, tts_ms: 300, total_ms: total, at });
-    log(locA, 'CA1', 'stream', { n: 2, interrupted: true, at });
-    log(locB, 'CA2', 'stream', { n: 1, total_ms: 99_999, at });
+    for (const total of [800, 900, 1000, 1100, 3000]) await log(locA, 'CA1', 'stream', { n: 1, stt_ms: 100, llm_ms: 400, tts_ms: 300, total_ms: total, at });
+    await log(locA, 'CA1', 'stream', { n: 2, interrupted: true, at });
+    await log(locB, 'CA2', 'stream', { n: 1, total_ms: 99_999, at });
     const r = (await t.api.get('/api/voice/latency')).data;
     expect(r.summary).toMatchObject({ turns: 6, interrupted: 1, total_p50: 1000, total_p95: 3000, stt_avg: 100, llm_avg: 400, tts_avg: 300 });
     expect(r.turns).toHaveLength(6);

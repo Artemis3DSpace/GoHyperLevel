@@ -79,11 +79,11 @@ export const buyOffersModule: Module = {
     const { db, router } = app;
     const sb = () => app.services.stripeBuy as StripeBuy | undefined;
     const money = (c: number, cur: string) => centsToMoney(c, String(cur || 'EUR').toUpperCase());
-    const offerOf = (productId: string) => db.get('SELECT * FROM buy_offers WHERE product_id = ?', productId);
+    const offerOf = async (productId: string) => (await db.get('SELECT * FROM buy_offers WHERE product_id = ?', productId));
     /** An active one-time product of the same sub-account and currency, for bumps and upsells. */
-    const extraProduct = (pid: string | null | undefined, main: any) => {
+    const extraProduct = async (pid: string | null | undefined, main: any) => {
       if (!pid) return undefined;
-      const p = db.get('SELECT * FROM products WHERE id = ? AND location_id = ? AND active = 1', pid, main.location_id);
+      const p = (await db.get('SELECT * FROM products WHERE id = ? AND location_id = ? AND active = 1', pid, main.location_id));
       return p && !p.recurring && p.currency === main.currency && p.id !== main.id ? p : undefined;
     };
 
@@ -95,38 +95,38 @@ export const buyOffersModule: Module = {
      */
     const HOLD_MS = 33 * 60_000;
     const making = new Map<string, Map<string, number>>();
-    function heldUses(c: any): number {
-      const rows = db.all<{ h: string | null }>(
+    async function heldUses(c: any): Promise<number> {
+      const rows = (await db.all<{ h: string | null }>(
         `SELECT json_extract(meta, '$.coupon_hold') AS h FROM stripe_checkouts WHERE product_id = ? AND json_extract(meta, '$.coupon_code') = ?
          AND (status = 'pending' OR (status IN ('open', 'processing') AND created_at > ?))`,
         c.product_id,
         c.code,
         new Date(Date.now() - HOLD_MS).toISOString(),
-      );
+      ));
       const holds = new Set<string>(rows.map((r, i) => r.h ?? `row-${i}`));
       // a hold in memory ends once its Checkout page is stored (from then on the row speaks for it) – or after two minutes
       const mem = making.get(c.id);
       for (const [hold, until] of mem ?? []) {
-        if (until < Date.now() || db.get(`SELECT 1 AS x FROM stripe_checkouts WHERE product_id = ? AND json_extract(meta, '$.coupon_hold') = ?`, c.product_id, hold)) mem!.delete(hold);
+        if (until < Date.now() || (await db.get(`SELECT 1 AS x FROM stripe_checkouts WHERE product_id = ? AND json_extract(meta, '$.coupon_hold') = ?`, c.product_id, hold))) mem!.delete(hold);
         else holds.add(hold);
       }
       return holds.size;
     }
 
-    function checkCoupon(product: any, raw: unknown): { coupon: any } | { error: string } {
+    async function checkCoupon(product: any, raw: unknown): Promise<{ coupon: any } | { error: string }> {
       const code = normCode(raw);
       if (product.recurring) return { error: 'Rabattcodes gelten nur für Einmalkäufe' };
-      const c = CODE.test(code) ? db.get('SELECT * FROM buy_coupons WHERE product_id = ? AND code = ?', product.id, code) : undefined;
+      const c = CODE.test(code) ? (await db.get('SELECT * FROM buy_coupons WHERE product_id = ? AND code = ?', product.id, code)) : undefined;
       if (!c || !c.active) return { error: 'Diesen Rabattcode gibt es nicht' };
       if (c.expires_at && c.expires_at < now()) return { error: 'Dieser Rabattcode ist abgelaufen' };
       if (c.max_uses && c.uses >= c.max_uses) return { error: 'Dieser Rabattcode ist schon aufgebraucht' };
-      if (c.max_uses && c.uses + heldUses(c) >= c.max_uses) return { error: 'Dieser Rabattcode ist gerade aufgebraucht – jemand bezahlt gerade damit. Wird der Kauf nicht abgeschlossen, ist er in einer halben Stunde wieder frei.' };
+      if (c.max_uses && c.uses + (await heldUses(c)) >= c.max_uses) return { error: 'Dieser Rabattcode ist gerade aufgebraucht – jemand bezahlt gerade damit. Wird der Kauf nicht abgeschlossen, ist er in einer halben Stunde wieder frei.' };
       return { coupon: c };
     }
     const couponLabel = (c: any, currency: string) => (c.kind === 'amount' ? `−${money(c.value, currency)}` : `−${c.value} %`);
     /** What the main line costs with a code: gross unit amount and the (negative) net discount. */
-    function discounted(p: any, c: any) {
-      const { tax } = sb()!.grossOf(p);
+    async function discounted(p: any, c: any) {
+      const { tax } = await sb()!.grossOf(p);
       const disc = couponNet(p.price_cents, tax, c);
       return { tax, disc, unit: grossOfNet(p.price_cents, tax) + grossOfNet(disc, tax) };
     }
@@ -134,21 +134,21 @@ export const buyOffersModule: Module = {
     // --- buy page: bump checkbox, discount code, live total ---------------------------------
     app.services.buyPageHtml = [
       ...(app.services.buyPageHtml ?? []),
-      (_ctx: Ctx, p: any, _link: any, key: string) => {
+      async (_ctx: Ctx, p: any, _link: any, key: string) => {
         if (!sb()) return '';
-        const o = offerOf(p.id);
+        const o = (await offerOf(p.id));
         const parts: string[] = [];
-        const base = sb()!.grossOf(p).gross;
-        const bump = extraProduct(o?.bump_product_id, p);
+        const base = (await sb()!.grossOf(p)).gross;
+        const bump = (await extraProduct(o?.bump_product_id, p));
         if (bump) {
-          const g = sb()!.grossOf(bump).gross;
+          const g = (await sb()!.grossOf(bump)).gross;
           const title = o?.bump_title || `Ja, „${bump.name}“ für ${money(g, bump.currency)} dazunehmen`;
           const text = o?.bump_text || bump.description || '';
           parts.push(
             `<label class="check" style="border:2px dashed var(--brand);border-radius:10px;padding:12px 14px;margin:16px 0 0;background:#fffbea"><input type="checkbox" name="bump" value="1" data-bump="${g}"> <span><strong>${escapeHtml(title)}</strong>${text ? `<br><span class="muted" style="font-size:14px;font-weight:400">${escapeHtml(text)}</span>` : ''}</span></label>`,
           );
         }
-        const coupons = !p.recurring && db.get('SELECT 1 AS x FROM buy_coupons WHERE product_id = ? AND active = 1 LIMIT 1', p.id);
+        const coupons = !p.recurring && (await db.get('SELECT 1 AS x FROM buy_coupons WHERE product_id = ? AND active = 1 LIMIT 1', p.id));
         if (coupons) {
           parts.push(
             `<details style="margin:14px 0 0"><summary style="cursor:pointer;color:var(--muted);font-size:14px">Rabattcode eingeben</summary><div class="row" style="align-items:center;margin-top:8px"><input name="coupon" autocomplete="off" placeholder="Code" style="text-transform:uppercase"><button type="button" class="btn secondary" data-coupon style="flex:0 0 auto">Einlösen</button></div><div data-coupon-msg style="font-size:14px;margin-top:6px"></div></details>`,
@@ -175,14 +175,14 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
       },
     ];
 
-    router.get('/api/public/buy/:key/coupon', 'public', (ctx) => {
+    router.get('/api/public/buy/:key/coupon', 'public', async (ctx) => {
       if (throttled(ctx.ip)) throw new HttpError(429, 'Zu viele Versuche – bitte kurz warten');
-      const found = sb()?.resolveProduct(ctx.params.key);
+      const found = await sb()?.resolveProduct(ctx.params.key);
       if (!found) throw notFound();
-      const r = checkCoupon(found.p, ctx.query.get('code'));
+      const r = (await checkCoupon(found.p, ctx.query.get('code')));
       if ('error' in r) return { ok: false, error: r.error };
-      const { unit } = discounted(found.p, r.coupon);
-      const base = sb()!.grossOf(found.p).gross;
+      const { unit } = await discounted(found.p, r.coupon);
+      const base = (await sb()!.grossOf(found.p)).gross;
       if (unit < MIN_AMOUNT_CENTS) return { ok: false, error: 'Dieser Rabatt ist zu hoch für eine Online-Zahlung' };
       return { ok: true, code: r.coupon.code, label: couponLabel(r.coupon, found.p.currency), discount_cents: base - unit, total_cents: unit };
     });
@@ -190,15 +190,15 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
     // --- Checkout: bump line, discount, saved card for the upsell ------------------------------
     app.services.buyCheckout = [
       ...(app.services.buyCheckout ?? []),
-      (ctx: Ctx, { product: p, params, meta }: { product: any; params: Record<string, any>; meta: Record<string, any> }) => {
+      async (ctx: Ctx, { product: p, params, meta }: { product: any; params: Record<string, any>; meta: Record<string, any> }) => {
         if (!sb()) return;
-        const o = offerOf(p.id);
+        const o = (await offerOf(p.id));
         const body = ctx.body ?? {};
         const code = normCode(body.coupon);
         if (code) {
-          const r = checkCoupon(p, code);
+          const r = (await checkCoupon(p, code));
           if ('error' in r) throw bad(r.error);
-          const { disc, unit } = discounted(p, r.coupon);
+          const { disc, unit } = await discounted(p, r.coupon);
           if (unit < MIN_AMOUNT_CENTS) throw bad('Dieser Rabatt ist zu hoch für eine Online-Zahlung');
           const line = params.line_items[0];
           const label = couponLabel(r.coupon, p.currency);
@@ -215,9 +215,9 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
           }
         } else if (o?.stripe_promo) params.allow_promotion_codes = true;
 
-        const bump = extraProduct(o?.bump_product_id, p);
+        const bump = (await extraProduct(o?.bump_product_id, p));
         if (bump && (body.bump === '1' || body.bump === 'on' || body.bump === true)) {
-          const { tax, gross } = sb()!.grossOf(bump);
+          const { tax, gross } = await sb()!.grossOf(bump);
           const description = [bump.description, tax ? `inkl. ${String(tax).replace('.', ',')} % USt.` : ''].filter(Boolean).join(' · ').slice(0, 500) || undefined;
           params.line_items.push(...lineItemParams([{ name: bump.name, description, unit_amount: gross, quantity: 1 }], bump.currency));
           Object.assign(meta, {
@@ -225,11 +225,11 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
             bump_name: String(bump.name).slice(0, 200),
             bump_price_cents: bump.price_cents,
             bump_tax_rate: tax,
-            bump_tag: sb()!.tagOf(bump, sb()!.linkOf(bump.id)).slice(0, 200),
+            bump_tag: sb()!.tagOf(bump, await sb()!.linkOf(bump.id)).slice(0, 200),
           });
         }
 
-        if (params.mode === 'payment' && extraProduct(o?.upsell_product_id, p)) {
+        if (params.mode === 'payment' && (await extraProduct(o?.upsell_product_id, p))) {
           params.payment_intent_data = { ...(params.payment_intent_data ?? {}), setup_future_usage: 'off_session' };
           params.customer_creation = 'always';
           meta.upsell = '1';
@@ -240,7 +240,7 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
     // --- invoice: bump and discount lines ---------------------------------------------------
     app.services.buyInvoiceItems = [
       ...(app.services.buyInvoiceItems ?? []),
-      (_locationId: string, session: any, items: any[]) => {
+      async (_locationId: string, session: any, items: any[]) => {
         const md = session.metadata ?? {};
         const main = items[0];
         const out = [...items];
@@ -251,7 +251,7 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
           if (d > 0) out.push({ name: 'Gutschein (Stripe)', description: '', qty: 1, price_cents: netForGross(-d, main.tax_rate), tax_rate: main.tax_rate });
         }
         if (md.bump_product_id) {
-          const b = db.get('SELECT description FROM products WHERE id = ?', md.bump_product_id);
+          const b = (await db.get('SELECT description FROM products WHERE id = ?', md.bump_product_id));
           out.push({ name: String(md.bump_name || 'Zusatzprodukt'), description: b?.description ?? '', qty: 1, price_cents: Number(md.bump_price_cents) || 0, tax_rate: Number(md.bump_tax_rate) || 0 });
         }
         return out;
@@ -259,19 +259,19 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
     ];
 
     // The bump is a purchase of its own (tag, workflows); codes count their uses.
-    app.events.on('product.purchased', (e) => {
+    app.events.on('product.purchased', async (e) => {
       const d = e.data;
       const md = d.metadata ?? {};
       if (d.via) return;
-      if (md.coupon_code) db.run('UPDATE buy_coupons SET uses = uses + 1 WHERE product_id = ? AND code = ?', md.product_id, md.coupon_code);
+      if (md.coupon_code) await db.run('UPDATE buy_coupons SET uses = uses + 1 WHERE product_id = ? AND code = ?', md.product_id, md.coupon_code);
       if (!md.bump_product_id) return;
-      const b = db.get('SELECT * FROM products WHERE id = ? AND location_id = ?', md.bump_product_id, e.locationId);
+      const b = (await db.get('SELECT * FROM products WHERE id = ? AND location_id = ?', md.bump_product_id, e.locationId));
       const name = String(b?.name ?? md.bump_name ?? 'Zusatzprodukt');
-      const tag = String(md.bump_tag || (sb() && b ? sb()!.tagOf(b, sb()!.linkOf(b.id)) : ''));
+      const tag = String(md.bump_tag || (sb() && b ? sb()!.tagOf(b, await sb()!.linkOf(b.id)) : ''));
       const amount = grossOfNet(Number(md.bump_price_cents) || 0, Number(md.bump_tax_rate) || 0);
       if (d.contactId) {
-        if (tag) addTags(app, e.locationId, d.contactId, [tag]);
-        logActivity(app, e.locationId, d.contactId, 'product.purchased', `Gekauft (Order-Bump): ${name} (${money(amount, d.currency)})`);
+        if (tag) await addTags(app, e.locationId, d.contactId, [tag]);
+        await logActivity(app, e.locationId, d.contactId, 'product.purchased', `Gekauft (Order-Bump): ${name} (${money(amount, d.currency)})`);
       }
       app.events.emit(e.locationId, 'product.purchased', {
         contactId: d.contactId,
@@ -290,13 +290,13 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
     // --- one-click upsell ---------------------------------------------------------------------
     app.services.buyAfterPaid = [
       ...(app.services.buyAfterPaid ?? []),
-      (ctx: Ctx, { checkout }: { checkout: any }) => {
+      async (ctx: Ctx, { checkout }: { checkout: any }) => {
         const md = checkout?.meta ?? {};
         if (!checkout || md.upsell !== '1' || md.upsell_of || checkout.mode !== 'payment') return undefined;
-        let u = db.get('SELECT * FROM buy_upsells WHERE checkout_id = ?', checkout.id);
+        let u = (await db.get('SELECT * FROM buy_upsells WHERE checkout_id = ?', checkout.id));
         if (!u) {
-          const main = db.get('SELECT * FROM products WHERE id = ? AND location_id = ?', checkout.product_id, checkout.location_id);
-          const up = main ? extraProduct(offerOf(main.id)?.upsell_product_id, main) : undefined;
+          const main = (await db.get('SELECT * FROM products WHERE id = ? AND location_id = ?', checkout.product_id, checkout.location_id));
+          const up = main ? (await extraProduct((await offerOf(main.id))?.upsell_product_id, main)) : undefined;
           if (!main || !up || !checkout.payment_intent) return undefined;
           u = {
             id: id(24),
@@ -311,26 +311,26 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
             status: 'open',
             created_at: now(),
           };
-          db.insert('buy_upsells', u);
+          await db.insert('buy_upsells', u);
         }
         return u.status === 'open' ? redirect(`/upsell/${u.id}`, 303) : undefined;
       },
     ];
 
-    const getUpsell = (token: string) => parseJson(/^[A-Za-z0-9]{24}$/.test(token) ? db.get('SELECT * FROM buy_upsells WHERE id = ?', token) : undefined, ['carry']);
+    const getUpsell = async (token: string) => parseJson(/^[A-Za-z0-9]{24}$/.test(token) ? (await db.get('SELECT * FROM buy_upsells WHERE id = ?', token)) : undefined, ['carry']);
     const expired = (u: any) => Date.now() - new Date(u.created_at).getTime() > UPSELL_TTL_MS;
     const page = (title: string, body: string, status = 200) => html(publicPage({ title, body: `<div class="wrap" style="max-width:560px"><div class="card">${body}</div></div>` }), status);
     const gone = () => page('Nicht gefunden', '<h1>Nicht gefunden</h1><p class="muted">Dieses Angebot gibt es nicht (mehr).</p>', 404);
 
-    router.get('/upsell/:token', 'public', (ctx) => {
-      const u = getUpsell(ctx.params.token);
+    router.get('/upsell/:token', 'public', async (ctx) => {
+      const u = (await getUpsell(ctx.params.token));
       if (!u) return gone();
       if (u.status !== 'open' || expired(u)) return redirect(u.continue_url, 303);
-      const up = db.get('SELECT * FROM products WHERE id = ? AND location_id = ?', u.upsell_product_id, u.location_id);
-      const o = offerOf(u.product_id) ?? {};
+      const up = (await db.get('SELECT * FROM products WHERE id = ? AND location_id = ?', u.upsell_product_id, u.location_id));
+      const o = (await offerOf(u.product_id)) ?? {};
       if (!up || !sb()) return redirect(u.continue_url, 303);
-      const loc = app.location(u.location_id)!;
-      const { tax, gross } = sb()!.grossOf(up);
+      const loc = (await app.location(u.location_id))!;
+      const { tax, gross } = await sb()!.grossOf(up);
       const small = !!loc.settings.invoices?.small_business;
       const t = escapeHtml(u.id);
       return page(
@@ -347,32 +347,32 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
       );
     });
 
-    router.post('/upsell/:token/decline', 'public', (ctx) => {
-      const u = getUpsell(ctx.params.token);
+    router.post('/upsell/:token/decline', 'public', async (ctx) => {
+      const u = (await getUpsell(ctx.params.token));
       if (!u) return gone();
-      db.run(`UPDATE buy_upsells SET status = 'declined', done_at = ? WHERE id = ? AND status = 'open'`, now(), u.id);
+      await db.run(`UPDATE buy_upsells SET status = 'declined', done_at = ? WHERE id = ? AND status = 'open'`, now(), u.id);
       return redirect(u.continue_url, 303);
     });
 
     router.post('/upsell/:token/accept', 'public', async (ctx) => {
-      const u = getUpsell(ctx.params.token);
+      const u = (await getUpsell(ctx.params.token));
       if (!u) return gone();
       if (u.status !== 'open') return redirect(u.continue_url, 303);
       if (expired(u)) {
-        db.run(`UPDATE buy_upsells SET status = 'expired', done_at = ? WHERE id = ? AND status = 'open'`, now(), u.id);
+        await db.run(`UPDATE buy_upsells SET status = 'expired', done_at = ? WHERE id = ? AND status = 'open'`, now(), u.id);
         return redirect(u.continue_url, 303);
       }
       // Only one click charges: whoever flips the status first goes on.
-      if (!db.run(`UPDATE buy_upsells SET status = 'processing' WHERE id = ? AND status = 'open'`, u.id).changes) return redirect(u.continue_url, 303);
-      const set = (patch: Record<string, any>) => db.update('buy_upsells', u.id, patch);
+      if (!(await db.run(`UPDATE buy_upsells SET status = 'processing' WHERE id = ? AND status = 'open'`, u.id)).changes) return redirect(u.continue_url, 303);
+      const set = async (patch: Record<string, any>) => (await db.update('buy_upsells', u.id, patch));
       const stripe = sb();
-      const key = stripe?.secretKey(u.location_id) ?? '';
-      const up = db.get('SELECT * FROM products WHERE id = ? AND location_id = ? AND active = 1', u.upsell_product_id, u.location_id);
+      const key = (await stripe?.secretKey(u.location_id)) ?? '';
+      const up = (await db.get('SELECT * FROM products WHERE id = ? AND location_id = ? AND active = 1', u.upsell_product_id, u.location_id));
       if (!stripe || !key || !up) {
-        set({ status: 'failed', error: 'Stripe oder Produkt nicht verfügbar', done_at: now() });
+        await set({ status: 'failed', error: 'Stripe oder Produkt nicht verfügbar', done_at: now() });
         return redirect(u.continue_url, 303);
       }
-      const { tax, gross } = stripe.grossOf(up);
+      const { tax, gross } = await stripe.grossOf(up);
       const meta: Record<string, any> = {
         location_id: u.location_id,
         product_id: up.id,
@@ -380,7 +380,7 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
         price_cents: up.price_cents,
         tax_rate: tax,
         qty: 1,
-        tag: stripe.tagOf(up, stripe.linkOf(up.id)).slice(0, 200),
+        tag: stripe.tagOf(up, await stripe.linkOf(up.id)).slice(0, 200),
         upsell_of: u.checkout_id,
         ...(u.carry ?? {}),
       };
@@ -398,12 +398,12 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
           { idempotencyKey: `upsell-${u.id}` },
         );
         if (pi.status === 'succeeded') {
-          const r = completeUpsell(app, u, pi, meta);
-          set({ status: 'accepted', upsell_payment_intent: pi.id, invoice_id: r?.invoiceId ?? null, done_at: now() });
+          const r = await completeUpsell(app, u, pi, meta);
+          await set({ status: 'accepted', upsell_payment_intent: pi.id, invoice_id: r?.invoiceId ?? null, done_at: now() });
           return redirect(u.continue_url, 303);
         }
         if (pi.status === 'processing') {
-          set({ status: 'pending', upsell_payment_intent: pi.id });
+          await set({ status: 'pending', upsell_payment_intent: pi.id });
           return page(
             'Danke!',
             `<h1>Danke!</h1><p>Die Zahlung für „${escapeHtml(up.name)}“ wird bearbeitet. Sobald sie bestätigt ist, bekommst du deine Rechnung per E-Mail.</p><p><a class="btn" href="${escapeHtml(u.continue_url)}">Weiter</a></p>`,
@@ -415,7 +415,7 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
       } catch (e) {
         if (e instanceof StripeError && (e.status === 0 || e.status >= 500)) {
           // Stripe not reachable: try again later with the same idempotency key (never charges twice).
-          set({ status: 'open', error: e.message });
+          await set({ status: 'open', error: e.message });
           return page(
             'Gerade nicht möglich',
             `<h1>Gerade nicht möglich</h1><p class="muted">Stripe ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.</p><p><a class="btn" href="/upsell/${escapeHtml(u.id)}">Noch einmal</a> <a class="btn secondary" href="${escapeHtml(u.continue_url)}">Ohne weiter</a></p>`,
@@ -430,7 +430,7 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
     async function fallback(u: any, up: any, gross: number, meta: Record<string, any>, customer: string, key: string, reason: string) {
       const stripe = sb()!;
       const base = app.baseUrl();
-      const upKey = stripe.linkOf(up.id)?.slug || up.id;
+      const upKey = (await stripe.linkOf(up.id))?.slug || up.id;
       try {
         const tax = Number(meta.tax_rate) || 0;
         const session = await stripeRequest(
@@ -453,11 +453,11 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
           { idempotencyKey: `upsell-fallback-${u.id}` },
         );
         if (!session?.url) throw new Error('Stripe hat keine Bezahlseite geliefert');
-        stripe.recordCheckout({ id: session.id, location_id: u.location_id, product_id: up.id, url: session.url, amount_cents: gross, currency: up.currency, email: u.email, meta });
-        db.update('buy_upsells', u.id, { status: 'fallback', fallback_session: session.id, error: String(reason).slice(0, 300) });
+        await stripe.recordCheckout({ id: session.id, location_id: u.location_id, product_id: up.id, url: session.url, amount_cents: gross, currency: up.currency, email: u.email, meta });
+        await db.update('buy_upsells', u.id, { status: 'fallback', fallback_session: session.id, error: String(reason).slice(0, 300) });
         return redirect(session.url, 303);
       } catch (e) {
-        db.update('buy_upsells', u.id, { status: 'failed', error: String((e as Error).message).slice(0, 300), done_at: now() });
+        await db.update('buy_upsells', u.id, { status: 'failed', error: String((e as Error).message).slice(0, 300), done_at: now() });
         return page('Nicht möglich', `<h1>Hat leider nicht geklappt</h1><p class="muted">${escapeHtml((e as Error).message)}</p><p><a class="btn" href="${escapeHtml(u.continue_url)}">Weiter</a></p>`, 400);
       }
     }
@@ -467,17 +467,17 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
     app.onTick(async () => {
       if (Date.now() - checked < 10 * 60_000) return;
       checked = Date.now();
-      for (const u of db.all(`SELECT * FROM buy_upsells WHERE status = 'pending' LIMIT 50`)) {
-        const key = sb()?.secretKey(u.location_id);
+      for (const u of (await db.all(`SELECT * FROM buy_upsells WHERE status = 'pending' LIMIT 50`))) {
+        const key = await sb()?.secretKey(u.location_id);
         if (!key || !u.upsell_payment_intent) continue;
         try {
           const pi = await stripeRequest(key, 'GET', `/v1/payment_intents/${encodeURIComponent(u.upsell_payment_intent)}`);
           if (pi.status === 'succeeded') {
-            const r = completeUpsell(app, parseJson(u, ['carry']), pi, pi.metadata ?? {});
-            db.update('buy_upsells', u.id, { status: 'accepted', invoice_id: r?.invoiceId ?? null, done_at: now(), checked_at: now() });
+            const r = await completeUpsell(app, parseJson(u, ['carry']), pi, pi.metadata ?? {});
+            await db.update('buy_upsells', u.id, { status: 'accepted', invoice_id: r?.invoiceId ?? null, done_at: now(), checked_at: now() });
           } else if (pi.status === 'canceled' || pi.status === 'requires_payment_method' || Date.now() - new Date(u.created_at).getTime() > 14 * 864e5) {
-            db.update('buy_upsells', u.id, { status: 'failed', error: `Status ${pi.status}`, done_at: now(), checked_at: now() });
-          } else db.update('buy_upsells', u.id, { checked_at: now() });
+            await db.update('buy_upsells', u.id, { status: 'failed', error: `Status ${pi.status}`, done_at: now(), checked_at: now() });
+          } else await db.update('buy_upsells', u.id, { checked_at: now() });
         } catch (e) {
           console.error('[buy-offers] Upsell prüfen', (e as Error).message);
         }
@@ -485,14 +485,14 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
     });
 
     // --- settings (Kauf-Link dialog) ----------------------------------------------------------
-    const productOr404 = (ctx: Ctx) => {
-      const p = db.get('SELECT * FROM products WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    const productOr404 = async (ctx: Ctx) => {
+      const p = (await db.get('SELECT * FROM products WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!p) throw notFound('Produkt nicht gefunden');
       return p;
     };
-    const offerOut = (p: any) => {
-      const o = offerOf(p.id);
-      const stats = db.get(`SELECT COUNT(*) AS offered, SUM(status = 'accepted') AS accepted, SUM(status = 'declined') AS declined, SUM(status = 'fallback') AS fallback FROM buy_upsells WHERE product_id = ?`, p.id)!;
+    const offerOut = async (p: any) => {
+      const o = (await offerOf(p.id));
+      const stats = (await db.get(`SELECT COUNT(*) AS offered, SUM(status = 'accepted') AS accepted, SUM(status = 'declined') AS declined, SUM(status = 'fallback') AS fallback FROM buy_upsells WHERE product_id = ?`, p.id))!;
       return {
         product_id: p.id,
         bump_product_id: o?.bump_product_id ?? '',
@@ -502,27 +502,27 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
         upsell_title: o?.upsell_title ?? '',
         upsell_text: o?.upsell_text ?? '',
         stripe_promo: !!o?.stripe_promo,
-        coupons: db.all('SELECT id, code, kind, value, max_uses, uses, expires_at, active, created_at FROM buy_coupons WHERE product_id = ? ORDER BY created_at', p.id).map((c) => ({ ...c, active: !!c.active })),
+        coupons: (await db.all('SELECT id, code, kind, value, max_uses, uses, expires_at, active, created_at FROM buy_coupons WHERE product_id = ? ORDER BY created_at', p.id)).map((c) => ({ ...c, active: !!c.active })),
         upsells: { offered: Number(stats.offered) || 0, accepted: Number(stats.accepted) || 0, declined: Number(stats.declined) || 0, fallback: Number(stats.fallback) || 0 },
       };
     };
 
-    router.get('/api/buy-offers/:id', 'location', (ctx) => offerOut(productOr404(ctx)));
-    router.put('/api/buy-offers/:id', 'location', (ctx) => {
-      const p = productOr404(ctx);
+    router.get('/api/buy-offers/:id', 'location', async (ctx) => offerOut((await productOr404(ctx))));
+    router.put('/api/buy-offers/:id', 'location', async (ctx) => {
+      const p = (await productOr404(ctx));
       const b = ctx.body ?? {};
-      const pick = (field: string, label: string) => {
+      const pick = async (field: string, label: string) => {
         const pid = str(b[field], label, { max: 40 });
         if (!pid) return null;
-        const x = db.get('SELECT * FROM products WHERE id = ? AND location_id = ?', pid, ctx.locationId);
+        const x = (await db.get('SELECT * FROM products WHERE id = ? AND location_id = ?', pid, ctx.locationId));
         if (!x) throw bad(`${label}: Produkt nicht gefunden`);
         if (x.id === p.id) throw bad(`${label}: bitte ein anderes Produkt wählen`);
         if (x.recurring) throw bad(`${label}: nur Einmal-Produkte (kein Abo)`);
         if (x.currency !== p.currency) throw bad(`${label}: gleiche Währung wie das Produkt nötig`);
         return x.id;
       };
-      const bump = pick('bump_product_id', 'Order-Bump');
-      const upsell = pick('upsell_product_id', 'Upsell');
+      const bump = await pick('bump_product_id', 'Order-Bump');
+      const upsell = (await pick('upsell_product_id', 'Upsell'));
       if (upsell && p.recurring) throw bad('Upsell: geht nur nach Einmalkäufen (nicht nach Abos)');
       const row = {
         product_id: p.id,
@@ -536,12 +536,12 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
         stripe_promo: b.stripe_promo ? 1 : 0,
         updated_at: now(),
       };
-      db.run('DELETE FROM buy_offers WHERE product_id = ?', p.id);
-      db.insert('buy_offers', row);
+      await db.run('DELETE FROM buy_offers WHERE product_id = ?', p.id);
+      await db.insert('buy_offers', row);
       return offerOut(p);
     });
-    router.post('/api/buy-offers/:id/coupons', 'location', (ctx) => {
-      const p = productOr404(ctx);
+    router.post('/api/buy-offers/:id/coupons', 'location', async (ctx) => {
+      const p = (await productOr404(ctx));
       if (p.recurring) throw bad('Rabattcodes gehen nur für Einmal-Produkte – für Abos die Stripe-Gutscheine nutzen');
       const b = ctx.body ?? {};
       const code = normCode(b.code);
@@ -554,33 +554,33 @@ if(code)code.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefau
       if (maxUses !== null && maxUses < 1) throw bad('Höchstens: mindestens 1');
       const exp = b.expires_at ? new Date(b.expires_at) : null;
       if (exp && Number.isNaN(exp.getTime())) throw bad('Ablaufdatum ungültig');
-      if (db.get('SELECT id FROM buy_coupons WHERE product_id = ? AND code = ?', p.id, code)) throw bad('Diesen Code gibt es schon');
-      db.insert('buy_coupons', { id: id(), location_id: ctx.locationId, product_id: p.id, code, kind, value, max_uses: maxUses, expires_at: exp ? exp.toISOString() : null, active: 1, created_at: now() });
+      if ((await db.get('SELECT id FROM buy_coupons WHERE product_id = ? AND code = ?', p.id, code))) throw bad('Diesen Code gibt es schon');
+      await db.insert('buy_coupons', { id: id(), location_id: ctx.locationId, product_id: p.id, code, kind, value, max_uses: maxUses, expires_at: exp ? exp.toISOString() : null, active: 1, created_at: now() });
       return offerOut(p);
     });
-    router.patch('/api/buy-coupons/:id', 'location', (ctx) => {
-      const c = db.get('SELECT * FROM buy_coupons WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.patch('/api/buy-coupons/:id', 'location', async (ctx) => {
+      const c = (await db.get('SELECT * FROM buy_coupons WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!c) throw notFound('Code nicht gefunden');
-      if (ctx.body.active !== undefined) db.run('UPDATE buy_coupons SET active = ? WHERE id = ?', ctx.body.active ? 1 : 0, c.id);
-      return offerOut(db.get('SELECT * FROM products WHERE id = ?', c.product_id));
+      if (ctx.body.active !== undefined) await db.run('UPDATE buy_coupons SET active = ? WHERE id = ?', ctx.body.active ? 1 : 0, c.id);
+      return offerOut((await db.get('SELECT * FROM products WHERE id = ?', c.product_id)));
     });
-    router.delete('/api/buy-coupons/:id', 'location', (ctx) => {
-      const c = db.get('SELECT * FROM buy_coupons WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/buy-coupons/:id', 'location', async (ctx) => {
+      const c = (await db.get('SELECT * FROM buy_coupons WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!c) throw notFound('Code nicht gefunden');
-      db.run('DELETE FROM buy_coupons WHERE id = ?', c.id);
-      return offerOut(db.get('SELECT * FROM products WHERE id = ?', c.product_id));
+      await db.run('DELETE FROM buy_coupons WHERE id = ?', c.id);
+      return offerOut((await db.get('SELECT * FROM products WHERE id = ?', c.product_id)));
     });
   },
 };
 
 interface StripeBuy {
-  secretKey(locationId: string): string;
-  resolveProduct(key: string): { p: any; link: any } | undefined;
-  grossOf(p: any): { tax: number; gross: number };
-  linkOf(productId: string): any;
+  secretKey(locationId: string): Promise<string>;
+  resolveProduct(key: string): Promise<{ p: any; link: any } | undefined>;
+  grossOf(p: any): Promise<{ tax: number; gross: number }>;
+  linkOf(productId: string): Promise<any>;
   tagOf(p: any, link: any): string;
-  completeProduct(locationId: string, session: any): { handled: string; invoiceId?: string | null; contactId?: string | null };
-  recordCheckout(row: { id: string; location_id: string; product_id: string; url: string; amount_cents: number; currency: string; email?: string; meta: Record<string, any> }): void;
+  completeProduct(locationId: string, session: any): Promise<{ handled: string; invoiceId?: string | null; contactId?: string | null }>;
+  recordCheckout(row: { id: string; location_id: string; product_id: string; url: string; amount_cents: number; currency: string; email?: string; meta: Record<string, any> }): Promise<any>;
 }
 
 /** A paid off-session PaymentIntent → paid invoice, tag, product.purchased (through the Stripe module). */

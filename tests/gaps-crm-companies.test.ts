@@ -8,11 +8,11 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 describe('companies in bulk', () => {
   it('gives several companies one owner, enrolls their contacts and deletes them (undoable per company)', async () => {
-    const me = t.app.db.get<{ id: string }>('SELECT id FROM users LIMIT 1')!.id;
+    const me = (await t.app.db.get<{ id: string }>('SELECT id FROM users LIMIT 1'))!.id;
     const a = (await t.api.post('/api/companies', { name: 'Alpha GmbH' })).data.id;
     const b = (await t.api.post('/api/companies', { name: 'Beta AG' })).data.id;
     const c1 = (await t.api.post('/api/contacts', { email: 'eins@alpha.example' })).data.id;
@@ -23,7 +23,7 @@ describe('companies in bulk', () => {
     const o = await t.api.post('/api/companies/bulk', { action: 'owner', ids: [a, b], owner_id: me });
     expect(o.status, JSON.stringify(o.data)).toBe(200);
     expect(o.data).toEqual({ count: 2, failed: [] });
-    expect(t.app.db.all('SELECT owner_id FROM companies WHERE id IN (?, ?)', a, b).map((r: any) => r.owner_id)).toEqual([me, me]);
+    expect((await t.app.db.all('SELECT owner_id FROM companies WHERE id IN (?, ?)', a, b)).map((r: any) => r.owner_id)).toEqual([me, me]);
 
     const wf = (await t.api.post('/api/workflows', { name: 'Firmen-Kampagne', trigger: { type: 'contact.created' }, steps: [{ id: 's1', type: 'add_tag', tags: ['b2b'] }] })).data;
     expect((await t.api.post('/api/companies/bulk', { action: 'enroll', ids: [a, b], workflow_id: wf.id })).status).toBe(400); // not active yet
@@ -34,7 +34,7 @@ describe('companies in bulk', () => {
 
     const d = await t.api.post('/api/companies/bulk', { action: 'delete', ids: [a, b] });
     expect(d.data).toEqual({ count: 2, failed: [] });
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM companies WHERE id IN (?, ?)', a, b)!.n).toBe(0);
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM companies WHERE id IN (?, ?)', a, b))!.n).toBe(0);
   });
 
   it('refuses unknown actions, empty lists and companies of other sub-accounts; offers an MCP tool', async () => {

@@ -85,12 +85,12 @@ function rowToAccount(app: App, row: any): ChannelAccount | undefined {
   return { ...r, enabled: !!r.enabled, secrets: openAll(app, row.secrets) };
 }
 
-export function getAccount(app: App, locationId: string, channel: string): ChannelAccount | undefined {
-  return rowToAccount(app, app.db.get('SELECT * FROM channel_accounts WHERE location_id = ? AND channel = ?', locationId, channel));
+export async function getAccount(app: App, locationId: string, channel: string): Promise<ChannelAccount | undefined> {
+  return rowToAccount(app, (await app.db.get('SELECT * FROM channel_accounts WHERE location_id = ? AND channel = ?', locationId, channel)));
 }
 
-export function accountsOf(app: App, channel: string): ChannelAccount[] {
-  return app.db.all('SELECT * FROM channel_accounts WHERE channel = ?', channel).map((r) => rowToAccount(app, r)!);
+export async function accountsOf(app: App, channel: string): Promise<ChannelAccount[]> {
+  return (await app.db.all('SELECT * FROM channel_accounts WHERE channel = ?', channel)).map((r) => rowToAccount(app, r)!);
 }
 
 export interface AccountPatch {
@@ -102,8 +102,8 @@ export interface AccountPatch {
   regenerateKey?: boolean;
 }
 
-export function saveAccount(app: App, locationId: string, channel: string, patch: AccountPatch): ChannelAccount {
-  const cur = getAccount(app, locationId, channel);
+export async function saveAccount(app: App, locationId: string, channel: string, patch: AccountPatch): Promise<ChannelAccount> {
+  const cur = (await getAccount(app, locationId, channel));
   const secrets = { ...(cur?.secrets ?? {}) };
   for (const [k, v] of Object.entries(patch.secrets ?? {})) {
     if (v === null) delete secrets[k];
@@ -118,46 +118,46 @@ export function saveAccount(app: App, locationId: string, channel: string, patch
     updated_at: now(),
   };
   if (cur) {
-    app.db.run(
+    await app.db.run(
       'UPDATE channel_accounts SET config = ?, secrets = ?, info = ?, enabled = ?, hook_key = ?, updated_at = ?, last_error = NULL WHERE location_id = ? AND channel = ?',
       row.config, row.secrets, row.info, row.enabled, row.hook_key, row.updated_at, locationId, channel,
     );
   } else {
-    app.db.run(
+    await app.db.run(
       'INSERT INTO channel_accounts (location_id, channel, config, secrets, info, enabled, hook_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       locationId, channel, row.config, row.secrets, row.info, row.enabled, row.hook_key, now(), row.updated_at,
     );
   }
-  return getAccount(app, locationId, channel)!;
+  return (await getAccount(app, locationId, channel))!;
 }
 
-export function deleteAccount(app: App, locationId: string, channel: string) {
-  app.db.run('DELETE FROM channel_accounts WHERE location_id = ? AND channel = ?', locationId, channel);
+export async function deleteAccount(app: App, locationId: string, channel: string) {
+  await app.db.run('DELETE FROM channel_accounts WHERE location_id = ? AND channel = ?', locationId, channel);
 }
 
-export function noteWebhook(app: App, locationId: string, channel: string) {
-  app.db.run('UPDATE channel_accounts SET last_webhook_at = ? WHERE location_id = ? AND channel = ?', now(), locationId, channel);
+export async function noteWebhook(app: App, locationId: string, channel: string) {
+  await app.db.run('UPDATE channel_accounts SET last_webhook_at = ? WHERE location_id = ? AND channel = ?', now(), locationId, channel);
 }
-export function noteError(app: App, locationId: string, channel: string, msg: string | null) {
-  app.db.run('UPDATE channel_accounts SET last_error = ? WHERE location_id = ? AND channel = ?', msg ? msg.slice(0, 500) : null, locationId, channel);
+export async function noteError(app: App, locationId: string, channel: string, msg: string | null) {
+  await app.db.run('UPDATE channel_accounts SET last_error = ? WHERE location_id = ? AND channel = ?', msg ? msg.slice(0, 500) : null, locationId, channel);
 }
-export function setInfo(app: App, locationId: string, channel: string, info: Record<string, any>) {
-  app.db.run('UPDATE channel_accounts SET info = ? WHERE location_id = ? AND channel = ?', JSON.stringify(info), locationId, channel);
+export async function setInfo(app: App, locationId: string, channel: string, info: Record<string, any>) {
+  await app.db.run('UPDATE channel_accounts SET info = ? WHERE location_id = ? AND channel = ?', JSON.stringify(info), locationId, channel);
 }
 
 /** Which secrets are stored (never their values). */
 export const secretsSet = (a: ChannelAccount | undefined, keys: string[]) => Object.fromEntries(keys.map((k) => [k, !!a?.secrets[k]]));
 
 /** A webhook event we already handled (providers retry): true the first time, false for repeats. */
-export function firstSeen(app: App, locationId: string, channel: string, eventId: string): boolean {
+export async function firstSeen(app: App, locationId: string, channel: string, eventId: string): Promise<boolean> {
   if (!eventId) return true;
-  const r = app.db.run('INSERT OR IGNORE INTO channel_seen (location_id, channel, event_id, at) VALUES (?, ?, ?, ?)', locationId, channel, eventId.slice(0, 200), now());
+  const r = (await app.db.run('INSERT OR IGNORE INTO channel_seen (location_id, channel, event_id, at) VALUES (?, ?, ?, ?)', locationId, channel, eventId.slice(0, 200), now()));
   return r.changes > 0;
 }
 
 /** Takes back a firstSeen mark: processing the event failed, so the provider's retry must get another go (like Stripe's webhook). */
-export function forgetSeen(app: App, locationId: string, channel: string, eventId: string): void {
-  if (eventId) app.db.run('DELETE FROM channel_seen WHERE location_id = ? AND channel = ? AND event_id = ?', locationId, channel, eventId.slice(0, 200));
+export async function forgetSeen(app: App, locationId: string, channel: string, eventId: string): Promise<void> {
+  if (eventId) await app.db.run('DELETE FROM channel_seen WHERE location_id = ? AND channel = ? AND event_id = ?', locationId, channel, eventId.slice(0, 200));
 }
 
 const idText = (v: unknown) => (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)) ? String(v).trim().slice(0, 200) : '');
@@ -200,15 +200,15 @@ export interface Identity {
 }
 
 const identityRow = (r: any): Identity | undefined => (r ? parseJson(r, ['data']) : undefined);
-export const identityOf = (app: App, locationId: string, channel: string, externalId: string) =>
-  identityRow(app.db.get('SELECT * FROM channel_identities WHERE location_id = ? AND channel = ? AND external_id = ?', locationId, channel, externalId));
-export const identityOfContact = (app: App, locationId: string, contactId: string, channel: string) =>
-  identityRow(app.db.get('SELECT * FROM channel_identities WHERE location_id = ? AND contact_id = ? AND channel = ? ORDER BY updated_at DESC LIMIT 1', locationId, contactId, channel));
+export const identityOf = async (app: App, locationId: string, channel: string, externalId: string) =>
+  identityRow((await app.db.get('SELECT * FROM channel_identities WHERE location_id = ? AND channel = ? AND external_id = ?', locationId, channel, externalId)));
+export const identityOfContact = async (app: App, locationId: string, contactId: string, channel: string) =>
+  identityRow((await app.db.get('SELECT * FROM channel_identities WHERE location_id = ? AND contact_id = ? AND channel = ? ORDER BY updated_at DESC LIMIT 1', locationId, contactId, channel)));
 
-export function linkIdentity(app: App, locationId: string, channel: string, externalId: string, contactId: string, info: { name?: string; handle?: string; chatId?: string; data?: Record<string, any> } = {}) {
-  const cur = identityOf(app, locationId, channel, externalId);
+export async function linkIdentity(app: App, locationId: string, channel: string, externalId: string, contactId: string, info: { name?: string; handle?: string; chatId?: string; data?: Record<string, any> } = {}) {
+  const cur = (await identityOf(app, locationId, channel, externalId));
   const data = JSON.stringify({ ...(cur?.data ?? {}), ...(info.data ?? {}) });
-  app.db.run(
+  await app.db.run(
     `INSERT INTO channel_identities (location_id, channel, external_id, contact_id, name, handle, chat_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(location_id, channel, external_id) DO UPDATE SET name = excluded.name, handle = excluded.handle,
        chat_id = CASE WHEN excluded.chat_id != '' THEN excluded.chat_id ELSE channel_identities.chat_id END, data = excluded.data, updated_at = excluded.updated_at`,
@@ -239,27 +239,27 @@ export interface InboundChat {
 }
 
 /** Contact of an external user: the linked one, else a new contact named after the profile. */
-export function contactForUser(app: App, locationId: string, e: Pick<InboundChat, 'channel' | 'externalUser' | 'name' | 'handle' | 'chatId' | 'tags' | 'identityData' | 'fields'>): { contact: Contact; created: boolean } {
+export async function contactForUser(app: App, locationId: string, e: Pick<InboundChat, 'channel' | 'externalUser' | 'name' | 'handle' | 'chatId' | 'tags' | 'identityData' | 'fields'>): Promise<{ contact: Contact; created: boolean }> {
   const label = CHANNEL_LABEL[e.channel] ?? e.channel;
-  const known = identityOf(app, locationId, e.channel, e.externalUser);
-  const linked = known ? getContact(app, locationId, known.contact_id) : undefined;
+  const known = (await identityOf(app, locationId, e.channel, e.externalUser));
+  const linked = known ? (await getContact(app, locationId, known.contact_id)) : undefined;
   if (linked) {
-    linkIdentity(app, locationId, e.channel, e.externalUser, linked.id, { name: e.name, handle: e.handle, chatId: e.chatId, data: e.identityData });
+    await linkIdentity(app, locationId, e.channel, e.externalUser, linked.id, { name: e.name, handle: e.handle, chatId: e.chatId, data: e.identityData });
     return { contact: linked, created: false };
   }
   const name = e.name || (e.handle ? `@${e.handle}` : `${label}-Kontakt`);
   const custom = e.handle ? { [e.channel]: `@${e.handle}` } : {};
-  const { contact, created } = upsertContact(app, locationId, { name, ...(e.fields ?? {}), custom }, { source: label, tags: [e.channel, ...(e.tags ?? [])] });
-  linkIdentity(app, locationId, e.channel, e.externalUser, contact.id, { name, handle: e.handle, chatId: e.chatId, data: e.identityData });
+  const { contact, created } = (await upsertContact(app, locationId, { name, ...(e.fields ?? {}), custom }, { source: label, tags: [e.channel, ...(e.tags ?? [])] }));
+  await linkIdentity(app, locationId, e.channel, e.externalUser, contact.id, { name, handle: e.handle, chatId: e.chatId, data: e.identityData });
   return { contact, created };
 }
 
 /** Stores an inbound message (contact, conversation, unread, STOP → DND) and fires message.inbound. Null for duplicates. */
-export function receiveChat(app: App, locationId: string, e: InboundChat): { message: any; contact: Contact; created: boolean } | null {
-  if (app.db.get('SELECT id FROM messages WHERE location_id = ? AND external_id = ?', locationId, e.externalId)) return null;
-  const { contact, created } = contactForUser(app, locationId, e);
+export async function receiveChat(app: App, locationId: string, e: InboundChat): Promise<{ message: any; contact: Contact; created: boolean } | null> {
+  if ((await app.db.get('SELECT id FROM messages WHERE location_id = ? AND external_id = ?', locationId, e.externalId))) return null;
+  const { contact, created } = (await contactForUser(app, locationId, e));
   const label = CHANNEL_LABEL[e.channel] ?? e.channel;
-  const conversationId = getOrCreateConversation(app, locationId, contact.id);
+  const conversationId = (await getOrCreateConversation(app, locationId, contact.id));
   // Platform timestamps have whole seconds: live messages keep our clock, late deliveries theirs.
   const at = e.at && Date.now() - new Date(e.at).getTime() > 120_000 ? e.at : now();
   const message = {
@@ -279,20 +279,20 @@ export function receiveChat(app: App, locationId: string, e: InboundChat): { mes
     created_at: at,
   };
   try {
-    app.db.insert('messages', message);
+    await app.db.insert('messages', message);
   } catch (err) {
     if (/UNIQUE/i.test((err as Error).message)) return null;
     throw err;
   }
-  const newer = app.db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND created_at > ? AND id != ? LIMIT 1', conversationId, at, message.id);
-  if (newer) app.db.run('UPDATE conversations SET unread = unread + 1 WHERE id = ?', conversationId);
-  else app.db.run('UPDATE conversations SET unread = unread + 1, last_message = ?, last_message_at = ? WHERE id = ?', preview(message.body), at, conversationId);
-  if (/^\s*(stop|stopp|abmelden)\s*$/i.test(e.body)) app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', contact.id);
+  const newer = (await app.db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND created_at > ? AND id != ? LIMIT 1', conversationId, at, message.id));
+  if (newer) await app.db.run('UPDATE conversations SET unread = unread + 1 WHERE id = ?', conversationId);
+  else await app.db.run('UPDATE conversations SET unread = unread + 1, last_message = ?, last_message_at = ? WHERE id = ?', preview(message.body), at, conversationId);
+  if (/^\s*(stop|stopp|abmelden)\s*$/i.test(e.body)) await app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', contact.id);
   // Receive hook (services/inbound-gate.ts): a blocked sender is archived silently and treated like a duplicate (no welcome, no event).
-  const claim = inboundGate(app, { locationId, contactId: contact.id, channel: e.channel });
-  if (claim) return (claim.archive(conversationId, message.id), null);
-  logActivity(app, locationId, contact.id, `${e.channel}.received`, `${label}-Nachricht empfangen`);
-  if (e.emit !== false) app.events.emit(locationId, 'message.inbound', { contactId: contact.id, contact: getContact(app, locationId, contact.id), message });
+  const claim = await inboundGate(app, { locationId, contactId: contact.id, channel: e.channel });
+  if (claim) return (await claim.archive(conversationId, message.id), null);
+  await logActivity(app, locationId, contact.id, `${e.channel}.received`, `${label}-Nachricht empfangen`);
+  if (e.emit !== false) app.events.emit(locationId, 'message.inbound', { contactId: contact.id, contact: (await getContact(app, locationId, contact.id)), message });
   return { message, contact, created };
 }
 
@@ -316,8 +316,8 @@ export interface OutRecord {
 }
 
 /** Records an outgoing message as queued; finish it with finishOutbound. */
-export function recordOutbound(app: App, locationId: string, contact: Contact, channel: string, body: string, opts: { subject?: string; userId?: string | null; source?: string; media?: Record<string, any> | null } = {}): OutRecord {
-  const conversationId = getOrCreateConversation(app, locationId, contact.id);
+export async function recordOutbound(app: App, locationId: string, contact: Contact, channel: string, body: string, opts: { subject?: string; userId?: string | null; source?: string; media?: Record<string, any> | null } = {}): Promise<OutRecord> {
+  const conversationId = (await getOrCreateConversation(app, locationId, contact.id));
   const msg: OutRecord = {
     id: id(),
     location_id: locationId,
@@ -333,19 +333,19 @@ export function recordOutbound(app: App, locationId: string, contact: Contact, c
     user_id: opts.userId ?? null,
     created_at: now(),
   };
-  app.db.insert('messages', { ...msg, channel_media: opts.media ? JSON.stringify(opts.media) : null });
-  app.db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', msg.created_at, preview(body || opts.subject || ''), conversationId);
+  await app.db.insert('messages', { ...msg, channel_media: opts.media ? JSON.stringify(opts.media) : null });
+  await app.db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', msg.created_at, preview(body || opts.subject || ''), conversationId);
   return msg;
 }
 
-export function finishOutbound(app: App, msg: OutRecord, r: { ok: true; providerId?: string | null; activity?: string } | { ok: false; error: string }): OutRecord {
+export async function finishOutbound(app: App, msg: OutRecord, r: { ok: true; providerId?: string | null; activity?: string } | { ok: false; error: string }): Promise<OutRecord> {
   if (!r.ok) {
-    app.db.run(`UPDATE messages SET status = 'failed', error = ? WHERE id = ?`, r.error.slice(0, 500), msg.id);
+    await app.db.run(`UPDATE messages SET status = 'failed', error = ? WHERE id = ?`, r.error.slice(0, 500), msg.id);
     return { ...msg, status: 'failed', error: r.error };
   }
-  app.db.run(`UPDATE messages SET status = CASE WHEN status = 'queued' THEN 'sent' ELSE status END, provider_id = ? WHERE id = ?`, r.providerId ?? null, msg.id);
+  await app.db.run(`UPDATE messages SET status = CASE WHEN status = 'queued' THEN 'sent' ELSE status END, provider_id = ? WHERE id = ?`, r.providerId ?? null, msg.id);
   const label = CHANNEL_LABEL[msg.channel] ?? msg.channel;
-  logActivity(app, msg.location_id, msg.contact_id, `${msg.channel}.sent`, r.activity ?? `${label}-Nachricht gesendet`);
+  await logActivity(app, msg.location_id, msg.contact_id, `${msg.channel}.sent`, r.activity ?? `${label}-Nachricht gesendet`);
   return { ...msg, status: 'sent', provider_id: r.providerId ?? null };
 }
 
@@ -368,10 +368,10 @@ const RANK: Record<string, number> = { queued: 0, logged: 0, sent: 1, delivered:
  * only moves forward; bounces and complaints win; a hard bounce, a complaint or an unsubscribe
  * switches the contact to „Nicht stören“ and fires email.bounced / email.complained.
  */
-export function applyDelivery(app: App, locationId: string, channel: 'email' | 'sms', e: DeliveryEvent): number {
+export async function applyDelivery(app: App, locationId: string, channel: 'email' | 'sms', e: DeliveryEvent): Promise<number> {
   const providerId = String(e.providerId ?? '').replace(/^<|>$/g, '').trim();
   if (!providerId) return 0;
-  const m = app.db.get(`SELECT id, status, contact_id FROM messages WHERE location_id = ? AND provider_id IN (?, ?) AND direction = 'out' AND channel = ? LIMIT 1`, locationId, providerId, `<${providerId}>`, channel);
+  const m = (await app.db.get(`SELECT id, status, contact_id FROM messages WHERE location_id = ? AND provider_id IN (?, ?) AND direction = 'out' AND channel = ? LIMIT 1`, locationId, providerId, `<${providerId}>`, channel));
   if (!m) return 0;
   const label = channel === 'email' ? 'E-Mail' : 'SMS';
   const reason = (e.reason ?? '').slice(0, 300);
@@ -379,35 +379,35 @@ export function applyDelivery(app: App, locationId: string, channel: 'email' | '
     case 'sent':
     case 'delivered': {
       if ((RANK[m.status] ?? 9) >= RANK[e.status]) return 0;
-      return app.db.run('UPDATE messages SET status = ? WHERE id = ?', e.status, m.id).changes;
+      return (await app.db.run('UPDATE messages SET status = ? WHERE id = ?', e.status, m.id)).changes;
     }
     case 'deferred':
-      if (m.status === 'queued' || m.status === 'sent') app.db.run('UPDATE messages SET error = ? WHERE id = ?', reason ? `Verzögert: ${reason}` : 'Zustellung verzögert – der Anbieter versucht es weiter', m.id);
+      if (m.status === 'queued' || m.status === 'sent') await app.db.run('UPDATE messages SET error = ? WHERE id = ?', reason ? `Verzögert: ${reason}` : 'Zustellung verzögert – der Anbieter versucht es weiter', m.id);
       return 0;
     case 'failed':
     case 'bounced': {
       const hard = e.status === 'bounced' && e.permanent !== false;
       const status = hard ? 'bounced' : 'failed';
       if (m.status === status) return 0;
-      app.db.run('UPDATE messages SET status = ?, error = ? WHERE id = ?', status, reason || (hard ? 'Unzustellbar (Hard Bounce)' : 'Nicht zugestellt'), m.id);
-      logActivity(app, locationId, m.contact_id, `${channel}.${status}`, `${label} nicht zugestellt${reason ? `: ${reason}` : ''}`);
+      await app.db.run('UPDATE messages SET status = ?, error = ? WHERE id = ?', status, reason || (hard ? 'Unzustellbar (Hard Bounce)' : 'Nicht zugestellt'), m.id);
+      await logActivity(app, locationId, m.contact_id, `${channel}.${status}`, `${label} nicht zugestellt${reason ? `: ${reason}` : ''}`);
       if (hard && channel === 'email') {
-        app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', m.contact_id);
-        logActivity(app, locationId, m.contact_id, 'contact.dnd', '„Nicht stören“ nach Hard Bounce');
+        await app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', m.contact_id);
+        await logActivity(app, locationId, m.contact_id, 'contact.dnd', '„Nicht stören“ nach Hard Bounce');
         app.events.emit(locationId, 'email.bounced', { contactId: m.contact_id, messageId: m.id, reason });
       }
       return 1;
     }
     case 'complained': {
-      app.db.run(`UPDATE messages SET status = 'complained', error = ? WHERE id = ?`, reason || 'Als Spam gemeldet', m.id);
-      app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', m.contact_id);
-      logActivity(app, locationId, m.contact_id, `${channel}.complained`, `${label} als Spam gemeldet – „Nicht stören“ an`);
+      await app.db.run(`UPDATE messages SET status = 'complained', error = ? WHERE id = ?`, reason || 'Als Spam gemeldet', m.id);
+      await app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', m.contact_id);
+      await logActivity(app, locationId, m.contact_id, `${channel}.complained`, `${label} als Spam gemeldet – „Nicht stören“ an`);
       app.events.emit(locationId, 'email.complained', { contactId: m.contact_id, messageId: m.id });
       return 1;
     }
     case 'unsubscribed':
-      app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', m.contact_id);
-      logActivity(app, locationId, m.contact_id, 'contact.dnd', `Beim ${label}-Anbieter abgemeldet – „Nicht stören“ an`);
+      await app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', m.contact_id);
+      await logActivity(app, locationId, m.contact_id, 'contact.dnd', `Beim ${label}-Anbieter abgemeldet – „Nicht stören“ an`);
       return 1;
   }
   return 0;

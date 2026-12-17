@@ -24,23 +24,23 @@ export const LANDING_FORM_NAME = 'Waitlist & newsletter';
 /** Pre–Artemis Fusion English edition form title. */
 const LANDING_FORM_NAME_LEGACY = 'Warteliste & Newsletter';
 
-export function landingConfig(app: App): { locationId: string; form: any } | null {
+export async function landingConfig(app: App): Promise<{ locationId: string; form: any } | null> {
   const locationId = (process.env.PGHL_LANDING_LOCATION ?? '').trim();
-  if (!locationId || !app.location(locationId)) return null;
+  if (!locationId || !(await app.location(locationId))) return null;
   const formId = (process.env.PGHL_LANDING_FORM ?? '').trim();
   const row = formId
-    ? app.db.get('SELECT * FROM forms WHERE id = ? AND location_id = ?', formId, locationId)
-    : app.db.get(
+    ? (await app.db.get('SELECT * FROM forms WHERE id = ? AND location_id = ?', formId, locationId))
+    : (await app.db.get(
         'SELECT * FROM forms WHERE location_id = ? AND name IN (?, ?) ORDER BY created_at DESC LIMIT 1',
         locationId,
         LANDING_FORM_NAME,
         LANDING_FORM_NAME_LEGACY,
-      );
+      ));
   return row ? { locationId, form: parseJson(row, ['fields', 'settings']) } : null;
 }
 
 async function submit(app: App, ctx: Ctx, body: Record<string, any>) {
-  const cfg = landingConfig(app);
+  const cfg = (await landingConfig(app));
   if (!cfg) throw new HttpError(404, 'The waitlist is not available right now');
   const names = new Set<string>((cfg.form.fields ?? []).map((f: any) => String(f.name)));
   const raw: Record<string, any> = { ...(body ?? {}) };
@@ -54,18 +54,18 @@ export const landingWaitlistModule: Module = {
   register(app) {
     const { router } = app;
     app.services.landingWaitlist = {
-      config: () => {
-        const c = landingConfig(app);
+      config: async () => {
+        const c = (await landingConfig(app));
         return c ? { locationId: c.locationId, formId: c.form.id } : null;
       },
-      submit: (ctx: Ctx, body: Record<string, any>) => submit(app, ctx, body),
+      submit: async (ctx: Ctx, body: Record<string, any>) => (await submit(app, ctx, body)),
     };
-    router.get('/api/public/landing/waitlist', 'public', () => {
-      const c = landingConfig(app);
+    router.get('/api/public/landing/waitlist', 'public', async () => {
+      const c = (await landingConfig(app));
       if (!c) return { enabled: false };
       const fields = (c.form.fields ?? []).filter((f: any) => !['heading', 'page_break'].includes(f.type)).map((f: any) => ({ name: f.name, type: f.type, label: f.label, required: !!f.required, options: f.options ?? [] }));
       return { enabled: true, form_id: c.form.id, fields, thank_you: String(c.form.settings?.thank_you ?? '') };
     });
-    router.post('/api/public/landing/waitlist', 'public', (ctx) => submit(app, ctx, ctx.body ?? {}));
+    router.post('/api/public/landing/waitlist', 'public', async (ctx) => (await submit(app, ctx, ctx.body ?? {})));
   },
 };

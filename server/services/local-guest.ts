@@ -41,25 +41,25 @@ export function localGuestOk(app: App, ctx: Ctx): boolean {
 }
 
 /** Establish a demo admin session for this request when guest mode applies and none exists. */
-export function ensureLocalGuestSession(app: App, ctx: Ctx): void {
+export async function ensureLocalGuestSession(app: App, ctx: Ctx): Promise<void> {
   if (!localGuestOk(app, ctx)) return;
   const sid = ctx.cookies[SESSION_COOKIE];
   if (sid) {
-    const existing = app.db.get(
+    const existing = await app.db.get(
       `SELECT u.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`,
       sha256(sid),
       new Date().toISOString(),
     );
     if (existing) return;
   }
-  const u = app.db.get('SELECT id FROM users WHERE email = ?', LOCAL_GUEST_EMAIL);
+  const u = await app.db.get('SELECT id FROM users WHERE email = ?', LOCAL_GUEST_EMAIL);
   if (!u) return;
   const old = ctx.cookies[SESSION_COOKIE];
-  if (old) app.db.run('DELETE FROM sessions WHERE token_hash = ?', sha256(old));
+  if (old) await app.db.run('DELETE FROM sessions WHERE token_hash = ?', sha256(old));
   const t = token(32);
   const expires = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
-  app.db.insert('sessions', { token_hash: sha256(t), user_id: u.id, created_at: now(), expires_at: expires });
-  app.services.onSessionStart?.(sha256(t), ctx, u.id);
+  await app.db.insert('sessions', { token_hash: sha256(t), user_id: u.id, created_at: now(), expires_at: expires });
+  await app.services.onSessionStart?.(sha256(t), ctx, u.id);
   ctx.cookies[SESSION_COOKIE] = t;
   ctx.setCookie(SESSION_COOKIE, t, { maxAge: SESSION_DAYS * 86400 });
 }

@@ -44,9 +44,9 @@ export const REVENUE: Record<PlanKey, { perMonth: number; qtyMax: number; custom
 export const SUBSCRIPTIONS: Partial<Record<PlanKey, { product: string; n: number; qty?: number }>> = {
   agency: { product: 'Maintenance (monthly)', n: 12 },
   physio: { product: 'Prevention flat rate (month)', n: 9 },
-  craft: { product: 'Maintenance contract Elektroanlage (Monat)', n: 8 },
+  craft: { product: 'Electrical system maintenance (month)', n: 8 },
   coach: { product: '1:1 coaching (month)', n: 8 },
-  shop: { product: 'Hafenbohne Espresso (500 g)', n: 9, qty: 4 },
+  shop: { product: 'Harbour Bean espresso (500 g)', n: 9, qty: 4 },
 };
 
 /** A course: modules with lessons [title, text, minutes], a quiz on the first lesson of the second module, enrolments and reviews. */

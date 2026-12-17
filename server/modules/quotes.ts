@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, clampLimit, html, notFound, str, type Ctx } from '../core/http.js';
 import { messagePage } from '../core/page.js';
@@ -139,33 +140,40 @@ export const quotesModule: Module = {
       swept = Date.now();
       expireQuotes(app);
     });
-    app.events.on('invoice.paid', (e) => {
+    app.events.on('invoice.paid', async (e) => {
       const inv = e.data?.invoice;
-      if (inv?.id) invoicePaid(app, e.locationId, inv.id);
+      if (inv?.id) await invoicePaid(app, e.locationId, inv.id);
     });
 
     // --- helpers ----------------------------------------------------------------------------------------------------------------
     const asHttp = <T>(fn: () => T): T => {
       try {
-        return fn();
+        const r = fn();
+        if (r && typeof (r as any).then === 'function') {
+          return (r as any).catch((e: unknown) => {
+            if (e instanceof LineError) throw bad(e.message);
+            throw e;
+          });
+        }
+        return r;
       } catch (e) {
         if (e instanceof LineError) throw bad(e.message);
         throw e;
       }
     };
     /** The quote of a request, if the person may see its deal (record-access rules: a quote follows its deal). */
-    const must = (ctx: Ctx): QuoteRow => {
-      const q = getQuote(app, ctx.locationId, ctx.params.id);
+    const must = async (ctx: Ctx): Promise<QuoteRow> => {
+      const q = (await getQuote(app, ctx.locationId, ctx.params.id));
       if (!q) throw notFound('Angebot nicht gefunden');
-      denyUnless(permits(app, resolve(app, ctx), 'deals', q.deal_id));
+      denyUnless((await permits(app, (await resolve(app, ctx)), 'deals', q.deal_id)));
       return q;
     };
 
     // --- lists --------------------------------------------------------------------------------------------------------------------
-    const filters = (ctx: Ctx) => {
+    const filters = async (ctx: Ctx) => {
       const where = ['q.location_id = ?'];
       const params: any[] = [ctx.locationId];
-      const scope = scopeClause(resolve(app, ctx), 'deals', 'o');
+      const scope = scopeClause((await resolve(app, ctx)), 'deals', 'o');
       if (scope) (where.push(scope.sql), params.push(...scope.params));
       const status = ctx.query.get('status');
       if (status && (QUOTE_STATUSES as readonly string[]).includes(status)) (where.push('q.status = ?'), params.push(status));
@@ -177,80 +185,80 @@ export const quotesModule: Module = {
     };
 
     // The fixed path comes before ":id".
-    router.get('/api/quotes/stats', 'location', (ctx) => {
-      const { scope } = filters(ctx);
-      return { ...quoteStats(app, ctx.locationId, scope), labels: QUOTE_STATUS_LABEL };
+    router.get('/api/quotes/stats', 'location', async (ctx) => {
+      const { scope } = (await filters(ctx));
+      return { ...(await quoteStats(app, ctx.locationId, scope)), labels: QUOTE_STATUS_LABEL };
     });
 
-    router.get('/api/quotes', 'location', (ctx) => {
-      const { where, params } = filters(ctx);
-      const rows = db.all<{ id: string }>(
+    router.get('/api/quotes', 'location', async (ctx) => {
+      const { where, params } = (await filters(ctx));
+      const rows = (await db.all<{ id: string }>(
         `SELECT q.id FROM deal_quotes q JOIN opportunities o ON o.id = q.deal_id WHERE ${where.join(' AND ')} ORDER BY q.updated_at DESC LIMIT ?`,
         ...params,
         clampLimit(ctx.query.get('limit'), 200, 500),
-      );
-      return rows.map((r) => {
-        const q = getQuote(app, ctx.locationId, r.id)!;
-        const o = quoteOut(app, q);
+      ));
+      return (await asyncMap(rows, async (r) => {
+        const q = (await getQuote(app, ctx.locationId, r.id))!;
+        const o = (await quoteOut(app, q));
         return { id: q.id, number: q.number, title: q.title, status: q.status, status_label: o.status_label, currency: q.currency, valid_until: q.valid_until, revision: q.revision, sent_at: q.sent_at, accepted_at: q.accepted_at, expired: o.expired, deal: o.deal, contact: o.contact, total_cents: q.accepted_total_cents ?? o.totals.total_cents, net_cents: o.totals.net_cents, paid_at: q.paid_at, url: o.url, updated_at: q.updated_at };
-      });
+      }));
     });
 
     // --- one quote ------------------------------------------------------------------------------------------------------------------
-    router.post('/api/quotes', 'location', (ctx) => {
+    router.post('/api/quotes', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const dealId = str(b.deal_id, 'Deal', { required: true, max: 64 });
-      denyUnless(permits(app, resolve(app, ctx), 'deals', dealId));
-      const q = asHttp(() => createQuote(app, ctx.locationId, dealId, { userId: ctx.user?.id ?? null, title: b.title, valid_days: b.valid_days, items: b.items, options: b.options }));
+      denyUnless((await permits(app, (await resolve(app, ctx)), 'deals', dealId)));
+      const q = (await asHttp(async () => (await createQuote(app, ctx.locationId, dealId, { userId: ctx.user?.id ?? null, title: b.title, valid_days: b.valid_days, items: b.items, options: b.options }))));
       const extra = ['intro', 'terms', 'payment', 'tax_mode', 'deal_on_accept', 'valid_until'].filter((k) => b[k] !== undefined);
-      return quoteOut(app, extra.length ? updateQuote(app, ctx.locationId, q, Object.fromEntries(extra.map((k) => [k, b[k]]))) : q);
+      return (await quoteOut(app, extra.length ? (await updateQuote(app, ctx.locationId, q, Object.fromEntries(extra.map((k) => [k, b[k]])))) : q));
     });
 
-    router.get('/api/quotes/:id', 'location', (ctx) => quoteOut(app, must(ctx)));
+    router.get('/api/quotes/:id', 'location', async (ctx) => quoteOut(app, (await must(ctx))));
 
-    router.patch('/api/quotes/:id', 'location', (ctx) => quoteOut(app, asHttp(() => updateQuote(app, ctx.locationId, must(ctx), ctx.body ?? {}))));
+    router.patch('/api/quotes/:id', 'location', async (ctx) => quoteOut(app, (await asHttp(async () => updateQuote(app, ctx.locationId, (await must(ctx)), ctx.body ?? {})))));
 
-    router.delete('/api/quotes/:id', 'location', (ctx) => {
-      const q = must(ctx);
+    router.delete('/api/quotes/:id', 'location', async (ctx) => {
+      const q = (await must(ctx));
       if (q.status !== 'draft') throw new HttpError(409, 'Nur Entwürfe lassen sich löschen – ein gesendetes Angebot zurückziehen');
-      db.run('DELETE FROM deal_quotes WHERE id = ? AND location_id = ?', q.id, ctx.locationId);
+      await db.run('DELETE FROM deal_quotes WHERE id = ? AND location_id = ?', q.id, ctx.locationId);
       return { ok: true };
     });
 
     /** What the customer would see for a choice (the editor's preview of totals and of what is due). */
-    router.post('/api/quotes/:id/preview', 'location', (ctx) => {
-      const q = must(ctx);
+    router.post('/api/quotes/:id/preview', 'location', async (ctx) => {
+      const q = (await must(ctx));
       const sel = asHttp(() => resolveSelection(q.doc, ctx.body ?? {}));
       const t = quoteTotals(q.doc, sel, q.tax_mode);
       return { selection: sel, totals: { net_cents: t.subtotal_cents, tax_cents: t.tax_cents, total_cents: t.total_cents, discount_cents: t.discount_cents, list_cents: t.list_cents, groups: t.groups }, html: totalsHtml(q, sel) };
     });
 
     router.post('/api/quotes/:id/send', 'location', async (ctx) => {
-      const q = must(ctx);
+      const q = (await must(ctx));
       const b = ctx.body ?? {};
       const r = await sendQuote(app, ctx.locationId, q, { userId: ctx.user?.id, channel: b.channel === 'sms' ? 'sms' : 'email', subject: b.subject, body: b.body, deliver: b.deliver !== false });
-      return { ...quoteOut(app, r.quote), message: r.message };
+      return { ...(await quoteOut(app, r.quote)), message: r.message };
     });
 
-    router.post('/api/quotes/:id/void', 'location', (ctx) => quoteOut(app, voidQuote(app, ctx.locationId, must(ctx), str(ctx.body?.reason, 'Grund', { max: 300 }))));
+    router.post('/api/quotes/:id/void', 'location', async (ctx) => quoteOut(app, (await voidQuote(app, ctx.locationId, (await must(ctx)), str(ctx.body?.reason, 'Grund', { max: 300 })))));
 
-    router.post('/api/quotes/:id/duplicate', 'location', (ctx) => quoteOut(app, duplicateQuote(app, ctx.locationId, must(ctx), ctx.user?.id ?? null)));
+    router.post('/api/quotes/:id/duplicate', 'location', async (ctx) => quoteOut(app, (await duplicateQuote(app, ctx.locationId, (await must(ctx)), ctx.user?.id ?? null))));
 
     /**
      * Accepted quote → invoice (the existing quote-to-invoice flow): the invoice draft for the whole order; after a deposit it is a
      * final invoice that deducts the deposit invoice. Returns the invoice draft – finalising and sending are the invoicing page's.
      */
-    router.post('/api/quotes/:id/invoice', 'location', (ctx) => {
-      const q = must(ctx);
+    router.post('/api/quotes/:id/invoice', 'location', async (ctx) => {
+      const q = (await must(ctx));
       if (q.status !== 'accepted' || !q.estimate_id) throw new HttpError(409, 'Nur ein angenommenes Angebot lässt sich in eine Rechnung umwandeln');
       if (q.final_invoice_id) throw new HttpError(409, 'Aus diesem Angebot gibt es schon eine Rechnung');
       if (q.invoice_kind === 'standard') throw new HttpError(409, 'Die Rechnung zu diesem Angebot wurde schon bei der Annahme erstellt');
       const partial = q.invoice_kind === 'partial' && q.invoice_id;
       const actor = ctx.user ? { id: ctx.user.id, name: ctx.user.name } : SYSTEM;
-      const inv = convertEstimate(app, ctx.locationId, q.estimate_id, actor, { inv_type: partial ? 'final' : 'standard' });
-      if (partial) db.run('UPDATE invoices SET deduct_ids = ? WHERE id = ?', JSON.stringify([q.invoice_id]), inv.id);
-      db.run('UPDATE deal_quotes SET final_invoice_id = ?, updated_at = ? WHERE id = ?', inv.id, now(), q.id);
-      return { invoice_id: inv.id, kind: partial ? 'final' : 'standard', invoice: mustInvoice(app, ctx.locationId, inv.id).id, quote: quoteOut(app, getQuote(app, ctx.locationId, q.id)!) };
+      const inv = (await convertEstimate(app, ctx.locationId, q.estimate_id, actor, { inv_type: partial ? 'final' : 'standard' }));
+      if (partial) await db.run('UPDATE invoices SET deduct_ids = ? WHERE id = ?', JSON.stringify([q.invoice_id]), inv.id);
+      await db.run('UPDATE deal_quotes SET final_invoice_id = ?, updated_at = ? WHERE id = ?', inv.id, now(), q.id);
+      return { invoice_id: inv.id, kind: partial ? 'final' : 'standard', invoice: (await mustInvoice(app, ctx.locationId, inv.id)).id, quote: (await quoteOut(app, (await getQuote(app, ctx.locationId, q.id))!)) };
     });
 
     // --- the customer's page ---------------------------------------------------------------------------------------------------------
@@ -263,22 +271,22 @@ export const quotesModule: Module = {
       if (hits.size > 5000) hits.clear();
       return list.length > per;
     };
-    const open = (tok: string): QuoteRow => {
-      const q = quoteByToken(app, tok);
+    const open = async (tok: string): Promise<QuoteRow> => {
+      const q = (await quoteByToken(app, tok));
       if (!q || q.status === 'draft') throw notFound();
       return q;
     };
 
-    router.get('/q/:token', 'public', (ctx) => {
-      const q = quoteByToken(app, ctx.params.token);
+    router.get('/q/:token', 'public', async (ctx) => {
+      const q = (await quoteByToken(app, ctx.params.token));
       if (!q || q.status === 'draft') return html(messagePage('Not found', 'This quote does not exist.'), 404);
       if (throttled(ctx.ip, 120)) return html(messagePage('Please wait a moment', 'Too many requests – please try again in a minute.'), 429);
-      markViewed(app, q);
-      return { __raw: true, status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex' }, body: quoteHtml(app, getQuote(app, q.location_id, q.id)!) };
+      await markViewed(app, q);
+      return { __raw: true, status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex' }, body: (await quoteHtml(app, (await getQuote(app, q.location_id, q.id))!)) };
     });
 
-    router.post('/api/public/quotes/:token/preview', 'public', (ctx) => {
-      const q = open(ctx.params.token);
+    router.post('/api/public/quotes/:token/preview', 'public', async (ctx) => {
+      const q = (await open(ctx.params.token));
       if (throttled(ctx.ip, 240)) throw new HttpError(429, 'Too many requests');
       const sel = asHttp(() => resolveSelection(q.doc, ctx.body ?? {}));
       return { html: totalsHtml(q, sel) };
@@ -299,9 +307,9 @@ export const quotesModule: Module = {
       return { ok: true, invoice: r.invoice ? { url: r.invoice.url, kind: r.invoice.kind, total_cents: r.invoice.total_cents } : null };
     });
 
-    router.post('/api/public/quotes/:token/decline', 'public', (ctx) => {
+    router.post('/api/public/quotes/:token/decline', 'public', async (ctx) => {
       if (throttled(`${ctx.ip}|${ctx.params.token}`, 20)) throw new HttpError(429, 'Zu viele Versuche – bitte kurz warten');
-      declineQuote(app, open(ctx.params.token), str(ctx.body?.reason, 'Grund', { max: 1000 }));
+      await declineQuote(app, (await open(ctx.params.token)), str(ctx.body?.reason, 'Grund', { max: 1000 }));
       return { ok: true };
     });
   },

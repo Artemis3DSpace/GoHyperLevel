@@ -1,3 +1,4 @@
+import { asyncMap } from '../../core/async.js';
 import { createHash } from 'node:crypto';
 import type { App } from '../../core/app.js';
 import { bad, type User } from '../../core/http.js';
@@ -92,24 +93,24 @@ const jsonOr = <T>(s: unknown, fallback: T): T => {
 export const versionOut = (r: any): VersionRow => ({ ...r, manifest: jsonOr(r.manifest, {} as Manifest), steps: jsonOr(r.steps, null), checks: jsonOr(r.checks, {}), meta: jsonOr(r.meta, {}) });
 const installOut = (r: any): InstallRow => ({ ...r, consent_scopes: jsonOr(r.consent_scopes, [] as string[]) });
 
-export const getPlugin = (app: App, id: string): PluginRow | undefined => app.db.get<PluginRow>('SELECT * FROM plugins WHERE id = ?', id);
-export const getPluginBySlug = (app: App, slug: string): PluginRow | undefined => app.db.get<PluginRow>('SELECT * FROM plugins WHERE slug = ?', slug);
-export const getVersion = (app: App, id: string | null | undefined): VersionRow | undefined => {
+export const getPlugin = async (app: App, id: string): Promise<PluginRow | undefined> => (await app.db.get<PluginRow>('SELECT * FROM plugins WHERE id = ?', id));
+export const getPluginBySlug = async (app: App, slug: string): Promise<PluginRow | undefined> => (await app.db.get<PluginRow>('SELECT * FROM plugins WHERE slug = ?', slug));
+export const getVersion = async (app: App, id: string | null | undefined): Promise<VersionRow | undefined> => {
   if (!id) return undefined;
-  const r = app.db.get('SELECT * FROM plugin_versions WHERE id = ?', id);
+  const r = (await app.db.get('SELECT * FROM plugin_versions WHERE id = ?', id));
   return r ? versionOut(r) : undefined;
 };
-export const versionsOf = (app: App, pluginId: string): VersionRow[] => app.db.all('SELECT * FROM plugin_versions WHERE plugin_id = ? ORDER BY created_at DESC, rowid DESC', pluginId).map(versionOut);
-export const installsOf = (app: App, pluginId: string): InstallRow[] => app.db.all('SELECT * FROM plugin_installs WHERE plugin_id = ? ORDER BY created_at', pluginId).map(installOut);
+export const versionsOf = async (app: App, pluginId: string): Promise<VersionRow[]> => (await app.db.all('SELECT * FROM plugin_versions WHERE plugin_id = ? ORDER BY created_at DESC, rowid DESC', pluginId)).map(versionOut);
+export const installsOf = async (app: App, pluginId: string): Promise<InstallRow[]> => (await app.db.all('SELECT * FROM plugin_installs WHERE plugin_id = ? ORDER BY created_at', pluginId)).map(installOut);
 
 /** A hash of what a version contains (for integrity checks and to see whether anything changed). */
 export const contentHash = (v: { manifest: Manifest; ui_html: string; server_js: string; steps: unknown }): string =>
   createHash('sha256').update(JSON.stringify([v.manifest, v.ui_html, v.server_js, v.steps ?? null])).digest('hex').slice(0, 32);
 
-export function uniqueSlug(app: App, base: string, ignoreId?: string): string {
+export async function uniqueSlug(app: App, base: string, ignoreId?: string): Promise<string> {
   const root = slugify(base) || 'plugin';
   let slug = root;
-  for (let i = 2; app.db.get('SELECT id FROM plugins WHERE slug = ? AND id <> ?', slug, ignoreId ?? ''); i++) slug = `${root.slice(0, 36)}-${i}`;
+  for (let i = 2; (await app.db.get('SELECT id FROM plugins WHERE slug = ? AND id <> ?', slug, ignoreId ?? '')); i++) slug = `${root.slice(0, 36)}-${i}`;
   return slug;
 }
 
@@ -122,11 +123,11 @@ export interface NewPlugin {
   wishId?: string | null;
 }
 
-export function createPlugin(app: App, o: NewPlugin): PluginRow {
+export async function createPlugin(app: App, o: NewPlugin): Promise<PluginRow> {
   const m = o.manifest;
   const row = {
     id: newId(),
-    slug: uniqueSlug(app, m.slug || m.name),
+    slug: (await uniqueSlug(app, m.slug || m.name)),
     name: m.name,
     icon: m.icon,
     description: m.description,
@@ -149,7 +150,7 @@ export function createPlugin(app: App, o: NewPlugin): PluginRow {
     created_at: now(),
     updated_at: now(),
   };
-  app.db.insert('plugins', row);
+  await app.db.insert('plugins', row);
   return row as PluginRow;
 }
 
@@ -167,31 +168,31 @@ export interface NewVersion {
   meta?: VersionMeta;
 }
 
-export function addVersion(app: App, pluginId: string, o: NewVersion): VersionRow {
-  if (app.db.get('SELECT 1 FROM plugin_versions WHERE plugin_id = ? AND version = ?', pluginId, o.manifest.version)) throw bad(`Version ${o.manifest.version} is already available.`);
+export async function addVersion(app: App, pluginId: string, o: NewVersion): Promise<VersionRow> {
+  if ((await app.db.get('SELECT 1 FROM plugin_versions WHERE plugin_id = ? AND version = ?', pluginId, o.manifest.version))) throw bad(`Version ${o.manifest.version} is already available.`);
   const row = { id: newId(), plugin_id: pluginId, version: o.manifest.version, manifest: o.manifest, ui_html: o.ui_html, server_js: o.server_js, steps: o.steps ?? null, changelog: o.changelog.slice(0, 500), source: o.source, build_id: o.buildId ?? null, status: o.status, checks: o.checks, hash: contentHash({ manifest: o.manifest, ui_html: o.ui_html, server_js: o.server_js, steps: o.steps }), meta: o.meta ?? {}, created_by: o.createdBy, created_at: now() };
-  app.db.insert('plugin_versions', row);
-  app.db.run('UPDATE plugins SET updated_at = ? WHERE id = ?', now(), pluginId);
-  return versionOut(app.db.get('SELECT * FROM plugin_versions WHERE id = ?', row.id));
+  await app.db.insert('plugin_versions', row);
+  await app.db.run('UPDATE plugins SET updated_at = ? WHERE id = ?', now(), pluginId);
+  return versionOut((await app.db.get('SELECT * FROM plugin_versions WHERE id = ?', row.id)));
 }
 
 /** Adds to what is known about a version (signature, model and Denkstufe, diff). */
-export function setVersionMeta(app: App, versionId: string, patch: VersionMeta) {
-  const cur = jsonOr<VersionMeta>(app.db.get<{ meta: string }>('SELECT meta FROM plugin_versions WHERE id = ?', versionId)?.meta, {});
-  app.db.run('UPDATE plugin_versions SET meta = ? WHERE id = ?', JSON.stringify({ ...cur, ...patch }), versionId);
+export async function setVersionMeta(app: App, versionId: string, patch: VersionMeta) {
+  const cur = jsonOr<VersionMeta>((await app.db.get<{ meta: string }>('SELECT meta FROM plugin_versions WHERE id = ?', versionId))?.meta, {});
+  await app.db.run('UPDATE plugin_versions SET meta = ? WHERE id = ?', JSON.stringify({ ...cur, ...patch }), versionId);
 }
 
 /** Makes a version the plugin's current one and refreshes name, icon and description from its manifest. */
-export function setActiveVersion(app: App, pluginId: string, v: VersionRow) {
+export async function setActiveVersion(app: App, pluginId: string, v: VersionRow) {
   const m = v.manifest;
-  app.db.run('UPDATE plugins SET active_version_id = ?, name = ?, icon = ?, description = ?, category = ?, updated_at = ? WHERE id = ?', v.id, m.name, m.icon, m.description, m.category, now(), pluginId);
+  await app.db.run('UPDATE plugins SET active_version_id = ?, name = ?, icon = ?, description = ?, category = ?, updated_at = ? WHERE id = ?', v.id, m.name, m.icon, m.description, m.category, now(), pluginId);
 }
 
 /** The next free version after `from` (1.0.0 → 1.0.1 …). */
-export function nextVersion(app: App, pluginId: string, from: string): string {
+export async function nextVersion(app: App, pluginId: string, from: string): Promise<string> {
   const [a, b, c] = from.split('.').map(Number);
   let patch = (c || 0) + 1;
-  while (app.db.get('SELECT 1 FROM plugin_versions WHERE plugin_id = ? AND version = ?', pluginId, `${a}.${b}.${patch}`)) patch++;
+  while ((await app.db.get('SELECT 1 FROM plugin_versions WHERE plugin_id = ? AND version = ?', pluginId, `${a}.${b}.${patch}`))) patch++;
   return `${a}.${b}.${patch}`;
 }
 
@@ -207,21 +208,21 @@ export interface ActivePlugin {
 }
 
 /** Installs that apply to this person in this sub-account: whole-sub-account ones and their private ones. */
-const installsFor = (app: App, pluginId: string, locationId: string, userId: string | undefined): InstallRow[] =>
-  app.db.all('SELECT * FROM plugin_installs WHERE plugin_id = ? AND location_id = ? AND (user_id IS NULL OR user_id = ?)', pluginId, locationId, userId ?? '').map(installOut);
+const installsFor = async (app: App, pluginId: string, locationId: string, userId: string | undefined): Promise<InstallRow[]> =>
+  (await app.db.all('SELECT * FROM plugin_installs WHERE plugin_id = ? AND location_id = ? AND (user_id IS NULL OR user_id = ?)', pluginId, locationId, userId ?? '')).map(installOut);
 
 /** The plugin as it runs for this person here, or null (not installed, switched off, killed, no usable version). */
-export function resolveFor(app: App, pluginId: string, user: User | undefined, locationId: string): ActivePlugin | null {
-  const plugin = getPlugin(app, pluginId);
+export async function resolveFor(app: App, pluginId: string, user: User | undefined, locationId: string): Promise<ActivePlugin | null> {
+  const plugin = (await getPlugin(app, pluginId));
   if (!plugin || plugin.status !== 'active') return null;
-  const installs = installsFor(app, plugin.id, locationId, user?.id);
+  const installs = (await installsFor(app, plugin.id, locationId, user?.id));
   const on = installs.filter((i) => i.enabled === 1);
   // A sub-account install that switched an agency plugin off (enabled = 0) wins over the agency scope.
   const off = installs.some((i) => i.enabled === 0 && i.user_id === null);
   let install: InstallRow | null = on.find((i) => i.user_id === user?.id) ?? on.find((i) => i.user_id === null) ?? null;
   let via: ActivePlugin['via'] = install ? (install.user_id ? 'private' : 'location') : 'agency';
   if (!install && !(plugin.scope === 'agency' && !off)) return null;
-  const version = getVersion(app, install?.version_id || plugin.active_version_id);
+  const version = (await getVersion(app, install?.version_id || plugin.active_version_id));
   if (!version || version.status !== 'checked') return null;
   if (!install) install = null;
   if (install && !install.version_id && plugin.scope === 'agency') via = 'agency';
@@ -229,11 +230,11 @@ export function resolveFor(app: App, pluginId: string, user: User | undefined, l
 }
 
 /** Every plugin that is active for this person in this sub-account. */
-export function activeFor(app: App, user: User | undefined, locationId: string): ActivePlugin[] {
+export async function activeFor(app: App, user: User | undefined, locationId: string): Promise<ActivePlugin[]> {
   const ids = new Set<string>();
-  for (const r of app.db.all<{ plugin_id: string }>('SELECT DISTINCT plugin_id FROM plugin_installs WHERE location_id = ? AND enabled = 1 AND (user_id IS NULL OR user_id = ?)', locationId, user?.id ?? '')) ids.add(r.plugin_id);
-  for (const r of app.db.all<{ id: string }>(`SELECT id FROM plugins WHERE scope = 'agency' AND status = 'active'`)) ids.add(r.id);
-  return [...ids].map((pid) => resolveFor(app, pid, user, locationId)).filter((x): x is ActivePlugin => !!x);
+  for (const r of (await app.db.all<{ plugin_id: string }>('SELECT DISTINCT plugin_id FROM plugin_installs WHERE location_id = ? AND enabled = 1 AND (user_id IS NULL OR user_id = ?)', locationId, user?.id ?? ''))) ids.add(r.plugin_id);
+  for (const r of (await app.db.all<{ id: string }>(`SELECT id FROM plugins WHERE scope = 'agency' AND status = 'active'`))) ids.add(r.id);
+  return (await asyncMap([...ids], async (pid) => (await resolveFor(app, pid, user, locationId)))).filter((x): x is ActivePlugin => !!x);
 }
 
 /** May this person manage (change, promote, delete) the plugin? Its author and admins. */

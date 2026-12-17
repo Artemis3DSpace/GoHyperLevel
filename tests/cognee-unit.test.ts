@@ -91,17 +91,17 @@ describe('PII redaction', () => {
 describe('what is sent', () => {
   it('starts with a header line, so a text can never be read as a path or address, and names the record', () => {
     const t = documentText('wiki', 'page', 'abc123', { title: 'x', body: '/etc/passwd\nhttps://evil.example/' });
-    expect(t.startsWith('HyperLevel · Wiki & Dokumente · page:abc123\n\n')).toBe(true);
+    expect(t.startsWith('HyperLevel · Wiki & documents · page:abc123\n\n')).toBe(true);
     expect(t).not.toMatch(/^(\/|file:|https?:)/);
   });
 
   it('cuts a passage to a short single paragraph without the header and the descriptive lead', () => {
-    expect(snippetOf('HyperLevel · Wiki & Dokumente · page:1\n\nErste Zeile\n\nzweite   Zeile', 100)).toBe('Erste Zeile zweite Zeile');
-    expect(snippetOf('HyperLevel · Wiki & Dokumente · page:1\n\nWiki-Seite: Preise\nBereich: Team\n\nDas Paket kostet 49 Euro.', 100)).toBe('Das Paket kostet 49 Euro.');
+    expect(snippetOf('HyperLevel · Wiki & documents · page:1\n\nErste Zeile\n\nzweite   Zeile', 100)).toBe('Erste Zeile zweite Zeile');
+    expect(snippetOf('HyperLevel · Wiki & documents · page:1\n\nWiki-Seite: Preise\nBereich: Team\n\nDas Paket kostet 49 Euro.', 100)).toBe('Das Paket kostet 49 Euro.');
     // Nothing but label lines (a contact): kept.
     expect(snippetOf('HyperLevel · Kontakte · contact:1\n\nKontakt: Erika\nFirma: Muster GmbH', 100)).toBe('Kontakt: Erika Firma: Muster GmbH');
     // documents synced before the rename still carry the old header
-    expect(snippetOf('GoHigh · Wiki & Dokumente · page:1\n\nAlter Kopf', 100)).toBe('Alter Kopf');
+    expect(snippetOf('GoHigh · Wiki & documents · page:1\n\nAlter Kopf', 100)).toBe('Alter Kopf');
     expect(snippetOf('x'.repeat(50), 10)).toHaveLength(10);
   });
 
@@ -218,7 +218,7 @@ describe('Cognee client', () => {
     const dsB = (await b.dataset('wiki', true))!;
     await b.add(dsB, 'HyperLevel · Wiki\n\ngeheim B', 'wiki:page:b1');
     fake.reset();
-    for (const call of [() => a.add(dsB, 'x', 'r'), () => a.cognify(dsB), () => a.status(dsB), () => a.deleteData(dsB, 'f47ac10b-58cc-4372-a567-0e02b2c3d479'), () => a.deleteDataset(dsB), () => a.count(dsB), () => a.search([dsB], 'geheim', 'CHUNKS', 5)]) {
+    for (const call of [async () => (await a.add(dsB, 'x', 'r')), async () => (await a.cognify(dsB)), async () => (await a.status(dsB)), async () => (await a.deleteData(dsB, 'f47ac10b-58cc-4372-a567-0e02b2c3d479')), async () => (await a.deleteDataset(dsB)), async () => (await a.count(dsB)), async () => (await a.search([dsB], 'geheim', 'CHUNKS', 5))]) {
       await expect(call()).rejects.toThrow(/gehört nicht zu diesem Sub-Account/);
     }
     // Forged objects: a made-up name, a wrong type, an id that is no UUID.

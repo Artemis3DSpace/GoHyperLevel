@@ -139,7 +139,7 @@ describe('MCP servers: add, test, tools', () => {
     sid = created.id;
     expect(created).toMatchObject({ scope: 'location', editable: true, auth: 'bearer', secret_set: true, secret_hint: '…en-1', allow_private: true, slug: 'fake_bearer' });
     expect(JSON.stringify(created)).not.toContain('secret-token-1');
-    const row = t.app.db.get('SELECT url, secret FROM mcp_servers WHERE id = ?', sid);
+    const row = (await t.app.db.get('SELECT url, secret FROM mcp_servers WHERE id = ?', sid))!;
     expect(row.url).toMatch(/^v[12]:/);
     expect(row.secret).toMatch(/^v[12]:/);
     const test = await t.api.post(`/api/mcp-servers/${sid}/test`);
@@ -348,7 +348,7 @@ describe('OAuth 2.1 client', () => {
     expect(cb.status).toBe(302);
     expect(cb.headers.get('location')).toMatch(/^\/app\/apps\/mcp\?server=.*&mcp=ok$/);
     expect(oauth.state.tokenCalls[0]).toMatchObject({ grant_type: 'authorization_code', client_id: 'client_1', resource: `${oauth.origin}/mcp` });
-    const tok = t.app.db.get('SELECT * FROM mcp_server_tokens WHERE server_id = ?', oid);
+    const tok = (await t.app.db.get('SELECT * FROM mcp_server_tokens WHERE server_id = ?', oid))!;
     expect(tok.access_token).toMatch(/^v[12]:/);
     expect(tok.refresh_token).toMatch(/^v[12]:/);
     expect(tok.location_id).toBe(locA);
@@ -362,7 +362,7 @@ describe('OAuth 2.1 client', () => {
     expect(oauth.state.tokenCalls.filter((c) => c.grant_type === 'refresh_token')).toHaveLength(1);
     await t.api.put(`/api/mcp-servers/${oid}/tools`, { enabled: ['echo'] });
     // revoked on the server side → 401 → refresh once and repeat
-    t.app.db.run(`UPDATE mcp_server_tokens SET expires_at = ? WHERE server_id = ?`, new Date(Date.now() + 3600_000).toISOString(), oid);
+    await t.app.db.run(`UPDATE mcp_server_tokens SET expires_at = ? WHERE server_id = ?`, new Date(Date.now() + 3600_000).toISOString(), oid);
     oauth.state.access.clear();
     const r = await t.api.post('/api/mcp-servers/call', { server_id: oid, tool: 'echo', arguments: { text: 'nach refresh' } });
     expect(r.data.result).toBe('nach refresh');
@@ -373,7 +373,7 @@ describe('OAuth 2.1 client', () => {
     const dead = await t.api.post('/api/mcp-servers/call', { server_id: oid, tool: 'echo', arguments: { text: 'x' } });
     expect(dead.status).toBe(409);
     expect(dead.data.error).toMatch(/neu verbinden/);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM mcp_server_tokens WHERE server_id = ?', oid).n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM mcp_server_tokens WHERE server_id = ?', oid))!.n).toBe(0);
   });
 
   it('rejects a forged or replayed callback', async () => {

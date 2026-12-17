@@ -8,14 +8,14 @@ let p: Pm;
 let t: Pm['t'];
 let admin: ReturnType<typeof client>;
 const undoId = (r: { headers: Headers }) => r.headers.get('x-undo-id')!;
-const row = (sql: string, ...a: any[]) => t.app.db.get<any>(sql, ...a);
+const row = async (sql: string, ...a: any[]) => (await t.app.db.get<any>(sql, ...a));
 
 beforeAll(async () => {
   p = await setupPm();
   t = p.t;
   admin = client(t.base, { cookie: t.api.cookie, 'x-pghl': '1', 'x-location-id': p.A });
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('own changes, admins, areas', () => {
   it('a member undoes their own change; a colleague cannot; an admin can undo anyone’s', async () => {
@@ -29,7 +29,7 @@ describe('own changes, admins, areas', () => {
     const no = await ben('POST', `/api/undo/${id}`, {});
     expect(no.status).toBe(403);
     expect(no.data.error).toContain('own changes');
-    expect(row('SELECT done FROM tasks WHERE id = ?', task.id).done).toBe(1);
+    expect((await row('SELECT done FROM tasks WHERE id = ?', task.id)).done).toBe(1);
     // Ben's own list does not show Anna's change.
     expect((await ben('GET', '/api/undo')).data.items.some((i: any) => i.id === id)).toBe(false);
     // Anna's list does; "all" for a member still means only theirs.
@@ -39,7 +39,7 @@ describe('own changes, admins, areas', () => {
     const all = (await admin('GET', '/api/undo?scope=all')).data.items;
     expect(all.find((i: any) => i.id === id)).toMatchObject({ actor: 'Anna Beispiel', mine: false, can_undo: true });
     expect((await admin('POST', `/api/undo/${id}`, {})).status).toBe(200);
-    expect(row('SELECT done FROM tasks WHERE id = ?', task.id).done).toBe(0);
+    expect((await row('SELECT done FROM tasks WHERE id = ?', task.id)).done).toBe(0);
   });
 
   it('keeps to the member’s areas: no entries and no undo for areas they lost', async () => {
@@ -50,12 +50,12 @@ describe('own changes, admins, areas', () => {
     const id = undoId(edit as any);
     expect(id).toBeTruthy();
     // Ben loses the payments area: the entry disappears from his list and cannot be undone.
-    t.app.db.run('UPDATE users SET permissions = ? WHERE id = ?', JSON.stringify(['contacts']), p.ben.id);
+    await t.app.db.run('UPDATE users SET permissions = ? WHERE id = ?', JSON.stringify(['contacts']), p.ben.id);
     const ben2 = await p.login('ben@example.com');
     expect((await ben2('GET', '/api/undo')).data.items.some((i: any) => i.id === id)).toBe(false);
     const r = await ben2('POST', `/api/undo/${id}`, {});
     expect(r.status).toBe(403);
-    expect(row('SELECT price_cents FROM products WHERE id = ?', prod.id).price_cents).toBe(7000);
+    expect((await row('SELECT price_cents FROM products WHERE id = ?', prod.id)).price_cents).toBe(7000);
     void c;
   });
 });
@@ -65,7 +65,7 @@ describe('sub-account isolation', () => {
     const task = (await admin('POST', '/api/tasks', { title: 'Nur in A' })).data;
     const id = undoId((await admin('PATCH', `/api/tasks/${task.id}`, { done: true })) as any);
     const del = undoId((await admin('DELETE', `/api/tasks/${task.id}`)) as any);
-    expect(row('SELECT location_id FROM undo_entries WHERE id = ?', id).location_id).toBe(p.A);
+    expect((await row('SELECT location_id FROM undo_entries WHERE id = ?', id)).location_id).toBe(p.A);
 
     const cleo = (await t.api.post('/api/users', { email: 'cleo@example.com', name: 'Cleo', password: 'passwort-1', role: 'member', locations: [p.B], permissions: null })).data;
     expect(cleo.id).toBeTruthy();
@@ -87,8 +87,8 @@ describe('sub-account isolation', () => {
     const kb = client(t.base, { authorization: `Bearer ${keyB}`, 'x-location-id': p.B });
     expect((await kb('POST', `/api/undo/${id}`, {})).status).toBe(404);
     // Nothing happened in A.
-    expect(row('SELECT id FROM tasks WHERE id = ?', task.id)).toBeUndefined();
-    expect(row('SELECT undone_at FROM undo_entries WHERE id = ?', del).undone_at).toBeNull();
+    expect((await row('SELECT id FROM tasks WHERE id = ?', task.id))).toBeUndefined();
+    expect((await row('SELECT undone_at FROM undo_entries WHERE id = ?', del)).undone_at).toBeNull();
   });
 });
 
@@ -102,21 +102,21 @@ describe('retention, trash and the GDPR step', () => {
     const old = await mk('Alt');
     const recent = await mk('Neuer');
     const ago = (days: number) => new Date(Date.now() - days * 864e5).toISOString();
-    t.app.db.run('UPDATE undo_entries SET at = ? WHERE id = ?', ago(31), old);
-    t.app.db.run('UPDATE undo_entries SET at = ? WHERE id = ?', ago(29), recent);
+    await t.app.db.run('UPDATE undo_entries SET at = ? WHERE id = ?', ago(31), old);
+    await t.app.db.run('UPDATE undo_entries SET at = ? WHERE id = ?', ago(29), recent);
     // Past the retention: not offered, not undoable.
     expect((await admin('GET', '/api/undo?limit=200')).data.items.some((i: any) => i.id === old)).toBe(false);
     expect((await admin('POST', `/api/undo/${old}`, {})).status).toBe(410);
-    const removed = t.app.services.undo.cleanup();
+    const removed = await t.app.services.undo.cleanup();
     expect(removed).toBeGreaterThanOrEqual(1);
-    expect(row('SELECT id FROM undo_entries WHERE id = ?', old)).toBeUndefined();
-    expect(row('SELECT id FROM undo_entries WHERE id = ?', recent)).toBeTruthy();
+    expect((await row('SELECT id FROM undo_entries WHERE id = ?', old))).toBeUndefined();
+    expect((await row('SELECT id FROM undo_entries WHERE id = ?', recent))).toBeTruthy();
     // Shorter retention applies to the sub-account.
     expect((await admin('PUT', '/api/undo/settings', { retention_days: 7 })).data.retention_days).toBe(7);
     expect((await admin('PUT', '/api/undo/settings', { retention_days: 0 })).status).toBe(400);
-    t.app.db.run('UPDATE undo_entries SET at = ? WHERE id = ?', ago(10), recent);
-    expect(t.app.services.undo.cleanup()).toBeGreaterThanOrEqual(1);
-    expect(row('SELECT id FROM undo_entries WHERE id = ?', recent)).toBeUndefined();
+    await t.app.db.run('UPDATE undo_entries SET at = ? WHERE id = ?', ago(10), recent);
+    expect(await t.app.services.undo.cleanup()).toBeGreaterThanOrEqual(1);
+    expect((await row('SELECT id FROM undo_entries WHERE id = ?', recent))).toBeUndefined();
     await admin('PUT', '/api/undo/settings', { retention_days: 30 });
     // Members cannot change it.
     const nora = await p.login('nora@example.com');
@@ -133,20 +133,20 @@ describe('retention, trash and the GDPR step', () => {
     expect((await anna('DELETE', `/api/undo/${del}`)).status).toBe(403);
     expect((await admin('DELETE', `/api/undo/${del}`)).status).toBe(200);
     expect((await admin('POST', `/api/undo/${del}`, {})).status).toBe(404);
-    expect(row('SELECT id FROM contacts WHERE id = ?', c.id)).toBeUndefined();
+    expect((await row('SELECT id FROM contacts WHERE id = ?', c.id))).toBeUndefined();
   });
 
   it('erasing a contact for GDPR empties the journal of everything about it', async () => {
     const c = (await admin('POST', '/api/contacts', { first_name: 'Vergessen', email: 'vergessen@example.com' })).data;
     await admin('PATCH', `/api/contacts/${c.id}`, { city: 'Köln' });
     await admin('POST', '/api/tasks', { title: 'Zu Vergessen', contact_id: c.id });
-    const taskId = row('SELECT id FROM tasks WHERE contact_id = ?', c.id).id;
+    const taskId = (await row('SELECT id FROM tasks WHERE contact_id = ?', c.id)).id;
     await admin('PATCH', `/api/tasks/${taskId}`, { done: true });
-    expect(t.app.db.all('SELECT id FROM undo_entries WHERE contact_id = ?', c.id).length).toBeGreaterThanOrEqual(2);
+    expect((await t.app.db.all('SELECT id FROM undo_entries WHERE contact_id = ?', c.id)).length).toBeGreaterThanOrEqual(2);
     const r = await admin('POST', `/api/contacts/${c.id}/erase`, { confirm: 'vergessen@example.com' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
-    expect(t.app.db.all('SELECT id FROM undo_entries WHERE contact_id = ?', c.id)).toHaveLength(0);
-    expect(JSON.stringify(t.app.db.all('SELECT snap_before, snap_after FROM undo_entries'))).not.toContain('vergessen@example.com');
+    expect((await t.app.db.all('SELECT id FROM undo_entries WHERE contact_id = ?', c.id))).toHaveLength(0);
+    expect(JSON.stringify((await t.app.db.all('SELECT snap_before, snap_after FROM undo_entries')))).not.toContain('vergessen@example.com');
   });
 });
 
@@ -196,10 +196,10 @@ describe('MCP tools and the phone API', () => {
     const conflict = await rpc(key, 'ghl_undo', { location_id: p.A, entry_id: entry.id });
     expect(conflict.data).toMatchObject({ restored: false, conflict: true });
     expect(conflict.data.diff[0]).toMatchObject({ label: 'Title', now: 'Manuell korrigiert' });
-    expect(row('SELECT title FROM tasks WHERE id = ?', task.id).title).toBe('Manuell korrigiert');
+    expect((await row('SELECT title FROM tasks WHERE id = ?', task.id)).title).toBe('Manuell korrigiert');
     const forced = await rpc(key, 'ghl_undo', { location_id: p.A, entry_id: entry.id, force: true });
     expect(forced.data).toMatchObject({ restored: true });
-    expect(row('SELECT title FROM tasks WHERE id = ?', task.id).title).toBe('Vom Agenten');
+    expect((await row('SELECT title FROM tasks WHERE id = ?', task.id)).title).toBe('Vom Agenten');
 
     // A key can not undo what a person did.
     const mineByAdmin = undoId((await admin('PATCH', `/api/tasks/${task.id}`, { title: 'Admin' })) as any);
@@ -238,7 +238,7 @@ describe('MCP tools and the phone API', () => {
     expect(item).toMatchObject({ label: 'Task „Vom Handy aus“ completed', location_id: p.A, can_undo: true, actor_kind: 'app' });
     const r = await call('POST', `/api/mobile/undo/${item.id}`, {});
     expect(r.status, JSON.stringify(r.data)).toBe(200);
-    expect(row('SELECT done FROM tasks WHERE id = ?', task.id).done).toBe(0);
+    expect((await row('SELECT done FROM tasks WHERE id = ?', task.id)).done).toBe(0);
     expect((await call('POST', `/api/mobile/undo/${item.id}`, {})).status).toBe(409);
     expect((await call('POST', '/api/mobile/undo/gibtsnicht', {})).status).toBe(404);
   });

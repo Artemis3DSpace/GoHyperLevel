@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Ctx, type User } from '../core/http.js';
 import { now } from '../core/util.js';
@@ -54,30 +55,30 @@ const dailyLimit = new RateLimiter(50, 24 * 3600_000);
 const commentLimit = new RateLimiter(30, 3600_000);
 const voteLimit = new RateLimiter(120, 3600_000);
 
-const filesOf = (app: App, f: FeedbackRow): { id: string; mime: string; size: number; user_id: string | null; created_at: string; url: string }[] =>
-  app.db.all('SELECT id, mime, size, user_id, created_at FROM feedback_files WHERE feedback_id = ? ORDER BY created_at', f.id).map((x) => ({ id: x.id, mime: x.mime, size: x.size, user_id: x.user_id, created_at: x.created_at, url: `/api/feedback/files/${x.id}` }));
+const filesOf = async (app: App, f: FeedbackRow): Promise<{ id: string; mime: string; size: number; user_id: string | null; created_at: string; url: string }[]> =>
+  (await app.db.all('SELECT id, mime, size, user_id, created_at FROM feedback_files WHERE feedback_id = ? ORDER BY created_at', f.id)).map((x) => ({ id: x.id, mime: x.mime, size: x.size, user_id: x.user_id, created_at: x.created_at, url: `/api/feedback/files/${x.id}` }));
 
 /** Sub-account the report was sent from – only one the user may open. */
-function originOf(app: App, user: User, v: unknown): string | null {
+async function originOf(app: App, user: User, v: unknown): Promise<string | null> {
   const loc = String(v ?? '').trim();
-  if (!loc || !app.location(loc)) return null;
+  if (!loc || !(await app.location(loc))) return null;
   return user.role === 'admin' || user.locations.includes(loc) ? loc : null;
 }
 
 const viewer = (ctx: Ctx) => ({ id: ctx.user!.id, role: ctx.user!.role });
 const isAdmin = (ctx: Ctx) => ctx.user!.role === 'admin';
 
-function unreadOf(app: App, userId: string, feedbackId: string) {
-  return !!app.db.get('SELECT 1 FROM feedback_notifications WHERE user_id = ? AND feedback_id = ? AND read_at IS NULL', userId, feedbackId);
+async function unreadOf(app: App, userId: string, feedbackId: string) {
+  return !!(await app.db.get('SELECT 1 FROM feedback_notifications WHERE user_id = ? AND feedback_id = ? AND read_at IS NULL', userId, feedbackId));
 }
 
 /** A report as its reporter sees it. */
-export function reportOut(app: App, f: FeedbackRow, ctx: Ctx) {
-  const t = ticketOf(app, f);
+export async function reportOut(app: App, f: FeedbackRow, ctx: Ctx) {
+  const t = (await ticketOf(app, f));
   const admin = isAdmin(ctx);
   const autoForMember = f.kind === 'auto' && !admin;
-  const dup = f.duplicate_of ? getItem(app, f.duplicate_of) : undefined;
-  const st = statusOf(app, f, t);
+  const dup = f.duplicate_of ? (await getItem(app, f.duplicate_of)) : undefined;
+  const st = await statusOf(app, f, t);
   return {
     id: f.id,
     kind: f.kind,
@@ -90,9 +91,9 @@ export function reportOut(app: App, f: FeedbackRow, ctx: Ctx) {
     version: f.version,
     reason: st.key === 'abgelehnt' ? f.public_note : '',
     note: (st.key === 'behoben' || st.key === 'ausgeliefert') && f.version ? f.public_note : '',
-    duplicate_of: dup ? { id: dup.id, number: numberOf(app, dup), title: dup.title, url: urlOf(dup) } : null,
+    duplicate_of: dup ? { id: dup.id, number: (await numberOf(app, dup)), title: dup.title, url: urlOf(dup) } : null,
     occurrences: f.kind === 'auto' ? f.occurrences : undefined,
-    unread: unreadOf(app, ctx.user!.id, f.id),
+    unread: await unreadOf(app, ctx.user!.id, f.id),
     created_at: f.created_at,
     updated_at: t && t.updated_at > f.updated_at ? t.updated_at : f.updated_at,
     url: urlOf(f),
@@ -135,7 +136,7 @@ const WISH_SELECT = `SELECT f.*, t.number, t.stage_id, t.status_kind, t.pipeline
 
 const BOARD_ORDER = Object.fromEntries(WISH_BOARD.map(([k], i) => [k, i]));
 
-export function listWishes(app: App, ctx: Ctx, q: URLSearchParams) {
+export async function listWishes(app: App, ctx: Ctx, q: URLSearchParams) {
   const admin = isAdmin(ctx);
   const where = [`f.kind = 'wish'`, 'f.duplicate_of IS NULL'];
   const params: any[] = [ctx.user!.id];
@@ -159,7 +160,7 @@ export function listWishes(app: App, ctx: Ctx, q: URLSearchParams) {
     where.push(`t.stage_id IN (${STAGES_OF_BOARD[board].map(() => '?').join(',')})`);
     params.push(...STAGES_OF_BOARD[board]);
   }
-  const rows = app.db.all(`${WISH_SELECT} WHERE ${where.join(' AND ')} ORDER BY f.votes DESC, f.created_at DESC LIMIT 1000`, ...params).map((r) => wishOut(app, r, ctx));
+  const rows = (await app.db.all(`${WISH_SELECT} WHERE ${where.join(' AND ')} ORDER BY f.votes DESC, f.created_at DESC LIMIT 1000`, ...params)).map((r) => wishOut(app, r, ctx));
   const sort = String(q.get('sort') ?? 'votes');
   // Declined wishes stay visible (with the reason) but go to the end.
   const declinedLast = (a: { status: { board: string } }, b: { status: { board: string } }) => Number(a.status.board === 'declined') - Number(b.status.board === 'declined');
@@ -170,21 +171,21 @@ export function listWishes(app: App, ctx: Ctx, q: URLSearchParams) {
   return rows;
 }
 
-function mustWish(app: App, ctx: Ctx, ref: string): FeedbackRow {
-  const f = getItem(app, ref);
+async function mustWish(app: App, ctx: Ctx, ref: string): Promise<FeedbackRow> {
+  const f = (await getItem(app, ref));
   if (!f || f.kind !== 'wish' || (f.hidden && !isAdmin(ctx))) throw notFound('Wunsch nicht gefunden');
   return f;
 }
 
 /** Own report (or any for the agency). */
-function mustReport(app: App, ctx: Ctx, ref: string): FeedbackRow {
-  const f = getItem(app, ref);
-  if (!f || (!isAdmin(ctx) && !isLinked(app, f.id, ctx.user!.id))) throw notFound('Meldung nicht gefunden');
+async function mustReport(app: App, ctx: Ctx, ref: string): Promise<FeedbackRow> {
+  const f = (await getItem(app, ref));
+  if (!f || (!isAdmin(ctx) && !(await isLinked(app, f.id, ctx.user!.id)))) throw notFound('Meldung nicht gefunden');
   return f;
 }
 
-function markRead(app: App, userId: string, feedbackId: string) {
-  app.db.run('UPDATE feedback_notifications SET read_at = ? WHERE user_id = ? AND feedback_id = ? AND read_at IS NULL', now(), userId, feedbackId);
+async function markRead(app: App, userId: string, feedbackId: string) {
+  await app.db.run('UPDATE feedback_notifications SET read_at = ? WHERE user_id = ? AND feedback_id = ? AND read_at IS NULL', now(), userId, feedbackId);
 }
 
 /** Requests per user: 15 reports in 10 minutes, 50 a day. */
@@ -193,26 +194,26 @@ function limitReports(ctx: Ctx) {
 }
 
 /** New report or wish from the web app or the Android app. */
-export function createReport(app: App, ctx: Ctx, kindIn?: FeedbackKind) {
+export async function createReport(app: App, ctx: Ctx, kindIn?: FeedbackKind) {
   const b = ctx.body ?? {};
   const user = ctx.user!;
   const kind: FeedbackKind = kindIn ?? kindOfCategory(b.category);
   limitReports(ctx);
-  const origin = originOf(app, user, b.location_id ?? ctx.req.headers['x-location-id']);
+  const origin = (await originOf(app, user, b.location_id ?? ctx.req.headers['x-location-id']));
   const platform = ctx.via === 'app' || b.platform === 'android' ? 'android' : 'web';
   const diag = b.diagnostics === false || b.diagnostics === null ? {} : cleanDiagnostics(b.diagnostics ?? {});
   const v = serverVersion(app);
   const diagnostics = {
     ...diag,
     role: roleLabel(user),
-    location_name: origin ? app.location(origin)?.name : undefined,
+    location_name: origin ? (await app.location(origin))?.name : undefined,
     location_id: origin ?? undefined,
     server_version: v.version,
     server_web_build: v.web_build || undefined,
     platform,
   };
   if (b.diagnostics === false || b.diagnostics === null) Object.assign(diagnostics, { removed: true });
-  const f = createItem(app, {
+  const f = (await createItem(app, {
     kind,
     user,
     originLocationId: origin,
@@ -225,13 +226,13 @@ export function createReport(app: App, ctx: Ctx, kindIn?: FeedbackKind) {
     platform,
     diagnostics,
     screenshot: b.screenshot || undefined,
-  });
+  }));
   // The agency hears about new bug reports right away (wishes are collected in the list).
   if (kind !== 'wish') {
-    const admins = app.db.all(`SELECT id FROM users WHERE role = 'admin'`).map((r) => r.id as string).filter((u) => u !== user.id);
-    const t = ticketOf(app, f);
+    const admins = (await app.db.all(`SELECT id FROM users WHERE role = 'admin'`)).map((r) => r.id as string).filter((u) => u !== user.id);
+    const t = (await ticketOf(app, f));
     if (admins.length && t)
-      void Promise.resolve(app.services.pushNotify?.({ userIds: admins, kind: 'feedback', title: `${kind === 'question' ? 'Neue Frage' : 'Neue Fehlermeldung'} #${t.number} von ${user.name || user.email}`, body: f.title, url: `/app/tickets/${t.id}`, tag: `ticket-${t.id}` })).catch(() => {});
+      void Promise.resolve((await app.services.pushNotify?.({ userIds: admins, kind: 'feedback', title: `${kind === 'question' ? 'Neue Frage' : 'Neue Fehlermeldung'} #${t.number} von ${user.name || user.email}`, body: f.title, url: `/app/tickets/${t.id}`, tag: `ticket-${t.id}` }))).catch(() => {});
   }
   return f;
 }
@@ -286,19 +287,19 @@ export const feedbackModule: Module = {
   register(app) {
     const { db, router } = app;
 
-    const ensurePrefs = (userId: string) => {
-      if (!prefsOf(app, userId)) db.run('INSERT OR IGNORE INTO feedback_prefs (user_id, auto_capture, email, changelog_seen_at, updated_at) VALUES (?, NULL, 1, ?, ?)', userId, now(), now());
-      return prefsOf(app, userId)!;
+    const ensurePrefs = async (userId: string) => {
+      if (!(await prefsOf(app, userId))) await db.run('INSERT OR IGNORE INTO feedback_prefs (user_id, auto_capture, email, changelog_seen_at, updated_at) VALUES (?, NULL, 1, ?, ?)', userId, now(), now());
+      return (await prefsOf(app, userId))!;
     };
 
     // --- changelog („Was ist neu“) -----------------------------------------------------------------
-    const changelog = () =>
-      db
+    const changelog = async () =>
+      (await db
         .all(
           `SELECT f.id, f.kind, f.title, f.version, f.public_note, f.fixed_at FROM feedback_items f JOIN tickets t ON t.id = f.ticket_id
            WHERE f.version != '' AND f.fixed_at IS NOT NULL AND f.duplicate_of IS NULL AND f.hidden = 0 AND t.stage_id IN ('behoben', 'ausgeliefert')
            ORDER BY f.fixed_at DESC LIMIT 300`,
-        )
+        ))
         .map((r) => ({
           id: r.id,
           kind: r.kind,
@@ -309,26 +310,26 @@ export const feedbackModule: Module = {
           at: r.fixed_at,
           url: r.kind === 'wish' ? `/app/wishes/${r.id}` : null,
         }));
-    const newSince = (userId: string) => {
-      const seen = ensurePrefs(userId).changelog_seen_at ?? now();
-      return db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feedback_items f JOIN tickets t ON t.id = f.ticket_id WHERE f.version != '' AND f.fixed_at > ? AND f.duplicate_of IS NULL AND f.hidden = 0 AND t.stage_id IN ('behoben', 'ausgeliefert')`, seen)!.n;
+    const newSince = async (userId: string) => {
+      const seen = (await ensurePrefs(userId)).changelog_seen_at ?? now();
+      return (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feedback_items f JOIN tickets t ON t.id = f.ticket_id WHERE f.version != '' AND f.fixed_at > ? AND f.duplicate_of IS NULL AND f.hidden = 0 AND t.stage_id IN ('behoben', 'ausgeliefert')`, seen))!.n;
     };
 
     // --- me, prefs, notifications ------------------------------------------------------------------
-    const meOut = (ctx: Ctx) => {
+    const meOut = async (ctx: Ctx) => {
       const u = ctx.user!;
-      const p = ensurePrefs(u.id);
-      const s = loadFeedbackSettings(app);
+      const p = (await ensurePrefs(u.id));
+      const s = (await loadFeedbackSettings(app));
       return {
-        prefs: { auto_capture: autoCaptureOn(app, u.id), email: p.email !== 0 },
+        prefs: { auto_capture: await autoCaptureOn(app, u.id), email: p.email !== 0 },
         auto_capture_default: u.role === 'admin',
         capture_client: s.capture_client,
-        unread: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feedback_notifications WHERE user_id = ? AND read_at IS NULL', u.id)!.n,
-        changelog_new: newSince(u.id),
-        reports_open: db.get<{ n: number }>(
+        unread: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feedback_notifications WHERE user_id = ? AND read_at IS NULL', u.id))!.n,
+        changelog_new: await newSince(u.id),
+        reports_open: (await db.get<{ n: number }>(
           `SELECT COUNT(*) AS n FROM feedback_links l JOIN feedback_items f ON f.id = l.feedback_id JOIN tickets t ON t.id = f.ticket_id WHERE l.user_id = ? AND l.role = 'reporter' AND f.kind != 'wish' AND t.status_kind IN ('new','open','waiting')`,
           u.id,
-        )!.n,
+        ))!.n,
         severities: SEVERITIES.map(([k, l]) => [k, l]),
         categories: [['bug', 'Fehler'], ['wish', 'Verbesserungswunsch'], ['question', 'Frage']],
         areas: AREAS,
@@ -338,150 +339,147 @@ export const feedbackModule: Module = {
       };
     };
     router.get('/api/feedback/me', 'user', meOut);
-    router.put('/api/feedback/prefs', 'user', (ctx) => {
-      ensurePrefs(ctx.user!.id);
+    router.put('/api/feedback/prefs', 'user', async (ctx) => {
+      await ensurePrefs(ctx.user!.id);
       const b = ctx.body ?? {};
-      if (b.auto_capture !== undefined) db.run('UPDATE feedback_prefs SET auto_capture = ?, updated_at = ? WHERE user_id = ?', b.auto_capture === null ? null : b.auto_capture ? 1 : 0, now(), ctx.user!.id);
-      if (b.email !== undefined) db.run('UPDATE feedback_prefs SET email = ?, updated_at = ? WHERE user_id = ?', b.email ? 1 : 0, now(), ctx.user!.id);
-      return meOut(ctx);
+      if (b.auto_capture !== undefined) await db.run('UPDATE feedback_prefs SET auto_capture = ?, updated_at = ? WHERE user_id = ?', b.auto_capture === null ? null : b.auto_capture ? 1 : 0, now(), ctx.user!.id);
+      if (b.email !== undefined) await db.run('UPDATE feedback_prefs SET email = ?, updated_at = ? WHERE user_id = ?', b.email ? 1 : 0, now(), ctx.user!.id);
+      return (await meOut(ctx));
     });
-    router.get('/api/feedback/notifications', 'user', (ctx) => ({
-      unread: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feedback_notifications WHERE user_id = ? AND read_at IS NULL', ctx.user!.id)!.n,
-      notifications: db.all('SELECT id, feedback_id, kind, title, body, url, read_at, created_at FROM feedback_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50', ctx.user!.id),
+    router.get('/api/feedback/notifications', 'user', async (ctx) => ({
+      unread: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feedback_notifications WHERE user_id = ? AND read_at IS NULL', ctx.user!.id))!.n,
+      notifications: (await db.all('SELECT id, feedback_id, kind, title, body, url, read_at, created_at FROM feedback_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50', ctx.user!.id)),
     }));
-    router.post('/api/feedback/notifications/read', 'user', (ctx) => {
+    router.post('/api/feedback/notifications/read', 'user', async (ctx) => {
       const b = ctx.body ?? {};
       if (Array.isArray(b.ids) && b.ids.length) {
-        for (const nid of b.ids.slice(0, 200)) db.run('UPDATE feedback_notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL', now(), String(nid), ctx.user!.id);
-      } else db.run('UPDATE feedback_notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL', now(), ctx.user!.id);
+        for (const nid of b.ids.slice(0, 200)) await db.run('UPDATE feedback_notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL', now(), String(nid), ctx.user!.id);
+      } else await db.run('UPDATE feedback_notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL', now(), ctx.user!.id);
       return { ok: true };
     });
 
     // --- reports („Fehler melden“, „Meine Meldungen“) --------------------------------------------------
-    const myReports = (ctx: Ctx) =>
-      db
-        .all(`SELECT f.id FROM feedback_links l JOIN feedback_items f ON f.id = l.feedback_id WHERE l.user_id = ? ORDER BY f.updated_at DESC LIMIT 300`, ctx.user!.id)
-        .map((r) => getItem(app, r.id)!)
-        .filter((f) => f && (f.kind !== 'auto' || autoCaptureOn(app, ctx.user!.id)))
-        .map((f) => reportOut(app, f, ctx))
+    const myReports = async (ctx: Ctx) =>
+      (await asyncMap((await asyncFilter((await asyncMap((await db
+        .all(`SELECT f.id FROM feedback_links l JOIN feedback_items f ON f.id = l.feedback_id WHERE l.user_id = ? ORDER BY f.updated_at DESC LIMIT 300`, ctx.user!.id)), async (r) => (await getItem(app, r.id))!)), async (f) => f && (f.kind !== 'auto' || (await autoCaptureOn(app, ctx.user!.id))))), async (f) => (await reportOut(app, f, ctx))))
         .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-    const reportDetail = (ctx: Ctx, f: FeedbackRow) => {
-      markRead(app, ctx.user!.id, f.id);
+    const reportDetail = async (ctx: Ctx, f: FeedbackRow) => {
+      await markRead(app, ctx.user!.id, f.id);
       const own = f.user_id === ctx.user!.id || isAdmin(ctx);
       return {
-        report: reportOut(app, f, ctx),
+        report: await reportOut(app, f, ctx),
         body: f.kind === 'auto' && !isAdmin(ctx) ? '' : f.body,
         expected: f.expected,
         steps: f.steps,
         // Only the reporter sees what was sent along (and the agency); automatic errors stay with the agency.
         diagnostics: own && f.kind !== 'auto' ? f.diagnostics : null,
-        files: own || f.kind === 'wish' ? filesOf(app, f) : [],
-        thread: publicThread(app, f, viewer(ctx)),
+        files: own || f.kind === 'wish' ? (await filesOf(app, f)) : [],
+        thread: await publicThread(app, f, viewer(ctx)),
         can_reply: f.kind !== 'auto' && !f.duplicate_of,
-        can_reopen: f.kind !== 'auto' && f.kind !== 'wish' && !f.duplicate_of && ['behoben', 'ausgeliefert', 'abgelehnt'].includes(statusOf(app, f).key) && isLinked(app, f.id, ctx.user!.id),
+        can_reopen: f.kind !== 'auto' && f.kind !== 'wish' && !f.duplicate_of && ['behoben', 'ausgeliefert', 'abgelehnt'].includes((await statusOf(app, f)).key) && (await isLinked(app, f.id, ctx.user!.id)),
       };
     };
     router.get('/api/feedback/reports', 'user', myReports);
-    router.post('/api/feedback/reports', 'user', (ctx) => {
-      const f = createReport(app, ctx);
-      return { ...reportOut(app, f, ctx), number: numberOf(app, f) };
+    router.post('/api/feedback/reports', 'user', async (ctx) => {
+      const f = (await createReport(app, ctx));
+      return { ...(await reportOut(app, f, ctx)), number: await numberOf(app, f) };
     });
-    router.get('/api/feedback/reports/:id', 'user', (ctx) => reportDetail(ctx, mustReport(app, ctx, ctx.params.id)));
-    router.post('/api/feedback/reports/:id/messages', 'user', (ctx) => {
-      const f = mustReport(app, ctx, ctx.params.id);
+    router.get('/api/feedback/reports/:id', 'user', async (ctx) => reportDetail(ctx, (await mustReport(app, ctx, ctx.params.id))));
+    router.post('/api/feedback/reports/:id/messages', 'user', async (ctx) => {
+      const f = (await mustReport(app, ctx, ctx.params.id));
       if (f.kind === 'auto' || f.duplicate_of) throw bad('Hier kannst du nicht antworten');
       if (!commentLimit.take(ctx.user!.id)) throw new HttpError(429, 'Bitte kurz warten');
-      addUserMessage(app, f, ctx.user!, ctx.body?.body, ctx.body?.screenshot || undefined);
+      await addUserMessage(app, f, ctx.user!, ctx.body?.body, ctx.body?.screenshot || undefined);
       return reportDetail(ctx, f);
     });
-    router.post('/api/feedback/reports/:id/reopen', 'user', (ctx) => {
-      const f = mustReport(app, ctx, ctx.params.id);
-      const d = reportDetail(ctx, f);
+    router.post('/api/feedback/reports/:id/reopen', 'user', async (ctx) => {
+      const f = (await mustReport(app, ctx, ctx.params.id));
+      const d = (await reportDetail(ctx, f));
       if (!d.can_reopen) throw bad('Diese Meldung kann nicht wieder geöffnet werden');
       const reason = str(ctx.body?.reason, 'Grund', { max: 5000 });
-      addUserMessage(app, f, ctx.user!, reason ? `Wieder geöffnet: ${reason}` : 'Wieder geöffnet – das Problem besteht noch.');
+      await addUserMessage(app, f, ctx.user!, reason ? `Wieder geöffnet: ${reason}` : 'Wieder geöffnet – das Problem besteht noch.');
       excludeOnce(f.ticket_id, ctx.user!.id);
-      setStatus(app, f, 'neu', { userId: ctx.user!.id, via: 'feedback' });
-      return reportDetail(ctx, getItem(app, f.id)!);
+      await setStatus(app, f, 'neu', { userId: ctx.user!.id, via: 'feedback' });
+      return (await reportDetail(ctx, (await getItem(app, f.id))!));
     });
 
     // --- files (screenshots) -------------------------------------------------------------------------
-    router.get('/api/feedback/files/:id', 'user', (ctx) => {
-      const file = db.get('SELECT * FROM feedback_files WHERE id = ?', ctx.params.id);
-      const f = file && getItem(app, file.feedback_id);
-      const allowed = f && (isAdmin(ctx) || isLinked(app, f.id, ctx.user!.id) || (f.kind === 'wish' && !f.hidden));
+    router.get('/api/feedback/files/:id', 'user', async (ctx) => {
+      const file = (await db.get('SELECT * FROM feedback_files WHERE id = ?', ctx.params.id));
+      const f = file && (await getItem(app, file.feedback_id));
+      const allowed = f && (isAdmin(ctx) || (await isLinked(app, f.id, ctx.user!.id)) || (f.kind === 'wish' && !f.hidden));
       const buf = allowed ? readFile(app, file) : null;
       if (!buf || !file) throw notFound('Datei nicht gefunden');
       return { __raw: true, status: 200, headers: { 'content-type': file.mime, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" }, body: buf };
     });
 
     // --- wish list ---------------------------------------------------------------------------------------
-    const wishDetail = (ctx: Ctx, f: FeedbackRow) => {
-      markRead(app, ctx.user!.id, f.id);
-      const row = db.get(`${WISH_SELECT} WHERE f.id = ?`, ctx.user!.id, f.id);
-      const dup = f.duplicate_of ? getItem(app, f.duplicate_of) : undefined;
+    const wishDetail = async (ctx: Ctx, f: FeedbackRow) => {
+      await markRead(app, ctx.user!.id, f.id);
+      const row = (await db.get(`${WISH_SELECT} WHERE f.id = ?`, ctx.user!.id, f.id));
+      const dup = f.duplicate_of ? (await getItem(app, f.duplicate_of)) : undefined;
       return {
         wish: wishOut(app, row, ctx),
         duplicate_of: dup ? { id: dup.id, title: dup.title, url: urlOf(dup) } : null,
-        files: filesOf(app, f).map(({ user_id: _u, ...x }) => x),
-        thread: publicThread(app, f, viewer(ctx)),
+        files: (await filesOf(app, f)).map(({ user_id: _u, ...x }) => x),
+        thread: await publicThread(app, f, viewer(ctx)),
       };
     };
     router.get('/api/feedback/wishes', 'user', (ctx) => listWishes(app, ctx, ctx.query));
-    router.post('/api/feedback/wishes', 'user', (ctx) => {
-      const f = createReport(app, ctx, 'wish');
+    router.post('/api/feedback/wishes', 'user', async (ctx) => {
+      const f = (await createReport(app, ctx, 'wish'));
       return wishDetail(ctx, f);
     });
-    router.get('/api/feedback/wishes/:id', 'user', (ctx) => wishDetail(ctx, mustWish(app, ctx, ctx.params.id)));
-    const setVote = (ctx: Ctx, on: boolean) => {
-      const f = mustWish(app, ctx, ctx.params.id);
+    router.get('/api/feedback/wishes/:id', 'user', async (ctx) => wishDetail(ctx, (await mustWish(app, ctx, ctx.params.id))));
+    const setVote = async (ctx: Ctx, on: boolean) => {
+      const f = (await mustWish(app, ctx, ctx.params.id));
       if (f.duplicate_of) throw bad('Dieser Wunsch wurde zusammengeführt – bitte beim Ziel abstimmen');
       if (!voteLimit.take(ctx.user!.id)) throw new HttpError(429, 'Bitte kurz warten');
-      vote(app, f.id, ctx.user!.id, on);
-      const fresh = getItem(app, f.id)!;
+      await vote(app, f.id, ctx.user!.id, on);
+      const fresh = (await getItem(app, f.id))!;
       return { id: f.id, votes: fresh.votes, my_vote: on };
     };
     router.post('/api/feedback/wishes/:id/vote', 'user', (ctx) => setVote(ctx, true));
     router.delete('/api/feedback/wishes/:id/vote', 'user', (ctx) => setVote(ctx, false));
     router.post('/api/feedback/wishes/:id/comments', 'user', async (ctx) => {
-      const f = mustWish(app, ctx, ctx.params.id);
+      const f = (await mustWish(app, ctx, ctx.params.id));
       if (f.duplicate_of) throw bad('Dieser Wunsch wurde zusammengeführt');
       if (!commentLimit.take(ctx.user!.id)) throw new HttpError(429, 'Bitte kurz warten');
-      addUserMessage(app, f, ctx.user!, ctx.body?.body);
+      await addUserMessage(app, f, ctx.user!, ctx.body?.body);
       // The author hears about comments from others (in the app and by push, no email).
       if (f.user_id && f.user_id !== ctx.user!.id) await notifyUsers(app, f, [f.user_id], { kind: 'comment', title: `Neuer Kommentar zu deinem Wunsch „${f.title}“`, body: str(ctx.body?.body, 'Kommentar', { max: 300 }), url: urlOf(f) });
       return wishDetail(ctx, f);
     });
-    router.get('/api/feedback/changelog', 'user', (ctx) => ({ entries: changelog(), new_count: newSince(ctx.user!.id) }));
-    router.post('/api/feedback/changelog/seen', 'user', (ctx) => {
-      ensurePrefs(ctx.user!.id);
-      db.run('UPDATE feedback_prefs SET changelog_seen_at = ?, updated_at = ? WHERE user_id = ?', now(), now(), ctx.user!.id);
+    router.get('/api/feedback/changelog', 'user', async (ctx) => ({ entries: await changelog(), new_count: await newSince(ctx.user!.id) }));
+    router.post('/api/feedback/changelog/seen', 'user', async (ctx) => {
+      await ensurePrefs(ctx.user!.id);
+      await db.run('UPDATE feedback_prefs SET changelog_seen_at = ?, updated_at = ? WHERE user_id = ?', now(), now(), ctx.user!.id);
       return { ok: true };
     });
 
     // --- Android app (bearer device token; same data, flat shapes – docs/api.md → Mobile-App) -----------
-    router.get('/api/mobile/bug-reports', 'user', (ctx) => myReports(ctx).filter((r) => r.kind !== 'wish'));
-    router.post('/api/mobile/bug-reports', 'user', (ctx) => {
+    router.get('/api/mobile/bug-reports', 'user', async (ctx) => (await myReports(ctx)).filter((r) => r.kind !== 'wish'));
+    router.post('/api/mobile/bug-reports', 'user', async (ctx) => {
       const b = ctx.body ?? {};
       // The app sends device info and its last failed API calls separately; they become the diagnostics.
       ctx.body = { ...b, platform: 'android', diagnostics: b.diagnostics === false ? false : { ...(b.diagnostics ?? {}), device: b.device ?? b.diagnostics?.device, api_errors: b.api_errors ?? b.diagnostics?.api_errors, app_version: b.app_version ?? b.device?.app_version ?? b.diagnostics?.app_version, route: b.screen ?? b.diagnostics?.route } };
-      const f = createReport(app, ctx);
-      return { ...reportOut(app, f, ctx), number: numberOf(app, f) };
+      const f = (await createReport(app, ctx));
+      return { ...(await reportOut(app, f, ctx)), number: await numberOf(app, f) };
     });
-    router.get('/api/mobile/bug-reports/:id', 'user', (ctx) => reportDetail(ctx, mustReport(app, ctx, ctx.params.id)));
-    router.post('/api/mobile/bug-reports/:id/messages', 'user', (ctx) => {
-      const f = mustReport(app, ctx, ctx.params.id);
+    router.get('/api/mobile/bug-reports/:id', 'user', async (ctx) => reportDetail(ctx, (await mustReport(app, ctx, ctx.params.id))));
+    router.post('/api/mobile/bug-reports/:id/messages', 'user', async (ctx) => {
+      const f = (await mustReport(app, ctx, ctx.params.id));
       if (f.kind === 'auto' || f.duplicate_of) throw bad('Hier kannst du nicht antworten');
       if (!commentLimit.take(ctx.user!.id)) throw new HttpError(429, 'Bitte kurz warten');
-      addUserMessage(app, f, ctx.user!, ctx.body?.body, ctx.body?.screenshot || undefined);
+      await addUserMessage(app, f, ctx.user!, ctx.body?.body, ctx.body?.screenshot || undefined);
       return reportDetail(ctx, f);
     });
     router.get('/api/mobile/wishes', 'user', (ctx) => listWishes(app, ctx, ctx.query));
-    router.post('/api/mobile/wishes', 'user', (ctx) => {
+    router.post('/api/mobile/wishes', 'user', async (ctx) => {
       ctx.body = { ...(ctx.body ?? {}), platform: 'android' };
-      return wishDetail(ctx, createReport(app, ctx, 'wish'));
+      return wishDetail(ctx, (await createReport(app, ctx, 'wish')));
     });
-    router.get('/api/mobile/wishes/:id', 'user', (ctx) => wishDetail(ctx, mustWish(app, ctx, ctx.params.id)));
+    router.get('/api/mobile/wishes/:id', 'user', async (ctx) => wishDetail(ctx, (await mustWish(app, ctx, ctx.params.id))));
     router.post('/api/mobile/wishes/:id/vote', 'user', (ctx) => setVote(ctx, true));
     router.delete('/api/mobile/wishes/:id/vote', 'user', (ctx) => setVote(ctx, false));
 
@@ -492,17 +490,17 @@ export const feedbackModule: Module = {
     });
     // Replies written in the normal ticket view (or via ghl_reply_ticket): the reporter sees them under
     // „Meine Meldungen“. The ticket's contact already got the email, everyone else is mailed here.
-    app.afterWrite.push((ctx, route, result: any) => {
+    app.afterWrite.push(async (ctx, route, result: any) => {
       if (route.method !== 'POST' || route.pattern !== '/api/tickets/:id/reply' || !result?.ticket?.id) return;
-      const f = itemByTicket(app, result.ticket.id);
+      const f = (await itemByTicket(app, result.ticket.id));
       if (!f) return;
       app.events.emit(f.support_location_id, 'feedback.replied', { feedbackId: f.id, body: String(ctx.body?.body ?? ''), mailed: result.message?.status === 'failed' ? null : result.ticket.contact_id });
     });
     app.events.on('feedback.replied', async (e) => {
-      const f = getItem(app, e.data.feedbackId);
+      const f = (await getItem(app, e.data.feedbackId));
       if (!f) return;
-      const contactEmail = e.data.mailed ? db.get('SELECT email FROM contacts WHERE id = ?', e.data.mailed)?.email : null;
-      const already = contactEmail ? db.all('SELECT id FROM users WHERE email = ?', String(contactEmail).toLowerCase()).map((r) => r.id as string) : [];
+      const contactEmail = e.data.mailed ? (await db.get('SELECT email FROM contacts WHERE id = ?', e.data.mailed))?.email : null;
+      const already = contactEmail ? (await db.all('SELECT id FROM users WHERE email = ?', String(contactEmail).toLowerCase())).map((r) => r.id as string) : [];
       await notifyReply(app, f, e.data.body, already);
     });
   },

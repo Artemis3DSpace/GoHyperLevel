@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad, notFound, str } from '../core/http.js';
 import { id as newId, now, sha256 } from '../core/util.js';
@@ -87,8 +88,8 @@ export const fingerprint = (q: Pick<QuoteRow, 'title' | 'intro' | 'terms' | 'doc
 
 // --- the rule ------------------------------------------------------------------------------------------------------------------------
 
-export function ruleOf(app: App, loc: string): ApprovalRule {
-  const r = app.db.get<{ data: string }>('SELECT data FROM quote_approval_rules WHERE location_id = ?', loc);
+export async function ruleOf(app: App, loc: string): Promise<ApprovalRule> {
+  const r = (await app.db.get<{ data: string }>('SELECT data FROM quote_approval_rules WHERE location_id = ?', loc));
   if (!r) return { ...DEFAULT_RULE };
   try {
     return { ...DEFAULT_RULE, ...JSON.parse(r.data) };
@@ -97,8 +98,8 @@ export function ruleOf(app: App, loc: string): ApprovalRule {
   }
 }
 
-export function saveRule(app: App, loc: string, b: any): ApprovalRule {
-  const cur = ruleOf(app, loc);
+export async function saveRule(app: App, loc: string, b: any): Promise<ApprovalRule> {
+  const cur = (await ruleOf(app, loc));
   const next: ApprovalRule = { ...cur };
   if (b.enabled !== undefined) next.enabled = !!b.enabled;
   if (b.min_net_cents !== undefined) {
@@ -118,10 +119,10 @@ export function saveRule(app: App, loc: string, b: any): ApprovalRule {
   if (b.team_id !== undefined) next.team_id = b.team_id ? String(b.team_id) : null;
   if (b.self_approve !== undefined) next.self_approve = !!b.self_approve;
   if (next.approver_role === 'team_lead') {
-    if (!next.team_id || !app.db.get('SELECT 1 AS x FROM sales_teams WHERE id = ? AND location_id = ?', next.team_id, loc)) throw bad('Vertriebsteam für die Teamleitung wählen');
+    if (!next.team_id || !(await app.db.get('SELECT 1 AS x FROM sales_teams WHERE id = ? AND location_id = ?', next.team_id, loc))) throw bad('Vertriebsteam für die Teamleitung wählen');
   } else next.team_id = null;
   if (next.enabled && next.min_net_cents === null && next.max_discount_percent === null) throw bad('Betrags- oder Rabattgrenze angeben');
-  app.db.run('INSERT INTO quote_approval_rules (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', loc, JSON.stringify(next), now());
+  await app.db.run('INSERT INTO quote_approval_rules (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', loc, JSON.stringify(next), now());
   return next;
 }
 
@@ -136,7 +137,7 @@ interface Person {
 const hasArea = (u: Person, area: string) => u.role === 'admin' || !u.permissions || grants(u.permissions, area);
 
 /** Does this person hold the approving role (and may work on quotes at all)? */
-export function holdsRole(app: App, loc: string, rule: ApprovalRule, u: Person): boolean {
+export async function holdsRole(app: App, loc: string, rule: ApprovalRule, u: Person): Promise<boolean> {
   if (!hasArea(u, 'opportunities')) return false;
   switch (rule.approver_role) {
     case 'admin':
@@ -144,13 +145,13 @@ export function holdsRole(app: App, loc: string, rule: ApprovalRule, u: Person):
     case 'finance':
       return hasArea(u, 'payments');
     case 'team_lead':
-      return !!rule.team_id && !!app.db.get(`SELECT 1 AS x FROM sales_team_members WHERE team_id = ? AND location_id = ? AND user_id = ? AND role = 'lead'`, rule.team_id, loc, u.id);
+      return !!rule.team_id && !!(await app.db.get(`SELECT 1 AS x FROM sales_team_members WHERE team_id = ? AND location_id = ? AND user_id = ? AND role = 'lead'`, rule.team_id, loc, u.id));
     default:
       return hasArea(u, 'settings');
   }
 }
 
-export const approversOf = (app: App, loc: string, rule: ApprovalRule): string[] => membersWhere(app, loc, (u) => holdsRole(app, loc, rule, u));
+export const approversOf = async (app: App, loc: string, rule: ApprovalRule): Promise<string[]> => (await membersWhere(app, loc, async (u) => (await holdsRole(app, loc, rule, u))));
 
 // --- approvals -------------------------------------------------------------------------------------------------------------------------
 
@@ -171,32 +172,32 @@ export interface ApprovalRow {
   decided_at: string | null;
 }
 
-const latest = (app: App, loc: string, quoteId: string) => app.db.get<ApprovalRow>('SELECT * FROM quote_approvals WHERE quote_id = ? AND location_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1', quoteId, loc);
+const latest = async (app: App, loc: string, quoteId: string) => (await app.db.get<ApprovalRow>('SELECT * FROM quote_approvals WHERE quote_id = ? AND location_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1', quoteId, loc));
 
-const nameOf = (app: App, uid: string | null) => (uid ? (app.db.get<{ name: string; email: string }>('SELECT name, email FROM users WHERE id = ?', uid) ?? null) : null);
+const nameOf = async (app: App, uid: string | null) => (uid ? ((await app.db.get<{ name: string; email: string }>('SELECT name, email FROM users WHERE id = ?', uid)) ?? null) : null);
 
-export function approvalOut(app: App, a: ApprovalRow, q?: QuoteRow) {
+export async function approvalOut(app: App, a: ApprovalRow, q?: QuoteRow) {
   const fp = q ? fingerprint(q) : null;
   return {
     ...a,
     reasons: JSON.parse(a.reasons || '[]') as string[],
-    requested_by_name: nameOf(app, a.requested_by)?.name ?? '',
-    decided_by_name: nameOf(app, a.decided_by)?.name ?? '',
+    requested_by_name: (await nameOf(app, a.requested_by))?.name ?? '',
+    decided_by_name: (await nameOf(app, a.decided_by))?.name ?? '',
     /** The quote was changed after the request or approval: it no longer covers the current content. */
     stale: fp !== null && fp !== a.fingerprint,
   };
 }
 
 /** Where a quote stands: needs approval?, why, the current request/approval and whether the viewer may decide. */
-export function approvalState(app: App, loc: string, q: QuoteRow, viewer?: Person | null) {
-  const rule = ruleOf(app, loc);
+export async function approvalState(app: App, loc: string, q: QuoteRow, viewer?: Person | null) {
+  const rule = (await ruleOf(app, loc));
   const figures = quoteFigures(q.doc, q.tax_mode);
   const reasons = approvalReasons(rule, figures);
-  const cur = latest(app, loc, q.id);
-  const out = cur ? approvalOut(app, cur, q) : null;
+  const cur = (await latest(app, loc, q.id));
+  const out = cur ? (await approvalOut(app, cur, q)) : null;
   const approved = !!out && out.status === 'approved' && !out.stale;
-  const history = app.db.all<ApprovalRow>('SELECT * FROM quote_approvals WHERE quote_id = ? AND location_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 20', q.id, loc).map((a) => approvalOut(app, a, q));
-  const mayDecide = !!viewer && !!out && out.status === 'pending' && !out.stale && holdsRole(app, loc, rule, viewer) && (rule.self_approve || viewer.id !== out.requested_by);
+  const history = (await asyncMap((await app.db.all<ApprovalRow>('SELECT * FROM quote_approvals WHERE quote_id = ? AND location_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 20', q.id, loc)), (a) => approvalOut(app, a, q)));
+  const mayDecide = !!viewer && !!out && out.status === 'pending' && !out.stale && (await holdsRole(app, loc, rule, viewer)) && (rule.self_approve || viewer.id !== out.requested_by);
   return {
     rule: { enabled: rule.enabled, min_net_cents: rule.min_net_cents, max_discount_percent: rule.max_discount_percent, approver_role: rule.approver_role, approver_label: APPROVER_LABEL[rule.approver_role] },
     figures,
@@ -214,15 +215,15 @@ export function approvalState(app: App, loc: string, q: QuoteRow, viewer?: Perso
  * The gate in the send path: a draft that needs approval under the rule goes out only with an approval for exactly its content.
  * Throws 409 with `approval_required` so screens and API clients can tell it apart.
  */
-export function assertSendable(app: App, loc: string, q: QuoteRow): void {
+export async function assertSendable(app: App, loc: string, q: QuoteRow): Promise<void> {
   if (q.status !== 'draft') return;
-  const rule = ruleOf(app, loc);
+  const rule = (await ruleOf(app, loc));
   const reasons = approvalReasons(rule, quoteFigures(q.doc, q.tax_mode));
   if (!reasons.length) return;
-  const cur = latest(app, loc, q.id);
+  const cur = (await latest(app, loc, q.id));
   if (cur && cur.status === 'approved' && cur.fingerprint === fingerprint(q)) return;
   const why = cur?.status === 'approved' ? 'The quote was changed after approval – please request approval again' : cur?.status === 'pending' ? 'Internal approval is still pending' : 'This quote requires internal approval before sending';
-  app.services.audit?.({ action: 'quote.approval.blocked', actor: 'System', locationId: loc, entityId: q.id, summary: `Sending blocked without approval: ${reasons.join(', ')}` });
+  await app.services.audit?.({ action: 'quote.approval.blocked', actor: 'System', locationId: loc, entityId: q.id, summary: `Sending blocked without approval: ${reasons.join(', ')}` });
   throw new HttpError(409, `${why} (${reasons.join(', ')})`, { approval_required: true, reasons });
 }
 
@@ -236,17 +237,17 @@ export interface Actor {
 const quoteLink = (q: QuoteRow) => `/app/sales/quotes?quote=${q.id}`;
 const label = (q: QuoteRow) => `"${q.title}"`;
 
-export function requestApproval(app: App, loc: string, q: QuoteRow, comment: string, actor: Actor | null) {
+export async function requestApproval(app: App, loc: string, q: QuoteRow, comment: string, actor: Actor | null) {
   if (q.status !== 'draft') throw new HttpError(409, 'Only drafts require approval');
-  const rule = ruleOf(app, loc);
+  const rule = (await ruleOf(app, loc));
   const figures = quoteFigures(q.doc, q.tax_mode);
   const reasons = approvalReasons(rule, figures);
   if (!reasons.length) throw bad('This quote does not require approval');
   const fp = fingerprint(q);
-  const cur = latest(app, loc, q.id);
+  const cur = (await latest(app, loc, q.id));
   if (cur && cur.status === 'pending' && cur.fingerprint === fp) throw new HttpError(409, 'Approval has already been requested');
   if (cur && cur.status === 'approved' && cur.fingerprint === fp) throw new HttpError(409, 'This quote is already approved');
-  const approvers = approversOf(app, loc, rule).filter((u) => rule.self_approve || u !== actor?.id);
+  const approvers = (await approversOf(app, loc, rule)).filter((u) => rule.self_approve || u !== actor?.id);
   if (!approvers.length) throw bad(`Nobody can approve – no user holds the "${APPROVER_LABEL[rule.approver_role]}" role`);
   const row: ApprovalRow = {
     id: newId(),
@@ -264,58 +265,58 @@ export function requestApproval(app: App, loc: string, q: QuoteRow, comment: str
     requested_at: now(),
     decided_at: null,
   };
-  app.db.tx(() => {
+  await app.db.tx(async () => {
     // An older open request for other content is replaced by this one.
-    app.db.run(`UPDATE quote_approvals SET status = 'withdrawn', decided_at = ? WHERE quote_id = ? AND location_id = ? AND status = 'pending'`, now(), q.id, loc);
-    app.db.insert('quote_approvals', row);
+    await app.db.run(`UPDATE quote_approvals SET status = 'withdrawn', decided_at = ? WHERE quote_id = ? AND location_id = ? AND status = 'pending'`, now(), q.id, loc);
+    await app.db.insert('quote_approvals', row);
   });
   const who = actor?.name ?? 'API key';
-  for (const u of approvers) notifyMember(app, { locationId: loc, userId: u, kind: 'approval', title: `Approval requested: quote ${label(q)}`, body: `${who}: ${reasons.join(', ')}${row.request_comment ? ` – "${row.request_comment}"` : ''}`, link: quoteLink(q), ref: `quote-approval:${row.id}`, area: 'opportunities', push: 'tasks' });
-  app.services.audit?.({ action: 'quote.approval.requested', actor: who, userId: actor?.id ?? null, locationId: loc, entityId: q.id, summary: `Approval requested for quote ${label(q)}: ${reasons.join(', ')}` });
+  for (const u of approvers) await notifyMember(app, { locationId: loc, userId: u, kind: 'approval', title: `Approval requested: quote ${label(q)}`, body: `${who}: ${reasons.join(', ')}${row.request_comment ? ` – "${row.request_comment}"` : ''}`, link: quoteLink(q), ref: `quote-approval:${row.id}`, area: 'opportunities', push: 'tasks' });
+  await app.services.audit?.({ action: 'quote.approval.requested', actor: who, userId: actor?.id ?? null, locationId: loc, entityId: q.id, summary: `Approval requested for quote ${label(q)}: ${reasons.join(', ')}` });
   app.events.emit(loc, 'quote.approval_requested', { contactId: q.contact_id, quote: { id: q.id, title: q.title, deal_id: q.deal_id }, approval: { id: row.id, reasons } });
   return row;
 }
 
-const approvalRow = (app: App, loc: string, aid: string): ApprovalRow => {
-  const a = app.db.get<ApprovalRow>('SELECT * FROM quote_approvals WHERE id = ? AND location_id = ?', String(aid ?? ''), loc);
+const approvalRow = async (app: App, loc: string, aid: string): Promise<ApprovalRow> => {
+  const a = (await app.db.get<ApprovalRow>('SELECT * FROM quote_approvals WHERE id = ? AND location_id = ?', String(aid ?? ''), loc));
   if (!a) throw notFound('Approval not found');
   return a;
 };
 
-export function approvalWithQuote(app: App, loc: string, aid: string): { a: ApprovalRow; q: QuoteRow } {
-  const a = approvalRow(app, loc, aid);
-  const q = getQuote(app, loc, a.quote_id);
+export async function approvalWithQuote(app: App, loc: string, aid: string): Promise<{ a: ApprovalRow; q: QuoteRow }> {
+  const a = (await approvalRow(app, loc, aid));
+  const q = (await getQuote(app, loc, a.quote_id));
   if (!q) throw notFound('Quote not found');
   return { a, q };
 }
 
 /** Approve or reject: only someone with the role, never the requester (unless the rule allows it), only for the current content. */
-export function decide(app: App, loc: string, aid: string, decision: 'approved' | 'rejected', comment: string, actor: Actor) {
-  const { a, q } = approvalWithQuote(app, loc, aid);
-  const rule = ruleOf(app, loc);
-  if (!holdsRole(app, loc, rule, actor)) throw new HttpError(403, `Only users with the "${APPROVER_LABEL[rule.approver_role]}" role may approve`);
+export async function decide(app: App, loc: string, aid: string, decision: 'approved' | 'rejected', comment: string, actor: Actor) {
+  const { a, q } = (await approvalWithQuote(app, loc, aid));
+  const rule = (await ruleOf(app, loc));
+  if (!(await holdsRole(app, loc, rule, actor))) throw new HttpError(403, `Only users with the "${APPROVER_LABEL[rule.approver_role]}" role may approve`);
   if (!rule.self_approve && a.requested_by === actor.id) throw new HttpError(403, 'A second person must approve your own quotes');
   if (a.status !== 'pending') throw new HttpError(409, 'This request has already been decided');
   if (q.status !== 'draft') throw new HttpError(409, 'This quote is no longer a draft');
   if (fingerprint(q) !== a.fingerprint) throw new HttpError(409, 'The quote was changed after the request – please request approval again');
   const note = str(comment, 'Comment', { max: 1000 });
   if (decision === 'rejected' && !note) throw bad('Please provide a reason for rejection');
-  const done = app.db.run(`UPDATE quote_approvals SET status = ?, decided_by = ?, decision_comment = ?, decided_at = ? WHERE id = ? AND status = 'pending'`, decision, actor.id, note, now(), a.id).changes;
+  const done = (await app.db.run(`UPDATE quote_approvals SET status = ?, decided_by = ?, decision_comment = ?, decided_at = ? WHERE id = ? AND status = 'pending'`, decision, actor.id, note, now(), a.id)).changes;
   if (!done) throw new HttpError(409, 'This request has already been decided');
   const verb = decision === 'approved' ? 'approved' : 'rejected';
   if (a.requested_by && a.requested_by !== actor.id) {
-    notifyMember(app, { locationId: loc, userId: a.requested_by, kind: 'approval', title: `Quote ${label(q)} ${verb}`, body: `${actor.name}${note ? `: "${note}"` : ''}`, link: quoteLink(q), ref: `quote-approval-decided:${a.id}`, area: 'opportunities', push: 'tasks' });
+    await notifyMember(app, { locationId: loc, userId: a.requested_by, kind: 'approval', title: `Quote ${label(q)} ${verb}`, body: `${actor.name}${note ? `: "${note}"` : ''}`, link: quoteLink(q), ref: `quote-approval-decided:${a.id}`, area: 'opportunities', push: 'tasks' });
   }
-  app.services.audit?.({ action: `quote.approval.${decision}`, actor: actor.name, userId: actor.id, locationId: loc, entityId: q.id, summary: `Quote ${label(q)} ${verb}${note ? `: ${note}` : ''}` });
+  await app.services.audit?.({ action: `quote.approval.${decision}`, actor: actor.name, userId: actor.id, locationId: loc, entityId: q.id, summary: `Quote ${label(q)} ${verb}${note ? `: ${note}` : ''}` });
   app.events.emit(loc, 'quote.approval_decided', { contactId: q.contact_id, quote: { id: q.id, title: q.title, deal_id: q.deal_id }, approval: { id: a.id, status: decision, comment: note } });
-  return approvalOut(app, approvalRow(app, loc, a.id), q);
+  return approvalOut(app, (await approvalRow(app, loc, a.id)), q);
 }
 
-export function withdraw(app: App, loc: string, aid: string, actor: Actor | null, manager: boolean) {
-  const { a, q } = approvalWithQuote(app, loc, aid);
+export async function withdraw(app: App, loc: string, aid: string, actor: Actor | null, manager: boolean) {
+  const { a, q } = (await approvalWithQuote(app, loc, aid));
   if (a.status !== 'pending') throw new HttpError(409, 'This request has already been decided');
   if (!manager && a.requested_by !== actor?.id) throw new HttpError(403, 'Only the requester may withdraw this request');
-  app.db.run(`UPDATE quote_approvals SET status = 'withdrawn', decided_at = ? WHERE id = ? AND status = 'pending'`, now(), a.id);
-  app.services.audit?.({ action: 'quote.approval.withdrawn', actor: actor?.name ?? 'API key', userId: actor?.id ?? null, locationId: loc, entityId: q.id, summary: `Approval request for quote ${label(q)} withdrawn` });
-  return approvalOut(app, approvalRow(app, loc, a.id), q);
+  await app.db.run(`UPDATE quote_approvals SET status = 'withdrawn', decided_at = ? WHERE id = ? AND status = 'pending'`, now(), a.id);
+  await app.services.audit?.({ action: 'quote.approval.withdrawn', actor: actor?.name ?? 'API key', userId: actor?.id ?? null, locationId: loc, entityId: q.id, summary: `Approval request for quote ${label(q)} withdrawn` });
+  return approvalOut(app, (await approvalRow(app, loc, a.id)), q);
 }

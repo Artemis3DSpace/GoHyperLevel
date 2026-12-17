@@ -1,3 +1,4 @@
+import { asyncForEach, asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseRows } from '../core/db.js';
 import { id, now, slugify } from '../core/util.js';
@@ -71,11 +72,11 @@ export const siteSnapshotModule: Module = {
 
     const part: SnapshotPart = {
       key: 'site_parts',
-      export(_app, locationId, only) {
-        const funnels = db.all('SELECT id FROM funnels WHERE location_id = ? ORDER BY created_at', locationId).filter((f) => !only || (only.funnelIds ?? []).includes(f.id));
-        return funnels.map((f) => {
-          const pages = parseRows(db.all('SELECT id, slug, blocks, layout FROM funnel_pages WHERE funnel_id = ? ORDER BY position', f.id), ['blocks', 'layout']);
-          const collections = parseRows(db.all('SELECT * FROM site_collections WHERE funnel_id = ? ORDER BY created_at', f.id), ['fields', 'settings', 'detail_blocks']);
+      async export(_app, locationId, only) {
+        const funnels = (await db.all('SELECT id FROM funnels WHERE location_id = ? ORDER BY created_at', locationId)).filter((f) => !only || (only.funnelIds ?? []).includes(f.id));
+        return (await asyncMap(funnels, async (f) => {
+          const pages = parseRows((await db.all('SELECT id, slug, blocks, layout FROM funnel_pages WHERE funnel_id = ? ORDER BY position', f.id)), ['blocks', 'layout']);
+          const collections = parseRows((await db.all('SELECT * FROM site_collections WHERE funnel_id = ? ORDER BY created_at', f.id)), ['fields', 'settings', 'detail_blocks']);
           // The components the pages use – and the ones those use in turn.
           const want = new Set<string>();
           pages.forEach((p) => componentRefs(p.blocks, want));
@@ -84,7 +85,7 @@ export const siteSnapshotModule: Module = {
           for (let todo = [...want]; todo.length; ) {
             const cid = todo.pop()!;
             if (comps.has(cid)) continue;
-            const row = db.get('SELECT id, name, blocks FROM site_components WHERE id = ? AND location_id = ?', cid, locationId);
+            const row = (await db.get('SELECT id, name, blocks FROM site_components WHERE id = ? AND location_id = ?', cid, locationId));
             if (!row) continue;
             const blocks = JSON.parse(row.blocks || '[]');
             comps.set(cid, { id: row.id, name: row.name, blocks });
@@ -94,7 +95,7 @@ export const siteSnapshotModule: Module = {
             funnel_id: f.id,
             pages: pages.map((p) => ({ id: p.id, slug: p.slug, layout: p.layout })),
             components: [...comps.values()],
-            collections: collections.map((c) => ({
+            collections: (await asyncMap(collections, async (c) => ({
               id: c.id,
               name: c.name,
               slug: c.slug,
@@ -102,16 +103,16 @@ export const siteSnapshotModule: Module = {
               fields: c.fields,
               settings: c.settings,
               detail_blocks: c.detail_blocks,
-              items: db
-                .all('SELECT slug, data, status, position, published_at FROM site_items WHERE collection_id = ? ORDER BY position, created_at', c.id)
+              items: (await db
+                .all('SELECT slug, data, status, position, published_at FROM site_items WHERE collection_id = ? ORDER BY position, created_at', c.id))
                 .map((i) => ({ slug: i.slug, data: JSON.parse(i.data || '{}'), status: i.status, position: i.position, published_at: i.published_at })),
-            })),
-            redirects: db.all('SELECT source, target, code, wildcard, keep_query, note, position FROM site_redirects WHERE funnel_id = ? ORDER BY position', f.id),
+            }))),
+            redirects: (await db.all('SELECT source, target, code, wildcard, keep_query, note, position FROM site_redirects WHERE funnel_id = ? ORDER BY position', f.id)),
           };
-        });
+        }));
       },
 
-      apply(_app, locationId, items, ctx) {
+      async apply(_app, locationId, items, ctx) {
         const recs = items.filter((r) => ctx.maps.funnels.get(String(r.funnel_id)));
         if (!recs.length) return;
 
@@ -121,7 +122,7 @@ export const siteSnapshotModule: Module = {
         for (const r of recs) {
           for (const c of Array.isArray(r.components) ? r.components : []) {
             if (m.comps.has(c.id)) continue;
-            if (db.get('SELECT id FROM site_components WHERE id = ? AND location_id = ?', c.id, locationId)) m.comps.set(c.id, c.id);
+            if ((await db.get('SELECT id FROM site_components WHERE id = ? AND location_id = ?', c.id, locationId))) m.comps.set(c.id, c.id);
             else {
               m.comps.set(c.id, id());
               fresh.push(c);
@@ -130,13 +131,13 @@ export const siteSnapshotModule: Module = {
           for (const c of Array.isArray(r.collections) ? r.collections : []) m.cols.set(c.id, id());
         }
         for (const c of fresh) {
-          db.insert('site_components', { id: m.comps.get(c.id), location_id: locationId, name: String(c.name ?? 'Komponente').slice(0, 120), blocks: rewrite(Array.isArray(c.blocks) ? c.blocks : [], m, ctx.maps), created_at: now(), updated_at: now() });
+          await db.insert('site_components', { id: m.comps.get(c.id), location_id: locationId, name: String(c.name ?? 'Komponente').slice(0, 120), blocks: rewrite(Array.isArray(c.blocks) ? c.blocks : [], m, ctx.maps), created_at: now(), updated_at: now() });
         }
 
         for (const r of recs) {
           const nf = ctx.maps.funnels.get(String(r.funnel_id))!;
           // Pages are matched by their path: the snapshot's page copies have new ids.
-          const copies = db.all('SELECT id, slug, blocks FROM funnel_pages WHERE funnel_id = ?', nf);
+          const copies = (await db.all('SELECT id, slug, blocks FROM funnel_pages WHERE funnel_id = ?', nf));
           const bySlug = new Map(copies.map((p) => [p.slug, p]));
           m.pages = new Map();
           const layouts = new Map<string, any>();
@@ -146,13 +147,13 @@ export const siteSnapshotModule: Module = {
             m.pages.set(String(p.id), copy.id);
             layouts.set(copy.id, p.layout && typeof p.layout === 'object' ? p.layout : {});
           }
-          for (const p of copies) db.update('funnel_pages', p.id, { blocks: rewrite(JSON.parse(p.blocks || '[]'), m), layout: layouts.get(p.id) ?? {} });
-          const f = db.get('SELECT settings FROM funnels WHERE id = ?', nf);
-          if (f) db.update('funnels', nf, { settings: rewrite(JSON.parse(f.settings || '{}'), m) });
+          for (const p of copies) await db.update('funnel_pages', p.id, { blocks: rewrite(JSON.parse(p.blocks || '[]'), m), layout: layouts.get(p.id) ?? {} });
+          const f = (await db.get('SELECT settings FROM funnels WHERE id = ?', nf));
+          if (f) await db.update('funnels', nf, { settings: rewrite(JSON.parse(f.settings || '{}'), m) });
 
           for (const c of Array.isArray(r.collections) ? r.collections : []) {
             const cid = m.cols.get(c.id)!;
-            db.insert('site_collections', {
+            await db.insert('site_collections', {
               id: cid,
               location_id: locationId,
               funnel_id: nf,
@@ -165,8 +166,8 @@ export const siteSnapshotModule: Module = {
               created_at: now(),
               updated_at: now(),
             });
-            (Array.isArray(c.items) ? c.items : []).forEach((it: any, i: number) => {
-              db.insert('site_items', {
+            (Array.isArray(c.items) ? c.items : []).forEach(async (it: any, i: number) => {
+              await db.insert('site_items', {
                 id: id(),
                 location_id: locationId,
                 funnel_id: nf,
@@ -182,8 +183,8 @@ export const siteSnapshotModule: Module = {
               });
             });
           }
-          (Array.isArray(r.redirects) ? r.redirects : []).forEach((x: any, i: number) => {
-            db.insert('site_redirects', {
+          (await asyncForEach((Array.isArray(r.redirects) ? r.redirects : []), async (x: any, i: number) => {
+            await db.insert('site_redirects', {
               id: id(),
               location_id: locationId,
               funnel_id: nf,
@@ -198,7 +199,7 @@ export const siteSnapshotModule: Module = {
               created_at: now(),
               updated_at: now(),
             });
-          });
+          }));
         }
       },
     };

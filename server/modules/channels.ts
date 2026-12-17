@@ -28,7 +28,7 @@ export interface ChannelSendInput {
 export async function channelSend(app: App, locationId: string, input: ChannelSendInput): Promise<any> {
   const { channel } = input;
   if (channel === 'email' || channel === 'sms' || channel === 'chat') {
-    return sendToContact(app, locationId, { contactId: input.contactId, channel, subject: input.subject, body: input.body, userId: input.userId ?? undefined, source: input.source, ignoreDnd: input.ignoreDnd });
+    return (await sendToContact(app, locationId, { contactId: input.contactId, channel, subject: input.subject, body: input.body, userId: input.userId ?? undefined, source: input.source, ignoreDnd: input.ignoreDnd }));
   }
   const ext = app.services.messageChannels ?? {};
   if (!Object.hasOwn(ext, channel)) throw bad(`Kanal „${channel}“ ist nicht verfügbar`);
@@ -66,19 +66,19 @@ export const channelsModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
-    app.services.channelSend = (locationId: string, input: ChannelSendInput) => channelSend(app, locationId, input);
+    app.services.channelSend = async (locationId: string, input: ChannelSendInput) => (await channelSend(app, locationId, input));
 
     /** What the composer can offer for this contact on the extra channels. */
-    router.get('/api/messages/channels/status', 'location', (ctx) => {
-      const c = getContact(app, ctx.locationId, str(ctx.query.get('contact_id'), 'Kontakt', { required: true }));
+    router.get('/api/messages/channels/status', 'location', async (ctx) => {
+      const c = (await getContact(app, ctx.locationId, str(ctx.query.get('contact_id'), 'Kontakt', { required: true })));
       if (!c) throw notFound('Kontakt nicht gefunden');
       const fns: Record<string, (loc: string, contact: Contact) => any> = app.services.channelStatus ?? {};
-      return { channels: Object.fromEntries(Object.entries(fns).map(([ch, fn]) => [ch, fn(ctx.locationId, c)])) };
+      return { channels: Object.fromEntries(await Promise.all(Object.entries(fns).map(async ([ch, fn]) => [ch, await fn(ctx.locationId, c)] as const))) };
     });
 
     /** File of an inbound Telegram/Discord message, fetched from the platform when someone looks at it. */
     router.get('/api/messages/channels/media/:id', 'location', async (ctx) => {
-      const m = db.get('SELECT * FROM messages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+      const m = (await db.get('SELECT * FROM messages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       let media: any = null;
       try {
         media = m?.channel_media ? JSON.parse(m.channel_media) : null;
@@ -92,10 +92,10 @@ export const channelsModule: Module = {
 
     // Webhook ids are only needed while providers retry.
     let cleaned = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - cleaned < 3600_000) return;
       cleaned = Date.now();
-      db.run('DELETE FROM channel_seen WHERE at < ?', new Date(Date.now() - 7 * 864e5).toISOString());
+      await db.run('DELETE FROM channel_seen WHERE at < ?', new Date(Date.now() - 7 * 864e5).toISOString());
     });
   },
 };

@@ -8,15 +8,15 @@ const fake = new FakeCalendly();
 let imported: any;
 const ALL = ['calendars', 'appointments', 'contacts'];
 const creds = { token: CALENDLY_TOKEN };
-const cal = (name: string) => h.one('SELECT * FROM calendars WHERE location_id = ? AND name = ?', name);
-const appts = () => h.q('SELECT a.*, c.name AS cal FROM appointments a JOIN calendars c ON c.id = a.calendar_id WHERE a.location_id = ? ORDER BY a.start_at, a.title');
+const cal = async (name: string) => (await h.one('SELECT * FROM calendars WHERE location_id = ? AND name = ?', name));
+const appts = async () => (await h.q('SELECT a.*, c.name AS cal FROM appointments a JOIN calendars c ON c.id = a.calendar_id WHERE a.location_id = ? ORDER BY a.start_at, a.title'));
 
 beforeAll(async () => {
   h = await umzugHarness();
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('Calendly');
 });
-afterAll(() => h.t.close());
+afterAll(async () => (await h.t.close()));
 
 describe('Calendly: pure parts', () => {
   it('reads uuids and locations', () => {
@@ -80,15 +80,15 @@ describe('Calendly: import', () => {
   it('a dry run writes nothing', async () => {
     const job = await h.run({ source: 'calendly', parts: ALL }, 'dry-run');
     expect(job.status, job.error).toBe('done');
-    expect(h.count('calendars')).toBe(0);
-    expect(h.count('appointments')).toBe(0);
+    expect((await h.count('calendars'))).toBe(0);
+    expect((await h.count('appointments'))).toBe(0);
     expect(h.lines(job).calendars.created).toBe(3);
   });
 
   it('imports event types as inactive calendars without any message, with their hours', async () => {
     imported = await h.run({ source: 'calendly', parts: ALL });
     expect(imported.status, imported.error).toBe('done');
-    const c = cal('Erstgespräch')!;
+    const c = (await cal('Erstgespräch'))!;
     expect(c).toMatchObject({ duration: 30, active: 0, color: '#0069ff', timezone: 'Europe/Berlin', slug: 'erstgesprach' });
     expect(JSON.parse(c.availability)).toEqual({ mon: [['09:00', '12:00'], ['13:00', '17:00']], fri: [['09:00', '12:00']] });
     const s = JSON.parse(c.settings);
@@ -97,17 +97,17 @@ describe('Calendly: import', () => {
     expect(c.description).toContain('Wir lernen uns kennen');
     expect(c.description).toContain('https://calendly.com/muster/erst');
     // the second event type follows the host's default schedule; its colour was no colour
-    const b = cal('Beratung vor Ort')!;
+    const b = (await cal('Beratung vor Ort'))!;
     expect(JSON.parse(b.availability)).toEqual({ tue: [['10:00', '16:00']], thu: [['10:00', '16:00']] });
     expect(b.timezone).toBe('Europe/Vienna');
     expect(b.color).toBe('#2563eb');
-    expect(cal('Gelöscht')).toBeUndefined();
+    expect((await cal('Gelöscht'))).toBeUndefined();
     // an event type that is gone still has events: a stand-in calendar
-    expect(cal('Appointments “Altes Format”')).toBeTruthy();
+    expect((await cal('Appointments “Altes Format”'))).toBeTruthy();
   });
 
-  it('imports one appointment per invitee, cancelled ones marked, without reminders', () => {
-    const list = appts();
+  it('imports one appointment per invitee, cancelled ones marked, without reminders', async () => {
+    const list = (await appts());
     expect(list.map((a: any) => [a.title, a.status, a.cal])).toEqual([
       ['Altes Format', 'confirmed', 'Appointments “Altes Format”'],
       ['Erstgespräch – Anna Alt', 'confirmed', 'Erstgespräch'],
@@ -124,12 +124,12 @@ describe('Calendly: import', () => {
     expect(h.lines(imported).appointments.created).toBe(5);
   });
 
-  it('links appointments to the invitees as contacts (no advertising consent) and mails nobody', () => {
-    const anna = h.email('anna@example.com');
+  it('links appointments to the invitees as contacts (no advertising consent) and mails nobody', async () => {
+    const anna = (await h.email('anna@example.com'));
     expect(anna).toMatchObject({ first_name: 'Anna', last_name: 'Alt', phone: '+49301234567' });
-    expect(appts().filter((a: any) => a.contact_id === anna.id)).toHaveLength(2);
-    expect(h.ledger('ben@example.com')).toMatchObject([{ action: 'declined', source_label: 'Moving from Calendly' }]);
-    expect(h.count('messages')).toBe(0);
+    expect((await appts()).filter((a: any) => a.contact_id === anna.id)).toHaveLength(2);
+    expect((await h.ledger('ben@example.com'))).toMatchObject([{ action: 'declined', source_label: 'Moving from Calendly' }]);
+    expect((await h.count('messages'))).toBe(0);
     expect(h.lines(imported).contacts.created).toBe(3);
   });
 
@@ -139,44 +139,44 @@ describe('Calendly: import', () => {
     expect(l.calendars).toMatchObject({ created: 0 });
     expect(l.appointments).toMatchObject({ created: 0, updated: 5 });
     expect(l.contacts.created).toBe(0);
-    expect(h.count('appointments')).toBe(5);
-    expect(h.count('calendars')).toBe(3);
+    expect((await h.count('appointments'))).toBe(5);
+    expect((await h.count('calendars'))).toBe(3);
   });
 
   it('an appointment or calendar somebody has changed since stays as they left it', async () => {
-    const a = appts()[1];
-    h.t.app.db.update('appointments', a.id, { status: 'showed' });
-    const c = cal('Erstgespräch')!;
-    h.t.app.db.update('calendars', c.id, { active: 1 });
+    const a = (await appts())[1];
+    await h.t.app.db.update('appointments', a.id, { status: 'showed' });
+    const c = (await cal('Erstgespräch'))!;
+    await h.t.app.db.update('calendars', c.id, { active: 1 });
     const again = await h.run({ source: 'calendly', parts: ALL });
     expect(h.lines(again).appointments.skipped).toBe(1);
     expect(h.lines(again).calendars.skipped).toBe(1);
-    expect(h.raw('SELECT status FROM appointments WHERE id = ?', a.id).status).toBe('showed');
-    h.t.app.db.update('appointments', a.id, { status: 'confirmed' });
-    h.t.app.db.update('calendars', c.id, { active: 0 });
+    expect((await h.raw('SELECT status FROM appointments WHERE id = ?', a.id)).status).toBe('showed');
+    await h.t.app.db.update('appointments', a.id, { status: 'confirmed' });
+    await h.t.app.db.update('calendars', c.id, { active: 0 });
   });
 
   it('appointments alone make the calendars they need', async () => {
     const job = await h.run({ source: 'calendly', parts: ['appointments'] });
     expect(job.status, job.error).toBe('done');
-    expect(h.count('calendars')).toBe(3);
+    expect((await h.count('calendars'))).toBe(3);
   });
 
-  it('never wrote the token anywhere', () => {
-    expect(JSON.stringify(h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs'))).not.toContain(CALENDLY_TOKEN);
+  it('never wrote the token anywhere', async () => {
+    expect(JSON.stringify((await h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs')))).not.toContain(CALENDLY_TOKEN);
   });
 });
 
 describe('Calendly: undo', () => {
   it('removes appointments, calendars and contacts, but keeps a calendar with foreign appointments', async () => {
-    const c = cal('Beratung vor Ort')!;
-    h.t.app.db.insert('appointments', { id: 'eigener-termin', location_id: h.loc(), calendar_id: c.id, contact_id: null, title: 'Eigener Termin', start_at: '2099-07-01T08:00:00.000Z', end_at: '2099-07-01T09:00:00.000Z', status: 'confirmed', notes: '', source: 'manuell', manage_token: 'tok-eigen-1234567890', reminder_sent: 0, reminders_sent: '{}', external_id: null, created_at: new Date().toISOString() });
+    const c = (await cal('Beratung vor Ort'))!;
+    await h.t.app.db.insert('appointments', { id: 'eigener-termin', location_id: h.loc(), calendar_id: c.id, contact_id: null, title: 'Eigener Termin', start_at: '2099-07-01T08:00:00.000Z', end_at: '2099-07-01T09:00:00.000Z', status: 'confirmed', notes: '', source: 'manuell', manage_token: 'tok-eigen-1234567890', reminder_sent: 0, reminders_sent: '{}', external_id: null, created_at: new Date().toISOString() });
     const job = await h.undo(imported.id);
     expect(job.undo.deleted).toMatchObject({ appointments: 5, calendars: 2, contacts: 3 });
     expect(job.undo.kept).toMatchObject({ calendars: 1 });
     expect(job.undo.notes.join(' ')).toContain('A calendar is kept');
-    expect(cal('Beratung vor Ort')).toBeTruthy();
-    expect(h.count('appointments')).toBe(1);
-    expect(h.email('ben@example.com')).toBeUndefined();
+    expect((await cal('Beratung vor Ort'))).toBeTruthy();
+    expect((await h.count('appointments'))).toBe(1);
+    expect((await h.email('ben@example.com'))).toBeUndefined();
   });
 });

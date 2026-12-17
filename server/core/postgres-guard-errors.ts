@@ -1,0 +1,28 @@
+// Generated from the source trigger messages by translate-guard-triggers.py.
+export const POSTGRES_GUARD_ERRORS: Readonly<Record<string, string>> = {
+  "P1001": "Das Änderungsprotokoll der Buchhaltung ist unveränderbar",
+  "P1002": "Das Änderungsprotokoll der Buchhaltung ist unveränderbar",
+  "P1003": "Archivierte Belege lassen sich nicht löschen (GoBD)",
+  "P1004": "Archivierte Belege sind unveränderbar (GoBD)",
+  "P1005": "Gebuchte Buchungen lassen sich nicht löschen (GoBD) – bitte stornieren",
+  "P1006": "Gebuchte Buchungen sind unveränderbar (GoBD) – bitte stornieren",
+  "P1007": "Diese Buchung wurde schon storniert",
+  "P1008": "Gebuchte Buchungen lassen sich nicht löschen (GoBD) – bitte stornieren",
+  "P1009": "Gebuchte Buchungen sind unveränderbar (GoBD) – bitte stornieren",
+  "P1010": "Festgeschriebene Zeiträume lassen sich nicht wieder öffnen",
+  "P1011": "Festgeschriebene Zeiträume lassen sich nicht wieder öffnen",
+  "P1012": "Das Gutschein-Journal ist unveränderbar – bitte eine Korrekturbuchung",
+  "P1013": "Das Gutschein-Journal ist unveränderbar – bitte eine Korrekturbuchung",
+  "P1014": "Das Rechnungsprotokoll ist unveränderlich",
+  "P1015": "Das Rechnungsprotokoll ist unveränderlich",
+  "P1016": "Archivierte Dokumente sind unveränderlich",
+  "P1017": "Archivierte Dokumente sind unveränderlich",
+  "P1018": "Zahlungen sind unveränderlich",
+  "P1019": "Zahlungen sind unveränderlich – eine falsche Zahlung wird zurückgenommen",
+  "P1020": "Festgeschriebene Rechnung: der Inhalt kann nicht mehr geändert werden",
+  "P1021": "Festgeschriebene Rechnung: der Kunde kann nicht mehr gewechselt werden",
+  "P1022": "Festgeschriebene Rechnung: Momentaufnahme und Prüfsumme sind unveränderlich",
+  "P1023": "Festgeschriebene Rechnungen werden nicht gelöscht (Aufbewahrungspflicht) – stornieren statt löschen",
+  "P1024": "Festgeschriebene Rechnung: nicht zurück in den Entwurf, eine stornierte bleibt storniert",
+  "P1025": "Versionen sind unveränderlich – jede Änderung ist eine neue Version"
+};

@@ -78,21 +78,21 @@ export async function seedPerfData(app: App, scale = 1, log: (m: string) => void
   };
   const rnd = rng(20261004);
   const pick = <T>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
-  const raw = app.db.raw;
   const nowMs = Date.now();
   const YEAR = 365 * 864e5;
 
   // The admin and the sub-accounts (each with its default pipeline).
   const passwordHash = hashPassword(PERF_PASSWORD);
-  app.db.insert('users', { id: id(), email: PERF_EMAIL, name: 'Perf Admin', password_hash: passwordHash, role: 'admin', locations: [], created_at: iso(nowMs) });
-  const locs = Array.from({ length: want.locations }, (_, i) => {
-    const l = createLocation(app.db, `Beispiel ${String(i + 1).padStart(2, '0')} ${pick(COMPANIES)}`, 'Europe/Berlin');
-    const pipeline = app.db.get('SELECT id, stages FROM pipelines WHERE location_id = ?', l.id)!;
-    return { id: l.id as string, pipeline: pipeline.id as string, stages: (JSON.parse(pipeline.stages) as { id: string }[]).map((s) => s.id), contacts: [] as string[], invoiceNo: 0 };
-  });
+  await app.db.insert('users', { id: id(), email: PERF_EMAIL, name: 'Perf Admin', password_hash: passwordHash, role: 'admin', locations: [], created_at: iso(nowMs) });
+  const locs: { id: string; pipeline: string; stages: string[]; contacts: string[]; invoiceNo: number }[] = [];
+  for (let i = 0; i < want.locations; i++) {
+    const l = await createLocation(app.db, `Beispiel ${String(i + 1).padStart(2, '0')} ${pick(COMPANIES)}`, 'Europe/Berlin');
+    const pipeline = (await app.db.get('SELECT id, stages FROM pipelines WHERE location_id = ?', l.id))!;
+    locs.push({ id: l.id as string, pipeline: pipeline.id as string, stages: (JSON.parse(pipeline.stages) as { id: string }[]).map((s) => s.id), contacts: [] as string[], invoiceNo: 0 });
+  }
   // A few client logins (members), one per ten sub-accounts.
   for (let i = 0; i < locs.length; i += 10) {
-    app.db.insert('users', { id: id(), email: `kunde${i / 10 + 1}@example.test`, name: `Kunde ${i / 10 + 1}`, password_hash: passwordHash, role: 'member', locations: locs.slice(i, i + 10).map((l) => l.id), created_at: iso(nowMs) });
+    await app.db.insert('users', { id: id(), email: `kunde${i / 10 + 1}@example.test`, name: `Kunde ${i / 10 + 1}`, password_hash: passwordHash, role: 'member', locations: locs.slice(i, i + 10).map((l) => l.id), created_at: iso(nowMs) });
   }
   // Skewed sizes: the first sub-accounts are much bigger than the last (weight 1/sqrt(rank)).
   const weights = locs.map((_, i) => 1 / Math.sqrt(i + 1));
@@ -110,22 +110,17 @@ export async function seedPerfData(app: App, scale = 1, log: (m: string) => void
     return locs[lo];
   };
 
-  const batch = (table: string, cols: string[], rows: number, row: (i: number) => unknown[]) => {
-    const st = raw.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`);
-    raw.exec('BEGIN');
-    try {
-      for (let i = 0; i < rows; i++) st.run(...(row(i) as any[]));
-      raw.exec('COMMIT');
-    } catch (e) {
-      raw.exec('ROLLBACK');
-      throw e;
-    }
+  const batch = async (table: string, cols: string[], rows: number, row: (i: number) => unknown[]) => {
+    const sql = `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`;
+    await app.db.tx(async () => {
+      for (let i = 0; i < rows; i++) await app.db.run(sql, ...(row(i) as any[]));
+    });
     log(`  ${rows.toLocaleString('en-US')} ${table}`);
   };
 
   // Contacts
   const allContacts: { loc: string; id: string }[] = [];
-  batch(
+  await batch(
     'contacts',
     ['id', 'location_id', 'first_name', 'last_name', 'email', 'phone', 'company', 'city', 'country', 'source', 'tags', 'last_activity_at', 'created_at', 'updated_at'],
     want.contacts,
@@ -143,7 +138,7 @@ export async function seedPerfData(app: App, scale = 1, log: (m: string) => void
   );
 
   // Deals (status: 70 % open, 20 % won, 10 % lost)
-  batch(
+  await batch(
     'opportunities',
     ['id', 'location_id', 'pipeline_id', 'stage_id', 'contact_id', 'name', 'value', 'status', 'source', 'created_at', 'updated_at', 'stage_changed_at', 'closed_at'],
     want.deals,
@@ -161,13 +156,13 @@ export async function seedPerfData(app: App, scale = 1, log: (m: string) => void
   // Conversations: about 40 % of the contacts have one (UNIQUE per contact); the messages are spread over them.
   const withConv = allContacts.filter(() => rnd() < 0.4);
   const convRows = withConv.map((c) => ({ id: id(), loc: c.loc, contact: c.id, at: nowMs - rnd() * 90 * 864e5 }));
-  batch('conversations', ['id', 'location_id', 'contact_id', 'unread', 'starred', 'last_message', 'last_message_at', 'created_at'], convRows.length, (i) => {
+  await batch('conversations', ['id', 'location_id', 'contact_id', 'unread', 'starred', 'last_message', 'last_message_at', 'created_at'], convRows.length, (i) => {
     const c = convRows[i];
     return [c.id, c.loc, c.contact, rnd() < 0.15 ? 1 + Math.floor(rnd() * 3) : 0, rnd() < 0.03 ? 1 : 0, `${pick(WORDS)} ${pick(WORDS)}`, iso(c.at), iso(c.at - 864e5)];
   });
 
   // Messages
-  batch('messages', ['id', 'location_id', 'conversation_id', 'contact_id', 'channel', 'direction', 'subject', 'body', 'status', 'created_at'], want.messages, (i) => {
+  await batch('messages', ['id', 'location_id', 'conversation_id', 'contact_id', 'channel', 'direction', 'subject', 'body', 'status', 'created_at'], want.messages, (i) => {
     const c = convRows[i % convRows.length];
     const out = rnd() < 0.5;
     const channel = rnd() < 0.7 ? 'email' : 'sms';
@@ -176,7 +171,7 @@ export async function seedPerfData(app: App, scale = 1, log: (m: string) => void
   });
 
   // Tasks (40 % done)
-  batch('tasks', ['id', 'location_id', 'contact_id', 'title', 'description', 'due_at', 'done', 'created_at', 'completed_at'], want.tasks, () => {
+  await batch('tasks', ['id', 'location_id', 'contact_id', 'title', 'description', 'due_at', 'done', 'created_at', 'completed_at'], want.tasks, () => {
     let l = pickLoc();
     while (!l.contacts.length) l = pickLoc();
     const created = nowMs - rnd() * YEAR;
@@ -185,7 +180,7 @@ export async function seedPerfData(app: App, scale = 1, log: (m: string) => void
   });
 
   // Invoices
-  batch(
+  await batch(
     'invoices',
     ['id', 'location_id', 'kind', 'number', 'contact_id', 'title', 'items', 'subtotal_cents', 'tax_cents', 'total_cents', 'status', 'public_token', 'issued_at', 'due_at', 'paid_at', 'created_at', 'updated_at'],
     want.invoices,
@@ -202,13 +197,13 @@ export async function seedPerfData(app: App, scale = 1, log: (m: string) => void
   );
 
   // Activities (the contact timeline)
-  batch('activities', ['id', 'location_id', 'contact_id', 'type', 'summary', 'created_at'], want.activities, () => {
+  await batch('activities', ['id', 'location_id', 'contact_id', 'type', 'summary', 'created_at'], want.activities, () => {
     let l = pickLoc();
     while (!l.contacts.length) l = pickLoc();
     return [id(), l.id, pick(l.contacts), pick(['note', 'email', 'sms', 'call', 'stage']), `${pick(WORDS)} ${pick(WORDS)}`, iso(nowMs - rnd() * YEAR)];
   });
 
-  raw.exec('ANALYZE');
+  await app.db.run('ANALYZE');
   const big = locs.reduce((a, b) => (b.contacts.length > a.contacts.length ? b : a));
   return { email: PERF_EMAIL, password: PERF_PASSWORD, counts: want, seconds: Math.round((Date.now() - t0) / 100) / 10, bigLocation: big.id };
 }
@@ -232,7 +227,7 @@ if (isMain) {
   }
   mkdirSync(dir, { recursive: true });
   const scale = Math.min(1, Math.max(0.001, Number(value('scale') ?? 1) || 1));
-  const instance = createApp({ ...loadConfig({ ...process.env, PGHL_DATA_DIR: dir, PGHL_DEMO_MODE: '0' }), tickMs: 0, demoMode: false }, MODULES);
+  const instance = await createApp({ ...loadConfig({ ...process.env, PGHL_DATA_DIR: dir, PGHL_DEMO_MODE: '0' }), tickMs: 0, demoMode: false }, MODULES);
   try {
     console.log(`Seeding ${dir} (scale ${scale}) …`);
     const r = await seedPerfData(instance.app, scale, console.log);

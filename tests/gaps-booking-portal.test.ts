@@ -8,9 +8,9 @@ let t: Awaited<ReturnType<typeof startTestApp>>;
 let loc = '';
 let calId = '';
 const every = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [d, [['08:00', '18:00']]]));
-const cookieFor = (contactId: string) => {
+const cookieFor = async (contactId: string) => {
   const raw = token(32);
-  t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(raw), loc, contactId, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
+  await t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(raw), loc, contactId, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
   return `pm_${loc}=${raw}`;
 };
 const get = async (path: string, cookie = '') => {
@@ -34,14 +34,14 @@ describe('appointments in the customer portal', () => {
   it('lists upcoming and past appointments with the manage link, and offers booking', async () => {
     const mia = (await t.api.post('/api/contacts', { first_name: 'Mia', email: 'mia@example.com' })).data.id;
     const ole = (await t.api.post('/api/contacts', { first_name: 'Ole', email: 'ole@example.com' })).data.id;
-    const mk = (contact: string, start: string, title = 'Beratung <b>Mia</b>') => t.api.post('/api/appointments', { calendar_id: calId, contact_id: contact, start_at: start, end_at: new Date(Date.parse(start) + 30 * 60_000).toISOString(), title });
+    const mk = async (contact: string, start: string, title = 'Beratung <b>Mia</b>') => (await t.api.post('/api/appointments', { calendar_id: calId, contact_id: contact, start_at: start, end_at: new Date(Date.parse(start) + 30 * 60_000).toISOString(), title }));
     expect((await mk(mia, '2026-11-05T09:00:00Z')).status).toBe(200);
     const old = await mk(mia, '2026-11-09T09:00:00Z', 'Erstgespräch');
-    t.app.db.run(`UPDATE appointments SET start_at = '2026-10-20T09:00:00.000Z', end_at = '2026-10-20T09:30:00.000Z', status = 'showed' WHERE id = ?`, old.data.id);
+    await t.app.db.run(`UPDATE appointments SET start_at = '2026-10-20T09:00:00.000Z', end_at = '2026-10-20T09:30:00.000Z', status = 'showed' WHERE id = ?`, old.data.id);
     await mk(ole, '2026-11-06T09:00:00Z', 'Ole');
     await t.api.post('/api/service-menus', { name: 'Alle Leistungen', categories: [{ name: 'Beratung', calendar_ids: [calId] }] });
 
-    const cookie = cookieFor(mia);
+    const cookie = (await cookieFor(mia));
     const page = await get(`/portal/${loc}/appointments`, cookie);
     expect(page.status).toBe(200);
     expect(page.html).toContain('Meine Termine');
@@ -52,7 +52,7 @@ describe('appointments in the customer portal', () => {
     expect(page.html).toContain('/book/s/alle-leistungen');
     expect(page.html).not.toContain('<b>Mia</b>');
     expect(page.html).not.toContain('Ole');
-    const manage = t.app.db.get<any>(`SELECT manage_token FROM appointments WHERE contact_id = ? AND start_at = '2026-11-05T09:00:00.000Z'`, mia);
+    const manage = (await t.app.db.get<any>(`SELECT manage_token FROM appointments WHERE contact_id = ? AND start_at = '2026-11-05T09:00:00.000Z'`, mia));
     expect(page.html).toContain(manage.manage_token);
     // The start page shows the next appointment and the header link.
     const start = await get(`/portal/${loc}`, cookie);
@@ -67,7 +67,7 @@ describe('tickets and check-in', () => {
   it('shows a ticket with QR code and checks in once by code', async () => {
     const c = (await t.api.post('/api/contacts', { first_name: 'Tom', last_name: 'Ticket', email: 'tom@example.com' })).data.id;
     const a = (await t.api.post('/api/appointments', { calendar_id: calId, contact_id: c, start_at: '2026-11-07T10:00:00Z', end_at: '2026-11-07T10:30:00Z' })).data;
-    const tok = t.app.db.get<any>('SELECT manage_token FROM appointments WHERE id = ?', a.id).manage_token;
+    const tok = (await t.app.db.get<any>('SELECT manage_token FROM appointments WHERE id = ?', a.id)).manage_token;
     const page = await get(`/book/ticket/${tok}`);
     expect(page.status).toBe(200);
     expect(page.html).toContain('<svg');
@@ -79,7 +79,7 @@ describe('tickets and check-in', () => {
     const first = await t.api.post('/api/appointment-checkin', { code: tok.slice(0, 10).toLowerCase() });
     expect(first.status, JSON.stringify(first.data)).toBe(200);
     expect(first.data).toMatchObject({ status: 'checked_in', name: 'Tom Ticket' });
-    expect(t.app.db.get<any>('SELECT status FROM appointments WHERE id = ?', a.id).status).toBe('showed');
+    expect((await t.app.db.get<any>('SELECT status FROM appointments WHERE id = ?', a.id)).status).toBe('showed');
     const again = await t.api.post('/api/appointment-checkin', { code: `${t.app.baseUrl()}/book/ticket/${tok}` });
     expect(again.data.status).toBe('already');
     expect((await get(`/book/ticket/${tok}`)).html).toContain('Eingecheckt am');

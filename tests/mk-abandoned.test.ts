@@ -66,7 +66,7 @@ describe('abandoned checkout', () => {
   });
 
   it('uses the short link of the product page in the recovery link', async () => {
-    t.app.db.run(`INSERT INTO stripe_product_links (product_id, location_id, slug, enabled, redirect_url, tag, updated_at) VALUES (?, ?, 'online-kurs', 1, '', '', ?)`, product, loc, new Date().toISOString());
+    await t.app.db.run(`INSERT INTO stripe_product_links (product_id, location_id, slug, enabled, redirect_url, tag, updated_at) VALUES (?, ?, 'online-kurs', 1, '', '', ?)`, product, loc, new Date().toISOString());
     await contact('ben@kunde.example');
     events.length = 0;
     await hook(expired({ customer_email: 'ben@kunde.example' }));
@@ -76,24 +76,24 @@ describe('abandoned checkout', () => {
   it('recognises the contact by the checkout it belongs to as well', async () => {
     const c = await contact('carla@kunde.example');
     const sid = `cs_known_${++n}`;
-    t.app.db.insert('stripe_checkouts', { id: sid, location_id: loc, kind: 'product', product_id: product, contact_id: c.id, url: '', mode: 'payment', amount_cents: 19700, currency: 'EUR', status: 'open', email: '', meta: {}, created_at: new Date().toISOString() });
+    await t.app.db.insert('stripe_checkouts', { id: sid, location_id: loc, kind: 'product', product_id: product, contact_id: c.id, url: '', mode: 'payment', amount_cents: 19700, currency: 'EUR', status: 'open', email: '', meta: {}, created_at: new Date().toISOString() });
     events.length = 0;
     await hook(expired({ id: sid }));
     expect(events.map((e) => e.data.contactId)).toEqual([c.id]);
-    expect(t.app.db.get<any>('SELECT status FROM stripe_checkouts WHERE id = ?', sid).status).toBe('expired');
+    expect((await t.app.db.get<any>('SELECT status FROM stripe_checkouts WHERE id = ?', sid)).status).toBe('expired');
   });
 
   it('does nothing for a stranger, unless the sub-account allows creating contacts', async () => {
     events.length = 0;
     await hook(expired({ customer_details: { email: 'fremder@x.example' } }));
     expect(events).toHaveLength(0);
-    expect(t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'fremder@x.example')).toBeUndefined();
+    expect((await t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'fremder@x.example'))).toBeUndefined();
     await hook(expired({}));
     expect(events).toHaveLength(0);
     await t.api.put('/api/deliverability/settings', { abandoned: { create_contacts: true } });
     await hook(expired({ customer_details: { email: 'neu@x.example', name: 'Nora Neu' } }));
     expect(events).toHaveLength(1);
-    const made = t.app.db.get<any>('SELECT * FROM contacts WHERE email = ?', 'neu@x.example');
+    const made = (await t.app.db.get<any>('SELECT * FROM contacts WHERE email = ?', 'neu@x.example'));
     expect(made).toMatchObject({ first_name: 'Nora', last_name: 'Neu' });
     expect(made.source).toContain('abandoned');
     await t.api.put('/api/deliverability/settings', { abandoned: { create_contacts: false } });
@@ -109,8 +109,8 @@ describe('abandoned checkout', () => {
     // bought in the meantime: the contact has a paid checkout for the product made after the session started
     const sid = `cs_open_${++n}`;
     const t0 = new Date(Date.now() - 3600_000).toISOString();
-    t.app.db.insert('stripe_checkouts', { id: sid, location_id: loc, kind: 'product', product_id: product, contact_id: c.id, url: '', mode: 'payment', amount_cents: 19700, currency: 'EUR', status: 'open', email: '', meta: {}, created_at: t0 });
-    t.app.db.insert('stripe_checkouts', { id: `cs_paid_${++n}`, location_id: loc, kind: 'product', product_id: product, contact_id: c.id, url: '', mode: 'payment', amount_cents: 19700, currency: 'EUR', status: 'paid', email: '', meta: {}, created_at: t0, paid_at: new Date().toISOString() });
+    await t.app.db.insert('stripe_checkouts', { id: sid, location_id: loc, kind: 'product', product_id: product, contact_id: c.id, url: '', mode: 'payment', amount_cents: 19700, currency: 'EUR', status: 'open', email: '', meta: {}, created_at: t0 });
+    await t.app.db.insert('stripe_checkouts', { id: `cs_paid_${++n}`, location_id: loc, kind: 'product', product_id: product, contact_id: c.id, url: '', mode: 'payment', amount_cents: 19700, currency: 'EUR', status: 'paid', email: '', meta: {}, created_at: t0, paid_at: new Date().toISOString() });
     await hook(expired({ id: sid }));
     expect(events.filter((e) => e.type === 'checkout.abandoned')).toHaveLength(0);
     expect(await tagsOf(c.id)).not.toContain('warenkorbabbruch');
@@ -142,22 +142,22 @@ describe('Warenkorbabbruch-Serie (recipe)', () => {
     const c = await contact('serie@kunde.example');
     mails.length = 0;
     await hook(expired({ customer_details: { email: 'serie@kunde.example' } }));
-    const runs = () => t.app.db.all<any>('SELECT * FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', wf.id, c.id);
-    expect(runs()).toHaveLength(1);
+    const runs = async () => (await t.app.db.all<any>('SELECT * FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', wf.id, c.id));
+    expect((await runs())).toHaveLength(1);
     // mail 1 right away, with the link back to the product
     expect(mails).toHaveLength(1);
     expect(mails[0].to).toBe('serie@kunde.example');
     expect(mails[0].subject).toBe('You left something behind, serie');
     // the button goes through click tracking; its target is the buy page
-    expect(t.app.db.all<{ url: string }>('SELECT url FROM tracked_links WHERE contact_id = ?', c.id).map((l) => l.url)).toContain('http://localhost/buy/online-kurs');
+    expect((await t.app.db.all<{ url: string }>('SELECT url FROM tracked_links WHERE contact_id = ?', c.id)).map((l) => l.url)).toContain('http://localhost/buy/online-kurs');
     expect(mails[0].html).toContain('Online-Kurs');
     expect(mails[0].html).not.toContain('{{');
     expect(mails[0].text).toContain('http://localhost/buy/');
-    expect(runs()[0].status).toBe('waiting');
+    expect((await runs())[0].status).toBe('waiting');
 
     // two days later: the contact is still not a buyer → mail 2
-    const due = () => t.app.db.run(`UPDATE workflow_runs SET next_run_at = ? WHERE workflow_id = ? AND status = 'waiting'`, new Date(Date.now() - 1000).toISOString(), wf.id);
-    due();
+    const due = async () => (await t.app.db.run(`UPDATE workflow_runs SET next_run_at = ? WHERE workflow_id = ? AND status = 'waiting'`, new Date(Date.now() - 1000).toISOString(), wf.id));
+    await due();
     await t.app.tick();
     expect(mails).toHaveLength(2);
     expect(mails[1].subject).toBe('Still questions about “Online-Kurs”?');
@@ -166,34 +166,34 @@ describe('Warenkorbabbruch-Serie (recipe)', () => {
     t.app.events.emit(loc, 'product.purchased', { contactId: c.id, productId: product });
     await t.app.events.flush();
     expect(await tagsOf(c.id)).not.toContain('warenkorbabbruch');
-    due();
+    await due();
     await t.app.tick();
     expect(mails).toHaveLength(2);
-    expect(runs()[0].status).toBe('completed');
-    const log = JSON.parse(runs()[0].log);
+    expect((await runs())[0].status).toBe('completed');
+    const log = JSON.parse((await runs())[0].log);
     expect(log.some((l: any) => l.type === 'goal' && l.result === 'reached')).toBe(true);
   });
 
   it('runs to the end – three mails and the tag removed – when the contact does not buy', async () => {
-    const wf = t.app.db.get<any>(`SELECT id FROM workflows WHERE location_id = ? AND name = 'Abandoned cart series'`, loc);
+    const wf = (await t.app.db.get<any>(`SELECT id FROM workflows WHERE location_id = ? AND name = 'Abandoned cart series'`, loc));
     const c = await contact('ganz@kunde.example');
     mails.length = 0;
     await hook(expired({ customer_details: { email: 'ganz@kunde.example' } }));
     for (let i = 0; i < 2; i++) {
-      t.app.db.run(`UPDATE workflow_runs SET next_run_at = ? WHERE workflow_id = ? AND contact_id = ? AND status = 'waiting'`, new Date(Date.now() - 1000).toISOString(), wf.id, c.id);
+      await t.app.db.run(`UPDATE workflow_runs SET next_run_at = ? WHERE workflow_id = ? AND contact_id = ? AND status = 'waiting'`, new Date(Date.now() - 1000).toISOString(), wf.id, c.id);
       await t.app.tick();
     }
     expect(mails.map((m) => m.subject)).toEqual(['You left something behind, ganz', 'Still questions about “Online-Kurs”?', 'Last reminder: “Online-Kurs”']);
     expect(await tagsOf(c.id)).not.toContain('abandoned-cart');
-    expect(t.app.db.get<any>('SELECT status FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', wf.id, c.id).status).toBe('completed');
+    expect((await t.app.db.get<any>('SELECT status FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', wf.id, c.id)).status).toBe('completed');
   });
 
   it('can start again after the next abandoned checkout', async () => {
-    const wf = t.app.db.get<any>(`SELECT id FROM workflows WHERE location_id = ? AND name = 'Abandoned cart series'`, loc);
-    const c = t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'ganz@kunde.example'`);
+    const wf = (await t.app.db.get<any>(`SELECT id FROM workflows WHERE location_id = ? AND name = 'Abandoned cart series'`, loc));
+    const c = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'ganz@kunde.example'`));
     mails.length = 0;
     await hook(expired({ customer_details: { email: 'ganz@kunde.example' } }));
-    expect(t.app.db.all('SELECT id FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', wf.id, c.id)).toHaveLength(2);
+    expect((await t.app.db.all('SELECT id FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', wf.id, c.id))).toHaveLength(2);
     expect(mails).toHaveLength(1);
   });
 
@@ -203,7 +203,7 @@ describe('Warenkorbabbruch-Serie (recipe)', () => {
     mails.length = 0;
     await hook(expired({ customer_details: { email: 'ohne@kunde.example' } }));
     expect(mails).toHaveLength(0);
-    const m = t.app.db.get<any>(`SELECT status, error FROM messages WHERE contact_id = ? AND channel = 'email'`, c.id);
+    const m = (await t.app.db.get<any>(`SELECT status, error FROM messages WHERE contact_id = ? AND channel = 'email'`, c.id));
     expect(m.status).toBe('failed');
     expect(m.error).toContain('consent');
     // with a consent it goes

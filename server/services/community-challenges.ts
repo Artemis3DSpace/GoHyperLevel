@@ -1,3 +1,4 @@
+import { asyncFilter } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad, str } from '../core/http.js';
 import { addDaysYmd, hmInTz, ymdInTz } from '../core/time.js';
@@ -48,10 +49,10 @@ const validYmd = (s: string) => YMD.test(s) && ymdInTz(new Date(`${s}T12:00:00Z`
 
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5);
 export const totalDays = (c: Pick<Challenge, 'starts_on' | 'ends_on'>) => daysBetween(c.starts_on, c.ends_on) + 1;
-export const tzOf = (app: App, locationId: string) => app.location(locationId)?.timezone || 'Europe/Berlin';
-export const todayOf = (app: App, locationId: string, at = new Date()) => ymdInTz(at, tzOf(app, locationId));
+export const tzOf = async (app: App, locationId: string) => (await app.location(locationId))?.timezone || 'Europe/Berlin';
+export const todayOf = async (app: App, locationId: string, at = new Date()) => ymdInTz(at, (await tzOf(app, locationId)));
 
-export function cleanChallenge(app: App, g: { id: string; location_id: string }, input: any, cur: Partial<Challenge> = {}) {
+export async function cleanChallenge(app: App, g: { id: string; location_id: string }, input: any, cur: Partial<Challenge> = {}) {
   const b = input ?? {};
   const out: Record<string, any> = {};
   if (b.title !== undefined || !cur.title) out.title = str(b.title, 'Titel', { required: true, max: 120 });
@@ -92,7 +93,7 @@ export function cleanChallenge(app: App, g: { id: string; location_id: string },
   }
   if (b.badge_id !== undefined) {
     if (b.badge_id) {
-      const badge = badgeById(app, g.location_id, String(b.badge_id));
+      const badge = (await badgeById(app, g.location_id, String(b.badge_id)));
       if (!badge || badge.group_id !== g.id) throw bad('Dieses Abzeichen gibt es in der Gruppe nicht');
       out.badge_id = badge.id;
     } else out.badge_id = null;
@@ -124,11 +125,12 @@ export function cleanTasks(input: unknown, days: number): { day: number; title: 
   return out.sort((a, b) => a.day - b.day);
 }
 
-export const challengeById = (app: App, locationId: string, cid: string) => app.db.get<Challenge>('SELECT * FROM community_challenges WHERE id = ? AND location_id = ?', cid, locationId);
-export const tasksOf = (app: App, cid: string) => app.db.all<Task>('SELECT * FROM community_challenge_tasks WHERE challenge_id = ? ORDER BY day', cid);
+export const challengeById = async (app: App, locationId: string, cid: string) => (await app.db.get<Challenge>('SELECT * FROM community_challenges WHERE id = ? AND location_id = ?', cid, locationId));
+export const tasksOf = async (app: App, cid: string) => (await app.db.all<Task>('SELECT * FROM community_challenge_tasks WHERE challenge_id = ? ORDER BY day', cid));
 
 /** upcoming / running / over – by the calendar, independent of the status. */
-export function phaseOf(app: App, c: Challenge, today = todayOf(app, c.location_id)): 'upcoming' | 'running' | 'over' {
+export async function phaseOf(app: App, c: Challenge, today?: string): Promise<'upcoming' | 'running' | 'over'> {
+  if (today === undefined) today = (await todayOf(app, c.location_id));
   return today < c.starts_on ? 'upcoming' : today > c.ends_on ? 'over' : 'running';
 }
 
@@ -143,17 +145,17 @@ export interface Participant {
   last_day: string;
 }
 
-export const participantOf = (app: App, cid: string, contactId: string) => app.db.get<Participant>('SELECT * FROM community_challenge_members WHERE challenge_id = ? AND contact_id = ?', cid, contactId);
+export const participantOf = async (app: App, cid: string, contactId: string) => (await app.db.get<Participant>('SELECT * FROM community_challenge_members WHERE challenge_id = ? AND contact_id = ?', cid, contactId));
 
-export function joinChallenge(app: App, g: any, c: Challenge, contactId: string): Participant {
+export async function joinChallenge(app: App, g: any, c: Challenge, contactId: string): Promise<Participant> {
   if (c.status !== 'active') throw new HttpError(409, 'Diese Challenge ist nicht geöffnet.');
-  if (phaseOf(app, c) === 'over') throw new HttpError(409, 'Diese Challenge ist schon vorbei.');
-  const cur = participantOf(app, c.id, contactId);
+  if ((await phaseOf(app, c)) === 'over') throw new HttpError(409, 'Diese Challenge ist schon vorbei.');
+  const cur = (await participantOf(app, c.id, contactId));
   if (cur) return cur;
-  app.db.run('INSERT OR IGNORE INTO community_challenge_members (challenge_id, contact_id, location_id, joined_at, checkins, streak, best_streak, last_day) VALUES (?, ?, ?, ?, 0, 0, 0, \'\')', c.id, contactId, c.location_id, now());
-  logActivity(app, c.location_id, contactId, 'community.challenge_joined', `Challenge „${c.title}“ gestartet`);
+  await app.db.run('INSERT OR IGNORE INTO community_challenge_members (challenge_id, contact_id, location_id, joined_at, checkins, streak, best_streak, last_day) VALUES (?, ?, ?, ?, 0, 0, 0, \'\')', c.id, contactId, c.location_id, now());
+  await logActivity(app, c.location_id, contactId, 'community.challenge_joined', `Challenge „${c.title}“ gestartet`);
   app.events.emit(c.location_id, 'community.challenge_joined', { contactId, groupId: g.id, group: { id: g.id, name: g.name }, challenge: { id: c.id, title: c.title } });
-  return participantOf(app, c.id, contactId)!;
+  return (await participantOf(app, c.id, contactId))!;
 }
 
 export interface CheckinResult {
@@ -164,64 +166,65 @@ export interface CheckinResult {
 }
 
 /** A check-in for today. Joins on the first one. One per day; the goal triggers the bonus, the badge and the event. */
-export function checkIn(app: App, g: any, c: Challenge, contactId: string, note: unknown, at = new Date()): CheckinResult {
+export async function checkIn(app: App, g: any, c: Challenge, contactId: string, note: unknown, at = new Date()): Promise<CheckinResult> {
   if (c.status !== 'active') throw new HttpError(409, 'Diese Challenge ist nicht geöffnet.');
-  const today = todayOf(app, c.location_id, at);
-  const phase = phaseOf(app, c, today);
+  const today = (await todayOf(app, c.location_id, at));
+  const phase = (await phaseOf(app, c, today));
   if (phase === 'upcoming') throw new HttpError(409, 'Die Challenge hat noch nicht begonnen.');
   if (phase === 'over') throw new HttpError(409, 'Die Challenge ist vorbei.');
   const text = String(note ?? '').replace(/\r\n?/g, '\n').trim().slice(0, 600);
   if (c.require_note && text.length < 2) throw bad('Bitte schreib kurz dazu, was du heute gemacht hast.');
-  joinChallenge(app, g, c, contactId);
+  await joinChallenge(app, g, c, contactId);
   const rowId = id();
-  const ins = app.db.run('INSERT OR IGNORE INTO community_challenge_checkins (id, location_id, challenge_id, contact_id, day, note, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)', rowId, c.location_id, c.id, contactId, today, text, at.toISOString());
+  const ins = (await app.db.run('INSERT OR IGNORE INTO community_challenge_checkins (id, location_id, challenge_id, contact_id, day, note, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)', rowId, c.location_id, c.id, contactId, today, text, at.toISOString()));
   if (!ins.changes) throw new HttpError(409, 'Du hast heute schon eingecheckt – bis morgen!');
-  const days = new Set(app.db.all<{ day: string }>('SELECT day FROM community_challenge_checkins WHERE challenge_id = ? AND contact_id = ?', c.id, contactId).map((r) => r.day));
+  const days = new Set((await app.db.all<{ day: string }>('SELECT day FROM community_challenge_checkins WHERE challenge_id = ? AND contact_id = ?', c.id, contactId)).map((r) => r.day));
   let streak = 0;
   for (let d = today; days.has(d); d = addDaysYmd(d, -1)) streak++;
-  const prev = participantOf(app, c.id, contactId)!;
+  const prev = (await participantOf(app, c.id, contactId))!;
   const checkins = days.size;
   const done = checkins >= c.goal_days && !prev.completed_at;
-  app.db.run('UPDATE community_challenge_members SET checkins = ?, streak = ?, best_streak = MAX(best_streak, ?), last_day = ?, completed_at = COALESCE(completed_at, ?) WHERE challenge_id = ? AND contact_id = ?', checkins, streak, streak, today, done ? at.toISOString() : null, c.id, contactId);
-  const ext = extOf(app, g.id).points;
+  await app.db.run('UPDATE community_challenge_members SET checkins = ?, streak = ?, best_streak = MAX(best_streak, ?), last_day = ?, completed_at = COALESCE(completed_at, ?) WHERE challenge_id = ? AND contact_id = ?', checkins, streak, streak, today, done ? at.toISOString() : null, c.id, contactId);
+  const ext = (await extOf(app, g.id)).points;
   let points = c.points_checkin ?? ext.challenge_checkin;
-  if (points) award(app, g, contactId, points, 'challenge_checkin', rowId);
+  if (points) await award(app, g, contactId, points, 'challenge_checkin', rowId);
   if (done) {
     const bonus = c.points_complete ?? ext.challenge_complete;
-    if (bonus) award(app, g, contactId, bonus, 'challenge_complete', c.id);
+    if (bonus) await award(app, g, contactId, bonus, 'challenge_complete', c.id);
     points += bonus;
-    logActivity(app, c.location_id, contactId, 'community.challenge_completed', `Challenge „${c.title}“ geschafft`);
-    notify(app, g, [contactId], { kind: 'challenge', text: `Geschafft! Du hast die Challenge „${c.title}“ abgeschlossen.` });
-    const badge = c.badge_id ? badgeById(app, c.location_id, c.badge_id) : undefined;
-    if (badge) awardBadge(app, g, contactId, badge, '', `Challenge „${c.title}“`);
+    await logActivity(app, c.location_id, contactId, 'community.challenge_completed', `Challenge „${c.title}“ geschafft`);
+    await notify(app, g, [contactId], { kind: 'challenge', text: `Geschafft! Du hast die Challenge „${c.title}“ abgeschlossen.` });
+    const badge = c.badge_id ? (await badgeById(app, c.location_id, c.badge_id)) : undefined;
+    if (badge) await awardBadge(app, g, contactId, badge, '', `Challenge „${c.title}“`);
     app.events.emit(c.location_id, 'community.challenge_completed', { contactId, groupId: g.id, group: { id: g.id, name: g.name }, challenge: { id: c.id, title: c.title }, checkins });
   }
-  logActivity(app, c.location_id, contactId, 'community.challenge_checkin', `Check-in „${c.title}“ (${checkins}/${c.goal_days})`);
-  return { checkin: { id: rowId, day: today, note: text }, participant: participantOf(app, c.id, contactId)!, completed: done, points };
+  await logActivity(app, c.location_id, contactId, 'community.challenge_checkin', `Check-in „${c.title}“ (${checkins}/${c.goal_days})`);
+  return { checkin: { id: rowId, day: today, note: text }, participant: (await participantOf(app, c.id, contactId))!, completed: done, points };
 }
 
 /** Ranking of one challenge: check-ins, then the current streak, then who joined first. */
-export function challengeBoard(app: App, cid: string, limit = 20) {
-  return app.db.all<Participant>(
+export async function challengeBoard(app: App, cid: string, limit = 20) {
+  return (await app.db.all<Participant>(
     `SELECT p.* FROM community_challenge_members p JOIN community_challenges c ON c.id = p.challenge_id
      JOIN community_members m ON m.group_id = c.group_id AND m.contact_id = p.contact_id AND m.banned_at IS NULL
      WHERE p.challenge_id = ? AND p.checkins > 0 ORDER BY p.checkins DESC, p.streak DESC, p.joined_at LIMIT ?`,
     cid,
     limit,
-  );
+  ));
 }
 
-export function challengeCounts(app: App, cid: string) {
-  const r = app.db.get<{ members: number; done: number; checkins: number }>(
+export async function challengeCounts(app: App, cid: string) {
+  const r = (await app.db.get<{ members: number; done: number; checkins: number }>(
     'SELECT COUNT(*) AS members, COALESCE(SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS done, COALESCE(SUM(checkins), 0) AS checkins FROM community_challenge_members WHERE challenge_id = ?',
     cid,
-  )!;
+  ))!;
   return r;
 }
 
 /** Days of the challenge with the member's state: done, missed, today or still to come. */
-export function dayStates(app: App, c: Challenge, contactId: string, today = todayOf(app, c.location_id)) {
-  const done = new Set(app.db.all<{ day: string }>('SELECT day FROM community_challenge_checkins WHERE challenge_id = ? AND contact_id = ?', c.id, contactId).map((r) => r.day));
+export async function dayStates(app: App, c: Challenge, contactId: string, today?: string) {
+  if (today === undefined) today = (await todayOf(app, c.location_id));
+  const done = new Set((await app.db.all<{ day: string }>('SELECT day FROM community_challenge_checkins WHERE challenge_id = ? AND contact_id = ?', c.id, contactId)).map((r) => r.day));
   const n = totalDays(c);
   return Array.from({ length: n }, (_x, i) => {
     const day = addDaysYmd(c.starts_on, i);
@@ -230,35 +233,34 @@ export function dayStates(app: App, c: Challenge, contactId: string, today = tod
 }
 
 /** Challenges a member is in and has not checked into today – for the banner on the feed. */
-export function dueToday(app: App, groupId: string, contactId: string) {
-  return app.db
-    .all<Challenge>(`SELECT c.* FROM community_challenges c JOIN community_challenge_members p ON p.challenge_id = c.id AND p.contact_id = ? WHERE c.group_id = ? AND c.status = 'active' ORDER BY c.starts_on`, contactId, groupId)
-    .filter((c) => phaseOf(app, c) === 'running' && participantOf(app, c.id, contactId)!.last_day !== todayOf(app, c.location_id));
+export async function dueToday(app: App, groupId: string, contactId: string) {
+  return (await asyncFilter((await app.db
+    .all<Challenge>(`SELECT c.* FROM community_challenges c JOIN community_challenge_members p ON p.challenge_id = c.id AND p.contact_id = ? WHERE c.group_id = ? AND c.status = 'active' ORDER BY c.starts_on`, contactId, groupId)), async (c) => (await phaseOf(app, c)) === 'running' && (await participantOf(app, c.id, contactId))!.last_day !== (await todayOf(app, c.location_id))));
 }
 
 /** Once a day at the reminder hour: a bell entry (and push) for everybody who has not checked in yet. */
-export function sendReminders(app: App, at = new Date()): number {
+export async function sendReminders(app: App, at = new Date()): Promise<number> {
   let sent = 0;
-  for (const c of app.db.all<Challenge>(`SELECT * FROM community_challenges WHERE status = 'active' AND reminder_hour IS NOT NULL`)) {
-    const tz = tzOf(app, c.location_id);
+  for (const c of (await app.db.all<Challenge>(`SELECT * FROM community_challenges WHERE status = 'active' AND reminder_hour IS NOT NULL`))) {
+    const tz = (await tzOf(app, c.location_id));
     const today = ymdInTz(at, tz);
-    if (c.last_reminder_day === today || phaseOf(app, c, today) !== 'running') continue;
+    if (c.last_reminder_day === today || (await phaseOf(app, c, today)) !== 'running') continue;
     if (Number(hmInTz(at, tz).slice(0, 2)) < (c.reminder_hour ?? 0)) continue;
-    const g = app.db.get<any>('SELECT * FROM community_groups WHERE id = ?', c.group_id);
+    const g = (await app.db.get<any>('SELECT * FROM community_groups WHERE id = ?', c.group_id));
     if (!g) continue;
-    app.db.run('UPDATE community_challenges SET last_reminder_day = ? WHERE id = ?', today, c.id);
-    const who = app.db
+    await app.db.run('UPDATE community_challenges SET last_reminder_day = ? WHERE id = ?', today, c.id);
+    const who = (await app.db
       .all<{ contact_id: string }>(
         `SELECT p.contact_id FROM community_challenge_members p JOIN community_members m ON m.group_id = ? AND m.contact_id = p.contact_id AND m.banned_at IS NULL
          WHERE p.challenge_id = ? AND p.last_day != ?`,
         c.group_id,
         c.id,
         today,
-      )
+      ))
       .map((r) => r.contact_id);
     if (!who.length) continue;
     const day = daysBetween(c.starts_on, today) + 1;
-    notify(app, g, who, { kind: 'challenge', text: `Tag ${day} von „${c.title}“: Dein Check-in wartet.`, postId: c.id });
+    await notify(app, g, who, { kind: 'challenge', text: `Tag ${day} von „${c.title}“: Dein Check-in wartet.`, postId: c.id });
     sent += who.length;
   }
   return sent;

@@ -38,28 +38,28 @@ export const sepaPublicModule: Module = {
     const { db, router } = app;
     const tooMany = limiter(30, 10 * 60_000);
 
-    const find = (t: string): MandateRow | undefined => (TOKEN.test(t) ? db.get<MandateRow>('SELECT * FROM sepa_mandates WHERE capture_token = ?', t) : undefined);
-    const textOf = (m: MandateRow) => {
-      const s = settingsOf(app, m.location_id);
-      const cr = creditorOf(app, m.location_id, s);
+    const find = async (t: string): Promise<MandateRow | undefined> => (TOKEN.test(t) ? (await db.get<MandateRow>('SELECT * FROM sepa_mandates WHERE capture_token = ?', t)) : undefined);
+    const textOf = async (m: MandateRow) => {
+      const s = (await settingsOf(app, m.location_id));
+      const cr = (await creditorOf(app, m.location_id, s));
       return mandateText({ creditor_name: cr.name, creditor_address: cr.address, creditor_id: cr.creditor_id, reference: m.reference, scheme: m.scheme, kind: m.kind, prenotify_days: s.prenotify_days });
     };
 
-    const done = (loc: LocationRow | undefined, m: MandateRow) =>
-      shell(loc, 'Mandate issued', `<h1>Thank you – mandate issued</h1><p>Your SEPA direct debit mandate for <strong>${escapeHtml(creditorOf(app, m.location_id).name)}</strong> has been saved.</p>
+    const done = async (loc: LocationRow | undefined, m: MandateRow) =>
+      shell(loc, 'Mandate issued', `<h1>Thank you – mandate issued</h1><p>Your SEPA direct debit mandate for <strong>${escapeHtml((await creditorOf(app, m.location_id)).name)}</strong> has been saved.</p>
 <p class="muted">Mandate reference: <strong>${escapeHtml(m.reference)}</strong><br>Account: ${escapeHtml(maskIban(m.iban))}${m.signed_at ? `<br>Issued on: ${escapeHtml(m.signed_at.split('-').reverse().join('/'))}` : ''}</p>
 <p class="muted small">Before each collection, you will receive an advance notice showing the amount and due date. We have sent you a copy of the mandate by email, provided an email address is on file.</p>`);
 
     const gone = (loc: LocationRow | undefined, title: string, text: string, status = 410) => shell(loc, title, `<h1>${escapeHtml(title)}</h1><p class="muted">${escapeHtml(text)}</p>`, status);
 
-    const form = (ctx: Ctx, m: MandateRow, loc: LocationRow, error = '', v: Record<string, string> = {}): RawResult => {
-      const text = textOf(m);
-      const c = m.contact_id ? db.get<any>('SELECT first_name, last_name, company, address, postal_code, city, country FROM contacts WHERE id = ?', m.contact_id) : undefined;
+    const form = async (ctx: Ctx, m: MandateRow, loc: LocationRow, error = '', v: Record<string, string> = {}): Promise<RawResult> => {
+      const text = (await textOf(m));
+      const c = m.contact_id ? (await db.get<any>('SELECT first_name, last_name, company, address, postal_code, city, country FROM contacts WHERE id = ?', m.contact_id)) : undefined;
       const val = (k: string, fallback = '') => escapeHtml(v[k] ?? fallback);
       const field = (name: string, label: string, opts: { value?: string; required?: boolean; max?: number; auto?: string; hint?: string } = {}) =>
         `<label for="f-${name}">${escapeHtml(label)}${opts.required ? '' : ' <span class="muted">(optional)</span>'}</label><input id="f-${name}" name="${name}" value="${val(name, opts.value)}"${opts.required ? ' required' : ''} maxlength="${opts.max ?? 70}"${opts.auto ? ` autocomplete="${opts.auto}"` : ''} spellcheck="false">${opts.hint ? `<small class="muted">${escapeHtml(opts.hint)}</small>` : ''}`;
       const inner = `<h1>SEPA Direct Debit mandate</h1>
-<p class="muted">${escapeHtml(creditorOf(app, m.location_id).name || loc.name)} asks you for a ${m.scheme === 'B2B' ? 'SEPA Business-to-Business Direct Debit mandate' : 'SEPA Direct Debit mandate'}. Please read the text, enter your account details and confirm below.</p>
+<p class="muted">${escapeHtml((await creditorOf(app, m.location_id)).name || loc.name)} asks you for a ${m.scheme === 'B2B' ? 'SEPA Business-to-Business Direct Debit mandate' : 'SEPA Direct Debit mandate'}. Please read the text, enter your account details and confirm below.</p>
 <div class="mandate">${para(text)}</div>
 ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
 <form method="post" action="/sepa/m/${escapeHtml(encodeURIComponent(ctx.params.token))}">
@@ -78,44 +78,44 @@ ${field('signed_place', 'Place of signature', { value: c?.city ?? '', max: 60 })
     };
 
     /** What the token may show: the form (pending), the confirmation (signed) or why it does not work any more. */
-    const state = (m: MandateRow | undefined): { loc?: LocationRow; page?: RawResult } => {
+    const state = async (m: MandateRow | undefined): Promise<{ loc?: LocationRow; page?: RawResult }> => {
       if (!m) return { page: gone(undefined, 'Invalid link', 'This link is not valid.', 404) };
-      const loc = app.location(m.location_id);
+      const loc = (await app.location(m.location_id));
       if (!loc) return { page: gone(undefined, 'Invalid link', 'This link is not valid.', 404) };
-      if (m.status === 'active' || m.status === 'used' || m.status === 'final') return { loc, page: done(loc, m) };
+      if (m.status === 'active' || m.status === 'used' || m.status === 'final') return { loc, page: (await done(loc, m)) };
       if (m.status !== 'pending') return { loc, page: gone(loc, 'No longer valid', 'This mandate has been revoked. No further action is needed.') };
       if (!m.capture_expires_at || m.capture_expires_at <= new Date().toISOString()) return { loc, page: gone(loc, 'Link expired', `This link has expired. Please ask ${loc.name} for a new one.`) };
       return { loc };
     };
 
-    router.get('/sepa/m/:token', 'public', (ctx) => {
-      const m = find(ctx.params.token);
-      const s = state(m);
-      return s.page ?? form(ctx, m!, s.loc!);
+    router.get('/sepa/m/:token', 'public', async (ctx) => {
+      const m = (await find(ctx.params.token));
+      const s = (await state(m));
+      return s.page ?? (await form(ctx, m!, s.loc!));
     });
 
     router.post('/sepa/m/:token', 'public', async (ctx) => {
       if (tooMany(ctx.ip || 'x')) return gone(undefined, 'Too many attempts', 'Please wait a few minutes and try again.', 429);
-      const m = find(ctx.params.token);
-      const s = state(m);
+      const m = (await find(ctx.params.token));
+      const s = (await state(m));
       if (s.page) return s.page;
       const b = (ctx.body ?? {}) as Record<string, string>;
       const v = Object.fromEntries(['holder', 'iban', 'bic', 'street', 'postal_code', 'city', 'country', 'signed_place'].map((k) => [k, String(b[k] ?? '').slice(0, 100)]));
       if (b.agree !== '1' && (b.agree as unknown) !== true) return form(ctx, m!, s.loc!, 'Please confirm the mandate by ticking the box.', v);
-      if (String(b.text_hash ?? '') !== textHash(textOf(m!))) return form(ctx, m!, s.loc!, 'The mandate text has changed in the meantime – please read it again and then confirm.', v);
+      if (String(b.text_hash ?? '') !== textHash((await textOf(m!)))) return form(ctx, m!, s.loc!, 'The mandate text has changed in the meantime – please read it again and then confirm.', v);
       let signed: MandateRow;
       try {
-        signed = signOnline(app, m!, v, { ...metaOf(ctx), url: `${app.baseUrl()}/sepa/m` });
+        signed = (await signOnline(app, m!, v, { ...metaOf(ctx), url: `${app.baseUrl()}/sepa/m` }));
       } catch (e) {
         if (e instanceof HttpError && e.status === 400) return form(ctx, m!, s.loc!, e.message, v);
         if (e instanceof HttpError && e.status === 409) return redirect(`/sepa/m/${encodeURIComponent(ctx.params.token)}`, 303);
         throw e;
       }
-      auditLog(app, undefined, signed.location_id, 'sepa.mandate_signed', `SEPA mandate ${signed.reference} issued online (${maskIban(signed.iban)})`, signed.id, 'Account holder');
+      await auditLog(app, undefined, signed.location_id, 'sepa.mandate_signed', `SEPA mandate ${signed.reference} issued online (${maskIban(signed.iban)})`, signed.id, 'Account holder');
       if (signed.contact_id) {
-        const c = db.get<{ first_name: string; email: string }>('SELECT first_name, email FROM contacts WHERE id = ?', signed.contact_id);
+        const c = (await db.get<{ first_name: string; email: string }>('SELECT first_name, email FROM contacts WHERE id = ?', signed.contact_id));
         if (c?.email) {
-          const cr = creditorOf(app, signed.location_id);
+          const cr = (await creditorOf(app, signed.location_id));
           const body = `Hello${c.first_name ? ` ${c.first_name}` : ''},\n\nThank you – your SEPA direct debit mandate for ${cr.name} has been issued.\n\nMandate reference: ${signed.reference}\nCreditor ID: ${cr.creditor_id}\nAccount: ${maskIban(signed.iban)}\n\nThe text you agreed to:\n\n${signed.text}\n\nKind regards,\n${s.loc!.name}`;
           await sendToContact(app, signed.location_id, { contactId: signed.contact_id, channel: 'email', subject: `Your SEPA direct debit mandate ${signed.reference}`, body, source: 'SEPA mandate', ignoreDnd: true, purpose: 'transactional' }).catch((e) => console.error('[sepa] Confirmation', (e as Error).message));
         }

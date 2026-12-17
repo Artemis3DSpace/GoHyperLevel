@@ -30,8 +30,8 @@ export class BookingWriter {
     this.loc = env.locationId;
   }
 
-  private has(table: 'calendars' | 'forms'): boolean {
-    return (this.there[table] ??= !!this.db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table === 'calendars' ? 'appointments' : 'form_submissions'));
+  private async has(table: 'calendars' | 'forms'): Promise<boolean> {
+    return (this.there[table] ??= !!(await this.db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table === 'calendars' ? 'appointments' : 'form_submissions')));
   }
 
   private tell(key: string, m: string) {
@@ -41,22 +41,22 @@ export class BookingWriter {
   }
 
   /** The contact of an ext id, else an existing contact with that e-mail (nobody is created here). */
-  private contact(ext?: string, email?: string): string | null {
-    const local = this.host.contactLocal(ext);
+  private async contact(ext?: string, email?: string): Promise<string | null> {
+    const local = await this.host.contactLocal(ext);
     if (local && !local.startsWith('dry:')) return local;
-    if (email) return this.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', this.loc, normalizeEmail(email))?.id ?? null;
+    if (email) return (await this.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', this.loc, normalizeEmail(email)))?.id ?? null;
     return null;
   }
 
   // --- calendars ------------------------------------------------------------------------------------------------------
 
-  calendar(rec: RCalendar) {
-    const known = this.host.getId('calendar', rec.ext);
+  async calendar(rec: RCalendar) {
+    const known = await this.host.getId('calendar', rec.ext);
     if (this.env.dry) {
       this.host.stat('calendars', known ? 'updated' : 'created');
       return void this.host.virtual.add(`calendar:${rec.ext}`);
     }
-    if (!this.has('calendars')) {
+    if (!(await this.has('calendars'))) {
       this.host.stat('calendars', 'skipped');
       return void this.tell('nocal', `Calendar “${clip(rec.name, 60)}” not created: appointment booking is not available in this installation`);
     }
@@ -70,24 +70,24 @@ export class BookingWriter {
     const duration = Math.max(5, Math.min(1440, Math.round(rec.duration) || 30));
     const color = rec.color && /^#[0-9a-f]{6}$/i.test(rec.color) ? rec.color : '#2563eb';
     const row = { name: clip(rec.name, 120).trim() || 'Appointment', description: clip(rec.description, 2000), duration, availability: JSON.stringify(availability), timezone: rec.timezone || 'Europe/Berlin', color };
-    const have = known ? this.db.get<any>('SELECT * FROM calendars WHERE id = ? AND location_id = ?', known.local, this.loc) : undefined;
+    const have = known ? (await this.db.get<any>('SELECT * FROM calendars WHERE id = ? AND location_id = ?', known.local, this.loc)) : undefined;
     const print = (r: any) => fp(r.name, r.description, r.duration, r.availability, r.timezone, r.color, r.active);
     if (have) {
       if (known!.extra && print(have) !== known!.extra) {
         this.host.stat('calendars', 'skipped');
         return;
       }
-      this.db.update('calendars', have.id, row, this.loc);
-      this.host.setId('calendar', rec.ext, have.id, print(this.db.get('SELECT * FROM calendars WHERE id = ?', have.id)));
+      await this.db.update('calendars', have.id, row, this.loc);
+      await this.host.setId('calendar', rec.ext, have.id, print((await this.db.get('SELECT * FROM calendars WHERE id = ?', have.id))));
       this.host.stat('calendars', 'updated');
       return;
     }
     const base = slugify(row.name).slice(0, 50) || 'date';
     let slug = base;
     // Slugs are unique across the whole installation (they are part of the public booking address).
-    for (let i = 2; this.db.get('SELECT 1 FROM calendars WHERE slug = ?', slug); i++) slug = `${base}-${i}`;
+    for (let i = 2; (await this.db.get('SELECT 1 FROM calendars WHERE slug = ?', slug)); i++) slug = `${base}-${i}`;
     const cid = id();
-    this.db.insert('calendars', {
+    await this.db.insert('calendars', {
       id: cid,
       location_id: this.loc,
       slug,
@@ -101,21 +101,21 @@ export class BookingWriter {
       created_at: now(),
       ...row,
     });
-    this.host.setId('calendar', rec.ext, cid, print(this.db.get('SELECT * FROM calendars WHERE id = ?', cid)));
-    this.host.item('calendar', cid, rec.ext, true);
+    await this.host.setId('calendar', rec.ext, cid, print((await this.db.get('SELECT * FROM calendars WHERE id = ?', cid))));
+    await this.host.item('calendar', cid, rec.ext, true);
     this.host.stat('calendars', 'created');
   }
 
   // --- appointments ---------------------------------------------------------------------------------------------------
 
-  appointment(rec: RAppointment) {
-    const known = this.host.getId('appointment', rec.ext);
+  async appointment(rec: RAppointment) {
+    const known = await this.host.getId('appointment', rec.ext);
     if (this.env.dry) {
       this.host.stat('appointments', known ? 'updated' : 'created');
       return void this.host.virtual.add(`appointment:${rec.ext}`);
     }
-    const cal = this.host.getId('calendar', rec.calendar);
-    if (!this.has('calendars') || !cal || cal.local.startsWith('dry:') || !this.db.get('SELECT 1 FROM calendars WHERE id = ? AND location_id = ?', cal.local, this.loc)) {
+    const cal = await this.host.getId('calendar', rec.calendar);
+    if (!(await this.has('calendars')) || !cal || cal.local.startsWith('dry:') || !(await this.db.get('SELECT 1 FROM calendars WHERE id = ? AND location_id = ?', cal.local, this.loc))) {
       this.host.stat('appointments', 'skipped');
       return void this.tell(`nocal:${rec.calendar}`, `Appointments skipped: the calendar “${clip(rec.calendar, 40)}” has not been created`);
     }
@@ -125,46 +125,46 @@ export class BookingWriter {
       this.host.stat('appointments', 'skipped');
       return;
     }
-    const contact = this.contact(rec.contact, rec.contact_hint?.email);
+    const contact = await this.contact(rec.contact, rec.contact_hint?.email);
     const row = { calendar_id: cal.local, contact_id: contact, title: clip(rec.title, 300).trim() || 'Appointment', start_at: start, end_at: end, status: rec.status === 'cancelled' ? 'cancelled' : 'confirmed', notes: clip(rec.notes, 5000) };
     const print = (r: any) => fp(r.calendar_id, r.contact_id, r.title, r.start_at, r.end_at, r.status, r.notes);
-    const have = known ? this.db.get<any>('SELECT * FROM appointments WHERE id = ? AND location_id = ?', known.local, this.loc) : undefined;
+    const have = known ? (await this.db.get<any>('SELECT * FROM appointments WHERE id = ? AND location_id = ?', known.local, this.loc)) : undefined;
     if (have) {
       if (known!.extra && print(have) !== known!.extra) {
         this.host.stat('appointments', 'skipped');
         return;
       }
-      this.db.update('appointments', have.id, row, this.loc);
-      this.host.setId('appointment', rec.ext, have.id, print(this.db.get('SELECT * FROM appointments WHERE id = ?', have.id)));
+      await this.db.update('appointments', have.id, row, this.loc);
+      await this.host.setId('appointment', rec.ext, have.id, print((await this.db.get('SELECT * FROM appointments WHERE id = ?', have.id))));
       this.host.stat('appointments', 'updated');
       return;
     }
     const aid = id();
-    this.db.insert('appointments', { id: aid, location_id: this.loc, manage_token: token(18), reminder_sent: 1, reminders_sent: '{}', external_id: null, source: clip(`Import: ${this.env.label}`, 60), created_at: iso(rec.created_at) ?? now(), ...row });
-    this.host.setId('appointment', rec.ext, aid, print(this.db.get('SELECT * FROM appointments WHERE id = ?', aid)));
-    this.host.item('appointment', aid, rec.ext, true);
+    await this.db.insert('appointments', { id: aid, location_id: this.loc, manage_token: token(18), reminder_sent: 1, reminders_sent: '{}', external_id: null, source: clip(`Import: ${this.env.label}`, 60), created_at: iso(rec.created_at) ?? now(), ...row });
+    await this.host.setId('appointment', rec.ext, aid, print((await this.db.get('SELECT * FROM appointments WHERE id = ?', aid))));
+    await this.host.item('appointment', aid, rec.ext, true);
     this.host.stat('appointments', 'created');
   }
 
   // --- form answers ---------------------------------------------------------------------------------------------------
 
-  submission(rec: RSubmission) {
-    const known = this.host.getId('submission', rec.ext);
+  async submission(rec: RSubmission) {
+    const known = await this.host.getId('submission', rec.ext);
     if (this.env.dry) {
       this.host.stat('submissions', known ? 'updated' : 'created');
       return void this.host.virtual.add(`submission:${rec.ext}`);
     }
-    const form = this.host.getId('form', rec.form);
-    if (!this.has('forms') || !form || form.local.startsWith('dry:') || !this.db.get('SELECT 1 FROM forms WHERE id = ? AND location_id = ?', form.local, this.loc)) {
+    const form = await this.host.getId('form', rec.form);
+    if (!(await this.has('forms')) || !form || form.local.startsWith('dry:') || !(await this.db.get('SELECT 1 FROM forms WHERE id = ? AND location_id = ?', form.local, this.loc))) {
       this.host.stat('submissions', 'skipped');
       return void this.tell(`noform:${rec.form}`, `Replies skipped: the form “${clip(rec.form, 40)}” has not been created (include the “Forms” section)`);
     }
-    const have = known ? this.db.get<{ id: string; contact_id: string | null }>('SELECT id, contact_id FROM form_submissions WHERE id = ? AND location_id = ?', known.local, this.loc) : undefined;
+    const have = known ? (await this.db.get<{ id: string; contact_id: string | null }>('SELECT id, contact_id FROM form_submissions WHERE id = ? AND location_id = ?', known.local, this.loc)) : undefined;
     if (have) {
       // An answer sheet does not change at the old tool either – only a contact that has come to exist since is linked.
       if (!have.contact_id) {
-        const c = this.contact(rec.contact, rec.contact_hint?.email);
-        if (c) this.db.update('form_submissions', have.id, { contact_id: c }, this.loc);
+        const c = (await this.contact(rec.contact, rec.contact_hint?.email));
+        if (c) await this.db.update('form_submissions', have.id, { contact_id: c }, this.loc);
       }
       return void this.host.stat('submissions', 'updated');
     }
@@ -174,9 +174,9 @@ export class BookingWriter {
       if (v !== '' && !(Array.isArray(v) && !v.length)) answers[clip(q, 300) || 'Response'] = v;
     }
     const sid = id();
-    this.db.insert('form_submissions', { id: sid, location_id: this.loc, form_id: form.local, contact_id: this.contact(rec.contact, rec.contact_hint?.email), data: answers, meta: { ...rec.meta, import: this.env.label }, created_at: iso(rec.at) ?? now() });
-    this.host.setId('submission', rec.ext, sid);
-    this.host.item('form_submission', sid, rec.ext, true);
+    await this.db.insert('form_submissions', { id: sid, location_id: this.loc, form_id: form.local, contact_id: (await this.contact(rec.contact, rec.contact_hint?.email)), data: answers, meta: { ...rec.meta, import: this.env.label }, created_at: iso(rec.at) ?? now() });
+    await this.host.setId('submission', rec.ext, sid);
+    await this.host.item('form_submission', sid, rec.ext, true);
     this.host.stat('submissions', 'created');
   }
 }
@@ -186,10 +186,10 @@ export class BookingWriter {
 type Item = { kind: string; local_id: string; ext_id: string; created: number };
 
 /** Answer sheets go before the forms (a form takes its answers along when it is deleted, which would hide them from the count). */
-export function undoSubmissions(app: App, loc: string, items: Item[], h: Pick<UndoHelpers, 'del'>) {
+export async function undoSubmissions(app: App, loc: string, items: Item[], h: Pick<UndoHelpers, 'del'>) {
   for (const it of items.filter((i) => i.kind === 'form_submission' && i.created)) {
     try {
-      if (app.db.run('DELETE FROM form_submissions WHERE id = ? AND location_id = ?', it.local_id, loc).changes) h.del('submissions');
+      if ((await app.db.run('DELETE FROM form_submissions WHERE id = ? AND location_id = ?', it.local_id, loc)).changes) h.del('submissions');
     } catch {
       /* forms not installed */
     }
@@ -197,24 +197,24 @@ export function undoSubmissions(app: App, loc: string, items: Item[], h: Pick<Un
 }
 
 /** Appointments first, then the calendars nobody booked into since. */
-export function undoBooking(app: App, loc: string, items: Item[], h: UndoHelpers) {
+export async function undoBooking(app: App, loc: string, items: Item[], h: UndoHelpers) {
   const db = app.db;
   for (const it of items.filter((i) => i.kind === 'appointment' && i.created)) {
     try {
-      if (db.run('DELETE FROM appointments WHERE id = ? AND location_id = ?', it.local_id, loc).changes) (h.del('appointments'), h.gone.push(it.local_id));
+      if ((await db.run('DELETE FROM appointments WHERE id = ? AND location_id = ?', it.local_id, loc)).changes) (h.del('appointments'), h.gone.push(it.local_id));
     } catch {
       /* calendars not installed */
     }
   }
   for (const it of items.filter((i) => i.kind === 'calendar' && i.created)) {
     try {
-      if (!db.get('SELECT 1 FROM calendars WHERE id = ? AND location_id = ?', it.local_id, loc)) continue;
-      if (db.get('SELECT 1 FROM appointments WHERE calendar_id = ? LIMIT 1', it.local_id)) {
+      if (!(await db.get('SELECT 1 FROM calendars WHERE id = ? AND location_id = ?', it.local_id, loc))) continue;
+      if ((await db.get('SELECT 1 FROM appointments WHERE calendar_id = ? LIMIT 1', it.local_id))) {
         h.keep('calendars');
         h.notes.push('A calendar is kept because it contains appointments that are not related to the move.');
         continue;
       }
-      if (db.run('DELETE FROM calendars WHERE id = ? AND location_id = ?', it.local_id, loc).changes) (h.del('calendars'), h.gone.push(it.local_id));
+      if ((await db.run('DELETE FROM calendars WHERE id = ? AND location_id = ?', it.local_id, loc)).changes) (h.del('calendars'), h.gone.push(it.local_id));
     } catch {
       /* calendars not installed */
     }

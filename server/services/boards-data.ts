@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 /**
  * Living Boards: reading the data of a board's widgets for one viewer. Each widget runs on its own: a widget that
  * fails, is locked or has nothing to show never breaks the board. The viewer's rights decide everything – the widget
@@ -6,6 +7,7 @@
  */
 
 import type { App } from '../core/app.js';
+import { runGuards } from '../core/guards.js';
 import { HttpError, type Ctx } from '../core/http.js';
 import { callRoute } from './route-call.js';
 import type { BoardSpec, WidgetInst } from './boards-model.js';
@@ -17,11 +19,11 @@ export interface WidgetData {
 }
 
 /** The guards' refusal for a route (member right, SaaS plan) in the viewer's words, or null when the viewer may use it. */
-export function denial(app: App, ctx: Ctx, path: string): string | null {
+export async function denial(app: App, ctx: Ctx, path: string): Promise<string | null> {
   const url = new URL(path, 'http://local');
   const sub: Ctx = { ...ctx, method: 'GET', url, path: url.pathname, query: url.searchParams, params: {}, body: {}, rawBody: '' };
   try {
-    for (const g of app.guards) g(sub, 'location');
+    await runGuards(app, sub, 'location');
     return null;
   } catch (e) {
     if (e instanceof HttpError) return e.message;
@@ -29,8 +31,8 @@ export function denial(app: App, ctx: Ctx, path: string): string | null {
   }
 }
 
-export function widgetCtx(app: App, ctx: Ctx): WidgetCtx {
-  const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
+export async function widgetCtx(app: App, ctx: Ctx): Promise<WidgetCtx> {
+  const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
   return {
     app,
     ctx,
@@ -38,7 +40,7 @@ export function widgetCtx(app: App, ctx: Ctx): WidgetCtx {
     tz,
     user: ctx.user,
     now: new Date(),
-    allowed: (path) => denial(app, ctx, path) === null,
+    allowed: async (path) => (await denial(app, ctx, path)) === null,
     // Widgets only read: even a POST (a report run) changes nothing, so it leaves no audit entry.
     call: (method, path, body) => callRoute(app, ctx, method, path, body ?? {}, { quiet: true }),
   };
@@ -54,11 +56,11 @@ export async function widgetData(app: App, ctx: Ctx, w: WidgetInst, reg: WidgetR
   if (!def) return done(message(`Dieses Widget („${w.type}“) ist auf diesem Server nicht verfügbar.`, 'yellow'));
   if (!def.data) return done(message('Dieses Widget zeigt keine Daten.'));
   if (def.access) {
-    const why = denial(app, ctx, def.access);
+    const why = await denial(app, ctx, def.access);
     if (why) return done({ kind: 'locked', reason: why });
   }
   try {
-    const view = await def.data(widgetCtx(app, ctx), w.config);
+    const view = await def.data((await widgetCtx(app, ctx)), w.config);
     return done(view);
   } catch (e) {
     if (e instanceof HttpError) {
@@ -75,7 +77,7 @@ export async function widgetData(app: App, ctx: Ctx, w: WidgetInst, reg: WidgetR
 export async function boardData(app: App, ctx: Ctx, spec: BoardSpec, reg: WidgetRegistry, ids?: string[]): Promise<Record<string, WidgetData>> {
   const list = spec.widgets.filter((w) => !ids || ids.includes(w.id));
   const out: Record<string, WidgetData> = {};
-  const results = await Promise.all(list.map((w) => widgetData(app, ctx, w, reg)));
+  const results = await Promise.all((await asyncMap(list, async (w) => (await widgetData(app, ctx, w, reg)))));
   list.forEach((w, i) => (out[w.id] = results[i]));
   return out;
 }

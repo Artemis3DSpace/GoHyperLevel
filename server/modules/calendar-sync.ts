@@ -32,7 +32,7 @@ type IcsFetch = (url: string, init: { headers: Record<string, string> }) => Prom
 const guardedFetch: IcsFetch = (url, init) => safeFetch(url, { headers: init.headers, timeoutMs: 20_000, maxBytes: MAX_BYTES });
 
 export async function syncCalendar(app: App, calId: string, fetchImpl: IcsFetch = guardedFetch) {
-  const cal = parseJson(app.db.get('SELECT * FROM calendars WHERE id = ?', calId), ['settings']);
+  const cal = parseJson((await app.db.get('SELECT * FROM calendars WHERE id = ?', calId)), ['settings']);
   if (!cal) throw new Error('Kalender nicht gefunden');
   const urls: string[] = (cal.settings.ical_import ?? []).filter(Boolean);
   const from = new Date(Date.now() - 864e5);
@@ -53,11 +53,11 @@ export async function syncCalendar(app: App, calId: string, fetchImpl: IcsFetch 
     }
   }
   const status = { at: now(), ok: !errors.length, events: rows.length, message: errors.join(' · ') };
-  app.db.tx(() => {
+  await app.db.tx(async () => {
     // Keep the old busy times of a source that failed this round.
-    if (!errors.length || rows.length) app.db.run('DELETE FROM external_busy WHERE calendar_id = ?', cal.id);
-    for (const e of rows) app.db.insert('external_busy', { calendar_id: cal.id, start_at: e.start_at, end_at: e.end_at, summary: e.summary.slice(0, 200), source: e.source, fetched_at: now() });
-    app.db.run(`UPDATE calendars SET settings = json_set(settings, '$.ical_status', json(?)) WHERE id = ?`, JSON.stringify(status), cal.id);
+    if (!errors.length || rows.length) await app.db.run('DELETE FROM external_busy WHERE calendar_id = ?', cal.id);
+    for (const e of rows) await app.db.insert('external_busy', { calendar_id: cal.id, start_at: e.start_at, end_at: e.end_at, summary: e.summary.slice(0, 200), source: e.source, fetched_at: now() });
+    await app.db.run(`UPDATE calendars SET settings = json_set(settings, '$.ical_status', json(?)) WHERE id = ?`, JSON.stringify(status), cal.id);
   });
   return status;
 }
@@ -79,13 +79,13 @@ export const calendarSyncModule: Module = {
   register(app) {
     const { db, router } = app;
 
-    app.services.externalBusy = (cal: { id: string }, from: string, to: string) =>
-      db.all('SELECT start_at, end_at FROM external_busy WHERE calendar_id = ? AND end_at > ? AND start_at < ?', cal.id, from, to);
+    app.services.externalBusy = async (cal: { id: string }, from: string, to: string) =>
+      (await db.all('SELECT start_at, end_at FROM external_busy WHERE calendar_id = ? AND end_at > ? AND start_at < ?', cal.id, from, to));
 
-    const getCal = (loc: string, id: string) => parseJson(db.get('SELECT * FROM calendars WHERE id = ? AND location_id = ?', id, loc), ['settings']);
+    const getCal = async (loc: string, id: string) => parseJson((await db.get('SELECT * FROM calendars WHERE id = ? AND location_id = ?', id, loc)), ['settings']);
 
     router.post('/api/calendars/:id/sync', 'location', async (ctx) => {
-      const cal = getCal(ctx.locationId, ctx.params.id);
+      const cal = (await getCal(ctx.locationId, ctx.params.id));
       if (!cal) throw notFound();
       if (Array.isArray(ctx.body.urls)) {
         const urls = ctx.body.urls.map(String).map((u: string) => u.trim()).filter(Boolean).slice(0, 10);
@@ -96,45 +96,45 @@ export const calendarSyncModule: Module = {
             throw bad((e as Error).message);
           }
         }
-        db.run(`UPDATE calendars SET settings = json_set(settings, '$.ical_import', json(?)) WHERE id = ?`, JSON.stringify(urls), cal.id);
+        await db.run(`UPDATE calendars SET settings = json_set(settings, '$.ical_import', json(?)) WHERE id = ?`, JSON.stringify(urls), cal.id);
       }
-      return syncCalendar(app, cal.id);
+      return (await syncCalendar(app, cal.id));
     });
 
-    router.get('/api/calendars/:id/busy', 'location', (ctx) => {
-      const cal = getCal(ctx.locationId, ctx.params.id);
+    router.get('/api/calendars/:id/busy', 'location', async (ctx) => {
+      const cal = (await getCal(ctx.locationId, ctx.params.id));
       if (!cal) throw notFound();
-      return db.all('SELECT start_at, end_at, summary FROM external_busy WHERE calendar_id = ? AND end_at > ? ORDER BY start_at LIMIT 200', cal.id, now());
+      return (await db.all('SELECT start_at, end_at, summary FROM external_busy WHERE calendar_id = ? AND end_at > ? ORDER BY start_at LIMIT 200', cal.id, now()));
     });
 
     /** The private feed address (made on first request). */
-    router.get('/api/calendars/:id/feed', 'location', (ctx) => {
-      const cal = getCal(ctx.locationId, ctx.params.id);
+    router.get('/api/calendars/:id/feed', 'location', async (ctx) => {
+      const cal = (await getCal(ctx.locationId, ctx.params.id));
       if (!cal) throw notFound();
       let t = cal.settings.feed_token;
       // A token another calendar also carries (copied by an old snapshot) is replaced, never handed out.
-      const shared = !!t && !!db.get(`SELECT 1 AS x FROM calendars WHERE json_extract(settings, '$.feed_token') = ? AND id != ?`, t, cal.id);
+      const shared = !!t && !!(await db.get(`SELECT 1 AS x FROM calendars WHERE json_extract(settings, '$.feed_token') = ? AND id != ?`, t, cal.id));
       if (!t || shared || ctx.query.get('renew') === '1') {
         t = token(18);
-        db.run(`UPDATE calendars SET settings = json_set(settings, '$.feed_token', ?) WHERE id = ?`, t, cal.id);
+        await db.run(`UPDATE calendars SET settings = json_set(settings, '$.feed_token', ?) WHERE id = ?`, t, cal.id);
       }
       const url = `${app.baseUrl()}/cal/${t}.ics`;
       return { url, webcal: url.replace(/^https?:/, 'webcal:') };
     });
 
-    router.get('/cal/:file', 'public', (ctx) => {
+    router.get('/cal/:file', 'public', async (ctx) => {
       const t = ctx.params.file.replace(/\.ics$/, '');
-      const found = parseRows(db.all(`SELECT * FROM calendars WHERE json_extract(settings, '$.feed_token') = ?`, t), ['settings']);
+      const found = parseRows((await db.all(`SELECT * FROM calendars WHERE json_extract(settings, '$.feed_token') = ?`, t)), ['settings']);
       // Ambiguous (a token copied into another sub-account by an old snapshot): serve nothing rather than the wrong calendar.
       const cal = found.length === 1 ? found[0] : undefined;
       if (!t || !cal) throw notFound();
-      const appts = db.all(
+      const appts = (await db.all(
         `SELECT a.*, c.first_name, c.last_name, c.email, c.phone FROM appointments a LEFT JOIN contacts c ON c.id = a.contact_id
          WHERE a.calendar_id = ? AND a.start_at > ? AND a.start_at < ? ORDER BY a.start_at`,
         cal.id,
         new Date(Date.now() - 30 * 864e5).toISOString(),
         new Date(Date.now() + 366 * 864e5).toISOString(),
-      );
+      ));
       const feed = icsFeed(
         cal.name,
         appts.map((a) => ({
@@ -156,7 +156,7 @@ export const calendarSyncModule: Module = {
       if (running) return;
       running = true;
       try {
-        const due = parseRows(db.all(`SELECT id, settings FROM calendars WHERE active = 1 AND json_array_length(COALESCE(json_extract(settings, '$.ical_import'), '[]')) > 0`), ['settings']);
+        const due = parseRows((await db.all(`SELECT id, settings FROM calendars WHERE active = 1 AND json_array_length(COALESCE(json_extract(settings, '$.ical_import'), '[]')) > 0`)), ['settings']);
         for (const c of due) {
           const last = c.settings.ical_status?.at ? new Date(c.settings.ical_status.at).getTime() : 0;
           if (Date.now() - last >= SYNC_EVERY_MS) await syncCalendar(app, c.id).catch((e) => console.error('[calendar-sync]', e));

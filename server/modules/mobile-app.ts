@@ -40,8 +40,8 @@ export function normalizeFingerprint(v: unknown): string {
   return CERT_RE.test(out) ? out : '';
 }
 
-export function mobileAppSettings(app: App): MobileAppSettings {
-  const row = app.db.get('SELECT value FROM agency_settings WHERE key = ?', 'mobile_app');
+export async function mobileAppSettings(app: App): Promise<MobileAppSettings> {
+  const row = (await app.db.get('SELECT value FROM agency_settings WHERE key = ?', 'mobile_app'));
   const s = row ? JSON.parse(row.value) : {};
   return { cert_sha256: String(s.cert_sha256 ?? ''), package_name: String(s.package_name ?? ''), min_supported_code: Math.max(0, Math.round(Number(s.min_supported_code) || 0)) };
 }
@@ -50,35 +50,35 @@ export function mobileAppSettings(app: App): MobileAppSettings {
  * Fingerprints App Links trust: agency setting, else PGHL_ANDROID_CERT_SHA256 (comma-separated). Nothing is
  * trusted by default – every self-hoster signs the app with their own key.
  */
-export function certFingerprints(app: App): string[] {
-  const raw = mobileAppSettings(app).cert_sha256 || process.env.PGHL_ANDROID_CERT_SHA256 || '';
+export async function certFingerprints(app: App): Promise<string[]> {
+  const raw = (await mobileAppSettings(app)).cert_sha256 || process.env.PGHL_ANDROID_CERT_SHA256 || '';
   return [...new Set(raw.split(/[\s,;]+/).map(normalizeFingerprint).filter(Boolean))];
 }
 
 /** Package name App Links name: agency setting, else PGHL_ANDROID_PACKAGE, else the open-source default. */
-export function androidPackage(app: App): string {
+export async function androidPackage(app: App): Promise<string> {
   const env = String(process.env.PGHL_ANDROID_PACKAGE ?? '').trim();
-  return mobileAppSettings(app).package_name || (PACKAGE_RE.test(env) ? env : ANDROID_PACKAGE);
+  return (await mobileAppSettings(app)).package_name || (PACKAGE_RE.test(env) ? env : ANDROID_PACKAGE);
 }
 
 /** assetlinks.json: empty until a signing certificate is configured (then App Links verify for that build). */
-export function assetLinks(app: App) {
-  const certs = certFingerprints(app);
+export async function assetLinks(app: App) {
+  const certs = (await certFingerprints(app));
   if (!certs.length) return [];
-  return [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: androidPackage(app), sha256_cert_fingerprints: certs } }];
+  return [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: (await androidPackage(app)), sha256_cert_fingerprints: certs } }];
 }
 
 /**
  * Whether a request may send a large raw body (an app binary) – a signed-in admin or an agency write key, checked from the
  * headers before the bytes are read (and again by the normal auth). Shared with modules/desktop-app.ts.
  */
-export function mayUploadRaw(app: App, req: any, cookies: Record<string, string>): boolean {
+export async function mayUploadRaw(app: App, req: any, cookies: Record<string, string>): Promise<boolean> {
   const bearer = String(req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
   try {
-    if (bearer?.startsWith('pghla_')) return !!app.db.get(`SELECT id FROM agency_api_keys WHERE key_hash = ? AND scope = 'write'`, sha256(bearer));
+    if (bearer?.startsWith('pghla_')) return !!(await app.db.get(`SELECT id FROM agency_api_keys WHERE key_hash = ? AND scope = 'write'`, sha256(bearer)));
     const sid = cookies[SESSION_COOKIE];
     if (!sid || bearer) return false;
-    return app.db.get(`SELECT u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`, sha256(sid), now())?.role === 'admin';
+    return (await app.db.get(`SELECT u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`, sha256(sid), now()))?.role === 'admin';
   } catch {
     return false;
   }
@@ -102,10 +102,11 @@ export const mobileAppModule: Module = {
   register(app) {
     const { db, router } = app;
     const dir = join(app.config.dataDir, 'mobile-app');
-    const latest = () => db.get('SELECT * FROM mobile_app_releases ORDER BY version_code DESC, created_at DESC LIMIT 1');
+    const latest = async () => (await db.get('SELECT * FROM mobile_app_releases ORDER BY version_code DESC, created_at DESC LIMIT 1'));
     const apkUrl = () => `${app.baseUrl()}/downloads/hyperlevel.apk`;
-    const info = (r = latest()) =>
-      r
+    const info = async (r?: any) => {
+      r ??= await latest();
+      return r
         ? {
             version_code: Number(r.version_code),
             version_name: r.version_name,
@@ -113,11 +114,12 @@ export const mobileAppModule: Module = {
             sha256: r.sha256,
             size: Number(r.size),
             changelog: r.changelog,
-            min_supported_code: Math.max(Number(r.min_supported_code ?? 0), mobileAppSettings(app).min_supported_code),
+            min_supported_code: Math.max(Number(r.min_supported_code ?? 0), (await mobileAppSettings(app)).min_supported_code),
             uploaded_at: r.created_at,
             page_url: `${app.baseUrl()}/android`,
           }
         : null;
+    };
     app.services.mobileAppInfo = () => info();
 
     /**
@@ -126,10 +128,10 @@ export const mobileAppModule: Module = {
      */
     const uploader = (req: any, cookies: Record<string, string>) => mayUploadRaw(app, req, cookies);
     const prevLimit = app.services.rawBodyLimit;
-    app.services.rawBodyLimit = (method: string, path: string, req: any, cookies: Record<string, string>): number | undefined =>
-      method === 'PUT' && path === '/api/mobile/app' && uploader(req, cookies) ? MAX_APK : prevLimit?.(method, path, req, cookies);
+    app.services.rawBodyLimit = async (method: string, path: string, req: any, cookies: Record<string, string>): Promise<number | undefined> =>
+      method === 'PUT' && path === '/api/mobile/app' && (await uploader(req, cookies)) ? MAX_APK : prevLimit?.(method, path, req, cookies);
 
-    router.put('/api/mobile/app', 'admin', (ctx: Ctx) => {
+    router.put('/api/mobile/app', 'admin', async (ctx: Ctx) => {
       if (ctx.via === 'app') throw new HttpError(403, 'Hochladen nur im Browser oder mit einem Agentur-Schlüssel');
       const buf = ctx.rawBuffer;
       if (!buf?.length) throw bad('APK fehlt (Datei als Rohdaten im Body, content-type: application/vnd.android.package-archive)');
@@ -144,7 +146,7 @@ export const mobileAppModule: Module = {
       } catch {
         throw bad('x-changelog bitte URL-kodiert senden');
       }
-      const cur = latest();
+      const cur = (await latest());
       if (cur && code < Number(cur.version_code)) throw bad(`Versionscode ${code} ist älter als die aktuelle Version (${cur.version_code})`);
       const minCode = Math.max(0, Math.round(num(ctx.req.headers['x-min-supported-code'], 0)));
       mkdirSync(dir, { recursive: true });
@@ -162,33 +164,33 @@ export const mobileAppModule: Module = {
         uploaded_by: ctx.user?.id ?? null,
         created_at: now(),
       };
-      db.tx(() => {
+      await db.tx(async () => {
         // The same version code again replaces that build.
-        for (const old of db.all('SELECT id, file FROM mobile_app_releases WHERE version_code = ?', code)) {
+        for (const old of (await db.all('SELECT id, file FROM mobile_app_releases WHERE version_code = ?', code))) {
           rmSync(join(dir, old.file), { force: true });
-          db.run('DELETE FROM mobile_app_releases WHERE id = ?', old.id);
+          await db.run('DELETE FROM mobile_app_releases WHERE id = ?', old.id);
         }
-        db.insert('mobile_app_releases', row);
+        await db.insert('mobile_app_releases', row);
         // Only the newest few files stay on disk; older rows remain as history.
-        for (const old of db.all(`SELECT id, file FROM mobile_app_releases WHERE file != '' ORDER BY version_code DESC, created_at DESC LIMIT -1 OFFSET ${KEEP_FILES}`)) {
+        for (const old of (await db.all(`SELECT id, file FROM mobile_app_releases WHERE file != '' ORDER BY version_code DESC, created_at DESC OFFSET ${KEEP_FILES}`))) {
           rmSync(join(dir, old.file), { force: true });
-          db.run(`UPDATE mobile_app_releases SET file = '' WHERE id = ?`, old.id);
+          await db.run(`UPDATE mobile_app_releases SET file = '' WHERE id = ?`, old.id);
         }
       });
-      return { ...info(row)!, id: row.id, name: `App ${name} (${code})` };
+      return { ...(await info(row))!, id: row.id, name: `App ${name} (${code})` };
     });
 
-    router.get('/api/mobile/app', 'public', () => {
-      const i = info();
+    router.get('/api/mobile/app', 'public', async () => {
+      const i = (await info());
       if (!i) throw notFound('Noch keine App hochgeladen');
       return i;
     });
-    router.get('/api/mobile/app/releases', 'admin', () =>
-      db.all('SELECT id, version_code, version_name, changelog, sha256, size, min_supported_code, created_at, file != \'\' AS available FROM mobile_app_releases ORDER BY version_code DESC, created_at DESC LIMIT 50'),
+    router.get('/api/mobile/app/releases', 'admin', async () =>
+      (await db.all('SELECT id, version_code, version_name, changelog, sha256, size, min_supported_code, created_at, file != \'\' AS available FROM mobile_app_releases ORDER BY version_code DESC, created_at DESC LIMIT 50')),
     );
 
-    const download = () => {
-      const r = latest();
+    const download = async () => {
+      const r = (await latest());
       const path = r?.file ? join(dir, r.file) : '';
       if (!r || !path || !existsSync(path)) throw notFound('Noch keine App hochgeladen');
       return {
@@ -210,16 +212,16 @@ export const mobileAppModule: Module = {
     // the old file name stays for apps that were installed before the rename
     router.get('/downloads/gohigh.apk', 'public', download);
 
-    router.get('/.well-known/assetlinks.json', 'public', () => ({
+    router.get('/.well-known/assetlinks.json', 'public', async () => ({
       __raw: true,
       status: 200,
       headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' },
-      body: JSON.stringify(assetLinks(app)),
+      body: JSON.stringify((await assetLinks(app))),
     }));
 
     router.get('/android', 'public', async () => {
-      const b = getBranding(app);
-      const r = info();
+      const b = (await getBranding(app));
+      const r = (await info());
       const page = `${app.baseUrl()}/android`;
       const qr = await QRCode.toString(page, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#111827', light: '#ffffff' } });
       const mb = r ? (r.size / 1024 / 1024).toFixed(1).replace('.', ',') : '';
@@ -269,13 +271,13 @@ export const mobileAppModule: Module = {
     });
 
     // --- agency settings: App Links certificate, package, minimum version ----------------
-    const settingsOut = () => {
-      const s = mobileAppSettings(app);
-      return { ...s, effective_cert_sha256: certFingerprints(app), effective_package_name: androidPackage(app), env_cert: !!process.env.PGHL_ANDROID_CERT_SHA256, latest: info() };
+    const settingsOut = async () => {
+      const s = (await mobileAppSettings(app));
+      return { ...s, effective_cert_sha256: (await certFingerprints(app)), effective_package_name: (await androidPackage(app)), env_cert: !!process.env.PGHL_ANDROID_CERT_SHA256, latest: (await info()) };
     };
     router.get('/api/agency/mobile-app', 'admin', settingsOut);
-    router.put('/api/agency/mobile-app', 'admin', (ctx) => {
-      const cur = mobileAppSettings(app);
+    router.put('/api/agency/mobile-app', 'admin', async (ctx) => {
+      const cur = (await mobileAppSettings(app));
       const b = ctx.body ?? {};
       if (b.cert_sha256 !== undefined) {
         const parts = String(b.cert_sha256 ?? '').split(/[\s,;]+/).filter(Boolean);
@@ -289,7 +291,7 @@ export const mobileAppModule: Module = {
         cur.package_name = p;
       }
       if (b.min_supported_code !== undefined) cur.min_supported_code = Math.max(0, Math.round(num(b.min_supported_code, 0)));
-      db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'mobile_app', JSON.stringify(cur));
+      await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'mobile_app', JSON.stringify(cur));
       return settingsOut();
     });
   },

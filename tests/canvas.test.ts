@@ -78,8 +78,8 @@ describe('canvas scene model', () => {
     const c = mk({ id: 'c1', type: 'ellipse', text: 'Kunde' });
     const out = sceneOutline([f, s, c, mk({ type: 'arrow', start: { id: 's1' }, end: { id: 'c1' }, points: [[0, 0], [1, 1]] })], 'Plan');
     expect(out).toContain('## Rahmen "Startseite" [f1]');
-    expect(out).toContain('Notiz "Idee" [s1]');
-    expect(out).toMatch(/Pfeil .*Notiz "Idee" \[s1\] → Ellipse "Kunde" \[c1\]/);
+    expect(out).toContain('Note "Idee" [s1]');
+    expect(out).toMatch(/Arrow .*Note "Idee" \[s1\] → Ellipse "Kunde" \[c1\]/);
   });
 });
 
@@ -122,7 +122,7 @@ describe('canvas SVG export escaping', () => {
     const pub = renderSvg(els, { cards, publicView: true }).svg;
     expect(pub).not.toContain('Geheime Person');
     expect(pub).not.toContain('secret@example.com');
-    expect(pub).toContain('nur im CRM');
+    expect(pub).toContain('Live data only visible in the CRM');
     expect(renderSvg(els, { cards }).svg).toContain('Geheime Person');
   });
 
@@ -284,8 +284,8 @@ flowchart LR
 
   it('turns workflows into diagrams and flowcharts into draft steps', () => {
     const g = workflowGraph({ trigger: { type: 'form.submitted' }, steps: [{ type: 'send_email', subject: 'Willkommen' }, { type: 'if', then: [{ type: 'add_tag', tags: ['heiß'] }], else: [] }, { type: 'wait', amount: 2, unit: 'days' }] });
-    expect(g.nodes[0].label).toBe('Auslöser: Formular ausgefüllt');
-    expect(g.nodes.map((x) => x.label)).toEqual(expect.arrayContaining(['E-Mail senden: Willkommen', 'Wenn / Sonst', 'Tag hinzufügen: heiß', 'Warten: 2 Tage']));
+    expect(g.nodes[0].label).toBe('Auslöser: Form submitted');
+    expect(g.nodes.map((x) => x.label)).toEqual(expect.arrayContaining(['Send email: Willkommen', 'If / else', 'Add tag: heiß', 'Wait: 2 days']));
     expect(g.edges.filter((e) => e.label === 'Nein')).toHaveLength(1);
     const els = mermaidToElements('flowchart LR\n A([Formular ausgefüllt]) --> B[Willkommens-E-Mail senden] --> C[Warte 2 Tage] --> D{Antwort?}\n D -->|Ja| E[Anrufen]\n D -->|Nein| F[SMS senden]', nid).elements;
     const wf = flowchartToWorkflow(els);
@@ -383,7 +383,7 @@ describe('canvas API', () => {
     expect(ch.data.seq).toBeGreaterThan(seq1);
     expect(ch.data.elements.find((e: any) => e.id === 'n1')).toMatchObject({ text: 'zurück', locked: true });
     const full = await admin('GET', `/api/canvas/${id}?outline=1&svg=1`);
-    expect(full.data.outline).toContain('Notiz "zurück" [n1]');
+    expect(full.data.outline).toContain('Note "zurück" [n1]');
     expect(full.data.svg).toMatch(/^<svg /);
     expect(full.data.access).toBe('owner');
   });
@@ -485,7 +485,7 @@ describe('canvas API', () => {
     expect(s.status).toBe(200);
     const tok = s.data.url.split('/canvas/s/')[1];
     expect(tok.length).toBeGreaterThanOrEqual(32);
-    expect(t.app.db.get('SELECT token_hash FROM canvas_shares WHERE id = ?', s.data.id).token_hash).not.toContain(tok);
+    expect((await t.app.db.get('SELECT token_hash FROM canvas_shares WHERE id = ?', s.data.id)).token_hash).not.toContain(tok);
     const page = await realFetch(`${t.base}/canvas/s/${tok}`);
     expect(page.status).toBe(200);
     const html = await page.text();
@@ -531,7 +531,7 @@ describe('canvas API', () => {
     // the member may see contacts but not opportunities
     const m = await member('POST', `/api/canvas/${b.id}/cards`, { refs });
     expect(m.data.cards[`contact:${contactId}`].ok).toBe(true);
-    expect(m.data.cards[`deal:${deal.data.id}`]).toEqual({ ok: false, error: 'Kein Zugriff auf diesen Bereich' });
+    expect(m.data.cards[`deal:${deal.data.id}`]).toEqual({ ok: false, error: 'No access to this area' });
     expect(JSON.stringify(m.data.cards[`pipeline:${pipe.id}`])).not.toContain('Großauftrag');
     // a contacts-less login on the same board gets no contact data either
     const v = await viewerMember('POST', `/api/canvas/${b.id}/cards`, { refs });
@@ -565,7 +565,7 @@ describe('canvas API', () => {
     els = (await admin('GET', `/api/canvas/${b.id}`)).data.elements;
     const frame = els.find((e) => e.id === dia.data.frame_id)!;
     expect(frame).toMatchObject({ type: 'frame', name: 'Workflow: Lead-Pflege', link: `/app/workflows/${wf.data.id}` });
-    expect(els.some((e) => e.text === 'E-Mail senden: Hallo' && e.frameId === frame.id)).toBe(true);
+    expect(els.some((e) => e.text === 'Send email: Hallo' && e.frameId === frame.id)).toBe(true);
     // flowchart → draft workflow
     const fc = (await admin('POST', '/api/canvas', { name: 'Ablauf', mermaid: 'flowchart LR\n A([Termin gebucht]) --> B[Bestätigungs-E-Mail] --> C[Warte 1 Tag] --> D[Anrufen]' })).data;
     const draft = await admin('POST', `/api/canvas/${fc.id}/workflow-draft`, {});
@@ -577,10 +577,10 @@ describe('canvas API', () => {
     const fb = (await admin('POST', '/api/canvas', { name: 'Funnel', template: 'funnel' })).data;
     const pages = await admin('POST', `/api/canvas/${fb.id}/funnel-pages`, { funnel_name: 'Leadmagnet' });
     expect(pages.status).toBe(200);
-    expect(pages.data.pages.map((p: any) => p.name)).toEqual(['Opt-in', 'Danke', 'Angebot', 'Bestätigung']);
+    expect(pages.data.pages.map((p: any) => p.name)).toEqual(['Opt-in', 'Thanks', 'Offer', 'Confirmation']);
     const funnel = (await admin('GET', `/api/funnels/${pages.data.funnel_id}`)).data;
-    expect(funnel.pages.map((p: any) => p.name)).toEqual(['Opt-in', 'Danke', 'Angebot', 'Bestätigung']);
-    expect(funnel.pages[0].blocks.some((x: any) => x.type === 'button' && x.text === 'Jetzt kostenlos sichern')).toBe(true);
+    expect(funnel.pages.map((p: any) => p.name)).toEqual(['Opt-in', 'Thanks', 'Offer', 'Confirmation']);
+    expect(funnel.pages[0].blocks.some((x: any) => x.type === 'button' && x.text === 'Get it free now')).toBe(true);
   });
 
   it('draws with the AI assistant (structured output, mocked)', async () => {
@@ -663,8 +663,8 @@ describe('canvas API', () => {
   it('ends a person’s stream with their login and their access; a key’s stream keeps its own rules', async () => {
     const hub = t.app.services.canvasHub;
     const b = (await admin('POST', '/api/canvas', { name: 'Live mit Anmeldung' })).data;
-    const vera = t.app.db.get<{ id: string }>('SELECT id FROM users WHERE email = ?', 'vera@example.com')!.id;
-    const again = () => loginAgain(t.base, loc, 'vera@example.com', 'geheim-12345');
+    const vera = (await t.app.db.get<{ id: string }>('SELECT id FROM users WHERE email = ?', 'vera@example.com'))!.id;
+    const again = async () => (await loginAgain(t.base, loc, 'vera@example.com', 'geheim-12345'));
     const url = (clientId: string) => `${t.base}/api/canvas/${b.id}/stream?clientId=${clientId}&locationId=${loc}`;
     const open = async (c: { cookie: () => string }, clientId: string) => {
       const s = await openSse(url(clientId), { cookie: c.cookie() });
@@ -687,7 +687,7 @@ describe('canvas API', () => {
     // a session that ran out: the next check (every 20 s) ends its stream
     const fourth = await again();
     const s3 = await open(fourth, 'vera-login-3');
-    expireSession(t.app.db, fourth.cookie());
+    await expireSession(t.app.db, fourth.cookie());
     hub.sweep();
     expect(await s3.until(BYE)).toBe(true);
     // access taken away (the board made private): the next check ends the stream too
@@ -727,7 +727,7 @@ describe('canvas API', () => {
     const got = await call('ghl_canvas_get', { board_id: board, include: ['json', 'outline', 'svg'] });
     const a = got.elements.find((e: any) => e.id === add.refs.a);
     expect(a.version).toBe(1);
-    expect(got.outline).toContain('Stärken');
+    expect(got.outline).toContain('Strengths');
     expect(got.svg).toMatch(/^<svg/);
     const upd = await call('ghl_canvas_update_elements', { board_id: board, updates: [{ id: add.refs.a, text: 'A2', fill: '#a5d8ff', base_version: 1 }] });
     expect(upd.results[0]).toMatchObject({ status: 'ok', version: 2 });
@@ -755,12 +755,12 @@ describe('canvas API', () => {
     expect(com.mentions).toEqual([memberId]);
     expect(com.notified).toBe(1);
     // the member got a notification (push log) and sees the mention
-    expect(t.app.db.get(`SELECT kind, title FROM push_log WHERE user_id = ? AND kind = 'canvas'`, memberId)).toMatchObject({ title: expect.stringContaining('erwähnt') });
+    expect((await t.app.db.get(`SELECT kind, title FROM push_log WHERE user_id = ? AND kind = 'canvas'`, memberId))).toMatchObject({ title: expect.stringContaining('erwähnt') });
     expect((await member('GET', '/api/canvas/mentions')).data[0]).toMatchObject({ board_id: board, body: 'Bitte prüfen @maria' });
     const list = await call('ghl_canvas_list', {});
     expect(list.boards.some((x: any) => x.id === board)).toBe(true);
     // the audit log names the key
-    expect(t.app.db.get(`SELECT via, action FROM audit_log WHERE entity_id = ? AND via = 'mcp' LIMIT 1`, board)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT via, action FROM audit_log WHERE entity_id = ? AND via = 'mcp' LIMIT 1`, board))).toBeTruthy();
   });
 
   it('keeps versions (snapshots) and restores them', async () => {

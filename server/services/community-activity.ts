@@ -10,16 +10,16 @@ import { escapeHtml } from '../core/template.js';
 const DAYS = 371; // 53 weeks
 
 /** Contributions per local day (YYYY-MM-DD) in the last year. */
-export function contributions(app: App, locationId: string, contactId: string, tz: string, at = new Date()): Map<string, number> {
+export async function contributions(app: App, locationId: string, contactId: string, tz: string, at = new Date()): Promise<Map<string, number>> {
   const since = new Date(at.getTime() - 366 * 864e5).toISOString();
-  const rows = app.db.all<{ at: string }>(
+  const rows = (await app.db.all<{ at: string }>(
     `SELECT created_at AS at FROM community_posts WHERE location_id = ? AND contact_id = ? AND created_at >= ? AND status = 'visible'
      UNION ALL SELECT created_at FROM community_comments WHERE location_id = ? AND contact_id = ? AND created_at >= ? AND status = 'visible'
      UNION ALL SELECT l.created_at FROM community_likes l JOIN community_groups g ON g.id = l.group_id WHERE g.location_id = ? AND l.contact_id = ? AND l.created_at >= ?
      UNION ALL SELECT created_at FROM community_poll_votes v WHERE v.contact_id = ? AND v.created_at >= ? AND EXISTS (SELECT 1 FROM community_polls p WHERE p.id = v.poll_id AND p.location_id = ?)
      UNION ALL SELECT checked_at FROM community_challenge_checkins WHERE location_id = ? AND contact_id = ? AND checked_at >= ?`,
     locationId, contactId, since, locationId, contactId, since, locationId, contactId, since, contactId, since, locationId, locationId, contactId, since,
-  );
+  ));
   const out = new Map<string, number>();
   for (const r of rows) {
     const day = ymdInTz(new Date(r.at), tz);

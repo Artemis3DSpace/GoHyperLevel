@@ -189,12 +189,12 @@ export const metaChannelsModule: Module = {
     const fetcher = (): FetchLike => app.services.metaFetch ?? ((u: string, i?: RequestInit) => fetch(u, i));
 
     // --- accounts ---------------------------------------------------------------------
-    const account = (locationId: string) => db.get<Account>('SELECT * FROM meta_accounts WHERE location_id = ?', locationId);
-    const ensureAccount = (locationId: string): Account => {
-      const a = account(locationId);
+    const account = async (locationId: string) => (await db.get<Account>('SELECT * FROM meta_accounts WHERE location_id = ?', locationId));
+    const ensureAccount = async (locationId: string): Promise<Account> => {
+      const a = (await account(locationId));
       if (a) return a;
-      db.insert('meta_accounts', { location_id: locationId, verify_token: token(18), api_version: DEFAULT_GRAPH_VERSION, created_at: now(), updated_at: now() });
-      return account(locationId)!;
+      await db.insert('meta_accounts', { location_id: locationId, verify_token: token(18), api_version: DEFAULT_GRAPH_VERSION, created_at: now(), updated_at: now() });
+      return (await account(locationId))!;
     };
     const open = (sealed: string) => {
       if (!sealed) return '';
@@ -205,20 +205,20 @@ export const metaChannelsModule: Module = {
       }
     };
     // --- pages (Facebook page + linked Instagram account, each with the page's token) ---------------------------
-    const pagesOf = (locationId: string) => db.all<Page>('SELECT * FROM meta_pages WHERE location_id = ? ORDER BY created_at, rowid', locationId);
+    const pagesOf = async (locationId: string) => (await db.all<Page>('SELECT * FROM meta_pages WHERE location_id = ? ORDER BY created_at, id', locationId));
     const pageOk = (p: Page | undefined, ch: PageChannel): p is Page => !!p && !!p.page_token && !!p[PAGE_COLUMN[ch]];
     /** The page a channel uses when nothing says otherwise: the first one that can serve it. */
-    const primary = (locationId: string, ch: PageChannel) => pagesOf(locationId).find((p) => pageOk(p, ch));
-    const pageByAccount = (locationId: string, ch: PageChannel, accountId: string) =>
-      accountId ? db.get<Page>(`SELECT * FROM meta_pages WHERE location_id = ? AND ${PAGE_COLUMN[ch]} = ?`, locationId, accountId) : undefined;
+    const primary = async (locationId: string, ch: PageChannel) => (await pagesOf(locationId)).find((p) => pageOk(p, ch));
+    const pageByAccount = async (locationId: string, ch: PageChannel, accountId: string) =>
+      accountId ? (await db.get<Page>(`SELECT * FROM meta_pages WHERE location_id = ? AND ${PAGE_COLUMN[ch]} = ?`, locationId, accountId)) : undefined;
     const pageLabel = (p: Page, ch: PageChannel) => (ch === 'instagram' ? (p.ig_username ? `@${p.ig_username}` : p.ig_account_id) : p.page_name || p.page_id);
     const pageOut = (p: Page) => ({ id: p.id, page_id: p.page_id, page_name: p.page_name, token_set: !!p.page_token, ig_account_id: p.ig_account_id, ig_username: p.ig_username, messenger: pageOk(p, 'messenger'), instagram: pageOk(p, 'instagram') });
 
-    const tokenFor = (a: Account, ch: MetaChannel, page?: Page) => (ch === 'whatsapp' ? open(a.wa_token) : open((page ?? primary(a.location_id, ch))?.page_token ?? ''));
-    const configured = (a: Account | undefined, ch: MetaChannel) => !!a && (ch === 'whatsapp' ? !!(a.wa_phone_number_id && a.wa_token) : !!primary(a.location_id, ch));
+    const tokenFor = async (a: Account, ch: MetaChannel, page?: Page) => (ch === 'whatsapp' ? open(a.wa_token) : open((page ?? (await primary(a.location_id, ch)))?.page_token ?? ''));
+    const configured = async (a: Account | undefined, ch: MetaChannel) => !!a && (ch === 'whatsapp' ? !!(a.wa_phone_number_id && a.wa_token) : !!(await primary(a.location_id, ch)));
     /** A Graph call with the token of the channel – for Messenger/Instagram the given page's (else the primary page's). */
-    const graph = <T = any>(a: Account, ch: MetaChannel, method: string, path: string, body?: unknown, timeoutMs?: number, page?: Page) =>
-      graphCall<T>(fetcher(), a.api_version || DEFAULT_GRAPH_VERSION, tokenFor(a, ch, page), method, path, body, timeoutMs);
+    const graph = async <T = any>(a: Account, ch: MetaChannel, method: string, path: string, body?: unknown, timeoutMs?: number, page?: Page) =>
+      graphCall<T>(fetcher(), a.api_version || DEFAULT_GRAPH_VERSION, (await tokenFor(a, ch, page)), method, path, body, timeoutMs);
     /** Graph errors become a readable 502 for the settings screen. */
     const relay = async <T>(fn: () => Promise<T>): Promise<T> => {
       try {
@@ -228,36 +228,40 @@ export const metaChannelsModule: Module = {
         throw e;
       }
     };
-    const noteError = (locationId: string, msg: string | null) => db.run('UPDATE meta_accounts SET last_error = ? WHERE location_id = ?', msg ? msg.slice(0, 500) : null, locationId);
+    const noteError = async (locationId: string, msg: string | null) => (await db.run('UPDATE meta_accounts SET last_error = ? WHERE location_id = ?', msg ? msg.slice(0, 500) : null, locationId));
 
-    const out = (a: Account) => ({
-      webhook_url: `${app.baseUrl()}/hooks/meta/${a.location_id}`,
-      verify_token: a.verify_token,
-      app_secret_set: !!a.app_secret,
-      api_version: a.api_version || DEFAULT_GRAPH_VERSION,
-      whatsapp: {
-        phone_number_id: a.wa_phone_number_id,
-        business_account_id: a.wa_business_account_id,
-        token_set: !!a.wa_token,
-        display_phone: a.wa_display_phone,
-        verified_name: a.wa_verified_name,
-        configured: configured(a, 'whatsapp'),
-      },
-      // The first page that serves each channel (the single-page shape of earlier versions); `pages` is the full list.
-      messenger: { page_id: primary(a.location_id, 'messenger')?.page_id ?? '', page_name: primary(a.location_id, 'messenger')?.page_name ?? '', token_set: !!primary(a.location_id, 'messenger'), configured: configured(a, 'messenger') },
-      instagram: { account_id: primary(a.location_id, 'instagram')?.ig_account_id ?? '', username: primary(a.location_id, 'instagram')?.ig_username ?? '', configured: configured(a, 'instagram') },
-      pages: pagesOf(a.location_id).map(pageOut),
-      last_webhook_at: a.last_webhook_at,
-      last_error: a.last_error,
-    });
+    const out = async (a: Account) => {
+      const messengerPrimary = await primary(a.location_id, 'messenger');
+      const instagramPrimary = await primary(a.location_id, 'instagram');
+      return {
+        webhook_url: `${app.baseUrl()}/hooks/meta/${a.location_id}`,
+        verify_token: a.verify_token,
+        app_secret_set: !!a.app_secret,
+        api_version: a.api_version || DEFAULT_GRAPH_VERSION,
+        whatsapp: {
+          phone_number_id: a.wa_phone_number_id,
+          business_account_id: a.wa_business_account_id,
+          token_set: !!a.wa_token,
+          display_phone: a.wa_display_phone,
+          verified_name: a.wa_verified_name,
+          configured: await configured(a, 'whatsapp'),
+        },
+        // The first page that serves each channel (the single-page shape of earlier versions); `pages` is the full list.
+        messenger: { page_id: messengerPrimary?.page_id ?? '', page_name: messengerPrimary?.page_name ?? '', token_set: !!messengerPrimary, configured: await configured(a, 'messenger') },
+        instagram: { account_id: instagramPrimary?.ig_account_id ?? '', username: instagramPrimary?.ig_username ?? '', configured: await configured(a, 'instagram') },
+        pages: (await pagesOf(a.location_id)).map(pageOut),
+        last_webhook_at: a.last_webhook_at,
+        last_error: a.last_error,
+      };
+    };
 
     // --- contacts and identities (wa_id / PSID / IGSID → contact) -------------------------
-    const identity = (locationId: string, ch: MetaChannel, ext: string) =>
-      db.get('SELECT * FROM meta_identities WHERE location_id = ? AND channel = ? AND external_id = ?', locationId, ch, ext);
-    const identityOfContact = (locationId: string, contactId: string, ch: MetaChannel) =>
-      db.get('SELECT * FROM meta_identities WHERE location_id = ? AND contact_id = ? AND channel = ? ORDER BY created_at DESC LIMIT 1', locationId, contactId, ch);
-    const link = (locationId: string, ch: MetaChannel, ext: string, contactId: string, name: string, accountId = '') =>
-      db.run('INSERT OR IGNORE INTO meta_identities (location_id, channel, external_id, contact_id, name, created_at, account_id) VALUES (?, ?, ?, ?, ?, ?, ?)', locationId, ch, ext, contactId, name.slice(0, 120), now(), accountId);
+    const identity = async (locationId: string, ch: MetaChannel, ext: string) =>
+      (await db.get('SELECT * FROM meta_identities WHERE location_id = ? AND channel = ? AND external_id = ?', locationId, ch, ext));
+    const identityOfContact = async (locationId: string, contactId: string, ch: MetaChannel) =>
+      (await db.get('SELECT * FROM meta_identities WHERE location_id = ? AND contact_id = ? AND channel = ? ORDER BY created_at DESC LIMIT 1', locationId, contactId, ch));
+    const link = async (locationId: string, ch: MetaChannel, ext: string, contactId: string, name: string, accountId = '') =>
+      (await db.run('INSERT OR IGNORE INTO meta_identities (location_id, channel, external_id, contact_id, name, created_at, account_id) VALUES (?, ?, ?, ?, ?, ?, ?)', locationId, ch, ext, contactId, name.slice(0, 120), now(), accountId));
 
     const lookupProfile = async (a: Account, page: Page | undefined, ch: MetaChannel, psid: string): Promise<{ name?: string; username?: string }> => {
       if (!page?.page_token) return {};
@@ -272,25 +276,25 @@ export const metaChannelsModule: Module = {
 
     const contactFor = async (a: Account, page: Page | undefined, e: InboundMessage): Promise<Contact> => {
       const loc = a.location_id;
-      const known = identity(loc, e.channel, e.from);
-      const linked = known ? getContact(app, loc, known.contact_id) : undefined;
+      const known = (await identity(loc, e.channel, e.from));
+      const linked = known ? (await getContact(app, loc, known.contact_id)) : undefined;
       if (linked) return linked;
       if (e.channel === 'whatsapp') {
         // Same E.164 form the contacts module uses, so an existing contact with this number is reused.
         const phone = normalizePhone(`+${e.from}`);
-        let c = parseJson(db.get<Contact>('SELECT * FROM contacts WHERE location_id = ? AND phone = ?', loc, phone), ['tags', 'custom']);
-        if (!c) c = upsertContact(app, loc, { phone, name: e.name || undefined }, { source: 'WhatsApp', tags: ['whatsapp'] }).contact;
-        link(loc, 'whatsapp', e.from, c.id, e.name ?? '', e.account);
+        let c = parseJson((await db.get<Contact>('SELECT * FROM contacts WHERE location_id = ? AND phone = ?', loc, phone)), ['tags', 'custom']);
+        if (!c) c = (await upsertContact(app, loc, { phone, name: e.name || undefined }, { source: 'WhatsApp', tags: ['whatsapp'] })).contact;
+        await link(loc, 'whatsapp', e.from, c.id, e.name ?? '', e.account);
         return c;
       }
       const profile = await lookupProfile(a, page, e.channel, e.from);
-      const again = identity(loc, e.channel, e.from); // a retried delivery may have linked it meanwhile
-      const c2 = again ? getContact(app, loc, again.contact_id) : undefined;
+      const again = (await identity(loc, e.channel, e.from)); // a retried delivery may have linked it meanwhile
+      const c2 = again ? (await getContact(app, loc, again.contact_id)) : undefined;
       if (c2) return c2;
       const label = CHANNEL_LABEL[e.channel];
       const name = profile.name || (profile.username ? `@${profile.username}` : `${label}-Kontakt`);
-      const c = upsertContact(app, loc, { name, ...(profile.username ? { custom: { instagram: `@${profile.username}` } } : {}) }, { source: label, tags: [e.channel] }).contact;
-      link(loc, e.channel, e.from, c.id, profile.username ? `@${profile.username}` : name, e.account);
+      const c = (await upsertContact(app, loc, { name, ...(profile.username ? { custom: { instagram: `@${profile.username}` } } : {}) }, { source: label, tags: [e.channel] })).contact;
+      await link(loc, e.channel, e.from, c.id, profile.username ? `@${profile.username}` : name, e.account);
       return c;
     };
 
@@ -298,11 +302,11 @@ export const metaChannelsModule: Module = {
     const receive = async (a: Account, page: Page | undefined, e: InboundMessage): Promise<boolean> => {
       const loc = a.location_id;
       if (!/^\d{3,40}$/.test(e.from)) return false;
-      if (db.get('SELECT id FROM messages WHERE location_id = ? AND external_id = ?', loc, e.externalId)) return false;
+      if ((await db.get('SELECT id FROM messages WHERE location_id = ? AND external_id = ?', loc, e.externalId))) return false;
       const contact = await contactFor(a, page, e);
       // With several pages the inbox shows which one the message came in on ("Messenger · Seite B") – a sub-channel.
-      const viaPage = page && e.channel !== 'whatsapp' && pagesOf(loc).length > 1 ? ` · ${pageLabel(page, e.channel)}` : '';
-      const conversationId = getOrCreateConversation(app, loc, contact.id);
+      const viaPage = page && e.channel !== 'whatsapp' && (await pagesOf(loc)).length > 1 ? ` · ${pageLabel(page, e.channel)}` : '';
+      const conversationId = (await getOrCreateConversation(app, loc, contact.id));
       // Meta's timestamps have whole seconds: live messages keep our clock (so a quick reply never
       // sorts above the message it answers); late deliveries keep Meta's time.
       const at = Date.now() - new Date(e.at).getTime() > 120_000 ? e.at : now();
@@ -323,52 +327,52 @@ export const metaChannelsModule: Module = {
         created_at: at,
       };
       try {
-        db.insert('messages', msg);
+        await db.insert('messages', msg);
       } catch (err) {
         if (/UNIQUE/i.test((err as Error).message)) return false; // the same delivery, twice at once
         throw err;
       }
       // A late delivery (older than the thread's newest message) only counts as unread.
-      const newer = db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND created_at > ? AND id != ? LIMIT 1', conversationId, msg.created_at, msg.id);
-      if (newer) db.run('UPDATE conversations SET unread = unread + 1 WHERE id = ?', conversationId);
-      else db.run('UPDATE conversations SET unread = unread + 1, last_message = ?, last_message_at = ? WHERE id = ?', preview(e.body), msg.created_at, conversationId);
-      if (/^\s*(stop|stopp|abmelden)\s*$/i.test(e.body)) db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', contact.id);
+      const newer = (await db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND created_at > ? AND id != ? LIMIT 1', conversationId, msg.created_at, msg.id));
+      if (newer) await db.run('UPDATE conversations SET unread = unread + 1 WHERE id = ?', conversationId);
+      else await db.run('UPDATE conversations SET unread = unread + 1, last_message = ?, last_message_at = ? WHERE id = ?', preview(e.body), msg.created_at, conversationId);
+      if (/^\s*(stop|stopp|abmelden)\s*$/i.test(e.body)) await db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', contact.id);
       // Receive hook (services/inbound-gate.ts): a blocked sender's message is archived silently – no event, no workflow.
-      const claim = inboundGate(app, { locationId: loc, contactId: contact.id, channel: e.channel });
-      if (claim) return (claim.archive(conversationId, msg.id), true);
-      logActivity(app, loc, contact.id, `${e.channel}.received`, `${CHANNEL_LABEL[e.channel]}-Nachricht empfangen`);
-      app.events.emit(loc, 'message.inbound', { contactId: contact.id, contact: getContact(app, loc, contact.id), message: msg });
+      const claim = await inboundGate(app, { locationId: loc, contactId: contact.id, channel: e.channel });
+      if (claim) return (await claim.archive(conversationId, msg.id), true);
+      await logActivity(app, loc, contact.id, `${e.channel}.received`, `${CHANNEL_LABEL[e.channel]}-Nachricht empfangen`);
+      app.events.emit(loc, 'message.inbound', { contactId: contact.id, contact: (await getContact(app, loc, contact.id)), message: msg });
       return true;
     };
 
-    const markUpTo = (loc: string, contactId: string, ch: MetaChannel, until: string, status: 'delivered' | 'read') =>
-      db.run(
+    const markUpTo = async (loc: string, contactId: string, ch: MetaChannel, until: string, status: 'delivered' | 'read') =>
+      (await db.run(
         `UPDATE messages SET status = ? WHERE location_id = ? AND contact_id = ? AND channel = ? AND direction = 'out' AND created_at <= ? AND status IN (${status === 'read' ? `'sent','delivered'` : `'sent'`})`,
         status,
         loc,
         contactId,
         ch,
         until,
-      ).changes;
+      )).changes;
 
-    const applyStatus = (a: Account, e: StatusUpdate): number => {
+    const applyStatus = async (a: Account, e: StatusUpdate): Promise<number> => {
       const loc = a.location_id;
       if (e.externalId) {
-        const m = db.get(`SELECT id, status, contact_id, created_at FROM messages WHERE location_id = ? AND external_id = ? AND direction = 'out'`, loc, e.externalId);
+        const m = (await db.get(`SELECT id, status, contact_id, created_at FROM messages WHERE location_id = ? AND external_id = ? AND direction = 'out'`, loc, e.externalId));
         if (!m) return 0;
         let n = 0;
         const next = nextStatus(m.status, e.status);
         if (next === 'failed') {
-          db.run(`UPDATE messages SET status = 'failed', error = ? WHERE id = ?`, e.error || 'Zustellung fehlgeschlagen', m.id);
-          logActivity(app, loc, m.contact_id, `${e.channel}.failed`, `${CHANNEL_LABEL[e.channel]}-Nachricht nicht zugestellt${e.error ? `: ${e.error}` : ''}`);
+          await db.run(`UPDATE messages SET status = 'failed', error = ? WHERE id = ?`, e.error || 'Zustellung fehlgeschlagen', m.id);
+          await logActivity(app, loc, m.contact_id, `${e.channel}.failed`, `${CHANNEL_LABEL[e.channel]}-Nachricht nicht zugestellt${e.error ? `: ${e.error}` : ''}`);
           n++;
-        } else if (next) n += db.run('UPDATE messages SET status = ? WHERE id = ?', next, m.id).changes;
+        } else if (next) n += (await db.run('UPDATE messages SET status = ? WHERE id = ?', next, m.id)).changes;
         // Instagram reports the last read message: everything before it is read as well.
-        if (e.status === 'read' && e.channel !== 'whatsapp') n += markUpTo(loc, m.contact_id, e.channel, m.created_at, 'read');
+        if (e.status === 'read' && e.channel !== 'whatsapp') n += (await markUpTo(loc, m.contact_id, e.channel, m.created_at, 'read'));
         return n;
       }
       if (e.watermark && e.party) {
-        const who = identity(loc, e.channel, e.party);
+        const who = (await identity(loc, e.channel, e.party));
         return who && (e.status === 'read' || e.status === 'delivered') ? markUpTo(loc, who.contact_id, e.channel, e.watermark, e.status) : 0;
       }
       return 0;
@@ -379,26 +383,26 @@ export const metaChannelsModule: Module = {
      * Which sub-account (and which of its pages) an event belongs to – by phone number ID, page ID or Instagram account ID. Accounts
      * sharing one Meta app (same app secret) may share a webhook URL.
      */
-    const route = (hook: Account, appSecret: string, e: { channel: MetaChannel; account: string }): { account: Account; page?: Page } | undefined => {
+    const route = async (hook: Account, appSecret: string, e: { channel: MetaChannel; account: string }): Promise<{ account: Account; page?: Page } | undefined> => {
       if (!e.account) return undefined;
       if (e.channel === 'whatsapp') {
         if (hook.wa_phone_number_id === e.account) return { account: hook };
-        for (const other of db.all<Account>('SELECT * FROM meta_accounts WHERE wa_phone_number_id = ?', e.account)) if (sameSecret(open(other.app_secret), appSecret)) return { account: other };
+        for (const other of (await db.all<Account>('SELECT * FROM meta_accounts WHERE wa_phone_number_id = ?', e.account))) if (sameSecret(open(other.app_secret), appSecret)) return { account: other };
         return undefined;
       }
-      const rows = db.all<Page>(`SELECT * FROM meta_pages WHERE ${PAGE_COLUMN[e.channel]} = ?`, e.account);
+      const rows = (await db.all<Page>(`SELECT * FROM meta_pages WHERE ${PAGE_COLUMN[e.channel]} = ?`, e.account));
       const own = rows.find((p) => p.location_id === hook.location_id);
       if (own) return { account: hook, page: own };
       for (const p of rows) {
-        const other = account(p.location_id);
+        const other = (await account(p.location_id));
         if (other && sameSecret(open(other.app_secret), appSecret)) return { account: other, page: p };
       }
       return undefined;
     };
 
     // Meta checks the address once ("Verify and save"): echo the challenge if the token matches.
-    router.get('/hooks/meta/:loc', 'public', (ctx) => {
-      const a = account(ctx.params.loc);
+    router.get('/hooks/meta/:loc', 'public', async (ctx) => {
+      const a = (await account(ctx.params.loc));
       const challenge = ctx.query.get('hub.challenge') ?? '';
       if (!a || ctx.query.get('hub.mode') !== 'subscribe' || !sameSecret(ctx.query.get('hub.verify_token') ?? '', a.verify_token)) throw new HttpError(403, 'Verify-Token stimmt nicht');
       if (!/^[\w.-]{1,200}$/.test(challenge)) throw bad('hub.challenge fehlt');
@@ -406,13 +410,13 @@ export const metaChannelsModule: Module = {
     });
 
     router.post('/hooks/meta/:loc', 'public', async (ctx) => {
-      const hook = account(ctx.params.loc);
+      const hook = (await account(ctx.params.loc));
       if (!hook) throw notFound();
       const appSecret = open(hook.app_secret);
       if (!appSecret) throw new HttpError(403, 'App-Secret fehlt (Einstellungen → Kanäle)');
       // HMAC over the exact bytes Meta sent (the core keeps the body as UTF-8 text, which round-trips for JSON).
       if (!verifySignature(ctx.rawBody, ctx.req.headers['x-hub-signature-256'], appSecret)) throw new HttpError(401, 'Signatur ungültig');
-      db.run('UPDATE meta_accounts SET last_webhook_at = ? WHERE location_id = ?', now(), hook.location_id);
+      await db.run('UPDATE meta_accounts SET last_webhook_at = ? WHERE location_id = ?', now(), hook.location_id);
       // Other modules share this callback address (a Meta app has one per object), e.g. Lead Ads (modules/ads-leads.ts).
       for (const h of (app.services.metaWebhookHooks ?? []) as ((e: { payload: any; secret: string; locationId: string }) => Promise<void> | void)[]) {
         try {
@@ -423,35 +427,35 @@ export const metaChannelsModule: Module = {
       }
       const result = { messages: 0, statuses: 0, skipped: 0 };
       for (const e of parseWebhook(ctx.body)) {
-        const target = route(hook, appSecret, e);
+        const target = (await route(hook, appSecret, e));
         if (!target) {
           result.skipped++;
-          if (e.kind === 'message') noteError(hook.location_id, `${CHANNEL_LABEL[e.channel]}-Nachricht an unbekannte ID ${String(e.account).slice(0, 40) || '–'} ignoriert – bitte unter Einstellungen → Kanäle prüfen`);
+          if (e.kind === 'message') await noteError(hook.location_id, `${CHANNEL_LABEL[e.channel]}-Nachricht an unbekannte ID ${String(e.account).slice(0, 40) || '–'} ignoriert – bitte unter Einstellungen → Kanäle prüfen`);
           continue;
         }
         try {
           if (e.kind === 'message') result.messages += (await receive(target.account, target.page, e)) ? 1 : 0;
-          else result.statuses += applyStatus(target.account, e);
+          else result.statuses += (await applyStatus(target.account, e));
         } catch (err) {
           // Answer 200 anyway: Meta would retry the whole batch and eventually switch the webhook off.
           console.error('[meta] webhook event failed', err);
-          noteError(target.account.location_id, `Eingang fehlgeschlagen: ${(err as Error).message}`);
+          await noteError(target.account.location_id, `Eingang fehlgeschlagen: ${(err as Error).message}`);
         }
       }
       return { ok: true, ...result };
     });
 
     // --- window, templates, sending ------------------------------------------------------
-    const windowState = (loc: string, contactId: string, ch: MetaChannel) => {
-      const at = db.get<{ at: string | null }>(`SELECT MAX(created_at) AS at FROM messages WHERE location_id = ? AND contact_id = ? AND channel = ? AND direction = 'in'`, loc, contactId, ch)?.at ?? null;
+    const windowState = async (loc: string, contactId: string, ch: MetaChannel) => {
+      const at = (await db.get<{ at: string | null }>(`SELECT MAX(created_at) AS at FROM messages WHERE location_id = ? AND contact_id = ? AND channel = ? AND direction = 'in'`, loc, contactId, ch))?.at ?? null;
       const ends = at ? new Date(at).getTime() + WINDOW_MS : 0;
       return { open: ends > Date.now(), last_inbound_at: at, ends_at: ends ? new Date(ends).toISOString() : null };
     };
 
     const tplCache = new Map<string, { at: number; list: TemplateInfo[] }>();
     const templates = async (loc: string, fresh = false): Promise<TemplateInfo[]> => {
-      const a = account(loc);
-      if (!configured(a, 'whatsapp')) throw bad('WhatsApp ist nicht eingerichtet (Einstellungen → Kanäle)');
+      const a = (await account(loc));
+      if (!(await configured(a, 'whatsapp'))) throw bad('WhatsApp ist nicht eingerichtet (Einstellungen → Kanäle)');
       if (!a!.wa_business_account_id) throw bad('WhatsApp-Business-Konto-ID fehlt (Einstellungen → Kanäle)');
       const hit = tplCache.get(loc);
       if (!fresh && hit && Date.now() - hit.at < TEMPLATE_TTL) return hit.list;
@@ -467,15 +471,15 @@ export const metaChannelsModule: Module = {
     app.services.metaTemplates = templates;
 
     /** Whom to send to – and, for Messenger/Instagram, through which page: the one the person wrote to (their PSID/IGSID belongs to it). */
-    const recipient = (loc: string, c: Contact, ch: MetaChannel): { to: string; page?: Page; reason?: string } => {
-      const ident = identityOfContact(loc, c.id, ch);
+    const recipient = async (loc: string, c: Contact, ch: MetaChannel): Promise<{ to: string; page?: Page; reason?: string }> => {
+      const ident = (await identityOfContact(loc, c.id, ch));
       if (ch === 'whatsapp') {
         const to = ident?.external_id || waRecipient(c.phone);
         return to ? { to } : { to: '', reason: 'Kontakt hat keine gültige Telefonnummer' };
       }
       if (!ident) return { to: '', reason: `Kontakt hat noch nicht über ${CHANNEL_LABEL[ch]} geschrieben` };
       // Identities from before several pages existed carry no account: they belong to the (then only) primary page.
-      const page = ident.account_id ? pageByAccount(loc, ch, ident.account_id) : primary(loc, ch);
+      const page = ident.account_id ? (await pageByAccount(loc, ch, ident.account_id)) : (await primary(loc, ch));
       if (!pageOk(page, ch)) return { to: '', reason: ch === 'instagram' ? 'Das Instagram-Konto, an das der Kontakt geschrieben hat, ist nicht mehr verbunden' : 'Die Seite, an die der Kontakt geschrieben hat, ist nicht mehr verbunden' };
       return { to: ident.external_id, page };
     };
@@ -484,13 +488,13 @@ export const metaChannelsModule: Module = {
       const ch = input.channel;
       if (!META_CHANNELS.includes(ch)) throw bad('Unbekannter Kanal');
       const label = CHANNEL_LABEL[ch];
-      const a = account(loc);
-      if (!a || !configured(a, ch)) throw bad(`${label} ist nicht eingerichtet (Einstellungen → Kanäle)`);
-      const c = getContact(app, loc, input.contactId);
+      const a = (await account(loc));
+      if (!a || !(await configured(a, ch))) throw bad(`${label} ist nicht eingerichtet (Einstellungen → Kanäle)`);
+      const c = (await getContact(app, loc, input.contactId));
       if (!c) throw notFound('Kontakt nicht gefunden');
-      const { to, reason, page } = recipient(loc, c, ch);
+      const { to, reason, page } = (await recipient(loc, c, ch));
       if (!to) throw bad(reason!);
-      const win = windowState(loc, c.id, ch);
+      const win = (await windowState(loc, c.id, ch));
 
       let payload: any;
       let body: string;
@@ -533,26 +537,26 @@ export const metaChannelsModule: Module = {
             : { recipient: { id: to }, messaging_type: 'RESPONSE', message: { text: body } });
       }
 
-      const conversationId = getOrCreateConversation(app, loc, c.id);
+      const conversationId = (await getOrCreateConversation(app, loc, c.id));
       const msg = { id: id(), location_id: loc, conversation_id: conversationId, contact_id: c.id, channel: ch, direction: 'out', subject, body, status: 'queued', error: '', source: input.source ?? 'manuell', user_id: input.userId ?? null, created_at: now() };
-      db.insert('messages', msg);
-      db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', msg.created_at, preview(body), conversationId);
-      const fail = (error: string) => {
-        db.run(`UPDATE messages SET status = 'failed', error = ? WHERE id = ?`, error, msg.id);
+      await db.insert('messages', msg);
+      await db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', msg.created_at, preview(body), conversationId);
+      const fail = async (error: string) => {
+        await db.run(`UPDATE messages SET status = 'failed', error = ? WHERE id = ?`, error, msg.id);
         return { ...msg, status: 'failed', error };
       };
       if (c.dnd && !input.ignoreDnd) return fail('Kontakt hat „Nicht stören“ aktiv');
       // „Nicht stören“ for this one channel (workflow step "DND je Kanal") counts like for e-mail and SMS.
-      const channelDnd: string | undefined = input.ignoreDnd ? undefined : app.services.channelDnd?.(loc, c.id, ch);
+      const channelDnd: string | undefined = input.ignoreDnd ? undefined : (await app.services.channelDnd?.(loc, c.id, ch));
       if (channelDnd) return fail(channelDnd);
-      const consent: { blocked?: string } | undefined = app.services.consentGate?.({ locationId: loc, contact: c, channel: ch, purpose: marketing ? 'marketing' : undefined, bulk: false, ignoreDnd: !!input.ignoreDnd, messageId: msg.id, source: input.source });
+      const consent: { blocked?: string } | undefined = await app.services.consentGate?.({ locationId: loc, contact: c, channel: ch, purpose: marketing ? 'marketing' : undefined, bulk: false, ignoreDnd: !!input.ignoreDnd, messageId: msg.id, source: input.source });
       if (consent?.blocked) return fail(consent.blocked);
       try {
         const r = await graph<any>(a, ch, 'POST', ch === 'whatsapp' ? `${a.wa_phone_number_id}/messages` : 'me/messages', payload, undefined, page);
         const providerId = String((ch === 'whatsapp' ? r?.messages?.[0]?.id : r?.message_id) ?? '') || null;
         // A status webhook may already have moved it on; only a queued message becomes "sent".
-        db.run(`UPDATE messages SET status = CASE WHEN status = 'queued' THEN 'sent' ELSE status END, provider_id = ?, external_id = ? WHERE id = ?`, providerId, providerId ? externalId(ch, providerId) : null, msg.id);
-        logActivity(app, loc, c.id, `${ch}.sent`, `${label}-Nachricht gesendet${subject ? ` (${subject})` : ''}`);
+        await db.run(`UPDATE messages SET status = CASE WHEN status = 'queued' THEN 'sent' ELSE status END, provider_id = ?, external_id = ? WHERE id = ?`, providerId, providerId ? externalId(ch, providerId) : null, msg.id);
+        await logActivity(app, loc, c.id, `${ch}.sent`, `${label}-Nachricht gesendet${subject ? ` (${subject})` : ''}`);
         return { ...msg, status: 'sent', provider_id: providerId };
       } catch (e) {
         return fail((e as Error).message);
@@ -562,34 +566,34 @@ export const metaChannelsModule: Module = {
     // For modules that build on the Meta setup (comment-to-DM): which sub-account owns an account id (accounts sharing one Meta app secret
     // share a webhook), the sub-account's account ids (never tokens), Graph calls with its token, and the 24-hour window state.
     app.services.metaKit = {
-      accountFor: (hookLocationId: string, secret: string, channel: MetaChannel, accountId: string): string | undefined => {
-        const hook = account(hookLocationId);
-        return hook ? route(hook, secret, { channel, account: accountId })?.account.location_id : undefined;
+      accountFor: async (hookLocationId: string, secret: string, channel: MetaChannel, accountId: string): Promise<string | undefined> => {
+        const hook = (await account(hookLocationId));
+        return hook ? (await route(hook, secret, { channel, account: accountId }))?.account.location_id : undefined;
       },
       /** The primary page's ids (the single-page shape) plus every connected page. */
-      ids: (loc: string) => {
-        const a = account(loc);
+      ids: async (loc: string) => {
+        const a = (await account(loc));
         if (!a) return undefined;
-        const m = primary(loc, 'messenger');
-        const i = primary(loc, 'instagram');
+        const m = (await primary(loc, 'messenger'));
+        const i = (await primary(loc, 'instagram'));
         return {
           page_id: m?.page_id ?? '',
           page_name: m?.page_name ?? '',
           ig_account_id: i?.ig_account_id ?? '',
           ig_username: i?.ig_username ?? '',
-          messenger: configured(a, 'messenger'),
-          instagram: configured(a, 'instagram'),
-          whatsapp: configured(a, 'whatsapp'),
-          pages: pagesOf(loc).map((p) => ({ page_id: p.page_id, page_name: p.page_name, ig_account_id: p.ig_account_id, ig_username: p.ig_username, messenger: pageOk(p, 'messenger'), instagram: pageOk(p, 'instagram') })),
+          messenger: await configured(a, 'messenger'),
+          instagram: await configured(a, 'instagram'),
+          whatsapp: await configured(a, 'whatsapp'),
+          pages: (await pagesOf(loc)).map((p) => ({ page_id: p.page_id, page_name: p.page_name, ig_account_id: p.ig_account_id, ig_username: p.ig_username, messenger: pageOk(p, 'messenger'), instagram: pageOk(p, 'instagram') })),
         };
       },
       /** A Graph call with the sub-account's token; `accountId` (page ID or Instagram account ID) picks the page, else the primary one. */
-      graph: (loc: string, channel: MetaChannel, method: string, path: string, body?: unknown, accountId?: string) => {
-        const a = account(loc);
-        if (!a || !configured(a, channel)) throw bad(`${CHANNEL_LABEL[channel]} ist nicht eingerichtet (Einstellungen → Kanäle)`);
+      graph: async (loc: string, channel: MetaChannel, method: string, path: string, body?: unknown, accountId?: string) => {
+        const a = (await account(loc));
+        if (!a || !(await configured(a, channel))) throw bad(`${CHANNEL_LABEL[channel]} ist nicht eingerichtet (Einstellungen → Kanäle)`);
         let page: Page | undefined;
         if (channel !== 'whatsapp' && accountId) {
-          page = pageByAccount(loc, channel, accountId) ?? pageByAccount(loc, channel === 'instagram' ? 'messenger' : 'instagram', accountId);
+          page = (await pageByAccount(loc, channel, accountId)) ?? (await pageByAccount(loc, channel === 'instagram' ? 'messenger' : 'instagram', accountId));
           if (!pageOk(page, channel)) throw bad(`${CHANNEL_LABEL[channel]}: Konto ${accountId.slice(0, 40)} ist nicht verbunden (Einstellungen → Kanäle)`);
         }
         return relay(() => graph<any>(a, channel, method, path, body, undefined, page));
@@ -618,20 +622,20 @@ export const metaChannelsModule: Module = {
     });
 
     /** What the composer may offer for this contact: configured channels, recipient, 24-hour window. */
-    router.get('/api/messages/meta/status', 'location', (ctx) => {
-      const c = getContact(app, ctx.locationId, str(ctx.query.get('contact_id'), 'Kontakt', { required: true }));
+    router.get('/api/messages/meta/status', 'location', async (ctx) => {
+      const c = (await getContact(app, ctx.locationId, str(ctx.query.get('contact_id'), 'Kontakt', { required: true })));
       if (!c) throw notFound('Kontakt nicht gefunden');
-      const a = account(ctx.locationId);
+      const a = (await account(ctx.locationId));
       const channels: Record<string, any> = {};
       for (const ch of META_CHANNELS) {
-        if (!configured(a, ch)) {
+        if (!(await configured(a, ch))) {
           channels[ch] = { configured: false };
           continue;
         }
-        const { to, reason, page } = recipient(ctx.locationId, c, ch);
+        const { to, reason, page } = (await recipient(ctx.locationId, c, ch));
         // `via`: the page / Instagram account the reply goes out from (shown in the composer when several are connected).
-        const via = page && ch !== 'whatsapp' && pagesOf(ctx.locationId).length > 1 ? pageLabel(page, ch) : undefined;
-        channels[ch] = { configured: true, reachable: !!to, reason, via, window: windowState(ctx.locationId, c.id, ch), templates: ch === 'whatsapp' && !!a!.wa_business_account_id, limit: TEXT_LIMITS[ch] };
+        const via = page && ch !== 'whatsapp' && (await pagesOf(ctx.locationId)).length > 1 ? pageLabel(page, ch) : undefined;
+        channels[ch] = { configured: true, reachable: !!to, reason, via, window: await windowState(ctx.locationId, c.id, ch), templates: ch === 'whatsapp' && !!a!.wa_business_account_id, limit: TEXT_LIMITS[ch] };
       }
       return { channels };
     });
@@ -640,20 +644,20 @@ export const metaChannelsModule: Module = {
 
     /** Media of an inbound message, fetched from Meta when someone looks at it (WhatsApp keeps it 30 days). */
     router.get('/api/messages/meta/media/:id', 'location', async (ctx): Promise<RawResult> => {
-      const m = db.get('SELECT * FROM messages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+      const m = (await db.get('SELECT * FROM messages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       const att = m?.meta_media ? JSON.parse(m.meta_media) : null;
       if (!att || (!att.media_id && !att.url)) throw notFound();
       let url: string = att.url ?? '';
       let mime: string = att.mime ?? '';
       const headers: Record<string, string> = {};
       if (att.media_id) {
-        const a = account(ctx.locationId);
-        if (!a || !configured(a, 'whatsapp')) throw new HttpError(409, 'WhatsApp ist nicht mehr verbunden');
+        const a = (await account(ctx.locationId));
+        if (!a || !(await configured(a, 'whatsapp'))) throw new HttpError(409, 'WhatsApp ist nicht mehr verbunden');
         if (!/^\d{1,40}$/.test(String(att.media_id))) throw bad('Ungültige Medien-ID');
         const info = await relay(() => graph<any>(a, 'whatsapp', 'GET', String(att.media_id)));
         url = String(info?.url ?? '');
         mime = String(info?.mime_type ?? mime);
-        headers.authorization = `Bearer ${tokenFor(a, 'whatsapp')}`;
+        headers.authorization = `Bearer ${await tokenFor(a, 'whatsapp')}`;
       }
       // Only Meta's own media hosts are fetched, redirects included; the token never leaves the first host.
       let r: Response | undefined;
@@ -687,7 +691,7 @@ export const metaChannelsModule: Module = {
     });
 
     // --- settings (Einstellungen → Kanäle) ---------------------------------------------------
-    router.get('/api/settings/meta', 'location', (ctx) => out(ensureAccount(ctx.locationId)));
+    router.get('/api/settings/meta', 'location', async (ctx) => out((await ensureAccount(ctx.locationId))));
 
     const ID_LABEL: Record<string, string> = { wa_phone_number_id: 'Telefonnummer-ID', wa_business_account_id: 'WhatsApp-Business-Konto-ID', page_id: 'Seiten-ID', ig_account_id: 'Instagram-Konto-ID' };
     const cleanId = (b: any, f: string) => {
@@ -703,7 +707,7 @@ export const metaChannelsModule: Module = {
       return sealSecret(app, v);
     };
     /** The page fields of a request (page_id, ig_account_id, page_token) as a patch of one meta_pages row. */
-    const pagePatch = (loc: string, b: any, cur?: Page): Record<string, string> => {
+    const pagePatch = async (loc: string, b: any, cur?: Page): Promise<Record<string, string>> => {
       const patch: Record<string, string> = {};
       for (const f of PAGE_ID_FIELDS) if (b[f] !== undefined) patch[f] = cleanId(b, f);
       const tok = cleanSecret(b, 'page_token');
@@ -711,27 +715,27 @@ export const metaChannelsModule: Module = {
       // A page or Instagram account belongs to one entry of the list.
       for (const f of PAGE_ID_FIELDS) {
         if (!patch[f] || patch[f] === cur?.[f]) continue;
-        if (db.get(`SELECT 1 FROM meta_pages WHERE location_id = ? AND ${f} = ? AND id != ?`, loc, patch[f], cur?.id ?? '')) throw bad(`${ID_LABEL[f]} ${patch[f]} ist schon verbunden`);
+        if ((await db.get(`SELECT 1 FROM meta_pages WHERE location_id = ? AND ${f} = ? AND id != ?`, loc, patch[f], cur?.id ?? ''))) throw bad(`${ID_LABEL[f]} ${patch[f]} ist schon verbunden`);
       }
       // Names read from Meta belong to the old IDs.
       if (patch.page_id !== undefined && patch.page_id !== cur?.page_id) patch.page_name = '';
       if (patch.ig_account_id !== undefined && patch.ig_account_id !== cur?.ig_account_id) patch.ig_username = '';
       return patch;
     };
-    const writePage = (loc: string, patch: Record<string, string>, cur?: Page): Page => {
+    const writePage = async (loc: string, patch: Record<string, string>, cur?: Page): Promise<Page> => {
       if (cur) {
         const keys = Object.keys(patch);
-        if (keys.length) db.run(`UPDATE meta_pages SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...keys.map((k) => patch[k]), now(), cur.id);
-        return db.get<Page>('SELECT * FROM meta_pages WHERE id = ?', cur.id)!;
+        if (keys.length) await db.run(`UPDATE meta_pages SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...keys.map((k) => patch[k]), now(), cur.id);
+        return (await db.get<Page>('SELECT * FROM meta_pages WHERE id = ?', cur.id))!;
       }
-      if (db.get<{ n: number }>('SELECT COUNT(*) n FROM meta_pages WHERE location_id = ?', loc)!.n >= MAX_PAGES) throw bad(`Höchstens ${MAX_PAGES} Seiten je Sub-Account`);
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM meta_pages WHERE location_id = ?', loc))!.n >= MAX_PAGES) throw bad(`Höchstens ${MAX_PAGES} Seiten je Sub-Account`);
       const row = { id: id(), location_id: loc, page_id: '', page_name: '', page_token: '', ig_account_id: '', ig_username: '', ...patch, created_at: now(), updated_at: now() };
-      db.insert('meta_pages', row);
+      await db.insert('meta_pages', row);
       return row as Page;
     };
 
-    router.put('/api/settings/meta', 'location', (ctx) => {
-      const cur = ensureAccount(ctx.locationId);
+    router.put('/api/settings/meta', 'location', async (ctx) => {
+      const cur = (await ensureAccount(ctx.locationId));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = {};
       for (const f of ID_FIELDS) if (b[f] !== undefined) patch[f] = cleanId(b, f);
@@ -751,12 +755,12 @@ export const metaChannelsModule: Module = {
         patch.api_version = v;
       }
       // The single-page fields of earlier versions edit the first page of the list (or create it).
-      const first = pagesOf(ctx.locationId)[0];
-      const pp = pagePatch(ctx.locationId, b, first);
+      const first = (await pagesOf(ctx.locationId))[0];
+      const pp = (await pagePatch(ctx.locationId, b, first));
       if (Object.keys(pp).length && (first || Object.values(pp).some(Boolean))) {
-        const p = writePage(ctx.locationId, pp, first);
+        const p = (await writePage(ctx.locationId, pp, first));
         // "Messenger & Instagram trennen" (all fields emptied) removes that page from the list.
-        if (!p.page_id && !p.ig_account_id && !p.page_token) db.run('DELETE FROM meta_pages WHERE id = ?', p.id);
+        if (!p.page_id && !p.ig_account_id && !p.page_token) await db.run('DELETE FROM meta_pages WHERE id = ?', p.id);
       }
       // Names read from Meta belong to the old IDs.
       if (patch.wa_phone_number_id !== undefined && patch.wa_phone_number_id !== cur.wa_phone_number_id) Object.assign(patch, { wa_display_phone: '', wa_verified_name: '' });
@@ -764,46 +768,46 @@ export const metaChannelsModule: Module = {
         patch.updated_at = now();
         patch.last_error = null;
         const keys = Object.keys(patch);
-        db.run(`UPDATE meta_accounts SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE location_id = ?`, ...keys.map((k) => patch[k]), ctx.locationId);
+        await db.run(`UPDATE meta_accounts SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE location_id = ?`, ...keys.map((k) => patch[k]), ctx.locationId);
         tplCache.delete(ctx.locationId);
       }
-      return out(account(ctx.locationId)!);
+      return out((await account(ctx.locationId))!);
     });
 
-    router.delete('/api/settings/meta', 'location', (ctx) => {
-      db.run('DELETE FROM meta_pages WHERE location_id = ?', ctx.locationId);
-      db.run('DELETE FROM meta_accounts WHERE location_id = ?', ctx.locationId);
+    router.delete('/api/settings/meta', 'location', async (ctx) => {
+      await db.run('DELETE FROM meta_pages WHERE location_id = ?', ctx.locationId);
+      await db.run('DELETE FROM meta_accounts WHERE location_id = ?', ctx.locationId);
       tplCache.delete(ctx.locationId);
       return { ok: true };
     });
 
     // --- several pages / Instagram accounts ---------------------------------------------------
-    const pageOf = (loc: string, key: string) => {
-      const p = db.get<Page>('SELECT * FROM meta_pages WHERE id = ? AND location_id = ?', key, loc);
+    const pageOf = async (loc: string, key: string) => {
+      const p = (await db.get<Page>('SELECT * FROM meta_pages WHERE id = ? AND location_id = ?', key, loc));
       if (!p) throw notFound('Seite nicht gefunden');
       return p;
     };
-    router.get('/api/settings/meta/pages', 'location', (ctx) => pagesOf(ctx.locationId).map(pageOut));
-    router.post('/api/settings/meta/pages', 'location', (ctx) => {
-      ensureAccount(ctx.locationId);
-      const patch = pagePatch(ctx.locationId, ctx.body ?? {});
+    router.get('/api/settings/meta/pages', 'location', async (ctx) => (await pagesOf(ctx.locationId)).map(pageOut));
+    router.post('/api/settings/meta/pages', 'location', async (ctx) => {
+      await ensureAccount(ctx.locationId);
+      const patch = (await pagePatch(ctx.locationId, ctx.body ?? {}));
       if (!patch.page_id && !patch.ig_account_id) throw bad('Seiten-ID oder Instagram-Konto-ID fehlt');
       if (!patch.page_token) throw bad('Seiten-Token fehlt');
-      return pageOut(writePage(ctx.locationId, patch));
+      return pageOut((await writePage(ctx.locationId, patch)));
     });
-    router.patch('/api/settings/meta/pages/:id', 'location', (ctx) => {
-      const cur = pageOf(ctx.locationId, ctx.params.id);
-      return pageOut(writePage(ctx.locationId, pagePatch(ctx.locationId, ctx.body ?? {}, cur), cur));
+    router.patch('/api/settings/meta/pages/:id', 'location', async (ctx) => {
+      const cur = (await pageOf(ctx.locationId, ctx.params.id));
+      return pageOut((await writePage(ctx.locationId, (await pagePatch(ctx.locationId, ctx.body ?? {}, cur)), cur)));
     });
-    router.delete('/api/settings/meta/pages/:id', 'location', (ctx) => {
-      const cur = pageOf(ctx.locationId, ctx.params.id);
-      db.run('DELETE FROM meta_pages WHERE id = ?', cur.id);
+    router.delete('/api/settings/meta/pages/:id', 'location', async (ctx) => {
+      const cur = (await pageOf(ctx.locationId, ctx.params.id));
+      await db.run('DELETE FROM meta_pages WHERE id = ?', cur.id);
       return { ok: true };
     });
 
     /** "Verbindung testen": reads the number and every page and Instagram account with the stored tokens. */
     router.post('/api/settings/meta/test', 'location', async (ctx) => {
-      const a = ensureAccount(ctx.locationId);
+      const a = (await ensureAccount(ctx.locationId));
       const res: Record<string, { ok: boolean; info?: string; error?: string }> = {};
       const attempt = async (key: string, fn: () => Promise<string>) => {
         try {
@@ -812,10 +816,10 @@ export const metaChannelsModule: Module = {
           res[key] = { ok: false, error: (e as Error).message };
         }
       };
-      if (configured(a, 'whatsapp')) {
+      if (await configured(a, 'whatsapp')) {
         await attempt('whatsapp', async () => {
           const r = await graph<any>(a, 'whatsapp', 'GET', `${a.wa_phone_number_id}?fields=display_phone_number,verified_name,quality_rating`);
-          db.run('UPDATE meta_accounts SET wa_display_phone = ?, wa_verified_name = ? WHERE location_id = ?', String(r?.display_phone_number ?? '').slice(0, 40), String(r?.verified_name ?? '').slice(0, 120), a.location_id);
+          await db.run('UPDATE meta_accounts SET wa_display_phone = ?, wa_verified_name = ? WHERE location_id = ?', String(r?.display_phone_number ?? '').slice(0, 40), String(r?.verified_name ?? '').slice(0, 120), a.location_id);
           let info = [r?.verified_name, r?.display_phone_number].filter(Boolean).join(' · ') || 'verbunden';
           if (r?.quality_rating) info += ` · Qualität ${r.quality_rating}`;
           if (a.wa_business_account_id) {
@@ -827,34 +831,34 @@ export const metaChannelsModule: Module = {
       }
       // The first page keeps the keys `messenger` / `instagram`; further ones add their ID (`messenger:<page id>`).
       let n = 0;
-      for (const p of pagesOf(a.location_id)) {
+      for (const p of (await pagesOf(a.location_id))) {
         const suffix = n++ ? `:${p.page_id || p.ig_account_id}` : '';
         if (pageOk(p, 'messenger')) {
           await attempt(`messenger${suffix}`, async () => {
             const r = await graph<any>(a, 'messenger', 'GET', `${p.page_id}?fields=name`, undefined, undefined, p);
-            db.run('UPDATE meta_pages SET page_name = ? WHERE id = ?', String(r?.name ?? '').slice(0, 120), p.id);
+            await db.run('UPDATE meta_pages SET page_name = ? WHERE id = ?', String(r?.name ?? '').slice(0, 120), p.id);
             return r?.name ? `Seite „${r.name}“` : 'verbunden';
           });
         }
         if (pageOk(p, 'instagram')) {
           await attempt(`instagram${suffix}`, async () => {
             const r = await graph<any>(a, 'instagram', 'GET', `${p.ig_account_id}?fields=username,name`, undefined, undefined, p);
-            db.run('UPDATE meta_pages SET ig_username = ? WHERE id = ?', String(r?.username ?? '').slice(0, 60), p.id);
+            await db.run('UPDATE meta_pages SET ig_username = ? WHERE id = ?', String(r?.username ?? '').slice(0, 60), p.id);
             return r?.username ? `@${r.username}` : 'verbunden';
           });
         }
       }
       if (!Object.keys(res).length) throw bad('Noch kein Kanal vollständig eingetragen (ID + Token)');
       if (!a.app_secret) res.webhook = { ok: false, error: 'App-Secret fehlt – ohne es werden eingehende Nachrichten abgelehnt' };
-      return { results: res, settings: out(account(ctx.locationId)!) };
+      return { results: res, settings: (await out((await account(ctx.locationId))!)) };
     });
 
     /** Subscribes the app to the WhatsApp account (with this sub-account's webhook address) and every Facebook page. */
     router.post('/api/settings/meta/subscribe', 'location', async (ctx) => {
-      const a = ensureAccount(ctx.locationId);
+      const a = (await ensureAccount(ctx.locationId));
       const res: Record<string, { ok: boolean; info?: string; error?: string }> = {};
       const url = `${app.baseUrl()}/hooks/meta/${a.location_id}`;
-      if (configured(a, 'whatsapp')) {
+      if (await configured(a, 'whatsapp')) {
         if (!a.wa_business_account_id) res.whatsapp = { ok: false, error: 'WhatsApp-Business-Konto-ID fehlt' };
         else if (!url.startsWith('https://')) res.whatsapp = { ok: false, error: 'Braucht eine öffentliche https-Adresse (PGHL_BASE_URL)' };
         else {
@@ -867,7 +871,7 @@ export const metaChannelsModule: Module = {
         }
       }
       let n = 0;
-      for (const p of pagesOf(a.location_id).filter((x) => pageOk(x, 'messenger'))) {
+      for (const p of (await pagesOf(a.location_id)).filter((x) => pageOk(x, 'messenger'))) {
         const key = `messenger${n++ ? `:${p.page_id}` : ''}`;
         try {
           await graph(a, 'messenger', 'POST', `${p.page_id}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_deliveries,message_reads,message_reactions`, undefined, undefined, p);
@@ -887,7 +891,7 @@ export const metaChannelsModule: Module = {
       whatsapp_send: async (run: any, step: any, vars: Record<string, any>) => {
         const t = (s: unknown) => render(String(s ?? ''), vars);
         const mode = step.mode === 'template' || step.mode === 'text' ? step.mode : 'auto';
-        const open = windowState(run.location_id, run.contact_id, 'whatsapp').open;
+        const open = (await windowState(run.location_id, run.contact_id, 'whatsapp')).open;
         const useText = mode === 'text' || (mode === 'auto' && open && !!String(step.body ?? '').trim());
         if (!useText && !step.template) throw new Error(open ? 'Kein Text und keine Vorlage gewählt' : 'Außerhalb des 24-Stunden-Fensters und keine Vorlage gewählt');
         const values = Object.fromEntries(Object.entries(step.values ?? {}).map(([k, v]) => [k, t(v)]));

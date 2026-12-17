@@ -47,7 +47,7 @@ export interface AiProvider {
   keySource: 'account' | 'agency' | 'server' | 'registry' | null;
   /** Set when a BYOK connection serves the call. */
   connectionId?: string;
-  call: (input: AiProviderCall) => ReturnType<typeof callOpenAi>;
+  call: (input: AiProviderCall) => Promise<Awaited<ReturnType<typeof callOpenAi>>>;
   cost: (model: string, usage: Usage) => number;
 }
 
@@ -81,18 +81,18 @@ export const aiProvidersModule: Module = {
       const k = open(sealed);
       return k ? `…${k.slice(-4)}` : '(illegible – please re-enter)';
     };
-    const agency = (): AgencyDefault => {
-      const row = db.get('SELECT value FROM agency_settings WHERE key = ?', AGENCY_KEY);
+    const agency = async (): Promise<AgencyDefault> => {
+      const row = (await db.get('SELECT value FROM agency_settings WHERE key = ?', AGENCY_KEY));
       const v = row ? JSON.parse(row.value) : {};
       return { provider: PROVIDERS.includes(v.provider) ? v.provider : 'anthropic', openai_model: String(v.openai_model ?? ''), openai_key: v.openai_key ?? null };
     };
-    const saveAgency = (v: AgencyDefault) => db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', AGENCY_KEY, JSON.stringify(v));
-    const local = (locId: string) => db.get<{ provider: string; openai_model: string; openai_key: string | null }>('SELECT provider, openai_model, openai_key FROM ai_provider_settings WHERE location_id = ?', locId) ?? { provider: '', openai_model: '', openai_key: null };
+    const saveAgency = async (v: AgencyDefault) => (await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', AGENCY_KEY, JSON.stringify(v)));
+    const local = async (locId: string) => (await db.get<{ provider: string; openai_model: string; openai_key: string | null }>('SELECT provider, openai_model, openai_key FROM ai_provider_settings WHERE location_id = ?', locId)) ?? { provider: '', openai_model: '', openai_key: null };
 
     /** Effective provider, model and key for a sub-account. */
-    const resolve = (locId: string) => {
-      const l = local(locId);
-      const a = agency();
+    const resolve = async (locId: string) => {
+      const l = (await local(locId));
+      const a = (await agency());
       const provider: ProviderId = (PROVIDERS as string[]).includes(l.provider) ? (l.provider as ProviderId) : a.provider;
       const own = open(l.openai_key);
       const ag = open(a.openai_key);
@@ -114,14 +114,14 @@ export const aiProvidersModule: Module = {
       cost: (m, usage) => costMicros(m, usage),
     });
     /** null = Claude (built into ai-assistant), else the OpenAI provider with model and key. */
-    app.services.aiProvider = (locId: string, purpose?: string, userId?: string | null): AiProvider | null => {
+    app.services.aiProvider = async (locId: string, purpose?: string, userId?: string | null): Promise<AiProvider | null> => {
       // A person's own ChatGPT sign-in (modules/ai-subscriptions.ts) serves only their own interactive actions.
-      const own: AiProvider | null = userId ? (app.services.aiSubscriptions?.providerFor?.({ locationId: locId, purpose, userId }) ?? null) : null;
+      const own: AiProvider | null = userId ? ((await app.services.aiSubscriptions?.providerFor?.({ locationId: locId, purpose, userId })) ?? null) : null;
       if (own) return own;
       // KI-Anbieter (BYOK): a routing for quick texts/summaries to any connection wins over the choice here.
-      const routed: AiProvider | null = app.services.aiConnections?.textProvider?.(locId, purpose) ?? null;
+      const routed: AiProvider | null = (await app.services.aiConnections?.textProvider?.(locId, purpose)) ?? null;
       if (routed) return routed;
-      const r = resolve(locId);
+      const r = (await resolve(locId));
       return r.provider === 'openai' ? provider(r.model, r.apiKey, r.keySource) : null;
     };
 
@@ -141,13 +141,13 @@ export const aiProvidersModule: Module = {
           docs: 'docs/ai-assistant.md#ai-provider-anthropic-or-openai',
           guide: ['Create a key at platform.openai.com → API keys.', 'Settings → AI assistant → choose AI provider “OpenAI”, enter the key, pick a model, “Test OpenAI”.', 'Turn the assistant on – limit and log work the same as with Claude.'],
         },
-        location: (_ctx: unknown, loc: string) => {
-          const r = resolve(loc);
+        location: async (_ctx: unknown, loc: string) => {
+          const r = (await resolve(loc));
           if (r.provider !== 'openai') return { status: 'info', detail: 'Not selected (Claude active)' };
           return r.apiKey ? { status: 'ok', detail: `${r.model} · ${r.keySource === 'account' ? 'own key' : r.keySource === 'agency' ? 'agency key' : 'server key'}` } : { status: 'missing', detail: 'No OpenAI key' };
         },
-        agency: () => {
-          const a = agency();
+        agency: async () => {
+          const a = (await agency());
           return a.provider === 'openai' ? { status: a.openai_key || envKey() ? 'ok' : 'missing', detail: `Default: OpenAI ${a.openai_model || DEFAULT_MODEL}` } : { status: 'info', detail: 'Default: Claude' };
         },
       },
@@ -180,10 +180,10 @@ export const aiProvidersModule: Module = {
     };
 
     // --- sub-account --------------------------------------------------------------------
-    const out = (locId: string) => {
-      const l = local(locId);
-      const a = agency();
-      const r = resolve(locId);
+    const out = async (locId: string) => {
+      const l = (await local(locId));
+      const a = (await agency());
+      const r = (await resolve(locId));
       return {
         provider: l.provider,
         effective: r.provider,
@@ -195,16 +195,16 @@ export const aiProvidersModule: Module = {
         ],
         openai: { model: l.openai_model, effective_model: r.model, default_model: a.openai_model || DEFAULT_MODEL, models: MODELS, key_set: !!l.openai_key, key_hint: hint(l.openai_key), key_source: r.keySource },
         // Quick texts routed to a BYOK connection (KI-Anbieter) – shown as a hint above the choice here.
-        routed: (() => {
-          const p: AiProvider | null = app.services.aiConnections?.textProvider?.(locId) ?? null;
+        routed: await (async () => {
+          const p: AiProvider | null = (await app.services.aiConnections?.textProvider?.(locId)) ?? null;
           return p ? { label: p.label, model: p.model, connection_id: p.connectionId } : null;
         })(),
       };
     };
     router.get('/api/ai/provider', 'location', (ctx) => out(ctx.locationId));
-    router.put('/api/ai/provider', 'location', (ctx) => {
+    router.put('/api/ai/provider', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const cur = local(ctx.locationId);
+      const cur = (await local(ctx.locationId));
       const next = { ...cur };
       if (b.provider !== undefined) {
         if (b.provider !== '' && !PROVIDERS.includes(b.provider)) throw bad('Provider: anthropic or openai');
@@ -212,7 +212,7 @@ export const aiProvidersModule: Module = {
       }
       if (b.openai_model !== undefined) next.openai_model = cleanModel(b.openai_model);
       next.openai_key = keyPatch(b, cur.openai_key);
-      db.run(
+      await db.run(
         `INSERT INTO ai_provider_settings (location_id, provider, openai_model, openai_key, updated_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(location_id) DO UPDATE SET provider = excluded.provider, openai_model = excluded.openai_model, openai_key = excluded.openai_key, updated_at = excluded.updated_at`,
         ctx.locationId,
@@ -226,33 +226,33 @@ export const aiProvidersModule: Module = {
     /** Checks the OpenAI key (typed or effective) against the Models API – costs no tokens. */
     router.post('/api/ai/provider/test', 'location', async (ctx) => {
       const typed = ctx.body?.openai_key ? cleanKey(ctx.body.openai_key) : '';
-      const r = resolve(ctx.locationId);
+      const r = (await resolve(ctx.locationId));
       const key = typed || r.apiKey;
       if (!key) throw bad('Please enter an OpenAI API key first.');
       return test(key, cleanModel(ctx.body?.model) || r.model);
     });
 
     // --- agency default -----------------------------------------------------------------
-    const agencyOut = () => {
-      const a = agency();
+    const agencyOut = async () => {
+      const a = (await agency());
       return { provider: a.provider, openai: { model: a.openai_model, effective_model: a.openai_model || DEFAULT_MODEL, models: MODELS, key_set: !!a.openai_key, key_hint: hint(a.openai_key), key_source: a.openai_key ? 'agency' : envKey() ? 'server' : null } };
     };
     router.get('/api/agency/ai-provider', 'admin', () => agencyOut());
-    router.put('/api/agency/ai-provider', 'admin', (ctx) => {
+    router.put('/api/agency/ai-provider', 'admin', async (ctx) => {
       const b = ctx.body ?? {};
-      const a = agency();
+      const a = (await agency());
       if (b.provider !== undefined) {
         if (!PROVIDERS.includes(b.provider)) throw bad('Provider: anthropic or openai');
         a.provider = b.provider;
       }
       if (b.openai_model !== undefined) a.openai_model = cleanModel(b.openai_model);
       a.openai_key = keyPatch(b, a.openai_key);
-      saveAgency(a);
+      await saveAgency(a);
       return agencyOut();
     });
     router.post('/api/agency/ai-provider/test', 'admin', async (ctx) => {
       const typed = ctx.body?.openai_key ? cleanKey(ctx.body.openai_key) : '';
-      const a = agency();
+      const a = (await agency());
       const key = typed || open(a.openai_key) || envKey();
       if (!key) throw bad('Please enter an OpenAI API key first.');
       return test(key, cleanModel(ctx.body?.model) || a.openai_model || DEFAULT_MODEL);

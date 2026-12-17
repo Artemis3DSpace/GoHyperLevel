@@ -66,18 +66,25 @@ export const legalPagesModule: Module = {
   register(app: App) {
     const { db, router } = app;
 
-    const safe = <T>(fn: () => T, d: T): T => {
+    const safeSync = <T>(fn: () => T, d: T): T => {
       try {
         return fn();
       } catch {
         return d;
       }
     };
-    const has = (sql: string, ...p: any[]) => safe(() => !!db.get(sql, ...p), false);
+    const safe = async <T>(fn: () => Promise<T> | T, d: T): Promise<T> => {
+      try {
+        return await fn();
+      } catch {
+        return d;
+      }
+    };
+    const has = (sql: string, ...p: any[]) => safe(async () => !!(await db.get(sql, ...p)), false);
 
     /** The company data: what the owner saved, with the sub-account's own data (name, address, e-mail, phone, tax id) underneath. */
-    const profileOf = (locationId: string): { profile: LegalProfile; prefilled: string[] } => {
-      const loc = app.location(locationId)!;
+    const profileOf = async (locationId: string): Promise<{ profile: LegalProfile; prefilled: string[] }> => {
+      const loc = (await app.location(locationId))!;
       const a = splitAddress(loc.address ?? '');
       const invTax = String(loc.settings.invoices?.tax_id ?? '').trim();
       const base: Partial<LegalProfile> = {
@@ -96,59 +103,59 @@ export const legalPagesModule: Module = {
       return { profile, prefilled };
     };
 
-    const saveProfile = (locationId: string, patch: Record<string, any>): LegalProfile => {
-      const loc = app.location(locationId)!;
-      const cur = profileOf(locationId).profile;
+    const saveProfile = async (locationId: string, patch: Record<string, any>): Promise<LegalProfile> => {
+      const loc = (await app.location(locationId))!;
+      const cur = (await profileOf(locationId)).profile;
       // The stored key never goes to the browser; the masked value coming back keeps it.
       const ext = patch.external && typeof patch.external === 'object' ? { ...cur.external, ...patch.external, apiKey: patch.external.apiKey === '••••••' ? cur.external.apiKey : patch.external.apiKey ?? cur.external.apiKey } : cur.external;
       const next = cleanProfile({ ...cur, ...patch, external: ext, overrides: patch.overrides !== undefined ? patch.overrides : cur.overrides });
-      db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, legal: next }).value), locationId);
+      await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, legal: next }).value), locationId);
       return next;
     };
 
     /** What the sub-account really uses – read from the settings and the data, never guessed. */
-    const factsOf = (locationId: string): Facts => {
-      const loc = app.location(locationId)!;
+    const factsOf = async (locationId: string): Promise<Facts> => {
+      const loc = (await app.location(locationId))!;
       const f: Facts = { ...EMPTY_FACTS, calendar_sync: [], video_hosts: [], trackers: [], embeds: [] };
       const some = (table: string, where = 'location_id = ?') => has(`SELECT 1 FROM ${table} WHERE ${where} LIMIT 1`, locationId);
-      f.forms = some('forms');
-      const consent = safe(() => consentSettings(app, locationId), undefined);
-      f.newsletter = some('campaigns') || some('consent_events', "location_id = ? AND purpose IN ('newsletter','marketing')") || safe(() => db.all<{ settings: string }>('SELECT settings FROM forms WHERE location_id = ?', locationId).some((r) => JSON.parse(r.settings || '{}')?.consent?.marketing === true), false);
+      f.forms = (await some('forms'));
+      const consent = (await safe(async () => (await consentSettings(app, locationId)), undefined));
+      f.newsletter = (await some('campaigns')) || (await some('consent_events', "location_id = ? AND purpose IN ('newsletter','marketing')")) || (await safe(async () => (await db.all<{ settings: string }>('SELECT settings FROM forms WHERE location_id = ?', locationId)).some((r) => JSON.parse(r.settings || '{}')?.consent?.marketing === true), false));
       f.doi = !!consent && (consent.doi.sources.form || consent.doi.sources.funnel) && f.newsletter;
       f.email_provider = String(loc.settings.email?.provider ?? '').toLowerCase();
       f.sms_provider = String(loc.settings.sms?.provider ?? '').toLowerCase();
-      f.stripe = has(`SELECT 1 FROM stripe_accounts WHERE location_id = ? AND secret_key IS NOT NULL AND secret_key != ''`, locationId);
-      f.invoices = some('invoices');
-      f.calendars = some('calendars');
-      f.calendar_sync = safe(
-        () => [...new Set(db.all<{ provider: string }>(`SELECT provider FROM oauth_connections WHERE location_id = ? AND purpose LIKE '%calendar%' AND status = 'ok'`, locationId).map((r) => (/microsoft|outlook/i.test(r.provider) ? 'microsoft' : 'google')))],
+      f.stripe = (await has(`SELECT 1 FROM stripe_accounts WHERE location_id = ? AND secret_key IS NOT NULL AND secret_key != ''`, locationId));
+      f.invoices = (await some('invoices'));
+      f.calendars = (await some('calendars'));
+      f.calendar_sync = (await safe(
+        async () => [...new Set((await db.all<{ provider: string }>(`SELECT provider FROM oauth_connections WHERE location_id = ? AND purpose LIKE '%calendar%' AND status = 'ok'`, locationId)).map((r) => (/microsoft|outlook/i.test(r.provider) ? 'microsoft' : 'google')))],
         [] as string[],
-      );
-      f.webinars = some('webinars', "location_id = ? AND status = 'published'");
+      ));
+      f.webinars = (await some('webinars', "location_id = ? AND status = 'published'"));
       const hosts = new Set<string>();
-      for (const w of safe(() => db.all<{ video: string }>(`SELECT video FROM webinars WHERE location_id = ? AND status = 'published'`, locationId), [])) {
-        const t = String(safe(() => JSON.parse(w.video || '{}'), {} as any)?.type ?? '');
+      for (const w of (await safe(async () => (await db.all<{ video: string }>(`SELECT video FROM webinars WHERE location_id = ? AND status = 'published'`, locationId)), []))) {
+        const t = String(safeSync(() => JSON.parse(w.video || '{}'), {} as any)?.type ?? '');
         if (t === 'youtube' || t === 'vimeo') hosts.add(t);
       }
-      f.chat = !!loc.settings.chat?.enabled || safe(() => db.all<{ settings: string }>('SELECT settings FROM funnels WHERE location_id = ?', locationId).some((r) => JSON.parse(r.settings || '{}')?.chat_widget), false);
-      f.community = some('community_groups');
-      f.courses = some('courses');
-      f.telephony = has(`SELECT 1 FROM telephony_settings WHERE location_id = ? AND data != '{}'`, locationId);
-      f.voice_ai = has(`SELECT 1 FROM voice_ai_calls WHERE location_id = ? LIMIT 1`, locationId);
-      f.ai_provider = has(`SELECT 1 FROM ai_settings WHERE location_id = ? AND api_key IS NOT NULL AND api_key != ''`, locationId) ? (safe(() => app.services.aiProvider?.(locationId), null) ? 'openai' : 'claude') : '';
-      f.attribution = loc.settings.attribution?.enabled !== false && some('funnels');
-      f.cmp = safe(() => cleanCmp(loc.settings.cmp).enabled, false);
-      f.whatsapp = has(`SELECT 1 FROM meta_accounts WHERE location_id = ? AND (wa_token != '' OR page_token != '')`, locationId);
-      f.tickets = some('tickets');
-      f.affiliates = some('affiliates');
-      f.google_reviews = some('google_reviews');
-      f.mailbox = some('mailboxes');
-      f.email_tracking = loc.settings.email?.tracking !== false && !!app.services.instrumentEmail && (f.newsletter || some('campaigns'));
-      f.employees = some('hr_employees');
+      f.chat = !!loc.settings.chat?.enabled || (await safe(async () => (await db.all<{ settings: string }>('SELECT settings FROM funnels WHERE location_id = ?', locationId)).some((r) => JSON.parse(r.settings || '{}')?.chat_widget), false));
+      f.community = (await some('community_groups'));
+      f.courses = (await some('courses'));
+      f.telephony = (await has(`SELECT 1 FROM telephony_settings WHERE location_id = ? AND data != '{}'`, locationId));
+      f.voice_ai = (await has(`SELECT 1 FROM voice_ai_calls WHERE location_id = ? LIMIT 1`, locationId));
+      f.ai_provider = (await has(`SELECT 1 FROM ai_settings WHERE location_id = ? AND api_key IS NOT NULL AND api_key != ''`, locationId)) ? ((await safe(async () => (await app.services.aiProvider?.(locationId)), null)) ? 'openai' : 'claude') : '';
+      f.attribution = loc.settings.attribution?.enabled !== false && (await some('funnels'));
+      f.cmp = (await safe(() => cleanCmp(loc.settings.cmp).enabled, false));
+      f.whatsapp = (await has(`SELECT 1 FROM meta_accounts WHERE location_id = ? AND (wa_token != '' OR page_token != '')`, locationId));
+      f.tickets = (await some('tickets'));
+      f.affiliates = (await some('affiliates'));
+      f.google_reviews = (await some('google_reviews'));
+      f.mailbox = (await some('mailboxes'));
+      f.email_tracking = loc.settings.email?.tracking !== false && !!app.services.instrumentEmail && (f.newsletter || (await some('campaigns')));
+      f.employees = (await some('hr_employees'));
       // Third-party tools and embeds in the page code (head code, HTML blocks, video blocks …).
       const code: string[] = [];
-      for (const r of safe(() => db.all<{ settings: string }>('SELECT settings FROM funnels WHERE location_id = ?', locationId), [])) code.push(String(safe(() => JSON.parse(r.settings || '{}'), {} as any)?.head_code ?? ''));
-      for (const r of safe(() => db.all<{ blocks: string }>('SELECT blocks FROM funnel_pages WHERE location_id = ?', locationId), [])) code.push(String(r.blocks));
+      for (const r of (await safe(async () => (await db.all<{ settings: string }>('SELECT settings FROM funnels WHERE location_id = ?', locationId)), []))) code.push(String(safeSync(() => JSON.parse(r.settings || '{}'), {} as any)?.head_code ?? ''));
+      for (const r of (await safe(async () => (await db.all<{ blocks: string }>('SELECT blocks FROM funnel_pages WHERE location_id = ?', locationId)), []))) code.push(String(r.blocks));
       const all = code.join('\n');
       for (const [k, re] of TRACKERS) if (re.test(all)) f.trackers.push(k);
       for (const [k, re] of EMBEDS) if (re.test(all)) f.embeds.push(k);
@@ -157,25 +164,25 @@ export const legalPagesModule: Module = {
     };
 
     // --- the documents --------------------------------------------------------------------------------------------------
-    const generators: Record<string, (locationId: string, opts: Record<string, any>) => LegalDoc> = {
-      impressum: (loc) => impressum(profileOf(loc).profile),
-      datenschutz: (loc) => datenschutz(profileOf(loc).profile, factsOf(loc)),
-      vvt: (loc) => vvt(profileOf(loc).profile, factsOf(loc)),
-      widerruf: (loc, o) => widerruf(profileOf(loc).profile, (['digital', 'service', 'physical'] as const).includes(o.type) ? (o.type as SaleKind) : 'digital'),
-      avv: (loc, o) => {
+    const generators: Record<string, (locationId: string, opts: Record<string, any>) => Promise<LegalDoc> | LegalDoc> = {
+      impressum: async (loc) => impressum((await profileOf(loc)).profile),
+      datenschutz: async (loc) => datenschutz((await profileOf(loc)).profile, (await factsOf(loc))),
+      vvt: async (loc) => vvt((await profileOf(loc)).profile, (await factsOf(loc))),
+      widerruf: async (loc, o) => widerruf((await profileOf(loc)).profile, (['digital', 'service', 'physical'] as const).includes(o.type) ? (o.type as SaleKind) : 'digital'),
+      avv: async (loc, o) => {
         const party = (n: string) => ({ name: str(o[`${n}_name`] ?? o[n]?.name, 'Name', { max: 200 }), address: str(o[`${n}_address`] ?? o[n]?.address, 'Anschrift', { max: 400 }), representative: str(o[`${n}_representative`] ?? o[n]?.representative, 'Vertretung', { max: 200 }) });
         const input: Partial<AvvInput> = { controller: party('controller'), service: str(o.service, 'Leistung', { max: 600 }) || undefined };
         if (o.processor_name || o.processor?.name) input.processor = party('processor');
-        return avv(profileOf(loc).profile, input, factsOf(loc));
+        return avv((await profileOf(loc)).profile, input, (await factsOf(loc)));
       },
     };
 
     /** Provider hook for external text sources (eRecht24 …): nothing is registered by default, so nothing is ever called. */
     const providers: Record<string, (kind: string, profile: LegalProfile) => Promise<{ sections: { heading: string; body: string }[] } | undefined>> = {};
 
-    const generate = (locationId: string, kind: string, opts: Record<string, any> = {}): LegalDoc => {
+    const generate = async (locationId: string, kind: string, opts: Record<string, any> = {}): Promise<LegalDoc> => {
       if (!Object.hasOwn(generators, kind)) throw bad(`Unbekanntes Dokument „${kind}“`);
-      return generators[kind](locationId, opts);
+      return await generators[kind](locationId, opts);
     };
 
     const render = (doc: LegalDoc, format: string, o: { notice?: boolean } = {}): { body: string | Buffer; type: string; ext: string } => {
@@ -195,17 +202,17 @@ export const legalPagesModule: Module = {
 
     app.services.legalTexts = {
       /** Company data of a sub-account (prefilled from its profile). */
-      profile: (locationId: string) => profileOf(locationId).profile,
+      profile: async (locationId: string) => (await profileOf(locationId)).profile,
       facts: factsOf,
       generate,
       render,
       /** More document kinds (the cloud sign-up registers its terms): `register('agb', (locationId, opts) => LegalDoc)`. */
-      register: (kind: string, fn: (locationId: string, opts: Record<string, any>) => LegalDoc) => void (generators[kind] = fn),
+      register: (kind: string, fn: (locationId: string, opts: Record<string, any>) => Promise<LegalDoc> | LegalDoc) => void (generators[kind] = fn),
       providers,
       notice: LEGAL_NOTICE,
       kinds: () => Object.keys(generators),
       /** After a website funnel was created: its placeholder legal pages become the generated texts (only while they still hold the placeholder). */
-      prefill: (locationId: string, funnelId: string) => safe(() => void applyToFunnel(locationId, funnelId, ['impressum', 'datenschutz'], false), undefined),
+      prefill: async (locationId: string, funnelId: string) => safe(async () => void (await applyToFunnel(locationId, funnelId, ['impressum', 'datenschutz'], false)), undefined),
     };
 
     // --- funnel pages ---------------------------------------------------------------------------------------------------
@@ -214,30 +221,30 @@ export const legalPagesModule: Module = {
     const PLACEHOLDER = /Hier deine Datenschutzerklärung einfügen|Insert your privacy notice here|Angaben gemäß § 5 DDG\s*\n+\s*Name\s*\n\s*Straße|Legal notice[\s\S]*?Name\s*\n\s*Street/;
     const urlOf = (f: any, slug: string) => (f.domain ? `https://${f.domain}/${slug}` : `${app.baseUrl()}/p/${f.slug}/${slug}`);
 
-    function applyToFunnel(locationId: string, funnelId: string, kinds: string[], overwrite: boolean) {
-      const f = parseJson(db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', funnelId, locationId), ['settings']);
+    async function applyToFunnel(locationId: string, funnelId: string, kinds: string[], overwrite: boolean) {
+      const f = parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', funnelId, locationId)), ['settings']);
       if (!f) throw notFound('Funnel nicht gefunden');
-      const profile = profileOf(locationId).profile;
+      const profile = (await profileOf(locationId)).profile;
       // Without any company data the placeholder stays – a generated text full of gaps on a live page would be worse.
       if (!ready(profile)) return [];
       const out: { kind: string; page_id: string; url: string; created: boolean; updated: boolean }[] = [];
       for (const kind of kinds.filter((k) => k === 'impressum' || k === 'datenschutz' || k === 'widerruf' || k === 'imprint' || k === 'privacy' || k === 'cancellation')) {
         const kindKey = ({ imprint: 'impressum', privacy: 'datenschutz', cancellation: 'widerruf' } as Record<string, string>)[kind] ?? kind;
         const slug = ({ impressum: 'imprint', datenschutz: 'privacy', widerruf: 'cancellation' } as Record<string, string>)[kindKey] ?? kindKey;
-        const doc = generate(locationId, kindKey);
+        const doc = await generate(locationId, kindKey);
         const blocks = docToBlocks(doc).map((b) => ({ ...b, id: id(8) }));
         const legacy = ({ imprint: 'impressum', privacy: 'datenschutz', cancellation: 'widerruf' } as Record<string, string>)[slug];
-        const page = parseJson(db.get('SELECT * FROM funnel_pages WHERE funnel_id = ? AND slug = ?', f.id, slug) ?? (legacy ? db.get('SELECT * FROM funnel_pages WHERE funnel_id = ? AND slug = ?', f.id, legacy) : undefined), ['blocks', 'seo']);
+        const page = parseJson((await db.get('SELECT * FROM funnel_pages WHERE funnel_id = ? AND slug = ?', f.id, slug)) ?? (legacy ? (await db.get('SELECT * FROM funnel_pages WHERE funnel_id = ? AND slug = ?', f.id, legacy)) : undefined), ['blocks', 'seo']);
         if (!page) {
-          const pos = db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM funnel_pages WHERE funnel_id = ?', f.id)!.n;
+          const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM funnel_pages WHERE funnel_id = ?', f.id))!.n;
           const pid = id();
-          db.insert('funnel_pages', { id: pid, location_id: locationId, funnel_id: f.id, name: DOC_LABEL[kindKey as DocKind].replace(/ \(.*/, ''), slug, position: pos, blocks, seo: { title: doc.title }, created_at: now(), updated_at: now() });
+          await db.insert('funnel_pages', { id: pid, location_id: locationId, funnel_id: f.id, name: DOC_LABEL[kindKey as DocKind].replace(/ \(.*/, ''), slug, position: pos, blocks, seo: { title: doc.title }, created_at: now(), updated_at: now() });
           out.push({ kind: kindKey, page_id: pid, url: urlOf(f, slug), created: true, updated: false });
         } else if (overwrite || PLACEHOLDER.test((page.blocks as any[]).map((b) => String(b?.text ?? '')).join('\n'))) {
-          db.update('funnel_pages', page.id, { blocks, slug, updated_at: now() });
+          await db.update('funnel_pages', page.id, { blocks, slug, updated_at: now() });
           out.push({ kind: kindKey, page_id: page.id, url: urlOf(f, slug), created: false, updated: true });
         } else if (page.slug !== slug) {
-          db.update('funnel_pages', page.id, { slug, updated_at: now() });
+          await db.update('funnel_pages', page.id, { slug, updated_at: now() });
         }
       }
       if (out.length) {
@@ -245,10 +252,10 @@ export const legalPagesModule: Module = {
         const s = f.settings ?? {};
         if (!String(s.footer_text ?? '').trim()) {
           const base = f.domain ? '' : `/p/${f.slug}`;
-          const footer = [`[Imprint](${base}/imprint)`, `[Privacy](${base}/privacy)`, ...(factsOf(locationId).cmp ? ['[Cookie settings](#cookie-settings)'] : [])].join(' · ');
-          db.update('funnels', f.id, { settings: { ...s, footer_text: footer }, updated_at: now() });
+          const footer = [`[Imprint](${base}/imprint)`, `[Privacy](${base}/privacy)`, ...((await factsOf(locationId)).cmp ? ['[Cookie settings](#cookie-settings)'] : [])].join(' · ');
+          await db.update('funnels', f.id, { settings: { ...s, footer_text: footer }, updated_at: now() });
         }
-        db.run('UPDATE funnels SET updated_at = ? WHERE id = ?', now(), f.id);
+        await db.run('UPDATE funnels SET updated_at = ? WHERE id = ?', now(), f.id);
       }
       return out;
     }
@@ -258,27 +265,27 @@ export const legalPagesModule: Module = {
       if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
     };
 
-    router.get('/api/legal/profile', 'location', (ctx) => {
-      const { profile, prefilled } = profileOf(ctx.locationId);
+    router.get('/api/legal/profile', 'location', async (ctx) => {
+      const { profile, prefilled } = (await profileOf(ctx.locationId));
       return { profile: { ...profile, external: { ...profile.external, apiKey: profile.external.apiKey ? '••••••' : '' } }, prefilled, forms: FORMS.map((k) => ({ key: k, label: FORM_LABEL[k] })), notice: LEGAL_NOTICE };
     });
-    router.put('/api/legal/profile', 'location', (ctx) => {
+    router.put('/api/legal/profile', 'location', async (ctx) => {
       writable(ctx);
-      const p = saveProfile(ctx.locationId, ctx.body ?? {});
+      const p = (await saveProfile(ctx.locationId, ctx.body ?? {}));
       return { profile: { ...p, external: { ...p.external, apiKey: p.external.apiKey ? '••••••' : '' } } };
     });
-    router.get('/api/legal/services', 'location', (ctx) => {
-      const facts = factsOf(ctx.locationId);
-      const { profile } = profileOf(ctx.locationId);
+    router.get('/api/legal/services', 'location', async (ctx) => {
+      const facts = (await factsOf(ctx.locationId));
+      const { profile } = (await profileOf(ctx.locationId));
       const active = new Set(activeServices(facts, profile.overrides));
       return { facts, services: SERVICES.map((s) => ({ id: s.id, label: s.label, detected: s.on(facts), override: s.id in profile.overrides ? profile.overrides[s.id] : null, active: active.has(s.id) })) };
     });
     router.post('/api/legal/generate', 'location', async (ctx) => {
       const kind = str(ctx.body?.kind, 'Dokument', { required: true });
-      const doc = generate(ctx.locationId, kind, ctx.body ?? {});
+      const doc = await generate(ctx.locationId, kind, ctx.body ?? {});
       // External source (eRecht24 …): only when the owner switched it on and a module registered a provider – by default nothing is called.
       let external: { used: boolean; reason: string } = { used: false, reason: 'Keine externe Quelle eingerichtet' };
-      const profile = profileOf(ctx.locationId).profile;
+      const profile = (await profileOf(ctx.locationId)).profile;
       const ext = profile.external;
       if (ext.enabled && (kind === 'impressum' || kind === 'datenschutz')) {
         const provider = Object.hasOwn(providers, ext.provider) ? providers[ext.provider] : undefined;
@@ -294,35 +301,35 @@ export const legalPagesModule: Module = {
       }
       return { kind, label: DOC_LABEL[kind as DocKind] ?? kind, doc, html: docToHtml(doc, { notice: true }), markdown: docToMarkdown(doc, { notice: true }), missing: doc.missing, notice: LEGAL_NOTICE, external };
     });
-    router.get('/api/legal/export', 'location', (ctx) => {
+    router.get('/api/legal/export', 'location', async (ctx) => {
       const kind = str(ctx.query.get('kind'), 'Dokument', { required: true });
       const opts: Record<string, any> = {};
       for (const [k, v] of ctx.query.entries()) opts[k] = v;
-      const doc = generate(ctx.locationId, kind, opts);
+      const doc = await generate(ctx.locationId, kind, opts);
       const out = render(doc, String(ctx.query.get('format') ?? 'pdf'));
       return { __raw: true, status: 200, headers: { 'content-type': out.type, 'content-disposition': `attachment; filename="${slugify(kind)}.${out.ext}"`, 'cache-control': 'no-store' }, body: out.body } satisfies RawResult;
     });
-    router.post('/api/legal/funnels/:id/apply', 'location', (ctx) => {
+    router.post('/api/legal/funnels/:id/apply', 'location', async (ctx) => {
       writable(ctx);
       const kinds = Array.isArray(ctx.body?.kinds) && ctx.body.kinds.length ? ctx.body.kinds.map(String) : ['impressum', 'datenschutz'];
-      if (!db.get('SELECT 1 FROM funnels WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)) throw notFound('Funnel nicht gefunden');
-      if (!ready(profileOf(ctx.locationId).profile)) throw bad('First enter the company details (name, address or email) under “Consent & legal”');
-      return { pages: applyToFunnel(ctx.locationId, ctx.params.id, kinds, ctx.body?.overwrite === true) };
+      if (!(await db.get('SELECT 1 FROM funnels WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId))) throw notFound('Funnel nicht gefunden');
+      if (!ready((await profileOf(ctx.locationId)).profile)) throw bad('First enter the company details (name, address or email) under “Consent & legal”');
+      return { pages: await applyToFunnel(ctx.locationId, ctx.params.id, kinds, ctx.body?.overwrite === true) };
     });
 
     // Hosted copies for sub-accounts without a website (forms, buy pages and the checkout link to them): /legal/<sub-account>/<impressum|datenschutz|widerruf>.
-    router.get('/legal/:loc/:kind', 'public', (ctx) => {
+    router.get('/legal/:loc/:kind', 'public', async (ctx) => {
       const kind = ctx.params.kind;
-      const loc = app.location(ctx.params.loc);
+      const loc = (await app.location(ctx.params.loc));
       if (!loc || !['impressum', 'datenschutz', 'widerruf'].includes(kind)) return html(publicPage({ title: 'Nicht gefunden', body: '<div class="wrap"><div class="card"><h1>Nicht gefunden</h1></div></div>' }), 404);
-      const profile = profileOf(loc.id).profile;
+      const profile = (await profileOf(loc.id)).profile;
       // Nothing is published before the owner entered at least the name and one way to reach them.
       if (!ready(profile)) return html(publicPage({ title: 'Noch nicht eingerichtet', body: '<div class="wrap"><div class="card"><h1>Noch nicht eingerichtet</h1><p class="muted">Diese Seite wird vom Betreiber noch vorbereitet.</p></div></div>' }), 404);
       // Anybody can ask for this page, and generating it looks at the sub-account's data: keep the result for half a minute.
-      const doc = db.memo(`legal-page:${loc.id}:${kind}`, 30_000, () => {
-        const d = generate(loc.id, kind, {});
+      const doc = (await db.memo(`legal-page:${loc.id}:${kind}`, 30_000, async () => {
+        const d = await generate(loc.id, kind, {});
         return { title: d.title, html: docToHtml(d) };
-      });
+      }));
       const r = html(publicPage({ title: doc.title, color: String(loc.settings?.branding?.color ?? '') || undefined, body: `<div class="wrap"><div class="card legal">${doc.html}</div></div>` }));
       r.headers['cache-control'] = 'public, max-age=300';
       r.headers['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'";

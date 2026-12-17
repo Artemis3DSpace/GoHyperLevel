@@ -26,7 +26,7 @@ beforeAll(async () => {
   expect(r.status, JSON.stringify(r.data)).toBe(200);
   ids.color = (await mk('Färben', 90)).id;
   ids.off = (await mk('Inaktiv', 30)).id;
-  t.app.db.run('UPDATE calendars SET active = 0 WHERE id = ?', ids.off);
+  await t.app.db.run('UPDATE calendars SET active = 0 WHERE id = ?', ids.off);
   ids.other = (await t.api.post('/api/locations', { name: 'Andere Firma' })).data.id;
 });
 afterAll(async () => {
@@ -83,7 +83,7 @@ describe('service menu', () => {
     const ok = await pub(`/api/public/service-menus/${slug}/book`, { calendar_id: ids.cut, host_id: ids.ben, start, first_name: 'Erika', email: 'erika@example.com', consent: true, answers: { [ids.q]: 'kurz' } });
     expect(ok.status, JSON.stringify(ok.data)).toBe(200);
     expect(ok.data).toMatchObject({ status: 'confirmed', hosts: ['Ben Bart'] });
-    const appt = t.app.db.get<any>(`SELECT * FROM appointments WHERE calendar_id = ? AND start_at = ?`, ids.cut, start);
+    const appt = (await t.app.db.get<any>(`SELECT * FROM appointments WHERE calendar_id = ? AND start_at = ?`, ids.cut, start));
     expect(appt).toMatchObject({ assignee_id: ids.ben, source: 'Leistungsmenü' });
     // Ben is busy at 09:00 now – his slots skip it, Anna's still have it.
     const benSlots = (await pub(`/api/public/service-menus/${slug}/slots?calendar_id=${ids.cut}&host_id=${ids.ben}&from=2026-11-03&days=1`)).data.days[0].slots;
@@ -134,11 +134,11 @@ describe('conditional booking questions', () => {
     // Asked: required.
     expect(() => validateAnswers(qs, { kind: 'Ja, neu', park: false })).toThrow('Wie hast du uns gefunden?');
     expect(() => validateAnswers(qs, { kind: 'Nein', park: true })).toThrow('Kennzeichen');
-    expect(validateAnswers(qs, { kind: 'Ja, neu', source: 'Empfehlung', park: true, plate: 'B-XY 1' }).map((a) => a.value)).toEqual(['Ja, neu', 'Empfehlung', 'Ja', 'B-XY 1']);
+    expect(validateAnswers(qs, { kind: 'Ja, neu', source: 'Empfehlung', park: true, plate: 'B-XY 1' }).map((a) => a.value)).toEqual(['Ja, neu', 'Empfehlung', 'Yes', 'B-XY 1']);
     // A condition on a later or a text question, or with an unknown answer, is refused.
-    expect(() => checkConditions([cleanQuestion({ id: 'aaaa', label: 'A', type: 'text', show_if: { id: 'bbbb', values: ['x'] } }), cleanQuestion({ id: 'bbbb', label: 'B', type: 'choice', options: ['x', 'y'] })])).toThrow('frühere');
-    expect(() => checkConditions([cleanQuestion({ id: 'aaaa', label: 'A', type: 'text' }), cleanQuestion({ id: 'bbbb', label: 'B', type: 'text', show_if: { id: 'aaaa', values: ['x'] } })])).toThrow('frühere');
-    expect(() => checkConditions([cleanQuestion({ id: 'aaaa', label: 'A', type: 'choice', options: ['x', 'y'] }), cleanQuestion({ id: 'bbbb', label: 'B', type: 'text', show_if: { id: 'aaaa', values: ['z'] } })])).toThrow('nicht gibt');
+    expect(() => checkConditions([cleanQuestion({ id: 'aaaa', label: 'A', type: 'text', show_if: { id: 'bbbb', values: ['x'] } }), cleanQuestion({ id: 'bbbb', label: 'B', type: 'choice', options: ['x', 'y'] })])).toThrow('earlier');
+    expect(() => checkConditions([cleanQuestion({ id: 'aaaa', label: 'A', type: 'text' }), cleanQuestion({ id: 'bbbb', label: 'B', type: 'text', show_if: { id: 'aaaa', values: ['x'] } })])).toThrow('earlier');
+    expect(() => checkConditions([cleanQuestion({ id: 'aaaa', label: 'A', type: 'choice', options: ['x', 'y'] }), cleanQuestion({ id: 'bbbb', label: 'B', type: 'text', show_if: { id: 'aaaa', values: ['z'] } })])).toThrow('does not exist');
   });
 
   it('the booking page and the public booking follow the condition', async () => {
@@ -162,7 +162,7 @@ describe('conditional booking questions', () => {
     expect((await t.api.post(`/api/public/team-calendars/${cal.slug}/book`, { ...base, email: 'rita@example.com', start: slots[0], answers: { kind: 'Ja' } })).data.error).toContain('Wie hast du uns gefunden?');
     const ok = await t.api.post(`/api/public/team-calendars/${cal.slug}/book`, { ...base, email: 'rita2@example.com', start: slots[1], answers: { kind: 'Nein', source: 'soll nicht gespeichert werden' } });
     expect(ok.status, JSON.stringify(ok.data)).toBe(200);
-    const appt = t.app.db.get<any>('SELECT answers FROM appointments WHERE calendar_id = ? AND start_at = ?', cal.id, slots[1]);
+    const appt = (await t.app.db.get<any>('SELECT answers FROM appointments WHERE calendar_id = ? AND start_at = ?', cal.id, slots[1]));
     expect(JSON.parse(appt.answers).map((a: any) => a.id)).toEqual(['kind']);
   });
 });
@@ -188,7 +188,7 @@ describe('guests per booking', () => {
     expect(ok.status, JSON.stringify(ok.data)).toBe(200);
     await t.app.events.flush();
     // Invitations go out after a short delay while the appointment stands (modules/booking-guests.ts).
-    t.app.db.run('UPDATE appointment_guests SET created_at = ? WHERE appointment_id = ?', new Date(Date.now() - 3600_000).toISOString(), ok.data.id);
+    await t.app.db.run('UPDATE appointment_guests SET created_at = ? WHERE appointment_id = ?', new Date(Date.now() - 3600_000).toISOString(), ok.data.id);
     await t.app.tick();
     const guests = (await t.api.get(`/api/appointments/${ok.data.id}/guests`)).data;
     expect(guests.map((g: any) => g.email)).toEqual(['partner@example.com']);
@@ -199,7 +199,7 @@ describe('guests per booking', () => {
     const gc = (await t.api.post('/api/contacts', { first_name: 'Partner', email: 'partner@example.com' })).data.id;
     expect((await t.api.get(`/api/contacts/${gc}/privacy-export`)).data.data['appointment_guests (E-Mail)']).toHaveLength(1);
     await t.api.post(`/api/contacts/${gc}/erase`, { confirm: gc });
-    expect(t.app.db.get('SELECT 1 AS x FROM appointment_guests WHERE email = ?', 'partner@example.com')).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 AS x FROM appointment_guests WHERE email = ?', 'partner@example.com'))).toBeUndefined();
   });
 });
 
@@ -220,12 +220,12 @@ describe('several meeting lengths in one calendar', () => {
     expect((await t.api.get(`/api/public/team-calendars/${cal.slug}/slots?from=2026-11-06&days=1&duration=45`)).status).toBe(400);
     const b = await t.api.post(`/api/public/team-calendars/${cal.slug}/book`, { start: s90[0], duration: 90, first_name: 'Dora', email: 'dora@example.com', consent: true });
     expect(b.status, JSON.stringify(b.data)).toBe(200);
-    const row = t.app.db.get<any>('SELECT * FROM appointments WHERE id = ?', b.data.id);
+    const row = (await t.app.db.get<any>('SELECT * FROM appointments WHERE id = ?', b.data.id));
     expect((Date.parse(row.end_at) - Date.parse(row.start_at)) / 60_000).toBe(90);
     // Moved by the customer: still 90 minutes.
     const moved = await t.api.post(`/api/public/team-calendars/manage/${row.manage_token}/reschedule`, { start: '2026-11-06T12:00:00.000Z' });
     expect(moved.status, JSON.stringify(moved.data)).toBe(200);
-    const after = t.app.db.get<any>('SELECT * FROM appointments WHERE id = ?', b.data.id);
+    const after = (await t.app.db.get<any>('SELECT * FROM appointments WHERE id = ?', b.data.id));
     expect(after.end_at).toBe('2026-11-06T13:30:00.000Z');
     expect((await t.api.post(`/api/public/team-calendars/${cal.slug}/book`, { start: s30[0], duration: 45, first_name: 'Dora', email: 'dora2@example.com', consent: true })).status).toBe(400);
   });
@@ -234,7 +234,7 @@ describe('several meeting lengths in one calendar', () => {
 describe('several appointments in one booking', () => {
   it('books all chosen times or none, within the limit', async () => {
     const cal = (await t.api.post('/api/calendars', { name: 'Paket 3 Sitzungen', duration: 60, interval: 60, min_notice: 0, max_days: 30, availability: every, settings: { confirmation_email: false, notify_team: false, reminder_hours: 0 } })).data;
-    const many = (body: Record<string, unknown>) => t.api.post(`/api/public/team-calendars/${cal.slug}/book-many`, { first_name: 'Mona', email: 'mona@example.com', consent: true, ...body });
+    const many = async (body: Record<string, unknown>) => (await t.api.post(`/api/public/team-calendars/${cal.slug}/book-many`, { first_name: 'Mona', email: 'mona@example.com', consent: true, ...body }));
     expect((await many({ starts: ['2026-11-09T08:00:00Z', '2026-11-10T08:00:00Z'] })).data.error).toContain('nur eine Zeit');
     expect((await t.api.put(`/api/team-calendars/${cal.id}`, { config: { multi_max: 3 } })).status).toBe(200);
     expect(await (await t.api.raw(`/book/${cal.slug}`)).text()).toContain('Weitere Zeit hinzufügen');
@@ -245,11 +245,11 @@ describe('several appointments in one booking', () => {
     expect(ok.status, JSON.stringify(ok.data)).toBe(200);
     expect(ok.data.appointments.map((a: any) => a.start_at)).toEqual(['2026-11-09T08:00:00.000Z', '2026-11-10T08:00:00.000Z']);
     // One time is taken now: nothing is booked, the first one is rolled back.
-    const before = t.app.db.get<any>(`SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ? AND status = 'confirmed'`, cal.id).n;
+    const before = (await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ? AND status = 'confirmed'`, cal.id)).n;
     const bad = await many({ email: 'nico@example.com', first_name: 'Nico', starts: ['2026-11-11T08:00:00Z', '2026-11-10T08:00:00Z'] });
     expect(bad.status).toBe(409);
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ? AND status = 'confirmed'`, cal.id).n).toBe(before);
-    expect(t.app.db.get<any>(`SELECT status FROM appointments WHERE calendar_id = ? AND start_at = '2026-11-11T08:00:00.000Z'`, cal.id)?.status ?? 'cancelled').toBe('cancelled');
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ? AND status = 'confirmed'`, cal.id)).n).toBe(before);
+    expect((await t.app.db.get<any>(`SELECT status FROM appointments WHERE calendar_id = ? AND start_at = '2026-11-11T08:00:00.000Z'`, cal.id))?.status ?? 'cancelled').toBe('cancelled');
     expect((await t.api.put(`/api/team-calendars/${cal.id}`, { config: { payment: { mode: 'full', amount_cents: 5000 } } })).status).toBe(400);
   });
 });

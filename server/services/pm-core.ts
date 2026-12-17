@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { App } from '../core/app.js';
@@ -83,7 +84,7 @@ export function withDay(orig: string | null | undefined, ymd: string, tz: string
 export const todayIn = (tz: string, at = new Date()) => ymdInTz(at, tz);
 /** Is a stored due date past? A date without a time is overdue the day after (in the zone), a timed one at its time. */
 export const isOverdue = (iso: string | null | undefined, tz: string, at = new Date()): boolean => !!iso && (isDateOnly(iso) ? iso.slice(0, 10) < todayIn(tz, at) : Date.parse(iso) < at.getTime());
-export const tzOf = (app: App, loc: string) => app.location(loc)?.timezone || 'Europe/Berlin';
+export const tzOf = async (app: App, loc: string) => (await app.location(loc))?.timezone || 'Europe/Berlin';
 export { addDays };
 
 export function cleanPriority(v: unknown): number {
@@ -117,21 +118,21 @@ export interface Person {
 }
 
 /** Everyone who may work on this sub-account's tasks (agency admins and members with the tasks area). */
-export function team(app: App, locationId: string): Person[] {
-  return app.db
-    .all<{ id: string; name: string; email: string; role: string; locations: string; permissions: string | null }>('SELECT id, name, email, role, locations, permissions FROM users ORDER BY name')
+export async function team(app: App, locationId: string): Promise<Person[]> {
+  const rows = (await app.db
+    .all<{ id: string; name: string; email: string; role: string; locations: string; permissions: string | null }>('SELECT id, name, email, role, locations, permissions FROM users ORDER BY name'))
     .filter((u) => u.role === 'admin' || json<string[]>(u.locations, []).includes(locationId))
-    .filter((u) => !hiddenUser(app, u, locationId))
-    .filter((u) => u.role === 'admin' || !u.permissions || grants(json<string[]>(u.permissions, []), 'tasks'))
+    .filter((u) => u.role === 'admin' || !u.permissions || grants(json<string[]>(u.permissions, []), 'tasks'));
+  return (await asyncFilter(rows, async (u) => !(await hiddenUser(app, u, locationId))))
     .map((u) => ({ id: u.id, name: u.name || u.email, email: u.email }));
 }
-export const isTeamMember = (app: App, locationId: string, userId: string) => team(app, locationId).some((p) => p.id === userId);
+export const isTeamMember = async (app: App, locationId: string, userId: string) => (await team(app, locationId)).some((p) => p.id === userId);
 
 /** Keeps only people who can work here; unknown ids are an error (a typo must not silently drop an assignee). */
-export function cleanPeople(app: App, locationId: string, v: unknown, label: string, max = 20): string[] {
+export async function cleanPeople(app: App, locationId: string, v: unknown, label: string, max = 20): Promise<string[]> {
   if (v === undefined || v === null) return [];
   if (!Array.isArray(v)) throw bad(`${label}: Liste von Nutzer-IDs erwartet`);
-  const known = new Set(team(app, locationId).map((p) => p.id));
+  const known = new Set((await team(app, locationId)).map((p) => p.id));
   const out: string[] = [];
   for (const raw of v) {
     const u = String(raw ?? '');
@@ -163,13 +164,13 @@ export interface PmSettings {
 }
 export const DEFAULT_SETTINGS: PmSettings = { capacity_hours: 40, approval_required: false, allow_overlap: false, round_up_minutes: 0, default_rate_cents: 0, max_timer_hours: 16, tax_rate: null };
 
-export function getSettings(app: App, locationId: string): PmSettings {
-  const row = app.db.get<{ data: string }>('SELECT data FROM pm_settings WHERE location_id = ?', locationId);
+export async function getSettings(app: App, locationId: string): Promise<PmSettings> {
+  const row = (await app.db.get<{ data: string }>('SELECT data FROM pm_settings WHERE location_id = ?', locationId));
   return { ...DEFAULT_SETTINGS, ...json<Partial<PmSettings>>(row?.data, {}) };
 }
 
-export function saveSettings(app: App, locationId: string, body: any): PmSettings {
-  const cur = getSettings(app, locationId);
+export async function saveSettings(app: App, locationId: string, body: any): Promise<PmSettings> {
+  const cur = await getSettings(app, locationId);
   const next: PmSettings = { ...cur };
   const int = (v: unknown, label: string, min: number, max: number) => {
     const n = Math.round(Number(v));
@@ -186,7 +187,7 @@ export function saveSettings(app: App, locationId: string, body: any): PmSetting
   if (body.default_rate_cents !== undefined) next.default_rate_cents = int(body.default_rate_cents, 'Standard-Stundensatz', 0, 10_000_000);
   if (body.max_timer_hours !== undefined) next.max_timer_hours = int(body.max_timer_hours, 'Timer-Höchstdauer', 1, 72);
   if (body.tax_rate !== undefined) next.tax_rate = body.tax_rate === null || body.tax_rate === '' ? null : Math.max(0, Math.min(100, Number(body.tax_rate) || 0));
-  app.db.run('INSERT INTO pm_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', locationId, JSON.stringify(next), now());
+  await app.db.run('INSERT INTO pm_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', locationId, JSON.stringify(next), now());
   return next;
 }
 
@@ -227,31 +228,31 @@ export interface ProjectRow {
   updated_at: string;
 }
 
-export function insertStatuses(app: App, locationId: string, projectId: string, list: { name: string; category: StatusCategory; color?: string }[]): StatusRow[] {
-  return list.map((s, i) => {
+export async function insertStatuses(app: App, locationId: string, projectId: string, list: { name: string; category: StatusCategory; color?: string }[]): Promise<StatusRow[]> {
+  return (await asyncMap(list, async (s, i) => {
     const row: StatusRow = { id: newId(), location_id: locationId, project_id: projectId, name: s.name, category: s.category, color: s.color ?? '#94a3b8', position: i };
-    app.db.insert('pm_statuses', row);
+    await app.db.insert('pm_statuses', row);
     return row;
-  });
+  }));
 }
 
 /**
  * The sub-account's "Allgemein" project (created on first use). Tasks written by the rest of the app – the plain
  * task list, workflows, Todoist, the mobile app – land there; any left without a project are adopted here.
  */
-export function ensureDefaultProject(app: App, locationId: string): string {
+export async function ensureDefaultProject(app: App, locationId: string): Promise<string> {
   const { db } = app;
-  let p = db.get<{ id: string }>('SELECT id FROM pm_projects WHERE location_id = ? AND is_default = 1', locationId);
+  let p = (await db.get<{ id: string }>('SELECT id FROM pm_projects WHERE location_id = ? AND is_default = 1', locationId));
   if (!p) {
     const t = now();
     const row = { id: newId(), location_id: locationId, name: DEFAULT_PROJECT_NAME, description: 'Tasks not associated with a specific project', color: '#64748b', status: 'active', is_default: 1, position: -1, created_at: t, updated_at: t };
-    db.tx(() => {
-      if (db.run(`INSERT OR IGNORE INTO pm_projects (id, location_id, name, description, color, status, is_default, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, row.id, row.location_id, row.name, row.description, row.color, row.status, row.is_default, row.position, row.created_at, row.updated_at).changes) insertStatuses(app, locationId, row.id, DEFAULT_STATUSES);
+    await db.tx(async () => {
+      if ((await db.run(`INSERT OR IGNORE INTO pm_projects (id, location_id, name, description, color, status, is_default, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, row.id, row.location_id, row.name, row.description, row.color, row.status, row.is_default, row.position, row.created_at, row.updated_at)).changes) await insertStatuses(app, locationId, row.id, DEFAULT_STATUSES);
     });
-    p = db.get<{ id: string }>('SELECT id FROM pm_projects WHERE location_id = ? AND is_default = 1', locationId)!;
+    p = (await db.get<{ id: string }>('SELECT id FROM pm_projects WHERE location_id = ? AND is_default = 1', locationId))!;
   }
-  if (db.get('SELECT 1 AS x FROM tasks WHERE location_id = ? AND project_id IS NULL LIMIT 1', locationId)) {
-    db.run(
+  if ((await db.get('SELECT 1 AS x FROM tasks WHERE location_id = ? AND project_id IS NULL LIMIT 1', locationId))) {
+    await db.run(
       `UPDATE tasks SET project_id = ?, status_id = (SELECT id FROM pm_statuses WHERE project_id = ? AND category = CASE WHEN tasks.done = 1 THEN 'done' ELSE 'todo' END ORDER BY position LIMIT 1)
        WHERE location_id = ? AND project_id IS NULL`,
       p.id,
@@ -262,44 +263,44 @@ export function ensureDefaultProject(app: App, locationId: string): string {
   return p.id;
 }
 
-export function getProject(app: App, locationId: string, projectId: string): ProjectRow {
-  const p = app.db.get<ProjectRow>('SELECT * FROM pm_projects WHERE id = ? AND location_id = ?', String(projectId ?? ''), locationId);
+export async function getProject(app: App, locationId: string, projectId: string): Promise<ProjectRow> {
+  const p = (await app.db.get<ProjectRow>('SELECT * FROM pm_projects WHERE id = ? AND location_id = ?', String(projectId ?? ''), locationId));
   if (!p) throw notFound('Projekt nicht gefunden');
   return p;
 }
 
-export const statusesOf = (app: App, projectId: string): StatusRow[] => app.db.all<StatusRow>('SELECT * FROM pm_statuses WHERE project_id = ? ORDER BY position, rowid', projectId);
+export const statusesOf = async (app: App, projectId: string): Promise<StatusRow[]> => (await app.db.all<StatusRow>('SELECT * FROM pm_statuses WHERE project_id = ? ORDER BY position, rowid', projectId));
 
 /** First status of a category (todo → "Offen", done → "Erledigt"). */
 export function statusFor(statuses: StatusRow[], category: StatusCategory): StatusRow | undefined {
   return statuses.find((s) => s.category === category);
 }
 
-const tableExists = (app: App, name: string) => !!app.db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?`, name);
+const tableExists = async (app: App, name: string) => !!(await app.db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?`, name));
 
 /** Contact, company and deal a project may be linked to (must belong to the sub-account). */
-export function cleanLinks(app: App, locationId: string, b: any, cur: Partial<ProjectRow> = {}) {
+export async function cleanLinks(app: App, locationId: string, b: any, cur: Partial<ProjectRow> = {}) {
   const out: { contact_id: string | null; company_id: string | null; opportunity_id: string | null } = { contact_id: cur.contact_id ?? null, company_id: cur.company_id ?? null, opportunity_id: cur.opportunity_id ?? null };
   if (b.contact_id !== undefined) {
     out.contact_id = b.contact_id ? String(b.contact_id) : null;
-    if (out.contact_id && !app.db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', out.contact_id, locationId)) throw bad('Kontakt nicht gefunden');
+    if (out.contact_id && !(await app.db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', out.contact_id, locationId))) throw bad('Kontakt nicht gefunden');
   }
   if (b.company_id !== undefined) {
     out.company_id = b.company_id ? String(b.company_id) : null;
-    if (out.company_id && (!tableExists(app, 'companies') || !app.db.get('SELECT 1 AS x FROM companies WHERE id = ? AND location_id = ?', out.company_id, locationId))) throw bad('Firma nicht gefunden');
+    if (out.company_id && (!(await tableExists(app, 'companies')) || !(await app.db.get('SELECT 1 AS x FROM companies WHERE id = ? AND location_id = ?', out.company_id, locationId)))) throw bad('Firma nicht gefunden');
   }
   if (b.opportunity_id !== undefined) {
     out.opportunity_id = b.opportunity_id ? String(b.opportunity_id) : null;
-    if (out.opportunity_id && !app.db.get('SELECT 1 AS x FROM opportunities WHERE id = ? AND location_id = ?', out.opportunity_id, locationId)) throw bad('Deal nicht gefunden');
+    if (out.opportunity_id && !(await app.db.get('SELECT 1 AS x FROM opportunities WHERE id = ? AND location_id = ?', out.opportunity_id, locationId))) throw bad('Deal nicht gefunden');
   }
   return out;
 }
 
 /** The customer a project's time is billed to: its contact, else the deal's contact, else the company's primary contact. */
-export function projectContact(app: App, locationId: string, p: Pick<ProjectRow, 'contact_id' | 'company_id' | 'opportunity_id'>): string | null {
+export async function projectContact(app: App, locationId: string, p: Pick<ProjectRow, 'contact_id' | 'company_id' | 'opportunity_id'>): Promise<string | null> {
   if (p.contact_id) return p.contact_id;
   if (p.opportunity_id) {
-    const o = app.db.get<{ contact_id: string }>('SELECT contact_id FROM opportunities WHERE id = ? AND location_id = ?', p.opportunity_id, locationId);
+    const o = (await app.db.get<{ contact_id: string }>('SELECT contact_id FROM opportunities WHERE id = ? AND location_id = ?', p.opportunity_id, locationId));
     if (o) return o.contact_id;
   }
   if (p.company_id) {
@@ -323,17 +324,17 @@ export interface FieldRow {
 }
 
 /** Fields that apply to a project: its own plus the ones for every project. */
-export function fieldsFor(app: App, locationId: string, projectId: string | null): FieldRow[] {
-  return app.db
-    .all<any>('SELECT * FROM pm_custom_fields WHERE location_id = ? AND (project_id IS NULL OR project_id = ?) ORDER BY position, label', locationId, projectId ?? '')
+export async function fieldsFor(app: App, locationId: string, projectId: string | null): Promise<FieldRow[]> {
+  return (await app.db
+    .all<any>('SELECT * FROM pm_custom_fields WHERE location_id = ? AND (project_id IS NULL OR project_id = ?) ORDER BY position, label', locationId, projectId ?? ''))
     .map((f) => ({ ...f, options: json<string[]>(f.options, []) }));
 }
 
 /** Validates custom field values against the field definitions; `null` clears a value. Unknown keys are refused. */
-export function cleanCustom(app: App, locationId: string, projectId: string | null, input: unknown, cur: Record<string, any> = {}): Record<string, any> {
+export async function cleanCustom(app: App, locationId: string, projectId: string | null, input: unknown, cur: Record<string, any> = {}): Promise<Record<string, any>> {
   if (input === undefined) return cur;
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw bad('Eigene Felder: Objekt {schlüssel: wert} erwartet');
-  const defs = new Map(fieldsFor(app, locationId, projectId).map((f) => [f.key, f]));
+  const defs = new Map((await fieldsFor(app, locationId, projectId)).map((f) => [f.key, f]));
   const out = { ...cur };
   for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
     const f = defs.get(k);
@@ -373,10 +374,10 @@ export function cleanCustom(app: App, locationId: string, projectId: string | nu
 
 // --- activity & notifications -----------------------------------------------------------------
 
-export function logTask(app: App, t: { id: string; location_id: string; project_id?: string | null }, actor: Actor, kind: string, data: Record<string, any> = {}) {
-  app.db.run('INSERT INTO pm_activity (location_id, task_id, project_id, user_id, user_name, kind, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', t.location_id, t.id, t.project_id ?? null, actor.id, actor.name.slice(0, 200), kind, JSON.stringify(data), now());
+export async function logTask(app: App, t: { id: string; location_id: string; project_id?: string | null }, actor: Actor, kind: string, data: Record<string, any> = {}) {
+  await app.db.run('INSERT INTO pm_activity (location_id, task_id, project_id, user_id, user_name, kind, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', t.location_id, t.id, t.project_id ?? null, actor.id, actor.name.slice(0, 200), kind, JSON.stringify(data), now());
   // Old history goes: keep the last 300 entries of a task.
-  if (kind !== 'created') app.db.run('DELETE FROM pm_activity WHERE task_id = ? AND id <= (SELECT MAX(id) - 300 FROM pm_activity WHERE task_id = ?)', t.id, t.id);
+  if (kind !== 'created') await app.db.run('DELETE FROM pm_activity WHERE task_id = ? AND id <= (SELECT MAX(id) - 300 FROM pm_activity WHERE task_id = ?)', t.id, t.id);
 }
 
 export interface NotifyInput {
@@ -397,27 +398,27 @@ export interface NotifyInput {
  * One notification for one person: the in-app list, a push to their devices and an entry in the Android app's
  * feed. Dedupes on `ref`; never notifies someone without access to the sub-account.
  */
-export function notifyUser(app: App, n: NotifyInput): boolean {
-  if (!n.userId || !isTeamMember(app, n.locationId, n.userId)) return false;
+export async function notifyUser(app: App, n: NotifyInput): Promise<boolean> {
+  if (!n.userId || !(await isTeamMember(app, n.locationId, n.userId))) return false;
   const link = n.taskId ? `/app/pm/task/${n.taskId}` : n.projectId ? `/app/pm/${n.projectId}` : '/app/pm';
   const row = { id: newId(), location_id: n.locationId, user_id: n.userId, kind: n.kind, task_id: n.taskId ?? null, project_id: n.projectId ?? null, title: n.title.slice(0, 200), body: (n.body ?? '').slice(0, 400), link, ref: n.ref ?? null, read_at: null, created_at: now() };
-  if (n.ref && app.db.get('SELECT 1 AS x FROM pm_notifications WHERE user_id = ? AND ref = ?', n.userId, n.ref)) return false;
-  app.db.insert('pm_notifications', row);
-  app.db.run('DELETE FROM pm_notifications WHERE user_id = ? AND id NOT IN (SELECT id FROM pm_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 300)', n.userId, n.userId);
+  if (n.ref && (await app.db.get('SELECT 1 AS x FROM pm_notifications WHERE user_id = ? AND ref = ?', n.userId, n.ref))) return false;
+  await app.db.insert('pm_notifications', row);
+  await app.db.run('DELETE FROM pm_notifications WHERE user_id = ? AND id NOT IN (SELECT id FROM pm_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 300)', n.userId, n.userId);
   if (!n.quiet) {
     // The primary assignee's "new task" push comes from the push module itself – mark it so it does not repeat.
-    if (n.kind === 'assigned' && n.taskId) app.db.run('INSERT OR IGNORE INTO push_task_seen (task_id, kind, at) VALUES (?, ?, ?)', n.taskId, `assigned:${n.userId}`, now());
-    void Promise.resolve(app.services.pushNotify?.({ locationId: n.locationId, userIds: [n.userId], kind: 'tasks', title: row.title, body: row.body, url: link, tag: `pm-${n.taskId ?? n.projectId ?? n.kind}` })).catch((e) => console.error('[pm] push', (e as Error).message));
+    if (n.kind === 'assigned' && n.taskId) await app.db.run('INSERT OR IGNORE INTO push_task_seen (task_id, kind, at) VALUES (?, ?, ?)', n.taskId, `assigned:${n.userId}`, now());
+    void Promise.resolve((await app.services.pushNotify?.({ locationId: n.locationId, userIds: [n.userId], kind: 'tasks', title: row.title, body: row.body, url: link, tag: `pm-${n.taskId ?? n.projectId ?? n.kind}` }))).catch((e) => console.error('[pm] push', (e as Error).message));
   }
-  app.services.mobileFeed?.({ locationId: n.locationId, type: `pm_${n.kind}`, area: '', userId: n.userId, title: row.title, body: row.body, link, ref: n.ref ?? `pm:${row.id}` });
+  await app.services.mobileFeed?.({ locationId: n.locationId, type: `pm_${n.kind}`, area: '', userId: n.userId, title: row.title, body: row.body, link, ref: n.ref ?? `pm:${row.id}` });
   return true;
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** `@Name` mentions in a text plus explicitly listed ids, limited to people who work on this sub-account. */
-export function mentionsIn(app: App, locationId: string, text: string, explicit: unknown): string[] {
-  const people = team(app, locationId);
+export async function mentionsIn(app: App, locationId: string, text: string, explicit: unknown): Promise<string[]> {
+  const people = (await team(app, locationId));
   const found = new Set<string>();
   if (Array.isArray(explicit)) for (const u of explicit) if (people.some((p) => p.id === u)) found.add(String(u));
   const lower = text.toLowerCase();

@@ -66,8 +66,8 @@ export const adsLeadsModule: Module = {
 
     // --- webhook ---------------------------------------------------------------------------------------------
     // One address for the whole Meta app (Webhooks → Page → leadgen). The verify token is the agency's.
-    router.get('/hooks/ads/meta', 'public', (ctx) => {
-      const want = agencyAds(app).meta.verify_token;
+    router.get('/hooks/ads/meta', 'public', async (ctx) => {
+      const want = (await agencyAds(app)).meta.verify_token;
       const challenge = ctx.query.get('hub.challenge') ?? '';
       if (!want || ctx.query.get('hub.mode') !== 'subscribe' || !sameSecret(ctx.query.get('hub.verify_token') ?? '', want)) throw new HttpError(403, 'Verify-Token stimmt nicht');
       if (!/^[\w.-]{1,200}$/.test(challenge)) throw bad('hub.challenge fehlt');
@@ -76,7 +76,7 @@ export const adsLeadsModule: Module = {
 
     router.post('/hooks/ads/meta', 'public', async (ctx: Ctx) => {
       // The signature covers the exact bytes Meta sent; without a matching app secret nothing is read.
-      const secret = signedBy(app, ctx.rawBody, ctx.req.headers['x-hub-signature-256']);
+      const secret = (await signedBy(app, ctx.rawBody, ctx.req.headers['x-hub-signature-256']));
       if (!secret) throw new HttpError(401, 'Signatur ungültig');
       const r = await handleLeadgen(app, ctx.body, secret);
       return { ok: true, ...r };
@@ -92,8 +92,8 @@ export const adsLeadsModule: Module = {
     ];
 
     // --- settings & status ---------------------------------------------------------------------------------
-    const status = (locationId: string) => {
-      const conn = loadConnection(app, locationId, 'meta');
+    const status = async (locationId: string) => {
+      const conn = (await loadConnection(app, locationId, 'meta'));
       const c = metaCreds(conn);
       const s = leadSettings(conn);
       const scopes: string[] = Array.isArray(conn?.config.scopes) ? conn!.config.scopes : [];
@@ -107,20 +107,20 @@ export const adsLeadsModule: Module = {
         polled_at: s.polled_at ?? null,
         subscribed: conn?.config.leads?.subscribed ?? null,
         webhook_url: `${app.baseUrl()}/hooks/ads/meta`,
-        verify_token: agencyAds(app).meta.verify_token,
-        counts: db.get('SELECT COUNT(*) AS total, SUM(status = \'imported\') AS imported, SUM(status = \'failed\') AS failed FROM ads_leads WHERE location_id = ?', locationId),
+        verify_token: (await agencyAds(app)).meta.verify_token,
+        counts: (await db.get('SELECT COUNT(*) AS total, SUM(status = \'imported\') AS imported, SUM(status = \'failed\') AS failed FROM ads_leads WHERE location_id = ?', locationId)),
       };
     };
-    router.get('/api/ads/leads/status', 'location', (ctx) => status(ctx.locationId));
-    router.get('/api/ads/leads', 'location', (ctx) =>
-      db.all(
+    router.get('/api/ads/leads/status', 'location', async (ctx) => (await status(ctx.locationId)));
+    router.get('/api/ads/leads', 'location', async (ctx) =>
+      (await db.all(
         `SELECT l.*, c.first_name, c.last_name, c.email FROM ads_leads l LEFT JOIN contacts c ON c.id = l.contact_id AND c.location_id = l.location_id WHERE l.location_id = ? ORDER BY l.created_at DESC LIMIT 100`,
         ctx.locationId,
-      ),
+      )),
     );
 
     router.post('/api/ads/leads/enable', 'location', async (ctx) => {
-      const conn = loadConnection(app, ctx.locationId, 'meta');
+      const conn = (await loadConnection(app, ctx.locationId, 'meta'));
       const c = metaCreds(conn);
       if (!c.token) throw bad('Meta ist noch nicht verbunden');
       if (!c.pageId || !c.pageToken) throw bad('Bitte zuerst eine Facebook-Seite wählen (Anzeigen → Verbindungen) – mit der Option „Lead-Formulare“ verbinden');
@@ -129,33 +129,33 @@ export const adsLeadsModule: Module = {
       let fields: string[] | null = null;
       let warn = '';
       try {
-        fields = await subscribeLeadgen(metaApi(fetcher(), c.version, c.pageToken), c.pageId, agencyAds(app).meta.app_id || undefined);
+        fields = await subscribeLeadgen(metaApi(fetcher(), c.version, c.pageToken), c.pageId, (await agencyAds(app)).meta.app_id || undefined);
       } catch (e) {
         warn = `Webhook-Abo bei Meta nicht gesetzt (${(e as Error).message}) – die Leads werden trotzdem alle 10 Minuten abgeholt`;
       }
-      saveConnection(app, ctx.locationId, 'meta', { config: { leads: { ...(conn!.config.leads ?? {}), enabled: true, enabled_at: conn!.config.leads?.enabled_at ?? now(), tags: tags.length ? tags : DEFAULT_LEAD_TAGS, subscribed: fields } } });
-      audit(app, ctx, 'ads.leads.enable', `Lead-Import für die Seite „${conn!.config.page_name ?? c.pageId}“ eingeschaltet`, { locationId: ctx.locationId });
-      return { ...status(ctx.locationId), warning: warn || undefined };
+      await saveConnection(app, ctx.locationId, 'meta', { config: { leads: { ...(conn!.config.leads ?? {}), enabled: true, enabled_at: conn!.config.leads?.enabled_at ?? now(), tags: tags.length ? tags : DEFAULT_LEAD_TAGS, subscribed: fields } } });
+      await audit(app, ctx, 'ads.leads.enable', `Lead-Import für die Seite „${conn!.config.page_name ?? c.pageId}“ eingeschaltet`, { locationId: ctx.locationId });
+      return { ...(await status(ctx.locationId)), warning: warn || undefined };
     });
 
-    router.post('/api/ads/leads/disable', 'location', (ctx) => {
-      const conn = loadConnection(app, ctx.locationId, 'meta');
-      if (!conn) return status(ctx.locationId);
-      saveConnection(app, ctx.locationId, 'meta', { config: { leads: { ...(conn.config.leads ?? {}), enabled: false } } });
-      audit(app, ctx, 'ads.leads.disable', 'Lead-Import ausgeschaltet', { locationId: ctx.locationId });
-      return status(ctx.locationId);
+    router.post('/api/ads/leads/disable', 'location', async (ctx) => {
+      const conn = (await loadConnection(app, ctx.locationId, 'meta'));
+      if (!conn) return (await status(ctx.locationId));
+      await saveConnection(app, ctx.locationId, 'meta', { config: { leads: { ...(conn.config.leads ?? {}), enabled: false } } });
+      await audit(app, ctx, 'ads.leads.disable', 'Lead-Import ausgeschaltet', { locationId: ctx.locationId });
+      return (await status(ctx.locationId));
     });
 
-    router.put('/api/ads/leads/settings', 'location', (ctx) => {
-      const conn = loadConnection(app, ctx.locationId, 'meta');
+    router.put('/api/ads/leads/settings', 'location', async (ctx) => {
+      const conn = (await loadConnection(app, ctx.locationId, 'meta'));
       if (!conn) throw bad('Meta ist noch nicht verbunden');
       const tags = [...new Set<string>((Array.isArray(ctx.body?.tags) ? ctx.body.tags : []).map((t: unknown) => String(t).trim().slice(0, 60)).filter(Boolean))].slice(0, 10);
-      saveConnection(app, ctx.locationId, 'meta', { config: { leads: { ...(conn.config.leads ?? {}), tags: tags.length ? tags : DEFAULT_LEAD_TAGS } } });
-      return status(ctx.locationId);
+      await saveConnection(app, ctx.locationId, 'meta', { config: { leads: { ...(conn.config.leads ?? {}), tags: tags.length ? tags : DEFAULT_LEAD_TAGS } } });
+      return (await status(ctx.locationId));
     });
 
     router.post('/api/ads/leads/poll', 'location', async (ctx) => {
-      if (!leadSettings(loadConnection(app, ctx.locationId, 'meta')).enabled) throw bad('Der Lead-Import ist ausgeschaltet');
+      if (!leadSettings((await loadConnection(app, ctx.locationId, 'meta'))).enabled) throw bad('Der Lead-Import ist ausgeschaltet');
       return relay(() => pollLeads(app, ctx.locationId));
     });
 
@@ -165,8 +165,8 @@ export const adsLeadsModule: Module = {
       if (running) return;
       running = true;
       try {
-        for (const r of db.all<{ location_id: string }>(`SELECT location_id FROM ads_accounts WHERE platform = 'meta' AND json_extract(config, '$.leads.enabled') = 1`)) {
-          const s = leadSettings(loadConnection(app, r.location_id, 'meta'));
+        for (const r of (await db.all<{ location_id: string }>(`SELECT location_id FROM ads_accounts WHERE platform = 'meta' AND json_extract(config, '$.leads.enabled') = 1`))) {
+          const s = leadSettings((await loadConnection(app, r.location_id, 'meta')));
           if (s.polled_at && Date.now() - Date.parse(s.polled_at) < POLL_EVERY_MS) continue;
           await pollLeads(app, r.location_id).catch((e) => console.warn('[ads] lead poll', r.location_id, (e as Error).message));
         }
@@ -177,11 +177,11 @@ export const adsLeadsModule: Module = {
 
     // --- instant forms ----------------------------------------------------------------------------------------------
     const formOut = (f: any) => ({ ...parseJson({ ...f }, ['spec']) });
-    router.get('/api/ads/leadforms', 'location', (ctx) => db.all('SELECT * FROM ads_leadforms WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId).map(formOut));
+    router.get('/api/ads/leadforms', 'location', async (ctx) => (await db.all('SELECT * FROM ads_leadforms WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId)).map(formOut));
 
     router.post('/api/ads/leadforms', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const conn = loadConnection(app, ctx.locationId, 'meta');
+      const conn = (await loadConnection(app, ctx.locationId, 'meta'));
       const c = metaCreds(conn);
       if (!c.pageId || !c.pageToken) throw bad('Für Sofortformulare braucht es eine Facebook-Seite – unter Anzeigen → Verbindungen mit der Option „Lead-Formulare“ verbinden');
       const name = str(b.name, 'Name', { required: true, max: 200 });
@@ -202,23 +202,23 @@ export const adsLeadsModule: Module = {
       };
       const formId = await relay(() => createLeadForm(metaApi(fetcher(), c.version, c.pageToken), c.pageId, spec));
       const row = { id: id(), location_id: ctx.locationId, name, page_id: c.pageId, form_id: formId, spec: JSON.stringify(spec), status: 'ready', created_by: ctx.user?.id ?? null, created_at: now(), updated_at: now() };
-      db.insert('ads_leadforms', row);
-      audit(app, ctx, 'ads.leadform.create', `Sofortformular „${name}“ bei Meta angelegt (Seite ${conn!.config.page_name ?? c.pageId})`, { locationId: ctx.locationId, entityId: row.id });
-      activity(app, ctx.locationId, { platform: 'meta', kind: 'leadform', summary: `Sofortformular „${name}“ angelegt`, actor: ctx.user?.name, via: ctx.via });
+      await db.insert('ads_leadforms', row);
+      await audit(app, ctx, 'ads.leadform.create', `Sofortformular „${name}“ bei Meta angelegt (Seite ${conn!.config.page_name ?? c.pageId})`, { locationId: ctx.locationId, entityId: row.id });
+      await activity(app, ctx.locationId, { platform: 'meta', kind: 'leadform', summary: `Sofortformular „${name}“ angelegt`, actor: ctx.user?.name, via: ctx.via });
       return formOut(row);
     });
 
     router.delete('/api/ads/leadforms/:id', 'location', async (ctx) => {
-      const f = db.get('SELECT * FROM ads_leadforms WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+      const f = (await db.get('SELECT * FROM ads_leadforms WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!f) throw notFound('Formular nicht gefunden');
-      for (const cmp of db.all<{ name: string; spec: string }>(`SELECT name, spec FROM ads_campaigns WHERE location_id = ? AND status != 'error'`, ctx.locationId)) {
+      for (const cmp of (await db.all<{ name: string; spec: string }>(`SELECT name, spec FROM ads_campaigns WHERE location_id = ? AND status != 'error'`, ctx.locationId))) {
         if (JSON.parse(cmp.spec || '{}').lead_form_id === f.id) throw new HttpError(409, `Das Formular wird von der Kampagne „${cmp.name}“ verwendet`);
       }
       // Meta keeps forms (their leads stay readable): archiving stops new answers.
-      const c = metaCreds(loadConnection(app, ctx.locationId, 'meta'));
+      const c = metaCreds((await loadConnection(app, ctx.locationId, 'meta')));
       if (f.form_id && c.pageToken) await metaApi(fetcher(), c.version, c.pageToken).call('POST', f.form_id, { status: 'ARCHIVED' }).catch(() => undefined);
-      db.run('DELETE FROM ads_leadforms WHERE id = ? AND location_id = ?', f.id, ctx.locationId);
-      audit(app, ctx, 'ads.leadform.delete', `Sofortformular „${f.name}“ archiviert`, { locationId: ctx.locationId, entityId: f.id });
+      await db.run('DELETE FROM ads_leadforms WHERE id = ? AND location_id = ?', f.id, ctx.locationId);
+      await audit(app, ctx, 'ads.leadform.delete', `Sofortformular „${f.name}“ archiviert`, { locationId: ctx.locationId, entityId: f.id });
       return { ok: true };
     });
   },

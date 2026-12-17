@@ -25,7 +25,7 @@ describe('course „Deine Firma führen“', () => {
       expect(t.docs?.file).toBe('company-playbook');
     });
     expect(COMPANY_TOURS.map((t) => t.title.split(':')[0])).toEqual(['Firmen-Setup', 'Vertrieb', 'Marketing', 'Kundenservice', 'Finanzen', 'Projekte & Zeit', 'KI-Mitarbeiter & Automatisierung', 'Kennzahlen & Wochen-Routine', 'Datenschutz & Compliance', 'Skalieren']);
-    expect(tourById('firma-9-compliance')!.steps.some((s) => /Steuerberat/.test(s.text) && /Anwalt|Anwältin/.test(s.text))).toBe(true);
+    expect(tourById('firma-9-compliance')!.steps.some((s) => /Steuerberat|Steuerberater|tax adviser/i.test(s.text) && /Anwalt|Anwältin/.test(s.text))).toBe(true);
   });
 
   it('docs/kurs-firma-fuehren.de.md is the generated course (run the generator after changing a lesson)', () => {

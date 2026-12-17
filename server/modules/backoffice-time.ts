@@ -20,22 +20,22 @@ const shift = (ymd: string, days: number) => new Date(Date.parse(`${ymd}T00:00:0
 export const backofficeTimeModule: Module = {
   name: 'backoffice-time',
   migrations: [],
-  register(app) {
+  async register(app) {
     const { db } = app;
     if (app.services.workingTimeProvider) return;
-    const hasPlanner = !!db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'pm_time_entries'`)?.n;
+    const hasPlanner = await db.tableExists('pm_time_entries');
     if (!hasPlanner) return;
     app.services.workingTimeProvider = {
-      hoursByUser(locationId: string, from: string, to: string): Record<string, number> {
+      async hoursByUser(locationId: string, from: string, to: string): Promise<Record<string, number>> {
         if (!isYmd(from) || !isYmd(to) || to < from) return {};
-        const tz = app.location(locationId)?.timezone || 'Europe/Berlin';
+        const tz = (await app.location(locationId))?.timezone || 'Europe/Berlin';
         // A day in the sub-account's zone can start the day before / end the day after in UTC: read generously, then cut by local day.
-        const rows = db.all<{ user_id: string; started_at: string; seconds: number }>(
+        const rows = (await db.all<{ user_id: string; started_at: string; seconds: number }>(
           `SELECT user_id, started_at, seconds FROM pm_time_entries WHERE location_id = ? AND ended_at IS NOT NULL AND approval != 'rejected' AND started_at >= ? AND started_at < ?`,
           locationId,
           `${shift(from, -1)}T00:00:00.000Z`,
           `${shift(to, 2)}T00:00:00.000Z`,
-        );
+        ));
         const seconds: Record<string, number> = {};
         for (const r of rows) {
           const day = ymdInTz(new Date(r.started_at), tz);

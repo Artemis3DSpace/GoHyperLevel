@@ -181,3 +181,11 @@ The integration was written against Composio's published OpenAPI spec (Platform 
 - *„… ist in diesem Sub-Account nicht verbunden“* – connect the app under *Apps → Composio-Apps* (or re-connect an expired one). Connections made with another key don't count.
 - App events don't arrive – the server must be reachable over HTTPS; *App-Ereignisse → Protokoll* lists every delivery (ignored ones with a reason). A signature error after rotating the secret in Composio fixes itself: HyperLevel fetches the secret again (at most every 5 minutes).
 - *„… ist für KI & MCP nicht freigegeben“* – add the action or the whole app under *Apps → KI & MCP*.
+
+
+## Treg (Intelligence)
+
+The native **Treg** connector connects a self-hosted or hosted Treg instance under *Apps → Direct connections → Treg*
+(base URL plus optional token or session cookie, stored encrypted). The workflow action `treg_catalog_search` searches
+the Treg provider and capability catalogue. The location-scoped read APIs expose the same connection status and
+catalogue: `/api/treg/health`, `/api/treg/catalog/platforms` and `/api/treg/catalog/search`.

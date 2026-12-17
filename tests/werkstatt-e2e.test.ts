@@ -71,7 +71,7 @@ beforeAll(async () => {
   t.app.services.aiConnectionsFetch = (async (url: string, init: any = {}) => {
     const body = JSON.parse(init.body);
     const sys = String(body.messages?.[0]?.content ?? '');
-    const kind: Kind = sys.includes('Bau-Assistent') ? 'plan' : sys.includes('Sicherheitsprüfer') ? 'review' : sys.includes('Coding-Agent-Team') ? 'spec' : 'build';
+    const kind: Kind = sys.includes('development assistant') ? 'plan' : sys.includes('security tester') ? 'review' : sys.includes('Coding Agent team') ? 'spec' : 'build';
     sent.push({ url: String(url), kind, body, auth: String(new Headers(init.headers).get('authorization') ?? '') });
     const text = await handler(kind, body);
     return new Response(JSON.stringify({ id: `gen-${sent.length}`, model: body.model, choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }], usage: { prompt_tokens: 6200, completion_tokens: 2400 } }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -82,7 +82,7 @@ beforeAll(async () => {
   };
   reset();
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 let wishId = '';
 let planId = '';
@@ -116,10 +116,10 @@ describe('safe defaults and clear errors before anything is set up', () => {
   it('without an AI connection the member sees a readable reason and how to fix it – and nothing starts', async () => {
     const me = (await mia('GET', '/api/werkstatt/me')).data;
     expect(me.ai_problem).toBeTruthy();
-    expect(me.ai_hint).toContain('KI-Anbieter');
+    expect(me.ai_hint).toContain('AI Provider');
     const r = await mia('POST', '/api/werkstatt/builds', { text: 'Ich möchte meine Deals als Ampel sehen.' });
     expect(r.status).toBe(409);
-    expect(r.data.error).toContain('KI');
+    expect(r.data.error).toContain('AI');
     expect(sent).toHaveLength(0);
   });
 
@@ -143,7 +143,7 @@ describe('safe defaults and clear errors before anything is set up', () => {
     expect(JSON.stringify(r.data)).not.toContain('sk-or-v1');
     expect(sent).toHaveLength(0);
     expect((await lena('POST', '/api/werkstatt/dry-run', {})).data).toMatchObject({ ok: false, policy: { allowed: false } });
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM werkstatt_builds')!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM werkstatt_builds'))!.n).toBe(0);
   });
 });
 
@@ -187,7 +187,7 @@ describe('the member flow: wish → plan → approval → private plugin', () =>
     expect(b.progress).toEqual({});
     const texts = b.log.map((l: any) => `${l.level}: ${l.text}`).join('\n');
     expect(texts).toMatch(/unusable/i);
-    expect(texts).toContain('Attempt 2 of 2');
+    expect(texts).toContain('attempt 2 by 2');
     expect(texts).toContain('Plan: Mini-App');
     // through the OpenAI-compatible wire, with the key the admin entered, for the wish's text
     expect(sent.map((s) => s.kind)).toEqual(['plan', 'plan']);
@@ -195,7 +195,7 @@ describe('the member flow: wish → plan → approval → private plugin', () =>
     expect(sent[0].auth).toBe('Bearer sk-or-v1-testkey-abcdef123456');
     expect(sent[0].body.model).toBe('anthropic/claude-opus-5.5');
     expect(JSON.stringify(sent[0].body.messages)).toContain('Deals als Ampel');
-    expect(JSON.stringify(sent[1].body.messages)).toContain('Dein letzter Plan war ungültig');
+    expect(JSON.stringify(sent[1].body.messages)).toContain('Your last plan was invalid');
   });
 
   it('an unusable structure beyond the repair rounds ends with a readable error – and the log stays', async () => {
@@ -235,7 +235,7 @@ describe('the member flow: wish → plan → approval → private plugin', () =>
     expect(note.url).toContain(`loc=${B}`);
     expect((await admin('GET', '/api/werkstatt/me')).data.pending_approvals).toBe(1);
     // push (the log row is written per user, subscriptions or not)
-    const push = t.app.db.get('SELECT * FROM push_log WHERE kind = ? AND title LIKE ?', 'werkstatt', '%Approval required%');
+    const push = (await t.app.db.get('SELECT * FROM push_log WHERE kind = ? AND title LIKE ?', 'werkstatt', '%Approval required%'));
     expect(push).toBeTruthy();
     // email with deep links for approve and decline (they open the order, they never decide by themselves)
     const mail = mails.find((m) => m.to === 'chef@example.com');
@@ -243,7 +243,7 @@ describe('the member flow: wish → plan → approval → private plugin', () =>
     expect(mail!.subject).toContain('Approval required');
     expect(mail!.text).toContain(`/app/workshop/${planId}?loc=${B}&action=approve`);
     expect(mail!.text).toContain(`/app/workshop/${planId}?loc=${B}&action=reject`);
-    expect(mail!.text).toContain('confirm it there');
+    expect(mail!.text).toContain('you’ll need to confirm there');
     expect(mails.some((m) => m.to === 'mia@example.com')).toBe(false);
     // nobody can approve their own order, others do not even see it
     expect((await mia('POST', `/api/werkstatt/builds/${planId}/approve`, {})).status).toBe(403);
@@ -413,7 +413,7 @@ describe('budget and approval details', () => {
     reset();
     await admin('PUT', '/api/werkstatt/policy', { budgets: { [B]: 0.01 } });
     // Mia's builds have cost 0.02 $ by now – more than this sub-account's budget of 0.01 $.
-    t.app.db.run(`UPDATE werkstatt_builds SET cost_micros = 20000 WHERE id = (SELECT id FROM werkstatt_builds WHERE location_id = ? ORDER BY created_at LIMIT 1)`, B);
+    await t.app.db.run(`UPDATE werkstatt_builds SET cost_micros = 20000 WHERE id = (SELECT id FROM werkstatt_builds WHERE location_id = ? ORDER BY created_at LIMIT 1)`, B);
     const me = (await mia('GET', '/api/werkstatt/me')).data;
     expect(me.budget_problem).toContain('monthly budget');
     const r = await mia('POST', '/api/werkstatt/builds', { text: 'Ich möchte noch etwas Neues bauen lassen.' });
@@ -476,7 +476,7 @@ describe('live smoke script', () => {
     await admin('PUT', '/api/werkstatt/policy', { approval: true, budgets: {} });
     const k = (await admin('POST', '/api/agency/api-keys', { name: 'Smoke', scope: 'read' })).data.key as string;
     const calls = sent.length;
-    const billed = t.app.db.get('SELECT COUNT(*) AS n FROM ai_calls')!.n;
+    const billed = (await t.app.db.get('SELECT COUNT(*) AS n FROM ai_calls'))!.n;
     const r = await smoke(t.base, k, ['--location', 'Mias Praxis', '--user', 'mia@example.com']);
     expect(r.out).toContain('Geprüft wird Sub-Account „Mias Praxis“');
     expect(r.out).toContain('Mia Beispiel (mia@example.com)');
@@ -488,7 +488,7 @@ describe('live smoke script', () => {
     // the model gate, the Denkstufe and the Pro switch are part of the report
     expect(r.out).toContain('Mindest-Modell: nur Spitzenmodelle (auch neuere Versionen)');
     expect(r.out).toContain('Modell für Mini-Apps: anthropic/claude-opus-5.5 (Claude Opus 5.5)');
-    expect(r.out).toContain('Denkstufe maximal (xhigh)');
+    expect(r.out).toContain('Denkstufe maximum (xhigh)');
     expect(r.out).toContain('Zweitmeinung (Pro): noch kein zweites Modell eingestellt');
     expect(r.out).toContain('Pro-Funktionen');
     expect(r.out).toContain('kein Lizenzsystem eingebaut – alles an');
@@ -496,7 +496,7 @@ describe('live smoke script', () => {
     expect(r.code, r.out).toBe(0);
     // nothing was asked, nothing was billed, nothing was stored
     expect(sent.length).toBe(calls);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM ai_calls')!.n).toBe(billed);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM ai_calls'))!.n).toBe(billed);
     // machine-readable
     const j = await smoke(t.base, k, ['--json', '--location', 'Mias Praxis']);
     expect(JSON.parse(j.out), j.out.slice(0, 3000)).toMatchObject({ ok: true, fails: 0 });

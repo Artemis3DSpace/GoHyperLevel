@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Ctx } from '../core/http.js';
 import type { Module } from '../core/app.js';
 import { bad, notFound, num, str, text } from '../core/http.js';
@@ -104,16 +105,16 @@ export const telephonyDniModule: Module = {
         return [];
       }
     };
-    const poolRow = (locationId: string, key: string) => db.get<PoolRow>('SELECT * FROM dni_pools WHERE id = ? AND location_id = ?', key, locationId);
-    const poolNumbers = (p: PoolRow) => db.all<NumberRow>(`SELECT * FROM phone_numbers WHERE location_id = ? AND pool_id = ? AND status = 'active' ORDER BY created_at`, p.location_id, p.id);
+    const poolRow = async (locationId: string, key: string) => (await db.get<PoolRow>('SELECT * FROM dni_pools WHERE id = ? AND location_id = ?', key, locationId));
+    const poolNumbers = async (p: PoolRow) => (await db.all<NumberRow>(`SELECT * FROM phone_numbers WHERE location_id = ? AND pool_id = ? AND status = 'active' ORDER BY created_at`, p.location_id, p.id));
     const scriptUrl = (p: PoolRow) => `${app.baseUrl()}/a/${p.location_id}/dni.js?pool=${p.id}`;
 
-    const poolOut = (p: PoolRow) => {
-      const numbers = poolNumbers(p);
+    const poolOut = async (p: PoolRow) => {
+      const numbers = (await poolNumbers(p));
       const t = now();
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
-      const active = db.get<{ n: number }>('SELECT COUNT(*) n FROM dni_sessions WHERE pool_id = ? AND expires_at > ?', p.id, t)!.n;
-      const calls = db.get<{ n: number }>(`SELECT COUNT(*) n FROM calls WHERE location_id = ? AND started_at >= ? AND tracking_number_id IN (SELECT id FROM phone_numbers WHERE pool_id = ?)`, p.location_id, since, p.id)!.n;
+      const active = (await db.get<{ n: number }>('SELECT COUNT(*) n FROM dni_sessions WHERE pool_id = ? AND expires_at > ?', p.id, t))!.n;
+      const calls = (await db.get<{ n: number }>(`SELECT COUNT(*) n FROM calls WHERE location_id = ? AND started_at >= ? AND tracking_number_id IN (SELECT id FROM phone_numbers WHERE pool_id = ?)`, p.location_id, since, p.id))!.n;
       return {
         id: p.id,
         name: p.name,
@@ -165,43 +166,43 @@ export const telephonyDniModule: Module = {
     };
 
     // --- API: pools ----------------------------------------------------------------------------------------------------
-    router.get('/api/telephony/dni/pools', 'location', (ctx) => db.all<PoolRow>('SELECT * FROM dni_pools WHERE location_id = ? ORDER BY name', ctx.locationId).map(poolOut));
-    router.post('/api/telephony/dni/pools', 'location', (ctx) => {
+    router.get('/api/telephony/dni/pools', 'location', async (ctx) => (await asyncMap((await db.all<PoolRow>('SELECT * FROM dni_pools WHERE location_id = ? ORDER BY name', ctx.locationId)), poolOut)));
+    router.post('/api/telephony/dni/pools', 'location', async (ctx) => {
       const patch = cleanPool(ctx.body ?? {});
       const row = { id: id(), location_id: ctx.locationId, created_at: now(), updated_at: now(), ...patch };
-      db.insert('dni_pools', row);
-      return poolOut(poolRow(ctx.locationId, row.id)!);
+      await db.insert('dni_pools', row);
+      return poolOut((await poolRow(ctx.locationId, row.id))!);
     });
-    router.put('/api/telephony/dni/pools/:id', 'location', (ctx) => {
-      const p = poolRow(ctx.locationId, ctx.params.id);
+    router.put('/api/telephony/dni/pools/:id', 'location', async (ctx) => {
+      const p = (await poolRow(ctx.locationId, ctx.params.id));
       if (!p) throw notFound('Pool nicht gefunden');
-      db.update('dni_pools', p.id, { ...cleanPool(ctx.body ?? {}, p), updated_at: now() }, ctx.locationId);
-      return poolOut(poolRow(ctx.locationId, p.id)!);
+      await db.update('dni_pools', p.id, { ...cleanPool(ctx.body ?? {}, p), updated_at: now() }, ctx.locationId);
+      return poolOut((await poolRow(ctx.locationId, p.id))!);
     });
-    router.delete('/api/telephony/dni/pools/:id', 'location', (ctx) => {
-      const p = poolRow(ctx.locationId, ctx.params.id);
+    router.delete('/api/telephony/dni/pools/:id', 'location', async (ctx) => {
+      const p = (await poolRow(ctx.locationId, ctx.params.id));
       if (!p) throw notFound('Pool nicht gefunden');
       // The numbers stay (and keep their calls' history) as plain tracking numbers.
-      db.run(`UPDATE phone_numbers SET kind = 'tracking', pool_id = NULL, updated_at = ? WHERE location_id = ? AND pool_id = ?`, now(), ctx.locationId, p.id);
-      db.run('DELETE FROM dni_pools WHERE id = ?', p.id);
+      await db.run(`UPDATE phone_numbers SET kind = 'tracking', pool_id = NULL, updated_at = ? WHERE location_id = ? AND pool_id = ?`, now(), ctx.locationId, p.id);
+      await db.run('DELETE FROM dni_pools WHERE id = ?', p.id);
       return { ok: true };
     });
     /** Puts numbers of this sub-account into the pool (and takes the ones not listed out). */
-    router.put('/api/telephony/dni/pools/:id/numbers', 'location', (ctx) => {
-      const p = poolRow(ctx.locationId, ctx.params.id);
+    router.put('/api/telephony/dni/pools/:id/numbers', 'location', async (ctx) => {
+      const p = (await poolRow(ctx.locationId, ctx.params.id));
       if (!p) throw notFound('Pool nicht gefunden');
       const ids: string[] = (Array.isArray(ctx.body?.number_ids) ? ctx.body.number_ids : []).map(String).slice(0, 100);
-      db.tx(() => {
-        db.run(`UPDATE phone_numbers SET kind = 'tracking', pool_id = NULL, updated_at = ? WHERE location_id = ? AND pool_id = ?`, now(), ctx.locationId, p.id);
-        for (const nid of ids) db.run(`UPDATE phone_numbers SET kind = 'pool', pool_id = ?, updated_at = ? WHERE id = ? AND location_id = ? AND status = 'active'`, p.id, now(), nid, ctx.locationId);
+      await db.tx(async () => {
+        await db.run(`UPDATE phone_numbers SET kind = 'tracking', pool_id = NULL, updated_at = ? WHERE location_id = ? AND pool_id = ?`, now(), ctx.locationId, p.id);
+        for (const nid of ids) await db.run(`UPDATE phone_numbers SET kind = 'pool', pool_id = ?, updated_at = ? WHERE id = ? AND location_id = ? AND status = 'active'`, p.id, now(), nid, ctx.locationId);
       });
-      return poolOut(poolRow(ctx.locationId, p.id)!);
+      return poolOut((await poolRow(ctx.locationId, p.id))!);
     });
 
     // --- the visitor's side ---------------------------------------------------------------------------------------------
-    router.get('/a/:loc/dni.js', 'public', (ctx) => {
-      const loc = app.location(ctx.params.loc);
-      const pool = loc ? poolRow(loc.id, ctx.query.get('pool') ?? '') : undefined;
+    router.get('/a/:loc/dni.js', 'public', async (ctx) => {
+      const loc = (await app.location(ctx.params.loc));
+      const pool = loc ? (await poolRow(loc.id, ctx.query.get('pool') ?? '')) : undefined;
       // Both answers are cached briefly like the attribution snippet (/a/:loc/t.js): switching the pool on or off shows within 5 minutes.
       const r = text(!loc || !pool?.enabled ? '/* number swap off */' : dniScript({ locationId: loc.id, poolId: pool.id, consentCookie: CONSENT_COOKIE, visitorCookie: VISITOR_COOKIE }), 'text/javascript; charset=utf-8');
       r.headers['cache-control'] = 'public, max-age=300';
@@ -217,18 +218,18 @@ export const telephonyDniModule: Module = {
      * A visit asks for its number. The answer is the number to show (or none = leave the page as it is). No cookie is set here;
      * the browser keeps the session id in the tab. Visitors who said no, bots and visits that do not qualify get no swap.
      */
-    router.post('/api/public/dni/:loc/session', 'public', (ctx) => {
+    router.post('/api/public/dni/:loc/session', 'public', async (ctx) => {
       const t0 = Date.now();
       const list = (hits.get(ctx.ip) ?? []).filter((x) => t0 - x < 60_000);
       list.push(t0);
       hits.set(ctx.ip, list);
       if (hits.size > 20_000) hits.clear();
       if (list.length > 120) return shown('');
-      const loc = app.location(ctx.params.loc);
+      const loc = (await app.location(ctx.params.loc));
       const b = ctx.body ?? {};
-      const pool = loc ? poolRow(loc.id, String(b.pool ?? '')) : undefined;
+      const pool = loc ? (await poolRow(loc.id, String(b.pool ?? ''))) : undefined;
       if (!loc || !pool?.enabled || isBot(ctx)) return shown('');
-      const attr = app.services.attribution?.settings?.(loc.id);
+      const attr = (await app.services.attribution?.settings?.(loc.id));
       const denied = b.consent === 'denied' || (String(ctx.req.headers['sec-gpc'] ?? '') === '1' && b.consent !== 'granted');
       // Tracking off or refused: the page keeps the number it has (or the fallback, when one is set).
       if ((attr && attr.enabled === false) || denied) return shown(pool.fallback_number.startsWith('+') ? pool.fallback_number : '');
@@ -237,23 +238,23 @@ export const telephonyDniModule: Module = {
       const visitorId = verifyVisitor(app.config.secret, b.token);
       const sid = /^[A-Za-z0-9]{16}$/.test(String(b.sid ?? '')) ? String(b.sid) : '';
       const t = now();
-      const numbers = poolNumbers(pool).map((n) => ({ id: n.id, number: n.number }));
+      const numbers = (await poolNumbers(pool)).map((n) => ({ id: n.id, number: n.number }));
       // A pool that shares its numbers when all are busy would otherwise grow by one row per anonymous visit (and every visit reads them all):
       // past MAX_ACTIVE running sessions a visit still gets a number, but no new session.
-      const active = db.all<SessionRow>('SELECT * FROM dni_sessions WHERE pool_id = ? AND expires_at > ? LIMIT ?', pool.id, t, MAX_ACTIVE + 1).map((s) => ({ id: s.id, number_id: s.number_id, visitor_id: s.visitor_id, last_seen_ms: Date.parse(s.last_seen_at) }));
-      const lastUsed = new Map(db.all<{ number_id: string; at: string }>('SELECT number_id, MAX(last_seen_at) at FROM dni_sessions WHERE pool_id = ? GROUP BY number_id', pool.id).map((r) => [r.number_id, Date.parse(r.at)]));
+      const active = (await db.all<SessionRow>('SELECT * FROM dni_sessions WHERE pool_id = ? AND expires_at > ? LIMIT ?', pool.id, t, MAX_ACTIVE + 1)).map((s) => ({ id: s.id, number_id: s.number_id, visitor_id: s.visitor_id, last_seen_ms: Date.parse(s.last_seen_at) }));
+      const lastUsed = new Map((await db.all<{ number_id: string; at: string }>('SELECT number_id, MAX(last_seen_at) at FROM dni_sessions WHERE pool_id = ? GROUP BY number_id', pool.id)).map((r) => [r.number_id, Date.parse(r.at)]));
       const pick = pickNumber({ numbers, active, lastUsed, sid, visitorId, exhausted: pool.exhausted });
       const expires = new Date(Date.now() + pool.session_minutes * 60_000).toISOString();
       const fallback = E164.test(pool.fallback_number) ? pool.fallback_number : '';
       if (!pick.number) return shown(fallback, { sid: '', default_number: pool.default_number, selector: pool.selector, pool_empty: true });
       let session = pick.reuse?.id;
       if (session) {
-        db.run('UPDATE dni_sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?', t, expires, session);
+        await db.run('UPDATE dni_sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?', t, expires, session);
       } else if (active.length > MAX_ACTIVE) {
         return shown(pick.number.number, { sid: '', default_number: pool.default_number, selector: pool.selector, shared: true });
       } else {
         session = id(16);
-        db.insert('dni_sessions', {
+        await db.insert('dni_sessions', {
           id: session,
           location_id: loc.id,
           pool_id: pool.id,
@@ -281,9 +282,9 @@ export const telephonyDniModule: Module = {
     // Funnels and websites hosted here get the swap without a copied snippet.
     app.services.pageVisit = [
       ...(app.services.pageVisit ?? []),
-      (_ctx: Ctx, funnel: { location_id: string }, _page: unknown, html: string) => {
-        const pool = db.get<PoolRow>('SELECT * FROM dni_pools WHERE location_id = ? AND enabled = 1 AND on_funnels = 1 ORDER BY created_at LIMIT 1', funnel.location_id);
-        if (!pool || !poolNumbers(pool).length || !html.includes('</body>')) return html;
+      async (_ctx: Ctx, funnel: { location_id: string }, _page: unknown, html: string) => {
+        const pool = (await db.get<PoolRow>('SELECT * FROM dni_pools WHERE location_id = ? AND enabled = 1 AND on_funnels = 1 ORDER BY created_at LIMIT 1', funnel.location_id));
+        if (!pool || !(await poolNumbers(pool)).length || !html.includes('</body>')) return html;
         return html.replace('</body>', `<script src="${scriptUrl(pool)}" async></script></body>`);
       },
     ];
@@ -291,8 +292,8 @@ export const telephonyDniModule: Module = {
     // --- an inbound call: whose visit was this? -------------------------------------------------------------------------
     app.services.callInbound = [
       ...(app.services.callInbound ?? []),
-      (i: CallRouteInput) => {
-        const n = db.get<NumberRow>(`SELECT * FROM phone_numbers WHERE location_id = ? AND number = ? AND status = 'active' AND kind IN ('tracking', 'pool')`, i.loc.id, String(i.call.to_number ?? ''));
+      async (i: CallRouteInput) => {
+        const n = (await db.get<NumberRow>(`SELECT * FROM phone_numbers WHERE location_id = ? AND number = ? AND status = 'active' AND kind IN ('tracking', 'pool')`, i.loc.id, String(i.call.to_number ?? '')));
         if (!n) return;
         let attr: { source: string; medium: string; campaign: string; params: Record<string, string>; page: string; referrer: string; visitorId: string } | null = null;
         if (n.kind === 'tracking') {
@@ -300,12 +301,12 @@ export const telephonyDniModule: Module = {
           const source = n.source || 'telefon';
           attr = { source, medium: n.medium || 'tracking-nummer', campaign: n.campaign, params: { utm_source: source, utm_medium: n.medium || 'tracking-nummer', ...(n.campaign ? { utm_campaign: n.campaign } : {}) }, page: '', referrer: '', visitorId: '' };
         } else if (n.pool_id) {
-          const pool = poolRow(i.loc.id, n.pool_id);
-          const s = db.get<SessionRow>('SELECT * FROM dni_sessions WHERE number_id = ? ORDER BY last_seen_at DESC LIMIT 1', n.id);
+          const pool = (await poolRow(i.loc.id, n.pool_id));
+          const s = (await db.get<SessionRow>('SELECT * FROM dni_sessions WHERE number_id = ? ORDER BY last_seen_at DESC LIMIT 1', n.id));
           // The person may have left the page before dialling: the session counts a while after it ended.
           const limit = s ? Date.parse(s.expires_at) + (pool?.attribution_minutes ?? 120) * 60_000 : 0;
           if (s && Date.now() <= limit) {
-            db.run('UPDATE dni_sessions SET calls = calls + 1 WHERE id = ?', s.id);
+            await db.run('UPDATE dni_sessions SET calls = calls + 1 WHERE id = ?', s.id);
             attr = {
               source: s.source,
               medium: s.medium,
@@ -317,23 +318,23 @@ export const telephonyDniModule: Module = {
             };
           }
         }
-        db.run('UPDATE calls SET tracking_number_id = ?, attr_source = ?, attr_medium = ?, attr_campaign = ?, updated_at = ? WHERE id = ?', n.id, attr?.source ?? '', attr?.medium ?? '', attr?.campaign ?? '', now(), i.call.id);
+        await db.run('UPDATE calls SET tracking_number_id = ?, attr_source = ?, attr_medium = ?, attr_campaign = ?, updated_at = ? WHERE id = ?', n.id, attr?.source ?? '', attr?.medium ?? '', attr?.campaign ?? '', now(), i.call.id);
         // The contact gets the same first/last touch as from a form: reports, deals and revenue by source include the call.
-        if (attr && i.call.contact_id) app.services.attribution?.capture?.(undefined, i.loc.id, i.call.contact_id, 'call', { visitorId: attr.visitorId || undefined, page: attr.page, referrer: attr.referrer, params: attr.params });
+        if (attr && i.call.contact_id) await app.services.attribution?.capture?.(undefined, i.loc.id, i.call.contact_id, 'call', { visitorId: attr.visitorId || undefined, page: attr.page, referrer: attr.referrer, params: attr.params });
       },
     ];
 
     // Visits nobody called from are not needed for long.
     let cleaned = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - cleaned < 3600_000) return;
       cleaned = Date.now();
-      db.run('DELETE FROM dni_sessions WHERE last_seen_at < ?', new Date(Date.now() - 35 * 864e5).toISOString());
+      await db.run('DELETE FROM dni_sessions WHERE last_seen_at < ?', new Date(Date.now() - 35 * 864e5).toISOString());
     });
 
     // --- report: calls by campaign --------------------------------------------------------------------------------------
-    const range = (ctx: Ctx) => {
-      const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
+    const range = async (ctx: Ctx) => {
+      const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
       const today = ymdInTz(new Date(), tz);
       const ok = (s: string | null) => (s && /^\d{4}-\d\d-\d\d$/.test(s) ? s : '');
       const to = ok(ctx.query.get('to')) || today;
@@ -341,12 +342,12 @@ export const telephonyDniModule: Module = {
       if (from > to) throw bad('„Von“ liegt nach „Bis“');
       return { from, to, fromIso: zonedToUtc(from, '00:00', tz).toISOString(), toIso: new Date(zonedToUtc(to, '00:00', tz).getTime() + 864e5).toISOString() };
     };
-    const report = (ctx: Ctx) => {
-      const r = range(ctx);
+    const report = async (ctx: Ctx) => {
+      const r = (await range(ctx));
       const group = ctx.query.get('group') === 'number' ? 'number' : ctx.query.get('group') === 'campaign' ? 'campaign' : 'source';
       const dims = group === 'number' ? ['c.to_number'] : group === 'campaign' ? ['c.attr_source', 'c.attr_medium', 'c.attr_campaign'] : ['c.attr_source'];
       const sel = dims.map((d, i) => `COALESCE(${d}, '') AS d${i}`).join(', ');
-      const rows = db.all<any>(
+      const rows = (await db.all<any>(
         `SELECT ${sel}, COUNT(*) calls, SUM(c.answered) answered, SUM(CASE WHEN c.direction = 'in' AND c.answered = 0 THEN 1 ELSE 0 END) missed,
            COALESCE(AVG(CASE WHEN c.answered = 1 THEN c.duration END), 0) avg_duration,
            COUNT(DISTINCT c.contact_id) callers
@@ -355,8 +356,8 @@ export const telephonyDniModule: Module = {
         ctx.locationId,
         r.fromIso,
         r.toIso,
-      );
-      const labels = new Map(db.all<{ number: string; label: string }>('SELECT number, label FROM phone_numbers WHERE location_id = ?', ctx.locationId).map((n) => [n.number, n.label]));
+      ));
+      const labels = new Map((await db.all<{ number: string; label: string }>('SELECT number, label FROM phone_numbers WHERE location_id = ?', ctx.locationId)).map((n) => [n.number, n.label]));
       const list = rows.map((x) => ({
         key: dims.map((_d, i) => x[`d${i}`]).join('|'),
         label: group === 'number' ? `${x.d0}${labels.get(x.d0) ? ` (${labels.get(x.d0)})` : ''}` : [sourceLabel(x.d0), group === 'campaign' ? x.d1 : '', group === 'campaign' ? x.d2 : ''].filter((v, i) => i === 0 || v).join(' / ') || '(ohne Quelle)',
@@ -366,12 +367,12 @@ export const telephonyDniModule: Module = {
         avg_duration: Math.round(Number(x.avg_duration ?? 0)),
         callers: Number(x.callers ?? 0),
       }));
-      const sessions = db.get<{ n: number }>('SELECT COUNT(*) n FROM dni_sessions WHERE location_id = ? AND created_at >= ? AND created_at < ?', ctx.locationId, r.fromIso, r.toIso)!.n;
+      const sessions = (await db.get<{ n: number }>('SELECT COUNT(*) n FROM dni_sessions WHERE location_id = ? AND created_at >= ? AND created_at < ?', ctx.locationId, r.fromIso, r.toIso))!.n;
       return { from: r.from, to: r.to, group, rows: list, totals: { calls: list.reduce((n, x) => n + x.calls, 0), answered: list.reduce((n, x) => n + x.answered, 0), missed: list.reduce((n, x) => n + x.missed, 0), visits: sessions } };
     };
     router.get('/api/telephony/tracking/report', 'location', (ctx) => report(ctx));
-    router.get('/api/telephony/tracking/report.csv', 'location', (ctx) => {
-      const r = report(ctx);
+    router.get('/api/telephony/tracking/report.csv', 'location', async (ctx) => {
+      const r = (await report(ctx));
       const out = text('﻿' + toCsv([['Quelle', 'Anrufe', 'Angenommen', 'Verpasst', 'Ø Dauer (s)', 'Anrufer'], ...r.rows.map((x) => [x.label, x.calls, x.answered, x.missed, x.avg_duration, x.callers])]), 'text/csv; charset=utf-8');
       out.headers['content-disposition'] = `attachment; filename="anrufe-nach-quelle-${r.from}-${r.to}.csv"`;
       return out;

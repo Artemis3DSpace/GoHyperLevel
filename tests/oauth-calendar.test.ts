@@ -107,10 +107,10 @@ afterAll(async () => {
 });
 
 const slots = async () => (await t.api.get(`/api/public/calendars/${cal.slug}/slots?from=${day}&days=1`)).data.days[0].slots as string[];
-const book = (hm: string, email: string) => t.api.post(`/api/public/calendars/${cal.slug}/book`, { start: at(hm), email, first_name: email.split('@')[0] });
+const book = async (hm: string, email: string) => (await t.api.post(`/api/public/calendars/${cal.slug}/book`, { start: at(hm), email, first_name: email.split('@')[0] }));
 const conn = async (provider = 'google') => (await t.api.get('/api/me/calendar-connections')).data.connections.find((c: any) => c.provider === provider);
 const sync = async (id: string) => (await t.api.post(`/api/me/calendar-connections/${id}/sync`)).data;
-const mapOf = (apptId: string) => t.app.db.get('SELECT * FROM oauth_event_map WHERE appointment_id = ?', apptId);
+const mapOf = async (apptId: string) => (await t.app.db.get('SELECT * FROM oauth_event_map WHERE appointment_id = ?', apptId));
 const calls = (re: RegExp, method?: string) => fake.reqs.filter((r) => re.test(r.url) && (!method || r.method === method));
 
 describe('agency OAuth apps', () => {
@@ -123,17 +123,17 @@ describe('agency OAuth apps', () => {
     expect(r.data.google).toMatchObject({ client_id: G_CLIENT.client_id, client_secret: '••••••', secret_set: true, configured: true });
     expect(r.data.microsoft).toMatchObject({ client_id: MS_CLIENT.client_id, configured: true, tenant: 'common', redirect_uris: ['http://localhost/oauth/microsoft/callback'] });
     expect(JSON.stringify(r.data)).not.toContain(G_CLIENT.client_secret);
-    const stored = JSON.parse(t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'oauth_clients'`)!.value);
+    const stored = JSON.parse((await t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'oauth_clients'`))!.value);
     expect(stored.google.client_secret).toMatch(/^v1:/);
     // Saving again with the mask keeps the secret.
     await t.api.put('/api/agency/oauth', { google: { client_id: G_CLIENT.client_id, client_secret: '••••••' } });
-    expect(JSON.parse(t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'oauth_clients'`)!.value).google.client_secret).toBe(stored.google.client_secret);
+    expect(JSON.parse((await t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'oauth_clients'`))!.value).google.client_secret).toBe(stored.google.client_secret);
     expect((await t.api.get('/api/oauth/providers')).data).toEqual({ google: true, microsoft: true });
   });
 
   it('falls back to environment variables', async () => {
-    const saved = t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'oauth_clients'`)!.value;
-    t.app.db.run(`DELETE FROM agency_settings WHERE key = 'oauth_clients'`);
+    const saved = (await t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'oauth_clients'`))!.value;
+    await t.app.db.run(`DELETE FROM agency_settings WHERE key = 'oauth_clients'`);
     process.env.PGHL_MS_CLIENT_ID = MS_CLIENT.client_id;
     process.env.PGHL_MS_CLIENT_SECRET = 'from-env';
     try {
@@ -143,7 +143,7 @@ describe('agency OAuth apps', () => {
     } finally {
       delete process.env.PGHL_MS_CLIENT_ID;
       delete process.env.PGHL_MS_CLIENT_SECRET;
-      t.app.db.run(`INSERT INTO agency_settings (key, value) VALUES ('oauth_clients', ?)`, saved);
+      await t.app.db.run(`INSERT INTO agency_settings (key, value) VALUES ('oauth_clients', ?)`, saved);
     }
   });
 });
@@ -161,7 +161,7 @@ describe('connecting Google Calendar (PKCE + state)', () => {
     expect(u.searchParams.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
     flow = fake.authorize(r.data.url);
     // The verifier stays on the server.
-    expect(r.data.url).not.toContain(t.app.db.get('SELECT verifier FROM oauth_pending')!.verifier);
+    expect(r.data.url).not.toContain((await t.app.db.get('SELECT verifier FROM oauth_pending'))!.verifier);
   });
 
   it('refuses a tampered or foreign state', async () => {
@@ -182,7 +182,7 @@ describe('connecting Google Calendar (PKCE + state)', () => {
     const tokenCall = calls(/oauth2\.googleapis\.com\/token/)[0];
     expect(tokenCall.body).toMatchObject({ grant_type: 'authorization_code', code: flow.code, redirect_uri: 'http://localhost/oauth/google/callback' });
     expect(tokenCall.body.code_verifier).toBeTruthy();
-    const row = t.app.db.get(`SELECT * FROM oauth_connections WHERE provider = 'google' AND purpose = 'calendar'`)!;
+    const row = (await t.app.db.get(`SELECT * FROM oauth_connections WHERE provider = 'google' AND purpose = 'calendar'`))!;
     expect(row.access_token).toMatch(/^v1:/);
     expect(row.refresh_token).toMatch(/^v1:/);
     expect(row.account_email).toBe('owner@example.com');
@@ -228,7 +228,7 @@ describe('two-way sync with Google Calendar', () => {
     expect(r.result.busy).toBe(1);
     const fb = calls(/\/freeBusy$/, 'POST').pop()!;
     expect(fb.body.items).toEqual([{ id: 'owner@example.com' }, { id: 'team@group.calendar.google.com' }]);
-    t.app.db.insert('external_busy', { calendar_id: cal.id, start_at: at('12:00'), end_at: at('12:30'), summary: 'iCal', source: 'https://x', fetched_at: new Date().toISOString() });
+    await t.app.db.insert('external_busy', { calendar_id: cal.id, start_at: at('12:00'), end_at: at('12:30'), summary: 'iCal', source: 'https://x', fetched_at: new Date().toISOString() });
     const s = await slots();
     expect(s).toContain(at('09:30'));
     expect(s).not.toContain(at('10:00'));
@@ -247,7 +247,7 @@ describe('two-way sync with Google Calendar', () => {
     expect(post.body).toMatchObject({ summary: 'Erstgespräch – max', start: { dateTime: at('14:00') }, end: { dateTime: at('14:30') }, extendedProperties: { private: { pghl_appt: appt.id } } });
     expect(post.body.description).toContain('E-Mail: max@kunde.de');
     expect(post.body.id).toBe(googleEventId(`${c.id}:${appt.id}`));
-    expect(mapOf(appt.id)).toMatchObject({ external_event_id: post.body.id, external_calendar_id: 'owner@example.com', deleted: 0 });
+    expect((await mapOf(appt.id))).toMatchObject({ external_event_id: post.body.id, external_calendar_id: 'owner@example.com', deleted: 0 });
     const n = fake.reqs.length;
     await sync(c.id);
     expect(fake.reqs.slice(n).filter((x) => /\/events/.test(x.url) && x.method !== 'GET')).toHaveLength(0);
@@ -255,7 +255,7 @@ describe('two-way sync with Google Calendar', () => {
 
   it('patches a rescheduled appointment with If-Match and deletes a cancelled one', async () => {
     await t.api.patch(`/api/appointments/${appt.id}`, { start: at('15:00') });
-    const m = mapOf(appt.id);
+    const m = (await mapOf(appt.id));
     await sync(c.id);
     const patch = calls(/\/events\/pghl/, 'PATCH').pop()!;
     expect(patch.headers['if-match']).toBe(m.etag);
@@ -266,30 +266,30 @@ describe('two-way sync with Google Calendar', () => {
     expect(r.result.deleted).toBe(1);
     expect(calls(/\/events\/pghl/, 'DELETE')).toHaveLength(1);
     expect(fake.g.events.get(m.external_event_id).status).toBe('cancelled');
-    expect(mapOf(appt.id).deleted).toBe(1);
+    expect((await mapOf(appt.id)).deleted).toBe(1);
   });
 
   it('removes the event of a deleted appointment', async () => {
     const a = (await book('09:00', 'weg@kunde.de')).data;
     await sync(c.id);
-    const ext = mapOf(a.id).external_event_id;
+    const ext = (await mapOf(a.id)).external_event_id;
     await t.api.del(`/api/appointments/${a.id}`);
     await sync(c.id);
     expect(fake.g.events.get(ext).status).toBe('cancelled');
-    expect(mapOf(a.id)).toBeUndefined();
+    expect((await mapOf(a.id))).toBeUndefined();
   });
 
   let moved: any;
   it('pulls a move made in Google back (syncToken)', async () => {
     moved = (await book('16:00', 'anna@kunde.de')).data;
     await sync(c.id);
-    const ext = mapOf(moved.id).external_event_id;
+    const ext = (await mapOf(moved.id)).external_event_id;
     fake.googleMove(ext, at('16:30'), at('17:00'));
     const r = await sync(c.id);
     expect(r.result.pulled).toBe(1);
     const lists = calls(/\/calendars\/owner%40example\.com\/events\?/, 'GET');
     expect(new URL(lists[lists.length - 1].url).searchParams.get('syncToken')).toMatch(/^sync-/);
-    const a = t.app.db.get('SELECT * FROM appointments WHERE id = ?', moved.id)!;
+    const a = (await t.app.db.get('SELECT * FROM appointments WHERE id = ?', moved.id))!;
     expect([a.start_at, a.end_at, a.reminder_sent]).toEqual([at('16:30'), at('17:00'), 0]);
     // Nothing is pushed back for our own pulled change.
     const n = fake.reqs.length;
@@ -301,38 +301,38 @@ describe('two-way sync with Google Calendar', () => {
   });
 
   it('cancels the appointment when the event is deleted in Google', async () => {
-    fake.googleDelete(mapOf(moved.id).external_event_id);
+    fake.googleDelete((await mapOf(moved.id)).external_event_id);
     events.length = 0;
     await sync(c.id);
-    expect(t.app.db.get('SELECT status FROM appointments WHERE id = ?', moved.id)!.status).toBe('cancelled');
+    expect((await t.app.db.get('SELECT status FROM appointments WHERE id = ?', moved.id))!.status).toBe('cancelled');
     await t.app.events.flush();
     expect(events.find((e) => e.type === 'appointment.status_changed')?.data).toMatchObject({ status: 'cancelled', source: 'google', contactId: moved.contact_id });
-    expect(mapOf(moved.id).deleted).toBe(1);
+    expect((await mapOf(moved.id)).deleted).toBe(1);
   });
 
   it('resolves conflicts: the later change wins and is logged', async () => {
     const a = (await book('11:00', 'konflikt@kunde.de')).data;
     await sync(c.id);
-    const ext = mapOf(a.id).external_event_id;
+    const ext = (await mapOf(a.id)).external_event_id;
     // Google changed a minute ago, here just now → ours wins.
     fake.googleMove(ext, at('11:30'), at('12:00'), -60_000);
     await t.api.patch(`/api/appointments/${a.id}`, { start: at('13:00') });
     let r = await sync(c.id);
     expect(r.result.conflicts).toBeGreaterThanOrEqual(1);
     expect(fake.g.events.get(ext).start.dateTime).toBe(at('13:00'));
-    expect(t.app.db.get('SELECT start_at FROM appointments WHERE id = ?', a.id)!.start_at).toBe(at('13:00'));
+    expect((await t.app.db.get('SELECT start_at FROM appointments WHERE id = ?', a.id))!.start_at).toBe(at('13:00'));
     expect(r.connection.log.some((l: any) => /Konflikt.*hier zuletzt geändert/.test(l.message))).toBe(true);
     // Google changed "later" than the change here → Google wins.
     fake.googleMove(ext, at('15:30'), at('16:00'), 60_000);
     await t.api.patch(`/api/appointments/${a.id}`, { start: at('09:30') });
     r = await sync(c.id);
-    expect(t.app.db.get('SELECT start_at FROM appointments WHERE id = ?', a.id)!.start_at).toBe(at('15:30'));
+    expect((await t.app.db.get('SELECT start_at FROM appointments WHERE id = ?', a.id))!.start_at).toBe(at('15:30'));
     expect(fake.g.events.get(ext).start.dateTime).toBe(at('15:30'));
     expect(r.connection.log.some((l: any) => /Konflikt.*in Google zuletzt geändert/.test(l.message))).toBe(true);
   });
 
   it('starts over when the sync token expired', async () => {
-    t.app.db.run(`UPDATE oauth_connections SET state = json_set(state, '$.cursor', 'expired') WHERE id = ?`, c.id);
+    await t.app.db.run(`UPDATE oauth_connections SET state = json_set(state, '$.cursor', 'expired') WHERE id = ?`, c.id);
     const n = fake.reqs.length;
     const r = await sync(c.id);
     expect(r.result.errors).toEqual([]);
@@ -341,7 +341,7 @@ describe('two-way sync with Google Calendar', () => {
   });
 
   it('refreshes the access token when it expired or was rejected', async () => {
-    t.app.db.run('UPDATE oauth_connections SET expires_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), c.id);
+    await t.app.db.run('UPDATE oauth_connections SET expires_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), c.id);
     const before = fake.g.refreshCount;
     await sync(c.id);
     expect(fake.g.refreshCount).toBe(before + 1);
@@ -360,20 +360,20 @@ describe('two-way sync with Google Calendar', () => {
     const r = await sync(c.id);
     t.app.services.oauthFetch = real;
     expect(r.result.errors[0]).toContain('Backend Error');
-    const m = mapOf(a.id);
+    const m = (await mapOf(a.id));
     expect(m).toMatchObject({ attempts: 1, external_event_id: '' });
     expect(Date.parse(m.next_attempt_at) - Date.now()).toBeGreaterThan(50_000);
     await sync(c.id); // still waiting
-    expect(mapOf(a.id).attempts).toBe(1);
-    t.app.db.run('UPDATE oauth_event_map SET next_attempt_at = ? WHERE appointment_id = ?', new Date(Date.now() - 1000).toISOString(), a.id);
+    expect((await mapOf(a.id)).attempts).toBe(1);
+    await t.app.db.run('UPDATE oauth_event_map SET next_attempt_at = ? WHERE appointment_id = ?', new Date(Date.now() - 1000).toISOString(), a.id);
     await t.app.tick();
-    expect(mapOf(a.id)).toMatchObject({ attempts: 0, last_error: null });
-    expect(mapOf(a.id).external_event_id).toMatch(/^pghl/);
+    expect((await mapOf(a.id))).toMatchObject({ attempts: 0, last_error: null });
+    expect((await mapOf(a.id)).external_event_id).toMatch(/^pghl/);
   });
 
   it('asks to reconnect when Google revoked the grant', async () => {
     fake.g.failRefresh = true;
-    t.app.db.run('UPDATE oauth_connections SET expires_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), c.id);
+    await t.app.db.run('UPDATE oauth_connections SET expires_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), c.id);
     await sync(c.id);
     const cur = await conn();
     expect(cur).toMatchObject({ status: 'error', needs_reconnect: true });
@@ -415,14 +415,14 @@ describe('two-way sync with Outlook (Microsoft Graph)', () => {
     expect(s).toContain(at('13:00'));
     const post = calls(/\/me\/calendars\/AQMkCAL1\/events$/, 'POST').pop()!;
     expect(post.body).toMatchObject({ subject: 'Beratung – Lea', start: { dateTime: at('15:00').slice(0, 19), timeZone: 'UTC' }, transactionId: graphTransactionId(`${c.id}:${a.id}`) });
-    const ext = mapOf(a.id).external_event_id;
+    const ext = (await mapOf(a.id)).external_event_id;
     expect(ext).toMatch(/^AAMkEV/);
     // Delta: the first round only stores the link, the next one brings the move.
     expect(calls(/calendarView\/delta/).length).toBeGreaterThan(0);
     fake.graphMove(ext, at('16:00'), at('16:30'));
     await sync(c.id);
     expect(calls(/calendarView\/delta/).pop()!.url).toContain('$deltatoken=');
-    expect(t.app.db.get('SELECT start_at FROM appointments WHERE id = ?', a.id)!.start_at).toBe(at('16:00'));
+    expect((await t.app.db.get('SELECT start_at FROM appointments WHERE id = ?', a.id))!.start_at).toBe(at('16:00'));
     // Moved here: PATCH with If-Match.
     await t.api.patch(`/api/appointments/${a.id}`, { start: at('09:00') });
     await sync(c.id);
@@ -432,16 +432,16 @@ describe('two-way sync with Outlook (Microsoft Graph)', () => {
     // Deleted in Outlook (@removed): cancelled here.
     fake.graphDelete(ext);
     await sync(c.id);
-    expect(t.app.db.get('SELECT status FROM appointments WHERE id = ?', a.id)!.status).toBe('cancelled');
+    expect((await t.app.db.get('SELECT status FROM appointments WHERE id = ?', a.id))!.status).toBe('cancelled');
   });
 
   it('stores the rotated refresh token', async () => {
-    const stored = () => openSecret(t.app, t.app.db.get('SELECT refresh_token FROM oauth_connections WHERE id = ?', c.id)!.refresh_token);
-    expect(stored()).toBe('ms-refresh-1');
+    const stored = async () => openSecret(t.app, (await t.app.db.get('SELECT refresh_token FROM oauth_connections WHERE id = ?', c.id))!.refresh_token);
+    expect((await stored())).toBe('ms-refresh-1');
     for (let i = 0; i < 2; i++) {
-      t.app.db.run('UPDATE oauth_connections SET expires_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), c.id);
+      await t.app.db.run('UPDATE oauth_connections SET expires_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), c.id);
       expect((await t.api.get(`/api/me/calendar-connections/${c.id}/calendars`)).status).toBe(200);
-      expect(stored()).toBe(fake.ms.refresh);
+      expect((await stored())).toBe(fake.ms.refresh);
     }
     expect(fake.ms.refresh).not.toBe('ms-refresh-1');
   });
@@ -451,9 +451,9 @@ describe('two-way sync with Outlook (Microsoft Graph)', () => {
     const r = await t.api.del(`/api/oauth/connections/${g.id}`);
     expect(r.data).toEqual({ ok: true, revoked: true });
     expect(fake.g.revoked).toContain('g-refresh-1');
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM oauth_event_map WHERE connection_id = ?', g.id)!.n).toBe(0);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM oauth_busy WHERE connection_id = ?', g.id)!.n).toBe(0);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM oauth_calendar_links WHERE connection_id = ?', g.id)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM oauth_event_map WHERE connection_id = ?', g.id))!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM oauth_busy WHERE connection_id = ?', g.id))!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM oauth_calendar_links WHERE connection_id = ?', g.id))!.n).toBe(0);
     expect(await slots()).toContain(at('10:30'));
     expect((await t.api.del(`/api/oauth/connections/${c.id}`)).data).toEqual({ ok: true, revoked: false });
     expect((await t.api.get('/api/me/calendar-connections')).data.connections).toEqual([]);

@@ -1,3 +1,4 @@
+import { asyncFilter } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { csvSafe } from '../core/csv.js';
 import { grants, hiddenUser } from '../core/permissions.js';
@@ -24,17 +25,16 @@ export const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T0
  * Users who may use `area` in this sub-account (for notifications): agency admins, and members of the sub-account whose
  * permissions include it (null = all areas, unless `explicit` – then the area has to be listed).
  */
-export function usersWithArea(app: App, locationId: string, area: string, opts: { explicit?: boolean } = {}): string[] {
-  return app.db
-    .all<{ id: string; role: string; locations: string; permissions: string | null }>('SELECT id, role, locations, permissions FROM users')
+export async function usersWithArea(app: App, locationId: string, area: string, opts: { explicit?: boolean } = {}): Promise<string[]> {
+  const rows = (await app.db
+    .all<{ id: string; role: string; locations: string; permissions: string | null }>('SELECT id, role, locations, permissions FROM users'))
     .filter((u) => u.role === 'admin' || (JSON.parse(u.locations || '[]') as string[]).includes(locationId))
-    .filter((u) => !hiddenUser(app, u, locationId))
     .filter((u) => {
       if (u.role === 'admin') return true;
       if (!u.permissions) return !opts.explicit;
       return grants(JSON.parse(u.permissions) as string[], area);
-    })
-    .map((u) => u.id);
+    });
+  return (await asyncFilter(rows, async (u) => !(await hiddenUser(app, u, locationId)))).map((u) => u.id);
 }
 
 /** Cents as German decimal text (1234,50). */

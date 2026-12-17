@@ -57,13 +57,13 @@ export interface PhoneCall {
   /** Text → µ-law 8 kHz chunks; aborting the signal cancels the provider request. */
   tts(text: string, signal: AbortSignal): AsyncGenerator<Buffer, void, void>;
   openStt(h: LiveSttHandlers): Promise<LiveStt>;
-  turn(speech: string): { reply?: PhoneReply; job?: Promise<PhoneReply> };
-  silence(): PhoneReply | null;
-  degrade(line: string, reason: string): PhoneReply | null;
-  note(type: string, ok: boolean, detail: string): void;
-  metrics(m: TurnMetrics): void;
+  turn(speech: string): Promise<{ reply?: PhoneReply; job?: Promise<PhoneReply> }> | { reply?: PhoneReply; job?: Promise<PhoneReply> };
+  silence(): Promise<PhoneReply | null> | PhoneReply | null;
+  degrade(line: string, reason: string): Promise<PhoneReply | null> | PhoneReply | null;
+  note(type: string, ok: boolean, detail: string): Promise<void> | void;
+  metrics(m: TurnMetrics): Promise<void> | void;
   /** The stream is over. `next` is the TwiML the call continues with (hang-up, transfer, Twilio voice, voicemail); null = the caller hung up. */
-  finish(next: string | null, why: string): void;
+  finish(next: string | null, why: string): Promise<void> | void;
 }
 
 export interface PhoneEnv {
@@ -220,7 +220,7 @@ export class PhoneSession {
     const retryable = (e as any).retryable === true;
     if (retryable && this.sttRetries < 2) {
       this.sttRetries++;
-      call.note('stt_retry', true, `Spracherkennung neu verbunden: ${e.message.slice(0, 160)}`);
+      await call.note('stt_retry', true, `Spracherkennung neu verbunden: ${e.message.slice(0, 160)}`);
       try {
         this.stt?.close();
         this.stt = await call.openStt(this.handlers());
@@ -291,7 +291,7 @@ export class PhoneSession {
     const m: TurnMetrics = { n, stt_ms: Math.max(0, tText - stoppedAt), at: new Date(tText).toISOString() };
     let reply: PhoneReply | null | undefined;
     try {
-      const r = call.turn(speech);
+      const r = await call.turn(speech);
       reply = r.reply;
       if (!reply && r.job) {
         if (call.settings.filler) {
@@ -301,7 +301,7 @@ export class PhoneSession {
         reply = await r.job;
       }
     } catch (e) {
-      call.note('turn_error', false, (e as Error).message.slice(0, 200));
+      await call.note('turn_error', false, (e as Error).message.slice(0, 200));
     } finally {
       clearTimeout(this.timers.filler);
     }
@@ -335,11 +335,11 @@ export class PhoneSession {
     }
     if (o.metrics) {
       if (outcome === 'interrupted') o.metrics.interrupted = true;
-      call.metrics(o.metrics);
+      await call.metrics(o.metrics);
     }
     if (this.phase !== 'live') return;
     if (outcome === 'error') {
-      call.note('tts_error', false, error.slice(0, 200));
+      await call.note('tts_error', false, error.slice(0, 200));
       // The line is spoken by Twilio's voice instead; the call goes on (or ends the way the agent wanted).
       if (reply.then === 'listen') return void this.degradeNow(reply.say, `Sprachausgabe: ${error}`);
       return void this.finish(reply.twiml || reply.next, `${reply.then}-fallback`);
@@ -350,9 +350,9 @@ export class PhoneSession {
 
   private armSilence() {
     clearTimeout(this.timers.silence);
-    this.timers.silence = setTimeout(() => {
+    this.timers.silence = setTimeout(async () => {
       if (this.phase !== 'live' || this.busy || this.speaking) return;
-      const r = this.call!.silence();
+      const r = await this.call!.silence();
       if (r) void this.deliver(r);
     }, phoneTiming.silenceMs);
     this.timers.silence.unref?.();
@@ -447,7 +447,7 @@ export class PhoneSession {
   private async degradeNow(line: string, reason: string) {
     const call = this.call;
     if (!call || this.phase === 'done') return;
-    const r = call.degrade(line, reason);
+    const r = await call.degrade(line, reason);
     await this.finish(r?.twiml ?? null, 'fallback');
   }
 
@@ -458,7 +458,7 @@ export class PhoneSession {
     this.cleanup();
     const call = this.call;
     try {
-      call?.finish(next, why);
+      await call?.finish(next, why);
     } catch (e) {
       console.error('[voice-phone] finish', (e as Error).message);
     }

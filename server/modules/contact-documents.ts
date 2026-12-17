@@ -95,38 +95,38 @@ export const contactDocumentsModule: Module = {
 
     const isAdmin = (ctx: Ctx) => ctx.user?.role === 'admin' || (!ctx.user && !!ctx.viaApiKey);
     /** The contact, if the person may see it (sub-account + record access). */
-    const contactOf = (ctx: Ctx, contactId: string) => {
-      const scope = scopeClause(resolve(app, ctx), 'contacts', 'c');
-      const c = db.get<{ id: string }>(`SELECT c.id FROM contacts c WHERE c.id = ? AND c.location_id = ?${scope ? ` AND ${scope.sql}` : ''}`, contactId, ctx.locationId, ...((scope?.params ?? []) as string[]));
+    const contactOf = async (ctx: Ctx, contactId: string) => {
+      const scope = scopeClause((await resolve(app, ctx)), 'contacts', 'c');
+      const c = (await db.get<{ id: string }>(`SELECT c.id FROM contacts c WHERE c.id = ? AND c.location_id = ?${scope ? ` AND ${scope.sql}` : ''}`, contactId, ctx.locationId, ...((scope?.params ?? []) as string[])));
       if (!c) throw notFound('Kontakt nicht gefunden');
       return c;
     };
     /** "Nur für mich" files are the uploader's and the admins'. */
     const visible = (ctx: Ctx) => (isAdmin(ctx) ? { sql: '', params: [] as string[] } : { sql: ' AND (d.private = 0 OR d.created_by = ?)', params: [ctx.user?.id ?? ''] });
-    const docOf = (ctx: Ctx, withData = false) => {
-      contactOf(ctx, ctx.params.id);
+    const docOf = async (ctx: Ctx, withData = false) => {
+      await contactOf(ctx, ctx.params.id);
       const v = visible(ctx);
-      const d = db.get<any>(`SELECT ${META}${withData ? ', (SELECT b.data FROM contact_document_blobs b WHERE b.doc_id = d.id) AS data' : ''} FROM contact_documents d WHERE d.id = ? AND d.contact_id = ? AND d.location_id = ?${v.sql}`, ctx.params.docId, ctx.params.id, ctx.locationId, ...v.params);
+      const d = (await db.get<any>(`SELECT ${META}${withData ? ', (SELECT b.data FROM contact_document_blobs b WHERE b.doc_id = d.id) AS data' : ''} FROM contact_documents d WHERE d.id = ? AND d.contact_id = ? AND d.location_id = ?${v.sql}`, ctx.params.docId, ctx.params.id, ctx.locationId, ...v.params));
       if (!d) throw notFound('Datei nicht gefunden');
       return d;
     };
     const out = (d: any) => ({ ...d, private: !!d.private, url: `/api/contacts/${encodeURIComponent(d.contact_id)}/documents/${d.id}` });
 
-    router.get('/api/contacts/:id/documents', 'location', (ctx) => {
-      contactOf(ctx, ctx.params.id);
+    router.get('/api/contacts/:id/documents', 'location', async (ctx) => {
+      await contactOf(ctx, ctx.params.id);
       const v = visible(ctx);
-      const rows = db.all<any>(
+      const rows = (await db.all<any>(
         `SELECT ${META}, n.title AS note_title, u.name AS user_name FROM contact_documents d LEFT JOIN notes n ON n.id = d.note_id LEFT JOIN users u ON u.id = d.created_by
          WHERE d.contact_id = ? AND d.location_id = ?${v.sql} ORDER BY d.created_at DESC`,
         ctx.params.id,
         ctx.locationId,
         ...v.params,
-      );
+      ));
       return rows.map(out);
     });
 
-    router.post('/api/contacts/:id/documents', 'location', (ctx) => {
-      const c = contactOf(ctx, ctx.params.id);
+    router.post('/api/contacts/:id/documents', 'location', async (ctx) => {
+      const c = (await contactOf(ctx, ctx.params.id));
       const name = cleanName(ctx.body?.name);
       const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
       const mime = String(ctx.body?.mime || BY_EXT[ext] || '').split(';')[0].trim().toLowerCase();
@@ -138,27 +138,27 @@ export const contactDocumentsModule: Module = {
       if (!contentMatches(mime, buf)) throw bad('Der Inhalt passt nicht zum Dateityp');
       let noteId: string | null = null;
       if (ctx.body?.note_id) {
-        const n = db.get<{ id: string }>('SELECT id FROM notes WHERE id = ? AND contact_id = ? AND location_id = ?', String(ctx.body.note_id), c.id, ctx.locationId);
+        const n = (await db.get<{ id: string }>('SELECT id FROM notes WHERE id = ? AND contact_id = ? AND location_id = ?', String(ctx.body.note_id), c.id, ctx.locationId));
         if (!n) throw bad('Die Notiz gehört nicht zu diesem Kontakt');
         noteId = n.id;
       }
-      if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM contact_documents WHERE contact_id = ?', c.id)!.n >= PER_CONTACT) throw bad(`Höchstens ${PER_CONTACT} Dateien je Kontakt`);
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM contact_documents WHERE contact_id = ?', c.id))!.n >= PER_CONTACT) throw bad(`Höchstens ${PER_CONTACT} Dateien je Kontakt`);
       const cap = docsCap();
       if (cap !== null) {
-        const used = db.get<{ s: number }>('SELECT COALESCE(SUM(size), 0) AS s FROM contact_documents WHERE location_id = ?', ctx.locationId)!.s;
+        const used = (await db.get<{ s: number }>('SELECT COALESCE(SUM(size), 0) AS s FROM contact_documents WHERE location_id = ?', ctx.locationId))!.s;
         if (used + buf.length > cap) throw bad('Der Speicher für Kontakt-Dokumente ist voll');
       }
       const row = { id: id(), location_id: ctx.locationId, contact_id: c.id, note_id: noteId, name, mime, size: buf.length, private: ctx.body?.private ? 1 : 0, created_by: ctx.user?.id ?? null, created_at: now() };
-      db.tx(() => {
-        db.insert('contact_documents', row);
-        db.insert('contact_document_blobs', { doc_id: row.id, data: buf });
+      await db.tx(async () => {
+        await db.insert('contact_documents', row);
+        await db.insert('contact_document_blobs', { doc_id: row.id, data: buf });
       });
       const { location_id: _loc, ...meta } = row;
       return out(meta);
     });
 
-    router.get('/api/contacts/:id/documents/:docId', 'location', (ctx) => {
-      const d = docOf(ctx, true);
+    router.get('/api/contacts/:id/documents/:docId', 'location', async (ctx) => {
+      const d = (await docOf(ctx, true));
       const inline = ctx.query.get('inline') === '1' && /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(d.mime);
       return {
         __raw: true,
@@ -174,20 +174,20 @@ export const contactDocumentsModule: Module = {
       } satisfies RawResult;
     });
 
-    router.patch('/api/contacts/:id/documents/:docId', 'location', (ctx) => {
-      const d = docOf(ctx);
+    router.patch('/api/contacts/:id/documents/:docId', 'location', async (ctx) => {
+      const d = (await docOf(ctx));
       if (!isAdmin(ctx) && d.created_by !== ctx.user?.id) throw bad('Nur wer die Datei hochgeladen hat, kann sie ändern');
       const patch: Record<string, unknown> = {};
       if (ctx.body?.name !== undefined) patch.name = cleanName(ctx.body.name);
       if (ctx.body?.private !== undefined) patch.private = ctx.body.private ? 1 : 0;
-      if (Object.keys(patch).length) db.update('contact_documents', d.id, patch, ctx.locationId);
-      return out(docOf(ctx));
+      if (Object.keys(patch).length) await db.update('contact_documents', d.id, patch, ctx.locationId);
+      return out((await docOf(ctx)));
     });
 
-    router.delete('/api/contacts/:id/documents/:docId', 'location', (ctx) => {
-      const d = docOf(ctx);
+    router.delete('/api/contacts/:id/documents/:docId', 'location', async (ctx) => {
+      const d = (await docOf(ctx));
       if (d.private && !isAdmin(ctx) && d.created_by !== ctx.user?.id) throw bad('Nur wer die Datei hochgeladen hat, kann sie löschen');
-      db.run('DELETE FROM contact_documents WHERE id = ?', d.id);
+      await db.run('DELETE FROM contact_documents WHERE id = ?', d.id);
       return { ok: true };
     });
   },

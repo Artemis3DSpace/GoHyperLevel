@@ -185,7 +185,7 @@ describe('block catalog', () => {
     t = await startTestApp();
     await t.setup();
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
 
   it('has a renderer on the server for every block the editor offers', () => {
     const registry = siteBlocks(t.app);
@@ -200,8 +200,8 @@ describe('block catalog', () => {
     expect(saved.status).toBe(200);
     expect(countNodes(saved.data.blocks)).toBe(3 + blocks.length);
     const html = await (await t.api.raw(`/p/${f.slug}`, { headers: FF })).text();
-    expect(html).toContain('Große Überschrift');
-    expect(html).toContain('Deine Vorteile');
+    expect(html).toContain('Big headline');
+    expect(html).toContain('Your benefits');
     const prev = await t.api.post(`/api/funnel-pages/${f.pages[0].id}/preview`, { blocks: saved.data.blocks });
     expect(prev.status).toBe(200);
   });

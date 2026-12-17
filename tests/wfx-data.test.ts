@@ -7,7 +7,7 @@ let t: T;
 beforeAll(async () => {
   t = await newApp();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('variables and formatters', () => {
   it('sets variables with types and uses them in later steps', async () => {
@@ -19,7 +19,7 @@ describe('variables and formatters', () => {
       ],
     );
     expect(vars).toMatchObject({ budget: 1234.5, who: 'Erika Muster', flag: true, list: ['a', 'b'] });
-    expect(contactOf(t, contact.id).custom.note).toBe('Erika Muster / 1234.5');
+    expect((await contactOf(t, contact.id)).custom.note).toBe('Erika Muster / 1234.5');
     expect(log[0].result).toContain('Variables set');
     expect(log[0].input).toBeTruthy();
     expect(log[0].set.vars.budget).toBe(1234.5);
@@ -63,7 +63,7 @@ describe('variables and formatters', () => {
 
   it('writes a formatted value into a contact field and announces the change', async () => {
     const { contact } = await runWorkflow(t, [{ type: 'format_text', op: 'phone', input: '{{contact.phone}}', save_to: 'phone' }], { contact: { phone: '0171 7654321' } });
-    expect(contactOf(t, contact.id).phone).toBe('+491717654321');
+    expect((await contactOf(t, contact.id)).phone).toBe('+491717654321');
   });
 });
 
@@ -97,7 +97,7 @@ describe('fields in bulk', () => {
       ],
       { contact: { custom: { alt: '1' } } },
     );
-    const c = contactOf(t, contact.id);
+    const c = (await contactOf(t, contact.id));
     expect(c.city).toBe('Köln');
     expect(c.custom).toEqual({ alt: '1', quelle_kopie: 'MESSE' });
     expect(log.some((l) => l.error), JSON.stringify(log)).toBe(false);
@@ -149,7 +149,7 @@ describe('lists, JSON, maps, random, code', () => {
     );
     delete t.app.services.wfxRandom;
     expect(log.some((l) => l.error), JSON.stringify(log)).toBe(false);
-    expect(contactOf(t, contact.id).custom.crm_id).toBe('77');
+    expect((await contactOf(t, contact.id)).custom.crm_id).toBe('77');
     expect(vars).toMatchObject({ sku: 'A1', region: 'West', farbe: 'blau', wuerfel: 6 });
     expect(vars.code).toMatch(/^GH-[A-Z2-9]{6}$/);
     expect(vars.nope).toBeUndefined();
@@ -204,8 +204,8 @@ describe('find', () => {
       { type: 'update_field', field: 'custom.nie', value: 'x' },
     ]);
     expect(run.contact_id).toBe(other.id);
-    expect(contactOf(t, other.id).custom.gefunden).toBe('ja');
-    expect(contactOf(t, other.id).custom.nie).toBeUndefined();
+    expect((await contactOf(t, other.id)).custom.gefunden).toBe('ja');
+    expect((await contactOf(t, other.id)).custom.nie).toBeUndefined();
     expect(vars.contact_found).toBe(false);
     expect(results(log)[3]).toContain('process terminated');
     expect(run.status).toBe('completed');
@@ -214,12 +214,12 @@ describe('find', () => {
   it('finds or creates a contact', async () => {
     const first = await runWorkflow(t, [{ type: 'find_or_create_contact', by: 'email', value: 'neu-fc@example.com', rows: [{ field: 'first_name', value: 'Nele' }, { field: 'custom.quelle', value: 'webhook' }], tags: ['webhook'], switch_contact: true }]);
     expect(first.vars).toMatchObject({ contact_found: false, contact_created: true });
-    const created = t.app.db.get(`SELECT * FROM contacts WHERE email = 'neu-fc@example.com'`)!;
+    const created = (await t.app.db.get(`SELECT * FROM contacts WHERE email = 'neu-fc@example.com'`))!;
     expect(created.first_name).toBe('Nele');
     expect(JSON.parse(created.tags)).toContain('webhook');
     const second = await runWorkflow(t, [{ type: 'find_or_create_contact', by: 'email', value: 'neu-fc@example.com', rows: [{ field: 'first_name', value: 'Anders' }], update_existing: false }]);
     expect(second.vars).toMatchObject({ contact_found: true, contact_created: false });
-    expect(t.app.db.get(`SELECT first_name FROM contacts WHERE email = 'neu-fc@example.com'`)!.first_name).toBe('Nele');
+    expect((await t.app.db.get(`SELECT first_name FROM contacts WHERE email = 'neu-fc@example.com'`))!.first_name).toBe('Nele');
   });
 
   it('finds a deal of the contact', async () => {
@@ -230,7 +230,7 @@ describe('find', () => {
     const wf = (await t.api.post('/api/workflows', { name: 'deal', trigger: { type: 'manual', config: {} }, steps: [{ type: 'find_opportunity', which: 'highest' }, { type: 'find_opportunity', status: 'won' }] })).data;
     await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' });
     await t.api.post(`/api/workflows/${wf.id}/enroll`, { contact_ids: [c.id] });
-    const run = t.app.db.get('SELECT * FROM workflow_runs WHERE workflow_id = ?', wf.id)!;
+    const run = (await t.app.db.get('SELECT * FROM workflow_runs WHERE workflow_id = ?', wf.id))!;
     expect(JSON.parse(run.vars)).toMatchObject({ deal_found: false });
     const log = JSON.parse(run.log);
     expect(log[0].output).toMatchObject({ name: 'Groß', value: 900, stage_name: 'Neu' });

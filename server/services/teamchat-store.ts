@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { App } from '../core/app.js';
@@ -74,18 +75,18 @@ export const filesDir = (app: App) => join(app.config.dataDir, 'teamchat-files')
 export const mayChat = (u: TeamUser, locationId: string | null) =>
   u.role === 'admin' || (locationId === null ? u.locations.length > 0 : u.locations.includes(locationId)) ? u.role === 'admin' || !u.permissions || u.permissions.includes('teamchat') : false;
 
-export const memberOf = (app: App, channelId: string, userId: string) => app.db.get<MemberRow>('SELECT * FROM teamchat_members WHERE channel_id = ? AND user_id = ?', channelId, userId);
-export const memberIds = (app: App, channelId: string): string[] => app.db.all<{ user_id: string }>('SELECT user_id FROM teamchat_members WHERE channel_id = ?', channelId).map((r) => r.user_id);
+export const memberOf = async (app: App, channelId: string, userId: string) => (await app.db.get<MemberRow>('SELECT * FROM teamchat_members WHERE channel_id = ? AND user_id = ?', channelId, userId));
+export const memberIds = async (app: App, channelId: string): Promise<string[]> => (await app.db.all<{ user_id: string }>('SELECT user_id FROM teamchat_members WHERE channel_id = ?', channelId)).map((r) => r.user_id);
 
 /** Who can be addressed in a channel: its members, or – public – everybody with the chat in that sub-account. */
-export function mentionable(app: App, ch: ChannelRow): { id: string; name: string }[] {
+export async function mentionable(app: App, ch: ChannelRow): Promise<{ id: string; name: string }[]> {
   if (ch.kind === 'public') {
-    if (ch.location_id) return teamUsers(app, ch.location_id, 'teamchat').map((u) => ({ id: u.id, name: u.name }));
-    return app.db
-      .all<any>(`SELECT id, name FROM users WHERE role = 'admin' OR id IN (SELECT user_id FROM teamchat_members WHERE channel_id = ?)`, ch.id)
+    if (ch.location_id) return (await teamUsers(app, ch.location_id, 'teamchat')).map((u) => ({ id: u.id, name: u.name }));
+    return (await app.db
+      .all<any>(`SELECT id, name FROM users WHERE role = 'admin' OR id IN (SELECT user_id FROM teamchat_members WHERE channel_id = ?)`, ch.id))
       .map((u) => ({ id: u.id, name: u.name }));
   }
-  return app.db.all<any>('SELECT u.id, u.name FROM teamchat_members m JOIN users u ON u.id = m.user_id WHERE m.channel_id = ?', ch.id).map((u) => ({ id: u.id, name: u.name }));
+  return (await app.db.all<any>('SELECT u.id, u.name FROM teamchat_members m JOIN users u ON u.id = m.user_id WHERE m.channel_id = ?', ch.id)).map((u) => ({ id: u.id, name: u.name }));
 }
 
 // --- access --------------------------------------------------------------------------------------------
@@ -95,10 +96,10 @@ export function mentionable(app: App, ch: ChannelRow): { id: string; name: strin
  * posting) or nothing (404 – never a hint that it exists). Private channels and direct messages are for their
  * members only, agency admins included; keys and MCP connections of a sub-account reach its public channels.
  */
-export function channelAccess(app: App, ctx: Ctx, ch: ChannelRow): Role | null {
+export async function channelAccess(app: App, ctx: Ctx, ch: ChannelRow): Promise<Role | null> {
   if (isBot(ctx)) return ch.kind === 'public' && ch.location_id !== null && ch.location_id === ctx.locationId ? 'reader' : null;
   const u = ctx.user!;
-  const m = memberOf(app, ch.id, u.id);
+  const m = (await memberOf(app, ch.id, u.id));
   const own: Role | null = m ? (m.role === 'owner' ? 'owner' : 'member') : null;
   if (ch.kind === 'dm' || ch.kind === 'group') return own;
   // channels of a sub-account are only reachable from that sub-account (agency-wide ones from anywhere)
@@ -108,9 +109,9 @@ export function channelAccess(app: App, ctx: Ctx, ch: ChannelRow): Role | null {
   return own ?? (u.role === 'admin' ? 'reader' : null);
 }
 
-export function loadChannel(app: App, ctx: Ctx, channelId: string, need: 'read' | 'member' | 'owner' = 'read'): { ch: ChannelRow; role: Role } {
-  const ch = app.db.get<ChannelRow>('SELECT * FROM teamchat_channels WHERE id = ?', String(channelId));
-  const role = ch ? channelAccess(app, ctx, ch) : null;
+export async function loadChannel(app: App, ctx: Ctx, channelId: string, need: 'read' | 'member' | 'owner' = 'read'): Promise<{ ch: ChannelRow; role: Role }> {
+  const ch = (await app.db.get<ChannelRow>('SELECT * FROM teamchat_channels WHERE id = ?', String(channelId)));
+  const role = ch ? (await channelAccess(app, ctx, ch)) : null;
   if (!ch || !role) throw notFound('Channel not found');
   if (need === 'owner' && role !== 'owner' && !canModerate(ctx, ch, role)) throw new HttpError(403, 'Only the channel creator (or the agency) can do that');
   if (need === 'member' && role === 'reader' && ch.kind !== 'public') throw new HttpError(403, 'You are not a member of this channel');
@@ -121,24 +122,24 @@ export function loadChannel(app: App, ctx: Ctx, channelId: string, need: 'read' 
 /** Owners of a channel, and agency admins in public channels (never in private ones or direct messages). */
 export const canModerate = (ctx: Ctx, ch: ChannelRow, role: Role) => role === 'owner' || (ch.kind === 'public' && !isBot(ctx) && ctx.user?.role === 'admin');
 
-export const getMessage = (app: App, ch: ChannelRow, messageId: string) => {
-  const m = app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ? AND channel_id = ?', String(messageId), ch.id);
+export const getMessage = async (app: App, ch: ChannelRow, messageId: string) => {
+  const m = (await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ? AND channel_id = ?', String(messageId), ch.id));
   if (!m) throw notFound('Message not found');
   return m;
 };
 
 /** The channel a message lives in, if the caller may reach it. */
-export function loadMessage(app: App, ctx: Ctx, messageId: string, need: 'read' | 'member' | 'owner' = 'read'): { msg: MessageRow; ch: ChannelRow; role: Role } {
-  const msg = app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', String(messageId));
+export async function loadMessage(app: App, ctx: Ctx, messageId: string, need: 'read' | 'member' | 'owner' = 'read'): Promise<{ msg: MessageRow; ch: ChannelRow; role: Role }> {
+  const msg = (await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', String(messageId)));
   if (!msg) throw notFound('Message not found');
-  const { ch, role } = loadChannel(app, ctx, msg.channel_id, need);
+  const { ch, role } = (await loadChannel(app, ctx, msg.channel_id, need));
   return { msg, ch, role };
 }
 
 /** Channels the caller sees in a sub-account: its public/private ones, agency-wide ones and their direct messages. */
-export function visibleChannels(app: App, ctx: Ctx, opts: { archived?: boolean } = {}): { ch: ChannelRow; role: Role }[] {
+export async function visibleChannels(app: App, ctx: Ctx, opts: { archived?: boolean } = {}): Promise<{ ch: ChannelRow; role: Role }[]> {
   const arch = opts.archived ? 'archived_at IS NOT NULL' : 'archived_at IS NULL';
-  const rows = app.db.all<ChannelRow>(
+  const rows = (await app.db.all<ChannelRow>(
     isBot(ctx)
       ? `SELECT * FROM teamchat_channels WHERE location_id = ? AND kind = 'public' AND ${arch} ORDER BY name`
       : `SELECT * FROM teamchat_channels WHERE ${arch} AND (
@@ -147,8 +148,8 @@ export function visibleChannels(app: App, ctx: Ctx, opts: { archived?: boolean }
            OR (kind IN ('dm', 'group') AND id IN (SELECT channel_id FROM teamchat_members WHERE user_id = ?))
          ) ORDER BY name`,
     ...(isBot(ctx) ? [ctx.locationId] : [ctx.locationId, ctx.user!.id]),
-  );
-  return rows.map((ch) => ({ ch, role: channelAccess(app, ctx, ch) as Role })).filter((x) => x.role);
+  ));
+  return (await asyncMap(rows, async (ch) => ({ ch, role: (await channelAccess(app, ctx, ch)) as Role }))).filter((x) => x.role);
 }
 
 // --- channels ----------------------------------------------------------------------------------------------
@@ -167,88 +168,88 @@ export const cleanChannelName = (v: unknown): string => {
   return n;
 };
 
-const nameTaken = (app: App, location: string | null, name: string, except = '') =>
-  !!app.db.get(`SELECT 1 AS x FROM teamchat_channels WHERE location_id IS ? AND kind IN ('public', 'private') AND LOWER(name) = ? AND id != ?`, location, name, except);
+const nameTaken = async (app: App, location: string | null, name: string, except = '') =>
+  !!(await app.db.get(`SELECT 1 AS x FROM teamchat_channels WHERE location_id IS ? AND kind IN ('public', 'private') AND LOWER(name) = ? AND id != ?`, location, name, except));
 
-export function addMember(app: App, channelId: string, userId: string, role: 'owner' | 'member' = 'member') {
-  app.db.run('INSERT OR IGNORE INTO teamchat_members (channel_id, user_id, role, notify, last_read_at, joined_at) VALUES (?, ?, ?, ?, ?, ?)', channelId, userId, role, '', now(), now());
+export async function addMember(app: App, channelId: string, userId: string, role: 'owner' | 'member' = 'member') {
+  await app.db.run('INSERT OR IGNORE INTO teamchat_members (channel_id, user_id, role, notify, last_read_at, joined_at) VALUES (?, ?, ?, ?, ?, ?)', channelId, userId, role, '', now(), now());
 }
 
-export function createChannel(app: App, ctx: Ctx, o: { name: string; kind: 'public' | 'private'; topic?: string; agency?: boolean; members?: string[] }): ChannelRow {
+export async function createChannel(app: App, ctx: Ctx, o: { name: string; kind: 'public' | 'private'; topic?: string; agency?: boolean; members?: string[] }): Promise<ChannelRow> {
   if (isBot(ctx) || !ctx.user) throw new HttpError(403, 'Only signed-in users can create channels');
   const location = o.agency ? null : ctx.locationId;
   if (o.agency && ctx.user.role !== 'admin') throw new HttpError(403, 'Agency-wide channels can only be created by the agency');
   const name = cleanChannelName(o.name);
-  if (nameTaken(app, location, name)) throw bad(`A channel named "${name}" already exists`);
-  if ((app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM teamchat_channels WHERE location_id IS ?', location)?.n ?? 0) >= LIMITS.channels) throw bad(`Maximum of ${LIMITS.channels} channels`);
+  if ((await nameTaken(app, location, name))) throw bad(`A channel named "${name}" already exists`);
+  if (((await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM teamchat_channels WHERE location_id IS ?', location))?.n ?? 0) >= LIMITS.channels) throw bad(`Maximum of ${LIMITS.channels} channels`);
   const ch: ChannelRow = { id: id(), location_id: location, kind: o.kind, name, topic: String(o.topic ?? '').slice(0, 250), dm_key: null, created_by: ctx.user.id, created_by_name: ctx.user.name, slack_mirror: 0, archived_at: null, last_message_at: null, created_at: now(), updated_at: now() };
-  app.db.tx(() => {
-    app.db.insert('teamchat_channels', ch);
-    addMember(app, ch.id, ctx.user!.id, 'owner');
-    for (const uid of new Set(o.members ?? [])) if (uid !== ctx.user!.id) addInvited(app, ctx, ch, uid);
+  await app.db.tx(async () => {
+    await app.db.insert('teamchat_channels', ch);
+    await addMember(app, ch.id, ctx.user!.id, 'owner');
+    for (const uid of new Set(o.members ?? [])) if (uid !== ctx.user!.id) await addInvited(app, ctx, ch, uid);
   });
   return ch;
 }
 
 /** Adds a person to a channel if they may be there (access to that sub-account and the chat). */
-export function addInvited(app: App, ctx: Ctx, ch: ChannelRow, userId: string): boolean {
-  const u = userById(app, userId);
+export async function addInvited(app: App, ctx: Ctx, ch: ChannelRow, userId: string): Promise<boolean> {
+  const u = (await userById(app, userId));
   if (!u || !mayChat(u, ch.location_id ?? ctx.locationId)) return false;
-  addMember(app, ch.id, u.id);
+  await addMember(app, ch.id, u.id);
   return true;
 }
 
 /** The direct message (2 people) or group (3–8) with exactly these people – created when it does not exist yet. */
-export function directChannel(app: App, ctx: Ctx, userIds: string[]): ChannelRow {
+export async function directChannel(app: App, ctx: Ctx, userIds: string[]): Promise<ChannelRow> {
   if (isBot(ctx) || !ctx.user) throw new HttpError(403, 'Direct messages are only available when signed in');
   const ids = [...new Set([ctx.user.id, ...userIds.map(String)])].sort();
   if (ids.length < 2) throw bad('Please select at least one other person');
   if (ids.length > LIMITS.groupMax) throw bad(`Maximum of ${LIMITS.groupMax} people in a group`);
-  const people = ids.map((i) => userById(app, i));
+  const people = (await asyncMap(ids, (i) => userById(app, i)));
   // everybody must be somebody this person can chat with here: the same sub-account (or the agency)
   for (const p of people) if (!p || !mayChat(p, ctx.locationId)) throw bad('You cannot message this person here');
   const key = sha256(ids.join(',')).slice(0, 40);
-  const have = app.db.get<ChannelRow>('SELECT * FROM teamchat_channels WHERE dm_key = ?', key);
+  const have = (await app.db.get<ChannelRow>('SELECT * FROM teamchat_channels WHERE dm_key = ?', key));
   if (have) return have;
   const ch: ChannelRow = { id: id(), location_id: null, kind: ids.length === 2 ? 'dm' : 'group', name: '', topic: '', dm_key: key, created_by: ctx.user.id, created_by_name: ctx.user.name, slack_mirror: 0, archived_at: null, last_message_at: null, created_at: now(), updated_at: now() };
-  app.db.tx(() => {
-    app.db.insert('teamchat_channels', ch);
-    for (const i of ids) addMember(app, ch.id, i, i === ctx.user!.id ? 'owner' : 'member');
+  await app.db.tx(async () => {
+    await app.db.insert('teamchat_channels', ch);
+    for (const i of ids) await addMember(app, ch.id, i, i === ctx.user!.id ? 'owner' : 'member');
   });
   return ch;
 }
 
 /** "#allgemein" for a sub-account that has no channel yet. */
-export function ensureDefaultChannel(app: App, ctx: Ctx) {
+export async function ensureDefaultChannel(app: App, ctx: Ctx) {
   if (isBot(ctx) || !ctx.user || ctx.scope === 'read') return;
-  if (app.db.get(`SELECT 1 AS x FROM teamchat_channels WHERE location_id = ? AND kind IN ('public', 'private')`, ctx.locationId)) return;
+  if ((await app.db.get(`SELECT 1 AS x FROM teamchat_channels WHERE location_id = ? AND kind IN ('public', 'private')`, ctx.locationId))) return;
   const ch: ChannelRow = { id: id(), location_id: ctx.locationId, kind: 'public', name: 'general', topic: 'Everything for the team', dm_key: null, created_by: null, created_by_name: 'HyperLevel', slack_mirror: 0, archived_at: null, last_message_at: null, created_at: now(), updated_at: now() };
-  app.db.insert('teamchat_channels', ch);
-  addMember(app, ch.id, ctx.user.id);
+  await app.db.insert('teamchat_channels', ch);
+  await addMember(app, ch.id, ctx.user.id);
 }
 
 /** What a channel is called to a person: its name, or the other people of a direct message. */
-export function channelLabel(app: App, ch: ChannelRow, viewerId: string | null): string {
+export async function channelLabel(app: App, ch: ChannelRow, viewerId: string | null): Promise<string> {
   if (ch.kind === 'public' || ch.kind === 'private') return `#${ch.name}`;
-  return app.db.all<{ name: string }>('SELECT u.name FROM teamchat_members m JOIN users u ON u.id = m.user_id WHERE m.channel_id = ? AND m.user_id != ? ORDER BY u.name', ch.id, viewerId ?? '').map((u) => u.name).join(', ') || 'Direct message';
+  return (await app.db.all<{ name: string }>('SELECT u.name FROM teamchat_members m JOIN users u ON u.id = m.user_id WHERE m.channel_id = ? AND m.user_id != ? ORDER BY u.name', ch.id, viewerId ?? '')).map((u) => u.name).join(', ') || 'Direct message';
 }
 
 // --- counters --------------------------------------------------------------------------------------------------
 
 /** Unread messages (top level, from others) and unread mentions per channel for one person. */
-export function unreadCounts(app: App, userId: string, channelIds: string[]): Map<string, { unread: number; mentions: number }> {
+export async function unreadCounts(app: App, userId: string, channelIds: string[]): Promise<Map<string, { unread: number; mentions: number }>> {
   const out = new Map<string, { unread: number; mentions: number }>();
   if (!channelIds.length) return out;
   const marks = channelIds.map(() => '?').join(',');
-  for (const r of app.db.all<{ channel_id: string; n: number }>(
+  for (const r of (await app.db.all<{ channel_id: string; n: number }>(
     `SELECT m.channel_id, COUNT(*) AS n FROM teamchat_messages m JOIN teamchat_members tm ON tm.channel_id = m.channel_id AND tm.user_id = ?
      WHERE m.channel_id IN (${marks}) AND m.thread_id IS NULL AND m.deleted_at IS NULL AND m.kind != 'system' AND m.created_at > COALESCE(tm.last_read_at, tm.joined_at) AND (m.author_id IS NULL OR m.author_id != ?) GROUP BY m.channel_id`,
     userId,
     ...channelIds,
     userId,
-  ))
+  )))
     out.set(r.channel_id, { unread: r.n, mentions: 0 });
-  for (const r of app.db.all<{ channel_id: string; n: number }>(
+  for (const r of (await app.db.all<{ channel_id: string; n: number }>(
     `SELECT m.channel_id, COUNT(*) AS n FROM teamchat_messages m JOIN teamchat_members tm ON tm.channel_id = m.channel_id AND tm.user_id = ?
      WHERE m.channel_id IN (${marks}) AND m.deleted_at IS NULL AND m.created_at > COALESCE(tm.last_read_at, tm.joined_at) AND (m.author_id IS NULL OR m.author_id != ?)
        AND EXISTS (SELECT 1 FROM json_each(m.mentions) WHERE value = ?) GROUP BY m.channel_id`,
@@ -256,7 +257,7 @@ export function unreadCounts(app: App, userId: string, channelIds: string[]): Ma
     ...channelIds,
     userId,
     userId,
-  )) {
+  ))) {
     const cur = out.get(r.channel_id) ?? { unread: 0, mentions: 0 };
     cur.mentions = r.n;
     out.set(r.channel_id, cur);
@@ -264,8 +265,8 @@ export function unreadCounts(app: App, userId: string, channelIds: string[]): Ma
   return out;
 }
 
-export function markRead(app: App, channelId: string, userId: string) {
-  const r = app.db.run('UPDATE teamchat_members SET last_read_at = ? WHERE channel_id = ? AND user_id = ?', now(), channelId, userId);
+export async function markRead(app: App, channelId: string, userId: string) {
+  const r = (await app.db.run('UPDATE teamchat_members SET last_read_at = ? WHERE channel_id = ? AND user_id = ?', now(), channelId, userId));
   return r.changes > 0;
 }
 
@@ -286,8 +287,8 @@ export function outsideCode(text: string, fn: (s: string) => string): string {
  * unique in the channel) turned into that form, and @alle / @channel / @here for everybody. Only people who
  * can be addressed in this channel count – a private channel never reveals who is outside.
  */
-export function resolveMentions(app: App, ch: ChannelRow, body: string, authorId: string | null): { body: string; ids: string[]; all: boolean } {
-  const cands = mentionable(app, ch);
+export async function resolveMentions(app: App, ch: ChannelRow, body: string, authorId: string | null): Promise<{ body: string; ids: string[]; all: boolean }> {
+  const cands = (await mentionable(app, ch));
   const byId = new Map(cands.map((c) => [c.id, c.name]));
   const ids = new Set<string>();
   let all = false;
@@ -319,16 +320,16 @@ export function resolveMentions(app: App, ch: ChannelRow, body: string, authorId
   // the linked form is only valid for people of this channel
   const clean = outsideCode(text, (part) => part.replace(/\[([^\]\n]{0,200})\]\(user:([A-Za-z0-9_-]{1,64})\)/g, (m, label: string, uid: string) => (byId.has(uid) ? m : label)));
   let list = [...ids];
-  if (all) list = [...new Set([...list, ...(ch.kind === 'public' ? cands.map((c) => c.id) : memberIds(app, ch.id))])];
+  if (all) list = [...new Set([...list, ...(ch.kind === 'public' ? cands.map((c) => c.id) : (await memberIds(app, ch.id)))])];
   return { body: clean, ids: list.filter((u) => u !== authorId), all };
 }
 
 // --- records / cards in a message ------------------------------------------------------------------------------------------
 
 /** Records a message refers to: "card:" references and links to this app's record pages (max 4). */
-export function cardsOf(app: App, body: string): { kind: CardKind; id: string; label: string }[] {
+export async function cardsOf(app: App, body: string): Promise<{ kind: CardKind; id: string; label: string }[]> {
   const out = extractRefs(body).cards.slice(0, 4);
-  const base = app.baseUrl().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const base = (await app.baseUrl()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // this app's own address, or a bare "/app/…" path – a link to somebody else's site that happens to contain one is no record
   const re = new RegExp(`(?:${base}|(?<![\\w:/.@-]))/app/(contacts|companies|tickets|canvas|wiki)/([A-Za-z0-9_-]{1,64})(?![\\w-])`, 'g');
   const map: Record<string, CardKind> = { contacts: 'contact', companies: 'company', tickets: 'ticket', canvas: 'canvas', wiki: 'wiki' };
@@ -349,18 +350,20 @@ const parse = <T>(s: string | null | undefined, fallback: T): T => {
   }
 };
 
-export function messageOut(app: App, rows: MessageRow[]) {
+export async function messageOut(app: App, rows: MessageRow[]) {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const marks = ids.map(() => '?').join(',');
   const reacts = new Map<string, Map<string, string[]>>();
-  for (const r of app.db.all<{ message_id: string; user_id: string; emoji: string }>(`SELECT message_id, user_id, emoji FROM teamchat_reactions WHERE message_id IN (${marks}) ORDER BY created_at`, ...ids)) {
+  for (const r of (await app.db.all<{ message_id: string; user_id: string; emoji: string }>(`SELECT message_id, user_id, emoji FROM teamchat_reactions WHERE message_id IN (${marks}) ORDER BY created_at`, ...ids))) {
     const m = reacts.get(r.message_id) ?? new Map<string, string[]>();
     m.set(r.emoji, [...(m.get(r.emoji) ?? []), r.user_id]);
     reacts.set(r.message_id, m);
   }
   const files = new Map<string, any[]>();
-  for (const f of app.db.all<any>(`SELECT id, message_id, name, mime, size FROM teamchat_files WHERE message_id IN (${marks}) ORDER BY created_at`, ...ids)) files.set(f.message_id, [...(files.get(f.message_id) ?? []), { id: f.id, name: f.name, mime: f.mime, size: f.size, image: String(f.mime).startsWith('image/'), url: `/api/team-chat/files/${f.id}` }]);
+  for (const f of (await app.db.all<any>(`SELECT id, message_id, name, mime, size FROM teamchat_files WHERE message_id IN (${marks}) ORDER BY created_at`, ...ids))) files.set(f.message_id, [...(files.get(f.message_id) ?? []), { id: f.id, name: f.name, mime: f.mime, size: f.size, image: String(f.mime).startsWith('image/'), url: `/api/team-chat/files/${f.id}` }]);
+  const cards = new Map<string, Awaited<ReturnType<typeof cardsOf>>>();
+  for (const m of rows) cards.set(m.id, m.deleted_at ? [] : await cardsOf(app, m.body));
   return rows.map((m) => {
     const deleted = !!m.deleted_at;
     return {
@@ -373,7 +376,7 @@ export function messageOut(app: App, rows: MessageRow[]) {
       html: deleted ? '' : renderChat(m.body),
       text: deleted ? '' : markdownToText(m.body),
       mentions: deleted ? [] : parse<string[]>(m.mentions, []),
-      cards: deleted ? [] : cardsOf(app, m.body),
+      cards: deleted ? [] : (cards.get(m.id) ?? []),
       files: deleted ? [] : (files.get(m.id) ?? []),
       reactions: deleted ? [] : [...(reacts.get(m.id) ?? [])].map(([emoji, users]) => ({ emoji, count: users.length, users })),
       reply_count: m.reply_count,
@@ -388,21 +391,21 @@ export function messageOut(app: App, rows: MessageRow[]) {
     };
   });
 }
-export type MessageOut = ReturnType<typeof messageOut>[number];
+export type MessageOut = Awaited<ReturnType<typeof messageOut>>[number];
 
 // --- realtime ---------------------------------------------------------------------------------------------------------------------
 
 /** Who gets a channel's events: its members – and everybody in the sub-account for a public channel. */
-export function audienceOf(app: App, ch: ChannelRow): (s: ChatSub) => boolean {
+export async function audienceOf(app: App, ch: ChannelRow): Promise<(s: ChatSub) => boolean> {
   if (ch.kind === 'public') {
     if (ch.location_id) return (s) => s.locationId === ch.location_id;
-    const members = new Set(memberIds(app, ch.id));
+    const members = new Set((await memberIds(app, ch.id)));
     return (s) => s.admin || members.has(s.userId);
   }
-  const members = new Set(memberIds(app, ch.id));
+  const members = new Set((await memberIds(app, ch.id)));
   return (s) => members.has(s.userId) && (ch.location_id === null || s.locationId === ch.location_id);
 }
-export const publish = (app: App, ch: ChannelRow, event: string, data: unknown) => hubOf(app).publish(event, data, audienceOf(app, ch));
+export const publish = async (app: App, ch: ChannelRow, event: string, data: unknown) => hubOf(app).publish(event, data, (await audienceOf(app, ch)));
 
 // --- posting -------------------------------------------------------------------------------------------------------------------------
 
@@ -433,15 +436,15 @@ export interface PostInput {
 }
 
 /** A timestamp later than every message of the channel – messages sent within one millisecond keep their order. */
-function stampFor(app: App, channelId: string): string {
+async function stampFor(app: App, channelId: string): Promise<string> {
   const t = now();
-  const last = app.db.get<{ t: string | null }>('SELECT MAX(created_at) AS t FROM teamchat_messages WHERE channel_id = ?', channelId)?.t;
+  const last = (await app.db.get<{ t: string | null }>('SELECT MAX(created_at) AS t FROM teamchat_messages WHERE channel_id = ?', channelId))?.t;
   return last && t <= last ? new Date(Date.parse(last) + 1).toISOString() : t;
 }
 
-export function postMessage(app: App, ctx: Ctx, ch: ChannelRow, input: PostInput): { row: MessageRow; out: MessageOut; mentioned: string[] } {
+export async function postMessage(app: App, ctx: Ctx, ch: ChannelRow, input: PostInput): Promise<{ row: MessageRow; out: MessageOut; mentioned: string[] }> {
   if (ch.archived_at) throw new HttpError(409, 'This channel is archived');
-  const actor: Actor = actorOf(app, ctx);
+  const actor: Actor = (await actorOf(app, ctx));
   const files = [...new Set(input.fileIds ?? [])].slice(0, LIMITS.files);
   let body = String(input.body ?? '').replace(/\r\n?/g, '\n').replace(/\u0000/g, '').trim();
   if (body.length > LIMITS.body) throw bad(`The message is too long (max ${LIMITS.body.toLocaleString('en-GB')} characters)`);
@@ -449,12 +452,12 @@ export function postMessage(app: App, ctx: Ctx, ch: ChannelRow, input: PostInput
   if (!input.quiet) rateLimit(app, `${actor.id ?? actor.name}`);
   let parent: MessageRow | undefined;
   if (input.threadId) {
-    parent = app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ? AND channel_id = ?', String(input.threadId), ch.id);
+    parent = (await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ? AND channel_id = ?', String(input.threadId), ch.id));
     if (!parent || parent.deleted_at) throw notFound('The message you are replying to no longer exists');
     // threads are one level deep: a reply to a reply goes to the same thread
-    if (parent.thread_id) parent = app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', parent.thread_id) ?? parent;
+    if (parent.thread_id) parent = (await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', parent.thread_id)) ?? parent;
   }
-  const m = input.raw ? { body, ids: [] as string[], all: false } : resolveMentions(app, ch, body, actor.id);
+  const m = input.raw ? { body, ids: [] as string[], all: false } : (await resolveMentions(app, ch, body, actor.id));
   body = m.body;
   const row: MessageRow = {
     id: id(),
@@ -473,53 +476,53 @@ export function postMessage(app: App, ctx: Ctx, ch: ChannelRow, input: PostInput
     deleted_at: null,
     pinned_at: null,
     pinned_by: null,
-    created_at: stampFor(app, ch.id),
+    created_at: (await stampFor(app, ch.id)),
   };
   // writing in a public channel joins it
-  if (ch.kind === 'public' && actor.id && !input.as && !memberOf(app, ch.id, actor.id)) addMember(app, ch.id, actor.id);
-  app.db.tx(() => {
-    app.db.insert('teamchat_messages', row);
-    app.db.run('UPDATE teamchat_channels SET last_message_at = ?, updated_at = ? WHERE id = ?', row.created_at, row.created_at, ch.id);
-    if (parent) app.db.run('UPDATE teamchat_messages SET reply_count = reply_count + 1, last_reply_at = ? WHERE id = ?', row.created_at, parent.id);
+  if (ch.kind === 'public' && actor.id && !input.as && !(await memberOf(app, ch.id, actor.id))) await addMember(app, ch.id, actor.id);
+  await app.db.tx(async () => {
+    await app.db.insert('teamchat_messages', row);
+    await app.db.run('UPDATE teamchat_channels SET last_message_at = ?, updated_at = ? WHERE id = ?', row.created_at, row.created_at, ch.id);
+    if (parent) await app.db.run('UPDATE teamchat_messages SET reply_count = reply_count + 1, last_reply_at = ? WHERE id = ?', row.created_at, parent.id);
     for (const fid of files) {
-      const f = app.db.get<any>('SELECT * FROM teamchat_files WHERE id = ? AND channel_id = ? AND message_id IS NULL', fid, ch.id);
+      const f = (await app.db.get<any>('SELECT * FROM teamchat_files WHERE id = ? AND channel_id = ? AND message_id IS NULL', fid, ch.id));
       if (!f || (f.uploader_id && f.uploader_id !== actor.id)) throw bad('File not found – please upload again');
-      app.db.run('UPDATE teamchat_files SET message_id = ? WHERE id = ?', row.id, fid);
+      await app.db.run('UPDATE teamchat_files SET message_id = ? WHERE id = ?', row.id, fid);
     }
     // the sender has read everything up to now
-    if (actor.id) app.db.run('UPDATE teamchat_members SET last_read_at = ? WHERE channel_id = ? AND user_id = ?', row.created_at, ch.id, actor.id);
+    if (actor.id) await app.db.run('UPDATE teamchat_members SET last_read_at = ? WHERE channel_id = ? AND user_id = ?', row.created_at, ch.id, actor.id);
   });
-  indexMessage(app, row);
-  const [out] = messageOut(app, [row]);
-  publish(app, ch, 'message', out);
+  await indexMessage(app, row);
+  const [out] = (await messageOut(app, [row]));
+  await publish(app, ch, 'message', out);
   if (parent) {
-    const [p] = messageOut(app, [app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', parent.id)!]);
-    publish(app, ch, 'message-edit', p);
+    const [p] = (await messageOut(app, [(await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', parent.id))!]));
+    await publish(app, ch, 'message-edit', p);
   }
   return { row, out, mentioned: input.quiet ? [] : m.ids };
 }
 
-export function indexMessage(app: App, row: Pick<MessageRow, 'id' | 'body' | 'deleted_at'>) {
-  const r = app.db.get<{ r: number }>('SELECT rowid AS r FROM teamchat_messages WHERE id = ?', row.id);
+export async function indexMessage(app: App, row: Pick<MessageRow, 'id' | 'body' | 'deleted_at'>) {
+  const r = (await app.db.get<{ r: number }>('SELECT rowid AS r FROM teamchat_messages WHERE id = ?', row.id));
   if (!r) return;
-  if (row.deleted_at) ftsOf(app).remove(r.r);
-  else ftsOf(app).upsert(r.r, { body: markdownToText(row.body) });
+  if (row.deleted_at) await ftsOf(app).remove(r.r);
+  else await ftsOf(app).upsert(r.r, { body: markdownToText(row.body) });
 }
 
-export function editMessage(app: App, ctx: Ctx, ch: ChannelRow, msg: MessageRow, text: string): { out: MessageOut; fresh: string[] } {
-  const actor = actorOf(app, ctx);
+export async function editMessage(app: App, ctx: Ctx, ch: ChannelRow, msg: MessageRow, text: string): Promise<{ out: MessageOut; fresh: string[] }> {
+  const actor = (await actorOf(app, ctx));
   if (msg.deleted_at) throw bad('The message has been deleted');
   if (!actor.id || msg.author_id !== actor.id || msg.kind !== 'user') throw new HttpError(403, 'You can only edit your own messages');
   const body0 = String(text ?? '').replace(/\r\n?/g, '\n').trim();
   if (!body0) throw bad('The message is empty');
   if (body0.length > LIMITS.body) throw bad(`The message is too long (max ${LIMITS.body.toLocaleString('en-GB')} characters)`);
-  const m = resolveMentions(app, ch, body0, actor.id);
+  const m = (await resolveMentions(app, ch, body0, actor.id));
   const before = new Set(parse<string[]>(msg.mentions, []));
-  app.db.run('UPDATE teamchat_messages SET body = ?, mentions = ?, edited_at = ? WHERE id = ?', m.body, JSON.stringify(m.ids), now(), msg.id);
-  const fresh = app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', msg.id)!;
-  indexMessage(app, fresh);
-  const [out] = messageOut(app, [fresh]);
-  publish(app, ch, 'message-edit', out);
+  await app.db.run('UPDATE teamchat_messages SET body = ?, mentions = ?, edited_at = ? WHERE id = ?', m.body, JSON.stringify(m.ids), now(), msg.id);
+  const fresh = (await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', msg.id))!;
+  await indexMessage(app, fresh);
+  const [out] = (await messageOut(app, [fresh]));
+  await publish(app, ch, 'message-edit', out);
   return { out, fresh: m.ids.filter((u) => !before.has(u)) };
 }
 
@@ -528,66 +531,66 @@ export function removeFiles(app: App, rows: { file: string }[]) {
   for (const f of rows) rmSync(join(filesDir(app), f.file), { force: true });
 }
 
-export function deleteMessage(app: App, ctx: Ctx, ch: ChannelRow, role: Role, msg: MessageRow) {
-  const actor = actorOf(app, ctx);
+export async function deleteMessage(app: App, ctx: Ctx, ch: ChannelRow, role: Role, msg: MessageRow) {
+  const actor = (await actorOf(app, ctx));
   const own = !!actor.id && msg.author_id === actor.id;
   if (!own && !canModerate(ctx, ch, role)) throw new HttpError(403, 'You can only delete your own messages');
   if (msg.deleted_at) return;
-  const files = app.db.all<{ file: string }>('SELECT file FROM teamchat_files WHERE message_id = ?', msg.id);
-  app.db.tx(() => {
+  const files = (await app.db.all<{ file: string }>('SELECT file FROM teamchat_files WHERE message_id = ?', msg.id));
+  await app.db.tx(async () => {
     // a tombstone: the thread under it stays readable
-    app.db.run(`UPDATE teamchat_messages SET deleted_at = ?, body = '', mentions = '[]', meta = '{}', pinned_at = NULL, pinned_by = NULL WHERE id = ?`, now(), msg.id);
-    app.db.run('DELETE FROM teamchat_files WHERE message_id = ?', msg.id);
-    app.db.run('DELETE FROM teamchat_reactions WHERE message_id = ?', msg.id);
-    if (msg.thread_id) app.db.run('UPDATE teamchat_messages SET reply_count = MAX(0, reply_count - 1) WHERE id = ?', msg.thread_id);
+    await app.db.run(`UPDATE teamchat_messages SET deleted_at = ?, body = '', mentions = '[]', meta = '{}', pinned_at = NULL, pinned_by = NULL WHERE id = ?`, now(), msg.id);
+    await app.db.run('DELETE FROM teamchat_files WHERE message_id = ?', msg.id);
+    await app.db.run('DELETE FROM teamchat_reactions WHERE message_id = ?', msg.id);
+    if (msg.thread_id) await app.db.run('UPDATE teamchat_messages SET reply_count = MAX(0, reply_count - 1) WHERE id = ?', msg.thread_id);
   });
   removeFiles(app, files);
-  indexMessage(app, { id: msg.id, body: '', deleted_at: now() });
-  const [out] = messageOut(app, [app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', msg.id)!]);
-  publish(app, ch, 'message-delete', { id: msg.id, channel_id: ch.id, thread_id: msg.thread_id, message: out });
+  await indexMessage(app, { id: msg.id, body: '', deleted_at: now() });
+  const [out] = (await messageOut(app, [(await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', msg.id))!]));
+  await publish(app, ch, 'message-delete', { id: msg.id, channel_id: ch.id, thread_id: msg.thread_id, message: out });
 }
 
 /** Deletes messages for good (retention, channel removal): files on disk, search index, rows. */
-export function purgeMessages(app: App, ids: string[]) {
+export async function purgeMessages(app: App, ids: string[]) {
   if (!ids.length) return;
   const marks = ids.map(() => '?').join(',');
-  const files = app.db.all<{ file: string }>(`SELECT file FROM teamchat_files WHERE message_id IN (${marks})`, ...ids);
-  for (const r of app.db.all<{ r: number }>(`SELECT rowid AS r FROM teamchat_messages WHERE id IN (${marks})`, ...ids)) ftsOf(app).remove(r.r);
-  app.db.run(`DELETE FROM teamchat_messages WHERE id IN (${marks})`, ...ids);
+  const files = (await app.db.all<{ file: string }>(`SELECT file FROM teamchat_files WHERE message_id IN (${marks})`, ...ids));
+  for (const r of (await app.db.all<{ r: number }>(`SELECT rowid AS r FROM teamchat_messages WHERE id IN (${marks})`, ...ids))) await ftsOf(app).remove(r.r);
+  await app.db.run(`DELETE FROM teamchat_messages WHERE id IN (${marks})`, ...ids);
   removeFiles(app, files);
 }
 
-export function toggleReaction(app: App, ctx: Ctx, ch: ChannelRow, msg: MessageRow, emoji: string): { active: boolean; out: MessageOut } {
-  const actor = actorOf(app, ctx);
+export async function toggleReaction(app: App, ctx: Ctx, ch: ChannelRow, msg: MessageRow, emoji: string): Promise<{ active: boolean; out: MessageOut }> {
+  const actor = (await actorOf(app, ctx));
   if (!actor.id) throw new HttpError(403, 'Reactions are only available when signed in');
   if (msg.deleted_at) throw bad('The message has been deleted');
   const e = String(emoji ?? '');
   if (!EMOJI.test(e) || e.length > 24) throw bad('Please choose an emoji');
-  const have = app.db.get('SELECT 1 AS x FROM teamchat_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?', msg.id, actor.id, e);
-  if (have) app.db.run('DELETE FROM teamchat_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?', msg.id, actor.id, e);
+  const have = (await app.db.get('SELECT 1 AS x FROM teamchat_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?', msg.id, actor.id, e));
+  if (have) await app.db.run('DELETE FROM teamchat_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?', msg.id, actor.id, e);
   else {
-    if ((app.db.get<{ n: number }>('SELECT COUNT(DISTINCT emoji) AS n FROM teamchat_reactions WHERE message_id = ?', msg.id)?.n ?? 0) >= 20) throw bad('Maximum of 20 distinct reactions per message');
-    app.db.insert('teamchat_reactions', { message_id: msg.id, user_id: actor.id, emoji: e, created_at: now() });
+    if (((await app.db.get<{ n: number }>('SELECT COUNT(DISTINCT emoji) AS n FROM teamchat_reactions WHERE message_id = ?', msg.id))?.n ?? 0) >= 20) throw bad('Maximum of 20 distinct reactions per message');
+    await app.db.insert('teamchat_reactions', { message_id: msg.id, user_id: actor.id, emoji: e, created_at: now() });
   }
-  const [out] = messageOut(app, [app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', msg.id)!]);
-  publish(app, ch, 'reaction', { message_id: msg.id, channel_id: ch.id, reactions: out.reactions });
+  const [out] = (await messageOut(app, [(await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', msg.id))!]));
+  await publish(app, ch, 'reaction', { message_id: msg.id, channel_id: ch.id, reactions: out.reactions });
   return { active: !have, out };
 }
 
-export function setPinned(app: App, ctx: Ctx, ch: ChannelRow, msg: MessageRow, pinned: boolean) {
-  const actor = actorOf(app, ctx);
+export async function setPinned(app: App, ctx: Ctx, ch: ChannelRow, msg: MessageRow, pinned: boolean) {
+  const actor = (await actorOf(app, ctx));
   if (msg.deleted_at) throw bad('The message has been deleted');
-  if (pinned && (app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM teamchat_messages WHERE channel_id = ? AND pinned_at IS NOT NULL', ch.id)?.n ?? 0) >= LIMITS.pins) throw bad(`Maximum of ${LIMITS.pins} pinned messages`);
-  app.db.run('UPDATE teamchat_messages SET pinned_at = ?, pinned_by = ? WHERE id = ?', pinned ? now() : null, pinned ? actor.name : null, msg.id);
-  const [out] = messageOut(app, [app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', msg.id)!]);
-  publish(app, ch, 'message-edit', out);
+  if (pinned && ((await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM teamchat_messages WHERE channel_id = ? AND pinned_at IS NOT NULL', ch.id))?.n ?? 0) >= LIMITS.pins) throw bad(`Maximum of ${LIMITS.pins} pinned messages`);
+  await app.db.run('UPDATE teamchat_messages SET pinned_at = ?, pinned_by = ? WHERE id = ?', pinned ? now() : null, pinned ? actor.name : null, msg.id);
+  const [out] = (await messageOut(app, [(await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', msg.id))!]));
+  await publish(app, ch, 'message-edit', out);
   return out;
 }
 
 // --- files -----------------------------------------------------------------------------------------------------------------------------
 
-export function saveFile(app: App, ctx: Ctx, ch: ChannelRow, o: { name: unknown; data: unknown }) {
-  const actor = actorOf(app, ctx);
+export async function saveFile(app: App, ctx: Ctx, ch: ChannelRow, o: { name: unknown; data: unknown }) {
+  const actor = (await actorOf(app, ctx));
   const name = String(o.name ?? '').replace(/[\\/\u0000-\u001f]+/g, '_').trim().slice(0, 200);
   if (!name) throw bad('File name is missing');
   const m = String(o.data ?? '').match(/^data:([\w/+.-]+);base64,(.+)$/);
@@ -603,7 +606,7 @@ export function saveFile(app: App, ctx: Ctx, ch: ChannelRow, o: { name: unknown;
   const fid = id();
   const file = `${fid}${extFor(mime)}`;
   writeFileSync(join(filesDir(app), file), buf);
-  app.db.insert('teamchat_files', { id: fid, channel_id: ch.id, message_id: null, uploader_id: actor.id, name, mime, size: buf.length, file, created_at: now() });
+  await app.db.insert('teamchat_files', { id: fid, channel_id: ch.id, message_id: null, uploader_id: actor.id, name, mime, size: buf.length, file, created_at: now() });
   return { id: fid, name, mime, size: buf.length, image: mime.startsWith('image/'), url: `/api/team-chat/files/${fid}` };
 }
 

@@ -93,7 +93,7 @@ let loc = '';
 const sms: { to: string; body: string }[] = [];
 const every = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [d, [['09:00', '17:00']]]));
 let n = 0;
-const flush = () => t.app.events.flush();
+const flush = async () => (await t.app.events.flush());
 
 const makeCal = async (settings: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => {
   const r = await t.api.post('/api/calendars', { name: `Beratung ${++n}`, duration: 60, interval: 60, min_notice: 0, max_days: 90, availability: every, settings: { confirmation_email: false, notify_team: false, reminder_hours: 0, ...settings }, ...extra });
@@ -101,7 +101,7 @@ const makeCal = async (settings: Record<string, unknown> = {}, extra: Record<str
   return r.data;
 };
 const slotsOf = async (cal: any, day: string, days = 1) => (await t.api.get(`/api/public/calendars/${cal.slug}/slots?from=${day}&days=${days}`)).data.days as { date: string; slots: string[] }[];
-const bookPublic = (cal: any, start: string, who = `gast${++n}`) => t.api.post(`/api/public/calendars/${cal.slug}/book`, { start, first_name: who, email: `${who}@example.com` });
+const bookPublic = async (cal: any, start: string, who = `gast${++n}`) => (await t.api.post(`/api/public/calendars/${cal.slug}/book`, { start, first_name: who, email: `${who}@example.com` }));
 // every contact has its own e-mail and number (the same number would be the same contact)
 const contact = async (extra: Record<string, unknown> = {}) => (await t.api.post('/api/contacts', { first_name: 'Karla', email: `karla${++n}@example.com`, phone: `+49170${String(1000000 + n)}`, ...extra })).data;
 const manual = async (cal: any, contactId: string, startIso: string) => {
@@ -109,7 +109,7 @@ const manual = async (cal: any, contactId: string, startIso: string) => {
   expect(r.status, JSON.stringify(r.data)).toBe(200);
   return r.data;
 };
-const msgs = (contactId: string, channel?: string) => t.app.db.all<any>(`SELECT * FROM messages WHERE contact_id = ? ${channel ? 'AND channel = ?' : ''} ORDER BY created_at, rowid`, contactId, ...(channel ? [channel] : []));
+const msgs = async (contactId: string, channel?: string) => (await t.app.db.all<any>(`SELECT * FROM messages WHERE contact_id = ? ${channel ? 'AND channel = ?' : ''} ORDER BY created_at, rowid`, contactId, ...(channel ? [channel] : [])));
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -117,7 +117,7 @@ beforeAll(async () => {
   loc = t.api.location;
   t.app.services.smsTransports = { capture: async (_l: any, to: string, body: string) => (sms.push({ to, body }), { status: 'sent' }) };
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('limits per day and week', () => {
   it('closes a day once its limit is reached and opens it again when a booking is cancelled', async () => {
@@ -220,7 +220,7 @@ describe('date-specific hours', () => {
 describe('several reminders by e-mail and SMS', () => {
   beforeEach(() => void t.app.db.run('DELETE FROM appointments'));
   const config = { reminders: [{ hours: 24, email: true, sms: true }, { hours: 1, email: true, sms: false }], reminder_subject: 'Erinnerung: {{calendar.name}}' };
-  const setSms = (provider: string) => t.api.patch('/api/location', { settings: { sms: { provider } } });
+  const setSms = async (provider: string) => (await t.api.patch('/api/location', { settings: { sms: { provider } } }));
 
   it('sends each reminder once, by the channels chosen, and skips SMS without a provider', async () => {
     const cal = await makeCal(config);
@@ -229,32 +229,32 @@ describe('several reminders by e-mail and SMS', () => {
     const start = new Date(Date.now() + 30 * HOUR);
     const appt = await manual(cal, c.id, start.toISOString());
     await flush();
-    const baseline = msgs(c.id, 'email').length;
+    const baseline = (await msgs(c.id, 'email')).length;
     // nothing is due yet
     expect(await sendReminders(t.app, new Date(Date.now() + HOUR))).toBe(0);
-    expect(msgs(c.id, 'email')).toHaveLength(baseline);
+    expect((await msgs(c.id, 'email'))).toHaveLength(baseline);
 
     // SMS not set up: the 24 h reminder goes out by e-mail only
-    expect(smsReady(t.app, loc)).toBe(false);
+    expect((await smsReady(t.app, loc))).toBe(false);
     expect(await sendReminders(t.app, new Date(Date.now() + 7 * HOUR))).toBe(1);
-    expect(msgs(c.id, 'sms')).toHaveLength(0);
-    const mail = msgs(c.id, 'email').at(-1);
+    expect((await msgs(c.id, 'sms'))).toHaveLength(0);
+    const mail = (await msgs(c.id, 'email')).at(-1);
     expect(mail.subject).toBe(`Erinnerung: ${cal.name}`);
     expect(mail.source).toBe('Terminerinnerung');
-    expect(JSON.parse(t.app.db.get<any>('SELECT reminders_sent FROM appointments WHERE id = ?', appt.id)!.reminders_sent)).toEqual({ h24: appt.start_at });
+    expect(JSON.parse((await t.app.db.get<any>('SELECT reminders_sent FROM appointments WHERE id = ?', appt.id))!.reminders_sent)).toEqual({ h24: appt.start_at });
     // not again
     expect(await sendReminders(t.app, new Date(Date.now() + 8 * HOUR))).toBe(0);
 
     // the 1 h reminder: e-mail only by its own setting
     expect(await sendReminders(t.app, new Date(Date.now() + 29.5 * HOUR))).toBe(1);
-    expect(msgs(c.id, 'email')).toHaveLength(baseline + 2);
+    expect((await msgs(c.id, 'email'))).toHaveLength(baseline + 2);
     expect(sms).toHaveLength(0);
     expect(await sendReminders(t.app, new Date(Date.now() + 29.7 * HOUR))).toBe(0);
   });
 
   it('adds the SMS when a provider is set up and the contact has a number – and not for a contact who opted out', async () => {
     await setSms('capture');
-    expect(smsReady(t.app, loc)).toBe(true);
+    expect((await smsReady(t.app, loc))).toBe(true);
     const cal = await makeCal(config);
     const c = await contact({ phone: '+491709998877' });
     const noPhone = await contact({ phone: '' });
@@ -267,10 +267,10 @@ describe('several reminders by e-mail and SMS', () => {
     expect(sms[0].to).toBe('+491709998877');
     expect(sms[0].body).toContain(cal.name);
     expect(sms[0].body).toMatch(/\/book\/manage\//);
-    expect(msgs(noPhone.id, 'sms')).toHaveLength(0);
+    expect((await msgs(noPhone.id, 'sms'))).toHaveLength(0);
     // "Nicht stören" stops the SMS (the e-mail reminder is a service mail like the confirmation)
-    expect(msgs(dnd.id, 'sms').map((m) => m.status)).toEqual(['failed']);
-    expect(msgs(dnd.id, 'email').at(-1).status).not.toBe('failed');
+    expect((await msgs(dnd.id, 'sms')).map((m) => m.status)).toEqual(['failed']);
+    expect((await msgs(dnd.id, 'email')).at(-1).status).not.toBe('failed');
   });
 
   it('sends only the closest of several that are due at once, and none whose moment was before the booking', async () => {
@@ -278,21 +278,21 @@ describe('several reminders by e-mail and SMS', () => {
     const c = await contact();
     const appt = await manual(cal, c.id, new Date(Date.now() + 30 * HOUR).toISOString());
     sms.length = 0;
-    const before = msgs(c.id, 'email').length;
+    const before = (await msgs(c.id, 'email')).length;
     // both are due (the server was down): one e-mail, the 24 h one is not sent afterwards
     expect(await sendReminders(t.app, new Date(Date.now() + 29.5 * HOUR))).toBe(1);
-    expect(msgs(c.id, 'email')).toHaveLength(before + 1);
+    expect((await msgs(c.id, 'email'))).toHaveLength(before + 1);
     expect(sms).toHaveLength(0);
-    expect(Object.keys(JSON.parse(t.app.db.get<any>('SELECT reminders_sent FROM appointments WHERE id = ?', appt.id)!.reminders_sent)).sort()).toEqual(['h1', 'h24']);
+    expect(Object.keys(JSON.parse((await t.app.db.get<any>('SELECT reminders_sent FROM appointments WHERE id = ?', appt.id))!.reminders_sent)).sort()).toEqual(['h1', 'h24']);
 
     // booked 2 hours before the start: the 24 h reminder would be older than the booking → skipped, the 1 h one comes
     const late = await contact();
     await manual(cal, late.id, new Date(Date.now() + 2 * HOUR).toISOString());
-    const lateBefore = msgs(late.id, 'email').length;
+    const lateBefore = (await msgs(late.id, 'email')).length;
     expect(await sendReminders(t.app, new Date(Date.now() + 0.5 * HOUR))).toBe(0);
-    expect(msgs(late.id, 'email')).toHaveLength(lateBefore);
+    expect((await msgs(late.id, 'email'))).toHaveLength(lateBefore);
     expect(await sendReminders(t.app, new Date(Date.now() + 1.2 * HOUR))).toBe(1);
-    expect(msgs(late.id, 'email')).toHaveLength(lateBefore + 1);
+    expect((await msgs(late.id, 'email'))).toHaveLength(lateBefore + 1);
   });
 
   it('runs again after the appointment was moved, and ignores cancelled ones', async () => {
@@ -313,20 +313,20 @@ describe('several reminders by e-mail and SMS', () => {
     expect('reminders' in legacy.settings).toBe(false);
     const c = await contact();
     const appt = await manual(legacy, c.id, new Date(Date.now() + 20 * HOUR).toISOString());
-    t.app.db.run('UPDATE appointments SET created_at = ? WHERE id = ?', new Date(Date.now() - HOUR).toISOString(), appt.id);
-    const before = msgs(c.id, 'email').length;
+    await t.app.db.run('UPDATE appointments SET created_at = ? WHERE id = ?', new Date(Date.now() - HOUR).toISOString(), appt.id);
+    const before = (await msgs(c.id, 'email')).length;
     await t.app.tick();
-    expect(msgs(c.id, 'email')).toHaveLength(before + 1);
-    expect(t.app.db.get<any>('SELECT reminder_sent FROM appointments WHERE id = ?', appt.id)!.reminder_sent).toBe(1);
+    expect((await msgs(c.id, 'email'))).toHaveLength(before + 1);
+    expect((await t.app.db.get<any>('SELECT reminder_sent FROM appointments WHERE id = ?', appt.id))!.reminder_sent).toBe(1);
 
     const both = await makeCal({ reminder_hours: 24, reminders: [{ hours: 24, email: true }] });
     const c2 = await contact();
     const a2 = await manual(both, c2.id, new Date(Date.now() + 20 * HOUR).toISOString());
-    t.app.db.run('UPDATE appointments SET created_at = ? WHERE id = ?', new Date(Date.now() - 2 * 24 * HOUR).toISOString(), a2.id);
-    const b2 = msgs(c2.id, 'email').length;
+    await t.app.db.run('UPDATE appointments SET created_at = ? WHERE id = ?', new Date(Date.now() - 2 * 24 * HOUR).toISOString(), a2.id);
+    const b2 = (await msgs(c2.id, 'email')).length;
     await t.app.tick();
-    expect(msgs(c2.id, 'email')).toHaveLength(b2 + 1);
-    expect(t.app.db.get<any>('SELECT reminder_sent FROM appointments WHERE id = ?', a2.id)!.reminder_sent).toBe(0);
+    expect((await msgs(c2.id, 'email'))).toHaveLength(b2 + 1);
+    expect((await t.app.db.get<any>('SELECT reminder_sent FROM appointments WHERE id = ?', a2.id))!.reminder_sent).toBe(0);
     // going back to the single reminder: remove the list
     const reset = await t.api.patch(`/api/calendars/${both.id}`, { settings: { reminders: null } });
     expect('reminders' in reset.data.settings).toBe(false);
@@ -346,30 +346,30 @@ describe('follow-up and no-show messages', () => {
     const gone = await manual(cal, cancelled.id, new Date(Date.now() + HOUR).toISOString());
     await t.api.patch(`/api/appointments/${gone.id}`, { status: 'cancelled' });
     const ns = await manual(cal, noshow.id, new Date(Date.now() + HOUR).toISOString());
-    t.app.db.run(`UPDATE appointments SET status = 'noshow' WHERE id = ?`, ns.id);
+    await t.app.db.run(`UPDATE appointments SET status = 'noshow' WHERE id = ?`, ns.id);
     // an appointment that ended before the follow-up was switched on
     const old = await contact();
     const oldAppt = await manual(cal, old.id, new Date(Date.now() - 6 * HOUR).toISOString());
     await flush();
-    const mails = (id: string) => msgs(id, 'email').filter((m) => m.source === 'Terminnachfassen');
+    const mails = async (id: string) => (await msgs(id, 'email')).filter((m) => m.source === 'Terminnachfassen');
 
     expect(await sendFollowups(t.app, new Date(Date.now() + 2 * HOUR))).toBe(0); // ended 1 h ago + 2 h wait: not yet
     expect(await sendFollowups(t.app, new Date(Date.now() + 4 * HOUR))).toBe(1);
-    expect(mails(c.id)).toHaveLength(1);
-    expect(mails(c.id)[0].subject).toBe('Danke Karla');
-    expect(mails(cancelled.id)).toHaveLength(0);
-    expect(mails(noshow.id)).toHaveLength(0);
-    expect(mails(old.id)).toHaveLength(0);
-    expect(JSON.parse(t.app.db.get<any>('SELECT reminders_sent FROM appointments WHERE id = ?', oldAppt.id)!.reminders_sent).followup).toBe(oldAppt.start_at);
+    expect((await mails(c.id))).toHaveLength(1);
+    expect((await mails(c.id))[0].subject).toBe('Danke Karla');
+    expect((await mails(cancelled.id))).toHaveLength(0);
+    expect((await mails(noshow.id))).toHaveLength(0);
+    expect((await mails(old.id))).toHaveLength(0);
+    expect(JSON.parse((await t.app.db.get<any>('SELECT reminders_sent FROM appointments WHERE id = ?', oldAppt.id))!.reminders_sent).followup).toBe(oldAppt.start_at);
     // once only
     expect(await sendFollowups(t.app, new Date(Date.now() + 5 * HOUR))).toBe(0);
-    expect(mails(c.id)).toHaveLength(1);
-    expect(JSON.parse(t.app.db.get<any>('SELECT reminders_sent FROM appointments WHERE id = ?', appt.id)!.reminders_sent).followup).toBe(appt.start_at);
+    expect((await mails(c.id))).toHaveLength(1);
+    expect(JSON.parse((await t.app.db.get<any>('SELECT reminders_sent FROM appointments WHERE id = ?', appt.id))!.reminders_sent).followup).toBe(appt.start_at);
     // a follow-up that is more than two days late is dropped instead of sent
     const stale = await contact();
     await manual(cal, stale.id, new Date(Date.now() + HOUR).toISOString());
     expect(await sendFollowups(t.app, new Date(Date.now() + 80 * HOUR))).toBe(0);
-    expect(mails(stale.id)).toHaveLength(0);
+    expect((await mails(stale.id))).toHaveLength(0);
   });
 
   it('sends the follow-up by SMS too, when asked and possible, and follows "Nicht stören"', async () => {
@@ -382,8 +382,8 @@ describe('follow-up and no-show messages', () => {
     sms.length = 0;
     await sendFollowups(t.app, new Date(Date.now() + 3 * HOUR));
     expect(sms).toEqual([{ to: '+491705550001', body: `Danke für ${cal.name}!` }]);
-    expect(msgs(c.id, 'email').filter((m) => m.source === 'Terminnachfassen')).toHaveLength(0);
-    expect(msgs(d.id, 'sms').map((m) => m.status)).toEqual(['failed']);
+    expect((await msgs(c.id, 'email')).filter((m) => m.source === 'Terminnachfassen')).toHaveLength(0);
+    expect((await msgs(d.id, 'sms')).map((m) => m.status)).toEqual(['failed']);
   });
 
   it('writes to no-shows when the status is set, once, with a link to book again', async () => {
@@ -395,19 +395,19 @@ describe('follow-up and no-show messages', () => {
     const appt2 = await manual(off, other.id, new Date(Date.now() - 3 * HOUR).toISOString());
     const future = await manual(cal, (await contact()).id, new Date(Date.now() + 5 * HOUR).toISOString());
     await flush();
-    const mails = (id: string) => msgs(id, 'email').filter((m) => m.source === 'Terminnachfassen');
+    const mails = async (id: string) => (await msgs(id, 'email')).filter((m) => m.source === 'Terminnachfassen');
     await t.api.patch(`/api/appointments/${appt.id}`, { status: 'noshow' });
     await t.api.patch(`/api/appointments/${appt2.id}`, { status: 'noshow' });
     await flush();
-    expect(mails(c.id)).toHaveLength(1);
-    expect(mails(c.id)[0].subject).toBe('Schade, wir haben dich vermisst');
-    expect(mails(c.id)[0].body).toContain(`/book/${cal.slug}`);
-    expect(mails(other.id)).toHaveLength(0);
+    expect((await mails(c.id))).toHaveLength(1);
+    expect((await mails(c.id))[0].subject).toBe('Schade, wir haben dich vermisst');
+    expect((await mails(c.id))[0].body).toContain(`/book/${cal.slug}`);
+    expect((await mails(other.id))).toHaveLength(0);
     // set again later: no second message for the same appointment
     await t.api.patch(`/api/appointments/${appt.id}`, { status: 'confirmed' });
     await t.api.patch(`/api/appointments/${appt.id}`, { status: 'noshow' });
     await flush();
-    expect(mails(c.id)).toHaveLength(1);
+    expect((await mails(c.id))).toHaveLength(1);
     // an appointment that has not started yet cannot be a no-show
     expect(await sendNoShow(t.app, future)).toBe(false);
   });
@@ -424,7 +424,7 @@ describe('follow-up and no-show messages', () => {
 describe('the editor', () => {
   it('has the controls for limits, date-specific hours, reminders, follow-up and no-show', () => {
     const ui = read('web/src/pages/BookingExtras.tsx');
-    for (const needle of ['limit_day', 'limit_week', 'date_overrides', 'reminders', 'followup', 'noshow', 'Abweichende Tage', 'Nicht erschienen']) expect(ui, needle).toContain(needle);
+    for (const needle of ['limit_day', 'limit_week', 'date_overrides', 'reminders', 'followup', 'noshow', 'Abweichende Tage', 'No-show']) expect(ui, needle).toContain(needle);
     const cal = read('web/src/pages/Calendars.tsx');
     expect(cal).toContain('<LimitsEditor');
     expect(cal).toContain('<OverridesEditor');

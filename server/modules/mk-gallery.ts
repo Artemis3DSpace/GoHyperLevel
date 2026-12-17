@@ -58,11 +58,11 @@ export const mkGalleryModule: Module = {
     });
 
     /** One template with its design (for the editor and the API) and a finished preview with sample data. */
-    router.get('/api/email-gallery/:key', 'location', (ctx) => {
+    router.get('/api/email-gallery/:key', 'location', async (ctx) => {
       const t = templateByKey(ctx.params.key);
       if (!t) throw notFound('Vorlage nicht gefunden');
       const design = t.build();
-      const loc = app.location(ctx.locationId);
+      const loc = (await app.location(ctx.locationId));
       return { ...metaOf(t), design, ...preview(design, { name: loc?.name, address: loc?.address }, t.subject) };
     });
 
@@ -70,24 +70,24 @@ export const mkGalleryModule: Module = {
      * Copies a template: as the sub-account's own template (default) or onto a campaign that is still a draft or scheduled
      * (`campaign_id`; the subject is taken over when the campaign has none or `replace_subject` is set).
      */
-    router.post('/api/email-gallery/:key/use', 'location', (ctx) => {
+    router.post('/api/email-gallery/:key/use', 'location', async (ctx) => {
       const t = templateByKey(ctx.params.key);
       if (!t) throw notFound('Vorlage nicht gefunden');
       const design = t.build();
       if (ctx.body?.target === 'campaign' || ctx.body?.campaign_id) {
         const cid = str(ctx.body.campaign_id, 'Kampagne', { required: true });
-        const c = db.get<any>('SELECT * FROM campaigns WHERE id = ? AND location_id = ?', cid, ctx.locationId);
+        const c = (await db.get<any>('SELECT * FROM campaigns WHERE id = ? AND location_id = ?', cid, ctx.locationId));
         if (!c) throw notFound('Kampagne nicht gefunden');
         if (c.channel !== 'email') throw bad('Vorlagen aus der Galerie gibt es nur für E-Mail-Kampagnen');
         if (!['draft', 'scheduled'].includes(c.status)) throw new HttpError(400, 'Versendete Kampagnen lassen sich nicht ändern');
         const patch: Record<string, any> = { updated_at: now(), ...designPatch({ design }, { design: c.design }) };
         if (!c.subject || ctx.body.replace_subject) patch.subject = t.subject;
-        db.update('campaigns', c.id, patch, ctx.locationId);
+        await db.update('campaigns', c.id, patch, ctx.locationId);
         return { campaign: { id: c.id, subject: patch.subject ?? c.subject }, template: metaOf(t) };
       }
       const name = str(ctx.body?.name, 'Name', { max: 200 }) || `${t.name} (${categoryLabel(t.category)})`;
       const row = { id: id(), location_id: ctx.locationId, name, channel: 'email', subject: t.subject, body: '', is_html: 1, created_at: now(), updated_at: now(), ...designPatch({ design }) };
-      db.insert('templates', row);
+      await db.insert('templates', row);
       return { template: { id: row.id, name: row.name, subject: row.subject }, from: metaOf(t) };
     });
   },

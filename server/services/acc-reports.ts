@@ -45,11 +45,11 @@ export interface SusaRow {
 }
 
 /** Signed balance, debit positive. */
-export function susa(app: App, locationId: string, from: string, to: string) {
-  const settings = getSettings(app, locationId);
-  const chart = chartMap(app, locationId);
+export async function susa(app: App, locationId: string, from: string, to: string) {
+  const settings = (await getSettings(app, locationId));
+  const chart = (await chartMap(app, locationId));
   const fy = fiscalYearStart(from, settings.fy_start_month);
-  const rows = app.db.all<{ account: string; opening_all: number; opening_fy: number; debit: number; credit: number }>(
+  const rows = (await app.db.all<{ account: string; opening_all: number; opening_fy: number; debit: number; credit: number }>(
     `SELECT l.account,
        COALESCE(SUM(CASE WHEN e.date < ? THEN (CASE l.side WHEN 'S' THEN l.cents ELSE -l.cents END) END), 0) AS opening_all,
        COALESCE(SUM(CASE WHEN e.date >= ? AND e.date < ? THEN (CASE l.side WHEN 'S' THEN l.cents ELSE -l.cents END) END), 0) AS opening_fy,
@@ -58,7 +58,7 @@ export function susa(app: App, locationId: string, from: string, to: string) {
      FROM acc_lines l JOIN acc_entries e ON e.id = l.entry_id
      WHERE l.location_id = ? AND e.date <= ? GROUP BY l.account`,
     from, fy, from, from, to, from, to, locationId, to,
-  );
+  ));
   const list: SusaRow[] = rows
     .map((r) => {
       const acc = chart.get(r.account);
@@ -85,14 +85,14 @@ export interface BwaGroup {
 }
 
 /** Simple BWA: income and expense accounts by group, with the Rohertrag and the Betriebsergebnis. Positive = income resp. cost. */
-export function bwa(app: App, locationId: string, from: string, to: string, opts: { months?: boolean } = {}) {
-  const chart = chartMap(app, locationId);
-  const rows = app.db.all<{ account: string; month: string; net: number }>(
+export async function bwa(app: App, locationId: string, from: string, to: string, opts: { months?: boolean } = {}) {
+  const chart = (await chartMap(app, locationId));
+  const rows = (await app.db.all<{ account: string; month: string; net: number }>(
     `SELECT l.account, substr(e.date, 1, 7) AS month, SUM(CASE l.side WHEN 'S' THEN l.cents ELSE -l.cents END) AS net
      FROM acc_lines l JOIN acc_entries e ON e.id = l.entry_id
      WHERE l.location_id = ? AND e.date >= ? AND e.date <= ? GROUP BY l.account, substr(e.date, 1, 7)`,
     locationId, from, to,
-  );
+  ));
   const months = monthRange(from.slice(0, 7), to.slice(0, 7));
   const groups = new Map<string, BwaGroup>();
   for (const r of rows) {
@@ -160,14 +160,14 @@ export interface Recognized {
  * - cash: the date the money moved. A booking against a receivable/payable counts when payments for the same
  *   document (account + document number) are booked, in proportion to what has been paid.
  */
-export function recognize(app: App, locationId: string, to: string, basis: 'accrual' | 'cash'): Recognized {
-  const chart = chartMap(app, locationId);
+export async function recognize(app: App, locationId: string, to: string, basis: 'accrual' | 'cash'): Promise<Recognized> {
+  const chart = (await chartMap(app, locationId));
   const out: Recognized = { recs: [], vat_paid: [], withdrawals: [], deposits: [] };
-  const entries = app.db.all<{ id: string; number: string; date: string; doc_ref: string; postings: string }>(
+  const entries = (await app.db.all<{ id: string; number: string; date: string; doc_ref: string; postings: string }>(
     'SELECT id, number, date, doc_ref, postings FROM acc_entries WHERE location_id = ? AND date <= ? ORDER BY date, seq',
     locationId,
     to,
-  );
+  ));
   const docs = new Map<string, { items: Map<string, Rec>; gross: number; events: { date: string; cents: number }[] }>();
   const doc = (key: string) => {
     let d = docs.get(key);
@@ -256,10 +256,10 @@ export interface EuerGroup {
 }
 
 /** Einnahmen-Überschuss-Rechnung overview: income and expenses by group when paid, VAT shown separately. */
-export function euer(app: App, locationId: string, from: string, to: string) {
-  const settings = getSettings(app, locationId);
-  const chart = chartMap(app, locationId);
-  const r = recognize(app, locationId, to, 'cash');
+export async function euer(app: App, locationId: string, from: string, to: string) {
+  const settings = (await getSettings(app, locationId));
+  const chart = (await chartMap(app, locationId));
+  const r = (await recognize(app, locationId, to, 'cash'));
   const build = (type: 'income' | 'expense') => {
     const map = new Map<string, EuerGroup>();
     let vat = 0;
@@ -340,12 +340,12 @@ export function vatPeriod(period: string): { from: string; to: string; label: st
  * Overview of the Kennzahlen of the Umsatzsteuer-Voranmeldung (81/86 revenue, 41/43/21 tax-free, 46/47 and 67 reverse
  * charge, 66 input tax, 83 balance). Preparation only – the advisor files the return; nothing is sent to ELSTER.
  */
-export function ustva(app: App, locationId: string, period: string) {
-  const settings = getSettings(app, locationId);
+export async function ustva(app: App, locationId: string, period: string) {
+  const settings = (await getSettings(app, locationId));
   const { from, to, label } = vatPeriod(period);
-  const accrual = recognize(app, locationId, to, 'accrual').recs.filter((x) => inRange(x.date, from, to));
+  const accrual = (await recognize(app, locationId, to, 'accrual')).recs.filter((x) => inRange(x.date, from, to));
   // Ist-Versteuerung: the tax on revenue is due when the money arrives; input tax is deductible with the invoice.
-  const out = settings.vat_method === 'ist' ? recognize(app, locationId, to, 'cash').recs.filter((x) => inRange(x.date, from, to)) : accrual;
+  const out = settings.vat_method === 'ist' ? (await recognize(app, locationId, to, 'cash')).recs.filter((x) => inRange(x.date, from, to)) : accrual;
   const sumBy = (recs: Rec[], codes: TaxCode[], f: 'net' | 'tax') => recs.filter((x) => codes.includes(x.code)).reduce((n, x) => n + x[f], 0);
   const base19 = sumBy(out, ['ust19'], 'net');
   const tax19 = sumBy(out, ['ust19'], 'tax');
@@ -403,14 +403,14 @@ export interface OpenItem {
 }
 
 /** Offene Posten of the receivable or payable accounts, grouped by document number (Belegfeld 1 in DATEV). */
-export function openItems(app: App, locationId: string, type: 'receivable' | 'payable', asof: string) {
-  const rows = app.db.all<{ account: string; doc_ref: string; bal: number; date: string; party: string | null; due: string | null }>(
+export async function openItems(app: App, locationId: string, type: 'receivable' | 'payable', asof: string) {
+  const rows = (await app.db.all<{ account: string; doc_ref: string; bal: number; date: string; party: string | null; due: string | null }>(
     `SELECT l.account, e.doc_ref, SUM(CASE l.side WHEN 'S' THEN l.cents ELSE -l.cents END) AS bal, MIN(e.doc_date) AS date,
             MAX(NULLIF(e.party_name, '')) AS party, MIN(e.due_date) AS due
      FROM acc_lines l JOIN acc_entries e ON e.id = l.entry_id JOIN acc_accounts a ON a.location_id = l.location_id AND a.number = l.account
-     WHERE l.location_id = ? AND a.kind = ? AND e.date <= ? GROUP BY l.account, e.doc_ref HAVING bal != 0 ORDER BY date, e.doc_ref`,
+     WHERE l.location_id = ? AND a.kind = ? AND e.date <= ? GROUP BY l.account, e.doc_ref HAVING SUM(CASE l.side WHEN 'S' THEN l.cents ELSE -l.cents END) != 0 ORDER BY date, e.doc_ref`,
     locationId, type, asof,
-  );
+  ));
   const day = (s: string) => Math.floor(Date.parse(`${s}T00:00:00Z`) / 864e5);
   const items: OpenItem[] = rows.map((r) => {
     const open = type === 'receivable' ? r.bal : -r.bal;
@@ -429,9 +429,9 @@ export function openItems(app: App, locationId: string, type: 'receivable' | 'pa
 
 // --- summary --------------------------------------------------------------------------------------------
 
-export function summary(app: App, locationId: string, from: string, to: string) {
-  const b = bwa(app, locationId, from, to);
-  const entries = app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM acc_entries WHERE location_id = ? AND date >= ? AND date <= ?', locationId, from, to)?.n ?? 0;
+export async function summary(app: App, locationId: string, from: string, to: string) {
+  const b = (await bwa(app, locationId, from, to));
+  const entries = (await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM acc_entries WHERE location_id = ? AND date >= ? AND date <= ?', locationId, from, to))?.n ?? 0;
   const byAccount = b.groups.flatMap((g) => g.accounts.map((a) => ({ account: a.account, name: a.name, type: g.type, cents: a.cents })));
   return {
     from,
@@ -442,7 +442,7 @@ export function summary(app: App, locationId: string, from: string, to: string) 
     expenses_cents: b.groups.filter((g) => g.type === 'expense').reduce((n, g) => n + g.cents, 0),
     result_cents: b.totals.result_cents,
     top_expenses: byAccount.filter((a) => a.type === 'expense').sort((x, y) => y.cents - x.cents).slice(0, 5),
-    open_receivables_cents: openItems(app, locationId, 'receivable', to).total_cents,
-    open_payables_cents: openItems(app, locationId, 'payable', to).total_cents,
+    open_receivables_cents: (await openItems(app, locationId, 'receivable', to)).total_cents,
+    open_payables_cents: (await openItems(app, locationId, 'payable', to)).total_cents,
   };
 }

@@ -62,12 +62,12 @@ function refOf(meta: unknown): string {
 }
 
 /** The mapped record behind a passage: by Cognee's data id, then by the reference stored with the item. */
-function itemOf(app: App, loc: string, ds: OwnedDataset, chunk: any): ItemRow | undefined {
+async function itemOf(app: App, loc: string, ds: OwnedDataset, chunk: any): Promise<ItemRow | undefined> {
   const docId = String(chunk?.document_id ?? chunk?.documentId ?? '');
-  let item = docId ? app.db.get<ItemRow>('SELECT * FROM cognee_items WHERE location_id = ? AND type = ? AND data_id = ?', loc, ds.type, docId) : undefined;
+  let item = docId ? (await app.db.get<ItemRow>('SELECT * FROM cognee_items WHERE location_id = ? AND type = ? AND data_id = ?', loc, ds.type, docId)) : undefined;
   if (!item) {
     const [type, kind, ...rid] = refOf(chunk?.external_metadata ?? chunk?.externalMetadata).split(':');
-    if (type === ds.type && kind && rid.length) item = getItem(app, loc, ds.type, kind, rid.join(':'));
+    if (type === ds.type && kind && rid.length) item = (await getItem(app, loc, ds.type, kind, rid.join(':')));
   }
   return item;
 }
@@ -131,9 +131,9 @@ export async function recall(app: App, client: LocationClient, o: { query: strin
   let unresolved = 0;
   for (const { ds, result } of accepted) {
     for (const chunk of Array.isArray(result) ? result : []) {
-      const item = itemOf(app, loc, ds, chunk);
+      const item = (await itemOf(app, loc, ds, chunk));
       const kind = item ? kindOf(item.type, item.kind) : undefined;
-      const info = item && kind ? kind.describe(app, loc, item.record_id, item.parent_id) : null;
+      const info = item && kind ? (await kind.describe(app, loc, item.record_id, item.parent_id)) : null;
       // Not a record HyperLevel knows (erased, deleted, replaced): not shown.
       if (!item || !info) {
         unresolved++;
@@ -151,7 +151,7 @@ export async function recall(app: App, client: LocationClient, o: { query: strin
 
   if (o.mode === 'answer' && out.results.length) {
     // An answer is composed by the server's model from its graph – not while deletions are still queued for this sub-account.
-    if (pendingDeletions(app, loc) > 0) out.note = 'Eine Antwort gibt es erst, wenn laufende Löschungen in Cognee abgeschlossen sind – hier die Fundstellen.';
+    if ((await pendingDeletions(app, loc)) > 0) out.note = 'Eine Antwort gibt es erst, wenn laufende Löschungen in Cognee abgeschlossen sind – hier die Fundstellen.';
     else {
       const ans = await client.search(datasets, query, 'GRAPH_COMPLETION', limit, ANSWER_PROMPT);
       const texts: { type: CogneeType; text: string }[] = [];

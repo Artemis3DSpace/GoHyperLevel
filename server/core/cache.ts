@@ -13,7 +13,7 @@ import type { Ctx } from './http.js';
  * so two people never share an answer unless the route is identical for them. The returned value is
  * shared between requests: do not mutate it afterwards.
  */
-export function cached<T>(app: App, ctx: Ctx, ttlMs: number, fn: () => T): T {
+export async function cached<T>(app: App, ctx: Ctx, ttlMs: number, fn: () => T): Promise<T> {
   const key = `route:${ctx.path}?${ctx.url.search}|${ctx.locationId}|${ctx.user?.id ?? ''}|${ctx.via ?? ''}`;
-  return app.db.memo(key, ttlMs, fn);
+  return (await app.db.memo(key, ttlMs, fn));
 }

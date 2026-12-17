@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, redirect, type Ctx, type RawResult } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -63,7 +64,7 @@ export const helpdeskPortalModule: Module = {
       if (!k) throw new HttpError(501, 'Member portal is unavailable');
       return k;
     };
-    const enabled = (loc: string) => loadHelpdeskSettings(app, loc).portal.enabled;
+    const enabled = async (loc: string) => (await loadHelpdeskSettings(app, loc)).portal.enabled;
     const base = (p: Portal) => `${p.base}/tickets`;
     const csrf = (m: Member) => sha256(`${app.config.secret}:helpdesk-form:${m.sessionHash}`).slice(0, 32);
     const tokenInput = (m: Member) => `<input type="hidden" name="csrf" value="${csrf(m)}">`;
@@ -71,58 +72,57 @@ export const helpdeskPortalModule: Module = {
     const when = (p: Portal, iso: string) => escapeHtml(formatInTz(iso, tz(p), { weekday: undefined }));
     const pill = (kind: string, label?: string) => `<span class="st ${escapeHtml(kind)}">${escapeHtml(label || KIND_LABEL[kind] || kind)}</span>`;
     const statusLabel = (t: any) => (t.status_kind === 'waiting' ? KIND_LABEL.waiting : t.status || KIND_LABEL[t.status_kind]);
-    const mine = (p: Portal, m: Member) =>
-      db
-        .all(`SELECT * FROM tickets WHERE location_id = ? AND contact_id = ? AND merged_into IS NULL ORDER BY (status_kind IN ('new','open','waiting')) DESC, updated_at DESC LIMIT 200`, p.locationId, m.contact.id)
-        .map((t) => ticketOut(app, t));
+    const mine = async (p: Portal, m: Member) =>
+      (await asyncMap((await db
+        .all(`SELECT * FROM tickets WHERE location_id = ? AND contact_id = ? AND merged_into IS NULL ORDER BY (status_kind IN ('new','open','waiting')) DESC, updated_at DESC LIMIT 200`, p.locationId, m.contact.id)), (t) => ticketOut(app, t)));
 
     const frame = (p: Portal, m: Member, title: string, body: string, status = 200) => kit().page(p, { title, body, member: m, status, head: HEAD_CSS });
 
     // --- portal hooks ----------------------------------------------------------------------------
     app.services.portalHeader = [
       ...(app.services.portalHeader ?? []),
-      (p: Portal) => (enabled(p.locationId) ? `<a class="hd-link" href="${base(p)}" aria-label="My requests">${ICON_INBOX}<span>My requests</span></a>` : ''),
+      async (p: Portal) => ((await enabled(p.locationId)) ? `<a class="hd-link" href="${base(p)}" aria-label="My requests">${ICON_INBOX}<span>My requests</span></a>` : ''),
     ];
     app.services.portalDashboard = [
       ...(app.services.portalDashboard ?? []),
-      (p: Portal, m: Member) => {
+      async (p: Portal, m: Member) => {
         // Only for members who already wrote to us – a course-only portal keeps its own start page (the top link stays).
-        if (!enabled(p.locationId) || !db.get('SELECT 1 FROM tickets WHERE location_id = ? AND contact_id = ? LIMIT 1', p.locationId, m.contact.id)) return '';
-        const open = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM tickets WHERE location_id = ? AND contact_id = ? AND status_kind IN ('new','open','waiting') AND merged_into IS NULL`, p.locationId, m.contact.id)!.n;
-        const waiting = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM tickets WHERE location_id = ? AND contact_id = ? AND status_kind = 'waiting' AND merged_into IS NULL`, p.locationId, m.contact.id)!.n;
+        if (!(await enabled(p.locationId)) || !(await db.get('SELECT 1 FROM tickets WHERE location_id = ? AND contact_id = ? LIMIT 1', p.locationId, m.contact.id))) return '';
+        const open = (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM tickets WHERE location_id = ? AND contact_id = ? AND status_kind IN ('new','open','waiting') AND merged_into IS NULL`, p.locationId, m.contact.id))!.n;
+        const waiting = (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM tickets WHERE location_id = ? AND contact_id = ? AND status_kind = 'waiting' AND merged_into IS NULL`, p.locationId, m.contact.id))!.n;
         return `<section class="hd-dash"><h2>${ICON_INBOX} My requests</h2><div class="hd-card"><div>${open ? `<strong>${open} open ${open === 1 ? 'request' : 'requests'}</strong>${waiting ? `<div class="muted small">${waiting} waiting for your reply</div>` : ''}` : '<strong>All requests resolved</strong><div class="muted small">New question or issue? Write to us any time.</div>'}</div><a class="btn" href="${base(p)}">${open ? 'View requests' : 'Submit request'}</a></div></section>`;
       },
     ];
     app.services.portalMemberCheck = [
       ...(app.services.portalMemberCheck ?? []),
-      (loc: string, cid: string) => {
-        const s = loadHelpdeskSettings(app, loc).portal;
+      async (loc: string, cid: string) => {
+        const s = (await loadHelpdeskSettings(app, loc)).portal;
         if (!s.enabled) return false;
-        return s.any_contact || !!db.get('SELECT 1 FROM tickets WHERE location_id = ? AND contact_id = ? LIMIT 1', loc, cid);
+        return s.any_contact || !!(await db.get('SELECT 1 FROM tickets WHERE location_id = ? AND contact_id = ? LIMIT 1', loc, cid));
       },
     ];
     app.services.portalNextPrefixes = [...(app.services.portalNextPrefixes ?? []), 'tickets'];
 
     // --- helpers ---------------------------------------------------------------------------------
-    const withMember = (ctx: Ctx, fn: (p: Portal, m: Member) => RawResult | Promise<RawResult>) => {
+    const withMember = async (ctx: Ctx, fn: (p: Portal, m: Member) => RawResult | Promise<RawResult>) => {
       const k = kit();
-      const p = k.resolve(ctx.params.p);
+      const p = await k.resolve(ctx.params.p);
       if (!p) return k.unknownPortal();
-      const m = k.memberOf(ctx, p);
+      const m = await k.memberOf(ctx, p);
       if (!m) return ctx.method === 'GET' ? k.loginPage(p, { status: 401, next: ctx.path }) : redirect(p.base, 303);
-      if (!enabled(p.locationId)) return k.notFoundPage(p, m);
+      if (!(await enabled(p.locationId))) return k.notFoundPage(p, m);
       if (ctx.method !== 'GET' && (!k.sameOrigin(ctx) || !safeEqual(ctx.body?.csrf, csrf(m)))) return frame(p, m, 'Notice', `<div class="panel empty"><h1>Please reload</h1><p class="muted">The page was open for too long. Please reload and submit again.</p><a class="btn" href="${base(p)}">Back to my requests</a></div>`, 403);
       return fn(p, m);
     };
-    const ticketOf = (p: Portal, m: Member, n: string) => {
+    const ticketOf = async (p: Portal, m: Member, n: string) => {
       if (!/^\d{1,9}$/.test(n)) return undefined;
-      const row = db.get('SELECT id FROM tickets WHERE location_id = ? AND contact_id = ? AND number = ?', p.locationId, m.contact.id, Number(n));
-      const t = row ? getTicketRow(app, p.locationId, row.id) : undefined;
-      return t?.merged_into ? getTicketRow(app, p.locationId, t.merged_into) : t;
+      const row = (await db.get('SELECT id FROM tickets WHERE location_id = ? AND contact_id = ? AND number = ?', p.locationId, m.contact.id, Number(n)));
+      const t = row ? (await getTicketRow(app, p.locationId, row.id)) : undefined;
+      return t?.merged_into ? (await getTicketRow(app, p.locationId, t.merged_into)) : t;
     };
 
-    const newForm = (p: Portal, m: Member, err = '', v: { subject?: string; body?: string; category?: string } = {}) => {
-      const cats = loadHelpdeskSettings(app, p.locationId).categories;
+    const newForm = async (p: Portal, m: Member, err = '', v: { subject?: string; body?: string; category?: string } = {}) => {
+      const cats = (await loadHelpdeskSettings(app, p.locationId)).categories;
       return `<section class="panel hd-form"><h2>New request</h2><form method="post" action="${base(p)}">${tokenInput(m)}
 <label for="s">Subject</label><input id="s" name="subject" maxlength="200" required value="${escapeHtml(v.subject ?? '')}" placeholder="What is it about?">
 ${cats.length ? `<label for="k">Topic</label><select id="k" name="category"><option value="">Please select…</option>${cats.map((c) => `<option${v.category === c ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('')}</select>` : ''}
@@ -130,8 +130,8 @@ ${cats.length ? `<label for="k">Topic</label><select id="k" name="category"><opt
 ${err ? `<p class="err" style="color:#dc2626">${escapeHtml(err)}</p>` : ''}<button class="btn wide">Submit request</button></form></section>`;
     };
 
-    const listPage = (p: Portal, m: Member, err = '', v = {}) => {
-      const list = mine(p, m);
+    const listPage = async (p: Portal, m: Member, err = '', v = {}) => {
+      const list = (await mine(p, m));
       const rows = list
         .map((t) => `<a class="hd-row" href="${base(p)}/${t.number}"><div class="t"><strong>${escapeHtml(t.subject)}</strong><div class="m">#${t.number} · updated ${when(p, t.updated_at)}</div></div>${pill(t.status_kind, statusLabel(t))}</a>`)
         .join('');
@@ -140,14 +140,14 @@ ${err ? `<p class="err" style="color:#dc2626">${escapeHtml(err)}</p>` : ''}<butt
         m,
         'My requests',
         `<div class="crumb"><a href="${p.base}">Home</a></div><h1>My requests</h1><p class="muted" style="margin:0 0 20px">Here you can see all of your requests and our replies.</p>
-<div class="hd-grid"><section class="panel hd-list">${rows || '<div class="empty"><h2>No requests yet</h2><p class="muted">As soon as you write to us, you will see the status here.</p></div>'}</section>${newForm(p, m, err, v)}</div>`,
+<div class="hd-grid"><section class="panel hd-list">${rows || '<div class="empty"><h2>No requests yet</h2><p class="muted">As soon as you write to us, you will see the status here.</p></div>'}</section>${(await newForm(p, m, err, v))}</div>`,
       );
     };
 
     const PUBLIC_EVENTS = ['created', 'reply', 'auto_reply', 'customer_reply', 'status'];
-    const detailPage = (p: Portal, m: Member, t: any, notice = '') => {
-      const out = ticketOut(app, t);
-      const events = db.all(`SELECT e.*, u.name AS user_name FROM ticket_events e LEFT JOIN users u ON u.id = e.user_id WHERE e.ticket_id = ? AND e.type IN (${PUBLIC_EVENTS.map(() => '?').join(',')}) ORDER BY e.created_at, e.rowid`, t.id, ...PUBLIC_EVENTS);
+    const detailPage = async (p: Portal, m: Member, t: any, notice = '') => {
+      const out = await ticketOut(app, t);
+      const events = (await db.all(`SELECT e.*, u.name AS user_name FROM ticket_events e LEFT JOIN users u ON u.id = e.user_id WHERE e.ticket_id = ? AND e.type IN (${PUBLIC_EVENTS.map(() => '?').join(',')}) ORDER BY e.created_at, e.rowid`, t.id, ...PUBLIC_EVENTS));
       const team = escapeHtml(p.name);
       const items = events
         .map((e) => {
@@ -182,29 +182,29 @@ ${err ? `<p class="err" style="color:#dc2626">${escapeHtml(err)}</p>` : ''}<butt
       withMember(ctx, async (p, m) => {
         const subject = String(ctx.body?.subject ?? '').trim().slice(0, 200);
         const body = String(ctx.body?.body ?? '').trim().slice(0, 20_000);
-        const cats = loadHelpdeskSettings(app, p.locationId).categories;
+        const cats = (await loadHelpdeskSettings(app, p.locationId)).categories;
         const category = cats.includes(String(ctx.body?.category ?? '')) ? String(ctx.body.category) : '';
         if (!subject || !body) return listPage(p, m, 'Please fill in the subject and message.', { subject, body, category });
-        const t = createTicket(app, p.locationId, { subject, description: body, contact_id: m.contact.id, category, source: 'Portal', channel: m.contact.email ? 'email' : '' }, { via: 'portal' });
+        const t = (await createTicket(app, p.locationId, { subject, description: body, contact_id: m.contact.id, category, source: 'Portal', channel: m.contact.email ? 'email' : '' }, { via: 'portal' }));
         await sendAutoReply(app, p.locationId, t.id).catch(() => null);
         return redirect(`${base(p)}/${t.number}?neu=1`, 303);
       }),
     );
     router.get('/portal/:p/tickets/:n', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
-        const t = ticketOf(p, m, ctx.params.n);
+      withMember(ctx, async (p, m) => {
+        const t = (await ticketOf(p, m, ctx.params.n));
         if (!t) return kit().notFoundPage(p, m);
         return detailPage(p, m, t, ctx.query.get('neu') === '1' ? 'Thank you! We have received your request.' : ctx.query.get('ok') === '1' ? 'Your message has been sent.' : '');
       }),
     );
     router.post('/portal/:p/tickets/:n/reply', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
-        const t = ticketOf(p, m, ctx.params.n);
+      withMember(ctx, async (p, m) => {
+        const t = (await ticketOf(p, m, ctx.params.n));
         if (!t || t.status_kind === 'closed') return kit().notFoundPage(p, m);
         const body = String(ctx.body?.body ?? '').trim().slice(0, 20_000);
         if (!body) return detailPage(p, m, t);
-        const next = addCustomerMessage(app, t, { body, via: 'portal', channel: 'portal' });
-        if (next.owner_id) void Promise.resolve(app.services.pushNotify?.({ userIds: [next.owner_id], kind: 'messages', title: `Reply on ticket #${next.number}`, body: body.slice(0, 140), url: `/app/tickets/${next.id}`, tag: `ticket-${next.id}` })).catch(() => {});
+        const next = (await addCustomerMessage(app, t, { body, via: 'portal', channel: 'portal' }));
+        if (next.owner_id) void Promise.resolve((await app.services.pushNotify?.({ userIds: [next.owner_id], kind: 'messages', title: `Reply on ticket #${next.number}`, body: body.slice(0, 140), url: `/app/tickets/${next.id}`, tag: `ticket-${next.id}` }))).catch(() => {});
         return redirect(`${base(p)}/${t.number}?ok=1`, 303);
       }),
     );

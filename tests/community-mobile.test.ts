@@ -75,22 +75,22 @@ describe('community on the phone', () => {
     expect((await app('POST', `/api/mobile/community/requests/${anna.id}`, limited, { action: 'approve' })).status).toBe(404);
     expect((await app('POST', `/api/mobile/community/requests/${anna.id}`, admin, { action: 'approve' })).data).toEqual({ ok: true });
     expect((await app('POST', `/api/mobile/community/requests/${ben.id}`, admin, { action: 'reject', note: 'Passt leider nicht' })).data).toEqual({ ok: true });
-    expect(t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', anna.id)!.status).toBe('active');
-    expect(t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', ben.id)!.status).toBe('rejected');
+    expect((await t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', anna.id))!.status).toBe('active');
+    expect((await t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', ben.id))!.status).toBe('rejected');
     expect((await app('GET', '/api/mobile/community', admin)).data.totals.pending_requests).toBe(0);
     // The relayed writes are in the audit log as coming from the app.
-    expect(t.app.db.all<any>(`SELECT action FROM audit_log WHERE via = 'app' AND action LIKE 'community.%'`).length).toBeGreaterThan(0);
+    expect((await t.app.db.all<any>(`SELECT action FROM audit_log WHERE via = 'app' AND action LIKE 'community.%'`)).length).toBeGreaterThan(0);
   });
 
   it('settles reports of posts and of messages', async () => {
-    const annaId = t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'anna@example.de'`)!.id;
+    const annaId = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'anna@example.de'`))!.id;
     const post = (await t.api.post(`/api/community/groups/${g.id}/posts`, { title: 'Heikles Thema', body: 'Text', channel_id: g.channels[0].id })).data;
-    t.app.db.run(`INSERT INTO community_reports (id, location_id, group_id, kind, target_id, contact_id, reason, status, created_at) VALUES ('rep1', ?, ?, 'post', ?, ?, 'Werbung', 'open', ?)`, loc, g.id, post.id, annaId, new Date().toISOString());
+    await t.app.db.run(`INSERT INTO community_reports (id, location_id, group_id, kind, target_id, contact_id, reason, status, created_at) VALUES ('rep1', ?, ?, 'post', ?, ?, 'Werbung', 'open', ?)`, loc, g.id, post.id, annaId, new Date().toISOString());
     // A second member in the same group, so a message can be reported.
     const carl = (await t.api.post('/api/contacts', { email: 'carl@example.de', first_name: 'Carl' })).data;
     await t.api.post(`/api/community/groups/${g.id}/memberships`, { contact_id: carl.id });
-    const { message } = sendDm(t.app, loc, carl.id, annaId, 'Kauf jetzt bei mir!');
-    t.app.db.run(`INSERT INTO community_dm_reports (id, location_id, thread_id, message_id, reporter_id, reason, status, created_at) VALUES ('dmrep1', ?, ?, ?, ?, 'Spam', 'open', ?)`, loc, message.thread_id, message.id, annaId, new Date().toISOString());
+    const { message } = (await sendDm(t.app, loc, carl.id, annaId, 'Kauf jetzt bei mir!'));
+    await t.app.db.run(`INSERT INTO community_dm_reports (id, location_id, thread_id, message_id, reporter_id, reason, status, created_at) VALUES ('dmrep1', ?, ?, ?, ?, 'Spam', 'open', ?)`, loc, message.thread_id, message.id, annaId, new Date().toISOString());
     const list = (await app('GET', '/api/mobile/community/reports', admin)).data;
     expect(list.map((r: any) => [r.kind, r.reason]).sort()).toEqual([['dm', 'Spam'], ['post', 'Werbung']]);
     expect(list.find((r: any) => r.kind === 'post').text).toContain('Heikles Thema');
@@ -98,15 +98,15 @@ describe('community on the phone', () => {
     expect((await app('POST', '/api/mobile/community/reports/rep1', admin, { action: 'ban' })).status).toBe(400);
     expect((await app('POST', '/api/mobile/community/reports/rep1', limited, { action: 'hide' })).status).toBe(404);
     expect((await app('POST', '/api/mobile/community/reports/rep1', admin, { action: 'hide' })).data).toEqual({ ok: true });
-    expect(t.app.db.get<any>('SELECT status FROM community_posts WHERE id = ?', post.id)!.status).toBe('hidden');
+    expect((await t.app.db.get<any>('SELECT status FROM community_posts WHERE id = ?', post.id))!.status).toBe('hidden');
     expect((await app('POST', '/api/mobile/community/reports/dmrep1?kind=dm', admin, { action: 'remove' })).data).toEqual({ ok: true });
-    expect(t.app.db.get<any>('SELECT status FROM community_dm_messages WHERE id = ?', message.id)!.status).toBe('removed');
+    expect((await t.app.db.get<any>('SELECT status FROM community_dm_messages WHERE id = ?', message.id))!.status).toBe('removed');
     expect((await app('GET', '/api/mobile/community/reports', admin)).data).toEqual([]);
   });
 
   it('reads and answers messages from members, and posts as the team', async () => {
-    const c = t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'carl@example.de'`)!.id;
-    sendDm(t.app, loc, c, TEAM, 'Hast du kurz Zeit für eine Frage?');
+    const c = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'carl@example.de'`))!.id;
+    await sendDm(t.app, loc, c, TEAM, 'Hast du kurz Zeit für eine Frage?');
     const threads = (await app('GET', '/api/mobile/community/messages', admin)).data;
     expect(threads[0]).toMatchObject({ contact_id: c, unread: 1, location_id: loc, last_preview: 'Hast du kurz Zeit für eine Frage?' });
     expect((await app('GET', '/api/mobile/community', admin)).data.totals.unread_team_messages).toBe(1);
@@ -115,12 +115,12 @@ describe('community on the phone', () => {
     expect((await app('GET', '/api/mobile/community', admin)).data.totals.unread_team_messages).toBe(0); // opened = read
     const reply = await app('POST', `/api/mobile/community/messages/${c}`, admin, { body: 'Klar, schieß los.', from_name: 'Sabine' });
     expect(reply.status).toBe(200);
-    expect(t.app.db.get<any>(`SELECT sender_name FROM community_dm_messages WHERE body = 'Klar, schieß los.'`)!.sender_name).toBe('Sabine');
+    expect((await t.app.db.get<any>(`SELECT sender_name FROM community_dm_messages WHERE body = 'Klar, schieß los.'`))!.sender_name).toBe('Sabine');
     expect((await app('POST', `/api/mobile/community/messages/${c}`, admin, { body: ' ' })).status).toBe(400);
     expect((await app('GET', `/api/mobile/community/messages/${c}`, limited)).status).toBe(404);
     const post = await app('POST', '/api/mobile/community/posts', admin, { group_id: g.id, title: 'Vom Handy', body: 'Hallo Club', pinned: true });
     expect(post.status).toBe(200);
-    expect(t.app.db.get<any>('SELECT pinned FROM community_posts WHERE id = ?', post.data.id)!.pinned).toBe(1);
+    expect((await t.app.db.get<any>('SELECT pinned FROM community_posts WHERE id = ?', post.data.id))!.pinned).toBe(1);
     expect((await app('POST', '/api/mobile/community/posts', admin, { group_id: 'fremd', title: 'x' })).status).toBe(404);
   });
 

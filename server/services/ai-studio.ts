@@ -323,9 +323,9 @@ export interface TurnDeps {
   ws: Workspace;
   stack: Stack;
   build: () => Promise<BuildResult>;
-  logs: () => string;
-  budgetProblem: () => string | null;
-  record: (r: ChatResult) => number;
+  logs: () => Promise<string> | string;
+  budgetProblem: () => Promise<string | null> | string | null;
+  record: (r: ChatResult) => Promise<number> | number;
   maxSteps?: number;
 }
 export interface TurnOutcome {
@@ -350,7 +350,7 @@ export async function runTurn(d: TurnDeps, prompt: string, history: { prompt: st
   messages.push({ role: 'user', content: [{ type: 'text', text: prompt }] });
   let builtAfterChange = true;
   for (let step = 0; step < (d.maxSteps ?? 20); step++) {
-    const problem = d.budgetProblem();
+    const problem = await d.budgetProblem();
     if (problem) {
       o.error = problem;
       break;
@@ -359,7 +359,7 @@ export async function runTurn(d: TurnDeps, prompt: string, history: { prompt: st
     o.thought_ms += r.ms;
     o.input_tokens += r.usage.input_tokens + r.usage.cache_read_tokens + r.usage.cache_write_tokens;
     o.output_tokens += r.usage.output_tokens;
-    o.cost_micros += d.record(r);
+    o.cost_micros += await d.record(r);
     o.model = r.model || o.model;
     messages.push(r.message);
     if (!r.toolCalls.length) {
@@ -405,7 +405,7 @@ export async function runTurn(d: TurnDeps, prompt: string, history: { prompt: st
             break;
           }
           case 'read_logs':
-            content = d.logs() || '(keine Logs)';
+            content = (await d.logs()) || '(keine Logs)';
             break;
           default:
             ok = false;

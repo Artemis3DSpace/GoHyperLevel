@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, redirect, type RawResult } from '../core/http.js';
 import { hashPasswordAsync, id, normalizeEmail, now, sha256, token } from '../core/util.js';
@@ -96,14 +97,14 @@ export const cloudSignupModule: Module = {
     }
     Object.assign(app.services.cloud, { resetLimits: () => hits.clear() });
 
-    const checkMail = (title = 'Bitte prüfe dein Postfach') =>
-      servePage(messagePage(pageCtx(app), { title, text: 'Wir haben dir eine E-Mail geschickt. Mit einem Klick auf den Link darin bestätigst du deine Adresse – danach geht es direkt weiter. Der Link gilt 24 Stunden.', action: ['/cloud', 'Zurück zu den Preisen'] }));
-    const message = (title: string, text: string, status = 200, o: { action?: [string, string]; head?: string; error?: string; method?: { action: string; label: string; passwords?: boolean } } = {}) => servePage(messagePage(pageCtx(app), { title, text, ...o }), status);
+    const checkMail = async (title = 'Bitte prüfe dein Postfach') =>
+      servePage(messagePage((await pageCtx(app)), { title, text: 'Wir haben dir eine E-Mail geschickt. Mit einem Klick auf den Link darin bestätigst du deine Adresse – danach geht es direkt weiter. Der Link gilt 24 Stunden.', action: ['/cloud', 'Zurück zu den Preisen'] }));
+    const message = async (title: string, text: string, status = 200, o: { action?: [string, string]; head?: string; error?: string; method?: { action: string; label: string; passwords?: boolean } } = {}) => servePage(messagePage((await pageCtx(app)), { title, text, ...o }), status);
 
     // --- Stripe: the Checkout of a verified signup -----------------------------------------------------------------
     /** A promotion code of the operator's Stripe account, or null when it does not exist / is not active. */
     async function promotion(code: string): Promise<string | null> {
-      if (!code || !stripeKeyOf(app)) return null;
+      if (!code || !(await stripeKeyOf(app))) return null;
       try {
         const r = await saasStripe(app, 'GET', '/v1/promotion_codes', { code, active: true, limit: 1 });
         return r?.data?.[0]?.id ?? null;
@@ -113,8 +114,8 @@ export const cloudSignupModule: Module = {
     }
 
     async function createCheckout(signup: Signup): Promise<string> {
-      const s = cloudSettings(app);
-      const plan = planById(app, planIdOf(signup.plan_key));
+      const s = (await cloudSettings(app));
+      const plan = (await planById(app, planIdOf(signup.plan_key)));
       if (!plan) throw new Error('Tarif nicht gefunden');
       const price = await app.services.saasPriceId(plan, signup.interval);
       const base = app.baseUrl();
@@ -137,95 +138,96 @@ export const cloudSignupModule: Module = {
       };
       const session = await saasStripe(app, 'POST', '/v1/checkout/sessions', params);
       if (!session?.id || !session?.url) throw new HttpError(502, 'Stripe hat keine Bezahlseite geliefert');
-      db.run(`UPDATE cloud_signups SET session_id = ?, status = 'checkout' WHERE id = ?`, session.id, signup.id);
+      await db.run(`UPDATE cloud_signups SET session_id = ?, status = 'checkout' WHERE id = ?`, session.id, signup.id);
       return String(session.url);
     }
 
     // --- provisioning --------------------------------------------------------------------------------------------------
     /** Tenant, sub-account, owner login, subscription row, acceptances – all or nothing. */
-    function provision(signup: Signup, stripe: { sub?: any; subId?: string; customer?: string } | null) {
-      const s = cloudSettings(app);
-      const plan = planById(app, planIdOf(signup.plan_key));
+    async function provision(signup: Signup, stripe: { sub?: any; subId?: string; customer?: string } | null) {
+      const s = (await cloudSettings(app));
+      const plan = (await planById(app, planIdOf(signup.plan_key)));
       if (!plan) throw new Error('Tarif nicht gefunden');
       // Never an account for an address nobody has proven (e-mail link or Google).
       if (!signup.verified_at) throw new Error('Die E-Mail-Adresse ist noch nicht bestätigt');
-      const out = db.tx(() => {
-        if (db.get('SELECT id FROM users WHERE email = ?', signup.email)) throw new Error('Für diese E-Mail gibt es schon ein Konto');
-        const slug = tenantSlug(signup.company, (x) => !!db.get('SELECT 1 AS x FROM cloud_tenants WHERE slug = ?', x));
+      const out = (await db.tx(async () => {
+        if ((await db.get('SELECT id FROM users WHERE email = ?', signup.email))) throw new Error('Für diese E-Mail gibt es schon ein Konto');
+        const taken = new Set((await db.all<{ slug: string }>('SELECT slug FROM cloud_tenants')).map((r) => r.slug));
+        const slug = tenantSlug(signup.company, (x) => taken.has(x));
         const settings: Record<string, any> = { email: { provider: 'log' }, sms: { provider: 'log' } };
         if (s.cloud_domain) settings.branding = { app_domain: `${slug}.${s.cloud_domain}` };
-        const loc = createLocation(db, signup.company, 'Europe/Berlin', { email: signup.email, settings });
-        const snap = s.default_snapshot_id ? db.get('SELECT * FROM snapshots WHERE id = ?', s.default_snapshot_id) : undefined;
+        const loc = await createLocation(db, signup.company, 'Europe/Berlin', { email: signup.email, settings });
+        const snap = s.default_snapshot_id ? (await db.get('SELECT * FROM snapshots WHERE id = ?', s.default_snapshot_id)) : undefined;
         let snapped = false;
         if (snap) {
           try {
             const data = validateSnapshot(JSON.parse(snap.data));
-            if (data.pipelines.length) db.run('DELETE FROM pipelines WHERE location_id = ?', loc.id);
-            applySnapshot(app, loc.id, data, { activateWorkflows: false });
+            if (data.pipelines.length) await db.run('DELETE FROM pipelines WHERE location_id = ?', loc.id);
+            await applySnapshot(app, loc.id, data, { activateWorkflows: false });
             snapped = true;
           } catch (e) {
-            logSaasEvent(app, loc.id, 'snapshot_failed', (e as Error).message);
+            await logSaasEvent(app, loc.id, 'snapshot_failed', (e as Error).message);
           }
         }
-        if (!snapped) starterContent(app, loc.id);
+        if (!snapped) await starterContent(app, loc.id);
         const userId = id();
-        db.insert('users', { id: userId, email: signup.email, name: signup.name || signup.company, password_hash: signup.password_hash || `!unset-${token(12)}`, role: 'member', locations: [loc.id], permissions: ALL_AREAS, created_at: now(), password_set: signup.password_hash ? 1 : 0 });
-        grantOwnerHr(app, loc.id, userId);
-        if (signup.google_sub) db.insert('auth_identities', { id: id(), user_id: userId, provider: 'google', subject: signup.google_sub, email: signup.email, name: signup.name, created_at: now(), last_login_at: now() });
+        await db.insert('users', { id: userId, email: signup.email, name: signup.name || signup.company, password_hash: signup.password_hash || `!unset-${token(12)}`, role: 'member', locations: [loc.id], permissions: ALL_AREAS, created_at: now(), password_set: signup.password_hash ? 1 : 0 });
+        await grantOwnerHr(app, loc.id, userId);
+        if (signup.google_sub) await db.insert('auth_identities', { id: id(), user_id: userId, provider: 'google', subject: signup.google_sub, email: signup.email, name: signup.name, created_at: now(), last_login_at: now() });
         const tid = id();
         const trialEnd = !stripe && s.trial_days > 0 ? new Date(Date.now() + s.trial_days * 864e5).toISOString() : null;
-        db.insert('cloud_tenants', { id: tid, name: signup.company, slug, email: signup.email, location_id: loc.id, owner_user_id: userId, coupon: signup.coupon, trial_started_at: s.trial_days > 0 ? now() : null, created_at: now(), updated_at: now() });
-        db.insert('cloud_locations', { location_id: loc.id, tenant_id: tid, role: 'primary', created_at: now() });
-        db.insert('cloud_members', { user_id: userId, tenant_id: tid, role: 'owner', all_locations: 1, created_at: now() });
+        await db.insert('cloud_tenants', { id: tid, name: signup.company, slug, email: signup.email, location_id: loc.id, owner_user_id: userId, coupon: signup.coupon, trial_started_at: s.trial_days > 0 ? now() : null, created_at: now(), updated_at: now() });
+        await db.insert('cloud_locations', { location_id: loc.id, tenant_id: tid, role: 'primary', created_at: now() });
+        await db.insert('cloud_members', { user_id: userId, tenant_id: tid, role: 'owner', all_locations: 1, created_at: now() });
         const fields = stripe?.sub
-          ? fromStripeSub(app, stripe.sub)
+          ? await fromStripeSub(app, stripe.sub)
           : stripe
             ? { billing: 'stripe' as const, status: s.trial_days > 0 ? ('trialing' as const) : ('active' as const), stripe_subscription: stripe.subId ?? '', stripe_customer: stripe.customer ?? '' }
             : { billing: 'manual' as const, status: s.trial_days > 0 ? ('trialing' as const) : ('active' as const), trial_end: trialEnd, current_period_end: trialEnd };
-        upsertSubscription(app, { ...fields, interval: signup.interval, location_id: loc.id, plan_id: plan.id, email: signup.email });
-        recordAcceptance(app, { signupId: signup.id, tenantId: tid, userId, ip: signup.ip, versions: JSON.parse(signup.legal || '{}') });
+        await upsertSubscription(app, { ...fields, interval: signup.interval, location_id: loc.id, plan_id: plan.id, email: signup.email });
+        await recordAcceptance(app, { signupId: signup.id, tenantId: tid, userId, ip: signup.ip, versions: JSON.parse(signup.legal || '{}') });
         const b2b = (JSON.parse(signup.legal || '{}') as { b2b?: Business }).b2b;
-        if (b2b) logCloudEvent(app, tid, 'b2b_confirmed', businessNote(b2b));
-        db.run(`UPDATE cloud_signups SET status = 'done', tenant_id = ?, location_id = ?, user_id = ?, password_hash = '', completed_at = ?, error = '' WHERE id = ?`, tid, loc.id, userId, now(), signup.id);
-        logCloudEvent(app, tid, 'provisioned', `${signup.company} · ${PLAN_INFO[signup.plan_key].name} (${signup.interval === 'year' ? 'jährlich' : 'monatlich'}${stripe ? '' : ', ohne Zahlungsmittel'})`);
-        if (s.trial_days > 0) logCloudEvent(app, tid, 'trial_started', `${s.trial_days} Tage`);
-        else logCloudEvent(app, tid, 'subscribed', PLAN_INFO[signup.plan_key].name);
+        if (b2b) await logCloudEvent(app, tid, 'b2b_confirmed', businessNote(b2b));
+        await db.run(`UPDATE cloud_signups SET status = 'done', tenant_id = ?, location_id = ?, user_id = ?, password_hash = '', completed_at = ?, error = '' WHERE id = ?`, tid, loc.id, userId, now(), signup.id);
+        await logCloudEvent(app, tid, 'provisioned', `${signup.company} · ${PLAN_INFO[signup.plan_key].name} (${signup.interval === 'year' ? 'jährlich' : 'monatlich'}${stripe ? '' : ', ohne Zahlungsmittel'})`);
+        if (s.trial_days > 0) await logCloudEvent(app, tid, 'trial_started', `${s.trial_days} Tage`);
+        else await logCloudEvent(app, tid, 'subscribed', PLAN_INFO[signup.plan_key].name);
         return { tid, loc, userId };
-      });
-      app.services.audit?.({ action: 'cloud.provisioned', summary: `${signup.company} (${signup.plan_key})`, userId: out.userId, locationId: out.loc.id, actor: 'Cloud-Anmeldung' });
+      }));
+      await app.services.audit?.({ action: 'cloud.provisioned', summary: `${signup.company} (${signup.plan_key})`, userId: out.userId, locationId: out.loc.id, actor: 'Cloud-Anmeldung' });
       return out;
     }
 
-    function welcome(tid: string, signup: Signup) {
-      const t = tenantById(app, tid) as Tenant;
-      const sub = db.get<{ trial_end: string | null }>('SELECT trial_end FROM saas_subscriptions WHERE location_id = ?', t.location_id);
+    async function welcome(tid: string, signup: Signup) {
+      const t = (await tenantById(app, tid)) as Tenant;
+      const sub = (await db.get<{ trial_end: string | null }>('SELECT trial_end FROM saas_subscriptions WHERE location_id = ?', t.location_id));
       const list = ['Firmendaten ergänzen: Einstellungen → Firma', 'E-Mail-Versand einrichten: Einstellungen → E-Mail & SMS', 'Erste Kontakte anlegen oder importieren', 'Die Akademie öffnen: kurze Touren für jeden Bereich'];
-      if (entitlements(signup.plan_key, cloudSettings(app)).users !== 1) list.push('Kolleginnen und Kollegen einladen: Einstellungen → Cloud-Konto → Team');
+      if (entitlements(signup.plan_key, (await cloudSettings(app))).users !== 1) list.push('Kolleginnen und Kollegen einladen: Einstellungen → Cloud-Konto → Team');
       if (signup.plan_key === 'agency') list.push('Eigenes Branding festlegen und den ersten Kunden-Account anlegen: Einstellungen → Cloud-Konto');
       return sendCloudMail(app, 'welcome', signup.email, { name: signup.name, company: signup.company, plan: PLAN_INFO[signup.plan_key].name, trial_end: sub?.trial_end ? fmtDay(sub.trial_end) : '', link: appLink(app, '/app'), checklist: list }, { tenantId: tid, dedupe: 'welcome' });
     }
 
     /** Stripe confirmed a Checkout (webhook or the customer's return). Safe to call twice. */
     async function completeSignup(session: any) {
-      const signup = db.get<Signup>('SELECT * FROM cloud_signups WHERE id = ?', String(session?.metadata?.cloud_signup_id ?? ''));
+      const signup = (await db.get<Signup>('SELECT * FROM cloud_signups WHERE id = ?', String(session?.metadata?.cloud_signup_id ?? '')));
       if (!signup) return { handled: 'unknown_signup' };
       if (signup.status === 'done') return { handled: 'duplicate', locationId: signup.location_id };
       if (session.status && session.status !== 'complete') return { handled: 'not_complete' };
-      if (!db.run(`UPDATE cloud_signups SET status = 'provisioning', session_id = COALESCE(session_id, ?) WHERE id = ? AND status IN ('pending', 'verified', 'checkout', 'failed')`, session.id ?? null, signup.id).changes) return { handled: 'in_progress' };
+      if (!(await db.run(`UPDATE cloud_signups SET status = 'provisioning', session_id = COALESCE(session_id, ?) WHERE id = ? AND status IN ('pending', 'verified', 'checkout', 'failed')`, session.id ?? null, signup.id)).changes) return { handled: 'in_progress' };
       const subObj = session.subscription && typeof session.subscription === 'object' ? session.subscription : null;
       const subId = String(subObj?.id ?? session.subscription ?? '');
       const customer = String(typeof session.customer === 'object' ? (session.customer?.id ?? '') : (session.customer ?? ''));
       try {
         const sub = subObj ?? (subId ? await fetchSubscription(app, subId) : null);
-        const r = provision(signup, { sub, subId, customer });
-        void welcome(r.tid, signup);
+        const r = (await provision(signup, { sub, subId, customer }));
+        await welcome(r.tid, signup);
         return { handled: 'account_created', locationId: r.loc.id, userId: r.userId };
       } catch (e) {
         const msg = (e as Error).message.slice(0, 300);
-        db.run(`UPDATE cloud_signups SET status = 'failed', error = ? WHERE id = ?`, msg, signup.id);
-        logCloudEvent(app, null, 'provision_failed', `${signup.company} <${signup.email}>: ${msg}`);
+        await db.run(`UPDATE cloud_signups SET status = 'failed', error = ? WHERE id = ?`, msg, signup.id);
+        await logCloudEvent(app, null, 'provision_failed', `${signup.company} <${signup.email}>: ${msg}`);
         // Never leave a customer paying for an account that does not exist.
-        if (subId && stripeKeyOf(app)) await saasStripe(app, 'DELETE', `/v1/subscriptions/${encodeURIComponent(subId)}`).catch(() => undefined);
+        if (subId && (await stripeKeyOf(app))) await saasStripe(app, 'DELETE', `/v1/subscriptions/${encodeURIComponent(subId)}`).catch(() => undefined);
         throw e;
       }
     }
@@ -233,26 +235,26 @@ export const cloudSignupModule: Module = {
 
     /** The signup is verified: pay (Stripe) or – a trial without card – start at once. */
     async function continueSignup(signup: Signup): Promise<RawResult> {
-      const s = cloudSettings(app);
+      const s = (await cloudSettings(app));
       const needsStripe = s.card_required || s.trial_days === 0;
       if (needsStripe) {
-        if (!stripeKeyOf(app)) {
-          logCloudEvent(app, null, 'signup_blocked', 'Stripe ist nicht eingerichtet (Agentur → SaaS → Einstellungen)');
+        if (!(await stripeKeyOf(app))) {
+          await logCloudEvent(app, null, 'signup_blocked', 'Stripe ist nicht eingerichtet (Agentur → SaaS → Einstellungen)');
           return message('Bezahlung nicht möglich', 'Die Online-Bezahlung ist gerade nicht eingerichtet. Bitte melde dich beim Anbieter.', 503);
         }
         try {
           return redirect(await createCheckout(signup), 303);
         } catch (e) {
-          db.run(`UPDATE cloud_signups SET status = 'failed', error = ? WHERE id = ?`, (e as Error).message.slice(0, 300), signup.id);
+          await db.run(`UPDATE cloud_signups SET status = 'failed', error = ? WHERE id = ?`, (e as Error).message.slice(0, 300), signup.id);
           return message('Bezahlung gerade nicht möglich', (e as Error).message, 502, { action: ['/cloud', 'Zurück'] });
         }
       }
-      if (!db.run(`UPDATE cloud_signups SET status = 'provisioning' WHERE id = ? AND status IN ('pending', 'verified', 'failed')`, signup.id).changes) return redirect(`/start/done?s=${signup.id}`, 303);
+      if (!(await db.run(`UPDATE cloud_signups SET status = 'provisioning' WHERE id = ? AND status IN ('pending', 'verified', 'failed')`, signup.id)).changes) return redirect(`/start/done?s=${signup.id}`, 303);
       try {
-        const r = provision(signup, null);
-        void welcome(r.tid, signup);
+        const r = (await provision(signup, null));
+        await welcome(r.tid, signup);
       } catch (e) {
-        db.run(`UPDATE cloud_signups SET status = 'failed', error = ? WHERE id = ?`, (e as Error).message.slice(0, 300), signup.id);
+        await db.run(`UPDATE cloud_signups SET status = 'failed', error = ? WHERE id = ?`, (e as Error).message.slice(0, 300), signup.id);
         return message('Das hat nicht geklappt', (e as Error).message, 409, { action: ['/app', 'Zur Anmeldung'] });
       }
       return redirect(`/start/done?s=${signup.id}`, 303);
@@ -260,18 +262,18 @@ export const cloudSignupModule: Module = {
 
     // --- the form -------------------------------------------------------------------------------------------------------
     router.post('/start', 'public', async (ctx) => {
-      const s = cloudSettings(app);
+      const s = (await cloudSettings(app));
       const b = ctx.body ?? {};
       const via = b.via === 'google' ? 'google' : 'email';
       const val = (k: string, max = 200) => String(b[k] ?? '').trim().slice(0, max);
       const values = { plan: val('plan', 20), interval: val('interval', 10) === 'year' ? 'year' : 'month', company: val('company', 130), name: val('name', 130), email: normalizeEmail(val('email', 210)), coupon: val('coupon', 70), vat_id: val('vat_id', 30), business: b.business ? '1' : '' };
-      const fail = (error: string, status = 400) => {
-        const d: SignupData = { ...pricingData(app), values, error, token: formToken(app), google: !!googleReady() };
-        return servePage(signupPage(pageCtx(app), d), status);
+      const fail = async (error: string, status = 400) => {
+        const d: SignupData = { ...(await pricingData(app)), values, error, token: formToken(app), google: !!(await googleReady()) };
+        return servePage(signupPage((await pageCtx(app)), d), status);
       };
       if (!s.signup_open) return fail('Neue Anmeldungen sind gerade pausiert.', 503);
       // Bots fill the hidden field: answer like a success, do nothing.
-      if (String(b.website ?? '').trim()) return checkMail();
+      if (String(b.website ?? '').trim()) return (await checkMail());
       if (!isPlanKey(values.plan)) return fail('Bitte einen Tarif wählen.');
       if (values.company.length < 2 || values.company.length > 120) return fail('Bitte den Firmennamen angeben (2 bis 120 Zeichen).');
       if (values.name.length > 120) return fail('Der Name ist zu lang.');
@@ -290,20 +292,20 @@ export const cloudSignupModule: Module = {
       // An incomplete form changes nothing; every submission that would sign up (or go on to Google) still needs a valid token.
       if (!formTokenOk(app, String(b.t ?? ''))) return fail('Das ging zu schnell oder die Seite ist veraltet – bitte noch einmal absenden.');
       if (throttled(`start:${ctx.ip}`, s.signups_per_ip_hour)) return fail('Zu viele Versuche von dieser Adresse – bitte in einer Stunde noch einmal.', 429);
-      if (values.coupon && stripeKeyOf(app) && !(await promotion(values.coupon))) return fail('Der Gutscheincode ist unbekannt oder abgelaufen.');
+      if (values.coupon && (await stripeKeyOf(app)) && !(await promotion(values.coupon))) return fail('Der Gutscheincode ist unbekannt oder abgelaufen.');
       // The business confirmation rides along with the accepted versions (recordAcceptance reads only the documents).
-      const legal = { ...Object.fromEntries(ACCEPTED_DOCS.map((d) => [d, legalCurrent(app, d).version])), ...(business.data ? { b2b: business.data } : {}) };
+      const legal = { ...Object.fromEntries((await asyncMap(ACCEPTED_DOCS, async (d) => [d, (await legalCurrent(app, d)).version]))), ...(business.data ? { b2b: business.data } : {}) };
       const base = { id: id(), plan_key: values.plan, interval: values.interval, company: values.company, name: values.name, coupon: values.coupon, legal: JSON.stringify(legal), ip: ctx.ip, created_at: now() };
 
       if (via === 'google') {
-        if (!googleReady()) return fail('Die Anmeldung mit Google ist nicht eingerichtet.');
+        if (!(await googleReady())) return fail('Die Anmeldung mit Google ist nicht eingerichtet.');
         const browser = token(24);
         const state = token(24);
         const nonce = token(24);
         const { verifier, challenge } = pkcePair();
-        db.insert('cloud_signups', { ...base, email: '', browser_hash: sha256(browser), google_state: sha256(state), google_verifier: verifier, google_nonce: nonce, status: 'pending' });
+        await db.insert('cloud_signups', { ...base, email: '', browser_hash: sha256(browser), google_state: sha256(state), google_verifier: verifier, google_nonce: nonce, status: 'pending' });
         ctx.setCookie(COOKIE, browser, { maxAge: 24 * 3600 });
-        const cfg = clientConfig(app, 'google')!;
+        const cfg = (await clientConfig(app, 'google'))!;
         const ep = socialEndpoints('google');
         return redirect(buildAuthorizeUrl(ep.authorize, { clientId: cfg.client_id, redirectUri: `${app.baseUrl()}/start/google/callback`, scope: ep.scope, state, nonce, challenge, extra: ep.extra }), 303);
       }
@@ -313,20 +315,20 @@ export const cloudSignupModule: Module = {
       const browser = token(24);
       ctx.setCookie(COOKIE, browser, { maxAge: VERIFY_HOURS * 3600 });
       const passwordHash = await hashPasswordAsync(password);
-      if (db.get('SELECT id FROM users WHERE email = ?', values.email)) {
-        if (!throttled(`exists:${values.email}`, 2)) void sendCloudMail(app, 'account_exists', values.email, { link: appLink(app, '/app') });
-        return checkMail();
+      if ((await db.get('SELECT id FROM users WHERE email = ?', values.email))) {
+        if (!throttled(`exists:${values.email}`, 2)) await sendCloudMail(app, 'account_exists', values.email, { link: appLink(app, '/app') });
+        return (await checkMail());
       }
-      const recent = Number(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM cloud_signups WHERE email = ? AND created_at > ?`, values.email, new Date(Date.now() - 3600_000).toISOString())?.n ?? 0);
-      if (recent >= 3) return checkMail();
+      const recent = Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM cloud_signups WHERE email = ? AND created_at > ?`, values.email, new Date(Date.now() - 3600_000).toISOString()))?.n ?? 0);
+      if (recent >= 3) return (await checkMail());
       const verify = token(32);
-      db.insert('cloud_signups', { ...base, email: values.email, password_hash: passwordHash, browser_hash: sha256(browser), verify_hash: sha256(verify), status: 'pending' });
-      void sendCloudMail(app, 'verify', values.email, { name: values.name, company: values.company, link: appLink(app, `/start/verify/${verify}`) });
-      return checkMail();
+      await db.insert('cloud_signups', { ...base, email: values.email, password_hash: passwordHash, browser_hash: sha256(browser), verify_hash: sha256(verify), status: 'pending' });
+      await sendCloudMail(app, 'verify', values.email, { name: values.name, company: values.company, link: appLink(app, `/start/verify/${verify}`) });
+      return (await checkMail());
     });
 
     // --- e-mail verification: a button, not a GET with side effects (mail scanners open links) ----------------------
-    const byVerify = (t: string): Signup | undefined => (/^[A-Za-z0-9_-]{20,100}$/.test(t) ? db.get<Signup>('SELECT * FROM cloud_signups WHERE verify_hash = ?', sha256(t)) : undefined);
+    const byVerify = async (t: string): Promise<Signup | undefined> => (/^[A-Za-z0-9_-]{20,100}$/.test(t) ? (await db.get<Signup>('SELECT * FROM cloud_signups WHERE verify_hash = ?', sha256(t))) : undefined);
     const stale = (s: Signup) => new Date(s.created_at).getTime() < Date.now() - VERIFY_HOURS * 3600_000;
     const expired = () => message('Link abgelaufen', 'Dieser Link ist nicht mehr gültig. Bitte starte die Anmeldung noch einmal.', 410, { action: ['/start', 'Neu anmelden'] });
     /** The browser that sent the form (before the proof) or that verified (after it). */
@@ -338,11 +340,11 @@ export const cloudSignupModule: Module = {
         ? message('Fast geschafft', `Bestätige, dass ${s.email} dir gehört – danach richten wir „${s.company}“ ein.`, status, { error, method: { action: `/start/verify/${t}`, label: 'E-Mail bestätigen und weiter' } })
         : message('Fast geschafft', `Bestätige, dass ${s.email} dir gehört, und lege dein Passwort fest – danach richten wir „${s.company}“ ein. Ein Passwort, das vorher im Anmeldeformular eingegeben wurde, gilt nicht.`, status, { error, method: { action: `/start/verify/${t}`, label: 'Passwort speichern und weiter', passwords: true } });
     /** Every other open sign-up for the address dies with the first verification: links, passwords and browser bindings. Those already at Stripe stay – provisioning refuses a second account and cancels their subscription. */
-    const closeOthers = (email: string, keep: string) =>
-      db.run(`UPDATE cloud_signups SET status = 'superseded', password_hash = '', verify_hash = '', browser_hash = '', google_state = '', error = 'Durch eine spätere Bestätigung der Adresse ersetzt' WHERE email = ? AND id <> ? AND status IN ('pending', 'verified', 'failed') AND session_id IS NULL`, email, keep);
+    const closeOthers = async (email: string, keep: string) =>
+      (await db.run(`UPDATE cloud_signups SET status = 'superseded', password_hash = '', verify_hash = '', browser_hash = '', google_state = '', error = 'Durch eine spätere Bestätigung der Adresse ersetzt' WHERE email = ? AND id <> ? AND status IN ('pending', 'verified', 'failed') AND session_id IS NULL`, email, keep));
 
-    router.get('/start/verify/:token', 'public', (ctx) => {
-      const s = byVerify(ctx.params.token);
+    router.get('/start/verify/:token', 'public', async (ctx) => {
+      const s = (await byVerify(ctx.params.token));
       if (!s || stale(s) || s.status === 'superseded') return expired();
       if (s.status === 'done') return message('Dein Konto ist schon bereit', 'Du hast diese Adresse schon bestätigt. Melde dich einfach an.', 200, { action: ['/app', 'Zur Anmeldung'] });
       const own = ownBrowser(ctx, s);
@@ -351,10 +353,10 @@ export const cloudSignupModule: Module = {
     });
     router.post('/start/verify/:token', 'public', async (ctx) => {
       if (throttled(`verify:${ctx.ip}`, 30)) return message('Zu viele Versuche', 'Bitte warte ein paar Minuten.', 429);
-      const s = byVerify(ctx.params.token);
+      const s = (await byVerify(ctx.params.token));
       if (!s || stale(s) || s.status === 'superseded') return expired();
       if (s.status === 'done') return message('Dein Konto ist schon bereit', 'Melde dich einfach an.', 200, { action: ['/app', 'Zur Anmeldung'] });
-      if (db.get('SELECT id FROM users WHERE email = ?', s.email)) return message('Für diese Adresse gibt es schon ein Konto', 'Bitte melde dich an.', 409, { action: ['/app', 'Zur Anmeldung'] });
+      if ((await db.get('SELECT id FROM users WHERE email = ?', s.email))) return message('Für diese Adresse gibt es schon ein Konto', 'Bitte melde dich an.', 409, { action: ['/app', 'Zur Anmeldung'] });
       const own = ownBrowser(ctx, s);
       // Verified before (e.g. the payment page failed): only the browser that verified goes on – nobody else can reuse the link.
       if (s.verified_at) return own ? continueSignup(s) : used();
@@ -368,14 +370,14 @@ export const cloudSignupModule: Module = {
       }
       // Claim the link: of two parallel clicks only one verifies (and sets the password).
       const browser = token(24);
-      if (!db.run(`UPDATE cloud_signups SET verified_at = ?, browser_hash = ?, password_hash = ?, status = 'verified' WHERE id = ? AND verified_at IS NULL AND status = 'pending'`, now(), sha256(browser), passwordHash, s.id).changes) return used();
-      closeOthers(s.email, s.id);
+      if (!(await db.run(`UPDATE cloud_signups SET verified_at = ?, browser_hash = ?, password_hash = ?, status = 'verified' WHERE id = ? AND verified_at IS NULL AND status = 'pending'`, now(), sha256(browser), passwordHash, s.id)).changes) return used();
+      await closeOthers(s.email, s.id);
       ctx.setCookie(COOKIE, browser, { maxAge: 24 * 3600 });
-      return continueSignup(db.get<Signup>('SELECT * FROM cloud_signups WHERE id = ?', s.id)!);
+      return continueSignup((await db.get<Signup>('SELECT * FROM cloud_signups WHERE id = ?', s.id))!);
     });
 
     // --- Google: verifies the address itself -------------------------------------------------------------------------
-    const googleReady = () => !!clientConfig(app, 'google');
+    const googleReady = async () => !!(await clientConfig(app, 'google'));
     app.services.cloudGoogleReady = googleReady;
     const fetcher = (): typeof fetch => app.services.ssoFetch ?? fetch;
     const jwks = new JwksCache((url) => fetchJson(fetcher() as Fetcher, url));
@@ -383,13 +385,13 @@ export const cloudSignupModule: Module = {
     router.get('/start/google/callback', 'public', async (ctx) => {
       const q = Object.fromEntries(ctx.query);
       const state = String(q.state ?? '');
-      const signup = state && state.length < 200 ? db.get<Signup>(`SELECT * FROM cloud_signups WHERE google_state = ? AND status = 'pending'`, sha256(state)) : undefined;
+      const signup = state && state.length < 200 ? (await db.get<Signup>(`SELECT * FROM cloud_signups WHERE google_state = ? AND status = 'pending'`, sha256(state))) : undefined;
       const cookie = ctx.cookies[COOKIE];
       if (!signup || !cookie || sha256(cookie) !== signup.browser_hash || stale(signup)) return message('Anmeldung abgelaufen', 'Bitte starte die Anmeldung noch einmal.', 400, { action: ['/start', 'Neu anmelden'] });
-      db.run(`UPDATE cloud_signups SET google_state = '' WHERE id = ?`, signup.id);
+      await db.run(`UPDATE cloud_signups SET google_state = '' WHERE id = ?`, signup.id);
       if (q.error) return message('Anmeldung abgebrochen', 'Du hast die Anmeldung mit Google abgebrochen. Du kannst es mit E-Mail und Passwort versuchen.', 400, { action: ['/start', 'Zurück'] });
       try {
-        const cfg = clientConfig(app, 'google');
+        const cfg = (await clientConfig(app, 'google'));
         if (!cfg) throw new Error('Die Google-App fehlt');
         const ep = socialEndpoints('google');
         const t = await oauthExchange(fetcher(), 'google', cfg, { code: String(q.code ?? ''), verifier: signup.google_verifier, redirectUri: `${app.baseUrl()}/start/google/callback`, scopes: ['openid', 'email', 'profile'] });
@@ -397,11 +399,11 @@ export const cloudSignupModule: Module = {
         const claims = await verifyIdToken(t.id_token, jwks, ep.jwks!, { issuer: socialIssuerCheck('google'), audience: cfg.client_id, nonce: signup.google_nonce });
         const ident = identityFromClaims('google', claims);
         if (!ident.email || !ident.emailVerified) throw new Error('Google hat keine bestätigte E-Mail-Adresse übermittelt');
-        if (db.get('SELECT id FROM users WHERE email = ?', ident.email)) return message('Für diese Adresse gibt es schon ein Konto', `${ident.email} hat schon ein Konto. Bitte melde dich an.`, 409, { action: ['/app', 'Zur Anmeldung'] });
-        db.run(`UPDATE cloud_signups SET email = ?, name = CASE WHEN name = '' THEN ? ELSE name END, google_sub = ?, verified_at = ?, status = 'verified' WHERE id = ?`, ident.email, ident.name.slice(0, 120), ident.subject, now(), signup.id);
+        if ((await db.get('SELECT id FROM users WHERE email = ?', ident.email))) return message('Für diese Adresse gibt es schon ein Konto', `${ident.email} hat schon ein Konto. Bitte melde dich an.`, 409, { action: ['/app', 'Zur Anmeldung'] });
+        await db.run(`UPDATE cloud_signups SET email = ?, name = CASE WHEN name = '' THEN ? ELSE name END, google_sub = ?, verified_at = ?, status = 'verified' WHERE id = ?`, ident.email, ident.name.slice(0, 120), ident.subject, now(), signup.id);
         // Google proved the address: open sign-ups somebody else started for it (with a password of their choosing) end here.
-        closeOthers(ident.email, signup.id);
-        return continueSignup(db.get<Signup>('SELECT * FROM cloud_signups WHERE id = ?', signup.id)!);
+        await closeOthers(ident.email, signup.id);
+        return continueSignup((await db.get<Signup>('SELECT * FROM cloud_signups WHERE id = ?', signup.id))!);
       } catch (e) {
         return message('Anmeldung mit Google fehlgeschlagen', (e as Error).message.slice(0, 200), 400, { action: ['/start', 'Zurück'] });
       }
@@ -411,7 +413,7 @@ export const cloudSignupModule: Module = {
     router.get('/start/done', 'public', async (ctx) => {
       const sid = String(ctx.query.get('session_id') ?? '');
       const own = String(ctx.query.get('s') ?? '');
-      let signup = /^cs_[A-Za-z0-9_]+$/.test(sid) ? db.get<Signup>('SELECT * FROM cloud_signups WHERE session_id = ?', sid) : /^[A-Za-z0-9]{16}$/.test(own) ? db.get<Signup>('SELECT * FROM cloud_signups WHERE id = ?', own) : undefined;
+      let signup = /^cs_[A-Za-z0-9_]+$/.test(sid) ? (await db.get<Signup>('SELECT * FROM cloud_signups WHERE session_id = ?', sid)) : /^[A-Za-z0-9]{16}$/.test(own) ? (await db.get<Signup>('SELECT * FROM cloud_signups WHERE id = ?', own)) : undefined;
       if (!signup) return message('Danke!', 'Wir richten dein Konto ein. Du bekommst gleich eine E-Mail.', 200, { action: ['/app', 'Zur Anmeldung'] });
       if (sid && ['checkout', 'verified', 'failed'].includes(signup.status)) {
         try {
@@ -420,15 +422,15 @@ export const cloudSignupModule: Module = {
         } catch (e) {
           console.error('[cloud] Rückkehr prüfen', (e as Error).message);
         }
-        signup = db.get<Signup>('SELECT * FROM cloud_signups WHERE id = ?', signup.id)!;
+        signup = (await db.get<Signup>('SELECT * FROM cloud_signups WHERE id = ?', signup.id))!;
       }
       if (signup.status === 'done') {
         const cookie = ctx.cookies[COOKIE];
-        const user = signup.user_id ? db.get('SELECT * FROM users WHERE id = ?', signup.user_id) : undefined;
+        const user = signup.user_id ? (await db.get('SELECT * FROM users WHERE id = ?', signup.user_id)) : undefined;
         if (user && cookie && sha256(cookie) === signup.browser_hash) {
           ctx.setCookie(COOKIE, '', { maxAge: 0 });
-          startSession(ctx, app, user.id);
-          app.services.audit?.({ ctx, action: 'login', summary: `${user.email} (Cloud-Anmeldung)`, userId: user.id, actor: user.name });
+          await startSession(ctx, app, user.id);
+          await app.services.audit?.({ ctx, action: 'login', summary: `${user.email} (Cloud-Anmeldung)`, userId: user.id, actor: user.name });
           return redirect('/app', 303);
         }
         return message('Dein Konto ist bereit', `Melde dich mit ${signup.email} an – wir haben dir außerdem eine E-Mail geschickt.`, 200, { action: ['/app', 'Zur Anmeldung'] });
@@ -439,19 +441,19 @@ export const cloudSignupModule: Module = {
 
     // --- housekeeping: unfinished signups do not stay around ---------------------------------------------------------
     let last = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - last < 3600_000) return;
       last = Date.now();
-      db.run(`DELETE FROM cloud_signups WHERE status IN ('pending', 'verified', 'checkout', 'superseded') AND created_at < ?`, new Date(Date.now() - 7 * 864e5).toISOString());
-      db.run(`DELETE FROM cloud_signups WHERE status = 'failed' AND created_at < ?`, new Date(Date.now() - 30 * 864e5).toISOString());
+      await db.run(`DELETE FROM cloud_signups WHERE status IN ('pending', 'verified', 'checkout', 'superseded') AND created_at < ?`, new Date(Date.now() - 7 * 864e5).toISOString());
+      await db.run(`DELETE FROM cloud_signups WHERE status = 'failed' AND created_at < ?`, new Date(Date.now() - 30 * 864e5).toISOString());
     });
 
     // --- the operator re-runs a signup whose provisioning failed ---------------------------------------------------------
-    router.get('/api/cloud/console/signups', 'admin', () =>
-      db.all(`SELECT id, plan_key, interval, company, email, status, error, created_at, completed_at FROM cloud_signups ORDER BY created_at DESC LIMIT 100`),
+    router.get('/api/cloud/console/signups', 'admin', async () =>
+      (await db.all(`SELECT id, plan_key, interval, company, email, status, error, created_at, completed_at FROM cloud_signups ORDER BY created_at DESC LIMIT 100`)),
     );
     router.post('/api/cloud/console/signups/:id/retry', 'admin', async (ctx) => {
-      const s = db.get<Signup>('SELECT * FROM cloud_signups WHERE id = ?', ctx.params.id);
+      const s = (await db.get<Signup>('SELECT * FROM cloud_signups WHERE id = ?', ctx.params.id));
       if (!s) throw new HttpError(404, 'Anmeldung nicht gefunden');
       if (s.status !== 'failed' || !s.session_id) throw new HttpError(400, 'Nur fehlgeschlagene Anmeldungen mit Zahlung lassen sich wiederholen');
       const session = await saasStripe(app, 'GET', `/v1/checkout/sessions/${encodeURIComponent(s.session_id)}`, { expand: ['subscription'] });

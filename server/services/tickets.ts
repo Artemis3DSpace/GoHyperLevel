@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { bad, notFound, num, str } from '../core/http.js';
@@ -44,8 +45,8 @@ export interface Actor {
 
 // --- settings & state ----------------------------------------------------------------------
 
-export function loadHelpdeskSettings(app: App, locationId: string): HelpdeskSettings {
-  const row = app.db.get('SELECT data FROM helpdesk_settings WHERE location_id = ?', locationId);
+export async function loadHelpdeskSettings(app: App, locationId: string): Promise<HelpdeskSettings> {
+  const row = (await app.db.get('SELECT data FROM helpdesk_settings WHERE location_id = ?', locationId));
   let data: any = null;
   try {
     data = row ? JSON.parse(row.data) : null;
@@ -55,8 +56,8 @@ export function loadHelpdeskSettings(app: App, locationId: string): HelpdeskSett
   return withHelpdeskDefaults(data);
 }
 
-export function saveHelpdeskSettings(app: App, locationId: string, s: HelpdeskSettings) {
-  app.db.run(
+export async function saveHelpdeskSettings(app: App, locationId: string, s: HelpdeskSettings) {
+  await app.db.run(
     `INSERT INTO helpdesk_settings (location_id, data, state, updated_at) VALUES (?, ?, '{}', ?)
      ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
     locationId,
@@ -66,17 +67,17 @@ export function saveHelpdeskSettings(app: App, locationId: string, s: HelpdeskSe
 }
 
 /** Internal per-location state (webhook key, mail cursor) – never part of the settings form. */
-export function helpdeskState(app: App, locationId: string): Record<string, any> {
-  const row = app.db.get('SELECT state FROM helpdesk_settings WHERE location_id = ?', locationId);
+export async function helpdeskState(app: App, locationId: string): Promise<Record<string, any>> {
+  const row = (await app.db.get('SELECT state FROM helpdesk_settings WHERE location_id = ?', locationId));
   try {
     return row ? JSON.parse(row.state || '{}') : {};
   } catch {
     return {};
   }
 }
-export function setHelpdeskState(app: App, locationId: string, patch: Record<string, any>) {
-  const next = JSON.stringify({ ...helpdeskState(app, locationId), ...patch });
-  app.db.run(
+export async function setHelpdeskState(app: App, locationId: string, patch: Record<string, any>) {
+  const next = JSON.stringify({ ...(await helpdeskState(app, locationId)), ...patch });
+  await app.db.run(
     `INSERT INTO helpdesk_settings (location_id, data, state, updated_at) VALUES (?, '{}', ?, ?)
      ON CONFLICT(location_id) DO UPDATE SET state = excluded.state`,
     locationId,
@@ -85,32 +86,33 @@ export function setHelpdeskState(app: App, locationId: string, patch: Record<str
   );
 }
 
-export function workCalendar(app: App, locationId: string, s = loadHelpdeskSettings(app, locationId)): WorkCalendar {
-  return { hours: s.business_hours, tz: validTz(app.location(locationId)?.timezone || 'Europe/Berlin'), holidays: s.holidays };
+export async function workCalendar(app: App, locationId: string, s?: Awaited<ReturnType<typeof loadHelpdeskSettings>>): Promise<WorkCalendar> {
+  if (s === undefined) s = (await loadHelpdeskSettings(app, locationId));
+  return { hours: s.business_hours, tz: validTz((await app.location(locationId))?.timezone || 'Europe/Berlin'), holidays: s.holidays };
 }
 
 // --- people & pipelines -------------------------------------------------------------------
 
 /** Logins that may work in this sub-account (admins and members with access). */
-export function agentsOf(app: App, locationId: string): { id: string; name: string; email: string }[] {
-  return app.db
-    .all('SELECT id, name, email, role, locations FROM users ORDER BY name')
-    .filter((u) => u.role === 'admin' || JSON.parse(u.locations || '[]').includes(locationId))
-    .filter((u) => !hiddenUser(app, u, locationId))
+export async function agentsOf(app: App, locationId: string): Promise<{ id: string; name: string; email: string }[]> {
+  const rows = (await app.db
+    .all('SELECT id, name, email, role, locations FROM users ORDER BY name'))
+    .filter((u) => u.role === 'admin' || JSON.parse(u.locations || '[]').includes(locationId));
+  return (await asyncFilter(rows, async (u) => !(await hiddenUser(app, u, locationId))))
     .map((u) => ({ id: u.id, name: u.name, email: u.email }));
 }
 
-export function ticketPipelines(app: App, locationId: string): { id: string; name: string; stages: Stage[]; position: number }[] {
-  let rows = parseRows(app.db.all('SELECT * FROM ticket_pipelines WHERE location_id = ? ORDER BY position, created_at', locationId), ['stages']);
+export async function ticketPipelines(app: App, locationId: string): Promise<{ id: string; name: string; stages: Stage[]; position: number }[]> {
+  let rows = parseRows((await app.db.all('SELECT * FROM ticket_pipelines WHERE location_id = ? ORDER BY position, created_at', locationId)), ['stages']);
   if (!rows.length) {
-    app.db.insert('ticket_pipelines', { id: id(), location_id: locationId, name: 'Support', stages: defaultStages(), position: 0, created_at: now(), updated_at: now() });
-    rows = parseRows(app.db.all('SELECT * FROM ticket_pipelines WHERE location_id = ? ORDER BY position, created_at', locationId), ['stages']);
+    await app.db.insert('ticket_pipelines', { id: id(), location_id: locationId, name: 'Support', stages: defaultStages(), position: 0, created_at: now(), updated_at: now() });
+    rows = parseRows((await app.db.all('SELECT * FROM ticket_pipelines WHERE location_id = ? ORDER BY position, created_at', locationId)), ['stages']);
   }
   return rows as any;
 }
 
-export function pipelineOf(app: App, locationId: string, pipelineId?: string | null) {
-  const all = ticketPipelines(app, locationId);
+export async function pipelineOf(app: App, locationId: string, pipelineId?: string | null) {
+  const all = (await ticketPipelines(app, locationId));
   if (!pipelineId) return all[0];
   const p = all.find((x) => x.id === pipelineId);
   if (!p) throw bad('Unbekannte Ticket-Pipeline');
@@ -127,13 +129,13 @@ const firstOfKind = (stages: Stage[], ...kinds: string[]) => {
 
 // --- reading -----------------------------------------------------------------------------------
 
-export function getTicketRow(app: App, locationId: string, ticketId: string): any {
-  return parseJson(app.db.get('SELECT * FROM tickets WHERE id = ? AND location_id = ?', ticketId, locationId), ['tags']);
+export async function getTicketRow(app: App, locationId: string, ticketId: string): Promise<any> {
+  return parseJson((await app.db.get('SELECT * FROM tickets WHERE id = ? AND location_id = ?', ticketId, locationId)), ['tags']);
 }
 
 /** Small summary for workflow events and webhooks. */
-export function ticketBrief(app: App, t: any) {
-  const p = ticketPipelines(app, t.location_id).find((x) => x.id === t.pipeline_id);
+export async function ticketBrief(app: App, t: any) {
+  const p = (await ticketPipelines(app, t.location_id)).find((x) => x.id === t.pipeline_id);
   const stage = p?.stages.find((s) => s.id === t.stage_id);
   return {
     id: t.id,
@@ -164,9 +166,9 @@ export function ticketSla(t: any, at = new Date()) {
   return { first: firstOut, resolution };
 }
 
-export function ticketOut(app: App, t: any) {
+export async function ticketOut(app: App, t: any) {
   if (!t) return t;
-  const p = ticketPipelines(app, t.location_id).find((x) => x.id === t.pipeline_id);
+  const p = (await ticketPipelines(app, t.location_id)).find((x) => x.id === t.pipeline_id);
   const stage = p?.stages.find((s) => s.id === t.stage_id);
   return { ...t, tags: Array.isArray(t.tags) ? t.tags : JSON.parse(t.tags || '[]'), status: stage?.name ?? t.stage_id, stage: stage ?? null, pipeline_name: p?.name ?? '', sla: ticketSla(t) };
 }
@@ -182,7 +184,7 @@ const withNow = (sql: string, params: any[], at: string) => {
 };
 
 /** Ticket list with the filters of the list view, API and MCP. */
-export function listTickets(app: App, locationId: string, f: Record<string, any>, userId?: string) {
+export async function listTickets(app: App, locationId: string, f: Record<string, any>, userId?: string) {
   const where = ['t.location_id = ?'];
   const params: any[] = [locationId];
   const at = now();
@@ -233,8 +235,8 @@ export function listTickets(app: App, locationId: string, f: Record<string, any>
   const limit = Math.min(Math.max(1, num(f.limit, 200)), 1000);
   const offset = Math.max(0, num(f.offset, 0));
   const from = `FROM tickets t LEFT JOIN contacts c ON c.id = t.contact_id WHERE ${where.join(' AND ')}`;
-  const total = app.db.get<{ n: number }>(`SELECT COUNT(*) AS n ${from}`, ...params)!.n;
-  const rows = app.db.all(
+  const total = (await app.db.get<{ n: number }>(`SELECT COUNT(*) AS n ${from}`, ...params))!.n;
+  const rows = (await app.db.all(
     `SELECT t.*, c.first_name, c.last_name, c.email AS contact_email, c.phone AS contact_phone, c.company AS contact_company,
        (SELECT name FROM users u WHERE u.id = t.owner_id) AS owner_name,
        (SELECT name FROM helpdesk_teams h WHERE h.id = t.team_id) AS team_name
@@ -242,26 +244,26 @@ export function listTickets(app: App, locationId: string, f: Record<string, any>
     ...params,
     limit,
     offset,
-  );
-  return { total, tickets: rows.map((r) => ({ ...ticketOut(app, parseJson(r, ['tags'])), contact_name: r.contact_id ? contactName(r as any) : '' })) };
+  ));
+  return { total, tickets: await asyncMap(rows, async (r) => ({ ...(await ticketOut(app, parseJson(r, ['tags']))), contact_name: r.contact_id ? contactName(r as any) : '' })) };
 }
 
 // --- timeline ------------------------------------------------------------------------------------
 
-export function addTicketEvent(app: App, t: { id?: string; location_id?: string; [k: string]: any }, type: string, o: { body?: string; userId?: string | null; messageId?: string | null; data?: Record<string, any>; at?: string } = {}) {
+export async function addTicketEvent(app: App, t: { id?: string; location_id?: string; [k: string]: any }, type: string, o: { body?: string; userId?: string | null; messageId?: string | null; data?: Record<string, any>; at?: string } = {}) {
   const row = { id: id(), location_id: t.location_id, ticket_id: t.id, type, body: String(o.body ?? '').slice(0, 100_000), user_id: o.userId ?? null, message_id: o.messageId ?? null, data: o.data ?? {}, created_at: o.at ?? now() };
-  app.db.insert('ticket_events', row);
+  await app.db.insert('ticket_events', row);
   return row;
 }
 
-export function ticketTimeline(app: App, ticketId: string) {
+export async function ticketTimeline(app: App, ticketId: string) {
   return parseRows(
-    app.db.all(
+    (await app.db.all(
       `SELECT e.*, u.name AS user_name, m.channel, m.status AS message_status, m.error AS message_error, m.subject AS message_subject
        FROM ticket_events e LEFT JOIN users u ON u.id = e.user_id LEFT JOIN messages m ON m.id = e.message_id
        WHERE e.ticket_id = ? ORDER BY e.created_at, e.rowid`,
       ticketId,
-    ),
+    )),
     ['data'],
   );
 }
@@ -269,18 +271,18 @@ export function ticketTimeline(app: App, ticketId: string) {
 // --- assignment --------------------------------------------------------------------------------
 
 /** Next member of a round-robin team (remembers who was last). */
-export function roundRobinOwner(app: App, locationId: string, teamId: string): string | null {
-  const team = app.db.get('SELECT * FROM helpdesk_teams WHERE id = ? AND location_id = ?', teamId, locationId);
+export async function roundRobinOwner(app: App, locationId: string, teamId: string): Promise<string | null> {
+  const team = (await app.db.get('SELECT * FROM helpdesk_teams WHERE id = ? AND location_id = ?', teamId, locationId));
   if (!team || !team.round_robin) return null;
-  const allowed = new Set(agentsOf(app, locationId).map((a) => a.id));
+  const allowed = new Set((await agentsOf(app, locationId)).map((a) => a.id));
   const members = (JSON.parse(team.members || '[]') as string[]).filter((m) => allowed.has(m));
   const next = nextRoundRobin(members, team.last_user_id);
-  if (next) app.db.run('UPDATE helpdesk_teams SET last_user_id = ? WHERE id = ?', next, team.id);
+  if (next) await app.db.run('UPDATE helpdesk_teams SET last_user_id = ? WHERE id = ?', next, team.id);
   return next;
 }
 
 /** Owner and team for a new ticket: given owner, else category rule, else round robin in the team. */
-export function autoAssign(app: App, locationId: string, s: HelpdeskSettings, input: { category: string; team_id: string | null; owner_id: string | null }) {
+export async function autoAssign(app: App, locationId: string, s: HelpdeskSettings, input: { category: string; team_id: string | null; owner_id: string | null }) {
   if (input.owner_id) return { owner_id: input.owner_id, team_id: input.team_id };
   const mode = s.assignment.mode;
   if (mode === 'manual') return { owner_id: null, team_id: input.team_id };
@@ -294,21 +296,21 @@ export function autoAssign(app: App, locationId: string, s: HelpdeskSettings, in
     }
   }
   team = team || s.assignment.default_team_id;
-  if (team && !app.db.get('SELECT id FROM helpdesk_teams WHERE id = ? AND location_id = ?', team, locationId)) team = '';
-  if (!owner && team) owner = roundRobinOwner(app, locationId, team);
+  if (team && !(await app.db.get('SELECT id FROM helpdesk_teams WHERE id = ? AND location_id = ?', team, locationId))) team = '';
+  if (!owner && team) owner = (await roundRobinOwner(app, locationId, team));
   return { owner_id: owner, team_id: team || null };
 }
 
-function checkOwner(app: App, locationId: string, v: unknown): string | null {
+async function checkOwner(app: App, locationId: string, v: unknown): Promise<string | null> {
   const s = String(v ?? '').trim();
   if (!s) return null;
-  if (!agentsOf(app, locationId).some((a) => a.id === s)) throw bad('Member does not have access to this sub-account');
+  if (!(await agentsOf(app, locationId)).some((a) => a.id === s)) throw bad('Member does not have access to this sub-account');
   return s;
 }
-function checkTeam(app: App, locationId: string, v: unknown): string | null {
+async function checkTeam(app: App, locationId: string, v: unknown): Promise<string | null> {
   const s = String(v ?? '').trim();
   if (!s) return null;
-  if (!app.db.get('SELECT id FROM helpdesk_teams WHERE id = ? AND location_id = ?', s, locationId)) throw bad('Unknown team');
+  if (!(await app.db.get('SELECT id FROM helpdesk_teams WHERE id = ? AND location_id = ?', s, locationId))) throw bad('Unknown team');
   return s;
 }
 function cleanTags(v: unknown): string[] {
@@ -322,8 +324,8 @@ function cleanDue(v: unknown): string | null {
   return new Date(t).toISOString();
 }
 
-function notifyOwner(app: App, locationId: string, ownerId: string, t: any, title: string) {
-  void Promise.resolve(app.services.pushNotify?.({ userIds: [ownerId], kind: 'tasks', title, body: `#${t.number} ${t.subject}`, url: `/app/tickets/${t.id}`, tag: `ticket-${t.id}` })).catch(() => {});
+async function notifyOwner(app: App, locationId: string, ownerId: string, t: any, title: string) {
+  void Promise.resolve((await app.services.pushNotify?.({ userIds: [ownerId], kind: 'tasks', title, body: `#${t.number} ${t.subject}`, url: `/app/tickets/${t.id}`, tag: `ticket-${t.id}` }))).catch(() => {});
 }
 
 // --- create & update --------------------------------------------------------------------------
@@ -351,33 +353,33 @@ export interface TicketInput {
 
 const CHANNEL_OF_SOURCE: Record<string, string> = { Email: 'email', 'E-Mail': 'email', SMS: 'sms', Chat: 'chat', WhatsApp: 'whatsapp', Phone: 'sms', Telefon: 'sms' };
 
-export function createTicket(app: App, locationId: string, input: TicketInput, actor: Actor = {}, opts: { messageId?: string; messageAt?: string } = {}) {
+export async function createTicket(app: App, locationId: string, input: TicketInput, actor: Actor = {}, opts: { messageId?: string; messageAt?: string } = {}) {
   const { db } = app;
-  const s = loadHelpdeskSettings(app, locationId);
+  const s = (await loadHelpdeskSettings(app, locationId));
   const description = str(input.description, 'Description', { max: 50_000 });
   let subject = str(input.subject, 'Subject', { max: 300 });
   if (!subject) subject = description.split('\n').find((l) => l.trim())?.trim().slice(0, 120) ?? '';
   if (!subject) throw bad('Subject is missing');
   const contactId = str(input.contact_id, 'Contact', { max: 40 }) || null;
-  const contact = contactId ? getContact(app, locationId, contactId) : undefined;
+  const contact = contactId ? (await getContact(app, locationId, contactId)) : undefined;
   if (contactId && !contact) throw notFound('Contact not found');
-  const pipe = pipelineOf(app, locationId, str(input.pipeline_id, 'Pipeline', { max: 40 }) || null);
+  const pipe = (await pipelineOf(app, locationId, str(input.pipeline_id, 'Pipeline', { max: 40 }) || null));
   const stage = findStage(pipe.stages, input.stage_id ?? input.status) ?? firstOfKind(pipe.stages, 'new', 'open');
   const priority: Priority = input.priority === undefined || input.priority === '' ? 'normal' : isPriority(input.priority) ? input.priority : (() => { throw bad('Unknown priority'); })();
   const category = str(input.category, 'Category', { max: 60 });
   const source = cleanSource(input.source);
-  const assigned = autoAssign(app, locationId, s, { category, team_id: checkTeam(app, locationId, input.team_id), owner_id: checkOwner(app, locationId, input.owner_id) });
+  const assigned = (await autoAssign(app, locationId, s, { category, team_id: (await checkTeam(app, locationId, input.team_id)), owner_id: (await checkOwner(app, locationId, input.owner_id)) }));
   let conversationId = str(input.conversation_id, 'Conversation', { max: 40 }) || null;
   if (conversationId) {
-    const conv = db.get('SELECT contact_id FROM conversations WHERE id = ? AND location_id = ?', conversationId, locationId);
+    const conv = (await db.get('SELECT contact_id FROM conversations WHERE id = ? AND location_id = ?', conversationId, locationId));
     if (!conv) throw notFound('Conversation not found');
     if (contactId && conv.contact_id !== contactId) throw bad('Conversation belongs to another contact');
-  } else if (contact) conversationId = db.get('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locationId, contact.id)?.id ?? null;
+  } else if (contact) conversationId = (await db.get('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locationId, contact.id))?.id ?? null;
   const channelIn = str(input.channel, 'Channel', { max: 20 });
   const channel = channelIn || CHANNEL_OF_SOURCE[source] || (contact?.email ? 'email' : contact?.phone ? 'sms' : '');
   const created = now();
-  const number = db.get<{ n: number }>('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM tickets WHERE location_id = ?', locationId)!.n;
-  const sla = s.sla.enabled ? slaDeadlines(new Date(created), s.sla.policies[priority], workCalendar(app, locationId, s), s.sla.warn_percent) : {};
+  const number = (await db.get<{ n: number }>('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM tickets WHERE location_id = ?', locationId))!.n;
+  const sla = s.sla.enabled ? slaDeadlines(new Date(created), s.sla.policies[priority], (await workCalendar(app, locationId, s)), s.sla.warn_percent) : {};
   const row: Record<string, any> = {
     id: id(),
     location_id: locationId,
@@ -409,17 +411,17 @@ export function createTicket(app: App, locationId: string, input: TicketInput, a
     created_at: created,
     updated_at: created,
   };
-  db.insert('tickets', row);
-  addTicketEvent(app, row as any, 'created', { body: description, userId: actor.userId ?? null, data: { source, via: actor.via ?? 'user', stage: stage.name, priority } });
-  if (opts.messageId) addTicketEvent(app, row as any, 'customer_reply', { messageId: opts.messageId, body: description, data: { origin: true } });
-  if (contact) logActivity(app, locationId, contact.id, 'ticket.created', `Ticket #${number} “${subject}” created`, { ticketId: row.id });
-  const t = getTicketRow(app, locationId, row.id);
-  const brief = ticketBrief(app, t);
+  await db.insert('tickets', row);
+  await addTicketEvent(app, row as any, 'created', { body: description, userId: actor.userId ?? null, data: { source, via: actor.via ?? 'user', stage: stage.name, priority } });
+  if (opts.messageId) await addTicketEvent(app, row as any, 'customer_reply', { messageId: opts.messageId, body: description, data: { origin: true } });
+  if (contact) await logActivity(app, locationId, contact.id, 'ticket.created', `Ticket #${number} “${subject}” created`, { ticketId: row.id });
+  const t = (await getTicketRow(app, locationId, row.id));
+  const brief = await ticketBrief(app, t);
   app.events.emit(locationId, 'ticket.created', { contactId: t.contact_id, ticketId: t.id, ticket: brief });
   if (t.owner_id || t.team_id) {
-    addTicketEvent(app, t, 'assigned', { data: { owner_id: t.owner_id, team_id: t.team_id, auto: !input.owner_id } });
+    await addTicketEvent(app, t, 'assigned', { data: { owner_id: t.owner_id, team_id: t.team_id, auto: !input.owner_id } });
     app.events.emit(locationId, 'ticket.assigned', { contactId: t.contact_id, ticketId: t.id, ticket: brief, ownerId: t.owner_id, teamId: t.team_id, previousOwnerId: null });
-    if (t.owner_id && t.owner_id !== actor.userId) notifyOwner(app, locationId, t.owner_id, t, 'New ticket for you');
+    if (t.owner_id && t.owner_id !== actor.userId) await notifyOwner(app, locationId, t.owner_id, t, 'New ticket for you');
   }
   return t;
 }
@@ -429,12 +431,12 @@ export interface TicketPatch extends TicketInput {
 }
 
 /** Changes a ticket; status, priority and assignment changes land on the timeline and fire workflow events. */
-export function updateTicket(app: App, locationId: string, ticketId: string, patch: TicketPatch, actor: Actor = {}) {
+export async function updateTicket(app: App, locationId: string, ticketId: string, patch: TicketPatch, actor: Actor = {}) {
   const { db } = app;
-  const t = getTicketRow(app, locationId, ticketId);
+  const t = (await getTicketRow(app, locationId, ticketId));
   if (!t) throw notFound('Ticket not found');
-  const s = loadHelpdeskSettings(app, locationId);
-  const cal = workCalendar(app, locationId, s);
+  const s = (await loadHelpdeskSettings(app, locationId));
+  const cal = (await workCalendar(app, locationId, s));
   const upd: Record<string, any> = {};
   const events: [string, string, Record<string, any>][] = [];
   const emits: [string, Record<string, any>][] = [];
@@ -453,16 +455,16 @@ export function updateTicket(app: App, locationId: string, ticketId: string, pat
   if (patch.channel !== undefined) upd.channel = str(patch.channel, 'Channel', { max: 20 });
   if (patch.contact_id !== undefined) {
     const cid = str(patch.contact_id, 'Contact', { max: 40 }) || null;
-    if (cid && !getContact(app, locationId, cid)) throw notFound('Contact not found');
+    if (cid && !(await getContact(app, locationId, cid))) throw notFound('Contact not found');
     upd.contact_id = cid;
   }
 
   // Pipeline and stage.
-  let pipe = pipelineOf(app, locationId, t.pipeline_id);
+  let pipe = (await pipelineOf(app, locationId, t.pipeline_id));
   const pipelineChanged = patch.pipeline_id !== undefined && patch.pipeline_id !== '' && patch.pipeline_id !== t.pipeline_id;
   const oldStage = pipe.stages.find((x) => x.id === t.stage_id) ?? { id: t.stage_id, name: t.stage_id, kind: t.status_kind };
   if (pipelineChanged) {
-    pipe = pipelineOf(app, locationId, String(patch.pipeline_id));
+    pipe = (await pipelineOf(app, locationId, String(patch.pipeline_id)));
     upd.pipeline_id = pipe.id;
   }
   const wantStage = patch.stage_id ?? patch.status;
@@ -518,9 +520,9 @@ export function updateTicket(app: App, locationId: string, ticketId: string, pat
 
   // Owner and team.
   if (patch.owner_id !== undefined || patch.team_id !== undefined) {
-    const team = patch.team_id !== undefined ? checkTeam(app, locationId, patch.team_id) : t.team_id;
+    const team = patch.team_id !== undefined ? await checkTeam(app, locationId, patch.team_id) : t.team_id;
     let owner = t.owner_id;
-    if (patch.owner_id !== undefined) owner = patch.owner_id === 'round_robin' ? (team ? roundRobinOwner(app, locationId, team) : null) : checkOwner(app, locationId, patch.owner_id);
+    if (patch.owner_id !== undefined) owner = patch.owner_id === 'round_robin' ? (team ? await roundRobinOwner(app, locationId, team) : null) : await checkOwner(app, locationId, patch.owner_id);
     if (owner !== t.owner_id || team !== t.team_id) {
       upd.owner_id = owner;
       upd.team_id = team;
@@ -531,15 +533,15 @@ export function updateTicket(app: App, locationId: string, ticketId: string, pat
 
   if (!Object.keys(upd).length && patch.note === undefined) return getTicketRow(app, locationId, t.id);
   upd.updated_at = at;
-  db.update('tickets', t.id, upd, locationId);
-  for (const [type, body, data] of events) addTicketEvent(app, t, type, { body, userId: actor.userId ?? null, data: { ...data, via: actor.via ?? 'user' } });
-  if (patch.note !== undefined && String(patch.note).trim()) addTicketEvent(app, t, 'note', { body: str(patch.note, 'Note', { max: 20_000 }), userId: actor.userId ?? null });
-  const next = getTicketRow(app, locationId, t.id);
-  const brief = ticketBrief(app, next);
+  await db.update('tickets', t.id, upd, locationId);
+  for (const [type, body, data] of events) await addTicketEvent(app, t, type, { body, userId: actor.userId ?? null, data: { ...data, via: actor.via ?? 'user' } });
+  if (patch.note !== undefined && String(patch.note).trim()) await addTicketEvent(app, t, 'note', { body: str(patch.note, 'Note', { max: 20_000 }), userId: actor.userId ?? null });
+  const next = (await getTicketRow(app, locationId, t.id));
+  const brief = await ticketBrief(app, next);
   for (const [type, data] of emits) app.events.emit(locationId, type, { contactId: next.contact_id, ticketId: next.id, ticket: brief, ...data });
-  if (upd.owner_id && upd.owner_id !== t.owner_id && upd.owner_id !== actor.userId) notifyOwner(app, locationId, upd.owner_id, next, 'Ticket assigned to you');
+  if (upd.owner_id && upd.owner_id !== t.owner_id && upd.owner_id !== actor.userId) await notifyOwner(app, locationId, upd.owner_id, next, 'Ticket assigned to you');
   if (next.contact_id && upd.status_kind && upd.status_kind !== t.status_kind && (upd.status_kind === 'resolved' || upd.status_kind === 'closed')) {
-    logActivity(app, locationId, next.contact_id, 'ticket.resolved', `Ticket #${next.number} ${upd.status_kind === 'closed' ? 'closed' : 'resolved'}`, { ticketId: next.id });
+    await logActivity(app, locationId, next.contact_id, 'ticket.resolved', `Ticket #${next.number} ${upd.status_kind === 'closed' ? 'closed' : 'resolved'}`, { ticketId: next.id });
   }
   return next;
 }
@@ -547,25 +549,25 @@ export function updateTicket(app: App, locationId: string, ticketId: string, pat
 // --- replies -------------------------------------------------------------------------------------
 
 /** Merge fields for canned responses and auto-replies. */
-export function ticketVars(app: App, t: any, userId?: string | null, extra: Record<string, any> = {}) {
-  const contact = t.contact_id ? getContact(app, t.location_id, t.contact_id) : undefined;
-  const agent = userId ? app.db.get('SELECT name, email FROM users WHERE id = ?', userId) : undefined;
-  const loc = app.location(t.location_id);
-  const brief = ticketBrief(app, t);
+export async function ticketVars(app: App, t: any, userId?: string | null, extra: Record<string, any> = {}) {
+  const contact = t.contact_id ? (await getContact(app, t.location_id, t.contact_id)) : undefined;
+  const agent = userId ? (await app.db.get('SELECT name, email FROM users WHERE id = ?', userId)) : undefined;
+  const loc = (await app.location(t.location_id));
+  const brief = await ticketBrief(app, t);
   return { contact: contactVars(contact), ticket: { ...brief, description: t.description }, agent: agent ?? {}, location: loc, ...extra };
 }
 
-export const renderTicketText = (app: App, t: any, tpl: string, userId?: string | null, extra: Record<string, any> = {}) => render(tpl, ticketVars(app, t, userId, extra));
+export const renderTicketText = async (app: App, t: any, tpl: string, userId?: string | null, extra: Record<string, any> = {}) => render(tpl, (await ticketVars(app, t, userId, extra)));
 
 /**
  * Sends a reply to the ticket's contact through the normal messaging path (email/SMS/chat, or a
  * channel another module adds such as WhatsApp) and records it on the ticket.
  */
 export async function replyToTicket(app: App, locationId: string, ticketId: string, input: { body: unknown; channel?: unknown; subject?: unknown; isHtml?: boolean; status?: unknown }, actor: Actor = {}) {
-  const t = getTicketRow(app, locationId, ticketId);
+  const t = (await getTicketRow(app, locationId, ticketId));
   if (!t) throw notFound('Ticket not found');
   if (!t.contact_id) throw bad('The ticket has no contact – please assign a contact first');
-  const contact = getContact(app, locationId, t.contact_id);
+  const contact = (await getContact(app, locationId, t.contact_id));
   if (!contact) throw bad('Contact not found');
   const body = str(input.body, 'Reply', { required: true, max: 100_000 });
   const channel = str(input.channel, 'Channel', { max: 20 }) || t.channel || (contact.email ? 'email' : contact.phone ? 'sms' : 'email');
@@ -587,30 +589,30 @@ export async function replyToTicket(app: App, locationId: string, ticketId: stri
     msg = await ext({ locationId, body: { contact_id: contact.id, body }, user: actor.userId ? { id: actor.userId } : undefined, method: 'POST', query: new URLSearchParams() });
   }
   const failed = msg?.status === 'failed';
-  addTicketEvent(app, t, 'reply', { body, userId: actor.userId ?? null, messageId: msg?.id ?? null, data: { channel, status: msg?.status, error: msg?.error || undefined } });
+  await addTicketEvent(app, t, 'reply', { body, userId: actor.userId ?? null, messageId: msg?.id ?? null, data: { channel, status: msg?.status, error: msg?.error || undefined } });
   const upd: Record<string, any> = { updated_at: now(), channel };
   if (!failed) {
     upd.last_agent_at = now();
     if (!t.first_response_at) upd.first_response_at = now();
   }
-  if (!t.conversation_id) upd.conversation_id = msg?.conversation_id ?? getOrCreateConversation(app, locationId, contact.id);
-  app.db.update('tickets', t.id, upd, locationId);
+  if (!t.conversation_id) upd.conversation_id = msg?.conversation_id ?? (await getOrCreateConversation(app, locationId, contact.id));
+  await app.db.update('tickets', t.id, upd, locationId);
   // Status after replying: given explicitly, or "Neu" moves to the first open stage.
-  const pipe = pipelineOf(app, locationId, t.pipeline_id);
+  const pipe = (await pipelineOf(app, locationId, t.pipeline_id));
   const target = input.status !== undefined && input.status !== '' ? input.status : t.status_kind === 'new' && !failed ? pipe.stages.find((x) => x.kind === 'open')?.id : undefined;
-  if (target) updateTicket(app, locationId, t.id, { status: target }, actor);
-  return { message: msg, ticket: getTicketRow(app, locationId, t.id) };
+  if (target) await updateTicket(app, locationId, t.id, { status: target }, actor);
+  return { message: msg, ticket: (await getTicketRow(app, locationId, t.id)) };
 }
 
 /** A customer's message (email, chat, WhatsApp, portal) joins the ticket; waiting/solved tickets go back to open. */
-export function addCustomerMessage(app: App, t: any, m: { body: string; subject?: string; messageId?: string | null; channel?: string; via?: string }) {
+export async function addCustomerMessage(app: App, t: any, m: { body: string; subject?: string; messageId?: string | null; channel?: string; via?: string }) {
   const text = /<[a-z][\s\S]*>/i.test(m.body) ? htmlToText(m.body) : m.body;
-  addTicketEvent(app, t, 'customer_reply', { body: text.slice(0, 50_000), messageId: m.messageId ?? null, data: { channel: m.channel, subject: m.subject, via: m.via } });
-  app.db.update('tickets', t.id, { last_customer_at: now(), updated_at: now() }, t.location_id);
+  await addTicketEvent(app, t, 'customer_reply', { body: text.slice(0, 50_000), messageId: m.messageId ?? null, data: { channel: m.channel, subject: m.subject, via: m.via } });
+  await app.db.update('tickets', t.id, { last_customer_at: now(), updated_at: now() }, t.location_id);
   if (t.status_kind === 'waiting' || t.status_kind === 'resolved') {
-    const pipe = pipelineOf(app, t.location_id, t.pipeline_id);
+    const pipe = (await pipelineOf(app, t.location_id, t.pipeline_id));
     const open = pipe.stages.find((x) => x.kind === 'open') ?? pipe.stages.find((x) => x.kind === 'new');
-    if (open) updateTicket(app, t.location_id, t.id, { status: open.id }, { via: 'system' });
+    if (open) await updateTicket(app, t.location_id, t.id, { status: open.id }, { via: 'system' });
   }
   return getTicketRow(app, t.location_id, t.id);
 }
@@ -620,74 +622,75 @@ export function addCustomerMessage(app: App, t: any, m: { body: string; subject?
  * message; otherwise an email that matches the email-to-ticket rule opens a new ticket.
  * Synchronous on purpose (no double tickets when the event and the mail scan see the same message).
  */
-export function routeInbound(app: App, locationId: string, msg: any, extra: { to?: string[]; forceTicket?: boolean } = {}): { ticket: any; created: boolean } | null {
+export async function routeInbound(app: App, locationId: string, msg: any, extra: { to?: string[]; forceTicket?: boolean } = {}): Promise<{ ticket: any; created: boolean } | null> {
   const { db } = app;
   if (!msg || msg.direction !== 'in' || !msg.contact_id || msg.status === 'draft') return null;
-  if (db.get('SELECT 1 FROM ticket_events WHERE message_id = ? LIMIT 1', msg.id)) return null;
+  if ((await db.get('SELECT 1 FROM ticket_events WHERE message_id = ? LIMIT 1', msg.id))) return null;
   const n = parseTicketTag(msg.subject);
-  let t: any = n ? getTicketRow(app, locationId, db.get('SELECT id FROM tickets WHERE location_id = ? AND number = ? AND contact_id = ?', locationId, n, msg.contact_id)?.id ?? '') : undefined;
-  if (t?.merged_into) t = getTicketRow(app, locationId, t.merged_into);
+  let t: any = n ? await getTicketRow(app, locationId, (await db.get('SELECT id FROM tickets WHERE location_id = ? AND number = ? AND contact_id = ?', locationId, n, msg.contact_id))?.id ?? '') : undefined;
+  if (t?.merged_into) t = await getTicketRow(app, locationId, t.merged_into);
   if (t && t.status_kind === 'closed') t = undefined;
   if (!t) {
-    const open = db.get(`SELECT id FROM tickets WHERE location_id = ? AND contact_id = ? AND status_kind IN ('new','open','waiting') AND merged_into IS NULL ORDER BY updated_at DESC LIMIT 1`, locationId, msg.contact_id);
-    if (open) t = getTicketRow(app, locationId, open.id);
+    const open = (await db.get(`SELECT id FROM tickets WHERE location_id = ? AND contact_id = ? AND status_kind IN ('new','open','waiting') AND merged_into IS NULL ORDER BY updated_at DESC LIMIT 1`, locationId, msg.contact_id));
+    if (open) t = await getTicketRow(app, locationId, open.id);
   }
-  if (t) return { ticket: addCustomerMessage(app, t, { body: String(msg.body ?? ''), subject: msg.subject, messageId: msg.id, channel: msg.channel, via: 'inbound' }), created: false };
+  if (t) return { ticket: (await addCustomerMessage(app, t, { body: String(msg.body ?? ''), subject: msg.subject, messageId: msg.id, channel: msg.channel, via: 'inbound' })), created: false };
   if (msg.channel !== 'email') return null;
-  const s = loadHelpdeskSettings(app, locationId);
-  const contact = getContact(app, locationId, msg.contact_id);
+  const s = (await loadHelpdeskSettings(app, locationId));
+  const contact = (await getContact(app, locationId, msg.contact_id));
   if (!contact) return null;
   if (!extra.forceTicket && !emailMatchesRule(s.email_to_ticket, { to: extra.to, from: contact.email, subject: String(msg.subject ?? ''), body: String(msg.body ?? '') })) return null;
   const body = String(msg.body ?? '');
   const text = (/<[a-z][\s\S]*>/i.test(body) ? htmlToText(body) : body).trim().slice(0, 50_000);
-  const ticket = createTicket(
+  const ticket = (await createTicket(
     app,
     locationId,
     { subject: String(msg.subject ?? '').replace(/^\s*(re|aw|fwd?|wg):\s*/i, '').slice(0, 300) || undefined, description: text || '(empty email)', contact_id: contact.id, conversation_id: msg.conversation_id, source: 'Email', channel: 'email', priority: s.email_to_ticket.priority, category: s.email_to_ticket.category },
     { via: 'email' },
     { messageId: msg.id },
-  );
+  ));
   void sendAutoReply(app, locationId, ticket.id, s);
   return { ticket, created: true };
 }
 
 /** Optional confirmation mail ("Wir haben deine Anfrage erhalten") for tickets from email, form or portal. */
-export async function sendAutoReply(app: App, locationId: string, ticketId: string, s = loadHelpdeskSettings(app, locationId)) {
+export async function sendAutoReply(app: App, locationId: string, ticketId: string, s?: Awaited<ReturnType<typeof loadHelpdeskSettings>>) {
+  if (s === undefined) s = (await loadHelpdeskSettings(app, locationId));
   if (!s.auto_reply.enabled) return null;
-  const t = getTicketRow(app, locationId, ticketId);
-  const contact = t?.contact_id ? getContact(app, locationId, t.contact_id) : undefined;
+  const t = (await getTicketRow(app, locationId, ticketId));
+  const contact = t?.contact_id ? (await getContact(app, locationId, t.contact_id)) : undefined;
   if (!t || !contact?.email) return null;
   const msg = await sendToContact(app, locationId, {
     contactId: contact.id,
     channel: 'email',
-    subject: renderTicketText(app, t, s.auto_reply.subject),
-    body: renderTicketText(app, t, s.auto_reply.body),
+    subject: (await renderTicketText(app, t, s.auto_reply.subject)),
+    body: (await renderTicketText(app, t, s.auto_reply.body)),
     source: `Ticket #${t.number}`,
     ignoreDnd: true,
   });
-  addTicketEvent(app, t, 'auto_reply', { body: renderTicketText(app, t, s.auto_reply.body), messageId: msg.id, data: { channel: 'email', status: msg.status } });
+  await addTicketEvent(app, t, 'auto_reply', { body: (await renderTicketText(app, t, s.auto_reply.body)), messageId: msg.id, data: { channel: 'email', status: msg.status } });
   return msg;
 }
 
 /** Merges duplicates into `targetId`: timeline, tags and the contact move over, the others close. */
-export function mergeTickets(app: App, locationId: string, targetId: string, sourceIds: string[], actor: Actor = {}) {
+export async function mergeTickets(app: App, locationId: string, targetId: string, sourceIds: string[], actor: Actor = {}) {
   const { db } = app;
-  const target = getTicketRow(app, locationId, targetId);
+  const target = (await getTicketRow(app, locationId, targetId));
   if (!target) throw notFound('Ticket not found');
-  const sources = uniq(sourceIds.map(String)).filter((x) => x !== targetId).map((x) => getTicketRow(app, locationId, x));
+  const sources = (await asyncMap(uniq(sourceIds.map(String)).filter((x) => x !== targetId), (x) => getTicketRow(app, locationId, x)));
   if (!sources.length || sources.some((x) => !x)) throw bad('Tickets to merge are missing');
   let tags: string[] = target.tags ?? [];
-  db.tx(() => {
+  await db.tx(async () => {
     for (const src of sources) {
-      db.run('UPDATE ticket_events SET ticket_id = ? WHERE ticket_id = ?', target.id, src.id);
+      await db.run('UPDATE ticket_events SET ticket_id = ? WHERE ticket_id = ?', target.id, src.id);
       tags = uniq([...tags, ...(src.tags ?? [])]);
-      addTicketEvent(app, target, 'merged', { body: `Ticket #${src.number} “${src.subject}” merged${src.description ? `\n\n${src.description}` : ''}`, userId: actor.userId ?? null, data: { from: src.id, number: src.number } });
-      const pipe = pipelineOf(app, locationId, src.pipeline_id);
+      await addTicketEvent(app, target, 'merged', { body: `Ticket #${src.number} “${src.subject}” merged${src.description ? `\n\n${src.description}` : ''}`, userId: actor.userId ?? null, data: { from: src.id, number: src.number } });
+      const pipe = (await pipelineOf(app, locationId, src.pipeline_id));
       const closed = firstOfKind(pipe.stages, 'closed', 'resolved');
-      db.update('tickets', src.id, { merged_into: target.id, stage_id: closed.id, status_kind: closed.kind, closed_at: now(), resolved_at: src.resolved_at ?? now(), updated_at: now() }, locationId);
-      addTicketEvent(app, src, 'merged', { body: `Merged into ticket #${target.number}`, userId: actor.userId ?? null, data: { into: target.id } });
+      await db.update('tickets', src.id, { merged_into: target.id, stage_id: closed.id, status_kind: closed.kind, closed_at: now(), resolved_at: src.resolved_at ?? now(), updated_at: now() }, locationId);
+      await addTicketEvent(app, src, 'merged', { body: `Merged into ticket #${target.number}`, userId: actor.userId ?? null, data: { into: target.id } });
     }
-    db.update('tickets', target.id, { tags, contact_id: target.contact_id ?? sources.find((x) => x.contact_id)?.contact_id ?? null, updated_at: now() }, locationId);
+    await db.update('tickets', target.id, { tags, contact_id: target.contact_id ?? (await sources.find((x) => x.contact_id))?.contact_id ?? null, updated_at: now() }, locationId);
   });
   return getTicketRow(app, locationId, target.id);
 }
@@ -712,17 +715,17 @@ export interface TicketImport {
  * Imports one ticket from another system (app.services.ticketsImport – HubSpot import): idempotent
  * by (source, id), pipeline/stage/priority mapped to ours, no SLA timers and no workflow events.
  */
-export function importTicket(app: App, locationId: string, input: TicketImport): { id: string; created: boolean } {
+export async function importTicket(app: App, locationId: string, input: TicketImport): Promise<{ id: string; created: boolean }> {
   const { db } = app;
   const source = String(input.external_source ?? '').trim().slice(0, 40) || 'import';
   const extId = String(input.external_id ?? '').trim().slice(0, 120);
   if (!extId) throw bad('external_id fehlt');
-  const pipes = ticketPipelines(app, locationId);
+  const pipes = (await ticketPipelines(app, locationId));
   const wanted = String(input.pipeline ?? '').trim().toLowerCase();
   const pipe = (wanted && pipes.find((p) => p.name.toLowerCase() === wanted)) || pipes[0];
   const stage = mapStage(pipe.stages, input.stage);
-  const contact = input.contact_id ? getContact(app, locationId, String(input.contact_id)) : undefined;
-  const owner = input.assigned_to && agentsOf(app, locationId).some((a) => a.id === input.assigned_to) ? String(input.assigned_to) : null;
+  const contact = input.contact_id ? (await getContact(app, locationId, String(input.contact_id))) : undefined;
+  const owner = input.assigned_to && (await agentsOf(app, locationId)).some((a) => a.id === input.assigned_to) ? String(input.assigned_to) : null;
   const createdAt = input.created_at && !Number.isNaN(Date.parse(input.created_at)) ? new Date(input.created_at).toISOString() : now();
   const done = stage.kind === 'resolved' || stage.kind === 'closed';
   const fields = {
@@ -736,10 +739,10 @@ export function importTicket(app: App, locationId: string, input: TicketImport):
     contact_id: contact?.id ?? null,
   };
   const existing =
-    (input.existing_id && db.get('SELECT * FROM tickets WHERE id = ? AND location_id = ?', String(input.existing_id), locationId)) ||
-    db.get('SELECT * FROM tickets WHERE location_id = ? AND external_source = ? AND external_id = ?', locationId, source, extId);
+    (input.existing_id && (await db.get('SELECT * FROM tickets WHERE id = ? AND location_id = ?', String(input.existing_id), locationId))) ||
+    (await db.get('SELECT * FROM tickets WHERE location_id = ? AND external_source = ? AND external_id = ?', locationId, source, extId));
   if (existing) {
-    db.update(
+    await db.update(
       'tickets',
       existing.id,
       { ...fields, external_source: source, external_id: extId, resolved_at: done ? (existing.resolved_at ?? now()) : null, closed_at: stage.kind === 'closed' ? (existing.closed_at ?? now()) : null, updated_at: now() },
@@ -747,7 +750,7 @@ export function importTicket(app: App, locationId: string, input: TicketImport):
     );
     return { id: existing.id, created: false };
   }
-  const number = db.get<{ n: number }>('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM tickets WHERE location_id = ?', locationId)!.n;
+  const number = (await db.get<{ n: number }>('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM tickets WHERE location_id = ?', locationId))!.n;
   const row = {
     id: id(),
     location_id: locationId,
@@ -757,7 +760,7 @@ export function importTicket(app: App, locationId: string, input: TicketImport):
     tags: [],
     source: 'Import',
     channel: contact?.email ? 'email' : contact?.phone ? 'sms' : '',
-    conversation_id: contact ? (db.get('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locationId, contact.id)?.id ?? null) : null,
+    conversation_id: contact ? ((await db.get('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locationId, contact.id))?.id ?? null) : null,
     external_source: source,
     external_id: extId,
     resolved_at: done ? createdAt : null,
@@ -765,7 +768,7 @@ export function importTicket(app: App, locationId: string, input: TicketImport):
     created_at: createdAt,
     updated_at: now(),
   };
-  db.insert('tickets', row);
-  addTicketEvent(app, row, 'created', { body: row.description, at: createdAt, data: { source: 'Import', via: 'import', external_source: source, external_id: extId } });
+  await db.insert('tickets', row);
+  await addTicketEvent(app, row, 'created', { body: row.description, at: createdAt, data: { source: 'Import', via: 'import', external_source: source, external_id: extId } });
   return { id: row.id, created: true };
 }

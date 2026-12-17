@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { SESSION_COOKIE } from '../core/app.js';
 import { HttpError, notFound, type Ctx, clampLimit } from '../core/http.js';
@@ -19,9 +20,9 @@ interface AuditInput {
   route?: string;
 }
 
-export function writeAudit(app: App, a: AuditInput) {
+export async function writeAudit(app: App, a: AuditInput) {
   const ctx = a.ctx;
-  app.db.insert('audit_log', {
+  await app.db.insert('audit_log', {
     id: id(),
     at: now(),
     user_id: a.userId ?? ctx?.user?.id ?? null,
@@ -66,16 +67,16 @@ export const securityModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
-    app.services.audit = (a: AuditInput) => writeAudit(app, a);
-    app.services.onSessionStart = (hash: string, ctx: Ctx) => {
-      db.run('UPDATE sessions SET ip = ?, user_agent = ? WHERE token_hash = ?', ctx.ip, String(ctx.req.headers['user-agent'] ?? '').slice(0, 300), hash);
+    app.services.audit = async (a: AuditInput) => (await writeAudit(app, a));
+    app.services.onSessionStart = async (hash: string, ctx: Ctx) => {
+      await db.run('UPDATE sessions SET ip = ?, user_agent = ? WHERE token_hash = ?', ctx.ip, String(ctx.req.headers['user-agent'] ?? '').slice(0, 300), hash);
     };
 
-    app.afterWrite.push((ctx, route, result) => {
+    app.afterWrite.push(async (ctx, route, result) => {
       // Marking a conversation as read is not worth a log line.
       if (route.pattern === '/api/conversations/:id' && ctx.method === 'PATCH') return;
       const r = result as any;
-      writeAudit(app, {
+      await writeAudit(app, {
         ctx,
         action: actionOf(ctx.method, route.pattern),
         route: `${ctx.method} ${route.pattern}`,
@@ -85,26 +86,26 @@ export const securityModule: Module = {
     });
     // Data leaving the system is a security event too: exports, downloads, backups, privacy exports.
     const EXPORT = /(export|\.csv$|\.xml$|backups?(\/|$)|download|privacy-export|\/feed$)/;
-    app.afterRead.push((ctx, route) => {
+    app.afterRead.push(async (ctx, route) => {
       if (!EXPORT.test(route.pattern)) return;
-      writeAudit(app, { ctx, action: `export:${route.pattern.replace(/^\/api\//, '')}`, route: `GET ${route.pattern}`, entityId: ctx.params.id ?? ctx.params.name ?? null, summary: ctx.url.search.slice(0, 200) });
+      await writeAudit(app, { ctx, action: `export:${route.pattern.replace(/^\/api\//, '')}`, route: `GET ${route.pattern}`, entityId: ctx.params.id ?? ctx.params.name ?? null, summary: ctx.url.search.slice(0, 200) });
     });
     // Changes to people and their rights get a readable summary (which fields changed).
-    app.afterWrite.push((ctx, route) => {
+    app.afterWrite.push(async (ctx, route) => {
       if (route.pattern !== '/api/users/:id' || ctx.method !== 'PATCH') return;
       const fields = ['role', 'locations', 'permissions', 'password', 'name'].filter((k) => ctx.body?.[k] !== undefined);
-      if (fields.length) writeAudit(app, { ctx, action: 'users.rights.update', route: `PATCH ${route.pattern}`, entityId: ctx.params.id, summary: `geändert: ${fields.join(', ')}${ctx.body?.role ? ` (Rolle: ${String(ctx.body.role).slice(0, 20)})` : ''}` });
+      if (fields.length) await writeAudit(app, { ctx, action: 'users.rights.update', route: `PATCH ${route.pattern}`, entityId: ctx.params.id, summary: `geändert: ${fields.join(', ')}${ctx.body?.role ? ` (Rolle: ${String(ctx.body.role).slice(0, 20)})` : ''}` });
     });
     // Old entries go after a year.
     let lastPrune = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - lastPrune < 864e5) return;
       lastPrune = Date.now();
-      db.run('DELETE FROM audit_log WHERE at < ?', new Date(Date.now() - 365 * 864e5).toISOString());
-      db.run('DELETE FROM sessions WHERE expires_at < ?', now());
+      await db.run('DELETE FROM audit_log WHERE at < ?', new Date(Date.now() - 365 * 864e5).toISOString());
+      await db.run('DELETE FROM sessions WHERE expires_at < ?', now());
     });
 
-    const list = (where: string[], params: any[], ctx: Ctx) => {
+    const list = async (where: string[], params: any[], ctx: Ctx) => {
       const before = ctx.query.get('before');
       if (before) {
         where.push('at < ?');
@@ -115,13 +116,13 @@ export const securityModule: Module = {
         where.push(`(action || ' ' || actor || ' ' || summary || ' ' || route) LIKE ?`);
         params.push(`%${q}%`);
       }
-      return db.all(`SELECT * FROM audit_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY at DESC LIMIT ?`, ...params, clampLimit(ctx.query.get('limit'), 100, 500));
+      return (await db.all(`SELECT * FROM audit_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY at DESC LIMIT ?`, ...params, clampLimit(ctx.query.get('limit'), 100, 500)));
     };
-    router.get('/api/admin/audit', 'admin', (ctx) => {
+    router.get('/api/admin/audit', 'admin', async (ctx) => {
       const where: string[] = [];
       const params: any[] = [];
       // Cloud mode: the log of a customer's sub-account (what was changed, with names) is theirs unless they opened the account for support.
-      const hidden = app.services.hiddenLocations?.(ctx.user) as Set<string> | undefined;
+      const hidden = (await app.services.hiddenLocations?.(ctx.user)) as Set<string> | undefined;
       if (hidden?.size) {
         where.push('(location_id IS NULL OR location_id NOT IN (SELECT value FROM json_each(?)))');
         params.push(JSON.stringify([...hidden]));
@@ -136,35 +137,35 @@ export const securityModule: Module = {
         where.push('via = ?');
         params.push(via);
       }
-      return list(where, params, ctx).map((r) => ({ ...r, location: r.location_id ? app.location(r.location_id)?.name : null }));
+      return (await asyncMap((await list(where, params, ctx)), async (r) => ({ ...r, location: r.location_id ? (await app.location(r.location_id))?.name : null })));
     });
     router.get('/api/audit', 'location', (ctx) => list(['location_id = ?'], [ctx.locationId], ctx));
 
     // --- signed-in devices ------------------------------------------------------------
     const handle = (hash: string) => hash.slice(0, 16);
-    router.get('/api/me/sessions', 'user', (ctx) => {
+    router.get('/api/me/sessions', 'user', async (ctx) => {
       if (ctx.via !== 'session') throw new HttpError(403, 'Nur mit Anmeldung');
       const cur = sha256(ctx.cookies[SESSION_COOKIE] ?? '');
-      return db
-        .all('SELECT token_hash, created_at, expires_at, ip, user_agent FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC', ctx.user!.id, now())
+      return (await db
+        .all('SELECT token_hash, created_at, expires_at, ip, user_agent FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC', ctx.user!.id, now()))
         .map((s) => ({ id: handle(s.token_hash), created_at: s.created_at, expires_at: s.expires_at, ip: s.ip, user_agent: s.user_agent, current: s.token_hash === cur }));
     });
-    router.delete('/api/me/sessions/:id', 'user', (ctx) => {
+    router.delete('/api/me/sessions/:id', 'user', async (ctx) => {
       if (ctx.via !== 'session') throw new HttpError(403, 'Nur mit Anmeldung');
-      const row = db.all('SELECT token_hash FROM sessions WHERE user_id = ?', ctx.user!.id).find((s) => handle(s.token_hash) === ctx.params.id);
+      const row = (await db.all('SELECT token_hash FROM sessions WHERE user_id = ?', ctx.user!.id)).find((s) => handle(s.token_hash) === ctx.params.id);
       if (!row) throw notFound();
-      db.run('DELETE FROM sessions WHERE token_hash = ?', row.token_hash);
+      await db.run('DELETE FROM sessions WHERE token_hash = ?', row.token_hash);
       return { ok: true };
     });
-    router.post('/api/me/sessions/revoke-others', 'user', (ctx) => {
+    router.post('/api/me/sessions/revoke-others', 'user', async (ctx) => {
       if (ctx.via !== 'session') throw new HttpError(403, 'Nur mit Anmeldung');
       const cur = sha256(ctx.cookies[SESSION_COOKIE] ?? '');
-      const n = db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', ctx.user!.id, cur).changes;
+      const n = (await db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', ctx.user!.id, cur)).changes;
       return { ok: true, revoked: n };
     });
-    router.post('/api/users/:id/sessions/revoke', 'admin', (ctx) => {
-      if (!db.get('SELECT id FROM users WHERE id = ?', ctx.params.id)) throw notFound();
-      return { ok: true, revoked: db.run('DELETE FROM sessions WHERE user_id = ?', ctx.params.id).changes };
+    router.post('/api/users/:id/sessions/revoke', 'admin', async (ctx) => {
+      if (!(await db.get('SELECT id FROM users WHERE id = ?', ctx.params.id))) throw notFound();
+      return { ok: true, revoked: (await db.run('DELETE FROM sessions WHERE user_id = ?', ctx.params.id)).changes };
     });
   },
 };

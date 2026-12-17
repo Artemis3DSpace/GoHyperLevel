@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, clampLimit, notFound, type Ctx } from '../core/http.js';
 import { canConfigure, denyUnless, permits, resolve, scopeClause } from '../services/record-access.js';
@@ -39,18 +40,18 @@ export const quoteApprovalsModule: Module = {
   migrations: [['001-init', MIGRATION]],
   register(app) {
     const { db, router } = app;
-    app.services.quoteSendGates = [...(app.services.quoteSendGates ?? []), (loc: string, q: QuoteRow) => assertSendable(app, loc, q)];
+    app.services.quoteSendGates = [...(app.services.quoteSendGates ?? []), async (loc: string, q: QuoteRow) => (await assertSendable(app, loc, q))];
 
     /** The quote of a request, if the person may see its deal (record access: a quote follows its deal). */
-    const mustQuote = (ctx: Ctx, qid: string): QuoteRow => {
-      const q = getQuote(app, ctx.locationId, qid);
+    const mustQuote = async (ctx: Ctx, qid: string): Promise<QuoteRow> => {
+      const q = (await getQuote(app, ctx.locationId, qid));
       if (!q) throw notFound('Angebot nicht gefunden');
-      denyUnless(permits(app, resolve(app, ctx), 'deals', q.deal_id));
+      denyUnless((await permits(app, (await resolve(app, ctx)), 'deals', q.deal_id)));
       return q;
     };
-    const mustApproval = (ctx: Ctx) => {
-      const { a, q } = approvalWithQuote(app, ctx.locationId, ctx.params.id);
-      denyUnless(permits(app, resolve(app, ctx), 'deals', q.deal_id));
+    const mustApproval = async (ctx: Ctx) => {
+      const { a, q } = (await approvalWithQuote(app, ctx.locationId, ctx.params.id));
+      denyUnless((await permits(app, (await resolve(app, ctx)), 'deals', q.deal_id)));
       return { a, q };
     };
     const decider = (ctx: Ctx): Actor => {
@@ -61,60 +62,60 @@ export const quoteApprovalsModule: Module = {
     const isManager = (ctx: Ctx) => !ctx.user || ctx.user.role === 'admin' || !ctx.user.permissions || ctx.user.permissions.includes('settings');
 
     // --- the rule -------------------------------------------------------------------------------------------------------------------
-    router.get('/api/quote-approvals/settings', 'location', (ctx) => {
-      const rule = ruleOf(app, ctx.locationId);
-      const teams = db.all<{ id: string; name: string }>('SELECT id, name FROM sales_teams WHERE location_id = ? ORDER BY name', ctx.locationId);
-      return { rule, roles: APPROVER_ROLES.map((r) => ({ value: r, label: APPROVER_LABEL[r] })), teams, approvers: approversOf(app, ctx.locationId, rule).length, can_configure: !!person(ctx) && canConfigure(app, ctx) };
+    router.get('/api/quote-approvals/settings', 'location', async (ctx) => {
+      const rule = (await ruleOf(app, ctx.locationId));
+      const teams = (await db.all<{ id: string; name: string }>('SELECT id, name FROM sales_teams WHERE location_id = ? ORDER BY name', ctx.locationId));
+      return { rule, roles: APPROVER_ROLES.map((r) => ({ value: r, label: APPROVER_LABEL[r] })), teams, approvers: (await approversOf(app, ctx.locationId, rule)).length, can_configure: !!person(ctx) && await canConfigure(app, ctx) };
     });
-    router.put('/api/quote-approvals/settings', 'location', (ctx) => {
+    router.put('/api/quote-approvals/settings', 'location', async (ctx) => {
       // Keys and AI tools could otherwise switch the rule off and send: only a signed-in person with the settings area changes it.
-      if (!person(ctx) || (ctx.via !== 'session' && ctx.via !== 'app') || !canConfigure(app, ctx)) throw new HttpError(403, 'Die Genehmigungsregel ändern nur Admins und die Leitung (Einstellungen), angemeldet in HyperLevel');
-      const before = ruleOf(app, ctx.locationId);
-      const rule = saveRule(app, ctx.locationId, ctx.body ?? {});
-      app.services.audit?.({ ctx, action: 'quote.approval.rule', entityId: ctx.locationId, summary: `Genehmigungsregel ${rule.enabled ? 'an' : 'aus'} (vorher ${before.enabled ? 'an' : 'aus'}): Betrag ${rule.min_net_cents ?? '–'} ct, Rabatt ${rule.max_discount_percent ?? '–'} %, Rolle ${rule.approver_role}` });
-      return { rule, approvers: approversOf(app, ctx.locationId, rule).length };
+      if (!person(ctx) || (ctx.via !== 'session' && ctx.via !== 'app') || !(await canConfigure(app, ctx))) throw new HttpError(403, 'Die Genehmigungsregel ändern nur Admins und die Leitung (Einstellungen), angemeldet in HyperLevel');
+      const before = (await ruleOf(app, ctx.locationId));
+      const rule = (await saveRule(app, ctx.locationId, ctx.body ?? {}));
+      await app.services.audit?.({ ctx, action: 'quote.approval.rule', entityId: ctx.locationId, summary: `Genehmigungsregel ${rule.enabled ? 'an' : 'aus'} (vorher ${before.enabled ? 'an' : 'aus'}): Betrag ${rule.min_net_cents ?? '–'} ct, Rabatt ${rule.max_discount_percent ?? '–'} %, Rolle ${rule.approver_role}` });
+      return { rule, approvers: (await approversOf(app, ctx.locationId, rule)).length };
     });
 
     // --- requests -------------------------------------------------------------------------------------------------------------------
-    router.get('/api/quote-approvals', 'location', (ctx) => {
+    router.get('/api/quote-approvals', 'location', async (ctx) => {
       const where = ['a.location_id = ?'];
       const params: any[] = [ctx.locationId];
       const status = ctx.query.get('status');
       if (status && ['pending', 'approved', 'rejected', 'withdrawn'].includes(status)) (where.push('a.status = ?'), params.push(status));
-      const scope = scopeClause(resolve(app, ctx), 'deals', 'o');
+      const scope = scopeClause((await resolve(app, ctx)), 'deals', 'o');
       if (scope) (where.push(scope.sql), params.push(...scope.params));
-      const rows = db.all<ApprovalRow & { title: string; deal_name: string; quote_status: string }>(
+      const rows = (await db.all<ApprovalRow & { title: string; deal_name: string; quote_status: string }>(
         `SELECT a.*, q.title, q.status AS quote_status, o.name AS deal_name FROM quote_approvals a JOIN deal_quotes q ON q.id = a.quote_id JOIN opportunities o ON o.id = q.deal_id WHERE ${where.join(' AND ')} ORDER BY a.requested_at DESC LIMIT ?`,
         ...params,
         clampLimit(ctx.query.get('limit'), 100, 500),
-      );
+      ));
       const me = person(ctx);
-      const rule = ruleOf(app, ctx.locationId);
-      const approver = !!me && holdsRole(app, ctx.locationId, rule, me);
-      return rows.map((r) => {
-        const q = getQuote(app, ctx.locationId, r.quote_id)!;
-        const out = approvalOut(app, r, q);
+      const rule = (await ruleOf(app, ctx.locationId));
+      const approver = !!me && (await holdsRole(app, ctx.locationId, rule, me));
+      return (await asyncMap(rows, async (r) => {
+        const q = (await getQuote(app, ctx.locationId, r.quote_id))!;
+        const out = (await approvalOut(app, r, q));
         return { ...out, quote: { id: q.id, title: q.title, status: q.status, deal_name: r.deal_name }, may_decide: approver && out.status === 'pending' && !out.stale && q.status === 'draft' && (rule.self_approve || me!.id !== out.requested_by) };
-      });
+      }));
     });
-    router.get('/api/quote-approvals/quotes/:quoteId', 'location', (ctx) => approvalState(app, ctx.locationId, mustQuote(ctx, ctx.params.quoteId), person(ctx)));
-    router.post('/api/quote-approvals/quotes/:quoteId/request', 'location', (ctx) => {
-      const q = mustQuote(ctx, ctx.params.quoteId);
-      requestApproval(app, ctx.locationId, q, String(ctx.body?.comment ?? ''), person(ctx));
-      return approvalState(app, ctx.locationId, getQuote(app, ctx.locationId, q.id)!, person(ctx));
+    router.get('/api/quote-approvals/quotes/:quoteId', 'location', async (ctx) => approvalState(app, ctx.locationId, (await mustQuote(ctx, ctx.params.quoteId)), person(ctx)));
+    router.post('/api/quote-approvals/quotes/:quoteId/request', 'location', async (ctx) => {
+      const q = (await mustQuote(ctx, ctx.params.quoteId));
+      await requestApproval(app, ctx.locationId, q, String(ctx.body?.comment ?? ''), person(ctx));
+      return approvalState(app, ctx.locationId, (await getQuote(app, ctx.locationId, q.id))!, person(ctx));
     });
-    router.post('/api/quote-approvals/:id/approve', 'location', (ctx) => {
+    router.post('/api/quote-approvals/:id/approve', 'location', async (ctx) => {
       const actor = decider(ctx);
-      mustApproval(ctx);
+      await mustApproval(ctx);
       return decide(app, ctx.locationId, ctx.params.id, 'approved', String(ctx.body?.comment ?? ''), actor);
     });
-    router.post('/api/quote-approvals/:id/reject', 'location', (ctx) => {
+    router.post('/api/quote-approvals/:id/reject', 'location', async (ctx) => {
       const actor = decider(ctx);
-      mustApproval(ctx);
+      await mustApproval(ctx);
       return decide(app, ctx.locationId, ctx.params.id, 'rejected', String(ctx.body?.comment ?? ''), actor);
     });
-    router.post('/api/quote-approvals/:id/withdraw', 'location', (ctx) => {
-      mustApproval(ctx);
+    router.post('/api/quote-approvals/:id/withdraw', 'location', async (ctx) => {
+      await mustApproval(ctx);
       return withdraw(app, ctx.locationId, ctx.params.id, person(ctx), isManager(ctx));
     });
 

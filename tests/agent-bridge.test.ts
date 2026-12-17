@@ -32,7 +32,7 @@ beforeAll(async () => {
   await t.setup();
   await t.api.post('/api/contacts', { first_name: 'Lena', email: 'lena@lead.example' });
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('local bridge', () => {
   it('normalizes Claude Code and Codex output lines', () => {
@@ -56,7 +56,9 @@ describe('local bridge', () => {
   it('is off until the agency enables it; pairs once with a one-time code', async () => {
     expect((await t.api.post('/api/agent/bridge/code')).status).toBe(403);
     await t.api.put('/api/agent/agency-settings', { bridge_enabled: true });
-    const code = (await t.api.post('/api/agent/bridge/code')).data;
+    const codeRes = await t.api.post('/api/agent/bridge/code');
+    expect(codeRes.status, JSON.stringify(codeRes.data)).toBe(200);
+    const code = codeRes.data;
     expect(code.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
     expect(code.command).toContain('gohigh-bridge.mjs pair');
     cfg = await pair(t.base, code.code, { clis: ['claude'], save: false, name: 'Laptop' });

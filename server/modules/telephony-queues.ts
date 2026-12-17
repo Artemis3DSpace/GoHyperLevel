@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { LocationRow, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { bad, notFound } from '../core/http.js';
@@ -95,106 +96,110 @@ export const telephonyQueuesModule: Module = {
     const kit = () => app.services.telephonyKit;
 
     // --- storage -------------------------------------------------------------------------------------------------------
-    const groupRow = (locationId: string, key: string): GroupRow | undefined => parseJson(db.get<any>('SELECT * FROM call_groups WHERE id = ? AND location_id = ?', key, locationId), ['data']);
-    const qrow = (key: string): QueueCall | undefined => parseJson(db.get<any>('SELECT * FROM queue_calls WHERE id = ?', key), ['tried']);
-    const callRow = (callId: string) => db.get<CallRow>('SELECT * FROM calls WHERE id = ?', callId);
-    const refs = (locationId: string, selfId = ''): GroupRefs => ({
-      users: new Map(peopleOf(app, locationId, '').map((u) => [u.id, u.name])),
-      groups: new Set(db.all<{ id: string }>('SELECT id FROM call_groups WHERE location_id = ? AND id <> ?', locationId, selfId).map((r) => r.id)),
-      audio: new Set(db.all<{ id: string }>(`SELECT id FROM call_audio WHERE location_id = ? AND kind = 'hold'`, locationId).map((r) => r.id)),
+    const groupRow = async (locationId: string, key: string): Promise<GroupRow | undefined> => parseJson((await db.get<any>('SELECT * FROM call_groups WHERE id = ? AND location_id = ?', key, locationId)), ['data']);
+    const qrow = async (key: string): Promise<QueueCall | undefined> => parseJson((await db.get<any>('SELECT * FROM queue_calls WHERE id = ?', key)), ['tried']);
+    const callRow = async (callId: string) => (await db.get<CallRow>('SELECT * FROM calls WHERE id = ?', callId));
+    const refs = async (locationId: string, selfId = ''): Promise<GroupRefs> => ({
+      users: new Map((await peopleOf(app, locationId, '')).map((u) => [u.id, u.name])),
+      groups: new Set((await db.all<{ id: string }>('SELECT id FROM call_groups WHERE location_id = ? AND id <> ?', locationId, selfId)).map((r) => r.id)),
+      audio: new Set((await db.all<{ id: string }>(`SELECT id FROM call_audio WHERE location_id = ? AND kind = 'hold'`, locationId)).map((r) => r.id)),
     });
 
     app.services.audioUsage ??= [];
-    app.services.audioUsage.push((locationId: string, audioId: string): string | undefined => {
-      for (const r of db.all<{ name: string; data: string }>('SELECT name, data FROM call_groups WHERE location_id = ?', locationId)) if (r.data.includes(`"${audioId}"`)) return `Ruf-Gruppe „${r.name}“`;
+    app.services.audioUsage.push(async (locationId: string, audioId: string): Promise<string | undefined> => {
+      for (const r of (await db.all<{ name: string; data: string }>('SELECT name, data FROM call_groups WHERE location_id = ?', locationId))) if (r.data.includes(`"${audioId}"`)) return `Ruf-Gruppe „${r.name}“`;
       return undefined;
     });
 
     // --- who can take a call right now ---------------------------------------------------------------------------------
-    const busyUser = (locationId: string, userId: string) => !!db.get('SELECT 1 FROM calls WHERE location_id = ? AND user_id = ? AND answered = 1 AND ended_at IS NULL', locationId, userId);
-    const availability = (locationId: string, call: CallRow) => (m: Member): boolean => {
-      if (m.type === 'number') return true;
-      if (isAway(app, locationId, m.id, new Date(), true) || busyUser(locationId, m.id)) return false;
-      return !!app.services.voiceUserClient?.(locationId, m.id, call);
+    const busyUser = async (locationId: string, userId: string) => !!(await db.get('SELECT 1 FROM calls WHERE location_id = ? AND user_id = ? AND answered = 1 AND ended_at IS NULL', locationId, userId));
+    const availability = async (locationId: string, call: CallRow, members: Member[]): Promise<(m: Member) => boolean> => {
+      const checks = await asyncMap(members, async (m) => {
+        if (m.type === 'number') return true;
+        if ((await isAway(app, locationId, m.id, new Date(), true)) || (await busyUser(locationId, m.id))) return false;
+        return !!(await app.services.voiceUserClient?.(locationId, m.id, call));
+      });
+      const ok = new Set(members.filter((_, i) => checks[i]).map(memberKey));
+      return (m) => ok.has(memberKey(m));
     };
-    const targetsOf = (locationId: string, call: CallRow, members: Member[]) => ({
+    const targetsOf = async (locationId: string, call: CallRow, members: Member[]) => ({
       numbers: members.filter((m) => m.type === 'number').map((m) => m.id),
-      clients: members.filter((m) => m.type === 'user').map((m) => app.services.voiceUserClient?.(locationId, m.id, call)).filter(Boolean) as { identity: string; params?: Record<string, string> }[],
+      clients: (await asyncMap(members.filter((m) => m.type === 'user'), async (m) => (await app.services.voiceUserClient?.(locationId, m.id, call)))).filter(Boolean) as { identity: string; params?: Record<string, string> }[],
     });
 
     // --- the caller's journey ------------------------------------------------------------------------------------------
-    const setQ = (q: QueueCall, patch: Record<string, unknown>) => void db.update('queue_calls', q.id, patch);
-    const position = (q: QueueCall) =>
-      1 + (db.get<{ n: number }>(`SELECT COUNT(*) n FROM queue_calls WHERE group_id = ? AND status <> 'done' AND (enqueued_at < ? OR (enqueued_at = ? AND rowid < (SELECT rowid FROM queue_calls WHERE id = ?)))`, q.group_id, q.enqueued_at, q.enqueued_at, q.id)?.n ?? 0);
-    const isHead = (q: QueueCall) => position(q) === 1;
+    const setQ = async (q: QueueCall, patch: Record<string, unknown>) => void (await db.update('queue_calls', q.id, patch));
+    const position = async (q: QueueCall) =>
+      1 + ((await db.get<{ n: number }>(`SELECT COUNT(*) n FROM queue_calls WHERE group_id = ? AND status <> 'done' AND (enqueued_at < ? OR (enqueued_at = ? AND rowid < (SELECT rowid FROM queue_calls WHERE id = ?)))`, q.group_id, q.enqueued_at, q.enqueued_at, q.id))?.n ?? 0);
+    const isHead = async (q: QueueCall) => (await position(q)) === 1;
 
-    const hold = (loc: LocationRow, g: GroupRow, q: QueueCall): string => {
-      const music = audioOf(app, loc.id, g.data.hold_audio_id);
+    const hold = async (loc: LocationRow, g: GroupRow, q: QueueCall): Promise<string> => {
+      const music = (await audioOf(app, loc.id, g.data.hold_audio_id));
       return holdTwiml({
-        position: g.data.announce_position ? positionText(position(q)) : '',
+        position: g.data.announce_position ? positionText((await position(q))) : '',
         musicUrl: music ? audioUrl(app, music) : defaultHoldUrl(app),
         redirect: `${hook('group-wait', loc.id)}?q=${q.id}`,
       });
     };
 
     /** The call leaves the queue (answered, overflow, voicemail, abandoned): its waiting time is kept. */
-    const finish = (q: QueueCall, outcome: string, by = '') => {
+    const finish = async (q: QueueCall, outcome: string, by = '') => {
       const waited = secondsSince(q.enqueued_at);
-      db.run(`UPDATE queue_calls SET status = 'done', outcome = ?, ended_at = ?, wait_seconds = ?, answered_by = ?, answered_at = CASE WHEN ? = 'answered' THEN ? ELSE answered_at END WHERE id = ? AND status <> 'done'`, outcome, now(), waited, by, outcome, now(), q.id);
-      db.run('UPDATE calls SET wait_seconds = ? WHERE id = ? AND wait_seconds = 0', waited, q.call_id);
+      await db.run(`UPDATE queue_calls SET status = 'done', outcome = ?, ended_at = ?, wait_seconds = ?, answered_by = ?, answered_at = CASE WHEN ? = 'answered' THEN ? ELSE answered_at END WHERE id = ? AND status <> 'done'`, outcome, now(), waited, by, outcome, now(), q.id);
+      await db.run('UPDATE calls SET wait_seconds = ? WHERE id = ? AND wait_seconds = 0', waited, q.call_id);
     };
 
-    const overflow = (loc: LocationRow, cfg: Config, g: GroupRow, q: QueueCall, call: CallRow): string => {
+    const overflow = async (loc: LocationRow, cfg: Config, g: GroupRow, q: QueueCall, call: CallRow): Promise<string> => {
       const o = g.data.overflow;
-      const unanswered = () => kit().unanswered(loc, cfg, callRow(call.id));
+      const unanswered = async () => kit().unanswered(loc, cfg, (await callRow(call.id)));
       switch (o.kind) {
         case 'voicemail': {
-          finish(q, 'voicemail');
-          return kit().voicemail(loc, cfg, callRow(call.id), { greeting: o.say || 'Leider ist gerade niemand erreichbar. Bitte hinterlassen Sie nach dem Signalton eine Nachricht – wir rufen zurück.', box: o.box || g.name, record: true });
+          await finish(q, 'voicemail');
+          return kit().voicemail(loc, cfg, (await callRow(call.id)), { greeting: o.say || 'Leider ist gerade niemand erreichbar. Bitte hinterlassen Sie nach dem Signalton eine Nachricht – wir rufen zurück.', box: o.box || g.name, record: true });
         }
         case 'number': {
-          finish(q, 'overflow');
+          await finish(q, 'overflow');
           return dialTwiml({ numbers: [o.number], timeout: cfg.s.ring_timeout, action: hook('voice-dial', loc.id), record: cfg.s.record_inbound, recordingCallback: `${hook('voice-recording', loc.id)}?kind=dial`, announce: [o.say, cfg.s.record_inbound && cfg.s.record_announce ? recordNotice(cfg.s) : ''].filter(Boolean).join(' ') });
         }
         case 'group': {
-          finish(q, 'overflow');
-          const next = enter({ loc, cfg, call: callRow(call.id)!, groupId: o.group_id, chain: q.chain + 1 });
-          return next ?? unanswered();
+          await finish(q, 'overflow');
+          const next = (await enter({ loc, cfg, call: (await callRow(call.id))!, groupId: o.group_id, chain: q.chain + 1 }));
+          return next ?? (await unanswered());
         }
         case 'ai': {
-          finish(q, 'overflow');
-          const out: string | undefined = app.services.voiceAgent?.({ stage: 'unanswered', loc, call: callRow(call.id), open: isOpen(cfg.s.hours_mode, cfg.s.hours, loc.timezone), force: true });
-          return out ?? unanswered();
+          await finish(q, 'overflow');
+          const out: string | undefined = (await app.services.voiceAgent?.({ stage: 'unanswered', loc, call: (await callRow(call.id)), open: isOpen(cfg.s.hours_mode, cfg.s.hours, loc.timezone), force: true }));
+          return out ?? (await unanswered());
         }
         case 'hangup':
-          finish(q, 'overflow');
+          await finish(q, 'overflow');
           return hangup(o.say || 'Leider ist gerade niemand erreichbar. Bitte rufen Sie später noch einmal an.');
         default:
-          finish(q, 'overflow');
-          return unanswered();
+          await finish(q, 'overflow');
+          return (await unanswered());
       }
     };
 
     /** One attempt: ring the next members, hold the caller, or give up to the overflow. */
-    const attempt = (loc: LocationRow, cfg: Config, g: GroupRow, q: QueueCall, call: CallRow, opening = ''): string => {
+    const attempt = async (loc: LocationRow, cfg: Config, g: GroupRow, q: QueueCall, call: CallRow, opening = ''): Promise<string> => {
       const waited = secondsSince(q.enqueued_at);
-      const avail = availability(loc.id, call);
+      const avail = await availability(loc.id, call, g.data.members);
       // Whoever has waited the maximum goes to the overflow, first in line or not.
       if (g.kind === 'queue' && waited >= g.data.max_wait) return overflow(loc, cfg, g, q, call);
       // Earlier callers are served first: this one holds until it is the head of the line.
-      if (g.kind === 'queue' && !isHead(q)) return twiml(`${opening}${innerHold(hold(loc, g, q))}`);
+      if (g.kind === 'queue' && !(await isHead(q))) return twiml(`${opening}${innerHold((await hold(loc, g, q)))}`);
       const a = nextAttempt(g.data, q.tried, avail);
       if (!a.members.length) {
         const next = afterNoAnswer(g.data, q.tried, avail, waited);
         if (next === 'overflow') return overflow(loc, cfg, g, q, call);
-        setQ(q, { status: 'waiting', tried: [] });
-        return twiml(`${opening}${innerHold(hold(loc, g, q))}`);
+        await setQ(q, { status: 'waiting', tried: [] });
+        return twiml(`${opening}${innerHold((await hold(loc, g, q)))}`);
       }
-      const t = targetsOf(loc.id, call, a.members);
+      const t = (await targetsOf(loc.id, call, a.members));
       if (!t.numbers.length && !t.clients.length) return overflow(loc, cfg, g, q, call);
-      setQ(q, { status: 'ringing', tried: [...q.tried, ...a.members.map(memberKey)], attempts: q.attempts + 1, attempt_member: a.members.length === 1 ? memberKey(a.members[0]) : '' });
+      await setQ(q, { status: 'ringing', tried: [...q.tried, ...a.members.map(memberKey)], attempts: q.attempts + 1, attempt_member: a.members.length === 1 ? memberKey(a.members[0]) : '' });
       const announce = cfg.s.record_inbound && cfg.s.record_announce;
-      if (announce) db.run('UPDATE calls SET consent_announced = 1 WHERE id = ?', call.id);
+      if (announce) await db.run('UPDATE calls SET consent_announced = 1 WHERE id = ?', call.id);
       return dialTwiml({
         ...t,
         timeout: g.data.ring_timeout,
@@ -207,34 +212,34 @@ export const telephonyQueuesModule: Module = {
     const innerHold = (xml: string) => xml.replace(/^<\?xml[^>]*\?>\s*<Response>/, '').replace(/<\/Response>\s*$/, '');
 
     /** A call comes into a group (from a number or a menu step). Returns the TwiML, or undefined when the group does not exist. */
-    function enter(i: { loc: LocationRow; cfg: Config; call: CallRow; groupId: string; chain?: number }): string | undefined {
-      const g = groupRow(i.loc.id, i.groupId);
+    async function enter(i: { loc: LocationRow; cfg: Config; call: CallRow; groupId: string; chain?: number }): Promise<string | undefined> {
+      const g = (await groupRow(i.loc.id, i.groupId));
       if (!g || (i.chain ?? 0) > MAX_CHAIN) return undefined;
-      db.run('UPDATE calls SET route_kind = ?, route_id = ?, updated_at = ? WHERE id = ? AND route_kind IN (\'\', \'group\', \'ivr\')', 'group', g.id, now(), i.call.id);
-      db.run(`UPDATE calls SET route_path = substr(CASE WHEN route_path = '' THEN ? ELSE route_path || ' › ' || ? END, 1, 400) WHERE id = ?`, g.name, g.name, i.call.id);
-      let q = db.get<any>('SELECT * FROM queue_calls WHERE call_id = ? AND group_id = ?', i.call.id, g.id);
+      await db.run('UPDATE calls SET route_kind = ?, route_id = ?, updated_at = ? WHERE id = ? AND route_kind IN (\'\', \'group\', \'ivr\')', 'group', g.id, now(), i.call.id);
+      await db.run(`UPDATE calls SET route_path = substr(CASE WHEN route_path = '' THEN ? ELSE route_path || ' › ' || ? END, 1, 400) WHERE id = ?`, g.name, g.name, i.call.id);
+      let q = (await db.get<any>('SELECT * FROM queue_calls WHERE call_id = ? AND group_id = ?', i.call.id, g.id));
       if (q) {
         // Back in a group the call already left (a loop of overflows): a fresh pass.
-        db.run(`UPDATE queue_calls SET status = 'waiting', outcome = '', tried = '[]', ended_at = NULL, enqueued_at = ? WHERE id = ?`, now(), q.id);
+        await db.run(`UPDATE queue_calls SET status = 'waiting', outcome = '', tried = '[]', ended_at = NULL, enqueued_at = ? WHERE id = ?`, now(), q.id);
       } else {
-        db.insert('queue_calls', { id: id(), location_id: i.loc.id, group_id: g.id, call_id: i.call.id, chain: i.chain ?? 0, enqueued_at: now() });
-        q = db.get('SELECT * FROM queue_calls WHERE call_id = ? AND group_id = ?', i.call.id, g.id);
+        await db.insert('queue_calls', { id: id(), location_id: i.loc.id, group_id: g.id, call_id: i.call.id, chain: i.chain ?? 0, enqueued_at: now() });
+        q = (await db.get('SELECT * FROM queue_calls WHERE call_id = ? AND group_id = ?', i.call.id, g.id));
       }
-      const row = qrow(q.id)!;
-      return attempt(i.loc, i.cfg, g, row, i.call, say(g.data.welcome));
+      const row = (await qrow(q.id))!;
+      return (await attempt(i.loc, i.cfg, g, row, i.call, say(g.data.welcome)));
     }
     app.services.callGroups = { enter };
 
-    const kinds = (app.services.callRouteKinds ??= {} as Record<string, unknown>) as Record<string, (i: CallRouteInput & { number: { route_id: string } }) => string | undefined>;
-    kinds.group = (i) => enter({ loc: i.loc, cfg: i.cfg, call: i.call, groupId: i.number.route_id });
+    const kinds = (app.services.callRouteKinds ??= {} as Record<string, unknown>) as Record<string, (i: CallRouteInput & { number: { route_id: string } }) => Promise<string | undefined> | string | undefined>;
+    kinds.group = async (i) => (await enter({ loc: i.loc, cfg: i.cfg, call: i.call, groupId: i.number.route_id }));
 
     // --- webhooks ------------------------------------------------------------------------------------------------------
-    const route = (name: string, fn: (loc: LocationRow, p: Record<string, string>, cfg: Config, q: URLSearchParams) => string) => kit().hookRoute(name, fn);
-    const ctxOf = (loc: LocationRow, p: Record<string, string>, query: URLSearchParams) => {
-      const call: CallRow | undefined = kit().callBySid(loc.id, p.CallSid);
-      const q = call ? qrow(query.get('q') ?? '') : undefined;
+    const route = (name: string, fn: (loc: LocationRow, p: Record<string, string>, cfg: Config, q: URLSearchParams) => Promise<string> | string) => kit().hookRoute(name, fn);
+    const ctxOf = async (loc: LocationRow, p: Record<string, string>, query: URLSearchParams) => {
+      const call: CallRow | undefined = (await kit().callBySid(loc.id, p.CallSid));
+      const q = call ? (await qrow(query.get('q') ?? '')) : undefined;
       if (!call || !q || q.call_id !== call.id || q.location_id !== loc.id) return null;
-      const g = groupRow(loc.id, q.group_id);
+      const g = (await groupRow(loc.id, q.group_id));
       return g ? { call, q, g } : null;
     };
 
@@ -246,9 +251,9 @@ export const telephonyQueuesModule: Module = {
         const who = parseIdentity(to);
         const key = who ? `user:${who.userId}` : g.data.members.find((m) => m.type === 'number' && m.id === to) ? `number:${to}` : '';
         if (key) {
-          db.run('UPDATE queue_calls SET answered_by = ? WHERE id = ?', key, q.id);
+          await db.run('UPDATE queue_calls SET answered_by = ? WHERE id = ?', key, q.id);
           const m = g.data.members.find((x) => memberKey(x) === key);
-          if (m) db.run('UPDATE call_groups SET data = ? WHERE id = ?', JSON.stringify({ ...g.data, rr_next: afterAnswer(g.data, m) }), g.id);
+          if (m) await db.run('UPDATE call_groups SET data = ? WHERE id = ?', JSON.stringify({ ...g.data, rr_next: afterAnswer(g.data, m) }), g.id);
         }
       } catch {
         /* the report just lacks the name */
@@ -256,106 +261,107 @@ export const telephonyQueuesModule: Module = {
     };
 
     /** After a ring: answered → done (and the next call starts after this person); nobody → ring on, hold or overflow. */
-    route('group-dial', (loc, p, cfg, query) => {
-      const c = ctxOf(loc, p, query);
+    route('group-dial', async (loc, p, cfg, query) => {
+      const c = (await ctxOf(loc, p, query));
       if (!c) return hangup();
       const { call, q, g } = c;
-      if (app.services.voiceDialHeld?.(call)) return twiml('');
-      if (kit().settleDial(call, p)) {
+      if ((await app.services.voiceDialHeld?.(call))) return twiml('');
+      if (await kit().settleDial(call, p)) {
         const single = q.attempt_member ? g.data.members.find((m) => memberKey(m) === q.attempt_member) : undefined;
-        const by = q.attempt_member || (callRow(call.id)?.user_id ? `user:${callRow(call.id)!.user_id}` : '');
-        finish(q, 'answered', by);
-        if (single) db.run('UPDATE call_groups SET data = ? WHERE id = ?', JSON.stringify({ ...g.data, rr_next: afterAnswer(g.data, single) }), g.id);
-        else if (!by && p.DialCallSid) void learnAnswerer(loc, cfg, g, q, p.DialCallSid);
+        const by = q.attempt_member || ((await callRow(call.id))?.user_id ? `user:${(await callRow(call.id))!.user_id}` : '');
+        await finish(q, 'answered', by);
+        if (single) await db.run('UPDATE call_groups SET data = ? WHERE id = ?', JSON.stringify({ ...g.data, rr_next: afterAnswer(g.data, single) }), g.id);
+        else if (!by && p.DialCallSid) void (await learnAnswerer(loc, cfg, g, q, p.DialCallSid));
         return hangup();
       }
       const waited = secondsSince(q.enqueued_at);
-      const avail = availability(loc.id, call);
-      setQ(q, { status: 'waiting' });
-      const fresh = qrow(q.id)!;
+      const freshCall = (await callRow(call.id))!;
+      const avail = await availability(loc.id, freshCall, g.data.members);
+      await setQ(q, { status: 'waiting' });
+      const fresh = (await qrow(q.id))!;
       const next = afterNoAnswer(g.data, fresh.tried, avail, waited);
-      if (next === 'overflow') return overflow(loc, cfg, g, fresh, callRow(call.id)!);
+      if (next === 'overflow') return (await overflow(loc, cfg, g, fresh, freshCall));
       if (next === 'hold') {
-        setQ(fresh, { tried: [] });
-        return twiml(innerHold(hold(loc, g, qrow(q.id)!)));
+        await setQ(fresh, { tried: [] });
+        return twiml(innerHold((await hold(loc, g, (await qrow(q.id))!))));
       }
-      return attempt(loc, cfg, g, fresh, callRow(call.id)!);
+      return (await attempt(loc, cfg, g, fresh, freshCall));
     });
 
     /** The hold segment is over: a new round of attempts (or the overflow when the caller has waited long enough). */
-    route('group-wait', (loc, p, cfg, query) => {
-      const c = ctxOf(loc, p, query);
+    route('group-wait', async (loc, p, cfg, query) => {
+      const c = (await ctxOf(loc, p, query));
       if (!c || c.q.status === 'done') return hangup();
-      return attempt(loc, cfg, c.g, { ...c.q, tried: [] }, callRow(c.call.id)!);
+      return (await attempt(loc, cfg, c.g, { ...c.q, tried: [] }, (await callRow(c.call.id))!));
     });
 
     // A caller who hangs up while waiting or ringing is an abandoned call.
     for (const type of ['call.missed', 'call.voicemail', 'call.completed']) {
-      app.events.on(type, (e) => {
+      app.events.on(type, async (e) => {
         const callId = e.data.callId;
         if (!callId) return;
-        for (const q of db.all<QueueCall>(`SELECT * FROM queue_calls WHERE call_id = ? AND status <> 'done'`, callId)) finish(q, type === 'call.completed' ? 'answered' : 'abandoned');
+        for (const q of (await db.all<QueueCall>(`SELECT * FROM queue_calls WHERE call_id = ? AND status <> 'done'`, callId))) await finish(q, type === 'call.completed' ? 'answered' : 'abandoned');
       });
     }
     // Rows whose call never reported back are closed after a while.
     let lastSweep = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - lastSweep < 60_000) return;
       lastSweep = Date.now();
-      for (const q of db.all<QueueCall>(`SELECT * FROM queue_calls WHERE status <> 'done' AND enqueued_at < ? LIMIT 100`, new Date(Date.now() - 2 * 3600_000).toISOString())) finish(q, 'abandoned');
+      for (const q of (await db.all<QueueCall>(`SELECT * FROM queue_calls WHERE status <> 'done' AND enqueued_at < ? LIMIT 100`, new Date(Date.now() - 2 * 3600_000).toISOString()))) await finish(q, 'abandoned');
     });
 
     // --- API -----------------------------------------------------------------------------------------------------------
-    const waiting = (g: GroupRow) => db.get<{ n: number; oldest: string | null }>(`SELECT COUNT(*) n, MIN(enqueued_at) oldest FROM queue_calls WHERE group_id = ? AND status <> 'done'`, g.id)!;
-    const out = (g: GroupRow) => {
-      const w = waiting(g);
-      return { id: g.id, ...g.data, name: g.name, kind: g.kind, waiting: w.n, longest_wait: w.oldest ? secondsSince(w.oldest) : 0, numbers: db.all('SELECT id, number, label FROM phone_numbers WHERE location_id = ? AND route_kind = ? AND route_id = ? AND status = ?', g.location_id, 'group', g.id, 'active'), created_at: g.created_at, updated_at: g.updated_at };
+    const waiting = async (g: GroupRow) => (await db.get<{ n: number; oldest: string | null }>(`SELECT COUNT(*) n, MIN(enqueued_at) oldest FROM queue_calls WHERE group_id = ? AND status <> 'done'`, g.id))!;
+    const out = async (g: GroupRow) => {
+      const w = (await waiting(g));
+      return { id: g.id, ...g.data, name: g.name, kind: g.kind, waiting: w.n, longest_wait: w.oldest ? secondsSince(w.oldest) : 0, numbers: (await db.all('SELECT id, number, label FROM phone_numbers WHERE location_id = ? AND route_kind = ? AND route_id = ? AND status = ?', g.location_id, 'group', g.id, 'active')), created_at: g.created_at, updated_at: g.updated_at };
     };
-    router.get('/api/telephony/groups/meta', 'location', (ctx) => ({
+    router.get('/api/telephony/groups/meta', 'location', async (ctx) => ({
       strategies: Object.entries(STRATEGY_LABEL).map(([key, label]) => ({ key, label })),
       overflows: Object.entries(OVERFLOW_LABEL).map(([key, label]) => ({ key, label })),
-      users: [...refs(ctx.locationId).users].map(([uid, name]) => ({ id: uid, name })),
-      hold_audio: db.all(`SELECT id, name, duration_s FROM call_audio WHERE location_id = ? AND kind = 'hold' ORDER BY created_at DESC`, ctx.locationId),
+      users: [...(await refs(ctx.locationId)).users].map(([uid, name]) => ({ id: uid, name })),
+      hold_audio: (await db.all(`SELECT id, name, duration_s FROM call_audio WHERE location_id = ? AND kind = 'hold' ORDER BY created_at DESC`, ctx.locationId)),
       hold_seconds: HOLD_SECONDS,
       default: defaultGroup(),
     }));
-    router.get('/api/telephony/groups', 'location', (ctx) => db.all<any>('SELECT * FROM call_groups WHERE location_id = ? ORDER BY name', ctx.locationId).map((r) => out(parseJson(r, ['data']))));
-    router.post('/api/telephony/groups', 'location', (ctx) => {
-      const data = cleanGroup(ctx.body ?? {}, defaultGroup(), refs(ctx.locationId));
+    router.get('/api/telephony/groups', 'location', async (ctx) => (await asyncMap((await db.all<any>('SELECT * FROM call_groups WHERE location_id = ? ORDER BY name', ctx.locationId)), (r) => out(parseJson(r, ['data'])))));
+    router.post('/api/telephony/groups', 'location', async (ctx) => {
+      const data = cleanGroup(ctx.body ?? {}, defaultGroup(), (await refs(ctx.locationId)));
       const row = { id: id(), location_id: ctx.locationId, name: data.name, kind: data.kind, data, created_at: now(), updated_at: now() };
-      db.insert('call_groups', row);
-      return out(groupRow(ctx.locationId, row.id)!);
+      await db.insert('call_groups', row);
+      return out((await groupRow(ctx.locationId, row.id))!);
     });
-    router.get('/api/telephony/groups/:id', 'location', (ctx) => {
-      const g = groupRow(ctx.locationId, ctx.params.id);
+    router.get('/api/telephony/groups/:id', 'location', async (ctx) => {
+      const g = (await groupRow(ctx.locationId, ctx.params.id));
       if (!g) throw notFound('Ruf-Gruppe nicht gefunden');
       return out(g);
     });
-    router.put('/api/telephony/groups/:id', 'location', (ctx) => {
-      const g = groupRow(ctx.locationId, ctx.params.id);
+    router.put('/api/telephony/groups/:id', 'location', async (ctx) => {
+      const g = (await groupRow(ctx.locationId, ctx.params.id));
       if (!g) throw notFound('Ruf-Gruppe nicht gefunden');
-      const data = cleanGroup(ctx.body ?? {}, g.data, refs(ctx.locationId, g.id), g.id);
-      db.update('call_groups', g.id, { name: data.name, kind: data.kind, data, updated_at: now() }, ctx.locationId);
-      return out(groupRow(ctx.locationId, g.id)!);
+      const data = cleanGroup(ctx.body ?? {}, g.data, (await refs(ctx.locationId, g.id)), g.id);
+      await db.update('call_groups', g.id, { name: data.name, kind: data.kind, data, updated_at: now() }, ctx.locationId);
+      return out((await groupRow(ctx.locationId, g.id))!);
     });
-    router.delete('/api/telephony/groups/:id', 'location', (ctx) => {
-      const g = groupRow(ctx.locationId, ctx.params.id);
+    router.delete('/api/telephony/groups/:id', 'location', async (ctx) => {
+      const g = (await groupRow(ctx.locationId, ctx.params.id));
       if (!g) throw notFound('Ruf-Gruppe nicht gefunden');
-      const num = db.get<{ number: string }>(`SELECT number FROM phone_numbers WHERE location_id = ? AND route_kind = 'group' AND route_id = ? AND status = 'active'`, ctx.locationId, g.id);
+      const num = (await db.get<{ number: string }>(`SELECT number FROM phone_numbers WHERE location_id = ? AND route_kind = 'group' AND route_id = ? AND status = 'active'`, ctx.locationId, g.id));
       if (num) throw bad(`Die Gruppe ist noch der Nummer ${num.number} zugeordnet`);
-      for (const f of db.all<{ name: string; flow: string }>('SELECT name, flow FROM ivr_flows WHERE location_id = ?', ctx.locationId)) if (f.flow.includes(`"group_id":"${g.id}"`)) throw bad(`The group is still used in phone menu “${f.name}”`);
-      for (const o of db.all<{ name: string; data: string }>('SELECT name, data FROM call_groups WHERE location_id = ? AND id <> ?', ctx.locationId, g.id)) if (o.data.includes(`"group_id":"${g.id}"`)) throw bad(`Die Gruppe ist der Überlauf von „${o.name}“`);
-      db.run('DELETE FROM call_groups WHERE id = ?', g.id);
+      for (const f of (await db.all<{ name: string; flow: string }>('SELECT name, flow FROM ivr_flows WHERE location_id = ?', ctx.locationId))) if (f.flow.includes(`"group_id":"${g.id}"`)) throw bad(`The group is still used in phone menu “${f.name}”`);
+      for (const o of (await db.all<{ name: string; data: string }>('SELECT name, data FROM call_groups WHERE location_id = ? AND id <> ?', ctx.locationId, g.id))) if (o.data.includes(`"group_id":"${g.id}"`)) throw bad(`Die Gruppe ist der Überlauf von „${o.name}“`);
+      await db.run('DELETE FROM call_groups WHERE id = ?', g.id);
       return { ok: true };
     });
-    router.get('/api/telephony/groups/:id/stats', 'location', (ctx) => {
-      const g = groupRow(ctx.locationId, ctx.params.id);
+    router.get('/api/telephony/groups/:id/stats', 'location', async (ctx) => {
+      const g = (await groupRow(ctx.locationId, ctx.params.id));
       if (!g) throw notFound('Ruf-Gruppe nicht gefunden');
       const days = Math.min(Math.max(1, Math.round(Number(ctx.query.get('days') ?? 30))), 365);
-      const rows = db.all<{ outcome: string; wait_seconds: number; answered_by: string }>(`SELECT outcome, wait_seconds, answered_by FROM queue_calls WHERE group_id = ? AND location_id = ? AND status = 'done' AND enqueued_at >= ?`, g.id, ctx.locationId, new Date(Date.now() - days * 864e5).toISOString());
+      const rows = (await db.all<{ outcome: string; wait_seconds: number; answered_by: string }>(`SELECT outcome, wait_seconds, answered_by FROM queue_calls WHERE group_id = ? AND location_id = ? AND status = 'done' AND enqueued_at >= ?`, g.id, ctx.locationId, new Date(Date.now() - days * 864e5).toISOString()));
       const stats = queueStats(rows);
       const names = new Map(g.data.members.map((m) => [memberKey(m), m.name]));
-      return { days, ...stats, by_member: Object.entries(stats.by_member).map(([key, n]) => ({ key, name: names.get(key) ?? key, answered: n })), waiting: waiting(g).n };
+      return { days, ...stats, by_member: Object.entries(stats.by_member).map(([key, n]) => ({ key, name: names.get(key) ?? key, answered: n })), waiting: (await waiting(g)).n };
     });
   },
 };

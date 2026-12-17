@@ -48,32 +48,32 @@ export const cloudSitesModule: Module = {
       CREATE INDEX site_domain_checks_location ON site_domain_checks(location_id);`,
     ],
   ],
-  register(app) {
+  async register(app) {
     if (!cloudEnabled(app)) return;
     const { db, router } = app;
-    const isTenant = (lid: string) => !!tenantOfLocation(app, lid);
-    const funnelByHost = (host: string) => db.get<{ slug: string; location_id: string; domain: string }>('SELECT slug, location_id, domain FROM funnels WHERE domain = ? OR domain = ?', host, domainAlias(host) ?? host);
-    const row = (domain: string) => db.get<Check>('SELECT * FROM site_domain_checks WHERE domain = ?', domain);
-    const verified = (domain: string, lid: string) => {
-      const r = row(domain);
+    const isTenant = async (lid: string) => !!(await tenantOfLocation(app, lid));
+    const funnelByHost = async (host: string) => (await db.get<{ slug: string; location_id: string; domain: string }>('SELECT slug, location_id, domain FROM funnels WHERE domain = ? OR domain = ?', host, domainAlias(host) ?? host));
+    const row = async (domain: string) => (await db.get<Check>('SELECT * FROM site_domain_checks WHERE domain = ?', domain));
+    const verified = async (domain: string, lid: string) => {
+      const r = (await row(domain));
       return !!r?.verified_at && r.location_id === lid;
     };
     /** The check row of a domain for this sub-account (a domain that moved to another sub-account starts over). */
-    const ensure = (domain: string, lid: string): Check => {
-      const r = row(domain);
+    const ensure = async (domain: string, lid: string): Promise<Check> => {
+      const r = (await row(domain));
       if (r && r.location_id === lid) return r;
-      if (r) db.run('DELETE FROM site_domain_checks WHERE domain = ?', domain);
-      db.insert('site_domain_checks', { domain, location_id: lid, method: 'txt', verified_at: null, checked_at: null, error: '', created_at: now() });
-      return row(domain)!;
+      if (r) await db.run('DELETE FROM site_domain_checks WHERE domain = ?', domain);
+      await db.insert('site_domain_checks', { domain, location_id: lid, method: 'txt', verified_at: null, checked_at: null, error: '', created_at: now() });
+      return (await row(domain))!;
     };
 
     // Domains connected before verification existed keep working (once, at the first start with this module).
-    if (!db.get(`SELECT 1 AS x FROM agency_settings WHERE key = 'cloud_sites_existing'`)) {
-      db.tx(() => {
-        for (const f of db.all<{ domain: string; location_id: string }>(`SELECT f.domain, f.location_id FROM funnels f JOIN cloud_locations c ON c.location_id = f.location_id WHERE COALESCE(f.domain, '') != ''`)) {
-          db.run(`INSERT OR IGNORE INTO site_domain_checks (domain, location_id, method, verified_at, created_at) VALUES (?, ?, 'existing', ?, ?)`, f.domain, f.location_id, now(), now());
+    if (!(await db.get(`SELECT 1 AS x FROM agency_settings WHERE key = 'cloud_sites_existing'`))) {
+      await db.tx(async () => {
+        for (const f of (await db.all<{ domain: string; location_id: string }>(`SELECT f.domain, f.location_id FROM funnels f JOIN cloud_locations c ON c.location_id = f.location_id WHERE COALESCE(f.domain, '') != ''`))) {
+          await db.run(`INSERT OR IGNORE INTO site_domain_checks (domain, location_id, method, verified_at, created_at) VALUES (?, ?, 'existing', ?, ?)`, f.domain, f.location_id, now(), now());
         }
-        db.run(`INSERT INTO agency_settings (key, value) VALUES ('cloud_sites_existing', ?)`, JSON.stringify({ at: now() }));
+        await db.run(`INSERT INTO agency_settings (key, value) VALUES ('cloud_sites_existing', ?)`, JSON.stringify({ at: now() }));
       });
     }
 
@@ -86,28 +86,28 @@ export const cloudSitesModule: Module = {
       }
     };
     async function check(domain: string, lid: string): Promise<Check> {
-      ensure(domain, lid);
+      await ensure(domain, lid);
       const ok = txtHas(await lookup(verifyRecordName(domain)), verifyToken(app.config.secret, lid, domain));
-      db.run('UPDATE site_domain_checks SET checked_at = ?, verified_at = COALESCE(verified_at, ?), error = ? WHERE domain = ?', now(), ok ? now() : null, ok ? '' : 'TXT-Eintrag noch nicht gefunden', domain);
-      return row(domain)!;
+      await db.run('UPDATE site_domain_checks SET checked_at = ?, verified_at = COALESCE(verified_at, ?), error = ? WHERE domain = ?', now(), ok ? now() : null, ok ? '' : 'TXT-Eintrag noch nicht gefunden', domain);
+      return (await row(domain))!;
     }
-    const info = (domain: string, lid: string) => {
-      const r = ensure(domain, lid);
+    const info = async (domain: string, lid: string) => {
+      const r = (await ensure(domain, lid));
       return { domain, required: true, verified: !!r.verified_at, method: r.method, record: { type: 'TXT', name: verifyRecordName(domain), value: verifyToken(app.config.secret, lid, domain) }, checked_at: r.checked_at, error: r.error };
     };
 
     // --- 1 + 2: hosts ------------------------------------------------------------------------------------------------
-    app.rewrites.unshift((host, path) => {
+    app.rewrites.unshift(async (host, path) => {
       const sd = sitesDomain();
       if (sd && (host === sd || host.endsWith(`.${sd}`))) {
         const slug = slugOfSitesHost(host, sd);
-        const f = slug ? db.get<{ slug: string; location_id: string }>('SELECT slug, location_id FROM funnels WHERE slug = ?', slug) : undefined;
-        if (!f || !isTenant(f.location_id)) return '/_site/unknown';
+        const f = slug ? (await db.get<{ slug: string; location_id: string }>('SELECT slug, location_id FROM funnels WHERE slug = ?', slug)) : undefined;
+        if (!f || !(await isTenant(f.location_id))) return '/_site/unknown';
         if (path.startsWith('/api/') || path.startsWith('/p/') || PASS.test(path)) return path;
         return `/p/${f.slug}${path === '/' ? '' : path}`;
       }
-      const f = funnelByHost(host);
-      if (f && isTenant(f.location_id) && !verified(f.domain, f.location_id)) return '/_site/pending';
+      const f = (await funnelByHost(host));
+      if (f && (await isTenant(f.location_id)) && !(await verified(f.domain, f.location_id))) return '/_site/pending';
       return undefined;
     });
     router.get('/_site/:kind', 'public', (ctx) => {
@@ -121,9 +121,9 @@ export const cloudSitesModule: Module = {
     const hostOf = (ctx: Ctx) => String(ctx.req.headers.host ?? '').split(':')[0].toLowerCase();
     app.router.wrappers.push((route, next) =>
       route.auth === 'public' && route.pattern.startsWith('/p/:funnel')
-        ? (ctx) => {
-            const f = db.get<{ slug: string; location_id: string; domain: string | null }>('SELECT slug, location_id, domain FROM funnels WHERE slug = ?', ctx.params.funnel);
-            if (!f || !isTenant(f.location_id)) return next(ctx);
+        ? async (ctx) => {
+            const f = (await db.get<{ slug: string; location_id: string; domain: string | null }>('SELECT slug, location_id, domain FROM funnels WHERE slug = ?', ctx.params.funnel));
+            if (!f || !(await isTenant(f.location_id))) return next(ctx);
             const host = hostOf(ctx);
             const sd = sitesDomain();
             const own = !!f.domain && (host === f.domain || host === domainAlias(f.domain));
@@ -132,7 +132,7 @@ export const cloudSitesModule: Module = {
             const prefix = `/p/${f.slug}`;
             const rest = (ctx.path.startsWith(prefix) ? ctx.path.slice(prefix.length) : '') || '/';
             if (sd && hostSafeSlug(f.slug)) return redirect(`https://${f.slug}.${sd}${rest}${ctx.url.search}`, 301);
-            if (f.domain && verified(f.domain, f.location_id)) return redirect(`https://${f.domain}${rest}${ctx.url.search}`, 301);
+            if (f.domain && (await verified(f.domain, f.location_id))) return redirect(`https://${f.domain}${rest}${ctx.url.search}`, 301);
             const r = html(messagePage('Nicht hier', 'Diese Website ist nur über ihre eigene Adresse erreichbar.'), 404);
             r.headers['x-robots-tag'] = 'noindex';
             return r;
@@ -141,19 +141,23 @@ export const cloudSitesModule: Module = {
     );
 
     // Certificates: no unverified customer domain; every customer site's sites-domain host.
-    const prevWanted = app.services.wantedDomains as (() => { domain: string; kind: string; alias?: string; location_id?: string; name?: string }[]) | undefined;
-    app.services.wantedDomains = () => {
-      const list = (prevWanted?.() ?? []).filter((d) => !(d.kind === 'funnel' && d.location_id && isTenant(d.location_id) && !verified(d.domain, d.location_id)));
+    const prevWanted = app.services.wantedDomains as (() => Promise<{ domain: string; kind: string; alias?: string; location_id?: string; name?: string }[]> | { domain: string; kind: string; alias?: string; location_id?: string; name?: string }[]) | undefined;
+    app.services.wantedDomains = async () => {
+      const list: { domain: string; kind: string; alias?: string; location_id?: string; name?: string }[] = [];
+      for (const d of (await prevWanted?.()) ?? []) {
+        if (d.kind === 'funnel' && d.location_id && (await isTenant(d.location_id)) && !(await verified(d.domain, d.location_id))) continue;
+        list.push(d);
+      }
       const sd = sitesDomain();
-      if (sd) for (const f of db.all<{ slug: string; location_id: string; name: string }>('SELECT f.slug, f.location_id, f.name FROM funnels f JOIN cloud_locations c ON c.location_id = f.location_id')) if (hostSafeSlug(f.slug)) list.push({ domain: `${f.slug}.${sd}`, kind: 'site', location_id: f.location_id, name: f.name });
+      if (sd) for (const f of (await db.all<{ slug: string; location_id: string; name: string }>('SELECT f.slug, f.location_id, f.name FROM funnels f JOIN cloud_locations c ON c.location_id = f.location_id'))) if (hostSafeSlug(f.slug)) list.push({ domain: `${f.slug}.${sd}`, kind: 'site', location_id: f.location_id, name: f.name });
       return list;
     };
     // The site settings show what to do while a domain waits.
     const prevStatus = app.services.domainStatus as ((d: string) => unknown) | undefined;
-    app.services.domainStatus = (d: string) => {
-      const f = d ? funnelByHost(d) : undefined;
-      if (f && f.domain === d && isTenant(f.location_id) && !verified(d, f.location_id)) {
-        const i = info(d, f.location_id);
+    app.services.domainStatus = async (d: string) => {
+      const f = d ? (await funnelByHost(d)) : undefined;
+      if (f && f.domain === d && (await isTenant(f.location_id)) && !(await verified(d, f.location_id))) {
+        const i = (await info(d, f.location_id));
         return { status: 'unverified', message: `Domain bestätigen: TXT-Eintrag „${i.record.name}“ mit dem Wert „${i.record.value}“ anlegen. Die Seite startet nach der Prüfung (alle 10 Minuten oder sofort per „aktualisieren“).` };
       }
       return prevStatus?.(d);
@@ -165,25 +169,25 @@ export const cloudSitesModule: Module = {
       if (Date.now() - last < RECHECK_MS) return;
       last = Date.now();
       let n = 0;
-      for (const f of db.all<{ domain: string; location_id: string }>(`SELECT f.domain, f.location_id FROM funnels f JOIN cloud_locations c ON c.location_id = f.location_id WHERE COALESCE(f.domain, '') != ''`)) {
-        if (verified(f.domain, f.location_id)) continue;
+      for (const f of (await db.all<{ domain: string; location_id: string }>(`SELECT f.domain, f.location_id FROM funnels f JOIN cloud_locations c ON c.location_id = f.location_id WHERE COALESCE(f.domain, '') != ''`))) {
+        if ((await verified(f.domain, f.location_id))) continue;
         await check(f.domain, f.location_id);
         if (++n >= 50) break;
       }
     });
-    const ownDomain = (ctx: Ctx, raw: unknown) => {
+    const ownDomain = async (ctx: Ctx, raw: unknown) => {
       const d = normalizeDomain(raw);
-      const f = d ? db.get<{ domain: string }>('SELECT domain FROM funnels WHERE location_id = ? AND domain = ?', ctx.locationId, d) : undefined;
+      const f = d ? (await db.get<{ domain: string }>('SELECT domain FROM funnels WHERE location_id = ? AND domain = ?', ctx.locationId, d)) : undefined;
       if (!f) throw notFound('Diese Domain ist keiner Website dieses Sub-Accounts zugeordnet');
       return f.domain;
     };
-    router.get('/api/site-domain-check', 'location', (ctx) => {
-      const d = ownDomain(ctx, ctx.query.get('domain'));
-      return isTenant(ctx.locationId) ? info(d, ctx.locationId) : { domain: d, required: false, verified: true };
+    router.get('/api/site-domain-check', 'location', async (ctx) => {
+      const d = (await ownDomain(ctx, ctx.query.get('domain')));
+      return (await isTenant(ctx.locationId)) ? info(d, ctx.locationId) : { domain: d, required: false, verified: true };
     });
     router.post('/api/site-domain-check', 'location', async (ctx) => {
-      const d = ownDomain(ctx, ctx.body?.domain);
-      if (!isTenant(ctx.locationId)) return { domain: d, required: false, verified: true };
+      const d = (await ownDomain(ctx, ctx.body?.domain));
+      if (!(await isTenant(ctx.locationId))) return { domain: d, required: false, verified: true };
       await check(d, ctx.locationId);
       return info(d, ctx.locationId);
     });

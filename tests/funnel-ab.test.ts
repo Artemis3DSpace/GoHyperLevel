@@ -265,16 +265,16 @@ describe('A/B tests on funnel pages', () => {
     const c0 = (await stats()).conversions;
     // Seen the test page first → counts, once.
     const v = await visit(`/p/${funnel.slug}`);
-    await visit(`/p/${funnel.slug}/danke`, v.cookie);
-    await visit(`/p/${funnel.slug}/danke`, v.cookie);
+    await visit(`/p/${funnel.slug}/${danke.slug}`, v.cookie);
+    await visit(`/p/${funnel.slug}/${danke.slug}`, v.cookie);
     expect((await stats()).conversions).toBe(c0 + 1);
     // Never saw the test page → nothing.
-    await visit(`/p/${funnel.slug}/danke`);
+    await visit(`/p/${funnel.slug}/${danke.slug}`);
     expect((await stats()).conversions).toBe(c0 + 1);
     // Goal by URL works too.
-    await t.api.patch(`/api/ab-tests/${test.id}`, { goal: { type: 'page', url: `http://localhost/p/${funnel.slug}/danke/` } });
+    await t.api.patch(`/api/ab-tests/${test.id}`, { goal: { type: 'page', url: `http://localhost/p/${funnel.slug}/${danke.slug}/` } });
     const w = await visit(`/p/${funnel.slug}`);
-    await visit(`/p/${funnel.slug}/danke`, w.cookie);
+    await visit(`/p/${funnel.slug}/${danke.slug}`, w.cookie);
     expect((await stats()).conversions).toBe(c0 + 2);
   });
 

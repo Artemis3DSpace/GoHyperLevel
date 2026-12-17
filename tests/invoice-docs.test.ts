@@ -36,20 +36,20 @@ beforeAll(async () => {
   t.app.services.emailTransports = { capture: async (_l: any, mail: any) => (mails.push(mail), { status: 'sent', providerId: `m${mails.length}` }) };
   await t.api.patch('/api/location', { settings: { email: { provider: 'capture' } } });
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 describe('PDF', () => {
   it('serves the invoice as a PDF: a draft with a watermark, a final invoice with the number and the GiroCode', async () => {
     const d = (await t.api.post('/api/invoices', { contact_id: contactId, items: [item(25000)], title: 'Relaunch' })).data;
     const draft = Buffer.from(await (await raw(`/api/invoices/${d.id}/pdf`)).arrayBuffer());
     expect(draft.subarray(0, 8).toString()).toBe('%PDF-1.4');
-    expect(draft.toString('latin1')).toContain('ENTWURF');
+    expect(draft.toString('latin1')).toContain('DRAFT');
     expect((await t.api.post(`/api/invoices/${d.id}/finalise`)).status).toBe(200);
     const res = await raw(`/api/invoices/${d.id}/pdf?download=1`);
     expect(res.headers.get('content-type')).toBe('application/pdf');
-    expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="Rechnung-RE-\d+\.pdf"$/);
+    expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="Invoice-RE-\d+\.pdf"$/);
     const pdf = Buffer.from(await res.arrayBuffer()).toString('latin1');
-    expect(pdf).toContain('Rechnung RE-');
+    expect(pdf).toContain('Invoice RE-');
     expect(pdf).toContain('GiroCode');
     expect(pdf).toContain('297,50');
     expect(pdf).toContain('Amtsgericht Berlin HRB 1');
@@ -86,11 +86,11 @@ describe('mail with the PDF (and the XRechnung)', () => {
     expect(r.data.sent_at).toBeTruthy();
     expect(mails).toHaveLength(1);
     const m = mails[0];
-    expect(m.subject).toBe(`Rechnung ${r.data.number} von Testfirma`);
+    expect(m.subject).toBe(`Invoice ${r.data.number} from Testfirma`);
     expect(m.text).toContain(r.data.number);
     expect(m.attachments).toHaveLength(1);
     const a = m.attachments[0];
-    expect(a).toMatchObject({ filename: `Rechnung-${r.data.number}.pdf`, contentType: 'application/pdf', encoding: 'base64' });
+    expect(a).toMatchObject({ filename: `Invoice-${r.data.number}.pdf`, contentType: 'application/pdf', encoding: 'base64' });
     const bytes = Buffer.from(a.content, 'base64');
     expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
     // what was sent is in the archive, with its SHA-256
@@ -107,7 +107,7 @@ describe('mail with the PDF (and the XRechnung)', () => {
     const d = (await t.api.post('/api/invoices', { contact_id: contactId, items: [item(9000)] })).data;
     const r = await t.api.post(`/api/invoices/${d.id}/send`, { attach_xrechnung: 'ubl', attach_pdf: false });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
-    expect(mails[0].attachments.map((a: any) => [a.filename, a.contentType])).toEqual([[`Rechnung-${r.data.number}-xrechnung-ubl.xml`, 'application/xml']]);
+    expect(mails[0].attachments.map((a: any) => [a.filename, a.contentType])).toEqual([[`Invoice-${r.data.number}-xrechnung-ubl.xml`, 'application/xml']]);
     expect(validateEInvoice(mails[0].attachments[0].content).valid).toBe(true);
     // default by setting: the next invoice carries PDF and XML
     await t.api.put('/api/invoice-settings', { attach_xrechnung: true });
@@ -136,7 +136,7 @@ describe('mail with the PDF (and the XRechnung)', () => {
     const d = (await t.api.post('/api/invoices', { contact_id: contactId, items: [item(1000)] })).data;
     const r = await t.api.post(`/api/invoices/${d.id}/send`, {});
     expect(r.status).toBe(400);
-    expect(r.data.error).toMatch(/festgeschrieben.*Versand ist fehlgeschlagen/);
+    expect(r.data.error).toMatch(/finalised.*sending failed/);
     const after = (await t.api.get(`/api/invoices/${d.id}`)).data;
     expect(after).toMatchObject({ locked: true, sent_at: null });
     expect((await t.api.get(`/api/invoices/${d.id}/audit`)).data.map((x: any) => x.action)).toContain('invoice.send_failed');
@@ -160,7 +160,7 @@ describe('XRechnung download and archive', () => {
     const cii = await raw(`/api/invoices/${inv.id}/xrechnung?download=1`);
     expect(cii.status).toBe(200);
     expect(cii.headers.get('content-type')).toContain('application/xml');
-    expect(cii.headers.get('content-disposition')).toBe(`attachment; filename="Rechnung-${inv.number}-xrechnung-cii.xml"`);
+    expect(cii.headers.get('content-disposition')).toBe(`attachment; filename="Invoice-${inv.number}-xrechnung-cii.xml"`);
     const xml = await cii.text();
     expect(xml).toContain(`<ram:ID>${inv.number}</ram:ID>`);
     expect(xml).toContain('<ram:GrandTotalAmount>1227.34</ram:GrandTotalAmount>');
@@ -175,13 +175,13 @@ describe('XRechnung download and archive', () => {
     const cd = docs.find((d: any) => d.kind === 'xrechnung-cii');
     expect(cd.sha256).toBe(sha(xml));
     expect(cd.retention_until).toBe(`${new Date().getFullYear() + 8}-12-31`);
-    expect(cd.name).toBe(`Rechnung-${inv.number}-xrechnung-cii.xml`);
+    expect(cd.name).toBe(`Invoice-${inv.number}-xrechnung-cii.xml`);
     // immutable: neither the link nor the archive row can be changed or removed
-    expect(() => t.app.db.run('UPDATE invoice_documents SET sha256 = ? WHERE id = ?', 'x', cd.id)).toThrow(/unveränderlich/);
-    expect(() => t.app.db.run('DELETE FROM invoice_documents WHERE id = ?', cd.id)).toThrow(/unveränderlich/);
-    const docId = t.app.db.get<any>('SELECT document_id FROM invoice_documents WHERE id = ?', cd.id)!.document_id;
-    expect(() => t.app.db.run('UPDATE acc_documents SET sha256 = ? WHERE id = ?', 'x', docId)).toThrow();
-    expect(() => t.app.db.run('DELETE FROM acc_documents WHERE id = ?', docId)).toThrow();
+    await expect((async () => await t.app.db.run('UPDATE invoice_documents SET sha256 = ? WHERE id = ?', 'x', cd.id))()).rejects.toThrow(/unveränderlich/);
+    await expect((async () => await t.app.db.run('DELETE FROM invoice_documents WHERE id = ?', cd.id))()).rejects.toThrow(/unveränderlich/);
+    const docId = (await t.app.db.get<any>('SELECT document_id FROM invoice_documents WHERE id = ?', cd.id))!.document_id;
+    await expect((async () => await t.app.db.run('UPDATE acc_documents SET sha256 = ? WHERE id = ?', 'x', docId))()).rejects.toThrow();
+    await expect((async () => await t.app.db.run('DELETE FROM acc_documents WHERE id = ?', docId))()).rejects.toThrow();
     // and it is in the audit trail
     expect((await t.api.get(`/api/invoices/${inv.id}/audit`)).data.filter((a: any) => a.action === 'einvoice.generated')).toHaveLength(2);
   });
@@ -293,12 +293,13 @@ describe('migration of existing invoices', () => {
   it('gives the migrated invoices their snapshot and SHA-256 (idempotent) – and the check passes', async () => {
     const inv = await issued([item(4200)]);
     // as an old invoice is after the SQL migration: finalised, no snapshot yet
-    t.app.db.raw.exec('DROP TRIGGER invoices_frozen_snapshot');
-    t.app.db.run('UPDATE invoices SET snapshot = NULL, doc_hash = NULL WHERE id = ?', inv.id);
-    t.app.db.raw.exec(`CREATE TRIGGER invoices_frozen_snapshot BEFORE UPDATE OF snapshot, doc_hash ON invoices WHEN OLD.finalised_at IS NOT NULL AND OLD.doc_hash IS NOT NULL AND (NEW.snapshot IS NOT OLD.snapshot OR NEW.doc_hash IS NOT OLD.doc_hash) BEGIN SELECT RAISE(ABORT, 'Festgeschriebene Rechnung: Momentaufnahme und Prüfsumme sind unveränderlich'); END;`);
-    expect(backfillSnapshots(t.app)).toBeGreaterThanOrEqual(1);
-    expect(backfillSnapshots(t.app)).toBe(0);
-    const after = t.app.db.get<any>('SELECT doc_hash FROM invoices WHERE id = ?', inv.id)!;
+    // as an old invoice is after the SQL migration: finalised, no snapshot yet
+    await t.app.db.run('DROP TRIGGER invoices_frozen_snapshot ON invoices');
+    await t.app.db.run('UPDATE invoices SET snapshot = NULL, doc_hash = NULL WHERE id = ?', inv.id);
+    await t.app.db.run('CREATE TRIGGER invoices_frozen_snapshot BEFORE UPDATE OF snapshot, doc_hash ON invoices FOR EACH ROW EXECUTE FUNCTION guard_invoices_frozen_snapshot()');
+    expect((await backfillSnapshots(t.app))).toBeGreaterThanOrEqual(1);
+    expect((await backfillSnapshots(t.app))).toBe(0);
+    const after = (await t.app.db.get<any>('SELECT doc_hash FROM invoices WHERE id = ?', inv.id))!;
     expect(after.doc_hash).toMatch(/^[0-9a-f]{64}$/);
     expect((await t.api.get(`/api/invoices/${inv.id}/verify`)).data.ok).toBe(true);
     expect((await t.api.get(`/api/invoices/${inv.id}/audit`)).data.map((a: any) => a.action)).toContain('invoice.migrated');

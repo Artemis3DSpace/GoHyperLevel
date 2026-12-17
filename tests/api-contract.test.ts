@@ -216,7 +216,7 @@ describe('documented request fields and event payloads', () => {
     await t.setup();
     key = (await t.api.post('/api/api-keys', { name: 'Vertrag' })).data.key;
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
 
   it('appointments take start_at/end_at as the OpenAPI description says (and start/end as the app sends)', async () => {
     const cal = (await call('POST', '/api/calendars', { name: 'Beratung' })).data;

@@ -48,7 +48,7 @@ export const docPath = (app: App, d: { id: string; mime: string }) => join(docDi
 const safeName = (n: string) => String(n || 'beleg').replace(/[\\/\r\n"<>:|?*\u0000-\u001f]/g, '_').slice(0, 150);
 
 /** Archives bytes as a document: type and content are checked, the SHA-256 is recorded, the file is written once. */
-export function archiveDocument(app: App, locationId: string, f: { name: string; mime: string; data: Buffer }, user: { id: string | null }, source = 'receipt') {
+export async function archiveDocument(app: App, locationId: string, f: { name: string; mime: string; data: Buffer }, user: { id: string | null }, source = 'receipt') {
   const mime = f.mime.toLowerCase();
   if (!RECEIPT_MIMES.test(mime)) throw bad('Nur PDF, Fotos (JPG, PNG, WebP, HEIC) und XML-Rechnungen (XRechnung, ZUGFeRD) werden angenommen');
   if (!f.data.length) throw bad('Die Datei ist leer');
@@ -58,12 +58,12 @@ export function archiveDocument(app: App, locationId: string, f: { name: string;
     if (!/^\s*(<\?xml|<)/.test(head) || /<!ENTITY/i.test(f.data.toString('utf8', 0, Math.min(f.data.length, 20000)))) throw bad('Die XML-Datei ist keine gültige Rechnung');
   } else if (!contentMatches(mime, f.data)) throw bad('Dateiinhalt passt nicht zum Dateityp');
   const sha = createHash('sha256').update(f.data).digest('hex');
-  const dup = app.db.get<{ id: string }>('SELECT id FROM acc_documents WHERE location_id = ? AND sha256 = ? LIMIT 1', locationId, sha);
-  if (dup) return { document: app.db.get<any>('SELECT * FROM acc_documents WHERE id = ?', dup.id)!, duplicate: true };
+  const dup = (await app.db.get<{ id: string }>('SELECT id FROM acc_documents WHERE location_id = ? AND sha256 = ? LIMIT 1', locationId, sha));
+  if (dup) return { document: (await app.db.get<any>('SELECT * FROM acc_documents WHERE id = ?', dup.id))!, duplicate: true };
   const row = { id: id(20), location_id: locationId, name: safeName(f.name), mime, size: f.data.length, sha256: sha, source, created_by: user.id, created_at: now() };
   mkdirSync(docDir(app), { recursive: true });
   writeFileSync(docPath(app, row), f.data, { flag: 'wx' });
-  app.db.insert('acc_documents', row);
+  await app.db.insert('acc_documents', row);
   return { document: row, duplicate: false };
 }
 
@@ -122,8 +122,8 @@ export const receiptOut = (r: ReceiptRow) => ({ ...r, reverse_charge: !!r.revers
 const FIELD_COLS = ['supplier', 'supplier_vat_id', 'invoice_no', 'invoice_date', 'due_date', 'currency', 'net_cents', 'vat_cents', 'gross_cents', 'vat_rate', 'reverse_charge', 'credit_note', 'iban', 'account'] as const;
 
 /** Writes extracted values into the receipt – only into fields that are still empty, unless `force`. */
-function applyExtraction(app: App, locationId: string, receiptId: string, ex: Extraction, opts: { force?: boolean; status?: boolean } = {}) {
-  const r = app.db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', receiptId, locationId);
+async function applyExtraction(app: App, locationId: string, receiptId: string, ex: Extraction, opts: { force?: boolean; status?: boolean } = {}) {
+  const r = (await app.db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', receiptId, locationId));
   if (!r || r.status === 'booked' || r.status === 'discarded') return;
   const patch: Record<string, any> = {};
   const f = ex.fields as Record<string, any>;
@@ -138,8 +138,8 @@ function applyExtraction(app: App, locationId: string, receiptId: string, ex: Ex
   if (patch.supplier) patch.supplier_key = supplierKey(patch.supplier);
   const supplier = String(patch.supplier ?? r.supplier);
   if (!patch.account && !r.account && supplier) {
-    const chart = chartMap(app, locationId);
-    const sug = suggestAccount(app, locationId, supplier, '', getSettings(app, locationId).standard, chart);
+    const chart = (await chartMap(app, locationId));
+    const sug = (await suggestAccount(app, locationId, supplier, '', (await getSettings(app, locationId)).standard, chart));
     if (sug) {
       patch.account = sug.account;
       ex = { ...ex, warnings: ex.warnings, note: [ex.note, `Konto: ${sug.reason}`].filter(Boolean).join(' – ') };
@@ -148,7 +148,7 @@ function applyExtraction(app: App, locationId: string, receiptId: string, ex: Ex
   patch.extraction = JSON.stringify({ method: ex.method, model: ex.model ?? '', warnings: ex.warnings, note: ex.note ?? '', status: 'done', at: now() });
   if (opts.status !== false && (patch.gross_cents || patch.net_cents || r.gross_cents)) patch.status = r.status === 'inbox' ? 'review' : r.status;
   patch.updated_at = now();
-  app.db.update('acc_receipts', receiptId, patch, locationId);
+  await app.db.update('acc_receipts', receiptId, patch, locationId);
 }
 
 export const receiptsModule: Module = {
@@ -161,12 +161,12 @@ export const receiptsModule: Module = {
     // AI reads run in the background (see app.services.accountingFlush).
     const pending: Set<Promise<void>> = app.services.accountingPending;
 
-    const docRow = (loc: string, docId: string | null) => (docId ? db.get<any>('SELECT * FROM acc_documents WHERE id = ? AND location_id = ?', docId, loc) : undefined);
+    const docRow = async (loc: string, docId: string | null) => (docId ? (await db.get<any>('SELECT * FROM acc_documents WHERE id = ? AND location_id = ?', docId, loc)) : undefined);
 
     /** Reads the receipt: e-invoice first (exact), then the AI (background) – or nothing, for manual entry. */
     async function extract(loc: string, receiptId: string, opts: { force?: boolean; ai?: boolean } = {}): Promise<Extraction | { unavailable: string }> {
-      const r = db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', receiptId, loc);
-      const d = r && docRow(loc, r.document_id);
+      const r = (await db.get<ReceiptRow>("SELECT * FROM acc_receipts WHERE id = /*pghl-bind*/? AND location_id = /*pghl-bind*/?", receiptId, loc));
+      const d = r && (await docRow(loc, r.document_id));
       if (!r || !d) throw notFound('Beleg nicht gefunden');
       const path = docPath(app, d);
       if (!existsSync(path)) throw new HttpError(410, 'Die archivierte Datei fehlt auf dem Server');
@@ -179,23 +179,23 @@ export const receiptsModule: Module = {
         if (parsed) ex = { ...parsed, method: 'zugferd' };
       }
       if (ex) {
-        applyExtraction(app, loc, receiptId, ex, { force: opts.force });
+        (await applyExtraction(app, loc, receiptId, ex, { force: opts.force }));
         return ex;
       }
       if (XML_TYPES.has(d.mime)) {
-        db.run('UPDATE acc_receipts SET extraction = ?, updated_at = ? WHERE id = ?', JSON.stringify({ method: 'manual', status: 'failed', warnings: ['Die XML-Datei ist keine bekannte E-Rechnung (XRechnung/ZUGFeRD).'] }), now(), receiptId);
+        (await db.run("UPDATE acc_receipts SET extraction = /*pghl-bind*/?, updated_at = /*pghl-bind*/? WHERE id = /*pghl-bind*/?", JSON.stringify({ method: 'manual', status: 'failed', warnings: ['Die XML-Datei ist keine bekannte E-Rechnung (XRechnung/ZUGFeRD).'] }), now(), receiptId));
         return { unavailable: 'Die XML-Datei ist keine bekannte E-Rechnung – bitte von Hand eintragen.' };
       }
       if (opts.ai === false) {
-        db.run('UPDATE acc_receipts SET extraction = ?, updated_at = ? WHERE id = ?', JSON.stringify({ method: 'manual', status: 'manual', note: 'Automatisches Auslesen ist ausgeschaltet.' }), now(), receiptId);
+        (await db.run("UPDATE acc_receipts SET extraction = /*pghl-bind*/?, updated_at = /*pghl-bind*/? WHERE id = /*pghl-bind*/?", JSON.stringify({ method: 'manual', status: 'manual', note: 'Automatisches Auslesen ist ausgeschaltet.' }), now(), receiptId));
         return { unavailable: 'Automatisches Auslesen ist ausgeschaltet (Einstellungen).' };
       }
-      const ai = await extractWithAi(app, loc, { mime: d.mime, data, name: d.name }, [...chartMap(app, loc).values()]);
+      const ai = await extractWithAi(app, loc, { mime: d.mime, data, name: d.name }, [...(await chartMap(app, loc)).values()]);
       if (ai.extraction) {
-        applyExtraction(app, loc, receiptId, ai.extraction, { force: opts.force });
+        (await applyExtraction(app, loc, receiptId, ai.extraction, { force: opts.force }));
         return ai.extraction;
       }
-      db.run('UPDATE acc_receipts SET extraction = ?, updated_at = ? WHERE id = ?', JSON.stringify({ method: 'manual', status: 'manual', warnings: [], note: ai.unavailable }), now(), receiptId);
+      (await db.run("UPDATE acc_receipts SET extraction = /*pghl-bind*/?, updated_at = /*pghl-bind*/? WHERE id = /*pghl-bind*/?", JSON.stringify({ method: 'manual', status: 'manual', warnings: [], note: ai.unavailable }), now(), receiptId));
       return { unavailable: ai.unavailable ?? 'Nicht lesbar' };
     }
 
@@ -209,10 +209,10 @@ export const receiptsModule: Module = {
     };
 
     /** New receipt for an archived document (sync e-invoice read, AI in the background). */
-    function createReceipt(loc: string, f: { name: string; mime: string; data: Buffer }, o: { source: string; user: { id: string | null }; note?: string; from?: string }) {
-      requireEnabled(app, loc);
-      const { document, duplicate } = archiveDocument(app, loc, f, o.user);
-      const existing = db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE location_id = ? AND document_id = ?', loc, document.id);
+    async function createReceipt(loc: string, f: { name: string; mime: string; data: Buffer }, o: { source: string; user: { id: string | null }; note?: string; from?: string }) {
+      await requireEnabled(app, loc);
+      const { document, duplicate } = (await archiveDocument(app, loc, f, o.user));
+      const existing = (await db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE location_id = ? AND document_id = ?', loc, document.id));
       if (existing) return { receipt: receiptOut(existing), duplicate: true };
       const row = {
         id: id(),
@@ -227,28 +227,28 @@ export const receiptsModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('acc_receipts', row);
-      trail(app, loc, { id: o.user.id, name: o.from || 'Beleg-Eingang' }, 'receipt.archive', null, `${document.name} (${document.sha256.slice(0, 12)}…)${duplicate ? ' – Dublette der Datei' : ''}`);
+      await db.insert('acc_receipts', row);
+      await trail(app, loc, { id: o.user.id, name: o.from || 'Beleg-Eingang' }, 'receipt.archive', null, `${document.name} (${document.sha256.slice(0, 12)}…)${duplicate ? ' – Dublette der Datei' : ''}`);
       const xmlish = XML_TYPES.has(document.mime) || document.mime === 'application/pdf';
-      const settings = getSettings(app, loc);
+      const settings = (await getSettings(app, loc));
       // E-invoices are exact and free: read right away (a PDF without XML inside waits for the AI like a photo).
       if (xmlish || (settings.receipts.auto_extract && IMAGE.test(document.mime))) background(loc, row.id, settings.receipts.auto_extract);
-      else db.run('UPDATE acc_receipts SET extraction = ? WHERE id = ?', JSON.stringify({ method: 'manual', status: 'manual' }), row.id);
+      else await db.run('UPDATE acc_receipts SET extraction = ? WHERE id = ?', JSON.stringify({ method: 'manual', status: 'manual' }), row.id);
       app.events.emit(loc, 'receipt.received', { receiptId: row.id, source: o.source, file: document.name });
-      return { receipt: receiptOut(db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ?', row.id)!), duplicate: false };
+      return { receipt: receiptOut((await db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ?', row.id))!), duplicate: false };
     }
 
     // --- list / read -------------------------------------------------------------------------------------------------
-    router.get('/api/accounting/receipts/status', 'location', (ctx) => {
-      const counts = Object.fromEntries(db.all<{ status: string; n: number }>('SELECT status, COUNT(*) AS n FROM acc_receipts WHERE location_id = ? GROUP BY status', ctx.locationId).map((r) => [r.status, r.n]));
+    router.get('/api/accounting/receipts/status', 'location', async (ctx) => {
+      const counts = Object.fromEntries((await db.all<{ status: string; n: number }>('SELECT status, COUNT(*) AS n FROM acc_receipts WHERE location_id = ? GROUP BY status', ctx.locationId)).map((r) => [r.status, r.n]));
       const status = ctx.query.get('status');
-      const rows = db.all<ReceiptRow>(`SELECT * FROM acc_receipts WHERE location_id = ?${status ? ' AND status = ?' : ''} ORDER BY created_at DESC LIMIT 20`, ctx.locationId, ...(status ? [status] : []));
+      const rows = (await db.all<ReceiptRow>(`SELECT * FROM acc_receipts WHERE location_id = ?${status ? ' AND status = ?' : ''} ORDER BY created_at DESC LIMIT 20`, ctx.locationId, ...(status ? [status] : [])));
       return {
         counts: { inbox: counts.inbox ?? 0, review: counts.review ?? 0, booked: counts.booked ?? 0, discarded: counts.discarded ?? 0 },
         receipts: rows.map((r) => ({ id: r.id, status: r.status, supplier: r.supplier, invoice_no: r.invoice_no, invoice_date: r.invoice_date, gross_cents: r.gross_cents, account: r.account, entry_id: r.entry_id, created_at: r.created_at, extraction_method: json<any>(r.extraction, {}).method ?? '' })),
       };
     });
-    router.get('/api/accounting/receipts', 'location', (ctx) => {
+    router.get('/api/accounting/receipts', 'location', async (ctx) => {
       const where = ['r.location_id = ?'];
       const params: any[] = [ctx.locationId];
       const status = ctx.query.get('status');
@@ -257,33 +257,33 @@ export const receiptsModule: Module = {
       else where.push(`r.status != 'discarded'`);
       const q = (ctx.query.get('q') ?? '').trim();
       if (q) (where.push('(r.supplier LIKE ? OR r.invoice_no LIKE ? OR r.note LIKE ?)'), params.push(`%${q}%`, `%${q}%`, `%${q}%`));
-      const rows = db.all<ReceiptRow & { doc_name: string; doc_mime: string; doc_sha: string }>(
+      const rows = (await db.all<ReceiptRow & { doc_name: string; doc_mime: string; doc_sha: string }>(
         `SELECT r.*, d.name AS doc_name, d.mime AS doc_mime, d.sha256 AS doc_sha FROM acc_receipts r LEFT JOIN acc_documents d ON d.id = r.document_id
          WHERE ${where.join(' AND ')} ORDER BY r.created_at DESC LIMIT ?`,
         ...params,
         clampLimit(ctx.query.get('limit'), 200, 500),
-      );
+      ));
       return rows.map((r) => ({ ...receiptOut(r), doc_name: r.doc_name, doc_mime: r.doc_mime, doc_sha: r.doc_sha }));
     });
-    router.get('/api/accounting/receipts/:id', 'location', (ctx) => {
-      const r = db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.get('/api/accounting/receipts/:id', 'location', async (ctx) => {
+      const r = (await db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!r) throw notFound('Beleg nicht gefunden');
-      const d = docRow(ctx.locationId, r.document_id);
-      const entry = r.entry_id ? getEntry(app, ctx.locationId, r.entry_id) : undefined;
+      const d = (await docRow(ctx.locationId, r.document_id));
+      const entry = r.entry_id ? (await getEntry(app, ctx.locationId, r.entry_id)) : undefined;
       return { ...receiptOut(r), document: d && { id: d.id, name: d.name, mime: d.mime, size: d.size, sha256: d.sha256, created_at: d.created_at, url: `/api/accounting/documents/${d.id}` }, entry: entry && { id: entry.id, number: entry.number, date: entry.date } };
     });
 
     // --- upload ---------------------------------------------------------------------------------------------------------
-    router.post('/api/accounting/receipts', 'location', (ctx) => {
+    router.post('/api/accounting/receipts', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const url = parseDataUrl(b.data);
       const a = actor(ctx);
-      const out = createReceipt(ctx.locationId, { name: str(b.name, 'Dateiname', { required: true, max: 200 }), mime: url.mime, data: url.data }, { source: b.source === 'mobile' ? 'mobile' : 'upload', user: a, note: str(b.note, 'Notiz', { max: 500 }) });
+      const out = await createReceipt(ctx.locationId, { name: str(b.name, 'Dateiname', { required: true, max: 200 }), mime: url.mime, data: url.data }, { source: b.source === 'mobile' ? 'mobile' : 'upload', user: a, note: str(b.note, 'Notiz', { max: 500 }) });
       return out;
     });
 
-    router.patch('/api/accounting/receipts/:id', 'location', (ctx) => {
-      const r = db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.patch('/api/accounting/receipts/:id', 'location', async (ctx) => {
+      const r = (await db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!r) throw notFound('Beleg nicht gefunden');
       if (r.status === 'booked') throw bad('Der Beleg ist gebucht – bitte die Buchung stornieren, um ihn zu ändern');
       if (r.status === 'discarded') throw bad('Der Beleg wurde verworfen');
@@ -305,7 +305,7 @@ export const receiptsModule: Module = {
       for (const k of ['reverse_charge', 'credit_note'] as const) if (b[k] !== undefined) patch[k] = b[k] ? 1 : 0;
       if (b.currency !== undefined) patch.currency = /^[A-Z]{3}$/.test(String(b.currency)) ? String(b.currency) : 'EUR';
       if (b.account !== undefined) {
-        const acc = b.account ? chartMap(app, ctx.locationId).get(String(b.account)) : undefined;
+        const acc = b.account ? (await chartMap(app, ctx.locationId)).get(String(b.account)) : undefined;
         if (b.account && (!acc || !acc.active)) throw bad(`Konto ${String(b.account)} gibt es nicht`);
         patch.account = b.account ? String(b.account) : '';
       }
@@ -326,37 +326,37 @@ export const receiptsModule: Module = {
         patch.lines = JSON.stringify(f.net_cents !== undefined ? [{ net_cents: f.net_cents, vat_rate: f.vat_rate ?? 0, vat_cents: f.vat_cents ?? 0 }] : []);
       }
       if (r.status === 'inbox' && (patch.gross_cents || patch.net_cents)) patch.status = 'review';
-      db.update('acc_receipts', r.id, patch, ctx.locationId);
-      return receiptOut(db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ?', r.id)!);
+      await db.update('acc_receipts', r.id, patch, ctx.locationId);
+      return receiptOut((await db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ?', r.id))!);
     });
 
     router.post('/api/accounting/receipts/:id/extract', 'location', async (ctx) => {
-      const r = db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+      const r = (await db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!r) throw notFound('Beleg nicht gefunden');
       if (r.status === 'booked' || r.status === 'discarded') throw bad('Dieser Beleg ist abgeschlossen');
       const out = await extract(ctx.locationId, r.id, { force: ctx.body?.overwrite === true });
-      return { ...('unavailable' in out ? { ok: false, message: out.unavailable } : { ok: true, method: out.method, warnings: out.warnings }), receipt: receiptOut(db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ?', r.id)!) };
+      return { ...('unavailable' in out ? { ok: false, message: out.unavailable } : { ok: true, method: out.method, warnings: out.warnings }), receipt: receiptOut((await db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ?', r.id))!) };
     });
 
-    router.post('/api/accounting/receipts/:id/discard', 'location', (ctx) => {
-      const r = db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.post('/api/accounting/receipts/:id/discard', 'location', async (ctx) => {
+      const r = (await db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!r) throw notFound('Beleg nicht gefunden');
       if (r.status === 'booked') throw bad('Gebuchte Belege lassen sich nicht verwerfen – bitte die Buchung stornieren');
       // The file and its hash stay archived; the receipt only leaves the inbox.
-      db.run(`UPDATE acc_receipts SET status = 'discarded', note = ?, updated_at = ? WHERE id = ?`, str(ctx.body?.reason, 'Grund', { max: 300 }) || r.note, now(), r.id);
-      trail(app, ctx.locationId, actor(ctx), 'receipt.discard', null, `${r.supplier || r.id}: ${str(ctx.body?.reason, 'Grund', { max: 200 })}`);
+      await db.run(`UPDATE acc_receipts SET status = 'discarded', note = ?, updated_at = ? WHERE id = ?`, str(ctx.body?.reason, 'Grund', { max: 300 }) || r.note, now(), r.id);
+      await trail(app, ctx.locationId, actor(ctx), 'receipt.discard', null, `${r.supplier || r.id}: ${str(ctx.body?.reason, 'Grund', { max: 200 })}`);
       return { ok: true };
     });
 
     // --- booking -----------------------------------------------------------------------------------------------------------
-    router.post('/api/accounting/receipts/:id/book', 'location', (ctx) => {
-      const settings = requireEnabled(app, ctx.locationId);
-      const r = db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.post('/api/accounting/receipts/:id/book', 'location', async (ctx) => {
+      const settings = (await requireEnabled(app, ctx.locationId));
+      const r = (await db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!r) throw notFound('Beleg nicht gefunden');
       if (r.status === 'booked') throw bad('Dieser Beleg ist schon gebucht');
       if (r.status === 'discarded') throw bad('Dieser Beleg wurde verworfen');
       const b = ctx.body ?? {};
-      const chart = chartMap(app, ctx.locationId);
+      const chart = (await chartMap(app, ctx.locationId));
       const accountNo = String(b.account ?? r.account ?? '').trim();
       const expense = chart.get(accountNo);
       if (!expense || !expense.active) throw bad('Bitte ein Konto wählen (Aufwand oder Anlage)');
@@ -382,8 +382,8 @@ export const receiptsModule: Module = {
         return { debit: credit ? counter : lineAcc, credit: credit ? lineAcc : counter, amount_cents: gross, ...(rc ? {} : { net_cents: l.net_cents, tax_cents: l.vat_cents }), tax_code: code, text: `${r.supplier || 'Beleg'} ${r.invoice_no}`.trim() };
       });
       const a = actor(ctx);
-      const date = b.date ? cleanDate(b.date, 'Buchungsdatum') : bookingDate(app, ctx.locationId, docDate);
-      const { entry } = postEntry(app, ctx.locationId, {
+      const date = b.date ? cleanDate(b.date, 'Buchungsdatum') : (await bookingDate(app, ctx.locationId, docDate));
+      const { entry } = (await postEntry(app, ctx.locationId, {
         date,
         doc_date: docDate,
         due_date: r.due_date,
@@ -399,15 +399,15 @@ export const receiptsModule: Module = {
         document_id: r.document_id,
         user_id: a.id,
         actor: a.name,
-      });
-      db.run(`UPDATE acc_receipts SET status = 'booked', entry_id = ?, account = ?, payment = ?, updated_at = ? WHERE id = ?`, entry.id, accountNo, payment, now(), r.id);
+      }));
+      await db.run(`UPDATE acc_receipts SET status = 'booked', entry_id = ?, account = ?, payment = ?, updated_at = ? WHERE id = ?`, entry.id, accountNo, payment, now(), r.id);
       app.events.emit(ctx.locationId, 'receipt.booked', { contactId: b.contact_id ?? r.contact_id ?? undefined, receiptId: r.id, entryId: entry.id, entryNumber: entry.number, supplier: r.supplier, invoiceNo: r.invoice_no, gross_cents: r.gross_cents, account: accountNo, payment });
-      return { ok: true, entry, receipt: receiptOut(db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ?', r.id)!) };
+      return { ok: true, entry, receipt: receiptOut((await db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ?', r.id))!) };
     });
 
     // --- archived documents ---------------------------------------------------------------------------------------------------
-    router.get('/api/accounting/documents/:id', 'location', (ctx) => {
-      const d = docRow(ctx.locationId, ctx.params.id);
+    router.get('/api/accounting/documents/:id', 'location', async (ctx) => {
+      const d = (await docRow(ctx.locationId, ctx.params.id));
       const path = d && docPath(app, d);
       if (!d || !path || !existsSync(path)) throw notFound('Beleg nicht gefunden');
       const inline = d.mime === 'application/pdf' || IMAGE.test(d.mime);
@@ -425,8 +425,8 @@ export const receiptsModule: Module = {
         body: readFileSync(path),
       };
     });
-    router.get('/api/accounting/documents/:id/verify', 'location', (ctx) => {
-      const d = docRow(ctx.locationId, ctx.params.id);
+    router.get('/api/accounting/documents/:id/verify', 'location', async (ctx) => {
+      const d = (await docRow(ctx.locationId, ctx.params.id));
       if (!d) throw notFound('Beleg nicht gefunden');
       const path = docPath(app, d);
       const ok = existsSync(path) && createHash('sha256').update(readFileSync(path)).digest('hex') === d.sha256;
@@ -434,8 +434,8 @@ export const receiptsModule: Module = {
     });
 
     // --- forwarding by mail -----------------------------------------------------------------------------------------------------
-    const inboundKey = (loc: string): string | undefined => {
-      const row = db.get<{ receipt_key: string | null }>('SELECT receipt_key FROM acc_settings WHERE location_id = ?', loc);
+    const inboundKey = async (loc: string): Promise<string | undefined> => {
+      const row = (await db.get<{ receipt_key: string | null }>('SELECT receipt_key FROM acc_settings WHERE location_id = ?', loc));
       if (!row?.receipt_key) return undefined;
       try {
         return openSecret(app, row.receipt_key);
@@ -443,39 +443,39 @@ export const receiptsModule: Module = {
         return undefined;
       }
     };
-    router.get('/api/accounting/inbound', 'location', (ctx) => {
-      let key = inboundKey(ctx.locationId);
+    router.get('/api/accounting/inbound', 'location', async (ctx) => {
+      let key = (await inboundKey(ctx.locationId));
       if (!key) {
         key = token(18);
-        setReceiptKey(app, ctx.locationId, key);
+        await setReceiptKey(app, ctx.locationId, key);
       }
-      return { url: `${app.baseUrl()}/hooks/${ctx.locationId}/receipts?key=${key}`, allowed_senders: getSettings(app, ctx.locationId).receipts.allowed_senders };
+      return { url: `${app.baseUrl()}/hooks/${ctx.locationId}/receipts?key=${key}`, allowed_senders: (await getSettings(app, ctx.locationId)).receipts.allowed_senders };
     });
-    router.post('/api/accounting/inbound/rotate', 'location', (ctx) => {
+    router.post('/api/accounting/inbound/rotate', 'location', async (ctx) => {
       const key = token(18);
-      setReceiptKey(app, ctx.locationId, key);
-      trail(app, ctx.locationId, actor(ctx), 'inbound.rotate', null, 'Schlüssel für die Beleg-Weiterleitung erneuert');
+      await setReceiptKey(app, ctx.locationId, key);
+      await trail(app, ctx.locationId, actor(ctx), 'inbound.rotate', null, 'Schlüssel für die Beleg-Weiterleitung erneuert');
       return { url: `${app.baseUrl()}/hooks/${ctx.locationId}/receipts?key=${key}` };
     });
     // Mail-forwarding services (Cloudflare Email Workers, Make, Zapier, n8n) post the attachments here as JSON.
     app.services.bodyLimits = [
       ...(app.services.bodyLimits ?? []),
       {
-        match: (m: string, p: string, req: { url?: string }) => {
+        match: async (m: string, p: string, req: { url?: string }) => {
           const hit = m === 'POST' && /^\/hooks\/([^/]+)\/receipts$/.exec(p);
           if (!hit) return false;
           const key = new URL(req.url ?? '/', 'http://x').searchParams.get('key');
-          const real = inboundKey(safeDecode(hit[1]));
+          const real = (await inboundKey(safeDecode(hit[1])));
           return !!key && !!real && safeEqual(key, real);
         },
         bytes: 24 * 1024 * 1024,
       },
     ];
-    router.post('/hooks/:loc/receipts', 'public', (ctx) => {
+    router.post('/hooks/:loc/receipts', 'public', async (ctx) => {
       const loc = ctx.params.loc;
-      const real = inboundKey(loc);
-      if (!real || !app.location(loc) || !safeEqual(ctx.query.get('key'), real)) throw new HttpError(401, 'Falscher Schlüssel');
-      const settings = getSettings(app, loc);
+      const real = (await inboundKey(loc));
+      if (!real || !(await app.location(loc)) || !safeEqual(ctx.query.get('key'), real)) throw new HttpError(401, 'Falscher Schlüssel');
+      const settings = (await getSettings(app, loc));
       if (!settings.enabled) throw new HttpError(409, 'Die Buchhaltung ist nicht eingerichtet');
       const b = ctx.body ?? {};
       const rawFrom = String(b.from ?? b.sender ?? b.From ?? '');
@@ -504,13 +504,13 @@ export const receiptsModule: Module = {
           continue;
         }
         try {
-          const out = createReceipt(loc, { name, mime, data }, { source: 'email', user: { id: null }, from: from || 'E-Mail', note: String(b.subject ?? '').slice(0, 200) });
+          const out = (await createReceipt(loc, { name, mime, data }, { source: 'email', user: { id: null }, from: from || 'E-Mail', note: String(b.subject ?? '').slice(0, 200) }));
           if (!out.duplicate) created.push(out.receipt.id);
         } catch (e) {
           skipped.push(`${name}: ${(e as Error).message}`);
         }
       }
-      app.services.audit?.({ action: 'accounting.receipt.inbound', locationId: loc, actor: from || 'E-Mail', summary: `${created.length} ${created.length === 1 ? 'Beleg' : 'Belege'} per E-Mail, ${skipped.length} übersprungen`.slice(0, 200) });
+      await app.services.audit?.({ action: 'accounting.receipt.inbound', locationId: loc, actor: from || 'E-Mail', summary: `${created.length} ${created.length === 1 ? 'Beleg' : 'Belege'} per E-Mail, ${skipped.length} übersprungen`.slice(0, 200) });
       return { ok: true, created: created.length, skipped };
     });
   },

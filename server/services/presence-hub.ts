@@ -81,9 +81,9 @@ export class PresenceHub {
   /** The clock (tests move it to check the expiry). */
   now: () => number = () => Date.now();
   /** Re-checks that a stream's person may still be here and refreshes its rights; false closes the stream (set by the module). */
-  revalidate: (s: PresenceSub) => boolean = () => true;
+  revalidate: (s: PresenceSub) => Promise<boolean> | boolean = () => true;
   /** Re-checks a tab's state (person removed, feature switched off); false drops it (set by the module). */
-  keep: (c: PresenceClient) => boolean = () => true;
+  keep: (c: PresenceClient) => Promise<boolean> | boolean = () => true;
   /** Runs before each check round (the module empties its lookup cache there). */
   beforeSweep: () => void = () => undefined;
 
@@ -93,8 +93,8 @@ export class PresenceHub {
     this.timer.unref();
   }
 
-  private heartbeat() {
-    this.sweep();
+  private async heartbeat() {
+    await this.sweep();
     for (const s of this.subs.values()) s.stream.write(': ping\n\n');
     if (!this.subs.size && !this.clients.size && this.timer) {
       clearInterval(this.timer);
@@ -104,15 +104,15 @@ export class PresenceHub {
   }
 
   /** Closes dead, stuck or no longer allowed streams and forgets tabs that stopped reporting. */
-  sweep() {
+  async sweep() {
     this.beforeSweep();
     for (const s of [...this.subs.values()]) {
       if (s.stream.destroyed || s.stream.writableLength > 1_000_000) this.drop(s);
       // signed out, session revoked, removed from the sub-account, deleted: closed for good (no reconnect loop)
-      else if (s.alive?.() === false || !this.revalidate(s)) this.drop(s, false, 'signed_out');
+      else if ((await s.alive?.()) === false || !(await this.revalidate(s))) this.drop(s, false, 'signed_out');
     }
     const t = this.now();
-    for (const c of [...this.clients.values()]) if (t - c.at >= PRESENCE_TTL_MS || !this.keep(c)) this.remove(c.clientId);
+    for (const c of [...this.clients.values()]) if (t - c.at >= PRESENCE_TTL_MS || !(await this.keep(c))) this.remove(c.clientId);
     for (const [userId, p] of this.posts) if (t - p.at >= 60_000) this.posts.delete(userId);
   }
 
@@ -142,7 +142,15 @@ export class PresenceHub {
     stream.on('close', () => this.drop(sub));
     // a little jitter: after a restart not every tab of the office comes back in the same second
     stream.write(`retry: ${5000 + Math.floor(Math.random() * 5000)}\n\n`);
-    stream.write(`event: hello\ndata: ${JSON.stringify(hello(sub))}\n\n`);
+    void Promise.resolve()
+      .then(() => hello(sub))
+      .then((data) => {
+        if (!stream.destroyed && !stream.writableEnded) stream.write(`event: hello\ndata: ${JSON.stringify(data)}\n\n`);
+      })
+      .catch((e) => {
+        console.error('[presence] hello', e);
+        this.drop(sub);
+      });
     return stream;
   }
 
