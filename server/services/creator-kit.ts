@@ -106,8 +106,8 @@ export function netForGross(gross: number, tax: number): number {
 export async function setPurchaseAccess(app: App, locationId: string, contactId: string, productId: string, tag: string, on: boolean, why: string): Promise<string[]> {
   const done: string[] = [];
   if (tag) {
-    if (on) addTags(app, locationId, contactId, [tag]);
-    else removeTags(app, locationId, contactId, [tag]);
+    if (on) await addTags(app, locationId, contactId, [tag]);
+    else await removeTags(app, locationId, contactId, [tag]);
     done.push(`Tag ${tag} ${on ? 'gesetzt' : 'entfernt'}`);
   }
   const courses = (await app.db.all<{ id: string; title: string }>(
@@ -118,7 +118,7 @@ export async function setPurchaseAccess(app: App, locationId: string, contactId:
   for (const c of courses) {
     try {
       if (on) await grantAccess(app, locationId, c.id, contactId, 'purchase', productId);
-      else revokeAccess(app, locationId, c.id, contactId, why);
+      else await revokeAccess(app, locationId, c.id, contactId, why);
       done.push(`Kurs „${c.title}“ ${on ? 'freigeschaltet' : 'pausiert'}`);
     } catch (e) {
       console.error('[creator] access', (e as Error).message);
@@ -132,7 +132,7 @@ export async function purchaseTag(app: App, locationId: string, productId: strin
   if (meta?.tag) return String(meta.tag);
   const p = (await app.db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ?', productId, locationId));
   if (!p) return '';
-  const link = app.services.stripeBuy?.linkOf(productId);
+  const link = await app.services.stripeBuy?.linkOf(productId);
   return app.services.stripeBuy?.tagOf(p, link) ?? '';
 }
 

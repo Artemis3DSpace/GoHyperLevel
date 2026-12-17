@@ -103,7 +103,7 @@ export async function ganttOf(app: App, locationId: string, projectId: string, w
     tasks: out,
     deps: ganttDeps,
     sections,
-    statuses: statusesOf(app, project.id),
+    statuses: (await statusesOf(app, project.id)),
     bounds: days.length ? { start: days.reduce((m, d) => (d < m ? d : m)), end: days.reduce((m, d) => (d > m ? d : m)) } : null,
     critical_end: crit.end,
   };
@@ -153,7 +153,7 @@ export async function autoScheduleProject(app: App, locationId: string, projectI
         const r = rows.find((x) => x.id === id)!;
         const sets = { start_at: r.start_at ? withDay(r.start_at, to.start, tz) : null, due_at: withDay(r.due_at ?? r.start_at, to.end, tz), updated_at: now() };
         await app.db.update('tasks', id, sets, locationId);
-        logTask(app, r, actor, 'dates', { from: [r.start_at, r.due_at], to: [sets.start_at, sets.due_at], cause: 'Scheduled automatically' });
+        await logTask(app, r, actor, 'dates', { from: [r.start_at, r.due_at], to: [sets.start_at, sets.due_at], cause: 'Scheduled automatically' });
       }
     });
   }
@@ -175,7 +175,7 @@ export async function workloadOf(app: App, locationId: string, f: { from?: strin
   const scope = f.who ? scopeClause((await resolve(app, { ...f.who, locationId })), 'tasks', 't') : undefined;
   if (scope) (projectSql = ` AND ${scope.sql}`, params.push(...scope.params));
   if (f.project_id) {
-    getProject(app, locationId, f.project_id);
+    await getProject(app, locationId, f.project_id);
     projectSql += ' AND t.project_id = ?';
     params.push(f.project_id);
   }

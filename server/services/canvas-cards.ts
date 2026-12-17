@@ -6,7 +6,7 @@
  */
 
 import type { App } from '../core/app.js';
-import { runSynchronousGuards } from '../core/guards.js';
+import { runGuards } from '../core/guards.js';
 import { HttpError, type Ctx } from '../core/http.js';
 import { parseJson } from '../core/db.js';
 import type { CardData } from './canvas-render.js';
@@ -27,11 +27,11 @@ const PROBE: Record<CardKind, string> = {
 };
 
 /** May the caller use the area behind a route? (guards of the app: member rights, SaaS plan) */
-export function areaAllowed(app: App, ctx: Ctx, path: string, method = 'GET'): boolean {
+export async function areaAllowed(app: App, ctx: Ctx, path: string, method = 'GET'): Promise<boolean> {
   const url = new URL(path, 'http://local');
   const sub: Ctx = { ...ctx, method, url, path: url.pathname, query: url.searchParams, params: {}, body: {}, rawBody: '' };
   try {
-    runSynchronousGuards(app, sub, 'location');
+    await runGuards(app, sub, 'location');
     return true;
   } catch (e) {
     if (e instanceof HttpError) return false;
@@ -250,7 +250,7 @@ export async function resolveCards(app: App, ctx: Ctx, refs: { kind: string; id:
     const kind = ref.kind as CardKind;
     const key = `${kind}:${ref.id}`;
     if (out[key] || !PROBE[kind]) continue;
-    if (!allowed.has(kind)) allowed.set(kind, areaAllowed(app, ctx, PROBE[kind], kind === 'report' ? 'POST' : 'GET'));
+    if (!allowed.has(kind)) allowed.set(kind, await areaAllowed(app, ctx, PROBE[kind], kind === 'report' ? 'POST' : 'GET'));
     if (!allowed.get(kind)) {
       out[key] = { ok: false, error: 'No access to this area' };
       continue;

@@ -14,7 +14,14 @@ import { maskContactFields, maskRow, resolve, scopeClause } from '../services/re
 
 const asHttp = <T>(fn: () => T): T => {
   try {
-    return fn();
+    const r = fn();
+    if (r && typeof (r as any).then === 'function') {
+      return (r as any).catch((e: unknown) => {
+        if (e instanceof HttpError) throw e;
+        throw bad((e as Error).message);
+      });
+    }
+    return r;
   } catch (e) {
     if (e instanceof HttpError) throw e;
     throw bad((e as Error).message);
@@ -62,16 +69,16 @@ export const dealListModule: Module = {
               continue;
             }
             if (d.pipeline_id === p.id && d.stage_id === stageId) continue;
-            asHttp(() => updateOpportunity(app, ctx.locationId, d.id, { ...(d.pipeline_id !== p.id ? { pipeline_id: p.id } : {}), stage_id: stageId }));
+            await asHttp(() => updateOpportunity(app, ctx.locationId, d.id, { ...(d.pipeline_id !== p.id ? { pipeline_id: p.id } : {}), stage_id: stageId }));
             count++;
           }
         });
       } else if (action === 'owner') {
         const owner = ctx.body.assigned_to ? String(ctx.body.assigned_to) : null;
         if (owner && !(await db.get(`SELECT 1 AS x FROM users WHERE id = ? AND (role = 'admin' OR EXISTS (SELECT 1 FROM json_each(users.locations) WHERE value = ?))`, owner, ctx.locationId))) throw bad('Unbekannte Person');
-        await db.tx(() => {
+        await db.tx(async () => {
           for (const d of deals) {
-            asHttp(() => updateOpportunity(app, ctx.locationId, d.id, { assigned_to: owner }));
+            await asHttp(() => updateOpportunity(app, ctx.locationId, d.id, { assigned_to: owner }));
             count++;
           }
         });
@@ -98,7 +105,7 @@ export const dealListModule: Module = {
       if (q) (where.push(`(o.name || ' ' || c.first_name || ' ' || c.last_name || ' ' || c.email) LIKE ?`), params.push(`%${q}%`));
       const ids = (ctx.query.get('ids') ?? '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 2000);
       if (ids.length) (where.push(`o.id IN (${ids.map(() => '?').join(',')})`), params.push(...ids));
-      const list = asHttp(() => dealListSql(app, ctx.locationId, ctx.query, deniedDealFields(access)));
+      const list = await asHttp(() => dealListSql(app, ctx.locationId, ctx.query, deniedDealFields(access)));
       const rows = parseRows(
         (await db.all(
           `SELECT o.*, c.first_name, c.last_name, c.email, c.phone, c.company AS contact_company, c.tags AS contact_tags, rp.props AS props
@@ -110,7 +117,7 @@ export const dealListModule: Module = {
       ).map((r) => (access ? maskContactFields(access, maskRow(access, 'deals', r)) : r));
       const pipes = new Map(parseRows((await db.all('SELECT id, name, stages FROM pipelines WHERE location_id = ?', ctx.locationId)), ['stages']).map((p) => [p.id, p]));
       const users = new Map((await db.all<{ id: string; name: string }>('SELECT id, name FROM users')).map((u) => [u.id, u.name]));
-      const props = dealProps(app, ctx.locationId);
+      const props = await dealProps(app, ctx.locationId);
       const header = ['Name', 'Kontakt', 'E-Mail', 'Telefon', 'Firma', 'Pipeline', 'Stufe', 'Status', 'Wert', 'Währung', 'Zuständig', 'Erwarteter Abschluss', 'Quelle', 'Verlustgrund', 'Tags', 'Angelegt', 'Geändert', ...props.map((p) => p.label)];
       const lines = rows.map((r) => {
         const p = pipes.get(r.pipeline_id);

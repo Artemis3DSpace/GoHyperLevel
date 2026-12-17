@@ -38,7 +38,7 @@ export const teamCalPublicModule: Module = {
 
     // --- the booking page -------------------------------------------------------------------------------------------
     app.services.teamcalPage = async (cal: CalendarRow, embed: boolean) => {
-      if (!hasConfig(app, cal.id)) return undefined;
+      if (!(await hasConfig(app, cal.id))) return undefined;
       const cfg = (await getConfig(app, cal.id));
       return needsTeamPage(cfg) ? (await bookingPage(app, cal, cfg, { embed })) : undefined;
     };
@@ -101,7 +101,7 @@ export const teamCalPublicModule: Module = {
       if (typeof b._ab === 'string' && /^[A-Za-z0-9]{8,40}$/.test(b._ab)) meta.ab = b._ab;
       for (const k of ['_attr', '_page', '_utm_source', '_utm_medium', '_utm_campaign', '_utm_term', '_utm_content', '_gclid', '_fbclid', '_ref']) if (typeof b[k] === 'string' && b[k]) meta[k] = b[k].slice(0, 400);
       const r = await bookTeam(app, cal, { start: String(b.start ?? ''), first_name: b.first_name, last_name: b.last_name, email: b.email, phone: b.phone, notes: b.notes, answers: b.answers, consent: b.consent === true, meta, via: typeof b.via === 'string' ? b.via : undefined, waitlist: b.waitlist === true, guests: b.guests }, {});
-      if (r.status === 'confirmed') app.services.attribution?.capture(ctx, cal.location_id, r.appointment.contact_id, 'booking', { attr: meta._attr, page: meta._page, params: meta });
+      if (r.status === 'confirmed') await app.services.attribution?.capture(ctx, cal.location_id, r.appointment.contact_id, 'booking', { attr: meta._attr, page: meta._page, params: meta });
       return publicResult(r);
     });
 
@@ -145,7 +145,7 @@ export const teamCalPublicModule: Module = {
       return { a, cal };
     };
     app.services.teamcalManagePage = async (a: any, cal: CalendarRow) => {
-      if (!hasConfig(app, cal.id)) return undefined;
+      if (!(await hasConfig(app, cal.id))) return undefined;
       const hostIds = parseJsonSafe<string[]>(a.host_ids, []);
       const hosts = (await hostNames(app, hostIds.length ? hostIds : a.assignee_id ? [a.assignee_id] : [])).map((h) => h.name);
       return managePage(app, a, cal, (await getConfig(app, cal.id)), hosts);

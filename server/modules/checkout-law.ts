@@ -187,7 +187,7 @@ export const checkoutLawModule: Module = {
       await db.run('UPDATE checkout_acceptances SET session_id = ?, invoice_id = ?, contact_id = ?, email = ? WHERE id = ?', d.sessionId ?? null, d.invoiceId ?? null, d.contactId ?? null, buyer?.email || row.email, row.id);
       if (!d.contactId) return;
       const parts = [row.terms_version ? `AGB (Version ${row.terms_version})` : '', row.waiver_kind ? `${row.waiver_kind === 'digital' ? 'Zustimmung zur sofortigen Bereitstellung / Verzicht auf das Widerrufsrecht' : 'Beginn der Dienstleistung vor Ablauf der Widerrufsfrist'} (Version ${row.waiver_version})` : ''].filter(Boolean);
-      logActivity(app, e.locationId, d.contactId, 'checkout.accepted', `Bei der Bestellung bestätigt: ${parts.join(', ')}`, { acceptance_id: row.id, session_id: d.sessionId });
+      await logActivity(app, e.locationId, d.contactId, 'checkout.accepted', `Bei der Bestellung bestätigt: ${parts.join(', ')}`, { acceptance_id: row.id, session_id: d.sessionId });
       const s = (await lawOf(e.locationId));
       if (!s.confirmation_mail) return;
       const loc = (await app.location(e.locationId));

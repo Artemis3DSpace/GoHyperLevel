@@ -168,7 +168,7 @@ export async function syncConnection(app: App, connId: string, o: { psu?: Record
   let added = 0;
   const accounts = (await db.all<AccRow>('SELECT * FROM bank_connection_accounts WHERE connection_id = ? AND enabled = 1', connId));
   try {
-    requireEnabled(app, loc);
+    await requireEnabled(app, loc);
     const client = (await clientOf(app));
     for (const a of accounts) {
       const from = a.last_booking_date && addDays(a.last_booking_date, -10) > a.synced_from ? addDays(a.last_booking_date, -10) : a.synced_from;
@@ -215,7 +215,7 @@ export async function syncConnection(app: App, connId: string, o: { psu?: Record
   }
   const matched = added ? (await rematchBank(app, loc)) : 0;
   // The append-only accounting log gets a line when something arrived, not for every empty background run.
-  if (added) trail(app, loc, o.who ?? { id: null, name: 'Bank-Sync' }, 'bank.sync', null, `${conn.aspsp_name}: ${added} neue Umsätze, ${matched} zugeordnet`);
+  if (added) await trail(app, loc, o.who ?? { id: null, name: 'Bank-Sync' }, 'bank.sync', null, `${conn.aspsp_name}: ${added} neue Umsätze, ${matched} zugeordnet`);
   return { added, matched, accounts: accounts.length };
 }
 
@@ -314,7 +314,7 @@ export const bankSyncModule: Module = {
     router.post('/api/accounting/bank/sync/start', 'location', async (ctx) => {
       person(ctx);
       manager(ctx);
-      requireEnabled(app, ctx.locationId);
+      await requireEnabled(app, ctx.locationId);
       const sid = ctx.cookies[SESSION_COOKIE];
       if (!sid || ctx.via !== 'session') throw new HttpError(403, 'Verbinden geht nur angemeldet im Browser');
       const b = ctx.body ?? {};
@@ -425,7 +425,7 @@ export const bankSyncModule: Module = {
             });
           }
         });
-        audit(ctx, 'bank.connect', `Bank verbunden: ${pending.aspsp_name} (${s.accounts.length} Konto/Konten, Freigabe bis ${String(s.access?.valid_until ?? '').slice(0, 10)})`, locationId, { userId: user.id, actor: user.name });
+        await audit(ctx, 'bank.connect', `Bank verbunden: ${pending.aspsp_name} (${s.accounts.length} Konto/Konten, Freigabe bis ${String(s.access?.valid_until ?? '').slice(0, 10)})`, locationId, { userId: user.id, actor: user.name });
       } catch (e) {
         return back({ bank: 'error', msg: (e as Error).message.slice(0, 300) });
       }
@@ -439,7 +439,7 @@ export const bankSyncModule: Module = {
     router.post('/api/accounting/bank/sync/:id/run', 'location', async (ctx) => {
       const c = (await getConn(ctx));
       const r = await syncConnection(app, c.id, { psu: isHuman(ctx) ? psuHeaders(ctx.ip, String(ctx.req.headers['user-agent'] ?? '')) : undefined, who: actor(ctx) });
-      return { ...r, connection: out((await db.get<ConnRow>('SELECT * FROM bank_connections WHERE id = ?', c.id))!) };
+      return { ...r, connection: (await out((await db.get<ConnRow>('SELECT * FROM bank_connections WHERE id = ?', c.id))!)) };
     });
 
     router.patch('/api/accounting/bank/sync/:id/accounts/:acc', 'location', async (ctx) => {
@@ -464,7 +464,7 @@ export const bankSyncModule: Module = {
         ended = false;
       }
       await db.run('DELETE FROM bank_connections WHERE id = ?', c.id);
-      audit(ctx, 'bank.disconnect', `Bank getrennt: ${c.aspsp_name}${ended ? '' : ' (Freigabe bei der Bank war schon beendet)'}`, ctx.locationId);
+      await audit(ctx, 'bank.disconnect', `Bank getrennt: ${c.aspsp_name}${ended ? '' : ' (Freigabe bei der Bank war schon beendet)'}`, ctx.locationId);
       return { ok: true, ended };
     });
 
@@ -481,7 +481,7 @@ export const bankSyncModule: Module = {
       };
     };
     router.get('/api/accounting/bank/sync/agency', 'admin', () => agencyOut());
-    router.put('/api/accounting/bank/sync/agency', 'admin', (ctx) => {
+    router.put('/api/accounting/bank/sync/agency', 'admin', async (ctx) => {
       person(ctx);
       const b = ctx.body ?? {};
       const patch: Record<string, string | null> = {};
@@ -498,9 +498,9 @@ export const bankSyncModule: Module = {
         if (err) throw bad(err);
         patch.private_key = pem;
       }
-      saveAgency(app, patch);
+      await saveAgency(app, patch);
       clearBankListCache();
-      audit(ctx, 'bank.agency.update', `Enable-Banking-Zugang der Agentur geändert (${Object.keys(patch).join(', ') || 'nichts'})`, null);
+      await audit(ctx, 'bank.agency.update', `Enable-Banking-Zugang der Agentur geändert (${Object.keys(patch).join(', ') || 'nichts'})`, null);
       return agencyOut();
     });
 

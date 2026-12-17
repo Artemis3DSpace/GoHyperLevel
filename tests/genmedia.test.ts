@@ -69,15 +69,15 @@ const svc = () => t.app.services.genmedia;
 async function settle(jobId: string, rounds = 6) {
   await svc().idle();
   for (let i = 0; i < rounds; i++) {
-    const j = t.app.db.get('SELECT status FROM genmedia_jobs WHERE id = ?', jobId);
+    const j = (await t.app.db.get('SELECT status FROM genmedia_jobs WHERE id = ?', jobId));
     if (['succeeded', 'failed', 'canceled'].includes(j.status)) break;
-    t.app.db.run('UPDATE genmedia_jobs SET next_run_at = ? WHERE id = ?', new Date(0).toISOString(), jobId);
+    await t.app.db.run('UPDATE genmedia_jobs SET next_run_at = ? WHERE id = ?', new Date(0).toISOString(), jobId);
     await svc().process(jobId);
     await svc().idle();
   }
   return (await t.api.get(`/api/genmedia/jobs/${jobId}`)).data;
 }
-const create = (body: any) => t.api.post('/api/genmedia/jobs', body);
+const create = async (body: any) => (await t.api.post('/api/genmedia/jobs', body));
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -109,7 +109,7 @@ describe('BYOK registry', () => {
     // registry present, but nothing connected for this sub-account
     t.app.services.aiConnections = registry;
     allowed = new Set();
-    expect((await create({ capability: 'image', prompt: 'x' })).data.error).toContain('KI-Anbieter (BYOK)');
+    expect((await create({ capability: 'image', prompt: 'x' })).data.error).toContain('AI providers (BYOK)');
     expect((await t.api.get('/api/genmedia/connections?capability=video')).data).toMatchObject({ available: true, connections: [] });
   });
 
@@ -146,7 +146,7 @@ describe('fal.ai', () => {
     expect(submit.headers.authorization).toBe('Key fal-key');
     expect(submit.url).not.toContain('fal_webhook'); // http://localhost is not reachable for fal
     expect(submit.body).toEqual({ prompt: 'Ein roter Fuchs', seed: 42, image_size: 'landscape_16_9', num_inference_steps: 12 });
-    expect(t.app.db.get('SELECT status FROM genmedia_jobs WHERE id = ?', r.data.id).status).toBe('running');
+    expect((await t.app.db.get('SELECT status FROM genmedia_jobs WHERE id = ?', r.data.id)).status).toBe('running');
     const done = await settle(r.data.id);
     expect(done.status).toBe('succeeded');
     expect(done.results).toHaveLength(1);
@@ -499,8 +499,8 @@ describe('storage, library and SSRF guard', () => {
     const r = await create({ capability: 'image', connection_id: 'c-fal', model: 'fal-ai/flux/dev', prompt: 'retry' });
     const j = await settle(r.data.id, 1);
     expect(j.status).toBe('running');
-    expect(t.app.db.get('SELECT attempts FROM genmedia_jobs WHERE id = ?', r.data.id).attempts).toBe(1);
-    t.app.db.run('UPDATE genmedia_jobs SET timeout_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), r.data.id);
+    expect((await t.app.db.get('SELECT attempts FROM genmedia_jobs WHERE id = ?', r.data.id)).attempts).toBe(1);
+    await t.app.db.run('UPDATE genmedia_jobs SET timeout_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), r.data.id);
     const late = await settle(r.data.id, 1);
     expect(late).toMatchObject({ status: 'failed' });
     expect(late.error).toContain('Zeitüberschreitung');
@@ -532,7 +532,7 @@ describe('scoping', () => {
     await settle(r.data.id);
     // B has no connection: same message as without any provider
     t.api.setLocation(locB);
-    expect((await create({ capability: 'image', prompt: 'x' })).data.error).toContain('KI-Anbieter (BYOK)');
+    expect((await create({ capability: 'image', prompt: 'x' })).data.error).toContain('AI providers (BYOK)');
     expect((await t.api.get(`/api/genmedia/jobs/${r.data.id}`)).status).toBe(404);
     expect((await t.api.post(`/api/genmedia/jobs/${r.data.id}/library`, {})).status).toBe(404);
     expect((await t.api.get('/api/genmedia/jobs')).data.find((j: any) => j.id === r.data.id)).toBeUndefined();
@@ -567,24 +567,24 @@ describe('workflow actions', () => {
     expect(Object.keys(act)).toEqual(expect.arrayContaining(['genmedia_image', 'genmedia_video', 'genmedia_tts']));
     const out = await act.genmedia_image({ location_id: locA, contact_id: c.id }, { prompt: 'Porträt für {{contact.first_name}}', connection_id: 'c-oai', target: 'field', field: 'custom.ki_bild' }, { contact: { first_name: 'Mia' } });
     expect(out).toContain('eigenes Feld');
-    const job = t.app.db.get(`SELECT id, input FROM genmedia_jobs WHERE source = 'workflow' ORDER BY created_at DESC LIMIT 1`);
+    const job = (await t.app.db.get(`SELECT id, input FROM genmedia_jobs WHERE source = 'workflow' ORDER BY created_at DESC LIMIT 1`));
     expect(JSON.parse(job.input).prompt).toBe('Porträt für Mia');
     const j = await settle(job.id);
     expect(j.status).toBe('succeeded');
-    const custom = JSON.parse(t.app.db.get('SELECT custom FROM contacts WHERE id = ?', c.id).custom);
+    const custom = JSON.parse((await t.app.db.get('SELECT custom FROM contacts WHERE id = ?', c.id)).custom);
     expect(custom.ki_bild).toMatch(/^http:\/\/localhost\/uploads\//);
     expect(j.target_result).toContain('custom.ki_bild');
     // TTS as note ("attachment")
     routes = [(u: URL) => (u.pathname === '/v1/audio/speech' ? file(MP3, 'audio/mpeg') : undefined)];
     await act.genmedia_tts({ location_id: locA, contact_id: c.id }, { text: 'Hallo {{contact.first_name}}', connection_id: 'c-oai', voice: 'nova', target: 'note' }, { contact: { first_name: 'Mia' } });
-    const tj = t.app.db.get(`SELECT id FROM genmedia_jobs WHERE capability = 'audio_tts' AND source = 'workflow' ORDER BY created_at DESC LIMIT 1`);
+    const tj = (await t.app.db.get(`SELECT id FROM genmedia_jobs WHERE capability = 'audio_tts' AND source = 'workflow' ORDER BY created_at DESC LIMIT 1`));
     await settle(tj.id);
-    const note = t.app.db.get('SELECT body FROM notes WHERE contact_id = ? ORDER BY created_at DESC LIMIT 1', c.id);
+    const note = (await t.app.db.get('SELECT body FROM notes WHERE contact_id = ? ORDER BY created_at DESC LIMIT 1', c.id));
     expect(note.body).toContain('Text in Sprache');
     expect(note.body).toContain('/uploads/');
     // no connection → the action fails with the BYOK message (shown in the run log)
     allowed = new Set();
-    await expect(act.genmedia_video({ location_id: locA, contact_id: c.id }, { prompt: 'x' }, {})).rejects.toThrow(/KI-Anbieter/);
+    await expect(act.genmedia_video({ location_id: locA, contact_id: c.id }, { prompt: 'x' }, {})).rejects.toThrow(/AI providers/);
   });
 });
 

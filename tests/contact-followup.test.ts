@@ -15,7 +15,7 @@ describe('contact follow-up', () => {
     anna = (await t.api.post('/api/contacts', { first_name: 'Anna', email: 'anna@kunde.test' })).data.id;
     ben = (await t.api.post('/api/contacts', { first_name: 'Ben', email: 'ben@kunde.test' })).data.id;
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
 
   it('hides a waiting contact with follow_up=hide and shows it under waiting', async () => {
     const r = await t.api.put(`/api/contacts/${anna}/follow-up`, { at: later, note: 'nach dem Urlaub nachfassen' });

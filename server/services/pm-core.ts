@@ -247,7 +247,7 @@ export async function ensureDefaultProject(app: App, locationId: string): Promis
     const t = now();
     const row = { id: newId(), location_id: locationId, name: DEFAULT_PROJECT_NAME, description: 'Tasks not associated with a specific project', color: '#64748b', status: 'active', is_default: 1, position: -1, created_at: t, updated_at: t };
     await db.tx(async () => {
-      if ((await db.run(`INSERT OR IGNORE INTO pm_projects (id, location_id, name, description, color, status, is_default, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, row.id, row.location_id, row.name, row.description, row.color, row.status, row.is_default, row.position, row.created_at, row.updated_at)).changes) insertStatuses(app, locationId, row.id, DEFAULT_STATUSES);
+      if ((await db.run(`INSERT OR IGNORE INTO pm_projects (id, location_id, name, description, color, status, is_default, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, row.id, row.location_id, row.name, row.description, row.color, row.status, row.is_default, row.position, row.created_at, row.updated_at)).changes) await insertStatuses(app, locationId, row.id, DEFAULT_STATUSES);
     });
     p = (await db.get<{ id: string }>('SELECT id FROM pm_projects WHERE location_id = ? AND is_default = 1', locationId))!;
   }
@@ -287,7 +287,7 @@ export async function cleanLinks(app: App, locationId: string, b: any, cur: Part
   }
   if (b.company_id !== undefined) {
     out.company_id = b.company_id ? String(b.company_id) : null;
-    if (out.company_id && (!tableExists(app, 'companies') || !(await app.db.get('SELECT 1 AS x FROM companies WHERE id = ? AND location_id = ?', out.company_id, locationId)))) throw bad('Firma nicht gefunden');
+    if (out.company_id && (!(await tableExists(app, 'companies')) || !(await app.db.get('SELECT 1 AS x FROM companies WHERE id = ? AND location_id = ?', out.company_id, locationId)))) throw bad('Firma nicht gefunden');
   }
   if (b.opportunity_id !== undefined) {
     out.opportunity_id = b.opportunity_id ? String(b.opportunity_id) : null;
@@ -399,7 +399,7 @@ export interface NotifyInput {
  * feed. Dedupes on `ref`; never notifies someone without access to the sub-account.
  */
 export async function notifyUser(app: App, n: NotifyInput): Promise<boolean> {
-  if (!n.userId || !isTeamMember(app, n.locationId, n.userId)) return false;
+  if (!n.userId || !(await isTeamMember(app, n.locationId, n.userId))) return false;
   const link = n.taskId ? `/app/pm/task/${n.taskId}` : n.projectId ? `/app/pm/${n.projectId}` : '/app/pm';
   const row = { id: newId(), location_id: n.locationId, user_id: n.userId, kind: n.kind, task_id: n.taskId ?? null, project_id: n.projectId ?? null, title: n.title.slice(0, 200), body: (n.body ?? '').slice(0, 400), link, ref: n.ref ?? null, read_at: null, created_at: now() };
   if (n.ref && (await app.db.get('SELECT 1 AS x FROM pm_notifications WHERE user_id = ? AND ref = ?', n.userId, n.ref))) return false;
@@ -408,9 +408,9 @@ export async function notifyUser(app: App, n: NotifyInput): Promise<boolean> {
   if (!n.quiet) {
     // The primary assignee's "new task" push comes from the push module itself – mark it so it does not repeat.
     if (n.kind === 'assigned' && n.taskId) await app.db.run('INSERT OR IGNORE INTO push_task_seen (task_id, kind, at) VALUES (?, ?, ?)', n.taskId, `assigned:${n.userId}`, now());
-    void Promise.resolve(app.services.pushNotify?.({ locationId: n.locationId, userIds: [n.userId], kind: 'tasks', title: row.title, body: row.body, url: link, tag: `pm-${n.taskId ?? n.projectId ?? n.kind}` })).catch((e) => console.error('[pm] push', (e as Error).message));
+    void Promise.resolve((await app.services.pushNotify?.({ locationId: n.locationId, userIds: [n.userId], kind: 'tasks', title: row.title, body: row.body, url: link, tag: `pm-${n.taskId ?? n.projectId ?? n.kind}` }))).catch((e) => console.error('[pm] push', (e as Error).message));
   }
-  app.services.mobileFeed?.({ locationId: n.locationId, type: `pm_${n.kind}`, area: '', userId: n.userId, title: row.title, body: row.body, link, ref: n.ref ?? `pm:${row.id}` });
+  await app.services.mobileFeed?.({ locationId: n.locationId, type: `pm_${n.kind}`, area: '', userId: n.userId, title: row.title, body: row.body, link, ref: n.ref ?? `pm:${row.id}` });
   return true;
 }
 

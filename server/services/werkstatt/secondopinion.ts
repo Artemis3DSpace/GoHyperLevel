@@ -31,7 +31,7 @@ export interface SecondState {
 export async function secondState(app: App, locationId: string, v: VersionRow, user?: Pick<User, 'role'>): Promise<SecondState> {
   const pro = proProblem(app, 'second_opinion');
   const policy = (await loadPolicy(app));
-  const routed = app.services.aiConnections?.textProvider?.(locationId, 'werkstatt_review2') as { model: string } | null | undefined;
+  const routed = (await app.services.aiConnections?.textProvider?.(locationId, 'werkstatt_review2')) as { model: string } | null | undefined;
   const model = routed?.model ?? '';
   const done = (await reviewsOf(app, v.id)).some((r) => r.kind === 'second_opinion');
   const base = { pro: !pro, model, done };

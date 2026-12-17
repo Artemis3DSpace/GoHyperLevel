@@ -76,8 +76,8 @@ export const voiceModule: Module = {
 
     // --- settings ------------------------------------------------------------------------------------------------------
     const registry = () => aiConnections(app);
-    const connectionsOf = (locId: string, cap: 'audio_tts' | 'stt') =>
-      (registry()?.list(locId, cap) ?? []).map((c) => {
+    const connectionsOf = async (locId: string, cap: 'audio_tts' | 'stt') =>
+      ((await registry()?.list(locId, cap)) ?? []).map((c) => {
         const preset = presetById(c.provider);
         return {
           id: c.id,
@@ -121,17 +121,17 @@ export const voiceModule: Module = {
     const settingsOut = async (locId: string) => {
       const cfg = (await telephonyConfig(app, locId));
       const problem: string | null = app.services.aiReady ? (await app.services.aiReady(locId)) : 'The AI Assistant module is missing.';
-      const tts = peekConnection(app, locId, 'audio_tts');
-      const stt = peekConnection(app, locId, 'stt');
+      const tts = await peekConnection(app, locId, 'audio_tts');
+      const stt = await peekConnection(app, locId, 'stt');
       return {
         settings: (await loadVoiceSettings(app, locId)),
-        connections: { tts: connectionsOf(locId, 'audio_tts'), stt: connectionsOf(locId, 'stt') },
+        connections: { tts: await connectionsOf(locId, 'audio_tts'), stt: await connectionsOf(locId, 'stt') },
         routed: {
           tts: tts ? { id: tts.connectionId, provider: tts.provider, label: tts.label || tts.provider } : null,
           stt: stt ? { id: stt.connectionId, provider: stt.provider, label: stt.label || stt.provider } : null,
         },
         phone: {
-          plan: phonePlan(app, locId),
+          plan: (await phonePlan(app, locId)),
           twilio_ready: !!(cfg.accountSid && cfg.token && cfg.numbers.length),
           agent_ready: !problem,
           public_https: publicHttps((await app.baseUrl())),
@@ -144,9 +144,9 @@ export const voiceModule: Module = {
     };
 
     /** A connection id in the settings must be one this sub-account may use for that capability. */
-    const checkConnections = (locId: string, s: Awaited<ReturnType<typeof loadVoiceSettings>>) => {
-      const tts = new Set(connectionsOf(locId, 'audio_tts').map((c) => c.id));
-      const stt = new Set(connectionsOf(locId, 'stt').map((c) => c.id));
+    const checkConnections = async (locId: string, s: Awaited<ReturnType<typeof loadVoiceSettings>>) => {
+      const tts = new Set((await connectionsOf(locId, 'audio_tts')).map((c) => c.id));
+      const stt = new Set((await connectionsOf(locId, 'stt')).map((c) => c.id));
       for (const [cid, set, what] of [
         [s.tts.connection_id, tts, 'Speech output'],
         [s.phone.tts_connection_id, tts, 'Phone voice'],
@@ -160,7 +160,7 @@ export const voiceModule: Module = {
     router.get('/api/voice/settings', 'location', async (ctx) => (await settingsOut(ctx.locationId)));
     router.put('/api/voice/settings', 'location', async (ctx) => {
       const next = cleanVoiceSettings(ctx.body ?? {}, (await loadVoiceSettings(app, ctx.locationId)));
-      checkConnections(ctx.locationId, next);
+      await checkConnections(ctx.locationId, next);
       await db.run('INSERT INTO voice_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(next), now());
       return (await settingsOut(ctx.locationId));
     });
@@ -168,7 +168,7 @@ export const voiceModule: Module = {
     router.get('/api/voice/voices', 'location', async (ctx) => {
       const language = str(ctx.query.get('language'), 'Language', { max: 12 });
       const connectionId = str(ctx.query.get('connection_id'), 'Connection', { max: 120 });
-      if (connectionId && !connectionsOf(ctx.locationId, 'audio_tts').some((c) => c.id === connectionId)) throw notFound('Connection not found');
+      if (connectionId && !(await connectionsOf(ctx.locationId, 'audio_tts')).some((c) => c.id === connectionId)) throw notFound('Connection not found');
       try {
         const r = await listVoices(app, ctx.locationId, { connectionId: connectionId || null, language: language || undefined, refresh: ctx.query.get('refresh') === '1' });
         return { ...r, free_text: true };
@@ -186,7 +186,7 @@ export const voiceModule: Module = {
       const b = ctx.body ?? {};
       const text = str(b.text, 'Text', { max: 300 }) || 'Hello, this is your digital assistant speaking. How can I help you?';
       const connectionId = str(b.connection_id, 'Connection', { max: 120 });
-      if (connectionId && !connectionsOf(ctx.locationId, 'audio_tts').some((c) => c.id === connectionId)) throw notFound('Connection not found');
+      if (connectionId && !(await connectionsOf(ctx.locationId, 'audio_tts')).some((c) => c.id === connectionId)) throw notFound('Connection not found');
       try {
         const out = await synthesize(app, { locationId: ctx.locationId, text, connectionId: connectionId || null, voice: str(b.voice, 'Voice', { max: 120 }) || undefined, model: str(b.model, 'Model', { max: 160 }) || undefined, language: str(b.language, 'Language', { max: 12 }) || undefined, speed: typeof b.speed === 'number' ? Math.max(0.5, Math.min(2, b.speed)) : undefined, instructions: str(b.instructions, 'Style', { max: 500 }) || undefined });
         return { audio: dataUrl(out.mime, out.data), mime: out.mime, provider: out.provider, model: out.model, voice: out.voice, chars: out.chars, bytes: out.data.length, ms: out.ms };
@@ -297,10 +297,10 @@ export const voiceModule: Module = {
       const wantConn = str(b.connection_id, 'Connection', { max: 120 });
       const wantProvider = str(b.provider, 'Provider', { max: 40 });
       const prefs = (await prefsOf(ctx.locationId, ctx.user?.id));
-      const conns = connectionsOf(ctx.locationId, 'audio_tts');
+      const conns = await connectionsOf(ctx.locationId, 'audio_tts');
       if (!wantConn && !wantProvider) {
         const connectionId = prefs.connection_id && conns.some((c) => c.id === prefs.connection_id) ? prefs.connection_id : null;
-        const provider = peekConnection(app, ctx.locationId, 'audio_tts', connectionId || (await loadVoiceSettings(app, ctx.locationId)).tts.connection_id || null)?.provider;
+        const provider = (await peekConnection(app, ctx.locationId, 'audio_tts', connectionId || (await loadVoiceSettings(app, ctx.locationId)).tts.connection_id || null))?.provider;
         return { connectionId, voice: voiceFor(provider) || prefs.voice || undefined, inherit: true };
       }
       let conn: (typeof conns)[number] | undefined;
@@ -315,7 +315,7 @@ export const voiceModule: Module = {
         if (!conn) throw new HttpError(409, `No connection “${presetById(wantProvider)?.label ?? wantProvider}” for speech output; create one under Settings → AI providers.`);
       }
       // the sub-account's saved voice/model belong to its own voice connection – not to another provider's
-      const own = peekConnection(app, ctx.locationId, 'audio_tts', (await loadVoiceSettings(app, ctx.locationId)).tts.connection_id || null)?.connectionId;
+      const own = (await peekConnection(app, ctx.locationId, 'audio_tts', (await loadVoiceSettings(app, ctx.locationId)).tts.connection_id || null))?.connectionId;
       return { connectionId: conn.id, voice: voiceFor(conn.provider) || undefined, inherit: own === conn.id };
     };
     router.post('/api/voice/speak', 'location', async (ctx) => {
@@ -341,8 +341,8 @@ export const voiceModule: Module = {
         prefs: p,
         effective: { read_aloud: p.read_aloud ?? s.agent.read_aloud, auto_send: p.auto_send ?? s.agent.auto_send },
         defaults: s.agent,
-        ready: { stt: !!peekConnection(app, ctx.locationId, 'stt', s.stt.connection_id || null), tts: !!peekConnection(app, ctx.locationId, 'audio_tts', s.tts.connection_id || null) },
-        connections: connectionsOf(ctx.locationId, 'audio_tts').map((c) => ({ id: c.id, label: c.label, provider: c.provider, usable: c.key_set })),
+        ready: { stt: !!(await peekConnection(app, ctx.locationId, 'stt', s.stt.connection_id || null)), tts: !!(await peekConnection(app, ctx.locationId, 'audio_tts', s.tts.connection_id || null)) },
+        connections: (await connectionsOf(ctx.locationId, 'audio_tts')).map((c) => ({ id: c.id, label: c.label, provider: c.provider, usable: c.key_set })),
         limits: { max_stt_mb: Math.round(MAX_STT_BYTES / 1024 / 1024) },
       };
     };
@@ -350,7 +350,7 @@ export const voiceModule: Module = {
     router.put('/api/voice/prefs', 'location', async (ctx) => {
       if (!ctx.user) throw new HttpError(403, 'Personal settings only exist for signed-in people');
       const next = cleanUserPrefs(ctx.body ?? {}, (await prefsOf(ctx.locationId, ctx.user.id)));
-      if (next.connection_id && !connectionsOf(ctx.locationId, 'audio_tts').some((c) => c.id === next.connection_id)) throw bad('This connection does not exist or cannot do speech output');
+      if (next.connection_id && !(await connectionsOf(ctx.locationId, 'audio_tts')).some((c) => c.id === next.connection_id)) throw bad('This connection does not exist or cannot do speech output');
       await db.run('INSERT INTO voice_user_prefs (user_id, location_id, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.user.id, ctx.locationId, JSON.stringify(next), now());
       return prefsOut(ctx);
     });

@@ -174,15 +174,15 @@ describe('first and last touch', () => {
   });
 
   it('chat leads get the source of the page the widget runs on', async () => {
-    const l = t.app.location(loc)!;
-    t.app.db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ ...l.settings, chat: { enabled: true } }), loc);
+    const l = (await t.app.location(loc))!;
+    await t.app.db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ ...l.settings, chat: { enabled: true } }), loc);
     const r = await t.api.raw(`/api/public/chat/${loc}/messages`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...visitHeaders() },
       body: JSON.stringify({ body: 'Hallo', email: 'chat@example.com', page: 'https://www.kunde.de/preise?utm_source=bing&utm_medium=cpc&utm_campaign=Marke', ref: 'https://www.bing.com/' }),
     });
     expect(r.status).toBe(200);
-    const c = t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'chat@example.com');
+    const c = (await t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'chat@example.com'));
     const a = (await t.api.get(`/api/contacts/${c.id}/attribution`)).data;
     expect(a.summary).toMatchObject({ first_source: 'bing', first_campaign: 'Marke' });
     expect(a.touches[0].kind).toBe('chat');
@@ -205,8 +205,8 @@ describe('first and last touch', () => {
 
 describe('report, filters and export', () => {
   it('aggregates leads, won deals and paid revenue per source', async () => {
-    const anna = t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'anna@example.com').id;
-    const ben = t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'ben@example.com').id;
+    const anna = (await t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'anna@example.com')).id;
+    const ben = (await t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'ben@example.com')).id;
     const pipe = (await t.api.post('/api/pipelines', { name: 'Vertrieb' })).data;
     const opp = (await t.api.post('/api/opportunities', { pipeline_id: pipe.id, contact_id: anna, value: 1500 })).data;
     await t.api.patch(`/api/opportunities/${opp.id}`, { status: 'won' });
@@ -234,7 +234,7 @@ describe('report, filters and export', () => {
     // UTF-8 BOM so Excel opens umlauts correctly.
     expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const csv = bytes.subarray(3).toString('utf8');
-    expect(csv.split('\r\n')[0]).toBe('Quelle,Medium,Kampagne,Leads,Gewonnene Deals,Deal-Wert (EUR),Kunden,Umsatz (EUR)');
+    expect(csv.split('\r\n')[0]).toBe('Quelle,Medium,Kampagne,Leads,Won deals,Deal value (EUR),Customers,Revenue (EUR)');
     expect(csv).toContain('google,cpc,,1,1,1500,1,"119,00"');
   });
 
@@ -255,10 +255,10 @@ describe('report, filters and export', () => {
   });
 
   it('deleting a contact deletes its history (right to erasure)', async () => {
-    const ben = t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'ben@example.com').id;
+    const ben = (await t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'ben@example.com')).id;
     await t.api.del(`/api/contacts/${ben}`);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM attribution_touches WHERE contact_id = ?', ben).n).toBe(0);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM attribution_contacts WHERE contact_id = ?', ben).n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM attribution_touches WHERE contact_id = ?', ben)).n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM attribution_contacts WHERE contact_id = ?', ben)).n).toBe(0);
   });
 
   it('offers the report as an MCP tool', () => {

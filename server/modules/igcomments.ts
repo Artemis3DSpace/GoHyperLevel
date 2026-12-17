@@ -135,7 +135,7 @@ export const igCommentsModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
     const kit = () => app.services.metaKit as
-      | { accountFor(hook: string, secret: string, ch: MetaChannel, accountId: string): string | undefined; ids(loc: string): any; graph(loc: string, ch: MetaChannel, method: string, path: string, body?: unknown): Promise<any>; windowState(loc: string, contactId: string, ch: MetaChannel): { open: boolean } }
+      | { accountFor(hook: string, secret: string, ch: MetaChannel, accountId: string): Promise<string | undefined>; ids(loc: string): Promise<any>; graph(loc: string, ch: MetaChannel, method: string, path: string, body?: unknown): Promise<any>; windowState(loc: string, contactId: string, ch: MetaChannel): { open: boolean } }
       | undefined;
 
     const rulesOf = async (loc: string): Promise<Rule[]> =>
@@ -246,11 +246,11 @@ export const igCommentsModule: Module = {
       }
       // the person becomes a contact whatever happened to the messages
       const c = (await contactFor(loc, ev, recipient));
-      if (rule.tags.length) addTags(app, loc, c.id, rule.tags);
-      if (dm === 'sent') recordOutbound(loc, c.id, ch, describeButtons(content.text, content.buttons), providerId, 'Comment to DM');
-      logActivity(app, loc, c.id, 'igcomment.matched', `${CHANNEL_LABEL[ch]} comment “${ev.text.slice(0, 80)}” matched ${rule.name}${dm === 'sent' ? ' – direct message sent' : dm === 'failed' ? ' – direct message failed' : ''}`);
+      if (rule.tags.length) await addTags(app, loc, c.id, rule.tags);
+      if (dm === 'sent') await recordOutbound(loc, c.id, ch, describeButtons(content.text, content.buttons), providerId, 'Comment to DM');
+      await logActivity(app, loc, c.id, 'igcomment.matched', `${CHANNEL_LABEL[ch]} comment “${ev.text.slice(0, 80)}” matched ${rule.name}${dm === 'sent' ? ' – direct message sent' : dm === 'failed' ? ' – direct message failed' : ''}`);
       const data = { contactId: c.id, ruleId: rule.id, rule: { id: rule.id, name: rule.name }, kind: ev.kind, platform: ev.platform, commentId: ev.comment_id, mediaId: ev.media_id, text: ev.text, keyword: ev.keyword, dm_sent: dm === 'sent', public_reply_sent: publicStatus === 'sent' };
-      finish({ status: dm === 'failed' && publicStatus !== 'sent' ? 'failed' : 'done', dm_status: dm, public_status: publicStatus, contact_id: c.id, error: errors.join(' · ').slice(0, 500) });
+      await finish({ status: dm === 'failed' && publicStatus !== 'sent' ? 'failed' : 'done', dm_status: dm, public_status: publicStatus, contact_id: c.id, error: errors.join(' · ').slice(0, 500) });
       app.events.emit(loc, 'igcomment.matched', data);
       await startFlow(rule, c.id, data).catch((e) => console.error('[igcomments] Workflow', (e as Error).message));
     }
@@ -270,7 +270,7 @@ export const igCommentsModule: Module = {
     async function intake(hookLoc: string, secret: string, c: CommentEvent): Promise<string | undefined> {
       const k = kit();
       if (!k) return undefined;
-      const loc = k.accountFor(hookLoc, secret, channelOf(c.platform), c.accountId);
+      const loc = await k.accountFor(hookLoc, secret, channelOf(c.platform), c.accountId);
       if (!loc) return undefined;
       // our own answers come back as comments of the account itself
       if (c.fromId === c.accountId) return undefined;
@@ -294,7 +294,7 @@ export const igCommentsModule: Module = {
         }
         // Story replies: the message itself arrives through the normal channel code; remember which of them answer a story.
         for (const s of parseStoryReplies(payload)) {
-          const loc = kit()?.accountFor(locationId, secret, 'instagram', s.accountId);
+          const loc = await kit()?.accountFor(locationId, secret, 'instagram', s.accountId);
           if (loc && s.fromId !== s.accountId && !(await db.get('SELECT 1 FROM messages WHERE location_id = ? AND external_id = ?', loc, externalId('instagram', s.mid)))) await db.run('INSERT OR IGNORE INTO igc_story_pending (location_id, external_id, story_id, text, from_id, created_at) VALUES (?, ?, ?, ?, ?, ?)', loc, externalId('instagram', s.mid), s.storyId, s.text, s.fromId, now());
         }
         // Meta wants an answer within seconds: what takes longer carries on in the background (and a sweeper picks up what got stuck).
@@ -334,8 +334,8 @@ export const igCommentsModule: Module = {
         dm = 'failed';
         error = (err as Error).message.slice(0, 300);
       }
-      if (rule.r.tags.length) addTags(app, e.locationId, e.data.contactId, rule.r.tags);
-      finish({ status: dm === 'sent' ? 'done' : 'failed', dm_status: dm, error });
+      if (rule.r.tags.length) await addTags(app, e.locationId, e.data.contactId, rule.r.tags);
+      await finish({ status: dm === 'sent' ? 'done' : 'failed', dm_status: dm, error });
       const data = { contactId: e.data.contactId, ruleId: rule.r.id, rule: { id: rule.r.id, name: rule.r.name }, kind: 'story_reply', platform: 'instagram', commentId, mediaId: pending.story_id, text: pending.text, keyword: rule.k, dm_sent: dm === 'sent', public_reply_sent: false };
       app.events.emit(e.locationId, 'igcomment.matched', data);
       await startFlow(rule.r, e.data.contactId, data).catch((err) => console.error('[igcomments] Workflow', (err as Error).message));
@@ -363,7 +363,7 @@ export const igCommentsModule: Module = {
     const onceFrom = (b: any, cur?: Rule) => (b?.once_per_person === undefined ? (cur ? cur.once_per_person : 1) : b.once_per_person ? 1 : 0);
 
     router.get('/api/ig-comments/status', 'location', async (ctx) => {
-      const ids = kit()?.ids(ctx.locationId);
+      const ids = await kit()?.ids(ctx.locationId);
       const since = new Date(Date.now() - 7 * 24 * HOUR).toISOString();
       const c = (await db.get<any>(`SELECT COUNT(*) AS total, SUM(dm_status = 'sent') AS dms, SUM(status = 'failed') AS failed, SUM(status = 'rate_limited') AS limited FROM igc_events WHERE location_id = ? AND created_at > ?`, ctx.locationId, since))!;
       return {
@@ -380,7 +380,7 @@ export const igCommentsModule: Module = {
     router.get('/api/ig-comments/rules', 'location', async (ctx) => (await asyncMap((await rulesOf(ctx.locationId)), ruleOut)));
     router.post('/api/ig-comments/rules', 'location', async (ctx) => {
       const f = cleanRule(ctx.body);
-      checkRefs(ctx.locationId, f);
+      await checkRefs(ctx.locationId, f);
       if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM igc_rules WHERE location_id = ?', ctx.locationId))!.n >= 100) throw bad('At most 100 rules per sub-account');
       const row = { id: id(), location_id: ctx.locationId, ...f, once_per_person: onceFrom(ctx.body), reply_index: 0, enabled: f.enabled ? 1 : 0, created_at: now(), updated_at: now() };
       await db.insert('igc_rules', row);
@@ -405,7 +405,7 @@ export const igCommentsModule: Module = {
     /** The account's recent posts, reels and Facebook posts – to pick one for a rule. */
     router.get('/api/ig-comments/media', 'location', async (ctx) => {
       const platform = ctx.query.get('platform') === 'facebook' ? 'facebook' : 'instagram';
-      const ids = kit()?.ids(ctx.locationId);
+      const ids = await kit()?.ids(ctx.locationId);
       if (!kit() || !ids) throw bad('Meta is not set up (Settings → Channels)');
       if (platform === 'instagram') {
         if (!ids.instagram) throw bad('Instagram is not set up (Settings → Channels)');
@@ -418,7 +418,7 @@ export const igCommentsModule: Module = {
     });
     /** Subscribes the Facebook page to `feed` (keeping the message fields) and the Instagram account to `comments`. */
     router.post('/api/ig-comments/subscribe', 'location', async (ctx) => {
-      const ids = kit()?.ids(ctx.locationId);
+      const ids = await kit()?.ids(ctx.locationId);
       if (!kit() || !ids) throw bad('Meta is not set up (Settings → Channels)');
       const res: Record<string, { ok: boolean; info?: string; error?: string }> = {};
       if (ids.messenger) {
@@ -449,7 +449,7 @@ export const igCommentsModule: Module = {
     router.patch('/api/ig-comments/rules/:id', 'location', async (ctx) => {
       const cur = (await mustRule(ctx));
       const f = cleanRule(ctx.body, cur);
-      checkRefs(ctx.locationId, f);
+      await checkRefs(ctx.locationId, f);
       await db.update('igc_rules', cur.id, { ...f, once_per_person: onceFrom(ctx.body, cur), enabled: f.enabled ? 1 : 0, updated_at: now() }, ctx.locationId);
       return ruleOut((await ruleOf(ctx.locationId, cur.id))!);
     });

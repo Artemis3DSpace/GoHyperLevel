@@ -231,7 +231,7 @@ export function createJournal(app: App) {
   }
   const PART_LABELS: Record<string, string> = { assignees: 'Assignees', watchers: 'Watchers', associations: 'Links', notes: 'Notes', activities: 'Activities', contacts: 'Contacts' };
 
-  const verbOf = (entity: UndoEntity, action: string, before: Snapshot | null, after: Snapshot | null) => entity.verb?.(before, after) ?? VERBS[action] ?? 'updated';
+  const verbOf = async (entity: UndoEntity, action: string, before: Snapshot | null, after: Snapshot | null) => (await entity.verb?.(before, after)) ?? VERBS[action] ?? 'updated';
   const entityOf = (type: string) => {
     const e = entities.get(type);
     if (!e) throw new HttpError(500, `Undo: unknown entity "${type}"`);
@@ -310,7 +310,7 @@ export function createJournal(app: App) {
         // Nothing but timestamps changed (the same value saved again): not worth an entry.
         fa = fingerprint(a, entity.volatile, false);
         if (b && a && fingerprint(b, entity.volatile, false) === fa) continue;
-        if (p.rule.when && !p.rule.when(b, a, ctx)) continue;
+        if (p.rule.when && !(await p.rule.when(b, a, ctx))) continue;
         // A create is not undoable here (nothing existed before), and a record that appears is not ours to remove.
         if (!b) continue;
       }
@@ -345,7 +345,7 @@ export function createJournal(app: App) {
           snap_before: item.tooBig ? null : JSON.stringify(b),
           snap_after: item.tooBig ? null : JSON.stringify(a),
           after_fp: fa,
-          changes: JSON.stringify(item.tooBig ? [] : describeChanges(entity, b, a, ctx.locationId)),
+          changes: JSON.stringify(item.tooBig ? [] : await describeChanges(entity, b, a, ctx.locationId)),
           meta: JSON.stringify(b?.kids ? { kids: kidCounts(b.kids), kids_text: kidsText(kidCounts(b.kids)) } : {}),
           deep: b?.kids || b?.nulls ? 1 : 0,
           notice: (await notice ?? '').slice(0, 300),
@@ -370,7 +370,7 @@ export function createJournal(app: App) {
       if (prev && prev.snap_before) {
         const entity = entityOf(r.entity);
         const first = JSON.parse(prev.snap_before) as Snapshot;
-        await db.run('UPDATE undo_entries SET snap_after = ?, after_fp = ?, changes = ?, at = ?, label = ? WHERE seq = ?', r.entry.snap_after, r.entry.after_fp, JSON.stringify(describeChanges(entity, first, r.after, ctx.locationId)), at, r.entry.label, prev.seq);
+        await db.run('UPDATE undo_entries SET snap_after = ?, after_fp = ?, changes = ?, at = ?, label = ? WHERE seq = ?', r.entry.snap_after, r.entry.after_fp, JSON.stringify((await describeChanges(entity, first, r.after, ctx.locationId))), at, r.entry.label, prev.seq);
         // Same entry as the toast before (an autosave): no new toast for every keystroke, but the agent's card still gets it.
         return announce(ctx, { ...prev, label: r.entry.label, notice: r.entry.notice }, false);
       }
@@ -410,6 +410,10 @@ export function createJournal(app: App) {
       return fallback;
     }
   };
+  const changesOf = (s: string | null): any[] => {
+    const v = parse<unknown>(s, []);
+    return Array.isArray(v) ? v : [];
+  };
   const nameOf = async (userId: string | null) => (userId ? (await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId))?.name : undefined);
 
   async function entryOut(ctx: Ctx, e: EntryRow, members?: EntryRow[]) {
@@ -433,10 +437,10 @@ export function createJournal(app: App) {
       mine: (await mine(ctx, e)),
       count: group?.length ?? 1,
       items: group?.slice(0, 20).map((m) => ({ id: m.id, entity: m.entity, entity_id: m.entity_id, label: m.label })),
-      changes: group ? group.slice(0, 3).flatMap((m) => parse(m.changes, [] as any[]).map((c: any) => ({ ...c, l: `${c.l}` }))).slice(0, KEEP_CHANGES) : parse(e.changes, []),
+      changes: group ? group.slice(0, 3).flatMap((m) => changesOf(m.changes).map((c: any) => ({ ...c, l: `${c.l}` }))).slice(0, KEEP_CHANGES) : changesOf(e.changes),
       notice: e.notice,
       undone_at: e.undone_at,
-      undone_by: nameOf(e.undone_by) ?? e.undone_by,
+      undone_by: (await nameOf(e.undone_by)) ?? e.undone_by,
       restorable: !!e.restorable,
       reason: e.reason,
       can_undo: !e.undone_at && !!e.restorable && (await may(ctx, e)) && e.at >= (await cutoff(e.location_id)),
@@ -576,7 +580,7 @@ export function createJournal(app: App) {
   /** Dry run: does undoing conflict with later changes, and what is lost? */
   async function preview(ctx: Ctx, entryId: string, single = false) {
     const e = (await load(ctx, entryId));
-    guard(ctx, e);
+    await guard(ctx, e);
     const group = (await groupOf(e, single));
     const conflicts: { id: string; label: string; diff: Diff[] }[] = [];
     for (const m of group) {
@@ -600,10 +604,11 @@ export function createJournal(app: App) {
   }
 
   const friendly = (e: unknown): never => {
-    const m = String((e as Error)?.message ?? e);
-    if (/FOREIGN KEY/i.test(m)) throw new HttpError(409, 'A linked record no longer exists (e.g. the contact was deleted) – restore that one first');
-    if (/UNIQUE|constraint/i.test(m)) throw new HttpError(409, 'Cannot restore: a record with the same values now exists');
     if (e instanceof HttpError) throw e;
+    const err = e as { code?: string; message?: string; cause?: { message?: string } };
+    const m = String(err?.cause?.message || err?.message || e);
+    if (err?.code === '23503' || /FOREIGN KEY/i.test(m)) throw new HttpError(409, 'A linked record no longer exists (e.g. the contact was deleted) – restore that one first');
+    if (err?.code === '23505' || /UNIQUE|duplicate key/i.test(m)) throw new HttpError(409, 'Cannot restore: a record with the same values now exists');
     throw new HttpError(500, `Restore failed: ${m}`);
   };
 
@@ -613,7 +618,7 @@ export function createJournal(app: App) {
    */
   async function undo(ctx: Ctx, entryId: string, opts: { force?: boolean; single?: boolean } = {}) {
     const head = (await load(ctx, entryId));
-    guard(ctx, head);
+    await guard(ctx, head);
     const group = (await groupOf(head, !!opts.single)).filter((m) => m.restorable);
     if (!group.length) throw new HttpError(422, 'This change cannot be undone');
     if (!opts.force) {
@@ -639,7 +644,7 @@ export function createJournal(app: App) {
           const entity = entityOf(m.entity);
           const target = parse<Snapshot | null>(m.snap_before, null);
           const cur = (await entity.snapshot(m.entity_id, ctx, m.deep ? 'deep' : 'now'));
-          entity.restore(target, ctx, cur);
+          await entity.restore(target, ctx, cur);
           const nowSnap = (await entity.snapshot(m.entity_id, ctx, m.deep ? 'deep' : 'now'));
           const again = m.kind === 'undo' ? 'Redone' : 'Undone';
           const entry: Omit<EntryRow, 'seq'> = {
@@ -663,7 +668,7 @@ export function createJournal(app: App) {
             snap_before: JSON.stringify(cur),
             snap_after: JSON.stringify(nowSnap),
             after_fp: fingerprint(nowSnap, entity.volatile),
-            changes: JSON.stringify(describeChanges(entity, cur, nowSnap, m.location_id)),
+            changes: JSON.stringify((await describeChanges(entity, cur, nowSnap, m.location_id))),
             meta: m.meta,
             deep: m.deep,
             notice: m.notice,
@@ -674,7 +679,7 @@ export function createJournal(app: App) {
             undone_at: null,
             undone_by: null,
           };
-          insert(entry);
+          await insert(entry);
           created.push(entry as EntryRow);
           await db.run('UPDATE undo_entries SET undone_at = ?, undone_by = ? WHERE id = ?', at, who.userId ?? who.ref, m.id);
           // Undoing an undo (redo) makes the original change current again.
@@ -687,7 +692,7 @@ export function createJournal(app: App) {
     }
     for (const p of pairs) {
       try {
-        p.entity.afterRestore?.(ctx, p.target, p.current);
+        await p.entity.afterRestore?.(ctx, p.target, p.current);
       } catch (e) {
         console.error('[undo] afterRestore', e);
       }

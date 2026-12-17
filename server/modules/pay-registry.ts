@@ -108,7 +108,7 @@ export const payRegistryModule: Module = {
       get: (id: string) => getSession(app, id),
       lapse: async (id: string, status: 'failed' | 'expired' | 'cancelled' = 'expired') => {
         const s = (await getSession(app, id));
-        if (s) lapseSession(app, s, status);
+        if (s) await lapseSession(app, s, status);
       },
       /** Everything back: what the provider charged, and the gift-card part onto the card. */
       refundAll: async (id: string) => {
@@ -134,8 +134,8 @@ export const payRegistryModule: Module = {
         return {
           id: p.id,
           label: p.label,
-          ready: p.ready(app, loc),
-          methods: p.methods(app, loc),
+          ready: await p.ready(app, loc),
+          methods: await p.methods(app, loc),
           // Stripe's key and webhook are set under Einstellungen → Stripe (modules/stripe.ts).
           managed_elsewhere: p.id === 'stripe',
           hint: acc?.hint ?? '',
@@ -146,7 +146,7 @@ export const payRegistryModule: Module = {
           checked_at: acc?.checked_at ?? null,
         };
       }));
-    router.get('/api/pay/providers', 'location', (ctx) => ({ providers: status(ctx.locationId), mollie_methods: MOLLIE_METHODS.map(([id, label]) => ({ id, label })) }));
+    router.get('/api/pay/providers', 'location', async (ctx) => ({ providers: (await status(ctx.locationId)), mollie_methods: MOLLIE_METHODS.map(([id, label]) => ({ id, label })) }));
 
     /** The credentials of a PUT/test body merged over the stored ones ("••••••" or empty keeps a secret). */
     const merged = async (loc: string, provider: string, b: any): Promise<Account> => {
@@ -187,7 +187,7 @@ export const payRegistryModule: Module = {
         throw failHttp(e);
       });
       await saveAccount(app, ctx.locationId, provider, { ...acc, checked_at: now() });
-      return { providers: status(ctx.locationId) };
+      return { providers: (await status(ctx.locationId)) };
     });
     router.post('/api/pay/providers/:id/test', 'location', async (ctx) => {
       const provider = known(ctx.params.id);
@@ -201,7 +201,7 @@ export const payRegistryModule: Module = {
     });
     router.delete('/api/pay/providers/:id', 'location', async (ctx) => {
       await db.run('DELETE FROM pay_accounts WHERE location_id = ? AND provider = ?', ctx.locationId, known(ctx.params.id));
-      return { providers: status(ctx.locationId) };
+      return { providers: (await status(ctx.locationId)) };
     });
 
     // --- sessions (read, refund) ---------------------------------------------------------------------------------------------
@@ -309,14 +309,14 @@ export const payRegistryModule: Module = {
         const s = (await getSession(app, String(sid)));
         if (!s || s.location_id !== loc) return { handled: 'ignored' };
         const state = sessionState(session);
-        if (type === 'checkout.session.async_payment_failed') lapseSession(app, s, 'failed');
+        if (type === 'checkout.session.async_payment_failed') await lapseSession(app, s, 'failed');
         else if (state.status === 'paid') {
           const r = (await settleSession(app, s, state, 'stripe'));
-          if (r.pending) void r.pending;
+          if (r.pending) await r.pending;
         } else if (type === 'checkout.session.expired') {
           // only the attempt that is current lapses the session (an older Stripe page of a session paid otherwise does not)
-          if (s.provider === 'stripe' && s.provider_ref === session.id) lapseSession(app, s, 'expired');
-        } else void applyState(app, s, state, 'stripe');
+          if (s.provider === 'stripe' && s.provider_ref === session.id) await lapseSession(app, s, 'expired');
+        } else await applyState(app, s, state, 'stripe');
         return { handled: 'pay_session' };
       },
     ];
@@ -340,7 +340,7 @@ export const payRegistryModule: Module = {
         new Date(Date.now() - 2 * 864e5).toISOString(),
         new Date(Date.now() - 30 * 864e5).toISOString(),
       ));
-      for (const s of stale) lapseSession(app, parseJson(s, ['meta']), 'expired');
+      for (const s of stale) await lapseSession(app, parseJson(s, ['meta']), 'expired');
       await db.run('DELETE FROM pay_events WHERE received_at < ?', new Date(Date.now() - 30 * 864e5).toISOString());
     });
 
@@ -395,7 +395,7 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
       if (!s) return notThere();
       if (throttled(`gift:${ctx.ip}`, 20)) return payPage(s, 'Zu viele Versuche – bitte in einer Stunde noch einmal.');
       try {
-        applyGift(app, s, String(ctx.body?.code ?? ''));
+        await applyGift(app, s, String(ctx.body?.code ?? ''));
       } catch (e) {
         return payPage(s, (e as Error).message);
       }
@@ -430,7 +430,7 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
       settle: async (_a, s, received) => {
         const via = providerLabel(app, s.provider);
         if (s.gift_cents > 0 && s.gift_card_id) await app.services.giftCards?.payInvoice(s.location_id, s.ref_id, s.gift_card_id, s.gift_cents, s.id);
-        if (received > 0) bookInvoicePayment(app, s.location_id, s.ref_id, { amount: received, currency: s.currency, via, note: s.capture_ref || s.provider_ref });
+        if (received > 0) await bookInvoicePayment(app, s.location_id, s.ref_id, { amount: received, currency: s.currency, via, note: s.capture_ref || s.provider_ref });
       },
     });
     const payable = (inv: any) => inv && inv.kind === 'invoice' && inv.status === 'sent' && openCents(inv) >= MIN_CENTS;
@@ -500,11 +500,11 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
       const fail = (msg: string) => page('Kauf gerade nicht möglich', `<h1>Kauf gerade nicht möglich</h1><p class="muted">${escapeHtml(msg)}</p><p><a class="btn secondary" href="${escapeHtml(self)}">Zurück</a></p>`);
       const providerId = String(ctx.body?.provider ?? '');
       const prov = payProviders(app).get(providerId);
-      if (!prov || !prov.ready(app, p.location_id)) return fail('Diese Zahlungsart ist nicht verfügbar');
+      if (!prov || !(await prov.ready(app, p.location_id))) return fail('Diese Zahlungsart ist nicht verfügbar');
       if (p.recurring) return fail('Abos lassen sich nur mit Karte oder SEPA (Stripe) abschließen');
       const sb = app.services.stripeBuy;
       try {
-        const { tax, gross } = sb.grossOf(p);
+        const { tax, gross } = await sb.grossOf(p);
         const email = normalizeEmail(ctx.body?.email ?? '');
         const meta: Record<string, any> = { location_id: p.location_id, product_id: p.id, product_name: String(p.name).slice(0, 200), price_cents: p.price_cents, tax_rate: tax, qty: 1, tag: sb.tagOf(p, link).slice(0, 200) };
         const params: Record<string, any> = { mode: 'payment', line_items: lineItemParams([{ name: p.name, unit_amount: gross, quantity: 1 }], p.currency), metadata: meta };
@@ -514,7 +514,7 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
         const amount = lines.reduce((n, l) => n + l.qty * l.unit_cents, 0);
         if (amount < MIN_CENTS) return fail('Der Preis ist zu klein für eine Online-Zahlung');
         const s = (await startSession(app, { locationId: p.location_id, purpose: 'product', refId: p.id, amountCents: amount, currency: p.currency, description: String(p.name), email, lines, returnUrl: link?.redirect_url || '', cancelUrl: `${app.baseUrl()}${self}`, meta: { md: meta } }));
-        app.services.attribution?.checkout(ctx, p.location_id, s.id, ctx.body?._a);
+        await app.services.attribution?.checkout(ctx, p.location_id, s.id, ctx.body?._a);
         const r = await checkoutSession(app, s, providerId);
         return redirect(r.url, 303);
       } catch (e) {
@@ -527,12 +527,12 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
       return `Sichere Zahlung – ${[...new Set((await asyncFlatMap(list, (x) => x.methods(app, p.location_id))))].slice(0, 6).join(', ')} …`;
     };
     registerPayPurpose(app, 'product', {
-      settle: (_a, s, received) =>
-        app.services.stripeBuy?.completeProduct(
+      settle: async (_a, s, received) =>
+        (await app.services.stripeBuy?.completeProduct(
           s.location_id,
           { id: s.id, metadata: (s.meta.md as Record<string, unknown>) ?? {}, amount_total: received + s.gift_cents, currency: s.currency.toLowerCase(), customer_details: { email: s.meta.email, name: s.meta.name }, mode: 'payment', payment_intent: s.capture_ref || null },
           providerLabel(app, s.provider),
-        ),
+        )),
     });
   },
 };

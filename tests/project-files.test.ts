@@ -80,7 +80,7 @@ describe('project files (REST)', () => {
     const html = await t.api.raw(`/api/project-files/${list.data.files[2].id}/raw`, { headers: { cookie: t.api.cookie, 'x-location-id': A } });
     expect(html.headers.get('content-type')).toBe('application/octet-stream');
     expect(html.headers.get('content-disposition')).toMatch(/^attachment/);
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM audit_log WHERE action = 'export:project-files'`)!.n).toBe(2);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM audit_log WHERE action = 'export:project-files'`))!.n).toBe(2);
 
     // the same bytes again: nothing changes; new bytes: updated in place
     const again = await t.api.post('/api/project-files', { files: [{ path: 'docs/plan.md', content: '# Plan\nÄrger vermeiden' }, { path: 'site/index.html', content: 'neu' }] });
@@ -89,7 +89,7 @@ describe('project files (REST)', () => {
 
     expect((await t.api.del(`/api/project-files/${md.id}`)).status).toBe(200);
     expect((await t.api.get(`/api/project-files/${md.id}`)).status).toBe(404);
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM audit_log WHERE route = 'DELETE /api/project-files/:id'`)!.n).toBe(1);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM audit_log WHERE route = 'DELETE /api/project-files/:id'`))!.n).toBe(1);
   });
 
   it('rejects path traversal and other bad paths', async () => {
@@ -144,7 +144,7 @@ describe('project files (REST)', () => {
     // same path in B is a file of its own
     expect((await t.api.post('/api/project-files', { files: [{ path: 'geheim.md', content: 'B' }] })).data.created).toBe(1);
     // a key for A cannot reach the file through MCP with B's id, nor point at B
-    const other = t.app.db.get<{ id: string }>('SELECT id FROM project_files WHERE location_id = ? AND path = ?', B, 'geheim.md')!.id;
+    const other = (await t.app.db.get<{ id: string }>('SELECT id FROM project_files WHERE location_id = ? AND path = ?', B, 'geheim.md'))!.id;
     const r = await rpc(keyA, 'ghl_read_file', { id: other });
     expect(r.ok).toBe(false);
     expect(r.text).toContain('404');
@@ -153,7 +153,7 @@ describe('project files (REST)', () => {
     // deleting the sub-account takes its files along
     t.api.setLocation(A);
     expect((await t.api.del(`/api/locations/${B}`)).status).toBe(200);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM project_files WHERE location_id = ?', B)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM project_files WHERE location_id = ?', B))!.n).toBe(0);
     B = (await t.api.post('/api/locations', { name: 'Zweitfirma' })).data.id;
   });
 });
@@ -169,7 +169,7 @@ describe('MCP: file tools and ghl_import_claude_project', () => {
     expect((await rpc(readKey, 'ghl_upload_files', { location_id: A, files: [{ path: 'x.md', content: 'x' }] })).text).toContain('darf nur lesen');
     const del = await rpc(agencyKey, 'ghl_delete_file', { location_id: A, id: list.data.files[0].id });
     expect(del.ok).toBe(true);
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM audit_log WHERE via = 'mcp' AND route LIKE '% /api/project-files%'`)!.n).toBeGreaterThanOrEqual(2);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM audit_log WHERE via = 'mcp' AND route LIKE '% /api/project-files%'`))!.n).toBeGreaterThanOrEqual(2);
   });
 
   it('imports a claude.ai project once – a second run changes nothing', async () => {
@@ -203,8 +203,8 @@ describe('MCP: file tools and ghl_import_claude_project', () => {
     const second = await rpc(agencyKey, 'ghl_import_claude_project', input);
     expect(second.ok, second.text).toBe(true);
     expect(second.data).toMatchObject({ location_id: loc, created_project: false, profile_updated: [], files: { created: 0, updated: 0, unchanged: 3 }, links: { created: 0 } });
-    expect(t.app.db.get('SELECT COUNT(*) n FROM locations WHERE name = ?', 'Kunde Mustermann')!.n).toBe(1);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM docs WHERE location_id = ?', loc)!.n).toBe(2);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM locations WHERE name = ?', 'Kunde Mustermann'))!.n).toBe(1);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM docs WHERE location_id = ?', loc))!.n).toBe(2);
 
     // own notes are never overwritten; new instructions update the file
     await t.api.put('/api/project', { notes: 'Eigene Notiz' });
@@ -287,7 +287,7 @@ describe('ghl_api', () => {
     expect(users.text).toMatch(/\(403\).*gesperrt/);
     const keys = await rpc(agencyKey, 'ghl_api', { method: 'POST', path: '/api/agency/api-keys', body: { name: 'mehr' } });
     expect(keys.ok).toBe(false);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM agency_api_keys')!.n).toBe(2);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM agency_api_keys'))!.n).toBe(2);
     // read-only stays read-only
     expect((await rpc(readKey, 'ghl_api', { method: 'GET', path: '/api/contacts', location_id: A })).ok).toBe(true);
     expect((await rpc(readKey, 'ghl_api', { method: 'POST', path: '/api/tasks', location_id: A, body: { title: 'nein' } })).text).toContain('darf nur lesen');

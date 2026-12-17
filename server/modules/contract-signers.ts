@@ -167,7 +167,7 @@ export const contractSignersModule: Module = {
         result = { status: 'failed', error: (e as Error).message };
       }
       await db.run(`UPDATE contract_signers SET status = CASE WHEN status = 'waiting' THEN 'invited' ELSE status END, invited_at = ? WHERE id = ?`, now(), s.id);
-      if (contact) logActivity(app, c.location_id, contact.id, 'contract.sent', `Contract “${c.title}” sent for signature${s.role ? ` (${s.role})` : ''}`);
+      if (contact) await logActivity(app, c.location_id, contact.id, 'contract.sent', `Contract “${c.title}” sent for signature${s.role ? ` (${s.role})` : ''}`);
       return result;
     }
 
@@ -220,7 +220,7 @@ export const contractSignersModule: Module = {
       const s = (await db.get<Signer>('SELECT * FROM contract_signers WHERE id = ? AND contract_id = ?', ctx.params.sid, c.id));
       if (!s) throw notFound('Unterzeichner nicht gefunden');
       if (!['sent', 'viewed'].includes(c.status) || !ACTIVE.has(s.status)) throw bad('Diese Person ist gerade nicht mit Unterschreiben dran');
-      return { ...overview(c), message: await invite(c, s, { userId: ctx.user?.id }) };
+      return { ...(await overview(c)), message: await invite(c, s, { userId: ctx.user?.id }) };
     });
 
     // --- the hooks into contracts.ts --------------------------------------------------------------------------------------------
@@ -239,9 +239,9 @@ export const contractSignersModule: Module = {
       let results = await inviteDue(fresh, input);
       // Sent again: remind whoever is signing right now.
       if (!results.length) for (const s of (await signersOf(c.id)).filter((x) => ACTIVE.has(x.status))) results.push(await invite(fresh, s, input));
-      if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.sent', `Contract “${c.title}” sent to ${(await signersOf(c.id)).length} signers`);
+      if (c.contact_id) await logActivity(app, c.location_id, c.contact_id, 'contract.sent', `Contract “${c.title}” sent to ${(await signersOf(c.id)).length} signers`);
       const failed = results.find((r) => r.status === 'failed');
-      return { ...contractOut((await contractOf(c.location_id, c.id))), message: failed ? { status: 'failed', error: failed.error } : { status: results[0]?.status ?? 'sent' }, signers: overview(fresh) };
+      return { ...contractOut((await contractOf(c.location_id, c.id))), message: failed ? { status: 'failed', error: failed.error } : { status: results[0]?.status ?? 'sent' }, signers: (await overview(fresh)) };
     }
 
     const wrap: Record<string, (ctx: Ctx, next: Handler) => unknown> = {
@@ -280,7 +280,7 @@ export const contractSignersModule: Module = {
       if (s.status === 'invited' && ['sent', 'viewed'].includes(c.status)) {
         await db.run(`UPDATE contract_signers SET status = 'viewed', viewed_at = ? WHERE id = ? AND status = 'invited'`, now(), s.id);
         if (c.status === 'sent') await db.run(`UPDATE contracts SET status = 'viewed', viewed_at = ? WHERE id = ? AND status = 'sent'`, now(), c.id);
-        if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.viewed', `Contract “${c.title}” opened by ${s.name}${s.role ? ` (${s.role})` : ''}`);
+        if (c.contact_id) await logActivity(app, c.location_id, c.contact_id, 'contract.viewed', `Contract “${c.title}” opened by ${s.name}${s.role ? ` (${s.role})` : ''}`);
       }
       return html((await page((await db.get<any>('SELECT * FROM contracts WHERE id = ?', c.id)), (await db.get<Signer>('SELECT * FROM contract_signers WHERE id = ?', s.id)))));
     });
@@ -308,7 +308,7 @@ export const contractSignersModule: Module = {
       if (!done) throw new HttpError(409, 'Du hast schon geantwortet');
       const list = (await signersOf(c.id));
       const remaining = list.filter((x) => x.status !== 'signed').length;
-      if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.signer_signed', `Contract “${c.title}”: ${name}${s.role ? ` (${s.role})` : ''} signed`);
+      if (c.contact_id) await logActivity(app, c.location_id, c.contact_id, 'contract.signer_signed', `Contract “${c.title}”: ${name}${s.role ? ` (${s.role})` : ''} signed`);
       app.events.emit(c.location_id, 'contract.signer_signed', { contactId: c.contact_id, contract: { id: c.id, title: c.title }, signer: { role: s.role, name, email: s.email, position: s.position }, remaining });
       if (remaining === 0) await complete(c, list);
       else await inviteDue(c);
@@ -320,7 +320,7 @@ export const contractSignersModule: Module = {
       const reason = str(ctx.body.reason, 'Grund', { max: 2000 });
       await db.run(`UPDATE contract_signers SET status = 'declined', decline_reason = ?, ip = ?, signed_at = ? WHERE id = ?`, reason, ctx.ip, now(), s.id);
       await db.run(`UPDATE contracts SET status = 'declined', signed_at = ?, decline_reason = ?, signer_name = ?, signer_email = ?, signer_ip = ?, updated_at = ? WHERE id = ?`, now(), reason, s.name, s.email, ctx.ip, now(), c.id);
-      if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.declined', `Contract “${c.title}” declined by ${s.name}${s.role ? ` (${s.role})` : ''}`);
+      if (c.contact_id) await logActivity(app, c.location_id, c.contact_id, 'contract.declined', `Contract “${c.title}” declined by ${s.name}${s.role ? ` (${s.role})` : ''}`);
       void notifyTeam(app, c.location_id, `Contract declined: ${c.title}`, `${s.name}${s.role ? ` (${s.role})` : ''} declined.\nReason: ${reason || '–'}\n\n${contractUrl(c)}`);
       app.events.emit(c.location_id, 'contract.declined', { contactId: c.contact_id, contract: { id: c.id, title: c.title }, signer: { role: s.role, name: s.name, email: s.email } });
       return { ok: true };
@@ -336,7 +336,7 @@ export const contractSignersModule: Module = {
         at, names.slice(0, 1000), list[0].email, last.ip, last.ua, list[0].signature, sha256(`${c.title}\n\n${c.content}`), at, c.id,
       )).changes;
       if (!ok) return;
-      if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.signed', `Contract “${c.title}” signed by everyone`);
+      if (c.contact_id) await logActivity(app, c.location_id, c.contact_id, 'contract.signed', `Contract “${c.title}” signed by everyone`);
       void notifyTeam(app, c.location_id, `Contract signed: ${c.title}`, `All ${list.length} signers have signed “${c.title}”: ${names}.\n\n${contractUrl(c)}`);
       const loc = (await app.location(c.location_id))!;
       for (const s of list) {

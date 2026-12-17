@@ -118,15 +118,26 @@ export const siteCmsModule: Module = {
     const itemUrl = (f: any, c: Coll, it: Item) => `${collUrl(f, c)}/${it.slug}`;
     const money = (cents: number, cur: string) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: String(cur || 'EUR').toUpperCase() }).format(cents / 100);
     /** Product field → name, price and buy link (only for products that can be bought). */
-    const productOf = (loc: string) => (pid: string) => {
+    const productOf = (loc: string) => async (pid: string) => {
       if (!pid) return undefined;
       const sb = app.services.stripeBuy;
-      const found = sb?.resolveProduct?.(pid);
+      const found = await sb?.resolveProduct?.(pid);
       if (!found || found.p.location_id !== loc) return undefined;
-      const { gross } = sb.grossOf(found.p);
+      const { gross } = await sb.grossOf(found.p);
       return { name: String(found.p.name), price: money(gross, found.p.currency), url: `${app.baseUrl()}/buy/${encodeURIComponent(found.link?.slug || found.p.id)}` };
     };
-    const viewOf = (f: any, c: Coll, it: Item): ItemView => ({ id: it.id, slug: it.slug, data: it.data, url: itemUrl(f, c, it), product: productOf(f.location_id) });
+    const viewOf = async (f: any, c: Coll, it: Item): Promise<ItemView> => {
+      const products = new Map<string, { name: string; price: string; url: string }>();
+      const resolveProduct = productOf(f.location_id);
+      for (const fd of c.fields) {
+        if (fd.type !== 'product') continue;
+        const pid = String(it.data?.[fd.key] ?? '');
+        if (!pid || products.has(pid)) continue;
+        const p = await resolveProduct(pid);
+        if (p) products.set(pid, p);
+      }
+      return { id: it.id, slug: it.slug, data: it.data, url: itemUrl(f, c, it), product: (pid: string) => products.get(pid) };
+    };
 
     const titleOf = (c: Coll, it: Item) => display(c.fields.find((x) => x.key === c.settings.title_field), it.data[c.settings.title_field]) || it.slug;
     const uniqueSlug = async (cid: string, base: string, except = '') => {
@@ -252,7 +263,7 @@ export const siteCmsModule: Module = {
     }
 
     async function detailPage(ctx: Ctx, f: any, c: Coll, it: Item, preview = false): Promise<RawResult> {
-      const view = viewOf(f, c, it);
+      const view = await viewOf(f, c, it);
       const site = String(f.settings?.site_name || f.name);
       const fill = <T,>(x: T) => fillTemplate(x, view, c.fields, c.settings, { collection: c.name, site });
       const tpl = c.detail_blocks.length ? c.detail_blocks : defaultDetail(c.fields, c.settings);
@@ -499,7 +510,7 @@ export const siteCmsModule: Module = {
       const f = (await funnelOf(ctx.locationId, c.funnel_id));
       const draft: Coll = { ...c, detail_blocks: ctx.body?.detail_blocks ? cleanBlocks(ctx.body.detail_blocks) : c.detail_blocks, settings: ctx.body?.settings ? cleanSettings(ctx.body.settings, c.fields, c.settings) : c.settings };
       if (ctx.body?.kind === 'list') {
-        const r = listPage(ctx, f, draft);
+        const r = await listPage(ctx, f, draft);
         return r;
       }
       const row = ctx.body?.item_id ? (await db.get('SELECT * FROM site_items WHERE id = ? AND collection_id = ?', ctx.body.item_id, c.id)) : (await db.get('SELECT * FROM site_items WHERE collection_id = ? ORDER BY position LIMIT 1', c.id));

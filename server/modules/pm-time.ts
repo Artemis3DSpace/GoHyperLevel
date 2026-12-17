@@ -49,7 +49,7 @@ export const pmTimeModule: Module = {
   register(app) {
     const { router } = app;
     const who = (ctx: Ctx) => actorOf(ctx);
-    const user = (ctx: Ctx, wanted?: unknown) => timeUser(app, ctx.locationId, who(ctx), wanted, viewerOf(ctx).manager);
+    const user = async (ctx: Ctx, wanted?: unknown) => await timeUser(app, ctx.locationId, who(ctx), wanted, viewerOf(ctx).manager);
 
     // --- timer ----------------------------------------------------------------------------------------
     router.get('/api/pm/timer', 'location', async (ctx) => {
@@ -59,18 +59,18 @@ export const pmTimeModule: Module = {
       if (!me) return { running: null, today_seconds: 0 };
       const today = todayIn((await tzOf(app, ctx.locationId)));
       const todays = (await listEntries(app, ctx.locationId, { user_id: me, from: today, to: today, limit: 500 }, { id: me, manager: true }));
-      return { running: myTimerState(app, me, ctx.locationId), today_seconds: todays.reduce((s, e) => s + e.seconds, 0) };
+      return { running: (await myTimerState(app, me, ctx.locationId)), today_seconds: todays.reduce((s, e) => s + e.seconds, 0) };
     });
-    router.post('/api/pm/timer/start', 'location', (ctx) => startTimer(app, ctx.locationId, user(ctx, ctx.body?.user_id), ctx.body ?? {}, who(ctx)));
-    router.post('/api/pm/timer/stop', 'location', (ctx) => stopTimer(app, user(ctx, ctx.body?.user_id), ctx.body ?? {}));
+    router.post('/api/pm/timer/start', 'location', async (ctx) => startTimer(app, ctx.locationId, await user(ctx, ctx.body?.user_id), ctx.body ?? {}, who(ctx)));
+    router.post('/api/pm/timer/stop', 'location', async (ctx) => stopTimer(app, await user(ctx, ctx.body?.user_id), ctx.body ?? {}));
 
     // --- entries --------------------------------------------------------------------------------------
     router.get('/api/pm/time', 'location', async (ctx) => {
       const viewer = viewerOf(ctx);
       const f = timeFilter(ctx.query);
-      return (await cached(app, ctx, 5_000, () => ({ entries: listEntries(app, ctx.locationId, f, viewer) })));
+      return (await cached(app, ctx, 5_000, async () => ({ entries: await listEntries(app, ctx.locationId, f, viewer) })));
     });
-    router.post('/api/pm/time', 'location', (ctx) => addEntry(app, ctx.locationId, user(ctx, ctx.body?.user_id), ctx.body ?? {}, who(ctx), viewerOf(ctx)));
+    router.post('/api/pm/time', 'location', async (ctx) => addEntry(app, ctx.locationId, await user(ctx, ctx.body?.user_id), ctx.body ?? {}, who(ctx), viewerOf(ctx)));
     router.patch('/api/pm/time/:id', 'location', (ctx) => updateEntry(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, viewerOf(ctx)));
     router.delete('/api/pm/time/:id', 'location', (ctx) => deleteEntry(app, ctx.locationId, ctx.params.id, viewerOf(ctx)));
     router.get('/api/pm/time/report', 'location', async (ctx) => {
@@ -94,7 +94,7 @@ export const pmTimeModule: Module = {
       if (target !== viewer.id && !viewer.manager) throw bad('Only managers can view other people’s timesheets');
       return timesheetOf(app, ctx.locationId, target, ctx.query.get('week') ?? '');
     });
-    router.post('/api/pm/timesheet/submit', 'location', (ctx) => submitWeek(app, ctx.locationId, user(ctx, ctx.body?.user_id), String(ctx.body?.week ?? ''), who(ctx)));
+    router.post('/api/pm/timesheet/submit', 'location', async (ctx) => submitWeek(app, ctx.locationId, await user(ctx, ctx.body?.user_id), String(ctx.body?.week ?? ''), who(ctx)));
     router.post('/api/pm/timesheet/decide', 'location', (ctx) => decideWeek(app, ctx.locationId, String(ctx.body?.user_id ?? ''), String(ctx.body?.week ?? ''), String(ctx.body?.decision ?? ''), String(ctx.body?.note ?? ''), who(ctx), viewerOf(ctx)));
     router.get('/api/pm/timesheet/pending', 'location', (ctx) => {
       if (!viewerOf(ctx).manager) return [];
@@ -106,7 +106,7 @@ export const pmTimeModule: Module = {
     router.get('/api/pm/billing/unbilled', 'location', (ctx) => unbilledSummary(app, ctx.locationId, billingFilter(ctx.query)));
     router.get('/api/pm/billing/entries', 'location', async (ctx) => ({ entries: (await billableEntries(app, ctx.locationId, billingFilter(ctx.query))).map((e) => ({ id: e.id, user_id: e.user_id, project_id: e.project_id, task_title: e.task_title, note: e.note, seconds: e.seconds, started_at: e.started_at })) }));
     router.post('/api/pm/billing/invoice', 'location', (ctx) => invoiceFromTime(app, ctx.locationId, ctx.body ?? {}, who(ctx)));
-    router.get('/api/pm/billing/rates', 'location', async (ctx) => ({ rates: listRates(app, ctx.locationId), default_rate_cents: (await getSettings(app, ctx.locationId)).default_rate_cents }));
+    router.get('/api/pm/billing/rates', 'location', async (ctx) => ({ rates: (await listRates(app, ctx.locationId)), default_rate_cents: (await getSettings(app, ctx.locationId)).default_rate_cents }));
     router.put('/api/pm/billing/rates', 'location', (ctx) => {
       if (!viewerOf(ctx).manager) throw bad('Only managers can change hourly rates');
       return setRate(app, ctx.locationId, ctx.body ?? {});

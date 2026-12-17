@@ -62,7 +62,7 @@ beforeAll(async () => {
   t.app.events.on('*', (e) => void events.push(e));
   await t.api.put('/api/settings/meta', { app_secret: APP_SECRET, page_id: '3030', ig_account_id: '4040', page_token: TOKEN });
 });
-afterAll(async () => t?.close());
+afterAll(async () => (await t?.close()));
 
 describe('parsers', () => {
   it('reads YouTube threads and LinkedIn comments, skipping the owner', () => {
@@ -85,16 +85,16 @@ describe('social comments inbox', () => {
     await hook(igComment('c100', '9001', 'Wie lange dauert so ein Umbau?'));
     // the account's own comment is not an inbox item
     await hook(igComment('c101', '4040', 'Danke euch!', 'malerei'));
-    const rows = t.app.db.all('SELECT * FROM social_comments WHERE location_id = ?', loc);
+    const rows = (await t.app.db.all('SELECT * FROM social_comments WHERE location_id = ?', loc));
     expect(rows).toHaveLength(1);
     commentId = rows[0].id;
     await t.app.events.flush();
-    const msg = t.app.db.get('SELECT * FROM messages WHERE id = ?', rows[0].message_id);
+    const msg = (await t.app.db.get('SELECT * FROM messages WHERE id = ?', rows[0].message_id));
     expect(msg).toMatchObject({ channel: 'comment', direction: 'in', body: 'Wie lange dauert so ein Umbau?', source: 'Instagram comment' });
     const contact = (await t.api.get(`/api/contacts/${msg.contact_id}`)).data;
     expect(contact).toMatchObject({ first_name: '@lisa.lacht' });
     expect(contact.tags).toEqual(expect.arrayContaining(['instagram-comment', 'kommentiert']));
-    expect(t.app.db.get(`SELECT account_id FROM meta_identities WHERE external_id = '9001'`)).toEqual({ account_id: '4040' });
+    expect((await t.app.db.get(`SELECT account_id FROM meta_identities WHERE external_id = '9001'`))).toEqual({ account_id: '4040' });
     expect(events.some((e) => e.type === 'message.inbound' && e.data.message?.channel === 'comment')).toBe(true);
     // the conversation shows the comment's actions
     const conv = (await t.api.get(`/api/conversations?channel=comment`)).data;
@@ -105,7 +105,7 @@ describe('social comments inbox', () => {
 
   it('takes Facebook page comments from the feed', async () => {
     await hook({ object: 'page', entry: [{ id: '3030', time: Date.now(), changes: [{ field: 'feed', value: { item: 'comment', verb: 'add', comment_id: '3030_55_66', post_id: '3030_55', from: { id: '7007', name: 'Paul Post' }, message: 'Was kostet das?' } }] }] });
-    expect(t.app.db.get(`SELECT platform, author_name, permalink FROM social_comments WHERE comment_id = '3030_55_66'`)).toEqual({ platform: 'facebook', author_name: 'Paul Post', permalink: 'https://www.facebook.com/3030_55_66' });
+    expect((await t.app.db.get(`SELECT platform, author_name, permalink FROM social_comments WHERE comment_id = '3030_55_66'`))).toEqual({ platform: 'facebook', author_name: 'Paul Post', permalink: 'https://www.facebook.com/3030_55_66' });
     const list = (await t.api.get('/api/social-comments?status=open')).data.comments;
     expect(list.map((c: any) => c.platform).sort()).toEqual(['facebook', 'instagram']);
   });
@@ -118,11 +118,11 @@ describe('social comments inbox', () => {
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data).toMatchObject({ reply: 'Etwa zwei Wochen – schreib uns gern per DM!', suggestion: null });
     expect(graph.at(-1)).toMatchObject({ method: 'POST', path: 'c100/replies', body: { message: 'Etwa zwei Wochen – schreib uns gern per DM!' }, token: TOKEN });
-    const out = t.app.db.get(`SELECT * FROM messages WHERE channel = 'comment' AND direction = 'out'`);
+    const out = (await t.app.db.get(`SELECT * FROM messages WHERE channel = 'comment' AND direction = 'out'`));
     expect(out).toMatchObject({ status: 'sent', source: 'Reply to Instagram comment' });
     expect((await t.api.post(`/api/social-comments/${commentId}/hide`, { hidden: true })).data.hidden).toBe(true);
     expect(graph.at(-1)).toMatchObject({ path: 'c100', body: { hide: true } });
-    const fb = t.app.db.get(`SELECT id FROM social_comments WHERE comment_id = '3030_55_66'`).id;
+    const fb = (await t.app.db.get(`SELECT id FROM social_comments WHERE comment_id = '3030_55_66'`)).id;
     await t.api.post(`/api/social-comments/${fb}/hide`, { hidden: true });
     expect(graph.at(-1)).toMatchObject({ path: '3030_55_66', body: { is_hidden: true } });
     await t.api.post(`/api/social-comments/${fb}/reply`, { text: 'Schick uns kurz eine Nachricht.' });
@@ -143,16 +143,16 @@ describe('social comments inbox', () => {
     ];
     const r = (await t.api.post('/api/social-comments/poll')).data;
     expect(r.errors).toEqual([]);
-    const yt = t.app.db.all(`SELECT comment_id FROM social_comments WHERE platform = 'youtube'`);
+    const yt = (await t.app.db.all(`SELECT comment_id FROM social_comments WHERE platform = 'youtube'`));
     expect(yt).toEqual([{ comment_id: 'new1' }]);
-    expect(t.app.db.get(`SELECT author_name FROM social_comments WHERE platform = 'linkedin'`)).toEqual({ author_name: 'LinkedIn member' });
+    expect((await t.app.db.get(`SELECT author_name FROM social_comments WHERE platform = 'linkedin'`))).toEqual({ author_name: 'LinkedIn member' });
     expect(nangoCalls.find((c) => c.path === '/rest/posts')!.headers).toMatchObject({ 'LinkedIn-Version': expect.any(String), 'X-Restli-Protocol-Version': '2.0.0' });
-    const ytId = t.app.db.get(`SELECT id FROM social_comments WHERE comment_id = 'new1'`).id;
+    const ytId = (await t.app.db.get(`SELECT id FROM social_comments WHERE comment_id = 'new1'`)).id;
     await t.api.post(`/api/social-comments/${ytId}/reply`, { text: 'Danke, Ben!' });
     expect(nangoCalls.at(-1)).toMatchObject({ method: 'POST', path: '/youtube/v3/comments', query: { part: 'snippet' }, body: { snippet: { parentId: 'thNew', textOriginal: 'Danke, Ben!' } } });
     await t.api.post(`/api/social-comments/${ytId}/hide`, { hidden: true });
     expect(nangoCalls.at(-1)).toMatchObject({ path: '/youtube/v3/comments/setModerationStatus', query: { id: 'new1', moderationStatus: 'heldForReview' } });
-    const liId = t.app.db.get(`SELECT id FROM social_comments WHERE platform = 'linkedin'`).id;
+    const liId = (await t.app.db.get(`SELECT id FROM social_comments WHERE platform = 'linkedin'`)).id;
     expect((await t.api.post(`/api/social-comments/${liId}/hide`, {})).status).toBe(400);
     await t.api.post(`/api/social-comments/${liId}/reply`, { text: 'Danke!' });
     expect(nangoCalls.at(-1)).toMatchObject({ method: 'POST', path: `/rest/socialActions/${encodeURIComponent('urn:li:share:77')}/comments`, body: { actor: 'urn:li:organization:12345', parentComment: 'urn:li:comment:(urn:li:share:77,501)', message: { text: 'Danke!' } } });

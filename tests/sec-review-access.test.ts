@@ -35,22 +35,22 @@ beforeAll(async () => {
   const t = now();
   callId = newId();
   sid = `CA${'c'.repeat(32)}`;
-  db.insert('calls', { id: callId, location_id: r.loc, contact_id: r.rec.contact_b, direction: 'in', from_number: '+4915100000001', to_number: '+4930123456', status: 'voicemail', answered: 0, duration: 42, transcription: `${MARK} Rückruf wegen Vertrag`, sid, started_at: t, updated_at: t });
+  await db.insert('calls', { id: callId, location_id: r.loc, contact_id: r.rec.contact_b, direction: 'in', from_number: '+4915100000001', to_number: '+4930123456', status: 'voicemail', answered: 0, duration: 42, transcription: `${MARK} Rückruf wegen Vertrag`, sid, started_at: t, updated_at: t });
   aliceCall = newId();
-  db.insert('calls', { id: aliceCall, location_id: r.loc, contact_id: r.rec.contact_a, direction: 'in', from_number: '+4915100000002', to_number: '+4930123456', status: 'missed', started_at: t, updated_at: t });
+  await db.insert('calls', { id: aliceCall, location_id: r.loc, contact_id: r.rec.contact_a, direction: 'in', from_number: '+4915100000002', to_number: '+4930123456', status: 'missed', started_at: t, updated_at: t });
   intelId = newId();
-  db.insert('call_intel', { id: intelId, location_id: r.loc, source: 'call', call_id: callId, contact_id: r.rec.contact_b, title: `${MARK} Gespräch`, status: 'done', transcript: `${MARK} Wir kündigen`, summary: `${MARK} Kündigung`, created_at: t });
+  await db.insert('call_intel', { id: intelId, location_id: r.loc, source: 'call', call_id: callId, contact_id: r.rec.contact_b, title: `${MARK} Gespräch`, status: 'done', transcript: `${MARK} Wir kündigen`, summary: `${MARK} Kündigung`, created_at: t });
   // an uploaded meeting recording that belongs to nobody stays open to everybody
-  db.insert('call_intel', { id: newId(), location_id: r.loc, source: 'upload', title: 'Teammeeting', status: 'done', transcript: 'Wochenplanung', summary: 'Plan', created_at: t });
+  await db.insert('call_intel', { id: newId(), location_id: r.loc, source: 'upload', title: 'Teammeeting', status: 'done', transcript: 'Wochenplanung', summary: 'Plan', created_at: t });
   listId = newId();
-  db.insert('dialer_lists', { id: listId, location_id: r.loc, name: 'Liste', source: 'tags', tags: JSON.stringify(['vertrieb']), created_at: t, updated_at: t });
+  await db.insert('dialer_lists', { id: listId, location_id: r.loc, name: 'Liste', source: 'tags', tags: JSON.stringify(['vertrieb']), created_at: t, updated_at: t });
   itemId = newId();
-  db.insert('dialer_items', { id: itemId, location_id: r.loc, list_id: listId, contact_id: r.rec.contact_b, status: 'pending', position: 1, created_at: t, updated_at: t });
-  db.insert('dialer_items', { id: newId(), location_id: r.loc, list_id: listId, contact_id: r.rec.contact_a, status: 'pending', position: 2, created_at: t, updated_at: t });
+  await db.insert('dialer_items', { id: itemId, location_id: r.loc, list_id: listId, contact_id: r.rec.contact_b, status: 'pending', position: 1, created_at: t, updated_at: t });
+  await db.insert('dialer_items', { id: newId(), location_id: r.loc, list_id: listId, contact_id: r.rec.contact_a, status: 'pending', position: 2, created_at: t, updated_at: t });
   draftId = newId();
-  db.run(`INSERT INTO messages (id, location_id, contact_id, conversation_id, channel, direction, subject, body, status, created_at) SELECT ?, location_id, contact_id, conversation_id, channel, direction, ?, ?, 'draft', ? FROM messages WHERE id = ?`, draftId, `${MARK} Entwurf`, `${MARK} Entwurfstext`, t, r.rec.message_b);
+  await db.run(`INSERT INTO messages (id, location_id, contact_id, conversation_id, channel, direction, subject, body, status, created_at) SELECT ?, location_id, contact_id, conversation_id, channel, direction, ?, ?, 'draft', ? FROM messages WHERE id = ?`, draftId, `${MARK} Entwurf`, `${MARK} Entwurfstext`, t, r.rec.message_b);
   mediaId = newId();
-  db.run(`INSERT INTO messages (id, location_id, contact_id, conversation_id, channel, direction, subject, body, status, created_at, channel_media) SELECT ?, location_id, contact_id, conversation_id, 'telegram', 'in', '', 'Bild', 'received', ?, ? FROM messages WHERE id = ?`, mediaId, t, JSON.stringify({ file: 'x' }), r.rec.message_b);
+  await db.run(`INSERT INTO messages (id, location_id, contact_id, conversation_id, channel, direction, subject, body, status, created_at, channel_media) SELECT ?, location_id, contact_id, conversation_id, 'telegram', 'in', '', 'Bild', 'received', ?, ? FROM messages WHERE id = ?`, mediaId, t, JSON.stringify({ file: 'x' }), r.rec.message_b);
   r.t.app.services.channelMedia = { telegram: () => ({ __raw: true, status: 200, headers: { 'content-type': 'text/plain' }, body: `${MARK} Datei` }) };
   expect((await setAccess(r, { enabled: true, rules: { default: { levels: OWN } } })).status).toBe(200);
 }, 120_000);
@@ -133,13 +133,13 @@ describe('record access: what hangs on a hidden contact', () => {
       const res = await r.alice(method, p, method === 'GET' ? undefined : {});
       expect(res.status, `${method} ${p}`).toBe(404);
     }
-    expect(r.t.app.db.get('SELECT 1 AS x FROM call_intel WHERE id = ?', intelId)).toBeTruthy();
+    expect((await r.t.app.db.get('SELECT 1 AS x FROM call_intel WHERE id = ?', intelId))).toBeTruthy();
   });
 
   it('the AI phone agent’s sessions follow the contact too', async () => {
     const t = now();
     const ses = newId();
-    r.t.app.db.insert('voice_ai_sessions', { id: ses, location_id: r.loc, call_id: callId, call_sid: sid, contact_id: r.rec.contact_b, transcript: JSON.stringify([{ role: 'caller', text: `${MARK} Hallo` }]), summary: `${MARK} Zusammenfassung`, started_at: t, last_at: t });
+    await r.t.app.db.insert('voice_ai_sessions', { id: ses, location_id: r.loc, call_id: callId, call_sid: sid, contact_id: r.rec.contact_b, transcript: JSON.stringify([{ role: 'caller', text: `${MARK} Hallo` }]), summary: `${MARK} Zusammenfassung`, started_at: t, last_at: t });
     const list = await r.alice('GET', '/api/voice-ai/calls');
     expect(leaks(list.text), list.text).toBe(false);
     expect((await r.alice('GET', `/api/voice-ai/calls/${ses}`)).status).toBe(404);
@@ -162,7 +162,7 @@ describe('record access: what hangs on a hidden contact', () => {
       expect(leaks(next.text), next.text).toBe(false);
       expect(next.data.item?.contact?.id).toBe(r.rec.contact_a);
       for (const action of ['dial', 'skip', 'disposition']) expect((await r.alice('POST', `/api/dialer/items/${itemId}/${action}`, { disposition: 'x' })).status, action).toBe(404);
-      expect(r.t.app.db.get<any>('SELECT locked_by FROM dialer_items WHERE id = ?', itemId)?.locked_by ?? null).toBeNull();
+      expect((await r.t.app.db.get<any>('SELECT locked_by FROM dialer_items WHERE id = ?', itemId))?.locked_by ?? null).toBeNull();
       // the admin gets Bob's entry first
       const adminNext = await r.admin('POST', `/api/dialer/lists/${listId}/next`, {});
       expect(adminNext.data.item?.contact?.id).toBe(r.rec.contact_b);
@@ -180,19 +180,19 @@ describe('record access: what hangs on a hidden contact', () => {
     expect((await r.alice('GET', `/api/messages/meta/media/${mediaId}`)).status).toBe(404);
     expect((await r.alice('GET', `/api/mail/attachments/${mediaId}/0`)).status).toBe(404);
     expect((await r.alice('DELETE', `/api/messages/${draftId}`)).status).toBe(404);
-    expect(r.t.app.db.get('SELECT 1 AS x FROM messages WHERE id = ?', draftId)).toBeTruthy();
+    expect((await r.t.app.db.get('SELECT 1 AS x FROM messages WHERE id = ?', draftId))).toBeTruthy();
     // control: the admin gets the file
     expect((await r.admin('GET', `/api/messages/channels/media/${mediaId}`)).text).toContain(MARK);
   });
 
   it('bulk changes in the inbox only touch conversations the person may open', async () => {
-    const before = r.t.app.db.get<any>('SELECT inbox_status, assignee_id FROM conversations WHERE id = ?', r.rec.conversation_b);
+    const before = (await r.t.app.db.get<any>('SELECT inbox_status, assignee_id FROM conversations WHERE id = ?', r.rec.conversation_b));
     const res = await r.alice('POST', '/api/inbox/bulk', { ids: [r.rec.conversation_b, r.rec.conversation_a], action: 'close' });
     expect(res.status, res.text).toBe(200);
     expect(res.data.updated).toBe(1);
-    const after = r.t.app.db.get<any>('SELECT inbox_status, assignee_id FROM conversations WHERE id = ?', r.rec.conversation_b);
+    const after = (await r.t.app.db.get<any>('SELECT inbox_status, assignee_id FROM conversations WHERE id = ?', r.rec.conversation_b));
     expect(after).toEqual(before);
-    expect(r.t.app.db.get<any>('SELECT inbox_status FROM conversations WHERE id = ?', r.rec.conversation_a)?.inbox_status).toBe('closed');
+    expect((await r.t.app.db.get<any>('SELECT inbox_status FROM conversations WHERE id = ?', r.rec.conversation_a))?.inbox_status).toBe('closed');
   });
 
   it('segment members and campaign recipients are limited to contacts the person may open', async () => {
@@ -207,7 +207,7 @@ describe('record access: what hangs on a hidden contact', () => {
     expect(leaks(members.text), members.text).toBe(false);
     expect((await r.admin('GET', `/api/segments/${seg.data.id}/contacts`)).text).toContain(MARK);
     const camp = await r.admin('POST', '/api/campaigns', { name: 'K', subject: 'S', body: 'B' });
-    r.t.app.db.insert('campaign_recipients', { campaign_id: camp.data.id, contact_id: r.rec.contact_b, status: 'sent', sent_at: now() });
+    await r.t.app.db.insert('campaign_recipients', { campaign_id: camp.data.id, contact_id: r.rec.contact_b, status: 'sent', sent_at: now() });
     const rec = await dana('GET', `/api/campaigns/${camp.data.id}/recipients`);
     expect(rec.status, rec.text).toBe(200);
     expect(leaks(rec.text), rec.text).toBe(false);
@@ -259,19 +259,19 @@ describe('community members and their videos', () => {
     expect(group.id).toBeTruthy();
     const app = r.t.app;
     const g = { id: group.id as string, location_id: r.loc };
-    const finish = (uid: string) => app.db.run(`UPDATE community_videos SET status = 'complete', received = size WHERE id = ?`, uid);
-    const start = (who: string | null, size = 500 * MB) => startVideoUpload(app, g, who, 'v.mp4', size);
-    for (let i = 0; i < 3; i++) finish(start(r.rec.contact_a).id);
-    expect(() => start(r.rec.contact_a, 10 * MB)).toThrow(/heute schon viele Videos/);
+    const finish = async (uid: string) => (await app.db.run(`UPDATE community_videos SET status = 'complete', received = size WHERE id = ?`, uid));
+    const start = async (who: string | null, size = 500 * MB) => (await startVideoUpload(app, g, who, 'v.mp4', size));
+    for (let i = 0; i < 3; i++) await finish((await start(r.rec.contact_a)).id);
+    await expect((async () => await start(r.rec.contact_a, 10 * MB))()).rejects.toThrow(/heute schon viele Videos/);
     // somebody else, the team, and (after a day) the same member again
-    expect(start(r.rec.contact_c).size).toBe(500 * MB);
-    expect(start(null).size).toBe(500 * MB);
-    app.db.run(`UPDATE community_videos SET created_at = ? WHERE contact_id = ?`, new Date(Date.now() - 2 * 864e5).toISOString(), r.rec.contact_a);
-    expect(start(r.rec.contact_a, 10 * MB).size).toBe(10 * MB);
+    expect((await start(r.rec.contact_c)).size).toBe(500 * MB);
+    expect((await start(null)).size).toBe(500 * MB);
+    await app.db.run(`UPDATE community_videos SET created_at = ? WHERE contact_id = ?`, new Date(Date.now() - 2 * 864e5).toISOString(), r.rec.contact_a);
+    expect((await start(r.rec.contact_a, 10 * MB)).size).toBe(10 * MB);
     // a start that is refused leaves no file behind
-    const count = (app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_videos')!).n;
-    for (let i = 0; i < 2; i++) finish(start(r.rec.contact_c).id);
-    expect(() => start(r.rec.contact_c, 100 * MB)).toThrow();
-    expect((app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_videos')!).n).toBe(count + 2);
+    const count = ((await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_videos'))!).n;
+    for (let i = 0; i < 2; i++) await finish((await start(r.rec.contact_c)).id);
+    await expect((async () => await start(r.rec.contact_c, 100 * MB))()).rejects.toThrow();
+    expect(((await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_videos'))!).n).toBe(count + 2);
   });
 });

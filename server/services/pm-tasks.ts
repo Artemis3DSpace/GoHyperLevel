@@ -495,7 +495,7 @@ export async function createTask(app: App, locationId: string, b: any, actor: Ac
   const nested = opts.nested ?? { n: 0, created: [] };
   if (++nested.n > 300) throw bad('Höchstens 300 Aufgaben auf einmal');
   const title = str(b.title, 'Titel', { required: true, max: MAX_TITLE });
-  const defaultProject = ensureDefaultProject(app, locationId);
+  const defaultProject = await ensureDefaultProject(app, locationId);
   let parent: TaskRow | undefined;
   if (b.parent_id) {
     parent = (await db.get<TaskRow>('SELECT * FROM tasks WHERE id = ? AND location_id = ?', String(b.parent_id), locationId));
@@ -522,7 +522,7 @@ export async function createTask(app: App, locationId: string, b: any, actor: Ac
   if (b.contact_id && !(await db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', String(b.contact_id), locationId))) throw bad('Kontakt nicht gefunden');
   const milestone = !!b.milestone;
   const dates = (await datesOf(app, locationId, b, { start_at: null, due_at: null, milestone: 0 }, milestone));
-  const rule = anchoredRule(app, locationId, ruleFrom(b.recurrence), dates.due_at);
+  const rule = await anchoredRule(app, locationId, ruleFrom(b.recurrence), dates.due_at);
   const assignees = (await cleanPeople(app, locationId, b.assignees ?? (b.assigned_to ? [b.assigned_to] : []), 'Zuständige'));
   const watchers = (await cleanPeople(app, locationId, b.watchers, 'Beobachter'));
   if (actor.id && (actor.via === 'session' || actor.via === 'app') && !watchers.includes(actor.id)) watchers.push(actor.id);
@@ -546,9 +546,9 @@ export async function createTask(app: App, locationId: string, b: any, actor: Ac
     status_id: status.id,
     priority: cleanPriority(b.priority),
     estimate_minutes: cleanEstimate(b) ?? null,
-    position: b.position !== undefined && Number.isFinite(Number(b.position)) ? Number(b.position) : nextPosition(app, project.id, parent?.id ?? null),
+    position: b.position !== undefined && Number.isFinite(Number(b.position)) ? Number(b.position) : await nextPosition(app, project.id, parent?.id ?? null),
     tags: JSON.stringify(cleanTags(b.tags)),
-    custom: JSON.stringify(cleanCustom(app, locationId, project.id, b.custom)),
+    custom: JSON.stringify((await cleanCustom(app, locationId, project.id, b.custom))),
     checklists: JSON.stringify(cleanChecklists(b.checklists)),
     recurrence: rule ? JSON.stringify(rule) : null,
     series_id: b.series_id ? String(b.series_id) : null,
@@ -562,34 +562,34 @@ export async function createTask(app: App, locationId: string, b: any, actor: Ac
     nested.created.push(row.id);
     for (const u of assignees) await db.run('INSERT OR IGNORE INTO pm_assignees (task_id, user_id, created_at) VALUES (?, ?, ?)', row.id, u, t);
     for (const u of watchers) await db.run('INSERT OR IGNORE INTO pm_watchers (task_id, user_id, created_at) VALUES (?, ?, ?)', row.id, u, t);
-    logTask(app, row, actor, 'created', {});
+    await logTask(app, row, actor, 'created', {});
     const subs: any[] = Array.isArray(b.subtasks) ? b.subtasks : [];
-    for (const s of subs) createTask(app, locationId, { ...(typeof s === 'string' ? { title: s } : s), parent_id: row.id }, actor, { ...opts, quiet: true, nested });
+    for (const s of subs) await createTask(app, locationId, { ...(typeof s === 'string' ? { title: s } : s), parent_id: row.id }, actor, { ...opts, quiet: true, nested });
   };
   // Subtasks are created inside the parent's transaction: all or nothing.
   if (top) await db.tx(insert);
-  else insert();
+  else await insert();
   const out = (await getTask(app, locationId, row.id));
-  if (top && !opts.quiet) for (const cid of nested.created) announceCreated(app, cid === row.id ? out : (await getTask(app, locationId, cid)), actor, opts);
+  if (top && !opts.quiet) for (const cid of nested.created) await announceCreated(app, cid === row.id ? out : (await getTask(app, locationId, cid)), actor, opts);
   return out;
 }
 
 /** Events and notifications for a freshly created task (also used after a nested creation finished). */
-export function announceCreated(app: App, t: TaskOut, actor: Actor, opts: { automationDepth?: number; automationChain?: string[] } = {}) {
+export async function announceCreated(app: App, t: TaskOut, actor: Actor, opts: { automationDepth?: number; automationChain?: string[] } = {}) {
   const depth = opts.automationDepth ?? 0;
   const chain = opts.automationChain ?? [];
   const assignees = t.assignees.map((a) => a.id);
   app.events.emit(t.location_id, 'task.created', { contactId: t.contact_id ?? undefined, task: t, projectId: t.project_id, automationDepth: depth, automationChain: chain });
   if (assignees.length) {
     app.events.emit(t.location_id, 'task.assigned', { contactId: t.contact_id ?? undefined, task: t, userIds: assignees, automationDepth: depth, automationChain: chain });
-    notifyAssigned(app, t, assignees, actor);
+    await notifyAssigned(app, t, assignees, actor);
   }
 }
 
-function notifyAssigned(app: App, t: TaskOut, userIds: string[], actor: Actor) {
+async function notifyAssigned(app: App, t: TaskOut, userIds: string[], actor: Actor) {
   for (const u of userIds) {
     if (u === actor.id) continue;
-    notifyUser(app, { locationId: t.location_id, userId: u, kind: 'assigned', title: `New task for you: ${t.title}`, body: `${actor.name} has assigned you a task${t.due_at ? ` · due ${t.due_at.slice(0, 10).split('-').reverse().join('.')}` : ''}`, taskId: t.id, projectId: t.project_id, ref: `assigned:${t.id}:${u}` });
+    await notifyUser(app, { locationId: t.location_id, userId: u, kind: 'assigned', title: `New task for you: ${t.title}`, body: `${actor.name} has assigned you a task${t.due_at ? ` · due ${t.due_at.slice(0, 10).split('-').reverse().join('.')}` : ''}`, taskId: t.id, projectId: t.project_id, ref: `assigned:${t.id}:${u}` });
   }
 }
 
@@ -662,7 +662,7 @@ export async function updateTask(app: App, locationId: string, taskId: string, b
   const est = cleanEstimate(b);
   if (est !== undefined) patch.estimate_minutes = est;
   if (b.tags !== undefined) patch.tags = JSON.stringify(cleanTags(b.tags));
-  if (b.custom !== undefined) patch.custom = JSON.stringify(cleanCustom(app, locationId, project.id, b.custom, json(cur.custom, {})));
+  if (b.custom !== undefined) patch.custom = JSON.stringify((await cleanCustom(app, locationId, project.id, b.custom, json(cur.custom, {}))));
   if (b.checklists !== undefined) patch.checklists = JSON.stringify(cleanChecklists(b.checklists));
   if (b.internal !== undefined) patch.internal = b.internal ? 1 : 0;
   if (b.position !== undefined && Number.isFinite(Number(b.position))) patch.position = Number(b.position);
@@ -787,7 +787,7 @@ export async function updateTask(app: App, locationId: string, taskId: string, b
       await db.run(`DELETE FROM pm_dependencies WHERE (task_id IN (${marks(group.length)}) AND depends_on NOT IN (${marks(group.length)})) OR (depends_on IN (${marks(group.length)}) AND task_id NOT IN (${marks(group.length)}))`, ...group, ...group, ...group, ...group);
       await db.run(`UPDATE pm_dependencies SET project_id = ? WHERE task_id IN (${marks(group.length)})`, projectId, ...group);
     }
-    for (const [k, [from, to]] of Object.entries(changes)) logTask(app, { id: cur.id, location_id: locationId, project_id: projectId }, actor, k === 'status' && completedNow ? 'completed' : k, { from, to });
+    for (const [k, [from, to]] of Object.entries(changes)) await logTask(app, { id: cur.id, location_id: locationId, project_id: projectId }, actor, k === 'status' && completedNow ? 'completed' : k, { from, to });
   });
 
   const out = (await getTask(app, locationId, cur.id));
@@ -797,21 +797,21 @@ export async function updateTask(app: App, locationId: string, taskId: string, b
   if (statusChanged) app.events.emit(locationId, 'task.status_changed', { ...base, from: before.status, to: out.status });
   if (completedNow) {
     app.events.emit(locationId, 'task.completed', base);
-    if (!opts.noRecurrence) spawnNextOccurrence(app, locationId, cur.id, actor, depth, opts.automationChain);
-    notifyWatchers(app, out, actor, `${actor.name} has completed “${out.title}”`, `done:${out.id}`);
-  } else if (statusChanged) notifyWatchers(app, out, actor, `${actor.name} has set “${out.title}” to “${out.status?.name ?? ''}”`, `status:${out.id}:${out.status_id}`);
+    if (!opts.noRecurrence) await spawnNextOccurrence(app, locationId, cur.id, actor, depth, opts.automationChain);
+    await notifyWatchers(app, out, actor, `${actor.name} has completed “${out.title}”`, `done:${out.id}`);
+  } else if (statusChanged) await notifyWatchers(app, out, actor, `${actor.name} has set “${out.title}” to “${out.status?.name ?? ''}”`, `status:${out.id}:${out.status_id}`);
   if (assigneeDelta?.added.length) {
     app.events.emit(locationId, 'task.assigned', { ...base, userIds: assigneeDelta.added });
-    notifyAssigned(app, out, assigneeDelta.added, actor);
+    await notifyAssigned(app, out, assigneeDelta.added, actor);
   }
   return out;
 }
 
 /** Tell the people who watch a task (never the one who did it) – a status change or completion. */
-export function notifyWatchers(app: App, t: TaskOut, actor: Actor, title: string, refBase: string) {
+export async function notifyWatchers(app: App, t: TaskOut, actor: Actor, title: string, refBase: string) {
   for (const u of new Set([...t.watchers, ...t.assignees.map((a) => a.id)])) {
     if (u === actor.id) continue;
-    notifyUser(app, { locationId: t.location_id, userId: u, kind: 'status', title, taskId: t.id, projectId: t.project_id, ref: `${refBase}:${u}:${now().slice(0, 16)}`, quiet: true });
+    await notifyUser(app, { locationId: t.location_id, userId: u, kind: 'status', title, taskId: t.id, projectId: t.project_id, ref: `${refBase}:${u}:${now().slice(0, 16)}`, quiet: true });
   }
 }
 
@@ -877,9 +877,9 @@ export async function spawnNextOccurrence(app: App, locationId: string, taskId: 
   ));
   // Subtasks start over as well.
   for (const k of (await db.all<TaskRow>('SELECT * FROM tasks WHERE parent_id = ? ORDER BY position', t.id))) {
-    createTask(app, locationId, { title: k.title, description: k.description, parent_id: created.id, priority: k.priority, estimate_minutes: k.estimate_minutes, tags: json<string[]>(k.tags, []), assignees: (await asyncFilter((await db.all<{ user_id: string }>('SELECT user_id FROM pm_assignees WHERE task_id = ?', k.id)).map((r) => r.user_id), (u) => isMember(app, locationId, u))) }, { id: actor.id, name: actor.name, via: 'recurrence' }, { quiet: true });
+    await createTask(app, locationId, { title: k.title, description: k.description, parent_id: created.id, priority: k.priority, estimate_minutes: k.estimate_minutes, tags: json<string[]>(k.tags, []), assignees: (await asyncFilter((await db.all<{ user_id: string }>('SELECT user_id FROM pm_assignees WHERE task_id = ?', k.id)).map((r) => r.user_id), (u) => isMember(app, locationId, u))) }, { id: actor.id, name: actor.name, via: 'recurrence' }, { quiet: true });
   }
-  logTask(app, t, actor, 'recurred', { next: created.id });
+  await logTask(app, t, actor, 'recurred', { next: created.id });
   await app.services.audit?.({ action: 'pm.task.recur', actor: actor.name, locationId, entityId: created.id, summary: `${t.title} (Wiederholung)`, userId: null });
   return created;
 }
@@ -916,9 +916,9 @@ export async function addDependency(app: App, locationId: string, taskId: string
     assertDependency(existing, { task: task.id, on: on.id });
     const row = { id: newId(), location_id: locationId, project_id: task.project_id, task_id: task.id, depends_on: on.id, type, lag, created_at: now() };
     await db.insert('pm_dependencies', row);
-    logTask(app, task, actor, 'dependency', { on: on.title, type, lag });
+    await logTask(app, task, actor, 'dependency', { on: on.title, type, lag });
     // Same shape as every other task.updated (webhooks and REST hooks hand `task` on as the task, not its id).
-    app.events.emit(locationId, 'task.updated', { contactId: task.contact_id ?? undefined, task: getTask(app, locationId, task.id), projectId: task.project_id, changed: ['dependencies'] });
+    app.events.emit(locationId, 'task.updated', { contactId: task.contact_id ?? undefined, task: (await getTask(app, locationId, task.id)), projectId: task.project_id, changed: ['dependencies'] });
     return row;
   } catch (e) {
     failOnTree(e);
@@ -971,7 +971,7 @@ export async function moveTaskDates(app: App, locationId: string, taskId: string
   let blocked: string[] = [];
   await db.tx(async () => {
     await db.update('tasks', t.id, patch, locationId);
-    logTask(app, t, actor, 'dates', { from: [t.start_at, t.due_at], to: [patch.start_at, patch.due_at] });
+    await logTask(app, t, actor, 'dates', { from: [t.start_at, t.due_at], to: [patch.start_at, patch.due_at] });
     if (b.cascade === false) return;
     const rows = (await db.all<TaskRow>('SELECT * FROM tasks WHERE location_id = ? AND project_id = ?', locationId, project.id));
     const sched = rows.map((r) => ({ r, p: planned(r.id === t.id ? ({ ...r, ...patch } as TaskRow) : r, tz) })).filter((x): x is { r: TaskRow; p: Dates } => !!x.p);
@@ -983,11 +983,11 @@ export async function moveTaskDates(app: App, locationId: string, taskId: string
       // A task that had only one date keeps one date.
       if (!r.start_at) sets.due_at = withDay(r.due_at, to.end, tz);
       await db.update('tasks', id, sets, locationId);
-      logTask(app, r, actor, 'dates', { from: [r.start_at, r.due_at], to: [sets.start_at, sets.due_at], cause: t.title });
+      await logTask(app, r, actor, 'dates', { from: [r.start_at, r.due_at], to: [sets.start_at, sets.due_at], cause: t.title });
       shiftedIds.push(id);
     }
   });
-  app.events.emit(locationId, 'task.updated', { contactId: t.contact_id ?? undefined, task: getTask(app, locationId, t.id), projectId: project.id, changed: ['dates'], automationDepth: 0 });
+  app.events.emit(locationId, 'task.updated', { contactId: t.contact_id ?? undefined, task: (await getTask(app, locationId, t.id)), projectId: project.id, changed: ['dates'], automationDepth: 0 });
   return { task: (await getTask(app, locationId, t.id)), shifted: shiftedIds.length ? (await decorate(app, locationId, (await asyncMap(shiftedIds, async (i) => (await taskRow(app, locationId, i)))))) : [], blocked };
 }
 
@@ -1020,7 +1020,7 @@ export async function bulkTasks(app: App, locationId: string, b: BulkInput, acto
   const failed: { id: string; error: string }[] = [];
   for (const tid of ids) {
     try {
-      if (b.action === 'delete') deleteTask(app, locationId, tid, actor);
+      if (b.action === 'delete') await deleteTask(app, locationId, tid, actor);
       else {
         const patch: Record<string, any> = { ...(b.patch ?? {}) };
         if (b.add_tags !== undefined || b.remove_tags !== undefined) {
@@ -1029,7 +1029,7 @@ export async function bulkTasks(app: App, locationId: string, b: BulkInput, acto
           patch.tags = cleanTags([...cur.filter((x) => !rm.has(x.toLowerCase())), ...cleanTags(b.add_tags)]);
         }
         if (!Object.keys(patch).length) throw bad('Nichts zu ändern');
-        updateTask(app, locationId, tid, patch, actor);
+        await updateTask(app, locationId, tid, patch, actor);
       }
       updated++;
     } catch (e) {

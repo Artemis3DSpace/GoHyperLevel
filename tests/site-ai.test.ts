@@ -184,7 +184,7 @@ describe('generating a site', () => {
   it('says what is missing while the AI is off, and changes nothing', async () => {
     const s = (await t.api.get('/api/site-ai/status')).data;
     expect(s.ready).toBe(false);
-    expect(s.reason).toContain('aus');
+    expect(s.reason).toContain('off');
     expect(s.options.page_types).toEqual(['landing', 'funnel', 'website']);
     expect(s.commands.map((c: any) => c.id)).toEqual(expect.arrayContaining(['shorter', 'faq', 'du']));
     const r = await t.api.post('/api/site-ai/generate', { brief: { business: 'Malerbetrieb Meier', offer: 'Innenanstrich in Köln' } });
@@ -268,7 +268,7 @@ describe('generating a site', () => {
     expect(f.kind).toBe('funnel');
     expect(f.settings.tokens.colors.brand).toBeTruthy();
     const start = f.pages.find((p: any) => p.slug === 'start');
-    const danke = f.pages.find((p: any) => p.slug === 'danke');
+    const danke = f.pages.find((p: any) => p.slug === 'thank-you');
     const flat = JSON.stringify(start.blocks);
     expect(flat).toContain(`"form_id":"${r.data.wiring.form_id}"`);
     expect(JSON.stringify(danke.blocks)).toContain(`"url":"page:${start.id}"`);
@@ -282,7 +282,7 @@ describe('generating a site', () => {
     expect((await t.api.get('/api/site-ai/drafts')).data.map((d: any) => d.funnel_id)).toContain(f.id);
     // the editor's preview works for the draft
     expect((await t.api.post(`/api/funnel-pages/${start.id}/preview`, {})).status).toBe(200);
-    expect((await inLoc(B, () => t.api.post(`/api/site-ai/drafts/${f.id}/publish`, {}))).status).toBe(404);
+    expect((await inLoc(B, async () => (await t.api.post(`/api/site-ai/drafts/${f.id}/publish`, {})))).status).toBe(404);
     expect((await t.api.post(`/api/site-ai/drafts/${f.id}/publish`, {})).data).toMatchObject({ published: true });
     expect((await t.api.post(`/api/site-ai/drafts/${f.id}/publish`, {})).status).toBe(409);
     const live = await t.api.raw(`/p/${f.slug}`);
@@ -385,8 +385,8 @@ describe('the builder panel: page and section commands with restore points', () 
 
   it('refuses commands without a section, and pages of another sub-account', async () => {
     expect((await t.api.post('/api/site-ai/section', { page_id: pageId, section_id: 'nope', command: 'shorter', current_blocks: blocks })).status).toBe(400);
-    expect((await inLoc(B, () => t.api.post('/api/site-ai/section', { page_id: pageId, section_id: blocks[0].id, command: 'shorter' }))).status).toBe(404);
-    expect((await inLoc(B, () => t.api.post('/api/site-ai/page', { page_id: pageId, prompt: 'Neu schreiben bitte' }))).status).toBe(404);
+    expect((await inLoc(B, async () => (await t.api.post('/api/site-ai/section', { page_id: pageId, section_id: blocks[0].id, command: 'shorter' })))).status).toBe(404);
+    expect((await inLoc(B, async () => (await t.api.post('/api/site-ai/page', { page_id: pageId, prompt: 'Neu schreiben bitte' })))).status).toBe(404);
   });
 });
 
@@ -402,7 +402,7 @@ describe('isolation between sub-accounts', () => {
       expect((await t.api.get(`/api/site-ai/runs/${run.id}/preview`)).status).toBe(404);
       expect((await t.api.get('/api/site-ai/drafts')).data).toEqual([]);
     });
-    const p = t.app.db.get<{ id: string }>('SELECT id FROM site_ai_restore_points WHERE location_id = ? LIMIT 1', A)!;
+    const p = (await t.app.db.get<{ id: string }>('SELECT id FROM site_ai_restore_points WHERE location_id = ? LIMIT 1', A))!;
     await inLoc(B, async () => {
       expect((await t.api.get(`/api/site-ai/restore-points/${p.id}`)).status).toBe(404);
       expect((await t.api.post(`/api/site-ai/restore-points/${p.id}/restore`, { save: true })).status).toBe(404);

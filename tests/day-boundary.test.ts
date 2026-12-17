@@ -65,8 +65,8 @@ describe.each(INSTANTS)('at $label', ({ at, today, utcDay, leadsToday, leadDays 
       t.api.setLocation(berlin);
       await t.api.post('/api/contacts', { first_name: 'Neu', last_name: 'Jetzt', email: 'jetzt@example.com' });
       const earlier = (await t.api.post('/api/contacts', { first_name: 'Neu', last_name: 'Vorhin', email: 'vorhin@example.com' })).data.id;
-      t.app.db.run('UPDATE contacts SET created_at = ? WHERE id = ?', new Date(Date.now() - 3 * 3600_000).toISOString(), earlier);
-      const task = (title: string, due_at: string | null) => t.api.post('/api/tasks', { title, due_at });
+      await t.app.db.run('UPDATE contacts SET created_at = ? WHERE id = ?', new Date(Date.now() - 3 * 3600_000).toISOString(), earlier);
+      const task = async (title: string, due_at: string | null) => (await t.api.post('/api/tasks', { title, due_at }));
       await task('Fällig heute', `${today}T00:00:00.000Z`);
       await task('Fällig gestern', `${addDaysYmd(today, -1)}T00:00:00.000Z`);
       await task('Heute früh', zonedToUtc(today, '00:10', BERLIN).toISOString());
@@ -79,7 +79,7 @@ describe.each(INSTANTS)('at $label', ({ at, today, utcDay, leadsToday, leadDays 
       await task('LA: gestern', `${addDaysYmd(utcDay, -1)}T00:00:00.000Z`);
       t.api.setLocation(berlin);
     }, 60_000);
-    afterAll(() => t.close());
+    afterAll(async () => (await t.close()));
 
     it('dashboard: leads per local day, "today" and overdue tasks of the sub-account', async () => {
       const d = (await t.api.get('/api/dashboard?days=7')).data;
@@ -103,18 +103,18 @@ describe.each(INSTANTS)('at $label', ({ at, today, utcDay, leadsToday, leadDays 
     });
 
     it('mobile task filters: today, overdue, week', async () => {
-      const f = (filter: string) => mobile(`/api/mobile/tasks?filter=${filter}&location=${berlin}&limit=100`);
+      const f = async (filter: string) => (await mobile(`/api/mobile/tasks?filter=${filter}&location=${berlin}&limit=100`));
       expect(titles(await f('today'))).toEqual(['Fällig heute', 'Heute Abend', 'Heute früh']);
       expect(titles(await f('overdue'))).toEqual(['Fällig gestern', 'Heute früh']);
       expect(titles(await f('week'))).toEqual(['Fällig gestern', 'Fällig heute', 'Heute Abend', 'Heute früh']);
     });
 
     it('agency counters: overdue tasks per sub-account in its own zone', async () => {
-      const stats = locationStats(t.app);
+      const stats = (await locationStats(t.app));
       expect(stats.get(berlin)).toMatchObject({ open_tasks: 6, overdue_tasks: 2 });
       expect(stats.get(la)).toMatchObject({ open_tasks: 2, overdue_tasks: 1 });
-      expect(locationStats(t.app, [berlin, la]).get(la)).toMatchObject({ overdue_tasks: 1 });
-      expect(locationStats(t.app, [la]).get(la)).toMatchObject({ overdue_tasks: 1 });
+      expect((await locationStats(t.app, [berlin, la])).get(la)).toMatchObject({ overdue_tasks: 1 });
+      expect((await locationStats(t.app, [la])).get(la)).toMatchObject({ overdue_tasks: 1 });
       const overview = (await t.api.get('/api/agency/projects')).data as any[];
       expect(overview.find((p) => p.id === berlin).stats.overdue_tasks).toBe(2);
       expect(overview.find((p) => p.id === la).stats.overdue_tasks).toBe(1);
@@ -142,11 +142,11 @@ describe.each(INSTANTS)('at $label', ({ at, today, utcDay, leadsToday, leadDays 
       t = await startTestApp();
       await t.setup();
     }, 60_000);
-    afterAll(() => t.close());
+    afterAll(async () => (await t.close()));
 
     it('lists the last 30 days up to the sub-account\'s today and joins the lead that just came in', async () => {
       const loc = t.api.location;
-      t.app.db.run(`INSERT INTO ads_daily (location_id, platform, campaign_id, campaign_name, date, spend_cents, impressions, clicks, leads, currency, updated_at) VALUES (?, 'meta', 'c-1', 'Yoga Probestunde', ?, 5000, 2000, 80, 4, 'EUR', ?)`, loc, today, new Date().toISOString());
+      await t.app.db.run(`INSERT INTO ads_daily (location_id, platform, campaign_id, campaign_name, date, spend_cents, impressions, clicks, leads, currency, updated_at) VALUES (?, 'meta', 'c-1', 'Yoga Probestunde', ?, 5000, 2000, 80, 4, 'EUR', ?)`, loc, today, new Date().toISOString());
       const form = (await t.api.post('/api/forms', { name: 'Lead' })).data;
       const sent = await t.api.raw(`/api/public/forms/${form.id}/submit`, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'Mozilla/5.0' }, body: JSON.stringify({ first_name: 'X', email: 'x@kunde.de', consent: 'ja', _page: 'https://lp.de/?utm_source=facebook&utm_medium=paid_social&utm_campaign=Yoga%20Probestunde' }) });
       expect(sent.status).toBeLessThan(300);
@@ -169,7 +169,7 @@ describe.each(INSTANTS)('at $label', ({ at, today, utcDay, leadsToday, leadDays 
       t = await startTestApp();
       await t.setup();
     }, 60_000);
-    afterAll(() => t.close());
+    afterAll(async () => (await t.close()));
 
     it('creates the task on the contact\'s birthday in Berlin, not on the UTC date', async () => {
       const key = 'geburtstags-erinnerungen';
@@ -177,18 +177,18 @@ describe.each(INSTANTS)('at $label', ({ at, today, utcDay, leadsToday, leadDays 
       expect(installed.status, JSON.stringify(installed.data)).toBe(200);
       const id = installed.data.id;
       expect((await t.api.post(`/api/plugins/${id}/scope`, { scope: 'location' })).status).toBe(200);
-      const born = (last: string, offset: number) => t.api.post('/api/contacts', { first_name: 'Anna', last_name: last, email: `${last.toLowerCase()}@kunde.example`, date_of_birth: `1990-${berlinDay(offset).slice(5)}` });
+      const born = async (last: string, offset: number) => (await t.api.post('/api/contacts', { first_name: 'Anna', last_name: last, email: `${last.toLowerCase()}@kunde.example`, date_of_birth: `1990-${berlinDay(offset).slice(5)}` }));
       const heute = (await born('Heute', 0)).data;
       const morgen = (await born('Morgen', 1)).data;
       const gestern = (await born('Gestern', -1)).data; // the UTC date at 00:30 in Berlin: not today
       const tick = t.app.services.pluginJobsTick as (at?: Date) => Promise<number>;
       expect(await tick(new Date())).toBe(0); // the first tick only schedules
-      const next = t.app.db.get<{ next_run_at: string }>('SELECT next_run_at FROM plugin_job_state WHERE plugin_id = ?', id)!.next_run_at;
+      const next = (await t.app.db.get<{ next_run_at: string }>('SELECT next_run_at FROM plugin_job_state WHERE plugin_id = ?', id))!.next_run_at;
       expect(await tick(new Date(Date.parse(next) + 1000))).toBe(1);
       const tasks = (await t.api.get('/api/tasks?status=open')).data;
       const of = (c: any) => tasks.filter((x: any) => x.contact_id === c.id);
-      expect(of(heute).map((x: any) => x.title)).toEqual([expect.stringContaining('hat heute Geburtstag')]);
-      expect(of(morgen).map((x: any) => x.title)).toEqual([expect.stringContaining('hat in 1 Tagen Geburtstag')]);
+      expect(of(heute).map((x: any) => x.title)).toEqual([expect.stringContaining('has a birthday today')]);
+      expect(of(morgen).map((x: any) => x.title)).toEqual([expect.stringContaining('has a birthday in 1 days')]);
       expect(of(gestern)).toEqual([]);
       expect(of(heute)[0].due_at).toBe(`${today}T08:00:00.000Z`);
     });

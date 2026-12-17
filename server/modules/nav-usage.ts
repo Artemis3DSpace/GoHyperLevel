@@ -46,7 +46,7 @@ export const navUsageModule: Module = {
         const n = Math.min(50, Math.max(0, Math.floor(Number(raw) || 0)));
         // Unknown areas (a plugin page, a typo) are ignored, not an error.
         if (!n || !AREAS.has(route)) continue;
-        await db.run('INSERT INTO nav_usage (user_id, route, day, n) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, route, day) DO UPDATE SET n = MIN(n + excluded.n, 500)', ctx.user!.id, route, today, n);
+        await db.run('INSERT INTO nav_usage (user_id, route, day, n) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, route, day) DO UPDATE SET n = LEAST(nav_usage.n + excluded.n, 500)', ctx.user!.id, route, today, n);
         saved++;
       }
       await db.run('DELETE FROM nav_usage WHERE user_id = ? AND day < ?', ctx.user!.id, day(new Date(Date.now() - KEEP_DAYS * 864e5)));

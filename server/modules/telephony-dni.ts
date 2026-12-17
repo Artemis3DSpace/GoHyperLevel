@@ -229,7 +229,7 @@ export const telephonyDniModule: Module = {
       const b = ctx.body ?? {};
       const pool = loc ? (await poolRow(loc.id, String(b.pool ?? ''))) : undefined;
       if (!loc || !pool?.enabled || isBot(ctx)) return shown('');
-      const attr = app.services.attribution?.settings?.(loc.id);
+      const attr = (await app.services.attribution?.settings?.(loc.id));
       const denied = b.consent === 'denied' || (String(ctx.req.headers['sec-gpc'] ?? '') === '1' && b.consent !== 'granted');
       // Tracking off or refused: the page keeps the number it has (or the fallback, when one is set).
       if ((attr && attr.enabled === false) || denied) return shown(pool.fallback_number.startsWith('+') ? pool.fallback_number : '');
@@ -320,7 +320,7 @@ export const telephonyDniModule: Module = {
         }
         await db.run('UPDATE calls SET tracking_number_id = ?, attr_source = ?, attr_medium = ?, attr_campaign = ?, updated_at = ? WHERE id = ?', n.id, attr?.source ?? '', attr?.medium ?? '', attr?.campaign ?? '', now(), i.call.id);
         // The contact gets the same first/last touch as from a form: reports, deals and revenue by source include the call.
-        if (attr && i.call.contact_id) app.services.attribution?.capture?.(undefined, i.loc.id, i.call.contact_id, 'call', { visitorId: attr.visitorId || undefined, page: attr.page, referrer: attr.referrer, params: attr.params });
+        if (attr && i.call.contact_id) await app.services.attribution?.capture?.(undefined, i.loc.id, i.call.contact_id, 'call', { visitorId: attr.visitorId || undefined, page: attr.page, referrer: attr.referrer, params: attr.params });
       },
     ];
 

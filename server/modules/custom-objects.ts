@@ -52,6 +52,8 @@ const displayOf = (t: any, props: Record<string, unknown>) => {
 export interface RecordOpts {
   userId?: string | null;
   quiet?: boolean;
+  /** Runs after the row and log are written and before events are emitted (e.g. to link associations first). */
+  afterSave?: (record: any) => void | Promise<void>;
 }
 
 async function checkOwner(app: App, locationId: string, owner: unknown) {
@@ -67,6 +69,7 @@ export async function createRecord(app: App, locationId: string, t: any, input: 
   await app.db.insert('object_records', row);
   const record = { ...(await getRecord(app, locationId, t.id, row.id))!, object: t.key };
   await schema(app).log(locationId, t.key, row.id, 'record.created', `${t.singular} created`, {}, opts.userId);
+  if (opts.afterSave) await opts.afterSave(record);
   if (!opts.quiet) app.events.emit(locationId, 'record.created', { recordId: row.id, objectKey: t.key, objectLabel: t.singular, record });
   return record;
 }
@@ -86,6 +89,7 @@ export async function updateRecord(app: App, locationId: string, t: any, rid: st
   const parts = changed.map((k) => `${defs.get(k)?.label ?? k}: ${displayValue(defs.get(k), cur.properties[k]) || '–'} → ${displayValue(defs.get(k), next[k]) || '–'}`);
   if (ownerChanged) parts.push('Changed by the person responsible');
   await schema(app).log(locationId, t.key, rid, 'record.updated', parts.join(' · ').slice(0, 480), { changed }, opts.userId);
+  if (opts.afterSave) await opts.afterSave(record);
   if (!opts.quiet) {
     app.events.emit(locationId, 'record.updated', { recordId: rid, objectKey: t.key, objectLabel: t.singular, record, changed: ownerChanged ? [...changed, 'owner_id'] : changed });
     for (const k of changed) app.events.emit(locationId, 'record.property_changed', { recordId: rid, objectKey: t.key, objectLabel: t.singular, record, property: k, value: next[k] ?? null, previous: cur.properties[k] ?? null });
@@ -215,7 +219,7 @@ export const customObjectsModule: Module = {
         if (!CUSTOM_OBJECT_RE.test(me.type)) continue;
         const o = (await A.type(c.locationId, other.type));
         const name = (await o?.get(c.locationId, other.id))?.name;
-        if (name) S.log(c.locationId, me.type, me.id, c.kind === 'linked' ? 'association.added' : 'association.removed', `${o!.label} „${name}“ ${c.kind === 'linked' ? 'verknüpft' : 'entfernt'}`);
+        if (name) await S.log(c.locationId, me.type, me.id, c.kind === 'linked' ? 'association.added' : 'association.removed', `${o!.label} „${name}“ ${c.kind === 'linked' ? 'verknüpft' : 'entfernt'}`);
       }
     });
 
@@ -251,7 +255,7 @@ export const customObjectsModule: Module = {
     };
     const typeOut = async (t: any) => ({
       ...t,
-      properties: S.defs(t.location_id, t.key),
+      properties: (await S.defs(t.location_id, t.key)),
       groups: (await db.all('SELECT * FROM property_groups WHERE location_id = ? AND object_key = ? ORDER BY position, label', t.location_id, t.key)),
       records: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM object_records WHERE type_id = ?', t.id))!.n,
     });
@@ -293,12 +297,12 @@ export const customObjectsModule: Module = {
       const errors: string[] = [];
       for (const p of Array.isArray(b.properties) ? b.properties.slice(0, 100) : []) {
         try {
-          S.createProperty(ctx.locationId, key, p);
+          await S.createProperty(ctx.locationId, key, p);
         } catch (e) {
           errors.push((e as Error).message);
         }
       }
-      return { ...typeOut(objectType(app, ctx.locationId, t.id)), errors };
+      return { ...(await typeOut((await objectType(app, ctx.locationId, t.id)))), errors };
     });
     router.patch('/api/object-types/:id', 'location', async (ctx) => {
       const t = (await objectType(app, ctx.locationId, ctx.params.id));
@@ -346,10 +350,21 @@ export const customObjectsModule: Module = {
     router.post('/api/objects/:key/records', 'location', async (ctx) => {
       const t = (await needType(ctx));
       const b = ctx.body ?? {};
-      const r = (await upsertRecord(app, ctx.locationId, t, { id: b.id, properties: b.properties ?? {}, owner_id: b.owner_id }, { userId: uid(ctx) }));
-      for (const a of Array.isArray(b.associations) ? b.associations.slice(0, 100) : []) {
-        await A.link(ctx.locationId, { type: t.key, id: r.record.id }, { type: String(a?.type ?? ''), id: String(a?.id ?? '') }, { labels: a?.label ? [String(a.label)] : undefined, primary: !!a?.primary });
-      }
+      const links = Array.isArray(b.associations) ? b.associations.slice(0, 100) : [];
+      const r = await upsertRecord(
+        app,
+        ctx.locationId,
+        t,
+        { id: b.id, properties: b.properties ?? {}, owner_id: b.owner_id },
+        {
+          userId: uid(ctx),
+          afterSave: async (rec: any) => {
+            for (const a of links) {
+              await A.link(ctx.locationId, { type: t.key, id: rec.id }, { type: String(a?.type ?? ''), id: String(a?.id ?? '') }, { labels: a?.label ? [String(a.label)] : undefined, primary: !!a?.primary });
+            }
+          },
+        },
+      );
       return { ...r.record, created: r.created };
     });
     router.get('/api/objects/:key/export.csv', 'location', async (ctx) => {
@@ -407,23 +422,23 @@ export const customObjectsModule: Module = {
       return {
         ...r,
         object: t.key,
-        type: typeOut(t),
+        type: (await typeOut(t)),
         owner_name: r.owner_id ? ((await db.get('SELECT name FROM users WHERE id = ?', r.owner_id))?.name ?? null) : null,
-        notes: S.notes(ctx.locationId, t.key, r.id),
-        activities: S.activities(ctx.locationId, t.key, r.id, 200),
+        notes: (await S.notes(ctx.locationId, t.key, r.id)),
+        activities: (await S.activities(ctx.locationId, t.key, r.id, 200)),
       };
     });
-    router.patch('/api/objects/:key/records/:id', 'location', (ctx) => {
-      const t = needType(ctx);
+    router.patch('/api/objects/:key/records/:id', 'location', async (ctx) => {
+      const t = await needType(ctx);
       return updateRecord(app, ctx.locationId, t, ctx.params.id, { properties: ctx.body?.properties, owner_id: ctx.body?.owner_id }, { userId: uid(ctx) });
     });
-    router.delete('/api/objects/:key/records/:id', 'location', (ctx) => {
-      deleteRecord(app, ctx.locationId, needType(ctx), ctx.params.id, { userId: uid(ctx) });
+    router.delete('/api/objects/:key/records/:id', 'location', async (ctx) => {
+      await deleteRecord(app, ctx.locationId, (await needType(ctx)), ctx.params.id, { userId: uid(ctx) });
       return { ok: true };
     });
     router.post('/api/objects/:key/records/:id/notes', 'location', async (ctx) => {
       const t = (await needType(ctx));
-      if (!getRecord(app, ctx.locationId, t.id, ctx.params.id)) throw notFound(`${t.singular} nicht gefunden`);
+      if (!(await getRecord(app, ctx.locationId, t.id, ctx.params.id))) throw notFound(`${t.singular} nicht gefunden`);
       return S.addNote(ctx.locationId, t.key, ctx.params.id, str(ctx.body.body, 'Notiz', { required: true, max: 20000 }), uid(ctx));
     });
   },

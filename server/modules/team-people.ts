@@ -53,7 +53,7 @@ export const teamPeopleModule: Module = {
 
     const out = async (locationId: string, userId: string) => {
       const av = (await availabilityOf(app, locationId, userId));
-      return { ...av, away_now: isAway(app, locationId, userId, new Date(), false), back_on: awayUntil(av) };
+      return { ...av, away_now: (await isAway(app, locationId, userId, new Date(), false)), back_on: awayUntil(av) };
     };
 
     router.get('/api/team-people', 'location', async (ctx) => {
@@ -67,7 +67,7 @@ export const teamPeopleModule: Module = {
           role: p.role,
           paused: av.paused,
           has_hours: !!av.hours,
-          away_now: isAway(app, ctx.locationId, p.id, new Date(), false),
+          away_now: await isAway(app, ctx.locationId, p.id, new Date(), false),
           back_on: awayUntil(av),
           me: p.id === ctx.user?.id,
           timezone: av.tz || tz || 'Europe/Berlin',
@@ -118,7 +118,7 @@ export const teamPeopleModule: Module = {
       if (end - start > 400 * 864e5) throw bad('Höchstens ein Jahr am Stück');
       const row = { id: id(), location_id: ctx.locationId, user_id: uid, start_at: new Date(start).toISOString(), end_at: new Date(end).toISOString(), note: str(ctx.body?.note, 'Notiz', { max: 200 }), created_at: now() };
       await db.insert('team_away', row);
-      return { ...out(ctx.locationId, uid), created: row };
+      return { ...(await out(ctx.locationId, uid)), created: row };
     });
 
     router.delete('/api/team-people/away/:awayId', 'location', async (ctx) => {

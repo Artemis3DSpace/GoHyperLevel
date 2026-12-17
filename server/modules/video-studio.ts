@@ -200,8 +200,8 @@ export const videoStudioModule: Module = {
         elevenlabs_hint: s.eleven_hint ?? '',
         fal_set: !!s.fal_sealed,
         fal_hint: s.fal_hint ?? '',
-        max_upload_mb: maxUploadMb(),
-        max_active: maxActive(),
+        max_upload_mb: (await maxUploadMb()),
+        max_active: (await maxActive()),
         configured: !!c,
         info: s.info ?? null,
         checked_at: s.checked_at ?? null,
@@ -327,12 +327,12 @@ export const videoStudioModule: Module = {
       const r: any = await os.osJson(fetchImpl(), cfg, 'POST', '/api/process', { json: body, timeoutMs: 150_000 });
       if (r?.needs_confirmation) {
         const q = r.quality_check ?? {};
-        setJob(job.id, { status: 'confirm', progress: 0, stage: `The source is only available in ${q.max_height ?? '?'}p (recommended from ${q.min_height ?? 720}p) – process it anyway?` });
+        await setJob(job.id, { status: 'confirm', progress: 0, stage: `The source is only available in ${q.max_height ?? '?'}p (recommended from ${q.min_height ?? 720}p) – process it anyway?` });
         return;
       }
       const osId = String(r?.job_id ?? '');
       if (!/^[A-Za-z0-9-]{8,64}$/.test(osId)) throw new HttpError(502, 'OpenShorts hat keine Job-ID geliefert');
-      setJob(job.id, { os_job_id: osId, status: 'queued', progress: 2, stage: 'In the queue', error: null, polled_at: now() });
+      await setJob(job.id, { os_job_id: osId, status: 'queued', progress: 2, stage: 'In the queue', error: null, polled_at: now() });
     };
 
     /** Upload → OpenShorts: its upload slot (streamed from disk), or a signed HyperLevel link for old versions. */
@@ -342,10 +342,10 @@ export const videoStudioModule: Module = {
       const up = (await db.get('SELECT * FROM video_uploads WHERE id = ?', job.upload_id));
       const path = up ? join(dir, up.file) : '';
       if (!up || !existsSync(path)) {
-        setJob(jobId, { status: 'failed', error: 'Die hochgeladene Datei ist nicht mehr da – bitte erneut hochladen', stage: 'Fehlgeschlagen' });
+        await setJob(jobId, { status: 'failed', error: 'Die hochgeladene Datei ist nicht mehr da – bitte erneut hochladen', stage: 'Fehlgeschlagen' });
         return;
       }
-      setJob(jobId, { attempts: Number(job.attempts) + 1, stage: 'Video is being uploaded to OpenShorts' });
+      await setJob(jobId, { attempts: Number(job.attempts) + 1, stage: 'Video is being uploaded to OpenShorts' });
       try {
         const cfg = (await cfgOrFail());
         const f = fetchImpl();
@@ -358,15 +358,15 @@ export const videoStudioModule: Module = {
           // ~1 MB/s worst case, at least 2 minutes, at most 3 hours.
           const ms = Math.min(3 * 3600_000, Math.max(120_000, Math.ceil(up.size / 1_000_000) * 1000));
           await os.osJson(f, cfg, 'PUT', `/api/uploads/${encodeURIComponent(slotId)}`, { body: blob, contentType: 'application/octet-stream', timeoutMs: ms });
-          await submit(getJob(jobId), { upload_id: slotId });
+          await submit((await getJob(jobId)), { upload_id: slotId });
           rmSync(path, { force: true });
           await db.run(`UPDATE video_uploads SET status = 'sent', updated_at = ? WHERE id = ?`, now(), up.id);
         } else {
           if (!isPublicBase((await app.baseUrl()))) throw bad('Diese OpenShorts-Version nimmt keine Dateien an und HyperLevel ist nicht öffentlich per https erreichbar – bitte einen Link verwenden');
-          await submit(getJob(jobId), { url: sourceUrl(up) });
+          await submit((await getJob(jobId)), { url: sourceUrl(up) });
         }
       } catch (e) {
-        setJob(jobId, { status: 'failed', stage: 'Fehlgeschlagen', error: (e as Error).message.slice(0, 300) });
+        await setJob(jobId, { status: 'failed', stage: 'Fehlgeschlagen', error: (e as Error).message.slice(0, 300) });
       }
     };
 
@@ -384,7 +384,7 @@ export const videoStudioModule: Module = {
     const createJob = async (loc: string, input: JobInput) => {
       await cfgOrFail();
       const options = os.cleanOptions(input.options);
-      if (activeCount(loc) >= maxActive()) throw new HttpError(429, `Höchstens ${(await maxActive())} laufende Jobs je Sub-Account – bitte warten, bis einer fertig ist`);
+      if ((await activeCount(loc)) >= (await maxActive())) throw new HttpError(429, `Höchstens ${(await maxActive())} laufende Jobs je Sub-Account – bitte warten, bis einer fertig ist`);
       const contactId = input.contact_id ? String(input.contact_id) : null;
       if (contactId && !(await db.get('SELECT id FROM contacts WHERE id = ? AND location_id = ?', contactId, loc))) throw bad('Kontakt nicht gefunden');
       let up: any = null;
@@ -432,13 +432,13 @@ export const videoStudioModule: Module = {
         bg(`transfer:${job.id}`, () => transfer(job.id));
       } else {
         try {
-          await submit(getJob(job.id), { url });
+          await submit((await getJob(job.id)), { url });
         } catch (e) {
           await db.run('DELETE FROM video_jobs WHERE id = ?', job.id);
           throw e;
         }
       }
-      return jobOut(getJob(job.id));
+      return jobOut((await getJob(job.id)));
     };
 
     /** Clips from a status result: new ones are added, known ones keep the user's edits. */
@@ -460,7 +460,7 @@ export const videoStudioModule: Module = {
     const finish = async (job: any) => {
       const fresh = (await getJob(job.id));
       if (!fresh || fresh.status === 'completed') return;
-      setJob(job.id, { status: 'completed', progress: 100, stage: 'Fertig', completed_at: now(), error: null });
+      await setJob(job.id, { status: 'completed', progress: 100, stage: 'Fertig', completed_at: now(), error: null });
       const clips = (await db.all(`SELECT id, title, score FROM video_clips WHERE job_id = ? AND status = 'ready' ORDER BY COALESCE(score, -1) DESC`, job.id));
       const best = clips[0];
       void app.events.emit(job.location_id, 'shorts.ready', {
@@ -474,17 +474,17 @@ export const videoStudioModule: Module = {
         url: `${app.baseUrl()}/app/video-studio/${job.id}`,
       });
       if (fresh.user_id) {
-        Promise.resolve(app.services.pushNotify?.({ userIds: [fresh.user_id], kind: 'shorts', title: 'Shorts fertig', body: `${fresh.title}: ${clips.length} Clips`, url: `/app/video-studio/${job.id}`, tag: `shorts-${job.id}` })).catch(() => {});
+        Promise.resolve((await app.services.pushNotify?.({ userIds: [fresh.user_id], kind: 'shorts', title: 'Shorts fertig', body: `${fresh.title}: ${clips.length} Clips`, url: `/app/video-studio/${job.id}`, tag: `shorts-${job.id}` }))).catch(() => {});
       }
       // Other modules continue from here (recycling, autopilot): app.services.videoStudioReady = [...(…), fn(job)].
       const hooks: ((j: any) => unknown)[] = app.services.videoStudioReady ?? [];
       if (hooks.length) bg(`ready:${job.id}`, async () => {
-        for (const fn of hooks) await fn(getJob(job.id));
+        for (const fn of hooks) await fn((await getJob(job.id)));
       });
     };
 
-    const fail = (job: any, error: string) => {
-      setJob(job.id, { status: 'failed', progress: 0, stage: 'Fehlgeschlagen', error: error.slice(0, 300) });
+    const fail = async (job: any, error: string) => {
+      await setJob(job.id, { status: 'failed', progress: 0, stage: 'Fehlgeschlagen', error: error.slice(0, 300) });
     };
 
     /** Pulls the job's status from OpenShorts (webhook, refresh button and the poller all end here). */
@@ -498,7 +498,7 @@ export const videoStudioModule: Module = {
         r = await os.osJson(fetchImpl(), cfg, 'GET', ugc ? `/api/saasshorts/status/${encodeURIComponent(job.os_job_id)}` : `/api/status/${encodeURIComponent(job.os_job_id)}`, { timeoutMs: 20_000 });
       } catch (e) {
         if ((e as HttpError).status === 404) await fail(job, 'OpenShorts no longer recognises this job (restart or expired) – please restart');
-        else setJob(jobId, { polled_at: now() });
+        else await setJob(jobId, { polled_at: now() });
         return getJob(jobId);
       }
       const status = String(r?.status ?? '');
@@ -506,28 +506,28 @@ export const videoStudioModule: Module = {
         if (status === 'completed') {
           const clip = os.parseUgcResult(r.result);
           if (!clip) return ((await fail(job, 'OpenShorts did not provide a video')), getJob(jobId));
-          upsertClips(job, [clip]);
-          finish(job);
+          await upsertClips(job, [clip]);
+          await finish(job);
         } else if (status === 'failed') await fail(job, os.errorFromLogs(r.logs));
-        else setJob(jobId, { status: 'processing', polled_at: now(), ...os.progressOf('processing', r.logs, 0) });
+        else await setJob(jobId, { status: 'processing', polled_at: now(), ...os.progressOf('processing', r.logs, 0) });
         return getJob(jobId);
       }
       const clips = os.parseClips(r?.result);
-      if (clips.length) upsertClips(job, clips);
+      if (clips.length) await upsertClips(job, clips);
       if (status === 'completed') {
         if (!clips.length) return ((await fail(job, 'OpenShorts has not generated any clips')), getJob(jobId));
         const options = os.cleanOptions(job.options);
         const ops = (await asyncFilter(os.postOps(options, !!cfg.elevenlabsKey && (await features()).translate), async (o) => (o.op === 'framing' ? (await features()).rerender : o.op === 'subtitles' ? (await features()).subtitles : true)));
         if (ops.length) {
           await db.run(`UPDATE video_clips SET ops = ?, op_status = 'pending', updated_at = ? WHERE job_id = ? AND status = 'ready' AND ops = '[]' AND op_status = ''`, JSON.stringify(ops), now(), jobId);
-          setJob(jobId, { status: 'finishing', progress: 98, stage: 'Nachbearbeitung (Bildausschnitt, Vertonung, Untertitel)', polled_at: now() });
+          await setJob(jobId, { status: 'finishing', progress: 98, stage: 'Nachbearbeitung (Bildausschnitt, Vertonung, Untertitel)', polled_at: now() });
           bg('ops', runOps);
-        } else finish(job);
+        } else await finish(job);
       } else if (status === 'failed') {
         await fail(job, os.errorFromLogs(r?.logs));
       } else if (status === 'queued' || status === 'processing') {
-        setJob(jobId, { status, polled_at: now(), ...os.progressOf(status, r?.logs, clips.length, r?.queue) });
-      } else setJob(jobId, { polled_at: now() });
+        await setJob(jobId, { status, polled_at: now(), ...os.progressOf(status, r?.logs, clips.length, r?.queue) });
+      } else await setJob(jobId, { polled_at: now() });
       return getJob(jobId);
     };
 
@@ -551,11 +551,10 @@ export const videoStudioModule: Module = {
       return path;
     };
 
-    let opsRunning = false;
-    const runOps = async () => {
-      if (opsRunning) return;
-      opsRunning = true;
-      try {
+    let opsRun: Promise<void> | null = null;
+    const runOps = (): Promise<void> => {
+      if (opsRun) return opsRun;
+      opsRun = (async () => {
         for (let n = 0; n < 100; n++) {
           const clip = (await db.get(
             `SELECT c.*, j.os_job_id, j.options AS job_options FROM video_clips c JOIN video_jobs j ON j.id = c.job_id
@@ -572,12 +571,13 @@ export const videoStudioModule: Module = {
             await db.run(`UPDATE video_clips SET ops = '[]', op_status = 'failed', op_error = ?, updated_at = ? WHERE id = ?`, (e as Error).message.slice(0, 300), now(), clip.id);
           }
         }
-      } finally {
-        opsRunning = false;
-      }
-      for (const j of (await db.all(`SELECT * FROM video_jobs WHERE status = 'finishing'`))) {
-        if (!(await db.get(`SELECT 1 FROM video_clips WHERE job_id = ? AND status = 'ready' AND ops != '[]'`, j.id))) finish(j);
-      }
+        for (const j of (await db.all(`SELECT * FROM video_jobs WHERE status = 'finishing'`))) {
+          if (!(await db.get(`SELECT 1 FROM video_clips WHERE job_id = ? AND status = 'ready' AND ops != '[]'`, j.id))) await finish(j);
+        }
+      })().finally(() => {
+        opsRun = null;
+      });
+      return opsRun;
     };
 
     // --- the poller and housekeeping -------------------------------------------------------------
@@ -618,7 +618,7 @@ export const videoStudioModule: Module = {
       await db.run(`DELETE FROM video_uploads WHERE status IN ('gone','sent') AND updated_at < ?`, new Date(Date.now() - 7 * 24 * 3600_000).toISOString());
     };
     app.onTick(async () => {
-      housekeeping();
+      await housekeeping();
       bg('poll', pollDue);
       if ((await db.get(`SELECT 1 FROM video_clips WHERE ops != '[]' AND status = 'ready'`)) || (await db.get(`SELECT 1 FROM video_jobs WHERE status = 'finishing'`))) bg('ops', runOps);
     });
@@ -649,7 +649,7 @@ export const videoStudioModule: Module = {
       async addUgcJob(loc: string, input: { os_job_id: string; title: string; user_id?: string | null }) {
         const row = { id: id(), location_id: loc, kind: 'ugc', title: input.title.slice(0, 200) || 'KI-Short', source_type: 'ugc', options: {}, status: 'processing', progress: 5, stage: 'AI-generated short version', os_job_id: input.os_job_id, user_id: input.user_id ?? null, origin: 'KI-Shorts', polled_at: now(), created_at: now(), updated_at: now() };
         await db.insert('video_jobs', row);
-        return jobOut(getJob(row.id));
+        return jobOut((await getJob(row.id)));
       },
       proxy: (path: string, ctx: Ctx, download?: string) => proxyMedia(path, ctx.req.headers.range, download),
     };
@@ -708,20 +708,20 @@ export const videoStudioModule: Module = {
       if (b.max_upload_mb !== undefined) next.max_upload_mb = Math.max(10, Math.min(DEFAULT_MAX_MB, Math.round(Number(b.max_upload_mb) || DEFAULT_MAX_MB)));
       if (b.max_active !== undefined) next.max_active = Math.max(1, Math.min(20, Math.round(Number(b.max_active) || 3)));
       const changedConn = next.url !== cur.url || next.key_sealed !== cur.key_sealed;
-      save(next);
+      await save(next);
       if (changedConn) {
         const s = (await stored());
         delete s.info;
         delete s.checked_at;
         delete s.error;
-        save(s);
+        await save(s);
         const cfg = (await config());
         if (cfg) {
           try {
             const i = await testConnection(cfg);
-            save({ ...(await stored()), info: i, checked_at: now(), error: undefined });
+            await save({ ...(await stored()), info: i, checked_at: now(), error: undefined });
           } catch (e) {
-            save({ ...(await stored()), error: (e as Error).message, checked_at: now() });
+            await save({ ...(await stored()), error: (e as Error).message, checked_at: now() });
           }
         }
       }
@@ -736,10 +736,10 @@ export const videoStudioModule: Module = {
       const adhoc = !!(ctx.body?.url || ctx.body?.api_key);
       try {
         const i = await testConnection(cfg);
-        if (!adhoc) save({ ...(await stored()), info: i, checked_at: now(), error: undefined });
+        if (!adhoc) await save({ ...(await stored()), info: i, checked_at: now(), error: undefined });
         return { ok: true, info: i };
       } catch (e) {
-        if (!adhoc) save({ ...(await stored()), error: (e as Error).message, checked_at: now() });
+        if (!adhoc) await save({ ...(await stored()), error: (e as Error).message, checked_at: now() });
         throw e;
       }
     });
@@ -751,7 +751,7 @@ export const videoStudioModule: Module = {
       return {
         configured: !!c,
         mode: i?.mode ?? null,
-        features: features(),
+        features: (await features()),
         youtube_urls: i?.youtube_urls ?? true,
         retention_hours: i?.retention_hours ?? null,
         dubbing: !!c?.elevenlabsKey && (await features()).translate,
@@ -761,9 +761,9 @@ export const videoStudioModule: Module = {
         subtitle_styles: os.SUBTITLE_STYLES,
         hook_styles: os.HOOK_STYLES,
         formats: os.FORMATS,
-        max_upload_mb: maxUploadMb(),
+        max_upload_mb: (await maxUploadMb()),
         chunk_size: CHUNK,
-        max_active: maxActive(),
+        max_active: (await maxActive()),
         public_base: isPublicBase((await app.baseUrl())),
         social: !!app.services.socialPost,
         error: c ? ((await stored()).error ?? null) : null,
@@ -798,9 +798,9 @@ export const videoStudioModule: Module = {
       return jobOut(j, true);
     });
     router.post('/api/video-studio/jobs/:id/refresh', 'location', async (ctx) => {
-      if (!getJob(ctx.params.id, ctx.locationId)) throw notFound('Job nicht gefunden');
+      if (!(await getJob(ctx.params.id, ctx.locationId))) throw notFound('Job nicht gefunden');
       await refreshJob(ctx.params.id);
-      return jobOut(getJob(ctx.params.id), true);
+      return jobOut((await getJob(ctx.params.id)), true);
     });
     router.post('/api/video-studio/jobs/:id/confirm', 'location', async (ctx) => {
       const j = (await getJob(ctx.params.id, ctx.locationId));
@@ -808,14 +808,14 @@ export const videoStudioModule: Module = {
       if (j.status !== 'confirm') throw bad('Keine Rückfrage offen');
       const source = j.source_type === 'url' ? { url: j.source_url } : null;
       if (!source) throw bad('Nur Link-Jobs fragen nach');
-      setJob(j.id, { status: 'submitting', stage: 'Will be launched' });
+      await setJob(j.id, { status: 'submitting', stage: 'Will be launched' });
       try {
-        await submit(getJob(j.id), source, true);
+        await submit((await getJob(j.id)), source, true);
       } catch (e) {
         await fail(j, (e as Error).message);
         throw e;
       }
-      return jobOut(getJob(j.id), true);
+      return jobOut((await getJob(j.id)), true);
     });
     router.delete('/api/video-studio/jobs/:id', 'location', async (ctx) => {
       const j = (await getJob(ctx.params.id, ctx.locationId));
@@ -1004,7 +1004,7 @@ export const videoStudioModule: Module = {
       if (!h || !os.verifySignature(h.secret, ctx.rawBody, ctx.req.headers['x-openshorts-signature'])) throw new HttpError(401, 'Signatur ungültig');
       const body = ctx.body ?? {};
       if (body.job_id && job.os_job_id && String(body.job_id) !== job.os_job_id) throw bad('Falscher Job');
-      setJob(job.id, { webhook_at: now() });
+      await setJob(job.id, { webhook_at: now() });
       if (TERMINAL.includes(job.status) || job.status === 'finishing') return { ok: true };
       try {
         await refreshJob(job.id);

@@ -244,7 +244,7 @@ export const appearanceModule: Module = {
     router.get('/api/agency/branding/look', 'admin', async () => (await readLook(app, SETTINGS_KEY)));
     router.patch('/api/agency/branding/look', 'admin', async (ctx) => {
       const next = lookIn(ctx.body, (await readLook(app, SETTINGS_KEY)), false);
-      writeLook(app, SETTINGS_KEY, next);
+      await writeLook(app, SETTINGS_KEY, next);
       return next;
     });
     router.get('/api/agency/locations/:id/branding/look', 'admin', async (ctx) => {
@@ -255,7 +255,7 @@ export const appearanceModule: Module = {
       if (!(await app.location(ctx.params.id))) throw notFound();
       const key = clientKey(ctx.params.id);
       const next = lookIn(ctx.body, (await readLook(app, key)), true);
-      writeLook(app, key, next);
+      await writeLook(app, key, next);
       return { ...next, agency: (await readLook(app, SETTINGS_KEY)) };
     });
 

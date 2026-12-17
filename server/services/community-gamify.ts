@@ -153,9 +153,9 @@ export async function awardBadge(app: App, g: any, contactId: string, badge: Bad
   if (!(await app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contactId))) throw new HttpError(409, 'Diese Person ist kein Mitglied der Gruppe');
   const r = (await app.db.run('INSERT OR IGNORE INTO community_badge_awards (badge_id, contact_id, location_id, group_id, awarded_at, awarded_by, reason) VALUES (?, ?, ?, ?, ?, ?, ?)', badge.id, contactId, g.location_id, g.id, now(), by, reason.slice(0, 300)));
   if (!r.changes) return false;
-  logActivity(app, g.location_id, contactId, 'community.badge', `Abzeichen „${badge.name}“ erhalten (${g.name})`);
-  if (badge.points) award(app, g, contactId, badge.points, 'badge', badge.id);
-  notify(app, g, [contactId], { kind: 'badge', text: `Neues Abzeichen: ${badge.emoji ? `${badge.emoji} ` : ''}${badge.name}` });
+  await logActivity(app, g.location_id, contactId, 'community.badge', `Abzeichen „${badge.name}“ erhalten (${g.name})`);
+  if (badge.points) await award(app, g, contactId, badge.points, 'badge', badge.id);
+  await notify(app, g, [contactId], { kind: 'badge', text: `Neues Abzeichen: ${badge.emoji ? `${badge.emoji} ` : ''}${badge.name}` });
   app.events.emit(g.location_id, 'community.badge_earned', { contactId, groupId: g.id, group: { id: g.id, name: g.name }, badge: { id: badge.id, name: badge.name, emoji: badge.emoji }, by });
   return true;
 }

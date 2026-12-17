@@ -119,13 +119,13 @@ export const loyaltyModule: Module = {
       try {
         await db.insert('loyalty_ledger', { id: id(), location_id: loc, contact_id: contactId, points, reason: o.reason.slice(0, 200), source: o.source, ref: o.ref ?? null, created_by: o.by ?? null, created_at: now() });
       } catch (e) {
-        if (o.ref && /UNIQUE/.test((e as Error).message)) return null;
+        if (o.ref && ((e as any)?.code === '23505' || /unique/i.test((e as Error).message))) return null;
         throw e;
       }
       const after = (await sums(contactId));
       const tier = tierOf(s, after.lifetime);
       const prev = tierOf(s, before.lifetime);
-      logActivity(app, loc, contactId, 'loyalty.points', `${points > 0 ? '+' : ''}${points} loyalty points – ${o.reason}`);
+      await logActivity(app, loc, contactId, 'loyalty.points', `${points > 0 ? '+' : ''}${points} loyalty points – ${o.reason}`);
       if (points > 0) app.events.emit(loc, 'loyalty.points_earned', { contactId, points, balance: after.balance, lifetime: after.lifetime, tier: tier?.name ?? '', reason: o.reason });
       if (tier && tier.name !== prev?.name && (prev?.min_points ?? -1) < tier.min_points) app.events.emit(loc, 'loyalty.tier_reached', { contactId, tier: tier.name, previous: prev?.name ?? '', lifetime: after.lifetime });
       return after;
@@ -164,7 +164,7 @@ export const loyaltyModule: Module = {
       }
       if (b.rewards !== undefined) {
         if (!Array.isArray(b.rewards) || b.rewards.length > 20) throw bad('Rewards: at most 20');
-        s.rewards = b.rewards.map(async (r: any, i: number) => {
+        s.rewards = await Promise.all(b.rewards.map(async (r: any, i: number) => {
           const kind = r?.kind === 'gift_card' ? 'gift_card' : 'coupon';
           const points = Math.round(num(r?.points, 0));
           if (points < 1) throw bad(`Reward ${i + 1}: points missing`);
@@ -179,13 +179,13 @@ export const loyaltyModule: Module = {
           }
           if ((kind === 'gift_card' || out.coupon_kind === 'amount') && value < 100) throw bad(`Reward ${i + 1}: value at least 100 cents`);
           return out;
-        });
+        }));
       }
       return s;
     }
     router.get('/api/loyalty/settings', 'location', async (ctx) => (await settingsOf(ctx.locationId)));
     router.put('/api/loyalty/settings', 'location', async (ctx) => {
-      const s = cleanSettings(ctx.locationId, ctx.body ?? {});
+      const s = await cleanSettings(ctx.locationId, ctx.body ?? {});
       await db.run('INSERT INTO loyalty_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(s), now());
       return s;
     });
@@ -209,12 +209,12 @@ export const loyaltyModule: Module = {
         ledger: (await db.all('SELECT id, points, reason, source, created_at FROM loyalty_ledger WHERE contact_id = ? AND location_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50', cid, loc)),
       };
     }
-    router.get('/api/loyalty/contacts/:id', 'location', (ctx) => {
-      contactOr404(ctx.locationId, ctx.params.id);
+    router.get('/api/loyalty/contacts/:id', 'location', async (ctx) => {
+      await contactOr404(ctx.locationId, ctx.params.id);
       return contactOut(ctx.locationId, ctx.params.id);
     });
     router.post('/api/loyalty/contacts/:id/adjust', 'location', async (ctx) => {
-      contactOr404(ctx.locationId, ctx.params.id);
+      await contactOr404(ctx.locationId, ctx.params.id);
       const points = Math.round(num(ctx.body?.points, 0));
       if (!points || Math.abs(points) > 100_000) throw bad('Points: a whole number other than 0 (at most ±100000)');
       await book(ctx.locationId, ctx.params.id, points, { reason: str(ctx.body?.reason, 'Grund', { max: 200 }) || 'Korrektur', source: 'manual', by: ctx.user?.id ?? null });
@@ -233,18 +233,18 @@ export const loyaltyModule: Module = {
         else {
           const svc = app.services.giftCards;
           if (!svc?.issue) throw bad('Gift cards are not available');
-          code = svc.issue(ctx.locationId, { amount_cents: r.value, contact_id: c.id, source: 'loyalty', note: `Loyalty reward: ${r.name}`, by: ctx.user?.id ?? null }).code;
+          code = (await svc.issue(ctx.locationId, { amount_cents: r.value, contact_id: c.id, source: 'loyalty', note: `Loyalty reward: ${r.name}`, by: ctx.user?.id ?? null })).code;
         }
         await book(ctx.locationId, c.id, -r.points, { reason: `Reward: ${r.name}`, source: 'reward', by: ctx.user?.id ?? null });
       });
-      return { ...contactOut(ctx.locationId, c.id), redeemed: { reward: r.name, kind: r.kind, code } };
+      return { ...(await contactOut(ctx.locationId, c.id)), redeemed: { reward: r.name, kind: r.kind, code } };
     });
     router.get('/api/loyalty/members', 'location', async (ctx) => {
       const s = (await settingsOf(ctx.locationId));
       const rows = (await db.all<any>(
         `SELECT l.contact_id, SUM(l.points) AS balance, SUM(CASE WHEN l.points > 0 AND l.source != 'refund' THEN l.points ELSE 0 END) AS lifetime, MAX(l.created_at) AS last_at,
                 c.first_name, c.last_name, c.email
-         FROM loyalty_ledger l JOIN contacts c ON c.id = l.contact_id WHERE l.location_id = ? GROUP BY l.contact_id ORDER BY lifetime DESC LIMIT 200`,
+         FROM loyalty_ledger l JOIN contacts c ON c.id = l.contact_id WHERE l.location_id = ? GROUP BY l.contact_id, c.first_name, c.last_name, c.email ORDER BY lifetime DESC LIMIT 200`,
         ctx.locationId,
       ));
       return rows.map((r) => ({ ...r, tier: tierOf(s, r.lifetime)?.name ?? null }));

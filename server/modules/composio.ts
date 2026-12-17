@@ -278,10 +278,10 @@ export const composioModule: Module = {
       try {
         const r = await client(info).executeTool(tool.slug, { userId: userIdFor(loc), connectedAccountId: conn?.connected_account_id, arguments: args });
         const ms = Date.now() - started;
-        logCall(loc, { tool: tool.slug, toolkit: tool.toolkit.slug, source: opts.source, ok: r.successful, error: r.error ?? '', log_id: r.log_id, ms });
+        await logCall(loc, { tool: tool.slug, toolkit: tool.toolkit.slug, source: opts.source, ok: r.successful, error: r.error ?? '', log_id: r.log_id, ms });
         return { ...r, tool: tool.slug, toolkit: tool.toolkit.slug, ms };
       } catch (e) {
-        logCall(loc, { tool: tool.slug, toolkit: tool.toolkit.slug, source: opts.source, ok: false, error: (e as Error).message, ms: Date.now() - started });
+        await logCall(loc, { tool: tool.slug, toolkit: tool.toolkit.slug, source: opts.source, ok: false, error: (e as Error).message, ms: Date.now() - started });
         if (e instanceof ComposioError) {
           if (conn && e.upstream === 422) await setStatus(conn.connected_account_id, 'error', e.message);
           throw new HttpError(e.status, e.message);
@@ -312,7 +312,7 @@ export const composioModule: Module = {
       else if (!sub.enabled_events.includes('composio.trigger.message')) sub = await call(() => c.updateWebhookSubscription(sub!.id, { enabled_events: [...new Set([...sub!.enabled_events, ...WEBHOOK_EVENTS])] }));
       if (!sub.secret) throw new HttpError(502, 'Composio did not provide a webhook secret.');
       const ours = sub.webhook_url === url;
-      saveWebhook(sk, { id: sub.id, url: sub.webhook_url, secret: sealSecret(app, sub.secret), ours, checked_at: now(), refreshed_at: now() });
+      await saveWebhook(sk, { id: sub.id, url: sub.webhook_url, secret: sealSecret(app, sub.secret), ours, checked_at: now(), refreshed_at: now() });
       return { url, ...(ours ? {} : { egress: url }) };
     };
     const webhookSecret = async (sk: string) => open((await webhookStore(sk)).secret) || null;
@@ -322,11 +322,11 @@ export const composioModule: Module = {
       if (cur.refreshed_at && Date.now() - Date.parse(cur.refreshed_at) < 5 * 60_000) return false;
       const info = (await keyForScope(sk));
       if (!info) return false;
-      saveWebhook(sk, { ...cur, refreshed_at: now() });
+      await saveWebhook(sk, { ...cur, refreshed_at: now() });
       try {
         const sub = (await client(info).listWebhookSubscriptions())[0];
         if (!sub?.secret) return false;
-        saveWebhook(sk, { ...cur, id: sub.id, url: sub.webhook_url, secret: sealSecret(app, sub.secret), ours: sub.webhook_url === hookUrl(sk), refreshed_at: now(), checked_at: now() });
+        await saveWebhook(sk, { ...cur, id: sub.id, url: sub.webhook_url, secret: sealSecret(app, sub.secret), ours: sub.webhook_url === hookUrl(sk), refreshed_at: now(), checked_at: now() });
         return true;
       } catch {
         return false;
@@ -358,11 +358,11 @@ export const composioModule: Module = {
       };
     };
     router.get('/api/composio', 'location', (ctx) => view(ctx));
-    router.put('/api/composio/settings', 'location', (ctx) => {
-      if (ctx.body.api_key === null || ctx.body.api_key === '') saveSettings(ctx.locationId, { api_key: null, key_hint: '', webhook: {} });
+    router.put('/api/composio/settings', 'location', async (ctx) => {
+      if (ctx.body.api_key === null || ctx.body.api_key === '') await saveSettings(ctx.locationId, { api_key: null, key_hint: '', webhook: {} });
       else if (ctx.body.api_key !== undefined) {
         const k = cleanKey(ctx.body.api_key);
-        saveSettings(ctx.locationId, { api_key: sealSecret(app, k), key_hint: hintOf(k), webhook: {} });
+        await saveSettings(ctx.locationId, { api_key: sealSecret(app, k), key_hint: hintOf(k), webhook: {} });
       }
       return view(ctx);
     });
@@ -382,14 +382,14 @@ export const composioModule: Module = {
       const info = (await requireKey(ctx.locationId));
       return test(info, scopeKey(ctx.locationId, info));
     });
-    router.put('/api/composio/allow', 'location', (ctx) => {
+    router.put('/api/composio/allow', 'location', async (ctx) => {
       let allow: string[];
       try {
         allow = cleanAllow(ctx.body.allow);
       } catch (e) {
         throw bad((e as Error).message);
       }
-      saveSettings(ctx.locationId, { allow });
+      await saveSettings(ctx.locationId, { allow });
       return { allow };
     });
     router.get('/api/composio/calls', 'location', async (ctx) =>
@@ -407,19 +407,19 @@ export const composioModule: Module = {
         key_hint: info?.hint ?? '',
         webhook_url: hookUrl('agency'),
         webhook: a.webhook?.id ? { id: a.webhook.id, url: a.webhook.url ?? '', ours: !!a.webhook.ours, checked_at: a.webhook.checked_at ?? null } : null,
-        overrides: n(`SELECT COUNT(*) AS n FROM composio_settings WHERE api_key IS NOT NULL`),
-        connections: n(`SELECT COUNT(*) AS n FROM composio_connections WHERE status = 'active'`),
-        locations: n(`SELECT COUNT(DISTINCT location_id) AS n FROM composio_connections WHERE status = 'active'`),
+        overrides: (await n(`SELECT COUNT(*) AS n FROM composio_settings WHERE api_key IS NOT NULL`)),
+        connections: (await n(`SELECT COUNT(*) AS n FROM composio_connections WHERE status = 'active'`)),
+        locations: (await n(`SELECT COUNT(DISTINCT location_id) AS n FROM composio_connections WHERE status = 'active'`)),
       };
     };
     router.get('/api/agency/composio', 'admin', () => agencyView());
-    router.put('/api/agency/composio', 'admin', (ctx) => {
+    router.put('/api/agency/composio', 'admin', async (ctx) => {
       const k = cleanKey(ctx.body.api_key);
-      saveAgency({ api_key: sealSecret(app, k), key_hint: hintOf(k), webhook: {} });
+      await saveAgency({ api_key: sealSecret(app, k), key_hint: hintOf(k), webhook: {} });
       return agencyView();
     });
-    router.delete('/api/agency/composio', 'admin', () => {
-      saveAgency({});
+    router.delete('/api/agency/composio', 'admin', async () => {
+      await saveAgency({});
       return agencyView();
     });
     router.post('/api/agency/composio/test', 'admin', async () => {
@@ -585,7 +585,7 @@ export const composioModule: Module = {
       const t = await getTool(info, ctx.params.slug);
       const allowed = isAllowed((await allowOf(ctx.locationId)), t.slug, t.toolkit.slug);
       if (machine(ctx) && !allowed) throw new HttpError(403, `Action ${t.slug} is not granted for AI & MCP.`);
-      return { ...t, allowed, connected: t.no_auth || !!activeConnection(ctx.locationId, t.toolkit.slug, info.scope) };
+      return { ...t, allowed, connected: t.no_auth || !!(await activeConnection(ctx.locationId, t.toolkit.slug, info.scope)) };
     });
     router.post('/api/composio/execute', 'location', async (ctx) => {
       const tool = str(ctx.body.tool, 'Action', { required: true, max: 150 });

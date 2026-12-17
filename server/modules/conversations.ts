@@ -140,21 +140,21 @@ export const conversationsModule: Module = {
 
     // Twilio (From/Body form post), SMS Gateway for Android ({payload:{phoneNumber,message}}) or plain JSON {from, body}.
     const scalar = (v: unknown) => (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)) ? String(v).trim() : '');
-    router.post('/hooks/:loc/sms', 'public', (ctx) => {
-      checkKey(ctx.params.loc, ctx.query.get('key'));
+    router.post('/hooks/:loc/sms', 'public', async (ctx) => {
+      await checkKey(ctx.params.loc, ctx.query.get('key'));
       const b = ctx.body ?? {};
       const from = scalar(b.From ?? b.from ?? b.payload?.phoneNumber ?? b.phoneNumber);
       const body = scalar(b.Body ?? b.body ?? b.payload?.message ?? b.message ?? b.text);
       if (!from || !body) throw bad('from/body fehlen');
       const reply = () => (b.From ? text('<Response></Response>', 'text/xml') : { ok: true });
       // Twilio and the SMS gateways resend a message they think was lost: one message id is taken once.
-      if (!firstSeen(app, ctx.params.loc, 'sms-hook', inboundMessageId(b))) return reply();
-      receiveMessage(app, ctx.params.loc, { channel: 'sms', from, body });
+      if (!(await firstSeen(app, ctx.params.loc, 'sms-hook', inboundMessageId(b)))) return reply();
+      await receiveMessage(app, ctx.params.loc, { channel: 'sms', from, body });
       return reply();
     });
     // Mail forwarding services (e.g. Cloudflare Email Workers, ImprovMX, Mailgun routes) post here.
-    router.post('/hooks/:loc/email', 'public', (ctx) => {
-      checkKey(ctx.params.loc, ctx.query.get('key'));
+    router.post('/hooks/:loc/email', 'public', async (ctx) => {
+      await checkKey(ctx.params.loc, ctx.query.get('key'));
       const b = ctx.body;
       const rawFrom = String(b.from ?? b.sender ?? b.From ?? '');
       const email = rawFrom.match(/<([^>]+)>/)?.[1] ?? rawFrom;
@@ -162,8 +162,8 @@ export const conversationsModule: Module = {
       const body = scalar(b.text ?? b['body-plain'] ?? b.body ?? b.html ?? '');
       if (!email.includes('@') || !body) throw bad('from/text fehlen');
       // Forwarding services retry when they miss our answer: the same Message-Id is taken once.
-      if (!firstSeen(app, ctx.params.loc, 'email-hook', inboundMessageId(b))) return { ok: true, duplicate: true };
-      receiveMessage(app, ctx.params.loc, { channel: 'email', from: email.trim(), name, subject: String(b.subject ?? b.Subject ?? ''), body, to: String(b.to ?? b.recipient ?? b.To ?? '').slice(0, 1000) });
+      if (!(await firstSeen(app, ctx.params.loc, 'email-hook', inboundMessageId(b)))) return { ok: true, duplicate: true };
+      await receiveMessage(app, ctx.params.loc, { channel: 'email', from: email.trim(), name, subject: String(b.subject ?? b.Subject ?? ''), body, to: String(b.to ?? b.recipient ?? b.To ?? '').slice(0, 1000) });
       return { ok: true };
     });
   },

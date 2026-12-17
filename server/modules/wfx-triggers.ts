@@ -176,7 +176,7 @@ export const wfxTriggersModule: Module = {
       const form = (await db.get<any>('SELECT id, location_id, name FROM forms WHERE id = ?', ctx.params.id));
       if (!form) throw notFound();
       // Only while a workflow listens: no workflow, nothing is stored.
-      if (!listening(form.location_id, form.id)) return { ok: true, tracked: false };
+      if (!(await listening(form.location_id, form.id))) return { ok: true, tracked: false };
       const b = ctx.body ?? {};
       const email = typeof b.email === 'string' ? normalizeEmail(b.email) : '';
       const phone = typeof b.phone === 'string' ? normalizePhone(b.phone) : '';
@@ -190,7 +190,7 @@ export const wfxTriggersModule: Module = {
       const key = partialKey(data);
       await db.run(
         `INSERT INTO wfx_form_partials (id, location_id, form_id, key, data, page, status, started_at, last_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)
-         ON CONFLICT(form_id, key) DO UPDATE SET data = excluded.data, page = excluded.page, last_at = excluded.last_at, status = CASE WHEN status = 'fired' THEN 'fired' ELSE 'open' END`,
+         ON CONFLICT(form_id, key) DO UPDATE SET data = excluded.data, page = excluded.page, last_at = excluded.last_at, status = CASE WHEN wfx_form_partials.status = 'fired' THEN 'fired' ELSE 'open' END`,
         newId(),
         form.location_id,
         form.id,
@@ -224,7 +224,7 @@ export const wfxTriggersModule: Module = {
     /** One day of a birthday/anniversary workflow (`today`: the day it runs for; `late`: days it comes late, 0 = on time). */
     const dateScanDay = async (type: string, wf: any, today: string, late: number) => {
       const c = wf.trigger.config ?? {};
-      if (!once('date-run', `${wf.id}:${today}`)) return;
+      if (!(await once('date-run', `${wf.id}:${today}`))) return;
       const offset = Math.trunc(Number(c.offset_days) || 0);
       // the day the date itself falls on: today minus the offset (3 days before → the date is 3 days ahead)
       const day = addDaysYmd(today, -offset);
@@ -250,7 +250,7 @@ export const wfxTriggersModule: Module = {
         const years = born ? Number(day.slice(0, 4)) - born : null;
         if (type === 'contact.anniversary' && (years === null || years < Math.max(0, Number(c.min_years ?? 1)))) continue;
         if (type === 'contact.birthday' && years !== null && (years < 0 || years > 130)) continue;
-        if (!once(`${type}`, `${wf.id}:${r.id}:${day.slice(0, 4)}`)) continue;
+        if (!(await once(`${type}`, `${wf.id}:${r.id}:${day.slice(0, 4)}`))) continue;
         // every year the same contact runs through again
         await fire({ ...wf, settings: { ...wf.settings, allow_reentry: true } }, r.id, { date: String(r.d).slice(0, 10), [type === 'contact.birthday' ? 'age' : 'years']: years, day, ...(late ? { late_days: late } : {}) });
         await pause();
@@ -271,7 +271,7 @@ export const wfxTriggersModule: Module = {
           ...(ch ? [ch] : []),
         ));
         for (const r of rows) {
-          if (!once('conversation.unanswered', `${wf.id}:${r.message_id}`)) continue;
+          if (!(await once('conversation.unanswered', `${wf.id}:${r.message_id}`))) continue;
           await fire(wf, r.contact_id, { conversationId: r.conversation_id, message: { id: r.message_id, channel: r.channel, subject: r.subject, body: r.body }, minutes: Math.round((at.getTime() - Date.parse(r.last_message_at)) / 60_000) });
         }
       }
@@ -283,7 +283,7 @@ export const wfxTriggersModule: Module = {
         const minutes = Math.max(1, Number(c.minutes_before) || 60);
         const rows = (await db.all<any>(`SELECT * FROM appointments WHERE location_id = ? AND status = 'confirmed' AND contact_id IS NOT NULL AND start_at > ? AND start_at <= ? ${c.calendar_id ? 'AND calendar_id = ?' : ''} ORDER BY start_at LIMIT 200`, wf.location_id, at.toISOString(), new Date(at.getTime() + minutes * 60_000).toISOString(), ...(c.calendar_id ? [c.calendar_id] : [])));
         for (const a of rows) {
-          if (!once('appointment.starts_soon', `${wf.id}:${a.id}:${a.start_at}`)) continue;
+          if (!(await once('appointment.starts_soon', `${wf.id}:${a.id}:${a.start_at}`))) continue;
           await fire(wf, a.contact_id, { appointment: a, calendarId: a.calendar_id, minutesToStart: Math.round((Date.parse(a.start_at) - at.getTime()) / 60_000) });
         }
       }
@@ -299,7 +299,7 @@ export const wfxTriggersModule: Module = {
         // something must still be open: an invoice settled by payments and a credit note stays "sent" but is not overdue
         const rows = (await db.all<any>(`SELECT * FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'sent' AND total_cents - paid_cents - credited_cents - deducted_cents > 0 AND contact_id IS NOT NULL AND due_at ${days > 0 ? '<' : '<='} ? AND due_at > ? ORDER BY due_at LIMIT 200`, wf.location_id, cutoff, new Date(at.getTime() - 120 * 864e5).toISOString()));
         for (const i of rows) {
-          if (!once('invoice.overdue', `${wf.id}:${i.id}`)) continue;
+          if (!(await once('invoice.overdue', `${wf.id}:${i.id}`))) continue;
           await fire(wf, i.contact_id, { invoice: { ...i, items: undefined }, invoiceId: i.id, daysOverdue: daysOverdue(i.due_at, at, tz) });
         }
       }
@@ -312,7 +312,7 @@ export const wfxTriggersModule: Module = {
         const minutes = Math.max(1, Number(c.minutes) || 30);
         const rows = (await db.all<any>(`SELECT * FROM wfx_form_partials WHERE location_id = ? AND status = 'open' AND last_at <= ? ${c.form_id ? 'AND form_id = ?' : ''} ORDER BY last_at LIMIT 100`, wf.location_id, new Date(at.getTime() - minutes * 60_000).toISOString(), ...(c.form_id ? [c.form_id] : [])));
         for (const p of rows) {
-          if (!once('form.abandoned', `${wf.id}:${p.id}:${p.last_at}`)) continue;
+          if (!(await once('form.abandoned', `${wf.id}:${p.id}:${p.last_at}`))) continue;
           const data = JSON.parse(p.data);
           const form = (await db.get<any>('SELECT id, name FROM forms WHERE id = ?', p.form_id));
           // an existing contact is found, never changed; a new one is created quietly (no "Kontakt angelegt" workflows) and tagged
@@ -320,7 +320,7 @@ export const wfxTriggersModule: Module = {
           let contactId = (data.email ? (await db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', p.location_id, data.email))?.id : undefined) ?? (data.phone && !data.email ? (await db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', p.location_id, data.phone))?.id : undefined);
           if (!contactId) {
             contactId = (await upsertContact(app, p.location_id, data, { source: `Form cancelled: ${form?.name ?? ''}`, quiet: true, publicInput: true })).contact.id;
-            addTags(app, p.location_id, contactId, ['formular-abgebrochen']);
+            await addTags(app, p.location_id, contactId, ['formular-abgebrochen']);
           }
           await fire(wf, contactId, { formId: p.form_id, form: { id: p.form_id, name: form?.name ?? '' }, partial: data, page: p.page });
           await db.run(`UPDATE wfx_form_partials SET status = 'fired' WHERE id = ?`, p.id);

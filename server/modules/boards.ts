@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Ctx, type RawResult } from '../core/http.js';
 import { now } from '../core/util.js';
@@ -71,7 +72,7 @@ export const boardsModule: Module = {
       `,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
     const hub = new BoardsHub();
     app.services.boardsHub = hub;
@@ -92,8 +93,8 @@ export const boardsModule: Module = {
         return [];
       }
     };
-    const allowedHosts = async () => [...new Set([...DEFAULT_EMBED_HOSTS, ...(await customHosts())])];
-    app.services.boardsEmbedHosts = allowedHosts;
+    let allowedCache = [...new Set([...DEFAULT_EMBED_HOSTS, ...(await customHosts())])];
+    app.services.boardsEmbedHosts = () => allowedCache;
 
     const env = (locationId: string) => ({ reg, env: { app, locationId } });
 
@@ -131,7 +132,7 @@ export const boardsModule: Module = {
     /** Tells everybody looking: the board now shows this version. */
     const publish = async (board: BoardRow, ctx: Ctx, kind: string, summary: string, clientId = '') => {
       const actor = (await actorOf(app, ctx));
-      hub.publish(board.id, 'board', {
+      await hub.publish(board.id, 'board', {
         board_id: board.id,
         version: board.head,
         kind,
@@ -141,7 +142,7 @@ export const boardsModule: Module = {
         client_id: clientId,
         updated_at: board.updated_at,
         state: stateOf(board),
-        can_undo: canUndo(app, board),
+        can_undo: (await canUndo(app, board)),
         can_redo: canRedo(board),
       });
     };
@@ -149,7 +150,7 @@ export const boardsModule: Module = {
       ctx.skipAfterWrite = true;
       await app.services.audit?.({ ctx, actor: (await actorOf(app, ctx)).name, action, route: `${ctx.method} ${ctx.path.replace(board.id, ':id')}`, entityId: board.id, summary: `${board.name}: ${summary}` });
     };
-    const full = async (ctx: Ctx, b: BoardRow, access: Access) => boardOut(app, ctx, b, access, { full: true, home: (await homeId(ctx)) === b.id, viewers: hub.viewers(b.id) });
+    const full = async (ctx: Ctx, b: BoardRow, access: Access) => await boardOut(app, ctx, b, access, { full: true, home: (await homeId(ctx)) === b.id, viewers: hub.viewers(b.id) });
 
     // --- the service other modules use ------------------------------------------------------------------------------------
     /** Applies a patch to a board for a caller and saves it as a version (or just checks it with dryRun). */
@@ -161,7 +162,7 @@ export const boardsModule: Module = {
       const before = JSON.stringify(stateOf(board));
       if (JSON.stringify(r.state) === before) return { result: r, saved: null };
       const saved = (await saveState(app, ctx, board, r.state, { kind: o.kind ?? (await kindOf(ctx)), summary: o.summary ?? r.summary, ops: r.ops, prompt: o.prompt }));
-      publish(saved.board, ctx, saved.version.kind, saved.version.summary, o.clientId);
+      await publish(saved.board, ctx, saved.version.kind, saved.version.summary, o.clientId);
       await audit(ctx, 'boards.patch', saved.board, saved.version.summary);
       return { result: r, saved };
     };
@@ -223,7 +224,7 @@ export const boardsModule: Module = {
           return { options: list(await call('/api/calc/scenarios'), (r) => r.id, (r) => r.name) };
         case 'wiki_pages': {
           // Only pages of spaces the viewer may open; the guard of the wiki area applies first.
-          const why = denial(app, ctx, '/api/wiki');
+          const why = await denial(app, ctx, '/api/wiki');
           if (why) throw new HttpError(403, why);
           const spaces = (await accessibleSpaces(app, ctx)).map((s) => s.space);
           if (!spaces.length) return { options: [] };
@@ -240,7 +241,7 @@ export const boardsModule: Module = {
         case 'plugin_widgets': {
           const svc = app.services.plugins;
           if (!svc || !ctx.user) return { options: [] };
-          const options = (svc.activeFor(ctx.user, ctx.locationId) as any[]).flatMap((a) => (a.manifest.entries.widgets ?? []).map((wd: any) => ({ value: `${a.plugin.slug}:${wd.id}`, label: `${a.plugin.name}: ${wd.title}`, hint: a.plugin.name })));
+          const options = ((await svc.activeFor(ctx.user, ctx.locationId)) as any[]).flatMap((a) => (a.manifest.entries.widgets ?? []).map((wd: any) => ({ value: `${a.plugin.slug}:${wd.id}`, label: `${a.plugin.name}: ${wd.title}`, hint: a.plugin.name })));
           return { options: options.filter((o) => !q || o.label.toLowerCase().includes(q)) };
         }
         default:
@@ -259,6 +260,7 @@ export const boardsModule: Module = {
         if (!DEFAULT_EMBED_HOSTS.includes(c) && !hosts.includes(c)) hosts.push(c);
       }
       await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', HOSTS_KEY, JSON.stringify(hosts));
+      allowedCache = [...new Set([...DEFAULT_EMBED_HOSTS, ...(await customHosts())])];
       return { defaults: DEFAULT_EMBED_HOSTS, custom: hosts, can_edit: true };
     });
 
@@ -271,7 +273,7 @@ export const boardsModule: Module = {
       const u = ctx.user!;
       if (u.role !== 'admin' && !u.locations.includes(p.home_location_id)) return null;
       const there: Ctx = { ...ctx, locationId: p.home_location_id };
-      if (denial(app, there, '/api/boards')) return null;
+      if (await denial(app, there, '/api/boards')) return null;
       const b = (await db.get<BoardRow>('SELECT * FROM boards WHERE id = ? AND location_id = ?', p.home_board_id, p.home_location_id));
       if (!b || !(b.owner_id === u.id || u.role === 'admin' || b.scope === 'shared')) return null;
       return { board_id: b.id, location_id: b.location_id, name: b.name, icon: b.icon };
@@ -289,26 +291,26 @@ export const boardsModule: Module = {
         now(),
       );
     };
-    router.get('/api/boards/home', 'location', async (ctx) => ({ home: homeOut(ctx), auto_apply: (await prefsOf(ctx))?.auto_apply ?? 'layout' }));
+    router.get('/api/boards/home', 'location', async (ctx) => ({ home: (await homeOut(ctx)), auto_apply: (await prefsOf(ctx))?.auto_apply ?? 'layout' }));
     router.put('/api/boards/home', 'location', async (ctx) => {
       person(ctx);
       if (ctx.body?.board_id === null || ctx.body?.board_id === '') {
-        savePrefs(ctx, { home_location_id: null, home_board_id: null });
+        await savePrefs(ctx, { home_location_id: null, home_board_id: null });
         return { home: null };
       }
       const { board } = (await loadBoard(app, ctx, String(ctx.body?.board_id ?? '')));
-      savePrefs(ctx, { home_location_id: board.location_id, home_board_id: board.id });
-      return { home: homeOut(ctx) };
+      await savePrefs(ctx, { home_location_id: board.location_id, home_board_id: board.id });
+      return { home: (await homeOut(ctx)) };
     });
     router.get('/api/boards/prefs', 'location', async (ctx) => {
       person(ctx);
-      return { auto_apply: (await prefsOf(ctx))?.auto_apply ?? 'layout', home: homeOut(ctx) };
+      return { auto_apply: (await prefsOf(ctx))?.auto_apply ?? 'layout', home: (await homeOut(ctx)) };
     });
-    router.put('/api/boards/prefs', 'location', (ctx) => {
+    router.put('/api/boards/prefs', 'location', async (ctx) => {
       person(ctx);
       const v = String(ctx.body?.auto_apply ?? '');
       if (!['off', 'layout'].includes(v)) throw bad('auto_apply: off oder layout');
-      savePrefs(ctx, { auto_apply: v });
+      await savePrefs(ctx, { auto_apply: v });
       return { auto_apply: v };
     });
 
@@ -316,8 +318,8 @@ export const boardsModule: Module = {
     router.get('/api/boards', 'location', async (ctx) => {
       const all = ctx.query.get('all') === '1' && ctx.user?.role === 'admin';
       const home = (await homeId(ctx));
-      const boards = (await visibleBoards(app, ctx, { all })).map(({ board, access }) => boardOut(app, ctx, board, access, { home: home === board.id, viewers: hub.viewers(board.id) }));
-      return { boards, home: ctx.user ? homeOut(ctx) : null, auto_apply: ctx.user ? ((await prefsOf(ctx))?.auto_apply ?? 'layout') : 'off', limits: { boards: LIMITS.boardsPerLocation, personal: LIMITS.personalPerUser } };
+      const boards = await asyncMap(await visibleBoards(app, ctx, { all }), async ({ board, access }) => await boardOut(app, ctx, board, access, { home: home === board.id, viewers: hub.viewers(board.id) }));
+      return { boards, home: ctx.user ? await homeOut(ctx) : null, auto_apply: ctx.user ? ((await prefsOf(ctx))?.auto_apply ?? 'layout') : 'off', limits: { boards: LIMITS.boardsPerLocation, personal: LIMITS.personalPerUser } };
     });
 
     /** What a new board starts from: nothing, a starter, a saved template of the sub-account / the Marktplatz, or a copy of a board. */
@@ -400,7 +402,7 @@ export const boardsModule: Module = {
       const { board } = (await loadBoard(app, ctx, ctx.params.id, 'owner'));
       await db.run('UPDATE board_prefs SET home_board_id = NULL, home_location_id = NULL WHERE home_board_id = ?', board.id);
       await deleteBoard(app, board);
-      hub.closeBoard(board.id);
+      await hub.closeBoard(board.id);
       return { ok: true };
     });
 
@@ -432,12 +434,12 @@ export const boardsModule: Module = {
         // not risky after all: apply for real
         const again = (await apply(ctx, board, b.ops, { expectedVersion: expected, strict: typeof b.strict === 'boolean' ? b.strict : undefined, summary: b.summary ? cleanLine(b.summary, 300) : undefined, clientId: String(b.client_id ?? '') }));
         const current = again.saved?.board ?? board;
-        return { ok: true, unchanged: !again.saved, version: current.head, changes: again.result.changes, summary: again.result.summary, risk: again.result.risk, created: again.result.created, board: full(ctx, current, access) };
+        return { ok: true, unchanged: !again.saved, version: current.head, changes: again.result.changes, summary: again.result.summary, risk: again.result.risk, created: again.result.created, board: (await full(ctx, current, access)) };
       }
       if (b.dry_run) return { ok: res.ok, errors: res.errors, changes: res.changes, summary: res.summary, risk: res.risk, version: board.head };
       if (!res.ok) throw bad(res.errors.join(' · '));
       const current = r.saved?.board ?? board;
-      return { ok: true, unchanged: !r.saved, version: current.head, changes: res.changes, summary: res.summary, risk: res.risk, created: res.created, board: full(ctx, current, access) };
+      return { ok: true, unchanged: !r.saved, version: current.head, changes: res.changes, summary: res.summary, risk: res.risk, created: res.created, board: (await full(ctx, current, access)) };
     });
 
     /** The same check without saving – a pure read, so the agent may run it without a confirmation. */
@@ -452,14 +454,14 @@ export const boardsModule: Module = {
     router.post('/api/boards/:id/undo', 'location', async (ctx) => {
       const { board, access } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const r = (await undoBoard(app, ctx, board));
-      publish(r.board, ctx, 'undo', `Rückgängig: ${r.from.summary}`, String(ctx.body?.client_id ?? ''));
+      await publish(r.board, ctx, 'undo', `Rückgängig: ${r.from.summary}`, String(ctx.body?.client_id ?? ''));
       await audit(ctx, 'boards.undo', r.board, `Rückgängig: ${r.from.summary}`);
       return full(ctx, r.board, access);
     });
     router.post('/api/boards/:id/redo', 'location', async (ctx) => {
       const { board, access } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const r = (await redoBoard(app, ctx, board));
-      publish(r.board, ctx, 'redo', `Wiederhergestellt: ${r.to.summary}`, String(ctx.body?.client_id ?? ''));
+      await publish(r.board, ctx, 'redo', `Wiederhergestellt: ${r.to.summary}`, String(ctx.body?.client_id ?? ''));
       await audit(ctx, 'boards.redo', r.board, `Wiederhergestellt: ${r.to.summary}`);
       return full(ctx, r.board, access);
     });
@@ -482,14 +484,14 @@ export const boardsModule: Module = {
       const spec = normalizeSpec({ ...st.spec, widgets, ...(Object.keys(custom).length ? { custom } : { custom: undefined }) }, (t) => reg.limits(t));
       const summary = `Anordnung für ${bp === 'md' ? 'Tablet' : 'Handy'} zurückgesetzt`;
       const saved = (await saveState(app, ctx, board, { ...st, spec }, { kind: (await kindOf(ctx)), summary, ops: [] }));
-      publish(saved.board, ctx, saved.version.kind, summary, String(ctx.body?.client_id ?? ''));
+      await publish(saved.board, ctx, saved.version.kind, summary, String(ctx.body?.client_id ?? ''));
       await audit(ctx, 'boards.patch', saved.board, summary);
       return full(ctx, saved.board, access);
     });
 
     router.get('/api/boards/:id/versions', 'location', async (ctx) => {
       const { board } = (await loadBoard(app, ctx, ctx.params.id));
-      return { versions: listVersions(app, board, Number(ctx.query.get('limit')) || 100), head: board.head, can_undo: canUndo(app, board), can_redo: canRedo(board) };
+      return { versions: (await listVersions(app, board, Number(ctx.query.get('limit')) || 100)), head: board.head, can_undo: (await canUndo(app, board)), can_redo: canRedo(board) };
     });
     router.get('/api/boards/:id/versions/:n', 'location', async (ctx) => {
       const { board } = (await loadBoard(app, ctx, ctx.params.id));
@@ -501,7 +503,7 @@ export const boardsModule: Module = {
     router.post('/api/boards/:id/versions/:n/restore', 'location', async (ctx) => {
       const { board, access } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const saved = (await restoreVersion(app, ctx, board, Number(ctx.params.n)));
-      publish(saved.board, ctx, 'restore', saved.version.summary, String(ctx.body?.client_id ?? ''));
+      await publish(saved.board, ctx, 'restore', saved.version.summary, String(ctx.body?.client_id ?? ''));
       await audit(ctx, 'boards.restore', saved.board, saved.version.summary);
       return full(ctx, saved.board, access);
     });

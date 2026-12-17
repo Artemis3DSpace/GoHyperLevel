@@ -255,13 +255,13 @@ export const draftNumber = () => `${DRAFT_PREFIX}${token(6).replace(/[^A-Za-z0-9
  * A number that already exists (imported documents) is skipped; that is the only way a number is left out.
  */
 export async function allocateNumber(app: App, loc: string, range: RangeKey, issuedAt: string): Promise<string> {
-  const cfg = rangeCfg(billingSettings(app, loc), range);
+  const cfg = rangeCfg((await billingSettings(app, loc)), range);
   const year = ymdInTz(new Date(issuedAt), (await tzOf(app, loc))).slice(0, 4);
   const period = rangePeriod(cfg, year);
   for (let i = 0; i < 1000; i++) {
     const row = (await app.db.get<{ last: number }>(
       `INSERT INTO invoice_counters (location_id, range, period, last) VALUES (?, ?, ?, ?)
-       ON CONFLICT(location_id, range, period) DO UPDATE SET last = last + 1 RETURNING last`,
+       ON CONFLICT(location_id, range, period) DO UPDATE SET last = invoice_counters.last + 1 RETURNING invoice_counters.last`,
       loc,
       range,
       period,
@@ -277,7 +277,7 @@ export const rangeOf = (inv: Pick<Inv, 'kind' | 'credit_type'>): RangeKey => (in
 
 /** Where each range stands: the settings, the last number given out and the next one. */
 export async function rangeStatus(app: App, loc: string, range: RangeKey) {
-  const cfg = rangeCfg(billingSettings(app, loc), range);
+  const cfg = rangeCfg((await billingSettings(app, loc)), range);
   const year = ymdInTz(new Date(), (await tzOf(app, loc))).slice(0, 4);
   const period = rangePeriod(cfg, year);
   const row = (await app.db.get<{ last: number }>('SELECT last FROM invoice_counters WHERE location_id = ? AND range = ? AND period = ?', loc, range, period));
@@ -421,13 +421,13 @@ export async function finaliseInvoice(app: App, loc: string, invoiceId: string, 
       ));
       if (shut.changes) {
         closed = (await mustInvoice(app, loc, inv.ref_id));
-        invAudit(app, loc, inv.ref_id, 'invoice.credited', `Vollständig gutgeschrieben (${number}) – geschlossen`, actor);
+        await invAudit(app, loc, inv.ref_id, 'invoice.credited', `Vollständig gutgeschrieben (${number}) – geschlossen`, actor);
       }
     }
     await invAudit(app, loc, invoiceId, o.adopt ? 'invoice.adopted' : 'invoice.finalised', `${number} · ${centsToMoney(totals.total_cents, inv.currency)} · SHA-256 ${hash.slice(0, 16)}…`, actor);
     return { invoice: await mustInvoice(app, loc, invoiceId), warnings, closed };
   }));
-  if (fin.closed?.contact_id) logActivity(app, loc, fin.closed.contact_id, 'invoice.credited', `Rechnung ${fin.closed.number} vollständig gutgeschrieben – geschlossen`);
+  if (fin.closed?.contact_id) await logActivity(app, loc, fin.closed.contact_id, 'invoice.credited', `Rechnung ${fin.closed.number} vollständig gutgeschrieben – geschlossen`);
   const inv = fin.invoice;
   if (inv.contact_id) await logActivity(app, loc, inv.contact_id, 'invoice.finalised', `${inv.kind === 'credit_note' ? (inv.credit_type === 'storno' ? 'Stornorechnung' : 'Gutschrift') : 'Rechnung'} ${inv.number} festgeschrieben (${centsToMoney(inv.total_cents, inv.currency)})`);
   app.events.emit(loc, 'invoice.finalised', { contactId: inv.contact_id, invoice: stripSnapshot(inv) });
@@ -642,7 +642,7 @@ export async function createCreditNote(app: App, loc: string, invoiceId: string,
   const reason = clip(input.reason, 300);
   const cn = (await app.db.tx(async () => {
     const row = (await insertCreditNote(app, loc, orig, { type: 'credit', items: negateItems(items), title: `Credit note for ${orig.number}${orig.title ? ` – ${orig.title}` : ''}`.slice(0, 300), notes: reason ? `Reason: ${reason}` : '' }));
-    invAudit(app, loc, orig.id, 'credit_note.created', `Draft credit note for ${centsToMoney(Math.abs(row.total_cents), orig.currency)}${rest ? ' (remaining balance)' : ''}`, actor);
+    await invAudit(app, loc, orig.id, 'credit_note.created', `Draft credit note for ${centsToMoney(Math.abs(row.total_cents), orig.currency)}${rest ? ' (remaining balance)' : ''}`, actor);
     return row;
   }));
   return warnings.length ? Object.assign(cn, { warnings }) : cn;
@@ -695,8 +695,8 @@ export async function convertEstimate(app: App, loc: string, estimateId: string,
   };
   await app.db.tx(async () => {
     await app.db.insert('invoices', row);
-    invAudit(app, loc, row.id, 'invoice.created_from_quote', `aus Angebot ${est.number}`, actor);
-    invAudit(app, loc, est.id, 'quote.converted', `Rechnungsentwurf erzeugt`, actor);
+    await invAudit(app, loc, row.id, 'invoice.created_from_quote', `aus Angebot ${est.number}`, actor);
+    await invAudit(app, loc, est.id, 'quote.converted', `Rechnungsentwurf erzeugt`, actor);
   });
   return mustInvoice(app, loc, row.id);
 }
@@ -779,7 +779,7 @@ export async function revertPayment(app: App, loc: string, invoiceId: string, pa
       back += x.amount_cents;
     }
     await app.db.run(`UPDATE invoices SET paid_cents = MAX(0, paid_cents - ?), status = CASE WHEN status = 'paid' THEN 'sent' ELSE status END, paid_at = NULL, updated_at = ? WHERE id = ?`, back, t, invoiceId);
-    invAudit(app, loc, invoiceId, 'payment.reverted', `${centsToMoney(back, inv.currency)}${reason ? ` · ${clip(reason, 120)}` : ''}`, actor);
+    await invAudit(app, loc, invoiceId, 'payment.reverted', `${centsToMoney(back, inv.currency)}${reason ? ` · ${clip(reason, 120)}` : ''}`, actor);
     return mustInvoice(app, loc, invoiceId);
   }));
 }
@@ -830,7 +830,7 @@ export async function backfillSnapshots(app: App, limit = 2000): Promise<number>
         const snapshot: DocSnapshot = { ...doc, tax_mode: mode, vies: null };
         const hash = snapshotHash(snapshot);
         await app.db.run('UPDATE invoices SET snapshot = ?, doc_hash = ? WHERE id = ? AND doc_hash IS NULL', JSON.stringify(snapshot), hash, r.id);
-        invAudit(app, r.location_id, r.id, 'invoice.migrated', `Festgeschrieben beim Update auf die neue Rechnungsstellung · SHA-256 ${hash.slice(0, 16)}…`);
+        await invAudit(app, r.location_id, r.id, 'invoice.migrated', `Festgeschrieben beim Update auf die neue Rechnungsstellung · SHA-256 ${hash.slice(0, 16)}…`);
         n++;
       });
     } catch (e) {
@@ -867,7 +867,7 @@ export async function adoptStragglers(app: App, loc?: string, limit = 50): Promi
         adoptFailed.set(r.id, nowMs);
         continue;
       }
-      finaliseInvoice(app, r.location_id, r.id, { adopt: true });
+      await finaliseInvoice(app, r.location_id, r.id, { adopt: true });
       n++;
     } catch (e) {
       adoptFailed.set(r.id, nowMs);

@@ -48,7 +48,7 @@ beforeAll(async () => {
   personal = (await t.api.post('/api/boards', { name: 'Mein Board' })).data;
   await t.api.post('/api/boards', { name: 'Fremd', scope: 'shared' }, { 'x-location-id': other });
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('MCP tools', () => {
   it('are offered with their schemas, classes and group', () => {
@@ -188,7 +188,7 @@ describe('the native app', () => {
   });
 
   it('keeps the sub-account and the member rights: no foreign boards, no access without the Dashboard area', async () => {
-    const theirs = t.app.db.get<any>('SELECT id FROM boards WHERE location_id = ?', other)!.id;
+    const theirs = (await t.app.db.get<any>('SELECT id FROM boards WHERE location_id = ?', other))!.id;
     expect((await app('GET', `/api/mobile/boards/${theirs}?location=${loc}`)).status).toBe(404);
     expect((await app('GET', `/api/mobile/boards/${theirs}/data?location=${loc}`)).status).toBe(404);
     expect((await app('GET', `/api/mobile/boards/${shared.id}?location=${other}`)).status).toBe(404);

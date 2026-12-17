@@ -45,8 +45,8 @@ export async function notifyMember(app: App, n: MemberNotice): Promise<boolean> 
     // The planner's list is missing (module not installed): push and app feed still go out.
     console.error('[notify]', (e as Error).message);
   }
-  void Promise.resolve(app.services.pushNotify?.({ locationId: n.locationId, userIds: [n.userId], kind: n.push ?? 'tasks', title: row.title, body: row.body, url: row.link, tag: `${n.kind}-${n.ref ?? row.id}` })).catch((e) => console.error('[notify] push', (e as Error).message));
-  app.services.mobileFeed?.({ locationId: n.locationId, type: n.kind, area: n.area ?? '', userId: n.userId, title: row.title, body: row.body, link: row.link, ref: n.ref ?? `${n.kind}:${row.id}` });
+  void Promise.resolve((await app.services.pushNotify?.({ locationId: n.locationId, userIds: [n.userId], kind: n.push ?? 'tasks', title: row.title, body: row.body, url: row.link, tag: `${n.kind}-${n.ref ?? row.id}` }))).catch((e) => console.error('[notify] push', (e as Error).message));
+  await app.services.mobileFeed?.({ locationId: n.locationId, type: n.kind, area: n.area ?? '', userId: n.userId, title: row.title, body: row.body, link: row.link, ref: n.ref ?? `${n.kind}:${row.id}` });
   return true;
 }
 

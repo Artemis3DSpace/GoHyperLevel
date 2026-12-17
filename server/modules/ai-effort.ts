@@ -138,7 +138,7 @@ export const aiEffortModule: Module = {
           else delete next.caps![k];
         }
       }
-      save(scope, next);
+      await save(scope, next);
       return view(ctx.locationId);
     });
   },

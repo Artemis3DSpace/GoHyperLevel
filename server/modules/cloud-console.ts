@@ -219,8 +219,8 @@ export const cloudConsoleModule: Module = {
       }
       await db.run(`DELETE FROM cloud_mails WHERE tenant_id = ? AND kind IN ('trial_ending', 'trial_expired')`, t.id);
       await db.run('UPDATE cloud_tenants SET read_only_since = NULL, schedule_notified_at = NULL, deletion_at = CASE WHEN deletion_reason = ? THEN deletion_at ELSE NULL END, updated_at = ? WHERE id = ?', 'self', now(), t.id);
-      syncChildren(app, t);
-      logCloudEvent(app, t.id, 'trial_extended', `+${days} Tage bis ${fmtDay(end.toISOString())}`);
+      await syncChildren(app, t);
+      await logCloudEvent(app, t.id, 'trial_extended', `+${days} Tage bis ${fmtDay(end.toISOString())}`);
       await app.services.audit?.({ ctx, action: 'cloud.trial.extend', summary: `Testphase um ${days} Tage verlängert`, entityId: t.id, locationId: t.location_id });
       return tenantSummary(app, (await need(t.id)));
     });
@@ -234,7 +234,7 @@ export const cloudConsoleModule: Module = {
       const months = b.months === undefined || b.months === null || b.months === '' ? 0 : Number(b.months);
       if (!Number.isInteger(months) || months < 0 || months > 60) throw bad('Monate: 0 (unbefristet) bis 60');
       const until = months ? new Date(new Date().setMonth(new Date().getMonth() + months)).toISOString() : null;
-      upsertSubscription(app, {
+      await upsertSubscription(app, {
         location_id: t.location_id,
         plan_id: planIdOf(b.plan),
         interval: 'month',
@@ -247,8 +247,8 @@ export const cloudConsoleModule: Module = {
         ...transition({ status: 'canceled', past_due_since: null, grace_until: null, paused_at: null, canceled_at: null }, 'active', new Date(), 0),
       });
       await db.run('UPDATE cloud_tenants SET comped = 1, comp_until = ?, read_only_since = NULL, schedule_notified_at = NULL, deletion_at = NULL, deletion_reason = ?, updated_at = ? WHERE id = ?', until, '', now(), t.id);
-      syncChildren(app, t);
-      logCloudEvent(app, t.id, 'comped', `${PLAN_INFO[b.plan as PlanKey].name}${until ? ` bis ${fmtDay(until)}` : ' unbefristet'}`);
+      await syncChildren(app, t);
+      await logCloudEvent(app, t.id, 'comped', `${PLAN_INFO[b.plan as PlanKey].name}${until ? ` bis ${fmtDay(until)}` : ' unbefristet'}`);
       await app.services.audit?.({ ctx, action: 'cloud.comp', summary: `Tarif geschenkt: ${PLAN_INFO[b.plan as PlanKey].name}`, entityId: t.id, locationId: t.location_id });
       return tenantSummary(app, (await need(t.id)));
     });
@@ -264,7 +264,7 @@ export const cloudConsoleModule: Module = {
       const t = (await need(ctx.params.id));
       if (!supportActive(t)) throw new HttpError(403, 'Der Kunde hat den Support-Zugriff nicht freigegeben (Einstellungen → Cloud-Konto → Support-Zugriff).');
       const why = str(ctx.body?.reason, 'Grund', { max: 300 });
-      logCloudEvent(app, t.id, 'support_open', why);
+      await logCloudEvent(app, t.id, 'support_open', why);
       await app.services.audit?.({ ctx, action: 'cloud.support.open', summary: `Support hat das Konto geöffnet${why ? `: ${why}` : ''}`, locationId: t.location_id, entityId: t.id });
       return { location_id: t.location_id, url: `${app.baseUrl()}/app?loc=${t.location_id}`, until: t.support_until };
     });
@@ -310,7 +310,7 @@ export const cloudConsoleModule: Module = {
       }
       if (next.default_snapshot_id && !(await db.get('SELECT id FROM snapshots WHERE id = ?', next.default_snapshot_id))) throw bad('Snapshot nicht gefunden');
       if (next.mail_location_id && !(await app.location(next.mail_location_id))) throw bad('Absender-Sub-Account nicht gefunden');
-      saveCloudSettings(app, next);
+      await saveCloudSettings(app, next);
       await app.services.audit?.({ ctx, action: 'cloud.settings', summary: 'Cloud-Einstellungen geändert' });
       return settingsOut();
     });
@@ -325,7 +325,7 @@ export const cloudConsoleModule: Module = {
       const body = String(ctx.body?.body ?? '');
       if (body.trim().length < 20) throw bad('Der Text ist zu kurz');
       if (body.length > 100_000) throw bad('Der Text ist zu lang');
-      setLegal(app, ctx.params.doc, body, ctx.user?.email ?? '');
+      await setLegal(app, ctx.params.doc, body, ctx.user?.email ?? '');
       await app.services.audit?.({ ctx, action: 'cloud.legal', summary: `${LEGAL_TITLE[ctx.params.doc]} geändert` });
       return legalOut(ctx.params.doc);
     });

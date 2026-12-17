@@ -124,9 +124,9 @@ export const voiceAiModule: Module = {
       Object.assign(ses, patch);
       await db.update('voice_ai_sessions', ses.id, { ...patch, last_at: now() });
     };
-    const say = (ses: Session, role: Turn['role'], line: string) => {
+    const say = async (ses: Session, role: Turn['role'], line: string) => {
       if (!line.trim()) return;
-      save(ses, { transcript: [...ses.transcript, { role, text: redactSecrets(line.trim()).slice(0, 2000), at: now() }] });
+      await save(ses, { transcript: [...ses.transcript, { role, text: redactSecrets(line.trim()).slice(0, 2000), at: now() }] });
     };
     const record = (ses: Session, type: string, ok: boolean, detail: string, outcome?: string) =>
       save(ses, {
@@ -178,7 +178,7 @@ export const voiceAiModule: Module = {
       await db.insert('voice_ai_sessions', ses);
       await db.run(`UPDATE calls SET answered = 1, answered_at = ?, status = 'in-progress', reason = 'ai', updated_at = ? WHERE id = ?`, t, t, call.id);
       await syncMessage(app, (await getCall(call.id))!);
-      if (call.contact_id) logActivity(app, loc.id, call.contact_id, 'call.ai_started', stage === 'outbound' ? 'AI telephone agent calls – contact has answered' : 'AI telephone agent has answered the call');
+      if (call.contact_id) await logActivity(app, loc.id, call.contact_id, 'call.ai_started', stage === 'outbound' ? 'AI telephone agent calls – contact has answered' : 'AI telephone agent has answered the call');
       // The voice layer (modules/voice-phone.ts) may carry the call with the sub-account's own voice and speech recognition.
       const own: string | undefined = await app.services.voiceTransport?.({ loc, call, sessionId: ses.id, greeting });
       return own ?? gatherTwiml({ say: greeting, voice: s.voice, action: `${hook('voice-ai', loc.id)}?t=0` });
@@ -191,7 +191,7 @@ export const voiceAiModule: Module = {
 
     /** Ends the call from our side; finalizeCall fires call.completed, which finishes the session. */
     const endCall = async (ses: Session, reason: string) => {
-      save(ses, { end_reason: reason, status: 'closing' });
+      await save(ses, { end_reason: reason, status: 'closing' });
       const call = (await getCall(ses.call_id));
       if (!call) return;
       const secs = call.answered_at ? (Date.now() - Date.parse(call.answered_at)) / 1000 : 0;
@@ -201,13 +201,13 @@ export const voiceAiModule: Module = {
     /** Something broke (Claude down, budget used up, nonsense twice): the caller gets the voicemail. */
     const fallback = async (loc: LocationRow, s: VoiceAiSettings, ses: Session, error: string): Promise<PhoneReply> => {
       console.warn(`[voice-ai] ${loc.id}: Voicemail statt KI – ${error}`);
-      save(ses, { end_reason: 'error', error: error.slice(0, 500), status: 'fallback' });
-      record(ses, 'fallback', true, error);
+      await save(ses, { end_reason: 'error', error: error.slice(0, 500), status: 'fallback' });
+      await record(ses, 'fallback', true, error);
       const call = (await getCall(ses.call_id));
       const cfg = (await telephonyConfig(app, loc.id));
       await db.run(`UPDATE calls SET answered = 0, answered_at = NULL, status = 'ringing', reason = 'ai_error', updated_at = ? WHERE id = ?`, now(), ses.call_id);
       const line = `Sorry, I’m currently experiencing a technical fault. ${cfg.s.voicemail ? 'Please leave your name, number and the nature of your enquiry after the beep – we will call you back.' : 'Please ring back later.'}`;
-      say(ses, 'agent', line);
+      await say(ses, 'agent', line);
       if (!cfg.s.voicemail) {
         if (call) await finalizeCall(app, (await getCall(ses.call_id))!, 'missed', { reason: 'ai_error' });
         return hangUp(s, line);
@@ -250,7 +250,7 @@ export const voiceAiModule: Module = {
       if ((await pipelineFor(loc.id, s))) t.push('create_opportunity');
       if (s.sms_link && cals.length && callerPhone(ses)) t.push('send_booking_link');
       if (s.transfer && ses.transfer_status !== 'failed') {
-        const tg = (await transferTargets(loc, s, getCall(ses.call_id)));
+        const tg = (await transferTargets(loc, s, (await getCall(ses.call_id))));
         if (tg.numbers.length || tg.clients.length) t.push('transfer');
       }
       t.push('end_call');
@@ -265,7 +265,7 @@ export const voiceAiModule: Module = {
         callBlock(ses, s, tools),
         ...extras,
         contactBlock(contact),
-        tools.includes('book_appointment') ? slotsBlock(cals) : '',
+        tools.includes('book_appointment') ? await slotsBlock(cals) : '',
         toolResult ? `<werkzeug_ergebnis>\n${toolResult}\n</werkzeug_ergebnis>` : '',
         dialogue(ses.transcript),
         nowLine(loc.timezone, isOpen(cfg.s.hours_mode, cfg.s.hours, loc.timezone)),
@@ -279,13 +279,13 @@ export const voiceAiModule: Module = {
       const r = await app.services.aiRun({
         locationId: loc.id,
         purpose: 'voice_agent',
-        user: promptFor(loc, s, ses, tools, cals, toolResult),
+        user: (await promptFor(loc, s, ses, tools, cals, toolResult)),
         schema: VOICE_SCHEMA,
         maxTokens: 1500,
         contactId: ses.contact_id,
-        conversationId: conversationOf(loc.id, ses.contact_id),
+        conversationId: (await conversationOf(loc.id, ses.contact_id)),
       });
-      save(ses, { ai_calls: (ses.ai_calls ?? 0) + 1 });
+      await save(ses, { ai_calls: (ses.ai_calls ?? 0) + 1 });
       return parseVoiceOutput(r.text, tools);
     };
 
@@ -303,11 +303,11 @@ export const voiceAiModule: Module = {
       if (!Object.keys(patch).length) return contact;
       if (!contact && !patch.first_name && !patch.last_name) return contact;
       contact = (await upsertContact(app, loc.id, contact ? { id: contact.id, ...patch } : { ...patch, phone: callerPhone(ses) }, { source: SOURCE })).contact;
-      if (!ses.contact_id) attachContact(ses, contact.id);
+      if (!ses.contact_id) await attachContact(ses, contact.id);
       return contact;
     };
     const attachContact = async (ses: Session, contactId: string) => {
-      save(ses, { contact_id: contactId });
+      await save(ses, { contact_id: contactId });
       await db.run('UPDATE calls SET contact_id = ? WHERE id = ? AND contact_id IS NULL', contactId, ses.call_id);
       await syncMessage(app, (await getCall(ses.call_id))!);
     };
@@ -339,7 +339,7 @@ export const voiceAiModule: Module = {
           if (!cal) return { followUp: `Calendar unknown. Permitted: ${cals.map((c) => `${c.name} (${c.id})`).join(', ')}` };
           const day = (await freeDays(cal, a.date, 1, 16, 1))[0];
           const next = day ? [] : (await freeDays(cal, addDaysYmd(a.date, 1), 14, 4, 3));
-          record(ses, 'check_slots', true, `Freie Zeiten am ${a.date} nachgesehen`);
+          await record(ses, 'check_slots', true, `Freie Zeiten am ${a.date} nachgesehen`);
           return {
             followUp: day
               ? `Available times in ${calLabel(cal)}:\n${slotLines([day])}`
@@ -361,10 +361,10 @@ export const voiceAiModule: Module = {
               // What a caller says is not proven: a known e-mail address must not get this caller's number.
               publicInput: true,
             }));
-            if (!ses.contact_id && appt.contact_id) attachContact(ses, appt.contact_id);
+            if (!ses.contact_id && appt.contact_id) await attachContact(ses, appt.contact_id);
             const when = spokenWhen(appt.start_at, cal.timezone);
-            save(ses, { appointment_id: appt.id });
-            record(ses, 'book_appointment', true, `Appointment booked: ${cal.name}, ${formatInTz(appt.start_at, cal.timezone)}`, 'booked');
+            await save(ses, { appointment_id: appt.id });
+            await record(ses, 'book_appointment', true, `Appointment booked: ${cal.name}, ${formatInTz(appt.start_at, cal.timezone)}`, 'booked');
             const booked = (await getContact(app, loc.id, appt.contact_id));
             let sms = false;
             // Only to the number that is calling (never to a contact matched by a claimed e-mail).
@@ -381,7 +381,7 @@ export const voiceAiModule: Module = {
             return { line: `I have added your appointment: ${when}. ${sms ? ' You’ll receive a text message with the details shortly.' : ''} Is there anything else I can do for you?` };
           } catch (e) {
             const msg = e instanceof HttpError && e.status === 409 ? 'Unfortunately, this slot is no longer available.' : (e as Error).message;
-            record(ses, 'book_appointment', false, `Posting ${a.date} ${a.time} failed: ${msg}`);
+            await record(ses, 'book_appointment', false, `Posting ${a.date} ${a.time} failed: ${msg}`);
             const day = (await freeDays(cal, a.date, 7, 6, 2));
             return { followUp: `Booking failed: ${msg}${day.length ? ` Available times in ${calLabel(cal)}:\n${slotLines(day)}` : ''}` };
           }
@@ -389,16 +389,16 @@ export const voiceAiModule: Module = {
         case 'take_message': {
           const message = `${ses.message ? `${ses.message}\n` : ''}${a.message}`.slice(0, 3000);
           let taskId = ses.task_id;
-          if (s.tasks && !taskId) taskId = newTask(loc.id, contact?.id ?? null, `Callback: ${who}${callerPhone(ses) ? ` (${callerPhone(ses)})` : ''}`, `Message to ${SOURCE}:\n${a.message}`);
+          if (s.tasks && !taskId) taskId = await newTask(loc.id, contact?.id ?? null, `Callback: ${who}${callerPhone(ses) ? ` (${callerPhone(ses)})` : ''}`, `Message to ${SOURCE}:\n${a.message}`);
           else if (taskId) await db.run('UPDATE tasks SET description = ? WHERE id = ?', `Message to ${SOURCE}:\n${message}`, taskId);
-          save(ses, { message, task_id: taskId ?? null });
-          record(ses, 'take_message', true, `Message ${a.message.slice(0, 160)}`, 'message');
+          await save(ses, { message, task_id: taskId ?? null });
+          await record(ses, 'take_message', true, `Message ${a.message.slice(0, 160)}`, 'message');
           return { line: out.say };
         }
         case 'create_task': {
-          const taskId = newTask(loc.id, contact?.id ?? null, a.title, [a.message, `Created by ${SOURCE} (caller: ${who}).`].filter(Boolean).join('\n\n'));
-          save(ses, { task_id: ses.task_id ?? taskId });
-          record(ses, 'create_task', true, `Task created: ${a.title}`, 'task');
+          const taskId = await newTask(loc.id, contact?.id ?? null, a.title, [a.message, `Created by ${SOURCE} (caller: ${who}).`].filter(Boolean).join('\n\n'));
+          await save(ses, { task_id: ses.task_id ?? taskId });
+          await record(ses, 'create_task', true, `Task created: ${a.title}`, 'task');
           return { line: out.say };
         }
         case 'create_opportunity': {
@@ -412,11 +412,11 @@ export const voiceAiModule: Module = {
           try {
             const opp = (await createOpportunity(app, loc.id, { pipeline_id: p.id, stage_id: s.stage_id || undefined, contact_id: target.id, name: `${contactName(target)} – ${a.title}`.slice(0, 120), source: SOURCE }));
             if (a.message) await db.insert('notes', { id: id(), location_id: loc.id, contact_id: target.id, body: `${SOURCE} – Kaufinteresse: ${a.title}\n${a.message}`, user_id: null, created_at: now() });
-            save(ses, { opportunity_id: opp.id });
-            record(ses, 'create_opportunity', true, `Opportunity created: ${a.title}`, 'opportunity');
+            await save(ses, { opportunity_id: opp.id });
+            await record(ses, 'create_opportunity', true, `Opportunity created: ${a.title}`, 'opportunity');
             return { line: out.say };
           } catch (e) {
-            record(ses, 'create_opportunity', false, (e as Error).message);
+            await record(ses, 'create_opportunity', false, (e as Error).message);
             return { followUp: 'The opportunity could not be created. Please record the issue as a message.' };
           }
         }
@@ -430,24 +430,24 @@ export const voiceAiModule: Module = {
           if (!cal || !target?.phone) return { line: 'I’m afraid I can’t send you a text message at the moment. Would you like to arrange the appointment directly with me?' };
           const m = await sendToContact(app, loc.id, { contactId: target.id, channel: 'sms', body: `You can book your appointment at ${loc.name} here: ${app.baseUrl()}/book/${cal.slug}`, source: SOURCE, ignoreDnd: true });
           const ok = m.status !== 'failed';
-          record(ses, 'send_booking_link', ok, ok ? `Buchungslink per SMS geschickt (${cal.name})` : `SMS failed: ${m.error}`, 'sms_link');
+          await record(ses, 'send_booking_link', ok, ok ? `Buchungslink per SMS geschickt (${cal.name})` : `SMS failed: ${m.error}`, 'sms_link');
           return { line: ok ? out.say : 'Unfortunately, I was unable to send the text message just now. Would you like to arrange the appointment directly with me?' };
         }
         case 'transfer': {
-          const call = getCall(ses.call_id);
+          const call = await getCall(ses.call_id);
           const tg = s.transfer && ses.transfer_status !== 'failed' ? (await transferTargets(loc, s, call)) : { numbers: [], clients: [] };
           if (!tg.numbers.length && !tg.clients.length) return { line: 'I’m afraid I can’t get hold of anyone at the moment. However, I’d be happy to take a message regarding your enquiry – what is it about?' };
-          save(ses, { transfer_status: 'ringing', status: 'transferring' });
-          record(ses, 'transfer', true, `Weiterverbinden${a.reason ? `: ${a.reason}` : ''}`);
+          await save(ses, { transfer_status: 'ringing', status: 'transferring' });
+          await record(ses, 'transfer', true, `Weiterverbinden${a.reason ? `: ${a.reason}` : ''}`);
           const line = speakable(out.say) || 'I’ll put you through; please hold for a moment.';
-          say(ses, 'agent', line);
+          await say(ses, 'agent', line);
           const cfg = (await telephonyConfig(app, loc.id));
           const dial = { voice: s.voice, numbers: tg.numbers, clients: tg.clients, action: `${hook('voice-ai-transfer', loc.id)}?t=${ses.turns}`, timeout: cfg.s.ring_timeout };
           return { reply: { say: line, then: 'transfer', twiml: transferTwiml({ say: line, ...dial }), next: transferTwiml({ say: '', ...dial }) } };
         }
         case 'end_call': {
           const line = speakable(out.say) || s.goodbye;
-          say(ses, 'agent', line);
+          await say(ses, 'agent', line);
           await endCall(ses, 'agent');
           return { reply: hangUp(s, line) };
         }
@@ -474,7 +474,7 @@ export const voiceAiModule: Module = {
             await record(ses, 'invalid', false, `Invalid AI answer: ${parsed.error}`);
             if (errors >= 2) return (await fallback(loc, s, ses, `KI-Antwort zweimal unbrauchbar (${parsed.error})`));
             const line = 'I’m sorry, I didn’t quite understand that. Could you please rephrase it?';
-            say(ses, 'agent', line);
+            await say(ses, 'agent', line);
             return listen(locId, s, ses, line);
           }
           await save(ses, { errors: 0 });
@@ -482,16 +482,16 @@ export const voiceAiModule: Module = {
           if (step.reply) return step.reply;
           if (step.followUp) {
             // The model sees the tool result and answers again (its interim line is never spoken).
-            say(ses, 'system', step.followUp.split('\n')[0]);
+            await say(ses, 'system', step.followUp.split('\n')[0]);
             toolResult = step.followUp;
             continue;
           }
           const line = speakable(step.line ?? (parsed.value.say || 'How else can I help you?'));
-          say(ses, 'agent', line);
+          await say(ses, 'agent', line);
           return listen(locId, s, ses, line);
         }
         const line = 'Unfortunately, that didn’t work. Shall I try a different approach, or shall I pass on your request to the team?';
-        say(ses, 'agent', line);
+        await say(ses, 'agent', line);
         return listen(locId, s, ses, line);
       } catch (e) {
         return (await fallback(loc, s, (await sessionById(sesId))!, (e as Error).message || 'Error'));
@@ -533,24 +533,24 @@ export const voiceAiModule: Module = {
       const speech = said.replace(/\s+/g, ' ').trim().slice(0, 1000);
       if (!speech) {
         const silences = (ses.silences ?? 0) + 1;
-        save(ses, { silences });
+        await save(ses, { silences });
         if (silences >= 2) {
           const line = 'I’m afraid I can’t hear you. Please do ring back. Goodbye!';
-          say(ses, 'agent', line);
+          await say(ses, 'agent', line);
           await endCall(ses, 'silence');
           return { reply: hangUp(s, line) };
         }
         const line = 'Are you still there? How can I help you?';
-        say(ses, 'agent', line);
+        await say(ses, 'agent', line);
         return { reply: listen(loc.id, s, ses, line) };
       }
-      say(ses, 'caller', speech);
-      save(ses, { silences: 0, turns: ses.turns + 1 });
+      await say(ses, 'caller', speech);
+      await save(ses, { silences: 0, turns: ses.turns + 1 });
       const elapsed = (Date.now() - Date.parse(ses.started_at)) / 1000;
       if (ses.turns > s.max_turns || elapsed > s.max_minutes * 60) {
         const line = 'Thank you very much, I’ve made a note of everything. Our team will be in touch with you. Goodbye!';
-        say(ses, 'agent', line);
-        record(ses, 'limit', true, ses.turns > s.max_turns ? `Maximum number of ${s.max_turns} rounds of discussions reached` : `Maximum duration of ${s.max_minutes} minutes reached`);
+        await say(ses, 'agent', line);
+        await record(ses, 'limit', true, ses.turns > s.max_turns ? `Maximum number of ${s.max_turns} rounds of discussions reached` : `Maximum duration of ${s.max_minutes} minutes reached`);
         await endCall(ses, 'limit');
         return { reply: hangUp(s, line) };
       }
@@ -620,14 +620,14 @@ export const voiceAiModule: Module = {
         const loc = (await app.location(locId));
         const ses = (await sessionBySid(locId, callSid));
         if (!loc || !ses || ses.status !== 'active' || ses.ended_at) return null;
-        record(ses, 'voice_fallback', true, `Own voice unavailable (${reason.slice(0, 200)}) – continuing with the Twilio voice`);
+        await record(ses, 'voice_fallback', true, `Own voice unavailable (${reason.slice(0, 200)}) – continuing with the Twilio voice`);
         const text = line.trim() || 'I’m sorry, I didn’t quite catch that. Could you please repeat that?';
-        if (!line.trim()) say(ses, 'agent', text);
+        if (!line.trim()) await say(ses, 'agent', text);
         return listen(locId, (await load(locId)), ses, text);
       },
       note: async (locId, callSid, type, ok, detail) => {
         const ses = (await sessionBySid(locId, callSid));
-        if (ses) record(ses, type, ok, detail);
+        if (ses) await record(ses, type, ok, detail);
       },
     };
     app.services.voiceBrain = brain;
@@ -637,20 +637,20 @@ export const voiceAiModule: Module = {
       const ses = (await sessionBySid(loc.id, p.CallSid));
       const s = (await load(loc.id));
       if (!ses || ses.ended_at) return sayHangup('', s.voice);
-      const call = getCall(ses.call_id);
+      const call = await getCall(ses.call_id);
       if (call && (await app.services.voiceDialHeld?.(call))) return twiml('');
       const st = String(p.DialCallStatus ?? '');
       if (st === 'completed' || st === 'answered') {
-        save(ses, { transfer_status: 'answered' });
-        record(ses, 'transfer_done', true, 'Forwarded to the team', 'transferred');
+        await save(ses, { transfer_status: 'answered' });
+        await record(ses, 'transfer_done', true, 'Forwarded to the team', 'transferred');
         await endCall(ses, 'transfer');
         return sayHangup('', s.voice);
       }
-      save(ses, { transfer_status: 'failed', status: 'active' });
-      record(ses, 'transfer_failed', false, `Transfer without success (${st || 'no reply'})`);
-      say(ses, 'system', 'The call could not be transferred – nobody answered.');
+      await save(ses, { transfer_status: 'failed', status: 'active' });
+      await record(ses, 'transfer_failed', false, `Transfer without success (${st || 'no reply'})`);
+      await say(ses, 'system', 'The call could not be transferred – nobody answered.');
       const line = 'Unfortunately, no one is available at the moment. However, I’d be happy to pass on your enquiry to the team. What is it about?';
-      say(ses, 'agent', line);
+      await say(ses, 'agent', line);
       return gather(loc.id, s, ses, line);
     });
 
@@ -747,7 +747,7 @@ export const voiceAiModule: Module = {
         .filter(Boolean)
         .join('\n\n');
       if (s.notify_email) await notifyTeam(app, loc.id, subject, body).catch(() => undefined);
-      if (s.notify_push && app.services.pushNotify) await Promise.resolve(app.services.pushNotify({ locationId: loc.id, kind: 'messages', title: subject, body: summary, url: '/app/calls', tag: `ai-call-${ses.id}` })).catch(() => undefined);
+      if (s.notify_push && app.services.pushNotify) await Promise.resolve((await app.services.pushNotify({ locationId: loc.id, kind: 'messages', title: subject, body: summary, url: '/app/calls', tag: `ai-call-${ses.id}` }))).catch(() => undefined);
     };
 
     for (const type of ['call.completed', 'call.missed', 'call.voicemail']) {

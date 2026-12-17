@@ -205,7 +205,7 @@ export const teamInboxModule: Module = {
       const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
       const people = (await asyncMap((await agentsOf(app, ctx.locationId)), async (a) => {
         const av = (await availabilityOf(app, ctx.locationId, a.id));
-        return { ...a, away: isAway(app, ctx.locationId, a.id, new Date(), true), paused: av.paused, back_on: awayUntil(av), me: a.id === ctx.user?.id };
+        return { ...a, away: await isAway(app, ctx.locationId, a.id, new Date(), true), paused: av.paused, back_on: awayUntil(av), me: a.id === ctx.user?.id };
       }));
       return {
         me: ctx.user?.id ?? null,
@@ -312,13 +312,13 @@ export const teamInboxModule: Module = {
         sla: row.sla,
         first_response_at: c.first_response_at,
         viewers: viewers.filter((v) => v.user_id !== ctx.user?.id),
-        timeline: timeline(app, c),
+        timeline: (await timeline(app, c)),
       };
     };
 
     router.get('/api/inbox/conversations/:id', 'location', async (ctx) => {
       const c = (await convOf(ctx));
-      if (ctx.user) markMentionsSeen(app, c, ctx.user.id);
+      if (ctx.user) await markMentionsSeen(app, c, ctx.user.id);
       return state(ctx, c);
     });
 
@@ -368,7 +368,7 @@ export const teamInboxModule: Module = {
     router.delete('/api/inbox/conversations/:id/notes/:noteId', 'location', async (ctx) => {
       const c = (await convOf(ctx));
       const admin = ctx.user?.role === 'admin' || ctx.user?.permissions === null || !!ctx.user?.permissions?.includes('settings');
-      deleteNote(app, whoOf(ctx), c, ctx.params.noteId, admin);
+      await deleteNote(app, whoOf(ctx), c, ctx.params.noteId, admin);
       return { ok: true };
     });
 
@@ -387,10 +387,10 @@ export const teamInboxModule: Module = {
         try {
           const c = (await getConv(app, ctx.locationId, cid));
           if (action === 'assign') await setAssignee(app, who, c, { userId: resolveUser(ctx, b.user_id) ?? null, teamId: b.team_id === undefined ? undefined : b.team_id ? String(b.team_id) : null });
-          else if (action === 'status') setStatus(app, who, c, { status: b.status });
-          else if (action === 'close') setStatus(app, who, c, { status: 'closed' });
-          else if (action === 'priority') setPriority(app, who, c, b.priority);
-          else setStatus(app, who, c, { snoozeUntil: b.until ?? null });
+          else if (action === 'status') await setStatus(app, who, c, { status: b.status });
+          else if (action === 'close') await setStatus(app, who, c, { status: 'closed' });
+          else if (action === 'priority') await setPriority(app, who, c, b.priority);
+          else await setStatus(app, who, c, { snoozeUntil: b.until ?? null });
           updated++;
         } catch (e) {
           if (!(e instanceof HttpError)) throw e;
@@ -403,7 +403,7 @@ export const teamInboxModule: Module = {
     // --- settings ---------------------------------------------------------------------------------------------
     router.get('/api/inbox/settings', 'location', async (ctx) => {
       const s = (await settingsOf(app, ctx.locationId));
-      return { ...s, pool_preview: (await poolOf(app, ctx.locationId, s)).ids, teams: (await db.all('SELECT id, name FROM helpdesk_teams WHERE location_id = ? ORDER BY name', ctx.locationId)), people: agentsOf(app, ctx.locationId) };
+      return { ...s, pool_preview: (await poolOf(app, ctx.locationId, s)).ids, teams: (await db.all('SELECT id, name FROM helpdesk_teams WHERE location_id = ? ORDER BY name', ctx.locationId)), people: (await agentsOf(app, ctx.locationId)) };
     });
     router.put('/api/inbox/settings', 'location', async (ctx) => {
       const next = cleanSettings(ctx.body, (await settingsOf(app, ctx.locationId)));
@@ -416,7 +416,7 @@ export const teamInboxModule: Module = {
         if (r.target.type === 'user' && !people.has(r.target.id)) throw bad(`Rule “${r.name}”: the person has no access`);
         if (r.target.type === 'team' && !teams.has(r.target.id)) throw bad(`Regel „${r.name}“: unbekanntes Team`);
       }
-      saveSettings(app, ctx.locationId, next);
+      await saveSettings(app, ctx.locationId, next);
       return (await settingsOf(app, ctx.locationId));
     });
 

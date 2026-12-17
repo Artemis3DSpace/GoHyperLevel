@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../server/core/app.js';
 import { MODULES } from '../server/modules/index.js';
 import { day, setupPm, settle, type Pm } from './pm-helpers.js';
+import { DEFAULT_TEST_DATABASE_URL, resetPostgresSchema, testWorkerSchema } from './helpers.js';
 
 /**
  * The planner: migration of existing tasks, the old task API next to it, projects, statuses, subtasks and their
@@ -33,44 +34,46 @@ beforeAll(async () => {
   t = p.t;
   A = p.A;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('migration of existing tasks', () => {
   it('puts every task into a default "Allgemein" project per sub-account, with status, done flag and assignee', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pghl-mig-'));
-    const cfg = { port: 0, host: '127.0.0.1', dataDir: dir, dbFile: join(dir, 'm.db'), baseUrl: 'http://localhost', webDir: join(dir, 'web'), behindProxy: false, tickMs: 0, secret: 's' };
+    const schema = testWorkerSchema('pm_mig');
+    const skip = await resetPostgresSchema(DEFAULT_TEST_DATABASE_URL, schema);
+    const cfg = { port: 0, host: '127.0.0.1', dataDir: dir, databaseUrl: DEFAULT_TEST_DATABASE_URL, postgresSchema: schema, postgresMaxConnections: 4, skipMigrations: skip, baseUrl: 'http://localhost', webDir: join(dir, 'web'), behindProxy: false, tickMs: 0, secret: 's' };
     try {
       // The database as it was before the planner: everything except the pm modules.
-      const before = createApp(cfg, MODULES.slice(0, MODULES.findIndex((m) => m.name === 'pm')));
+      const before = await createApp(cfg, MODULES.slice(0, MODULES.findIndex((m) => m.name === 'pm')));
       const iso = '2026-09-01T10:00:00.000Z';
       const { db } = before.app;
-      db.insert('locations', { id: 'locA', name: 'Alt A', created_at: iso });
-      db.insert('locations', { id: 'locB', name: 'Alt B', created_at: iso });
-      db.insert('locations', { id: 'locC', name: 'Ohne Aufgaben', created_at: iso });
-      db.insert('users', { id: 'u1', email: 'u1@example.com', name: 'U Eins', password_hash: 'x', role: 'member', locations: '["locA"]', created_at: iso });
-      db.insert('tasks', { id: 't1', location_id: 'locA', title: 'Offen', done: 0, assigned_to: 'u1', due_at: '2026-10-10T00:00:00.000Z', created_at: iso });
-      db.insert('tasks', { id: 't2', location_id: 'locA', title: 'Fertig', done: 1, completed_at: iso, created_at: iso });
-      db.insert('tasks', { id: 't3', location_id: 'locB', title: 'Andere Firma', done: 0, created_at: iso });
+      await db.insert('locations', { id: 'locA', name: 'Alt A', created_at: iso });
+      await db.insert('locations', { id: 'locB', name: 'Alt B', created_at: iso });
+      await db.insert('locations', { id: 'locC', name: 'Ohne Aufgaben', created_at: iso });
+      await db.insert('users', { id: 'u1', email: 'u1@example.com', name: 'U Eins', password_hash: 'x', role: 'member', locations: '["locA"]', created_at: iso });
+      await db.insert('tasks', { id: 't1', location_id: 'locA', title: 'Offen', done: 0, assigned_to: 'u1', due_at: '2026-10-10T00:00:00.000Z', created_at: iso });
+      await db.insert('tasks', { id: 't2', location_id: 'locA', title: 'Fertig', done: 1, completed_at: iso, created_at: iso });
+      await db.insert('tasks', { id: 't3', location_id: 'locB', title: 'Andere Firma', done: 0, created_at: iso });
       await before.close();
 
-      const after = createApp(cfg, MODULES);
+      const after = await createApp({ ...cfg, skipMigrations: true }, MODULES);
       const q = after.app.db;
-      const projects = q.all('SELECT * FROM pm_projects ORDER BY location_id');
+      const projects = await q.all('SELECT * FROM pm_projects ORDER BY location_id');
       expect(projects.map((x) => [x.location_id, x.name, x.is_default])).toEqual([['locA', 'Allgemein', 1], ['locB', 'Allgemein', 1], ['locC', 'Allgemein', 1]]);
-      const row = (id: string) => q.get(`SELECT t.*, s.name AS status, s.category, p.location_id AS plocation FROM tasks t JOIN pm_statuses s ON s.id = t.status_id JOIN pm_projects p ON p.id = t.project_id WHERE t.id = ?`, id)!;
-      expect(row('t1')).toMatchObject({ status: 'Offen', category: 'todo', done: 0, plocation: 'locA', parent_id: null, priority: 0, tags: '[]' });
-      expect(row('t2')).toMatchObject({ status: 'Erledigt', category: 'done', done: 1, plocation: 'locA' });
+      const row = async (id: string) => (await q.get(`SELECT t.*, s.name AS status, s.category, p.location_id AS plocation FROM tasks t JOIN pm_statuses s ON s.id = t.status_id JOIN pm_projects p ON p.id = t.project_id WHERE t.id = ?`, id))!;
+      expect(await row('t1')).toMatchObject({ status: 'Offen', category: 'todo', done: 0, plocation: 'locA', parent_id: null, priority: 0, tags: '[]' });
+      expect(await row('t2')).toMatchObject({ status: 'Erledigt', category: 'done', done: 1, plocation: 'locA' });
       // other sub-accounts keep their own project
-      expect(row('t3').plocation).toBe('locB');
-      expect(q.all('SELECT user_id FROM pm_assignees WHERE task_id = ?', 't1').map((x) => x.user_id)).toEqual(['u1']);
-      expect(q.all('SELECT name, category FROM pm_statuses WHERE project_id = ? ORDER BY position', row('t1').project_id).map((s) => s.name)).toEqual(['Offen', 'In Arbeit', 'In Prüfung', 'Erledigt']);
+      expect((await row('t3')).plocation).toBe('locB');
+      expect((await q.all('SELECT user_id FROM pm_assignees WHERE task_id = ?', 't1')).map((x) => x.user_id)).toEqual(['u1']);
+      expect((await q.all('SELECT name, category FROM pm_statuses WHERE project_id = ? ORDER BY position', (await row('t1')).project_id)).map((s) => s.name)).toEqual(['Offen', 'In Arbeit', 'In Prüfung', 'Erledigt']);
       // untouched columns survive
-      expect(q.get('SELECT title, due_at, completed_at FROM tasks WHERE id = ?', 't1')).toMatchObject({ title: 'Offen', due_at: '2026-10-10T00:00:00.000Z' });
+      expect(await q.get('SELECT title, due_at, completed_at FROM tasks WHERE id = ?', 't1')).toMatchObject({ title: 'Offen', due_at: '2026-10-10T00:00:00.000Z' });
       await after.close();
 
       // opening it a second time changes nothing (migrations run once)
-      const again = createApp(cfg, MODULES);
-      expect(again.app.db.get('SELECT COUNT(*) AS n FROM pm_projects')!.n).toBe(3);
+      const again = await createApp({ ...cfg, skipMigrations: true }, MODULES);
+      expect((await again.app.db.get('SELECT COUNT(*) AS n FROM pm_projects'))!.n).toBe(3);
       await again.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -79,8 +82,8 @@ describe('migration of existing tasks', () => {
 
   it('adopts tasks other code writes later (no project given) into the default project', async () => {
     const before = (await api().get('/api/pm/projects')).data.find((x: any) => x.is_default);
-    t.app.db.insert('tasks', { id: 'raw-1', location_id: A, title: 'Direkt eingetragen', done: 0, created_at: new Date().toISOString() });
-    t.app.db.insert('tasks', { id: 'raw-2', location_id: A, title: 'Direkt erledigt', done: 1, completed_at: new Date().toISOString(), created_at: new Date().toISOString() });
+    await t.app.db.insert('tasks', { id: 'raw-1', location_id: A, title: 'Direkt eingetragen', done: 0, created_at: new Date().toISOString() });
+    await t.app.db.insert('tasks', { id: 'raw-2', location_id: A, title: 'Direkt erledigt', done: 1, completed_at: new Date().toISOString(), created_at: new Date().toISOString() });
     const list = (await api().get(`/api/pm/tasks?project_id=${before.id}`)).data.tasks;
     expect(list.find((x: any) => x.id === 'raw-1')).toMatchObject({ project: { name: 'Allgemein' }, status: { name: 'Offen' }, done: false });
     expect(list.find((x: any) => x.id === 'raw-2')).toMatchObject({ status: { name: 'Erledigt' }, done: true });
@@ -296,9 +299,9 @@ describe('subtasks and hierarchy', () => {
     const a = await task({ title: 'A', project_id: proj.id });
     const b = await task({ title: 'B', project_id: proj.id, parent_id: a.id });
     const c = await task({ title: 'C', project_id: proj.id, parent_id: b.id });
-    const patch = (id: string, parent_id: string | null) => api().patch(`/api/pm/tasks/${id}`, { parent_id });
-    expect((await patch(a.id, a.id)).data.error).toContain('eigene Unteraufgabe');
-    expect((await patch(a.id, c.id)).data.error).toContain('Zirkelbezug');
+    const patch = async (id: string, parent_id: string | null) => (await api().patch(`/api/pm/tasks/${id}`, { parent_id }));
+    expect((await patch(a.id, a.id)).data.error).toContain('its own subtask');
+    expect((await patch(a.id, c.id)).data.error).toContain('circular reference');
     expect((await patch(b.id, c.id)).status).toBe(400);
     expect((await patch(c.id, null)).status).toBe(200);
     expect((await get(c.id)).task.parent_id).toBeNull();
@@ -313,7 +316,7 @@ describe('subtasks and hierarchy', () => {
     for (let i = 2; i <= 6; i++) cur = (await task({ title: `K${i}`, project_id: proj.id, parent_id: cur })).id;
     const tooDeep = await api().post('/api/pm/tasks', { title: 'K7', project_id: proj.id, parent_id: cur });
     expect(tooDeep.status).toBe(400);
-    expect(tooDeep.data.error).toContain('Ebenen');
+    expect(tooDeep.data.error).toContain('maximum depth');
     // moving a task with its own subtree under the deep chain counts the subtree too
     const lone = await task({ title: 'Mit Kind', project_id: proj.id, subtasks: ['Kind'] });
     const nearBottom = (await api().get(`/api/pm/tasks?project_id=${proj.id}&q=K5`)).data.tasks[0];
@@ -370,7 +373,7 @@ describe('task fields', () => {
     lists[0].items[1].done = true;
     expect((await api().patch(`/api/pm/tasks/${x.id}`, { checklists: lists })).data.checklists[0].items[1].done).toBe(true);
     // validation
-    const bad = (body: any) => api().patch(`/api/pm/tasks/${x.id}`, body);
+    const bad = async (body: any) => (await api().patch(`/api/pm/tasks/${x.id}`, body));
     expect((await bad({ custom: { budget: 'viel' } })).status).toBe(400);
     expect((await bad({ custom: { kanal: 'Radio' } })).status).toBe(400);
     expect((await bad({ custom: { gibtsnicht: 1 } })).data.error).toContain('gibt es in diesem Projekt nicht');
@@ -494,7 +497,7 @@ describe('comments, mentions and notifications', () => {
     const notes = async (who: any) => (await who('GET', '/api/pm/notifications')).data;
     const forBen = await notes(ben);
     expect(forBen.unread).toBeGreaterThanOrEqual(1);
-    expect(forBen.items.find((n: any) => n.kind === 'mention')).toMatchObject({ title: expect.stringContaining('Anna Beispiel hat dich erwähnt'), task_id: x.id, link: `/app/pm/task/${x.id}` });
+    expect(forBen.items.find((n: any) => n.kind === 'mention')).toMatchObject({ title: expect.stringContaining('Anna Beispiel mentioned you'), task_id: x.id, link: `/app/pm/task/${x.id}` });
     expect((await api().get('/api/pm/notifications')).data.items.some((n: any) => n.kind === 'mention' && n.task_id === x.id)).toBe(true);
     // the author gets nothing for her own comment
     expect((await notes(anna)).items.some((n: any) => n.kind === 'mention' || n.kind === 'comment')).toBe(false);

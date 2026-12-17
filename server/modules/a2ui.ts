@@ -182,7 +182,7 @@ export const a2uiModule: Module = {
       if (placeholder(contact) || (!contact.email && !contact.phone)) return say('Diese E-Mail-Adresse gehört schon zu einem anderen Kontakt – bitte schreib uns kurz im Chat.');
       const out = (await bookSlot(app, loc, { calendarId: cal.id, date: slot.date, time: slot.time, contact: { id: contact.id }, notes: 'Im Website-Chat über die Termin-Auswahl gebucht.', source: 'KI-Assistent' }));
       if (!out.ok) return say(out.error);
-      logActivity(app, loc, contact.id, 'ai.booked', `Termin über die Termin-Auswahl im Website-Chat gebucht: ${calLabel(cal)}`);
+      await logActivity(app, loc, contact.id, 'ai.booked', `Termin über die Termin-Auswahl im Website-Chat gebucht: ${calLabel(cal)}`);
       // The choice and the confirmation land in the conversation, so the team sees what happened (no new bot turn).
       await db.insert('messages', {
         id: id(),

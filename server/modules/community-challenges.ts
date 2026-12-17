@@ -117,8 +117,8 @@ export const communityChallengesModule: Module = {
       ...rowOut(c),
       days: totalDays(c),
       phase: (await phaseOf(app, c)),
-      ...challengeCounts(app, c.id),
-      ...(withTasks ? { tasks: tasksOf(app, c.id), board: (await asyncMap((await challengeBoard(app, c.id, 20)), async (r) => ({ ...r, name: (await nameOf(c.location_id, r.contact_id)) }))) } : {}),
+      ...(await challengeCounts(app, c.id)),
+      ...(withTasks ? { tasks: (await tasksOf(app, c.id)), board: (await asyncMap((await challengeBoard(app, c.id, 20)), async (r) => ({ ...r, name: (await nameOf(c.location_id, r.contact_id)) }))) } : {}),
     });
     const nameOf = async (loc: string, cid: string) => (await db.get<{ display_name: string }>('SELECT display_name FROM community_profiles WHERE location_id = ? AND contact_id = ?', loc, cid))?.display_name ?? 'Mitglied';
     const saveTasks = async (c: Challenge, input: unknown) => {
@@ -134,7 +134,7 @@ export const communityChallengesModule: Module = {
     });
     router.post('/api/community/groups/:id/challenges', 'location', async (ctx) => {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
-      const f = cleanChallenge(app, g, ctx.body);
+      const f = await cleanChallenge(app, g, ctx.body);
       const row = { id: id(), location_id: ctx.locationId, group_id: g.id, description: '', emoji: '🔥', status: 'draft', points_checkin: null, points_complete: null, badge_id: null, require_note: 0, reminder_hour: 18, last_reminder_day: '', ...f, created_at: now(), updated_at: now() };
       await db.insert('community_challenges', row);
       const c = (await mustChallenge(ctx.locationId, row.id));
@@ -145,7 +145,7 @@ export const communityChallengesModule: Module = {
     router.patch('/api/community/challenges/:cid', 'location', async (ctx) => {
       const cur = (await mustChallenge(ctx.locationId, ctx.params.cid));
       const g = (await mustGroup(ctx.locationId, cur.group_id));
-      await db.update('community_challenges', cur.id, { ...cleanChallenge(app, g, ctx.body, cur), updated_at: now() });
+      await db.update('community_challenges', cur.id, { ...(await cleanChallenge(app, g, ctx.body, cur)), updated_at: now() });
       const c = (await mustChallenge(ctx.locationId, cur.id));
       if (ctx.body?.tasks !== undefined) await saveTasks(c, ctx.body.tasks);
       else await db.run('DELETE FROM community_challenge_tasks WHERE challenge_id = ? AND day > ?', c.id, totalDays(c));
@@ -224,13 +224,13 @@ export const communityChallengesModule: Module = {
 <div class="cm-grid"><section>
 ${flash.ok ? `<div class="cm-ok" role="status">${escapeHtml(flash.ok)}</div>` : ''}${flash.error ? `<div class="cm-err" role="alert">${escapeHtml(flash.error)}</div>` : ''}
 <div class="cm-box"><h1 style="margin:0 0 4px">${escapeHtml(c.emoji || '🔥')} ${escapeHtml(c.title)}</h1><div class="muted small">${escapeHtml(range(c))} · ${totalDays(c)} Tage · Ziel: ${c.goal_days} Check-ins${dayNo ? ` · heute ist Tag ${dayNo}` : ''}</div>
-${c.description ? `<div class="prose" style="margin-top:10px">${kit.renderText(p, c.description, false)}</div>` : ''}</div>
+${c.description ? `<div class="prose" style="margin-top:10px">${await kit.renderText(p, c.description, false)}</div>` : ''}</div>
 <div class="cm-box">${me ? `<div class="cm-pr"><div><b>${me.checkins}</b><span class="muted small">von ${c.goal_days} Tagen</span></div><div><b>${me.streak}</b><span class="muted small">in Folge</span></div>${rank ? `<div><b>#${rank}</b><span class="muted small">Platz</span></div>` : ''}</div>` : ''}
 <div class="cm-days" role="img" aria-label="Deine Tage">${(await dayStates(app, c, m.contact.id, today)).map((d) => `<span class="cm-day ${d.state}" title="Tag ${d.n}: ${escapeHtml(tasks.get(d.n)?.title ?? '')}">${d.n}</span>`).join('')}</div>
-${task ? `<div class="cm-task"><h3>Heute · Tag ${dayNo}: ${escapeHtml(task.title)}</h3>${task.body ? `<div class="prose small">${kit.renderText(p, task.body, false)}</div>` : ''}</div>` : ''}
+${task ? `<div class="cm-task"><h3>Heute · Tag ${dayNo}: ${escapeHtml(task.title)}</h3>${task.body ? `<div class="prose small">${await kit.renderText(p, task.body, false)}</div>` : ''}</div>` : ''}
 ${form}</div>
-${notes.length ? `<div class="cm-box"><h3>Aus der Gruppe</h3>${notes.map((n) => { const pr = kit.profile(p, n.contact_id); const name = pr?.display_name ?? 'Mitglied'; return `<div class="cm-note">${kit.avatar(p, name, pr, 's')}<div><strong>${escapeHtml(name)}</strong> <span class="muted small">· ${kit.when(p, n.checked_at)}</span><div class="prose small">${kit.renderText(p, n.note, true)}</div></div></div>`; }).join('')}</div>` : ''}
-</section><aside class="cm-side"><div class="cm-box"><h3>Rangliste</h3>${board.length ? `<ol class="cm-lb">${board.map((r, i) => { const pr = kit.profile(p, r.contact_id); const name = pr?.display_name ?? 'Mitglied'; return `<li class="${r.contact_id === m.contact.id ? 'me' : ''}"><span class="r${i < 3 ? ' top' : ''}">${i < 3 ? medal[i] : i + 1}</span>${kit.avatar(p, name, pr, 's')}<a href="${pr ? `${kit.cbase(p)}/u/${encodeURIComponent(pr.handle)}` : '#'}" style="color:inherit;text-decoration:none;font-weight:600">${escapeHtml(name)}</a><span class="p">${r.checkins}</span></li>`; }).join('')}</ol>` : '<p class="muted small">Noch niemand eingecheckt – sei die Erste oder der Erste!</p>'}<p class="muted small" style="margin:10px 0 0">${counts.members} ${counts.members === 1 ? 'Person macht' : 'Personen machen'} mit${counts.done ? ` · ${counts.done} geschafft` : ''}</p></div></aside></div>`,
+${notes.length ? `<div class="cm-box"><h3>Aus der Gruppe</h3>${(await asyncMap(notes, async (n) => { const pr = await kit.profile(p, n.contact_id); const name = pr?.display_name ?? 'Mitglied'; return `<div class="cm-note">${kit.avatar(p, name, pr, 's')}<div><strong>${escapeHtml(name)}</strong> <span class="muted small">· ${kit.when(p, n.checked_at)}</span><div class="prose small">${await kit.renderText(p, n.note, true)}</div></div></div>`; })).join('')}</div>` : ''}
+</section><aside class="cm-side"><div class="cm-box"><h3>Rangliste</h3>${board.length ? `<ol class="cm-lb">${(await asyncMap(board, async (r, i) => { const pr = await kit.profile(p, r.contact_id); const name = pr?.display_name ?? 'Mitglied'; return `<li class="${r.contact_id === m.contact.id ? 'me' : ''}"><span class="r${i < 3 ? ' top' : ''}">${i < 3 ? medal[i] : i + 1}</span>${kit.avatar(p, name, pr, 's')}<a href="${pr ? `${kit.cbase(p)}/u/${encodeURIComponent(pr.handle)}` : '#'}" style="color:inherit;text-decoration:none;font-weight:600">${escapeHtml(name)}</a><span class="p">${r.checkins}</span></li>`; })).join('')}</ol>` : '<p class="muted small">Noch niemand eingecheckt – sei die Erste oder der Erste!</p>'}<p class="muted small" style="margin:10px 0 0">${counts.members} ${counts.members === 1 ? 'Person macht' : 'Personen machen'} mit${counts.done ? ` · ${counts.done} geschafft` : ''}</p></div></aside></div>`,
         status,
       );
     };

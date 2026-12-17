@@ -12,7 +12,7 @@ beforeAll(async () => {
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('systeme.io');
 });
-afterAll(() => h.t.close());
+afterAll(async () => (await h.t.close()));
 
 describe('systeme.io: connect', () => {
   it('lists the source with what it cannot move', async () => {
@@ -66,15 +66,15 @@ describe('systeme.io: preview and dry run', () => {
     expect(calls.every((c) => Number(c.url.searchParams.get('limit')) <= 100)).toBe(true);
   });
   it('a dry run writes nothing', async () => {
-    const before = h.count('contacts');
+    const before = (await h.count('contacts'));
     const job = await h.run({ source: 'systeme', parts: ALL }, 'dry-run');
     expect(job.status).toBe('done');
     expect(job.kind).toBe('dry_run');
-    expect(h.count('contacts')).toBe(before);
-    expect(h.count('courses')).toBe(0);
-    expect(h.count('products')).toBe(0);
-    expect(h.count('consent_events')).toBe(0);
-    expect(h.count('wiki_pages')).toBe(0);
+    expect((await h.count('contacts'))).toBe(before);
+    expect((await h.count('courses'))).toBe(0);
+    expect((await h.count('products'))).toBe(0);
+    expect((await h.count('consent_events'))).toBe(0);
+    expect((await h.count('wiki_pages'))).toBe(0);
     const l = h.lines(job);
     expect(l.contacts.created).toBe(5);
     expect(l.consent_events.created).toBeGreaterThan(0);
@@ -86,38 +86,38 @@ describe('systeme.io: import', () => {
   it('imports contacts with tags, fields and state', async () => {
     imported = await h.run({ source: 'systeme', parts: ALL, options: { tag: 'Umzug systeme.io' } });
     expect(imported.status, imported.error).toBe('done');
-    expect(h.email('anna@example.com')).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', city: 'Berlin', dnd: 0 });
-    expect(JSON.parse(h.email('anna@example.com').custom)).toMatchObject({ lieblingsfarbe: 'Blau' });
-    expect(h.tags('anna@example.com').sort()).toEqual(['Community: Foto-Club', 'Kunde', 'Umzug systeme.io', 'VIP']);
-    expect(h.email('anna@example.com').created_at).toBe('2024-01-05T10:00:00.000Z');
+    expect((await h.email('anna@example.com'))).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', city: 'Berlin', dnd: 0 });
+    expect(JSON.parse((await h.email('anna@example.com')).custom)).toMatchObject({ lieblingsfarbe: 'Blau' });
+    expect((await h.tags('anna@example.com')).sort()).toEqual(['Community: Foto-Club', 'Kunde', 'Umzug systeme.io', 'VIP']);
+    expect((await h.email('anna@example.com')).created_at).toBe('2024-01-05T10:00:00.000Z');
     // unsubscribed / bounced / unconfirmed → do not disturb plus a tag naming why
-    expect(h.email('ben@example.com').dnd).toBe(1);
-    expect(h.tags('ben@example.com')).toContain('systeme.io: unsubscribed');
-    expect(h.tags('cleo@example.com')).toContain('systeme.io: undeliverable');
-    expect(h.email('dirk@example.com').dnd).toBe(1);
-    expect(h.tags('dirk@example.com')).toContain('systeme.io: unconfirmed');
-    expect(h.email('emil@example.com').dnd).toBe(0);
+    expect((await h.email('ben@example.com')).dnd).toBe(1);
+    expect((await h.tags('ben@example.com'))).toContain('systeme.io: unsubscribed');
+    expect((await h.tags('cleo@example.com'))).toContain('systeme.io: undeliverable');
+    expect((await h.email('dirk@example.com')).dnd).toBe(1);
+    expect((await h.tags('dirk@example.com'))).toContain('systeme.io: unconfirmed');
+    expect((await h.email('emil@example.com')).dnd).toBe(0);
     expect(h.lines(imported).contacts.created).toBe(6); // five + the person only known from a course access
   });
 
-  it('writes the consent ledger: legacy for "subscribed" (with the page as proof), revoked for withdrawals, nothing for unconfirmed', () => {
-    const anna = h.ledger('anna@example.com');
+  it('writes the consent ledger: legacy for "subscribed" (with the page as proof), revoked for withdrawals, nothing for unconfirmed', async () => {
+    const anna = (await h.ledger('anna@example.com'));
     expect(anna).toHaveLength(1);
     expect(anna[0]).toMatchObject({ channel: 'email', action: 'legacy', purpose: '*', source_kind: 'import', source_label: 'Moving from systeme.io', proof_url: 'https://meinshop.systeme.io/webinar-anmeldung', created_at: '2024-01-05T10:00:00.000Z' });
     expect(anna[0].note).toContain('without supporting documentation');
     expect(anna[0].note).toContain('systeme.io');
-    expect(h.ledger('ben@example.com')).toMatchObject([{ channel: 'email', action: 'revoked', purpose: '*' }]);
-    expect(h.ledger('cleo@example.com')).toMatchObject([{ action: 'revoked' }]);
-    expect(h.ledger('dirk@example.com')).toEqual([]);
+    expect((await h.ledger('ben@example.com'))).toMatchObject([{ channel: 'email', action: 'revoked', purpose: '*' }]);
+    expect((await h.ledger('cleo@example.com'))).toMatchObject([{ action: 'revoked' }]);
+    expect((await h.ledger('dirk@example.com'))).toEqual([]);
     // what the gate sees
-    const st = h.t.app.services.consent.status(h.loc(), h.email('anna@example.com').id);
+    const st = await h.t.app.services.consent.status(h.loc(), (await h.email('anna@example.com')).id);
     expect(st.email.status).toBe('unknown');
     expect(st.email.legacy).toBe(true);
-    expect(h.t.app.services.consent.status(h.loc(), h.email('ben@example.com').id).email.status).toBe('revoked');
+    expect((await h.t.app.services.consent.status(h.loc(), (await h.email('ben@example.com')).id)).email.status).toBe('revoked');
   });
 
-  it('turns price plans into products and warns about what has no equivalent', () => {
-    const rows = h.q('SELECT name, price_cents, currency, recurring FROM products WHERE location_id = ? ORDER BY name');
+  it('turns price plans into products and warns about what has no equivalent', async () => {
+    const rows = (await h.q('SELECT name, price_cents, currency, recurring FROM products WHERE location_id = ? ORDER BY name'));
     expect(rows).toEqual([
       { name: 'Coaching', price_cents: 5000, currency: 'EUR', recurring: 'month' },
       { name: 'Kurs-Paket – Einmalzahlung', price_cents: 19900, currency: 'EUR', recurring: null },
@@ -128,16 +128,16 @@ describe('systeme.io: import', () => {
     expect(w).toContain('every 3 months');
     expect(w).toContain('limited to 6 payments');
     expect(w).toContain('trial phase');
-    const one = h.one("SELECT description FROM products WHERE location_id = ? AND name = 'Kurs-Paket – Einmalzahlung'");
+    const one = (await h.one("SELECT description FROM products WHERE location_id = ? AND name = 'Kurs-Paket – Einmalzahlung'"));
     expect(one.description).toContain('Course “Fotokurs”');
   });
 
-  it('imports the course structure in order, as a draft, with a hint where the content is missing', () => {
-    const course = h.one('SELECT * FROM courses WHERE location_id = ?');
+  it('imports the course structure in order, as a draft, with a hint where the content is missing', async () => {
+    const course = (await h.one('SELECT * FROM courses WHERE location_id = ?'));
     expect(course).toMatchObject({ title: 'Fotokurs', status: 'draft', description: 'Lerne Licht' });
-    const mods = h.t.app.db.all<any>('SELECT id, title FROM course_modules WHERE course_id = ? ORDER BY position', course.id);
+    const mods = (await h.t.app.db.all<any>('SELECT id, title FROM course_modules WHERE course_id = ? ORDER BY position', course.id));
     expect(mods.map((m) => m.title)).toEqual(['Start', 'Praxis']);
-    const lessons = h.t.app.db.all<any>('SELECT title, body, published, module_id FROM course_lessons WHERE course_id = ? ORDER BY position', course.id);
+    const lessons = (await h.t.app.db.all<any>('SELECT title, body, published, module_id FROM course_lessons WHERE course_id = ? ORDER BY position', course.id));
     const start = lessons.filter((l) => l.module_id === mods[0].id);
     expect(start.map((l) => l.title)).toEqual(['Willkommen', 'Blende', 'Entwurf']);
     expect(start[1].body).toContain('is hosted by systeme.io');
@@ -146,15 +146,15 @@ describe('systeme.io: import', () => {
     expect(imported.warnings.join('\n')).toContain('not the content');
   });
 
-  it('gives course access to active enrolments only, creates the unknown person by e-mail, and tags community members', () => {
-    expect(h.count('course_enrollments')).toBe(2);
-    expect(h.email('fremd@example.com')).toBeTruthy();
-    expect(h.t.app.db.get('SELECT 1 FROM course_enrollments e JOIN contacts c ON c.id = e.contact_id WHERE e.location_id = ? AND c.email = ?', h.loc(), 'ben@example.com')).toBeUndefined();
-    expect(h.tags('anna@example.com')).toContain('Community: Foto-Club');
+  it('gives course access to active enrolments only, creates the unknown person by e-mail, and tags community members', async () => {
+    expect((await h.count('course_enrollments'))).toBe(2);
+    expect((await h.email('fremd@example.com'))).toBeTruthy();
+    expect((await h.t.app.db.get('SELECT 1 FROM course_enrollments e JOIN contacts c ON c.id = e.contact_id WHERE e.location_id = ? AND c.email = ?', h.loc(), 'ben@example.com'))).toBeUndefined();
+    expect((await h.tags('anna@example.com'))).toContain('Community: Foto-Club');
   });
 
-  it('keeps newsletters as templates with converted merge tags, and says when the visual editor gave no HTML', () => {
-    const rows = h.q('SELECT name, subject, body FROM templates WHERE location_id = ? ORDER BY name');
+  it('keeps newsletters as templates with converted merge tags, and says when the visual editor gave no HTML', async () => {
+    const rows = (await h.q('SELECT name, subject, body FROM templates WHERE location_id = ? ORDER BY name'));
     expect(rows.map((r) => r.name)).toEqual(['Neuigkeiten im Mai', 'Visuell gebaut']);
     expect(rows[0].body).toContain('{{contact.first_name|}}');
     expect(rows[0].body).toContain('{{contact.hobby}}');
@@ -164,8 +164,8 @@ describe('systeme.io: import', () => {
     expect(w).toContain('Placeholders with no corresponding content');
   });
 
-  it('builds workflow drafts from the e-mail campaign and the automation rules', () => {
-    const wfs = h.q('SELECT name, status, trigger, steps FROM workflows WHERE location_id = ? ORDER BY name');
+  it('builds workflow drafts from the e-mail campaign and the automation rules', async () => {
+    const wfs = (await h.q('SELECT name, status, trigger, steps FROM workflows WHERE location_id = ? ORDER BY name'));
     expect(wfs.every((w) => w.status === 'draft')).toBe(true);
     const folge = wfs.find((w) => w.name.startsWith('Sequence: Willkommensfolge'))!;
     const steps = JSON.parse(folge.steps);
@@ -187,10 +187,10 @@ describe('systeme.io: import', () => {
     expect(imported.warnings.join('\n')).toContain('page_visited');
   });
 
-  it('keeps the funnels as a reference page in the wiki space "Relocation"', () => {
-    const space = h.one("SELECT * FROM wiki_spaces WHERE location_id = ? AND name = 'Relocation'");
+  it('keeps the funnels as a reference page in the wiki space "Relocation"', async () => {
+    const space = (await h.one("SELECT * FROM wiki_spaces WHERE location_id = ? AND name = 'Relocation'"));
     expect(space).toBeTruthy();
-    const page = h.one("SELECT * FROM wiki_pages WHERE location_id = ? AND title = 'Funnels from systeme.io'");
+    const page = (await h.one("SELECT * FROM wiki_pages WHERE location_id = ? AND title = 'Funnels from systeme.io'"));
     expect(page.space_id).toBe(space.id);
     expect(page.body).toContain('## Webinar-Funnel');
     expect(page.body).toContain('| 1 | Anmeldung | squeeze | https://meinshop.systeme.io/webinar-anmeldung |');
@@ -213,15 +213,15 @@ describe('systeme.io: import', () => {
 
 describe('systeme.io: re-run and undo', () => {
   it('a second run updates what it knows and creates nothing twice', async () => {
-    const before = { contacts: h.count('contacts'), products: h.count('products'), events: h.count('consent_events'), wf: h.count('workflows'), pages: h.count('wiki_pages'), tpl: h.count('templates') };
+    const before = { contacts: (await h.count('contacts')), products: (await h.count('products')), events: (await h.count('consent_events')), wf: (await h.count('workflows')), pages: (await h.count('wiki_pages')), tpl: (await h.count('templates')) };
     const again = await h.run({ source: 'systeme', parts: ALL, options: { tag: 'Umzug systeme.io' } });
     expect(again.status, again.error).toBe('done');
-    expect(h.count('contacts')).toBe(before.contacts);
-    expect(h.count('products')).toBe(before.products);
-    expect(h.count('consent_events')).toBe(before.events);
-    expect(h.count('workflows')).toBe(before.wf);
-    expect(h.count('wiki_pages')).toBe(before.pages);
-    expect(h.count('templates')).toBe(before.tpl);
+    expect((await h.count('contacts'))).toBe(before.contacts);
+    expect((await h.count('products'))).toBe(before.products);
+    expect((await h.count('consent_events'))).toBe(before.events);
+    expect((await h.count('workflows'))).toBe(before.wf);
+    expect((await h.count('wiki_pages'))).toBe(before.pages);
+    expect((await h.count('templates'))).toBe(before.tpl);
     const l = h.lines(again);
     expect(l.contacts.created ?? 0).toBe(0);
     expect(l.contacts.updated).toBe(5);
@@ -229,11 +229,11 @@ describe('systeme.io: re-run and undo', () => {
   });
 
   it('a person-edited reference page stays as it is on the next run', async () => {
-    const page = h.one("SELECT id FROM wiki_pages WHERE location_id = ? AND title = 'Funnels from systeme.io'");
-    h.t.app.db.run("UPDATE wiki_pages SET body = 'Meine Notizen', updated_by_name = 'Paul' WHERE id = ?", page.id);
+    const page = (await h.one("SELECT id FROM wiki_pages WHERE location_id = ? AND title = 'Funnels from systeme.io'"));
+    await h.t.app.db.run("UPDATE wiki_pages SET body = 'Meine Notizen', updated_by_name = 'Paul' WHERE id = ?", page.id);
     const again = await h.run({ source: 'systeme', parts: ['reference'] });
     expect(again.status).toBe('done');
-    expect(h.raw('SELECT body FROM wiki_pages WHERE id = ?', page.id).body).toBe('Meine Notizen');
+    expect((await h.raw('SELECT body FROM wiki_pages WHERE id = ?', page.id)).body).toBe('Meine Notizen');
   });
 
   it('undo takes back what the import created, including ledger entries and the wiki page', async () => {
@@ -242,15 +242,15 @@ describe('systeme.io: re-run and undo', () => {
     expect(first).toBeTruthy();
     const done = await h.undo(imported.id);
     expect(done.status).toBe('undone');
-    expect(h.count('products')).toBe(0);
-    expect(h.count('courses')).toBe(0);
-    expect(h.count('workflows')).toBe(0);
-    expect(h.count('templates')).toBe(0);
-    expect(h.count('consent_events')).toBe(0);
-    expect(h.count('course_enrollments')).toBe(0);
-    expect(h.email('anna@example.com')).toBeUndefined();
+    expect((await h.count('products'))).toBe(0);
+    expect((await h.count('courses'))).toBe(0);
+    expect((await h.count('workflows'))).toBe(0);
+    expect((await h.count('templates'))).toBe(0);
+    expect((await h.count('consent_events'))).toBe(0);
+    expect((await h.count('course_enrollments'))).toBe(0);
+    expect((await h.email('anna@example.com'))).toBeUndefined();
     // the edited page was not ours to delete any more
-    expect(h.one("SELECT 1 x FROM wiki_pages WHERE location_id = ? AND title = 'Funnels from systeme.io'")).toBeTruthy();
+    expect((await h.one("SELECT 1 x FROM wiki_pages WHERE location_id = ? AND title = 'Funnels from systeme.io'"))).toBeTruthy();
     expect(done.undo.kept.references).toBe(1);
   });
 });

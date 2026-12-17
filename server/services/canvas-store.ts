@@ -200,7 +200,7 @@ export async function applyOps(app: App, ctx: Ctx, board: BoardRow, ops: OpIn[],
           // a frame takes its contents with it
           if (el.type === 'frame') {
             for (const child of (await app.db.all<{ id: string; data: string; version: number }>('SELECT id, data, version FROM canvas_elements WHERE board_id = ? AND deleted = 0', board.id))) {
-              if ((JSON.parse(child.data) as CanvasElement).frameId === eid) remove(child.id, child);
+              if ((JSON.parse(child.data) as CanvasElement).frameId === eid) await remove(child.id, child);
             }
           }
           results.push({ id: eid, status: 'ok', version: r.version + 1 });
@@ -224,7 +224,7 @@ export async function applyOps(app: App, ctx: Ctx, board: BoardRow, ops: OpIn[],
       const box = unionBox(out.elements.map(elementBox));
       if (box) hub.touch(board.id, { clientId: `agent:${sha256(actor.name).slice(0, 12)}`, name: actor.name, color: '#7048e8', kind: 'agent', x: box.x + box.w, y: box.y + box.h, sel: out.elements.slice(0, 50).map((e) => e.id), at: Date.now() });
     }
-    maybeAutoSnapshot(app, board.id, actor);
+    await maybeAutoSnapshot(app, board.id, actor);
   }
   return out;
 }
@@ -248,7 +248,7 @@ async function maybeAutoSnapshot(app: App, boardId: string, actor: Actor) {
   const b = (await app.db.get<BoardRow>('SELECT last_snapshot_at, element_count FROM canvas_boards WHERE id = ?', boardId));
   if (!b || !b.element_count) return;
   if (b.last_snapshot_at && Date.now() - Date.parse(b.last_snapshot_at) < AUTO_SNAPSHOT_MS) return;
-  createSnapshot(app, boardId, 'Automatisch gesichert', true, actor);
+  await createSnapshot(app, boardId, 'Automatisch gesichert', true, actor);
 }
 
 /** Replaces the board's content with a snapshot (as one batch: tombstones + restored elements). */
@@ -256,7 +256,7 @@ export async function restoreSnapshot(app: App, ctx: Ctx, board: BoardRow, snaps
   const snap = (await app.db.get<{ elements: string; name: string }>('SELECT elements, name FROM canvas_snapshots WHERE id = ? AND board_id = ?', snapshotId, board.id));
   if (!snap) throw notFound('Version nicht gefunden');
   const actor = (await actorOf(app, ctx));
-  createSnapshot(app, board.id, `Vor Wiederherstellung von „${snap.name}“`, false, actor);
+  await createSnapshot(app, board.id, `Vor Wiederherstellung von „${snap.name}“`, false, actor);
   const want = JSON.parse(snap.elements) as CanvasElement[];
   const keep = new Set(want.map((e) => e.id));
   const ops: OpIn[] = [

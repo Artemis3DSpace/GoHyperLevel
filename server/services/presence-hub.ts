@@ -109,7 +109,7 @@ export class PresenceHub {
     for (const s of [...this.subs.values()]) {
       if (s.stream.destroyed || s.stream.writableLength > 1_000_000) this.drop(s);
       // signed out, session revoked, removed from the sub-account, deleted: closed for good (no reconnect loop)
-      else if (s.alive?.() === false || !(await this.revalidate(s))) this.drop(s, false, 'signed_out');
+      else if ((await s.alive?.()) === false || !(await this.revalidate(s))) this.drop(s, false, 'signed_out');
     }
     const t = this.now();
     for (const c of [...this.clients.values()]) if (t - c.at >= PRESENCE_TTL_MS || !(await this.keep(c))) this.remove(c.clientId);
@@ -142,7 +142,15 @@ export class PresenceHub {
     stream.on('close', () => this.drop(sub));
     // a little jitter: after a restart not every tab of the office comes back in the same second
     stream.write(`retry: ${5000 + Math.floor(Math.random() * 5000)}\n\n`);
-    stream.write(`event: hello\ndata: ${JSON.stringify(hello(sub))}\n\n`);
+    void Promise.resolve()
+      .then(() => hello(sub))
+      .then((data) => {
+        if (!stream.destroyed && !stream.writableEnded) stream.write(`event: hello\ndata: ${JSON.stringify(data)}\n\n`);
+      })
+      .catch((e) => {
+        console.error('[presence] hello', e);
+        this.drop(sub);
+      });
     return stream;
   }
 

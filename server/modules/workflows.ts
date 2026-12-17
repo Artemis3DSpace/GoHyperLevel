@@ -262,7 +262,7 @@ export const workflowsModule: Module = {
       const input = b.contact ?? b;
       // Without e-mail, phone or name there is nobody to start the workflow for (a list or a text would make an empty contact).
       if (!input || typeof input !== 'object' || Array.isArray(input) || !hasIdentity(input)) throw bad('No contact details found (email, phone or name)');
-      if (!firstSeen(app, w.location_id, `webhook:${w.id}`, deliveryIdOf(ctx.req.headers))) return { ok: true, duplicate: true };
+      if (!(await firstSeen(app, w.location_id, `webhook:${w.id}`, deliveryIdOf(ctx.req.headers)))) return { ok: true, duplicate: true };
       const { contact } = (await upsertContact(app, w.location_id, input, { source: `Webhook: ${w.name}`, tags: Array.isArray(b.tags) ? b.tags : [] }));
       const rid = (await startWorkflow(app, w, contact.id, { webhook: b }));
       if (rid) await processRun(app, rid);

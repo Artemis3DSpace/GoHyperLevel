@@ -25,7 +25,7 @@ describe('single-use discount codes', () => {
     expect(new Set(r.data.codes).size).toBe(3);
     for (const c of r.data.codes) expect(c).toMatch(/^HERBST-[A-HJ-NP-Z2-9]{8}$/);
     expect(Date.parse(r.data.expires_at) - Date.now()).toBeGreaterThan(9.9 * 86_400_000);
-    const rows = t.app.db.all<any>('SELECT max_uses, uses, kind, value FROM buy_coupons WHERE product_id = ?', productId);
+    const rows = (await t.app.db.all<any>('SELECT max_uses, uses, kind, value FROM buy_coupons WHERE product_id = ?', productId));
     expect(rows.every((x) => x.max_uses === 1 && x.kind === 'percent' && x.value === 15)).toBe(true);
     expect((await t.api.post('/api/coupon-codes', { product_id: productId, kind: 'percent', value: 120 })).status).toBe(400);
     expect((await t.api.post('/api/coupon-codes', { product_id: productId, kind: 'amount', value: 500, count: 501 })).status).toBe(400);
@@ -44,7 +44,7 @@ describe('single-use discount codes', () => {
     const list = (await t.api.get(`/api/coupon-codes?product_id=${productId}`)).data;
     const mine = list.find((x: any) => x.code === out.vars.coupon_code);
     expect(mine).toMatchObject({ contact_id: contactId, source: 'workflow', workflow_id: 'w1', kind: 'amount', value: 500, used: false, expires_at: null });
-    expect(t.app.db.get<any>(`SELECT summary FROM activities WHERE contact_id = ? AND type = 'coupon.issued'`, contactId).summary).toContain(out.vars.coupon_code);
+    expect((await t.app.db.get<any>(`SELECT summary FROM activities WHERE contact_id = ? AND type = 'coupon.issued'`, contactId)).summary).toContain(out.vars.coupon_code);
     await expect(Promise.resolve().then(() => run({ id: 'r2', workflow_id: 'w1', location_id: t.api.location, contact_id: '', event: {}, vars: {}, cursor: {}, log: [] }, { product_id: productId, value: 10 }, {}, {}))).rejects.toThrow('Kein Kontakt');
   });
 
@@ -53,7 +53,7 @@ describe('single-use discount codes', () => {
     const check = await t.api.get(`/api/public/buy/${productId}/coupon?code=${code.toLowerCase()}`);
     if (check.status === 404) return; // buy pages need Stripe – the code table itself is checked above
     expect(check.data).toMatchObject({ ok: true, code });
-    t.app.db.run('UPDATE buy_coupons SET uses = 1 WHERE code = ?', code);
+    await t.app.db.run('UPDATE buy_coupons SET uses = 1 WHERE code = ?', code);
     expect((await t.api.get(`/api/public/buy/${productId}/coupon?code=${code}`)).data).toMatchObject({ ok: false });
     expect((await t.api.get('/api/coupon-codes')).data.find((x: any) => x.code === code).used).toBe(true);
   });
@@ -129,7 +129,7 @@ describe('loyalty points', () => {
     const g = await t.api.post(`/api/loyalty/contacts/${buyer}/redeem`, { reward_id: 'g5' });
     expect(g.status, JSON.stringify(g.data)).toBe(200);
     expect(g.data.redeemed.kind).toBe('gift_card');
-    const card = t.app.db.get<any>('SELECT * FROM gift_cards WHERE code = ?', g.data.redeemed.code);
+    const card = (await t.app.db.get<any>('SELECT * FROM gift_cards WHERE code = ?', g.data.redeemed.code));
     expect(card?.contact_id).toBe(buyer);
     expect(g.data.ledger[0]).toMatchObject({ points: -150, source: 'reward' });
     const members = (await t.api.get('/api/loyalty/members')).data;
@@ -148,36 +148,36 @@ describe('loyalty points', () => {
 
 describe('store: packing slips and abandoned carts', () => {
   const at = () => new Date().toISOString();
-  const order = (id: string, number: string, extra: Record<string, unknown> = {}) =>
-    t.app.db.insert('store_orders', {
+  const order = async (id: string, number: string, extra: Record<string, unknown> = {}) =>
+    (await t.app.db.insert('store_orders', {
       id, location_id: t.api.location, number, token: `tok-${id}`, email: 'paula@example.com', name: 'Paula Paket', phone: '0170 1', address: JSON.stringify({ name: 'Paula Paket', street: 'Lindenweg 3', postal_code: '10115', city: 'Berlin', country: 'DE' }),
       items: JSON.stringify([{ product_id: productId, name: 'Tasse', variant: 'Blau', sku: 'TS-BL', qty: 2 }, { product_id: productId, name: 'Poster', variant: '', sku: '', qty: 1 }]),
       shipping: JSON.stringify({ id: 'pickup', name: 'Abholung im Laden' }), status: 'paid', fulfilment: 'unfulfilled', note: 'Bitte als Geschenk verpacken', created_at: at(), updated_at: at(), ...extra,
-    });
+    }));
 
   it('prints one packing slip and all open orders in one PDF', async () => {
-    order('o1', 'B-1001');
-    order('o2', 'B-1002');
-    order('o3', 'B-1003', { fulfilment: 'shipped' });
-    order('o4', 'B-1004', { status: 'pending' });
+    await order('o1', 'B-1001');
+    await order('o2', 'B-1002');
+    await order('o3', 'B-1003', { fulfilment: 'shipped' });
+    await order('o4', 'B-1004', { status: 'pending' });
     const one = await t.api.raw('/api/store/orders/o1/packing-slip', { headers: { cookie: t.api.cookie, 'x-location-id': t.api.location } });
     expect(one.status).toBe(200);
-    expect(one.headers.get('content-disposition')).toContain('packzettel-B-1001.pdf');
+    expect(one.headers.get('content-disposition')).toContain('packing-slip-B-1001.pdf');
     expect(Buffer.from(await one.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-');
     const open = await t.api.raw('/api/store/packing-slips?open=1', { headers: { cookie: t.api.cookie, 'x-location-id': t.api.location } });
     expect(open.status).toBe(200);
-    expect(open.headers.get('content-disposition')).toContain('packzettel-2.pdf');
+    expect(open.headers.get('content-disposition')).toContain('packing-slips-2.pdf');
     expect((await t.api.get('/api/store/packing-slips')).status).toBe(400);
     expect((await t.api.get('/api/store/orders/gibtsnicht/packing-slip')).status).toBe(404);
   });
 
   it('lists abandoned carts with value and recovery link, without carts that ended in a paid order', async () => {
-    const cart = (id: string, email: string, extra: Record<string, unknown> = {}) =>
-      t.app.db.insert('store_carts', { id, location_id: t.api.location, items: JSON.stringify([{ product_id: productId, qty: 2 }]), email, country: 'DE', status: 'open', created_at: new Date(Date.now() - 3600_000).toISOString(), updated_at: at(), ...extra });
-    cart('c-open', 'offen@example.com');
-    cart('c-paid', 'paula@example.com'); // Paula paid orders (o1, o2) after this cart was started
-    cart('c-noemail', '');
-    cart('c-old', 'alt@example.com', { updated_at: new Date(Date.now() - 40 * 86_400_000).toISOString() });
+    const cart = async (id: string, email: string, extra: Record<string, unknown> = {}) =>
+      (await t.app.db.insert('store_carts', { id, location_id: t.api.location, items: JSON.stringify([{ product_id: productId, qty: 2 }]), email, country: 'DE', status: 'open', created_at: new Date(Date.now() - 3600_000).toISOString(), updated_at: at(), ...extra }));
+    await cart('c-open', 'offen@example.com');
+    await cart('c-paid', 'paula@example.com'); // Paula paid orders (o1, o2) after this cart was started
+    await cart('c-noemail', '');
+    await cart('c-old', 'alt@example.com', { updated_at: new Date(Date.now() - 40 * 86_400_000).toISOString() });
     const r = (await t.api.get('/api/store/abandoned')).data;
     const ids = r.carts.map((c: any) => c.id);
     expect(ids).toContain('c-open');

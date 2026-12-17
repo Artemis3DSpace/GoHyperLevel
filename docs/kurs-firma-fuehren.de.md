@@ -6,38 +6,38 @@
 
 > Am besten arbeitest du in deinem eigenen HQ-Sub-Account mit der Vorlage **„Software- & SaaS-Firma (HQ)“** (*Agentur → Snapshots → Vorlagen*). Das Betriebs-Handbuch für die Zeit danach – Routinen, Kennzahlen, wann einstellen, wann automatisieren – ist das [Company-Playbook](company-playbook.md).
 
-> **Hinweis:** Dieser Kurs ersetzt keine Beratung. Steuerfragen gehören zur Steuerberaterin oder zum Steuerberater, Rechtsfragen zur Anwältin oder zum Anwalt.
+> **Hinweis:** Dieser Kurs ersetzt no Beratung. Steuerfragen gehören zur tax adviserin or to tax adviser, Rechtsfragen zur Anwältin or to Anwalt.
 
 **Inhalt**
 
-1. [Firmen-Setup: Branding, Team, Rechte, Steuerdaten](#lektion-1-firmen-setup-branding-team-rechte-steuerdaten) – Firmendaten, Logo und Farben, Steuer- und Rechnungsdaten, das Team mit den richtigen Rechten – das Fundament für alles Weitere.
-2. [Vertrieb: Pipeline, Lead-Scoring, Sequenzen, Angebote](#lektion-2-vertrieb-pipeline-lead-scoring-sequenzen-angebote) – Vom Interessenten zum Kunden: eine Pipeline, die zu deinem Verkaufsprozess passt, Lead-Scoring, persönliche Sequenzen und Angebote mit Unterschrift.
-3. [Marketing: Funnels, Formulare, E-Mail, Social, Attribution](#lektion-3-marketing-funnels-formulare-e-mail-social-attribution) – Landingpage und Warteliste, Formulare mit Double-Opt-in, Newsletter, Social Planner und die Frage, welcher Kanal wirklich Kunden bringt.
-4. [Kundenservice: Posteingang, Helpdesk, SLAs, Wissensdatenbank](#lektion-4-kundenservice-posteingang-helpdesk-slas-wissensdatenbank) – Alle Kanäle in einem Posteingang, Tickets mit SLA, eine Wissensdatenbank, die Fragen beantwortet, bevor sie gestellt werden.
-5. [Finanzen: Rechnungen, SEPA, Mahnwesen, DATEV, Gewinnrechner](#lektion-5-finanzen-rechnungen-sepa-mahnwesen-datev-gewinnrechner) – Rechnungen mit XRechnung/ZUGFeRD, Lastschrift per SEPA, automatisches Mahnwesen, DATEV-Export, Buchhaltung light und der Gewinnrechner für deine Preise.
-6. [Projekte & Zeit](#lektion-6-projekte--zeit) – Aufgaben, Projekte, wiederkehrende Routinen und Zeiterfassung – damit die Roadmap und deine Woche nicht im Kopf leben.
-7. [KI-Mitarbeiter & Automatisierung](#lektion-7-ki-mitarbeiter--automatisierung) – Workflows, die dir Routine abnehmen, und KI-Agenten mit klaren Grenzen: Entwürfe, Freigaben, Protokoll – nichts geht ungeprüft an Kunden.
-8. [Kennzahlen & Wochen-Routine](#lektion-8-kennzahlen--wochen-routine) – Das CEO-Cockpit mit MRR, ARR, Testphasen, Conversion, Kündigungen, Quellen und SLA – und ein Wochen-Review in 30 Minuten.
-9. [Datenschutz & Compliance: DSGVO, AVV, Aufbewahrung, GoBD](#lektion-9-datenschutz--compliance-dsgvo-avv-aufbewahrung-gobd) – Einwilligungen mit Nachweis, Auftragsverarbeitung, Löschfristen und unveränderbare Belege – was die App übernimmt und was du selbst regeln musst.
-10. [Skalieren: Team, Rollen, Snapshots, Agentur-Modus](#lektion-10-skalieren-team-rollen-snapshots-agentur-modus) – Wenn es mehr wird: Rollen statt Einzelrechte, Vorlagen statt Handarbeit, Agentur-Modus für Partner – und wann du einstellst statt automatisierst.
+1. [Firmen-Setup: Branding, Team, Rechte, Steuerdaten](#lektion-1-firmen-setup-branding-team-rechte-steuerdaten) – Firmendaten, Logo and Farben, Steuer- and Rechnungsdaten, the Team with the richtigen Rechten – the Fundament for alles Weitere.
+2. [Vertrieb: Pipeline, Lead-Scoring, Sequenzen, Angebote](#lektion-2-vertrieb-pipeline-lead-scoring-sequenzen-angebote) – from Interessenten to Kunden: a Pipeline, the to your Verkaufsprozess passt, Lead-Scoring, persönliche Sequenzen and Angebote with Unterschrift.
+3. [Marketing: Funnels, Formulare, E-Mail, Social, Attribution](#lektion-3-marketing-funnels-formulare-e-mail-social-attribution) – Landingpage and Warteliste, Formulare with Double-Opt-in, Newsletter, Social Planner and the Frage, welcher Kanal wirklich Kunden bringt.
+4. [Kundenservice: Posteingang, Helpdesk, SLAs, Wissensdatenbank](#lektion-4-kundenservice-posteingang-helpdesk-slas-wissensdatenbank) – Alle Kanäle in einem Posteingang, Tickets with SLA, a Wissensdatenbank, the Fragen beantwortet, bevor sie gestellt are.
+5. [Finanzen: Rechnungen, SEPA, Mahnwesen, DATEV, Gewinnrechner](#lektion-5-finanzen-rechnungen-sepa-mahnwesen-datev-gewinnrechner) – invoices with XRechnung/ZUGFeRD, Lastschrift per SEPA, automatisches Mahnwesen, DATEV-Export, Buchhaltung light and the Gewinnrechner for deine Preise.
+6. [Projekte & Zeit](#lektion-6-projekte--zeit) – Aufgaben, Projekte, wiederkehrende Routinen and Zeiterfassung – damit the Roadmap and deine Woche not in Kopf leben.
+7. [KI-Mitarbeiter & Automatisierung](#lektion-7-ki-mitarbeiter--automatisierung) – Workflows, the dir Routine abnehmen, and KI-Agenten with klaren Grenzen: Entwürfe, Freigaben, Protokoll – nichts geht ungeprüft to Kunden.
+8. [Kennzahlen & Wochen-Routine](#lektion-8-kennzahlen--wochen-routine) – the CEO-Cockpit with MRR, ARR, Testphasen, Conversion, Kündigungen, Quellen and SLA – and a Wochen-Review in 30 Minuten.
+9. [Datenschutz & Compliance: DSGVO, AVV, Aufbewahrung, GoBD](#lektion-9-datenschutz--compliance-dsgvo-avv-aufbewahrung-gobd) – Einwilligungen with Nachweis, Auftragsverarbeitung, Löschfristen and unveränderbare receipts – what the App übernimmt and what du selbst regeln musst.
+10. [Skalieren: Team, Rollen, Snapshots, Agentur-Modus](#lektion-10-skalieren-team-rollen-snapshots-agentur-modus) – Wenn es mehr is: Rollen statt Einzelrechte, Vorlagen statt Handarbeit, Agentur-Modus for Partner – and when du einstellst statt automatisierst.
 
 ---
 
 ## Lektion 1: Firmen-Setup: Branding, Team, Rechte, Steuerdaten
 
-Firmendaten, Logo und Farben, Steuer- und Rechnungsdaten, das Team mit den richtigen Rechten – das Fundament für alles Weitere. *(ca. 15 Minuten)*
+Firmendaten, Logo and Farben, Steuer- and Rechnungsdaten, the Team with the richtigen Rechten – the Fundament for alles Weitere. *(ca. 15 Minuten)*
 
-1. **Warum zuerst das Setup?** – Alles, was HyperLevel verschickt – Rechnungen, E-Mails, Angebote, das Hilfe-Center – nimmt Name, Adresse, Logo und Steuerdaten von hier. Zehn Minuten jetzt sparen dir später jede Korrektur.
-2. **Firmendaten** *(Einstellungen → Firma)* – Name, Adresse, Zeitzone, Website und Logo. Bei einer GmbH gehört der vollständige Firmenname mit Rechtsform hinein, bei Einzelunternehmen dein Name.
-3. **Rechnungs- und Steuerdaten** *(Einstellungen → Rechnungen)* – Steuernummer oder USt-IdNr., Bankverbindung, Kleinunternehmer-Regel ja/nein, Zahlungsziel und Nummernkreis. Was hier steht, steht auf jeder Rechnung – im Zweifel mit der Steuerberatung abstimmen.
-4. **Das Team** *(Einstellungen → Team)* – Jede Person bekommt einen eigenen Login – nie geteilte Passwörter. Admins sehen alles; Mitglieder nur die Bereiche, die du anhakst (z. B. nur Service oder nur Vertrieb).
-5. **Zwei-Faktor-Login** *(Einstellungen → Mein Konto)* – Für dich als Gründerin oder Gründer Pflicht: 2FA einschalten und die Backup-Codes in den Passwort-Manager legen.
-6. **Deine 10-Minuten-Aufgabe** *(Einstellungen → Firma)* – Trag Firmendaten, Logo und Steuerdaten ein, lade eine Person mit eingeschränkten Rechten ein (z. B. nur Service) und schalte 2FA ein. – *So geht's:* Arbeite die drei Reiter **Firma**, **Rechnungen** und **Team** einmal von oben nach unten durch.
+1. **Warum zuerst das Setup?** – Alles, what HyperLevel verschickt – invoices, E-Mails, Angebote, the Hilfe-Center – nimmt Name, Adresse, Logo and Steuerdaten von here. Zehn Minuten jetzt sparen dir später jede Korrektur.
+2. **Firmendaten** *(Settings → Company)* – Name, Adresse, Zeitzone, Website and Logo. for a GmbH gehört the vollständige Firmenname with Rechtsform hinein, for Einzelunternehmen dein Name.
+3. **Rechnungs- and Steuerdaten** *(Settings → Invoices)* – Steuernummer or USt-IdNr., Bankverbindung, small-business VAT-Regel ja/nein, Zahlungsziel and Nummernkreis. what here steht, steht on jeder invoice – in Zweifel with the Steuerberatung abstimmen.
+4. **The team** *(Settings → Team)* – Every Person bekommt einen eigenen Login – never geteilte Passwörter. Admins sehen alles; Mitglieder nur the Bereiche, the du anhakst (z. B. nur Service or nur Vertrieb).
+5. **Two-factor sign-in** *(Settings → My account)* – for dich as Gründerin or Gründer Pflicht: 2FA einschalten and the Backup-Codes in the Passwort-Manager legen.
+6. **Deine 10-Minuten-Aufgabe** *(Settings → Company)* – Trag Firmendaten, Logo and Steuerdaten a, lade a Person with eingeschränkten Rechten a (z. B. nur Service) and schalte 2FA a. – *So geht's:* Arbeite the drei Reiter **Firma**, **invoices** and **Team** einmal von oben after unten durch.
 
-**Das hast du gelernt:**
+**What you've learned:**
 
-- Firmendaten und Branding pflegen
-- Steuer- und Rechnungsdaten für korrekte Rechnungen hinterlegen
+- Firmendaten and Branding pflegen
+- Steuer- and Rechnungsdaten for korrekte invoices hinterlegen
 - Kolleginnen mit genau den Bereichen einladen, die sie brauchen
 
 Mehr dazu: [Company-Playbook](company-playbook.md#1-company-setup)
@@ -46,20 +46,20 @@ Mehr dazu: [Company-Playbook](company-playbook.md#1-company-setup)
 
 ## Lektion 2: Vertrieb: Pipeline, Lead-Scoring, Sequenzen, Angebote
 
-Vom Interessenten zum Kunden: eine Pipeline, die zu deinem Verkaufsprozess passt, Lead-Scoring, persönliche Sequenzen und Angebote mit Unterschrift. *(ca. 15 Minuten)*
+from Interessenten to Kunden: a Pipeline, the to your Verkaufsprozess passt, Lead-Scoring, persönliche Sequenzen and Angebote with Unterschrift. *(ca. 15 Minuten)*
 
-1. **Deine Kunden-Pipeline** *(Opportunities)* – Mit der HQ-Vorlage gibt es **Kunden (Cloud)**: Warteliste → Testphase → Kunde → Gekündigt / Rückgewinnung. Dazu **Agentur-Partner** und **Presse & Influencer**.
-2. **Eine Pipeline ist eine Prognose** – Jede Karte ist ein Deal mit Wert. Wer die Pipeline täglich pflegt, sieht im Dashboard, was nächsten Monat reinkommt – wer nicht, rät.
-3. **Lead-Scoring** *(Lead-Scoring)* – Punkte für Verhalten (Formular, Klick, Termin) und Merkmale (Teamgröße, Tarif). Sortiere deine Kontakte nach Score und ruf die heißesten zuerst an.
-4. **Sequenzen und Angebote** *(sales)* – Sequenzen sind persönliche Mail-Folgen, die stoppen, sobald jemand antwortet. Angebote verschickst du mit Positionen, Online-Unterschrift und optionaler Anzahlung.
-5. **Ehrlich verkaufen** – Keine künstliche Knappheit, keine erfundenen Rabatte. In einer kleinen Firma ist dein Ruf das wichtigste Vertriebswerkzeug – die Vorlagen-Mails sind deshalb bewusst schlicht.
-6. **Deine 10-Minuten-Aufgabe** *(Opportunities)* – Leg drei echte Kontakte als Deals in **Kunden (Cloud)** an, verschiebe einen in **Testphase** und schreibe ein Angebot für den Tarif Team & Company. – *So geht's:* Öffne **Opportunities** und lege den ersten Deal an.
+1. **Deine Kunden-Pipeline** *(Opportunities)* – with the HQ-Vorlage gibt es **Kunden (Cloud)**: Warteliste → Testphase → Kunde → Gekündigt / Rückgewinnung. Dazu **Agentur-Partner** and **Presse & Influencer**.
+2. **Eine Pipeline ist eine Prognose** – Every Karte is a Deal with Wert. who the Pipeline täglich pflegt, sieht in Dashboard, what nächsten month reinkommt – who not, rät.
+3. **Lead scoring** *(Lead scoring)* – Punkte for Verhalten (Formular, click, Termin) and Merkmale (Teamgröße, Tarif). Sortiere deine Kontakte after Score and ruf the heißesten zuerst to.
+4. **Sequenzen and Angebote** *(sales)* – Sequenzen are persönliche Mail-Folgen, the stoppen, sobald jemand antwortet. Angebote verschickst du with Positionen, Online-Unterschrift and optionaler Anzahlung.
+5. **Ehrlich verkaufen** – No künstliche Knappheit, no erfundenen Rabatte. In a kleinen Firma is dein Ruf the wichtigste Vertriebswerkzeug – the Vorlagen-Mails are deshalb bewusst schlicht.
+6. **Deine 10-Minuten-Aufgabe** *(Opportunities)* – Leg drei echte Kontakte as Deals in **Kunden (Cloud)** to, verschiebe einen in **Testphase** and schreibe a Angebot for the Tarif Team & Company. – *So geht's:* Öffne **Opportunities** and lege the ersten Deal to.
 
-**Das hast du gelernt:**
+**What you've learned:**
 
-- Die Kunden-Pipeline lesen und pflegen
-- Mit Lead-Scoring die heißesten Kontakte zuerst anrufen
-- Sequenzen und Angebote für den persönlichen Verkauf nutzen
+- the Kunden-Pipeline lesen and pflegen
+- with Lead-Scoring the heißesten Kontakte zuerst anrufen
+- Sequenzen and Angebote for the persönlichen Verkauf nutzen
 
 Mehr dazu: [Company-Playbook](company-playbook.md#2-sales)
 
@@ -67,19 +67,19 @@ Mehr dazu: [Company-Playbook](company-playbook.md#2-sales)
 
 ## Lektion 3: Marketing: Funnels, Formulare, E-Mail, Social, Attribution
 
-Landingpage und Warteliste, Formulare mit Double-Opt-in, Newsletter, Social Planner und die Frage, welcher Kanal wirklich Kunden bringt. *(ca. 15 Minuten)*
+Landingpage and Warteliste, Formulare with Double-Opt-in, Newsletter, Social Planner and the Frage, welcher Kanal wirklich Kunden bringt. *(ca. 15 Minuten)*
 
-1. **Formulare zuerst** *(Formulare & Umfragen)* – Die HQ-Vorlage bringt **Warteliste & Newsletter** (Double-Opt-in), **Demo-Anfrage**, **Support** und **Feature-Wunsch** mit. Jedes Formular hat einen Link und einen Einbett-Code.
-2. **Funnels und Website** *(Funnels & Websites)* – Eine Landingpage mit einem klaren Versprechen und einem Formular reicht für den Anfang. A/B-Tests lohnen sich erst ab einigen hundert Besuchen pro Woche.
-3. **E-Mail-Kampagnen** *(Kampagnen)* – Newsletter nur an Kontakte mit bestätigter Einwilligung. Lieber einmal pro Woche etwas Nützliches als täglich Werbung.
-4. **Social Planner** *(Social Planner)* – Plane Beiträge eine Woche im Voraus – am besten als Entwurf, den du am Montag freigibst.
-5. **Attribution** *(Attribution)* – Welche Quelle bringt Leads, welche bringt Kunden? Erst damit weißt du, wo dein Marketing-Budget hingehört.
-6. **Deine 10-Minuten-Aufgabe** *(Formulare & Umfragen)* – Bette das Formular **Warteliste & Newsletter** auf deiner Website ein, melde dich selbst an und bestätige die Double-Opt-in-Mail. – *So geht's:* Öffne **Formulare**, kopiere den Einbett-Code und teste die Anmeldung.
+1. **Formulare zuerst** *(Forms & surveys)* – the HQ-Vorlage bringt **Warteliste & Newsletter** (Double-Opt-in), **Demo-Anfrage**, **Support** and **Feature-Wunsch** with. Jedes Formular has einen Link and einen Einbett-Code.
+2. **Funnels and Website** *(Funnels & websites)* – a Landingpage with einem klaren Versprechen and einem Formular reicht for the Anfang. A/B-Tests lohnen sich only ab einigen hundert Besuchen pro Woche.
+3. **E-Mail-Kampagnen** *(Campaigns)* – Newsletter nur to Kontakte with bestätigter Einwilligung. Lieber einmal pro Woche etwas Nützliches as täglich Werbung.
+4. **Social Planner** *(Social Planner)* – Plane Beiträge a Woche in Voraus – am besten as Entwurf, the du am Montag freigibst.
+5. **Attribution** *(Attribution)* – Welche Quelle bringt Leads, welche bringt Kunden? only damit weißt du, wo dein Marketing-Budget hingehört.
+6. **Deine 10-Minuten-Aufgabe** *(Forms & surveys)* – Bette the Formular **Warteliste & Newsletter** on deiner Website a, melde dich selbst to and bestätige the Double-Opt-in-Mail. – *So geht's:* Öffne **Formulare**, kopiere the Einbett-Code and teste the Anmeldung.
 
-**Das hast du gelernt:**
+**What you've learned:**
 
 - Ein Formular mit Double-Opt-in auf die Website bringen
-- Newsletter und Social-Posts planen
+- Newsletter and Social-Posts planen
 - Mit Attribution sehen, welche Quelle Kunden bringt
 
 Mehr dazu: [Company-Playbook](company-playbook.md#3-marketing)
@@ -88,20 +88,20 @@ Mehr dazu: [Company-Playbook](company-playbook.md#3-marketing)
 
 ## Lektion 4: Kundenservice: Posteingang, Helpdesk, SLAs, Wissensdatenbank
 
-Alle Kanäle in einem Posteingang, Tickets mit SLA, eine Wissensdatenbank, die Fragen beantwortet, bevor sie gestellt werden. *(ca. 15 Minuten)*
+Alle Kanäle in einem Posteingang, Tickets with SLA, a Wissensdatenbank, the Fragen beantwortet, bevor sie gestellt are. *(ca. 15 Minuten)*
 
-1. **Ein Posteingang für alles** *(Konversationen)* – E-Mail, Chat, WhatsApp, SMS und Anrufe landen hier. Gespräche sind für schnelle Antworten, Tickets für Anliegen mit Frist.
-2. **Tickets mit SLA** *(Tickets)* – Das Formular **Support** legt Tickets an. Zwei HQ-Workflows melden, wenn eine Frist in Gefahr ist oder verletzt wurde.
-3. **Realistische Fristen** *(Einstellungen → Service)* – Versprich nur, was du halten kannst. Allein gegründet? Dann lieber „erste Antwort innerhalb eines Werktags“ als eine Stunde, die du nicht schaffst.
-4. **Wissensdatenbank** *(Wissensdatenbank)* – Die Vorlage legt vier Entwürfe an: Cloud vs. Self-Hosting, Preise, Umzug von HighLevel, DSGVO/AVV. Lies sie, passe sie an und veröffentliche sie.
-5. **Die goldene Regel** – Jede Frage, die zweimal kommt, wird ein Hilfe-Artikel. So beantwortet die Wissensdatenbank mit der Zeit die Hälfte der Tickets für dich.
-6. **Deine 10-Minuten-Aufgabe** – Passe die Fristen an, veröffentliche zwei der vier Hilfe-Artikel und schicke dir selbst ein Ticket über das Formular **Support**. – *So geht's:* Öffne **Wissensdatenbank** und veröffentliche den Artikel „Was kostet HyperLevel?“.
+1. **One inbox for everything** *(Conversations)* – E-Mail, Chat, WhatsApp, SMS and Anrufe landen here. Gespräche are for schnelle Antworten, Tickets for Anliegen with Frist.
+2. **Tickets mit SLA** *(Tickets)* – the Formular **Support** legt Tickets to. Zwei HQ-Workflows melden, wenn a Frist in Gefahr is or verletzt wurde.
+3. **Realistische Fristen** *(Settings → Service)* – Versprich nur, what du halten kannst. Allein gegründet? then lieber „erste Antwort innerhalb a Werktags“ as a Stunde, the du not schaffst.
+4. **Knowledge base** *(Knowledge base)* – the Vorlage legt vier Entwürfe to: Cloud vs. Self-Hosting, Preise, Umzug von HighLevel, DSGVO/AVV. Lies sie, passe sie to and veröffentliche sie.
+5. **Die goldene Regel** – Every Frage, the twice kommt, is a Hilfe-Artikel. So beantwortet the Wissensdatenbank with the Zeit the Hälfte the Tickets for dich.
+6. **Deine 10-Minuten-Aufgabe** – Passe the Fristen to, veröffentliche zwei the vier Hilfe-Artikel and schicke dir selbst a Ticket over the Formular **Support**. – *So geht's:* Öffne **Wissensdatenbank** and veröffentliche the Artikel „what kostet HyperLevel?“.
 
-**Das hast du gelernt:**
+**What you've learned:**
 
-- Posteingang und Tickets auseinanderhalten
+- Posteingang and Tickets auseinanderhalten
 - SLAs so einstellen, dass sie realistisch sind
-- Die Wissensdatenbank mit den häufigsten Fragen füllen
+- the Wissensdatenbank with the häufigsten Fragen füllen
 
 Mehr dazu: [Company-Playbook](company-playbook.md#4-customer-service)
 
@@ -109,21 +109,21 @@ Mehr dazu: [Company-Playbook](company-playbook.md#4-customer-service)
 
 ## Lektion 5: Finanzen: Rechnungen, SEPA, Mahnwesen, DATEV, Gewinnrechner
 
-Rechnungen mit XRechnung/ZUGFeRD, Lastschrift per SEPA, automatisches Mahnwesen, DATEV-Export, Buchhaltung light und der Gewinnrechner für deine Preise. *(ca. 20 Minuten)*
+invoices with XRechnung/ZUGFeRD, Lastschrift per SEPA, automatisches Mahnwesen, DATEV-Export, Buchhaltung light and the Gewinnrechner for deine Preise. *(ca. 20 Minuten)*
 
-1. **Rechnungen** *(Rechnungen & Angebote)* – Rechnungen gehen als PDF mit eingebetteter E-Rechnung (ZUGFeRD) oder als XRechnung raus. Festgeschriebene Rechnungen sind unveränderbar – korrigiert wird per Gutschrift.
-2. **SEPA-Lastschrift** *(sepa)* – Für Kunden ohne Karte: Mandat online einholen, Lastschrift-Datei erzeugen, im Online-Banking hochladen. Ohne Zahlungsanbieter.
-3. **Mahnwesen** *(dunning)* – Freundliche Erinnerung, dann Mahnstufen – automatisch, aber mit deiner Freigabe für die letzte Stufe.
-4. **Buchhaltung light und DATEV** *(Buchhaltung)* – Belege hochladen, Bankumsätze zuordnen, monatlich den DATEV-Export an die Steuerberatung. Die Buchhaltung bereitet vor – die Steuerberatung entscheidet.
-5. **Gewinnrechner** *(Gewinnrechner)* – Was bleibt bei 49,99 €, 99,99 € und 199 € nach USt, Gebühren, Kosten und Steuern? Lege ein Szenario mit deinen echten Zahlen an – eine Schätzung, keine Steuerberatung.
-6. **Deine 10-Minuten-Aufgabe** – Schreib eine Test-Rechnung an dich selbst, aktiviere eine Mahnstufe und lege im Gewinnrechner ein Szenario mit deinen drei Tarifen an. – *So geht's:* Öffne den **Gewinnrechner** und nimm die Vorlage „HyperLevel Staffel“ als Start.
+1. **Invoices** *(Invoices & quotes)* – invoices gehen as PDF with eingebetteter E-Rechnung (ZUGFeRD) or as XRechnung raus. Festgeschriebene invoices are immutable – korrigiert is per Gutschrift.
+2. **SEPA-Lastschrift** *(sepa)* – for Kunden without Karte: Mandat online einholen, Lastschrift-Datei erzeugen, in Online-Banking hochladen. without Zahlungsanbieter.
+3. **Collections** *(collections)* – Friendly reminder, then formal stages – automatic, but with your approval for the last stage.
+4. **Buchhaltung light and DATEV** *(Accounting)* – receipts hochladen, Bankumsätze zuordnen, monatlich the DATEV-Export to the Steuerberatung. the Buchhaltung bereitet vor – the Steuerberatung entscheidet.
+5. **Profit calculator** *(Profit calculator)* – what bleibt for 49,99 €, 99,99 € and 199 € after USt, Gebühren, Kosten and Steuern? Lege a Szenario with deinen echten Zahlen to – a Schätzung, no Steuerberatung.
+6. **Deine 10-Minuten-Aufgabe** – Schreib a Test-Rechnung to dich selbst, aktiviere a Mahnstufe and lege in Gewinnrechner a Szenario with deinen drei Tarifen to. – *So geht's:* Öffne the **Gewinnrechner** and nimm the Vorlage „HyperLevel Staffel“ as Start.
 
-**Das hast du gelernt:**
+**What you've learned:**
 
-- E-Rechnungen schreiben, die der Pflicht entsprechen
-- SEPA-Lastschrift und Mahnwesen einrichten
-- Den DATEV-Export für die Steuerberatung erzeugen
-- Preise mit dem Gewinnrechner prüfen
+- Write e-invoices that meet the legal requirement
+- Set up SEPA direct debit and collections
+- Produce the DATEV export for your tax adviser
+- Check prices with the profit calculator
 
 Mehr dazu: [Company-Playbook](company-playbook.md#5-finance)
 
@@ -131,20 +131,20 @@ Mehr dazu: [Company-Playbook](company-playbook.md#5-finance)
 
 ## Lektion 6: Projekte & Zeit
 
-Aufgaben, Projekte, wiederkehrende Routinen und Zeiterfassung – damit die Roadmap und deine Woche nicht im Kopf leben. *(ca. 10 Minuten)*
+Aufgaben, Projekte, wiederkehrende Routinen and Zeiterfassung – damit the Roadmap and deine Woche not in Kopf leben. *(ca. 10 Minuten)*
 
-1. **Aufgaben** *(Aufgaben)* – Alles mit Datum ist eine Aufgabe – auch das, was Workflows anlegen (Check-in-Anruf in der Testphase, SLA in Gefahr).
-2. **Projekte** *(pm)* – Die HQ-Vorlage legt das Projekt **CEO-Routinen** an: Morgenrunde, Wochen-Review, Roadmap-Runde, Monatsabschluss, Quartals- und Jahres-Check – alle wiederkehrend.
-3. **Roadmap als Projekt** – Leg ein zweites Projekt „Roadmap“ an: Spalten Ideen → Geplant → In Arbeit → Fertig. Feature-Wünsche mit dem Tag roadmap:wunsch landen dort als Aufgaben.
-4. **Zeiterfassung** *(time)* – Auch als Gründerin lohnt es sich, eine Woche lang alles zu erfassen: Wie viel Zeit geht in Support, Vertrieb, Entwicklung? Das zeigt, was du zuerst abgeben oder automatisieren solltest.
-5. **Weniger ist mehr** – Drei Prioritäten pro Woche reichen. Alles andere ist ein Backlog, kein Versprechen.
-6. **Deine 10-Minuten-Aufgabe** *(pm)* – Öffne **CEO-Routinen**, passe die Wochentage an deinen Kalender an und leg das Projekt „Roadmap“ mit vier Spalten an. – *So geht's:* Öffne **Projekte** und wähle **CEO-Routinen**.
+1. **Tasks** *(Tasks)* – Alles mit Datum ist eine Aufgabe – auch das, was Workflows anlegen (Check-in-Anruf in der Testphase, SLA in Gefahr).
+2. **Projekte** *(pm)* – the HQ-Vorlage legt the Projekt **CEO-Routinen** to: Morgenrunde, Wochen-Review, Roadmap-Runde, Monatsabschluss, Quartals- and Jahres-Check – alle wiederkehrend.
+3. **Roadmap als Projekt** – Leg a zweites Projekt „Roadmap“ to: Spalten Ideen → Geplant → In Arbeit → Fertig. Feature-Wünsche with the Tag roadmap:wunsch landen dort as Aufgaben.
+4. **Time tracking** *(time)* – also as Gründerin lohnt es sich, a Woche lang alles to erfassen: Wie viel Zeit geht in Support, Vertrieb, Entwicklung? the zeigt, what du zuerst abgeben or automatisieren solltest.
+5. **Weniger ist mehr** – Drei Prioritäten pro Woche reichen. Alles andere is a Backlog, kein Versprechen.
+6. **Deine 10-Minuten-Aufgabe** *(pm)* – Öffne **CEO-Routinen**, passe the Wochentage to deinen Kalender to and leg the Projekt „Roadmap“ with vier Spalten to. – *So geht's:* Öffne **Projekte** and wähle **CEO-Routinen**.
 
-**Das hast du gelernt:**
+**What you've learned:**
 
-- Projekte mit Board, Liste und Kalender führen
+- Projekte with Board, Liste and Kalender führen
 - Wiederkehrende Routinen als Aufgaben anlegen
-- Zeit erfassen und auswerten
+- Zeit erfassen and auswerten
 
 Mehr dazu: [Company-Playbook](company-playbook.md#6-projects--time)
 
@@ -152,19 +152,19 @@ Mehr dazu: [Company-Playbook](company-playbook.md#6-projects--time)
 
 ## Lektion 7: KI-Mitarbeiter & Automatisierung
 
-Workflows, die dir Routine abnehmen, und KI-Agenten mit klaren Grenzen: Entwürfe, Freigaben, Protokoll – nichts geht ungeprüft an Kunden. *(ca. 15 Minuten)*
+Workflows, the dir Routine abnehmen, and KI-Agenten with klaren Grenzen: Entwürfe, Freigaben, Protokoll – nichts geht ungeprüft to Kunden. *(ca. 15 Minuten)*
 
-1. **Die HQ-Workflows** *(Automationen)* – Neun Workflows kommen als **Entwurf**: Warteliste, Testphase-Onboarding (Tag 0/1/3/7/12), Testphase endet, Kunde geworden, Kündigung & Rückgewinnung, zwei SLA-Workflows, Feature-Wunsch, Demo-Anfrage.
-2. **Erst testen, dann aktivieren** – Jeder Workflow hat einen **Trockenlauf**: Er zeigt Schritt für Schritt, was passieren würde – ohne eine Mail zu senden. Aktiviere erst, wenn E-Mail-Versand und Texte stimmen.
-3. **KI-Agenten** *(agents)* – Ein Agent bekommt nur die Werkzeuge, die er braucht, z. B. „Tickets lesen, Antwort-Entwurf schreiben“. Senden, löschen oder bezahlen bleibt bei dir.
-4. **Freigaben und Grenzen** – Regel für den Anfang: KI schreibt Entwürfe, Menschen schicken ab. Kosten-Limit setzen, Protokoll wöchentlich ansehen, Kundendaten nur an Anbieter mit AVV.
-5. **Was automatisieren?** – Automatisiere, was du dreimal gleich gemacht hast und was bei einem Fehler niemandem schadet. Persönliche Gespräche – Kündigungen, Beschwerden – bleiben persönlich.
-6. **Deine 10-Minuten-Aufgabe** *(Automationen)* – Öffne den Workflow **Testphase: Onboarding**, mach einen Trockenlauf mit dir selbst als Kontakt und aktiviere ihn erst danach. – *So geht's:* Öffne **Automationen** und wähle den Onboarding-Workflow.
+1. **Die HQ-Workflows** *(Automations)* – Neun Workflows kommen as **Entwurf**: Warteliste, Testphase-Onboarding (Tag 0/1/3/7/12), Testphase endet, Kunde geworden, Kündigung & Rückgewinnung, zwei SLA-Workflows, Feature-Wunsch, Demo-Anfrage.
+2. **Erst testen, dann aktivieren** – Every Workflow has einen **Trockenlauf**: Er zeigt Schritt for Schritt, what passieren würde – without a Mail to senden. Aktiviere only, wenn E-Mail-Versand and Texte stimmen.
+3. **AI agents** *(agents)* – a Agent bekommt nur the Werkzeuge, the er braucht, z. B. „Tickets lesen, Antwort-Entwurf schreiben“. Senden, delete or bezahlen bleibt for dir.
+4. **Freigaben and Grenzen** – Regel for the Anfang: KI schreibt Entwürfe, Menschen schicken ab. Kosten-Limit setzen, Protokoll wöchentlich ansehen, Kundendaten nur to Anbieter with AVV.
+5. **Was automatisieren?** – Automatisiere, what du dreimal gleich gemacht hast and what for einem error niemandem schadet. Persönliche Gespräche – Kündigungen, Beschwerden – bleiben persönlich.
+6. **Deine 10-Minuten-Aufgabe** *(Automations)* – Öffne the Workflow **Testphase: Onboarding**, mach einen Trockenlauf with dir selbst as Kontakt and aktiviere ihn only danach. – *So geht's:* Öffne **Automationen** and wähle the Onboarding-Workflow.
 
-**Das hast du gelernt:**
+**What you've learned:**
 
 - Workflows erst im Trockenlauf testen, dann aktivieren
-- KI-Agenten mit eingeschränkten Werkzeugen und Freigaben einsetzen
+- KI-Agenten with eingeschränkten Werkzeugen and Freigaben einsetzen
 - Im Protokoll nachsehen, was automatisch passiert ist
 
 Mehr dazu: [Company-Playbook](company-playbook.md#7-ai-employees--automation)
@@ -173,16 +173,16 @@ Mehr dazu: [Company-Playbook](company-playbook.md#7-ai-employees--automation)
 
 ## Lektion 8: Kennzahlen & Wochen-Routine
 
-Das CEO-Cockpit mit MRR, ARR, Testphasen, Conversion, Kündigungen, Quellen und SLA – und ein Wochen-Review in 30 Minuten. *(ca. 15 Minuten)*
+the CEO-Cockpit with MRR, ARR, Testphasen, Conversion, Kündigungen, Quellen and SLA – and a Wochen-Review in 30 Minuten. *(ca. 15 Minuten)*
 
-1. **Das CEO-Cockpit** *(Berichte)* – Die HQ-Vorlage legt das Dashboard **CEO-Cockpit (SaaS)** an: MRR, ARR, aktive Abos, laufende Testphasen, Lead → Kunde, Kündigungen, SLA-Quote, Leads je Quelle.
-2. **MRR zuerst** – Monatlich wiederkehrender Umsatz ist die eine Zahl, die zählt. Ein gesundes frühes SaaS wächst 10–20 % im Monat; wichtiger als das Tempo ist, dass die Kurve nicht wieder fällt.
-3. **Trichter und Kündigungen** – Testphase → Kunde sollte bei 15–25 % (ohne Karte) bzw. 40–60 % (mit Karte) liegen. Kündigungen unter 3 % pro Monat. Jede Kündigung hat einen Grund – er steht im Feld „Kündigungsgrund“.
-4. **Das Wochen-Review (30 Min.)** – Montag, immer gleich: 1. Zahlen ansehen (10 Min.), 2. drei Auffälligkeiten notieren, 3. Tickets mit SLA-Verletzung besprechen, 4. drei Entscheidungen für die Woche festlegen.
-5. **Automatisch per E-Mail** – Unter Berichte → Zeitpläne lässt du dir das Cockpit jeden Montag um 8 Uhr schicken. Dann beginnt das Review, bevor du die App öffnest.
-6. **Deine 10-Minuten-Aufgabe** – Öffne das **CEO-Cockpit**, plane den Versand für Montag 8 Uhr und notiere deine drei Zahlen der Woche in der Aufgabe „Wochen-Review“. – *So geht's:* Öffne **Berichte** und wähle **CEO-Cockpit (SaaS)**.
+1. **Das CEO-Cockpit** *(Reports)* – the HQ-Vorlage legt the Dashboard **CEO-Cockpit (SaaS)** to: MRR, ARR, aktive Abos, laufende Testphasen, Lead → Kunde, Kündigungen, SLA-Quote, Leads je Quelle.
+2. **MRR zuerst** – Monatlich wiederkehrender Umsatz is the a Zahl, the zählt. a gesundes frühes SaaS wächst 10–20 % in month; wichtiger as the Tempo is, dass the Kurve not wieder fällt.
+3. **Trichter and Kündigungen** – Testphase → Kunde sollte for 15–25 % (without Karte) or. 40–60 % (with Karte) liegen. Kündigungen under 3 % pro month. Every Kündigung has einen Grund – er steht in Feld „Kündigungsgrund“.
+4. **Das Wochen-Review (30 Min.)** – Montag, immer gleich: 1. Zahlen ansehen (10 Min.), 2. drei Auffälligkeiten notieren, 3. Tickets with SLA-Verletzung besprechen, 4. drei Entscheidungen for the Woche festlegen.
+5. **Automatisch per E-Mail** – under Berichte → Zeitpläne lässt du dir the Cockpit jeden Montag um 8 Uhr schicken. then beginnt the Review, bevor du the App öffnest.
+6. **Deine 10-Minuten-Aufgabe** – Öffne the **CEO-Cockpit**, plane the Versand for Montag 8 Uhr and notiere deine drei Zahlen the Woche in the Aufgabe „Wochen-Review“. – *So geht's:* Öffne **Berichte** and wähle **CEO-Cockpit (SaaS)**.
 
-**Das hast du gelernt:**
+**What you've learned:**
 
 - Die wichtigsten SaaS-Kennzahlen lesen
 - Ein 30-Minuten-Wochen-Review mit festen Fragen machen
@@ -194,21 +194,21 @@ Mehr dazu: [Company-Playbook](company-playbook.md#8-kpis--weekly-routine)
 
 ## Lektion 9: Datenschutz & Compliance: DSGVO, AVV, Aufbewahrung, GoBD
 
-Einwilligungen mit Nachweis, Auftragsverarbeitung, Löschfristen und unveränderbare Belege – was die App übernimmt und was du selbst regeln musst. *(ca. 15 Minuten)*
+Einwilligungen with Nachweis, Auftragsverarbeitung, Löschfristen and unveränderbare receipts – what the App übernimmt and what du selbst regeln musst. *(ca. 15 Minuten)*
 
-1. **Einwilligung & Recht** *(Einstellungen → Einwilligung & Recht)* – Double-Opt-in, Texte der Einwilligung mit Versionen, Cookie-Banner, Impressum und Datenschutzerklärung. Jede Einwilligung wird mit Zeitpunkt und Text nachweisbar gespeichert.
-2. **Auftragsverarbeitung (AVV)** – Jeder Dienst, der Kundendaten für dich verarbeitet (Hosting, E-Mail-Versand, KI-Anbieter), braucht einen AVV. Leg dir eine Liste an – im Wiki oder als Hilfe-Artikel.
-3. **Aufbewahrung** – Rechnungen und Buchungsbelege: in der Regel 8 bzw. 10 Jahre, Geschäftsbriefe 6 Jahre. Werbe-Kontakte ohne Einwilligung: löschen. Die genauen Fristen klärt deine Steuerberatung.
-4. **GoBD** – Festgeschriebene Rechnungen und Buchungen sind unveränderbar, Änderungen laufen über Storno und Gutschrift, jede Änderung steht im Protokoll. Eine Verfahrensdokumentation schreibst du trotzdem selbst.
-5. **Grenzen dieses Kurses** – Dieser Kurs ersetzt keine Beratung. Steuerfragen gehören zur Steuerberaterin oder zum Steuerberater, Rechtsfragen zur Anwältin oder zum Anwalt.
-6. **Deine 10-Minuten-Aufgabe** – Prüfe den Double-Opt-in-Text, trage Impressum und Datenschutz ein und schreib deine AVV-Liste (Hosting, Mail, KI, Zahlung) ins Wiki. – *So geht's:* Öffne **Einstellungen → Einwilligung & Recht**.
+1. **Consent & legal** *(Settings → Consent & legal)* – Double-Opt-in, Texte the Einwilligung with Versionen, Cookie-Banner, Impressum and Datenschutzerklärung. Every Einwilligung is with Zeitpunkt and Text nachweisbar gespeichert.
+2. **Auftragsverarbeitung (AVV)** – Every Dienst, the Kundendaten for dich verarbeitet (Hosting, E-Mail-Versand, KI-Anbieter), braucht einen AVV. Leg dir a Liste to – in Wiki or as Hilfe-Artikel.
+3. **Aufbewahrung** – invoices and Buchungsbelege: in the Regel 8 or. 10 Jahre, Geschäftsbriefe 6 Jahre. Werbe-Kontakte without Einwilligung: delete. the genauen Fristen klärt deine Steuerberatung.
+4. **GoBD** – Festgeschriebene invoices and bookings are immutable, Änderungen laufen over Storno and Gutschrift, jede Änderung steht in Protokoll. a Verfahrensdokumentation schreibst du trotzdem selbst.
+5. **Grenzen dieses Kurses** – Dieser Kurs ersetzt no Beratung. Steuerfragen gehören zur tax adviserin or to tax adviser, Rechtsfragen zur Anwältin or to Anwalt.
+6. **Deine 10-Minuten-Aufgabe** – Prüfe the Double-Opt-in-Text, trage Impressum and Datenschutz a and schreib deine AVV-Liste (Hosting, Mail, KI, payment) ins Wiki. – *So geht's:* Öffne **Settings → Einwilligung & Recht**.
 
-**Das hast du gelernt:**
+**What you've learned:**
 
-- Einwilligungen und Double-Opt-in nachweisbar machen
-- Wissen, wann ein AVV nötig ist
-- Aufbewahrungsfristen und GoBD-Grundsätze kennen
-- Wann die Steuerberatung oder ein Anwalt gefragt ist
+- Einwilligungen and Double-Opt-in nachweisbar machen
+- Wissen, when a AVV nötig is
+- Aufbewahrungsfristen and GoBD-Grundsätze kennen
+- when the Steuerberatung or a Anwalt gefragt is
 
 Mehr dazu: [Company-Playbook](company-playbook.md#9-privacy--compliance)
 
@@ -216,20 +216,20 @@ Mehr dazu: [Company-Playbook](company-playbook.md#9-privacy--compliance)
 
 ## Lektion 10: Skalieren: Team, Rollen, Snapshots, Agentur-Modus
 
-Wenn es mehr wird: Rollen statt Einzelrechte, Vorlagen statt Handarbeit, Agentur-Modus für Partner – und wann du einstellst statt automatisierst. *(ca. 15 Minuten, nur für die Agentur)*
+Wenn es mehr is: Rollen statt Einzelrechte, Vorlagen statt Handarbeit, Agentur-Modus for Partner – and when du einstellst statt automatisierst. *(ca. 15 MinutenFor the Agency)*
 
-1. **Rollen statt Einzelrechte** *(Einstellungen → Team)* – Denk in Rollen: Support (Posteingang, Tickets, Wissensdatenbank), Vertrieb (Kontakte, Opportunities), Buchhaltung (Rechnungen, Buchhaltung). Jede neue Person bekommt eine Rolle, keine Sonder-Rechte.
-2. **Vorlagen von HyperLevel** *(Agentur → Snapshots)* – Hier liegt **Software- & SaaS-Firma (HQ)** – mit einem Klick in einen Sub-Account geladen. Deinen eigenen, verbesserten Stand speicherst du darunter als Snapshot.
-3. **Agentur-Modus** *(Agentur → Kunden)* – Agentur-Partner bekommen eigene Sub-Accounts – aus einem Snapshot, mit eigenem Login und auf Wunsch unter ihrer Marke.
-4. **Einstellen oder automatisieren?** – Faustregel: Kostet dich eine Aufgabe mehr als 10 Stunden pro Woche und ist sie nicht automatisierbar, ist es Zeit für eine Person. Zuerst meistens Support, dann Vertrieb.
-5. **Dokumentiere, was funktioniert** – Jede Routine, die gut läuft, gehört ins Wiki – dann kann sie jemand anderes übernehmen. Das Company-Playbook ist dafür der Startpunkt.
-6. **Deine 10-Minuten-Aufgabe** *(Agentur → Snapshots)* – Speichere deinen HQ-Sub-Account als Snapshot „HQ – Stand heute“ und schreib im Wiki auf, welche Rolle du als Erstes besetzen würdest. – *So geht's:* Öffne **Agentur → Snapshots** und klicke auf **Snapshot erstellen**.
+1. **Rollen statt Einzelrechte** *(Settings → Team)* – Denk in Rollen: Support (Posteingang, Tickets, Wissensdatenbank), Vertrieb (Kontakte, Opportunities), Buchhaltung (Rechnungen, Buchhaltung). Jede neue Person bekommt eine Rolle, keine Sonder-Rechte.
+2. **Templates by HyperLevel** *(Agency → Snapshots)* – Hier liegt **Software- & SaaS-Firma (HQ)** – mit einem Klick in einen Sub-Account geladen. Deinen eigenen, verbesserten Stand speicherst du darunter als Snapshot.
+3. **Agentur-Modus** *(Agency → Customers)* – Agentur-Partner bekommen eigene Sub-Accounts – from einem Snapshot, with eigenem Login and on Wunsch under ihrer Marke.
+4. **Einstellen or automatisieren?** – Faustregel: Kostet dich a Aufgabe mehr as 10 Stunden pro Woche and is sie not automatisierbar, is es Zeit for a Person. Zuerst meistens Support, then Vertrieb.
+5. **Dokumentiere, was funktioniert** – Every Routine, the gut läuft, gehört ins Wiki – then can sie jemand anderes übernehmen. the Company-Playbook is dafür the Startpunkt.
+6. **Deine 10-Minuten-Aufgabe** *(Agency → Snapshots)* – Speichere deinen HQ-Sub-Account as Snapshot „HQ – Stand heute“ and schreib in Wiki on, welche Rolle du as Erstes besetzen würdest. – *So geht's:* Öffne **Agentur → Snapshots** and klicke on **Snapshot erstellen**.
 
-**Das hast du gelernt:**
+**What you've learned:**
 
 - Rechte nach Rollen vergeben
-- Mit Snapshots und Vorlagen wiederholbar arbeiten
+- with Snapshots and Vorlagen wiederholbar arbeiten
 - Agentur-Partner mit eigenen Sub-Accounts betreuen
-- Entscheiden, ob du einstellst oder automatisierst
+- Entscheiden, ob du einstellst or automatisierst
 
 Mehr dazu: [Company-Playbook](company-playbook.md#10-scaling)

@@ -121,7 +121,7 @@ export class Bridge {
     }
     try {
       let result: unknown;
-      if (def.kind === 'storage') result = this.storage(name, input);
+      if (def.kind === 'storage') result = await this.storage(name, input);
       else if (def.kind === 'ai') result = await this.ai(input);
       else {
         const call = def.build!(input);

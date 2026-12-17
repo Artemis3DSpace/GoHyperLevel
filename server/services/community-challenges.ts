@@ -153,7 +153,7 @@ export async function joinChallenge(app: App, g: any, c: Challenge, contactId: s
   const cur = (await participantOf(app, c.id, contactId));
   if (cur) return cur;
   await app.db.run('INSERT OR IGNORE INTO community_challenge_members (challenge_id, contact_id, location_id, joined_at, checkins, streak, best_streak, last_day) VALUES (?, ?, ?, ?, 0, 0, 0, \'\')', c.id, contactId, c.location_id, now());
-  logActivity(app, c.location_id, contactId, 'community.challenge_joined', `Challenge „${c.title}“ gestartet`);
+  await logActivity(app, c.location_id, contactId, 'community.challenge_joined', `Challenge „${c.title}“ gestartet`);
   app.events.emit(c.location_id, 'community.challenge_joined', { contactId, groupId: g.id, group: { id: g.id, name: g.name }, challenge: { id: c.id, title: c.title } });
   return (await participantOf(app, c.id, contactId))!;
 }
@@ -187,18 +187,18 @@ export async function checkIn(app: App, g: any, c: Challenge, contactId: string,
   await app.db.run('UPDATE community_challenge_members SET checkins = ?, streak = ?, best_streak = MAX(best_streak, ?), last_day = ?, completed_at = COALESCE(completed_at, ?) WHERE challenge_id = ? AND contact_id = ?', checkins, streak, streak, today, done ? at.toISOString() : null, c.id, contactId);
   const ext = (await extOf(app, g.id)).points;
   let points = c.points_checkin ?? ext.challenge_checkin;
-  if (points) award(app, g, contactId, points, 'challenge_checkin', rowId);
+  if (points) await award(app, g, contactId, points, 'challenge_checkin', rowId);
   if (done) {
     const bonus = c.points_complete ?? ext.challenge_complete;
-    if (bonus) award(app, g, contactId, bonus, 'challenge_complete', c.id);
+    if (bonus) await award(app, g, contactId, bonus, 'challenge_complete', c.id);
     points += bonus;
-    logActivity(app, c.location_id, contactId, 'community.challenge_completed', `Challenge „${c.title}“ geschafft`);
-    notify(app, g, [contactId], { kind: 'challenge', text: `Geschafft! Du hast die Challenge „${c.title}“ abgeschlossen.` });
+    await logActivity(app, c.location_id, contactId, 'community.challenge_completed', `Challenge „${c.title}“ geschafft`);
+    await notify(app, g, [contactId], { kind: 'challenge', text: `Geschafft! Du hast die Challenge „${c.title}“ abgeschlossen.` });
     const badge = c.badge_id ? (await badgeById(app, c.location_id, c.badge_id)) : undefined;
     if (badge) await awardBadge(app, g, contactId, badge, '', `Challenge „${c.title}“`);
     app.events.emit(c.location_id, 'community.challenge_completed', { contactId, groupId: g.id, group: { id: g.id, name: g.name }, challenge: { id: c.id, title: c.title }, checkins });
   }
-  logActivity(app, c.location_id, contactId, 'community.challenge_checkin', `Check-in „${c.title}“ (${checkins}/${c.goal_days})`);
+  await logActivity(app, c.location_id, contactId, 'community.challenge_checkin', `Check-in „${c.title}“ (${checkins}/${c.goal_days})`);
   return { checkin: { id: rowId, day: today, note: text }, participant: (await participantOf(app, c.id, contactId))!, completed: done, points };
 }
 
@@ -260,7 +260,7 @@ export async function sendReminders(app: App, at = new Date()): Promise<number> 
       .map((r) => r.contact_id);
     if (!who.length) continue;
     const day = daysBetween(c.starts_on, today) + 1;
-    notify(app, g, who, { kind: 'challenge', text: `Tag ${day} von „${c.title}“: Dein Check-in wartet.`, postId: c.id });
+    await notify(app, g, who, { kind: 'challenge', text: `Tag ${day} von „${c.title}“: Dein Check-in wartet.`, postId: c.id });
     sent += who.length;
   }
   return sent;

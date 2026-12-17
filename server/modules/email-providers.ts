@@ -112,7 +112,7 @@ export const emailProvidersModule: Module = {
 
     router.delete('/api/settings/channels/mail/:provider', 'location', async (ctx) => {
       const p = providerOf(ctx);
-      deleteAccount(app, ctx.locationId, chan(p));
+      await deleteAccount(app, ctx.locationId, chan(p));
       if ((await settingsOf(ctx.locationId)).email?.provider === p) await writeEmailSettings(ctx.locationId, { provider: 'log' });
       return { ok: true };
     });
@@ -123,7 +123,7 @@ export const emailProvidersModule: Module = {
       if (!mailConfigured(p, a)) throw bad(`${MAIL_PROVIDERS[p].label} ist noch nicht vollständig eingerichtet`);
       try {
         const info = await testMail(p, mailCreds(a), fetcher());
-        noteError(app, ctx.locationId, chan(p), null);
+        await noteError(app, ctx.locationId, chan(p), null);
         return { ok: true, info };
       } catch (e) {
         throw new HttpError(502, (e as Error).message);
@@ -149,12 +149,12 @@ export const emailProvidersModule: Module = {
       let events = 0;
       let inbound = 0;
       for (const e of w.events) {
-        events += (await db.tx(() => (e.eventId && !firstSeen(app, loc, chan(p), `ev:${e.eventId}`) ? 0 : applyDelivery(app, loc, 'email', e))));
+        events += (await db.tx(async () => (e.eventId && !(await firstSeen(app, loc, chan(p), `ev:${e.eventId}`)) ? 0 : applyDelivery(app, loc, 'email', e))));
       }
       for (const m of w.inbound) {
-        inbound += (await db.tx(() => {
-          if (m.messageId && !firstSeen(app, loc, chan(p), `in:${m.messageId}`)) return 0;
-          receiveMessage(app, loc, { channel: 'email', from: m.from, name: m.name, subject: m.subject, body: m.text || '(ohne Text)', to: m.to });
+        inbound += (await db.tx(async () => {
+          if (m.messageId && !(await firstSeen(app, loc, chan(p), `in:${m.messageId}`))) return 0;
+          await receiveMessage(app, loc, { channel: 'email', from: m.from, name: m.name, subject: m.subject, body: m.text || '(ohne Text)', to: m.to });
           return 1;
         }));
       }
@@ -174,8 +174,8 @@ export const emailProvidersModule: Module = {
       // Notification-level marks taken below (SNS message id, Mailgun token): undone when processing fails, so the provider's retry
       // gets another go instead of being answered "duplicate" for a notification that was never handled (as Stripe's webhook does).
       const marks: string[] = [];
-      const mark = (eventId: string) => {
-        if (!firstSeen(app, loc, chan(p), eventId)) return false;
+      const mark = async (eventId: string) => {
+        if (!(await firstSeen(app, loc, chan(p), eventId))) return false;
         marks.push(eventId);
         return true;
       };
@@ -192,7 +192,7 @@ export const emailProvidersModule: Module = {
             const sig = body['event-data'] ? body.signature : { timestamp: body.timestamp, token: body.token, signature: body.signature };
             if (a.secrets.webhook_signing_key) {
               if (!verifyMailgun(sig, a.secrets.webhook_signing_key)) throw new HttpError(401, 'Signatur ungültig');
-              if (!mark(`tok:${String(sig?.token ?? '')}`)) return { ok: true, duplicate: true };
+              if (!(await mark(`tok:${String(sig?.token ?? '')}`))) return { ok: true, duplicate: true };
             }
             w = parseMailgun(body);
             break;
@@ -206,14 +206,14 @@ export const emailProvidersModule: Module = {
                 const r = await fetcher()(String(body.SubscribeURL), { signal: AbortSignal.timeout(10_000) });
                 if (!r.ok) throw new Error(`SNS ${r.status}`);
               } catch (e) {
-                noteError(app, loc, chan(p), `SNS-Abo nicht bestätigt: ${(e as Error).message}`);
+                await noteError(app, loc, chan(p), `SNS-Abo nicht bestätigt: ${(e as Error).message}`);
                 throw new HttpError(502, 'SNS-Abo nicht bestätigt');
               }
-              noteWebhook(app, loc, chan(p));
+              await noteWebhook(app, loc, chan(p));
               return { ok: true, confirmed: true };
             }
             if (body.Type !== 'Notification') return { ok: true };
-            if (!mark(`sns:${String(body.MessageId ?? '')}`)) return { ok: true, duplicate: true };
+            if (!(await mark(`sns:${String(body.MessageId ?? '')}`))) return { ok: true, duplicate: true };
             w = await parseSesMessage(body.Message);
             break;
           }
@@ -224,10 +224,10 @@ export const emailProvidersModule: Module = {
             w = parseBrevo(body);
             break;
         }
-        noteWebhook(app, loc, chan(p));
-        return { ok: true, ...apply(loc, p, w) };
+        await noteWebhook(app, loc, chan(p));
+        return { ok: true, ...(await apply(loc, p, w)) };
       } catch (e) {
-        for (const m of marks) forgetSeen(app, loc, chan(p), m);
+        for (const m of marks) await forgetSeen(app, loc, chan(p), m);
         throw e;
       }
     });

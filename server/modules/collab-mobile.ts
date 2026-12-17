@@ -37,7 +37,7 @@ export const collabMobileModule: Module = {
     const chatOk = (ctx: Ctx, loc: string) => areaAllowed(app, inLoc(ctx, loc), '/api/team-chat');
 
     /** Sub-accounts to read: ?location=all (default) or one the person may open. */
-    const scope = async (ctx: Ctx, ok: (c: Ctx, l: string) => boolean): Promise<Loc[]> => {
+    const scope = async (ctx: Ctx, ok: (c: Ctx, l: string) => Promise<boolean> | boolean): Promise<Loc[]> => {
       const want = String(ctx.query.get('location') ?? '').trim() || 'all';
       const visible = (await visibleLocations(app, ctx));
       if (want !== 'all') {
@@ -46,18 +46,21 @@ export const collabMobileModule: Module = {
           if (!(await db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-account not found');
           throw new HttpError(403, 'No access to this sub-account');
         }
-        if (!ok(ctx, l.id)) throw new HttpError(403, 'This area is not enabled for you or your plan');
+        if (!(await ok(ctx, l.id))) throw new HttpError(403, 'This area is not enabled for you or your plan');
         return [l];
       }
-      return visible.filter((l) => ok(ctx, l.id));
+      const out: Loc[] = [];
+      for (const l of visible) if (await ok(ctx, l.id)) out.push(l);
+      return out;
     };
 
     /** The sub-account to act in for a channel: its own, or – direct messages, agency channels – the first one that works. */
     const ctxForChannel = async (ctx: Ctx, channelId: string): Promise<{ ctx: Ctx; ch: ChannelRow; loc: Loc }> => {
       const ch = (await db.get<ChannelRow>('SELECT * FROM teamchat_channels WHERE id = ?', channelId));
       if (!ch) throw notFound('Channel not found');
-      const visible = (await visibleLocations(app, ctx)).filter((l) => (ch.location_id ? l.id === ch.location_id : true) && chatOk(ctx, l.id));
+      const visible = (await visibleLocations(app, ctx)).filter((l) => (ch.location_id ? l.id === ch.location_id : true));
       for (const l of visible) {
+        if (!(await chatOk(ctx, l.id))) continue;
         const c = inLoc(ctx, l.id);
         if ((await channelAccess(app, c, ch))) return { ctx: c, ch, loc: l };
       }
@@ -79,7 +82,7 @@ export const collabMobileModule: Module = {
           seen.set(ch.id, {
             id: ch.id,
             kind: ch.kind,
-            label: channelLabel(app, ch, ctx.user!.id),
+            label: (await channelLabel(app, ch, ctx.user!.id)),
             topic: ch.topic,
             location_id: l.id,
             location_name: l.name,
@@ -132,7 +135,7 @@ export const collabMobileModule: Module = {
     router.post('/api/mobile/chat/channels/:id/read', 'user', async (ctx) => {
       const { ctx: c, ch } = (await ctxForChannel(ctx, ctx.params.id));
       await loadChannel(app, c, ch.id);
-      markRead(app, ch.id, ctx.user!.id);
+      await markRead(app, ch.id, ctx.user!.id);
       return { ok: true, channel_id: ch.id };
     });
 
@@ -162,7 +165,7 @@ export const collabMobileModule: Module = {
       const row = (await db.get<{ location_id: string }>('SELECT location_id FROM wiki_pages WHERE id = ?', ctx.params.id));
       const loc = row && (await visibleLocations(app, ctx)).find((l) => l.id === row.location_id);
       // unknown, foreign or in an area the person lacks: the same "not found"
-      if (!row || !loc || !wikiOk(ctx, loc.id)) throw notFound('Page not found');
+      if (!row || !loc || !(await wikiOk(ctx, loc.id))) throw notFound('Page not found');
       const c = inLoc(ctx, loc.id);
       const { page, space } = (await loadPage(app, c, ctx.params.id)) as { page: PageRow; space: SpaceRow };
       const r = renderMarkdown(page.body, { publicView: true, baseLevel: 2 });

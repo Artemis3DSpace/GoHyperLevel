@@ -158,7 +158,7 @@ export async function createSignedContract(
     updated_at: at,
   };
   await app.db.insert('contracts', row);
-  if (o.contactId) logActivity(app, o.locationId, o.contactId, 'contract.signed', `Contract “${row.title}” signed`);
+  if (o.contactId) await logActivity(app, o.locationId, o.contactId, 'contract.signed', `Contract “${row.title}” signed`);
   app.events.emit(o.locationId, 'contract.signed', { contactId: o.contactId, contract: { id: row.id, title: row.title } });
   return { id: row.id, token: row.public_token, url: publicUrl(app, row), hash: row.content_hash };
 }
@@ -200,7 +200,7 @@ export const contractsModule: Module = {
     router.get('/api/contracts/:id', 'location', async (ctx) => {
       const c = (await get(app, ctx.locationId, ctx.params.id));
       if (!c) throw notFound();
-      return { ...out(c, true), audit: c.status === 'signed' || c.status === 'declined' ? auditHtml(app, c) : '' };
+      return { ...out(c, true), audit: c.status === 'signed' || c.status === 'declined' ? await auditHtml(app, c) : '' };
     });
     router.post('/api/contracts', 'location', async (ctx) => {
       const tpl = ctx.body.template_id ? (await get(app, ctx.locationId, String(ctx.body.template_id))) : undefined;
@@ -267,7 +267,7 @@ export const contractsModule: Module = {
         userId: ctx.user?.id,
         source: 'Contract',
       });
-      logActivity(app, ctx.locationId, contact.id, 'contract.sent', `Contract “${c.title}” sent`);
+      await logActivity(app, ctx.locationId, contact.id, 'contract.sent', `Contract “${c.title}” sent`);
       return { ...out((await get(app, ctx.locationId, c.id))), message: { status: msg.status, error: msg.error } };
     });
 
@@ -276,7 +276,7 @@ export const contractsModule: Module = {
       if (!c || c.kind !== 'contract' || c.status === 'draft') return html(messagePage('Not found', 'This contract does not exist.'), 404);
       if (c.status === 'sent') {
         await db.run(`UPDATE contracts SET status = 'viewed', viewed_at = ? WHERE id = ? AND status = 'sent'`, now(), c.id);
-        if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.viewed', `Contract “${c.title}” opened`);
+        if (c.contact_id) await logActivity(app, c.location_id, c.contact_id, 'contract.viewed', `Contract “${c.title}” opened`);
       }
       return html((await signPage(app, c)));
     });
@@ -301,7 +301,7 @@ export const contractsModule: Module = {
         at, name, contact?.email ?? '', ctx.ip, String(ctx.req.headers['user-agent'] ?? '').slice(0, 300), sig, hash, at, c.id,
       )).changes;
       if (!done) throw new HttpError(409, 'This contract is already finished');
-      if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.signed', `Contract “${c.title}” signed`);
+      if (c.contact_id) await logActivity(app, c.location_id, c.contact_id, 'contract.signed', `Contract “${c.title}” signed`);
       void notifyTeam(app, c.location_id, `Contract signed: ${c.title}`, `${name} signed “${c.title}”.\n\n${publicUrl(app, c)}`);
       if (contact?.email)
         void (await sendToContact(app, c.location_id, {
@@ -318,7 +318,7 @@ export const contractsModule: Module = {
     router.post('/api/public/contracts/:token/decline', 'public', async (ctx) => {
       const c = (await open(ctx.params.token));
       await db.run(`UPDATE contracts SET status = 'declined', signed_at = ?, decline_reason = ?, signer_ip = ?, updated_at = ? WHERE id = ?`, now(), str(ctx.body.reason, 'Grund', { max: 2000 }), ctx.ip, now(), c.id);
-      if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.declined', `Contract “${c.title}” declined`);
+      if (c.contact_id) await logActivity(app, c.location_id, c.contact_id, 'contract.declined', `Contract “${c.title}” declined`);
       void notifyTeam(app, c.location_id, `Contract declined: ${c.title}`, `Reason: ${ctx.body.reason || '–'}\n\n${publicUrl(app, c)}`);
       app.events.emit(c.location_id, 'contract.declined', { contactId: c.contact_id, contract: { id: c.id, title: c.title } });
       return { ok: true };

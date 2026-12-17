@@ -86,7 +86,7 @@ export const teamCalModule: Module = {
     // --- hooks the plain calendars call (modules/calendars.ts) ------------------------------------------------------
     /** Rules and hosts of a booking: payment and required questions can't be skipped through the old API; teams pick the host. */
     app.services.teamcalPrepare = async (cal: CalendarRow, input: any, start: Date) => {
-      if (!hasConfig(app, cal.id)) return undefined;
+      if (!(await hasConfig(app, cal.id))) return undefined;
       const cfg = (await getConfig(app, cal.id));
       const tc = input.teamcal as { checked?: boolean; paid?: boolean; hostId?: string; answers?: boolean } | undefined;
       if (!tc) {
@@ -101,7 +101,7 @@ export const teamCalModule: Module = {
       return { checked: true, extra: { assignee_id: picked.assignee, host_ids: picked.hosts } };
     };
     app.services.teamcalSlots = async (cal: CalendarRow, ymd: string) => {
-      if (!hasConfig(app, cal.id)) return undefined;
+      if (!(await hasConfig(app, cal.id))) return undefined;
       const cfg = (await getConfig(app, cal.id));
       const d = (await slotsOfDay(app, cal, cfg, ymd));
       return d ? d.slots.map((s) => s.start) : undefined;
@@ -124,7 +124,7 @@ export const teamCalModule: Module = {
     // Held slots block a plain calendar, too (the hooks of the iCal and OAuth sync are chained).
     const prevBusy = app.services.externalBusy;
     app.services.externalBusy = async (cal: { id: string }, from: string, to: string) => [
-      ...(prevBusy?.(cal, from, to) ?? []),
+      ...((await prevBusy?.(cal, from, to)) ?? []),
       ...(await db.all<{ start_at: string; end_at: string }>(`SELECT start_at, end_at FROM teamcal_holds WHERE calendar_id = ? AND status = 'pending' AND expires_at > ? AND end_at > ? AND start_at < ?`, cal.id, now(), from, to)),
     ];
 
@@ -235,7 +235,7 @@ export const teamCalModule: Module = {
       const cfg = (await getConfig(app, cal.id));
       const members = await asyncMap(await membersOf(app, cal.id), async (m) => ({ ...m, connected: await connections(m.user_id, cal.id) }));
       const pending = (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM teamcal_holds WHERE calendar_id = ? AND status = 'pending' AND expires_at > ?`, cal.id, now()))!.n;
-      return { ...(await summary(ctx, cal)), config: cfg, members, configured: hasConfig(app, cal.id), needs_team_page: needsTeamPage(cfg), pending_payments: pending, waiting: (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM teamcal_waitlist WHERE calendar_id = ? AND status IN ('waiting', 'offered')`, cal.id))!.n };
+      return { ...(await summary(ctx, cal)), config: cfg, members, configured: (await hasConfig(app, cal.id)), needs_team_page: needsTeamPage(cfg), pending_payments: pending, waiting: (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM teamcal_waitlist WHERE calendar_id = ? AND status IN ('waiting', 'offered')`, cal.id))!.n };
     });
 
     router.put('/api/team-calendars/:id', 'location', async (ctx) => {
@@ -349,10 +349,10 @@ export const teamCalModule: Module = {
         id: Math.random().toString(36).slice(2, 14) + Date.now().toString(36),
         location_id: ctx.locationId,
         name,
-        slug: uniqueRouteSlug(String(b.slug || name)),
+        slug: (await uniqueRouteSlug(String(b.slug || name))),
         question: String(b.question ?? 'How can we help?').trim().slice(0, 200) || 'How can we help?',
         intro: String(b.intro ?? '').trim().slice(0, 1000),
-        options: cleanOptions(b.options, ctx.locationId),
+        options: (await cleanOptions(b.options, ctx.locationId)),
         color: /^#[0-9a-f]{6}$/i.test(b.color ?? '') ? b.color : '#2563eb',
         active: 1,
         created_at: now(),

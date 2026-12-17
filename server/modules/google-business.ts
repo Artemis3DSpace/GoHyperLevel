@@ -87,7 +87,7 @@ export const googleBusinessModule: Module = {
       const c = (await conn(loc));
       return !!c && !needsReconnect(c) && isAccountName(c.settings.account) && isLocationName(c.settings.location);
     };
-    const apiOf = (c: OAuthConnection) => businessApi(app.services.oauth.fetcher(), (force?: boolean) => app.services.oauth.token(c.id, force));
+    const apiOf = (c: OAuthConnection) => businessApi(app.services.oauth.fetcher(), async (force?: boolean) => (await app.services.oauth.token(c.id, force)));
     const readyConn = async (loc: string) => {
       const c = (await conn(loc));
       if (!c) throw new HttpError(409, 'Google-Unternehmensprofil ist nicht verbunden (Einstellungen → Bewertungen)');

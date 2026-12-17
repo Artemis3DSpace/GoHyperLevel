@@ -279,17 +279,17 @@ export async function finalizeCall(app: App, call: CallRow, status: string, patc
   const contact = c.contact_id ? (await getContact(app, c.location_id, c.contact_id)) : undefined;
   const who = contact ? contactName(contact) : c.from_number || 'Unknown';
   if (missed) {
-    if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'call.missed', `Missed call${c.reason === 'closed' ? ' (outside business hours)' : ''}`);
+    if (c.contact_id) await logActivity(app, c.location_id, c.contact_id, 'call.missed', `Missed call${c.reason === 'closed' ? ' (outside business hours)' : ''}`);
     app.events.emit(c.location_id, 'call.missed', eventData(c));
     const cfg = (await telephonyConfig(app, c.location_id));
     if (cfg.s.notify_missed && c.status === 'missed') void notifyTeam(app, c.location_id, `Missed call: ${who}`, `${who} (${c.from_number || 'Number withheld'}) called.
 
 ${app.baseUrl()}/app/calls`);
   } else if (c.answered) {
-    if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'call.completed', `${c.direction === 'in' ? 'Eingehender' : 'Ausgehender'} Call (${mmss(c.duration)})`);
+    if (c.contact_id) await logActivity(app, c.location_id, c.contact_id, 'call.completed', `${c.direction === 'in' ? 'Eingehender' : 'Ausgehender'} Call (${mmss(c.duration)})`);
     app.events.emit(c.location_id, 'call.completed', eventData(c));
   } else if (c.contact_id) {
-    logActivity(app, c.location_id, c.contact_id, 'call.failed', describe(c, who).body);
+    await logActivity(app, c.location_id, c.contact_id, 'call.failed', describe(c, who).body);
   }
   return true;
 }
@@ -326,12 +326,12 @@ async function storeRecording(app: App, cfg: Config, call: CallRow, p: Record<st
   // Voicemail: ends the call as "voicemail" (or upgrades an already missed one).
   if (!(await finalizeCall(app, c, 'voicemail'))) {
     await app.db.run(`UPDATE calls SET status = 'voicemail' WHERE id = ?`, c.id);
-    await syncMessage(app, getCall(app, c.id));
+    await syncMessage(app, (await getCall(app, c.id)));
   }
   const v = (await getCall(app, c.id));
   const contact = v.contact_id ? (await getContact(app, v.location_id, v.contact_id)) : undefined;
   const who = contact ? contactName(contact) : v.from_number || 'Unknown';
-  if (v.contact_id) logActivity(app, v.location_id, v.contact_id, 'call.voicemail', `Voicemail erhalten (${mmss(v.recording_duration)})`);
+  if (v.contact_id) await logActivity(app, v.location_id, v.contact_id, 'call.voicemail', `Voicemail erhalten (${mmss(v.recording_duration)})`);
   app.events.emit(v.location_id, 'call.voicemail', eventData(v));
   app.events.emit(v.location_id, 'call.recorded', { contactId: v.contact_id ?? undefined, callId: v.id, voicemail: true, direction: v.direction, duration: v.recording_duration ?? 0, channels: 1 });
   if (cfg.s.notify_voicemail) void notifyTeam(app, v.location_id, `Neue Voicemail${v.voicemail_box ? ` (${v.voicemail_box})` : ''}: ${who}`, `${who} (${v.from_number || 'Number withheld'}) has left a voicemail (${mmss(v.recording_duration)}).
@@ -591,7 +591,7 @@ export const telephonyModule: Module = {
         if (!/^\S{16,128}$/.test(t)) throw bad('Auth token invalid');
         token = t;
       }
-      saveSettings(ctx.locationId, s, token);
+      await saveSettings(ctx.locationId, s, token);
       return settingsOut(ctx.locationId);
     });
     /** Twilio numbers of the account, to pick one and point its webhooks here. */
@@ -618,9 +618,9 @@ export const telephonyModule: Module = {
       ]);
       if (E164.test(j.phone_number ?? '') && !cfg.s.numbers.includes(j.phone_number)) {
         if (cfg.s.forward_to.includes(j.phone_number)) throw bad('This number is entered as a forwarding destination');
-        saveSettings(ctx.locationId, { ...cfg.s, numbers: [...cfg.s.numbers, j.phone_number] });
+        await saveSettings(ctx.locationId, { ...cfg.s, numbers: [...cfg.s.numbers, j.phone_number] });
       }
-      return { ok: true, phone_number: j.phone_number, settings: settingsOut(ctx.locationId) };
+      return { ok: true, phone_number: j.phone_number, settings: (await settingsOut(ctx.locationId)) };
     });
     router.post('/api/telephony/test-call', 'location', async (ctx) => {
       const cfg = (await telephonyConfig(app, ctx.locationId));
@@ -697,7 +697,7 @@ export const telephonyModule: Module = {
       let dialerItem: string | null = null;
       let listFrom = '';
       if (ctx.body.dialer_item_id) {
-        const verdict: { ok: boolean; reason?: string; itemId?: string; from?: string } | undefined = app.services.dialer?.authorize(ctx.locationId, String(ctx.body.dialer_item_id), ctx.user?.id ?? null);
+        const verdict: { ok: boolean; reason?: string; itemId?: string; from?: string } | undefined = (await app.services.dialer?.authorize(ctx.locationId, String(ctx.body.dialer_item_id), ctx.user?.id ?? null));
         if (!verdict) throw bad('Power Dialer not available');
         if (!verdict.ok) throw bad(verdict.reason || 'This contact must not be phoned at the moment');
         dialerItem = verdict.itemId ?? String(ctx.body.dialer_item_id);
@@ -705,7 +705,7 @@ export const telephonyModule: Module = {
       }
       // Caller ID: a Twilio number or a verified own number (modules/caller-ids.ts) – asked for, of the dialer list, or the default.
       const want = ctx.body.from ? String(ctx.body.from) : listFrom;
-      const from: string = app.services.callerIds?.pick(ctx.locationId, want) ?? (want && cfg.numbers.includes(want) ? want : cfg.numbers[0]);
+      const from: string = (await app.services.callerIds?.pick(ctx.locationId, want)) ?? (want && cfg.numbers.includes(want) ? want : cfg.numbers[0]);
       const t = now();
       const row: CallRow = {
         id: id(),
@@ -722,7 +722,7 @@ export const telephonyModule: Module = {
         updated_at: t,
       };
       await db.insert('calls', row);
-      await syncMessage(app, getCall(app, row.id));
+      await syncMessage(app, (await getCall(app, row.id)));
       const params: [string, string][] = [
         ['To', cfg.forward[0]],
         ['From', from],
@@ -735,13 +735,13 @@ export const telephonyModule: Module = {
       try {
         const j = await twilioApi(cfg, 'POST', '/Calls.json', params);
         await db.run('UPDATE calls SET sid = ?, updated_at = ? WHERE id = ?', String(j.sid ?? '') || null, now(), row.id);
-        await syncMessage(app, getCall(app, row.id));
+        await syncMessage(app, (await getCall(app, row.id)));
       } catch (e) {
         await db.run('UPDATE calls SET error = ? WHERE id = ?', (e as Error).message.slice(0, 500), row.id);
-        await finalizeCall(app, getCall(app, row.id), 'failed', { reason: 'api' });
+        await finalizeCall(app, (await getCall(app, row.id)), 'failed', { reason: 'api' });
         throw e;
       }
-      logActivity(app, ctx.locationId, contact.id, 'call.started', `Call initiated${ctx.user ? ` by ${ctx.user.name}` : ''}${record ? ' (with recording)' : ''}`);
+      await logActivity(app, ctx.locationId, contact.id, 'call.started', `Call initiated${ctx.user ? ` by ${ctx.user.name}` : ''}${record ? ' (with recording)' : ''}`);
       return callOut((await findCall(ctx.locationId, row.id))!);
     });
 
@@ -780,7 +780,7 @@ export const telephonyModule: Module = {
         if (!String((e as Error).message).includes('404')) throw e;
       }
       await db.run(`UPDATE calls SET recording_sid = NULL, recording_url = NULL, transcription = '', updated_at = ? WHERE id = ?`, now(), c.id);
-      await syncMessage(app, getCall(app, c.id));
+      await syncMessage(app, (await getCall(app, c.id)));
       return { ok: true };
     });
 
@@ -808,14 +808,14 @@ export const telephonyModule: Module = {
     const isOpenNow = (loc: LocationRow, cfg: Config) => isOpen(cfg.s.hours_mode, cfg.s.hours, loc.timezone);
     /** Nobody took the call: the KI-Telefonagent (if it wants it), otherwise greeting + voicemail. */
     const unanswered = async (loc: LocationRow, cfg: Config, call: CallRow): Promise<string> =>
-      ((await app.services.voiceAgent?.({ stage: 'unanswered', loc, call, open: isOpenNow(loc, cfg) } satisfies VoiceAgentInput)) as string | undefined) ?? voicemail(loc, cfg, call);
+      ((await app.services.voiceAgent?.({ stage: 'unanswered', loc, call, open: isOpenNow(loc, cfg) } satisfies VoiceAgentInput)) as string | undefined) ?? (await voicemail(loc, cfg, call));
 
     /** After a <Dial> to the team: somebody picked up → the call is over and counts as answered (with the talk time). */
     const settleDial = async (call: CallRow, p: Record<string, string>): Promise<boolean> => {
       const st = String(p.DialCallStatus ?? '');
       if (st !== 'completed' && st !== 'answered') return false;
       await db.run('UPDATE calls SET answered = 1, answered_at = COALESCE(answered_at, ?), duration = ?, updated_at = ? WHERE id = ?', now(), Math.round(num(p.DialCallDuration, 0)), now(), call.id);
-      await finalizeCall(app, getCall(app, call.id), 'completed');
+      await finalizeCall(app, (await getCall(app, call.id)), 'completed');
       return true;
     };
     // What the other telephony modules (IVR, ring groups, number routing, dialer) share – see docs/telephony.md#for-developers.
@@ -844,7 +844,7 @@ export const telephonyModule: Module = {
         // Campaign attribution (tracking numbers, dynamic number insertion) – a failure never stops the call.
         for (const fn of app.services.callInbound ?? []) {
           try {
-            fn({ loc, call, cfg, open: false, params: p } satisfies CallRouteInput);
+            await fn({ loc, call, cfg, open: false, params: p } satisfies CallRouteInput);
           } catch (e) {
             console.error('[telephony] callInbound:', (e as Error).message);
           }
@@ -854,7 +854,7 @@ export const telephonyModule: Module = {
       const open = isOpenNow(loc, cfg);
       // Routing by dialled number (IVR, ring group, queue …): the first hook with an answer takes the call.
       for (const route of app.services.callRouters ?? []) {
-        const out: string | undefined = route({ loc, call, cfg, open, params: p } satisfies CallRouteInput);
+        const out: string | undefined = await route({ loc, call, cfg, open, params: p } satisfies CallRouteInput);
         if (out) return out;
       }
       const agent: string | undefined = (await app.services.voiceAgent?.({ stage: 'inbound', loc, call, open } satisfies VoiceAgentInput));

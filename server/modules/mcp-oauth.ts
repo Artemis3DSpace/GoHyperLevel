@@ -215,7 +215,7 @@ export const mcpOAuthModule: Module = {
       if (!challenge) return fail('invalid_request', 'PKCE ist Pflicht (code_challenge fehlt)');
       if (q.get('code_challenge_method') !== 'S256') return fail('invalid_request', 'Nur code_challenge_method=S256');
       if (!CHALLENGE_RE.test(challenge)) return fail('invalid_request', 'code_challenge ist ungültig');
-      if (!resourceOk(ctx, q.get('resource'))) return fail('invalid_target', 'resource muss der MCP-Server dieser Instanz sein');
+      if (!(await resourceOk(ctx, q.get('resource')))) return fail('invalid_target', 'resource muss der MCP-Server dieser Instanz sein');
       const reqId = token(24);
       await db.insert('mcp_oauth_requests', { id: reqId, client_id: client.id, redirect_uri: redirectUri, redirect_given: given ? 1 : 0, state, code_challenge: challenge, access: accessFromScope(q.get('scope')), resource: q.get('resource'), issuer, created_at: now(), expires_at: iso(REQUEST_TTL_S) });
       return redirect(`/app/oauth-consent?request=${encodeURIComponent(reqId)}`);
@@ -248,9 +248,9 @@ export const mcpOAuthModule: Module = {
         redirect: redirectLabel(r.redirect_uri),
         access_requested: r.access,
         can_agency: u.role === 'admin',
-        locations: choices(u),
+        locations: (await choices(u)),
         user: { name: u.name, email: u.email },
-        brand: brandName(),
+        brand: (await brandName()),
         expires_at: r.expires_at,
       };
     });
@@ -356,17 +356,17 @@ export const mcpOAuthModule: Module = {
         if (c.client_id !== client.id) return oauthError(400, 'invalid_grant', 'Code gehört zu einer anderen App');
         if (c.used_at) {
           // A second use means the code leaked: end everything issued from it.
-          revokeGrant(c.grant_id, 'Code wurde zweimal eingelöst', ctx);
+          await revokeGrant(c.grant_id, 'Code wurde zweimal eingelöst', ctx);
           return oauthError(400, 'invalid_grant', 'Code wurde bereits eingelöst');
         }
         if (c.expires_at <= now()) return oauthError(400, 'invalid_grant', 'Code abgelaufen');
         if (b.redirect_uri !== undefined ? b.redirect_uri !== c.redirect_uri : c.redirect_given) return oauthError(400, 'invalid_grant', 'redirect_uri passt nicht');
         if (!verifyPkce(b.code_verifier, c.code_challenge)) return oauthError(400, 'invalid_grant', 'PKCE-Prüfung fehlgeschlagen (code_verifier)');
-        if (!resourceOk(ctx, b.resource) || (b.resource && c.resource && String(b.resource).replace(/\/$/, '') !== String(c.resource).replace(/\/$/, ''))) return oauthError(400, 'invalid_target', 'resource passt nicht');
+        if (!(await resourceOk(ctx, b.resource)) || (b.resource && c.resource && String(b.resource).replace(/\/$/, '') !== String(c.resource).replace(/\/$/, ''))) return oauthError(400, 'invalid_target', 'resource passt nicht');
         // Single use, also under concurrency.
         if (!(await db.run('UPDATE mcp_oauth_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL', now(), c.code_hash)).changes) return oauthError(400, 'invalid_grant', 'Code wurde bereits eingelöst');
         const g = (await db.get('SELECT * FROM mcp_oauth_grants WHERE id = ?', c.grant_id));
-        if (!g || !grantValid(g)) return oauthError(400, 'invalid_grant', 'Zugriff wurde widerrufen');
+        if (!g || !(await grantValid(g))) return oauthError(400, 'invalid_grant', 'Zugriff wurde widerrufen');
         await audit({ ctx, action: 'mcp_oauth.token', summary: `${client.name}: Zugang ausgestellt`, locationId: g.location_id, entityId: g.id, userId: g.user_id, actor: client.name });
         return issue(g.id, g.access);
       }
@@ -378,12 +378,12 @@ export const mcpOAuthModule: Module = {
         if (!row || row.client_id !== client.id) return oauthError(400, 'invalid_grant', 'Refresh-Token unbekannt');
         if (row.used_at) {
           // Rotated already: a quick retry is tolerated, a later reuse looks like theft.
-          if (Date.now() - Date.parse(row.used_at) > 10_000) revokeGrant(row.grant_id, 'Refresh-Token wurde erneut benutzt', ctx);
+          if (Date.now() - Date.parse(row.used_at) > 10_000) await revokeGrant(row.grant_id, 'Refresh-Token wurde erneut benutzt', ctx);
           return oauthError(400, 'invalid_grant', 'Refresh-Token wurde bereits benutzt');
         }
         if (row.expires_at <= now()) return oauthError(400, 'invalid_grant', 'Refresh-Token abgelaufen');
-        if (!grantValid(row)) {
-          revokeGrant(row.grant_id, 'Login hat keinen Zugriff mehr', ctx);
+        if (!(await grantValid(row))) {
+          await revokeGrant(row.grant_id, 'Login hat keinen Zugriff mehr', ctx);
           return oauthError(400, 'invalid_grant', 'Zugriff wurde widerrufen');
         }
         if (!(await db.run('UPDATE mcp_oauth_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', now(), row.token_hash)).changes) return oauthError(400, 'invalid_grant', 'Refresh-Token wurde bereits benutzt');
@@ -404,7 +404,7 @@ export const mcpOAuthModule: Module = {
       const row = tok ? (await db.get('SELECT t.*, g.client_id FROM mcp_oauth_tokens t JOIN mcp_oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = ?', sha256(tok))) : undefined;
       // Unknown tokens and tokens of other apps: answered the same way, nothing happens.
       if (row && row.client_id === auth.client.id) {
-        if (row.kind === 'refresh') revokeGrant(row.grant_id, 'von der App abgemeldet', ctx);
+        if (row.kind === 'refresh') await revokeGrant(row.grant_id, 'von der App abgemeldet', ctx);
         else await db.run('DELETE FROM mcp_oauth_tokens WHERE token_hash = ?', row.token_hash);
       }
       return json(200, {});

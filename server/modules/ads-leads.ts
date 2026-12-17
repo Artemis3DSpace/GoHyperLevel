@@ -134,7 +134,7 @@ export const adsLeadsModule: Module = {
         warn = `Webhook-Abo bei Meta nicht gesetzt (${(e as Error).message}) – die Leads werden trotzdem alle 10 Minuten abgeholt`;
       }
       await saveConnection(app, ctx.locationId, 'meta', { config: { leads: { ...(conn!.config.leads ?? {}), enabled: true, enabled_at: conn!.config.leads?.enabled_at ?? now(), tags: tags.length ? tags : DEFAULT_LEAD_TAGS, subscribed: fields } } });
-      audit(app, ctx, 'ads.leads.enable', `Lead-Import für die Seite „${conn!.config.page_name ?? c.pageId}“ eingeschaltet`, { locationId: ctx.locationId });
+      await audit(app, ctx, 'ads.leads.enable', `Lead-Import für die Seite „${conn!.config.page_name ?? c.pageId}“ eingeschaltet`, { locationId: ctx.locationId });
       return { ...(await status(ctx.locationId)), warning: warn || undefined };
     });
 
@@ -142,7 +142,7 @@ export const adsLeadsModule: Module = {
       const conn = (await loadConnection(app, ctx.locationId, 'meta'));
       if (!conn) return (await status(ctx.locationId));
       await saveConnection(app, ctx.locationId, 'meta', { config: { leads: { ...(conn.config.leads ?? {}), enabled: false } } });
-      audit(app, ctx, 'ads.leads.disable', 'Lead-Import ausgeschaltet', { locationId: ctx.locationId });
+      await audit(app, ctx, 'ads.leads.disable', 'Lead-Import ausgeschaltet', { locationId: ctx.locationId });
       return (await status(ctx.locationId));
     });
 
@@ -203,8 +203,8 @@ export const adsLeadsModule: Module = {
       const formId = await relay(() => createLeadForm(metaApi(fetcher(), c.version, c.pageToken), c.pageId, spec));
       const row = { id: id(), location_id: ctx.locationId, name, page_id: c.pageId, form_id: formId, spec: JSON.stringify(spec), status: 'ready', created_by: ctx.user?.id ?? null, created_at: now(), updated_at: now() };
       await db.insert('ads_leadforms', row);
-      audit(app, ctx, 'ads.leadform.create', `Sofortformular „${name}“ bei Meta angelegt (Seite ${conn!.config.page_name ?? c.pageId})`, { locationId: ctx.locationId, entityId: row.id });
-      activity(app, ctx.locationId, { platform: 'meta', kind: 'leadform', summary: `Sofortformular „${name}“ angelegt`, actor: ctx.user?.name, via: ctx.via });
+      await audit(app, ctx, 'ads.leadform.create', `Sofortformular „${name}“ bei Meta angelegt (Seite ${conn!.config.page_name ?? c.pageId})`, { locationId: ctx.locationId, entityId: row.id });
+      await activity(app, ctx.locationId, { platform: 'meta', kind: 'leadform', summary: `Sofortformular „${name}“ angelegt`, actor: ctx.user?.name, via: ctx.via });
       return formOut(row);
     });
 
@@ -218,7 +218,7 @@ export const adsLeadsModule: Module = {
       const c = metaCreds((await loadConnection(app, ctx.locationId, 'meta')));
       if (f.form_id && c.pageToken) await metaApi(fetcher(), c.version, c.pageToken).call('POST', f.form_id, { status: 'ARCHIVED' }).catch(() => undefined);
       await db.run('DELETE FROM ads_leadforms WHERE id = ? AND location_id = ?', f.id, ctx.locationId);
-      audit(app, ctx, 'ads.leadform.delete', `Sofortformular „${f.name}“ archiviert`, { locationId: ctx.locationId, entityId: f.id });
+      await audit(app, ctx, 'ads.leadform.delete', `Sofortformular „${f.name}“ archiviert`, { locationId: ctx.locationId, entityId: f.id });
       return { ok: true };
     });
   },

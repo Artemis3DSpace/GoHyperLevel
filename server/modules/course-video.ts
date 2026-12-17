@@ -160,7 +160,7 @@ export const courseVideoModule: Module = {
     // --- admin: library, upload ---------------------------------------------------------------------------------------------------
     router.get('/api/courses/media/info', 'location', async (ctx) => ({
       ffmpeg: await hasFfmpeg(app),
-      stt: hasVoiceConnection(app, ctx.locationId, 'stt'),
+      stt: await hasVoiceConnection(app, ctx.locationId, 'stt'),
       max_mb: maxCourseVideoMb(),
       chunk_size: CHUNK,
       url_ttl_min: Math.round(MEDIA_TTL_MS / 60_000),
@@ -190,8 +190,8 @@ export const courseVideoModule: Module = {
       if (Object.keys(patch).length) await db.update('course_videos', v.id, patch);
       return detail((await mustVideo(ctx.locationId, v.id)));
     });
-    router.delete('/api/courses/videos/:vid', 'location', (ctx) => {
-      if (!removeVideo(app, ctx.locationId, ctx.params.vid)) throw notFound('Video not found');
+    router.delete('/api/courses/videos/:vid', 'location', async (ctx) => {
+      if (!(await removeVideo(app, ctx.locationId, ctx.params.vid))) throw notFound('Video not found');
       return { ok: true };
     });
 
@@ -233,7 +233,7 @@ export const courseVideoModule: Module = {
       const body = String(ctx.body?.vtt ?? ctx.body?.text ?? '');
       if (Buffer.byteLength(body) > CAPTION_MAX_BYTES) throw bad(`The caption file is larger than ${CAPTION_MAX_BYTES / 1024} KB`);
       const lang = cleanLang(ctx.body?.lang);
-      saveCaption(app, v, lang, str(ctx.body?.label, 'Name', { max: 60 }) || langLabel(lang), body, 'upload');
+      await saveCaption(app, v, lang, str(ctx.body?.label, 'Name', { max: 60 }) || langLabel(lang), body, 'upload');
       return detail(v);
     });
     router.get('/api/courses/videos/:vid/captions/:cid', 'location', async (ctx) => {
@@ -251,13 +251,13 @@ export const courseVideoModule: Module = {
       const v = (await mustVideo(ctx.locationId, ctx.params.vid));
       const run = await startTranscribe(app, ctx.locationId, v.id, cleanLang(ctx.body?.language ?? 'de'));
       background(run());
-      return { ...detail((await mustVideo(ctx.locationId, v.id))), started: true };
+      return { ...(await detail((await mustVideo(ctx.locationId, v.id)))), started: true };
     });
     router.post('/api/courses/videos/:vid/hls', 'location', async (ctx) => {
       const v = (await mustVideo(ctx.locationId, ctx.params.vid));
       const run = await startHls(app, ctx.locationId, v.id);
       background(run());
-      return { ...detail((await mustVideo(ctx.locationId, v.id))), started: true };
+      return { ...(await detail((await mustVideo(ctx.locationId, v.id)))), started: true };
     });
 
     // --- member: the player's files -------------------------------------------------------------------------------------------------

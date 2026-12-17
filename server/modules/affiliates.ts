@@ -193,8 +193,8 @@ export const affiliatesModule: Module = {
         updated_at: now(),
       };
       await db.insert('affiliates', row);
-      logActivity(app, p.location_id, contact.id, 'affiliate.created', `Affiliate im Programm „${p.name}“ (Code ${code}, ${status === 'active' ? 'aktiv' : 'wartet auf Freigabe'})`);
-      app.events.emit(p.location_id, 'affiliate.created', { contactId: contact.id, affiliateId: row.id, programId: p.id, affiliate: { name: row.name, email, code, status, link: linkFor(p, row), portal: portalUrl(p) } });
+      await logActivity(app, p.location_id, contact.id, 'affiliate.created', `Affiliate im Programm „${p.name}“ (Code ${code}, ${status === 'active' ? 'aktiv' : 'wartet auf Freigabe'})`);
+      app.events.emit(p.location_id, 'affiliate.created', { contactId: contact.id, affiliateId: row.id, programId: p.id, affiliate: { name: row.name, email, code, status, link: (await linkFor(p, row)), portal: portalUrl(p) } });
       return row;
     }
 
@@ -221,7 +221,7 @@ export const affiliatesModule: Module = {
       programOf: async (pid: string, locationId: string) => (await program(pid, locationId)),
       forContact: async (programId: string, contactId: string) => (await db.get('SELECT * FROM affiliates WHERE program_id = ? AND contact_id = ?', programId, contactId)),
       signUp: async (p: any, input: { name: string; email: string }) => (await createAffiliate(p, input, 'signup')),
-      linkOf: (p: any, a: any) => linkFor(p, a),
+      linkOf: async (p: any, a: any) => linkFor(p, a),
       statsOf: async (affiliateId: string) => (await withStats('a.id = ?', affiliateId))[0],
       portalUrl: (p: any) => portalUrl(p),
     };
@@ -231,21 +231,24 @@ export const affiliatesModule: Module = {
       if ((await db.get('SELECT 1 FROM affiliate_referrals WHERE location_id = ? AND contact_id = ?', locationId, contactId))) return;
       const touches: TouchRow[] = ((await app.services.attribution?.touchesOf(locationId, contactId)) ?? []).filter((t: TouchRow) => t.ref);
       const contact = (await getContact(app, locationId, contactId));
-      const candidates = touches
-        .map((t) => ({ t, a: activeByCode(locationId, t.ref) as any }))
-        .filter((x) => x.a && Date.now() - Date.parse(x.t.created_at) <= Number(x.a.cookie_days) * 864e5)
-        .filter((x) => {
-          const self = x.a.contact_id === contactId || (!!contact?.email && contact.email === x.a.email);
-          if (self) logActivity(app, locationId, contactId, 'affiliate.self_referral', `Eigenempfehlung von Affiliate ${x.a.code} nicht gezählt`);
-          return !self;
-        });
+      const candidates: { t: TouchRow; a: any }[] = [];
+      for (const t of touches) {
+        const a = await activeByCode(locationId, t.ref);
+        if (!a || Date.now() - Date.parse(t.created_at) > Number(a.cookie_days) * 864e5) continue;
+        const self = a.contact_id === contactId || (!!contact?.email && contact.email === a.email);
+        if (self) {
+          await logActivity(app, locationId, contactId, 'affiliate.self_referral', `Eigenempfehlung von Affiliate ${a.code} nicht gezählt`);
+          continue;
+        }
+        candidates.push({ t, a });
+      }
       if (!candidates.length) return;
       const latest = candidates[candidates.length - 1];
       const pick = latest.a.attribution === 'first' ? candidates[0] : latest;
       if (!(await db.run('INSERT OR IGNORE INTO affiliate_referrals (location_id, contact_id, affiliate_id, program_id, touch_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', locationId, contactId, pick.a.id, pick.a.program_id, pick.t.created_at, now())).changes) return;
-      logActivity(app, locationId, contactId, 'affiliate.referred', `Geworben von Affiliate ${pick.a.name || pick.a.code} (${pick.a.code})`);
+      await logActivity(app, locationId, contactId, 'affiliate.referred', `Geworben von Affiliate ${pick.a.name || pick.a.code} (${pick.a.code})`);
       // A purchase that paid a moment before the visit was linked (event order) still counts.
-      for (const inv of (await db.all("SELECT id FROM invoices WHERE location_id = ? AND contact_id = ? AND status = 'paid' AND paid_at > ?", locationId, contactId, new Date(Date.now() - 10 * 60_000).toISOString()))) commissionForInvoice(locationId, inv.id);
+      for (const inv of (await db.all("SELECT id FROM invoices WHERE location_id = ? AND contact_id = ? AND status = 'paid' AND paid_at > ?", locationId, contactId, new Date(Date.now() - 10 * 60_000).toISOString()))) await commissionForInvoice(locationId, inv.id);
     }
 
     // --- commissions -------------------------------------------------------------------------------
@@ -289,16 +292,16 @@ export const affiliatesModule: Module = {
         c.id, c.location_id, c.program_id, c.affiliate_id, c.contact_id, c.invoice_id, c.kind, c.base_cents, c.amount_cents, c.amount_cents, c.currency, c.status, c.note, c.created_at,
       )).changes)
         return;
-      if (a.contact_id) logActivity(app, locationId, a.contact_id, 'affiliate.commission_created', `Provision ${money(amount, c.currency)} für ${c.note}`);
+      if (a.contact_id) await logActivity(app, locationId, a.contact_id, 'affiliate.commission_created', `Provision ${money(amount, c.currency)} für ${c.note}`);
       app.events.emit(locationId, 'affiliate.commission_created', { contactId: a.contact_id, affiliateId: a.id, programId: p.id, commissionId: c.id, amount_cents: amount, currency: c.currency, kind: c.kind, customerId: inv.contact_id, invoiceId: inv.id });
     }
-    app.events.on('invoice.paid', (e) => {
-      if (e.data.invoice?.id) commissionForInvoice(e.locationId, e.data.invoice.id, { recurring: e.data.via === 'Stripe-Abo' });
+    app.events.on('invoice.paid', async (e) => {
+      if (e.data.invoice?.id) await commissionForInvoice(e.locationId, e.data.invoice.id, { recurring: e.data.via === 'Stripe-Abo' });
     });
     // Buy-link purchases: the buyer may only now be linked to the affiliate's visit.
-    app.events.on('product.purchased', (e) => {
-      if (e.data.contactId) referFromTouches(e.locationId, e.data.contactId);
-      if (e.data.invoiceId) commissionForInvoice(e.locationId, e.data.invoiceId);
+    app.events.on('product.purchased', async (e) => {
+      if (e.data.contactId) await referFromTouches(e.locationId, e.data.contactId);
+      if (e.data.invoiceId) await commissionForInvoice(e.locationId, e.data.invoiceId);
     });
 
     /**
@@ -333,13 +336,13 @@ export const affiliatesModule: Module = {
       const adj = refundAdjustment(clawed ? { ...c, payout_id: c.payout_id ?? 'clawed' } : c, refunded, total);
       if (adj.action === 'reverse') await db.run(`UPDATE affiliate_commissions SET status = 'reversed', reversed_at = ?, note = ? WHERE id = ?`, now(), `${c.note} · storniert (${why})`.slice(0, 300), c.id);
       else if (adj.action === 'reduce') await db.run('UPDATE affiliate_commissions SET amount_cents = ?, note = ? WHERE id = ?', adj.amount, `${c.note} · gekürzt (${why})`.slice(0, 300), c.id);
-      else if (adj.action === 'clawback') clawback(c, adj.amount, why);
+      else if (adj.action === 'clawback') await clawback(c, adj.amount, why);
     }
     const commissionsOf = async (locationId: string, invoiceId: string) => (await db.all<any>("SELECT * FROM affiliate_commissions WHERE location_id = ? AND invoice_id = ? AND kind != 'clawback'", locationId, invoiceId));
 
     /** A refund took back `refunded` of `total` (cumulative, as Stripe reports it): commissions of the invoice shrink, go or are clawed back. */
     async function applyRefund(locationId: string, invoiceId: string, refunded: number, total: number, why: string) {
-      for (const c of (await commissionsOf(locationId, invoiceId))) adjust(c, refunded, total, why);
+      for (const c of (await commissionsOf(locationId, invoiceId))) await adjust(c, refunded, total, why);
     }
     /**
      * Credit notes (Gutschrift / Rechnungskorrektur) of an invoice: its commissions follow the net that is left. Each one was
@@ -351,22 +354,22 @@ export const affiliatesModule: Module = {
       const left = Math.max(0, commissionBase(inv) - (await creditedNet(locationId, invoiceId)));
       for (const c of (await commissionsOf(locationId, invoiceId))) {
         const base = Number(c.base_cents) || 0;
-        if (base > 0 && left < base) adjust(c, base - left, base, why);
+        if (base > 0 && left < base) await adjust(c, base - left, base, why);
       }
     }
-    app.events.on('invoice.finalised', (e) => {
+    app.events.on('invoice.finalised', async (e) => {
       const cn = e.data.invoice;
-      if (cn?.kind === 'credit_note' && cn.credit_type === 'credit' && cn.ref_id) applyCredits(e.locationId, cn.ref_id, `Gutschrift ${cn.number}`);
+      if (cn?.kind === 'credit_note' && cn.credit_type === 'credit' && cn.ref_id) await applyCredits(e.locationId, cn.ref_id, `Gutschrift ${cn.number}`);
     });
     // A Stornorechnung takes all of it back (the tick below is the fallback for invoices voided another way).
-    app.events.on('invoice.cancelled', (e) => {
+    app.events.on('invoice.cancelled', async (e) => {
       const inv = e.data.invoice;
-      if (inv?.id) applyRefund(e.locationId, inv.id, 1, 1, 'Rechnung storniert');
+      if (inv?.id) await applyRefund(e.locationId, inv.id, 1, 1, 'Rechnung storniert');
     });
     app.events.on('payment.refunded', async (e) => {
       if (!e.data.invoiceId) return;
       const inv = (await db.get('SELECT total_cents FROM invoices WHERE id = ?', e.data.invoiceId));
-      applyRefund(e.locationId, e.data.invoiceId, e.data.full ? (inv?.total_cents ?? 1) : Number(e.data.amount_cents ?? 0), inv?.total_cents ?? 0, 'Erstattung');
+      await applyRefund(e.locationId, e.data.invoiceId, e.data.full ? (inv?.total_cents ?? 1) : Number(e.data.amount_cents ?? 0), inv?.total_cents ?? 0, 'Erstattung');
     });
 
     // Background: voided invoices reverse their commissions, holds expire, old logins go.
@@ -376,7 +379,7 @@ export const affiliatesModule: Module = {
         `SELECT c.location_id, c.invoice_id, i.total_cents FROM affiliate_commissions c JOIN invoices i ON i.id = c.invoice_id
          WHERE c.kind != 'clawback' AND i.status = 'void' AND c.status != 'reversed' AND NOT EXISTS (SELECT 1 FROM affiliate_commissions x WHERE x.reversal_of = c.id)`,
       )))
-        applyRefund(c.location_id, c.invoice_id, c.total_cents || 1, c.total_cents || 1, 'Rechnung storniert');
+        await applyRefund(c.location_id, c.invoice_id, c.total_cents || 1, c.total_cents || 1, 'Rechnung storniert');
       for (const p of (await db.all('SELECT id, hold_days FROM affiliate_programs WHERE hold_days > 0')))
         await db.run(`UPDATE affiliate_commissions SET status = 'approved', approved_at = ? WHERE program_id = ? AND status = 'pending' AND created_at < ?`, now(), p.id, new Date(Date.now() - p.hold_days * 864e5).toISOString());
       await db.run('DELETE FROM affiliate_login_tokens WHERE expires_at < ?', new Date(Date.now() - 864e5).toISOString());
@@ -399,9 +402,11 @@ export const affiliatesModule: Module = {
       (SELECT COALESCE(SUM(c.amount_cents), 0) FROM affiliate_commissions c WHERE c.affiliate_id = a.id AND c.status = 'approved') AS approved_cents,
       (SELECT COALESCE(SUM(c.amount_cents), 0) FROM affiliate_commissions c WHERE c.affiliate_id = a.id AND c.status = 'paid') AS paid_cents`;
     const withStats = async (where: string, ...params: any[]): Promise<any[]> =>
-      (await db
-        .all(`SELECT a.*, p.name AS program_name, p.slug AS program_slug, p.landing_url, ${STATS} FROM affiliates a JOIN affiliate_programs p ON p.id = a.program_id WHERE ${where} ORDER BY a.created_at DESC`, ...params))
-        .map((a) => ({ ...a, link: linkFor({ landing_url: a.landing_url, location_id: a.location_id }, a), portal_url: `${app.baseUrl()}/affiliate/${encodeURIComponent(a.program_slug)}` }));
+      await asyncMap(await db.all(`SELECT a.*, p.name AS program_name, p.slug AS program_slug, p.landing_url, ${STATS} FROM affiliates a JOIN affiliate_programs p ON p.id = a.program_id WHERE ${where} ORDER BY a.created_at DESC`, ...params), async (a) => ({
+        ...a,
+        link: await linkFor({ landing_url: a.landing_url, location_id: a.location_id }, a),
+        portal_url: `${app.baseUrl()}/affiliate/${encodeURIComponent(a.program_slug)}`,
+      }));
 
     // --- admin API: programs ---------------------------------------------------------------------------
     const cleanProgram = (b: any, cur: any = {}) => {
@@ -579,19 +584,19 @@ export const affiliatesModule: Module = {
       return r;
     });
 
-    router.get('/api/affiliates/overview', 'location', (ctx) => {
+    router.get('/api/affiliates/overview', 'location', async (ctx) => {
       const n = async (sql: string) => (await db.get<{ n: number }>(sql, ctx.locationId))!.n;
       return {
-        programs: n('SELECT COUNT(*) AS n FROM affiliate_programs WHERE location_id = ?'),
-        affiliates: n("SELECT COUNT(*) AS n FROM affiliates WHERE location_id = ? AND status = 'active'"),
-        pending_affiliates: n("SELECT COUNT(*) AS n FROM affiliates WHERE location_id = ? AND status = 'pending'"),
-        clicks: n('SELECT COUNT(*) AS n FROM affiliate_clicks WHERE location_id = ? AND counted = 1'),
-        leads: n('SELECT COUNT(*) AS n FROM affiliate_referrals WHERE location_id = ?'),
-        sales: n("SELECT COUNT(*) AS n FROM affiliate_commissions WHERE location_id = ? AND kind != 'clawback' AND status != 'reversed' AND invoice_id IS NOT NULL"),
-        revenue_cents: n("SELECT COALESCE(SUM(base_cents), 0) AS n FROM affiliate_commissions WHERE location_id = ? AND kind != 'clawback' AND status != 'reversed'"),
-        pending_cents: n("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM affiliate_commissions WHERE location_id = ? AND status = 'pending'"),
-        approved_cents: n("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM affiliate_commissions WHERE location_id = ? AND status = 'approved'"),
-        paid_cents: n("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM affiliate_commissions WHERE location_id = ? AND status = 'paid'"),
+        programs: (await n('SELECT COUNT(*) AS n FROM affiliate_programs WHERE location_id = ?')),
+        affiliates: (await n("SELECT COUNT(*) AS n FROM affiliates WHERE location_id = ? AND status = 'active'")),
+        pending_affiliates: (await n("SELECT COUNT(*) AS n FROM affiliates WHERE location_id = ? AND status = 'pending'")),
+        clicks: (await n('SELECT COUNT(*) AS n FROM affiliate_clicks WHERE location_id = ? AND counted = 1')),
+        leads: (await n('SELECT COUNT(*) AS n FROM affiliate_referrals WHERE location_id = ?')),
+        sales: (await n("SELECT COUNT(*) AS n FROM affiliate_commissions WHERE location_id = ? AND kind != 'clawback' AND status != 'reversed' AND invoice_id IS NOT NULL")),
+        revenue_cents: (await n("SELECT COALESCE(SUM(base_cents), 0) AS n FROM affiliate_commissions WHERE location_id = ? AND kind != 'clawback' AND status != 'reversed'")),
+        pending_cents: (await n("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM affiliate_commissions WHERE location_id = ? AND status = 'pending'")),
+        approved_cents: (await n("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM affiliate_commissions WHERE location_id = ? AND status = 'approved'")),
+        paid_cents: (await n("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM affiliate_commissions WHERE location_id = ? AND status = 'paid'")),
       };
     });
 
@@ -635,7 +640,7 @@ export const affiliatesModule: Module = {
       if (b.payout_method !== undefined) patch.payout_method = b.payout_method === 'paypal' ? 'paypal' : 'sepa';
       if (b.notes !== undefined) patch.notes = str(b.notes, 'Notiz', { max: 2000 });
       await db.update('affiliates', a.id, patch);
-      if (patch.status === 'active' && a.status === 'pending' && a.contact_id) logActivity(app, a.location_id, a.contact_id, 'affiliate.approved', 'Affiliate freigeschaltet');
+      if (patch.status === 'active' && a.status === 'pending' && a.contact_id) await logActivity(app, a.location_id, a.contact_id, 'affiliate.approved', 'Affiliate freigeschaltet');
       return (await withStats('a.id = ?', a.id))[0];
     });
     router.delete('/api/affiliates/:id', 'location', async (ctx) => {
@@ -764,7 +769,7 @@ ${a.status === 'pending' ? '<div class="panel"><strong>Deine Anmeldung wird gepr
     router.get('/affiliate/:program', 'public', async (ctx) => {
       const p = (await bySlug(ctx.params.program));
       if (!p || !p.active) return unknown();
-      const a = memberOf(ctx, p);
+      const a = await memberOf(ctx, p);
       return a ? dashboard(p, a) : loginPage(p);
     });
     router.get('/affiliate/:program/join', 'public', async (ctx) => {
@@ -856,7 +861,7 @@ ${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button cl
       const iban = cleanIban(ctx.body?.iban);
       if (iban && !validIban(iban)) return dashboard(p, a, 'Die IBAN ist ungültig – bitte prüfen.');
       await db.update('affiliates', a.id, { payout_method: ctx.body?.payout_method === 'paypal' ? 'paypal' : 'sepa', iban, bic: String(ctx.body?.bic ?? '').trim().toUpperCase().slice(0, 11), paypal_email: normalizeEmail(ctx.body?.paypal_email).slice(0, 200), updated_at: now() });
-      return dashboard(p, affiliate(a.id), 'Gespeichert.');
+      return dashboard(p, (await affiliate(a.id)), 'Gespeichert.');
     });
   },
 };

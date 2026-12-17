@@ -10,7 +10,7 @@ describe('GET /api/version, first-run setup and the TLS ask endpoint', () => {
   beforeAll(async () => {
     t = await startTestApp({ baseUrl: 'https://crm.example.com' });
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
 
   it('reports name and version from package.json and whether setup is still open', async () => {
     expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);

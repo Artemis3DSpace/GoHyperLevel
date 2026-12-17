@@ -117,7 +117,7 @@ export async function brief(app: App, c: ConvRow) {
     status: c.inbox_status,
     priority: c.priority,
     assignee_id: c.assignee_id,
-    assignee_name: userName(app, c.assignee_id),
+    assignee_name: (await userName(app, c.assignee_id)),
     team_id: c.team_id,
     snoozed_until: c.snoozed_until,
     sla_state: c.sla_state,
@@ -192,10 +192,10 @@ async function audit(app: App, who: Who, c: ConvRow, action: string, summary: st
 const url = (c: Pick<ConvRow, 'id'>) => `/app/conversations/${c.id}`;
 
 /** Push and Android-feed notice for people (or, with an empty list, everybody who works on the conversations of the sub-account). */
-export function pushToUsers(app: App, userIds: string[], title: string, body: string, c: ConvRow, tag: string, urgency: 'normal' | 'high' = 'normal', everyone = false) {
+export async function pushToUsers(app: App, userIds: string[], title: string, body: string, c: ConvRow, tag: string, urgency: 'normal' | 'high' = 'normal', everyone = false) {
   if (!userIds.length && !everyone) return;
-  track(app, Promise.resolve(app.services.pushNotify?.({ locationId: c.location_id, ...(everyone ? {} : { userIds }), kind: 'inbox', title, body: body.slice(0, 200), url: url(c), tag, urgency })));
-  for (const uid of userIds) app.services.mobileFeed?.({ locationId: c.location_id, type: 'message', area: 'conversations', userId: uid, title, body: body.slice(0, 200), link: `${url(c)}`, ref: `${tag}:${uid}` });
+  track(app, Promise.resolve((await app.services.pushNotify?.({ locationId: c.location_id, ...(everyone ? {} : { userIds }), kind: 'inbox', title, body: body.slice(0, 200), url: url(c), tag, urgency }))));
+  for (const uid of userIds) await app.services.mobileFeed?.({ locationId: c.location_id, type: 'message', area: 'conversations', userId: uid, title, body: body.slice(0, 200), link: `${url(c)}`, ref: `${tag}:${uid}` });
 }
 
 const contactLabel = async (app: App, c: ConvRow) => {
@@ -233,19 +233,19 @@ export async function setAssignee(app: App, who: Who, conv: ConvRow, input: Assi
   const next = (await getConv(app, loc, conv.id));
   const teamName = teamId ? ((await app.db.get<{ name: string }>('SELECT name FROM helpdesk_teams WHERE id = ?', teamId))?.name ?? '') : '';
   const what = userId ? `${(await userName(app, userId))}${teamName ? ` (${teamName})` : ''}` : teamName ? `Team ${teamName}` : 'nobody';
-  addTimeline(app, next, 'assigned', {
+  await addTimeline(app, next, 'assigned', {
     userId: who.userId,
     name: who.name,
     body: `${who.name} → ${what}${input.reason ? ` · ${input.reason}` : ''}`,
     data: { from: conv.assignee_id, to: userId, team_id: teamId, via: who.via, reason: input.reason ?? '' },
   });
   await audit(app, who, next, 'inbox.assign', `${(await contactLabel(app, next))} → ${what}`);
-  app.events.emit(loc, 'conversation.assigned', { contactId: next.contact_id, conversationId: next.id, assigneeId: userId, previousAssigneeId: conv.assignee_id, teamId, by: who.name, via: who.via, conversation: brief(app, next) });
+  app.events.emit(loc, 'conversation.assigned', { contactId: next.contact_id, conversationId: next.id, assigneeId: userId, previousAssigneeId: conv.assignee_id, teamId, by: who.name, via: who.via, conversation: (await brief(app, next)) });
   announce(app, next, 'assigned');
   const s = (await settingsOf(app, loc));
   if (userId && userId !== who.userId && userId !== conv.assignee_id && !input.quiet) {
     const label = (await contactLabel(app, next));
-    if (s.notifications.assign_push) pushToUsers(app, [userId], `${who.name} assigned you a conversation`, `${label}${next.last_message ? ` – ${next.last_message}` : ''}`, next, `inbox-assign-${next.id}`);
+    if (s.notifications.assign_push) await pushToUsers(app, [userId], `${who.name} assigned you a conversation`, `${label}${next.last_message ? ` – ${next.last_message}` : ''}`, next, `inbox-assign-${next.id}`);
     if (s.notifications.assign_email) {
       const u = agents.find((a) => a.id === userId);
       if (u?.email) track(app, notifyTeam(app, loc, `Conversation assigned: ${label}`, `${who.name} assigned you the conversation with ${label}.\n\n${app.baseUrl()}${url(next)}`, u.email).catch(() => undefined));
@@ -298,15 +298,15 @@ export async function setStatus(app: App, who: Who, conv: ConvRow, input: Status
   await app.db.update('conversations', conv.id, patch);
   const next = (await getConv(app, loc, conv.id));
   if (statusChanged) {
-    addTimeline(app, next, 'status', { userId: who.userId, name: who.name, body: `Status: ${STATUS_LABEL[conv.inbox_status]} → ${STATUS_LABEL[status]}${input.reason ? ` · ${input.reason}` : ''}`, data: { from: conv.inbox_status, to: status, via: who.via, reason: input.reason ?? '' } });
+    await addTimeline(app, next, 'status', { userId: who.userId, name: who.name, body: `Status: ${STATUS_LABEL[conv.inbox_status]} → ${STATUS_LABEL[status]}${input.reason ? ` · ${input.reason}` : ''}`, data: { from: conv.inbox_status, to: status, via: who.via, reason: input.reason ?? '' } });
     await audit(app, who, next, 'inbox.status', `${(await contactLabel(app, next))}: ${STATUS_LABEL[status]}`);
   }
   if (snoozeChanged) {
     const until = snooze ? new Date(snooze).toLocaleString('en-GB', { timeZone: (await app.location(loc))?.timezone || 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-    addTimeline(app, next, 'snooze', { userId: who.userId, name: who.name, body: snooze ? `Snoozed until ${until}` : 'Snooze cleared', data: { until: snooze, via: who.via } });
+    await addTimeline(app, next, 'snooze', { userId: who.userId, name: who.name, body: snooze ? `Snoozed until ${until}` : 'Snooze cleared', data: { until: snooze, via: who.via } });
     await audit(app, who, next, 'inbox.snooze', `${(await contactLabel(app, next))}: ${snooze ? `until ${until}` : 'cleared'}`);
   }
-  app.events.emit(loc, 'conversation.status_changed', { contactId: next.contact_id, conversationId: next.id, status, previous: conv.inbox_status, snoozedUntil: snooze ?? null, by: who.name, via: who.via, reason: input.reason ?? '', conversation: brief(app, next) });
+  app.events.emit(loc, 'conversation.status_changed', { contactId: next.contact_id, conversationId: next.id, status, previous: conv.inbox_status, snoozedUntil: snooze ?? null, by: who.name, via: who.via, reason: input.reason ?? '', conversation: (await brief(app, next)) });
   announce(app, next, 'status');
   return next;
 }
@@ -316,7 +316,7 @@ export async function setPriority(app: App, who: Who, conv: ConvRow, priority: u
   if (priority === conv.priority) return conv;
   await app.db.run('UPDATE conversations SET priority = ? WHERE id = ?', priority, conv.id);
   const next = (await getConv(app, conv.location_id, conv.id));
-  addTimeline(app, next, 'priority', { userId: who.userId, name: who.name, body: `Priority: ${PRIORITY_LABEL[conv.priority]} → ${PRIORITY_LABEL[priority]}`, data: { from: conv.priority, to: priority, via: who.via } });
+  await addTimeline(app, next, 'priority', { userId: who.userId, name: who.name, body: `Priority: ${PRIORITY_LABEL[conv.priority]} → ${PRIORITY_LABEL[priority]}`, data: { from: conv.priority, to: priority, via: who.via } });
   await audit(app, who, next, 'inbox.priority', `${(await contactLabel(app, next))}: ${PRIORITY_LABEL[priority]}`);
   announce(app, next, 'priority');
   return next;
@@ -341,7 +341,7 @@ export async function addNote(app: App, who: Who, conv: ConvRow, raw: unknown): 
     const s = (await settingsOf(app, conv.location_id));
     const label = (await contactLabel(app, conv));
     const plain = plainNote(m.body).replace(/\s+/g, ' ');
-    pushToUsers(app, m.ids, `${who.name} mentioned you in a note`, `${label}: ${plain}`, conv, `inbox-mention-${note.id}`, 'high');
+    await pushToUsers(app, m.ids, `${who.name} mentioned you in a note`, `${label}: ${plain}`, conv, `inbox-mention-${note.id}`, 'high');
     if (s.notifications.mention_email) {
       for (const uid of m.ids) {
         const u = people.find((p) => p.id === uid);

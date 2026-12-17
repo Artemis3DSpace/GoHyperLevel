@@ -83,7 +83,7 @@ export const siteAnalyticsModule: Module = {
         const at = now();
         await db.run(
           `INSERT INTO site_hits (funnel_id, location_id, page_id, visitor, day, views, device, source, first_at, last_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
-           ON CONFLICT(page_id, visitor, day) DO UPDATE SET views = views + 1, last_at = excluded.last_at`,
+           ON CONFLICT(page_id, visitor, day) DO UPDATE SET views = site_hits.views + 1, last_at = excluded.last_at`,
           funnel.id,
           funnel.location_id,
           page.id,
@@ -146,26 +146,26 @@ export const siteAnalyticsModule: Module = {
     }
     const countable = async (funnelId: string) => parseJson((await db.get('SELECT settings FROM funnels WHERE id = ?', funnelId)), ['settings'])?.settings?.analytics?.enabled !== false;
     async function convert(loc: string, where: { funnel_id: string; page_id: string }, kind: string, ref: string, cents = 0, currency = 'EUR') {
-      if (!countable(where.funnel_id)) return;
+      if (!(await countable(where.funnel_id))) return;
       await db.insert('site_conversions', { id: id(), location_id: loc, funnel_id: where.funnel_id, page_id: where.page_id, kind, ref_id: String(ref ?? '').slice(0, 80), amount_cents: Math.max(0, Math.round(cents || 0)), currency: String(currency || 'EUR').toUpperCase().slice(0, 3), day: (await today(loc)), created_at: now() });
     }
 
     app.events.on('form.submitted', async (e) => {
       const where = (await pageOfUrl(e.locationId, e.data.submission?.meta?.page));
-      if (where) convert(e.locationId, where, 'form', e.data.formId);
+      if (where) await convert(e.locationId, where, 'form', e.data.formId);
     });
     app.events.on('product.purchased', async (e) => {
       const fp = String(e.data.metadata?.fp ?? '');
       if (!/^[A-Za-z0-9]{1,40}$/.test(fp)) return;
       const page = (await db.get('SELECT id, funnel_id FROM funnel_pages WHERE id = ? AND location_id = ?', fp, e.locationId));
-      if (page) convert(e.locationId, { funnel_id: page.funnel_id, page_id: page.id }, 'purchase', e.data.productId, Number(e.data.amount_cents) || 0, e.data.currency);
+      if (page) await convert(e.locationId, { funnel_id: page.funnel_id, page_id: page.id }, 'purchase', e.data.productId, Number(e.data.amount_cents) || 0, e.data.currency);
     });
     // A calendar widget cannot say which page it sat on: a booking counts for the page that embeds the calendar – when there is exactly one.
     app.events.on('appointment.booked', async (e) => {
       const cal = (await db.get('SELECT slug FROM calendars WHERE id = ? AND location_id = ?', e.data.calendarId, e.locationId));
       if (!cal) return;
       const pages = (await db.all('SELECT id, funnel_id FROM funnel_pages WHERE location_id = ? AND blocks LIKE ?', e.locationId, `%"calendar_slug":${JSON.stringify(cal.slug)}%`));
-      if (pages.length === 1) convert(e.locationId, { funnel_id: pages[0].funnel_id, page_id: pages[0].id }, 'booking', e.data.calendarId);
+      if (pages.length === 1) await convert(e.locationId, { funnel_id: pages[0].funnel_id, page_id: pages[0].id }, 'booking', e.data.calendarId);
     });
 
     // --- the report -------------------------------------------------------------------------------------------------------------
@@ -176,8 +176,8 @@ export const siteAnalyticsModule: Module = {
       const counts = new Map(
         (await db
           .all(
-            `SELECT page_id, SUM(views) AS views, COUNT(*) AS visitors, SUM(CASE WHEN seconds > 0 THEN seconds ELSE 0 END) AS seconds, SUM(seconds > 0) AS seconds_n,
-                    SUM(CASE WHEN scroll > 0 THEN scroll ELSE 0 END) AS scroll, SUM(scroll > 0) AS scroll_n
+            `SELECT page_id, SUM(views) AS views, COUNT(*) AS visitors, SUM(CASE WHEN seconds > 0 THEN seconds ELSE 0 END) AS seconds, SUM(CASE WHEN seconds > 0 THEN 1 ELSE 0 END) AS seconds_n,
+                    SUM(CASE WHEN scroll > 0 THEN scroll ELSE 0 END) AS scroll, SUM(CASE WHEN scroll > 0 THEN 1 ELSE 0 END) AS scroll_n
              FROM site_hits WHERE funnel_id = ? AND day BETWEEN ? AND ? GROUP BY page_id`,
             ...q,
           ))
@@ -186,7 +186,7 @@ export const siteAnalyticsModule: Module = {
       const entries = new Map(
         (await db
           .all(
-            `SELECT page_id, COUNT(*) AS n FROM (SELECT page_id, ROW_NUMBER() OVER (PARTITION BY visitor, day ORDER BY first_at, rowid) AS rn FROM site_hits WHERE funnel_id = ? AND day BETWEEN ? AND ?) WHERE rn = 1 GROUP BY page_id`,
+            `SELECT page_id, COUNT(*) AS n FROM (SELECT page_id, ROW_NUMBER() OVER (PARTITION BY visitor, day ORDER BY first_at, rowid) AS rn FROM site_hits WHERE funnel_id = ? AND day BETWEEN ? AND ?) hits WHERE hits.rn = 1 GROUP BY page_id`,
             ...q,
           ))
           .map((r) => [r.page_id, Number(r.n)]),
@@ -210,16 +210,16 @@ export const siteAnalyticsModule: Module = {
         .all(`SELECT page_id, kind, COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents FROM site_conversions WHERE funnel_id = ? AND day BETWEEN ? AND ? GROUP BY page_id, kind`, ...q))
         .map((r) => ({ page_id: r.page_id, kind: r.kind, n: Number(r.n), cents: Number(r.cents) }));
       const steps = buildSteps(rows, convs);
-      const unique = Number((await db.get('SELECT COUNT(*) AS n FROM (SELECT DISTINCT visitor, day FROM site_hits WHERE funnel_id = ? AND day BETWEEN ? AND ?)', ...q))?.n ?? 0);
+      const unique = Number((await db.get('SELECT COUNT(*) AS n FROM (SELECT DISTINCT visitor, day FROM site_hits WHERE funnel_id = ? AND day BETWEEN ? AND ?) u', ...q))?.n ?? 0);
       const devices = Object.fromEntries(DEVICES.map((d) => [d, 0])) as Record<string, number>;
-      for (const r of (await db.all(`SELECT device, COUNT(*) AS n FROM (SELECT DISTINCT visitor, day, device FROM site_hits WHERE funnel_id = ? AND day BETWEEN ? AND ?) GROUP BY device`, ...q))) if (r.device in devices) devices[r.device] = Number(r.n);
+      for (const r of (await db.all(`SELECT device, COUNT(*) AS n FROM (SELECT DISTINCT visitor, day, device FROM site_hits WHERE funnel_id = ? AND day BETWEEN ? AND ?) u GROUP BY device`, ...q))) if (r.device in devices) devices[r.device] = Number(r.n);
       const sources = (await db
-        .all(`SELECT source, COUNT(*) AS n FROM (SELECT source, ROW_NUMBER() OVER (PARTITION BY visitor, day ORDER BY first_at, rowid) AS rn FROM site_hits WHERE funnel_id = ? AND day BETWEEN ? AND ?) WHERE rn = 1 GROUP BY source ORDER BY n DESC LIMIT 8`, ...q))
+        .all(`SELECT source, COUNT(*) AS n FROM (SELECT source, ROW_NUMBER() OVER (PARTITION BY visitor, day ORDER BY first_at, rowid) AS rn FROM site_hits WHERE funnel_id = ? AND day BETWEEN ? AND ?) hits WHERE hits.rn = 1 GROUP BY source ORDER BY n DESC LIMIT 8`, ...q))
         .map((r) => ({ source: String(r.source || 'direkt'), visitors: Number(r.n) }));
       const daily = (await db
         .all(
           `SELECT h.day, COUNT(DISTINCT h.visitor) AS visitors, (SELECT COUNT(*) FROM site_conversions c WHERE c.funnel_id = h.funnel_id AND c.day = h.day) AS conversions
-           FROM site_hits h WHERE h.funnel_id = ? AND h.day BETWEEN ? AND ? GROUP BY h.day ORDER BY h.day`,
+           FROM site_hits h WHERE h.funnel_id = ? AND h.day BETWEEN ? AND ? GROUP BY h.day, h.funnel_id ORDER BY h.day`,
           ...q,
         ))
         .map((r) => ({ day: r.day, visitors: Number(r.visitors), conversions: Number(r.conversions) }));
@@ -253,16 +253,17 @@ export const siteAnalyticsModule: Module = {
 
     /** Revenue the attribution module assigns to the funnel (first and last touch) – paid invoices incl. Stripe. */
     async function attributed(loc: string, fid: string, from: string, to: string) {
-      const fn = app.services.attributionReport as ((loc: string, o: { fromIso: string; toIso: string; group: string; model: string }) => { rows: any[] }) | undefined;
+      const fn = app.services.attributionReport as ((loc: string, o: { fromIso: string; toIso: string; group: string; model: string }) => Promise<{ rows: any[] }>) | undefined;
       if (!fn) return null;
       const tz = (await tzOf(loc));
       const fromIso = zonedToUtc(from, '00:00', tz).toISOString();
       const toIso = new Date(zonedToUtc(to, '00:00', tz).getTime() + 864e5).toISOString();
-      const pick = (model: 'first' | 'last') => {
-        const r = fn(loc, { fromIso, toIso, group: 'funnel', model }).rows.find((x) => x.funnel_id === fid);
+      const pick = async (model: 'first' | 'last') => {
+        const res = await fn(loc, { fromIso, toIso, group: 'funnel', model });
+        const r = res.rows.find((x) => x.funnel_id === fid);
         return { leads: Number(r?.leads ?? 0), customers: Number(r?.customers ?? 0), revenue_cents: Number(r?.revenue_cents ?? 0), deals_won: Number(r?.deals_won ?? 0) };
       };
-      return { first: pick('first'), last: pick('last') };
+      return { first: await pick('first'), last: await pick('last') };
     }
 
     const rangeFrom = async (ctx: Ctx, loc: string) => rangeOf(ctx.query.get('from'), ctx.query.get('to'), (await today(loc)), addDaysYmd);
@@ -279,7 +280,7 @@ export const siteAnalyticsModule: Module = {
         funnel: { id: f.id, name: f.name, kind: f.kind, url: pageUrl(app, f), analytics_enabled: f.settings?.analytics?.enabled !== false, retention_days: f.settings?.analytics?.retention_days ?? 180 },
         ...r,
         steps: r.steps.map((s) => ({ ...s, url: pageUrl(app, f, { slug: pages.get(s.page_id) ?? s.slug }, r.steps[0]?.page_id === s.page_id), ab: ab.get(s.page_id) ?? null })),
-        attribution: attributed(f.location_id, f.id, from, to),
+        attribution: (await attributed(f.location_id, f.id, from, to)),
       };
     });
 
@@ -308,9 +309,9 @@ export const siteAnalyticsModule: Module = {
         }));
       }));
     }
-    router.get('/api/funnel-analytics', 'location', (ctx) => {
+    router.get('/api/funnel-analytics', 'location', async (ctx) => {
       const days = Math.min(365, Math.max(1, Math.round(Number(ctx.query.get('days')) || 30)));
-      return { days, funnels: overview(ctx.locationId, days) };
+      return { days, funnels: (await overview(ctx.locationId, days)) };
     });
 
     // --- retention ------------------------------------------------------------------------------------------------------------

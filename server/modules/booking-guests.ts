@@ -158,7 +158,7 @@ export const bookingGuestsModule: Module = {
     // Appointment lists (calendar page, app) get the guests – one query for the whole list.
     const prevRows = app.services.appointmentRows;
     app.services.appointmentRows = async (rows: any[]) => {
-      const out: any[] = prevRows ? prevRows(rows) : rows;
+      const out: any[] = prevRows ? await prevRows(rows) : rows;
       const ids = out.map((r) => r?.id).filter(Boolean).slice(0, 2000);
       if (!ids.length) return out;
       const byAppt = new Map<string, string[]>();

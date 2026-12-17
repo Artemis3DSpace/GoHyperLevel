@@ -83,11 +83,11 @@ export const teamInboxEngineModule: Module = {
       let conv = row;
       if (conv.inbox_status !== 'open' || conv.snoozed_until) conv = (await wake(conv, customer, 'Neue Nachricht', s));
       if (s.assignment.mode !== 'manual') {
-        const away = !!conv.assignee_id && s.assignment.reassign_when_away && isAway(app, locationId, conv.assignee_id);
+        const away = !!conv.assignee_id && s.assignment.reassign_when_away && (await isAway(app, locationId, conv.assignee_id));
         if (!conv.assignee_id || away) {
           const before = conv.assignee_id;
           conv = (await autoAssign(app, conv.id, locationId, s));
-          if (away && conv.assignee_id !== before) addTimeline(app, conv, 'auto', { name: 'Automatik', body: 'Neu zugewiesen, weil die bisherige Person abwesend ist' });
+          if (away && conv.assignee_id !== before) await addTimeline(app, conv, 'auto', { name: 'Automatik', body: 'Neu zugewiesen, weil die bisherige Person abwesend ist' });
         }
       }
       if (conv.sla_dirty) conv = (await computeSla(conv, s));
@@ -100,14 +100,14 @@ export const teamInboxEngineModule: Module = {
       if (fresh.sla_state === 'breached' || !fresh.awaiting_since) return;
       await db.run(`UPDATE conversations SET sla_state = 'breached' WHERE id = ? AND sla_state != 'breached'`, fresh.id);
       const kind = fresh.awaiting_kind === 'next' ? 'next' : 'first';
-      addTimeline(app, fresh, 'sla', { name: 'SLA', body: `${kind === 'first' ? 'First' : 'Next'} reply overdue (due ${new Date(fresh.response_due_at ?? Date.now()).toLocaleString('en-GB', { timeZone: (await app.location(fresh.location_id))?.timezone || 'Europe/Berlin' })})`, data: { kind, due: fresh.response_due_at } });
+      await addTimeline(app, fresh, 'sla', { name: 'SLA', body: `${kind === 'first' ? 'First' : 'Next'} reply overdue (due ${new Date(fresh.response_due_at ?? Date.now()).toLocaleString('en-GB', { timeZone: (await app.location(fresh.location_id))?.timezone || 'Europe/Berlin' })})`, data: { kind, due: fresh.response_due_at } });
       await app.services.audit?.({ action: 'inbox.sla_breached', actor: 'System', locationId: fresh.location_id, entityId: fresh.id, summary: `${kind === 'first' ? 'First' : 'Next'} reply overdue` });
       const next = (await getConv(app, fresh.location_id, fresh.id));
-      app.events.emit(next.location_id, 'conversation.sla_breached', { contactId: next.contact_id, conversationId: next.id, slaKind: kind, dueAt: next.response_due_at, assigneeId: next.assignee_id, conversation: brief(app, next) });
+      app.events.emit(next.location_id, 'conversation.sla_breached', { contactId: next.contact_id, conversationId: next.id, slaKind: kind, dueAt: next.response_due_at, assigneeId: next.assignee_id, conversation: (await brief(app, next)) });
       announceConversation(app, next, 'sla');
       if (s.sla.notify_assignee) {
         const label = (await brief(app, next)).contact_name;
-        pushToUsers(app, next.assignee_id ? [next.assignee_id] : [], `Reply overdue: ${label}`, next.last_message, next, `inbox-sla-${next.id}`, 'high', !next.assignee_id);
+        await pushToUsers(app, next.assignee_id ? [next.assignee_id] : [], `Reply overdue: ${label}`, next.last_message, next, `inbox-sla-${next.id}`, 'high', !next.assignee_id);
       }
       if (s.sla.notify_email) {
         const a = next.assignee_id ? (await agentsOf(app, next.location_id)).find((x) => x.id === next.assignee_id) : undefined;
@@ -119,7 +119,7 @@ export const teamInboxEngineModule: Module = {
       if (!(await db.run(`UPDATE conversations SET sla_state = 'warning' WHERE id = ? AND sla_state = ''`, conv.id)).changes) return;
       const next = (await getConv(app, conv.location_id, conv.id));
       announceConversation(app, next, 'sla');
-      if (s.sla.notify_assignee && next.assignee_id) pushToUsers(app, [next.assignee_id], `Reply due soon: ${(await brief(app, next)).contact_name}`, next.last_message, next, `inbox-sla-warn-${next.id}`);
+      if (s.sla.notify_assignee && next.assignee_id) await pushToUsers(app, [next.assignee_id], `Reply due soon: ${(await brief(app, next)).contact_name}`, next.last_message, next, `inbox-sla-warn-${next.id}`);
     }
 
     // --- scheduler -----------------------------------------------------------------------------------------
@@ -138,7 +138,7 @@ export const teamInboxEngineModule: Module = {
       // 2. Snoozes that ran out.
       for (const c of (await db.all<ConvRow>(`SELECT * FROM conversations WHERE snoozed_until IS NOT NULL AND snoozed_until <= ? AND inbox_status != 'closed' LIMIT ?`, iso, TICK_LIMIT))) {
         const woke = (await wake(c, auto, 'Snooze ended', (await sOf(c.location_id))));
-        if (woke.assignee_id) pushToUsers(app, [woke.assignee_id], `Back again: ${(await brief(app, woke)).contact_name}`, woke.last_message, woke, `inbox-wake-${woke.id}`);
+        if (woke.assignee_id) await pushToUsers(app, [woke.assignee_id], `Back again: ${(await brief(app, woke)).contact_name}`, woke.last_message, woke, `inbox-wake-${woke.id}`);
       }
 
       // 3. Answer timers: warning, then breach.
@@ -150,8 +150,8 @@ export const teamInboxEngineModule: Module = {
       for (const c of due) {
         const s = (await sOf(c.location_id));
         const state = slaStateOf(c, at);
-        if (state === 'breached') breached(c, s);
-        else if (state === 'warning') warned(c, s);
+        if (state === 'breached') await breached(c, s);
+        else if (state === 'warning') await warned(c, s);
       }
 
       // 4. Answers that were sent: the answerer takes an unassigned conversation, "waiting for the contact" when switched on.
@@ -179,7 +179,7 @@ export const teamInboxEngineModule: Module = {
                AND awaiting_since IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?) LIMIT 100`,
             r.location_id, cutoff, iso,
           ));
-          for (const c of rows) setStatus(app, auto, c, { status: 'closed', reason: `Keine Antwort seit ${s.auto_close_days} Tagen` });
+          for (const c of rows) await setStatus(app, auto, c, { status: 'closed', reason: `Keine Antwort seit ${s.auto_close_days} Tagen` });
         }
       }
 

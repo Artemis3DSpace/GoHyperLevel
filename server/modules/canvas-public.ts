@@ -102,7 +102,7 @@ export const canvasPublicModule: Module = {
       if (!hit) throw notFound('Invalid or revoked link');
       const b = hit.board;
       if (String(b.seq) === ctx.query.get('seq')) return { name: b.name, seq: b.seq, unchanged: true };
-      return { name: b.name, seq: b.seq, updated_at: b.updated_at, svg: publicSvg(b) };
+      return { name: b.name, seq: b.seq, updated_at: b.updated_at, svg: (await publicSvg(b)) };
     });
 
     // --- mobile API ------------------------------------------------------------------------------------
@@ -112,7 +112,7 @@ export const canvasPublicModule: Module = {
     router.get('/api/mobile/canvases', 'user', async (ctx) => {
       const out: Record<string, unknown>[] = [];
       for (const l of (await visibleLocations(app, ctx))) {
-        if (!canvasAllowed(ctx, l.id)) continue;
+        if (!(await canvasAllowed(ctx, l.id))) continue;
         const lc = inLocation(ctx, l.id);
         for (const b of (await db.all<BoardRow>('SELECT * FROM canvas_boards WHERE location_id = ? ORDER BY updated_at DESC LIMIT 200', l.id))) {
           const access = (await accessOf(app, lc, b));
@@ -127,7 +127,7 @@ export const canvasPublicModule: Module = {
     router.get('/api/mobile/canvases/:id/svg', 'user', async (ctx) => {
       const b = (await db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', ctx.params.id));
       // unknown, foreign or not shared with this user: the same "not found"
-      if (!b || !(await visibleLocations(app, ctx)).some((l) => l.id === b.location_id) || !canvasAllowed(ctx, b.location_id) || !accessOf(app, inLocation(ctx, b.location_id), b)) throw notFound('Board nicht gefunden');
+      if (!b || !(await visibleLocations(app, ctx)).some((l) => l.id === b.location_id) || !(await canvasAllowed(ctx, b.location_id)) || !(await accessOf(app, inLocation(ctx, b.location_id), b))) throw notFound('Board nicht gefunden');
       const els = (await boardElements(app, b.id));
       const cards = await resolveCards(app, inLocation(ctx, b.location_id), els.filter((e) => e.type === 'card' && e.card).map((e) => e.card!));
       const theme = ctx.query.get('theme') === 'dark' ? 'dark' : 'light';

@@ -140,7 +140,7 @@ describe('mails and public pages', () => {
     t.app.services.emailTransports = { capture: async (_l: any, mail: any) => (mails.push(mail), { status: 'sent', providerId: `m${mails.length}` }) };
     await t.api.patch('/api/location', { settings: { email: { provider: 'capture' } } });
   });
-  afterAll(async () => t?.close());
+  afterAll(async () => (await t?.close()));
 
   const invoice = async (contactId: string, cents: number) => {
     const d = (await t.api.post('/api/invoices', { contact_id: contactId, items: [{ name: 'Beratung', qty: 1, price_cents: cents, tax_rate: 19 }] })).data;
@@ -153,13 +153,13 @@ describe('mails and public pages', () => {
     const inv = await invoice(c.id, 10000);
     mails.length = 0;
     expect((await t.api.post(`/api/invoices/${inv.id}/send`, {})).status).toBe(200);
-    expect(mails[0].text).toMatch(/^Hallo,\n/);
-    expect(mails[0].text).not.toContain('Hallo ,');
+    expect(mails[0].text).toMatch(/^Hello,\n/);
+    expect(mails[0].text).not.toContain('Hello ,');
     const cn = (await t.api.post(`/api/invoices/${inv.id}/credit-note`, { items: [{ name: 'Nachlass', qty: 1, price_cents: 1000, tax_rate: 19 }], reason: 'Kulanz' })).data;
     await t.api.post(`/api/invoices/${cn.id}/finalise`, {});
     mails.length = 0;
     expect((await t.api.post(`/api/invoices/${cn.id}/send`, {})).status).toBe(200);
-    expect(mails[0].text).toMatch(/über 11,90\s€/);
+    expect(mails[0].text).toMatch(/for 11,90\s€/);
     expect(mails[0].text).not.toContain('-11,90');
   });
 
@@ -193,7 +193,7 @@ describe('mails and public pages', () => {
     const c = (await t.api.post('/api/contacts', { email: 'bewertung@kunde.example' })).data;
     const req = (await t.api.post('/api/reviews/request', { contact_id: c.id })).data;
     const html = await (await t.api.raw(`/r/${req.token}`)).text();
-    expect(html.match(/<button type="button" class="rv-star" data-n="\d" aria-pressed="false" aria-label="\d von 5 Sternen">/g)).toHaveLength(5);
+    expect(html.match(/<button type="button" class="rv-star" data-n="\d" aria-pressed="false" aria-label="\d out of 5 stars">/g)).toHaveLength(5);
     expect(html).not.toContain('<span data-n=');
     expect(html).toContain('<label for="rv-comment">');
     expect(html).toContain('<textarea id="rv-comment"');
@@ -203,13 +203,13 @@ describe('mails and public pages', () => {
   it('the chat window names its fields and the send button', async () => {
     await t.api.patch('/api/location', { settings: { chat: { enabled: true } } });
     const html = await (await t.api.raw(`/chat/${t.api.location}/frame`)).text();
-    expect(html).toContain('aria-label="Dein Name"');
-    expect(html).toContain('aria-label="E-Mail (für die Antwort)"');
-    expect(html).toContain('aria-label="Nachricht"');
-    expect(html).toContain('<button aria-label="Senden">');
+    expect(html).toContain('aria-label="Your name"');
+    expect(html).toContain('aria-label="Email (for the reply)"');
+    expect(html).toContain('aria-label="Message"');
+    expect(html).toContain('<button aria-label="Send">');
     expect(html).toContain('role="log"');
     const js = await (await t.api.raw(`/chat/${t.api.location}/widget.js`)).text();
-    expect(js).toContain("'Chat schließen'");
+    expect(js).toContain("'Close chat'");
     expect(js).toContain('aria-expanded');
   });
 
@@ -222,7 +222,7 @@ describe('mails and public pages', () => {
     const deal = (await t.api.post('/api/opportunities', { pipeline_id: (pipes.pipelines ?? pipes)[0].id, contact_id: c.id, name: 'Projekt', value: 0 })).data;
     const q = (await t.api.post('/api/quotes', { deal_id: deal.id, title: 'Plattform', items: [{ name: 'Donaudampfschifffahrtsgesellschaftskapitänsmütze', qty: 1, price_cents: 50000, tax_rate: 19 }] })).data;
     expect((await t.api.post(`/api/quotes/${q.id}/send`, {})).status).toBe(200);
-    const tok = t.app.db.get<any>('SELECT public_token FROM deal_quotes WHERE id = ?', q.id).public_token;
+    const tok = (await t.app.db.get<any>('SELECT public_token FROM deal_quotes WHERE id = ?', q.id)).public_token;
     const html = await (await t.api.raw(`/q/${tok}`)).text();
     expect(html).toContain('.q-tbl .n{overflow-wrap:anywhere;hyphens:auto}');
     expect(html).toMatch(/\.q-card h1\{[^}]*overflow-wrap:anywhere/);

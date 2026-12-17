@@ -386,7 +386,7 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
       ...a,
       ...(full ? {} : { body: undefined }),
       category_name: a.category_id ? ((await db.get('SELECT name FROM kb_categories WHERE id = ?', a.category_id))?.name ?? '') : '',
-      url: publicUrl(loc, a),
+      url: (await publicUrl(loc, a)),
       preview_url: a.status === 'published' ? undefined : `${(await publicUrl(loc, a))}?preview=${previewKey(a)}`,
     });
 
@@ -400,7 +400,7 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
     router.post('/api/kb/categories', 'location', async (ctx) => {
       const name = str(ctx.body.name, 'Name', { required: true, max: 80 });
       const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM kb_categories WHERE location_id = ?', ctx.locationId))!.n;
-      const row = { id: id(), location_id: ctx.locationId, name, slug: uniqueSlug('kb_categories', ctx.locationId, str(ctx.body.slug, 'Adresse', { max: 80 }) || name), description: str(ctx.body.description, 'Beschreibung', { max: 300 }), position: pos, created_at: now(), updated_at: now() };
+      const row = { id: id(), location_id: ctx.locationId, name, slug: (await uniqueSlug('kb_categories', ctx.locationId, str(ctx.body.slug, 'Adresse', { max: 80 }) || name)), description: str(ctx.body.description, 'Beschreibung', { max: 300 }), position: pos, created_at: now(), updated_at: now() };
       await db.insert('kb_categories', row);
       return row;
     });
@@ -410,7 +410,7 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
       const patch: Record<string, any> = { updated_at: now() };
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 80 });
       if (ctx.body.description !== undefined) patch.description = str(ctx.body.description, 'Beschreibung', { max: 300 });
-      if (ctx.body.slug !== undefined) patch.slug = uniqueSlug('kb_categories', ctx.locationId, str(ctx.body.slug, 'Adresse', { max: 80 }) || cur.name, cur.id);
+      if (ctx.body.slug !== undefined) patch.slug = await uniqueSlug('kb_categories', ctx.locationId, str(ctx.body.slug, 'Adresse', { max: 80 }) || cur.name, cur.id);
       if (ctx.body.position !== undefined) patch.position = Math.round(num(ctx.body.position));
       await db.update('kb_categories', cur.id, patch, ctx.locationId);
       return (await db.get('SELECT * FROM kb_categories WHERE id = ?', cur.id));
@@ -441,7 +441,7 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
         out.seo = { title: str(s.title, 'SEO-Titel', { max: 120 }), description: str(s.description, 'SEO-Beschreibung', { max: 300 }), noindex: !!s.noindex };
       }
       if (b.position !== undefined) out.position = Math.round(num(b.position));
-      if (b.slug !== undefined || !cur) out.slug = uniqueSlug('kb_articles', loc, str(b.slug, 'Adresse', { max: 80 }) || out.title || cur?.title, cur?.id ?? '');
+      if (b.slug !== undefined || !cur) out.slug = await uniqueSlug('kb_articles', loc, str(b.slug, 'Adresse', { max: 80 }) || out.title || cur?.title, cur?.id ?? '');
       return out;
     };
     router.get('/api/kb/articles', 'location', async (ctx) => {
@@ -457,7 +457,7 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
       return (await asyncMap(parseRows((await db.all(`SELECT * FROM kb_articles WHERE ${where.join(' AND ')} ORDER BY updated_at DESC LIMIT 500`, ...params)), ['tags', 'seo']), (a) => articleOut(ctx.locationId, a, false)));
     });
     router.post('/api/kb/articles', 'location', async (ctx) => {
-      const row = { id: id(), location_id: ctx.locationId, body: '', excerpt: '', status: 'draft', tags: [], seo: {}, author_id: ctx.user?.id ?? null, created_at: now(), updated_at: now(), ...articleIn(ctx.body ?? {}, null, ctx.locationId) };
+      const row = { id: id(), location_id: ctx.locationId, body: '', excerpt: '', status: 'draft', tags: [], seo: {}, author_id: ctx.user?.id ?? null, created_at: now(), updated_at: now(), ...(await articleIn(ctx.body ?? {}, null, ctx.locationId)) };
       await db.insert('kb_articles', row);
       return articleOut(ctx.locationId, (await articleRow(ctx.locationId, row.id)));
     });
@@ -469,7 +469,7 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
     router.patch('/api/kb/articles/:id', 'location', async (ctx) => {
       const a = (await articleRow(ctx.locationId, ctx.params.id));
       if (!a) throw notFound();
-      await db.update('kb_articles', a.id, { ...articleIn(ctx.body ?? {}, a, ctx.locationId), updated_at: now() }, ctx.locationId);
+      await db.update('kb_articles', a.id, { ...(await articleIn(ctx.body ?? {}, a, ctx.locationId)), updated_at: now() }, ctx.locationId);
       return articleOut(ctx.locationId, (await articleRow(ctx.locationId, a.id)));
     });
     router.delete('/api/kb/articles/:id', 'location', async (ctx) => {
@@ -485,13 +485,13 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
     });
     /** Suggestions while answering a ticket, and ghl_search_kb. */
     router.get('/api/kb/search', 'location', async (ctx) =>
-      (await search(ctx.locationId, String(ctx.query.get('q') ?? '').slice(0, 500), { all: ctx.query.get('all') === '1', limit: clampLimit(ctx.query.get('limit'), 8, 50) })).map(({ a, score }) => ({
+      await asyncMap(await search(ctx.locationId, String(ctx.query.get('q') ?? '').slice(0, 500), { all: ctx.query.get('all') === '1', limit: clampLimit(ctx.query.get('limit'), 8, 50) }), async ({ a, score }) => ({
         id: a.id,
         title: a.title,
         slug: a.slug,
         status: a.status,
         excerpt: summary(a),
-        url: publicUrl(ctx.locationId, a),
+        url: await publicUrl(ctx.locationId, a),
         score,
         ...(ctx.query.get('full') === '1' ? { body: a.body } : {}),
       })),

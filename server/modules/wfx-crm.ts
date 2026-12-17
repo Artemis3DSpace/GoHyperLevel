@@ -258,14 +258,14 @@ export function crmActions(app: App): ActionDef[] {
         const dur = Date.parse(a.end_at) - Date.parse(a.start_at);
         await db.update('appointments', a.id, { start_at: start.toISOString(), end_at: new Date(start.getTime() + dur).toISOString(), reminder_sent: 0 });
         const next = (await db.get<any>('SELECT * FROM appointments WHERE id = ?', a.id))!;
-        logActivity(app, loc, a.contact_id, 'appointment.rescheduled', `Appointment rescheduled to ${start.toISOString()}`);
+        await logActivity(app, loc, a.contact_id, 'appointment.rescheduled', `Appointment rescheduled to ${start.toISOString()}`);
         app.events.emit(loc, 'appointment.rescheduled', { contactId: a.contact_id, appointment: next, previousStart: a.start_at, calendarId: a.calendar_id, viaWorkflow: run.workflow_id, wfDepth: Number(run.event?.wfDepth ?? 0) + 1 });
         return { result: `Appointment rescheduled to ${start.toISOString()}`, output: next };
       }
       if (!['cancelled', 'confirmed', 'showed', 'noshow'].includes(action)) throw new Error('Unknown action');
       if (a.status === action) return { result: `Appointment is already “${action}”` };
       await db.update('appointments', a.id, { status: action });
-      logActivity(app, loc, a.contact_id, 'appointment.status_changed', `Appointment: ${action}`);
+      await logActivity(app, loc, a.contact_id, 'appointment.status_changed', `Appointment: ${action}`);
       app.events.emit(loc, 'appointment.status_changed', { contactId: a.contact_id, appointment: { ...a, status: action }, status: action, calendarId: a.calendar_id, viaWorkflow: run.workflow_id, wfDepth: Number(run.event?.wfDepth ?? 0) + 1 });
       return { result: `Appointment: ${action}` };
     },
@@ -299,7 +299,7 @@ export function crmActions(app: App): ActionDef[] {
         } else if (on) await db.run('INSERT INTO wfx_dnd (contact_id, channel, at) VALUES (?, ?, ?) ON CONFLICT (contact_id, channel) DO UPDATE SET at = EXCLUDED.at', run.contact_id, ch, now());
         else await db.run('DELETE FROM wfx_dnd WHERE contact_id = ? AND channel = ?', run.contact_id, ch);
       }
-      logActivity(app, run.location_id, run.contact_id, 'dnd.changed', `Do Not Disturb ${on ? 'on' : 'off'}: ${chosen.join(', ')}`);
+      await logActivity(app, run.location_id, run.contact_id, 'dnd.changed', `Do Not Disturb ${on ? 'on' : 'off'}: ${chosen.join(', ')}`);
       return { result: `Do Not Disturb ${on ? 'on' : 'off'} (${chosen.join(', ')})` };
     },
   });
@@ -323,13 +323,13 @@ export function crmActions(app: App): ActionDef[] {
       ],
       sample: { expression: 'number(contact.custom.budget) > 1000', add: ['vip'], else_add: ['standard'] },
     },
-    run: (run, step, vars) => {
+    run: async (run, step, vars) => {
       const ok = !((Array.isArray(step.conditions) && step.conditions.length) || String(step.expression ?? '').trim()) ? true : gate(step, vars);
       const addT = (ok ? step.add : step.else_add) ?? [];
       const rem = (ok ? step.remove : step.else_remove) ?? [];
       const clean = (l: unknown[]) => l.map((t) => text(t, vars).trim()).filter(Boolean);
-      if (clean(addT).length) addTags(app, run.location_id, run.contact_id, clean(addT));
-      if (clean(rem).length) removeTags(app, run.location_id, run.contact_id, clean(rem));
+      if (clean(addT).length) await addTags(app, run.location_id, run.contact_id, clean(addT));
+      if (clean(rem).length) await removeTags(app, run.location_id, run.contact_id, clean(rem));
       return { result: `${ok ? 'Condition met' : 'Condition not met'}: +${clean(addT).join(', ') || '–'} −${clean(rem).join(', ') || '–'}` };
     },
   });
@@ -367,8 +367,8 @@ export function crmActions(app: App): ActionDef[] {
       const target = String(step.target ?? 'contact');
       if (target === 'contact' || target === 'both') await db.update('contacts', run.contact_id, { assigned_to: uid, updated_at: now() }, loc);
       if (target === 'opportunity' || target === 'both') await db.run(`UPDATE opportunities SET assigned_to = ?, updated_at = ? WHERE contact_id = ? AND location_id = ? AND status = 'open'`, uid, now(), run.contact_id, loc);
-      logActivity(app, loc, run.contact_id, 'assigned', `Zugewiesen an ${user.name}`);
-      if (step.task_notify) void Promise.resolve(app.services.pushNotify?.({ userIds: [uid], kind: 'tasks', title: 'Neu zugewiesen', body: String(vars.contact?.name ?? ''), url: `/app/contacts/${run.contact_id}`, tag: `assign-${run.contact_id}` })).catch(() => {});
+      await logActivity(app, loc, run.contact_id, 'assigned', `Zugewiesen an ${user.name}`);
+      if (step.task_notify) void Promise.resolve((await app.services.pushNotify?.({ userIds: [uid], kind: 'tasks', title: 'Neu zugewiesen', body: String(vars.contact?.name ?? ''), url: `/app/contacts/${run.contact_id}`, tag: `assign-${run.contact_id}` }))).catch(() => {});
       return { result: `Zugewiesen an ${user.name}`, vars: { assigned_user: { id: user.id, name: user.name, email: user.email } }, output: { id: user.id, name: user.name } };
     },
   });
@@ -434,7 +434,7 @@ export function crmActions(app: App): ActionDef[] {
         done.push(`App (${n})`);
       }
       if (channels.includes('push') && ids.length) {
-        const r = await Promise.resolve(app.services.pushNotify?.({ userIds: ids, kind: 'tasks', title, body, url: link, tag: `wf-${run.id}` })).catch(() => undefined);
+        const r = await Promise.resolve((await app.services.pushNotify?.({ userIds: ids, kind: 'tasks', title, body, url: link, tag: `wf-${run.id}` }))).catch(() => undefined);
         done.push(`Push (${r?.sent ?? 0})`);
       }
       if (channels.includes('email')) {
@@ -528,7 +528,7 @@ export function crmActions(app: App): ActionDef[] {
       const items = rowsOf<any>(step.rows, ['name']).map((r) => ({ name: text(r.name, vars), qty: Number(text(r.qty ?? 1, vars)) || 1, price_cents: euro(r.price ?? 0, vars), ...(r.tax !== undefined && String(r.tax).trim() !== '' ? { tax_rate: Number(parseNumber(text(r.tax, vars))) } : {}) }));
       if (!items.length) throw new Error('Give at least one line item');
       const issued = now();
-      let inv: any = createInvoice(app, loc, { kind: step.kind === 'estimate' ? 'estimate' : 'invoice', contact_id: run.contact_id, title: text(step.title, vars), items, due_at: step.due_days ? new Date(Date.now() + Number(step.due_days) * 864e5).toISOString() : undefined, issued_at: issued });
+      let inv: any = await createInvoice(app, loc, { kind: step.kind === 'estimate' ? 'estimate' : 'invoice', contact_id: run.contact_id, title: text(step.title, vars), items, due_at: step.due_days ? new Date(Date.now() + Number(step.due_days) * 864e5).toISOString() : undefined, issued_at: issued });
       // Sending finalises the invoice (it gets its number then), so the outcome is read afterwards.
       if (step.send !== false) inv = await sendInvoice(app, loc, inv, { channel: step.channel, subject: step.subject ? text(step.subject, vars) : undefined, body: step.message ? text(step.message, vars) : undefined });
       const out: ActionOutcome = { result: `${inv.kind === 'estimate' ? 'Quote' : 'Invoice'}${inv.number ? ` ${inv.number}` : ''} created${step.send !== false ? ' and sent' : ''}`, vars: { invoice_url: invoiceUrl(inv), invoice_number: inv.number, invoice_id: inv.id }, output: { id: inv.id, number: inv.number, total_cents: inv.total_cents } };
@@ -622,7 +622,7 @@ export function crmActions(app: App): ActionDef[] {
         const v = { contact: contactVars(contact), location: (await app.location(loc)), contract: { title: row.title, url: url(row) } };
         const m = await sendToContact(app, loc, { contactId: contact.id, channel: step.channel === 'sms' ? 'sms' : 'email', subject: render('Please sign: {{contract.title}}', v), body: render('Hello {{contact.first_name|}},\n\nhere is the contract “{{contract.title}}” to read and sign:\n{{contract.url}}\n\nKind regards\n{{location.name}}', v), source: 'Contract' });
         if (m.status === 'failed') throw new Error(m.error);
-        logActivity(app, loc, contact.id, 'contract.sent', `Contract “${row.title}” sent`);
+        await logActivity(app, loc, contact.id, 'contract.sent', `Contract “${row.title}” sent`);
         out.result += ' and sent';
       }
       return out;
@@ -649,7 +649,7 @@ export function crmActions(app: App): ActionDef[] {
       const contact = (await getContact(app, run.location_id, run.contact_id))!;
       // Groups that let people in by joining (page, tiers, payments) take a real membership.
       const kit = app.services.communityMembers;
-      if (kit?.joinMode(g)) return { result: `${g.name}: ${kit.add(g, contact, String(step.tier ?? '').trim())}` };
+      if (kit && (await kit.joinMode(g))) return { result: `${g.name}: ${await kit.add(g, contact, String(step.tier ?? '').trim())}` };
       const joined = (await joinGroup(app, g, contact));
       return { result: joined ? `Added to “${g.name}”` : `Already a member of “${g.name}”` };
     },
@@ -670,7 +670,7 @@ export function crmActions(app: App): ActionDef[] {
       const g = (await group(run.location_id, step.group_id));
       if (!g) throw new Error('Community group not found');
       const kit = app.services.communityMembers;
-      if (kit?.joinMode(g)) return { result: kit.remove(g, { id: run.contact_id }) };
+      if (kit && (await kit.joinMode(g))) return { result: await kit.remove(g, { id: run.contact_id }) };
       const r = (await db.run('DELETE FROM community_members WHERE group_id = ? AND contact_id = ? AND location_id = ?', g.id, run.contact_id, run.location_id));
       return { result: r.changes ? `Removed from “${g.name}”` : `Not a member of “${g.name}”` };
     },

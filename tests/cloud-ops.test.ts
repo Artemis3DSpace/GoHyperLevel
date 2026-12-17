@@ -85,7 +85,7 @@ describe('B2B-only signup', () => {
 
   it('keeps the VAT ID / confirmation in the customer history', async () => {
     const c = await createCustomer({ company: 'Firma Mit USt GmbH', email: 'ust@firma.de', plan: 'solo' });
-    const ev = t.app.db.get<{ detail: string }>(`SELECT detail FROM cloud_events WHERE tenant_id = ? AND type = 'b2b_confirmed'`, c.tenantId)!;
+    const ev = (await t.app.db.get<{ detail: string }>(`SELECT detail FROM cloud_events WHERE tenant_id = ? AND type = 'b2b_confirmed'`, c.tenantId))!;
     expect(ev.detail).toContain('Bestellung als Unternehmen bestätigt');
   });
 });
@@ -124,19 +124,19 @@ describe('abuse handling', () => {
     const r = await b.form('/abuse', { category: 'phishing', urls: `${t.app.baseUrl()}/p/${slug}`, explanation: 'Gefälschte Bank-Anmeldeseite, fragt nach PIN und TAN.', name: 'Erika Muster', email: 'erika@example.org', good_faith: '1', t: tok });
     expect(r.status, r.text.slice(0, 300)).toBe(200);
     expect(r.text).toContain('Aktenzeichen');
-    const rep = t.app.db.get<{ id: string; tenant_id: string; status: string }>(`SELECT * FROM abuse_reports WHERE reporter_email = 'erika@example.org'`)!;
+    const rep = (await t.app.db.get<{ id: string; tenant_id: string; status: string }>(`SELECT * FROM abuse_reports WHERE reporter_email = 'erika@example.org'`))!;
     expect(rep).toMatchObject({ tenant_id: c.tenantId, status: 'new' });
     expect(lastMail('erika@example.org', /Eingang deiner Meldung/)?.text).toContain(rep.id);
     expect(alerts.some((a) => a.title.includes('Missbrauchsmeldung'))).toBe(true);
     // the customer's history knows, the console lists it – customers do not reach the console
-    expect(t.app.db.get(`SELECT 1 AS x FROM cloud_events WHERE tenant_id = ? AND type = 'abuse_reported'`, c.tenantId)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM cloud_events WHERE tenant_id = ? AND type = 'abuse_reported'`, c.tenantId))).toBeTruthy();
     const list = (await t.api.get('/api/cloud/console/abuse')).data;
     expect(list.reports[0]).toMatchObject({ id: rep.id, tenant_name: 'Phish AG', category_label: expect.stringContaining('Phishing') });
     expect((await c.b.api('GET', '/api/cloud/console/abuse', undefined, c.h)).status).toBe(403);
   });
 
   it('closing a notice needs reasons and tells the reporter (Art. 16(5))', async () => {
-    const rep = t.app.db.get<{ id: string }>(`SELECT id FROM abuse_reports WHERE reporter_email = 'erika@example.org'`)!;
+    const rep = (await t.app.db.get<{ id: string }>(`SELECT id FROM abuse_reports WHERE reporter_email = 'erika@example.org'`))!;
     expect((await t.api.patch(`/api/cloud/console/abuse/${rep.id}`, { status: 'actioned' })).status).toBe(400);
     const r = await t.api.patch(`/api/cloud/console/abuse/${rep.id}`, { status: 'actioned', decision: 'Seite offline genommen, Kunde informiert.' });
     expect(r.status).toBe(200);
@@ -146,7 +146,7 @@ describe('abuse handling', () => {
 
   it('operator measures: pause sending, sites offline, suspend – each with reasons to the owner', async () => {
     const contact = (await c.b.api('POST', '/api/contacts', { first_name: 'Ziel', email: 'ziel@example.org' }, c.h)).data;
-    const send = () => c.b.api('POST', '/api/messages', { contact_id: contact.id, channel: 'email', subject: 'Hallo', body: 'Test' }, c.h);
+    const send = async () => (await c.b.api('POST', '/api/messages', { contact_id: contact.id, channel: 'email', subject: 'Hallo', body: 'Test' }, c.h));
     expect((await send()).data.status).not.toBe('failed');
     expect((await t.api.post(`/api/cloud/console/tenants/${c.tenantId}/abuse`, { action: 'pause_sending', reason: '' })).status).toBe(400);
     expect((await t.api.post(`/api/cloud/console/tenants/${c.tenantId}/abuse`, { action: 'pause_sending', reason: 'Phishing-Mails an Bankkunden' })).status).toBe(200);
@@ -174,7 +174,7 @@ describe('abuse handling', () => {
     for (const action of ['unsuspend', 'resume_sending']) expect((await t.api.post(`/api/cloud/console/tenants/${c.tenantId}/abuse`, { action, reason: '' })).status).toBe(200);
     expect((await c.b.api('GET', '/api/contacts', undefined, c.h)).status).toBe(200);
     expect((await send()).data.status).not.toBe('failed');
-    const types = t.app.db.all<{ type: string }>('SELECT type FROM cloud_events WHERE tenant_id = ? ORDER BY at', c.tenantId).map((e) => e.type);
+    const types = (await t.app.db.all<{ type: string }>('SELECT type FROM cloud_events WHERE tenant_id = ? ORDER BY at', c.tenantId)).map((e) => e.type);
     expect(types).toEqual(expect.arrayContaining(['abuse_sending_paused', 'abuse_sites_offline', 'abuse_suspended', 'abuse_unsuspended', 'abuse_sending_resumed']));
   });
 
@@ -185,18 +185,18 @@ describe('abuse handling', () => {
     expect(pauseReason([...Array(499).fill('delivered'), 'complained'])).toMatch(/Beschwerderate 0,2 %/);
     expect(pauseReason([...Array(498).fill('delivered'), 'complained', 'complained'])).toMatch(/Beschwerderate 0,4 %/);
     expect(pauseReason([...Array(94).fill('delivered'), ...Array(6).fill('bounced')])).toMatch(/Bounce-Rate 6 %/);
-    const contact = t.app.db.get<{ id: string; conversation: string }>(`SELECT id FROM contacts WHERE location_id = ? LIMIT 1`, c.loc)!;
-    const conv = t.app.db.get<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? LIMIT 1', c.loc)!;
+    const contact = (await t.app.db.get<{ id: string; conversation: string }>(`SELECT id FROM contacts WHERE location_id = ? LIMIT 1`, c.loc))!;
+    const conv = (await t.app.db.get<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? LIMIT 1', c.loc))!;
     const at = (i: number) => new Date(Date.now() + 1000 + i).toISOString();
     for (let i = 0; i < 200; i++)
-      t.app.db.insert('messages', { id: `abusemsg${i}`, location_id: c.loc, conversation_id: conv.id, contact_id: contact.id, channel: 'email', direction: 'out', subject: 'Newsletter', body: 'x', status: i < 2 ? 'complained' : 'delivered', error: '', source: 'kampagne', created_at: at(i) });
+      await t.app.db.insert('messages', { id: `abusemsg${i}`, location_id: c.loc, conversation_id: conv.id, contact_id: contact.id, channel: 'email', direction: 'out', subject: 'Newsletter', body: 'x', status: i < 2 ? 'complained' : 'delivered', error: '', source: 'kampagne', created_at: at(i) });
     const paused = await t.app.services.cloudAbuse.autoPause();
     expect(paused).toEqual([{ tenant: c.tenantId, reason: expect.stringContaining('Beschwerderate 1 %') }]);
-    expect(t.app.db.get(`SELECT sending_auto FROM cloud_abuse_flags WHERE tenant_id = ?`, c.tenantId)).toEqual({ sending_auto: 1 });
+    expect((await t.app.db.get(`SELECT sending_auto FROM cloud_abuse_flags WHERE tenant_id = ?`, c.tenantId))).toEqual({ sending_auto: 1 });
     expect(lastMail('boss@phish.de', /Versand pausiert/)?.text).toContain('Beschwerderate');
     // resumed by the operator: only mails after that count – the old complaints do not pause it again
     await t.api.post(`/api/cloud/console/tenants/${c.tenantId}/abuse`, { action: 'resume_sending', reason: '' });
-    t.app.db.run(`UPDATE cloud_abuse_flags SET window_from = ? WHERE tenant_id = ?`, at(500), c.tenantId);
+    await t.app.db.run(`UPDATE cloud_abuse_flags SET window_from = ? WHERE tenant_id = ?`, at(500), c.tenantId);
     expect(await t.app.services.cloudAbuse.autoPause()).toEqual([]);
   });
 });

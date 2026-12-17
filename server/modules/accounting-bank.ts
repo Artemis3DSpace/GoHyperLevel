@@ -94,7 +94,7 @@ export async function rematchBank(app: App, loc: string, ids?: string[]): Promis
   let matched = 0;
   for (const { r, m } of results) {
     const ok = m && m.score >= 50 ? m : null;
-    setMatch(r.id, ok);
+    await setMatch(r.id, ok);
     if (ok) matched++;
   }
   return matched;
@@ -124,7 +124,7 @@ export const bankModule: Module = {
 
     // --- import -----------------------------------------------------------------------------------------------------
     router.post('/api/accounting/bank/import', 'location', async (ctx) => {
-      requireEnabled(app, ctx.locationId);
+      await requireEnabled(app, ctx.locationId);
       const b = ctx.body ?? {};
       let text = '';
       if (typeof b.data === 'string') {
@@ -161,7 +161,7 @@ export const bankModule: Module = {
           if (r.changes) (added++, newIds.push(row.id));
         }
         await db.run('UPDATE acc_bank_imports SET new_txns = ? WHERE id = ?', added, importId);
-        trail(app, ctx.locationId, a, 'bank.import', null, `${parsed.format.toUpperCase()}: ${added} neue von ${parsed.txns.length} Umsätzen`);
+        await trail(app, ctx.locationId, a, 'bank.import', null, `${parsed.format.toUpperCase()}: ${added} neue von ${parsed.txns.length} Umsätzen`);
       });
       const matched = added ? (await rematch(ctx.locationId)) : 0;
       return { import_id: importId, format: parsed.format, total: parsed.txns.length, added, duplicates: parsed.txns.length - added, skipped: parsed.skipped, matched, errors: parsed.errors };
@@ -298,7 +298,7 @@ export const bankModule: Module = {
       const t = (await getTxn(ctx.locationId, ctx.params.id));
       if (!['open', 'matched'].includes(t.status)) throw bad('Dieser Umsatz ist schon erledigt');
       await db.run(`UPDATE acc_bank_txns SET status = 'ignored', match = '{}' WHERE id = ?`, t.id);
-      trail(app, ctx.locationId, actor(ctx), 'bank.ignore', null, `${t.booking_date} ${t.counterparty}`.slice(0, 200));
+      await trail(app, ctx.locationId, actor(ctx), 'bank.ignore', null, `${t.booking_date} ${t.counterparty}`.slice(0, 200));
       return { ok: true };
     });
     router.post('/api/accounting/bank/txns/:id/reset', 'location', async (ctx) => {

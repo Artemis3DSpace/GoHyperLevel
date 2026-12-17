@@ -24,9 +24,9 @@ const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(300, 3)]);
 const WAV = wavFromUlaw(pcmToUlaw(Int16Array.from({ length: 1600 }, (_, i) => Math.round(8000 * Math.sin(i / 5)))));
 const ULAW = Buffer.alloc(960, 0x40);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (fn: () => boolean, ms = 3000) => {
+const until = async (fn: () => boolean | Promise<boolean>, ms = 3000) => {
   const t0 = Date.now();
-  while (!fn()) {
+  while (!(await fn())) {
     if (Date.now() - t0 > ms) throw new Error('Zeitüberschreitung im Test');
     await sleep(5);
   }
@@ -118,7 +118,7 @@ let t: Awaited<ReturnType<typeof startTestApp>>;
 let loc = '';
 let elevenId = '';
 let deepgramId = '';
-const flush = () => t.app.events.flush();
+const flush = async () => (await t.app.events.flush());
 
 async function hook(name: string, params: Record<string, string>, opts: { query?: string; token?: string; sign?: boolean } = {}) {
   const path = `/hooks/twilio/${name}/${loc}${opts.query ?? ''}`;
@@ -130,13 +130,13 @@ async function hook(name: string, params: Record<string, string>, opts: { query?
   });
   return { status: r.status, text: await r.text() };
 }
-const inbound = (sid: string) => hook('voice', { CallSid: sid, From: '+4917011111', To: TWILIO_NUMBER, CallStatus: 'ringing' });
-const session = (sid: string) => {
-  const s = t.app.db.get<any>('SELECT * FROM voice_ai_sessions WHERE call_sid = ?', sid)!;
+const inbound = async (sid: string) => (await hook('voice', { CallSid: sid, From: '+4917011111', To: TWILIO_NUMBER, CallStatus: 'ringing' }));
+const session = async (sid: string) => {
+  const s = (await t.app.db.get<any>('SELECT * FROM voice_ai_sessions WHERE call_sid = ?', sid))!;
   return { ...s, transcript: JSON.parse(s.transcript), actions: JSON.parse(s.actions), outcomes: JSON.parse(s.outcomes) };
 };
-const turnRows = (sid: string) => t.app.db.all<any>('SELECT * FROM voice_turns WHERE call_sid = ? ORDER BY n', sid);
-const setVoice = (patch: unknown) => t.api.put('/api/voice/settings', patch);
+const turnRows = async (sid: string) => (await t.app.db.all<any>('SELECT * FROM voice_turns WHERE call_sid = ? ORDER BY n', sid));
+const setVoice = async (patch: unknown) => (await t.api.put('/api/voice/settings', patch));
 
 /** A real WebSocket client against the test server (like Twilio's). */
 const clients: WebSocket[] = [];
@@ -163,7 +163,7 @@ function openStream(path: string) {
       for (const m of state.inbox.filter((x) => x.event === 'mark')) send({ event: 'mark', streamSid: STREAM_SID, mark: { name: m.mark.name } });
     },
     audioBytes: () => state.inbox.filter((m) => m.event === 'media').reduce((n, m) => n + Buffer.from(m.media.payload, 'base64').length, 0),
-    ready: () => until(() => state.opened || state.closed !== null || state.errored),
+    ready: async () => (await until(() => state.opened || state.closed !== null || state.errored)),
     close: () => ws.close(),
   };
 }
@@ -197,7 +197,7 @@ afterEach(() => {
     }
   }
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(async () => {
   claude.length = 0;
   twilioCalls.length = 0;
@@ -229,8 +229,8 @@ describe('choosing the transport', () => {
     expect(r.status).toBe(200);
     expect(r.text).toContain(`<Connect action="http://localhost/hooks/twilio/voice-ai-stream-end/${loc}" method="POST"><Stream url="ws://localhost/hooks/twilio/stream/${loc}"><Parameter name="token" value="`);
     expect(r.text).not.toContain('<Gather');
-    expect(session(sid).actions.some((a: any) => a.type === 'voice_transport' && /Live-Stream/.test(a.detail))).toBe(true);
-    expect(t.app.db.get<any>('SELECT answered, reason FROM calls WHERE sid = ?', sid)).toMatchObject({ answered: 1, reason: 'ai' });
+    expect((await session(sid)).actions.some((a: any) => a.type === 'voice_transport' && /Live-Stream/.test(a.detail))).toBe(true);
+    expect((await t.app.db.get<any>('SELECT answered, reason FROM calls WHERE sid = ?', sid))).toMatchObject({ answered: 1, reason: 'ai' });
   });
 
   it('uses recorded turns when the provider cannot stream or the sub-account asks for them', async () => {
@@ -242,14 +242,14 @@ describe('choosing the transport', () => {
   it('falls back to Twilio\'s voice (and says why on the call) when speech recognition is missing', async () => {
     const solo = (await t.api.post('/api/ai-connections', { provider: 'openai', api_key: 'sk-solo-1234567890', capabilities: ['audio_tts'] })).data.id;
     await setVoice({ stt: { connection_id: '' }, tts: { connection_id: solo } });
-    t.app.db.run(`UPDATE ai_connections SET enabled = 0 WHERE id = ?`, deepgramId);
+    await t.app.db.run(`UPDATE ai_connections SET enabled = 0 WHERE id = ?`, deepgramId);
     try {
       const sid = callSid(4);
       const r = await inbound(sid);
       expect(r.text).toContain('<Gather input="speech"');
-      expect(session(sid).actions.find((a: any) => a.type === 'voice_fallback').detail).toMatch(/Spracherkennung/);
+      expect((await session(sid)).actions.find((a: any) => a.type === 'voice_fallback').detail).toMatch(/Spracherkennung/);
     } finally {
-      t.app.db.run(`UPDATE ai_connections SET enabled = 1 WHERE id = ?`, deepgramId);
+      await t.app.db.run(`UPDATE ai_connections SET enabled = 1 WHERE id = ?`, deepgramId);
       await t.api.del(`/api/ai-connections/${solo}`);
     }
   });
@@ -274,7 +274,7 @@ describe('Media Stream over a real WebSocket', () => {
     await until(() => s.of('mark').length === 1);
     expect(s.audioBytes()).toBe(960);
     expect(streamCalls[0].url).toBe('https://api.elevenlabs.io/v1/text-to-speech/v-de/stream?output_format=ulaw_8000');
-    expect(streamCalls[0].body.text).toBe('Guten Tag, Sie sprechen mit dem digitalen Assistenten von Testfirma. Wie kann ich Ihnen helfen?');
+    expect(streamCalls[0].body.text).toBe('Hello, you are speaking with the digital assistant of Testfirma. How can I help you?');
     // speech recognition is live (Deepgram over the fake socket) with the key as sub-protocol, µ-law
     await until(() => sttSockets.length === 1);
     expect(sttSockets[0].url).toContain('encoding=mulaw');
@@ -289,10 +289,10 @@ describe('Media Stream over a real WebSocket', () => {
     expect(claude.at(-1)!.prompt).toContain('Anrufer: Ich möchte einen Termin');
     expect(streamCalls.at(-1)!.body.text).toBe('Gern. Wie ist Ihr Name?');
     s.echo();
-    await until(() => turnRows(sid).length === 1);
-    expect(turnRows(sid)[0]).toMatchObject({ n: 1, transport: 'stream', interrupted: 0 });
-    expect(turnRows(sid)[0].total_ms).toBeGreaterThanOrEqual(0);
-    expect(session(sid)).toMatchObject({ turns: 1, status: 'active' });
+    await until(async () => (await turnRows(sid)).length === 1);
+    expect((await turnRows(sid))[0]).toMatchObject({ n: 1, transport: 'stream', interrupted: 0 });
+    expect((await turnRows(sid))[0].total_ms).toBeGreaterThanOrEqual(0);
+    expect((await session(sid))).toMatchObject({ turns: 1, status: 'active' });
 
     // turn 2: the agent ends the call after the goodbye was played
     respond = () => ({ say: 'Auf Wiederhören!', action: 'end_call', args: EMPTY_ARGS });
@@ -307,12 +307,12 @@ describe('Media Stream over a real WebSocket', () => {
     expect(next.text).toContain('<Hangup/>');
     expect(next.text).not.toContain('<Say');
     await flush();
-    expect(session(sid)).toMatchObject({ status: 'ended', turns: 2, end_reason: 'agent' });
-    expect(session(sid).transcript.map((x: any) => x.role)).toEqual(['agent', 'caller', 'agent', 'caller', 'agent']);
-    expect(session(sid).actions.some((a: any) => a.type === 'stream_end')).toBe(true);
-    expect(t.app.db.get<any>('SELECT status FROM calls WHERE sid = ?', sid)!.status).toBe('completed');
+    expect((await session(sid))).toMatchObject({ status: 'ended', turns: 2, end_reason: 'agent' });
+    expect((await session(sid)).transcript.map((x: any) => x.role)).toEqual(['agent', 'caller', 'agent', 'caller', 'agent']);
+    expect((await session(sid)).actions.some((a: any) => a.type === 'stream_end')).toBe(true);
+    expect((await t.app.db.get<any>('SELECT status FROM calls WHERE sid = ?', sid))!.status).toBe('completed');
     // the time of each turn is on record
-    expect(turnRows(sid).length).toBe(2);
+    expect((await turnRows(sid)).length).toBe(2);
     // a second ask finds nothing stored and ends the call
     expect((await hook('voice-ai-stream-end', { CallSid: sid })).text).toContain('<Hangup/>');
   });
@@ -349,7 +349,7 @@ describe('Media Stream over a real WebSocket', () => {
     const other2 = openStream('/hooks/twilio/anderes');
     await other2.ready();
     expect(other2.state.opened).toBe(false);
-    expect(session(sid).status).toBe('active');
+    expect((await session(sid)).status).toBe('active');
   });
 
   it('carries on with Twilio\'s voice when the own voice fails: the greeting is spoken by Twilio and the agent keeps the call', async () => {
@@ -366,9 +366,9 @@ describe('Media Stream over a real WebSocket', () => {
     expect(s.audioBytes()).toBe(0);
     const next = await hook('voice-ai-stream-end', { CallSid: sid });
     expect(next.text).toContain('<Gather input="speech"');
-    expect(next.text).toContain('<Say voice="Google.de-DE-Neural2-F" language="de-DE">Guten Tag, Sie sprechen mit dem digitalen Assistenten von Testfirma.');
-    expect(session(sid).status).toBe('active');
-    expect(session(sid).actions.map((a: any) => a.type)).toEqual(expect.arrayContaining(['tts_error', 'voice_fallback']));
+    expect(next.text).toContain('<Say voice="Google.de-DE-Neural2-F" language="de-DE">Hello, you are speaking with the digital assistant of Testfirma.');
+    expect((await session(sid)).status).toBe('active');
+    expect((await session(sid)).actions.map((a: any) => a.type)).toEqual(expect.arrayContaining(['tts_error', 'voice_fallback']));
     // and the classic loop works from here
     respond = () => ({ say: 'Gern.', action: 'none', args: EMPTY_ARGS });
     const r = await hook('voice-ai', { CallSid: sid, SpeechResult: 'Hallo' }, { query: '?t=0' });
@@ -380,7 +380,7 @@ describe('Media Stream over a real WebSocket', () => {
     await inbound(sid);
     const r = await hook('voice-ai-stream-end', { CallSid: sid });
     expect(r.text).toContain('<Gather input="speech"');
-    expect(session(sid).actions.some((a: any) => a.type === 'voice_fallback' && /Live-Stream/.test(a.detail))).toBe(true);
+    expect((await session(sid)).actions.some((a: any) => a.type === 'voice_fallback' && /Live-Stream/.test(a.detail))).toBe(true);
   });
 
   it('hangs up the stream when the caller does (no further work, session ends with the call)', async () => {
@@ -395,8 +395,8 @@ describe('Media Stream over a real WebSocket', () => {
     expect((await hook('voice-ai-stream-end', { CallSid: sid })).text).toContain('<Hangup/>');
     await hook('voice-status', { CallSid: sid, CallStatus: 'completed', CallDuration: '12' });
     await flush();
-    expect(session(sid).status).toBe('ended');
-    expect(session(sid).end_reason).toBe('caller');
+    expect((await session(sid)).status).toBe('ended');
+    expect((await session(sid)).end_reason).toBe('caller');
   });
 });
 
@@ -444,9 +444,9 @@ describe('recorded turns (record → speech to text → agent → text to speech
     expect(twilioCalls.map((c) => `${c.method} ${c.url}`)).toEqual(expect.arrayContaining([`GET ${recUrl('a')}.wav`, `DELETE https://api.twilio.com/2010-04-01/Accounts/${SID}/Recordings/RE${'a'.repeat(32)}.json`]));
     const listen = providerCalls.find((c) => c.url.includes('deepgram.com/v1/listen'))!;
     expect(new URL(listen.url).searchParams.get('language')).toBe('de');
-    expect(session(sid)).toMatchObject({ turns: 1 });
-    expect(session(sid).transcript.at(-1).text).toBe('Gern. Wie ist Ihr Name?');
-    expect(turnRows(sid).some((x) => x.transport === 'turns' && x.stt_ms >= 0)).toBe(true);
+    expect((await session(sid))).toMatchObject({ turns: 1 });
+    expect((await session(sid)).transcript.at(-1).text).toBe('Gern. Wie ist Ihr Name?');
+    expect((await turnRows(sid)).some((x) => x.transport === 'turns' && x.stt_ms >= 0)).toBe(true);
   });
 
   it('never fetches recordings of other accounts or from other hosts with our credentials', async () => {
@@ -457,7 +457,7 @@ describe('recorded turns (record → speech to text → agent → text to speech
       expect(r.text).toContain('<Gather input="speech"');
     }
     expect(twilioCalls.filter((c) => c.method === 'GET')).toHaveLength(0);
-    expect(session(sid).actions.filter((a: any) => a.type === 'stt_error')).toHaveLength(3);
+    expect((await session(sid)).actions.filter((a: any) => a.type === 'stt_error')).toHaveLength(3);
   });
 
   it('uses Twilio\'s voice for the answer when the own voice fails, and when the recording cannot be fetched', async () => {
@@ -467,14 +467,14 @@ describe('recorded turns (record → speech to text → agent → text to speech
     const r = await hook('voice-ai-turn', rec(sid, 'c'));
     expect(r.text).toContain('<Gather input="speech"');
     expect(r.text).toContain('Gern. Wie ist Ihr Name?</Say>');
-    expect(session(sid).actions.map((a: any) => a.type)).toEqual(expect.arrayContaining(['tts_error', 'voice_fallback']));
+    expect((await session(sid)).actions.map((a: any) => a.type)).toEqual(expect.arrayContaining(['tts_error', 'voice_fallback']));
     ttsFail = false;
     recordingStatus = 404;
     const sid2 = callSid(25);
     await inbound(sid2);
     const r2 = await hook('voice-ai-turn', rec(sid2, 'd'));
     expect(r2.text).toContain('<Gather input="speech"');
-    expect(session(sid2).actions.find((a: any) => a.type === 'stt_error').detail).toMatch(/HTTP 404/);
+    expect((await session(sid2)).actions.find((a: any) => a.type === 'stt_error').detail).toMatch(/HTTP 404/);
   });
 
   it('treats a silent recording like silence: asks, then ends the call politely', async () => {
@@ -482,13 +482,13 @@ describe('recorded turns (record → speech to text → agent → text to speech
     await inbound(sid);
     const a = await hook('voice-ai-turn', { CallSid: sid, RecordingDuration: '0' });
     expect(playUrl(a.text)).toBeTruthy();
-    expect(session(sid).transcript.at(-1).text).toMatch(/noch da/);
+    expect((await session(sid)).transcript.at(-1).text).toMatch(/Are you still there/);
     const b = await hook('voice-ai-turn', { CallSid: sid, RecordingDuration: '0' });
     expect(b.text).toContain('<Play>');
     expect(b.text).toContain('<Hangup/>');
     expect(b.text).not.toContain('<Record');
     await flush();
-    expect(session(sid).end_reason).toBe('silence');
+    expect((await session(sid)).end_reason).toBe('silence');
   });
 
   it('says "Einen Moment bitte" when the agent is slow and answers after the redirect', async () => {
@@ -522,22 +522,22 @@ describe('voicemail with the own speech recognition', () => {
     await sleep(30);
     await flush();
   }
-  const transcription = (sid: string) => t.app.db.get<any>('SELECT transcription, status FROM calls WHERE sid = ?', sid)!;
+  const transcription = async (sid: string) => (await t.app.db.get<any>('SELECT transcription, status FROM calls WHERE sid = ?', sid))!;
 
   it('transcribes the voicemail and adds a summary when the sub-account wants it', async () => {
     await setVoice({ voicemail_transcribe: true, call_summary: true });
     transcript = 'Hier ist Frau Beispiel, bitte rufen Sie mich wegen eines Termins zurück.';
     const sid = callSid(30);
     await leaveVoicemail(sid, `RE${'f'.repeat(32)}`);
-    const c = transcription(sid);
+    const c = (await transcription(sid));
     expect(c.status).toBe('voicemail');
     expect(c.transcription).toContain('Hier ist Frau Beispiel');
     expect(c.transcription).toContain('Zusammenfassung: Frau Beispiel bittet um Rückruf');
     expect(c.transcription).toContain('Nächster Schritt: Heute zurückrufen.');
     expect(twilioCalls.some((x) => x.url === `https://api.twilio.com/2010-04-01/Accounts/${SID}/Recordings/RE${'f'.repeat(32)}.mp3`)).toBe(true);
     // the automatic change is in the audit log
-    const call = t.app.db.get<any>('SELECT id FROM calls WHERE sid = ?', sid)!;
-    expect(t.app.db.get<any>(`SELECT summary FROM audit_log WHERE action = 'voice.voicemail.transcribe' AND entity_id = ?`, call.id)?.summary).toBe('Voicemail transkribiert und zusammengefasst');
+    const call = (await t.app.db.get<any>('SELECT id FROM calls WHERE sid = ?', sid))!;
+    expect((await t.app.db.get<any>(`SELECT summary FROM audit_log WHERE action = 'voice.voicemail.transcribe' AND entity_id = ?`, call.id))?.summary).toBe('Voicemail transkribiert und zusammengefasst');
     expect(providerCalls.some((x) => x.url.includes('deepgram.com/v1/listen'))).toBe(true);
   });
 
@@ -546,12 +546,12 @@ describe('voicemail with the own speech recognition', () => {
     transcript = 'Bitte um Rückruf.';
     const sid = callSid(31);
     await leaveVoicemail(sid, `RE${'e'.repeat(32)}`);
-    expect(transcription(sid).transcription).toBe('Bitte um Rückruf.');
+    expect((await transcription(sid)).transcription).toBe('Bitte um Rückruf.');
     await setVoice({ voicemail_transcribe: false, call_summary: false });
     const before = providerCalls.length;
     const sid2 = callSid(32);
     await leaveVoicemail(sid2, `RE${'d'.repeat(32)}`);
-    expect(transcription(sid2).transcription).toBe('');
+    expect((await transcription(sid2)).transcription).toBe('');
     expect(providerCalls.length).toBe(before);
   });
 
@@ -560,6 +560,6 @@ describe('voicemail with the own speech recognition', () => {
     recordingStatus = 404;
     const sid = callSid(33);
     await leaveVoicemail(sid, `RE${'c'.repeat(32)}`);
-    expect(transcription(sid)).toMatchObject({ status: 'voicemail', transcription: '' });
+    expect((await transcription(sid))).toMatchObject({ status: 'voicemail', transcription: '' });
   });
 });

@@ -139,7 +139,7 @@ export async function analytics(app: App, g: { id: string; location_id: string; 
   const activity = dayList.map((d) => ({ day: d, posts: postsMap.get(d) ?? 0, comments: commentsMap.get(d) ?? 0 }));
 
   const top = (await asyncMap((await db
-    .all<{ contact_id: string; pts: number }>('SELECT contact_id, COALESCE(SUM(points), 0) AS pts FROM community_points WHERE group_id = ? AND created_at >= ? GROUP BY contact_id HAVING pts > 0 ORDER BY pts DESC LIMIT 10', g.id, fromIso)), async (r) => {
+    .all<{ contact_id: string; pts: number }>('SELECT contact_id, COALESCE(SUM(points), 0) AS pts FROM community_points WHERE group_id = ? AND created_at >= ? GROUP BY contact_id HAVING COALESCE(SUM(points), 0) > 0 ORDER BY COALESCE(SUM(points), 0) DESC LIMIT 10', g.id, fromIso)), async (r) => {
       const pr = (await db.get<{ display_name: string; handle: string }>('SELECT display_name, handle FROM community_profiles WHERE location_id = ? AND contact_id = ?', g.location_id, r.contact_id));
       return {
         contact_id: r.contact_id,
@@ -256,7 +256,7 @@ export async function welcomeMember(app: App, g: any, contactId: string): Promis
       }
     }
   }
-  if (out.dm || out.post) logActivity(app, g.location_id, contactId, 'community.welcomed', `Willkommen in „${g.name}“ (${[out.dm && 'Nachricht', out.post && 'Beitrag'].filter(Boolean).join(' und ')})`);
+  if (out.dm || out.post) await logActivity(app, g.location_id, contactId, 'community.welcomed', `Willkommen in „${g.name}“ (${[out.dm && 'Nachricht', out.post && 'Beitrag'].filter(Boolean).join(' und ')})`);
   return out;
 }
 
@@ -354,7 +354,7 @@ export async function sendBroadcast(app: App, g: any, input: Awaited<ReturnType<
   }
   const deliver = async () => {
     if (input.channels.includes('bell')) {
-      notify(app, g, ids, { kind: 'announcement', text: input.subject, actor: by || 'Team', quiet: input.channels.includes('push') });
+      await notify(app, g, ids, { kind: 'announcement', text: input.subject, actor: by || 'Team', quiet: input.channels.includes('push') });
       res.bell = ids.length;
     }
     if (input.channels.includes('push')) res.push = await pushOut(app, g, ids, input.subject, input.body.replace(/[#*_`>\[\]()]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160), url);
@@ -383,7 +383,7 @@ export async function runDueBroadcasts(app: App, at = new Date()): Promise<numbe
     const segment: Segment = JSON.parse(b.segment || '{}');
     const ids = (await segmentContacts(app, g, segment)).map((p) => p.id);
     let push = 0;
-    if (channels.includes('bell')) notify(app, g, ids, { kind: 'announcement', text: b.subject, actor: b.created_by || 'Team' });
+    if (channels.includes('bell')) await notify(app, g, ids, { kind: 'announcement', text: b.subject, actor: b.created_by || 'Team' });
     if (channels.includes('push')) push = await pushOut(app, g, ids, b.subject, String(b.body).replace(/[#*_`>\[\]()]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160), `${app.baseUrl()}/portal/${encodeURIComponent(g.location_id)}/community/g/${encodeURIComponent(g.slug)}`);
     await app.db.run(`UPDATE community_broadcasts SET status = 'sent', sent_at = ?, push_devices = ?, recipients = ? WHERE id = ?`, now(), push, ids.length, b.id);
     n++;

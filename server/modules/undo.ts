@@ -70,7 +70,7 @@ export const undoModule: Module = {
 
     // Every tracked write: the "before" snapshot just ahead of the handler, the entry once it succeeded.
     app.guards.push((ctx, auth) => {
-      if (auth === 'location') journal.before(ctx);
+      if (auth === 'location') return journal.before(ctx);
     });
     app.afterWrite.push((ctx, route) => journal.after(ctx, route));
 
@@ -91,7 +91,7 @@ export const undoModule: Module = {
     router.get('/api/undo/trash', 'location', (ctx) => journal.trash(ctx, ctx.query));
 
     const mayConfigure = (ctx: Ctx) => ctx.user?.role === 'admin' || (!!ctx.user && (!ctx.user.permissions || ctx.user.permissions.includes('settings')));
-    router.get('/api/undo/settings', 'location', (ctx) => ({ retention_days: journal.retentionDays(ctx.locationId), default_days: DEFAULT_RETENTION_DAYS, can_edit: mayConfigure(ctx) }));
+    router.get('/api/undo/settings', 'location', async (ctx) => ({ retention_days: (await journal.retentionDays(ctx.locationId)), default_days: DEFAULT_RETENTION_DAYS, can_edit: mayConfigure(ctx) }));
     router.put('/api/undo/settings', 'location', async (ctx) => {
       if (!mayConfigure(ctx)) throw new HttpError(403, 'Admins and users with Settings permission only');
       const days = Math.round(num(ctx.body?.retention_days, NaN));

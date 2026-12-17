@@ -57,20 +57,20 @@ describe('model gate (pure)', () => {
   it('custom patterns are validated (no blanket "*", no odd characters)', () => {
     const fail = (m: string) => new Error(m);
     expect(cleanPatterns([' *Mein-Modell* ', 'x/y-123', ''], fail)).toEqual(['*mein-modell*', 'x/y-123']);
-    expect(() => cleanPatterns(['*'], fail)).toThrow('zu allgemein');
-    expect(() => cleanPatterns(['a*'], fail)).toThrow('zu allgemein');
-    expect(() => cleanPatterns(['rm -rf /'], fail)).toThrow(/too general/i);
-    expect(() => cleanPatterns('nope', fail)).toThrow('Liste');
+    expect(() => cleanPatterns(['*'], fail)).toThrow('too general');
+    expect(() => cleanPatterns(['a*'], fail)).toThrow('too general');
+    expect(() => cleanPatterns(['rm -rf /'], fail)).toThrow(/Invalid pattern/i);
+    expect(() => cleanPatterns('nope', fail)).toThrow('list');
     expect(loadGate({ enabled: false, families: ['astra', 'gibts-nicht'], extra: ['*ok-muster*', 'böse muster'] })).toMatchObject({ enabled: false, families: ['astra'], extra: ['*ok-muster*'], newer: true, stage1_normal: true });
   });
 
   it('says in German what to do, and where', () => {
     const m = gateMessage('claude-sonnet-5-5', true);
     expect(m).toContain(`top-of-the-range model`);
-    expect(m).toContain('„claude-sonnet-5-5“');
+    expect(m).toContain('“claude-sonnet-5-5”');
     expect(m).toContain(GATE_LINK);
-    expect(gateMessage('x', false)).toContain('Bitte einen Admin');
-    expect(GATE_EXAMPLES).toBe('GPT-6 Sol, Astra, Claude Opus 5.5 oder Fable 5.5');
+    expect(gateMessage('x', false)).toContain('Could an admin');
+    expect(GATE_EXAMPLES).toBe('GPT-6 Sol, Astra, Claude Opus 5.5 or Fable 5.5');
   });
 
   it('knows which purposes need the top model: code and reviews always, planning only when Stufe 1 may not use the normal one', () => {
@@ -91,7 +91,7 @@ describe('what changed between two versions (pure)', () => {
   it('names permissions, entries and code changes in plain German', () => {
     const d = diffVersions(v('1.0.0'), v('1.0.1', { ui_html: '<div>a</div>\n<script>x()</script>\n<p>neu</p>', manifest: { scopes: [...EXAMPLES['deal-ampel'].manifest.scopes, 'contacts:read'] } }));
     expect(d).toMatchObject({ from: '1.0.0', to: '1.0.1', scopes_added: ['contacts:read'], ui: { added: 1, removed: 0 } });
-    expect(d.summary.join(' ')).toContain('Neue Berechtigung: contacts:read');
+    expect(d.summary.join(' ')).toContain('New permission: contacts:read');
     expect(d.summary.join(' ')).toContain('Interface: 1 new rows');
     expect(diffVersions(v('1.0.0'), v('1.0.1')).summary).toEqual(['There are no changes to the content compared with the previous version.']);
   });
@@ -134,7 +134,7 @@ let seq = 0;
 let build: (input: any) => any = () => pluginAnswer('deal-ampel');
 const models: Record<string, string> = {};
 let review = () => ({ verdict: 'pass', summary: 'Unbedenklich.', checks: REVIEW_CHECKS.map(([id]) => ({ id, ok: true, note: 'Geprüft.' })) });
-const effortFor = (purpose: string) => (/review|build|plan|spec/.test(purpose) ? { requested: 'xhigh', applied: 'high', sent: true, note: 'xhigh → high, vom Modell nicht unterstützt' } : undefined);
+const effortFor = (purpose: string) => (/review|build|plan|spec/.test(purpose) ? { requested: 'xhigh', applied: 'high', sent: true, note: 'xhigh → high, not supported by the model' } : undefined);
 const idle = async () => void (await t.app.services.werkstatt.idle());
 const accept = (b: any) => ({ accept_scopes: b.plan.scopes.map((s: any) => s.key), accept_areas: b.plan.areas });
 const policy = (p: Record<string, unknown>) => admin('PUT', '/api/werkstatt/policy', p);
@@ -179,11 +179,11 @@ beforeAll(async () => {
     aiCalls.push({ purpose: input.purpose });
     const body = input.purpose === 'werkstatt_plan' ? plan(input) : input.purpose === 'werkstatt_review' || input.purpose === 'werkstatt_review2' ? review() : input.purpose === 'werkstatt_spec' ? { title: 'Spec', spec_markdown: '## Ziel' } : build(input);
     // The real aiRun reports the model that served it; the scripted one reads it from the routing (the gate looks at the same).
-    const model = models[input.purpose] ?? (t.app.services.aiProvider?.(input.locationId, input.purpose)?.model as string) ?? 'claude-opus-5-5';
+    const model = models[input.purpose] ?? ((await t.app.services.aiProvider?.(input.locationId, input.purpose))?.model as string) ?? 'claude-opus-5-5';
     return { text: JSON.stringify(body), model, stopReason: 'end_turn', usage, ms: 5, effort: effortFor(input.purpose) };
   };
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('the model gate in the Werkstatt', () => {
   it('everyday model: the status screen says so in German with a link – and Stufe 1 still works', async () => {
@@ -437,7 +437,7 @@ describe('Pro: the Marktplatz, signed plugins and the advanced rollout – the s
     const pub = await admin('POST', `/api/marktplatz/${pluginId}/publish`, { review_id: rev.data.id, approve: true, accept_warnings: true });
     expect(pub.status).toBe(403);
     expect(pub.data.error).toContain('Pro feature');
-    expect(pub.data.error).toContain('ohne Lizenz');
+    expect(pub.data.error).toContain('without a licence');
     // agency-wide rollout and the plugin itself work without a license
     expect((await admin('POST', `/api/plugins/${pluginId}/scope`, { scope: 'agency' })).status).toBe(200);
     expect((await member('GET', '/api/plugins/active')).data.map((p: any) => p.id)).toContain(pluginId);
@@ -563,16 +563,16 @@ describe('health monitoring, auto-disable and one-click rollback', () => {
     pluginId = (await miniApp(member)).plugin_id;
     slowCheck.ms = 0;
     await policy({ kill: { errors: 10, window_min: 10, ratio: 0.5, latency_ms: 300, min_calls: 4 } });
-    for (let i = 0; i < 3; i++) recordEvent(t.app, pluginId, A, 'call', 'contacts.list', 900);
+    for (let i = 0; i < 3; i++) await recordEvent(t.app, pluginId, A, 'call', 'contacts.list', 900);
     expect((await member('GET', `/api/plugins/${pluginId}`)).data.status).toBe('active');
-    recordEvent(t.app, pluginId, A, 'call', 'contacts.list', 900);
+    await recordEvent(t.app, pluginId, A, 'call', 'contacts.list', 900);
     const p = (await member('GET', `/api/plugins/${pluginId}`)).data;
     expect(p.status).toBe('killed');
     expect(p.killed_reason).toContain('Too slow');
     expect(p.killed_reason).toContain('900 ms');
     await idle();
     await new Promise((r) => setTimeout(r, 50));
-    const note = t.app.db.all<any>(`SELECT n.kind, n.title, n.url, n.user_id, u.role FROM werkstatt_notices n JOIN users u ON u.id = n.user_id WHERE n.kind = 'alarm'`);
+    const note = (await t.app.db.all<any>(`SELECT n.kind, n.title, n.url, n.user_id, u.role FROM werkstatt_notices n JOIN users u ON u.id = n.user_id WHERE n.kind = 'alarm'`));
     expect(note.map((n) => n.role).sort()).toEqual(['admin', 'member']);
     expect(note[0].title).toContain('switched off');
     expect(note[0].url).toContain(`/app/workshop/plugins/${pluginId}`);
@@ -664,7 +664,7 @@ describe('automatic smoke tests: one run per entry point', () => {
     const ui = `<div id="x"></div><script>gohigh.ready(async function (ctx) { if (ctx.entry.kind === 'panel') throw new Error('Panel kaputt'); document.getElementById('x').textContent = ctx.entry.kind; });</script>`;
     const r = await selfTest(t.app, { manifest: manifest([{ id: 'p1', on: 'contact', title: 'Kontakt-Panel', height: 200 }]), ui_html: ui, server_js: '', steps: null }, A);
     expect(r.entries!.map((e) => `${e.kind}:${e.id}:${e.ok}`)).toEqual(['page:main:true', 'panel:p1:false', `widget:${base().entries.widgets![0].id}:true`]);
-    expect(r.issues.map((i) => i.message).join(' ')).toContain('Panel „p1“');
+    expect(r.issues.map((i) => i.message).join(' ')).toContain('Panel “p1”');
     expect(r.issues.map((i) => i.message).join(' ')).not.toContain('Seite');
   });
 

@@ -196,7 +196,7 @@ export const ticketsModule: Module = {
         t.owner_id,
         t.team_id,
       ));
-      return { ...ticketOut(app, t), ...row };
+      return { ...(await ticketOut(app, t)), ...row };
     };
 
     // --- lookups for the screens ------------------------------------------------------------
@@ -204,9 +204,9 @@ export const ticketsModule: Module = {
     router.get('/api/tickets/meta', 'location', async (ctx) => {
       const s = (await loadHelpdeskSettings(app, ctx.locationId));
       return {
-        pipelines: ticketPipelines(app, ctx.locationId),
-        agents: agentsOf(app, ctx.locationId),
-        teams: teamsOf(ctx.locationId),
+        pipelines: (await ticketPipelines(app, ctx.locationId)),
+        agents: (await agentsOf(app, ctx.locationId)),
+        teams: (await teamsOf(ctx.locationId)),
         categories: s.categories,
         priorities: PRIORITIES.map((p) => [p, PRIORITY_LABELS[p]]),
         sources: SOURCES,
@@ -232,12 +232,12 @@ export const ticketsModule: Module = {
         ? (await db.all(`SELECT id, number, subject, status_kind, stage_id, priority, updated_at FROM tickets WHERE contact_id = ? AND location_id = ? AND id != ? ORDER BY updated_at DESC LIMIT 20`, t.contact_id, ctx.locationId, t.id))
         : [];
       const merged = t.merged_into ? (await db.get('SELECT id, number, subject FROM tickets WHERE id = ?', t.merged_into)) : null;
-      return { ticket: detail(ctx.locationId, t), timeline: ticketTimeline(app, t.id), contact, others, merged_into: merged };
+      return { ticket: (await detail(ctx.locationId, t)), timeline: (await ticketTimeline(app, t.id)), contact, others, merged_into: merged };
     });
 
     router.patch('/api/tickets/:id', 'location', async (ctx) => {
       const t = (await mustTicket(ctx.locationId, ctx.params.id));
-      return detail(ctx.locationId, updateTicket(app, ctx.locationId, t.id, ctx.body ?? {}, actorOf(ctx)));
+      return detail(ctx.locationId, (await updateTicket(app, ctx.locationId, t.id, ctx.body ?? {}, actorOf(ctx))));
     });
 
     router.delete('/api/tickets/:id', 'location', async (ctx) => {
@@ -249,20 +249,20 @@ export const ticketsModule: Module = {
     router.post('/api/tickets/:id/reply', 'location', async (ctx) => {
       const t = (await mustTicket(ctx.locationId, ctx.params.id));
       const r = await replyToTicket(app, ctx.locationId, t.id, { body: ctx.body.body, channel: ctx.body.channel, subject: ctx.body.subject, isHtml: !!ctx.body.isHtml, status: ctx.body.status }, actorOf(ctx));
-      return { message: r.message, ticket: detail(ctx.locationId, r.ticket) };
+      return { message: r.message, ticket: (await detail(ctx.locationId, r.ticket)) };
     });
 
     router.post('/api/tickets/:id/notes', 'location', async (ctx) => {
       const t = (await mustTicket(ctx.locationId, ctx.params.id));
-      const ev = addTicketEvent(app, t, 'note', { body: str(ctx.body.body, 'Note', { required: true, max: 20_000 }), userId: ctx.user?.id ?? null });
+      const ev = await addTicketEvent(app, t, 'note', { body: str(ctx.body.body, 'Note', { required: true, max: 20_000 }), userId: ctx.user?.id ?? null });
       await db.run('UPDATE tickets SET updated_at = ? WHERE id = ?', now(), t.id);
       return ev;
     });
 
     router.post('/api/tickets/:id/merge', 'location', async (ctx) => {
       const t = (await mustTicket(ctx.locationId, ctx.params.id));
-      const ids = (Array.isArray(ctx.body.ids) ? ctx.body.ids : []).map(async (x: unknown) => (await ticketIdOf(ctx.locationId, String(x))));
-      return detail(ctx.locationId, mergeTickets(app, ctx.locationId, t.id, ids, actorOf(ctx)));
+      const ids = await Promise.all((Array.isArray(ctx.body.ids) ? ctx.body.ids : []).map(async (x: unknown) => (await ticketIdOf(ctx.locationId, String(x)))));
+      return detail(ctx.locationId, (await mergeTickets(app, ctx.locationId, t.id, ids, actorOf(ctx))));
     });
 
     router.post('/api/tickets/bulk', 'location', async (ctx) => {
@@ -276,7 +276,7 @@ export const ticketsModule: Module = {
         if (mine.length < 2) throw bad('At least two tickets are required to merge');
         const target = String(value || mine[0]);
         if (!mine.includes(target)) throw bad('Target ticket is not part of the selection');
-        mergeTickets(app, ctx.locationId, target, mine, actor);
+        await mergeTickets(app, ctx.locationId, target, mine, actor);
         return { count: mine.length, target };
       }
       if (!['delete', 'status', 'priority', 'owner', 'team', 'category', 'add_tag', 'remove_tag'].includes(action)) throw bad('Unbekannte Aktion');
@@ -285,16 +285,16 @@ export const ticketsModule: Module = {
       for (const tid of mine) {
         try {
         if (action === 'delete') await db.run('DELETE FROM tickets WHERE id = ? AND location_id = ?', tid, ctx.locationId);
-        else if (action === 'status') updateTicket(app, ctx.locationId, tid, { status: value }, actor);
-        else if (action === 'priority') updateTicket(app, ctx.locationId, tid, { priority: value }, actor);
-        else if (action === 'owner') updateTicket(app, ctx.locationId, tid, { owner_id: value ?? '' }, actor);
-        else if (action === 'team') updateTicket(app, ctx.locationId, tid, { team_id: value ?? '' }, actor);
-        else if (action === 'category') updateTicket(app, ctx.locationId, tid, { category: value ?? '' }, actor);
+        else if (action === 'status') await updateTicket(app, ctx.locationId, tid, { status: value }, actor);
+        else if (action === 'priority') await updateTicket(app, ctx.locationId, tid, { priority: value }, actor);
+        else if (action === 'owner') await updateTicket(app, ctx.locationId, tid, { owner_id: value ?? '' }, actor);
+        else if (action === 'team') await updateTicket(app, ctx.locationId, tid, { team_id: value ?? '' }, actor);
+        else if (action === 'category') await updateTicket(app, ctx.locationId, tid, { category: value ?? '' }, actor);
         else if (action === 'add_tag' || action === 'remove_tag') {
           const tag = str(value, 'Tag', { required: true, max: 40 });
           const t = (await getTicketRow(app, ctx.locationId, tid));
           const tags: string[] = t.tags ?? [];
-          updateTicket(app, ctx.locationId, tid, { tags: action === 'add_tag' ? uniq([...tags, tag]) : tags.filter((x) => x !== tag) }, actor);
+          await updateTicket(app, ctx.locationId, tid, { tags: action === 'add_tag' ? uniq([...tags, tag]) : tags.filter((x) => x !== tag) }, actor);
         }
         count++;
         } catch (e) {
@@ -357,7 +357,7 @@ export const ticketsModule: Module = {
     // --- pipelines ---------------------------------------------------------------------------------
     router.get('/api/helpdesk/pipelines', 'location', (ctx) => ticketPipelines(app, ctx.locationId));
     router.post('/api/helpdesk/pipelines', 'location', async (ctx) => {
-      ticketPipelines(app, ctx.locationId);
+      await ticketPipelines(app, ctx.locationId);
       const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM ticket_pipelines WHERE location_id = ?', ctx.locationId))!.n;
       const row = { id: id(), location_id: ctx.locationId, name: str(ctx.body.name, 'Name', { required: true, max: 80 }), stages: ctx.body.stages ? cleanStages(ctx.body.stages) : defaultStages(), position: pos, created_at: now(), updated_at: now() };
       await db.insert('ticket_pipelines', row);
@@ -399,14 +399,14 @@ export const ticketsModule: Module = {
     };
     router.get('/api/helpdesk/teams', 'location', (ctx) => teamsOf(ctx.locationId));
     router.post('/api/helpdesk/teams', 'location', async (ctx) => {
-      const row = { id: id(), location_id: ctx.locationId, name: str(ctx.body.name, 'Name', { required: true, max: 80 }), members: cleanMembers(ctx.locationId, ctx.body.members), round_robin: ctx.body.round_robin === false ? 0 : 1, created_at: now() };
+      const row = { id: id(), location_id: ctx.locationId, name: str(ctx.body.name, 'Name', { required: true, max: 80 }), members: (await cleanMembers(ctx.locationId, ctx.body.members)), round_robin: ctx.body.round_robin === false ? 0 : 1, created_at: now() };
       await db.insert('helpdesk_teams', row);
       return row;
     });
     router.patch('/api/helpdesk/teams/:id', 'location', async (ctx) => {
       const patch: Record<string, any> = {};
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 80 });
-      if (ctx.body.members !== undefined) patch.members = cleanMembers(ctx.locationId, ctx.body.members);
+      if (ctx.body.members !== undefined) patch.members = await cleanMembers(ctx.locationId, ctx.body.members);
       if (ctx.body.round_robin !== undefined) patch.round_robin = ctx.body.round_robin ? 1 : 0;
       if (!(await db.update('helpdesk_teams', ctx.params.id, patch, ctx.locationId))) throw notFound();
       return parseJson((await db.get('SELECT * FROM helpdesk_teams WHERE id = ?', ctx.params.id)), ['members']);
@@ -462,8 +462,8 @@ export const ticketsModule: Module = {
     router.post('/api/helpdesk/canned/:id/render', 'location', async (ctx) => {
       const c = (await db.get('SELECT * FROM helpdesk_canned WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!c) throw notFound();
-      const t = mustTicket(ctx.locationId, str(ctx.body.ticket_id, 'Ticket', { required: true }));
-      return { subject: c.subject ? renderTicketText(app, t, c.subject, ctx.user?.id) : '', body: renderTicketText(app, t, c.body, ctx.user?.id) };
+      const t = await mustTicket(ctx.locationId, str(ctx.body.ticket_id, 'Ticket', { required: true }));
+      return { subject: c.subject ? await renderTicketText(app, t, c.subject, ctx.user?.id) : '', body: (await renderTicketText(app, t, c.body, ctx.user?.id)) };
     });
 
     // --- settings ----------------------------------------------------------------------------------
@@ -471,14 +471,14 @@ export const ticketsModule: Module = {
       let key = (await helpdeskState(app, loc)).support_key;
       if (!key) {
         key = token(18);
-        setHelpdeskState(app, loc, { support_key: key });
+        await setHelpdeskState(app, loc, { support_key: key });
       }
       return `${app.baseUrl()}/hooks/${loc}/support-email?key=${key}`;
     };
     const helpBase = (loc: string, slug: string) => `${app.baseUrl()}/help/${encodeURIComponent(slug || loc)}`;
     const settingsOut = async (loc: string) => {
       const s = (await loadHelpdeskSettings(app, loc));
-      return { settings: s, support_hook: supportHook(loc), help_center_url: helpBase(loc, s.help_center.slug), timezone: (await app.location(loc))?.timezone ?? 'Europe/Berlin' };
+      return { settings: s, support_hook: (await supportHook(loc)), help_center_url: helpBase(loc, s.help_center.slug), timezone: (await app.location(loc))?.timezone ?? 'Europe/Berlin' };
     };
     router.get('/api/helpdesk/settings', 'location', (ctx) => settingsOut(ctx.locationId));
     router.put('/api/helpdesk/settings', 'location', async (ctx) => {
@@ -490,7 +490,7 @@ export const ticketsModule: Module = {
         let slug = hc.slug;
         const taken = async (s: string) => !!(await db.get(`SELECT 1 FROM helpdesk_settings WHERE location_id != ? AND json_extract(data, '$.help_center.slug') = ?`, ctx.locationId, s));
         if ((await taken(slug)) && ctx.body?.help_center?.slug) throw bad('This address is already taken');
-        for (let i = 2; taken(slug); i++) slug = `${hc.slug}-${i}`;
+        for (let i = 2; await taken(slug); i++) slug = `${hc.slug}-${i}`;
         hc.slug = slug;
       }
       if (hc.domain) {
@@ -503,12 +503,12 @@ export const ticketsModule: Module = {
         if (r.user_id && !(await agentsOf(app, ctx.locationId)).some((a) => a.id === r.user_id)) throw bad('Unknown member in a rule');
       }
       // Turning on "imported mail" starts after the mail already there (no flood of old tickets).
-      if (next.email_to_ticket.include_imported && !cur.email_to_ticket.include_imported) setHelpdeskState(app, ctx.locationId, { mail_cursor: (await db.get<{ n: string }>(`SELECT COALESCE(MAX(created_at), '') AS n FROM messages`))!.n });
-      saveHelpdeskSettings(app, ctx.locationId, next);
+      if (next.email_to_ticket.include_imported && !cur.email_to_ticket.include_imported) await setHelpdeskState(app, ctx.locationId, { mail_cursor: (await db.get<{ n: string }>(`SELECT COALESCE(MAX(created_at), '') AS n FROM messages`))!.n });
+      await saveHelpdeskSettings(app, ctx.locationId, next);
       return settingsOut(ctx.locationId);
     });
-    router.post('/api/helpdesk/settings/rotate-key', 'location', (ctx) => {
-      setHelpdeskState(app, ctx.locationId, { support_key: token(18) });
+    router.post('/api/helpdesk/settings/rotate-key', 'location', async (ctx) => {
+      await setHelpdeskState(app, ctx.locationId, { support_key: token(18) });
       return settingsOut(ctx.locationId);
     });
 
@@ -524,9 +524,9 @@ export const ticketsModule: Module = {
       const body = String(b.text ?? b['body-plain'] ?? b.body ?? b.html ?? '').slice(0, 200_000);
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !body.trim()) throw bad('from/text missing');
       // A forwarding service that missed our answer sends the mail again: the same Message-Id joins the ticket once.
-      if (!firstSeen(app, ctx.params.loc, 'support-hook', inboundMessageId(b))) return { ok: true, duplicate: true, ticket: null };
+      if (!(await firstSeen(app, ctx.params.loc, 'support-hook', inboundMessageId(b)))) return { ok: true, duplicate: true, ticket: null };
       const to = String(b.to ?? b.recipient ?? b.To ?? '').slice(0, 1000);
-      const msg = receiveMessage(app, ctx.params.loc, { channel: 'email', from: email, name, subject: String(b.subject ?? b.Subject ?? '').slice(0, 300), body, to });
+      const msg = await receiveMessage(app, ctx.params.loc, { channel: 'email', from: email, name, subject: String(b.subject ?? b.Subject ?? '').slice(0, 300), body, to });
       const r = (await routeInbound(app, ctx.params.loc, msg, { to: addresses(to), forceTicket: true }));
       return { ok: true, ticket: r ? { id: r.ticket.id, number: r.ticket.number, created: r.created } : null };
     });
@@ -556,7 +556,7 @@ export const ticketsModule: Module = {
             console.error('[tickets] imported mail', (err as Error).message);
           }
         }
-        if (rows.length) setHelpdeskState(app, loc, { mail_cursor: rows[rows.length - 1].created_at });
+        if (rows.length) await setHelpdeskState(app, loc, { mail_cursor: rows[rows.length - 1].created_at });
       }
     });
 
@@ -621,7 +621,7 @@ export const ticketsModule: Module = {
         if (step.notify_owner && t.owner_id) {
           const owner = (await db.get('SELECT email, name FROM users WHERE id = ?', t.owner_id));
           if (owner?.email) await notifyTeam(app, run.location_id, `Ticket #${t.number} needs attention`, `${t.subject}\n\n${render(String(step.note ?? ''), vars)}\n\n${app.baseUrl()}/app/tickets/${t.id}`, owner.email);
-          void Promise.resolve(app.services.pushNotify?.({ userIds: [t.owner_id], kind: 'tasks', title: `Ticket #${t.number} escalated`, body: t.subject, url: `/app/tickets/${t.id}`, tag: `ticket-${t.id}` })).catch(() => {});
+          void Promise.resolve((await app.services.pushNotify?.({ userIds: [t.owner_id], kind: 'tasks', title: `Ticket #${t.number} escalated`, body: t.subject, url: `/app/tickets/${t.id}`, tag: `ticket-${t.id}` }))).catch(() => {});
         }
         return `Ticket #${t.number} updated`;
       },

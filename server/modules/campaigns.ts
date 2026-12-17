@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { smartListById, type ListReader } from '../services/smart-lists.js';
 import type { Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
@@ -120,13 +121,13 @@ export const campaignsModule: Module = {
     const slim = (c: any) => ({ ...c, ab: c.ab ? { enabled: !!c.ab.enabled, phase: c.ab.phase ?? null, winner: c.ab.winner ?? null, metric: c.ab.metric, variants: c.ab.variants?.length ?? 0 } : null, design: undefined, body: undefined, body_text: undefined });
 
     /** A smart list in the audience must be one the person may load – another person's private list counts as missing. */
-    const checkList = <T,>(ctx: Ctx, filter: T): T => {
+    const checkList = async <T,>(ctx: Ctx, filter: T): Promise<T> => {
       const sid = (filter as any)?.smart_list_id;
-      if (sid && !smartListById(app, ctx.locationId, sid, ctx)) throw bad('Smart List nicht gefunden');
+      if (sid && !(await smartListById(app, ctx.locationId, sid, ctx))) throw bad('Smart List nicht gefunden');
       return filter;
     };
     router.get('/api/campaigns', 'location', async (ctx) =>
-      parseRows((await db.all('SELECT * FROM campaigns WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId)), CAMPAIGN_JSON).map((c) => ({ ...slim(c), stats: stats(c.id) })),
+      Promise.all((await asyncMap(parseRows((await db.all('SELECT * FROM campaigns WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId)), CAMPAIGN_JSON), async (c) => ({ ...slim(c), stats: (await stats(c.id)) })))),
     );
     /** Speed, remaining messages with the time they need, and the hint for new senders. */
     const throttleOf = async (c: any, who: ListReader) => {
@@ -144,13 +145,13 @@ export const campaignsModule: Module = {
       resend_info: c.resend?.enabled
         ? { ...c.resend, due_at: c.sent_at ? dueAt(c.resend, c.sent_at) : null, preview: c.status === 'sent' && c.resend.status === 'waiting' ? (await nonOpenerIds(app, c.id, c.location_id)).length : null }
         : null,
-      plan: app.services.mkWarmup?.state?.(c.location_id) ?? null,
-      reputation: c.channel === 'email' ? (app.services.mkReputation?.(c.location_id) ?? null) : null,
+      plan: (await app.services.mkWarmup?.state?.(c.location_id)) ?? null,
+      reputation: c.channel === 'email' ? ((await app.services.mkReputation?.(c.location_id)) ?? null) : null,
     });
     router.get('/api/campaigns/:id', 'location', async (ctx) => {
       const c = (await get(ctx.locationId, ctx.params.id));
       if (!c) throw notFound();
-      return { ...c, stats: stats(c.id), audience: c.status === 'draft' ? (await audience(app, ctx.locationId, c.filter, ctx)).length : undefined, ...(await throttleOf(c, ctx)), ...(await extrasOf(c)) };
+      return { ...c, stats: (await stats(c.id)), audience: c.status === 'draft' ? (await audience(app, ctx.locationId, c.filter, ctx)).length : undefined, ...(await throttleOf(c, ctx)), ...(await extrasOf(c)) };
     });
     /** Changes the speed of a campaign – also while it is sending (the new speed counts from now on). */
     router.put('/api/campaigns/:id/speed', 'location', async (ctx) => {
@@ -160,7 +161,7 @@ export const campaignsModule: Module = {
       const speed = cleanSpeed(ctx.body?.speed_per_hour);
       await db.run('UPDATE campaigns SET speed_per_hour = ?, throttle_at = ?, throttle_sent = ?, updated_at = ? WHERE id = ?', speed, now(), (await handled(app, c.id)), now(), c.id);
       const next = (await get(ctx.locationId, c.id));
-      return { ...next, stats: stats(c.id), ...(await throttleOf(next, ctx)) };
+      return { ...next, stats: (await stats(c.id)), ...(await throttleOf(next, ctx)) };
     });
     router.post('/api/campaigns', 'location', async (ctx) => {
       const channel = channelOf(ctx.body.channel);
@@ -172,7 +173,7 @@ export const campaignsModule: Module = {
         subject: str(ctx.body.subject, 'Betreff', { max: 300 }),
         body: str(ctx.body.body, 'Text', { max: 200_000 }),
         is_html: ctx.body.is_html ? 1 : 0,
-        filter: checkList(ctx, ctx.body.filter ?? {}),
+        filter: (await checkList(ctx, ctx.body.filter ?? {})),
         status: 'draft',
         speed_per_hour: cleanSpeed(ctx.body.speed_per_hour),
         send_mode: channel === 'email' && ctx.body.send_mode === 'sto' ? 'sto' : 'now',
@@ -195,7 +196,7 @@ export const campaignsModule: Module = {
       for (const k of ['name', 'subject', 'body']) if (ctx.body[k] !== undefined) patch[k] = str(ctx.body[k], k, { max: 200_000 });
       if (ctx.body.channel !== undefined) patch.channel = channelOf(ctx.body.channel);
       if (ctx.body.is_html !== undefined) patch.is_html = ctx.body.is_html ? 1 : 0;
-      if (ctx.body.filter !== undefined) patch.filter = checkList(ctx, ctx.body.filter);
+      if (ctx.body.filter !== undefined) patch.filter = (await checkList(ctx, ctx.body.filter));
       if (ctx.body.speed_per_hour !== undefined) patch.speed_per_hour = cleanSpeed(ctx.body.speed_per_hour);
       const channel: string = patch.channel ?? c.channel;
       const subject: string = patch.subject ?? c.subject;
@@ -221,7 +222,7 @@ export const campaignsModule: Module = {
       return { ok: true };
     });
     router.post('/api/campaigns/:id/audience', 'location', async (ctx) => {
-      checkList(ctx, ctx.body.filter);
+      await checkList(ctx, ctx.body.filter);
       const list = (await audience(app, ctx.locationId, ctx.body.filter ?? {}, ctx));
       const channel = channelOf(ctx.body.channel);
       const withAddress = list.filter((c) => reachable(c, channel));
@@ -267,14 +268,14 @@ export const campaignsModule: Module = {
         assertCampaignDesign(c.design, { location: (await app.location(ctx.locationId)) });
         for (const v of c.ab?.enabled ? c.ab.variants : []) if (v.design) assertCampaignDesign(v.design, { location: (await app.location(ctx.locationId)) });
       }
-      checkList(ctx, c.filter);
+      await checkList(ctx, c.filter);
       if (ctx.body.scheduled_at) {
         const at = new Date(ctx.body.scheduled_at);
         if (Number.isNaN(at.getTime())) throw bad('Ungültiger Zeitpunkt');
         await db.run(`UPDATE campaigns SET status = 'scheduled', scheduled_at = ? WHERE id = ?`, at.toISOString(), c.id);
         return (await get(ctx.locationId, c.id));
       }
-      const n = startSending(app, c);
+      const n = await startSending(app, c);
       await sendBatch(app, (await get(ctx.locationId, c.id)));
       return { ...(await get(ctx.locationId, c.id)), recipients: n };
     });
@@ -294,7 +295,7 @@ export const campaignsModule: Module = {
       if (c.channel === 'whatsapp') {
         const wa = await resolveWaTemplate(app, ctx.locationId, c.wa_template);
         const values = Object.fromEntries(Object.entries(wa.values).map(([k, v]) => [k, render(String(v), vars)]));
-        return app.services.metaSend(ctx.locationId, { contactId: contact.id, channel: 'whatsapp', template: { name: wa.name, language: wa.language, values }, source: 'Kampagnen-Test', ignoreDnd: true });
+        return (await app.services.metaSend(ctx.locationId, { contactId: contact.id, channel: 'whatsapp', template: { name: wa.name, language: wa.language, values }, source: 'Kampagnen-Test', ignoreDnd: true }));
       }
       // A variant of an A/B test can be tried out on its own.
       const v = variantContent(c, String(ctx.body.variant ?? ''));
@@ -332,7 +333,7 @@ export const campaignsModule: Module = {
       if (!c.ab?.enabled || c.status !== 'testing' || c.ab.phase !== 'waiting') throw bad('Der Gewinner lässt sich nur wählen, solange der Test auf die Entscheidung wartet');
       const key = ctx.body?.key === undefined || ctx.body?.key === '' ? undefined : String(ctx.body.key);
       if (key && !c.ab.variants.some((v: { key: string }) => v.key === key)) throw bad('Unbekannte Variante');
-      const r = releaseWinner(app, c, key ? 'manual' : 'auto', key);
+      const r = await releaseWinner(app, c, key ? 'manual' : 'auto', key);
       return { ...r, ...(await abResults(app, (await get(ctx.locationId, c.id)))) };
     });
 
@@ -351,7 +352,7 @@ export const campaignsModule: Module = {
       await db.run('UPDATE campaigns SET resend = ? WHERE id = ?', JSON.stringify(cfg), c.id);
       if (ctx.body?.now === true) {
         if (c.status !== 'sent') throw bad('Die Erinnerung geht erst, wenn die Kampagne fertig versendet ist');
-        const child = createResend(app, { ...c, resend: cfg });
+        const child = await createResend(app, { ...c, resend: cfg });
         return { ...(await extrasOf((await get(ctx.locationId, c.id)))), child_id: child };
       }
       return (await extrasOf((await get(ctx.locationId, c.id))));

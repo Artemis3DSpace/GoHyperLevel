@@ -167,7 +167,7 @@ async function announceLow(app: App, locationId: string, a: ArticleRow, qty: num
   try {
     const users = (await usersWithArea(app, locationId, 'inventory'));
     if (users.length) {
-      void Promise.resolve(app.services.pushNotify?.({ userIds: users, kind: 'stock', title: `Low stock: ${a.name}`, body: `${a.sku}: ${qty} ${a.unit} (minimum ${a.min_stock})`, url: '/app/inventory', tag: `stock-${a.id}` })).catch(() => undefined);
+      void Promise.resolve((await app.services.pushNotify?.({ userIds: users, kind: 'stock', title: `Low stock: ${a.name}`, body: `${a.sku}: ${qty} ${a.unit} (minimum ${a.min_stock})`, url: '/app/inventory', tag: `stock-${a.id}` }))).catch(() => undefined);
     }
   } catch (e) {
     console.error('[inventory] notify', (e as Error).message);
@@ -178,9 +178,9 @@ async function announceLow(app: App, locationId: string, a: ArticleRow, qty: num
 export async function transferStock(app: App, locationId: string, t: { article_id: string; from_place_id: string; to_place_id: string; qty: number; note?: string; user_id?: string | null }) {
   if (t.from_place_id === t.to_place_id) throw bad('Quell- und Ziel-Lagerort müssen verschieden sein');
   const tid = id();
-  return (await txn(app, () => {
-    const out = applyMovement(app, locationId, { article_id: t.article_id, place_id: t.from_place_id, type: 'transfer_out', qty: t.qty, transfer_id: tid, note: t.note, user_id: t.user_id });
-    const inn = applyMovement(app, locationId, { article_id: t.article_id, place_id: t.to_place_id, type: 'transfer_in', qty: t.qty, transfer_id: tid, note: t.note, user_id: t.user_id });
+  return (await txn(app, async () => {
+    const out = await applyMovement(app, locationId, { article_id: t.article_id, place_id: t.from_place_id, type: 'transfer_out', qty: t.qty, transfer_id: tid, note: t.note, user_id: t.user_id });
+    const inn = await applyMovement(app, locationId, { article_id: t.article_id, place_id: t.to_place_id, type: 'transfer_in', qty: t.qty, transfer_id: tid, note: t.note, user_id: t.user_id });
     return { transfer_id: tid, out, in: inn };
   }));
 }
@@ -210,7 +210,7 @@ export async function valuation(app: App, locationId: string, asof?: string) {
   if (asof) {
     // The key date ends at midnight in the sub-account's zone: "T23:59:59Z" took in the first one or two hours of the next day (Berlin).
     const end = zonedToUtc(addDaysYmd(asof, 1), '00:00', (await app.location(locationId))?.timezone || 'Europe/Berlin').toISOString();
-    perPlace = (await app.db.all<any>('SELECT article_id, place_id, ROUND(SUM(qty), 3) AS qty FROM inv_movements WHERE location_id = ? AND created_at < ? GROUP BY article_id, place_id', locationId, end));
+    perPlace = (await app.db.all<any>('SELECT article_id, place_id, ROUND(CAST(SUM(qty) AS NUMERIC), 3) AS qty FROM inv_movements WHERE location_id = ? AND created_at < ? GROUP BY article_id, place_id', locationId, end));
     for (const r of (await app.db.all<{ article_id: string; avg: number }>(
       `SELECT m.article_id, m.avg_after_cents AS avg FROM inv_movements m
        WHERE m.location_id = ? AND m.created_at < ? AND m.rowid = (SELECT MAX(x.rowid) FROM inv_movements x WHERE x.article_id = m.article_id AND x.created_at < ?)`,
@@ -306,7 +306,7 @@ export async function issueForInvoice(app: App, locationId: string, inv: { id: s
   for (const [articleId, qty] of sums) {
     if ((await app.db.get('SELECT 1 FROM inv_movements WHERE location_id = ? AND ref_type = ? AND ref_id = ? AND article_id = ?', locationId, 'invoice', inv.id, articleId))) continue;
     const a = arts.find((x) => x.id === articleId)!;
-    applyMovement(app, locationId, { article_id: articleId, place_id: a.default_place_id, type: 'issue', qty, ref_type: 'invoice', ref_id: inv.id, note: `Invoice ${inv.number}`, allowNegative: true });
+    await applyMovement(app, locationId, { article_id: articleId, place_id: a.default_place_id, type: 'issue', qty, ref_type: 'invoice', ref_id: inv.id, note: `Invoice ${inv.number}`, allowNegative: true });
     issued.push({ article_id: articleId, sku: a.sku, qty });
   }
   return { issued, unmatched };
@@ -320,14 +320,14 @@ export async function startCount(app: App, locationId: string, o: { name: string
   const open = (await app.db.all<{ place_id: string | null }>(`SELECT place_id FROM inv_counts WHERE location_id = ? AND status = 'open'`, locationId));
   if (open.some((c) => !c.place_id || !o.place_id || c.place_id === o.place_id)) throw bad('Es läuft schon eine Inventur für diesen Bereich – bitte zuerst abschließen oder abbrechen');
   const cid = id();
-  txn(app, async () => {
+  await txn(app, async () => {
     await app.db.run(`INSERT INTO inv_counts (id, location_id, name, place_id, status, note, created_by, created_at) VALUES (?, ?, ?, ?, 'open', ?, ?, ?)`, cid, locationId, o.name.slice(0, 120), o.place_id ?? null, String(o.note ?? '').slice(0, 300), o.user_id ?? null, now());
     const add = async (articleId: string, placeId: string, qty: number) => (await app.db.run('INSERT INTO inv_count_lines (id, count_id, location_id, article_id, place_id, expected, counted) VALUES (?, ?, ?, ?, ?, ?, NULL)', id(), cid, locationId, articleId, placeId, q3(qty)));
     if (o.place_id) {
       // Every tracked article at this place, with the quantity the books expect there (possibly 0: it may be found).
-      for (const a of (await app.db.all<{ id: string }>('SELECT id FROM inv_articles WHERE location_id = ? AND active = 1 AND track = 1 ORDER BY sku', locationId))) add(a.id, o.place_id, (await placeQty(app, a.id, o.place_id)));
+      for (const a of (await app.db.all<{ id: string }>('SELECT id FROM inv_articles WHERE location_id = ? AND active = 1 AND track = 1 ORDER BY sku', locationId))) await add(a.id, o.place_id, (await placeQty(app, a.id, o.place_id)));
     } else {
-      for (const r of (await app.db.all<{ article_id: string; place_id: string; qty: number }>(`SELECT s.article_id, s.place_id, s.qty FROM inv_stock s JOIN inv_articles a ON a.id = s.article_id WHERE s.location_id = ? AND a.active = 1 AND a.track = 1 AND s.qty != 0`, locationId))) add(r.article_id, r.place_id, r.qty);
+      for (const r of (await app.db.all<{ article_id: string; place_id: string; qty: number }>(`SELECT s.article_id, s.place_id, s.qty FROM inv_stock s JOIN inv_articles a ON a.id = s.article_id WHERE s.location_id = ? AND a.active = 1 AND a.track = 1 AND s.qty != 0`, locationId))) await add(r.article_id, r.place_id, r.qty);
     }
   });
   return cid;
@@ -363,7 +363,7 @@ export async function closeCount(app: App, locationId: string, countId: string, 
   const c = (await app.db.get<any>('SELECT * FROM inv_counts WHERE id = ? AND location_id = ?', countId, locationId));
   if (!c) throw notFound('Inventur nicht gefunden');
   if (c.status !== 'open') throw bad('Diese Inventur ist schon abgeschlossen');
-  return txn(app, async () => {
+  return (await txn(app, async () => {
     const lines = (await app.db.all<{ article_id: string; place_id: string; expected: number; counted: number }>('SELECT article_id, place_id, expected, counted FROM inv_count_lines WHERE count_id = ? AND counted IS NOT NULL', countId));
     let booked = 0;
     for (const l of lines) {
@@ -371,12 +371,12 @@ export async function closeCount(app: App, locationId: string, countId: string, 
       const now0 = (await placeQty(app, l.article_id, l.place_id));
       const diff = q3(l.counted - now0);
       if (diff === 0) continue;
-      applyMovement(app, locationId, { article_id: l.article_id, place_id: l.place_id, type: 'count', qty: diff, ref_type: 'count', ref_id: countId, note: `Stocktake ${c.name}`, user_id: user, allowNegative: true });
+      await applyMovement(app, locationId, { article_id: l.article_id, place_id: l.place_id, type: 'count', qty: diff, ref_type: 'count', ref_id: countId, note: `Stocktake ${c.name}`, user_id: user, allowNegative: true });
       booked++;
     }
     await app.db.run(`UPDATE inv_counts SET status = 'closed', closed_at = ? WHERE id = ?`, now(), countId);
-    return { booked, report: countReport(app, locationId, countId) };
-  });
+    return { booked, report: await countReport(app, locationId, countId) };
+  }));
 }
 
 export const insufficient = (e: unknown) => e instanceof HttpError && /nicht ausreichend/.test(e.message);

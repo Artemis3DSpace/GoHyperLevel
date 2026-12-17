@@ -124,11 +124,11 @@ describe('online payment charges what is open, never the whole invoice again', (
     expect(desc).toContain('1.190,00 €');
     expect(desc).toContain('bereits bezahlt 500,00 €');
     expect(desc).toContain('inkl. 19 % USt.');
-    expect(c.params!.get('payment_intent_data[description]')).toBe(`Restbetrag Rechnung ${inv.number}`);
-    expect(t.app.db.get<any>('SELECT amount_cents FROM stripe_checkouts WHERE id = ?', c.sid)!.amount_cents).toBe(69000);
+    expect(c.params!.get('payment_intent_data[description]')).toBe(`Outstanding balance Invoice ${inv.number}`);
+    expect((await t.app.db.get<any>('SELECT amount_cents FROM stripe_checkouts WHERE id = ?', c.sid))!.amount_cents).toBe(69000);
     // the page says what is open, and PayPal.me asks for the same amount
     const html = await page(inv);
-    expect(html).toContain('Offener Betrag: 690,00 €');
+    expect(html).toContain('Outstanding amount: 690,00 €');
     expect(html).toContain('https://www.paypal.me/musterpay/690.00EUR');
     // a second click within the half hour reuses the page with the same amount
     const again = await checkout(inv);
@@ -143,7 +143,7 @@ describe('online payment charges what is open, never the whole invoice again', (
     expect(c.charged).toBe(95200);
     expect(c.lines).toEqual([expect.objectContaining({ name: `Restbetrag Rechnung ${inv.number}`, unit_amount: 95200, quantity: 1 })]);
     expect(c.lines[0].description.replace(/ /g, ' ')).toContain('Gutschriften 238,00 €');
-    expect(await page(inv)).toContain('Offener Betrag: 952,00 €');
+    expect(await page(inv)).toContain('Outstanding amount: 952,00 €');
   });
 
   it('a final invoice (Schlussrechnung): the partial invoices it deducts are not charged again', async () => {
@@ -162,10 +162,10 @@ describe('online payment charges what is open, never the whole invoice again', (
     await pay(inv.id, 59500);
     await credit(inv.id, [{ name: 'Beratung', qty: 1, price_cents: 50000, tax_rate: 19 }]);
     expect(await get(inv.id)).toMatchObject({ status: 'sent', open_cents: 0 });
-    expect(await page(inv)).not.toContain('Jetzt bezahlen');
+    expect(await page(inv)).not.toContain('Pay now');
     const c = await checkout(inv);
     expect(c.status).toBe(400);
-    expect(c.text).toContain('nichts mehr offen');
+    expect(c.text).toContain('There are no outstanding amounts on this invoice');
     expect(c.lines).toEqual([]);
   });
 
@@ -201,7 +201,7 @@ describe('online payment charges what is open, never the whole invoice again', (
     expect((await get(b.id)).paid_cents).toBe(40000);
     const activity = (await t.api.get(`/api/contacts/${contactId}`)).data.activities.map((x: any) => x.summary.replace(/ /g, ' ')).join('\n');
     expect(activity).toContain('400,00 €');
-    expect(activity).toContain('weniger als der offene Betrag 1.190,00 €');
+    expect(activity).toContain('less than the outstanding amount 1.190,00 €');
 
     // more than open: a Checkout page from before a bank transfer arrived – the invoice is paid with what was open, the rest is flagged
     const c = await finalised({ items: ITEMS });
@@ -238,12 +238,12 @@ describe('online payment charges what is open, never the whole invoice again', (
     const html = (await (await t.api.raw(new URL(link.url).pathname)).text()).replace(/ /g, ' ');
     const row = html.slice(html.indexOf(inv.number), html.indexOf('</tr>', html.indexOf(inv.number)));
     expect(row).toContain('1.190,00 €');
-    expect(row).toContain('offen 571,00 €');
+    expect(row).toContain('open 571,00 €');
   });
 });
 
 describe('a Storno after a partial credit note credited more than the invoice was for', () => {
-  const creditNotesOf = (invoiceId: string) => t.app.db.all<any>(`SELECT credit_type, total_cents, finalised_at FROM invoices WHERE ref_id = ? AND kind = 'credit_note'`, invoiceId);
+  const creditNotesOf = async (invoiceId: string) => (await t.app.db.all<any>(`SELECT credit_type, total_cents, finalised_at FROM invoices WHERE ref_id = ? AND kind = 'credit_note'`, invoiceId));
 
   it('is refused and points to crediting the rest; "Restbetrag gutschreiben" credits exactly what is left and closes the invoice', async () => {
     const inv = await finalised({ items: ITEMS });
@@ -257,18 +257,18 @@ describe('a Storno after a partial credit note credited more than the invoice wa
     // the status change (and with it the MCP tool) is refused the same way; nothing was written
     expect((await t.api.patch(`/api/invoices/${inv.id}`, { status: 'void' })).status).toBe(409);
     expect(await get(inv.id)).toMatchObject({ status: 'sent', storno_id: null, credited_cents: 23800, open_cents: 95200 });
-    expect(creditNotesOf(inv.id).map((c) => c.credit_type)).toEqual(['credit']);
+    expect((await creditNotesOf(inv.id)).map((c) => c.credit_type)).toEqual(['credit']);
 
     // the rest as a credit note: what is left of the invoice's lines, exactly
     const rest = await t.api.post(`/api/invoices/${inv.id}/credit-note`, { remainder: true, reason: 'Auftrag storniert' });
     expect(rest.status, JSON.stringify(rest.data)).toBe(200);
     expect(rest.data).toMatchObject({ kind: 'credit_note', credit_type: 'credit', ref_id: inv.id, total_cents: -95200 });
-    expect(rest.data.items).toEqual([expect.objectContaining({ name: `Restbetrag zu ${inv.number}`, qty: -1, price_cents: 80000, tax_rate: 19 })]);
+    expect(rest.data.items).toEqual([expect.objectContaining({ name: `Remaining balance for ${inv.number}`, qty: -1, price_cents: 80000, tax_rate: 19 })]);
     expect(rest.data.warnings ?? []).toEqual([]);
     expect((await t.api.post(`/api/invoices/${rest.data.id}/finalise`)).status).toBe(200);
     await t.app.events.flush();
     expect(await get(inv.id)).toMatchObject({ status: 'void', state: 'credited', credited_cents: 119000, open_cents: 0 });
-    expect(creditNotesOf(inv.id).reduce((n, c) => n + c.total_cents, 0)).toBe(-119000);
+    expect((await creditNotesOf(inv.id)).reduce((n, c) => n + c.total_cents, 0)).toBe(-119000);
     expect((await t.api.post(`/api/invoices/${inv.id}/credit-note`, { remainder: true })).status).toBe(409);
   });
 

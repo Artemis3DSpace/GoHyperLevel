@@ -60,7 +60,7 @@ export class CanvasHub {
       for (const s of [...subs.values()]) {
         if (s.stream.destroyed || s.stream.writableLength > 1_000_000) this.drop(board, s.clientId, s);
         // signed out, session revoked or expired, access taken: closed for good (`bye` – the browser does not reconnect)
-        else if (s.alive?.() === false || !(await this.revalidate(board, s))) this.drop(board, s.clientId, s, 'signed_out');
+        else if ((await s.alive?.()) === false || !(await this.revalidate(board, s))) this.drop(board, s.clientId, s, 'signed_out');
       }
   }
 

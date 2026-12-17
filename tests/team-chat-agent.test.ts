@@ -32,7 +32,7 @@ const agentMessage = async (c: Call = admin) => {
   const list = (await c('GET', `/api/team-chat/channels/${channel}/messages?limit=100`)).data.messages as any[];
   return list.filter((m) => m.kind === 'agent').at(-1);
 };
-const tasks = (title: string) => t.app.db.all('SELECT * FROM tasks WHERE title = ?', title);
+const tasks = async (title: string) => (await t.app.db.all('SELECT * FROM tasks WHERE title = ?', title));
 
 beforeAll(async () => {
   retry.ms = 1;
@@ -102,7 +102,7 @@ describe('/agent in the Team-Chat', () => {
     const r = await ask(admin, '/agent Lege eine Aufgabe „Kunde Müller zurückrufen“ an');
     expect(r.status).toBe(200);
     // nothing happened yet; the channel shows what it wants to do and who has to decide
-    expect(tasks('Kunde Müller zurückrufen')).toHaveLength(0);
+    expect((await tasks('Kunde Müller zurückrufen'))).toHaveLength(0);
     const m = await agentMessage(vera);
     expect(m.meta.agent.status).toBe('awaiting');
     expect(m.meta.agent.asker_name).toBe('Chef');
@@ -118,25 +118,25 @@ describe('/agent in the Team-Chat', () => {
       expect(denied.data.error).toContain('Only the person who asked the agent');
     }
     await t.app.services.collabIdle();
-    expect(tasks('Kunde Müller zurückrufen')).toHaveLength(0);
+    expect((await tasks('Kunde Müller zurückrufen'))).toHaveLength(0);
     // the asker approves: it runs, the agent reports back in the same message
     model.reply(sse(anthropicSse([say('Erledigt – die Aufgabe ist angelegt.')])));
     const ok = await admin('POST', `/api/team-chat/messages/${m.id}/agent`, { approve: true });
     expect(ok.status).toBe(200);
     expect(ok.data.status).toBe('running');
     await t.app.services.collabIdle();
-    expect(tasks('Kunde Müller zurückrufen')).toHaveLength(1);
+    expect((await tasks('Kunde Müller zurückrufen'))).toHaveLength(1);
     const done = await agentMessage(vera);
     expect(done.meta.agent.status).toBe('done');
     expect(done.text).toContain('✅ Applied.');
     expect(done.text).toContain('Erledigt – die Aufgabe ist angelegt.');
     expect(done.text).toContain('Ich lege die Aufgabe an.'); // what it said before is still there
     // the write ran with the asker's identity, shown as the agent in the audit log
-    expect(t.app.db.get(`SELECT actor, via FROM audit_log WHERE route = 'POST /api/tasks' ORDER BY at DESC LIMIT 1`)).toMatchObject({ via: 'agent', actor: 'AI agent (on behalf of Chef)' });
+    expect((await t.app.db.get(`SELECT actor, via FROM audit_log WHERE route = 'POST /api/tasks' ORDER BY at DESC LIMIT 1`))).toMatchObject({ via: 'agent', actor: 'AI agent (on behalf of Chef)' });
     // single use
     expect((await admin('POST', `/api/team-chat/messages/${m.id}/agent`, { approve: true })).status).toBe(409);
     await t.app.services.collabIdle();
-    expect(tasks('Kunde Müller zurückrufen')).toHaveLength(1);
+    expect((await tasks('Kunde Müller zurückrufen'))).toHaveLength(1);
     await admin('PUT', '/api/agent/settings', { default_mode: 'ask' });
   });
 
@@ -150,7 +150,7 @@ describe('/agent in the Team-Chat', () => {
     model.reply(sse(anthropicSse([say('Okay, ich lasse es.')])));
     expect((await maria('POST', `/api/team-chat/messages/${m.id}/agent`, { approve: false })).status).toBe(200);
     await t.app.services.collabIdle();
-    expect(tasks('Nicht anlegen')).toHaveLength(0);
+    expect((await tasks('Nicht anlegen'))).toHaveLength(0);
     const after = await agentMessage();
     expect(after.text).toContain('🚫 Declined.');
     expect(after.text).toContain('Okay, ich lasse es.');
@@ -167,7 +167,7 @@ describe('/agent in the Team-Chat', () => {
     const inOther = client(t.base, { cookie: t.api.cookie, 'x-pghl': '1', 'x-location-id': other });
     // the same person, but from another sub-account: the message does not even exist there
     expect((await inOther('POST', `/api/team-chat/messages/${m.id}/agent`, { approve: true })).status).toBe(404);
-    expect(tasks('Andere Firma')).toHaveLength(0);
+    expect((await tasks('Andere Firma'))).toHaveLength(0);
     // decide it so the next tests start clean
     model.reply(sse(anthropicSse([say('ok')])));
     await admin('POST', `/api/team-chat/messages/${m.id}/agent`, { approve: false });
@@ -181,7 +181,7 @@ describe('/agent in the Team-Chat', () => {
     const m = await agentMessage();
     expect(m.meta.agent).toMatchObject({ status: 'done', pending: [] });
     expect(m.text).toContain('nicht');
-    expect(tasks('Nur-lesen-Aufgabe')).toHaveLength(0);
+    expect((await tasks('Nur-lesen-Aufgabe'))).toHaveLength(0);
     await admin('PUT', '/api/agent/settings', { default_mode: 'ask' });
   });
 

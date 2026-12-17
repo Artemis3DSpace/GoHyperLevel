@@ -80,10 +80,10 @@ export async function recordHit(app: App, hit: Hit): Promise<{ verdict: Verdict;
   const row: EventRow = { id: id(), location_id: m.location_id, message_id: m.id, contact_id: m.contact_id, link_id: hit.linkId ?? null, kind: hit.kind, at: new Date(atMs).toISOString(), classification: v.verdict };
   await db.insert('email_events', { ...row, method: hit.method.toUpperCase().slice(0, 8), ua_class: uaClass(ua), ua_hash: uaHash(ua), ip_prefix: ipPrefix(hit.ip), reason: v.reason, applied: 0 });
   if (v.verdict !== 'human') {
-    applyMachine(app, row);
+    await applyMachine(app, row);
     // The earlier click(s) of this burst were judged alone and are still waiting: they were the scanner too.
-    if (v.reason === 'link-burst') rejudgePending(app, m.id, atMs);
-  } else if (hit.kind === 'open') applyHuman(app, row);
+    if (v.reason === 'link-burst') await rejudgePending(app, m.id, atMs);
+  } else if (hit.kind === 'open') await applyHuman(app, row);
   else scheduleCommit(app);
   return v;
 }
@@ -105,7 +105,7 @@ async function rejudgePending(app: App, messageId: string, atMs: number) {
   const pending = (await db.all<EventRow>(`SELECT * FROM email_events WHERE message_id = ? AND kind = 'click' AND applied = 0 AND classification = 'human' AND at >= ?`, messageId, new Date(atMs - BURST_WINDOW_MS).toISOString()));
   for (const e of pending) {
     await db.run(`UPDATE email_events SET classification = 'scanner', reason = 'link-burst' WHERE id = ? AND applied = 0`, e.id);
-    applyMachine(app, { ...e, classification: 'scanner' });
+    await applyMachine(app, { ...e, classification: 'scanner' });
   }
 }
 
@@ -118,7 +118,7 @@ async function applyHuman(app: App, e: EventRow) {
   if (e.kind === 'open') {
     await db.run('UPDATE messages SET open_count = open_count + 1, opened_at = COALESCE(opened_at, ?) WHERE id = ?', e.at, e.message_id);
     if (!msg.opened_at && e.contact_id) {
-      logActivity(app, e.location_id, e.contact_id, 'email.opened', 'E-Mail geöffnet');
+      await logActivity(app, e.location_id, e.contact_id, 'email.opened', 'E-Mail geöffnet');
       app.events.emit(e.location_id, 'email.opened', { contactId: e.contact_id, messageId: e.message_id });
     }
     return;
@@ -128,7 +128,7 @@ async function applyHuman(app: App, e: EventRow) {
   // A click also proves the open (images are often blocked).
   await db.run('UPDATE messages SET click_count = click_count + 1, clicked_at = COALESCE(clicked_at, ?), opened_at = COALESCE(opened_at, ?) WHERE id = ?', e.at, e.at, e.message_id);
   if (e.contact_id && link) {
-    logActivity(app, e.location_id, e.contact_id, 'email.clicked', `Link geklickt: ${link.url.slice(0, 120)}`);
+    await logActivity(app, e.location_id, e.contact_id, 'email.clicked', `Link geklickt: ${link.url.slice(0, 120)}`);
     app.events.emit(e.location_id, 'email.clicked', { contactId: e.contact_id, messageId: e.message_id, url: link.url, first: !msg.clicked_at });
   }
 }
@@ -137,7 +137,7 @@ async function applyHuman(app: App, e: EventRow) {
 export async function commitClicks(app: App, force = false): Promise<number> {
   const { db } = app;
   const due = (await db.all<EventRow>(`SELECT * FROM email_events WHERE applied = 0 AND classification = 'human' AND kind = 'click' AND at <= ? ORDER BY at LIMIT 500`, new Date(force ? Date.now() + 1000 : Date.now() - HOLD_MS).toISOString()));
-  for (const e of due) applyHuman(app, e);
+  for (const e of due) await applyHuman(app, e);
   return due.length;
 }
 
@@ -148,7 +148,7 @@ function scheduleCommit(app: App, delayMs = HOLD_MS + 100) {
   const t = setTimeout(async () => {
     timers.delete(app);
     try {
-      commitClicks(app);
+      await commitClicks(app);
       const next = (await app.db.get<{ at: string | null }>(`SELECT MIN(at) AS at FROM email_events WHERE applied = 0 AND classification = 'human' AND kind = 'click'`))?.at;
       if (next) scheduleCommit(app, Math.max(100, Date.parse(next) + HOLD_MS + 100 - Date.now()));
     } catch {

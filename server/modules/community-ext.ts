@@ -75,7 +75,7 @@ export const communityExtModule: Module = {
       if (w.channel_id && !(await app.db.get('SELECT id FROM community_channels WHERE id = ? AND group_id = ?', w.channel_id, g.id))) throw bad('Kanal für den Willkommens-Beitrag nicht gefunden');
       if (next.start_here.post_id && !(await app.db.get('SELECT id FROM community_posts WHERE id = ? AND group_id = ?', next.start_here.post_id, g.id))) throw bad('Beitrag für „Hier starten“ nicht gefunden');
       if (next.affiliate.program_id && !(await app.db.get('SELECT id FROM affiliate_programs WHERE id = ? AND location_id = ?', next.affiliate.program_id, ctx.locationId))) throw bad('Partnerprogramm nicht gefunden');
-      saveExt(app, g, next);
+      await saveExt(app, g, next);
       return next;
     });
 

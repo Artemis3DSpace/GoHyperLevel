@@ -52,7 +52,7 @@ export const objectsAutomationModule: Module = {
     const A = assoc(app);
 
     // --- helpdesk tickets as an association type (when the helpdesk module is installed) ----------
-    if ((await db.get(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tickets'`)) && !A.type('', 'ticket')) {
+    if ((await db.get(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tickets'`)) && !(await A.type('', 'ticket'))) {
       A.registerType({
         type: 'ticket',
         label: 'Ticket',
@@ -116,8 +116,8 @@ export const objectsAutomationModule: Module = {
       if (property === 'display') return (await db.all('SELECT id FROM object_records WHERE type_id = ? AND lower(display) = lower(?) LIMIT 20', t.id, value)).map((r) => r.id);
       return (await db.all(`SELECT id FROM object_records WHERE type_id = ? AND lower(CAST(${jsonPath('properties', property)} AS TEXT)) = lower(?) LIMIT 20`, t.id, value)).map((r) => r.id);
     };
-    const linkContact = (run: any, step: any, target: Ref) =>
-      A.link(run.location_id, contactRef(run), target, { labels: step.label ? [String(step.label)] : undefined, addLabels: true, primary: target.type === 'company' && !!step.primary });
+    const linkContact = async (run: any, step: any, target: Ref) =>
+      await A.link(run.location_id, contactRef(run), target, { labels: step.label ? [String(step.label)] : undefined, addLabels: true, primary: target.type === 'company' && !!step.primary });
 
     app.services.workflowActions = {
       ...(app.services.workflowActions ?? {}),

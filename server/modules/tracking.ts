@@ -107,18 +107,18 @@ export const trackingModule: Module = {
         }
         return `href="${base}/t/c/${lid}"`;
       });
-      if (!opensOn(locationId) || (purpose === 'transactional' && !businessOpensOn(locationId))) return out;
+      if (!(await opensOn(locationId)) || (purpose === 'transactional' && !(await businessOpensOn(locationId)))) return out;
       const pixel = `<img src="${base}/t/o/${messageId}.gif" width="1" height="1" alt="" style="display:none">`;
       return out.includes('</body>') ? out.replace('</body>', `${pixel}</body>`) : out + pixel;
     };
 
     // Applies the clicks whose hold is over (all of them with force – tests); the tick does the same as a backstop.
     app.services.trackingCommit = (opts?: { force?: boolean }) => commitClicks(app, opts?.force === true);
-    app.onTick(() => {
-      commitClicks(app);
+    app.onTick(async () => {
+      await commitClicks(app);
       if (Date.now() - lastPrune > 3600_000) {
         lastPrune = Date.now();
-        pruneEvents(app);
+        await pruneEvents(app);
       }
     });
 
@@ -140,14 +140,14 @@ export const trackingModule: Module = {
         console.error('[tracking]', e);
       }
     };
-    const pixel = (ctx: Ctx) => {
-      record(ctx, 'open', ctx.params.id.replace(/\.gif$/, ''));
+    const pixel = async (ctx: Ctx) => {
+      await record(ctx, 'open', ctx.params.id.replace(/\.gif$/, ''));
       return { __raw: true as const, status: 200, headers: { 'content-type': 'image/gif', 'cache-control': 'no-store, max-age=0' }, body: PIXEL };
     };
     const follow = async (ctx: Ctx) => {
       const l = (await db.get('SELECT * FROM tracked_links WHERE id = ?', ctx.params.id));
       if (!l || !/^https?:\/\//.test(l.url)) throw notFound();
-      record(ctx, 'click', l.message_id, l.id);
+      await record(ctx, 'click', l.message_id, l.id);
       return redirect(l.url);
     };
     // HEAD is answered like GET (a scanner that gets a 404 on its HEAD request flags the link as dead).
@@ -164,8 +164,8 @@ export const trackingModule: Module = {
         const before = (await db.get('SELECT 1 AS x FROM trigger_link_clicks WHERE link_id = ? AND contact_id = ?', link.id, contactId));
         await db.insert('trigger_link_clicks', { link_id: link.id, contact_id: contactId, at: now() });
         if (!before) await db.run('UPDATE trigger_links SET unique_contacts = unique_contacts + 1 WHERE id = ?', link.id);
-        if (link.tags.length) addTags(app, link.location_id, contactId, link.tags);
-        logActivity(app, link.location_id, contactId, 'link.clicked', `Trigger-Link „${link.name}“ geklickt`);
+        if (link.tags.length) await addTags(app, link.location_id, contactId, link.tags);
+        await logActivity(app, link.location_id, contactId, 'link.clicked', `Trigger-Link „${link.name}“ geklickt`);
         app.events.emit(link.location_id, 'link.clicked', { contactId, linkId: link.id, slug, url: link.url });
       } else await db.insert('trigger_link_clicks', { link_id: link.id, contact_id: null, at: now() });
       return redirect(link.url);
@@ -225,7 +225,7 @@ export const trackingModule: Module = {
          FROM tracked_links l JOIN campaign_recipients r ON r.message_id = l.message_id JOIN messages m ON m.id = l.message_id WHERE r.campaign_id = ? GROUP BY l.url ORDER BY clicks DESC, machine_clicks DESC`,
         c.id,
       ));
-      const machine = machineBreakdown(app, `e.message_id IN (SELECT message_id FROM campaign_recipients WHERE campaign_id = ?)`, c.id);
+      const machine = await machineBreakdown(app, `e.message_id IN (SELECT message_id FROM campaign_recipients WHERE campaign_id = ?)`, c.id);
       const sent = Number(r.sent) || 0;
       const pct = (n: number) => (sent ? Math.round((n / sent) * 1000) / 10 : 0);
       const n = (v: unknown) => Number(v) || 0;

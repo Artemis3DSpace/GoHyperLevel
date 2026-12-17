@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { bad, clampLimit, notFound, type Ctx } from '../core/http.js';
 import { render } from '../core/template.js';
@@ -173,13 +174,19 @@ export const dunningModule: Module = {
     };
 
     /** Sends one of the three messages of a case (first, reminder, final) by e-mail and – if switched on – SMS. */
-    async function notify(c: Case, kind: 'first' | 'reminder' | 'final', by = 'auto') {
-      if (!c.contact_id) return { sent: false, why: 'Kein Kontakt zugeordnet' };
+    async function notify(c: Case, kind: 'first' | 'reminder' | 'final', by = 'auto', onClaimed?: () => void) {
+      if (!c.contact_id) {
+        onClaimed?.();
+        return { sent: false, why: 'Kein Kontakt zugeordnet' };
+      }
       const s = (await settings(c.location_id)).sub;
       const url = (await billingUrl(c.location_id, c.contact_id));
-      const vars = varsOf(c, url);
+      const vars = await varsOf(c, url);
       const contact = (await getContact(app, c.location_id, c.contact_id));
-      if (!contact) return { sent: false, why: 'Kontakt nicht gefunden' };
+      if (!contact) {
+        onClaimed?.();
+        return { sent: false, why: 'Kontakt nicht gefunden' };
+      }
       const subject = render(kind === 'first' ? s.email_subject : kind === 'reminder' ? s.reminder_subject : s.final_subject, vars as any);
       const body = render(kind === 'first' ? s.email_body : kind === 'reminder' ? s.reminder_body : s.final_body, vars as any);
       // Noted before anything is sent (read fresh, not from the case the caller holds): the sweep or a webhook working on the
@@ -193,7 +200,8 @@ export const dunningModule: Module = {
         else list.push(entry);
         await db.run('UPDATE dunning_cases SET reminders = ?, updated_at = ? WHERE id = ?', JSON.stringify(list), now(), c.id);
       };
-      writeEntry({ kind, at, channels: [], ok: false, by, slot });
+      await writeEntry({ kind, at, channels: [], ok: false, by, slot });
+      onClaimed?.();
       const channels: string[] = [];
       let ok = false;
       let error = '';
@@ -209,15 +217,15 @@ export const dunningModule: Module = {
         ok = ok || m.status !== 'failed';
         if (m.status === 'failed' && !error) error = String(m.error ?? '');
       }
-      writeEntry({ kind, at, channels, ok, by });
-      caseEvent(c, ok ? `message_${kind}` : 'message_failed', ok ? `${channels.join(' + ')}${by === 'auto' ? '' : ` (${by})`}` : error || 'No reachable channel');
+      await writeEntry({ kind, at, channels, ok, by });
+      await caseEvent(c, ok ? `message_${kind}` : 'message_failed', ok ? `${channels.join(' + ')}${by === 'auto' ? '' : ` (${by})`}` : error || 'No reachable channel');
       await auditLog(app, undefined, c.location_id, 'dunning.message', `${kind === 'final' ? 'Final message' : kind === 'first' ? 'Card-update email' : 'Reminder'} to ${contact.email || contact.phone} (${channels.join(', ') || 'no channel'})`, c.id, by === 'auto' ? 'System' : by);
       return { sent: ok, channels, why: ok ? '' : error || 'No reachable channel (email or phone missing)' };
     }
 
     // --- which purchase a failed payment belongs to ---------------------------------------------------------
     async function locate(loc: string, subId: string, inv: any) {
-      const plan = app.services.creatorPlans?.subscriptionOf(loc, subId);
+      const plan = (await app.services.creatorPlans?.subscriptionOf(loc, subId));
       const checkout = (await db.get<any>(`SELECT * FROM stripe_checkouts WHERE location_id = ? AND subscription = ? AND kind = 'product' ORDER BY created_at LIMIT 1`, loc, subId));
       const details = inv?.parent?.subscription_details ?? inv?.subscription_details ?? {};
       const md = details.metadata ?? {};
@@ -271,12 +279,20 @@ export const dunningModule: Module = {
         await auditLog(app, undefined, loc, 'dunning.started', `Case opened: ${found.productName} (${money(amount, c.currency)})`, c.id);
       } else {
         await db.run('UPDATE dunning_cases SET attempts = ?, next_attempt_at = ?, last_failed_at = ?, amount_cents = ?, stripe_invoice = ?, updated_at = ? WHERE id = ?', Math.max(c.attempts, Number(inv.attempt_count) || c.attempts), next, now(), amount || c.amount_cents, String(inv.id ?? c.stripe_invoice), now(), c.id);
-        caseEvent(c, 'failed_again', `Attempt ${inv.attempt_count ?? c.attempts + 1}${next ? `, next ${new Date(next).toLocaleDateString('en-GB')}` : ''}`);
+        await caseEvent(c, 'failed_again', `Attempt ${inv.attempt_count ?? c.attempts + 1}${next ? `, next ${new Date(next).toLocaleDateString('en-GB')}` : ''}`);
       }
       const fresh = (await db.get<Case>('SELECT * FROM dunning_cases WHERE id = ?', c.id))!;
-      if (created && s.reminder_days.includes(0)) void notify(fresh, 'first').catch((e) => console.error('[dunning]', (e as Error).message));
+      if (created && s.reminder_days.includes(0)) {
+        // Wait until the reminder slot is noted, then send in the background: a sweep starting right now sees the claim.
+        await new Promise<void>((resolve) => {
+          void notify(fresh, 'first', 'auto', resolve).catch((e) => {
+            console.error('[dunning]', (e as Error).message);
+            resolve();
+          });
+        });
+      }
       // Stripe has no further attempt: this was the last one.
-      if (!action && !next && Number(inv.attempt_count) >= 1 && s.retry_mode === 'stripe') finalize(fresh, 'Stripe will not retry');
+      if (!action && !next && Number(inv.attempt_count) >= 1 && s.retry_mode === 'stripe') await finalize(fresh, 'Stripe will not retry');
     }
 
     async function finalize(c: Case, why: string) {
@@ -306,7 +322,7 @@ export const dunningModule: Module = {
       if (!(await db.run(`UPDATE dunning_cases SET status = 'recovered', recovered_at = ?, updated_at = ? WHERE id = ? AND status IN ('open', 'failed')`, now(), now(), c.id)).changes) return;
       let restored = false;
       if (c.access_paused) {
-        if (app.services.creatorPlans?.subscriptionOf(c.location_id, c.stripe_subscription)) restored = (await app.services.creatorPlans.recovered(c.location_id, c.stripe_subscription));
+        if ((await app.services.creatorPlans?.subscriptionOf(c.location_id, c.stripe_subscription))) restored = (await app.services.creatorPlans.recovered(c.location_id, c.stripe_subscription));
         else if (c.contact_id && c.product_id) {
           await setPurchaseAccess(app, c.location_id, c.contact_id, c.product_id, c.tag || (await purchaseTag(app, c.location_id, c.product_id)), true, 'Payment received');
           restored = true;
@@ -326,10 +342,10 @@ export const dunningModule: Module = {
         const o = event.data?.object ?? {};
         switch (event.type) {
           case 'invoice.payment_failed':
-            onFailed(loc, o, false);
+            await onFailed(loc, o, false);
             break;
           case 'invoice.payment_action_required':
-            onFailed(loc, o, true);
+            await onFailed(loc, o, true);
             break;
           case 'invoice.paid':
           case 'invoice.payment_succeeded': {
@@ -391,7 +407,7 @@ export const dunningModule: Module = {
           const day = s.retry_days.find((d) => age >= d && !tried.includes(d));
           if (day !== undefined) await retryNow(c, day).catch(() => undefined);
         }
-        if (s.final_after_days && age >= s.final_after_days) finalize((await db.get<Case>('SELECT * FROM dunning_cases WHERE id = ?', c.id))!, `${s.final_after_days} Tage nach dem ersten Fehlschlag`);
+        if (s.final_after_days && age >= s.final_after_days) await finalize((await db.get<Case>('SELECT * FROM dunning_cases WHERE id = ?', c.id))!, `${s.final_after_days} Tage nach dem ersten Fehlschlag`);
       }
       // optional: end the subscription after the final failure
       for (const c of (await db.all<Case>(`SELECT * FROM dunning_cases WHERE status = 'failed' AND cancel_done = 0 LIMIT 20`))) {
@@ -414,10 +430,10 @@ export const dunningModule: Module = {
       }
       try {
         await stripeCall(app, c.location_id, 'POST', `/v1/invoices/${encodeURIComponent(c.stripe_invoice)}/pay`, {}, { idempotencyKey: `dunning-pay-${c.id}-${day ?? Date.now()}` });
-        caseEvent(c, 'retry_ok', day === undefined ? 'Retried manually' : `Own retry on day ${day}`);
+        await caseEvent(c, 'retry_ok', day === undefined ? 'Retried manually' : `Own retry on day ${day}`);
         return { ok: true };
       } catch (e) {
-        caseEvent(c, 'retry_failed', (e as Error).message);
+        await caseEvent(c, 'retry_failed', (e as Error).message);
         return { ok: false, error: (e as Error).message };
       }
     }
@@ -473,7 +489,7 @@ export const dunningModule: Module = {
       const c = (await mustCase(ctx));
       if (!['open', 'failed'].includes(c.status)) throw bad('This case is already closed');
       await db.run(`UPDATE dunning_cases SET status = 'closed', closed_reason = ?, updated_at = ? WHERE id = ?`, clip(ctx.body?.reason, 200) || 'closed manually', now(), c.id);
-      caseEvent(c, 'closed', clip(ctx.body?.reason, 200) || 'closed manually');
+      await caseEvent(c, 'closed', clip(ctx.body?.reason, 200) || 'closed manually');
       return caseOut((await db.get('SELECT d.*, c.first_name, c.last_name, c.email FROM dunning_cases d LEFT JOIN contacts c ON c.id = d.contact_id WHERE d.id = ?', c.id)));
     });
     router.post('/api/dunning/cases/:id/access', 'location', async (ctx) => {
@@ -492,7 +508,7 @@ export const dunningModule: Module = {
       const contact = contactId ? (await getContact(app, ctx.locationId, contactId)) : undefined;
       if (!contact) throw notFound('Contact not found');
       const s = (await settings(ctx.locationId)).sub;
-      const url = billingUrl(ctx.locationId, contact.id);
+      const url = await billingUrl(ctx.locationId, contact.id);
       const out: Record<string, unknown> = { url, expires_at: new Date(Date.now() + s.link_days * DAY).toISOString() };
       const send = ctx.body?.send;
       if (send === 'email' || send === 'sms') {
@@ -529,7 +545,7 @@ export const dunningModule: Module = {
       return { allow_pause: !!r?.allow_pause, allow_cancel: r ? !!r.allow_cancel : true, cancel_mode: r?.cancel_mode === 'now' ? 'now' : 'period_end', switch_to: json<string[]>(r?.switch_to, []) };
     };
     router.get('/api/dunning/products', 'location', async (ctx) =>
-      (await db.all<any>(`SELECT id, name, price_cents, currency, recurring FROM products WHERE location_id = ? AND recurring IS NOT NULL ORDER BY name`, ctx.locationId)).map((p) => ({ ...p, ...productSettings(ctx.locationId, p.id) })),
+      await asyncMap(await db.all<any>(`SELECT id, name, price_cents, currency, recurring FROM products WHERE location_id = ? AND recurring IS NOT NULL ORDER BY name`, ctx.locationId), async (p) => ({ ...p, ...(await productSettings(ctx.locationId, p.id)) })),
     );
     router.put('/api/dunning/products/:id', 'location', async (ctx) => {
       const p = (await db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
@@ -582,7 +598,7 @@ export const dunningModule: Module = {
         },
         run: async (run, step, vars) => {
           if (!run.contact_id) throw new Error('No contact');
-          const url = billingUrl(run.location_id, run.contact_id);
+          const url = await billingUrl(run.location_id, run.contact_id);
           const channel = step.channel === 'sms' ? 'sms' : 'email';
           const full = { ...vars, dunning: { url, product: vars.event?.product?.name ?? '', amount: vars.event?.amount_cents ? money(Number(vars.event.amount_cents), String(vars.event.currency ?? 'EUR')) : '', days_left: 0 } };
           const m = await sendToContact(app, run.location_id, { contactId: run.contact_id, channel, subject: channel === 'email' ? fill(requireText(step.subject, 'Subject'), full) : undefined, body: fill(requireText(step.body, 'Body'), full), source: 'Workflow', ignoreDnd: true, purpose: 'transactional' });

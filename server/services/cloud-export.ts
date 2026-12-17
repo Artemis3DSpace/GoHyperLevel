@@ -40,21 +40,76 @@ export interface Scope extends Table {
   where: string;
 }
 
-async function tables(app: App, forExport: boolean): Promise<Table[]> {
-  const rows = (await app.db.all<{ name: string }>('SELECT tablename AS name FROM pg_tables WHERE schemaname = ? ORDER BY tablename', app.db.schema))
-    .filter((t) => !NEVER.test(t.name) && !(forExport && NOT_EXPORTED.test(t.name)));
-  const out: Table[] = [];
-  for (const t of rows) {
-    out.push({ name: t.name, cols: await app.db.tableColumns(t.name) });
+export interface FkInfo {
+  table: string;
+  from: string;
+  to: string | null;
+  on_delete: string;
+}
+interface ExportMeta {
+  all: Table[];
+  fks: Map<string, FkInfo[]>;
+}
+const exportMetaCache = new WeakMap<object, ExportMeta>();
+
+/** All table columns and foreign keys of the schema in a few batched catalog queries (cached per Db instance). */
+async function exportMeta(app: App): Promise<ExportMeta> {
+  const cached = exportMetaCache.get(app.db);
+  if (cached) return cached;
+  // Read the catalogs directly: information_schema views are unusably slow on a schema with hundreds of tables.
+  const colRows = await app.db.all<{ table_name: string; column_name: string }>(
+    `SELECT c.relname AS table_name, a.attname AS column_name
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     JOIN pg_attribute a ON a.attrelid = c.oid
+     WHERE n.nspname = ? AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped
+     ORDER BY c.relname, a.attnum`,
+    app.db.schema,
+  );
+  const colsByTable = new Map<string, string[]>();
+  for (const r of colRows) {
+    const list = colsByTable.get(r.table_name) ?? [];
+    list.push(r.column_name);
+    colsByTable.set(r.table_name, list);
   }
-  return out;
+  const all: Table[] = [...colsByTable].map(([name, cols]) => ({ name, cols }));
+  const fkRows = await app.db.all<any>(
+    `SELECT src.relname AS "owner_table", ref.relname AS "table", sa.attname AS "from", ra.attname AS "to",
+       CASE con.confdeltype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' WHEN 'd' THEN 'SET DEFAULT' WHEN 'r' THEN 'RESTRICT' ELSE 'NO ACTION' END AS on_delete,
+       u.ord AS pos
+     FROM pg_constraint con
+     JOIN pg_class src ON src.oid = con.conrelid
+     JOIN pg_namespace sn ON sn.oid = src.relnamespace
+     JOIN pg_class ref ON ref.oid = con.confrelid
+     JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS u(attnum, ord) ON true
+     JOIN pg_attribute sa ON sa.attrelid = con.conrelid AND sa.attnum = u.attnum
+     JOIN pg_attribute ra ON ra.attrelid = con.confrelid AND ra.attnum = con.confkey[u.ord::int]
+     WHERE con.contype = 'f' AND sn.nspname = ?
+     ORDER BY src.relname, u.ord`,
+    app.db.schema,
+  );
+  const fks = new Map<string, FkInfo[]>();
+  for (const r of fkRows) {
+    const list = fks.get(r.owner_table) ?? [];
+    list.push({ table: r.table, from: r.from, to: r.to ?? null, on_delete: r.on_delete });
+    fks.set(r.owner_table, list);
+  }
+  const meta = { all, fks };
+  exportMetaCache.set(app.db, meta);
+  return meta;
+}
+
+async function tables(app: App, forExport: boolean): Promise<Table[]> {
+  const meta = await exportMeta(app);
+  return meta.all.filter((t) => !NEVER.test(t.name) && !(forExport && NOT_EXPORTED.test(t.name)));
 }
 
 /** Which rows of which tables belong to these sub-accounts (SQL conditions on the table itself). */
 export async function tenantScopes(app: App, locationIds: string[], forExport = false): Promise<Scope[]> {
   if (!locationIds.length || locationIds.some((l) => !SAFE_ID.test(l))) throw new Error('Ungültige Sub-Account-ID');
   const lit = locationIds.map((l) => `'${l}'`).join(', ');
-  const all = await tables(app, forExport);
+  const meta = await exportMeta(app);
+  const all = meta.all.filter((t) => !NEVER.test(t.name) && !(forExport && NOT_EXPORTED.test(t.name)));
   const scope = new Map<string, string>();
   scope.set('locations', `id IN (${lit})`);
   for (const t of all) if (t.name !== 'locations' && t.cols.includes('location_id')) scope.set(t.name, `location_id IN (${lit})`);
@@ -63,7 +118,7 @@ export async function tenantScopes(app: App, locationIds: string[], forExport = 
     let grew = false;
     for (const t of all) {
       if (scope.has(t.name)) continue;
-      const fks = await app.db.foreignKeyList(t.name);
+      const fks = meta.fks.get(t.name) ?? [];
       const fk = fks.find((f) => scope.has(f.table));
       if (!fk) continue;
       scope.set(t.name, `"${fk.from}" IN (SELECT "${fk.to ?? 'id'}" FROM "${fk.table}" WHERE ${scope.get(fk.table)})`);
@@ -237,7 +292,7 @@ export async function eraseLocations(app: App, locationIds: string[], opts: { ke
     const domains = await app.db.all<{ d: string | null }>(`SELECT json_extract(settings, '$.branding.app_domain') AS d FROM locations WHERE id IN (${lit})`);
     // Tables whose foreign key to the sub-account only sets it to NULL (agency documents …) would keep the customer's rows: they go first.
     for (const s of scopes.filter((x) => x.name !== 'locations' && x.cols.includes('location_id'))) {
-      if ((await app.db.foreignKeyList(s.name)).some((f) => f.table === 'locations' && /set null/i.test(f.on_delete))) rows += (await app.db.run(`DELETE FROM "${s.name}" WHERE ${s.where}`)).changes;
+      if (((await exportMeta(app)).fks.get(s.name) ?? []).some((f) => f.table === 'locations' && /set null/i.test(f.on_delete))) rows += (await app.db.run(`DELETE FROM "${s.name}" WHERE ${s.where}`)).changes;
     }
     // Bookkeeping without a foreign key that points at the customer's tasks.
     const task = scopes.find((x) => x.name === 'tasks');

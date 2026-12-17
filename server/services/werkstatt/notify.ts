@@ -49,7 +49,7 @@ export async function tell(app: App, t: Tell): Promise<void> {
       const nid = newId();
       await db.insert('werkstatt_notices', { id: nid, user_id: u, build_id: t.buildId ?? null, kind: t.kind, title: t.title.slice(0, 200), body, url, read_at: null, created_at: now() });
       // The phone app's local notifications read the same note from its feed (type "werkstatt"; apps that do not know it skip it).
-      if (t.locationId) app.services.mobileFeed?.({ locationId: t.locationId, type: 'werkstatt', area: '', userId: u, title: t.title, body, link: url, ref: `werkstatt:${nid}` });
+      if (t.locationId) await app.services.mobileFeed?.({ locationId: t.locationId, type: 'werkstatt', area: '', userId: u, title: t.title, body, link: url, ref: `werkstatt:${nid}` });
       await db.run(`DELETE FROM werkstatt_notices WHERE user_id = ? AND id NOT IN (SELECT id FROM werkstatt_notices WHERE user_id = ? ORDER BY created_at DESC LIMIT 100)`, u, u);
     }
   } catch (e) {
@@ -58,7 +58,7 @@ export async function tell(app: App, t: Tell): Promise<void> {
   // 2. push (the app's service worker shows the action buttons and opens the link with ?action=…)
   try {
     await Promise.resolve(
-      app.services.pushNotify?.({
+      (await app.services.pushNotify?.({
         userIds: ids,
         ...(t.locationId ? { locationId: t.locationId } : {}),
         kind: 'werkstatt',
@@ -68,7 +68,7 @@ export async function tell(app: App, t: Tell): Promise<void> {
         tag: t.buildId ? `build-${t.buildId}` : undefined,
         urgency: t.kind === 'approval' || t.kind === 'alarm' ? 'high' : 'normal',
         ...(t.actions?.length ? { actions: t.actions.map((a) => ({ action: a.action, title: a.title, url: q(t.path, t.locationId, a.action) })) } : {}),
-      }),
+      })),
     );
   } catch (e) {
     console.error('[werkstatt] push', (e as Error).message);

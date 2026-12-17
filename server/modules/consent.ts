@@ -155,16 +155,16 @@ export const consentModule: Module = {
       proof: async (loc: string, contactId: string) => (await buildProof(app, loc, contactId)),
       /** The unsubscribe link was used (contacts module): DND is set, the ledger records the withdrawal with the browser's proof data. */
       unsubscribed: (ctx: Ctx | undefined, loc: string, contactId: string) =>
-        void revokeConsent(app, { locationId: loc, contactId, channel: 'all', source: { kind: 'unsubscribe', label: 'Unsubscribe link in an email' }, meta: metaOf(ctx), actor: 'contact' }),
+        revokeConsent(app, { locationId: loc, contactId, channel: 'all', source: { kind: 'unsubscribe', label: 'Unsubscribe link in an email' }, meta: metaOf(ctx), actor: 'contact' }),
     };
 
     // "Nicht stören" changed by hand (contact page, bulk action, workflow step): the ledger keeps a line for it.
-    app.events.on('contact.updated', (e) => {
+    app.events.on('contact.updated', async (e) => {
       const d = e.data ?? {};
       if (!Array.isArray(d.changed) || !d.changed.includes('dnd') || !!d.previous?.dnd === !!d.contact?.dnd || !d.contactId) return;
       try {
-        if (d.contact?.dnd) revokeConsent(app, { locationId: e.locationId, contactId: d.contactId, channel: 'all', source: { kind: 'manual', label: 'Do not disturb' }, note: '‘Do Not Disturb’ set', actor: 'team' });
-        else resetConsent(app, e.locationId, d.contactId, { kind: 'manual', label: 'Do not disturb' }, { actor: 'team', note: '‘Do Not Disturb’ cancelled' });
+        if (d.contact?.dnd) await revokeConsent(app, { locationId: e.locationId, contactId: d.contactId, channel: 'all', source: { kind: 'manual', label: 'Do not disturb' }, note: '‘Do Not Disturb’ set', actor: 'team' });
+        else await resetConsent(app, e.locationId, d.contactId, { kind: 'manual', label: 'Do not disturb' }, { actor: 'team', note: '‘Do Not Disturb’ cancelled' });
       } catch (err) {
         console.error('[consent] dnd:', (err as Error).message);
       }
@@ -286,12 +286,12 @@ export const consentModule: Module = {
       const actor = ctx.user?.id ?? (ctx.viaApiKey ? 'api' : 'team');
       if (action === 'reset') {
         await db.run('UPDATE contacts SET dnd = 0, updated_at = ? WHERE id = ?', new Date().toISOString(), c.id);
-        resetConsent(app, ctx.locationId, c.id, source, { actor, note: str(b.note, 'Note', { max: 1000 }) });
+        await resetConsent(app, ctx.locationId, c.id, source, { actor, note: str(b.note, 'Note', { max: 1000 }) });
         return view(ctx);
       }
       if (action === 'revoked') {
         if (channel !== 'all' && !(CHANNELS as readonly string[]).includes(channel)) throw bad('Unknown channel');
-        revokeConsent(app, { locationId: ctx.locationId, contactId: c.id, channel: channel as ConsentChannel | 'all', purposes, source, note: str(b.note, 'Note', { max: 1000 }), actor });
+        await revokeConsent(app, { locationId: ctx.locationId, contactId: c.id, channel: channel as ConsentChannel | 'all', purposes, source, note: str(b.note, 'Note', { max: 1000 }), actor });
         return view(ctx);
       }
       if (action !== 'granted') throw bad('Action: granted, revoked or reset');

@@ -249,7 +249,7 @@ export const agencyModule: Module = {
         if ((await db.get('SELECT id FROM users WHERE email = ?', String(login.email).trim().toLowerCase()))) throw bad('E-Mail für den Login ist schon vergeben');
         if (String(login.password ?? '').length < 8) throw bad('Passwort braucht mindestens 8 Zeichen');
       }
-      const loc = createLocation(db, name, tz, { email: b.email, phone: b.phone, website: b.website, address: b.address });
+      const loc = await createLocation(db, name, tz, { email: b.email, phone: b.phone, website: b.website, address: b.address });
       let created;
       if (snap) {
         const data = validateSnapshot(JSON.parse(snap.data));

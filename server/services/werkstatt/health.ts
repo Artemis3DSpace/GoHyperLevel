@@ -20,7 +20,7 @@ export async function recordEvent(app: App, pluginId: string, locationId: string
   try {
     await app.db.insert('plugin_events', { id: id(), plugin_id: pluginId, location_id: locationId, kind, detail: detail.slice(0, 300), ms: Math.max(0, Math.round(ms)), created_at: now() });
     if (FAULTS.includes(kind)) await maybeKill(app, pluginId);
-    else if (ms > 0 && (kind === 'call' || kind === 'job' || kind === 'action')) maybeSlow(app, pluginId);
+    else if (ms > 0 && (kind === 'call' || kind === 'job' || kind === 'action')) await maybeSlow(app, pluginId);
   } catch (e) {
     console.error('[plugins] event', (e as Error).message);
   }

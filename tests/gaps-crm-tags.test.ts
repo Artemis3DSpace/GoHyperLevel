@@ -10,10 +10,10 @@ beforeAll(async () => {
   await t.setup();
   loc = t.api.location;
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
-const tagId = (name: string) => t.app.db.get<{ id: string }>('SELECT id FROM tags WHERE location_id = ? AND name = ?', loc, name)?.id as string;
-const tagsOf = (contactId: string) => JSON.parse(t.app.db.get<{ tags: string }>('SELECT tags FROM contacts WHERE id = ?', contactId)!.tags) as string[];
+const tagId = async (name: string) => (await t.app.db.get<{ id: string }>('SELECT id FROM tags WHERE location_id = ? AND name = ?', loc, name))?.id as string;
+const tagsOf = async (contactId: string) => JSON.parse((await t.app.db.get<{ tags: string }>('SELECT tags FROM contacts WHERE id = ?', contactId))!.tags) as string[];
 const contact = async (email: string, tags: string[]) => (await t.api.post('/api/contacts', { email, first_name: email.split('@')[0], tags })).data.id as string;
 
 describe('tags in bulk', () => {
@@ -38,42 +38,42 @@ describe('tags in bulk', () => {
   });
 
   it('renames a tag on every contact without firing tag workflows, refuses an existing name, and the undo takes it back', async () => {
-    const id = tagId('messe-2026');
+    const id = (await tagId('messe-2026'));
     expect((await t.api.post('/api/tags/bulk', { action: 'rename', ids: [id], name: 'kunde' })).status).toBe(400);
     const r = await t.api.post('/api/tags/bulk', { action: 'rename', ids: [id], name: 'Messe 2026' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data).toMatchObject({ count: 1, contacts: 1 });
     expect(r.data.references.smart_lists).toEqual([expect.objectContaining({ name: 'Messe' })]);
-    expect(tagsOf(b)).toEqual(['interessent', 'Messe 2026']);
-    expect(t.app.db.get('SELECT name FROM tags WHERE id = ?', id)).toEqual({ name: 'Messe 2026' });
+    expect((await tagsOf(b))).toEqual(['interessent', 'Messe 2026']);
+    expect((await t.app.db.get('SELECT name FROM tags WHERE id = ?', id))).toEqual({ name: 'Messe 2026' });
     // No "tag added" activity: nothing happened to the person.
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM activities WHERE contact_id = ? AND summary LIKE '%Messe 2026%'`, b)).toEqual({ n: 0 });
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM activities WHERE contact_id = ? AND summary LIKE '%Messe 2026%'`, b))).toEqual({ n: 0 });
     const undoId = r.headers.get('x-undo-id');
     expect(undoId).toBeTruthy();
     expect((await t.api.post(`/api/undo/${undoId}`, {})).status).toBe(200);
-    expect(tagsOf(b)).toEqual(['interessent', 'messe-2026']);
-    expect(t.app.db.get('SELECT name FROM tags WHERE id = ?', id)).toEqual({ name: 'messe-2026' });
+    expect((await tagsOf(b))).toEqual(['interessent', 'messe-2026']);
+    expect((await t.app.db.get('SELECT name FROM tags WHERE id = ?', id))).toEqual({ name: 'messe-2026' });
   });
 
   it('merges several tags into one (no duplicates on a contact) and the undo restores both sides', async () => {
-    const into = tagId('interessent');
-    const src = tagId('Interessent');
+    const into = (await tagId('interessent'));
+    const src = (await tagId('Interessent'));
     await t.api.post(`/api/contacts/${c}/tags`, { add: ['interessent'] });
-    const before = tagsOf(c);
+    const before = (await tagsOf(c));
     const r = await t.api.post('/api/tags/bulk', { action: 'merge', ids: [src, into], into });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data).toMatchObject({ count: 1, into });
-    expect(tagsOf(c).filter((x) => x === 'interessent')).toHaveLength(1);
-    expect(tagsOf(c)).not.toContain('Interessent');
-    expect(tagId('Interessent')).toBeUndefined();
+    expect((await tagsOf(c)).filter((x) => x === 'interessent')).toHaveLength(1);
+    expect((await tagsOf(c))).not.toContain('Interessent');
+    expect((await tagId('Interessent'))).toBeUndefined();
     expect((await t.api.post('/api/tags/bulk', { action: 'merge', ids: [into], into })).status).toBe(400);
     expect((await t.api.post(`/api/undo/${r.headers.get('x-undo-id')}`, {})).status).toBe(200);
-    expect(tagsOf(c)).toEqual(before);
-    expect(tagId('Interessent')).toBe(src);
+    expect((await tagsOf(c))).toEqual(before);
+    expect((await tagId('Interessent'))).toBe(src);
   });
 
   it('colours and files several tags at once, and deletes several (gone from every contact)', async () => {
-    const ids = [tagId('vip'), tagId('kunde')];
+    const ids = [(await tagId('vip')), (await tagId('kunde'))];
     const col = await t.api.post('/api/tags/bulk', { action: 'color', ids, color: '#22C55E' });
     expect(col.data.tags.map((x: any) => x.color)).toEqual(['#22c55e', '#22c55e']);
     expect((await t.api.post('/api/tags/bulk', { action: 'color', ids, color: 'grün' })).status).toBe(400);
@@ -82,19 +82,19 @@ describe('tags in bulk', () => {
     expect(filed.data.tags.every((x: any) => x.category_id === cat.id)).toBe(true);
     expect((await t.api.post('/api/tags/bulk', { action: 'category', ids, category_id: 'nope' })).status).toBe(400);
 
-    const del = await t.api.post('/api/tags/bulk', { action: 'delete', ids: [tagId('kunde'), tagId('alt-unbenutzt')] });
+    const del = await t.api.post('/api/tags/bulk', { action: 'delete', ids: [(await tagId('kunde')), (await tagId('alt-unbenutzt'))] });
     expect(del.data).toMatchObject({ count: 2, contacts: 2 });
-    expect(tagsOf(a)).toEqual(['vip']);
-    expect(tagsOf(c)).not.toContain('kunde');
+    expect((await tagsOf(a))).toEqual(['vip']);
+    expect((await tagsOf(c))).not.toContain('kunde');
     expect((await t.api.post(`/api/undo/${del.headers.get('x-undo-id')}`, {})).status).toBe(200);
-    expect(tagsOf(a)).toEqual(['vip', 'kunde']);
-    expect(tagId('alt-unbenutzt')).toBeTruthy();
+    expect((await tagsOf(a))).toEqual(['vip', 'kunde']);
+    expect((await tagId('alt-unbenutzt'))).toBeTruthy();
   });
 
   it('validates the request and keeps sub-accounts apart', async () => {
-    expect((await t.api.post('/api/tags/bulk', { action: 'explode', ids: [tagId('vip')] })).status).toBe(400);
+    expect((await t.api.post('/api/tags/bulk', { action: 'explode', ids: [(await tagId('vip'))] })).status).toBe(400);
     expect((await t.api.post('/api/tags/bulk', { action: 'delete', ids: [] })).status).toBe(400);
-    expect((await t.api.post('/api/tags/bulk', { action: 'rename', ids: [tagId('vip'), tagId('kunde')], name: 'x' })).status).toBe(400);
+    expect((await t.api.post('/api/tags/bulk', { action: 'rename', ids: [(await tagId('vip')), (await tagId('kunde'))], name: 'x' })).status).toBe(400);
     const other = (await t.api.post('/api/locations', { name: 'Zweiter Kunde' })).data.id;
     const foreign = await t.api.post('/api/tags', { name: 'fremd' }, { 'x-location-id': other });
     expect(foreign.status).toBe(200);

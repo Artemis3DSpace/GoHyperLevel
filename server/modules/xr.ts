@@ -108,12 +108,12 @@ export const xrModule: Module = {
       const u = person(ctx, true);
       const { board } = (await loadLivingBoard(app, ctx, ctx.params.id));
       const layout = checked(() => cleanBoardLayout(ctx.body?.layout, parseSpec(board.spec).widgets.map((w) => w.id)));
-      return { layout, updated_at: write(u.id, 'board', board.id, board.location_id, layout) };
+      return { layout, updated_at: (await write(u.id, 'board', board.id, board.location_id, layout)) };
     });
     router.delete('/api/boards/:id/xr-layout', 'location', async (ctx) => {
       const u = person(ctx, true);
       const { board } = (await loadLivingBoard(app, ctx, ctx.params.id));
-      drop(u.id, 'board', board.id);
+      await drop(u.id, 'board', board.id);
       return { ok: true };
     });
 
@@ -128,12 +128,12 @@ export const xrModule: Module = {
       const u = person(ctx, true);
       const { board } = (await loadCanvasBoard(app, ctx, ctx.params.id));
       const layout = checked(() => cleanCanvasLayout(ctx.body?.layout));
-      return { layout, updated_at: write(u.id, 'canvas', board.id, board.location_id, layout) };
+      return { layout, updated_at: (await write(u.id, 'canvas', board.id, board.location_id, layout)) };
     });
     router.delete('/api/canvas/:id/xr-layout', 'location', async (ctx) => {
       const u = person(ctx, true);
       const { board } = (await loadCanvasBoard(app, ctx, ctx.params.id));
-      drop(u.id, 'canvas', board.id);
+      await drop(u.id, 'canvas', board.id);
       return { ok: true };
     });
 
@@ -144,14 +144,14 @@ export const xrModule: Module = {
       const r = (await read(u.id, 'workspace', ''));
       return { layout: r ? tolerant(() => cleanWorkspace(r.layout)) : null, default: defaultWorkspace(), updated_at: r?.updated_at ?? null };
     });
-    router.put('/api/xr/workspace', 'user', (ctx) => {
+    router.put('/api/xr/workspace', 'user', async (ctx) => {
       const u = person(ctx, true);
       const layout = checked(() => cleanWorkspace(ctx.body?.layout));
-      return { layout, updated_at: write(u.id, 'workspace', '', null, layout) };
+      return { layout, updated_at: (await write(u.id, 'workspace', '', null, layout)) };
     });
-    router.delete('/api/xr/workspace', 'user', (ctx) => {
+    router.delete('/api/xr/workspace', 'user', async (ctx) => {
       const u = person(ctx, true);
-      drop(u.id, 'workspace', '');
+      await drop(u.id, 'workspace', '');
       return { ok: true };
     });
 

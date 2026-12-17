@@ -26,7 +26,7 @@ beforeAll(async () => {
   contactId = (await t.api.post('/api/contacts', { email: 'kunde@kunde.example', first_name: 'Max', last_name: 'Kunde', company: 'Kunde GmbH', address: 'Hauptstraße 7', postal_code: '80331', city: 'München' })).data.id;
   expect((await t.api.put('/api/invoice-settings', SELLER)).status).toBe(200);
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 describe('line totals on the printed invoice equal the line amounts the totals are made of', () => {
   // 1,15 Std. × 29,90 € = 34,385 € → 34,39 € (half away from zero). In floating point 1.15 × 2990 is 3438.4999…, which used to print 34,38 €.
@@ -96,14 +96,14 @@ describe('accounting books invoices and payments on the day of the sub-account, 
     const draft = (await t.api.post('/api/invoices', { contact_id: contactId, items: [{ name: 'Beratung', qty: 1, price_cents: 10000, tax_rate: 19 }], issued_at: '2026-12-31T23:30:00.000Z', due_at: '2027-01-14T23:30:00.000Z' })).data;
     const inv = (await t.api.post(`/api/invoices/${draft.id}/finalise`)).data;
     expect(inv.number).toBeTruthy();
-    syncInvoices(t.app, loc);
-    const issue = t.app.db.get<any>('SELECT * FROM acc_entries WHERE location_id = ? AND source_key = ?', loc, `invoice:${inv.id}:issue`)!;
+    await syncInvoices(t.app, loc);
+    const issue = (await t.app.db.get<any>('SELECT * FROM acc_entries WHERE location_id = ? AND source_key = ?', loc, `invoice:${inv.id}:issue`))!;
     expect(issue.doc_date).toBe('2027-01-01');
     expect(issue.date).toBe('2027-01-01');
     expect(issue.due_date).toBe('2027-01-15');
     expect((await t.api.post(`/api/invoices/${inv.id}/payments`, { amount_cents: inv.total_cents, paid_at: '2027-01-31T23:15:00.000Z' })).status).toBe(200);
-    syncInvoices(t.app, loc);
-    const pay = t.app.db.get<any>(`SELECT * FROM acc_entries WHERE location_id = ? AND source_key LIKE ?`, loc, `invoice:${inv.id}:pay:%`)!;
+    await syncInvoices(t.app, loc);
+    const pay = (await t.app.db.get<any>(`SELECT * FROM acc_entries WHERE location_id = ? AND source_key LIKE ?`, loc, `invoice:${inv.id}:pay:%`))!;
     expect(pay.doc_date).toBe('2027-02-01');
   });
 
@@ -113,8 +113,8 @@ describe('accounting books invoices and payments on the day of the sub-account, 
     const r = await t.api.post(`/api/invoices/${inv.id}/payments`, { amount_cents: inv.total_cents, paid_at: '2027-03-01' });
     expect(r.status).toBe(200);
     expect(r.data.paid_at.slice(0, 10)).toBe('2027-03-01');
-    syncInvoices(t.app, t.api.location);
-    expect(t.app.db.get<any>(`SELECT doc_date FROM acc_entries WHERE location_id = ? AND source_key LIKE ?`, t.api.location, `invoice:${inv.id}:pay:%`)!.doc_date).toBe('2027-03-01');
+    await syncInvoices(t.app, t.api.location);
+    expect((await t.app.db.get<any>(`SELECT doc_date FROM acc_entries WHERE location_id = ? AND source_key LIKE ?`, t.api.location, `invoice:${inv.id}:pay:%`))!.doc_date).toBe('2027-03-01');
   });
 });
 
@@ -128,10 +128,10 @@ describe('a final invoice names its partial invoices with the date printed on th
     const fin = await t.api.post(`/api/invoices/${f0.id}/finalise`);
     expect(fin.status, JSON.stringify(fin.data)).toBe(200);
     const page = await (await t.api.raw(`/i/${fin.data.public_token}`)).text();
-    expect(page).toContain(`${partial.number} vom 01.03.2026`);
-    expect(page).not.toContain('vom 28.02.2026');
+    expect(page).toContain(`${partial.number} dated 01.03.2026`);
+    expect(page).not.toContain('dated 28.02.2026');
     const pdf = (await (await t.api.raw(`/i/${fin.data.public_token}/pdf`)).arrayBuffer());
-    expect(Buffer.from(pdf).toString('latin1')).toContain(`${partial.number} vom 01.03.2026`);
+    expect(Buffer.from(pdf).toString('latin1')).toContain(`${partial.number} dated 01.03.2026`);
     const xml = (await t.api.get(`/api/invoices/${f0.id}/xrechnung?format=json`)).data.xml as string;
     expect(xml).toContain('20260301');
     expect(xml).not.toContain('20260228');
@@ -141,14 +141,14 @@ describe('a final invoice names its partial invoices with the date printed on th
 describe('buy links charge what the invoice of the purchase says', () => {
   it('a Kleinunternehmer (§ 19 UStG) is not charged VAT for a product that still carries 19 %', async () => {
     const p = (await t.api.post('/api/products', { name: 'Kurs', price_cents: 10000, tax_rate: 19 })).data;
-    const grossOf = (prod: any) => t.app.services.stripeBuy.grossOf(prod) as { tax: number; gross: number };
-    expect(grossOf(p)).toEqual({ tax: 19, gross: 11900 });
+    const grossOf = async (prod: any) => (await t.app.services.stripeBuy.grossOf(prod)) as { tax: number; gross: number };
+    expect(await grossOf(p)).toEqual({ tax: 19, gross: 11900 });
     await t.api.put('/api/invoice-settings', { small_business: true });
     try {
       // the invoice of the purchase is written without VAT (§ 19) – the checkout must ask for the same 100 €, not 119 €
       const inv = (await t.api.post('/api/invoices', { contact_id: contactId, items: [{ name: 'Kurs', qty: 1, price_cents: 10000, tax_rate: 19 }] })).data;
       expect(inv.total_cents).toBe(10000);
-      expect(grossOf(p)).toEqual({ tax: 0, gross: 10000 });
+      expect(await grossOf(p)).toEqual({ tax: 0, gross: 10000 });
     } finally {
       await t.api.put('/api/invoice-settings', { small_business: false });
     }
@@ -200,10 +200,10 @@ describe('won and lost deals count in the period they were closed, not when they
     expect((await t.api.patch(`/api/opportunities/${deal.id}`, { status: 'won' })).status).toBe(200);
     await t.app.events.flush();
     const twoMonthsAgo = new Date(Date.now() - 60 * 864e5).toISOString();
-    t.app.db.run('UPDATE opportunities SET closed_at = ? WHERE id = ?', twoMonthsAgo, deal.id);
+    await t.app.db.run('UPDATE opportunities SET closed_at = ? WHERE id = ?', twoMonthsAgo, deal.id);
     // a later edit (note, field, owner) touches updated_at only
     expect((await t.api.patch(`/api/opportunities/${deal.id}`, { name: 'Altauftrag (Rahmenvertrag)' })).status).toBe(200);
-    expect(t.app.db.get<any>('SELECT updated_at FROM opportunities WHERE id = ?', deal.id)!.updated_at > twoMonthsAgo).toBe(true);
+    expect((await t.app.db.get<any>('SELECT updated_at FROM opportunities WHERE id = ?', deal.id))!.updated_at > twoMonthsAgo).toBe(true);
     const dash = (await t.api.get('/api/dashboard?days=29')).data;
     expect(dash.opportunities.won).toBe(0);
     expect(dash.opportunities.wonValue).toBe(0);
@@ -246,17 +246,17 @@ describe('an invoice settled by payments and a credit note is not overdue any mo
     const wf = (await t.api.post('/api/workflows', { name: 'Überfällig', trigger: { type: 'invoice.overdue', config: { days_overdue: 3 } }, steps: [{ type: 'set_variable', rows: [{ name: 'nr', value: '{{event.invoice.number}}' }] }] })).data;
     await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' });
     await t.app.services.wfxRunScans(new Date());
-    const runs = t.app.db.all<any>('SELECT vars FROM workflow_runs WHERE workflow_id = ?', wf.id).map((r) => JSON.parse(r.vars).nr);
+    const runs = (await t.app.db.all<any>('SELECT vars FROM workflow_runs WHERE workflow_id = ?', wf.id)).map((r) => JSON.parse(r.vars).nr);
     expect(runs).not.toContain(inv.number);
     await t.api.patch(`/api/workflows/${wf.id}`, { status: 'paused' });
     // the report's "overdue" flag and "Anzahl offen" only count invoices with something open
     const run = async (q: Record<string, unknown>) => (await t.api.post('/api/reports/run', { source: 'invoices', range: 'all', ...q })).data;
-    const sql = (where: string) => t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'sent' AND ${where}`, t.api.location)!.n;
+    const sql = async (where: string) => (await t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'sent' AND ${where}`, t.api.location))!.n;
     const open = 'total_cents - paid_cents - credited_cents - deducted_cents > 0';
-    expect(sql('NOT (' + open + ')')).toBeGreaterThan(0);
-    expect((await run({ measures: ['calc:open_count'] })).totals.v[0]).toBe(sql(open));
+    expect((await sql('NOT (' + open + ')'))).toBeGreaterThan(0);
+    expect((await run({ measures: ['calc:open_count'] })).totals.v[0]).toBe((await sql(open)));
     const overdue = await run({ measures: ['count'], filters: [{ field: 'overdue', op: 'is_true' }] });
-    expect(overdue.totals.v[0]).toBe(sql(`${open} AND due_at < '${new Date().toISOString()}'`));
+    expect(overdue.totals.v[0]).toBe((await sql(`${open} AND due_at < '${new Date().toISOString()}'`)));
   });
 });
 
@@ -265,7 +265,7 @@ describe('affiliate commission on partial and final invoices', () => {
     const program = (await t.api.post('/api/affiliates/programs', { name: 'Partner Abschlag', commission_type: 'percent', commission_value: 20 })).data;
     const aff = (await t.api.post('/api/affiliates', { program_id: program.id, name: 'Paul Partner', email: 'paul@partner.example' })).data;
     const buyer = (await t.api.post('/api/contacts', { email: 'bau@kunde.example', first_name: 'Bea', last_name: 'Bau', company: 'Bau GmbH', address: 'Weg 1', postal_code: '10115', city: 'Berlin' })).data.id;
-    t.app.db.run('INSERT INTO affiliate_referrals (location_id, contact_id, affiliate_id, program_id, touch_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', t.api.location, buyer, aff.id, program.id, new Date().toISOString(), new Date().toISOString());
+    await t.app.db.run('INSERT INTO affiliate_referrals (location_id, contact_id, affiliate_id, program_id, touch_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', t.api.location, buyer, aff.id, program.id, new Date().toISOString(), new Date().toISOString());
     const pay = async (id: string) => expect((await t.api.post(`/api/invoices/${id}/payments`, {})).data.paid).toBe(true);
     const p0 = (await t.api.post('/api/invoices', { contact_id: buyer, inv_type: 'partial', items: [{ name: 'Abschlag', qty: 1, price_cents: 30000, tax_rate: 19 }] })).data;
     const partial = (await t.api.post(`/api/invoices/${p0.id}/finalise`)).data;
@@ -274,7 +274,7 @@ describe('affiliate commission on partial and final invoices', () => {
     const fin = (await t.api.post(`/api/invoices/${f0.id}/finalise`)).data;
     await pay(fin.id);
     await t.app.events.flush();
-    const rows = t.app.db.all<any>('SELECT invoice_id, base_cents, amount_cents FROM affiliate_commissions WHERE affiliate_id = ? ORDER BY created_at, rowid', aff.id);
+    const rows = (await t.app.db.all<any>('SELECT invoice_id, base_cents, amount_cents FROM affiliate_commissions WHERE affiliate_id = ? ORDER BY created_at, rowid', aff.id));
     expect(rows.map((r) => [r.invoice_id, r.base_cents, r.amount_cents])).toEqual([
       [partial.id, 30000, 6000],
       [fin.id, 70000, 14000],
@@ -345,8 +345,8 @@ describe('stock valuation on a key date ends at midnight of the sub-account', ()
     const late = (await t.api.post('/api/inventory/articles', { sku: 'STICH-1', name: 'Stichtag spät' })).data;
     const early = (await t.api.post('/api/inventory/articles', { sku: 'STICH-2', name: 'Stichtag früh' })).data;
     for (const a of [late, early]) expect((await t.api.post('/api/inventory/movements', { article_id: a.id, type: 'receipt', qty: 10, unit_cost_cents: 500 })).status).toBe(200);
-    t.app.db.run('UPDATE inv_movements SET created_at = ? WHERE article_id = ?', '2026-12-31T23:30:00.000Z', late.id); // 00:30 on 1 January in Berlin
-    t.app.db.run('UPDATE inv_movements SET created_at = ? WHERE article_id = ?', '2026-12-31T22:30:00.000Z', early.id); // 23:30 on 31 December in Berlin
+    await t.app.db.run('UPDATE inv_movements SET created_at = ? WHERE article_id = ?', '2026-12-31T23:30:00.000Z', late.id); // 00:30 on 1 January in Berlin
+    await t.app.db.run('UPDATE inv_movements SET created_at = ? WHERE article_id = ?', '2026-12-31T22:30:00.000Z', early.id); // 23:30 on 31 December in Berlin
     const skus = async (asof: string) => ((await t.api.get(`/api/inventory/valuation?asof=${asof}`)).data.rows as any[]).filter((r) => r.sku.startsWith('STICH')).map((r) => [r.sku, r.qty]);
     expect(await skus('2026-12-31')).toEqual([['STICH-2', 10]]);
     expect(await skus('2027-01-01')).toEqual([['STICH-1', 10], ['STICH-2', 10]]);
@@ -401,7 +401,7 @@ describe('the Stornorechnung of a final invoice refunds what the final invoice a
 
 describe('an invoice paid through a bank statement is paid on the day of the bank booking', () => {
   it('confirming September statement lines in October dates the payment in September, not on the day of the click', async () => {
-    if (!t.app.db.get<any>("SELECT 1 AS x FROM acc_accounts WHERE location_id = ? LIMIT 1", t.api.location)) expect((await t.api.post('/api/accounting/setup', { standard: 'skr03' })).status).toBe(200);
+    if (!(await t.app.db.get<any>("SELECT 1 AS x FROM acc_accounts WHERE location_id = ? LIMIT 1", t.api.location))) expect((await t.api.post('/api/accounting/setup', { standard: 'skr03' })).status).toBe(200);
     const draft = (await t.api.post('/api/invoices', { contact_id: contactId, items: [{ name: 'Beratung', qty: 1, price_cents: 25000, tax_rate: 19 }] })).data;
     const inv = (await t.api.post(`/api/invoices/${draft.id}/finalise`)).data;
     const csv = `Buchungstag;Valuta;Auftraggeber/Empfänger;Verwendungszweck;Betrag\n15.09.2026;15.09.2026;Kunde GmbH;Rechnung ${inv.number};297,50\n`;

@@ -92,7 +92,7 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const upload = async (buf: Buffer, mime: string, name = 'bild') => {
   const r = await t.api.post('/api/uploads', { name, data: `data:${mime};base64,${buf.toString('base64')}` });

@@ -39,7 +39,7 @@ describe('Twilio webhooks', () => {
     // the signature of a request without fields (URL only) next to a JSON body of the attacker's choosing
     const forged = await post(path, JSON.stringify({ ...params, CallSid: `CA${'2'.repeat(32)}`, From: '+4999999999' }), 'application/json', {});
     expect(forged.status).toBe(403);
-    expect(t.app.db.get('SELECT 1 AS x FROM calls WHERE sid = ?', `CA${'2'.repeat(32)}`)).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 AS x FROM calls WHERE sid = ?', `CA${'2'.repeat(32)}`))).toBeUndefined();
     // …also when the body is plain text or the type is missing
     expect((await post(path, '{"CallSid":"x"}', 'text/plain', {})).status).toBe(403);
     // an unsigned form and a form signed with another token are refused as before
@@ -70,21 +70,21 @@ describe('number insertion on websites', () => {
     }) as unknown as typeof fetch;
     const pool = (await t.api.post('/api/telephony/dni/pools', { name: 'Website', default_number: '030 123456', fallback_number: '+4930123456', session_minutes: 30, attribution_minutes: 60, exhausted: 'oldest' })).data.id as string;
     for (const n of ['+4930555001', '+4930555002']) expect((await t.api.post('/api/telephony/numbers/buy', { phone_number: n, confirm: true, kind: 'pool', pool_id: pool, label: n, address_sid: `AD${'c'.repeat(32)}` })).status).toBe(200);
-    const numbers = t.app.db.all<{ id: string; number: string }>('SELECT id, number FROM phone_numbers WHERE pool_id = ?', pool);
+    const numbers = (await t.app.db.all<{ id: string; number: string }>('SELECT id, number FROM phone_numbers WHERE pool_id = ?', pool));
     expect(numbers.length).toBe(2);
     const at = new Date().toISOString();
     const later = new Date(Date.now() + 3600_000).toISOString();
-    t.app.db.tx(() => {
+    await t.app.db.tx(async () => {
       for (let i = 0; i < 5001; i++) {
         const n = numbers[i % 2];
-        t.app.db.insert('dni_sessions', { id: `s${String(i).padStart(15, '0')}`, location_id: loc, pool_id: pool, number_id: n.id, number: n.number, visitor_id: '', channel: 'direct', source: '', medium: '', campaign: '', content: '', term: '', gclid: '', fbclid: '', landing_page: '', referrer: '', created_at: at, last_seen_at: at, expires_at: later });
+        await t.app.db.insert('dni_sessions', { id: `s${String(i).padStart(15, '0')}`, location_id: loc, pool_id: pool, number_id: n.id, number: n.number, visitor_id: '', channel: 'direct', source: '', medium: '', campaign: '', content: '', term: '', gclid: '', fbclid: '', landing_page: '', referrer: '', created_at: at, last_seen_at: at, expires_at: later });
       }
     });
-    const rows = () => Number(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM dni_sessions WHERE pool_id = ?', pool)!.n);
+    const rows = async () => Number((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM dni_sessions WHERE pool_id = ?', pool))!.n);
     const r = await t.api.raw(`/api/public/dni/${loc}/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pool, consent: 'granted', url: 'https://shop.example/', sid: 'A'.repeat(16) }) });
     const out = (await r.json()) as any;
     expect(r.status).toBe(200);
     expect(out.number ?? out.shown ?? JSON.stringify(out)).toBeTruthy();
-    expect(rows()).toBe(5001);
+    expect((await rows())).toBe(5001);
   });
 });

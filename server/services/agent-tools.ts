@@ -388,11 +388,11 @@ export function agentTools(app: App, opts: { webFetch: boolean }): AgentTool[] {
       group: 'Agent',
       source: 'agent',
       run: async (env, a) => {
-        if (a.action === 'list') return { notes: env.memory.list() };
-        if (a.action === 'delete') return { ok: env.memory.remove(String(a.id ?? '')) };
+        if (a.action === 'list') return { notes: (await env.memory.list()) };
+        if (a.action === 'delete') return { ok: (await env.memory.remove(String(a.id ?? ''))) };
         const text = redactSecrets(String(a.text ?? '').trim()).slice(0, 500);
         if (!text) throw new HttpError(400, 'text fehlt');
-        return { ok: true, note: env.memory.add(text) };
+        return { ok: true, note: (await env.memory.add(text)) };
       },
     },
     {
@@ -563,7 +563,7 @@ export function linksFor(name: string, args: Json, out: any): { label: string; t
     if (to && ROUTE_RE.test(to) && !links.some((l) => l.to === to)) links.push({ label, to });
   };
   const o = out && typeof out === 'object' && !Array.isArray(out) ? out : {};
-  if (typeof o.link === 'string') add('Öffnen', o.link.replace(/^\/?(app\/)?/, ''));
+  if (typeof o.link === 'string') add('Open', o.link.replace(/^\/?(app\/)?/, ''));
   const contactId = args.contact_id ?? o.contact_id ?? o.contact?.id ?? (/contact/.test(name) ? o.id : undefined);
   if (contactId) add('Kontakt öffnen', `contacts/${contactId}`);
   const convId = args.conversation_id ?? o.conversation_id;

@@ -53,7 +53,7 @@ export const communityImportModule: Module = {
     });
     router.get('/api/community/groups/:id/export/posts.json', 'location', async (ctx): Promise<RawResult> => {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
-      return { __raw: true, status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${g.slug}-beitraege.json"`, 'cache-control': 'no-store' }, body: JSON.stringify(exportPostsJson(app, g), null, 2) };
+      return { __raw: true, status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${g.slug}-beitraege.json"`, 'cache-control': 'no-store' }, body: JSON.stringify((await exportPostsJson(app, g)), null, 2) };
     });
   },
 };

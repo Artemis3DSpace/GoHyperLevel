@@ -34,8 +34,8 @@ describe('provider gallery filters', () => {
   it('combines filters (all must match), the kind of provider and the search', () => {
     expect(ids({ tags: ['eu', 'cheap'] }).sort()).toEqual(['ovh', 'scaleway']);
     expect(ids({ tags: ['eu'], kind: 'media' })).toEqual([]);
-    expect(ids({ q: 'frankreich' })).toEqual(['ovh']);
-    expect(ids({ q: 'DEUTSCHLAND', tags: ['eu'] })).toEqual(['ionos']);
+    expect(ids({ q: 'france' })).toEqual(['ovh']);
+    expect(ids({ q: 'GERMANY', tags: ['eu'] })).toEqual(['ionos']);
     expect(ids({ q: 'kimi' })).toEqual(['moonshot']);
     expect(ids({ q: 'zzz-nothing' })).toEqual([]);
     expect(ids({ kind: 'media' })).toEqual(expect.arrayContaining(['fal', 'kie', 'replicate']));

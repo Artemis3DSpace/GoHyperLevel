@@ -51,7 +51,7 @@ export const cloudSitesModule: Module = {
   async register(app) {
     if (!cloudEnabled(app)) return;
     const { db, router } = app;
-    const isTenant = (lid: string) => !!tenantOfLocation(app, lid);
+    const isTenant = async (lid: string) => !!(await tenantOfLocation(app, lid));
     const funnelByHost = async (host: string) => (await db.get<{ slug: string; location_id: string; domain: string }>('SELECT slug, location_id, domain FROM funnels WHERE domain = ? OR domain = ?', host, domainAlias(host) ?? host));
     const row = async (domain: string) => (await db.get<Check>('SELECT * FROM site_domain_checks WHERE domain = ?', domain));
     const verified = async (domain: string, lid: string) => {
@@ -86,7 +86,7 @@ export const cloudSitesModule: Module = {
       }
     };
     async function check(domain: string, lid: string): Promise<Check> {
-      ensure(domain, lid);
+      await ensure(domain, lid);
       const ok = txtHas(await lookup(verifyRecordName(domain)), verifyToken(app.config.secret, lid, domain));
       await db.run('UPDATE site_domain_checks SET checked_at = ?, verified_at = COALESCE(verified_at, ?), error = ? WHERE domain = ?', now(), ok ? now() : null, ok ? '' : 'TXT-Eintrag noch nicht gefunden', domain);
       return (await row(domain))!;
@@ -102,12 +102,12 @@ export const cloudSitesModule: Module = {
       if (sd && (host === sd || host.endsWith(`.${sd}`))) {
         const slug = slugOfSitesHost(host, sd);
         const f = slug ? (await db.get<{ slug: string; location_id: string }>('SELECT slug, location_id FROM funnels WHERE slug = ?', slug)) : undefined;
-        if (!f || !isTenant(f.location_id)) return '/_site/unknown';
+        if (!f || !(await isTenant(f.location_id))) return '/_site/unknown';
         if (path.startsWith('/api/') || path.startsWith('/p/') || PASS.test(path)) return path;
         return `/p/${f.slug}${path === '/' ? '' : path}`;
       }
       const f = (await funnelByHost(host));
-      if (f && isTenant(f.location_id) && !verified(f.domain, f.location_id)) return '/_site/pending';
+      if (f && (await isTenant(f.location_id)) && !(await verified(f.domain, f.location_id))) return '/_site/pending';
       return undefined;
     });
     router.get('/_site/:kind', 'public', (ctx) => {
@@ -123,7 +123,7 @@ export const cloudSitesModule: Module = {
       route.auth === 'public' && route.pattern.startsWith('/p/:funnel')
         ? async (ctx) => {
             const f = (await db.get<{ slug: string; location_id: string; domain: string | null }>('SELECT slug, location_id, domain FROM funnels WHERE slug = ?', ctx.params.funnel));
-            if (!f || !isTenant(f.location_id)) return next(ctx);
+            if (!f || !(await isTenant(f.location_id))) return next(ctx);
             const host = hostOf(ctx);
             const sd = sitesDomain();
             const own = !!f.domain && (host === f.domain || host === domainAlias(f.domain));
@@ -141,9 +141,13 @@ export const cloudSitesModule: Module = {
     );
 
     // Certificates: no unverified customer domain; every customer site's sites-domain host.
-    const prevWanted = app.services.wantedDomains as (() => { domain: string; kind: string; alias?: string; location_id?: string; name?: string }[]) | undefined;
+    const prevWanted = app.services.wantedDomains as (() => Promise<{ domain: string; kind: string; alias?: string; location_id?: string; name?: string }[]> | { domain: string; kind: string; alias?: string; location_id?: string; name?: string }[]) | undefined;
     app.services.wantedDomains = async () => {
-      const list = (prevWanted?.() ?? []).filter((d) => !(d.kind === 'funnel' && d.location_id && isTenant(d.location_id) && !verified(d.domain, d.location_id)));
+      const list: { domain: string; kind: string; alias?: string; location_id?: string; name?: string }[] = [];
+      for (const d of (await prevWanted?.()) ?? []) {
+        if (d.kind === 'funnel' && d.location_id && (await isTenant(d.location_id)) && !(await verified(d.domain, d.location_id))) continue;
+        list.push(d);
+      }
       const sd = sitesDomain();
       if (sd) for (const f of (await db.all<{ slug: string; location_id: string; name: string }>('SELECT f.slug, f.location_id, f.name FROM funnels f JOIN cloud_locations c ON c.location_id = f.location_id'))) if (hostSafeSlug(f.slug)) list.push({ domain: `${f.slug}.${sd}`, kind: 'site', location_id: f.location_id, name: f.name });
       return list;
@@ -152,7 +156,7 @@ export const cloudSitesModule: Module = {
     const prevStatus = app.services.domainStatus as ((d: string) => unknown) | undefined;
     app.services.domainStatus = async (d: string) => {
       const f = d ? (await funnelByHost(d)) : undefined;
-      if (f && f.domain === d && isTenant(f.location_id) && !(await verified(d, f.location_id))) {
+      if (f && f.domain === d && (await isTenant(f.location_id)) && !(await verified(d, f.location_id))) {
         const i = (await info(d, f.location_id));
         return { status: 'unverified', message: `Domain bestätigen: TXT-Eintrag „${i.record.name}“ mit dem Wert „${i.record.value}“ anlegen. Die Seite startet nach der Prüfung (alle 10 Minuten oder sofort per „aktualisieren“).` };
       }
@@ -179,11 +183,11 @@ export const cloudSitesModule: Module = {
     };
     router.get('/api/site-domain-check', 'location', async (ctx) => {
       const d = (await ownDomain(ctx, ctx.query.get('domain')));
-      return isTenant(ctx.locationId) ? info(d, ctx.locationId) : { domain: d, required: false, verified: true };
+      return (await isTenant(ctx.locationId)) ? info(d, ctx.locationId) : { domain: d, required: false, verified: true };
     });
     router.post('/api/site-domain-check', 'location', async (ctx) => {
       const d = (await ownDomain(ctx, ctx.body?.domain));
-      if (!isTenant(ctx.locationId)) return { domain: d, required: false, verified: true };
+      if (!(await isTenant(ctx.locationId))) return { domain: d, required: false, verified: true };
       await check(d, ctx.locationId);
       return info(d, ctx.locationId);
     });

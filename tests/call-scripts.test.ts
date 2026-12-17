@@ -20,14 +20,14 @@ beforeAll(async () => {
   pipe = (await t.api.post('/api/pipelines', { name: 'Webdesign' })).data;
   anna = (await t.api.post('/api/contacts', { first_name: 'Anna', email: 'anna@example.com', phone: '+4915100000001' })).data;
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 describe('call scripts', () => {
   it('cleans steps: ids, unknown jump targets end the script, empty answers go', () => {
     const out = cleanSteps([{ title: '', text: 'x', options: [{ label: '', next: 'a' }, { label: 'Ja', next: 'nope' }] }]);
-    expect(out[0].title).toBe('Schritt 1');
+    expect(out[0].title).toBe('Step 1');
     expect(out[0].options).toEqual([{ label: 'Ja', next: '' }]);
-    expect(() => cleanSteps([])).toThrow(/Mindestens/);
+    expect(() => cleanSteps([])).toThrow(/At least/);
   });
 
   it('creates scripts; references into other sub-accounts are dropped', async () => {
@@ -69,14 +69,14 @@ describe('call scripts', () => {
     const del = await t.api.del(`/api/call-scripts/${general.id}`);
     expect(del.status).toBe(200);
     expect((await t.api.post(`/api/undo/${del.headers.get('x-undo-id')}`, {})).status).toBe(200);
-    expect(t.app.db.get('SELECT name, active FROM call_scripts WHERE id = ?', general.id)).toEqual({ name: 'Allgemein', active: 0 });
+    expect((await t.app.db.get('SELECT name, active FROM call_scripts WHERE id = ?', general.id))).toEqual({ name: 'Allgemein', active: 0 });
   });
 
   it('travels with a snapshot, pointing at the copied pipeline', async () => {
     const other = (await t.api.post('/api/locations', { name: 'Kopie' })).data.id as string;
-    applySnapshot(t.app, other, JSON.parse(JSON.stringify(exportSnapshot(t.app, loc))));
-    const copy = t.app.db.get<{ pipeline_ids: string; dialer_list_ids: string }>(`SELECT pipeline_ids, dialer_list_ids FROM call_scripts WHERE location_id = ? AND name = 'Webdesign'`, other)!;
-    const newPipe = t.app.db.get<{ id: string }>(`SELECT id FROM pipelines WHERE location_id = ? AND name = 'Webdesign'`, other)!.id;
+    await applySnapshot(t.app, other, JSON.parse(JSON.stringify((await exportSnapshot(t.app, loc)))));
+    const copy = (await t.app.db.get<{ pipeline_ids: string; dialer_list_ids: string }>(`SELECT pipeline_ids, dialer_list_ids FROM call_scripts WHERE location_id = ? AND name = 'Webdesign'`, other))!;
+    const newPipe = (await t.app.db.get<{ id: string }>(`SELECT id FROM pipelines WHERE location_id = ? AND name = 'Webdesign'`, other))!.id;
     expect(JSON.parse(copy.pipeline_ids)).toEqual([newPipe]);
     expect(JSON.parse(copy.dialer_list_ids)).toEqual([]);
   });

@@ -27,7 +27,7 @@ export function constraintError(e: unknown): HttpError | undefined {
     if (e.code && Object.hasOwn(POSTGRES_GUARD_ERRORS, e.code)) return new HttpError(409, POSTGRES_GUARD_ERRORS[e.code]);
     switch (e.code) {
       case '23505': return new HttpError(409, 'Diesen Eintrag gibt es schon');
-      case '23502': return new HttpError(400, 'Pflichtangabe fehlt oder ist leer');
+      case '23502': return new HttpError(400, `Pflichtangabe fehlt oder ist leer${e.column ? ` (${e.column})` : ''}`);
       case '23503': return new HttpError(400, 'Der verknüpfte Datensatz existiert nicht (mehr)');
       case '23514': return new HttpError(400, 'Ungültiger Wert');
       case '23P01': return new HttpError(409, 'Aktion nicht erlaubt');
@@ -228,15 +228,54 @@ export function parseCookies(header: string | undefined): Record<string, string>
   return out;
 }
 
-export async function readBodyBuffer(req: IncomingMessage, limit = 10 * 1024 * 1024): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const c of req) {
-    size += (c as Buffer).length;
-    if (size > limit) throw new HttpError(413, 'Anfrage zu groß');
-    chunks.push(c as Buffer);
-  }
-  return Buffer.concat(chunks);
+export function readBodyBuffer(req: IncomingMessage, limit = 10 * 1024 * 1024): Promise<Buffer> {
+  if (req.readableEnded) return Promise.resolve(Buffer.alloc(0));
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let tooLarge = false;
+    let settled = false;
+    const onData = (c: Buffer) => {
+      if (settled) return;
+      size += c.length;
+      if (size > limit) {
+        // Keep draining the rest before answering 413: replying while the client is still uploading resets the connection.
+        tooLarge = true;
+        chunks.length = 0;
+        return;
+      }
+      chunks.push(c);
+    };
+    const cleanup = () => {
+      req.off('data', onData);
+      req.off('end', onEnd);
+      req.off('error', onError);
+      req.off('close', onClose);
+    };
+    const onEnd = () => {
+      cleanup();
+      if (settled) return;
+      settled = true;
+      if (tooLarge) reject(new HttpError(413, 'Anfrage zu groß'));
+      else resolve(Buffer.concat(chunks));
+    };
+    const onError = (e: Error) => {
+      cleanup();
+      if (settled) return;
+      settled = true;
+      reject(e);
+    };
+    const onClose = () => {
+      cleanup();
+      if (settled) return;
+      settled = true;
+      reject(new HttpError(400, 'Anfrage abgebrochen'));
+    };
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
+    req.on('close', onClose);
+  });
 }
 
 export async function readBody(req: IncomingMessage, limit = 10 * 1024 * 1024): Promise<string> {

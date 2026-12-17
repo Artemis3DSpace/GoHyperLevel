@@ -59,7 +59,7 @@ beforeAll(async () => {
     return { text: JSON.stringify(body), model: 'claude-opus-5-5', stopReason: 'end_turn', usage: spend, ms: 5 };
   };
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('policy: who may build, approval, budget', () => {
   it('by default only admins build', async () => {
@@ -365,7 +365,7 @@ describe('stage 2 „Mini-App“: a sandboxed plugin, private for the requester 
     expect((await member('POST', `/api/plugins/${pluginId}/call`, { op: 'opportunities.list' })).status).toBe(404);
     expect((await member('GET', `/plugin-host/${pluginId}?locationId=${A}&entry=page`)).text).toContain('not active');
     // the error was filed like any crash
-    const tickets = t.app.db.all(`SELECT title FROM feedback_items WHERE kind = 'auto' AND title LIKE '%Deal traffic light%'`);
+    const tickets = (await t.app.db.all(`SELECT title FROM feedback_items WHERE kind = 'auto' AND title LIKE '%Deal traffic light%'`));
     expect(tickets.length).toBeGreaterThan(0);
     expect((await member('POST', `/api/plugins/${pluginId}/revive`, {})).status).toBe(403);
     expect((await admin('POST', `/api/plugins/${pluginId}/revive`, {})).status).toBe(200);
@@ -394,7 +394,7 @@ describe('stage 2 „Mini-App“: a sandboxed plugin, private for the requester 
     expect(c.status).toBe(200);
     // … but ai:run needs no area; reports would need "dashboard": a manifest scope the user lacks is refused by the user's rights
     const sub = t.app.services.plugins as any;
-    expect(sub.get(pid).scope).toBe('location');
+    expect((await sub.get(pid)).scope).toBe('location');
     // the other sub-account sees nothing and cannot call it
     expect((await other('GET', '/api/plugins/active')).data).toEqual([]);
     expect((await other('POST', `/api/plugins/${pid}/call`, { op: 'contacts.list' })).status).toBe(404);

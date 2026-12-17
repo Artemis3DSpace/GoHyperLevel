@@ -189,12 +189,12 @@ export const inventoryModule: Module = {
       const one = async (sql: string, ...p: any[]) => (await db.get<{ n: number }>(sql, ...p))?.n ?? 0;
       return {
         settings: (await getInvSettings(app, loc)),
-        articles: one('SELECT COUNT(*) AS n FROM inv_articles WHERE location_id = ? AND active = 1', loc),
-        places: one('SELECT COUNT(*) AS n FROM inv_places WHERE location_id = ? AND active = 1', loc),
+        articles: (await one('SELECT COUNT(*) AS n FROM inv_articles WHERE location_id = ? AND active = 1', loc)),
+        places: (await one('SELECT COUNT(*) AS n FROM inv_places WHERE location_id = ? AND active = 1', loc)),
         low: (await lowStock(app, loc)).length,
         value_cents: (await valuation(app, loc)).total_cents,
-        open_orders: one(`SELECT COUNT(*) AS n FROM inv_orders WHERE location_id = ? AND status IN ('draft', 'ordered', 'partial')`, loc),
-        open_counts: one(`SELECT COUNT(*) AS n FROM inv_counts WHERE location_id = ? AND status = 'open'`, loc),
+        open_orders: (await one(`SELECT COUNT(*) AS n FROM inv_orders WHERE location_id = ? AND status IN ('draft', 'ordered', 'partial')`, loc)),
+        open_counts: (await one(`SELECT COUNT(*) AS n FROM inv_counts WHERE location_id = ? AND status = 'open'`, loc)),
       };
     });
     router.get('/api/inventory/settings', 'location', async (ctx) => (await getInvSettings(app, ctx.locationId)));
@@ -209,7 +209,7 @@ export const inventoryModule: Module = {
 
     // --- places ---------------------------------------------------------------------------------------------------------
     router.get('/api/inventory/places', 'location', async (ctx) => {
-      defaultPlace(app, ctx.locationId);
+      await defaultPlace(app, ctx.locationId);
       return (await db.all(
         `SELECT p.*, (SELECT COUNT(DISTINCT s.article_id) FROM inv_stock s WHERE s.place_id = p.id AND s.qty != 0) AS articles FROM inv_places p WHERE p.location_id = ? ORDER BY p.is_default DESC, p.name`,
         ctx.locationId,
@@ -325,7 +325,7 @@ export const inventoryModule: Module = {
         }
         out.parent_id = b.parent_id ? String(b.parent_id) : null;
       }
-      if (b.supplier_contact_id !== undefined) out.supplier_contact_id = contactOf(loc, b.supplier_contact_id);
+      if (b.supplier_contact_id !== undefined) out.supplier_contact_id = await contactOf(loc, b.supplier_contact_id);
       if (b.default_place_id !== undefined) {
         if (b.default_place_id && !(await db.get('SELECT 1 FROM inv_places WHERE id = ? AND location_id = ?', String(b.default_place_id), loc))) throw bad('Lagerort nicht gefunden');
         out.default_place_id = b.default_place_id ? String(b.default_place_id) : null;
@@ -341,13 +341,13 @@ export const inventoryModule: Module = {
 
     router.post('/api/inventory/articles', 'location', async (ctx) => {
       const b = { ...(ctx.body ?? {}) };
-      if (!str(b.sku, 'Artikelnummer')) b.sku = nextSku(ctx.locationId);
-      const f = cleanArticle(ctx.locationId, b);
+      if (!str(b.sku, 'Artikelnummer')) b.sku = await nextSku(ctx.locationId);
+      const f = await cleanArticle(ctx.locationId, b);
       const row = { id: id(), location_id: ctx.locationId, description: '', ean: '', unit: 'Stk', variant: '', min_stock: 0, reorder_qty: 0, avg_cost_cents: 0, last_cost_cents: 0, supplier_name: '', supplier_sku: '', track: 1, auto_issue: 1, active: 1, low_notified: 0, created_at: now(), updated_at: now(), ...f };
       const initial = q3(num(b.initial_qty, 0));
       await db.tx(async () => {
         await db.insert('inv_articles', row);
-        if (initial > 0) applyMovement(app, ctx.locationId, { article_id: row.id, type: 'receipt', qty: initial, unit_cost_cents: b.initial_cost_cents !== undefined ? Math.round(num(b.initial_cost_cents, 0)) : undefined, ref_type: 'manual', note: 'Anfangsbestand', user_id: userId(ctx) });
+        if (initial > 0) await applyMovement(app, ctx.locationId, { article_id: row.id, type: 'receipt', qty: initial, unit_cost_cents: b.initial_cost_cents !== undefined ? Math.round(num(b.initial_cost_cents, 0)) : undefined, ref_type: 'manual', note: 'Anfangsbestand', user_id: userId(ctx) });
       });
       return articleOut((await getArticle(app, ctx.locationId, row.id)));
     });
@@ -356,7 +356,7 @@ export const inventoryModule: Module = {
       if (!p) throw notFound('Produkt nicht gefunden');
       const existing = (await db.get<{ id: string }>('SELECT id FROM inv_articles WHERE location_id = ? AND product_id = ?', ctx.locationId, p.id));
       if (existing) return articleOut((await getArticle(app, ctx.locationId, existing.id)));
-      const f = cleanArticle(ctx.locationId, { sku: str(ctx.body?.sku, 'Artikelnummer') || nextSku(ctx.locationId), name: p.name, description: p.description, product_id: p.id });
+      const f = await cleanArticle(ctx.locationId, { sku: str(ctx.body?.sku, 'Artikelnummer') || (await nextSku(ctx.locationId)), name: p.name, description: p.description, product_id: p.id });
       const row = { id: id(), location_id: ctx.locationId, description: '', ean: '', unit: 'Stk', variant: '', min_stock: 0, reorder_qty: 0, avg_cost_cents: 0, last_cost_cents: 0, supplier_name: '', supplier_sku: '', track: 1, auto_issue: 1, active: 1, low_notified: 0, created_at: now(), updated_at: now(), ...f };
       await db.insert('inv_articles', row);
       return articleOut((await getArticle(app, ctx.locationId, row.id)));
@@ -366,7 +366,7 @@ export const inventoryModule: Module = {
       const places = (await placesOf([a.id], ctx.locationId)).get(a.id) ?? [];
       const movements = (await db.all(`SELECT m.*, p.name AS place FROM inv_movements m LEFT JOIN inv_places p ON p.id = m.place_id WHERE m.location_id = ? AND m.article_id = ? ORDER BY m.created_at DESC, m.rowid DESC LIMIT 50`, ctx.locationId, a.id));
       const variants = (await db.all('SELECT id, sku, name, variant FROM inv_articles WHERE location_id = ? AND parent_id = ? ORDER BY sku', ctx.locationId, a.id));
-      return { ...articleOut(a, places), movements, variants };
+      return { ...(await articleOut(a, places)), movements, variants };
     });
     router.patch('/api/inventory/articles/:id', 'location', async (ctx) => {
       const a = (await getArticle(app, ctx.locationId, ctx.params.id));
@@ -421,12 +421,12 @@ export const inventoryModule: Module = {
         user_id: userId(ctx),
         allowNegative: settings.allow_negative || b.type === 'correction',
       }));
-      return { id: r.id, balance: r.balance, low: r.low, article: articleOut((await getArticle(app, ctx.locationId, String(b.article_id)))) };
+      return { id: r.id, balance: r.balance, low: r.low, article: (await articleOut((await getArticle(app, ctx.locationId, String(b.article_id))))) };
     });
     router.post('/api/inventory/transfers', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const r = (await transferStock(app, ctx.locationId, { article_id: String(b.article_id ?? ''), from_place_id: String(b.from_place_id ?? ''), to_place_id: String(b.to_place_id ?? ''), qty: num(b.qty, NaN), note: str(b.note, 'Notiz', { max: 300 }), user_id: userId(ctx) }));
-      return { transfer_id: r.transfer_id, article: articleOut((await getArticle(app, ctx.locationId, String(b.article_id)))) };
+      return { transfer_id: r.transfer_id, article: (await articleOut((await getArticle(app, ctx.locationId, String(b.article_id))))) };
     });
 
     // --- valuation ------------------------------------------------------------------------------------------------------------------
@@ -436,7 +436,7 @@ export const inventoryModule: Module = {
       const v = (await valuation(app, ctx.locationId, asof));
       if (ctx.query.get('format') === 'csv') {
         await app.services.audit?.({ ctx, action: 'export:inventory/valuation', route: 'GET /api/inventory/valuation', summary: asof ?? 'aktuell' });
-        return { __raw: true, status: 200, headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="Inventory_valuation_${asof ?? today(app, ctx.locationId)}.csv"`, 'cache-control': 'no-store' }, body: semicolonCsv([['SKU', 'Name', 'Unit', 'Stock', 'Avg purchase price', 'Value'], ...v.rows.map((r) => [r.sku, r.name, r.unit, String(r.qty).replace('.', ','), moneyDe(r.avg_cost_cents), moneyDe(r.value_cents)]), ['', 'Total', '', '', '', moneyDe(v.total_cents)]]) };
+        return { __raw: true, status: 200, headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="Inventory_valuation_${asof ?? (await today(app, ctx.locationId))}.csv"`, 'cache-control': 'no-store' }, body: semicolonCsv([['SKU', 'Name', 'Unit', 'Stock', 'Avg purchase price', 'Value'], ...v.rows.map((r) => [r.sku, r.name, r.unit, String(r.qty).replace('.', ','), moneyDe(r.avg_cost_cents), moneyDe(r.value_cents)]), ['', 'Total', '', '', '', moneyDe(v.total_cents)]]) };
       }
       return v;
     });
@@ -470,7 +470,7 @@ export const inventoryModule: Module = {
       });
       return countReport(app, ctx.locationId, c.id);
     });
-    router.post('/api/inventory/counts/:id/close', 'location', (ctx) => closeCount(app, ctx.locationId, ctx.params.id, userId(ctx)));
+    router.post('/api/inventory/counts/:id/close', 'location', async (ctx) => (await closeCount(app, ctx.locationId, ctx.params.id, userId(ctx))));
     router.post('/api/inventory/counts/:id/cancel', 'location', async (ctx) => {
       const c = (await db.get<any>('SELECT * FROM inv_counts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!c) throw notFound('Inventur nicht gefunden');
@@ -506,7 +506,7 @@ export const inventoryModule: Module = {
     router.get('/api/inventory/orders', 'location', async (ctx) => {
       const status = ctx.query.get('status');
       return (await db.all(
-        `SELECT o.*, (SELECT COALESCE(SUM(ROUND(l.qty * l.unit_cost_cents)), 0) FROM inv_order_lines l WHERE l.order_id = o.id) AS total_cents, (SELECT COUNT(*) FROM inv_order_lines l WHERE l.order_id = o.id) AS lines
+        `SELECT o.*, (SELECT COALESCE(SUM(ROUND(CAST(l.qty * l.unit_cost_cents AS NUMERIC))), 0) FROM inv_order_lines l WHERE l.order_id = o.id) AS total_cents, (SELECT COUNT(*) FROM inv_order_lines l WHERE l.order_id = o.id) AS lines
          FROM inv_orders o WHERE o.location_id = ?${status === 'open' ? ` AND o.status IN ('draft', 'ordered', 'partial')` : status ? ' AND o.status = ?' : ''} ORDER BY o.created_at DESC LIMIT 300`,
         ctx.locationId,
         ...(status && status !== 'open' ? [status] : []),
@@ -520,7 +520,7 @@ export const inventoryModule: Module = {
       const lines = (await cleanLines(ctx.locationId, b.lines));
       const oid = id();
       await db.tx(async () => {
-        await db.insert('inv_orders', { id: oid, location_id: ctx.locationId, number: nextOrderNumber(ctx.locationId), contact_id: contact, supplier_name: supplier, status: 'draft', expected_at: b.expected_at ? String(b.expected_at).slice(0, 10) : null, notes: str(b.notes, 'Hinweise', { max: 2000 }), created_by: userId(ctx), created_at: now(), updated_at: now() });
+        await db.insert('inv_orders', { id: oid, location_id: ctx.locationId, number: (await nextOrderNumber(ctx.locationId)), contact_id: contact, supplier_name: supplier, status: 'draft', expected_at: b.expected_at ? String(b.expected_at).slice(0, 10) : null, notes: str(b.notes, 'Hinweise', { max: 2000 }), created_by: userId(ctx), created_at: now(), updated_at: now() });
         for (const l of lines) await db.insert('inv_order_lines', { id: id(), order_id: oid, location_id: ctx.locationId, ...l, received: 0 });
       });
       return orderOut(ctx.locationId, oid);
@@ -532,7 +532,7 @@ export const inventoryModule: Module = {
       if (o.status !== 'draft') throw bad('Nur Entwürfe lassen sich ändern');
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { updated_at: now() };
-      if (b.contact_id !== undefined) patch.contact_id = contactOf(ctx.locationId, b.contact_id);
+      if (b.contact_id !== undefined) patch.contact_id = await contactOf(ctx.locationId, b.contact_id);
       if (b.supplier_name !== undefined) patch.supplier_name = str(b.supplier_name, 'Lieferant', { max: 200 });
       if (b.expected_at !== undefined) patch.expected_at = b.expected_at ? String(b.expected_at).slice(0, 10) : null;
       if (b.notes !== undefined) patch.notes = str(b.notes, 'Hinweise', { max: 2000 });
@@ -580,7 +580,7 @@ export const inventoryModule: Module = {
           const qty = q3(num(l?.qty, NaN));
           if (!Number.isFinite(qty) || qty <= 0) continue;
           const cost = l?.unit_cost_cents === undefined || l?.unit_cost_cents === '' ? line.unit_cost_cents : Math.round(num(l.unit_cost_cents, NaN));
-          applyMovement(app, ctx.locationId, { article_id: line.article_id, place_id: l?.place_id ? String(l.place_id) : null, type: 'receipt', qty, unit_cost_cents: cost, ref_type: 'po', ref_id: o.id, note: `Bestellung ${o.number}${ctx.body?.note ? `: ${str(ctx.body.note, 'Notiz', { max: 200 })}` : ''}`, user_id: userId(ctx) });
+          await applyMovement(app, ctx.locationId, { article_id: line.article_id, place_id: l?.place_id ? String(l.place_id) : null, type: 'receipt', qty, unit_cost_cents: cost, ref_type: 'po', ref_id: o.id, note: `Bestellung ${o.number}${ctx.body?.note ? `: ${str(ctx.body.note, 'Notiz', { max: 200 })}` : ''}`, user_id: userId(ctx) });
           await db.run('UPDATE inv_order_lines SET received = ?, unit_cost_cents = ? WHERE id = ?', q3(line.received + qty), cost, line.id);
           booked++;
         }
@@ -602,32 +602,44 @@ export const inventoryModule: Module = {
     });
 
     // --- automatic goods issue ------------------------------------------------------------------------------------------------------------------
+    const syncLocks = new Map<string, Promise<any>>();
     const syncInvoice = async (loc: string, invoiceId: string, force = false) => {
-      const settings = (await getInvSettings(app, loc));
-      if (settings.auto_issue_on === 'off' && !force) return undefined;
-      const inv = (await db.get<any>(`SELECT id, number, kind, status, items FROM invoices WHERE id = ? AND location_id = ?`, invoiceId, loc));
-      if (!inv || inv.kind !== 'invoice') return undefined;
-      const ok = force ? ['sent', 'paid'].includes(inv.status) : settings.auto_issue_on === 'paid' ? inv.status === 'paid' : ['sent', 'paid'].includes(inv.status);
-      if (!ok) return undefined;
+      const key = `${loc}:${invoiceId}`;
+      const run = async () => {
+        const settings = (await getInvSettings(app, loc));
+        if (settings.auto_issue_on === 'off' && !force) return undefined;
+        const inv = (await db.get<any>(`SELECT id, number, kind, status, items FROM invoices WHERE id = ? AND location_id = ?`, invoiceId, loc));
+        if (!inv || inv.kind !== 'invoice') return undefined;
+        const ok = force ? ['sent', 'paid'].includes(inv.status) : settings.auto_issue_on === 'paid' ? inv.status === 'paid' : ['sent', 'paid'].includes(inv.status);
+        if (!ok) return undefined;
+        try {
+          return await issueForInvoice(app, loc, inv);
+        } catch (e) {
+          console.error('[inventory] auto issue', (e as Error).message);
+          return undefined;
+        }
+      };
+      const prev = syncLocks.get(key) ?? Promise.resolve();
+      const next = prev.then(run, run);
+      syncLocks.set(key, next);
       try {
-        return issueForInvoice(app, loc, inv);
-      } catch (e) {
-        console.error('[inventory] auto issue', (e as Error).message);
-        return undefined;
+        return await next;
+      } finally {
+        if (syncLocks.get(key) === next) syncLocks.delete(key);
       }
     };
-    app.events.on('invoice.paid', (e) => {
+    app.events.on('invoice.paid', async (e) => {
       const invoiceId = e.data?.invoice?.id;
-      if (invoiceId) syncInvoice(e.locationId, invoiceId);
+      if (invoiceId) await syncInvoice(e.locationId, invoiceId);
     });
-    app.afterWrite.push((ctx, route) => {
-      if (ctx.locationId && ctx.params.id && route.pattern.startsWith('/api/invoices')) syncInvoice(ctx.locationId, ctx.params.id);
+    app.afterWrite.push(async (ctx, route) => {
+      if (ctx.locationId && ctx.params.id && route.pattern.startsWith('/api/invoices')) await syncInvoice(ctx.locationId, ctx.params.id);
     });
     router.post('/api/inventory/issue-from-invoice/:invoiceId', 'location', async (ctx) => {
       const inv = (await db.get<any>('SELECT id, kind, status FROM invoices WHERE id = ? AND location_id = ?', ctx.params.invoiceId, ctx.locationId));
       if (!inv) throw notFound('Rechnung nicht gefunden');
       if (inv.kind !== 'invoice' || !['sent', 'paid'].includes(inv.status)) throw bad('Nur versendete oder bezahlte Rechnungen können ausgebucht werden');
-      return syncInvoice(ctx.locationId, inv.id, true) ?? { issued: [], unmatched: [] };
+      return (await syncInvoice(ctx.locationId, inv.id, true)) ?? { issued: [], unmatched: [] };
     });
   },
 };

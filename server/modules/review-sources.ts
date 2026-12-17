@@ -269,7 +269,7 @@ export const reviewSourcesModule: Module = {
           await db.update('review_items', cur.id, { ...fields, updated_at: now() });
           continue;
         }
-        const row = { id: id(), location_id: c.location_id, connection_id: c.id, source: c.source, external_id: ext, ...fields, contact_id: matchContact(c.location_id, fields.author), first_seen_at: now(), updated_at: now() };
+        const row = { id: id(), location_id: c.location_id, connection_id: c.id, source: c.source, external_id: ext, ...fields, contact_id: (await matchContact(c.location_id, fields.author)), first_seen_at: now(), updated_at: now() };
         await db.insert('review_items', row);
         // Reviews written before the connection existed are history, not news (the first sync imports them quietly).
         const old = firstSync && (!r.publishedAt || r.publishedAt < c.connected_at);
@@ -282,7 +282,7 @@ export const reviewSourcesModule: Module = {
       }
       for (const r of fresh) {
         const low = r.rating !== null && r.rating <= LOW;
-        if (r.contact_id) logActivity(app, c.location_id, r.contact_id, 'review.received', `${label} review: ${r.rating ? stars(r.rating) : ''}${r.text ? ` – ${String(r.text).slice(0, 80)}` : ''}`);
+        if (r.contact_id) await logActivity(app, c.location_id, r.contact_id, 'review.received', `${label} review: ${r.rating ? stars(r.rating) : ''}${r.text ? ` – ${String(r.text).slice(0, 80)}` : ''}`);
         if (low) void notifyTeam(app, c.location_id, `New ${label} review: ${r.rating}★ from ${r.author}`, `${r.author} gave ${r.rating} out of 5 stars:\n\n${r.text || '(no text)'}\n\n${r.link ? `View: ${r.link}\n` : ''}All reviews: ${app.baseUrl()}/app/reviews`);
         app.events.emit(c.location_id, 'review.received', { contactId: r.contact_id ?? undefined, reviewId: r.id, source: c.source, platform: label, rating: r.rating, comment: r.text, author: r.author, link: r.link, low });
       }
@@ -294,7 +294,7 @@ export const reviewSourcesModule: Module = {
       if (!a) throw bad('Platform no longer available');
       try {
         const r = await a.fetch(ctxFor(c));
-        const out = store(c, r.reviews, { mirror: a.mirror });
+        const out = await store(c, r.reviews, { mirror: a.mirror });
         await db.run(
           'UPDATE review_connections SET rating = COALESCE(?, rating), total = COALESCE(?, total), name = COALESCE(NULLIF(?, \'\'), name), profile_url = COALESCE(NULLIF(?, \'\'), profile_url), last_sync_at = ?, last_error = NULL, updated_at = ? WHERE id = ?',
           r.rating ?? null,
@@ -356,7 +356,7 @@ export const reviewSourcesModule: Module = {
       // Fetch right away (quietly: what is there now is history) so the rating shows without waiting a day.
       let result: unknown = null;
       if (source !== 'import' || config.rss_url) result = await sync(c).catch((e) => ({ error: (e as Error).message }));
-      return { ...connOut((await connOf(ctx.locationId, row.id))), sync: result };
+      return { ...(await connOut((await connOf(ctx.locationId, row.id)))), sync: result };
     });
     router.patch('/api/review-sources/:id', 'location', async (ctx) => {
       const cur = (await connOf(ctx.locationId, ctx.params.id));
@@ -393,7 +393,7 @@ export const reviewSourcesModule: Module = {
       const raw: unknown[] = Array.isArray(body) ? body : Array.isArray(body.reviews) ? body.reviews : [body];
       const list = raw.slice(0, 200).map((r) => (r && typeof r === 'object' ? reviewFromRecord(r as Record<string, unknown>, json(c.config).profile_url ?? '') : null)).filter((x): x is ReviewIn => !!x);
       if (!list.length) throw bad('No review found in request body (fields: author, rating, text, date, link, id)');
-      return { ok: true, ...store(c, list) };
+      return { ok: true, ...(await store(c, list)) };
     });
 
     // --- the unified list -----------------------------------------------------------------------------------------------
@@ -443,7 +443,7 @@ export const reviewSourcesModule: Module = {
       if (ctx.query.get('open') === '1') where.push(`reply_text = ''`);
       const conns = (await connMap(ctx.locationId));
       const items = (await db.all(`SELECT * FROM review_items WHERE ${where.join(' AND ')} ORDER BY COALESCE(published_at, first_seen_at) DESC LIMIT ?`, ...args, clampLimit(ctx.query.get('limit'), 100, 500))).map((r) => itemOut(r, conns));
-      return { items, summary: summary(ctx.locationId) };
+      return { items, summary: (await summary(ctx.locationId)) };
     });
     router.get('/api/review-items/summary', 'location', (ctx) => summary(ctx.locationId));
 
@@ -459,18 +459,18 @@ export const reviewSourcesModule: Module = {
     router.post('/api/review-items/:id/suggest-reply', 'location', async (ctx) => {
       const r = (await itemOf(ctx.locationId, ctx.params.id));
       const out = await draft(ctx.locationId, r, { tone: ctx.body?.tone, instruction: str(ctx.body?.instruction, 'Note', { max: 500 }), source: 'ai', userId: ctx.user?.id ?? null });
-      return { ...out, item: itemOut(itemOf(ctx.locationId, r.id), (await connMap(ctx.locationId))) };
+      return { ...out, item: itemOut((await itemOf(ctx.locationId, r.id)), (await connMap(ctx.locationId))) };
     });
     router.put('/api/review-items/:id/reply-draft', 'location', async (ctx) => {
       const r = (await itemOf(ctx.locationId, ctx.params.id));
       const t = str(ctx.body?.text, 'Draft', { required: true, max: MAX_REPLY });
       await db.run('UPDATE review_items SET reply_draft = ?, reply_draft_at = ?, reply_draft_source = ?, updated_at = ? WHERE id = ?', t, now(), r.reply_draft === t ? r.reply_draft_source : 'edited', now(), r.id);
-      return itemOut(itemOf(ctx.locationId, r.id), (await connMap(ctx.locationId)));
+      return itemOut((await itemOf(ctx.locationId, r.id)), (await connMap(ctx.locationId)));
     });
     router.delete('/api/review-items/:id/reply-draft', 'location', async (ctx) => {
       const r = (await itemOf(ctx.locationId, ctx.params.id));
       await db.run(`UPDATE review_items SET reply_draft = '', reply_draft_at = NULL, reply_draft_source = '', updated_at = ? WHERE id = ?`, now(), r.id);
-      return itemOut(itemOf(ctx.locationId, r.id), (await connMap(ctx.locationId)));
+      return itemOut((await itemOf(ctx.locationId, r.id)), (await connMap(ctx.locationId)));
     });
     /** Public reply through the platform's API; platforms without one answer 409 with the link to reply there. */
     router.post('/api/review-items/:id/reply', 'location', async (ctx) => {
@@ -485,7 +485,7 @@ export const reviewSourcesModule: Module = {
         throw e instanceof HttpError ? e : new HttpError(502, (e as Error).message);
       });
       await db.run(`UPDATE review_items SET reply_text = ?, reply_at = ?, reply_draft = '', reply_draft_at = NULL, reply_draft_source = '', updated_at = ? WHERE id = ?`, t, now(), now(), r.id);
-      return itemOut(itemOf(ctx.locationId, r.id), (await connMap(ctx.locationId)));
+      return itemOut((await itemOf(ctx.locationId, r.id)), (await connMap(ctx.locationId)));
     });
     // Auto-draft for new reviews when the reply settings say so (a draft only – never posted).
     app.events.on('review.received', async (e) => {

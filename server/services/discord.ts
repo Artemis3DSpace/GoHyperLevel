@@ -165,6 +165,8 @@ export type GatewayStatus = 'idle' | 'connecting' | 'ready' | 'stopped' | 'error
  * drops, reconnect with backoff, stop for good on fatal close codes.
  */
 export class DiscordGateway {
+  private dispatches = new Set<Promise<void>>();
+  private dispatchChain: Promise<void> = Promise.resolve();
   status: GatewayStatus = 'idle';
   error = '';
   private ws?: WsLike;
@@ -179,7 +181,7 @@ export class DiscordGateway {
   private stopped = false;
 
   constructor(
-    private o: { token: string; intents?: number; socket: WsFactory; onDispatch: (t: string, d: any) => void; onState?: (status: GatewayStatus, error?: string) => void; url?: string },
+    private o: { token: string; intents?: number; socket: WsFactory; onDispatch: (t: string, d: any) => void | Promise<void>; onState?: (status: GatewayStatus, error?: string) => void; url?: string },
   ) {}
 
   get token() {
@@ -189,6 +191,11 @@ export class DiscordGateway {
   start() {
     this.stopped = false;
     this.connect(false);
+  }
+
+  /** Waits until all dispatched events (e.g. inbound messages) have finished. */
+  async idle(): Promise<void> {
+    while (this.dispatches.size) await Promise.all([...this.dispatches]);
   }
 
   stop() {
@@ -283,11 +290,11 @@ export class DiscordGateway {
             this.retries = 0;
             this.set('ready');
           }
-          try {
-            this.o.onDispatch(String(p.t), p.d);
-          } catch (e) {
-            console.error('[discord] dispatch', e);
-          }
+          const run = () => Promise.resolve().then(() => this.o.onDispatch(String(p.t), p.d)).catch((e) => console.error('[discord] dispatch', e));
+          const pending = this.dispatchChain.then(run, run);
+          this.dispatchChain = pending;
+          this.dispatches.add(pending);
+          pending.finally(() => this.dispatches.delete(pending));
           break;
       }
     };

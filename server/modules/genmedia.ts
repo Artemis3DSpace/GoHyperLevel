@@ -88,14 +88,14 @@ export const genmediaModule: Module = {
     app.services.workflowTriggers = [...(app.services.workflowTriggers ?? []), 'genmedia.completed'];
     app.onTick(() => pollDue(app));
 
-    app.guards.push((ctx) => {
+    app.guards.push(async (ctx) => {
       if (!ctx.path.startsWith('/api/genmedia')) return;
       const u = ctx.user;
       if (u?.role === 'admin') return;
       if (u?.permissions && !CONTENT_AREAS.some((a) => u.permissions!.includes(a))) throw new HttpError(403, 'Kein Zugriff auf das KI-Studio');
       // SaaS plan: closed when the plan leaves out every content area.
-      const blocked = app.services.saasAreaBlocked as ((loc: string, area: string) => boolean) | undefined;
-      if (ctx.locationId && blocked && CONTENT_AREAS.every((a) => blocked(ctx.locationId, a))) throw new HttpError(403, 'Das KI-Studio ist in diesem Tarif nicht enthalten');
+      const blocked = app.services.saasAreaBlocked as ((loc: string, area: string) => Promise<boolean>) | undefined;
+      if (ctx.locationId && blocked && (await Promise.all(CONTENT_AREAS.map((a) => blocked(ctx.locationId, a)))).every(Boolean)) throw new HttpError(403, 'Das KI-Studio ist in diesem Tarif nicht enthalten');
     });
 
     // Reference/audio inputs are only needed while their jobs run: drop them after 30 days.
@@ -189,8 +189,8 @@ export const genmediaModule: Module = {
       kick(app, job.id);
       return jobOut(app, job);
     });
-    router.get('/api/genmedia/jobs/:id', 'location', (ctx) => {
-      const j = jobOut(app, mine(ctx));
+    router.get('/api/genmedia/jobs/:id', 'location', async (ctx) => {
+      const j = jobOut(app, (await mine(ctx)));
       return { ...j, cost_text: costText(j.cost) };
     });
     router.post('/api/genmedia/jobs/:id/rerun', 'location', async (ctx) => {
@@ -230,12 +230,12 @@ export const genmediaModule: Module = {
       } catch {
         /* best effort */
       }
-      return jobOut(app, getJob(app, job.id));
+      return jobOut(app, (await getJob(app, job.id)));
     });
     router.delete('/api/genmedia/jobs/:id', 'location', async (ctx) => {
       const job = (await mine(ctx));
       if (!TERMINAL.includes(job.status)) throw bad('Läuft noch – bitte erst abbrechen');
-      deleteJob(app, job);
+      await deleteJob(app, job);
       return { ok: true };
     });
     router.post('/api/genmedia/jobs/:id/library', 'location', async (ctx) => {
@@ -243,7 +243,7 @@ export const genmediaModule: Module = {
       if (job.status !== 'succeeded' || !(job.results ?? []).length) throw bad('Kein fertiges Ergebnis');
       const index = ctx.body?.index !== undefined && ctx.body.index !== null ? Number(ctx.body.index) : undefined;
       if (index !== undefined && !(index >= 0 && index < job.results.length)) throw bad('Ergebnis nicht gefunden');
-      return { uploads: addToLibrary(app, job, index) };
+      return { uploads: (await addToLibrary(app, job, index)) };
     });
     router.post('/api/genmedia/jobs/:id/social', 'location', async (ctx) => {
       const job = (await mine(ctx));
@@ -257,9 +257,9 @@ export const genmediaModule: Module = {
         // Images go through the regular route (rights, SaaS plan, audit log of the social planner).
         return relayRoute(app, ctx, 'POST', '/api/social/posts', { integration_ids: ids, content, type, date: ctx.body?.date, upload_ids: uploads.filter((u) => u.mime.startsWith('image/')).slice(0, 4).map((u) => u.id) });
       }
-      if (ctx.user) checkArea(app, ctx, ctx.locationId, 'social', 'POST');
+      if (ctx.user) await checkArea(app, ctx, ctx.locationId, 'social', 'POST');
       if (!app.services.socialPost) throw new HttpError(409, 'Social Planner ist nicht verfügbar');
-      return app.services.socialPost(ctx.locationId, { integrationIds: ids, content, type, date: ctx.body?.date, mediaUrls: uploads.map((u) => u.url).slice(0, 1), video: true, title: str(ctx.body?.title, 'Titel', { max: 100 }), userId: ctx.user?.id, source: 'KI-Studio' });
+      return (await app.services.socialPost(ctx.locationId, { integrationIds: ids, content, type, date: ctx.body?.date, mediaUrls: uploads.map((u) => u.url).slice(0, 1), video: true, title: str(ctx.body?.title, 'Titel', { max: 100 }), userId: ctx.user?.id, source: 'KI-Studio' }));
     });
 
     // --- input files (reference images, audio for transcription) -------------------------------------

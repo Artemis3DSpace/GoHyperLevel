@@ -264,7 +264,7 @@ export const blogModule: Module = {
         id: id(),
         location_id: ctx.locationId,
         funnel_id: f.id,
-        slug: uniqueSlug(f.id, b.slug || base.title),
+        slug: (await uniqueSlug(f.id, b.slug || base.title)),
         excerpt: '',
         cover_image: '',
         content: '',
@@ -278,7 +278,7 @@ export const blogModule: Module = {
       };
       await db.insert('blog_posts', p);
       if (p.status === 'published') app.events.emit(ctx.locationId, 'blog.post_published', { postId: p.id, funnelId: f.id, title: p.title, url: postUrl(f, p) });
-      return { ...out(f, getPost(f.id, p.id)), content: p.content };
+      return { ...out(f, (await getPost(f.id, p.id))), content: p.content };
     });
     router.get('/api/funnels/:id/posts/:pid', 'location', async (ctx) => {
       const f = (await mustFunnel(ctx.locationId, ctx.params.id));

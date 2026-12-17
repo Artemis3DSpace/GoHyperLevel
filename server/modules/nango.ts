@@ -212,7 +212,7 @@ export const nangoModule: Module = {
       const remote = (await call(() => client(cfg).listConnections(uid))).filter((c) => c.end_user_id === uid && c.connection_id && INTEGRATION_RE.test(c.integration));
       for (const r of remote) {
         const failed = r.errors.some((e) => e.type === 'auth');
-        upsertConnection(loc, { integration: r.integration, connection_id: r.connection_id, provider: r.provider, status: failed ? 'error' : 'active', reason: failed ? 'Sign-in expired or invalid – please reconnect.' : '' });
+        await upsertConnection(loc, { integration: r.integration, connection_id: r.connection_id, provider: r.provider, status: failed ? 'error' : 'active', reason: failed ? 'Sign-in expired or invalid – please reconnect.' : '' });
       }
       for (const l of (await connections(loc))) if (!remote.some((r) => r.connection_id === l.connection_id && r.integration === l.integration)) await db.run('DELETE FROM nango_connections WHERE id = ?', l.id);
       await db.run(`UPDATE nango_attempts SET status = 'expired' WHERE location_id = ? AND status = 'pending' AND expires_at < ?`, loc, now());
@@ -246,12 +246,12 @@ export const nangoModule: Module = {
       try {
         const r = await client(cfg).proxy({ method, path, query, body, headers, connectionId: conn.connection_id, integration });
         const ms = Date.now() - started;
-        logCall(loc, { integration, method, path, status: r.status, ok: r.ok, error: r.ok ? '' : `HTTP ${r.status}`, source: opts.source, ms });
+        await logCall(loc, { integration, method, path, status: r.status, ok: r.ok, error: r.ok ? '' : `HTTP ${r.status}`, source: opts.source, ms });
         if (conn.status !== 'active' && r.ok) await db.run(`UPDATE nango_connections SET status = 'active', status_reason = '', updated_at = ? WHERE id = ?`, now(), conn.id);
         return { integration, method, path, status: r.status, ok: r.ok, data: r.data, ms };
       } catch (e) {
         const ms = Date.now() - started;
-        logCall(loc, { integration, method, path, status: e instanceof NangoError ? e.upstream : 0, ok: false, error: (e as Error).message, source: opts.source, ms });
+        await logCall(loc, { integration, method, path, status: e instanceof NangoError ? e.upstream : 0, ok: false, error: (e as Error).message, source: opts.source, ms });
         if (e instanceof NangoError) {
           if (e.upstream === 424 || e.code === 'refresh_token_external_error' || e.code === 'connection_refresh_backoff') await db.run(`UPDATE nango_connections SET status = 'error', status_reason = ?, updated_at = ? WHERE id = ?`, e.message.slice(0, 300), now(), conn.id);
           if (e.code === 'unknown_connection' || e.code === 'connection_not_found') await db.run('DELETE FROM nango_connections WHERE id = ?', conn.id);
@@ -279,8 +279,8 @@ export const nangoModule: Module = {
         allow_private: !!cfg?.allowPrivate,
         webhook_url: `${app.baseUrl()}/hooks/nango`,
         cloud: (cfg?.base ?? '') === NANGO_CLOUD,
-        connections: n(`SELECT COUNT(*) AS n FROM nango_connections WHERE status = 'active'`),
-        locations: n(`SELECT COUNT(DISTINCT location_id) AS n FROM nango_connections WHERE status = 'active'`),
+        connections: (await n(`SELECT COUNT(*) AS n FROM nango_connections WHERE status = 'active'`)),
+        locations: (await n(`SELECT COUNT(DISTINCT location_id) AS n FROM nango_connections WHERE status = 'active'`)),
       };
     };
     router.get('/api/agency/nango', 'admin', () => agencyView());
@@ -315,14 +315,14 @@ export const nangoModule: Module = {
         }
       }
       if (ctx.body.allow_private !== undefined) next.allow_private = ctx.body.allow_private === true;
-      saveAgency(next);
+      await saveAgency(next);
       cache.clear();
       await app.services.audit?.({ ctx, action: 'nango.settings', summary: `Nango set up: ${base}` });
       return agencyView();
     });
     router.delete('/api/agency/nango', 'admin', async (ctx) => {
       if (ctx.viaApiKey) throw new HttpError(403, 'Change Nango access only while signed in');
-      saveAgency({});
+      await saveAgency({});
       cache.clear();
       await app.services.audit?.({ ctx, action: 'nango.settings', summary: 'Nango access removed' });
       return agencyView();
@@ -342,7 +342,7 @@ export const nangoModule: Module = {
         configured: !!cfg,
         is_admin: ctx.user?.role === 'admin',
         end_user_id: endUserFor(loc),
-        allow: allowOf(loc),
+        allow: (await allowOf(loc)),
         connections: (await connections(loc)).map(connOut),
         pending: (await db.all(`SELECT id, integration, mode, created_at FROM nango_attempts WHERE location_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC`, loc, now())),
       };
@@ -414,7 +414,7 @@ export const nangoModule: Module = {
       await app.services.audit?.({ ctx, action: 'nango.disconnect', summary: `Nango connection disconnected: ${row.integration}`, locationId: ctx.locationId, entityId: row.id });
       return { ok: true };
     });
-    router.put('/api/nango/allow', 'location', (ctx) => {
+    router.put('/api/nango/allow', 'location', async (ctx) => {
       // An API key or MCP client must not widen its own allow-list.
       if (ctx.via !== 'session') throw new HttpError(403, 'Change grants only while signed in in HyperLevel.');
       let allow: AllowEntry[];
@@ -423,7 +423,7 @@ export const nangoModule: Module = {
       } catch (e) {
         throw bad((e as Error).message);
       }
-      saveAllow(ctx.locationId, allow);
+      await saveAllow(ctx.locationId, allow);
       return { allow };
     });
     router.get('/api/nango/calls', 'location', async (ctx) =>
@@ -462,7 +462,7 @@ export const nangoModule: Module = {
       const op = String(p.operation ?? '');
       if (op === 'deletion') await db.run('DELETE FROM nango_connections WHERE location_id = ? AND integration = ? AND connection_id = ?', loc, integration, connectionId);
       else if ((op === 'creation' || op === 'override') && p.success === true) {
-        upsertConnection(loc, { integration, connection_id: connectionId, provider: String(p.provider ?? '').slice(0, 100), status: 'active', reason: '' });
+        await upsertConnection(loc, { integration, connection_id: connectionId, provider: String(p.provider ?? '').slice(0, 100), status: 'active', reason: '' });
       } else if (op === 'refresh') {
         const row = (await db.get('SELECT id FROM nango_connections WHERE location_id = ? AND integration = ? AND connection_id = ?', loc, integration, connectionId));
         if (row) await db.run('UPDATE nango_connections SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?', p.success ? 'active' : 'error', p.success ? '' : stripControl(String(p.error?.description ?? p.error?.message ?? 'Token refresh failed – please reconnect.')).slice(0, 300), now(), row.id);

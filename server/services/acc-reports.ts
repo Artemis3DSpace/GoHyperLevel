@@ -408,7 +408,7 @@ export async function openItems(app: App, locationId: string, type: 'receivable'
     `SELECT l.account, e.doc_ref, SUM(CASE l.side WHEN 'S' THEN l.cents ELSE -l.cents END) AS bal, MIN(e.doc_date) AS date,
             MAX(NULLIF(e.party_name, '')) AS party, MIN(e.due_date) AS due
      FROM acc_lines l JOIN acc_entries e ON e.id = l.entry_id JOIN acc_accounts a ON a.location_id = l.location_id AND a.number = l.account
-     WHERE l.location_id = ? AND a.kind = ? AND e.date <= ? GROUP BY l.account, e.doc_ref HAVING bal != 0 ORDER BY date, e.doc_ref`,
+     WHERE l.location_id = ? AND a.kind = ? AND e.date <= ? GROUP BY l.account, e.doc_ref HAVING SUM(CASE l.side WHEN 'S' THEN l.cents ELSE -l.cents END) != 0 ORDER BY date, e.doc_ref`,
     locationId, type, asof,
   ));
   const day = (s: string) => Math.floor(Date.parse(`${s}T00:00:00Z`) / 864e5);

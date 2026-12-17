@@ -27,7 +27,7 @@ const token = (extra: Record<string, unknown> = {}, key = privateKey, kid = 'k1'
 
 describe('Pub/Sub token check (pure)', () => {
   const jwks = () => new JwksCache(async () => ({ keys: [jwk] }));
-  const verify = (tok: string, o: Partial<Parameters<typeof verifyPubSubJwt>[1]> = {}) => verifyPubSubJwt(tok, { jwks: jwks(), audience: ENDPOINT, serviceAccount: SA, ...o });
+  const verify = async (tok: string, o: Partial<Parameters<typeof verifyPubSubJwt>[1]> = {}) => (await verifyPubSubJwt(tok, { jwks: jwks(), audience: ENDPOINT, serviceAccount: SA, ...o }));
 
   it('accepts a Google-signed token for the audience and service account', async () => {
     await expect(verify(token())).resolves.toEqual({ email: SA });
@@ -92,12 +92,12 @@ describe('Gmail push over Pub/Sub', () => {
       headers: { 'content-type': 'application/json', ...(opts.bearer ? { authorization: `Bearer ${opts.bearer}` } : {}) },
       body: JSON.stringify(opts.body ?? { message: { data: Buffer.from(JSON.stringify({ emailAddress: opts.address ?? 'inhaber@gmail.example', historyId: '9999' })).toString('base64'), messageId: `m${Math.random()}` }, subscription: 'projects/p/subscriptions/s' }),
     });
-  const until = async (fn: () => boolean, ms = 3000) => {
+  const until = async (fn: () => boolean | Promise<boolean>, ms = 3000) => {
     for (let i = 0; i < ms / 15; i++) {
-      if (fn()) return true;
+      if (await fn()) return true;
       await new Promise((r) => setTimeout(r, 15));
     }
-    return fn();
+    return await fn();
   };
 
   it('agency settings: validated, with the push URL (secret inside) shown to admins only', async () => {
@@ -109,7 +109,7 @@ describe('Gmail push over Pub/Sub', () => {
     secret = new URL(r.data.gmail.push_url).searchParams.get('key')!;
     expect(secret).toHaveLength(32);
     expect(r.data.graph.ready).toBe(false);
-    expect(openSecret(t.app, JSON.parse(t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'mailbox_push'`)!.value).secret)).toBe(secret);
+    expect(openSecret(t.app, JSON.parse((await t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'mailbox_push'`))!.value).secret)).toBe(secret);
     // A client login cannot read it.
     await t.api.post('/api/users', { email: 'kunde@example.com', name: 'Kunde', password: 'geheim123', role: 'member', locations: [t.api.location] });
     const { login } = await import('./mailbox-helpers.js');
@@ -130,7 +130,7 @@ describe('Gmail push over Pub/Sub', () => {
     const r = await push({ key: secret });
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ ok: true, mailboxes: 1 });
-    expect(await until(() => msgs(t, 'subject = ?', 'Per Push').length === 1)).toBe(true);
+    expect(await until(async () => (await msgs(t, 'subject = ?', 'Per Push')).length === 1)).toBe(true);
   });
 
   it('ignores addresses it does not know and unreadable bodies (acknowledged, nothing happens)', async () => {
@@ -166,21 +166,21 @@ describe('Gmail push over Pub/Sub', () => {
     const calls = fake.calls(/\/watch$/).length;
     await t.app.services.mailboxPush.renewDue();
     expect(fake.calls(/\/watch$/).length).toBe(calls);
-    t.app.db.run(`UPDATE mailboxes SET push = json_set(push, '$.expires_at', ?) WHERE id = ?`, new Date(Date.now() + 3600_000).toISOString(), mb);
+    await t.app.db.run(`UPDATE mailboxes SET push = json_set(push, '$.expires_at', ?) WHERE id = ?`, new Date(Date.now() + 3600_000).toISOString(), mb);
     await t.app.services.mailboxPush.renewDue();
     expect(fake.calls(/\/watch$/).length).toBe(calls + 1);
-    expect(Date.parse(box(t, mb).push.expires_at)).toBeGreaterThan(Date.now() + 5 * 864e5);
+    expect(Date.parse((await box(t, mb)).push.expires_at)).toBeGreaterThan(Date.now() + 5 * 864e5);
   });
 
   it('polling keeps working when push cannot be set up, and the reason is shown', async () => {
     await t.api.put('/api/agency/mailbox-push', { gmail_topic: '' });
     const r = await t.api.post(`/api/mailboxes/${mb}/push`, {});
     expect(r.status).toBe(409);
-    expect(box(t, mb).push.error).toMatch(/Pub\/Sub-Thema/);
+    expect((await box(t, mb)).push.error).toMatch(/Pub\/Sub-Thema/);
     fake.gmail.add({ id: 'p3', from: 'Poll <poll@kunde.example>', subject: 'Nur Abruf' });
-    t.app.db.run('UPDATE mailboxes SET next_sync_at = ?, sync_due = 0 WHERE id = ?', new Date(Date.now() - 1000).toISOString(), mb);
+    await t.app.db.run('UPDATE mailboxes SET next_sync_at = ?, sync_due = 0 WHERE id = ?', new Date(Date.now() - 1000).toISOString(), mb);
     await t.app.tick();
-    expect(msgs(t, 'subject = ?', 'Nur Abruf')).toHaveLength(1);
+    expect((await msgs(t, 'subject = ?', 'Nur Abruf'))).toHaveLength(1);
     await t.api.put('/api/agency/mailbox-push', { gmail_topic: TOPIC });
   });
 
@@ -191,10 +191,10 @@ describe('Gmail push over Pub/Sub', () => {
     expect(r.data).toMatchObject({ ok: true, revoked: true });
     expect(fake.g.stopped).toBe(stopped + 1);
     expect(fake.g.revoked).toContain('g-refresh-1');
-    expect(t.app.db.all('SELECT id FROM mailboxes')).toHaveLength(0);
-    expect(t.app.db.all('SELECT * FROM mailbox_messages')).toHaveLength(0);
+    expect((await t.app.db.all('SELECT id FROM mailboxes'))).toHaveLength(0);
+    expect((await t.app.db.all('SELECT * FROM mailbox_messages'))).toHaveLength(0);
     // The mail stays in the conversations.
-    expect(msgs(t, 'subject = ?', 'Per Push')).toHaveLength(1);
+    expect((await msgs(t, 'subject = ?', 'Per Push'))).toHaveLength(1);
     expect(await (await push({ key: secret })).json()).toEqual({ ok: true, mailboxes: 0 });
     void syncNow;
   });

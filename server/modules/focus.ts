@@ -185,7 +185,7 @@ export const focusModule: Module = {
     router.get('/api/focus/status', 'location', async (ctx) => {
       const block = (await aiBlock(ctx));
       const why = block === 'off' ? (((await app.services.aiReady?.(ctx.locationId)) as string | null) ?? 'Der KI-Assistent ist nicht verfügbar.') : block === 'limit' ? `Du hast in der letzten Stunde schon ${HOURLY} Fragen an die KI gestellt – bis dahin antworten feste Regeln.` : null;
-      return { ai: !block, reason: why, hourly: HOURLY, used: (await aiUsed(ctx)), can_save: !denial(app, ctx, '/api/boards') };
+      return { ai: !block, reason: why, hourly: HOURLY, used: (await aiUsed(ctx)), can_save: !(await denial(app, ctx, '/api/boards')) };
     });
 
     router.post('/api/focus/ask', 'location', async (ctx) => {

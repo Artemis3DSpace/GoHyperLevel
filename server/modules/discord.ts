@@ -87,7 +87,7 @@ export const discordModule: Module = {
         });
       } catch (e) {
         console.error('[discord] message failed', e);
-        noteError(app, loc, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
+        await noteError(app, loc, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
       }
     };
     const ensure = async (loc: string) => {
@@ -118,7 +118,7 @@ export const discordModule: Module = {
       for (const a of (await accountsOf(app, CH))) {
         live.add(a.location_id);
         // A fatal error (bad token, missing intent) waits for new settings instead of hammering Discord.
-        if (gateways.get(a.location_id)?.status !== 'error') ensure(a.location_id);
+        if (gateways.get(a.location_id)?.status !== 'error') await ensure(a.location_id);
       }
       for (const [loc, g] of gateways) if (!live.has(loc)) (g.stop(), gateways.delete(loc));
     });
@@ -184,14 +184,14 @@ export const discordModule: Module = {
       const a = (await saveAccount(app, ctx.locationId, CH, { config, secrets, info, enabled: b.enabled === undefined ? undefined : !!b.enabled }));
       const g = gateways.get(ctx.locationId);
       if (g && (g.status === 'error' || g.token !== a.secrets.bot_token)) (g.stop(), gateways.delete(ctx.locationId));
-      ensure(ctx.locationId);
+      await ensure(ctx.locationId);
       return out(ctx.locationId, a);
     });
 
-    router.delete('/api/settings/channels/discord', 'location', (ctx) => {
+    router.delete('/api/settings/channels/discord', 'location', async (ctx) => {
       gateways.get(ctx.locationId)?.stop();
       gateways.delete(ctx.locationId);
-      deleteAccount(app, ctx.locationId, CH);
+      await deleteAccount(app, ctx.locationId, CH);
       return { ok: true };
     });
 
@@ -246,7 +246,7 @@ export const discordModule: Module = {
             const dm = await rest(a, 'POST', '/users/@me/channels', { recipient_id: ident.external_id });
             channelId = String(dm?.id ?? '');
             if (!SNOWFLAKE.test(channelId)) throw new Error('Discord hat keinen Direktnachrichten-Kanal geöffnet');
-            linkIdentity(app, loc, CH, ident.external_id, c.id, { data: { dm_channel_id: channelId } });
+            await linkIdentity(app, loc, CH, ident.external_id, c.id, { data: { dm_channel_id: channelId } });
           }
         }
         const r = await rest(a, 'POST', `/channels/${channelId}/messages`, payload);
@@ -299,7 +299,7 @@ export const discordModule: Module = {
       const a = (await getAccount(app, ctx.params.loc, CH));
       if (!a?.config.public_key) throw notFound();
       if (!verifyInteraction(ctx.rawBody, header(ctx.req.headers, 'x-signature-ed25519'), header(ctx.req.headers, 'x-signature-timestamp'), a.config.public_key)) throw new HttpError(401, 'invalid request signature');
-      noteWebhook(app, a.location_id, CH);
+      await noteWebhook(app, a.location_id, CH);
       const i = ctx.body ?? {};
       if (i.type === 1) return { type: 1 }; // PING when the URL is saved in the Developer Portal
       const user = i.member?.user ?? i.user;
@@ -321,7 +321,7 @@ export const discordModule: Module = {
           identityData: dm ? { dm_channel_id: String(i.channel_id ?? ''), last_from: 'dm' } : { last_from: 'command' },
         });
       } catch (e) {
-        noteError(app, a.location_id, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
+        await noteError(app, a.location_id, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
       }
       const reply = String(a.config.command_reply || 'Danke! Wir antworten dir per Direktnachricht.');
       return { type: 4, data: { content: render(reply, {}).slice(0, TEXT_LIMIT), flags: 64 } };

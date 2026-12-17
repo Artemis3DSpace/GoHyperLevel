@@ -208,7 +208,7 @@ export async function sendBatch(app: App, campaign: any): Promise<number> {
   }
   const count = async (status: string) => (await app.db.get<{ n: number }>(`SELECT COUNT(*) n FROM campaign_recipients WHERE campaign_id = ? AND status = ?`, campaign.id, status))!.n;
   // Done when nothing waits and nothing is on its way (a batch running at the same time may still be sending its share).
-  if (!count('pending') && !count('sending')) {
+  if (!(await count('pending')) && !(await count('sending'))) {
     const ab: AbConfig | null | undefined = campaign.ab;
     if (ab?.enabled && ab.phase === 'test' && (await count('held')) > 0) {
       // The test mails are out: the clock for the winner starts now.
@@ -298,12 +298,12 @@ export async function createResend(app: App, parent: any): Promise<string | null
 export async function runTick(app: App) {
   const { db } = app;
   for (const parent of parseRows((await db.all(`SELECT * FROM campaigns WHERE status = 'sent' AND resend IS NOT NULL AND json_extract(resend, '$.status') = 'waiting' LIMIT 50`)), CAMPAIGN_JSON)) {
-    if (isDue(parent.resend, parent.sent_at)) createResend(app, parent);
+    if (isDue(parent.resend, parent.sent_at)) await createResend(app, parent);
   }
   const due = parseRows((await db.all(`SELECT * FROM campaigns WHERE status = 'scheduled' AND scheduled_at <= ?`, now())), CAMPAIGN_JSON);
-  for (const c of due) startSending(app, c);
+  for (const c of due) await startSending(app, c);
   for (const c of parseRows((await db.all(`SELECT * FROM campaigns WHERE status = 'testing'`)), CAMPAIGN_JSON)) {
-    if (c.ab?.decide_at && c.ab.decide_at <= now()) releaseWinner(app, c, 'auto');
+    if (c.ab?.decide_at && c.ab.decide_at <= now()) await releaseWinner(app, c, 'auto');
   }
   for (const c of parseRows((await db.all(`SELECT * FROM campaigns WHERE status = 'sending'`)), CAMPAIGN_JSON)) await sendBatch(app, c);
 }

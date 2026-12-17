@@ -3,17 +3,27 @@ import { sql, type SQL } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { migrate as migrateDrizzle } from 'drizzle-orm/postgres-js/migrator';
 import type { MigrationConfig } from 'drizzle-orm/migrator';
+import { POSTGRES_GUARD_ERRORS } from './postgres-guard-errors.js';
 
 type Row = Record<string, unknown>;
 type TableName = readonly [string, ...string[]];
 
 export class PostgresOperationError extends Error {
   readonly code?: string;
+  /** Column named by a constraint error when PostgreSQL reports one. */
+  readonly column?: string;
   constructor(error: unknown) {
-    super('PostgreSQL operation failed', { cause: error });
+    const cause = typeof error === 'object' && error !== null && 'cause' in error ? (error as { cause?: unknown }).cause : error;
+    const c = typeof cause === 'object' && cause !== null ? (cause as Record<string, unknown>) : {};
+    const rawCode = c.code;
+    const code = typeof rawCode === 'string' && /^[A-Z0-9]{5}$/.test(rawCode) ? rawCode : undefined;
+    const guardMessage = code && Object.hasOwn(POSTGRES_GUARD_ERRORS, code) ? POSTGRES_GUARD_ERRORS[code] : undefined;
+    super(guardMessage ?? 'PostgreSQL operation failed', { cause: error });
     this.name = 'PostgresOperationError';
-    const cause = typeof error === 'object' && error !== null && 'cause' in error ? error.cause : error;
-    if (typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string' && /^[A-Z0-9]{5}$/.test(cause.code)) this.code = cause.code;
+    this.code = code;
+    const msg = typeof c.message === 'string' ? c.message : '';
+    const col = typeof c.column_name === 'string' ? c.column_name : /column "([^"]+)"/.exec(msg)?.[1];
+    this.column = col || undefined;
   }
 }
 

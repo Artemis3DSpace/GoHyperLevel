@@ -271,7 +271,7 @@ async function prenotify(app: App, loc: string, runId: string) {
     const c = first.contact_id ? (await getContact(app, loc, first.contact_id)) : undefined;
     const mark = async (status: string, error = '') => (await app.db.run(`UPDATE sepa_items SET notify_status = ?, notify_error = ?, notified_at = ?, updated_at = ? WHERE id IN (${list.map(() => '?').join(',')})`, status, error, status === 'sent' ? now() : null, now(), ...list.map((i) => i.id)));
     if (!c?.email) {
-      mark('failed', 'Keine E-Mail-Adresse');
+      await mark('failed', 'Keine E-Mail-Adresse');
       continue;
     }
     const total = list.reduce((n, i) => n + i.amount_cents, 0);
@@ -288,10 +288,10 @@ async function prenotify(app: App, loc: string, runId: string) {
     };
     try {
       const msg = await sendToContact(app, loc, { contactId: c.id, channel: 'email', subject: render(s.prenotify_subject, vars), body: render(s.prenotify_body, vars), source: 'SEPA advance notice', ignoreDnd: true, purpose: 'transactional' });
-      if (msg.status === 'failed') mark('failed', clip(msg.error, 200) || 'Sending failed');
-      else mark('sent');
+      if (msg.status === 'failed') await mark('failed', clip(msg.error, 200) || 'Sending failed');
+      else await mark('sent');
     } catch (e) {
-      mark('failed', clip((e as Error).message, 200));
+      await mark('failed', clip((e as Error).message, 200));
     }
   }
 }
@@ -363,10 +363,10 @@ export async function submitRun(app: App, loc: string, runId: string, actor: Act
         `UPDATE sepa_mandates SET first_used_at = COALESCE(first_used_at, ?), last_used_at = CASE WHEN last_used_at IS NULL OR last_used_at < ? THEN ? ELSE last_used_at END, status = ?, final_next = CASE WHEN ? = 'FNAL' THEN 0 ELSE final_next END, updated_at = ? WHERE id = ?`,
         run.exec_date, run.exec_date, run.exec_date, next, it.seq, t, m.id,
       );
-      invAudit(app, loc, it.invoice_id, 'sepa.submitted', `SEPA direct debit submitted · ${money(it.amount_cents)} · due ${deYmd(run.exec_date)} · ${SEQ_LABELS[it.seq as SeqType] ?? it.seq} · Mandate ${it.mandate_ref}`, actor);
+      await invAudit(app, loc, it.invoice_id, 'sepa.submitted', `SEPA direct debit submitted · ${money(it.amount_cents)} · due ${deYmd(run.exec_date)} · ${SEQ_LABELS[it.seq as SeqType] ?? it.seq} · Mandate ${it.mandate_ref}`, actor);
     }
   });
-  for (const it of keep) if (it.contact_id) logActivity(app, loc, it.contact_id, 'sepa.submitted', `SEPA direct debit for ${money(it.amount_cents)} submitted (${it.remittance}, due ${deYmd(run.exec_date)})`);
+  for (const it of keep) if (it.contact_id) await logActivity(app, loc, it.contact_id, 'sepa.submitted', `SEPA direct debit for ${money(it.amount_cents)} submitted (${it.remittance}, due ${deYmd(run.exec_date)})`);
   return { run: (await mustRun(app, loc, run.id)), dropped, invoices: keep.map((i) => i.invoice_id!).filter(Boolean) };
 }
 
@@ -390,8 +390,8 @@ export async function cancelRun(app: App, loc: string, runId: string, actor: Act
   await app.db.tx(async () => {
     await app.db.run(`UPDATE sepa_items SET status = 'dropped', return_note = ?, updated_at = ? WHERE run_id = ? AND status IN ('draft', 'submitted')`, clip(reason, 200) || 'Run discarded', t, runId);
     await app.db.run(`UPDATE sepa_runs SET status = 'cancelled', closed_at = ?, note = CASE WHEN ? != '' THEN ? ELSE note END, updated_at = ? WHERE id = ?`, t, clip(reason, 300), clip(reason, 300), t, runId);
-    for (const mid of new Set(submitted.map((i) => i.mandate_id).filter(Boolean) as string[])) restoreMandate(app, mid, submitted.filter((i) => i.mandate_id === mid));
-    if (run.kind === 'debit') for (const it of submitted) invAudit(app, loc, it.invoice_id, 'sepa.withdrawn', `SEPA direct debit withdrawn${reason ? ` · ${clip(reason, 120)}` : ''}`, actor);
+    for (const mid of new Set(submitted.map((i) => i.mandate_id).filter(Boolean) as string[])) await restoreMandate(app, mid, submitted.filter((i) => i.mandate_id === mid));
+    if (run.kind === 'debit') for (const it of submitted) await invAudit(app, loc, it.invoice_id, 'sepa.withdrawn', `SEPA direct debit withdrawn${reason ? ` · ${clip(reason, 120)}` : ''}`, actor);
   });
   return { run: (await mustRun(app, loc, runId)), invoices: submitted.map((i) => i.invoice_id!).filter(Boolean) };
 }
@@ -426,7 +426,7 @@ export async function markPaid(app: App, loc: string, itemId: string, body: { pa
     }
   }
   await app.db.run(`UPDATE sepa_items SET status = 'paid', payment_id = ?, paid_at = ?, updated_at = ? WHERE id = ?`, paymentId, paidAt.toISOString(), now(), it.id);
-  maybeClose(app, it.run_id);
+  await maybeClose(app, it.run_id);
   return mustItem(app, loc, it.id);
 }
 
@@ -437,7 +437,7 @@ export async function markRunPaid(app: App, loc: string, runId: string, body: { 
   let paid = 0;
   for (const it of (await itemsOf(app, runId)).filter((i) => i.status === 'submitted')) {
     try {
-      markPaid(app, loc, it.id, body, actor);
+      await markPaid(app, loc, it.id, body, actor);
       paid++;
     } catch (e) {
       failed.push(`${it.end_to_end}: ${(e as Error).message}`);
@@ -479,14 +479,14 @@ export async function markReturned(app: App, loc: string, itemId: string, body: 
       : null);
   if (paymentId && inv) {
     try {
-      revertPayment(app, loc, inv.id, paymentId, actor, reason);
+      await revertPayment(app, loc, inv.id, paymentId, actor, reason);
     } catch (e) {
       if (!(e instanceof HttpError && e.status === 409)) throw e;
     }
   }
   await app.db.run(`UPDATE sepa_items SET status = 'returned', returned_at = ?, return_code = ?, return_note = ?, fee_cents = ?, updated_at = ? WHERE id = ?`, at.toISOString(), code, clip(body.note, 300), fee, now(), it.id);
-  invAudit(app, loc, it.invoice_id, 'sepa.returned', `${reason}${fee ? ` · Fee ${money(fee)}` : ''}`, actor);
-  if (def.mandate) endMandate(app, loc, it.mandate_id, def.mandate === 'revoke' ? 'revoked' : 'suspended', reason);
+  await invAudit(app, loc, it.invoice_id, 'sepa.returned', `${reason}${fee ? ` · Fee ${money(fee)}` : ''}`, actor);
+  if (def.mandate) await endMandate(app, loc, it.mandate_id, def.mandate === 'revoke' ? 'revoked' : 'suspended', reason);
   let feeInvoice: string | null = null;
   if (fee > 0 && body.fee_invoice && it.contact_id) {
     const draft = (await createInvoice(app, loc, {
@@ -499,9 +499,9 @@ export async function markReturned(app: App, loc: string, itemId: string, body: 
     feeInvoice = draft.id;
     await app.db.run('UPDATE sepa_items SET fee_invoice_id = ? WHERE id = ?', feeInvoice, it.id);
   }
-  if (it.contact_id) logActivity(app, loc, it.contact_id, 'sepa.returned', `${reason} – Invoice ${inv?.number ?? it.end_to_end} is open again`);
+  if (it.contact_id) await logActivity(app, loc, it.contact_id, 'sepa.returned', `${reason} – Invoice ${inv?.number ?? it.end_to_end} is open again`);
   app.events.emit(loc, 'sepa.returned', { contactId: it.contact_id, invoice: inv ? { id: inv.id, number: inv.number, total_cents: inv.total_cents } : null, code, label: def.label, amount_cents: it.amount_cents, fee_cents: fee, mandate_ref: it.mandate_ref });
-  maybeClose(app, it.run_id);
+  await maybeClose(app, it.run_id);
   return { item: (await mustItem(app, loc, it.id)), fee_invoice_id: feeInvoice };
 }
 
@@ -510,7 +510,7 @@ export async function settleByInvoice(app: App, loc: string, invoiceId: string) 
   const items = (await app.db.all<ItemRow>(`SELECT * FROM sepa_items WHERE location_id = ? AND invoice_id = ? AND status = 'submitted'`, loc, invoiceId));
   for (const it of items) {
     await app.db.run(`UPDATE sepa_items SET status = 'paid', paid_at = ?, updated_at = ? WHERE id = ? AND status = 'submitted'`, now(), now(), it.id);
-    maybeClose(app, it.run_id);
+    await maybeClose(app, it.run_id);
   }
 }
 
@@ -532,7 +532,7 @@ const hasTable = async (app: App, name: string) => !!(await app.db.get(`SELECT 1
 
 /** Booked, unpaid supplier invoices (Belegeingang of the accounting) not yet in a transfer – the payables a batch can pay. */
 export async function payables(app: App, loc: string): Promise<{ available: boolean; items: Payable[] }> {
-  if (!hasTable(app, 'acc_receipts')) return { available: false, items: [] };
+  if (!(await hasTable(app, 'acc_receipts'))) return { available: false, items: [] };
   const rows = (await app.db.all<any>(
     `SELECT r.id, r.supplier, r.invoice_no, r.invoice_date, r.due_date, r.gross_cents, r.net_cents, r.reverse_charge, r.iban, r.currency FROM acc_receipts r
       WHERE r.location_id = ? AND r.status = 'booked' AND r.payment = 'open' AND r.payment_entry_id IS NULL AND r.credit_note = 0

@@ -1,83 +1,58 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Db } from '../server/core/db';
 import { PerfMonitor, inSlices, sliceTimer, sqlFingerprint } from '../server/core/perf';
 import { startTestApp } from './helpers';
 
-describe('SQLite tuning', () => {
-  it('sets WAL, synchronous=NORMAL, in-memory temp tables, a 32 MB cache and mmap', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pghl-pragma-'));
-    const db = new Db(join(dir, 'x.db'));
+describe('PostgreSQL settings', () => {
+  it('reports the engine, schema and server version', async () => {
+    const t = await startTestApp();
     try {
-      const p = db.pragmas();
-      expect(p.journal_mode).toBe('wal');
-      expect(p.synchronous).toBe(1); // NORMAL
-      expect(p.temp_store).toBe(2); // MEMORY
-      expect(p.cache_size).toBe(-32000); // KiB
-      expect(p.mmap_size).toBe(256 * 1024 * 1024);
-      expect(p.foreign_keys).toBe(1);
-      expect(p.busy_timeout).toBe(5000);
+      const p = await t.app.db.pragmas();
+      expect(p.engine).toBe('postgresql');
+      expect(p.schema).toBe(t.app.config.postgresSchema);
+      expect(String(p.version)).toContain('PostgreSQL');
     } finally {
-      db.close();
-      rmSync(dir, { recursive: true, force: true });
+      await t.close();
     }
-  });
-
-  it('takes cache and mmap sizes from the environment (mmap 0 = off)', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pghl-pragma-'));
-    const old = { c: process.env.PGHL_SQLITE_CACHE_MB, m: process.env.PGHL_SQLITE_MMAP_MB };
-    process.env.PGHL_SQLITE_CACHE_MB = '64';
-    process.env.PGHL_SQLITE_MMAP_MB = '0';
-    const db = new Db(join(dir, 'x.db'));
-    try {
-      expect(db.pragmas().cache_size).toBe(-64000);
-      expect(db.pragmas().mmap_size).toBe(0);
-    } finally {
-      db.close();
-      for (const [k, v] of [['PGHL_SQLITE_CACHE_MB', old.c], ['PGHL_SQLITE_MMAP_MB', old.m]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v);
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('keeps one prepared statement per SQL text and still sees schema changes', () => {
-    const db = new Db(':memory:');
-    db.raw.exec('CREATE TABLE t (a INTEGER)');
-    db.run('INSERT INTO t (a) VALUES (?)', 1);
-    expect(db.prepare('SELECT a FROM t')).toBe(db.prepare('SELECT a FROM t'));
-    expect(db.all('SELECT * FROM t')).toEqual([{ a: 1 }]);
-    db.raw.exec('ALTER TABLE t ADD COLUMN b TEXT DEFAULT \'x\'');
-    db.invalidate(); // migrate() does this itself
-    expect(db.all('SELECT * FROM t')).toEqual([{ a: 1, b: 'x' }]);
-    db.migrate('add-c', 'ALTER TABLE t ADD COLUMN c INTEGER DEFAULT 7');
-    expect(db.all('SELECT * FROM t')).toEqual([{ a: 1, b: 'x', c: 7 }]);
-    db.close();
   });
 });
 
 describe('result cache (db.memo)', () => {
   it('serves the same value until something is written, and recomputes after a write or the ttl', async () => {
-    const db = new Db(':memory:');
-    db.raw.exec('CREATE TABLE t (a INTEGER)');
-    let runs = 0;
-    const read = (ttl = 60_000) => db.memo('count', ttl, () => (runs++, db.get<{ n: number }>('SELECT COUNT(*) n FROM t')!.n));
-    expect(read()).toBe(0);
-    expect(read()).toBe(0);
-    expect(runs).toBe(1);
-    db.run('INSERT INTO t (a) VALUES (1)');
-    expect(read()).toBe(1);
-    expect(runs).toBe(2);
-    // A write inside the computation never leaves a result that claims to be current.
-    expect(db.memo('w', 60_000, () => (db.run('INSERT INTO t (a) VALUES (2)'), 'x'))).toBe('x');
-    let again = 0;
-    db.memo('w', 60_000, () => again++);
-    expect(again).toBe(1);
-    // ttl 0 = always fresh
-    read(0);
-    read(0);
-    expect(runs).toBe(4);
-    db.close();
+    const t = await startTestApp();
+    try {
+      await t.setup();
+      const db = t.app.db;
+      await db.run('DROP TABLE IF EXISTS perf_memo_test');
+      await db.run('CREATE TABLE perf_memo_test (a INTEGER)');
+      try {
+        let runs = 0;
+        const read = (ttl = 60_000) => db.memo('count', ttl, async () => (runs++, (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM perf_memo_test'))!.n));
+        expect(await read()).toBe(0);
+        expect(await read()).toBe(0);
+        expect(runs).toBe(1);
+        await db.run('INSERT INTO perf_memo_test (a) VALUES (1)');
+        expect(await read()).toBe(1);
+        expect(runs).toBe(2);
+        // A write inside the computation never leaves a result that claims to be current.
+        expect(
+          await db.memo('w', 60_000, async () => {
+            await db.run('INSERT INTO perf_memo_test (a) VALUES (2)');
+            return 'x';
+          }),
+        ).toBe('x');
+        let again = 0;
+        await db.memo('w', 60_000, async () => again++);
+        expect(again).toBe(1);
+        // ttl 0 = always fresh
+        await read(0);
+        await read(0);
+        expect(runs).toBe(4);
+      } finally {
+        await db.run('DROP TABLE IF EXISTS perf_memo_test');
+      }
+    } finally {
+      await t.close();
+    }
   });
 
   it('is invisible for users: the dashboard changes right after a write', async () => {
@@ -144,7 +119,7 @@ describe('GET /api/admin/metrics', () => {
     expect(viaKey.status).toBe(403);
   });
 
-  it('reports event-loop lag, memory, jobs, SQLite settings and row counts', async () => {
+  it('reports event-loop lag, memory, jobs, PostgreSQL settings and row counts', async () => {
     await t.app.tick();
     const r = await t.api.get('/api/admin/metrics');
     expect(r.status).toBe(200);
@@ -153,7 +128,7 @@ describe('GET /api/admin/metrics', () => {
     expect(r.data.memory_mb.rss).toBeGreaterThan(0);
     expect(r.data.requests.total).toBeGreaterThan(0);
     expect(r.data.jobs.length).toBeGreaterThan(0);
-    expect(r.data.database.pragmas).toMatchObject({ journal_mode: 'wal', synchronous: 1, temp_store: 2 });
+    expect(r.data.database.pragmas).toMatchObject({ engine: 'postgresql', schema: expect.any(String), version: expect.stringContaining('PostgreSQL') });
     expect(r.data.database.rows).toMatchObject({ locations: 1, contacts: 0 });
   });
 });

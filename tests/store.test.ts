@@ -42,9 +42,9 @@ const settle = async () => {
   await new Promise((r) => setTimeout(r, 20));
 };
 const pub = (path: string, body: unknown) => t.api.raw(`/api/public/store/laden${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, data: (await r.json()) as any }));
-const stockOf = (articleId: string) => Number(t.app.db.get<{ n: number }>('SELECT COALESCE(SUM(qty), 0) AS n FROM inv_stock WHERE article_id = ?', articleId)!.n);
-const order = (number: string) => {
-  const o = t.app.db.get<any>('SELECT * FROM store_orders WHERE number = ?', number)!;
+const stockOf = async (articleId: string) => Number((await t.app.db.get<{ n: number }>('SELECT COALESCE(SUM(qty), 0) AS n FROM inv_stock WHERE article_id = ?', articleId))!.n);
+const order = async (number: string) => {
+  const o = (await t.app.db.get<any>('SELECT * FROM store_orders WHERE number = ?', number))!;
   return { ...o, items: JSON.parse(o.items), meta: JSON.parse(o.meta), address: JSON.parse(o.address) };
 };
 async function mollieHook(id: string) {
@@ -69,7 +69,7 @@ beforeAll(async () => {
   ids.red = (await t.api.post('/api/inventory/articles', { sku: 'TASSE-ROT', name: 'Tasse rot', variant: 'Rot', parent_id: main.id, initial_qty: 5 })).data.id;
   ids.blue = (await t.api.post('/api/inventory/articles', { sku: 'TASSE-BLAU', name: 'Tasse blau', variant: 'Blau', parent_id: main.id, initial_qty: 0 })).data.id;
 });
-afterAll(async () => t?.close());
+afterAll(async () => (await t?.close()));
 
 describe('the arithmetic (store-model)', () => {
   const mug: QuoteProduct = { product_id: 'p1', article_id: 'a1', name: 'Tasse', variant: 'Rot', sku: 'T-R', net_cents: 1000, tax_rate: 19, weight_g: 400, kind: 'physical', stock: 10, image: '' };
@@ -208,13 +208,13 @@ describe('cart, quote and checkout', () => {
     const r = await pub('/checkout', buyer({ token: ids.cart, items: [{ product_id: ids.mug, article_id: ids.red, qty: 2 }, { product_id: ids.book, qty: 1 }], phone: '0221 123456' }));
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data.redirect).toMatch(/^https:\/\/www\.mollie\.com\/checkout\/tr_store/);
-    const o = order(r.data.order.number);
+    const o = (await order(r.data.order.number));
     expect(o).toMatchObject({ number: 'B-1001', status: 'pending', fulfilment: 'unfulfilled', email: 'kundin@example.com', name: 'Klara Kundin', total_cents: 4107, shipping_cents: 490, tax_mode: 'standard', cart_id: ids.cart });
     expect(o.address).toMatchObject({ street: 'Gartenweg 5', postal_code: '50667', city: 'Köln', country: 'DE' });
     await settle();
     expect(events.find((e) => e.type === 'store.order_placed')?.data).toMatchObject({ orderId: o.id, productIds: [ids.mug, ids.book], order: { number: 'B-1001', total_cents: 4107 } });
     // Mollie got the order lines (Klarna) and the billing address
-    const p = payments.get(t.app.db.get<any>('SELECT provider_ref FROM pay_sessions WHERE id = ?', o.pay_session_id)!.provider_ref)!;
+    const p = payments.get((await t.app.db.get<any>('SELECT provider_ref FROM pay_sessions WHERE id = ?', o.pay_session_id))!.provider_ref)!;
     expect(p.amount).toEqual({ currency: 'EUR', value: '41.07' });
     expect(p.lines.map((l: any) => l.totalAmount.value)).toEqual(['26.18', '9.99', '4.90']);
     expect(p.billingAddress).toMatchObject({ givenName: 'Klara', familyName: 'Kundin', country: 'DE' });
@@ -224,20 +224,20 @@ describe('cart, quote and checkout', () => {
     expect(waiting).toContain('Pay now');
     p.status = 'paid';
     expect((await mollieHook(p.id)).handled).toBe('paid');
-    const paid = order('B-1001');
+    const paid = (await order('B-1001'));
     expect(paid).toMatchObject({ status: 'paid', provider: 'mollie' });
-    const inv = t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', paid.invoice_id)!;
+    const inv = (await t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', paid.invoice_id))!;
     expect(inv).toMatchObject({ status: 'paid', total_cents: 4107, paid_cents: 4107, contact_id: paid.contact_id });
     expect(inv.number).toMatch(/^RE-\d+/);
     expect(inv.finalised_at).toBeTruthy();
     expect(JSON.parse(inv.items).map((i: any) => i.name)).toEqual(['Tasse', 'E-Book', 'Shipping: DHL Paket']);
-    expect(t.app.db.get<any>('SELECT method FROM invoice_payments WHERE invoice_id = ?', inv.id)!.method).toBe('Mollie');
-    expect(stockOf(ids.red)).toBe(3);
-    expect(t.app.db.get<any>(`SELECT ref_type, qty FROM inv_movements WHERE article_id = ? AND type = 'issue'`, ids.red)).toEqual({ ref_type: 'invoice', qty: -2 });
+    expect((await t.app.db.get<any>('SELECT method FROM invoice_payments WHERE invoice_id = ?', inv.id))!.method).toBe('Mollie');
+    expect((await stockOf(ids.red))).toBe(3);
+    expect((await t.app.db.get<any>(`SELECT ref_type, qty FROM inv_movements WHERE article_id = ? AND type = 'issue'`, ids.red))).toEqual({ ref_type: 'invoice', qty: -2 });
     expect(events.find((e) => e.type === 'store.order_paid')?.data).toMatchObject({ orderId: o.id, invoiceId: inv.id, provider: 'mollie' });
-    expect(t.app.db.get<any>('SELECT status, order_id FROM store_carts WHERE id = ?', ids.cart)).toEqual({ status: 'ordered', order_id: o.id });
+    expect((await t.app.db.get<any>('SELECT status, order_id FROM store_carts WHERE id = ?', ids.cart))).toEqual({ status: 'ordered', order_id: o.id });
     // the confirmation with the invoice went out
-    const mail = t.app.db.get<any>(`SELECT subject, body FROM messages WHERE contact_id = ? AND channel = 'email' ORDER BY created_at DESC LIMIT 1`, paid.contact_id)!;
+    const mail = (await t.app.db.get<any>(`SELECT subject, body FROM messages WHERE contact_id = ? AND channel = 'email' ORDER BY created_at DESC LIMIT 1`, paid.contact_id))!;
     expect(mail.subject).toBe('Your order B-1001 – thank you!');
     expect(mail.body).toContain('2 × Tasse (Rot)');
     expect(mail.body).toContain('/store/laden/order/');
@@ -246,17 +246,17 @@ describe('cart, quote and checkout', () => {
     expect(page).toContain(`View invoice ${inv.number}`);
     // a second webhook changes nothing
     await mollieHook(p.id);
-    expect(t.app.db.all('SELECT id FROM invoices WHERE title = ?', 'Order B-1001')).toHaveLength(1);
+    expect((await t.app.db.all('SELECT id FROM invoices WHERE title = ?', 'Order B-1001'))).toHaveLength(1);
   });
 
   it('ships with a tracking number (mail + trigger) and refunds', async () => {
-    const o = order('B-1001');
+    const o = (await order('B-1001'));
     const r = await t.api.patch(`/api/store/orders/${o.id}`, { fulfilment: 'shipped', carrier: 'dhl', tracking_number: '00340434161234567890' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data).toMatchObject({ fulfilment: 'shipped', fulfilment_label: 'Shipped', carrier_label: 'DHL', tracking_url: expect.stringContaining('piececode=00340434161234567890'), mail: { status: 'logged' } });
     await settle();
     expect(events.find((e) => e.type === 'store.order_shipped')?.data.order).toMatchObject({ number: 'B-1001', tracking_number: '00340434161234567890' });
-    const mail = t.app.db.get<any>(`SELECT subject, body FROM messages WHERE contact_id = ? ORDER BY created_at DESC LIMIT 1`, o.contact_id)!;
+    const mail = (await t.app.db.get<any>(`SELECT subject, body FROM messages WHERE contact_id = ? ORDER BY created_at DESC LIMIT 1`, o.contact_id))!;
     expect(mail.subject).toBe('Your order B-1001 is on its way');
     expect(mail.body).toContain('tracking number: 00340434161234567890');
     const list = (await t.api.get('/api/store/orders?fulfilment=shipped')).data;
@@ -278,50 +278,50 @@ describe('cart, quote and checkout', () => {
     const r = await pub('/checkout', buyer({ items: [{ product_id: ids.book, qty: 1 }], gift_code: card.code, provider: '' }));
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data.redirect).toBe(`/store/laden/order/${r.data.order.token}`);
-    const o = order(r.data.order.number);
+    const o = (await order(r.data.order.number));
     expect(o).toMatchObject({ status: 'paid', provider: 'giftcard', gift_cents: 999 });
-    expect(t.app.db.get<any>('SELECT balance_cents FROM gift_cards WHERE id = ?', card.id)!.balance_cents).toBe(501);
-    expect(t.app.db.get<any>('SELECT method, amount_cents FROM invoice_payments WHERE invoice_id = ?', o.invoice_id)).toMatchObject({ method: 'Gift card', amount_cents: 999 });
-    expect(t.app.db.get<any>('SELECT status FROM invoices WHERE id = ?', o.invoice_id)!.status).toBe('paid');
+    expect((await t.app.db.get<any>('SELECT balance_cents FROM gift_cards WHERE id = ?', card.id))!.balance_cents).toBe(501);
+    expect((await t.app.db.get<any>('SELECT method, amount_cents FROM invoice_payments WHERE invoice_id = ?', o.invoice_id))).toMatchObject({ method: 'Gift card', amount_cents: 999 });
+    expect((await t.app.db.get<any>('SELECT status FROM invoices WHERE id = ?', o.invoice_id))!.status).toBe('paid');
     // a part: 5,01 € left on the card, the rest through Mollie; held until paid, released when the payment lapses
     const part = await pub('/checkout', buyer({ items: [{ product_id: ids.mug, article_id: ids.red, qty: 1 }], gift_code: card.code }));
-    const o2 = order(part.data.order.number);
-    const s2 = t.app.db.get<any>('SELECT * FROM pay_sessions WHERE id = ?', o2.pay_session_id)!;
+    const o2 = (await order(part.data.order.number));
+    const s2 = (await t.app.db.get<any>('SELECT * FROM pay_sessions WHERE id = ?', o2.pay_session_id))!;
     expect(s2).toMatchObject({ gift_cents: 501, amount_cents: o2.total_cents - 501 });
     expect((await t.api.get(`/api/gift-cards/${card.id}`)).data).toMatchObject({ balance_cents: 501, available_cents: 0, holds: [{ amount_cents: 501 }] });
     expect((await pub('/quote', { items: [{ product_id: ids.book, qty: 1 }], country: 'DE', gift_code: card.code })).data.gift_error).toMatch(/invalid, expired or used up|ungültig/);
     const p2 = payments.get(s2.provider_ref)!;
     p2.status = 'expired';
     await mollieHook(p2.id);
-    expect(order(o2.number).status).toBe('cancelled');
+    expect((await order(o2.number)).status).toBe('cancelled');
     expect((await t.api.get(`/api/gift-cards/${card.id}`)).data).toMatchObject({ balance_cents: 501, available_cents: 501, holds: [] });
     // again, and paid this time: the hold becomes a redemption
     const again = await pub('/checkout', buyer({ items: [{ product_id: ids.mug, article_id: ids.red, qty: 1 }], gift_code: card.code }));
-    const o3 = order(again.data.order.number);
-    const s3 = t.app.db.get<any>('SELECT * FROM pay_sessions WHERE id = ?', o3.pay_session_id)!;
+    const o3 = (await order(again.data.order.number));
+    const s3 = (await t.app.db.get<any>('SELECT * FROM pay_sessions WHERE id = ?', o3.pay_session_id))!;
     payments.get(s3.provider_ref).status = 'paid';
     await mollieHook(s3.provider_ref);
-    expect(order(o3.number).status).toBe('paid');
+    expect((await order(o3.number)).status).toBe('paid');
     const detail = (await t.api.get(`/api/gift-cards/${card.id}`)).data;
     expect(detail).toMatchObject({ balance_cents: 0, state: 'used' });
     expect(detail.ledger.map((l: any) => [l.kind, l.amount_cents])).toEqual([['issue', 1500], ['redeem', -999], ['redeem', -501]]);
-    const pays = t.app.db.all<any>('SELECT method, amount_cents FROM invoice_payments WHERE invoice_id = ? ORDER BY created_at', order(o3.number).invoice_id);
+    const pays = (await t.app.db.all<any>('SELECT method, amount_cents FROM invoice_payments WHERE invoice_id = ? ORDER BY created_at', (await order(o3.number)).invoice_id));
     expect(pays).toEqual([{ method: 'Gift card', amount_cents: 501 }, { method: 'Mollie', amount_cents: o3.total_cents - 501 }]);
   });
 
   it('sells gift cards: one card per unit, mailed to the recipient, untaxed until redeemed', async () => {
     const r = await pub('/checkout', buyer({ items: [{ product_id: ids.gift, qty: 2 }], gift_recipient_name: 'Gerd', gift_recipient_email: 'gerd@example.com', gift_message: 'Alles Gute!' }));
     expect(r.status, JSON.stringify(r.data)).toBe(200);
-    const o = order(r.data.order.number);
+    const o = (await order(r.data.order.number));
     expect(o).toMatchObject({ total_cents: 5000, tax_cents: 0, shipping_cents: 0 });
-    const s = t.app.db.get<any>('SELECT * FROM pay_sessions WHERE id = ?', o.pay_session_id)!;
+    const s = (await t.app.db.get<any>('SELECT * FROM pay_sessions WHERE id = ?', o.pay_session_id))!;
     payments.get(s.provider_ref).status = 'paid';
     await mollieHook(s.provider_ref);
-    const cards = t.app.db.all<any>('SELECT * FROM gift_cards WHERE order_id = ?', o.id);
+    const cards = (await t.app.db.all<any>('SELECT * FROM gift_cards WHERE order_id = ?', o.id));
     expect(cards).toHaveLength(2);
     expect(cards[0]).toMatchObject({ initial_cents: 2500, balance_cents: 2500, recipient_email: 'gerd@example.com', message: 'Alles Gute!', source: 'store' });
     expect(Date.parse(cards[0].expires_at)).toBeGreaterThan(Date.now() + 2.9 * 365 * 864e5);
-    const inv = t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', order(o.number).invoice_id)!;
+    const inv = (await t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', (await order(o.number)).invoice_id))!;
     expect(JSON.parse(inv.items)[0]).toMatchObject({ tax_rate: 0, description: expect.stringContaining('§ 3 (15) UStG') });
   });
 
@@ -329,19 +329,19 @@ describe('cart, quote and checkout', () => {
     // a known contact without an order since (Klara bought just now – she is not reminded)
     await t.api.post('/api/contacts', { email: 'lena@example.com', first_name: 'Lena' });
     const c = await pub('/cart', { items: [{ product_id: ids.mug, article_id: ids.red, qty: 1 }], email: 'lena@example.com' });
-    t.app.db.run('UPDATE store_carts SET updated_at = ?, created_at = ? WHERE id = ?', new Date(Date.now() - 31 * 60_000).toISOString(), new Date(Date.now() - 31 * 60_000).toISOString(), c.data.token);
+    await t.app.db.run('UPDATE store_carts SET updated_at = ?, created_at = ? WHERE id = ?', new Date(Date.now() - 31 * 60_000).toISOString(), new Date(Date.now() - 31 * 60_000).toISOString(), c.data.token);
     events.length = 0;
     await t.app.tick();
     await settle();
     const ev = events.filter((e) => e.type === 'checkout.abandoned');
     expect(ev).toHaveLength(1);
     expect(ev[0].data).toMatchObject({ productId: ids.mug, product_name: 'Tasse', checkoutId: c.data.token, recovery_url: `http://localhost/store/laden/checkout?cart=${c.data.token}`, source: 'store' });
-    const contact = t.app.db.get<any>('SELECT tags FROM contacts WHERE email = ?', 'lena@example.com')!;
+    const contact = (await t.app.db.get<any>('SELECT tags FROM contacts WHERE email = ?', 'lena@example.com'))!;
     expect(JSON.parse(contact.tags)).toContain('abandoned-cart');
     // Klara's cart from the same time: she ordered and paid since, so nothing fires for her
     const k = await pub('/cart', { items: [{ product_id: ids.book, qty: 1 }], email: 'kundin@example.com' });
-    t.app.db.run('UPDATE store_carts SET updated_at = ?, created_at = ? WHERE id = ?', new Date(Date.now() - 31 * 60_000).toISOString(), new Date(Date.now() - 31 * 60_000).toISOString(), k.data.token);
-    t.app.db.run(`UPDATE store_orders SET created_at = ? WHERE status = 'paid'`, new Date().toISOString());
+    await t.app.db.run('UPDATE store_carts SET updated_at = ?, created_at = ? WHERE id = ?', new Date(Date.now() - 31 * 60_000).toISOString(), new Date(Date.now() - 31 * 60_000).toISOString(), k.data.token);
+    await t.app.db.run(`UPDATE store_orders SET created_at = ? WHERE status = 'paid'`, new Date().toISOString());
     await t.app.tick();
     expect(events.filter((e) => e.type === 'checkout.abandoned')).toHaveLength(1);
   });
@@ -383,34 +383,34 @@ describe('pages and blocks', () => {
 
 describe('snapshots and DSGVO', () => {
   it('copies store settings (switched off), collections and the products’ store fields', async () => {
-    const data = exportSnapshot(t.app, loc);
+    const data = (await exportSnapshot(t.app, loc));
     const part = data.store as any[];
     expect(part.find((x) => x.type === 'settings').data).toMatchObject({ enabled: false, slug: '', name: 'Kaffeeladen' });
     expect(part.filter((x) => x.type === 'product').length).toBeGreaterThanOrEqual(3);
     const other = (await t.api.post('/api/locations', { name: 'Filiale' })).data.id;
-    applySnapshot(t.app, other, data);
-    const products = t.app.db.all<any>('SELECT p.name, s.published, s.collection_ids FROM store_products s JOIN products p ON p.id = s.product_id WHERE s.location_id = ? ORDER BY p.name', other);
+    await applySnapshot(t.app, other, data);
+    const products = (await t.app.db.all<any>('SELECT p.name, s.published, s.collection_ids FROM store_products s JOIN products p ON p.id = s.product_id WHERE s.location_id = ? ORDER BY p.name', other));
     expect(products.map((p) => p.name)).toEqual(expect.arrayContaining(['Tasse', 'E-Book', 'Geschenkgutschein 25 €']));
-    const col = t.app.db.get<any>('SELECT id FROM store_collections WHERE location_id = ?', other)!;
+    const col = (await t.app.db.get<any>('SELECT id FROM store_collections WHERE location_id = ?', other))!;
     expect(JSON.parse(products.find((p) => p.name === 'Tasse').collection_ids)).toEqual([col.id]);
-    expect(JSON.parse(t.app.db.get<any>('SELECT data FROM store_settings WHERE location_id = ?', other)!.data)).toMatchObject({ enabled: false, name: 'Kaffeeladen' });
+    expect(JSON.parse((await t.app.db.get<any>('SELECT data FROM store_settings WHERE location_id = ?', other))!.data)).toMatchObject({ enabled: false, name: 'Kaffeeladen' });
   });
 
   it('exports the orders of a contact and erases the person from them (the business record stays)', async () => {
-    const c = t.app.db.get<any>('SELECT id FROM contacts WHERE email = ?', 'kundin@example.com')!;
+    const c = (await t.app.db.get<any>('SELECT id FROM contacts WHERE email = ?', 'kundin@example.com'))!;
     const out = (await t.api.get(`/api/contacts/${c.id}/privacy-export`)).data;
     expect(out.data.store_orders.length).toBeGreaterThanOrEqual(3);
     expect(out.data.store_orders[0]).toHaveProperty('number');
     const r = await t.api.post(`/api/contacts/${c.id}/erase`, { confirm: c.id });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
-    const left = t.app.db.all<any>('SELECT * FROM store_orders WHERE location_id = ?', loc);
+    const left = (await t.app.db.all<any>('SELECT * FROM store_orders WHERE location_id = ?', loc));
     expect(left.length).toBeGreaterThanOrEqual(3);
     for (const o of left) {
       expect(o).toMatchObject({ contact_id: null, email: '', name: '', phone: '' });
       expect(JSON.parse(o.address)).toEqual({ country: 'DE' });
       expect(JSON.stringify(o)).not.toMatch(/Kundin|Gartenweg|kundin@/);
     }
-    expect(t.app.db.all('SELECT id FROM store_carts WHERE location_id = ? AND email = ?', loc, 'kundin@example.com')).toEqual([]);
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM gift_cards WHERE location_id = ? AND recipient_email = 'gerd@example.com'`, loc)!.n).toBe(2);
+    expect((await t.app.db.all('SELECT id FROM store_carts WHERE location_id = ? AND email = ?', loc, 'kundin@example.com'))).toEqual([]);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM gift_cards WHERE location_id = ? AND recipient_email = 'gerd@example.com'`, loc))!.n).toBe(2);
   });
 });

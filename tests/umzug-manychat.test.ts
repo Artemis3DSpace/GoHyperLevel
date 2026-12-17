@@ -11,7 +11,7 @@ beforeAll(async () => {
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('ManyChat');
 });
-afterAll(() => h.t.close());
+afterAll(async () => (await h.t.close()));
 
 const upload = async (name: string, body: string) => {
   const r = await h.t.api.raw(`/api/umzug/files?source=manychat&name=${encodeURIComponent(name)}`, { method: 'POST', headers: { cookie: h.t.api.cookie, 'x-pghl': '1', 'x-location-id': h.loc(), 'content-type': 'application/octet-stream' }, body: Buffer.from(body) });
@@ -46,8 +46,8 @@ describe('ManyChat: tags and the reference list (API)', () => {
   it('creates the tags and writes flows, tags and fields as a wiki page – without bot field values', async () => {
     imported = await h.run({ source: 'manychat', parts: ['contacts', 'reference'] });
     expect(imported.status, imported.error).toBe('done');
-    expect(h.q('SELECT name FROM tags WHERE location_id = ? ORDER BY name').map((t) => t.name)).toEqual(['Kunde', 'Lead', 'Webinar | Mai']);
-    const page = h.one("SELECT body FROM wiki_pages WHERE location_id = ? AND title = 'ManyChat account: Flows, tags and fields'");
+    expect((await h.q('SELECT name FROM tags WHERE location_id = ? ORDER BY name')).map((t) => t.name)).toEqual(['Kunde', 'Lead', 'Webinar | Mai']);
+    const page = (await h.one("SELECT body FROM wiki_pages WHERE location_id = ? AND title = 'ManyChat account: Flows, tags and fields'"));
     expect(page.body).toContain('| Quiz Auswertung | Funnel A | content20240102120000_222222 |');
     expect(page.body).toContain('| Willkommen | – |');
     expect(page.body).toContain('- Webinar / Mai');
@@ -60,8 +60,8 @@ describe('ManyChat: tags and the reference list (API)', () => {
   it('undo removes tags and page', async () => {
     const done = await h.undo(imported.id);
     expect(done.status).toBe('undone');
-    expect(h.count('tags')).toBe(0);
-    expect(h.count('wiki_pages')).toBe(0);
+    expect((await h.count('tags'))).toBe(0);
+    expect((await h.count('wiki_pages'))).toBe(0);
   });
 });
 
@@ -73,15 +73,15 @@ describe('ManyChat: contacts from the export file', () => {
     expect(up.kind).toBe('contacts');
     const job = await h.run({ source: 'manychat', file_ids: [up.id], parts: ['contacts'] });
     expect(job.status, job.error).toBe('done');
-    expect(h.email('anna@example.com')).toMatchObject({ first_name: 'Anna', last_name: 'Alt', phone: '+4915112345678' });
-    expect(h.tags('anna@example.com').sort()).toEqual(['Kunde', 'Lead']);
-    expect(JSON.parse(h.email('anna@example.com').custom)).toMatchObject({ lieblingsfarbe: 'Blau' });
-    expect(h.ledger('anna@example.com').map((e) => `${e.channel}:${e.action}`)).toEqual(['email:granted', 'sms:granted']);
-    expect(h.ledger('anna@example.com')[0].note).toContain('Opt-in column');
-    expect(h.ledger('ben@example.com')).toMatchObject([{ channel: 'email', action: 'declined' }]);
-    expect(h.ledger('cleo@example.com')).toMatchObject([{ channel: 'email', action: 'legacy' }]);
-    const gate = (e: string) => h.t.app.services.consent.allowMarketing(h.loc(), { id: h.email(e).id, dnd: h.email(e).dnd }, 'email');
-    expect(gate('anna@example.com')).toMatchObject({ allow: true, basis: 'confirmed' });
-    expect(gate('ben@example.com').allow).toBe(false);
+    expect((await h.email('anna@example.com'))).toMatchObject({ first_name: 'Anna', last_name: 'Alt', phone: '+4915112345678' });
+    expect((await h.tags('anna@example.com')).sort()).toEqual(['Kunde', 'Lead']);
+    expect(JSON.parse((await h.email('anna@example.com')).custom)).toMatchObject({ lieblingsfarbe: 'Blau' });
+    expect((await h.ledger('anna@example.com')).map((e) => `${e.channel}:${e.action}`)).toEqual(['email:granted', 'sms:granted']);
+    expect((await h.ledger('anna@example.com'))[0].note).toContain('Opt-in column');
+    expect((await h.ledger('ben@example.com'))).toMatchObject([{ channel: 'email', action: 'declined' }]);
+    expect((await h.ledger('cleo@example.com'))).toMatchObject([{ channel: 'email', action: 'legacy' }]);
+    const gate = async (e: string) => h.t.app.services.consent.allowMarketing(h.loc(), { id: (await h.email(e)).id, dnd: (await h.email(e)).dnd }, 'email');
+    expect((await gate('anna@example.com'))).toMatchObject({ allow: true, basis: 'confirmed' });
+    expect((await gate('ben@example.com')).allow).toBe(false);
   });
 });

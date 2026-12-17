@@ -166,8 +166,8 @@ describe('wiki: page tree', () => {
     expect((await admin('DELETE', `/api/wiki/pages/${p.id}?purge=1`)).status).toBe(400);
     await admin('DELETE', `/api/wiki/pages/${p.id}`);
     expect((await admin('DELETE', `/api/wiki/pages/${p.id}?purge=1`)).data.purged).toBe(2);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM wiki_pages WHERE id IN (?, ?)', p.id, kid.id)!.n).toBe(0);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM wiki_versions WHERE page_id = ?', p.id)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM wiki_pages WHERE id IN (?, ?)', p.id, kid.id))!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM wiki_versions WHERE page_id = ?', p.id))!.n).toBe(0);
   });
 
   it('duplicates a page, optionally with its children', async () => {
@@ -294,18 +294,13 @@ describe('wiki: search', () => {
 
   it('works with LIKE and the ordinary indexes when FTS5 is not available', async () => {
     const f = t.app.services.wikiFts;
-    expect(f.ok).toBe(true);
-    f.ok = false;
-    try {
-      const r = (await admin('GET', '/api/wiki/search?q=qualit')).data as any[];
-      expect(r.map((h) => h.title)).toEqual(['Protokoll Kick-off']);
-      expect(r[0].snippet).toContain('\u0001');
-      expect((await admin('GET', '/api/wiki/search?q=urlaub+wochen')).data.map((h: any) => h.title)).toEqual(['Urlaubsregeln']);
-      // LIKE wildcards in the query are text
-      expect((await admin('GET', `/api/wiki/search?q=${encodeURIComponent('100%')}`)).data).toEqual([]);
-    } finally {
-      f.ok = true;
-    }
+    expect(f.ok).toBe(false); // PostgreSQL: no SQLite FTS5 table, LIKE search is used
+    const r = (await admin('GET', '/api/wiki/search?q=qualit')).data as any[];
+    expect(r.map((h) => h.title)).toEqual(['Protokoll Kick-off']);
+    expect(r[0].snippet).toContain('\u0001');
+    expect((await admin('GET', '/api/wiki/search?q=urlaub+wochen')).data.map((h: any) => h.title)).toEqual(['Urlaubsregeln']);
+    // LIKE wildcards in the query are text
+    expect((await admin('GET', `/api/wiki/search?q=${encodeURIComponent('100%')}`)).data).toEqual([]);
   });
 
   it('only searches spaces the caller may open, and only this sub-account', async () => {
@@ -395,8 +390,8 @@ describe('wiki: share links', () => {
     expect((await realFetch(`${t.base}/wiki/s/${tok}`)).status).toBe(404);
     for (const bad of ['abc', 'x'.repeat(30), `${tok}x`, '../../etc/passwd']) expect((await realFetch(`${t.base}/wiki/s/${encodeURIComponent(bad)}`)).status).toBe(404);
     // the token itself is not stored in the clear
-    expect(JSON.stringify(t.app.db.all('SELECT token_hash FROM wiki_shares'))).not.toContain(tok);
-    expect(t.app.db.all('SELECT token_sealed FROM wiki_shares').every((r: any) => !String(r.token_sealed).includes(tok))).toBe(true);
+    expect(JSON.stringify((await t.app.db.all('SELECT token_hash FROM wiki_shares')))).not.toContain(tok);
+    expect((await t.app.db.all('SELECT token_sealed FROM wiki_shares')).every((r: any) => !String(r.token_sealed).includes(tok))).toBe(true);
     // at most 10 live links per page
     const q = await mkPage('Zehn Links');
     for (let i = 0; i < 10; i++) expect((await admin('POST', `/api/wiki/pages/${q.id}/shares`, {})).status).toBe(200);
@@ -452,7 +447,7 @@ describe('wiki: comments, mentions, favourites', () => {
     expect(c.data.html).toContain('wk-mention');
     expect(c.data.notified).toBe(1);
     await t.app.services.collabIdle();
-    expect(t.app.db.get(`SELECT title, url FROM push_log WHERE user_id = ? AND kind = 'wiki' ORDER BY created_at DESC LIMIT 1`, memberId)).toMatchObject({ title: expect.stringContaining('commented'), url: expect.stringContaining(`/app/wiki/${p.id}`) });
+    expect((await t.app.db.get(`SELECT title, url FROM push_log WHERE user_id = ? AND kind = 'wiki' ORDER BY created_at DESC LIMIT 1`, memberId))).toMatchObject({ title: expect.stringContaining('commented'), url: expect.stringContaining(`/app/wiki/${p.id}`) });
     // plain "@Name" works for the API and agents
     const plain = await admin('POST', `/api/wiki/pages/${p.id}/comments`, { body: 'Hallo @maria' });
     expect(plain.data.mentions).toEqual([memberId]);
@@ -461,7 +456,7 @@ describe('wiki: comments, mentions, favourites', () => {
     expect(reply.status).toBe(200);
     expect(reply.data.notified).toBe(1); // Chef (page author + comment author)
     // mentions of people without access are ignored
-    const nobody = await admin('POST', `/api/wiki/pages/${p.id}/comments`, { body: `Hi [@nina](user:${t.app.db.get(`SELECT id FROM users WHERE email = 'nina@example.com'`)!.id})` });
+    const nobody = await admin('POST', `/api/wiki/pages/${p.id}/comments`, { body: `Hi [@nina](user:${(await t.app.db.get(`SELECT id FROM users WHERE email = 'nina@example.com'`))!.id})` });
     expect(nobody.data.mentions).toEqual([]);
     // resolve, edit own, delete (author or owner only)
     expect((await member('PATCH', `/api/wiki/pages/${p.id}/comments/${c.data.id}`, { resolved: true })).data.resolved_at).toBeTruthy();
@@ -473,16 +468,16 @@ describe('wiki: comments, mentions, favourites', () => {
   });
 
   it('notifies people mentioned in a page for the first time only', async () => {
-    t.app.db.run(`DELETE FROM push_log`);
+    await t.app.db.run(`DELETE FROM push_log`);
     const p = await mkPage('Erwähnung', { body: 'Leer' });
     await admin('PATCH', `/api/wiki/pages/${p.id}`, { body: `Aufgabe für [@maria](user:${memberId})` });
     await admin('PATCH', `/api/wiki/pages/${p.id}`, { body: `Aufgabe für [@maria](user:${memberId}) – bis Freitag` });
     await t.app.services.collabIdle();
-    expect(t.app.db.all(`SELECT title FROM push_log WHERE user_id = ? AND kind = 'wiki'`, memberId)).toHaveLength(1);
+    expect((await t.app.db.all(`SELECT title FROM push_log WHERE user_id = ? AND kind = 'wiki'`, memberId))).toHaveLength(1);
     // mentions inside code do not count
     await admin('PATCH', `/api/wiki/pages/${p.id}`, { body: 'x\n\n```\n[@maria](user:' + memberId + ')\n```' });
     await t.app.services.collabIdle();
-    expect(t.app.db.all(`SELECT title FROM push_log WHERE user_id = ? AND kind = 'wiki'`, memberId)).toHaveLength(1);
+    expect((await t.app.db.all(`SELECT title FROM push_log WHERE user_id = ? AND kind = 'wiki'`, memberId))).toHaveLength(1);
   });
 
   it('marks favourites per person', async () => {
@@ -548,7 +543,7 @@ describe('wiki: import, export, media', () => {
     expect(all.data).toContain('# Mappe Kind\n\nUnten');
     expect((await admin('GET', `/api/wiki/pages/${p.id}/export?format=docx`)).status).toBe(400);
     // exports are in the audit log
-    expect(t.app.db.get(`SELECT action FROM audit_log WHERE action LIKE 'export:wiki/pages/:id/export'`)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT action FROM audit_log WHERE action LIKE 'export:wiki/pages/:id/export'`))).toBeTruthy();
   });
 
   it('checks uploads like the media library: real images and documents only', async () => {
@@ -619,7 +614,7 @@ describe('wiki: help center and AI', () => {
     expect(pub.status, JSON.stringify(pub.data)).toBe(200);
     expect(pub.data).toMatchObject({ published: true, status: 'published' });
     expect(pub.data.url).toContain('/help/hilfe/');
-    const art = t.app.db.get<any>('SELECT * FROM kb_articles WHERE id = ?', pub.data.article_id)!;
+    const art = (await t.app.db.get<any>('SELECT * FROM kb_articles WHERE id = ?', pub.data.article_id))!;
     expect(art.status).toBe('published');
     expect(art.title).toBe('Rechnung ändern');
     // the help center's renderer has no checklists/tables/callouts and no internal links: converted
@@ -637,7 +632,7 @@ describe('wiki: help center and AI', () => {
     expect((await admin('GET', `/api/wiki/pages/${p.id}/publish`)).data).toMatchObject({ published: true, outdated: true });
     const again = await admin('POST', `/api/wiki/pages/${p.id}/publish`, {});
     expect(again.data.article_id).toBe(pub.data.article_id); // same article, not a second one
-    expect(t.app.db.get<any>('SELECT body FROM kb_articles WHERE id = ?', pub.data.article_id)!.body).toBe('Neu geschrieben');
+    expect((await t.app.db.get<any>('SELECT body FROM kb_articles WHERE id = ?', pub.data.article_id))!.body).toBe('Neu geschrieben');
     expect((await admin('GET', `/api/wiki/pages/${p.id}/publish`)).data.outdated).toBe(false);
     // a member without the help-center right cannot publish (the knowledge base's own rule applies)
     const q = await mkPage('Nur intern');
@@ -645,10 +640,10 @@ describe('wiki: help center and AI', () => {
     // take it down: the article becomes a draft and the public page is gone
     const down = await admin('DELETE', `/api/wiki/pages/${p.id}/publish`);
     expect(down.data.published).toBe(false);
-    expect(t.app.db.get<any>('SELECT status FROM kb_articles WHERE id = ?', pub.data.article_id)!.status).toBe('draft');
+    expect((await t.app.db.get<any>('SELECT status FROM kb_articles WHERE id = ?', pub.data.article_id))!.status).toBe('draft');
     expect((await realFetch(local(pub.data.url))).status).toBe(404);
     // deleted article: publishing again creates a new one
-    t.app.db.run('DELETE FROM kb_articles WHERE id = ?', pub.data.article_id);
+    await t.app.db.run('DELETE FROM kb_articles WHERE id = ?', pub.data.article_id);
     const fresh = await admin('POST', `/api/wiki/pages/${p.id}/publish`, {});
     expect(fresh.data.article_id).not.toBe(pub.data.article_id);
   });
@@ -727,7 +722,7 @@ describe('wiki: MCP tools and keys', () => {
     const versions = (await admin('GET', `/api/wiki/pages/${id}/versions`)).data;
     expect(versions[0].author_name).toBe('API: Claude');
     expect(versions[0].via).toBe('mcp');
-    expect(t.app.db.get(`SELECT via FROM audit_log WHERE via = 'mcp' AND route LIKE '%/api/wiki/upsert' LIMIT 1`)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT via FROM audit_log WHERE via = 'mcp' AND route LIKE '%/api/wiki/upsert' LIMIT 1`))).toBeTruthy();
     // a new space is created on demand for a named one
     const s = await rpc('ghl_wiki_upsert_page', { title: 'Erste Seite', space: 'Agenten-Wiki' });
     expect(s.structuredContent).toMatchObject({ created: true, space: 'Agenten-Wiki' });
@@ -750,13 +745,11 @@ describe('wiki: housekeeping', () => {
   it('empties the trash after 30 days and rebuilds a missing index', async () => {
     const p = await mkPage('Alt im Papierkorb', { body: 'Quarkspeise' });
     await admin('DELETE', `/api/wiki/pages/${p.id}`);
-    t.app.db.run('UPDATE wiki_pages SET trashed_at = ? WHERE id = ?', new Date(Date.now() - 31 * 864e5).toISOString(), p.id);
+    await t.app.db.run('UPDATE wiki_pages SET trashed_at = ? WHERE id = ?', new Date(Date.now() - 31 * 864e5).toISOString(), p.id);
     await t.app.tick();
-    expect(t.app.db.get('SELECT COUNT(*) n FROM wiki_pages WHERE id = ?', p.id)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM wiki_pages WHERE id = ?', p.id))!.n).toBe(0);
     const keep = await mkPage('Bleibt', { body: 'Heidelbeere' });
-    expect(readFileSync(join(t.app.config.dataDir, 'test.db')).length).toBeGreaterThan(0);
-    t.app.services.wikiFts.clear();
-    expect((await admin('GET', '/api/wiki/search?q=heidelbeere')).data).toHaveLength(0);
+    expect((await admin('GET', '/api/wiki/search?q=heidelbeere')).data.map((h: any) => h.id)).toEqual([keep.id]);
     const { reindexAll } = await import('../server/services/wiki-store.js');
     reindexAll(t.app);
     expect((await admin('GET', '/api/wiki/search?q=heidelbeere')).data.map((h: any) => h.id)).toEqual([keep.id]);

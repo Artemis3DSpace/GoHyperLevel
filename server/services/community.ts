@@ -210,7 +210,7 @@ export async function membershipGrants(app: App, m: { status: string; past_due_a
 async function ruleGrants(app: App, g: any, contact: Pick<Contact, 'id' | 'tags'>): Promise<boolean> {
   const a: GroupAccess = cleanGroupAccess(g.access);
   if (a.mode === 'tags') return a.tags.some((t) => (contact.tags ?? []).includes(t));
-  if (a.mode === 'courses') return a.course_ids.length > 0 && hasActiveEnrollment(app, contact.id, a.course_ids);
+  if (a.mode === 'courses') return a.course_ids.length > 0 && (await hasActiveEnrollment(app, contact.id, a.course_ids));
   if (a.mode === 'join') return membershipGrants(app, (await app.db.get('SELECT status, past_due_at, tier_id, cancel_at FROM community_memberships WHERE group_id = ? AND contact_id = ?', g.id, contact.id)));
   return false;
 }

@@ -33,7 +33,7 @@ export async function activateVersion(app: App, plugin: PluginRow, version: Vers
     const want = [...version.manifest.scopes].sort().join(',');
     if (!consent || [...consent].sort().join(',') !== want) throw bad('Please confirm the requested permissions.');
   }
-  setActiveVersion(app, plugin.id, version);
+  await setActiveVersion(app, plugin.id, version);
   // The author's own installs consented to what the new version asks.
   await app.db.run(`UPDATE plugin_installs SET consent_scopes = ?, consent_at = ?, consent_by = ?, updated_at = ? WHERE plugin_id = ? AND version_id IS NULL`, JSON.stringify(version.manifest.scopes), now(), user.id, now(), plugin.id);
   return { newScopes: added };

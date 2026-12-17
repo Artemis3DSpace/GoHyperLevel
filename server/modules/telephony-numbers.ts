@@ -126,7 +126,7 @@ export const telephonyNumbersModule: Module = {
       }
     };
 
-    const out = (locationId: string, r: NumberRow, calls: Map<string, number>) => ({
+    const out = async (locationId: string, r: NumberRow, calls: Map<string, number>) => ({
       id: r.id,
       number: r.number,
       label: r.label,
@@ -135,7 +135,7 @@ export const telephonyNumbersModule: Module = {
       number_type: r.number_type,
       route_kind: r.route_kind,
       route_id: r.route_id,
-      route_label: routeLabel(locationId, r.route_kind, r.route_id),
+      route_label: await routeLabel(locationId, r.route_kind, r.route_id),
       pool_id: r.pool_id,
       source: r.source,
       medium: r.medium,
@@ -155,8 +155,8 @@ export const telephonyNumbersModule: Module = {
       const rows = (await db.all<NumberRow>(`SELECT * FROM phone_numbers WHERE location_id = ? AND status = 'active' ORDER BY kind, created_at`, ctx.locationId));
       const released = (await db.all<NumberRow>(`SELECT * FROM phone_numbers WHERE location_id = ? AND status = 'released' ORDER BY released_at DESC LIMIT 20`, ctx.locationId));
       return {
-        numbers: rows.map((r) => out(ctx.locationId, r, calls)),
-        released: released.map((r) => out(ctx.locationId, r, calls)),
+        numbers: await Promise.all(rows.map((r) => out(ctx.locationId, r, calls))),
+        released: await Promise.all(released.map((r) => out(ctx.locationId, r, calls))),
         route_kinds: ROUTE_KINDS.map((k) => ({ key: k, label: ROUTE_LABEL[k] })),
         flows: (await db.all('SELECT id, name FROM ivr_flows WHERE location_id = ? ORDER BY name', ctx.locationId)),
         groups: (await db.all('SELECT id, name, kind FROM call_groups WHERE location_id = ? ORDER BY name', ctx.locationId)),
@@ -206,7 +206,7 @@ export const telephonyNumbersModule: Module = {
         patch.updated_at = now();
         await db.update('phone_numbers', r.id, patch, ctx.locationId);
       }
-      return out(ctx.locationId, (await rowOf(ctx.locationId, r.id))!, new Map());
+      return (await out(ctx.locationId, (await rowOf(ctx.locationId, r.id))!, new Map()));
     });
 
     // --- buy, search, release (Twilio) -----------------------------------------------------------------------------
@@ -348,9 +348,9 @@ export const telephonyNumbersModule: Module = {
       };
       if (existing) await db.update('phone_numbers', existing.id, row, ctx.locationId);
       else await db.insert('phone_numbers', { ...row, created_at: now() });
-      if (kind === 'main') updateConfiguredNumbers(app, ctx.locationId, (list) => [...list, bought]);
+      if (kind === 'main') await updateConfiguredNumbers(app, ctx.locationId, (list) => [...list, bought]);
       app.events.emit(ctx.locationId, 'phone_number.bought', { number: bought, kind });
-      return out(ctx.locationId, (await rowOf(ctx.locationId, row.id))!, new Map());
+      return (await out(ctx.locationId, (await rowOf(ctx.locationId, row.id))!, new Map()));
     });
     const rowOf2 = async (locationId: string, number: string) => (await db.get<NumberRow>('SELECT * FROM phone_numbers WHERE location_id = ? AND number = ?', locationId, number));
 
@@ -368,7 +368,7 @@ export const telephonyNumbersModule: Module = {
         if (!twilioNotFound(e)) throw e;
       }
       await db.run(`UPDATE phone_numbers SET status = 'released', released_at = ?, pool_id = NULL, route_kind = 'default', route_id = '', updated_at = ? WHERE id = ?`, now(), now(), r.id);
-      updateConfiguredNumbers(app, ctx.locationId, (list) => list.filter((n) => n !== r.number));
+      await updateConfiguredNumbers(app, ctx.locationId, (list) => list.filter((n) => n !== r.number));
       app.events.emit(ctx.locationId, 'phone_number.released', { number: r.number });
       return { ok: true };
     });

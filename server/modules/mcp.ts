@@ -479,7 +479,7 @@ export function searchTools(list: Tool[], query: string, limit = 8) {
       for (const term of terms) {
         let best = 0;
         for (const [w, weight] of [[term, 1] as [string, number], ...(SYNONYMS[term] ?? []).map((x): [string, number] => [x, 0.6])]) {
-          best = Math.max(best, ((name.includes(w) ? 6 : 0) + (title.includes(w) ? 3 : 0) + (desc.includes(w) ? 1 : 0)) * weight);
+          best = Math.max(best, ((name.includes(w) ? 10 : 0) + (title.includes(w) ? 3 : 0) + (desc.includes(w) ? 1 : 0)) * weight);
         }
         if (best > 0) hits++;
         score += best;
@@ -703,8 +703,8 @@ export const mcpModule: Module = {
       }
       if (!bearer) return null;
       // Other credentials, e.g. OAuth access tokens (modules/mcp-oauth.ts): same scoping as the keys.
-      for (const resolve of (app.services.mcpAuth ?? []) as ((b: string) => { agency: boolean; locationId?: string; principal?: string } | null)[]) {
-        const r = resolve(bearer);
+      for (const resolve of (app.services.mcpAuth ?? []) as ((b: string) => Promise<{ agency: boolean; locationId?: string; principal?: string } | null> | { agency: boolean; locationId?: string; principal?: string } | null)[]) {
+        const r = await resolve(bearer);
         if (r) return { agency: r.agency, locationId: r.agency ? undefined : r.locationId, principal: r.principal ?? `token:${sha256(bearer).slice(0, 24)}`, api: () => Promise.resolve() } as Caller;
       }
       return null;
@@ -963,7 +963,7 @@ export const mcpModule: Module = {
           let result: any;
           switch (msg.method) {
             case 'server/discover':
-              result = discover();
+              result = await discover();
               break;
             case 'initialize': {
               const wanted = msg.params?.protocolVersion;

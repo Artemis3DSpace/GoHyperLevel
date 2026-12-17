@@ -3,7 +3,7 @@ import type { App } from '../core/app.js';
 import { HttpError, bad, notFound, type Ctx } from '../core/http.js';
 import { id, now } from '../core/util.js';
 import { actorOf, asUser, track, userById, type Actor, type TeamUser } from './collab-actor.js';
-import { HIT_END, HIT_START, likePattern, matchExpr, plainSnippet, searchWords, type Fts } from './collab-fts.js';
+import { HIT_END, HIT_START, foldText, likePattern, matchExpr, plainSnippet, searchWords, type Fts } from './collab-fts.js';
 import { MAX_SOURCE, extractRefs, markdownToText } from './wiki-markdown.js';
 
 /**
@@ -133,13 +133,13 @@ async function renumber(app: App, list: { id: string }[]) {
 export async function indexPage(app: App, p: PageRow) {
   const r = (await app.db.get<{ r: number }>('SELECT rowid AS r FROM wiki_pages WHERE id = ?', p.id));
   if (!r) return;
-  if (p.trashed_at) fts(app).remove(r.r);
-  else fts(app).upsert(r.r, { title: p.title, body: p.text });
+  if (p.trashed_at) await fts(app).remove(r.r);
+  else await fts(app).upsert(r.r, { title: p.title, body: p.text });
 }
 export async function unindexIds(app: App, ids: string[]) {
   for (const pid of ids) {
     const r = (await app.db.get<{ r: number }>('SELECT rowid AS r FROM wiki_pages WHERE id = ?', pid));
-    if (r) fts(app).remove(r.r);
+    if (r) await fts(app).remove(r.r);
   }
 }
 
@@ -209,12 +209,12 @@ export async function createPage(app: App, ctx: Ctx, input: NewPage): Promise<Pa
     const sibs = (await siblings(app, space.id, page.parent_id, page.id));
     const at = input.beforeId ? sibs.findIndex((s) => s.id === input.beforeId) : -1;
     sibs.splice(at < 0 ? sibs.length : at, 0, page);
-    renumber(app, sibs);
+    await renumber(app, sibs);
     await app.db.insert('wiki_versions', { id: id(), page_id: page.id, location_id: ctx.locationId, rev: 1, title: page.title, body, author_id: actor.id, author_name: actor.name, via: input.via ?? String(ctx.via ?? ''), note: input.note ?? '', created_at: now(), saved_at: now() });
   });
   const fresh = (await app.db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ?', page.id))!;
-  indexPage(app, fresh);
-  notifyMentions(app, ctx, fresh, space, '');
+  await indexPage(app, fresh);
+  await notifyMentions(app, ctx, fresh, space, '');
   await app.db.run('UPDATE wiki_spaces SET updated_at = ? WHERE id = ?', now(), space.id);
   return fresh;
 }
@@ -232,7 +232,7 @@ export async function notifyMentions(app: App, ctx: Ctx, page: PageRow, space: S
   }
   if (notify.length && app.services.pushNotify) {
     const text = markdownToText(extra?.body ?? page.body).replace(/\s+/g, ' ').slice(0, 200);
-    track(app, Promise.resolve(app.services.pushNotify({ userIds: notify, kind: 'wiki', title: `${actor.name} mentioned you ${extra?.what ?? 'in'} “${page.title}”`.slice(0, 120), body: text, url: extra?.url ?? `/app/wiki/${page.id}`, tag: `wiki:${page.id}` })));
+    track(app, Promise.resolve((await app.services.pushNotify({ userIds: notify, kind: 'wiki', title: `${actor.name} mentioned you ${extra?.what ?? 'in'} “${page.title}”`.slice(0, 120), body: text, url: extra?.url ?? `/app/wiki/${page.id}`, tag: `wiki:${page.id}` }))));
   }
   return notify;
 }
@@ -266,9 +266,9 @@ export async function updatePage(app: App, ctx: Ctx, page: PageRow, space: Space
     }
   });
   const fresh = (await app.db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ?', page.id))!;
-  indexPage(app, fresh);
+  await indexPage(app, fresh);
   await app.db.run('UPDATE wiki_spaces SET updated_at = ? WHERE id = ?', now(), space.id);
-  if (body !== page.body) notifyMentions(app, ctx, fresh, space, page.body);
+  if (body !== page.body) await notifyMentions(app, ctx, fresh, space, page.body);
   return fresh;
 }
 
@@ -292,8 +292,8 @@ export async function movePage(app: App, ctx: Ctx, page: PageRow, target: { spac
     const sibs = (await siblings(app, spaceId, parentId, page.id));
     const at = target.beforeId ? sibs.findIndex((s) => s.id === target.beforeId) : -1;
     sibs.splice(at < 0 ? sibs.length : at, 0, { ...page, id: page.id } as PageRow);
-    renumber(app, sibs);
-    if (oldParent !== parentId || oldSpace !== spaceId) renumber(app, (await siblings(app, oldSpace, oldParent)));
+    await renumber(app, sibs);
+    if (oldParent !== parentId || oldSpace !== spaceId) await renumber(app, (await siblings(app, oldSpace, oldParent)));
   });
   return (await app.db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ?', page.id))!;
 }
@@ -303,9 +303,9 @@ export async function trashPage(app: App, page: PageRow): Promise<string[]> {
   const t = now();
   await app.db.tx(async () => {
     await app.db.run(`UPDATE wiki_pages SET trashed_at = ? WHERE id IN (${ids.map(() => '?').join(',')}) AND trashed_at IS NULL`, t, ...ids);
-    renumber(app, (await siblings(app, page.space_id, page.parent_id)));
+    await renumber(app, (await siblings(app, page.space_id, page.parent_id)));
   });
-  unindexIds(app, ids);
+  await unindexIds(app, ids);
   return ids;
 }
 
@@ -317,16 +317,16 @@ export async function restorePage(app: App, page: PageRow): Promise<PageRow> {
   await app.db.tx(async () => {
     await app.db.run(`UPDATE wiki_pages SET trashed_at = NULL WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids);
     await app.db.run('UPDATE wiki_pages SET parent_id = ? WHERE id = ?', parentId, page.id);
-    renumber(app, [...(await siblings(app, page.space_id, parentId, page.id)), { id: page.id }]);
+    await renumber(app, [...(await siblings(app, page.space_id, parentId, page.id)), { id: page.id }]);
   });
-  for (const pid of ids) indexPage(app, (await app.db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ?', pid))!);
+  for (const pid of ids) await indexPage(app, (await app.db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ?', pid))!);
   return (await app.db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ?', page.id))!;
 }
 
 /** Removes pages for good (versions, comments, links and favourites go with them). */
 export async function purgeIds(app: App, pageIds: string[]) {
   if (!pageIds.length) return;
-  unindexIds(app, pageIds);
+  await unindexIds(app, pageIds);
   const marks = pageIds.map(() => '?').join(',');
   await app.db.run(`DELETE FROM wiki_pages WHERE id IN (${marks})`, ...pageIds);
 }
@@ -360,7 +360,7 @@ export async function searchPages(app: App, ctx: Ctx, q: string, opts: { spaceId
   const ids = [...names.keys()];
   const marks = ids.map(() => '?').join(',');
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 100);
-  const words = searchWords(q);
+  const words = searchWords(q).map(foldText);
   const base = (r: any, snippet: string): Hit => ({ id: r.id, title: r.title, icon: r.icon, space_id: r.space_id, space_name: names.get(r.space_id) ?? '', parent_id: r.parent_id, updated_at: r.updated_at, snippet });
   if (!words.length) {
     return (await app.db.all<any>(`SELECT id, title, icon, space_id, parent_id, updated_at, text FROM wiki_pages WHERE location_id = ? AND trashed_at IS NULL AND space_id IN (${marks}) ORDER BY updated_at DESC LIMIT ?`, ctx.locationId, ...ids, limit)).map((r) => base(r, plainSnippet(r.text, [], 120)));
@@ -386,10 +386,10 @@ export async function searchPages(app: App, ctx: Ctx, q: string, opts: { spaceId
     }
   }
   const cols = opts.titlesOnly ? ['p.title'] : ['p.title', 'p.text'];
-  const where = words.map(() => `(${cols.map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ')})`).join(' AND ');
+  const where = words.map(() => `(${cols.map((c) => `pghl_fold_text(${c}) LIKE ? ESCAPE '\\'`).join(' OR ')})`).join(' AND ');
   const params = words.flatMap((w) => cols.map(() => likePattern(w)));
   return (await app.db
-    .all<any>(`SELECT p.id, p.title, p.icon, p.space_id, p.parent_id, p.updated_at, p.text FROM wiki_pages p WHERE p.location_id = ? AND p.trashed_at IS NULL AND p.space_id IN (${marks}) AND ${where} ORDER BY (p.title LIKE ? ESCAPE '\\') DESC, p.updated_at DESC LIMIT ?`, ctx.locationId, ...ids, ...params, likePattern(words[0]), limit))
+    .all<any>(`SELECT p.id, p.title, p.icon, p.space_id, p.parent_id, p.updated_at, p.text FROM wiki_pages p WHERE p.location_id = ? AND p.trashed_at IS NULL AND p.space_id IN (${marks}) AND ${where} ORDER BY (pghl_fold_text(p.title) LIKE ? ESCAPE '\\') DESC, p.updated_at DESC LIMIT ?`, ctx.locationId, ...ids, ...params, likePattern(words[0]), limit))
     .map((r) => base(r, plainSnippet(r.text, words, 120)));
 }
 

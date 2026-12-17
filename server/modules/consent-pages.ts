@@ -143,8 +143,8 @@ ${body || '<p class="muted">Es gibt nichts einzustellen – zu deinem Kontakt si
       const source = { kind: 'preferences', label: 'Einstellungsseite in einer E-Mail' };
       if (ctx.body?.do === 'none') {
         await db.run('UPDATE contacts SET dnd = 1, updated_at = ? WHERE id = ?', now(), c.id);
-        revokeConsent(app, { locationId: loc.id, contactId: c.id, channel: 'all', source, meta, actor: 'contact' });
-        logActivity(app, loc.id, c.id, 'contact.unsubscribed', 'Über die Einstellungsseite von allem abgemeldet');
+        await revokeConsent(app, { locationId: loc.id, contactId: c.id, channel: 'all', source, meta, actor: 'contact' });
+        await logActivity(app, loc.id, c.id, 'contact.unsubscribed', 'Über die Einstellungsseite von allem abgemeldet');
         app.events.emit(loc.id, 'contact.unsubscribed', { contactId: c.id });
         return redirect(`${back}?none=1`, 303);
       }
@@ -157,9 +157,9 @@ ${body || '<p class="muted">Es gibt nichts einzustellen – zu deinem Kontakt si
         if (want && cur !== 'confirmed' && cur !== 'pending') {
           // The link comes from a mail to this person: that is enough proof of the address, no second mail.
           const text = `Ich möchte ${loc.name} per ${CHANNEL_LABEL[ch]} ${PHRASE[p] ?? PURPOSE_LABEL[p]} schicken lassen.`;
-          grantConsent(app, { locationId: loc.id, contactId: c.id, channel: ch, purposes: [p], source, text: { key: `preferences:${ch}:${p}`, text }, proofUrl: `${app.baseUrl()}/consent/p`, meta, actor: 'contact', clearDnd: true });
+          await grantConsent(app, { locationId: loc.id, contactId: c.id, channel: ch, purposes: [p], source, text: { key: `preferences:${ch}:${p}`, text }, proofUrl: `${app.baseUrl()}/consent/p`, meta, actor: 'contact', clearDnd: true });
         } else if (!want && (cur === 'confirmed' || cur === 'pending')) {
-          revokeConsent(app, { locationId: loc.id, contactId: c.id, channel: ch, purposes: [p], source, meta, actor: 'contact' });
+          await revokeConsent(app, { locationId: loc.id, contactId: c.id, channel: ch, purposes: [p], source, meta, actor: 'contact' });
         }
       }
       return redirect(`${back}?saved=1`, 303);

@@ -373,7 +373,7 @@ export async function runHubSpotImport(app: App, locationId: string, client: Hub
               Number(prop.displayOrder) > 0 ? Number(prop.displayOrder) : 100,
               now(),
             );
-            ids.set('property', prop.name, key, JSON.stringify({ type: prop.type, options: prop.options ?? [] }));
+            await ids.set('property', prop.name, key, JSON.stringify({ type: prop.type, options: prop.options ?? [] }));
             n++;
           }
         });

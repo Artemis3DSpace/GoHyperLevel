@@ -176,7 +176,7 @@ export const presenceModule: Module = {
       const list = [...best.values()]
         .map(({ out }) => ({ user_id: out!.user_id, name: out!.name, color: out!.color, page: out!.page, title: null, editing: out!.editing, online: true }))
         .sort((a, b) => a.name.localeCompare(b.name, 'de'));
-      return { enabled: on, prefs: prefsOf(u.id), people: list };
+      return { enabled: on, prefs: (await prefsOf(u.id)), people: list };
     });
 
     // --- own choices ---------------------------------------------------------------------------------------------------

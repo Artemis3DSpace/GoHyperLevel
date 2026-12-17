@@ -244,13 +244,13 @@ export async function contactForUser(app: App, locationId: string, e: Pick<Inbou
   const known = (await identityOf(app, locationId, e.channel, e.externalUser));
   const linked = known ? (await getContact(app, locationId, known.contact_id)) : undefined;
   if (linked) {
-    linkIdentity(app, locationId, e.channel, e.externalUser, linked.id, { name: e.name, handle: e.handle, chatId: e.chatId, data: e.identityData });
+    await linkIdentity(app, locationId, e.channel, e.externalUser, linked.id, { name: e.name, handle: e.handle, chatId: e.chatId, data: e.identityData });
     return { contact: linked, created: false };
   }
   const name = e.name || (e.handle ? `@${e.handle}` : `${label}-Kontakt`);
   const custom = e.handle ? { [e.channel]: `@${e.handle}` } : {};
   const { contact, created } = (await upsertContact(app, locationId, { name, ...(e.fields ?? {}), custom }, { source: label, tags: [e.channel, ...(e.tags ?? [])] }));
-  linkIdentity(app, locationId, e.channel, e.externalUser, contact.id, { name, handle: e.handle, chatId: e.chatId, data: e.identityData });
+  await linkIdentity(app, locationId, e.channel, e.externalUser, contact.id, { name, handle: e.handle, chatId: e.chatId, data: e.identityData });
   return { contact, created };
 }
 
@@ -291,7 +291,7 @@ export async function receiveChat(app: App, locationId: string, e: InboundChat):
   // Receive hook (services/inbound-gate.ts): a blocked sender is archived silently and treated like a duplicate (no welcome, no event).
   const claim = await inboundGate(app, { locationId, contactId: contact.id, channel: e.channel });
   if (claim) return (await claim.archive(conversationId, message.id), null);
-  logActivity(app, locationId, contact.id, `${e.channel}.received`, `${label}-Nachricht empfangen`);
+  await logActivity(app, locationId, contact.id, `${e.channel}.received`, `${label}-Nachricht empfangen`);
   if (e.emit !== false) app.events.emit(locationId, 'message.inbound', { contactId: contact.id, contact: (await getContact(app, locationId, contact.id)), message });
   return { message, contact, created };
 }
@@ -345,7 +345,7 @@ export async function finishOutbound(app: App, msg: OutRecord, r: { ok: true; pr
   }
   await app.db.run(`UPDATE messages SET status = CASE WHEN status = 'queued' THEN 'sent' ELSE status END, provider_id = ? WHERE id = ?`, r.providerId ?? null, msg.id);
   const label = CHANNEL_LABEL[msg.channel] ?? msg.channel;
-  logActivity(app, msg.location_id, msg.contact_id, `${msg.channel}.sent`, r.activity ?? `${label}-Nachricht gesendet`);
+  await logActivity(app, msg.location_id, msg.contact_id, `${msg.channel}.sent`, r.activity ?? `${label}-Nachricht gesendet`);
   return { ...msg, status: 'sent', provider_id: r.providerId ?? null };
 }
 
@@ -390,10 +390,10 @@ export async function applyDelivery(app: App, locationId: string, channel: 'emai
       const status = hard ? 'bounced' : 'failed';
       if (m.status === status) return 0;
       await app.db.run('UPDATE messages SET status = ?, error = ? WHERE id = ?', status, reason || (hard ? 'Unzustellbar (Hard Bounce)' : 'Nicht zugestellt'), m.id);
-      logActivity(app, locationId, m.contact_id, `${channel}.${status}`, `${label} nicht zugestellt${reason ? `: ${reason}` : ''}`);
+      await logActivity(app, locationId, m.contact_id, `${channel}.${status}`, `${label} nicht zugestellt${reason ? `: ${reason}` : ''}`);
       if (hard && channel === 'email') {
         await app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', m.contact_id);
-        logActivity(app, locationId, m.contact_id, 'contact.dnd', '„Nicht stören“ nach Hard Bounce');
+        await logActivity(app, locationId, m.contact_id, 'contact.dnd', '„Nicht stören“ nach Hard Bounce');
         app.events.emit(locationId, 'email.bounced', { contactId: m.contact_id, messageId: m.id, reason });
       }
       return 1;
@@ -401,13 +401,13 @@ export async function applyDelivery(app: App, locationId: string, channel: 'emai
     case 'complained': {
       await app.db.run(`UPDATE messages SET status = 'complained', error = ? WHERE id = ?`, reason || 'Als Spam gemeldet', m.id);
       await app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', m.contact_id);
-      logActivity(app, locationId, m.contact_id, `${channel}.complained`, `${label} als Spam gemeldet – „Nicht stören“ an`);
+      await logActivity(app, locationId, m.contact_id, `${channel}.complained`, `${label} als Spam gemeldet – „Nicht stören“ an`);
       app.events.emit(locationId, 'email.complained', { contactId: m.contact_id, messageId: m.id });
       return 1;
     }
     case 'unsubscribed':
       await app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', m.contact_id);
-      logActivity(app, locationId, m.contact_id, 'contact.dnd', `Beim ${label}-Anbieter abgemeldet – „Nicht stören“ an`);
+      await logActivity(app, locationId, m.contact_id, 'contact.dnd', `Beim ${label}-Anbieter abgemeldet – „Nicht stören“ an`);
       return 1;
   }
   return 0;

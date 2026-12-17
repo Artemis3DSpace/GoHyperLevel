@@ -158,7 +158,7 @@ const AGENCY_KEY = 'ak_agency_test_key_0001';
 const LOC_KEY = 'ak_location_key_0002';
 let t: Awaited<ReturnType<typeof startTestApp>>;
 let fake: ReturnType<typeof fakeComposio>;
-const flush = () => t.app.events.flush();
+const flush = async () => (await t.app.events.flush());
 
 /** Runs the hosted-link flow end to end and returns the connection. */
 async function connect(toolkit: string) {
@@ -194,7 +194,7 @@ beforeAll(async () => {
   t.app.services.composioFetch = fake.fetch;
   await t.setup();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(() => {
   fake.reqs.length = 0;
 });
@@ -267,7 +267,7 @@ describe('composio: keys and catalogue', () => {
     expect((await t.api.put('/api/agency/composio', { api_key: 'kurz' })).status).toBe(400);
     const a = await t.api.put('/api/agency/composio', { api_key: AGENCY_KEY });
     expect(a.data).toMatchObject({ key_set: true, key_hint: '…0001', source: 'agency', webhook_url: 'http://localhost/hooks/composio/agency' });
-    const row = t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'composio'`)!;
+    const row = (await t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'composio'`))!;
     expect(row.value).not.toContain(AGENCY_KEY);
     expect(JSON.stringify((await t.api.get('/api/agency/composio')).data)).not.toContain(AGENCY_KEY);
 
@@ -320,7 +320,7 @@ describe('composio: connecting apps (hosted link flow)', () => {
     fake.reqs.length = 0;
     await t.api.post('/api/composio/connections', { toolkit: 'slack' });
     expect(fake.reqs.some((q) => q.method === 'POST' && q.path === '/auth_configs')).toBe(false);
-    t.app.db.run(`DELETE FROM composio_connections WHERE status = 'pending'`);
+    await t.app.db.run(`DELETE FROM composio_connections WHERE status = 'pending'`);
     const cat = await t.api.get('/api/integrations/catalog');
     expect(cat.data.items.find((i: any) => i.key === 'composio')).toMatchObject({ status: 'ok', detail: '1 App: Slack' });
   });
@@ -333,10 +333,10 @@ describe('composio: connecting apps (hosted link flow)', () => {
     // another account id than the one this attempt created
     const wrong = await t.api.get(`${cb.pathname}${cb.search}&status=success&connected_account_id=ca_999`);
     expect(wrong.headers.get('location')).toContain('composio=error');
-    expect(t.app.db.get('SELECT status FROM composio_connections WHERE connected_account_id = ?', ca)!.status).toBe('failed');
+    expect((await t.app.db.get('SELECT status FROM composio_connections WHERE connected_account_id = ?', ca))!.status).toBe('failed');
     // state is single-use
     const again = await t.api.get(`${cb.pathname}${cb.search}&status=success&connected_account_id=${ca}`);
-    expect(decodeURIComponent(again.headers.get('location')!)).toContain('abgelaufen');
+    expect(decodeURIComponent(again.headers.get('location')!)).toContain('expired');
     // tampered state
     const bad = await t.api.get(`/composio/callback?state=${cb.searchParams.get('state')!.slice(0, -3)}abc&status=success`);
     expect(bad.status).toBe(400);
@@ -347,12 +347,12 @@ describe('composio: connecting apps (hosted link flow)', () => {
     await t.api.post('/api/composio/connections', { toolkit: 'notion' });
     const l2 = new URL(fake.reqs.filter((q) => q.path === '/connected_accounts/link').at(-1)!.body.callback_url);
     const cancelled = await t.api.get(`${l2.pathname}${l2.search}&status=failed`);
-    expect(decodeURIComponent(cancelled.headers.get('location')!)).toContain('abgebrochen');
+    expect(decodeURIComponent(cancelled.headers.get('location')!)).toContain('cancelled');
     // only in the browser
     const key = (await t.api.post('/api/api-keys', { name: 'x' })).data.key;
     const viaKey = await t.api.raw('/api/composio/connections', { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ toolkit: 'notion' }) });
     expect(viaKey.status).toBe(403);
-    t.app.db.run(`DELETE FROM composio_connections WHERE toolkit = 'notion'`);
+    await t.app.db.run(`DELETE FROM composio_connections WHERE toolkit = 'notion'`);
   });
 
   it('without an id from the link call, only an account of this sub-account is accepted', async () => {
@@ -361,13 +361,13 @@ describe('composio: connecting apps (hosted link flow)', () => {
     await t.api.post('/api/composio/connections', { toolkit: 'notion' });
     let cb = new URL(fake.reqs.filter((q) => q.path === '/connected_accounts/link').at(-1)!.body.callback_url);
     const foreign = await t.api.get(`${cb.pathname}${cb.search}&status=success&connected_account_id=ca_foreign`);
-    expect(new URL(foreign.headers.get('location')!, 'http://x').searchParams.get('msg')).toContain('kennt dieses Konto');
+    expect(new URL(foreign.headers.get('location')!, 'http://x').searchParams.get('msg')).toContain('does not know this account');
     await t.api.post('/api/composio/connections', { toolkit: 'notion' });
     cb = new URL(fake.reqs.filter((q) => q.path === '/connected_accounts/link').at(-1)!.body.callback_url);
     const own = await t.api.get(`${cb.pathname}${cb.search}&status=success&connected_account_id=${fake.s.lastLinkId}`);
     expect(own.headers.get('location')).toBe('/app/apps/composio?composio=ok&app=notion');
     fake.s.omitLinkId = false;
-    t.app.db.run(`DELETE FROM composio_connections WHERE toolkit = 'notion'`);
+    await t.app.db.run(`DELETE FROM composio_connections WHERE toolkit = 'notion'`);
   });
 
   it('refreshes statuses and disconnects at Composio', async () => {
@@ -398,7 +398,7 @@ describe('composio: running actions', () => {
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data).toMatchObject({ successful: true, tool: 'SLACK_SEND_MESSAGE', data: { ts: '1712.0001' } });
     const ex = fake.s.executed.at(-1)!;
-    const slack = t.app.db.get(`SELECT connected_account_id FROM composio_connections WHERE toolkit = 'slack' AND status = 'active'`)!;
+    const slack = (await t.app.db.get(`SELECT connected_account_id FROM composio_connections WHERE toolkit = 'slack' AND status = 'active'`))!;
     expect(ex.body).toEqual({ user_id: `gohigh:${t.api.location}`, connected_account_id: slack.connected_account_id, arguments: { channel: '#leipzig', text: 'Neuer Lead: Anna', unfurl: false, priority: 3 } });
     const calls = (await t.api.get('/api/composio/calls')).data;
     expect(calls[0]).toMatchObject({ tool: 'SLACK_SEND_MESSAGE', source: 'ui', ok: true });
@@ -423,11 +423,11 @@ describe('composio: running actions', () => {
     expect(no.data).toMatchObject({ successful: false, error: 'channel_not_found' });
     fake.s.execResult = (slug) => ({ successful: true, data: { ok: true, ts: '1712.0001', channel: 'C1', tool: slug }, error: null, log_id: 'log_1' });
     // without connection
-    t.app.db.run(`UPDATE composio_connections SET status = 'expired' WHERE toolkit = 'slack'`);
+    await t.app.db.run(`UPDATE composio_connections SET status = 'expired' WHERE toolkit = 'slack'`);
     const off = await t.api.post('/api/composio/execute', { tool: 'SLACK_SEND_MESSAGE', arguments: { channel: '#x', text: 'y' } });
     expect(off.status).toBe(409);
-    expect(off.data.error).toContain('nicht verbunden');
-    t.app.db.run(`UPDATE composio_connections SET status = 'active' WHERE toolkit = 'slack'`);
+    expect(off.data.error).toContain('not connected');
+    await t.app.db.run(`UPDATE composio_connections SET status = 'active' WHERE toolkit = 'slack'`);
   });
 
   it('workflow action: result in the run log, mapped into the contact and usable by later steps', async () => {
@@ -452,9 +452,9 @@ describe('composio: running actions', () => {
     const c = (await t.api.get(`/api/contacts/${contactId}`)).data;
     expect(c.custom.slack_ts).toBe('1712.0001');
     expect(c.company).toBe('C1');
-    const notes = t.app.db.all('SELECT body FROM notes WHERE contact_id = ?', contactId).map((n) => n.body);
+    const notes = (await t.app.db.all('SELECT body FROM notes WHERE contact_id = ?', contactId)).map((n) => n.body);
     expect(notes).toContain('Slack-Kanal C1');
-    const run = t.app.db.get('SELECT event FROM workflow_runs WHERE workflow_id = ?', wf.data.id)!;
+    const run = (await t.app.db.get('SELECT event FROM workflow_runs WHERE workflow_id = ?', wf.data.id))!;
     expect(JSON.parse(run.event).app_result.ts).toBe('1712.0001');
   });
 });
@@ -477,10 +477,10 @@ describe('composio: app events (trigger → contact → workflow)', () => {
     const sub = fake.reqs.find((q) => q.method === 'POST' && q.path === '/webhook_subscriptions')!;
     expect(sub.body).toEqual({ webhook_url: 'http://localhost/hooks/composio/agency', enabled_events: ['composio.trigger.message', 'composio.connected_account.expired'], version: 'V3' });
     const up = fake.reqs.find((q) => q.path === '/trigger_instances/SHOPIFY_NEW_ORDER/upsert')!;
-    const shop = t.app.db.get(`SELECT connected_account_id FROM composio_connections WHERE toolkit = 'shopify' AND status = 'active'`)!;
+    const shop = (await t.app.db.get(`SELECT connected_account_id FROM composio_connections WHERE toolkit = 'shopify' AND status = 'active'`))!;
     expect(up.body).toEqual({ user_id: `gohigh:${loc()}`, connected_account_id: shop.connected_account_id, trigger_config: { min_total: 10 } });
     composioTriggerId = r.data.id && [...fake.s.triggers.keys()].at(-1)!;
-    const stored = t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'composio'`)!.value;
+    const stored = (await t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'composio'`))!.value;
     expect(stored).not.toContain('whsec_test_secret_123');
 
     const wf = await t.api.post('/api/workflows', { name: 'Shop-Bestellung', trigger: { type: 'composio.event', config: { subscription_id: triggerId } }, steps: [{ type: 'add_tag', tags: ['bestellt'] }, { type: 'add_note', body: 'Bestellung über {{event.total_price}} € ({{event.app}})' }] });
@@ -497,8 +497,8 @@ describe('composio: app events (trigger → contact → workflow)', () => {
     const c = (await t.api.get(`/api/contacts/${r.data.contactId}`)).data;
     expect(c).toMatchObject({ first_name: 'Kim', last_name: 'Ko', email: 'kim@shop.de', source: 'App: Shopify' });
     expect(c.tags).toEqual(expect.arrayContaining(['shop-kunde', 'bestellt']));
-    expect(t.app.db.all('SELECT body FROM notes WHERE contact_id = ?', c.id).map((n) => n.body)).toContain('Bestellung über 49.90 € (shopify)');
-    const runEvent = JSON.parse(t.app.db.get('SELECT event FROM workflow_runs WHERE workflow_id = ?', wfId)!.event);
+    expect((await t.app.db.all('SELECT body FROM notes WHERE contact_id = ?', c.id)).map((n) => n.body)).toContain('Bestellung über 49.90 € (shopify)');
+    const runEvent = JSON.parse((await t.app.db.get('SELECT event FROM workflow_runs WHERE workflow_id = ?', wfId))!.event);
     expect(runEvent).toMatchObject({ subscriptionId: triggerId, app: 'shopify', trigger: 'SHOPIFY_NEW_ORDER', total_price: '49.90' });
     // the same delivery again (Composio retries): processed once
     const dup = await deliver('agency', event({ email: 'kim@shop.de' }), { id: 'msg_order_1' });
@@ -520,7 +520,7 @@ describe('composio: app events (trigger → contact → workflow)', () => {
     expect(none.data).toEqual({ ok: true, contactId: null });
     const ev = (await t.api.get(`/api/composio/triggers/${triggerId}/events`)).data;
     expect(ev[0]).toMatchObject({ status: 'no_contact' });
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM contacts WHERE email = 'x@y.de'`)!.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM contacts WHERE email = 'x@y.de'`))!.n).toBe(0);
   });
 
   it('field mapping, preview, pause and the expiry lifecycle event', async () => {
@@ -536,15 +536,15 @@ describe('composio: app events (trigger → contact → workflow)', () => {
     expect((await deliver('agency', event({ buyer: { mail: 'p@x.de' } }))).data).toEqual({ ok: true, ignored: true });
     await t.api.patch(`/api/composio/triggers/${triggerId}`, { status: 'active' });
 
-    const shop = t.app.db.get(`SELECT connected_account_id FROM composio_connections WHERE toolkit = 'shopify' AND status = 'active'`)!;
+    const shop = (await t.app.db.get(`SELECT connected_account_id FROM composio_connections WHERE toolkit = 'shopify' AND status = 'active'`))!;
     await deliver('agency', { id: 'evt_exp', type: 'composio.connected_account.expired', metadata: {}, data: { id: shop.connected_account_id, toolkit: { slug: 'shopify' }, status: 'EXPIRED', status_reason: 'refresh token revoked' } });
-    expect(t.app.db.get('SELECT status, status_reason FROM composio_connections WHERE connected_account_id = ?', shop.connected_account_id)).toEqual({ status: 'expired', status_reason: 'refresh token revoked' });
-    t.app.db.run(`UPDATE composio_connections SET status = 'active' WHERE connected_account_id = ?`, shop.connected_account_id);
+    expect((await t.app.db.get('SELECT status, status_reason FROM composio_connections WHERE connected_account_id = ?', shop.connected_account_id))).toEqual({ status: 'expired', status_reason: 'refresh token revoked' });
+    await t.app.db.run(`UPDATE composio_connections SET status = 'active' WHERE connected_account_id = ?`, shop.connected_account_id);
   });
 
   it('a rotated secret is fetched again, delete removes the trigger at Composio', async () => {
     fake.s.subs[0].secret = 'whsec_rotated_456';
-    t.app.db.run(`UPDATE agency_settings SET value = json_set(value, '$.webhook.refreshed_at', '2000-01-01T00:00:00.000Z') WHERE key = 'composio'`);
+    await t.app.db.run(`UPDATE agency_settings SET value = json_set(value, '$.webhook.refreshed_at', '2000-01-01T00:00:00.000Z') WHERE key = 'composio'`);
     const r = await deliver('agency', event({ email: 'rot@x.de' }), { secret: 'whsec_rotated_456' });
     expect(r.status).toBe(200);
     expect((await t.api.del(`/api/composio/triggers/${triggerId}`)).status).toBe(200);
@@ -564,7 +564,7 @@ describe('composio: allow-list for MCP and AI', () => {
     expect(list.structuredContent.tools).toEqual([]);
     const denied = await mcp(apiKey, 'ghl_app_action', { location_id: t.api.location, mode: 'execute', tool: 'SLACK_SEND_MESSAGE', arguments: { channel: '#x', text: 'hi' } });
     expect(denied.isError).toBe(true);
-    expect(denied.content[0].text).toContain('nicht freigegeben');
+    expect(denied.content[0].text).toContain('not granted');
     const viaRest = await t.api.raw('/api/composio/execute', { method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ tool: 'SLACK_SEND_MESSAGE', arguments: { channel: '#x', text: 'hi' } }) });
     expect(viaRest.status).toBe(403);
     expect((await t.api.put('/api/composio/allow', { allow: ['bad entry!'] })).status).toBe(400);
@@ -616,7 +616,7 @@ describe('composio: allow-list for MCP and AI', () => {
     expect(aiCalls[0].output_config.format.schema.required).toContain('arguments_json');
     expect(aiCalls[0].messages[0].content).toContain('slack');
     expect(aiCalls[2].messages[0].content).toContain('SLACK_SEND_MESSAGE');
-    const usage = t.app.db.all(`SELECT purpose FROM ai_calls WHERE purpose = 'app_agent'`);
+    const usage = (await t.app.db.all(`SELECT purpose FROM ai_calls WHERE purpose = 'app_agent'`));
     expect(usage).toHaveLength(4);
     // nothing allowed → clear message
     await t.api.put('/api/composio/allow', { allow: [] });

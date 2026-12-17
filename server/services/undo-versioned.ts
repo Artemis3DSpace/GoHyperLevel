@@ -69,7 +69,7 @@ export async function registerVersionedEntities(app: App, undo: Journal) {
         if (!ver) throw new HttpError(409, 'The earlier version is no longer in the automation version history (keeps the last 50 versions)');
         t = { ...t, row: { ...t.row, trigger: ver.trigger, steps: ver.steps, settings: ver.settings } };
       }
-      wfBase.restore(t, ctx, current);
+      await wfBase.restore(t, ctx, current);
       // The restore is a version of its own, so the version history tells the story.
       const w = t && (await db.get<Row>('SELECT * FROM workflows WHERE id = ?', t.id));
       if (w) wfv()?.snapshot(ctx.locationId, { id: w.id, name: w.name, trigger: json(w.trigger, {}), steps: json(w.steps, []), settings: json(w.settings, {}) }, ctx, 'Restored (Undo)');
@@ -136,7 +136,7 @@ export async function registerVersionedEntities(app: App, undo: Journal) {
     async snapshot(id, ctx, m) {
       const s = (await boardBase.snapshot(id, ctx, m));
       if (!s || m === 'deep') return s;
-      s.row = { ...s.row, _hash: content(id) };
+      s.row = { ...s.row, _hash: (await content(id)) };
       if (mode === 'content' && m === 'before') {
         const board = (await db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', id))!;
         const same = (await db.get<{ id: string }>('SELECT id FROM canvas_snapshots WHERE board_id = ? AND seq = ? ORDER BY created_at DESC LIMIT 1', id, board.seq));
@@ -146,7 +146,7 @@ export async function registerVersionedEntities(app: App, undo: Journal) {
       return s;
     },
     async restore(target, ctx, current) {
-      boardBase.restore(target, ctx, current);
+      await boardBase.restore(target, ctx, current);
       const snapId = target?.extra?.snapshot_id as string | undefined;
       if (!target || !snapId) return;
       const board = (await db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ? AND location_id = ?', target.id, ctx.locationId));

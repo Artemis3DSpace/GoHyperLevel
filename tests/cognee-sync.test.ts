@@ -5,8 +5,8 @@ import { cogneeApp, touchedLocations, type CogneeApp } from './cognee-helpers.js
 let c: CogneeApp;
 afterEach(async () => c && (await c.close()));
 
-const rows = (sql: string, ...p: any[]) => c.t.app.db.all<any>(sql, ...p);
-const audit = (like = 'cognee.%') => rows(`SELECT action, summary, actor FROM audit_log WHERE action LIKE ? ORDER BY at`, like);
+const rows = async (sql: string, ...p: any[]) => (await c.t.app.db.all<any>(sql, ...p));
+const audit = async (like = 'cognee.%') => (await rows(`SELECT action, summary, actor FROM audit_log WHERE action LIKE ? ORDER BY at`, like));
 const names = () => [...c.fake.datasets.values()].map((d) => d.name).sort();
 const adds = () => c.fake.calls.filter((x) => x.path === '/api/v1/add');
 
@@ -40,7 +40,7 @@ describe('sharing is opt-in', () => {
     const items = c.fake.items(`gh_${c.A}_wiki`);
     expect(items).toHaveLength(1);
     expect(items[0].text).toContain('Onboarding-Call läuft so ab');
-    expect(items[0].text.startsWith('HyperLevel · Wiki & Dokumente · page:')).toBe(true);
+    expect(items[0].text.startsWith('HyperLevel · Wiki & documents · page:')).toBe(true);
     expect(c.fake.calls.some((x) => x.path === '/api/v1/cognify')).toBe(true);
 
     const st = (await c.at(c.A)('GET', '/api/cognee/admin/status')).data;
@@ -55,10 +55,10 @@ describe('sharing is opt-in', () => {
     await c.connect();
     await wikiPage(c.A, 'Geheimplan', 'Streng vertraulich: Projekt Kolibri startet im Mai.');
     await c.share(c.A);
-    const log = audit();
+    const log = (await audit());
     expect(log.map((l) => l.action)).toEqual(expect.arrayContaining(['cognee.connection', 'cognee.settings', 'cognee.push']));
     const push = log.find((l) => l.action === 'cognee.push')!;
-    expect(push.summary).toMatch(/Wiki & Dokumente: 1 neu/);
+    expect(push.summary).toMatch(/Wiki & documents: 1 neu/);
     expect(JSON.stringify(log)).not.toMatch(/Kolibri|Geheimplan|pw-gohigh/);
   });
 
@@ -109,12 +109,12 @@ describe('what is synced and how', () => {
     // New version added, old one still there until the new graph is built.
     expect(adds()).toHaveLength(2);
     expect(c.fake.items(`gh_${c.A}_wiki`).map((i) => i.text.includes('59 Euro'))).toEqual([false, true]);
-    expect(rows('SELECT reason, after_cognify FROM cognee_deletions')).toEqual([{ reason: 'stale', after_cognify: 1 }]);
+    expect((await rows('SELECT reason, after_cognify FROM cognee_deletions'))).toEqual([{ reason: 'stale', after_cognify: 1 }]);
     c.fake.finishCognify();
     await c.sync(c.A);
     expect(c.fake.items(`gh_${c.A}_wiki`).map((i) => i.text.includes('59 Euro'))).toEqual([true]);
-    expect(rows('SELECT * FROM cognee_deletions')).toEqual([]);
-    expect(rows('SELECT data_id FROM cognee_items')[0].data_id).toBe(c.fake.items(`gh_${c.A}_wiki`)[0].id);
+    expect((await rows('SELECT * FROM cognee_deletions'))).toEqual([]);
+    expect((await rows('SELECT data_id FROM cognee_items'))[0].data_id).toBe(c.fake.items(`gh_${c.A}_wiki`)[0].id);
   });
 
   it('removes what was trashed, deleted or made private', async () => {
@@ -129,8 +129,8 @@ describe('what is synced and how', () => {
     await c.at(c.A)('PATCH', `/api/wiki/spaces/${b.space.id}`, { team_access: 'none' });
     await c.sync(c.A);
     expect(c.fake.items(`gh_${c.A}_wiki`).map((i) => i.text)).toEqual([expect.stringContaining('Bleibt im Gedächtnis')]);
-    expect(rows('SELECT record_id FROM cognee_items').map((r) => r.record_id)).toEqual([keep.page.id]);
-    expect(audit('cognee.delete').map((l) => l.summary).join(' ')).toMatch(/2 Einträge „Wiki & Dokumente“ in Cognee gelöscht \(Datensatz gelöscht\)/);
+    expect((await rows('SELECT record_id FROM cognee_items')).map((r) => r.record_id)).toEqual([keep.page.id]);
+    expect((await audit('cognee.delete')).map((l) => l.summary).join(' ')).toMatch(/2 Einträge „Wiki & documents“ in Cognee gelöscht \(Datensatz gelöscht\)/);
   });
 
   it('looks for vanished records in the background only every few minutes (a sync you start yourself always does)', async () => {
@@ -157,7 +157,7 @@ describe('what is synced and how', () => {
     expect(note).toContain('Schreib an [E-Mail], Tel. [Telefon], IBAN [IBAN].');
     expect(note).not.toMatch(/max@kunde|1701234567|DE89/);
     expect(c.fake.items(`gh_${c.A}_wiki`)[0].text).toContain('hilfe@firma.example.com');
-    expect(audit('cognee.push').map((l) => l.summary).join(' ')).toMatch(/3 Angaben \(E-Mail\/Telefon\/IBAN\) unkenntlich gemacht/);
+    expect((await audit('cognee.push')).map((l) => l.summary).join(' ')).toMatch(/3 Angaben \(E-Mail\/Telefon\/IBAN\) unkenntlich gemacht/);
 
     // Switching the rule on re-sends what is already there, in its new form; the old copy goes.
     await c.at(c.A)('PUT', '/api/cognee/admin/settings', { redact: { wiki: true } });
@@ -175,8 +175,8 @@ describe('what is synced and how', () => {
     const ticket = (await at('POST', '/api/tickets', { subject: 'Login geht nicht', description: 'Ich komme nicht rein', contact_id: ct.id })).data;
     await at('POST', `/api/tickets/${ticket.id}/notes`, { body: 'Interne Notiz: Passwort zurücksetzen' });
     await at('POST', '/api/messages', { contact_id: ct.id, channel: 'email', subject: 'Angebot', body: 'Hallo Erika, anbei das Angebot' });
-    const conv = c.t.app.db.get<any>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', c.A, ct.id)!;
-    c.t.app.db.insert('messages', { id: id(), location_id: c.A, conversation_id: conv.id, contact_id: ct.id, channel: 'email', direction: 'out', subject: 'Entwurf', body: 'GEHEIMER ENTWURF', status: 'draft', created_at: new Date().toISOString() });
+    const conv = (await c.t.app.db.get<any>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', c.A, ct.id))!;
+    await c.t.app.db.insert('messages', { id: id(), location_id: c.A, conversation_id: conv.id, contact_id: ct.id, channel: 'email', direction: 'out', subject: 'Entwurf', body: 'GEHEIMER ENTWURF', status: 'draft', created_at: new Date().toISOString() });
     const kbc = (await at('POST', '/api/kb/categories', { name: 'Start' })).data;
     await at('POST', '/api/kb/articles', { title: 'So geht Login', body: 'Klicke oben rechts auf Anmelden.', category_id: kbc.id, status: 'published' });
     await at('POST', '/api/kb/articles', { title: 'Entwurf-Artikel', body: 'noch nicht fertig', category_id: kbc.id, status: 'draft' });
@@ -230,11 +230,11 @@ describe('retries and rate limits', () => {
     await wikiPage(c.A, 'Eins', 'Erste Seite');
     c.fake.failNext(/POST \/api\/v1\/add$/, 503, { detail: 'down' }, 3);
     await c.share(c.A);
-    const st = () => rows('SELECT * FROM cognee_state WHERE location_id = ? AND type = ?', c.A, 'wiki')[0];
-    expect(st()).toMatchObject({ attempts: 1 });
-    expect(st().last_error).toMatch(/Cognee hat gerade ein Problem/);
-    expect(Date.parse(st().next_attempt_at) - c.now()).toBe(60_000);
-    expect(rows('SELECT * FROM cognee_items')).toEqual([]);
+    const st = async () => (await rows('SELECT * FROM cognee_state WHERE location_id = ? AND type = ?', c.A, 'wiki'))[0];
+    expect((await st())).toMatchObject({ attempts: 1 });
+    expect((await st()).last_error).toMatch(/Cognee hat gerade ein Problem/);
+    expect(Date.parse((await st()).next_attempt_at) - c.now()).toBe(60_000);
+    expect((await rows('SELECT * FROM cognee_items'))).toEqual([]);
     // Too early: no call at all.
     c.fake.reset();
     await c.sync(c.A);
@@ -243,12 +243,12 @@ describe('retries and rate limits', () => {
     c.advance(61_000);
     c.fake.failNext(/POST \/api\/v1\/add$/, 503, { detail: 'down' }, 3);
     await c.sync(c.A);
-    expect(st()).toMatchObject({ attempts: 2 });
-    expect(Date.parse(st().next_attempt_at) - c.now()).toBe(120_000);
+    expect((await st())).toMatchObject({ attempts: 2 });
+    expect(Date.parse((await st()).next_attempt_at) - c.now()).toBe(120_000);
     // Then it works, and the failure is forgotten.
     c.advance(121_000);
     await c.sync(c.A);
-    expect(st()).toMatchObject({ attempts: 0, last_error: '', next_attempt_at: null });
+    expect((await st())).toMatchObject({ attempts: 0, last_error: '', next_attempt_at: null });
     expect(c.fake.items(`gh_${c.A}_wiki`)).toHaveLength(1);
   });
 
@@ -258,7 +258,7 @@ describe('retries and rate limits', () => {
     await wikiPage(c.A, 'Eins', 'Erste Seite');
     c.fake.failNext(/POST \/api\/v1\/add$/, 429, { detail: 'slow' }, 5, { 'retry-after': '240' });
     await c.share(c.A);
-    const st = rows('SELECT * FROM cognee_state WHERE location_id = ?', c.A)[0];
+    const st = (await rows('SELECT * FROM cognee_state WHERE location_id = ?', c.A))[0];
     expect(Date.parse(st.next_attempt_at) - c.now()).toBe(240_000);
     expect(st.last_error).toMatch(/ausgelastet/);
   });
@@ -270,10 +270,10 @@ describe('retries and rate limits', () => {
     await wikiPage(c.A, 'Zwei', 'Zweite Seite', space.id);
     c.fake.failNext(/POST \/api\/v1\/add$/, 422, { detail: 'unsupported content' }, 1);
     await c.share(c.A);
-    const st = rows('SELECT * FROM cognee_state WHERE location_id = ?', c.A)[0];
+    const st = (await rows('SELECT * FROM cognee_state WHERE location_id = ?', c.A))[0];
     expect(st).toMatchObject({ skipped: 1, attempts: 0, last_error: '' });
     expect(c.fake.items(`gh_${c.A}_wiki`)).toHaveLength(1);
-    expect(audit('cognee.push').map((l) => l.summary).join()).toMatch(/1 neu, 1 abgelehnt/);
+    expect((await audit('cognee.push')).map((l) => l.summary).join()).toMatch(/1 neu, 1 abgelehnt/);
   });
 
   it('retries a failed graph build without sending the documents again', async () => {
@@ -281,26 +281,26 @@ describe('retries and rate limits', () => {
     await c.connect();
     await wikiPage(c.A, 'Eins', 'Erste Seite');
     await c.share(c.A);
-    const st = () => rows('SELECT * FROM cognee_state WHERE location_id = ?', c.A)[0];
-    expect(st()).toMatchObject({ dirty: 1, phase: 'idle', attempts: 1 });
-    expect(st().last_error).toMatch(/Pipeline run errored: LLM key missing/);
+    const st = async () => (await rows('SELECT * FROM cognee_state WHERE location_id = ?', c.A))[0];
+    expect((await st())).toMatchObject({ dirty: 1, phase: 'idle', attempts: 1 });
+    expect((await st()).last_error).toMatch(/Pipeline run errored: LLM key missing/);
     expect(adds()).toHaveLength(1);
     c.fake.setCognify('manual');
     c.advance(61_000);
     await c.sync(c.A);
     // The build started but ends in an error on the server: reported, retried later.
-    expect(st()).toMatchObject({ phase: 'cognify', dirty: 0 });
+    expect((await st())).toMatchObject({ phase: 'cognify', dirty: 0 });
     c.fake.finishCognify('errored');
     c.advance(1_000);
     await c.sync(c.A);
-    expect(st()).toMatchObject({ phase: 'idle', dirty: 1, attempts: 1 });
-    expect(st().last_error).toMatch(/Wissensgraph konnte auf dem Cognee-Server nicht gebaut werden/);
+    expect((await st())).toMatchObject({ phase: 'idle', dirty: 1, attempts: 1 });
+    expect((await st()).last_error).toMatch(/Wissensgraph konnte auf dem Cognee-Server nicht gebaut werden/);
     c.fake.setCognify('instant');
     c.advance(61_000);
     await c.sync(c.A);
     expect(adds()).toHaveLength(1);
-    expect(st()).toMatchObject({ dirty: 0, attempts: 0, last_error: '' });
-    expect(st().last_sync_at).toBeTruthy();
+    expect((await st())).toMatchObject({ dirty: 0, attempts: 0, last_error: '' });
+    expect((await st()).last_sync_at).toBeTruthy();
   });
 
   it('picks the graph build up again after a restart (state is in the database)', async () => {
@@ -308,10 +308,10 @@ describe('retries and rate limits', () => {
     await c.connect();
     await wikiPage(c.A, 'Eins', 'Erste Seite');
     await c.share(c.A);
-    expect(rows('SELECT phase FROM cognee_state')[0].phase).toBe('cognify');
+    expect((await rows('SELECT phase FROM cognee_state'))[0].phase).toBe('cognify');
     c.fake.finishCognify();
     await c.sync(c.A);
-    expect(rows('SELECT phase, last_sync_at FROM cognee_state')[0]).toMatchObject({ phase: 'idle' });
+    expect((await rows('SELECT phase, last_sync_at FROM cognee_state'))[0]).toMatchObject({ phase: 'idle' });
   });
 });
 
@@ -359,12 +359,12 @@ describe('sub-accounts stay apart', () => {
     await c.share(B);
     const dsB = c.fake.dataset(`gh_${B}_wiki`)!;
     // A corrupted row of A points at B's dataset.
-    c.t.app.db.insert('cognee_deletions', { id: id(), location_id: c.A, type: 'wiki', dataset_id: dsB.id, data_id: [...dsB.items.keys()][0], reason: 'record_deleted', after_cognify: 0, attempts: 0, last_error: '', created_at: new Date().toISOString() });
-    c.t.app.db.insert('cognee_deletions', { id: id(), location_id: c.A, type: 'wiki', dataset_id: dsB.id, data_id: '', reason: 'purge', after_cognify: 0, attempts: 0, last_error: '', created_at: new Date().toISOString() });
+    await c.t.app.db.insert('cognee_deletions', { id: id(), location_id: c.A, type: 'wiki', dataset_id: dsB.id, data_id: [...dsB.items.keys()][0], reason: 'record_deleted', after_cognify: 0, attempts: 0, last_error: '', created_at: new Date().toISOString() });
+    await c.t.app.db.insert('cognee_deletions', { id: id(), location_id: c.A, type: 'wiki', dataset_id: dsB.id, data_id: '', reason: 'purge', after_cognify: 0, attempts: 0, last_error: '', created_at: new Date().toISOString() });
     await c.sync(c.A);
     expect(c.fake.items(`gh_${B}_wiki`)).toHaveLength(1);
     expect(c.fake.calls.filter((x) => x.method === 'DELETE')).toEqual([]);
-    expect(rows('SELECT * FROM cognee_deletions')).toEqual([]);
+    expect((await rows('SELECT * FROM cognee_deletions'))).toEqual([]);
   });
 });
 
@@ -388,21 +388,21 @@ describe('erasure and deletion', () => {
     expect(r.status).toBe(200);
     await c.idle();
     // Cognee was offline: the deletions wait in the queue (written in the same transaction as the erase); no mapping row is left.
-    const queued = rows('SELECT type, reason, data_id FROM cognee_deletions ORDER BY type');
+    const queued = (await rows('SELECT type, reason, data_id FROM cognee_deletions ORDER BY type'));
     expect(queued.map((q) => [q.type, q.reason])).toEqual([['contacts', 'erasure'], ['conversations', 'erasure'], ['notes', 'erasure'], ['tickets', 'erasure']]);
-    expect(rows('SELECT * FROM cognee_items WHERE contact_id = ?', ct.id)).toEqual([]);
-    expect(audit('cognee.erase')[0].summary).toBe('4 Einträge einer gelöschten Person in Cognee zur Löschung vorgemerkt');
+    expect((await rows('SELECT * FROM cognee_items WHERE contact_id = ?', ct.id))).toEqual([]);
+    expect((await audit('cognee.erase'))[0].summary).toBe('4 Einträge einer gelöschten Person in Cognee zur Löschung vorgemerkt');
 
     c.fake.setOffline(false);
     c.advance(2 * 3_600_000);
     await c.sync(c.A);
-    expect(rows('SELECT * FROM cognee_deletions')).toEqual([]);
+    expect((await rows('SELECT * FROM cognee_deletions'))).toEqual([]);
     expect([before('notes'), before('tickets'), before('conversations'), before('contacts'), before('wiki')]).toEqual([1, 0, 0, 1, 1]);
     const everything = [...c.fake.datasets.values()].flatMap((d) => [...d.items.values()].map((i) => i.text)).join('\n');
     expect(everything).not.toMatch(/Erika|weg@example\.com/);
     expect(everything).toContain('Notiz zu Bleibt');
-    expect(audit('cognee.delete').map((l) => l.summary).join(' ')).toMatch(/DSGVO-Löschung/);
-    expect(JSON.stringify(audit())).not.toMatch(/weg@example|Erika/);
+    expect((await audit('cognee.delete')).map((l) => l.summary).join(' ')).toMatch(/DSGVO-Löschung/);
+    expect(JSON.stringify((await audit()))).not.toMatch(/weg@example|Erika/);
   });
 
   it('lists what the memory holds about a contact in their GDPR export (Art. 15)', async () => {
@@ -457,10 +457,10 @@ describe('erasure and deletion', () => {
     expect(done.data).toMatchObject({ ok: true, types: ['notes'], items: 1 });
     await c.idle();
     expect(names()).toEqual([`gh_${c.A}_wiki`]);
-    expect(rows('SELECT * FROM cognee_items WHERE type = ?', 'notes')).toEqual([]);
-    expect(rows('SELECT * FROM cognee_state WHERE type = ?', 'notes')).toEqual([]);
-    expect(audit('cognee.purge')[0].summary).toMatch(/Notizen \(1 Einträge\)/);
-    expect(audit('cognee.delete').map((l) => l.summary).join()).toMatch(/Alle Daten „Notizen“ in Cognee gelöscht/);
+    expect((await rows('SELECT * FROM cognee_items WHERE type = ?', 'notes'))).toEqual([]);
+    expect((await rows('SELECT * FROM cognee_state WHERE type = ?', 'notes'))).toEqual([]);
+    expect((await audit('cognee.purge'))[0].summary).toMatch(/Notes \(1 Einträge\)/);
+    expect((await audit('cognee.delete')).map((l) => l.summary).join()).toMatch(/Alle Daten „Notes“ in Cognee gelöscht/);
 
     const all = (await c.at(c.A)('PUT', '/api/cognee/admin/settings', { enabled: false })).data;
     expect(all.offer_delete).toEqual(['wiki']);
@@ -480,10 +480,10 @@ describe('erasure and deletion', () => {
     await c.share(D);
     expect(names()).toEqual([`gh_${D}_wiki`]);
     expect((await c.admin('DELETE', `/api/locations/${D}`)).status).toBe(200);
-    expect(rows('SELECT reason FROM cognee_deletions WHERE location_id = ?', D).map((r) => r.reason)).toEqual(['location_deleted']);
+    expect((await rows('SELECT reason FROM cognee_deletions WHERE location_id = ?', D)).map((r) => r.reason)).toEqual(['location_deleted']);
     await c.t.app.services.cognee.syncNow(D);
     expect(names()).toEqual([]);
-    expect(rows('SELECT * FROM cognee_deletions')).toEqual([]);
+    expect((await rows('SELECT * FROM cognee_deletions'))).toEqual([]);
   });
 
   it('keeps pending deletions when the data type is not shared any more (erasure does not depend on the switch)', async () => {

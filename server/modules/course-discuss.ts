@@ -110,8 +110,8 @@ export const courseDiscussModule: Module = {
     const lessonUrl = async (loc: string, course: { slug: string }, lessonId: string) => `${(await portalUrl(app, loc))}/c/${encodeURIComponent(course.slug)}/${encodeURIComponent(lessonId)}`;
 
     /** Team gets a push and (at most every 10 minutes per course) an e-mail. */
-    const tellTeam = (loc: string, course: any, title: string, text: string, url: string) => {
-      void Promise.resolve(app.services.pushNotify?.({ locationId: loc, kind: 'courses', title: title.slice(0, 100), body: text, url: `/app/courses/${course.id}`, tag: `course-${course.id}` })).catch(() => undefined);
+    const tellTeam = async (loc: string, course: any, title: string, text: string, url: string) => {
+      void Promise.resolve((await app.services.pushNotify?.({ locationId: loc, kind: 'courses', title: title.slice(0, 100), body: text, url: `/app/courses/${course.id}`, tag: `course-${course.id}` }))).catch(() => undefined);
       if (Date.now() - (mailedAt.get(course.id) ?? 0) < 10 * 60_000) return;
       mailedAt.set(course.id, Date.now());
       void notifyTeam(app, loc, title, `${text}\n\n${url}`).catch((e) => console.error('[course-discuss] mail', (e as Error).message));
@@ -187,7 +187,7 @@ export const courseDiscussModule: Module = {
     });
     router.delete('/api/courses/:id/comments/:cid', 'location', async (ctx) => {
       const c = (await mustCourse(ctx.locationId, ctx.params.id));
-      if (!removeComment(c.id, ctx.params.cid)) throw notFound('Comment not found');
+      if (!(await removeComment(c.id, ctx.params.cid))) throw notFound('Comment not found');
       return { ok: true };
     });
     /** A comment and everything below it. */
@@ -239,9 +239,9 @@ export const courseDiscussModule: Module = {
       }
       const row = { id: id(), location_id: p.locationId, course_id: s.course.id, lesson_id: l.id, parent_id: parent, contact_id: m.contact.id, author_name: nameOf(m.contact), staff: 0, user_id: null, body, status: 'visible', created_at: now(), edited_at: null };
       await db.insert('course_comments', row);
-      logActivity(app, p.locationId, m.contact.id, 'course.comment', `Comment on “${l.title}” (${s.course.title})`);
+      await logActivity(app, p.locationId, m.contact.id, 'course.comment', `Comment on “${l.title}” (${s.course.title})`);
       app.events.emit(p.locationId, 'course.comment_posted', { contactId: m.contact.id, courseId: s.course.id, lessonId: l.id, commentId: row.id, parentId: parent, staff: false, course: { id: s.course.id, title: s.course.title }, lesson: { id: l.id, title: l.title } });
-      tellTeam(p.locationId, s.course, `New comment on “${s.course.title}”`, `${row.author_name} on “${l.title}”:\n${clip(body, 300)}`, `${(await lessonUrl(p.locationId, s.course, l.id))}#diskussion`);
+      await tellTeam(p.locationId, s.course, `New comment on “${s.course.title}”`, `${row.author_name} on “${l.title}”:\n${clip(body, 300)}`, `${(await lessonUrl(p.locationId, s.course, l.id))}#diskussion`);
       const target = parent ? (await db.get<any>('SELECT * FROM course_comments WHERE id = ?', parent)) : undefined;
       if (target?.contact_id && target.contact_id !== m.contact.id) await tellMember(p.locationId, target.contact_id, s.course, l.id, row.author_name, body);
       return back(p, s, l, '?kommentar=ok');
@@ -344,9 +344,9 @@ ${tree.map(item).join('') || '<p class="muted">No comments yet – ask the first
       const status = st.reviews_moderation ? 'pending' : 'published';
       if (cur) await db.update('course_reviews', cur.id, { rating, title, body, status, updated_at: now(), author_name: nameOf(m.contact) });
       else await db.insert('course_reviews', { id: id(), location_id: p.locationId, course_id: s.course.id, contact_id: m.contact.id, author_name: nameOf(m.contact), rating, title, body, status, reply: '', replied_at: null, created_at: now(), updated_at: now() });
-      logActivity(app, p.locationId, m.contact.id, 'course.review', `Rated course “${s.course.title}” with ${rating} stars`);
+      await logActivity(app, p.locationId, m.contact.id, 'course.review', `Rated course “${s.course.title}” with ${rating} stars`);
       app.events.emit(p.locationId, 'course.review_posted', { contactId: m.contact.id, courseId: s.course.id, rating, status, course: { id: s.course.id, title: s.course.title } });
-      tellTeam(p.locationId, s.course, `New review for “${s.course.title}”`, `${nameOf(m.contact)}: ${rating} of 5 stars${title ? ` – ${title}` : ''}${st.reviews_moderation ? '\n(awaiting approval)' : ''}`, `${app.baseUrl()}/app/courses/${s.course.id}`);
+      await tellTeam(p.locationId, s.course, `New review for “${s.course.title}”`, `${nameOf(m.contact)}: ${rating} of 5 stars${title ? ` – ${title}` : ''}${st.reviews_moderation ? '\n(awaiting approval)' : ''}`, `${app.baseUrl()}/app/courses/${s.course.id}`);
       return redirect(`${here}?bewertung=ok#bewertungen`, 303);
     });
     router.post('/portal/:p/c/:course/review/delete', 'public', async (ctx) => {

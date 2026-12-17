@@ -102,7 +102,7 @@ export const webinarAutomationModule: Module = {
         const w = (await getWebinar(app, { id: row.id }, e.locationId));
         if (!w) continue;
         try {
-          registerContact(app, w, { contact_id: contactId, source: 'form', consent: true });
+          await registerContact(app, w, { contact_id: contactId, source: 'form', consent: true });
         } catch (err) {
           console.warn(`[webinar] form ${formId} → ${w.slug}:`, (err as Error).message);
         }
@@ -110,8 +110,8 @@ export const webinarAutomationModule: Module = {
     });
 
     // A purchase of the offer's product by somebody who clicked the offer belongs to the webinar.
-    app.events.on('product.purchased', (e) => {
-      attributePurchase(app, e.locationId, { contactId: e.data.contactId, productId: e.data.productId, amount_cents: e.data.amount_cents });
+    app.events.on('product.purchased', async (e) => {
+      await attributePurchase(app, e.locationId, { contactId: e.data.contactId, productId: e.data.productId, amount_cents: e.data.amount_cents });
     });
 
     // Reminders and the end-of-session bookkeeping; uploads without a row are swept once a day.

@@ -109,17 +109,17 @@ export async function syncTenant(app: App, tid: string, type: string, detail = '
   const { contact, created } = (await upsertContact(app, loc, { ...(existing ? { id: existing.id } : {}), email: t.email, company: t.name, ...(first && !existing?.first_name ? { first_name: first, last_name: rest.join(' ') } : {}), custom }, { source: 'Cloud-Anmeldung', quiet: true }));
   if (created || !contact.custom?.quelle) await app.db.update('contacts', contact.id, { custom: { ...contact.custom, quelle: contact.source === 'Landingpage' ? 'Landingpage' : 'Cloud-Anmeldung' } });
   const statusTag = STATUS_TAG[s.phase];
-  removeTags(app, loc, contact.id, [...Object.values(STATUS_TAG).filter((x) => x !== statusTag), TAG.wait, ...(rule.remove ?? [])]);
-  addTags(app, loc, contact.id, [statusTag, ...(rule.add ?? [])]);
+  await removeTags(app, loc, contact.id, [...Object.values(STATUS_TAG).filter((x) => x !== statusTag), TAG.wait, ...(rule.remove ?? [])]);
+  await addTags(app, loc, contact.id, [statusTag, ...(rule.add ?? [])]);
   const p = (await lifecycle(app, loc));
   let oppId = known?.opportunity_id ?? null;
   if (p) {
     const stage = p[s.phase];
     const cur = oppId ? (await app.db.get<{ id: string }>('SELECT id FROM opportunities WHERE id = ? AND location_id = ?', oppId, loc)) : undefined;
-    if (cur) updateOpportunity(app, loc, cur.id, { pipeline_id: p.id, stage_id: stage, value: s.monthly, name: `${t.name} · ${s.planName}` });
+    if (cur) await updateOpportunity(app, loc, cur.id, { pipeline_id: p.id, stage_id: stage, value: s.monthly, name: `${t.name} · ${s.planName}` });
     else oppId = (await createOpportunity(app, loc, { pipeline_id: p.id, stage_id: stage, contact_id: contact.id, name: `${t.name} · ${s.planName}`, value: s.monthly, source: 'Cloud' })).id;
   }
-  logActivity(app, loc, contact.id, 'cloud.lifecycle', `Cloud: ${rule.label} – ${s.planName}, ${s.interval === 'year' ? 'jährlich' : 'monatlich'}${detail && type === 'plan_changed' ? ` (${detail})` : ''}`, { tenant: t.id, event: type });
+  await logActivity(app, loc, contact.id, 'cloud.lifecycle', `Cloud: ${rule.label} – ${s.planName}, ${s.interval === 'year' ? 'jährlich' : 'monatlich'}${detail && type === 'plan_changed' ? ` (${detail})` : ''}`, { tenant: t.id, event: type });
   await app.db.run(
     `INSERT INTO cloud_hq_links (tenant_id, location_id, contact_id, opportunity_id, updated_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(tenant_id) DO UPDATE SET location_id = excluded.location_id, contact_id = excluded.contact_id, opportunity_id = excluded.opportunity_id, updated_at = excluded.updated_at`,

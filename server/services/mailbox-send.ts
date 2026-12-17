@@ -206,8 +206,8 @@ async function record(app: App, mb: MailboxRow, actor: Actor, p: Prepared, ref: 
     external_id: externalId(mb.id, ref.id),
     created_at: at,
   });
-  refreshPreview(app, conversationId);
-  saveMap(app, {
+  await refreshPreview(app, conversationId);
+  await saveMap(app, {
     mailbox_id: mb.id,
     remote_id: ref.id,
     location_id: actor.locationId,
@@ -221,7 +221,7 @@ async function record(app: App, mb: MailboxRow, actor: Actor, p: Prepared, ref: 
     attachments: attachmentInfo(p.attachments),
     addrs: { from: { email: own(mb), name: '' }, to: p.to, cc: p.cc },
   });
-  if (kind === 'sent') logActivity(app, actor.locationId, contactId, 'email.sent', `E-Mail über Postfach gesendet: ${p.subject}`.slice(0, 200));
+  if (kind === 'sent') await logActivity(app, actor.locationId, contactId, 'email.sent', `E-Mail über Postfach gesendet: ${p.subject}`.slice(0, 200));
   return { messageId, conversationId, contactId };
 }
 
@@ -370,10 +370,10 @@ export async function updateDraft(app: App, mb: MailboxRow, actor: Actor, messag
   out.threadId = out.threadId ?? (map.thread_id || undefined);
   const ref = await apiFor(app, mb).updateDraft({ id: map.remote_id, draftId: map.draft_id }, out);
   await app.db.tx(async () => {
-    rekey(app, mb, map, ref);
+    await rekey(app, mb, map, ref);
     await app.db.run('UPDATE messages SET subject = ?, body = ?, provider_id = ? WHERE id = ?', prepared.subject.slice(0, 300), prepared.text.slice(0, 100_000), ref.internetId ? `<${ref.internetId}>` : null, map.message_id);
     await saveMap(app, { ...map, remote_id: ref.id, thread_id: ref.threadId || map.thread_id, internet_id: ref.internetId || map.internet_id, draft_id: ref.draftId || map.draft_id, attachments: prepared.attachments.length ? attachmentInfo(prepared.attachments) : map.attachments, addrs: { from: map.addrs.from, to: prepared.to, cc: prepared.cc }, synced_at: now() });
-    refreshPreview(app, map.conversation_id);
+    await refreshPreview(app, map.conversation_id);
   });
   return { message_id: map.message_id, conversation_id: map.conversation_id };
 }
@@ -387,10 +387,10 @@ export async function sendDraft(app: App, mb: MailboxRow, actor: Actor, messageI
     await app.db.run(`UPDATE messages SET status = 'sent', created_at = ?, external_id = ? WHERE id = ?`, now(), externalId(mb.id, sent.id || map.remote_id), map.message_id);
     if (sent.id && sent.id !== map.remote_id) await app.db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mb.id, map.remote_id);
     await saveMap(app, { ...map, remote_id: sent.id || map.remote_id, thread_id: sent.threadId || map.thread_id, folder: 'sent', draft_id: '', synced_at: now() });
-    refreshPreview(app, map.conversation_id);
+    await refreshPreview(app, map.conversation_id);
   });
   const subject = (await app.db.get<{ subject: string; contact_id: string }>('SELECT subject, contact_id FROM messages WHERE id = ?', map.message_id));
-  if (subject) logActivity(app, actor.locationId, subject.contact_id, 'email.sent', `E-Mail über Postfach gesendet: ${subject.subject}`.slice(0, 200));
+  if (subject) await logActivity(app, actor.locationId, subject.contact_id, 'email.sent', `E-Mail über Postfach gesendet: ${subject.subject}`.slice(0, 200));
   return { message_id: map.message_id, conversation_id: map.conversation_id, status: 'sent' as const };
 }
 
@@ -401,7 +401,7 @@ export async function deleteDraft(app: App, mb: MailboxRow, actor: Actor, messag
   await app.db.tx(async () => {
     await app.db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mb.id, map.remote_id);
     if (!(await app.db.get('SELECT 1 AS x FROM mailbox_messages WHERE message_id = ?', map.message_id))) await app.db.run(`DELETE FROM messages WHERE id = ? AND status = 'draft'`, map.message_id);
-    refreshPreview(app, map.conversation_id);
+    await refreshPreview(app, map.conversation_id);
   });
   return { ok: true };
 }

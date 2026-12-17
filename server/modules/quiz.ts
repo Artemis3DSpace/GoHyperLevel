@@ -343,10 +343,10 @@ export const quizModule: Module = {
       };
       if (a.passed) {
         await completeLesson(app, a.enrollment_id, quiz.lesson_id);
-        logActivity(app, quiz.location_id, contactId, 'quiz.passed', `Quiz „${quiz.title}“ bestanden (${a.percent} %, Versuch ${a.attempt_no})`);
+        await logActivity(app, quiz.location_id, contactId, 'quiz.passed', `Quiz „${quiz.title}“ bestanden (${a.percent} %, Versuch ${a.attempt_no})`);
         app.events.emit(quiz.location_id, 'quiz.passed', data);
       } else {
-        logActivity(app, quiz.location_id, contactId, 'quiz.failed', `Failed the ‘${quiz.title}’ quiz (${a.percent} %, attempt ${a.attempt_no})`);
+        await logActivity(app, quiz.location_id, contactId, 'quiz.failed', `Failed the ‘${quiz.title}’ quiz (${a.percent} %, attempt ${a.attempt_no})`);
         app.events.emit(quiz.location_id, 'quiz.failed', data);
       }
     }
@@ -365,10 +365,10 @@ export const quizModule: Module = {
       };
       await db.insert('quiz_attempts', row);
       const attempt = attemptOut((await db.get('SELECT * FROM quiz_attempts WHERE id = ?', row.id)));
-      if (!result.pending) announce(quiz, attempt, contactId);
+      if (!result.pending) await announce(quiz, attempt, contactId);
       else {
-        logActivity(app, quiz.location_id, contactId, 'quiz.submitted', `Quiz ‘${quiz.title}’ submitted – awaiting marking`);
-        void Promise.resolve(app.services.pushNotify?.({ locationId: quiz.location_id, kind: 'courses', title: 'Quiz awaiting marking', body: quiz.title, url: '/app/quizzes/reviews', tag: `quiz-${row.id}` })).catch(() => undefined);
+        await logActivity(app, quiz.location_id, contactId, 'quiz.submitted', `Quiz ‘${quiz.title}’ submitted – awaiting marking`);
+        void Promise.resolve((await app.services.pushNotify?.({ locationId: quiz.location_id, kind: 'courses', title: 'Quiz awaiting marking', body: quiz.title, url: '/app/quizzes/reviews', tag: `quiz-${row.id}` }))).catch(() => undefined);
       }
       return { attempt, result };
     }
@@ -381,7 +381,7 @@ export const quizModule: Module = {
       const passed = isPassed(result.percent, quiz.pass_percent);
       await db.run(`UPDATE quiz_attempts SET status = 'graded', reviews = ?, score = ?, max_score = ?, percent = ?, passed = ?, comment = ?, reviewed_at = ?, reviewer = ? WHERE id = ?`, JSON.stringify(reviews), result.score, result.max, result.percent, passed ? 1 : 0, comment, now(), by, a.id);
       const done = attemptOut((await db.get('SELECT * FROM quiz_attempts WHERE id = ?', a.id)));
-      announce(quiz, done, a.contact_id);
+      await announce(quiz, done, a.contact_id);
       await auditLog(app, ctx, a.location_id, 'quiz.review', `Quiz-Versuch bewertet (${quiz.title}: ${result.percent} %, ${passed ? 'bestanden' : 'nicht bestanden'})`, a.id, ctx ? undefined : by);
       const course = (await getCourse(app, a.location_id, quiz.course_id));
       const slug = course?.slug ?? '';

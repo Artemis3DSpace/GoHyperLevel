@@ -162,7 +162,7 @@ describe('Meta channels: settings and webhook', () => {
     expect(s.app_secret_set).toBe(true);
     const all = JSON.stringify([s, (await t.api.get('/api/settings/meta')).data, (await t.api.get('/api/location')).data]);
     for (const secret of [WA_TOKEN, PAGE_TOKEN, APP_SECRET]) expect(all).not.toContain(secret);
-    expect(JSON.stringify(t.app.db.get('SELECT * FROM meta_accounts WHERE location_id = ?', loc))).not.toContain(WA_TOKEN);
+    expect(JSON.stringify((await t.app.db.get('SELECT * FROM meta_accounts WHERE location_id = ?', loc)))).not.toContain(WA_TOKEN);
     // A masked value or an empty field keeps the stored secret.
     expect((await t.api.put('/api/settings/meta', { wa_token: '••••••', app_secret: '' })).data.whatsapp.token_set).toBe(true);
   });
@@ -197,7 +197,7 @@ describe('Meta channels: settings and webhook', () => {
     expect((await hook(payload, { sig: 'sha256=' + '0'.repeat(64) })).status).toBe(401);
     expect((await hook(payload, { secret: 'falsches-secret' })).status).toBe(401);
     expect((await t.api.raw(`/hooks/meta/${loc}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })).status).toBe(401);
-    expect(t.app.db.get(`SELECT id FROM messages WHERE external_id = 'wa:wamid.SIG'`)).toBeUndefined();
+    expect((await t.app.db.get(`SELECT id FROM messages WHERE external_id = 'wa:wamid.SIG'`))).toBeUndefined();
     expect((await hook(payload, { location: 'unbekannt' })).status).toBe(404);
     // A second sub-account without app secret rejects everything.
     const other = (await t.api.post('/api/locations', { name: 'Zweitfirma' })).data;
@@ -227,7 +227,7 @@ describe('Meta channels: WhatsApp inbox', () => {
     expect(convs[0]).toMatchObject({ contact_id: c.id, unread: 1, last_channel: 'whatsapp' });
     expect(convs[0].last_message).toContain('nächste Woche');
     expect((await t.api.get('/api/conversations?channel=instagram')).data).toHaveLength(0);
-    const msgs = t.app.db.all('SELECT * FROM messages WHERE contact_id = ?', c.id);
+    const msgs = (await t.app.db.all('SELECT * FROM messages WHERE contact_id = ?', c.id));
     expect(msgs).toHaveLength(1);
     expect(msgs[0]).toMatchObject({ channel: 'whatsapp', direction: 'in', status: 'received', external_id: 'wa:wamid.IN1' });
   });
@@ -235,7 +235,7 @@ describe('Meta channels: WhatsApp inbox', () => {
   it('reuses an existing contact with the same number without renaming it', async () => {
     const existing = (await t.api.post('/api/contacts', { first_name: 'Bernd', phone: '0176 9999999' })).data;
     await hook(waText('wamid.IN2', '491769999999', 'Moin', 'B.'));
-    const rows = t.app.db.all('SELECT contact_id FROM messages WHERE external_id = ?', 'wa:wamid.IN2');
+    const rows = (await t.app.db.all('SELECT contact_id FROM messages WHERE external_id = ?', 'wa:wamid.IN2'));
     expect(rows[0].contact_id).toBe(existing.id);
     expect((await t.api.get(`/api/contacts/${existing.id}`)).data.first_name).toBe('Bernd');
   });
@@ -252,28 +252,28 @@ describe('Meta channels: WhatsApp inbox', () => {
     expect(call.method).toBe('POST');
     expect(call.auth).toBe(`Bearer ${WA_TOKEN}`);
     expect(call.body).toEqual({ messaging_product: 'whatsapp', recipient_type: 'individual', to: '4917612345678', type: 'text', text: { preview_url: false, body: 'Klar, Dienstag 10 Uhr?' } });
-    const row = t.app.db.get('SELECT * FROM messages WHERE id = ?', m.id);
+    const row = (await t.app.db.get('SELECT * FROM messages WHERE id = ?', m.id));
     expect(row).toMatchObject({ status: 'sent', provider_id: 'wamid.OUT' + outN, external_id: 'wa:wamid.OUT' + outN });
   });
 
   it('follows delivery and read receipts, also out of order, and failures', async () => {
-    const out = t.app.db.get(`SELECT * FROM messages WHERE contact_id = ? AND direction = 'out' ORDER BY created_at DESC LIMIT 1`, contactId);
+    const out = (await t.app.db.get(`SELECT * FROM messages WHERE contact_id = ? AND direction = 'out' ORDER BY created_at DESC LIMIT 1`, contactId));
     const wamid = out.provider_id;
     const status = (s: string, id = wamid, errors?: any[]) => hook(wa({ statuses: [{ id, status: s, timestamp: ts(), recipient_id: '4917612345678', ...(errors ? { errors } : {}) }] }));
     await status('delivered');
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', out.id).status).toBe('delivered');
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', out.id)).status).toBe('delivered');
     await status('read');
     await status('delivered');
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', out.id).status).toBe('read');
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', out.id)).status).toBe('read');
     // An undeliverable number fails right away (Graph error), another one later via webhook.
     await hook(waText('wamid.NIX', '4915000000000', 'hi', 'Nix'));
     const bad = await contactByPhone('+4915000000000');
     const sent = (await t.api.post('/api/messages/meta', { contact_id: bad.id, channel: 'whatsapp', body: 'Test' })).data;
     expect(sent).toMatchObject({ status: 'failed', error: 'Nachricht nicht zustellbar (hat die Nummer WhatsApp?)' });
     const second = (await t.api.post('/api/messages', { contact_id: contactId, channel: 'whatsapp', body: 'Noch was' })).data;
-    const pid = t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', second.id).provider_id;
+    const pid = (await t.app.db.get('SELECT provider_id FROM messages WHERE id = ?', second.id)).provider_id;
     await status('failed', pid, [{ code: 131026, title: 'Message undeliverable' }]);
-    expect(t.app.db.get('SELECT status, error FROM messages WHERE id = ?', second.id)).toEqual({ status: 'failed', error: 'Nachricht nicht zustellbar (hat die Nummer WhatsApp?)' });
+    expect((await t.app.db.get('SELECT status, error FROM messages WHERE id = ?', second.id))).toEqual({ status: 'failed', error: 'Nachricht nicht zustellbar (hat die Nummer WhatsApp?)' });
   });
 
   it('enforces the 24-hour window for free text', async () => {
@@ -347,7 +347,7 @@ describe('Meta channels: WhatsApp inbox', () => {
 
   it('keeps media as a placeholder and fetches it lazily through Graph', async () => {
     await hook(wa({ contacts: [{ profile: { name: 'Anna Muster' }, wa_id: '4917612345678' }], messages: [{ from: '4917612345678', id: 'wamid.IMG', timestamp: ts(), type: 'image', image: { id: '777000', mime_type: 'image/jpeg', caption: 'So sieht die Wand aus' } }] }));
-    const m = t.app.db.get(`SELECT * FROM messages WHERE external_id = 'wa:wamid.IMG'`);
+    const m = (await t.app.db.get(`SELECT * FROM messages WHERE external_id = 'wa:wamid.IMG'`));
     expect(m.body).toBe('📷 Bild\nSo sieht die Wand aus');
     expect(JSON.parse(m.meta_media)).toMatchObject({ kind: 'image', media_id: '777000' });
     const r = await t.api.raw(`/api/messages/meta/media/${m.id}?locationId=${loc}`, { headers: { cookie: t.api.cookie } });
@@ -376,7 +376,7 @@ describe('Meta channels: Messenger and Instagram', () => {
     const payload = { object: 'page', entry: [{ id: '3333', time: Date.now(), messaging: [{ sender: { id: '5551' }, recipient: { id: '3333' }, timestamp: Date.now(), message: { mid: 'm_IN1', text: 'Was kostet ein Zimmer?' } }] }] };
     expect((await (await hook(payload)).json()).messages).toBe(1);
     expect((await (await hook(payload)).json()).messages).toBe(0);
-    const msg = t.app.db.get(`SELECT * FROM messages WHERE external_id = 'fb:m_IN1'`);
+    const msg = (await t.app.db.get(`SELECT * FROM messages WHERE external_id = 'fb:m_IN1'`));
     expect(msg.channel).toBe('messenger');
     const c = (await t.api.get(`/api/contacts/${msg.contact_id}`)).data;
     expect(c).toMatchObject({ first_name: 'Max', last_name: 'Muster', source: 'Messenger' });
@@ -389,9 +389,9 @@ describe('Meta channels: Messenger and Instagram', () => {
     expect(call.body).toEqual({ recipient: { id: '5551' }, messaging_type: 'RESPONSE', message: { text: 'Ab 350 €.' } });
     // Read receipt by watermark.
     await hook({ object: 'page', entry: [{ id: '3333', messaging: [{ sender: { id: '5551' }, recipient: { id: '3333' }, timestamp: Date.now(), read: { watermark: Date.now() + 1000 } }] }] });
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', sent.id).status).toBe('read');
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', sent.id)).status).toBe('read');
     // Outside the window Messenger refuses free text.
-    t.app.db.run(`UPDATE messages SET created_at = ? WHERE contact_id = ? AND direction = 'in'`, new Date(Date.now() - 30 * 3600_000).toISOString(), c.id);
+    await t.app.db.run(`UPDATE messages SET created_at = ? WHERE contact_id = ? AND direction = 'in'`, new Date(Date.now() - 30 * 3600_000).toISOString(), c.id);
     expect((await t.api.post('/api/messages', { contact_id: c.id, channel: 'messenger', body: 'Hallo?' })).status).toBe(400);
   });
 
@@ -401,7 +401,7 @@ describe('Meta channels: Messenger and Instagram', () => {
       entry: [{ id: '4444', time: Date.now(), messaging: [{ sender: { id: '6661' }, recipient: { id: '4444' }, timestamp: Date.now(), message: { mid: 'ig_IN1', attachments: [{ type: 'image', payload: { url: 'https://scontent.cdninstagram.com/v/x.jpg' } }] } }] }],
     };
     expect((await (await hook(payload)).json()).messages).toBe(1);
-    const msg = t.app.db.get(`SELECT * FROM messages WHERE external_id = 'ig:ig_IN1'`);
+    const msg = (await t.app.db.get(`SELECT * FROM messages WHERE external_id = 'ig:ig_IN1'`));
     expect(msg).toMatchObject({ channel: 'instagram', body: '📷 Bild' });
     expect(JSON.parse(msg.meta_media)).toEqual({ kind: 'image', url: 'https://scontent.cdninstagram.com/v/x.jpg' });
     const c = (await t.api.get(`/api/contacts/${msg.contact_id}`)).data;
@@ -423,8 +423,8 @@ describe('Meta channels: Messenger and Instagram', () => {
   it('keeps Meta’s time only for late deliveries', async () => {
     await hook(waText('wamid.LATE', '4917055566677', 'Von gestern', 'Spät', 10 * 3600_000));
     await hook(waText('wamid.LIVE', '4917055566677', 'Von jetzt', 'Spät', 30_000));
-    const late = t.app.db.get(`SELECT created_at FROM messages WHERE external_id = 'wa:wamid.LATE'`).created_at;
-    const live = t.app.db.get(`SELECT created_at FROM messages WHERE external_id = 'wa:wamid.LIVE'`).created_at;
+    const late = (await t.app.db.get(`SELECT created_at FROM messages WHERE external_id = 'wa:wamid.LATE'`)).created_at;
+    const live = (await t.app.db.get(`SELECT created_at FROM messages WHERE external_id = 'wa:wamid.LIVE'`)).created_at;
     expect(Date.now() - new Date(late).getTime()).toBeGreaterThan(9 * 3600_000);
     expect(Date.now() - new Date(live).getTime()).toBeLessThan(5_000);
   });

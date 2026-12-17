@@ -287,7 +287,7 @@ export async function createMandate(app: App, loc: string, body: Record<string, 
     updated_at: t,
   };
   await app.db.insert('sepa_mandates', row);
-  logActivity(app, loc, c.id, 'sepa.mandate', `SEPA-Mandat ${ref} erfasst (${SCHEME_LABELS[scheme]}, ${KIND_LABELS[kind].toLowerCase()})`);
+  await logActivity(app, loc, c.id, 'sepa.mandate', `SEPA-Mandat ${ref} erfasst (${SCHEME_LABELS[scheme]}, ${KIND_LABELS[kind].toLowerCase()})`);
   app.events.emit(loc, 'sepa.mandate_signed', { contactId: c.id, mandate: { id: row.id, reference: ref, scheme, kind, source: row.source } });
   return mustMandate(app, loc, row.id);
 }
@@ -320,7 +320,7 @@ export async function requestMandate(app: App, loc: string, body: Record<string,
     updated_at: t,
   };
   await app.db.insert('sepa_mandates', row);
-  logActivity(app, loc, c.id, 'sepa.mandate', `Online-SEPA-Mandat ${ref} angefordert`);
+  await logActivity(app, loc, c.id, 'sepa.mandate', `Online-SEPA-Mandat ${ref} angefordert`);
   return mustMandate(app, loc, row.id);
 }
 
@@ -354,7 +354,7 @@ export async function signOnline(app: App, m: MandateRow, input: SignInput, proo
   )).changes;
   if (!changed) throw new HttpError(409, 'Dieses Mandat wurde schon erteilt');
   const out = (await mustMandate(app, loc, m.id));
-  if (out.contact_id) logActivity(app, loc, out.contact_id, 'sepa.mandate', `SEPA-Mandat ${out.reference} online erteilt (${maskIban(out.iban)})`);
+  if (out.contact_id) await logActivity(app, loc, out.contact_id, 'sepa.mandate', `SEPA-Mandat ${out.reference} online erteilt (${maskIban(out.iban)})`);
   app.events.emit(loc, 'sepa.mandate_signed', { contactId: out.contact_id, mandate: { id: out.id, reference: out.reference, scheme: out.scheme, kind: out.kind, source: 'online' } });
   return out;
 }
@@ -385,7 +385,7 @@ export async function endMandate(app: App, loc: string, mandateId: string, statu
   if (['revoked', 'used', 'final'].includes(m.status) && status === 'revoked') throw new HttpError(409, 'Dieses Mandat ist schon beendet');
   const t = now();
   await app.db.run(`UPDATE sepa_mandates SET status = ?, ended_at = ?, end_reason = ?, capture_token = CASE WHEN ? = 'revoked' THEN NULL ELSE capture_token END, updated_at = ? WHERE id = ?`, status, t, clip(reason, 300), status, t, m.id);
-  if (m.contact_id) logActivity(app, loc, m.contact_id, 'sepa.mandate', `SEPA-Mandat ${m.reference} ${status === 'revoked' ? 'widerrufen' : 'gesperrt'}${reason ? `: ${clip(reason, 120)}` : ''}`);
+  if (m.contact_id) await logActivity(app, loc, m.contact_id, 'sepa.mandate', `SEPA-Mandat ${m.reference} ${status === 'revoked' ? 'widerrufen' : 'gesperrt'}${reason ? `: ${clip(reason, 120)}` : ''}`);
   return mustMandate(app, loc, m.id);
 }
 

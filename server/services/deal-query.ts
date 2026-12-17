@@ -31,9 +31,9 @@ export const DEAL_FIELDS: Record<string, { sql: string; type: PropertyType | 'id
 };
 
 /** Custom deal properties (Einstellungen → Eigenschaften → Deals), or none when the module is not there. */
-export const dealProps = (app: App, locationId: string): PropertyDef[] => {
+export const dealProps = async (app: App, locationId: string): Promise<PropertyDef[]> => {
   try {
-    return (app.services.objectSchema?.defs?.(locationId, 'opportunity') as PropertyDef[] | undefined) ?? [];
+    return (await app.services.objectSchema?.defs?.(locationId, 'opportunity')) ?? [];
   } catch {
     return [];
   }
@@ -67,8 +67,8 @@ export function deniedDealFields(access: { hidden: Record<string, Set<string>> }
 }
 
 /** Conditions and ORDER BY from the list's query string (`filters`, `sort`, `owner`, `stage_id`, `tag`). Throws Error on bad input. */
-export function dealListSql(app: App, locationId: string, q: URLSearchParams, deny: string[] = []): { where: string[]; params: unknown[]; order: string } {
-  const props = dealProps(app, locationId);
+export async function dealListSql(app: App, locationId: string, q: URLSearchParams, deny: string[] = []): Promise<{ where: string[]; params: unknown[]; order: string }> {
+  const props = await dealProps(app, locationId);
   const all = dealFieldExpr(props);
   const expr: FieldExpr = (field) => {
     if (deny.includes(field)) throw new Error(`Das Feld „${field}“ ist für dich ausgeblendet`);

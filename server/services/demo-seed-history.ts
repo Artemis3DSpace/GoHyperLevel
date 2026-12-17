@@ -50,7 +50,7 @@ export function seedRevenueHistory(k: Kit, products: any[], jobs: Job[]) {
   const spec = REVENUE[k.plan.key];
   if (!spec) return;
   // one-off work only: the subscription products have their own invoices
-  products = products.filter((p) => !/((Monat|monatlich|Jahr))/.test(p.name));
+  products = products.filter((p) => !/((Monat|monatlich|Jahr|month|monthly|year))/i.test(p.name));
   // The line items rotate through the price list (not at random), so every month gets a comparable mix and no month is up to luck.
   const line = (m: number, j: number, second = false) => {
     const turn = m * 2 + j * 3 + (second ? 1 : 0);
@@ -193,7 +193,7 @@ export async function seedDealHistory(k: Kit, pipe: any, deals: DealRef[]) {
 export async function seedSaasBook(k: Kit, products: any[], pipe: any, jobs: Job[]): Promise<DealRef[]> {
   const refs: DealRef[] = [];
   const by = (prefix: string) => products.find((p) => p.name.startsWith(prefix));
-  const tiers = { starter: by('Taktwerk Starter'), team: by('Taktwerk Team (Monat)'), business: by('Taktwerk Business (Monat)'), teamY: by('Taktwerk Team (Jahr)'), businessY: by('Taktwerk Business (Jahr)') };
+  const tiers = { starter: by('Taktwerk Starter'), team: by('Taktwerk Team (month)'), business: by('Taktwerk Business (month)'), teamY: by('Taktwerk Team (year)'), businessY: by('Taktwerk Business (year)') };
   if (!pipe || Object.values(tiers).some((t) => !t)) return refs;
   const stage = (id: string) => pipe.stages.find((s: any) => s.id === id)?.id ?? pipe.stages[0].id;
   const tagsOf = (c: any, extra: string[]) => [...new Set([...(Array.isArray(c.tags) ? c.tags : []), ...extra])];

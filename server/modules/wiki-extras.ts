@@ -140,7 +140,7 @@ export const wikiExtrasModule: Module = {
         const h = /^#{1,3}\s+(.+)$/m.exec(raw);
         title = h?.[1] ?? '';
       }
-      const page = createPage(app, ctx, { spaceId: space.id, parentId: b.parent_id ? String(b.parent_id) : null, title: title.trim() || prompt.slice(0, 60), body: unfence(body), icon: '✨', via: 'ai', note: 'KI-Entwurf' });
+      const page = await createPage(app, ctx, { spaceId: space.id, parentId: b.parent_id ? String(b.parent_id) : null, title: title.trim() || prompt.slice(0, 60), body: unfence(body), icon: '✨', via: 'ai', note: 'KI-Entwurf' });
       return (app.services.wikiPageOut as (...a: unknown[]) => unknown)(ctx, page, space, spaceAccess(ctx, space) as SpaceAccess);
     });
   },

@@ -214,7 +214,7 @@ export const ssoModule: Module = {
         const d = await discovery.get(fetcher() as Fetcher, p.row.issuer, { allowHttp });
         return buildAuthorizeUrl(d.authorization_endpoint, { clientId: p.row.client_id, redirectUri: o.redirectUri, scope: p.row.scopes, state: o.state, nonce: o.nonce, challenge: o.challenge });
       }
-      const pol = lp().get();
+      const pol = await lp().get();
       const cfg = p.key === 'google' || p.key === 'microsoft' ? (await clientConfig(app, p.key)) : null;
       const ep = socialEndpoints(p.key, { tenant: cfg?.tenant });
       const clientId = cfg?.client_id ?? (p.key === 'github' ? pol.social.github.client_id : pol.social.apple.client_id);
@@ -226,9 +226,9 @@ export const ssoModule: Module = {
       throttle(ctx.ip);
       const p = (await resolve(String(key ?? '')));
       if (!p) throw notFound('Diese Anmeldeart ist nicht eingerichtet');
-      const h: HostInfo = lp().hostInfo(ctx);
+      const h: HostInfo = await lp().hostInfo(ctx);
       // Social buttons follow the client domain's settings; an OIDC provider also starts from e-mail discovery or a direct link.
-      if (mode === 'login' && p.kind === 'social' && !lp().providerAllowedHere(h, p.key)) throw new HttpError(403, 'Diese Anmeldeart gibt es auf dieser Seite nicht');
+      if (mode === 'login' && p.kind === 'social' && !(await lp().providerAllowedHere(h, p.key))) throw new HttpError(403, 'Diese Anmeldeart gibt es auf dieser Seite nicht');
       // Redirect URIs are registered for the main address (and the live agency domain); client domains come back via a ticket.
       const callbackOrigin = h.canonical ? h.origin : app.baseUrl();
       const redirectUri = `${callbackOrigin}/auth/sso/${p.slug}/callback`;
@@ -285,7 +285,7 @@ export const ssoModule: Module = {
         const m = mapClaims(all, r.config.claims, r.config.trust_email);
         return { provider: p.key, label: r.name, subject: String(claims.sub), email: m.email, emailVerified: m.emailVerified, name: m.name, groups: m.groups, mfa: r.config.skip_2fa || amrIsMfa(claims) };
       }
-      const pol = lp().get();
+      const pol = await lp().get();
       const ep = socialEndpoints(p.key, { tenant: (await clientConfig(app, 'microsoft'))?.tenant });
       if (p.key === 'github') {
         const t = await socialTokenRequest(f as Fetcher, ep.token, { client_id: pol.social.github.client_id, client_secret: lp().secret(pol.social.github.client_secret), code, redirect_uri: flow.redirect_uri, code_verifier: flow.verifier });
@@ -329,15 +329,15 @@ export const ssoModule: Module = {
       const role = u.role === 'admin' && m.role !== 'admin' && (await lastAdmin(u.id)) ? 'admin' : m.role;
       await db.run('UPDATE users SET role = ?, locations = ?, permissions = ? WHERE id = ?', role, JSON.stringify(m.locations), role === 'admin' || m.permissions === null ? null : JSON.stringify(m.permissions), u.id);
     }
-    function mayLink(p: Prov, u: any, auto: boolean): boolean {
+    async function mayLink(p: Prov, u: any, auto: boolean): Promise<boolean> {
       if (p.kind === 'oidc') return p.row.location_id ? onlyClientOf(u, p.row.location_id) : true;
-      return auto ? lp().get().link_by_email && u.role !== 'admin' : true;
+      return auto ? (await lp().get()).link_by_email && u.role !== 'admin' : true;
     }
 
     type Outcome = { kind: 'login' | 'link' | 'link_confirm' | 'error'; userId?: string; data: Record<string, any> };
 
-    function loginOutcome(u: any, p: Prov, i: Identity): Outcome {
-      const why = lp().refusal(u, { method: 'sso', provider: p.key });
+    async function loginOutcome(u: any, p: Prov, i: Identity): Promise<Outcome> {
+      const why = await lp().refusal(u, { method: 'sso', provider: p.key });
       if (why) throw new LoginError(why);
       return { kind: 'login', userId: u.id, data: { provider: p.key, mfa: i.mfa } };
     }
@@ -350,23 +350,23 @@ export const ssoModule: Module = {
         if (p.kind === 'oidc') {
           if (p.row.location_id && !onlyClientOf(u, p.row.location_id)) throw new LoginError(`Dieses Konto kann nicht über ${p.label} angemeldet werden`);
           if (!mappingFor(p.row, i.groups).allowed) throw new LoginError(`Kein Zugriff: dein ${p.label}-Konto ist in keiner freigegebenen Gruppe`);
-          if (p.row.config.sync_roles) syncRoles(u, p.row, i.groups);
+          if (p.row.config.sync_roles) await syncRoles(u, p.row, i.groups);
         }
         await db.run('UPDATE auth_identities SET email = ?, name = ?, last_login_at = ? WHERE id = ?', i.email, i.name, now(), known.id);
-        return loginOutcome(userRow(u.id), p, i);
+        return loginOutcome(await userRow(u.id), p, i);
       }
       if (!i.email) throw new LoginError(`${p.label} hat keine bestätigte E-Mail-Adresse übermittelt`);
       if (!i.emailVerified) throw new LoginError(`Die E-Mail-Adresse ist bei ${p.label} nicht bestätigt`);
       if (p.kind === 'oidc' && p.row.config.allowed_domains.length && !p.row.config.allowed_domains.includes(emailDomain(i.email))) throw new LoginError(`@${emailDomain(i.email)} ist für ${p.label} nicht freigegeben`);
       const existing = (await db.get('SELECT * FROM users WHERE email = ?', i.email));
       if (existing) {
-        if (mayLink(p, existing, true)) {
+        if (await mayLink(p, existing, true)) {
           if (p.kind === 'oidc') {
             if (!mappingFor(p.row, i.groups).allowed) throw new LoginError(`Kein Zugriff: dein ${p.label}-Konto ist in keiner freigegebenen Gruppe`);
-            if (p.row.config.sync_roles) syncRoles(existing, p.row, i.groups);
+            if (p.row.config.sync_roles) await syncRoles(existing, p.row, i.groups);
           }
-          link(existing.id, i);
-          return loginOutcome(userRow(existing.id), p, i);
+          await link(existing.id, i);
+          return loginOutcome(await userRow(existing.id), p, i);
         }
         if (p.kind === 'oidc' && p.row.location_id) throw new LoginError(`Dieses Konto kann nicht über ${p.label} angemeldet werden`);
         if (existing.password_set) return { kind: 'link_confirm', userId: existing.id, data: { identity: i } };
@@ -377,12 +377,12 @@ export const ssoModule: Module = {
         if (!p.row.config.jit) throw new LoginError(`Für ${i.email} gibt es noch keinen Zugang – bitte bei der Agentur melden`);
         const m = mappingFor(p.row, i.groups);
         if (!m.allowed) throw new LoginError(`Kein Zugriff: dein ${p.label}-Konto ist in keiner freigegebenen Gruppe`);
-        u = lp().createUser({ email: i.email, name: i.name, role: m.role, locations: m.locations, permissions: m.permissions, via: p.label });
+        u = await lp().createUser({ email: i.email, name: i.name, role: m.role, locations: m.locations, permissions: m.permissions, via: p.label });
       } else {
-        u = lp().provision(i.email, i.name, p.label);
+        u = await lp().provision(i.email, i.name, p.label);
         if (!u) throw new LoginError(`Für ${i.email} gibt es kein Konto, und neue Konten sind nicht freigegeben`);
       }
-      link(u.id, i);
+      await link(u.id, i);
       return loginOutcome(u, p, i);
     }
 
@@ -391,7 +391,7 @@ export const ssoModule: Module = {
       if (!u) throw new LoginError('Konto nicht gefunden');
       const known = (await identityOf(i.provider, i.subject));
       if (known && known.user_id !== u.id) throw new LoginError(`Dieses ${p.label}-Konto ist schon mit einem anderen Login verknüpft`);
-      if (!mayLink(p, u, false)) throw new LoginError(`${p.label} gehört zu einem Kunden-Konto und kann hier nicht verknüpft werden`);
+      if (!(await mayLink(p, u, false))) throw new LoginError(`${p.label} gehört zu einem Kunden-Konto und kann hier nicht verknüpft werden`);
       return { kind: 'link', userId: u.id, data: { identity: i } };
     }
 
@@ -425,7 +425,7 @@ export const ssoModule: Module = {
         await app.services.audit?.({ ctx, action: 'login.sso_failed', summary: `${(await labelOf(flow.provider))}: ${msg}`.slice(0, 300) });
         outcome = { kind: 'error', data: { message: msg } };
       }
-      lp().tickets.create(outcome.kind, { ...outcome.data, next: flow.next, provider: flow.provider }, { userId: outcome.userId ?? flow.user_id, cookieHash: flow.cookie_hash });
+      await lp().tickets.create(outcome.kind, { ...outcome.data, next: flow.next, provider: flow.provider }, { userId: outcome.userId ?? flow.user_id, cookieHash: flow.cookie_hash });
       const back = `${flow.origin}${flow.mode === 'link' ? '/app/settings/account' : '/app/'}`;
       if (flow.app) {
         // Android app: this ran in a Custom Tab; the app's WebView picks the result up on its own.
@@ -449,7 +449,7 @@ export const ssoModule: Module = {
       const cookie = ctx.cookies[FLOW_COOKIE];
       if (!cookie || !/^[A-Za-z0-9_-]{20,100}$/.test(cookie)) return { pending: false };
       const hash = sha256(cookie);
-      const t = lp().tickets.takeByCookie(hash, ['login', 'link', 'link_confirm', 'error']);
+      const t = await lp().tickets.takeByCookie(hash, ['login', 'link', 'link_confirm', 'error']);
       if (!t) return { pending: !!(await db.get('SELECT id FROM sso_flows WHERE cookie_hash = ? AND expires_at > ?', hash, now())) };
       ctx.setCookie(FLOW_COOKIE, '', { maxAge: 0 });
       const label = (await labelOf(t.data.provider ?? ''));
@@ -466,11 +466,11 @@ export const ssoModule: Module = {
         return { linked: label };
       }
       if (t.kind === 'link_confirm') {
-        const tk = lp().tickets.create('link_confirm', { identity: t.data.identity, next: t.data.next, provider: t.data.provider }, { userId: u.id, ttlMs: 10 * 60_000 });
+        const tk = await lp().tickets.create('link_confirm', { identity: t.data.identity, next: t.data.next, provider: t.data.provider }, { userId: u.id, ttlMs: 10 * 60_000 });
         return { link_confirm: { token: tk, email: u.email, provider: label } };
       }
       try {
-        return lp().finish(ctx, u, { method: 'sso', provider: t.data.provider, mfa: !!t.data.mfa, next: t.data.next });
+        return await lp().finish(ctx, u, { method: 'sso', provider: t.data.provider, mfa: !!t.data.mfa, next: t.data.next });
       } catch (e) {
         if (e instanceof HttpError) return { error: e.message };
         throw e;
@@ -480,27 +480,27 @@ export const ssoModule: Module = {
     /** "An account with this e-mail exists": confirm with its password (and second factor) to link and sign in. */
     router.post('/api/auth/sso/link-confirm', 'public', async (ctx) => {
       const t = String(ctx.body.token ?? '');
-      const tk = lp().tickets.peek(t, 'link_confirm');
+      const tk = await lp().tickets.peek(t, 'link_confirm');
       if (!tk) throw new HttpError(410, 'Abgelaufen – bitte noch einmal anmelden');
       const u = (await userRow(tk.user_id));
       if (!u) throw new HttpError(410, 'Konto nicht gefunden');
-      const fail = (msg: string) => {
-        if (lp().tickets.failed(t) >= 5) {
-          lp().tickets.drop(t);
+      const fail = async (msg: string): Promise<never> => {
+        if ((await lp().tickets.failed(t)) >= 5) {
+          await lp().tickets.drop(t);
           throw new HttpError(429, 'Zu viele Fehlversuche – bitte noch einmal anmelden');
         }
         throw new HttpError(401, msg);
       };
-      if (!verifyPassword(String(ctx.body.password ?? ''), u.password_hash)) fail('Passwort falsch');
+      if (!verifyPassword(String(ctx.body.password ?? ''), u.password_hash)) await fail('Passwort falsch');
       const second = (await app.services.secondFactor?.(u, ctx.body.code, ctx)) ?? 'ok';
       if (second === 'needed') return { needs_code: true, ...((await app.services.secondFactorOptions?.(u, ctx)) ?? {}) };
-      if (second === 'invalid') fail('Code falsch');
-      if (!lp().tickets.take(t, 'link_confirm')) throw new HttpError(410, 'Abgelaufen – bitte noch einmal anmelden');
+      if (second === 'invalid') await fail('Code falsch');
+      if (!(await lp().tickets.take(t, 'link_confirm'))) throw new HttpError(410, 'Abgelaufen – bitte noch einmal anmelden');
       const i = tk.data.identity as Identity;
       const known = (await identityOf(i.provider, i.subject));
       if (known && known.user_id !== u.id) throw bad(`Dieses ${i.label}-Konto ist schon mit einem anderen Login verknüpft`);
-      if (!known) link(u.id, i);
-      return lp().finish(ctx, u, { method: 'sso', provider: i.provider, mfa: true, next: tk.data.next });
+      if (!known) await link(u.id, i);
+      return await lp().finish(ctx, u, { method: 'sso', provider: i.provider, mfa: true, next: tk.data.next });
     });
 
     // --- my linked accounts ---------------------------------------------------------------------------
@@ -514,7 +514,7 @@ export const ssoModule: Module = {
     router.get('/api/me/identities', 'user', async (ctx) => {
       const u = (await userRow(ctx.user!.id))!;
       return {
-        identities: (await db.all('SELECT id, provider, email, name, created_at, last_login_at FROM auth_identities WHERE user_id = ? ORDER BY created_at', u.id)).map((r) => ({ ...r, label: labelOf(r.provider), icon: iconOf(r.provider) })),
+        identities: await asyncMap((await db.all('SELECT id, provider, email, name, created_at, last_login_at FROM auth_identities WHERE user_id = ? ORDER BY created_at', u.id)), async (r) => ({ ...r, label: await labelOf(r.provider), icon: iconOf(r.provider) })),
         available: await linkable(u),
         password_set: !!u.password_set,
         passkeys: (await app.services.passkeys?.count?.(u.id)) ?? 0,
@@ -599,11 +599,11 @@ export const ssoModule: Module = {
         if (other) throw bad(`@${d} ist schon „${other.name}“ zugeordnet`);
       }
       if (preset === 'google' && !allowed.length) throw bad('Google Workspace: erlaubte Domains eintragen (sonst kann sich jedes Google-Konto anmelden)');
-      const rules: GroupRule[] = (Array.isArray(c.group_rules) ? c.group_rules : []).slice(0, 100).map((r: any) => {
+      const rules: GroupRule[] = await asyncMap((Array.isArray(c.group_rules) ? c.group_rules : []).slice(0, 100), async (r: any) => {
         const group = str(r?.group, 'Gruppe', { required: true, max: 256 });
         const role = r?.role === 'admin' ? 'admin' : r?.role === 'member' ? 'member' : undefined;
         if (role === 'admin' && location_id) throw bad('Der Login eines Kunden kann keine Agentur-Admins anlegen');
-        return { group, ...(role ? { role } : {}), locations: locs(r?.locations, 'Gruppe'), ...(r?.permissions !== undefined ? { permissions: cleanPerms(r.permissions) } : {}) };
+        return { group, ...(role ? { role } : {}), locations: await locs(r?.locations, 'Gruppe'), ...(r?.permissions !== undefined ? { permissions: cleanPerms(r.permissions) } : {}) };
       });
       const default_role = c.default_role === 'admin' && !location_id ? 'admin' : 'member';
       const config: OidcConfig = {
@@ -624,7 +624,7 @@ export const ssoModule: Module = {
       return { slug, name, preset, location_id, issuer, client_id, client_secret, scopes, config, enabled: b.enabled === undefined ? (cur?.enabled ?? 1) : b.enabled ? 1 : 0 };
     }
 
-    router.get('/api/agency/sso', 'admin', async () => ({ providers: (await asyncMap((await db.all('SELECT * FROM sso_providers ORDER BY name')), (r) => providerOut(rowOut(r)!))), callback_base: origins() }));
+    router.get('/api/agency/sso', 'admin', async () => ({ providers: (await asyncMap((await db.all('SELECT * FROM sso_providers ORDER BY name')), (r) => providerOut(rowOut(r)!))), callback_base: await origins() }));
     router.post('/api/agency/sso', 'admin', async (ctx) => {
       const v = (await validate(ctx.body ?? {}));
       const row = { id: id(), ...v, config: JSON.stringify(v.config), created_at: now(), updated_at: now() };

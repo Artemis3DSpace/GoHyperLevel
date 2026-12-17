@@ -154,7 +154,7 @@ export const browserPhoneModule: Module = {
         if (!/^[A-Za-z0-9]{16,128}$/.test(v)) throw bad('API Key Secret ungültig');
         secret = v;
       }
-      saveSettings(ctx.locationId, s, secret);
+      await saveSettings(ctx.locationId, s, secret);
       return settingsOut(ctx.locationId);
     });
 
@@ -183,7 +183,7 @@ export const browserPhoneModule: Module = {
         if (!APP_SID.test(a.sid ?? '')) throw new HttpError(502, 'Twilio hat keine TwiML-App angelegt');
         s.twiml_app_sid = a.sid;
       }
-      saveSettings(loc.id, s, secret);
+      await saveSettings(loc.id, s, secret);
       return settingsOut(loc.id);
     });
 
@@ -300,14 +300,14 @@ export const browserPhoneModule: Module = {
       let dialerItem: string | null = null;
       let listFrom = '';
       if (p.dialerItem) {
-        const v: { ok: boolean; reason?: string; itemId?: string; from?: string } | undefined = app.services.dialer?.authorize(loc.id, p.dialerItem, user.id);
+        const v: { ok: boolean; reason?: string; itemId?: string; from?: string } | undefined = (await app.services.dialer?.authorize(loc.id, p.dialerItem, user.id));
         if (!v?.ok) return hangup(v?.reason || 'Dieser Kontakt darf gerade nicht angerufen werden.');
         dialerItem = v.itemId ?? null;
         listFrom = v.from ?? '';
       }
       // Caller ID: a Twilio number or a verified own number (modules/caller-ids.ts) – the browser's choice, the dialer list's or the default.
       const want = String(p.callerId ?? '') || listFrom;
-      const from: string = app.services.callerIds?.pick(loc.id, want) ?? tel.numbers[0];
+      const from: string = (await app.services.callerIds?.pick(loc.id, want)) ?? tel.numbers[0];
       const t = now();
       const callId = id();
       await db.insert('calls', { id: callId, location_id: loc.id, contact_id: contactId, sid: p.CallSid, direction: 'out', from_number: from, to_number: to, status: 'initiated', user_id: user.id, dialer_item_id: dialerItem, consent_announced: tel.s.record_outbound && tel.s.record_announce ? 1 : 0, started_at: t, updated_at: t });
@@ -421,7 +421,7 @@ export const browserPhoneModule: Module = {
       );
       await db.run('UPDATE calls SET user_id = ?, answered = 1, answered_at = COALESCE(answered_at, ?), updated_at = ? WHERE id = ?', user.id, t, t, call.id);
       await syncMessage(app, (await getCall(call.id))!);
-      if (call.contact_id) logActivity(app, ctx.locationId, call.contact_id, 'call.answered', `Anruf im Browser angenommen von ${user.name}`);
+      if (call.contact_id) await logActivity(app, ctx.locationId, call.contact_id, 'call.answered', `Anruf im Browser angenommen von ${user.name}`);
       return callState(ctx.locationId, call.id);
     });
     router.get('/api/phone/calls/:id', 'location', (ctx) => callState(ctx.locationId, ctx.params.id));

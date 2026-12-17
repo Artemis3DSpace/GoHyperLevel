@@ -149,7 +149,7 @@ export class Writer {
       const row = (await this.db.get<{ id: string }>('SELECT id FROM tags WHERE location_id = ? AND name = ?', this.loc, t));
       if (!row) continue;
       this.knownTags.add(t);
-      this.item('tag', row.id, t, true);
+      await this.item('tag', row.id, t, true);
       this.stat('tags', 'created');
     }
   }
@@ -177,7 +177,7 @@ export class Writer {
       if (this.env.dry) continue;
       const rowId = id();
       await this.db.run('INSERT OR IGNORE INTO custom_fields (id, location_id, key, label, type, options, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', rowId, this.loc, p.key, p.label, p.type, '[]', 100, now());
-      this.item('custom_field', rowId, p.key, true);
+      await this.item('custom_field', rowId, p.key, true);
       this.fields.set(p.key, { type: p.type, label: p.label });
     }
     return n;
@@ -303,7 +303,7 @@ export class Writer {
       else if (existing) this.stat('contacts', 'updated');
       else this.stat('contacts', 'created');
       if (!mapped) this.virtual.add(key);
-      this.extra.ledgerDry(rec);
+      await this.extra.ledgerDry(rec);
       return;
     }
 
@@ -323,16 +323,16 @@ export class Writer {
     const before = existing && !ours ? snapshot(existing) : undefined;
     const fresh = (await this.freshTags(inp.tags));
     const { contact, created } = (await upsertContact(this.app, this.loc, input, { source: `${this.label}-Import`, quiet: true }));
-    this.recordTags(fresh);
-    this.setId('contact', rec.ext, contact.id);
-    this.item('contact', contact.id, rec.ext, created, before);
+    await this.recordTags(fresh);
+    await this.setId('contact', rec.ext, contact.id);
+    await this.item('contact', contact.id, rec.ext, created, before);
     this.stat('contacts', created ? 'created' : 'updated');
     await this.extra.ledger(contact.id, rec, created);
-    if (inp.dnd) logActivity(this.app, this.loc, contact.id, 'umzug.consent', `Consent taken from ${this.label}: ${CONSENT_LABEL[rec.consent!] ?? rec.consent}${rec.native_status ? ` (${rec.native_status})` : ''}`, { source: this.env.source, status: rec.native_status ?? rec.consent, at: rec.consent_at ?? null });
+    if (inp.dnd) await logActivity(this.app, this.loc, contact.id, 'umzug.consent', `Consent taken from ${this.label}: ${CONSENT_LABEL[rec.consent!] ?? rec.consent}${rec.native_status ? ` (${rec.native_status})` : ''}`, { source: this.env.source, status: rec.native_status ?? rec.consent, at: rec.consent_at ?? null });
     for (const body of inp.notes) {
       const nid = id();
       await this.db.insert('notes', { id: nid, location_id: this.loc, contact_id: contact.id, body: clip(body, 20_000), user_id: null, created_at: now() });
-      this.item('note', nid, `${rec.ext}:note`, true);
+      await this.item('note', nid, `${rec.ext}:note`, true);
     }
   }
 
@@ -353,7 +353,7 @@ export class Writer {
     if (this.env.dry) return;
     const tid = id();
     await this.db.run('INSERT OR IGNORE INTO tags (id, location_id, name, created_at) VALUES (?, ?, ?, ?)', tid, this.loc, name, now());
-    this.item('tag', tid, name, true);
+    await this.item('tag', tid, name, true);
   }
 
   private async membership(rec: RMembership) {
@@ -365,8 +365,8 @@ export class Writer {
     const add = rec.tags.map((t) => clip(t, 80).trim()).filter((t) => t && !c.tags.includes(t));
     if (!add.length) return;
     const fresh = (await this.freshTags(add));
-    ensureTags(this.app, this.loc, add);
-    this.recordTags(fresh);
+    await ensureTags(this.app, this.loc, add);
+    await this.recordTags(fresh);
     await this.db.update('contacts', c.id, { tags: [...c.tags, ...add], updated_at: now() });
   }
 
@@ -384,8 +384,8 @@ export class Writer {
     if (this.env.dry) return void this.virtual.add(`smart_list:${rec.ext}`);
     const sid = id();
     await this.db.insert('smart_lists', { id: sid, location_id: this.loc, name, filter, created_at: now() });
-    this.setId('smart_list', rec.ext, sid);
-    this.item('smart_list', sid, rec.ext, true);
+    await this.setId('smart_list', rec.ext, sid);
+    await this.item('smart_list', sid, rec.ext, true);
   }
 
   private async company(rec: RCompany) {
@@ -393,16 +393,16 @@ export class Writer {
     const name = clip(rec.name, 200).trim() || `Company ${rec.ext}`;
     if (typeof svc?.upsert !== 'function') {
       // No companies module: the contact keeps the name in its "Firma" field (see contact.org_name).
-      this.setId('company', rec.ext, '', name);
+      await this.setId('company', rec.ext, '', name);
       return void this.stat('companies', 'skipped');
     }
     const known = (await this.getId('company', rec.ext));
     if (this.env.dry) {
       this.stat('companies', known ? 'updated' : 'created');
-      this.setId('company', rec.ext, '', name);
+      await this.setId('company', rec.ext, '', name);
       return;
     }
-    const r = svc.upsert(this.loc, {
+    const r = await svc.upsert(this.loc, {
       name,
       domain: rec.domain ?? '',
       website: rec.website ?? '',
@@ -417,8 +417,8 @@ export class Writer {
       existing_id: known?.local || undefined,
     });
     const cid = typeof r === 'string' ? r : r?.id;
-    this.setId('company', rec.ext, cid ?? '', name);
-    if (cid) this.item('company', cid, rec.ext, !!r?.created && !known);
+    await this.setId('company', rec.ext, cid ?? '', name);
+    if (cid) await this.item('company', cid, rec.ext, !!r?.created && !known);
     this.stat('companies', r?.created && !known ? 'created' : 'updated');
   }
 
@@ -430,7 +430,7 @@ export class Writer {
     const svc = this.app.services.companies;
     if (!org?.local || !local || local.startsWith('dry:') || typeof svc?.linkContact !== 'function') return;
     try {
-      svc.linkContact(this.loc, org.local, local);
+      await svc.linkContact(this.loc, org.local, local);
     } catch {
       /* already linked */
     }
@@ -452,13 +452,13 @@ export class Writer {
       // Stages a person added later stay.
       const keep = (row.stages ?? []).filter((s: any) => !String(s.id).startsWith('um_') && !stages.some((x) => x.id === s.id));
       await this.db.run('UPDATE pipelines SET name = ?, stages = ? WHERE id = ?', name, JSON.stringify([...stages, ...keep]), row.id);
-      this.setId('pipeline', rec.ext, row.id);
+      await this.setId('pipeline', rec.ext, row.id);
       return void this.stat('pipelines', 'updated');
     }
     const pid = id();
     await this.db.insert('pipelines', { id: pid, location_id: this.loc, name, stages, created_at: now() });
-    this.setId('pipeline', rec.ext, pid);
-    this.item('pipeline', pid, rec.ext, true);
+    await this.setId('pipeline', rec.ext, pid);
+    await this.item('pipeline', pid, rec.ext, true);
     this.stat('pipelines', 'created');
   }
 
@@ -469,7 +469,7 @@ export class Writer {
     if (!contact && rec.contact_hint?.email && !this.env.dry) {
       const { contact: c, created } = (await upsertContact(this.app, this.loc, { email: rec.contact_hint.email, name: rec.contact_hint.name, source: `${this.label}-Import` }, { source: `${this.label}-Import`, quiet: true }));
       contact = c.id;
-      this.item('contact', c.id, `deal:${rec.ext}`, created);
+      await this.item('contact', c.id, `deal:${rec.ext}`, created);
       this.stat('contacts', created ? 'created' : 'updated');
     }
     if (!contact) {
@@ -499,13 +499,13 @@ export class Writer {
     const there = known && (await this.db.get<{ id: string; stage_id: string }>('SELECT id, stage_id FROM opportunities WHERE id = ? AND location_id = ?', known.local, this.loc));
     if (there) {
       await this.db.update('opportunities', there.id, { ...row, ...(there.stage_id !== row.stage_id ? { stage_changed_at: now() } : {}) });
-      this.item('opportunity', there.id, rec.ext, false);
+      await this.item('opportunity', there.id, rec.ext, false);
       return void this.stat('deals', 'updated');
     }
     const oid = id();
     await this.db.insert('opportunities', { id: oid, location_id: this.loc, created_at: rec.created_at ?? now(), stage_changed_at: now(), ...row });
-    this.setId('deal', rec.ext, oid);
-    this.item('opportunity', oid, rec.ext, true);
+    await this.setId('deal', rec.ext, oid);
+    await this.item('opportunity', oid, rec.ext, true);
     this.stat('deals', 'created');
   }
 
@@ -533,8 +533,8 @@ export class Writer {
     }
     const nid = id();
     await this.db.insert('notes', { id: nid, location_id: this.loc, contact_id: contact, body, user_id: null, created_at: rec.at ?? now() });
-    this.setId('note', rec.ext, nid);
-    this.item('note', nid, rec.ext, true);
+    await this.setId('note', rec.ext, nid);
+    await this.item('note', nid, rec.ext, true);
     this.stat('notes', 'created');
   }
 
@@ -560,8 +560,8 @@ export class Writer {
     }
     const tid = id();
     await this.db.insert('tasks', { id: tid, location_id: this.loc, created_at: now(), assigned_to: null, ...row });
-    this.setId('task', rec.ext, tid);
-    this.item('task', tid, rec.ext, true);
+    await this.setId('task', rec.ext, tid);
+    await this.item('task', tid, rec.ext, true);
     this.stat('tasks', 'created');
   }
 
@@ -576,8 +576,8 @@ export class Writer {
     if (known && (await this.db.get('SELECT 1 FROM activities WHERE id = ? AND location_id = ?', known.local, this.loc))) return void this.stat('activities', 'updated');
     const aid = id();
     await this.db.insert('activities', { id: aid, location_id: this.loc, contact_id: contact, type: clip(rec.type, 60), summary: clip(rec.summary, 300), data: rec.data ?? {}, created_at: rec.at ?? now() });
-    this.setId('activity', rec.ext, aid);
-    this.item('activity', aid, rec.ext, true);
+    await this.setId('activity', rec.ext, aid);
+    await this.item('activity', aid, rec.ext, true);
     this.stat('activities', 'created');
   }
 
@@ -612,8 +612,8 @@ export class Writer {
     }
     const tid = id();
     await this.db.insert('templates', { id: tid, location_id: this.loc, created_at: now(), ...row });
-    this.setId('template', rec.ext, tid);
-    this.item('template', tid, rec.ext, true);
+    await this.setId('template', rec.ext, tid);
+    await this.item('template', tid, rec.ext, true);
     this.stat('templates', 'created');
   }
 
@@ -638,8 +638,8 @@ export class Writer {
     }
     const pid = id();
     await this.db.insert('products', { id: pid, location_id: this.loc, tax_rate: null, payment_link: null, created_at: now(), ...row });
-    this.setId('product', rec.ext, pid);
-    this.item('product', pid, rec.ext, true);
+    await this.setId('product', rec.ext, pid);
+    await this.item('product', pid, rec.ext, true);
     this.stat('products', 'created');
   }
 
@@ -670,8 +670,8 @@ export class Writer {
     }
     const fid = id();
     await this.db.insert('forms', { id: fid, location_id: this.loc, name, kind: 'form', fields, settings, created_at: now(), updated_at: now() });
-    this.setId('form', rec.ext, fid);
-    this.item('form', fid, rec.ext, true);
+    await this.setId('form', rec.ext, fid);
+    await this.item('form', fid, rec.ext, true);
     this.stat('forms', 'created');
   }
 
@@ -697,8 +697,8 @@ export class Writer {
       for (let i = 2; (await this.db.get('SELECT 1 FROM courses WHERE location_id = ? AND slug = ?', this.loc, slug)); i++) slug = `${slugify(title) || 'kurs'}-${i}`;
       const pos = (await this.db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM courses WHERE location_id = ?', this.loc))!.n;
       await this.db.insert('courses', { id: cid, location_id: this.loc, title, slug, description: clip(rec.description, 5000), cover_image: cover, status: 'draft', position: pos, access: { tags: [`kurs:${slug}`] }, settings: {}, created_at: now(), updated_at: now() });
-      this.setId('course', rec.ext, cid);
-      this.item('course', cid, rec.ext, true);
+      await this.setId('course', rec.ext, cid);
+      await this.item('course', cid, rec.ext, true);
       this.stat('courses', 'created');
     }
     (await asyncForEach(rec.modules, async (m, mi) => {
@@ -708,8 +708,8 @@ export class Writer {
       else {
         mid = id();
         await this.db.insert('course_modules', { id: mid, location_id: this.loc, course_id: cid, title: clip(m.title, 160) || `Modul ${mi + 1}`, position: mi, drip_days: 0, published: 1, created_at: now(), updated_at: now() });
-        this.setId('module', `${rec.ext}/${m.ext}`, mid);
-        this.item('module', mid, `${rec.ext}/${m.ext}`, true);
+        await this.setId('module', `${rec.ext}/${m.ext}`, mid);
+        await this.item('module', mid, `${rec.ext}/${m.ext}`, true);
       }
       (await asyncForEach(m.lessons, async (l, li) => {
         const kl = (await this.getId('lesson', `${rec.ext}/${l.ext}`));
@@ -721,8 +721,8 @@ export class Writer {
         } else {
           const lid = id();
           await this.db.insert('course_lessons', { id: lid, location_id: this.loc, course_id: cid, downloads: [], drip_days: 0, created_at: now(), ...lrow });
-          this.setId('lesson', `${rec.ext}/${l.ext}`, lid);
-          this.item('lesson', lid, `${rec.ext}/${l.ext}`, true);
+          await this.setId('lesson', `${rec.ext}/${l.ext}`, lid);
+          await this.item('lesson', lid, `${rec.ext}/${l.ext}`, true);
           this.stat('lessons', 'created');
         }
       }));
@@ -736,8 +736,8 @@ export class Writer {
     if (!contact && rec.email && !this.env.dry) {
       const { contact: c, created } = (await upsertContact(this.app, this.loc, { email: rec.email, name: rec.name, source: `${this.label}-Import` }, { source: `${this.label}-Import`, quiet: true }));
       contact = c.id;
-      this.setId('contact', rec.contact ?? `email:${rec.email}`, c.id);
-      this.item('contact', c.id, rec.contact ?? `email:${rec.email}`, created);
+      await this.setId('contact', rec.contact ?? `email:${rec.email}`, c.id);
+      await this.item('contact', c.id, rec.contact ?? `email:${rec.email}`, created);
       this.stat('contacts', created ? 'created' : 'updated');
     }
     if (!contact) return void this.stat('enrollments', 'skipped');
@@ -750,13 +750,13 @@ export class Writer {
     let eid = cur?.id;
     if (eid) {
       await this.db.run(`UPDATE course_enrollments SET completed_at = COALESCE(?, completed_at) WHERE id = ?`, rec.completed_at ?? null, eid);
-      this.item('enrollment', eid, rec.ext, false);
+      await this.item('enrollment', eid, rec.ext, false);
       this.stat('enrollments', 'updated');
     } else {
       eid = id();
       await this.db.insert('course_enrollments', { id: eid, location_id: this.loc, course_id: course.local, contact_id: contact, status: 'active', source: 'umzug', source_ref: this.env.source, enrolled_at: rec.enrolled_at ?? now(), started_at: rec.lessons_done?.length ? (rec.enrolled_at ?? now()) : null, completed_at: rec.completed_at ?? null, created_at: now() });
-      this.setId('enrollment', rec.ext, eid);
-      this.item('enrollment', eid, rec.ext, true);
+      await this.setId('enrollment', rec.ext, eid);
+      await this.item('enrollment', eid, rec.ext, true);
       this.stat('enrollments', 'created');
     }
     for (const l of rec.lessons_done ?? []) {
@@ -793,8 +793,8 @@ export class Writer {
     }
     const wid = id();
     await this.db.insert('workflows', { id: wid, location_id: this.loc, name, status: 'draft', trigger, steps, settings, webhook_key: randomToken(16), created_at: now(), updated_at: now() });
-    this.setId('workflow', rec.ext, wid);
-    this.item('workflow', wid, rec.ext, true);
+    await this.setId('workflow', rec.ext, wid);
+    await this.item('workflow', wid, rec.ext, true);
     this.stat('workflows', 'created');
     for (const w of rec.warnings) this.env.warn(`Automation “${clip(rec.name, 60)}”: ${w}`);
   }

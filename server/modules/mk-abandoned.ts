@@ -70,8 +70,8 @@ export const mkAbandonedModule: Module = {
       const name = String(product?.name ?? md.product_name ?? 'Product');
       const amount = Number(session.amount_total ?? row?.amount_cents ?? 0);
       const currency = String(session.currency ?? row?.currency ?? 'eur').toUpperCase();
-      addTags(app, locationId, contactId, [ABANDONED_TAG]);
-      logActivity(app, locationId, contactId, 'checkout.abandoned', `Checkout abandoned: ${name}`);
+      await addTags(app, locationId, contactId, [ABANDONED_TAG]);
+      await logActivity(app, locationId, contactId, 'checkout.abandoned', `Checkout abandoned: ${name}`);
       app.events.emit(locationId, 'checkout.abandoned', {
         contactId,
         productId: md.product_id,
@@ -100,8 +100,8 @@ export const mkAbandonedModule: Module = {
     ];
 
     // Whoever buys leaves the series: the tag goes, the workflow's goal step ends the run.
-    app.events.on('product.purchased', (e) => {
-      if (e.data.contactId) removeTags(app, e.locationId, e.data.contactId, [ABANDONED_TAG]);
+    app.events.on('product.purchased', async (e) => {
+      if (e.data.contactId) await removeTags(app, e.locationId, e.data.contactId, [ABANDONED_TAG]);
     });
   },
 };

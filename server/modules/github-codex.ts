@@ -157,7 +157,7 @@ export const githubCodexModule: Module = {
         const context = contact ? [`**Kontakt:** ${contactName(contact)}${contact.email ? ` <${contact.email}>` : ''}`, contact.company ? `**Firma:** ${contact.company}` : '', `**CRM:** ${app.baseUrl()}/app/contacts/${contact.id}`].filter(Boolean).join('\n') : '';
         const labels = (Array.isArray(step.labels) ? step.labels : String(step.labels ?? '').split(',')).map((l: unknown) => String(l).trim()).filter(Boolean);
         const i = await createIssue(locId, { repo: render(String(step.repo ?? ''), vars).trim(), title: render(String(step.title ?? ''), vars), body: render(String(step.body ?? ''), vars), prompt: render(String(step.prompt ?? ''), vars), labels, agent: step.agent === 'claude' ? 'claude' : 'codex', context });
-        if (contact) logActivity(app, locId, contact.id, 'github.issue', `GitHub-Issue für Codex angelegt: ${i.repo}#${i.number} ${i.title}`, { url: i.url });
+        if (contact) await logActivity(app, locId, contact.id, 'github.issue', `GitHub-Issue für Codex angelegt: ${i.repo}#${i.number} ${i.title}`, { url: i.url });
         return `Issue ${i.repo}#${i.number} angelegt${i.url ? `: ${i.url}` : ''}`;
       },
     };

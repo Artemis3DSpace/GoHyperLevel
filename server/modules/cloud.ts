@@ -101,7 +101,7 @@ export async function cloudSettings(app: App): Promise<CloudSettings> {
 export async function saveCloudSettings(app: App, s: CloudSettings) {
   await app.db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'cloud', JSON.stringify(s));
   await syncSaasSettings(app, s);
-  ensureCloudPlans(app);
+  await ensureCloudPlans(app);
 }
 
 /** The values the SaaS lifecycle reads (grace period, rebilling costs) follow the cloud settings. */
@@ -148,7 +148,7 @@ export async function ensureCloudPlans(app: App) {
     ));
   const before = new Map((await app.db.all<{ id: string; price_month_cents: number; price_year_cents: number }>(`SELECT id, price_month_cents, price_year_cents FROM saas_plans WHERE id LIKE 'cloud-%'`)).map((r) => [r.id, r]));
   (await asyncForEach(PLAN_KEYS, (k, i) => upsert(planIdOf(k), PLAN_INFO[k].name, PLAN_INFO[k].tagline, s.prices[k], yearlyCents(s.prices[k], s.yearly_discount_percent), PLAN_INFO[k].users, s.fair_use[k], 900 + i)));
-  upsert(CLIENT_PLAN_ID, 'Cloud Agentur – Kunden-Account', 'Inklusive in deinem Agentur-Tarif.', 0, 0, null, s.fair_use.agency, 990);
+  await upsert(CLIENT_PLAN_ID, 'Cloud Agentur – Kunden-Account', 'Inklusive in deinem Agentur-Tarif.', 0, 0, null, s.fair_use.agency, 990);
   // A changed price needs a new Stripe price (the old one is archived by the SaaS sync).
   for (const k of PLAN_KEYS) {
     const old = before.get(planIdOf(k));
@@ -285,8 +285,8 @@ export async function sendCloudMail(app: App, kind: MailKind, to: string, vars: 
     await (app.services.cloudMailer ?? deliverEmail)(sender, { to, subject: m.subject, text: m.text, html: m.html });
     return 'sent';
   } catch (e) {
-    undo();
-    logCloudEvent(app, o.tenantId ?? null, 'mail_failed', `${kind}: ${(e as Error).message}`);
+    await undo();
+    await logCloudEvent(app, o.tenantId ?? null, 'mail_failed', `${kind}: ${(e as Error).message}`);
     return 'failed';
   }
 }
@@ -417,8 +417,8 @@ export async function tenantSummary(app: App, t: Tenant) {
     comp_until: t.comp_until,
     deletion: t.deletion_at ? { at: t.deletion_at, reason: t.deletion_reason } : null,
     read_only_since: t.read_only_since,
-    meters: meters(app, t.location_id, key),
-    counts: { users: stockCount(app, t.location_id, 'users'), clients: Math.max(0, locs.length - 1) },
+    meters: (await meters(app, t.location_id, key)),
+    counts: { users: (await stockCount(app, t.location_id, 'users')), clients: Math.max(0, locs.length - 1) },
     entitlements: ent,
     support: { until: t.support_until, active: supportActive(t) },
     created_at: t.created_at,
@@ -452,9 +452,9 @@ export async function syncChildren(app: App, t: Tenant) {
   };
   for (const lid of (await tenantLocationIds(app, t.id))) {
     if (lid === t.location_id) continue;
-    const cur = subscriptionOf(app, lid);
+    const cur = await subscriptionOf(app, lid);
     if (cur && (Object.keys(want) as (keyof typeof want)[]).every((k) => (cur as any)[k] === want[k])) continue;
-    upsertSubscription(app, { ...want, location_id: lid });
+    await upsertSubscription(app, { ...want, location_id: lid });
   }
 }
 
@@ -464,14 +464,14 @@ export async function syncChildren(app: App, t: Tenant) {
  */
 export async function eraseTenant(app: App, t: Tenant, why: string): Promise<{ rows: number; files: number }> {
   const sub = (await tenantSub(app, t));
-  if (sub?.stripe_subscription && sub.status !== 'canceled' && (await stripeKeyOf(app))) await (await saasStripe(app, 'DELETE', `/v1/subscriptions/${encodeURIComponent(sub.stripe_subscription)}`)).catch(() => undefined);
+  if (sub?.stripe_subscription && sub.status !== 'canceled' && (await stripeKeyOf(app))) await saasStripe(app, 'DELETE', `/v1/subscriptions/${encodeURIComponent(sub.stripe_subscription)}`).catch(() => undefined);
   const locs = (await tenantLocationIds(app, t.id));
   const users = (await app.db.all<{ user_id: string }>('SELECT m.user_id FROM cloud_members m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? AND u.role != ?', t.id, 'admin')).map((r) => r.user_id);
   await sendCloudMail(app, 'deleted', t.email, { company: t.name }, { tenantId: t.id, dedupe: 'deleted' });
   const out = locs.length ? (await eraseLocations(app, locs)) : { rows: 0, files: 0 };
   await app.db.tx(async () => {
     for (const uid of users) await app.db.run('DELETE FROM users WHERE id = ?', uid);
-    eraseUserRows(app, users);
+    await eraseUserRows(app, users);
     await app.db.run('DELETE FROM cloud_invoices WHERE tenant_id = ?', t.id);
     await app.db.run('DELETE FROM cloud_mails WHERE tenant_id = ?', t.id);
     await app.db.run('DELETE FROM cloud_signups WHERE tenant_id = ? OR (email != ? AND email = ?)', t.id, '', t.email);
@@ -484,7 +484,7 @@ export async function eraseTenant(app: App, t: Tenant, why: string): Promise<{ r
       now(),
       t.id,
     );
-    logCloudEvent(app, t.id, 'deleted', why);
+    await logCloudEvent(app, t.id, 'deleted', why);
   });
   await app.services.audit?.({ action: 'cloud.deleted', summary: `${why} (${out.rows} Zeilen, ${out.files} Dateien)`, actor: 'Cloud', entityId: t.id });
   return out;
@@ -553,12 +553,12 @@ export const cloudModule: Module = {
       `,
     ],
   ],
-  register(app) {
+  async register(app) {
     if (!cloudEnabled(app)) return;
     const { router } = app;
-    ensureLegal(app);
-    seedStripeFromEnv(app);
-    ensureCloudPlans(app);
+    await ensureLegal(app);
+    await seedStripeFromEnv(app);
+    await ensureCloudPlans(app);
 
     // The operator's admin logins are no part of a customer's team: not in pickers, assignments or notification audiences.
     app.services.hideUser = async (u: { role?: string }, locationId: string) => u.role === 'admin' && !!(await tenantOfLocation(app, locationId));
@@ -642,8 +642,8 @@ export const cloudModule: Module = {
       if (ctx.method !== 'GET' && isReadOnly(sub?.status) && !ctx.path.startsWith('/api/saas/account')) throw new HttpError(403, readOnlyMessage(sub!.status));
       // Media storage: fair use per sub-account – the base64 media upload and the raw audio of call analyses and telephony; the chunked video
       // uploads (courses, community) ask the same gate when they start (`app.services.storageGate`).
-      if (ctx.method === 'POST' && ctx.path === '/api/uploads') storageGate(ctx.locationId, Math.floor((String(ctx.body?.data ?? '').length * 3) / 4));
-      else if (ctx.method === 'POST' && (ctx.path === '/api/call-intel/upload' || ctx.path === '/api/telephony/audio') && ctx.rawBuffer) storageGate(ctx.locationId, ctx.rawBuffer.length);
+      if (ctx.method === 'POST' && ctx.path === '/api/uploads') await storageGate(ctx.locationId, Math.floor((String(ctx.body?.data ?? '').length * 3) / 4));
+      else if (ctx.method === 'POST' && (ctx.path === '/api/call-intel/upload' || ctx.path === '/api/telephony/audio') && ctx.rawBuffer) await storageGate(ctx.locationId, ctx.rawBuffer.length);
     });
 
     // The operator's list of logins leaves out the customers' people (the consent decides, like for the sub-account lists).
@@ -674,7 +674,7 @@ export const cloudModule: Module = {
     };
     app.services.cloud.planCards = planCards;
 
-    router.get('/api/cloud/plans', 'user', async () => ({ plans: planCards(), yearly_discount_percent: (await cloudSettings(app)).yearly_discount_percent, price_note: (await cloudSettings(app)).price_note, trial_days: (await cloudSettings(app)).trial_days }));
+    router.get('/api/cloud/plans', 'user', async () => ({ plans: (await planCards()), yearly_discount_percent: (await cloudSettings(app)).yearly_discount_percent, price_note: (await cloudSettings(app)).price_note, trial_days: (await cloudSettings(app)).trial_days }));
 
     router.get('/api/cloud/me', 'user', async (ctx) => {
       const m = (await tenantOfUser(app, ctx.user!.id));
@@ -687,8 +687,8 @@ export const cloudModule: Module = {
         role: m.role,
         user: { id: ctx.user!.id, email: ctx.user!.email, name: ctx.user!.name },
         tenant: sum,
-        support_email: cloudSupport(app),
-        legal: { pending: pendingLegal(app, m.tenant.id) },
+        support_email: (await cloudSupport(app)),
+        legal: { pending: (await pendingLegal(app, m.tenant.id)) },
         status_url: (await cloudSettings(app)).status_url,
         plan_key: sum.plan.key,
       };

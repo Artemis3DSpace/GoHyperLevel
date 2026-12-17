@@ -233,7 +233,7 @@ export async function startSession(app: App, input: StartInput): Promise<PaySess
   };
   await app.db.tx(async () => {
     await app.db.insert('pay_sessions', s);
-    if (input.giftCode) applyGift(app, s, input.giftCode);
+    if (input.giftCode) await applyGift(app, s, input.giftCode);
   });
   return (await getSession(app, id))!;
 }
@@ -247,8 +247,8 @@ export async function applyGift(app: App, s: PaySession, code: string): Promise<
   if (!gc) throw bad('Gift cards are not available');
   if (s.status !== 'open' || s.provider_ref) throw new HttpError(409, 'Payment is already in progress – the gift card can no longer be redeemed');
   const total = s.amount_cents + s.gift_cents;
-  gc.release(s.id);
-  const held: { card_id: string; amount: number } = gc.hold(s.location_id, code, total, s.id, s.currency, MIN_CENTS);
+  await gc.release(s.id);
+  const held: { card_id: string; amount: number } = await gc.hold(s.location_id, code, total, s.id, s.currency, MIN_CENTS);
   const rest = total - held.amount;
   await app.db.run('UPDATE pay_sessions SET gift_cents = ?, gift_card_id = ?, amount_cents = ?, updated_at = ? WHERE id = ?', held.amount, held.card_id, rest, now(), s.id);
   return (await getSession(app, s.id))!;
@@ -265,7 +265,7 @@ export async function checkoutSession(app: App, s: PaySession, providerId: strin
   }
   if (s.amount_cents < MIN_CENTS) throw bad(`Der Betrag (${centsToMoney(s.amount_cents, s.currency)}) ist zu klein für eine Online-Zahlung`);
   const p = payProviders(app).get(providerId);
-  if (!p || !p.ready(app, s.location_id)) throw bad('Diese Zahlungsart ist nicht verfügbar');
+  if (!p || !(await p.ready(app, s.location_id))) throw bad('Diese Zahlungsart ist nicht verfügbar');
   if (s.provider === providerId && s.url && s.status === 'open') return { url: s.url };
   const made = await p.create(app, s).catch((e) => {
     throw failHttp(e);
@@ -292,7 +292,7 @@ export async function settleSession(app: App, s: PaySession, state: ProviderStat
       `UPDATE pay_sessions SET status = 'paid', paid_at = ?, provider = ?, capture_ref = COALESCE(NULLIF(?, ''), capture_ref), received_cents = ?, updated_at = ? WHERE id = ? AND status IN ('open', 'pending', 'failed', 'expired', 'cancelled')`,
       now(), providerId, state.capture_ref ?? '', received, now(), s.id,
     )).changes;
-    if (n && s.gift_cents > 0) app.services.giftCards?.commit(s.id, s.purpose, s.ref_id);
+    if (n && s.gift_cents > 0) await app.services.giftCards?.commit(s.id, s.purpose, s.ref_id);
     return n > 0;
   }));
   if (!claimed) return { handled: 'duplicate' };
@@ -314,8 +314,8 @@ export async function settleSession(app: App, s: PaySession, state: ProviderStat
 export async function lapseSession(app: App, s: PaySession, status: 'failed' | 'expired' | 'cancelled') {
   const n = (await app.db.run(`UPDATE pay_sessions SET status = ?, updated_at = ? WHERE id = ? AND status IN ('open', 'pending')`, status, now(), s.id)).changes;
   if (!n) return;
-  app.services.giftCards?.release(s.id);
-  purposeOf(app, s.purpose)?.lapse?.(app, { ...s, status });
+  await app.services.giftCards?.release(s.id);
+  await purposeOf(app, s.purpose)?.lapse?.(app, { ...s, status });
 }
 
 /** Asks the provider for the state of the session (the buyer is back, or an unsigned webhook such as Mollie's said "look"). */
@@ -332,7 +332,7 @@ export async function refreshSession(app: App, s: PaySession): Promise<PaySessio
 export async function applyState(app: App, s: PaySession, state: ProviderState, providerId = s.provider) {
   if (state.status === 'paid') await (await settleSession(app, s, state, providerId)).pending;
   else if (state.status === 'pending') await app.db.run(`UPDATE pay_sessions SET status = 'pending', capture_ref = COALESCE(NULLIF(?, ''), capture_ref), updated_at = ? WHERE id = ? AND status = 'open'`, state.capture_ref ?? '', now(), s.id);
-  else if (state.status === 'failed' || state.status === 'expired' || state.status === 'cancelled') lapseSession(app, s, state.status);
+  else if (state.status === 'failed' || state.status === 'expired' || state.status === 'cancelled') await lapseSession(app, s, state.status);
 }
 
 /** Money back through the provider (whole or part of what it charged). The gift-card part is the purpose's business. */
@@ -383,28 +383,28 @@ export async function bookInvoicePayment(app: App, locationId: string, invoiceId
   if (!inv || inv.kind !== 'invoice') return 'unknown_invoice';
   const actor: Actor = { id: null, name: `Automatik (${o.via})` };
   const money = (c: number, cur = inv.currency) => centsToMoney(c, String(cur).toUpperCase());
-  const flag = (text: string) => {
-    invAudit(app, locationId, inv.id, 'payment.mismatch', text, actor);
-    if (inv.contact_id) logActivity(app, locationId, inv.contact_id, 'invoice.payment_mismatch', text);
+  const flag = async (text: string) => {
+    await invAudit(app, locationId, inv.id, 'payment.mismatch', text, actor);
+    if (inv.contact_id) await logActivity(app, locationId, inv.contact_id, 'invoice.payment_mismatch', text);
   };
   const open = inv.status !== 'paid' && inv.status !== 'void' ? openCents(inv) : 0;
   const got = `${o.via}-Zahlung über ${money(o.amount, o.currency)}`;
   if (o.currency.toUpperCase() !== String(inv.currency).toUpperCase() || !(o.amount > 0)) {
-    flag(`${got} passt nicht zu Rechnung ${inv.number} (${money(open)} offen) – nicht gebucht, bitte prüfen`);
+    await flag(`${got} passt nicht zu Rechnung ${inv.number} (${money(open)} offen) – nicht gebucht, bitte prüfen`);
     return 'amount_mismatch';
   }
   if (open <= 0) {
-    flag(`${got} für Rechnung ${inv.number}, auf der nichts mehr offen ist – nicht gebucht, bitte erstatten`);
+    await flag(`${got} für Rechnung ${inv.number}, auf der nichts mehr offen ist – nicht gebucht, bitte erstatten`);
     return 'nothing_open';
   }
   const amount = Math.min(o.amount, open);
   try {
-    recordPayment(app, locationId, inv.id, { amount_cents: amount, method: o.via, note: o.note ?? '' }, actor, { source: 'auto', via: o.via });
+    await recordPayment(app, locationId, inv.id, { amount_cents: amount, method: o.via, note: o.note ?? '' }, actor, { source: 'auto', via: o.via });
   } catch (e) {
     if (e instanceof HttpError && e.status === 409) return 'already_paid';
     throw e;
   }
-  if (o.amount > open) flag(`${got} ist mehr als der offene Betrag ${money(open)} – ${money(o.amount - open)} zu viel gezahlt, bitte erstatten`);
-  else if (o.amount < open) flag(`${got} ist weniger als der offene Betrag ${money(open)} – als Teilzahlung gebucht, ${money(open - o.amount)} bleiben offen`);
+  if (o.amount > open) await flag(`${got} ist mehr als der offene Betrag ${money(open)} – ${money(o.amount - open)} zu viel gezahlt, bitte erstatten`);
+  else if (o.amount < open) await flag(`${got} ist weniger als der offene Betrag ${money(open)} – als Teilzahlung gebucht, ${money(open - o.amount)} bleiben offen`);
   return o.amount < open ? 'invoice_partially_paid' : 'invoice_paid';
 }

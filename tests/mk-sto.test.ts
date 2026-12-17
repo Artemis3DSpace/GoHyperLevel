@@ -1,3 +1,4 @@
+import { asyncForEach } from '../server/core/async.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestApp } from './helpers.js';
 import { DEFAULT_HOUR, bestHour, histogram, localHour, minuteOf, planHours, sendAt, type Bucket } from '../server/services/mk-sto.js';
@@ -108,20 +109,20 @@ beforeAll(async () => {
   await t.setup();
   loc = t.api.location;
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 /** A contact with human opens at the given UTC hours (some days back, in the current month's past is not needed: 3 days ago is inside the 180 days). */
 async function contactWithOpens(email: string, utcHours: number[]) {
   const c = (await t.api.post('/api/contacts', { email, first_name: email.split('@')[0] })).data;
   // The events belong to a message of this contact.
   const mid = id();
-  t.app.db.insert('conversations', { id: `cv-${mid}`, location_id: loc, contact_id: c.id, unread: 0, last_message_at: new Date().toISOString(), created_at: new Date().toISOString() });
-  t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: `cv-${mid}`, contact_id: c.id, channel: 'email', direction: 'out', subject: 'alt', body: 'x', status: 'sent', error: '', source: 'Kampagne: alt', created_at: new Date(Date.now() - 4 * 864e5).toISOString() });
-  utcHours.forEach((h, i) => {
+  await t.app.db.insert('conversations', { id: `cv-${mid}`, location_id: loc, contact_id: c.id, unread: 0, last_message_at: new Date().toISOString(), created_at: new Date().toISOString() });
+  await t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: `cv-${mid}`, contact_id: c.id, channel: 'email', direction: 'out', subject: 'alt', body: 'x', status: 'sent', error: '', source: 'Kampagne: alt', created_at: new Date(Date.now() - 4 * 864e5).toISOString() });
+  (await asyncForEach(utcHours, async (h, i) => {
     const day = new Date(Date.now() - (3 + (i % 5)) * 864e5);
     day.setUTCHours(h, 12, 0, 0);
-    t.app.db.insert('email_events', { id: id(), location_id: loc, message_id: mid, contact_id: c.id, kind: 'open', at: day.toISOString(), method: 'GET', ua_class: 'desktop', ua_hash: '', ip_prefix: '', classification: 'human', reason: '', applied: 1 });
-  });
+    await t.app.db.insert('email_events', { id: id(), location_id: loc, message_id: mid, contact_id: c.id, kind: 'open', at: day.toISOString(), method: 'GET', ua_class: 'desktop', ua_hash: '', ip_prefix: '', classification: 'human', reason: '', applied: 1 });
+  }));
   return c;
 }
 
@@ -142,7 +143,7 @@ describe('send-time optimisation in a campaign', () => {
     const before = Date.now();
     const sent = await t.api.post(`/api/campaigns/${camp.id}/send`, {});
     expect(sent.status).toBe(200);
-    const rows = t.app.db.all<{ contact_id: string; status: string; send_at: string | null }>('SELECT contact_id, status, send_at FROM campaign_recipients WHERE campaign_id = ?', camp.id);
+    const rows = (await t.app.db.all<{ contact_id: string; status: string; send_at: string | null }>('SELECT contact_id, status, send_at FROM campaign_recipients WHERE campaign_id = ?', camp.id));
     expect(rows).toHaveLength(3);
     for (const r of rows) {
       expect(r.send_at, r.contact_id).toBeTruthy();
@@ -160,7 +161,7 @@ describe('send-time optimisation in a campaign', () => {
     // Whoever is not due stays pending; the campaign keeps sending.
     const pending = rows.filter((r) => r.status === 'pending').length;
     expect((await t.api.get(`/api/campaigns/${camp.id}`)).data.status).toBe(pending ? 'sending' : 'sent');
-    t.app.db.run(`UPDATE campaign_recipients SET send_at = ? WHERE campaign_id = ? AND status = 'pending'`, new Date(Date.now() - 1000).toISOString(), camp.id);
+    await t.app.db.run(`UPDATE campaign_recipients SET send_at = ? WHERE campaign_id = ? AND status = 'pending'`, new Date(Date.now() - 1000).toISOString(), camp.id);
     await t.app.tick();
     const done = (await t.api.get(`/api/campaigns/${camp.id}`)).data;
     expect(done.status).toBe('sent');

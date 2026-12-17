@@ -76,7 +76,7 @@ export const adsModule: Module = {
       const a = (await account(locationId, platform));
       return {
         platform,
-        connected: connected(platform, a),
+        connected: (await connected(platform, a)),
         enabled: a ? !!a.enabled : false,
         config: a?.config ?? {},
         secrets: Object.fromEntries(SECRET_FIELDS[platform].map((k) => [k, a?.secrets[k] ? MASK : ''])),
@@ -143,7 +143,7 @@ export const adsModule: Module = {
 
     async function pull(locationId: string, platform: Platform, since: string, until: string): Promise<AdsDay[]> {
       const a = (await account(locationId, platform));
-      if (!connected(platform, a)) throw new AdsError('Not fully connected yet');
+      if (!(await connected(platform, a))) throw new AdsError('Not fully connected yet');
       if (platform === 'meta') return fetchMetaInsights(fetcher(), { token: a!.secrets.token, adAccountId: a!.config.ad_account_id, since, until, version: a!.config.api_version });
       const g = (await gcreds(locationId));
       const accessToken = await googleAccessToken(fetcher(), { client_id: g.clientId, client_secret: g.clientSecret, refresh_token: g.refreshToken });
@@ -200,7 +200,7 @@ export const adsModule: Module = {
       try {
         const due = (await db.all('SELECT location_id, platform FROM ads_accounts WHERE enabled = 1 AND (last_sync_at IS NULL OR last_sync_at < ?)', new Date(Date.now() - SYNC_EVERY_MS).toISOString()));
         for (const d of due) {
-          if (!connected(d.platform, (await account(d.location_id, d.platform)))) continue;
+          if (!(await connected(d.platform, (await account(d.location_id, d.platform))))) continue;
           await sync(d.location_id, d.platform).catch((e) => console.warn('[ads] sync', d.location_id, d.platform, (e as Error).message));
         }
       } finally {
@@ -336,7 +336,7 @@ export const adsModule: Module = {
     // Leads: the first form/booking/chat a contact comes from; purchases: every paid invoice.
     app.services.attributionHooks = [
       ...(app.services.attributionHooks ?? []),
-      { onLink: ({ locationId, contactId, kind }: { locationId: string; contactId: string; kind: string }) => ['form', 'booking', 'chat'].includes(kind) && void sendConversion(locationId, contactId, { name: 'Lead', eventId: `lead_${contactId}` }) },
+      { onLink: ({ locationId, contactId, kind }: { locationId: string; contactId: string; kind: string }) => ['form', 'booking', 'chat'].includes(kind) ? sendConversion(locationId, contactId, { name: 'Lead', eventId: `lead_${contactId}` }) : undefined },
     ];
     app.events.on('invoice.paid', async (e) => {
       const inv = e.data.invoice;

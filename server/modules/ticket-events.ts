@@ -133,7 +133,7 @@ export const ticketEventsModule: Module = {
     app.onTick(() => void expireOrders(app));
 
     const publicUrl = (ev: TicketEventRow) => `${app.baseUrl()}/book/event/${ev.slug}`;
-    const out = async (ev: TicketEventRow, withReport = false) => ({ ...ev, active: !!ev.active, url: publicUrl(ev), types: (await typesWithState(app, ev)).map((t) => ({ ...t, active: !!t.active })), ...(withReport ? { report: report(app, ev) } : {}) });
+    const out = async (ev: TicketEventRow, withReport = false) => ({ ...ev, active: !!ev.active, url: publicUrl(ev), types: (await typesWithState(app, ev)).map((t) => ({ ...t, active: !!t.active })), ...(withReport ? { report: (await report(app, ev)) } : {}) });
     const mine = async (locationId: string, eventId: string) => {
       const ev = (await eventOf(app, locationId, eventId));
       if (!ev) throw notFound('Event not found');
@@ -186,7 +186,7 @@ export const ticketEventsModule: Module = {
       const ev = { id: id(), location_id: ctx.locationId, slug: (await slugFor(b.slug, fields.name!)), currency: 'EUR', description: '', venue: '', ends_at: null, tax_rate: null, active: 1, ...fields, created_at: t0, updated_at: t0 } as TicketEventRow;
       await db.tx(async () => {
         await db.insert('tix_events', ev);
-        if (b.types !== undefined) saveTypes(ev, b.types);
+        if (b.types !== undefined) await saveTypes(ev, b.types);
       });
       return out((await eventOf(app, ctx.locationId, ev.id))!, true);
     });
@@ -200,7 +200,7 @@ export const ticketEventsModule: Module = {
       if (end && Date.parse(end) < Date.parse(start)) throw bad('End date is before start date');
       await db.tx(async () => {
         await db.update('tix_events', ev.id, { ...fields, ...(b.slug !== undefined ? { slug: (await slugFor(b.slug, fields.name ?? ev.name, ev.id)) } : {}), updated_at: now() }, ctx.locationId);
-        if (b.types !== undefined) saveTypes(ev, b.types);
+        if (b.types !== undefined) await saveTypes(ev, b.types);
       });
       return out((await eventOf(app, ctx.locationId, ev.id))!, true);
     });

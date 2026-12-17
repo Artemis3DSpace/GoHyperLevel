@@ -110,7 +110,7 @@ export async function redeem(app: App, locationId: string, code: string, max: nu
   return (await app.db.tx(async () => {
     const ref = `direct-${id(12)}`;
     const h = (await hold(app, locationId, code, max, ref, currency));
-    commit(app, ref, refType, refId);
+    await commit(app, ref, refType, refId);
     return { card: (await cardById(app, locationId, h.card_id))!, amount: h.amount };
   }));
 }
@@ -138,7 +138,7 @@ export async function issue(app: App, locationId: string, o: IssueInput): Promis
   let code = o.code ? normCode(o.code) : '';
   if (code && !/^[A-Z0-9-]{6,32}$/.test(code)) throw bad('Code: 6 to 32 letters and digits');
   if (code && (await cardByCode(app, locationId, code))) throw bad('This code already exists');
-  for (let i = 0; !code || cardByCode(app, locationId, code); i++) code = newCode();
+  for (let i = 0; !code || (await cardByCode(app, locationId, code)); i++) code = newCode();
   const t = now();
   const card: GiftCard = {
     id: id(),

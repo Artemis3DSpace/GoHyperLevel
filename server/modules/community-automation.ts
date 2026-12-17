@@ -73,9 +73,9 @@ export const communityAutomationModule: Module = {
       if (!c) throw new Error('Dieser Schritt braucht einen Kontakt');
       return c;
     };
-    const fail = <T>(fn: () => T): T => {
+    const fail = async <T>(fn: () => T | Promise<T>): Promise<T> => {
       try {
-        return fn();
+        return await fn();
       } catch (e) {
         if (e instanceof HttpError) throw new Error(e.message);
         throw e;
@@ -104,7 +104,7 @@ export const communityAutomationModule: Module = {
     // by joining (memberships with tiers) over to these two functions.
     const removeFrom = async (g: NonNullable<Awaited<ReturnType<typeof groupOf>>>, contact: { id: string }) => {
       const m = (await membershipOf(app, g.id, contact.id));
-      if (!m || !grants(app, m)) return `War nicht Mitglied in „${g.name}“`;
+      if (!m || !(await grants(app, m))) return `War nicht Mitglied in „${g.name}“`;
       await endMembership(app, g, m, 'workflow');
       return `Mitgliedschaft in „${g.name}“ beendet`;
     };
@@ -112,7 +112,7 @@ export const communityAutomationModule: Module = {
     const parsed = async (g: { id: string; location_id: string }) => (await groupOf(g.location_id, g.id))!;
     app.services.communityMembers = {
       joinMode: async (g: { id: string; location_id: string }) => cleanGroupAccess((await parsed(g)).access).mode === 'join',
-      add: (g: { id: string; location_id: string }, contact: { id: string; email: string }, tier: string) => fail(async () => (await addTo((await parsed(g)), contact, tier, 'Workflow'))),
+      add: async (g: { id: string; location_id: string }, contact: { id: string; email: string }, tier: string) => await fail(async () => (await addTo((await parsed(g)), contact, tier, 'Workflow'))),
       remove: async (g: { id: string; location_id: string }, contact: { id: string }) => (await fail(async () => (await removeFrom((await parsed(g)), contact)))),
     };
 
@@ -158,7 +158,7 @@ export const communityAutomationModule: Module = {
         if (!inAny) throw new Error('Der Kontakt ist in keiner Community – die Nachricht würde ihn nicht erreichen');
         const body = text(step.text, vars);
         if (!body.trim()) throw new Error('Nachricht fehlt');
-        fail(() => sendDm(app, run.location_id, TEAM, c.id, body, { fromName: text(step.from_name, vars).trim() || 'Team', skipLimits: true, via: run.workflow_id }));
+        await fail(() => sendDm(app, run.location_id, TEAM, c.id, body, { fromName: text(step.from_name, vars).trim() || 'Team', skipLimits: true, via: run.workflow_id }));
         return { result: 'Nachricht gesendet' };
       },
     };
@@ -180,7 +180,7 @@ export const communityAutomationModule: Module = {
         const pts = Math.round(Number(step.points));
         if (!Number.isFinite(pts) || pts === 0 || Math.abs(pts) > 10_000) throw new Error('Punkte: eine Zahl zwischen -10000 und 10000 (nicht 0)');
         if (!(await db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, c.id))) throw new Error(`${c.email || 'Der Kontakt'} ist kein Mitglied von „${g.name}“`);
-        award(app, g, c.id, pts, 'manual', one(step.reason).slice(0, 120), 'workflow');
+        await award(app, g, c.id, pts, 'manual', one(step.reason).slice(0, 120), 'workflow');
         return { result: `${pts > 0 ? '+' : ''}${pts} Punkte in „${g.name}“` };
       },
     };

@@ -122,7 +122,7 @@ async function insertPage(app: App, locationId: string, spaceId: string, parentI
     updated_at: now(),
   } as PageRow;
   await app.db.insert('wiki_pages', page as unknown as Record<string, unknown>);
-  indexPage(app, page);
+  await indexPage(app, page);
   return page.id;
 }
 
@@ -149,7 +149,7 @@ export function knowledgeParts(app: App): SnapshotPart[] {
     },
     apply: async (_a, loc, items, c) => {
       const owner = (await ownerFor(app, loc));
-      if (!owner || !has('agents')) return void (c.created.knowledge_agents = 0);
+      if (!owner || !(await has('agents'))) return void (c.created.knowledge_agents = 0);
       let n = 0;
       for (const a of items.slice(0, MAX.agents)) {
         const k = a.knowledge && typeof a.knowledge === 'object' ? a.knowledge : {};
@@ -204,10 +204,10 @@ export function knowledgeParts(app: App): SnapshotPart[] {
         if (!text) continue;
         if (m.agent_id) {
           const agent = c.maps.agents?.get(String(m.agent_id));
-          if (!agent || !has('agent_memory')) continue;
+          if (!agent || !(await has('agent_memory'))) continue;
           await db.insert('agent_memory', { id: id(), location_id: loc, agent_key: agent, text, created_by: null, created_at: now() });
         } else {
-          if (!has('cognee_memories')) continue;
+          if (!(await has('cognee_memories'))) continue;
           await db.insert('cognee_memories', { id: id(), location_id: loc, text, created_by: null, created_by_name: 'Snapshot', created_at: now(), updated_at: now() });
         }
         n++;
@@ -219,7 +219,7 @@ export function knowledgeParts(app: App): SnapshotPart[] {
   const wiki: SnapshotPart = {
     key: 'knowledge_wiki',
     export: async (_a, loc, only) => {
-      if (only || !has('wiki_spaces')) return [];
+      if (only || !(await has('wiki_spaces'))) return [];
       const spaces = (await db.all('SELECT * FROM wiki_spaces WHERE location_id = ? ORDER BY position LIMIT ?', loc, MAX.spaces));
       let left = MAX.pages;
       return (await asyncMap(spaces, async (sp) => {
@@ -255,7 +255,7 @@ export function knowledgeParts(app: App): SnapshotPart[] {
   const kb: SnapshotPart = {
     key: 'knowledge_kb',
     export: async (_a, loc, only) => {
-      if (only || !has('kb_articles')) return [];
+      if (only || !(await has('kb_articles'))) return [];
       const cats = (await db.all('SELECT id, name, slug, description, position FROM kb_categories WHERE location_id = ? ORDER BY position LIMIT ?', loc, MAX.categories));
       const arts = parseRows((await db.all('SELECT category_id, title, slug, body, excerpt, tags, position FROM kb_articles WHERE location_id = ? ORDER BY position LIMIT ?', loc, MAX.articles)), ['tags']);
       return [...cats.map((x) => ({ type: 'category', ...x })), ...arts.map((x) => ({ type: 'article', ...x }))];
@@ -271,13 +271,13 @@ export function knowledgeParts(app: App): SnapshotPart[] {
       };
       let n = 0;
       for (const x of items.filter((i) => i.type === 'category').slice(0, MAX.categories)) {
-        const row = { id: id(), location_id: loc, name: s(x.name, 120) || 'Kategorie', slug: slug('kb_categories', x.slug || x.name), description: s(x.description, 2000), position: Number(x.position) || 0, created_at: now(), updated_at: now() };
+        const row = { id: id(), location_id: loc, name: s(x.name, 120) || 'Kategorie', slug: (await slug('kb_categories', x.slug || x.name)), description: s(x.description, 2000), position: Number(x.position) || 0, created_at: now(), updated_at: now() };
         await db.insert('kb_categories', row);
         cats.set(String(x.id), row.id);
       }
       for (const x of items.filter((i) => i.type === 'article').slice(0, MAX.articles)) {
         // drafts: a copied help centre is checked before it goes public under the new brand
-        await db.insert('kb_articles', { id: id(), location_id: loc, category_id: cats.get(String(x.category_id)) ?? null, title: s(x.title, 200) || 'Artikel', slug: slug('kb_articles', x.slug || x.title), body: s(x.body, 200_000), excerpt: s(x.excerpt, 500), status: 'draft', tags: JSON.stringify(Array.isArray(x.tags) ? x.tags : []), seo: '{}', position: Number(x.position) || 0, created_at: now(), updated_at: now() });
+        await db.insert('kb_articles', { id: id(), location_id: loc, category_id: cats.get(String(x.category_id)) ?? null, title: s(x.title, 200) || 'Artikel', slug: (await slug('kb_articles', x.slug || x.title)), body: s(x.body, 200_000), excerpt: s(x.excerpt, 500), status: 'draft', tags: JSON.stringify(Array.isArray(x.tags) ? x.tags : []), seo: '{}', position: Number(x.position) || 0, created_at: now(), updated_at: now() });
         n++;
       }
       c.created.knowledge_kb = n;
@@ -286,11 +286,11 @@ export function knowledgeParts(app: App): SnapshotPart[] {
 
   const learnings: SnapshotPart = {
     key: 'knowledge_learnings',
-    export: (_a, loc, only) => (only ? [] : [{ title: 'Learnings', icon: '📈', body: learningsMarkdown(app, loc) }]),
+    export: async (_a, loc, only) => (only ? [] : [{ title: 'Learnings', icon: '📈', body: await learningsMarkdown(app, loc) }]),
     apply: async (_a, loc, items, c) => {
-      if (!items.length || !has('wiki_spaces')) return void (c.created.knowledge_learnings = 0);
+      if (!items.length || !(await has('wiki_spaces'))) return void (c.created.knowledge_learnings = 0);
       const spaceId = (await insertSpace(app, loc, { name: 'Learnings', icon: '📈', description: 'What worked in the original sub-account – starting values for this market.' }));
-      for (const p of items.slice(0, 20)) insertPage(app, loc, spaceId, null, p as any);
+      for (const p of items.slice(0, 20)) await insertPage(app, loc, spaceId, null, p as any);
       c.created.knowledge_learnings = Math.min(items.length, 20);
     },
   };

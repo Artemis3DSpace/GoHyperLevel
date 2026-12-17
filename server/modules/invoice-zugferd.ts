@@ -21,7 +21,7 @@ const profileOf = (v: string | null): FxProfile => {
 /** Writes the file into the invoice archive (identical bytes once) and notes it in the invoice trail. */
 async function archive(app: App, inv: Inv, out: ZugferdOut, actor: Actor) {
   const doc = (await archiveFile(app, inv, 'zugferd', { name: out.filename, mime: 'application/pdf', data: out.pdf }, actor));
-  if (!doc.duplicate) invAudit(app, inv.location_id, inv.id, 'zugferd.generated', `ZUGFeRD 2.3 / Factur-X ${FX_PROFILES[out.profile].conformance} · SHA-256 ${doc.sha256.slice(0, 16)}… · Aufbewahrung bis ${doc.retention_until}`, actor);
+  if (!doc.duplicate) await invAudit(app, inv.location_id, inv.id, 'zugferd.generated', `ZUGFeRD 2.3 / Factur-X ${FX_PROFILES[out.profile].conformance} · SHA-256 ${doc.sha256.slice(0, 16)}… · Aufbewahrung bis ${doc.retention_until}`, actor);
   return doc;
 }
 
@@ -84,11 +84,11 @@ export const invoiceZugferdModule: Module = {
       if (!(o.wanted ?? !!cfg.attach_zugferd) || inv.kind === 'estimate' || !inv.finalised_at) return null;
       try {
         const out = (await zugferdOf(app, inv, 'en16931'));
-        archive(app, inv, out, o.actor);
+        await archive(app, inv, out, o.actor);
         return { pdf: out.pdf, filename: out.filename };
       } catch (e) {
         if (o.wanted) throw e;
-        invAudit(app, inv.location_id, inv.id, 'zugferd.attach_skipped', (e as Error).message.slice(0, 300), o.actor);
+        await invAudit(app, inv.location_id, inv.id, 'zugferd.attach_skipped', (e as Error).message.slice(0, 300), o.actor);
         return null;
       }
     };

@@ -10,8 +10,8 @@ let t: Awaited<ReturnType<typeof startTestApp>>;
 let loc = '';
 let pipe: any;
 let n = 0;
-const attach = (input: Record<string, unknown>) => (t.app.services.attachCallSummary as (loc: string, i: any) => any)(loc, input);
-const rows = (sql: string, ...p: any[]) => t.app.db.all<any>(sql, ...p);
+const attach = async (input: Record<string, unknown>) => (await (t.app.services.attachCallSummary as (loc: string, i: any) => Promise<any>)(loc, input));
+const rows = async (sql: string, ...p: any[]) => (await t.app.db.all<any>(sql, ...p));
 
 async function contact(extra: Record<string, unknown> = {}) {
   const r = await t.api.post('/api/contacts', { first_name: `Person${++n}`, email: `person${n}@kunde.example`, ...extra });
@@ -29,7 +29,7 @@ beforeAll(async () => {
   loc = t.api.location;
   pipe = (await t.api.post('/api/pipelines', { name: 'Vertrieb', stages: ['Neu', 'Angebot'] })).data;
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('attachCallSummary', () => {
   it('hangs the summary on the contact’s open deal, with a note and a timeline entry', async () => {
@@ -39,9 +39,9 @@ describe('attachCallSummary', () => {
     const open = await deal(c, { name: 'Neuer Deal' });
     const events: any[] = [];
     t.app.events.on('meeting_note.added', (e) => void events.push(e.data));
-    const r = attach({ contactId: c, summary: 'Interesse am Paket Plus. Angebot bis Freitag.', title: 'Erstgespräch', source: 'Anrufauswertung', externalId: 'call-1', durationSec: 1260, actionItems: ['Angebot senden', 'Termin für Demo'] });
+    const r = await attach({ contactId: c, summary: 'Interesse am Paket Plus. Angebot bis Freitag.', title: 'Erstgespräch', source: 'Anrufauswertung', externalId: 'call-1', durationSec: 1260, actionItems: ['Angebot senden', 'Termin für Demo'] });
     expect(r).toMatchObject({ dealId: open, duplicate: false, taskIds: [] });
-    const note = rows('SELECT * FROM deal_meeting_notes WHERE id = ?', r.id)[0];
+    const note = (await rows('SELECT * FROM deal_meeting_notes WHERE id = ?', r.id))[0];
     expect(note).toMatchObject({ deal_id: open, contact_id: c, title: 'Erstgespräch', source: 'Anrufauswertung', duration_sec: 1260 });
     expect(JSON.parse(note.action_items)).toEqual(['Angebot senden', 'Termin für Demo']);
     // it reads on the deal …
@@ -50,11 +50,11 @@ describe('attachCallSummary', () => {
     expect(list[0]).toMatchObject({ id: r.id, summary: 'Interesse am Paket Plus. Angebot bis Freitag.', action_items: ['Angebot senden', 'Termin für Demo'] });
     expect((await t.api.get(`/api/opportunities/${lost}/meeting-notes`)).data).toEqual([]);
     // … and on the contact page, like any note and activity
-    const body = rows('SELECT body FROM notes WHERE id = ?', r.noteId)[0].body as string;
+    const body = (await rows('SELECT body FROM notes WHERE id = ?', r.noteId))[0].body as string;
     expect(body).toContain('Erstgespräch (21 Min.)');
     expect(body).toContain('Interesse am Paket Plus.');
     expect(body).toContain('- Angebot senden');
-    expect(rows(`SELECT summary FROM activities WHERE contact_id = ? AND type = 'call.summary'`, c)[0].summary).toMatch(/^Erstgespräch: Interesse am Paket Plus/);
+    expect((await rows(`SELECT summary FROM activities WHERE contact_id = ? AND type = 'call.summary'`, c))[0].summary).toMatch(/^Erstgespräch: Interesse am Paket Plus/);
     await t.app.events.flush();
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ contactId: c, dealId: open, note: { title: 'Erstgespräch', source: 'Anrufauswertung' } });
@@ -63,46 +63,46 @@ describe('attachCallSummary', () => {
   it('a second delivery of the same call changes nothing', async () => {
     const c = await contact();
     await deal(c);
-    const first = attach({ contactId: c, summary: 'Erste Fassung', source: 'Anrufauswertung', externalId: 'call-dup' });
-    const again = attach({ contactId: c, summary: 'Erste Fassung', source: 'Anrufauswertung', externalId: 'call-dup' });
+    const first = await attach({ contactId: c, summary: 'Erste Fassung', source: 'Anrufauswertung', externalId: 'call-dup' });
+    const again = await attach({ contactId: c, summary: 'Erste Fassung', source: 'Anrufauswertung', externalId: 'call-dup' });
     expect(again).toMatchObject({ id: first.id, duplicate: true, taskIds: [] });
-    expect(rows('SELECT 1 FROM deal_meeting_notes WHERE contact_id = ?', c)).toHaveLength(1);
-    expect(rows('SELECT 1 FROM notes WHERE contact_id = ?', c)).toHaveLength(1);
+    expect((await rows('SELECT 1 FROM deal_meeting_notes WHERE contact_id = ?', c))).toHaveLength(1);
+    expect((await rows('SELECT 1 FROM notes WHERE contact_id = ?', c))).toHaveLength(1);
     // the same id from another producer is another call
-    expect(attach({ contactId: c, summary: 'Anderes System', source: 'Zoom', externalId: 'call-dup' }).duplicate).toBe(false);
+    expect((await attach({ contactId: c, summary: 'Anderes System', source: 'Zoom', externalId: 'call-dup' })).duplicate).toBe(false);
   });
 
   it('an explicit deal wins; one of another contact is refused; without any open deal the note stays with the contact', async () => {
     const c = await contact();
     const first = await deal(c, { name: 'Erster' });
     await deal(c, { name: 'Zweiter' });
-    expect(attach({ contactId: c, dealId: first, summary: 'Zum ersten' }).dealId).toBe(first);
+    expect((await attach({ contactId: c, dealId: first, summary: 'Zum ersten' })).dealId).toBe(first);
     const other = await contact();
     const foreign = await deal(other);
-    expect(() => attach({ contactId: c, dealId: foreign, summary: 'x' })).toThrow(/anderen Kontakt/);
-    expect(() => attach({ contactId: c, dealId: 'gibtsnicht', summary: 'x' })).toThrow(/nicht gefunden/);
-    expect(() => attach({ contactId: 'gibtsnicht', summary: 'x' })).toThrow(/Kontakt nicht gefunden/);
-    expect(() => attach({ contactId: c, summary: '   ' })).toThrow(/Zusammenfassung/);
+    await expect(attach({ contactId: c, dealId: foreign, summary: 'x' })).rejects.toThrow(/anderen Kontakt/);
+    await expect(attach({ contactId: c, dealId: 'gibtsnicht', summary: 'x' })).rejects.toThrow(/nicht gefunden/);
+    await expect(attach({ contactId: 'gibtsnicht', summary: 'x' })).rejects.toThrow(/Kontakt nicht gefunden/);
+    await expect(attach({ contactId: c, summary: '   ' })).rejects.toThrow(/Zusammenfassung/);
     const alone = await contact();
-    const r = attach({ contactId: alone, summary: 'Noch kein Deal' });
+    const r = await attach({ contactId: alone, summary: 'Noch kein Deal' });
     expect(r).toMatchObject({ dealId: null });
-    expect(rows('SELECT deal_id FROM deal_meeting_notes WHERE id = ?', r.id)[0].deal_id).toBeNull();
-    expect(rows('SELECT 1 FROM notes WHERE contact_id = ?', alone)).toHaveLength(1);
+    expect((await rows('SELECT deal_id FROM deal_meeting_notes WHERE id = ?', r.id))[0].deal_id).toBeNull();
+    expect((await rows('SELECT 1 FROM notes WHERE contact_id = ?', alone))).toHaveLength(1);
   });
 
   it('follow-ups become tasks of the deal’s owner when asked to', async () => {
     const owner = (await t.api.get('/api/me')).data.user.id;
     const c = await contact();
     await deal(c, { assigned_to: owner });
-    const r = attach({ contactId: c, summary: 'Nächste Schritte', actionItems: ['Angebot senden', '  ', 'Referenzen schicken'], createTasks: true });
+    const r = await attach({ contactId: c, summary: 'Nächste Schritte', actionItems: ['Angebot senden', '  ', 'Referenzen schicken'], createTasks: true });
     expect(r.taskIds).toHaveLength(2);
-    const tasks = rows('SELECT title, assigned_to, done, contact_id FROM tasks WHERE contact_id = ? ORDER BY title', c);
+    const tasks = (await rows('SELECT title, assigned_to, done, contact_id FROM tasks WHERE contact_id = ? ORDER BY title', c));
     expect(tasks).toEqual([{ title: 'Angebot senden', assigned_to: owner, done: 0, contact_id: c }, { title: 'Referenzen schicken', assigned_to: owner, done: 0, contact_id: c }]);
     // without the flag no tasks
     const c2 = await contact();
     await deal(c2);
-    expect(attach({ contactId: c2, summary: 'Noch ein Gespräch', actionItems: ['Etwas tun'] }).taskIds).toEqual([]);
-    expect(rows('SELECT 1 FROM tasks WHERE contact_id = ?', c2)).toHaveLength(0);
+    expect((await attach({ contactId: c2, summary: 'Noch ein Gespräch', actionItems: ['Etwas tun'] })).taskIds).toEqual([]);
+    expect((await rows('SELECT 1 FROM tasks WHERE contact_id = ?', c2))).toHaveLength(0);
   });
 });
 
@@ -118,8 +118,8 @@ describe('by hand and over the API', () => {
     expect((await t.api.post('/api/meeting-notes', { summary: 'x' })).status).toBe(400);
     expect((await t.api.post('/api/meeting-notes', { contact_id: c, deal_id: 'x', summary: 'x' })).status).toBe(404);
     expect((await t.api.del(`/api/meeting-notes/${r.data.id}`)).status).toBe(200);
-    expect(rows('SELECT 1 FROM deal_meeting_notes WHERE id = ?', r.data.id)).toHaveLength(0);
-    expect(rows('SELECT 1 FROM notes WHERE id = ?', r.data.noteId)).toHaveLength(0);
+    expect((await rows('SELECT 1 FROM deal_meeting_notes WHERE id = ?', r.data.id))).toHaveLength(0);
+    expect((await rows('SELECT 1 FROM notes WHERE id = ?', r.data.noteId))).toHaveLength(0);
     expect((await t.api.del(`/api/meeting-notes/${r.data.id}`)).status).toBe(404);
     expect((await t.api.get('/api/opportunities/gibtsnicht/meeting-notes')).status).toBe(404);
   });
@@ -141,8 +141,8 @@ describe('by hand and over the API', () => {
     await t.api.patch(`/api/contacts/${mine}`, { assigned_to: lena.id });
     const dMine = await deal(mine, { assigned_to: lena.id });
     const dTheirs = await deal(theirs);
-    const own = attach({ contactId: mine, summary: 'Mein Gespräch' });
-    const foreign = attach({ contactId: theirs, summary: 'Fremdes Gespräch' });
+    const own = await attach({ contactId: mine, summary: 'Mein Gespräch' });
+    const foreign = await attach({ contactId: theirs, summary: 'Fremdes Gespräch' });
     expect((await t.api.put('/api/sales/access', { enabled: true, unassigned: 'hide', rules: { default: { levels: { contacts: 'own', companies: 'all', deals: 'own', tasks: 'all', conversations: 'all' } } } })).status).toBe(200);
     try {
       expect((await lena.call('GET', `/api/opportunities/${dMine}/meeting-notes`)).data).toHaveLength(1);
@@ -153,7 +153,7 @@ describe('by hand and over the API', () => {
     } finally {
       await t.api.put('/api/sales/access', { enabled: false });
     }
-    expect(rows('SELECT 1 FROM deal_meeting_notes WHERE id = ?', foreign.id)).toHaveLength(1);
+    expect((await rows('SELECT 1 FROM deal_meeting_notes WHERE id = ?', foreign.id))).toHaveLength(1);
   });
 
   it('is there for AI tools and workflows', () => {

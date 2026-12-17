@@ -54,7 +54,10 @@ export const statusPageModule: Module = {
       const v = { app: r.checks.db.status === 'fail' ? 0 : 1, jobs: r.checks.tick.status === 'fail' ? 0 : 1, backup: r.checks.backup.status === 'fail' ? 0 : 1 };
       await db.run(
         `INSERT INTO status_samples (bucket, app, jobs, backup) VALUES (?, ?, ?, ?)
-         ON CONFLICT(bucket) DO UPDATE SET app = MIN(app, excluded.app), jobs = MIN(jobs, excluded.jobs), backup = MIN(backup, excluded.backup)`,
+         ON CONFLICT(bucket) DO UPDATE SET
+           app = CASE WHEN excluded.app < status_samples.app THEN excluded.app ELSE status_samples.app END,
+           jobs = CASE WHEN excluded.jobs < status_samples.jobs THEN excluded.jobs ELSE status_samples.jobs END,
+           backup = CASE WHEN excluded.backup < status_samples.backup THEN excluded.backup ELSE status_samples.backup END`,
         bucketOf(at), v.app, v.jobs, v.backup,
       );
     };
@@ -118,10 +121,10 @@ export const statusPageModule: Module = {
       return r;
     };
 
-    router.get('/api/admin/status-page', 'admin', () => ({
+    router.get('/api/admin/status-page', 'admin', async () => ({
       enabled: enabled(app),
       url: `${app.config.baseUrl}/status`,
-      ...view(),
+      ...(await view()),
     }));
     router.post('/api/admin/status-page/incidents', 'admin', async (ctx) => {
       const v = clean(ctx.body);

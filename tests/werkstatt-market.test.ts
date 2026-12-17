@@ -56,7 +56,7 @@ beforeAll(async () => {
     return input.purpose === 'plugin' ? { text: 'Zusammenfassung', model: 'x', usage } : { text: JSON.stringify(body), model: 'claude-opus-5-5', stopReason: 'end_turn', usage, ms: 5 };
   };
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('install scopes: privat → Sub-Account → Agentur-weit', () => {
   let id = '';
@@ -143,7 +143,7 @@ describe('Marktplatz: curation, install with consent, updates, reviews, uninstal
   it('the review is a program check plus the AI: a plugin that fails the static checks is refused whatever the AI says', async () => {
     const bad = (await install(member, 'deal-ampel')).data.id;
     // tamper with the stored code (as if edited outside the Werkstatt)
-    t.app.db.run(`UPDATE plugin_versions SET ui_html = '<p>padding padding padding</p><script>fetch("/x")</script>' WHERE plugin_id = ?`, bad);
+    await t.app.db.run(`UPDATE plugin_versions SET ui_html = '<p>padding padding padding</p><script>fetch("/x")</script>' WHERE plugin_id = ?`, bad);
     const r2 = await admin('POST', `/api/marktplatz/${bad}/security-review`, {});
     expect(r2.status, JSON.stringify(r2.data)).toBe(200);
     expect(r2.data.verdict).toBe('fail'); // the stored version still says "checked", the review looks again
@@ -158,7 +158,7 @@ describe('Marktplatz: curation, install with consent, updates, reviews, uninstal
     const p = list.plugins.find((x: any) => x.id === id);
     expect(p).toMatchObject({ name: 'Contact notes summary', category_label: 'AI & Summaries', installed: false, installs: 1, rating: null });
     expect(p.owner).toBeUndefined(); // like the wish list: names only for the agency
-    expect((await other('GET', '/api/marktplatz?q=zusammen')).data.plugins).toHaveLength(1);
+    expect((await other('GET', '/api/marktplatz?q=summary')).data.plugins).toHaveLength(1);
     expect((await other('GET', '/api/marktplatz?q=zzzz')).data.plugins).toHaveLength(0);
     expect((await other('GET', '/api/marktplatz?category=vertrieb')).data.plugins).toHaveLength(0);
     expect((await admin('GET', '/api/marktplatz')).data.plugins[0].owner).toBeDefined();
@@ -178,7 +178,7 @@ describe('Marktplatz: curation, install with consent, updates, reviews, uninstal
 
   it('a person without the team right can only install for themselves', async () => {
     // the owner's own sub-account install does not count for the person under test
-    t.app.db.run(`DELETE FROM plugin_installs WHERE plugin_id = ? AND location_id = ?`, id, A);
+    await t.app.db.run(`DELETE FROM plugin_installs WHERE plugin_id = ? AND location_id = ?`, id, A);
     const scopes = await consentFor(narrow, id);
     expect((await narrow('POST', `/api/marktplatz/${id}/install`, { consent: scopes, scope: 'location' })).status).toBe(403);
     const mine = await narrow('POST', `/api/marktplatz/${id}/install`, { consent: scopes, scope: 'private' });
@@ -247,10 +247,10 @@ describe('Marktplatz: curation, install with consent, updates, reviews, uninstal
 
   it('uninstall removes the install; with cleanup also what the plugin stored', async () => {
     await other('POST', `/api/plugins/${id}/call`, { op: 'storage.set', args: { key: 'k', value: 1 } });
-    expect(t.app.db.all('SELECT 1 FROM plugin_storage WHERE plugin_id = ? AND location_id = ?', id, B)).toHaveLength(1);
+    expect((await t.app.db.all('SELECT 1 FROM plugin_storage WHERE plugin_id = ? AND location_id = ?', id, B))).toHaveLength(1);
     expect((await other('POST', `/api/plugins/${id}/uninstall`, { cleanup: true })).status).toBe(200);
     expect((await other('GET', '/api/plugins/active')).data.map((p: any) => p.id)).not.toContain(id);
-    expect(t.app.db.all('SELECT 1 FROM plugin_storage WHERE plugin_id = ? AND location_id = ?', id, B)).toHaveLength(0);
+    expect((await t.app.db.all('SELECT 1 FROM plugin_storage WHERE plugin_id = ? AND location_id = ?', id, B))).toHaveLength(0);
     // still listed in the Marktplatz, installable again
     expect((await other('GET', `/api/marktplatz/${id}`)).data.installed).toBe(false);
   });
@@ -276,26 +276,26 @@ describe('server logic: scheduled jobs and the workflow action „Plugin-Aktion�
     const c = (await member('POST', '/api/contacts', { first_name: 'Anna', last_name: 'Geburtstag', email: 'anna@kunde.example', date_of_birth: `1990-${today.slice(5)}` })).data;
     const tick = t.app.services.pluginJobsTick as (at?: Date) => Promise<number>;
     expect(await tick(new Date())).toBe(0); // the first tick only schedules
-    const st = t.app.db.get<{ next_run_at: string }>('SELECT next_run_at FROM plugin_job_state WHERE plugin_id = ?', id)!;
+    const st = (await t.app.db.get<{ next_run_at: string }>('SELECT next_run_at FROM plugin_job_state WHERE plugin_id = ?', id))!;
     expect(new Date(st.next_run_at).getTime()).toBeGreaterThan(Date.now());
     expect(await tick(new Date(Date.parse(st.next_run_at) + 1000))).toBe(1);
     const tasks = (await member('GET', '/api/tasks')).data.filter((x: any) => x.contact_id === c.id);
     expect(tasks).toHaveLength(1);
     expect(tasks[0].title).toContain('Anna Geburtstag');
-    const run = t.app.db.get<any>('SELECT * FROM plugin_runs WHERE plugin_id = ? ORDER BY created_at DESC', id)!;
+    const run = (await t.app.db.get<any>('SELECT * FROM plugin_runs WHERE plugin_id = ? ORDER BY created_at DESC', id))!;
     expect(run).toMatchObject({ kind: 'job', entry_id: 'daily', status: 'ok' });
     // a second run the same day creates nothing new
-    t.app.db.run('UPDATE plugin_job_state SET next_run_at = ? WHERE plugin_id = ?', new Date(Date.now() - 1000).toISOString(), id);
+    await t.app.db.run('UPDATE plugin_job_state SET next_run_at = ? WHERE plugin_id = ?', new Date(Date.now() - 1000).toISOString(), id);
     await tick(new Date());
     expect((await member('GET', '/api/tasks')).data.filter((x: any) => x.contact_id === c.id)).toHaveLength(1);
     // the audit log shows who acted for whom
     const audit = JSON.stringify((await admin('GET', '/api/audit?limit=80')).data);
-    expect(audit).toContain('Plugin Geburtstags-Erinnerungen (im Auftrag von');
+    expect(audit).toContain('Plugin Birthday reminders (on behalf of');
     // the policy can switch server logic off
     await admin('PUT', '/api/werkstatt/policy', { server_logic: 'off' });
-    t.app.db.run('UPDATE plugin_job_state SET next_run_at = ? WHERE plugin_id = ?', new Date(Date.now() - 1000).toISOString(), id);
+    await t.app.db.run('UPDATE plugin_job_state SET next_run_at = ? WHERE plugin_id = ?', new Date(Date.now() - 1000).toISOString(), id);
     await tick(new Date());
-    expect(t.app.db.get<any>('SELECT status, detail FROM plugin_runs WHERE plugin_id = ? ORDER BY created_at DESC', id)).toMatchObject({ status: 'error', detail: expect.stringContaining('ausgeschaltet') });
+    expect((await t.app.db.get<any>('SELECT status, detail FROM plugin_runs WHERE plugin_id = ? ORDER BY created_at DESC', id))).toMatchObject({ status: 'error', detail: expect.stringContaining('disabled') });
     await admin('PUT', '/api/werkstatt/policy', { server_logic: 'script' });
   });
 
@@ -308,7 +308,7 @@ describe('server logic: scheduled jobs and the workflow action „Plugin-Aktion�
     const c = (await member('POST', '/api/contacts', { first_name: 'Paula', email: 'paula@kunde.example', tags: ['plugin-test'] })).data;
     await t.app.events.flush();
     let runs = (await member('GET', `/api/workflows/${wf.id}/runs`)).data.runs;
-    expect(JSON.stringify(runs[0].log)).toMatch(/not active|private/i);
+    expect(JSON.stringify(runs[0].log)).toMatch(/not enabled for everyone/i);
     expect((await member('GET', '/api/tasks')).data.filter((x: any) => x.contact_id === c.id)).toHaveLength(0);
     // shared with the sub-account it works
     await member('POST', `/api/plugins/${id}/scope`, { scope: 'location' });
@@ -377,14 +377,14 @@ describe('feature flags: privat → Sub-Account → Prozent → alle', () => {
 
   it('the helper and the admin UI routes work', async () => {
     const flags = t.app.services.flags as any;
-    expect(flags.enabled('core.neu', { locationId: A })).toBe(false);
-    flags.define('core.neu', { description: 'Ein neues Kernfeature' });
-    expect(flags.enabled('core.neu', { locationId: A })).toBe(false);
+    expect(await flags.enabled('core.neu', { locationId: A })).toBe(false);
+    await flags.define('core.neu', { description: 'Ein neues Kernfeature' });
+    expect(await flags.enabled('core.neu', { locationId: A })).toBe(false);
     expect((await member('GET', '/api/flags')).status).toBe(403);
     expect((await admin('PUT', '/api/flags/core.neu', { stage: 'bogus' })).status).toBe(400);
     expect((await admin('PUT', '/api/flags/core.neu', { stage: 'location', locations: [B, 'nope'] })).data.locations).toEqual([B]);
-    expect(flags.enabled('core.neu', { locationId: B })).toBe(true);
-    expect(flags.enabled('core.neu', { locationId: A })).toBe(false);
+    expect(await flags.enabled('core.neu', { locationId: B })).toBe(true);
+    expect(await flags.enabled('core.neu', { locationId: A })).toBe(false);
     expect((await other('GET', '/api/flags/me')).data['core.neu']).toBe(true);
     expect((await member('GET', '/api/flags/me')).data['core.neu']).toBe(false);
     const me = (await admin('GET', '/api/users')).data.find((u: any) => u.email === 'm1@example.com');
@@ -394,7 +394,7 @@ describe('feature flags: privat → Sub-Account → Prozent → alle', () => {
     await admin('PUT', '/api/flags/core.neu', { stage: 'percent', percent: 100 });
     expect((await other('GET', '/api/flags/me')).data['core.neu']).toBe(true);
     await admin('PUT', '/api/flags/core.neu', { stage: 'all' });
-    expect(flags.enabled('core.neu', {})).toBe(true);
+    expect(await flags.enabled('core.neu', {})).toBe(true);
     expect((await admin('POST', '/api/flags', { name: 'Bad Name' })).status).toBe(400);
     expect((await admin('POST', '/api/flags', { name: 'core.zwei', stage: 'all' })).data.stage).toBe('all');
     expect((await admin('DELETE', '/api/flags/core.zwei')).status).toBe(200);

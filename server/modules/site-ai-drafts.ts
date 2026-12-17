@@ -51,7 +51,7 @@ export const siteAiDraftsModule: Module = {
       restorePoint: async (ctx: Ctx, o: { page: any; blocks: unknown[]; runId: string | null; label: string }) => {
         const row = { id: id(), location_id: ctx.locationId, funnel_id: o.page.funnel_id, page_id: o.page.id, run_id: o.runId, label: o.label.slice(0, 120), blocks: JSON.stringify(o.blocks), user_name: ctx.user?.name ?? '', created_at: now(), restored_at: null };
         await db.insert('site_ai_restore_points', row);
-        const old = (await db.all<{ id: string }>('SELECT id FROM site_ai_restore_points WHERE page_id = ? ORDER BY created_at DESC LIMIT -1 OFFSET ?', o.page.id, KEEP_POINTS));
+        const old = (await db.all<{ id: string }>('SELECT id FROM site_ai_restore_points WHERE page_id = ? ORDER BY created_at DESC OFFSET ?', o.page.id, KEEP_POINTS));
         for (const r of old) await db.run('DELETE FROM site_ai_restore_points WHERE id = ?', r.id);
         return { id: row.id, created_at: row.created_at };
       },

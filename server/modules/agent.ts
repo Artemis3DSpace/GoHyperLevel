@@ -226,16 +226,16 @@ export const agentModule: Module = {
 
     // --- model (BYOK registry, modules/ai-connections.ts) ----------------------------------------------------
     /** The text connection for a run: the agent's own → routing "agent" → … (see aiConnections.resolve). */
-    const resolveTarget = (locId: string, wanted?: string | null): Resolved | null => {
+    const resolveTarget = async (locId: string, wanted?: string | null): Promise<Resolved | null> => {
       const reg = app.services.aiConnections;
       if (!reg) return null;
-      const pick = wanted && wanted !== 'bridge' ? reg.resolve(locId, 'agent', wanted) : null;
-      const r: Resolved | null = pick ?? reg.resolve(locId, 'agent');
+      const pick = wanted && wanted !== 'bridge' ? ((await reg.resolve(locId, 'agent', wanted)) as Resolved | null) : null;
+      const r: Resolved | null = pick ?? ((await reg.resolve(locId, 'agent')) as Resolved | null);
       return r && (r.wire === 'openai' || r.wire === 'anthropic') ? r : null;
     };
     const fetchFor = (r: Resolved): FetchLike => (r.provider === 'chatgpt_plan' ? app.services.aiSubscriptions.fetchFor(r) : undefined) ?? (app.services.agentFetch as FetchLike | undefined) ?? app.services.aiConnections.fetchFor(r);
 
-    router.get('/api/agent/settings', 'location', async (ctx) => ({ ...locSettings(ctx.locationId), agency: { web_fetch_allowed: (await agencySettings()).web_fetch_allowed, bridge_enabled: (await agencySettings()).bridge_enabled, gpt_actions_enabled: (await agencySettings()).gpt_actions_enabled } }));
+    router.get('/api/agent/settings', 'location', async (ctx) => ({ ...(await locSettings(ctx.locationId)), agency: { web_fetch_allowed: (await agencySettings()).web_fetch_allowed, bridge_enabled: (await agencySettings()).bridge_enabled, gpt_actions_enabled: (await agencySettings()).gpt_actions_enabled } }));
     router.put('/api/agent/settings', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const s = (await locSettings(ctx.locationId));
@@ -280,7 +280,7 @@ export const agentModule: Module = {
     /** One model call in the KI-Assistent's usage log (monthly limit) and in the connection's usage. */
     const logUsage = async (r: { locationId: string; userId: string | null; purpose: string; model: string; usage: Usage; ms: number; status: 'ok' | 'error' | 'blocked'; error?: string; conn: Resolved }) => {
       const cost = textCost({ ...r.conn, model: r.model }, r.usage);
-      if (r.status === 'ok' && !r.conn.connectionId.startsWith('implicit:')) app.services.aiConnections?.recordUsage(r.conn.connectionId, r.locationId, r.usage, cost);
+      if (r.status === 'ok' && !r.conn.connectionId.startsWith('implicit:')) await app.services.aiConnections?.recordUsage(r.conn.connectionId, r.locationId, r.usage, cost);
       try {
         await db.insert('ai_calls', {
           id: id(),
@@ -355,7 +355,7 @@ export const agentModule: Module = {
     router.delete('/api/agent/memory/:id', 'location', async (ctx) => {
       const agentId = ctx.query.get('agent_id') || null;
       if (agentId) await app.services.agentDefs?.config(agentId, userOf(ctx), ctx.locationId);
-      if (!memoryFor(ctx.locationId, agentId, userOf(ctx).id).remove(ctx.params.id)) throw notFound();
+      if (!(await memoryFor(ctx.locationId, agentId, userOf(ctx).id).remove(ctx.params.id))) throw notFound();
       return { ok: true };
     });
 
@@ -425,7 +425,7 @@ export const agentModule: Module = {
       const wanted = o.connection || ac.connectionId;
       // "Mein ChatGPT-Abo": personal, only in the owner's own browser chat (modules/ai-subscriptions.ts decides).
       const own = wanted === 'sub:chatgpt';
-      const resolved = own ? (app.services.aiSubscriptions?.resolveFor({ user, locationId: locId, usage: 'agent', automatic: o.automatic, via: o.baseCtx?.via }) as Resolved | null) : resolveTarget(locId, wanted);
+      const resolved = own ? ((await app.services.aiSubscriptions?.resolveFor({ user, locationId: locId, usage: 'agent', automatic: o.automatic, via: o.baseCtx?.via })) as Resolved | null) : await resolveTarget(locId, wanted);
       if (own && !resolved) throw new HttpError(409, 'Dein ChatGPT-Abo ist nicht verbunden, nicht für den Agenten freigegeben oder hier nicht erlaubt (nur du selbst, im Browser-Chat). Prüfe Einstellungen → KI-Anbieter.');
       if (!resolved) throw new HttpError(409, 'Kein Text-Modell verbunden. Bitte unter Einstellungen → KI-Anbieter (BYOK) eine Verbindung anlegen – z. B. OpenAI, Anthropic, Gemini, OpenRouter, Groq oder ein lokales Modell (Ollama).');
       // A model picked in the chat beats the agent's own model choice.
@@ -471,7 +471,7 @@ export const agentModule: Module = {
         signal: o.signal,
         fetch: fetchFor(conn),
         // Ersatzmodelle (services/model-fallback.ts): the routing's fallbacks or the provider's order, then other text connections
-        fallbacks: own ? [] : ((app.services.aiConnections?.fallbackTargets?.(locId, 'agent', conn) as Resolved[] | undefined) ?? []),
+        fallbacks: own ? [] : (((await app.services.aiConnections?.fallbackTargets?.(locId, 'agent', conn)) as Resolved[] | undefined) ?? []),
         fetchFor,
         // no model at all answers: modules that can answer from the data by rules (e.g. the companion's growth review)
         rulesFallback: async () => {
@@ -574,7 +574,7 @@ export const agentModule: Module = {
       if (o.automatic) throw new HttpError(409, 'Die Bridge läuft nur im Chat mit dir selbst – nicht für Automationen.');
       const history: Msg[] = JSON.parse(conv.messages || '[]');
       const state: LoopState = { steps: 0, tainted: false, ...JSON.parse(conv.state || '{}') };
-      dropAwaiting(conv, history, state);
+      await dropAwaiting(conv, history, state);
       history.push({ role: 'user', content: [{ type: 'text', text: o.text }] });
       const runId = id();
       await db.insert('agent_runs', { id: runId, location_id: o.locationId, agent_id: o.agentId ?? null, user_id: o.user.id, conversation_id: conv.id, source: o.source, status: 'running', model: 'bridge', started_at: now() });
@@ -602,9 +602,9 @@ export const agentModule: Module = {
       const text = str(o.text, 'Nachricht', { max: 20_000 });
       if (!text && !o.files?.length) throw bad('Nachricht fehlt');
       const emit = o.emit ?? (() => {});
-      let conv: any = o.conversationId ? getConv(o.conversationId, o.user.id, o.locationId) : null;
+      let conv: any = o.conversationId ? await getConv(o.conversationId, o.user.id, o.locationId) : null;
       const agentId = conv ? conv.agent_id : (o.agentId ?? null);
-      agentConfig(agentId, o.user, o.locationId); // visibility check before anything is stored
+      await agentConfig(agentId, o.user, o.locationId); // visibility check before anything is stored
       if (!conv) {
         const row = { id: id(), location_id: o.locationId, user_id: o.user.id, agent_id: agentId, connection: o.connection ?? '', title: (o.title ?? text).replace(/\s+/g, ' ').slice(0, 80) || 'Neue Unterhaltung', source: o.source, created_at: now(), updated_at: now() };
         await db.insert('agent_conversations', row);
@@ -627,7 +627,7 @@ export const agentModule: Module = {
         const external = await externalTools(app, o.user, o.locationId);
         const p = (await prepare({ user: o.user, locationId: o.locationId, conv, agentId, connection: conv.connection || null, automatic: o.automatic, source: o.source, emit, signal: controller.signal, baseCtx: o.baseCtx, ui: o.ui ?? null, modeOverride: o.modeOverride, toolFilter: o.toolFilter, external }));
         if (o.tainted) p.state.tainted = true;
-        dropAwaiting(conv, p.history, p.state);
+        await dropAwaiting(conv, p.history, p.state);
         const content: Part[] = [];
         if (text) content.push({ type: 'text', text });
         for (const fid of (o.files ?? []).slice(0, 6)) {
@@ -865,7 +865,7 @@ export const agentModule: Module = {
     );
     router.get('/api/agent/bootstrap', 'location', async (ctx) => {
       const u = userOf(ctx);
-      const resolved = resolveTarget(ctx.locationId);
+      const resolved = await resolveTarget(ctx.locationId);
       const s = (await locSettings(ctx.locationId));
       return {
         enabled: s.enabled,
@@ -873,7 +873,7 @@ export const agentModule: Module = {
         agents: (await app.services.agentDefs?.listFor(u, ctx.locationId)) ?? [],
         connection: resolved ? { id: resolved.connectionId, provider: resolved.provider, label: resolved.label, model: resolved.model, vision: resolved.capabilities.includes('vision') } : null,
         // Models the chat can switch to: every text connection plus the user's own bridge (if paired).
-        models: [...(app.services.aiConnections?.list(ctx.locationId, 'text', u) ?? []).map((c: any) => ({ id: c.id, label: c.label, model: c.models?.text ?? '', provider: c.provider, vision: c.capabilities.includes('vision') })), ...(app.services.aiSubscriptions?.chatModelsFor?.(u, ctx.locationId) ?? [])],
+        models: [...((await app.services.aiConnections?.list(ctx.locationId, 'text', u)) ?? []).map((c: any) => ({ id: c.id, label: c.label, model: c.models?.text ?? '', provider: c.provider, vision: c.capabilities.includes('vision') })), ...((await app.services.aiSubscriptions?.chatModelsFor?.(u, ctx.locationId)) ?? [])],
         bridge: (await app.services.agentBridge?.statusFor?.(u.id)) ?? null,
         approvals: (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM agent_pending WHERE location_id = ? AND kind = 'deferred' AND status = 'pending' AND expires_at > ? ${u.role === 'admin' ? '' : 'AND user_id = ?'}`, ctx.locationId, now(), ...(u.role === 'admin' ? [] : [u.id])))!.n,
       };
@@ -891,7 +891,7 @@ export const agentModule: Module = {
       const row = (await db.get('SELECT data FROM ai_settings WHERE location_id = ?', ctx.locationId));
       const s = withDefaults(row ? JSON.parse(row.data || '{}') : null);
       const byAgent = (await db.all(`SELECT agent_id, COUNT(*) AS runs, SUM(cost_micros) AS cost, SUM(input_tokens + output_tokens) AS tokens FROM agent_runs WHERE location_id = ? AND started_at >= ? GROUP BY agent_id ORDER BY cost DESC`, ctx.locationId, since));
-      const byUser = (await db.all(`SELECT r.user_id, u.name, COUNT(*) AS runs, SUM(r.cost_micros) AS cost FROM agent_runs r LEFT JOIN users u ON u.id = r.user_id WHERE r.location_id = ? AND r.started_at >= ? GROUP BY r.user_id ORDER BY cost DESC`, ctx.locationId, since));
+      const byUser = (await db.all(`SELECT r.user_id, u.name, COUNT(*) AS runs, SUM(r.cost_micros) AS cost FROM agent_runs r LEFT JOIN users u ON u.id = r.user_id WHERE r.location_id = ? AND r.started_at >= ? GROUP BY r.user_id, u.name ORDER BY cost DESC`, ctx.locationId, since));
       const recent = (await db.all(`SELECT id, agent_id, source, status, steps, input_tokens, output_tokens, cost_micros, model, error, started_at FROM agent_runs WHERE location_id = ? ORDER BY started_at DESC LIMIT 50`, ctx.locationId));
       return {
         since,

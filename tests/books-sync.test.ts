@@ -111,13 +111,13 @@ async function issued(items: any[] = [item()], who = contactId) {
   await t.app.events.flush();
   return r.data;
 }
-const job = (invoiceId: string) => t.app.db.get('SELECT * FROM books_sync_jobs WHERE invoice_id = ?', invoiceId);
-const link = (invoiceId: string) => t.app.db.get('SELECT * FROM invoice_links WHERE invoice_id = ?', invoiceId);
+const job = async (invoiceId: string) => (await t.app.db.get('SELECT * FROM books_sync_jobs WHERE invoice_id = ?', invoiceId));
+const link = async (invoiceId: string) => (await t.app.db.get('SELECT * FROM invoice_links WHERE invoice_id = ?', invoiceId));
 const posts = (path: RegExp) => calls.filter((c) => c.method === 'POST' && path.test(c.path));
 /** Waits until a job left the queue (routes start the run without waiting for it). */
 async function settled(invoiceId: string) {
-  for (let i = 0; i < 200 && ['pending', 'running', undefined].includes(job(invoiceId)?.status); i++) await new Promise((r) => setTimeout(r, 10));
-  return job(invoiceId);
+  for (let i = 0; i < 200 && ['pending', 'running', undefined].includes((await job(invoiceId))?.status); i++) await new Promise((r) => setTimeout(r, 10));
+  return (await job(invoiceId));
 }
 
 beforeAll(async () => {
@@ -128,7 +128,7 @@ beforeAll(async () => {
   contactId = (await t.api.post('/api/contacts', { email: 'einkauf@kunde.example', first_name: 'Max', last_name: 'Kunde', company: 'Kunde GmbH', address: 'Hauptstraße 7', postal_code: '80331', city: 'München', country: 'DE' })).data.id;
   expect((await t.api.put('/api/invoice-settings', SELLER)).status).toBe(200);
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(() => {
   calls = [];
   sleeps = [];
@@ -193,7 +193,7 @@ describe('rate limiter and HTTP client', () => {
     let clock = 1_000_000;
     const waits: number[] = [];
     const rl = new RateLimiter({ now: () => clock, sleep: async (ms) => void waits.push(ms) });
-    expect(await Promise.all([rl.wait('lex:a', 500), rl.wait('lex:a', 500), rl.wait('lex:a', 500), rl.wait('lex:b', 500)])).toEqual([0, 500, 1000, 0]);
+    expect(await Promise.all([(await rl.wait('lex:a', 500)), (await rl.wait('lex:a', 500)), (await rl.wait('lex:a', 500)), (await rl.wait('lex:b', 500))])).toEqual([0, 500, 1000, 0]);
     expect(waits).toEqual([500, 1000]);
     clock += 5000;
     expect(await rl.wait('lex:a', 500)).toBe(0);
@@ -209,10 +209,10 @@ describe('rate limiter and HTTP client', () => {
     expect(sl).toEqual([2000, 2000]);
     n = 0;
     replies.splice(0, 3, { status: 500 }, { status: 500 }, { status: 500 }, { status: 500 });
-    await expect(c.call('GET', '/profile')).rejects.toThrow(/Lexware Office antwortet mit Fehler 500/);
+    await expect(c.call('GET', '/profile')).rejects.toThrow(/Lexware Office responded with error 500/);
     expect(n).toBe(4);
     const unauthorized = new BooksClient({ ...deps, fetch: async () => ({ status: 401, ok: false, headers: {}, text: async () => '{}' }) }, 'sevdesk', SEV_KEY);
-    await expect(unauthorized.call('GET', '/SevUser')).rejects.toMatchObject({ status: 401, fatal: true, message: expect.stringMatching(/sevDesk: API-Schlüssel ungültig/) });
+    await expect(unauthorized.call('GET', '/SevUser')).rejects.toMatchObject({ status: 401, fatal: true, message: expect.stringMatching(/sevDesk: API key invalid or expired/) });
   });
 
   it('builds a multipart body with the PDF bytes intact', () => {
@@ -231,18 +231,18 @@ describe('Lexware Office live sync', () => {
     const r = await t.api.put('/api/books-sync', { provider: 'lexware', api_key: LEX_KEY });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data).toMatchObject({ provider: 'lexware', connected: true, enabled: true, hint: '…fXYZ' });
-    const row = t.app.db.get('SELECT secret_sealed FROM books_sync_settings WHERE location_id = ?', t.api.location);
+    const row = (await t.app.db.get('SELECT secret_sealed FROM books_sync_settings WHERE location_id = ?', t.api.location));
     expect(row.secret_sealed).toMatch(/^v\d:/);
     expect(JSON.stringify((await t.api.get('/api/books-sync')).data)).not.toContain(LEX_KEY);
     const test = await t.api.post('/api/books-sync/test');
-    expect(test.data).toEqual({ ok: true, detail: 'Verbunden mit Muster Beratung GmbH' });
+    expect(test.data).toEqual({ ok: true, detail: 'Connected to Muster Beratung GmbH' });
     expect(calls[0].headers.authorization).toBe(`Bearer ${LEX_KEY}`);
   });
 
   it('pushes a finalised invoice: contact upsert, voucher with tax rates, PDF, remote id in invoice_links', async () => {
     const inv = await issued([item(10000), item(5000, { name: 'Buch', tax_rate: 7 })]);
-    expect(job(inv.id)).toMatchObject({ status: 'done', provider: 'lexware', remote_id: 'v-1', stage: 'attached' });
-    expect(link(inv.id)).toMatchObject({ provider: 'lexware', external_id: 'v-1', number: inv.number, status: 'sent' });
+    expect((await job(inv.id))).toMatchObject({ status: 'done', provider: 'lexware', remote_id: 'v-1', stage: 'attached' });
+    expect((await link(inv.id))).toMatchObject({ provider: 'lexware', external_id: 'v-1', number: inv.number, status: 'sent' });
     const contactPost = posts(/\/v1\/contacts$/)[0];
     expect(contactPost.body).toMatchObject({ roles: { customer: {} }, company: { name: 'Kunde GmbH' }, emailAddresses: { business: ['einkauf@kunde.example'] } });
     const v = lex.vouchers.get('v-1');
@@ -266,7 +266,7 @@ describe('Lexware Office live sync', () => {
     await t.app.events.flush();
     await t.app.tick();
     expect(lex.vouchers.size).toBe(before);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM books_sync_jobs WHERE invoice_id = ?', inv.id).n).toBe(1);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM books_sync_jobs WHERE invoice_id = ?', inv.id)).n).toBe(1);
     // a voucher that already exists in Lexware (made by hand, or by a run that died before saving the id) is adopted
     const draft = (await t.api.post('/api/invoices', { contact_id: contactId, items: [item()] })).data;
     const next = (await t.api.get(`/api/invoices/${draft.id}/precheck`)).data?.next_number;
@@ -277,7 +277,7 @@ describe('Lexware Office live sync', () => {
     await t.app.events.flush();
     expect(posts(/\/v1\/vouchers$/)).toEqual([]);
     expect(posts(/\/files$/)).toEqual([]);
-    expect(job(draft.id)).toMatchObject({ status: 'done', remote_id: 'v-manual', stage: 'adopted' });
+    expect((await job(draft.id))).toMatchObject({ status: 'done', remote_id: 'v-manual', stage: 'adopted' });
     const logs = (await t.api.get('/api/books-sync/log')).data;
     expect(logs.some((l: any) => l.action === 'adopt' && l.message.includes(next))).toBe(true);
   });
@@ -287,20 +287,20 @@ describe('Lexware Office live sync', () => {
     override = (c) => (c.method === 'POST' && c.path === '/v1/vouchers' ? { status: 502 } : undefined);
     const inv = await issued();
     expect(posts(/\/v1\/vouchers$/)).toHaveLength(4);
-    const j = job(inv.id);
+    const j = (await job(inv.id));
     expect(j).toMatchObject({ status: 'retry', attempts: 1, remote_id: '' });
     expect(Date.parse(j.next_at) - Date.now()).toBeGreaterThan(50_000);
     const log = (await t.api.get('/api/books-sync/log')).data;
     expect(log[0]).toMatchObject({ level: 'error', invoice_id: inv.id });
-    expect(log[0].message).toMatch(/Lexware Office antwortet mit Fehler 502 – neuer Versuch in 1 Min/);
+    expect(log[0].message).toMatch(/Lexware Office responded with error 502 – retry in 1 min/);
     // the voucher goes through, the file upload fails: the remote id is kept, the next run only uploads the file
     override = (c) => (c.method === 'POST' && /\/files$/.test(c.path) ? { status: 500 } : undefined);
-    t.app.db.run('UPDATE books_sync_jobs SET next_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), j.id);
+    await t.app.db.run('UPDATE books_sync_jobs SET next_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), j.id);
     calls = [];
     await t.app.tick();
     expect(posts(/\/v1\/vouchers$/)).toHaveLength(1);
-    expect(job(inv.id)).toMatchObject({ status: 'retry', attempts: 2, stage: 'created' });
-    expect(link(inv.id).external_id).toBe(job(inv.id).remote_id);
+    expect((await job(inv.id))).toMatchObject({ status: 'retry', attempts: 2, stage: 'created' });
+    expect((await link(inv.id)).external_id).toBe((await job(inv.id)).remote_id);
     override = undefined;
     calls = [];
     expect((await t.api.post(`/api/books-sync/jobs/${j.id}/retry`)).status).toBe(200);
@@ -308,21 +308,21 @@ describe('Lexware Office live sync', () => {
     await t.app.tick();
     expect(posts(/\/v1\/vouchers$/)).toHaveLength(0);
     expect(posts(/\/files$/)).toHaveLength(1);
-    expect(job(inv.id)).toMatchObject({ status: 'done', stage: 'attached' });
+    expect((await job(inv.id))).toMatchObject({ status: 'done', stage: 'attached' });
   });
 
   it('stops at once when the key is refused or the voucher is rejected', async () => {
     override = (c) => (c.method === 'POST' && c.path === '/v1/vouchers' ? { status: 406, body: { IssueList: [{ i18nKey: 'invalid_field', source: 'voucherItems' }] } } : undefined);
     const inv = await issued();
     expect(posts(/\/v1\/vouchers$/)).toHaveLength(1);
-    expect(job(inv.id)).toMatchObject({ status: 'failed', attempts: 1 });
-    expect(job(inv.id).last_error).toMatch(/invalid_field voucherItems/);
+    expect((await job(inv.id))).toMatchObject({ status: 'failed', attempts: 1 });
+    expect((await job(inv.id)).last_error).toMatch(/invalid_field voucherItems/);
     const jobs = (await t.api.get('/api/books-sync/jobs?status=failed')).data;
     expect(jobs.some((x: any) => x.invoice_id === inv.id && x.number === inv.number)).toBe(true);
     const cat = (await t.api.get('/api/integrations/catalog')).data.items.find((x: any) => x.key === 'books_lexware');
     expect(cat).toMatchObject({ status: 'partial' });
     override = undefined;
-    await t.api.post(`/api/books-sync/jobs/${job(inv.id).id}/retry`);
+    await t.api.post(`/api/books-sync/jobs/${(await job(inv.id)).id}/retry`);
     expect((await settled(inv.id)).status).toBe('done');
   });
 
@@ -331,36 +331,36 @@ describe('Lexware Office live sync', () => {
     const cn = (await t.api.post(`/api/invoices/${inv.id}/credit-note`, { items: [item(5000)], reason: 'Kulanz' })).data;
     expect((await t.api.post(`/api/invoices/${cn.id}/finalise`, {})).status).toBe(200);
     await t.app.events.flush();
-    const v = lex.vouchers.get(job(cn.id).remote_id);
+    const v = lex.vouchers.get((await job(cn.id)).remote_id);
     expect(v).toMatchObject({ type: 'salescreditnote', totalGrossAmount: 59.5, totalTaxAmount: 9.5, voucherItems: [{ amount: 50, taxAmount: 9.5, taxRatePercent: 19 }] });
   });
 
   it('pulls payments: paid in Lexware → paid here, part payments only once', async () => {
     const full = await issued([item(10000)]);
     const part = await issued([item(20000)]);
-    lex.payments.set(job(full.id).remote_id, { openAmount: 0, paymentStatus: 'balanced', voucherStatus: 'paid', paidDate: '2026-10-01T00:00:00.000+02:00' });
-    lex.payments.set(job(part.id).remote_id, { openAmount: 138, paymentStatus: 'openRevenue', voucherStatus: 'open', paymentItems: [{ postingDate: '2026-10-02T00:00:00.000+02:00', amount: 100 }] });
+    lex.payments.set((await job(full.id)).remote_id, { openAmount: 0, paymentStatus: 'balanced', voucherStatus: 'paid', paidDate: '2026-10-01T00:00:00.000+02:00' });
+    lex.payments.set((await job(part.id)).remote_id, { openAmount: 138, paymentStatus: 'openRevenue', voucherStatus: 'open', paymentItems: [{ postingDate: '2026-10-02T00:00:00.000+02:00', amount: 100 }] });
     const r = await t.api.post('/api/books-sync/pull');
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data.updated).toBe(2);
     const a = (await t.api.get(`/api/invoices/${full.id}`)).data;
     expect(a.status).toBe('paid');
-    const pay = t.app.db.get('SELECT * FROM invoice_payments WHERE invoice_id = ?', full.id);
+    const pay = (await t.app.db.get('SELECT * FROM invoice_payments WHERE invoice_id = ?', full.id));
     expect(pay).toMatchObject({ amount_cents: 11900, source: 'lexware', method: 'Lexware Office' });
     expect(pay.paid_at.slice(0, 10)).toBe('2026-09-30');
-    expect(link(full.id).status).toBe('paid');
+    expect((await link(full.id)).status).toBe('paid');
     const b = (await t.api.get(`/api/invoices/${part.id}`)).data;
     expect([b.status, b.paid_cents]).toEqual(['sent', 10000]);
     // nothing new in Lexware: nothing new here
     await t.api.post('/api/books-sync/pull');
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM invoice_payments WHERE invoice_id = ?', part.id).n).toBe(1);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM invoice_payments WHERE invoice_id = ?', part.id)).n).toBe(1);
   });
 
   it('backfills older invoices once and keeps sub-accounts apart', async () => {
-    t.app.db.run(`UPDATE books_sync_settings SET enabled = 0 WHERE location_id = ?`, t.api.location);
+    await t.app.db.run(`UPDATE books_sync_settings SET enabled = 0 WHERE location_id = ?`, t.api.location);
     const old = await issued();
-    expect(job(old.id)).toBeUndefined();
-    t.app.db.run(`UPDATE books_sync_settings SET enabled = 1 WHERE location_id = ?`, t.api.location);
+    expect((await job(old.id))).toBeUndefined();
+    await t.app.db.run(`UPDATE books_sync_settings SET enabled = 1 WHERE location_id = ?`, t.api.location);
     const r = await t.api.post('/api/books-sync/backfill', { since: '2020-01-01' });
     expect(r.data.queued).toBe(1);
     expect((await settled(old.id))?.status).toBe('done');
@@ -372,7 +372,7 @@ describe('Lexware Office live sync', () => {
     try {
       expect((await t.api.get('/api/books-sync/jobs')).data).toEqual([]);
       expect((await t.api.get('/api/books-sync/log')).data).toEqual([]);
-      expect((await t.api.post(`/api/books-sync/jobs/${job(old.id).id}/retry`)).status).toBe(404);
+      expect((await t.api.post(`/api/books-sync/jobs/${(await job(old.id)).id}/retry`)).status).toBe(404);
       expect((await t.api.post(`/api/books-sync/invoices/${old.id}/push`)).status).toBe(409);
       expect((await t.api.get('/api/books-sync')).data).toMatchObject({ provider: '', connected: false });
     } finally {
@@ -401,21 +401,21 @@ describe('sevDesk live sync', () => {
       expect((await t.api.get('/api/books-sync')).data.options.sev_user_id).toBe('501');
       expect(calls[0].headers.authorization).toBe(SEV_KEY);
       const inv = await issued([item(10000), item(2000, { name: 'Material', qty: 3 })], who);
-      expect(job(inv.id)).toMatchObject({ status: 'done', provider: 'sevdesk', stage: 'sent' });
-      const remote = sev.invoices.get(job(inv.id).remote_id);
+      expect((await job(inv.id))).toMatchObject({ status: 'done', provider: 'sevdesk', stage: 'sent' });
+      const remote = sev.invoices.get((await job(inv.id)).remote_id);
       expect(remote).toMatchObject({ invoiceNumber: inv.number, contact: { id: 71 }, contactPerson: { id: 501 }, taxRule: { id: '1' }, status: '200' });
       expect(remote.positions.map((p: any) => [p.name, p.quantity, p.price, p.taxRate])).toEqual([['Beratung', 1, 100, 19], ['Material', 3, 20, 19]]);
       // the other contact's e-mail never matched: a new sevDesk contact with the e-mail as communication way
       expect(sev.contacts[0]).toMatchObject({ surename: 'Anna', familyname: 'Firma', category: { id: 3 } });
       expect(sev.ways.at(-1)).toMatchObject({ type: 'EMAIL', value: 'anna@firma.example', contact: { id: 71 } });
-      expect(link(inv.id)).toMatchObject({ provider: 'sevdesk', external_id: job(inv.id).remote_id });
+      expect((await link(inv.id))).toMatchObject({ provider: 'sevdesk', external_id: (await job(inv.id)).remote_id });
       remote.status = '1000';
       remote.paidAmount = 178.5;
       remote.payDate = '2026-10-03T00:00:00+02:00';
       const r = await t.api.post('/api/books-sync/pull');
       expect(r.data).toEqual({ checked: 1, updated: 1 });
       expect((await t.api.get(`/api/invoices/${inv.id}`)).data.status).toBe('paid');
-      expect(t.app.db.get('SELECT source FROM invoice_payments WHERE invoice_id = ?', inv.id).source).toBe('sevdesk');
+      expect((await t.app.db.get('SELECT source FROM invoice_payments WHERE invoice_id = ?', inv.id)).source).toBe('sevdesk');
     } finally {
       t.api.setLocation(mine);
     }
@@ -429,7 +429,7 @@ describe('sevDesk live sync', () => {
       const d = await t.api.del('/api/books-sync');
       expect(d.data).toMatchObject({ connected: false, enabled: false });
       const inv = await issued([item()], who);
-      expect(job(inv.id)).toBeUndefined();
+      expect((await job(inv.id))).toBeUndefined();
     } finally {
       t.api.setLocation(mine);
     }

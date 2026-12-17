@@ -115,7 +115,7 @@ export const agentConnectModule: Module = {
     router.post('/api/agent/gpt-actions/keys', 'location', async (ctx) => {
       const u = ctx.user;
       if (!u || ctx.via !== 'session') throw new HttpError(403, 'Schlüssel bitte angemeldet im Browser anlegen.');
-      if (svc().agencySettings().gpt_actions_enabled === false) throw new HttpError(403, 'Custom-GPT-Aktionen sind für diese Agentur ausgeschaltet.');
+      if ((await svc().agencySettings()).gpt_actions_enabled === false) throw new HttpError(403, 'Custom-GPT-Aktionen sind für diese Agentur ausgeschaltet.');
       const b = ctx.body ?? {};
       if (b.allow_sensitive && u.role !== 'admin') throw new HttpError(403, 'Versenden, Löschen und Zahlungen kann nur ein Agentur-Admin freigeben.');
       const key = `${KEY_PREFIX}${token(32)}`;
@@ -197,7 +197,7 @@ export const agentConnectModule: Module = {
 
     // --- "In ChatGPT / Claude nutzen" ---------------------------------------------------------------------------
     router.get('/api/agent/connect', 'location', async (ctx) => {
-      const a = svc().agencySettings();
+      const a = await svc().agencySettings();
       return {
         mcp_url: `${app.baseUrl()}/mcp`,
         oauth: Array.isArray(app.services.mcpAuth) && app.services.mcpAuth.length > 0,
@@ -223,8 +223,8 @@ export const agentConnectModule: Module = {
       return {
         default_agent: { id: null, name: 'HyperLevel Agent', emoji: '✨' },
         agents: (await app.services.agentDefs?.listFor(u, loc.id)) ?? [],
-        connection: (() => {
-          const r = svc().resolveTarget(loc.id);
+        connection: await (async () => {
+          const r = await svc().resolveTarget(loc.id);
           return r ? { label: r.label, model: r.model } : null;
         })(),
         conversations: (await db.all('SELECT id, agent_id, title, status, updated_at FROM agent_conversations WHERE user_id = ? AND location_id = ? ORDER BY updated_at DESC LIMIT 20', u.id, loc.id)),

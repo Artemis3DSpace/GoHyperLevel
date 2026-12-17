@@ -73,11 +73,11 @@ export interface TimeOut extends Omit<TimeRow, 'has_clock' | 'billable' | 'auto_
 }
 
 /** The person doing the work: the signed-in user, or – with a key – the person named in `user_id`. */
-export function timeUser(app: App, locationId: string, actor: Actor, userId: unknown, manager: boolean): string {
+export async function timeUser(app: App, locationId: string, actor: Actor, userId: unknown, manager: boolean): Promise<string> {
   const wanted = userId ? String(userId) : actor.id;
   if (!wanted) throw bad('Please specify user_id for this connection (whose time?)');
   if (wanted !== actor.id && !manager) throw bad('Only managers can record or stop time for other people');
-  if (!isTeamMember(app, locationId, wanted)) throw bad('User not found or without access');
+  if (!(await isTeamMember(app, locationId, wanted))) throw bad('User not found or without access');
   return wanted;
 }
 
@@ -198,7 +198,7 @@ export async function startTimer(app: App, locationId: string, userId: string, b
   const running = (await runningEntry(app, userId));
   if (running && running.location_id === locationId && running.task_id === target.taskId && running.project_id === target.projectId) return { entry: (await timeOut(app, locationId, [running]))[0], already_running: true };
   const at = new Date();
-  if (!running) assertFree(app, locationId, userId, at, new Date(at.getTime() + 1000));
+  if (!running) await assertFree(app, locationId, userId, at, new Date(at.getTime() + 1000));
   let stopped: TimeRow | undefined;
   const row: TimeRow = {
     id: newId(),
@@ -320,8 +320,8 @@ export async function addEntry(app: App, locationId: string, userId: string, b: 
   if (seconds! < MIN_MANUAL_SECONDS) throw bad('Minimum one minute');
   if (seconds! > MAX_ENTRY_SECONDS) throw bad('An entry can be at most 24 hours long');
   if (userId !== viewer.id && !viewer.manager) throw bad('Only managers can log time for other people');
-  assertEditableWeek(app, locationId, userId, startedAt, viewer.manager);
-  if (clock) assertFree(app, locationId, userId, new Date(startedAt), new Date(endedAt));
+  await assertEditableWeek(app, locationId, userId, startedAt, viewer.manager);
+  if (clock) await assertFree(app, locationId, userId, new Date(startedAt), new Date(endedAt));
   const row: TimeRow = {
     id: newId(),
     location_id: locationId,
@@ -365,7 +365,7 @@ export async function updateEntry(app: App, locationId: string, entryId: string,
   if (r.user_id !== viewer.id && !viewer.manager) throw bad('You can only edit your own time entries');
   if (r.invoice_id) throw bad('This entry has already been billed');
   if (!r.ended_at) throw bad('The timer is still running – stop it first');
-  assertEditableWeek(app, locationId, r.user_id, r.started_at, viewer.manager);
+  await assertEditableWeek(app, locationId, r.user_id, r.started_at, viewer.manager);
   const patch: Record<string, any> = {};
   if (b.note !== undefined) patch.note = str(b.note, 'Note', { max: 500 });
   if (b.billable !== undefined) patch.billable = b.billable ? 1 : 0;
@@ -390,7 +390,7 @@ export async function updateEntry(app: App, locationId: string, entryId: string,
     seconds = Math.round((e - s) / 1000);
     if (seconds < MIN_MANUAL_SECONDS) throw bad('Minimum one minute');
     if (seconds > MAX_ENTRY_SECONDS) throw bad('An entry can be at most 24 hours long');
-    assertFree(app, locationId, r.user_id, new Date(s), new Date(e), r.id);
+    await assertFree(app, locationId, r.user_id, new Date(s), new Date(e), r.id);
     startedAt = new Date(s).toISOString();
     endedAt = new Date(e).toISOString();
     Object.assign(patch, { started_at: startedAt, ended_at: endedAt, seconds });
@@ -404,7 +404,7 @@ export async function updateEntry(app: App, locationId: string, entryId: string,
       if (day > todayIn(tz)) throw bad('Time cannot be logged for the future');
       patch.started_at = withDay(null, day, tz);
       patch.ended_at = patch.started_at;
-      assertEditableWeek(app, locationId, r.user_id, patch.started_at, viewer.manager);
+      await assertEditableWeek(app, locationId, r.user_id, patch.started_at, viewer.manager);
     }
   }
   if (!Object.keys(patch).length) return (await timeOut(app, locationId, [r]))[0];
@@ -416,7 +416,7 @@ export async function deleteEntry(app: App, locationId: string, entryId: string,
   const r = (await entryRow(app, locationId, entryId));
   if (r.user_id !== viewer.id && !viewer.manager) throw bad('You can only delete your own time entries');
   if (r.invoice_id) throw bad('This entry has already been billed');
-  if (r.ended_at) assertEditableWeek(app, locationId, r.user_id, r.started_at, viewer.manager);
+  if (r.ended_at) await assertEditableWeek(app, locationId, r.user_id, r.started_at, viewer.manager);
   await app.db.run('DELETE FROM pm_time_entries WHERE id = ?', r.id);
   return { ok: true };
 }
@@ -507,7 +507,7 @@ export async function submitWeek(app: App, locationId: string, userId: string, a
     await app.db.run(`INSERT INTO pm_timesheets (location_id, user_id, week, status, submitted_at, note) VALUES (?, ?, ?, 'submitted', ?, '') ON CONFLICT(location_id, user_id, week) DO UPDATE SET status = 'submitted', submitted_at = excluded.submitted_at, decided_by = NULL, decided_at = NULL, note = ''`, locationId, userId, week, now());
   });
   const who = (await team(app, locationId)).find((p) => p.id === userId)?.name ?? actor.name;
-  for (const m of (await managersOf(app, locationId))) if (m !== userId) notifyUser(app, { locationId, userId: m, kind: 'timesheet', title: `Timesheet awaiting approval: ${who}`, body: `Week from ${week.split('-').reverse().join('/')}`, ref: `timesheet:${userId}:${week}:${now().slice(0, 16)}` });
+  for (const m of (await managersOf(app, locationId))) if (m !== userId) await notifyUser(app, { locationId, userId: m, kind: 'timesheet', title: `Timesheet awaiting approval: ${who}`, body: `Week from ${week.split('-').reverse().join('/')}`, ref: `timesheet:${userId}:${week}:${now().slice(0, 16)}` });
   app.events.emit(locationId, 'timesheet.submitted', { userId, week });
   return timesheetOf(app, locationId, userId, week);
 }
@@ -532,7 +532,7 @@ export async function decideWeek(app: App, locationId: string, userId: string, a
     if (inWeek.length) await app.db.run(`UPDATE pm_time_entries SET approval = ?, updated_at = ? WHERE id IN (${inWeek.map(() => '?').join(',')})`, next === 'open' ? 'open' : next, now(), ...inWeek.map((e) => e.id));
     await app.db.run(`INSERT INTO pm_timesheets (location_id, user_id, week, status, decided_by, decided_at, note) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(location_id, user_id, week) DO UPDATE SET status = excluded.status, decided_by = excluded.decided_by, decided_at = excluded.decided_at, note = excluded.note`, locationId, userId, week, next, actor.id, now(), str(note, 'Note', { max: 500 }));
   });
-  if (next !== 'open') notifyUser(app, { locationId, userId, kind: 'timesheet', title: next === 'approved' ? 'Your timesheet was approved' : 'Your timesheet was rejected', body: `Week from ${week.split('-').reverse().join('/')}${note ? ` – ${note}` : ''}`, ref: `timesheet-decision:${userId}:${week}:${next}:${now().slice(0, 16)}` });
+  if (next !== 'open') await notifyUser(app, { locationId, userId, kind: 'timesheet', title: next === 'approved' ? 'Your timesheet was approved' : 'Your timesheet was rejected', body: `Week from ${week.split('-').reverse().join('/')}${note ? ` – ${note}` : ''}`, ref: `timesheet-decision:${userId}:${week}:${next}:${now().slice(0, 16)}` });
   app.events.emit(locationId, 'timesheet.decided', { userId, week, status: next });
   return timesheetOf(app, locationId, userId, week);
 }
@@ -571,7 +571,7 @@ export async function setRate(app: App, locationId: string, b: any) {
   const projectId = b.project_id ? (await getProject(app, locationId, String(b.project_id))).id : null;
   const userId = b.user_id ? String(b.user_id) : null;
   if (!userId) throw bad('Specify a person (the project rate is set on the project itself)');
-  if (!isTeamMember(app, locationId, userId)) throw bad('User not found or without access');
+  if (!(await isTeamMember(app, locationId, userId))) throw bad('User not found or without access');
   const where = 'location_id = ? AND project_id IS ? AND user_id = ?';
   if (b.rate_cents === null || b.rate_cents === '') {
     await app.db.run(`DELETE FROM pm_rates WHERE ${where}`, locationId, projectId, userId);
@@ -819,7 +819,7 @@ export async function autoStopTimers(app: App, at = new Date()): Promise<number>
     const done = (await closeEntry(app, r, end, { auto_stopped: 1 }));
     n++;
     if (done) await app.services.audit?.({ action: 'pm.time.auto_stop', actor: 'System', locationId: r.location_id, entityId: r.id, summary: `Timer stopped after ${Math.round(limit / 3600)} hours`, userId: r.user_id });
-    if (done) notifyUser(app, { locationId: r.location_id, userId: r.user_id, kind: 'timer', title: 'Your timer was stopped automatically', body: `${r.task_title || 'Time tracking'} ran for more than ${Math.round(limit / 3600)} hours – please check your time entry.`, taskId: r.task_id, projectId: r.project_id, ref: `timer-auto:${r.id}` });
+    if (done) await notifyUser(app, { locationId: r.location_id, userId: r.user_id, kind: 'timer', title: 'Your timer was stopped automatically', body: `${r.task_title || 'Time tracking'} ran for more than ${Math.round(limit / 3600)} hours – please check your time entry.`, taskId: r.task_id, projectId: r.project_id, ref: `timer-auto:${r.id}` });
   }
   return n;
 }

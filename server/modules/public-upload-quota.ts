@@ -72,7 +72,7 @@ export const publicUploadQuotaModule: Module = {
           ? `${what} ist voll (${fmt(m.used)} von ${fmt(m.limit)}). Formulare mit Datei-Upload werden abgelehnt, bis du alte Einsendungen mit Dateien löschst${m.scope === 'plan' ? ' oder mehr Speicher bekommst' : ' oder der Betreiber das Limit (PGHL_PUBLIC_UPLOADS_MB) erhöht'}.`
           : `${what} ist zu ${level} % belegt (${fmt(m.used)} von ${fmt(m.limit)}). Ist er voll, werden Formulare mit Datei-Upload abgelehnt. Lösche alte Einsendungen mit Dateien, um Platz zu schaffen.`;
       void notifyTeam(app, locationId, title, `${body}\n\n${app.baseUrl()}/app/forms`).catch(() => undefined);
-      void Promise.resolve(app.services.pushNotify?.({ locationId, kind: 'storage', title, body, url: '/app/forms', tag: `upload-quota-${m.scope}`, urgency: level >= 100 ? 'high' : 'normal' })).catch(() => undefined);
+      void Promise.resolve((await app.services.pushNotify?.({ locationId, kind: 'storage', title, body, url: '/app/forms', tag: `upload-quota-${m.scope}`, urgency: level >= 100 ? 'high' : 'normal' }))).catch(() => undefined);
     };
     /** Below 90 % again (files deleted, a bigger plan): both levels may be told again next time. */
     const rearm = async (locationId: string, m: Meter) => {
@@ -84,12 +84,12 @@ export const publicUploadQuotaModule: Module = {
       if (!(incoming > 0)) return;
       for (const m of (await meters(locationId))) {
         const after = m.used + incoming;
-        rearm(locationId, m);
+        await rearm(locationId, m);
         if (after > m.limit) {
-          alert(locationId, m, 100);
+          await alert(locationId, m, 100);
           throw new HttpError(413, 'Die Datei kann gerade nicht angenommen werden: der Speicherplatz für Uploads ist voll. Bitte sende das Formular ohne Datei oder melde dich direkt beim Anbieter.');
         }
-        if (after >= m.limit * 0.9) alert(locationId, m, 90);
+        if (after >= m.limit * 0.9) await alert(locationId, m, 90);
       }
     };
   },

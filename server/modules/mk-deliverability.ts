@@ -163,7 +163,10 @@ export const mkDeliverabilityModule: Module = {
         const ids = (await db.all<{ id: string }>(`SELECT id FROM contacts WHERE location_id = ?`, ctx.locationId));
         // The segment decides who is inactive; contacts are tagged from its member list.
         const members = new Set((await segmentMemberIds(app, ctx.locationId, seg.id)) ?? []);
-        for (const c of ids) if (members.has(c.id)) (addTags(app, ctx.locationId, c.id, [tag]), tagged++);
+        for (const c of ids) if (members.has(c.id)) {
+          await addTags(app, ctx.locationId, c.id, [tag]);
+          tagged++;
+        }
       }
       return { segment_id: seg.id, count: seg.count, months, tagged };
     });
@@ -175,11 +178,11 @@ export const mkDeliverabilityModule: Module = {
       const results = await validateMany(list, ctx.body?.mx === false ? null : resolver());
       return { results: results.map((r) => ({ ...r, verdict_label: VERDICT_LABEL[r.verdict] })) };
     });
-    router.get('/api/email-validation/summary', 'location', async (ctx) => ({ ...checkSummary(app, ctx.locationId), settings: (await getSettings(app, ctx.locationId)).validation }));
+    router.get('/api/email-validation/summary', 'location', async (ctx) => ({ ...(await checkSummary(app, ctx.locationId)), settings: (await getSettings(app, ctx.locationId)).validation }));
     /** Checks the next addresses of this sub-account now (the hourly job does the same in the background). */
     router.post('/api/email-validation/scan', 'location', async (ctx) => {
       const r = await validatePending(app, { locationId: ctx.locationId, limit: clampLimit(ctx.body?.limit, 100, 500), resolver: resolver() });
-      return { ...r, summary: checkSummary(app, ctx.locationId) };
+      return { ...r, summary: (await checkSummary(app, ctx.locationId)) };
     });
     router.get('/api/email-validation/issues', 'location', async (ctx) => {
       const verdict = ['invalid', 'risky'].includes(String(ctx.query.get('verdict'))) ? String(ctx.query.get('verdict')) : 'invalid';
@@ -201,7 +204,7 @@ export const mkDeliverabilityModule: Module = {
       const verdicts = ctx.body?.verdict === 'risky' ? ['invalid', 'risky'] : ['invalid'];
       const tag = str(ctx.body?.tag, 'Tag', { max: 80 }) || 'Check email';
       const rows = (await db.all<{ contact_id: string }>(`SELECT k.contact_id FROM mk_email_checks k JOIN contacts c ON c.id = k.contact_id AND c.email = k.email WHERE k.location_id = ? AND c.location_id = ? AND k.verdict IN (${verdicts.map(() => '?').join(',')})`, ctx.locationId, ctx.locationId, ...verdicts));
-      for (const r of rows) addTags(app, ctx.locationId, r.contact_id, [tag]);
+      for (const r of rows) await addTags(app, ctx.locationId, r.contact_id, [tag]);
       return { tagged: rows.length, tag };
     });
 
@@ -225,7 +228,7 @@ export const mkDeliverabilityModule: Module = {
       }
       if (force || t - lastSweep > 3600_000) {
         lastSweep = t;
-        sweep();
+        await sweep();
       }
     };
     app.services.mkJobs = jobs;

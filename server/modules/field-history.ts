@@ -78,7 +78,7 @@ export const fieldHistoryModule: Module = {
     const actorOf = async (ctx: Ctx): Promise<Actor> => (ctx.user ? { kind: 'user', id: ctx.user.id, name: ctx.user.name ?? (await userName(ctx.user.id)) } : { kind: 'api', id: null, name: ctx.viaApiKey ? 'API-Schlüssel' : 'API' });
     const record = async (loc: string, contactId: string, opportunityId: string | null, field: string, label: string, oldV: unknown, newV: unknown, actor: Actor, summary: string) => {
       await db.insert('field_changes', { id: newId(), location_id: loc, contact_id: contactId, opportunity_id: opportunityId, field, label, old: short(oldV), new: short(newV), actor_kind: actor.kind, actor_id: actor.id, actor_name: actor.name, created_at: nowIso() });
-      logActivity(app, loc, contactId, opportunityId ? 'deal.field_changed' : 'field.changed', summary, { field, label, actor: actor.name, ...(opportunityId ? { opportunityId } : {}) });
+      await logActivity(app, loc, contactId, opportunityId ? 'deal.field_changed' : 'field.changed', summary, { field, label, actor: actor.name, ...(opportunityId ? { opportunityId } : {}) });
     };
     const customLabels = async (loc: string) => new Map((await db.all<{ key: string; label: string }>('SELECT key, label FROM custom_fields WHERE location_id = ?', loc)).map((r) => [r.key, r.label]));
 
@@ -88,10 +88,16 @@ export const fieldHistoryModule: Module = {
       recent.set(contactId, { actor, at: Date.now() });
       if (recent.size > 2000) for (const [k, v] of recent) if (Date.now() - v.at > 10_000) recent.delete(k);
     };
-    app.afterWrite.push(async (ctx, route) => {
-      if (!ctx.locationId) return;
-      if (route.pattern === '/api/contacts/:id' && ctx.method === 'PATCH') remember(ctx.params.id, (await actorOf(ctx)));
-      else if ((route.pattern === '/api/contacts/bulk-owner' || route.pattern === '/api/contacts/bulk') && Array.isArray(ctx.body?.ids)) for (const id of ctx.body.ids.slice(0, 1000)) remember(String(id), (await actorOf(ctx)));
+    // Remembered in a guard (before the write) rather than afterWrite: the contact.updated listener runs on setImmediate, so a
+    // slow async afterWrite can lose the race with its own event on PostgreSQL.
+    app.guards.push(async (ctx, auth) => {
+      if (auth !== 'location' || !ctx.locationId) return;
+      if (ctx.method === 'PATCH' && /^\/api\/contacts\/[^/]+$/.test(ctx.path) && ctx.params.id) {
+        remember(ctx.params.id, (await actorOf(ctx)));
+      } else if (ctx.method === 'POST' && (ctx.path === '/api/contacts/bulk-owner' || ctx.path === '/api/contacts/bulk') && Array.isArray(ctx.body?.ids)) {
+        const actor = await actorOf(ctx);
+        for (const id of (ctx.body.ids as unknown[]).slice(0, 1000)) remember(String(id), actor);
+      }
     });
 
     app.events.on('contact.updated', async (e) => {
@@ -108,10 +114,10 @@ export const fieldHistoryModule: Module = {
         const key = ch.field.startsWith('custom.') ? ch.field.slice(7) : ch.field;
         const label = ch.field.startsWith('custom.') ? (labels.get(key) ?? key) : (CONTACT_LABELS[ch.field] ?? ch.field);
         const show = async (v: string) => (ch.field === 'assigned_to' ? (await userName(v)) || v : ch.field === 'dnd' ? (Number(v) ? 'an' : 'aus') : v);
-        const oldV = short(show(ch.old));
-        const newV = short(show(ch.new));
+        const oldV = short((await show(ch.old)));
+        const newV = short((await show(ch.new)));
         const text = SENSITIVE_CONTACT.test(ch.field) ? `${label} geändert · ${actor.name}` : `${label}: ${oldV || '–'} → ${newV || '–'} · ${actor.name}`;
-        record(e.locationId, contactId, null, ch.field, label, oldV, newV, actor, text);
+        await record(e.locationId, contactId, null, ch.field, label, oldV, newV, actor, text);
       }
     });
 
@@ -151,10 +157,10 @@ export const fieldHistoryModule: Module = {
         if (String(a) === String(b)) continue;
         const show = async (v: any, row: Record<string, any>) =>
           f === 'stage_id' ? ((await pipe(row.pipeline_id)).stages.find((s) => s.id === v)?.name ?? v) : f === 'pipeline_id' ? (await pipe(String(v))).name || v : f === 'assigned_to' ? (await userName(v)) || v : v;
-        const oldV = short(show(a, was));
-        const newV = short(show(b, now));
+        const oldV = short((await show(a, was)));
+        const newV = short((await show(b, now)));
         const text = SENSITIVE_DEAL.test(f) ? `Deal „${short(now.name)}“ – ${label} geändert · ${actor.name}` : `Deal „${short(now.name)}“ – ${label}: ${oldV || '–'} → ${newV || '–'} · ${actor.name}`;
-        record(ctx.locationId, now.contact_id, now.id, f, label, oldV, newV, actor, text);
+        await record(ctx.locationId, now.contact_id, now.id, f, label, oldV, newV, actor, text);
       }
     });
 
@@ -179,7 +185,7 @@ export const fieldHistoryModule: Module = {
         const k = hideKey(field);
         return maskRow(access, entity, { [k]: 'x' })[k] !== 'x';
       };
-      return (await asyncFilter(rows, (r) => !r.opportunity_id || mayOpen(r.opportunity_id)))
+      return (await asyncFilter(rows, async (r) => !r.opportunity_id || (await mayOpen(r.opportunity_id))))
         .map((r) => (hiddenFor(r.opportunity_id ? 'deals' : 'contacts', r.field) ? { ...r, old: '', new: '', hidden: true } : r));
     });
   },

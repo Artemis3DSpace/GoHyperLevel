@@ -76,7 +76,7 @@ describe('validation on save (API)', () => {
   beforeAll(async () => {
     t = await newApp();
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
 
   it('saving answers with the issues of the steps, loading too – and never refuses a draft', async () => {
     const created = await t.api.post('/api/workflows', { name: 'Unfertig', trigger: { type: 'manual', config: {} }, steps: [] });

@@ -62,8 +62,8 @@ export async function notifyMessage(app: App, ctx: Ctx, ch: ChannelRow, row: Mes
   const url = `/app/team-chat/${ch.id}${row.thread_id ? `?thread=${row.thread_id}` : ''}`;
   const location = ch.location_id ?? ctx.locationId;
   for (const g of groups.values()) {
-    if (app.services.pushNotify) track(app, Promise.resolve(app.services.pushNotify({ userIds: g.users, kind: 'chat', title: g.title.slice(0, 120), body: text, url, tag: `chat:${ch.id}` })));
-    for (const uid of g.users) app.services.mobileFeed?.({ locationId: location, type: 'chat', area: '', userId: uid, title: g.title, body: text, link: url, ref: `chat:${row.id}:${uid}` });
+    if (app.services.pushNotify) track(app, Promise.resolve((await app.services.pushNotify({ userIds: g.users, kind: 'chat', title: g.title.slice(0, 120), body: text, url, tag: `chat:${ch.id}` }))));
+    for (const uid of g.users) await app.services.mobileFeed?.({ locationId: location, type: 'chat', area: '', userId: uid, title: g.title, body: text, link: url, ref: `chat:${row.id}:${uid}` });
   }
   if (ch.slack_mirror && ch.location_id && (ch.kind === 'public' || ch.kind === 'private')) track(app, mirrorToSlack(app, ch, row, text));
   return [...groups.values()].flatMap((g) => g.users);

@@ -70,8 +70,8 @@ export const callScriptsModule: Module = {
       const out: Record<string, unknown> = {};
       if (!partial || b.name !== undefined) out.name = str(b.name, 'Name', { required: true, max: 100 });
       if (!partial || b.steps !== undefined) out.steps = asBad(() => cleanSteps(b.steps));
-      if (b.dialer_list_ids !== undefined) out.dialer_list_ids = own('dialer_lists', loc, ids(b.dialer_list_ids));
-      if (b.pipeline_ids !== undefined) out.pipeline_ids = own('pipelines', loc, ids(b.pipeline_ids));
+      if (b.dialer_list_ids !== undefined) out.dialer_list_ids = await own('dialer_lists', loc, ids(b.dialer_list_ids));
+      if (b.pipeline_ids !== undefined) out.pipeline_ids = await own('pipelines', loc, ids(b.pipeline_ids));
       if (b.scorecard_id !== undefined) {
         const sc = b.scorecard_id ? String(b.scorecard_id) : null;
         if (sc && !(await db.get('SELECT 1 AS x FROM call_scorecards WHERE id = ? AND location_id = ?', sc, loc))) throw bad('Scorecard not found');
@@ -83,14 +83,14 @@ export const callScriptsModule: Module = {
 
     router.get('/api/call-scripts', 'location', async (ctx) => parseRows((await db.all('SELECT * FROM call_scripts WHERE location_id = ? ORDER BY name', ctx.locationId)), JSON_COLS));
     router.post('/api/call-scripts', 'location', async (ctx) => {
-      const row = { id: id(), location_id: ctx.locationId, dialer_list_ids: [], pipeline_ids: [], scorecard_id: null, active: 1, ...fields(ctx.locationId, ctx.body ?? {}, false), created_at: now(), updated_at: now() };
+      const row = { id: id(), location_id: ctx.locationId, dialer_list_ids: [], pipeline_ids: [], scorecard_id: null, active: 1, ...(await fields(ctx.locationId, ctx.body ?? {}, false)), created_at: now(), updated_at: now() };
       await db.insert('call_scripts', row);
       return (await get(ctx.locationId, row.id));
     });
     router.patch('/api/call-scripts/:id', 'location', async (ctx) => {
       const cur = (await get(ctx.locationId, ctx.params.id));
       if (!cur) throw notFound('Call script not found');
-      await db.update('call_scripts', cur.id, { ...fields(ctx.locationId, ctx.body ?? {}, true), updated_at: now() }, ctx.locationId);
+      await db.update('call_scripts', cur.id, { ...(await fields(ctx.locationId, ctx.body ?? {}, true)), updated_at: now() }, ctx.locationId);
       return (await get(ctx.locationId, cur.id));
     });
     router.delete('/api/call-scripts/:id', 'location', async (ctx) => {

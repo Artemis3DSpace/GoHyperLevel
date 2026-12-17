@@ -87,7 +87,7 @@ export const formPaymentModule: Module = {
       for (const [k, v] of Object.entries(answers)) if (typeof v === 'string' && v.endsWith('(Zahlung offen)')) answers[k] = v.replace('(Zahlung offen)', '(bezahlt)');
       await db.run('UPDATE form_submissions SET data = ? WHERE id = ?', JSON.stringify(answers), sub.id);
       const cid = sub.contact_id ?? contactId;
-      if (cid) logActivity(app, e.locationId, cid, 'form.paid', `Formular-Bestellung bezahlt: ${pay.product}`);
+      if (cid) await logActivity(app, e.locationId, cid, 'form.paid', `Formular-Bestellung bezahlt: ${pay.product}`);
       app.events.emit(e.locationId, 'form.paid', { contactId: cid ?? null, formId: sub.form_id, submissionId: sub.id, productId, invoiceId: invoiceId ?? null, amount_cents: pay.amount_cents });
     });
   },

@@ -10,7 +10,7 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const html = async (path: string, headers: Record<string, string> = {}) => {
   const r = await t.api.raw(path, { headers });
@@ -278,7 +278,7 @@ describe('design in the page', () => {
     expect(de).toContain(`<link rel="alternate" hreflang="de" href="http://localhost/p/${f.slug}">`);
     expect(de).toContain(`<link rel="alternate" hreflang="en" href="http://localhost/p/${f.slug}/start-en">`);
     expect(de).toContain('hreflang="x-default"');
-    expect(de).toContain('<nav class="gl" aria-label="Sprache">');
+    expect(de).toContain('<nav class="gl" aria-label="Language">');
     const en = (await html(`/p/${f.slug}/start-en`)).body;
     expect(en).toContain('<html lang="en">');
     const settings = (await t.api.get(`/api/funnels/${f.id}`)).data.settings;
@@ -369,7 +369,7 @@ describe('redirects, 404 and search', () => {
 
   it('redirects with 301/302, keeps UTM parameters, counts hits, works on a custom domain and for the blog', async () => {
     const { f } = await site([{ type: 'hero', heading: 'Neu' }], {}, 'Umleitung');
-    const mk = (b: any) => t.api.post(`/api/funnels/${f.id}/redirects`, b);
+    const mk = async (b: any) => (await t.api.post(`/api/funnels/${f.id}/redirects`, b));
     await t.api.post(`/api/funnels/${f.id}/pages`, { name: 'Neu', slug: 'neu' });
     const a = await mk({ source: '/alte-seite', target: '/neu' });
     expect(a.status).toBe(200);
@@ -471,7 +471,7 @@ describe('redirects, 404 and search', () => {
     expect(search(docs, 'x')).toEqual([]);
 
     const { f } = await site([{ type: 'text', text: 'Unsere Dienstleistungen für Gärtner und Landschaftsbau' }], { search: { enabled: true }, header: { enabled: true, brand: 'S' } }, 'Suche');
-    await t.api.post(`/api/funnels/${f.id}/pages`, { name: 'Geheim', slug: 'geheim', blocks: [{ type: 'text', text: 'Gärtner Interna' }] }).then((r) => t.api.patch(`/api/funnel-pages/${r.data.id}`, { seo: { noindex: true } }));
+    await t.api.post(`/api/funnels/${f.id}/pages`, { name: 'Geheim', slug: 'geheim', blocks: [{ type: 'text', text: 'Gärtner Interna' }] }).then(async (r) => (await t.api.patch(`/api/funnel-pages/${r.data.id}`, { seo: { noindex: true } })));
     await t.api.post(`/api/funnels/${f.id}/posts`, { title: 'Gärtner-Tipps im Herbst', content: 'Beete winterfest machen', status: 'published' });
     const res = (await html(`/p/${f.slug}/search?q=gaertner`)).body;
     expect(res).toContain('class="sres"');

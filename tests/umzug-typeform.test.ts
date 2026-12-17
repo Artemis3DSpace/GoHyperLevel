@@ -7,15 +7,15 @@ let h: Harness;
 const fake = new FakeTypeform();
 let imported: any;
 const creds = { token: TYPEFORM_TOKEN };
-const form = (name: string) => h.one('SELECT * FROM forms WHERE location_id = ? AND name = ?', name);
-const subs = (formId: string) => h.q('SELECT * FROM form_submissions WHERE location_id = ? AND form_id = ? ORDER BY created_at', formId).map((s: any) => ({ ...s, data: JSON.parse(s.data), meta: JSON.parse(s.meta) }));
+const form = async (name: string) => (await h.one('SELECT * FROM forms WHERE location_id = ? AND name = ?', name));
+const subs = async (formId: string) => (await h.q('SELECT * FROM form_submissions WHERE location_id = ? AND form_id = ? ORDER BY created_at', formId)).map((s: any) => ({ ...s, data: JSON.parse(s.data), meta: JSON.parse(s.meta) }));
 
 beforeAll(async () => {
   h = await umzugHarness();
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('Typeform');
 });
-afterAll(() => h.t.close());
+afterAll(async () => (await h.t.close()));
 
 describe('Typeform: pure parts', () => {
   it('chooses the data center', () => {
@@ -96,29 +96,29 @@ describe('Typeform: import', () => {
     expect(job.status, job.error).toBe('done');
     expect(h.lines(job).submissions.skipped).toBe(6);
     expect(job.warnings.join(' ')).toContain('include the “Forms” section');
-    expect(h.count('form_submissions')).toBe(0);
+    expect((await h.count('form_submissions'))).toBe(0);
     await h.undo(job.id);
   });
 
   it('a dry run writes nothing', async () => {
     const job = await h.run({ source: 'typeform', parts: ['forms', 'submissions', 'contacts'] }, 'dry-run');
     expect(job.status, job.error).toBe('done');
-    expect(h.count('forms')).toBe(0);
+    expect((await h.count('forms'))).toBe(0);
     expect(h.lines(job).submissions.created).toBe(6);
   });
 
   it('imports forms and links answers to contacts that exist already (nobody is created without the contacts part)', async () => {
     h.t.app.services.contacts?.upsert?.(h.loc(), { email: 'anna@example.com', first_name: 'Anna' });
-    if (!h.email('anna@example.com')) h.t.app.db.insert('contacts', { id: 'c-anna', location_id: h.loc(), first_name: 'Anna', last_name: '', email: 'anna@example.com', phone: '', tags: '[]', custom: '{}', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    if (!(await h.email('anna@example.com'))) await h.t.app.db.insert('contacts', { id: 'c-anna', location_id: h.loc(), first_name: 'Anna', last_name: '', email: 'anna@example.com', phone: '', tags: '[]', custom: '{}', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
     imported = await h.run({ source: 'typeform', parts: ['forms', 'submissions'] });
     expect(imported.status, imported.error).toBe('done');
-    const f = form('Kontaktformular (from Typeform, please check)')!;
+    const f = (await form('Kontaktformular (from Typeform, please check)'))!;
     expect(f).toBeTruthy();
     const fields = JSON.parse(f.fields);
     expect(fields.map((x: any) => x.type)).toEqual(['text', 'email', 'phone', 'textarea', 'radio', 'checkbox', 'radio', 'checkbox', 'select', 'number', 'date', 'text', 'text', 'consent']);
     expect(fields[0]).toMatchObject({ label: 'Wie heißt du?', required: true });
     expect(fields[5].options).toEqual(['CRM', 'E-Mail']);
-    const list = subs(f.id);
+    const list = (await subs(f.id));
     expect(list).toHaveLength(5);
     expect(list[0].created_at).toBe('2024-03-01T10:00:00.000Z');
     expect(list[0].data).toMatchObject({ 'Wie heißt du?': 'Anna Alt', Interessen: ['CRM', 'E-Mail'], 'Rückruf gewünscht?': 'Yes', 'Wie zufrieden?': '4', Wunschtermin: '2024-04-02' });
@@ -129,30 +129,30 @@ describe('Typeform: import', () => {
     expect(list[4].data['Hidden field: leer']).toBeUndefined();
     expect(list[0].meta).toMatchObject({ referer: 'https://muster.example.com/kontakt', import: 'Typeform' });
     // Anna exists: both of her answers are hers; Ben and Cleo are not contacts (the part is off)
-    const anna = h.email('anna@example.com');
+    const anna = (await h.email('anna@example.com'));
     expect(list[0].contact_id).toBe(anna.id);
     expect(list[2].contact_id).toBe(anna.id);
     expect(list[1].contact_id).toBeNull();
-    expect(h.email('ben@example.com')).toBeUndefined();
-    expect(form('Umfrage (from Typeform, please check)')).toBeTruthy();
+    expect((await h.email('ben@example.com'))).toBeUndefined();
+    expect((await form('Umfrage (from Typeform, please check)'))).toBeTruthy();
     expect(h.lines(imported).submissions.created).toBe(6);
-    expect(h.count('form_submissions')).toBe(6);
-    expect(h.count('consent_events')).toBe(0);
+    expect((await h.count('form_submissions'))).toBe(6);
+    expect((await h.count('consent_events'))).toBe(0);
   });
 
   it('with the contacts part the senders become contacts without advertising consent, once each', async () => {
     const job = await h.run({ source: 'typeform', parts: ['forms', 'submissions', 'contacts'] });
     expect(job.status, job.error).toBe('done');
-    expect(h.email('ben@example.com')).toMatchObject({ first_name: 'Ben', last_name: 'Bau' });
-    expect(h.email('cleo@example.com')).toBeTruthy();
-    expect(h.ledger('cleo@example.com')).toMatchObject([{ action: 'declined', channel: 'email', source_label: 'Moving from Typeform' }]);
-    expect(h.ledger('cleo@example.com')[0].note).toContain('Kontaktformular');
+    expect((await h.email('ben@example.com'))).toMatchObject({ first_name: 'Ben', last_name: 'Bau' });
+    expect((await h.email('cleo@example.com'))).toBeTruthy();
+    expect((await h.ledger('cleo@example.com'))).toMatchObject([{ action: 'declined', channel: 'email', source_label: 'Moving from Typeform' }]);
+    expect((await h.ledger('cleo@example.com'))[0].note).toContain('Kontaktformular');
     const l = h.lines(job);
     expect(l.contacts).toMatchObject({ created: 2, updated: 1 });
     expect(l.submissions).toMatchObject({ created: 0, updated: 6 });
-    const f = form('Kontaktformular (from Typeform, please check)')!;
-    expect(subs(f.id).filter((s: any) => s.contact_id).length).toBe(4);
-    expect(h.count('form_submissions')).toBe(6);
+    const f = (await form('Kontaktformular (from Typeform, please check)'))!;
+    expect((await subs(f.id)).filter((s: any) => s.contact_id).length).toBe(4);
+    expect((await h.count('form_submissions'))).toBe(6);
   });
 
   it('a second run creates nothing twice', async () => {
@@ -161,11 +161,11 @@ describe('Typeform: import', () => {
     expect(l.forms).toMatchObject({ created: 0, updated: 2 });
     expect(l.submissions).toMatchObject({ created: 0, updated: 6 });
     expect(l.contacts.created).toBe(0);
-    expect(h.count('form_submissions')).toBe(6);
+    expect((await h.count('form_submissions'))).toBe(6);
   });
 
-  it('never wrote the token anywhere', () => {
-    expect(JSON.stringify(h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs'))).not.toContain(TYPEFORM_TOKEN);
+  it('never wrote the token anywhere', async () => {
+    expect(JSON.stringify((await h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs')))).not.toContain(TYPEFORM_TOKEN);
   });
 });
 
@@ -173,9 +173,9 @@ describe('Typeform: undo', () => {
   it('removes answers, forms and the contacts it created', async () => {
     const job = await h.undo(imported.id);
     expect(job.undo.deleted).toMatchObject({ submissions: 6, form: 2 });
-    expect(h.count('form_submissions')).toBe(0);
-    expect(h.count('forms')).toBe(0);
+    expect((await h.count('form_submissions'))).toBe(0);
+    expect((await h.count('forms'))).toBe(0);
     // the contacts came with the next job: they stay until that one is undone
-    expect(h.email('ben@example.com')).toBeTruthy();
+    expect((await h.email('ben@example.com'))).toBeTruthy();
   });
 });

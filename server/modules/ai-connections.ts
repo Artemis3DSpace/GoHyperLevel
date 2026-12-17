@@ -259,12 +259,12 @@ export const aiConnectionsModule: Module = {
         return c && has(c) ? toResolved(c, cap, r!.model) : null;
       };
       return (
-        routed(locId) ??
+        (await routed(locId)) ??
         (() => {
           const c = list.find((x) => x.location_id === locId && !x.implicit && has(x));
           return c ? toResolved(c, cap) : null;
         })() ??
-        routed(AGENCY) ??
+        (await routed(AGENCY)) ??
         (() => {
           const c = list.find((x) => !x.location_id && !x.implicit && has(x));
           return c ? toResolved(c, cap) : null;
@@ -303,7 +303,7 @@ export const aiConnectionsModule: Module = {
       try {
         await db.run(
           `INSERT INTO ai_connection_usage (connection_id, location_id, day, calls, input_tokens, output_tokens, cost_micros) VALUES (?, ?, ?, 1, ?, ?, ?)
-           ON CONFLICT(connection_id, location_id, day) DO UPDATE SET calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens, cost_micros = cost_micros + excluded.cost_micros`,
+           ON CONFLICT(connection_id, location_id, day) DO UPDATE SET calls = ai_connection_usage.calls + 1, input_tokens = ai_connection_usage.input_tokens + excluded.input_tokens, output_tokens = ai_connection_usage.output_tokens + excluded.output_tokens, cost_micros = ai_connection_usage.cost_micros + excluded.cost_micros`,
           connectionId,
           locId,
           now().slice(0, 10),
@@ -358,7 +358,7 @@ export const aiConnectionsModule: Module = {
             const cur = chain[i];
             try {
               const out = await completeText(cur, input, fetchFor(cur), { baseUrl: (await app.baseUrl()), name: 'HyperLevel' });
-              recordUsage(cur.connectionId, locId, out.usage, out.costMicros);
+              await recordUsage(cur.connectionId, locId, out.usage, out.costMicros);
               if (i > 0) console.info(`[ai-connections] Ersatzmodell hat geantwortet: ${targetLabel({ ...cur, model: out.model })} (statt ${targetLabel(target)})`);
               return out;
             } catch (e) {
@@ -615,7 +615,7 @@ export const aiConnectionsModule: Module = {
           return [k, r ? { connection_id: r.connectionId, label: r.label, model: r.model } : null];
         })),
       );
-      return { connections: all, routing: { location: routingOf(ctx.locationId), agency: routingOf(AGENCY), effective }, usage: usageByConnection(ctx.locationId, u?.role === 'admin'), can_agency: u?.role === 'admin' };
+      return { connections: all, routing: { location: (await routingOf(ctx.locationId)), agency: (await routingOf(AGENCY)), effective }, usage: (await usageByConnection(ctx.locationId, u?.role === 'admin')), can_agency: u?.role === 'admin' };
     });
     router.post('/api/ai-connections', 'location', async (ctx) => {
       const u = needUser(ctx);
@@ -711,7 +711,7 @@ export const aiConnectionsModule: Module = {
       let row: any;
       if (b.id && !String(b.id).startsWith('implicit:')) {
         ctx.params.id = String(b.id);
-        row = editable(ctx);
+        row = await editable(ctx);
         // Unsaved edits in the form are tested too (nothing is stored).
         const edited = ['api_key', 'base_url', 'models', 'model', 'auth_style', 'auth_header', 'extra_headers', 'webhook_secret', 'options', 'capabilities'].some((k) => b[k] !== undefined && b[k] !== '');
         raw = fromRow(edited ? { ...row, ...clean(b, u, row) } : row);
@@ -757,7 +757,7 @@ export const aiConnectionsModule: Module = {
             f,
           );
           out.tools = res.toolCalls.some((c) => c.name === 'ping');
-          if (raw.id !== 'draft') recordUsage(raw.id, ctx.locationId, res.usage, textCost({ ...r, model: res.model }, res.usage));
+          if (raw.id !== 'draft') await recordUsage(raw.id, ctx.locationId, res.usage, textCost({ ...r, model: res.model }, res.usage));
         }
         if ((!url || noList) && cap !== 'text') {
           out.ok = true;

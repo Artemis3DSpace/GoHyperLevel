@@ -280,14 +280,14 @@ describe('SaaS mode', () => {
     expect(r.status).toBe(200);
     expect(r.data).toMatchObject({ received: true, handled: 'account_created' });
     const locId = r.data.locationId;
-    const loc = t.app.location(locId)!;
+    const loc = (await t.app.location(locId))!;
     expect(loc.name).toBe('Malerei Muster');
     // The snapshot's form is there.
-    expect(t.app.db.get('SELECT name FROM forms WHERE location_id = ?', locId)?.name).toBe('Anfrage');
-    const sub = t.app.db.get('SELECT * FROM saas_subscriptions WHERE location_id = ?', locId)!;
+    expect((await t.app.db.get('SELECT name FROM forms WHERE location_id = ?', locId))?.name).toBe('Anfrage');
+    const sub = (await t.app.db.get('SELECT * FROM saas_subscriptions WHERE location_id = ?', locId))!;
     expect(sub).toMatchObject({ plan_id: starter.id, status: 'trialing', billing: 'stripe', stripe_customer: session.customer, stripe_subscription: session.subscription, interval: 'month' });
     expect(sub.current_period_end).toBeTruthy();
-    const user = t.app.db.get('SELECT * FROM users WHERE email = ?', 'mia@muster.de')!;
+    const user = (await t.app.db.get('SELECT * FROM users WHERE email = ?', 'mia@muster.de'))!;
     expect(user.role).toBe('member');
     expect(JSON.parse(user.locations)).toEqual([locId]);
     const invite = mails.find((m) => m.to === 'mia@muster.de')!;
@@ -296,7 +296,7 @@ describe('SaaS mode', () => {
 
     // A retried webhook does nothing twice.
     expect((await hook(evt('checkout.session.completed', { ...session }))).data.handled).toBe('duplicate');
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM locations WHERE name = ?', 'Malerei Muster')!.n).toBe(1);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM locations WHERE name = ?', 'Malerei Muster'))!.n).toBe(1);
 
     // Back from Stripe in the same browser → straight to "set your password".
     const done = await t.api.raw(`/signup/done?session_id=${sessionId}`, { headers: { cookie: browser }, redirect: 'manual' });
@@ -391,13 +391,13 @@ describe('SaaS mode', () => {
     const { loc, key } = await newLocationWithKey('Kunde Mails');
     await t.api.put(`/api/saas/locations/${loc.id}`, { plan_id: starter.id });
     const contact = (await asCustomer(key, 'POST', '/api/contacts', { email: 'leser@x.de' })).data;
-    const send = () => asCustomer(key, 'POST', '/api/messages', { contact_id: contact.id, channel: 'email', subject: 'Hallo', body: 'Test' });
+    const send = async () => (await asCustomer(key, 'POST', '/api/messages', { contact_id: contact.id, channel: 'email', subject: 'Hallo', body: 'Test' }));
     expect((await send()).data.status).toBe('logged');
     expect((await send()).data.status).toBe('logged');
     const third = (await send()).data;
     expect(third.status).toBe('failed');
     expect(third.error).toContain('2 E-Mails pro Monat');
-    expect(t.app.db.get('SELECT count FROM saas_usage WHERE location_id = ? AND metric = ?', loc.id, 'emails')!.count).toBe(2);
+    expect((await t.app.db.get('SELECT count FROM saas_usage WHERE location_id = ? AND metric = ?', loc.id, 'emails'))!.count).toBe(2);
     // Pro bills overage instead of blocking.
     await t.api.put(`/api/saas/locations/${loc.id}`, { plan_id: pro.id });
     expect((await send()).data.status).toBe('logged');
@@ -461,18 +461,18 @@ describe('SaaS mode', () => {
   it('rebills usage above the included amount as Stripe invoice items with markup, once', async () => {
     const last = prevMonth(monthKey());
     // Pro includes 2 e-mails and bills the rest; the agency pays 10 ct and adds 50 %.
-    t.app.db.run('UPDATE saas_subscriptions SET created_at = ? WHERE location_id = ?', `${last}-01T00:00:00.000Z`, billed);
-    t.app.db.run('INSERT INTO saas_usage (location_id, month, metric, count) VALUES (?, ?, ?, ?)', billed, last, 'emails', 12);
-    t.app.db.run('INSERT INTO saas_usage (location_id, month, metric, count) VALUES (?, ?, ?, ?)', billed, last, 'sms', 500);
+    await t.app.db.run('UPDATE saas_subscriptions SET created_at = ? WHERE location_id = ?', `${last}-01T00:00:00.000Z`, billed);
+    await t.app.db.run('INSERT INTO saas_usage (location_id, month, metric, count) VALUES (?, ?, ?, ?)', billed, last, 'emails', 12);
+    await t.app.db.run('INSERT INTO saas_usage (location_id, month, metric, count) VALUES (?, ?, ?, ?)', billed, last, 'sms', 500);
     const r = (await t.api.post('/api/saas/usage/report')).data.items;
     expect(r).toHaveLength(1);
     expect(r[0]).toMatchObject({ location_id: billed, month: last, metric: 'emails', quantity: 10, amount_cents: 150 });
     const item = store.items.pop();
-    const sub = t.app.db.get('SELECT * FROM saas_subscriptions WHERE location_id = ?', billed)!;
+    const sub = (await t.app.db.get('SELECT * FROM saas_subscriptions WHERE location_id = ?', billed))!;
     expect(item).toMatchObject({ amount: 150, customer: sub.stripe_customer, subscription: sub.stripe_subscription });
     expect(calls.filter((c) => c.path === '/v1/invoiceitems').pop()!.idem).toBe(`saas-usage-${billed}-${last}-emails`);
     // Second run: nothing new; the current month waits until it's over.
-    t.app.db.run('INSERT INTO saas_usage (location_id, month, metric, count) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET count = 99', billed, monthKey(), 'emails', 99);
+    await t.app.db.run('INSERT INTO saas_usage (location_id, month, metric, count) VALUES (?, ?, ?, ?) ON CONFLICT(location_id, month, metric) DO UPDATE SET count = 99', billed, monthKey(), 'emails', 99);
     expect((await t.api.post('/api/saas/usage/report')).data.items).toHaveLength(0);
     expect(store.items).toHaveLength(0);
   });
@@ -517,11 +517,11 @@ describe('SaaS mode', () => {
     const r = await t.api.raw('/signup', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ plan: free.id, company: 'Gratis GmbH', email: 'gratis@x.de' }).toString(), redirect: 'manual' });
     expect(r.status).toBe(303);
     expect(r.headers.get('location')).toMatch(/^\/invite\//);
-    const loc = t.app.db.get('SELECT id FROM locations WHERE name = ?', 'Gratis GmbH')!;
-    expect(t.app.db.get('SELECT * FROM saas_subscriptions WHERE location_id = ?', loc.id)).toMatchObject({ billing: 'manual', status: 'active', plan_id: free.id });
+    const loc = (await t.app.db.get('SELECT id FROM locations WHERE name = ?', 'Gratis GmbH'))!;
+    expect((await t.app.db.get('SELECT * FROM saas_subscriptions WHERE location_id = ?', loc.id))).toMatchObject({ billing: 'manual', status: 'active', plan_id: free.id });
     // Honeypot: looks fine, does nothing.
     await t.api.raw('/signup', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ plan: free.id, company: 'Bot', email: 'bot@x.de', website: 'spam' }).toString() });
-    expect(t.app.db.get('SELECT id FROM locations WHERE name = ?', 'Bot')).toBeUndefined();
+    expect((await t.app.db.get('SELECT id FROM locations WHERE name = ?', 'Bot'))).toBeUndefined();
     await t.api.put('/api/saas/settings', { signup_enabled: false });
     expect((await t.api.raw('/signup')).status).toBe(404);
     // Plans in use can't be deleted.

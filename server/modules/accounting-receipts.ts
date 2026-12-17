@@ -210,7 +210,7 @@ export const receiptsModule: Module = {
 
     /** New receipt for an archived document (sync e-invoice read, AI in the background). */
     async function createReceipt(loc: string, f: { name: string; mime: string; data: Buffer }, o: { source: string; user: { id: string | null }; note?: string; from?: string }) {
-      requireEnabled(app, loc);
+      await requireEnabled(app, loc);
       const { document, duplicate } = (await archiveDocument(app, loc, f, o.user));
       const existing = (await db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE location_id = ? AND document_id = ?', loc, document.id));
       if (existing) return { receipt: receiptOut(existing), duplicate: true };
@@ -228,7 +228,7 @@ export const receiptsModule: Module = {
         updated_at: now(),
       };
       await db.insert('acc_receipts', row);
-      trail(app, loc, { id: o.user.id, name: o.from || 'Beleg-Eingang' }, 'receipt.archive', null, `${document.name} (${document.sha256.slice(0, 12)}…)${duplicate ? ' – Dublette der Datei' : ''}`);
+      await trail(app, loc, { id: o.user.id, name: o.from || 'Beleg-Eingang' }, 'receipt.archive', null, `${document.name} (${document.sha256.slice(0, 12)}…)${duplicate ? ' – Dublette der Datei' : ''}`);
       const xmlish = XML_TYPES.has(document.mime) || document.mime === 'application/pdf';
       const settings = (await getSettings(app, loc));
       // E-invoices are exact and free: read right away (a PDF without XML inside waits for the AI like a photo).
@@ -274,11 +274,11 @@ export const receiptsModule: Module = {
     });
 
     // --- upload ---------------------------------------------------------------------------------------------------------
-    router.post('/api/accounting/receipts', 'location', (ctx) => {
+    router.post('/api/accounting/receipts', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const url = parseDataUrl(b.data);
       const a = actor(ctx);
-      const out = createReceipt(ctx.locationId, { name: str(b.name, 'Dateiname', { required: true, max: 200 }), mime: url.mime, data: url.data }, { source: b.source === 'mobile' ? 'mobile' : 'upload', user: a, note: str(b.note, 'Notiz', { max: 500 }) });
+      const out = await createReceipt(ctx.locationId, { name: str(b.name, 'Dateiname', { required: true, max: 200 }), mime: url.mime, data: url.data }, { source: b.source === 'mobile' ? 'mobile' : 'upload', user: a, note: str(b.note, 'Notiz', { max: 500 }) });
       return out;
     });
 
@@ -344,7 +344,7 @@ export const receiptsModule: Module = {
       if (r.status === 'booked') throw bad('Gebuchte Belege lassen sich nicht verwerfen – bitte die Buchung stornieren');
       // The file and its hash stay archived; the receipt only leaves the inbox.
       await db.run(`UPDATE acc_receipts SET status = 'discarded', note = ?, updated_at = ? WHERE id = ?`, str(ctx.body?.reason, 'Grund', { max: 300 }) || r.note, now(), r.id);
-      trail(app, ctx.locationId, actor(ctx), 'receipt.discard', null, `${r.supplier || r.id}: ${str(ctx.body?.reason, 'Grund', { max: 200 })}`);
+      await trail(app, ctx.locationId, actor(ctx), 'receipt.discard', null, `${r.supplier || r.id}: ${str(ctx.body?.reason, 'Grund', { max: 200 })}`);
       return { ok: true };
     });
 
@@ -454,7 +454,7 @@ export const receiptsModule: Module = {
     router.post('/api/accounting/inbound/rotate', 'location', async (ctx) => {
       const key = token(18);
       await setReceiptKey(app, ctx.locationId, key);
-      trail(app, ctx.locationId, actor(ctx), 'inbound.rotate', null, 'Schlüssel für die Beleg-Weiterleitung erneuert');
+      await trail(app, ctx.locationId, actor(ctx), 'inbound.rotate', null, 'Schlüssel für die Beleg-Weiterleitung erneuert');
       return { url: `${app.baseUrl()}/hooks/${ctx.locationId}/receipts?key=${key}` };
     });
     // Mail-forwarding services (Cloudflare Email Workers, Make, Zapier, n8n) post the attachments here as JSON.

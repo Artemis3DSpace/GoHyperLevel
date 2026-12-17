@@ -370,7 +370,7 @@ export function siteBlocks(app: App): BlockRegistry {
 }
 
 /** Renders a list of blocks; one broken block never takes the page down. */
-export function renderBlocks(env: BlockEnv, blocks: Block[], o: { bare?: boolean } = {}): string {
+export async function renderBlocks(env: BlockEnv, blocks: Block[], o: { bare?: boolean } = {}): Promise<string> {
   const reg = siteBlocks(env.app);
   let out = '';
   for (const b of Array.isArray(blocks) ? blocks : []) {
@@ -379,7 +379,7 @@ export function renderBlocks(env: BlockEnv, blocks: Block[], o: { bare?: boolean
     // `component` placeholders and sections need the page-wide collectors, so the used flag is set before rendering.
     env.used.add(def.type);
     try {
-      out += def.render(env, b, { bare: !!o.bare });
+      out += await def.render(env, b, { bare: !!o.bare });
     } catch (e) {
       console.error(`[site] Block „${def.type}“:`, (e as Error).message);
     }

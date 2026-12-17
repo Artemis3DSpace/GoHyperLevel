@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { render } from '../core/template.js';
@@ -189,7 +190,7 @@ export async function grantAccess(app: App, locationId: string, courseId: string
   }
   const enrollment = (await getEnrollment(app, courseId, contactId))!;
   if (changed) {
-    logActivity(app, locationId, contactId, 'course.enrolled', `Course access “${course.title}” ${changed === 'created' ? 'granted' : 'restored'} (${SOURCE_LABEL[source] ?? source})`);
+    await logActivity(app, locationId, contactId, 'course.enrolled', `Course access “${course.title}” ${changed === 'created' ? 'granted' : 'restored'} (${SOURCE_LABEL[source] ?? source})`);
     app.events.emit(locationId, 'course.enrolled', { contactId, courseId, course: { id: course.id, title: course.title, slug: course.slug }, source });
     if (course.access?.welcome_email) void sendWelcome(app, locationId, course, contactId);
   }
@@ -201,7 +202,7 @@ export async function revokeAccess(app: App, locationId: string, courseId: strin
   if (!cur || cur.status !== 'active' || cur.location_id !== locationId) return false;
   await app.db.run(`UPDATE course_enrollments SET status = 'revoked', revoked_at = ? WHERE id = ?`, now(), cur.id);
   const course = (await getCourse(app, locationId, courseId));
-  logActivity(app, locationId, contactId, 'course.revoked', `Course access “${course?.title ?? ''}” revoked${why ? ` (${why})` : ''}`);
+  await logActivity(app, locationId, contactId, 'course.revoked', `Course access “${course?.title ?? ''}” revoked${why ? ` (${why})` : ''}`);
   app.events.emit(locationId, 'course.access_revoked', { contactId, courseId, course: course ? { id: course.id, title: course.title } : undefined });
   return true;
 }
@@ -209,7 +210,7 @@ export async function revokeAccess(app: App, locationId: string, courseId: strin
 async function sendWelcome(app: App, locationId: string, course: any, contactId: string) {
   const contact = (await getContact(app, locationId, contactId));
   if (!contact?.email) return;
-  const vars = { contact: contactVars(contact), course: { id: course.id, title: course.title, slug: course.slug }, location: (await app.location(locationId)), portal_url: portalUrl(app, locationId) };
+  const vars = { contact: contactVars(contact), course: { id: course.id, title: course.title, slug: course.slug }, location: (await app.location(locationId)), portal_url: (await portalUrl(app, locationId)) };
   try {
     await sendToContact(app, locationId, {
       contactId,
@@ -234,5 +235,5 @@ export async function contactEnrollments(app: App, locationId: string, contactId
     locationId,
     contactId,
   ));
-  return rows.map((e) => ({ ...e, progress: enrollmentProgress(app, e) }));
+  return await asyncMap(rows, async (e) => ({ ...e, progress: await enrollmentProgress(app, e) }));
 }

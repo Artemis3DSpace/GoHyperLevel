@@ -180,8 +180,8 @@ export const creatorPlansModule: Module = {
       'payment_plan.defaulted': (c: any, d: any) => !c.product_id || c.product_id === d.productId,
     };
 
-    const sb = () => app.services.stripeBuy as { grossOf(p: any): { tax: number; gross: number }; secretKey(l: string): string } | undefined;
-    const taxOf = (p: any) => sb()!.grossOf(p).tax;
+    const sb = () => app.services.stripeBuy as { grossOf(p: any): Promise<{ tax: number; gross: number }>; secretKey(l: string): Promise<string> } | undefined;
+    const taxOf = async (p: any) => (await sb()!.grossOf(p)).tax;
     const planOut = async (r: any, currency = 'EUR') => {
       const stats = (await db.get<any>(
         `SELECT COUNT(*) AS purchases, SUM(status = 'active') AS active, SUM(status = 'completed') AS completed, SUM(status IN ('defaulted','canceled')) AS defaulted FROM plan_subscriptions WHERE plan_id = ?`,
@@ -255,7 +255,7 @@ export const creatorPlansModule: Module = {
         ...args,
         clampLimit(ctx.query.get('limit'), 100, 500),
       ));
-      return rows.map((r) => ({ ...subOut(r), contact: { id: r.contact_id, name: [r.first_name, r.last_name].filter(Boolean).join(' ') || r.email || '', email: r.email ?? '' } }));
+      return await asyncMap(rows, async (r) => ({ ...(await subOut(r)), contact: { id: r.contact_id, name: [r.first_name, r.last_name].filter(Boolean).join(' ') || r.email || '', email: r.email ?? '' } }));
     });
     const mustSub = async (ctx: Ctx) => {
       const s = (await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
@@ -265,15 +265,15 @@ export const creatorPlansModule: Module = {
     router.get('/api/payment-plans/subscriptions/:id', 'location', async (ctx) => {
       const s = (await mustSub(ctx));
       const c = s.contact_id ? (await db.get<any>('SELECT first_name, last_name, email FROM contacts WHERE id = ? AND location_id = ?', s.contact_id, s.location_id)) : undefined;
-      return { ...subOut(s), contact: { id: s.contact_id, name: [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.email || '', email: c?.email ?? '' }, payments: (await db.all('SELECT id, number, amount_cents, invoice_id, paid_at FROM plan_payments WHERE plan_subscription_id = ? ORDER BY number', s.id)), jobs: (await db.all('SELECT kind, status, attempts, error, next_at FROM plan_jobs WHERE plan_subscription_id = ? ORDER BY created_at', s.id)) };
+      return { ...(await subOut(s)), contact: { id: s.contact_id, name: [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.email || '', email: c?.email ?? '' }, payments: (await db.all('SELECT id, number, amount_cents, invoice_id, paid_at FROM plan_payments WHERE plan_subscription_id = ? ORDER BY number', s.id)), jobs: (await db.all('SELECT kind, status, attempts, error, next_at FROM plan_jobs WHERE plan_subscription_id = ? ORDER BY created_at', s.id)) };
     });
     router.post('/api/payment-plans/subscriptions/:id/access', 'location', async (ctx) => {
       const s = (await mustSub(ctx));
       if (!s.contact_id) throw bad('Dem Kauf ist noch kein Kontakt zugeordnet');
       const on = ctx.body?.on !== false;
-      setAccess(s, on, on ? 'manuell fortgesetzt' : 'manuell pausiert');
+      await setAccess(s, on, on ? 'manuell fortgesetzt' : 'manuell pausiert');
       await auditLog(app, ctx, s.location_id, 'payment_plan.access', `Zugang ${on ? 'fortgesetzt' : 'pausiert'} (${s.plan_name})`, s.id);
-      return subOut((await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!);
+      return await subOut((await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!);
     });
     router.post('/api/payment-plans/subscriptions/:id/cancel', 'location', async (ctx) => {
       const s = (await mustSub(ctx));
@@ -284,7 +284,7 @@ export const creatorPlansModule: Module = {
         if (!/No such subscription|resource_missing/i.test((e as Error).message)) throw e;
       });
       await auditLog(app, ctx, s.location_id, 'payment_plan.cancel', `Ratenplan beendet (${s.plan_name}, ${s.paid_count}/${s.installments} bezahlt)`, s.id);
-      return subOut((await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!);
+      return await subOut((await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!);
     });
 
     // --- buy page: the choice between lump sum and plan ---------------------------------------------------------
@@ -295,7 +295,7 @@ export const creatorPlansModule: Module = {
         const plans = (await plansOf(p));
         if (!plans.length) return '';
         const want = clip(ctx.query.get('plan'), 40);
-        const gross = sb()!.grossOf(p).gross;
+        const gross = (await sb()!.grossOf(p)).gross;
         const radio = (value: string, title: string, sub: string, checked: boolean) =>
           `<label class="check plan-opt" style="border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 8px;align-items:center"><input type="radio" name="plan" value="${escapeHtml(value)}"${checked ? ' checked' : ''}> <span><strong>${escapeHtml(title)}</strong>${sub ? `<br><span class="muted" style="font-size:13px;font-weight:400">${escapeHtml(sub)}</span>` : ''}</span></label>`;
         const hit = plans.find((x) => x.id === want);
@@ -317,7 +317,7 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
         if (p.recurring) throw bad('Ratenzahlung gibt es nur für Einmal-Produkte');
         if (meta.coupon_code) throw bad('Rabattcodes gelten nicht bei Ratenzahlung – bitte „einmalig“ wählen oder den Code weglassen');
         const currency = String(p.currency).toLowerCase();
-        const tax = taxOf(p);
+        const tax = await taxOf(p);
         const label = planLabel(plan, p.currency);
         const first = plan.first_amount_cents as number | null;
         const lines: any[] = [
@@ -338,7 +338,7 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
         delete params.customer_creation;
         delete meta.upsell;
         if (first && first < plan.amount_cents) {
-          const key = sb()!.secretKey(p.location_id);
+          const key = await sb()!.secretKey(p.location_id);
           const c = await stripeRequest(key, 'POST', '/v1/coupons', { amount_off: plan.amount_cents - first, currency, duration: 'once', max_redemptions: 1, name: `Erste Rate ${money(first, p.currency)}`.slice(0, 40) }, { idempotencyKey: `plan-first-${plan.id}-${Math.round(Date.now() / 60_000)}-${ctx.ip}` }).catch((e) => {
             throw new HttpError(502, `Stripe: ${(e as Error).message}`);
           });
@@ -400,7 +400,7 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
           md.plan_interval === 'week' ? 'week' : 'month', Math.round(Number(md.plan_interval_count) || 1), plan?.on_default ?? 'pause', String(md.tag ?? ''), Number(md.tax_rate) || 0, now(), now(), now(),
         );
         s = (await subOf(locationId, subId));
-        if (s) enqueue(s, 'set_cancel_at');
+        if (s) await enqueue(s, 'set_cancel_at');
       }
       if (s) {
         const patch: Record<string, any> = {};
@@ -425,7 +425,7 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       if (!s) return;
       const contactId = e.data.contactId ?? checkout.contact_id;
       if (contactId && !s.contact_id) await db.update('plan_subscriptions', s.id, { contact_id: contactId, updated_at: now() });
-      void reconcile(s.id);
+      await reconcile(s.id);
     });
 
     // --- Stripe events ------------------------------------------------------------------------------------------------------
@@ -436,7 +436,7 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
         switch (event.type) {
           case 'checkout.session.completed': {
             if (o.mode !== 'subscription' || !o.metadata?.plan_id || o.metadata.location_id !== locationId) return undefined;
-            ensureSub(locationId, String(o.subscription ?? ''), o.metadata, { checkoutId: o.id, customer: String(o.customer ?? ''), currency: String(o.currency ?? '').toUpperCase() || undefined });
+            await ensureSub(locationId, String(o.subscription ?? ''), o.metadata, { checkoutId: o.id, customer: String(o.customer ?? ''), currency: String(o.currency ?? '').toUpperCase() || undefined });
             return undefined; // the purchase itself (contact, invoice, tag) is the Stripe module's
           }
           case 'invoice.paid':
@@ -461,7 +461,7 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       const details = inv?.parent?.subscription_details ?? inv?.subscription_details ?? {};
       const subId = subscriptionOfInvoice(inv);
       if (!subId) return undefined;
-      return (await subOf(locationId, subId)) ?? ensureSub(locationId, subId, details.metadata ?? {}, { customer: String(inv.customer ?? ''), currency: String(inv.currency ?? '').toUpperCase() || undefined });
+      return (await subOf(locationId, subId)) ?? (await ensureSub(locationId, subId, details.metadata ?? {}, { customer: String(inv.customer ?? ''), currency: String(inv.currency ?? '').toUpperCase() || undefined }));
     };
 
     async function onInvoicePaid(locationId: string, inv: any) {
@@ -481,34 +481,34 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       if (surplus > 0) {
         const name = s.plan_name || planLabel(s, s.currency);
         const text = `Ratenzahlung ${name}: Stripe hat ${money(amount, s.currency)} eingezogen, ${beyond ? `obwohl alle ${s.installments} Raten bezahlt sind` : `die Rate beträgt ${money(s.amount_cents, s.currency)}`} – ${money(surplus, s.currency)} nicht als Rate gebucht, bitte erstatten`;
-        if (s.contact_id) logActivity(app, locationId, s.contact_id, 'payment_plan.overpaid', text);
+        if (s.contact_id) await logActivity(app, locationId, s.contact_id, 'payment_plan.overpaid', text);
         await auditLog(app, undefined, locationId, 'payment_plan.overpaid', text, s.id);
         if (beyond) {
-          enqueue(s, 'end_after_period');
-          void runJobs(5);
+          await enqueue(s, 'end_after_period');
+          await runJobs(5);
           return { handled: 'plan_overpaid', planSubscriptionId: s.id, surplus_cents: surplus };
         }
       }
       await db.run('UPDATE plan_subscriptions SET paid_count = paid_count + 1, paid_cents = paid_cents + ?, updated_at = ? WHERE id = ?', counted, now(), s.id);
       const cur = (await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!;
-      void reconcile(s.id);
+      await reconcile(s.id);
       // A payment after a default brings the access back (and the plan with it).
       if (cur.status === 'defaulted' && cur.access !== 'revoked') {
         await db.run(`UPDATE plan_subscriptions SET status = 'active', defaulted_at = NULL, default_reason = '' WHERE id = ?`, s.id);
-        if (cur.contact_id) setAccess(cur, true, 'Rate bezahlt');
+        if (cur.contact_id) await setAccess(cur, true, 'Rate bezahlt');
       }
-      if (cur.paid_count >= cur.installments && cur.status !== 'completed' && cur.status !== 'canceled') complete(cur);
+      if (cur.paid_count >= cur.installments && cur.status !== 'completed' && cur.status !== 'canceled') await complete(cur);
       return { handled: 'plan_payment', planSubscriptionId: s.id, paid: cur.paid_count, of: cur.installments };
     }
 
     async function complete(s: PlanSub) {
       if (!(await db.run(`UPDATE plan_subscriptions SET status = 'completed', completed_at = ?, access = 'active', updated_at = ? WHERE id = ? AND status NOT IN ('completed', 'canceled')`, now(), now(), s.id)).changes) return;
-      if (s.access !== 'active' && s.contact_id) setAccess(s, true, 'Plan abgeschlossen');
-      enqueue(s, 'end_after_period');
-      if (s.contact_id) logActivity(app, s.location_id, s.contact_id, 'payment_plan.completed', `Ratenzahlung abgeschlossen: ${s.plan_name || planLabel(s, s.currency)} (${money(totalCents(s), s.currency)})`);
+      if (s.access !== 'active' && s.contact_id) await setAccess(s, true, 'Plan abgeschlossen');
+      await enqueue(s, 'end_after_period');
+      if (s.contact_id) await logActivity(app, s.location_id, s.contact_id, 'payment_plan.completed', `Ratenzahlung abgeschlossen: ${s.plan_name || planLabel(s, s.currency)} (${money(totalCents(s), s.currency)})`);
       await auditLog(app, undefined, s.location_id, 'payment_plan.completed', `Ratenplan abgeschlossen (${s.paid_count}/${s.installments})`, s.id);
-      app.events.emit(s.location_id, 'payment_plan.completed', eventData((await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!));
-      void runJobs(5);
+      app.events.emit(s.location_id, 'payment_plan.completed', (await eventData((await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!)));
+      await runJobs(5);
     }
 
     const eventData = async (s: PlanSub, extra: Record<string, unknown> = {}) => ({
@@ -534,7 +534,7 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       const done = (await setPurchaseAccess(app, s.location_id, s.contact_id, s.product_id, tag, on, why));
       const state = on ? 'active' : s.on_default === 'revoke' ? 'revoked' : 'paused';
       await db.run('UPDATE plan_subscriptions SET access = ?, updated_at = ? WHERE id = ?', state, now(), s.id);
-      logActivity(app, s.location_id, s.contact_id, on ? 'payment_plan.access_on' : 'payment_plan.access_off', `Zugang ${on ? 'fortgesetzt' : state === 'revoked' ? 'entzogen' : 'pausiert'} (${why})${done.length ? `: ${done.join(', ')}` : ''}`);
+      await logActivity(app, s.location_id, s.contact_id, on ? 'payment_plan.access_on' : 'payment_plan.access_off', `Zugang ${on ? 'fortgesetzt' : state === 'revoked' ? 'entzogen' : 'pausiert'} (${why})${done.length ? `: ${done.join(', ')}` : ''}`);
     }
 
     /** A plan that Stripe gave up on (or the buyer ended): the setting decides what happens to the access. */
@@ -543,11 +543,11 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       const status = reason === 'canceled' ? 'canceled' : 'defaulted';
       await db.run('UPDATE plan_subscriptions SET status = ?, defaulted_at = ?, default_reason = ?, updated_at = ? WHERE id = ?', status, now(), reason, now(), s.id);
       const cur = (await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!;
-      if (cur.on_default !== 'keep' && cur.contact_id) setAccess(cur, false, `Ratenplan ${reason === 'canceled' ? 'beendet' : 'ausgefallen'}`);
+      if (cur.on_default !== 'keep' && cur.contact_id) await setAccess(cur, false, `Ratenplan ${reason === 'canceled' ? 'beendet' : 'ausgefallen'}`);
       const after = (await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!;
-      if (after.contact_id) logActivity(app, s.location_id, after.contact_id, 'payment_plan.defaulted', `Ratenzahlung ${reason === 'canceled' ? 'beendet' : 'ausgefallen'}: ${after.paid_count}/${after.installments} Raten bezahlt, ${money(Math.max(0, totalCents(after) - after.paid_cents), after.currency)} offen`);
+      if (after.contact_id) await logActivity(app, s.location_id, after.contact_id, 'payment_plan.defaulted', `Ratenzahlung ${reason === 'canceled' ? 'beendet' : 'ausgefallen'}: ${after.paid_count}/${after.installments} Raten bezahlt, ${money(Math.max(0, totalCents(after) - after.paid_cents), after.currency)} offen`);
       await auditLog(app, undefined, s.location_id, 'payment_plan.defaulted', `Ratenplan ${status} (${reason}, ${after.paid_count}/${after.installments}, Zugang ${after.access})`, s.id);
-      app.events.emit(s.location_id, 'payment_plan.defaulted', eventData(after, { reason }));
+      app.events.emit(s.location_id, 'payment_plan.defaulted', (await eventData(after, { reason })));
       return true;
     }
 
@@ -556,11 +556,11 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       if (!s) return undefined;
       if (s.status === 'completed' || s.status === 'canceled' || s.status === 'defaulted') return { handled: 'plan_subscription_ended' };
       if (s.paid_count >= s.installments) {
-        complete(s);
+        await complete(s);
         return { handled: 'plan_subscription_ended' };
       }
       const why = String(sub.cancellation_details?.reason ?? '');
-      declareDefault(s, why === 'payment_failed' || why === 'payment_disputed' ? 'payment_failed' : 'canceled');
+      await declareDefault(s, why === 'payment_failed' || why === 'payment_disputed' ? 'payment_failed' : 'canceled');
       return { handled: 'plan_defaulted' };
     }
 
@@ -570,10 +570,10 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       const patch: Record<string, any> = {};
       if (sub.cancel_at && !s.cancel_at) patch.cancel_at = new Date(Number(sub.cancel_at) * 1000).toISOString();
       if (Object.keys(patch).length) await db.update('plan_subscriptions', s.id, patch);
-      if (sub.status === 'unpaid' && s.status === 'active') declareDefault(s, 'unpaid');
+      if (sub.status === 'unpaid' && s.status === 'active') await declareDefault(s, 'unpaid');
       else if (sub.status === 'active' && s.status === 'defaulted' && s.access !== 'revoked' && s.contact_id) {
         await db.run(`UPDATE plan_subscriptions SET status = 'active', defaulted_at = NULL, default_reason = '' WHERE id = ?`, s.id);
-        setAccess(s, true, 'Abo wieder aktiv');
+        await setAccess(s, true, 'Abo wieder aktiv');
       }
       return undefined;
     }
@@ -598,7 +598,7 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
             `INSERT OR IGNORE INTO stripe_checkouts (id, location_id, kind, product_id, contact_id, invoice_id, mode, amount_cents, currency, status, subscription, created_at, paid_at) VALUES (?, ?, 'renewal', ?, ?, ?, 'subscription', ?, ?, 'paid', ?, ?, ?)`,
             p.id, s.location_id, s.product_id, s.contact_id, created.id, p.amount_cents, s.currency, s.stripe_subscription, now(), now(),
           );
-          markInvoicePaid(app, s.location_id, created.id, 'Stripe-Ratenzahlung');
+          await markInvoicePaid(app, s.location_id, created.id, 'Stripe-Ratenzahlung');
         } catch (e) {
           console.error('[payment-plans] Rechnung', (e as Error).message);
         }

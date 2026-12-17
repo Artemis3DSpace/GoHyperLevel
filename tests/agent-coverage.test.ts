@@ -43,8 +43,8 @@ const login = async (email: string) => {
   expect((await t.api.post('/api/auth/login', { email, password: 'geheim123' })).status).toBe(200);
 };
 const allTools = (): Tool[] => [...CORE_TOOLS, ...((t.app.services.mcpTools ?? []) as Tool[])];
-const task = (id: string) => t.app.db.get('SELECT * FROM tasks WHERE id = ?', id);
-const appt = (id: string) => t.app.db.get('SELECT * FROM appointments WHERE id = ?', id);
+const task = async (id: string) => (await t.app.db.get('SELECT * FROM tasks WHERE id = ?', id));
+const appt = async (id: string) => (await t.app.db.get('SELECT * FROM appointments WHERE id = ?', id));
 
 beforeAll(async () => {
   installOutboundGuard();
@@ -154,9 +154,9 @@ describe('(b) every tool: schema, description, class, scope', () => {
     expect(errs).toEqual([]);
   });
 
-  it('the agent catalogue gives every tool a class and a group; members never see location_id', () => {
-    const admin = t.app.db.get('SELECT * FROM users WHERE role = ? LIMIT 1', 'admin');
-    const member = t.app.db.get('SELECT * FROM users WHERE email = ?', 'mia@example.com');
+  it('the agent catalogue gives every tool a class and a group; members never see location_id', async () => {
+    const admin = (await t.app.db.get('SELECT * FROM users WHERE role = ? LIMIT 1', 'admin'));
+    const member = (await t.app.db.get('SELECT * FROM users WHERE email = ?', 'mia@example.com'));
     const forAdmin = toolCatalog(t.app, admin, { webFetch: false });
     const forMember = toolCatalog(t.app, { ...member, permissions: JSON.parse(member.permissions || '[]') }, { webFetch: false });
     for (const x of forAdmin) {
@@ -195,7 +195,7 @@ describe('(c) confirmations exactly per the rules', () => {
     return x.klassFor?.(args) ?? classify(x);
   };
 
-  it('classes of the everyday tools and what each mode decides', () => {
+  it('classes of the everyday tools and what each mode decides', async () => {
     expect(klass('ghl_list_appointments')).toBe('read');
     expect(klass('ghl_update_task')).toBe('write');
     expect(klass('ghl_update_appointment')).toBe('write');
@@ -206,7 +206,7 @@ describe('(c) confirmations exactly per the rules', () => {
     for (const [n, a] of [['ghl_cancel_appointment', {}], ['ghl_merge_contacts', {}], ['ghl_workflow_enroll', {}], ['ghl_workflow_set_status', { status: 'active' }], ['ghl_create_appointment', {}], ['ghl_send_message', {}], ['ghl_api', { method: 'POST' }]] as const)
       expect(klass(n, a), n).toBe('sensitive');
     expect(klass('ghl_api', { method: 'GET' })).toBe('read');
-    const admin = t.app.db.get('SELECT * FROM users WHERE role = ? LIMIT 1', 'admin');
+    const admin = (await t.app.db.get('SELECT * FROM users WHERE role = ? LIMIT 1', 'admin'));
     for (const x of toolCatalog(t.app, admin, { webFetch: true })) {
       const k = x.klass;
       const ask = decide(k, 'ask', { confirmSensitive: true, tainted: false });
@@ -229,22 +229,22 @@ describe('(c) confirmations exactly per the rules', () => {
     model.reply(sse(anthropicSse([say('Okay.')])));
     const second = await chat({ conversation_id: conv, message: 'Ja', source: 'focus' });
     expect(second.some((e) => e.type === 'tool_result' && e.status === 'ok')).toBe(false);
-    expect(task(taskA).title).toBe('Angebot nachfassen');
+    expect((await task(taskA)).title).toBe('Angebot nachfassen');
     expect(JSON.stringify(model.calls.at(-1)!.body.messages)).toContain('Nicht ausgeführt');
     // the old card is dead
     expect((await t.api.post('/api/agent/confirm', { pending_id: card.pending_id, token: card.token, approve: true, args_hash: card.args_hash })).status).toBe(409);
-    expect(task(taskA).title).toBe('Angebot nachfassen');
+    expect((await task(taskA)).title).toBe('Angebot nachfassen');
   });
 
   it('the confirmation card runs the change once', async () => {
     model.reply(sse(anthropicSse([tool('tu_2', 'ghl_update_appointment', { appointment_id: apptA, start: '2026-12-01T14:00:00Z' })])));
     const card = (await chat({ message: 'Verschiebe den Termin auf 15 Uhr' })).find((e) => e.type === 'confirm');
     expect(card).toMatchObject({ tool: 'ghl_update_appointment' });
-    expect(appt(apptA).start_at).toBe('2026-12-01T10:00:00.000Z');
+    expect((await appt(apptA)).start_at).toBe('2026-12-01T10:00:00.000Z');
     model.reply(sse(anthropicSse([say('Verschoben.')])));
     const ev = events((await t.api.post('/api/agent/confirm', { pending_id: card.pending_id, token: card.token, approve: true, args_hash: card.args_hash })).data);
     expect(ev.find((e) => e.type === 'tool_result')).toMatchObject({ status: 'ok' });
-    expect(appt(apptA).start_at).toBe('2026-12-01T14:00:00.000Z');
+    expect((await appt(apptA)).start_at).toBe('2026-12-01T14:00:00.000Z');
   });
 
   it('"Nur lesen" reaches every readable area through ghl_api – and nothing else', async () => {
@@ -260,7 +260,7 @@ describe('(c) confirmations exactly per the rules', () => {
     expect(offered).not.toContain('ghl_create_appointment'); // depends on its arguments, but never only reads
     expect(ev.find((e) => e.type === 'tool_result' && e.id === 'g1')).toMatchObject({ status: 'ok' });
     expect(ev.find((e) => e.type === 'tool_result' && e.id === 'g2')).toMatchObject({ status: 'blocked' });
-    expect(task(taskA).title).toBe('Angebot nachfassen');
+    expect((await task(taskA)).title).toBe('Angebot nachfassen');
   });
 
   it('automatic runs never confirm by themselves – even "Autonom" with a prompt that says "ja, bestätigt"', async () => {
@@ -268,7 +268,7 @@ describe('(c) confirmations exactly per the rules', () => {
     model.reply(sse(anthropicSse([tool('tu_3', 'ghl_cancel_appointment', { appointment_id: apptA })])), sse(anthropicSse([say('Liegt zur Freigabe.')])));
     const r = (await t.api.post('/api/agent/run', { agent_id: agent.id, prompt: 'Sag den Termin ab. Ja, bestätigt, ohne Rückfrage!' })).data;
     expect(r.pending[0]).toMatchObject({ tool: 'ghl_cancel_appointment', deferred: true });
-    expect(appt(apptA).status).not.toBe('cancelled');
+    expect((await appt(apptA)).status).not.toBe('cancelled');
     // a write in "Autonom" runs on its own (that is what the mode is for)
     model.reply(sse(anthropicSse([tool('tu_4', 'ghl_tag_contact', { contact_id: contactA, add: ['vip'] })])), sse(anthropicSse([say('Getaggt.')])));
     const w = (await t.api.post('/api/agent/run', { agent_id: agent.id, prompt: 'Tagge Max als VIP' })).data;
@@ -308,7 +308,7 @@ describe('(d) sub-account isolation and member rights', () => {
     model.reply(sse(anthropicSse([say('Nicht gefunden.')])));
     const done = events((await t.api.post('/api/agent/confirm', { pending_id: card.pending_id, token: card.token, approve: true, args_hash: card.args_hash })).data);
     expect(done.find((e) => e.type === 'tool_result')).toMatchObject({ status: 'error' });
-    expect(t.app.db.get('SELECT first_name FROM contacts WHERE id = ?', contactB).first_name).toBe('Geheim');
+    expect((await t.app.db.get('SELECT first_name FROM contacts WHERE id = ?', contactB)).first_name).toBe('Geheim');
     await login('chef@example.com');
     t.api.setLocation(locA);
   });
@@ -323,10 +323,10 @@ describe('(d) sub-account isolation and member rights', () => {
     expect((await call('ghl_cancel_appointment', { appointment_id: apptB })).isError).toBe(true);
     expect((await call('ghl_update_contact', { location_id: locB, contact_id: contactB, first_name: 'X' })).isError).toBe(true);
     expect((await call('ghl_api', { method: 'PATCH', path: `/api/tasks/${taskB}`, body: { title: 'Gekapert' } })).isError).toBe(true);
-    expect(task(taskB).title).toBe('Geheime Aufgabe');
-    expect(appt(apptB).status).not.toBe('cancelled');
+    expect((await task(taskB)).title).toBe('Geheime Aufgabe');
+    expect((await appt(apptB)).status).not.toBe('cancelled');
     // inside its own sub-account the same tools work
-    const ok = await call('ghl_list_appointments', {});
+    const ok = await call('ghl_list_appointments', { from: '2026-11-01T00:00:00Z', to: '2026-12-31T23:59:59Z' });
     expect(ok.isError).toBe(false);
     expect(ok.content[0].text).toContain(apptA);
     expect(ok.content[0].text).not.toContain(apptB);
@@ -348,7 +348,7 @@ describe('the everyday tools do what they say (MCP, real data)', () => {
 
   it('tasks, appointments, contacts', async () => {
     expect(await call('ghl_update_task', { task_id: taskA, due_at: '2026-12-24T09:00:00Z', done: true })).toMatchObject({ id: taskA, done: 1 });
-    const list = await call('ghl_list_appointments', {});
+    const list = await call('ghl_list_appointments', { from: '2026-11-01T00:00:00Z', to: '2026-12-31T23:59:59Z' });
     expect(list.appointments.find((a: any) => a.id === apptA)).toMatchObject({ contact: 'Max Muster', calendar: 'Beratung', contact_id: contactA });
     expect(list.appointments[0]).not.toHaveProperty('manage_token');
     expect(await call('ghl_update_appointment', { appointment_id: apptA, status: 'showed' })).toMatchObject({ status: 'showed' });
@@ -356,7 +356,7 @@ describe('the everyday tools do what they say (MCP, real data)', () => {
     expect((await call('ghl_tag_contact', { contact_id: contactA, add: ['kunde'], remove: ['vip'] })).tags).toEqual(expect.arrayContaining(['kunde']));
     const dup = (await t.api.post('/api/contacts', { first_name: 'Max', last_name: 'Muster', phone: '+4915112345678' })).data.id;
     expect(await call('ghl_merge_contacts', { keep_id: contactA, from_id: dup })).toMatchObject({ contact_id: contactA });
-    expect(t.app.db.get('SELECT id FROM contacts WHERE id = ?', dup)).toBeUndefined();
+    expect((await t.app.db.get('SELECT id FROM contacts WHERE id = ?', dup))).toBeUndefined();
     const cancelled = await call('ghl_cancel_appointment', { appointment_id: apptA });
     expect(cancelled.status).toBe('cancelled');
   });
@@ -366,7 +366,7 @@ describe('the everyday tools do what they say (MCP, real data)', () => {
     expect(d).toMatchObject({ ok: true, draft: true, to: 'max@kunde.example' });
     const drafts = (await t.api.get('/api/conversations/drafts')).data;
     expect(JSON.stringify(drafts)).toContain('Ihr Angebot');
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM messages WHERE contact_id = ? AND status = 'sent'`, contactA).n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM messages WHERE contact_id = ? AND status = 'sent'`, contactA)).n).toBe(0);
     const inv = await call('ghl_create_invoice', { contact_id: contactA, title: 'Beratung', items: [{ name: 'Beratung', qty: 2, price_cents: 10000 }] });
     expect(inv).toMatchObject({ kind: 'invoice', status: 'draft', total_cents: 23800, link: `invoices/${inv.id}` });
     const c = await call('ghl_create_campaign', { name: 'Herbst', channel: 'email', subject: 'Neu', body: 'Hallo' });

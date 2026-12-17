@@ -152,7 +152,7 @@ export const serviceMenuModule: Module = {
         slug,
         name,
         intro: str(b.intro, 'Einleitung', { max: 2000 }),
-        categories: JSON.stringify(b.categories === undefined ? [] : cleanCats(ctx.locationId, b.categories)),
+        categories: JSON.stringify(b.categories === undefined ? [] : await cleanCats(ctx.locationId, b.categories)),
         staff_choice: b.staff_choice === false ? 0 : 1,
         active: b.active === false ? 0 : 1,
         created_at: now(),
@@ -167,9 +167,9 @@ export const serviceMenuModule: Module = {
       const b = ctx.body ?? {};
       const patch: Record<string, unknown> = { updated_at: now() };
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true, max: 120 });
-      if (b.slug !== undefined) patch.slug = cleanSlug(b.slug, m.id);
+      if (b.slug !== undefined) patch.slug = await cleanSlug(b.slug, m.id);
       if (b.intro !== undefined) patch.intro = str(b.intro, 'Einleitung', { max: 2000 });
-      if (b.categories !== undefined) patch.categories = JSON.stringify(cleanCats(ctx.locationId, b.categories));
+      if (b.categories !== undefined) patch.categories = JSON.stringify((await cleanCats(ctx.locationId, b.categories)));
       if (b.staff_choice !== undefined) patch.staff_choice = b.staff_choice ? 1 : 0;
       if (b.active !== undefined) patch.active = b.active ? 1 : 0;
       await db.update('service_menus', m.id, patch);
@@ -235,7 +235,7 @@ export const serviceMenuModule: Module = {
       return { name: m.name, intro: m.intro, company: loc.name, categories: (await services(m)) };
     });
     router.get('/api/public/service-menus/:slug/slots', 'public', async (ctx) => {
-      const m = activeMenu(ctx.params.slug);
+      const m = await activeMenu(ctx.params.slug);
       const cal = (await serviceOf(m, String(ctx.query.get('calendar_id') ?? '')));
       const hostId = (await hostOf(m, cal, ctx.query.get('host_id')));
       const cfg = (await getConfig(app, cal.id));

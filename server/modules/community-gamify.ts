@@ -115,14 +115,14 @@ export const communityGamifyModule: Module = {
       if (!contactId || !courseId) return;
       for (const g of (await db.all<any>(`SELECT g.* FROM community_groups g JOIN community_members m ON m.group_id = g.id AND m.contact_id = ? AND m.banned_at IS NULL WHERE g.location_id = ? AND g.status = 'active'`, contactId, e.locationId))) {
         const pts = (await extOf(app, g.id)).points.course;
-        if (pts && !(await db.get(`SELECT 1 FROM community_points WHERE group_id = ? AND contact_id = ? AND reason = 'course' AND target_id = ?`, g.id, contactId, courseId))) award(app, g, contactId, pts, 'course', courseId);
-        evaluateBadges(app, g, contactId);
+        if (pts && !(await db.get(`SELECT 1 FROM community_points WHERE group_id = ? AND contact_id = ? AND reason = 'course' AND target_id = ?`, g.id, contactId, courseId))) await award(app, g, contactId, pts, 'course', courseId);
+        await evaluateBadges(app, g, contactId);
       }
     });
     // Badges by rule: when something happens that moves a counter.
     const recheck = async (e: { locationId: string; data: Record<string, any> }) => {
       const g = e.data.groupId ? (await getGroup(app, e.locationId, String(e.data.groupId))) : undefined;
-      if (g && e.data.contactId) evaluateBadges(app, g, String(e.data.contactId));
+      if (g && e.data.contactId) await evaluateBadges(app, g, String(e.data.contactId));
     };
     for (const t of ['community.post_created', 'community.level_reached', 'community.challenge_completed', 'community.event_attended']) app.events.on(t, recheck);
 
@@ -133,7 +133,7 @@ export const communityGamifyModule: Module = {
       const u = (await unlocksAt(app, g, Number(e.data.level)));
       // Courses open with their own message elsewhere; channels and perks are announced here.
       const parts = [...u.channels.map((c) => `Kanal ${c}`), ...u.perks.map((p) => p.title)];
-      if (parts.length) notify(app, g, [String(e.data.contactId)], { kind: 'perk', text: `Neu freigeschaltet: ${parts.join(', ')}` });
+      if (parts.length) await notify(app, g, [String(e.data.contactId)], { kind: 'perk', text: `Neu freigeschaltet: ${parts.join(', ')}` });
     });
 
     // Hourly: the counters that no event moves (comments, likes, days, streaks) and the archive of finished months.
@@ -141,10 +141,10 @@ export const communityGamifyModule: Module = {
     app.onTick(async () => {
       if (Date.now() - last < 3_600_000) return;
       last = Date.now();
-      archiveMonths(app);
+      await archiveMonths(app);
       const since = new Date(Date.now() - 2 * 864e5).toISOString();
       for (const g of (await db.all<any>(`SELECT DISTINCT g.* FROM community_groups g JOIN community_badges b ON b.group_id = g.id WHERE g.status = 'active' AND b.rule NOT LIKE '%"manual"%'`))) {
-        for (const m of (await db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL AND (last_seen_at >= ? OR joined_at >= ?) LIMIT 5000', g.id, since, since))) evaluateBadges(app, g, m.contact_id);
+        for (const m of (await db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL AND (last_seen_at >= ? OR joined_at >= ?) LIMIT 5000', g.id, since, since))) await evaluateBadges(app, g, m.contact_id);
       }
     });
 
@@ -159,7 +159,7 @@ export const communityGamifyModule: Module = {
       const f = cleanBadge(ctx.body);
       const row = { id: id(), location_id: ctx.locationId, group_id: g.id, description: '', emoji: '🏅', color: '', rule: { type: 'manual', value: 0 }, points: 0, position: (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM community_badges WHERE group_id = ?', g.id))!.n, ...f, created_at: now(), updated_at: now() };
       await db.insert('community_badges', row);
-      return (await badgeOut(mustBadge(ctx.locationId, row.id)));
+      return (await badgeOut((await mustBadge(ctx.locationId, row.id))));
     });
     router.patch('/api/community/badges/:bid', 'location', async (ctx) => {
       const b = (await mustBadge(ctx.locationId, ctx.params.bid));
@@ -203,8 +203,8 @@ export const communityGamifyModule: Module = {
       const pts = Math.round(Number(ctx.body?.points));
       if (!Number.isFinite(pts) || pts === 0 || Math.abs(pts) > 10_000) throw bad('Punkte: eine Zahl zwischen -10000 und 10000 (nicht 0)');
       if (!(await db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, cid))) throw notFound('Diese Person ist kein Mitglied der Gruppe');
-      award(app, g, cid, pts, 'manual', String(ctx.body?.reason ?? '').slice(0, 120), ctx.user?.id ?? 'api');
-      return { points: memberPoints(app, g.id, cid) };
+      await award(app, g, cid, pts, 'manual', String(ctx.body?.reason ?? '').slice(0, 120), ctx.user?.id ?? 'api');
+      return { points: (await memberPoints(app, g.id, cid)) };
     });
     router.get('/api/community/groups/:id/badges/preview', 'location', async (ctx) => {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
@@ -239,7 +239,7 @@ export const communityGamifyModule: Module = {
     });
     router.patch('/api/community/perks/:pid', 'location', async (ctx) => {
       const p = (await mustPerk(ctx.locationId, ctx.params.pid));
-      const g = mustGroup(ctx.locationId, p.group_id);
+      const g = await mustGroup(ctx.locationId, p.group_id);
       const f = cleanPerk(ctx.body, groupSettings(g).levels, p);
       if (f.kind !== p.kind && f.kind !== 'file') removePerkFile(app, p);
       await db.update('community_perks', p.id, f.kind !== p.kind && f.kind !== 'file' ? { ...f, file: '', filename: '', mime: '', size: 0 } : f);
@@ -309,19 +309,20 @@ export const communityGamifyModule: Module = {
             const u = (await unlocksAt(app, g, level));
             if (!u.courses.length && !u.channels.length && !u.perks.length) return '';
             const open = level <= myLvl || staff;
-            const rows = [
-              ...u.courses.map((c) => `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">🎓</span><div class="bd"><strong>Kurs: ${escapeHtml(c)}</strong><div class="muted small">${open ? 'Ist in deinem Kursbereich freigeschaltet.' : 'Öffnet sich automatisch.'}</div></div></div>`),
-              ...u.channels.map((c) => `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">💬</span><div class="bd"><strong>Kanal: ${escapeHtml(c)}</strong><div class="muted small">${open ? 'Du findest ihn im Feed.' : 'Öffnet sich automatisch.'}</div></div></div>`),
-              ...u.perks.map((pk) => {
+            const perkRows = await asyncMap(u.perks, async (pk) => {
                 let body = '';
                 if (open) {
                   if (pk.kind === 'coupon') body = `<div class="cm-code">${escapeHtml(pk.body)}</div>`;
                   else if (pk.kind === 'link') body = `<p style="margin:6px 0 0"><a class="btn" href="${escapeHtml(pk.body)}" target="_blank" rel="noopener noreferrer">Öffnen</a></p>`;
                   else if (pk.kind === 'file') body = pk.file ? `<p style="margin:6px 0 0"><a class="btn" href="${kit.gHref(p, g)}/perks/${encodeURIComponent(pk.id)}/download">Herunterladen${pk.filename ? ` (${escapeHtml(pk.filename)})` : ''}</a></p>` : '';
-                  else body = `<div class="prose small">${kit.renderText(p, pk.body, false)}</div>`;
+                  else body = `<div class="prose small">${await kit.renderText(p, pk.body, false)}</div>`;
                 }
                 return `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">${KIND_ICON[pk.kind] ?? '🎁'}</span><div class="bd"><strong>${escapeHtml(pk.title)}</strong>${pk.note && open ? `<div class="muted small">${escapeHtml(pk.note)}</div>` : ''}${open ? body : `<div class="muted small">🔒 Wird mit Level ${level} freigeschaltet.</div>`}</div></div>`;
-              }),
+              });
+            const rows = [
+              ...u.courses.map((c) => `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">🎓</span><div class="bd"><strong>Kurs: ${escapeHtml(c)}</strong><div class="muted small">${open ? 'Ist in deinem Kursbereich freigeschaltet.' : 'Öffnet sich automatisch.'}</div></div></div>`),
+              ...u.channels.map((c) => `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">💬</span><div class="bd"><strong>Kanal: ${escapeHtml(c)}</strong><div class="muted small">${open ? 'Du findest ihn im Feed.' : 'Öffnet sich automatisch.'}</div></div></div>`),
+              ...perkRows,
             ].join('');
             return `<section class="cm-box cm-lvl"><h3>${open ? '✅' : '🔒'} ${escapeHtml(l.name)} <small>ab ${l.points} Punkten${open ? '' : ` · noch ${Math.max(0, l.points - mine)}`}</small></h3>${rows}</section>`;
           }))

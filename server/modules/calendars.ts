@@ -181,8 +181,8 @@ export async function beginBooking(app: App, cal: CalendarRow, input: BookInput)
     ...(input.extra ?? {}),
   };
   await app.db.insert('appointments', appt);
-  logActivity(app, cal.location_id, contact.id, 'appointment.booked', `Termin gebucht: ${formatInTz(appt.start_at, cal.timezone)}`);
-  if (cal.settings.tags?.length) addTags(app, cal.location_id, contact.id, cal.settings.tags);
+  await logActivity(app, cal.location_id, contact.id, 'appointment.booked', `Termin gebucht: ${formatInTz(appt.start_at, cal.timezone)}`);
+  if (cal.settings.tags?.length) await addTags(app, cal.location_id, contact.id, cal.settings.tags);
   if (cal.settings.pipeline_id) {
     try {
       await createOpportunity(app, cal.location_id, { pipeline_id: cal.settings.pipeline_id, stage_id: cal.settings.stage_id, contact_id: contact.id, source: `Kalender: ${cal.name}` });
@@ -388,7 +388,7 @@ export const calendarsModule: Module = {
         id: id(),
         location_id: ctx.locationId,
         name,
-        slug: uniqueSlug(b.slug || name),
+        slug: await uniqueSlug(b.slug || name),
         description: str(b.description, 'Beschreibung', { max: 5000 }),
         duration: Math.max(5, num(b.duration, 30)),
         interval: Math.max(5, num(b.interval, num(b.duration, 30))),
@@ -411,7 +411,7 @@ export const calendarsModule: Module = {
       const b = ctx.body;
       const patch: Record<string, any> = {};
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true });
-      if (b.slug !== undefined) patch.slug = uniqueSlug(b.slug, cal.id);
+      if (b.slug !== undefined) patch.slug = await uniqueSlug(b.slug, cal.id);
       if (b.description !== undefined) patch.description = str(b.description, 'Beschreibung', { max: 5000 });
       for (const k of ['duration', 'interval', 'buffer', 'min_notice', 'max_days'] as const) if (b[k] !== undefined) patch[k] = Math.max(k === 'buffer' || k === 'min_notice' ? 0 : 1, num(b[k]));
       if (b.availability !== undefined) patch.availability = cleanAvailability(b.availability);
@@ -507,11 +507,11 @@ export const calendarsModule: Module = {
       await db.update('appointments', a.id, patch);
       const next = (await db.get('SELECT * FROM appointments WHERE id = ?', a.id))!;
       if (patch.status && patch.status !== a.status) {
-        if (a.contact_id) logActivity(app, ctx.locationId, a.contact_id, 'appointment.status_changed', `Termin: ${patch.status}`);
+        if (a.contact_id) await logActivity(app, ctx.locationId, a.contact_id, 'appointment.status_changed', `Termin: ${patch.status}`);
         app.events.emit(ctx.locationId, 'appointment.status_changed', { contactId: a.contact_id, appointment: next, status: patch.status, calendarId: a.calendar_id });
       }
       if (patch.start_at && patch.start_at !== a.start_at && a.contact_id) {
-        if (a.contact_id) logActivity(app, ctx.locationId, a.contact_id, 'appointment.rescheduled', 'Termin verschoben');
+        if (a.contact_id) await logActivity(app, ctx.locationId, a.contact_id, 'appointment.rescheduled', 'Termin verschoben');
         app.events.emit(ctx.locationId, 'appointment.rescheduled', { contactId: a.contact_id, appointment: next, previousStart: a.start_at, calendarId: a.calendar_id });
       }
       return next;
@@ -557,7 +557,7 @@ export const calendarsModule: Module = {
         notes: b.notes,
         meta: typeof b._ab === 'string' && /^[A-Za-z0-9]{8,40}$/.test(b._ab) ? { ab: b._ab } : undefined,
       }));
-      app.services.attribution?.capture(ctx, cal.location_id, appt.contact_id, 'booking', { attr: b._attr, page: b._page, params: b });
+      await app.services.attribution?.capture(ctx, cal.location_id, appt.contact_id, 'booking', { attr: b._attr, page: b._page, params: b });
       return { id: appt.id, start_at: appt.start_at, manageUrl: `${app.baseUrl()}/book/manage/${appt.manage_token}`, icsUrl: `/book/ics/${appt.manage_token}` };
     });
     router.get('/book/ics/:token', 'public', async (ctx) => {
@@ -593,7 +593,7 @@ export const calendarsModule: Module = {
       if (handled) return handled;
       if (a.status !== 'cancelled') {
         await db.run(`UPDATE appointments SET status = 'cancelled' WHERE id = ?`, a.id);
-        if (a.contact_id) logActivity(app, a.location_id, a.contact_id, 'appointment.status_changed', 'Termin vom Kontakt abgesagt');
+        if (a.contact_id) await logActivity(app, a.location_id, a.contact_id, 'appointment.status_changed', 'Termin vom Kontakt abgesagt');
         app.events.emit(a.location_id, 'appointment.status_changed', { contactId: a.contact_id, appointment: { ...a, status: 'cancelled' }, status: 'cancelled', calendarId: a.calendar_id });
         void notifyTeam(app, a.location_id, `Termin abgesagt: ${a.title}`, `${a.title} wurde vom Kontakt abgesagt.`);
       }
@@ -616,7 +616,7 @@ export const calendarsModule: Module = {
         if (!(await db.run(`UPDATE appointments SET reminder_sent = 1 WHERE id = ? AND status = 'confirmed' AND reminder_sent = 0 AND start_at = ?`, row.id, row.start_at)).changes) continue;
         const a = (await db.get<any>('SELECT * FROM appointments WHERE id = ?', row.id))!;
         const cal = parseJson((await db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ?', a.calendar_id))!, ['availability', 'settings']);
-        const vars = { contact: contactVars((await getContact(app, a.location_id, a.contact_id))), ...apptVars(app, a, cal) };
+        const vars = { contact: contactVars((await getContact(app, a.location_id, a.contact_id))), ...(await apptVars(app, a, cal)) };
         await sendToContact(app, a.location_id, {
           contactId: a.contact_id,
           channel: 'email',

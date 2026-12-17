@@ -41,10 +41,10 @@ describe('days', () => {
   });
 
   it('names near days in words', () => {
-    expect(relDay('2026-10-05', '2026-10-05')).toBe('Heute');
-    expect(relDay('2026-10-06', '2026-10-05')).toBe('Morgen');
-    expect(relDay('2026-10-04', '2026-10-05')).toBe('Gestern');
-    expect(relDay('2026-10-09', '2026-10-05')).toMatch(/Fr.*09\.10\./);
+    expect(relDay('2026-10-05', '2026-10-05')).toBe('Today');
+    expect(relDay('2026-10-06', '2026-10-05')).toBe('Tomorrow');
+    expect(relDay('2026-10-04', '2026-10-05')).toBe('Yesterday');
+    expect(relDay('2026-10-09', '2026-10-05')).toMatch(/Fri.*09\/10/);
   });
 });
 
@@ -82,9 +82,9 @@ describe('durations and money', () => {
   });
 
   it('writes durations', () => {
-    expect(fmtMinutes(90)).toBe('1 Std. 30 Min.');
-    expect(fmtMinutes(120)).toBe('2 Std.');
-    expect(fmtMinutes(45)).toBe('45 Min.');
+    expect(fmtMinutes(90)).toBe('1 h 30 min');
+    expect(fmtMinutes(120)).toBe('2 h');
+    expect(fmtMinutes(45)).toBe('45 min');
     expect(fmtMinutes(0)).toBe('');
     expect(fmtHM(5400)).toBe('1:30');
     expect(fmtHM(59)).toBe('0:00');
@@ -99,7 +99,7 @@ describe('durations and money', () => {
     expect(eurosToCents('')).toBeNull();
     expect(eurosToCents('-3')).toBeNull();
     expect(eurosToCents('viel')).toBeNull();
-    expect(centsToEuros(9550)).toBe('95,5');
+    expect(centsToEuros(9550)).toBe('95.5');
     expect(centsToEuros(0)).toBe('0');
     expect(centsToEuros(null)).toBe('');
   });

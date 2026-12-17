@@ -116,8 +116,8 @@ export const boardsTemplatesModule: Module = {
     });
 
     // --- review before sharing (static paths before /:id) -------------------------------------------------------------------------------
-    router.get('/api/board-templates/check', 'location', (ctx) => {
-      const { board } = B().load(ctx, String(ctx.query.get('board_id') ?? '')) as { board: BoardRow };
+    router.get('/api/board-templates/check', 'location', async (ctx) => {
+      const { board } = (await B().load(ctx, String(ctx.query.get('board_id') ?? ''))) as { board: BoardRow };
       const t = templateFromState(stateOf(board), reg());
       return { review: reviewOf(ctx.locationId, t.widgets), stripped: t.stripped, widgets: t.widgets.length, name: board.name, icon: board.icon };
     });
@@ -125,7 +125,7 @@ export const boardsTemplatesModule: Module = {
     // --- save a board as a template, publish ------------------------------------------------------------------------------------------------
     router.post('/api/board-templates', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const { board } = B().load(ctx, String(b.board_id ?? ''), 'edit') as { board: BoardRow };
+      const { board } = (await B().load(ctx, String(b.board_id ?? ''), 'edit')) as { board: BoardRow };
       const name = cleanLine(str(b.name, 'Name', { max: 200 }), LIMITS.name) || board.name;
       const description = cleanText(str(b.description, 'Beschreibung', { max: 2000 }), 600);
       const scope = b.scope === 'marketplace' ? 'marketplace' : 'location';

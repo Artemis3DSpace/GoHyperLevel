@@ -75,16 +75,16 @@ export async function ensurePipeline(app: App, locationId: string): Promise<stri
     pid = (await db.get('SELECT id FROM ticket_pipelines WHERE location_id = ? AND name = ?', locationId, PIPELINE_NAME))?.id;
     if (!pid) {
       // The default "Support" pipeline stays first; ours comes after it.
-      ticketPipelines(app, locationId);
+      await ticketPipelines(app, locationId);
       const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM ticket_pipelines WHERE location_id = ?', locationId))!.n;
       pid = id();
       await db.insert('ticket_pipelines', { id: pid, location_id: locationId, name: PIPELINE_NAME, stages: feedbackStages(), position: pos, created_at: now(), updated_at: now() });
     }
-    saveFeedbackSettings(app, { ...(await loadFeedbackSettings(app)), pipelines: { ...(await loadFeedbackSettings(app)).pipelines, [locationId]: pid } });
+    await saveFeedbackSettings(app, { ...(await loadFeedbackSettings(app)), pipelines: { ...(await loadFeedbackSettings(app)).pipelines, [locationId]: pid } });
   }
   const hs = (await loadHelpdeskSettings(app, locationId));
   const missing = FEEDBACK_CATEGORIES.filter((c) => !hs.categories.includes(c));
-  if (missing.length) saveHelpdeskSettings(app, locationId, { ...hs, categories: [...hs.categories, ...missing] });
+  if (missing.length) await saveHelpdeskSettings(app, locationId, { ...hs, categories: [...hs.categories, ...missing] });
   for (const [name, filters] of [
     [PIPELINE_NAME, { pipeline_id: pid, state: 'open' }],
     ['Automatisch erfasste Fehler', { pipeline_id: pid, tag: 'auto-fehler', state: 'open' }],
@@ -102,13 +102,13 @@ export async function ensureSupport(app: App): Promise<{ locationId: string; pip
   let created = false;
   if (!loc) {
     const brand = (await getBranding(app)).name || 'HyperLevel';
-    const row = createLocation(app.db, `${brand} Support`, 'Europe/Berlin');
+    const row = await createLocation(app.db, `${brand} Support`, 'Europe/Berlin');
     loc = row.id;
     created = true;
     // A fresh support desk: no satisfaction survey after every fixed bug.
     const hs = (await loadHelpdeskSettings(app, loc));
-    saveHelpdeskSettings(app, loc, { ...hs, csat: { ...hs.csat, enabled: false } });
-    saveFeedbackSettings(app, { ...(await loadFeedbackSettings(app)), support_location_id: loc });
+    await saveHelpdeskSettings(app, loc, { ...hs, csat: { ...hs.csat, enabled: false } });
+    await saveFeedbackSettings(app, { ...(await loadFeedbackSettings(app)), support_location_id: loc });
   }
   return { locationId: loc, pipelineId: (await ensurePipeline(app, loc)), created };
 }
@@ -180,7 +180,7 @@ export async function findItem(app: App, ref: string): Promise<FeedbackRow | und
     const t = (await app.db.get('SELECT f.id FROM feedback_items f JOIN tickets t ON t.id = f.ticket_id WHERE t.number = ? AND (t.location_id = ? OR ? = \'\') ORDER BY f.created_at DESC', Number(n), loc, loc));
     if (t) return getItem(app, t.id);
   }
-  return getItem(app, raw) ?? itemByTicket(app, raw);
+  return (await getItem(app, raw)) ?? (await itemByTicket(app, raw));
 }
 
 /** Follows "Duplikat von …" to the item that is worked on. */
@@ -322,9 +322,9 @@ export async function createItem(app: App, input: NewItem): Promise<FeedbackRow>
     updated_at: at,
   };
   await db.insert('feedback_items', row);
-  if (user) link(app, row.id, user.id, origin?.id ?? null, kind === 'auto' ? 'affected' : 'reporter');
-  if (kind === 'wish' && user) vote(app, row.id, user.id, true);
-  if (input.screenshot) saveFile(app, row.id, user?.id ?? null, input.screenshot);
+  if (user) await link(app, row.id, user.id, origin?.id ?? null, kind === 'auto' ? 'affected' : 'reporter');
+  if (kind === 'wish' && user) await vote(app, row.id, user.id, true);
+  if (input.screenshot) await saveFile(app, row.id, user?.id ?? null, input.screenshot);
   return (await getItem(app, row.id))!;
 }
 
@@ -394,13 +394,13 @@ export async function addUserMessage(app: App, f: FeedbackRow, user: User, body:
   if (!t) throw notFound('Diese Meldung gibt es nicht mehr');
   let fileNote = '';
   if (screenshot) {
-    saveFile(app, f.id, user.id, screenshot);
+    await saveFile(app, f.id, user.id, screenshot);
     fileNote = '\n\n[Screenshot angehängt]';
   }
-  const ev = addTicketEvent(app, t, 'customer_reply', { body: `${text}${fileNote}`, data: { user_id: user.id, user_name: user.name, channel: 'app', via: 'feedback' } });
+  const ev = await addTicketEvent(app, t, 'customer_reply', { body: `${text}${fileNote}`, data: { user_id: user.id, user_name: user.name, channel: 'app', via: 'feedback' } });
   await app.db.run('UPDATE tickets SET last_customer_at = ?, updated_at = ? WHERE id = ?', now(), now(), t.id);
   await app.db.run('UPDATE feedback_items SET updated_at = ? WHERE id = ?', now(), f.id);
-  if (t.owner_id && t.owner_id !== user.id) void Promise.resolve(app.services.pushNotify?.({ userIds: [t.owner_id], kind: 'feedback', title: `Neue Info zu Ticket #${t.number}`, body: text.slice(0, 160), url: `/app/tickets/${t.id}`, tag: `ticket-${t.id}` })).catch(() => {});
+  if (t.owner_id && t.owner_id !== user.id) void Promise.resolve((await app.services.pushNotify?.({ userIds: [t.owner_id], kind: 'feedback', title: `Neue Info zu Ticket #${t.number}`, body: text.slice(0, 160), url: `/app/tickets/${t.id}`, tag: `ticket-${t.id}` }))).catch(() => {});
   return ev;
 }
 
@@ -452,9 +452,9 @@ export async function notifyUsers(app: App, f: FeedbackRow, userIds: string[], n
     await db.run(`DELETE FROM feedback_notifications WHERE user_id = ? AND id NOT IN (SELECT id FROM feedback_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 200)`, u.id, u.id);
     // Android: the feed is per sub-account – use the one the report came from (or the user's first).
     const loc = (await db.get('SELECT location_id FROM feedback_links WHERE feedback_id = ? AND user_id = ?', f.id, u.id))?.location_id || (u.role === 'admin' ? (await db.get('SELECT id FROM locations ORDER BY created_at LIMIT 1'))?.id : JSON.parse(u.locations || '[]')[0]);
-    if (loc && (await app.location(loc))) app.services.mobileFeed?.({ locationId: loc, type: 'feedback', area: '', userId: u.id, title: n.title, body: n.body ?? '', link: n.url, ref: `feedback:${nid}` });
+    if (loc && (await app.location(loc))) await app.services.mobileFeed?.({ locationId: loc, type: 'feedback', area: '', userId: u.id, title: n.title, body: n.body ?? '', link: n.url, ref: `feedback:${nid}` });
   }
-  await Promise.resolve(app.services.pushNotify?.({ userIds: users.map((u) => u.id), kind: 'feedback', title: n.title, body: n.body ?? '', url: n.url, tag: `feedback-${f.id}` })).catch((e: Error) => console.error('[feedback] push', e.message));
+  await Promise.resolve((await app.services.pushNotify?.({ userIds: users.map((u) => u.id), kind: 'feedback', title: n.title, body: n.body ?? '', url: n.url, tag: `feedback-${f.id}` }))).catch((e: Error) => console.error('[feedback] push', e.message));
   if (n.email) {
     const loc = (await app.location(f.support_location_id));
     const brand = (await getBranding(app)).name || 'HyperLevel';
@@ -528,10 +528,10 @@ export async function publicReply(app: App, f: FeedbackRow, body: unknown, actor
   const text = str(body, 'Antwort', { required: true, max: 20_000 });
   const t = (await ticketOf(app, f));
   if (!t) throw notFound('Ticket nicht gefunden');
-  addTicketEvent(app, t, 'reply', { body: text, userId: actor.userId ?? null, data: { channel: 'app', status: 'sent', via: actor.via ?? 'user' } });
+  await addTicketEvent(app, t, 'reply', { body: text, userId: actor.userId ?? null, data: { channel: 'app', status: 'sent', via: actor.via ?? 'user' } });
   await app.db.run('UPDATE tickets SET last_agent_at = ?, first_response_at = COALESCE(first_response_at, ?), updated_at = ? WHERE id = ?', now(), now(), now(), t.id);
   // Neu → Bestätigt after the first answer, like the helpdesk does.
-  if (t.status_kind === 'new' && t.pipeline_id === (await loadFeedbackSettings(app)).pipelines[f.support_location_id]) updateTicket(app, f.support_location_id, t.id, { status: 'bestaetigt' }, actor);
+  if (t.status_kind === 'new' && t.pipeline_id === (await loadFeedbackSettings(app)).pipelines[f.support_location_id]) await updateTicket(app, f.support_location_id, t.id, { status: 'bestaetigt' }, actor);
   await notifyReply(app, f, text, []);
 }
 
@@ -551,7 +551,7 @@ export async function markFixed(app: App, f: FeedbackRow, input: { version: unkn
   if (!t) throw notFound('Ticket nicht gefunden');
   await app.db.run('UPDATE feedback_items SET version = ?, public_note = COALESCE(?, public_note), fixed_at = ?, updated_at = ? WHERE id = ?', version, note ?? null, now(), now(), f.id);
   const key: StatusKey = input.shipped === false ? 'behoben' : 'ausgeliefert';
-  addTicketEvent(app, t, 'released', { body: `${f.kind === 'wish' ? 'Umgesetzt' : 'Behoben'} in Version ${version}`, userId: actor.userId ?? null, data: { version, via: actor.via ?? 'user' } });
+  await addTicketEvent(app, t, 'released', { body: `${f.kind === 'wish' ? 'Umgesetzt' : 'Behoben'} in Version ${version}`, userId: actor.userId ?? null, data: { version, via: actor.via ?? 'user' } });
   const before = (await stageNow(app, f));
   if (before === key) {
     const fresh = (await getItem(app, f.id))!;
@@ -578,7 +578,7 @@ export async function markDuplicate(app: App, f: FeedbackRow, target: FeedbackRo
       await db.run('INSERT OR IGNORE INTO feedback_votes (feedback_id, user_id, created_at) SELECT ?, user_id, created_at FROM feedback_votes WHERE feedback_id = ?', into.id, f.id);
       if (f.user_id) await db.run('INSERT OR IGNORE INTO feedback_votes (feedback_id, user_id, created_at) VALUES (?, ?, ?)', into.id, f.user_id, now());
       await db.run('DELETE FROM feedback_votes WHERE feedback_id = ?', f.id);
-      recount(app, f.id);
+      await recount(app, f.id);
       await recount(app, into.id);
     }
     await db.run(
@@ -587,10 +587,10 @@ export async function markDuplicate(app: App, f: FeedbackRow, target: FeedbackRo
       f.first_seen_at ?? now(), f.first_seen_at ?? now(), f.last_seen_at ?? now(), f.last_seen_at ?? now(), now(), into.id,
     );
   });
-  addTicketEvent(app, dst, 'note', { body: `Ticket #${src.number} „${f.title}“ als Duplikat hierher zusammengeführt.`, userId: actor.userId ?? null, data: { duplicate: f.id } });
+  await addTicketEvent(app, dst, 'note', { body: `Ticket #${src.number} „${f.title}“ als Duplikat hierher zusammengeführt.`, userId: actor.userId ?? null, data: { duplicate: f.id } });
   const pipe = (await db.get('SELECT stages FROM ticket_pipelines WHERE id = ?', src.pipeline_id));
   const dupStage = (pipe ? JSON.parse(pipe.stages) : []).find((s: any) => s.id === 'duplikat')?.id ?? 'closed';
-  updateTicket(app, f.support_location_id, src.id, { status: dupStage, note: `Duplikat von Ticket #${dst.number} „${into.title}“` }, actor);
+  await updateTicket(app, f.support_location_id, src.id, { status: dupStage, note: `Duplikat von Ticket #${dst.number} „${into.title}“` }, actor);
   if (moved.length) {
     const what = f.kind === 'wish' ? 'Dein Wunsch' : 'Deine Meldung';
     await notifyUsers(app, (await getItem(app, into.id))!, moved, { kind: 'duplicate', title: `${what} #${src.number} wurde mit #${dst.number} zusammengeführt`, body: `Weiter geht es bei „${into.title}“ – du wirst dort informiert.`, url: urlOf(into), email: false });

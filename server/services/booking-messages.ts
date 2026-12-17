@@ -54,7 +54,7 @@ interface Template {
 async function deliver(app: App, a: any, cal: CalendarRow, t: Template, defaults: { subject: string; body: string; sms_body: string }, o: { source: string; ignoreDnd: boolean }) {
   const contact = (await getContact(app, a.location_id, a.contact_id));
   if (!contact) return;
-  const vars: any = { contact: contactVars(contact), ...apptVars(app, a, cal) };
+  const vars: any = { contact: contactVars(contact), ...(await apptVars(app, a, cal)) };
   vars.appointment.booking_url = `${app.baseUrl()}/book/${cal.slug}`;
   if (t.email && contact.email) {
     await sendToContact(app, a.location_id, { contactId: contact.id, channel: 'email', subject: render(t.subject || defaults.subject, vars), body: render(t.body || defaults.body, vars), source: o.source, ignoreDnd: o.ignoreDnd });
@@ -92,7 +92,7 @@ export async function sendReminders(app: App, at = new Date()): Promise<number> 
     if (!due.length) continue;
     // A reminder whose moment was before the booking is skipped (the confirmation just went out); of several due at once only the closest is sent.
     const fresh = due.filter((x) => created <= start - x.hours * HOUR + 5 * 60_000).sort((x, y) => x.hours - y.hours);
-    for (const x of due) mark(app, a, x.id);
+    for (const x of due) await mark(app, a, x.id);
     const rem = fresh[0];
     if (!rem) continue;
     await deliver(app, a, cal, rem, { subject: cal.settings.reminder_subject || DEFAULT_SETTINGS.reminder_subject, body: cal.settings.reminder_body || DEFAULT_SETTINGS.reminder_body, sms_body: cal.settings.reminder_sms_body || DEFAULT_SMS_REMINDER }, { source: 'Terminerinnerung', ignoreDnd: true });
@@ -126,10 +126,10 @@ export async function sendFollowups(app: App, at = new Date()): Promise<number> 
     if (nowMs < dueAt) continue;
     // Older than two days or from before the message was switched on: never sent (switching it on must not write to the past).
     if (nowMs - dueAt > 48 * HOUR || (f.enabled_at && Date.parse(a.end_at) < Date.parse(f.enabled_at))) {
-      mark(app, a, 'followup');
+      await mark(app, a, 'followup');
       continue;
     }
-    mark(app, a, 'followup');
+    await mark(app, a, 'followup');
     await deliver(app, a, cal, f, DEFAULT_FOLLOWUP, { source: 'Terminnachfassen', ignoreDnd: false });
     sent++;
   }
@@ -145,7 +145,7 @@ export async function sendNoShow(app: App, appointment: { id: string }, at = new
   if (!cal || !n?.enabled) return false;
   const done = sentOf(a);
   if (done.noshow === a.start_at) return false;
-  mark(app, a, 'noshow');
+  await mark(app, a, 'noshow');
   await deliver(app, a, cal, n, DEFAULT_NOSHOW, { source: 'Terminnachfassen', ignoreDnd: false });
   return true;
 }

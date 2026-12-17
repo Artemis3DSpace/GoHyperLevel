@@ -129,11 +129,11 @@ export const inboundWebhooksModule: Module = {
       const { w } = (await ensure(ctx.locationId, ctx.params.workflowId));
       if (ctx.body?.enabled === false) {
         await db.run('UPDATE inbound_webhooks SET secret_sealed = NULL, secret_hint = NULL, updated_at = ? WHERE workflow_id = ?', now(), w.id);
-        return { ...view(ctx.locationId, w.id), secret: null };
+        return { ...(await view(ctx.locationId, w.id)), secret: null };
       }
       const secret = `whsec_${token(24)}`;
       await db.run('UPDATE inbound_webhooks SET secret_sealed = ?, secret_hint = ?, updated_at = ? WHERE workflow_id = ?', sealSecret(app, secret), `…${secret.slice(-4)}`, now(), w.id);
-      return { ...view(ctx.locationId, w.id), secret };
+      return { ...(await view(ctx.locationId, w.id)), secret };
     });
     router.post('/api/inbound-webhooks/:workflowId/rotate', 'location', async (ctx) => {
       const { w } = (await ensure(ctx.locationId, ctx.params.workflowId));
@@ -176,7 +176,7 @@ export const inboundWebhooksModule: Module = {
       if (!row) throw notFound();
       const stamp = async (status: string) => (await db.run('UPDATE inbound_webhooks SET hits = hits + 1, last_at = ?, last_status = ? WHERE workflow_id = ?', now(), status.slice(0, 200), row.workflow_id));
       if (!limiter.allow(row.token, row.rate_limit)) {
-        stamp('429 zu viele Anfragen');
+        await stamp('429 zu viele Anfragen');
         throw new HttpError(429, 'Zu viele Anfragen – bitte kurz warten');
       }
       let signed = false;
@@ -189,14 +189,14 @@ export const inboundWebhooksModule: Module = {
           /* unreadable secret = refuse */
         }
         if (!secret || !verifyHmac(secret, ctx.rawBody, header)) {
-          stamp('401 Signatur ungültig');
+          await stamp('401 Signatur ungültig');
           throw new HttpError(401, 'Signatur fehlt oder ist ungültig');
         }
         signed = true;
       }
       const payload = ctx.body;
       if (!payload || typeof payload !== 'object' || (Object.keys(payload).length === 1 && 'raw' in payload)) {
-        stamp('400 kein JSON');
+        await stamp('400 kein JSON');
         throw bad('JSON-Body erwartet');
       }
       const body = JSON.stringify(payload);
@@ -208,28 +208,28 @@ export const inboundWebhooksModule: Module = {
         KEEP_CAPTURES,
       );
       if (row.capture) {
-        stamp('200 als Test-Daten gespeichert');
+        await stamp('200 als Test-Daten gespeichert');
         return { ok: true, captured: true };
       }
       const w = parseJson((await db.get('SELECT * FROM workflows WHERE id = ?', row.workflow_id)), ['trigger', 'steps', 'settings']);
       if (!w || w.status !== 'active' || w.trigger?.type !== INBOUND_TRIGGER) {
-        stamp('409 Workflow nicht aktiv');
+        await stamp('409 Workflow nicht aktiv');
         throw new HttpError(409, 'Workflow ist nicht aktiv');
       }
       const { input, tags } = applyMapping(payload, JSON.parse(row.mapping), JSON.parse(row.tags));
       if (!hasIdentity(input)) {
-        stamp('400 keine Kontaktdaten');
+        await stamp('400 keine Kontaktdaten');
         throw bad('Keine Kontaktdaten gefunden (E-Mail, Telefon oder Name) – Feldzuordnung prüfen');
       }
       // A sender that retries keeps its delivery id (webhook-id, Idempotency-Key …): the same delivery starts the workflow once.
-      if (!firstSeen(app, w.location_id, `webhook:${w.id}`, deliveryIdOf(ctx.req.headers))) {
-        stamp('200 schon empfangen (gleiche Zustell-ID)');
+      if (!(await firstSeen(app, w.location_id, `webhook:${w.id}`, deliveryIdOf(ctx.req.headers)))) {
+        await stamp('200 schon empfangen (gleiche Zustell-ID)');
         return { ok: true, duplicate: true };
       }
       const { contact, created } = (await upsertContact(app, w.location_id, input, { source: `Webhook: ${w.name}`, tags }));
       const rid = (await startWorkflow(app, w, contact.id, { webhook: payload }));
       if (rid) await processRun(app, rid);
-      stamp(`200 ${created ? 'Kontakt angelegt' : 'Kontakt aktualisiert'}${rid ? ', gestartet' : ''}`);
+      await stamp(`200 ${created ? 'Kontakt angelegt' : 'Kontakt aktualisiert'}${rid ? ', gestartet' : ''}`);
       return { ok: true, contactId: contact.id, created, enrolled: !!rid };
     });
   },

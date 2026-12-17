@@ -18,14 +18,14 @@ beforeAll(async () => {
   friend = (await t.api.post('/api/contacts', { first_name: 'Freund', email: 'freund@example.com' })).data;
   t.app.events.on('message.inbound', (e) => void inbound.push(e.data.contactId));
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 const tick = () => new Promise((r) => setTimeout(r, 30));
 const conversations = async (filter = 'all') => ((await t.api.get(`/api/conversations?filter=${filter}`)).data as any[]).map((c) => c.contact_id);
 
 describe('blocking a sender', () => {
   it('blocks from the inbox and reports the state', async () => {
-    receiveMessage(t.app, loc, { channel: 'email', from: 'spam@example.com', subject: 'Angebot', body: 'Kaufen Sie jetzt!' });
+    await receiveMessage(t.app, loc, { channel: 'email', from: 'spam@example.com', subject: 'Angebot', body: 'Kaufen Sie jetzt!' });
     await tick();
     expect(await conversations()).toContain(spammer.id);
     expect((await t.api.get(`/api/blocked-contacts/${spammer.id}`)).data).toMatchObject({ blocked: false });
@@ -36,47 +36,47 @@ describe('blocking a sender', () => {
     expect((await t.api.get(`/api/blocked-contacts/${spammer.id}`)).data).toMatchObject({ blocked: true });
     expect((await t.api.get('/api/blocked-contacts')).data.map((b: any) => b.email)).toEqual(['spam@example.com']);
     // The existing conversation is archived: read, out of the inbox, under "Spam".
-    expect(t.app.db.get('SELECT unread FROM conversations WHERE contact_id = ?', spammer.id)).toEqual({ unread: 0 });
+    expect((await t.app.db.get('SELECT unread FROM conversations WHERE contact_id = ?', spammer.id))).toEqual({ unread: 0 });
     expect(await conversations()).not.toContain(spammer.id);
     expect(await conversations('spam')).toEqual([spammer.id]);
   });
 
   it('archives new e-mails and chat messages of a blocked sender silently – stored, unread 0, no event', async () => {
     inbound.length = 0;
-    const msg = receiveMessage(t.app, loc, { channel: 'email', from: 'spam@example.com', subject: 'Nochmal', body: 'Letzte Chance!' });
-    const chat = receiveChat(t.app, loc, { channel: 'telegram', externalUser: '777', name: 'Spam', externalId: 'tg:777:1', body: 'hi' });
+    const msg = (await receiveMessage(t.app, loc, { channel: 'email', from: 'spam@example.com', subject: 'Nochmal', body: 'Letzte Chance!' }));
+    const chat = (await receiveChat(t.app, loc, { channel: 'telegram', externalUser: '777', name: 'Spam', externalId: 'tg:777:1', body: 'hi' }));
     // The Telegram user is a new contact (not blocked yet): its message arrives normally.
     expect(chat).not.toBeNull();
-    receiveMessage(t.app, loc, { channel: 'email', from: 'freund@example.com', subject: 'Hallo', body: 'Wie geht es?' });
+    await receiveMessage(t.app, loc, { channel: 'email', from: 'freund@example.com', subject: 'Hallo', body: 'Wie geht es?' });
     await tick();
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', msg.id)).toEqual({ status: 'spam' });
-    expect(t.app.db.get('SELECT unread FROM conversations WHERE contact_id = ?', spammer.id)).toEqual({ unread: 0 });
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', msg.id))).toEqual({ status: 'spam' });
+    expect((await t.app.db.get('SELECT unread FROM conversations WHERE contact_id = ?', spammer.id))).toEqual({ unread: 0 });
     expect(inbound).not.toContain(spammer.id);
     expect(inbound).toContain(friend.id);
-    expect(t.app.db.get('SELECT blocked_messages FROM blocked_contacts WHERE contact_id = ?', spammer.id)).toEqual({ blocked_messages: 1 });
+    expect((await t.app.db.get('SELECT blocked_messages FROM blocked_contacts WHERE contact_id = ?', spammer.id))).toEqual({ blocked_messages: 1 });
     // Blocking the Telegram contact: its next message is a "duplicate" for the channel (no welcome, no event).
     await t.api.post('/api/blocked-contacts', { contact_id: chat!.contact.id, reason: 'harassment' });
     inbound.length = 0;
-    expect(receiveChat(t.app, loc, { channel: 'telegram', externalUser: '777', name: 'Spam', externalId: 'tg:777:2', body: 'hallo?' })).toBeNull();
+    expect((await receiveChat(t.app, loc, { channel: 'telegram', externalUser: '777', name: 'Spam', externalId: 'tg:777:2', body: 'hallo?' }))).toBeNull();
     await tick();
     expect(inbound).toEqual([]);
-    expect(t.app.db.get(`SELECT status FROM messages WHERE external_id = 'tg:777:2'`)).toEqual({ status: 'spam' });
+    expect((await t.app.db.get(`SELECT status FROM messages WHERE external_id = 'tg:777:2'`))).toEqual({ status: 'spam' });
   });
 
   it('rejects calls of a blocked contact before any other router, without a "missed call"', async () => {
     const at = new Date().toISOString();
-    t.app.db.insert('calls', { id: 'spamcall0000001', location_id: loc, contact_id: spammer.id, sid: 'CAspam', direction: 'in', from_number: '+4915111111111', to_number: '+4930123456', status: 'ringing', started_at: at, updated_at: at });
+    await t.app.db.insert('calls', { id: 'spamcall0000001', location_id: loc, contact_id: spammer.id, sid: 'CAspam', direction: 'in', from_number: '+4915111111111', to_number: '+4930123456', status: 'ringing', started_at: at, updated_at: at });
     const missed: string[] = [];
     t.app.events.on('call.missed', (e) => void missed.push(e.data.callId));
     const router = t.app.services.callRouters[0];
-    const call = t.app.db.get('SELECT * FROM calls WHERE id = ?', 'spamcall0000001');
-    const out = router({ loc: t.app.location(loc), call, cfg: {}, open: true, params: {} });
+    const call = (await t.app.db.get('SELECT * FROM calls WHERE id = ?', 'spamcall0000001'));
+    const out = await router({ loc: (await t.app.location(loc)), call, cfg: {}, open: true, params: {} });
     expect(out).toContain('<Reject reason="rejected"/>');
-    expect(t.app.db.get('SELECT status, reason, ended_at IS NOT NULL AS ended FROM calls WHERE id = ?', 'spamcall0000001')).toEqual({ status: 'canceled', reason: 'blocked', ended: 1 });
-    expect(t.app.db.get('SELECT blocked_calls FROM blocked_contacts WHERE contact_id = ?', spammer.id)).toEqual({ blocked_calls: 1 });
+    expect((await t.app.db.get('SELECT status, reason, ended_at IS NOT NULL AS ended FROM calls WHERE id = ?', 'spamcall0000001'))).toEqual({ status: 'canceled', reason: 'blocked', ended: true });
+    expect((await t.app.db.get('SELECT blocked_calls FROM blocked_contacts WHERE contact_id = ?', spammer.id))).toEqual({ blocked_calls: 1 });
     // Somebody else's call is left to the other routers.
-    t.app.db.insert('calls', { id: 'friendcall00001', location_id: loc, contact_id: friend.id, sid: 'CAfriend', direction: 'in', from_number: '+4915122222222', to_number: '+4930123456', status: 'ringing', started_at: at, updated_at: at });
-    expect(router({ loc: t.app.location(loc), call: t.app.db.get('SELECT * FROM calls WHERE id = ?', 'friendcall00001'), cfg: {}, open: true, params: {} })).toBeUndefined();
+    await t.app.db.insert('calls', { id: 'friendcall00001', location_id: loc, contact_id: friend.id, sid: 'CAfriend', direction: 'in', from_number: '+4915122222222', to_number: '+4930123456', status: 'ringing', started_at: at, updated_at: at });
+    expect(await router({ loc: (await t.app.location(loc)), call: (await t.app.db.get('SELECT * FROM calls WHERE id = ?', 'friendcall00001')), cfg: {}, open: true, params: {} })).toBeUndefined();
     await tick();
     expect(missed).toEqual([]);
   });
@@ -97,7 +97,7 @@ describe('blocking a sender', () => {
     const run = { id: 'r1', workflow_id: 'w1', location_id: loc, contact_id: friend.id, event: {} } as any;
     const res = await t.app.services.workflowActions.block_contact(run, { reason: 'other', note: 'für {{contact.first_name}}' }, { contact: { first_name: 'Freund' } }, {});
     expect(res.result).toMatch(/Blocked/);
-    expect(t.app.db.get('SELECT reason, note, source FROM blocked_contacts WHERE contact_id = ?', friend.id)).toEqual({ reason: 'other', note: 'für Freund', source: 'workflow' });
+    expect((await t.app.db.get('SELECT reason, note, source FROM blocked_contacts WHERE contact_id = ?', friend.id))).toEqual({ reason: 'other', note: 'für Freund', source: 'workflow' });
     expect((await t.app.services.workflowActions.unblock_contact(run, {}, {}, {})).result).toBe('Block removed');
     expect((await t.app.services.workflowActions.unblock_contact(run, {}, {}, {})).result).toBe('Was not blocked');
     const catalog = (await t.api.get('/api/workflow-catalog')).data;
@@ -111,11 +111,11 @@ describe('blocking a sender', () => {
     t.api.setLocation(loc);
     expect((await t.api.post('/api/blocked-contacts', { contact_id: foreign })).status).toBe(404);
     expect((await t.api.get(`/api/blocked-contacts/${foreign}`)).status).toBe(404);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM blocked_contacts WHERE contact_id = ?', foreign)).toEqual({ n: 0 });
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM blocked_contacts WHERE contact_id = ?', foreign))).toEqual({ n: 0 });
   });
 
   it('goes with the contact (GDPR erasure)', async () => {
     expect((await t.api.post(`/api/contacts/${spammer.id}/erase`, { confirm: spammer.id })).status).toBe(200);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM blocked_contacts WHERE contact_id = ?', spammer.id)).toEqual({ n: 0 });
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM blocked_contacts WHERE contact_id = ?', spammer.id))).toEqual({ n: 0 });
   });
 });

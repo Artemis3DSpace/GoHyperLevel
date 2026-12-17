@@ -135,7 +135,7 @@ export const composioTriggersModule: Module = {
       if (type.toolkit && type.toolkit.toLowerCase() !== toolkit) throw bad('Das Ereignis gehört zu einer anderen App.');
       const { args: config, errors } = coerceArgs(type.config, ctx.body.config ?? {});
       if (errors.length) throw bad(`Einstellungen passen nicht: ${errors.slice(0, 6).join('; ')}`);
-      const mapping = mappingOf(loc, ctx.body.mapping);
+      const mapping = await mappingOf(loc, ctx.body.mapping);
       const hook = await c.ensureWebhook(loc);
       const composioId = await c.client(info).upsertTrigger(slug, { userId: userIdFor(loc), connectedAccountId: conn.connected_account_id, config, egressUrl: hook.egress }).catch(fail);
       const row = {
@@ -164,7 +164,7 @@ export const composioTriggersModule: Module = {
       const r = (await getRow(ctx.locationId, ctx.params.id));
       const patch: Record<string, unknown> = { updated_at: now() };
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { max: 120 });
-      if (ctx.body.mapping !== undefined) patch.mapping = JSON.stringify(mappingOf(ctx.locationId, ctx.body.mapping));
+      if (ctx.body.mapping !== undefined) patch.mapping = JSON.stringify((await mappingOf(ctx.locationId, ctx.body.mapping)));
       if (ctx.body.tags !== undefined) patch.tags = JSON.stringify(cleanTags(ctx.body.tags));
       if (ctx.body.status !== undefined) {
         if (!['active', 'paused'].includes(ctx.body.status)) throw bad('Unbekannter Status');
@@ -202,7 +202,7 @@ export const composioTriggersModule: Module = {
       let payload = ctx.body.payload;
       if (payload === undefined) payload = JSON.parse((await db.get('SELECT payload FROM composio_events WHERE trigger_id = ? ORDER BY created_at DESC LIMIT 1', r.id))?.payload ?? 'null');
       if (!payload || typeof payload !== 'object') return { contact: null, tags: [], ok: false, paths: [] };
-      const mapping = ctx.body.mapping !== undefined ? mappingOf(ctx.locationId, ctx.body.mapping) : JSON.parse(r.mapping);
+      const mapping = ctx.body.mapping !== undefined ? await mappingOf(ctx.locationId, ctx.body.mapping) : JSON.parse(r.mapping);
       const c = contactFrom(payload, mapping, JSON.parse(r.tags));
       return { contact: c.input, tags: c.tags, ok: !!(c.input.email || c.input.phone), paths: flattenPaths(payload) };
     });
@@ -239,12 +239,12 @@ export const composioTriggersModule: Module = {
       const { input, tags } = contactFrom(data, JSON.parse(row.mapping || '[]'), JSON.parse(row.tags || '[]'));
       await db.run('UPDATE composio_triggers SET events = events + 1, last_event_at = ?, last_error = ? WHERE id = ?', now(), '', row.id);
       if (!input.email && !input.phone) {
-        record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug || ev.type, status: 'no_contact', detail: 'Keine E-Mail oder Telefonnummer im Ereignis – Feldzuordnung prüfen', payload: data });
+        await record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug || ev.type, status: 'no_contact', detail: 'Keine E-Mail oder Telefonnummer im Ereignis – Feldzuordnung prüfen', payload: data });
         return null;
       }
       const { contact } = (await upsertContact(app, row.location_id, input, { source: `App: ${row.toolkit_name || row.toolkit}`, tags }));
       app.events.emit(row.location_id, APP_EVENT, { ...slimPayload(data), contactId: contact.id, subscriptionId: row.id, app: row.toolkit, trigger: row.trigger_slug });
-      record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug || ev.type, status: 'ok', contact_id: contact.id, payload: data });
+      await record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug || ev.type, status: 'ok', contact_id: contact.id, payload: data });
       return contact.id;
     };
 
@@ -296,7 +296,7 @@ export const composioTriggersModule: Module = {
           return { ok: true, ignored: true };
         }
         if (row.status !== 'active') {
-          record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug, status: 'ignored', detail: 'Auslöser pausiert', payload: ev.data });
+          await record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug, status: 'ignored', detail: 'Auslöser pausiert', payload: ev.data });
           return { ok: true, ignored: true };
         }
         const contactId = (await handle(row, ev, msgId));

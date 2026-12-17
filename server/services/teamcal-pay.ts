@@ -56,7 +56,7 @@ export async function startHold(
   const key: string = (await app.services.stripeKey?.(cal.location_id)) ?? '';
   // The payment registry (modules/pay-registry.ts): with PayPal/Mollie or gift cards in play the buyer gets the pay page to choose.
   const registry = app.services.payRegistry;
-  const viaRegistry = !!registry?.choiceNeeded(cal.location_id) && registry.ready(cal.location_id).length > 0;
+  const viaRegistry = !!registry && (await registry.choiceNeeded(cal.location_id)) && (await registry.ready(cal.location_id)).length > 0;
   if (!key && !viaRegistry) throw new HttpError(409, 'Die Online-Zahlung ist für diesen Kalender noch nicht eingerichtet (Einstellungen → Stripe)');
   const due = dueNow(cfg.payment);
   if (due < MIN_AMOUNT_CENTS) throw new HttpError(409, 'Der Betrag für die Online-Zahlung ist zu klein');
@@ -95,7 +95,7 @@ export async function startHold(
   const description = [when, hold.mode === 'deposit' ? `Restbetrag ${centsToMoney(hold.amount_cents - hold.due_cents, hold.currency)} wird vor Ort bezahlt.` : ''].filter(Boolean).join(' · ');
   if (viaRegistry) {
     try {
-      const s = registry.start({
+      const s = await registry.start({
         locationId: cal.location_id,
         purpose: 'teamcal_hold',
         refId: hold.id,

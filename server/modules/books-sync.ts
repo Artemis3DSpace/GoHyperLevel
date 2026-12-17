@@ -122,7 +122,7 @@ export const booksSyncModule: Module = {
     const log = async (loc: string, provider: string, level: 'info' | 'error', action: string, message: string, invoiceId: string | null = null) => {
       await db.insert('books_sync_log', { id: id(), location_id: loc, invoice_id: invoiceId, provider, level, action, message: message.slice(0, 600), created_at: now() });
       // keep the newest 500 lines per sub-account
-      await db.run(`DELETE FROM books_sync_log WHERE location_id = ? AND id IN (SELECT id FROM books_sync_log WHERE location_id = ? ORDER BY created_at DESC LIMIT -1 OFFSET 500)`, loc, loc);
+      await db.run(`DELETE FROM books_sync_log WHERE location_id = ? AND id IN (SELECT id FROM books_sync_log WHERE location_id = ? ORDER BY created_at DESC OFFSET 500)`, loc, loc);
     };
 
     const view = async (loc: string) => {
@@ -158,7 +158,7 @@ export const booksSyncModule: Module = {
 
     const finish = async (job: Job, status: 'done' | 'skipped', message: string) => {
       await db.run(`UPDATE books_sync_jobs SET status = ?, locked_until = NULL, last_error = ?, updated_at = ? WHERE id = ?`, status, status === 'skipped' ? message.slice(0, 500) : '', now(), job.id);
-      log(job.location_id, job.provider, 'info', status === 'done' ? 'push' : 'skip', message, job.invoice_id);
+      await log(job.location_id, job.provider, 'info', status === 'done' ? 'push' : 'skip', message, job.invoice_id);
     };
 
     const fail = async (job: Job, e: unknown, inv?: Inv) => {
@@ -173,7 +173,7 @@ export const booksSyncModule: Module = {
         `UPDATE books_sync_jobs SET status = ?, attempts = ?, next_at = ?, locked_until = NULL, last_error = ?, updated_at = ? WHERE id = ?`,
         wait === null ? 'failed' : 'retry', attempts, wait === null ? t : new Date(Date.now() + wait).toISOString(), msg.slice(0, 500), t, job.id,
       );
-      log(job.location_id, job.provider, 'error', 'push', `${inv ? `${inv.kind === 'credit_note' ? 'Credit note' : 'Invoice'} ${inv.number}: ` : ''}${msg}${wait === null ? ' – paused, please check and “Try again”' : ` – retry in ${Math.round(wait / 60_000)} min`}`, job.invoice_id);
+      await log(job.location_id, job.provider, 'error', 'push', `${inv ? `${inv.kind === 'credit_note' ? 'Credit note' : 'Invoice'} ${inv.number}: ` : ''}${msg}${wait === null ? ' – paused, please check and “Try again”' : ` – retry in ${Math.round(wait / 60_000)} min`}`, job.invoice_id);
     };
 
     /** Remote id stored the moment it exists – in the job (stage) and in invoice_links, so a retry continues instead of creating again. */
@@ -230,20 +230,20 @@ export const booksSyncModule: Module = {
         const found = await api.voucherByNumber(inv.number);
         if (found) {
           adopted = true;
-          saveRemote(job, inv, found, 'adopted', bookedTotalCents(doc));
-          log(inv.location_id, s.provider, 'info', 'adopt', `${inv.number}: document already exists in Lexware Office – linked instead of creating a duplicate`, inv.id);
+          await saveRemote(job, inv, found, 'adopted', bookedTotalCents(doc));
+          await log(inv.location_id, s.provider, 'info', 'adopt', `${inv.number}: document already exists in Lexware Office – linked instead of creating a duplicate`, inv.id);
         }
       }
       if (!job.remote_id) {
         const contactId = s.options.contact_match === 'collective' ? undefined : await remoteContact(s, client, inv, doc);
         const rid = await api.createVoucher(lexVoucher(doc, { contactId, categoryId: s.options.category_id }));
         if (!rid) throw new Error('Lexware Office did not return a document ID');
-        saveRemote(job, inv, rid, 'created', bookedTotalCents(doc));
+        await saveRemote(job, inv, rid, 'created', bookedTotalCents(doc));
       }
       if (s.options.attach_pdf && !adopted && job.stage === 'created') {
         const { pdf, filename } = (await invoicePdfOf(app, inv));
         await api.attachFile(job.remote_id, { name: filename, data: pdf });
-        setStage(job, 'attached');
+        await setStage(job, 'attached');
       }
       return job.remote_id;
     }
@@ -258,8 +258,8 @@ export const booksSyncModule: Module = {
         const found = credit ? await api.creditNoteByNumber(inv.number) : await api.invoiceByNumber(inv.number);
         if (found) {
           adopted = true;
-          saveRemote(job, inv, found, 'adopted', bookedTotalCents(doc));
-          log(inv.location_id, s.provider, 'info', 'adopt', `${inv.number}: already exists in sevDesk – linked instead of creating a duplicate`, inv.id);
+          await saveRemote(job, inv, found, 'adopted', bookedTotalCents(doc));
+          await log(inv.location_id, s.provider, 'info', 'adopt', `${inv.number}: already exists in sevDesk – linked instead of creating a duplicate`, inv.id);
         }
       }
       if (!job.remote_id) {
@@ -267,18 +267,18 @@ export const booksSyncModule: Module = {
           const users = await api.users();
           if (!users[0]?.id) throw new Error('sevDesk: no user found for “contact person”');
           s.options = { ...s.options, sev_user_id: String(users[0].id) };
-          saveOptions(inv.location_id, s.options);
+          await saveOptions(inv.location_id, s.options);
         }
         const contactId = await remoteContact(s, client, inv, doc);
         if (!contactId) throw new BooksApiError(422, 'sevDesk needs a contact – the invoice has none');
         const input = { contactId, sevUserId: s.options.sev_user_id, unityId: s.options.unity_id };
         const rid = credit ? await api.saveCreditNote(sevCreditNote(doc, input)) : await api.saveInvoice(sevInvoice(doc, input));
         if (!rid) throw new Error('sevDesk did not return an ID');
-        saveRemote(job, inv, rid, 'created', bookedTotalCents(doc));
+        await saveRemote(job, inv, rid, 'created', bookedTotalCents(doc));
       }
       if (!credit && s.options.mark_sent && !adopted && job.stage === 'created') {
         await api.markSent(job.remote_id);
-        setStage(job, 'sent');
+        await setStage(job, 'sent');
       }
       return job.remote_id;
     }
@@ -294,9 +294,9 @@ export const booksSyncModule: Module = {
       if (link?.external_id && !job.remote_id) Object.assign(job, { remote_id: link.external_id, stage: 'linked' });
       try {
         const rid = job.provider === 'lexware' ? await pushLexware(s, job, inv) : await pushSevdesk(s, job, inv);
-        finish(job, 'done', `${inv.kind === 'credit_note' ? 'Credit note' : 'Invoice'} ${inv.number} transferred (ID ${rid})`);
+        await finish(job, 'done', `${inv.kind === 'credit_note' ? 'Credit note' : 'Invoice'} ${inv.number} transferred (ID ${rid})`);
       } catch (e) {
-        fail(job, e, inv);
+        await fail(job, e, inv);
       }
     }
 
@@ -347,11 +347,11 @@ export const booksSyncModule: Module = {
             const paidAt = st.paidAt && !Number.isNaN(Date.parse(st.paidAt)) && Date.parse(st.paidAt) <= Date.now() ? new Date(st.paidAt).toISOString() : undefined;
             const r = (await recordPayment(app, loc, inv.id, { amount_cents: delta, paid_at: paidAt, method: label, note: `Incoming payment taken from ${label}` }, { id: null, name: label }, { source: s.provider, via: label }));
             updated++;
-            log(loc, s.provider, 'info', 'payment', `Invoice ${inv.number}: ${r.paid ? 'paid' : 'part payment'} per ${label} (${(delta / 100).toFixed(2)} ${inv.currency})`, inv.id);
+            await log(loc, s.provider, 'info', 'payment', `Invoice ${inv.number}: ${r.paid ? 'paid' : 'part payment'} per ${label} (${(delta / 100).toFixed(2)} ${inv.currency})`, inv.id);
           }
           if (st.settled || delta > 0) await db.run(`UPDATE invoice_links SET status = ?, synced_at = ? WHERE invoice_id = ? AND provider = ?`, st.settled ? 'paid' : 'sent', now(), inv.id, s.provider);
         } catch (e) {
-          log(loc, s.provider, 'error', 'payment', `Invoice ${inv.number}: payment status not available – ${(e as Error).message}`, inv.id);
+          await log(loc, s.provider, 'error', 'payment', `Invoice ${inv.number}: payment status not available – ${(e as Error).message}`, inv.id);
         }
         await db.run('UPDATE books_sync_jobs SET checked_at = ? WHERE id = ?', now(), j.id);
       }
@@ -368,7 +368,7 @@ export const booksSyncModule: Module = {
       const s = (await settings(e.locationId));
       if (!active(s)) return;
       if (inv.kind === 'credit_note' && !s.options.push_credit_notes) return;
-      enqueue(e.locationId, inv.id, s.provider);
+      await enqueue(e.locationId, inv.id, s.provider);
       await runLocation(e.locationId);
     });
 
@@ -449,7 +449,7 @@ export const booksSyncModule: Module = {
           const users = await sevApi(client).users();
           if (!users.length) throw new Error('sevDesk: no user found');
           const u = users.find((x) => String(x.id) === s.options.sev_user_id) ?? users[0];
-          if (!s.options.sev_user_id) saveOptions(ctx.locationId, { ...s.options, sev_user_id: String(u.id) });
+          if (!s.options.sev_user_id) await saveOptions(ctx.locationId, { ...s.options, sev_user_id: String(u.id) });
           detail = `Connected – contact person on invoices: ${String([u.firstName ?? u.fullname ?? '', u.lastName ?? ''].join(' ').trim() || u.username || u.id).slice(0, 80)}`;
         }
       } catch (e) {
@@ -511,9 +511,9 @@ export const booksSyncModule: Module = {
          ORDER BY i.issued_at, i.number LIMIT 200`,
         ctx.locationId, `${since}T00:00:00.000Z`, s.provider,
       ));
-      for (const r of rows) enqueue(ctx.locationId, r.id, s.provider);
+      for (const r of rows) await enqueue(ctx.locationId, r.id, s.provider);
       if (rows.length) {
-        log(ctx.locationId, s.provider, 'info', 'backfill', `${rows.length} older documents from ${since} queued`);
+        await log(ctx.locationId, s.provider, 'info', 'backfill', `${rows.length} older documents from ${since} queued`);
         kick(ctx.locationId);
       }
       return { queued: rows.length };

@@ -117,7 +117,7 @@ export const contactFollowupModule: Module = {
     router.get('/api/follow-ups', 'location', async (ctx) => {
       const state = ctx.query.get('state') ?? 'due';
       if (!['due', 'waiting', 'all'].includes(state)) throw bad('state: due, waiting oder all');
-      const cond = state === 'due' ? 'AND f.due_at <= ?' : state === 'waiting' ? 'AND f.due_at > ?' : 'AND ? IS NOT NULL';
+      const cond = state === 'due' ? 'AND f.due_at <= ?' : state === 'waiting' ? 'AND f.due_at > ?' : 'AND CAST(? AS TEXT) IS NOT NULL';
       return (await db
         .all<FollowUp & { first_name: string; last_name: string; email: string; phone: string }>(
           `SELECT f.*, c.first_name, c.last_name, c.email, c.phone FROM contact_followups f JOIN contacts c ON c.id = f.contact_id

@@ -14,7 +14,7 @@ afterAll(async () => {
 });
 
 const db = () => t.app.db;
-const count = (sql: string, ...args: any[]) => db().get<{ n: number }>(sql, ...args)!.n;
+const count = async (sql: string, ...args: any[]) => (await db().get<{ n: number }>(sql, ...args))!.n;
 
 describe('blog posts, courses and community in snapshots and copies', () => {
   let src = '';
@@ -35,15 +35,15 @@ describe('blog posts, courses and community in snapshots and copies', () => {
     await t.api.patch(`/api/courses/${course.id}`, { status: 'published', access: { tags: ['kurs:starter'], product_ids: [product.id] } });
     const anna = (await t.api.post('/api/contacts', { email: 'anna@example.de' })).data;
     await t.api.post(`/api/courses/${course.id}/enrollments`, { contact_id: anna.id });
-    const enr = db().get('SELECT id FROM course_enrollments WHERE course_id = ?', course.id)!;
-    db().run('INSERT INTO course_progress (enrollment_id, lesson_id, completed_at) VALUES (?, ?, ?)', enr.id, full.modules[0].lessons[0].id, new Date().toISOString());
+    const enr = (await db().get('SELECT id FROM course_enrollments WHERE course_id = ?', course.id))!;
+    await db().run('INSERT INTO course_progress (enrollment_id, lesson_id, completed_at) VALUES (?, ?, ?)', enr.id, full.modules[0].lessons[0].id, new Date().toISOString());
 
     group = (await t.api.post('/api/community/groups', { name: 'Starter-Community', access: { mode: 'courses', course_ids: [course.id] }, settings: { word_filter: ['spam'], level_unlocks: [{ level: 2, course_id: course.id }] } })).data;
     await t.api.post(`/api/community/groups/${group.id}/channels`, { name: 'Erfolge', category: 'Austausch', emoji: '🏆' });
     await t.api.post(`/api/community/groups/${group.id}/posts`, { title: 'Willkommen', body: 'Hallo zusammen' });
 
     wf = (await t.api.post('/api/workflows', { name: 'Neuer Beitrag → Kurs', trigger: { type: 'community.post_created', config: { group_id: group.id } }, steps: [{ type: 'course_grant', course_id: course.id }] })).data;
-    expect(count('SELECT COUNT(*) AS n FROM blog_posts WHERE location_id = ?', src)).toBe(2);
+    expect((await count('SELECT COUNT(*) AS n FROM blog_posts WHERE location_id = ?', src))).toBe(2);
   });
 
   it('round-trips through a snapshot into a new client', async () => {
@@ -57,8 +57,8 @@ describe('blog posts, courses and community in snapshots and copies', () => {
     expect(r.created.community_groups).toHaveLength(1);
 
     // Blog posts sit on the copied website, same addresses, status kept, no views.
-    const newSite = db().get('SELECT * FROM funnels WHERE location_id = ?', dst)!;
-    const posts = db().all('SELECT * FROM blog_posts WHERE location_id = ? ORDER BY title', dst);
+    const newSite = (await db().get('SELECT * FROM funnels WHERE location_id = ?', dst))!;
+    const posts = (await db().all('SELECT * FROM blog_posts WHERE location_id = ? ORDER BY title', dst));
     expect(posts.map((p) => [p.title, p.slug, p.status, p.funnel_id, p.views])).toEqual([
       ['Entwurf', 'entwurf', 'draft', newSite.id, 0],
       ['Erster Artikel', 'erster-artikel', 'published', newSite.id, 0],
@@ -66,39 +66,39 @@ describe('blog posts, courses and community in snapshots and copies', () => {
     expect(JSON.parse(posts[1].seo).title).toBe('SEO-Titel');
 
     // Course with modules and lessons, but no members or progress.
-    const c = db().get('SELECT * FROM courses WHERE location_id = ?', dst)!;
+    const c = (await db().get('SELECT * FROM courses WHERE location_id = ?', dst))!;
     expect(c).toMatchObject({ title: 'Starter-Kurs', slug: 'starter-kurs', status: 'published' });
-    expect(count('SELECT COUNT(*) AS n FROM course_modules WHERE course_id = ?', c.id)).toBe(2);
-    const lessons = db().all('SELECT * FROM course_lessons WHERE course_id = ? ORDER BY position, created_at', c.id);
-    expect(lessons.map((l) => l.title).sort()).toEqual(['Vertiefung', 'Willkommen']);
+    expect((await count('SELECT COUNT(*) AS n FROM course_modules WHERE course_id = ?', c.id))).toBe(2);
+    const lessons = (await db().all('SELECT * FROM course_lessons WHERE course_id = ? ORDER BY position, created_at', c.id));
+    expect(lessons.map((l) => l.title).sort()).toEqual(['Vertiefung', 'Welcome']);
     expect(lessons.every((l) => l.location_id === dst)).toBe(true);
-    expect(count('SELECT COUNT(*) AS n FROM course_enrollments WHERE course_id = ?', c.id)).toBe(0);
-    expect(count('SELECT COUNT(*) AS n FROM course_enrollments WHERE location_id = ?', dst)).toBe(0);
+    expect((await count('SELECT COUNT(*) AS n FROM course_enrollments WHERE course_id = ?', c.id))).toBe(0);
+    expect((await count('SELECT COUNT(*) AS n FROM course_enrollments WHERE location_id = ?', dst))).toBe(0);
     // The download file now belongs to the new account.
     const dl = JSON.parse(lessons.find((l) => l.title === 'Vertiefung')!.downloads)[0];
     expect(dl.name).toBe('Arbeitsbuch');
     expect(dl.upload_id).not.toBe(upload.id);
-    expect(db().get('SELECT location_id FROM uploads WHERE id = ?', dl.upload_id)!.location_id).toBe(dst);
+    expect((await db().get('SELECT location_id FROM uploads WHERE id = ?', dl.upload_id))!.location_id).toBe(dst);
     // Access: tags stay, the product points at the copied product.
     const access = JSON.parse(c.access);
-    const newProduct = db().get('SELECT id FROM products WHERE location_id = ?', dst)!;
+    const newProduct = (await db().get('SELECT id FROM products WHERE location_id = ?', dst))!;
     expect(access).toMatchObject({ tags: ['kurs:starter'], product_ids: [newProduct.id] });
 
     // Community: structure without posts; references point at the copies.
-    const g = db().get('SELECT * FROM community_groups WHERE location_id = ?', dst)!;
+    const g = (await db().get('SELECT * FROM community_groups WHERE location_id = ?', dst))!;
     expect(g).toMatchObject({ name: 'Starter-Community', slug: 'starter-community' });
     expect(JSON.parse(g.access)).toMatchObject({ mode: 'courses', course_ids: [c.id] });
     expect(JSON.parse(g.settings)).toMatchObject({ word_filter: ['spam'], level_unlocks: [{ level: 2, course_id: c.id }] });
-    expect(db().all('SELECT name, category, admin_only FROM community_channels WHERE group_id = ? ORDER BY position', g.id)).toEqual([
+    expect((await db().all('SELECT name, category, admin_only FROM community_channels WHERE group_id = ? ORDER BY position', g.id))).toEqual([
       { name: 'General', category: '', admin_only: 0 },
       { name: 'Introductions', category: '', admin_only: 0 },
       { name: 'Announcements', category: '', admin_only: 1 },
       { name: 'Erfolge', category: 'Austausch', admin_only: 0 },
     ]);
-    expect(count('SELECT COUNT(*) AS n FROM community_posts WHERE location_id = ?', dst)).toBe(0);
+    expect((await count('SELECT COUNT(*) AS n FROM community_posts WHERE location_id = ?', dst))).toBe(0);
 
     // The workflow's trigger and step follow the copies too (and starts as draft).
-    const w = db().get('SELECT * FROM workflows WHERE location_id = ?', dst)!;
+    const w = (await db().get('SELECT * FROM workflows WHERE location_id = ?', dst))!;
     expect(w.status).toBe('draft');
     expect(JSON.parse(w.trigger).config.group_id).toBe(g.id);
     expect(JSON.parse(w.steps)[0].course_id).toBe(c.id);
@@ -117,8 +117,8 @@ describe('blog posts, courses and community in snapshots and copies', () => {
     const third = (await t.api.post('/api/locations', { name: 'Dritter Kunde' })).data;
     const r = (await t.api.post(`/api/snapshots/${imported.id}/apply`, { location_id: third.id })).data;
     expect(r.blog_posts).toBe(2);
-    expect(count('SELECT COUNT(*) AS n FROM course_lessons WHERE location_id = ?', third.id)).toBe(2);
-    expect(count('SELECT COUNT(*) AS n FROM community_channels WHERE location_id = ?', third.id)).toBe(4);
+    expect((await count('SELECT COUNT(*) AS n FROM course_lessons WHERE location_id = ?', third.id))).toBe(2);
+    expect((await count('SELECT COUNT(*) AS n FROM community_channels WHERE location_id = ?', third.id))).toBe(4);
 
     // Older snapshots without the new parts still work.
     const old = validateSnapshot({ version: 1, funnels: [], forms: [] });
@@ -132,9 +132,9 @@ describe('blog posts, courses and community in snapshots and copies', () => {
     expect(r.funnels).toHaveLength(1);
     expect(r.blog_posts).toBe(2);
     expect(r.courses).toEqual([]);
-    expect(count('SELECT COUNT(*) AS n FROM blog_posts WHERE location_id = ? AND funnel_id = ?', target.id, r.funnels[0].id)).toBe(2);
-    expect(count('SELECT COUNT(*) AS n FROM courses WHERE location_id = ?', target.id)).toBe(0);
-    expect(count('SELECT COUNT(*) AS n FROM community_groups WHERE location_id = ?', target.id)).toBe(0);
+    expect((await count('SELECT COUNT(*) AS n FROM blog_posts WHERE location_id = ? AND funnel_id = ?', target.id, r.funnels[0].id))).toBe(2);
+    expect((await count('SELECT COUNT(*) AS n FROM courses WHERE location_id = ?', target.id))).toBe(0);
+    expect((await count('SELECT COUNT(*) AS n FROM community_groups WHERE location_id = ?', target.id))).toBe(0);
   });
 
   it('copies a course to another sub-account without members', async () => {
@@ -142,19 +142,19 @@ describe('blog posts, courses and community in snapshots and copies', () => {
     expect((await t.api.post('/api/courses/gibtsnicht/copy', { location_id: target.id })).status).toBe(404);
     const r = (await t.api.post(`/api/courses/${course.id}/copy`, { location_id: target.id })).data;
     expect(r.courses).toHaveLength(1);
-    const c = db().get('SELECT * FROM courses WHERE id = ?', r.courses[0].id)!;
+    const c = (await db().get('SELECT * FROM courses WHERE id = ?', r.courses[0].id))!;
     expect(c.location_id).toBe(target.id);
-    expect(count('SELECT COUNT(*) AS n FROM course_lessons WHERE course_id = ?', c.id)).toBe(2);
-    expect(count('SELECT COUNT(*) AS n FROM course_enrollments WHERE course_id = ?', c.id)).toBe(0);
+    expect((await count('SELECT COUNT(*) AS n FROM course_lessons WHERE course_id = ?', c.id))).toBe(2);
+    expect((await count('SELECT COUNT(*) AS n FROM course_enrollments WHERE course_id = ?', c.id))).toBe(0);
     // Products are not copied along, so the purchase link is dropped.
     expect(JSON.parse(c.access)).toMatchObject({ tags: ['kurs:starter'], product_ids: [] });
-    expect(count('SELECT COUNT(*) AS n FROM funnels WHERE location_id = ?', target.id)).toBe(0);
+    expect((await count('SELECT COUNT(*) AS n FROM funnels WHERE location_id = ?', target.id))).toBe(0);
     // A second copy into the same account gets its own address.
     const again = (await t.api.post(`/api/courses/${course.id}/copy`, { location_id: target.id })).data;
     expect(again.courses[0].slug).toBe('starter-kurs-2');
     // Copies within the same account keep the download file.
     const same = (await t.api.post(`/api/courses/${course.id}/copy`, {})).data;
-    const l = db().get(`SELECT downloads FROM course_lessons WHERE course_id = ? AND title = 'Vertiefung'`, same.courses[0].id)!;
+    const l = (await db().get(`SELECT downloads FROM course_lessons WHERE course_id = ? AND title = 'Vertiefung'`, same.courses[0].id))!;
     expect(JSON.parse(l.downloads)[0].upload_id).toBe(upload.id);
   });
 });

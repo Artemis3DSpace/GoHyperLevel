@@ -416,7 +416,7 @@ export const referralsModule: Module = {
       if (!p || !r?.url) return { __raw: true, status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }, body: 'Unknown provider' };
       await db.run(
         `INSERT INTO referral_clicks (provider, clicks, partner_clicks, last_click_on) VALUES (?, 1, ?, ?)
-         ON CONFLICT(provider) DO UPDATE SET clicks = clicks + 1, partner_clicks = partner_clicks + excluded.partner_clicks, last_click_on = excluded.last_click_on`,
+         ON CONFLICT(provider) DO UPDATE SET clicks = referral_clicks.clicks + 1, partner_clicks = referral_clicks.partner_clicks + excluded.partner_clicks, last_click_on = excluded.last_click_on`,
         p.id,
         r.is_referral ? 1 : 0,
         now().slice(0, 10),
@@ -472,7 +472,7 @@ export const referralsModule: Module = {
     };
     router.get('/api/agency/referrals', 'admin', overview);
     router.put('/api/agency/referrals', 'admin', async (ctx) => {
-      save(patchConfig((await config()), ctx.body));
+      await save(patchConfig((await config()), ctx.body));
       return overview();
     });
     router.delete('/api/agency/referrals/clicks', 'admin', async () => {

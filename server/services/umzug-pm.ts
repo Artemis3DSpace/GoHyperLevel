@@ -183,7 +183,7 @@ export class PmWriter {
     }
     const description = this.describe(rec, unmatched);
     const dates = this.dates(rec);
-    const custom = this.custom(project, rec);
+    const custom = await this.custom(project, rec);
     const body = {
       project_id: project,
       title: clip(rec.title, 300).trim() || 'Task',
@@ -208,17 +208,17 @@ export class PmWriter {
         this.host.stat('project_tasks', 'skipped');
         return;
       }
-      this.refresh(have.id, rec, body, status?.id);
+      await this.refresh(have.id, rec, body, status?.id);
       this.host.stat('project_tasks', 'updated');
-      this.comments(have.id, rec);
+      await this.comments(have.id, rec);
       return;
     }
     const t = (await createTask(this.app, this.loc, { ...body, section_id: body.section_id }, this.actor, { quiet: true }));
-    this.stamp(t.id, rec);
-    this.host.setId('pm_task', rec.ext, t.id, (await this.db.get<{ updated_at: string }>('SELECT updated_at FROM tasks WHERE id = ?', t.id))?.updated_at ?? null);
-    this.host.item('pm_task', t.id, rec.ext, true);
+    await this.stamp(t.id, rec);
+    await this.host.setId('pm_task', rec.ext, t.id, (await this.db.get<{ updated_at: string }>('SELECT updated_at FROM tasks WHERE id = ?', t.id))?.updated_at ?? null);
+    await this.host.item('pm_task', t.id, rec.ext, true);
     this.host.stat('project_tasks', 'created');
-    this.comments(t.id, rec);
+    await this.comments(t.id, rec);
   }
 
   /** The original dates of creation and completion (createTask stamps "now"). */
@@ -248,7 +248,7 @@ export class PmWriter {
     }
     if (body.custom && Object.keys(body.custom).length) patch.custom = JSON.stringify(body.custom);
     await this.db.update('tasks', taskId, patch, this.loc);
-    this.host.setId('pm_task', rec.ext, taskId, (await this.db.get<{ updated_at: string }>('SELECT updated_at FROM tasks WHERE id = ?', taskId))?.updated_at ?? null);
+    await this.host.setId('pm_task', rec.ext, taskId, (await this.db.get<{ updated_at: string }>('SELECT updated_at FROM tasks WHERE id = ?', taskId))?.updated_at ?? null);
   }
 
   private iso(v: string): string | null {
@@ -300,7 +300,7 @@ export class PmWriter {
       const at = c.at && !Number.isNaN(Date.parse(c.at)) ? new Date(c.at).toISOString() : now();
       const cid = id();
       await this.db.insert('pm_comments', { id: cid, location_id: this.loc, task_id: taskId, user_id: null, author_name: clip(c.author || this.env.label, 200), body, mentions: '[]', via: 'import', created_at: at, edited_at: null });
-      this.host.setId('pm_comment', ext, cid);
+      await this.host.setId('pm_comment', ext, cid);
       this.host.stat('project_comments', 'created');
     }
   }

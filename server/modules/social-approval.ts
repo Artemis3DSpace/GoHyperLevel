@@ -126,7 +126,7 @@ ${done ? '' : `<form method="post" action="/social-review/${escapeHtml(raw)}/${e
     };
     const gone = () => html(publicPage({ title: 'Link expired', body: '<div class="wrap"><div class="card"><h1>Link expired</h1><p class="muted">Please ask for a new approval link.</p></div></div>' }), 404);
     router.get('/social-review/:token', 'public', async (ctx) => {
-      const l = linkOf(ctx.params.token);
+      const l = await linkOf(ctx.params.token);
       return l ? (await reviewPage(ctx.params.token, l)) : gone();
     });
     router.post('/social-review/:token/:id', 'public', async (ctx: Ctx) => {

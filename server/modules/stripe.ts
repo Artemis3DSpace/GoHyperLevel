@@ -103,8 +103,8 @@ export const stripeModule: Module = {
       const s = (await app.location(locationId))?.settings.invoices ?? {};
       return s.small_business ? 0 : Number(s.tax_rate ?? 19);
     };
-    const push = (locationId: string, title: string, body: string, url: string) =>
-      void Promise.resolve(app.services.pushNotify?.({ locationId, kind: 'payments', title, body, url, tag: `pay-${url}` })).catch(() => {});
+    const push = async (locationId: string, title: string, body: string, url: string) =>
+      void Promise.resolve((await app.services.pushNotify?.({ locationId, kind: 'payments', title, body, url, tag: `pay-${url}` }))).catch(() => {});
 
     const status = async (locationId: string) => {
       const acc = (await account(locationId));
@@ -282,29 +282,29 @@ export const stripeModule: Module = {
       if (booked) return { handled: 'already_paid', invoiceId: inv.id };
       const currency = String(ref.currency ?? inv.currency).toUpperCase();
       const amount = ref.amount;
-      const flag = (text: string) => {
-        invAudit(app, locationId, inv.id, 'payment.mismatch', text, STRIPE_ACTOR);
-        if (inv.contact_id) logActivity(app, locationId, inv.contact_id, 'invoice.payment_mismatch', text);
+      const flag = async (text: string) => {
+        await invAudit(app, locationId, inv.id, 'payment.mismatch', text, STRIPE_ACTOR);
+        if (inv.contact_id) await logActivity(app, locationId, inv.contact_id, 'invoice.payment_mismatch', text);
       };
       if (isInvoice && amount !== undefined) {
         const got = `Stripe payment via ${money(amount, currency)}`;
         if (currency !== String(inv.currency).toUpperCase() || !(amount > 0)) {
-          flag(`${got} does not match invoice ${inv.number} (${money(open, inv.currency)} outstanding) – not posted, please check`);
+          await flag(`${got} does not match invoice ${inv.number} (${money(open, inv.currency)} outstanding) – not posted, please check`);
           return { handled: 'amount_mismatch', invoiceId: inv.id };
         }
         if (open <= 0) {
-          flag(`${got} for invoice ${inv.number}, on which there are no outstanding items – not posted, please refund`);
+          await flag(`${got} for invoice ${inv.number}, on which there are no outstanding items – not posted, please refund`);
           return { handled: inv.status === 'paid' ? 'already_paid' : 'nothing_open', invoiceId: inv.id };
         }
         if (amount < open) {
           try {
-            recordPayment(app, locationId, inv.id, { amount_cents: amount, method: 'Stripe', note: ref.paymentIntent ?? ref.sessionId ?? '' }, STRIPE_ACTOR, { source: 'auto', via: 'Stripe' });
+            await recordPayment(app, locationId, inv.id, { amount_cents: amount, method: 'Stripe', note: ref.paymentIntent ?? ref.sessionId ?? '' }, STRIPE_ACTOR, { source: 'auto', via: 'Stripe' });
           } catch (e) {
             if (e instanceof HttpError && e.status === 409) return { handled: 'already_paid', invoiceId: inv.id };
             throw e;
           }
-          flag(`${got} is less than the outstanding amount ${money(open, inv.currency)} – posted as a partial payment; ${money(open - amount, inv.currency)} remains outstanding`);
-          push(locationId, `Partial payment on account ${inv.number}`, `${money(amount, currency)} via Stripe`, `/app/invoices/${inv.id}`);
+          await flag(`${got} is less than the outstanding amount ${money(open, inv.currency)} – posted as a partial payment; ${money(open - amount, inv.currency)} remains outstanding`);
+          await push(locationId, `Partial payment on account ${inv.number}`, `${money(amount, currency)} via Stripe`, `/app/invoices/${inv.id}`);
           return { handled: 'invoice_partially_paid', invoiceId: inv.id };
         }
       }
@@ -312,8 +312,8 @@ export const stripeModule: Module = {
       const changed = (await markInvoicePaid(app, locationId, inv.id, 'Stripe'));
       if (changed) {
         if (isInvoice && amount !== undefined && amount > open)
-          flag(`Stripe payment via ${money(amount, currency)} is more than the outstanding amount ${money(open, inv.currency)} – ${money(amount - open, inv.currency)} overpaid, please refund`);
-        push(locationId, `Invoice ${inv.number} paid`, `${money(amount ?? open, currency)} via Stripe`, `/app/invoices/${inv.id}`);
+          await flag(`Stripe payment via ${money(amount, currency)} is more than the outstanding amount ${money(open, inv.currency)} – ${money(amount - open, inv.currency)} overpaid, please refund`);
+        await push(locationId, `Invoice ${inv.number} paid`, `${money(amount ?? open, currency)} via Stripe`, `/app/invoices/${inv.id}`);
       }
       return { handled: changed ? 'invoice_paid' : 'already_paid', invoiceId: inv.id };
     }
@@ -359,11 +359,11 @@ export const stripeModule: Module = {
       if (!invoiceId) {
         const qty = Math.max(1, Number(md.qty) || 1);
         const price = Number.isFinite(Number(md.price_cents)) && md.price_cents !== undefined ? Number(md.price_cents) : Number(product?.price_cents ?? 0);
-        const tax = Number.isFinite(Number(md.tax_rate)) && md.tax_rate !== undefined ? Number(md.tax_rate) : defaultTax(locationId);
+        const tax = Number.isFinite(Number(md.tax_rate)) && md.tax_rate !== undefined ? Number(md.tax_rate) : await defaultTax(locationId);
         let items: any[] = [{ name, description: product?.description ?? '', qty, price_cents: price, tax_rate: tax }];
         // More lines from other modules (order bump, discount code): app.services.buyInvoiceItems = [(locationId, session, items) => items].
-        for (const fn of app.services.buyInvoiceItems ?? []) items = fn(locationId, session, items) ?? items;
-        created = createInvoice(app, locationId, {
+        for (const fn of app.services.buyInvoiceItems ?? []) items = (await fn(locationId, session, items)) ?? items;
+        created = await createInvoice(app, locationId, {
           kind: 'invoice',
           contact_id: contactId,
           title: name,
@@ -374,13 +374,13 @@ export const stripeModule: Module = {
         invoiceId = created.id;
         await db.run('UPDATE stripe_checkouts SET invoice_id = ? WHERE id = ?', invoiceId, session.id);
       }
-      markInvoicePaid(app, locationId, invoiceId!, via);
-      const tag = String(md.tag || tagOf(product ?? { name }, product ? linkOf(product.id) : undefined));
-      if (contactId) addTags(app, locationId, contactId, [tag]);
+      await markInvoicePaid(app, locationId, invoiceId!, via);
+      const tag = String(md.tag || tagOf(product ?? { name }, product ? await linkOf(product.id) : undefined));
+      if (contactId) await addTags(app, locationId, contactId, [tag]);
       await db.run(`UPDATE stripe_checkouts SET status = 'paid', paid_at = ?, payment_intent = ?, subscription = ? WHERE id = ?`, now(), session.payment_intent ?? null, session.subscription ?? null, session.id);
-      if (contactId) logActivity(app, locationId, contactId, 'product.purchased', `Purchased: ${name} (${money(amount, currency)}) via ${via}`);
+      if (contactId) await logActivity(app, locationId, contactId, 'product.purchased', `Purchased: ${name} (${money(amount, currency)}) via ${via}`);
       app.events.emit(locationId, 'product.purchased', { contactId, productId: md.product_id, product: { id: md.product_id, name }, invoiceId, amount_cents: amount, currency, tag, sessionId: session.id, metadata: md });
-      push(locationId, `Neuer Kauf: ${name}`, `${email || 'Unknown'} · ${money(amount, currency)}`, `/app/invoices/${invoiceId}`);
+      await push(locationId, `Neuer Kauf: ${name}`, `${email || 'Unknown'} · ${money(amount, currency)}`, `/app/invoices/${invoiceId}`);
       if (contactId && (await account(locationId))?.options?.auto_send_receipt !== false) {
         const inv = parseJson((await db.get('SELECT * FROM invoices WHERE id = ?', invoiceId)), ['items']);
         void sendInvoice(app, locationId, inv, {
@@ -414,13 +414,13 @@ export const stripeModule: Module = {
           kind: 'invoice',
           contact_id: contactId,
           title: `${name} (Extension)`,
-          items: [{ name, description: product?.description ?? '', qty: 1, price_cents: Number(md.price_cents ?? product?.price_cents ?? 0), tax_rate: Number(md.tax_rate ?? defaultTax(locationId)) }],
+          items: [{ name, description: product?.description ?? '', qty: 1, price_cents: Number(md.price_cents ?? product?.price_cents ?? 0), tax_rate: Number(md.tax_rate ?? (await defaultTax(locationId))) }],
           currency: String(sinv.currency ?? 'eur').toUpperCase(),
           notes: 'Subscription renewal, paid for online via Stripe.',
         })).id;
       }
       await db.run(`UPDATE stripe_checkouts SET contact_id = ?, invoice_id = ?, status = 'paid', paid_at = ? WHERE id = ?`, contactId, invoiceId, now(), sinv.id);
-      markInvoicePaid(app, locationId, invoiceId, 'Stripe-Abo');
+      await markInvoicePaid(app, locationId, invoiceId, 'Stripe-Abo');
       return { handled: 'renewal', invoiceId };
     }
 
@@ -431,8 +431,8 @@ export const stripeModule: Module = {
       const row = parseJson((await db.get(`SELECT * FROM stripe_checkouts WHERE location_id = ? AND subscription = ? AND kind = 'product'`, locationId, sub.id)), ['meta']);
       if (!row?.contact_id) return { handled: 'ignored' };
       const tag = String(row.meta?.tag ?? md.tag ?? '');
-      if (tag) removeTags(app, locationId, row.contact_id, [tag]);
-      logActivity(app, locationId, row.contact_id, 'product.subscription_ended', 'Stripe subscription cancelled');
+      if (tag) await removeTags(app, locationId, row.contact_id, [tag]);
+      await logActivity(app, locationId, row.contact_id, 'product.subscription_ended', 'Stripe subscription cancelled');
       app.events.emit(locationId, 'product.subscription_ended', { contactId: row.contact_id, productId: row.product_id, subscription: sub.id });
       return { handled: 'subscription_ended' };
     }
@@ -442,7 +442,7 @@ export const stripeModule: Module = {
       const row = (await db.get('SELECT * FROM stripe_checkouts WHERE location_id = ? AND ((payment_intent IS NOT NULL AND payment_intent = ?) OR id = ?)', locationId, charge.payment_intent ?? '', charge.invoice ?? ''));
       if (!row) return { handled: 'ignored' };
       const amount = Number(charge.amount_refunded ?? 0);
-      if (row.contact_id) logActivity(app, locationId, row.contact_id, 'payment.refunded', `Stripe refund via ${money(amount, String(charge.currency ?? row.currency))}`);
+      if (row.contact_id) await logActivity(app, locationId, row.contact_id, 'payment.refunded', `Stripe refund via ${money(amount, String(charge.currency ?? row.currency))}`);
       app.events.emit(locationId, 'payment.refunded', { contactId: row.contact_id, invoiceId: row.invoice_id, productId: row.product_id, amount_cents: amount, currency: String(charge.currency ?? row.currency).toUpperCase(), full: charge.refunded === true, paymentIntent: charge.payment_intent ?? null });
       return { handled: 'refunded', invoiceId: row.invoice_id };
     }
@@ -455,7 +455,7 @@ export const stripeModule: Module = {
       if (md.location_id && md.location_id !== locationId) return { handled: 'ignored' };
       const first = subId ? (await db.get(`SELECT * FROM stripe_checkouts WHERE location_id = ? AND subscription = ? AND kind = 'product'`, locationId, subId)) : undefined;
       if (!first?.contact_id) return { handled: 'ignored' };
-      logActivity(app, locationId, first.contact_id, 'payment.failed', `Subscription payment failed (${money(Number(sinv.amount_due ?? 0), String(sinv.currency ?? first.currency))})`);
+      await logActivity(app, locationId, first.contact_id, 'payment.failed', `Subscription payment failed (${money(Number(sinv.amount_due ?? 0), String(sinv.currency ?? first.currency))})`);
       app.events.emit(locationId, 'payment.failed', { contactId: first.contact_id, productId: first.product_id, subscription: subId, amount_cents: Number(sinv.amount_due ?? 0), currency: String(sinv.currency ?? first.currency).toUpperCase(), reason: String(sinv.last_finalization_error?.code ?? 'renewal_failed'), attempt: Number(sinv.attempt_count ?? 1) });
       return { handled: 'payment_failed' };
     }
@@ -464,8 +464,8 @@ export const stripeModule: Module = {
       const md = session?.metadata ?? {};
       if (md.location_id !== locationId) return { handled: 'ignored' };
       // Other modules own sessions of their own (Team-Kalender: booking held for a payment): app.services.stripeSessions = [(locationId, session, type) => result | undefined].
-      for (const fn of (app.services.stripeSessions ?? []) as ((locationId: string, session: any, type: string) => { handled: string } | undefined)[]) {
-        const r = fn(locationId, session, type);
+      for (const fn of (app.services.stripeSessions ?? []) as ((locationId: string, session: any, type: string) => { handled: string } | undefined | Promise<{ handled: string } | undefined>)[]) {
+        const r = await fn(locationId, session, type);
         if (r) return r;
       }
       const paid = PAID_SESSION.has(session.payment_status);
@@ -474,7 +474,7 @@ export const stripeModule: Module = {
         if (type.endsWith('failed') && md.invoice_id) {
           const inv = (await db.get<any>('SELECT contact_id, number, kind, total_cents, paid_cents, credited_cents, deducted_cents, currency FROM invoices WHERE id = ? AND location_id = ?', md.invoice_id, locationId));
           if (inv?.contact_id) {
-            logActivity(app, locationId, inv.contact_id, 'invoice.payment_failed', `Payment for invoice ${inv.number} failed (Stripe)`);
+            await logActivity(app, locationId, inv.contact_id, 'invoice.payment_failed', `Payment for invoice ${inv.number} failed (Stripe)`);
             // what this payment was for: the session's amount (the open amount when it was made)
             app.events.emit(locationId, 'payment.failed', { contactId: inv.contact_id, invoiceId: md.invoice_id, amount_cents: Number(session.amount_total) || openCents(inv), currency: inv.currency, reason: 'async_payment_failed' });
           }
@@ -487,7 +487,7 @@ export const stripeModule: Module = {
         return { handled: 'pending' };
       }
       const ref = { sessionId: session.id, paymentIntent: session.payment_intent ?? undefined, amount: Number(session.amount_total ?? 0), currency: session.currency, email: normalizeEmail(session.customer_details?.email || session.customer_email || '') };
-      if (md.invoice_id) return completeInvoice(locationId, md.invoice_id, ref);
+      if (md.invoice_id) return (await completeInvoice(locationId, md.invoice_id, ref));
       if (md.product_id) return (await completeProduct(locationId, session));
       return { handled: 'ignored' };
     }
@@ -509,7 +509,7 @@ export const stripeModule: Module = {
         case 'payment_intent.succeeded': {
           const md = obj.metadata ?? {};
           if (md.location_id !== locationId || !md.invoice_id) return { handled: 'ignored' };
-          return completeInvoice(locationId, md.invoice_id, { paymentIntent: obj.id, amount: Number(obj.amount_received ?? obj.amount ?? 0), currency: obj.currency });
+          return (await completeInvoice(locationId, md.invoice_id, { paymentIntent: obj.id, amount: Number(obj.amount_received ?? obj.amount ?? 0), currency: obj.currency }));
         }
         case 'invoice.paid':
         case 'invoice.payment_succeeded':
@@ -522,8 +522,8 @@ export const stripeModule: Module = {
           return refunded(locationId, obj);
         default:
           // Other modules take further event types (accounting: payouts): app.services.stripeEvents = [(locationId, event) => result | undefined].
-          for (const fn of (app.services.stripeEvents ?? []) as ((locationId: string, event: any) => { handled: string } | undefined)[]) {
-            const r = fn(locationId, event);
+          for (const fn of (app.services.stripeEvents ?? []) as ((locationId: string, event: any) => { handled: string } | undefined | Promise<{ handled: string } | undefined>)[]) {
+            const r = await fn(locationId, event);
             if (r) return r;
           }
           return { handled: 'ignored' };
@@ -791,14 +791,14 @@ export const stripeModule: Module = {
         const session = await stripeRequest(key, 'POST', '/v1/checkout/sessions', params);
         if (!session?.url) throw new Error('Stripe did not return a payment page');
         await db.insert('stripe_checkouts', { id: session.id, location_id: p.location_id, kind: 'product', product_id: p.id, url: session.url, mode: recurring ? 'subscription' : 'payment', amount_cents: amount, currency: p.currency, status: 'open', email, meta, created_at: now() });
-        app.services.attribution?.checkout(ctx, p.location_id, session.id, ctx.body?._a);
+        await app.services.attribution?.checkout(ctx, p.location_id, session.id, ctx.body?._a);
         return redirect(session.url, 303);
       } catch (e) {
         return errorPage('Currently unavailable for purchase', (e as Error).message, back);
       }
     });
 
-    router.get('/buy/:key/danke', 'public', async (ctx) => {
+    const productThankYou = async (ctx: Ctx) => {
       const found = (await resolveProduct(ctx.params.key));
       const sid = String(ctx.query.get('session_id') ?? '');
       const row = /^cs_[A-Za-z0-9_]+$/.test(sid) ? (await db.get(`SELECT * FROM stripe_checkouts WHERE id = ? AND kind = 'product'`, sid)) : undefined;
@@ -823,7 +823,9 @@ export const stripeModule: Module = {
         : state === 'pending' ? 'Your payment is being processed (e.g. SEPA direct debit). You will receive an email as soon as it has been confirmed.'
         : 'We are currently confirming your payment. You will receive an email as soon as it has been received.';
       return html(publicPage({ title: 'Thank you!', body: `<div class="wrap" style="max-width:560px"><div class="card"><h1>Thank you for ${escapeHtml(found ? `„${name}“` : name)}!</h1><p>${escapeHtml(msg)}</p></div></div>` }));
-    });
+    };
+    router.get('/buy/:key/danke', 'public', productThankYou);
+    router.get('/buy/:key/thank-you', 'public', productThankYou);
   },
 };
 

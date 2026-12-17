@@ -20,7 +20,7 @@ beforeAll(async () => {
   t.app.services.aiFetch = fake;
   await t.setup();
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(200, 7)]);
 
@@ -175,18 +175,18 @@ describe('appointments in the customer portal', () => {
     const otto = (await t.api.post('/api/contacts', { first_name: 'Otto', email: 'otto-portal@example.com' })).data;
     const cal = (await t.api.post('/api/calendars', { name: 'Beratung' })).data;
     const at = (d: number) => new Date(Date.now() + d * 864e5).toISOString();
-    const add = (id: string, contact: string, start: string, title: string) =>
-      t.app.db.run("INSERT INTO appointments (id, location_id, calendar_id, contact_id, title, start_at, end_at, status, manage_token, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?)", id, loc, cal.id, contact, title, start, new Date(new Date(start).getTime() + 1800_000).toISOString(), `tok-${id}`, new Date().toISOString());
-    add('ap1', anna.id, at(2), 'Erstgespräch Anna');
-    add('ap2', anna.id, at(-5), 'Alter Termin');
-    add('ap3', otto.id, at(3), 'Termin von Otto');
+    const add = async (id: string, contact: string, start: string, title: string) =>
+      (await t.app.db.run("INSERT INTO appointments (id, location_id, calendar_id, contact_id, title, start_at, end_at, status, manage_token, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?)", id, loc, cal.id, contact, title, start, new Date(new Date(start).getTime() + 1800_000).toISOString(), `tok-${id}`, new Date().toISOString()));
+    await add('ap1', anna.id, at(2), 'Erstgespräch Anna');
+    await add('ap2', anna.id, at(-5), 'Alter Termin');
+    await add('ap3', otto.id, at(3), 'Termin von Otto');
     let n = 0;
-    const cookieOf = (cid: string) => {
+    const cookieOf = async (cid: string) => {
       const raw = `raw-${cid}-${n++}`;
-      t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(raw), loc, cid, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
+      await t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(raw), loc, cid, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
       return `pm_${loc}=${raw}`;
     };
-    const page = await t.api.raw(`/portal/${loc}/appointments`, { headers: { cookie: cookieOf(anna.id) } });
+    const page = await t.api.raw(`/portal/${loc}/appointments`, { headers: { cookie: (await cookieOf(anna.id)) } });
     const html = await page.text();
     expect(page.status).toBe(200);
     expect(html).toContain('Erstgespräch Anna');
@@ -194,7 +194,7 @@ describe('appointments in the customer portal', () => {
     expect(html).toContain('Alter Termin');
     expect(html).not.toContain('Termin von Otto');
     expect(html).toContain(`/book/${cal.slug}`);
-    const home = await (await t.api.raw(`/portal/${loc}`, { headers: { cookie: cookieOf(anna.id) } })).text();
+    const home = await (await t.api.raw(`/portal/${loc}`, { headers: { cookie: (await cookieOf(anna.id)) } })).text();
     expect(home).toContain('Meine Termine');
     expect((await t.api.raw(`/portal/${loc}/appointments`, { redirect: 'manual' })).status).toBe(401);
   });

@@ -505,7 +505,7 @@ export async function startWorkflow(app: App, wf: any, contactId: string, event:
     updated_at: now(),
   };
   await app.db.insert('workflow_runs', run);
-  logActivity(app, wf.location_id, contactId, 'workflow.started', `Workflow “${wf.name}” started`);
+  await logActivity(app, wf.location_id, contactId, 'workflow.started', `Workflow “${wf.name}” started`);
   return run.id;
 }
 
@@ -701,7 +701,7 @@ export async function execute(app: App, run: RunState, wf: any, opts: ExecOption
       const raw = await runAction(app, run, step, vars, fc);
       const out: ActionOutcome = typeof raw === 'string' ? { result: raw } : raw;
       if (out.vars) for (const [k, v] of Object.entries(out.vars)) (v === null || v === undefined ? delete run.vars[k] : (run.vars[k] = v));
-      if (out.fields && !dry) applyContactFields(app, run, out.fields);
+      if (out.fields && !dry) await applyContactFields(app, run, out.fields);
       if (out.contact_id && out.contact_id !== run.contact_id) {
         run.contact_id = out.contact_id;
         if (!dry) await app.db.run('UPDATE workflow_runs SET contact_id = ? WHERE id = ?', out.contact_id, run.id);
@@ -767,15 +767,15 @@ async function runAction(app: App, run: RunState, step: Step, vars: Record<strin
       return m.status;
     }
     case 'add_tag':
-      addTags(app, loc, cid, (step.tags ?? []).map(String));
+      await addTags(app, loc, cid, (step.tags ?? []).map(String));
       return (step.tags ?? []).join(', ');
     case 'remove_tag':
-      removeTags(app, loc, cid, (step.tags ?? []).map(String));
+      await removeTags(app, loc, cid, (step.tags ?? []).map(String));
       return (step.tags ?? []).join(', ');
     case 'update_field': {
       const field = String(step.field ?? '');
       const value = t(step.value);
-      applyContactFields(app, run, { [field]: value });
+      await applyContactFields(app, run, { [field]: value });
       return `${field} = ${value}`;
     }
     case 'set_dnd':
@@ -793,14 +793,14 @@ async function runAction(app: App, run: RunState, step: Step, vars: Record<strin
         if (step.create_if_missing === false) return 'no opportunity';
         return (await createOpportunity(app, loc, { pipeline_id: p.id, stage_id: step.stage_id, contact_id: cid, source: 'Workflow' })).id;
       }
-      updateOpportunity(app, loc, opp.id, { stage_id: step.stage_id });
+      await updateOpportunity(app, loc, opp.id, { stage_id: step.stage_id });
       return opp.id;
     }
     case 'set_opportunity_status': {
       const opp = (await app.db.get(`SELECT * FROM opportunities WHERE contact_id = ? ${step.pipeline_id ? 'AND pipeline_id = ?' : ''} ORDER BY updated_at DESC`, cid, ...(step.pipeline_id ? [step.pipeline_id] : [])));
       if (!opp) return 'no opportunity';
       // A lost deal needs a reason: the step's own (it may use variables), otherwise one that says "automation".
-      updateOpportunity(app, loc, opp.id, { status: step.status, ...(step.status === 'lost' ? { lost_reason: t(step.lost_reason) || AUTO_LOST_REASON } : {}) });
+      await updateOpportunity(app, loc, opp.id, { status: step.status, ...(step.status === 'lost' ? { lost_reason: t(step.lost_reason) || AUTO_LOST_REASON } : {}) });
       return step.status;
     }
     case 'create_task': {

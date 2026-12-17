@@ -49,11 +49,11 @@ beforeAll(async () => {
   await set('POST', '/api/agency/mail-accounts', { name: 'IMAP', host: 'imap.example.com', username: 'imap@example.com', password: `${S}-imap` });
   // Integrations whose setup calls the provider: stored the way the module stores them.
   const now = new Date().toISOString();
-  t.app.db.run(`INSERT INTO stripe_accounts (location_id, secret_key, webhook_secret, key_hint, updated_at) VALUES (?, ?, ?, '…1234', ?)`, L, sealWith(t.app.config, `${S}-stripe`), sealWith(t.app.config, `${S}-whsec`), now);
-  t.app.db.run(`INSERT INTO hubspot_connections (location_id, token_sealed, token_hint, created_at, updated_at) VALUES (?, ?, '…abcd', ?, ?)`, L, sealWith(t.app.config, `${S}-hubspot`), now, now);
-  t.app.db.run(`INSERT INTO umzug_connections (id, location_id, source, label, account, secret_sealed, hint, meta, created_at, updated_at) VALUES ('umconn00000000000000', ?, 'mailchimp', 'Muster', 'us12:muster', ?, '…8a13', '{}', ?, ?)`, L, sealWith(t.app.config, JSON.stringify({ api_key: `${S}-mailchimp-us12` })), now, now);
-  t.app.db.run(`INSERT INTO ads_accounts (location_id, platform, config, secrets, updated_at) VALUES (?, 'meta', '{}', ?, ?)`, L, sealWith(t.app.config, JSON.stringify({ access_token: `${S}-ads` })), now);
-  t.app.db.run(`INSERT INTO books_sync_settings (location_id, provider, enabled, secret_sealed, hint, options, updated_at) VALUES (?, 'lexware', 0, ?, '…1234', '{}', ?)`, L, sealWith(t.app.config, `${S}-lexware-key`), now);
+  await t.app.db.run(`INSERT INTO stripe_accounts (location_id, secret_key, webhook_secret, key_hint, updated_at) VALUES (?, ?, ?, '…1234', ?)`, L, sealWith(t.app.config, `${S}-stripe`), sealWith(t.app.config, `${S}-whsec`), now);
+  await t.app.db.run(`INSERT INTO hubspot_connections (location_id, token_sealed, token_hint, created_at, updated_at) VALUES (?, ?, '…abcd', ?, ?)`, L, sealWith(t.app.config, `${S}-hubspot`), now, now);
+  await t.app.db.run(`INSERT INTO umzug_connections (id, location_id, source, label, account, secret_sealed, hint, meta, created_at, updated_at) VALUES ('umconn00000000000000', ?, 'mailchimp', 'Muster', 'us12:muster', ?, '…8a13', '{}', ?, ?)`, L, sealWith(t.app.config, JSON.stringify({ api_key: `${S}-mailchimp-us12` })), now, now);
+  await t.app.db.run(`INSERT INTO ads_accounts (location_id, platform, config, secrets, updated_at) VALUES (?, 'meta', '{}', ?, ?)`, L, sealWith(t.app.config, JSON.stringify({ access_token: `${S}-ads` })), now);
+  await t.app.db.run(`INSERT INTO books_sync_settings (location_id, provider, enabled, secret_sealed, hint, options, updated_at) VALUES (?, 'lexware', 0, ?, '…1234', '{}', ?)`, L, sealWith(t.app.config, `${S}-lexware-key`), now);
 }, 120_000);
 
 afterAll(async () => {
@@ -67,10 +67,10 @@ describe('secrets never reach the browser', () => {
     const admin = client(t.base, { cookie: t.api.cookie, 'x-location-id': L });
     // Every id/key of every table, one or two per table.
     const values: string[] = [];
-    for (const [table, cols] of tableColumns(t.app)) {
+    for (const [table, cols] of (await tableColumns(t.app))) {
       const c = cols.includes('id') ? 'id' : cols.includes('key') ? 'key' : '';
       if (!c) continue;
-      for (const r of t.app.db.all(`SELECT "${c}" AS v FROM "${table}" LIMIT 2`)) if (typeof r.v === 'string') values.push(r.v);
+      for (const r of (await t.app.db.all(`SELECT "${c}" AS v FROM "${table}" LIMIT 2`))) if (typeof r.v === 'string') values.push(r.v);
     }
     values.push('meta', 'google', 'microsoft', 'whatsapp');
     // The database backup is a full copy by design (admin session only; secrets in it stay sealed).

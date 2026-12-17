@@ -109,7 +109,7 @@ export async function projectOut(app: App, locationId: string, rows: ProjectRow[
 }
 
 export async function listProjects(app: App, locationId: string, f: { status?: string; contact_id?: string; company_id?: string; q?: string } = {}): Promise<ProjectOut[]> {
-  ensureDefaultProject(app, locationId);
+  await ensureDefaultProject(app, locationId);
   const where = ['location_id = ?'];
   const params: any[] = [locationId];
   if (f.status === 'archived') where.push(`status = 'archived'`);
@@ -124,7 +124,7 @@ export async function listProjects(app: App, locationId: string, f: { status?: s
 
 export const getProjectOut = async (app: App, locationId: string, projectId: string): Promise<ProjectOut> => (await projectOut(app, locationId, [(await getProject(app, locationId, projectId))]))[0];
 
-function cleanProject(app: App, locationId: string, b: any, cur?: ProjectRow) {
+async function cleanProject(app: App, locationId: string, b: any, cur?: ProjectRow) {
   const out: Record<string, any> = {};
   if (b.name !== undefined || !cur) out.name = str(b.name, 'Name', { required: true, max: 120 });
   if (b.description !== undefined) out.description = str(b.description, 'Beschreibung', { max: 20_000 });
@@ -134,7 +134,7 @@ function cleanProject(app: App, locationId: string, b: any, cur?: ProjectRow) {
     if (cur?.is_default && b.status === 'archived') throw bad('Das Projekt „Allgemein“ lässt sich nicht archivieren');
     out.status = b.status;
   }
-  Object.assign(out, cleanLinks(app, locationId, b, cur));
+  Object.assign(out, await cleanLinks(app, locationId, b, cur));
   if (b.owner_id !== undefined) {
     out.owner_id = b.owner_id ? String(b.owner_id) : null;
     if (out.owner_id && !isTeamMember(app, locationId, out.owner_id)) throw bad('Verantwortliche Person nicht gefunden');
@@ -176,8 +176,8 @@ export async function templateOf(app: App, locationId: string, key: string): Pro
 
 export async function createProject(app: App, locationId: string, b: any, actor: Actor): Promise<ProjectOut> {
   const { db } = app;
-  ensureDefaultProject(app, locationId);
-  const f = cleanProject(app, locationId, b);
+  await ensureDefaultProject(app, locationId);
+  const f = await cleanProject(app, locationId, b);
   const tpl = b.template || b.template_id ? (await templateOf(app, locationId, String(b.template ?? b.template_id))) : undefined;
   const t = now();
   const row = {
@@ -200,7 +200,7 @@ export async function createProject(app: App, locationId: string, b: any, actor:
   };
   await db.tx(async () => {
     await db.insert('pm_projects', row);
-    insertStatuses(app, locationId, row.id, DEFAULT_STATUSES);
+    await insertStatuses(app, locationId, row.id, DEFAULT_STATUSES);
     if (tpl) await applyTemplate(app, row as ProjectRow, tpl.data, actor, { start: String(b.start ?? '') || undefined, creator: actor.id, inTx: true });
   });
   return getProjectOut(app, locationId, row.id);
@@ -208,7 +208,7 @@ export async function createProject(app: App, locationId: string, b: any, actor:
 
 export async function updateProject(app: App, locationId: string, projectId: string, b: any): Promise<ProjectOut> {
   const cur = (await getProject(app, locationId, projectId));
-  const patch = cleanProject(app, locationId, b, cur);
+  const patch = await cleanProject(app, locationId, b, cur);
   if (!Object.keys(patch).length) return getProjectOut(app, locationId, cur.id);
   await app.db.update('pm_projects', cur.id, { ...patch, updated_at: now() }, locationId);
   return getProjectOut(app, locationId, cur.id);
@@ -219,7 +219,7 @@ export async function deleteProject(app: App, locationId: string, projectId: str
   const { db } = app;
   const p = (await getProject(app, locationId, projectId));
   if (p.is_default) throw bad('Das Projekt „Allgemein“ lässt sich nicht löschen');
-  const home = ensureDefaultProject(app, locationId);
+  const home = await ensureDefaultProject(app, locationId);
   if (tasks === 'delete') {
     const files = (await db.all<{ file: string | null }>(`SELECT a.file FROM pm_attachments a JOIN tasks t ON t.id = a.task_id WHERE t.project_id = ? AND a.file IS NOT NULL`, p.id));
     await db.tx(async () => {
@@ -229,7 +229,7 @@ export async function deleteProject(app: App, locationId: string, projectId: str
     removeFiles(app, files.map((f) => f.file));
   } else {
     // Top-level tasks first; their subtasks follow them.
-    for (const t of (await db.all<{ id: string }>('SELECT id FROM tasks WHERE project_id = ? AND parent_id IS NULL', p.id))) updateTask(app, locationId, t.id, { project_id: home }, actor, { noRecurrence: true });
+    for (const t of (await db.all<{ id: string }>('SELECT id FROM tasks WHERE project_id = ? AND parent_id IS NULL', p.id))) await updateTask(app, locationId, t.id, { project_id: home }, actor, { noRecurrence: true });
     await db.run('DELETE FROM pm_projects WHERE id = ?', p.id);
   }
   app.events.emit(locationId, 'pm.project.deleted', { projectId: p.id, name: p.name });
@@ -242,7 +242,7 @@ export async function duplicateProject(app: App, locationId: string, projectId: 
   if (b.with_tasks === false) data.tasks = [];
   const tz = (await tzOf(app, locationId));
   const copy = (await createProject(app, locationId, { name: str(b.name, 'Name', { max: 120 }) || `${src.name} (Kopie)`, description: src.description, color: src.color, contact_id: src.contact_id, company_id: src.company_id, opportunity_id: src.opportunity_id, billable: !!src.billable, skip_weekends: !!src.skip_weekends, hourly_rate_cents: src.hourly_rate_cents }, actor));
-  applyTemplate(app, (await getProject(app, locationId, copy.id)), data, actor, { start: b.start ? String(b.start) : (dayOf(src.start_at, tz) ?? undefined), creator: actor.id });
+  await applyTemplate(app, (await getProject(app, locationId, copy.id)), data, actor, { start: b.start ? String(b.start) : (dayOf(src.start_at, tz) ?? undefined), creator: actor.id });
   return getProjectOut(app, locationId, copy.id);
 }
 

@@ -102,7 +102,7 @@ export async function keyUserFor(app: App, ctx: Ctx, raw: unknown): Promise<stri
   return u.id;
 }
 
-export function createLocation(db: any, name: string, timezone = 'Europe/Berlin', extra: Record<string, any> = {}) {
+export async function createLocation(db: any, name: string, timezone = 'Europe/Berlin', extra: Record<string, any> = {}) {
   const loc = {
     id: id(),
     name,
@@ -114,14 +114,14 @@ export function createLocation(db: any, name: string, timezone = 'Europe/Berlin'
     settings: extra.settings ?? { email: { provider: 'log' }, sms: { provider: 'log' } },
     created_at: now(),
   };
-  db.insert('locations', loc);
+  await db.insert('locations', loc);
   // Every sub-account starts with the default sales pipeline (English for Artemis Fusion).
   const pipeName = fe('Vertrieb', 'Sales');
   const stageNames = fe(
     ['Neuer Lead', 'Kontaktiert', 'Termin gebucht', 'Angebot', 'Gewonnen'],
     ['New lead', 'Contacted', 'Appointment booked', 'Proposal', 'Won'],
   );
-  db.insert('pipelines', {
+  await db.insert('pipelines', {
     id: id(),
     location_id: loc.id,
     name: pipeName,
@@ -173,7 +173,7 @@ export const coreModule: Module = {
     [
       '004-tasks-area',
       `UPDATE users SET permissions = json_insert(permissions, '$[#]', 'tasks')
-       WHERE permissions IS NOT NULL AND json_valid(permissions)
+       WHERE permissions IS NOT NULL AND json_valid(permissions) = 1
          AND EXISTS (SELECT 1 FROM json_each(users.permissions) WHERE value = 'contacts')
          AND NOT EXISTS (SELECT 1 FROM json_each(users.permissions) WHERE value = 'tasks');`,
     ],
@@ -195,7 +195,7 @@ export const coreModule: Module = {
       const password = checkPassword(ctx.body.password, 'Passwort');
       const user = { id: id(), email, name: str(ctx.body.name, 'Name') || email, password_hash: hashPassword(password), role: 'admin', locations: [], created_at: now() };
       await db.insert('users', user);
-      createLocation(db, str(ctx.body.locationName, 'Firma') || 'Meine Firma', str(ctx.body.timezone, 'Zeitzone') || 'Europe/Berlin');
+      await createLocation(db, str(ctx.body.locationName, 'Firma') || 'Meine Firma', str(ctx.body.timezone, 'Zeitzone') || 'Europe/Berlin');
       await startSession(ctx, app, user.id);
       return { user: userOut({ ...user, locations: '[]' }) };
     });
@@ -223,7 +223,7 @@ export const coreModule: Module = {
       // Unknown e-mails cost the same scrypt run, so response times don't reveal which accounts exist.
       const password = String(ctx.body.password ?? '').slice(0, 1024);
       if (!(await verifyPasswordAsync(password, u?.password_hash)) || !u) {
-        failed('login.failed', u?.id);
+        await failed('login.failed', u?.id);
         throw new HttpError(401, 'E-Mail oder Passwort falsch');
       }
       // Optional second factor (twofactor module): ask for the code before starting a session.
@@ -232,7 +232,7 @@ export const coreModule: Module = {
       if (second === 'needed') return { needs_code: true, ...((await app.services.secondFactorOptions?.(u, ctx)) ?? {}) };
       if (second === 'invalid') {
         // Wrong codes count against the account too: guessing 6 digits from many IPs must not work.
-        failed('login.2fa_failed', u.id);
+        await failed('login.2fa_failed', u.id);
         throw new HttpError(401, 'Code falsch');
       }
       loginAttempts.delete(key);
@@ -377,7 +377,7 @@ export const coreModule: Module = {
     );
     router.post('/api/api-keys', 'location', async (ctx) => {
       if (ctx.viaApiKey) throw new HttpError(403, 'API-Schlüssel können keine Schlüssel anlegen');
-      const userId = keyUserFor(app, ctx, ctx.body.user_id);
+      const userId = await keyUserFor(app, ctx, ctx.body.user_id);
       const key = `pghl_${token(24)}`;
       const row = { id: id(), location_id: ctx.locationId, name: str(ctx.body.name, 'Name') || 'API', key_hash: sha256(key), prefix: key.slice(0, 10), user_id: userId, scope: ctx.body.scope === 'read' ? 'read' : 'write', created_at: now() };
       await db.insert('api_keys', row);

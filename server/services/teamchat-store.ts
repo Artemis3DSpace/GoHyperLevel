@@ -185,8 +185,8 @@ export async function createChannel(app: App, ctx: Ctx, o: { name: string; kind:
   const ch: ChannelRow = { id: id(), location_id: location, kind: o.kind, name, topic: String(o.topic ?? '').slice(0, 250), dm_key: null, created_by: ctx.user.id, created_by_name: ctx.user.name, slack_mirror: 0, archived_at: null, last_message_at: null, created_at: now(), updated_at: now() };
   await app.db.tx(async () => {
     await app.db.insert('teamchat_channels', ch);
-    addMember(app, ch.id, ctx.user!.id, 'owner');
-    for (const uid of new Set(o.members ?? [])) if (uid !== ctx.user!.id) addInvited(app, ctx, ch, uid);
+    await addMember(app, ch.id, ctx.user!.id, 'owner');
+    for (const uid of new Set(o.members ?? [])) if (uid !== ctx.user!.id) await addInvited(app, ctx, ch, uid);
   });
   return ch;
 }
@@ -195,7 +195,7 @@ export async function createChannel(app: App, ctx: Ctx, o: { name: string; kind:
 export async function addInvited(app: App, ctx: Ctx, ch: ChannelRow, userId: string): Promise<boolean> {
   const u = (await userById(app, userId));
   if (!u || !mayChat(u, ch.location_id ?? ctx.locationId)) return false;
-  addMember(app, ch.id, u.id);
+  await addMember(app, ch.id, u.id);
   return true;
 }
 
@@ -214,7 +214,7 @@ export async function directChannel(app: App, ctx: Ctx, userIds: string[]): Prom
   const ch: ChannelRow = { id: id(), location_id: null, kind: ids.length === 2 ? 'dm' : 'group', name: '', topic: '', dm_key: key, created_by: ctx.user.id, created_by_name: ctx.user.name, slack_mirror: 0, archived_at: null, last_message_at: null, created_at: now(), updated_at: now() };
   await app.db.tx(async () => {
     await app.db.insert('teamchat_channels', ch);
-    for (const i of ids) addMember(app, ch.id, i, i === ctx.user!.id ? 'owner' : 'member');
+    for (const i of ids) await addMember(app, ch.id, i, i === ctx.user!.id ? 'owner' : 'member');
   });
   return ch;
 }
@@ -225,7 +225,7 @@ export async function ensureDefaultChannel(app: App, ctx: Ctx) {
   if ((await app.db.get(`SELECT 1 AS x FROM teamchat_channels WHERE location_id = ? AND kind IN ('public', 'private')`, ctx.locationId))) return;
   const ch: ChannelRow = { id: id(), location_id: ctx.locationId, kind: 'public', name: 'general', topic: 'Everything for the team', dm_key: null, created_by: null, created_by_name: 'HyperLevel', slack_mirror: 0, archived_at: null, last_message_at: null, created_at: now(), updated_at: now() };
   await app.db.insert('teamchat_channels', ch);
-  addMember(app, ch.id, ctx.user.id);
+  await addMember(app, ch.id, ctx.user.id);
 }
 
 /** What a channel is called to a person: its name, or the other people of a direct message. */
@@ -362,6 +362,8 @@ export async function messageOut(app: App, rows: MessageRow[]) {
   }
   const files = new Map<string, any[]>();
   for (const f of (await app.db.all<any>(`SELECT id, message_id, name, mime, size FROM teamchat_files WHERE message_id IN (${marks}) ORDER BY created_at`, ...ids))) files.set(f.message_id, [...(files.get(f.message_id) ?? []), { id: f.id, name: f.name, mime: f.mime, size: f.size, image: String(f.mime).startsWith('image/'), url: `/api/team-chat/files/${f.id}` }]);
+  const cards = new Map<string, Awaited<ReturnType<typeof cardsOf>>>();
+  for (const m of rows) cards.set(m.id, m.deleted_at ? [] : await cardsOf(app, m.body));
   return rows.map((m) => {
     const deleted = !!m.deleted_at;
     return {
@@ -374,7 +376,7 @@ export async function messageOut(app: App, rows: MessageRow[]) {
       html: deleted ? '' : renderChat(m.body),
       text: deleted ? '' : markdownToText(m.body),
       mentions: deleted ? [] : parse<string[]>(m.mentions, []),
-      cards: deleted ? [] : cardsOf(app, m.body),
+      cards: deleted ? [] : (cards.get(m.id) ?? []),
       files: deleted ? [] : (files.get(m.id) ?? []),
       reactions: deleted ? [] : [...(reacts.get(m.id) ?? [])].map(([emoji, users]) => ({ emoji, count: users.length, users })),
       reply_count: m.reply_count,
@@ -477,7 +479,7 @@ export async function postMessage(app: App, ctx: Ctx, ch: ChannelRow, input: Pos
     created_at: (await stampFor(app, ch.id)),
   };
   // writing in a public channel joins it
-  if (ch.kind === 'public' && actor.id && !input.as && !(await memberOf(app, ch.id, actor.id))) addMember(app, ch.id, actor.id);
+  if (ch.kind === 'public' && actor.id && !input.as && !(await memberOf(app, ch.id, actor.id))) await addMember(app, ch.id, actor.id);
   await app.db.tx(async () => {
     await app.db.insert('teamchat_messages', row);
     await app.db.run('UPDATE teamchat_channels SET last_message_at = ?, updated_at = ? WHERE id = ?', row.created_at, row.created_at, ch.id);
@@ -490,12 +492,12 @@ export async function postMessage(app: App, ctx: Ctx, ch: ChannelRow, input: Pos
     // the sender has read everything up to now
     if (actor.id) await app.db.run('UPDATE teamchat_members SET last_read_at = ? WHERE channel_id = ? AND user_id = ?', row.created_at, ch.id, actor.id);
   });
-  indexMessage(app, row);
+  await indexMessage(app, row);
   const [out] = (await messageOut(app, [row]));
-  publish(app, ch, 'message', out);
+  await publish(app, ch, 'message', out);
   if (parent) {
     const [p] = (await messageOut(app, [(await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', parent.id))!]));
-    publish(app, ch, 'message-edit', p);
+    await publish(app, ch, 'message-edit', p);
   }
   return { row, out, mentioned: input.quiet ? [] : m.ids };
 }
@@ -503,8 +505,8 @@ export async function postMessage(app: App, ctx: Ctx, ch: ChannelRow, input: Pos
 export async function indexMessage(app: App, row: Pick<MessageRow, 'id' | 'body' | 'deleted_at'>) {
   const r = (await app.db.get<{ r: number }>('SELECT rowid AS r FROM teamchat_messages WHERE id = ?', row.id));
   if (!r) return;
-  if (row.deleted_at) ftsOf(app).remove(r.r);
-  else ftsOf(app).upsert(r.r, { body: markdownToText(row.body) });
+  if (row.deleted_at) await ftsOf(app).remove(r.r);
+  else await ftsOf(app).upsert(r.r, { body: markdownToText(row.body) });
 }
 
 export async function editMessage(app: App, ctx: Ctx, ch: ChannelRow, msg: MessageRow, text: string): Promise<{ out: MessageOut; fresh: string[] }> {
@@ -518,9 +520,9 @@ export async function editMessage(app: App, ctx: Ctx, ch: ChannelRow, msg: Messa
   const before = new Set(parse<string[]>(msg.mentions, []));
   await app.db.run('UPDATE teamchat_messages SET body = ?, mentions = ?, edited_at = ? WHERE id = ?', m.body, JSON.stringify(m.ids), now(), msg.id);
   const fresh = (await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', msg.id))!;
-  indexMessage(app, fresh);
+  await indexMessage(app, fresh);
   const [out] = (await messageOut(app, [fresh]));
-  publish(app, ch, 'message-edit', out);
+  await publish(app, ch, 'message-edit', out);
   return { out, fresh: m.ids.filter((u) => !before.has(u)) };
 }
 
@@ -543,9 +545,9 @@ export async function deleteMessage(app: App, ctx: Ctx, ch: ChannelRow, role: Ro
     if (msg.thread_id) await app.db.run('UPDATE teamchat_messages SET reply_count = MAX(0, reply_count - 1) WHERE id = ?', msg.thread_id);
   });
   removeFiles(app, files);
-  indexMessage(app, { id: msg.id, body: '', deleted_at: now() });
+  await indexMessage(app, { id: msg.id, body: '', deleted_at: now() });
   const [out] = (await messageOut(app, [(await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', msg.id))!]));
-  publish(app, ch, 'message-delete', { id: msg.id, channel_id: ch.id, thread_id: msg.thread_id, message: out });
+  await publish(app, ch, 'message-delete', { id: msg.id, channel_id: ch.id, thread_id: msg.thread_id, message: out });
 }
 
 /** Deletes messages for good (retention, channel removal): files on disk, search index, rows. */
@@ -553,7 +555,7 @@ export async function purgeMessages(app: App, ids: string[]) {
   if (!ids.length) return;
   const marks = ids.map(() => '?').join(',');
   const files = (await app.db.all<{ file: string }>(`SELECT file FROM teamchat_files WHERE message_id IN (${marks})`, ...ids));
-  for (const r of (await app.db.all<{ r: number }>(`SELECT rowid AS r FROM teamchat_messages WHERE id IN (${marks})`, ...ids))) ftsOf(app).remove(r.r);
+  for (const r of (await app.db.all<{ r: number }>(`SELECT rowid AS r FROM teamchat_messages WHERE id IN (${marks})`, ...ids))) await ftsOf(app).remove(r.r);
   await app.db.run(`DELETE FROM teamchat_messages WHERE id IN (${marks})`, ...ids);
   removeFiles(app, files);
 }
@@ -571,7 +573,7 @@ export async function toggleReaction(app: App, ctx: Ctx, ch: ChannelRow, msg: Me
     await app.db.insert('teamchat_reactions', { message_id: msg.id, user_id: actor.id, emoji: e, created_at: now() });
   }
   const [out] = (await messageOut(app, [(await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', msg.id))!]));
-  publish(app, ch, 'reaction', { message_id: msg.id, channel_id: ch.id, reactions: out.reactions });
+  await publish(app, ch, 'reaction', { message_id: msg.id, channel_id: ch.id, reactions: out.reactions });
   return { active: !have, out };
 }
 
@@ -581,7 +583,7 @@ export async function setPinned(app: App, ctx: Ctx, ch: ChannelRow, msg: Message
   if (pinned && ((await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM teamchat_messages WHERE channel_id = ? AND pinned_at IS NOT NULL', ch.id))?.n ?? 0) >= LIMITS.pins) throw bad(`Maximum of ${LIMITS.pins} pinned messages`);
   await app.db.run('UPDATE teamchat_messages SET pinned_at = ?, pinned_by = ? WHERE id = ?', pinned ? now() : null, pinned ? actor.name : null, msg.id);
   const [out] = (await messageOut(app, [(await app.db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', msg.id))!]));
-  publish(app, ch, 'message-edit', out);
+  await publish(app, ch, 'message-edit', out);
   return out;
 }
 

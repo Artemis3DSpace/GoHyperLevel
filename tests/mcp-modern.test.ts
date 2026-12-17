@@ -31,7 +31,7 @@ async function post(key: string, body: unknown, headers: Record<string, string> 
 /** A modern request: version + capabilities in _meta, and the routing headers of the HTTP binding. */
 async function modern(key: string, method: string, params: Record<string, unknown> = {}, caps: Record<string, unknown> = {}, query = '') {
   const name = (params.name ?? params.uri) as string | undefined;
-  return post(key, { jsonrpc: '2.0', id: ++seq, method, params: { ...params, _meta: meta(caps) } }, { 'mcp-protocol-version': V, 'mcp-method': method, ...(name ? { 'mcp-name': name } : {}) }, query);
+  return (await post(key, { jsonrpc: '2.0', id: ++seq, method, params: { ...params, _meta: meta(caps) } }, { 'mcp-protocol-version': V, 'mcp-method': method, ...(name ? { 'mcp-name': name } : {}) }, query));
 }
 
 beforeAll(async () => {
@@ -152,9 +152,9 @@ describe('confirmation before sensitive tools (elicitation)', () => {
   const upload = async (path: string) => {
     const r = await modern(agencyKey, 'tools/call', { name: 'ghl_upload_files', arguments: { location_id: A, files: [{ path, content: 'hallo' }] } });
     expect(r.json.result.isError).toBe(false);
-    return t.app.db.get<any>('SELECT id FROM project_files WHERE location_id = ? AND path = ?', A, path)!.id as string;
+    return (await t.app.db.get<any>('SELECT id FROM project_files WHERE location_id = ? AND path = ?', A, path))!.id as string;
   };
-  const exists = (id: string) => !!t.app.db.get('SELECT 1 AS x FROM project_files WHERE id = ?', id);
+  const exists = async (id: string) => !!(await t.app.db.get('SELECT 1 AS x FROM project_files WHERE id = ?', id));
 
   it('asks first, runs only with the typed word and the untouched requestState', async () => {
     const fid = await upload('weg/a.txt');
@@ -164,12 +164,12 @@ describe('confirmation before sensitive tools (elicitation)', () => {
     const ask = first.inputRequests.confirm;
     expect(ask.method).toBe('elicitation/create');
     expect(ask.params.requestedSchema.properties.confirm.type).toBe('string');
-    expect(ask.params.message).toMatch(/Projektdatei löschen/);
-    expect(exists(fid)).toBe(true);
+    expect(ask.params.message).toMatch(/Delete project file/);
+    expect((await exists(fid))).toBe(true);
 
     const wrong = (await modern(agencyKey, 'tools/call', { name: 'ghl_delete_file', arguments: args, inputResponses: { confirm: { action: 'accept', content: { confirm: 'ja' } } }, requestState: first.requestState }, ELICIT)).json.result;
     expect(wrong.isError).toBe(true);
-    expect(exists(fid)).toBe(true);
+    expect((await exists(fid))).toBe(true);
     const declined = (await modern(agencyKey, 'tools/call', { name: 'ghl_delete_file', arguments: args, inputResponses: { confirm: { action: 'decline' } }, requestState: first.requestState }, ELICIT)).json.result;
     expect(declined.isError).toBe(true);
     // Another id, other key or a changed state: asked again, nothing deleted.
@@ -180,26 +180,26 @@ describe('confirmation before sensitive tools (elicitation)', () => {
     expect(otherCaller.resultType).toBe('input_required');
     const tampered = (await modern(agencyKey, 'tools/call', { name: 'ghl_delete_file', arguments: args, inputResponses: yes, requestState: `${first.requestState}x` }, ELICIT)).json.result;
     expect(tampered.resultType).toBe('input_required');
-    expect(exists(fid)).toBe(true);
+    expect((await exists(fid))).toBe(true);
 
     const ok = (await modern(agencyKey, 'tools/call', { name: 'ghl_delete_file', arguments: args, inputResponses: { confirm: { action: 'accept', content: { confirm: 'loeschen' } } }, requestState: first.requestState }, ELICIT)).json.result;
     expect(ok.resultType).toBe('complete');
     expect(ok.isError).toBe(false);
-    expect(exists(fid)).toBe(false);
+    expect((await exists(fid))).toBe(false);
   });
 
   it('also guards tools run through ghl_execute; clients without elicitation run as before', async () => {
     const fid = await upload('weg/b.txt');
     const viaExecute = (await modern(agencyKey, 'tools/call', { name: 'ghl_execute', arguments: { tool: 'ghl_delete_file', arguments: { location_id: A, id: fid } } }, ELICIT, '?tools=compact')).json.result;
     expect(viaExecute.resultType).toBe('input_required');
-    expect(exists(fid)).toBe(true);
+    expect((await exists(fid))).toBe(true);
     const noElicit = (await modern(agencyKey, 'tools/call', { name: 'ghl_delete_file', arguments: { location_id: A, id: fid } })).json.result;
     expect(noElicit.isError).toBe(false);
-    expect(exists(fid)).toBe(false);
+    expect((await exists(fid))).toBe(false);
     const fid2 = await upload('weg/c.txt');
     const legacy = (await post(agencyKey, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ghl_delete_file', arguments: { location_id: A, id: fid2 } } })).json.result;
     expect(legacy.isError).toBe(false);
-    expect(exists(fid2)).toBe(false);
+    expect((await exists(fid2))).toBe(false);
   });
 
   it('builds tick or typed-word forms and reads the answers', () => {
@@ -222,7 +222,7 @@ describe('Tasks for long-running tools', () => {
     expect(created.resultType).toBe('task');
     expect(created.status).toBe('working');
     expect(created.pollIntervalMs).toBeGreaterThan(0);
-    expect(t.app.db.get('SELECT status FROM mcp_tasks WHERE id = ?', created.taskId)).toBeTruthy();
+    expect((await t.app.db.get('SELECT status FROM mcp_tasks WHERE id = ?', created.taskId))).toBeTruthy();
     let task: any;
     for (let i = 0; i < 40; i++) {
       task = (await modern(agencyKey, 'tasks/get', { taskId: created.taskId }, TASKS)).json.result;
@@ -265,7 +265,7 @@ describe('File Uploads', () => {
     const target = first.uploads[0];
     expect(target.fileId).toBe('file-1');
     expect(target.credentials).toBe('include');
-    expect(t.app.db.get('SELECT 1 AS x FROM project_files WHERE path = ?', 'belege/beleg.pdf')).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 AS x FROM project_files WHERE path = ?', 'belege/beleg.pdf'))).toBeUndefined();
 
     const url = new URL(target.url);
     const put = (key: string, body: Buffer) => fetch(`${t.base}${url.pathname}`, { method: 'PUT', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/octet-stream' }, body });
@@ -278,7 +278,7 @@ describe('File Uploads', () => {
     expect(changed.json.error.code).toBe(-32602);
     const second = (await modern(agencyKey, 'tools/call', { name: 'ghl_upload_file', arguments: args, requestState: first.requestState }, FILES)).json.result;
     expect(second.isError).toBe(false);
-    const row = t.app.db.get<any>('SELECT data, mime FROM project_files WHERE location_id = ? AND path = ?', A, 'belege/beleg.pdf');
+    const row = (await t.app.db.get<any>('SELECT data, mime FROM project_files WHERE location_id = ? AND path = ?', A, 'belege/beleg.pdf'));
     expect(Buffer.from(row.data).equals(bytes)).toBe(true);
     expect(row.mime).toBe('application/pdf');
     expect((await modern(agencyKey, 'tools/call', { name: 'ghl_upload_file', arguments: args, requestState: first.requestState }, FILES)).json.error.code).toBe(-32602);

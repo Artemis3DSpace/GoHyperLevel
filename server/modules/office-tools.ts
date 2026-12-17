@@ -164,7 +164,7 @@ export const officeToolsModule: Module = {
       if (!commands.length) throw bad('No changes specified (commands or writes)');
       const actor = (await actorOf(app, ctx));
       // refuse early (before minutes of engine work) – and again when storing
-      assertWritable(app, f, actor);
+      await assertWritable(app, f, actor);
       const base = b.base_version === undefined || b.base_version === null ? null : Number(b.base_version);
       if (base !== null && (!Number.isInteger(base) || base < 1)) throw bad('base_version must be a version number');
       const message = str(b.message, 'Note', { max: LIMITS.message }) || (actor.kind === 'agent' ? 'Edited by AI agent' : 'Edited via API');
@@ -173,7 +173,7 @@ export const officeToolsModule: Module = {
       const fresh = (await getFile(app, ctx.locationId, f.id));
       if (fresh.version !== f.version && base === null) throw new HttpError(409, `${fresh.updated_by_name || 'Someone'} saved a new version while editing – please try again`, { current_version: fresh.version });
       const v = (await saveVersion(app, ctx, fresh, out, { actor, message, baseVersion: base }));
-      return { ...fileOut(app, fresh as FileRow & Record<string, unknown>), saved_version: v.version, commands: commands.length };
+      return { ...(await fileOut(app, fresh as FileRow & Record<string, unknown>)), saved_version: v.version, commands: commands.length };
     });
 
     /**
@@ -190,13 +190,13 @@ export const officeToolsModule: Module = {
       if (buf.readUInt32LE(0) !== 0x04034b50) throw bad('Not a valid editor presentation format');
       if (!enginePath(f.kind)) throw new HttpError(503, 'The editor saves presentations in its own format; the Office engine (PGHL_OFFICE_BIN_DIR) is required to convert them. In the editor, choose “File → Export → PowerPoint Presentation (.pptx)”.');
       const actor = (await actorOf(app, ctx));
-      assertWritable(app, f, actor);
+      await assertWritable(app, f, actor);
       const pptx = await engineConvertNative(f.kind, buf, 'deckcraft', { maxBytes: maxFileBytes() });
       const base = Number(param(ctx, 'base_version') ?? 0);
       const force = [true, 'true', '1', 1].includes(param(ctx, 'force') as never);
       const message = str(param(ctx, 'message'), 'Note', { max: LIMITS.message }) || 'Saved in editor';
       const v = (await saveVersion(app, ctx, (await getFile(app, ctx.locationId, f.id)), pptx, { actor, message, baseVersion: Number.isInteger(base) && base > 0 ? base : null, force }));
-      return { ...fileOut(app, (await getFile(app, ctx.locationId, f.id)) as FileRow & Record<string, unknown>), saved_version: v.version };
+      return { ...(await fileOut(app, (await getFile(app, ctx.locationId, f.id)) as FileRow & Record<string, unknown>)), saved_version: v.version };
     });
 
     router.post('/api/office/files/:id/export-pdf', 'location', async (ctx) => {

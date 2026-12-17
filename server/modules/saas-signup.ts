@@ -169,7 +169,7 @@ export const saasSignupModule: Module = {
       try {
         await mailer(sender, { to: r.user.email, subject: m.subject, text: m.text, html: htmlBody });
       } catch (e) {
-        logSaasEvent(app, r.loc.id, 'mail_failed', `Einladung an ${r.user.email}: ${(e as Error).message}`);
+        await logSaasEvent(app, r.loc.id, 'mail_failed', `Einladung an ${r.user.email}: ${(e as Error).message}`);
       }
     }
 
@@ -179,7 +179,7 @@ export const saasSignupModule: Module = {
       const plan = (await planById(app, signup.plan_id));
       if (!plan) throw new Error('Tarif nicht gefunden');
       const s = (await saasSettings(app));
-      const loc = createLocation(db, signup.company, 'Europe/Berlin', { email: signup.email, phone: signup.phone });
+      const loc = await createLocation(db, signup.company, 'Europe/Berlin', { email: signup.email, phone: signup.phone });
       const snapId = plan.snapshot_id || s.default_snapshot_id;
       const snap = snapId ? (await db.get('SELECT * FROM snapshots WHERE id = ?', snapId)) : undefined;
       if (snap) {
@@ -189,7 +189,7 @@ export const saasSignupModule: Module = {
           if (data.pipelines.length) await db.run('DELETE FROM pipelines WHERE location_id = ?', loc.id);
           await applySnapshot(app, loc.id, data, { activateWorkflows: s.activate_workflows });
         } catch (e) {
-          logSaasEvent(app, loc.id, 'snapshot_failed', (e as Error).message);
+          await logSaasEvent(app, loc.id, 'snapshot_failed', (e as Error).message);
         }
       }
       let user = (await db.get('SELECT * FROM users WHERE email = ?', signup.email));
@@ -205,13 +205,13 @@ export const saasSignupModule: Module = {
         isNew = true;
       }
       const fields = stripe?.sub
-        ? fromStripeSub(app, stripe.sub)
+        ? await fromStripeSub(app, stripe.sub)
         : stripe
           ? { billing: 'stripe' as const, status: plan.trial_days ? ('trialing' as const) : ('active' as const), stripe_subscription: stripe.subId ?? '', stripe_customer: stripe.customer ?? '' }
           : { billing: 'manual' as const, status: 'active' as const };
-      upsertSubscription(app, { interval: signup.interval === 'year' ? 'year' : 'month', ...fields, location_id: loc.id, plan_id: plan.id, email: signup.email });
+      await upsertSubscription(app, { interval: signup.interval === 'year' ? 'year' : 'month', ...fields, location_id: loc.id, plan_id: plan.id, email: signup.email });
       await db.run(`UPDATE saas_signups SET status = 'done', location_id = ?, user_id = ?, new_user = ?, completed_at = ?, error = '' WHERE id = ?`, loc.id, user.id, isNew ? 1 : 0, now(), signup.id);
-      logSaasEvent(app, loc.id, 'signup', `${signup.company} · ${plan.name} (${signup.interval === 'year' ? 'jährlich' : 'monatlich'}${stripe ? '' : ', ohne Stripe'})`);
+      await logSaasEvent(app, loc.id, 'signup', `${signup.company} · ${plan.name} (${signup.interval === 'year' ? 'jährlich' : 'monatlich'}${stripe ? '' : ', ohne Stripe'})`);
       return { loc, user, isNew, plan };
     }
 
@@ -430,7 +430,7 @@ ${error ? `<div class="error" role="alert">${escapeHtml(error)}</div>` : ''}
       await db.insert('sessions', { token_hash: sha256(t), user_id: found.user.id, created_at: now(), expires_at: new Date(Date.now() + SESSION_DAYS * 864e5).toISOString() });
       await app.services.onSessionStart?.(sha256(t), ctx, found.user.id);
       ctx.setCookie(SESSION_COOKIE, t, { maxAge: SESSION_DAYS * 86400 });
-      logSaasEvent(app, found.inv.location_id, 'invite_accepted', found.user.email);
+      await logSaasEvent(app, found.inv.location_id, 'invite_accepted', found.user.email);
       return redirect('/app', 303);
     });
 

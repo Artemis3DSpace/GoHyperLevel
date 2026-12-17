@@ -1,3 +1,4 @@
+import { asyncFlatMap, asyncMap } from '../server/core/async.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startTestApp } from './helpers.js';
 import { CHARTS, DEFAULT_MAPPING, MAPPING_KEYS, type Standard } from '../server/services/acc-chart.js';
@@ -153,8 +154,8 @@ async function enable(standard: Standard = 'skr03') {
 }
 
 const ids: Record<string, string> = {};
-const post = (date: string, text: string, postings: any[], extra: Record<string, unknown> = {}) => {
-  const out = postEntry(t.app, loc, { date, text, postings, ...extra });
+const post = async (date: string, text: string, postings: any[], extra: Record<string, unknown> = {}) => {
+  const out = (await postEntry(t.app, loc, { date, text, postings, ...extra }));
   return out.entry;
 };
 
@@ -164,24 +165,24 @@ beforeAll(async () => {
   loc = t.api.location;
   await enable('skr03');
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('the journal', () => {
   it('posts a balanced entry, numbers it and chains it to the previous one', async () => {
-    const e1 = post('2025-01-02', 'Einlage', [{ debit: '1200', credit: '1890', amount_cents: 100000, tax_code: 'none' }]);
-    const e2 = post('2025-01-03', 'Bürobedarf', [{ debit: '4930', credit: '1200', amount_cents: 11900, tax_code: 'vst19' }], { doc_ref: 'RE-77', party_name: 'Papier AG' });
+    const e1 = (await post('2025-01-02', 'Einlage', [{ debit: '1200', credit: '1890', amount_cents: 100000, tax_code: 'none' }]));
+    const e2 = (await post('2025-01-03', 'Bürobedarf', [{ debit: '4930', credit: '1200', amount_cents: 11900, tax_code: 'vst19' }], { doc_ref: 'RE-77', party_name: 'Papier AG' }));
     expect(e1.number).toBe('B-000001');
     expect(e2.number).toBe('B-000002');
     expect(e2.prev_hash).toBe(e1.hash);
     expect(e2.lines.map((l) => [l.account, l.side, l.cents])).toEqual([['4930', 'S', 10000], ['1576', 'S', 1900], ['1200', 'H', 11900]]);
     expect(balance(e2.lines).balanced).toBe(true);
-    expect(verifyChain(t.app, loc)).toMatchObject({ ok: true, checked: 2 });
+    expect((await verifyChain(t.app, loc))).toMatchObject({ ok: true, checked: 2 });
   });
 
   it('is idempotent per source key and refuses unbalanced or incomplete input over the API', async () => {
     const input = { date: '2025-01-04', text: 'Einmalig', source_key: 'test:once', postings: [{ debit: '1200', credit: '8200', amount_cents: 500, tax_code: 'ust0' }] };
-    const a = postEntry(t.app, loc, input);
-    const b = postEntry(t.app, loc, input);
+    const a = (await postEntry(t.app, loc, input));
+    const b = (await postEntry(t.app, loc, input));
     expect(a.created).toBe(true);
     expect(b.created).toBe(false);
     expect(b.entry.id).toBe(a.entry.id);
@@ -195,15 +196,15 @@ describe('the journal', () => {
   });
 
   it('never changes or deletes a posted entry: the database refuses, a Storno cancels', async () => {
-    const e = post('2025-02-01', 'Falsch gebucht', [{ debit: '4930', credit: '1200', amount_cents: 2380, tax_code: 'vst19' }], { doc_ref: 'X-1' });
+    const e = (await post('2025-02-01', 'Falsch gebucht', [{ debit: '4930', credit: '1200', amount_cents: 2380, tax_code: 'vst19' }], { doc_ref: 'X-1' }));
     const db = t.app.db;
-    expect(() => db.run('UPDATE acc_entries SET text = ? WHERE id = ?', 'manipuliert', e.id)).toThrow(/unveränderbar/);
-    expect(() => db.run('UPDATE acc_entries SET date = ? WHERE id = ?', '2025-03-01', e.id)).toThrow(/unveränderbar/);
-    expect(() => db.run('UPDATE acc_lines SET cents = 1 WHERE entry_id = ?', e.id)).toThrow(/unveränderbar/);
-    expect(() => db.run('DELETE FROM acc_lines WHERE entry_id = ?', e.id)).toThrow(/nicht löschen/);
-    expect(() => db.run('DELETE FROM acc_entries WHERE id = ?', e.id)).toThrow(/nicht löschen/);
-    expect(() => db.run('UPDATE acc_audit SET detail = ? WHERE location_id = ?', 'x', loc)).toThrow(/unveränderbar/);
-    expect(() => db.run('DELETE FROM acc_audit WHERE location_id = ?', loc)).toThrow(/unveränderbar/);
+    await expect((async () => await db.run('UPDATE acc_entries SET text = ? WHERE id = ?', 'manipuliert', e.id))()).rejects.toThrow(/unveränderbar/);
+    await expect((async () => await db.run('UPDATE acc_entries SET date = ? WHERE id = ?', '2025-03-01', e.id))()).rejects.toThrow(/unveränderbar/);
+    await expect((async () => await db.run('UPDATE acc_lines SET cents = 1 WHERE entry_id = ?', e.id))()).rejects.toThrow(/unveränderbar/);
+    await expect((async () => await db.run('DELETE FROM acc_lines WHERE entry_id = ?', e.id))()).rejects.toThrow(/nicht löschen/);
+    await expect((async () => await db.run('DELETE FROM acc_entries WHERE id = ?', e.id))()).rejects.toThrow(/nicht löschen/);
+    await expect((async () => await db.run('UPDATE acc_audit SET detail = ? WHERE location_id = ?', 'x', loc))()).rejects.toThrow(/unveränderbar/);
+    await expect((async () => await db.run('DELETE FROM acc_audit WHERE location_id = ?', loc))()).rejects.toThrow(/unveränderbar/);
 
     const r = await api().post(`/api/accounting/entries/${e.id}/storno`, { reason: 'Doppelt erfasst', date: '2025-02-02' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
@@ -215,16 +216,16 @@ describe('the journal', () => {
     expect([...net.values()].every((v) => v === 0)).toBe(true);
     const detail = (await api().get(`/api/accounting/entries/${e.id}`)).data;
     expect(detail.reversal.id).toBe(r.data.id);
-    expect(db.get<any>('SELECT reversed_by FROM acc_entries WHERE id = ?', e.id)!.reversed_by).toBe(r.data.id);
+    expect((await db.get<any>('SELECT reversed_by FROM acc_entries WHERE id = ?', e.id))!.reversed_by).toBe(r.data.id);
     // Once cancelled, neither again nor the storno itself.
     expect((await api().post(`/api/accounting/entries/${e.id}/storno`, {})).data.error).toMatch(/schon storniert/);
     expect((await api().post(`/api/accounting/entries/${r.data.id}/storno`, {})).data.error).toMatch(/Storno-Buchung/);
-    expect(() => db.run('UPDATE acc_entries SET reversed_by = ? WHERE id = ?', 'other', e.id)).toThrow(/schon storniert/);
-    expect(verifyChain(t.app, loc).ok).toBe(true);
+    await expect((async () => await db.run('UPDATE acc_entries SET reversed_by = ? WHERE id = ?', 'other', e.id))()).rejects.toThrow(/schon storniert/);
+    expect((await verifyChain(t.app, loc)).ok).toBe(true);
   });
 
   it('locks months for good (Festschreibung): no booking into them, no unlocking, storno only in an open month', async () => {
-    const jan = post('2025-04-02', 'April-Buchung', [{ debit: '4930', credit: '1200', amount_cents: 1190, tax_code: 'vst19' }]);
+    const jan = (await post('2025-04-02', 'April-Buchung', [{ debit: '4930', credit: '1200', amount_cents: 1190, tax_code: 'vst19' }]));
     const lock = await api().post('/api/accounting/periods/lock', { through: '2025-04' });
     expect(lock.status).toBe(200);
     expect(lock.data.locked).toContain('2025-04');
@@ -235,8 +236,8 @@ describe('the journal', () => {
     expect(refused.status).toBe(409);
     expect(refused.data.error).toMatch(/festgeschrieben/);
     // The database itself keeps a locked month locked.
-    expect(() => t.app.db.run('UPDATE acc_periods SET locked_at = NULL WHERE location_id = ?', loc)).toThrow(/nicht wieder öffnen/);
-    expect(() => t.app.db.run('DELETE FROM acc_periods WHERE location_id = ?', loc)).toThrow(/nicht wieder öffnen/);
+    await expect((async () => await t.app.db.run('UPDATE acc_periods SET locked_at = NULL WHERE location_id = ?', loc))()).rejects.toThrow(/nicht wieder öffnen/);
+    await expect((async () => await t.app.db.run('DELETE FROM acc_periods WHERE location_id = ?', loc))()).rejects.toThrow(/nicht wieder öffnen/);
     // Storno of an entry in a locked month: not on that date, but on an open one.
     const onLocked = await api().post(`/api/accounting/entries/${jan.id}/storno`, { date: '2025-04-30' });
     expect(onLocked.status).toBe(409);
@@ -249,20 +250,20 @@ describe('the journal', () => {
   });
 
   it('detects tampering behind the application (hash chain) and keeps the audit trail', async () => {
-    expect(verifyChain(t.app, loc).ok).toBe(true);
+    expect((await verifyChain(t.app, loc)).ok).toBe(true);
     const db = t.app.db;
-    const e = db.get<any>(`SELECT id, number FROM acc_entries WHERE location_id = ? AND number = 'B-000002'`, loc)!;
+    const e = (await db.get<any>(`SELECT id, number FROM acc_entries WHERE location_id = ? AND number = 'B-000002'`, loc))!;
     // Someone with database access drops the guard and edits an amount.
-    db.raw.exec('DROP TRIGGER acc_lines_no_update');
-    db.run(`UPDATE acc_lines SET cents = cents + 1 WHERE entry_id = ? AND side = 'S' AND is_tax = 0`, e.id);
-    const broken = verifyChain(t.app, loc);
+    await db.exec('ALTER TABLE acc_lines DISABLE TRIGGER acc_lines_no_update');
+    await db.run(`UPDATE acc_lines SET cents = cents + 1 WHERE entry_id = ? AND side = 'S' AND is_tax = 0`, e.id);
+    const broken = (await verifyChain(t.app, loc));
     expect(broken.ok).toBe(false);
     expect(broken.reason).toContain('B-000002');
     const verify = (await api().get('/api/accounting/verify')).data;
     expect(verify.ok).toBe(false);
-    db.run(`UPDATE acc_lines SET cents = cents - 1 WHERE entry_id = ? AND side = 'S' AND is_tax = 0`, e.id);
-    db.raw.exec(`CREATE TRIGGER acc_lines_no_update BEFORE UPDATE ON acc_lines BEGIN SELECT RAISE(ABORT, 'Gebuchte Buchungen sind unveränderbar (GoBD) – bitte stornieren'); END;`);
-    expect(verifyChain(t.app, loc).ok).toBe(true);
+    await db.run(`UPDATE acc_lines SET cents = cents - 1 WHERE entry_id = ? AND side = 'S' AND is_tax = 0`, e.id);
+    await db.exec('ALTER TABLE acc_lines ENABLE TRIGGER acc_lines_no_update');
+    expect((await verifyChain(t.app, loc)).ok).toBe(true);
     const audit = (await api().get('/api/accounting/audit?limit=200')).data as any[];
     expect(audit.length).toBeGreaterThan(5);
     expect(audit.some((a) => a.action === 'entry.storno')).toBe(true);
@@ -271,51 +272,51 @@ describe('the journal', () => {
 
 describe('invoice auto-posting', () => {
   it('books issue and payment of HyperLevel invoices, once, with the invoice numbers as document numbers', async () => {
-    const mk = (items: any[], extra: any = {}) => createInvoice(t.app, loc, { items, ...extra });
-    const a0 = mk([{ name: 'Beratung', qty: 1, price_cents: 100000, tax_rate: 19 }], { issued_at: '2025-06-10T09:00:00Z', title: 'Juni' });
-    const b0 = mk([{ name: 'Buch', qty: 2, price_cents: 5000, tax_rate: 7 }, { name: 'Beratung', qty: 1, price_cents: 20000, tax_rate: 19 }], { issued_at: '2025-06-12T09:00:00Z' });
+    const mk = async (items: any[], extra: any = {}) => (await createInvoice(t.app, loc, { items, ...extra }));
+    const a0 = (await mk([{ name: 'Beratung', qty: 1, price_cents: 100000, tax_rate: 19 }], { issued_at: '2025-06-10T09:00:00Z', title: 'Juni' }));
+    const b0 = (await mk([{ name: 'Buch', qty: 2, price_cents: 5000, tax_rate: 7 }, { name: 'Beratung', qty: 1, price_cents: 20000, tax_rate: 19 }], { issued_at: '2025-06-12T09:00:00Z' }));
     ids.a = a0.id;
     ids.b = b0.id;
     // A draft is not booked.
-    expect(syncInvoices(t.app, loc)).toMatchObject({ posted: 0 });
+    expect((await syncInvoices(t.app, loc))).toMatchObject({ posted: 0 });
     // Finalising gives the number (drafts have none) and makes the invoice bookable.
-    const a = finaliseInvoice(t.app, loc, a0.id).invoice;
-    const b = finaliseInvoice(t.app, loc, b0.id).invoice;
+    const a = (await finaliseInvoice(t.app, loc, a0.id)).invoice;
+    const b = (await finaliseInvoice(t.app, loc, b0.id)).invoice;
     expect(a.number).toMatch(/^RE-\d+$/);
-    expect(syncInvoices(t.app, loc)).toMatchObject({ posted: 2, payments: 0, errors: [] });
-    expect(syncInvoices(t.app, loc)).toMatchObject({ posted: 0, payments: 0 });
-    const ea = t.app.db.get<any>(`SELECT * FROM acc_entries WHERE location_id = ? AND source_key = ?`, loc, `invoice:${a.id}:issue`)!;
+    expect((await syncInvoices(t.app, loc))).toMatchObject({ posted: 2, payments: 0, errors: [] });
+    expect((await syncInvoices(t.app, loc))).toMatchObject({ posted: 0, payments: 0 });
+    const ea = (await t.app.db.get<any>(`SELECT * FROM acc_entries WHERE location_id = ? AND source_key = ?`, loc, `invoice:${a.id}:issue`))!;
     expect(ea.doc_ref).toBe(a.number);
     expect(ea.date).toBe('2025-06-10');
-    const lines = t.app.db.all<any>('SELECT account, side, cents FROM acc_lines WHERE entry_id = ? ORDER BY line_no', ea.id);
+    const lines = (await t.app.db.all<any>('SELECT account, side, cents FROM acc_lines WHERE entry_id = ? ORDER BY line_no', ea.id));
     expect(lines).toEqual([{ account: '8400', side: 'H', cents: 100000 }, { account: '1776', side: 'H', cents: 19000 }, { account: '1400', side: 'S', cents: 119000 }]);
     // Two rates → two postings, ledger total = invoice total.
-    const eb = t.app.db.all<any>(`SELECT l.account, l.side, l.cents FROM acc_lines l JOIN acc_entries e ON e.id = l.entry_id WHERE e.source_key = ? AND l.account = '1400'`, `invoice:${b.id}:issue`);
+    const eb = (await t.app.db.all<any>(`SELECT l.account, l.side, l.cents FROM acc_lines l JOIN acc_entries e ON e.id = l.entry_id WHERE e.source_key = ? AND l.account = '1400'`, `invoice:${b.id}:issue`));
     expect(eb.reduce((n, l) => n + l.cents, 0)).toBe(b.total_cents);
-    expect(JSON.parse(t.app.db.get<any>('SELECT postings FROM acc_entries WHERE source_key = ?', `invoice:${b.id}:issue`)!.postings)).toHaveLength(2);
+    expect(JSON.parse((await t.app.db.get<any>('SELECT postings FROM acc_entries WHERE source_key = ?', `invoice:${b.id}:issue`))!.postings)).toHaveLength(2);
     // Payment.
-    t.app.db.run(`UPDATE invoices SET status = 'paid', paid_at = '2025-06-20T10:00:00Z' WHERE id = ?`, a.id);
-    expect(syncInvoices(t.app, loc)).toMatchObject({ posted: 0, payments: 1 });
-    expect(syncInvoices(t.app, loc)).toMatchObject({ payments: 0 });
-    const pay = t.app.db.get<any>(`SELECT * FROM acc_entries WHERE source_key = ?`, `invoice:${a.id}:payment`)!;
+    await t.app.db.run(`UPDATE invoices SET status = 'paid', paid_at = '2025-06-20T10:00:00Z' WHERE id = ?`, a.id);
+    expect((await syncInvoices(t.app, loc))).toMatchObject({ posted: 0, payments: 1 });
+    expect((await syncInvoices(t.app, loc))).toMatchObject({ payments: 0 });
+    const pay = (await t.app.db.get<any>(`SELECT * FROM acc_entries WHERE source_key = ?`, `invoice:${a.id}:payment`))!;
     expect(pay.date).toBe('2025-06-20');
-    expect(t.app.db.all<any>('SELECT account, side, cents FROM acc_lines WHERE entry_id = ? ORDER BY line_no', pay.id)).toEqual([{ account: '1200', side: 'S', cents: 119000 }, { account: '1400', side: 'H', cents: 119000 }]);
+    expect((await t.app.db.all<any>('SELECT account, side, cents FROM acc_lines WHERE entry_id = ? ORDER BY line_no', pay.id))).toEqual([{ account: '1200', side: 'S', cents: 119000 }, { account: '1400', side: 'H', cents: 119000 }]);
     // Open items: b is open, a is settled.
-    const op = openItems(t.app, loc, 'receivable', '2025-12-31');
+    const op = (await openItems(t.app, loc, 'receivable', '2025-12-31'));
     expect(op.items.map((i) => i.doc_ref)).toEqual([b.number]);
     expect(op.total_cents).toBe(b.total_cents);
   });
 
   it('cancels the entry of a voided invoice with a Storno and keeps the books balanced', async () => {
-    const c = finaliseInvoice(t.app, loc, createInvoice(t.app, loc, { items: [{ name: 'Falsch', qty: 1, price_cents: 5000, tax_rate: 19 }], issued_at: '2025-07-01T09:00:00Z' }).id).invoice;
-    syncInvoices(t.app, loc);
-    t.app.db.run(`UPDATE invoices SET status = 'void' WHERE id = ?`, c.id);
-    expect(syncInvoices(t.app, loc)).toMatchObject({ cancelled: 1 });
-    expect(syncInvoices(t.app, loc)).toMatchObject({ cancelled: 0 });
+    const c = (await finaliseInvoice(t.app, loc, (await createInvoice(t.app, loc, { items: [{ name: 'Falsch', qty: 1, price_cents: 5000, tax_rate: 19 }], issued_at: '2025-07-01T09:00:00Z' })).id)).invoice;
+    await syncInvoices(t.app, loc);
+    await t.app.db.run(`UPDATE invoices SET status = 'void' WHERE id = ?`, c.id);
+    expect((await syncInvoices(t.app, loc))).toMatchObject({ cancelled: 1 });
+    expect((await syncInvoices(t.app, loc))).toMatchObject({ cancelled: 0 });
     // The Storno is dated today: look at the balance as of the end of the year after.
-    const op = openItems(t.app, loc, 'receivable', '2099-12-31');
+    const op = (await openItems(t.app, loc, 'receivable', '2099-12-31'));
     expect(op.items.find((i) => i.doc_ref === c.number)).toBeUndefined();
-    expect(verifyChain(t.app, loc).ok).toBe(true);
+    expect((await verifyChain(t.app, loc)).ok).toBe(true);
   });
 
   it('builds the postings per rate, for Kleinunternehmer and for reverse-charge invoices', () => {
@@ -335,40 +336,40 @@ describe('invoice auto-posting', () => {
 describe('EÜR, USt-Voranmeldung, SuSa and BWA on a fixture year', () => {
   let t2: Awaited<ReturnType<typeof startTestApp>>;
   let l2 = '';
-  const p2 = (date: string, text: string, postings: any[], extra: Record<string, unknown> = {}) => postEntry(t2.app, l2, { date, text, postings, ...extra }).entry;
+  const p2 = async (date: string, text: string, postings: any[], extra: Record<string, unknown> = {}) => (await postEntry(t2.app, l2, { date, text, postings, ...extra })).entry;
 
   beforeAll(async () => {
     t2 = await startTestApp();
     await t2.setup();
     l2 = t2.api.location;
     expect((await t2.api.post('/api/accounting/setup', { standard: 'skr03' })).status).toBe(200);
-    const mk = (items: any[], issued: string) => finaliseInvoice(t2.app, l2, createInvoice(t2.app, l2, { items, issued_at: `${issued}T09:00:00Z` }).id).invoice;
+    const mk = async (items: any[], issued: string) => (await finaliseInvoice(t2.app, l2, (await createInvoice(t2.app, l2, { items, issued_at: `${issued}T09:00:00Z` })).id)).invoice;
     // Sales: A 1190 (19 %), paid in February; B 535 (7 %), issued in March, paid in April; C 2380 issued in December, paid in January 2026.
-    const A = mk([{ name: 'A', qty: 1, price_cents: 100000, tax_rate: 19 }], '2025-01-10');
-    const B = mk([{ name: 'B', qty: 1, price_cents: 50000, tax_rate: 7 }], '2025-03-01');
-    const C = mk([{ name: 'C', qty: 1, price_cents: 200000, tax_rate: 19 }], '2025-12-20');
-    syncInvoices(t2.app, l2);
+    const A = (await mk([{ name: 'A', qty: 1, price_cents: 100000, tax_rate: 19 }], '2025-01-10'));
+    const B = (await mk([{ name: 'B', qty: 1, price_cents: 50000, tax_rate: 7 }], '2025-03-01'));
+    const C = (await mk([{ name: 'C', qty: 1, price_cents: 200000, tax_rate: 19 }], '2025-12-20'));
+    await syncInvoices(t2.app, l2);
     for (const [inv, date] of [[A, '2025-02-05'], [B, '2025-04-02'], [C, '2026-01-15']] as const) {
-      t2.app.db.run(`UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ?`, `${date}T08:00:00Z`, inv.id);
-      postInvoicePayment(t2.app, l2, { ...inv, paid_at: `${date}T08:00:00Z` });
+      await t2.app.db.run(`UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ?`, `${date}T08:00:00Z`, inv.id);
+      await postInvoicePayment(t2.app, l2, { ...inv, paid_at: `${date}T08:00:00Z` });
     }
     // Expenses: office supplies paid at once (gross 119), software on credit paid in January 2026, rent on credit paid in December.
-    p2('2025-03-03', 'Bürobedarf', [{ debit: '4930', credit: '1200', amount_cents: 11900, tax_code: 'vst19' }]);
-    p2('2025-11-10', 'Software-Abo', [{ debit: '4964', credit: '1600', amount_cents: 23800, tax_code: 'vst19' }], { doc_ref: 'SW-1' });
-    p2('2025-12-01', 'Miete Dezember', [{ debit: '4210', credit: '1600', amount_cents: 60000, tax_code: 'vst0' }], { doc_ref: 'MIETE-12' });
-    p2('2025-12-15', 'Zahlung Miete', [{ debit: '1600', credit: '1200', amount_cents: 60000, tax_code: 'none' }], { doc_ref: 'MIETE-12' });
-    p2('2026-01-05', 'Zahlung Software', [{ debit: '1600', credit: '1200', amount_cents: 23800, tax_code: 'none' }], { doc_ref: 'SW-1' });
+    await p2('2025-03-03', 'Bürobedarf', [{ debit: '4930', credit: '1200', amount_cents: 11900, tax_code: 'vst19' }]);
+    await p2('2025-11-10', 'Software-Abo', [{ debit: '4964', credit: '1600', amount_cents: 23800, tax_code: 'vst19' }], { doc_ref: 'SW-1' });
+    await p2('2025-12-01', 'Miete Dezember', [{ debit: '4210', credit: '1600', amount_cents: 60000, tax_code: 'vst0' }], { doc_ref: 'MIETE-12' });
+    await p2('2025-12-15', 'Zahlung Miete', [{ debit: '1600', credit: '1200', amount_cents: 60000, tax_code: 'none' }], { doc_ref: 'MIETE-12' });
+    await p2('2026-01-05', 'Zahlung Software', [{ debit: '1600', credit: '1200', amount_cents: 23800, tax_code: 'none' }], { doc_ref: 'SW-1' });
     // Tax office, private withdrawal, an asset.
-    p2('2025-04-10', 'Umsatzsteuer-Vorauszahlung', [{ debit: '1780', credit: '1200', amount_cents: 40000, tax_code: 'none' }]);
-    p2('2025-05-01', 'Entnahme', [{ debit: '1800', credit: '1200', amount_cents: 30000, tax_code: 'none' }]);
-    p2('2025-06-01', 'Laptop', [{ debit: '0420', credit: '1200', amount_cents: 119000, tax_code: 'vst19' }]);
+    await p2('2025-04-10', 'Umsatzsteuer-Vorauszahlung', [{ debit: '1780', credit: '1200', amount_cents: 40000, tax_code: 'none' }]);
+    await p2('2025-05-01', 'Entnahme', [{ debit: '1800', credit: '1200', amount_cents: 30000, tax_code: 'none' }]);
+    await p2('2025-06-01', 'Laptop', [{ debit: '0420', credit: '1200', amount_cents: 119000, tax_code: 'vst19' }]);
     // A reverse-charge purchase (cloud service from the EU): nets to zero tax.
-    p2('2025-07-01', 'Hosting EU', [{ debit: '4964', credit: '1200', amount_cents: 10000, tax_code: 'rc19' }]);
+    await p2('2025-07-01', 'Hosting EU', [{ debit: '4964', credit: '1200', amount_cents: 10000, tax_code: 'rc19' }]);
   });
-  afterAll(() => t2.close());
+  afterAll(async () => (await t2.close()));
 
-  it('EÜR 2025 counts money when it moved (Zufluss/Abfluss)', () => {
-    const r = euer(t2.app, l2, '2025-01-01', '2025-12-31');
+  it('EÜR 2025 counts money when it moved (Zufluss/Abfluss)', async () => {
+    const r = (await euer(t2.app, l2, '2025-01-01', '2025-12-31'));
     // Income: A 1000 + B 500 (C only in 2026); VAT collected 190 + 35.
     expect(r.income.net_cents).toBe(150000);
     expect(r.income.vat_collected_cents).toBe(22500);
@@ -383,23 +384,23 @@ describe('EÜR, USt-Voranmeldung, SuSa and BWA on a fixture year', () => {
     expect(r.profit_net_cents).toBe(150000 - 80000);
     expect(r.private_withdrawals_cents).toBe(30000);
     expect(r.investments_cents).toBe(100000);
-    expect(r.expenses.groups.flatMap((g) => g.accounts.map((a) => [a.account, a.net_cents])).sort()).toEqual([['4210', 60000], ['4930', 10000], ['4964', 10000]]);
+    expect((await asyncFlatMap(r.expenses.groups, async (g) => (await asyncMap(g.accounts, (a) => [a.account, a.net_cents])))).sort()).toEqual([['4210', 60000], ['4930', 10000], ['4964', 10000]]);
     // January 2026: C's income, the software expense – nothing of 2025 leaks in.
-    const next = euer(t2.app, l2, '2026-01-01', '2026-12-31');
+    const next = (await euer(t2.app, l2, '2026-01-01', '2026-12-31'));
     expect(next.income.net_cents).toBe(200000);
     expect(next.income.vat_collected_cents).toBe(38000);
     expect(next.expenses.net_cents).toBe(20000);
     expect(next.expenses.vat_paid_cents).toBe(3800);
   });
 
-  it('a partial payment counts in proportion', () => {
-    const rec = recognize(t2.app, l2, '2026-12-31', 'cash');
+  it('a partial payment counts in proportion', async () => {
+    const rec = (await recognize(t2.app, l2, '2026-12-31', 'cash'));
     // 1000 + 500 + 2000 income net in total over both years.
     expect(rec.recs.filter((x) => x.type === 'income').reduce((n, x) => n + x.net, 0)).toBe(350000);
   });
 
   it('USt-Voranmeldung: Kennzahlen 81, 86, 66, 46/47, 67 and the balance (Soll- and Ist-Versteuerung)', async () => {
-    const q1 = ustva(t2.app, l2, '2025-Q1');
+    const q1 = (await ustva(t2.app, l2, '2025-Q1'));
     const kz = (r: ReturnType<typeof ustva>, k: string) => r.lines.find((l) => l.kz === k)!;
     expect(kz(q1, '81')).toMatchObject({ base_cents: 100000, tax_cents: 19000 });
     expect(kz(q1, '86')).toMatchObject({ base_cents: 50000, tax_cents: 3500 });
@@ -409,39 +410,39 @@ describe('EÜR, USt-Voranmeldung, SuSa and BWA on a fixture year', () => {
     expect(q1.kz83_cents).toBe(20600);
     expect(q1.method).toContain('Soll');
     // Q3 holds the reverse-charge purchase (July) and the laptop (June is Q2).
-    const q3 = ustva(t2.app, l2, '2025-Q3');
+    const q3 = (await ustva(t2.app, l2, '2025-Q3'));
     expect(kz(q3, '46/47')).toMatchObject({ base_cents: 10000, tax_cents: 1900 });
     expect(kz(q3, '67').tax_cents).toBe(1900);
     expect(q3.kz83_cents).toBe(0);
-    const q2 = ustva(t2.app, l2, '2025-Q2');
+    const q2 = (await ustva(t2.app, l2, '2025-Q2'));
     expect(kz(q2, '66').tax_cents).toBe(19000); // the laptop (an asset): 190 input tax
     expect(q2.kz83_cents).toBe(-19000);
     // Monthly and yearly periods.
-    expect(ustva(t2.app, l2, '2025-03').from).toBe('2025-03-01');
-    expect(ustva(t2.app, l2, '2025-02').to).toBe('2025-02-28');
-    expect(ustva(t2.app, l2, '2025').lines.find((l) => l.kz === '81')!.base_cents).toBe(300000); // A and C are both issued in 2025
-    expect(() => ustva(t2.app, l2, '2025-13')).toThrow(/period/i);
+    expect((await ustva(t2.app, l2, '2025-03')).from).toBe('2025-03-01');
+    expect((await ustva(t2.app, l2, '2025-02')).to).toBe('2025-02-28');
+    expect((await ustva(t2.app, l2, '2025')).lines.find((l) => l.kz === '81')!.base_cents).toBe(300000); // A and C are both issued in 2025
+    await expect((async () => await ustva(t2.app, l2, '2025-13'))()).rejects.toThrow(/period/i);
     // Ist-Versteuerung: the output tax of B (issued March, paid April) moves from Q1 to Q2.
     expect((await t2.api.put('/api/accounting/settings', { vat_method: 'ist' })).status).toBe(200);
-    const ist1 = ustva(t2.app, l2, '2025-Q1');
+    const ist1 = (await ustva(t2.app, l2, '2025-Q1'));
     expect(kz(ist1, '86').tax_cents).toBe(0);
     expect(kz(ist1, '81').tax_cents).toBe(19000);
-    expect(kz(ustva(t2.app, l2, '2025-Q2'), '86').tax_cents).toBe(3500);
+    expect(kz((await ustva(t2.app, l2, '2025-Q2')), '86').tax_cents).toBe(3500);
     expect(ist1.method).toContain('Ist');
     await t2.api.put('/api/accounting/settings', { vat_method: 'soll' });
   });
 
-  it('SuSa and BWA come from the lines and add up', () => {
-    const s = susa(t2.app, l2, '2025-01-01', '2025-12-31');
+  it('SuSa and BWA come from the lines and add up', async () => {
+    const s = (await susa(t2.app, l2, '2025-01-01', '2025-12-31'));
     expect(s.totals.debit_cents).toBe(s.totals.credit_cents);
     const row = (n: string) => s.rows.find((r) => r.account === n)!;
     expect(row('8400')).toMatchObject({ credit_cents: 300000, debit_cents: 0 });
     expect(row('1400')).toMatchObject({ debit_cents: 119000 + 53500 + 238000, credit_cents: 119000 + 53500 });
     // Balance sheet accounts carry their balance into the next year; revenue accounts start at zero.
-    const next = susa(t2.app, l2, '2026-01-01', '2026-12-31');
+    const next = (await susa(t2.app, l2, '2026-01-01', '2026-12-31'));
     expect(next.rows.find((r) => r.account === '1400')!.opening_cents).toBe(238000); // invoice C, paid in January 2026
     expect(next.rows.find((r) => r.account === '8400')?.opening_cents ?? 0).toBe(0);
-    const b = bwa(t2.app, l2, '2025-01-01', '2025-12-31', { months: true });
+    const b = (await bwa(t2.app, l2, '2025-01-01', '2025-12-31', { months: true }));
     expect(b.groups.find((g) => g.group === 'revenue')!.cents).toBe(100000 + 50000 + 200000);
     const costs = b.groups.filter((g) => g.type === 'expense').reduce((n, g) => n + g.cents, 0);
     expect(costs).toBe(10000 + 20000 + 60000 + 10000);

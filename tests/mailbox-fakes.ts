@@ -638,8 +638,8 @@ export function createMailFake() {
       body = (headers['content-type'] ?? '').includes('application/x-www-form-urlencoded') ? Object.fromEntries(new URLSearchParams(raw)) : (() => { try { return JSON.parse(raw); } catch { return {}; } })();
     }
     reqs.push({ url: url.href, method, headers, body, raw });
-    if (url.host === 'oauth2.googleapis.com' || url.host === 'gmail.googleapis.com' || url.host === 'www.googleapis.com') return google(url, method, headers, body);
-    if (url.host === 'login.microsoftonline.com' || url.host === 'graph.microsoft.com' || url.host === 'upload.example.test') return microsoft(url, method, headers, body, raw);
+    if (url.host === 'oauth2.googleapis.com' || url.host === 'gmail.googleapis.com' || url.host === 'www.googleapis.com') return (await google(url, method, headers, body));
+    if (url.host === 'login.microsoftonline.com' || url.host === 'graph.microsoft.com' || url.host === 'upload.example.test') return (await microsoft(url, method, headers, body, raw));
     return json({ error: `fake: unexpected host ${url.host}` }, 502);
   }
 

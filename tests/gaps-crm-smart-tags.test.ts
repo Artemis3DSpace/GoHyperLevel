@@ -12,7 +12,7 @@ beforeAll(async () => {
   await t.setup();
   loc = t.api.location;
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 describe('deal smart tags', () => {
   it('validates rules and builds parameterised SQL', () => {
@@ -35,10 +35,10 @@ describe('deal smart tags', () => {
     const lost = await mk('Verloren', { value: 50000 });
     await t.api.patch(`/api/opportunities/${lost}`, { status: 'lost', lost_reason: 'Preis' });
     const longAgo = new Date(Date.now() - 40 * 864e5).toISOString();
-    t.app.db.run('UPDATE opportunities SET stage_changed_at = ?, created_at = ?, updated_at = ? WHERE id = ?', longAgo, longAgo, longAgo, old);
-    t.app.db.run('UPDATE contacts SET last_activity_at = ? WHERE id = ?', longAgo, c);
-    const me = t.app.db.get<{ id: string }>('SELECT id FROM users LIMIT 1')!.id;
-    t.app.db.run('UPDATE opportunities SET assigned_to = ? WHERE id IN (?, ?)', me, big, late);
+    await t.app.db.run('UPDATE opportunities SET stage_changed_at = ?, created_at = ?, updated_at = ? WHERE id = ?', longAgo, longAgo, longAgo, old);
+    await t.app.db.run('UPDATE contacts SET last_activity_at = ? WHERE id = ?', longAgo, c);
+    const me = (await t.app.db.get<{ id: string }>('SELECT id FROM users LIMIT 1'))!.id;
+    await t.app.db.run('UPDATE opportunities SET assigned_to = ? WHERE id IN (?, ?)', me, big, late);
 
     const rule = async (name: string, color: string, r: Record<string, unknown>) => {
       const res = await t.api.post('/api/deal-smart-tags', { name, color, rule: r });
@@ -68,10 +68,10 @@ describe('deal smart tags', () => {
     expect((await t.api.patch(`/api/deal-smart-tags/${first.id}`, { name: 'Wal', rule: { kind: 'value_min', value: 50000 } })).data).toMatchObject({ name: 'Wal', rule: { kind: 'value_min', value: 50000 } });
     expect((await t.api.del(`/api/deal-smart-tags/${list[4].id}`)).status).toBe(200);
     expect((await t.api.del(`/api/deal-smart-tags/${list[4].id}`)).status).toBe(404);
-    const data = validateSnapshot(JSON.parse(JSON.stringify(exportSnapshot(t.app, loc))));
+    const data = validateSnapshot(JSON.parse(JSON.stringify((await exportSnapshot(t.app, loc)))));
     const other = (await t.api.post('/api/locations', { name: 'Kopie' })).data.id;
-    applySnapshot(t.app, other, data);
-    expect(t.app.db.all<{ name: string }>('SELECT name FROM deal_smart_tags WHERE location_id = ? ORDER BY position', other).map((x) => x.name)).toEqual(['Wal', 'Überfällig', 'Ohne Zuständigen', 'Hängt fest']);
+    await applySnapshot(t.app, other, data);
+    expect((await t.app.db.all<{ name: string }>('SELECT name FROM deal_smart_tags WHERE location_id = ? ORDER BY position', other)).map((x) => x.name)).toEqual(['Wal', 'Überfällig', 'Ohne Zuständigen', 'Hängt fest']);
     const tool = (t.app.services.mcpTools as any[]).find((x) => x.name === 'ghl_deal_smart_tags');
     expect(tool.annotations.readOnlyHint).toBe(true);
   });

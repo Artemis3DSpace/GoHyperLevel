@@ -88,7 +88,7 @@ export const smsProvidersModule: Module = {
 
     router.delete('/api/settings/channels/sms/:provider', 'location', async (ctx) => {
       const p = providerOf(ctx);
-      deleteAccount(app, ctx.locationId, chan(p));
+      await deleteAccount(app, ctx.locationId, chan(p));
       if ((await settingsOf(ctx.locationId)).sms?.provider === p) await writeSmsSettings(ctx.locationId, { provider: 'log' });
       return { ok: true };
     });
@@ -99,7 +99,7 @@ export const smsProvidersModule: Module = {
       if (!smsConfigured(p, a)) throw bad(`${SMS_PROVIDERS[p].label} ist noch nicht vollständig eingerichtet`);
       try {
         const info = await testSms(p, { secrets: a.secrets, config: a.config }, fetcher());
-        noteError(app, ctx.locationId, chan(p), null);
+        await noteError(app, ctx.locationId, chan(p), null);
         return { ok: true, info };
       } catch (e) {
         throw new HttpError(502, (e as Error).message);
@@ -143,16 +143,16 @@ export const smsProvidersModule: Module = {
           w = parsePlivo(ctx.body);
           break;
       }
-      noteWebhook(app, loc, chan(p));
+      await noteWebhook(app, loc, chan(p));
       let events = 0;
       let inbound = 0;
       for (const e of w.events) {
-        if (e.eventId && !firstSeen(app, loc, chan(p), `ev:${e.eventId}`)) continue;
+        if (e.eventId && !(await firstSeen(app, loc, chan(p), `ev:${e.eventId}`))) continue;
         events += (await applyDelivery(app, loc, 'sms', e));
       }
       for (const m of w.inbound) {
-        if (m.id && !firstSeen(app, loc, chan(p), `in:${m.id}`)) continue;
-        receiveMessage(app, loc, { channel: 'sms', from: m.from, body: m.text || '(leer)', to: m.to });
+        if (m.id && !(await firstSeen(app, loc, chan(p), `in:${m.id}`))) continue;
+        await receiveMessage(app, loc, { channel: 'sms', from: m.from, body: m.text || '(leer)', to: m.to });
         inbound++;
       }
       // Plivo's message URL may expect XML; an empty <Response/> sends no auto-reply.

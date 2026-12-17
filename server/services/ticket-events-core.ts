@@ -109,6 +109,8 @@ export async function placeOrder(app: App, ev: TicketEventRow, body: Record<stri
   if (!ev.active) throw new HttpError(409, 'Tickets are no longer available for this event');
   const picks = cleanPicks(body);
   return (await app.db.tx(async () => {
+    // Serialise reservations per event (PostgreSQL row lock): two buyers can never take the last ticket twice.
+    await app.db.get('SELECT id FROM tix_events WHERE id = ? FOR UPDATE', ev.id);
     const at = new Date();
     const types = new Map((await typesWithState(app, ev, at)).map((t) => [t.id, t]));
     let total = 0;
@@ -170,7 +172,7 @@ async function linesOf(app: App, order: OrderRow) {
 export async function startPayment(app: App, ev: TicketEventRow, order: OrderRow): Promise<string> {
   const reg = app.services.payRegistry;
   try {
-    const s = reg.start({
+    const s = await reg.start({
       locationId: ev.location_id,
       purpose: PURPOSE,
       refId: order.id,
@@ -184,11 +186,11 @@ export async function startPayment(app: App, ev: TicketEventRow, order: OrderRow
       cancelUrl: orderUrl(app, order),
     });
     await app.db.run('UPDATE tix_orders SET pay_session_id = ?, updated_at = ? WHERE id = ?', s.id, now(), order.id);
-    const ready: string[] = reg.ready(ev.location_id);
-    if (reg.choiceNeeded(ev.location_id) || ready.length !== 1) return reg.pageUrl(s);
+    const ready: string[] = await reg.ready(ev.location_id);
+    if ((await reg.choiceNeeded(ev.location_id)) || ready.length !== 1) return reg.pageUrl(s);
     return (await reg.checkout(s.id, ready[0])).url;
   } catch (e) {
-    cancelOrder(app, order.id, 'cancelled');
+    await cancelOrder(app, order.id, 'cancelled');
     throw e;
   }
 }
@@ -225,6 +227,7 @@ export async function settleOrder(app: App, s: PaySession, received: number) {
     return;
   }
   const ok = (await app.db.tx(async () => {
+    await app.db.get('SELECT id FROM tix_events WHERE id = ? FOR UPDATE', ev.id);
     if (o.status === 'pending' && Date.parse(o.expires_at) > Date.now()) {
       await app.db.run(`UPDATE tix_tickets SET status = 'valid' WHERE order_id = ? AND status = 'held'`, o.id);
     } else {
@@ -251,13 +254,13 @@ export async function settleOrder(app: App, s: PaySession, received: number) {
   try {
     const inv = (await paidInvoice(app, ev, o, via));
     if (s.gift_cents > 0 && s.gift_card_id) await app.services.giftCards?.payInvoice(o.location_id, inv, s.gift_card_id, s.gift_cents, s.id);
-    if (received > 0) bookInvoicePayment(app, o.location_id, inv, { amount: received, currency: s.currency, via, note: s.capture_ref || s.provider_ref });
+    if (received > 0) await bookInvoicePayment(app, o.location_id, inv, { amount: received, currency: s.currency, via, note: s.capture_ref || s.provider_ref });
     await app.db.run('UPDATE tix_orders SET invoice_id = ? WHERE id = ?', inv, o.id);
   } catch (e) {
     console.error('[tickets] invoice', (e as Error).message);
     void notifyTeam(app, o.location_id, `Tickets “${ev.name}”: invoice not created`, `The order for ${o.name} has been paid, but the invoice could not be created: ${(e as Error).message}`).catch(() => undefined);
   }
-  afterConfirmed(app, ev, { ...o, status: 'paid' });
+  await afterConfirmed(app, ev, { ...o, status: 'paid' });
 }
 
 async function paidInvoice(app: App, ev: TicketEventRow, o: OrderRow, via: string): Promise<string> {
@@ -273,7 +276,7 @@ async function paidInvoice(app: App, ev: TicketEventRow, o: OrderRow, via: strin
 export async function afterConfirmed(app: App, ev: TicketEventRow, o: OrderRow) {
   const tickets = (await ticketsOfOrder(app, o.id));
   const tz = (await app.location(o.location_id))?.timezone || 'Europe/Berlin';
-  if (o.contact_id) logActivity(app, o.location_id, o.contact_id, 'tickets.ordered', `${tickets.length} ticket(s) for “${ev.name}”${o.total_cents ? ` (${centsToMoney(o.total_cents, o.currency)})` : ''}`);
+  if (o.contact_id) await logActivity(app, o.location_id, o.contact_id, 'tickets.ordered', `${tickets.length} ticket(s) for “${ev.name}”${o.total_cents ? ` (${centsToMoney(o.total_cents, o.currency)})` : ''}`);
   app.events.emit(o.location_id, 'tickets.ordered', { contactId: o.contact_id ?? undefined, eventId: ev.id, orderId: o.id, count: tickets.length, amount_cents: o.total_cents, currency: o.currency });
   if (!o.contact_id) return;
   const list = tickets.map((t) => `- ${t.type_name}: ${ticketUrl(app, t.token)} (Code ${t.code})`).join('\n');

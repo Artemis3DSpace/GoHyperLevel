@@ -1,3 +1,4 @@
+import { asyncMap } from '../server/core/async.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestApp } from './helpers.js';
 import { client, type Call } from './security-fixtures.js';
@@ -25,7 +26,7 @@ let keyA = '';
 let n = 0;
 const pushes: any[] = [];
 
-const audit = (action: string) => t.app.db.all<any>('SELECT * FROM audit_log WHERE action LIKE ? ORDER BY at', action);
+const audit = async (action: string) => (await t.app.db.all<any>('SELECT * FROM audit_log WHERE action LIKE ? ORDER BY at', action));
 const settle = async () => {
   await t.app.events.flush();
   await Promise.all([...(t.app.services.collabPending ?? [])]);
@@ -40,10 +41,10 @@ async function inbound(email = `kunde${++n}@example.com`, text = 'Hallo, ich hab
   const r = await t.api.raw(`/hooks/${loc}/${channel}?key=${inboundKey}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   expect(r.status).toBe(200);
   await settle();
-  const c = t.app.db.get<any>(channel === 'email' ? `SELECT v.* FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE c.email = ? AND v.location_id = ?` : `SELECT v.* FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE c.phone = ? AND v.location_id = ?`, channel === 'email' ? email : body.from, loc)!;
+  const c = (await t.app.db.get<any>(channel === 'email' ? `SELECT v.* FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE c.email = ? AND v.location_id = ?` : `SELECT v.* FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE c.phone = ? AND v.location_id = ?`, channel === 'email' ? email : body.from, loc))!;
   return c.id as string;
 }
-const conv = (id: string) => t.app.db.get<any>('SELECT * FROM conversations WHERE id = ?', id)!;
+const conv = async (id: string) => (await t.app.db.get<any>('SELECT * FROM conversations WHERE id = ?', id))!;
 const setSettings = async (patch: any) => {
   const r = await t.api.put('/api/inbox/settings', patch);
   expect(r.status, JSON.stringify(r.data)).toBe(200);
@@ -51,7 +52,7 @@ const setSettings = async (patch: any) => {
 };
 /** A person answers the customer through the normal message route. */
 const reply = async (who: Call, id: string, body = 'Gerne, hier die Antwort') => {
-  const c = conv(id);
+  const c = (await conv(id));
   const r = await who('POST', '/api/messages', { contact_id: c.contact_id, channel: 'email', subject: 'Re: Frage', body }, { 'x-location-id': loc });
   expect(r.status, r.text).toBe(200);
   await tick();
@@ -155,14 +156,14 @@ describe('model (pure)', () => {
     expect(viewSql('mine', 'u1', at)).toMatchObject({ params: ['u1', at] });
     expect(viewSql('unassigned', 'u1', at)!.sql).toContain('assignee_id IS NULL');
     expect(viewSql('all', 'u1', at)).toBeNull();
-    expect(viewSql('mine', undefined, at)!.sql).toBe('0');
+    expect(viewSql('mine', undefined, at)!.sql).toBe('FALSE');
   });
 });
 
 describe('assignment, status, snooze, priority', () => {
   it('a new message opens a conversation that nobody owns; "Alle" still shows it', async () => {
     const id = await inbound();
-    expect(conv(id)).toMatchObject({ inbox_status: 'open', assignee_id: null, priority: 'normal' });
+    expect((await conv(id))).toMatchObject({ inbox_status: 'open', assignee_id: null, priority: 'normal' });
     const list = (await t.api.get('/api/conversations?view=unassigned')).data as any[];
     expect(list.some((c) => c.id === id)).toBe(true);
     const row = list.find((c) => c.id === id);
@@ -182,8 +183,8 @@ describe('assignment, status, snooze, priority', () => {
     await settle();
     expect(events.at(-1)).toMatchObject({ conversationId: id, assigneeId: ids.anna, via: 'user' });
     expect(pushes.some((p) => p.userIds?.includes(ids.anna) && /assigned/.test(p.title))).toBe(true);
-    expect(audit('inbox.assign%').length).toBeGreaterThanOrEqual(0);
-    expect(audit('conversations.%').length + audit('inbox.%').length).toBeGreaterThan(0);
+    expect((await audit('inbox.assign%')).length).toBeGreaterThanOrEqual(0);
+    expect((await audit('conversations.%')).length + (await audit('inbox.%')).length).toBeGreaterThan(0);
     const mine = (await anna('GET', '/api/conversations?view=mine')).data as any[];
     expect(mine.map((c) => c.id)).toContain(id);
     expect(((await ben('GET', '/api/conversations?view=mine')).data as any[]).map((c) => c.id)).not.toContain(id);
@@ -206,20 +207,20 @@ describe('assignment, status, snooze, priority', () => {
     t.app.events.on('conversation.status_changed', (e) => void events.push(e.data));
     const closed = await t.api.post(`/api/inbox/conversations/${id}/status`, { status: 'closed' });
     expect(closed.data).toMatchObject({ status: 'closed' });
-    expect(conv(id).closed_at).toBeTruthy();
+    expect((await conv(id)).closed_at).toBeTruthy();
     expect(((await t.api.get('/api/conversations?view=done')).data as any[]).map((c) => c.id)).toContain(id);
     expect(((await t.api.get('/api/conversations?view=open')).data as any[]).map((c) => c.id)).not.toContain(id);
     await settle();
     expect(events.at(-1)).toMatchObject({ status: 'closed', previous: 'open' });
     expect((await t.api.post(`/api/inbox/conversations/${id}/status`, { status: 'kaputt' })).status).toBe(400);
     await inbound(email, 'Noch eine Frage');
-    expect(conv(id)).toMatchObject({ inbox_status: 'open', closed_at: null });
+    expect((await conv(id))).toMatchObject({ inbox_status: 'open', closed_at: null });
     expect(events.at(-1)).toMatchObject({ status: 'open', previous: 'closed', via: 'customer' });
     // waiting for the contact, and back to open with the answer of the contact
     await t.api.post(`/api/inbox/conversations/${id}/status`, { status: 'waiting' });
     expect(((await t.api.get('/api/conversations?view=waiting')).data as any[]).map((c) => c.id)).toContain(id);
     await inbound(email, 'Hier bin ich wieder');
-    expect(conv(id).inbox_status).toBe('open');
+    expect((await conv(id)).inbox_status).toBe('open');
   });
 
   it('snooze hides the conversation, wakes it on time and on a new message; the past is refused', async () => {
@@ -236,17 +237,17 @@ describe('assignment, status, snooze, priority', () => {
     await t.api.post(`/api/inbox/conversations/${id}/assign`, { user_id: ids.anna });
     pushes.length = 0;
     await tick(new Date(Date.now() + 3601_000));
-    expect(conv(id).snoozed_until).toBeNull();
+    expect((await conv(id)).snoozed_until).toBeNull();
     expect(((await t.api.get('/api/conversations?view=open')).data as any[]).map((c) => c.id)).toContain(id);
     expect(pushes.some((p) => /Back again/.test(p.title) && p.userIds?.includes(ids.anna))).toBe(true);
     // a message of the contact wakes it right away
     await t.api.post(`/api/inbox/conversations/${id}/snooze`, { until });
     await inbound(email, 'Hallo? Bitte antworten');
-    expect(conv(id).snoozed_until).toBeNull();
+    expect((await conv(id)).snoozed_until).toBeNull();
     // closing clears a snooze
     await t.api.post(`/api/inbox/conversations/${id}/snooze`, { until });
     await t.api.post(`/api/inbox/conversations/${id}/status`, { status: 'closed' });
-    expect(conv(id).snoozed_until).toBeNull();
+    expect((await conv(id)).snoozed_until).toBeNull();
   });
 
   it('priority and the rejected values', async () => {
@@ -263,9 +264,9 @@ describe('assignment, status, snooze, priority', () => {
     const r = await t.api.post('/api/inbox/bulk', { ids: [a, b, 'gibtsnicht'], action: 'assign', user_id: ids.ben });
     expect(r.data.updated).toBe(2);
     expect(r.data.skipped).toEqual([{ id: 'gibtsnicht', error: 'Conversation not found' }]);
-    expect(conv(a).assignee_id).toBe(ids.ben);
+    expect((await conv(a)).assignee_id).toBe(ids.ben);
     expect((await t.api.post('/api/inbox/bulk', { ids: [a, b], action: 'close' })).data.updated).toBe(2);
-    expect(conv(b).inbox_status).toBe('closed');
+    expect((await conv(b)).inbox_status).toBe('closed');
     expect((await t.api.post('/api/inbox/bulk', { ids: [a], action: 'priority', priority: 'high' })).data.updated).toBe(1);
     expect((await t.api.post('/api/inbox/bulk', { ids: [], action: 'close' })).status).toBe(400);
     expect((await t.api.post('/api/inbox/bulk', { ids: [a], action: 'löschen' })).status).toBe(400);
@@ -286,7 +287,7 @@ describe('internal notes', () => {
     // never in the conversation's messages, never sent to the contact
     const msgs = (await t.api.get(`/api/conversations/${id}/messages`)).data;
     expect(JSON.stringify(msgs.messages)).not.toContain('Angebot prüfen');
-    expect(t.app.db.all('SELECT * FROM messages WHERE conversation_id = ? AND direction = ?', id, 'out')).toEqual([]);
+    expect((await t.app.db.all('SELECT * FROM messages WHERE conversation_id = ? AND direction = ?', id, 'out'))).toEqual([]);
     // the mentioned person sees it in "Erwähnungen" until they open the conversation
     const counts = (await ben('GET', '/api/inbox/counts')).data;
     expect(counts.mentions).toBeGreaterThanOrEqual(1);
@@ -301,7 +302,7 @@ describe('internal notes', () => {
     const again = await anna('POST', `/api/inbox/conversations/${id}/notes`, { body: 'zweite' });
     const mineOnly = await t.api.del(`/api/inbox/conversations/${id}/notes/${again.data.id}`);
     expect(mineOnly.status).toBe(200); // admin
-    expect(t.app.db.all('SELECT * FROM inbox_timeline WHERE conversation_id = ? AND type = ?', id, 'note')).toEqual([]);
+    expect((await t.app.db.all('SELECT * FROM inbox_timeline WHERE conversation_id = ? AND type = ?', id, 'note'))).toEqual([]);
   });
 
   it('a note by a restricted member without the settings area cannot be deleted by a colleague', async () => {
@@ -315,7 +316,7 @@ describe('internal notes', () => {
     const email = `gdpr${++n}@example.com`;
     const id = await inbound(email);
     await anna('POST', `/api/inbox/conversations/${id}/notes`, { body: 'Interne Anmerkung zur Person' });
-    const contactId = conv(id).contact_id;
+    const contactId = (await conv(id)).contact_id;
     const exp = await t.api.get(`/api/contacts/${contactId}/privacy-export`);
     expect(JSON.stringify(exp.data)).toContain('Interne Anmerkung zur Person');
   });
@@ -327,26 +328,26 @@ describe('automatic assignment', () => {
     const first = await inbound();
     const second = await inbound();
     const third = await inbound();
-    expect(new Set([conv(first).assignee_id, conv(second).assignee_id])).toEqual(new Set([ids.anna, ids.ben]));
-    expect(conv(third).assignee_id).toBe(conv(first).assignee_id);
+    expect(new Set([(await conv(first)).assignee_id, (await conv(second)).assignee_id])).toEqual(new Set([ids.anna, ids.ben]));
+    expect((await conv(third)).assignee_id).toBe((await conv(first)).assignee_id);
     // Anna on holiday: everything goes to Ben
     const now = Date.now();
     expect((await anna('POST', '/api/team-people/me/away', { start_at: new Date(now - 3600_000).toISOString(), end_at: new Date(now + 86400_000).toISOString(), note: 'Urlaub' })).status).toBe(200);
     const ids4 = [await inbound(), await inbound(), await inbound()];
-    expect(ids4.map((i) => conv(i).assignee_id)).toEqual([ids.ben, ids.ben, ids.ben]);
+    expect((await asyncMap(ids4, async (i) => (await conv(i)).assignee_id))).toEqual([ids.ben, ids.ben, ids.ben]);
     // Ben pauses too: nobody is around, so the conversation stays in the queue
     await ben('PUT', '/api/team-people/me', { paused: true });
     const none = await inbound();
-    expect(conv(none).assignee_id).toBeNull();
+    expect((await conv(none)).assignee_id).toBeNull();
     // Ben is back: the reassignment of a conversation whose owner is away also works
     await ben('PUT', '/api/team-people/me', { paused: false });
     const owned = await inbound(`away${++n}@example.com`);
-    expect(conv(owned).assignee_id).toBe(ids.ben);
+    expect((await conv(owned)).assignee_id).toBe(ids.ben);
     await ben('PUT', '/api/team-people/me', { paused: true });
-    await anna('DELETE', `/api/team-people/away/${t.app.db.get<any>('SELECT id FROM team_away WHERE user_id = ?', ids.anna)!.id}`);
-    await inbound(t.app.db.get<any>('SELECT email FROM contacts WHERE id = ?', conv(owned).contact_id)!.email, 'noch eine');
-    expect(conv(owned).assignee_id).toBe(ids.anna);
-    expect(t.app.db.get<any>(`SELECT body FROM inbox_timeline WHERE conversation_id = ? AND type = 'auto'`, owned)?.body).toMatch(/abwesend/);
+    await anna('DELETE', `/api/team-people/away/${(await t.app.db.get<any>('SELECT id FROM team_away WHERE user_id = ?', ids.anna))!.id}`);
+    await inbound((await t.app.db.get<any>('SELECT email FROM contacts WHERE id = ?', (await conv(owned)).contact_id))!.email, 'noch eine');
+    expect((await conv(owned)).assignee_id).toBe(ids.anna);
+    expect((await t.app.db.get<any>(`SELECT body FROM inbox_timeline WHERE conversation_id = ? AND type = 'auto'`, owned))?.body).toMatch(/abwesend/);
     await ben('PUT', '/api/team-people/me', { paused: false });
   });
 
@@ -355,22 +356,22 @@ describe('automatic assignment', () => {
       assignment: { mode: 'round_robin', pool: 'users', user_ids: [ids.anna], respect_availability: false, prefer_contact_owner: true, rules: [{ name: 'SMS an Ben', channels: ['sms'], target: { type: 'user', id: ids.ben }, priority: 'high' }, { name: 'VIP', tags: ['vip'], target: { type: 'user', id: ids.ben } }] },
     });
     const sms = await inbound(undefined, 'Hallo per SMS', 'sms');
-    expect(conv(sms)).toMatchObject({ assignee_id: ids.ben, priority: 'high' });
-    expect(t.app.db.get<any>(`SELECT body FROM inbox_timeline WHERE conversation_id = ? AND type = 'assigned'`, sms)?.body).toContain('Rule “SMS an Ben”');
+    expect((await conv(sms))).toMatchObject({ assignee_id: ids.ben, priority: 'high' });
+    expect((await t.app.db.get<any>(`SELECT body FROM inbox_timeline WHERE conversation_id = ? AND type = 'assigned'`, sms))?.body).toContain('Rule “SMS an Ben”');
     // tagged contact
     const vip = (await t.api.post('/api/contacts', { email: `vip${++n}@example.com`, first_name: 'Vera', tags: ['vip'] })).data;
     await inbound(vip.email);
-    expect(t.app.db.get<any>('SELECT assignee_id FROM conversations WHERE contact_id = ?', vip.id)!.assignee_id).toBe(ids.ben);
+    expect((await t.app.db.get<any>('SELECT assignee_id FROM conversations WHERE contact_id = ?', vip.id))!.assignee_id).toBe(ids.ben);
     // contact owner beats the rules
     const owned = (await t.api.post('/api/contacts', { email: `owner${++n}@example.com`, first_name: 'Olga', tags: ['vip'], assigned_to: ids.anna })).data;
     await inbound(owned.email);
-    expect(t.app.db.get<any>('SELECT assignee_id FROM conversations WHERE contact_id = ?', owned.id)!.assignee_id).toBe(ids.anna);
+    expect((await t.app.db.get<any>('SELECT assignee_id FROM conversations WHERE contact_id = ?', owned.id))!.assignee_id).toBe(ids.anna);
     // least busy
     await setSettings({ assignment: { mode: 'least_busy', pool: 'users', user_ids: [ids.anna, ids.ben], prefer_contact_owner: false, rules: [] } });
-    const load = (u: string) => t.app.db.get<any>(`SELECT COUNT(*) n FROM conversations WHERE assignee_id = ? AND inbox_status != 'closed'`, u)!.n;
-    const target = load(ids.anna) <= load(ids.ben) ? ids.anna : ids.ben;
+    const load = async (u: string) => (await t.app.db.get<any>(`SELECT COUNT(*) n FROM conversations WHERE assignee_id = ? AND inbox_status != 'closed'`, u))!.n;
+    const target = (await load(ids.anna)) <= (await load(ids.ben)) ? ids.anna : ids.ben;
     const lighter = await inbound();
-    expect(conv(lighter).assignee_id).toBe(target);
+    expect((await conv(lighter)).assignee_id).toBe(target);
   });
 
   it('rules may only name people and teams of this sub-account; manual mode assigns nobody', async () => {
@@ -380,7 +381,7 @@ describe('automatic assignment', () => {
     expect(badTeam.status).toBe(400);
     await setSettings({ assignment: { mode: 'manual', rules: [] } });
     const id = await inbound();
-    expect(conv(id).assignee_id).toBeNull();
+    expect((await conv(id)).assignee_id).toBeNull();
   });
 
   it('a team takes turns inside itself', async () => {
@@ -388,8 +389,8 @@ describe('automatic assignment', () => {
     await setSettings({ assignment: { mode: 'round_robin', pool: 'team', team_id: team.id, rules: [], respect_availability: false } });
     const a = await inbound();
     const b = await inbound();
-    expect(conv(a).team_id).toBe(team.id);
-    expect(new Set([conv(a).assignee_id, conv(b).assignee_id])).toEqual(new Set([ids.anna, ids.ben]));
+    expect((await conv(a)).team_id).toBe(team.id);
+    expect(new Set([(await conv(a)).assignee_id, (await conv(b)).assignee_id])).toEqual(new Set([ids.anna, ids.ben]));
     await setSettings({ assignment: { mode: 'manual', pool: 'all' } });
   });
 
@@ -397,18 +398,18 @@ describe('automatic assignment', () => {
     await setSettings({ assignment: { mode: 'manual', assign_on_reply: true } });
     const id = await inbound();
     await reply(anna, id);
-    expect(conv(id).assignee_id).toBe(ids.anna);
-    expect(conv(id).first_response_at).toBeTruthy();
+    expect((await conv(id)).assignee_id).toBe(ids.anna);
+    expect((await conv(id)).first_response_at).toBeTruthy();
     // an assigned conversation keeps its owner
     const other = await inbound();
     await t.api.post(`/api/inbox/conversations/${other}/assign`, { user_id: ids.ben });
     await reply(anna, other);
-    expect(conv(other).assignee_id).toBe(ids.ben);
+    expect((await conv(other)).assignee_id).toBe(ids.ben);
     // "waiting for the contact" after a reply, when switched on
     await setSettings({ reply_sets_waiting: true });
     const w = await inbound();
     await reply(anna, w);
-    expect(conv(w).inbox_status).toBe('waiting');
+    expect((await conv(w)).inbox_status).toBe('waiting');
     await setSettings({ reply_sets_waiting: false });
   });
 });
@@ -421,7 +422,7 @@ describe('answer timers', () => {
     const email = `sla${++n}@example.com`;
     const id = await inbound(email);
     await tick();
-    const c0 = conv(id);
+    const c0 = (await conv(id));
     expect(c0.awaiting_kind).toBe('first');
     expect(Date.parse(c0.response_due_at) - Date.parse(c0.awaiting_since)).toBe(60 * 60_000);
     expect(Date.parse(c0.response_warn_at) - Date.parse(c0.awaiting_since)).toBe(30 * 60_000);
@@ -429,25 +430,25 @@ describe('answer timers', () => {
     // 40 minutes: warning
     pushes.length = 0;
     await tick(new Date(Date.now() + 40 * 60_000));
-    expect(conv(id).sla_state).toBe('warning');
+    expect((await conv(id)).sla_state).toBe('warning');
     expect(((await t.api.get('/api/conversations?view=sla')).data as any[]).map((c) => c.id)).toContain(id);
     expect(pushes.some((p) => /Reply due soon/.test(p.title) && p.userIds?.includes(ids.anna))).toBe(true);
     // 70 minutes: breached – once
     pushes.length = 0;
     await tick(new Date(Date.now() + 70 * 60_000));
     await tick(new Date(Date.now() + 80 * 60_000));
-    expect(conv(id).sla_state).toBe('breached');
+    expect((await conv(id)).sla_state).toBe('breached');
     expect(breaches.filter((b) => b.conversationId === id)).toHaveLength(1);
     expect(breaches.find((b) => b.conversationId === id)).toMatchObject({ slaKind: 'first', assigneeId: ids.anna });
     expect(pushes.filter((p) => /overdue/i.test(p.title))).toHaveLength(1);
-    expect(audit('inbox.sla_breached').length).toBeGreaterThan(0);
+    expect((await audit('inbox.sla_breached')).length).toBeGreaterThan(0);
     const viewRow = ((await t.api.get('/api/conversations?view=sla')).data as any[]).find((c) => c.id === id);
     expect(viewRow.sla).toMatchObject({ state: 'breached', kind: 'first' });
     // the answer (late) ends the timer and is counted as a miss with the person who answered
     await reply(ben, id);
-    const c1 = conv(id);
+    const c1 = (await conv(id));
     expect(c1).toMatchObject({ awaiting_since: null, sla_state: '', response_due_at: null });
-    const log = t.app.db.all<any>('SELECT * FROM inbox_response_log WHERE conversation_id = ?', id);
+    const log = (await t.app.db.all<any>('SELECT * FROM inbox_response_log WHERE conversation_id = ?', id));
     expect(log).toHaveLength(1);
     expect(log[0]).toMatchObject({ kind: 'first', responder_id: ids.ben, assignee_id: ids.anna, outcome: 'replied' });
     // (the clock of this test is the real one, so the answer came in time)
@@ -456,7 +457,7 @@ describe('answer timers', () => {
     // the customer writes again: now the "next response" timer (30 minutes) runs
     await inbound(email, 'Danke, noch eine Frage');
     await tick();
-    const c2 = conv(id);
+    const c2 = (await conv(id));
     expect(c2.awaiting_kind).toBe('next');
     expect(Date.parse(c2.response_due_at) - Date.parse(c2.awaiting_since)).toBe(30 * 60_000);
   });
@@ -466,30 +467,30 @@ describe('answer timers', () => {
     await tick();
     // pretend the message came in two hours ago
     const past = new Date(Date.now() - 2 * 3600_000).toISOString();
-    t.app.db.run('UPDATE conversations SET awaiting_since = ?, response_due_at = ?, response_warn_at = ? WHERE id = ?', past, new Date(Date.now() - 3600_000).toISOString(), new Date(Date.now() - 5400_000).toISOString(), id);
+    await t.app.db.run('UPDATE conversations SET awaiting_since = ?, response_due_at = ?, response_warn_at = ? WHERE id = ?', past, new Date(Date.now() - 3600_000).toISOString(), new Date(Date.now() - 5400_000).toISOString(), id);
     // a campaign-like automated message (no person, not manual) does not answer it
-    t.app.db.insert('messages', { id: 'auto1', location_id: loc, conversation_id: id, contact_id: conv(id).contact_id, channel: 'email', direction: 'out', subject: 'Newsletter', body: 'Hallo', status: 'sent', source: 'Kampagne', created_at: new Date().toISOString() });
-    expect(conv(id).awaiting_since).toBe(past);
+    await t.app.db.insert('messages', { id: 'auto1', location_id: loc, conversation_id: id, contact_id: (await conv(id)).contact_id, channel: 'email', direction: 'out', subject: 'Newsletter', body: 'Hallo', status: 'sent', source: 'Kampagne', created_at: new Date().toISOString() });
+    expect((await conv(id)).awaiting_since).toBe(past);
     await reply(anna, id);
-    const row = t.app.db.get<any>('SELECT * FROM inbox_response_log WHERE conversation_id = ?', id)!;
+    const row = (await t.app.db.get<any>('SELECT * FROM inbox_response_log WHERE conversation_id = ?', id))!;
     expect(row.breached).toBe(1);
     const closed = await inbound();
     await tick();
-    t.app.db.run('UPDATE conversations SET response_due_at = ? WHERE id = ?', new Date(Date.now() - 60_000).toISOString(), closed);
+    await t.app.db.run('UPDATE conversations SET response_due_at = ? WHERE id = ?', new Date(Date.now() - 60_000).toISOString(), closed);
     await t.api.post(`/api/inbox/conversations/${closed}/status`, { status: 'closed' });
-    expect(conv(closed)).toMatchObject({ awaiting_since: null, response_due_at: null });
-    expect(t.app.db.get<any>('SELECT outcome, breached FROM inbox_response_log WHERE conversation_id = ?', closed)).toEqual({ outcome: 'closed', breached: 1 });
+    expect((await conv(closed))).toMatchObject({ awaiting_since: null, response_due_at: null });
+    expect((await t.app.db.get<any>('SELECT outcome, breached FROM inbox_response_log WHERE conversation_id = ?', closed))).toEqual({ outcome: 'closed', breached: 1 });
   });
 
   it('a snooze pauses the timer and it starts again from the wake-up', async () => {
     const id = await inbound();
     await tick();
-    const due = conv(id).response_due_at;
+    const due = (await conv(id)).response_due_at;
     await t.api.post(`/api/inbox/conversations/${id}/snooze`, { until: new Date(Date.now() + 2 * 3600_000).toISOString() });
     await tick(new Date(Date.now() + 90 * 60_000)); // past the old deadline, but snoozed
-    expect(conv(id).sla_state).toBe('');
+    expect((await conv(id)).sla_state).toBe('');
     await tick(new Date(Date.now() + 3 * 3600_000));
-    const after = conv(id);
+    const after = (await conv(id));
     expect(after.snoozed_until).toBeNull();
     expect(Date.parse(after.response_due_at)).toBeGreaterThan(Date.parse(due));
   });
@@ -498,15 +499,15 @@ describe('answer timers', () => {
     await setSettings({ sla: { enabled: false } });
     const id = await inbound();
     await tick(new Date(Date.now() + 30 * 86400_000));
-    expect(conv(id)).toMatchObject({ response_due_at: null, sla_state: '' });
-    expect(conv(id).awaiting_since).toBeTruthy(); // the numbers still work
+    expect((await conv(id))).toMatchObject({ response_due_at: null, sla_state: '' });
+    expect((await conv(id)).awaiting_since).toBeTruthy(); // the numbers still work
   });
 
   it('old imported messages never start a timer', async () => {
     const id = await inbound();
     await reply(anna, id);
-    t.app.db.insert('messages', { id: 'old1', location_id: loc, conversation_id: id, contact_id: conv(id).contact_id, channel: 'email', direction: 'in', subject: 'Alt', body: 'vor Jahren', status: 'received', source: 'import', created_at: '2020-01-01T10:00:00.000Z' });
-    expect(conv(id).awaiting_since).toBeNull();
+    await t.app.db.insert('messages', { id: 'old1', location_id: loc, conversation_id: id, contact_id: (await conv(id)).contact_id, channel: 'email', direction: 'in', subject: 'Alt', body: 'vor Jahren', status: 'received', source: 'import', created_at: '2020-01-01T10:00:00.000Z' });
+    expect((await conv(id)).awaiting_since).toBeNull();
   });
 });
 
@@ -517,25 +518,25 @@ describe('automatic closing', () => {
     await reply(anna, silent);
     const talking = await inbound();
     await reply(anna, talking);
-    await inbound(t.app.db.get<any>('SELECT email FROM contacts WHERE id = ?', conv(talking).contact_id)!.email, 'Ich antworte');
+    await inbound((await t.app.db.get<any>('SELECT email FROM contacts WHERE id = ?', (await conv(talking)).contact_id))!.email, 'Ich antworte');
     const unanswered = await inbound();
     const snoozed = await inbound();
     await reply(anna, snoozed);
     await t.api.post(`/api/inbox/conversations/${snoozed}/snooze`, { until: new Date(Date.now() + 30 * 86400_000).toISOString() });
     const at = new Date(Date.now() + 4 * 86400_000);
     // the "last answer" is four days old for all of them
-    t.app.db.run('UPDATE conversations SET last_out_at = ?, last_in_at = ? WHERE id IN (?, ?)', new Date(at.getTime() - 4 * 86400_000 - 1000).toISOString(), new Date(at.getTime() - 4 * 86400_000 - 5000).toISOString(), silent, snoozed);
-    t.app.db.run('UPDATE conversations SET last_out_at = ? WHERE id = ?', new Date(at.getTime() - 4 * 86400_000 - 1000).toISOString(), talking);
+    await t.app.db.run('UPDATE conversations SET last_out_at = ?, last_in_at = ? WHERE id IN (?, ?)', new Date(at.getTime() - 4 * 86400_000 - 1000).toISOString(), new Date(at.getTime() - 4 * 86400_000 - 5000).toISOString(), silent, snoozed);
+    await t.app.db.run('UPDATE conversations SET last_out_at = ? WHERE id = ?', new Date(at.getTime() - 4 * 86400_000 - 1000).toISOString(), talking);
     const events: any[] = [];
     t.app.events.on('conversation.status_changed', (e) => void events.push(e.data));
     // (the runner only looks every ten minutes: force it by moving its clock)
     await tick(new Date(at.getTime() + 11 * 60_000), true);
-    expect(conv(silent).inbox_status).toBe('closed');
-    expect(conv(talking).inbox_status).toBe('open');
-    expect(conv(unanswered).inbox_status).toBe('open');
-    expect(conv(snoozed).inbox_status).toBe('open');
+    expect((await conv(silent)).inbox_status).toBe('closed');
+    expect((await conv(talking)).inbox_status).toBe('open');
+    expect((await conv(unanswered)).inbox_status).toBe('open');
+    expect((await conv(snoozed)).inbox_status).toBe('open');
     expect(events.find((e) => e.conversationId === silent)).toMatchObject({ status: 'closed', via: 'system', reason: 'Keine Antwort seit 3 Tagen' });
-    expect(audit('inbox.status').some((a) => a.actor === 'Automatik')).toBe(true);
+    expect((await audit('inbox.status')).some((a) => a.actor === 'Automatik')).toBe(true);
     await setSettings({ auto_close_days: 0 });
   });
 });
@@ -550,7 +551,7 @@ describe('workflows', () => {
   it('steps assign, set the status and write a note (with a mention) for the contact of the run', async () => {
     await setSettings({ assignment: { mode: 'manual' } });
     const id = await inbound();
-    const contactId = conv(id).contact_id;
+    const contactId = (await conv(id)).contact_id;
     const created = await t.api.post('/api/workflows', {
       name: 'Posteingang',
       trigger: { type: 'manual', config: {} },
@@ -566,15 +567,15 @@ describe('workflows', () => {
     await t.api.patch(`/api/workflows/${created.data.id}`, { status: 'active' });
     await t.api.post(`/api/workflows/${created.data.id}/enroll`, { contact_ids: [contactId] });
     await settle();
-    const run = t.app.db.get<any>('SELECT * FROM workflow_runs WHERE workflow_id = ?', created.data.id)!;
+    const run = (await t.app.db.get<any>('SELECT * FROM workflow_runs WHERE workflow_id = ?', created.data.id))!;
     const log = JSON.parse(run.log);
     expect(log.map((l: any) => l.error ?? l.result)).toEqual(['Assigned to Anna Schmidt', 'Note saved (1 mentioned)', 'Status: Waiting for contact', expect.stringMatching(/Automatic assignment is off/), 'Nobody assigned']);
-    expect(conv(id)).toMatchObject({ inbox_status: 'waiting', priority: 'high' });
-    const note = t.app.db.get<any>(`SELECT * FROM inbox_timeline WHERE conversation_id = ? AND type = 'note'`, id)!;
+    expect((await conv(id))).toMatchObject({ inbox_status: 'waiting', priority: 'high' });
+    const note = (await t.app.db.get<any>(`SELECT * FROM inbox_timeline WHERE conversation_id = ? AND type = 'note'`, id))!;
     expect(note.author_name).toBe('Workflow');
     expect(note.body).toContain('anrufen');
     expect(note.mentions).toBe(JSON.stringify([ids.ben]));
-    expect(audit('inbox.assign').some((a) => a.actor === 'Workflow')).toBe(true);
+    expect((await audit('inbox.assign')).some((a) => a.actor === 'Workflow')).toBe(true);
   });
 
   it('triggers start workflows with the right filters', async () => {
@@ -590,12 +591,12 @@ describe('workflows', () => {
     const id = await inbound();
     await t.api.post(`/api/inbox/conversations/${id}/assign`, { user_id: ids.ben });
     await t.api.post(`/api/inbox/conversations/${id}/status`, { status: 'closed' });
-    const tagsOf = () => JSON.parse(t.app.db.get<any>('SELECT tags FROM contacts WHERE id = ?', conv(id).contact_id)!.tags) as string[];
-    for (let i = 0; i < 40 && !(tagsOf().includes('ran-ben') && tagsOf().includes('ran-closed')); i++) {
+    const tagsOf = async () => JSON.parse((await t.app.db.get<any>('SELECT tags FROM contacts WHERE id = ?', (await conv(id)).contact_id))!.tags) as string[];
+    for (let i = 0; i < 40 && !((await tagsOf()).includes('ran-ben') && (await tagsOf()).includes('ran-closed')); i++) {
       await settle();
       await new Promise((r) => setTimeout(r, 25));
     }
-    expect(tagsOf().sort()).toEqual(['ran-ben', 'ran-closed']);
+    expect((await tagsOf()).sort()).toEqual(['ran-ben', 'ran-closed']);
   });
 });
 
@@ -620,7 +621,7 @@ describe('permissions, isolation, audit', () => {
     }
     const bulk = await t.api.post('/api/inbox/bulk', { ids: [id], action: 'close' });
     expect(bulk.data.updated).toBe(0);
-    expect(conv(id).inbox_status).toBe('open');
+    expect((await conv(id)).inbox_status).toBe('open');
     expect(((await t.api.get('/api/inbox/queue?view=all')).data as any).conversations.map((c: any) => c.id)).not.toContain(id);
     // people of another sub-account cannot be assigned here
     t.api.setLocation(loc);
@@ -631,8 +632,8 @@ describe('permissions, isolation, audit', () => {
   it('every change by a person is in the audit log; the key of a sub-account works the same', async () => {
     const id = await inbound();
     await anna('POST', `/api/inbox/conversations/${id}/status`, { status: 'waiting' });
-    const rows = audit('inbox.%').concat(audit('conversations.%'));
-    expect(t.app.db.all<any>(`SELECT * FROM audit_log WHERE route = 'POST /api/inbox/conversations/:id/status'`).some((a) => a.actor === 'Anna Schmidt' && a.entity_id === id)).toBe(true);
+    const rows = (await audit('inbox.%')).concat((await audit('conversations.%')));
+    expect((await t.app.db.all<any>(`SELECT * FROM audit_log WHERE route = 'POST /api/inbox/conversations/:id/status'`)).some((a) => a.actor === 'Anna Schmidt' && a.entity_id === id)).toBe(true);
     expect(rows.length).toBeGreaterThan(0);
     const r = await t.api.raw(`/api/inbox/queue?view=open&limit=3`, { headers: { authorization: `Bearer ${keyA}`, 'x-location-id': loc } });
     expect(r.status).toBe(200);
@@ -678,7 +679,7 @@ describe('realtime', () => {
 
   it('the stream ends with the login it was opened with: signed out, a device revoked, run out, signed out everywhere by the admin', async () => {
     const hub = t.app.services.inboxHub;
-    const again = () => loginAgain(t.base, loc, 'ben@example.com', 'passwort-ben1');
+    const again = async () => (await loginAgain(t.base, loc, 'ben@example.com', 'passwort-ben1'));
     const open = async (c: { cookie: () => string }, clientId: string) => {
       const s = await openSse(`${t.base}/api/inbox/stream?clientId=${clientId}&locationId=${loc}`, { cookie: c.cookie() });
       expect(await s.until(/event: hello/)).toBe(true);
@@ -699,7 +700,7 @@ describe('realtime', () => {
     // a session that ran out: the next check (every 20 s) ends its stream
     const fourth = await again();
     const s3 = await open(fourth, 'ben-login-3');
-    expireSession(t.app.db, fourth.cookie());
+    await expireSession(t.app.db, fourth.cookie());
     hub.sweep();
     expect(await s3.until(BYE)).toBe(true);
     // the untouched login still gets the news; the ended streams get nothing more
@@ -779,7 +780,7 @@ describe('MCP tools and the app', () => {
     expect(team.data.timeline.filter((x: any) => x.type === 'note')[0].body).toBe('vom Handy');
     const people = await dev('GET', `/api/mobile/inbox/people?location=${loc}`);
     expect(people.data.locations[0].people.map((p: any) => p.name)).toContain('Ben Weber');
-    expect(t.app.db.all<any>(`SELECT * FROM audit_log WHERE via = 'app' AND entity_id = ?`, id).length).toBeGreaterThan(0);
+    expect((await t.app.db.all<any>(`SELECT * FROM audit_log WHERE via = 'app' AND entity_id = ?`, id)).length).toBeGreaterThan(0);
     // a member of the sub-account only reaches its own conversations; a stranger's id is "not found"
     expect((await dev('POST', `/api/mobile/conversations/nichtda/assign`, { user_id: 'me' })).status).toBe(404);
     expect((await dev('POST', `/api/mobile/conversations/${id}/assign`, {})).status).toBe(400);
@@ -797,20 +798,20 @@ describe('who hears about a new message', () => {
     const contact = (await t.api.post('/api/contacts', { email: `audience${++n}@example.com`, first_name: 'Aud' })).data;
     // the conversation exists (an answer went out) and belongs to Ben before the contact writes
     await t.api.post('/api/messages', { contact_id: contact.id, channel: 'email', subject: 'Hallo', body: 'Hallo!' });
-    const convId = t.app.db.get<any>('SELECT id FROM conversations WHERE contact_id = ?', contact.id)!.id;
+    const convId = (await t.app.db.get<any>('SELECT id FROM conversations WHERE contact_id = ?', contact.id))!.id;
     await t.api.post(`/api/inbox/conversations/${convId}/assign`, { user_id: ids.ben });
     await inbound(contact.email, 'Neue Nachricht an Ben');
-    const heard = (c: string) => t.app.db.all<any>(`SELECT user_id FROM push_log WHERE tag = ? AND kind = 'messages'`, `conv-${c}`).map((r) => r.user_id);
-    expect(heard(convId)).toEqual([ids.ben]);
+    const heard = async (c: string) => (await t.app.db.all<any>(`SELECT user_id FROM push_log WHERE tag = ? AND kind = 'messages'`, `conv-${c}`)).map((r) => r.user_id);
+    expect((await heard(convId))).toEqual([ids.ben]);
     // nobody owns this one: everybody who works on conversations hears it (not Cleo, who only has contacts)
     const fresh = await inbound();
-    expect(heard(fresh).sort()).toEqual([ids.chef, ids.anna, ids.ben].sort());
+    expect((await heard(fresh)).sort()).toEqual([ids.chef, ids.anna, ids.ben].sort());
   });
 });
 
 describe('reports', () => {
   it('offers the conversations and the answers as report sources with response times, volume per person and the SLA rate', async () => {
-    t.app.db.run('DELETE FROM inbox_response_log'); // the numbers of the earlier blocks are not part of this one
+    await t.app.db.run('DELETE FROM inbox_response_log'); // the numbers of the earlier blocks are not part of this one
     await setSettings({ assignment: { mode: 'manual' }, sla: { enabled: true, first_response_min: 60, business_hours: false } });
     const a = await inbound();
     await t.api.post(`/api/inbox/conversations/${a}/assign`, { user_id: ids.anna });

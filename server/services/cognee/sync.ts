@@ -80,7 +80,7 @@ async function nextRows(app: App, loc: string, type: CogneeType, st: StateRow, l
 /** Removes the mapping of a record and queues its data item for deletion (one transaction). */
 export async function dropItem(app: App, it: { id: string; location_id: string; type: CogneeType; data_id: string }, datasetId: string, reason: DeletionReason) {
   await app.db.tx(async () => {
-    if (datasetId) queueDeletion(app, { locationId: it.location_id, type: it.type, datasetId, dataId: it.data_id, reason });
+    if (datasetId) await queueDeletion(app, { locationId: it.location_id, type: it.type, datasetId, dataId: it.data_id, reason });
     await app.db.run('DELETE FROM cognee_items WHERE id = ?', it.id);
   });
 }
@@ -149,12 +149,12 @@ async function pushRow(app: App, client: LocationClient, st: StateRow, settings:
     if (existing) {
       await app.db.run('UPDATE cognee_items SET data_id = ?, content_hash = ?, source_rev = ?, contact_id = ?, parent_id = ?, chars = ?, synced_at = ? WHERE id = ?', dataId, hash, row.at, built.contactId ?? null, built.parentId ?? null, text.length, at, existing.id);
       // The previous version goes after the next graph build (so the record never disappears from search in between).
-      if (existing.data_id !== dataId) queueDeletion(app, { locationId: loc, type, datasetId: ds.id, dataId: existing.data_id, reason: 'stale', afterCognify: true });
+      if (existing.data_id !== dataId) await queueDeletion(app, { locationId: loc, type, datasetId: ds.id, dataId: existing.data_id, reason: 'stale', afterCognify: true });
     } else {
       await app.db.insert('cognee_items', { id: id(), location_id: loc, type, kind: kind.key, record_id: row.rid, parent_id: built.parentId ?? null, contact_id: built.contactId ?? null, data_id: dataId, content_hash: hash, source_rev: row.at, chars: text.length, synced_at: at });
     }
     // Cognee gave back an item that was waiting for deletion (a text that came back): keep it.
-    cancelDeletion(app, loc, type, dataId);
+    await cancelDeletion(app, loc, type, dataId);
   });
   st.dirty = true;
   if (existing) rep.updated++;
@@ -257,7 +257,7 @@ async function syncType(app: App, acct: Account, settings: CogneeSettings, type:
     rep.error = st.last_error;
     if (e instanceof CogneeError && e.upstream === 404) client.forget();
   } finally {
-    saveState(app, st);
+    await saveState(app, st);
   }
   return rep;
 }
@@ -342,7 +342,7 @@ export async function queueContactErasure(app: App, locationId: string, contactI
   const items = (await app.db.all<any>('SELECT * FROM cognee_items WHERE location_id = ? AND contact_id = ?', locationId, contactId));
   for (const it of items) {
     const datasetId = (await getState(app, locationId, it.type)).dataset_id;
-    if (datasetId) queueDeletion(app, { locationId, type: it.type, datasetId, dataId: it.data_id, reason: 'erasure' });
+    if (datasetId) await queueDeletion(app, { locationId, type: it.type, datasetId, dataId: it.data_id, reason: 'erasure' });
     // A queued replacement of this contact's data goes with it.
     await app.db.run('DELETE FROM cognee_items WHERE id = ?', it.id);
   }
@@ -360,7 +360,7 @@ export async function queuePurge(app: App, locationId: string, types: CogneeType
       if (st.dataset_id) {
         // Single deletions of this dataset are covered by the dataset itself.
         await app.db.run('DELETE FROM cognee_deletions WHERE location_id = ? AND type = ? AND dataset_id = ?', locationId, type, st.dataset_id);
-        queueDeletion(app, { locationId, type, datasetId: st.dataset_id, dataId: '', reason: 'purge' });
+        await queueDeletion(app, { locationId, type, datasetId: st.dataset_id, dataId: '', reason: 'purge' });
       }
       await app.db.run('DELETE FROM cognee_items WHERE location_id = ? AND type = ?', locationId, type);
       await app.db.run('DELETE FROM cognee_state WHERE location_id = ? AND type = ?', locationId, type);

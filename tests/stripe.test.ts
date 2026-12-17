@@ -209,7 +209,7 @@ describe('Stripe payments', () => {
     sessions.set(sid, { ...sessions.get(sid), status: 'complete', payment_status: 'unpaid', payment_intent: 'pi_sepa' });
     const back = await t.api.raw(`/i/${i2.public_token}/stripe?session_id=${sid}`, { redirect: 'manual' });
     expect(back.status).toBe(200);
-    expect(await back.text()).toContain('wird bearbeitet');
+    expect(await back.text()).toContain('being processed');
     expect((await hook(completed(sessions.get(sid)))).data.handled).toBe('pending');
     expect((await t.api.get(`/api/invoices/${i2.id}`)).data.status).toBe('sent');
     // Money arrived.
@@ -241,7 +241,7 @@ describe('Stripe payments', () => {
     expect(html).toContain('Online-Kurs Pro');
     expect(html).toContain('58,31');
     // Button-Lösung (§ 312j BGB): the order button names the payment obligation.
-    expect(html).toContain('zahlungspflichtig bestellen');
+    expect(html).toContain('Order with obligation to pay');
 
     const go = await t.api.raw(`/buy/${prod.id}`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'email=Neu%40Kunde.de' });
     expect(go.status).toBe(303);
@@ -252,7 +252,7 @@ describe('Stripe payments', () => {
     expect(p.get('customer_email')).toBe('neu@kunde.de');
     expect(p.get('metadata[product_id]')).toBe(prod.id);
     expect(p.get('metadata[tag]')).toBe('kauf:online-kurs-pro');
-    expect(p.get('success_url')).toBe(`http://localhost/buy/${prod.id}/danke?session_id={CHECKOUT_SESSION_ID}`);
+    expect(p.get('success_url')).toBe(`http://localhost/buy/${prod.id}/thank-you?session_id={CHECKOUT_SESSION_ID}`);
 
     const session = { ...sessions.get(sid), status: 'complete', payment_status: 'paid', payment_intent: 'pi_kurs', customer_details: { email: 'Neu@Kunde.de', name: 'Nina Neu' } };
     const event = completed(session, 'evt_buy_1');
@@ -273,7 +273,7 @@ describe('Stripe payments', () => {
     // Retried webhook / return page: no second invoice, no second event.
     expect((await hook(completed(session, 'evt_buy_2'))).data.handled).toBe('duplicate');
     const thanks = await t.api.raw(`/buy/${prod.id}/danke?session_id=${sid}`);
-    expect(await thanks.text()).toContain('Die Zahlung ist eingegangen');
+    expect(await thanks.text()).toContain('The payment has been received');
     expect(events.filter((e) => e.type === 'product.purchased')).toHaveLength(1);
     expect((await t.api.get('/api/invoices')).data.filter((i: any) => i.title === 'Online-Kurs Pro')).toHaveLength(1);
   });

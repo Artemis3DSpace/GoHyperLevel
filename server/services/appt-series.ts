@@ -277,13 +277,13 @@ export async function createSeries(app: App, locationId: string, b: SeriesInput,
       if (patch.title !== r.title) await app.db.run('UPDATE appointments SET title = ? WHERE id = ?', patch.title as string, r.id);
     }
     // At creation the dates between a first appointment in the past and today are written too (the team enters a running series).
-    generate(app, (await getSeries(app, locationId, seriesId)), { includePast: true });
+    await generate(app, (await getSeries(app, locationId, seriesId)), { includePast: true });
   });
   const s = (await getSeries(app, locationId, seriesId));
   const appts = (await app.db.all<any>('SELECT * FROM appointments WHERE series_id = ? ORDER BY start_at', seriesId));
   if (!blocked && s.contact_id) {
     const first = appts[0];
-    logActivity(app, locationId, s.contact_id, 'appointment.series', `Terminserie gebucht: ${describeRecurrence(rule)}, ab ${formatInTz(first.start_at, cal.timezone)}`);
+    await logActivity(app, locationId, s.contact_id, 'appointment.series', `Terminserie gebucht: ${describeRecurrence(rule)}, ab ${formatInTz(first.start_at, cal.timezone)}`);
     app.events.emit(locationId, 'appointment.booked', {
       contactId: s.contact_id,
       appointment: { ...first, ...((await app.services.teamcalPayload?.(first)) ?? {}) },
@@ -474,7 +474,7 @@ export async function updateSeries(app: App, locationId: string, seriesId: strin
     });
     target = (await getSeries(app, locationId, s.id));
   }
-  if (target.contact_id) logActivity(app, locationId, target.contact_id, 'appointment.series', `Terminserie geändert: ${describeRecurrence(ruleOf(target))} um ${target.start_time}`);
+  if (target.contact_id) await logActivity(app, locationId, target.contact_id, 'appointment.series', `Terminserie geändert: ${describeRecurrence(ruleOf(target))} um ${target.start_time}`);
   if (b.notify !== false && (result!.moved || result!.removed || result!.added) && !target.blocked) void notifySeries(app, target, cal, 'changed').catch(() => undefined);
   return { series: seriesOut(target), ...result! };
 }
@@ -501,7 +501,7 @@ export async function cancelSeries(app: App, locationId: string, seriesId: strin
       else {
         await app.db.run(`UPDATE appointments SET status = 'cancelled' WHERE id = ?`, a.id);
         const next = (await app.db.get<any>('SELECT * FROM appointments WHERE id = ?', a.id))!;
-        if (a.contact_id) logActivity(app, locationId, a.contact_id, 'appointment.status_changed', `Termin abgesagt${reason ? `: ${reason}` : ''}`);
+        if (a.contact_id) await logActivity(app, locationId, a.contact_id, 'appointment.status_changed', `Termin abgesagt${reason ? `: ${reason}` : ''}`);
         app.events.emit(locationId, 'appointment.status_changed', { contactId: a.contact_id, appointment: next, status: 'cancelled', calendarId: a.calendar_id, series: { id: s.id, scope } });
       }
     }
@@ -522,7 +522,7 @@ export async function cancelSeries(app: App, locationId: string, seriesId: strin
   });
   if (rows.length) {
     const first = (await app.db.get<any>('SELECT * FROM appointments WHERE id = ?', rows[0].id))!;
-    if (s.contact_id) logActivity(app, locationId, s.contact_id, 'appointment.status_changed', `Terminserie abgesagt (${rows.length} Termine)${reason ? `: ${reason}` : ''}`);
+    if (s.contact_id) await logActivity(app, locationId, s.contact_id, 'appointment.status_changed', `Terminserie abgesagt (${rows.length} Termine)${reason ? `: ${reason}` : ''}`);
     app.events.emit(locationId, 'appointment.status_changed', {
       contactId: s.contact_id,
       appointment: first,

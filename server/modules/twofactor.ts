@@ -78,13 +78,13 @@ export const twofactorModule: Module = {
       const counter = verifyTotp(openIfSealed(app, u.totp_secret), String(ctx.body.code ?? ''));
       if (counter === null) throw bad('Code stimmt nicht – Uhrzeit am Handy prüfen und neuen Code eingeben');
       await db.run('UPDATE users SET totp_enabled = 1, totp_last = ? WHERE id = ?', counter, u.id);
-      return { enabled: true, backup_codes: newBackup(u.id) };
+      return { enabled: true, backup_codes: (await newBackup(u.id)) };
     });
     router.post('/api/me/2fa/backup-codes', 'user', async (ctx) => {
       const u = (await userRow(ctx.user!.id));
       if (!u.totp_enabled) throw bad('2FA ist nicht aktiv');
       if ((await checkSecondFactor(app, u, ctx.body.code)) !== 'ok') throw new HttpError(401, 'Code falsch');
-      return { backup_codes: newBackup(u.id) };
+      return { backup_codes: (await newBackup(u.id)) };
     });
     router.post('/api/me/2fa/disable', 'user', async (ctx) => {
       const u = (await userRow(ctx.user!.id));

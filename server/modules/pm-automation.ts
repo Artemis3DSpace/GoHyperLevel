@@ -64,14 +64,14 @@ export const pmAutomationModule: Module = {
         const t = (await target(run, step, vars));
         const to = resolveStatus((await statusesOf(app, t.project_id!)), step);
         if (!to) throw new Error('Select status');
-        updateTask(app, run.location_id, t.id, { status_id: to.id }, WORKFLOW_ACTOR);
+        await updateTask(app, run.location_id, t.id, { status_id: to.id }, WORKFLOW_ACTOR);
         return `Status “${to.name}”`;
       },
       pm_assign_task: async (run: any, step: any, vars: any) => {
         const t = (await target(run, step, vars));
         const u = String(step.user_id ?? '');
         if (!(await team(app, run.location_id)).some((p) => p.id === u)) throw new Error('Person not found');
-        updateTask(app, run.location_id, t.id, step.mode === 'set' ? { assignees: [u] } : { add_assignees: [u] }, WORKFLOW_ACTOR);
+        await updateTask(app, run.location_id, t.id, step.mode === 'set' ? { assignees: [u] } : { add_assignees: [u] }, WORKFLOW_ACTOR);
         return 'Assigned';
       },
     };

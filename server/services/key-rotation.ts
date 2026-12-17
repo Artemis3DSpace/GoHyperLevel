@@ -44,7 +44,15 @@ export async function rotateDataKey(o: RotateOptions): Promise<RotateResult> {
   const updates: { table: string; col: string; ctid: string; value: string }[] = [];
   try {
     const tables = await db.all<{ name: string }>('SELECT tablename AS name FROM pg_tables WHERE schemaname = ?', db.schema);
-    for (const { name: t } of tables) {
+    // Batch-check which tables actually contain any rows so empty tables cost zero column queries.
+    const nonEmpty: string[] = [];
+    for (let i = 0; i < tables.length; i += 40) {
+      const batch = tables.slice(i, i + 40);
+      const sql = batch.map((x) => `SELECT '${x.name.replace(/'/g, "''")}' AS name WHERE EXISTS (SELECT 1 FROM "${x.name.replace(/"/g, '""')}" LIMIT 1)`).join(' UNION ALL ');
+      const hit = await db.all<{ name: string }>(sql);
+      for (const r of hit) nonEmpty.push(r.name);
+    }
+    for (const t of nonEmpty) {
       const cols = (await db.tableInfo(t)).filter((c) => /text|character|varchar/i.test(c.type));
       for (const { name: c } of cols) {
         const q = `SELECT ctid::text AS r, "${c.replace(/"/g, '""')}" AS v FROM "${t.replace(/"/g, '""')}" WHERE "${c.replace(/"/g, '""')}" LIKE '%v1:%' OR "${c.replace(/"/g, '""')}" LIKE '%v2:%'`;

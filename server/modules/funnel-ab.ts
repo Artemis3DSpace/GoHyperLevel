@@ -118,7 +118,7 @@ export const funnelAbModule: Module = {
         status: t.status,
         goal: t.goal,
         goal_label: GOAL_LABEL[g.type] ?? '',
-        goal_target: named('forms', g.form_id) || named('calendars', g.calendar_id) || named('products', g.product_id) || named('funnel_pages', g.page_id) || g.url || '',
+        goal_target: (await named('forms', g.form_id)) || (await named('calendars', g.calendar_id)) || (await named('products', g.product_id)) || (await named('funnel_pages', g.page_id)) || g.url || '',
         funnel_id: t.funnel_id,
         page_id: t.page_id,
         page: page && funnel ? { id: page.id, name: page.name, url: pageUrl(app, funnel, page, pages[0]?.id === page.id) } : null,
@@ -214,7 +214,7 @@ export const funnelAbModule: Module = {
         updated_at: now(),
       };
       await db.insert('ab_variants', v);
-      rebalance(t.id);
+      await rebalance(t.id);
       return v;
     }
 
@@ -237,7 +237,7 @@ export const funnelAbModule: Module = {
         if (!changed) continue;
         n++;
         if (contactId && (await db.get('SELECT id FROM contacts WHERE id = ? AND location_id = ?', contactId, locationId))) {
-          logActivity(app, locationId, contactId, 'ab.converted', `A/B-Test „${r.name}“: Variante ${r.key} (${r.variant_name}) – ${GOAL_LABEL[type]}`, {
+          await logActivity(app, locationId, contactId, 'ab.converted', `A/B-Test „${r.name}“: Variante ${r.key} (${r.variant_name}) – ${GOAL_LABEL[type]}`, {
             test_id: r.test_id,
             variant_id: r.variant_id,
             variant: r.key,
@@ -248,15 +248,15 @@ export const funnelAbModule: Module = {
       return n;
     }
 
-    app.events.on('form.submitted', (e) => {
+    app.events.on('form.submitted', async (e) => {
       const ab = e.data.submission?.meta?.ab;
-      convert(e.locationId, ab, 'form', (g) => !g.form_id || g.form_id === e.data.formId, e.data.contactId ?? null);
+      await convert(e.locationId, ab, 'form', (g) => !g.form_id || g.form_id === e.data.formId, e.data.contactId ?? null);
     });
-    app.events.on('appointment.booked', (e) => {
-      convert(e.locationId, e.data.meta?.ab, 'booking', (g) => !g.calendar_id || g.calendar_id === e.data.calendarId, e.data.contactId ?? null);
+    app.events.on('appointment.booked', async (e) => {
+      await convert(e.locationId, e.data.meta?.ab, 'booking', (g) => !g.calendar_id || g.calendar_id === e.data.calendarId, e.data.contactId ?? null);
     });
-    app.events.on('product.purchased', (e) => {
-      convert(e.locationId, e.data.metadata?.ab, 'purchase', (g) => !g.product_id || g.product_id === e.data.productId, e.data.contactId ?? null);
+    app.events.on('product.purchased', async (e) => {
+      await convert(e.locationId, e.data.metadata?.ab, 'purchase', (g) => !g.product_id || g.product_id === e.data.productId, e.data.contactId ?? null);
     });
 
     // --- serving: assignment, page goal, attribution ----------------------------------------
@@ -301,7 +301,7 @@ export const funnelAbModule: Module = {
         }
         if (!visitor) return out;
         const paths = new Set([goalPath(ctx.url.pathname), goalPath(ctx.path)]);
-        convert(funnel.location_id, visitor, 'page', (g) => g.page_id === page.id || (!!g.url && paths.has(goalPath(g.url))), null);
+        await convert(funnel.location_id, visitor, 'page', (g) => g.page_id === page.id || (!!g.url && paths.has(goalPath(g.url))), null);
         const inTest = (await db.get(`SELECT 1 AS x FROM ab_assignments a JOIN ab_tests t ON t.id = a.test_id WHERE a.visitor = ? AND t.location_id = ? AND t.status = 'running' LIMIT 1`, visitor, funnel.location_id));
         if (inTest) (out ??= {}).transform = (h: string) => tagPage(h, visitor);
         return out;
@@ -345,7 +345,7 @@ export const funnelAbModule: Module = {
       }
       return (await asyncMap(parseRows((await db.all(`SELECT * FROM ab_tests WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 500`, ...params)), ['goal']), (t) => testOut(t)));
     });
-    router.get('/api/ab-tests/:id', 'location', (ctx) => testOut(testOr404(ctx), ctx.query.get('blocks') !== '0'));
+    router.get('/api/ab-tests/:id', 'location', async (ctx) => testOut((await testOr404(ctx)), ctx.query.get('blocks') !== '0'));
 
     router.post('/api/ab-tests', 'location', async (ctx) => {
       const page = (await getPage(ctx.locationId, str(ctx.body.page_id, 'Seite', { required: true })));
@@ -358,14 +358,14 @@ export const funnelAbModule: Module = {
         page_id: page.id,
         name: str(ctx.body.name, 'Name', { max: 120 }) || `Test: ${page.name}`,
         status: 'draft',
-        goal: cleanGoal(ctx.locationId, page.id, ctx.body.goal, false),
+        goal: (await cleanGoal(ctx.locationId, page.id, ctx.body.goal, false)),
         created_at: now(),
         updated_at: now(),
       };
       await db.tx(async () => {
         await db.insert('ab_tests', t);
         await db.insert('ab_variants', { id: id(), test_id: t.id, location_id: t.location_id, key: 'A', name: 'Original', weight: 50, is_control: 1, created_at: now(), updated_at: now() });
-        addVariant(t, { blocks: page.blocks, seo: {} });
+        await addVariant(t, { blocks: page.blocks, seo: {} });
       });
       return testOut((await getTest(ctx.locationId, t.id)), true);
     });
@@ -375,7 +375,7 @@ export const funnelAbModule: Module = {
       if (t.status === 'ended') throw bad('Der Test ist beendet');
       const patch: Record<string, any> = {};
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 120 });
-      if (ctx.body.goal !== undefined) patch.goal = cleanGoal(ctx.locationId, t.page_id, ctx.body.goal, t.status !== 'draft');
+      if (ctx.body.goal !== undefined) patch.goal = await cleanGoal(ctx.locationId, t.page_id, ctx.body.goal, t.status !== 'draft');
       if (ctx.body.weights && typeof ctx.body.weights === 'object') {
         const active = (await db.all('SELECT id, weight FROM ab_variants WHERE test_id = ? AND archived = 0', t.id));
         const next = new Map(active.map((v) => [v.id, Number(v.weight)]));
@@ -391,7 +391,7 @@ export const funnelAbModule: Module = {
           for (const [vid, n] of next) await db.run('UPDATE ab_variants SET weight = ?, updated_at = ? WHERE id = ?', n, now(), vid);
         });
       }
-      touch(t.id, patch);
+      await touch(t.id, patch);
       return testOut((await getTest(ctx.locationId, t.id)), true);
     });
 
@@ -407,8 +407,8 @@ export const funnelAbModule: Module = {
       if (t.status === 'ended') throw bad('Der Test ist beendet');
       const page = (await getPage(ctx.locationId, t.page_id))!;
       const src = ctx.body.from ? (await variantsOf(t.id)).find((v) => v.id === ctx.body.from && !v.is_control) : undefined;
-      addVariant(t, src ? { blocks: src.blocks, seo: src.seo } : { blocks: page.blocks, seo: {} }, ctx.body.name);
-      touch(t.id);
+      await addVariant(t, src ? { blocks: src.blocks, seo: src.seo } : { blocks: page.blocks, seo: {} }, ctx.body.name);
+      await touch(t.id);
       return testOut((await getTest(ctx.locationId, t.id)), true);
     });
 
@@ -423,7 +423,7 @@ export const funnelAbModule: Module = {
         if (ctx.body.seo && typeof ctx.body.seo === 'object') patch.seo = { ...v.seo, ...ctx.body.seo };
       }
       await db.update('ab_variants', v.id, patch);
-      touch(t.id);
+      await touch(t.id);
       return parseJson((await db.get('SELECT * FROM ab_variants WHERE id = ?', v.id)), ['blocks', 'seo']);
     });
 
@@ -434,8 +434,8 @@ export const funnelAbModule: Module = {
       const left = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM ab_variants WHERE test_id = ? AND archived = 0', t.id))!.n;
       if (t.status === 'running' && left <= 2) throw bad('Ein laufender Test braucht mindestens zwei Varianten');
       await db.run('DELETE FROM ab_variants WHERE id = ?', v.id);
-      rebalance(t.id);
-      touch(t.id);
+      await rebalance(t.id);
+      await touch(t.id);
       return testOut((await getTest(ctx.locationId, t.id)), true);
     });
 
@@ -452,19 +452,19 @@ export const funnelAbModule: Module = {
       const t = (await testOr404(ctx));
       if (t.status === 'running') return testOut(t, true);
       if (t.status === 'ended') throw bad('Der Test ist beendet – lege einen neuen an');
-      const goal = cleanGoal(ctx.locationId, t.page_id, t.goal, true);
+      const goal = await cleanGoal(ctx.locationId, t.page_id, t.goal, true);
       const active = (await db.all('SELECT weight FROM ab_variants WHERE test_id = ? AND archived = 0', t.id));
       if (active.length < 2) throw bad('Mindestens zwei Varianten nötig');
       const sum = active.reduce((s, v) => s + Number(v.weight), 0);
       if (sum !== 100) throw bad(`Die Aufteilung muss zusammen 100 % ergeben (jetzt ${sum} %)`);
       if (active.filter((v) => Number(v.weight) > 0).length < 2) throw bad('Mindestens zwei Varianten brauchen Besucher (Aufteilung > 0 %)');
-      touch(t.id, { status: 'running', goal, started_at: t.started_at ?? now() });
+      await touch(t.id, { status: 'running', goal, started_at: t.started_at ?? now() });
       return testOut((await getTest(ctx.locationId, t.id)), true);
     });
     router.post('/api/ab-tests/:id/pause', 'location', async (ctx) => {
       const t = (await testOr404(ctx));
       if (t.status !== 'running') throw bad('Der Test läuft nicht');
-      touch(t.id, { status: 'paused' });
+      await touch(t.id, { status: 'paused' });
       return testOut((await getTest(ctx.locationId, t.id)), true);
     });
     router.post('/api/ab-tests/:id/end', 'location', async (ctx) => {
@@ -472,7 +472,7 @@ export const funnelAbModule: Module = {
       if (t.status === 'ended') return testOut(t, true);
       await db.tx(async () => {
         await db.run('UPDATE ab_variants SET archived = 1 WHERE test_id = ? AND is_control = 0', t.id);
-        touch(t.id, { status: 'ended', ended_at: now() });
+        await touch(t.id, { status: 'ended', ended_at: now() });
       });
       return testOut((await getTest(ctx.locationId, t.id)), true);
     });
@@ -494,7 +494,7 @@ export const funnelAbModule: Module = {
           await db.run('UPDATE funnels SET updated_at = ? WHERE id = ?', now(), page.funnel_id);
         }
         await db.run('UPDATE ab_variants SET archived = CASE WHEN id = ? THEN 0 ELSE 1 END, updated_at = ? WHERE test_id = ?', win.id, now(), t.id);
-        touch(t.id, { status: 'ended', winner_id: win.id, ended_at: t.ended_at ?? now() });
+        await touch(t.id, { status: 'ended', winner_id: win.id, ended_at: t.ended_at ?? now() });
       });
       return testOut((await getTest(ctx.locationId, t.id)), true);
     });

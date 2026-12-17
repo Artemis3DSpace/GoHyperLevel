@@ -77,7 +77,7 @@ beforeAll(async () => {
   const every = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [d, [['08:00', '20:00']]]));
   calId = (await t.api.post('/api/calendars', { name: 'Erstbefund', duration: 30, interval: 30, min_notice: 2, availability: every, settings: { notify_team: false } })).data.id;
   paidCal = (await t.api.post('/api/calendars', { name: 'Massage (bezahlt)', duration: 60, availability: every })).data.id;
-  t.app.db.insert('teamcal_config', {
+  await t.app.db.insert('teamcal_config', {
     calendar_id: paidCal,
     location_id: t.api.location,
     kind: 'single',
@@ -142,7 +142,7 @@ describe('website chat bot (KI-Assistent)', () => {
     expect(JSON.stringify(calls[0].body)).not.toContain('"booking"');
     expect(calls[0].prompt).not.toContain('<freie_termine>');
     expect((await chatLog(v.visitor)).at(-1).body).toContain('Buchungsseite');
-    expect(t.app.db.get(`SELECT COUNT(*) n FROM appointments WHERE source = 'KI-Assistent'`)?.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) n FROM appointments WHERE source = 'KI-Assistent'`))?.n).toBe(0);
   });
 
   it('with "Termin buchen" it looks up a day, then books the confirmed time and replies with the reschedule and cancel links', async () => {
@@ -161,10 +161,10 @@ describe('website chat bot (KI-Assistent)', () => {
     expect(calls).toHaveLength(2);
     expect(calls[0].prompt).toContain('<freie_termine>');
     expect(calls[0].body.output_config?.format?.schema?.properties?.booking ?? calls[0].body.output_format?.schema?.properties?.booking ?? JSON.stringify(calls[0].body)).toBeTruthy();
-    const appt = t.app.db.get<any>(`SELECT * FROM appointments WHERE source = 'KI-Assistent'`);
+    const appt = (await t.app.db.get<any>(`SELECT * FROM appointments WHERE source = 'KI-Assistent'`));
     expect(appt).toBeTruthy();
     expect(appt.calendar_id).toBe(calId);
-    const contact = t.app.db.get<any>('SELECT * FROM contacts WHERE id = ?', appt.contact_id);
+    const contact = (await t.app.db.get<any>('SELECT * FROM contacts WHERE id = ?', appt.contact_id));
     expect(contact).toMatchObject({ first_name: 'Berta', last_name: 'Bucher', email: 'berta@example.com' });
     const reply = (await chatLog(v.visitor)).at(-1);
     expect(reply.body).toContain('Gebucht!');
@@ -224,8 +224,8 @@ describe('website chat bot (KI-Assistent)', () => {
     await t.app.events.flush();
     await chat({ body: 'Und noch einer', visitor: v.visitor });
     await t.app.events.flush();
-    const lia = t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'lia@example.com'`);
-    expect(t.app.db.get<any>(`SELECT COUNT(*) n FROM appointments WHERE contact_id = ? AND source = 'KI-Assistent'`, lia.id).n).toBe(2);
+    const lia = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'lia@example.com'`));
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) n FROM appointments WHERE contact_id = ? AND source = 'KI-Assistent'`, lia.id)).n).toBe(2);
     expect(calls.some((c) => c.prompt.includes('schon 2 Termine von der KI gebucht'))).toBe(true);
   });
 });
@@ -263,12 +263,12 @@ describe('agent auto-reply at the level "Termin buchen" (every inbox channel)', 
     );
     await inboundMail('Erik Email <erik@example.com>', 'Termin', `Kann ich am ${day} um 11 Uhr kommen? Rückenschmerzen.`);
     expect(model.calls).toHaveLength(3);
-    const erik = t.app.db.get<any>(`SELECT * FROM contacts WHERE email = 'erik@example.com'`);
-    const appt = t.app.db.get<any>(`SELECT * FROM appointments WHERE contact_id = ? AND source = 'KI-Agent'`, erik.id);
+    const erik = (await t.app.db.get<any>(`SELECT * FROM contacts WHERE email = 'erik@example.com'`));
+    const appt = (await t.app.db.get<any>(`SELECT * FROM appointments WHERE contact_id = ? AND source = 'KI-Agent'`, erik.id));
     expect(appt).toBeTruthy();
     expect(appt.notes).toBe('Rückenschmerzen');
     await new Promise((r) => setTimeout(r, 50));
-    const msgs = t.app.db.all<any>('SELECT * FROM messages WHERE contact_id = ? ORDER BY created_at', erik.id);
+    const msgs = (await t.app.db.all<any>('SELECT * FROM messages WHERE contact_id = ? ORDER BY created_at', erik.id));
     const conf = msgs.find((m) => m.source === 'KI-Terminbestätigung');
     expect(conf).toMatchObject({ channel: 'email', direction: 'out' });
     expect(conf.body).toContain(`Verschieben: http://localhost/book/move/${appt.manage_token}`);

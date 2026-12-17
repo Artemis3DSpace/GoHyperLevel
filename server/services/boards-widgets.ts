@@ -112,7 +112,7 @@ export interface WidgetCtx {
   user?: User;
   now: Date;
   /** May the viewer use the area behind this API route (member right and SaaS plan)? */
-  allowed(path: string): boolean;
+  allowed(path: string): Promise<boolean>;
   /** Runs another API route in-process as the viewer – guards, validation and sub-account included. */
   call<T = any>(method: string, path: string, body?: Record<string, any>): Promise<T>;
 }

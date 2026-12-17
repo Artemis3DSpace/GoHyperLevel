@@ -55,7 +55,7 @@ export const workflowErrorsModule: Module = {
       if ((s.error_bell || s.error_email) && allowed(wf.id)) {
         const title = `Workflow error: “${wf.name}”`;
         const lines = [`Step: ${f.step}`, `Error: ${f.message}`, who ? `Contact: ${who}${contact?.email && who !== contact.email ? ` (${contact.email})` : ''}` : '', f.stopped ? 'The run has been stopped – it can be retried from this step in the run log.' : 'The run continues with the next step.'].filter(Boolean);
-        if (s.error_bell) await Promise.resolve(app.services.pushNotify?.({ locationId: e.locationId, kind: 'workflows', title, body: `${f.step}: ${f.message}`, url: `/app/workflows/${wf.id}`, tag: `wf-error-${wf.id}` })).catch(() => undefined);
+        if (s.error_bell) await Promise.resolve((await app.services.pushNotify?.({ locationId: e.locationId, kind: 'workflows', title, body: `${f.step}: ${f.message}`, url: `/app/workflows/${wf.id}`, tag: `wf-error-${wf.id}` }))).catch(() => undefined);
         if (s.error_email) await notifyTeam(app, e.locationId, title, `${lines.join('\n')}\n\nGo to workflow: ${app.baseUrl()}/app/workflows/${wf.id}`).catch(() => undefined);
       }
 

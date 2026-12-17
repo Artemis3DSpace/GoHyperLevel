@@ -177,7 +177,7 @@ export const canvasModule: Module = {
     // --- helpers ------------------------------------------------------------------------------------
     const ops = async (ctx: Ctx, board: BoardRow, list: OpIn[], o: { clientId?: string; strict?: boolean; force?: boolean } = {}) => {
       const r = (await applyOps(app, ctx, board, list, o));
-      auditEdit(ctx, board);
+      await auditEdit(ctx, board);
       return r;
     };
     // People editing in the browser send many small batches: one audit line per person, board and 10 minutes.
@@ -377,7 +377,7 @@ export const canvasModule: Module = {
           ctx.user.id,
         )), async (c: any) => {
           const b = (await db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', c.board_id));
-          return !!b && !!accessOf(app, ctx, b);
+          return !!b && !!(await accessOf(app, ctx, b));
         }));
     });
 
@@ -527,7 +527,7 @@ export const canvasModule: Module = {
       const o = exportOptions(ctx.body ?? {});
       const r = await exportBoard(ctx, board, o);
       const name = str(ctx.body?.name, 'Name', { max: 150 }) || `${board.name} – Canvas`;
-      const media = saveMedia(ctx.locationId, `${name}.${r.ext}`, r.bytes, r.mime);
+      const media = await saveMedia(ctx.locationId, `${name}.${r.ext}`, r.bytes, r.mime);
       return { ...media, format: o.format, width: r.width, height: r.height, board_id: board.id };
     });
 
@@ -542,7 +542,7 @@ export const canvasModule: Module = {
       const buf = Buffer.from(m[2], 'base64');
       if (buf.length > 8 * 1024 * 1024) throw bad('Datei größer als 8 MB');
       if (!contentMatches(mime, buf)) throw bad('Dateiinhalt passt nicht zum Dateityp');
-      const media = saveMedia(ctx.locationId, name, buf, mime);
+      const media = await saveMedia(ctx.locationId, name, buf, mime);
       return { ...media, ...(imageSize(buf) ?? {}), board_id: board.id };
     });
 
@@ -625,7 +625,7 @@ export const canvasModule: Module = {
     });
     router.post('/api/canvas/:id/snapshots', 'location', async (ctx) => {
       const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
-      const s = createSnapshot(app, board.id, str(ctx.body?.name, 'Name', { max: 200 }) || `Version vom ${new Date().toLocaleString('de-DE', { timeZone: (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin' })}`, false, (await actorOf(app, ctx)));
+      const s = await createSnapshot(app, board.id, str(ctx.body?.name, 'Name', { max: 200 }) || `Version vom ${new Date().toLocaleString('de-DE', { timeZone: (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin' })}`, false, (await actorOf(app, ctx)));
       return { ...s, name: board.name };
     });
     router.get('/api/canvas/:id/snapshots/:sid/svg', 'location', async (ctx) => {
@@ -703,7 +703,7 @@ export const canvasModule: Module = {
         } catch (e) {
           console.error('[canvas] push', (e as Error).message);
         }
-        for (const u of notify) app.services.mobileFeed?.({ locationId: ctx.locationId, type: 'canvas_mention', area: '', userId: u, title, body, link, ref: `canvas:${row.id}:${u}` });
+        for (const u of notify) await app.services.mobileFeed?.({ locationId: ctx.locationId, type: 'canvas_mention', area: '', userId: u, title, body, link, ref: `canvas:${row.id}:${u}` });
       }
       return { ...commentOut(row), name: board.name, notified: notify.length };
     });

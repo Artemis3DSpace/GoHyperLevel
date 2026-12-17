@@ -45,7 +45,7 @@ export class ChatHub {
     for (const s of [...this.subs.values()]) {
       if (s.stream.destroyed || s.stream.writableLength > 1_000_000) this.drop(s);
       // signed out, session revoked or expired, removed, right taken: closed for good (`bye` – the browser does not reconnect)
-      else if (s.alive?.() === false || !(await this.revalidate(s))) this.drop(s, 'signed_out');
+      else if ((await s.alive?.()) === false || !(await this.revalidate(s))) this.drop(s, 'signed_out');
     }
   }
 

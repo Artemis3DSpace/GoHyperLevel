@@ -109,7 +109,7 @@ export async function createOpportunity(
   };
   await app.db.insert('opportunities', opp);
   const stage = p.stages.find((s: any) => s.id === stageId);
-  logActivity(app, locationId, contact.id, 'opportunity.created', `Opportunity „${opp.name}“ in ${p.name} / ${stage?.name ?? ''}`);
+  await logActivity(app, locationId, contact.id, 'opportunity.created', `Opportunity „${opp.name}“ in ${p.name} / ${stage?.name ?? ''}`);
   app.events.emit(locationId, 'opportunity.created', { contactId: contact.id, opportunity: opp, pipelineId: p.id, stageId });
   return opp;
 }
@@ -120,7 +120,7 @@ export async function updateOpportunity(app: App, locationId: string, oppId: str
   const next: Record<string, any> = { updated_at: now() };
   for (const k of ['name', 'assigned_to', 'source']) if (patch[k] !== undefined) next[k] = patch[k];
   // A deal with positions keeps the amount they add up to (modules/deal-lines.ts); a workflow's value is ignored then.
-  if (patch.value !== undefined && !app.services.dealValueLocked?.(locationId, cur.id)) next.value = Math.round(Number(patch.value) || 0);
+  if (patch.value !== undefined && !(await app.services.dealValueLocked?.(locationId, cur.id))) next.value = Math.round(Number(patch.value) || 0);
   if (patch.expected_close_date !== undefined) next.expected_close_date = cleanCloseDate(patch.expected_close_date);
   if (patch.currency !== undefined) next.currency = cleanCurrency(patch.currency);
   if (patch.pipeline_id !== undefined && patch.pipeline_id !== cur.pipeline_id) {

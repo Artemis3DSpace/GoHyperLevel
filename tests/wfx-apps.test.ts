@@ -31,7 +31,7 @@ beforeAll(async () => {
     return { status, ok: status >= 200 && status < 300, headers: {}, text: async () => text };
   };
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 afterEach(() => {
   seen = [];
   reply = () => ({ body: {} });
@@ -41,7 +41,7 @@ const save = async (key: string, values: Record<string, string>) => {
   const r = await t.api.put(`/api/connectors/${key}`, { values });
   expect(r.status, JSON.stringify(r.data)).toBe(200);
 };
-const run = (steps: any[], contact: Record<string, unknown> = {}, opts: Parameters<typeof runWorkflow>[2] = {}) => runWorkflow(t, steps, { contact: { first_name: 'Ida', last_name: 'Kurz', email: 'ida@example.com', phone: '0170 1234567', company: 'Kurz GmbH', ...contact }, ...opts });
+const run = async (steps: any[], contact: Record<string, unknown> = {}, opts: Parameters<typeof runWorkflow>[2] = {}) => (await runWorkflow(t, steps, { contact: { first_name: 'Ida', last_name: 'Kurz', email: 'ida@example.com', phone: '0170 1234567', company: 'Kurz GmbH', ...contact }, ...opts }));
 const first = async (steps: any[], contact?: Record<string, unknown>, opts?: Parameters<typeof runWorkflow>[2]) => {
   const r = await run(steps, contact, opts);
   return { ...r, msg: results(r.log)[0] as string };
@@ -275,11 +275,11 @@ describe('Airtable, Notion, Sheets, Google Calendar', () => {
   });
 
   it('Google Calendar: creates a repeat-safe event through a connected calendar, or through Nango', async () => {
-    const owner = t.app.db.get<any>(`SELECT id FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`)!;
+    const owner = (await t.app.db.get<any>(`SELECT id FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`))!;
     const none = await first([{ type: 'gcal_create_event', title: 'Termin' }]);
     expect(none.msg).toMatch(/No Google Calendar connected/);
     const now = new Date().toISOString();
-    t.app.db.run(`INSERT INTO oauth_connections (id, provider, purpose, user_id, account_email, status, created_at, updated_at) VALUES ('conn_g1', 'google', 'calendar', ?, 'chef@example.com', 'ok', ?, ?)`, owner.id, now, now);
+    await t.app.db.run(`INSERT INTO oauth_connections (id, provider, purpose, user_id, account_email, status, created_at, updated_at) VALUES ('conn_g1', 'google', 'calendar', ?, 'chef@example.com', 'ok', ?, ?)`, owner.id, now, now);
     t.app.services.oauth = { ...(t.app.services.oauth ?? {}), token: async (id: string) => (id === 'conn_g1' ? 'g-access' : '') };
     expect((await t.api.get('/api/connector-apps/google-calendars')).data).toEqual([{ id: 'conn_g1', account_email: 'chef@example.com', status: 'ok' }]);
     reply = () => ({ body: { id: 'ev1', htmlLink: 'https://calendar.google.com/event?eid=1' } });
@@ -658,7 +658,7 @@ describe('catalogue and editor metadata', () => {
     const slack = list.find((c: any) => c.key === 'slack_bot');
     expect(slack.fields.map((f: any) => [f.key, f.secret])).toEqual([['token', true], ['default_channel', false], ['nango_integration', false]]);
     expect(JSON.stringify(list)).not.toMatch(/xoxb-1234567890/);
-    const row = t.app.db.get<any>(`SELECT data FROM connector_settings WHERE key = 'slack_bot'`)!;
+    const row = (await t.app.db.get<any>(`SELECT data FROM connector_settings WHERE key = 'slack_bot'`))!;
     expect(row.data).not.toContain('xoxb-1234567890');
     expect((await t.api.put('/api/connectors/slack_bot', { values: { nango_integration: 'bad name!' } })).status).toBe(400);
   });

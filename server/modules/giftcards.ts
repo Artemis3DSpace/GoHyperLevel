@@ -74,7 +74,7 @@ export const giftCardsModule: Module = {
       return {
         ...c,
         code_masked: maskCode(c.code),
-        available_cents: c.available_cents ?? available(app, c),
+        available_cents: c.available_cents ?? (await available(app, c)),
         state: c.status !== 'active' ? 'disabled' : isExpired(c) ? 'expired' : c.balance_cents <= 0 ? 'used' : 'active',
         contact_name: c.contact_name ?? (k ? [k.first_name, k.last_name].filter(Boolean).join(' ') || k.email || '' : ''),
       };
@@ -94,7 +94,7 @@ export const giftCardsModule: Module = {
       if (to) {
         const mail = composeEmail({ body: m.body, unsubUrl: '', company: loc.name, address: loc.address, unsubscribe: false });
         const r = await deliverEmail(loc, { to, subject: m.subject, html: mail.html, text: mail.text });
-        if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'gift_card.sent', `Gift card ${maskCode(c.code)} sent to ${to}`);
+        if (c.contact_id) await logActivity(app, c.location_id, c.contact_id, 'gift_card.sent', `Gift card ${maskCode(c.code)} sent to ${to}`);
         return { status: r.status, to };
       }
       if (!c.contact_id) throw bad('Neither a recipient email nor a contact: who should the gift card go to?');
@@ -119,7 +119,7 @@ export const giftCardsModule: Module = {
       check: async (loc: string, code: string, currency?: string) => {
         const c = (await cardByCode(app, loc, code));
         if (!c || c.status !== 'active' || isExpired(c) || (currency && c.currency !== currency)) return null;
-        return { id: c.id, available_cents: available(app, c), currency: c.currency, expires_at: c.expires_at };
+        return { id: c.id, available_cents: (await available(app, c)), currency: c.currency, expires_at: c.expires_at };
       },
       issue: (loc: string, o: Parameters<typeof issue>[2]) => issue(app, loc, o),
       send: async (c: GiftCard, fromName = '') => (await send(c, fromName)),
@@ -132,10 +132,10 @@ export const giftCardsModule: Module = {
         const open = inv && inv.kind === 'invoice' && inv.status !== 'paid' && inv.status !== 'void' ? openCents(inv) : 0;
         const take = Math.min(open, amount);
         const masked = (await app.services.giftCards.mask(loc, cardId));
-        if (take > 0) recordPayment(app, loc, invoiceId, { amount_cents: take, method: 'Gift card', note: `${masked} · ${ref}` }, { id: null, name: 'Automatic (gift card)' }, { source: 'auto', via: 'Gift card' });
+        if (take > 0) await recordPayment(app, loc, invoiceId, { amount_cents: take, method: 'Gift card', note: `${masked} · ${ref}` }, { id: null, name: 'Automatic (gift card)' }, { source: 'auto', via: 'Gift card' });
         if (amount > take) {
           await app.services.giftCards.refund(loc, cardId, amount - take, 'invoice', invoiceId);
-          invAudit(app, loc, invoiceId, 'payment.mismatch', `Gift card ${masked}: ${centsToMoney(amount - take, inv?.currency ?? 'EUR')} no longer fitted the invoice and has been returned to the gift card`);
+          await invAudit(app, loc, invoiceId, 'payment.mismatch', `Gift card ${masked}: ${centsToMoney(amount - take, inv?.currency ?? 'EUR')} no longer fitted the invoice and has been returned to the gift card`);
         }
         return take;
       },
@@ -190,7 +190,7 @@ export const giftCardsModule: Module = {
         source: 'manual',
         by: actor(ctx),
       }));
-      if (contactId) logActivity(app, ctx.locationId, contactId, 'gift_card.issued', `Gift card ${maskCode(card.code)} for ${centsToMoney(card.initial_cents, card.currency)}`);
+      if (contactId) await logActivity(app, ctx.locationId, contactId, 'gift_card.issued', `Gift card ${maskCode(card.code)} for ${centsToMoney(card.initial_cents, card.currency)}`);
       const sent = b.send ? await send(card).catch((e) => ({ status: 'failed', to: '', error: (e as Error).message })) : null;
       return { ...(await out(card)), sent };
     });
@@ -254,7 +254,7 @@ export const giftCardsModule: Module = {
         if (open <= 0) throw new HttpError(409, 'Nothing is outstanding on this invoice');
         return (await db.tx(async () => {
           const r = (await redeem(app, ctx.locationId, code, Math.min(open, Math.round(num(b.amount_cents, open)) || open), 'invoice', inv.id, inv.currency));
-          recordPayment(app, ctx.locationId, inv.id, { amount_cents: r.amount, method: 'Gift card', note: maskCode(r.card.code) }, { id: actor(ctx), name: ctx.user?.name ?? 'API' }, { source: 'manual', via: 'Gift card' });
+          await recordPayment(app, ctx.locationId, inv.id, { amount_cents: r.amount, method: 'Gift card', note: maskCode(r.card.code) }, { id: actor(ctx), name: ctx.user?.name ?? 'API' }, { source: 'manual', via: 'Gift card' });
           return { amount_cents: r.amount, card: (await out((await cardById(app, ctx.locationId, r.card.id))!)) };
         }));
       }

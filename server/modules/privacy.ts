@@ -65,13 +65,20 @@ interface Contact {
 }
 
 async function tables(app: App): Promise<{ name: string; cols: string[] }[]> {
-  const list = await app.db.all<{ name: string }>(
-    `SELECT tablename AS name FROM pg_tables WHERE schemaname = ? AND tablename NOT LIKE '%_fts%' AND tablename NOT IN ('_migrations', '_pghl_pg_migrations')`,
+  const rows = await app.db.all<{ name: string; col: string }>(
+    `SELECT c.relname AS name, a.attname AS col
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     JOIN pg_attribute a ON a.attrelid = c.oid
+     WHERE n.nspname = ? AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped
+       AND c.relname NOT LIKE '%\\_fts%' AND c.relname NOT IN ('_migrations', '_pghl_pg_migrations')
+     ORDER BY c.relname, a.attnum`,
     app.db.schema,
   );
   const out: { name: string; cols: string[] }[] = [];
-  for (const t of list) {
-    out.push({ name: t.name, cols: await app.db.tableColumns(t.name) });
+  for (const r of rows) {
+    let t = out[out.length - 1];
+    if (!t || t.name !== r.name) out.push((t = { name: r.name, cols: [] }));
+    t.cols.push(r.col);
   }
   return out;
 }
@@ -106,8 +113,10 @@ export interface ExportViewer {
 export async function exportContact(app: App, locationId: string, contactId: string, viewer?: ExportViewer) {
   const contact = (await app.db.get<Contact>('SELECT * FROM contacts WHERE id = ? AND location_id = ?', contactId, locationId));
   if (!contact) throw notFound('Kontakt nicht gefunden');
+  const all = (await tables(app));
+  const has = (name: string) => all.some((x) => x.name === name);
   const data: Record<string, unknown[]> = {};
-  for (const t of (await tables(app))) {
+  for (const t of all) {
     if (t.name === 'contacts' || !t.cols.includes('contact_id')) continue;
     const scoped = t.cols.includes('location_id');
     const ownOnly = viewer && !viewer.admin && t.cols.includes('private') && t.cols.includes('created_by');
@@ -120,14 +129,14 @@ export async function exportContact(app: App, locationId: string, contactId: str
     if (rows.length) data[t.name] = rows.map(clean);
   }
   for (const t of ['record_notes', 'record_activities', 'record_props']) {
-    if (!(await tables(app)).some((x) => x.name === t)) continue;
+    if (!has(t)) continue;
     const rows = (await app.db.all(`SELECT * FROM "${t}" WHERE object_key = 'contact' AND record_id = ? AND location_id = ?`, contactId, locationId));
     if (rows.length) data[t] = rows.map(clean);
   }
   // Rows that hang on the person's records rather than on the contact: the files of its form submissions (as a list), the
   // history of its tickets, its answers to webinar polls.
   for (const [child, fk, parent] of CHILDREN) {
-    if (!(await tables(app)).some((x) => x.name === child)) continue;
+    if (!has(child)) continue;
     const rows = (await app.db.all(`SELECT * FROM "${child}" WHERE "${fk}" IN (SELECT id FROM "${parent}" WHERE contact_id = ? AND location_id = ?) ORDER BY created_at`, contactId, locationId));
     if (rows.length) data[child] = rows.map(clean);
   }
@@ -135,7 +144,7 @@ export async function exportContact(app: App, locationId: string, contactId: str
   const email = normalizeEmail(contact.email);
   if (email) {
     for (const [table, col] of [['affiliates', 'email'], ['saas_signups', 'email'], ['buy_upsells', 'email']] as const) {
-      const t = (await tables(app)).find((x) => x.name === table);
+      const t = all.find((x) => x.name === table);
       if (!t || !t.cols.includes(col)) continue;
       const rows = (await app.db.all(`SELECT * FROM "${table}" WHERE lower(${col}) = ?${t.cols.includes('location_id') ? ' AND location_id = ?' : ''}`, email, ...(t.cols.includes('location_id') ? [locationId] : [])));
       if (rows.length) data[`${table} (E-Mail)`] = rows.map(clean);

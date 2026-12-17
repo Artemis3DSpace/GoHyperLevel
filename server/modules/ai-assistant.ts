@@ -224,13 +224,13 @@ export const aiAssistantModule: Module = {
       const used = (await usageSince(input.locationId, monthStart((await tzOf(input.locationId)))));
       const over = budgetProblem(settings, { cost_micros: used.cost, tokens: used.tokens });
       if (over) {
-        logCall({ ...base, model, status: 'blocked', error: over });
+        await logCall({ ...base, model, status: 'blocked', error: over });
         throw new HttpError(409, over);
       }
       // Optional plan limit (SaaS mode): counts the call or says why not.
       const gate: string | undefined = (await app.services.usageGate?.(input.locationId, 'ai'));
       if (gate) {
-        logCall({ ...base, model, status: 'blocked', error: gate });
+        await logCall({ ...base, model, status: 'blocked', error: gate });
         throw new HttpError(409, gate);
       }
       const request = {
@@ -245,20 +245,20 @@ export const aiAssistantModule: Module = {
       try {
         if (alt) {
           const r = await alt.call(request);
-          logCall({ ...base, model: r.model, status: 'ok', usage: r.usage, ms: r.ms, cost: r.costMicros });
+          await logCall({ ...base, model: r.model, status: 'ok', usage: r.usage, ms: r.ms, cost: r.costMicros });
           return r;
         }
         const r = await callClaude({ apiKey, model: settings.model, ...request }, fetchAi);
-        logCall({ ...base, model: r.model, status: 'ok', usage: r.usage, ms: r.ms });
+        await logCall({ ...base, model: r.model, status: 'ok', usage: r.usage, ms: r.ms });
         return r;
       } catch (e) {
         if (e instanceof AiError) {
           // Tokens billed by another provider are priced by it (unknown model → careful default).
           const cost = alt ? alt.cost(e.model || model, e.usage) : undefined;
-          logCall({ ...base, model: e.model || model, status: 'error', usage: e.usage, error: e.message, cost });
+          await logCall({ ...base, model: e.model || model, status: 'error', usage: e.usage, error: e.message, cost });
           throw new HttpError(e.status, e.message);
         }
-        logCall({ ...base, model, status: 'error', error: (e as Error).message });
+        await logCall({ ...base, model, status: 'error', error: (e as Error).message });
         throw e;
       }
     };
@@ -412,7 +412,7 @@ export const aiAssistantModule: Module = {
         bot_active_now: botActive(settings, tz) && (await hasKey(locId)),
         provider: (await altProvider(locId)) ? { id: (await altProvider(locId))!.provider ?? 'openai', label: (await altProvider(locId))!.label, model: (await altProvider(locId))!.model } : { id: 'anthropic', label: 'Anthropic', model: settings.model },
         sources: { profile: !!((await profileOf(locId))?.description || (await profileOf(locId))?.tagline), faq_count: (await faqBlocks(locId)).length },
-        usage: usageOut(locId, settings),
+        usage: (await usageOut(locId, settings)),
       };
     };
     const usageOut = async (locId: string, settings: AiSettings) => {
@@ -466,11 +466,11 @@ export const aiAssistantModule: Module = {
       const t = Date.now();
       try {
         const r = await checkKey(key, model, fetchAi);
-        logCall({ locationId: ctx.locationId, purpose: 'test', model, status: 'ok', ms: Date.now() - t, userId: ctx.user?.id });
+        await logCall({ locationId: ctx.locationId, purpose: 'test', model, status: 'ok', ms: Date.now() - t, userId: ctx.user?.id });
         return { ok: true, model: r.model, name: r.name };
       } catch (e) {
         const err = e instanceof AiError ? e : new AiError((e as Error).message);
-        logCall({ locationId: ctx.locationId, purpose: 'test', model, status: 'error', error: err.message, userId: ctx.user?.id });
+        await logCall({ locationId: ctx.locationId, purpose: 'test', model, status: 'error', error: err.message, userId: ctx.user?.id });
         throw new HttpError(err.status, err.message);
       }
     });
@@ -518,7 +518,7 @@ export const aiAssistantModule: Module = {
       });
       const parsed = parseSummary(r.text);
       if (!parsed.ok) throw new HttpError(502, `The AI's summary was unusable (${parsed.error}); please try again.`);
-      stateOf(ctx.locationId, conv.id);
+      await stateOf(ctx.locationId, conv.id);
       await db.run('UPDATE ai_conversations SET summary = ?, next_step = ?, summary_at = ?, updated_at = ? WHERE conversation_id = ?', parsed.value.summary, parsed.value.next_step, now(), now(), conv.id);
       return { ...parsed.value, summary_at: now() };
     });
@@ -543,10 +543,10 @@ export const aiAssistantModule: Module = {
     };
     router.get('/api/ai/conversations/:id', 'location', (ctx) => convOut(ctx.locationId, ctx.params.id));
     router.patch('/api/ai/conversations/:id', 'location', async (ctx) => {
-      convOut(ctx.locationId, ctx.params.id);
+      await convOut(ctx.locationId, ctx.params.id);
       const status = ctx.body?.bot_status;
       if (!['active', 'paused'].includes(status)) throw bad('bot_status: active or paused');
-      stateOf(ctx.locationId, ctx.params.id);
+      await stateOf(ctx.locationId, ctx.params.id);
       if (status === 'active') await db.run(`UPDATE ai_conversations SET bot_status = 'active', handoff_reason = '', handoff_at = NULL, bot_replies = 0, updated_at = ? WHERE conversation_id = ?`, now(), ctx.params.id);
       else await db.run(`UPDATE ai_conversations SET bot_status = 'paused', updated_at = ? WHERE conversation_id = ?`, now(), ctx.params.id);
       return convOut(ctx.locationId, ctx.params.id);
@@ -558,7 +558,7 @@ export const aiAssistantModule: Module = {
     const handoff = async (locId: string, conv: any, contact: Contact, reason: string, s: AiSettings, lastText: string) => {
       await db.run(`UPDATE ai_conversations SET bot_status = 'handoff', handoff_reason = ?, handoff_at = ?, updated_at = ? WHERE conversation_id = ?`, reason.slice(0, 300), now(), now(), conv.id);
       await botSay(locId, contact.id, s.handoff_message);
-      logActivity(app, locId, contact.id, 'ai.handoff', `AI assistant has handed this over to the team: ${reason}`);
+      await logActivity(app, locId, contact.id, 'ai.handoff', `AI assistant has handed this over to the team: ${reason}`);
       void notifyTeam(
         app,
         locId,
@@ -582,7 +582,7 @@ export const aiAssistantModule: Module = {
       if (!Object.keys(patch).length) return contact;
       const { contact: updated } = (await upsertContact(app, locId, { id: contact.id, ...patch }, { source: 'Live-Chat', publicInput: true }));
       const labels: Record<string, string> = { first_name: 'Vorname', last_name: 'Nachname', email: 'E-Mail', phone: 'Telefon' };
-      logActivity(app, locId, contact.id, 'ai.lead', `AI assistant has added contact details: ${Object.keys(patch).map((k) => labels[k]).join(', ')}`);
+      await logActivity(app, locId, contact.id, 'ai.lead', `AI assistant has added contact details: ${Object.keys(patch).map((k) => labels[k]).join(', ')}`);
       return updated;
     };
 
@@ -609,7 +609,7 @@ export const aiAssistantModule: Module = {
       }
       if (!oppId && !taskId) return;
       await db.run('UPDATE ai_conversations SET opportunity_id = ?, task_id = ?, updated_at = ? WHERE conversation_id = ?', oppId, taskId, now(), conv.id);
-      logActivity(app, locId, contact.id, 'ai.intent', `AI assistant has identified an interest in purchasing: ${what}`);
+      await logActivity(app, locId, contact.id, 'ai.intent', `AI assistant has identified an interest in purchasing: ${what}`);
       void notifyTeam(app, locId, `Kaufinteresse im Chat: ${contactName(contact)}`, `${what}\n\n${oppId ? 'Opportunity created. ' : ''}${taskId ? 'Task created.' : ''}\n\n${app.baseUrl()}/app/conversations/${conv.id}`).catch(() => undefined);
     };
 
@@ -661,7 +661,7 @@ export const aiAssistantModule: Module = {
       // The bot looked up free times: tappable times under its answer (A2UI appointment picker, modules/a2ui.ts).
       if (pick && said?.id && said.status !== 'failed') {
         try {
-          app.services.a2ui?.attachChatPicker(locId, { conversationId: convId, messageId: said.id, contact, pick });
+          await app.services.a2ui?.attachChatPicker(locId, { conversationId: convId, messageId: said.id, contact, pick });
         } catch (e) {
           console.error('[a2ui] picker', (e as Error).message);
         }

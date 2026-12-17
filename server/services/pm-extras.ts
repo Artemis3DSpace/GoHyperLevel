@@ -32,17 +32,17 @@ export async function listComments(app: App, locationId: string, taskId: string)
 }
 
 /** Tells the people a comment is for: mentioned people, then the task's assignees and watchers. */
-function notifyComment(app: App, task: TaskOut, c: { id: string; body: string }, actor: Actor, mentioned: string[], onlyNew?: string[]) {
+async function notifyComment(app: App, task: TaskOut, c: { id: string; body: string }, actor: Actor, mentioned: string[], onlyNew?: string[]) {
   const preview = c.body.replace(/\s+/g, ' ').slice(0, 160);
   for (const u of mentioned) {
     if (u === actor.id || (onlyNew && !onlyNew.includes(u))) continue;
-    notifyUser(app, { locationId: task.location_id, userId: u, kind: 'mention', title: `${actor.name} mentioned you: ${task.title}`, body: preview, taskId: task.id, projectId: task.project_id, ref: `mention:${c.id}:${u}` });
+    await notifyUser(app, { locationId: task.location_id, userId: u, kind: 'mention', title: `${actor.name} mentioned you: ${task.title}`, body: preview, taskId: task.id, projectId: task.project_id, ref: `mention:${c.id}:${u}` });
   }
   if (onlyNew) return;
   const rest = new Set([...task.assignees.map((a) => a.id), ...task.watchers]);
   for (const u of rest) {
     if (u === actor.id || mentioned.includes(u)) continue;
-    notifyUser(app, { locationId: task.location_id, userId: u, kind: 'comment', title: `${actor.name} commented on “${task.title}”`, body: preview, taskId: task.id, projectId: task.project_id, ref: `comment:${c.id}:${u}`, quiet: false });
+    await notifyUser(app, { locationId: task.location_id, userId: u, kind: 'comment', title: `${actor.name} commented on “${task.title}”`, body: preview, taskId: task.id, projectId: task.project_id, ref: `comment:${c.id}:${u}`, quiet: false });
   }
 }
 
@@ -57,10 +57,10 @@ export async function addComment(app: App, locationId: string, taskId: string, b
     for (const u of mentions) await app.db.run('INSERT OR IGNORE INTO pm_watchers (task_id, user_id, created_at) VALUES (?, ?, ?)', task.id, u, now());
     if (actor.id && (actor.via === 'session' || actor.via === 'app')) await app.db.run('INSERT OR IGNORE INTO pm_watchers (task_id, user_id, created_at) VALUES (?, ?, ?)', task.id, actor.id, now());
     await app.db.run('UPDATE tasks SET updated_at = ? WHERE id = ?', now(), task.id);
-    logTask(app, task, actor, 'comment', { id: row.id });
+    await logTask(app, task, actor, 'comment', { id: row.id });
   });
   const fresh = (await getTask(app, locationId, task.id));
-  notifyComment(app, fresh, row, actor, mentions);
+  await notifyComment(app, fresh, row, actor, mentions);
   app.events.emit(locationId, 'task.commented', { contactId: task.contact_id ?? undefined, task: fresh, comment: { id: row.id, body }, mentions });
   return commentOut(app, locationId, row);
 }
@@ -74,7 +74,7 @@ export async function editComment(app: App, locationId: string, commentId: strin
   const mentions = (await mentionsIn(app, locationId, body, b.mentions));
   await app.db.run('UPDATE pm_comments SET body = ?, mentions = ?, edited_at = ? WHERE id = ?', body, JSON.stringify(mentions), now(), c.id);
   const fresh = (await getTask(app, locationId, c.task_id));
-  notifyComment(app, fresh, { id: c.id, body }, actor, mentions, mentions.filter((u) => !before.has(u)));
+  await notifyComment(app, fresh, { id: c.id, body }, actor, mentions, mentions.filter((u) => !before.has(u)));
   return commentOut(app, locationId, (await app.db.get('SELECT * FROM pm_comments WHERE id = ?', c.id)));
 }
 
@@ -136,7 +136,7 @@ export async function addLink(app: App, locationId: string, taskId: string, b: a
   const task = (await taskRow(app, locationId, taskId));
   const url = str(b.url, 'Link', { required: true, max: 1000 });
   if (!/^https?:\/\/[^\s]+$/i.test(url)) throw bad('Link: bitte mit https:// angeben');
-  assertRoom(app, task.id);
+  await assertRoom(app, task.id);
   let host = url;
   try {
     host = new URL(url).hostname;
@@ -145,7 +145,7 @@ export async function addLink(app: App, locationId: string, taskId: string, b: a
   }
   const row = { id: newId(), location_id: locationId, task_id: task.id, kind: 'link', name: str(b.name, 'Name', { max: 200 }) || host, url, file: null, mime: null, size: 0, created_by: actor.id, created_at: now() };
   await app.db.insert('pm_attachments', row);
-  logTask(app, task, actor, 'attachment', { name: row.name });
+  await logTask(app, task, actor, 'attachment', { name: row.name });
   return attachmentOut(row);
 }
 
@@ -159,7 +159,7 @@ export async function addFile(app: App, locationId: string, taskId: string, b: a
   if (!buf.length) throw bad('Datei ist leer');
   if (buf.length > MAX_FILE_BYTES) throw bad('Datei ist zu groß (höchstens 8 MB)');
   if (!contentMatches(mime, buf)) throw bad('Der Inhalt passt nicht zum Dateityp');
-  assertRoom(app, task.id);
+  await assertRoom(app, task.id);
   const id = newId();
   const stored = `${id}${extFor(mime)}`;
   mkdirSync(filesDir(app), { recursive: true });
@@ -167,7 +167,7 @@ export async function addFile(app: App, locationId: string, taskId: string, b: a
   const name = (str(b.name, 'Name', { max: 200 }) || 'Datei').replace(/[\r\n"\\/]/g, '_');
   const row = { id, location_id: locationId, task_id: task.id, kind: 'file', name, url: null, file: stored, mime, size: buf.length, created_by: actor.id, created_at: now() };
   await app.db.insert('pm_attachments', row);
-  logTask(app, task, actor, 'attachment', { name });
+  await logTask(app, task, actor, 'attachment', { name });
   return attachmentOut(row);
 }
 

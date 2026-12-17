@@ -331,7 +331,7 @@ export async function autoCloseRetainers(app: App, max = 20, only?: Set<string>)
     try {
       const next = (await nextMonth(app, r.location_id, r));
       if (!next.month || !next.due) continue;
-      closeMonth(app, r.location_id, r.id, {}, { id: null, name: 'Automatischer Monatsabschluss', via: 'automation' });
+      await closeMonth(app, r.location_id, r.id, {}, { id: null, name: 'Automatischer Monatsabschluss', via: 'automation' });
       n++;
     } catch (e) {
       // Unapproved time, a missing customer …: left for a person; the reason is in the audit log once a day at most.
@@ -362,7 +362,7 @@ export async function retainerOut(app: App, loc: string, r: RetainerRow, withPer
   const out: Record<string, unknown> = {
     ...r,
     auto_close: !!r.auto_close,
-    contact_name: contactNameOf(app, loc, r.contact_id),
+    contact_name: (await contactNameOf(app, loc, r.contact_id)),
     project_name: project?.name ?? '',
     next_month: next.month,
     next_due: next.due,

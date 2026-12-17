@@ -157,8 +157,8 @@ export const demoModule: Module = {
       busy = (async () => {
         await wipeData(app);
         const r = await seedDemo(app, demoCredentials());
-        setState(SEEDED_KEY, now());
-        setState(RESET_KEY, currentSlot());
+        await setState(SEEDED_KEY, now());
+        await setState(RESET_KEY, currentSlot());
         console.log(`[demo] Demo-Daten ${reason}: ${r.locations.length} Sub-Accounts, ${r.ok} Schritte${r.failed.length ? `, ${r.failed.length} übersprungen` : ''}`);
         if (r.failed.length) console.warn('[demo] übersprungen:', r.failed.slice(0, 20).join(' | '));
         return r;
@@ -214,8 +214,8 @@ export const demoModule: Module = {
     };
 
     // One click "Demo öffnen" (no password typing, no account lockout by strangers' wrong guesses).
-    app.router.post('/api/demo/login', 'public', (ctx) => {
-      if (!enter(ctx)) throw new HttpError(503, 'Die Demo wird gerade vorbereitet – bitte in ein paar Sekunden noch einmal.');
+    app.router.post('/api/demo/login', 'public', async (ctx) => {
+      if (!(await enter(ctx))) throw new HttpError(503, 'Die Demo wird gerade vorbereitet – bitte in ein paar Sekunden noch einmal.');
       return { ok: true };
     });
 

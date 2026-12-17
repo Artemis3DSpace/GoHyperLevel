@@ -56,7 +56,7 @@ export async function applyTagMeta(app: App, locationId: string, items: unknown[
   }
   const cats = new Map((await db.all<{ id: string; name: string }>('SELECT id, name FROM tag_categories WHERE location_id = ?', locationId)).map((c) => [c.name, c.id]));
   const tags = list.filter((x) => x.type === 'tag');
-  ensureTags(app, locationId, tags.map((t) => t.name.trim().slice(0, 80)));
+  await ensureTags(app, locationId, tags.map((t) => t.name.trim().slice(0, 80)));
   for (const t of tags) {
     await db.run('UPDATE tags SET color = ?, category_id = ? WHERE location_id = ? AND name = ?', safe(t.color), (t.category && cats.get(String(t.category).trim())) || null, locationId, t.name.trim().slice(0, 80));
     n++;

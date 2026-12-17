@@ -118,7 +118,7 @@ export async function createFile(app: App, ctx: Ctx, input: { kind: OfficeKind; 
 /** Saves bytes as a new version (lock and base version checked). */
 export async function saveVersion(app: App, ctx: Ctx, file: FileRow, buf: Buffer, o: { actor?: Actor; message: string; baseVersion?: number | null; force?: boolean; restoredFrom?: number | null }) {
   const actor = o.actor ?? (await actorOf(app, ctx));
-  assertWritable(app, file, actor);
+  await assertWritable(app, file, actor);
   if (o.baseVersion && o.baseVersion !== file.version && !o.force) {
     throw new HttpError(409, `A newer version has been saved since you opened this file (${file.version}, by ${file.updated_by_name || 'someone'}). Save as a new version anyway?`, { current_version: file.version, updated_by: file.updated_by_name });
   }
@@ -285,7 +285,7 @@ export const officeModule: Module = {
         project = undefined;
       }
       return {
-        ...fileOut(app, f as FileRow & Record<string, unknown>),
+        ...(await fileOut(app, f as FileRow & Record<string, unknown>)),
         contact_name: contact ? `${contact.first_name ?? ''} ${contact.last_name ?? ''}`.trim() : null,
         deal_name: deal?.name ?? null,
         project_name: project?.name ?? null,
@@ -313,7 +313,7 @@ export const officeModule: Module = {
 
     router.delete('/api/office/files/:id', 'location', async (ctx) => {
       const f = (await getFile(app, ctx.locationId, ctx.params.id));
-      assertWritable(app, f, (await actorOf(app, ctx)));
+      await assertWritable(app, f, (await actorOf(app, ctx)));
       const blobs = (await blobsOf(app, [f.id]));
       await db.run('DELETE FROM office_files WHERE id = ? AND location_id = ?', f.id, ctx.locationId);
       removeBlobs(blobs);
@@ -365,7 +365,7 @@ export const officeModule: Module = {
       const base = Number(param(ctx, 'base_version') ?? 0);
       const force = [true, 'true', '1', 1].includes(param(ctx, 'force') as never);
       const v = (await saveVersion(app, ctx, f, buf, { message, baseVersion: Number.isInteger(base) && base > 0 ? base : null, force }));
-      return { ...fileOut(app, f as FileRow & Record<string, unknown>), saved_version: v.version };
+      return { ...(await fileOut(app, f as FileRow & Record<string, unknown>)), saved_version: v.version };
     });
 
     /** Restore = the old content as the next version (nothing is overwritten). */
@@ -376,7 +376,7 @@ export const officeModule: Module = {
       const old = (await getVersion(app, f, n));
       if (old.version === f.version) throw bad('This is already the current version');
       const v = (await saveVersion(app, ctx, f, readVersion(app, old), { message: `Restored version ${old.version}`, restoredFrom: old.version }));
-      return { ...fileOut(app, f as FileRow & Record<string, unknown>), saved_version: v.version };
+      return { ...(await fileOut(app, f as FileRow & Record<string, unknown>)), saved_version: v.version };
     });
 
     // --- browser editors -----------------------------------------------------------------------------------------------------

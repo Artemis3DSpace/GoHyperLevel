@@ -264,7 +264,7 @@ export const storePublicModule: Module = {
       const n = nonce();
       const rawButton = l.button_text === DEFAULT_BUTTON ? 'Place order with obligation to pay' : l.button_text;
       const data = {
-        key: storeKey(app, loc),
+        key: (await storeKey(app, loc)),
         currency: settings.currency,
         countries: settings.countries.map((c) => [c, COUNTRY_NAMES[c] ?? c]),
         terms_url: settings.terms_required ? l.terms_url : '',

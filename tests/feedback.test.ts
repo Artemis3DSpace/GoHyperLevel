@@ -20,7 +20,7 @@ let adminId = '';
 let homeLoc = '';
 let kundeLoc = '';
 const mails: { to: string; subject: string; text: string }[] = [];
-const settle = () => t.app.events.flush();
+const settle = async () => (await t.app.events.flush());
 
 // 1×1 PNG
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -30,9 +30,9 @@ async function login(email: string, password: string) {
   const r = await t.api.post('/api/auth/login', { email, password });
   expect(r.status, JSON.stringify(r.data)).toBe(200);
 }
-const asAdmin = () => login('chef@example.com', 'geheim123');
-const asMia = () => login('mia@kunde.de', 'mia12345');
-const asLisa = () => login('lisa@andere.de', 'lisa12345');
+const asAdmin = async () => (await login('chef@example.com', 'geheim123'));
+const asMia = async () => (await login('mia@kunde.de', 'mia12345'));
+const asLisa = async () => (await login('lisa@andere.de', 'lisa12345'));
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -252,8 +252,8 @@ describe('status changes and replies', () => {
     t.api.setLocation(homeLoc);
     await settle();
     expect(mails.some((m) => m.to === 'mia@kunde.de' && m.subject.includes('Confirmed'))).toBe(true);
-    const miaId = t.app.db.get('SELECT id FROM users WHERE email = ?', 'mia@kunde.de')!.id;
-    expect(t.app.db.get('SELECT title FROM push_log WHERE user_id = ? AND kind = ? ORDER BY created_at DESC', miaId, 'feedback')?.title).toContain('Confirmed');
+    const miaId = (await t.app.db.get('SELECT id FROM users WHERE email = ?', 'mia@kunde.de'))!.id;
+    expect((await t.app.db.get('SELECT title FROM push_log WHERE user_id = ? AND kind = ? ORDER BY created_at DESC', miaId, 'feedback'))?.title).toContain('Confirmed');
     await asMia();
     const me = (await t.api.get('/api/feedback/me')).data;
     expect(me.unread).toBeGreaterThan(0);
@@ -469,12 +469,12 @@ describe('automatic error capture', () => {
     }
     expect(last).toBe(429);
     t.app.services.feedbackCaptureReset();
-    const before = t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feedback_items WHERE kind = 'auto'`)!.n;
+    const before = (await t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feedback_items WHERE kind = 'auto'`))!.n;
     let dropped = 0;
     for (let i = 0; i < 40; i++) {
       const r = await t.app.services.serverError(new Error(`Boom-${'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn'[i]}`), { method: 'GET', path: `/api/x${i}`, locationId: '', user: undefined } as any, { pattern: `/api/x${i}` } as any);
       expect(typeof r).toBe('string');
-      dropped = t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feedback_items WHERE kind = 'auto'`)!.n - before;
+      dropped = (await t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feedback_items WHERE kind = 'auto'`))!.n - before;
     }
     expect(dropped).toBe(30);
   });

@@ -152,10 +152,10 @@ export const pushModule: Module = {
     // --- API (per user) -------------------------------------------------------------
     const devices = async (userId: string) => (await db.all('SELECT id, endpoint, user_agent, created_at, last_ok_at, last_error FROM push_subscriptions WHERE user_id = ? ORDER BY created_at DESC', userId));
     router.get('/api/push/public-key', 'user', () => ({ key: keys.publicKey }));
-    router.get('/api/push', 'user', (ctx) => ({
+    router.get('/api/push', 'user', async (ctx) => ({
       key: keys.publicKey,
-      devices: devices(ctx.user!.id),
-      prefs: prefsOf(ctx.user!.id),
+      devices: (await devices(ctx.user!.id)),
+      prefs: (await prefsOf(ctx.user!.id)),
       kinds: Object.fromEntries(Object.entries(PUSH_KINDS).map(([k, v]) => [k, v.label])),
     }));
     router.post('/api/push/subscribe', 'user', async (ctx) => {
@@ -174,16 +174,16 @@ export const pushModule: Module = {
         id(), ctx.user!.id, endpoint, p256dh, auth, ua, now(),
       );
       await db.run(`DELETE FROM push_subscriptions WHERE user_id = ? AND id NOT IN (SELECT id FROM push_subscriptions WHERE user_id = ? ORDER BY created_at DESC LIMIT ${MAX_DEVICES})`, ctx.user!.id, ctx.user!.id);
-      return { ok: true, devices: devices(ctx.user!.id) };
+      return { ok: true, devices: (await devices(ctx.user!.id)) };
     });
     router.delete('/api/push/subscribe', 'user', async (ctx) => {
       const endpoint = str(ctx.query.get('endpoint'), 'Endpoint', { required: true, max: 1000 });
       await db.run('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?', endpoint, ctx.user!.id);
-      return { ok: true, devices: devices(ctx.user!.id) };
+      return { ok: true, devices: (await devices(ctx.user!.id)) };
     });
     router.delete('/api/push/devices/:id', 'user', async (ctx) => {
       if (!(await db.run('DELETE FROM push_subscriptions WHERE id = ? AND user_id = ?', ctx.params.id, ctx.user!.id)).changes) throw notFound();
-      return { ok: true, devices: devices(ctx.user!.id) };
+      return { ok: true, devices: (await devices(ctx.user!.id)) };
     });
     router.put('/api/push/prefs', 'user', async (ctx) => {
       const cur = (await prefsOf(ctx.user!.id));
@@ -257,7 +257,7 @@ export const pushModule: Module = {
     async function taskAssigned(locationId: string, task: any, actorId?: string) {
       if (!task?.assigned_to || task.done) return;
       if ((await seen(task.id, `assigned:${task.assigned_to}`))) return;
-      if (task.assigned_to === actorId || !mayAccess(task.assigned_to, locationId)) return;
+      if (task.assigned_to === actorId || !(await mayAccess(task.assigned_to, locationId))) return;
       void fire({
         locationId,
         userIds: [task.assigned_to],
@@ -268,9 +268,9 @@ export const pushModule: Module = {
         tag: `task-${task.id}`,
       });
     }
-    app.afterWrite.push((ctx: Ctx, route, result: any) => {
+    app.afterWrite.push(async (ctx: Ctx, route, result: any) => {
       const isTask = (route.method === 'POST' && route.pattern === '/api/tasks') || (route.method === 'PATCH' && route.pattern === '/api/tasks/:id');
-      if (isTask && result && typeof result === 'object' && result.id) taskAssigned(ctx.locationId || result.location_id, result, ctx.user?.id);
+      if (isTask && result && typeof result === 'object' && result.id) await taskAssigned(ctx.locationId || result.location_id, result, ctx.user?.id);
     });
 
     /** Local calendar day of a due date; date-only values (UTC midnight) keep their date. */
@@ -280,19 +280,22 @@ export const pushModule: Module = {
     let lastScan = 0;
     async function scanTasks(at = new Date()) {
       const since = new Date(at.getTime() - 3600_000).toISOString();
-      for (const t of (await db.all(`SELECT * FROM tasks WHERE done = 0 AND assigned_to IS NOT NULL AND created_at > ? LIMIT 500`, since))) taskAssigned(t.location_id, t);
+      for (const t of (await db.all(`SELECT * FROM tasks WHERE done = 0 AND assigned_to IS NOT NULL AND created_at > ? LIMIT 500`, since))) await taskAssigned(t.location_id, t);
       for (const loc of (await db.all('SELECT id, timezone FROM locations'))) {
         const tz = loc.timezone || 'Europe/Berlin';
         if (hmInTz(at, tz) < '08:00') continue;
         const today = ymdInTz(at, tz);
-        const rows = (await db.all(
-          `SELECT * FROM tasks WHERE location_id = ? AND done = 0 AND assigned_to IS NOT NULL AND due_at IS NOT NULL AND due_at BETWEEN ? AND ?`,
-          loc.id, new Date(at.getTime() - 2 * 864e5).toISOString(), new Date(at.getTime() + 2 * 864e5).toISOString(),
-        )).filter((t) => dueDay(t.due_at, tz) === today && !seen(t.id, `due:${today}`));
+        const rows = (await asyncFilter(
+          await db.all(
+            `SELECT * FROM tasks WHERE location_id = ? AND done = 0 AND assigned_to IS NOT NULL AND due_at IS NOT NULL AND due_at BETWEEN ? AND ?`,
+            loc.id, new Date(at.getTime() - 2 * 864e5).toISOString(), new Date(at.getTime() + 2 * 864e5).toISOString(),
+          ),
+          async (t) => dueDay(t.due_at, tz) === today && !(await seen(t.id, `due:${today}`)),
+        ));
         const byUser = new Map<string, any[]>();
         for (const t of rows) byUser.set(t.assigned_to, [...(byUser.get(t.assigned_to) ?? []), t]);
         for (const [userId, list] of byUser) {
-          if (!mayAccess(userId, loc.id)) continue;
+          if (!(await mayAccess(userId, loc.id))) continue;
           await pushNotify({
             locationId: loc.id,
             userIds: [userId],

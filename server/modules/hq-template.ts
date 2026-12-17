@@ -111,9 +111,9 @@ export const hqTemplateModule: Module = {
       return t;
     };
 
-    router.get('/api/snapshot-templates', 'admin', (ctx) => {
+    router.get('/api/snapshot-templates', 'admin', async (ctx) => {
       const loc = ctx.query.get('location_id') || ctx.locationId;
-      return templatesOf(app).map((t) => ({
+      return await asyncMap(templatesOf(app), async (t) => ({
         id: t.id,
         name: t.name,
         description: t.description,
@@ -121,7 +121,7 @@ export const hqTemplateModule: Module = {
         pipelines: t.snapshot.pipelines.map((p) => ({ name: p.name, stages: p.stages.map((s) => s.name) })),
         forms: t.snapshot.forms.map((f) => f.name),
         workflows: t.snapshot.workflows.map((w) => w.name),
-        applied_at: loc ? applied(loc, t.id) : null,
+        applied_at: loc ? await applied(loc, t.id) : null,
       }));
     });
 

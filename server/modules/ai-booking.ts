@@ -190,12 +190,12 @@ export async function chatTurn(app: App, o: { locationId: string; contact: Conta
       tool(out.text);
       continue;
     }
-    logActivity(app, o.locationId, contact.id, 'ai.booked', `KI-Assistent hat im Website-Chat einen Termin gebucht: ${calLabel(cal)}`);
+    await logActivity(app, o.locationId, contact.id, 'ai.booked', `KI-Assistent hat im Website-Chat einen Termin gebucht: ${calLabel(cal)}`);
     const reply = [String(split.rest.reply ?? '').trim(), out.confirmation].filter(Boolean).join('\n\n').slice(0, 1500);
     const conf = typeof split.rest.confidence === 'number' ? split.rest.confidence : 1;
     return { ...r, text: JSON.stringify({ ...split.rest, reply, handoff: false, handoff_reason: '', confidence: Math.max(conf, 0.95) }), booked: out.appointment.id };
   }
-  return last ?? o.ask(o.prompt, o.schema);
+  return last ?? (await o.ask(o.prompt, o.schema));
 }
 
 /** The page behind the reschedule link: the appointment page with the picker of free times open (works for every calendar). */
@@ -287,7 +287,7 @@ export const aiBookingModule: Module = {
       const source = (ctx.via as string) === 'agent' ? 'KI-Agent' : 'KI-Buchung';
       const out = (await bookSlot(app, ctx.locationId, { calendarId: b.calendar_id, date: b.date, time: b.time, contact: { id: contact.id }, notes: typeof b.notes === 'string' ? b.notes : '', source }));
       if (!out.ok) throw new HttpError(409, out.text);
-      logActivity(app, ctx.locationId, contact.id, 'ai.booked', `${source === 'KI-Agent' ? 'KI-Agent' : 'KI'} hat einen Termin gebucht: ${calLabel(out.calendar)}`);
+      await logActivity(app, ctx.locationId, contact.id, 'ai.booked', `${source === 'KI-Agent' ? 'KI-Agent' : 'KI'} hat einen Termin gebucht: ${calLabel(out.calendar)}`);
       let sent: string | null = null;
       const channel = b.confirm === false ? null : (await replyChannel(app, ctx.locationId, contact, b.channel));
       if (channel) {
@@ -302,7 +302,7 @@ export const aiBookingModule: Module = {
           source: 'KI-Terminbestätigung',
           ignoreDnd: true,
         };
-        const m = await (send ? (await send(ctx.locationId, input)) : (await sendToContact(app, ctx.locationId, { ...input, channel: channel as 'email' | 'sms' | 'chat' }))).catch((e: Error) => ({
+        const m = await (send ? send(ctx.locationId, input) : sendToContact(app, ctx.locationId, { ...input, channel: channel as 'email' | 'sms' | 'chat' })).catch((e: Error) => ({
           status: 'failed',
           error: e.message,
         }));

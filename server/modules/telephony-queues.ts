@@ -236,7 +236,7 @@ export const telephonyQueuesModule: Module = {
     // --- webhooks ------------------------------------------------------------------------------------------------------
     const route = (name: string, fn: (loc: LocationRow, p: Record<string, string>, cfg: Config, q: URLSearchParams) => Promise<string> | string) => kit().hookRoute(name, fn);
     const ctxOf = async (loc: LocationRow, p: Record<string, string>, query: URLSearchParams) => {
-      const call: CallRow | undefined = kit().callBySid(loc.id, p.CallSid);
+      const call: CallRow | undefined = (await kit().callBySid(loc.id, p.CallSid));
       const q = call ? (await qrow(query.get('q') ?? '')) : undefined;
       if (!call || !q || q.call_id !== call.id || q.location_id !== loc.id) return null;
       const g = (await groupRow(loc.id, q.group_id));
@@ -266,7 +266,7 @@ export const telephonyQueuesModule: Module = {
       if (!c) return hangup();
       const { call, q, g } = c;
       if ((await app.services.voiceDialHeld?.(call))) return twiml('');
-      if (kit().settleDial(call, p)) {
+      if (await kit().settleDial(call, p)) {
         const single = q.attempt_member ? g.data.members.find((m) => memberKey(m) === q.attempt_member) : undefined;
         const by = q.attempt_member || ((await callRow(call.id))?.user_id ? `user:${(await callRow(call.id))!.user_id}` : '');
         await finish(q, 'answered', by);
@@ -300,7 +300,7 @@ export const telephonyQueuesModule: Module = {
       app.events.on(type, async (e) => {
         const callId = e.data.callId;
         if (!callId) return;
-        for (const q of (await db.all<QueueCall>(`SELECT * FROM queue_calls WHERE call_id = ? AND status <> 'done'`, callId))) finish(q, type === 'call.completed' ? 'answered' : 'abandoned');
+        for (const q of (await db.all<QueueCall>(`SELECT * FROM queue_calls WHERE call_id = ? AND status <> 'done'`, callId))) await finish(q, type === 'call.completed' ? 'answered' : 'abandoned');
       });
     }
     // Rows whose call never reported back are closed after a while.
@@ -308,7 +308,7 @@ export const telephonyQueuesModule: Module = {
     app.onTick(async () => {
       if (Date.now() - lastSweep < 60_000) return;
       lastSweep = Date.now();
-      for (const q of (await db.all<QueueCall>(`SELECT * FROM queue_calls WHERE status <> 'done' AND enqueued_at < ? LIMIT 100`, new Date(Date.now() - 2 * 3600_000).toISOString()))) finish(q, 'abandoned');
+      for (const q of (await db.all<QueueCall>(`SELECT * FROM queue_calls WHERE status <> 'done' AND enqueued_at < ? LIMIT 100`, new Date(Date.now() - 2 * 3600_000).toISOString()))) await finish(q, 'abandoned');
     });
 
     // --- API -----------------------------------------------------------------------------------------------------------

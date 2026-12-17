@@ -115,7 +115,7 @@ export const telegramModule: Module = {
     router.delete('/api/settings/channels/telegram', 'location', async (ctx) => {
       const a = (await getAccount(app, ctx.locationId, CH));
       if (a?.secrets.bot_token) await call(a, 'deleteWebhook', {}, 8000).catch(() => undefined);
-      deleteAccount(app, ctx.locationId, CH);
+      await deleteAccount(app, ctx.locationId, CH);
       return { ok: true };
     });
 
@@ -130,8 +130,8 @@ export const telegramModule: Module = {
       } catch (e) {
         throw new HttpError(502, (e as Error).message);
       }
-      setInfo(app, ctx.locationId, CH, { ...a.info, webhook_set_at: now() });
-      noteError(app, ctx.locationId, CH, null);
+      await setInfo(app, ctx.locationId, CH, { ...a.info, webhook_set_at: now() });
+      await noteError(app, ctx.locationId, CH, null);
       return out((await getAccount(app, ctx.locationId, CH)));
     });
 
@@ -184,7 +184,7 @@ export const telegramModule: Module = {
           : await call(a, 'sendMessage', { chat_id: ident.chat_id, text: body });
         return finishOutbound(app, rec, { ok: true, providerId: r?.message_id !== undefined ? String(r.message_id) : null });
       } catch (e) {
-        if (e instanceof TelegramError && e.code === 403) logActivity(app, loc, c.id, 'telegram.blocked', 'Kontakt hat den Telegram-Bot blockiert');
+        if (e instanceof TelegramError && e.code === 403) await logActivity(app, loc, c.id, 'telegram.blocked', 'Kontakt hat den Telegram-Bot blockiert');
         return finishOutbound(app, rec, { ok: false, error: (e as Error).message });
       }
     };
@@ -239,7 +239,7 @@ export const telegramModule: Module = {
         if (!r) return;
         // The deep link's campaign becomes the lead's source (Attribution: telegram / bot / <campaign>).
         if (campaign || r.created) {
-          app.services.attribution?.capture?.(undefined, loc, r.contact.id, 'telegram', { params: { utm_source: 'telegram', utm_medium: 'bot', ...(campaign ? { utm_campaign: campaign } : {}) } });
+          await app.services.attribution?.capture?.(undefined, loc, r.contact.id, 'telegram', { params: { utm_source: 'telegram', utm_medium: 'bot', ...(campaign ? { utm_campaign: campaign } : {}) } });
         }
         app.events.emit(loc, 'telegram.started', { contactId: r.contact.id, contact: (await getContact(app, loc, r.contact.id)), campaign, created: r.created });
         const welcome = String(a.config.welcome ?? '').trim();
@@ -257,18 +257,18 @@ export const telegramModule: Module = {
       const a = (await getAccount(app, ctx.params.loc, CH));
       if (!a || !a.secrets.webhook_secret) throw notFound();
       if (!safeEqual(header(ctx.req.headers, 'x-telegram-bot-api-secret-token'), a.secrets.webhook_secret)) throw new HttpError(401, 'Secret-Token stimmt nicht');
-      noteWebhook(app, a.location_id, CH);
+      await noteWebhook(app, a.location_id, CH);
       if (!a.enabled) return { ok: true, skipped: 'aus' };
       const m = parseUpdate(ctx.body);
       // Groups and channels stay out of the inbox; so do other bots.
       if (!m || m.chatType !== 'private' || m.isBot) return { ok: true, skipped: true };
-      if (!firstSeen(app, a.location_id, CH, `u:${m.updateId}`)) return { ok: true, duplicate: true };
+      if (!(await firstSeen(app, a.location_id, CH, `u:${m.updateId}`))) return { ok: true, duplicate: true };
       try {
         await handle(a, m);
       } catch (e) {
         // Answer 200 anyway: Telegram would otherwise retry the same update for hours.
         console.error('[telegram] update failed', e);
-        noteError(app, a.location_id, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
+        await noteError(app, a.location_id, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
       }
       return { ok: true };
     });

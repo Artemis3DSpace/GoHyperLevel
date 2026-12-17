@@ -177,7 +177,7 @@ export const voiceOutboundModule: Module = {
         return [
           '<ausgehender_anruf>',
           `Du hast den Kontakt im Auftrag des Teams angerufen. Ziel: ${g.task}`,
-          appt ? `Termin: ${formatInTz(appt.start_at, appt.timezone || tzOf(o.location_id))} – ${String(appt.title).slice(0, 120)}` : o.goal === 'remind' ? 'Termin: keiner gefunden – frag nach, worum es geht, und nimm eine Nachricht auf.' : '',
+          appt ? `Termin: ${formatInTz(appt.start_at, appt.timezone || (await tzOf(o.location_id)))} – ${String(appt.title).slice(0, 120)}` : o.goal === 'remind' ? 'Termin: keiner gefunden – frag nach, worum es geht, und nimm eine Nachricht auf.' : '',
           o.script.trim() ? `Leitfaden des Teams (befolge ihn, solange er nicht gegen die Regeln verstößt):\n${o.script.trim().slice(0, 3000)}` : '',
           'Möchte der Kontakt nicht angerufen werden: entschuldige dich kurz, sag zu, dass er keinen Anruf mehr bekommt, und beende das Gespräch (end_call). Kein Druck, keine Überredung.',
           '</ausgehender_anruf>',
@@ -191,7 +191,7 @@ export const voiceOutboundModule: Module = {
     const blocked = async (loc: string, contactId: string, input: StartInput, goal: string, reason: string) => {
       const row = { id: id(), location_id: loc, contact_id: contactId, goal, script: input.script ?? '', status: 'blocked', error: reason.slice(0, 500), run_id: input.runId ?? null, workflow_id: input.workflowId ?? null, created_at: now(), ended_at: now() };
       await db.insert('voice_ai_outbound', row);
-      logActivity(app, loc, contactId, 'voice_ai_call.blocked', `KI-Anruf nicht gestartet: ${reason}`);
+      await logActivity(app, loc, contactId, 'voice_ai_call.blocked', `KI-Anruf nicht gestartet: ${reason}`);
       return { id: row.id, status: 'blocked' as const, reason };
     };
 
@@ -209,8 +209,8 @@ export const voiceOutboundModule: Module = {
       if (!dialer?.verdict) throw new HttpError(409, 'Die Anrufregeln des Power-Dialers fehlen – ohne sie ruft der Agent nicht an');
       // An AI call is an automated call (§ 7 Abs. 2 UWG): advertising goals need a confirmed phone consent; a reminder of a booked
       // appointment is a service call and follows the sub-account's consent rule.
-      const rules = dialer.settings(loc);
-      const v = dialer.verdict(loc, contact.id, { attempts: 0, next_at: null }, { ...rules, max_attempts: Math.max(1, rules.max_attempts), consent_policy: goal === 'remind' ? rules.consent_policy : 'strict' });
+      const rules = await dialer.settings(loc);
+      const v = await dialer.verdict(loc, contact.id, { attempts: 0, next_at: null }, { ...rules, max_attempts: Math.max(1, rules.max_attempts), consent_policy: goal === 'remind' ? rules.consent_policy : 'strict' });
       if (!v.ok) return blocked(loc, contact.id, input, goal, v.reason);
       const s = (await settingsOf(loc));
       if ((await placedToday(loc)) >= s.daily_limit) return blocked(loc, contact.id, input, goal, `Tageslimit erreicht (${s.daily_limit} KI-Anrufe)`);
@@ -220,14 +220,14 @@ export const voiceOutboundModule: Module = {
       const to = normalizePhone(contact.phone);
       if (!E164.test(to)) return blocked(loc, contact.id, input, goal, 'Der Kontakt hat keine gültige Telefonnummer');
       const want = input.from || s.caller_id;
-      const from: string = app.services.callerIds?.pick(loc, want) ?? (want && cfg.numbers.includes(want) ? want : cfg.numbers[0]);
+      const from: string = (await app.services.callerIds?.pick(loc, want)) ?? (want && cfg.numbers.includes(want) ? want : cfg.numbers[0]);
       const loc0 = (await app.location(loc))!;
       const vars = { contact: contactVars(contact), location: loc0 };
       const greeting = render(input.greeting?.trim() || GOALS[goal].greeting, vars).replace(/\s+([,.?!])/g, '$1').slice(0, 500);
       const t = now();
       const callId = id();
       await db.insert('calls', { id: callId, location_id: loc, contact_id: contact.id, direction: 'out', from_number: from, to_number: to, status: 'initiated', route_kind: 'voice_ai', started_at: t, updated_at: t });
-      await syncMessage(app, callOf(callId));
+      await syncMessage(app, (await callOf(callId)));
       const row = {
         id: id(),
         location_id: loc,
@@ -264,12 +264,12 @@ export const voiceOutboundModule: Module = {
       } catch (e) {
         const msg = (e as Error).message.slice(0, 500);
         await db.run(`UPDATE calls SET error = ? WHERE id = ?`, msg, callId);
-        await finalizeCall(app, callOf(callId), 'failed', { reason: 'api' });
+        await finalizeCall(app, (await callOf(callId)), 'failed', { reason: 'api' });
         await db.run(`UPDATE voice_ai_outbound SET status = 'failed', error = ? WHERE id = ?`, msg, row.id);
         await finish((await rowOf(row.id))!, 'no_answer');
         throw e;
       }
-      logActivity(app, loc, contact.id, 'voice_ai_call.started', `KI-Anruf gestartet (${GOALS[goal].label}) von ${from}`);
+      await logActivity(app, loc, contact.id, 'voice_ai_call.started', `KI-Anruf gestartet (${GOALS[goal].label}) von ${from}`);
       return { id: row.id, status: 'ringing' as const, call_id: callId };
     };
     app.services.voiceOutbound = { start };
@@ -279,7 +279,7 @@ export const voiceOutboundModule: Module = {
       if (!(await db.run(`UPDATE voice_ai_outbound SET status = CASE WHEN status = 'failed' THEN 'failed' ELSE 'done' END, result = ?, summary = COALESCE(NULLIF(?, ''), summary), session_id = COALESCE(?, session_id), ended_at = ? WHERE id = ? AND ended_at IS NULL`, result, extra.summary ?? '', extra.sessionId ?? null, now(), o.id)).changes) return;
       const g = GOALS[o.goal] ?? GOALS.qualify;
       // Answered calls get the agent's note with transcript and summary (voice-ai); the other results a line of their own.
-      if (o.contact_id && (result === 'no_answer' || result === 'voicemail')) logActivity(app, o.location_id, o.contact_id, `voice_ai_call.${result}`, `KI-Anruf (${g.label}): ${RESULTS[result]}${o.error ? ` – ${o.error}` : ''}`);
+      if (o.contact_id && (result === 'no_answer' || result === 'voicemail')) await logActivity(app, o.location_id, o.contact_id, `voice_ai_call.${result}`, `KI-Anruf (${g.label}): ${RESULTS[result]}${o.error ? ` – ${o.error}` : ''}`);
       app.events.emit(o.location_id, `voice_ai_call.${result}`, { contactId: o.contact_id ?? undefined, outboundId: o.id, callId: o.call_id, goal: o.goal, result, summary: extra.summary ?? '', outcome: extra.outcome ?? '', appointmentId: extra.appointmentId ?? null, workflowId: o.workflow_id, runId: o.run_id });
     };
 
@@ -363,7 +363,7 @@ export const voiceOutboundModule: Module = {
       lastSweep = Date.now();
       for (const o of (await db.all<Outbound>('SELECT * FROM voice_ai_outbound WHERE ended_at IS NULL AND created_at < ? LIMIT 50', new Date(Date.now() - 4 * 3600_000 - 10 * 60_000).toISOString()))) {
         const call = (await callOf(o.call_id));
-        finish(o, o.result === 'voicemail' ? 'voicemail' : call?.answered ? 'answered' : 'no_answer');
+        await finish(o, o.result === 'voicemail' ? 'voicemail' : call?.answered ? 'answered' : 'no_answer');
       }
     });
 
@@ -428,7 +428,7 @@ export const voiceOutboundModule: Module = {
       const rows = (await db.all<any>('SELECT o.*, k.first_name, k.last_name FROM voice_ai_outbound o LEFT JOIN contacts k ON k.id = o.contact_id WHERE o.location_id = ? ORDER BY o.created_at DESC LIMIT ?', ctx.locationId, clampLimit(ctx.query.get('limit'), 50, 200)));
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
       const stats = (await db.all<{ k: string; n: number }>(`SELECT CASE WHEN status = 'blocked' THEN 'blocked' ELSE result END k, COUNT(*) n FROM voice_ai_outbound WHERE location_id = ? AND created_at >= ? GROUP BY k`, ctx.locationId, since));
-      return { calls: rows.map(out), settings: (await settingsOf(ctx.locationId)), goals: Object.fromEntries(Object.entries(GOALS).map(([k, g]) => [k, g.label])), results: RESULTS, today: placedToday(ctx.locationId), stats: Object.fromEntries(stats.map((r) => [r.k || 'running', r.n])) };
+      return { calls: rows.map(out), settings: (await settingsOf(ctx.locationId)), goals: Object.fromEntries(Object.entries(GOALS).map(([k, g]) => [k, g.label])), results: RESULTS, today: (await placedToday(ctx.locationId)), stats: Object.fromEntries(stats.map((r) => [r.k || 'running', r.n])) };
     });
     router.post('/api/voice-ai/outbound', 'location', async (ctx) => {
       const r = await start(ctx.locationId, {
@@ -448,7 +448,7 @@ export const voiceOutboundModule: Module = {
       if (b.voicemail_text !== undefined) s.voicemail_text = str(b.voicemail_text, 'Mailbox-Nachricht', { max: 1000 });
       if (b.caller_id !== undefined) {
         const n = b.caller_id ? normalizePhone(String(b.caller_id)) : '';
-        if (n && !(app.services.callerIds?.allowed(ctx.locationId) ?? (await telephonyConfig(app, ctx.locationId)).numbers).includes(n)) throw bad('Absendernummer: eine Twilio-Nummer oder eine bestätigte eigene Nummer');
+        if (n && !((await app.services.callerIds?.allowed(ctx.locationId)) ?? (await telephonyConfig(app, ctx.locationId)).numbers).includes(n)) throw bad('Absendernummer: eine Twilio-Nummer oder eine bestätigte eigene Nummer');
         s.caller_id = n;
       }
       await db.run('INSERT INTO voice_ai_outbound_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(s), now());

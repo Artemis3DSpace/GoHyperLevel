@@ -51,7 +51,7 @@ async function runtimeOf(app: App, f: { id?: string; location_id: string; fields
   if (pay && (await app.services.stripeKey?.(f.location_id))) {
     const found = await app.services.stripeBuy?.resolveProduct(pay.product_id);
     if (found && found.p.location_id === f.location_id) {
-      const gross = app.services.stripeBuy.grossOf(found.p).gross as number;
+      const gross = (await app.services.stripeBuy.grossOf(found.p)).gross as number;
       rt.products = { [pay.product_id!]: { name: found.p.name, price: `${centsToMoney(gross, found.p.currency)}${found.p.recurring === 'month' ? ' / Monat' : found.p.recurring === 'year' ? ' / Jahr' : ''}` } };
     }
   }
@@ -177,7 +177,7 @@ export async function storeSubmission(app: App, plan: Plan, meta: { ip?: string 
       continue;
     }
     if (f.type === 'signature') {
-      answers[label(f)] = saveFormFile(app, form, subId, f, Array.isArray(v) ? v[0] : v, SIGNATURE_MAX);
+      answers[label(f)] = await saveFormFile(app, form, subId, f, Array.isArray(v) ? v[0] : v, SIGNATURE_MAX);
       continue;
     }
     const val = f.type === 'hidden' ? (Array.isArray(v) ? v.map(String) : String(v).slice(0, 10000)) : cleaned.get(f.id)!;
@@ -199,9 +199,9 @@ export async function storeSubmission(app: App, plan: Plan, meta: { ip?: string 
   let payment: Record<string, any> | undefined;
   let payUrl: string | undefined;
   if (pay) {
-    const found = pay.product_id && (await app.services.stripeKey?.(form.location_id)) ? app.services.stripeBuy?.resolveProduct(pay.product_id) : undefined;
+    const found = pay.product_id && (await app.services.stripeKey?.(form.location_id)) ? await app.services.stripeBuy?.resolveProduct(pay.product_id) : undefined;
     if (found && found.p.location_id === form.location_id) {
-      const gross = app.services.stripeBuy.grossOf(found.p).gross as number;
+      const gross = (await app.services.stripeBuy.grossOf(found.p)).gross as number;
       payment = { status: 'pending', product_id: found.p.id, product: found.p.name, amount_cents: gross, currency: found.p.currency };
       answers[label(pay)] = `${found.p.name} – ${centsToMoney(gross, found.p.currency)} (Zahlung offen)`;
     } else answers[label(pay)] = 'Zahlung nicht eingerichtet';
@@ -237,8 +237,8 @@ export async function storeSubmission(app: App, plan: Plan, meta: { ip?: string 
   const sub = { id: subId, location_id: form.location_id, form_id: form.id, contact_id: contactId, data: answers, meta: submissionMeta, created_at: now() };
   await app.db.insert('form_submissions', sub);
   if (payment) {
-    const found = app.services.stripeBuy.resolveProduct(payment.product_id);
-    const key = app.services.stripeBuy.linkOf(payment.product_id)?.slug || payment.product_id;
+    const found = await app.services.stripeBuy.resolveProduct(payment.product_id);
+    const key = (await app.services.stripeBuy.linkOf(payment.product_id))?.slug || payment.product_id;
     const token = signToken(app, 'fs', { s: subId, l: form.location_id }, 24 * 3600_000);
     const email = contactInput.email ? `&email=${encodeURIComponent(String(contactInput.email))}` : '';
     payUrl = found ? `${app.baseUrl()}/buy/${encodeURIComponent(key)}?fs=${encodeURIComponent(token)}${email}` : undefined;
@@ -364,7 +364,7 @@ export const formsModule: Module = {
       const mappingSent = !!ctx.body.settings && 'mapping' in ctx.body.settings;
       if ((patch.settings || patch.fields) && (mappingSent || f.settings.mapping)) {
         patch.settings = { ...(patch.settings ?? f.settings) };
-        mapInto(ctx.locationId, patch.settings, fields, !mappingSent);
+        await mapInto(ctx.locationId, patch.settings, fields, !mappingSent);
       }
       await db.update('forms', f.id, patch);
       return { ...withUrls((await getForm(app, f.id))), capabilities: { captcha: !!(await captchaKeys(app, f.location_id)), stripe: !!(await app.services.stripeKey?.(f.location_id)) } };
@@ -435,9 +435,9 @@ export const formsModule: Module = {
         res = (await storeSubmission(app, plan, { ip: ctx.ip }));
       }
       // Where the lead came from (visit token, UTM of the page): attribution module, if present.
-      if ('contactId' in res && res.contactId) app.services.attribution?.capture(ctx, f.location_id, res.contactId, 'form', { attr: ctx.body?._attr, page: ctx.body?._page, referrer: ctx.body?._referrer, params: ctx.body });
+      if ('contactId' in res && res.contactId) await app.services.attribution?.capture(ctx, f.location_id, res.contactId, 'form', { attr: ctx.body?._attr, page: ctx.body?._page, referrer: ctx.body?._referrer, params: ctx.body });
       // Forms that collect an opt-in (settings.consent): the yes, its text version and proof data go into the consent ledger (modules/consent-capture.ts).
-      if ('contactId' in res && res.contactId) app.services.consent?.captureForm?.(ctx, f, res);
+      if ('contactId' in res && res.contactId) await app.services.consent?.captureForm?.(ctx, f, res);
       return res;
     });
   },

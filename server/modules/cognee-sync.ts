@@ -51,29 +51,48 @@ export const cogneeSyncModule: Module = {
      * cleanup pass (every mapped record of the sub-account checked) and a sync cycle – 10 000 of each for 10 000 contacts.
      * The events of one burst only mark the sub-account; one pass and one cycle follow once the burst has been delivered.
      */
-    const cleanup = new Map<string, { reconcile: boolean }>();
+    const cleanup = new Map<string, { reconcile: boolean; epoch: number }>();
+    let cleanupEpoch = 0;
     let cleanupPass: Promise<void> | null = null;
-    const cleanupSoon = (loc: string, reconcile: boolean) => {
-      cleanup.set(loc, { reconcile: reconcile || !!cleanup.get(loc)?.reconcile });
-      // setImmediate from inside a listener runs after every listener the event bus has already queued (the whole burst)
-      cleanupPass ??= new Promise<void>((r) => setImmediate(r)).then(() => {
-        cleanupPass = null;
-        const work = [...cleanup];
-        cleanup.clear();
-        for (const [l, w] of work) {
-          try {
-            if (w.reconcile) reconcileAll(app, l);
-          } catch (e) {
-            console.error('[cognee] cleanup', (e as Error).message);
+    let cleanupTimer: NodeJS.Timeout | null = null;
+    const scheduleCleanup = () => {
+      // Trailing debounce: a bulk delete emits one event per contact with awaits in between; every event extends the window
+      // until the burst has really settled.
+      if (cleanupTimer) clearTimeout(cleanupTimer);
+      cleanupTimer = setTimeout(() => {
+        cleanupTimer = null;
+        if (cleanupPass || !cleanup.size) return;
+        const work = [...cleanup].map(([l, w]) => [l, { ...w }] as const);
+        cleanupPass = (async () => {
+          for (const [l, w] of work) {
+            try {
+              if (w.reconcile) await reconcileAll(app, l);
+            } catch (e) {
+              console.error('[cognee] cleanup', (e as Error).message);
+            }
+            kick(l);
           }
-          kick(l);
-        }
-      });
+        })().finally(() => {
+          // Keep the marker until the pass is done: only then do we know whether more events arrived while it ran.
+          for (const [l, w] of work) if (cleanup.get(l)?.epoch === w.epoch) cleanup.delete(l);
+          cleanupPass = null;
+          if (cleanup.size) scheduleCleanup();
+        });
+      }, 40);
+    };
+    const cleanupSoon = (loc: string, reconcile: boolean) => {
+      cleanup.set(loc, { reconcile: reconcile || !!cleanup.get(loc)?.reconcile, epoch: ++cleanupEpoch });
+      scheduleCleanup();
     };
 
     const idle = async () => {
-      while (running.size || cleanupPass) {
+      while (running.size || cleanupPass || cleanupTimer || cleanup.size) {
+        if (cleanupTimer) {
+          await new Promise<void>((r) => setTimeout(r, 50));
+          continue;
+        }
         if (cleanupPass) await cleanupPass;
+        else if (cleanup.size) scheduleCleanup();
         await Promise.all([...running.values()].map((p) => p.catch(() => undefined)));
       }
     };
@@ -124,7 +143,10 @@ export const cogneeSyncModule: Module = {
       // Only where the memory holds something: a contact deleted the normal way takes its notes, messages and tickets
       // with it – those records are noted as gone and their data items queued. A burst (bulk delete) gets one pass: cleanupSoon.
       const marked = cleanup.get(e.locationId);
-      if (marked && (marked.reconcile || e.data.erased)) return;
+      if (marked && (marked.reconcile || e.data.erased)) {
+        cleanupSoon(e.locationId, marked.reconcile);
+        return;
+      }
       if (!(await app.db.get('SELECT 1 FROM cognee_items WHERE location_id = ? UNION ALL SELECT 1 FROM cognee_deletions WHERE location_id = ? LIMIT 1', e.locationId, e.locationId))) return;
       cleanupSoon(e.locationId, !e.data.erased);
     });

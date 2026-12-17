@@ -61,7 +61,7 @@ afterAll(async () => {
   await t.close();
 });
 
-const settle = () => t.app.events.flush();
+const settle = async () => (await t.app.events.flush());
 const raw = (path: string, init: RequestInit = {}) => t.api.raw(path, { redirect: 'manual', ...init });
 const getPage = async (path: string, cookie = '') => {
   const r = await raw(path, { headers: cookie ? { cookie } : {} });
@@ -69,9 +69,9 @@ const getPage = async (path: string, cookie = '') => {
 };
 const formPost = (path: string, data: Record<string, string>, headers: Record<string, string> = {}) => raw(path, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(data).toString() });
 const tokenOf = (html: string) => html.match(/name="_t" value="([^"]+)"/)![1];
-function memberCookie(contactId: string, location = loc) {
+async function memberCookie(contactId: string, location = loc) {
   const rawTok = token(32);
-  t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(rawTok), location, contactId, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
+  await t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(rawTok), location, contactId, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
   return `pm_${location}=${rawTok}`;
 }
 /** Submits the public join form like a browser: reads the form token first. */
@@ -88,7 +88,7 @@ async function stripeHook(event: any) {
 }
 const evt = (type: string, object: any) => ({ id: `evt_${Math.random().toString(36).slice(2)}`, object: 'event', type, data: { object } });
 const completedSession = (s: any, over: Record<string, any> = {}) => ({ id: s.id, mode: s.mode, metadata: s.metadata, payment_status: 'paid', amount_total: 0, currency: 'eur', customer_details: { email: s.customer_email }, payment_intent: null, subscription: null, ...over });
-const q = (db: any, sql: string, ...p: any[]) => t.app.db.all(sql, ...p);
+const q = async (db: any, sql: string, ...p: any[]) => (await t.app.db.all(sql, ...p));
 
 describe('community join rules', () => {
   it('signs membership ids and refuses tampered ones', () => {
@@ -99,36 +99,36 @@ describe('community join rules', () => {
     expect(verifyMembership(t.app, '')).toBeUndefined();
   });
 
-  it('grants access for active and trial memberships, past due only within grace days', () => {
+  it('grants access for active and trial memberships, past due only within grace days', async () => {
     const now = Date.now();
     const m = (status: string, extra: any = {}) => ({ status, past_due_at: null, tier_id: null, cancel_at: null, ...extra });
-    expect(membershipGrants(t.app, m('active'))).toBe(true);
-    expect(membershipGrants(t.app, m('trialing'))).toBe(true);
-    expect(membershipGrants(t.app, m('pending'))).toBe(false);
-    expect(membershipGrants(t.app, m('awaiting_payment'))).toBe(false);
-    expect(membershipGrants(t.app, m('canceled'))).toBe(false);
-    expect(membershipGrants(t.app, m('past_due', { past_due_at: new Date(now).toISOString() }))).toBe(false);
-    expect(membershipGrants(t.app, m('active', { cancel_at: new Date(now - 1000).toISOString() }))).toBe(false);
-    expect(membershipGrants(t.app, m('active', { cancel_at: new Date(now + 86_400_000).toISOString() }))).toBe(true);
-    expect(membershipGrants(t.app, undefined)).toBe(false);
+    expect((await membershipGrants(t.app, m('active')))).toBe(true);
+    expect((await membershipGrants(t.app, m('trialing')))).toBe(true);
+    expect((await membershipGrants(t.app, m('pending')))).toBe(false);
+    expect((await membershipGrants(t.app, m('awaiting_payment')))).toBe(false);
+    expect((await membershipGrants(t.app, m('canceled')))).toBe(false);
+    expect((await membershipGrants(t.app, m('past_due', { past_due_at: new Date(now).toISOString() })))).toBe(false);
+    expect((await membershipGrants(t.app, m('active', { cancel_at: new Date(now - 1000).toISOString() })))).toBe(false);
+    expect((await membershipGrants(t.app, m('active', { cancel_at: new Date(now + 86_400_000).toISOString() })))).toBe(true);
+    expect((await membershipGrants(t.app, undefined))).toBe(false);
   });
 
-  it('validates the page: address, video, links, three questions at most', () => {
+  it('validates the page: address, video, links, three questions at most', async () => {
     const g = { id: 'g1', location_id: loc, slug: 'x', name: 'X' };
-    expect(() => cleanPage(t.app, g, { slug: 'a' })).toThrow(/Adresse/);
-    expect(() => cleanPage(t.app, g, { slug: 'api' })).toThrow(/reserviert/);
-    expect(() => cleanPage(t.app, g, { slug: 'gute-seite', video_url: 'https://example.com/page' })).toThrow(/Video/);
-    expect(() => cleanPage(t.app, g, { slug: 'gute-seite', terms_url: 'http://insecure.example' })).toThrow(/https/);
-    expect(() => cleanPage(t.app, g, { slug: 'gute-seite', questions: [{ label: 'a' }, { label: 'b' }, { label: 'c' }, { label: 'd' }] })).toThrow(/Höchstens 3/);
-    const ok = cleanPage(t.app, g, { slug: 'Gute Seite', video_url: 'https://youtu.be/dQw4w9WgXcQ', questions: [{ label: 'Wer bist du?', required: true }] });
+    await expect((async () => await cleanPage(t.app, g, { slug: 'a' }))()).rejects.toThrow(/Adresse/);
+    await expect((async () => await cleanPage(t.app, g, { slug: 'api' }))()).rejects.toThrow(/reserviert/);
+    await expect((async () => await cleanPage(t.app, g, { slug: 'gute-seite', video_url: 'https://example.com/page' }))()).rejects.toThrow(/Video/);
+    await expect((async () => await cleanPage(t.app, g, { slug: 'gute-seite', terms_url: 'http://insecure.example' }))()).rejects.toThrow(/https/);
+    await expect((async () => await cleanPage(t.app, g, { slug: 'gute-seite', questions: [{ label: 'a' }, { label: 'b' }, { label: 'c' }, { label: 'd' }] }))()).rejects.toThrow(/Höchstens 3/);
+    const ok = (await cleanPage(t.app, g, { slug: 'Gute Seite', video_url: 'https://youtu.be/dQw4w9WgXcQ', questions: [{ label: 'Wer bist du?', required: true }] }));
     expect(ok).toMatchObject({ slug: 'gute-seite', enabled: 0, indexable: 1, questions: [{ label: 'Wer bist du?', required: true, id: 'q1' }] });
   });
 
-  it('validates discount codes', () => {
+  it('validates discount codes', async () => {
     const g = { id: 'g1', location_id: loc, slug: 'x', name: 'X' };
-    expect(() => cleanCoupon(t.app, g, { code: 'x' })).toThrow(/Code/);
-    expect(() => cleanCoupon(t.app, g, { code: 'FRUEH', percent_off: 150 })).toThrow(/100/);
-    expect(cleanCoupon(t.app, g, { code: 'frueh 20', percent_off: 20, duration: 'repeating', months: 3 })).toMatchObject({ code: 'FRUEH20', percent_off: 20, duration: 'repeating', months: 3 });
+    await expect((async () => await cleanCoupon(t.app, g, { code: 'x' }))()).rejects.toThrow(/Code/);
+    await expect((async () => await cleanCoupon(t.app, g, { code: 'FRUEH', percent_off: 150 }))()).rejects.toThrow(/100/);
+    expect((await cleanCoupon(t.app, g, { code: 'frueh 20', percent_off: 20, duration: 'repeating', months: 3 }))).toMatchObject({ code: 'FRUEH20', percent_off: 20, duration: 'repeating', months: 3 });
     expect(couponLabel({ percent_off: 20, amount_off_cents: null, duration: 'repeating', months: 3 } as any)).toBe('−20 % für 3 Monate');
     expect(couponLabel({ percent_off: null, amount_off_cents: 500, duration: 'once' } as any)).toContain('auf die erste Zahlung');
   });
@@ -229,24 +229,24 @@ describe('community join', () => {
     expect(r.status).toBe(200);
     expect(r.html).toContain('schau in dein Postfach');
     await settle();
-    const contact = t.app.db.get<any>(`SELECT * FROM contacts WHERE location_id = ? AND email = 'anna@example.de'`, loc)!;
+    const contact = (await t.app.db.get<any>(`SELECT * FROM contacts WHERE location_id = ? AND email = 'anna@example.de'`, loc))!;
     expect(contact.first_name).toBe('Anna');
     const tags = JSON.parse(contact.tags);
     expect(tags).toEqual(expect.arrayContaining(['community', `community:${SLUG}`, 'stufe:mitglied']));
     expect(JSON.parse(contact.custom)).toMatchObject({ frage_woran_arbeitest_du_gerade: 'Ein Online-Kurs', frage_dein_ziel: 'Mehr Kunden' });
-    expect(mails.find((m) => m.to === 'anna@example.de' && /Login-Link/.test(m.subject))).toBeTruthy();
+    expect(mails.find((m) => m.to === 'anna@example.de' && /login link/i.test(m.subject))).toBeTruthy();
     expect(events.find((e) => e.type === 'community.member_joined' && e.data.contactId === contact.id)).toBeTruthy();
-    const m = t.app.db.get<any>('SELECT * FROM community_memberships WHERE contact_id = ?', contact.id)!;
+    const m = (await t.app.db.get<any>('SELECT * FROM community_memberships WHERE contact_id = ?', contact.id))!;
     expect(m).toMatchObject({ status: 'active', billing: 'free', consent: 1 });
     // Member area: the group is open for her now, closed for everybody else.
-    const cookie = memberCookie(contact.id);
+    const cookie = (await memberCookie(contact.id));
     expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, cookie)).status).toBe(200);
     const stranger = (await t.api.post('/api/contacts', { email: 'fremd@example.de', first_name: 'Fremd' })).data;
-    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, memberCookie(stranger.id))).status).toBe(404);
+    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, (await memberCookie(stranger.id)))).status).toBe(404);
     // Joining again changes nothing (and sends another link, never an instant session).
     const again = await join(SLUG, { name: 'Anna Beispiel', email: 'anna@example.de', tier: free.id, q_q1: 'x', terms: '1' });
     expect(again.html).toContain('schau in dein Postfach');
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM community_memberships WHERE contact_id = ?', contact.id)!.n).toBe(1);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM community_memberships WHERE contact_id = ?', contact.id))!.n).toBe(1);
   });
 
   it('refuses incomplete, forged and robotic submissions', async () => {
@@ -262,8 +262,8 @@ describe('community join', () => {
     // The hidden field: friendly answer, nothing stored.
     const bot = await formPost(`/c/${SLUG}/join`, { _t: tokenOf(page.html), name: 'Bot', email: 'bot@example.de', tier: free.id, q_q1: 'x', terms: '1', website: 'http://spam' });
     expect(bot.status).toBe(200);
-    expect(t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'bot@example.de')).toBeUndefined();
-    expect(t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'ben@example.de')).toBeUndefined();
+    expect((await t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'bot@example.de'))).toBeUndefined();
+    expect((await t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'ben@example.de'))).toBeUndefined();
     // HTML in the name is refused, not stored.
     expect((await join(SLUG, { name: '<b>x</b>', email: 'x@example.de', tier: free.id, q_q1: 'x', terms: '1' })).status).toBe(400);
     // Too many attempts from one address.
@@ -280,10 +280,10 @@ describe('community join', () => {
     const r = await join(SLUG, { name: 'Cora Wartet', email: 'cora@example.de', tier: free.id, q_q1: 'Podcast', terms: '1' });
     expect(r.html).toContain('Anfrage eingegangen');
     await settle();
-    const cora = t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'cora@example.de'`)!;
+    const cora = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'cora@example.de'`))!;
     expect(events.find((e) => e.type === 'community.join_requested' && e.data.contactId === cora.id)?.data.answers).toEqual({ 'Woran arbeitest du gerade?': 'Podcast' });
     // Not in yet: no group, no login link.
-    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, memberCookie(cora.id))).status).toBe(404);
+    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, (await memberCookie(cora.id)))).status).toBe(404);
     expect(mails.some((m) => m.to === 'cora@example.de')).toBe(false);
     const queue = (await t.api.get('/api/community/requests')).data;
     expect(queue).toHaveLength(1);
@@ -291,8 +291,8 @@ describe('community join', () => {
     const done = await t.api.patch(`/api/community/memberships/${queue[0].id}`, { action: 'approve' });
     expect(done.status).toBe(200);
     expect(done.data.status).toBe('active');
-    expect(mails.some((m) => m.to === 'cora@example.de' && /Login-Link/.test(m.subject))).toBe(true);
-    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, memberCookie(cora.id))).status).toBe(200);
+    expect(mails.some((m) => m.to === 'cora@example.de' && /login link/i.test(m.subject))).toBe(true);
+    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, (await memberCookie(cora.id)))).status).toBe(200);
     // Decided requests can't be decided again; a rejection mails the person and keeps them out.
     expect((await t.api.patch(`/api/community/memberships/${queue[0].id}`, { action: 'reject' })).status).toBe(400);
     await join(SLUG, { name: 'Dirk Nein', email: 'dirk@example.de', tier: free.id, q_q1: 'Spam', terms: '1' });
@@ -311,11 +311,11 @@ describe('community join', () => {
     const r = await join(SLUG, { name: 'Eva Zahlt', email: 'eva@example.de', tier: paid.id, billing: 'month', q_q1: 'Shop', terms: '1', coupon: 'start20' });
     expect(r.status).toBe(303);
     expect(r.location).toMatch(new RegExp(`^http://localhost/buy/${monthly.id}\\?cm=`));
-    const eva = t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'eva@example.de'`)!;
-    const m0 = t.app.db.get<any>('SELECT * FROM community_memberships WHERE contact_id = ?', eva.id)!;
+    const eva = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'eva@example.de'`))!;
+    const m0 = (await t.app.db.get<any>('SELECT * FROM community_memberships WHERE contact_id = ?', eva.id))!;
     expect(m0).toMatchObject({ status: 'awaiting_payment', billing: 'month', product_id: monthly.id, coupon_code: 'START20' });
     // Not in before paying.
-    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, memberCookie(eva.id))).status).toBe(404);
+    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, (await memberCookie(eva.id)))).status).toBe(404);
 
     // The buy page carries the membership along (and says what it is for).
     const buyPath = new URL(r.location).pathname + new URL(r.location).search;
@@ -353,14 +353,14 @@ describe('community join', () => {
     const sub = 'sub_eva_1';
     const hook1 = await stripeHook(evt('checkout.session.completed', completedSession(session, { payment_status: 'no_payment_required', subscription: sub })));
     expect(hook1.data).toMatchObject({ received: true, handled: 'product_purchased' });
-    let m = t.app.db.get<any>('SELECT * FROM community_memberships WHERE id = ?', m0.id)!;
+    let m = (await t.app.db.get<any>('SELECT * FROM community_memberships WHERE id = ?', m0.id))!;
     expect(m).toMatchObject({ status: 'trialing', subscription: sub });
     expect(m.trial_ends_at > new Date(Date.now() + 6 * 864e5).toISOString()).toBe(true);
     expect(events.find((e) => e.type === 'community.trial_started' && e.data.contactId === eva.id)).toBeTruthy();
-    expect(t.app.db.get<any>('SELECT uses FROM community_coupons WHERE code = ?', 'START20')!.uses).toBe(1);
-    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, memberCookie(eva.id))).status).toBe(200);
+    expect((await t.app.db.get<any>('SELECT uses FROM community_coupons WHERE code = ?', 'START20'))!.uses).toBe(1);
+    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, (await memberCookie(eva.id)))).status).toBe(200);
     // The first invoice of a trial is a free one, labelled so.
-    const inv = t.app.db.get<any>(`SELECT * FROM invoices WHERE contact_id = ? ORDER BY created_at DESC LIMIT 1`, eva.id)!;
+    const inv = (await t.app.db.get<any>(`SELECT * FROM invoices WHERE contact_id = ? ORDER BY created_at DESC LIMIT 1`, eva.id))!;
     expect(inv.total_cents).toBe(0);
     expect(inv.items).toContain('Testphase');
     // Back from Stripe: the welcome page takes the person on (login link by mail).
@@ -371,7 +371,7 @@ describe('community join', () => {
     const props = (a: any) => ({ location_id: loc, product_id: monthly.id, price_cents: '1900', ...a });
     const paidInvoice = { id: 'in_eva_2', billing_reason: 'subscription_cycle', amount_paid: 1520, currency: 'eur', customer_email: 'eva@example.de', parent: { subscription_details: { subscription: sub, metadata: props({}) } } };
     expect((await stripeHook(evt('invoice.paid', paidInvoice))).data.handled).toBe('renewal');
-    m = t.app.db.get<any>('SELECT * FROM community_memberships WHERE id = ?', m0.id)!;
+    m = (await t.app.db.get<any>('SELECT * FROM community_memberships WHERE id = ?', m0.id))!;
     expect(m.status).toBe('active');
     expect(m.converted_at).toBeTruthy();
     expect(events.find((e) => e.type === 'community.trial_converted' && e.data.contactId === eva.id)).toBeTruthy();
@@ -379,75 +379,75 @@ describe('community join', () => {
     // A failed payment takes the access away (no grace days)…
     const failed = { id: 'in_eva_3', billing_reason: 'subscription_cycle', amount_due: 1900, currency: 'eur', attempt_count: 1, parent: { subscription_details: { subscription: sub, metadata: props({}) } } };
     expect((await stripeHook(evt('invoice.payment_failed', failed))).data.handled).toBe('payment_failed');
-    m = t.app.db.get<any>('SELECT * FROM community_memberships WHERE id = ?', m0.id)!;
+    m = (await t.app.db.get<any>('SELECT * FROM community_memberships WHERE id = ?', m0.id))!;
     expect(m.status).toBe('canceled');
     expect(m.left_reason).toBe('payment_failed');
-    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, memberCookie(eva.id))).status).toBe(404);
+    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, (await memberCookie(eva.id)))).status).toBe(404);
     expect(events.find((e) => e.type === 'community.member_left' && e.data.contactId === eva.id)?.data.reason).toBe('payment_failed');
     expect(mails.some((x) => x.to === 'eva@example.de' && /fehlgeschlagen/.test(x.subject))).toBe(true);
     // …and paying again (the renewal comes through) brings her back as a new membership.
     const again = await join(SLUG, { name: 'Eva Zahlt', email: 'eva@example.de', tier: paid.id, billing: 'month', q_q1: 'Shop', terms: '1' });
     expect(again.status).toBe(303);
-    expect(t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', m0.id)!.status).toBe('awaiting_payment');
+    expect((await t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', m0.id))!.status).toBe('awaiting_payment');
   });
 
   it('keeps access during the grace days of a tier, ends it afterwards and when Stripe ends the subscription', async () => {
     await t.api.patch(`/api/community/tiers/${paid.id}`, { grace_days: 3 });
     const r = await join(SLUG, { name: 'Finn Abo', email: 'finn@example.de', tier: paid.id, billing: 'year', q_q1: 'App', terms: '1' });
     expect(r.location).toContain(`/buy/${yearly.id}?cm=`);
-    const finn = t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'finn@example.de'`)!;
-    const mrow = t.app.db.get<any>('SELECT * FROM community_memberships WHERE contact_id = ?', finn.id)!;
+    const finn = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'finn@example.de'`))!;
+    const mrow = (await t.app.db.get<any>('SELECT * FROM community_memberships WHERE contact_id = ?', finn.id))!;
     stripeCalls.length = 0;
     expect((await formPost(`/buy/${yearly.id}`, { _cm: signMembership(t.app, mrow.id), email: 'finn@example.de' })).status).toBe(303);
     const session = sessions.get([...sessions.keys()].pop()!);
     const sub = 'sub_finn';
     // A yearly product without trial days in the tier would be paid at once; here the tier has 7 → trial.
     await stripeHook(evt('checkout.session.completed', completedSession(session, { payment_status: 'no_payment_required', subscription: sub })));
-    expect(t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', mrow.id)!.status).toBe('trialing');
+    expect((await t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', mrow.id))!.status).toBe('trialing');
     const props = { location_id: loc, product_id: yearly.id, price_cents: '19000' };
     await stripeHook(evt('invoice.paid', { id: 'in_finn_2', billing_reason: 'subscription_cycle', amount_paid: 19000, currency: 'eur', customer_email: 'finn@example.de', parent: { subscription_details: { subscription: sub, metadata: props } } }));
-    expect(t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', mrow.id)!.status).toBe('active');
+    expect((await t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', mrow.id))!.status).toBe('active');
 
     // Payment fails: past due, but the three grace days keep him in.
     await stripeHook(evt('invoice.payment_failed', { id: 'in_finn_3', amount_due: 19000, currency: 'eur', attempt_count: 1, parent: { subscription_details: { subscription: sub, metadata: props } } }));
-    expect(t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', mrow.id)!.status).toBe('past_due');
-    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, memberCookie(finn.id))).status).toBe(200);
+    expect((await t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', mrow.id))!.status).toBe('past_due');
+    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, (await memberCookie(finn.id)))).status).toBe(200);
     // The grace days are over: the background job ends it.
-    t.app.db.run('UPDATE community_memberships SET past_due_at = ? WHERE id = ?', new Date(Date.now() - 4 * 864e5).toISOString(), mrow.id);
+    await t.app.db.run('UPDATE community_memberships SET past_due_at = ? WHERE id = ?', new Date(Date.now() - 4 * 864e5).toISOString(), mrow.id);
     await t.app.tick();
     await settle();
-    expect(t.app.db.get<any>('SELECT status, left_reason FROM community_memberships WHERE id = ?', mrow.id)).toMatchObject({ status: 'canceled', left_reason: 'payment_failed' });
-    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, memberCookie(finn.id))).status).toBe(404);
+    expect((await t.app.db.get<any>('SELECT status, left_reason FROM community_memberships WHERE id = ?', mrow.id))).toMatchObject({ status: 'canceled', left_reason: 'payment_failed' });
+    expect((await getPage(`/portal/${loc}/community/g/wachstum-club`, (await memberCookie(finn.id)))).status).toBe(404);
   });
 
   it('ends the membership when the Stripe subscription is deleted', async () => {
     const r = await join(SLUG, { name: 'Gina Kuendigt', email: 'gina@example.de', tier: paid.id, billing: 'month', q_q1: 'x', terms: '1' });
-    const gina = t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'gina@example.de'`)!;
-    const mrow = t.app.db.get<any>('SELECT * FROM community_memberships WHERE contact_id = ?', gina.id)!;
+    const gina = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'gina@example.de'`))!;
+    const mrow = (await t.app.db.get<any>('SELECT * FROM community_memberships WHERE contact_id = ?', gina.id))!;
     await formPost(`/buy/${monthly.id}`, { _cm: signMembership(t.app, mrow.id), email: 'gina@example.de' });
     expect(r.status).toBe(303);
     const session = sessions.get([...sessions.keys()].pop()!);
     // Second trial isn't offered to somebody who had one (a membership with a trial start in this community).
     await stripeHook(evt('checkout.session.completed', completedSession(session, { payment_status: 'no_payment_required', subscription: 'sub_gina' })));
-    expect(t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', mrow.id)!.status).toBe('trialing');
+    expect((await t.app.db.get<any>('SELECT status FROM community_memberships WHERE id = ?', mrow.id))!.status).toBe('trialing');
     const ended = await stripeHook(evt('customer.subscription.deleted', { id: 'sub_gina', metadata: { location_id: loc, product_id: monthly.id, tag: 'kauf:club-monatlich' } }));
     expect(ended.data.handled).toBe('subscription_ended');
-    expect(t.app.db.get<any>('SELECT status, left_reason FROM community_memberships WHERE id = ?', mrow.id)).toMatchObject({ status: 'canceled', left_reason: 'subscription_ended' });
+    expect((await t.app.db.get<any>('SELECT status, left_reason FROM community_memberships WHERE id = ?', mrow.id))).toMatchObject({ status: 'canceled', left_reason: 'subscription_ended' });
     expect(events.find((e) => e.type === 'community.member_left' && e.data.contactId === gina.id)?.data.reason).toBe('subscription_ended');
-    expect(JSON.parse(t.app.db.get<any>('SELECT tags FROM contacts WHERE id = ?', gina.id)!.tags)).not.toContain(`community:${SLUG}`);
+    expect(JSON.parse((await t.app.db.get<any>('SELECT tags FROM contacts WHERE id = ?', gina.id))!.tags)).not.toContain(`community:${SLUG}`);
   });
 
   it('takes lifetime buyers in at once and out again on a full refund', async () => {
     const r = await join(SLUG, { name: 'Hans Lebenslang', email: 'hans@example.de', tier: lifetime.id, q_q1: 'x', terms: '1' });
     expect(r.location).toContain(`/buy/${once.id}?cm=`);
-    const hans = t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'hans@example.de'`)!;
-    const mrow = t.app.db.get<any>('SELECT * FROM community_memberships WHERE contact_id = ?', hans.id)!;
+    const hans = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'hans@example.de'`))!;
+    const mrow = (await t.app.db.get<any>('SELECT * FROM community_memberships WHERE contact_id = ?', hans.id))!;
     expect(mrow.billing).toBe('once');
     expect((await formPost(`/buy/${once.id}`, { _cm: signMembership(t.app, mrow.id), email: 'hans@example.de' })).status).toBe(303);
     const session = sessions.get([...sessions.keys()].pop()!);
     expect(session.params['discounts[0][coupon]']).toBeUndefined();
     await stripeHook(evt('checkout.session.completed', completedSession(session, { amount_total: 29900, payment_intent: 'pi_hans' })));
-    expect(t.app.db.get<any>('SELECT status, billing FROM community_memberships WHERE id = ?', mrow.id)).toMatchObject({ status: 'active', billing: 'once' });
+    expect((await t.app.db.get<any>('SELECT status, billing FROM community_memberships WHERE id = ?', mrow.id))).toMatchObject({ status: 'active', billing: 'once' });
     // A back-from-Stripe visit lands on the community's welcome page, not the generic thank-you.
     const sid = session.id;
     const back = await raw(`/buy/${once.id}/danke?session_id=${sid}`);
@@ -456,7 +456,7 @@ describe('community join', () => {
     // Refund of the full amount ends a lifetime membership.
     const charge = { id: 'ch_hans', payment_intent: 'pi_hans', amount_refunded: 29900, currency: 'eur', refunded: true };
     await stripeHook(evt('charge.refunded', charge));
-    expect(t.app.db.get<any>('SELECT status, left_reason FROM community_memberships WHERE id = ?', mrow.id)).toMatchObject({ status: 'canceled', left_reason: 'refunded' });
+    expect((await t.app.db.get<any>('SELECT status, left_reason FROM community_memberships WHERE id = ?', mrow.id))).toMatchObject({ status: 'canceled', left_reason: 'refunded' });
   });
 
   it('counts invite uses when somebody is really in, lets invites skip approval and pick the tier', async () => {
@@ -469,7 +469,7 @@ describe('community join', () => {
     expect(r.html).toContain('schau in dein Postfach');
     const list = (await t.api.get(`/api/community/groups/${group.id}/invites`)).data;
     expect(list[0]).toMatchObject({ uses: 1, members: 1, pending: 0, label: 'Newsletter Oktober' });
-    const ida = t.app.db.get<any>(`SELECT * FROM community_memberships WHERE invite_id = ?`, made.id)!;
+    const ida = (await t.app.db.get<any>(`SELECT * FROM community_memberships WHERE invite_id = ?`, made.id))!;
     expect(ida).toMatchObject({ status: 'active', source: 'invite' });
     // An unknown code is refused; an off code too.
     expect((await join(SLUG, { name: 'Jan', email: 'jan@example.de', tier: free.id, q_q1: 'x', terms: '1', invite: 'nope' })).status).toBe(400);
@@ -479,9 +479,9 @@ describe('community join', () => {
   });
 
   it('keeps banned people out and lets the team add or remove members by hand', async () => {
-    const ida = t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'ida@example.de'`)!;
+    const ida = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'ida@example.de'`))!;
     // Ida visits the group once (a members row), then gets banned: joining again through the page is refused.
-    await getPage(`/portal/${loc}/community/g/wachstum-club`, memberCookie(ida.id));
+    await getPage(`/portal/${loc}/community/g/wachstum-club`, (await memberCookie(ida.id)));
     expect((await t.api.post(`/api/community/groups/${group.id}/members/${ida.id}/ban`, { reason: 'Spam' })).status).toBe(200);
     expect((await join(SLUG, { name: 'Ida', email: 'ida@example.de', tier: free.id, q_q1: 'x', terms: '1' })).status).toBe(403);
     // By hand: add a member, remove them again.
@@ -490,7 +490,7 @@ describe('community join', () => {
     expect(added.data).toMatchObject({ status: 'active', tier_name: 'Pro', source: 'admin' });
     const ended = await t.api.patch(`/api/community/memberships/${added.data.id}`, { action: 'end' });
     expect(ended.status).toBe(200);
-    expect(t.app.db.get<any>('SELECT status, left_reason FROM community_memberships WHERE id = ?', added.data.id)).toMatchObject({ status: 'canceled', left_reason: 'removed' });
+    expect((await t.app.db.get<any>('SELECT status, left_reason FROM community_memberships WHERE id = ?', added.data.id))).toMatchObject({ status: 'canceled', left_reason: 'removed' });
     expect((await t.api.patch(`/api/community/memberships/${added.data.id}`, { action: 'end' })).status).toBe(400);
     expect((await t.api.patch(`/api/community/memberships/${added.data.id}`, { action: 'reactivate' })).data.status).toBe('active');
     // A tier with members can only be turned off.
@@ -502,13 +502,13 @@ describe('community join', () => {
   it('turns an old group into a join group without locking anybody out', async () => {
     const old = (await t.api.post('/api/community/groups', { name: 'Alte Gruppe', access: { mode: 'tags', tags: ['alt'] } })).data;
     const oldMember = (await t.api.post('/api/contacts', { email: 'alt@example.de', first_name: 'Alt', tags: ['alt'] })).data;
-    const cookie = memberCookie(oldMember.id);
+    const cookie = (await memberCookie(oldMember.id));
     expect((await getPage(`/portal/${loc}/community/g/alte-gruppe`, cookie)).status).toBe(200);
     const r = await t.api.put(`/api/community/groups/${old.id}/join/page`, { slug: 'alte-gruppe', enabled: true, set_access_join: true });
     expect(r.data.access_mode).toBe('join');
     // The tag no longer matters, the migrated membership does.
     await t.api.patch(`/api/contacts/${oldMember.id}`, { tags: [] });
     expect((await getPage(`/portal/${loc}/community/g/alte-gruppe`, cookie)).status).toBe(200);
-    expect(t.app.db.get<any>('SELECT source, status FROM community_memberships WHERE contact_id = ?', oldMember.id)).toMatchObject({ source: 'migrated', status: 'active' });
+    expect((await t.app.db.get<any>('SELECT source, status FROM community_memberships WHERE contact_id = ?', oldMember.id))).toMatchObject({ source: 'migrated', status: 'active' });
   });
 });

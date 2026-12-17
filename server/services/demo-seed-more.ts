@@ -620,9 +620,9 @@ export async function seedBookkeeping(k: Kit) {
   }
   entries.sort((a, b) => a.date.localeCompare(b.date));
   await k.step('running costs', async () =>
-    (await db.tx(() => {
+    (await db.tx(async () => {
       for (const [i, e] of entries.entries())
-        postEntry(k.app, k.L, {
+        await postEntry(k.app, k.L, {
           date: e.date, doc_date: e.date, due_date: null, text: e.text, doc_ref: `ER-${e.date.slice(0, 7).replace('-', '')}-${String(i + 1).padStart(3, '0')}`, source: 'manual',
           postings: [{ debit: e.account, credit: '1200', amount_cents: e.cents, tax_code: e.tax as any, text: e.text }], party_name: '', contact_id: null, user_id: k.me.id, actor: k.me.name,
         });

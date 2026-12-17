@@ -232,7 +232,7 @@ export const communityPagesModule: Module = {
         if (!m || !tier || ![tier.product_id, tier.annual_product_id].includes(p.id)) return '';
         const g = (await getGroup(app, m.location_id, m.group_id));
         const trial = m.status === 'awaiting_payment' && tier.trial_days > 0 && p.recurring;
-        return `<input type="hidden" name="_cm" value="${escapeHtml(signMembership(app, m.id))}"><div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;margin:0 0 14px;font-size:14px">Beitritt zu <strong>${escapeHtml(g?.name ?? '')}</strong> · ${escapeHtml(tier.name)}${trial ? ` · <strong>${tier.trial_days} Tage kostenlos testen</strong>, danach ${escapeHtml(centsToMoney(sb()?.grossOf(p).gross ?? p.price_cents, p.currency))} / ${p.recurring === 'year' ? 'Jahr' : 'Monat'}` : ''}${m.coupon_code ? ` · Code ${escapeHtml(m.coupon_code)}` : ''}</div>`;
+        return `<input type="hidden" name="_cm" value="${escapeHtml(signMembership(app, m.id))}"><div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;margin:0 0 14px;font-size:14px">Beitritt zu <strong>${escapeHtml(g?.name ?? '')}</strong> · ${escapeHtml(tier.name)}${trial ? ` · <strong>${tier.trial_days} Tage kostenlos testen</strong>, danach ${escapeHtml(centsToMoney((await sb()?.grossOf(p))?.gross ?? p.price_cents, p.currency))} / ${p.recurring === 'year' ? 'Jahr' : 'Monat'}` : ''}${m.coupon_code ? ` · Code ${escapeHtml(m.coupon_code)}` : ''}</div>`;
       },
     ];
     const sb = () => app.services.stripeBuy;
@@ -338,8 +338,8 @@ export const communityPagesModule: Module = {
       }
       return targets.length;
     }
-    app.events.on('product.purchased', (e) => {
-      settlePurchase(e.locationId, { contactId: e.data.contactId, productId: e.data.productId, metadata: e.data.metadata, sessionId: e.data.sessionId });
+    app.events.on('product.purchased', async (e) => {
+      await settlePurchase(e.locationId, { contactId: e.data.contactId, productId: e.data.productId, metadata: e.data.metadata, sessionId: e.data.sessionId });
     });
 
     /** Live memberships bought with this product (by subscription id when known, else by person and product). */
@@ -361,14 +361,14 @@ export const communityPagesModule: Module = {
     app.events.on('product.subscription_ended', async (e) => {
       for (const m of (await liveFor(e.locationId, { contactId: e.data.contactId, productId: e.data.productId, subscription: e.data.subscription }))) {
         const g = (await groupOf(m));
-        if (g) endMembership(app, g, m, 'subscription_ended');
+        if (g) await endMembership(app, g, m, 'subscription_ended');
       }
     });
     app.events.on('payment.failed', async (e) => {
       for (const m of (await liveFor(e.locationId, { contactId: e.data.contactId, productId: e.data.productId, subscription: e.data.subscription }))) {
         const g = (await groupOf(m));
         if (!g || m.billing === 'once') continue;
-        markPastDue(app, g, m);
+        await markPastDue(app, g, m);
         void (await communityMail(app, e.locationId, (await getContact(app, e.locationId, m.contact_id))?.email ?? '', `Zahlung für „${g.name}“ fehlgeschlagen`, [`Deine letzte Zahlung für „${g.name}“ konnte nicht abgebucht werden.`, 'Bitte prüfe deine Zahlungsart, damit dein Zugang erhalten bleibt.']));
       }
     });
@@ -378,14 +378,14 @@ export const communityPagesModule: Module = {
       if (!row) return;
       for (const m of (await liveFor(e.locationId, { contactId: row.contact_id, productId: row.product_id, subscription: row.subscription }))) {
         const g = (await groupOf(m));
-        if (g && (m.status === 'trialing' || m.status === 'past_due')) markConverted(app, g, m);
+        if (g && (m.status === 'trialing' || m.status === 'past_due')) await markConverted(app, g, m);
       }
     });
     app.events.on('payment.refunded', async (e) => {
       if (!e.data.full || !e.data.productId) return;
       for (const m of (await liveFor(e.locationId, { contactId: e.data.contactId, productId: e.data.productId }))) {
         const g = (await groupOf(m));
-        if (g && m.billing === 'once') endMembership(app, g, m, 'refunded');
+        if (g && m.billing === 'once') await endMembership(app, g, m, 'refunded');
       }
     });
 
@@ -394,7 +394,7 @@ export const communityPagesModule: Module = {
       for (const m of parseRows((await db.all<Membership>(`SELECT * FROM community_memberships WHERE status IN ('active','trialing','past_due')`)), ['answers'])) {
         if ((await grants(app, m))) continue;
         const g = (await groupOf(m));
-        if (g) endMembership(app, g, m, m.cancel_at ? 'canceled' : 'payment_failed');
+        if (g) await endMembership(app, g, m, m.cancel_at ? 'canceled' : 'payment_failed');
       }
     });
 
@@ -407,7 +407,7 @@ export const communityPagesModule: Module = {
         access_mode: cleanGroupAccess(g.access).mode,
         tiers: (await asyncMap((await tiersOf(app, g.id)), tierOut)),
         counts: Object.fromEntries((await db.all<{ status: string; n: number }>('SELECT status, COUNT(*) AS n FROM community_memberships WHERE group_id = ? GROUP BY status', g.id)).map((r) => [r.status, r.n])),
-        stripe: { connected: !!sb()?.secretKey?.(g.location_id) },
+        stripe: { connected: !!(await sb()?.secretKey?.(g.location_id)) },
         products: (await db.all('SELECT id, name, price_cents, currency, recurring, active FROM products WHERE location_id = ? ORDER BY name', g.location_id)),
         discovery_url: abs('/communities'),
       };
@@ -444,11 +444,11 @@ export const communityPagesModule: Module = {
       const cur = (await pageOf(app, g.id));
       const next = (await cleanPage(app, g, ctx.body, cur));
       next.questions = (await ensureQuestionFields(app, ctx.locationId, next.questions));
-      savePage(g, next);
+      await savePage(g, next);
       if (!(await tiersOf(app, g.id)).length) {
         await db.insert('community_tiers', { id: id(), location_id: ctx.locationId, group_id: g.id, name: 'Mitglied', description: '', position: 0, trial_days: 0, features: [], course_ids: [], tags: [], active: 1, highlight: 0, grace_days: 0, created_at: now(), updated_at: now() });
       }
-      if (ctx.body?.set_access_join) switchToJoinMode(g);
+      if (ctx.body?.set_access_join) await switchToJoinMode(g);
       return pageOut((await mustGroup(ctx.locationId, g.id)));
     });
 
@@ -459,14 +459,14 @@ export const communityPagesModule: Module = {
     };
     router.post('/api/community/groups/:id/tiers', 'location', async (ctx) => {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
-      const f = cleanTier(app, ctx.locationId, ctx.body);
+      const f = await cleanTier(app, ctx.locationId, ctx.body);
       const row = { id: id(), location_id: ctx.locationId, group_id: g.id, description: '', trial_days: 0, features: [], course_ids: [], tags: [], active: 1, highlight: 0, grace_days: 0, position: (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM community_tiers WHERE group_id = ?', g.id))!.n, ...f, created_at: now(), updated_at: now() };
       await db.insert('community_tiers', row);
       return (await tierOut((await tierRow(ctx.locationId, row.id))));
     });
     router.patch('/api/community/tiers/:tid', 'location', async (ctx) => {
       const t = (await tierRow(ctx.locationId, ctx.params.tid));
-      await db.update('community_tiers', t.id, { ...cleanTier(app, ctx.locationId, ctx.body, t), updated_at: now() });
+      await db.update('community_tiers', t.id, { ...(await cleanTier(app, ctx.locationId, ctx.body, t)), updated_at: now() });
       return (await tierOut((await tierRow(ctx.locationId, t.id))));
     });
     router.delete('/api/community/tiers/:tid', 'location', async (ctx) => {
@@ -551,7 +551,7 @@ export const communityPagesModule: Module = {
       const tier = b.tier_id ? (await tierOf(app, g.id, String(b.tier_id))) : ((await tiersOf(app, g.id, true))[0] ?? undefined);
       if (b.tier_id && !tier) throw bad('Stufe nicht gefunden');
       const m = (await openMembership(app, g, contact, { tier_id: tier?.id ?? null, billing: 'free', source: 'admin', status: 'pending', consent: 0 }));
-      const next = activateMembership(app, g, m, { by: actor(ctx) });
+      const next = await activateMembership(app, g, m, { by: actor(ctx) });
       if (b.send_login_link !== false) void sendWelcome(app, g, contact);
       return { ...memberOut({ ...next, first_name: contact.first_name, last_name: contact.last_name, email: contact.email }, (await pageOf(app, g.id)), new Map((await tiersOf(app, g.id)).map((t) => [t.id, t]))) };
     });
@@ -565,19 +565,19 @@ export const communityPagesModule: Module = {
       if (action === 'approve') await approveMembership(app, g, m, actor(ctx));
       else if (action === 'reject') {
         if (m.status !== 'pending') throw bad('Diese Anfrage ist nicht mehr offen');
-        rejectMembership(app, g, m, actor(ctx), String(b.note ?? ''));
+        await rejectMembership(app, g, m, actor(ctx), String(b.note ?? ''));
         if (b.notify !== false && contact?.email) await communityMail(app, ctx.locationId, contact.email, `Dein Beitritt zu „${g.name}“`, [`Leider können wir deine Anfrage für „${g.name}“ im Moment nicht annehmen.`, ...(b.note ? [String(b.note).slice(0, 300)] : [])]);
       } else if (action === 'end') {
         if (!LIVE_STATUSES.includes(m.status)) throw bad('Diese Mitgliedschaft läuft nicht');
-        endMembership(app, g, m, 'removed', { by: actor(ctx) });
+        await endMembership(app, g, m, 'removed', { by: actor(ctx) });
       } else if (action === 'reactivate') {
         if ((await grants(app, m))) throw bad('Diese Mitgliedschaft läuft schon');
-        activateMembership(app, g, (await openMembership(app, g, contact!, { tier_id: m.tier_id, billing: 'free', source: 'admin', status: 'pending' })), { by: actor(ctx) });
+        await activateMembership(app, g, (await openMembership(app, g, contact!, { tier_id: m.tier_id, billing: 'free', source: 'admin', status: 'pending' })), { by: actor(ctx) });
       } else if (action === 'tier') {
         const tier = (await tierOf(app, g.id, String(b.tier_id ?? '')));
         if (!tier) throw bad('Stufe nicht gefunden');
         await db.run('UPDATE community_memberships SET tier_id = ?, updated_at = ? WHERE id = ?', tier.id, now(), m.id);
-        if ((await grants(app, m))) activateMembership(app, g, { ...m, tier_id: tier.id }, { by: actor(ctx) });
+        if ((await grants(app, m))) await activateMembership(app, g, { ...m, tier_id: tier.id }, { by: actor(ctx) });
       } else if (b.note !== undefined) await db.run('UPDATE community_memberships SET note = ? WHERE id = ?', String(b.note).slice(0, 300), m.id);
       else throw bad('Aktion: approve, reject, end, reactivate oder tier');
       const out = (await listMemberships(ctx.locationId, g.id, new URLSearchParams({ q: contact?.email ?? '' }))).find((x) => x.id === m.id);
@@ -613,7 +613,7 @@ export const communityPagesModule: Module = {
     router.patch('/api/community/invites/:iid', 'location', async (ctx) => {
       const i = (await inviteRow(ctx.locationId, ctx.params.iid));
       const g = (await mustGroup(ctx.locationId, i.group_id));
-      await db.update('community_invites', i.id, cleanInvite(app, g, ctx.body, i));
+      await db.update('community_invites', i.id, (await cleanInvite(app, g, ctx.body, i)));
       return inviteOut((await inviteRow(ctx.locationId, i.id)), (await pageOf(app, g.id)));
     });
     router.delete('/api/community/invites/:iid', 'location', async (ctx) => {
@@ -626,7 +626,7 @@ export const communityPagesModule: Module = {
     router.get('/api/community/groups/:id/coupons', 'location', async (ctx) => (await db.all<Coupon>('SELECT * FROM community_coupons WHERE group_id = ? ORDER BY created_at DESC', (await mustGroup(ctx.locationId, ctx.params.id)).id)).map(couponOut));
     router.post('/api/community/groups/:id/coupons', 'location', async (ctx) => {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
-      const row = { id: id(), location_id: ctx.locationId, group_id: g.id, label: '', uses: 0, active: 1, created_at: now(), ...cleanCoupon(app, g, ctx.body) };
+      const row = { id: id(), location_id: ctx.locationId, group_id: g.id, label: '', uses: 0, active: 1, created_at: now(), ...(await cleanCoupon(app, g, ctx.body)) };
       await db.insert('community_coupons', row);
       return couponOut((await db.get<Coupon>('SELECT * FROM community_coupons WHERE id = ?', row.id))!);
     });
@@ -637,7 +637,7 @@ export const communityPagesModule: Module = {
     };
     router.patch('/api/community/coupons/:cid', 'location', async (ctx) => {
       const c = (await couponRow(ctx.locationId, ctx.params.cid));
-      await db.update('community_coupons', c.id, cleanCoupon(app, (await mustGroup(ctx.locationId, c.group_id)), ctx.body, c));
+      await db.update('community_coupons', c.id, (await cleanCoupon(app, (await mustGroup(ctx.locationId, c.group_id)), ctx.body, c)));
       return couponOut((await couponRow(ctx.locationId, c.id)));
     });
     router.delete('/api/community/coupons/:cid', 'location', async (ctx) => {
@@ -657,7 +657,7 @@ export const communityPagesModule: Module = {
       const f = (await findPublic(ctx.params.slug));
       if (!f) return missing();
       const { page, g, loc } = f;
-      const attr = app.services.attribution?.visit(ctx, g.location_id) ?? '';
+      const attr = (await app.services.attribution?.visit(ctx, g.location_id)) ?? '';
       const tiers = (await asyncMap((await tiersOf(app, g.id, true)), tierView));
       const invite = (await usableInvite(app, g.id, ctx.query.get('i')));
       const qs = new URLSearchParams({ ...(attr ? { a: attr } : {}), ...(invite ? { i: invite.code } : {}) });
@@ -690,7 +690,7 @@ export const communityPagesModule: Module = {
       const { page, g } = f;
       const invite = (await usableInvite(app, g.id, ctx.query.get('i') ?? ctx.body?.invite));
       const tiers = (await asyncMap((await tiersOf(app, g.id, true)), tierView));
-      const attr = attrParam(ctx) || (app.services.attribution?.visit(ctx, g.location_id) ?? '');
+      const attr = attrParam(ctx) || ((await app.services.attribution?.visit(ctx, g.location_id)) ?? '');
       return {
         g,
         page,
@@ -739,9 +739,9 @@ export const communityPagesModule: Module = {
       for (const q of page.questions) answers[q.id] = String(b[`q_${q.id}`] ?? '');
       try {
         const r = (await joinCommunity(app, g, page, { name: b.name, email: b.email, tier_id: b.tier, billing: b.billing, answers, consent: !!b.consent, invite: b.invite, coupon: b.coupon }));
-        app.services.attribution?.capture(ctx, g.location_id, r.contact.id, 'community', { attr: b._a, page: `/c/${page.slug}`, referrer: String(ctx.req.headers.referer ?? ''), params: b });
+        await app.services.attribution?.capture(ctx, g.location_id, r.contact.id, 'community', { attr: b._a, page: `/c/${page.slug}`, referrer: String(ctx.req.headers.referer ?? ''), params: b });
         // The consent box of the page goes into the consent ledger (modules/consent-capture.ts).
-        app.services.consent?.captureCommunity?.(ctx, g, page, r.contact, b);
+        await app.services.consent?.captureCommunity?.(ctx, g, page, r.contact, b);
         if (r.next === 'checkout' && r.url) return redirect(r.url, 303);
         if (r.next === 'pending') return noticeHtml(app, f.loc, { title: 'Anfrage eingegangen', text: page.success_text || `Danke, ${String(b.name).split(' ')[0]}! Das Team schaut sich deine Anfrage an. Du bekommst eine E-Mail, sobald es weitergeht.`, button: ['Zurück zur Seite', `/c/${encodeURIComponent(page.slug)}`] });
         // Free join (or somebody who is in already): the login link goes to the address – never an instant session.
@@ -759,12 +759,12 @@ export const communityPagesModule: Module = {
       let m = (await membershipFrom(f.g.location_id, ctx.query.get('cm')));
       if (!m || m.group_id !== f.g.id) return noticeHtml(app, f.loc, { title: 'Link ungültig', text: 'Dieser Link ist abgelaufen oder gehört nicht zu dieser Community.', button: ['Zur Community-Seite', `/c/${encodeURIComponent(f.page.slug)}`], status: 400 });
       // The payment event may be a moment behind: settle from the paid checkout right here (idempotent).
-      if (!grants(app, m)) {
+      if (!(await grants(app, m))) {
         const paid = (await db.get<any>(`SELECT * FROM stripe_checkouts WHERE location_id = ? AND kind = 'product' AND status = 'paid' AND json_extract(meta, '$.community_membership') = ? ORDER BY created_at DESC LIMIT 1`, f.g.location_id, m.id));
-        if (paid) settlePurchase(f.g.location_id, { contactId: paid.contact_id, productId: paid.product_id, metadata: parseJson({ meta: paid.meta }, ['meta']).meta, sessionId: paid.id });
+        if (paid) await settlePurchase(f.g.location_id, { contactId: paid.contact_id, productId: paid.product_id, metadata: parseJson({ meta: paid.meta }, ['meta']).meta, sessionId: paid.id });
         m = (await membershipById(app, f.g.location_id, m.id))!;
       }
-      if (!grants(app, m)) return noticeHtml(app, f.loc, { title: 'Wir bestätigen deine Zahlung', text: 'Das dauert normalerweise nur einen Moment. Du bekommst eine E-Mail mit deinem Login-Link, sobald alles durch ist.', button: ['Seite neu laden', ctx.url.pathname + ctx.url.search] });
+      if (!(await grants(app, m))) return noticeHtml(app, f.loc, { title: 'Wir bestätigen deine Zahlung', text: 'Das dauert normalerweise nur einen Moment. Du bekommst eine E-Mail mit deinem Login-Link, sobald alles durch ist.', button: ['Seite neu laden', ctx.url.pathname + ctx.url.search] });
       const contact = (await getContact(app, f.g.location_id, m.contact_id));
       if (contact && !limited(`welcome-mail:${m.id}`, 2, 15 * 60_000)) await sendWelcome(app, f.g, contact);
       return noticeHtml(app, f.loc, {

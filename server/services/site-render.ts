@@ -184,7 +184,7 @@ async function footer(env: BlockEnv, here: string): Promise<string> {
     .join('');
   const pages = (await env.pages());
   const legal = SLUG_LEGAL.filter(([slug]) => pages.some((p) => p.slug === slug)).map(([slug, label]) => `<a href="${escapeHtml(pageUrl(env.app, env.funnel, { slug }))}">${label}</a>`);
-  if (env.app.services.cmp?.active?.(env.locationId)) legal.push('<a href="#cookie-settings">Cookie-Einstellungen</a>');
+  if ((await env.app.services.cmp?.active?.(env.locationId))) legal.push('<a href="#cookie-settings">Cookie-Einstellungen</a>');
   const text = String(f.text || s.footer_text || '');
   const site = s.site_name || env.funnel.name;
   return `<footer class="gf"><div class="gfi">${colsHtml ? `<div class="gfc">${colsHtml}</div>` : ''}<div class="gfb"><p>${text ? miniMarkdown(text, (u) => resolveHref(env, u)).replace(/^<p>|<\/p>$/g, '') : `© ${new Date().getFullYear()} ${escapeHtml(site)}`}</p>${legal.length ? `<nav aria-label="Legal">${legal.join(' · ')}</nav>` : ''}</div></div></footer>`;
@@ -250,7 +250,9 @@ export async function renderPage(app: App, funnel: any, page: any, isFirst = fal
   const chat = s.chat_widget ? `<script src="/chat/${encodeURIComponent(funnel.location_id)}/widget.js" async></script>` : '';
   // Without the new footer the older one-line footer text stays as it was.
   const legacyFooter = !showFooter && s.footer_text ? `<footer style="text-align:center;padding:30px;color:var(--muted);font-size:13px">${miniMarkdown(s.footer_text)}</footer>` : '';
-  const body = `${chat}${showHeader ? header(env, here) : ''}<main id="main">${main}</main>${showFooter ? footer(env, here) : legacyFooter}`;
+  const headerHtml = showHeader ? await header(env, here) : '';
+  const footerHtml = showFooter ? await footer(env, here) : legacyFooter;
+  const body = `${chat}${headerHtml}<main id="main">${main}</main>${footerHtml}`;
   const doc = publicPage({ title: seo.title || page.name, description: seo.description || s.description, body, head, color: env.tokens.colors.brand });
   // The editor's preview cannot run the page's script (the app's policy covers its frames): it shows the page the way scripts leave it – menu folded on phones.
   // The shared page shell's own rules (forms, buttons) are minified like the rest.

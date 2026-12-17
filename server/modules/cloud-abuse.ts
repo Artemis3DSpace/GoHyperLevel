@@ -99,7 +99,7 @@ export const cloudAbuseModule: Module = {
     };
     const flagsOf = async (tid: string) => (await db.get<Flags>('SELECT * FROM cloud_abuse_flags WHERE tenant_id = ?', tid));
     const setFlags = async (tid: string, patch: Partial<Flags>) => {
-      if (!flagsOf(tid)) await db.insert('cloud_abuse_flags', { tenant_id: tid, updated_at: now() });
+      if (!(await flagsOf(tid))) await db.insert('cloud_abuse_flags', { tenant_id: tid, updated_at: now() });
       const p = { ...patch, updated_at: now() };
       await db.run(`UPDATE cloud_abuse_flags SET ${Object.keys(p).map((k) => `${k} = ?`).join(', ')} WHERE tenant_id = ?`, ...Object.values(p), tid);
     };
@@ -122,7 +122,7 @@ export const cloudAbuseModule: Module = {
 
     // --- sending: in front of the plan's usage gate -------------------------------------------------------------------
     const prevGate = app.services.usageGate as ((lid: string, kind: 'email' | 'sms' | 'ai') => string | undefined) | undefined;
-    app.services.usageGate = (lid: string, kind: 'email' | 'sms' | 'ai') => (kind !== 'ai' ? sendingBlocked(lid) : undefined) ?? prevGate?.(lid, kind);
+    app.services.usageGate = async (lid: string, kind: 'email' | 'sms' | 'ai') => (kind !== 'ai' ? await sendingBlocked(lid) : undefined) ?? (await prevGate?.(lid, kind));
 
     // --- suspended accounts: no customer route but the few above ----------------------------------------------------
     app.guards.push(async (ctx: Ctx, auth: Auth) => {
@@ -165,13 +165,13 @@ export const cloudAbuseModule: Module = {
       const needsReason = ['pause_sending', 'unpublish_sites', 'suspend'].includes(action);
       if (needsReason && reason.length < 5) throw bad('Bitte den Grund angeben – der Kunde bekommt ihn mitgeteilt (DSA Art. 17).');
       const at = now();
-      if (action === 'pause_sending') setFlags(t.id, { sending_paused_at: at, sending_reason: reason, sending_auto: o.auto ? 1 : 0 });
-      else if (action === 'resume_sending') setFlags(t.id, { sending_paused_at: null, sending_reason: '', sending_auto: 0, window_from: at });
-      else if (action === 'unpublish_sites') setFlags(t.id, { sites_offline_at: at, sites_reason: reason });
-      else if (action === 'publish_sites') setFlags(t.id, { sites_offline_at: null, sites_reason: '' });
-      else if (action === 'suspend') setFlags(t.id, { suspended_at: at, suspend_reason: reason });
-      else if (action === 'unsuspend') setFlags(t.id, { suspended_at: null, suspend_reason: '', window_from: at });
-      logCloudEvent(app, t.id, a.event, `${o.auto ? 'Automatisch: ' : ''}${reason || a.label}`);
+      if (action === 'pause_sending') await setFlags(t.id, { sending_paused_at: at, sending_reason: reason, sending_auto: o.auto ? 1 : 0 });
+      else if (action === 'resume_sending') await setFlags(t.id, { sending_paused_at: null, sending_reason: '', sending_auto: 0, window_from: at });
+      else if (action === 'unpublish_sites') await setFlags(t.id, { sites_offline_at: at, sites_reason: reason });
+      else if (action === 'publish_sites') await setFlags(t.id, { sites_offline_at: null, sites_reason: '' });
+      else if (action === 'suspend') await setFlags(t.id, { suspended_at: at, suspend_reason: reason });
+      else if (action === 'unsuspend') await setFlags(t.id, { suspended_at: null, suspend_reason: '', window_from: at });
+      await logCloudEvent(app, t.id, a.event, `${o.auto ? 'Automatisch: ' : ''}${reason || a.label}`);
       await app.services.audit?.({ action: `cloud.${a.event}`, summary: `${t.name}: ${a.label}${reason ? ` – ${reason}` : ''}`, actor: o.by, entityId: t.id });
       if (o.notify !== false && a.mail && t.email) {
         await sendCloudMail(app, 'notice', t.email, { subject: `${a.label} – ${t.name}`, name: t.name, lines: ['Hallo,', ...a.mail(reason)], company: t.name }, { tenantId: t.id });
@@ -229,11 +229,11 @@ export const cloudAbuseModule: Module = {
       const sitesSlug = slugOfSitesHost(host, sitesDomain());
       const cd = (await cloudSettings(app)).cloud_domain;
       return (
-        loc(f ? (await db.get<{ location_id: string }>('SELECT location_id FROM forms WHERE id = ?', f))?.location_id : undefined) ??
-        loc(p ? (await db.get<{ location_id: string }>('SELECT location_id FROM funnels WHERE slug = ?', decodeURIComponent(p)))?.location_id : undefined) ??
-        loc(sitesSlug ? (await db.get<{ location_id: string }>('SELECT location_id FROM funnels WHERE slug = ?', sitesSlug))?.location_id : undefined) ??
-        loc((await db.get<{ location_id: string }>('SELECT location_id FROM funnels WHERE domain = ? OR domain = ?', host, domainAlias(host) ?? host))?.location_id) ??
-        loc((await db.get<{ id: string }>(`SELECT id FROM locations WHERE json_extract(settings, '$.branding.app_domain') = ?`, host))?.id) ??
+        (await loc(f ? (await db.get<{ location_id: string }>('SELECT location_id FROM forms WHERE id = ?', f))?.location_id : undefined)) ??
+        (await loc(p ? (await db.get<{ location_id: string }>('SELECT location_id FROM funnels WHERE slug = ?', decodeURIComponent(p)))?.location_id : undefined)) ??
+        (await loc(sitesSlug ? (await db.get<{ location_id: string }>('SELECT location_id FROM funnels WHERE slug = ?', sitesSlug))?.location_id : undefined)) ??
+        (await loc((await db.get<{ location_id: string }>('SELECT location_id FROM funnels WHERE domain = ? OR domain = ?', host, domainAlias(host) ?? host))?.location_id)) ??
+        (await loc((await db.get<{ id: string }>(`SELECT id FROM locations WHERE json_extract(settings, '$.branding.app_domain') = ?`, host))?.id)) ??
         (cd && host.endsWith(`.${cd}`) ? (await db.get<{ id: string }>('SELECT id FROM cloud_tenants WHERE slug = ? AND deleted_at IS NULL', host.slice(0, -cd.length - 1)))?.id : undefined)
       );
     };
@@ -282,7 +282,7 @@ export const cloudAbuseModule: Module = {
         body: `${values.urls.slice(0, 3).join(' ')}${t ? ` – Kunde „${t.name}“` : ' – kein Kunde zugeordnet'}. Prüfen unter Agentur → Cloud → Missbrauch (Meldung ${rid}).`,
       });
       if (values.email)
-        void sendCloudMail(app, 'notice', values.email, {
+        await sendCloudMail(app, 'notice', values.email, {
           subject: `Eingang deiner Meldung ${rid}`,
           lines: [`Hallo ${values.name || ''}`.trim() + ',', `wir haben deine Meldung (${CATEGORIES[values.category]}) am ${new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })} erhalten und prüfen sie. Aktenzeichen: ${rid}.`, 'Über unsere Entscheidung informieren wir dich per E-Mail.'],
         });
@@ -342,7 +342,7 @@ export const cloudAbuseModule: Module = {
     router.get('/api/cloud/console/tenants/:id/abuse', 'admin', async (ctx) => {
       const t = (await tenantById(app, ctx.params.id));
       if (!t) throw notFound('Kunde nicht gefunden');
-      return { flags: flagsOf(t.id) ?? null, reports: (await asyncMap((await db.all<Report>('SELECT * FROM abuse_reports WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 50', t.id)), reportOut)) };
+      return { flags: (await flagsOf(t.id)) ?? null, reports: (await asyncMap((await db.all<Report>('SELECT * FROM abuse_reports WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 50', t.id)), reportOut)) };
     });
   },
 };

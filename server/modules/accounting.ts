@@ -240,8 +240,8 @@ export const accountingModule: Module = {
         vat_method: s.vat_method,
         disclaimer: DISCLAIMER,
         locked_through: lastLocked,
-        today: todayYmd(app, ctx.locationId),
-        counts: counts(ctx.locationId),
+        today: (await todayYmd(app, ctx.locationId)),
+        counts: (await counts(ctx.locationId)),
         datev_ready: !!(s.datev.berater && s.datev.mandant),
         invoice_small_business: !!(await app.location(ctx.locationId))?.settings.invoices?.small_business,
       };
@@ -257,10 +257,10 @@ export const accountingModule: Module = {
       await db.tx(async () => {
         // A different chart before any booking: the standard accounts of the old one go, own accounts stay.
         if (cur.enabled && cur.standard !== standard) await db.run('DELETE FROM acc_accounts WHERE location_id = ? AND custom = 0', ctx.locationId);
-        seedChart(app, ctx.locationId, standard);
+        await seedChart(app, ctx.locationId, standard);
         const next = { ...cur, enabled: true, standard, vat_mode: small ? ('small' as const) : ('regular' as const), mapping: cur.enabled && cur.standard === standard ? cur.mapping : { ...DEFAULT_MAPPING[standard] } };
-        saveSettings(app, ctx.locationId, next);
-        trail(app, ctx.locationId, actor(ctx), 'setup', null, `${standard}${small ? ', Kleinunternehmer' : ''}`);
+        await saveSettings(app, ctx.locationId, next);
+        await trail(app, ctx.locationId, actor(ctx), 'setup', null, `${standard}${small ? ', Kleinunternehmer' : ''}`);
       });
       return { ok: true, standard, accounts: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM acc_accounts WHERE location_id = ?', ctx.locationId))?.n };
     });
@@ -326,7 +326,7 @@ export const accountingModule: Module = {
         }
       }
       await saveSettings(app, ctx.locationId, next);
-      trail(app, ctx.locationId, actor(ctx), 'settings', null, Object.keys(b).join(', ').slice(0, 200));
+      await trail(app, ctx.locationId, actor(ctx), 'settings', null, Object.keys(b).join(', ').slice(0, 200));
       return settingsOut(ctx.locationId);
     });
 
@@ -346,7 +346,7 @@ export const accountingModule: Module = {
       ));
     });
     router.post('/api/accounting/accounts', 'location', async (ctx) => {
-      requireEnabled(app, ctx.locationId);
+      await requireEnabled(app, ctx.locationId);
       const number = str(ctx.body?.number, 'Kontonummer', { required: true, max: 8 });
       if (!ACCOUNT_RE.test(number)) throw bad('Kontonummer: 4 bis 8 Ziffern');
       const type = ctx.body?.type;
@@ -366,7 +366,7 @@ export const accountingModule: Module = {
         created_at: now(),
       };
       await db.insert('acc_accounts', row);
-      trail(app, ctx.locationId, actor(ctx), 'account.create', null, `${number} ${row.name}`);
+      await trail(app, ctx.locationId, actor(ctx), 'account.create', null, `${number} ${row.name}`);
       return row;
     });
     router.patch('/api/accounting/accounts/:id', 'location', async (ctx) => {
@@ -381,7 +381,7 @@ export const accountingModule: Module = {
       }
       if (ctx.body?.grp !== undefined) patch.grp = str(ctx.body.grp, 'Gruppe', { max: 30 });
       await db.update('acc_accounts', a.id, patch, ctx.locationId);
-      trail(app, ctx.locationId, actor(ctx), 'account.update', null, `${a.number}: ${Object.keys(patch).join(', ')}`);
+      await trail(app, ctx.locationId, actor(ctx), 'account.update', null, `${a.number}: ${Object.keys(patch).join(', ')}`);
       return (await db.get('SELECT * FROM acc_accounts WHERE id = ?', a.id));
     });
     router.get('/api/accounting/tax-codes', 'location', () => TAX_CODE_LIST);
@@ -420,7 +420,7 @@ export const accountingModule: Module = {
       const limit = clampLimit(ctx.query.get('limit'), 100, 500);
       const offset = Math.max(0, Math.floor(num(ctx.query.get('offset'), 0)));
       const rows = (await db.all(`SELECT e.* FROM acc_entries e WHERE ${where.join(' AND ')} ORDER BY e.seq DESC LIMIT ? OFFSET ?`, ...params, limit, offset));
-      return { total, entries: withLines(rows, ctx.locationId) };
+      return { total, entries: (await withLines(rows, ctx.locationId)) };
     });
     router.get('/api/accounting/entries/:id', 'location', async (ctx) => {
       const e = (await getEntry(app, ctx.locationId, ctx.params.id));
@@ -465,23 +465,23 @@ export const accountingModule: Module = {
       // Default: this year in the sub-account's time zone, not in UTC (00:30 on 1 January in Berlin is the new year).
       const y = Math.round(num(ctx.query.get('year'), Number((await todayYmd(app, ctx.locationId)).slice(0, 4))));
       if (y < 2000 || y > 2100) throw bad('Jahr ungültig');
-      return { year: y, periods: listPeriods(app, ctx.locationId, y) };
+      return { year: y, periods: (await listPeriods(app, ctx.locationId, y)) };
     });
-    router.post('/api/accounting/periods/lock', 'location', (ctx) => {
-      requireEnabled(app, ctx.locationId);
+    router.post('/api/accounting/periods/lock', 'location', async (ctx) => {
+      await requireEnabled(app, ctx.locationId);
       const a = actor(ctx);
-      const locked = lockThrough(app, ctx.locationId, String(ctx.body?.through ?? ''), a);
+      const locked = await lockThrough(app, ctx.locationId, String(ctx.body?.through ?? ''), a);
       return { ok: true, locked };
     });
     router.get('/api/accounting/audit', 'location', async (ctx) => (await db.all('SELECT * FROM acc_audit WHERE location_id = ? ORDER BY at DESC, rowid DESC LIMIT ?', ctx.locationId, clampLimit(ctx.query.get('limit'), 100, 500))));
     router.get('/api/accounting/verify', 'location', async (ctx) => {
-      const chain = verifyChain(app, ctx.locationId);
+      const chain = await verifyChain(app, ctx.locationId);
       const docs = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM acc_documents WHERE location_id = ?', ctx.locationId))?.n ?? 0;
       return { ...chain, documents: docs };
     });
 
     router.get('/api/accounting/summary', 'location', async (ctx) => {
-      requireEnabled(app, ctx.locationId);
+      await requireEnabled(app, ctx.locationId);
       const r = cleanRange(ctx.query.get('from'), ctx.query.get('to'), Number((await todayYmd(app, ctx.locationId)).slice(0, 4)));
       return summary(app, ctx.locationId, r.from, r.to);
     });

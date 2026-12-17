@@ -44,12 +44,12 @@ export const communityMembersModule: Module = {
     ui.head.push(() => CSS);
 
     // --- presence: the page script pings now and then while the tab is open -------------------------------------------------
-    router.post('/portal/:p/community/ping', 'public', (ctx) => {
+    router.post('/portal/:p/community/ping', 'public', async (ctx) => {
       const kit = kitOf(app);
-      const p = kit.portal.resolve(ctx.params.p);
-      const m = p && kit.portal.memberOf(ctx, p);
+      const p = await kit.portal.resolve(ctx.params.p);
+      const m = p && (await kit.portal.memberOf(ctx, p));
       if (!p || !m || ctx.req.headers['x-community-csrf'] !== kit.csrf(m)) return { __raw: true, status: 204, headers: {}, body: '' };
-      touchPresence(app, p.locationId, m.contact.id);
+      await touchPresence(app, p.locationId, m.contact.id);
       return { __raw: true, status: 204, headers: {}, body: '' };
     });
 
@@ -67,12 +67,12 @@ ${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Mich auf 
 <fieldset class="cm-fieldset"><legend>Was andere sehen</legend>${box('show_online', e.show_online, 'Zeigen, wenn ich gerade online bin')}${box('show_activity', e.show_activity, 'Meine Aktivität (Kalender) auf dem Profil zeigen')}</fieldset>
 <fieldset class="cm-fieldset"><legend>Benachrichtigungen aufs Gerät</legend><p class="cm-hint" style="margin:0 0 6px">Pushmitteilungen kommen nur auf Geräten an, auf denen du sie erlaubt hast.</p><div data-push-box></div>${box('push_dms', pp.dms, 'Neue Nachrichten')}${box('push_mentions', pp.mentions, 'Wenn mich jemand erwähnt')}${box('push_replies', pp.replies, 'Antworten auf meine Kommentare')}${box('push_announcements', pp.announcements, 'Ankündigungen des Teams')}${box('push_posts', pp.posts, 'Alle neuen Beiträge')}</fieldset>`;
     });
-    ui.profileSave.push((p, m, b, forms) => {
+    ui.profileSave.push(async (p, m, b, forms) => {
       const flag = (name: string) => forms(name).includes('1');
       const has = (name: string) => forms(name).length > 0;
       const labels = forms('link_label');
       const urls = forms('link_url');
-      saveProfileExt(app, p.locationId, m.contact.id, {
+      await saveProfileExt(app, p.locationId, m.contact.id, {
         headline: b.headline,
         city: b.city,
         country: b.country,
@@ -81,7 +81,7 @@ ${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Mich auf 
         ...(has('show_online') ? { show_online: flag('show_online') } : {}),
         ...(has('show_activity') ? { show_activity: flag('show_activity') } : {}),
       });
-      if (has('push_dms')) savePushPrefs(app, p.locationId, m.contact.id, { dms: flag('push_dms'), mentions: flag('push_mentions'), replies: flag('push_replies'), announcements: flag('push_announcements'), posts: flag('push_posts') });
+      if (has('push_dms')) await savePushPrefs(app, p.locationId, m.contact.id, { dms: flag('push_dms'), mentions: flag('push_mentions'), replies: flag('push_replies'), announcements: flag('push_announcements'), posts: flag('push_posts') });
     });
 
     // --- the heatmap on the profile --------------------------------------------------------------------------------------------------
@@ -106,7 +106,8 @@ ${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Mich auf 
       const on = [...(await onlineIds(app, p.locationId, ids))];
       const shown = on.filter((c) => c !== m.contact.id).slice(0, 8);
       const others = on.length - (on.includes(m.contact.id) ? 1 : 0);
-      return `<div class="cm-box"><h3><span class="dot on"></span> Online jetzt (${on.length})</h3>${shown.length ? `<div class="cm-online">${shown.map((cid) => { const pr = kit.profile(p, cid); return pr ? `<a href="${kit.cbase(p)}/u/${encodeURIComponent(pr.handle)}" title="${escapeHtml(pr.display_name)}">${kit.avatar(p, pr.display_name, pr, 's')}</a>` : ''; }).join('')}</div>${others > shown.length ? `<p class="muted small" style="margin:8px 0 0">und ${others - shown.length} weitere</p>` : ''}` : '<p class="muted small" style="margin:0">Gerade bist nur du hier.</p>'}</div>`;
+      const onHtml = (await asyncMap(shown, async (cid) => { const pr = await kit.profile(p, cid); return pr ? `<a href="${kit.cbase(p)}/u/${encodeURIComponent(pr.handle)}" title="${escapeHtml(pr.display_name)}">${kit.avatar(p, pr.display_name, pr, 's')}</a>` : ''; })).join('');
+      return `<div class="cm-box"><h3><span class="dot on"></span> Online jetzt (${on.length})</h3>${shown.length ? `<div class="cm-online">${onHtml}</div>${others > shown.length ? `<p class="muted small" style="margin:8px 0 0">und ${others - shown.length} weitere</p>` : ''}` : '<p class="muted small" style="margin:0">Gerade bist nur du hier.</p>'}</div>`;
     });
 
     // --- moderation by members with a role -----------------------------------------------------------------------------------------------------
@@ -149,11 +150,11 @@ ${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Mich auf 
           return redirect(kit.postHref(p, g, post.id), 303);
         }
         if (action === 'hide') {
-          setHidden(app, 'post', post, true, `von ${m.contact.first_name || 'Moderation'}`);
+          await setHidden(app, 'post', post, true, `von ${m.contact.first_name || 'Moderation'}`);
           return redirect(href, 303);
         }
         if (action === 'delete') {
-          deletePost(app, post);
+          await deletePost(app, post);
           return redirect(href, 303);
         }
         return kit.errorPage(p, m, 'Unbekannte Aktion.', 400);
@@ -164,8 +165,8 @@ ${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Mich auf 
         const kit = kitOf(app);
         if (!CAN.moderate((await roleOfM(g, m)))) return kit.errorPage(p, m, 'Das dürfen nur Moderatorinnen, Moderatoren und Admins.', 403);
         const action = String(ctx.body?.action ?? '');
-        if (action === 'hide') setHidden(app, 'comment', c, true);
-        else if (action === 'delete') deleteComment(app, c);
+        if (action === 'hide') await setHidden(app, 'comment', c, true);
+        else if (action === 'delete') await deleteComment(app, c);
         else return kit.errorPage(p, m, 'Unbekannte Aktion.', 400);
         return redirect(`${kit.postHref(p, g, post.id)}#kommentare`, 303);
       }),
@@ -218,14 +219,14 @@ ${CAN.admin(role) ? `<h2>Beitrittsanfragen (${joins.length})</h2>${joinHtml || '
         const target = (await db.get<any>(`SELECT * FROM ${table} WHERE id = ?`, r.target_id));
         const settle = async (status: string) => (await db.run(`UPDATE community_reports SET status = ?, action = ?, resolved_at = ?, resolved_by = ? WHERE target_id = ? AND status = 'open'`, status, action, now(), m.contact.first_name || 'Moderation', r.target_id));
         if (action === 'dismiss') {
-          settle('dismissed');
-          if (target?.status === 'hidden') setHidden(app, r.kind, target, false);
+          await settle('dismissed');
+          if (target?.status === 'hidden') await setHidden(app, r.kind, target, false);
         } else if (action === 'hide') {
-          settle('resolved');
-          if (target) setHidden(app, r.kind, target, true, 'nach Meldung');
+          await settle('resolved');
+          if (target) await setHidden(app, r.kind, target, true, 'nach Meldung');
         } else {
-          settle('resolved');
-          if (target) r.kind === 'post' ? deletePost(app, parseJson(target, ['images'])) : deleteComment(app, target);
+          await settle('resolved');
+          if (target) { if (r.kind === 'post') await deletePost(app, parseJson(target, ['images'])); else await deleteComment(app, target); }
         }
         return redirect(`${kit.gHref(p, g)}/mod`, 303);
       }),
@@ -242,7 +243,7 @@ ${CAN.admin(role) ? `<h2>Beitrittsanfragen (${joins.length})</h2>${joinHtml || '
           if (action === 'approve') await approveMembership(app, g as any, row, by);
           else if (action === 'reject') {
             if (row.status !== 'pending') throw bad('Diese Anfrage ist nicht mehr offen');
-            rejectMembership(app, g as any, row, by);
+            await rejectMembership(app, g as any, row, by);
             const c = (await getContact(app, p.locationId, row.contact_id));
             if (c?.email) await communityMail(app, p.locationId, c.email, `Dein Beitritt zu „${g.name}“`, [`Leider können wir deine Anfrage für „${g.name}“ im Moment nicht annehmen.`]);
           } else throw bad('Unbekannte Aktion');

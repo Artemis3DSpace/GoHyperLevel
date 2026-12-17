@@ -237,9 +237,9 @@ export const quizAssignmentsModule: Module = {
       const row = { id: id(), location_id: a.location_id, assignment_id: a.id, enrollment_id: enrollmentId, contact_id: contactId, attempt_no: st.list.length + 1, text: a.kind === 'file' ? '' : text, file_name: f?.name ?? '', file_mime: f?.mime ?? '', file_path: f?.file ?? '', status: 'submitted', feedback: '', reviewer: '', submitted_at: now(), reviewed_at: null };
       await db.insert('assignment_submissions', row);
       const course = (await getCourse(app, a.location_id, a.course_id));
-      logActivity(app, a.location_id, contactId, 'assignment.submitted', `Task ‘${a.title}’ submitted (${course?.title ?? ''}, submission ${row.attempt_no})`);
+      await logActivity(app, a.location_id, contactId, 'assignment.submitted', `Task ‘${a.title}’ submitted (${course?.title ?? ''}, submission ${row.attempt_no})`);
       app.events.emit(a.location_id, 'assignment.submitted', { contactId, assignmentId: a.id, courseId: a.course_id, assignment: { id: a.id, title: a.title }, course: { id: a.course_id, title: course?.title ?? '' }, attempt: row.attempt_no, submissionId: row.id });
-      void Promise.resolve(app.services.pushNotify?.({ locationId: a.location_id, kind: 'courses', title: 'Task awaiting review', body: a.title, url: '/app/quizzes/reviews', tag: `assignment-${row.id}` })).catch(() => undefined);
+      void Promise.resolve((await app.services.pushNotify?.({ locationId: a.location_id, kind: 'courses', title: 'Task awaiting review', body: a.title, url: '/app/quizzes/reviews', tag: `assignment-${row.id}` }))).catch(() => undefined);
       return row as SubmissionRow;
     }
 

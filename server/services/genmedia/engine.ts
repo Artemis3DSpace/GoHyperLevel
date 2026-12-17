@@ -420,7 +420,7 @@ export async function processJob(app: App, jobId: string): Promise<void> {
     let callbackUrl: string | null = null;
     if (job.status === 'queued' && publicBase((await app.baseUrl())) && (adapter.webhook || adapter.id === 'luma')) {
       const tok = token(24);
-      setJob(app, job.id, { callback_hash: sha256(tok) });
+      await setJob(app, job.id, { callback_hash: sha256(tok) });
       callbackUrl = `${app.baseUrl()}/hooks/genmedia/${tok}`;
     }
     const ctx = (await adapterCtx(app, job, conn, callbackUrl));
@@ -431,7 +431,7 @@ export async function processJob(app: App, jobId: string): Promise<void> {
       phase = 'apply';
       step = { status: 'done', outputs: s.pending_outputs, text: s.pending_text ?? undefined, cost: s.pending_cost ?? undefined };
     } else if (job.status === 'queued') {
-      setJob(app, job.id, { status: 'running' });
+      await setJob(app, job.id, { status: 'running' });
       step = await adapter.submit(ctx);
     } else {
       if (!adapter.poll) throw new ProviderError('Dieser Anbieter kann keinen Zwischenstand abfragen');
@@ -454,7 +454,7 @@ export async function processJob(app: App, jobId: string): Promise<void> {
 const stillActive = async (app: App, jobId: string) => ['queued', 'running'].includes((await app.db.get('SELECT status FROM genmedia_jobs WHERE id = ?', jobId))?.status);
 
 async function handleError(app: App, job: any, e: unknown, phase: Phase) {
-  if (!stillActive(app, job.id)) return;
+  if (!(await stillActive(app, job.id))) return;
   const err = e as Error;
   const pe = e instanceof ProviderError ? e : null;
   const attempts = Number(job.attempts ?? 0) + 1;
@@ -462,17 +462,17 @@ async function handleError(app: App, job: any, e: unknown, phase: Phase) {
   const retry = attempts < MAX_ATTEMPTS && transient && (phase !== 'submit' || (!!pe && (pe.status === 429 || pe.status >= 500)));
   if (retry) {
     const wait = Math.min(300_000, 5000 * 2 ** attempts);
-    setJob(app, job.id, { attempts, error: `Versuch ${attempts}: ${err.message}`.slice(0, 500), next_run_at: new Date(Date.now() + wait).toISOString(), ...(phase === 'submit' ? { status: 'queued' } : {}) });
+    await setJob(app, job.id, { attempts, error: `Versuch ${attempts}: ${err.message}`.slice(0, 500), next_run_at: new Date(Date.now() + wait).toISOString(), ...(phase === 'submit' ? { status: 'queued' } : {}) });
     return;
   }
   await finishFailed(app, job, err.message || 'Unbekannter Fehler');
 }
 
 async function applyStep(app: App, job: any, step: Step, conn: AiConnection) {
-  if (!stillActive(app, job.id)) return;
+  if (!(await stillActive(app, job.id))) return;
   if (step.status === 'pending') {
     const wait = Math.max(1500, Math.min(120_000, step.pollAfterMs ?? 5000));
-    setJob(app, job.id, { status: 'running', provider_state: step.state ?? {}, progress: step.progress ?? null, attempts: 0, error: '', polls: Number(job.polls ?? 0) + 1, next_run_at: new Date(Date.now() + wait).toISOString() });
+    await setJob(app, job.id, { status: 'running', provider_state: step.state ?? {}, progress: step.progress ?? null, attempts: 0, error: '', polls: Number(job.polls ?? 0) + 1, next_run_at: new Date(Date.now() + wait).toISOString() });
     return;
   }
   if (step.status === 'failed') return void (await finishFailed(app, job, step.error));
@@ -483,22 +483,22 @@ async function applyStep(app: App, job: any, step: Step, conn: AiConnection) {
     if (e instanceof ProviderError && e.retryable) {
       // Keep what the provider delivered (URLs only – bytes were written or failed for good).
       const urls = step.outputs.filter((o): o is { url: string; mime?: string; auth?: boolean } => 'url' in o);
-      setJob(app, job.id, { status: 'running', provider_state: { ...(job.provider_state ?? {}), pending_outputs: urls, pending_text: step.text ?? null, pending_cost: step.cost ?? null } });
+      await setJob(app, job.id, { status: 'running', provider_state: { ...(job.provider_state ?? {}), pending_outputs: urls, pending_text: step.text ?? null, pending_cost: step.cost ?? null } });
     }
     throw e;
   }
   if (job.capability === 'stt' ? typeof step.text !== 'string' : !results.length) throw new ProviderError(job.capability === 'stt' ? 'Kein Text erhalten' : 'Ergebnis hat ein unerwartetes Format');
-  setJob(app, job.id, { status: 'succeeded', results, result_text: step.text ?? null, cost: step.cost ?? null, error: '', progress: 100, finished_at: now(), next_run_at: null, provider_state: {} });
+  await setJob(app, job.id, { status: 'succeeded', results, result_text: step.text ?? null, cost: step.cost ?? null, error: '', progress: 100, finished_at: now(), next_run_at: null, provider_state: {} });
   const done = (await getJob(app, job.id));
-  if (done.library) addToLibrary(app, done);
-  await applyTarget(app, getJob(app, job.id));
-  const out = jobOut(app, getJob(app, job.id));
+  if (done.library) await addToLibrary(app, done);
+  await applyTarget(app, (await getJob(app, job.id)));
+  const out = jobOut(app, (await getJob(app, job.id)));
   app.events.emit(job.location_id, 'genmedia.completed', { contactId: job.target?.contactId, jobId: job.id, capability: job.capability, model: job.model, provider: job.provider, url: out.url, urls: out.results.map((r: any) => r.library_url ?? r.url), text: out.text });
 }
 
 async function finishFailed(app: App, job: any, error: string) {
-  setJob(app, job.id, { status: 'failed', error: String(error).slice(0, 1000), finished_at: now(), next_run_at: null });
-  if (job.target?.type) setJob(app, job.id, { target_result: `Nicht ausgeführt: ${String(error).slice(0, 300)}` });
+  await setJob(app, job.id, { status: 'failed', error: String(error).slice(0, 1000), finished_at: now(), next_run_at: null });
+  if (job.target?.type) await setJob(app, job.id, { target_result: `Nicht ausgeführt: ${String(error).slice(0, 300)}` });
   app.events.emit(job.location_id, 'genmedia.failed', { contactId: job.target?.contactId, jobId: job.id, capability: job.capability, error: String(error).slice(0, 300) });
 }
 
@@ -613,7 +613,7 @@ async function applyTarget(app: App, job: any) {
   } catch (e) {
     result = `Fehler: ${(e as Error).message}`.slice(0, 300);
   }
-  if (result) setJob(app, job.id, { target_result: result });
+  if (result) await setJob(app, job.id, { target_result: result });
 }
 
 /** The jobs due for a poll (or a first submit, or a retry). */
@@ -651,7 +651,7 @@ export async function handleCallback(app: App, tok: string, req: WebhookIn): Pro
     if (e instanceof HttpError) return { ok: true };
   }
   // Not verifiable (or busy): ask the provider ourselves, right now.
-  setJob(app, job.id, { next_run_at: now(), webhook_at: now() });
+  await setJob(app, job.id, { next_run_at: now(), webhook_at: now() });
   kick(app, job.id);
   return { ok: true };
 }

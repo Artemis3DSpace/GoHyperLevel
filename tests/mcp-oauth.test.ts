@@ -57,7 +57,7 @@ beforeAll(async () => {
   loc2 = (await t.api.post('/api/locations', { name: 'Kunde Nord' })).data.id;
   publicClient = (await register({ client_name: 'ChatGPT', redirect_uris: [CB], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'] })).data.client_id;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('pure helpers', () => {
   it('checks redirect URIs, PKCE and scopes', () => {
@@ -126,7 +126,7 @@ describe('dynamic client registration', () => {
     const conf = await register({ client_name: 'Claude', redirect_uris: [CB] });
     expect(conf.data).toMatchObject({ token_endpoint_auth_method: 'client_secret_basic', client_secret_expires_at: 0 });
     expect(conf.data.client_secret).toMatch(/^ghs_/);
-    const row = t.app.db.get('SELECT secret_hash FROM mcp_oauth_clients WHERE id = ?', conf.data.client_id);
+    const row = (await t.app.db.get('SELECT secret_hash FROM mcp_oauth_clients WHERE id = ?', conf.data.client_id));
     expect(row.secret_hash).not.toContain(conf.data.client_secret);
   });
 });
@@ -184,7 +184,7 @@ describe('full flow', () => {
     expect(tok.data.access_token).toMatch(/^pghlo_/);
     expect(tok.data.refresh_token).toMatch(/^pghlr_/);
     // stored hashed only
-    expect(JSON.stringify(t.app.db.all('SELECT * FROM mcp_oauth_tokens'))).not.toContain(tok.data.access_token.slice(6));
+    expect(JSON.stringify((await t.app.db.all('SELECT * FROM mcp_oauth_tokens')))).not.toContain(tok.data.access_token.slice(6));
 
     const at = tok.data.access_token;
     expect((await mcp(at, 'initialize', { protocolVersion: '2025-06-18' })).data.result.serverInfo.name).toBe('gohigh');
@@ -216,7 +216,7 @@ describe('full flow', () => {
 
   it('expired codes and wrong resources are refused', async () => {
     const c = await consent(publicClient, { target: loc1 });
-    t.app.db.run('UPDATE mcp_oauth_codes SET expires_at = ? WHERE code_hash = ?', new Date(Date.now() - 1000).toISOString(), createHash('sha256').update(c.code).digest('hex'));
+    await t.app.db.run('UPDATE mcp_oauth_codes SET expires_at = ? WHERE code_hash = ?', new Date(Date.now() - 1000).toISOString(), createHash('sha256').update(c.code).digest('hex'));
     expect((await tokenCall({ grant_type: 'authorization_code', code: c.code, redirect_uri: CB, client_id: publicClient, code_verifier: c.verifier })).data.error_description).toContain('abgelaufen');
     const d = await consent(publicClient, { target: loc1 });
     expect((await tokenCall({ grant_type: 'authorization_code', code: d.code, redirect_uri: CB, client_id: publicClient, code_verifier: d.verifier, resource: 'https://other.example/mcp' })).data.error).toBe('invalid_target');
@@ -252,7 +252,7 @@ describe('full flow', () => {
     expect((await tokenCall({ grant_type: 'refresh_token', refresh_token: first.refresh_token, client_id: publicClient })).data.error).toBe('invalid_grant');
     expect((await mcp(r1.data.access_token, 'tools/list')).status).toBe(200);
     // … a later reuse looks like theft and ends the connection
-    t.app.db.run('UPDATE mcp_oauth_tokens SET used_at = ? WHERE token_hash = ?', new Date(Date.now() - 60_000).toISOString(), createHash('sha256').update(first.refresh_token).digest('hex'));
+    await t.app.db.run('UPDATE mcp_oauth_tokens SET used_at = ? WHERE token_hash = ?', new Date(Date.now() - 60_000).toISOString(), createHash('sha256').update(first.refresh_token).digest('hex'));
     expect((await tokenCall({ grant_type: 'refresh_token', refresh_token: first.refresh_token, client_id: publicClient })).data.error).toBe('invalid_grant');
     expect((await mcp(r1.data.access_token, 'tools/list')).status).toBe(401);
     expect((await tokenCall({ grant_type: 'refresh_token', refresh_token: r1.data.refresh_token, client_id: publicClient })).data.error).toBe('invalid_grant');
@@ -334,9 +334,9 @@ describe('members (client logins)', () => {
     // when the client login loses the settings area, its connection stops working at once
     await t.api.post('/api/auth/login', { email: 'chef@example.com', password: 'geheim123' });
     t.api.setLocation(loc1);
-    const client = t.app.db.get('SELECT id FROM users WHERE email = ?', 'kunde@example.com');
+    const client = (await t.app.db.get('SELECT id FROM users WHERE email = ?', 'kunde@example.com'));
     expect((await mcp(tok.access_token, 'tools/list')).status).toBe(200);
-    t.app.db.run('UPDATE users SET permissions = ? WHERE id = ?', JSON.stringify(['dashboard']), client.id);
+    await t.app.db.run('UPDATE users SET permissions = ? WHERE id = ?', JSON.stringify(['dashboard']), client.id);
     expect((await mcp(tok.access_token, 'tools/list')).status).toBe(401);
     expect((await tokenCall({ grant_type: 'refresh_token', refresh_token: tok.refresh_token, client_id: publicClient })).data.error).toBe('invalid_grant');
   });

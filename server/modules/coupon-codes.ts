@@ -59,7 +59,7 @@ export async function issueCodes(app: App, locationId: string, i: IssueInput): P
       codes.push(code);
     }
   });
-  if (i.contactId) logActivity(app, locationId, i.contactId, 'coupon.issued', `Einmal-Rabattcode ${codes[0]} für „${p.name}“ erstellt`);
+  if (i.contactId) await logActivity(app, locationId, i.contactId, 'coupon.issued', `Einmal-Rabattcode ${codes[0]} für „${p.name}“ erstellt`);
   return { codes, expires_at: expires, product: { id: p.id, name: p.name } };
 }
 

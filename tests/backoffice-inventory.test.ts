@@ -39,13 +39,13 @@ describe('EAN and invoice-line matching', () => {
 let t: Awaited<ReturnType<typeof startTestApp>>;
 let loc = '';
 const events: { type: string; data: any }[] = [];
-const flush = () => t.app.events.flush();
+const flush = async () => (await t.app.events.flush());
 const art = async (b: any) => {
   const r = await t.api.post('/api/inventory/articles', b);
   expect(r.status, JSON.stringify(r.data)).toBe(200);
   return r.data;
 };
-const move = (b: any) => t.api.post('/api/inventory/movements', b);
+const move = async (b: any) => (await t.api.post('/api/inventory/movements', b));
 const stockOf = async (id: string) => (await t.api.get(`/api/inventory/articles/${id}`)).data;
 
 beforeAll(async () => {
@@ -54,7 +54,7 @@ beforeAll(async () => {
   loc = t.api.location;
   for (const type of ['stock.low', 'purchase_order.received']) t.app.events.on(type, (e) => void events.push({ type, data: e.data }));
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('articles and places', () => {
   it('creates articles with variants, SKU and EAN, rejects duplicates and bad EANs, and books the opening stock', async () => {
@@ -148,8 +148,8 @@ describe('stock movements, moving-average cost and valuation', () => {
     await move({ article_id: a.id, type: 'receipt', qty: 10, unit_cost_cents: 1000 });
     await move({ article_id: a.id, type: 'receipt', qty: 10, unit_cost_cents: 2000 });
     await move({ article_id: a.id, type: 'issue', qty: 5 });
-    const ms = t.app.db.all<any>('SELECT id FROM inv_movements WHERE article_id = ? ORDER BY rowid', a.id).map((m) => m.id);
-    for (const [id, day] of [[ms[0], '2025-01-10'], [ms[1], '2025-02-10'], [ms[2], '2025-03-10']]) t.app.db.run('UPDATE inv_movements SET created_at = ? WHERE id = ?', `${day}T10:00:00.000Z`, id);
+    const ms = (await t.app.db.all<any>('SELECT id FROM inv_movements WHERE article_id = ? ORDER BY rowid', a.id)).map((m) => m.id);
+    for (const [id, day] of [[ms[0], '2025-01-10'], [ms[1], '2025-02-10'], [ms[2], '2025-03-10']]) await t.app.db.run('UPDATE inv_movements SET created_at = ? WHERE id = ?', `${day}T10:00:00.000Z`, id);
     const row = (v: any) => v.rows.find((r: any) => r.sku === 'VAL-1');
     const now = (await t.api.get('/api/inventory/valuation')).data;
     expect(row(now)).toMatchObject({ qty: 15, avg_cost_cents: 1500, value_cents: 22500 });
@@ -167,7 +167,7 @@ describe('stock movements, moving-average cost and valuation', () => {
     // Negative stock is not valued.
     const neg = await art({ sku: 'NEG-1', name: 'Minus' });
     await move({ article_id: neg.id, type: 'receipt', qty: 1, unit_cost_cents: 500 });
-    t.app.db.run('UPDATE inv_stock SET qty = -3 WHERE article_id = ?', neg.id);
+    await t.app.db.run('UPDATE inv_stock SET qty = -3 WHERE article_id = ?', neg.id);
     expect((await t.api.get('/api/inventory/valuation')).data.rows.find((r: any) => r.sku === 'NEG-1')).toMatchObject({ qty: -3, value_cents: 0 });
   });
 });
@@ -195,7 +195,7 @@ describe('minimum stock', () => {
     expect(low).toMatchObject({ qty: 4, min_stock: 5, missing: 1, reorder_qty: 20, supplier: 'Zulieferer GmbH' });
     expect((await t.api.get('/api/inventory/stock?low=1')).data.some((x: any) => x.sku === 'LOW-1' && x.low)).toBe(true);
     // The admin is notified (push log), the push kind is not one of the user-configurable ones.
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM push_log WHERE kind = 'stock' AND title LIKE '%Low stock%'`)!.n).toBeGreaterThan(0);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM push_log WHERE kind = 'stock' AND title LIKE '%Low stock%'`))!.n).toBeGreaterThan(0);
     // Back above the minimum, then below again: a new alert.
     await move({ article_id: a.id, type: 'receipt', qty: 20 });
     await move({ article_id: a.id, type: 'issue', qty: 20 });
@@ -325,7 +325,7 @@ describe('purchase orders', () => {
     // Without an e-mail provider the message is only logged – still handed over, the order counts as placed.
     expect(res.status, JSON.stringify(res.data)).toBe(200);
     expect(res.data.status).toBe('ordered');
-    const msg = t.app.db.get<any>(`SELECT subject, body, status FROM messages WHERE location_id = ? AND source = 'Purchase order' ORDER BY created_at DESC`, loc)!;
+    const msg = (await t.app.db.get<any>(`SELECT subject, body, status FROM messages WHERE location_id = ? AND source = 'Purchase order' ORDER BY created_at DESC`, loc))!;
     expect(msg.subject).toContain(o.number);
     expect(msg.body).toContain('PO-MAIL – Mailartikel: 3 Stk');
     expect(msg.body).toContain('12,50');
@@ -432,7 +432,7 @@ describe('permissions, isolation and the MCP tools', () => {
     // A supplier contact of another sub-account cannot be linked.
     const foreign = (await t.api.post('/api/contacts', { email: 'fremd@example.com', first_name: 'Fremd' }, h)).data;
     expect((await t.api.post('/api/inventory/articles', { sku: 'FREMD', name: 'x', supplier_contact_id: foreign.id ?? foreign.contact?.id })).status).toBe(400);
-    t.app.db.run('DELETE FROM locations WHERE id = ?', other);
+    await t.app.db.run('DELETE FROM locations WHERE id = ?', other);
   });
 
   it('keeps the supplier link out of erased contacts only', async () => {

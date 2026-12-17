@@ -212,7 +212,7 @@ export const legalPagesModule: Module = {
       notice: LEGAL_NOTICE,
       kinds: () => Object.keys(generators),
       /** After a website funnel was created: its placeholder legal pages become the generated texts (only while they still hold the placeholder). */
-      prefill: (locationId: string, funnelId: string) => safe(() => void applyToFunnel(locationId, funnelId, ['impressum', 'datenschutz'], false), undefined),
+      prefill: async (locationId: string, funnelId: string) => safe(async () => void (await applyToFunnel(locationId, funnelId, ['impressum', 'datenschutz'], false)), undefined),
     };
 
     // --- funnel pages ---------------------------------------------------------------------------------------------------

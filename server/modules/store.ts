@@ -207,14 +207,14 @@ export const storeModule: Module = {
       return { name, slug, description: str(b.description, 'Description', { max: 1000 }), position: Math.round(num(b.position, 0)) };
     };
     router.post('/api/store/collections', 'location', async (ctx) => {
-      const row = { id: id(), location_id: ctx.locationId, ...cleanCollection(ctx.locationId, ctx.body ?? {}), created_at: now(), updated_at: now() };
+      const row = { id: id(), location_id: ctx.locationId, ...(await cleanCollection(ctx.locationId, ctx.body ?? {})), created_at: now(), updated_at: now() };
       await db.insert('store_collections', row);
       return row;
     });
     router.patch('/api/store/collections/:id', 'location', async (ctx) => {
       const cur = (await db.get<any>('SELECT * FROM store_collections WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!cur) throw notFound('Collection not found');
-      await db.update('store_collections', cur.id, { ...cleanCollection(ctx.locationId, { ...cur, ...(ctx.body ?? {}) }, cur.id), updated_at: now() }, ctx.locationId);
+      await db.update('store_collections', cur.id, { ...(await cleanCollection(ctx.locationId, { ...cur, ...(ctx.body ?? {}) }, cur.id)), updated_at: now() }, ctx.locationId);
       return (await db.get('SELECT * FROM store_collections WHERE id = ?', cur.id));
     });
     router.delete('/api/store/collections/:id', 'location', async (ctx) => {
@@ -242,7 +242,7 @@ export const storeModule: Module = {
     router.get('/api/store/orders/:id', 'location', async (ctx) => {
       const o = (await mine(ctx));
       const inv = o.invoice_id ? (await db.get<any>('SELECT id, number, status, total_cents, paid_cents, public_token FROM invoices WHERE id = ? AND location_id = ?', o.invoice_id, ctx.locationId)) : null;
-      const pay = o.pay_session_id ? app.services.payRegistry?.get(o.pay_session_id) : undefined;
+      const pay = o.pay_session_id ? (await app.services.payRegistry?.get(o.pay_session_id)) : undefined;
       const cards = (await db.all('SELECT id, code, initial_cents, balance_cents, currency, recipient_email FROM gift_cards WHERE order_id = ? AND location_id = ?', o.id, ctx.locationId));
       return {
         ...orderOut(app, o),
@@ -284,7 +284,7 @@ export const storeModule: Module = {
       const next = (await loadOrder(app, ctx.locationId, o.id));
       let mail: { status: string } | null = null;
       if (shipped) {
-        if (o.contact_id) logActivity(app, ctx.locationId, o.contact_id, 'store.order_shipped', `Order ${o.number} shipped${tracking ? ` (${tracking})` : ''}`);
+        if (o.contact_id) await logActivity(app, ctx.locationId, o.contact_id, 'store.order_shipped', `Order ${o.number} shipped${tracking ? ` (${tracking})` : ''}`);
         app.events.emit(ctx.locationId, 'store.order_shipped', { contactId: o.contact_id ?? undefined, orderId: o.id, order: event(next) });
         if (b.notify !== false && next.contact_id) mail = await shippedMail(next).catch((e) => ({ status: `failed: ${(e as Error).message}` }));
       }
@@ -302,7 +302,7 @@ export const storeModule: Module = {
       await db.run(`UPDATE store_orders SET refunded_cents = refunded_cents + ?, status = CASE WHEN ? THEN 'refunded' ELSE status END, fulfilment = CASE WHEN ? AND fulfilment IN ('unfulfilled', 'processing') THEN 'cancelled' ELSE fulfilment END, updated_at = ? WHERE id = ?`, back, full ? 1 : 0, full ? 1 : 0, now(), o.id);
       // Gift cards this order sold and nobody used yet are switched off with a full refund.
       if (full) await db.run(`UPDATE gift_cards SET status = 'disabled', updated_at = ? WHERE order_id = ? AND location_id = ? AND balance_cents = initial_cents`, now(), o.id, ctx.locationId);
-      if (o.contact_id) logActivity(app, ctx.locationId, o.contact_id, 'payment.refunded', `Order ${o.number}: ${money(back, o.currency)} refunded`);
+      if (o.contact_id) await logActivity(app, ctx.locationId, o.contact_id, 'payment.refunded', `Order ${o.number}: ${money(back, o.currency)} refunded`);
       app.events.emit(ctx.locationId, 'payment.refunded', { contactId: o.contact_id ?? null, orderId: o.id, invoiceId: o.invoice_id ?? null, amount_cents: back, currency: o.currency, full });
       return { ...orderOut(app, (await loadOrder(app, ctx.locationId, o.id))), refund: r, hint: 'The invoice remains in place – issue a credit note or cancellation invoice to correct VAT.' };
     });
@@ -354,7 +354,7 @@ export const storeModule: Module = {
       try {
         invoiceId = (await createInvoice(app, loc, { kind: 'invoice', contact_id: o.contact_id, title: `Order ${o.number}`, items: o.invoice_items, currency: o.currency, tax_mode: o.tax_mode, buyer_vat_id: o.meta?.vat_id || undefined, notes: `Online store order ${o.number}. Paid via ${via}. Thank you for your purchase!` })).id;
         if (s.gift_cents > 0 && s.gift_card_id) await app.services.giftCards?.payInvoice(loc, invoiceId, s.gift_card_id, s.gift_cents, s.id);
-        if (received > 0) bookInvoicePayment(app, loc, invoiceId, { amount: received, currency: s.currency, via, note: s.capture_ref || s.provider_ref });
+        if (received > 0) await bookInvoicePayment(app, loc, invoiceId, { amount: received, currency: s.currency, via, note: s.capture_ref || s.provider_ref });
       } catch (e) {
         invoiceError = (e as Error).message;
         console.error('[store] invoice', invoiceError);
@@ -368,7 +368,7 @@ export const storeModule: Module = {
       // Goods out of stock (once per invoice and article – the inventory's own listener on invoice.paid finds them done).
       if (invoiceId) {
         try {
-          issueForInvoice(app, loc, { id: invoiceId, number: (await db.get<{ number: string }>('SELECT number FROM invoices WHERE id = ?', invoiceId))?.number ?? o.number, items: o.invoice_items });
+          await issueForInvoice(app, loc, { id: invoiceId, number: (await db.get<{ number: string }>('SELECT number FROM invoices WHERE id = ?', invoiceId))?.number ?? o.number, items: o.invoice_items });
         } catch (e) {
           console.error('[store] stock', (e as Error).message);
         }
@@ -379,7 +379,7 @@ export const storeModule: Module = {
       const recipient = paid.meta?.gift_recipient ?? {};
       for (const l of paid.items.filter((x: any) => x.kind === 'gift_card')) {
         for (let i = 0; i < l.qty && gc; i++) {
-          const card = gc.issue(loc, {
+          const card = await gc.issue(loc, {
             amount_cents: l.unit_cents,
             currency: o.currency,
             expires_at: settings.gift_valid_months ? new Date(Date.now() + settings.gift_valid_months * 30.44 * 864e5).toISOString() : null,
@@ -395,8 +395,8 @@ export const storeModule: Module = {
         }
       }
       if (o.contact_id) {
-        removeTags(app, loc, o.contact_id, [ABANDONED_TAG]);
-        logActivity(app, loc, o.contact_id, 'store.order_paid', `Order ${o.number} paid (${money(o.total_cents, o.currency)}, ${via})`);
+        await removeTags(app, loc, o.contact_id, [ABANDONED_TAG]);
+        await logActivity(app, loc, o.contact_id, 'store.order_paid', `Order ${o.number} paid (${money(o.total_cents, o.currency)}, ${via})`);
       }
       app.events.emit(loc, 'store.order_paid', { contactId: o.contact_id ?? undefined, orderId: o.id, invoiceId, provider: s.provider, productIds: [...new Set(o.items.map((l: any) => l.product_id))], order: event(paid) });
       if (settings.notify_email) void notifyTeam(app, loc, `New order ${o.number}`, `${plain(o.name)} <${o.email}>\n\n${lineText(paid)}\n\n${app.baseUrl()}/app/shop`, settings.notify_email).catch(() => undefined);
@@ -414,7 +414,7 @@ export const storeModule: Module = {
       const due = (await db.all<any>(`SELECT c.*, s.data AS settings FROM store_carts c JOIN store_settings s ON s.location_id = c.location_id WHERE c.status = 'open' AND c.email != '' AND c.reminded_at IS NULL AND c.updated_at < ? AND c.items != '[]' LIMIT 100`, new Date(Date.now() - 15 * 60_000).toISOString()));
       for (const cart of due) {
         try {
-          abandoned(cart);
+          await abandoned(cart);
         } catch (e) {
           console.error('[store] abandoned', (e as Error).message);
         }
@@ -436,8 +436,8 @@ export const storeModule: Module = {
       const first = products.find((p) => p.id === items[0]?.product_id);
       const amount = items.reduce((n, it) => n + (products.find((p) => p.id === it.product_id)?.net_cents ?? 0) * (Number(it.qty) || 1), 0);
       const recovery = `${app.baseUrl()}/store/${encodeURIComponent((await storeKey(app, loc)))}/checkout?cart=${encodeURIComponent(cart.id)}`;
-      addTags(app, loc, contactId, [ABANDONED_TAG]);
-      logActivity(app, loc, contactId, 'checkout.abandoned', `Online store cart abandoned${first ? `: ${first.name}` : ''}`);
+      await addTags(app, loc, contactId, [ABANDONED_TAG]);
+      await logActivity(app, loc, contactId, 'checkout.abandoned', `Online store cart abandoned${first ? `: ${first.name}` : ''}`);
       app.events.emit(loc, 'checkout.abandoned', {
         contactId,
         productId: first?.id ?? '',
@@ -498,7 +498,7 @@ export const storeModule: Module = {
       async (_a: App, loc: string, contact: { id: string; email?: string }) => {
         const email = String(contact.email ?? '').trim().toLowerCase();
         await db.run(
-          `UPDATE store_orders SET contact_id = NULL, email = '', name = '', phone = '', address = json_object('country', json_extract(address, '$.country')), note = '', meta = json_remove(meta, '$.gift_recipient', '$.vat_id'), updated_at = ? WHERE location_id = ? AND (contact_id = ? OR (? != '' AND lower(email) = ?))`,
+          `UPDATE store_orders SET contact_id = NULL, email = '', name = '', phone = '', address = json_build_object('country', json_extract(address, '$.country'))::text, note = '', meta = json_remove(meta, '$.gift_recipient', '$.vat_id'), updated_at = ? WHERE location_id = ? AND (contact_id = ? OR (? != '' AND lower(email) = ?))`,
           now(), loc, contact.id, email, email,
         );
         await db.run(`DELETE FROM store_carts WHERE location_id = ? AND (contact_id = ? OR (? != '' AND lower(email) = ?))`, loc, contact.id, email, email);

@@ -102,8 +102,8 @@ export const videoRecycleModule: Module = {
       if (!s) throw new HttpError(404, 'Video-Studio ist nicht installiert');
       return s;
     };
-    const cfgOrFail = (): os.OsConfig => {
-      const c = vs().config();
+    const cfgOrFail = async (): Promise<os.OsConfig> => {
+      const c = (await vs().config());
       if (!c) throw new HttpError(409, 'Video-Studio ist noch nicht verbunden (Agentur → Integrationen → Einrichtung)');
       return c;
     };
@@ -124,7 +124,7 @@ export const videoRecycleModule: Module = {
         mkdirSync(publicDir, { recursive: true });
         const path = os.mediaPath(clip.video_path);
         if (!path) throw new HttpError(404, 'Clip-Pfad ungültig');
-        const r = await os.osFetch(vs().fetch(), cfgOrFail(), 'GET', path.split('/').map(encodeURIComponent).join('/'), { stream: true, timeoutMs: 30_000 });
+        const r = await os.osFetch(vs().fetch(), await cfgOrFail(), 'GET', path.split('/').map(encodeURIComponent).join('/'), { stream: true, timeoutMs: 30_000 });
         if (!r.ok || !r.body) {
           await r.body?.cancel().catch(() => {});
           throw new HttpError(r.status === 404 ? 404 : 502, r.status === 404 ? 'Der Clip ist in OpenShorts nicht mehr vorhanden' : `OpenShorts liefert den Clip nicht (${r.status})`);
@@ -155,7 +155,7 @@ export const videoRecycleModule: Module = {
       let text = '';
       const clips = (await db.all(`SELECT * FROM video_clips WHERE job_id = ? AND status = 'ready' ORDER BY os_index`, job.id));
       if (job.kind === 'clips' && job.os_job_id && clips.length) {
-        const cfg = cfgOrFail();
+        const cfg = await cfgOrFail();
         try {
           const edl: any = await os.osJson(vs().fetch(), cfg, 'GET', `/api/clip/${encodeURIComponent(job.os_job_id)}/${clips[0].os_index}/edl`, { timeoutMs: 60_000 });
           text = rc.transcriptFromWords(Array.isArray(edl?.words) ? edl.words : []);
@@ -211,7 +211,7 @@ export const videoRecycleModule: Module = {
 
     /** Writes every item of the job that waits ("generating"), one after the other. */
     const generate = async (jobId: string) => {
-      const job = vs().getJob(jobId);
+      const job = (await vs().getJob(jobId));
       if (!job) return;
       const loc = (await app.location(job.location_id))!;
       const clips = (await clipsOf(job.id));
@@ -268,7 +268,7 @@ export const videoRecycleModule: Module = {
 
     /** Marks the pieces as "generating" and writes them in the background. */
     const startRecycle = async (jobId: string, kinds: rc.RecycleKind[], opts: { language?: string; userId?: string | null; origin?: string }) => {
-      const job = vs().getJob(jobId);
+      const job = (await vs().getJob(jobId));
       if (!job) throw notFound('Job nicht gefunden');
       if (job.status !== 'completed') throw bad('Recycling geht, sobald der Job fertig ist');
       const problem = (await aiProblem(job.location_id));
@@ -340,7 +340,7 @@ export const videoRecycleModule: Module = {
       const kind = item.kind as rc.RecycleKind;
       const c = rc.cleanContent(kind, typeof item.content === 'string' ? JSON.parse(item.content) : item.content);
       rc.assertUsable(kind, c);
-      const job = vs().getJob(item.job_id);
+      const job = (await vs().getJob(item.job_id));
       if (!job) throw notFound('Job nicht gefunden');
       const loc = job.location_id;
       const best = (await clipsOf(job.id))[0];
@@ -403,7 +403,7 @@ export const videoRecycleModule: Module = {
           if (kind === 'x_thread') Object.assign(input, { content: c.tweets[0], thread: c.tweets.slice(1) });
           else if (kind === 'instagram') {
             if (!best) throw bad('Instagram braucht ein Video – der Job hat keinen Clip');
-            if (!vs().isPublicBase()) throw bad('HyperLevel muss öffentlich per https erreichbar sein, damit Postiz den Clip abholen kann');
+            if (!(await vs().isPublicBase())) throw bad('HyperLevel muss öffentlich per https erreichbar sein, damit Postiz den Clip abholen kann');
             Object.assign(input, { content: rc.asText(kind, c), mediaUrls: [vs().mediaUrl(best.id)], video: true, title: best.title });
           } else input.content = c.text;
           const post = await app.services.socialPost(loc, input);
@@ -558,7 +558,7 @@ export const videoRecycleModule: Module = {
           st.last_error = (e as Error).message.slice(0, 200);
         }
       }
-      saveState(loc, state);
+      await saveState(loc, state);
       return state;
     };
 
@@ -607,7 +607,7 @@ export const videoRecycleModule: Module = {
         if (problem) notes.push(`Recycling skipped: ${problem}`);
         else {
           try {
-            startRecycle(job.id, kinds, { userId: ap.user_id, origin: 'Autopilot' });
+            await startRecycle(job.id, kinds, { userId: ap.user_id, origin: 'Autopilot' });
           } catch (e) {
             notes.push(`Recycling: ${(e as Error).message}`);
           }
@@ -628,7 +628,7 @@ export const videoRecycleModule: Module = {
             }
             if (!target) continue;
             try {
-              markApplied(item, await apply(ctx, item, target));
+              await markApplied(item, await apply(ctx, item, target));
               drafts++;
             } catch (e) {
               notes.push(`${rc.RECYCLE_KINDS[kind].label}: ${(e as Error).message}`);
@@ -638,11 +638,11 @@ export const videoRecycleModule: Module = {
       }
       const summary = `${planned} ${planned === 1 ? 'Clip' : 'Clips'} ${type === 'schedule' ? 'eingeplant' : 'as a draft in Social Planner'}, ${recycled} Recycled content (${drafts} taken over as a draft)`;
       log(state, `„${job.title}“: ${summary}${notes.length ? ` – ${notes.length} Hinweise` : ''}`);
-      saveState(loc, state);
+      await saveState(loc, state);
       await db.run('UPDATE video_job_plans SET note = ? WHERE job_id = ?', [summary, ...notes].join('\n').slice(0, 2000), job.id);
       const title = type === 'schedule' ? 'Autopilot: neue Shorts eingeplant' : 'Autopilot: new Shorts awaiting approval';
       const body = `${job.title}: ${summary}.${notes.length ? `\n\nHinweise:\n- ${notes.join('\n- ')}` : ''}`;
-      if (s.notify_push) await Promise.resolve(app.services.pushNotify?.({ locationId: loc, kind: 'shorts', title, body: `${job.title}: ${summary}`, url: `/app/video-studio/${job.id}`, tag: `autopilot-${job.id}` })).catch(() => {});
+      if (s.notify_push) await Promise.resolve((await app.services.pushNotify?.({ locationId: loc, kind: 'shorts', title, body: `${job.title}: ${summary}`, url: `/app/video-studio/${job.id}`, tag: `autopilot-${job.id}` }))).catch(() => {});
       if (s.notify_email) await notifyTeam(app, loc, title, `${body}\n\n${app.baseUrl()}/app/video-studio/${job.id}`).catch(() => {});
     };
 
@@ -652,11 +652,11 @@ export const videoRecycleModule: Module = {
         const plan = (await db.get('SELECT * FROM video_job_plans WHERE job_id = ? AND done = 0', job?.id ?? ''));
         if (!plan) return;
         await db.run('UPDATE video_job_plans SET done = 1 WHERE job_id = ?', job.id);
-        if (plan.autopilot) return autopilotAfter(job);
+        if (plan.autopilot) return (await autopilotAfter(job));
         const kinds = JSON.parse(plan.kinds || '[]').filter(rc.isKind);
         if (!kinds.length) return;
         try {
-          startRecycle(job.id, kinds, { origin: job.origin || 'Workflow', userId: job.user_id ?? null });
+          await startRecycle(job.id, kinds, { origin: job.origin || 'Workflow', userId: job.user_id ?? null });
           await runGenerate(job.id);
         } catch (e) {
           await db.run('UPDATE video_job_plans SET note = ? WHERE job_id = ?', (e as Error).message.slice(0, 500), job.id);
@@ -667,7 +667,7 @@ export const videoRecycleModule: Module = {
     app.onTick(async () => {
       for (const row of (await db.all(`SELECT location_id, state FROM video_autopilot WHERE json_extract(settings, '$.enabled') = 1`))) {
         const last = Date.parse(JSON.parse(row.state || '{}').last_run ?? '') || 0;
-        if (Date.now() - last >= AUTOPILOT_EVERY_MS && vs().config()) vs().bg(`autopilot:${row.location_id}`, () => checkFeeds(row.location_id).then(() => undefined));
+        if (Date.now() - last >= AUTOPILOT_EVERY_MS && (await vs().config())) vs().bg(`autopilot:${row.location_id}`, () => checkFeeds(row.location_id).then(() => undefined));
       }
       // Generation cut off by a restart (no loop running for the job): mark as failed so it can be started again.
       const stale = (await db.all(`SELECT id, job_id FROM video_recycle WHERE status = 'generating' AND updated_at < ?`, new Date(Date.now() - 15 * 60_000).toISOString()));
@@ -677,8 +677,8 @@ export const videoRecycleModule: Module = {
     app.services.videoRecycle = { startRecycle, generate: runGenerate, apply, checkFeeds, autopilotAfter, transcriptOf, publicClip, systemCtx };
 
     // --- routes -----------------------------------------------------------------------------------
-    const jobOf = (ctx: Ctx) => {
-      const j = vs().getJob(ctx.params.id, ctx.locationId);
+    const jobOf = async (ctx: Ctx) => {
+      const j = (await vs().getJob(ctx.params.id, ctx.locationId));
       if (!j) throw notFound('Job nicht gefunden');
       return j;
     };
@@ -706,13 +706,13 @@ export const videoRecycleModule: Module = {
     };
 
     router.get('/api/video-studio/jobs/:id/recycle', 'location', async (ctx) => {
-      const j = jobOf(ctx);
-      return { kinds: availableKinds(ctx.locationId), ai: aiProblem(ctx.locationId), languages: rc.LANGUAGES, items: itemsOf(j.id), targets: ctx.query.get('targets') === '0' ? undefined : await targets(ctx), public_base: vs().isPublicBase(), youtube: !!(j.source_type === 'url' && rc.youtubeId(j.source_url)) };
+      const j = (await jobOf(ctx));
+      return { kinds: (await availableKinds(ctx.locationId)), ai: (await aiProblem(ctx.locationId)), languages: rc.LANGUAGES, items: (await itemsOf(j.id)), targets: ctx.query.get('targets') === '0' ? undefined : await targets(ctx), public_base: (await vs().isPublicBase()), youtube: !!(j.source_type === 'url' && rc.youtubeId(j.source_url)) };
     });
     router.post('/api/video-studio/jobs/:id/recycle', 'location', async (ctx) => {
-      const j = jobOf(ctx);
+      const j = (await jobOf(ctx));
       const kinds = Array.isArray(ctx.body.kinds) && ctx.body.kinds.length ? ctx.body.kinds.filter(rc.isKind) : (await availableKinds(ctx.locationId)).filter((k) => k.available).map((k) => k.key);
-      return { items: startRecycle(j.id, kinds, { language: ctx.body.language, userId: ctx.user?.id ?? null, origin: ctx.via === 'mcp' ? 'MCP' : ctx.viaApiKey ? 'API' : 'manuell' }) };
+      return { items: (await startRecycle(j.id, kinds, { language: ctx.body.language, userId: ctx.user?.id ?? null, origin: ctx.via === 'mcp' ? 'MCP' : ctx.viaApiKey ? 'API' : 'manuell' })) };
     });
     /** A link instead of a job: start shorts and recycle once they are done (workflows, MCP). */
     router.post('/api/video-studio/recycle', 'location', async (ctx) => {
@@ -727,7 +727,7 @@ export const videoRecycleModule: Module = {
       if (it.status === 'generating') throw new HttpError(409, 'Wird gerade erzeugt');
       const content = rc.cleanContent(it.kind, { ...JSON.parse(it.content || '{}'), ...(ctx.body.content ?? {}) });
       await db.run(`UPDATE video_recycle SET content = ?, edited = 1, status = CASE WHEN status = 'failed' THEN 'ready' ELSE status END, error = NULL, updated_at = ? WHERE id = ?`, JSON.stringify(content), now(), it.id);
-      return itemOut(getItem(it.id, ctx.locationId));
+      return itemOut((await getItem(it.id, ctx.locationId)));
     });
     router.post('/api/video-studio/recycle/:id/apply', 'location', async (ctx) => {
       const it = (await getItem(ctx.params.id, ctx.locationId));
@@ -745,8 +745,8 @@ export const videoRecycleModule: Module = {
         lesson_id: b.lesson_id ? String(b.lesson_id) : undefined,
       };
       const r = await apply(ctx, it, target);
-      markApplied(it, r);
-      return itemOut(getItem(it.id, ctx.locationId));
+      await markApplied(it, r);
+      return itemOut((await getItem(it.id, ctx.locationId)));
     });
     router.delete('/api/video-studio/recycle/:id', 'location', async (ctx) => {
       if (!(await db.run('DELETE FROM video_recycle WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Inhalt nicht gefunden');
@@ -798,7 +798,7 @@ export const videoRecycleModule: Module = {
 
     router.get('/api/video-studio/autopilot', 'location', async (ctx) => {
       const ap = (await apOf(ctx.locationId));
-      return { settings: ap.settings, state: { feeds: ap.state.feeds ?? {}, last_run: ap.state.last_run ?? null, last_slot: ap.state.last_slot ?? null, log: ap.state.log ?? [] }, kinds: availableKinds(ctx.locationId), ai: aiProblem(ctx.locationId), public_base: vs().isPublicBase() };
+      return { settings: ap.settings, state: { feeds: ap.state.feeds ?? {}, last_run: ap.state.last_run ?? null, last_slot: ap.state.last_slot ?? null, log: ap.state.log ?? [] }, kinds: (await availableKinds(ctx.locationId)), ai: (await aiProblem(ctx.locationId)), public_base: (await vs().isPublicBase()) };
     });
     router.put('/api/video-studio/autopilot', 'location', async (ctx) => {
       const ap = (await apOf(ctx.locationId));
@@ -806,7 +806,7 @@ export const videoRecycleModule: Module = {
       // The blog target must be one of this sub-account's websites (no references into other tenants).
       if (next.funnel_id && next.funnel_id !== ap.settings.funnel_id && !(await db.get('SELECT id FROM funnels WHERE id = ? AND location_id = ?', next.funnel_id, ctx.locationId))) throw bad('Website nicht gefunden');
       if (next.enabled && !next.feeds.length) throw bad('Mindestens eine Quelle (YouTube-Kanal oder Podcast) eintragen');
-      if (next.enabled && !vs().config()) throw new HttpError(409, 'Video-Studio ist noch nicht verbunden (Agentur → Integrationen → Einrichtung)');
+      if (next.enabled && !(await vs().config())) throw new HttpError(409, 'Video-Studio ist noch nicht verbunden (Agentur → Integrationen → Einrichtung)');
       // Feeds that were removed or changed start over (first look only remembers).
       const state = ap.state;
       state.feeds = Object.fromEntries(Object.entries(state.feeds ?? {}).filter(([fid]) => next.feeds.some((f) => f.id === fid && ap.settings.feeds.find((o) => o.id === fid)?.url === f.url)));
@@ -830,7 +830,7 @@ export const videoRecycleModule: Module = {
         const all = (await availableKinds(run.location_id)).filter((k) => k.available).map((k) => k.key);
         const kinds = (Array.isArray(step.kinds) && step.kinds.length ? step.kinds.filter(rc.isKind) : all) as rc.RecycleKind[];
         const jobId = render(String(step.job_id || '{{event.jobId}}'), vars).trim();
-        if (jobId && vs().getJob(jobId, run.location_id)) {
+        if (jobId && (await vs().getJob(jobId, run.location_id))) {
           const items = (await startRecycle(jobId, kinds, { origin: 'Workflow' }));
           return `Recycling started (${items.filter((i: any) => i.status === 'generating').length} content, approval in the video studio)`;
         }

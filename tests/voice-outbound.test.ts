@@ -31,7 +31,7 @@ async function hook(name: string, params: Record<string, string>, query: string)
   });
   return { status: r.status, text: await r.text() };
 }
-const outbound = (id: string) => t.app.db.get('SELECT * FROM voice_ai_outbound WHERE id = ?', id);
+const outbound = async (id: string) => (await t.app.db.get('SELECT * FROM voice_ai_outbound WHERE id = ?', id));
 const settle = async () => {
   for (let i = 0; i < 5; i++) await t.app.events.flush();
 };
@@ -51,15 +51,15 @@ beforeAll(async () => {
   }
   for (const k of ['anna', 'bert']) await t.api.post(`/api/contacts/${contacts[k]}/consent`, { action: 'granted', channel: 'phone', purposes: ['marketing'], note: 'Rückruf gewünscht' });
 });
-afterAll(async () => t?.close());
+afterAll(async () => (await t?.close()));
 
 describe('outbound AI calls', () => {
   it('refuses what the dialer rules forbid: no confirmed consent for an automated sales call, Nicht stören', async () => {
     const carl = (await t.api.post('/api/voice-ai/outbound', { contact_id: contacts.carl, goal: 'qualify' })).data;
     expect(carl).toMatchObject({ status: 'blocked' });
-    expect(carl.reason).toMatch(/Einwilligung/);
+    expect(carl.reason).toMatch(/consent/i);
     const dora = (await t.api.post('/api/voice-ai/outbound', { contact_id: contacts.dora, goal: 'remind' })).data;
-    expect(dora).toMatchObject({ status: 'blocked', reason: expect.stringContaining('Nicht stören') });
+    expect(dora).toMatchObject({ status: 'blocked', reason: expect.stringContaining('Do not disturb') });
     expect(twilio).toHaveLength(0);
   });
 
@@ -75,7 +75,7 @@ describe('outbound AI calls', () => {
     expect(req.params.get('From')).toBe(TWILIO_NUMBER);
     expect(req.params.get('MachineDetection')).toBe('DetectMessageEnd');
     expect(req.params.get('Url')).toBe(`http://localhost/hooks/twilio/voice-ai-out/${loc}?o=${first}`);
-    const o = outbound(first);
+    const o = (await outbound(first));
     expect(o).toMatchObject({ status: 'ringing', goal: 'book', to_number: '+4915111111111' });
     // unsigned webhooks are refused
     expect((await t.api.raw(`/hooks/twilio/voice-ai-out/${loc}?o=${first}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'AnsweredBy=human' })).status).toBe(403);
@@ -83,41 +83,41 @@ describe('outbound AI calls', () => {
     expect(vm.text).toContain('Hallo Anna, bitte rufen Sie uns zurück.</Say><Hangup/>');
     await hook('voice-ai-out-status', { CallSid: o.call_sid, CallStatus: 'completed', CallDuration: '14' }, `?o=${first}`);
     await settle();
-    expect(outbound(first)).toMatchObject({ status: 'done', result: 'voicemail', answered_by: 'machine_end_beep' });
+    expect((await outbound(first))).toMatchObject({ status: 'done', result: 'voicemail', answered_by: 'machine_end_beep' });
     expect(events.filter((e) => e.type === 'voice_ai_call.voicemail').map((e) => e.data.goal)).toEqual(['book']);
   });
 
   it('nobody picks up → no answer', async () => {
     const r = (await t.api.post('/api/voice-ai/outbound', { contact_id: contacts.bert, goal: 'qualify' })).data;
     expect(twilio.at(-1)!.params.get('MachineDetection')).toBe('Enable');
-    const o = outbound(r.id);
+    const o = (await outbound(r.id));
     await hook('voice-ai-out-status', { CallSid: o.call_sid, CallStatus: 'ringing' }, `?o=${r.id}`);
     await hook('voice-ai-out-status', { CallSid: o.call_sid, CallStatus: 'no-answer' }, `?o=${r.id}`);
     await settle();
-    expect(outbound(r.id).result).toBe('no_answer');
-    expect(t.app.db.get('SELECT status FROM calls WHERE id = ?', o.call_id)).toEqual({ status: 'no-answer' });
+    expect((await outbound(r.id)).result).toBe('no_answer');
+    expect((await t.app.db.get('SELECT status FROM calls WHERE id = ?', o.call_id))).toEqual({ status: 'no-answer' });
     expect(events.some((e) => e.type === 'voice_ai_call.no_answer' && e.data.contactId === contacts.bert)).toBe(true);
   });
 
   it('a person gets the agent with the goal and script; a booking reports booked with the summary on the timeline', async () => {
     const r = (await t.api.post('/api/voice-ai/outbound', { contact_id: contacts.anna, goal: 'book', script: 'Biete eine Beratung vor Ort an.' })).data;
-    const o = outbound(r.id);
+    const o = (await outbound(r.id));
     const tw = await hook('voice-ai-out', { CallSid: o.call_sid, AnsweredBy: 'human' }, `?o=${r.id}`);
     expect(tw.text).toContain('<Gather');
     expect(tw.text).toContain('Hallo Anna, hier spricht der KI-Assistent von');
-    const ses = t.app.db.get('SELECT * FROM voice_ai_sessions WHERE call_id = ?', o.call_id);
+    const ses = (await t.app.db.get('SELECT * FROM voice_ai_sessions WHERE call_id = ?', o.call_id));
     expect(ses).toMatchObject({ stage: 'outbound', from_number: '+4915111111111', contact_id: contacts.anna });
-    const block = t.app.services.voicePromptExtras.map((fn: any) => fn(ses)).join('\n');
+    const block = (await Promise.all(t.app.services.voicePromptExtras.map((fn: any) => fn(ses)))).join('\n');
     expect(block).toContain('Vereinbare einen Termin');
     expect(block).toContain('Biete eine Beratung vor Ort an.');
     // the agent booked during the call
-    t.app.db.run(`UPDATE voice_ai_sessions SET turns = 1, outcomes = '["booked"]', transcript = ? WHERE id = ?`, JSON.stringify([{ role: 'agent', text: 'Hallo Anna', at: new Date().toISOString() }, { role: 'caller', text: 'Dienstag passt', at: new Date().toISOString() }]), ses.id);
+    await t.app.db.run(`UPDATE voice_ai_sessions SET turns = 1, outcomes = '["booked"]', transcript = ? WHERE id = ?`, JSON.stringify([{ role: 'agent', text: 'Hallo Anna', at: new Date().toISOString() }, { role: 'caller', text: 'Dienstag passt', at: new Date().toISOString() }]), ses.id);
     await hook('voice-ai-out-status', { CallSid: o.call_sid, CallStatus: 'completed', CallDuration: '95' }, `?o=${r.id}`);
     await settle();
-    expect(outbound(r.id)).toMatchObject({ result: 'booked', summary: 'Anna möchte ein Angebot; Termin am Dienstag gebucht.', session_id: ses.id });
+    expect((await outbound(r.id))).toMatchObject({ result: 'booked', summary: 'Anna möchte ein Angebot; Termin am Dienstag gebucht.', session_id: ses.id });
     const booked = events.find((e) => e.type === 'voice_ai_call.booked')!;
     expect(booked.data).toMatchObject({ contactId: contacts.anna, goal: 'book', outcome: 'booked' });
-    const note = t.app.db.get(`SELECT body FROM notes WHERE contact_id = ? ORDER BY created_at DESC LIMIT 1`, contacts.anna);
+    const note = (await t.app.db.get(`SELECT body FROM notes WHERE contact_id = ? ORDER BY created_at DESC LIMIT 1`, contacts.anna));
     expect(note.body).toContain('Dienstag passt');
     expect(note.body).toContain('Termin am Dienstag gebucht');
   });
@@ -135,7 +135,7 @@ describe('outbound AI calls', () => {
     expect(act.status, JSON.stringify(act.data)).toBe(200);
     const en = await t.api.post(`/api/workflows/${wf.id}/enroll`, { contact_ids: [contacts.bert, contacts.carl] });
     expect(en.data.enrolled, JSON.stringify(en.data)).toBe(2);
-    const rows = t.app.db.all('SELECT contact_id, status, script, workflow_id FROM voice_ai_outbound WHERE workflow_id = ? ORDER BY created_at', wf.id);
+    const rows = (await t.app.db.all('SELECT contact_id, status, script, workflow_id FROM voice_ai_outbound WHERE workflow_id = ? ORDER BY created_at', wf.id));
     expect(rows).toEqual([
       { contact_id: contacts.bert, status: 'ringing', script: 'Frag nach dem Projekt von Bert.', workflow_id: wf.id },
       expect.objectContaining({ contact_id: contacts.carl, status: 'blocked' }),

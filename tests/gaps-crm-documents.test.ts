@@ -19,7 +19,7 @@ beforeAll(async () => {
   member = client(t.base, { 'x-pghl': '1', 'x-location-id': loc });
   expect((await member('POST', '/api/auth/login', { email: 'mia@example.com', password: 'passwort-123' })).status).toBe(200);
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a3f00000000049454e44ae426082', 'hex');
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
@@ -99,7 +99,7 @@ describe('contact documents and note attachments', () => {
     expect((await t.api.get(`/api/contacts/${contact}/documents`, { 'x-location-id': otherLoc })).status).toBe(404);
     expect((await t.api.del(`/api/contacts/${contact}/documents/${doc}`)).status).toBe(200);
     await t.api.del(`/api/contacts/${contact}`);
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM contact_documents WHERE contact_id = ?', contact)!.n).toBe(0);
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM contact_documents WHERE contact_id = ?', contact))!.n).toBe(0);
   });
 
   it('lists through a read-only MCP tool', async () => {

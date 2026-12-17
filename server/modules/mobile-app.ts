@@ -65,7 +65,7 @@ export async function androidPackage(app: App): Promise<string> {
 export async function assetLinks(app: App) {
   const certs = (await certFingerprints(app));
   if (!certs.length) return [];
-  return [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: androidPackage(app), sha256_cert_fingerprints: certs } }];
+  return [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: (await androidPackage(app)), sha256_cert_fingerprints: certs } }];
 }
 
 /**
@@ -172,7 +172,7 @@ export const mobileAppModule: Module = {
         }
         await db.insert('mobile_app_releases', row);
         // Only the newest few files stay on disk; older rows remain as history.
-        for (const old of (await db.all(`SELECT id, file FROM mobile_app_releases WHERE file != '' ORDER BY version_code DESC, created_at DESC LIMIT -1 OFFSET ${KEEP_FILES}`))) {
+        for (const old of (await db.all(`SELECT id, file FROM mobile_app_releases WHERE file != '' ORDER BY version_code DESC, created_at DESC OFFSET ${KEEP_FILES}`))) {
           rmSync(join(dir, old.file), { force: true });
           await db.run(`UPDATE mobile_app_releases SET file = '' WHERE id = ?`, old.id);
         }
@@ -273,7 +273,7 @@ export const mobileAppModule: Module = {
     // --- agency settings: App Links certificate, package, minimum version ----------------
     const settingsOut = async () => {
       const s = (await mobileAppSettings(app));
-      return { ...s, effective_cert_sha256: (await certFingerprints(app)), effective_package_name: androidPackage(app), env_cert: !!process.env.PGHL_ANDROID_CERT_SHA256, latest: info() };
+      return { ...s, effective_cert_sha256: (await certFingerprints(app)), effective_package_name: (await androidPackage(app)), env_cert: !!process.env.PGHL_ANDROID_CERT_SHA256, latest: (await info()) };
     };
     router.get('/api/agency/mobile-app', 'admin', settingsOut);
     router.put('/api/agency/mobile-app', 'admin', async (ctx) => {

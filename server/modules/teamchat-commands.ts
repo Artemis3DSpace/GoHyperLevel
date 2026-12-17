@@ -126,13 +126,13 @@ export const teamchatCommandsModule: Module = {
       const task = await createTask(ctx, { title: parsed.title, description: `From team chat (${(await channelLabel(app, ch, ctx.user!.id))})`, due_at: parsed.due ? `${parsed.due}T00:00:00.000Z` : null, assigned_to: parsed.assignee });
       const who = parsed.assignee ? (await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', parsed.assignee))?.name : '';
       const body = `📌 Task created: [${label(task.title)}](card:task:${task.id})${parsed.due ? ` · due ${dayLabel(parsed.due)}` : ''}${who ? ` · for ${who}` : ''}`;
-      return { command: 'aufgabe', message: post(ctx, ch, body, threadId, { command: 'aufgabe', task_id: task.id }), task: { id: task.id, title: task.title, due: parsed.due, assigned_to: parsed.assignee } };
+      return { command: 'aufgabe', message: (await post(ctx, ch, body, threadId, { command: 'aufgabe', task_id: task.id })), task: { id: task.id, title: task.title, due: parsed.due, assigned_to: parsed.assignee } };
     };
 
     // --- /contact ---------------------------------------------------------------------------------------------
     const kontakt = async (ctx: Ctx, ch: ChannelRow, args: string, threadId: string | null) => {
       person(ctx);
-      if (!areaAllowed(app, ctx, '/api/contacts')) throw new HttpError(403, 'Requires the “Contacts & tasks” area');
+      if (!(await areaAllowed(app, ctx, '/api/contacts'))) throw new HttpError(403, 'Requires the “Contacts & tasks” area');
       const q = args.trim();
       if (!q) throw bad('Please enter a name, email address or phone number, e.g. “/contact Miller”');
       const byId = /^id:([A-Za-z0-9_-]{1,64})$/.exec(q);
@@ -148,7 +148,7 @@ export const teamchatCommandsModule: Module = {
       const exact = rows.filter((c) => name(c).toLowerCase() === q.toLowerCase());
       const pick = rows.length === 1 ? rows[0] : exact.length === 1 ? exact[0] : null;
       if (!pick) return { command: 'kontakt', choices: rows.map((c) => ({ id: c.id, label: name(c), sub: [c.company, c.email].filter(Boolean).join(' · ') })) };
-      return { command: 'kontakt', message: post(ctx, ch, `👤 Contact: [${label(name(pick))}](card:contact:${pick.id})`, threadId, { command: 'kontakt', contact_id: pick.id }) };
+      return { command: 'kontakt', message: (await post(ctx, ch, `👤 Contact: [${label(name(pick))}](card:contact:${pick.id})`, threadId, { command: 'kontakt', contact_id: pick.id })) };
     };
 
     // --- /agent ------------------------------------------------------------------------------------------------
@@ -159,9 +159,9 @@ export const teamchatCommandsModule: Module = {
       const body = patch.body ?? cur.body;
       await db.run('UPDATE teamchat_messages SET body = ?, meta = ? WHERE id = ?', body, JSON.stringify(meta), messageId);
       const fresh = (await db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ?', messageId))!;
-      indexMessage(app, fresh);
+      await indexMessage(app, fresh);
       const ch = (await db.get<ChannelRow>('SELECT * FROM teamchat_channels WHERE id = ?', cur.channel_id));
-      if (ch) publish(app, ch, 'message-edit', (await messageOut(app, [fresh]))[0]);
+      if (ch) await publish(app, ch, 'message-edit', (await messageOut(app, [fresh]))[0]);
     };
 
     /** Takes the result of an agent run (or of a confirmation) into the channel message. */
@@ -172,7 +172,7 @@ export const teamchatCommandsModule: Module = {
       const body = `${prefix}${text}`.trim() || 'I would like to make a change – please confirm.';
       const status = res.error ? 'error' : pending ? 'awaiting' : 'done';
       await db.run('UPDATE teamchat_agent_runs SET status = ?, pending_id = ?, token_sealed = ?, args_hash = ?, updated_at = ? WHERE message_id = ?', status, pending?.id ?? null, pending?.token ? sealSecret(app, pending.token) : null, pending?.args_hash ?? null, now(), messageId);
-      setAgentMessage(messageId, {
+      await setAgentMessage(messageId, {
         body,
         meta: { agent: { status, asker_id: run.asker_id, asker_name: asker, tools: res.tools.slice(0, 20), pending: pending ? [{ id: pending.id, tool: pending.tool, title: pending.title, summary: pending.summary }] : [] } },
       });
@@ -190,8 +190,8 @@ export const teamchatCommandsModule: Module = {
       if (!question.trim()) throw bad('Please ask a question, e.g. "/agent How many open tasks do we have?"');
       if (question.length > 4000) throw bad('The question is too long (max 4,000 characters)');
       // fail now, with the reason, instead of a message that says "did not work" later
-      if (!ag.locSettings(ctx.locationId).enabled) throw new HttpError(409, 'The AI agent is disabled for this sub-account (Settings → AI Agent).');
-      if (!ag.resolveTarget(ctx.locationId, null)) throw new HttpError(409, 'No text model connected. Please add a connection under Settings → AI Providers (BYOK).');
+      if (!(await ag.locSettings(ctx.locationId)).enabled) throw new HttpError(409, 'The AI agent is disabled for this sub-account (Settings → AI Agent).');
+      if (!(await ag.resolveTarget(ctx.locationId, null))) throw new HttpError(409, 'No text model connected. Please add a connection under Settings → AI Providers (BYOK).');
       const ask = (await postMessage(app, ctx, ch, { body: `/agent ${question.trim()}`, threadId, quiet: true, meta: { command: 'agent' } }));
       const { row, out } = (await postMessage(app, ctx, ch, { body: '✨ The agent is thinking …', threadId, quiet: true, raw: true, kind: 'agent', as: { id: null, name: 'HyperLevel Agent' }, meta: { agent: { status: 'running', asker_id: u.id, asker_name: u.name, pending: [] } } }));
       await db.insert('teamchat_agent_runs', { message_id: row.id, channel_id: ch.id, location_id: ctx.locationId, asker_id: u.id, status: 'running', pending_id: null, token_sealed: null, args_hash: null, created_at: now(), updated_at: now() });
@@ -201,7 +201,7 @@ export const teamchatCommandsModule: Module = {
         .reverse()
         .map((m) => `${m.author_name}: ${markdownToText(m.body).slice(0, 300)}`)
         .join('\n');
-      const cfg = ag.agentConfig(null, u, ctx.locationId);
+      const cfg = await ag.agentConfig(null, u, ctx.locationId);
       const mode = cfg.cfg.mode === 'read' ? 'read' : 'ask';
       const text = [
         `You were asked a question in team chat (${(await channelLabel(app, ch, u.id))}) by ${u.name}. Reply briefly and specifically in UK English. Your reply appears in the channel and is visible to everyone there – do not share anything private that does not belong in the channel. You may propose CRM changes; they are only executed once confirmed by ${u.name}.`,
@@ -213,10 +213,10 @@ export const teamchatCommandsModule: Module = {
         (async () => {
           try {
             const res = await ag.run({ user: u, locationId: ctx.locationId, text, source: 'chat', automatic: false, modeOverride: mode, tainted: true, baseCtx: ag.backgroundCtx(u, ctx.locationId), title: `Team-Chat: ${question.trim().slice(0, 60)}` });
-            applyResult(row.id, { asker_id: u.id }, res);
+            await applyResult(row.id, { asker_id: u.id }, res);
           } catch (e) {
             const msg = e instanceof HttpError ? e.message : (e as Error).message;
-            applyResult(row.id, { asker_id: u.id }, { status: 'error', text: '', error: msg, pending: [], tools: [] });
+            await applyResult(row.id, { asker_id: u.id }, { status: 'error', text: '', error: msg, pending: [], tools: [] });
           }
         })(),
       );
@@ -237,17 +237,17 @@ export const teamchatCommandsModule: Module = {
       if ((await db.run(`UPDATE teamchat_agent_runs SET status = 'running', updated_at = ? WHERE message_id = ? AND status = 'awaiting'`, now(), msg.id)).changes !== 1) throw new HttpError(409, 'This has already been decided.');
       const token = openSecret(app, run.token_sealed);
       const before = msg.body.trim();
-      setAgentMessage(msg.id, { meta: { agent: { ...(JSON.parse(msg.meta || '{}').agent ?? {}), status: 'running', pending: [] } } });
+      await setAgentMessage(msg.id, { meta: { agent: { ...(JSON.parse(msg.meta || '{}').agent ?? {}), status: 'running', pending: [] } } });
       const ag = agentOf();
       track(
         app,
         (async () => {
           try {
             const res = await ag.confirm({ user: u, locationId: run.location_id, pendingId: run.pending_id!, token, approve, argsHash: run.args_hash ?? undefined, baseCtx: ag.backgroundCtx(u, run.location_id) });
-            applyResult(msg.id, run, res, `${before}\n\n${approve ? '✅ Applied.' : '🚫 Declined.'}\n\n`);
+            await applyResult(msg.id, run, res, `${before}\n\n${approve ? '✅ Applied.' : '🚫 Declined.'}\n\n`);
           } catch (e) {
             const m = e instanceof HttpError ? e.message : (e as Error).message;
-            applyResult(msg.id, run, { status: 'error', text: '', error: m, pending: [], tools: [] }, `${before}\n\n`);
+            await applyResult(msg.id, run, { status: 'error', text: '', error: m, pending: [], tools: [] }, `${before}\n\n`);
           }
         })(),
       );

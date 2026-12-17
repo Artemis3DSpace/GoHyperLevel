@@ -167,7 +167,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
   await run('', 'PATCH', '/api/agency/branding', { name: `${brand} Demo`, color: '#2563eb', login_title: `${brand} – Live-Demo`, login_text: 'Everything here is fictional. Data is reset daily.' });
 
   for (const [pi, plan] of PLANS.entries()) {
-    const loc = createLocation(app.db, plan.name, 'Europe/Berlin', { email: plan.email, address: plan.address, website: plan.website, phone: demoPhone(900 + pi * 10) });
+    const loc = await createLocation(app.db, plan.name, 'Europe/Berlin', { email: plan.email, address: plan.address, website: plan.website, phone: demoPhone(900 + pi * 10) });
     result.locations.push({ id: loc.id, name: loc.name });
     const L = loc.id;
     const dated = new Set<string>();

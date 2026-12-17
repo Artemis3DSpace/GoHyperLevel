@@ -323,11 +323,11 @@ export const wfxToolsModule: Module = {
     // The undo journal (modules/undo.ts) points at these versions instead of copying workflows, and adds one when it restores.
     app.services.workflowVersions = { hashOf, snapshot };
     // Every saved change of a workflow (editor, API, MCP, import) becomes a version.
-    app.afterWrite.push((ctx, route, result) => {
+    app.afterWrite.push(async (ctx, route, result) => {
       const r = result as any;
-      if (route.pattern === '/api/workflows' && ctx.method === 'POST' && r?.id) snapshot(r.location_id ?? ctx.locationId, r, ctx);
+      if (route.pattern === '/api/workflows' && ctx.method === 'POST' && r?.id) await snapshot(r.location_id ?? ctx.locationId, r, ctx);
       else if (route.pattern === '/api/workflows/:id' && ctx.method === 'PATCH' && r?.id && (ctx.body?.steps !== undefined || ctx.body?.trigger !== undefined || ctx.body?.settings !== undefined || ctx.body?.name !== undefined)) {
-        snapshot(r.location_id ?? ctx.locationId, r, ctx, pendingNote.get(r.id) ?? '');
+        await snapshot(r.location_id ?? ctx.locationId, r, ctx, pendingNote.get(r.id) ?? '');
         pendingNote.delete(r.id);
       }
     });
@@ -455,7 +455,7 @@ export const wfxToolsModule: Module = {
       const check = async (o: any, where: string) => {
         for (const [k, [table, label]] of Object.entries(tables)) {
           try {
-            if (o?.[k] && !exists(table, o[k])) out.push(`${where}: ${label} “${o[k]}” does not exist in this sub-account – please choose again`);
+            if (o?.[k] && !(await exists(table, o[k]))) out.push(`${where}: ${label} “${o[k]}” does not exist in this sub-account – please choose again`);
           } catch {
             /* table of a module that is not installed */
           }
@@ -468,7 +468,7 @@ export const wfxToolsModule: Module = {
           }
         }
       };
-      check(trigger?.config, 'Trigger');
+      await check(trigger?.config, 'Trigger');
       (await asyncForEach(walk(steps), (f, i) => check(f.step, `Step ${i + 1} (${f.step.type})`)));
       return [...new Set(out)].slice(0, 40);
     };
@@ -481,7 +481,7 @@ export const wfxToolsModule: Module = {
       const steps = reId(cleanSteps(wf.steps), new Map());
       const name = str(nameOverride ?? wf.name, 'Name', { max: 200 }) || 'Imported workflow';
       const created = await callRoute(app, ctx, 'POST', '/api/workflows', { name, trigger, steps, settings: wf.settings && typeof wf.settings === 'object' ? { ...wf.settings, on_error_workflow_id: '' } : {} });
-      return { id: created.id, name: created.name, steps: walk(steps).length, warnings: warningsFor(ctx.locationId, steps, trigger) };
+      return { id: created.id, name: created.name, steps: walk(steps).length, warnings: (await warningsFor(ctx.locationId, steps, trigger)) };
     };
     router.post('/api/workflow-import', 'location', async (ctx) => {
       let data = ctx.body?.data ?? ctx.body;

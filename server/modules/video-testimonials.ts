@@ -191,7 +191,7 @@ export const videoTestimonialsModule: Module = {
       // Unfinished uploads of this page go away after an hour (and free the space they reserved).
       await db.run("DELETE FROM video_testimonials WHERE location_id = ? AND status = 'uploading' AND created_at < ?", p.location_id, new Date(Date.now() - OPEN_FOR_MS).toISOString());
       if ((await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM video_testimonials WHERE location_id = ? AND status = 'uploading'", p.location_id))!.n > 50) return json({ error: 'Gerade sind zu viele Uploads offen – bitte später noch einmal' }, 429);
-      if (!fits(p.location_id, size)) return json({ error: 'Gerade können keine Videos angenommen werden: der Speicherplatz ist voll. Bitte melde dich direkt beim Unternehmen.' }, 413);
+      if (!(await fits(p.location_id, size))) return json({ error: 'Gerade können keine Videos angenommen werden: der Speicherplatz ist voll. Bitte melde dich direkt beim Unternehmen.' }, 413);
       const raw = token(24);
       // `size` reserves the announced bytes until the video arrives (then it is the real size).
       const row = { id: id(), location_id: p.location_id, name, email: normalizeEmail(ctx.body?.email ?? '') || '', text: String(ctx.body?.text ?? '').trim().slice(0, 500), size, status: 'uploading', token_hash: sha256(raw), consent_at: now(), created_at: now(), updated_at: now() };

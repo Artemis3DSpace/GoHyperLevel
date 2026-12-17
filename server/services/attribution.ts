@@ -43,9 +43,9 @@ export interface TouchRow extends Omit<Touch, 'internal'> {
 /** Other modules react to attribution through app.services.attributionHooks. */
 export interface AttributionHook {
   /** A visit was recorded (e.g. affiliate click counting). */
-  onTouch?: (e: { locationId: string; visitorId: string; touch: TouchRow; ip: string; userAgent: string }) => void;
+  onTouch?: (e: { locationId: string; visitorId: string; touch: TouchRow; ip: string; userAgent: string }) => void | Promise<void>;
   /** A contact was linked to its visits (lead, booking, chat, purchase). */
-  onLink?: (e: { locationId: string; contactId: string; kind: string; visitorId: string }) => void;
+  onLink?: (e: { locationId: string; contactId: string; kind: string; visitorId: string }) => void | Promise<void>;
 }
 
 export const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const;

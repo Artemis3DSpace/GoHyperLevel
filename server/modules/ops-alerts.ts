@@ -95,7 +95,7 @@ export const opsAlertsModule: Module = {
       const subject = `${a.resolved ? '[Resolved]' : a.severity === 'critical' ? '[Alert]' : '[Notice]'} ${(await brand())}: ${a.title}`;
       const text = `${a.body}\n\nInstance: ${app.config.baseUrl}\nTime: ${new Date().toISOString()}\nStatus: ${app.config.baseUrl}/app/agency/system`;
       const to = (await recipients());
-      const loc = sender();
+      const loc = await sender();
       if (to.length && loc) {
         try {
           const mail = app.services.alertMailer ?? deliverEmail;
@@ -141,7 +141,7 @@ export const opsAlertsModule: Module = {
         dbCheck = { status: 'fail', detail: `Database not responding: ${(e as Error).message.slice(0, 120)}` };
       }
       const free = (app.services.opsDiskFree as ((dir: string) => ReturnType<typeof diskFree>) | undefined)?.(app.config.dataDir) ?? diskFree(app.config.dataDir);
-      const backupAge = app.services.offsiteBackup?.age?.() ?? { source: process.env.PGHL_BACKUPS === '0' ? 'none' : 'local', maxMinutes: 26 * 60 };
+      const backupAge = (await app.services.offsiteBackup?.age?.()) ?? { source: process.env.PGHL_BACKUPS === '0' ? 'none' : 'local', maxMinutes: 26 * 60 };
       const checks = {
         db: dbCheck,
         disk: diskCheck(free),
@@ -247,9 +247,9 @@ export const opsAlertsModule: Module = {
       const adminIds = (await admins()).map((a) => a.id);
       const pushDevices = adminIds.length ? Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id IN (${adminIds.map(() => '?').join(',')})`, ...adminIds))?.n ?? 0) : 0;
       return {
-        health: health(),
+        health: (await health()),
         healthz: `${app.config.baseUrl}/healthz?strict=1`,
-        channels: { email: recipients(), email_from_env: !!process.env.PGHL_ALERT_EMAIL, push: process.env.PGHL_ALERT_PUSH === '0' ? -1 : pushDevices, webhook: hookHost },
+        channels: { email: (await recipients()), email_from_env: !!process.env.PGHL_ALERT_EMAIL, push: process.env.PGHL_ALERT_PUSH === '0' ? -1 : pushDevices, webhook: hookHost },
         open: (await db.all<AlertRow>(`SELECT * FROM ops_alerts WHERE status = 'firing' ORDER BY first_at DESC`)),
         recent: (await db.all<AlertRow>(`SELECT * FROM ops_alerts ORDER BY first_at DESC LIMIT 30`)),
       };

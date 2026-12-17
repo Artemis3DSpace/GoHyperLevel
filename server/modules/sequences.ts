@@ -116,25 +116,25 @@ export const sequencesModule: Module = {
     app.services.sequences = { runDue: (at?: Date, limit?: number) => runDue(app, at, limit), stopContact: (loc: string, cid: string, reason: any, o?: any) => stopContact(app, loc, cid, reason, o) };
 
     // --- what ends or moves an enrolment ----------------------------------------------------------------------------
-    app.events.on('message.inbound', (e) => {
+    app.events.on('message.inbound', async (e) => {
       const m = e.data?.message ?? {};
       if (!e.data?.contactId || m.channel === 'call') return;
-      replyReceived(app, e.locationId, e.data.contactId, { message: m.id ?? null, sinceOnly: typeof m.created_at === 'string' ? m.created_at : undefined, detail: String(m.subject ?? '').slice(0, 120) });
+      await replyReceived(app, e.locationId, e.data.contactId, { message: m.id ?? null, sinceOnly: typeof m.created_at === 'string' ? m.created_at : undefined, detail: String(m.subject ?? '').slice(0, 120) });
     });
     app.events.on('appointment.booked', (e) => e.data?.contactId && meetingBooked(app, e.locationId, e.data.contactId));
     app.events.on('opportunity.stage_changed', (e) => e.data?.contactId && stopContact(app, e.locationId, e.data.contactId, 'stage_change', { dealId: e.data.opportunity?.id }));
-    app.events.on('opportunity.status_changed', (e) => {
-      if (e.data?.contactId && (e.data.status === 'won' || e.data.status === 'lost')) stopContact(app, e.locationId, e.data.contactId, 'deal_closed', { dealId: e.data.opportunity?.id });
+    app.events.on('opportunity.status_changed', async (e) => {
+      if (e.data?.contactId && (e.data.status === 'won' || e.data.status === 'lost')) await stopContact(app, e.locationId, e.data.contactId, 'deal_closed', { dealId: e.data.opportunity?.id });
     });
     app.events.on('contact.unsubscribed', (e) => e.data?.contactId && stopContact(app, e.locationId, e.data.contactId, 'unsubscribed'));
-    app.events.on('consent.revoked', (e) => {
-      if (e.data?.contactId && (e.data.channel === 'email' || e.data.channel === 'all')) stopContact(app, e.locationId, e.data.contactId, 'unsubscribed', { detail: 'Consent revoked' });
+    app.events.on('consent.revoked', async (e) => {
+      if (e.data?.contactId && (e.data.channel === 'email' || e.data.channel === 'all')) await stopContact(app, e.locationId, e.data.contactId, 'unsubscribed', { detail: 'Consent revoked' });
     });
-    app.events.on('contact.updated', (e) => {
-      if (e.data?.contactId && Array.isArray(e.data.changed) && e.data.changed.includes('dnd') && e.data.contact?.dnd) stopContact(app, e.locationId, e.data.contactId, 'unsubscribed', { detail: 'Do not disturb' });
+    app.events.on('contact.updated', async (e) => {
+      if (e.data?.contactId && Array.isArray(e.data.changed) && e.data.changed.includes('dnd') && e.data.contact?.dnd) await stopContact(app, e.locationId, e.data.contactId, 'unsubscribed', { detail: 'Do not disturb' });
     });
-    app.events.on('task.completed', (e) => {
-      if (e.data?.task?.id) taskDone(app, e.locationId, e.data.task.id);
+    app.events.on('task.completed', async (e) => {
+      if (e.data?.task?.id) await taskDone(app, e.locationId, e.data.task.id);
     });
 
     // --- reading --------------------------------------------------------------------------------------------------------
@@ -168,7 +168,7 @@ export const sequencesModule: Module = {
     router.get('/api/sequences', 'location', async (ctx) => (await asyncMap((await loadAll(ctx.locationId)), async (s) => (await brief(ctx.locationId, s)))));
     router.get('/api/sequences/:id', 'location', async (ctx) => {
       const s = (await must(ctx));
-      return { ...out(s), stats: sequenceStats(app, ctx.locationId, s), stop_labels: STOP_LABEL, tokens: TOKENS };
+      return { ...out(s), stats: (await sequenceStats(app, ctx.locationId, s)), stop_labels: STOP_LABEL, tokens: TOKENS };
     });
 
     // --- writing -----------------------------------------------------------------------------------------------------------
@@ -235,7 +235,7 @@ export const sequencesModule: Module = {
       const wanted = typeof ctx.body?.user_id === 'string' && ctx.body.user_id ? ctx.body.user_id : undefined;
       if (wanted) {
         if (!people.has(wanted)) throw bad('This person is not associated with this sub-account');
-        if (wanted !== ctx.user?.id && ctx.user?.role !== 'admin' && !ctx.viaApiKey && !canConfigure(app, ctx)) throw new HttpError(403, 'You can only add contacts for yourself');
+        if (wanted !== ctx.user?.id && ctx.user?.role !== 'admin' && !ctx.viaApiKey && !(await canConfigure(app, ctx))) throw new HttpError(403, 'You can only add contacts for yourself');
         return wanted;
       }
       if (ctx.user && !ctx.viaApiKey) return ctx.user.id;
@@ -328,11 +328,11 @@ export const sequencesModule: Module = {
         tokens: TOKENS,
         people: (await peopleOf(app, ctx.locationId, '')).map((p) => ({ id: p.id, name: p.name })),
         my_mailbox: mb ? { connected: true, address: mb.shared_address || mb.address, tracking: !!mb.track_engagement } : { connected: false },
-        can_configure: canConfigure(app, ctx),
+        can_configure: await canConfigure(app, ctx),
       };
     });
     router.put('/api/sequence-settings', 'location', async (ctx) => {
-      mustConfigure(app, ctx);
+      await mustConfigure(app, ctx);
       const cur = (await db.get<{ daily_limit: number; user_limits: string }>('SELECT daily_limit, user_limits FROM sequence_settings WHERE location_id = ?', ctx.locationId));
       const limit = ctx.body?.daily_limit === undefined ? (cur?.daily_limit ?? DEFAULT_DAILY_LIMIT) : Math.round(num(ctx.body.daily_limit, NaN));
       if (!Number.isFinite(limit) || limit < 0 || limit > MAX_DAILY_LIMIT) throw bad(`Daily limit: 0 to ${MAX_DAILY_LIMIT} emails per person`);

@@ -122,14 +122,14 @@ export const boardsComposeModule: Module = {
 
     /** Applies a stored proposal to the board as it is now. */
     const applyProposal = async (ctx: Ctx, board: BoardRow, p: ProposalRow) => {
-      const r = B().apply(ctx, board, JSON.parse(p.ops), { strict: true, kind: 'agent', prompt: p.prompt, clientId: String(ctx.body?.client_id ?? '') }) as { result: PatchResult; saved: { board: BoardRow } | null };
+      const r = (await B().apply(ctx, board, JSON.parse(p.ops), { strict: true, kind: 'agent', prompt: p.prompt, clientId: String(ctx.body?.client_id ?? '') })) as { result: PatchResult; saved: { board: BoardRow } | null };
       if (!r.result.ok) throw new HttpError(409, 'Das Board hat sich seit dem Vorschlag geändert und der Vorschlag passt nicht mehr – bitte formuliere den Wunsch noch einmal.');
       await db.run("UPDATE board_proposals SET status = 'applied', decided_at = ? WHERE id = ?", now(), p.id);
       return r;
     };
 
     router.post('/api/boards/:id/compose', 'location', async (ctx) => {
-      const { board, access } = B().load(ctx, ctx.params.id, 'edit') as { board: BoardRow; access: string };
+      const { board, access } = (await B().load(ctx, ctx.params.id, 'edit')) as { board: BoardRow; access: string };
       const request = str(ctx.body?.prompt, 'Wunsch', { required: true, max: LIMITS.prompt });
       if (request.length < 3) throw bad('Bitte beschreibe kurz, was du sehen möchtest.');
       const used = (await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM ai_calls WHERE location_id = ? AND purpose = 'boards' AND user_id IS ? AND created_at > ?", ctx.locationId, ctx.user?.id ?? null, new Date(Date.now() - 3600_000).toISOString()))!.n;
@@ -151,7 +151,7 @@ export const boardsComposeModule: Module = {
       if ((await prefs(ctx)) === 'layout' && result.risk === 'low' && access !== 'view' && ctx.body?.preview !== true) {
         const r = (await applyProposal(ctx, board, row));
         const current = r.saved?.board ?? board;
-        return { ok: true, applied: true, proposal: out({ ...row, status: 'applied' }, result), message: answer.message, unsupported, board: B().full(ctx, current, access), version: current.head };
+        return { ok: true, applied: true, proposal: out({ ...row, status: 'applied' }, result), message: answer.message, unsupported, board: await B().full(ctx, current, access), version: current.head };
       }
       return { ok: true, applied: false, proposal: out(row, result), message: answer.message, unsupported };
     });
@@ -172,7 +172,7 @@ export const boardsComposeModule: Module = {
     };
 
     router.get('/api/boards/:id/proposals', 'location', async (ctx) => {
-      const { board } = B().load(ctx, ctx.params.id, 'edit') as { board: BoardRow };
+      const { board } = (await B().load(ctx, ctx.params.id, 'edit')) as { board: BoardRow };
       const rows = (await db.all<ProposalRow>("SELECT * FROM board_proposals WHERE board_id = ? AND location_id = ? AND user_id IS ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT 5", board.id, ctx.locationId, ctx.user?.id ?? null, now()));
       return {
         proposals: rows.map((p) => {
@@ -183,15 +183,15 @@ export const boardsComposeModule: Module = {
     });
 
     router.post('/api/boards/:id/proposals/:pid/apply', 'location', async (ctx) => {
-      const { board, access } = B().load(ctx, ctx.params.id, 'edit') as { board: BoardRow; access: string };
+      const { board, access } = (await B().load(ctx, ctx.params.id, 'edit')) as { board: BoardRow; access: string };
       const p = (await mine(ctx, board, ctx.params.pid));
-      live(p);
+      await live(p);
       const r = (await applyProposal(ctx, board, p));
       const current = r.saved?.board ?? board;
-      return { ok: true, version: current.head, unchanged: !r.saved, summary: r.result.summary, board: B().full(ctx, current, access) };
+      return { ok: true, version: current.head, unchanged: !r.saved, summary: r.result.summary, board: await B().full(ctx, current, access) };
     });
     router.post('/api/boards/:id/proposals/:pid/reject', 'location', async (ctx) => {
-      const { board } = B().load(ctx, ctx.params.id, 'edit') as { board: BoardRow };
+      const { board } = (await B().load(ctx, ctx.params.id, 'edit')) as { board: BoardRow };
       const p = (await mine(ctx, board, ctx.params.pid));
       if (p.status === 'pending') await db.run("UPDATE board_proposals SET status = 'rejected', decided_at = ? WHERE id = ?", now(), p.id);
       return { ok: true };

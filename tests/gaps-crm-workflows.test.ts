@@ -12,10 +12,10 @@ beforeAll(async () => {
   await t.setup();
   loc = t.api.location;
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 const wf = async (name: string, steps: unknown[] = [{ id: 's1', type: 'add_tag', tags: ['x'] }]) => (await t.api.post('/api/workflows', { name, trigger: { type: 'contact.created' }, steps })).data.id as string;
-const row = (id: string) => t.app.db.get<{ status: string; folder_id: string | null }>('SELECT status, folder_id FROM workflows WHERE id = ?', id);
+const row = async (id: string) => (await t.app.db.get<{ status: string; folder_id: string | null }>('SELECT status, folder_id FROM workflows WHERE id = ?', id));
 
 describe('workflow folders and bulk actions', () => {
   const f: Record<string, string> = {};
@@ -43,38 +43,38 @@ describe('workflow folders and bulk actions', () => {
     expect(list.find((x: any) => x.id === w.a).folder_id).toBe(f.leads);
     expect((await t.api.post('/api/workflows/bulk', { action: 'move', ids: [w.a], folder_id: 'nope' })).status).toBe(400);
     expect((await t.api.post('/api/workflows/bulk', { action: 'move', ids: [w.a], folder_id: null })).data.count).toBe(1);
-    expect(row(w.a)!.folder_id).toBeNull();
+    expect((await row(w.a))!.folder_id).toBeNull();
   });
 
   it('activates and pauses through the normal route: the check stops a broken workflow, the others go on', async () => {
     const r = await t.api.post('/api/workflows/bulk', { action: 'activate', ids: [w.a, w.b, w.c] });
     expect(r.status).toBe(200);
-    expect(row(w.a)!.status).toBe('active');
-    expect(row(w.b)!.status).toBe('active');
-    const broken = row(w.c)!.status;
+    expect((await row(w.a))!.status).toBe('active');
+    expect((await row(w.b))!.status).toBe('active');
+    const broken = (await row(w.c))!.status;
     if (broken !== 'active') expect(r.data.failed).toEqual([expect.objectContaining({ id: w.c, name: 'Kaputt' })]);
     expect(r.data.count).toBe(broken === 'active' ? 3 : 2);
     const p = await t.api.post('/api/workflows/bulk', { action: 'pause', ids: [w.a, w.b] });
     expect(p.data.count).toBe(2);
-    expect([row(w.a)!.status, row(w.b)!.status]).toEqual(['paused', 'paused']);
+    expect([(await row(w.a))!.status, (await row(w.b))!.status]).toEqual(['paused', 'paused']);
   });
 
   it('deleting a folder keeps its workflows and sub-folders (they move up)', async () => {
     await t.api.post('/api/workflows/bulk', { action: 'move', ids: [w.b], folder_id: f.leads });
     const sub = (await t.api.post('/api/workflow-folders', { name: 'Archiv', parent_id: f.leads })).data.id;
     expect((await t.api.del(`/api/workflow-folders/${f.leads}`)).status).toBe(200);
-    expect(row(w.b)!.folder_id).toBe(f.sales);
-    expect(t.app.db.get('SELECT parent_id FROM workflow_folders WHERE id = ?', sub)).toEqual({ parent_id: f.sales });
+    expect((await row(w.b))!.folder_id).toBe(f.sales);
+    expect((await t.app.db.get('SELECT parent_id FROM workflow_folders WHERE id = ?', sub))).toEqual({ parent_id: f.sales });
   });
 
   it('travels with a snapshot (folders by path, workflows by name)', async () => {
-    const data = validateSnapshot(JSON.parse(JSON.stringify(exportSnapshot(t.app, loc))));
+    const data = validateSnapshot(JSON.parse(JSON.stringify((await exportSnapshot(t.app, loc)))));
     expect((data as any).workflow_folders).toEqual(expect.arrayContaining([{ type: 'folder', path: ['Vertrieb'] }, { type: 'workflow', name: 'Nachfassen', path: ['Vertrieb'] }]));
     const other = (await t.api.post('/api/locations', { name: 'Kopie' })).data.id;
-    applySnapshot(t.app, other, data);
-    const folder = t.app.db.get<{ id: string }>(`SELECT id FROM workflow_folders WHERE location_id = ? AND name = 'Vertrieb'`, other);
+    await applySnapshot(t.app, other, data);
+    const folder = (await t.app.db.get<{ id: string }>(`SELECT id FROM workflow_folders WHERE location_id = ? AND name = 'Vertrieb'`, other));
     expect(folder).toBeTruthy();
-    expect(t.app.db.get(`SELECT folder_id FROM workflows WHERE location_id = ? AND name = 'Nachfassen'`, other)).toEqual({ folder_id: folder!.id });
+    expect((await t.app.db.get(`SELECT folder_id FROM workflows WHERE location_id = ? AND name = 'Nachfassen'`, other))).toEqual({ folder_id: folder!.id });
   });
 
   it('deletes several (undoable one by one) and refuses foreign or unknown ids', async () => {
@@ -84,7 +84,7 @@ describe('workflow folders and bulk actions', () => {
     expect((await t.api.post('/api/workflows/bulk', { action: 'explode', ids: [w.a] })).status).toBe(400);
     const r = await t.api.post('/api/workflows/bulk', { action: 'delete', ids: [w.a, w.b] });
     expect(r.data).toEqual({ count: 2, failed: [] });
-    expect(row(w.a)).toBeUndefined();
+    expect((await row(w.a))).toBeUndefined();
     const undo = (await t.api.get('/api/undo')).data;
     const entries = (undo.items ?? []).filter((e: any) => /Begrüßung|Nachfassen/.test(JSON.stringify(e)));
     expect(entries.length).toBeGreaterThan(0);

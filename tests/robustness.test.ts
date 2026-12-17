@@ -3,7 +3,6 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startTestApp } from './helpers.js';
 import { makeBackupAsync, listBackups } from '../server/modules/backups.js';
-import { Db } from '../server/core/db.js';
 
 /**
  * Input that is wrong must be answered with a 4xx. Each of these used to end in "Interner Fehler" (500) and a stack trace in the log:
@@ -87,10 +86,10 @@ describe('bad input is a 4xx, never a 500', () => {
   it('an Invalid time value and database constraints are answered as the caller’s mistake', async () => {
     const { router, db } = t.app;
     router.get('/api/_test/date', 'user', () => new Date('zzz').toISOString());
-    router.post('/api/_test/dup', 'user', () => db.run("INSERT INTO _migrations (name, applied_at) VALUES ('robust:dup', 'x')"));
-    router.post('/api/_test/notnull', 'user', () => db.run("INSERT INTO _migrations (name) VALUES ('robust:null')"));
-    router.post('/api/_test/fk', 'user', () => db.run("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('h', 'no-such-user', 'x', 'y')"));
-    router.post('/api/_test/sqlbug', 'user', () => db.run('SELECT * FROM table_that_does_not_exist'));
+    router.post('/api/_test/dup', 'user', async () => (await db.run("INSERT INTO _migrations (name, applied_at) VALUES ('robust:dup', 'x')")));
+    router.post('/api/_test/notnull', 'user', async () => (await db.run("INSERT INTO _migrations (name) VALUES ('robust:null')")));
+    router.post('/api/_test/fk', 'user', async () => (await db.run("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('h', 'no-such-user', 'x', 'y')")));
+    router.post('/api/_test/sqlbug', 'user', async () => (await db.run('SELECT * FROM table_that_does_not_exist')));
     const date = await t.api.get('/api/_test/date');
     expect(date.status).toBe(400);
     expect(date.data.error).toMatch(/Datum/);
@@ -126,13 +125,18 @@ describe('bad input is a 4xx, never a 500', () => {
     expect((await t.api.get('/api/_test/own-bug')).status).toBe(500);
   });
 
-  it('db.run still takes buffers and rejects plain objects', () => {
-    const db = new Db(':memory:');
-    db.raw.exec('CREATE TABLE b (x BLOB, y TEXT)');
-    db.run('INSERT INTO b (x, y) VALUES (?, ?)', Buffer.from('abc'), 'ok');
-    expect(() => db.run('INSERT INTO b (x, y) VALUES (?, ?)', null, { a: 1 } as any)).toThrow(/Ungültiger Wert/);
-    expect(() => db.run('INSERT INTO b (x, y) VALUES (?, ?)', null, ['a'] as any)).toThrow(/Ungültiger Wert/);
-    db.close();
+  it('db.run still takes buffers and rejects plain objects', async () => {
+    const db = t.app.db;
+    await db.run('DROP TABLE IF EXISTS robust_buf');
+    await db.run('CREATE TABLE robust_buf (x BYTEA, y TEXT)');
+    try {
+      await db.run('INSERT INTO robust_buf (x, y) VALUES (?, ?)', Buffer.from('abc'), 'ok');
+      expect(await db.get('SELECT y FROM robust_buf')).toEqual({ y: 'ok' });
+      await expect(db.run('INSERT INTO robust_buf (x, y) VALUES (?, ?)', null, { a: 1 } as any)).rejects.toThrow(/Ungültiger Wert/);
+      await expect(db.run('INSERT INTO robust_buf (x, y) VALUES (?, ?)', null, ['a'] as any)).rejects.toThrow(/Ungültiger Wert/);
+    } finally {
+      await db.run('DROP TABLE IF EXISTS robust_buf');
+    }
   });
 });
 
@@ -144,14 +148,23 @@ describe('backups', () => {
     const [a, b, c] = await Promise.all([makeBackupAsync(t.app, at), makeBackupAsync(t.app, at), makeBackupAsync(t.app, at)]);
     expect(new Set([a, b, c]).size).toBe(3);
     expect(listBackups(t.app).length).toBeGreaterThanOrEqual(3);
+    const isDump = (buf: Buffer) => {
+      const text = buf.toString('utf8');
+      if (text.trimStart().startsWith('{')) {
+        const dump = JSON.parse(text);
+        expect(dump.engine).toBe('postgresql');
+      } else {
+        expect(text).toContain('CREATE TABLE');
+      }
+    };
     const dl = await t.api.raw(`/api/admin/backups/${a}`, { headers: { cookie: t.api.cookie } });
     expect(dl.status).toBe(200);
     const buf = Buffer.from(await dl.arrayBuffer());
-    expect(buf.subarray(0, 15).toString()).toBe('SQLite format 3');
+    isDump(buf);
     expect(Number(dl.headers.get('content-length'))).toBe(buf.length);
     const full = await t.api.raw('/api/admin/backup', { headers: { cookie: t.api.cookie } });
     expect(full.status).toBe(200);
-    expect(Buffer.from(await full.arrayBuffer()).subarray(0, 15).toString()).toBe('SQLite format 3');
+    isDump(Buffer.from(await full.arrayBuffer()));
     await t.close();
   });
 });

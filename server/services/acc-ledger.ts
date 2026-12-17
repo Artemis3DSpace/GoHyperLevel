@@ -325,7 +325,7 @@ export async function lockedPeriod(app: App, locationId: string, date: string): 
 
 /** The date an entry about `docDate` is booked on: that date, or – when its month is locked – the first day of the next open month. */
 export async function bookingDate(app: App, locationId: string, docDate: string): Promise<string> {
-  if (!lockedPeriod(app, locationId, docDate)) return docDate;
+  if (!(await lockedPeriod(app, locationId, docDate))) return docDate;
   const today = (await todayYmd(app, locationId));
   let d = docDate > today ? docDate : today;
   for (let i = 0; i < 60 && (await lockedPeriod(app, locationId, d)); i++) {
@@ -353,7 +353,7 @@ export async function lockThrough(app: App, locationId: string, through: string,
   const first = (await app.db.get<{ p: string | null }>(`SELECT MIN(period) AS p FROM acc_entries WHERE location_id = ?`, locationId))?.p;
   const start = first && first < through ? first : through;
   const locked: string[] = [];
-  txn(app, async () => {
+  await txn(app, async () => {
     for (const p of monthRange(start, through)) {
       if ((await app.db.get('SELECT 1 FROM acc_periods WHERE location_id = ? AND period = ? AND locked_at IS NOT NULL', locationId, p))) continue;
       const at = now();
@@ -368,7 +368,7 @@ export async function lockThrough(app: App, locationId: string, through: string,
         user.name,
       );
       locked.push(p);
-      trail(app, locationId, user, 'period.lock', null, p);
+      await trail(app, locationId, user, 'period.lock', null, p);
     }
   });
   return locked;

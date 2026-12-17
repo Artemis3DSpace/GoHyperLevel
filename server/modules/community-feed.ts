@@ -218,11 +218,11 @@ export const communityFeedModule: Module = {
       async api(post) {
         const poll = (await pollOf(app, post.id, null));
         const ext = (await extOfPost(post.id));
-        return { poll: poll ? { question: poll.question, options: poll.options.map((o) => ({ text: o.text, votes: o.votes })), multi: poll.multi, closes_at: poll.closes_at, voters: poll.voters } : null, video: videoOf(post.id), gif_url: ext?.gif_url || null };
+        return { poll: poll ? { question: poll.question, options: poll.options.map((o) => ({ text: o.text, votes: o.votes })), multi: poll.multi, closes_at: poll.closes_at, voters: poll.voters } : null, video: (await videoOf(post.id)), gif_url: ext?.gif_url || null };
       },
       async remove(post) {
         const v = (await videoOf(post.id));
-        if (v?.kind === 'upload') removeVideo(app, v.upload_id);
+        if (v?.kind === 'upload') await removeVideo(app, v.upload_id);
       },
     };
     ui.postExtras.push(hook);
@@ -275,8 +275,8 @@ export const communityFeedModule: Module = {
     );
     router.put('/portal/:p/community/g/:group/video/upload/:uid', 'public', async (ctx) => {
       const kit = kitOf(app);
-      const p = kit.portal.resolve(ctx.params.p);
-      const m = p && kit.portal.memberOf(ctx, p);
+      const p = await kit.portal.resolve(ctx.params.p);
+      const m = p && (await kit.portal.memberOf(ctx, p));
       if (!p || !m) return json({ error: 'Nicht angemeldet' }, 401);
       // Raw bodies have no form token: the header carries it, and must come from our own pages.
       if (ctx.req.headers['x-community-csrf'] !== kit.csrf(m)) return json({ error: 'Die Seite war zu lange offen. Bitte neu laden.' }, 403);
@@ -285,7 +285,7 @@ export const communityFeedModule: Module = {
       const up = (await db.get<VideoUpload>('SELECT * FROM community_videos WHERE id = ? AND group_id = ? AND contact_id = ?', ctx.params.uid, g.id, m.contact.id));
       if (!up) return json({ error: 'Upload nicht gefunden' }, 404);
       try {
-        return json(appendVideoChunk(app, up, Number(ctx.query.get('offset') ?? up.received), ctx.rawBuffer ?? Buffer.alloc(0)));
+        return json((await appendVideoChunk(app, up, Number(ctx.query.get('offset') ?? up.received), ctx.rawBuffer ?? Buffer.alloc(0))));
       } catch (e) {
         if (e instanceof HttpError) return json({ error: e.message }, e.status);
         throw e;
@@ -344,7 +344,7 @@ export const communityFeedModule: Module = {
           /* not JSON: not a reference */
         }
       }
-      for (const up of old) if (!used.has(up.id)) removeVideo(app, up.id);
+      for (const up of old) if (!used.has(up.id)) await removeVideo(app, up.id);
     });
   },
 };

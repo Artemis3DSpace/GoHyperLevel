@@ -188,7 +188,7 @@ export async function importFromGhl(
     try {
       const j = await client.req(`/locations/${ghlLocationId}/tags`);
       const names = (j.tags ?? []).map((t: any) => String(t.name)).filter(Boolean);
-      ensureTags(app, locationId, names);
+      await ensureTags(app, locationId, names);
       count('tags', names.length);
       say(`Tags: ${names.length}`);
     } catch (e) {
@@ -246,7 +246,9 @@ export async function importFromGhl(
         const j = await client.req('/contacts/', { query: { locationId: ghlLocationId, limit: 100, startAfterId, startAfter } });
         const list = j.contacts ?? [];
         progress.total = j.meta?.total ?? progress.total;
-        await db.tx(() => list.forEach(importContact));
+        await db.tx(async () => {
+          for (const c of list) await importContact(c);
+        });
         progress.done += list.length;
         if (!list.length || !j.meta?.startAfterId || list.length < 100) break;
         startAfterId = j.meta.startAfterId;

@@ -85,7 +85,7 @@ export const callerIdsModule: Module = {
         twilio_numbers: (await twilioNumbers(loc)),
         caller_ids: (await db.all<CallerId>('SELECT * FROM caller_ids WHERE location_id = ? ORDER BY created_at', loc)).map(rowOut),
         default: (await pick(loc)) ?? '',
-        default_set: defaultOf(loc),
+        default_set: (await defaultOf(loc)),
       };
     };
     const markVerified = async (r: CallerId, sid: string | null) =>
@@ -126,7 +126,7 @@ export const callerIdsModule: Module = {
       } catch (e) {
         // Verified in the Twilio console already: take it over.
         const sid = /already|verified/i.test((e as Error).message) ? await lookup(ctx.locationId, number).catch(() => null) : null;
-        if (sid) markVerified(r, sid);
+        if (sid) await markVerified(r, sid);
         else {
           await db.run(`UPDATE caller_ids SET status = 'failed', error = ?, updated_at = ? WHERE id = ?`, (e as Error).message.slice(0, 300), now(), r.id);
           throw e;
@@ -139,7 +139,7 @@ export const callerIdsModule: Module = {
       const r = (await rowOf(ctx.locationId, ctx.params.id));
       if (r.status !== 'verified') {
         const sid = await lookup(ctx.locationId, r.number);
-        if (sid) markVerified(r, sid);
+        if (sid) await markVerified(r, sid);
       }
       return rowOut((await rowOf(ctx.locationId, r.id)));
     });
@@ -173,7 +173,7 @@ export const callerIdsModule: Module = {
       const r = (await db.get<CallerId>('SELECT * FROM caller_ids WHERE id = ? AND location_id = ?', ctx.query.get('id') ?? '', loc.id));
       const p = (ctx.body ?? {}) as Record<string, string>;
       if (r && r.status !== 'verified') {
-        if (String(p.VerificationStatus) === 'success') markVerified(r, /^PN[0-9a-fA-F]{32}$/.test(String(p.OutgoingCallerIdSid ?? '')) ? String(p.OutgoingCallerIdSid) : null);
+        if (String(p.VerificationStatus) === 'success') await markVerified(r, /^PN[0-9a-fA-F]{32}$/.test(String(p.OutgoingCallerIdSid ?? '')) ? String(p.OutgoingCallerIdSid) : null);
         else await db.run(`UPDATE caller_ids SET status = 'failed', error = ?, updated_at = ? WHERE id = ?`, 'Bestätigung fehlgeschlagen – Code nicht oder falsch eingegeben', now(), r.id);
       }
       return text(twiml(''), 'text/xml; charset=utf-8');

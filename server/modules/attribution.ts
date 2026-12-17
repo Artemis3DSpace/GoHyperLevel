@@ -201,7 +201,7 @@ export const attributionModule: Module = {
         if (known?.contact_id) await recompute(locationId, known.contact_id);
         for (const h of hooks()) {
           try {
-            h.onTouch?.({ locationId, visitorId: vid, touch: row, ip: info.ip ?? '', userAgent: info.userAgent ?? '' });
+            await h.onTouch?.({ locationId, visitorId: vid, touch: row, ip: info.ip ?? '', userAgent: info.userAgent ?? '' });
           } catch (e) {
             console.error('[attribution] hook', e);
           }
@@ -239,7 +239,7 @@ export const attributionModule: Module = {
      */
     async function capture(ctx: Ctx | undefined, locationId: string, contactId: string | null | undefined, kind: string, data: { attr?: unknown; page?: unknown; referrer?: unknown; params?: Record<string, unknown>; visitorId?: string } = {}) {
       // The visitor's cookie choice goes into the contact's consent ledger (channel "Tracking"), also when attribution itself is off.
-      if (contactId) app.services.consent?.linkCmp?.(ctx, locationId, contactId);
+      if (contactId) await app.services.consent?.linkCmp?.(ctx, locationId, contactId);
       if (!contactId || !(await settingsOf(locationId)).enabled) return;
       if (!(await getContact(app, locationId, contactId))) return;
       const state = ctx ? (await consentOf(ctx, locationId)) : 'unknown';
@@ -259,12 +259,12 @@ export const attributionModule: Module = {
         const prev = (await db.get<TouchRow>('SELECT * FROM attribution_touches WHERE location_id = ? AND contact_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', locationId, contactId));
         const own = t.channel !== 'direct' && !t.internal;
         // The conversion's own source counts when it is new; a contact without any history gets at least this one.
-        if ((own && !(prev && sameSource(prev, t))) || !prev) insertTouch(locationId, vid || null, t.internal ? { ...t, channel: 'direct', source: 'direct', medium: '(none)' } : t, kind, { contactId });
-        recompute(locationId, contactId);
+        if ((own && !(prev && sameSource(prev, t))) || !prev) await insertTouch(locationId, vid || null, t.internal ? { ...t, channel: 'direct', source: 'direct', medium: '(none)' } : t, kind, { contactId });
+        await recompute(locationId, contactId);
       });
       for (const h of hooks()) {
         try {
-          h.onLink?.({ locationId, contactId, kind, visitorId: vid });
+          await h.onLink?.({ locationId, contactId, kind, visitorId: vid });
         } catch (e) {
           console.error('[attribution] hook', e);
         }
@@ -287,7 +287,7 @@ export const attributionModule: Module = {
     app.events.on('product.purchased', async (e) => {
       if (!e.data.contactId || !e.data.sessionId) return;
       const row = (await db.get('SELECT * FROM attribution_checkouts WHERE session_id = ? AND location_id = ?', e.data.sessionId, e.locationId));
-      capture(undefined, e.locationId, e.data.contactId, 'purchase', { visitorId: row?.visitor_id ?? '' });
+      await capture(undefined, e.locationId, e.data.contactId, 'purchase', { visitorId: row?.visitor_id ?? '' });
     });
     // Data minimisation: visits nobody converted from are useless once the cookie has expired.
     let cleaned = 0;

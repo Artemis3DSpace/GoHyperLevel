@@ -223,11 +223,13 @@ export async function bookRental(app: App, r: RentalRow, cal: CalendarRow, f: Re
   const registry = app.services.payRegistry;
   // Checked and written in one transaction: two requests for the last unit cannot both pass.
   const out = (await app.db.tx(async () => {
+    // Serialise bookings of one item: two requests for the last unit must not both read the same free count.
+    await app.db.get('SELECT id FROM rentals WHERE id = ? FOR UPDATE', r.id);
     const q = (await quote(app, r, cal, f));
     if (!q.ok) throw new HttpError(409, q.problem!);
     const needsPay = q.total_cents > 0 && o.payment !== 'waive';
     if (needsPay) {
-      if (!registry || !registry.ready(r.location_id).length) throw new HttpError(409, 'Die Online-Zahlung ist noch nicht eingerichtet (Einstellungen → Stripe & Zahlungen)');
+      if (!registry || !(await registry.ready(r.location_id)).length) throw new HttpError(409, 'Die Online-Zahlung ist noch nicht eingerichtet (Einstellungen → Stripe & Zahlungen)');
       if (q.total_cents < 50) throw new HttpError(409, 'Der Betrag ist zu klein für eine Online-Zahlung');
     }
     const row: BookingRow = {
@@ -270,7 +272,7 @@ export async function bookRental(app: App, r: RentalRow, cal: CalendarRow, f: Re
   const label = `${cal.name}${b.qty > 1 ? ` ×${b.qty}` : ''}`;
   const lines = [{ name: label.slice(0, 250), qty: 1, unit_cents: b.rent_cents }, ...(b.deposit_cents ? [{ name: 'Kaution', qty: 1, unit_cents: b.deposit_cents }] : [])].filter((l) => l.unit_cents > 0);
   try {
-    const s = registry.start({
+    const s = await registry.start({
       locationId: r.location_id,
       purpose: 'rental',
       refId: b.id,
@@ -302,6 +304,7 @@ export async function settleRental(app: App, bookingId: string): Promise<Booking
   const cal = r && (await calOfRental(app, r));
   if (!r || !cal) return b0;
   const res = (await app.db.tx(async () => {
+    await app.db.get('SELECT id FROM rentals WHERE id = ? FOR UPDATE', r.id);
     const b = (await getBooking(app, bookingId))!;
     if (b.status === 'confirmed' || b.status === 'refunded') return { b };
     const free = freeOver(r.quantity, (await takenIn(app, r, cal, b.from_date, b.to_date, b.id)), b.from_date, b.to_date);
@@ -316,11 +319,11 @@ export async function settleRental(app: App, bookingId: string): Promise<Booking
     return { b, begun };
   }));
   if (res.refund) {
-    if (b0.pay_session_id) await (await app.services.payRegistry?.refundAll(b0.pay_session_id)).catch((e: Error) => console.error('[rentals] refund', e.message));
+    if (b0.pay_session_id) await app.services.payRegistry?.refundAll(b0.pay_session_id).catch((e: Error) => console.error('[rentals] refund', e.message));
     const c = JSON.parse(b0.contact || '{}');
     track(app, notifyTeam(app, r.location_id, `Zahlung ohne freien Zeitraum erstattet: ${cal.name}`, `${c.email ?? ''} hat nach Ablauf der Reservierung bezahlt, ${rangeText(r.unit, { from: b0.from_date, to: b0.to_date, units: b0.units })} war inzwischen vergeben. Die Zahlung wurde erstattet – bitte bei der Zahlungsart prüfen.`).then(() => undefined));
   }
-  res.begun?.finish();
+  await res.begun?.finish();
   return getBooking(app, bookingId);
 }
 
@@ -335,7 +338,7 @@ async function paidInvoice(app: App, r: RentalRow, cal: CalendarRow, b: BookingR
       ...(b.deposit_cents > 0 ? [{ name: 'Kaution', description: 'Wird nach der Rückgabe erstattet', qty: 1, price_cents: b.deposit_cents, tax_rate: 0 }] : []),
     ];
     const inv = (await createInvoice(app, r.location_id, { kind: 'invoice', contact_id: contactId, title: `Vermietung: ${cal.name}`, items, currency: b.currency, notes: `Online bezahlt.${b.deposit_cents ? ` Darin enthalten: Kaution ${centsToMoney(b.deposit_cents, b.currency)}.` : ''}` }));
-    markInvoicePaid(app, r.location_id, inv.id, 'Online (Vermietung)');
+    await markInvoicePaid(app, r.location_id, inv.id, 'Online (Vermietung)');
     return inv;
   } catch (e) {
     // The booking stands even if the books refuse the invoice (e.g. a missing invoice setting); the team sees the payment in the pay session.

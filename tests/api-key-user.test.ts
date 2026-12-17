@@ -14,7 +14,7 @@ describe('API keys bound to a team user', () => {
     expect(u.status).toBe(200);
     agentId = u.data.id;
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
 
   it('acts with the user’s areas and names the user in the audit log', async () => {
     const k = await t.api.post('/api/api-keys', { name: 'GrokBot', user_id: agentId });
@@ -28,7 +28,7 @@ describe('API keys bound to a team user', () => {
     expect((await t.api.get('/api/invoices', h)).status).toBe(403);
     const list = (await t.api.get('/api/api-keys')).data;
     expect(list.find((x: any) => x.id === k.data.id)).toMatchObject({ user_id: agentId, user_name: 'GrokBot' });
-    const row = t.app.db.get<{ actor: string; user_id: string }>(`SELECT actor, user_id FROM audit_log WHERE route = 'POST /api/contacts' ORDER BY at DESC`);
+    const row = await t.app.db.get<{ actor: string; user_id: string }>(`SELECT actor, user_id FROM audit_log WHERE route = 'POST /api/contacts' ORDER BY at DESC`);
     expect(row).toMatchObject({ actor: 'GrokBot', user_id: agentId });
   });
 
@@ -43,9 +43,9 @@ describe('API keys bound to a team user', () => {
     const k = await t.api.post('/api/api-keys', { name: 'Codex', user_id: u.data.id });
     const h = bearer(k.data.key);
     expect((await t.api.get('/api/contacts', h)).status).toBe(200);
-    t.app.db.run(`UPDATE users SET locations = '[]' WHERE id = ?`, u.data.id);
+    await t.app.db.run(`UPDATE users SET locations = '[]' WHERE id = ?`, u.data.id);
     expect((await t.api.get('/api/contacts', h)).status).toBe(403);
-    t.app.db.run('DELETE FROM users WHERE id = ?', u.data.id);
+    await t.app.db.run('DELETE FROM users WHERE id = ?', u.data.id);
     expect((await t.api.get('/api/contacts', h)).status).toBe(401);
     expect((await t.api.get('/api/api-keys')).data.some((x: any) => x.id === k.data.id)).toBe(false);
   });

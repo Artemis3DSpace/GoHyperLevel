@@ -163,7 +163,7 @@ export const wikiModule: Module = {
         html: r.html,
         toc: r.toc,
         tasks: { done, total },
-        path: pagePath(app, p),
+        path: (await pagePath(app, p)),
         children: (await db.all('SELECT id, title, icon FROM wiki_pages WHERE space_id = ? AND parent_id = ? AND trashed_at IS NULL ORDER BY position, title', p.space_id, p.id)),
         backlinks: backlinks.map((b) => ({ id: b.id, title: b.title, icon: b.icon })),
         favorite: (await favorites(ctx)).has(p.id),
@@ -190,7 +190,7 @@ export const wikiModule: Module = {
     registerCardKind(app, 'wiki', async (a, ctx, pid) => {
       const p = (await a.db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ? AND location_id = ? AND trashed_at IS NULL', pid, ctx.locationId));
       const s = p && (await a.db.get<SpaceRow>('SELECT * FROM wiki_spaces WHERE id = ?', p.space_id));
-      if (!p || !s || !spaceAccess(ctx, s) || !areaAllowed(a, ctx, '/api/wiki')) return { ok: false, kind: 'wiki', error: 'Seite nicht gefunden (gelöscht oder kein Zugriff)' };
+      if (!p || !s || !spaceAccess(ctx, s) || !(await areaAllowed(a, ctx, '/api/wiki'))) return { ok: false, kind: 'wiki', error: 'Seite nicht gefunden (gelöscht oder kein Zugriff)' };
       return {
         ok: true,
         kind: 'wiki',
@@ -244,7 +244,7 @@ export const wikiModule: Module = {
     router.delete('/api/wiki/spaces/:id', 'location', async (ctx) => {
       const { space } = (await loadSpace(app, ctx, ctx.params.id, 'owner'));
       const pages = (await db.all<{ id: string }>('SELECT id FROM wiki_pages WHERE space_id = ?', space.id)).map((p) => p.id);
-      purgeIds(app, pages);
+      await purgeIds(app, pages);
       await db.run('DELETE FROM wiki_spaces WHERE id = ?', space.id);
       return { ok: true, id: space.id, name: space.name, pages: pages.length };
     });
@@ -285,7 +285,7 @@ export const wikiModule: Module = {
       const loc = ctx.locationId;
       const probe: Record<string, string> = { contact: '/api/contacts', company: '/api/companies', deal: '/api/opportunities', task: '/api/tasks', ticket: '/api/tickets', pipeline: '/api/opportunities', canvas: '/api/canvas', doc: '/api/docs', wiki: '/api/wiki' };
       if (!probe[kind]) return [];
-      if (!areaAllowed(app, ctx, probe[kind])) throw new HttpError(403, 'Kein Zugriff auf diesen Bereich');
+      if (!(await areaAllowed(app, ctx, probe[kind]))) throw new HttpError(403, 'Kein Zugriff auf diesen Bereich');
       const eurFmt = (v: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(v || 0);
       switch (kind) {
         case 'contact':
@@ -377,7 +377,7 @@ export const wikiModule: Module = {
         body: b.body !== undefined ? b.body : tpl ? fillTemplate(tpl.body, vars) : '',
         icon: b.icon !== undefined ? b.icon : tpl?.icon,
       }));
-      for (const c of tpl?.children ?? []) createPage(app, ctx, { spaceId: space.id, parentId: page.id, title: fillTemplate(c.title, vars), body: fillTemplate(c.body, vars), icon: c.icon });
+      for (const c of tpl?.children ?? []) await createPage(app, ctx, { spaceId: space.id, parentId: page.id, title: fillTemplate(c.title, vars), body: fillTemplate(c.body, vars), icon: c.icon });
       return pageOut(ctx, page, space, spaceAccess(ctx, space) as SpaceAccess);
     });
 
@@ -445,7 +445,7 @@ export const wikiModule: Module = {
       if (ctx.query.get('purge') === '1') {
         if (!page.trashed_at) throw bad('Nur Seiten aus dem Papierkorb können endgültig gelöscht werden');
         const ids = (await subtreeIds(app, page.id));
-        purgeIds(app, ids);
+        await purgeIds(app, ids);
         return { ok: true, id: page.id, title: page.title, purged: ids.length };
       }
       if (page.trashed_at) return { ok: true, id: page.id, title: page.title, pages: 0 };
@@ -471,7 +471,7 @@ export const wikiModule: Module = {
       const withChildren = ctx.body?.children === true;
       const copy = async (src: PageRow, parentId: string | null, title?: string, beforeId?: string | null): Promise<PageRow> => {
         const c = (await createPage(app, ctx, { spaceId: space.id, parentId, beforeId, title: title ?? src.title, body: src.body, icon: src.icon, note: 'Kopie' }));
-        if (withChildren) for (const child of (await db.all<PageRow>('SELECT * FROM wiki_pages WHERE parent_id = ? AND trashed_at IS NULL ORDER BY position LIMIT 200', src.id))) copy(child, c.id);
+        if (withChildren) for (const child of (await db.all<PageRow>('SELECT * FROM wiki_pages WHERE parent_id = ? AND trashed_at IS NULL ORDER BY position LIMIT 200', src.id))) await copy(child, c.id);
         return c;
       };
       // right below the original
@@ -552,7 +552,7 @@ export const wikiModule: Module = {
       notify.delete(actor.id ?? '');
       const targets = [...notify].filter((uid) => team.some((t) => t.id === uid));
       if (targets.length && app.services.pushNotify) {
-        track(app, Promise.resolve(app.services.pushNotify({ userIds: targets, kind: 'wiki', title: `${actor.name} commented on “${page.title}”`.slice(0, 120), body: markdownToText(body).slice(0, 200), url: `/app/wiki/${page.id}?comment=${row.id}`, tag: `wiki-c:${row.id}` })));
+        track(app, Promise.resolve((await app.services.pushNotify({ userIds: targets, kind: 'wiki', title: `${actor.name} commented on “${page.title}”`.slice(0, 120), body: markdownToText(body).slice(0, 200), url: `/app/wiki/${page.id}?comment=${row.id}`, tag: `wiki-c:${row.id}` }))));
       }
       return { ...commentOut(row), notified: targets.length };
     });
@@ -645,13 +645,13 @@ export const wikiModule: Module = {
         page = (await db.get<PageRow>('SELECT * FROM wiki_pages WHERE space_id = ? AND parent_id IS ? AND trashed_at IS NULL AND LOWER(title) = LOWER(?) LIMIT 1', space.id, parentId, title));
         if (!page) {
           const created = (await createPage(app, ctx, { spaceId: space.id, parentId, title, body: b.body ?? '', icon: b.icon, note: typeof b.note === 'string' ? b.note.slice(0, 200) : undefined }));
-          return { created: true, ...(pageOut(ctx, created, space, spaceAccess(ctx, space) as SpaceAccess) as object) };
+          return { created: true, ...((await pageOut(ctx, created, space, spaceAccess(ctx, space) as SpaceAccess)) as object) };
         }
       }
       let body: string | undefined;
       if (b.body !== undefined) body = b.mode === 'append' ? `${page.body.replace(/\s+$/, '')}\n\n${cleanBody(b.body)}`.trim() : cleanBody(b.body);
       const fresh = (await updatePage(app, ctx, page, space!, { title: b.page_id ? b.title : undefined, body, icon: b.icon }, { baseVersion: b.base_version !== undefined ? Number(b.base_version) : undefined, note: typeof b.note === 'string' ? b.note.slice(0, 200) : undefined }));
-      return { created: false, ...(pageOut(ctx, fresh, space!, spaceAccess(ctx, space!) as SpaceAccess) as object) };
+      return { created: false, ...((await pageOut(ctx, fresh, space!, spaceAccess(ctx, space!) as SpaceAccess)) as object) };
     });
 
     // --- export ------------------------------------------------------------------------------------------------------------------------------
@@ -665,10 +665,10 @@ export const wikiModule: Module = {
           if (depth > 8 || pages.length > 200) return;
           for (const c of (await db.all<PageRow>('SELECT * FROM wiki_pages WHERE parent_id = ? AND trashed_at IS NULL ORDER BY position, title', pid))) {
             pages.push(c);
-            walk(c.id, depth + 1);
+            await walk(c.id, depth + 1);
           }
         };
-        walk(page.id, 0);
+        await walk(page.id, 0);
       }
       const base = (await app.baseUrl());
       const fname = slugify(page.title) || 'seite';
@@ -680,9 +680,9 @@ export const wikiModule: Module = {
         return r;
       }
       if (format === 'pdf') {
-        const make = app.services.wikiPdf as ((a: unknown, p: PageRow[], opts: { space: string; baseUrl: string; author: string }) => Uint8Array) | undefined;
+        const make = app.services.wikiPdf as ((a: unknown, p: PageRow[], opts: { space: string; baseUrl: string; author: string }) => Promise<Uint8Array>) | undefined;
         if (!make) throw new HttpError(501, 'PDF-Export ist nicht verfügbar');
-        const bytes = make(app, pages, { space: space.name, baseUrl: base, author: page.updated_by_name });
+        const bytes = await make(app, pages, { space: space.name, baseUrl: base, author: page.updated_by_name });
         return { __raw: true, status: 200, headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${fname}.pdf"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }, body: Buffer.from(bytes) };
       }
       throw bad('format: md oder pdf');
@@ -695,7 +695,7 @@ export const wikiModule: Module = {
       lastPurge = Date.now();
       // the trash is emptied after 30 days
       const old = (await db.all<{ id: string }>('SELECT id FROM wiki_pages WHERE trashed_at IS NOT NULL AND trashed_at < ? LIMIT 500', new Date(Date.now() - 30 * 864e5).toISOString())).map((p) => p.id);
-      purgeIds(app, old);
+      await purgeIds(app, old);
     });
     // lets tests (and a clean shutdown) wait for notifications that are sent in the background
     app.services.collabIdle = async () => {

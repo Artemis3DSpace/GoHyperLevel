@@ -41,10 +41,10 @@ export class ObjectsWriter {
     return this.ready;
   }
 
-  private defsOf(typeKey: string, fresh = false): Defs {
+  private async defsOf(typeKey: string, fresh = false): Promise<Defs> {
     let d = this.defs.get(typeKey);
     if (!d || fresh) {
-      d = new Map((this.app.services.objectSchema.defs(this.loc, typeKey) as PropertyDef[]).map((x) => [x.key, x]));
+      d = new Map(((await this.app.services.objectSchema.defs(this.loc, typeKey)) as PropertyDef[]).map((x) => [x.key, x]));
       this.defs.set(typeKey, d);
     }
     return d;
@@ -99,9 +99,9 @@ export class ObjectsWriter {
         });
         await this.db.insert('object_properties', { id: id(), location_id: this.loc, object_key: key, key: 'name', label: clip(primary?.label || 'Name', 100), type: 'text', options: [], group_key: '', description: '', is_required: 0, is_unique: 0, position: 0, created_at: now(), updated_at: now() });
       });
-      this.host.setId('object_type', rec.ext, tid, key);
-      this.host.item('object_type', tid, rec.ext, true);
-      if (primary) this.host.setId('object_prop', `${rec.ext}:${primary.ext}`, 'name');
+      await this.host.setId('object_type', rec.ext, tid, key);
+      await this.host.item('object_type', tid, rec.ext, true);
+      if (primary) await this.host.setId('object_prop', `${rec.ext}:${primary.ext}`, 'name');
       this.host.stat('object_types', 'created');
     }
     const have = await this.defsOf(key, true);
@@ -213,7 +213,7 @@ export class ObjectsWriter {
     if (!ta || !tb) return void this.host.stat('object_links', 'skipped');
     const A = this.app.services.associations;
     if ((await A.ids(this.loc, { type: ta, id: a.local }, tb)).includes(b.local)) return void this.host.stat('object_links', 'updated');
-    A.link(this.loc, { type: ta, id: a.local }, { type: tb, id: b.local });
+    await A.link(this.loc, { type: ta, id: a.local }, { type: tb, id: b.local });
     this.host.stat('object_links', 'created');
   }
 }

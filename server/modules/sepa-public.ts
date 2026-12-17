@@ -91,7 +91,7 @@ ${field('signed_place', 'Place of signature', { value: c?.city ?? '', max: 60 })
     router.get('/sepa/m/:token', 'public', async (ctx) => {
       const m = (await find(ctx.params.token));
       const s = (await state(m));
-      return s.page ?? form(ctx, m!, s.loc!);
+      return s.page ?? (await form(ctx, m!, s.loc!));
     });
 
     router.post('/sepa/m/:token', 'public', async (ctx) => {

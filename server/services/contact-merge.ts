@@ -253,7 +253,7 @@ async function mergeAssociations(app: App, loc: string, keepId: string, fromId: 
     const aIsFrom = r.a_type === 'contact' && r.a_id === fromId;
     try {
       // keep the direction of the original link
-      svc.link(loc, aIsFrom ? { type: 'contact', id: keepId } : side, aIsFrom ? side : { type: 'contact', id: keepId }, { labels: JSON.parse(r.labels || '[]'), addLabels: true });
+      await svc.link(loc, aIsFrom ? { type: 'contact', id: keepId } : side, aIsFrom ? side : { type: 'contact', id: keepId }, { labels: JSON.parse(r.labels || '[]'), addLabels: true });
     } catch {
       /* a link the schema refuses is dropped with the contact */
     }
@@ -309,12 +309,12 @@ export async function mergeContacts(app: App, loc: string, o: MergeInput): Promi
       if (t.table === 'invoices') detached += before - n;
     }
     await mergeConversations(app, loc, keep.id, from.id);
-    mergeAssociations(app, loc, keep.id, from.id);
+    await mergeAssociations(app, loc, keep.id, from.id);
     // The second contact goes (rows keyed by it are dropped with it), then the kept one takes the chosen values – the e-mail or
     // number of the one that left may be exactly what the person picked.
     await db.run('DELETE FROM contacts WHERE id = ? AND location_id = ?', from.id, loc);
     await db.update('contacts', keep.id, { ...patch, updated_at: now() }, loc);
-    logActivity(app, loc, keep.id, 'contact.merged', `„${contactName(from)}“ zusammengeführt`, {
+    await logActivity(app, loc, keep.id, 'contact.merged', `„${contactName(from)}“ zusammengeführt`, {
       from: { id: from.id, first_name: from.first_name, last_name: from.last_name, email: from.email, phone: from.phone, company: from.company, address: from.address, city: from.city, postal_code: from.postal_code, tags: from.tags, custom: from.custom, assigned_to: from.assigned_to, created_at: from.created_at },
       moved,
       user_id: o.userId ?? null,

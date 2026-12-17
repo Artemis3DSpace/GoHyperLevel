@@ -23,7 +23,7 @@ export const backofficeTimeModule: Module = {
   async register(app) {
     const { db } = app;
     if (app.services.workingTimeProvider) return;
-    const hasPlanner = !!(await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'pm_time_entries'`))?.n;
+    const hasPlanner = await db.tableExists('pm_time_entries');
     if (!hasPlanner) return;
     app.services.workingTimeProvider = {
       async hoursByUser(locationId: string, from: string, to: string): Promise<Record<string, number>> {

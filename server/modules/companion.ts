@@ -216,7 +216,7 @@ export const companionModule: Module = {
       if (next.agent_id && !(await agentOf(next, u, ctx.locationId))) throw notFound('Agent nicht gefunden');
       // a chosen voice connection must be one of this sub-account's that can speak, of the chosen provider
       if (next.tts_connection_id) {
-        const conn = (aiConnections(app)?.list(ctx.locationId, 'audio_tts') ?? []).find((c) => c.id === next.tts_connection_id);
+        const conn = ((await aiConnections(app)?.list(ctx.locationId, 'audio_tts')) ?? []).find((c) => c.id === next.tts_connection_id);
         if (conn) next.tts_provider = conn.provider;
         else if (ctx.body?.tts_connection_id !== undefined) throw notFound('Diese Verbindung gibt es nicht oder sie kann keine Sprachausgabe');
         // a stored connection removed since: the provider's first one from now on – never a reason to refuse another change
@@ -233,16 +233,16 @@ export const companionModule: Module = {
     });
 
     // The defaults of the sub-account (people with the settings area) and of the agency (admins): name and avatar.
-    const defaultsOut = (u: User, loc: string) => ({ ...locDefaults(loc), agency: agencyDefaults(), builtin: DEFAULT_NAMES, may_edit: mayDefault(u), may_edit_agency: u.role === 'admin' });
-    router.get('/api/companion/defaults', 'location', (ctx) => defaultsOut(person(ctx), ctx.locationId));
+    const defaultsOut = async (u: User, loc: string) => ({ ...(await locDefaults(loc)), agency: await agencyDefaults(), builtin: DEFAULT_NAMES, may_edit: mayDefault(u), may_edit_agency: u.role === 'admin' });
+    router.get('/api/companion/defaults', 'location', async (ctx) => (await defaultsOut(person(ctx), ctx.locationId)));
     router.put('/api/companion/defaults', 'location', async (ctx) => {
       const u = person(ctx);
       if (!mayDefault(u)) throw new HttpError(403, 'Den Standard für alle legen Admins und Personen mit Zugriff auf die Einstellungen fest.');
       const next = cleanDefaults(ctx.body ?? {}, (await locDefaults(ctx.locationId)));
       await db.run('INSERT INTO companion_defaults (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(next), now());
-      return defaultsOut(u, ctx.locationId);
+      return (await defaultsOut(u, ctx.locationId));
     });
-    router.get('/api/companion/agency-defaults', 'admin', () => agencyDefaults());
+    router.get('/api/companion/agency-defaults', 'admin', async () => (await agencyDefaults()));
     router.put('/api/companion/agency-defaults', 'admin', async (ctx) => {
       const next = cleanDefaults(ctx.body ?? {}, (await agencyDefaults()));
       await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', AGENCY_KEY, JSON.stringify(next));
@@ -406,8 +406,8 @@ export const companionModule: Module = {
       const title = b.hotspots.length ? (lang === 'en' ? `${name}: ${b.hotspots.length} ${b.hotspots.length === 1 ? 'thing needs' : 'things need'} you` : `${name}: ${b.hotspots.length} ${b.hotspots.length === 1 ? 'Sache braucht' : 'Sachen brauchen'} dich`) : lang === 'en' ? `${name}: all calm` : `${name}: alles ruhig`;
       const body = b.hotspots[0] ? `${b.hotspots[0].title} – ${b.hotspots[0].detail}` : o.extra?.say || b.say;
       const link = `/app/focus?checkin=${row.id}`;
-      void Promise.resolve(app.services.pushNotify?.({ locationId: loc, userIds: [u.id], kind: 'checkin', title, body, url: link, tag: `companion-${loc}` })).catch((e: Error) => console.error('[companion] push', e.message));
-      app.services.mobileFeed?.({ locationId: loc, type: 'companion_checkin', area: '', userId: u.id, title, body, link, ref: `companion:${row.id}` });
+      void Promise.resolve((await app.services.pushNotify?.({ locationId: loc, userIds: [u.id], kind: 'checkin', title, body, url: link, tag: `companion-${loc}` }))).catch((e: Error) => console.error('[companion] push', e.message));
+      await app.services.mobileFeed?.({ locationId: loc, type: 'companion_checkin', area: '', userId: u.id, title, body, link, ref: `companion:${row.id}` });
       return row.id;
     };
 
@@ -418,7 +418,7 @@ export const companionModule: Module = {
       return rows.map((r) => checkinOut(r));
     });
     router.get('/api/companion/checkins/:id', 'location', async (ctx) => {
-      const r = own(ctx);
+      const r = await own(ctx);
       const c = checkinOut(r);
       // the numbers of the tiles are read now, with the rights the person has now
       return { ...c, tiles: await tilesFor(ctx, c.hotspots as Hotspot[], (await langOf(ctx.user!))) };

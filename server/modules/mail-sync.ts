@@ -222,11 +222,13 @@ export const mailSyncModule: Module = {
       }
       if (b.rules !== undefined) {
         if (!Array.isArray(b.rules)) throw bad('Regeln als Liste');
-        row.rules = b.rules.slice(0, 200).map(async (r: any) => {
-          if (!RULE_FIELDS.includes(r?.field)) throw bad('Regel: Feld unbekannt');
-          if (!(await app.location(String(r.location_id ?? '')))) throw bad('Regel: Projekt nicht gefunden');
-          return { field: r.field, value: str(r.value, 'Regel-Wert', { required: true, max: 200 }), location_id: String(r.location_id) };
-        });
+        row.rules = await Promise.all(
+          b.rules.slice(0, 200).map(async (r: any) => {
+            if (!RULE_FIELDS.includes(r?.field)) throw bad('Regel: Feld unbekannt');
+            if (!(await app.location(String(r.location_id ?? '')))) throw bad('Regel: Projekt nicht gefunden');
+            return { field: r.field, value: str(r.value, 'Regel-Wert', { required: true, max: 200 }), location_id: String(r.location_id) };
+          }),
+        );
       }
       if (b.enabled !== undefined) row.enabled = b.enabled ? 1 : 0;
       return row;
@@ -234,7 +236,7 @@ export const mailSyncModule: Module = {
 
     router.get('/api/agency/mail-accounts', 'admin', async () => (await db.all('SELECT * FROM mail_accounts ORDER BY created_at')).map(out));
     router.post('/api/agency/mail-accounts', 'admin', async (ctx) => {
-      const row: Record<string, any> = { id: id(), port: 993, secure: 1, own_address: '', rules: [], state: {}, enabled: 1, created_at: now(), ...clean(ctx.body ?? {}) };
+      const row: Record<string, any> = { id: id(), port: 993, secure: 1, own_address: '', rules: [], state: {}, enabled: 1, created_at: now(), ...(await clean(ctx.body ?? {})) };
       if (!row.own_address) row.own_address = String(row.username).toLowerCase();
       await db.insert('mail_accounts', row);
       return out((await db.get('SELECT * FROM mail_accounts WHERE id = ?', row.id)));
@@ -242,7 +244,7 @@ export const mailSyncModule: Module = {
     router.patch('/api/agency/mail-accounts/:id', 'admin', async (ctx) => {
       const cur = (await db.get('SELECT * FROM mail_accounts WHERE id = ?', ctx.params.id));
       if (!cur) throw notFound();
-      await db.update('mail_accounts', cur.id, clean(ctx.body ?? {}, cur));
+      await db.update('mail_accounts', cur.id, (await clean(ctx.body ?? {}, cur)));
       return out((await db.get('SELECT * FROM mail_accounts WHERE id = ?', cur.id)));
     });
     router.delete('/api/agency/mail-accounts/:id', 'admin', async (ctx) => {

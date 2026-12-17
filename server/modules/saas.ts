@@ -153,7 +153,7 @@ export async function usageOf(app: App, locationId: string, month = monthKey()):
 type SubRow = Partial<Subscription> & { location_id: string; plan_id: string };
 /** Insert or update a sub-account's subscription row. */
 export async function upsertSubscription(app: App, row: SubRow): Promise<Subscription> {
-  const cur = subscriptionOf(app, row.location_id);
+  const cur = await subscriptionOf(app, row.location_id);
   const t = now();
   const next: Subscription = {
     interval: 'month',
@@ -391,7 +391,7 @@ export const saasModule: Module = {
         if (!Number.isFinite(m) || m < 0 || m > 1000) throw bad('Aufschlag: 0 bis 1000 %');
         s.markup_percent = m;
       }
-      saveSettings(app, s);
+      await saveSettings(app, s);
       return settingsOut();
     });
     router.post('/api/saas/settings/test', 'admin', async (ctx) => {
@@ -404,7 +404,7 @@ export const saasModule: Module = {
     router.delete('/api/saas/settings/stripe', 'admin', async () => {
       const s = (await settings());
       Object.assign(s, { secret_key: '', webhook_secret: '', key_hint: '', account_id: '', account_name: '', livemode: false, checked_at: null });
-      saveSettings(app, s);
+      await saveSettings(app, s);
       return settingsOut();
     });
 
@@ -495,7 +495,7 @@ export const saasModule: Module = {
       return withCounts(await syncPlan(cur.id));
     });
     router.post('/api/saas/plans/:id/sync', 'admin', async (ctx) => {
-      if (!planById(app, ctx.params.id)) throw notFound('Tarif nicht gefunden');
+      if (!(await planById(app, ctx.params.id))) throw notFound('Tarif nicht gefunden');
       if (!(await stripeKeyOf(app))) throw bad('Agentur-Stripe ist nicht verbunden');
       return withCounts(await syncPlan(ctx.params.id));
     });
@@ -503,7 +503,7 @@ export const saasModule: Module = {
       const p = (await planById(app, ctx.params.id));
       if (!p) throw notFound('Tarif nicht gefunden');
       if ((await db.get('SELECT location_id FROM saas_subscriptions WHERE plan_id = ? LIMIT 1', p.id))) throw bad('Der Tarif wird noch verwendet – erst die Sub-Accounts umstellen oder den Tarif nur deaktivieren');
-      if (p.stripe_product_id && (await stripeKeyOf(app))) await (await saasStripe(app, 'POST', `/v1/products/${encodeURIComponent(p.stripe_product_id)}`, { active: false })).catch(() => undefined);
+      if (p.stripe_product_id && (await stripeKeyOf(app))) await saasStripe(app, 'POST', `/v1/products/${encodeURIComponent(p.stripe_product_id)}`, { active: false }).catch(() => undefined);
       await db.run('DELETE FROM saas_plans WHERE id = ?', p.id);
       return { ok: true };
     });
@@ -517,7 +517,7 @@ export const saasModule: Module = {
         plan: acc ? { id: acc.plan.id, name: acc.plan.name } : null,
         subscription: acc?.sub ?? null,
         mrr_cents: acc && PAYING.includes(acc.sub.status) ? monthlyValue(acc.plan, acc.sub.interval) : 0,
-        usage: usageOf(app, l.id),
+        usage: (await usageOf(app, l.id)),
         limits: acc?.plan.limits ?? {},
       };
     };
@@ -525,7 +525,7 @@ export const saasModule: Module = {
     router.get('/api/saas/locations/:id', 'admin', async (ctx) => {
       const l = (await db.get('SELECT id, name FROM locations WHERE id = ?', ctx.params.id));
       if (!l) throw notFound('Sub-Account nicht gefunden');
-      return { ...accountRow(l), counts: Object.fromEntries((['contacts', 'users', 'funnels', 'courses'] as StockKey[]).map((k) => [k, stockCount(app, l.id, k)])) };
+      return { ...(await accountRow(l)), counts: Object.fromEntries(await asyncMap((['contacts', 'users', 'funnels', 'courses'] as StockKey[]), async (k) => [k, await stockCount(app, l.id, k)])) };
     });
 
     /** Assign or change a plan: manually (no Stripe) or by switching the running Stripe subscription. */
@@ -551,13 +551,13 @@ export const saasModule: Module = {
             proration_behavior: 'create_prorations',
             metadata: { saas_location_id: loc.id, plan_id: plan.id },
           });
-          upsertSubscription(app, { ...fromStripeSub(app, sub, cur), location_id: loc.id, plan_id: plan.id, interval });
-          logSaasEvent(app, loc.id, 'plan_changed', `${(await planById(app, cur!.plan_id))?.name ?? '?'} → ${plan.name} (Stripe)`);
+          await upsertSubscription(app, { ...(await fromStripeSub(app, sub, cur)), location_id: loc.id, plan_id: plan.id, interval });
+          await logSaasEvent(app, loc.id, 'plan_changed', `${(await planById(app, cur!.plan_id))?.name ?? '?'} → ${plan.name} (Stripe)`);
         }
       } else {
         const nextStatus: SubStatus = status ?? (cur && cur.billing === 'manual' && cur.status !== 'canceled' ? cur.status : 'active');
         const life = transition(cur ?? { status: 'active', past_due_since: null, grace_until: null, paused_at: null, canceled_at: null }, nextStatus, new Date(), (await settings()).grace_days);
-        upsertSubscription(app, {
+        await upsertSubscription(app, {
           location_id: loc.id,
           plan_id: plan.id,
           interval,
@@ -567,8 +567,8 @@ export const saasModule: Module = {
           cancel_at_period_end: 0,
           ...life,
         });
-        logSaasEvent(app, loc.id, cur ? 'plan_changed' : 'plan_assigned', `${cur ? `${(await planById(app, cur.plan_id))?.name ?? '?'} → ` : ''}${plan.name} (ohne Stripe${status ? `, ${STATUS_LABEL[nextStatus]}` : ''})`);
-        if (cur && cur.status !== nextStatus) logSaasEvent(app, loc.id, nextStatus, `Status von Hand: ${STATUS_LABEL[nextStatus]}`);
+        await logSaasEvent(app, loc.id, cur ? 'plan_changed' : 'plan_assigned', `${cur ? `${(await planById(app, cur.plan_id))?.name ?? '?'} → ` : ''}${plan.name} (ohne Stripe${status ? `, ${STATUS_LABEL[nextStatus]}` : ''})`);
+        if (cur && cur.status !== nextStatus) await logSaasEvent(app, loc.id, nextStatus, `Status von Hand: ${STATUS_LABEL[nextStatus]}`);
       }
       return accountRow(loc);
     });
@@ -598,7 +598,7 @@ export const saasModule: Module = {
         allow_promotion_codes: true,
       });
       if (!session?.url) throw new HttpError(502, 'Stripe hat keine Bezahlseite geliefert');
-      logSaasEvent(app, loc.id, 'checkout_link', `${plan.name} (${interval === 'year' ? 'jährlich' : 'monatlich'})`);
+      await logSaasEvent(app, loc.id, 'checkout_link', `${plan.name} (${interval === 'year' ? 'jährlich' : 'monatlich'})`);
       return { url: session.url, id: session.id };
     });
 
@@ -611,12 +611,12 @@ export const saasModule: Module = {
         const sub = opts.now
           ? await saasStripe(app, 'DELETE', `/v1/subscriptions/${encodeURIComponent(cur.stripe_subscription)}`)
           : await saasStripe(app, 'POST', `/v1/subscriptions/${encodeURIComponent(cur.stripe_subscription)}`, { cancel_at_period_end: !opts.undo });
-        upsertSubscription(app, { ...fromStripeSub(app, sub, cur), location_id: locationId, plan_id: cur.plan_id });
+        await upsertSubscription(app, { ...(await fromStripeSub(app, sub, cur)), location_id: locationId, plan_id: cur.plan_id });
       } else {
         if (!opts.now) throw bad('Ohne Stripe-Abo gibt es kein Laufzeitende – „sofort beenden“ wählen');
-        upsertSubscription(app, { location_id: locationId, plan_id: cur.plan_id, ...transition(cur, 'canceled', new Date(), (await settings()).grace_days) });
+        await upsertSubscription(app, { location_id: locationId, plan_id: cur.plan_id, ...transition(cur, 'canceled', new Date(), (await settings()).grace_days) });
       }
-      logSaasEvent(app, locationId, opts.undo ? 'cancel_undone' : opts.now ? 'canceled' : 'cancel_scheduled', opts.undo ? 'Kündigung zurückgenommen' : opts.now ? 'Abo sofort beendet' : 'Kündigung zum Laufzeitende');
+      await logSaasEvent(app, locationId, opts.undo ? 'cancel_undone' : opts.now ? 'canceled' : 'cancel_scheduled', opts.undo ? 'Kündigung zurückgenommen' : opts.now ? 'Abo sofort beendet' : 'Kündigung zum Laufzeitende');
       return (await subscriptionOf(app, locationId))!;
     }
     router.post('/api/saas/locations/:id/cancel', 'admin', async (ctx) => {
@@ -628,7 +628,7 @@ export const saasModule: Module = {
       if (!cur) return { ok: true };
       if (cur.billing === 'stripe' && cur.stripe_subscription && cur.status !== 'canceled') throw bad('Erst das Stripe-Abo beenden (sofort oder zum Laufzeitende), dann den Tarif entfernen');
       await db.run('DELETE FROM saas_subscriptions WHERE location_id = ?', ctx.params.id);
-      logSaasEvent(app, ctx.params.id, 'plan_removed', (await planById(app, cur.plan_id))?.name ?? '');
+      await logSaasEvent(app, ctx.params.id, 'plan_removed', (await planById(app, cur.plan_id))?.name ?? '');
       return { ok: true };
     });
 
@@ -639,7 +639,7 @@ export const saasModule: Module = {
       const brand = (await getBranding(app));
       if (!acc) return { plan: null, blocked: [], banner: null, support_email: brand.support_email };
       const { sub, plan } = acc;
-      const counts = Object.fromEntries((['contacts', 'users', 'funnels', 'courses'] as StockKey[]).map((k) => [k, stockCount(app, locationId, k)]));
+      const counts = Object.fromEntries(await asyncMap((['contacts', 'users', 'funnels', 'courses'] as StockKey[]), async (k) => [k, await stockCount(app, locationId, k)]));
       const off = disabledAreas(plan);
       return {
         plan: { id: plan.id, name: plan.name, description: plan.description, currency: plan.currency, price_cents: priceOf(plan, sub.interval), interval: sub.interval, features: plan.features, limits: plan.limits, overage: plan.overage },
@@ -651,7 +651,7 @@ export const saasModule: Module = {
         cancel_at_period_end: !!sub.cancel_at_period_end,
         grace_until: sub.grace_until,
         read_only: isReadOnly(sub.status),
-        usage: usageOf(app, locationId),
+        usage: (await usageOf(app, locationId)),
         counts,
         disabled_areas: off.map((k) => ({ key: k, label: PERMISSIONS[k] })),
         // Agency admins are never restricted; customers don't see what their plan leaves out.
@@ -691,8 +691,8 @@ export const saasModule: Module = {
       const subId = String(subObj?.id ?? session.subscription ?? '');
       if (cur && cur.stripe_subscription === subId && cur.status !== 'canceled') return { handled: 'duplicate' };
       const sub = subObj ?? (await fetchSubscription(app, subId));
-      const fields = sub ? fromStripeSub(app, sub) : { billing: 'stripe' as const, status: (plan.trial_days ? 'trialing' : 'active') as SubStatus, stripe_subscription: subId, stripe_customer: String(session.customer ?? '') };
-      upsertSubscription(app, {
+      const fields = sub ? await fromStripeSub(app, sub) : { billing: 'stripe' as const, status: (plan.trial_days ? 'trialing' : 'active') as SubStatus, stripe_subscription: subId, stripe_customer: String(session.customer ?? '') };
+      await upsertSubscription(app, {
         location_id: loc.id,
         plan_id: plan.id,
         interval: md.interval === 'year' ? 'year' : 'month',
@@ -703,7 +703,7 @@ export const saasModule: Module = {
         ...fields,
         email: normalizeEmail(session.customer_details?.email || session.customer_email || ''),
       });
-      logSaasEvent(app, loc.id, 'subscribed', `${plan.name} per Stripe`);
+      await logSaasEvent(app, loc.id, 'subscribed', `${plan.name} per Stripe`);
       return { handled: 'subscribed', locationId: loc.id };
     }
 
@@ -718,8 +718,8 @@ export const saasModule: Module = {
       if (cur.stripe_subscription && fields.stripe_subscription !== cur.stripe_subscription && cur.status !== 'canceled') return { handled: 'ignored' };
       const next = (await upsertSubscription(app, { ...fields, location_id: cur.location_id, plan_id: fields.plan_id ?? cur.plan_id }));
       if (next.status !== cur.status) await logSaasEvent(app, cur.location_id, next.status === 'active' && ['past_due', 'paused'].includes(cur.status) ? 'reactivated' : next.status, `Stripe: ${STATUS_LABEL[cur.status]} → ${STATUS_LABEL[next.status]}`);
-      if (next.plan_id !== cur.plan_id) logSaasEvent(app, cur.location_id, 'plan_changed', `${(await planById(app, cur.plan_id))?.name ?? '?'} → ${(await planById(app, next.plan_id))?.name ?? '?'} (Stripe)`);
-      if (next.cancel_at_period_end !== cur.cancel_at_period_end) logSaasEvent(app, cur.location_id, next.cancel_at_period_end ? 'cancel_scheduled' : 'cancel_undone', next.cancel_at_period_end ? 'Kündigung zum Laufzeitende (Stripe)' : 'Kündigung zurückgenommen (Stripe)');
+      if (next.plan_id !== cur.plan_id) await logSaasEvent(app, cur.location_id, 'plan_changed', `${(await planById(app, cur.plan_id))?.name ?? '?'} → ${(await planById(app, next.plan_id))?.name ?? '?'} (Stripe)`);
+      if (next.cancel_at_period_end !== cur.cancel_at_period_end) await logSaasEvent(app, cur.location_id, next.cancel_at_period_end ? 'cancel_scheduled' : 'cancel_undone', next.cancel_at_period_end ? 'Kündigung zum Laufzeitende (Stripe)' : 'Kündigung zurückgenommen (Stripe)');
       return { handled: 'subscription_synced', locationId: cur.location_id, status: next.status };
     }
 
@@ -729,12 +729,12 @@ export const saasModule: Module = {
       if (!cur) return { handled: 'ignored' };
       if (paid) {
         if (!['past_due', 'paused'].includes(cur.status)) return { handled: 'paid' };
-        upsertSubscription(app, { location_id: cur.location_id, plan_id: cur.plan_id, ...transition(cur, 'active', new Date(), (await settings()).grace_days) });
-        logSaasEvent(app, cur.location_id, 'reactivated', 'Zahlung eingegangen – Konto wieder aktiv');
+        await upsertSubscription(app, { location_id: cur.location_id, plan_id: cur.plan_id, ...transition(cur, 'active', new Date(), (await settings()).grace_days) });
+        await logSaasEvent(app, cur.location_id, 'reactivated', 'Zahlung eingegangen – Konto wieder aktiv');
         return { handled: 'reactivated', locationId: cur.location_id };
       }
       const next = (await upsertSubscription(app, { location_id: cur.location_id, plan_id: cur.plan_id, ...transition(cur, 'past_due', new Date(), (await settings()).grace_days) }));
-      if (cur.status !== next.status) logSaasEvent(app, cur.location_id, 'past_due', `Zahlung fehlgeschlagen – Kulanz bis ${fmtDate(next.grace_until)}`);
+      if (cur.status !== next.status) await logSaasEvent(app, cur.location_id, 'past_due', `Zahlung fehlgeschlagen – Kulanz bis ${fmtDate(next.grace_until)}`);
       return { handled: 'payment_failed', locationId: cur.location_id, status: next.status };
     }
 
@@ -847,7 +847,7 @@ export const saasModule: Module = {
           );
           if (c.amount_cents > 0) {
             out.push({ location_id: sub.location_id, month: u.month, metric, quantity: c.qty, amount_cents: c.amount_cents, stripe_id: stripeId, error });
-            if (stripeId) logSaasEvent(app, sub.location_id, 'usage_billed', `${c.qty} ${metric} (${u.month}) → ${(c.amount_cents / 100).toFixed(2)} ${plan.currency}`);
+            if (stripeId) await logSaasEvent(app, sub.location_id, 'usage_billed', `${c.qty} ${metric} (${u.month}) → ${(c.amount_cents / 100).toFixed(2)} ${plan.currency}`);
           }
         }
       }
@@ -863,8 +863,8 @@ export const saasModule: Module = {
       const at = new Date();
       for (const sub of (await db.all<Subscription>(`SELECT * FROM saas_subscriptions WHERE status = 'past_due' AND grace_until IS NOT NULL AND grace_until <= ?`, at.toISOString()))) {
         if (!graceExpired(sub, at)) continue;
-        upsertSubscription(app, { location_id: sub.location_id, plan_id: sub.plan_id, ...transition(sub, 'paused', at, (await settings()).grace_days) });
-        logSaasEvent(app, sub.location_id, 'paused', 'Kulanzzeit abgelaufen – Konto pausiert (nur lesen)');
+        await upsertSubscription(app, { location_id: sub.location_id, plan_id: sub.plan_id, ...transition(sub, 'paused', at, (await settings()).grace_days) });
+        await logSaasEvent(app, sub.location_id, 'paused', 'Kulanzzeit abgelaufen – Konto pausiert (nur lesen)');
       }
       if (Date.now() - lastReport < 3600_000) return;
       lastReport = Date.now();

@@ -7,8 +7,8 @@ import { client } from './security-fixtures.js';
 let c: CogneeApp;
 afterEach(async () => c && (await c.close()));
 
-const rows = (sql: string, ...p: any[]) => c.t.app.db.all<any>(sql, ...p);
-const audit = (like = 'cognee.%') => rows(`SELECT action, summary, actor, via FROM audit_log WHERE action LIKE ? ORDER BY at`, like);
+const rows = async (sql: string, ...p: any[]) => (await c.t.app.db.all<any>(sql, ...p));
+const audit = async (like = 'cognee.%') => (await rows(`SELECT action, summary, actor, via FROM audit_log WHERE action LIKE ? ORDER BY at`, like));
 
 async function wikiPage(loc: string, title: string, body: string, spaceId?: string) {
   const at = c.at(loc);
@@ -32,7 +32,7 @@ describe('the connection (agency)', () => {
     expect(r.data).toMatchObject({ configured: true, base_url: 'http://cognee:8000', auth_mode: 'password', email: 'gohigh@example.com', secret_set: true, hint: '…high', allow_private: true, locations_may_enable: true });
     expect(JSON.stringify(r.data)).not.toContain('pw-gohigh');
     expect(JSON.stringify((await c.admin('GET', '/api/agency/cognee')).data)).not.toContain('pw-gohigh');
-    const stored = rows(`SELECT value FROM agency_settings WHERE key = 'cognee'`)[0].value as string;
+    const stored = (await rows(`SELECT value FROM agency_settings WHERE key = 'cognee'`))[0].value as string;
     expect(stored).toMatch(/"secret_sealed":"v[12]:/);
     expect(stored).not.toContain('pw-gohigh');
     // A blank password keeps the stored one; changing the address does not lose it.
@@ -44,7 +44,7 @@ describe('the connection (agency)', () => {
   it('checks what it is given', async () => {
     c = await cogneeApp();
     const put = (b: Record<string, unknown>) => c.admin('PUT', '/api/agency/cognee', b);
-    expect((await put({ base_url: 'not a url', email: 'a@b.de', password: 'x' })).data.error).toMatch(/Adresse ungültig/);
+    expect((await put({ base_url: 'not a url', email: 'a@b.de', password: 'x' })).data.error).toMatch(/Invalid address/);
     expect((await put({ base_url: 'http://cognee.example.com', email: 'a@b.de', password: 'x' })).data.error).toMatch(/https/);
     expect((await put({ base_url: 'https://cognee.example.com', email: 'kaputt', password: 'x' })).data.error).toMatch(/E-Mail/);
     expect((await put({ base_url: 'https://cognee.example.com', email: 'a@b.de' })).data.error).toMatch(/Passwort/);
@@ -61,7 +61,7 @@ describe('the connection (agency)', () => {
     expect(ok.version).toBe('1.6.2');
     expect(ok.steps.map((s: any) => [s.key, s.ok])).toEqual([['health', true], ['access', true], ['login', true], ['datasets', true]]);
     expect((await c.admin('GET', '/api/agency/cognee')).data.last_test).toMatchObject({ ok: true, version: '1.6.2' });
-    expect(audit('cognee.test')[0].summary).toBe('Verbindungstest: ok, 0 HyperLevel-Datasets');
+    expect((await audit('cognee.test'))[0].summary).toBe('Verbindungstest: ok, 0 HyperLevel-Datasets');
 
     // Unsaved values can be tested without replacing the saved ones.
     const bad = (await c.admin('POST', '/api/agency/cognee/test', { base_url: 'http://cognee:8000', password: 'falsch', allow_private: true })).data;
@@ -84,7 +84,7 @@ describe('the connection (agency)', () => {
     const put = await c.admin('PUT', `/api/agency/cognee/locations/${c.A}/account`, { auth_mode: 'password', email: 'own@example.com', password: 'pw-own' });
     expect(put.data).toMatchObject({ ok: true, account: 'override', email: 'own@example.com' });
     expect(JSON.stringify(put.data)).not.toContain('pw-own');
-    expect(rows('SELECT secret_sealed FROM cognee_accounts')[0].secret_sealed).toMatch(/^v[12]:/);
+    expect((await rows('SELECT secret_sealed FROM cognee_accounts'))[0].secret_sealed).toMatch(/^v[12]:/);
     expect((await c.admin('POST', `/api/agency/cognee/locations/${c.A}/test`, {})).data.ok).toBe(true);
     await wikiPage(c.A, 'Seite', 'Text für den eigenen Zugang');
     await c.share(c.A);
@@ -143,7 +143,7 @@ describe('asking the memory', () => {
     expect((await c.at(c.A)('GET', '/api/cognee/recall?q=x')).data.error).toMatch(/noch nicht eingerichtet/);
     expect((await c.at(c.A)('GET', '/api/cognee/info')).data).toMatchObject({ enabled: true, connected: false, can_ask: false });
     await c.connect();
-    expect((await c.at(c.A)('GET', '/api/cognee/info')).data).toMatchObject({ enabled: true, connected: true, can_ask: true, can_remember: false, types: [{ key: 'wiki', label: 'Wiki & Dokumente' }] });
+    expect((await c.at(c.A)('GET', '/api/cognee/info')).data).toMatchObject({ enabled: true, connected: true, can_ask: true, can_remember: false, types: [{ key: 'wiki', label: 'Wiki & documents' }] });
     expect((await c.at(c.A)('GET', '/api/cognee/recall')).status).toBe(400); // no question
   });
 
@@ -156,7 +156,7 @@ describe('asking the memory', () => {
     const r = (await c.at(c.A)('GET', '/api/cognee/recall?q=Onboarding%20Ziele')).data;
     expect(r.searched).toEqual(['wiki']);
     expect(r.results).toHaveLength(1);
-    expect(r.results[0]).toMatchObject({ type: 'wiki', type_label: 'Wiki & Dokumente', title: 'Onboarding-Ablauf', link: `/app/wiki/${page.id}` });
+    expect(r.results[0]).toMatchObject({ type: 'wiki', type_label: 'Wiki & documents', title: 'Onboarding-Ablauf', link: `/app/wiki/${page.id}` });
     expect(r.results[0].snippet).toContain('besprechen wir zuerst die Ziele');
     expect(r.results[0].snippet).not.toContain('HyperLevel ·');
     expect(r.mode).toBe('snippets');
@@ -165,8 +165,8 @@ describe('asking the memory', () => {
     expect(a).toMatchObject({ mode: 'answer', answer: `Antwort aus gh_${c.A}_wiki` }); // one dataset: no label
     expect(a.results.length).toBeGreaterThan(0);
     // Counts in the audit log, never the question or the passages.
-    const log = audit('cognee.search');
-    expect(log.map((l) => l.summary)).toEqual(['Gedächtnis befragt: 1 Treffer in Wiki & Dokumente', 'Gedächtnis befragt: 1 Treffer in Wiki & Dokumente, mit Antwort']);
+    const log = (await audit('cognee.search'));
+    expect(log.map((l) => l.summary)).toEqual(['Gedächtnis befragt: 1 Treffer in Wiki & documents', 'Gedächtnis befragt: 1 Treffer in Wiki & documents, mit Antwort']);
     expect(JSON.stringify(log)).not.toMatch(/Onboarding|Ziele/);
   });
 
@@ -209,7 +209,7 @@ describe('asking the memory', () => {
     await c.idle(); // the question queued the deletion and started a background cycle that tries it (and meets the 503)
     const st = (await c.at(c.A)('GET', '/api/cognee/admin/status')).data;
     expect(st.pending_deletions).toBe(1);
-    expect(st.warnings.some((w: any) => /Löschung/.test(w.text))).toBe(true);
+    expect(st.warnings.some((w: any) => /deletion/.test(w.text))).toBe(true);
   });
 
   it('lets a member ask only about what their areas allow – and only if the sub-account lets members ask', async () => {
@@ -295,8 +295,8 @@ describe('remembering a note', () => {
     await c.sync(c.A);
     expect((await writer('GET', '/api/cognee/memories')).data[0].synced).toBe(true);
     expect((await c.at(c.A)('GET', '/api/cognee/recall?q=Rechnungen')).data.results[0]).toMatchObject({ type: 'memory', title: expect.stringContaining('Gemerkter Hinweis') });
-    expect(audit('cognee.remember')[0].summary).toBe('Hinweis zum Merken gespeichert (36 Zeichen)');
-    expect(JSON.stringify(audit())).not.toContain('Buchhaltung');
+    expect((await audit('cognee.remember'))[0].summary).toBe('Hinweis zum Merken gespeichert (36 Zeichen)');
+    expect(JSON.stringify((await audit()))).not.toContain('Buchhaltung');
   });
 });
 

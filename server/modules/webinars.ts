@@ -141,16 +141,16 @@ export const webinarsModule: Module = {
     });
     const nextSession = async (w: Webinar): Promise<string | null> => (w.status === 'published' ? ((await bookable(app, w)).find((s) => s.kind !== 'ondemand')?.start ?? null) : null);
 
-    const outFull = (w: Webinar) => ({
+    const outFull = async (w: Webinar) => ({
       ...w,
       urls: urlsOf(app, w),
-      tz: webinarTz(app, w),
-      upcoming: w.status === 'published' || w.schedule.fixed.enabled || w.schedule.dates.length || w.schedule.jit.enabled || w.schedule.ondemand.enabled ? bookable(app, w) : [],
+      tz: (await webinarTz(app, w)),
+      upcoming: w.status === 'published' || w.schedule.fixed.enabled || w.schedule.dates.length || w.schedule.jit.enabled || w.schedule.ondemand.enabled ? await bookable(app, w) : [],
       problems: publishProblems(w),
-      counts: counts(w.id),
+      counts: await counts(w.id),
     });
     const counts = async (webinarId: string) => {
-      const r = (await db.get<{ n: number; a: number; c: number }>(`SELECT COUNT(*) n, SUM(attended_at IS NOT NULL) a, SUM(status = 'cancelled') c FROM webinar_registrations WHERE webinar_id = ?`, webinarId));
+      const r = (await db.get<{ n: number; a: number; c: number }>(`SELECT COUNT(*) n, SUM(CASE WHEN attended_at IS NOT NULL THEN 1 ELSE 0 END) a, SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) c FROM webinar_registrations WHERE webinar_id = ?`, webinarId));
       return { registrations: Number(r?.n ?? 0) - Number(r?.c ?? 0), attended: Number(r?.a ?? 0), cancelled: Number(r?.c ?? 0), questions: Number((await db.get<{ n: number }>('SELECT COUNT(*) n FROM webinar_questions WHERE webinar_id = ?', webinarId))?.n ?? 0) };
     };
 
@@ -171,7 +171,7 @@ export const webinarsModule: Module = {
       const agg = new Map(
         (await db
           .all<{ webinar_id: string; n: number; a: number; up: number }>(
-            `SELECT webinar_id, COUNT(*) n, SUM(attended_at IS NOT NULL) a, SUM(CASE WHEN session_start > ? THEN 1 ELSE 0 END) up FROM webinar_registrations WHERE location_id = ? AND status = 'registered' GROUP BY webinar_id`,
+            `SELECT webinar_id, COUNT(*) n, SUM(CASE WHEN attended_at IS NOT NULL THEN 1 ELSE 0 END) a, SUM(CASE WHEN session_start > ? THEN 1 ELSE 0 END) up FROM webinar_registrations WHERE location_id = ? AND status = 'registered' GROUP BY webinar_id`,
             nowIso,
             ctx.locationId,
           ))
@@ -189,10 +189,10 @@ export const webinarsModule: Module = {
       const slugs = new Set((await db.all<{ slug: string }>('SELECT slug FROM webinars')).map((r) => r.slug));
       const row = { id: newId(), location_id: ctx.locationId, slug: uniqueSlug(String(b.slug || input.title), (s) => slugs.has(s)), ...input, created_by: actor(ctx), created_at: now(), updated_at: now() };
       await db.insert('webinars', row);
-      return outFull((await getWebinar(app, { id: row.id }))!);
+      return await outFull((await getWebinar(app, { id: row.id }))!);
     });
 
-    router.get('/api/webinars/:id', 'location', async (ctx) => outFull((await mine(ctx))));
+    router.get('/api/webinars/:id', 'location', async (ctx) => await outFull((await mine(ctx))));
 
     router.patch('/api/webinars/:id', 'location', async (ctx) => {
       const w = (await mine(ctx));
@@ -209,15 +209,15 @@ export const webinarsModule: Module = {
       }
       await checkRefs(ctx.locationId, w.id, input);
       // The video changed away from an upload: the file goes (and with it its disk space).
-      if (input.video.type !== 'upload' && w.video.type === 'upload') removeFiles(w.id);
-      else if (input.video.type === 'upload') removeFiles(w.id, input.video.upload_id);
+      if (input.video.type !== 'upload' && w.video.type === 'upload') await removeFiles(w.id);
+      else if (input.video.type === 'upload') await removeFiles(w.id, input.video.upload_id);
       await db.update('webinars', w.id, { ...input, slug, updated_at: now() }, ctx.locationId);
-      return outFull((await getWebinar(app, { id: w.id }))!);
+      return await outFull((await getWebinar(app, { id: w.id }))!);
     });
 
     router.delete('/api/webinars/:id', 'location', async (ctx) => {
       const w = (await mine(ctx));
-      removeFiles(w.id);
+      await removeFiles(w.id);
       await db.run('DELETE FROM webinars WHERE id = ? AND location_id = ?', w.id, ctx.locationId);
       return { ok: true, id: w.id, title: w.title };
     });
@@ -239,13 +239,13 @@ export const webinarsModule: Module = {
           await db.run('UPDATE webinars SET video = ? WHERE id = ?', JSON.stringify({ type: 'upload', upload_id: uid, name: up.name }), wid);
         }
       }
-      return outFull((await getWebinar(app, { id: wid }))!);
+      return await outFull((await getWebinar(app, { id: wid }))!);
     });
 
     // --- sessions, registrations, numbers -----------------------------------------------------------------------------
     router.get('/api/webinars/:id/sessions', 'location', async (ctx) => {
       const w = (await mine(ctx));
-      return { tz: webinarTz(app, w), sessions: bookable(app, w) };
+      return { tz: (await webinarTz(app, w)), sessions: (await bookable(app, w)) };
     });
 
     router.get('/api/webinars/:id/registrations', 'location', async (ctx) => {
@@ -317,7 +317,7 @@ export const webinarsModule: Module = {
       const w = (await mine(ctx));
       const reg = (await getRegistration(app, ctx.params.rid));
       if (!reg || reg.webinar_id !== w.id || reg.location_id !== ctx.locationId) throw notFound('Anmeldung nicht gefunden');
-      cancelRegistration(app, w, reg, actor(ctx) || 'Team');
+      await cancelRegistration(app, w, reg, actor(ctx) || 'Team');
       return { ok: true, id: reg.id };
     });
 
@@ -403,7 +403,7 @@ export const webinarsModule: Module = {
       if (complete) {
         // The finished file becomes the webinar's video; an earlier file is deleted.
         await db.run('UPDATE webinars SET video = ?, updated_at = ? WHERE id = ?', JSON.stringify({ type: 'upload', upload_id: up.id, name: up.name }), now(), w.id);
-        removeFiles(w.id, up.id);
+        await removeFiles(w.id, up.id);
       }
       return { id: up.id, received, complete };
     });

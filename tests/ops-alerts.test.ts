@@ -93,18 +93,18 @@ describe('/healthz and alerts', () => {
     expect(disk1.map((m) => m.to).sort()).toEqual(['bereitschaft@example.com', 'ops@example.com']);
     expect(disk1[0].subject).toMatch(/^\[Alert\]/);
     expect(hooks.filter((h) => h.body.includes('Disk space'))).toHaveLength(1);
-    const open = t.app.db.get<{ status: string; sent: string }>(`SELECT * FROM ops_alerts WHERE key = 'disk_low' AND status = 'firing'`)!;
+    const open = (await t.app.db.get<{ status: string; sent: string }>(`SELECT * FROM ops_alerts WHERE key = 'disk_low' AND status = 'firing'`))!;
     expect(open.sent).toContain('email: 2');
     expect(open.sent).toContain('webhook: ok');
     expect(open.sent).toMatch(/push: \d/);
     // six hours later: one reminder
-    t.app.db.run(`UPDATE ops_alerts SET last_sent_at = ? WHERE key = 'disk_low'`, new Date(Date.now() - 7 * 3600_000).toISOString());
+    await t.app.db.run(`UPDATE ops_alerts SET last_sent_at = ? WHERE key = 'disk_low'`, new Date(Date.now() - 7 * 3600_000).toISOString());
     await t.app.services.ops.evaluate();
     expect(mails.filter((m) => m.subject.includes('still active'))).toHaveLength(2);
     disk = 40;
     await t.app.services.ops.evaluate();
     expect(mails.some((m) => m.subject.startsWith('[Resolved]'))).toBe(true);
-    expect(t.app.db.get(`SELECT 1 AS x FROM ops_alerts WHERE key = 'disk_low' AND status = 'firing'`)).toBeUndefined();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM ops_alerts WHERE key = 'disk_low' AND status = 'firing'`))).toBeUndefined();
   });
 
   it('notices an old backup and a stalled scheduler', async () => {
@@ -115,7 +115,7 @@ describe('/healthz and alerts', () => {
     const r = await t.app.services.ops.evaluate();
     expect(r.checks.backup).toMatchObject({ status: 'fail' });
     expect(r.checks.tick).toMatchObject({ status: 'fail' });
-    const keys = t.app.db.all<{ key: string }>(`SELECT key FROM ops_alerts WHERE status = 'firing'`).map((a) => a.key);
+    const keys = (await t.app.db.all<{ key: string }>(`SELECT key FROM ops_alerts WHERE status = 'firing'`)).map((a) => a.key);
     expect(keys).toEqual(expect.arrayContaining(['backup_stale', 'tick_stalled']));
     expect((await t.api.raw('/healthz')).status).toBe(200);
     expect(await (await t.api.raw('/healthz?strict=1')).text()).toBe('degraded: tick, backup');
@@ -123,7 +123,7 @@ describe('/healthz and alerts', () => {
     delete t.app.services.opsLastTick;
     t.app.config.tickMs = tickMs;
     await t.app.services.ops.evaluate();
-    expect(t.app.db.all(`SELECT key FROM ops_alerts WHERE status = 'firing'`)).toEqual([]);
+    expect((await t.app.db.all(`SELECT key FROM ops_alerts WHERE status = 'firing'`))).toEqual([]);
   });
 
   it('spots a spike of unexpected server errors', async () => {
@@ -132,7 +132,7 @@ describe('/healthz and alerts', () => {
     });
     for (let i = 0; i < 22; i++) expect((await t.api.raw('/api/test-kaputt')).status).toBe(500);
     await t.app.services.ops.evaluate();
-    expect(t.app.db.get(`SELECT * FROM ops_alerts WHERE key = 'error_spike' AND status = 'firing'`)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT * FROM ops_alerts WHERE key = 'error_spike' AND status = 'firing'`))).toBeTruthy();
   });
 
   it('one-off events are deduplicated; the admin page lists channels and alerts; test alert', async () => {

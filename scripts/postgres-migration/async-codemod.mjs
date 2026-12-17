@@ -88,6 +88,37 @@ function isFunctionLike(n) {
   );
 }
 
+function symbolIsAsyncSymbol(checker, sym) {
+  if (sym && (sym.flags & ts.SymbolFlags.Alias)) sym = checker.getAliasedSymbol(sym);
+  const decs = sym?.declarations ?? [];
+  return decs.some((d) => {
+    if (ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d)) return isAsyncFn(d);
+    if (ts.isVariableDeclaration(d) && d.initializer && isFunctionLike(d.initializer)) return isAsyncFn(d.initializer);
+    return false;
+  });
+}
+function symbolIsAsyncFn(checker, node) {
+  return symbolIsAsyncSymbol(checker, checker.getSymbolAtLocation(node));
+}
+
+function typeReturnsPromise(checker, type) {
+  if (!type) return false;
+  return type.getCallSignatures().some((sig) => {
+    const rt = sig.getReturnType();
+    if (rt.symbol?.name === 'Promise' || rt.aliasSymbol?.name === 'Promise') return true;
+    if (rt.isUnion()) return rt.types.some((t) => t.symbol?.name === 'Promise' || t.aliasSymbol?.name === 'Promise');
+    return false;
+  });
+}
+function fnReturnsPromise(checker, fn) {
+  return typeReturnsPromise(checker, checker.getTypeAtLocation(fn));
+}
+function symbolReturnsPromise(checker, sym, atNode) {
+  if (sym && (sym.flags & ts.SymbolFlags.Alias)) sym = checker.getAliasedSymbol(sym);
+  if (!sym) return false;
+  return typeReturnsPromise(checker, checker.getTypeOfSymbolAtLocation(sym, atNode));
+}
+
 function enclosingFunction(node) {
   let p = node.parent;
   while (p) {
@@ -177,18 +208,31 @@ function runPass(passIndex) {
     const visitSvc = (node) => {
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left)) {
         const leftText = node.left.expression.getText(sf);
-        if (leftText === 'app.services' || leftText.endsWith('.services')) {
-          const prop = node.left.name.text;
+        let baseProp = null;
+        if (leftText === 'app.services' || leftText.endsWith('.services')) baseProp = node.left.name.text;
+        else {
+          const nm = /(?:^|\.)services\.([A-Za-z0-9_]+)$/.exec(leftText);
+          if (nm) baseProp = `${nm[1]}.${node.left.name.text}`;
+        }
+        if (baseProp) {
           const rhs = node.right;
-          if ((isFunctionLike(rhs) && (isAsyncFn(rhs) || convertedDeclKeys.has(declKey(rhs))))) {
-            asyncServiceProps.add(prop);
+          if (isFunctionLike(rhs) && (isAsyncFn(rhs) || convertedDeclKeys.has(declKey(rhs)) || fnReturnsPromise(checker, rhs))) {
+            asyncServiceProps.add(baseProp);
+          } else if (ts.isIdentifier(rhs) && (symbolIsAsyncFn(checker, rhs) || symbolReturnsPromise(checker, checker.getSymbolAtLocation(rhs), rhs))) {
+            asyncServiceProps.add(baseProp);
           } else if (ts.isObjectLiteralExpression(rhs)) {
             for (const p of rhs.properties) {
-              if ((ts.isMethodDeclaration(p) || (ts.isPropertyAssignment(p) && isFunctionLike(p.initializer))) && p.name && ts.isIdentifier(p.name)) {
-                const fn = ts.isMethodDeclaration(p) ? p : p.initializer;
-                if (isAsyncFn(fn) || convertedDeclKeys.has(declKey(fn))) {
-                  asyncServiceProps.add(`${prop}.${p.name.text}`);
-                }
+              const pname = p.name && ts.isIdentifier(p.name) ? p.name.text : null;
+              if (!pname) continue;
+              const key = `${baseProp}.${pname}`;
+              if (ts.isMethodDeclaration(p)) {
+                if (isAsyncFn(p) || convertedDeclKeys.has(declKey(p)) || fnReturnsPromise(checker, p)) asyncServiceProps.add(key);
+              } else if (ts.isPropertyAssignment(p)) {
+                if (isFunctionLike(p.initializer) && (isAsyncFn(p.initializer) || convertedDeclKeys.has(declKey(p.initializer)) || fnReturnsPromise(checker, p.initializer))) asyncServiceProps.add(key);
+                else if (ts.isIdentifier(p.initializer) && symbolReturnsPromise(checker, checker.getSymbolAtLocation(p.initializer), p.initializer)) asyncServiceProps.add(key);
+              } else if (ts.isShorthandPropertyAssignment(p)) {
+                const vsym = checker.getShorthandAssignmentValueSymbol(p);
+                if (symbolIsAsyncSymbol(checker, vsym) || symbolReturnsPromise(checker, vsym, p.name)) asyncServiceProps.add(key);
               }
             }
           }
@@ -256,6 +300,15 @@ function runPass(passIndex) {
 
         // Check if this call expression itself must be awaited
         if (!isAlreadyAwaited(node)) {
+          const parent = node.parent;
+          if (ts.isPropertyAccessExpression(parent) && parent.expression === node && ['then', 'catch', 'finally'].includes(parent.name.text)) {
+            ts.forEachChild(node, visit);
+            return;
+          }
+          if (ts.isVoidExpression(parent)) {
+            ts.forEachChild(node, visit);
+            return;
+          }
           let needsAwait = false;
           if (ts.isPropertyAccessExpression(node.expression)) {
             const prop = node.expression.name.text;
@@ -269,10 +322,10 @@ function runPass(passIndex) {
             }
             // app.services.<prop>(...) or app.services.<prop>.<subProp>(...)
             const exprText = node.expression.expression.getText(sf);
-            if ((exprText === 'app.services' || exprText.endsWith('.services')) && asyncServiceProps.has(prop)) {
+            if (/(?:^|\.)services$/.test(exprText) && asyncServiceProps.has(prop)) {
               needsAwait = true;
             }
-            const mSvc = /^(?:app|a|instance\.app)\.services\.([A-Za-z0-9_]+)$/.exec(exprText);
+            const mSvc = /(?:^|\.)services\.([A-Za-z0-9_]+)$/.exec(exprText);
             if (mSvc && asyncServiceProps.has(`${mSvc[1]}.${prop}`)) {
               needsAwait = true;
             }

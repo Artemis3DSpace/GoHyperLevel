@@ -169,7 +169,7 @@ beforeAll(async () => {
   t.app.services.emailTransports = { capture: async (_l: any, mail: any) => (mails.push({ to: mail.to, subject: mail.subject, html: mail.html, text: mail.text }), { status: 'sent', providerId: `m${mails.length}` }) };
   await t.api.patch('/api/location', { settings: { email: { provider: 'capture', fromEmail: 'info@absender.example' } } });
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 describe('template gallery: API', () => {
   it('lists templates with category counts that follow the search', async () => {
@@ -263,7 +263,7 @@ describe('template gallery: API', () => {
     const foreign = (await t.api.post('/api/campaigns', { name: 'Fremd', subject: 'x', body: 'y' })).data;
     t.api.setLocation(loc);
     expect((await t.api.post('/api/email-gallery/newsletter-klassisch/use', { campaign_id: foreign.id })).status).toBe(404);
-    expect(t.app.db.get<any>('SELECT design FROM campaigns WHERE id = ?', foreign.id).design).toBeNull();
+    expect((await t.app.db.get<any>('SELECT design FROM campaigns WHERE id = ?', foreign.id)).design).toBeNull();
   });
 
   it('can be used from MCP: list, search, and copy', async () => {

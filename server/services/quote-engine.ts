@@ -79,7 +79,14 @@ const todayOf = async (app: App, loc: string) => ymdInTz(new Date(), (await tzOf
 
 const asHttp = <T>(fn: () => T): T => {
   try {
-    return fn();
+    const r = fn();
+    if (r && typeof (r as any).then === 'function') {
+      return (r as any).catch((e: unknown) => {
+        if (e instanceof LineError) throw bad(e.message);
+        throw e;
+      });
+    }
+    return r;
   } catch (e) {
     if (e instanceof LineError) throw bad(e.message);
     throw e;
@@ -141,7 +148,7 @@ export async function createQuote(app: App, loc: string, dealId: string, o: { us
     updated_at: now(),
   };
   await app.db.insert('deal_quotes', row);
-  logActivity(app, loc, deal.contact_id, 'quote.created', `Quote "${row.title}" created for "${deal.name}"`, { quote_id: row.id });
+  await logActivity(app, loc, deal.contact_id, 'quote.created', `Quote "${row.title}" created for "${deal.name}"`, { quote_id: row.id });
   return (await getQuote(app, loc, row.id))!;
 }
 
@@ -167,7 +174,7 @@ export async function updateQuote(app: App, loc: string, q: QuoteRow, b: Record<
   if (b.valid_until !== undefined) {
     if (['accepted', 'declined', 'void'].includes(q.status)) throw new HttpError(409, 'This quote is closed');
     patch.valid_until = cleanYmdOrNull(b.valid_until);
-    if (q.status === 'expired' && (!patch.valid_until || patch.valid_until >= todayOf(app, loc))) patch.status = 'sent';
+    if (q.status === 'expired' && (!patch.valid_until || patch.valid_until >= (await todayOf(app, loc)))) patch.status = 'sent';
   }
   const doc: QuoteDoc = patch.doc ?? q.doc;
   const mode: TaxMode = patch.tax_mode ?? q.tax_mode;
@@ -216,7 +223,7 @@ export async function duplicateQuote(app: App, loc: string, q: QuoteRow, userId:
     updated_at: now(),
   };
   await app.db.insert('deal_quotes', copy);
-  logActivity(app, loc, q.contact_id, 'quote.created', `Quote "${q.title}": version ${copy.revision} created`, { quote_id: copy.id });
+  await logActivity(app, loc, q.contact_id, 'quote.created', `Quote "${q.title}": version ${copy.revision} created`, { quote_id: copy.id });
   return (await getQuote(app, loc, copy.id))!;
 }
 
@@ -260,9 +267,9 @@ export async function quoteOut(app: App, q: QuoteRow, sel?: Selection | null) {
         return null;
       }
     })(),
-    estimate: doc(q.estimate_id),
-    invoice: doc(q.invoice_id),
-    final_invoice: doc(q.final_invoice_id),
+    estimate: (await doc(q.estimate_id)),
+    invoice: (await doc(q.invoice_id)),
+    final_invoice: (await doc(q.final_invoice_id)),
   };
 }
 
@@ -346,7 +353,7 @@ async function sendQuoteNow(app: App, loc: string, q0: QuoteRow, o: SendOpts): P
   }
   const out = (await getQuote(app, loc, q.id))!;
   if (first) {
-    logActivity(app, loc, q.contact_id, 'quote.sent', `Quote ${out.number} "${out.title}" ${deliver ? 'sent' : 'approved'} (${centsToMoney(totals.total_cents, out.currency)})`, { quote_id: out.id });
+    await logActivity(app, loc, q.contact_id, 'quote.sent', `Quote ${out.number} "${out.title}" ${deliver ? 'sent' : 'approved'} (${centsToMoney(totals.total_cents, out.currency)})`, { quote_id: out.id });
     app.events.emit(loc, 'quote.sent', { contactId: q.contact_id, quote: eventQuote(out) });
   }
   return { quote: out, message };
@@ -359,7 +366,7 @@ export async function markViewed(app: App, q: QuoteRow): Promise<void> {
   if (q.status !== 'sent') return;
   const r = (await app.db.run(`UPDATE deal_quotes SET status = 'viewed', viewed_at = ?, updated_at = ? WHERE id = ? AND status = 'sent'`, now(), now(), q.id));
   if (!r.changes) return;
-  logActivity(app, q.location_id, q.contact_id, 'quote.viewed', `Quote ${q.number} viewed`, { quote_id: q.id });
+  await logActivity(app, q.location_id, q.contact_id, 'quote.viewed', `Quote ${q.number} viewed`, { quote_id: q.id });
   app.events.emit(q.location_id, 'quote.viewed', { contactId: q.contact_id, quote: eventQuote({ ...q, status: 'viewed' }) });
 }
 
@@ -367,7 +374,7 @@ export async function voidQuote(app: App, loc: string, q: QuoteRow, reason = '')
   if (q.status === 'accepted') throw new HttpError(409, 'An accepted quote remains in place – it has already been signed');
   if (q.status === 'void') return q;
   await app.db.run(`UPDATE deal_quotes SET status = 'void', note = ?, updated_at = ? WHERE id = ?`, reason.slice(0, 300), now(), q.id);
-  logActivity(app, loc, q.contact_id, 'quote.void', `Quote ${q.number || q.title} withdrawn`, { quote_id: q.id });
+  await logActivity(app, loc, q.contact_id, 'quote.void', `Quote ${q.number || q.title} withdrawn`, { quote_id: q.id });
   return (await getQuote(app, loc, q.id))!;
 }
 
@@ -377,7 +384,7 @@ export async function declineQuote(app: App, q: QuoteRow, reason: string): Promi
   if (!OPEN_STATUSES.includes(q.status)) throw new HttpError(409, 'This quote can no longer be answered');
   const r = (await app.db.run(`UPDATE deal_quotes SET status = 'declined', declined_at = ?, decline_reason = ?, updated_at = ? WHERE id = ? AND status IN ('sent', 'viewed')`, now(), reason.slice(0, 1000), now(), q.id));
   if (!r.changes) throw new HttpError(409, 'This quote can no longer be answered');
-  logActivity(app, q.location_id, q.contact_id, 'quote.declined', `Quote ${q.number} declined${reason ? `: ${reason.slice(0, 120)}` : ''}`, { quote_id: q.id });
+  await logActivity(app, q.location_id, q.contact_id, 'quote.declined', `Quote ${q.number} declined${reason ? `: ${reason.slice(0, 120)}` : ''}`, { quote_id: q.id });
   void notifyTeam(app, q.location_id, `Quote declined: ${q.number}`, `${q.title}\nReason: ${reason || '–'}`);
   app.events.emit(q.location_id, 'quote.declined', { contactId: q.contact_id, quote: eventQuote({ ...q, status: 'declined' }), reason });
 }
@@ -455,7 +462,7 @@ export async function acceptQuote(app: App, tok: string, input: AcceptInput): Pr
     }));
     const contract = (await createSignedContract(app, { locationId: loc, contactId: q.contact_id, title: `Quote ${q.number}: ${q.title}`, content: text, signerName: name, signature: input.signature, ip: input.ip, userAgent: input.userAgent }));
     await app.db.run(`UPDATE invoices SET status = 'accepted', sent_at = COALESCE(sent_at, ?), updated_at = ? WHERE id = ?`, now(), now(), estimate.id);
-    invAudit(app, loc, estimate.id, 'quote.accepted', `accepted and signed online (${name})`, SYSTEM);
+    await invAudit(app, loc, estimate.id, 'quote.accepted', `accepted and signed online (${name})`, SYSTEM);
     await app.db.run(`UPDATE deal_quotes SET selection = ?, accepted_total_cents = ?, signer_name = ?, contract_id = ?, estimate_id = ?, updated_at = ? WHERE id = ?`, JSON.stringify(selection), totals.total_cents, name, contract.id, estimate.id, now(), q.id);
     return { contract, estimateId: estimate.id };
   }));
@@ -527,7 +534,7 @@ export async function expireQuotes(app: App, at = new Date()): Promise<number> {
     if (!q || !isExpired(q.valid_until, ymdInTz(at, (await tzOf(app, q.location_id))))) continue;
     if (!(await app.db.run(`UPDATE deal_quotes SET status = 'expired', updated_at = ? WHERE id = ? AND status IN ('sent', 'viewed')`, now(), q.id)).changes) continue;
     n++;
-    logActivity(app, q.location_id, q.contact_id, 'quote.expired', `Quote ${q.number} has expired`, { quote_id: q.id });
+    await logActivity(app, q.location_id, q.contact_id, 'quote.expired', `Quote ${q.number} has expired`, { quote_id: q.id });
     app.events.emit(q.location_id, 'quote.expired', { contactId: q.contact_id, quote: eventQuote({ ...q, status: 'expired' }) });
   }
   return n;
@@ -538,7 +545,7 @@ export async function invoicePaid(app: App, loc: string, invoiceId: string): Pro
   const q = parse((await app.db.get('SELECT * FROM deal_quotes WHERE location_id = ? AND invoice_id = ? AND paid_at IS NULL', loc, invoiceId)));
   if (!q) return;
   await app.db.run('UPDATE deal_quotes SET paid_at = ?, updated_at = ? WHERE id = ?', now(), now(), q.id);
-  logActivity(app, loc, q.contact_id, 'quote.paid', `${q.invoice_kind === 'partial' ? 'Deposit' : 'Invoice'} for quote ${q.number} paid`, { quote_id: q.id });
+  await logActivity(app, loc, q.contact_id, 'quote.paid', `${q.invoice_kind === 'partial' ? 'Deposit' : 'Invoice'} for quote ${q.number} paid`, { quote_id: q.id });
   app.events.emit(loc, 'quote.paid', { contactId: q.contact_id, quote: eventQuote(q) });
 }
 

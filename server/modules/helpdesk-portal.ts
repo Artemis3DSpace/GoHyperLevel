@@ -146,7 +146,7 @@ ${err ? `<p class="err" style="color:#dc2626">${escapeHtml(err)}</p>` : ''}<butt
 
     const PUBLIC_EVENTS = ['created', 'reply', 'auto_reply', 'customer_reply', 'status'];
     const detailPage = async (p: Portal, m: Member, t: any, notice = '') => {
-      const out = ticketOut(app, t);
+      const out = await ticketOut(app, t);
       const events = (await db.all(`SELECT e.*, u.name AS user_name FROM ticket_events e LEFT JOIN users u ON u.id = e.user_id WHERE e.ticket_id = ? AND e.type IN (${PUBLIC_EVENTS.map(() => '?').join(',')}) ORDER BY e.created_at, e.rowid`, t.id, ...PUBLIC_EVENTS));
       const team = escapeHtml(p.name);
       const items = events
@@ -204,7 +204,7 @@ ${err ? `<p class="err" style="color:#dc2626">${escapeHtml(err)}</p>` : ''}<butt
         const body = String(ctx.body?.body ?? '').trim().slice(0, 20_000);
         if (!body) return detailPage(p, m, t);
         const next = (await addCustomerMessage(app, t, { body, via: 'portal', channel: 'portal' }));
-        if (next.owner_id) void Promise.resolve(app.services.pushNotify?.({ userIds: [next.owner_id], kind: 'messages', title: `Reply on ticket #${next.number}`, body: body.slice(0, 140), url: `/app/tickets/${next.id}`, tag: `ticket-${next.id}` })).catch(() => {});
+        if (next.owner_id) void Promise.resolve((await app.services.pushNotify?.({ userIds: [next.owner_id], kind: 'messages', title: `Reply on ticket #${next.number}`, body: body.slice(0, 140), url: `/app/tickets/${next.id}`, tag: `ticket-${next.id}` }))).catch(() => {});
         return redirect(`${base(p)}/${t.number}?ok=1`, 303);
       }),
     );

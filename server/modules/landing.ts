@@ -193,10 +193,10 @@ export const landingModule: Module = {
       const calc = shared
         ? { input: parseCalc(q), mode: (q.get('m') === 'hl' || !mix.length ? 'hl' : 'mix') as 'mix' | 'hl', mix: q.getAll('t').filter((t) => keys.has(t)), shared: true }
         : defaultCalc(mix);
-      const apk = app.services.mobileAppInfo?.() as { version_name: string; size: number; sha256: string } | null | undefined;
+      const apk = (await app.services.mobileAppInfo?.()) as { version_name: string; size: number; sha256: string } | null | undefined;
       const p = (await prices());
       const home = pagePath('home', lang);
-      const waitlist = app.services.cloudWaitlist?.enabled() ? app.services.cloudWaitlist.view({ lang, back: home, plan: q.get('plan'), state: q.get('wl'), utm: q.get('utm_source') }) : undefined;
+      const waitlist = (await app.services.cloudWaitlist?.enabled()) ? (await app.services.cloudWaitlist.view({ lang, back: home, plan: q.get('plan'), state: q.get('wl'), utm: q.get('utm_source') })) : undefined;
       const d: LandingData = {
         kind,
         lang,

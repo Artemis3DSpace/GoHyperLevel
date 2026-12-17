@@ -78,7 +78,7 @@ export class BookingWriter {
         return;
       }
       await this.db.update('calendars', have.id, row, this.loc);
-      this.host.setId('calendar', rec.ext, have.id, print((await this.db.get('SELECT * FROM calendars WHERE id = ?', have.id))));
+      await this.host.setId('calendar', rec.ext, have.id, print((await this.db.get('SELECT * FROM calendars WHERE id = ?', have.id))));
       this.host.stat('calendars', 'updated');
       return;
     }
@@ -101,8 +101,8 @@ export class BookingWriter {
       created_at: now(),
       ...row,
     });
-    this.host.setId('calendar', rec.ext, cid, print((await this.db.get('SELECT * FROM calendars WHERE id = ?', cid))));
-    this.host.item('calendar', cid, rec.ext, true);
+    await this.host.setId('calendar', rec.ext, cid, print((await this.db.get('SELECT * FROM calendars WHERE id = ?', cid))));
+    await this.host.item('calendar', cid, rec.ext, true);
     this.host.stat('calendars', 'created');
   }
 
@@ -135,14 +135,14 @@ export class BookingWriter {
         return;
       }
       await this.db.update('appointments', have.id, row, this.loc);
-      this.host.setId('appointment', rec.ext, have.id, print((await this.db.get('SELECT * FROM appointments WHERE id = ?', have.id))));
+      await this.host.setId('appointment', rec.ext, have.id, print((await this.db.get('SELECT * FROM appointments WHERE id = ?', have.id))));
       this.host.stat('appointments', 'updated');
       return;
     }
     const aid = id();
     await this.db.insert('appointments', { id: aid, location_id: this.loc, manage_token: token(18), reminder_sent: 1, reminders_sent: '{}', external_id: null, source: clip(`Import: ${this.env.label}`, 60), created_at: iso(rec.created_at) ?? now(), ...row });
-    this.host.setId('appointment', rec.ext, aid, print((await this.db.get('SELECT * FROM appointments WHERE id = ?', aid))));
-    this.host.item('appointment', aid, rec.ext, true);
+    await this.host.setId('appointment', rec.ext, aid, print((await this.db.get('SELECT * FROM appointments WHERE id = ?', aid))));
+    await this.host.item('appointment', aid, rec.ext, true);
     this.host.stat('appointments', 'created');
   }
 
@@ -174,9 +174,9 @@ export class BookingWriter {
       if (v !== '' && !(Array.isArray(v) && !v.length)) answers[clip(q, 300) || 'Response'] = v;
     }
     const sid = id();
-    await this.db.insert('form_submissions', { id: sid, location_id: this.loc, form_id: form.local, contact_id: this.contact(rec.contact, rec.contact_hint?.email), data: answers, meta: { ...rec.meta, import: this.env.label }, created_at: iso(rec.at) ?? now() });
-    this.host.setId('submission', rec.ext, sid);
-    this.host.item('form_submission', sid, rec.ext, true);
+    await this.db.insert('form_submissions', { id: sid, location_id: this.loc, form_id: form.local, contact_id: (await this.contact(rec.contact, rec.contact_hint?.email)), data: answers, meta: { ...rec.meta, import: this.env.label }, created_at: iso(rec.at) ?? now() });
+    await this.host.setId('submission', rec.ext, sid);
+    await this.host.item('form_submission', sid, rec.ext, true);
     this.host.stat('submissions', 'created');
   }
 }

@@ -125,8 +125,8 @@ export const smartListsModule: Module = {
         location_id: ctx.locationId,
         name: str(b.name, 'Name', { required: true, max: 100 }),
         filter: cleanFilter(b.filter),
-        columns: cleanColumns(app, ctx.locationId, b.columns),
-        sort: cleanSort(app, ctx.locationId, b.sort),
+        columns: (await cleanColumns(app, ctx.locationId, b.columns)),
+        sort: (await cleanSort(app, ctx.locationId, b.sort)),
         sort_dir: cleanDir(b.sort_dir),
         visibility: visibilityOf(ctx, b.visibility),
         owner_id: ctx.user?.id ?? null,
@@ -146,8 +146,8 @@ export const smartListsModule: Module = {
       const patch: Record<string, unknown> = { updated_at: now() };
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true, max: 100 });
       if (b.filter !== undefined) patch.filter = cleanFilter(b.filter);
-      if (b.columns !== undefined) patch.columns = cleanColumns(app, ctx.locationId, b.columns);
-      if (b.sort !== undefined) patch.sort = cleanSort(app, ctx.locationId, b.sort);
+      if (b.columns !== undefined) patch.columns = await cleanColumns(app, ctx.locationId, b.columns);
+      if (b.sort !== undefined) patch.sort = await cleanSort(app, ctx.locationId, b.sort);
       if (b.sort_dir !== undefined) patch.sort_dir = cleanDir(b.sort_dir);
       if (b.visibility !== undefined) {
         const next = visibilityOf(ctx, b.visibility);

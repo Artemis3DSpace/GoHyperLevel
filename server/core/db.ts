@@ -114,6 +114,11 @@ export class Db {
   private current(): SqlHandle | TxHandle {
     return this.txStore.getStore() ?? this.sql;
   }
+  /** Runs `fn` outside the current transaction context (used for deferred event listeners). */
+  runOutsideTransaction<T>(fn: () => T): T {
+    return this.txStore.exit(fn);
+  }
+
 
   get inTransaction(): boolean {
     return this.txStore.getStore() !== undefined;
@@ -137,24 +142,29 @@ export class Db {
       .sort();
     if (!files.length) return;
 
-    const schemaExists = await this.sql<{ exists: boolean }[]>`
-      SELECT EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = ${this.schema}) AS exists
-    `;
-    if (!schemaExists[0]?.exists) {
-      await this.sql.unsafe(`CREATE SCHEMA IF NOT EXISTS ${quoteIdent(this.schema)}`);
-    }
-
     const qSchema = quoteIdent(this.schema);
-    await this.sql.begin(async (tx) => {
-      await tx.unsafe(`SET LOCAL search_path TO ${qSchema}, public`);
-      await tx.unsafe(`SELECT pg_advisory_xact_lock(hashtext('gohyperlevel:pg-migrations:' || '${this.schema}'))`);
-      await tx.unsafe(`CREATE TABLE IF NOT EXISTS ${qSchema}._pghl_pg_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`);
-      const appliedRows = await tx.unsafe<{ name: string }[]>(`SELECT name FROM ${qSchema}._pghl_pg_migrations`);
+    const conn = await this.sql.reserve();
+    let locked = false;
+    try {
+      await conn.unsafe(`SELECT pg_advisory_lock(hashtext($1))`, [`gohyperlevel:pg-migrations:${this.schema}`]);
+      locked = true;
+
+      const schemaExists = await conn.unsafe<{ exists: boolean }[]>(
+        `SELECT EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = $1) AS exists`,
+        [this.schema],
+      );
+      if (!schemaExists[0]?.exists) {
+        await conn.unsafe(`CREATE SCHEMA IF NOT EXISTS ${qSchema}`);
+      }
+
+      await conn.unsafe(`SET search_path TO ${qSchema}, public`);
+      await conn.unsafe(`CREATE TABLE IF NOT EXISTS ${qSchema}._pghl_pg_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`);
+      const appliedRows = await conn.unsafe<{ name: string }[]>(`SELECT name FROM ${qSchema}._pghl_pg_migrations`);
       const applied = new Set(appliedRows.map((r) => r.name));
 
       // Existing imported schemas (e.g. migration_full_01) already contain the 688 baseline tables/triggers.
       if (!applied.has('0000_magical_kid_colt.sql')) {
-        const reg = await tx.unsafe<{ tbl: string | null }[]>(`SELECT to_regclass('${qSchema}.locations')::text AS tbl`);
+        const reg = await conn.unsafe<{ tbl: string | null }[]>(`SELECT to_regclass('${qSchema}.locations')::text AS tbl`);
         if (reg[0]?.tbl) {
           const nowIso = new Date().toISOString();
           for (const baseline of [
@@ -165,7 +175,7 @@ export class Db {
             '0004_cleanup_triggers.sql',
           ]) {
             if (files.includes(baseline)) {
-              await tx.unsafe(`INSERT INTO ${qSchema}._pghl_pg_migrations (name, applied_at) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [baseline, nowIso]);
+              await conn.unsafe(`INSERT INTO ${qSchema}._pghl_pg_migrations (name, applied_at) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [baseline, nowIso]);
               applied.add(baseline);
             }
           }
@@ -177,15 +187,21 @@ export class Db {
         const raw = readFileSync(resolve(dir, file), 'utf8')
           .replace(/CREATE\s+SCHEMA\s+"migration_full_01"/gi, `CREATE SCHEMA IF NOT EXISTS ${qSchema}`)
           .replaceAll('"migration_full_01"', qSchema);
+        // Execute DDL statements auto-committed outside a single giant transaction so large schemas stay well under PG max_locks_per_transaction.
         for (const stmt of splitStatements(raw)) {
-          await tx.unsafe(stmt);
+          await conn.unsafe(stmt);
         }
-        await tx.unsafe(`INSERT INTO ${qSchema}._pghl_pg_migrations (name, applied_at) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [
+        await conn.unsafe(`INSERT INTO ${qSchema}._pghl_pg_migrations (name, applied_at) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [
           file,
           new Date().toISOString(),
         ]);
       }
-    });
+    } finally {
+      if (locked) {
+        await conn.unsafe(`SELECT pg_advisory_unlock(hashtext($1))`, [`gohyperlevel:pg-migrations:${this.schema}`]).catch(() => {});
+      }
+      conn.release();
+    }
   }
 
   private async executeRaw(sql: string, params: Param[]) {

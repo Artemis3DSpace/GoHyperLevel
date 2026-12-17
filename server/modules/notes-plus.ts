@@ -72,7 +72,7 @@ export const notesPlusModule: Module = {
       if (!(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
       const note = { id: id(), location_id: ctx.locationId, contact_id: contactId, title: '', color: '', pinned: 0, ...fields(ctx.body ?? {}, false), user_id: ctx.user?.id ?? null, created_at: now(), updated_at: now() };
       await db.insert('notes', note);
-      logActivity(app, ctx.locationId, contactId, 'note.added', 'Notiz hinzugefügt');
+      await logActivity(app, ctx.locationId, contactId, 'note.added', 'Notiz hinzugefügt');
       return out(note);
     });
     router.patch('/api/notes/:id', 'location', async (ctx: Ctx) => {

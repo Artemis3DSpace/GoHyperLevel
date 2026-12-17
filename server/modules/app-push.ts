@@ -39,8 +39,8 @@ interface AppPushSettings {
 
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{ status: number; json(): Promise<any> }>;
 
-export function appPushSettings(app: { db: any }): AppPushSettings {
-  const row = app.db.get('SELECT value FROM agency_settings WHERE key = ?', 'app_push');
+export async function appPushSettings(app: { db: any }): Promise<AppPushSettings> {
+  const row = await app.db.get('SELECT value FROM agency_settings WHERE key = ?', 'app_push');
   const s = row ? JSON.parse(row.value) : {};
   return { ...s, content: s.content === 'preview' ? 'preview' : 'generic' };
 }
@@ -83,7 +83,7 @@ export const appPushModule: Module = {
 
     /** The relay token, registering this instance on first use (or again when the relay address changed). */
     async function relayToken(force = false): Promise<string> {
-      const s = appPushSettings(app);
+      const s = await appPushSettings(app);
       if (!force && s.token && s.relay_url === relayUrl()) {
         try {
           return openSecret(app, s.token);
@@ -142,8 +142,8 @@ export const appPushModule: Module = {
       if (mode === 'off' || !p.userIds.length) return;
       const rows = (await db.all(`SELECT * FROM app_push_tokens WHERE via = ? AND user_id IN (${p.userIds.map(() => '?').join(',')})`, mode, ...p.userIds));
       if (!rows.length) return;
-      const content = appPushSettings(app).content;
-      const badgeOf = (userId: string) => app.services.pushBadge?.(userId) as number | undefined;
+      const content = (await appPushSettings(app)).content;
+      const badgeOf = async (userId: string) => (await app.services.pushBadge?.(userId)) as number | undefined;
       const done = async (row: any, r: { ok: boolean; gone?: boolean; error?: string }) => {
         if (r.gone) await db.run('DELETE FROM app_push_tokens WHERE id = ?', row.id);
         else if (r.ok) await db.run(`UPDATE app_push_tokens SET last_ok_at = ?, last_error = '' WHERE id = ?`, now(), row.id);
@@ -155,10 +155,10 @@ export const appPushModule: Module = {
           try {
             tok = openSecret(app, row.ref);
           } catch {
-            done(row, { ok: false, gone: true });
+            await done(row, { ok: false, gone: true });
             continue;
           }
-          done(row, await transport().send({ provider: row.provider, token: tok }, minimalMessage({ ...p, badge: badgeOf(row.user_id) }, content)));
+          await done(row, await transport().send({ provider: row.provider, token: tok }, minimalMessage({ ...p, badge: (await badgeOf(row.user_id)) }, content)));
         }
         return;
       }
@@ -167,18 +167,18 @@ export const appPushModule: Module = {
       for (const r of rows) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
       const tok = await relayToken();
       for (const [userId, list] of byUser) {
-        const msg = minimalMessage({ ...p, badge: badgeOf(userId) }, content);
+        const msg = minimalMessage({ ...p, badge: (await badgeOf(userId)) }, content);
         const body = { handles: list.map((r) => r.ref), content, ...msg };
         const res = await relay('/api/push-relay/send', 'POST', body, tok);
         const byHandle = new Map<string, any>((res.results ?? []).map((x: any) => [String(x.handle), x]));
-        for (const row of list) done(row, byHandle.get(row.ref) ?? { ok: false, error: 'keine Antwort' });
+        for (const row of list) await done(row, byHandle.get(row.ref) ?? { ok: false, error: 'keine Antwort' });
       }
     };
     app.services.pushSinks = [...(app.services.pushSinks ?? []), sink];
 
     // --- admin ---------------------------------------------------------------------------------------------------------------
     const status = async () => {
-      const s = appPushSettings(app);
+      const s = await appPushSettings(app);
       const mode = pushMode();
       return {
         mode,
@@ -195,7 +195,7 @@ export const appPushModule: Module = {
     router.patch('/api/agency/app-push', 'admin', async (ctx) => {
       const c = ctx.body?.content;
       if (c !== undefined && c !== 'generic' && c !== 'preview') throw bad('content: generic oder preview');
-      if (c) await save({ ...appPushSettings(app), content: c });
+      if (c) await save({ ...(await appPushSettings(app)), content: c });
       return status();
     });
     router.post('/api/agency/app-push/relay/register', 'admin', async () => {

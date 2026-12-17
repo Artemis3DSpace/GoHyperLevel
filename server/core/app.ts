@@ -126,7 +126,7 @@ export async function createApp(config: Config, modules: Module[]) {
     db.onSlow = (sql, ms) => perf.query(sql, ms);
   }
   const router = new Router();
-  const events = new EventBus();
+  const events = new EventBus((fn) => db.runOutsideTransaction(fn));
   // Each job is labelled with the module that registered it (admin metrics show which one is slow).
   // `running` is the run that is still going: a job is never started twice at once, and one that hangs (a mail server or an
   // API that never answers) is left behind after `jobBudgetMs` instead of holding up every job after it.
@@ -222,12 +222,16 @@ export async function createApp(config: Config, modules: Module[]) {
   server.on('upgrade', (req, socket, head) => {
     // A client that vanishes during the handshake must not crash the process (no listener = uncaught 'error').
     socket.on('error', () => undefined);
-    try {
-      for (const h of (app.services.upgradeHandlers ?? []) as ((req: IncomingMessage, socket: Duplex, head: Buffer) => boolean)[]) if (h(req, socket, head)) return;
-    } catch (e) {
-      console.error('[upgrade]', e);
-    }
-    socket.destroy();
+    void (async () => {
+      try {
+        for (const h of (app.services.upgradeHandlers ?? []) as ((req: IncomingMessage, socket: Duplex, head: Buffer) => boolean | Promise<boolean>)[]) {
+          if (await h(req, socket, head)) return;
+        }
+      } catch (e) {
+        console.error('[upgrade]', e);
+      }
+      socket.destroy();
+    })();
   });
   // Slow clients: headers must arrive within 20 s, a whole request within 5 min (large uploads), idle sockets close.
   server.headersTimeout = 20_000;
@@ -269,8 +273,9 @@ export async function createApp(config: Config, modules: Module[]) {
       perf.stop();
       if (timer) clearInterval(timer);
       await events.flush();
-      await new Promise<void>((r) => server.close(() => r()));
+      const closed = new Promise<void>((r) => server.close(() => r()));
       server.closeAllConnections?.();
+      await closed;
       await db.close();
     },
   };
@@ -342,8 +347,10 @@ export const AUTH_BODY_LIMIT = 12 * 1024 * 1024;
  * Public routes that need more register here (app.services.bodyLimits), e.g. form uploads or inbound mail:
  * `{ match: (method, path, req) => boolean, bytes }`.
  */
-function bodyLimit(app: App, method: string, path: string, auth: string, req: IncomingMessage): number {
-  for (const l of (app.services.bodyLimits ?? []) as { match: (m: string, p: string, req: IncomingMessage) => boolean; bytes: number }[]) if (l.match(method, path, req)) return l.bytes;
+async function bodyLimit(app: App, method: string, path: string, auth: string, req: IncomingMessage): Promise<number> {
+  for (const l of (app.services.bodyLimits ?? []) as { match: (m: string, p: string, req: IncomingMessage) => boolean | Promise<boolean>; bytes: number }[]) {
+    if (await l.match(method, path, req)) return l.bytes;
+  }
   return auth === 'public' ? PUBLIC_BODY_LIMIT : AUTH_BODY_LIMIT;
 }
 
@@ -388,6 +395,8 @@ async function handle(app: App, req: IncomingMessage, res: ServerResponse) {
 async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse, seen: { route?: string }) {
   // A leading `//` would otherwise be read as a host (`//api/users` → host `api`, path `/users`).
   const url = new URL((req.url ?? '/').replace(/^\/{2,}/, '/'), 'http://local');
+  // NUL bytes cannot be stored in PostgreSQL text and are never legitimate input (route fuzzing, malformed encoding).
+  if ([...url.searchParams.values()].some((v) => v.includes('\0'))) return send(res, 400, { error: 'Ungültiger Wert' });
   const method = (req.method ?? 'GET').toUpperCase();
   // One spelling per route: `//api//users/` must not slip past guards that compare `ctx.path` with `/api/users`.
   let path = url.pathname.replace(/\/{2,}/g, '/');
@@ -487,7 +496,10 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
       relay: isRelay,
     });
   } catch (e) {
-    if (e instanceof HttpError) return send(res, e.status, { error: e.message }, bodyless ? {} : { connection: 'close' });
+    if (e instanceof HttpError) {
+      if (!bodyless && !req.readableEnded) req.resume();
+      return send(res, e.status, { error: e.message });
+    }
     throw e;
   }
 
@@ -495,10 +507,13 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
   const rawLimit: number | undefined = bodyless ? undefined : await app.services.rawBodyLimit?.(method, path, req, cookies);
   try {
     if (rawLimit) ctx.rawBuffer = await readBodyBuffer(req, rawLimit);
-    else if (!bodyless) ctx.rawBody = await readBody(req, bodyLimit(app, method, path, found.route.auth, req));
+    else if (!bodyless) ctx.rawBody = await readBody(req, await bodyLimit(app, method, path, found.route.auth, req));
   } catch (e) {
-    // The rest of an oversized body is not read: close the connection after answering.
-    if (e instanceof HttpError) return send(res, e.status, { error: e.message }, { connection: 'close' });
+    // Discard unread payload and close this connection after answering: a kept-alive socket with a half-sent body stalls the client's next request.
+    if (e instanceof HttpError) {
+      if (!req.readableEnded) req.resume();
+      return send(res, e.status, { error: e.message }, { connection: 'close' });
+    }
     throw e;
   }
 

@@ -62,7 +62,7 @@ export const communityLiveModule: Module = {
       return {
         event_id: e.id,
         live: !!x?.live,
-        join_url: x?.live ? livePath(app, g, e.id) : null,
+        join_url: x?.live ? await livePath(app, g, e.id) : null,
         jitsi_server: (await jitsiBase(app, g)),
         attendees: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_event_attendance WHERE event_id = ?', e.id))!.n,
         recording_post_id: x?.recording_post_id || null,
@@ -75,15 +75,15 @@ export const communityLiveModule: Module = {
     router.put('/api/community/events/:id/live', 'location', async (ctx) => {
       const e = (await mustEvent(app, ctx.locationId, ctx.params.id));
       const g = (await mustGroup(ctx.locationId, e.group_id));
-      if (ctx.body?.enabled === false) disableLive(app, g, e);
-      else enableLive(app, g, e);
-      return (await liveOut(g, mustEvent(app, ctx.locationId, e.id)));
+      if (ctx.body?.enabled === false) await disableLive(app, g, e);
+      else await enableLive(app, g, e);
+      return (await liveOut(g, (await mustEvent(app, ctx.locationId, e.id))));
     });
     router.get('/api/community/events/:id/attendance', 'location', async (ctx) => {
       const e = (await mustEvent(app, ctx.locationId, ctx.params.id));
-      return (await db
-        .all<any>('SELECT a.contact_id, a.joined_at, c.email FROM community_event_attendance a JOIN contacts c ON c.id = a.contact_id WHERE a.event_id = ? ORDER BY a.joined_at', e.id))
-        .map((r) => ({ contact_id: r.contact_id, name: nameOf(app, ctx.locationId, r.contact_id), email: r.email, joined_at: r.joined_at }));
+      return asyncMap((await db
+        .all<any>('SELECT a.contact_id, a.joined_at, c.email FROM community_event_attendance a JOIN contacts c ON c.id = a.contact_id WHERE a.event_id = ? ORDER BY a.joined_at', e.id)),
+        async (r) => ({ contact_id: r.contact_id, name: await nameOf(app, ctx.locationId, r.contact_id), email: r.email, joined_at: r.joined_at }));
     });
     /** The recording as a post: a title, a video link (YouTube, Vimeo, Loom, MP4) or an uploaded file, and a channel. */
     router.post('/api/community/events/:id/recording', 'location', async (ctx) => {
@@ -94,7 +94,7 @@ export const communityLiveModule: Module = {
       const ch = b.channel_id ? (await db.get<any>('SELECT * FROM community_channels WHERE id = ? AND group_id = ?', String(b.channel_id), g.id)) : (await db.get<any>('SELECT * FROM community_channels WHERE group_id = ? AND admin_only = 0 ORDER BY position, created_at', g.id));
       if (!ch) throw bad('Kanal nicht gefunden');
       const author: Author = { kind: 'team', userId: ctx.user?.id ?? (ctx.via ?? 'api'), name: ctx.user?.name || 'Team' };
-      const prepared = ui.postExtras.map((h) => h.fromApi?.({ video_url: b.video_url, video_upload: b.video_upload }, g));
+      const prepared = await asyncMap(ui.postExtras, (h) => h.fromApi?.({ video_url: b.video_url, video_upload: b.video_upload }, g));
       const post = (await createPost(app, g, ch, author, { title: b.title || `Aufzeichnung: ${e.title}`, body: b.body ?? `Hier ist die Aufzeichnung von „${e.title}“ zum Nachschauen.` }, { notifyAll: b.notify !== false }));
       (await asyncForEach(ui.postExtras, (h, i) => h.attach?.(post, g, prepared[i], 'team')));
       await db.run(
@@ -117,7 +117,7 @@ export const communityLiveModule: Module = {
         const g = (await db.get<any>('SELECT * FROM community_groups WHERE id = ? AND status = ?', x.group_id, 'active'));
         if (!e || !g) continue;
         const members = (await db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL', g.id)).map((r) => r.contact_id);
-        notify(app, g, members, { kind: 'event', text: `Gleich geht’s los: ${e.title}`, actor: 'Live-Call' });
+        await notify(app, g, members, { kind: 'event', text: `Gleich geht’s los: ${e.title}`, actor: 'Live-Call' });
       }
     });
 
@@ -162,7 +162,7 @@ export const communityLiveModule: Module = {
           p,
           m,
           `${e.title} · Live-Call`,
-          `${head}<div class="cm-box cm-livecard"><div class="muted small">Live-Call</div><h1>${escapeHtml(e.title)}</h1><div class="muted">${escapeHtml(whenText(p, e.starts_at))} Uhr</div>${e.description ? `<div class="prose small" style="margin:12px auto;max-width:560px;text-align:left">${kit.renderText(p, e.description, false)}</div>` : ''}${body}</div>`,
+          `${head}<div class="cm-box cm-livecard"><div class="muted small">Live-Call</div><h1>${escapeHtml(e.title)}</h1><div class="muted">${escapeHtml(whenText(p, e.starts_at))} Uhr</div>${e.description ? `<div class="prose small" style="margin:12px auto;max-width:560px;text-align:left">${await kit.renderText(p, e.description, false)}</div>` : ''}${body}</div>`,
         );
       });
     router.get('/portal/:p/community/g/:group/live/:eid', 'public', livePage);
@@ -173,7 +173,7 @@ export const communityLiveModule: Module = {
         const x = e && (await extOfEvent(app, e.id));
         if (!e || !x?.live) return kit.errorPage(p, m, 'Diesen Live-Call gibt es nicht.', 404);
         if (phaseOf(e) !== 'on') return redirect(`${kit.gHref(p, g)}/live/${encodeURIComponent(e.id)}`, 303);
-        recordAttendance(app, g, e, m.contact.id);
+        await recordAttendance(app, g, e, m.contact.id);
         return redirect(`${kit.gHref(p, g)}/live/${encodeURIComponent(e.id)}?in=1`, 303);
       }),
     );

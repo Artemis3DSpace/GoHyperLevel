@@ -239,7 +239,7 @@ describe('legal pages in the app', () => {
     expect(heads()).not.toContain('Newsletter');
 
     // Stripe connected, a sender other than SMTP, a form that collects newsletter consent, an invoice, chat, a calendar.
-    t.app.db.run(`INSERT INTO stripe_accounts (location_id, secret_key, updated_at) VALUES (?, 'sealed', ?)`, loc, new Date().toISOString());
+    await t.app.db.run(`INSERT INTO stripe_accounts (location_id, secret_key, updated_at) VALUES (?, 'sealed', ?)`, loc, new Date().toISOString());
     await t.api.patch('/api/location', { settings: { email: { provider: 'resend' }, chat: { enabled: true } } });
     await t.api.post('/api/forms', { name: 'News', settings: { consent: { marketing: true } } });
     await t.api.post('/api/calendars', { name: 'Termin', duration: 30 });
@@ -363,14 +363,14 @@ describe('legal pages in the app', () => {
     const saved = (await t.api.put('/api/legal/profile', { external: { enabled: true, provider: 'erecht24', apiKey: 'er24-secret-key', project: 'p1' } })).data.profile;
     expect(saved.external).toMatchObject({ enabled: true, provider: 'erecht24', apiKey: '••••••', project: 'p1' });
     expect(JSON.stringify([(await t.api.get('/api/legal/profile')).data, (await t.api.get('/api/location')).data])).not.toContain('er24-secret-key');
-    expect(JSON.stringify(t.app.db.get('SELECT settings FROM locations WHERE id = ?', loc))).not.toContain('er24-secret-key');
+    expect(JSON.stringify((await t.app.db.get('SELECT settings FROM locations WHERE id = ?', loc)))).not.toContain('er24-secret-key');
     const r = (await t.api.post('/api/legal/generate', { kind: 'impressum' })).data;
     expect(r.external).toMatchObject({ used: false });
     expect(r.external.reason).toContain('Platzhalter');
     expect(outbound).toEqual([]);
     // The masked value keeps the stored key.
     await t.api.put('/api/legal/profile', { external: { apiKey: '••••••' } });
-    expect(t.app.services.legalTexts.profile(loc).external.apiKey).toBe('er24-secret-key');
+    expect((await t.app.services.legalTexts.profile(loc)).external.apiKey).toBe('er24-secret-key');
     // A module that registers a provider makes it work (this is where the real call would live).
     t.app.services.legalTexts.providers.erecht24 = async (kind: string, p: LegalProfile) => ({ sections: [{ heading: `Extern ${kind}`, body: p.external.project }] });
     const used = (await t.api.post('/api/legal/generate', { kind: 'datenschutz' })).data;
@@ -382,12 +382,12 @@ describe('legal pages in the app', () => {
 
   it('other modules can reuse it: the service and more document kinds', async () => {
     const lt = t.app.services.legalTexts;
-    expect(lt.profile(loc).company).toBe('Testfirma GmbH');
+    expect((await lt.profile(loc)).company).toBe('Testfirma GmbH');
     expect(lt.kinds()).toEqual(expect.arrayContaining(['impressum', 'datenschutz', 'avv', 'vvt', 'widerruf']));
     lt.register('agb-cloud', (_l: string, o: any) => ({ kind: 'agb-cloud', title: 'AGB', subtitle: '', sections: [{ heading: '§ 1', body: String(o.x ?? '') }], missing: [], notice: lt.notice, services: [] }));
     const r = (await t.api.post('/api/legal/generate', { kind: 'agb-cloud', x: 'Geltungsbereich' })).data;
     expect(r.doc.sections[0].body).toBe('Geltungsbereich');
-    expect(lt.render(lt.generate(loc, 'impressum'), 'md').body).toContain('# Impressum');
+    expect(lt.render(await lt.generate(loc, 'impressum'), 'md').body).toContain('# Impressum');
     expect(lt.hostedUrl(loc, 'datenschutz')).toBe(`http://localhost/legal/${loc}/datenschutz`);
   });
 

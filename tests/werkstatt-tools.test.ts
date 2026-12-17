@@ -55,7 +55,7 @@ beforeAll(async () => {
     return Response.json({ message: 'nope' }, { status: 404 });
   }) as unknown as typeof fetch;
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('MCP tools and the agent', () => {
   it('offers the tools; confirming a build and installing are "sensitive" for the agent (always asks), planning only writes, reading is not', async () => {
@@ -82,18 +82,18 @@ describe('MCP tools and the agent', () => {
     expect(PURPOSES.werkstatt_plan).toBeTruthy();
   });
 
-  it('the agent is told to offer a plugin only to people who may build', () => {
-    const extras = t.app.services.agentPromptExtras as ((i: any) => string)[];
+  it('the agent is told to offer a plugin only to people who may build', async () => {
+    const extras = t.app.services.agentPromptExtras as ((i: any) => Promise<string> | string)[];
     const adminUser = { id: 'a', email: '', name: 'A', role: 'admin', locations: [], permissions: null };
     const memberUser = { id: 'm', email: '', name: 'M', role: 'member', locations: [A], permissions: null };
-    const texts = (u: any, automatic = false) => extras.map((f) => f({ user: u, locationId: A, automatic })).filter(Boolean).join('\n');
-    expect(texts(adminUser)).toContain('ghl_build_from_wish');
-    expect(texts(adminUser)).toContain('as a card in the chat');
-    expect(texts(adminUser)).toContain('Never confirm the plan yourself');
-    expect(texts(adminUser)).toContain('ghl_plugin_admin'); // lifecycle help for admins
-    expect(texts(adminUser, true)).toBe('');
-    expect(texts(memberUser)).toContain('ghl_build_from_wish'); // policy "everyone"
-    expect(texts(memberUser)).not.toContain('ghl_plugin_admin');
+    const texts = async (u: any, automatic = false) => (await Promise.all(extras.map((f) => f({ user: u, locationId: A, automatic })))).filter(Boolean).join('\n');
+    expect(await texts(adminUser)).toContain('ghl_build_from_wish');
+    expect(await texts(adminUser)).toContain('as a card in the chat');
+    expect(await texts(adminUser)).toContain('Never confirm the plan yourself');
+    expect(await texts(adminUser)).toContain('ghl_plugin_admin'); // lifecycle help for admins
+    expect(await texts(adminUser, true)).toBe('');
+    expect(await texts(memberUser)).toContain('ghl_build_from_wish'); // policy "everyone"
+    expect(await texts(memberUser)).not.toContain('ghl_plugin_admin');
   });
 
   it('lists the Marktplatz and installed plugins; install first shows the permissions, then installs on consent', async () => {
@@ -167,7 +167,7 @@ describe('stage 3 „Kernfeature“: spec, GitHub issue for a coding agent, trac
     expect(r.data.spec).toContain('Ziel');
     expect(r.data.flag).toBe(`core.${(await admin('GET', `/api/plugins/${pid}`)).data.slug}`);
     // the flag exists, switched off, for the staged rollout of the core feature
-    expect((t.app.services.flags as any).get(r.data.flag)).toMatchObject({ stage: 'off' });
+    expect(await (t.app.services.flags as any).get(r.data.flag)).toMatchObject({ stage: 'off' });
     // a second proposal for the same plugin is refused while one is running
     expect((await admin('POST', `/api/werkstatt/plugins/${pid}/core-proposal`, {})).status).toBe(400);
     await admin('DELETE', `/api/werkstatt/core/${r.data.id}`);
@@ -207,7 +207,7 @@ describe('stage 3 „Kernfeature“: spec, GitHub issue for a coding agent, trac
     const p = (await admin('GET', `/api/plugins/${pid}`)).data;
     expect(p).toMatchObject({ status: 'in_core', core_status: 'shipped', core_version: '9.0.0' });
     expect((await member('GET', '/api/plugins/active')).data.map((x: any) => x.id)).not.toContain(pid);
-    expect(t.app.db.all('SELECT enabled FROM plugin_installs WHERE plugin_id = ?', pid).every((i: any) => i.enabled === 0)).toBe(true);
+    expect((await t.app.db.all('SELECT enabled FROM plugin_installs WHERE plugin_id = ?', pid)).every((i: any) => i.enabled === 0)).toBe(true);
   });
 
   it('@claude for another agent; "retire" removes the installs and their data', async () => {
@@ -219,9 +219,9 @@ describe('stage 3 „Kernfeature“: spec, GitHub issue for a coding agent, trac
     expect(prop.data).toMatchObject({ status: 'issue_open', agent: 'claude' });
     expect(ghCalls.find((c) => c.method === 'POST')!.body.body).toContain('@claude ');
     await admin('POST', `/api/plugins/${id}/call`, { op: 'storage.set', args: { key: 'a', value: 1 } });
-    (t.app.services.werkstattCore as any).ship(prop.data.id, '0.0.31', 'retire');
-    expect(t.app.db.all('SELECT 1 FROM plugin_installs WHERE plugin_id = ?', id)).toHaveLength(0);
-    expect(t.app.db.all('SELECT 1 FROM plugin_storage WHERE plugin_id = ?', id)).toHaveLength(0);
+    await (t.app.services.werkstattCore as any).ship(prop.data.id, '0.0.31', 'retire');
+    expect((await t.app.db.all('SELECT 1 FROM plugin_installs WHERE plugin_id = ?', id))).toHaveLength(0);
+    expect((await t.app.db.all('SELECT 1 FROM plugin_storage WHERE plugin_id = ?', id))).toHaveLength(0);
     expect((await admin('GET', `/api/plugins/${id}`)).data.status).toBe('in_core');
     // a plugin that is in the core can no longer be installed from the Marktplatz
     expect((await admin('POST', `/api/marktplatz/${id}/install`, { consent: [] })).status).toBe(404);

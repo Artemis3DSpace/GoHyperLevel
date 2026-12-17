@@ -12,7 +12,7 @@ const CACHE_LIMIT = 2000;
 const cache = new Map<string, TranslatedSql>();
 
 interface Token {
-  type: 'ws' | 'comment' | 'string' | 'ident' | 'dollar' | 'param' | 'word' | 'punct';
+  type: 'ws' | 'comment' | 'string' | 'ident' | 'dollar' | 'param' | 'word' | 'number' | 'punct';
   raw: string;
 }
 
@@ -135,6 +135,24 @@ function tokenizeSql(sql: string): Token[] {
       continue;
     }
 
+    // Numeric literal (digits, optional fractional part; handles scientific notation without identifier chars)
+    if (ch >= '0' && ch <= '9') {
+      const start = i;
+      i++;
+      while (i < n && sql[i] >= '0' && sql[i] <= '9') i++;
+      if (sql[i] === '.' && sql[i + 1] >= '0' && sql[i + 1] <= '9') {
+        i++;
+        while (i < n && sql[i] >= '0' && sql[i] <= '9') i++;
+      }
+      if ((sql[i] === 'e' || sql[i] === 'E') && (sql[i + 1] === '+' || sql[i + 1] === '-' || (sql[i + 1] >= '0' && sql[i + 1] <= '9'))) {
+        i++;
+        if (sql[i] === '+' || sql[i] === '-') i++;
+        while (i < n && sql[i] >= '0' && sql[i] <= '9') i++;
+      }
+      tokens.push({ type: 'number', raw: sql.slice(start, i) });
+      continue;
+    }
+
     tokens.push({ type: 'punct', raw: ch });
     i++;
   }
@@ -149,12 +167,114 @@ function nextSigIndex(tokens: Token[], from: number): number {
   return -1;
 }
 
+function prevSigIndex(tokens: Token[], before: number): number {
+  for (let i = before; i >= 0; i--) {
+    if (tokens[i].type !== 'ws' && tokens[i].type !== 'comment') return i;
+  }
+  return -1;
+}
+
+function findMatchingParen(tokens: Token[], openIdx: number): number {
+  let depth = 0;
+  for (let i = openIdx; i < tokens.length; i++) {
+    if (tokens[i].type === 'punct') {
+      if (tokens[i].raw === '(') depth++;
+      else if (tokens[i].raw === ')') {
+        depth--;
+        if (depth === 0) return i;
+      }
+    }
+  }
+  return -1;
+}
+
+function hasTopLevelComma(tokens: Token[], openIdx: number, closeIdx: number): boolean {
+  let depth = 0;
+  for (let i = openIdx + 1; i < closeIdx; i++) {
+    if (tokens[i].type === 'punct') {
+      if (tokens[i].raw === '(') depth++;
+      else if (tokens[i].raw === ')') depth = Math.max(0, depth - 1);
+      else if (tokens[i].raw === ',' && depth === 0) return true;
+    }
+  }
+  return false;
+}
+
+function isNumericTokenAfter(tokens: Token[], idx: number): boolean {
+  if (idx < 0) return false;
+  if (tokens[idx].type === 'number') return true;
+  if (tokens[idx].type === 'punct' && (tokens[idx].raw === '-' || tokens[idx].raw === '+')) {
+    const n1 = nextSigIndex(tokens, idx + 1);
+    return n1 >= 0 && tokens[n1].type === 'number';
+  }
+  return false;
+}
+
+function isComparisonOp(tokens: Token[], opIdx: number): { afterOpIdx: number } | null {
+  if (opIdx < 0 || tokens[opIdx].type !== 'punct') return null;
+  const r = tokens[opIdx].raw;
+  if (r === '=') return { afterOpIdx: nextSigIndex(tokens, opIdx + 1) };
+  if (r === '!' || r === '<' || r === '>') {
+    const n1 = nextSigIndex(tokens, opIdx + 1);
+    if (r === '!' && (n1 !== opIdx + 1 || tokens[n1]?.raw !== '=')) return null;
+    if (n1 === opIdx + 1 && tokens[n1].type === 'punct' && ((r === '<' && (tokens[n1].raw === '=' || tokens[n1].raw === '>')) || (r === '>' && tokens[n1].raw === '=') || (r === '!' && tokens[n1].raw === '='))) {
+      return { afterOpIdx: nextSigIndex(tokens, n1 + 1) };
+    }
+    if (r === '<' || r === '>') return { afterOpIdx: n1 };
+  }
+  return null;
+}
+
+function shouldWrapJsonExtractAsNum(tokens: Token[], fnIdx: number, openIdx: number, closeIdx: number): boolean {
+  const after = nextSigIndex(tokens, closeIdx + 1);
+  // json_extract(...) <cmp> <num>
+  const cmpRight = isComparisonOp(tokens, after);
+  if (cmpRight && isNumericTokenAfter(tokens, cmpRight.afterOpIdx)) return true;
+
+  // <num> <cmp> json_extract(...)
+  const before = prevSigIndex(tokens, fnIdx - 1);
+  if (before >= 0 && tokens[before].type === 'punct') {
+    if (tokens[before].raw === '=') {
+      const lhs = prevSigIndex(tokens, before - 1);
+      if (lhs >= 0 && tokens[lhs].type === 'number') return true;
+    } else if (before > 0 && tokens[before - 1].type === 'punct' && (tokens[before - 1].raw === '<' || tokens[before - 1].raw === '>' || tokens[before - 1].raw === '!') && (tokens[before].raw === '=' || tokens[before].raw === '>')) {
+      const lhs = prevSigIndex(tokens, before - 2);
+      if (lhs >= 0 && tokens[lhs].type === 'number') return true;
+    } else if (tokens[before].raw === '<' || tokens[before].raw === '>') {
+      const lhs = prevSigIndex(tokens, before - 1);
+      if (lhs >= 0 && tokens[lhs].type === 'number') return true;
+    }
+  }
+
+  // COALESCE(json_extract(...), <num>) or IFNULL(json_extract(...), <num>) or SUM(json_extract(...))
+  if (before >= 0 && tokens[before].type === 'punct' && tokens[before].raw === '(') {
+    const outerFn = prevSigIndex(tokens, before - 1);
+    if (outerFn >= 0 && tokens[outerFn].type === 'word') {
+      const outerName = outerFn >= 0 ? tokens[outerFn].raw.toUpperCase() : '';
+      if (outerName === 'SUM' && after >= 0 && tokens[after].type === 'punct' && tokens[after].raw === ')') {
+        return true;
+      }
+      if ((outerName === 'COALESCE' || outerName === 'IFNULL') && after >= 0 && tokens[after].type === 'punct' && tokens[after].raw === ',') {
+        const arg2 = nextSigIndex(tokens, after + 1);
+        if (isNumericTokenAfter(tokens, arg2)) return true;
+        // COALESCE(json_extract(...), ROUND(...)/CAST(...)) – a function call in the second argument is numeric here.
+        if (arg2 >= 0 && tokens[arg2].type === 'word') {
+          const n2 = nextSigIndex(tokens, arg2 + 1);
+          if (n2 >= 0 && tokens[n2].type === 'punct' && tokens[n2].raw === '(') return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 function translateTokens(tokens: Token[]): TranslatedSql {
   const out: string[] = [];
   let paramCount = 0;
   let needsConflictDoNothing = false;
   let hasOnConflict = false;
   let parenDepth = 0;
+  const closeWrapAt = new Map<number, number>();
 
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
@@ -167,10 +287,7 @@ function translateTokens(tokens: Token[]): TranslatedSql {
     if (tok.type === 'param') {
       paramCount++;
       out.push(`$${paramCount}`);
-      continue;
-    }
-
-    if (tok.type === 'word') {
+    } else if (tok.type === 'word') {
       const upper = tok.raw.toUpperCase();
 
       // INSERT OR IGNORE INTO -> INSERT INTO ... ON CONFLICT DO NOTHING
@@ -220,6 +337,32 @@ function translateTokens(tokens: Token[]): TranslatedSql {
         if (i1 >= 0 && tokens[i1].raw === '(') {
           out.push('pghl_json_each');
           continue;
+        }
+      }
+
+      // json_extract( in numeric context -> pghl_json_num(json_extract(...))
+      if (upper === 'JSON_EXTRACT') {
+        const i1 = nextSigIndex(tokens, i + 1);
+        if (i1 >= 0 && tokens[i1].raw === '(') {
+          const closeIdx = findMatchingParen(tokens, i1);
+          if (closeIdx > i1 && shouldWrapJsonExtractAsNum(tokens, i, i1, closeIdx)) {
+            out.push('pghl_json_num(');
+            out.push(tok.raw);
+            closeWrapAt.set(closeIdx, (closeWrapAt.get(closeIdx) ?? 0) + 1);
+            continue;
+          }
+        }
+      }
+
+      // SQLite scalar MAX(a, b, ...) / MIN(a, b, ...) -> GREATEST(...) / LEAST(...)
+      if (upper === 'MAX' || upper === 'MIN') {
+        const i1 = nextSigIndex(tokens, i + 1);
+        if (i1 >= 0 && tokens[i1].raw === '(') {
+          const closeIdx = findMatchingParen(tokens, i1);
+          if (closeIdx > i1 && hasTopLevelComma(tokens, i1, closeIdx)) {
+            out.push(upper === 'MAX' ? 'GREATEST' : 'LEAST');
+            continue;
+          }
         }
       }
 
@@ -281,15 +424,19 @@ function translateTokens(tokens: Token[]): TranslatedSql {
         out.push('ctid');
         continue;
       }
-    }
 
-    if (needsConflictDoNothing && !hasOnConflict && parenDepth === 0 && tok.type === 'punct' && tok.raw === ';') {
+      out.push(tok.raw);
+    } else if (needsConflictDoNothing && !hasOnConflict && parenDepth === 0 && tok.type === 'punct' && tok.raw === ';') {
       out.push(' ON CONFLICT DO NOTHING;');
       needsConflictDoNothing = false;
-      continue;
+    } else {
+      out.push(tok.raw);
     }
 
-    out.push(tok.raw);
+    const closeWraps = closeWrapAt.get(i);
+    if (closeWraps) {
+      for (let w = 0; w < closeWraps; w++) out.push(')');
+    }
   }
 
   if (needsConflictDoNothing && !hasOnConflict) {

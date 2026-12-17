@@ -84,7 +84,7 @@ export async function importMessages(app: App, locationId: string, list: any[], 
     const last = (await db.get('SELECT subject, body, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1', cid));
     if (last) await db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', last.created_at, String(last.subject || last.body).slice(0, 140), cid);
   }
-  for (const cid of contacts) logActivity(app, locationId, cid, 'email.imported', 'E-Mails importiert');
+  for (const cid of contacts) await logActivity(app, locationId, cid, 'email.imported', 'E-Mails importiert');
   return { ok: true, created, skipped, contacts: contacts.size };
 }
 

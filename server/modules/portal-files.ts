@@ -241,7 +241,7 @@ export const portalFilesModule: Module = {
       if (shared) {
         if (row) await db.run('UPDATE portal_files SET shared = 1, shared_at = ?, shared_by = ? WHERE doc_id = ?', now(), ctx.user?.id ?? null, d.id);
         else await db.insert('portal_files', { doc_id: d.id, location_id: ctx.locationId, contact_id: c.id, source: 'team', shared: 1, shared_by: ctx.user?.id ?? null, created_at: now(), shared_at: now() });
-        if (!row?.shared) logActivity(app, ctx.locationId, c.id, 'portal.file_shared', 'Datei im Kundenportal freigegeben', { document_id: d.id });
+        if (!row?.shared) await logActivity(app, ctx.locationId, c.id, 'portal.file_shared', 'Datei im Kundenportal freigegeben', { document_id: d.id });
       } else if (row) {
         await db.run('UPDATE portal_files SET shared = 0 WHERE doc_id = ?', d.id);
       }

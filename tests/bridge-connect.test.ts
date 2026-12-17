@@ -19,7 +19,7 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('bridge command lines', () => {
   const job = { mcp_url: 'https://crm.example.com/api/agent/bridge/mcp', mcp_token: 'ghbj_x' };
@@ -96,18 +96,18 @@ describe('connecting a computer', () => {
     await (await streaming).text();
     expect(seen?.job?.model).toBe('claude-sonnet-5-5');
     // a device that stops polling goes offline (last seen is shown)
-    t.app.db.run('UPDATE agent_bridge_devices SET last_seen_at = ?', new Date(Date.now() - 5 * 60_000).toISOString());
+    await t.app.db.run('UPDATE agent_bridge_devices SET last_seen_at = ?', new Date(Date.now() - 5 * 60_000).toISOString());
     expect((await t.api.get('/api/agent/bridge')).data.devices[0]).toMatchObject({ online: false });
-    expect(t.app.services.agentBridge.statusFor((t.app.db.get('SELECT id FROM users LIMIT 1') as any).id)).toMatchObject({ paired: true, online: false });
+    expect((await t.app.services.agentBridge.statusFor(((await t.app.db.get('SELECT id FROM users LIMIT 1')) as any).id))).toMatchObject({ paired: true, online: false });
   });
 
   it('is invisible to other people', async () => {
     await t.api.post('/api/users', { email: 'b@example.com', name: 'B', password: 'geheim123', role: 'member', locations: [t.api.location], permissions: ['conversations'] });
     t.api.clearCookie();
     await t.api.post('/api/auth/login', { email: 'b@example.com', password: 'geheim123' });
-    t.api.setLocation(t.app.db.get<any>('SELECT id FROM locations LIMIT 1').id);
+    t.api.setLocation((await t.app.db.get<any>('SELECT id FROM locations LIMIT 1')).id);
     expect((await t.api.get('/api/agent/bridge')).data.devices).toEqual([]);
-    const id = t.app.db.get<any>('SELECT id FROM agent_bridge_devices LIMIT 1').id;
+    const id = (await t.app.db.get<any>('SELECT id FROM agent_bridge_devices LIMIT 1')).id;
     expect((await t.api.patch(`/api/agent/bridge/devices/${id}`, { model: 'x' })).status).toBe(404);
     expect((await t.api.del(`/api/agent/bridge/devices/${id}`)).status).toBe(404);
   });

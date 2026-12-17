@@ -208,7 +208,7 @@ async function leaf(c: Condition, ctx: Ctx): Promise<Frag> {
         case 'before': return { sql: `(${text} != '' AND substr(${text}, 1, 10) < ?)`, params: [...pre, ...pre, String(c.value)] };
         case 'after': return { sql: `(${text} != '' AND substr(${text}, 1, 10) > ?)`, params: [...pre, ...pre, String(c.value)] };
       }
-      return { sql: '0', params: [] };
+      return { sql: 'FALSE', params: [] };
     }
     case 'email': {
       const d = c.days as number | undefined;
@@ -283,13 +283,13 @@ async function leaf(c: Condition, ctx: Ctx): Promise<Frag> {
       return (await node(cleanDefinition(JSON.parse(row.definition)), { ...ctx, depth: ctx.depth + 1, seen: [...ctx.seen, c.segment_id] }));
     }
   }
-  return { sql: '0', params: [] };
+  return { sql: 'FALSE', params: [] };
 }
 
 async function node(n: Node, ctx: Ctx): Promise<Frag> {
   if (n.type === 'group') {
     const parts = (await asyncMap((n as Group).items, async (x) => (await node(x, ctx))));
-    if (!parts.length) return { sql: n.negate ? '0' : '1', params: [] };
+    if (!parts.length) return { sql: n.negate ? 'FALSE' : 'TRUE', params: [] };
     const sql = `(${parts.map((x) => x.sql).join((n as Group).op === 'or' ? ' OR ' : ' AND ')})`;
     return { sql: n.negate ? `NOT ${sql}` : sql, params: parts.flatMap((x) => x.params) };
   }

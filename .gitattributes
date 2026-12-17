@@ -3,3 +3,8 @@ docs/oss-audit.md export-ignore
 docs/launch-kit.md export-ignore
 CLAUDE.md export-ignore
 docs/maintainer-guide.de.md export-ignore
+docs/POSTGRES_AUTOMATION_BENCHMARK.md export-ignore
+docs/POSTGRES_BATCH2_CHECKPOINT.md export-ignore
+docs/POSTGRES_BATCH3_CONTACTS.md export-ignore
+docs/POSTGRES_BATCH4_AUTH.md export-ignore
+docs/POSTGRES_BATCH5_PROGRESS.md export-ignore

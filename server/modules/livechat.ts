@@ -106,14 +106,14 @@ poll();setInterval(poll,4000);
         const { contact } = (await upsertContact(app, s.loc.id, { name: str(ctx.body.name, 'Name', { max: 120 }) || (email ? '' : 'Website-Besucher'), email }, { source: 'Live-Chat', tags: ['live-chat'], publicInput: true }));
         visitor = { token: token(18), location_id: s.loc.id, contact_id: contact.id, page: str(ctx.body.page, 'Seite', { max: 500 }), created_at: now() };
         await db.insert('chat_visitors', visitor);
-        app.services.attribution?.capture(ctx, s.loc.id, contact.id, 'chat', { attr: ctx.body.attr, page: ctx.body.page, referrer: ctx.body.ref });
+        await app.services.attribution?.capture(ctx, s.loc.id, contact.id, 'chat', { attr: ctx.body.attr, page: ctx.body.page, referrer: ctx.body.ref });
       }
       const conversationId = (await getOrCreateConversation(app, s.loc.id, visitor.contact_id));
       const wasQuiet = !(await db.get(`SELECT id FROM messages WHERE conversation_id = ? AND channel = 'chat' AND created_at > ?`, conversationId, new Date(Date.now() - 3600_000).toISOString()));
       const msg = { id: id(), location_id: s.loc.id, conversation_id: conversationId, contact_id: visitor.contact_id, channel: 'chat', direction: 'in', subject: '', body, status: 'received', error: '', source: 'Live-Chat', created_at: now() };
       await db.insert('messages', msg);
       await db.run('UPDATE conversations SET last_message_at = ?, last_message = ?, unread = unread + 1 WHERE id = ?', msg.created_at, body.slice(0, 140), conversationId);
-      logActivity(app, s.loc.id, visitor.contact_id, 'chat.received', 'Chat-Nachricht');
+      await logActivity(app, s.loc.id, visitor.contact_id, 'chat.received', 'Chat-Nachricht');
       if (wasQuiet) void notifyTeam(app, s.loc.id, 'Neue Chat-Nachricht', `${body}\n\nAntworten: ${app.baseUrl()}/app/conversations`);
       app.events.emit(s.loc.id, 'message.inbound', { contactId: visitor.contact_id, contact: (await db.get('SELECT * FROM contacts WHERE id = ?', visitor.contact_id)), message: msg });
       return { ok: true, visitor: visitor.token };
@@ -133,7 +133,7 @@ poll();setInterval(poll,4000);
         clampLimit(ctx.query.get('limit'), 200, 500),
       ));
       // Interfaces under the bot's answers (A2UI 1.0, modules/a2ui.ts), e.g. the appointment picker.
-      const ui: Map<string, unknown[]> = app.services.a2ui?.forMessages(rows.map((r) => r.id)) ?? new Map();
+      const ui: Map<string, unknown[]> = (await app.services.a2ui?.forMessages(rows.map((r) => r.id))) ?? new Map();
       return { messages: rows.map(({ id: mid, ...m }) => (ui.has(mid) ? { ...m, ui: ui.get(mid) } : m)) };
     });
 

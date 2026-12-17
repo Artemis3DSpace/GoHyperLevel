@@ -234,7 +234,7 @@ const tickets: Collector = async ({ get, L }) => {
 
 const workflowErrors: Collector = async ({ app, ctx, L, now }) => {
   // the automations area decides; the count itself is one small query (there is no list of failed runs across workflows)
-  if (denial(app, ctx, '/api/workflows')) return null;
+  if (await denial(app, ctx, '/api/workflows')) return null;
   const since = new Date(now.getTime() - 24 * 3600_000).toISOString();
   const rows = (await app.db.all<{ name: string; n: number; id: string }>(
     `SELECT w.id, w.name, COUNT(*) AS n FROM workflow_runs r JOIN workflows w ON w.id = r.workflow_id

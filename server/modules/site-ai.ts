@@ -236,7 +236,7 @@ export const siteAiModule: Module = {
         ready: !reason,
         reason,
         provider: { label: m.label, model: m.model, byok: m.byok },
-        budget: budget(app, ctx.locationId),
+        budget: (await budget(app, ctx.locationId)),
         examples: EXAMPLES,
         options: { page_types: PAGE_TYPES, goals: GOALS, tones: TONES, languages: LANGS, styles: STYLE_CHOICES },
         commands: SECTION_COMMANDS.map((c) => ({ id: c.id, label: c.label })),
@@ -321,7 +321,7 @@ export const siteAiModule: Module = {
       warnings = [...warnings, ...r.warnings];
       const notes = [...r.value.notes, ...siteNotes(r.value.pages, refs, brief)];
       const result = { plan, pages: r.value.pages, notes, warnings };
-      const rid = saveRun(ctx, { mode: 'site', funnel_id: null, page_id: null, section_id: null, prompt: brief.extra || `${brief.business} – ${brief.offer}`.slice(0, 2000), brief: JSON.stringify(brief), attempts, model: r.model, tokens, cost_micros: cost, estimate_micros: Math.round(est.usd * 1e6), result: JSON.stringify(result) });
+      const rid = await saveRun(ctx, { mode: 'site', funnel_id: null, page_id: null, section_id: null, prompt: brief.extra || `${brief.business} – ${brief.offer}`.slice(0, 2000), brief: JSON.stringify(brief), attempts, model: r.model, tokens, cost_micros: cost, estimate_micros: Math.round(est.usd * 1e6), result: JSON.stringify(result) });
       return { run_id: rid, mode: 'site', plan, pages: r.value.pages.map((p) => ({ ...p, sections: p.blocks.map((b) => String(b.name || b.type)) })), notes, warnings, attempts, model: r.model, cost_usd: usd(cost), estimate_usd: est.usd };
     });
 
@@ -370,7 +370,7 @@ export const siteAiModule: Module = {
       const blocks = relink(r.value.blocks, toId);
       const diff = diffPage(before, blocks);
       const result = { blocks, summary: r.value.summary, warnings: r.warnings, diff };
-      const rid = saveRun(ctx, { mode: 'page', funnel_id: f.id, page_id: page.id, section_id: null, prompt: prompt || briefText(brief).slice(0, 2000), brief: JSON.stringify(brief), attempts: r.attempts, model: r.model, tokens: r.tokens, cost_micros: r.cost_micros, estimate_micros: Math.round(est.usd * 1e6), result: JSON.stringify(result) });
+      const rid = await saveRun(ctx, { mode: 'page', funnel_id: f.id, page_id: page.id, section_id: null, prompt: prompt || briefText(brief).slice(0, 2000), brief: JSON.stringify(brief), attempts: r.attempts, model: r.model, tokens: r.tokens, cost_micros: r.cost_micros, estimate_micros: Math.round(est.usd * 1e6), result: JSON.stringify(result) });
       return { run_id: rid, mode: 'page', ...result, attempts: r.attempts, model: r.model, cost_usd: usd(r.cost_micros), estimate_usd: est.usd };
     });
 
@@ -417,7 +417,7 @@ export const siteAiModule: Module = {
       const blocks = applySectionAnswer(before, sectionId, sections, mergeSection);
       const diff = diffPage(before, blocks);
       const result = { sections, blocks, summary: r.value.summary, warnings: r.warnings, diff, command: preset?.id ?? '' };
-      const rid = saveRun(ctx, { mode: 'section', funnel_id: f.id, page_id: page.id, section_id: sectionId, prompt: command, brief: JSON.stringify(brief), attempts: r.attempts, model: r.model, tokens: r.tokens, cost_micros: r.cost_micros, estimate_micros: Math.round(est.usd * 1e6), result: JSON.stringify(result) });
+      const rid = await saveRun(ctx, { mode: 'section', funnel_id: f.id, page_id: page.id, section_id: sectionId, prompt: command, brief: JSON.stringify(brief), attempts: r.attempts, model: r.model, tokens: r.tokens, cost_micros: r.cost_micros, estimate_micros: Math.round(est.usd * 1e6), result: JSON.stringify(result) });
       return { run_id: rid, mode: 'section', blocks, summary: result.summary, warnings: r.warnings, diff, attempts: r.attempts, model: r.model, cost_usd: usd(r.cost_micros), estimate_usd: est.usd };
     });
 
@@ -458,7 +458,7 @@ export const siteAiModule: Module = {
       } else {
         const page = r.page_id ? parseJson((await db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', r.page_id, ctx.locationId)), ['blocks', 'seo', 'layout']) : null;
         if (!page) throw notFound('Seite nicht gefunden');
-        const f = funnelOf(ctx, page.funnel_id);
+        const f = await funnelOf(ctx, page.funnel_id);
         // a section command shows the sections it changes or adds – the rest of the page is as before
         const changed = new Set<string>((res.diff?.sections ?? []).filter((d: any) => d.change === 'new' || d.change === 'changed').map((d: any) => String(d.id)));
         const shown = r.mode === 'section' && changed.size ? (res.blocks ?? []).filter((b: any) => changed.has(String(b.id))) : (res.blocks ?? []);
@@ -498,17 +498,18 @@ export const siteAiModule: Module = {
       const json1 = JSON.stringify(pages);
       const needs = { form: /"type":"form"/.test(json1), calendar: /"type":"calendar"/.test(json1), product: /"type":"product"/.test(json1) };
       if (needs.calendar) wiring.calendar_slug = (await db.get<{ slug: string }>('SELECT slug FROM calendars WHERE location_id = ? ORDER BY created_at LIMIT 1', loc))?.slug ?? '';
-      const legalKinds = ['impressum', 'datenschutz', ...(brief.goal === 'sale' || needs.product ? ['widerruf'] : [])];
+      const legalKinds = ['imprint', 'privacy', ...(brief.goal === 'sale' || needs.product ? ['cancellation'] : [])];
       const LEGAL_PLACEHOLDER: Record<string, { name: string; blocks: Block[] }> = {
-        impressum: { name: 'Impressum', blocks: [{ id: id(8), type: 'heading', text: 'Impressum', level: 1 }, { id: id(8), type: 'text', text: 'Angaben gemäß § 5 DDG\n\nName\nStraße\nPLZ Ort' }] },
-        datenschutz: { name: 'Datenschutz', blocks: [{ id: id(8), type: 'heading', text: 'Datenschutzerklärung', level: 1 }, { id: id(8), type: 'text', text: 'Hier deine Datenschutzerklärung einfügen.' }] },
-        widerruf: { name: 'Widerruf', blocks: [{ id: id(8), type: 'heading', text: 'Widerrufsbelehrung', level: 1 }, { id: id(8), type: 'text', text: 'Hier deine Widerrufsbelehrung einfügen.' }] },
+        imprint: { name: 'Imprint', blocks: [{ id: id(8), type: 'heading', text: 'Imprint', level: 1 }, { id: id(8), type: 'text', text: 'Legal notice\n\nName\nStreet\nPostcode City' }] },
+        privacy: { name: 'Privacy', blocks: [{ id: id(8), type: 'heading', text: 'Privacy notice', level: 1 }, { id: id(8), type: 'text', text: 'Insert your privacy notice here.' }] },
+        cancellation: { name: 'Cancellation', blocks: [{ id: id(8), type: 'heading', text: 'Cancellation policy', level: 1 }, { id: id(8), type: 'text', text: 'Insert your cancellation / withdrawal policy here.' }] },
       };
       const fid = id();
       const root = slugify(plan.site_name) || 'website';
       let slug = root;
       for (let i = 2; (await db.get('SELECT id FROM funnels WHERE slug = ?', slug)); i++) slug = `${root}-${i}`;
-      const pageIds = pages.map((p) => ({ ...p, pid: id() }));
+      const SLUG_ALIASES: Record<string, string> = { danke: 'thank-you', impressum: 'imprint', datenschutz: 'privacy', widerruf: 'cancellation' };
+      const pageIds = pages.map((p) => ({ ...p, slug: SLUG_ALIASES[p.slug] ?? p.slug, pid: id() }));
       for (const p of pageIds) wiring.pages.set(p.slug, p.pid);
       await db.insert('funnels', { id: fid, location_id: loc, name: plan.site_name, slug, kind, settings: {}, created_at: now(), updated_at: now() });
       // the draft mark first: the site never shows publicly before someone publishes it

@@ -49,7 +49,7 @@ export const ticketEventsPublicModule: Module = {
       const buyer = cleanBuyer(b);
       const o = (await placeOrder(app, ev, b, buyer));
       if (o.status === 'paid') {
-        afterConfirmed(app, ev, o);
+        await afterConfirmed(app, ev, o);
         return { o, next: orderUrl(app, o) };
       }
       return { o, next: await startPayment(app, ev, o) };
@@ -129,7 +129,7 @@ ${
       const ev = (await activeEvent(ctx.params.slug));
       if (!ev) throw notFound('Event not found');
       const { o, next } = await order(ctx, ev);
-      return { status: o.status, order_token: o.token, order_url: orderUrl(app, o), total_cents: o.total_cents, currency: o.currency, pay_url: o.status === 'pending' ? next : null, tickets: ticketsOut(o) };
+      return { status: o.status, order_token: o.token, order_url: orderUrl(app, o), total_cents: o.total_cents, currency: o.currency, pay_url: o.status === 'pending' ? next : null, tickets: (await ticketsOut(o)) };
     });
 
     router.get('/book/event-order/:token', 'public', async (ctx) => {
@@ -147,13 +147,13 @@ ${
       let list = '';
       if (o.status === 'paid') {
         const cards = await Promise.all(
-          tickets.map(async (t) => {
+          (await asyncMap(tickets, async (t) => {
             const svg = String(await renderQr(ticketUrl(app, t.token), { format: 'svg', size: 180, margin: 2, ec: 'M', fg: '#111827', bg: '#ffffff' }));
             return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center;margin:10px 0"><strong>${escapeHtml(t.type_name)}</strong>
 <div style="display:inline-block;background:#fff;padding:6px;margin-top:6px" role="img" aria-label="QR code: ${escapeHtml(t.type_name)}">${svg}</div>
 <p style="font-family:ui-monospace,monospace;font-size:18px;letter-spacing:2px;margin:6px 0">${escapeHtml(t.code)}</p>
 <a href="/book/event-ticket/${encodeURIComponent(t.token)}">Open single ticket</a></div>`;
-          }),
+          })),
         );
         list = cards.join('');
       }

@@ -40,7 +40,7 @@ export const magicLinkModule: Module = {
 
     /** Whose e-mail settings send the link: chosen in the login settings, else the client of this domain, the user's first sub-account, the oldest one. */
     async function sender(user: any, locationId?: string): Promise<LocationRow | undefined> {
-      const want = lp().get().mail_location_id;
+      const want = (await lp().get()).mail_location_id;
       if (want && (await app.location(want))) return (await app.location(want));
       if (locationId) return (await app.location(locationId));
       const mine: string[] = user ? JSON.parse(user.locations || '[]') : [];
@@ -132,7 +132,7 @@ export const magicLinkModule: Module = {
       let user = (await db.get('SELECT * FROM users WHERE email = ?', row.email));
       if (user && row.user_id && user.id !== row.user_id) throw new HttpError(410, 'Dieser Link gilt nicht mehr');
       if (!user) {
-        user = lp().provision(row.email, '', row.kind === 'invite' ? 'Einladung' : 'E-Mail-Link');
+        user = await lp().provision(row.email, '', row.kind === 'invite' ? 'Einladung' : 'E-Mail-Link');
         if (!user) throw new HttpError(403, 'Für diese Adresse gibt es kein Konto');
       }
       await db.run('UPDATE magic_links SET used_at = ? WHERE email = ? AND used_at IS NULL AND kind = ?', now(), row.email, 'login');

@@ -55,22 +55,22 @@ export const helpdeskSlaModule: Module = {
           // Claim the transition so a parallel tick can't fire it twice.
           if (!(await db.run(`UPDATE tickets SET ${col} = ? WHERE id = ? AND ${col} != ?${type === 'warning' ? ` AND ${col} = ''` : ''}`, type, t.id, type)).changes) continue;
           const label = `${KIND_LABEL[kind]}: SLA ${type === 'warning' ? 'due soon' : 'breached'}`;
-          addTicketEvent(app, t, type === 'warning' ? 'sla_warning' : 'sla_breached', { body: label, data: { kind, due } });
+          await addTicketEvent(app, t, type === 'warning' ? 'sla_warning' : 'sla_breached', { body: label, data: { kind, due } });
           const fresh = (await getTicketRow(app, t.location_id, t.id));
-          app.events.emit(t.location_id, `sla.${type}`, { contactId: fresh.contact_id, ticketId: fresh.id, ticket: ticketBrief(app, fresh), slaKind: kind, dueAt: due });
+          app.events.emit(t.location_id, `sla.${type}`, { contactId: fresh.contact_id, ticketId: fresh.id, ticket: (await ticketBrief(app, fresh)), slaKind: kind, dueAt: due });
           out.push({ ticketId: t.id, kind, type });
           if (type === 'warning' && fresh.owner_id) {
-            void Promise.resolve(app.services.pushNotify?.({ userIds: [fresh.owner_id], kind: 'tasks', title: `SLA due soon: #${fresh.number}`, body: `${KIND_LABEL[kind]} – ${fresh.subject}`, url: `/app/tickets/${fresh.id}`, tag: `sla-${fresh.id}` })).catch(() => {});
+            void Promise.resolve((await app.services.pushNotify?.({ userIds: [fresh.owner_id], kind: 'tasks', title: `SLA due soon: #${fresh.number}`, body: `${KIND_LABEL[kind]} – ${fresh.subject}`, url: `/app/tickets/${fresh.id}`, tag: `sla-${fresh.id}` }))).catch(() => {});
           }
           if (type !== 'breached') continue;
           // Built-in escalation (more via workflows on sla.breached).
           if (s.sla.raise_priority_on_breach && fresh.priority !== 'dringend') {
             const p = raisePriority(fresh.priority);
             await db.run('UPDATE tickets SET priority = ?, updated_at = ? WHERE id = ?', p, now(), fresh.id);
-            addTicketEvent(app, fresh, 'priority', { body: `Priority: ${PRIORITY_LABELS[fresh.priority as keyof typeof PRIORITY_LABELS] ?? fresh.priority} → ${PRIORITY_LABELS[p] ?? p} (SLA breached)`, data: { from: fresh.priority, to: p, via: 'sla' } });
+            await addTicketEvent(app, fresh, 'priority', { body: `Priority: ${PRIORITY_LABELS[fresh.priority as keyof typeof PRIORITY_LABELS] ?? fresh.priority} → ${PRIORITY_LABELS[p] ?? p} (SLA breached)`, data: { from: fresh.priority, to: p, via: 'sla' } });
           }
           if (s.sla.breach_team_id && fresh.team_id !== s.sla.breach_team_id && (await db.get('SELECT 1 FROM helpdesk_teams WHERE id = ? AND location_id = ?', s.sla.breach_team_id, t.location_id))) {
-            updateTicket(app, t.location_id, fresh.id, { team_id: s.sla.breach_team_id, owner_id: 'round_robin' }, { via: 'sla' });
+            await updateTicket(app, t.location_id, fresh.id, { team_id: s.sla.breach_team_id, owner_id: 'round_robin' }, { via: 'sla' });
           }
           const owner = fresh.owner_id ? (await db.get('SELECT id, email FROM users WHERE id = ?', fresh.owner_id)) : undefined;
           if (s.sla.notify_owner) {
@@ -78,7 +78,7 @@ export const helpdeskSlaModule: Module = {
             if (owner?.email) await notifyTeam(app, t.location_id, `SLA breached: Ticket #${fresh.number}`, text, owner.email).catch(() => undefined);
             else await notifyTeam(app, t.location_id, `SLA breached: Ticket #${fresh.number}`, text).catch(() => undefined);
             void Promise.resolve(
-              app.services.pushNotify?.({ ...(owner ? { userIds: [owner.id] } : { locationId: t.location_id }), kind: 'tasks', title: `SLA breached: #${fresh.number}`, body: fresh.subject, url: `/app/tickets/${fresh.id}`, tag: `sla-${fresh.id}`, urgency: 'high' }),
+              (await app.services.pushNotify?.({ ...(owner ? { userIds: [owner.id] } : { locationId: t.location_id }), kind: 'tasks', title: `SLA breached: #${fresh.number}`, body: fresh.subject, url: `/app/tickets/${fresh.id}`, tag: `sla-${fresh.id}`, urgency: 'high' })),
             ).catch(() => {});
           }
         }
@@ -116,8 +116,8 @@ export const helpdeskSlaModule: Module = {
       const sqlNow = (s: string) => s.replace(/@now/g, '?');
       const nowParams = (s: string) => (s.match(/@now/g) ?? []).map(() => at);
       const openSql = `t.status_kind IN ('new','open','waiting') AND t.merged_into IS NULL`;
-      const breached = count(`${openSql} AND ${sqlNow(SLA_BREACHED_SQL)}`, ...nowParams(SLA_BREACHED_SQL));
-      const warning = count(`${openSql} AND NOT ${sqlNow(SLA_BREACHED_SQL)} AND ${sqlNow(SLA_WARNING_SQL)}`, ...nowParams(SLA_BREACHED_SQL), ...nowParams(SLA_WARNING_SQL));
+      const breached = await count(`${openSql} AND ${sqlNow(SLA_BREACHED_SQL)}`, ...nowParams(SLA_BREACHED_SQL));
+      const warning = await count(`${openSql} AND NOT ${sqlNow(SLA_BREACHED_SQL)} AND ${sqlNow(SLA_WARNING_SQL)}`, ...nowParams(SLA_BREACHED_SQL), ...nowParams(SLA_WARNING_SQL));
 
       const period = (await db.all(`SELECT created_at, first_response_at, first_response_due_at, resolved_at, resolution_due_at, sla_first_state, sla_resolution_state, csat_score FROM tickets WHERE location_id = ? AND merged_into IS NULL AND created_at >= ?`, loc, from));
       const minutes = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 60000;
@@ -166,7 +166,7 @@ export const helpdeskSlaModule: Module = {
         avg_resolution_min: avg(resolveTimes),
         trend,
         csat: { count: csatRows.length, avg: csatRows.length ? Math.round((csatRows.reduce((s, r) => s + r.csat_score, 0) / csatRows.length) * 10) / 10 : null, distribution: dist, satisfied_pct: csatRows.length ? Math.round(((dist[3] + dist[4]) / csatRows.length) * 100) : null },
-        nps: app.services.npsStats?.(loc, from) ?? null,
+        nps: (await app.services.npsStats?.(loc, from)) ?? null,
       };
     });
 

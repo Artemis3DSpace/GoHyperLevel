@@ -46,7 +46,7 @@ export const passkeysModule: Module = {
     const lp = () => app.services.loginPolicy;
 
     const rpOf = async (ctx: Ctx): Promise<Rp> => {
-      const h: HostInfo = lp().hostInfo(ctx);
+      const h: HostInfo = await lp().hostInfo(ctx);
       return { id: new URL(h.origin).hostname, origin: h.origin, name: (await getBranding(app)).name };
     };
     const credsOf = async (uid: string, rpId?: string) =>
@@ -85,7 +85,7 @@ export const passkeysModule: Module = {
     const codeCheck = app.services.secondFactor as ((u: any, code: unknown, ctx?: Ctx) => 'ok' | 'needed' | 'invalid') | undefined;
     app.services.secondFactor = async (u: any, code: unknown, ctx?: Ctx) => {
       const keys = ctx ? (await credsOf(u.id, (await rpOf(ctx)).id)) : [];
-      const required = !!u.totp_enabled || (keys.length > 0 && !!lp()?.adminNeeds2fa(u));
+      const required = !!u.totp_enabled || (keys.length > 0 && !!(await lp()?.adminNeeds2fa(u)));
       if (!required) return 'ok';
       const pk = ctx?.body?.passkey;
       if (pk && typeof pk === 'object' && keys.length && ctx) {
@@ -93,7 +93,7 @@ export const passkeysModule: Module = {
         const ch = (await takeChallenge(pk.challenge_id, '2fa', rp));
         if (!ch || ch.user_id !== u.id) return 'invalid';
         try {
-          useCredential(pk.credential, ch, rp, { userId: u.id });
+          await useCredential(pk.credential, ch, rp, { userId: u.id });
           return 'ok';
         } catch {
           return 'invalid';
@@ -119,7 +119,7 @@ export const passkeysModule: Module = {
     });
     router.post('/api/me/passkeys/options', 'user', async (ctx) => {
       if (ctx.via !== 'session') throw new HttpError(403, 'Passkeys gehen nur angemeldet im Browser');
-      if (!lp().get().passkey) throw new HttpError(403, 'Passkeys sind von der Agentur ausgeschaltet');
+      if (!(await lp().get()).passkey) throw new HttpError(403, 'Passkeys sind von der Agentur ausgeschaltet');
       const u = ctx.user!;
       const rp = (await rpOf(ctx));
       if ((await credsOf(u.id)).length >= MAX_PER_USER) throw bad(`Höchstens ${MAX_PER_USER} Passkeys je Konto`);

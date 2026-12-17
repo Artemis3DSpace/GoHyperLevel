@@ -168,7 +168,7 @@ export const sepaModule: Module = {
       const cr = (await creditorOf(app, ctx.locationId, s));
       return { settings: s, defaults: DEFAULT_SETTINGS, creditor: { name: cr.name, address: cr.address, creditor_id: cr.creditor_id, iban: cr.iban, bic: cr.bic, problems: cr.problems }, return_codes: RETURN_CODES };
     });
-    router.put('/api/sepa/settings', 'location', (ctx) => ({ settings: saveSettings(app, ctx.locationId, ctx.body ?? {}) }));
+    router.put('/api/sepa/settings', 'location', async (ctx) => ({ settings: (await saveSettings(app, ctx.locationId, ctx.body ?? {})) }));
 
     // --- mandates -------------------------------------------------------------------------------------------------------------
     router.get('/api/sepa/mandates', 'location', (ctx) => listMandates(ctx.locationId, ctx.query));
@@ -225,7 +225,7 @@ export const sepaModule: Module = {
     router.post('/api/sepa/runs/:id/submit', 'location', async (ctx) => {
       const r = (await submitRun(app, ctx.locationId, ctx.params.id, actorOf(ctx)));
       await hold(ctx, r.invoices, true);
-      return { ...runOut(app, r.run, true), dropped: r.dropped };
+      return { ...(await runOut(app, r.run, true)), dropped: r.dropped };
     });
     router.post('/api/sepa/runs/:id/notify', 'location', async (ctx) => runOut(app, await renotify(app, ctx.locationId, ctx.params.id), true));
     router.post('/api/sepa/runs/:id/cancel', 'location', async (ctx) => {
@@ -235,7 +235,7 @@ export const sepaModule: Module = {
     });
     router.post('/api/sepa/runs/:id/paid', 'location', async (ctx) => {
       const r = (await markRunPaid(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, actorOf(ctx)));
-      return { ...runOut(app, (await mustRun(app, ctx.locationId, ctx.params.id)), true), paid: r.paid, failed: r.failed };
+      return { ...(await runOut(app, (await mustRun(app, ctx.locationId, ctx.params.id)), true)), paid: r.paid, failed: r.failed };
     });
     router.post('/api/sepa/items/:id/paid', 'location', async (ctx) => {
       const it = (await markPaid(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, actorOf(ctx)));
@@ -244,7 +244,7 @@ export const sepaModule: Module = {
     router.post('/api/sepa/items/:id/return', 'location', async (ctx) => {
       const r = (await markReturned(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, actorOf(ctx)));
       if (r.item.invoice_id) await hold(ctx, [r.item.invoice_id], false);
-      return { ...runOut(app, (await mustRun(app, ctx.locationId, r.item.run_id)), true), fee_invoice_id: r.fee_invoice_id };
+      return { ...(await runOut(app, (await mustRun(app, ctx.locationId, r.item.run_id)), true)), fee_invoice_id: r.fee_invoice_id };
     });
 
     // --- transfers ----------------------------------------------------------------------------------------------------------------
@@ -253,9 +253,9 @@ export const sepaModule: Module = {
 
     // --- hooks ----------------------------------------------------------------------------------------------------------------------
     // A collection that got paid another way (bank match, by hand) is settled, so its run can close.
-    app.events.on('invoice.paid', (e) => {
+    app.events.on('invoice.paid', async (e) => {
       const inv = e.data?.invoice;
-      if (inv?.id) settleByInvoice(app, e.locationId, inv.id);
+      if (inv?.id) await settleByInvoice(app, e.locationId, inv.id);
     });
 
     let swept = '';

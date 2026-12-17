@@ -102,7 +102,7 @@ export const saasGateModule: Module = {
       }
       await db.run(
         `INSERT INTO saas_usage (location_id, month, metric, count) VALUES (?, ?, ?, 1)
-         ON CONFLICT(location_id, month, metric) DO UPDATE SET count = count + 1`,
+         ON CONFLICT(location_id, month, metric) DO UPDATE SET count = saas_usage.count + 1`,
         locationId, month, metric,
       );
       return undefined;

@@ -118,12 +118,12 @@ export const cloudAccountModule: Module = {
     router.get('/api/cloud/team', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx, false));
       const ent = entitlements((await plan(t)), (await cloudSettings(app)));
-      return { members: memberRows(t), limit: ent.users, locations: (await asyncMap((await tenantLocationIds(app, t.id)), async (lid) => ({ id: lid, name: (await app.location(lid))?.name ?? '', primary: lid === t.location_id }))) };
+      return { members: (await memberRows(t)), limit: ent.users, locations: (await asyncMap((await tenantLocationIds(app, t.id)), async (lid) => ({ id: lid, name: (await app.location(lid))?.name ?? '', primary: lid === t.location_id }))) };
     });
 
     router.post('/api/cloud/team', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
-      readOnly(t);
+      await readOnly(t);
       const ent = entitlements((await plan(t)), (await cloudSettings(app)));
       const b = ctx.body ?? {};
       const email = normalizeEmail(b.email);
@@ -196,7 +196,7 @@ export const cloudAccountModule: Module = {
         await db.run('DELETE FROM users WHERE id = ?', m.id);
         await forgetUser(app, m.id);
       });
-      logCloudEvent(app, t.id, 'member_removed', '');
+      await logCloudEvent(app, t.id, 'member_removed', '');
       await app.services.audit?.({ ctx, action: 'cloud.team.remove', summary: m.email, locationId: t.location_id });
       return { ok: true };
     });
@@ -223,15 +223,15 @@ export const cloudAccountModule: Module = {
 
     router.get('/api/cloud/clients', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx, false));
-      needAgency(t);
+      await needAgency(t);
       const s = (await cloudSettings(app));
       return { items: (await asyncMap((await tenantLocationIds(app, t.id)), (lid) => clientRow(t, lid))), max: s.agency_max_clients || null };
     });
 
     router.post('/api/cloud/clients', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
-      needAgency(t);
-      readOnly(t);
+      await needAgency(t);
+      await readOnly(t);
       const s = (await cloudSettings(app));
       const ids = (await tenantLocationIds(app, t.id));
       if (s.agency_max_clients && ids.length - 1 >= s.agency_max_clients) throw new HttpError(403, `Fair Use: bis ${s.agency_max_clients} Kunden-Accounts sind inklusive – melde dich für mehr beim Support.`);
@@ -242,22 +242,22 @@ export const cloudAccountModule: Module = {
       const brand = (await app.location(t.location_id))?.settings?.branding ?? {};
       const { app_domain: _d, ...look } = brand;
       const loc = (await db.tx(async () => {
-        const l = createLocation(db, name, tz, { email: str(b.email, 'E-Mail', { max: 200 }), settings: { email: { provider: 'log' }, sms: { provider: 'log' }, ...(Object.keys(look).length ? { branding: look } : {}) } });
+        const l = await createLocation(db, name, tz, { email: str(b.email, 'E-Mail', { max: 200 }), settings: { email: { provider: 'log' }, sms: { provider: 'log' }, ...(Object.keys(look).length ? { branding: look } : {}) } });
         await db.insert('cloud_locations', { location_id: l.id, tenant_id: t.id, role: 'client', created_at: now() });
-        if (t.owner_user_id) grantOwnerHr(app, l.id, t.owner_user_id);
+        if (t.owner_user_id) await grantOwnerHr(app, l.id, t.owner_user_id);
         // Everybody who works in all sub-accounts gets the new one.
         for (const m of (await memberRows(t)).filter((x) => x.all_locations)) await db.update('users', m.id, { locations: [...m.locations, l.id] });
         return l;
       }));
-      syncChildren(app, t);
-      logCloudEvent(app, t.id, 'client_created', '');
+      await syncChildren(app, t);
+      await logCloudEvent(app, t.id, 'client_created', '');
       await app.services.audit?.({ ctx, action: 'cloud.client.create', summary: name, locationId: loc.id });
       return clientRow(t, loc.id);
     });
 
     router.patch('/api/cloud/clients/:id', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
-      needAgency(t);
+      await needAgency(t);
       if (!(await tenantLocationIds(app, t.id)).includes(ctx.params.id)) throw notFound('Kunden-Account nicht gefunden');
       const name = str(ctx.body?.name, 'Name', { required: true, max: 120 });
       await db.update('locations', ctx.params.id, { name });
@@ -267,7 +267,7 @@ export const cloudAccountModule: Module = {
     // DELETE with a body is awkward for browsers: the app uses POST …/delete, both do the same.
     const removeClient = async (ctx: Ctx) => {
       const t = (await requireTenant(app, ctx));
-      needAgency(t);
+      await needAgency(t);
       if (ctx.params.id === t.location_id) throw bad('Das Haupt-Konto lässt sich nur mit dem ganzen Cloud-Konto löschen');
       if (!(await tenantLocationIds(app, t.id)).includes(ctx.params.id)) throw notFound('Kunden-Account nicht gefunden');
       const loc = (await app.location(ctx.params.id))!;
@@ -283,7 +283,7 @@ export const cloudAccountModule: Module = {
           else await db.update('users', m.id, { locations: rest });
         }
       }
-      logCloudEvent(app, t.id, 'client_deleted', `${out.rows} Zeilen`);
+      await logCloudEvent(app, t.id, 'client_deleted', `${out.rows} Zeilen`);
       await app.services.audit?.({ ctx, action: 'cloud.client.delete', summary: loc.name, locationId: t.location_id });
       return { ok: true, ...out };
     };
@@ -292,16 +292,16 @@ export const cloudAccountModule: Module = {
 
     router.get('/api/cloud/branding', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx, false));
-      needAgency(t, 'white_label');
+      await needAgency(t, 'white_label');
       const { app_domain: _d, ...mine } = (await app.location(t.location_id))?.settings?.branding ?? {};
       return { ...mine, defaults: { name: (await getBranding(app)).name } };
     });
     router.put('/api/cloud/branding', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
-      needAgency(t, 'white_label');
-      readOnly(t);
+      await needAgency(t, 'white_label');
+      await readOnly(t);
       await applyBranding(app, t, cleanBrand(ctx.body ?? {}));
-      logCloudEvent(app, t.id, 'branding_changed', '');
+      await logCloudEvent(app, t.id, 'branding_changed', '');
       await app.services.audit?.({ ctx, action: 'cloud.branding', summary: 'White-Label geändert', locationId: t.location_id });
       const { app_domain: _d, ...mine } = (await app.location(t.location_id))?.settings?.branding ?? {};
       return mine;
@@ -310,8 +310,8 @@ export const cloudAccountModule: Module = {
     /** A login domain per sub-account (white-label); the tenant's own sub-domain is set at signup. */
     router.put('/api/cloud/domain', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
-      needAgency(t, 'custom_domain');
-      readOnly(t);
+      await needAgency(t, 'custom_domain');
+      await readOnly(t);
       const lid = String(ctx.body?.location_id ?? t.location_id);
       if (!(await tenantLocationIds(app, t.id)).includes(lid)) throw notFound('Sub-Account nicht gefunden');
       const domain = normalizeDomain(ctx.body?.domain ?? '');
@@ -329,7 +329,7 @@ export const cloudAccountModule: Module = {
       if (domain) cur.app_domain = domain;
       else delete cur.app_domain;
       await writeBranding(app, lid, cur);
-      logCloudEvent(app, t.id, 'domain_changed', domain);
+      await logCloudEvent(app, t.id, 'domain_changed', domain);
       return clientRow(t, lid);
     });
 
@@ -337,7 +337,7 @@ export const cloudAccountModule: Module = {
     router.get('/api/cloud/export', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
       const r = (await exportTenant(app, { id: t.id, name: t.name }, (await tenantLocationIds(app, t.id))));
-      logCloudEvent(app, t.id, 'export', `${r.tables} Tabellen, ${r.rows} Zeilen, ${r.files} Dateien`);
+      await logCloudEvent(app, t.id, 'export', `${r.tables} Tabellen, ${r.rows} Zeilen, ${r.files} Dateien`);
       await app.services.audit?.({ ctx, action: 'cloud.export', summary: `${r.tables} Tabellen, ${r.files} Dateien`, locationId: t.location_id });
       return { __raw: true, status: 200, headers: { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="export-${slugify(t.slug)}-${new Date().toISOString().slice(0, 10)}.zip"`, 'cache-control': 'no-store' }, body: r.zip };
     });
@@ -362,10 +362,10 @@ export const cloudAccountModule: Module = {
       }
       const at = new Date(Date.now() + s.self_delete_days * 864e5).toISOString();
       await db.run(`UPDATE cloud_tenants SET deletion_at = ?, deletion_reason = 'self', read_only_since = COALESCE(read_only_since, ?), updated_at = ? WHERE id = ?`, at, now(), now(), t.id);
-      logCloudEvent(app, t.id, 'deletion_scheduled', `Löschung auf Wunsch des Kunden am ${at.slice(0, 10)}`);
+      await logCloudEvent(app, t.id, 'deletion_scheduled', `Löschung auf Wunsch des Kunden am ${at.slice(0, 10)}`);
       await app.services.audit?.({ ctx, action: 'cloud.delete.request', summary: `Löschung am ${at.slice(0, 10)}`, locationId: t.location_id });
-      void sendCloudMail(app, 'self_delete', t.email, { name: ctx.user!.name, company: t.name, delete_at: new Date(at).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' }), link: appLink(app, '/app/settings/cloud') });
-      syncChildren(app, t);
+      await sendCloudMail(app, 'self_delete', t.email, { name: ctx.user!.name, company: t.name, delete_at: new Date(at).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' }), link: appLink(app, '/app/settings/cloud') });
+      await syncChildren(app, t);
       const fresh = (await db.get<Tenant>('SELECT * FROM cloud_tenants WHERE id = ?', t.id))!;
       return tenantSummary(app, fresh);
     });
@@ -374,7 +374,7 @@ export const cloudAccountModule: Module = {
       const t = (await requireTenant(app, ctx));
       if (t.deletion_reason !== 'self') throw bad('Es ist keine Löschung auf deinen Wunsch geplant');
       await db.run(`UPDATE cloud_tenants SET deletion_at = NULL, deletion_reason = '', updated_at = ? WHERE id = ?`, now(), t.id);
-      logCloudEvent(app, t.id, 'deletion_undone', '');
+      await logCloudEvent(app, t.id, 'deletion_undone', '');
       await app.services.audit?.({ ctx, action: 'cloud.delete.undo', summary: '', locationId: t.location_id });
       return tenantSummary(app, (await db.get<Tenant>('SELECT * FROM cloud_tenants WHERE id = ?', t.id))!);
     });
@@ -386,7 +386,7 @@ export const cloudAccountModule: Module = {
       if (![0, 1, 24, 168, 720].includes(hours)) throw bad('Dauer: 0 (aus), 1, 24, 168 oder 720 Stunden');
       const until = hours ? new Date(Date.now() + hours * 3600_000).toISOString() : null;
       await db.run('UPDATE cloud_tenants SET support_until = ?, updated_at = ? WHERE id = ?', until, now(), t.id);
-      logCloudEvent(app, t.id, 'support_consent', hours ? `${hours} Stunden` : 'widerrufen');
+      await logCloudEvent(app, t.id, 'support_consent', hours ? `${hours} Stunden` : 'widerrufen');
       await app.services.audit?.({ ctx, action: hours ? 'cloud.support.allow' : 'cloud.support.revoke', summary: hours ? `Support-Zugriff für ${hours} Stunden freigegeben` : 'Support-Zugriff widerrufen', locationId: t.location_id });
       return tenantSummary(app, (await db.get<Tenant>('SELECT * FROM cloud_tenants WHERE id = ?', t.id))!);
     });
@@ -406,14 +406,14 @@ export const cloudAccountModule: Module = {
 
     router.get('/api/cloud/legal', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx, false));
-      return { current: (await asyncMap(ACCEPTED_DOCS, async (doc) => ({ doc, version: (await legalCurrent(app, doc)).version }))), pending: pendingLegal(app, t.id), accepted: (await db.all('SELECT doc, version, at FROM cloud_acceptances WHERE tenant_id = ? ORDER BY at DESC LIMIT 50', t.id)) };
+      return { current: (await asyncMap(ACCEPTED_DOCS, async (doc) => ({ doc, version: (await legalCurrent(app, doc)).version }))), pending: (await pendingLegal(app, t.id)), accepted: (await db.all('SELECT doc, version, at FROM cloud_acceptances WHERE tenant_id = ? ORDER BY at DESC LIMIT 50', t.id)) };
     });
     router.post('/api/cloud/legal/accept', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
       const pending = (await pendingLegal(app, t.id));
-      recordAcceptance(app, { tenantId: t.id, userId: ctx.user!.id, ip: ctx.ip, versions: Object.fromEntries(pending.map((p) => [p.doc, p.version])) });
-      logCloudEvent(app, t.id, 'legal_accepted', pending.map((p) => `${p.doc} v${p.version}`).join(', '));
-      return { pending: pendingLegal(app, t.id) };
+      await recordAcceptance(app, { tenantId: t.id, userId: ctx.user!.id, ip: ctx.ip, versions: Object.fromEntries(pending.map((p) => [p.doc, p.version])) });
+      await logCloudEvent(app, t.id, 'legal_accepted', pending.map((p) => `${p.doc} v${p.version}`).join(', '));
+      return { pending: (await pendingLegal(app, t.id)) };
     });
 
     // --- onboarding checklist (computed from what exists, nothing to tick by hand) -----------------------------------------------------------

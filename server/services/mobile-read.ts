@@ -80,7 +80,7 @@ async function rating(app: App, locs: Loc[]): Promise<{ avg: number; count: numb
 async function websites(app: App, locs: Loc[]) {
   let up = 0;
   let down = 0;
-  if (!has(app, 'project_checks')) return { up, down };
+  if (!(await has(app, 'project_checks'))) return { up, down };
   for (const l of locs) {
     const last = (await app.db.get('SELECT ok FROM project_checks WHERE location_id = ? ORDER BY at DESC LIMIT 1', l.id));
     if (!last) continue;
@@ -112,10 +112,10 @@ export async function summary(app: App, ctx: Ctx) {
     tasks_overdue: 0,
     appointments_today: 0,
     missed_calls_today: 0,
-    rating: rating(app, (await s('reviews'))),
-    websites: websites(app, (await s('project'))),
-    spark_revenue_30d: series(app, pay, 30, 'invoices', 'paid_at', `COALESCE(SUM(${paidRevenueSql()}), 0)`, `status = 'paid'`),
-    spark_leads_14d: series(app, contacts, 14, 'contacts', 'created_at', 'COUNT(*)', `1 = 1${(await narrow(app, ctx, contacts, 'contacts', 'contacts')).sql}`, (await narrow(app, ctx, contacts, 'contacts', 'contacts')).params),
+    rating: (await rating(app, (await s('reviews')))),
+    websites: (await websites(app, (await s('project')))),
+    spark_revenue_30d: (await series(app, pay, 30, 'invoices', 'paid_at', `COALESCE(SUM(${paidRevenueSql()}), 0)`, `status = 'paid'`)),
+    spark_leads_14d: (await series(app, contacts, 14, 'contacts', 'created_at', 'COUNT(*)', `1 = 1${(await narrow(app, ctx, contacts, 'contacts', 'contacts')).sql}`, (await narrow(app, ctx, contacts, 'contacts', 'contacts')).params)),
     currency: 'EUR',
     updated_at: t,
   };
@@ -215,10 +215,10 @@ export async function inbox(app: App, ctx: Ctx) {
 
 export async function conversation(app: App, ctx: Ctx, conversationId: string) {
   const loc = (await ownLocation(app, ctx, 'conversations', conversationId, 'Konversation nicht gefunden'));
-  checkArea(app, ctx, loc.id, 'conversations');
+  await checkArea(app, ctx, loc.id, 'conversations');
   // Record-access rules: a conversation of somebody else's is "not found" for a person with a limited view.
   const rules = (await rulesIn(app, ctx, loc.id));
-  if (!permits(app, rules, 'conversations', conversationId)) throw notFound('Konversation nicht gefunden');
+  if (!(await permits(app, rules, 'conversations', conversationId))) throw notFound('Konversation nicht gefunden');
   const v = (await app.db.get('SELECT * FROM conversations WHERE id = ?', conversationId))!;
   const c = maskContactFields(rules, (await app.db.get('SELECT id, first_name, last_name, email, phone FROM contacts WHERE id = ?', v.contact_id))!);
   if (!c) throw notFound('Konversation nicht gefunden');
@@ -386,16 +386,19 @@ export async function deals(app: App, ctx: Ctx) {
   const dn = (await narrow(app, ctx, locs, 'deals', 'opportunities'));
   const counts = (await app.db.all(`SELECT pipeline_id, stage_id, COUNT(*) n, COALESCE(SUM(value), 0) v FROM opportunities WHERE location_id IN (${q}) AND status = 'open'${dn.sql} GROUP BY pipeline_id, stage_id`, ...ids(locs), ...dn.params));
   const cnt = new Map(counts.map((c) => [`${c.pipeline_id}:${c.stage_id}`, c]));
-  const pipelines = (await app.db.all(`SELECT id, name, location_id, stages FROM pipelines WHERE location_id IN (${q}) ORDER BY created_at`, ...ids(locs))).map((p) => ({
-    id: p.id,
-    name: p.name,
-    location_id: p.location_id,
-    location_name: n.get(p.location_id) ?? '',
-    stages: JSON.parse(p.stages || '[]').map(async (s: any) => {
-      const c = cnt.get(`${p.id}:${s.id}`);
-      return { id: s.id, name: s.name, count: Number(c?.n ?? 0), value_cents: (await rulesIn(app, ctx, p.location_id))?.hidden.deals.has('value') ? 0 : Number(c?.v ?? 0) * 100 };
-    }),
-  }));
+  const pipelines = await asyncMap((await app.db.all(`SELECT id, name, location_id, stages FROM pipelines WHERE location_id IN (${q}) ORDER BY created_at`, ...ids(locs))), async (p) => {
+    const rules = await rulesIn(app, ctx, p.location_id);
+    return {
+      id: p.id,
+      name: p.name,
+      location_id: p.location_id,
+      location_name: n.get(p.location_id) ?? '',
+      stages: await asyncMap(JSON.parse(p.stages || '[]') as any[], async (s: any) => {
+        const c = cnt.get(`${p.id}:${s.id}`);
+        return { id: s.id, name: s.name, count: Number(c?.n ?? 0), value_cents: rules?.hidden.deals.has('value') ? 0 : Number(c?.v ?? 0) * 100 };
+      }),
+    };
+  });
   const stages = (await stageNames(app, ids(locs)));
   // Pick the biggest deals from the index first, then load only those rows with their contacts.
   const topIds = (await app.db
@@ -438,7 +441,7 @@ export function callOut(c: any, n: Map<string, string>) {
 
 export async function calls(app: App, ctx: Ctx) {
   const locs = (await scope(app, ctx, 'calls'));
-  if (!locs.length || !has(app, 'calls')) return [];
+  if (!locs.length || !(await has(app, 'calls'))) return [];
   const n = names(locs);
   const where = [`c.location_id IN (${marks(locs.length)})`];
   if (ctx.query.get('missed') === '1') where.push(MISSED);
@@ -588,7 +591,7 @@ export async function payments(app: App, ctx: Ctx) {
 
 export async function social(app: App, ctx: Ctx) {
   const locs = (await scope(app, ctx, 'social'));
-  if (!locs.length || !has(app, 'social_posts')) return [];
+  if (!locs.length || !(await has(app, 'social_posts'))) return [];
   const n = names(locs);
   const t = now();
   const rows = (await app.db.all(

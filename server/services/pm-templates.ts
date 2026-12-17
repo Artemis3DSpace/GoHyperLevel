@@ -188,7 +188,7 @@ export async function applyTemplate(app: App, project: ProjectRow, data: Templat
   const nested = { n: 0, created: [] as string[] };
 
   const run = async (fn: () => void) => (input.inTx ? fn() : (await db.tx(fn)));
-  run(async () => {
+  await run(async () => {
     if (data.statuses?.length) {
       // Replace the project's default statuses (no tasks use them yet).
       await db.run('DELETE FROM pm_statuses WHERE project_id = ?', project.id);
@@ -236,9 +236,9 @@ export async function applyTemplate(app: App, project: ProjectRow, data: Templat
       created.push(row.id);
       if (t.ref) refs.set(t.ref, row.id);
       for (const d of t.depends_on ?? []) links.push({ task: row.id, on: d.ref, type: d.type ?? 'FS', lag: d.lag ?? 0 });
-      for (const sub of t.subtasks ?? []) make(sub, row.id, sectionName, dates);
+      for (const sub of t.subtasks ?? []) await make(sub, row.id, sectionName, dates);
     };
-    for (const t of data.tasks) make(t, null);
+    for (const t of data.tasks) await make(t, null);
     for (const l of links) {
       const on = refs.get(l.on);
       if (!on) continue;
@@ -253,7 +253,7 @@ export async function applyTemplate(app: App, project: ProjectRow, data: Templat
     await db.run('UPDATE pm_projects SET start_at = COALESCE(start_at, ?), due_at = COALESCE(due_at, ?), updated_at = ? WHERE id = ?', `${start}T00:00:00.000Z`, end ? `${end}T00:00:00.000Z` : null, now(), project.id);
   });
   // Events and notifications once, for every task of the new project.
-  for (const tid of nested.created) announceCreated(app, (await getTask(app, locationId, tid)), actor);
+  for (const tid of nested.created) await announceCreated(app, (await getTask(app, locationId, tid)), actor);
   return { tasks: created.length };
 }
 

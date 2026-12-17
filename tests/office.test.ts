@@ -154,7 +154,7 @@ describe('files and versions', () => {
       [2, 'Chef', 'user', 'Kapitel 2'],
       [1, 'Chef', 'user', 'Newly created'],
     ]);
-    expect(() => t.app.db.run('UPDATE office_versions SET message = ? WHERE file_id = ?', 'manipuliert', doc.id)).toThrow(/unveränderlich/);
+    await expect((async () => await t.app.db.run('UPDATE office_versions SET message = ? WHERE file_id = ?', 'manipuliert', doc.id))()).rejects.toThrow(/unveränderlich/);
     const restored = await admin('POST', `/api/office/files/${doc.id}/versions/2/restore`);
     expect(restored.data.saved_version).toBe(4);
     const v4 = await raw(`/api/office/files/${doc.id}/raw?version=4`);
@@ -173,7 +173,7 @@ describe('files and versions', () => {
     t.api.setLocation(A);
     expect((await admin('PATCH', `/api/office/files/${doc.id}`, { contact_id: foreign.id ?? foreign.contact?.id })).data.error).toBe('Contact not found');
     expect((await admin('POST', '/api/office/files', { kind: 'docx', name: 'x', deal_id: 'gibtsnicht' })).status).toBe(400);
-    const actions = t.app.db.all<{ route: string }>(`SELECT route FROM audit_log WHERE route LIKE '% /api/office/%'`).map((x) => x.route);
+    const actions = (await t.app.db.all<{ route: string }>(`SELECT route FROM audit_log WHERE route LIKE '% /api/office/%'`)).map((x) => x.route);
     expect(actions).toEqual(expect.arrayContaining(['POST /api/office/files', 'POST /api/office/files/:id/versions/:version/restore', 'PATCH /api/office/files/:id']));
   });
 
@@ -195,12 +195,12 @@ describe('files and versions', () => {
   it('deletes a file with every version from disk', async () => {
     const f = (await admin('POST', '/api/office/files', { kind: 'pdf', name: 'Weg damit' })).data;
     await admin('POST', `/api/office/files/${f.id}/versions`, { data: blankFile('pdf', { text: 'v2' }).toString('base64') });
-    const blobs = t.app.db.all<{ blob: string }>('SELECT blob FROM office_versions WHERE file_id = ?', f.id).map((b) => blobPath(t.app, b.blob));
+    const blobs = (await t.app.db.all<{ blob: string }>('SELECT blob FROM office_versions WHERE file_id = ?', f.id)).map((b) => blobPath(t.app, b.blob));
     expect(blobs).toHaveLength(2);
     for (const b of blobs) expect(existsSync(b)).toBe(true);
     expect((await admin('DELETE', `/api/office/files/${f.id}`)).status).toBe(200);
     for (const b of blobs) expect(existsSync(b)).toBe(false);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM office_versions WHERE file_id = ?', f.id)).toEqual({ n: 0 });
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM office_versions WHERE file_id = ?', f.id))).toEqual({ n: 0 });
   });
 });
 
@@ -228,13 +228,13 @@ describe('edit lock and comments', () => {
   });
 
   it('expires on its own, can be taken over by an admin and released by its holder', async () => {
-    t.app.db.run('UPDATE office_locks SET expires_at = ? WHERE file_id = ?', new Date(Date.now() - 1000).toISOString(), f.id);
+    await t.app.db.run('UPDATE office_locks SET expires_at = ? WHERE file_id = ?', new Date(Date.now() - 1000).toISOString(), f.id);
     expect((await admin('GET', `/api/office/files/${f.id}/lock`)).data.lock).toBeNull();
     expect((await admin('POST', `/api/office/files/${f.id}/lock`)).data.lock.user_name).toBe('Chef');
     expect((await maria('POST', `/api/office/files/${f.id}/lock`, { take_over: true })).status).toBe(403);
     expect((await maria('DELETE', `/api/office/files/${f.id}/lock`)).status).toBe(403);
     await maria('POST', `/api/office/files/${f.id}/lock`).then((r) => expect(r.status).toBe(423));
-    t.app.db.run('DELETE FROM office_locks WHERE file_id = ?', f.id);
+    await t.app.db.run('DELETE FROM office_locks WHERE file_id = ?', f.id);
     await maria('POST', `/api/office/files/${f.id}/lock`);
     expect((await admin('POST', `/api/office/files/${f.id}/lock`, { take_over: true })).data.lock.user_name).toBe('Chef');
     expect((await admin('DELETE', `/api/office/files/${f.id}/lock`)).status).toBe(200);
@@ -270,12 +270,12 @@ describe('DSGVO: files of a contact', () => {
     const cid = c.id ?? c.contact?.id;
     const f = (await admin('POST', '/api/office/files', { kind: 'docx', name: 'Doras Vertrag', contact_id: cid, text: 'Vertrag mit Dora' })).data;
     await admin('POST', `/api/office/files/${f.id}/comments`, { body: 'Unterschrift fehlt' });
-    const blob = blobPath(t.app, t.app.db.get<{ blob: string }>('SELECT blob FROM office_versions WHERE file_id = ?', f.id)!.blob);
+    const blob = blobPath(t.app, (await t.app.db.get<{ blob: string }>('SELECT blob FROM office_versions WHERE file_id = ?', f.id))!.blob);
     const out = (await admin('GET', `/api/contacts/${cid}/privacy-export`)).data;
     expect(out.data.office_files.map((x: any) => x.name)).toEqual(['Doras Vertrag.docx']);
     expect((await admin('POST', `/api/contacts/${cid}/erase`, { confirm: cid })).status).toBe(200);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM office_files WHERE id = ?', f.id)).toEqual({ n: 0 });
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM office_comments WHERE file_id = ?', f.id)).toEqual({ n: 0 });
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM office_files WHERE id = ?', f.id))).toEqual({ n: 0 });
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM office_comments WHERE file_id = ?', f.id))).toEqual({ n: 0 });
     expect(existsSync(blob)).toBe(false);
   });
 });
@@ -289,17 +289,17 @@ describe('a whole sub-account', () => {
     await inC('POST', `/api/office/files/${f.id}/comments`, { body: 'Bitte prüfen' });
     expect((await inC('POST', `/api/office/files/${f.id}/lock`)).status).toBe(200);
     const kept = (await admin('POST', '/api/office/files', { kind: 'docx', name: 'Bleibt in A' })).data;
-    const keptBlob = blobPath(t.app, t.app.db.get<{ blob: string }>('SELECT blob FROM office_versions WHERE file_id = ?', kept.id)!.blob);
-    const blobs = t.app.db.all<{ blob: string }>('SELECT blob FROM office_versions WHERE file_id = ?', f.id).map((v) => v.blob);
+    const keptBlob = blobPath(t.app, (await t.app.db.get<{ blob: string }>('SELECT blob FROM office_versions WHERE file_id = ?', kept.id))!.blob);
+    const blobs = (await t.app.db.all<{ blob: string }>('SELECT blob FROM office_versions WHERE file_id = ?', f.id)).map((v) => v.blob);
     expect(blobs).toHaveLength(2);
 
-    const out = exportTenant(t.app, { id: 'x', name: 'Drittfirma' }, [C]);
+    const out = (await exportTenant(t.app, { id: 'x', name: 'Drittfirma' }, [C]));
     for (const b of blobs) expect(out.zip.includes(Buffer.from(`dateien/office-files/${b}`)), b).toBe(true);
     expect(out.zip.includes(Buffer.from('daten/office_versions.json'))).toBe(true);
     expect(out.zip.includes(Buffer.from(keptBlob.split('/').pop()!))).toBe(false);
 
     expect((await t.api.del(`/api/locations/${C}`)).status).toBe(200);
-    for (const table of ['office_files', 'office_versions', 'office_comments', 'office_locks']) expect(t.app.db.get(`SELECT COUNT(*) AS n FROM ${table} WHERE location_id = ?`, C), table).toEqual({ n: 0 });
+    for (const table of ['office_files', 'office_versions', 'office_comments', 'office_locks']) expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM ${table} WHERE location_id = ?`, C)), table).toEqual({ n: 0 });
     for (const b of blobs) expect(existsSync(blobPath(t.app, b)), b).toBe(false);
     expect(existsSync(keptBlob)).toBe(true);
   });

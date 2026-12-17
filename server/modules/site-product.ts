@@ -30,7 +30,7 @@ export const siteProductModule: Module = {
       if (!sb || !productId) return undefined;
       const found = await sb.resolveProduct(productId);
       if (!found || found.p.location_id !== env.locationId) return undefined;
-      const { tax, gross } = sb.grossOf(found.p);
+      const { tax, gross } = await sb.grossOf(found.p);
       // Stripe, or (one-time products) another provider of the payment registry – modules/pay-registry.ts.
       const other = !found.p.recurring && ((await app.services.payRegistry?.ready(env.locationId)) ?? []).some((x: string) => x !== 'stripe');
       return { p: found.p, link: found.link, tax: Number(tax), gross: Number(gross), stripe: !!(await sb.secretKey(env.locationId)) || other };
@@ -73,7 +73,7 @@ export const siteProductModule: Module = {
         const links = [widerruf ? `<a href="${escapeHtml(widerruf)}" target="_blank" rel="noopener">Informationen zum Widerrufsrecht</a>` : '', law.terms_url ? `<a href="${escapeHtml(law.terms_url)}" target="_blank" rel="noopener">AGB</a>` : ''].filter(Boolean);
         const ex = b.show_bump === false ? { bump: undefined, bumpTitle: '', coupons: false } : (await extras(p.id, env.locationId));
         // what the checkout charges for the bump (the same rule as for the product: no VAT outside the regular tax mode)
-        const bumpGross = ex.bump ? Number(app.services.stripeBuy.grossOf({ ...ex.bump, location_id: env.locationId }).gross) : 0;
+        const bumpGross = ex.bump ? Number((await app.services.stripeBuy.grossOf({ ...ex.bump, location_id: env.locationId })).gross) : 0;
         const text = String(b.text || p.description || '');
         const label = (await app.services.buyButtonLabel?.(p, loc)) as string | undefined;
         const body = `<div class="pcard${b.highlight ? ' hl' : ''}">${b.badge ? `<span class="pbadge">${escapeHtml(String(b.badge))}</span>` : ''}${b.heading === '' ? '' : `<h3>${escapeHtml(String(b.heading || p.name))}</h3>`}${text ? `<div class="pdesc">${miniMarkdown(text)}</div>` : ''}<p class="pprice">${escapeHtml(money(gross, p.currency))}<span>${per}</span></p><p class="ptax">${small ? 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.' : tax ? `inkl. ${String(tax).replace('.', ',')} % USt.` : 'Preis ohne Umsatzsteuer'}</p>${ex.bump ? `<p class="pbump">${escapeHtml(ex.bumpTitle || `Optional dazu: ${ex.bump.name} für ${money(bumpGross, ex.bump.currency)}`)}</p>` : ''}<a class="btn" href="${escapeHtml(`${app.baseUrl()}/buy/${key}${fp}`)}">${escapeHtml(String(b.button_text || 'Zur Bestellung'))}</a><p class="plaw">${label ? `Auf der nächsten Seite bestellst du verbindlich mit „${escapeHtml(label)}“. ` : ''}${ex.coupons ? 'Einen Rabattcode gibst du dort ein. ' : ''}${links.length ? `${links.join(' · ')}` : ''}</p></div>`;

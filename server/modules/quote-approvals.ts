@@ -65,11 +65,11 @@ export const quoteApprovalsModule: Module = {
     router.get('/api/quote-approvals/settings', 'location', async (ctx) => {
       const rule = (await ruleOf(app, ctx.locationId));
       const teams = (await db.all<{ id: string; name: string }>('SELECT id, name FROM sales_teams WHERE location_id = ? ORDER BY name', ctx.locationId));
-      return { rule, roles: APPROVER_ROLES.map((r) => ({ value: r, label: APPROVER_LABEL[r] })), teams, approvers: (await approversOf(app, ctx.locationId, rule)).length, can_configure: !!person(ctx) && canConfigure(app, ctx) };
+      return { rule, roles: APPROVER_ROLES.map((r) => ({ value: r, label: APPROVER_LABEL[r] })), teams, approvers: (await approversOf(app, ctx.locationId, rule)).length, can_configure: !!person(ctx) && await canConfigure(app, ctx) };
     });
     router.put('/api/quote-approvals/settings', 'location', async (ctx) => {
       // Keys and AI tools could otherwise switch the rule off and send: only a signed-in person with the settings area changes it.
-      if (!person(ctx) || (ctx.via !== 'session' && ctx.via !== 'app') || !canConfigure(app, ctx)) throw new HttpError(403, 'Die Genehmigungsregel ändern nur Admins und die Leitung (Einstellungen), angemeldet in HyperLevel');
+      if (!person(ctx) || (ctx.via !== 'session' && ctx.via !== 'app') || !(await canConfigure(app, ctx))) throw new HttpError(403, 'Die Genehmigungsregel ändern nur Admins und die Leitung (Einstellungen), angemeldet in HyperLevel');
       const before = (await ruleOf(app, ctx.locationId));
       const rule = (await saveRule(app, ctx.locationId, ctx.body ?? {}));
       await app.services.audit?.({ ctx, action: 'quote.approval.rule', entityId: ctx.locationId, summary: `Genehmigungsregel ${rule.enabled ? 'an' : 'aus'} (vorher ${before.enabled ? 'an' : 'aus'}): Betrag ${rule.min_net_cents ?? '–'} ct, Rabatt ${rule.max_discount_percent ?? '–'} %, Rolle ${rule.approver_role}` });
@@ -91,7 +91,7 @@ export const quoteApprovalsModule: Module = {
       ));
       const me = person(ctx);
       const rule = (await ruleOf(app, ctx.locationId));
-      const approver = !!me && holdsRole(app, ctx.locationId, rule, me);
+      const approver = !!me && (await holdsRole(app, ctx.locationId, rule, me));
       return (await asyncMap(rows, async (r) => {
         const q = (await getQuote(app, ctx.locationId, r.quote_id))!;
         const out = (await approvalOut(app, r, q));
@@ -101,21 +101,21 @@ export const quoteApprovalsModule: Module = {
     router.get('/api/quote-approvals/quotes/:quoteId', 'location', async (ctx) => approvalState(app, ctx.locationId, (await mustQuote(ctx, ctx.params.quoteId)), person(ctx)));
     router.post('/api/quote-approvals/quotes/:quoteId/request', 'location', async (ctx) => {
       const q = (await mustQuote(ctx, ctx.params.quoteId));
-      requestApproval(app, ctx.locationId, q, String(ctx.body?.comment ?? ''), person(ctx));
+      await requestApproval(app, ctx.locationId, q, String(ctx.body?.comment ?? ''), person(ctx));
       return approvalState(app, ctx.locationId, (await getQuote(app, ctx.locationId, q.id))!, person(ctx));
     });
-    router.post('/api/quote-approvals/:id/approve', 'location', (ctx) => {
+    router.post('/api/quote-approvals/:id/approve', 'location', async (ctx) => {
       const actor = decider(ctx);
-      mustApproval(ctx);
+      await mustApproval(ctx);
       return decide(app, ctx.locationId, ctx.params.id, 'approved', String(ctx.body?.comment ?? ''), actor);
     });
-    router.post('/api/quote-approvals/:id/reject', 'location', (ctx) => {
+    router.post('/api/quote-approvals/:id/reject', 'location', async (ctx) => {
       const actor = decider(ctx);
-      mustApproval(ctx);
+      await mustApproval(ctx);
       return decide(app, ctx.locationId, ctx.params.id, 'rejected', String(ctx.body?.comment ?? ''), actor);
     });
-    router.post('/api/quote-approvals/:id/withdraw', 'location', (ctx) => {
-      mustApproval(ctx);
+    router.post('/api/quote-approvals/:id/withdraw', 'location', async (ctx) => {
+      await mustApproval(ctx);
       return withdraw(app, ctx.locationId, ctx.params.id, person(ctx), isManager(ctx));
     });
 

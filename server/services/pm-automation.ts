@@ -175,7 +175,7 @@ async function cleanRule(app: App, locationId: string, b: any, cur?: AutomationR
   if (b.project_id !== undefined) out.project_id = b.project_id ? (await getProject(app, locationId, String(b.project_id))).id : null;
   if (b.enabled !== undefined) out.enabled = b.enabled ? 1 : 0;
   if (b.conditions !== undefined) out.conditions = cleanConditions(b.conditions);
-  if (b.actions !== undefined || !cur) out.actions = cleanActions(app, locationId, b.actions);
+  if (b.actions !== undefined || !cur) out.actions = await cleanActions(app, locationId, b.actions);
   return out;
 }
 
@@ -184,7 +184,7 @@ export async function listAutomations(app: App, locationId: string, projectId?: 
 }
 
 export async function createAutomation(app: App, locationId: string, b: any, actor: Actor): Promise<AutomationRow> {
-  const f = cleanRule(app, locationId, b);
+  const f = await cleanRule(app, locationId, b);
   const row = { id: newId(), location_id: locationId, project_id: null, enabled: 1, conditions: {}, runs: 0, created_by: actor.id, created_at: now(), updated_at: now(), ...f };
   await app.db.insert('pm_automations', row);
   return outRow((await app.db.get('SELECT * FROM pm_automations WHERE id = ?', row.id)));
@@ -193,7 +193,7 @@ export async function createAutomation(app: App, locationId: string, b: any, act
 export async function updateAutomation(app: App, locationId: string, id: string, b: any): Promise<AutomationRow> {
   const cur = (await app.db.get<any>('SELECT * FROM pm_automations WHERE id = ? AND location_id = ?', id, locationId));
   if (!cur) throw notFound('Automation nicht gefunden');
-  const f = cleanRule(app, locationId, b, outRow(cur));
+  const f = await cleanRule(app, locationId, b, outRow(cur));
   if (Object.keys(f).length) await app.db.update('pm_automations', cur.id, { ...f, updated_at: now() });
   return outRow((await app.db.get('SELECT * FROM pm_automations WHERE id = ?', cur.id)));
 }
@@ -258,7 +258,7 @@ async function runActions(app: App, locationId: string, rule: AutomationRow, tas
         break;
       case 'notify': {
         const ids = a.who === 'watchers' ? current.watchers : a.who === 'assignees' ? current.assignees.map((p) => p.id) : [a.who];
-        for (const u of ids) notifyUser(app, { locationId, userId: u, kind: 'status', title: a.message || `Automation „${rule.name}“: ${current.title}`, body: current.title, taskId: current.id, projectId: current.project_id, ref: `auto:${rule.id}:${current.id}:${u}:${now().slice(0, 16)}` });
+        for (const u of ids) await notifyUser(app, { locationId, userId: u, kind: 'status', title: a.message || `Automation „${rule.name}“: ${current.title}`, body: current.title, taskId: current.id, projectId: current.project_id, ref: `auto:${rule.id}:${current.id}:${u}:${now().slice(0, 16)}` });
         break;
       }
     }
@@ -281,7 +281,7 @@ export async function runAutomations(app: App, locationId: string, trigger: stri
     if (chain.includes(rule.id) || !matches(rule.conditions, task, { to: data.to, from: data.from, userIds: data.userIds })) continue;
     let error: string | null = null;
     try {
-      runActions(app, locationId, rule, (await getTask(app, locationId, taskId)), depth, chain);
+      await runActions(app, locationId, rule, (await getTask(app, locationId, taskId)), depth, chain);
     } catch (e) {
       error = (e as Error).message.slice(0, 300);
     }
@@ -311,7 +311,7 @@ export async function scanOverdue(app: App, at = new Date()): Promise<number> {
     const t = (await decorate(app, r.location_id, [r]))[0];
     app.events.emit(r.location_id, 'task.overdue', { contactId: t.contact_id ?? undefined, task: t, projectId: t.project_id, automationDepth: 0, automationChain: [] });
     for (const u of new Set([...t.assignees.map((a) => a.id), ...t.watchers])) {
-      notifyUser(app, { locationId: r.location_id, userId: u, kind: 'overdue', title: `Overdue: ${t.title}`, body: `The deadline was ${day.split('-').reverse().join('.')}`, taskId: t.id, projectId: t.project_id, ref: `overdue:${t.id}:${t.due_at}:${u}`, });
+      await notifyUser(app, { locationId: r.location_id, userId: u, kind: 'overdue', title: `Overdue: ${t.title}`, body: `The deadline was ${day.split('-').reverse().join('.')}`, taskId: t.id, projectId: t.project_id, ref: `overdue:${t.id}:${t.due_at}:${u}`, });
     }
   }
   await db.run('DELETE FROM pm_seen WHERE at < ?', new Date(at.getTime() - 90 * 864e5).toISOString());

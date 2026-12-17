@@ -91,7 +91,7 @@ export const reputationModule: Module = {
       await db.run('UPDATE review_requests SET rating = ?, comment = ?, public = ?, responded_at = ? WHERE id = ?', rating, comment, ctx.body.public ? 1 : 0, now(), r.id);
       const loc = (await app.location(r.location_id))!;
       const settings = loc.settings.reviews ?? {};
-      if (r.contact_id) logActivity(app, r.location_id, r.contact_id, 'review.received', `Review: ${'★'.repeat(rating)}${comment ? ` – ${comment.slice(0, 80)}` : ''}`);
+      if (r.contact_id) await logActivity(app, r.location_id, r.contact_id, 'review.received', `Review: ${'★'.repeat(rating)}${comment ? ` – ${comment.slice(0, 80)}` : ''}`);
       const c = r.contact_id ? (await getContact(app, r.location_id, r.contact_id)) : undefined;
       if (rating < Number(settings.threshold ?? 4)) void notifyTeam(app, r.location_id, `Critical feedback (${rating}★)`, `${contactName(c)}: ${comment || '(no comment)'}`);
       app.events.emit(r.location_id, 'review.received', { contactId: r.contact_id, rating, comment });
@@ -108,9 +108,9 @@ export const reputationModule: Module = {
         loc.id,
       ));
       // Google rating badge and reviews (google-reviews), then every other platform (review-sources: app.services.reviewWidgetParts).
-      const parts: { header: string; cards: string[] }[] = [(await app.services.reviewWidgetGoogle?.(loc.id)), ...((app.services.reviewWidgetParts ?? []) as ((l: string) => { header: string; cards: string[] } | undefined)[]).map((fn) => fn(loc.id))].filter(
-        (x): x is { header: string; cards: string[] } => !!x,
-      );
+      const googlePart = (await app.services.reviewWidgetGoogle?.(loc.id));
+      const otherParts = await Promise.all(((app.services.reviewWidgetParts ?? []) as ((l: string) => Promise<{ header: string; cards: string[] } | undefined> | { header: string; cards: string[] } | undefined)[]).map((fn) => fn(loc.id)));
+      const parts: { header: string; cards: string[] }[] = [googlePart, ...otherParts].filter((x): x is { header: string; cards: string[] } => !!x);
       const body = `<div class="wrap" style="max-width:none">${parts.map((p) => p.header).join('')}<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px">${rows
         .map((r) => `<div class="card" style="padding:18px"><div style="color:#f59e0b">${'★'.repeat(r.rating)}</div><p>${escapeHtml(r.comment)}</p><p class="muted" style="font-size:13px">${escapeHtml(r.first_name ?? '')} ${escapeHtml((r.last_name ?? '').slice(0, 1))}.</p></div>`)
         .join('')}${parts.flatMap((p) => p.cards).join('')}</div></div>`;

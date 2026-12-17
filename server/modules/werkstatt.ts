@@ -120,8 +120,8 @@ export const werkstattModule: Module = {
       const fresh = calls.length === (cur.calls ?? []).length;
       calls.push(entry);
       const main = purpose === 'werkstatt_build' || !cur.model ? entry : { model: cur.model, applied: cur.applied, requested: cur.requested, note: cur.note };
-      set(id, { ai: { model: main.model, requested: main.requested, applied: main.applied, label: main.applied ? EFFORT_LABELS[main.applied as keyof typeof EFFORT_LABELS] : '', note: main.note, calls: calls.slice(-12) } });
-      if (fresh) log(id, `AI: ${r.model} · Reasoning level ${e?.applied ? EFFORT_LABELS[e.applied] : 'not sent'}${e?.note ? ` (${e.note})` : ''}`);
+      await set(id, { ai: { model: main.model, requested: main.requested, applied: main.applied, label: main.applied ? EFFORT_LABELS[main.applied as keyof typeof EFFORT_LABELS] : '', note: main.note, calls: calls.slice(-12) } });
+      if (fresh) await log(id, `AI: ${r.model} · Reasoning level ${e?.applied ? EFFORT_LABELS[e.applied] : 'not sent'}${e?.note ? ` (${e.note})` : ''}`);
     };
     /** One AI call for a build: budget check first, cost and tokens added to the build afterwards. */
     const ask = async (b: Row, purpose: string, system: SystemBlock[], userText: string, schema: Record<string, unknown>, maxTokens: number): Promise<CallResult> => {
@@ -141,7 +141,7 @@ export const werkstattModule: Module = {
         if (r) {
           const cost = (await callCost(app, b.location_id, r));
           await db.run('UPDATE werkstatt_builds SET cost_micros = cost_micros + ?, tokens_in = tokens_in + ?, tokens_out = tokens_out + ?, ai_calls = ai_calls + 1, updated_at = ? WHERE id = ?', Math.round(cost), r.usage?.input_tokens ?? 0, r.usage?.output_tokens ?? 0, now(), b.id);
-          noteAi(b.id, purpose, r);
+          await noteAi(b.id, purpose, r);
         }
       }
     };
@@ -166,7 +166,7 @@ export const werkstattModule: Module = {
     /** What the build is doing right now ("Schritt 2 von 3 …"): shown live next to the log. */
     const progress = (id: string, label: string, current = 0, total = 0) => set(id, { progress: { label, current, total } });
     /** In-app note + push (+ email for decisions people wait for), in the background. */
-    const notify = (t: Tell) => detach(tell(app, t));
+    const notify = async (t: Tell) => detach(tell(app, t));
     const admins = async () => (await db.all<{ id: string }>(`SELECT id FROM users WHERE role = 'admin'`)).map((r) => r.id);
 
     const out = async (b: Row, full = false) => {
@@ -250,8 +250,8 @@ export const werkstattModule: Module = {
         let plan: ParsedPlan | undefined;
         const rounds = 1 + (await loadPolicy(app)).repair_rounds;
         for (let attempt = 0; attempt < rounds && !plan; attempt++) {
-          log(id, attempt ? `The plan was unusable (${repair}) – the AI corrects it (attempt ${attempt + 1} by ${rounds}).` : 'The AI analyses the request …', attempt ? 'error' : 'info');
-          progress(id, attempt ? `Plan is being revised (attempt ${attempt + 1} by ${rounds})` : 'The AI analyses the request', attempt + 1, rounds);
+          await log(id, attempt ? `The plan was unusable (${repair}) – the AI corrects it (attempt ${attempt + 1} by ${rounds}).` : 'The AI analyses the request …', attempt ? 'error' : 'info');
+          await progress(id, attempt ? `Plan is being revised (attempt ${attempt + 1} by ${rounds})` : 'The AI analyses the request', attempt + 1, rounds);
           const r = await ask((await get(id))!, 'werkstatt_plan', system, planUser({ title: b.title || title, body: rest.join('\n').trim(), locationName: loc?.name ?? '', inventory: (await inventory(b.location_id)), repair }), PLAN_SCHEMA, 4000);
           const parsed = parsePlan(r.text);
           if (parsed.ok) plan = parsed.value;
@@ -276,22 +276,22 @@ export const werkstattModule: Module = {
         const buildAi = (await describeAi(app, b.location_id, 'werkstatt_build'));
         const stored = { stage: plan.stage, title: plan.title, summary: plan.summary, rationale: plan.rationale, notes, steps: plan.steps, areas, scopes, manifest: plan.manifest ?? null, estimate: { model: est.model, typical_usd: est.typical_micros / 1e6, max_usd: est.max_micros / 1e6 }, missing_areas: missing, model_gate: modelGate ? { ok: false, message: modelGate } : { ok: true }, ai: plan.stage === 2 ? { model: buildAi.model, effort: await effortOverview(app, b.location_id, buildAi) } : null };
         await set(id, { plan: stored, stage: plan.stage, title: plan.title, status: 'planned', est_cost_micros: est.typical_micros, progress: {} });
-        log(id, `Plan: ${STAGE_LABELS[plan.stage]} – ${plan.title}`);
-        notify({ userIds: [b.user_id], kind: 'plan', title: `${NAMES.werkstatt}: Your plan is ready`, body: plan.title, path: `/app/werkstatt/${id}`, buildId: id, locationId: b.location_id });
+        await log(id, `Plan: ${STAGE_LABELS[plan.stage]} – ${plan.title}`);
+        await notify({ userIds: [b.user_id], kind: 'plan', title: `${NAMES.werkstatt}: Your plan is ready`, body: plan.title, path: `/app/workshop/${id}`, buildId: id, locationId: b.location_id });
       } catch (e) {
         const msg = (e as Error).message || 'Error';
-        log(id, `Analysis failed: ${msg}`, 'error');
-        set(id, { status: 'failed', error: msg, finished_at: now(), progress: {} });
+        await log(id, `Analysis failed: ${msg}`, 'error');
+        await set(id, { status: 'failed', error: msg, finished_at: now(), progress: {} });
         const b2 = (await get(id));
-        if (b2) notify({ userIds: [b2.user_id], kind: 'failed', title: `${NAMES.werkstatt}: The plan has failed`, body: msg.slice(0, 200), path: `/app/werkstatt/${id}`, buildId: id, locationId: b2.location_id });
+        if (b2) await notify({ userIds: [b2.user_id], kind: 'failed', title: `${NAMES.werkstatt}: The plan has failed`, body: msg.slice(0, 200), path: `/app/workshop/${id}`, buildId: id, locationId: b2.location_id });
       }
     };
 
     // --- stage 1/2: the build -------------------------------------------------------------------------------------------
     const finish = async (id: string, status: 'done' | 'failed', patch: Row = {}) => {
-      set(id, { status, finished_at: now(), progress: {}, ...patch });
+      await set(id, { status, finished_at: now(), progress: {}, ...patch });
       const b = (await get(id))!;
-      await notify({ userIds: [b.user_id], kind: status === 'done' ? 'done' : 'failed', title: status === 'done' ? `${NAMES.werkstatt}: “${b.title}” is finished` : `${NAMES.werkstatt}: Build failed`, body: status === 'done' ? 'View now' : String(b.error).slice(0, 200), path: `/app/werkstatt/${id}`, buildId: id, locationId: b.location_id });
+      await notify({ userIds: [b.user_id], kind: status === 'done' ? 'done' : 'failed', title: status === 'done' ? `${NAMES.werkstatt}: “${b.title}” is finished` : `${NAMES.werkstatt}: Build failed`, body: status === 'done' ? 'View now' : String(b.error).slice(0, 200), path: `/app/workshop/${id}`, buildId: id, locationId: b.location_id });
     };
 
     /** Writes the plugin with the AI, repairing up to twice until the checks and the sandbox self-test pass. */
@@ -300,25 +300,25 @@ export const werkstattModule: Module = {
       let last: PluginDraft | undefined;
       const rounds = 1 + (await loadPolicy(app)).repair_rounds;
       for (let attempt = 0; attempt < rounds; attempt++) {
-        log(id, attempt ? `The AI is revising the plugin (attempt ${attempt + 1} by ${rounds}) …` : 'Die KI schreibt das Plugin …');
-        progress(id, attempt ? `Plugin is being revised (attempt ${attempt + 1} by ${rounds})` : 'Die KI schreibt das Plugin', attempt + 1, rounds);
+        await log(id, attempt ? `The AI is revising the plugin (attempt ${attempt + 1} by ${rounds}) …` : 'Die KI schreibt das Plugin …');
+        await progress(id, attempt ? `Plugin is being revised (attempt ${attempt + 1} by ${rounds})` : 'Die KI schreibt das Plugin', attempt + 1, rounds);
         const b = (await get(id))!;
         const r = await ask(b, 'werkstatt_build', [{ text: PLUGIN_SYSTEM, cache: true }], input(repair).user, PLUGIN_SCHEMA, 14_000);
         const parsed = parsePluginOutput(r.text, version, keep);
         if (!parsed.ok) {
           repair = `Die Ausgabe war unbrauchbar: ${parsed.error}`;
-          log(id, repair, 'error');
+          await log(id, repair, 'error');
           continue;
         }
         last = parsed.value;
-        progress(id, 'Security check and self-test are running', attempt + 1, rounds);
+        await progress(id, 'Security check and self-test are running', attempt + 1, rounds);
         const v = await verify(app, { manifest: last.manifest, ui_html: last.ui_html, server_js: last.server_js, steps: last.steps }, b.location_id);
         if (v.ok) {
-          log(id, `Checks passed${v.issues.some((i) => i.level === 'warn') ? ` (${v.issues.filter((i) => i.level === 'warn').length} note(s))` : ''}.`);
+          await log(id, `Checks passed${v.issues.some((i) => i.level === 'warn') ? ` (${v.issues.filter((i) => i.level === 'warn').length} note(s))` : ''}.`);
           return { draft: last, verification: v };
         }
         repair = verificationText(v);
-        log(id, `The check has identified some issues:
+        await log(id, `The check has identified some issues:
 ${repair}`, 'error');
         if (attempt === rounds - 1) return { error: `The plugin failed the automatic check even after ${rounds} attempt${rounds === 1 ? '' : 's'}:
 ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map((i) => i.message) };
@@ -329,11 +329,11 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
     const buildStage1 = async (id: string, runner: User) => {
       const b = (await get(id))!;
       const plan = jsonOr<Row>(b.plan, {});
-      log(id, `Create ${plan.steps.length} step ${plan.steps.length === 1 ? '' : 'e'} in the sub-account “${(await app.location(b.location_id))?.name ?? ''}” …`);
+      await log(id, `Create ${plan.steps.length} step ${plan.steps.length === 1 ? '' : 'e'} in the sub-account “${(await app.location(b.location_id))?.name ?? ''}” …`);
       const r = await executeSteps(app, { user: runner, locationId: b.location_id, steps: plan.steps, label: NAMES.werkstatt, log: (t, l) => log(id, t, l), progress: (i, n, title) => progress(id, title, i, n) });
-      set(id, { created: r.created });
+      await set(id, { created: r.created });
       if (r.error) return finish(id, 'failed', { error: r.error });
-      finish(id, 'done');
+      await finish(id, 'done');
     };
 
     const buildStage2 = async (id: string, runner: User) => {
@@ -346,7 +346,7 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
       const planText = JSON.stringify({ title: plan.title, summary: plan.summary, manifest }, null, 1);
       const res = await generate(id, (repair) => ({ user: pluginUser({ title: b.title && b.wish_id ? b.title : title, body: rest.join('\n').trim(), plan: planText, repair }) }), '1.0.0', undefined);
       if ('error' in res) {
-        if (res.draft) set(id, { plan: { ...plan, draft_issues: res.issues ?? [] } });
+        if (res.draft) await set(id, { plan: { ...plan, draft_issues: res.issues ?? [] } });
         return finish(id, 'failed', { error: res.error });
       }
       const { draft, verification } = res;
@@ -354,8 +354,8 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
       const { version } = await storeVersion(app, p, { ...draft, changelog: draft.changelog || 'Erste Version', source: 'ai', buildId: id, meta: { ai: (await versionAi(id)) } }, runner, b.location_id, verification);
       await activateVersion(app, p, version, runner, version.manifest.scopes);
       await upsertInstall(app, { pluginId: p.id, locationId: b.location_id, userId: runner.id, consent: version.manifest.scopes, by: runner.id });
-      log(id, `The “${draft.manifest.name}” plugin is now active for you – privately, only in this sub-account.`);
-      finish(id, 'done', { plugin_id: p.id, version_id: version.id, plan: { ...plan, notes: [...(plan.notes ?? []), ...draft.notes] } });
+      await log(id, `The “${draft.manifest.name}” plugin is now active for you – privately, only in this sub-account.`);
+      await finish(id, 'done', { plugin_id: p.id, version_id: version.id, plan: { ...plan, notes: [...(plan.notes ?? []), ...draft.notes] } });
     };
 
     const buildChange = async (id: string, runner: User) => {
@@ -370,15 +370,15 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
       const { draft, verification } = res;
       const { version: v } = await storeVersion(app, p, { ...draft, changelog: draft.changelog || b.text.slice(0, 200), source: 'ai', buildId: id, meta: { ai: (await versionAi(id)) } }, runner, b.location_id, verification);
       const diff = diffVersions(cur, v);
-      setVersionMeta(app, v.id, { diff });
-      for (const line of diff.summary) log(id, `Change: ${line}`);
+      await setVersionMeta(app, v.id, { diff });
+      for (const line of diff.summary) await log(id, `Change: ${line}`);
       const added = newScopes(cur.manifest.scopes, draft.manifest.scopes);
       // A private plugin switches to the new version at once; a shared one, or one that asks for more, waits for its author's click.
       if (p.scope === 'private' && !added.length) {
         await activateVersion(app, p, v, runner);
-        log(id, `Version ${v.version} is active. The old version remains in the version list (rollback is possible).`);
-      } else log(id, `Version ${v.version} has been fully tested${added.length ? ` and requests new permissions (${added.join(', ')})` : ''} – please enable it in the plugin.`);
-      finish(id, 'done', { version_id: v.id, plan: { ...plan, new_scopes: added, diff } });
+        await log(id, `Version ${v.version} is active. The old version remains in the version list (rollback is possible).`);
+      } else await log(id, `Version ${v.version} has been fully tested${added.length ? ` and requests new permissions (${added.join(', ')})` : ''} – please enable it in the plugin.`);
+      await finish(id, 'done', { version_id: v.id, plan: { ...plan, new_scopes: added, diff } });
     };
 
     const run = async (id: string, runner: User) => {
@@ -390,8 +390,8 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
         else await buildStage2(id, runner);
       } catch (e) {
         const msg = (e as Error).message || 'Error';
-        log(id, `Build failed: ${msg}`, 'error');
-        finish(id, 'failed', { error: msg });
+        await log(id, `Build failed: ${msg}`, 'error');
+        await finish(id, 'failed', { error: msg });
       }
     };
 
@@ -436,7 +436,7 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
       const open = (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM werkstatt_builds WHERE location_id = ? AND user_id IS ? AND status IN ('planning', 'building')`, ctx.locationId, u?.id ?? null))!.n;
       if (open >= 2) throw new HttpError(429, 'There are already two jobs running – please wait until one of them is finished.');
       const id = (await create(ctx, { kind: 'new', text: wishId && !ctx.body?.text ? text : [title, text].filter((x, i, a) => x && a.indexOf(x) === i).join('\n'), title, wishId }));
-      log(id, 'Order created.');
+      await log(id, 'Order created.');
       detach(analyze(id));
       return out((await get(id))!, true);
     });
@@ -445,11 +445,11 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
       const rows = (await db.all(`SELECT * FROM werkstatt_builds WHERE location_id = ? ${isAdmin(u) ? '' : 'AND user_id IS ?'} ORDER BY created_at DESC LIMIT 100`, ctx.locationId, ...(isAdmin(u) ? [] : [u?.id ?? null])));
       return (await asyncMap(rows, (b) => out(b)));
     });
-    router.get('/api/werkstatt/builds/:id', 'location', (ctx) => out(mine(ctx, get(ctx.params.id)), true));
+    router.get('/api/werkstatt/builds/:id', 'location', async (ctx) => out(mine(ctx, (await get(ctx.params.id))), true));
 
-    const start = (id: string, runner: User) => {
-      set(id, { status: 'building' });
-      log(id, 'Build started.');
+    const start = async (id: string, runner: User) => {
+      await set(id, { status: 'building' });
+      await log(id, 'Build started.');
       detach(run(id, runner));
     };
     /** The requester (or an admin) accepts the plan; by policy it then waits for an admin's approval before anything is built. */
@@ -472,16 +472,16 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
         const over = (await budgetProblem(app, policy, b.location_id, b.kind === 'change' ? (await estimate(b.location_id, 'change')).typical_micros : (plan.estimate?.typical_usd ?? 0) * 1e6));
         if (over) throw new HttpError(409, over);
       }
-      set(b.id, { consent: { scopes: plan.scopes ?? [], areas: plan.areas ?? [], by: u?.id ?? null, at: now() } });
+      await set(b.id, { consent: { scopes: plan.scopes ?? [], areas: plan.areas ?? [], by: u?.id ?? null, at: now() } });
       if (needsApproval(policy, u)) {
-        set(b.id, { status: 'awaiting_approval' });
-        log(b.id, `${u?.name ?? 'Der Auftraggeber'} has confirmed the plan – awaiting approval from an admin.`);
-        notify({
+        await set(b.id, { status: 'awaiting_approval' });
+        await log(b.id, `${u?.name ?? 'Der Auftraggeber'} has confirmed the plan – awaiting approval from an admin.`);
+        await notify({
           userIds: (await admins()).filter((a) => a !== u?.id),
           kind: 'approval',
           title: `${NAMES.werkstatt}: Approval required – ${b.title || b.text.slice(0, 60)}`,
           body: `${b.user_name} (${(await app.location(b.location_id))?.name ?? ''}) would like to have “${b.title || b.text.slice(0, 80)}” built${plan.estimate?.typical_usd ? ` – estimated ${plan.estimate.typical_usd.toLocaleString('de-DE', { minimumFractionDigits: 2 })} $ AI costs` : ''}.`,
-          path: `/app/werkstatt/${b.id}`,
+          path: `/app/workshop/${b.id}`,
           buildId: b.id,
           locationId: b.location_id,
           actions: [{ action: 'approve', title: 'Approve' }, { action: 'reject', title: 'Decline' }],
@@ -491,36 +491,36 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
         // An admin confirming runs it under their own name; a member (no approval needed) under theirs.
         const runner = u ?? (await owner(b));
         if (!runner) throw new HttpError(403, 'Building requires registration (not an API key).');
-        start(b.id, runner);
+        await start(b.id, runner);
       }
       return out((await get(b.id))!, true);
     };
-    router.post('/api/werkstatt/builds/:id/confirm', 'location', (ctx) => {
-      const b = mine(ctx, get(ctx.params.id));
-      gate(ctx);
+    router.post('/api/werkstatt/builds/:id/confirm', 'location', async (ctx) => {
+      const b = mine(ctx, (await get(ctx.params.id)));
+      await gate(ctx);
       return confirm(ctx, b, { scopes: ctx.body?.accept_scopes, areas: ctx.body?.accept_areas });
     });
     /** "Plan neu erstellen": the same wish planned again – e.g. after the admin connected a top model. */
     router.post('/api/werkstatt/builds/:id/replan', 'location', async (ctx) => {
-      const b = mine(ctx, get(ctx.params.id));
+      const b = mine(ctx, (await get(ctx.params.id)));
       if (b.kind !== 'new' || !['planned', 'failed'].includes(b.status)) throw bad('Only a plan that has been completed or has failed can be redrafted.');
       const policy = (await gate(ctx));
       const over = (await budgetProblem(app, policy, ctx.locationId, 0));
       if (over) throw new HttpError(409, over);
       if (b.status === 'planned') {
-        set(b.id, { status: 'cancelled', finished_at: now() });
-        log(b.id, 'Cancelled – the plan will be redrafted.');
+        await set(b.id, { status: 'cancelled', finished_at: now() });
+        await log(b.id, 'Cancelled – the plan will be redrafted.');
       }
       const id = (await create(ctx, { kind: 'new', text: b.text, title: b.title, wishId: b.wish_id }));
-      log(id, 'Order created (new plan).');
+      await log(id, 'Order created (new plan).');
       detach(analyze(id));
       return out((await get(id))!, true);
     });
     router.post('/api/werkstatt/builds/:id/cancel', 'location', async (ctx) => {
-      const b = mine(ctx, get(ctx.params.id));
+      const b = mine(ctx, (await get(ctx.params.id)));
       if (!['planning', 'planned', 'awaiting_approval'].includes(b.status)) throw bad('This order is either already in progress or has been completed.');
-      set(b.id, { status: 'cancelled', finished_at: now() });
-      log(b.id, 'Aborted.');
+      await set(b.id, { status: 'cancelled', finished_at: now() });
+      await log(b.id, 'Aborted.');
       return out((await get(b.id))!, true);
     });
 
@@ -538,32 +538,32 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
       if (over) throw new HttpError(409, over);
       // It runs under the requester's rights (they consented), or the admin's when they are gone.
       const runner = (await owner(b)) ?? ctx.user!;
-      set(b.id, { approval_by: ctx.user!.id, approval_at: now(), approval_note: str(ctx.body?.note, 'Note', { max: 300 }) });
-      log(b.id, `Approved by ${ctx.user!.name}.`);
-      notify({ userIds: [b.user_id], kind: 'decision', title: `${NAMES.werkstatt}: Approved – “${b.title || b.text.slice(0, 60)}” is under construction`, body: `${ctx.user!.name} has approved the order.`, path: `/app/werkstatt/${b.id}`, buildId: b.id, locationId: b.location_id, email: true });
-      start(b.id, runner);
+      await set(b.id, { approval_by: ctx.user!.id, approval_at: now(), approval_note: str(ctx.body?.note, 'Note', { max: 300 }) });
+      await log(b.id, `Approved by ${ctx.user!.name}.`);
+      await notify({ userIds: [b.user_id], kind: 'decision', title: `${NAMES.werkstatt}: Approved – “${b.title || b.text.slice(0, 60)}” is under construction`, body: `${ctx.user!.name} has approved the order.`, path: `/app/workshop/${b.id}`, buildId: b.id, locationId: b.location_id, email: true });
+      await start(b.id, runner);
       return out((await get(b.id))!, true);
     });
     router.post('/api/werkstatt/builds/:id/reject', 'admin', async (ctx) => {
       const b = (await pending(ctx.params.id));
       const note = str(ctx.body?.note, 'Reasoning', { max: 300 });
-      set(b.id, { status: 'rejected', approval_by: ctx.user!.id, approval_at: now(), approval_note: note, finished_at: now(), error: note ? `Rejected: ${note}` : 'Rejected.' });
-      log(b.id, `Rejected by ${ctx.user!.name}${note ? `: ${note}` : ''}.`);
-      notify({ userIds: [b.user_id], kind: 'decision', title: `${NAMES.werkstatt}: Rejected – “${b.title || b.text.slice(0, 60)}”`, body: note || `${ctx.user!.name} has declined the assignment.`, path: `/app/werkstatt/${b.id}`, buildId: b.id, locationId: b.location_id, email: true });
+      await set(b.id, { status: 'rejected', approval_by: ctx.user!.id, approval_at: now(), approval_note: note, finished_at: now(), error: note ? `Rejected: ${note}` : 'Rejected.' });
+      await log(b.id, `Rejected by ${ctx.user!.name}${note ? `: ${note}` : ''}.`);
+      await notify({ userIds: [b.user_id], kind: 'decision', title: `${NAMES.werkstatt}: Rejected – “${b.title || b.text.slice(0, 60)}”`, body: note || `${ctx.user!.name} has declined the assignment.`, path: `/app/workshop/${b.id}`, buildId: b.id, locationId: b.location_id, email: true });
       return out((await get(b.id))!, true);
     });
 
     // --- undo (stage 1) ---------------------------------------------------------------------------------------------------
     router.post('/api/werkstatt/builds/:id/undo', 'location', async (ctx) => {
-      const b = mine(ctx, get(ctx.params.id));
+      const b = mine(ctx, (await get(ctx.params.id)));
       const u = user(ctx);
       if (!u) throw new HttpError(403, 'By registration only');
       if (b.stage !== 1) throw bad('You can undo changes to settings – to remove a plugin, simply go to the plugin section.');
       if (!['done', 'failed'].includes(b.status)) throw bad('This order is still in progress.');
       const r = await undoCreated(app, { user: u, locationId: b.location_id, baseCtx: ctx, created: jsonOr<Created[]>(b.created, []), label: NAMES.werkstatt });
-      set(b.id, { created: r.created, ...(r.created.every((c) => c.undone) ? { status: 'undone' } : {}) });
-      log(b.id, `Undone: ${r.removed} removed ${r.failed ? `, ${r.failed} could not be removed` : ''}.`);
-      return { ...out((await get(b.id))!, true), removed: r.removed, failed: r.failed };
+      await set(b.id, { created: r.created, ...(r.created.every((c) => c.undone) ? { status: 'undone' } : {}) });
+      await log(b.id, `Undone: ${r.removed} removed ${r.failed ? `, ${r.failed} could not be removed` : ''}.`);
+      return { ...(await out((await get(b.id))!, true)), removed: r.removed, failed: r.failed };
     });
 
     // --- change (Ändern lassen) ------------------------------------------------------------------------------------------
@@ -574,7 +574,7 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
       const p = (await getPlugin(app, ctx.params.id));
       if (!p || !canManage(u, p)) throw notFound('Plugin not found');
       if (p.status !== 'active') throw bad('The plugin has been disabled.');
-      if (!getVersion(app, p.active_version_id)) throw bad('There is no active version of the plugin yet.');
+      if (!(await getVersion(app, p.active_version_id))) throw bad('There is no active version of the plugin yet.');
       const feedback = str(ctx.body?.feedback, 'Request for amendment', { required: true, max: 3000 });
       if (feedback.length < 5) throw bad('Please describe the change in more detail.');
       const refused = (await gateProblem(app, ctx.locationId, 'werkstatt_build', u));
@@ -583,8 +583,8 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
       const over = (await budgetProblem(app, policy, ctx.locationId, est.typical_micros));
       if (over) throw new HttpError(409, over);
       const id = (await create(ctx, { kind: 'change', text: feedback, title: `Change: ${p.name}`, pluginId: p.id }));
-      set(id, { plan: { stage: 2, title: `Change: ${p.name}`, summary: feedback, rationale: '', notes: [], steps: [], areas: [], scopes: [], manifest: null, change: { plugin: p.name, from: p.active_version_id }, estimate: { model: est.model, typical_usd: est.typical_micros / 1e6, max_usd: est.max_micros / 1e6 }, missing_areas: [] }, est_cost_micros: est.typical_micros });
-      log(id, 'Change request created.');
+      await set(id, { plan: { stage: 2, title: `Change: ${p.name}`, summary: feedback, rationale: '', notes: [], steps: [], areas: [], scopes: [], manifest: null, change: { plugin: p.name, from: p.active_version_id }, estimate: { model: est.model, typical_usd: est.typical_micros / 1e6, max_usd: est.max_micros / 1e6 }, missing_areas: [] }, est_cost_micros: est.typical_micros });
+      await log(id, 'Change request created.');
       return confirm(ctx, (await get(id))!, {});
     });
     /** What a change would cost (shown before the button is pressed). */
@@ -603,12 +603,12 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
         names: NAMES,
         can_build: can.ok,
         reason: can.ok ? '' : can.reason,
-        ai_problem: aiProblem(ctx.locationId),
+        ai_problem: (await aiProblem(ctx.locationId)),
         ai_hint: (await aiProblem(ctx.locationId)) ? AI_HINT : '',
-        ai: describeAi(app, ctx.locationId),
+        ai: (await describeAi(app, ctx.locationId)),
         model_gate: (await gateStatus(app, ctx.locationId, u)),
         license: licenseInfo(app),
-        budget_problem: budgetProblem(app, policy, ctx.locationId, 0),
+        budget_problem: (await budgetProblem(app, policy, ctx.locationId, 0)),
         who: policy.who,
         approval: policy.approval,
         needs_approval: needsApproval(policy, u),
@@ -638,7 +638,7 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
       const policy = (await loadPolicy(app));
       const can = mayBuild(policy, u, ctx.locationId);
       const ai = (await aiProblem(ctx.locationId));
-      const budget = budgetProblem(app, policy, ctx.locationId, 0);
+      const budget = await budgetProblem(app, policy, ctx.locationId, 0);
       const text = wished.trim().slice(0, 4000);
       const gatePlan = (await gateProblem(app, ctx.locationId, 'werkstatt_plan', u));
       const status = (await gateStatus(app, ctx.locationId, u));
@@ -648,7 +648,7 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
       const sys = PLAN_SYSTEM;
       const usr = planUser({ title, body: rest.join('\n').trim(), locationName: loc?.name ?? '', inventory: (await inventory(ctx.locationId)) });
       const sandbox = await probeSandbox();
-      const gh = app.services.githubIssues as { hasToken?: (l: string) => boolean; defaultRepo?: (l: string) => string } | undefined;
+      const gh = app.services.githubIssues as { hasToken?: (l: string) => Promise<boolean> | boolean; defaultRepo?: (l: string) => Promise<string> | string } | undefined;
       const e = async (k: 'plan' | 'build' | 'change') => {
         const x = (await estimate(ctx.locationId, k));
         return { typical_usd: x.typical_micros / 1e6, max_usd: x.max_micros / 1e6 };
@@ -660,14 +660,14 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
         location: { id: ctx.locationId, name: loc?.name ?? '' },
         policy: { who: policy.who, allowed: can.ok, approval: policy.approval, needs_approval: needsApproval(policy, u), repair_rounds: policy.repair_rounds, server_logic: policy.server_logic },
         budget: { limit_usd: budgetUsd(policy, ctx.locationId), used_usd: Math.round((await spentMicros(app, ctx.locationId))) / 1e6, problem: budget },
-        ai: { ...describeAi(app, ctx.locationId), ready: !ai, problem: ai },
+        ai: { ...(await describeAi(app, ctx.locationId)), ready: !ai, problem: ai },
         model_gate: status,
         // Not blocking planning (Stufe 1 may use the everyday model) but a Mini-App cannot be built with it.
         warnings: status.ok ? [] : [status.message],
-        estimate: { plan: e('plan'), build: e('build'), change: e('change') },
+        estimate: { plan: (await e('plan')), build: (await e('build')), change: (await e('change')) },
         prompt: { system_chars: sys.length, user_chars: usr.length, approx_tokens: Math.round((sys.length + usr.length) / 3.5), schema_bytes: JSON.stringify(PLAN_SCHEMA).length },
         sandbox: { ok: sandbox.ok, network: sandbox.network ?? null, reason: sandbox.reason ?? null },
-        github: { token: !!gh?.hasToken?.(ctx.locationId), default_repo: gh?.defaultRepo?.(ctx.locationId) ?? '', core_repo: policy.core.repo },
+        github: { token: !!(await gh?.hasToken?.(ctx.locationId)), default_repo: (await gh?.defaultRepo?.(ctx.locationId)) ?? '', core_repo: policy.core.repo },
         note: 'Idle operation: No AI was requested, nothing was saved and nothing was consumed.',
       };
     };
@@ -686,7 +686,7 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
     }));
     router.put('/api/werkstatt/policy', 'admin', async (ctx) => {
       const next = (await cleanPolicy(app, (await loadPolicy(app)), ctx.body ?? {}));
-      savePolicy(app, next);
+      await savePolicy(app, next);
       return { policy: next };
     });
     router.get('/api/werkstatt/agency', 'admin', async () => ({
@@ -703,7 +703,7 @@ ${repair}`, draft: last, issues: v.issues.filter((i) => i.level === 'error').map
 
     // Stale work after a restart: a build that was running cannot continue, say so instead of hanging.
     for (const b of (await db.all(`SELECT id FROM werkstatt_builds WHERE status IN ('planning', 'building')`))) {
-      set(b.id, { status: 'failed', error: 'The server was restarted during construction – please restart the job.', finished_at: now() });
+      await set(b.id, { status: 'failed', error: 'The server was restarted during construction – please restart the job.', finished_at: now() });
     }
   },
 };

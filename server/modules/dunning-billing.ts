@@ -114,7 +114,7 @@ export const dunningBillingModule: Module = {
 
     async function views(l: string, contactId: string): Promise<View[]> {
       const { plans, subs } = (await subscriptionIds(l, contactId));
-      const connected = !!stripeKeyOf(app, l);
+      const connected = !!(await stripeKeyOf(app, l));
       const live = async (id: string): Promise<any | null> => {
         if (!connected) return null;
         try {
@@ -125,14 +125,14 @@ export const dunningBillingModule: Module = {
       };
       const out: View[] = [];
       const caseOf = async (id: string) => (await db.get<any>(`SELECT id FROM dunning_cases WHERE location_id = ? AND stripe_subscription = ? AND status IN ('open', 'failed') ORDER BY created_at DESC LIMIT 1`, l, id));
-      const info = (s: any, base: Partial<View> & { id: string; name: string }): View => {
+      const info = async (s: any, base: Partial<View> & { id: string; name: string }): Promise<View> => {
         const item = s?.items?.data?.[0];
         const end = Number(s?.current_period_end ?? item?.current_period_end ?? 0);
         const unit = Number(item?.price?.unit_amount ?? 0) * Number(item?.quantity ?? 1);
         const cancelAt = s?.cancel_at ? new Date(Number(s.cancel_at) * 1000).toISOString() : s?.cancel_at_period_end && end ? new Date(end * 1000).toISOString() : '';
         const paused = !!s?.pause_collection;
         const status = String(s?.status ?? '');
-        const open = !!caseOf(base.id) || status === 'past_due' || status === 'unpaid';
+        const open = !!(await caseOf(base.id)) || status === 'past_due' || status === 'unpaid';
         let label = 'Active';
         let tone: View['tone'] = 'ok';
         if (!s) (label = 'Status unavailable'), (tone = '');
@@ -145,7 +145,7 @@ export const dunningBillingModule: Module = {
       for (const p of plans) {
         const s = await live(p.stripe_subscription);
         const name = (await db.get<any>('SELECT name FROM products WHERE id = ?', p.product_id))?.name ?? p.plan_name;
-        const v = info(s, { id: p.stripe_subscription, name, plan: { label: p.plan_name || planLabel(p, p.currency), paid: p.paid_count, of: p.installments, access: p.access, status: p.status } });
+        const v = await info(s, { id: p.stripe_subscription, name, plan: { label: p.plan_name || planLabel(p, p.currency), paid: p.paid_count, of: p.installments, access: p.access, status: p.status } });
         if (p.status === 'completed') Object.assign(v, { label: 'Paid off', tone: 'ok', next: '', open: false, cancelling: '' });
         out.push(v);
       }
@@ -155,13 +155,18 @@ export const dunningBillingModule: Module = {
         seen.add(sub.subscription);
         const p = (await db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ?', sub.product_id, l));
         const s = await live(sub.subscription);
-        const v = info(s, { id: sub.subscription, name: p?.name ?? 'Subscription' });
-        const ps = app.services.dunning.productSettings(l, sub.product_id);
+        const v = await info(s, { id: sub.subscription, name: p?.name ?? 'Subscription' });
+        const ps = await app.services.dunning.productSettings(l, sub.product_id);
         v.allow = {
           pause: ps.allow_pause && !!s && v.status !== 'canceled',
           cancel: ps.allow_cancel && !!s && v.status !== 'canceled',
           cancelNow: ps.cancel_mode === 'now',
-          switch: s && v.status !== 'canceled' ? ps.switch_to.map(async (id: string) => (await db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ? AND active = 1 AND recurring IS NOT NULL', id, l))).filter(Boolean).map((t: any) => ({ id: t.id, name: t.name, price: `${money(app.services.stripeBuy?.grossOf(t).gross ?? t.price_cents, t.currency)} / ${t.recurring === 'year' ? 'year' : 'month'}` })) : [],
+          switch: s && v.status !== 'canceled' ? (await Promise.all(ps.switch_to.map(async (id: string) => {
+            const t = (await db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ? AND active = 1 AND recurring IS NOT NULL', id, l));
+            if (!t) return null;
+            const gross = app.services.stripeBuy ? (await app.services.stripeBuy.grossOf(t)).gross : t.price_cents;
+            return { id: t.id, name: t.name, price: `${money(gross ?? t.price_cents, t.currency)} / ${t.recurring === 'year' ? 'year' : 'month'}` };
+          }))).filter(Boolean) : [],
         };
         out.push(v);
       }
@@ -263,9 +268,9 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
       const open = await stripeCall<any>(app, l, 'GET', '/v1/invoices', { subscription: subId, status: 'open', limit: 5 }).catch(() => ({ data: [] }));
       for (const inv of open.data ?? []) await stripeCall(app, l, 'POST', `/v1/invoices/${encodeURIComponent(inv.id)}/pay`, {}, { idempotencyKey: `card-update-pay-${sessionId}-${inv.id}` }).catch(() => undefined);
       const contactId = String(s.metadata.contact_id ?? '');
-      if (contactId) logActivity(app, l, contactId, 'billing.card_updated', 'Payment method updated via billing management');
+      if (contactId) await logActivity(app, l, contactId, 'billing.card_updated', 'Payment method updated via billing management');
       const c = (await db.get<any>(`SELECT id FROM dunning_cases WHERE location_id = ? AND stripe_subscription = ? AND status IN ('open','failed') ORDER BY created_at DESC LIMIT 1`, l, subId));
-      if (c) app.services.dunning.caseEvent({ id: c.id, location_id: l }, 'card_updated', 'New payment method saved');
+      if (c) await app.services.dunning.caseEvent({ id: c.id, location_id: l }, 'card_updated', 'New payment method saved');
       await auditLog(app, undefined, l, 'billing.card_updated', 'Payment method updated (billing management)', subId, 'Customer');
       return true;
     }
@@ -278,7 +283,7 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
         if (!sameOrigin(ctx)) return back(ctx.params.token, 'failed');
         if (POST_LIMIT(ctx.ip)) return back(ctx.params.token, 'throttled');
         const subId = clip(ctx.body?.sub, 80);
-        if (!/^sub_[A-Za-z0-9_]+$/.test(subId) || !ownedSub(f.p.l, f.contact.id, subId)) return back(ctx.params.token, 'denied');
+        if (!/^sub_[A-Za-z0-9_]+$/.test(subId) || !(await ownedSub(f.p.l, f.contact.id, subId))) return back(ctx.params.token, 'denied');
         try {
           const r = await handler(f, ctx, subId);
           // Stripe's own pages: go there; otherwise show the page again with a message.
@@ -296,7 +301,7 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
       if (!customer) return 'failed';
       const token = ctx.params.token;
       const base = `${app.baseUrl()}/abo/${encodeURIComponent(token)}`;
-      const method = app.services.dunning.settings(l).sub.billing_method;
+      const method = (await app.services.dunning.settings(l)).sub.billing_method;
       if (method === 'portal') {
         try {
           const s = await stripeCall<any>(app, l, 'POST', '/v1/billing_portal/sessions', { customer, return_url: base });
@@ -335,7 +340,7 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
     // --- pause, resume, cancel, switch (only as far as the product allows) ---------------------------------------------------
     const productOf = async (l: string, subId: string) => {
       const row = (await db.get<any>(`SELECT product_id FROM stripe_checkouts WHERE location_id = ? AND subscription = ? AND kind = 'product' ORDER BY created_at LIMIT 1`, l, subId));
-      return row ? { id: String(row.product_id), settings: app.services.dunning.productSettings(l, row.product_id) } : undefined;
+      return row ? { id: String(row.product_id), settings: await app.services.dunning.productSettings(l, row.product_id) } : undefined;
     };
     const guarded = async (l: string, subId: string, what: 'pause' | 'cancel') => {
       const pr = (await productOf(l, subId));
@@ -343,7 +348,7 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
       return (what === 'pause' ? pr.settings.allow_pause : pr.settings.allow_cancel) ? pr : undefined;
     };
     const note = async (f: { p: { l: string }; contact: { id: string } }, action: string, summary: string, subId: string) => {
-      logActivity(app, f.p.l, f.contact.id, `billing.${action}`, summary);
+      await logActivity(app, f.p.l, f.contact.id, `billing.${action}`, summary);
       await auditLog(app, undefined, f.p.l, `billing.${action}`, summary, subId, 'Kunde');
     };
 
@@ -384,7 +389,7 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
       const sub = await stripeCall<any>(app, f.p.l, 'GET', `/v1/subscriptions/${encodeURIComponent(subId)}`);
       const item = sub.items?.data?.[0];
       if (!item?.id) return 'failed';
-      const { tax, gross } = sb.grossOf(target);
+      const { tax, gross } = await sb.grossOf(target);
       const tag = (await purchaseTag(app, f.p.l, target.id));
       await stripeCall(
         app,

@@ -91,7 +91,7 @@ export const slackBridgeModule: Module = {
           );
         }
       } catch (e) {
-        noteError(app, loc, CH, `Weiterleitung an Slack fehlgeschlagen: ${(e as Error).message}`);
+        await noteError(app, loc, CH, `Weiterleitung an Slack fehlgeschlagen: ${(e as Error).message}`);
       }
     };
     app.events.on('message.inbound', async (e) => (await forward(e.locationId, e.data)));
@@ -128,7 +128,7 @@ export const slackBridgeModule: Module = {
         if (result?.status === 'failed') await api(a, 'chat.postMessage', { channel: thread.slack_channel, thread_ts: thread.thread_ts, text: `:warning: Nicht gesendet (${label(channel)}): ${slackEscape(String(result.error ?? 'unbekannter Fehler'))}` });
         else await api(a, 'reactions.add', { channel: thread.slack_channel, timestamp: String(ev.ts), name: 'white_check_mark' });
       } catch (e) {
-        noteError(app, loc, CH, `Slack-Rückmeldung fehlgeschlagen: ${(e as Error).message}`);
+        await noteError(app, loc, CH, `Slack-Rückmeldung fehlgeschlagen: ${(e as Error).message}`);
       }
     };
 
@@ -139,17 +139,17 @@ export const slackBridgeModule: Module = {
       const b = ctx.body ?? {};
       // Slack checks the address once when it is entered under Event Subscriptions.
       if (b.type === 'url_verification') return { challenge: String(b.challenge ?? '').slice(0, 200) };
-      noteWebhook(app, a.location_id, CH);
+      await noteWebhook(app, a.location_id, CH);
       if (b.type !== 'event_callback' || !a.enabled || mode(a) !== 'bot') return { ok: true };
       const ev = b.event ?? {};
       const isReply = ev.type === 'message' && !ev.subtype && !ev.bot_id && !ev.app_id && ev.thread_ts && ev.thread_ts !== ev.ts && ev.channel === a.config.channel;
       if (!isReply) return { ok: true };
-      if (!firstSeen(app, a.location_id, CH, String(b.event_id || `${ev.channel}:${ev.ts}`))) return { ok: true, duplicate: true };
+      if (!(await firstSeen(app, a.location_id, CH, String(b.event_id || `${ev.channel}:${ev.ts}`)))) return { ok: true, duplicate: true };
       try {
         await handleReply(a, ev);
       } catch (e) {
         console.error('[slack] reply failed', e);
-        noteError(app, a.location_id, CH, `Antwort aus Slack fehlgeschlagen: ${(e as Error).message}`);
+        await noteError(app, a.location_id, CH, `Antwort aus Slack fehlgeschlagen: ${(e as Error).message}`);
       }
       return { ok: true };
     });
@@ -198,8 +198,8 @@ export const slackBridgeModule: Module = {
       return out(ctx.locationId, (await saveAccount(app, ctx.locationId, CH, { config, secrets, info, enabled: b.enabled === undefined ? undefined : !!b.enabled })));
     });
 
-    router.delete('/api/settings/channels/slack', 'location', (ctx) => {
-      deleteAccount(app, ctx.locationId, CH);
+    router.delete('/api/settings/channels/slack', 'location', async (ctx) => {
+      await deleteAccount(app, ctx.locationId, CH);
       return { ok: true };
     });
 
@@ -213,7 +213,7 @@ export const slackBridgeModule: Module = {
       } catch (e) {
         throw new HttpError(502, (e as Error).message);
       }
-      noteError(app, ctx.locationId, CH, null);
+      await noteError(app, ctx.locationId, CH, null);
       return { ok: true, info: mode(a) === 'webhook' ? 'Testnachricht gesendet' : `Testnachricht in ${a.config.channel}${a.info.team ? ` (${a.info.team})` : ''} gesendet` };
     });
 

@@ -80,40 +80,40 @@ export const pmCostingModule: Module = {
       leitung(ctx, 'Cost rates are shown');
       return listCostRates(app, ctx.locationId);
     });
-    router.put('/api/pm/billing/cost-rates', 'location', (ctx) => {
+    router.put('/api/pm/billing/cost-rates', 'location', async (ctx) => {
       leitung(ctx, 'Changes to rate cards');
       const b = ctx.body ?? {};
-      if (b.default_cost_cents !== undefined) saveCostSettings(app, ctx.locationId, b);
-      if (b.user_id !== undefined) setCostRate(app, ctx.locationId, b);
+      if (b.default_cost_cents !== undefined) await saveCostSettings(app, ctx.locationId, b);
+      if (b.user_id !== undefined) await setCostRate(app, ctx.locationId, b);
       return listCostRates(app, ctx.locationId);
     });
 
     // --- external costs ---------------------------------------------------------------------------------------------------------------
-    router.get('/api/pm/billing/costs', 'location', (ctx) => ({ costs: listCosts(app, ctx.locationId, { project_id: ctx.query.get('project_id') ?? undefined, from: ymd(ctx.query.get('from')), to: ymd(ctx.query.get('to')), limit: Number(ctx.query.get('limit')) || undefined }) }));
+    router.get('/api/pm/billing/costs', 'location', async (ctx) => ({ costs: (await listCosts(app, ctx.locationId, { project_id: ctx.query.get('project_id') ?? undefined, from: ymd(ctx.query.get('from')), to: ymd(ctx.query.get('to')), limit: Number(ctx.query.get('limit')) || undefined })) }));
     router.post('/api/pm/billing/costs', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       if (b.receipt_id && !hasArea(ctx, 'accounting')) throw new HttpError(403, 'Belege verknüpfen nur Personen mit Zugriff auf die Buchhaltung');
       const row = (await addCost(app, ctx.locationId, b, actorOf(ctx)));
-      checkBudget(app, ctx.locationId, row.project_id);
+      await checkBudget(app, ctx.locationId, row.project_id);
       return row;
     });
     router.patch('/api/pm/billing/costs/:id', 'location', async (ctx) => {
       const row = (await updateCost(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, viewerOf(ctx)));
-      checkBudget(app, ctx.locationId, row.project_id);
+      await checkBudget(app, ctx.locationId, row.project_id);
       return row;
     });
     router.delete('/api/pm/billing/costs/:id', 'location', async (ctx) => {
       const r = (await deleteCost(app, ctx.locationId, ctx.params.id, viewerOf(ctx)));
-      checkBudget(app, ctx.locationId, r.project_id);
+      await checkBudget(app, ctx.locationId, r.project_id);
       return { ok: true };
     });
-    router.get('/api/pm/billing/receipts', 'location', (ctx) => {
+    router.get('/api/pm/billing/receipts', 'location', async (ctx) => {
       if (!hasArea(ctx, 'accounting')) throw new HttpError(403, 'Belege sehen nur Personen mit Zugriff auf die Buchhaltung');
-      return { receipts: linkableReceipts(app, ctx.locationId, ctx.query.get('q') ?? '') };
+      return { receipts: (await linkableReceipts(app, ctx.locationId, ctx.query.get('q') ?? '')) };
     });
 
     // --- budgets ------------------------------------------------------------------------------------------------------------------------
-    router.get('/api/pm/billing/budgets', 'location', (ctx) => ({ budgets: listBudgets(app, ctx.locationId) }));
+    router.get('/api/pm/billing/budgets', 'location', async (ctx) => ({ budgets: (await listBudgets(app, ctx.locationId)) }));
     router.get('/api/pm/billing/budgets/:projectId', 'location', (ctx) => budgetStatus(app, ctx.locationId, ctx.params.projectId));
     router.put('/api/pm/billing/budgets/:projectId', 'location', (ctx) => {
       leitung(ctx, 'Budget changes');
@@ -138,9 +138,9 @@ export const pmCostingModule: Module = {
     });
 
     // --- thresholds ---------------------------------------------------------------------------------------------------------------------
-    app.events.on('time.logged', (e) => {
+    app.events.on('time.logged', async (e) => {
       const pid = e.data?.entry?.project_id;
-      if (pid) checkBudget(app, e.locationId, pid);
+      if (pid) await checkBudget(app, e.locationId, pid);
     });
     let last = 0;
     // In slices of ~40 ms, so requests are answered in between (docs/performance.md).
@@ -149,7 +149,7 @@ export const pmCostingModule: Module = {
       last = Date.now();
       const pause = sliceTimer(40);
       for (const r of (await app.db.all<{ location_id: string; project_id: string }>('SELECT location_id, project_id FROM pm_budgets LIMIT 5000'))) {
-        checkBudget(app, r.location_id, r.project_id);
+        await checkBudget(app, r.location_id, r.project_id);
         await pause();
       }
     });

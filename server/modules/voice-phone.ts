@@ -148,7 +148,7 @@ export const voicePhoneModule: Module = {
           finish: async (next, why) => {
             active.set(loc.id, Math.max(0, (active.get(loc.id) ?? 1) - 1));
             streamEnd.set(sid, { next, at: Date.now() });
-            bumpUsage(app, loc.id, 'phone', 0, Date.now() - started);
+            await bumpUsage(app, loc.id, 'phone', 0, Date.now() - started);
             if (why !== 'caller') await b.note(loc.id, sid, 'stream_end', true, `Live-Stream beendet (${why})`);
           },
         };
@@ -348,7 +348,7 @@ export const voicePhoneModule: Module = {
       await app.services.audit?.({ action: 'voice.voicemail.transcribe', actor: 'Stimme (automatisch)', locationId: e.locationId, entityId: call.id, route: 'event call.voicemail', summary: vs.call_summary ? 'Voicemail transkribiert und zusammengefasst' : 'Voicemail transkribiert' });
       const fresh = (await db.get<any>('SELECT * FROM calls WHERE id = ?', call.id));
       if (fresh) await syncMessage(app, fresh);
-      if (call.contact_id) logActivity(app, e.locationId, call.contact_id, 'call.voicemail_text', `Voicemail transkribiert: ${heard.slice(0, 160)}`);
+      if (call.contact_id) await logActivity(app, e.locationId, call.contact_id, 'call.voicemail_text', `Voicemail transkribiert: ${heard.slice(0, 160)}`);
     });
 
     // --- housekeeping ----------------------------------------------------------------------------------------------------

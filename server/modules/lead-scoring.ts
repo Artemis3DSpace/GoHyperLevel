@@ -84,7 +84,7 @@ export const leadScoringModule: Module = {
     const counts = async (loc: string, event: string, ids: string[] | null, since?: string) => {
       const s = SOURCES[event];
       const out = new Map<string, { n: number; last: string }>();
-      if (!s || !tableExists(s.table)) return out;
+      if (!s || !(await tableExists(s.table))) return out;
       const inIds = ids ? ` AND contact_id IN (${ids.map(() => '?').join(',')})` : '';
       const rows = (await db.all(
         `SELECT contact_id AS cid, COUNT(*) AS n, MAX(${s.at}) AS last FROM ${s.table} WHERE location_id = ? AND contact_id IS NOT NULL AND ${s.where}${since ? ` AND ${s.at} >= ?` : ''}${inIds} GROUP BY contact_id`,
@@ -144,7 +144,7 @@ export const leadScoringModule: Module = {
       let changed = 0;
       for (const c of contacts) {
         const cos = needsCompany ? (await companiesOf(loc, c.id)) : [];
-        const attr = needsAttr ? attributionOf(c.id) : undefined;
+        const attr = needsAttr ? await attributionOf(c.id) : undefined;
         const hit: Record<string, boolean> = {};
         const cnt: Record<string, number> = {};
         for (const r of m.rules) {
@@ -184,7 +184,7 @@ export const leadScoringModule: Module = {
     };
 
     const recomputeContact = async (loc: string, contactId: string, reason: string) => {
-      for (const m of (await models(loc, true))) recompute(loc, m, [contactId], reason);
+      for (const m of (await models(loc, true))) await recompute(loc, m, [contactId], reason);
     };
 
     // --- recalculation on events (batched per tick of the event loop) -------------------------------
@@ -241,13 +241,13 @@ export const leadScoringModule: Module = {
     const nightly = async (force = false) => {
       const lastRun = (await state('nightly'));
       if (!force && lastRun && Date.now() - Date.parse(lastRun) < 20 * 3600_000) return false;
-      setState('nightly', now());
-      for (const m of (await db.all('SELECT * FROM lead_score_models WHERE active = 1')).map(modelOut)) recompute(m.location_id, m, null, 'Nightly recalculation');
+      await setState('nightly', now());
+      for (const m of (await db.all('SELECT * FROM lead_score_models WHERE active = 1')).map(modelOut)) await recompute(m.location_id, m, null, 'Nightly recalculation');
       return true;
     };
     app.onTick(async () => {
-      for (const m of (await db.all('SELECT * FROM lead_score_models WHERE active = 1 AND dirty = 1 LIMIT 5')).map(modelOut)) recompute(m.location_id, m, null, 'Regeln geändert');
-      if (new Date().getHours() >= 2 || !state('nightly')) nightly();
+      for (const m of (await db.all('SELECT * FROM lead_score_models WHERE active = 1 AND dirty = 1 LIMIT 5')).map(modelOut)) await recompute(m.location_id, m, null, 'Regeln geändert');
+      if (new Date().getHours() >= 2 || !(await state('nightly'))) await nightly();
     });
     app.services.leadScoringNightly = nightly;
 
@@ -305,7 +305,7 @@ export const leadScoringModule: Module = {
     };
     const fullRecalc = async (loc: string, m: any) => {
       const n = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM contacts WHERE location_id = ?', loc))!.n;
-      if (n <= 5000) recompute(loc, m, null, 'Regeln geändert');
+      if (n <= 5000) await recompute(loc, m, null, 'Regeln geändert');
       else await db.run('UPDATE lead_score_models SET dirty = 1 WHERE id = ?', m.id);
     };
 
@@ -325,9 +325,9 @@ export const leadScoringModule: Module = {
       const row = { id: id(), location_id: ctx.locationId, name: str(b.name, 'Name', { max: 80 }) || 'Lead-Score', active: b.active === false ? 0 : 1, is_primary: first || b.is_primary ? 1 : 0, rules: cfg.rules, thresholds: cfg.thresholds, decay: cfg.decay, max_score: cfg.max_score, created_at: now(), updated_at: now() };
       if (row.is_primary && !first) await db.run('UPDATE lead_score_models SET is_primary = 0 WHERE location_id = ?', ctx.locationId);
       await db.insert('lead_score_models', row);
-      const m = getModel(ctx.locationId, row.id);
-      fullRecalc(ctx.locationId, m);
-      return { ...getModel(ctx.locationId, row.id), stats: (await stats(m, ctx)) };
+      const m = await getModel(ctx.locationId, row.id);
+      await fullRecalc(ctx.locationId, m);
+      return { ...(await getModel(ctx.locationId, row.id)), stats: (await stats(m, ctx)) };
     });
     router.get('/api/lead-scoring/models/:id', 'location', async (ctx) => {
       const m = (await getModel(ctx.locationId, ctx.params.id));
@@ -349,8 +349,8 @@ export const leadScoringModule: Module = {
       if (cfg.max_score === null) await db.run('UPDATE lead_score_models SET max_score = NULL WHERE id = ?', m.id);
       await db.update('lead_score_models', m.id, patch);
       const next = (await getModel(ctx.locationId, m.id));
-      if (next.active) fullRecalc(ctx.locationId, next);
-      return { ...getModel(ctx.locationId, m.id), stats: (await stats(next, ctx)) };
+      if (next.active) await fullRecalc(ctx.locationId, next);
+      return { ...(await getModel(ctx.locationId, m.id)), stats: (await stats(next, ctx)) };
     });
     router.delete('/api/lead-scoring/models/:id', 'location', async (ctx) => {
       const m = (await getModel(ctx.locationId, ctx.params.id));
@@ -363,7 +363,7 @@ export const leadScoringModule: Module = {
       const m = (await getModel(ctx.locationId, ctx.params.id));
       if (!m) throw notFound('Modell nicht gefunden');
       if (!m.active) throw bad('Modell ist pausiert');
-      const changed = recompute(ctx.locationId, m, null, 'Recalculated manually');
+      const changed = await recompute(ctx.locationId, m, null, 'Recalculated manually');
       return { changed, ...(await stats(m, ctx)) };
     });
 

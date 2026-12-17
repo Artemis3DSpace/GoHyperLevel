@@ -30,7 +30,7 @@ beforeAll(async () => {
   await t.api.put(`/api/opportunities/${deals.anna}/properties`, { properties: { region: 'Nord' } });
   await t.api.put(`/api/opportunities/${deals.cara}/properties`, { properties: { region: 'Süd' } });
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 const list = async (q: Record<string, string>) => {
   const r = await t.api.get(`/api/opportunities?${new URLSearchParams(q)}`);
@@ -76,14 +76,14 @@ describe('bulk actions', () => {
     const r = await t.api.post('/api/opportunities/bulk', { ids: [deals.anna, deals.ben, deals.dora], action: 'stage', pipeline_id: sales.id, stage_id: sales.stages[2].id });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data).toEqual({ count: 3, skipped: 0 });
-    const row = (k: string) => t.app.db.get<{ pipeline_id: string; stage_id: string }>('SELECT pipeline_id, stage_id FROM opportunities WHERE id = ?', deals[k])!;
-    expect(row('dora')).toEqual({ pipeline_id: sales.id, stage_id: sales.stages[2].id });
+    const row = async (k: string) => (await t.app.db.get<{ pipeline_id: string; stage_id: string }>('SELECT pipeline_id, stage_id FROM opportunities WHERE id = ?', deals[k]))!;
+    expect((await row('dora'))).toEqual({ pipeline_id: sales.id, stage_id: sales.stages[2].id });
     const undoId = r.headers.get('x-undo-id');
     expect(undoId).toBeTruthy();
     expect(decodeURIComponent(r.headers.get('x-undo-label') ?? '')).toMatch(/3 Deals/);
     expect((await t.api.post(`/api/undo/${undoId}`, {})).status).toBe(200);
-    expect(row('dora')).toEqual({ pipeline_id: projects.id, stage_id: projects.stages[0].id });
-    expect(row('anna').stage_id).toBe(sales.stages[0].id);
+    expect((await row('dora'))).toEqual({ pipeline_id: projects.id, stage_id: projects.stages[0].id });
+    expect((await row('anna')).stage_id).toBe(sales.stages[0].id);
   });
 
   it('without a pipeline, deals of other pipelines are skipped', async () => {
@@ -93,9 +93,9 @@ describe('bulk actions', () => {
 
   it('sets and clears the owner; refuses people outside the sub-account', async () => {
     expect((await t.api.post('/api/opportunities/bulk', { ids: [deals.anna, deals.ben], action: 'owner', assigned_to: me })).data.count).toBe(2);
-    expect(t.app.db.get('SELECT assigned_to FROM opportunities WHERE id = ?', deals.ben)).toEqual({ assigned_to: me });
+    expect((await t.app.db.get('SELECT assigned_to FROM opportunities WHERE id = ?', deals.ben))).toEqual({ assigned_to: me });
     expect((await t.api.post('/api/opportunities/bulk', { ids: [deals.ben], action: 'owner', assigned_to: null })).data.count).toBe(1);
-    expect(t.app.db.get('SELECT assigned_to FROM opportunities WHERE id = ?', deals.ben)).toEqual({ assigned_to: null });
+    expect((await t.app.db.get('SELECT assigned_to FROM opportunities WHERE id = ?', deals.ben))).toEqual({ assigned_to: null });
     expect((await t.api.post('/api/opportunities/bulk', { ids: [deals.ben], action: 'owner', assigned_to: 'fremd' })).status).toBe(400);
     expect((await t.api.post('/api/opportunities/bulk', { ids: [deals.ben], action: 'explode' })).status).toBe(400);
     expect((await t.api.post('/api/opportunities/bulk', { action: 'delete' })).status).toBe(400);
@@ -104,10 +104,10 @@ describe('bulk actions', () => {
   it('deletes the selected deals and brings them back in one go', async () => {
     const r = await t.api.post('/api/opportunities/bulk', { ids: [deals.anna, deals.dora], action: 'delete' });
     expect(r.data.count).toBe(2);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM opportunities WHERE id IN (?, ?)', deals.anna, deals.dora)).toEqual({ n: 0 });
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM opportunities WHERE id IN (?, ?)', deals.anna, deals.dora))).toEqual({ n: 0 });
     expect((await t.api.post(`/api/undo/${r.headers.get('x-undo-id')}`, {})).status).toBe(200);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM opportunities WHERE id IN (?, ?)', deals.anna, deals.dora)).toEqual({ n: 2 });
-    expect(t.app.db.get('SELECT name, value FROM opportunities WHERE id = ?', deals.anna)).toEqual({ name: 'Website', value: 5000 });
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM opportunities WHERE id IN (?, ?)', deals.anna, deals.dora))).toEqual({ n: 2 });
+    expect((await t.app.db.get('SELECT name, value FROM opportunities WHERE id = ?', deals.anna))).toEqual({ name: 'Website', value: 5000 });
   });
 
   it("never touches another sub-account's deals", async () => {
@@ -120,7 +120,7 @@ describe('bulk actions', () => {
     t.api.setLocation(mine);
     expect((await t.api.post('/api/opportunities/bulk', { ids: [foreign], action: 'delete' })).data.count).toBe(0);
     expect((await t.api.post('/api/opportunities/bulk', { ids: [foreign], action: 'owner', assigned_to: me })).data.count).toBe(0);
-    expect(t.app.db.get('SELECT assigned_to FROM opportunities WHERE id = ?', foreign)).toEqual({ assigned_to: null });
+    expect((await t.app.db.get('SELECT assigned_to FROM opportunities WHERE id = ?', foreign))).toEqual({ assigned_to: null });
     const csv = await t.api.get(`/api/opportunities/export.csv?ids=${foreign}`);
     expect(String(csv.data)).not.toContain('Fremder Deal');
   });

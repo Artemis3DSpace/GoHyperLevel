@@ -28,17 +28,20 @@ export const communityMobileModule: Module = {
           if (!(await db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-Account nicht gefunden');
           throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
         }
-        if (!ok(ctx, l.id)) throw new HttpError(403, 'Dieser Bereich ist für dich oder deinen Tarif nicht freigeschaltet');
+        if (!(await ok(ctx, l.id))) throw new HttpError(403, 'Dieser Bereich ist für dich oder deinen Tarif nicht freigeschaltet');
         return [l];
       }
-      return visible.filter((l) => ok(ctx, l.id));
+      const out: Loc[] = [];
+      for (const l of visible) if (await ok(ctx, l.id)) out.push(l);
+      return out;
     };
     /** The sub-account of a record, if the person may use the community there (never a hint that it exists elsewhere). */
     const ownLoc = async (ctx: Ctx, table: string, id: string, what: string): Promise<Loc> => {
       const row = (await db.get<{ location_id: string }>(`SELECT location_id FROM ${table} WHERE id = ?`, id));
-      const loc = row && (await visibleLocations(app, ctx)).find((l) => l.id === row.location_id && ok(ctx, l.id));
-      if (!loc) throw notFound(what);
-      return loc;
+      const loc = row && (await visibleLocations(app, ctx)).find((l) => l.id === row.location_id);
+      const allowedLoc = loc && (await ok(ctx, loc.id)) ? loc : undefined;
+      if (!allowedLoc) throw notFound(what);
+      return allowedLoc;
     };
     const relay = (ctx: Ctx) => {
       ctx.skipAfterWrite = true;

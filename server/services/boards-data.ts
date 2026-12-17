@@ -7,7 +7,7 @@ import { asyncMap } from '../core/async.js';
  */
 
 import type { App } from '../core/app.js';
-import { runSynchronousGuards } from '../core/guards.js';
+import { runGuards } from '../core/guards.js';
 import { HttpError, type Ctx } from '../core/http.js';
 import { callRoute } from './route-call.js';
 import type { BoardSpec, WidgetInst } from './boards-model.js';
@@ -19,11 +19,11 @@ export interface WidgetData {
 }
 
 /** The guards' refusal for a route (member right, SaaS plan) in the viewer's words, or null when the viewer may use it. */
-export function denial(app: App, ctx: Ctx, path: string): string | null {
+export async function denial(app: App, ctx: Ctx, path: string): Promise<string | null> {
   const url = new URL(path, 'http://local');
   const sub: Ctx = { ...ctx, method: 'GET', url, path: url.pathname, query: url.searchParams, params: {}, body: {}, rawBody: '' };
   try {
-    runSynchronousGuards(app, sub, 'location');
+    await runGuards(app, sub, 'location');
     return null;
   } catch (e) {
     if (e instanceof HttpError) return e.message;
@@ -40,7 +40,7 @@ export async function widgetCtx(app: App, ctx: Ctx): Promise<WidgetCtx> {
     tz,
     user: ctx.user,
     now: new Date(),
-    allowed: (path) => denial(app, ctx, path) === null,
+    allowed: async (path) => (await denial(app, ctx, path)) === null,
     // Widgets only read: even a POST (a report run) changes nothing, so it leaves no audit entry.
     call: (method, path, body) => callRoute(app, ctx, method, path, body ?? {}, { quiet: true }),
   };
@@ -56,7 +56,7 @@ export async function widgetData(app: App, ctx: Ctx, w: WidgetInst, reg: WidgetR
   if (!def) return done(message(`Dieses Widget („${w.type}“) ist auf diesem Server nicht verfügbar.`, 'yellow'));
   if (!def.data) return done(message('Dieses Widget zeigt keine Daten.'));
   if (def.access) {
-    const why = denial(app, ctx, def.access);
+    const why = await denial(app, ctx, def.access);
     if (why) return done({ kind: 'locked', reason: why });
   }
   try {

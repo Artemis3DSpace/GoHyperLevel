@@ -84,14 +84,14 @@ export const flagsModule: Module = {
       if (!FLAG_NAME_RE.test(name)) throw bad('Name: a-z, 0-9 und . _ -, mit Buchstabe beginnend (2–60 Zeichen).');
       if ((await get(name))) throw bad('Dieses Flag gibt es schon.');
       await db.insert('feature_flags', { name, description: '', stage: 'off', percent: 0, users: '[]', locations: '[]', created_at: now(), updated_at: now() });
-      const patch = clean(ctx.body ?? {});
+      const patch = await clean(ctx.body ?? {});
       await db.run(`UPDATE feature_flags SET ${Object.keys(patch).map((k) => `${k} = ?`).join(', ')} WHERE name = ?`, ...Object.values(patch), name);
       return (await get(name));
     });
     router.put('/api/flags/:name', 'admin', async (ctx) => {
       const cur = (await get(ctx.params.name));
       if (!cur) throw notFound('Flag nicht gefunden');
-      const patch = clean(ctx.body ?? {}, cur);
+      const patch = await clean(ctx.body ?? {}, cur);
       await db.run(`UPDATE feature_flags SET ${Object.keys(patch).map((k) => `${k} = ?`).join(', ')} WHERE name = ?`, ...Object.values(patch), cur.name);
       return (await get(cur.name));
     });

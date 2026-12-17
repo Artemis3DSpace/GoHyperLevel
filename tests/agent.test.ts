@@ -13,7 +13,7 @@ describe('streaming parser and adapters (pure)', () => {
   it('parses SSE across chunk boundaries, CRLF and comments', async () => {
     const text = 'event: a\r\ndata: {"x":1}\r\n\r\n: comment\n\ndata: line1\ndata: line2\n\ndata: [DONE]\n\n';
     const out: any[] = [];
-    for await (const e of sseEvents(chunked(text, 3) as any)) out.push(e);
+    for await (const e of (await sseEvents(chunked(text, 3) as any))) out.push(e);
     expect(out).toEqual([
       { event: 'a', data: '{"x":1}' },
       { event: 'message', data: 'line1\nline2' },
@@ -145,7 +145,7 @@ beforeAll(async () => {
   t.api.setLocation(locA);
   await t.api.post('/api/users', { email: 'mitarbeiter@example.com', name: 'Mia Mitarbeiterin', password: 'geheim123', role: 'member', locations: [locA], permissions: ['contacts', 'conversations'] });
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(() => model.reset());
 
 describe('agent chat (Anthropic, multi-step)', () => {
@@ -177,7 +177,7 @@ describe('agent chat (Anthropic, multi-step)', () => {
     expect(contact.notes[0].body).toBe('Hat angerufen');
     const audit = (await t.api.get('/api/audit?limit=5')).data;
     const entry = audit.find((a: any) => a.route.includes('/notes'));
-    expect(entry).toMatchObject({ via: 'agent', actor: 'KI-Agent (im Auftrag von Chef)' });
+    expect(entry).toMatchObject({ via: 'agent', actor: 'AI agent (on behalf of Chef)' });
     const usage = (await t.api.get('/api/agent/usage')).data;
     expect(usage.agent.calls).toBe(3);
     expect(usage.agent.cost_usd).toBeGreaterThan(0);

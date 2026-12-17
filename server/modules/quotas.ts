@@ -133,7 +133,7 @@ export const quotasModule: Module = {
         metric_labels: METRIC_LABEL,
         currency: s.currency,
         rows: (await visible(ctx, b.rows)),
-        can_edit: canConfigure(app, ctx),
+        can_edit: await canConfigure(app, ctx),
         leaderboard: s.leaderboard,
         visibility: mode,
         people: (await canConfigure(app, ctx)) ? people(ctx.locationId) : [],
@@ -143,7 +143,7 @@ export const quotasModule: Module = {
     });
 
     router.put('/api/quotas', 'location', async (ctx) => {
-      mustConfigure(app, ctx);
+      await mustConfigure(app, ctx);
       const loc = ctx.locationId;
       const when = (await parseWhen(loc, ctx.body ?? {}));
       const list = ctx.body?.quotas;
@@ -189,7 +189,7 @@ export const quotasModule: Module = {
 
     /** Last month's (quarter's) targets as this one's – the usual start of a new period. */
     router.post('/api/quotas/copy', 'location', async (ctx) => {
-      mustConfigure(app, ctx);
+      await mustConfigure(app, ctx);
       const loc = ctx.locationId;
       const to = (await parseWhen(loc, ctx.body ?? {}));
       const from = shiftPeriod(to.kind, to.start, -1);
@@ -239,9 +239,9 @@ export const quotasModule: Module = {
     });
 
     // --- settings ------------------------------------------------------------------------------------------------------------------------------
-    router.get('/api/quota-settings', 'location', async (ctx) => ({ ...(await settingsOf(ctx.locationId)), can_edit: canConfigure(app, ctx), effective: (await visibility(ctx)) }));
+    router.get('/api/quota-settings', 'location', async (ctx) => ({ ...(await settingsOf(ctx.locationId)), can_edit: await canConfigure(app, ctx), effective: (await visibility(ctx)) }));
     router.put('/api/quota-settings', 'location', async (ctx) => {
-      mustConfigure(app, ctx);
+      await mustConfigure(app, ctx);
       const cur = (await settingsOf(ctx.locationId));
       const b = ctx.body ?? {};
       let leaderboard = cur.leaderboard;

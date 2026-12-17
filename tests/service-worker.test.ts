@@ -9,13 +9,14 @@ import { describe, expect, it, vi } from 'vitest';
  * - a missing /assets/ file (404) is passed through and never cached, an HTML page under a script name neither;
  * - a cached entry that is not the file its name says is dropped and fetched again;
  * - the offline shell is only served when every file it names is cached, and only real index.html files are kept;
- * - the cache version is bumped (v2), so every device drops what the old worker cached.
+ * - the cache version is bumped (v3-en), so every device drops what the old worker cached.
  */
 
 const ROOT = resolve(__dirname, '..');
 const SOURCE = readFileSync(join(ROOT, 'web/public/sw.js'), 'utf8');
 const ORIGIN = 'https://crm.example.test';
-const SHELL = 'pghl-shell-v2';
+const SHELL = 'pghl-shell-v3-en';
+const API = 'pghl-api-v3-en';
 
 const INDEX = `<!doctype html><html><head>
 <script type="module" crossorigin src="/assets/index-AAAA1111.js"></script>
@@ -90,9 +91,9 @@ function worker(routes: Record<string, Route | 'offline'> = {}) {
     calls,
     store,
     keys: (name = SHELL) => [...(store.get(name)?.keys() ?? [])].map((k) => new URL(k).pathname).sort(),
-    install: () => fire('install'),
-    activate: () => fire('activate'),
-    get: (path: string, mode?: string, headers?: Record<string, string>) => fire('fetch', { request: request(path, mode, headers) }),
+    install: async () => (await fire('install')),
+    activate: async () => (await fire('activate')),
+    get: async (path: string, mode?: string, headers?: Record<string, string>) => (await fire('fetch', { request: request(path, mode, headers) })),
     self,
   };
 }
@@ -110,7 +111,7 @@ const goodNetwork = (): Record<string, Route> => ({
 });
 
 describe('service worker – versions', () => {
-  it('uses cache version v2 and an install drops nothing of its own', async () => {
+  it('uses cache version v3-en and an install drops nothing of its own', async () => {
     const w = worker(goodNetwork());
     await w.install();
     expect([...w.store.keys()]).toEqual([SHELL]);
@@ -122,10 +123,10 @@ describe('service worker – versions', () => {
     w.store.set('pghl-shell-v1', new Map([[`${ORIGIN}/assets/x.js`, { status: 200, headers: [], body: Buffer.from('<html>') }]]));
     w.store.set('pghl-api-v1', new Map());
     w.store.set(SHELL, new Map());
-    w.store.set('pghl-api-v2', new Map());
+    w.store.set(API, new Map());
     w.store.set('other-app', new Map());
     await w.activate();
-    expect([...w.store.keys()].sort()).toEqual(['other-app', 'pghl-api-v2', SHELL]);
+    expect([...w.store.keys()].sort()).toEqual(['other-app', API, SHELL]);
     expect(w.self.clients.claim).toHaveBeenCalled();
   });
 });
@@ -329,8 +330,8 @@ describe('service worker – API', () => {
 
   it('forgets the cached answers after a 401 or a logout', async () => {
     const w = worker({ '/api/me': () => new Response('{}', { status: 401, headers: { 'content-type': 'application/json' } }) });
-    w.store.set('pghl-api-v2', new Map([[`${ORIGIN}/api/x`, { status: 200, headers: [], body: Buffer.from('1') }]]));
+    w.store.set(API, new Map([[`${ORIGIN}/api/x`, { status: 200, headers: [], body: Buffer.from('1') }]]));
     await w.get('/api/me');
-    expect(w.store.has('pghl-api-v2')).toBe(false);
+    expect(w.store.has(API)).toBe(false);
   });
 });

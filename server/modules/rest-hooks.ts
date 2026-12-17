@@ -238,7 +238,7 @@ export const restHooksModule: Module = {
       const due: string[] = [];
       for (const t of triggers) {
         const payload = buildPayload(t.key, e, eventId, contact);
-        storeSample(e.locationId, t.key, eventId, payload);
+        await storeSample(e.locationId, t.key, eventId, payload);
         const hooks = (await db.all(`SELECT * FROM rest_hooks WHERE location_id = ? AND event = ? AND status = 'active'`, e.locationId, t.key));
         for (const h of hooks) if (filtersMatch(JSON.parse(h.filters || '{}'), e)) due.push((await queue(h, t.key, e.type, eventId, payload)));
       }
@@ -514,7 +514,7 @@ export const restHooksModule: Module = {
       if (ctx.body.label !== undefined) patch.label = str(ctx.body.label, 'label', { max: 200 });
       if (ctx.body.filters !== undefined) patch.filters = cleanFilters(triggerByKey(h.event)!, parseObj(ctx.body.filters) ?? {});
       await db.update('rest_hooks', h.id, patch, ctx.locationId);
-      return hookOut(getHook(ctx.locationId, h.id));
+      return hookOut((await getHook(ctx.locationId, h.id)));
     });
     router.delete('/api/hooks/:id', 'location', async (ctx) => {
       if (!(await db.run('DELETE FROM rest_hooks WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Abo nicht gefunden');

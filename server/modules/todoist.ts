@@ -102,10 +102,10 @@ async function view(app: App) {
     webhook_url: `${app.baseUrl()}/hooks/todoist`,
     state: { last_run: st.last_run ?? null, last_sync: st.last_sync ?? null, last_full: st.last_full ?? null, last_push: st.last_push ?? null, last_error: st.last_error ?? '', limit_error: st.limit_error ?? '', counts: st.counts ?? null },
     totals: {
-      linked: n(`SELECT COUNT(*) AS n FROM todoist_links WHERE status = 'active'`),
-      pending: n(`SELECT COUNT(*) AS n FROM todoist_links WHERE status = 'pending'`),
-      failed: n(`SELECT COUNT(*) AS n FROM todoist_links WHERE fail_count >= 5`),
-      conflicts: n(`SELECT COUNT(*) AS n FROM todoist_log WHERE level = 'conflict'`),
+      linked: (await n(`SELECT COUNT(*) AS n FROM todoist_links WHERE status = 'active'`)),
+      pending: (await n(`SELECT COUNT(*) AS n FROM todoist_links WHERE status = 'pending'`)),
+      failed: (await n(`SELECT COUNT(*) AS n FROM todoist_links WHERE fail_count >= 5`)),
+      conflicts: (await n(`SELECT COUNT(*) AS n FROM todoist_log WHERE level = 'conflict'`)),
     },
     locations: (await targets(app, cfg, st)).map((t) => ({ id: t.location_id, name: t.name, mode: t.mode, project_id: t.project_id, project_name: t.project_name, section_id: t.section_id, section_name: t.section_name, ready: t.ready, linked: linked.get(t.location_id) ?? 0 })),
     log: (await app.db.all('SELECT id, at, level, message, task_id, todoist_id FROM todoist_log ORDER BY id DESC LIMIT 30')),
@@ -116,15 +116,15 @@ async function view(app: App) {
 async function resetForNewAccount(app: App, cfg: TodoistConfig) {
   await app.db.run('DELETE FROM todoist_links');
   await app.db.run(`UPDATE todoist_projects SET project_id = NULL, mode = CASE WHEN mode = 'existing' THEN 'auto' ELSE mode END`);
-  resetSections(app);
+  await resetSections(app);
   Object.assign(cfg, { home_project_id: null, home_project_name: '' });
-  saveState(app, {});
+  await saveState(app, {});
 }
 
 /** The sections belong to one project: when that project changes, look them up / create them again. */
 async function resetSections(app: App) {
   await app.db.run(`UPDATE todoist_projects SET section_id = NULL, section_name = '', section_mode = CASE WHEN section_mode = 'existing' THEN NULL ELSE section_mode END`);
-  saveState(app, { ...getState(app), sync_token: undefined });
+  await saveState(app, { ...(await getState(app)), sync_token: undefined });
 }
 
 export const todoistModule: Module = {
@@ -189,12 +189,12 @@ export const todoistModule: Module = {
         }
         const premium = user.is_premium ?? (user.premium_status ? user.premium_status !== 'not_premium' : undefined);
         const account = { id: String(user.id), name: user.full_name ?? '', email: user.email ?? '', tz: user.tz_info?.timezone ?? '', premium };
-        if (cfg.account && cfg.account.id !== account.id) resetForNewAccount(app, cfg);
+        if (cfg.account && cfg.account.id !== account.id) await resetForNewAccount(app, cfg);
         // First connection: start right away only with the sections layout (creates at most one
         // project). One project per sub-account waits until the user switches syncing on.
         if (!cfg.token_sealed && b.enabled === undefined) cfg.enabled = cfg.layout === 'sections';
         Object.assign(cfg, { token_sealed: sealSecret(app, tokenValue), token_hint: `…${tokenValue.slice(-4)}`, account, owner_user_id: ctx.user?.id ?? cfg.owner_user_id ?? null });
-        log(app, 'info', `Verbunden mit Todoist${account.name ? ` (${account.name})` : ''}.`);
+        await log(app, 'info', `Verbunden mit Todoist${account.name ? ` (${account.name})` : ''}.`);
       }
       if (b.enabled !== undefined) {
         if (b.enabled && !cfg.token_sealed) throw bad('Bitte zuerst den API-Token eintragen');
@@ -230,11 +230,11 @@ export const todoistModule: Module = {
       }
       // Another project picked for the sections → look up / create the sections there. A new name
       // for the auto project renames it (sections layout) or applies to new projects (projects layout).
-      if ((cfg.home_project_id ?? null) !== (before.home_project_id ?? null)) resetSections(app);
-      else if (cfg.parent_name !== before.parent_name && cfg.layout === 'projects') saveState(app, { ...getState(app), parent_project_id: undefined, parent_project_name: undefined });
-      if ((cfg.unsectioned_location_id ?? null) !== (before.unsectioned_location_id ?? null)) saveState(app, { ...getState(app), sync_token: undefined }); // pick up tasks already there
-      saveConfig(app, cfg);
-      clearLimit(app);
+      if ((cfg.home_project_id ?? null) !== (before.home_project_id ?? null)) await resetSections(app);
+      else if (cfg.parent_name !== before.parent_name && cfg.layout === 'projects') await saveState(app, { ...(await getState(app)), parent_project_id: undefined, parent_project_name: undefined });
+      if ((cfg.unsectioned_location_id ?? null) !== (before.unsectioned_location_id ?? null)) await saveState(app, { ...(await getState(app)), sync_token: undefined }); // pick up tasks already there
+      await saveConfig(app, cfg);
+      await clearLimit(app);
       if (cfg.enabled) schedule(app, 'sync', app.services.todoistPushDelayMs ?? 500);
       return (await view(app));
     });
@@ -242,9 +242,9 @@ export const todoistModule: Module = {
     // Disconnect: forget the token, keep the links (the same account can be reconnected).
     router.delete('/api/agency/todoist', 'admin', async () => {
       const cfg = (await getConfig(app));
-      saveConfig(app, { ...cfg, token_sealed: undefined, token_hint: undefined, enabled: false });
-      saveState(app, { ...getState(app), sync_token: undefined, last_error: '' });
-      log(app, 'info', 'Todoist getrennt.');
+      await saveConfig(app, { ...cfg, token_sealed: undefined, token_hint: undefined, enabled: false });
+      await saveState(app, { ...(await getState(app)), sync_token: undefined, last_error: '' });
+      await log(app, 'info', 'Todoist getrennt.');
       return (await view(app));
     });
 
@@ -284,37 +284,37 @@ export const todoistModule: Module = {
       if (!['auto', 'existing', 'off'].includes(mode)) throw bad('Zuordnung: auto, existing oder off');
       const cfg = (await getConfig(app));
       const cur = (await targets(app, cfg)).find((t) => t.location_id === loc.id)!;
-      clearLimit(app);
+      await clearLimit(app);
       if (cfg.layout === 'sections') {
         if (mode === 'existing') {
           const sectionId = str(ctx.body.section_id, 'Todoist-Abschnitt', { required: true, max: 64 });
-          setMapping(app, loc.id, { section_mode: mode, section_id: sectionId, section_name: str(ctx.body.section_name, 'Abschnitt', { max: 200 }) });
-          if (sectionId !== cur.section_id) saveState(app, { ...getState(app), sync_token: undefined }); // import what is already in it
+          await setMapping(app, loc.id, { section_mode: mode, section_id: sectionId, section_name: str(ctx.body.section_name, 'Abschnitt', { max: 200 }) });
+          if (sectionId !== cur.section_id) await saveState(app, { ...(await getState(app)), sync_token: undefined }); // import what is already in it
         } else if (mode === 'auto') {
-          setMapping(app, loc.id, cur.mode === 'auto' ? { section_mode: mode } : { section_mode: mode, section_id: null, section_name: '' });
+          await setMapping(app, loc.id, cur.mode === 'auto' ? { section_mode: mode } : { section_mode: mode, section_id: null, section_name: '' });
         } else {
-          setMapping(app, loc.id, { section_mode: mode });
+          await setMapping(app, loc.id, { section_mode: mode });
         }
         if (cfg.enabled) schedule(app, 'sync');
         return (await view(app));
       }
       if (mode === 'existing') {
         const projectId = str(ctx.body.project_id, 'Todoist-Projekt', { required: true, max: 64 });
-        setMapping(app, loc.id, { mode, project_id: projectId, project_name: str(ctx.body.project_name, 'Projektname', { max: 200 }) });
+        await setMapping(app, loc.id, { mode, project_id: projectId, project_name: str(ctx.body.project_name, 'Projektname', { max: 200 }) });
         // tasks already in that project are not "changed" – read everything once to import them
-        if (projectId !== cur.project_id) saveState(app, { ...getState(app), sync_token: undefined });
+        if (projectId !== cur.project_id) await saveState(app, { ...(await getState(app)), sync_token: undefined });
       } else if (mode === 'auto') {
         // keep an auto-created project; anything else is looked up / created by name on the next run
-        setMapping(app, loc.id, cur.mode === 'auto' ? { mode } : { mode, project_id: null, project_name: '' });
+        await setMapping(app, loc.id, cur.mode === 'auto' ? { mode } : { mode, project_id: null, project_name: '' });
       } else {
-        setMapping(app, loc.id, { mode });
+        await setMapping(app, loc.id, { mode });
       }
       if (cfg.enabled) schedule(app, 'sync');
       return (await view(app));
     });
 
     router.post('/api/agency/todoist/sync', 'admin', async (ctx) => {
-      clearLimit(app); // a manual run tries again even after a plan limit
+      await clearLimit(app); // a manual run tries again even after a plan limit
       try {
         await runSync(app, ctx.body?.full ? 'full' : 'sync');
       } catch (e) {

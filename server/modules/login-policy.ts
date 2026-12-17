@@ -102,7 +102,7 @@ export const loginPolicyModule: Module = {
     ],
     // Tasks & projects became their own area (core 004): open invites keep what they promised.
     ['002-tasks-area', `UPDATE login_invites SET permissions = json_insert(permissions, '$[#]', 'tasks')
-       WHERE permissions IS NOT NULL AND json_valid(permissions)
+       WHERE permissions IS NOT NULL AND json_valid(permissions) = 1
          AND EXISTS (SELECT 1 FROM json_each(login_invites.permissions) WHERE value = 'contacts')
          AND NOT EXISTS (SELECT 1 FROM json_each(login_invites.permissions) WHERE value = 'tasks');`],
   ],
@@ -166,15 +166,15 @@ export const loginPolicyModule: Module = {
     // --- who may do what ----------------------------------------------------------------------
     const userRow = async (uid: string) => (await db.get('SELECT * FROM users WHERE id = ?', uid));
     const hasPasskey = async (uid: string) => !!(await app.services.passkeys?.count?.(uid));
-    const has2fa = (u: any) => !!u.totp_enabled || hasPasskey(u.id);
+    const has2fa = async (u: any) => !!u.totp_enabled || (await hasPasskey(u.id));
     const adminNeeds2fa = async (u: any) => u.role === 'admin' && (await policy()).require_2fa_admins && !breakGlass();
     /** SSO provider that owns this e-mail domain ("SSO erzwingen"), if any. */
-    const enforced = (email: string): { id: string; label: string } | null => app.services.ssoEnforced?.(email) ?? null;
+    const enforced = async (email: string): Promise<{ id: string; label: string } | null> => (await app.services.ssoEnforced?.(email)) ?? null;
 
     /** Why this user may not sign in this way (German), or null. */
     async function refusal(u: any, o: FinishOptions, host?: HostInfo): Promise<string | null> {
       if (breakGlass() && u.role === 'admin') return null;
-      const sso = enforced(u.email);
+      const sso = await enforced(u.email);
       if (sso && !(o.method === 'sso' && o.provider === sso.id)) return `Für @${emailDomain(u.email)} ist die Anmeldung über „${sso.label}“ vorgeschrieben`;
       if (host) {
         const m = hostMethods((await policy()), host.locationId);
@@ -186,7 +186,7 @@ export const loginPolicyModule: Module = {
     }
 
     /** Second factor after a login that proved only one: TOTP users always; admins with a passkey when 2FA is required. */
-    const secondFactorNeeded = async (u: any, o: FinishOptions) => !o.mfa && o.method !== 'password' && (!!u.totp_enabled || ((await adminNeeds2fa(u)) && hasPasskey(u.id)));
+    const secondFactorNeeded = async (u: any, o: FinishOptions) => !o.mfa && o.method !== 'password' && (!!u.totp_enabled || ((await adminNeeds2fa(u)) && (await hasPasskey(u.id))));
     const secondFactorInfo = async (u: any, ctx: Ctx) => ({ methods: u.totp_enabled ? ['code'] : [], ...((await app.services.secondFactorOptions?.(u, ctx)) ?? {}) });
 
     const methodLabel = (o: FinishOptions) => (o.method === 'sso' ? `sso:${o.provider ?? ''}` : o.method).slice(0, 60);
@@ -230,8 +230,8 @@ export const loginPolicyModule: Module = {
       const inv = (await inviteOf(email));
       if (!signupAllowed(p, email, !!inv)) return null;
       const user = inv
-        ? createUser({ email, name, role: 'member', locations: inv.locations, permissions: inv.permissions, via: `${via}, Einladung` })
-        : createUser({ email, name, role: 'member', locations: p.signup.locations, permissions: p.signup.permissions, via });
+        ? await createUser({ email, name, role: 'member', locations: inv.locations, permissions: inv.permissions, via: `${via}, Einladung` })
+        : await createUser({ email, name, role: 'member', locations: p.signup.locations, permissions: p.signup.permissions, via });
       if (inv) await db.run('DELETE FROM login_invites WHERE email = ?', email);
       return user;
     }
@@ -259,7 +259,7 @@ export const loginPolicyModule: Module = {
       if (breakGlass() && (await db.get(`SELECT id FROM users WHERE email = ? AND role = 'admin'`, email))) return null;
       const m = hostMethods((await policy()), (await hostInfo(app, ctx)).locationId);
       if (!m.password) return 'Anmelden mit Passwort ist ausgeschaltet – bitte eine andere Anmeldeart wählen';
-      const sso = enforced(email);
+      const sso = await enforced(email);
       return sso ? `Für @${emailDomain(email)} ist die Anmeldung über „${sso.label}“ vorgeschrieben` : null;
     };
 
@@ -267,9 +267,9 @@ export const loginPolicyModule: Module = {
     const GATE_OPEN = ['/api/me/2fa', '/api/me/passkeys', '/api/auth/gate', '/api/auth/logout', '/api/branding/me', '/api/me/sessions'];
     const gated = async (ctx: Ctx) => {
       const u = ctx.user;
-      if (!u || ctx.via !== 'session' || !adminNeeds2fa(u)) return false;
+      if (!u || ctx.via !== 'session' || !(await adminNeeds2fa(u))) return false;
       const row = (await userRow(u.id));
-      if (!row || has2fa(row)) return false;
+      if (!row || (await has2fa(row))) return false;
       const s = (await db.get('SELECT auth_mfa FROM sessions WHERE token_hash = ?', sha256(ctx.cookies[SESSION_COOKIE] ?? '')));
       return !s?.auth_mfa;
     };
@@ -300,7 +300,7 @@ export const loginPolicyModule: Module = {
       if (discoverHits.size > 20_000) discoverHits.clear();
       if (list.length > 60) throw new HttpError(429, 'Zu viele Anfragen – bitte kurz warten');
       const email = str(ctx.body.email, 'E-Mail', { max: 200 }).toLowerCase();
-      const sso = email.includes('@') ? enforced(email) : null;
+      const sso = email.includes('@') ? await enforced(email) : null;
       const m = hostMethods((await policy()), (await hostInfo(app, ctx)).locationId);
       return { sso: sso && !breakGlass() ? sso : null, password: m.password && !(sso && !breakGlass()) };
     });
@@ -316,12 +316,12 @@ export const loginPolicyModule: Module = {
       if (r === 'needed') throw bad('Bitte den Code eingeben oder mit Passkey bestätigen');
       if (r === 'invalid') {
         if ((await tickets.failed(t)) >= 5) {
-          tickets.drop(t);
+          await tickets.drop(t);
           throw new HttpError(429, 'Zu viele Fehlversuche – bitte neu anmelden');
         }
         throw new HttpError(401, 'Code falsch');
       }
-      if (!tickets.take(t, 'second_factor')) throw new HttpError(410, 'Die Anmeldung ist abgelaufen – bitte noch einmal anmelden');
+      if (!(await tickets.take(t, 'second_factor'))) throw new HttpError(410, 'Die Anmeldung ist abgelaufen – bitte noch einmal anmelden');
       return complete(ctx, u, { method: tk.data.method, provider: tk.data.provider ?? undefined, mfa: true, next: tk.data.next });
     });
 

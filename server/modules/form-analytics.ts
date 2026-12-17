@@ -61,10 +61,12 @@ export const formAnalyticsModule: Module = {
         dropoffs: Object.fromEntries(
           (await db
             .all<{ field: string; n: number }>(
-              `SELECT last.field AS field, COUNT(*) AS n FROM (
-                 SELECT e.session AS session, (SELECT e2.field FROM form_events e2 WHERE e2.form_id = e.form_id AND e2.session = e.session AND e2.kind IN ('v', 'l') AND e2.field <> '' ORDER BY e2.id DESC LIMIT 1) AS field
-                 FROM form_events e WHERE e.form_id = ? AND e.at >= ? GROUP BY e.session HAVING SUM(CASE WHEN e.kind = 's' THEN 1 ELSE 0 END) = 0
-               ) last WHERE last.field IS NOT NULL GROUP BY last.field`,
+              `SELECT field, COUNT(*) AS n FROM (
+                 SELECT field,
+                   ROW_NUMBER() OVER (PARTITION BY session ORDER BY id DESC) AS rn,
+                   MAX(CASE WHEN kind = 's' THEN 1 ELSE 0 END) OVER (PARTITION BY session) AS submitted
+                 FROM form_events WHERE form_id = ? AND at >= ? AND kind IN ('v', 'l', 's')
+               ) last WHERE last.rn = 1 AND last.submitted = 0 AND last.field <> '' GROUP BY field`,
               formId,
               since,
             ))

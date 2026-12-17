@@ -1,6 +1,7 @@
+import { asyncMap } from '../server/core/async.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Route } from '../server/core/http.js';
-import { client, diffSnapshots, foreignSnapshot, type Call } from './security-fixtures.js';
+import { client, diffSnapshots, foreignSnapshot, tableColumns, type Call } from './security-fixtures.js';
 import { MARK, OWN, rig, setAccess, type Rig } from './record-access-fixtures.js';
 import { id as newId } from '../server/core/util.js';
 
@@ -23,8 +24,8 @@ const realFetch = globalThis.fetch;
 const DERIVED = [/^POST \/api\/health\/recompute$/, /^POST \/api\/lead-scoring\/(models\/:id|contacts\/:id)\/recalculate$/];
 /** Tables the system keeps for itself (the last sample payload of an event for the REST hooks page). */
 const SYSTEM_TABLES = ['rest_hook_samples'];
-const snapshot = (needles: string[]) => {
-  const snap = foreignSnapshot(r.t.app, needles);
+const snapshot = async (needles: string[]) => {
+  const snap = (await foreignSnapshot(r.t.app, needles));
   for (const t of SYSTEM_TABLES) snap.delete(t);
   return snap;
 };
@@ -37,14 +38,13 @@ const norm = (s: string) =>
     .replace(/(es|s)$/, '');
 
 /** Every row that is Bob's: carries the marker, or points at a row that does. */
-function bobsRows(): { id: string; table: string }[] {
+async function bobsRows(): Promise<{ id: string; table: string }[]> {
   const db = r.t.app.db;
-  const tables = db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).map((x) => x.name);
   const out = new Map<string, string>();
-  const cols = new Map(tables.map((t) => [t, db.all<{ name: string }>(`PRAGMA table_info("${t}")`).map((c) => c.name)]));
+  const cols = await tableColumns(r.t.app);
   for (const [t, cs] of cols) {
     if (!cs.includes('id')) continue;
-    for (const row of db.all(`SELECT * FROM "${t}"`)) if (JSON.stringify(row).toUpperCase().includes(MARK)) out.set(String(row.id), t);
+    for (const row of (await db.all(`SELECT * FROM "${t}"`))) if (JSON.stringify(row).toUpperCase().includes(MARK)) out.set(String(row.id), t);
   }
   for (const k of Object.values(r.rec)) if (!out.has(k) && /./.test(k)) void 0;
   // the records Bob owns (their texts may not carry the marker, e.g. a task assigned to him)
@@ -54,7 +54,7 @@ function bobsRows(): { id: string; table: string }[] {
     for (const [t, cs] of cols) {
       if (!cs.includes('id')) continue;
       const refs = cs.filter((c) => c.endsWith('_id') || c === 'record_id');
-      for (const row of db.all(`SELECT * FROM "${t}"`)) if (refs.some((c) => known.has(row[c]))) out.set(String(row.id), t);
+      for (const row of (await db.all(`SELECT * FROM "${t}"`))) if (refs.some((c) => known.has(row[c]))) out.set(String(row.id), t);
     }
   }
   return [...out].map(([id, table]) => ({ id, table }));
@@ -78,7 +78,7 @@ function referenceBody(): Record<string, any> {
 async function attack(who: string, call: Call, routes: Route[], opts: { reads?: boolean } = {}) {
   const leaks: string[] = [];
   const needles = foreign.map((f) => f.id).filter((x) => x.length >= 12);
-  let snap = snapshot(needles);
+  let snap = (await snapshot(needles));
   const body = referenceBody();
   const c = body.contact_id as string;
   // Two kinds of questions: naming Bob's contact (the guard answers 404 for any route) and only searching for his texts (the
@@ -104,7 +104,7 @@ async function attack(who: string, call: Call, routes: Route[], opts: { reads?: 
       }
     }
     if (route.method !== 'GET') {
-      const next = snapshot(needles);
+      const next = (await snapshot(needles));
       const d = diffSnapshots(snap, next);
       if (d.length && !DERIVED.some((x) => x.test(sig))) leaks.push(`${who} WRITE ${sig}: ${d.slice(0, 3).join(' | ')}`);
       snap = next;
@@ -136,8 +136,8 @@ async function seedSales(rig: Rig) {
     // enrolling over the API needs a connected mailbox; the row is what matters here
     const at = new Date().toISOString();
     const enr = newId();
-    rig.t.app.db.insert('sequence_enrollments', { id: enr, location_id: rig.loc, sequence_id: seq.data.id, contact_id: contact, user_id: rig.ids.bob, status: 'active', note: `${MARK} Notiz`, next_at: at, enrolled_at: at, updated_at: at });
-    rig.t.app.db.insert('sequence_events', { id: newId(), location_id: rig.loc, sequence_id: seq.data.id, enrollment_id: enr, contact_id: contact, user_id: rig.ids.bob, kind: 'sent', detail: `${MARK} Betreff`, at });
+    await rig.t.app.db.insert('sequence_enrollments', { id: enr, location_id: rig.loc, sequence_id: seq.data.id, contact_id: contact, user_id: rig.ids.bob, status: 'active', note: `${MARK} Notiz`, next_at: at, enrolled_at: at, updated_at: at });
+    await rig.t.app.db.insert('sequence_events', { id: newId(), location_id: rig.loc, sequence_id: seq.data.id, enrollment_id: enr, contact_id: contact, user_id: rig.ids.bob, kind: 'sent', detail: `${MARK} Betreff`, at });
   }
   await ok('consent', rig.admin('POST', `/api/contacts/${contact}/consent`, { action: 'granted', channel: 'email', purpose: 'newsletter', note: `${MARK} Nachweis` }));
   if (process.env.SECURITY_HARNESS_VERBOSE === '1') console.log('seedSales skipped:', tries);
@@ -148,25 +148,25 @@ async function seedSales(rig: Rig) {
  * a note taken during it, a dialer entry, an AI phone session, a draft and a message with a media file, a quote and a segment
  * member – each carries the marker, so a route that hands them to Alice shows up.
  */
-function seedHanging(rig: Rig) {
+async function seedHanging(rig: Rig) {
   const { db } = rig.t.app;
   const at = new Date().toISOString();
   const c = rig.rec.contact_b;
   const call = newId();
-  db.insert('calls', { id: call, location_id: rig.loc, contact_id: c, direction: 'in', from_number: '+4915100000001', to_number: '+4930123456', status: 'voicemail', transcription: `${MARK} Rückruf`, sid: `CA${'b'.repeat(32)}`, started_at: at, updated_at: at });
-  db.insert('call_notes', { id: newId(), location_id: rig.loc, call_id: call, contact_id: c, user_id: rig.ids.bob, body: `${MARK} Notiz im Gespräch`, created_at: at });
-  db.insert('call_intel', { id: newId(), location_id: rig.loc, source: 'call', call_id: call, contact_id: c, title: `${MARK} Gespräch`, status: 'done', transcript: `${MARK} Wir kündigen`, summary: `${MARK} Kündigung`, created_at: at });
-  db.insert('voice_ai_sessions', { id: newId(), location_id: rig.loc, call_id: call, call_sid: `CA${'b'.repeat(32)}`, contact_id: c, transcript: JSON.stringify([{ role: 'caller', text: `${MARK} Hallo` }]), summary: `${MARK} Zusammenfassung`, started_at: at, last_at: at });
+  await db.insert('calls', { id: call, location_id: rig.loc, contact_id: c, direction: 'in', from_number: '+4915100000001', to_number: '+4930123456', status: 'voicemail', transcription: `${MARK} Rückruf`, sid: `CA${'b'.repeat(32)}`, started_at: at, updated_at: at });
+  await db.insert('call_notes', { id: newId(), location_id: rig.loc, call_id: call, contact_id: c, user_id: rig.ids.bob, body: `${MARK} Notiz im Gespräch`, created_at: at });
+  await db.insert('call_intel', { id: newId(), location_id: rig.loc, source: 'call', call_id: call, contact_id: c, title: `${MARK} Gespräch`, status: 'done', transcript: `${MARK} Wir kündigen`, summary: `${MARK} Kündigung`, created_at: at });
+  await db.insert('voice_ai_sessions', { id: newId(), location_id: rig.loc, call_id: call, call_sid: `CA${'b'.repeat(32)}`, contact_id: c, transcript: JSON.stringify([{ role: 'caller', text: `${MARK} Hallo` }]), summary: `${MARK} Zusammenfassung`, started_at: at, last_at: at });
   const list = newId();
-  db.insert('dialer_lists', { id: list, location_id: rig.loc, name: 'Liste', source: 'tags', tags: JSON.stringify(['vertrieb']), created_at: at, updated_at: at });
-  db.insert('dialer_items', { id: newId(), location_id: rig.loc, list_id: list, contact_id: c, status: 'pending', position: 1, created_at: at, updated_at: at });
+  await db.insert('dialer_lists', { id: list, location_id: rig.loc, name: 'Liste', source: 'tags', tags: JSON.stringify(['vertrieb']), created_at: at, updated_at: at });
+  await db.insert('dialer_items', { id: newId(), location_id: rig.loc, list_id: list, contact_id: c, status: 'pending', position: 1, created_at: at, updated_at: at });
   // a draft in Bob's conversation and a Telegram-style message with a media file
   const draft = rig.rec.message_b;
   const m2 = newId();
-  db.run(`INSERT INTO messages (id, location_id, contact_id, conversation_id, channel, direction, subject, body, status, created_at) SELECT ?, location_id, contact_id, conversation_id, channel, direction, ?, ?, 'draft', ? FROM messages WHERE id = ?`, m2, `${MARK} Entwurf`, `${MARK} Entwurfstext`, at, draft);
+  await db.run(`INSERT INTO messages (id, location_id, contact_id, conversation_id, channel, direction, subject, body, status, created_at) SELECT ?, location_id, contact_id, conversation_id, channel, direction, ?, ?, 'draft', ? FROM messages WHERE id = ?`, m2, `${MARK} Entwurf`, `${MARK} Entwurfstext`, at, draft);
   const m3 = newId();
-  db.run(`INSERT INTO messages (id, location_id, contact_id, conversation_id, channel, direction, subject, body, status, created_at) SELECT ?, location_id, contact_id, conversation_id, channel, direction, '', ?, 'received', ? FROM messages WHERE id = ?`, m3, `${MARK} Bild`, at, draft);
-  db.run(`UPDATE messages SET channel_media = ?, meta_media = ? WHERE id = ?`, JSON.stringify({ url: 'https://example.com/x.png' }), JSON.stringify({ url: 'https://example.com/x.png' }), m3);
+  await db.run(`INSERT INTO messages (id, location_id, contact_id, conversation_id, channel, direction, subject, body, status, created_at) SELECT ?, location_id, contact_id, conversation_id, channel, direction, '', ?, 'received', ? FROM messages WHERE id = ?`, m3, `${MARK} Bild`, at, draft);
+  await db.run(`UPDATE messages SET channel_media = ?, meta_media = ? WHERE id = ?`, JSON.stringify({ url: 'https://example.com/x.png' }), JSON.stringify({ url: 'https://example.com/x.png' }), m3);
 }
 
 beforeAll(async () => {
@@ -181,12 +181,12 @@ beforeAll(async () => {
   const c = r.rec.contact_b;
   const scoring = await r.admin('POST', '/api/lead-scoring/models', { name: 'Modell', active: true, is_primary: true, rules: [{ kind: 'event', event: 'message.inbound', points: 5 }], thresholds: [{ label: 'MQL', min: 1 }] });
   expect(scoring.status, JSON.stringify(scoring.data)).toBe(200);
-  seedHanging(r);
+  await seedHanging(r);
   await seedSales(r);
   expect((await setAccess(r, { enabled: true, rules: { default: { levels: OWN } } })).status).toBe(200);
   const tok = (await r.alice('POST', '/api/mobile/pair', { device_name: 'Alice phone' })).data.token;
   phone = client(r.t.base, { authorization: `Bearer ${tok}`, 'x-location-id': r.loc });
-  foreign = bobsRows();
+  foreign = (await bobsRows());
 }, 120_000);
 
 afterAll(async () => {

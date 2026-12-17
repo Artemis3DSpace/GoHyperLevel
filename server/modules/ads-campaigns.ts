@@ -94,8 +94,8 @@ export const adsCampaignsModule: Module = {
         updated_at: now(),
       };
       await db.insert('ads_campaigns', row);
-      audit(app, ctx, 'ads.campaign.draft', `Kampagnen-Entwurf „${row.name}“ (${spec.platform === 'meta' ? 'Meta' : 'Google Ads'}) angelegt`, { locationId: ctx.locationId, entityId: row.id });
-      activity(app, ctx.locationId, { campaignId: row.id, platform: spec.platform, kind: 'draft', summary: `Entwurf „${row.name}“ angelegt`, actor: ctx.user?.name, via: ctx.via });
+      await audit(app, ctx, 'ads.campaign.draft', `Kampagnen-Entwurf „${row.name}“ (${spec.platform === 'meta' ? 'Meta' : 'Google Ads'}) angelegt`, { locationId: ctx.locationId, entityId: row.id });
+      await activity(app, ctx.locationId, { campaignId: row.id, platform: spec.platform, kind: 'draft', summary: `Entwurf „${row.name}“ angelegt`, actor: ctx.user?.name, via: ctx.via });
       return (await mustCampaign(app, ctx.locationId, row.id));
     };
 
@@ -109,7 +109,7 @@ export const adsCampaignsModule: Module = {
         connected: { meta: (await connected(app, 'meta', m)), google: (await connected(app, 'google', g)) },
         meta: { account: mc.adAccountId ? { id: mc.adAccountId, name: m?.config.ad_account_name ?? '', currency: m?.config.currency ?? 'EUR' } : null, page: mc.pageId ? { id: mc.pageId, name: m?.config.page_name ?? '' } : null, pixel_id: mc.pixelId, can_manage: canManage('meta', m) },
         google: { account: gc.customerId ? { id: gc.customerId, name: g?.config.customer_name ?? '', currency: g?.config.currency ?? 'EUR' } : null, can_manage: canManage('google', g) },
-        max_daily_budget_cents: maxDailyBudget(app, ctx.locationId),
+        max_daily_budget_cents: (await maxDailyBudget(app, ctx.locationId)),
       };
     });
 
@@ -146,7 +146,7 @@ export const adsCampaignsModule: Module = {
       const c = (await mustCampaign(app, ctx.locationId, ctx.params.id));
       if (c.status !== 'draft' && c.status !== 'error') throw new HttpError(409, 'Eine angelegte Kampagne bitte in Meta bzw. Google Ads löschen – hier lässt sie sich pausieren');
       await db.run('DELETE FROM ads_campaigns WHERE id = ? AND location_id = ?', c.id, ctx.locationId);
-      audit(app, ctx, 'ads.campaign.delete', `Kampagnen-Entwurf „${c.name}“ gelöscht`, { locationId: ctx.locationId, entityId: c.id });
+      await audit(app, ctx, 'ads.campaign.delete', `Kampagnen-Entwurf „${c.name}“ gelöscht`, { locationId: ctx.locationId, entityId: c.id });
       return { ok: true };
     });
 
@@ -155,7 +155,7 @@ export const adsCampaignsModule: Module = {
       const spec = cleanSpec({ ...c.spec, name: `${c.name} (Kopie)` });
       // A copy is a fresh draft: nothing of the original's platform ids, always paused when published.
       const copy = (await create(ctx, spec));
-      audit(app, ctx, 'ads.campaign.duplicate', `Kampagne „${c.name}“ dupliziert`, { locationId: ctx.locationId, entityId: copy.id });
+      await audit(app, ctx, 'ads.campaign.duplicate', `Kampagne „${c.name}“ dupliziert`, { locationId: ctx.locationId, entityId: copy.id });
       return campaignOut(copy);
     });
 

@@ -110,7 +110,7 @@ export const siteDesignModule: Module = {
     router.get('/api/site-components/:id', 'location', async (ctx) => {
       const c = (await getComp(ctx.locationId, ctx.params.id));
       if (!c) throw notFound('Komponente nicht gefunden');
-      return { ...out(c), used_on: usage(ctx.locationId, c.id) };
+      return { ...out(c), used_on: (await usage(ctx.locationId, c.id)) };
     });
     router.patch('/api/site-components/:id', 'location', async (ctx) => {
       writable(ctx);
@@ -122,7 +122,7 @@ export const siteDesignModule: Module = {
         const blocks = cleanBlocks(ctx.body.blocks);
         if (!blocks.length) throw bad('Eine Komponente braucht mindestens einen Block');
         // A component must not contain itself, directly or through another component.
-        if (reaches(ctx.locationId, blocks, c.id)) throw bad('Eine Komponente kann sich nicht selbst enthalten');
+        if (await reaches(ctx.locationId, blocks, c.id)) throw bad('Eine Komponente kann sich nicht selbst enthalten');
         patch.blocks = blocks;
       }
       await db.update('site_components', c.id, patch);
@@ -165,17 +165,20 @@ export const siteDesignModule: Module = {
       return walk(blocks);
     }
     /** Does a tree reach `target` through component references? (cycle check, depth-limited) */
-    function reaches(loc: string, blocks: any[], target: string, depth = 0): boolean {
+    async function reaches(loc: string, blocks: any[], target: string, depth = 0): Promise<boolean> {
       let hit = false;
-      walkBlocks(blocks, async (b) => {
-        if (hit || b.type !== 'component') return;
+      const refs: string[] = [];
+      walkBlocks(blocks, (b) => {
+        if (b.type !== 'component') return;
         if (b.component_id === target) hit = true;
-        else if (depth < 6) {
-          const c = (await getComp(loc, String(b.component_id ?? '')));
-          if (c && reaches(loc, c.blocks, target, depth + 1)) hit = true;
-        }
+        else if (depth < 6) refs.push(String(b.component_id ?? ''));
       });
-      return hit;
+      if (hit) return true;
+      for (const ref of refs) {
+        const c = (await getComp(loc, ref));
+        if (c && (await reaches(loc, c.blocks, target, depth + 1))) return true;
+      }
+      return false;
     }
   },
 };

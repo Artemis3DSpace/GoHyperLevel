@@ -217,7 +217,7 @@ const THREAD: KindDef = {
         `SELECT m.conversation_id AS cid, substr(m.created_at, 1, 7) AS month, MAX(m.created_at) AS at, v.contact_id AS contact_id
          FROM messages m JOIN conversations v ON v.id = m.conversation_id
          WHERE m.location_id = ? AND m.status != 'draft' AND m.created_at >= ?
-         GROUP BY m.conversation_id, substr(m.created_at, 1, 7)
+         GROUP BY m.conversation_id, substr(m.created_at, 1, 7), v.contact_id
          HAVING MAX(m.created_at) > ? OR (MAX(m.created_at) = ? AND (m.conversation_id || ':' || substr(m.created_at, 1, 7)) > ?)
          ORDER BY at, cid LIMIT ?`,
         loc, a.at, a.at, a.at, a.id, limit,

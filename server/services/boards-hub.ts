@@ -44,7 +44,7 @@ export class BoardsHub {
     for (const s of [...this.subs.values()]) {
       if (s.stream.destroyed || s.stream.writableLength > 1_000_000) this.drop(s);
       // signed out, session revoked or expired, access taken: closed for good (`bye` – the browser does not reconnect)
-      else if (s.alive?.() === false || !(await this.revalidate(s))) this.drop(s, 'signed_out');
+      else if ((await s.alive?.()) === false || !(await this.revalidate(s))) this.drop(s, 'signed_out');
     }
   }
 
@@ -61,7 +61,7 @@ export class BoardsHub {
     if (this.subs.get(s.clientId) !== s) return;
     this.subs.delete(s.clientId);
     if (!s.stream.destroyed) s.stream.end(bye ? byeEvent(bye) : undefined);
-    this.announce(s.boardId);
+    void this.announce(s.boardId);
   }
 
   /** Who is looking at a board: one entry per person, however many tabs. */
@@ -71,8 +71,8 @@ export class BoardsHub {
     return [...seen.values()];
   }
 
-  private announce(boardId: string) {
-    this.publish(boardId, 'viewers', { viewers: this.viewers(boardId) });
+  private async announce(boardId: string) {
+    await this.publish(boardId, 'viewers', { viewers: this.viewers(boardId) });
   }
 
   /**
@@ -94,7 +94,7 @@ export class BoardsHub {
     stream.on('close', () => this.drop(sub));
     stream.write('retry: 3000\n\n');
     stream.write(`event: hello\ndata: ${JSON.stringify({ client_id: o.clientId, viewers: this.viewers(o.boardId) })}\n\n`);
-    this.announce(o.boardId);
+    void this.announce(o.boardId);
     return stream;
   }
 
@@ -109,8 +109,8 @@ export class BoardsHub {
   }
 
   /** The board is gone: tell its viewers and close the streams. */
-  closeBoard(boardId: string, event = 'deleted') {
-    this.publish(boardId, event, { board_id: boardId });
+  async closeBoard(boardId: string, event = 'deleted') {
+    await this.publish(boardId, event, { board_id: boardId });
     for (const s of [...this.subs.values()]) if (s.boardId === boardId) this.drop(s);
   }
 

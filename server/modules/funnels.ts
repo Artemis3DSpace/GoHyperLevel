@@ -232,7 +232,7 @@ export const funnelsModule: Module = {
           .filter((p) => !p.seo?.noindex && !f.settings?.noindex)
           .map((p, i) => `<url><loc>${escapeHtml(pageUrl(app, f, p, i === 0))}</loc><lastmod>${String(p.updated_at).slice(0, 10)}</lastmod></url>`);
         // Other modules add their public URLs (e.g. blog posts): app.services.siteSitemap = [(funnel) => [{loc, lastmod}]].
-        for (const fn of app.services.siteSitemap ?? []) for (const u of fn(f) ?? []) urls.push(`<url><loc>${escapeHtml(u.loc)}</loc>${u.lastmod ? `<lastmod>${String(u.lastmod).slice(0, 10)}</lastmod>` : ''}</url>`);
+        for (const fn of app.services.siteSitemap ?? []) for (const u of (await fn(f)) ?? []) urls.push(`<url><loc>${escapeHtml(u.loc)}</loc>${u.lastmod ? `<lastmod>${String(u.lastmod).slice(0, 10)}</lastmod>` : ''}</url>`);
         return { __raw: true, status: 200, headers: { 'content-type': 'application/xml; charset=utf-8' }, body: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>` };
       }
       if (pageSlug === 'robots.txt') {
@@ -241,14 +241,14 @@ export const funnelsModule: Module = {
       }
       // Paths other modules serve on the site (e.g. /blog): app.services.sitePaths = [(funnel, path, query) => RawResult | undefined].
       if (pageSlug) for (const fn of app.services.sitePaths ?? []) {
-        const r = fn(f, pageSlug, query ?? new URLSearchParams(), ctx);
+        const r = await fn(f, pageSlug, query ?? new URLSearchParams(), ctx);
         if (r) return r;
       }
       const page = segments.length > 1 ? undefined : pageSlug ? pages.find((p) => p.slug === pageSlug) : pages[0];
       if (!page) {
         // Dynamic content of other modules (CMS lists and items): app.services.siteResolve = [(ctx, funnel, segments) => RawResult | undefined].
         for (const fn of app.services.siteResolve ?? []) {
-          const r = fn(ctx, f, segments);
+          const r = await fn(ctx, f, segments);
           if (r) return r;
         }
         return notFoundPage(ctx, f, pages);
@@ -281,12 +281,12 @@ export const funnelsModule: Module = {
     };
     const bySlug = async (slug: string) => parseJson((await db.get('SELECT * FROM funnels WHERE slug = ?', slug)), ['settings']);
     const gone = () => html(messagePage('Nicht gefunden', 'Diese Seite gibt es nicht.'), 404);
-    router.get('/p/:funnel', 'public', (ctx) => {
-      const f = bySlug(ctx.params.funnel);
+    router.get('/p/:funnel', 'public', async (ctx) => {
+      const f = await bySlug(ctx.params.funnel);
       return f ? servePage(ctx, f) : gone();
     });
-    router.get('/p/:funnel/:page', 'public', (ctx) => {
-      const f = bySlug(ctx.params.funnel);
+    router.get('/p/:funnel/:page', 'public', async (ctx) => {
+      const f = await bySlug(ctx.params.funnel);
       return f ? servePage(ctx, f, [ctx.params.page]) : gone();
     });
     // Deeper paths (/p/<site>/<a>/<b>…: CMS items, redirects with wildcards, 404) are routed by modules/site-routing.ts, which registers

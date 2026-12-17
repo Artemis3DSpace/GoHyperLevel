@@ -161,7 +161,7 @@ export const teamchatModule: Module = {
         id: ch.id,
         kind: ch.kind,
         name: ch.name,
-        label: channelLabel(app, ch, ctx.user?.id ?? null),
+        label: (await channelLabel(app, ch, ctx.user?.id ?? null)),
         topic: ch.topic,
         scope: ch.location_id ? 'location' : 'agency',
         members: direct ? (await db.all<{ id: string; name: string }>('SELECT u.id, u.name FROM teamchat_members m JOIN users u ON u.id = m.user_id WHERE m.channel_id = ? ORDER BY u.name', ch.id)) : undefined,
@@ -191,11 +191,11 @@ export const teamchatModule: Module = {
 
     // --- channels -----------------------------------------------------------------------------------------
     router.get('/api/team-chat/channels', 'location', async (ctx) => {
-      ensureDefaultChannel(app, ctx);
+      await ensureDefaultChannel(app, ctx);
       const list = (await visibleChannels(app, ctx, { archived: ctx.query.get('archived') === '1' }));
       const counts = ctx.user && !isBot(ctx) ? (await unreadCounts(app, ctx.user.id, list.map((x) => x.ch.id))) : new Map();
       const out = (await asyncMap(list, async (x) => (await channelOut(ctx, x.ch, x.role, counts))));
-      return { channels: out, me: ctx.user && !isBot(ctx) ? { id: ctx.user.id, name: ctx.user.name, admin: ctx.user.role === 'admin' } : null, slack: slackReady(ctx.locationId) };
+      return { channels: out, me: ctx.user && !isBot(ctx) ? { id: ctx.user.id, name: ctx.user.name, admin: ctx.user.role === 'admin' } : null, slack: (await slackReady(ctx.locationId)) };
     });
 
     router.post('/api/team-chat/channels', 'location', async (ctx) => {
@@ -235,7 +235,7 @@ export const teamchatModule: Module = {
         if (b.topic !== undefined) patch.topic = String(b.topic).slice(0, 250);
         if (b.archived !== undefined) patch.archived_at = b.archived ? now() : null;
         if (b.slack_mirror !== undefined) {
-          if (b.slack_mirror && (!ch.location_id || !slackReady(ch.location_id))) throw bad('Slack is not set up for this sub-account (Settings → More channels)');
+          if (b.slack_mirror && (!ch.location_id || !(await slackReady(ch.location_id)))) throw bad('Slack is not set up for this sub-account (Settings → More channels)');
           patch.slack_mirror = b.slack_mirror ? 1 : 0;
         }
         patch.updated_at = now();
@@ -250,8 +250,8 @@ export const teamchatModule: Module = {
       }
       const fresh = (await db.get<ChannelRow>('SELECT * FROM teamchat_channels WHERE id = ?', ch.id))!;
       if (manage) {
-        log(ctx, 'chat.channel.update', 'PATCH /api/team-chat/channels/:id', fresh, ch.id, `Channel updated: ${Object.keys(patch).filter((k) => k !== 'updated_at').join(', ')}`);
-        publish(app, fresh, 'channel', { id: fresh.id, change: 'updated' });
+        await log(ctx, 'chat.channel.update', 'PATCH /api/team-chat/channels/:id', fresh, ch.id, `Channel updated: ${Object.keys(patch).filter((k) => k !== 'updated_at').join(', ')}`);
+        await publish(app, fresh, 'channel', { id: fresh.id, change: 'updated' });
       }
       return (await channelOut(ctx, fresh, role));
     });
@@ -259,8 +259,8 @@ export const teamchatModule: Module = {
     router.delete('/api/team-chat/channels/:id', 'location', async (ctx) => {
       const { ch } = (await loadChannel(app, ctx, ctx.params.id, 'owner'));
       if (ch.kind === 'dm' || ch.kind === 'group') throw bad('Direct messages cannot be deleted – only left');
-      publish(app, ch, 'channel', { id: ch.id, change: 'deleted' });
-      purgeMessages(app, (await db.all<{ id: string }>('SELECT id FROM teamchat_messages WHERE channel_id = ?', ch.id)).map((m) => m.id));
+      await publish(app, ch, 'channel', { id: ch.id, change: 'deleted' });
+      await purgeMessages(app, (await db.all<{ id: string }>('SELECT id FROM teamchat_messages WHERE channel_id = ?', ch.id)).map((m) => m.id));
       removeFiles(app, (await db.all<{ file: string }>('SELECT file FROM teamchat_files WHERE channel_id = ?', ch.id)));
       await db.run('DELETE FROM teamchat_channels WHERE id = ?', ch.id);
       return { ok: true, id: ch.id, name: ch.name };
@@ -270,7 +270,7 @@ export const teamchatModule: Module = {
       const u = person(ctx);
       const { ch } = (await loadChannel(app, ctx, ctx.params.id));
       if (ch.kind !== 'public') throw new HttpError(403, 'You can only join this channel by invitation');
-      addMember(app, ch.id, u.id);
+      await addMember(app, ch.id, u.id);
       return channelOut(ctx, ch, (await channelAccess(app, ctx, ch)) as Role);
     });
     router.post('/api/team-chat/channels/:id/leave', 'location', async (ctx) => {
@@ -290,7 +290,7 @@ export const teamchatModule: Module = {
       if (ch.kind === 'group' && (await memberIds(app, ch.id)).length + (Array.isArray(ctx.body?.user_ids) ? ctx.body.user_ids.length : 0) > LIMITS.groupMax) throw bad(`Maximum of ${LIMITS.groupMax} people in a group`);
       const added: string[] = [];
       for (const uid of Array.isArray(ctx.body?.user_ids) ? ctx.body.user_ids.map(String).slice(0, 50) : []) if (!(await memberOf(app, ch.id, uid)) && (await addInvited(app, ctx, ch, uid))) added.push(uid);
-      if (added.length) publish(app, ch, 'channel', { id: ch.id, change: 'members' });
+      if (added.length) await publish(app, ch, 'channel', { id: ch.id, change: 'members' });
       return { ok: true, added, name: ch.name || undefined, id: ch.id };
     });
     router.delete('/api/team-chat/channels/:id/members/:userId', 'location', async (ctx) => {
@@ -299,7 +299,7 @@ export const teamchatModule: Module = {
       if (ctx.params.userId !== u.id) await loadChannel(app, ctx, ch.id, 'owner');
       if (ch.kind === 'dm') throw bad('You can only leave a direct message yourself');
       await db.run('DELETE FROM teamchat_members WHERE channel_id = ? AND user_id = ?', ch.id, ctx.params.userId);
-      publish(app, ch, 'channel', { id: ch.id, change: 'members' });
+      await publish(app, ch, 'channel', { id: ch.id, change: 'members' });
       return { ok: true, id: ch.id, name: ch.name || undefined };
     });
 
@@ -315,7 +315,7 @@ export const teamchatModule: Module = {
         limit + 1,
       ));
       const me = ctx.user && !isBot(ctx) ? (await memberOf(app, ch.id, ctx.user.id)) : undefined;
-      return { messages: messageOut(app, rows.slice(0, limit).reverse()), has_more: rows.length > limit, last_read_at: me?.last_read_at ?? null };
+      return { messages: (await messageOut(app, rows.slice(0, limit).reverse())), has_more: rows.length > limit, last_read_at: me?.last_read_at ?? null };
     });
 
     router.post('/api/team-chat/channels/:id/messages', 'location', async (ctx) => {
@@ -347,28 +347,28 @@ export const teamchatModule: Module = {
     router.patch('/api/team-chat/messages/:id', 'location', async (ctx) => {
       const { msg, ch } = (await loadMessage(app, ctx, ctx.params.id, 'member'));
       const { out, fresh } = (await editMessage(app, ctx, ch, msg, String(ctx.body?.body ?? '')));
-      log(ctx, 'chat.edit', 'PATCH /api/team-chat/messages/:id', ch, msg.id, 'Message edited');
+      await log(ctx, 'chat.edit', 'PATCH /api/team-chat/messages/:id', ch, msg.id, 'Message edited');
       if (fresh.length) await notifyMessage(app, ctx, ch, { ...msg, body: out.body, author_name: msg.author_name } as MessageRow, fresh);
       return out;
     });
 
     router.delete('/api/team-chat/messages/:id', 'location', async (ctx) => {
       const { msg, ch, role } = (await loadMessage(app, ctx, ctx.params.id, 'member'));
-      deleteMessage(app, ctx, ch, role, msg);
-      log(ctx, 'chat.delete', 'DELETE /api/team-chat/messages/:id', ch, msg.id, 'Message deleted');
+      await deleteMessage(app, ctx, ch, role, msg);
+      await log(ctx, 'chat.delete', 'DELETE /api/team-chat/messages/:id', ch, msg.id, 'Message deleted');
       return { ok: true, id: msg.id };
     });
 
     router.post('/api/team-chat/messages/:id/pin', 'location', async (ctx) => {
       const { msg, ch } = (await loadMessage(app, ctx, ctx.params.id, 'member'));
-      const out = setPinned(app, ctx, ch, msg, true);
-      log(ctx, 'chat.pin', 'POST /api/team-chat/messages/:id/pin', ch, msg.id, 'Message pinned');
+      const out = await setPinned(app, ctx, ch, msg, true);
+      await log(ctx, 'chat.pin', 'POST /api/team-chat/messages/:id/pin', ch, msg.id, 'Message pinned');
       return out;
     });
     router.delete('/api/team-chat/messages/:id/pin', 'location', async (ctx) => {
       const { msg, ch } = (await loadMessage(app, ctx, ctx.params.id, 'member'));
-      const out = setPinned(app, ctx, ch, msg, false);
-      log(ctx, 'chat.unpin', 'DELETE /api/team-chat/messages/:id/pin', ch, msg.id, 'Pin removed');
+      const out = await setPinned(app, ctx, ch, msg, false);
+      await log(ctx, 'chat.unpin', 'DELETE /api/team-chat/messages/:id/pin', ch, msg.id, 'Pin removed');
       return out;
     });
     router.get('/api/team-chat/channels/:id/pins', 'location', async (ctx) => {
@@ -404,7 +404,7 @@ export const teamchatModule: Module = {
       quiet(ctx);
       const { ch } = (await loadChannel(app, ctx, ctx.params.id, 'member'));
       const u = person(ctx);
-      if (hub.typing(ch.id, u.id)) publish(app, ch, 'typing', { channel_id: ch.id, thread_id: ctx.body?.thread_id ? String(ctx.body.thread_id) : null, user_id: u.id, name: u.name });
+      if (hub.typing(ch.id, u.id)) await publish(app, ch, 'typing', { channel_id: ch.id, thread_id: ctx.body?.thread_id ? String(ctx.body.thread_id) : null, user_id: u.id, name: u.name });
       return { ok: true };
     });
 
@@ -446,7 +446,7 @@ export const teamchatModule: Module = {
       const chans = (await visibleChannels(app, ctx)).filter((x) => !only || x.ch.id === only);
       if (!chans.length) return [];
       const ids = chans.map((c) => c.ch.id).slice(0, 400);
-      const names = new Map(chans.map((c) => [c.ch.id, channelLabel(app, c.ch, ctx.user?.id ?? null)]));
+      const names = new Map(await Promise.all(chans.map(async (c) => [c.ch.id, await channelLabel(app, c.ch, ctx.user?.id ?? null)] as const)));
       const marks = ids.map(() => '?').join(',');
       const limit = clampLimit(ctx.query.get('limit'), 30, 100);
       const f = ftsOf(app);
@@ -465,14 +465,14 @@ export const teamchatModule: Module = {
           rows = [];
         }
       } else {
-        rows = (await db.all<any>(`SELECT m.* FROM teamchat_messages m WHERE m.channel_id IN (${marks}) AND m.deleted_at IS NULL AND ${words.map(() => `m.body LIKE ? ESCAPE '\\'`).join(' AND ')} ORDER BY m.created_at DESC LIMIT ?`, ...ids, ...words.map(likePattern), limit));
+        rows = (await db.all<any>(`SELECT m.* FROM teamchat_messages m WHERE m.channel_id IN (${marks}) AND m.deleted_at IS NULL AND ${words.map(() => `pghl_fold_text(m.body) LIKE pghl_fold_text(?) ESCAPE '\\'`).join(' AND ')} ORDER BY m.created_at DESC LIMIT ?`, ...ids, ...words.map(likePattern), limit));
       }
       return rows.map((r) => ({ id: r.id, channel_id: r.channel_id, channel: names.get(r.channel_id), thread_id: r.thread_id, author: r.author_name, created_at: r.created_at, snippet: r.snip && String(r.snip).includes(HIT_START) ? r.snip : plainSnippet(markdownToText(r.body), words, 140) }));
     });
 
     router.get('/api/team-chat/summary', 'location', async (ctx) => {
       if (isBot(ctx) || !ctx.user) return { unread: 0, mentions: 0, channels: {} };
-      ensureDefaultChannel(app, ctx);
+      await ensureDefaultChannel(app, ctx);
       const list = (await visibleChannels(app, ctx));
       const counts = (await unreadCounts(app, ctx.user.id, list.map((x) => x.ch.id)));
       let unread = 0;
@@ -537,9 +537,9 @@ export const teamchatModule: Module = {
       }
       return ctx.locationId;
     };
-    router.get('/api/team-chat/settings', 'location', (ctx) => {
+    router.get('/api/team-chat/settings', 'location', async (ctx) => {
       const scope = scopeOf(ctx);
-      return { ...settingsOf(scope), scope: scope === '_agency' ? 'agency' : 'location', choices: RETENTION_CHOICES, slack_available: scope !== '_agency' && slackReady(scope), can_edit: !isBot(ctx) && !!ctx.user && (ctx.user.role === 'admin' || !ctx.user.permissions || ctx.user.permissions.includes('settings')) };
+      return { ...(await settingsOf(scope)), scope: scope === '_agency' ? 'agency' : 'location', choices: RETENTION_CHOICES, slack_available: scope !== '_agency' && (await slackReady(scope)), can_edit: !isBot(ctx) && !!ctx.user && (ctx.user.role === 'admin' || !ctx.user.permissions || ctx.user.permissions.includes('settings')) };
     });
     router.put('/api/team-chat/settings', 'location', async (ctx) => {
       const u = person(ctx);
@@ -574,7 +574,7 @@ export const teamchatModule: Module = {
         // a thread ages with its first message
         const marks = old.map(() => '?').join(',');
         const replies = (await db.all<{ id: string }>(`SELECT id FROM teamchat_messages WHERE thread_id IN (${marks}) AND pinned_at IS NULL`, ...old)).map((m) => m.id);
-        purgeMessages(app, [...new Set([...old, ...replies])]);
+        await purgeMessages(app, [...new Set([...old, ...replies])]);
         removed += old.length + replies.length;
       }
       return removed;
@@ -584,7 +584,7 @@ export const teamchatModule: Module = {
     app.onTick(async () => {
       if (Date.now() - lastRetention < 30 * 60_000) return;
       lastRetention = Date.now();
-      runRetention();
+      await runRetention();
       // files that were uploaded but never sent
       const stale = (await db.all<{ id: string; file: string }>('SELECT id, file FROM teamchat_files WHERE message_id IS NULL AND created_at < ? LIMIT 200', new Date(Date.now() - 864e5).toISOString()));
       removeFiles(app, stale);

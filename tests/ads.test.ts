@@ -110,7 +110,7 @@ describe('ads accounts and sync', () => {
     const r = await t.api.put('/api/ads/accounts/meta', { token: META_TOKEN, ad_account_id: 'act_1234567', pixel_id: '998877665544', capi_enabled: true });
     expect(r.data).toMatchObject({ platform: 'meta', connected: true, config: { ad_account_id: '1234567', pixel_id: '998877665544', capi_enabled: true }, secrets: { token: '••••••', capi_token: '' } });
     expect(JSON.stringify((await t.api.get('/api/ads/accounts')).data)).not.toContain(META_TOKEN);
-    const row = t.app.db.get('SELECT secrets FROM ads_accounts WHERE location_id = ? AND platform = ?', loc, 'meta');
+    const row = (await t.app.db.get('SELECT secrets FROM ads_accounts WHERE location_id = ? AND platform = ?', loc, 'meta'));
     expect(row.secrets).toMatch(/^v1:/);
     expect(row.secrets).not.toContain(META_TOKEN);
     // Saving the masked value again keeps the stored token.
@@ -127,7 +127,7 @@ describe('ads accounts and sync', () => {
     expect(first.searchParams.get('level')).toBe('campaign');
     expect(first.searchParams.get('time_increment')).toBe('1');
     expect(JSON.parse(first.searchParams.get('time_range')!)).toHaveProperty('since');
-    const rows = t.app.db.all('SELECT campaign_id, date, spend_cents, clicks, leads FROM ads_daily WHERE location_id = ? ORDER BY campaign_id, date', loc);
+    const rows = (await t.app.db.all('SELECT campaign_id, date, spend_cents, clicks, leads FROM ads_daily WHERE location_id = ? ORDER BY campaign_id, date', loc));
     expect(rows).toEqual([
       { campaign_id: '100', date: '2026-10-01', spend_cents: 2000, clicks: 50, leads: 4 },
       { campaign_id: '100', date: '2026-10-02', spend_cents: 3000, clicks: 70, leads: 6 },
@@ -135,11 +135,11 @@ describe('ads accounts and sync', () => {
     ]);
     // Re-sync updates instead of duplicating.
     await t.api.post('/api/ads/sync', { platform: 'meta' });
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM ads_daily WHERE location_id = ?', loc).n).toBe(3);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM ads_daily WHERE location_id = ?', loc)).n).toBe(3);
   });
 
   it('reports a clear error for a bad token', async () => {
-    t.app.db.run('UPDATE ads_accounts SET last_error = NULL WHERE location_id = ?', loc);
+    await t.app.db.run('UPDATE ads_accounts SET last_error = NULL WHERE location_id = ?', loc);
     await t.api.put('/api/ads/accounts/meta', { token: 'wrong' });
     const r = await t.api.post('/api/ads/sync', { platform: 'meta' });
     expect(r.status).toBe(502);
@@ -158,11 +158,11 @@ describe('ads accounts and sync', () => {
     expect(call.url).toBe('https://googleads.googleapis.com/v21/customers/1234567890/googleAds:searchStream');
     expect(call.headers['login-customer-id']).toBe('1112223333');
     expect(call.body.query).toMatch(/FROM campaign WHERE segments\.date BETWEEN '\d{4}-\d\d-\d\d' AND '\d{4}-\d\d-\d\d'/);
-    expect(t.app.db.get("SELECT spend_cents, leads FROM ads_daily WHERE platform = 'google'")).toEqual({ spend_cents: 1250, leads: 1 });
+    expect((await t.app.db.get("SELECT spend_cents, leads FROM ads_daily WHERE platform = 'google'"))).toEqual({ spend_cents: 1250, leads: 1 });
   });
 
   it('the scheduler syncs once a day', async () => {
-    t.app.db.run('UPDATE ads_accounts SET last_sync_at = ? WHERE location_id = ?', new Date(Date.now() - 25 * 3600_000).toISOString(), loc);
+    await t.app.db.run('UPDATE ads_accounts SET last_sync_at = ? WHERE location_id = ?', new Date(Date.now() - 25 * 3600_000).toISOString(), loc);
     requests.length = 0;
     await t.app.tick();
     expect(requests.some((r) => r.url.includes('/insights'))).toBe(true);
@@ -199,8 +199,8 @@ describe('report: CPL and ROAS from attribution', () => {
     expect(r.totals).toMatchObject({ spend_cents: 6750, crm_leads: 3, revenue_cents: 10000 });
 
     // CAPI: Lead for the Meta lead (fbclid / utm_source facebook), Purchase for the paid invoice; not for Google/newsletter leads.
-    for (let i = 0; i < 20 && t.app.db.get("SELECT COUNT(*) AS n FROM ads_capi_log WHERE status = 'sent'").n < 3; i++) await new Promise((res) => setTimeout(res, 20));
-    const log = t.app.db.all('SELECT event_name, event_id, status FROM ads_capi_log WHERE location_id = ?', loc);
+    for (let i = 0; i < 20 && (await t.app.db.get("SELECT COUNT(*) AS n FROM ads_capi_log WHERE status = 'sent'")).n < 3; i++) await new Promise((res) => setTimeout(res, 20));
+    const log = (await t.app.db.all('SELECT event_name, event_id, status FROM ads_capi_log WHERE location_id = ?', loc));
     expect(log).toHaveLength(3);
     expect(log).toEqual(
       expect.arrayContaining([
@@ -208,7 +208,7 @@ describe('report: CPL and ROAS from attribution', () => {
         { event_name: 'Purchase', event_id: `purchase_${inv.id}`, status: 'sent' },
       ]),
     );
-    const googleLead = t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'c@kunde.de').id;
+    const googleLead = (await t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'c@kunde.de')).id;
     expect(log.some((l: any) => l.event_id === `lead_${googleLead}`)).toBe(false);
     const purchase = requests.find((x) => x.url.endsWith('/v23.0/998877665544/events') && x.body.data[0].event_name === 'Purchase')!;
     expect(purchase.body).toMatchObject({ access_token: META_TOKEN, test_event_code: 'TEST123' });
@@ -226,7 +226,7 @@ describe('report: CPL and ROAS from attribution', () => {
     const none = await send('e@kunde.de', 'https://lp.de/?utm_source=facebook&utm_medium=paid&utm_campaign=ohne-einwilligung&fbclid=IwARnone', {});
     const rejected = await send('f@kunde.de', 'https://lp.de/?utm_source=facebook&utm_medium=paid&utm_campaign=ohne-einwilligung', { cookie: `pghl_cmp=v${cmp.version}.000.cmpvisitor0002` });
     await t.app.events.flush();
-    for (const c of [none, rejected]) expect(t.app.db.get('SELECT status, error FROM ads_capi_log WHERE event_id = ?', `lead_${c.contactId}`)).toEqual({ status: 'blocked', error: 'Keine Einwilligung (Marketing) – nicht gesendet' });
+    for (const c of [none, rejected]) expect((await t.app.db.get('SELECT status, error FROM ads_capi_log WHERE event_id = ?', `lead_${c.contactId}`))).toEqual({ status: 'blocked', error: 'Keine Einwilligung (Marketing) – nicht gesendet' });
     expect(requests.filter((x) => x.url.endsWith('/events'))).toEqual([]);
     await t.api.put('/api/cmp/settings', { enabled: false });
   });
@@ -234,7 +234,7 @@ describe('report: CPL and ROAS from attribution', () => {
 
 describe('report: same campaign name on both platforms', () => {
   it('matches CRM leads by platform (utm_source) before falling back to the name', async () => {
-    t.app.db.run(
+    await t.app.db.run(
       `INSERT INTO ads_daily (location_id, platform, campaign_id, campaign_name, date, spend_cents, impressions, clicks, leads, currency, updated_at) VALUES (?, 'google', '777', 'Sommer', '2026-10-01', 1000, 100, 10, 1, 'EUR', ?)`,
       loc,
       new Date().toISOString(),

@@ -330,10 +330,10 @@ export async function createInvoice(app: App, locationId: string, input: Record<
       if (manual) {
         if ((await db.get('SELECT id FROM invoices WHERE location_id = ? AND number = ?', locationId, manual))) throw bad('Nummer schon vergeben');
         row.number = manual;
-      } else row.number = allocateNumber(app, locationId, 'estimate', issued);
+      } else row.number = await allocateNumber(app, locationId, 'estimate', issued);
     }
     await db.insert('invoices', row);
-    invAudit(app, locationId, row.id, 'invoice.created', kind === 'estimate' ? `Quote ${row.number}` : 'Draft created');
+    await invAudit(app, locationId, row.id, 'invoice.created', kind === 'estimate' ? `Quote ${row.number}` : 'Draft created');
   });
   return { ...row, number: row.kind === 'invoice' ? '' : row.number } as CreatedInvoice;
 }
@@ -406,27 +406,27 @@ async function sendInvoiceNow(app: App, locationId: string, inv0: Inv, opts: Sen
     const hybrid: { pdf: Buffer; filename: string } | null = !isQuote && inv.finalised_at ? ((await app.services.invoiceMailPdf?.(inv, { actor, wanted: opts.attach_zugferd })) ?? null) : null;
     const out = hybrid ?? (await invoicePdfOf(app, inv));
     attachments.push({ filename: out.filename, content: out.pdf.toString('base64'), contentType: 'application/pdf', encoding: 'base64' });
-    if (!hybrid && !isQuote && inv.finalised_at) archiveFile(app, inv, 'pdf', { name: out.filename, mime: 'application/pdf', data: out.pdf }, actor);
+    if (!hybrid && !isQuote && inv.finalised_at) await archiveFile(app, inv, 'pdf', { name: out.filename, mime: 'application/pdf', data: out.pdf }, actor);
   }
   const wantXml = opts.attach_xrechnung ?? (cfg.attach_xrechnung ? (cfg.einvoice_syntax === 'ubl' ? 'ubl' : 'cii') : false);
   if (channel === 'email' && wantXml && !isQuote) {
     try {
       const out = (await einvoiceOf(app, inv, wantXml === 'ubl' ? 'ubl' : 'cii'));
       attachments.push({ filename: out.filename, content: out.xml, contentType: 'application/xml' });
-      archiveEinvoice(app, inv, out, actor);
+      await archiveEinvoice(app, inv, out, actor);
     } catch (e) {
       // asked for explicitly: say why it did not work; only configured as default: send without
       if (opts.attach_xrechnung) throw e;
-      invAudit(app, locationId, inv.id, 'einvoice.attach_skipped', (e as Error).message.slice(0, 300), actor);
+      await invAudit(app, locationId, inv.id, 'einvoice.attach_skipped', (e as Error).message.slice(0, 300), actor);
     }
   }
   const m = await sendToContact(app, locationId, { contactId: c.id, channel, subject, body, source: isQuote ? 'Quote' : inv.kind === 'credit_note' ? 'Credit note' : 'Invoice', ignoreDnd: true, userId: opts.userId, ...(attachments.length ? { attachments } : {}) });
   if (m.status === 'failed') {
-    if (!isQuote) invAudit(app, locationId, inv.id, 'invoice.send_failed', String(m.error).slice(0, 300), actor);
+    if (!isQuote) await invAudit(app, locationId, inv.id, 'invoice.send_failed', String(m.error).slice(0, 300), actor);
     throw bad(inv.finalised_at && !isQuote ? `The invoice is finalised (${inv.number}), but sending failed: ${m.error}` : m.error);
   }
   await app.db.run(`UPDATE invoices SET status = CASE WHEN status = 'draft' THEN 'sent' ELSE status END, sent_at = ?, updated_at = ? WHERE id = ?`, now(), now(), inv.id);
-  invAudit(app, locationId, inv.id, 'invoice.sent', `${channel === 'sms' ? 'SMS' : 'Email'} to ${channel === 'sms' ? c.phone : c.email}${attachments.length ? ` · Attachments: ${attachments.map((a) => a.filename).join(', ')}` : ''}`, actor);
+  await invAudit(app, locationId, inv.id, 'invoice.sent', `${channel === 'sms' ? 'SMS' : 'Email'} to ${channel === 'sms' ? c.phone : c.email}${attachments.length ? ` · Attachments: ${attachments.map((a) => a.filename).join(', ')}` : ''}`, actor);
   return mustInvoice(app, locationId, inv.id);
 }
 
@@ -449,7 +449,7 @@ export async function finaliseChecked(app: App, loc: string, invoiceId: string, 
       }
     } else warnings.push(`VAT ID not checked via VIES: ${r.error ?? 'unreachable'}`);
   }
-  const fin = finaliseInvoice(app, loc, invoiceId, { actor: o.actor, issued_at: o.issued_at, adopt: o.adopt ?? (inv.status !== 'draft'), vies, warnings });
+  const fin = await finaliseInvoice(app, loc, invoiceId, { actor: o.actor, issued_at: o.issued_at, adopt: o.adopt ?? (inv.status !== 'draft'), vies, warnings });
   return fin;
 }
 
@@ -464,20 +464,20 @@ export async function markInvoicePaid(app: App, locationId: string, invoiceId: s
   if (!inv || inv.status === 'paid') return false;
   if (inv.kind === 'estimate' || inv.kind === 'credit_note') {
     // quotes carry a legacy "paid" flag, credit notes are settled by a refund: no payment row, no revenue event
-    if (inv.kind === 'credit_note') ensureFinal(app, locationId, invoiceId, { actor: { id: null, name: via ? `Automatik (${via})` : 'System' }, adopt: inv.status !== 'draft' });
+    if (inv.kind === 'credit_note') await ensureFinal(app, locationId, invoiceId, { actor: { id: null, name: via ? `Automatik (${via})` : 'System' }, adopt: inv.status !== 'draft' });
     const r = (await app.db.run(`UPDATE invoices SET status = 'paid', paid_at = COALESCE(paid_at, ?), updated_at = ? WHERE id = ? AND location_id = ? AND status != 'paid'`, now(), now(), invoiceId, locationId));
     return r.changes > 0 && inv.kind === 'estimate' ? emitPaid(app, locationId, invoiceId) : r.changes > 0;
   }
   if (inv.status === 'void') return false;
   const actor: Actor = { id: null, name: via ? `Automatik (${via})` : 'System' };
-  const cur = ensureFinal(app, locationId, invoiceId, { actor, adopt: inv.status !== 'draft' });
+  const cur = await ensureFinal(app, locationId, invoiceId, { actor, adopt: inv.status !== 'draft' });
   if (openCents(cur as any) <= 0) {
     // nothing open (credited / deducted in full): settle without a payment
     const r = (await app.db.run(`UPDATE invoices SET status = 'paid', paid_at = COALESCE(paid_at, ?), updated_at = ? WHERE id = ? AND status != 'paid'`, paidAt ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(paidAt) ? `${paidAt}T12:00:00.000Z` : paidAt).toISOString() : now(), now(), invoiceId));
     return r.changes > 0 ? emitPaid(app, locationId, invoiceId, via) : false;
   }
   try {
-    recordPayment(app, locationId, invoiceId, { method: via || 'manuell', ...(paidAt ? { paid_at: paidAt } : {}) }, actor, { source: via === 'Bank' ? 'bank' : via ? 'auto' : 'manual', via });
+    await recordPayment(app, locationId, invoiceId, { method: via || 'manuell', ...(paidAt ? { paid_at: paidAt } : {}) }, actor, { source: via === 'Bank' ? 'bank' : via ? 'auto' : 'manual', via });
     return true;
   } catch (e) {
     if (e instanceof HttpError && e.status === 409) return false;
@@ -580,7 +580,7 @@ export const paymentsModule: Module = {
     const refresh = async (locationId: string, invoiceId: string) => {
       // an invoice another module flipped to "sent" behind the scenes is numbered and frozen before anyone looks at it
       const raw = (await db.get<{ status: string; finalised_at: string | null; kind: string }>('SELECT status, finalised_at, kind FROM invoices WHERE id = ? AND location_id = ?', invoiceId, locationId));
-      if (raw && !raw.finalised_at && raw.kind !== 'estimate' && raw.status !== 'draft') adoptStragglers(app, locationId);
+      if (raw && !raw.finalised_at && raw.kind !== 'estimate' && raw.status !== 'draft') await adoptStragglers(app, locationId);
       return loadInvoice(app, locationId, invoiceId);
     };
 
@@ -732,7 +732,7 @@ export const paymentsModule: Module = {
       // what changes on a final invoice goes into the trail
       const trail = locked ? ['notes', 'due_at', 'payment_link'].filter((k) => patch[k] !== undefined && String(patch[k] ?? '') !== String(inv![k] ?? '')) : [];
       await db.update('invoices', inv.id, patch);
-      for (const k of trail) invAudit(app, ctx.locationId, inv.id, 'invoice.amended', `${k === 'notes' ? 'Hinweistext' : k === 'due_at' ? 'Fälligkeit' : 'Zahlungslink'} geändert: ${String(inv[k] ?? '').slice(0, 80)} → ${String(patch[k] ?? '').slice(0, 80)}`, actor);
+      for (const k of trail) await invAudit(app, ctx.locationId, inv.id, 'invoice.amended', `${k === 'notes' ? 'Hinweistext' : k === 'due_at' ? 'Fälligkeit' : 'Zahlungslink'} geändert: ${String(inv[k] ?? '').slice(0, 80)} → ${String(patch[k] ?? '').slice(0, 80)}`, actor);
 
       let extra: Record<string, unknown> = {};
       if (body.status !== undefined) {
@@ -751,7 +751,7 @@ export const paymentsModule: Module = {
         } else if (action === 'pay') await markInvoicePaid(app, ctx.locationId, inv.id, '');
         else if (action === 'storno') {
           const r = (await stornoInvoice(app, ctx.locationId, inv.id, { reason: str(body.reason, 'Grund', { max: 300 }), actor }));
-          extra = { storno: invoiceOut(app, r.storno) };
+          extra = { storno: (await invoiceOut(app, r.storno)) };
         } else if (action === 'discard') {
           await db.run(`UPDATE invoices SET status = 'void', updated_at = ? WHERE id = ? AND status IN ('draft', 'sent') AND finalised_at IS NULL`, now(), inv.id);
           await invAudit(app, ctx.locationId, inv.id, inv.kind === 'estimate' ? 'quote.discarded' : 'draft.discarded', '', actor);
@@ -769,7 +769,7 @@ export const paymentsModule: Module = {
       if (inv.status !== 'draft') throw new HttpError(409, 'Nur Entwürfe löschen – sonst stornieren oder verwerfen');
       await db.tx(async () => {
         await db.run('DELETE FROM invoices WHERE id = ?', inv.id);
-        invAudit(app, ctx.locationId, inv.id, 'draft.deleted', inv.title || 'ohne Titel', actorOf(ctx));
+        await invAudit(app, ctx.locationId, inv.id, 'draft.deleted', inv.title || 'ohne Titel', actorOf(ctx));
       });
       return { ok: true };
     });

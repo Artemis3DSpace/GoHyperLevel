@@ -442,8 +442,8 @@ export const hrModule: Module = {
         if (!['active', 'inactive'].includes(b.status)) throw bad('Status: active or inactive');
         out.status = b.status;
       }
-      if (b.user_id !== undefined) out.user_id = checkUser(loc, b.user_id, cur?.id);
-      if (b.contact_id !== undefined) out.contact_id = checkContact(loc, b.contact_id);
+      if (b.user_id !== undefined) out.user_id = await checkUser(loc, b.user_id, cur?.id);
+      if (b.contact_id !== undefined) out.contact_id = await checkContact(loc, b.contact_id);
       if (b.manager_user_id !== undefined) {
         if (b.manager_user_id && !(await usersOf(loc)).some((u) => u.id === String(b.manager_user_id))) throw bad('Manager does not have access to the sub-account');
         out.manager_user_id = b.manager_user_id ? String(b.manager_user_id) : null;
@@ -489,13 +489,13 @@ export const hrModule: Module = {
       // A first-time record can be created without the second gate; sensitive values in the same request need it.
       const sens = b.sensitive && typeof b.sensitive === 'object' ? cleanSensitive(b.sensitive) : undefined;
       if (sens && Object.keys(sens).length && !(await canSeeSensitive(app, ctx))) throw new HttpError(403, SENSITIVE_DENIED);
-      const f = cleanEmployee(ctx.locationId, b);
+      const f = await cleanEmployee(ctx.locationId, b);
       const row: EmployeeRow = {
         id: id(),
         location_id: ctx.locationId,
         user_id: null,
         contact_id: null,
-        number: str(b.number, 'Personalnummer', { max: 20 }) || nextNumber(ctx.locationId),
+        number: str(b.number, 'Personalnummer', { max: 20 }) || (await nextNumber(ctx.locationId)),
         first_name: '',
         last_name: '',
         email: '',
@@ -521,7 +521,7 @@ export const hrModule: Module = {
       } as EmployeeRow;
       await db.tx(async () => {
         await db.insert('hr_employees', row);
-        if (sens && Object.keys(sens).length) saveSensitive(row, sens, true);
+        if (sens && Object.keys(sens).length) await saveSensitive(row, sens, true);
       });
       if (sens && Object.keys(sens).length) await audit(ctx, 'hr.sensitive.update', row.id, `${fullName(row)}: ${Object.keys(sens).join(', ')}`);
       return employeeOut((await getEmployee(app, ctx.locationId, row.id)), settings);
@@ -534,7 +534,7 @@ export const hrModule: Module = {
       const e = (await getEmployee(app, ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
       if (b.sensitive !== undefined) throw bad('Please edit sensitive fields via PUT /api/hr/employees/:id/sensitive');
-      const f = cleanEmployee(ctx.locationId, b, e);
+      const f = await cleanEmployee(ctx.locationId, b, e);
       await db.update('hr_employees', e.id, { ...f, updated_at: now() }, ctx.locationId);
       return employeeOut((await getEmployee(app, ctx.locationId, e.id)), (await getHrSettings(app, ctx.locationId)));
     });
@@ -554,7 +554,7 @@ export const hrModule: Module = {
       const cleared = Object.entries(ctx.body ?? {}).filter(([k, v]) => (SENSITIVE_KEYS as readonly string[]).includes(k) && (v === '' || v === null)).map(([k]) => k);
       const next = (await saveSensitive(e, patch));
       for (const k of cleared) delete (next as any)[k];
-      if (cleared.length) saveSensitive(e, next, true);
+      if (cleared.length) await saveSensitive(e, next, true);
       await audit(ctx, 'hr.sensitive.update', e.id, `${fullName(e)}: ${[...Object.keys(patch), ...cleared].join(', ')}`);
       return { ok: true, fields: Object.keys(next) };
     });
@@ -634,7 +634,7 @@ export const hrModule: Module = {
     router.get('/api/me/hr/holidays', 'location', async (ctx) => {
       const e = (await selfEmployee(app, ctx));
       const state = e?.state || (await getHrSettings(app, ctx.locationId)).default_state;
-      return { state, holidays: app.services.hrHolidays?.(Number(ctx.query.get('year')) || thisYear(ctx.locationId), state) ?? [] };
+      return { state, holidays: app.services.hrHolidays?.(Number(ctx.query.get('year')) || (await thisYear(ctx.locationId)), state) ?? [] };
     });
     // --- vacation balance ------------------------------------------------------------------------------------------------------------
     const profileOf = (e: EmployeeRow, s: HrSettings) => ({ work_days: workDaysOf(e), state: e.state || s.default_state });
@@ -763,13 +763,13 @@ export const hrModule: Module = {
       };
     }
 
-    const absenceEvent = (name: 'absence.requested' | 'absence.approved' | 'absence.rejected', e: EmployeeRow, a: AbsenceRow) =>
-      app.events.emit(e.location_id, name, { contactId: contactOfEmployee(app, e), absenceId: a.id, employeeId: e.id, name: fullName(e), type: a.type, label: a.label, start_date: a.start_date, end_date: a.end_date, days: a.days, status: a.status });
+    const absenceEvent = async (name: 'absence.requested' | 'absence.approved' | 'absence.rejected', e: EmployeeRow, a: AbsenceRow) =>
+      app.events.emit(e.location_id, name, { contactId: await contactOfEmployee(app, e), absenceId: a.id, employeeId: e.id, name: fullName(e), type: a.type, label: a.label, start_date: a.start_date, end_date: a.end_date, days: a.days, status: a.status });
 
-    const push = (userIds: string[], title: string, body: string, tag: string) => {
+    const push = async (userIds: string[], title: string, body: string, tag: string) => {
       if (!userIds.length) return;
       try {
-        void Promise.resolve(app.services.pushNotify?.({ userIds, kind: 'absence', title, body, url: '/app/personal', tag })).catch(() => undefined);
+        void Promise.resolve((await app.services.pushNotify?.({ userIds, kind: 'absence', title, body, url: '/app/personal', tag }))).catch(() => undefined);
       } catch (err) {
         console.error('[hr] notify', (err as Error).message);
       }
@@ -778,7 +778,7 @@ export const hrModule: Module = {
       const ids = new Set((await usersWithArea(app, e.location_id, 'personal', { explicit: true })));
       if (e.manager_user_id) ids.add(e.manager_user_id);
       for (const skip of [actorId, e.user_id]) if (skip) ids.delete(skip);
-      push([...ids], `${ABSENCE_TYPES[a.type]} requested: ${fullName(e)}`, `${range(a)} (${a.days} ${a.days === 1 ? 'day' : 'days'})`, `absence-${a.id}`);
+      await push([...ids], `${ABSENCE_TYPES[a.type]} requested: ${fullName(e)}`, `${range(a)} (${a.days} ${a.days === 1 ? 'day' : 'days'})`, `absence-${a.id}`);
     };
 
     /** Files an absence for `e`; sick notes are approved at once when the setting says so, HR may enter one already approved. */
@@ -789,11 +789,11 @@ export const hrModule: Module = {
       const approvedNow = (plan.type === 'sick' && settings.sick_auto_approve) || (o.hr && b.approved === true && canDecide(ctx, e));
       const row: AbsenceRow = { id: id(), location_id: e.location_id, employee_id: e.id, ...plan, status: approvedNow ? 'approved' : 'requested', requested_by: actor, decided_by: approvedNow && !(plan.type === 'sick' && settings.sick_auto_approve) ? actor : null, decided_at: approvedNow ? now() : null, decision_note: approvedNow && plan.type === 'sick' && settings.sick_auto_approve ? 'automatically confirmed' : '', created_at: now(), updated_at: now() };
       await db.insert('hr_absences', row);
-      absenceEvent('absence.requested', e, row);
-      if (row.status === 'approved') absenceEvent('absence.approved', e, row);
+      await absenceEvent('absence.requested', e, row);
+      if (row.status === 'approved') await absenceEvent('absence.approved', e, row);
       // A request by the employee is announced to the approvers; HR entering something for someone else is not news to HR.
-      if (row.status === 'requested') notifyApprovers(e, row, actor);
-      else if (e.user_id && e.user_id !== actor) push([e.user_id], `${ABSENCE_TYPES[row.type]} recorded`, range(row), `absence-${row.id}`);
+      if (row.status === 'requested') await notifyApprovers(e, row, actor);
+      else if (e.user_id && e.user_id !== actor) await push([e.user_id], `${ABSENCE_TYPES[row.type]} recorded`, range(row), `absence-${row.id}`);
       return row;
     }
 
@@ -801,12 +801,12 @@ export const hrModule: Module = {
       const e = (await getEmployee(app, ctx.locationId, a.employee_id));
       if (a.status !== 'requested') throw bad('This request has already been decided');
       if (!canDecide(ctx, e)) throw new HttpError(403, e.user_id && e.user_id === ctx.user?.id ? 'You cannot approve your own requests' : 'Only HR and line managers can decide requests');
-      if (decision === 'approved') planAbsence(e, a, { hr: true, force, excludeId: a.id });
+      if (decision === 'approved') await planAbsence(e, a, { hr: true, force, excludeId: a.id });
       const patch = { status: decision, decided_by: userId(ctx), decided_at: now(), decision_note: str(note, 'Note', { max: 500 }), updated_at: now() };
       await db.update('hr_absences', a.id, patch, ctx.locationId);
       const fresh = (await getAbsence(ctx.locationId, a.id));
-      absenceEvent(decision === 'approved' ? 'absence.approved' : 'absence.rejected', e, fresh);
-      if (e.user_id && e.user_id !== ctx.user?.id) push([e.user_id], `${ABSENCE_TYPES[a.type]} ${decision === 'approved' ? 'approved' : 'rejected'}`, `${range(a)}${patch.decision_note ? ` – ${patch.decision_note}` : ''}`, `absence-${a.id}`);
+      await absenceEvent(decision === 'approved' ? 'absence.approved' : 'absence.rejected', e, fresh);
+      if (e.user_id && e.user_id !== ctx.user?.id) await push([e.user_id], `${ABSENCE_TYPES[a.type]} ${decision === 'approved' ? 'approved' : 'rejected'}`, `${range(a)}${patch.decision_note ? ` – ${patch.decision_note}` : ''}`, `absence-${a.id}`);
       return fresh;
     }
 
@@ -849,7 +849,7 @@ export const hrModule: Module = {
       const e = (await getEmployee(app, ctx.locationId, a.employee_id));
       if (a.status === 'approved' && !canDecide(ctx, e)) throw new HttpError(403, 'You cannot edit your own approved absences');
       const b = ctx.body ?? {};
-      const plan = planAbsence(e, { ...a, ...b }, { hr: true, force: b.force === true, excludeId: a.id });
+      const plan = await planAbsence(e, { ...a, ...b }, { hr: true, force: b.force === true, excludeId: a.id });
       await db.update('hr_absences', a.id, { ...plan, updated_at: now() }, ctx.locationId);
       return absenceOut((await getAbsence(ctx.locationId, a.id)), e);
     });
@@ -867,7 +867,7 @@ export const hrModule: Module = {
       const e = (await getEmployee(app, ctx.locationId, ctx.params.id));
       const year = (await yearOf(ctx));
       const ly = (await db.get<{ carryover_days: number; adjustment_days: number; note: string }>('SELECT carryover_days, adjustment_days, note FROM hr_leave_years WHERE employee_id = ? AND year = ?', e.id, year));
-      return { employee_id: e.id, year, balance: balanceOf(e, year), leave_year: ly ?? { carryover_days: 0, adjustment_days: 0, note: '' }, suggested_carryover: suggestedCarryover(e, year), entitlement_full_year: entitlement(e.vacation_days, year) };
+      return { employee_id: e.id, year, balance: (await balanceOf(e, year)), leave_year: ly ?? { carryover_days: 0, adjustment_days: 0, note: '' }, suggested_carryover: (await suggestedCarryover(e, year)), entitlement_full_year: entitlement(e.vacation_days, year) };
     });
     router.put('/api/hr/employees/:id/leave-years/:year', 'location', async (ctx) => {
       const e = (await getEmployee(app, ctx.locationId, ctx.params.id));
@@ -889,14 +889,14 @@ export const hrModule: Module = {
         q3(adj),
         b.note === undefined ? cur.note : str(b.note, 'Note', { max: 300 }),
       );
-      return { year, balance: balanceOf(e, year) };
+      return { year, balance: (await balanceOf(e, year)) };
     });
 
     // --- calendar, holidays, overview --------------------------------------------------------------------------------------------------------------------
     router.get('/api/hr/holidays', 'location', async (ctx) => {
       const state = ctx.query.get('state') || (await getHrSettings(app, ctx.locationId)).default_state;
       if (!isState(state)) throw bad('Invalid state');
-      return { state, year: yearOf(ctx), holidays: holidays((await yearOf(ctx)), state) };
+      return { state, year: (await yearOf(ctx)), holidays: holidays((await yearOf(ctx)), state) };
     });
 
     const rangeOf = async (ctx: Ctx) => {
@@ -933,10 +933,10 @@ export const hrModule: Module = {
       const day = (await today(app, loc));
       const away = (await db.all<{ type: string; n: number }>(`SELECT type, COUNT(DISTINCT employee_id) AS n FROM hr_absences WHERE location_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ? GROUP BY type`, loc, day, day));
       return {
-        employees: one(`SELECT COUNT(*) AS n FROM hr_employees WHERE location_id = ? AND status = 'active'`, loc),
-        pending_requests: one(`SELECT COUNT(*) AS n FROM hr_absences WHERE location_id = ? AND status = 'requested'`, loc),
+        employees: (await one(`SELECT COUNT(*) AS n FROM hr_employees WHERE location_id = ? AND status = 'active'`, loc)),
+        pending_requests: (await one(`SELECT COUNT(*) AS n FROM hr_absences WHERE location_id = ? AND status = 'requested'`, loc)),
         away_today: Object.fromEntries(away.map((r) => [r.type, r.n])),
-        open_checklists: one(`SELECT COUNT(*) AS n FROM hr_checklists WHERE location_id = ? AND status = 'open'`, loc),
+        open_checklists: (await one(`SELECT COUNT(*) AS n FROM hr_checklists WHERE location_id = ? AND status = 'open'`, loc)),
         settings: (await getHrSettings(app, loc)),
         sensitive_access: (await canSeeSensitive(app, ctx)),
       };
@@ -1071,7 +1071,7 @@ export const hrModule: Module = {
     const KINDS = ['onboarding', 'offboarding'];
 
     router.get('/api/hr/checklist-templates', 'location', async (ctx) => {
-      seedTemplates(ctx.locationId);
+      await seedTemplates(ctx.locationId);
       return { assignees: ASSIGNEES, templates: (await db.all<any>('SELECT * FROM hr_checklist_templates WHERE location_id = ? ORDER BY kind, name', ctx.locationId)).map(templateOut) };
     });
     router.post('/api/hr/checklist-templates', 'location', async (ctx) => {
@@ -1117,7 +1117,7 @@ export const hrModule: Module = {
     router.post('/api/hr/checklists', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const e = (await getEmployee(app, ctx.locationId, String(b.employee_id ?? '')));
-      seedTemplates(ctx.locationId);
+      await seedTemplates(ctx.locationId);
       const t = (await db.get<any>('SELECT * FROM hr_checklist_templates WHERE id = ? AND location_id = ?', String(b.template_id ?? ''), ctx.locationId));
       if (!t) throw bad('Please choose a template');
       const base = (t.kind === 'offboarding' ? e.end_date : e.start_date) ?? (await today(app, ctx.locationId));
@@ -1183,8 +1183,8 @@ export const hrModule: Module = {
         is_hr: isHr(ctx),
         can_sensitive: (await canSeeSensitive(app, ctx)),
         is_manager: !!ctx.user && (await reportsOf(ctx.locationId, ctx.user.id)).length > 0,
-        employee: e ? selfOut(e) : null,
-        balance: e ? balanceOf(e, year) : null,
+        employee: e ? await selfOut(e) : null,
+        balance: e ? await balanceOf(e, year) : null,
         default_state: settings.default_state,
         states: STATES,
       };
@@ -1193,7 +1193,7 @@ export const hrModule: Module = {
       const e = (await selfEmployee(app, ctx));
       if (!e) throw notFound('Your login is not yet linked to an employee');
       const year = (await yearOf(ctx));
-      return { year, balance: balanceOf(e, year) };
+      return { year, balance: (await balanceOf(e, year)) };
     });
     router.get('/api/me/hr/absences', 'location', async (ctx) => {
       const e = (await selfEmployee(app, ctx));
@@ -1220,10 +1220,10 @@ export const hrModule: Module = {
       if (!ctx.user) return [];
       const reports = new Map((await reportsOf(ctx.locationId, ctx.user.id)).map((e) => [e.id, e]));
       if (!reports.size) return [];
-      return (await db
+      const pending = (await db
         .all<AbsenceRow>(`SELECT * FROM hr_absences WHERE location_id = ? AND status = 'requested' ORDER BY start_date`, ctx.locationId))
-        .filter((a) => reports.has(a.employee_id))
-        .map((a) => ({ ...absenceOut(a, reports.get(a.employee_id)), balance: a.type === 'vacation' ? balanceOf(reports.get(a.employee_id)!, Number(a.start_date.slice(0, 4))) : null }));
+        .filter((a) => reports.has(a.employee_id));
+      return await Promise.all(pending.map(async (a) => ({ ...absenceOut(a, reports.get(a.employee_id)), balance: a.type === 'vacation' ? await balanceOf(reports.get(a.employee_id)!, Number(a.start_date.slice(0, 4))) : null })));
     });
     router.post('/api/me/hr/absences/:id/decide', 'location', async (ctx) => {
       const a = (await getAbsence(ctx.locationId, ctx.params.id));

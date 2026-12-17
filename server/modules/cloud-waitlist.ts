@@ -167,7 +167,7 @@ export const cloudWaitlistModule: Module = {
       if (!ids.length || !app.services.pushNotify) return;
       // No address in the notification: it travels through push services; the list in the console has it.
       void Promise.resolve(
-        app.services.pushNotify({
+        (await app.services.pushNotify({
           userIds: ids,
           kind: 'cloud_waitlist',
           title: 'Neu auf der Cloud-Warteliste',
@@ -175,7 +175,7 @@ export const cloudWaitlistModule: Module = {
           url: '/app/agency/cloud?tab=waitlist',
           tag: 'cloud-waitlist',
           urgency: 'low',
-        }),
+        })),
       ).catch((e: Error) => console.error('[cloud-waitlist] push', e.message));
     }
 
@@ -199,7 +199,7 @@ export const cloudWaitlistModule: Module = {
         at,
         at,
       )).changes;
-      if (fresh) return notify(entry);
+      if (fresh) return (await notify(entry));
       await db.run(
         `UPDATE cloud_waitlist SET name = CASE WHEN ? = '' THEN name ELSE ? END, plan = CASE WHEN ? = '' THEN plan ELSE ? END, lang = ?, consent_text = ?, consent_at = ?, ip_hash = ?, updated_at = ? WHERE email = ?`,
         row.name,
@@ -269,7 +269,7 @@ export const cloudWaitlistModule: Module = {
         }
         return answer(f.doi ? 'doi' : 'ok');
       }
-      store(parsed.entry, ctx);
+      await store(parsed.entry, ctx);
       return answer('ok');
     });
 
@@ -312,7 +312,7 @@ export const cloudWaitlistModule: Module = {
       isSaasAdmin(route.method, route.pattern)
         ? async (ctx) => {
             // An existing customer's sub-account keeps its plan changes; a new cloud subscription anywhere else waits for the cloud.
-            if ((await enabled()) && isCloudPlanId(ctx.body?.plan_id) && !app.services.cloud?.tenantOfLocation?.(ctx.params.id))
+            if ((await enabled()) && isCloudPlanId(ctx.body?.plan_id) && !(await app.services.cloud?.tenantOfLocation?.(ctx.params.id)))
               throw new HttpError(409, 'Wartelisten-Modus: Cloud-Tarife gibt es nur für bestehende Cloud-Kunden – neue Cloud-Konten und -Zahlungen sind gesperrt.', { waitlist: true });
             return next(ctx);
           }
@@ -341,7 +341,7 @@ export const cloudWaitlistModule: Module = {
       const items = (await db.all<Row>(`SELECT id, email, name, plan, lang, source, consent_text, consent_at, created_at, updated_at FROM cloud_waitlist ${where} ORDER BY created_at DESC LIMIT 2000`, ...(q ? [like, like] : [])));
       const total = Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM cloud_waitlist'))?.n ?? 0);
       const byPlan = Object.fromEntries((await db.all<{ plan: string; n: number }>('SELECT plan, COUNT(*) AS n FROM cloud_waitlist GROUP BY plan')).map((r) => [r.plan || 'none', r.n]));
-      return { enabled: (await enabled()), reason: (await cloudWaitlistReason(app)), cloud: cloudEnabled(app), via: (await target()) ? 'forms' : 'builtin', forms: target(), privacy_url: privacyUrl(), total, by_plan: byPlan, items };
+      return { enabled: (await enabled()), reason: (await cloudWaitlistReason(app)), cloud: cloudEnabled(app), via: (await target()) ? 'forms' : 'builtin', forms: (await target()), privacy_url: privacyUrl(), total, by_plan: byPlan, items };
     });
     // Export and delete land in the audit log by themselves (modules/security.ts logs every write and every .csv read).
     router.get('/api/cloud/waitlist.csv', 'admin', async () => {

@@ -238,7 +238,9 @@ export const recordAccessModule: Module = {
         }
         // 3. bulk routes only touch what the person may see
         const bulk = BULK[key];
-        if (bulk && limits(r, bulk) && Array.isArray(ctx.body?.ids)) ctx.body = { ...ctx.body, ids: ctx.body.ids.filter((x: unknown) => typeof x === 'string' && permits(app, r, bulk, x)) };
+        if (bulk && limits(r, bulk) && Array.isArray(ctx.body?.ids)) {
+          ctx.body = { ...ctx.body, ids: await asyncFilter(ctx.body.ids, async (x: unknown): Promise<boolean> => typeof x === 'string' && await permits(app, r, bulk, x)) };
+        }
         // 4. a hidden field cannot be written blind
         const entity = writeEntity(route.method, pattern);
         if (entity) {
@@ -246,7 +248,7 @@ export const recordAccessModule: Module = {
           if (hidden.length) throw new HttpError(403, `Das Feld „${hidden[0]}“ ist für dich ausgeblendet – du kannst es nicht ändern`);
         }
         // 5. a new contact must not merge into somebody else's (the upsert would show it to the person who typed the address)
-        if (key === 'POST /api/contacts') assertContactUpsertAllowed(app, r, ctx.body);
+        if (key === 'POST /api/contacts') await assertContactUpsertAllowed(app, r, ctx.body);
         const out = await next(ctx);
         return shape(r, route, ctx, out);
       };
@@ -269,19 +271,19 @@ export const recordAccessModule: Module = {
     };
 
     /** Rows that belong to a contact: the ones of contacts this person may not open are dropped, the phone number goes with a hidden phone field. */
-    const hideContactRows = (r: Resolved, list: { key?: string; field: string; conversation?: string }, out: any): any => {
+    const hideContactRows = async (r: Resolved, list: { key?: string; field: string; conversation?: string }, out: any): Promise<any> => {
       const byContact = r.levels.contacts !== 'all';
       const byConversation = !!list.conversation && r.levels.conversations !== 'all';
       if (!byContact && !byConversation && !r.hidden.contacts.has('phone')) return out;
-      const ok = (x: any) => {
+      const ok = async (x: any) => {
         if (!x || typeof x !== 'object') return true;
-        if (byContact && x[list.field] && !permitsContact(app, r, String(x[list.field]))) return false;
-        if (byConversation && x[list.conversation!] && !permits(app, r, 'conversations', String(x[list.conversation!]))) return false;
+        if (byContact && x[list.field] && !(await permitsContact(app, r, String(x[list.field])))) return false;
+        if (byConversation && x[list.conversation!] && !(await permits(app, r, 'conversations', String(x[list.conversation!])))) return false;
         return true;
       };
-      const keep = (rows: any[]) => rows.filter(ok).map((x) => (x && typeof x === 'object' ? maskContactFields(r, noNumbers(r, x)) : x));
-      if (Array.isArray(out) && !list.key) return keep(out);
-      if (list.key && out && Array.isArray(out[list.key])) return { ...out, [list.key]: keep(out[list.key]) };
+      const keep = async (rows: any[]) => (await asyncFilter(rows, ok)).map((x) => (x && typeof x === 'object' ? maskContactFields(r, noNumbers(r, x)) : x));
+      if (Array.isArray(out) && !list.key) return await keep(out);
+      if (list.key && out && Array.isArray(out[list.key])) return { ...out, [list.key]: await keep(out[list.key]) };
       return out;
     };
     /** A call row names both numbers; the contact's is one of them. */
@@ -290,10 +292,10 @@ export const recordAccessModule: Module = {
     const shape = async (r: Resolved, route: Route, ctx: Ctx, out: any): Promise<any> => {
       if (!out || typeof out !== 'object' || (out as any).__raw) return out;
       const key = `${route.method} ${route.pattern}`;
-      if (CONTACT_LISTS[key]) return hideContactRows(r, CONTACT_LISTS[key], out);
+      if (CONTACT_LISTS[key]) return await hideContactRows(r, CONTACT_LISTS[key], out);
       switch (key) {
         case 'POST /api/contacts':
-          if (limits(r, 'contacts')) claim(r, 'contacts', 'assigned_to', out.id);
+          if (limits(r, 'contacts')) await claim(r, 'contacts', 'assigned_to', out.id);
           return maskRow(r, 'contacts', limits(r, 'contacts') && out.id && !out.assigned_to ? { ...out, assigned_to: r.userId } : out);
         case 'GET /api/contacts/:id':
         case 'PATCH /api/contacts/:id':
@@ -303,16 +305,16 @@ export const recordAccessModule: Module = {
           return c;
         }
         case 'POST /api/companies':
-          if (limits(r, 'companies')) claim(r, 'companies', 'owner_id', out.id);
+          if (limits(r, 'companies')) await claim(r, 'companies', 'owner_id', out.id);
           return maskRow(r, 'companies', limits(r, 'companies') && out.id && !out.owner_id ? { ...out, owner_id: r.userId } : out);
         case 'PATCH /api/companies/:id':
         case 'POST /api/companies/:id/merge':
           return maskRow(r, 'companies', out);
         case 'GET /api/companies/:id':
-          return companyDetail(r, out);
+          return await companyDetail(r, out);
         case 'POST /api/tasks':
         case 'POST /api/pm/tasks':
-          if (limits(r, 'tasks')) claim(r, 'tasks', 'assigned_to', out.id);
+          if (limits(r, 'tasks')) await claim(r, 'tasks', 'assigned_to', out.id);
           return maskRow(r, 'tasks', limits(r, 'tasks') && out.id && !out.assigned_to ? { ...out, assigned_to: r.userId } : out);
         case 'PATCH /api/tasks/:id':
           return maskRow(r, 'tasks', out);
@@ -340,17 +342,17 @@ export const recordAccessModule: Module = {
     };
 
     /** The company page lists its contacts, deals and tasks: only those the person may open. */
-    const companyDetail = (r: Resolved, out: any) => {
+    const companyDetail = async (r: Resolved, out: any) => {
       const o: any = maskRow(r, 'companies', out);
-      if (Array.isArray(o.contacts) && limits(r, 'contacts')) o.contacts = o.contacts.filter((x: any) => !x.record_id || permitsContact(app, r, x.record_id));
+      if (Array.isArray(o.contacts) && limits(r, 'contacts')) o.contacts = await asyncFilter(o.contacts, async (x: any) => !x.record_id || await permitsContact(app, r, x.record_id));
       if (Array.isArray(o.deals) && limits(r, 'deals')) {
-        o.deals = o.deals.filter((x: any) => !x.record_id || permits(app, r, 'deals', x.record_id)).map((x: any) => maskRow(r, 'deals', x));
+        o.deals = (await asyncFilter(o.deals, async (x: any) => !x.record_id || await permits(app, r, 'deals', x.record_id))).map((x: any) => maskRow(r, 'deals', x));
         o.deals_value = o.deals.filter((d: any) => d.status !== 'lost').reduce((n: number, d: any) => n + (d.value || 0), 0);
       }
       if (Array.isArray(o.tasks) && limits(r, 'tasks')) o.tasks = o.tasks.filter((t: any) => taskVisible(r, t));
       const visibleContacts = new Set<string>((o.contacts ?? []).map((x: any) => x.record_id).filter(Boolean));
-      if (Array.isArray(o.contact_tasks)) o.contact_tasks = o.contact_tasks.filter((t: any) => !t.contact_id || visibleContacts.has(t.contact_id) || permitsContact(app, r, t.contact_id));
-      if (Array.isArray(o.timeline) && limits(r, 'contacts')) o.timeline = o.timeline.filter((x: any) => !x.contact_id || permitsContact(app, r, x.contact_id));
+      if (Array.isArray(o.contact_tasks)) o.contact_tasks = await asyncFilter(o.contact_tasks, async (t: any) => !t.contact_id || visibleContacts.has(t.contact_id) || await permitsContact(app, r, t.contact_id));
+      if (Array.isArray(o.timeline) && limits(r, 'contacts')) o.timeline = await asyncFilter(o.timeline, async (x: any) => !x.contact_id || await permitsContact(app, r, x.contact_id));
       if (o.deals_value !== undefined && r.hidden.deals.has('value')) o.deals_value = 0;
       return o;
     };
@@ -439,17 +441,17 @@ export const recordAccessModule: Module = {
         unassigned: s.unassigned_visible ? 'show' : 'hide',
         entities: ENTITIES.map((e) => ({ key: e, label: ENTITY_LABEL[e], hideable: HIDEABLE[e] })),
         levels: LEVELS.map((l) => ({ key: l, label: LEVEL_LABEL[l] })),
-        custom_fields: customFields(ctx.locationId),
-        rules: rulesOut(ctx.locationId),
+        custom_fields: await customFields(ctx.locationId),
+        rules: await rulesOut(ctx.locationId),
         people: (await peopleOf(app, ctx.locationId, '')).map((p) => ({ id: p.id, name: p.name, email: p.email, role: p.role })),
-        teams: teamsOut(ctx.locationId),
-        can_configure: canConfig(ctx),
+        teams: await teamsOut(ctx.locationId),
+        can_configure: await canConfig(ctx),
       };
     });
-    router.get('/api/sales/access/me', 'location', async (ctx) => ({ ...describe((await who(ctx))), enabled: (await settingsOf(app, ctx.locationId)).enabled, can_configure: canConfig(ctx) }));
+    router.get('/api/sales/access/me', 'location', async (ctx) => ({ ...describe((await who(ctx))), enabled: (await settingsOf(app, ctx.locationId)).enabled, can_configure: await canConfig(ctx) }));
 
     router.put('/api/sales/access', 'location', async (ctx) => {
-      mustConfig(ctx);
+      await mustConfig(ctx);
       const b = ctx.body ?? {};
       const loc = ctx.locationId;
       const cur = (await settingsOf(app, loc));
@@ -482,17 +484,17 @@ export const recordAccessModule: Module = {
           ctx.user?.id ?? null,
         );
         const rules = b.rules ?? {};
-        if (rules.default !== undefined) save('default', '', rules.default ?? {});
+        if (rules.default !== undefined) await save('default', '', rules.default ?? {});
         for (const [uid, v] of Object.entries<any>(rules.users ?? {})) {
           if (!people.has(uid)) throw bad('Eine der Personen gehört nicht zu diesem Sub-Account');
-          save('user', uid, v);
+          await save('user', uid, v);
         }
         for (const [tid, v] of Object.entries<any>(rules.teams ?? {})) {
           if (!teams.has(tid)) throw bad('Eines der Teams gibt es nicht');
-          save('team', tid, v);
+          await save('team', tid, v);
         }
       });
-      return { ok: true, enabled, unassigned, rules: rulesOut(loc) };
+      return { ok: true, enabled, unassigned, rules: await rulesOut(loc) };
     });
 
     // --- teams ---------------------------------------------------------------------------------------------------------------------
@@ -517,18 +519,18 @@ export const recordAccessModule: Module = {
     };
 
     router.post('/api/sales/teams', 'location', async (ctx) => {
-      mustConfig(ctx);
+      await mustConfig(ctx);
       const name = str(ctx.body?.name, 'Name', { required: true, max: 80 });
       if ((await db.get('SELECT 1 AS x FROM sales_teams WHERE location_id = ? AND lower(name) = lower(?)', ctx.locationId, name))) throw bad('Ein Team mit diesem Namen gibt es schon');
       const team = { id: id(), location_id: ctx.locationId, name, description: str(ctx.body?.description, 'Beschreibung', { max: 300 }), created_at: now() };
       await db.tx(async () => {
         await db.insert('sales_teams', team);
-        if (ctx.body?.members !== undefined) setMembers(ctx.locationId, team.id, ctx.body.members);
+        if (ctx.body?.members !== undefined) await setMembers(ctx.locationId, team.id, ctx.body.members);
       });
       return (await teamsOut(ctx.locationId)).find((t) => t.id === team.id);
     });
     router.patch('/api/sales/teams/:id', 'location', async (ctx) => {
-      mustConfig(ctx);
+      await mustConfig(ctx);
       const tid = (await teamOf(ctx));
       const patch: Record<string, any> = {};
       if (ctx.body?.name !== undefined) {
@@ -538,12 +540,12 @@ export const recordAccessModule: Module = {
       if (ctx.body?.description !== undefined) patch.description = str(ctx.body.description, 'Beschreibung', { max: 300 });
       await db.tx(async () => {
         if (Object.keys(patch).length) await db.update('sales_teams', tid, patch, ctx.locationId);
-        if (ctx.body?.members !== undefined) setMembers(ctx.locationId, tid, ctx.body.members);
+        if (ctx.body?.members !== undefined) await setMembers(ctx.locationId, tid, ctx.body.members);
       });
       return (await teamsOut(ctx.locationId)).find((t) => t.id === tid);
     });
     router.delete('/api/sales/teams/:id', 'location', async (ctx) => {
-      mustConfig(ctx);
+      await mustConfig(ctx);
       const tid = (await teamOf(ctx));
       await db.tx(async () => {
         await db.run('DELETE FROM record_access_rules WHERE location_id = ? AND subject_type = ? AND subject_id = ?', ctx.locationId, 'team', tid);

@@ -24,7 +24,7 @@ const JUMP_KEYS = ['target', 'timeout_target'] as const;
 
 interface ImportKit {
   reId: (steps: Step[], map: Map<string, string>) => Step[];
-  warningsFor: (loc: string, steps: Step[], trigger: unknown) => string[];
+  warningsFor: (loc: string, steps: Step[], trigger: unknown) => Promise<string[]>;
   stripSecrets: (steps: Step[]) => Step[];
   refsOf: (steps: Step[], trigger: unknown) => string[];
 }
@@ -81,7 +81,7 @@ export const workflowClipboardModule: Module = {
           }
         }
       });
-      return { steps, warnings: [...warnings, ...kit().warningsFor(ctx.locationId, steps, undefined)].slice(0, 40), count: fresh.size };
+      return { steps, warnings: [...warnings, ...(await kit().warningsFor(ctx.locationId, steps, undefined))].slice(0, 40), count: fresh.size };
     });
   },
 };

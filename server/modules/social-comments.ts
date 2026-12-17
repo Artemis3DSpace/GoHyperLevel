@@ -165,7 +165,7 @@ export const socialCommentsModule: Module = {
     app.services.workflowTriggerFilters = { ...(app.services.workflowTriggerFilters ?? {}), [TRIGGER]: (c: any, d: any) => !c.platform || c.platform === d.platform };
 
     const kit = () => app.services.metaKit as
-      | { accountFor(hook: string, secret: string, ch: MetaChannel, accountId: string): string | undefined; ids(loc: string): any; graph(loc: string, ch: MetaChannel, method: string, path: string, body?: unknown, accountId?: string): Promise<any> }
+      | { accountFor(hook: string, secret: string, ch: MetaChannel, accountId: string): Promise<string | undefined>; ids(loc: string): Promise<any>; graph(loc: string, ch: MetaChannel, method: string, path: string, body?: unknown, accountId?: string): Promise<any> }
       | undefined;
     const metaChannel = (p: CommentPlatform): MetaChannel => (p === 'instagram' ? 'instagram' : 'messenger');
 
@@ -191,7 +191,7 @@ export const socialCommentsModule: Module = {
     };
     const settingsOut = async (loc: string) => {
       const s = (await settingsOf(loc));
-      const ids = kit()?.ids(loc);
+      const ids = await kit()?.ids(loc);
       return {
         ...s,
         sources: {
@@ -248,7 +248,7 @@ export const socialCommentsModule: Module = {
       // Blocked senders (inbox-spam): archived silently, no event.
       const claim = await inboundGate(app, { locationId: loc, contactId, channel: CHANNEL });
       if (claim) return (await claim.archive(conversationId, msg.id), true);
-      logActivity(app, loc, contactId, 'comment.received', `${label}: ${preview(c.text) || '(no text)'}`);
+      await logActivity(app, loc, contactId, 'comment.received', `${label}: ${preview(c.text) || '(no text)'}`);
       app.events.emit(loc, 'message.inbound', { contactId, contact: (await getContact(app, loc, contactId)), message: msg });
       app.events.emit(loc, TRIGGER, { contactId, commentId: row.id, platform: c.platform, text: c.text, postId: c.postId, permalink: c.permalink });
       return true;
@@ -260,7 +260,7 @@ export const socialCommentsModule: Module = {
       ...(app.services.metaWebhookHooks ?? []),
       async ({ payload, secret, locationId }: { payload: any; secret: string; locationId: string }) => {
         for (const ev of parseComments(payload)) {
-          const loc = kit()?.accountFor(locationId, secret, metaChannel(ev.platform), ev.accountId);
+          const loc = await kit()?.accountFor(locationId, secret, metaChannel(ev.platform), ev.accountId);
           if (!loc || !(await settingsOf(loc)).meta) continue;
           await ingest(loc, {
             platform: ev.platform,
@@ -318,7 +318,7 @@ export const socialCommentsModule: Module = {
       let n = 0;
       if (s.youtube && nangoConn(loc, 'youtube')) n += await pollYouTube(loc, s.youtube_since).catch((e) => (errors.push((e as Error).message), 0));
       if (s.linkedin && s.linkedin_org && nangoConn(loc, 'linkedin')) n += await pollLinkedIn(loc, s.linkedin_org, s.linkedin_since).catch((e) => (errors.push((e as Error).message), 0));
-      saveSettings(loc, { ...(await settingsOf(loc)), last_poll_at: now(), last_error: errors.length ? errors.join(' · ').slice(0, 500) : null });
+      await saveSettings(loc, { ...(await settingsOf(loc)), last_poll_at: now(), last_error: errors.length ? errors.join(' · ').slice(0, 500) : null });
       return { new: n, errors };
     };
     let polling = false;
@@ -392,7 +392,7 @@ export const socialCommentsModule: Module = {
         if (b.linkedin && !s.linkedin) s.linkedin_since = now();
         s.linkedin = !!b.linkedin;
       }
-      saveSettings(ctx.locationId, s);
+      await saveSettings(ctx.locationId, s);
       return (await settingsOut(ctx.locationId));
     });
     router.post('/api/social-comments/poll', 'location', (ctx) => poll(ctx.locationId));

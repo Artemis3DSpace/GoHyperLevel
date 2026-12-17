@@ -220,7 +220,7 @@ export class PhoneSession {
     const retryable = (e as any).retryable === true;
     if (retryable && this.sttRetries < 2) {
       this.sttRetries++;
-      call.note('stt_retry', true, `Spracherkennung neu verbunden: ${e.message.slice(0, 160)}`);
+      await call.note('stt_retry', true, `Spracherkennung neu verbunden: ${e.message.slice(0, 160)}`);
       try {
         this.stt?.close();
         this.stt = await call.openStt(this.handlers());
@@ -301,7 +301,7 @@ export class PhoneSession {
         reply = await r.job;
       }
     } catch (e) {
-      call.note('turn_error', false, (e as Error).message.slice(0, 200));
+      await call.note('turn_error', false, (e as Error).message.slice(0, 200));
     } finally {
       clearTimeout(this.timers.filler);
     }
@@ -335,11 +335,11 @@ export class PhoneSession {
     }
     if (o.metrics) {
       if (outcome === 'interrupted') o.metrics.interrupted = true;
-      call.metrics(o.metrics);
+      await call.metrics(o.metrics);
     }
     if (this.phase !== 'live') return;
     if (outcome === 'error') {
-      call.note('tts_error', false, error.slice(0, 200));
+      await call.note('tts_error', false, error.slice(0, 200));
       // The line is spoken by Twilio's voice instead; the call goes on (or ends the way the agent wanted).
       if (reply.then === 'listen') return void this.degradeNow(reply.say, `Sprachausgabe: ${error}`);
       return void this.finish(reply.twiml || reply.next, `${reply.then}-fallback`);

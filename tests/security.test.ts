@@ -11,7 +11,7 @@ import { rotateDataKey } from '../server/services/key-rotation.js';
 import { deliverSms, oneLine } from '../server/services/messaging.js';
 import { isPrivateIp, safeFetch } from '../server/services/net.js';
 import { callRoute } from '../server/services/route-call.js';
-import { startTestApp } from './helpers.js';
+import { DEFAULT_TEST_DATABASE_URL, resetPostgresSchema, startTestApp, testWorkerSchema } from './helpers.js';
 import { client } from './security-fixtures.js';
 
 /** Regression tests for the findings of docs/security-review-2026-10.md (one block per finding). */
@@ -45,41 +45,41 @@ describe('secrets at rest', () => {
     t = await startTestApp();
     await t.setup();
   });
-  afterAll(async () => t.close());
+  afterAll(async () => (await t.close()));
 
   it('stores SMTP/SMS credentials of a sub-account sealed, masks them in responses and opens them for sending', async () => {
     const r = await t.api.patch('/api/location', { settings: { email: { provider: 'smtp', host: 'smtp.example.com', user: 'u', pass: 'SMTP-PLAIN-PW' }, sms: { provider: 'twilio', accountSid: 'AC1', authToken: 'TWILIO-PLAIN-TOKEN' } } });
     expect(r.status).toBe(200);
     expect(JSON.stringify(r.data)).not.toMatch(/SMTP-PLAIN-PW|TWILIO-PLAIN-TOKEN/);
-    const raw = t.app.db.get('SELECT settings FROM locations WHERE id = ?', t.api.location)!.settings;
+    const raw = (await t.app.db.get('SELECT settings FROM locations WHERE id = ?', t.api.location))!.settings;
     expect(raw).not.toMatch(/SMTP-PLAIN-PW|TWILIO-PLAIN-TOKEN/);
     expect(JSON.parse(raw).email.pass).toMatch(/^v1:/);
-    expect(t.app.location(t.api.location)!.settings.email.pass).toBe('SMTP-PLAIN-PW');
+    expect((await t.app.location(t.api.location))!.settings.email.pass).toBe('SMTP-PLAIN-PW');
     // A save with the masked value keeps the secret; other writers (invoice counter, inbound key) keep it sealed.
     await t.api.patch('/api/location', { settings: { email: { pass: '••••••', host: 'smtp2.example.com' } } });
     await t.api.post('/api/invoices', { items: [{ name: 'x', qty: 1, price_cents: 100 }] });
     await t.api.get('/api/settings/inbound');
-    const after = t.app.db.get('SELECT settings FROM locations WHERE id = ?', t.api.location)!.settings;
+    const after = (await t.app.db.get('SELECT settings FROM locations WHERE id = ?', t.api.location))!.settings;
     expect(after).not.toMatch(/SMTP-PLAIN-PW|TWILIO-PLAIN-TOKEN/);
     expect(JSON.parse(after).inbound_key).toMatch(/^v1:/);
-    expect(t.app.location(t.api.location)!.settings.email).toMatchObject({ pass: 'SMTP-PLAIN-PW', host: 'smtp2.example.com' });
+    expect((await t.app.location(t.api.location))!.settings.email).toMatchObject({ pass: 'SMTP-PLAIN-PW', host: 'smtp2.example.com' });
     // The inbound key is not readable through the sub-account profile (members without the settings area).
-    expect(JSON.stringify((await t.api.get('/api/location')).data)).not.toContain(t.app.location(t.api.location)!.settings.inbound_key);
+    expect(JSON.stringify((await t.api.get('/api/location')).data)).not.toContain((await t.app.location(t.api.location))!.settings.inbound_key);
   });
 
-  it('seals plain-text credentials an older version left in the settings on first read', () => {
+  it('seals plain-text credentials an older version left in the settings on first read', async () => {
     const loc = t.api.location;
-    const s = JSON.parse(t.app.db.get('SELECT settings FROM locations WHERE id = ?', loc)!.settings);
+    const s = JSON.parse((await t.app.db.get('SELECT settings FROM locations WHERE id = ?', loc))!.settings);
     s.sms.authToken = 'OLD-PLAIN';
-    t.app.db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(s), loc);
-    expect(t.app.location(loc)!.settings.sms.authToken).toBe('OLD-PLAIN');
-    expect(t.app.db.get('SELECT settings FROM locations WHERE id = ?', loc)!.settings).not.toContain('OLD-PLAIN');
+    await t.app.db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(s), loc);
+    expect((await t.app.location(loc))!.settings.sms.authToken).toBe('OLD-PLAIN');
+    expect((await t.app.db.get('SELECT settings FROM locations WHERE id = ?', loc))!.settings).not.toContain('OLD-PLAIN');
   });
 
   it('keeps 2FA secrets sealed', async () => {
     const setup = (await t.api.post('/api/me/2fa/setup')).data;
     expect(setup.secret).toMatch(/^[A-Z2-7]+$/);
-    const row = t.app.db.get('SELECT totp_secret FROM users WHERE email = ?', 'chef@example.com')!;
+    const row = (await t.app.db.get('SELECT totp_secret FROM users WHERE email = ?', 'chef@example.com'))!;
     expect(row.totp_secret).toMatch(/^v1:/);
     expect(openIfSealed(t.app, row.totp_secret)).toBe(setup.secret);
   });
@@ -87,7 +87,7 @@ describe('secrets at rest', () => {
   it('keeps webhook signing secrets sealed and signs with HMAC-SHA256 as well', async () => {
     const wh = (await t.api.post('/api/webhooks', { url: 'https://example.com/in' })).data;
     expect(wh.secret).toHaveLength(24);
-    expect(t.app.db.get('SELECT secret FROM webhooks WHERE id = ?', wh.id)!.secret).toMatch(/^v1:/);
+    expect((await t.app.db.get('SELECT secret FROM webhooks WHERE id = ?', wh.id))!.secret).toMatch(/^v1:/);
     expect((await t.api.get('/api/webhooks')).data.find((h: any) => h.id === wh.id).secret).toBe(wh.secret);
     const calls: any[] = [];
     t.app.services.restHookFetch = async (url: string, init: any) => {
@@ -95,7 +95,7 @@ describe('secrets at rest', () => {
       return { status: 200, ok: true, headers: {}, text: async () => 'ok' };
     };
     const hook = (await t.api.post('/api/hooks', { target_url: 'https://hooks.example.com/x', event: 'contact.created' })).data;
-    expect(t.app.db.get('SELECT secret FROM rest_hooks WHERE id = ?', hook.id)!.secret).toMatch(/^v1:/);
+    expect((await t.app.db.get('SELECT secret FROM rest_hooks WHERE id = ?', hook.id))!.secret).toMatch(/^v1:/);
     await t.api.post('/api/contacts', { email: 'hmac@example.com' });
     await t.app.events.flush();
     const c = calls.find((x) => x.url === 'https://hooks.example.com/x');
@@ -106,34 +106,36 @@ describe('secrets at rest', () => {
 describe('key rotation (npm run rotate-secret)', () => {
   it('re-seals every stored secret with a new data key; the old key stays as fallback', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pghl-rot-'));
-    const base = { port: 0, host: '127.0.0.1', dataDir: dir, dbFile: join(dir, 'x.db'), baseUrl: 'http://localhost', webDir: dir, behindProxy: false, tickMs: 0, secret: 'rot-secret' };
-    const one = createApp(base, MODULES);
+    const schema = testWorkerSchema('sec_rot');
+    const skip = await resetPostgresSchema(DEFAULT_TEST_DATABASE_URL, schema);
+    const base = { port: 0, host: '127.0.0.1', dataDir: dir, databaseUrl: DEFAULT_TEST_DATABASE_URL, postgresSchema: schema, postgresMaxConnections: 4, skipMigrations: skip, baseUrl: 'http://localhost', webDir: dir, behindProxy: false, tickMs: 0, secret: 'rot-secret' };
+    const one = await createApp(base, MODULES);
     const db = one.app.db;
-    db.insert('users', { id: 'u1', email: 'a@b.de', name: 'A', password_hash: 'x', role: 'admin', locations: '[]', created_at: new Date().toISOString(), totp_secret: sealWith(base, 'TOTPSECRET') });
-    const loc = (await import('../server/modules/core.js')).createLocation(db, 'Rot');
-    db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ email: { provider: 'smtp', pass: sealWith(base, 'SMTP') } }), loc.id);
-    db.run(`INSERT INTO agency_settings (key, value) VALUES ('blob', ?)`, JSON.stringify({ nested: { key_sealed: sealWith(base, 'NESTED') } }));
+    await db.insert('users', { id: 'u1', email: 'a@b.de', name: 'A', password_hash: 'x', role: 'admin', locations: '[]', created_at: new Date().toISOString(), totp_secret: sealWith(base, 'TOTPSECRET') });
+    const loc = await (await import('../server/modules/core.js')).createLocation(db, 'Rot');
+    await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ email: { provider: 'smtp', pass: sealWith(base, 'SMTP') } }), loc.id);
+    await db.run(`INSERT INTO agency_settings (key, value) VALUES ('blob', ?)`, JSON.stringify({ nested: { key_sealed: sealWith(base, 'NESTED') } }));
     await one.close();
 
-    const dry = rotateDataKey({ dataDir: dir, dbFile: base.dbFile, secret: base.secret, dryRun: true });
+    const dry = await rotateDataKey({ dataDir: dir, databaseUrl: DEFAULT_TEST_DATABASE_URL, postgresSchema: schema, secret: base.secret, dryRun: true });
     // Ours plus whatever modules sealed on start (e.g. the web-push key).
     expect(dry.values).toBeGreaterThanOrEqual(3);
     expect(dry.tables).toEqual(expect.arrayContaining(['users', 'locations', 'agency_settings']));
-    const r = rotateDataKey({ dataDir: dir, dbFile: base.dbFile, secret: base.secret });
+    const r = await rotateDataKey({ dataDir: dir, databaseUrl: DEFAULT_TEST_DATABASE_URL, postgresSchema: schema, secret: base.secret });
     expect(r).toMatchObject({ values: dry.values, failed: [], wroteKeyFile: true });
     expect(readFileSync(join(dir, 'data.key'), 'utf8').trim()).toBe(r.newKey);
 
-    const two = createApp({ ...base, dataKey: r.newKey }, MODULES);
-    const totp = two.app.db.get('SELECT totp_secret FROM users WHERE id = ?', 'u1')!.totp_secret;
+    const two = await createApp({ ...base, skipMigrations: true, dataKey: r.newKey }, MODULES);
+    const totp = (await two.app.db.get('SELECT totp_secret FROM users WHERE id = ?', 'u1'))!.totp_secret;
     expect(totp).toMatch(new RegExp(`^v2:${r.kid}:`));
     expect(openWith(two.app.config, totp)).toBe('TOTPSECRET');
-    expect(two.app.location(loc.id)!.settings.email.pass).toBe('SMTP');
-    const blob = JSON.parse(two.app.db.get(`SELECT value FROM agency_settings WHERE key = 'blob'`)!.value);
+    expect((await two.app.location(loc.id))!.settings.email.pass).toBe('SMTP');
+    const blob = JSON.parse((await two.app.db.get(`SELECT value FROM agency_settings WHERE key = 'blob'`))!.value);
     expect(openWith(two.app.config, blob.nested.key_sealed)).toBe('NESTED');
     await two.close();
 
     // A second rotation keeps the first key in data.key.previous.
-    const r2 = rotateDataKey({ dataDir: dir, dbFile: base.dbFile, secret: base.secret, dataKey: r.newKey });
+    const r2 = await rotateDataKey({ dataDir: dir, databaseUrl: DEFAULT_TEST_DATABASE_URL, postgresSchema: schema, secret: base.secret, dataKey: r.newKey });
     expect(r2.failed).toEqual([]);
     expect(readFileSync(join(dir, 'data.key.previous'), 'utf8')).toContain(r.newKey);
     rmSync(dir, { recursive: true, force: true });
@@ -180,11 +182,11 @@ describe('SSRF guard', () => {
     t = await startTestApp();
     await t.setup();
   });
-  afterAll(async () => t.close());
+  afterAll(async () => (await t.close()));
 
   it('iCal import URLs go through the guard (the old host-name blocklist missed mapped IPv6 and DNS names)', async () => {
     const cal = (await t.api.post('/api/calendars', { name: 'iCal' })).data;
-    t.app.db.run(`UPDATE calendars SET settings = json_set(settings, '$.ical_import', json(?)) WHERE id = ?`, JSON.stringify(['https://[::ffff:7f00:1]/x.ics']), cal.id);
+    await t.app.db.run(`UPDATE calendars SET settings = json_set(settings, '$.ical_import', json(?)) WHERE id = ?`, JSON.stringify(['https://[::ffff:7f00:1]/x.ics']), cal.id);
     const status = await syncCalendar(t.app, cal.id);
     expect(status.ok).toBe(false);
     expect(status.message).toMatch(/intern/);
@@ -211,7 +213,7 @@ describe('cross-tenant fixes', () => {
     await t.setup();
     other = (await t.api.post('/api/locations', { name: 'Andere' })).data.id;
   });
-  afterAll(async () => t.close());
+  afterAll(async () => (await t.close()));
 
   it('a document link filed under another project is not moved by a member or key', async () => {
     const admin = client(t.base, { cookie: t.api.cookie, 'x-pghl': '1' });
@@ -221,7 +223,7 @@ describe('cross-tenant fixes', () => {
     await member('POST', '/api/auth/login', { email: 'm@example.com', password: 'passwort-1' });
     const r = await member('POST', '/api/docs', { url: 'https://example.com/private-doc', title: 'Meins' });
     expect(r.status).toBe(409);
-    expect(t.app.db.get('SELECT location_id, title FROM docs WHERE id = ?', doc.id)).toMatchObject({ location_id: other, title: 'Geheim' });
+    expect(await t.app.db.get('SELECT location_id, title FROM docs WHERE id = ?', doc.id)).toMatchObject({ location_id: other, title: 'Geheim' });
   });
 
   it('snapshots never carry a calendar feed token or private iCal URLs into another sub-account', async () => {
@@ -229,16 +231,16 @@ describe('cross-tenant fixes', () => {
     const cal = (await t.api.post('/api/calendars', { name: 'Privat' })).data;
     const feed = (await t.api.get(`/api/calendars/${cal.id}/feed`)).data.url as string;
     const tok = feed.split('/cal/')[1].replace('.ics', '');
-    t.app.db.run(`UPDATE calendars SET settings = json_set(settings, '$.ical_import', json(?)) WHERE id = ?`, JSON.stringify(['https://calendar.google.com/calendar/ical/private-abc/basic.ics']), cal.id);
+    await t.app.db.run(`UPDATE calendars SET settings = json_set(settings, '$.ical_import', json(?)) WHERE id = ?`, JSON.stringify(['https://calendar.google.com/calendar/ical/private-abc/basic.ics']), cal.id);
     const snap = (await admin('POST', '/api/snapshots', { location_id: t.api.location, name: 'Vorlage' })).data;
     const raw = JSON.stringify((await admin('GET', `/api/snapshots/${snap.id}/download`)).data);
     expect(raw).not.toContain(tok);
     expect(raw).not.toContain('private-abc');
     expect((await admin('POST', `/api/snapshots/${snap.id}/apply`, { location_id: other })).status).toBe(200);
-    const copy = t.app.db.get(`SELECT settings FROM calendars WHERE location_id = ? AND name = 'Privat'`, other)!;
+    const copy = (await t.app.db.get(`SELECT settings FROM calendars WHERE location_id = ? AND name = 'Privat'`, other))!;
     expect(copy.settings).not.toContain(tok);
     // A token an old snapshot already copied: the feed serves nothing, and the owner gets a new one.
-    t.app.db.run(`UPDATE calendars SET settings = json_set(settings, '$.feed_token', ?) WHERE location_id = ? AND name = 'Privat'`, tok, other);
+    await t.app.db.run(`UPDATE calendars SET settings = json_set(settings, '$.feed_token', ?) WHERE location_id = ? AND name = 'Privat'`, tok, other);
     expect((await t.api.raw(`/cal/${tok}.ics`)).status).toBe(404);
     const renewed = (await t.api.get(`/api/calendars/${cal.id}/feed`)).data.url as string;
     expect(renewed).not.toContain(tok);
@@ -281,10 +283,10 @@ describe('authentication', () => {
 
     const t = await startTestApp();
     await t.setup();
-    t.app.db.run('UPDATE users SET password_hash = ? WHERE email = ?', legacy, 'chef@example.com');
+    await t.app.db.run('UPDATE users SET password_hash = ? WHERE email = ?', legacy, 'chef@example.com');
     t.api.clearCookie();
     expect((await t.api.post('/api/auth/login', { email: 'chef@example.com', password: 'alt-passwort' })).status).toBe(200);
-    expect(t.app.db.get('SELECT password_hash FROM users WHERE email = ?', 'chef@example.com')!.password_hash).toMatch(/^scrypt\$32768\$/);
+    expect((await t.app.db.get('SELECT password_hash FROM users WHERE email = ?', 'chef@example.com'))!.password_hash).toMatch(/^scrypt\$32768\$/);
     await t.close();
   });
 
@@ -293,13 +295,13 @@ describe('authentication', () => {
     t = await startTestApp();
     await t.setup();
   });
-  afterAll(async () => t.close());
+  afterAll(async () => (await t.close()));
 
   it('a session id brought to the login never survives it (fixation)', async () => {
     const planted = t.api.cookie.split('=')[1];
     const r = await t.api.post('/api/auth/login', { email: 'chef@example.com', password: 'geheim123' });
     expect(r.status).toBe(200);
-    expect(t.app.db.get('SELECT 1 AS x FROM sessions WHERE token_hash = ?', (await import('../server/core/util.js')).sha256(decodeURIComponent(planted)))).toBeUndefined();
+    expect(await t.app.db.get('SELECT 1 AS x FROM sessions WHERE token_hash = ?', (await import('../server/core/util.js')).sha256(decodeURIComponent(planted)))).toBeUndefined();
     expect(t.api.cookie.split('=')[1]).not.toBe(planted);
   });
 
@@ -310,7 +312,7 @@ describe('authentication', () => {
     expect((await member('GET', '/api/me')).status).toBe(200);
     expect((await t.api.patch(`/api/users/${u.id}`, { password: 'neues-passwort-2' })).status).toBe(200);
     expect((await member('GET', '/api/me')).status).toBe(401);
-    const audit = t.app.db.all(`SELECT action FROM audit_log WHERE action LIKE 'login%'`).map((r) => r.action);
+    const audit = (await t.app.db.all(`SELECT action FROM audit_log WHERE action LIKE 'login%'`)).map((r) => r.action);
     expect(audit).toContain('login');
   });
 
@@ -327,7 +329,9 @@ describe('authentication', () => {
 
   it('wrong 2FA codes from many addresses lock the account (not only the IP)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pghl-2fa-'));
-    const inst = createApp({ port: 0, host: '127.0.0.1', dataDir: dir, dbFile: join(dir, 'x.db'), baseUrl: 'http://localhost', webDir: dir, behindProxy: true, tickMs: 0, secret: 's' }, MODULES);
+    const schema = testWorkerSchema('sec_2fa');
+    const skip = await resetPostgresSchema(DEFAULT_TEST_DATABASE_URL, schema);
+    const inst = await createApp({ port: 0, host: '127.0.0.1', dataDir: dir, databaseUrl: DEFAULT_TEST_DATABASE_URL, postgresSchema: schema, postgresMaxConnections: 4, skipMigrations: skip, baseUrl: 'http://localhost', webDir: dir, behindProxy: true, tickMs: 0, secret: 's' }, MODULES);
     const server = await inst.listen();
     const base = `http://127.0.0.1:${(server.address() as any).port}`;
     const admin = client(base, { 'x-pghl': '1' });
@@ -345,7 +349,7 @@ describe('authentication', () => {
     // Even the right code waits now.
     const c = client(base, { 'x-forwarded-for': '198.51.100.7' });
     expect((await c('POST', '/api/auth/login', { email: 'two@example.com', password: 'geheim123', code: totp(setup.secret) })).status).toBe(429);
-    expect(inst.app.db.all(`SELECT action FROM audit_log WHERE action = 'login.2fa_failed'`).length).toBe(10);
+    expect((await inst.app.db.all(`SELECT action FROM audit_log WHERE action = 'login.2fa_failed'`)).length).toBe(10);
     await inst.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -359,7 +363,9 @@ describe('transport, headers and request limits', () => {
     writeFileSync(join(dir, 'web', 'index.html'), '<!doctype html><title>app</title>');
     mkdirSync(join(dir, 'web-secret'), { recursive: true });
     writeFileSync(join(dir, 'web-secret', 'x.txt'), 'top secret');
-    const inst = createApp({ port: 0, host: '127.0.0.1', dataDir: dir, dbFile: join(dir, 'x.db'), baseUrl: 'https://crm.example.com', webDir: join(dir, 'web'), behindProxy: true, tickMs: 0, secret: 's', ...over }, MODULES);
+    const schema = testWorkerSchema('sec_hdr');
+    const skip = await resetPostgresSchema(DEFAULT_TEST_DATABASE_URL, schema);
+    const inst = await createApp({ port: 0, host: '127.0.0.1', dataDir: dir, databaseUrl: DEFAULT_TEST_DATABASE_URL, postgresSchema: schema, postgresMaxConnections: 4, skipMigrations: skip, baseUrl: 'https://crm.example.com', webDir: join(dir, 'web'), behindProxy: true, tickMs: 0, secret: 's', ...over }, MODULES);
     const server = await inst.listen();
     const base = `http://127.0.0.1:${(server.address() as any).port}`;
     return { inst, base, close: async () => (await inst.close(), rmSync(dir, { recursive: true, force: true })) };
@@ -441,7 +447,7 @@ describe('uploads, exports and redirects', () => {
     t = await startTestApp();
     await t.setup();
   });
-  afterAll(async () => t.close());
+  afterAll(async () => (await t.close()));
 
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   it('stores uploads under an extension from the checked type, never the client name', async () => {

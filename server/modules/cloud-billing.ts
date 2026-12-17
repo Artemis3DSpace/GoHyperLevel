@@ -46,28 +46,28 @@ export async function reconcileTenant(app: App, t: Tenant, at: Date, s: CloudSet
   // 1. A trial without payment data ran out → read-only, nothing is overdue.
   if (sub.billing === 'manual' && sub.status === 'trialing' && sub.trial_end && sub.trial_end <= iso) {
     sub = (await upsertSubscription(app, { location_id: t.location_id, plan_id: sub.plan_id, ...transition(sub, 'paused', at, s.grace_days) }));
-    logCloudEvent(app, t.id, 'trial_expired', `Testphase ohne Abo beendet (${fmtDay(sub.trial_end)})`);
-    logSaasEvent(app, t.location_id, 'paused', 'Testphase abgelaufen – Konto schreibgeschützt');
-    void sendCloudMail(app, 'trial_expired', to, { ...who, retention_days: s.retention_days, link }, { tenantId: t.id, dedupe: 'trial_expired' });
+    await logCloudEvent(app, t.id, 'trial_expired', `Testphase ohne Abo beendet (${fmtDay(sub.trial_end)})`);
+    await logSaasEvent(app, t.location_id, 'paused', 'Testphase abgelaufen – Konto schreibgeschützt');
+    await sendCloudMail(app, 'trial_expired', to, { ...who, retention_days: s.retention_days, link }, { tenantId: t.id, dedupe: 'trial_expired' });
   }
   // 2. …and a reminder three days before.
   if (sub.billing === 'manual' && sub.status === 'trialing' && sub.trial_end && new Date(sub.trial_end).getTime() - at.getTime() <= 3 * 864e5) {
-    void sendCloudMail(app, 'trial_ending', to, { ...who, days: Math.max(1, Math.ceil((new Date(sub.trial_end).getTime() - at.getTime()) / 864e5)), trial_end: fmtDay(sub.trial_end), link, card: '' }, { tenantId: t.id, dedupe: 'trial_ending' });
+    await sendCloudMail(app, 'trial_ending', to, { ...who, days: Math.max(1, Math.ceil((new Date(sub.trial_end).getTime() - at.getTime()) / 864e5)), trial_end: fmtDay(sub.trial_end), link, card: '' }, { tenantId: t.id, dedupe: 'trial_ending' });
   }
   // 3. A comped plan with an end date.
   if (t.comped && t.comp_until && t.comp_until <= iso && sub.billing === 'manual' && !readOnlyNow(sub.status)) {
     sub = (await upsertSubscription(app, { location_id: t.location_id, plan_id: sub.plan_id, ...transition(sub, 'paused', at, s.grace_days) }));
     await db.run('UPDATE cloud_tenants SET comped = 0, comp_until = NULL, updated_at = ? WHERE id = ?', iso, t.id);
-    logCloudEvent(app, t.id, 'comp_ended', 'Geschenkter Tarif ausgelaufen');
-    void sendCloudMail(app, 'read_only', to, { ...who, reason: 'Dein geschenkter Tarif ist ausgelaufen.', link }, { tenantId: t.id, dedupe: `comp_ended:${t.comp_until}` });
+    await logCloudEvent(app, t.id, 'comp_ended', 'Geschenkter Tarif ausgelaufen');
+    await sendCloudMail(app, 'read_only', to, { ...who, reason: 'Dein geschenkter Tarif ist ausgelaufen.', link }, { tenantId: t.id, dedupe: `comp_ended:${t.comp_until}` });
     t = { ...t, comped: 0, comp_until: null };
   }
   // 4. Reminders while a payment is open.
   if (sub.status === 'past_due' && sub.past_due_since) {
     const days = (at.getTime() - new Date(sub.past_due_since).getTime()) / 864e5;
     const left = sub.grace_until ? (new Date(sub.grace_until).getTime() - at.getTime()) / 864e5 : 99;
-    if (left <= 1) void sendCloudMail(app, 'payment_reminder', to, { ...who, last: 1, grace_until: fmtDay(sub.grace_until), link }, { tenantId: t.id, dedupe: `reminder-last:${sub.past_due_since}` });
-    else if (days >= 3) void sendCloudMail(app, 'payment_reminder', to, { ...who, grace_until: fmtDay(sub.grace_until), link }, { tenantId: t.id, dedupe: `reminder:${sub.past_due_since}` });
+    if (left <= 1) await sendCloudMail(app, 'payment_reminder', to, { ...who, last: 1, grace_until: fmtDay(sub.grace_until), link }, { tenantId: t.id, dedupe: `reminder-last:${sub.past_due_since}` });
+    else if (days >= 3) await sendCloudMail(app, 'payment_reminder', to, { ...who, grace_until: fmtDay(sub.grace_until), link }, { tenantId: t.id, dedupe: `reminder:${sub.past_due_since}` });
   }
   // 5. Read-only: the clock to the export offer and the deletion.
   if (readOnlyNow(sub.status)) {
@@ -76,20 +76,20 @@ export async function reconcileTenant(app: App, t: Tenant, at: Date, s: CloudSet
       await db.run('UPDATE cloud_tenants SET read_only_since = ?, updated_at = ? WHERE id = ?', since, iso, t.id);
       t = { ...t, read_only_since: since };
       await logCloudEvent(app, t.id, 'read_only', sub.status === 'canceled' ? 'Abo beendet' : 'Konto schreibgeschützt');
-      void sendCloudMail(app, 'read_only', to, { ...who, reason: sub.status === 'canceled' ? 'Dein Abo ist beendet.' : 'Dein Konto ist schreibgeschützt, weil keine Zahlung eingegangen ist.', link }, { tenantId: t.id, dedupe: `read_only:${since}` });
+      await sendCloudMail(app, 'read_only', to, { ...who, reason: sub.status === 'canceled' ? 'Dein Abo ist beendet.' : 'Dein Konto ist schreibgeschützt, weil keine Zahlung eingegangen ist.', link }, { tenantId: t.id, dedupe: `read_only:${since}` });
     }
     const tl = deletionTimeline(since, s);
     if (!t.deletion_at && iso >= tl.schedule_at) {
       const deleteAt = new Date(at.getTime() + s.deletion_notice_days * 864e5).toISOString();
       await db.run(`UPDATE cloud_tenants SET deletion_at = ?, deletion_reason = 'timeline', schedule_notified_at = ?, updated_at = ? WHERE id = ?`, deleteAt, iso, iso, t.id);
       t = { ...t, deletion_at: deleteAt, deletion_reason: 'timeline' };
-      logCloudEvent(app, t.id, 'deletion_scheduled', `Löschung am ${fmtDay(deleteAt)} geplant (Export angeboten)`);
-      void sendCloudMail(app, 'deletion_scheduled', to, { ...who, delete_at: fmtDay(deleteAt), link }, { tenantId: t.id, dedupe: `deletion:${deleteAt.slice(0, 10)}` });
+      await logCloudEvent(app, t.id, 'deletion_scheduled', `Löschung am ${fmtDay(deleteAt)} geplant (Export angeboten)`);
+      await sendCloudMail(app, 'deletion_scheduled', to, { ...who, delete_at: fmtDay(deleteAt), link }, { tenantId: t.id, dedupe: `deletion:${deleteAt.slice(0, 10)}` });
     }
   } else if (t.read_only_since || (t.deletion_at && t.deletion_reason !== 'self')) {
     // Paid again: the clock stops.
     await db.run(`UPDATE cloud_tenants SET read_only_since = NULL, schedule_notified_at = NULL, deletion_at = CASE WHEN deletion_reason = 'self' THEN deletion_at ELSE NULL END, deletion_reason = CASE WHEN deletion_reason = 'self' THEN deletion_reason ELSE '' END, updated_at = ? WHERE id = ?`, iso, t.id);
-    logCloudEvent(app, t.id, 'reactivated', 'Konto wieder freigeschaltet');
+    await logCloudEvent(app, t.id, 'reactivated', 'Konto wieder freigeschaltet');
     t = { ...t, read_only_since: null, schedule_notified_at: null, deletion_at: t.deletion_reason === 'self' ? t.deletion_at : null };
   }
   // 6. The hard delete (scheduled by the clock above or by the customer).
@@ -97,7 +97,7 @@ export async function reconcileTenant(app: App, t: Tenant, at: Date, s: CloudSet
     await eraseTenant(app, t, t.deletion_reason === 'self' ? 'Löschung auf Wunsch des Kunden' : 'Löschung nach Nur-Lesen-Frist');
     return;
   }
-  syncChildren(app, t);
+  await syncChildren(app, t);
 }
 
 
@@ -130,11 +130,11 @@ export async function changePlan(app: App, t: Tenant, key: PlanKey, intervalIn: 
     await upsertSubscription(app, { location_id: t.location_id, plan_id: plan.id, interval });
   }
   if (!ent.white_label && PLAN_INFO[before].white_label) await resetWhiteLabel(app, t);
-  logCloudEvent(app, t.id, 'plan_changed', `${PLAN_INFO[before].name} → ${PLAN_INFO[key].name} (${interval === 'year' ? 'jährlich' : 'monatlich'})${o.operator ? ' durch den Betreiber' : ''}`);
-  logSaasEvent(app, t.location_id, 'plan_changed', `${PLAN_INFO[before].name} → ${PLAN_INFO[key].name}`);
+  await logCloudEvent(app, t.id, 'plan_changed', `${PLAN_INFO[before].name} → ${PLAN_INFO[key].name} (${interval === 'year' ? 'jährlich' : 'monatlich'})${o.operator ? ' durch den Betreiber' : ''}`);
+  await logSaasEvent(app, t.location_id, 'plan_changed', `${PLAN_INFO[before].name} → ${PLAN_INFO[key].name}`);
   await app.services.audit?.({ ctx: o.ctx, action: 'cloud.plan.change', summary: `${PLAN_INFO[before].name} → ${PLAN_INFO[key].name}`, locationId: t.location_id });
-  syncChildren(app, t);
-  void sendCloudMail(app, 'plan_changed', t.email, { company: t.name, plan: PLAN_INFO[key].name, link: billingLink(app) });
+  await syncChildren(app, t);
+  await sendCloudMail(app, 'plan_changed', t.email, { company: t.name, plan: PLAN_INFO[key].name, link: billingLink(app) });
   return tenantSummary(app, t);
 }
 
@@ -195,8 +195,8 @@ export const cloudBillingModule: Module = {
       const sub = (await tenantSub(app, t));
       if (!sub || sub.billing !== 'stripe' || sub.status !== 'active' || t.converted_at) return;
       await db.run('UPDATE cloud_tenants SET converted_at = ?, updated_at = ? WHERE id = ?', now(), now(), t.id);
-      if (t.trial_started_at) logCloudEvent(app, t.id, 'trial_converted', PLAN_INFO[(await tenantPlanKey(app, t))].name);
-      void sendCloudMail(app, 'subscribed', t.email, { company: t.name, plan: PLAN_INFO[(await tenantPlanKey(app, t))].name, link: appLink(app, '/app') }, { tenantId: t.id, dedupe: 'subscribed' });
+      if (t.trial_started_at) await logCloudEvent(app, t.id, 'trial_converted', PLAN_INFO[(await tenantPlanKey(app, t))].name);
+      await sendCloudMail(app, 'subscribed', t.email, { company: t.name, plan: PLAN_INFO[(await tenantPlanKey(app, t))].name, link: appLink(app, '/app') }, { tenantId: t.id, dedupe: 'subscribed' });
     }
 
     app.services.saasEventTaps = [
@@ -209,16 +209,16 @@ export const cloudBillingModule: Module = {
           case 'checkout.session.async_payment_succeeded': {
             const tid = o.metadata?.cloud_tenant_id;
             t = tid ? (await tenantById(app, String(tid))) : undefined;
-            if (t) logCloudEvent(app, t.id, 'subscribed', 'Abo per Stripe abgeschlossen');
+            if (t) await logCloudEvent(app, t.id, 'subscribed', 'Abo per Stripe abgeschlossen');
             break;
           }
           case 'invoice.payment_failed':
             t = (await bySub(subOfInvoice(o)));
             if (t) {
-              cacheInvoice(t, o);
-              logCloudEvent(app, t.id, 'payment_failed', `Rechnung ${o.number ?? o.id}`);
+              await cacheInvoice(t, o);
+              await logCloudEvent(app, t.id, 'payment_failed', `Rechnung ${o.number ?? o.id}`);
               const sub = (await tenantSub(app, t));
-              void sendCloudMail(app, 'payment_failed', t.email, { company: t.name, grace_until: fmtDay(sub?.grace_until), link: billingLink(app) }, { tenantId: t.id, dedupe: `failed:${sub?.past_due_since ?? o.id}` });
+              await sendCloudMail(app, 'payment_failed', t.email, { company: t.name, grace_until: fmtDay(sub?.grace_until), link: billingLink(app) }, { tenantId: t.id, dedupe: `failed:${sub?.past_due_since ?? o.id}` });
             }
             break;
           case 'invoice.paid':
@@ -226,13 +226,13 @@ export const cloudBillingModule: Module = {
           case 'invoice.finalized':
             t = (await bySub(subOfInvoice(o)));
             if (t) {
-              cacheInvoice(t, o);
-              if (event.type !== 'invoice.finalized' && t.read_only_since) logCloudEvent(app, t.id, 'payment_recovered', `Rechnung ${o.number ?? o.id} bezahlt`);
+              await cacheInvoice(t, o);
+              if (event.type !== 'invoice.finalized' && t.read_only_since) await logCloudEvent(app, t.id, 'payment_recovered', `Rechnung ${o.number ?? o.id} bezahlt`);
             }
             break;
           case 'customer.subscription.trial_will_end':
             t = (await bySub(o.id));
-            if (t) void sendCloudMail(app, 'trial_ending', t.email, { company: t.name, days: 3, trial_end: fmtDay((await tenantSub(app, t))?.trial_end), card: '1', link: billingLink(app) }, { tenantId: t.id, dedupe: 'trial_ending' });
+            if (t) await sendCloudMail(app, 'trial_ending', t.email, { company: t.name, days: 3, trial_end: fmtDay((await tenantSub(app, t))?.trial_end), card: '1', link: billingLink(app) }, { tenantId: t.id, dedupe: 'trial_ending' });
             break;
           case 'customer.subscription.created':
           case 'customer.subscription.updated':
@@ -241,10 +241,10 @@ export const cloudBillingModule: Module = {
             if (!t) break;
             const sub = (await tenantSub(app, t));
             if (event.type === 'customer.subscription.deleted' || sub?.status === 'canceled') {
-              logCloudEvent(app, t.id, 'canceled', 'Abo bei Stripe beendet');
-              void sendCloudMail(app, 'canceled', t.email, { company: t.name, link: billingLink(app) }, { tenantId: t.id, dedupe: `canceled:${sub?.canceled_at ?? ''}` });
+              await logCloudEvent(app, t.id, 'canceled', 'Abo bei Stripe beendet');
+              await sendCloudMail(app, 'canceled', t.email, { company: t.name, link: billingLink(app) }, { tenantId: t.id, dedupe: `canceled:${sub?.canceled_at ?? ''}` });
             }
-            noteConversion(t);
+            await noteConversion(t);
             break;
           }
         }
@@ -258,7 +258,7 @@ export const cloudBillingModule: Module = {
     // --- plan ---------------------------------------------------------------------------------------------------------------
     async function priceId(key: PlanKey, interval: Interval) {
       const plan = (await planById(app, planIdOf(key)))!;
-      return app.services.saasPriceId(plan, interval) as Promise<string>;
+      return (await app.services.saasPriceId(plan, interval)) as Promise<string>;
     }
 
     router.post('/api/cloud/plan', 'user', async (ctx) => {
@@ -284,7 +284,7 @@ export const cloudBillingModule: Module = {
       // What is left of the trial is kept (Checkout needs more than two days to carry it over).
       const left = sub.status === 'trialing' && sub.trial_end ? new Date(sub.trial_end).getTime() : 0;
       let promo: string | null = null;
-      if (t.coupon) promo = (await (await saasStripe(app, 'GET', '/v1/promotion_codes', { code: t.coupon, active: true, limit: 1 })).catch(() => null))?.data?.[0]?.id ?? null;
+      if (t.coupon) promo = (await saasStripe(app, 'GET', '/v1/promotion_codes', { code: t.coupon, active: true, limit: 1 }).catch(() => null))?.data?.[0]?.id ?? null;
       const session = await saasStripe(app, 'POST', '/v1/checkout/sessions', {
         mode: 'subscription',
         line_items: [{ price: await priceId(key, interval), quantity: 1 }],
@@ -301,7 +301,7 @@ export const cloudBillingModule: Module = {
         ...(s.tax_id_collection ? { tax_id_collection: { enabled: true } } : {}),
       });
       if (!session?.url) throw new HttpError(502, 'Stripe hat keine Bezahlseite geliefert');
-      logCloudEvent(app, t.id, 'checkout_started', PLAN_INFO[key].name);
+      await logCloudEvent(app, t.id, 'checkout_started', PLAN_INFO[key].name);
       return { url: session.url, id: session.id };
     });
 
@@ -316,9 +316,9 @@ export const cloudBillingModule: Module = {
       const cur = (await tenantSub(app, t))!;
       if (subObj && cur.stripe_subscription !== subObj.id) {
         const planId = String(session.metadata.plan_id ?? cur.plan_id);
-        upsertSubscription(app, { ...fromStripeSub(app, subObj), location_id: t.location_id, plan_id: (await planById(app, planId)) ? planId : cur.plan_id, interval: session.metadata.interval === 'year' ? 'year' : 'month', email: t.email });
-        logCloudEvent(app, t.id, 'subscribed', 'Abo per Stripe abgeschlossen');
-        noteConversion(t);
+        await upsertSubscription(app, { ...(await fromStripeSub(app, subObj)), location_id: t.location_id, plan_id: (await planById(app, planId)) ? planId : cur.plan_id, interval: session.metadata.interval === 'year' ? 'year' : 'month', email: t.email });
+        await logCloudEvent(app, t.id, 'subscribed', 'Abo per Stripe abgeschlossen');
+        await noteConversion(t);
         await reconcileTenant(app, (await tenantById(app, t.id))!, new Date(), (await cloudSettings(app)));
       }
       return tenantSummary(app, t);
@@ -340,7 +340,7 @@ export const cloudBillingModule: Module = {
       if (sub.stripe_customer && (await stripeKeyOf(app))) {
         try {
           const r = await saasStripe(app, 'GET', '/v1/invoices', { customer: sub.stripe_customer, limit: 24 });
-          for (const inv of r?.data ?? []) cacheInvoice(t, inv);
+          for (const inv of r?.data ?? []) await cacheInvoice(t, inv);
         } catch {
           /* the cached list below still works */
         }
@@ -367,15 +367,15 @@ export const cloudBillingModule: Module = {
       }
       if (undo) {
         await db.run(`UPDATE cloud_tenants SET cancel_reason = '', cancel_comment = '', updated_at = ? WHERE id = ?`, now(), t.id);
-        logCloudEvent(app, t.id, 'cancel_undone', 'Kündigung zurückgenommen');
+        await logCloudEvent(app, t.id, 'cancel_undone', 'Kündigung zurückgenommen');
       } else {
         await db.run('UPDATE cloud_tenants SET cancel_reason = ?, cancel_comment = ?, updated_at = ? WHERE id = ?', reason, comment, now(), t.id);
-        logCloudEvent(app, t.id, 'cancel_scheduled', `${CANCEL_REASONS[reason]}${comment ? `: ${comment.slice(0, 120)}` : ''}`);
+        await logCloudEvent(app, t.id, 'cancel_scheduled', `${CANCEL_REASONS[reason]}${comment ? `: ${comment.slice(0, 120)}` : ''}`);
         const end = (await tenantSub(app, t))?.current_period_end ?? (await tenantSub(app, t))?.trial_end;
-        void sendCloudMail(app, 'cancel_scheduled', t.email, { company: t.name, end: end ? fmtDay(end) : 'dem Ende des Zeitraums', link: billingLink(app) });
+        await sendCloudMail(app, 'cancel_scheduled', t.email, { company: t.name, end: end ? fmtDay(end) : 'dem Ende des Zeitraums', link: billingLink(app) });
       }
       await app.services.audit?.({ ctx, action: undo ? 'cloud.cancel.undo' : 'cloud.cancel', summary: undo ? '' : `${CANCEL_REASONS[reason]}`, locationId: t.location_id });
-      syncChildren(app, t);
+      await syncChildren(app, t);
       return tenantSummary(app, t);
     });
   },

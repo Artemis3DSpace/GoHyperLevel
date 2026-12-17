@@ -135,7 +135,7 @@ async function event(app: App, e: EnrollRow, kind: EventKind, o: { step?: Step; 
 export async function stopEnrollment(app: App, e: EnrollRow, reason: StopReason, detail = '', at = new Date()): Promise<boolean> {
   const r = (await app.db.run(`UPDATE sequence_enrollments SET status = 'stopped', stop_reason = ?, note = ?, next_at = NULL, finished_at = ?, updated_at = ? WHERE id = ? AND status IN ('active', 'waiting')`, reason, (detail || STOP_LABEL[reason]).slice(0, 300), at.toISOString(), at.toISOString(), e.id));
   if (!r.changes) return false;
-  event(app, e, 'stopped', { detail: `${STOP_LABEL[reason]}${detail ? `: ${detail}` : ''}`, at });
+  await event(app, e, 'stopped', { detail: `${STOP_LABEL[reason]}${detail ? `: ${detail}` : ''}`, at });
   app.events.emit(e.location_id, 'sequence.stopped', { contactId: e.contact_id, sequenceId: e.sequence_id, enrollmentId: e.id, reason });
   return true;
 }
@@ -189,7 +189,7 @@ export async function replyReceived(app: App, loc: string, contactId: string, o:
     const e = enrollment(rest);
     if (o.sinceOnly && o.sinceOnly <= e.enrolled_at) continue;
     if (!(await app.db.get(`SELECT 1 AS x FROM sequence_events WHERE enrollment_id = ? AND kind = 'reply'`, e.id))) {
-      event(app, e, 'reply', { message: o.message, detail: o.detail, ...lastSent(app, e), at });
+      await event(app, e, 'reply', { message: o.message, detail: o.detail, ...(await lastSent(app, e)), at });
       app.events.emit(loc, 'sequence.replied', { contactId, sequenceId: e.sequence_id, enrollmentId: e.id });
     }
     if ((e.status === 'active' || e.status === 'waiting') && cleanSettings(JSON.parse(seq_settings || '{}'), isValidTz, DEFAULT_SETTINGS).stop_on.reply && (await stopEnrollment(app, e, 'reply', o.detail, at))) n++;
@@ -204,11 +204,15 @@ export async function replyReceived(app: App, loc: string, contactId: string, o:
  */
 export async function sweepReplies(app: App, at = new Date(), limit = 200): Promise<number> {
   const rows = (await app.db.all<{ eid: string; loc: string; cid: string; mid: string; created_at: string; subject: string | null }>(
-    `SELECT e.id AS eid, e.location_id AS loc, e.contact_id AS cid, m.id AS mid, MIN(m.created_at) AS created_at, m.subject
-     FROM sequence_enrollments e JOIN messages m ON m.contact_id = e.contact_id AND m.direction = 'in' AND m.created_at > e.enrolled_at
-     WHERE (e.status IN ('active', 'waiting') OR (e.status = 'finished' AND e.finished_at >= ?)) AND m.channel != 'call'
-       AND NOT EXISTS (SELECT 1 FROM sequence_events v WHERE v.enrollment_id = e.id AND v.kind = 'reply')
-     GROUP BY e.id ORDER BY created_at LIMIT ?`,
+    `SELECT sub.eid, sub.loc, sub.cid, sub.mid, sub.created_at, sub.subject
+     FROM (
+       SELECT DISTINCT ON (e.id) e.id AS eid, e.location_id AS loc, e.contact_id AS cid, m.id AS mid, m.created_at AS created_at, m.subject
+       FROM sequence_enrollments e JOIN messages m ON m.contact_id = e.contact_id AND m.direction = 'in' AND m.created_at > e.enrolled_at
+       WHERE (e.status IN ('active', 'waiting') OR (e.status = 'finished' AND e.finished_at >= ?)) AND m.channel != 'call'
+         AND NOT EXISTS (SELECT 1 FROM sequence_events v WHERE v.enrollment_id = e.id AND v.kind = 'reply')
+       ORDER BY e.id, m.created_at
+     ) sub
+     ORDER BY sub.created_at LIMIT ?`,
     new Date(at.getTime() - REPLY_WINDOW_DAYS * 864e5).toISOString(),
     limit,
   ));
@@ -229,8 +233,8 @@ export async function meetingBooked(app: App, loc: string, contactId: string, at
   for (const raw of rows) {
     const { seq_settings, ...rest } = raw as any;
     const e = enrollment(rest);
-    if (!(await app.db.get(`SELECT 1 AS x FROM sequence_events WHERE enrollment_id = ? AND kind = 'meeting'`, e.id))) event(app, e, 'meeting', { detail: 'Termin gebucht', ...lastSent(app, e), at });
-    if (cleanSettings(JSON.parse(seq_settings || '{}'), isValidTz, DEFAULT_SETTINGS).stop_on.meeting) stopEnrollment(app, e, 'meeting', '', at);
+    if (!(await app.db.get(`SELECT 1 AS x FROM sequence_events WHERE enrollment_id = ? AND kind = 'meeting'`, e.id))) await event(app, e, 'meeting', { detail: 'Termin gebucht', ...(await lastSent(app, e)), at });
+    if (cleanSettings(JSON.parse(seq_settings || '{}'), isValidTz, DEFAULT_SETTINGS).stop_on.meeting) await stopEnrollment(app, e, 'meeting', '', at);
   }
 }
 
@@ -263,7 +267,7 @@ export async function whyNot(app: App, seq: SeqRow, contact: Contact): Promise<s
 export async function enroll(app: App, seq: SeqRow, contactIds: string[], o: { userId: string | null; source?: string; dealId?: string | null; at?: Date }): Promise<EnrollResult> {
   if (seq.status !== 'active') throw new HttpError(409, 'Sequence is not active – activate it first');
   const at = o.at ?? new Date();
-  if (hasEmailStep(seq) && !senderMailbox(app, seq.location_id, o.userId, seq.settings.shared_mailbox)) {
+  if (hasEmailStep(seq) && !(await senderMailbox(app, seq.location_id, o.userId, seq.settings.shared_mailbox))) {
     const who = o.userId ? ((await app.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', o.userId))?.name ?? 'User') : 'No user';
     throw new HttpError(409, `${who} has no connected mailbox for sending (Settings → Email & SMS → Connect mailbox) – sequences send emails from your own mailbox`);
   }
@@ -305,8 +309,8 @@ export async function enroll(app: App, seq: SeqRow, contactIds: string[], o: { u
       updated_at: new Date().toISOString(),
     };
     await app.db.insert('sequence_enrollments', row);
-    event(app, enrollment({ ...row, variants: '{}' }), 'enrolled', { detail: row.source, at });
-    logActivity(app, seq.location_id, cid, 'sequence.enrolled', `In Sequenz „${seq.name}“ aufgenommen`, { sequence_id: seq.id });
+    await event(app, enrollment({ ...row, variants: '{}' }), 'enrolled', { detail: row.source, at });
+    await logActivity(app, seq.location_id, cid, 'sequence.enrolled', `In Sequenz „${seq.name}“ aufgenommen`, { sequence_id: seq.id });
     app.events.emit(seq.location_id, 'sequence.enrolled', { contactId: cid, sequenceId: seq.id, enrollmentId: eid, userId: o.userId });
     out.enrolled.push(cid);
   }
@@ -331,8 +335,8 @@ export async function runDue(app: App, at = new Date(), limit = BATCH): Promise<
       const e = enrollment(raw);
       const seq = (await getSequence(app, e.location_id, e.sequence_id));
       if (!seq || seq.status !== 'active') continue;
-      event(app, e, 'skipped', { detail: 'Aufgabe nicht erledigt – die Sequenz geht weiter', at });
-      resume(app, e, seq, at);
+      await event(app, e, 'skipped', { detail: 'Aufgabe nicht erledigt – die Sequenz geht weiter', at });
+      await resume(app, e, seq, at);
       out.resumed++;
     }
     const due = (await app.db.all(
@@ -367,32 +371,32 @@ async function processOne(app: App, e: EnrollRow, seq: SeqRow, at: Date): Promis
   const iso = at.toISOString();
   const step = seq.steps[e.step_index];
   if (!step) {
-    finish(app, e, at);
+    await finish(app, e, at);
     return 'resumed';
   }
   const s = seq.settings;
   const tz = (await tzOf(app, loc, s));
   const defer = async (to: Date, note: string, kind?: EventKind) => {
     await app.db.run(`UPDATE sequence_enrollments SET next_at = ?, note = ?, updated_at = ? WHERE id = ?`, to.toISOString(), note, iso, e.id);
-    if (kind) event(app, e, kind, { step, detail: note, at });
+    if (kind) await event(app, e, kind, { step, detail: note, at });
     return 'deferred' as const;
   };
   // The person who sends must still work in this sub-account.
-  if (e.user_id && !ownerMayUse(app, e.user_id, loc)) {
-    stopEnrollment(app, e, 'paused_user', '', at);
+  if (e.user_id && !(await ownerMayUse(app, e.user_id, loc))) {
+    await stopEnrollment(app, e, 'paused_user', '', at);
     return 'stopped';
   }
   const contact = (await getContact(app, loc, e.contact_id));
   if (!contact) {
-    stopEnrollment(app, e, 'contact_removed', '', at);
+    await stopEnrollment(app, e, 'contact_removed', '', at);
     return 'stopped';
   }
   // Business hours: outside them nothing leaves – the step waits for the window to open.
   if (!inWindow(at, s.window, tz)) return defer(nextSlot(at, s.window, tz, e.id), 'Outside send window – queued for next window');
   const dnd = contact.dnd ? 'Do Not Disturb is enabled' : (((await app.services.channelDnd?.(loc, contact.id, 'email')) as string | undefined) ?? '');
   if (step.type === 'email' && dnd) {
-    event(app, e, 'blocked', { step, detail: dnd, at });
-    stopEnrollment(app, e, 'unsubscribed', dnd, at);
+    await event(app, e, 'blocked', { step, detail: dnd, at });
+    await stopEnrollment(app, e, 'unsubscribed', dnd, at);
     return 'stopped';
   }
 
@@ -400,8 +404,8 @@ async function processOne(app: App, e: EnrollRow, seq: SeqRow, at: Date): Promis
   if (step.type !== 'email') return task(app, e, seq, step, contact, vars, at);
 
   if (!contact.email) {
-    event(app, e, 'skipped', { step, detail: 'No email address', at });
-    advance(app, e, seq, at);
+    await event(app, e, 'skipped', { step, detail: 'No email address', at });
+    await advance(app, e, seq, at);
     return 'resumed';
   }
   // What the series may rely on: the proof is marked with it (confirmed, or legacy contacts the policy lets through).
@@ -448,12 +452,12 @@ async function processOne(app: App, e: EnrollRow, seq: SeqRow, at: Date): Promis
   async function failed(err: unknown): Promise<Outcome> {
     const msg = (err as Error).message;
     const failures = e.failures + 1;
-    event(app, e, 'failed', { step, detail: msg, at });
+    await event(app, e, 'failed', { step, detail: msg, at });
     // Provider errors that will not go away (no right to send, address refused) end the enrolment after a few tries.
     const hard = err instanceof HttpError ? err.status < 500 : err instanceof MailError ? err.status >= 400 && err.status < 500 && err.status !== 429 : false;
     if (failures >= 3 || hard) {
       await app.db.run('UPDATE sequence_enrollments SET failures = ? WHERE id = ?', failures, e.id);
-      stopEnrollment(app, e, 'send_failed', msg, at);
+      await stopEnrollment(app, e, 'send_failed', msg, at);
       return 'stopped';
     }
     await app.db.run(`UPDATE sequence_enrollments SET failures = ?, next_at = ?, note = ?, updated_at = ? WHERE id = ?`, failures, delay(at, 30 * 60_000).toISOString(), `Versand fehlgeschlagen: ${msg}`.slice(0, 300), iso, e.id);
@@ -461,10 +465,10 @@ async function processOne(app: App, e: EnrollRow, seq: SeqRow, at: Date): Promis
   }
   const messageId = sent!.message_id ?? null;
   if (messageId) await app.db.run(`UPDATE messages SET purpose = ?, consent_basis = ?, source = ? WHERE id = ?`, seq.mode === 'individual' ? 'conversation' : 'marketing', seq.mode === 'individual' ? '' : basis, 'Sequenz', messageId);
-  event(app, e, 'sent', { step, variant: variant.id, message: messageId, detail: subject, at });
-  logActivity(app, loc, contact.id, 'sequence.email', `Sequenz „${seq.name}“: ${subject}`.slice(0, 200), { sequence_id: seq.id, step_id: step.id });
+  await event(app, e, 'sent', { step, variant: variant.id, message: messageId, detail: subject, at });
+  await logActivity(app, loc, contact.id, 'sequence.email', `Sequenz „${seq.name}“: ${subject}`.slice(0, 200), { sequence_id: seq.id, step_id: step.id });
   await app.db.run(`UPDATE sequence_enrollments SET last_message_id = COALESCE(?, last_message_id), failures = 0, note = '' WHERE id = ?`, messageId, e.id);
-  advance(app, { ...e, last_message_id: messageId ?? e.last_message_id }, seq, at);
+  await advance(app, { ...e, last_message_id: messageId ?? e.last_message_id }, seq, at);
   return 'sent';
 }
 
@@ -488,14 +492,14 @@ async function task(app: App, e: EnrollRow, seq: SeqRow, step: Step, contact: Co
   const prefix = step.type === 'call' ? 'Anrufen: ' : step.type === 'linkedin' ? 'LinkedIn: ' : '';
   const t = { id: id(), location_id: e.location_id, contact_id: contact.id, title: `${prefix}${title}`.slice(0, 300), description: render(step.note, vars).slice(0, 5000), due_at: at.toISOString(), assigned_to: e.user_id, done: 0, created_at: at.toISOString() };
   await app.db.insert('tasks', t);
-  event(app, e, 'task', { step, detail: t.title, at });
-  logActivity(app, e.location_id, contact.id, 'sequence.task', `Sequenz „${seq.name}“: Aufgabe „${t.title}“`.slice(0, 200), { sequence_id: seq.id, task_id: t.id });
+  await event(app, e, 'task', { step, detail: t.title, at });
+  await logActivity(app, e.location_id, contact.id, 'sequence.task', `Sequenz „${seq.name}“: Aufgabe „${t.title}“`.slice(0, 200), { sequence_id: seq.id, task_id: t.id });
   if (step.wait) {
     // The sequence rests until the task is done; the next step is planned from that moment.
     await app.db.run(`UPDATE sequence_enrollments SET status = 'waiting', task_id = ?, step_index = ?, next_at = ?, note = ?, updated_at = ? WHERE id = ?`, t.id, e.step_index + 1, delay(at, step.max_wait_days * 864e5).toISOString(), 'Wartet auf die Aufgabe', at.toISOString(), e.id);
     return 'task';
   }
-  advance(app, e, seq, at);
+  await advance(app, e, seq, at);
   return 'task';
 }
 
@@ -518,7 +522,7 @@ async function resume(app: App, e: EnrollRow, seq: SeqRow, at: Date) {
 async function finish(app: App, e: EnrollRow, at: Date, index = e.step_index) {
   const r = (await app.db.run(`UPDATE sequence_enrollments SET status = 'finished', step_index = ?, next_at = NULL, task_id = NULL, note = '', finished_at = ?, updated_at = ? WHERE id = ? AND status IN ('active', 'waiting')`, index, at.toISOString(), at.toISOString(), e.id));
   if (!r.changes) return;
-  event(app, e, 'finished', { at });
+  await event(app, e, 'finished', { at });
   app.events.emit(e.location_id, 'sequence.finished', { contactId: e.contact_id, sequenceId: e.sequence_id, enrollmentId: e.id });
 }
 
@@ -529,7 +533,7 @@ export async function taskDone(app: App, loc: string, taskId: string, at = new D
     const e = enrollment(raw);
     const seq = (await getSequence(app, loc, e.sequence_id));
     if (!seq) continue;
-    resume(app, e, seq, at);
+    await resume(app, e, seq, at);
     n++;
   }
   return n;
@@ -557,7 +561,7 @@ export async function sequenceStats(app: App, loc: string, seq: SeqRow) {
   const contacted = (await num(`SELECT COUNT(DISTINCT enrollment_id) FROM sequence_events WHERE sequence_id = ? AND kind = 'sent'`, seq.id));
   const replied = (await num(`SELECT COUNT(DISTINCT enrollment_id) FROM sequence_events WHERE sequence_id = ? AND kind = 'reply'`, seq.id));
   const meetings = (await num(`SELECT COUNT(DISTINCT enrollment_id) FROM sequence_events WHERE sequence_id = ? AND kind = 'meeting'`, seq.id));
-  const tasks = num(`SELECT COUNT(*) FROM sequence_events WHERE sequence_id = ? AND kind = 'task'`, seq.id);
+  const tasks = await num(`SELECT COUNT(*) FROM sequence_events WHERE sequence_id = ? AND kind = 'task'`, seq.id);
   const perStep = (await asyncMap(seq.steps, async (st) => {
     const rows = (await db.all<{ variant_id: string; sent: number; opened: number; clicked: number }>(
       `SELECT COALESCE(ev.variant_id, '') AS variant_id, COUNT(*) AS sent, SUM(CASE WHEN m.opened_at IS NOT NULL THEN 1 ELSE 0 END) AS opened, SUM(CASE WHEN m.clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS clicked
@@ -572,7 +576,7 @@ export async function sequenceStats(app: App, loc: string, seq: SeqRow) {
       return { id: v.id, label: v.label, sent: s, opened: Number(r?.opened ?? 0), clicked: Number(r?.clicked ?? 0), replied: repliesBy.get(v.id) ?? 0, open_rate: pct(Number(r?.opened ?? 0), s), reply_rate: pct(repliesBy.get(v.id) ?? 0, s) };
     });
     const sentStep = variants.reduce((n, v) => n + v.sent, 0);
-    const tasksStep = num(`SELECT COUNT(*) FROM sequence_events WHERE sequence_id = ? AND step_id = ? AND kind = 'task'`, seq.id, st.id);
+    const tasksStep = await num(`SELECT COUNT(*) FROM sequence_events WHERE sequence_id = ? AND step_id = ? AND kind = 'task'`, seq.id, st.id);
     return { id: st.id, type: st.type, sent: sentStep, tasks: tasksStep, opened: variants.reduce((n, v) => n + v.opened, 0), replied: variants.reduce((n, v) => n + v.replied, 0), variants: st.type === 'email' ? variants : [] };
   }));
   // Who sends and whether their mailbox tracks opens: without it the open rate stays at zero.

@@ -130,7 +130,7 @@ export const tagBulkModule: Module = {
           contacts = (await db.run(renameSql([old.name]), old.name, name, loc, old.name)).changes;
           await db.run('UPDATE tags SET name = ? WHERE id = ?', name, old.id);
         });
-        return { count: 1, contacts, references: refsOf(loc, [old.name], ctx) };
+        return { count: 1, contacts, references: (await refsOf(loc, [old.name], ctx)) };
       }
 
       if (action === 'merge') {
@@ -144,7 +144,7 @@ export const tagBulkModule: Module = {
           contacts = (await db.run(renameSql(names), ...names, into.name, loc, ...names)).changes;
           await db.run(`DELETE FROM tags WHERE location_id = ? AND id IN (${sources.map(() => '?').join(',')})`, loc, ...sources.map((t) => t.id));
         });
-        return { count: sources.length, contacts, into: into.id, references: refsOf(loc, names, ctx) };
+        return { count: sources.length, contacts, into: into.id, references: (await refsOf(loc, names, ctx)) };
       }
 
       if (action === 'delete') {
@@ -161,7 +161,7 @@ export const tagBulkModule: Module = {
             await db.run('DELETE FROM tags WHERE id = ?', t.id);
           }
         });
-        return { count: tags.length, contacts, references: refsOf(loc, tags.map((t) => t.name), ctx) };
+        return { count: tags.length, contacts, references: (await refsOf(loc, tags.map((t) => t.name), ctx)) };
       }
 
       if (action === 'color') {

@@ -45,7 +45,7 @@ async function mustItem(app: App, ref: string): Promise<FeedbackRow> {
 export async function adminDetail(app: App, f: FeedbackRow, ctx: Ctx) {
   const { db } = app;
   const t = (await ticketOf(app, f));
-  const st = statusOf(app, f, t);
+  const st = await statusOf(app, f, t);
   const reporters = (await db
     .all(
       `SELECT l.user_id, l.role AS link_role, l.location_id, l.created_at, u.name, u.email, u.role, u.permissions, loc.name AS location_name
@@ -94,7 +94,7 @@ export async function adminDetail(app: App, f: FeedbackRow, ctx: Ctx) {
     duplicates,
     diagnostics: f.diagnostics,
     files: (await db.all('SELECT id, mime, size, created_at, user_id FROM feedback_files WHERE feedback_id = ? ORDER BY created_at', f.id)).map((x) => ({ ...x, url: `/api/feedback/files/${x.id}` })),
-    thread: publicThread(app, f, { id: ctx.user!.id, role: 'admin' }),
+    thread: (await publicThread(app, f, { id: ctx.user!.id, role: 'admin' })),
     notes,
   };
 }
@@ -361,13 +361,13 @@ export const feedbackAdminModule: Module = {
       }
       if (b.capture_server !== undefined) s.capture_server = !!b.capture_server;
       if (b.capture_client !== undefined) s.capture_client = !!b.capture_client;
-      saveFeedbackSettings(app, s);
-      if (s.support_location_id) ensureSupport(app);
+      await saveFeedbackSettings(app, s);
+      if (s.support_location_id) await ensureSupport(app);
       return settingsOut();
     });
     /** „Jetzt einrichten“: creates "<Marke> Support" (or prepares the chosen sub-account). */
-    router.post('/api/feedback/settings/setup', 'admin', () => {
-      ensureSupport(app);
+    router.post('/api/feedback/settings/setup', 'admin', async () => {
+      await ensureSupport(app);
       return settingsOut();
     });
 

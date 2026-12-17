@@ -32,7 +32,7 @@ export async function softBounceSuspects(app: App, locationId: string, limit: nu
     `SELECT a.contact_id, COUNT(*) AS n, MAX(a.created_at) AS last_at, c.email, c.first_name, c.last_name
      FROM activities a JOIN contacts c ON c.id = a.contact_id
      WHERE a.location_id = ? AND a.type = 'email.failed' AND a.created_at >= ? AND c.dnd = 0
-     GROUP BY a.contact_id HAVING COUNT(*) >= ? ORDER BY n DESC, last_at DESC LIMIT 1000`,
+     GROUP BY a.contact_id, c.email, c.first_name, c.last_name HAVING COUNT(*) >= ? ORDER BY n DESC, last_at DESC LIMIT 1000`,
     locationId,
     since,
     limit,
@@ -55,7 +55,7 @@ export async function suppress(app: App, locationId: string, contactIds: string[
   let n = 0;
   for (const cid of contactIds) {
     if (!(await app.db.run('UPDATE contacts SET dnd = 1, updated_at = ? WHERE id = ? AND location_id = ? AND dnd = 0', now(), cid, locationId)).changes) continue;
-    logActivity(app, locationId, cid, 'contact.dnd', `Do not disturb: ${why}`);
+    await logActivity(app, locationId, cid, 'contact.dnd', `Do not disturb: ${why}`);
     n++;
   }
   return n;
@@ -138,7 +138,7 @@ export async function validatePending(app: App, opts: { locationId?: string; lim
     const s = (await settings.get(r.location_id)) ?? (await getSettings(app, r.location_id));
     settings.set(r.location_id, s);
     const c = await validateEmail(r.email, s.validation.mx ? opts.resolver : null);
-    storeCheck(app, r.location_id, r.id, r.email, c);
+    await storeCheck(app, r.location_id, r.id, r.email, c);
     checked++;
     if (c.verdict === 'invalid') invalid++;
   }

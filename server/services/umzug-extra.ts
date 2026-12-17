@@ -104,7 +104,7 @@ export class ExtraWriter {
       if (adds && !created && (await this.db.get('SELECT 1 FROM consent_events WHERE contact_id = ? AND channel = ? LIMIT 1', contactId, channel))) continue;
       if ((await this.db.get(`SELECT 1 FROM consent_events WHERE contact_id = ? AND channel = ? AND action = ? AND source_label = ?${p.at ? ' AND created_at = ?' : ''} LIMIT 1`, contactId, channel, action, label, ...(p.at ? [at] : [])))) continue;
       const purpose = action === 'granted' ? (channel === 'email' ? 'newsletter' : 'marketing') : '*';
-      this.writeEvent(contactId, channel, action, purpose, at, label, this.note(rec, p), p.url ?? '');
+      await this.writeEvent(contactId, channel, action, purpose, at, label, this.note(rec, p), p.url ?? '');
     }
   }
 
@@ -155,7 +155,7 @@ export class ExtraWriter {
       doi_id: null,
       created_at: at,
     });
-    this.host.item('consent_event', eid, `${contactId}:${channel}:${action}`, true);
+    await this.host.item('consent_event', eid, `${contactId}:${channel}:${action}`, true);
     this.host.stat('consent_events', 'created');
   }
 
@@ -164,46 +164,46 @@ export class ExtraWriter {
   async apply(rec: Rec): Promise<boolean> {
     switch (rec.kind) {
       case 'reference':
-        this.reference(rec);
+        await this.reference(rec);
         return true;
       case 'ticket':
-        this.ticket(rec);
+        await this.ticket(rec);
         return true;
       case 'kb_category':
-        this.kbCategory(rec);
+        await this.kbCategory(rec);
         return true;
       case 'article':
-        this.article(rec);
+        await this.article(rec);
         return true;
       case 'conversation':
-        this.conversation(rec);
+        await this.conversation(rec);
         return true;
       case 'doc':
-        this.doc(rec);
+        await this.doc(rec);
         return true;
       case 'project':
         await this.pm.project(rec);
         return true;
       case 'pm_task':
-        this.pm.task(rec);
+        await this.pm.task(rec);
         return true;
       case 'object_type':
         await this.objects.type(rec);
         return true;
       case 'object_record':
-        this.objects.record(rec);
+        await this.objects.record(rec);
         return true;
       case 'object_link':
-        this.objects.link(rec);
+        await this.objects.link(rec);
         return true;
       case 'calendar':
         await this.booking.calendar(rec);
         return true;
       case 'appointment':
-        this.booking.appointment(rec);
+        await this.booking.appointment(rec);
         return true;
       case 'submission':
-        this.booking.submission(rec);
+        await this.booking.submission(rec);
         return true;
       default:
         return false;
@@ -221,20 +221,20 @@ export class ExtraWriter {
     const sid = id();
     const pos = (await this.db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM wiki_spaces WHERE location_id = ?', this.loc))!.n;
     await this.db.insert('wiki_spaces', { id: sid, location_id: this.loc, name, icon, description, team_access: 'edit', owner_id: null, owner_name: 'Relocation', position: pos, created_at: now(), updated_at: now() });
-    this.host.item('wiki_space', sid, `umzug-space:${name}`, true);
+    await this.host.item('wiki_space', sid, `umzug-space:${name}`, true);
     const made = { id: sid };
     this.spaces.set(name, made);
     return made;
   }
 
-  private reference(rec: RReference) {
-    this.page({ idKind: 'reference', stat: 'references', itemKind: 'wiki_page', ext: rec.ext, title: rec.title, body: rec.body, icon: '📋', label: `List of references “${clip(rec.title, 60)}”` });
+  private async reference(rec: RReference) {
+    await this.page({ idKind: 'reference', stat: 'references', itemKind: 'wiki_page', ext: rec.ext, title: rec.title, body: rec.body, icon: '📋', label: `List of references “${clip(rec.title, 60)}”` });
   }
 
   /** A page of the old tool (Notion page, monday doc, ClickUp doc …) in a wiki space of its own, with its hierarchy. */
-  private doc(rec: RDoc) {
+  private async doc(rec: RDoc) {
     const name = clip(rec.space || this.env.label, 80) || this.env.label;
-    this.page({ idKind: 'doc', stat: 'docs', itemKind: 'wiki_doc', ext: rec.ext, title: rec.title, body: rec.body, icon: rec.icon ?? '📄', label: `Page “${clip(rec.title, 60)}”`, parent: rec.parent, space: { name, icon: '📄', description: `Pages from ${this.env.label}, carried over during the move.` } });
+    await this.page({ idKind: 'doc', stat: 'docs', itemKind: 'wiki_doc', ext: rec.ext, title: rec.title, body: rec.body, icon: rec.icon ?? '📄', label: `Page “${clip(rec.title, 60)}”`, parent: rec.parent, space: { name, icon: '📄', description: `Pages from ${this.env.label}, carried over during the move.` } });
   }
 
   /**
@@ -311,11 +311,11 @@ export class ExtraWriter {
     if (!contact && rec.contact_hint?.email) {
       const { contact: c, created } = (await upsertContact(this.app, this.loc, { email: rec.contact_hint.email, name: rec.contact_hint.name, source: `${this.env.label}-Import` }, { source: `${this.env.label}-Import`, quiet: true }));
       contact = c.id;
-      this.host.setId('contact', rec.contact ?? `email:${rec.contact_hint.email}`, c.id);
-      this.host.item('contact', c.id, rec.contact ?? `email:${rec.contact_hint.email}`, created);
+      await this.host.setId('contact', rec.contact ?? `email:${rec.contact_hint.email}`, c.id);
+      await this.host.item('contact', c.id, rec.contact ?? `email:${rec.contact_hint.email}`, created);
       this.host.stat('contacts', created ? 'created' : 'updated');
     }
-    const r = imp(this.loc, {
+    const r = (await imp(this.loc, {
       external_source: `umzug-${this.env.source}`,
       external_id: `${this.env.ns}:${rec.ext}`.slice(0, 120),
       subject: rec.subject,
@@ -324,9 +324,9 @@ export class ExtraWriter {
       priority: rec.priority,
       contact_id: contact ?? null,
       created_at: rec.created_at,
-    }) as { id: string; created: boolean };
-    this.host.setId('ticket', rec.ext, r.id);
-    this.host.item('ticket', r.id, rec.ext, r.created);
+    })) as { id: string; created: boolean };
+    await this.host.setId('ticket', rec.ext, r.id);
+    await this.host.item('ticket', r.id, rec.ext, r.created);
     this.host.stat('tickets', r.created ? 'created' : 'updated');
     const update: Record<string, unknown> = { tags: [...new Set((rec.tags ?? []).map((t) => clip(t, 60)).filter(Boolean))].slice(0, 30) };
     // Only channels a reply can be sent on; the vendor's "web" or "api" would break the reply button.
@@ -343,7 +343,7 @@ export class ExtraWriter {
       }
       const type = c.internal ? 'note' : c.from === 'customer' ? 'customer_reply' : 'reply';
       const body = c.from === 'customer' || !c.author ? c.body : `${c.author}:\n\n${c.body}`;
-      addTicketEvent(this.app, { id: r.id, location_id: this.loc }, type, { body: clip(body, 50_000), at, data: { ext: c.ext, via: 'import', author: c.author ?? null, channel: rec.channel ?? null } });
+      await addTicketEvent(this.app, { id: r.id, location_id: this.loc }, type, { body: clip(body, 50_000), at, data: { ext: c.ext, via: 'import', author: c.author ?? null, channel: rec.channel ?? null } });
       this.host.stat('ticket_comments', 'created');
     }
     if (lastCustomer) update.last_customer_at = lastCustomer;
@@ -383,14 +383,14 @@ export class ExtraWriter {
     // A category of the same name that is already there is used, not doubled (and is not ours to delete).
     const same = (await this.db.get<{ id: string }>('SELECT id FROM kb_categories WHERE location_id = ? AND lower(name) = lower(?)', this.loc, name));
     if (same) {
-      this.host.setId('kb_category', rec.ext, same.id);
+      await this.host.setId('kb_category', rec.ext, same.id);
       return void this.host.stat('kb_categories', 'updated');
     }
     const cid = id();
     const pos = (await this.db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM kb_categories WHERE location_id = ?', this.loc))!.n;
-    await this.db.insert('kb_categories', { id: cid, location_id: this.loc, name, slug: this.slug('kb_categories', name), description: clip(rec.description, 500), position: pos, created_at: now(), updated_at: now() });
-    this.host.setId('kb_category', rec.ext, cid);
-    this.host.item('kb_category', cid, rec.ext, true);
+    await this.db.insert('kb_categories', { id: cid, location_id: this.loc, name, slug: (await this.slug('kb_categories', name)), description: clip(rec.description, 500), position: pos, created_at: now(), updated_at: now() });
+    await this.host.setId('kb_category', rec.ext, cid);
+    await this.host.item('kb_category', cid, rec.ext, true);
     this.host.stat('kb_categories', 'created');
   }
 
@@ -415,9 +415,9 @@ export class ExtraWriter {
     }
     const aid = id();
     const pos = (await this.db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM kb_articles WHERE location_id = ?', this.loc))!.n;
-    await this.db.insert('kb_articles', { id: aid, location_id: this.loc, slug: this.slug('kb_articles', title), status: 'draft', seo: {}, position: pos, views: 0, helpful_yes: 0, helpful_no: 0, author_id: null, published_at: null, created_at: rec.created_at ?? now(), ...row });
-    this.host.setId('article', rec.ext, aid);
-    this.host.item('kb_article', aid, rec.ext, true);
+    await this.db.insert('kb_articles', { id: aid, location_id: this.loc, slug: (await this.slug('kb_articles', title)), status: 'draft', seo: {}, position: pos, views: 0, helpful_yes: 0, helpful_no: 0, author_id: null, published_at: null, created_at: rec.created_at ?? now(), ...row });
+    await this.host.setId('article', rec.ext, aid);
+    await this.host.item('kb_article', aid, rec.ext, true);
     this.host.stat('articles', 'created');
   }
 
@@ -440,8 +440,8 @@ export class ExtraWriter {
     if (!contact && rec.contact_hint?.email) {
       const { contact: c, created } = (await upsertContact(this.app, this.loc, { email: rec.contact_hint.email, name: rec.contact_hint.name, source: `${this.env.label}-Import` }, { source: `${this.env.label}-Import`, quiet: true }));
       contact = c.id;
-      this.host.setId('contact', rec.contact ?? `email:${rec.contact_hint.email}`, c.id);
-      this.host.item('contact', c.id, rec.contact ?? `email:${rec.contact_hint.email}`, created);
+      await this.host.setId('contact', rec.contact ?? `email:${rec.contact_hint.email}`, c.id);
+      await this.host.item('contact', c.id, rec.contact ?? `email:${rec.contact_hint.email}`, created);
       this.host.stat('contacts', created ? 'created' : 'updated');
     }
     if (!contact) {
@@ -450,7 +450,7 @@ export class ExtraWriter {
     }
     const had = !!(await this.db.get('SELECT 1 FROM conversations WHERE location_id = ? AND contact_id = ?', this.loc, contact));
     const threadId = (await getOrCreateConversation(this.app, this.loc, contact));
-    if (!had) this.host.item('thread', threadId, rec.ext, true);
+    if (!had) await this.host.item('thread', threadId, rec.ext, true);
     const channel = rec.channel === 'email' ? 'email' : 'chat';
     let added = 0;
     let first = true;
@@ -461,8 +461,8 @@ export class ExtraWriter {
         if (await this.host.getId('conversation_note', ext)) continue;
         const nid = id();
         await this.db.insert('notes', { id: nid, location_id: this.loc, contact_id: contact, body: clip(`${this.env.label} Note ${m.author ? ` (${m.author})` : ''}: ${m.body}`, 20_000), user_id: null, created_at: at });
-        this.host.setId('conversation_note', ext, nid);
-        this.host.item('note', nid, ext, true);
+        await this.host.setId('conversation_note', ext, nid);
+        await this.host.item('note', nid, ext, true);
         this.host.stat('conversation_notes', 'created');
         continue;
       }
@@ -473,12 +473,12 @@ export class ExtraWriter {
       const mid = id();
       const inbound = m.from === 'customer';
       await this.db.insert('messages', { id: mid, location_id: this.loc, conversation_id: threadId, contact_id: contact, channel, direction: inbound ? 'in' : 'out', subject: first && rec.subject ? clip(rec.subject, 300) : '', body: clip(!inbound && m.author ? `${m.author}: ${m.body}` : m.body, 100_000), status: inbound ? 'received' : 'sent', error: '', source: clip(`Import: ${this.env.label}`, 60), external_id: ext, created_at: at });
-      this.host.item('message', mid, ext, true);
+      await this.host.item('message', mid, ext, true);
       this.host.stat('messages', 'created');
       first = false;
       added++;
     }
-    this.host.setId('conversation', rec.ext, threadId);
+    await this.host.setId('conversation', rec.ext, threadId);
     this.host.stat('conversations', added || !had ? 'created' : 'updated');
     // The thread's preview follows its newest message.
     const last = (await this.db.get<{ subject: string; body: string; created_at: string }>('SELECT subject, body, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1', threadId));
@@ -489,7 +489,7 @@ export class ExtraWriter {
     if (!this.app.services.wikiFts) return;
     try {
       const row = (await this.db.get<any>('SELECT * FROM wiki_pages WHERE id = ?', pageId));
-      if (row) indexPage(this.app, row);
+      if (row) await indexPage(this.app, row);
     } catch {
       /* search index is rebuilt on the next start */
     }
@@ -508,9 +508,9 @@ export interface UndoHelpers {
 /** Takes back what ExtraWriter wrote: ledger entries (also those of contacts that were only merged), reference pages and their space. */
 export async function undoExtra(app: App, loc: string, items: { kind: string; local_id: string; ext_id: string; created: number }[], h: UndoHelpers) {
   const db = app.db;
-  undoPm(app, loc, items, h);
-  undoObjects(app, loc, items, h);
-  undoBooking(app, loc, items, h);
+  await undoPm(app, loc, items, h);
+  await undoObjects(app, loc, items, h);
+  await undoBooking(app, loc, items, h);
   // History entries the import wrote on contacts (they carry no foreign key, so they would stay behind).
   for (const it of items.filter((i) => i.kind === 'activity' && i.created)) {
     if ((await db.run('DELETE FROM activities WHERE id = ? AND location_id = ?', it.local_id, loc)).changes) h.del('activities');
@@ -601,7 +601,7 @@ export async function undoExtra(app: App, loc: string, items: { kind: string; lo
     }
     const purge = [...cand.keys()];
     for (const tid of purge) (h.del(stat), h.gone.push(tid));
-    if (purge.length) purgeIds(app, purge);
+    if (purge.length) await purgeIds(app, purge);
   }
   for (const it of items.filter((i) => i.kind === 'wiki_space' && i.created)) {
     const left = (await db.get('SELECT 1 FROM wiki_pages WHERE space_id = ? LIMIT 1', it.local_id));

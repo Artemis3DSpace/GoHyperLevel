@@ -63,8 +63,8 @@ export async function actOnConversation(app: App, who: Who, conversationId: stri
   }
   for (const { map, change } of picks) {
     if (!Object.keys(change).length) continue;
-    applyLocal(app, map, change);
-    queueChange(app, map.mailbox_id, map.remote_id, change);
+    await applyLocal(app, map, change);
+    await queueChange(app, map.mailbox_id, map.remote_id, change);
   }
   return { changed: picks.length, mailboxes: [...new Set(picks.map((p) => p.map.mailbox_id))] };
 }
@@ -81,7 +81,7 @@ export async function conversationFilter(app: App, ctx: Ctx, where: string[], pa
   const args: unknown[] = [];
   if (mailbox !== 'any') {
     if (!(await usableMailbox(app, ctx, mailbox, 'read'))) {
-      where.push('0');
+      where.push('FALSE');
       return;
     }
     cond.push('mm.mailbox_id = ?');

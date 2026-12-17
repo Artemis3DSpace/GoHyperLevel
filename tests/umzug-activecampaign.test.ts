@@ -10,7 +10,7 @@ const run = async (path: string, body: any) => {
   await t.app.services.umzug.idle();
   return (await t.api.get(`/api/umzug/jobs/${r.data.id}`)).data;
 };
-const byEmail = (email: string) => t.app.db.get<any>('SELECT * FROM contacts WHERE location_id = ? AND email = ?', t.api.location, email);
+const byEmail = async (email: string) => (await t.app.db.get<any>('SELECT * FROM contacts WHERE location_id = ? AND email = ?', t.api.location, email));
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -19,7 +19,7 @@ beforeAll(async () => {
   t.app.services.umzugSleep = async () => undefined;
   t.app.services.umzugPauseMs = 0;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('ActiveCampaign import', () => {
   it('refuses foreign hosts and bad keys, accepts the account', async () => {
@@ -34,27 +34,27 @@ describe('ActiveCampaign import', () => {
   it('imports contacts, lists as tags, fields, companies, deals and notes', async () => {
     const job = await run('/api/umzug/jobs', { source: 'activecampaign', parts: ['contacts', 'companies', 'deals', 'notes'] });
     expect(job.status).toBe('done');
-    const anna = byEmail('anna@example.com');
+    const anna = (await byEmail('anna@example.com'));
     expect(anna).toMatchObject({ first_name: 'Anna', last_name: 'Alt', dnd: 0 });
     expect(JSON.parse(anna.tags)).toEqual(expect.arrayContaining(['Kunde', 'List: Hauptliste', 'Unsubscribed from: Aktionen']));
     expect(JSON.parse(anna.custom)).toMatchObject({ budget: '5000', branche: 'it' });
-    expect(byEmail('cleo@example.com').dnd).toBe(1);
-    expect(JSON.parse(byEmail('cleo@example.com').tags)).toContain('ActiveCampaign: unsubscribed');
+    expect((await byEmail('cleo@example.com')).dnd).toBe(1);
+    expect(JSON.parse((await byEmail('cleo@example.com')).tags)).toContain('ActiveCampaign: unsubscribed');
     // company and link
-    const co = t.app.db.get<any>('SELECT * FROM companies WHERE location_id = ?', t.api.location);
+    const co = (await t.app.db.get<any>('SELECT * FROM companies WHERE location_id = ?', t.api.location));
     expect(co.name).toBe('Muster GmbH');
-    expect(t.app.db.get<any>(`SELECT COUNT(*) n FROM associations WHERE location_id = ?`, t.api.location)!.n).toBeGreaterThan(0);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) n FROM associations WHERE location_id = ?`, t.api.location))!.n).toBeGreaterThan(0);
     // pipeline stages in order, deals in euros with status
-    const pipe = t.app.db.get<any>(`SELECT p.* FROM pipelines p JOIN umzug_ids i ON i.local_id = p.id AND i.kind = 'pipeline' WHERE p.location_id = ?`, t.api.location);
+    const pipe = (await t.app.db.get<any>(`SELECT p.* FROM pipelines p JOIN umzug_ids i ON i.local_id = p.id AND i.kind = 'pipeline' WHERE p.location_id = ?`, t.api.location));
     expect(JSON.parse(pipe.stages).map((s: any) => s.name)).toEqual(['Neu', 'Angebot', 'Gewonnen']);
-    const deals = t.app.db.all<any>('SELECT name, value, status FROM opportunities WHERE location_id = ? ORDER BY name', t.api.location);
+    const deals = (await t.app.db.all<any>('SELECT name, value, status FROM opportunities WHERE location_id = ? ORDER BY name', t.api.location));
     expect(deals).toEqual([
       { name: 'SEO', value: 900, status: 'open' },
       { name: 'Website', value: 4500, status: 'won' },
     ]);
     expect(job.report.find((l: any) => l.key === 'deals_without_contact').skipped).toBe(1);
     // notes on contact and deal
-    const notes = t.app.db.all<any>('SELECT body FROM notes WHERE location_id = ? ORDER BY created_at', t.api.location);
+    const notes = (await t.app.db.all<any>('SELECT body FROM notes WHERE location_id = ? ORDER BY created_at', t.api.location));
     expect(notes.map((n) => n.body)).toEqual(['Erstes Gespräch', 'Deal-Notiz']);
   });
 
@@ -71,14 +71,14 @@ describe('ActiveCampaign import', () => {
     const job = await run('/api/umzug/jobs', { source: 'activecampaign', parts: ['contacts'] });
     expect(job.status).toBe('done');
     expect(fake.seen('/api/3/contacts/10/contactTags').length).toBe(1);
-    expect(JSON.parse(byEmail('ben@example.com').tags)).toContain('Newsletter');
+    expect(JSON.parse((await byEmail('ben@example.com')).tags)).toContain('Newsletter');
     fake.noSideload = false;
   });
 
   it('automations become labelled drafts: common steps mapped, the rest kept as notes', async () => {
     const job = await run('/api/umzug/jobs', { source: 'activecampaign', parts: ['automations'] });
     expect(job.status).toBe('done');
-    const wf = t.app.db.all<any>('SELECT * FROM workflows WHERE location_id = ? ORDER BY name', t.api.location);
+    const wf = (await t.app.db.all<any>('SELECT * FROM workflows WHERE location_id = ? ORDER BY name', t.api.location));
     expect(wf).toHaveLength(2);
     expect(wf.every((w) => w.status === 'draft')).toBe(true);
     expect(wf[0].name).toBe('Ohne Details (from ActiveCampaign, please check)');

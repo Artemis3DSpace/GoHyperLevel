@@ -261,7 +261,7 @@ export const quizCertificatesModule: Module = {
       await db.insert('certificates', row);
       const cert = (await certOf(loc, cid))!;
       await pdfOf(cert);
-      logActivity(app, loc, contact.id, 'certificate.issued', `Certificate ${number} issued for “${course.title}”`);
+      await logActivity(app, loc, contact.id, 'certificate.issued', `Certificate ${number} issued for “${course.title}”`);
       await auditLog(app, o.ctx, loc, 'certificate.issue', `Certificate ${number} for ${row.recipient_name} (${course.title}, ${o.source})`, cid, o.ctx ? undefined : (o.by ?? 'System'));
       app.events.emit(loc, 'certificate.issued', { contactId: contact.id, certificateId: cid, courseId: course.id, course: { id: course.id, title: course.title }, certificate: { id: cid, number, ...urls({ id: cid }) }, percent: o.score ?? null, source: o.source });
       if (config.send_email && contact.email) {
@@ -327,7 +327,7 @@ export const quizCertificatesModule: Module = {
       if (!c) throw notFound('Zertifikat nicht gefunden');
       if (c.revoked_at) throw bad('Dieses Zertifikat ist schon widerrufen');
       await db.run('UPDATE certificates SET revoked_at = ?, revoked_reason = ? WHERE id = ?', now(), clip(ctx.body?.reason, 300), c.id);
-      logActivity(app, c.location_id, c.contact_id, 'certificate.revoked', `Zertifikat ${c.number} widerrufen`);
+      await logActivity(app, c.location_id, c.contact_id, 'certificate.revoked', `Zertifikat ${c.number} widerrufen`);
       return certOut((await certOf(ctx.locationId, c.id))!);
     });
     router.post('/api/certificates/:id/resend', 'location', async (ctx) => {

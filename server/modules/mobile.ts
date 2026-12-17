@@ -1,4 +1,4 @@
-import { asyncMap } from '../core/async.js';
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { IncomingMessage } from 'node:http';
 import type { Module } from '../core/app.js';
 import { cached } from '../core/cache.js';
@@ -217,14 +217,14 @@ export const mobileModule: Module = {
         } catch {
           /* no project module */
         }
-        return { id: l.id, name: l.name, timezone: l.timezone, color: row?.settings?.branding?.color || null, status, areas: AREAS.filter((a) => mayUse(app, ctx, l.id, a)) };
+        return { id: l.id, name: l.name, timezone: l.timezone, color: row?.settings?.branding?.color || null, status, areas: await asyncFilter(AREAS, (a) => mayUse(app, ctx, l.id, a)) };
       }));
       return {
         user: userOut(ctx),
         agency: ctx.user!.role === 'admin',
         locations: locs,
         server_time: now(),
-        app: app.services.mobileAppInfo?.() ?? null,
+        app: (await app.services.mobileAppInfo?.()) ?? null,
         device_id: deviceOf.get(ctx.req) ?? null,
       };
     });
@@ -288,13 +288,13 @@ export const mobileModule: Module = {
         locationId: loc.id,
         body: { title: str(b.title, 'Titel', { required: true, max: 300 }), description: str(b.description, 'Beschreibung', { max: 5000 }), due_at: dueAt(b.due_at), contact_id: b.contact_id || null },
       });
-      return taskOut(taskById(t.id), (await namesOf(ctx)));
+      return taskOut((await taskById(t.id)), (await namesOf(ctx)));
     });
     const setDone = (done: boolean) => async (ctx: Ctx) => {
       relay(ctx);
       const loc = (await ownLocation(app, ctx, 'tasks', ctx.params.id, 'Aufgabe nicht gefunden'));
       await callRoute(app, ctx, 'PATCH', `/api/tasks/${encodeURIComponent(ctx.params.id)}`, { locationId: loc.id, body: { done } });
-      return taskOut(taskById(ctx.params.id), (await namesOf(ctx)));
+      return taskOut((await taskById(ctx.params.id)), (await namesOf(ctx)));
     };
     router.post('/api/mobile/tasks/:id/complete', 'user', setDone(true));
     router.post('/api/mobile/tasks/:id/reopen', 'user', setDone(false));
@@ -360,7 +360,7 @@ export const mobileModule: Module = {
       const loc = (await ownLocation(app, ctx, 'contacts', contactId, 'Kontakt nicht gefunden'));
       if (!app.router.match('POST', '/api/calls')) throw bad('Telefonie ist auf diesem Server nicht verfügbar');
       const r = await callRoute(app, ctx, 'POST', '/api/calls', { locationId: loc.id, body: { contact_id: contactId } });
-      const row = one('SELECT c.*, k.first_name, k.last_name, k.email, k.phone FROM calls c LEFT JOIN contacts k ON k.id = c.contact_id WHERE c.id = ?', r.id);
+      const row = await one('SELECT c.*, k.first_name, k.last_name, k.email, k.phone FROM calls c LEFT JOIN contacts k ON k.id = c.contact_id WHERE c.id = ?', r.id);
       return { ...callOut(row ?? { ...r, location_id: loc.id }, (await namesOf(ctx))), message: 'Dein Telefon klingelt gleich – nach dem Abnehmen wird verbunden.' };
     });
 
@@ -370,7 +370,7 @@ export const mobileModule: Module = {
       if (!['confirmed', 'cancelled', 'showed', 'noshow'].includes(status)) throw bad('Status: confirmed, cancelled, showed oder noshow');
       const loc = (await ownLocation(app, ctx, 'appointments', ctx.params.id, 'Termin nicht gefunden'));
       await callRoute(app, ctx, 'PATCH', `/api/appointments/${encodeURIComponent(ctx.params.id)}`, { locationId: loc.id, body: { status } });
-      return appointmentOut(one(`${APPOINTMENT_SELECT} WHERE a.id = ?`, ctx.params.id), (await namesOf(ctx)));
+      return appointmentOut((await one(`${APPOINTMENT_SELECT} WHERE a.id = ?`, ctx.params.id)), (await namesOf(ctx)));
     });
 
     /** Voice/quick capture: Claude turns the sentence into a task (title + due date) or a contact note; without AI a plain task. */
@@ -431,13 +431,13 @@ export const mobileModule: Module = {
       const title = (ai?.title ? String(ai.title) : text.split('\n')[0]).trim().slice(0, 300) || 'Notiz aus der App';
       const description = ai ? [String(ai.description ?? '').trim(), ai.title ? `Diktat: ${text}` : ''].filter(Boolean).join('\n\n') : text.length > title.length ? text : '';
       const t = await callRoute(app, ctx, 'POST', '/api/tasks', { locationId: loc.id, body: { title, description: description.slice(0, 5000), due_at: due, contact_id: contact?.id ?? null } });
-      return { kind: 'task', ai: !!ai, item: taskOut(taskById(t.id), (await namesOf(ctx))) };
+      return { kind: 'task', ai: !!ai, item: taskOut((await taskById(t.id)), (await namesOf(ctx))) };
     });
 
     // --- feed for local notifications -------------------------------------------------------
     const anyDevice = async () => !!(await db.get('SELECT 1 FROM mobile_devices LIMIT 1'));
     const feed = async (e: { locationId: string; type: string; area: Area | ''; title: string; body?: string; link: string; ref?: string; userId?: string | null }): Promise<number> => {
-      if (!e.locationId || !anyDevice()) return 0;
+      if (!e.locationId || !(await anyDevice())) return 0;
       return (await db.run(
         'INSERT OR IGNORE INTO mobile_feed (location_id, type, area, user_id, title, body, deep_link, ref, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         e.locationId,
@@ -467,41 +467,41 @@ export const mobileModule: Module = {
       const label = m.channel === 'email' ? 'Neue E-Mail' : m.channel === 'sms' ? 'Neue SMS' : m.channel === 'chat' ? 'Neue Chat-Nachricht' : m.channel === 'whatsapp' ? 'Neue WhatsApp' : 'Neue Nachricht';
       // An assigned conversation (Team-Posteingang) goes to its assignee's feed only.
       const audience = conv ? ((await app.services.inboxAudience?.(e.locationId, conv)) as string[] | undefined) : undefined;
-      feed({ locationId: e.locationId, type: 'message', area: 'conversations', ...(audience ? { userId: audience[0] } : {}), title: `${label} von ${who(e.data.contact)}`, body: [m.subject, m.body].filter(Boolean).join(' – '), link: conv ? `/app/conversations?c=${conv}` : '/app/conversations', ref: m.id ? `message:${m.id}` : undefined });
+      await feed({ locationId: e.locationId, type: 'message', area: 'conversations', ...(audience ? { userId: audience[0] } : {}), title: `${label} von ${who(e.data.contact)}`, body: [m.subject, m.body].filter(Boolean).join(' – '), link: conv ? `/app/conversations?c=${conv}` : '/app/conversations', ref: m.id ? `message:${m.id}` : undefined });
     });
-    app.events.on('call.missed', (e) => {
-      const c = contactOf(e.locationId, e.data.contactId);
-      feed({ locationId: e.locationId, type: 'call_missed', area: 'calls', title: `Verpasster Anruf: ${who(c, e.data.from || 'Nummer unterdrückt')}`, body: e.data.from ? `von ${e.data.from}` : '', link: '/app/calls', ref: `call_missed:${e.data.callId}` });
+    app.events.on('call.missed', async (e) => {
+      const c = await contactOf(e.locationId, e.data.contactId);
+      await feed({ locationId: e.locationId, type: 'call_missed', area: 'calls', title: `Verpasster Anruf: ${who(c, e.data.from || 'Nummer unterdrückt')}`, body: e.data.from ? `von ${e.data.from}` : '', link: '/app/calls', ref: `call_missed:${e.data.callId}` });
     });
-    app.events.on('contact.created', (e) => {
-      const c = e.data.contact ?? contactOf(e.locationId, e.data.contactId);
+    app.events.on('contact.created', async (e) => {
+      const c = e.data.contact ?? (await contactOf(e.locationId, e.data.contactId));
       if (!c) return;
-      feed({ locationId: e.locationId, type: 'lead', area: 'contacts', title: `Neuer Lead: ${who(c)}`, body: [c.source, c.email, c.phone].filter(Boolean).join(' · '), link: `/app/contacts/${c.id}`, ref: `lead:${c.id}` });
+      await feed({ locationId: e.locationId, type: 'lead', area: 'contacts', title: `Neuer Lead: ${who(c)}`, body: [c.source, c.email, c.phone].filter(Boolean).join(' · '), link: `/app/contacts/${c.id}`, ref: `lead:${c.id}` });
     });
-    app.events.on('invoice.paid', (e) => {
+    app.events.on('invoice.paid', async (e) => {
       const i = e.data.invoice ?? {};
       if (!i.id) return;
-      const c = contactOf(e.locationId, i.contact_id);
-      feed({ locationId: e.locationId, type: 'payment', area: 'payments', title: `Zahlung erhalten: ${centsToMoney(Number(i.total_cents ?? 0), i.currency || 'EUR')}`, body: [i.number ? `Rechnung ${i.number}` : '', c ? who(c) : '', e.data.via ? `via ${e.data.via}` : ''].filter(Boolean).join(' · '), link: `/app/invoices/${i.id}`, ref: `payment:${i.id}` });
+      const c = await contactOf(e.locationId, i.contact_id);
+      await feed({ locationId: e.locationId, type: 'payment', area: 'payments', title: `Zahlung erhalten: ${centsToMoney(Number(i.total_cents ?? 0), i.currency || 'EUR')}`, body: [i.number ? `Rechnung ${i.number}` : '', c ? who(c) : '', e.data.via ? `via ${e.data.via}` : ''].filter(Boolean).join(' · '), link: `/app/invoices/${i.id}`, ref: `payment:${i.id}` });
     });
     const site = (down: boolean) => async (e: { locationId: string; data: Record<string, any> }) => {
       const name = (await app.location(e.locationId))?.name ?? 'Projekt';
-      feed({ locationId: e.locationId, type: down ? 'website_down' : 'website_up', area: 'project', title: down ? `${name} ist nicht erreichbar` : `${name} ist wieder online`, body: `${e.data.website ?? ''} – Status ${e.data.status || 'keine Antwort'}`, link: '/app/project' });
+      await feed({ locationId: e.locationId, type: down ? 'website_down' : 'website_up', area: 'project', title: down ? `${name} ist nicht erreichbar` : `${name} ist wieder online`, body: `${e.data.website ?? ''} – Status ${e.data.status || 'keine Antwort'}`, link: '/app/project' });
     };
     app.events.on('website.down', site(true));
     app.events.on('website.up', site(false));
-    app.events.on('review.received', (e) => {
-      const c = contactOf(e.locationId, e.data.contactId);
+    app.events.on('review.received', async (e) => {
+      const c = await contactOf(e.locationId, e.data.contactId);
       const n = Math.max(0, Math.min(5, Number(e.data.rating) || 0));
-      feed({ locationId: e.locationId, type: 'review', area: 'reviews', title: `Neue Bewertung: ${'★'.repeat(n)}${c ? ` von ${who(c)}` : ''}`, body: e.data.comment ?? '', link: '/app/reviews' });
+      await feed({ locationId: e.locationId, type: 'review', area: 'reviews', title: `Neue Bewertung: ${'★'.repeat(n)}${c ? ` von ${who(c)}` : ''}`, body: e.data.comment ?? '', link: '/app/reviews' });
     });
-    app.events.on('google_review.received', (e) => {
-      feed({ locationId: e.locationId, type: 'review', area: 'reviews', title: `Neue Google-Bewertung: ${Number(e.data.rating) || 0}★ von ${e.data.author || 'Google-Nutzer'}`, body: e.data.text ?? '', link: '/app/reviews', ref: e.data.reviewId ? `review:${e.data.reviewId}` : undefined });
+    app.events.on('google_review.received', async (e) => {
+      await feed({ locationId: e.locationId, type: 'review', area: 'reviews', title: `Neue Google-Bewertung: ${Number(e.data.rating) || 0}★ von ${e.data.author || 'Google-Nutzer'}`, body: e.data.text ?? '', link: '/app/reviews', ref: e.data.reviewId ? `review:${e.data.reviewId}` : undefined });
     });
 
     /** Tasks become due: timed ones at their time, date-only ones at 8:00 local time on the day. */
     const scanDue = async (at = new Date()) => {
-      if (!anyDevice()) return 0;
+      if (!(await anyDevice())) return 0;
       const rows = (await db.all(
         `SELECT t.id, t.location_id, t.title, t.description, t.due_at, t.assigned_to, l.timezone FROM tasks t JOIN locations l ON l.id = t.location_id
          WHERE t.done = 0 AND t.due_at IS NOT NULL AND t.due_at BETWEEN ? AND ? LIMIT 2000`,
@@ -523,7 +523,7 @@ export const mobileModule: Module = {
     app.onTick(async () => {
       if (Date.now() - lastScan >= 2 * 60_000) {
         lastScan = Date.now();
-        scanDue();
+        await scanDue();
       }
       if (Date.now() - lastPrune >= 864e5) {
         lastPrune = Date.now();
@@ -547,7 +547,7 @@ export const mobileModule: Module = {
         if (!visible.has(r.location_id)) continue;
         if (r.user_id && r.user_id !== ctx.user!.id) continue;
         const key = `${r.location_id}:${r.area}`;
-        if (!allowed.has(key)) allowed.set(key, !r.area || mayUse(app, ctx, r.location_id, r.area as Area));
+        if (!allowed.has(key)) allowed.set(key, !r.area || await mayUse(app, ctx, r.location_id, r.area as Area));
         if (!allowed.get(key)) continue;
         events.push({ id: String(r.seq), type: r.type, title: r.title, body: r.body, location_id: r.location_id, location_name: visible.get(r.location_id) ?? '', deep_link: r.deep_link, at: r.at });
         if (events.length >= 50) break;

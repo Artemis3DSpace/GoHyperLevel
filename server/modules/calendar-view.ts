@@ -187,7 +187,7 @@ export const calendarViewModule: Module = {
       if (team() && !force && notify && a.status === 'confirmed' && a.contact_id && end.getTime() - start.getTime() === length && length === cal.duration * 60_000) {
         try {
           const next = await rescheduleAppointment(app, a, start.toISOString(), { by: 'staff' });
-          markException();
+          await markException();
           return { appointment: (await db.get('SELECT * FROM appointments WHERE id = ?', next.id)), via: 'reschedule', notified: true, issues: [] };
         } catch (e) {
           // Not a free slot by the calendar's rules: the detailed check below says why (or finds nothing that is in the way).
@@ -201,7 +201,7 @@ export const calendarViewModule: Module = {
       if (issues.length && !force) throw new HttpError(409, issueMessage(issues), { issues });
       ctx.skipAfterWrite = true;
       const next = await callRoute(app, ctx, 'PATCH', `/api/appointments/${a.id}`, { start: start.toISOString(), end: end.toISOString() });
-      markException();
+      await markException();
       if (a.video_ref && next.start_at !== a.start_at) void moveVideo(app, next).catch((e) => console.error('[calendar-view] video', (e as Error).message));
       const notified = notify && a.status === 'confirmed' && next.start_at !== a.start_at ? await tellMoved(app, next, cal) : false;
       return { appointment: (await db.get('SELECT * FROM appointments WHERE id = ?', a.id)), via: force && issues.length ? 'override' : 'update', notified, issues };

@@ -53,13 +53,13 @@ describe('/status', () => {
 
   it('records a sample a minute through the health evaluation', async () => {
     await t.app.services.ops.evaluate();
-    const s = t.app.db.get<{ bucket: number; app: number; jobs: number; backup: number }>('SELECT * FROM status_samples ORDER BY bucket DESC LIMIT 1')!;
+    const s = (await t.app.db.get<{ bucket: number; app: number; jobs: number; backup: number }>('SELECT * FROM status_samples ORDER BY bucket DESC LIMIT 1'))!;
     expect(s).toMatchObject({ bucket: bucketOf(Date.now()), app: 1, jobs: 1, backup: 1 });
     // a failing minute in the same slot wins
     t.app.services.statusPage.record({ checks: { db: { status: 'ok' }, tick: { status: 'fail' }, backup: { status: 'ok' } } });
-    expect(t.app.db.get<{ jobs: number }>('SELECT jobs FROM status_samples WHERE bucket = ?', s.bucket)!.jobs).toBe(0);
+    expect((await t.app.db.get<{ jobs: number }>('SELECT jobs FROM status_samples WHERE bucket = ?', s.bucket))!.jobs).toBe(0);
     // 3 days of history for the bars
-    for (let i = 1; i < 3 * 288; i++) t.app.db.run('INSERT OR IGNORE INTO status_samples (bucket, app, jobs, backup) VALUES (?, 1, 1, 1)', s.bucket - i);
+    for (let i = 1; i < 3 * 288; i++) await t.app.db.run('INSERT OR IGNORE INTO status_samples (bucket, app, jobs, backup) VALUES (?, 1, 1, 1)', s.bucket - i);
     const html = await (await t.api.raw('/status')).text();
     expect(html).toMatch(/class="b ok"/);
     expect(html).toMatch(/class="b none"/);

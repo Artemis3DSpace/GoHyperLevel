@@ -112,7 +112,7 @@ describe('bank sync through Enable Banking', () => {
   it('needs the agency application first and checks what is entered', async () => {
     expect(await sync()).toMatchObject({ ready: false, can_manage: true, connections: [] });
     expect((await t.api.post('/api/accounting/bank/sync/start', { bank: 'Sparkasse Siegen' })).status).toBe(409);
-    const put = (b: any) => t.api.put('/api/accounting/bank/sync/agency', b);
+    const put = async (b: any) => (await t.api.put('/api/accounting/bank/sync/agency', b));
     expect((await put({ app_id: 'nope' })).data.error).toMatch(/UUID/);
     expect((await put({ app_id: APP_ID, private_key: 'kein Schlüssel' })).data.error).toMatch(/kein gültiger privater Schlüssel/);
     const ok = await put({ app_id: APP_ID, private_key: privateKey });
@@ -120,7 +120,7 @@ describe('bank sync through Enable Banking', () => {
     expect(ok.data).toMatchObject({ app_id: APP_ID, private_key: '••••••••', key_set: true, ready: true });
     expect(ok.data.redirect_uris[0]).toMatch(/\/oauth\/bank\/enablebanking\/callback$/);
     // Stored sealed, never shown again; the mask sent back changes nothing.
-    const stored = t.app.db.get<any>(`SELECT value FROM agency_settings WHERE key = 'bank_sync'`).value;
+    const stored = (await t.app.db.get<any>(`SELECT value FROM agency_settings WHERE key = 'bank_sync'`)).value;
     expect(stored).not.toContain('PRIVATE KEY');
     expect((await put({ private_key: '••••••••' })).data.ready).toBe(true);
     expect((await sync()).ready).toBe(true);
@@ -149,7 +149,7 @@ describe('bank sync through Enable Banking', () => {
     expect(back.headers.get('location')).toBe('/app/accounting/bank?bank=ok');
     // The state works once.
     expect((await t.api.get(`/oauth/bank/enablebanking/callback?state=${encodeURIComponent(lastAuth.state)}&code=good-code`)).headers.get('location')).toMatch(/bank=error/);
-    const row = t.app.db.get<any>('SELECT * FROM bank_connections');
+    const row = (await t.app.db.get<any>('SELECT * FROM bank_connections'));
     expect(row.session).not.toContain('sess-123');
     await waitFor(async () => !!(await sync()).connections[0]?.last_sync_at);
     const c = (await sync()).connections[0];
@@ -175,7 +175,7 @@ describe('bank sync through Enable Banking', () => {
     expect(again.data).toMatchObject({ added: 0, accounts: 1 });
     // The overlap: ten days before the last booking.
     expect(calls.filter((x) => x.path.includes('/transactions')).at(-2)!.path).toContain(`date_from=${addDays(addDays(today, -1), -10)}`);
-    t.app.db.run(`UPDATE bank_connections SET next_sync_at = '2000-01-01T00:00:00.000Z'`);
+    await t.app.db.run(`UPDATE bank_connections SET next_sync_at = '2000-01-01T00:00:00.000Z'`);
     const before = calls.length;
     await t.app.tick();
     expect(calls.length).toBeGreaterThan(before);
@@ -200,14 +200,14 @@ describe('bank sync through Enable Banking', () => {
     expect((await sync()).connections[0]).toMatchObject({ status: 'expired', last_error: expect.stringMatching(/abgelaufen/) });
     // An expired connection is left alone by the background job.
     const before = calls.length;
-    t.app.db.run(`UPDATE bank_connections SET next_sync_at = '2000-01-01T00:00:00.000Z'`);
+    await t.app.db.run(`UPDATE bank_connections SET next_sync_at = '2000-01-01T00:00:00.000Z'`);
     await t.app.tick();
     expect(calls.length).toBe(before);
     const del = await t.api.del(`/api/accounting/bank/sync/${c.id}`);
     expect(del.data).toEqual({ ok: true, ended: true });
     expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/sessions/sess-123' });
     expect((await sync()).connections).toEqual([]);
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM bank_connection_accounts').n).toBe(0);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM bank_connection_accounts')).n).toBe(0);
     expect((await t.api.get('/api/accounting/bank/txns')).data.total).toBe(3);
   });
 });

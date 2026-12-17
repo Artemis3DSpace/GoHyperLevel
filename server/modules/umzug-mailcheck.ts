@@ -191,13 +191,13 @@ export const mailcheckModule: Module = {
       let r = (await db.get<any>('SELECT * FROM mail_domains WHERE location_id = ? AND domain = ?', ctx.locationId, s.domain));
       const stale = !r?.checked_at || Date.now() - new Date(r.checked_at).getTime() > FRESH_MS;
       if (stale && ctx.query.get('refresh') === '1') {
-        r = r ?? ensureDomain(ctx.locationId, s.domain);
+        r = r ?? (await ensureDomain(ctx.locationId, s.domain));
         try {
           await runCheck(ctx.locationId, r);
         } catch (e) {
           if (!(e instanceof HttpError && e.status === 429)) throw e;
         }
-        r = row(ctx.locationId, r.id);
+        r = await row(ctx.locationId, r.id);
       }
       if (!r || !r.checked_at) return { status: 'new', domain: s.domain, summary: 'The domain has not yet been checked.' };
       const res = parse(r);
@@ -212,7 +212,7 @@ export const mailcheckModule: Module = {
       const selector = str(ctx.body?.selector, 'Selektor', { max: 80 }).toLowerCase().replace(/\._domainkey.*$/, '');
       if (selector && !/^[a-z0-9]([a-z0-9._-]{0,78}[a-z0-9])?$/.test(selector)) throw bad('The selector must only contain letters, numbers, full stops, hyphens and underscores');
       if ((await db.get('SELECT 1 FROM mail_domains WHERE location_id = ? AND domain = ?', ctx.locationId, domain))) throw bad('This domain is already on the list');
-      return full(ensureDomain(ctx.locationId, domain, provider, selector));
+      return full((await ensureDomain(ctx.locationId, domain, provider, selector)));
     });
     router.get('/api/mail-domains/:id', 'location', async (ctx) => {
       const r = (await row(ctx.locationId, ctx.params.id));
@@ -234,7 +234,7 @@ export const mailcheckModule: Module = {
       }
       // A changed setup invalidates the last verdict.
       if (Object.keys(patch).length) await db.update('mail_domains', r.id, { ...patch, status: 'new', result: null, checked_at: null });
-      return full(row(ctx.locationId, r.id));
+      return full((await row(ctx.locationId, r.id)));
     });
     router.delete('/api/mail-domains/:id', 'location', async (ctx) => {
       if (!(await db.run('DELETE FROM mail_domains WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound();
@@ -246,13 +246,13 @@ export const mailcheckModule: Module = {
       if (!d) throw bad(ctx.body?.domain ? 'That is not a valid domain name' : 'No sender address has been set yet (Settings → Email & SMS)');
       const r = (await ensureDomain(ctx.locationId, d));
       await runCheck(ctx.locationId, r);
-      return full(row(ctx.locationId, r.id));
+      return full((await row(ctx.locationId, r.id)));
     });
     router.post('/api/mail-domains/:id/check', 'location', async (ctx) => {
       const r = (await row(ctx.locationId, ctx.params.id));
       if (!r) throw notFound();
       await runCheck(ctx.locationId, r);
-      return full(row(ctx.locationId, r.id));
+      return full((await row(ctx.locationId, r.id)));
     });
 
   },

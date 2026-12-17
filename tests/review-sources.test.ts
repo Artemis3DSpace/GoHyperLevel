@@ -47,7 +47,7 @@ beforeAll(async () => {
   t.app.services.aiRun = async (input: any) => (aiPrompts.push(input), { text: 'Vielen Dank für die ehrliche Rückmeldung!', model: 'fake' });
   t.app.events.on('*', (e) => void events.push(e));
 });
-afterAll(async () => t?.close());
+afterAll(async () => (await t?.close()));
 
 describe('import helpers', () => {
   it('reads ratings, CSV and feeds', () => {
@@ -72,7 +72,7 @@ describe('review sources', () => {
     tp = r.data.id;
     expect(r.data).toMatchObject({ source: 'trustpilot', rating: 4.5, total: 42, stored: 1, can_reply: false, secrets: { api_key: '••••••', api_secret: '' } });
     expect(r.data.profile_url).toBe('https://www.trustpilot.com/review/malerei.example');
-    expect(JSON.stringify(t.app.db.all('SELECT * FROM review_connections'))).not.toContain('tp-key');
+    expect(JSON.stringify((await t.app.db.all('SELECT * FROM review_connections')))).not.toContain('tp-key');
     expect(JSON.stringify((await t.api.get('/api/review-sources')).data)).not.toContain('tp-key');
     expect(events.filter((e) => e.type === 'review.received')).toHaveLength(0);
   });
@@ -116,7 +116,7 @@ describe('review sources', () => {
     expect(requests.find((x) => x.url.includes('api.yelp.com'))!.headers.authorization).toBe('Bearer yelp-key');
     yelpReviews = yelpReviews.slice(0, 1);
     await t.api.post(`/api/review-sources/${y.id}/sync`);
-    expect(t.app.db.all('SELECT external_id FROM review_items WHERE connection_id = ?', y.id)).toEqual([{ external_id: 'y1' }]);
+    expect((await t.app.db.all('SELECT external_id FROM review_items WHERE connection_id = ?', y.id))).toEqual([{ external_id: 'y1' }]);
     const item = (await t.api.get(`/api/review-items?connection_id=${y.id}`)).data.items[0];
     expect(item.reply_link).toBe('https://www.yelp.com/biz/x?hrid=y1');
     const ta = (await t.api.post('/api/review-sources', { source: 'tripadvisor', location_id: '123', api_key: 'ta-key' })).data;
@@ -130,7 +130,7 @@ describe('review sources', () => {
     expect((await t.api.post('/api/review-sources', { source: 'import', platform_label: 'Kununu', rss_url: 'http://unsicher.example/feed' })).status).toBe(400);
     const imp = (await t.api.post('/api/review-sources', { source: 'import', platform_label: 'Jameda', profile_url: 'https://www.jameda.de/praxis', rss_url: 'https://feeds.example.com/jameda.xml' })).data;
     expect(imp).toMatchObject({ label: 'Jameda', stored: 1 });
-    expect(t.app.db.get('SELECT rating, text, link FROM review_items WHERE connection_id = ?', imp.id)).toEqual({ rating: 5, text: 'Kompetent & freundlich', link: 'https://www.jameda.de/r/1' });
+    expect((await t.app.db.get('SELECT rating, text, link FROM review_items WHERE connection_id = ?', imp.id))).toEqual({ rating: 5, text: 'Kompetent & freundlich', link: 'https://www.jameda.de/r/1' });
     const csv = await t.api.post(`/api/review-sources/${imp.id}/import`, { csv: 'author,rating,text,date\nKai Kunde,4,Gut beraten,2026-09-01\nLea Leise,5,Super,2026-09-03' });
     expect(csv.data).toMatchObject({ fetched: 2, new: 0 });
     expect(imp.hook_url).toMatch(/\/hooks\/reviews\//);
@@ -156,13 +156,13 @@ describe('review sources', () => {
 
   it('a review stays when its contact is erased – only the link goes', async () => {
     const c = (await t.api.post('/api/contacts', { first_name: 'Kai', last_name: 'Kunde', email: 'kai@example.com' })).data;
-    t.app.db.run(`UPDATE review_items SET contact_id = ? WHERE author = 'Kai Kunde'`, c.id);
+    await t.app.db.run(`UPDATE review_items SET contact_id = ? WHERE author = 'Kai Kunde'`, c.id);
     expect((await t.api.post(`/api/contacts/${c.id}/erase`, { confirm: c.id })).status).toBe(200);
-    expect(t.app.db.get(`SELECT contact_id FROM review_items WHERE author = 'Kai Kunde'`)).toEqual({ contact_id: null });
+    expect((await t.app.db.get(`SELECT contact_id FROM review_items WHERE author = 'Kai Kunde'`))).toEqual({ contact_id: null });
   });
 
   it('removing a connection removes its reviews', async () => {
     expect((await t.api.del(`/api/review-sources/${tp}`)).status).toBe(200);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM review_items WHERE connection_id = ?', tp)).toEqual({ n: 0 });
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM review_items WHERE connection_id = ?', tp))).toEqual({ n: 0 });
   });
 });

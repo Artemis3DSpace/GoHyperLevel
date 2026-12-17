@@ -94,7 +94,7 @@ async function routeAnswer(app: App, locationId: string, via: string | undefined
 export async function assertFree(app: App, cal: CalendarRow, cfg: TeamCalConfig, start: Date, except?: string) {
   const ymd = ymdInTz(start, cal.timezone);
   if (cfg.kind !== 'single') {
-    pickHosts(app, cal, cfg, start, { except });
+    await pickHosts(app, cal, cfg, start, { except });
     return;
   }
   const busy = (await asyncFilter((await busyFor(app, cal, ymd, except)), async (b) => !except || !(await app.db.get('SELECT 1 FROM appointments WHERE id = ? AND start_at = ? AND end_at = ?', except, b.start_at, b.end_at))));
@@ -121,8 +121,8 @@ async function bookNow(app: App, cal: CalendarRow, cfg: TeamCalConfig, o: { star
   try {
     await attachVideo(app, cal, cfg, b.appt.id);
   } finally {
-    const row = b.finish();
-    notifyHosts(app, cal, row);
+    const row = await b.finish();
+    await notifyHosts(app, cal, row);
   }
   return (await app.db.get<any>('SELECT * FROM appointments WHERE id = ?', b.appt.id))!;
 }
@@ -207,7 +207,7 @@ export async function notifyHosts(app: App, cal: CalendarRow, row: any, kind: 'n
   const contact = row.contact_id ? (await getContact(app, row.location_id, row.contact_id)) : undefined;
   const who = contact ? [contact.first_name, contact.last_name].filter(Boolean).join(' ') || contact.email : 'Neuer Kontakt';
   const when = formatInTz(row.start_at, cal.timezone);
-  track(app, Promise.resolve(app.services.pushNotify?.({ locationId: row.location_id, userIds: hosts, kind: 'booking', title: `${kind === 'moved' ? 'Termin verschoben' : 'Neuer Termin'}: ${cal.name}`, body: `${who} · ${when}`, url: '/app/calendars', tag: `booking-${row.id}` })));
+  track(app, Promise.resolve((await app.services.pushNotify?.({ locationId: row.location_id, userIds: hosts, kind: 'booking', title: `${kind === 'moved' ? 'Termin verschoben' : 'Neuer Termin'}: ${cal.name}`, body: `${who} · ${when}`, url: '/app/calendars', tag: `booking-${row.id}` }))));
   if (cal.settings.notify_team !== false) {
     for (const h of (await hostNames(app, hosts))) {
       const email = (await app.db.get<{ email: string }>('SELECT email FROM users WHERE id = ?', h.id))?.email;
@@ -280,7 +280,7 @@ async function createPaidInvoice(app: App, cal: CalendarRow, cfg: TeamCalConfig,
       hold.session_id, hold.location_id, inv.id, contactId, hold.due_cents, hold.currency, hold.contact.email, hold.payment_intent, now(), now(),
     );
   }
-  markInvoicePaid(app, hold.location_id, inv.id, 'Stripe (Terminbuchung)');
+  await markInvoicePaid(app, hold.location_id, inv.id, 'Stripe (Terminbuchung)');
   return inv;
 }
 
@@ -322,7 +322,7 @@ export async function cancelAppointment(app: App, appt: any, o: CancelOpts): Pro
   }
   await app.db.run(`UPDATE appointments SET status = 'cancelled', cancel_reason = ? WHERE id = ?`, String(o.reason ?? '').slice(0, 300), appt.id);
   const next = (await app.db.get<any>('SELECT * FROM appointments WHERE id = ?', appt.id))!;
-  if (appt.contact_id) logActivity(app, appt.location_id, appt.contact_id, 'appointment.status_changed', o.by === 'customer' ? 'Termin vom Kontakt abgesagt' : `Termin abgesagt${o.reason ? `: ${o.reason}` : ''}`);
+  if (appt.contact_id) await logActivity(app, appt.location_id, appt.contact_id, 'appointment.status_changed', o.by === 'customer' ? 'Termin vom Kontakt abgesagt' : `Termin abgesagt${o.reason ? `: ${o.reason}` : ''}`);
   app.events.emit(appt.location_id, 'appointment.status_changed', { contactId: appt.contact_id, appointment: { ...next, ...((await app.services.teamcalPayload?.(next)) ?? {}) }, status: 'cancelled', calendarId: appt.calendar_id, by: o.by });
   void removeVideo(app, next).catch((e) => console.error('[teamcal] video', (e as Error).message));
   // Money: a customer's cancellation in time is refunded when the calendar says so; staff decide by hand.
@@ -337,7 +337,7 @@ export async function cancelAppointment(app: App, appt: any, o: CancelOpts): Pro
         if (pay.invoice_id) {
           // the invoice is cancelled by a Stornorechnung (a finalised invoice is never just flipped to void)
           try {
-            stornoInvoice(app, appt.location_id, pay.invoice_id, { reason: 'Erstattet: Termin abgesagt' });
+            await stornoInvoice(app, appt.location_id, pay.invoice_id, { reason: 'Erstattet: Termin abgesagt' });
           } catch (e) {
             console.error('[teamcal] Storno', (e as Error).message);
           }
@@ -360,13 +360,13 @@ export async function cancelAppointment(app: App, appt: any, o: CancelOpts): Pro
   } else if (appt.contact_id) {
     track(app, sendToContact(app, appt.location_id, { contactId: appt.contact_id, channel: 'email', subject: `Termin abgesagt: ${cal.name}`, body: `Hallo,\n\ndein Termin am ${formatInTz(appt.start_at, cal.timezone)} (${cal.timezone}) ist abgesagt.${refund === 'refunded' ? '\nDeine Zahlung wird erstattet (das dauert bei der Bank ein paar Tage).' : ''}${refund === 'manual' ? '\nÜber eine mögliche Erstattung melden wir uns.' : ''}\n\nNeuen Termin buchen: ${app.baseUrl()}/book/${cal.slug}`, source: 'Terminabsage', ignoreDnd: true }).then(() => undefined));
   }
-  if (cfg.kind === 'group') void offerNext(app, cal, cfg, appt.start_at).catch(() => undefined);
+  if (cfg.kind === 'group') await offerNext(app, cal, cfg, appt.start_at).catch(() => undefined);
   return { ok: true, status: 'cancelled', refund };
 }
 
-function notifyHostsCancel(app: App, cal: CalendarRow, row: any) {
+async function notifyHostsCancel(app: App, cal: CalendarRow, row: any) {
   const hosts = parseJsonSafe<string[]>(row.host_ids, []).length ? parseJsonSafe<string[]>(row.host_ids, []) : row.assignee_id ? [row.assignee_id] : [];
-  if (hosts.length) track(app, Promise.resolve(app.services.pushNotify?.({ locationId: row.location_id, userIds: hosts, kind: 'booking', title: `Termin abgesagt: ${cal.name}`, body: formatInTz(row.start_at, cal.timezone), url: '/app/calendars', tag: `booking-${row.id}` })));
+  if (hosts.length) track(app, Promise.resolve((await app.services.pushNotify?.({ locationId: row.location_id, userIds: hosts, kind: 'booking', title: `Termin abgesagt: ${cal.name}`, body: formatInTz(row.start_at, cal.timezone), url: '/app/calendars', tag: `booking-${row.id}` }))));
 }
 
 /** Moves an appointment; customers within the cutoff only. Keeps the host when they are free, otherwise takes another. */
@@ -405,7 +405,7 @@ export async function rescheduleAppointment(app: App, appt: any, startIso: strin
   void moveVideo(app, next).catch((e) => console.error('[teamcal] video', (e as Error).message));
   await notifyHosts(app, cal, next, 'moved');
   if (appt.contact_id) track(app, sendToContact(app, appt.location_id, { contactId: appt.contact_id, channel: 'email', subject: `Termin verschoben: ${cal.name}`, body: `Hallo,\n\ndein Termin findet jetzt am ${formatInTz(next.start_at, cal.timezone)} (${cal.timezone}) statt.${next.meeting_url ? `\nLink: ${next.meeting_url}` : ''}\n\nTermin verwalten: ${app.baseUrl()}/book/manage/${next.manage_token}`, source: 'Terminbestätigung', ignoreDnd: true }).then(() => undefined));
-  if (cfg.kind === 'group') void offerNext(app, cal, cfg, appt.start_at).catch(() => undefined);
+  if (cfg.kind === 'group') await offerNext(app, cal, cfg, appt.start_at).catch(() => undefined);
   return next;
 }
 

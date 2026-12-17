@@ -106,7 +106,7 @@ export const marktplatzModule: Module = {
         rating: h.rating,
         reviews: h.reviews,
         votes: h.votes,
-        screenshots: shots(p.id),
+        screenshots: (await shots(p.id)),
         installed: !!own,
         installed_scope: own ? (own.user_id ? 'private' : 'location') : null,
         enabled: own ? own.enabled === 1 : false,
@@ -150,7 +150,7 @@ export const marktplatzModule: Module = {
       const newer = installedV ? changelog.filter((c) => c.at > installedV.created_at) : [];
       const added = installedV ? newScopes(installedV.manifest.scopes, mv.manifest.scopes) : [];
       return {
-        ...card(p, u, ctx.locationId),
+        ...(await card(p, u, ctx.locationId)),
         long_description: p.description,
         entries: { page: mv.manifest.entries.page ?? null, panels: mv.manifest.entries.panels ?? [], widgets: mv.manifest.entries.widgets ?? [], actions: mv.manifest.entries.actions ?? [], jobs: mv.manifest.entries.jobs ?? [] },
         changelog,
@@ -222,7 +222,7 @@ export const marktplatzModule: Module = {
       if (!(rating >= 1 && rating <= 5)) throw bad('Rating: 1 to 5 stars.');
       const body = str(ctx.body?.body, 'Text', { max: 1000 });
       await db.run('INSERT INTO plugin_reviews (id, plugin_id, location_id, user_id, rating, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(plugin_id, user_id) DO UPDATE SET rating = excluded.rating, body = excluded.body, location_id = excluded.location_id, updated_at = excluded.updated_at', newId(), p.id, ctx.locationId, u.id, rating, body, now(), now());
-      return { ok: true, health: healthOf(app, p.id) };
+      return { ok: true, health: (await healthOf(app, p.id)) };
     });
     router.delete('/api/marktplatz/:id/reviews', 'location', async (ctx) => {
       const u = user(ctx);
@@ -277,7 +277,7 @@ export const marktplatzModule: Module = {
       const p = (await getPlugin(app, ctx.params.id));
       if (!p) throw notFound('Plugin not found');
       if (!(await autoShot(p))) throw new HttpError(409, 'Automatic screenshots are not enabled (PGHL_PLUGIN_SCREENSHOTS=1 and PGHL_CHROMIUM) or the screenshot failed – please upload an image or use the live preview.');
-      return { ok: true, screenshots: shots(p.id) };
+      return { ok: true, screenshots: (await shots(p.id)) };
     });
 
     // --- curation: security review, then an admin's approval --------------------------------------------------------------------
@@ -314,7 +314,7 @@ export const marktplatzModule: Module = {
       const p = (await getPlugin(app, ctx.params.id));
       if (!p) throw notFound('Plugin not found');
       const v = (await checkedVersion(p, ctx.body?.version_id));
-      aiProblem(ctx.locationId, 'The security check');
+      await aiProblem(ctx.locationId, 'The security check');
       // Only a top model judges code – the same gate as for writing it.
       const refused = (await gateProblem(app, ctx.locationId, 'werkstatt_review', ctx.user));
       if (refused) throw new HttpError(409, refused);
@@ -344,7 +344,7 @@ export const marktplatzModule: Module = {
       if (!(await db.get(`SELECT 1 FROM plugin_security_reviews WHERE version_id = ? AND kind = 'review'`, v.id))) throw new HttpError(409, 'Carry out the safety check first – the second opinion comes afterwards.');
       const st = (await secondState(app, ctx.locationId, v, ctx.user));
       if (!st.available) throw new HttpError(409, st.reason);
-      aiProblem(ctx.locationId, 'The second opinion');
+      await aiProblem(ctx.locationId, 'The second opinion');
       await reviewOnce(ctx, p, v, 'werkstatt_review2', 'second_opinion');
       return checkState(p, ctx.locationId, ctx.user!, v.id);
     });
@@ -372,7 +372,7 @@ export const marktplatzModule: Module = {
       void autoShot((await getPlugin(app, p.id))!).catch(() => false);
       // People who run an older version hear that an update is there.
       const people = (await db.all<{ installed_by: string }>(`SELECT DISTINCT installed_by FROM plugin_installs WHERE plugin_id = ? AND version_id IS NOT NULL AND version_id <> ? AND installed_by IS NOT NULL`, p.id, v.id)).map((r) => r.installed_by);
-      if (people.length) void Promise.resolve(app.services.pushNotify?.({ userIds: people, kind: 'plugin', title: `Update for “${v.manifest.name}”`, body: v.changelog || `Version ${v.version}`, url: `/app/marktplatz/${p.id}`, tag: `plugin-update-${p.id}` })).catch(() => {});
+      if (people.length) void Promise.resolve((await app.services.pushNotify?.({ userIds: people, kind: 'plugin', title: `Update for “${v.manifest.name}”`, body: v.changelog || `Version ${v.version}`, url: `/app/marktplatz/${p.id}`, tag: `plugin-update-${p.id}` }))).catch(() => {});
       return card((await getPlugin(app, p.id))!, ctx.user!, ctx.locationId);
     });
     router.post('/api/marktplatz/:id/unpublish', 'admin', async (ctx) => {
@@ -389,7 +389,7 @@ export const marktplatzModule: Module = {
       return {
         plugins: (await asyncMap((await db.all<PluginRow>('SELECT * FROM plugins ORDER BY updated_at DESC LIMIT 300')), async (p) => {
           const last = (await db.get<any>('SELECT * FROM plugin_security_reviews WHERE plugin_id = ? ORDER BY created_at DESC LIMIT 1', p.id));
-          return { ...P().pluginBrief(p, ctx.user!, ctx.locationId), health: healthOf(app, p.id), review: last ? reviewRow(last) : null, market_version: (await getVersion(app, p.market_version_id))?.version ?? '' };
+          return { ...(await P().pluginBrief(p, ctx.user!, ctx.locationId)), health: (await healthOf(app, p.id)), review: last ? reviewRow(last) : null, market_version: (await getVersion(app, p.market_version_id))?.version ?? '' };
         })),
       };
     });

@@ -65,7 +65,7 @@ describe('every trigger starts its workflow', () => {
     await t.app.events.flush();
     const missing: string[] = [];
     for (const [type, id] of Object.entries(started)) {
-      const { run } = readRun(t, id, c.id);
+      const { run } = (await readRun(t, id, c.id));
       if (!run) missing.push(type);
       else expect(run.vars.ran, type).toBe('ja');
     }
@@ -79,7 +79,7 @@ describe('every trigger starts its workflow', () => {
     await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' });
     t.app.events.emit(loc, 'payment.failed', { contactId: c.id });
     await t.app.events.flush();
-    expect(readRun(t, wf.id, c.id).run).toBeUndefined();
+    expect((await readRun(t, wf.id, c.id)).run).toBeUndefined();
   });
 });
 

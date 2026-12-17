@@ -50,10 +50,11 @@ export async function pickFrom(app: App, locationId: string, s: InboxSettings, p
   if (!pool.ids.length) return null;
   const respect = s.assignment.respect_availability;
   // First everyone who is really around; then everyone who is merely not out of office; never somebody on leave.
-  const tiers: ((id: string) => boolean)[] = respect ? [(u) => !isAway(app, locationId, u, at, true), (u) => !isAway(app, locationId, u, at, false)] : [() => true];
+  const tiers: ((id: string) => Promise<boolean>)[] = respect ? [async (u) => !(await isAway(app, locationId, u, at, true)), async (u) => !(await isAway(app, locationId, u, at, false))] : [async () => true];
   const last = (await app.db.get<{ last_user_id: string }>('SELECT last_user_id FROM inbox_rr WHERE location_id = ? AND scope = ?', locationId, pool.scope))?.last_user_id;
   for (const ok of tiers) {
-    const candidates = pool.ids.filter(ok);
+    const candidates: string[] = [];
+    for (const id of pool.ids) if (await ok(id)) candidates.push(id);
     if (!candidates.length) continue;
     let chosen: string | null;
     if (s.assignment.mode === 'least_busy') {
@@ -85,7 +86,7 @@ export async function decide(app: App, conv: ConvRow, s: InboxSettings, at = new
   const agents = new Set((await agentsOf(app, loc)).map((a) => a.id));
   // 1. The contact's owner, when they work here and are around.
   const owner = s.assignment.prefer_contact_owner ? ((contact as any)?.assigned_to as string | undefined) : undefined;
-  if (owner && agents.has(owner) && (!s.assignment.respect_availability || !isAway(app, loc, owner, at, true))) return { userId: owner, teamId: rule?.target.type === 'team' ? rule.target.id : null, reason: 'Contact owner', priority: rule?.priority || undefined };
+  if (owner && agents.has(owner) && (!s.assignment.respect_availability || !(await isAway(app, loc, owner, at, true)))) return { userId: owner, teamId: rule?.target.type === 'team' ? rule.target.id : null, reason: 'Contact owner', priority: rule?.priority || undefined };
   // 2. The first rule that fits, 3. the default pool.
   const target = rule?.target;
   const pool = (await poolOf(app, loc, s, target?.type === 'pool' ? undefined : target));

@@ -25,13 +25,13 @@ const post = (path: string, data: Record<string, string>, cookie: string, header
   t.api.raw(path, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie, ...headers }, body: form(data) });
 const get = (path: string, cookie = '') => t.api.raw(path, { redirect: 'manual', headers: cookie ? { cookie } : {} });
 /** A member session of the portal without going through the mail link. */
-function login(contactId: string): string {
+async function login(contactId: string): Promise<string> {
   const raw = `sess${Math.random().toString(36).slice(2)}${Date.now()}`;
-  t.app.db.insert('member_sessions', { token_hash: sha256(raw), location_id: loc(), contact_id: contactId, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 864e5).toISOString(), last_seen_at: new Date().toISOString() });
+  await t.app.db.insert('member_sessions', { token_hash: sha256(raw), location_id: loc(), contact_id: contactId, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 864e5).toISOString(), last_seen_at: new Date().toISOString() });
   return `pm_${loc()}=${raw}`;
 }
-const mailsTo = (email: string) => t.app.db.all<any>(`SELECT m.* FROM messages m JOIN contacts c ON c.id = m.contact_id WHERE c.email = ? AND m.direction = 'out' ORDER BY m.created_at, m.rowid`, email);
-const settle = () => t.app.events.flush();
+const mailsTo = async (email: string) => (await t.app.db.all<any>(`SELECT m.* FROM messages m JOIN contacts c ON c.id = m.contact_id WHERE c.email = ? AND m.direction = 'out' ORDER BY m.created_at, m.rowid`, email));
+const settle = async () => (await t.app.events.flush());
 
 describe('questions and grading', () => {
   const qs = cleanQuestions([
@@ -169,8 +169,8 @@ describe('a course with a quiz, an assignment and a certificate', () => {
     anna = (await t.api.post('/api/contacts', { email: 'anna@lern.de', first_name: 'Anna', last_name: 'Lernt' })).data;
     ben = (await t.api.post('/api/contacts', { email: 'ben@lern.de', first_name: 'Ben', last_name: 'Lernt' })).data;
     for (const c of [anna, ben]) expect((await t.api.post(`/api/courses/${course.id}/enrollments`, { contact_id: c.id })).status).toBe(200);
-    cookie = login(anna.id);
-    bcookie = login(ben.id);
+    cookie = (await login(anna.id));
+    bcookie = (await login(ben.id));
     const page = await (await get(`${base()}/${lq.id}`, cookie)).text();
     expect(page).toContain('Wissenstest');
     expect(page).toContain('4 questions · pass mark 70%');
@@ -186,7 +186,7 @@ describe('a course with a quiz, an assignment and a certificate', () => {
     expect(await (await get(base(), cookie)).text()).toContain('locked');
     // the lesson before it is open, and cannot be used to tick off the quiz by hand
     expect((await post(`${base()}/${lq.id}/complete`, { done: '1' }, cookie)).status).toBe(303);
-    expect(t.app.db.get('SELECT 1 FROM course_progress WHERE lesson_id = ? AND completed_at IS NOT NULL', lq.id)).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 FROM course_progress WHERE lesson_id = ? AND completed_at IS NOT NULL', lq.id))).toBeUndefined();
     expect((await post(`${base()}/${la.id}/complete`, { done: '1' }, cookie)).status).toBe(404);
   });
 
@@ -223,7 +223,7 @@ describe('a course with a quiz, an assignment and a certificate', () => {
     expect(await (await get(`${base()}/${la.id}`, cookie)).text()).not.toContain('Not unlocked yet');
     // done is done: another attempt is refused
     await post(`${base()}/${lq.id}/quiz`, good, cookie);
-    expect(t.app.db.all('SELECT 1 FROM quiz_attempts WHERE contact_id = ?', anna.id)).toHaveLength(2);
+    expect((await t.app.db.all('SELECT 1 FROM quiz_attempts WHERE contact_id = ?', anna.id))).toHaveLength(2);
     const stats = (await t.api.get(`/api/quizzes/${quiz.id}`)).data.stats;
     expect(stats).toMatchObject({ attempts: 2, people: 1, passed: 1 });
     const attempts = (await t.api.get(`/api/quizzes/${quiz.id}/attempts`)).data;
@@ -237,7 +237,7 @@ describe('a course with a quiz, an assignment and a certificate', () => {
     const third = await post(`${base()}/${lq.id}/quiz`, bad, bcookie);
     expect(third.status).toBe(400);
     expect(await third.text()).toContain('All attempts have been used');
-    expect(t.app.db.all('SELECT 1 FROM quiz_attempts WHERE contact_id = ?', ben.id)).toHaveLength(2);
+    expect((await t.app.db.all('SELECT 1 FROM quiz_attempts WHERE contact_id = ?', ben.id))).toHaveLength(2);
     expect(await (await get(`${base()}/${lq.id}`, bcookie)).text()).toContain('All attempts have been used');
     expect((await t.api.post(`/api/quizzes/${quiz.id}/reset`, { contact_id: ben.id })).data.removed).toBe(2);
     expect(await (await get(`${base()}/${lq.id}`, bcookie)).text()).toContain('Submit answers');
@@ -246,12 +246,12 @@ describe('a course with a quiz, an assignment and a certificate', () => {
 
   it('refuses strangers, foreign origins and people without access', async () => {
     const stranger = (await t.api.post('/api/contacts', { email: 'fremd@lern.de', first_name: 'Fred' })).data;
-    const sc = login(stranger.id);
+    const sc = (await login(stranger.id));
     expect((await post(`${base()}/${lq.id}/quiz`, {}, sc)).status).toBe(404); // no seat in the course
     expect((await post(`${base()}/${lq.id}/quiz`, {}, '')).status).toBe(303); // not logged in: back to the login
     const evil = await post(`${base()}/${lq.id}/quiz`, { [`q_${q[0].id}`]: q[0].options[1].id }, bcookie, { origin: 'https://evil.example' });
     expect(evil.status).toBe(404);
-    expect(t.app.db.all('SELECT 1 FROM quiz_attempts WHERE contact_id = ?', ben.id)).toHaveLength(0);
+    expect((await t.app.db.all('SELECT 1 FROM quiz_attempts WHERE contact_id = ?', ben.id))).toHaveLength(0);
   });
 
   it('sends short answers to the review queue and finishes the attempt after the review', async () => {
@@ -268,10 +268,10 @@ describe('a course with a quiz, an assignment and a certificate', () => {
         ],
       })
     ).data;
-    const cm = login(ben.id);
+    const cm = (await login(ben.id));
     // the earlier lessons (quiz, assignment) are gate steps: Ben has not passed them – use a free seat for the review test
-    t.app.db.run(`UPDATE quizzes SET gate = 0 WHERE id = ?`, quiz.id);
-    t.app.db.run(`UPDATE assignments SET gate = 0 WHERE course_id = ?`, course.id);
+    await t.app.db.run(`UPDATE quizzes SET gate = 0 WHERE id = ?`, quiz.id);
+    await t.app.db.run(`UPDATE assignments SET gate = 0 WHERE course_id = ?`, course.id);
     const a = mq.questions;
     await post(`${base()}/${manual.id}/quiz`, { [`q_${a[0].id}`]: 'Die erste ist kleiner …', [`q_${a[1].id}`]: 'false' }, cm);
     await settle();
@@ -288,14 +288,14 @@ describe('a course with a quiz, an assignment and a certificate', () => {
     expect(done.data).toMatchObject({ status: 'graded', percent: 100, passed: true });
     await settle();
     expect(ev('quiz.passed').filter((e) => e.data.quizId === mq.id)).toHaveLength(1);
-    expect(t.app.db.get('SELECT 1 FROM course_progress WHERE lesson_id = ? AND completed_at IS NOT NULL', manual.id)).toBeTruthy();
+    expect((await t.app.db.get('SELECT 1 FROM course_progress WHERE lesson_id = ? AND completed_at IS NOT NULL', manual.id))).toBeTruthy();
     expect((await t.api.post(`/api/quizzes/attempts/${attemptId}/review`, { answers: {} })).status).toBe(400); // already graded
-    const mail = mailsTo('ben@lern.de').at(-1)!;
+    const mail = (await mailsTo('ben@lern.de')).at(-1)!;
     expect(mail.subject).toContain('marked');
     expect(mail.body).toContain('passed');
     expect(mail.body).toContain('Weiter so!');
     expect((await t.api.get('/api/quizzes/reviews')).data.counts.quiz_attempts).toBe(0);
-    t.app.db.run(`UPDATE quizzes SET gate = 1 WHERE id = ?`, quiz.id);
+    await t.app.db.run(`UPDATE quizzes SET gate = 1 WHERE id = ?`, quiz.id);
   });
 
   it('takes assignments: text and file, review with feedback, revision, pass', async () => {
@@ -323,7 +323,7 @@ describe('a course with a quiz, an assignment and a certificate', () => {
     expect((await post(`${base()}/${la.id}/aufgabe`, { text: 'x', data: evil, file_name: 'a.pdf' }, cookie)).headers.get('location')).toContain('fehler=datei');
     const exe = 'data:application/x-msdownload;base64,' + Buffer.from('MZ').toString('base64');
     expect((await post(`${base()}/${la.id}/aufgabe`, { text: 'x', data: exe, file_name: 'a.exe' }, cookie)).headers.get('location')).toContain('fehler=datei');
-    expect(t.app.db.all('SELECT 1 FROM assignment_submissions')).toHaveLength(0);
+    expect((await t.app.db.all('SELECT 1 FROM assignment_submissions'))).toHaveLength(0);
 
     const ok = await post(`${base()}/${la.id}/aufgabe`, { text: 'Hier mein erster Entwurf.', data: PNG, file_name: 'entwurf.png' }, cookie);
     expect(ok.headers.get('location')).toContain('#aufgabe');
@@ -351,7 +351,7 @@ describe('a course with a quiz, an assignment and a certificate', () => {
     const rev = await t.api.post(`/api/assignments/submissions/${sid}/review`, { status: 'revision', feedback: 'Bitte die Zahlen belegen.' });
     expect(rev.data.status).toBe('revision');
     expect((await t.api.post(`/api/assignments/submissions/${sid}/review`, { status: 'passed' })).status).toBe(400);
-    expect(mailsTo('anna@lern.de').at(-1)!.body).toContain('Bitte die Zahlen belegen.');
+    expect((await mailsTo('anna@lern.de')).at(-1)!.body).toContain('Bitte die Zahlen belegen.');
     expect(await (await get(`${base()}/${la.id}`, cookie)).text()).toContain('Please revise');
     await post(`${base()}/${la.id}/aufgabe`, { text: 'Jetzt mit Zahlen.', data: PDFDATA, file_name: 'konzept.pdf' }, cookie);
     const sid2 = (await t.api.get(`/api/assignments/${a.id}/submissions`)).data.find((s: any) => s.attempt_no === 2).id;
@@ -360,12 +360,12 @@ describe('a course with a quiz, an assignment and a certificate', () => {
     await t.api.post(`/api/assignments/submissions/${sid2}/review`, { status: 'passed', feedback: 'Super!' });
     await settle();
     expect(ev('assignment.reviewed').map((e) => e.data.status)).toEqual(['revision', 'passed']);
-    expect(t.app.db.get('SELECT 1 FROM course_progress WHERE lesson_id = ? AND completed_at IS NOT NULL', la.id)).toBeTruthy();
+    expect((await t.app.db.get('SELECT 1 FROM course_progress WHERE lesson_id = ? AND completed_at IS NOT NULL', la.id))).toBeTruthy();
     expect(await (await get(`${base()}/${la.id}`, cookie)).text()).toContain('This assignment is complete');
     expect((await t.api.get(`/api/assignments/${a.id}`)).data.stats).toMatchObject({ submissions: 2, passed: 1, waiting: 0 });
     // she can not hand in again
     expect((await post(`${base()}/${la.id}/aufgabe`, { text: 'noch eins' }, cookie)).status).toBe(303);
-    expect(t.app.db.all('SELECT 1 FROM assignment_submissions WHERE contact_id = ?', anna.id)).toHaveLength(2);
+    expect((await t.app.db.all('SELECT 1 FROM assignment_submissions WHERE contact_id = ?', anna.id))).toHaveLength(2);
   });
 
   it('issues the certificate when the course is completed, and verifies it publicly', async () => {
@@ -376,8 +376,8 @@ describe('a course with a quiz, an assignment and a certificate', () => {
     expect((await t.api.post('/api/certificates/templates', { config: { logo_upload_id: 'nope' } })).status).toBe(400);
     expect((await t.api.post('/api/certificates/templates', { course_id: 'fremd' })).status).toBe(404);
     // finish what is left of the course (the quiz and the assignment are already done)
-    const enrollment = t.app.db.get<any>('SELECT id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', anna.id, course.id)!;
-    for (const l of t.app.db.all<any>('SELECT id FROM course_lessons WHERE course_id = ?', course.id)) completeLesson(t.app, enrollment.id, l.id);
+    const enrollment = (await t.app.db.get<any>('SELECT id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', anna.id, course.id))!;
+    for (const l of (await t.app.db.all<any>('SELECT id FROM course_lessons WHERE course_id = ?', course.id))) await completeLesson(t.app, enrollment.id, l.id);
     await settle();
     await new Promise((r) => setTimeout(r, 50));
     await settle();
@@ -389,7 +389,7 @@ describe('a course with a quiz, an assignment and a certificate', () => {
     expect(c.id).toMatch(/^[A-Za-z0-9]{22}$/);
     expect(ev('certificate.issued')).toHaveLength(1);
     expect(ev('certificate.issued')[0].data).toMatchObject({ contactId: anna.id, course: { title: 'Zertifikatskurs' }, certificate: { number: c.number, url: `http://localhost/zertifikat/${c.id}` }, source: 'completion' });
-    expect(mailsTo('anna@lern.de').at(-1)!.body).toContain(`/zertifikat/${c.id}/pdf`);
+    expect((await mailsTo('anna@lern.de')).at(-1)!.body).toContain(`/zertifikat/${c.id}/pdf`);
 
     // the public page
     const page = await get(`/zertifikat/${c.id}`);
@@ -445,10 +445,10 @@ describe('a course with a quiz, an assignment and a certificate', () => {
     // a template bound to a quiz
     const tq = (await t.api.post('/api/certificates/templates', { name: 'Test-Zertifikat', course_id: course.id, issue_on: 'quiz', quiz_id: quiz.id })).data;
     expect(tq.quiz_id).toBe(quiz.id);
-    t.app.db.run(`UPDATE certificate_templates SET enabled = 0 WHERE issue_on = 'completion'`);
-    t.app.db.run('DELETE FROM certificates WHERE contact_id = ?', anna.id);
-    t.app.db.run('DELETE FROM quiz_attempts WHERE contact_id = ?', anna.id);
-    t.app.db.run('UPDATE quizzes SET max_attempts = 0 WHERE id = ?', quiz.id);
+    await t.app.db.run(`UPDATE certificate_templates SET enabled = 0 WHERE issue_on = 'completion'`);
+    await t.app.db.run('DELETE FROM certificates WHERE contact_id = ?', anna.id);
+    await t.app.db.run('DELETE FROM quiz_attempts WHERE contact_id = ?', anna.id);
+    await t.app.db.run('UPDATE quizzes SET max_attempts = 0 WHERE id = ?', quiz.id);
     const good = { [`q_${q[0].id}`]: q[0].options[1].id, [`q_${q[1].id}_${q[1].options[0].id}`]: '1', [`q_${q[1].id}_${q[1].options[1].id}`]: '1', [`q_${q[2].id}`]: 'true', [`q_${q[3].id}`]: 'Paris' };
     await post(`${base()}/${lq.id}/quiz`, good, cookie);
     await settle();
@@ -467,13 +467,13 @@ describe('a course with a quiz, an assignment and a certificate', () => {
     await expect(act({ location_id: loc(), contact_id: eva.id, workflow_id: 'w' }, { course_id: '' }, { event: {} })).rejects.toThrow('Kurs');
 
     // the preview is a PDF with sample data and saves nothing
-    const before = t.app.db.all('SELECT 1 FROM certificates').length;
+    const before = (await t.app.db.all('SELECT 1 FROM certificates')).length;
     const pv = (await t.api.post('/api/certificates/templates/preview', { config: { title: 'Urkunde', color: '#7c3aed', orientation: 'portrait' }, course: 'Mein Kurs' })).data;
     const pdf = Buffer.from(pv.pdf_base64, 'base64');
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(pdf.toString('latin1')).toContain('URKUNDE');
     expect(pdf.toString('latin1')).toContain('Mein Kurs');
-    expect(t.app.db.all('SELECT 1 FROM certificates')).toHaveLength(before);
+    expect((await t.app.db.all('SELECT 1 FROM certificates'))).toHaveLength(before);
 
     // logo and signature from the uploads
     const up = (await t.api.post('/api/uploads', { name: 'logo.png', data: PNG })).data;
@@ -499,10 +499,10 @@ describe('isolation', () => {
     t.api.setLocation(other);
     for (const path of ['/api/quizzes', '/api/assignments', '/api/certificates', '/api/certificates/templates']) expect((await t.api.get(path)).data, path).toEqual([]);
     expect((await t.api.get('/api/quizzes/reviews')).data.counts).toEqual({ quiz_attempts: 0, assignment_submissions: 0 });
-    const quiz = t.app.db.get<any>('SELECT id, course_id, lesson_id FROM quizzes LIMIT 1')!;
-    const a = t.app.db.get<any>('SELECT id FROM assignments LIMIT 1')!;
-    const cert = t.app.db.get<any>('SELECT id, contact_id FROM certificates LIMIT 1')!;
-    const tpl = t.app.db.get<any>('SELECT id FROM certificate_templates LIMIT 1')!;
+    const quiz = (await t.app.db.get<any>('SELECT id, course_id, lesson_id FROM quizzes LIMIT 1'))!;
+    const a = (await t.app.db.get<any>('SELECT id FROM assignments LIMIT 1'))!;
+    const cert = (await t.app.db.get<any>('SELECT id, contact_id FROM certificates LIMIT 1'))!;
+    const tpl = (await t.app.db.get<any>('SELECT id FROM certificate_templates LIMIT 1'))!;
     for (const [m, path] of [['GET', `/api/quizzes/${quiz.id}`], ['PUT', `/api/quizzes/${quiz.id}`], ['DELETE', `/api/quizzes/${quiz.id}`], ['GET', `/api/quizzes/${quiz.id}/attempts`], ['GET', `/api/assignments/${a.id}`], ['GET', `/api/assignments/${a.id}/submissions`], ['GET', `/api/certificates/${cert.id}/pdf`], ['POST', `/api/certificates/${cert.id}/revoke`], ['PATCH', `/api/certificates/templates/${tpl.id}`]] as const) {
       const r = m === 'GET' ? await t.api.get(path) : m === 'DELETE' ? await t.api.del(path) : m === 'PUT' ? await t.api.put(path, {}) : m === 'PATCH' ? await t.api.patch(path, {}) : await t.api.post(path, {});
       expect(r.status, `${m} ${path}`).toBe(404);

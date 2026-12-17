@@ -146,9 +146,9 @@ export async function applySettings(app: App, ctx: Ctx | undefined, loc: string,
   const on = TYPES.filter((t) => after.has(t) && !before.has(t));
   const off = TYPES.filter((t) => before.has(t) && !after.has(t));
   const redactChanged = TYPES.filter((t) => cur.redact[t] !== next.redact[t]);
-  saveSettings(app, loc, next, ctx?.user?.id ?? null);
+  await saveSettings(app, loc, next, ctx?.user?.id ?? null);
   // A changed redaction rule applies to what is already in Cognee too: the records are sent again in their new form.
-  for (const t of redactChanged) resetCursor(app, loc, t);
+  for (const t of redactChanged) await resetCursor(app, loc, t);
   const parts = [
     next.enabled !== cur.enabled && (next.enabled ? 'Wissensgedächtnis eingeschaltet' : 'Wissensgedächtnis ausgeschaltet'),
     on.length && `Daten freigegeben: ${on.map((t) => CATALOG[t].label).join(', ')}`,
@@ -213,7 +213,7 @@ export async function governanceStatus(app: App, loc: string) {
     connection: conn ? { configured: true, account: (await readOverride(app, loc)) ? 'override' : 'agency', last_test_ok: conn.last_test?.ok ?? null } : { configured: false },
     access_control: { state: posture?.state ?? 'unknown', reason: posture?.reason ?? '', checked_at: posture?.at ?? null, hint: ACCESS_CONTROL_HINT },
     types,
-    pending_deletions: pendingDeletions(app, loc),
+    pending_deletions: (await pendingDeletions(app, loc)),
     failing_deletions: failing,
     warnings,
     audit,
@@ -226,7 +226,7 @@ export async function refreshPosture(app: App, conn: AgencyConn): Promise<Postur
   const posture: Posture = { state: probe.state, reason: probe.reason, at: now() };
   const saved = (await readConn(app));
   // Only when the saved connection is still the one that was checked.
-  if (saved && saved.base_url === conn.base_url) writeConn(app, { ...saved, posture });
+  if (saved && saved.base_url === conn.base_url) await writeConn(app, { ...saved, posture });
   return posture;
 }
 
@@ -331,7 +331,7 @@ export const cogneeModule: Module = {
       const changed = [!cur || cur.base_url !== c.base_url ? 'Adresse' : '', !cur || cur.auth_mode !== c.auth_mode || cur.email !== c.email || cur.secret !== c.secret ? 'Zugang' : '', cur && cur.locations_may_enable !== c.locations_may_enable ? 'Sub-Accounts dürfen einschalten' : '', cur && cur.allow_open_server !== c.allow_open_server ? 'Offener Server erlaubt' : ''].filter(Boolean);
       // A new address or login is a new server: what was learned about the old one does not carry over.
       const same = cur && cur.base_url === c.base_url;
-      writeConn(app, { ...c, posture: same ? cur.posture : undefined, last_test: same ? cur.last_test : undefined, updated_at: now() });
+      await writeConn(app, { ...c, posture: same ? cur.posture : undefined, last_test: same ? cur.last_test : undefined, updated_at: now() });
       await app.services.audit?.({ ctx, action: 'cognee.connection', summary: `Verbindung gespeichert${changed.length ? ` (${changed.join(', ')})` : ''}` });
       try {
         await refreshPosture(app, (await readConn(app))!);
@@ -348,7 +348,7 @@ export const cogneeModule: Module = {
       if ((sharing || data) && ctx.query.get('force') !== '1') {
         throw new HttpError(409, `Noch ${sharing} Sub-Account(s) teilen Daten und ${data} Einträge/Löschungen sind offen. Erst dort das Gedächtnis ausschalten und „Daten in Cognee löschen“ wählen – sonst bleiben die Daten auf dem Server und lassen sich nicht mehr löschen.`);
       }
-      clearConn(app);
+      await clearConn(app);
       await app.services.audit?.({ ctx, action: 'cognee.connection', summary: 'Verbindung entfernt' });
       return { ok: true };
     });
@@ -363,7 +363,7 @@ export const cogneeModule: Module = {
       const r = await testConnection(app, c);
       const saved = (await readConn(app));
       // A test of the saved connection is remembered (and its access-control finding is what the status panels show).
-      if (!given && saved) writeConn(app, { ...saved, posture: r.posture ?? saved.posture, last_test: { at: now(), ok: r.ok, summary: r.steps.map((s) => `${s.label}: ${s.ok ? 'ok' : 'Fehler'}`).join(', '), version: r.version || undefined } });
+      if (!given && saved) await writeConn(app, { ...saved, posture: r.posture ?? saved.posture, last_test: { at: now(), ok: r.ok, summary: r.steps.map((s) => `${s.label}: ${s.ok ? 'ok' : 'Fehler'}`).join(', '), version: r.version || undefined } });
       await app.services.audit?.({ ctx, action: 'cognee.test', summary: `Verbindungstest: ${r.ok ? 'ok' : 'fehlgeschlagen'}${r.datasets ? `, ${r.datasets.gohigh} HyperLevel-Datasets` : ''}` });
       return r;
     });
@@ -372,7 +372,7 @@ export const cogneeModule: Module = {
 
     router.put('/api/agency/cognee/locations/:id/account', 'admin', async (ctx) => {
       sessionOnly(ctx);
-      locationOr404(ctx.params.id);
+      await locationOr404(ctx.params.id);
       if (!(await readConn(app))) throw bad('Erst den Cognee-Server der Agentur einrichten.');
       const busy = (await db.get<{ n: number }>('SELECT (SELECT COUNT(*) FROM cognee_items WHERE location_id = ?) + (SELECT COUNT(*) FROM cognee_deletions WHERE location_id = ?) AS n', ctx.params.id, ctx.params.id))!.n;
       if (busy) throw new HttpError(409, 'In Cognee liegen noch Daten dieses Sub-Accounts. Erst „Daten in Cognee löschen“, dann den Zugang wechseln – die Daten gehören dem bisherigen Cognee-Nutzer.');
@@ -380,7 +380,7 @@ export const cogneeModule: Module = {
       const auth_mode: AuthMode = b.auth_mode === 'api_key' ? 'api_key' : 'password';
       const email = auth_mode === 'password' ? str(b.email, 'E-Mail', { required: true, max: 200 }).toLowerCase() : '';
       const secret = auth_mode === 'password' ? str(b.password, 'Passwort', { required: true, max: 300 }) : str(b.api_key, 'API-Schlüssel', { required: true, max: 500 });
-      writeOverride(app, { location_id: ctx.params.id, auth_mode, email, secret, hint: secretHint(secret) });
+      await writeOverride(app, { location_id: ctx.params.id, auth_mode, email, secret, hint: secretHint(secret) });
       await app.services.audit?.({ ctx, action: 'cognee.account', locationId: ctx.params.id, summary: 'Eigener Cognee-Zugang für diesen Sub-Account gesetzt' });
       return { ok: true, account: 'override', email, hint: secretHint(secret) };
     });
@@ -396,7 +396,7 @@ export const cogneeModule: Module = {
 
     router.post('/api/agency/cognee/locations/:id/test', 'admin', async (ctx) => {
       sessionOnly(ctx);
-      locationOr404(ctx.params.id);
+      await locationOr404(ctx.params.id);
       const acct = (await accountFor(app, ctx.params.id));
       if (!acct) throw bad('Erst den Cognee-Server der Agentur einrichten.');
       const o = (await readOverride(app, ctx.params.id));
@@ -442,7 +442,7 @@ export const cogneeModule: Module = {
 
     // The agency may switch any sub-account's sharing (e.g. off) from the overview.
     router.put('/api/agency/cognee/locations/:id/settings', 'admin', async (ctx) => {
-      locationOr404(ctx.params.id);
+      await locationOr404(ctx.params.id);
       sessionOnly(ctx);
       const r = (await applySettings(app, ctx, ctx.params.id, ctx.body, true));
       await kick(ctx.params.id);
@@ -566,8 +566,8 @@ export const cogneeModule: Module = {
       return { ok: true, ...r };
     };
     router.post('/api/cognee/admin/purge', 'location', (ctx) => purge(ctx, ctx.locationId));
-    router.post('/api/agency/cognee/locations/:id/purge', 'admin', (ctx) => {
-      locationOr404(ctx.params.id);
+    router.post('/api/agency/cognee/locations/:id/purge', 'admin', async (ctx) => {
+      await locationOr404(ctx.params.id);
       return purge(ctx, ctx.params.id);
     });
 

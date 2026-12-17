@@ -157,7 +157,7 @@ export async function storeGoogleReviews(app: App, locationId: string, list: Rev
     );
   }
   for (const r of fresh) {
-    if (r.contact_id) logActivity(app, locationId, r.contact_id, 'google_review.received', `Google review: ${stars(r.rating)}${r.text ? ` – ${r.text.slice(0, 80)}` : ''}`);
+    if (r.contact_id) await logActivity(app, locationId, r.contact_id, 'google_review.received', `Google review: ${stars(r.rating)}${r.text ? ` – ${r.text.slice(0, 80)}` : ''}`);
     if (r.rating <= LOW_RATING) {
       await db.run('UPDATE google_reviews SET notified = 1 WHERE id = ?', r.id);
       void notifyTeam(app, locationId, `New Google review: ${r.rating}★ from ${r.author}`, `${r.author} gave ${r.rating} out of 5 stars:\n\n${r.text || '(no text)'}\n\nReply on Google: ${r.link}\nAll reviews: ${app.baseUrl()}/app/reviews`);
@@ -350,7 +350,7 @@ export const googleReviewsModule: Module = {
       const p = (await getPlace(ctx.locationId));
       let sync: unknown = null;
       if (p?.api_key && p.place_id && (changedPlace || changedKey || !p.last_sync_at || p.last_error)) sync = await syncGoogleReviews(app, ctx.locationId).catch((e) => ({ error: (e as Error).message }));
-      return { ...settingsOut(ctx.locationId), sync };
+      return { ...(await settingsOut(ctx.locationId)), sync };
     });
     router.delete('/api/google-reviews/settings', 'location', async (ctx) => {
       await db.run('DELETE FROM google_reviews WHERE location_id = ?', ctx.locationId);

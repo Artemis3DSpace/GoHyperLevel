@@ -156,20 +156,20 @@ export const mailboxMailModule: Module = {
     router.get('/api/mail/mailboxes/:id/labels', 'location', async (ctx) => {
       const mb = (await mailboxOf(ctx, ctx.params.id, 'read'));
       const labels = await viaProvider(() => apiFor(app, mb).labels());
-      rememberLabels(mb, labels);
+      await rememberLabels(mb, labels);
       return labels;
     });
     router.post('/api/mail/mailboxes/:id/labels', 'location', async (ctx) => {
       const mb = (await mailboxOf(ctx, ctx.params.id, 'modify'));
       const name = str(ctx.body.name, 'Name', { required: true, max: 100 });
       const label = await viaProvider(() => apiFor(app, mb).createLabel(name));
-      rememberLabels(mb, [label]);
+      await rememberLabels(mb, [label]);
       return label;
     });
 
     router.get('/api/mail/conversations/:id', 'location', async (ctx) => {
       const c = (await conversationOf(ctx));
-      const info = threadInfo(app, ctx, c.id);
+      const info = await threadInfo(app, ctx, c.id);
       // What a reply would look like: answer the newest mail we received (or write to the contact).
       const last = (await db.get<{ id: string; subject: string }>(`SELECT id, subject FROM messages WHERE conversation_id = ? AND channel = 'email' AND status != 'draft' ORDER BY CASE direction WHEN 'in' THEN 0 ELSE 1 END, created_at DESC LIMIT 1`, c.id));
       const contact = (await db.get<{ email: string }>('SELECT email FROM contacts WHERE id = ?', c.contact_id));
@@ -181,7 +181,7 @@ export const mailboxMailModule: Module = {
       const c = (await conversationOf(ctx));
       const archive = ctx.body?.archive !== false;
       const mailboxId = ctx.body?.mailbox_id ? String(ctx.body.mailbox_id) : undefined;
-      if (mailboxId) mailboxOf(ctx, mailboxId, 'modify');
+      if (mailboxId) await mailboxOf(ctx, mailboxId, 'modify');
       const r = (await actOnConversation(app, ctx, c.id, { kind: 'archive', archive }, mailboxId));
       if (!r.changed) throw new HttpError(409, archive ? 'Es gibt nichts zu archivieren (keine Mail im Posteingang eines Postfachs, das du ändern darfst)' : 'Es gibt nichts zurückzuholen');
       return { ok: true, archived: archive, changed: r.changed, pending: await flush(r.mailboxes) };
@@ -194,7 +194,7 @@ export const mailboxMailModule: Module = {
       const remove = list(ctx.body?.remove);
       if (!add.length && !remove.length) throw bad('Nichts zu ändern (add / remove)');
       const mailboxId = ctx.body?.mailbox_id ? String(ctx.body.mailbox_id) : undefined;
-      if (mailboxId) mailboxOf(ctx, mailboxId, 'modify');
+      if (mailboxId) await mailboxOf(ctx, mailboxId, 'modify');
       const r = (await actOnConversation(app, ctx, c.id, { kind: 'labels', add, remove }, mailboxId));
       if (!r.changed) throw new HttpError(409, 'Keine Mail dieser Konversation liegt in einem Postfach, das du ändern darfst');
       return { ok: true, changed: r.changed, pending: await flush(r.mailboxes) };
@@ -272,7 +272,7 @@ export const mailboxMailModule: Module = {
     router.delete('/api/mail/scheduled/:id', 'location', async (ctx) => {
       const r = (await db.get<{ mailbox_id: string }>(`SELECT mailbox_id FROM mailbox_scheduled WHERE id = ? AND location_id = ? AND status IN ('pending', 'failed')`, ctx.params.id, ctx.locationId));
       if (!r) throw notFound('Geplante Nachricht nicht gefunden');
-      mailboxOf(ctx, r.mailbox_id, 'send');
+      await mailboxOf(ctx, r.mailbox_id, 'send');
       await db.run(`UPDATE mailbox_scheduled SET status = 'cancelled' WHERE id = ? AND status IN ('pending', 'failed')`, ctx.params.id);
       return { ok: true };
     });
@@ -306,10 +306,15 @@ export const mailboxMailModule: Module = {
         }
         out.results = (await db
           .all<any>(
-            `SELECT m.id, m.conversation_id, m.contact_id, m.subject, substr(m.body, 1, 300) AS snippet, m.direction, m.status, m.created_at, c.first_name, c.last_name, c.email,
-                    mm.mailbox_id, mm.folder, mm.unread, mm.starred, mm.labels, mm.thread_id
-             FROM messages m JOIN mailbox_messages mm ON mm.message_id = m.id AND mm.location_id = m.location_id JOIN contacts c ON c.id = m.contact_id
-             WHERE ${where.join(' AND ')} GROUP BY m.id ORDER BY m.created_at DESC LIMIT ?`,
+            `SELECT id, conversation_id, contact_id, subject, snippet, direction, status, created_at, first_name, last_name, email,
+                    mailbox_id, folder, unread, starred, labels, thread_id
+             FROM (
+               SELECT m.id, m.conversation_id, m.contact_id, m.subject, substr(m.body, 1, 300) AS snippet, m.direction, m.status, m.created_at, c.first_name, c.last_name, c.email,
+                      mm.mailbox_id, mm.folder, mm.unread, mm.starred, mm.labels, mm.thread_id,
+                      ROW_NUMBER() OVER (PARTITION BY m.id ORDER BY mm.synced_at DESC, mm.mailbox_id DESC) AS rn
+               FROM messages m JOIN mailbox_messages mm ON mm.message_id = m.id AND mm.location_id = m.location_id JOIN contacts c ON c.id = m.contact_id
+               WHERE ${where.join(' AND ')}
+             ) hits WHERE rn = 1 ORDER BY created_at DESC LIMIT ?`,
             ...(args as any[]),
             limit,
           ))

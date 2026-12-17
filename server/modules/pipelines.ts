@@ -10,7 +10,14 @@ import { DEAL_FROM, dealListSql, deniedDealFields } from '../services/deal-query
 
 const asHttp = <T>(fn: () => T): T => {
   try {
-    return fn();
+    const r = fn();
+    if (r && typeof (r as any).then === 'function') {
+      return (r as any).catch((e: unknown) => {
+        if (e instanceof HttpError) throw e;
+        throw bad((e as Error).message);
+      });
+    }
+    return r;
   } catch (e) {
     if (e instanceof HttpError) throw e;
     throw bad((e as Error).message);
@@ -143,7 +150,7 @@ export const pipelinesModule: Module = {
         params.push(`%${q}%`);
       }
       // The list view's filters and sort (services/deal-query.ts): `filters` (JSON), `sort`, `owner`, `stage_id`, `tag`.
-      const list = asHttp(() => dealListSql(app, ctx.locationId, ctx.query, deniedDealFields(access)));
+      const list = await asHttp(() => dealListSql(app, ctx.locationId, ctx.query, deniedDealFields(access)));
       const rows = parseRows(
         (await db.all(
           `SELECT o.*, c.first_name, c.last_name, c.email, c.phone, c.company AS contact_company, c.tags AS contact_tags, rp.props AS props
@@ -157,12 +164,12 @@ export const pipelinesModule: Module = {
       return access ? rows.map((r) => maskContactFields(access, maskRow(access, 'deals', r))) : rows;
     })));
 
-    router.post('/api/opportunities', 'location', (ctx) =>
-      asHttp(async () => {
+    router.post('/api/opportunities', 'location', async (ctx) =>
+      await asHttp(async () => {
         const access = (await resolve(app, ctx));
         let contactId = ctx.body.contact_id;
         if (!contactId && ctx.body.contact) {
-          assertContactUpsertAllowed(app, access, ctx.body.contact);
+          await assertContactUpsertAllowed(app, access, ctx.body.contact);
           const made = (await upsertContact(app, ctx.locationId, ctx.body.contact, { source: 'Opportunity' })).contact;
           // A contact created by a person with a limited view belongs to them (else it would vanish from their own list).
           const owner = defaultOwner(access, 'contacts');
@@ -177,11 +184,11 @@ export const pipelinesModule: Module = {
     );
     router.patch('/api/opportunities/:id', 'location', async (ctx) => {
       // A deal with positions (modules/deal-lines.ts) gets its amount from them: changing it by hand would be overwritten at the next edit.
-      if (ctx.body?.value !== undefined && app.services.dealValueLocked?.(ctx.locationId, ctx.params.id)) {
+      if (ctx.body?.value !== undefined && await app.services.dealValueLocked?.(ctx.locationId, ctx.params.id)) {
         const cur = (await db.get<{ value: number }>('SELECT value FROM opportunities WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
         if (cur && Math.round(Number(ctx.body.value) || 0) !== cur.value) throw new HttpError(409, 'Der Dealwert ergibt sich aus den Positionen des Deals – bitte dort ändern');
       }
-      const deal = asHttp(() => updateOpportunity(app, ctx.locationId, ctx.params.id, ctx.body));
+      const deal = await asHttp(() => updateOpportunity(app, ctx.locationId, ctx.params.id, ctx.body));
       const access = (await resolve(app, ctx));
       return access ? maskRow(access, 'deals', deal) : deal;
     });

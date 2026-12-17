@@ -1,3 +1,4 @@
+import { asyncMap } from '../server/core/async.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { pickVariant, stableRandom, dripSlot } from '../server/services/wfx-flow.js';
 import { contactOf, newApp, readRun, results, resume, runWorkflow, settle, type T } from './wfx-helpers.js';
@@ -8,7 +9,7 @@ let t: T;
 beforeAll(async () => {
   t = await newApp();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 afterEach(() => {
   delete t.app.services.wfxNow;
   delete t.app.services.wfxRandom;
@@ -105,7 +106,7 @@ describe('split test', () => {
     expect(r.vars).toMatchObject({ split: 'B', path: 'b-mail', extra: 'nur-b', after: 'gemeinsam' });
     expect(results(r.log)[0]).toBe('Path B (50%)');
     expect(r.run.status).toBe('completed');
-    const row = t.app.db.get('SELECT * FROM wfx_split WHERE workflow_id = ?', r.wf.id)!;
+    const row = (await t.app.db.get('SELECT * FROM wfx_split WHERE workflow_id = ?', r.wf.id))!;
     expect(row).toMatchObject({ step_id: 'sp', variant: 1, name: 'B' });
     t.app.services.wfxRandom = () => 0.1;
     const r2 = await runWorkflow(t, steps);
@@ -122,7 +123,7 @@ describe('split test', () => {
     const paths: string[] = [];
     for (let i = 0; i < 4; i++) {
       await t.api.post(`/api/workflows/${wf.id}/enroll`, { contact_ids: [c.id] });
-      paths.push(readRun(t, wf.id, c.id).vars.p);
+      paths.push((await readRun(t, wf.id, c.id)).vars.p);
     }
     expect(new Set(paths).size).toBe(1);
   });
@@ -190,9 +191,9 @@ describe('loop', () => {
     const { run, wf } = await runWorkflow(t, [{ type: 'loop', items: 'a\nb', each: [{ type: 'wait', amount: 1, unit: 'hours' }, { type: 'set_variable', rows: [{ name: 'last', value: '{{var.item}}' }] }] }]);
     expect(run.status).toBe('waiting');
     await resume(t, run.id);
-    expect(readRun(t, wf.id).run.status).toBe('waiting');
+    expect((await readRun(t, wf.id)).run.status).toBe('waiting');
     await resume(t, run.id);
-    const done = readRun(t, wf.id);
+    const done = (await readRun(t, wf.id));
     expect(done.run.status).toBe('completed');
     expect(done.vars.last).toBe('b');
   });
@@ -222,13 +223,13 @@ describe('drip', () => {
       ids.push(c.id);
       await t.api.post(`/api/workflows/${wf.id}/enroll`, { contact_ids: [c.id] });
     }
-    const st = ids.map((id) => readRun(t, wf.id, id).run);
+    const st = (await asyncMap(ids, async (id) => (await readRun(t, wf.id, id)).run));
     expect(st.map((r) => r.status)).toEqual(['completed', 'completed', 'waiting']);
     expect(st[2].next_run_at).toBe('2026-05-04T09:00:00.000Z');
-    expect(readRun(t, wf.id, ids[2]).log[0].result).toContain('release in batches of 2');
+    expect((await readRun(t, wf.id, ids[2])).log[0].result).toContain('release in batches of 2');
     at('2026-05-04T09:00:01Z');
     await resume(t, st[2].id);
-    expect(readRun(t, wf.id, ids[2]).run.status).toBe('completed');
+    expect((await readRun(t, wf.id, ids[2])).run.status).toBe('completed');
   });
 });
 
@@ -242,12 +243,12 @@ describe('waits', () => {
     // still not paid after half an hour: waits again at the same step
     at('2026-05-04T08:30:05Z');
     await resume(t, run.id);
-    expect(readRun(t, wf.id).run.status).toBe('waiting');
+    expect((await readRun(t, wf.id)).run.status).toBe('waiting');
     // paid: continues
     await t.api.post(`/api/contacts/${contact.id}/tags`, { add: ['bezahlt'] });
     at('2026-05-04T09:00:10Z');
     await resume(t, run.id);
-    const done = readRun(t, wf.id);
+    const done = (await readRun(t, wf.id));
     expect(done.run.status).toBe('completed');
     expect(done.vars.weiter).toBe('ja');
     expect(results(done.log)).toContain('Condition met');
@@ -259,10 +260,10 @@ describe('waits', () => {
     expect(run.next_run_at).toBe('2026-05-04T09:00:00.000Z');
     at('2026-05-04T09:00:01Z');
     await resume(t, run.id);
-    expect(readRun(t, wf.id).run.next_run_at).toBe('2026-05-04T09:30:00.000Z'); // never later than the limit
+    expect((await readRun(t, wf.id)).run.next_run_at).toBe('2026-05-04T09:30:00.000Z'); // never later than the limit
     at('2026-05-04T09:30:01Z');
     await resume(t, run.id);
-    const done = readRun(t, wf.id);
+    const done = (await readRun(t, wf.id));
     expect(done.run.status).toBe('completed');
     expect(done.vars.weiter).toBeUndefined();
     expect(results(done.log).at(-1)).toContain('Time limit reached → end');
@@ -320,21 +321,21 @@ describe('waits', () => {
     expect(quiet.run.status).toBe('waiting');
     at('2026-05-05T08:00:01Z');
     await resume(t, quiet.run.id);
-    expect(readRun(t, quiet.wf.id).vars.antwort).toBe('nein');
+    expect((await readRun(t, quiet.wf.id)).vars.antwort).toBe('nein');
     // a reply arrives between two checks
     at('2026-05-06T08:00:00Z');
     const talk = await runWorkflow(t, steps);
-    const conv = t.app.db.get('SELECT id FROM conversations WHERE contact_id = ?', talk.contact.id)?.id ?? 'c-test';
-    if (!t.app.db.get('SELECT id FROM conversations WHERE id = ?', conv)) t.app.db.insert('conversations', { id: conv, location_id: t.api.location, contact_id: talk.contact.id, unread: 0, last_message_at: new Date().toISOString(), created_at: new Date().toISOString() });
-    t.app.db.insert('messages', { id: 'm-reply', location_id: t.api.location, conversation_id: conv, contact_id: talk.contact.id, channel: 'email', direction: 'in', subject: '', body: 'Ja gerne', status: 'received', error: '', source: 'eingehend', created_at: '2026-05-06T09:00:00.000Z' });
+    const conv = (await t.app.db.get('SELECT id FROM conversations WHERE contact_id = ?', talk.contact.id))?.id ?? 'c-test';
+    if (!(await t.app.db.get('SELECT id FROM conversations WHERE id = ?', conv))) await t.app.db.insert('conversations', { id: conv, location_id: t.api.location, contact_id: talk.contact.id, unread: 0, last_message_at: new Date().toISOString(), created_at: new Date().toISOString() });
+    await t.app.db.insert('messages', { id: 'm-reply', location_id: t.api.location, conversation_id: conv, contact_id: talk.contact.id, channel: 'email', direction: 'in', subject: '', body: 'Ja gerne', status: 'received', error: '', source: 'eingehend', created_at: '2026-05-06T09:00:00.000Z' });
     at('2026-05-06T09:05:00Z');
     await resume(t, talk.run.id);
-    expect(readRun(t, talk.wf.id).vars).toMatchObject({ replied: true, antwort: 'ja' });
+    expect((await readRun(t, talk.wf.id)).vars).toMatchObject({ replied: true, antwort: 'ja' });
   });
 
   it('keeps the built-in wait working next to the new ones', async () => {
     const { run } = await runWorkflow(t, [{ type: 'wait', amount: 1, unit: 'days' }, set('x', '1')]);
     expect(run.status).toBe('waiting');
-    expect(contactOf(t, run.contact_id).id).toBe(run.contact_id);
+    expect((await contactOf(t, run.contact_id)).id).toBe(run.contact_id);
   });
 });

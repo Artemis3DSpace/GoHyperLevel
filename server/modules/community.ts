@@ -296,7 +296,7 @@ export const communityModule: Module = {
         gid,
         now(),
       ));
-    const groupOut = (g: any) => ({ ...g, settings: groupSettings(g), access: cleanGroupAccess(g.access), ...stats(g.id), url: groupUrl(g) });
+    const groupOut = async (g: any) => ({ ...g, settings: groupSettings(g), access: cleanGroupAccess(g.access), ...(await stats(g.id)), url: await groupUrl(g) });
     const settingsOrBad = (input: any, cur: any) => {
       try {
         return cleanGroupSettings(input, cur);
@@ -309,7 +309,7 @@ export const communityModule: Module = {
     };
 
     // --- settings (digest) --------------------------------------------------------------
-    router.get('/api/community/settings', 'location', async (ctx) => ({ ...communityConfig(app, ctx.locationId), portal_url: `${(await portalUrl(app, ctx.locationId))}/community` }));
+    router.get('/api/community/settings', 'location', async (ctx) => ({ ...(await communityConfig(app, ctx.locationId)), portal_url: `${(await portalUrl(app, ctx.locationId))}/community` }));
     router.put('/api/community/settings', 'location', async (ctx) => {
       const cur = (await communityConfig(app, ctx.locationId));
       const b = ctx.body ?? {};
@@ -323,20 +323,18 @@ export const communityModule: Module = {
 
     // --- groups -------------------------------------------------------------------------
     router.get('/api/community/groups', 'location', async (ctx) =>
-      (await db
-        .all('SELECT * FROM community_groups WHERE location_id = ? ORDER BY position, created_at', ctx.locationId))
-        .map((g) => groupOut(parseJson(g, ['access', 'settings']))),
+      await asyncMap((await db.all('SELECT * FROM community_groups WHERE location_id = ? ORDER BY position, created_at', ctx.locationId)), async (g) => groupOut(parseJson(g, ['access', 'settings']))),
     );
     router.post('/api/community/groups', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const name = str(b.name, 'Name', { required: true, max: 120 });
       const access = cleanGroupAccess(b.access);
-      checkCourses(ctx.locationId, access.course_ids);
+      await checkCourses(ctx.locationId, access.course_ids);
       const g = {
         id: id(),
         location_id: ctx.locationId,
         name,
-        slug: uniqueSlug('community_groups', ctx.locationId, b.slug || name),
+        slug: (await uniqueSlug('community_groups', ctx.locationId, b.slug || name)),
         description: str(b.description, 'Beschreibung', { max: 2000 }),
         cover_image: cleanImage(b.cover_image, 'Titelbild'),
         status: 'active',
@@ -352,21 +350,21 @@ export const communityModule: Module = {
         const starters: [string, string, number][] = Array.isArray(b.channels) && b.channels.length ? b.channels.map((c: any) => [String(c?.name ?? c), '', c?.admin_only ? 1 : 0]) : [['General', '💬', 0], ['Introductions', '👋', 0], ['Announcements', '📣', 1]];
         (await asyncForEach(starters.slice(0, 20), async ([cname, emoji, adminOnly], i) => {
           const n = String(cname).trim().slice(0, 60) || `Kanal ${i + 1}`;
-          await db.insert('community_channels', { id: id(), location_id: ctx.locationId, group_id: g.id, name: n, slug: uniqueSlug('community_channels', g.id, n), emoji, admin_only: adminOnly, position: i, created_at: now(), updated_at: now() });
+          await db.insert('community_channels', { id: id(), location_id: ctx.locationId, group_id: g.id, name: n, slug: (await uniqueSlug('community_channels', g.id, n)), emoji, admin_only: adminOnly, position: i, created_at: now(), updated_at: now() });
         }));
       });
-      return { ...groupOut((await getGroup(app, ctx.locationId, g.id))), channels: channels(g.id) };
+      return { ...(await groupOut((await getGroup(app, ctx.locationId, g.id)))), channels: (await channels(g.id)) };
     });
     router.get('/api/community/groups/:id', 'location', async (ctx) => {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
-      return { ...groupOut(g), channels: channels(g.id) };
+      return { ...(await groupOut(g)), channels: (await channels(g.id)) };
     });
     router.patch('/api/community/groups/:id', 'location', async (ctx) => {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { updated_at: now() };
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true, max: 120 });
-      if (b.slug !== undefined) patch.slug = uniqueSlug('community_groups', ctx.locationId, String(b.slug || g.name), g.id);
+      if (b.slug !== undefined) patch.slug = await uniqueSlug('community_groups', ctx.locationId, String(b.slug || g.name), g.id);
       if (b.description !== undefined) patch.description = str(b.description, 'Beschreibung', { max: 2000 });
       if (b.cover_image !== undefined) patch.cover_image = cleanImage(b.cover_image, 'Titelbild');
       if (b.position !== undefined) patch.position = num(b.position);
@@ -376,20 +374,20 @@ export const communityModule: Module = {
       }
       if (b.access !== undefined) {
         patch.access = cleanGroupAccess(b.access, g.access);
-        checkCourses(ctx.locationId, patch.access.course_ids);
+        await checkCourses(ctx.locationId, patch.access.course_ids);
       }
       if (b.settings !== undefined) {
         patch.settings = settingsOrBad(b.settings, groupSettings(g));
-        checkCourses(ctx.locationId, patch.settings.level_unlocks.map((u: any) => u.course_id));
+        await checkCourses(ctx.locationId, patch.settings.level_unlocks.map((u: any) => u.course_id));
       }
       await db.update('community_groups', g.id, patch);
-      return { ...groupOut((await getGroup(app, ctx.locationId, g.id))), channels: channels(g.id) };
+      return { ...(await groupOut((await getGroup(app, ctx.locationId, g.id)))), channels: (await channels(g.id)) };
     });
     router.delete('/api/community/groups/:id', 'location', async (ctx) => {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
       const files = (await db.all<{ id: string }>('SELECT id FROM community_files WHERE group_id = ?', g.id)).map((r) => r.id);
       await db.run('DELETE FROM community_groups WHERE id = ?', g.id);
-      removeFiles(app, files);
+      await removeFiles(app, files);
       return { ok: true };
     });
 
@@ -435,7 +433,7 @@ export const communityModule: Module = {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
       const c = (await mustChannel(g, ctx.params.cid));
       const patch = { ...channelFields(ctx.body ?? {}), updated_at: now() };
-      if (ctx.body?.slug !== undefined) (patch as any).slug = uniqueSlug('community_channels', g.id, String(ctx.body.slug || c.name), c.id);
+      if (ctx.body?.slug !== undefined) (patch as any).slug = await uniqueSlug('community_channels', g.id, String(ctx.body.slug || c.name), c.id);
       await db.update('community_channels', c.id, patch);
       return (await db.get('SELECT * FROM community_channels WHERE id = ?', c.id));
     });
@@ -480,9 +478,9 @@ export const communityModule: Module = {
         ['images'],
       ), postOut));
     };
-    router.get('/api/community/posts', 'location', (ctx) => {
+    router.get('/api/community/posts', 'location', async (ctx) => {
       const gid = ctx.query.get('group_id');
-      if (gid) mustGroup(ctx.locationId, gid);
+      if (gid) await mustGroup(ctx.locationId, gid);
       if (!ctx.query.get('limit')) ctx.query.set('limit', '20');
       return listPosts(ctx.locationId, ctx.query, gid || undefined);
     });
@@ -493,15 +491,15 @@ export const communityModule: Module = {
       const ch = b.channel_id ? (await mustChannel(g, String(b.channel_id))) : (await channels(g.id))[0];
       if (!ch) throw bad('Die Gruppe hat keinen Kanal');
       // Poll, video and GIF are checked before the post exists.
-      const prepared = ui.postExtras.map((h) => h.fromApi?.(b, g));
-      const post = createPost(app, g, ch, team(ctx), { title: b.title, body: b.body }, { pinned: !!b.pinned, notifyAll: !!b.notify });
-      (await asyncForEach(ui.postExtras, (h, i) => h.attach?.(post, g, prepared[i], 'team')));
+      const prepared = await asyncMap(ui.postExtras, (h) => h.fromApi?.(b, g));
+      const post = await createPost(app, g, ch, team(ctx), { title: b.title, body: b.body }, { pinned: !!b.pinned, notifyAll: !!b.notify });
+      await asyncForEach(ui.postExtras, (h, i) => h.attach?.(post, g, prepared[i], 'team'));
       return postOut(post);
     });
     router.get('/api/community/posts/:id', 'location', async (ctx) => {
       const { post } = (await mustPost(ctx.locationId, ctx.params.id));
       const comments = (await db.all('SELECT * FROM community_comments WHERE post_id = ? ORDER BY created_at', post.id));
-      return { ...postOut(post), comments };
+      return { ...(await postOut(post)), comments };
     });
     router.patch('/api/community/posts/:id', 'location', async (ctx) => {
       const { post, group } = (await mustPost(ctx.locationId, ctx.params.id));
@@ -528,12 +526,12 @@ export const communityModule: Module = {
     router.patch('/api/community/comments/:id', 'location', async (ctx) => {
       const { comment } = (await mustComment(ctx.locationId, ctx.params.id));
       if (!['visible', 'hidden'].includes(ctx.body?.status)) throw bad('Status: visible oder hidden');
-      setHidden(app, 'comment', comment, ctx.body.status === 'hidden');
+      await setHidden(app, 'comment', comment, ctx.body.status === 'hidden');
       return (await db.get('SELECT * FROM community_comments WHERE id = ?', comment.id));
     });
     router.delete('/api/community/comments/:id', 'location', async (ctx) => {
       const { comment } = (await mustComment(ctx.locationId, ctx.params.id));
-      deleteComment(app, comment);
+      await deleteComment(app, comment);
       return { ok: true };
     });
     /** Images of member posts, for the admin (members get them through the portal). */
@@ -564,14 +562,14 @@ export const communityModule: Module = {
       return rows.map((r) => ({ ...r, level: levelFor(r.points, s.levels), level_name: s.levels[levelFor(r.points, s.levels) - 1]?.name }));
     });
     router.post('/api/community/groups/:id/members/:contactId/ban', 'location', async (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
+      const g = await mustGroup(ctx.locationId, ctx.params.id);
       if (!(await getContact(app, ctx.locationId, ctx.params.contactId))) throw notFound('Kontakt nicht gefunden');
-      setBan(app, g, ctx.params.contactId, true, { reason: str(ctx.body?.reason, 'Grund', { max: 300 }), by: ctx.user?.name ?? '', hideContent: !!ctx.body?.hide_content });
+      await setBan(app, g, ctx.params.contactId, true, { reason: str(ctx.body?.reason, 'Grund', { max: 300 }), by: ctx.user?.name ?? '', hideContent: !!ctx.body?.hide_content });
       return { ok: true };
     });
-    router.delete('/api/community/groups/:id/members/:contactId/ban', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      setBan(app, g, ctx.params.contactId, false);
+    router.delete('/api/community/groups/:id/members/:contactId/ban', 'location', async (ctx) => {
+      const g = await mustGroup(ctx.locationId, ctx.params.id);
+      await setBan(app, g, ctx.params.contactId, false);
       return { ok: true };
     });
 
@@ -602,14 +600,14 @@ export const communityModule: Module = {
       // All open reports about the same item are settled together.
       const settle = async (status: string) => (await db.run(`UPDATE community_reports SET status = ?, action = ?, resolved_at = ?, resolved_by = ? WHERE target_id = ? AND status = 'open'`, status, action, now(), ctx.user?.name ?? '', r.target_id));
       if (action === 'dismiss') {
-        settle('dismissed');
-        if (target?.status === 'hidden') setHidden(app, r.kind, target, false);
+        await settle('dismissed');
+        if (target?.status === 'hidden') await setHidden(app, r.kind, target, false);
       } else if (action === 'hide') {
-        settle('resolved');
-        if (target) setHidden(app, r.kind, target, true, 'nach Meldung');
+        await settle('resolved');
+        if (target) await setHidden(app, r.kind, target, true, 'nach Meldung');
       } else {
-        settle('resolved');
-        if (target) r.kind === 'post' ? deletePost(app, parseJson(target, ['images'])) : deleteComment(app, target);
+        await settle('resolved');
+        if (target) r.kind === 'post' ? await deletePost(app, parseJson(target, ['images'])) : await deleteComment(app, target);
       }
       return { ok: true };
     });
@@ -643,7 +641,7 @@ export const communityModule: Module = {
         const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
         const when = formatInTz(e.starts_at, tz, { weekday: 'short', year: undefined });
         const all = (await db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL', g.id)).map((r) => r.contact_id);
-        notify(app, g, all, { kind: 'event', text: `Neuer Termin: ${e.title} (${when})`, actor: ctx.user?.name ?? 'Team' });
+        await notify(app, g, all, { kind: 'event', text: `Neuer Termin: ${e.title} (${when})`, actor: ctx.user?.name ?? 'Team' });
       }
       return e;
     });
@@ -716,7 +714,7 @@ export const communityModule: Module = {
             id: gid,
             location_id: loc,
             name,
-            slug: uniqueSlug('community_groups', loc, raw.slug || name),
+            slug: (await uniqueSlug('community_groups', loc, raw.slug || name)),
             description: String(raw.description ?? '').slice(0, 2000),
             cover_image: String(raw.cover_image ?? '').slice(0, 1000),
             status: raw.status === 'archived' ? 'archived' : 'active',
@@ -734,7 +732,7 @@ export const communityModule: Module = {
               location_id: loc,
               group_id: gid,
               name: cname,
-              slug: uniqueSlug('community_channels', gid, c?.slug || cname),
+              slug: (await uniqueSlug('community_channels', gid, c?.slug || cname)),
               description: String(c?.description ?? '').slice(0, 300),
               category: String(c?.category ?? '').slice(0, 40),
               emoji: String(c?.emoji ?? '').slice(0, 8),

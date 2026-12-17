@@ -291,7 +291,7 @@ export const MAX_AI_SEGMENTS = 240;
 export async function startTranscribe(app: App, locationId: string, videoId: string, language: string): Promise<() => Promise<void>> {
   const v = (await getVideo(app, locationId, videoId));
   if (!v || v.status !== 'complete') throw bad('The video upload is not finished yet');
-  if (!hasVoiceConnection(app, locationId, 'stt')) throw new HttpError(409, 'No AI provider is set up for speech recognition (Settings → AI providers, “Speech recognition” capability).');
+  if (!(await hasVoiceConnection(app, locationId, 'stt'))) throw new HttpError(409, 'No AI provider is set up for speech recognition (Settings → AI providers, “Speech recognition” capability).');
   if (!(await hasFfmpeg(app))) throw new HttpError(409, 'AI captions need ffmpeg (it splits the audio) – it is not installed on this server. Upload a WebVTT/SRT file instead.');
   if (aiRunning.has(v.id)) throw new HttpError(409, 'Transcription is already running');
   aiRunning.add(v.id);
@@ -313,7 +313,7 @@ export async function startTranscribe(app: App, locationId: string, videoId: str
       }
       const cues = cuesFromChunks(chunks);
       if (!cues.length) throw new Error('Es wurde keine Sprache erkannt');
-      saveCaption(app, (await getVideo(app, locationId, v.id)) ?? v, language, langLabel(language), formatVtt(cues), 'ai');
+      await saveCaption(app, (await getVideo(app, locationId, v.id)) ?? v, language, langLabel(language), formatVtt(cues), 'ai');
       await app.db.run(`UPDATE course_videos SET ai_status = 'done', ai_note = '' WHERE id = ?`, v.id);
     } catch (e) {
       await app.db.run(`UPDATE course_videos SET ai_status = 'failed', ai_note = ? WHERE id = ?`, String((e as Error).message).slice(0, 300), v.id);

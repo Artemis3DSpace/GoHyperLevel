@@ -1,5 +1,5 @@
 import type { App } from '../core/app.js';
-import { runSynchronousGuards } from '../core/guards.js';
+import { runGuards } from '../core/guards.js';
 import { HttpError, bad, notFound, type Ctx } from '../core/http.js';
 import { ymdInTz, zonedToUtc, addDaysYmd } from '../core/time.js';
 
@@ -48,15 +48,15 @@ function subCtx(ctx: Ctx, method: string, url: URL, params: Record<string, strin
 }
 
 /** Throws the guards' refusal (403 with the German reason) when the user may not use `area` in this sub-account. */
-export function checkArea(app: App, ctx: Ctx, locationId: string, area: Area, method = 'GET') {
+export async function checkArea(app: App, ctx: Ctx, locationId: string, area: Area, method = 'GET'): Promise<void> {
   const url = new URL(PROBE[area], 'http://local');
   const sub = subCtx(ctx, method, url, {}, undefined, locationId);
-  runSynchronousGuards(app, sub, 'location');
+  await runGuards(app, sub, 'location');
 }
 
-export function mayUse(app: App, ctx: Ctx, locationId: string, area: Area): boolean {
+export async function mayUse(app: App, ctx: Ctx, locationId: string, area: Area): Promise<boolean> {
   try {
-    checkArea(app, ctx, locationId, area);
+    await checkArea(app, ctx, locationId, area);
     return true;
   } catch (e) {
     if (e instanceof HttpError) return false;
@@ -79,15 +79,15 @@ export async function scope(app: App, ctx: Ctx, area: Area, opts: { strict?: boo
       if (!(await app.db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-Account nicht gefunden');
       throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
     }
-    if (opts.strict === false) return mayUse(app, ctx, loc.id, area) ? [loc] : [];
-    checkArea(app, ctx, loc.id, area);
+    if (opts.strict === false) return (await mayUse(app, ctx, loc.id, area)) ? [loc] : [];
+    await checkArea(app, ctx, loc.id, area);
     return [loc];
   }
   const ok: Loc[] = [];
   let first: HttpError | undefined;
   for (const l of visible) {
     try {
-      checkArea(app, ctx, l.id, area);
+      await checkArea(app, ctx, l.id, area);
       ok.push(l);
     } catch (e) {
       if (!(e instanceof HttpError)) throw e;

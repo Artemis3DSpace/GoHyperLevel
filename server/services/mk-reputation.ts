@@ -130,7 +130,7 @@ export async function buildReport(app: App, locationId: string, opts: { days?: n
   const counts = (r: any): Counts => ({ sent: sum(r.sent), bounced: sum(r.bounced), complained: sum(r.complained), unsubscribed: 0, opened: sum(r.opened), clicked: sum(r.clicked) });
 
   const campaigns = new Map<string, { name: string; sent_at: string | null; c: Counts }>();
-  for (const r of (await db.all(`SELECT r.campaign_id id, k.name name, k.sent_at sent_at, ${cols} ${base} GROUP BY r.campaign_id`, locationId, since))) campaigns.set(r.id, { name: r.name, sent_at: r.sent_at, c: counts(r) });
+  for (const r of (await db.all(`SELECT r.campaign_id id, k.name name, k.sent_at sent_at, ${cols} ${base} GROUP BY r.campaign_id, k.name, k.sent_at`, locationId, since))) campaigns.set(r.id, { name: r.name, sent_at: r.sent_at, c: counts(r) });
   const domains = new Map<string, Counts>();
   for (const r of (await db.all(`SELECT lower(substr(c.email, instr(c.email, '@') + 1)) d, ${cols} ${base} GROUP BY d`, locationId, since))) domains.set(String(r.d || '(none)'), counts(r));
   const weeks = new Map<string, { from: string; c: Counts }>();

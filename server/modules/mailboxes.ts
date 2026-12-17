@@ -294,8 +294,8 @@ export const mailboxesModule: Module = {
     router.get('/api/mailboxes', 'location', async (ctx) => ({
       mailboxes: (await asyncMap((await visibleMailboxes(app, ctx)), async (mb) => (await mailboxOut(app, mb, ctx)))),
       providers: { google: !!(await clientConfig(app, 'google')), microsoft: !!(await clientConfig(app, 'microsoft')) },
-      push: app.services.mailboxPush?.status() ?? { gmail: false, graph: false },
-      locations: locationsFor(ctx),
+      push: (await app.services.mailboxPush?.status()) ?? { gmail: false, graph: false },
+      locations: (await locationsFor(ctx)),
       can_manage_location: canManageLocation(ctx.user, ctx.locationId),
     }));
 
@@ -304,7 +304,7 @@ export const mailboxesModule: Module = {
       return (await asyncMap(v.slice(0, 200), async (r: any) => {
         if (!Object.keys(FIELD_LABEL).includes(r?.field)) throw bad('Regel: Feld unbekannt');
         const loc = String(r.location_id ?? '');
-        if (!(await app.location(loc)) || !ownerMayUse(app, mb.owner_user_id, loc)) throw bad('Regel: Sub-Account nicht gefunden oder kein Zugriff');
+        if (!(await app.location(loc)) || !(await ownerMayUse(app, mb.owner_user_id, loc))) throw bad('Regel: Sub-Account nicht gefunden oder kein Zugriff');
         return { field: r.field, value: str(r.value, 'Regel-Wert', { required: true, max: 200 }), location_id: loc };
       }));
     };
@@ -329,12 +329,12 @@ export const mailboxesModule: Module = {
       }
       if (b.rules !== undefined) {
         if (mb.scope !== 'user') throw bad('Regeln gibt es nur bei persönlichen Postfächern – ein Sub-Account-Postfach gehört immer seinem Sub-Account');
-        patch.rules = JSON.stringify(cleanRules(mb, b.rules));
+        patch.rules = JSON.stringify((await cleanRules(mb, b.rules)));
       }
       if (b.default_location_id !== undefined) {
         if (mb.scope !== 'user') throw bad('Ein Standard-Sub-Account gibt es nur bei persönlichen Postfächern');
         const loc = b.default_location_id ? String(b.default_location_id) : '';
-        if (loc && (!(await app.location(loc)) || !ownerMayUse(app, mb.owner_user_id, loc))) throw bad('Sub-Account nicht gefunden oder kein Zugriff');
+        if (loc && (!(await app.location(loc)) || !(await ownerMayUse(app, mb.owner_user_id, loc)))) throw bad('Sub-Account nicht gefunden oder kein Zugriff');
         patch.default_location_id = loc || null;
       }
       if (b.contact_policy !== undefined) {
@@ -437,7 +437,7 @@ export const mailboxesModule: Module = {
         for (const r of rows) {
           const mb = (await getMailbox(app, r.mailbox_id));
           if (mb && mayUseMailbox(ctx, mb, 'send')) {
-            queueDraftDelete(app, mb.id, { id: r.remote_id, draftId: r.draft_id });
+            await queueDraftDelete(app, mb.id, { id: r.remote_id, draftId: r.draft_id });
             boxes.add(mb.id);
           }
           await db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', r.mailbox_id, r.remote_id);

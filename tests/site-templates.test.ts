@@ -12,7 +12,7 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const get = async (path: string) => {
   const r = await t.api.raw(path, { headers: FF });

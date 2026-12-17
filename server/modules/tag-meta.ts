@@ -98,8 +98,8 @@ export const tagMetaModule: Module = {
     const part: SnapshotPart = {
       key: 'tag_meta',
       export: async (_app, loc, only) => (only ? [] : (await exportTagMeta(app, loc)) as unknown as Record<string, unknown>[]),
-      apply: (_app, loc, items, c) => {
-        c.created.tag_meta = applyTagMeta(app, loc, items);
+      apply: async (_app, loc, items, c) => {
+        c.created.tag_meta = await applyTagMeta(app, loc, items);
       },
     };
     app.services.snapshotParts = [...(app.services.snapshotParts ?? []), part];

@@ -96,9 +96,9 @@ export const wikiPublicModule: Module = {
     router.get('/api/public/wiki/:token/pdf', 'public', async (ctx) => {
       const hit = (await shared(ctx.params.token));
       if (!hit) throw notFound('Link ungültig oder widerrufen');
-      const make = app.services.wikiPdf as ((a: unknown, p: PageRow[], opts: { space: string; baseUrl: string; author: string; publicView?: boolean }) => Uint8Array) | undefined;
+      const make = app.services.wikiPdf as ((a: unknown, p: PageRow[], opts: { space: string; baseUrl: string; author: string; publicView?: boolean }) => Promise<Uint8Array>) | undefined;
       if (!make) throw notFound();
-      const bytes = make(app, [hit.page], { space: hit.space.name, baseUrl: (await app.baseUrl()), author: hit.page.updated_by_name, publicView: true });
+      const bytes = await make(app, [hit.page], { space: hit.space.name, baseUrl: (await app.baseUrl()), author: hit.page.updated_by_name, publicView: true });
       return { __raw: true, status: 200, headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${slugify(hit.page.title) || 'seite'}.pdf"`, 'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff' }, body: Buffer.from(bytes) };
     });
   },

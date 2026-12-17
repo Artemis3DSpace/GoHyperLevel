@@ -118,10 +118,21 @@ export const pmModule: Module = {
     ['001-init', PM_INIT],
     ['002-time', PM_TIME],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
     const who = (ctx: Ctx): Actor => actorOf(ctx);
     const task = async (ctx: Ctx, id = ctx.params.id) => (await taskRow(app, ctx.locationId, id));
+
+    // Data migration carried over from the old SQLite module migration: every sub-account gets its default project,
+    // old unassigned tasks are adopted with their status and assignees. Idempotent, so a second start changes nothing.
+    for (const loc of await db.all<{ id: string }>('SELECT id FROM locations')) {
+      await ensureDefaultProject(app, loc.id);
+      await db.run(
+        `INSERT OR IGNORE INTO pm_assignees (task_id, user_id, created_at)
+         SELECT id, assigned_to, created_at FROM tasks WHERE location_id = ? AND assigned_to IS NOT NULL`,
+        loc.id,
+      );
+    }
 
     // The plain task list and every other writer of `tasks` keep working; "Meine Aufgaben" links go to the planner.
     app.services.pm = { getTask: (loc: string, id: string) => getTask(app, loc, id) };
@@ -173,9 +184,9 @@ export const pmModule: Module = {
 
     // --- meta ---------------------------------------------------------------------------------------
     router.get('/api/pm/meta', 'location', async (ctx) => {
-      ensureDefaultProject(app, ctx.locationId);
+      await ensureDefaultProject(app, ctx.locationId);
       return {
-        team: team(app, ctx.locationId),
+        team: (await team(app, ctx.locationId)),
         priorities: PRIORITY_LABELS.map((label, value) => ({ value, label })),
         categories: CATEGORY_LABELS,
         dependency_types: DEP_TYPES.map((t) => ({ type: t, label: DEP_LABELS[t] })),
@@ -183,7 +194,7 @@ export const pmModule: Module = {
         views: VIEW_KINDS,
         max_depth: MAX_DEPTH,
         me: viewerOf(ctx),
-        settings: getSettings(app, ctx.locationId),
+        settings: (await getSettings(app, ctx.locationId)),
         timezone: (await tzOf(app, ctx.locationId)),
         max_file_bytes: MAX_FILE_BYTES,
         automation: { triggers: AUTOMATION_TRIGGERS, actions: AUTOMATION_ACTIONS },
@@ -207,7 +218,7 @@ export const pmModule: Module = {
     router.post('/api/pm/projects', 'location', (ctx) => createProject(app, ctx.locationId, ctx.body ?? {}, who(ctx)));
     router.get('/api/pm/projects/:id', 'location', async (ctx) => {
       const p = (await getProjectOut(app, ctx.locationId, ctx.params.id));
-      return { ...p, statuses: statusesOf(app, p.id), sections: sectionsOf(app, p.id), fields: fieldsFor(app, ctx.locationId, p.id) };
+      return { ...p, statuses: (await statusesOf(app, p.id)), sections: (await sectionsOf(app, p.id)), fields: (await fieldsFor(app, ctx.locationId, p.id)) };
     });
     router.patch('/api/pm/projects/:id', 'location', (ctx) => updateProject(app, ctx.locationId, ctx.params.id, ctx.body ?? {}));
     router.delete('/api/pm/projects/:id', 'location', (ctx) => deleteProject(app, ctx.locationId, ctx.params.id, ctx.query.get('tasks') === 'delete' ? 'delete' : 'move', who(ctx)));
@@ -243,11 +254,11 @@ export const pmModule: Module = {
 
     // --- tasks ----------------------------------------------------------------------------------------
     router.get('/api/pm/tasks', 'location', async (ctx) => {
-      ensureDefaultProject(app, ctx.locationId);
+      await ensureDefaultProject(app, ctx.locationId);
       const viewer = viewerOf(ctx);
       return (await cached(app, ctx, 8_000, async () => (await listTasks(app, ctx.locationId, { ...taskFilter(ctx.query), who: ctx }, viewer.id))));
     });
-    router.post('/api/pm/tasks', 'location', (ctx) => createTask(app, ctx.locationId, ctx.body ?? {}, who(ctx)));
+    router.post('/api/pm/tasks', 'location', async (ctx) => (await createTask(app, ctx.locationId, ctx.body ?? {}, who(ctx))));
     router.post('/api/pm/tasks/bulk', 'location', (ctx) => bulkTasks(app, ctx.locationId, ctx.body ?? {}, who(ctx)));
     router.get('/api/pm/tasks/:id', 'location', async (ctx) => {
       const t = (await getTask(app, ctx.locationId, ctx.params.id));
@@ -261,27 +272,27 @@ export const pmModule: Module = {
       const project = (await getProjectOut(app, ctx.locationId, t.project_id!));
       return {
         task: t,
-        subtasks: decorate(app, ctx.locationId, kids),
+        subtasks: (await decorate(app, ctx.locationId, kids)),
         trail,
         comments: (await listComments(app, ctx.locationId, t.id)),
-        attachments: listAttachments(app, ctx.locationId, t.id),
-        dependencies: dependencyList(ctx.locationId, t.id),
+        attachments: (await listAttachments(app, ctx.locationId, t.id)),
+        dependencies: (await dependencyList(ctx.locationId, t.id)),
         activity: (await db.all<any>('SELECT id, user_id, user_name, kind, data, created_at FROM pm_activity WHERE task_id = ? ORDER BY id DESC LIMIT 100', t.id)).map((a) => ({ ...a, data: json(a.data, {}) })),
         project: { id: project.id, name: project.name, color: project.color, skip_weekends: project.skip_weekends, billable: project.billable },
-        statuses: statusesOf(app, t.project_id!),
-        sections: sectionsOf(app, t.project_id!),
-        fields: fieldsFor(app, ctx.locationId, t.project_id),
+        statuses: (await statusesOf(app, t.project_id!)),
+        sections: (await sectionsOf(app, t.project_id!)),
+        fields: (await fieldsFor(app, ctx.locationId, t.project_id)),
       };
     });
     router.patch('/api/pm/tasks/:id', 'location', (ctx) => updateTask(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx)));
     router.delete('/api/pm/tasks/:id', 'location', (ctx) => deleteTask(app, ctx.locationId, ctx.params.id, who(ctx)));
     router.patch('/api/pm/tasks/:id/dates', 'location', (ctx) => moveTaskDates(app, ctx.locationId, ctx.params.id, { start: ctx.body?.start, due: ctx.body?.due, cascade: ctx.body?.cascade !== false }, who(ctx)));
     /** Drag and drop: new status / section and place between two tasks. */
-    router.post('/api/pm/tasks/:id/move', 'location', (ctx) => {
+    router.post('/api/pm/tasks/:id/move', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const patch: Record<string, any> = {};
       for (const k of ['status_id', 'status', 'category', 'section_id', 'project_id'] as const) if (b[k] !== undefined) patch[k] = b[k];
-      const pos = positionBetween(app, ctx.locationId, b.before_id, b.after_id);
+      const pos = await positionBetween(app, ctx.locationId, b.before_id, b.after_id);
       if (pos !== undefined) patch.position = pos;
       return updateTask(app, ctx.locationId, ctx.params.id, patch, who(ctx));
     });
@@ -312,7 +323,7 @@ export const pmModule: Module = {
           who(ctx),
           { quiet: !top },
         ));
-        if (ctx.body?.with_subtasks !== false) for (const k of (await db.all<TaskRow>('SELECT * FROM tasks WHERE parent_id = ? ORDER BY position', s.id))) copy(k, made.id, false);
+        if (ctx.body?.with_subtasks !== false) for (const k of (await db.all<TaskRow>('SELECT * FROM tasks WHERE parent_id = ? ORDER BY position', s.id))) await copy(k, made.id, false);
         return made.id;
       };
       return getTask(app, ctx.locationId, (await copy(src, null, true)));
@@ -334,7 +345,7 @@ export const pmModule: Module = {
 
     // --- comments, attachments, dependencies, activity ----------------------------------------------
     router.get('/api/pm/tasks/:id/comments', 'location', async (ctx) => (await listComments(app, ctx.locationId, ctx.params.id)));
-    router.post('/api/pm/tasks/:id/comments', 'location', (ctx) => addComment(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx)));
+    router.post('/api/pm/tasks/:id/comments', 'location', async (ctx) => (await addComment(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx))));
     router.patch('/api/pm/comments/:id', 'location', (ctx) => editComment(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx), viewerOf(ctx).manager));
     router.delete('/api/pm/comments/:id', 'location', (ctx) => deleteComment(app, ctx.locationId, ctx.params.id, who(ctx), viewerOf(ctx).manager));
     router.get('/api/pm/tasks/:id/attachments', 'location', (ctx) => listAttachments(app, ctx.locationId, ctx.params.id));
@@ -372,8 +383,8 @@ export const pmModule: Module = {
       };
     };
     router.get('/api/pm/tasks/:id/dependencies', 'location', async (ctx) => dependencyList(ctx.locationId, (await task(ctx)).id));
-    router.post('/api/pm/tasks/:id/dependencies', 'location', (ctx) => {
-      addDependency(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx));
+    router.post('/api/pm/tasks/:id/dependencies', 'location', async (ctx) => {
+      await addDependency(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, who(ctx));
       return dependencyList(ctx.locationId, ctx.params.id);
     });
     router.patch('/api/pm/dependencies/:id', 'location', (ctx) => updateDependency(app, ctx.locationId, ctx.params.id, ctx.body ?? {}));
@@ -398,7 +409,7 @@ export const pmModule: Module = {
       const viewer = viewerOf(ctx);
       const me = wanted && (viewer.manager || wanted === viewer.id) && (await team(app, ctx.locationId)).some((p) => p.id === wanted) ? wanted : who(ctx).id;
       if (!me) throw bad('„Meine Aufgaben“ gibt es nur mit persönlicher Anmeldung (oder user_id angeben)');
-      ensureDefaultProject(app, ctx.locationId);
+      await ensureDefaultProject(app, ctx.locationId);
       return (await myTasks(app, ctx.locationId, me, { include_watching: ctx.query.get('watching') === '1' }));
     });
 

@@ -63,8 +63,12 @@ const ICONS = ['favicon-96.png', 'apple-touch-icon.png', 'icon-192.png'];
 export const rootFilesModule: Module = {
   name: 'root-files',
   register(app) {
-    const extra = () => ((app.services.robotsExtra as (() => string[])[] | undefined) ?? []).flatMap((fn) => fn());
-    const robots = (): RawResult => ({ __raw: true, status: 200, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' }, body: robotsTxt(extra()) });
+    const extra = async () => {
+      const lines: string[] = [];
+      for (const fn of (app.services.robotsExtra as (() => string[] | Promise<string[]>)[] | undefined) ?? []) lines.push(...(await fn()));
+      return lines;
+    };
+    const robots = async (): Promise<RawResult> => ({ __raw: true, status: 200, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' }, body: robotsTxt(await extra()) });
     const favicon = (): RawResult => {
       for (const name of ICONS) {
         const file = join(app.config.webDir, name);

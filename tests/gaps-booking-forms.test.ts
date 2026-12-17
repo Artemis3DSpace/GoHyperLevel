@@ -24,7 +24,7 @@ beforeAll(async () => {
   formId = f.data.id;
   const r = await t.api.raw(`/api/public/forms/${formId}/submit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ first_name: 'Jörg', email: 'joerg@example.com', wuensche: 'Eine Insel mit Spüle – bitte bis März.', farben: ['Weiß', 'Eiche'] }) });
   expect(r.status, await r.clone().text()).toBe(200);
-  subId = t.app.db.get<any>('SELECT id FROM form_submissions WHERE form_id = ?', formId).id;
+  subId = (await t.app.db.get<any>('SELECT id FROM form_submissions WHERE form_id = ?', formId)).id;
 });
 afterAll(async () => {
   await t.close();
@@ -84,7 +84,7 @@ describe('save progress and continue later', () => {
     expect((await pub('POST', `/api/public/forms/${formId}/draft`, { email: 'kaputt', data: {} })).status).toBe(400);
     const r = await pub('POST', `/api/public/forms/${formId}/draft`, { email: 'Jo@Example.com', data: { first_name: 'Jo', wuensche: 'Halbe Sachen', farben: ['Eiche'], fremd: 'nicht speichern' } });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
-    const mail = t.app.db.get<any>(`SELECT * FROM form_drafts WHERE email = 'jo@example.com'`);
+    const mail = (await t.app.db.get<any>(`SELECT * FROM form_drafts WHERE email = 'jo@example.com'`));
     expect(JSON.parse(mail.data)).toEqual({ first_name: 'Jo', wuensche: 'Halbe Sachen', farben: ['Eiche'] });
     expect(mail.id).toMatch(/^[0-9a-f]{64}$/); // only the hash of the link's token is stored
     expect(Date.parse(mail.expires_at) - Date.now()).toBeGreaterThan(29 * 86_400_000);
@@ -93,16 +93,16 @@ describe('save progress and continue later', () => {
   it('restores by token, forgets after deletion or expiry, and goes with the person', async () => {
     const tok = 'tok-' + Math.random().toString(36).slice(2);
     const { sha256 } = await import('../server/core/util.js');
-    t.app.db.insert('form_drafts', { id: sha256(tok), location_id: t.api.location, form_id: formId, email: 'ina@example.com', data: JSON.stringify({ first_name: 'Ina' }), created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 86_400_000).toISOString() });
+    await t.app.db.insert('form_drafts', { id: sha256(tok), location_id: t.api.location, form_id: formId, email: 'ina@example.com', data: JSON.stringify({ first_name: 'Ina' }), created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 86_400_000).toISOString() });
     expect((await pub('GET', `/api/public/forms/${formId}/draft/${tok}`)).data.data).toEqual({ first_name: 'Ina' });
     expect((await pub('GET', `/api/public/forms/${formId}/draft/falsch`)).status).toBe(404);
     expect((await pub('DELETE', `/api/public/forms/${formId}/draft/${tok}`)).status).toBe(200);
     expect((await pub('GET', `/api/public/forms/${formId}/draft/${tok}`)).status).toBe(404);
-    t.app.db.insert('form_drafts', { id: sha256(tok + 'x'), location_id: t.api.location, form_id: formId, email: 'ina@example.com', data: '{}', created_at: new Date().toISOString(), expires_at: new Date(Date.now() - 1000).toISOString() });
+    await t.app.db.insert('form_drafts', { id: sha256(tok + 'x'), location_id: t.api.location, form_id: formId, email: 'ina@example.com', data: '{}', created_at: new Date().toISOString(), expires_at: new Date(Date.now() - 1000).toISOString() });
     expect((await pub('GET', `/api/public/forms/${formId}/draft/${tok}x`)).status).toBe(404);
     const c = (await t.api.post('/api/contacts', { first_name: 'Jo', email: 'jo@example.com' })).data.id;
     expect((await t.api.get(`/api/contacts/${c}/privacy-export`)).data.data['form_drafts (E-Mail)']).toHaveLength(1);
     await t.api.post(`/api/contacts/${c}/erase`, { confirm: c });
-    expect(t.app.db.get(`SELECT 1 AS x FROM form_drafts WHERE email = 'jo@example.com'`)).toBeUndefined();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM form_drafts WHERE email = 'jo@example.com'`))).toBeUndefined();
   });
 });

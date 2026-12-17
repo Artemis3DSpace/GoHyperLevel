@@ -171,8 +171,8 @@ export const contactsModule: Module = {
       let n = 0;
       for (const cid of ids) {
         if (!(await getContact(app, ctx.locationId, cid))) continue;
-        if (ctx.body.action === 'add_tag' && tag) addTags(app, ctx.locationId, cid, [tag]);
-        else if (ctx.body.action === 'remove_tag' && tag) removeTags(app, ctx.locationId, cid, [tag]);
+        if (ctx.body.action === 'add_tag' && tag) await addTags(app, ctx.locationId, cid, [tag]);
+        else if (ctx.body.action === 'remove_tag' && tag) await removeTags(app, ctx.locationId, cid, [tag]);
         else if (ctx.body.action === 'delete') {
           const files = await contactFiles(app, ctx.locationId, cid);
           if ((await db.run('DELETE FROM contacts WHERE id = ? AND location_id = ?', cid, ctx.locationId)).changes) {
@@ -213,8 +213,8 @@ export const contactsModule: Module = {
       await db.update('contacts', c.id, patch);
       if (Array.isArray(b.tags)) {
         const next = b.tags.map(String);
-        addTags(app, ctx.locationId, c.id, next.filter((t: string) => !c.tags.includes(t)));
-        removeTags(app, ctx.locationId, c.id, c.tags.filter((t) => !next.includes(t)));
+        await addTags(app, ctx.locationId, c.id, next.filter((t: string) => !c.tags.includes(t)));
+        await removeTags(app, ctx.locationId, c.id, c.tags.filter((t) => !next.includes(t)));
       }
       const contact = (await getContact(app, ctx.locationId, c.id))!;
       // `previous`: the contact before the change (trigger "Feld geändert" compares it with `contact`).
@@ -233,8 +233,8 @@ export const contactsModule: Module = {
 
     router.post('/api/contacts/:id/tags', 'location', async (ctx) => {
       if (!(await getContact(app, ctx.locationId, ctx.params.id))) throw notFound();
-      if (Array.isArray(ctx.body.add)) addTags(app, ctx.locationId, ctx.params.id, ctx.body.add.map(String));
-      if (Array.isArray(ctx.body.remove)) removeTags(app, ctx.locationId, ctx.params.id, ctx.body.remove.map(String));
+      if (Array.isArray(ctx.body.add)) await addTags(app, ctx.locationId, ctx.params.id, ctx.body.add.map(String));
+      if (Array.isArray(ctx.body.remove)) await removeTags(app, ctx.locationId, ctx.params.id, ctx.body.remove.map(String));
       return (await getContact(app, ctx.locationId, ctx.params.id));
     });
 
@@ -243,7 +243,7 @@ export const contactsModule: Module = {
       if (!(await getContact(app, ctx.locationId, ctx.params.id))) throw notFound();
       const note = { id: id(), location_id: ctx.locationId, contact_id: ctx.params.id, body: str(ctx.body.body, 'Notiz', { required: true, max: 20000 }), user_id: ctx.user?.id ?? null, created_at: now() };
       await db.insert('notes', note);
-      logActivity(app, ctx.locationId, ctx.params.id, 'note.added', 'Notiz hinzugefügt');
+      await logActivity(app, ctx.locationId, ctx.params.id, 'note.added', 'Notiz hinzugefügt');
       return note;
     });
     router.delete('/api/notes/:id', 'location', async (ctx) => {
@@ -380,9 +380,9 @@ export const contactsModule: Module = {
       const c = (await db.get('SELECT id, location_id FROM contacts WHERE id = ?', contactId));
       if (!c || tokenStr !== unsubscribeToken(app, contactId)) return false;
       await db.run('UPDATE contacts SET dnd = 1, updated_at = ? WHERE id = ?', now(), c.id);
-      logActivity(app, c.location_id, c.id, 'contact.unsubscribed', 'Vom E-Mail-Versand abgemeldet');
+      await logActivity(app, c.location_id, c.id, 'contact.unsubscribed', 'Vom E-Mail-Versand abgemeldet');
       // The consent ledger records the withdrawal with the proof data of this click (modules/consent.ts).
-      app.services.consent?.unsubscribed?.(ctx, c.location_id, c.id);
+      await app.services.consent?.unsubscribed?.(ctx, c.location_id, c.id);
       app.events.emit(c.location_id, 'contact.unsubscribed', { contactId: c.id });
       return true;
     };

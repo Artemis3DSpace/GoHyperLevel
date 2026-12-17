@@ -88,7 +88,7 @@ export const adsRulesModule: Module = {
       let checked = 0;
       for (const rule of rules) {
         for (const c of active) {
-          if (!applies(locationId, rule, c.platform, c.campaign_id)) continue;
+          if (!(await applies(locationId, rule, c.platform, c.campaign_id))) continue;
           const row = (await rowsFor(rule.window_days)).find((r) => r.platform === c.platform && String(r.campaign_id) === c.campaign_id);
           if (!row) continue;
           checked++;
@@ -110,8 +110,8 @@ export const adsRulesModule: Module = {
             await db.run('UPDATE ads_rules SET last_triggered_at = ?, times_triggered = times_triggered + 1 WHERE id = ?', now(), rule.id);
             const local = (await localOf(app, locationId, c.platform, c.campaign_id));
             const summary = `Regel „${rule.name}“ hat bei „${c.name}“ ausgelöst: ${hit.result}`;
-            audit(app, undefined, 'ads.rule.trigger', summary, { locationId, entityId: rule.id, actor: `Regel „${rule.name}“` });
-            activity(app, locationId, { campaignId: local?.id, platform: c.platform, remoteId: c.campaign_id, kind: 'rule', summary, actor: `Regel „${rule.name}“`, via: 'system' });
+            await audit(app, undefined, 'ads.rule.trigger', summary, { locationId, entityId: rule.id, actor: `Regel „${rule.name}“` });
+            await activity(app, locationId, { campaignId: local?.id, platform: c.platform, remoteId: c.campaign_id, kind: 'rule', summary, actor: `Regel „${rule.name}“`, via: 'system' });
             app.events.emit(locationId, 'ads.rule_triggered', { ruleId: rule.id, rule: rule.name, platform: c.platform, campaignId: c.campaign_id, campaign: c.name, value: res.value, action: rule.action, result: hit.result });
           }
           hits.push(hit);
@@ -132,7 +132,7 @@ export const adsRulesModule: Module = {
       if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM ads_rules WHERE location_id = ?', ctx.locationId))!.n >= 50) throw bad('Höchstens 50 Regeln je Sub-Account');
       const row = { id: id(), location_id: ctx.locationId, ...r, enabled: ctx.body?.enabled === false ? 0 : 1, created_by: ctx.user?.id ?? null, created_at: now(), updated_at: now() };
       await db.insert('ads_rules', row);
-      audit(app, ctx, 'ads.rule.create', `Regel „${row.name}“: ${describeRule(row)}`, { locationId: ctx.locationId, entityId: row.id });
+      await audit(app, ctx, 'ads.rule.create', `Regel „${row.name}“: ${describeRule(row)}`, { locationId: ctx.locationId, entityId: row.id });
       return outRule((await db.get('SELECT * FROM ads_rules WHERE id = ?', row.id)));
     });
 

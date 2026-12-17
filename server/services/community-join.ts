@@ -116,7 +116,7 @@ export async function cleanInvite(app: App, g: G, input: any, cur?: Invite) {
   const out: Record<string, any> = {};
   if (b.label !== undefined || !cur) out.label = String(b.label ?? '').trim().slice(0, 80);
   if (b.tier_id !== undefined) {
-    if (b.tier_id && !tierOf(app, g.id, b.tier_id)) throw bad('Stufe nicht gefunden');
+    if (b.tier_id && !(await tierOf(app, g.id, b.tier_id))) throw bad('Stufe nicht gefunden');
     out.tier_id = b.tier_id || null;
   }
   if (b.skip_approval !== undefined) out.skip_approval = b.skip_approval ? 1 : 0;
@@ -201,7 +201,7 @@ export async function cleanCoupon(app: App, g: G, input: any, cur?: Coupon) {
     }
   }
   if (b.tier_id !== undefined) {
-    if (b.tier_id && !tierOf(app, g.id, b.tier_id)) throw bad('Stufe nicht gefunden');
+    if (b.tier_id && !(await tierOf(app, g.id, b.tier_id))) throw bad('Stufe nicht gefunden');
     out.tier_id = b.tier_id || null;
   }
   if (b.active !== undefined) out.active = b.active ? 1 : 0;
@@ -342,7 +342,7 @@ export async function joinCommunity(app: App, g: G, page: PageRow, input: JoinIn
 
   if (needsApproval) {
     const m = (await openMembership(app, g, contact, { ...base, status: 'pending' }));
-    logActivity(app, g.location_id, contact.id, 'community.join_requested', `Beitritt zu „${g.name}“ angefragt (Stufe ${tier.name})`);
+    await logActivity(app, g.location_id, contact.id, 'community.join_requested', `Beitritt zu „${g.name}“ angefragt (Stufe ${tier.name})`);
     app.events.emit(g.location_id, 'community.join_requested', { contactId: contact.id, groupId: g.id, group: { id: g.id, name: g.name }, tier: { id: tier.id, name: tier.name }, answers: Object.fromEntries(page.questions.filter((q) => answers[q.id]).map((q) => [q.label, answers[q.id]])) });
     void notifyStaff(app, g.location_id, `Neue Beitrittsanfrage: ${name} möchte „${g.name}“ beitreten`, `${name} (${email}) hat sich für „${g.name}“ (Stufe ${tier.name}) angemeldet.\n\n${page.questions.filter((q) => answers[q.id]).map((q) => `${q.label}\n→ ${answers[q.id]}`).join('\n\n')}\n\nDie Anfrage prüfst du unter Community → ${g.name} → Beitritt → Anfragen.`);
     return { membership: m, contact, next: 'pending' };

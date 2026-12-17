@@ -95,7 +95,7 @@ export async function tableEntity(app: App, spec: TableSpec): Promise<UndoEntity
       const deep = mode === 'deep';
       const row = (await db.get<Row>(`SELECT * FROM "${spec.table}" WHERE id = ?${locCol && ctx?.locationId ? ` AND "${locCol}" = ?` : ''}`, id, ...(locCol && ctx?.locationId ? [ctx.locationId] : [])));
       if (!row) return null;
-      if (!locCol && spec.scope && ctx?.locationId && !spec.scope(app, row, ctx.locationId)) return null;
+      if (!locCol && spec.scope && ctx?.locationId && !(await spec.scope(app, row, ctx.locationId))) return null;
       const snap: Snapshot = { v: 1, entity: spec.table, id, row: encodeRow(row) };
       const parts = (await spec.parts?.(app, row, ctx));
       if (parts?.length) {
@@ -126,11 +126,13 @@ export async function tableEntity(app: App, spec: TableSpec): Promise<UndoEntity
         const cols = Object.keys(target.row).filter((c) => !keep.includes(c) && !sameValue(target.row[c], current.row[c]));
         if (cols.length) await updateRow(db, spec.table, decodeRow(target.row), cols);
       } else await upsertRow(db, spec.table, decodeRow(target.row));
+      // Kids first (parents before children), then parts: a part may point at a row that came back in the kids
+      // (e.g. a moved message's conversation is restored as a kid before the messages part sets its id again).
+      if (target.kids || target.nulls) await applyKids(db, target);
       if (target.parts) {
         const specs = new Map(((await spec.parts?.(app, target.row, undefined)) ?? []).map((p) => [p.name, p]));
         for (const [name, part] of Object.entries(target.parts)) await applyPart(db, part, specs.get(name)?.where);
       }
-      if (target.kids || target.nulls) await applyKids(db, target);
       await spec.onRestore?.(app, target, current, ctx);
     },
     label: async (s) => `${spec.noun} „${clip(await spec.title(s.row, app), 60)}“`,

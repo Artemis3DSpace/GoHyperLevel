@@ -102,7 +102,7 @@ export const consentCaptureModule: Module = {
         if (!contact) return;
         const base = { locationId: form.location_id, contactId: contact.id, source, text: { key: `form:${form.id}:${field.id ?? field.name}`, text }, proofUrl, meta: metaOf(ctx), actor: 'contact' };
         if (contact.email) send((await grantConsent(app, { ...base, channel: 'email', purposes: s.purposes, doi: (await wantsDoi(form.location_id, funnel ? 'funnel' : 'form', s.doi)) })));
-        for (const ch of s.channels) if (contact.phone) grantConsent(app, { ...base, channel: ch, purposes: ['marketing'], text: { key: `form:${form.id}:${field.id ?? field.name}:${ch}`, text } });
+        for (const ch of s.channels) if (contact.phone) await grantConsent(app, { ...base, channel: ch, purposes: ['marketing'], text: { key: `form:${form.id}:${field.id ?? field.name}:${ch}`, text } });
       });
 
     /** Webinar registration page: consent text of the webinar, SMS reminder box. */
@@ -111,7 +111,7 @@ export const consentCaptureModule: Module = {
         const reg = w.settings?.registration ?? {};
         const base = { locationId: w.location_id, contactId: r.contact.id, source: { kind: 'webinar', id: w.id, label: w.title }, proofUrl: `${app.baseUrl()}/w/${w.slug}`, meta: metaOf(ctx), actor: 'contact' };
         if (body?.consent === true && r.contact.email && reg.consent_text) send((await grantConsent(app, { ...base, channel: 'email', purposes: ['webinar'], text: { key: `webinar:${w.id}:consent`, text: String(reg.consent_text) }, doi: (await wantsDoi(w.location_id, 'webinar')) })));
-        if (body?.sms_consent === true && r.contact.phone && reg.sms_consent_text) grantConsent(app, { ...base, channel: 'sms', purposes: ['webinar'], text: { key: `webinar:${w.id}:sms`, text: String(reg.sms_consent_text) } });
+        if (body?.sms_consent === true && r.contact.phone && reg.sms_consent_text) await grantConsent(app, { ...base, channel: 'sms', purposes: ['webinar'], text: { key: `webinar:${w.id}:sms`, text: String(reg.sms_consent_text) } });
       });
 
     /** Community join page: the consent box of the page. */
@@ -142,7 +142,7 @@ export const consentCaptureModule: Module = {
                 await db.insert('consent_events', { id: newId(), location_id: locationId, contact_id: cid, channel: ch, purpose: '*', action: 'legacy', doi_required: 0, source_kind: 'import', source_id: '', source_label: label.slice(0, 200), text_digest: '', ip_net: '', ua_digest: '', proof_url: '', note: String(o.note || 'Import without consent proof (existing list)').slice(0, 1000), actor: o.actor ?? '', created_at: now() });
               }
             } else if (c.email || mode === 'confirmed') {
-              grantConsent(app, { locationId, contactId: cid, channel: 'email', purposes, source, note: o.note || (mode === 'doi' ? 'Confirmation request via double opt-in (consent still pending)' : ''), actor: o.actor, doi: mode === 'doi' });
+              await grantConsent(app, { locationId, contactId: cid, channel: 'email', purposes, source, note: o.note || (mode === 'doi' ? 'Confirmation request via double opt-in (consent still pending)' : ''), actor: o.actor, doi: mode === 'doi' });
             }
             n++;
           }

@@ -208,11 +208,11 @@ export function browser(base: string, defaults: Record<string, string> = {}) {
     }
     return { status: r.status, text, data, headers: r.headers, location: r.headers.get('location') ?? '' };
   }
-  const api = (method: string, path: string, json?: unknown, headers?: Record<string, string>) => req(method, path, { json, headers });
+  const api = async (method: string, path: string, json?: unknown, headers?: Record<string, string>) => (await req(method, path, { json, headers }));
   return {
     jar,
-    get: (path: string, headers?: Record<string, string>) => req('GET', path, { headers }),
-    form: (path: string, form: Record<string, string>) => req('POST', path, { form }),
+    get: async (path: string, headers?: Record<string, string>) => (await req('GET', path, { headers })),
+    form: async (path: string, form: Record<string, string>) => (await req('POST', path, { form })),
     api,
     cookie: (name: string) => jar.get(name),
   };

@@ -130,7 +130,7 @@ export async function runJob(app: App, job: JobRow, input: JobInput, hooks: { ca
   // The custom fields of the mapping exist before the first contact arrives.
   if (job.parts.includes('contacts') && !p.done_steps.includes('fields')) {
     p.step = 'fields';
-    writer.ensureFields();
+    await writer.ensureFields();
     p.done_steps.push('fields');
     hooks.save(p, warnings);
   }
@@ -334,7 +334,7 @@ export async function undoJob(app: App, job: JobRow, progress?: (done: number, t
   }
   await simple('template', 'templates');
   await simple('product', 'products');
-  undoSubmissions(app, loc, items, { del });
+  await undoSubmissions(app, loc, items, { del });
   await simple('form', 'forms');
   await simple('smart_list', 'smart_lists');
   for (const it of of('workflow')) {
@@ -350,7 +350,7 @@ export async function undoJob(app: App, job: JobRow, progress?: (done: number, t
     gone.push(it.local_id);
   }
   await simple('company', 'companies');
-  undoExtra(app, loc, items, { del, keep, gone, notes: res.notes });
+  await undoExtra(app, loc, items, { del, keep, gone, notes: res.notes });
 
   // Contacts: created ones go (unless something happened with them since), merged ones are put back.
   const touched = async (cid: string) => {

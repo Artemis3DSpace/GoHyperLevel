@@ -309,7 +309,7 @@ ${p.favicon ? `<link rel="icon" href="${escapeHtml(p.favicon)}">` : ''}
 <p style="margin:0;font-size:13px;color:#64748b;line-height:1.5">The link is valid for 30 minutes and works only once. If you did not request it, simply ignore this email.</p>
 </div><p style="font-size:12px;color:#94a3b8;text-align:center">${escapeHtml(p.name)}</p></div></body></html>`;
       const r = await mailer(p.loc, { to: contact.email, subject: `Your login link for ${p.title}`, text, html: htmlMail });
-      logActivity(app, locationId, contactId, 'portal.login_link', 'Login link for the members’ area sent');
+      await logActivity(app, locationId, contactId, 'portal.login_link', 'Login link for the members’ area sent');
       return { status: r.status, link };
     };
     app.services.sendMemberLoginLink = (locationId: string, contactId: string) => sendLoginLink(locationId, contactId);
@@ -493,7 +493,7 @@ ${modules || '<div class="panel empty"><p class="muted">This course has no lesso
       await db.run('INSERT INTO course_progress (enrollment_id, lesson_id, last_viewed_at) VALUES (?, ?, ?) ON CONFLICT(enrollment_id, lesson_id) DO UPDATE SET last_viewed_at = excluded.last_viewed_at', e.id, lessonId, now());
       await db.run('UPDATE course_enrollments SET last_lesson_id = ?, last_seen_at = ? WHERE id = ?', lessonId, now(), e.id);
       if (!e.started_at && (await db.run('UPDATE course_enrollments SET started_at = ? WHERE id = ? AND started_at IS NULL', now(), e.id)).changes) {
-        logActivity(app, e.location_id, e.contact_id, 'course.started', `Started course “${s.course.title}”`);
+        await logActivity(app, e.location_id, e.contact_id, 'course.started', `Started course “${s.course.title}”`);
         app.events.emit(e.location_id, 'course.started', { contactId: e.contact_id, courseId: s.course.id, course: { id: s.course.id, title: s.course.title } });
       }
     };
@@ -504,7 +504,7 @@ ${modules || '<div class="panel empty"><p class="muted">This course has no lesso
         return;
       }
       const changed = (await db.run(
-        'INSERT INTO course_progress (enrollment_id, lesson_id, completed_at, last_viewed_at) VALUES (?, ?, ?, ?) ON CONFLICT(enrollment_id, lesson_id) DO UPDATE SET completed_at = excluded.completed_at WHERE completed_at IS NULL',
+        'INSERT INTO course_progress (enrollment_id, lesson_id, completed_at, last_viewed_at) VALUES (?, ?, ?, ?) ON CONFLICT(enrollment_id, lesson_id) DO UPDATE SET completed_at = excluded.completed_at WHERE course_progress.completed_at IS NULL',
         e.id,
         l.id,
         now(),
@@ -513,10 +513,10 @@ ${modules || '<div class="panel empty"><p class="muted">This course has no lesso
       if (!changed) return;
       const progress = computeProgress(s.lessons.map((x) => x.id), (await completedLessonIds(app, e.id)));
       const course = { id: s.course.id, title: s.course.title };
-      logActivity(app, e.location_id, e.contact_id, 'lesson.completed', `Completed lesson “${l.title}” (${s.course.title}, ${progress.percent}%)`);
+      await logActivity(app, e.location_id, e.contact_id, 'lesson.completed', `Completed lesson “${l.title}” (${s.course.title}, ${progress.percent}%)`);
       app.events.emit(e.location_id, 'lesson.completed', { contactId: e.contact_id, courseId: course.id, lessonId: l.id, course, lesson: { id: l.id, title: l.title }, progress });
       if (progress.total && progress.done >= progress.total && (await db.run('UPDATE course_enrollments SET completed_at = ? WHERE id = ? AND completed_at IS NULL', now(), e.id)).changes) {
-        logActivity(app, e.location_id, e.contact_id, 'course.completed', `Completed course “${s.course.title}”`);
+        await logActivity(app, e.location_id, e.contact_id, 'course.completed', `Completed course “${s.course.title}”`);
         app.events.emit(e.location_id, 'course.completed', { contactId: e.contact_id, courseId: course.id, course });
       }
     };
@@ -600,7 +600,7 @@ ${modules || '<div class="panel empty"><p class="muted">This course has no lesso
       const sid = token(32);
       await db.insert('member_sessions', { token_hash: sha256(sid), location_id: p.locationId, contact_id: row.contact_id, created_at: now(), expires_at: new Date(Date.now() + SESSION_DAYS * 864e5).toISOString(), last_seen_at: now() });
       ctx.setCookie(cookieName(p), sid, { maxAge: SESSION_DAYS * 86400 });
-      logActivity(app, p.locationId, row.contact_id, 'portal.login', 'Signed in to the members’ area');
+      await logActivity(app, p.locationId, row.contact_id, 'portal.login', 'Signed in to the members’ area');
       return redirect(safeNext(p, row.next) || p.base, 303);
     });
     router.post('/portal/:p/logout', 'public', async (ctx) => {

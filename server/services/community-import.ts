@@ -309,7 +309,7 @@ export async function runMembers(app: App, g: any, plan: MemberPlan, opts: RunOp
       await db.run('INSERT OR IGNORE INTO community_members (group_id, contact_id, location_id, joined_at, last_seen_at, level) VALUES (?, ?, ?, ?, NULL, 1)', g.id, contact.id, g.location_id, joined);
     });
     await ensureProfile(app, g.location_id, contact);
-    if (!created) addTags(app, g.location_id, contact.id, tags);
+    if (!created) await addTags(app, g.location_id, contact.id, tags);
     if (opts.grant_tier_access !== false) for (const cid of tier?.course_ids ?? []) {
       try {
         await grantAccess(app, g.location_id, cid, contact.id, 'community', `tier:${tier!.id}`);
@@ -320,9 +320,9 @@ export async function runMembers(app: App, g: any, plan: MemberPlan, opts: RunOp
     if (opts.import_points && it.points > 0 && !(await db.get(`SELECT 1 FROM community_points WHERE group_id = ? AND contact_id = ? AND reason = 'import'`, g.id, contact.id))) {
       await db.insert('community_points', { id: id(), location_id: g.location_id, group_id: g.id, contact_id: contact.id, points: it.points, reason: 'import', target_id: '', actor_id: opts.by ?? '', created_at: now() });
       res.points += it.points;
-      checkLevel(app, g, contact.id);
+      await checkLevel(app, g, contact.id);
     }
-    logActivity(app, g.location_id, contact.id, 'community.imported', `In die Community „${g.name}“ übernommen (Import, Mitglied seit ${joined.slice(0, 10)})`);
+    await logActivity(app, g.location_id, contact.id, 'community.imported', `In die Community „${g.name}“ übernommen (Import, Mitglied seit ${joined.slice(0, 10)})`);
     created ? res.created++ : res.updated++;
     // Contacts who asked not to be disturbed (dnd) are moved over like everybody else but get no mail.
     if (opts.send_mail && it.email && !contact.dnd) mailTo.push({ email: it.email, first: it.first_name });

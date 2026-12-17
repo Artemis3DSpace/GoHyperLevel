@@ -239,10 +239,10 @@ export async function productInfo(app: App, locationId: string, productId: strin
   const p = (await app.db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ?', productId, locationId));
   if (!p) return undefined;
   const sb = app.services.stripeBuy;
-  const link = sb?.linkOf?.(p.id);
+  const link = await sb?.linkOf?.(p.id);
   let tax = 0;
   let gross = p.price_cents;
-  if (sb?.grossOf) ({ tax, gross } = sb.grossOf(p));
+  if (sb?.grossOf) ({ tax, gross } = await sb.grossOf(p));
   return {
     id: p.id,
     name: p.name,
@@ -474,7 +474,7 @@ export async function activateMembership(app: App, g: G, m: Membership, opts: { 
     await app.db.run('UPDATE community_members SET level = MAX(level, ?), joined_at = ? WHERE group_id = ? AND contact_id = ?', lvl, next.joined_at ?? now(), g.id, contact.id);
   }
   if (!opts.quiet) {
-    addTags(app, g.location_id, contact.id, ['community', memberTag(g, page), ...(tier ? [tierTag(tier), ...tier.tags] : [])]);
+    await addTags(app, g.location_id, contact.id, ['community', memberTag(g, page), ...(tier ? [tierTag(tier), ...tier.tags] : [])]);
     for (const cid of tier?.course_ids ?? []) {
       try {
         await grantAccess(app, g.location_id, cid, contact.id, 'community', refOf(tier));
@@ -505,9 +505,9 @@ export async function endMembership(app: App, g: G, m: Membership, reason: strin
   await app.db.run('DELETE FROM community_members WHERE group_id = ? AND contact_id = ? AND banned_at IS NULL', g.id, contact.id);
   for (const cid of tier?.course_ids ?? []) {
     const e = (await app.db.get<{ source: string; source_ref: string }>('SELECT source, source_ref FROM course_enrollments WHERE course_id = ? AND contact_id = ? AND status = ?', cid, contact.id, 'active'));
-    if (e?.source === 'community' && e.source_ref === refOf(tier)) revokeAccess(app, g.location_id, cid, contact.id, `Community „${g.name}“ verlassen`);
+    if (e?.source === 'community' && e.source_ref === refOf(tier)) await revokeAccess(app, g.location_id, cid, contact.id, `Community „${g.name}“ verlassen`);
   }
-  removeTags(app, g.location_id, contact.id, [memberTag(g, page), ...(tier ? [tierTag(tier)] : [])]);
+  await removeTags(app, g.location_id, contact.id, [memberTag(g, page), ...(tier ? [tierTag(tier)] : [])]);
   if (live) {
     log(app, g, contact.id, 'community.left', `Community „${g.name}“ verlassen (${reason}${opts.by ? `, ${opts.by}` : ''})`);
     app.events.emit(g.location_id, 'community.member_left', { contactId: contact.id, groupId: g.id, group: { id: g.id, name: g.name }, tier: tier ? { id: tier.id, name: tier.name } : null, reason });

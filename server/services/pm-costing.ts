@@ -45,12 +45,12 @@ export async function saveCostSettings(app: App, loc: string, b: any) {
 /** Internal cost rate per person (what an hour costs you – salary, overhead), next to the bill rate. */
 export async function listCostRates(app: App, loc: string) {
   const rates = new Map((await app.db.all<{ user_id: string; cost_cents: number }>('SELECT user_id, cost_cents FROM pm_cost_rates WHERE location_id = ?', loc)).map((r) => [r.user_id, r.cost_cents]));
-  return { ...costSettings(app, loc), people: (await team(app, loc)).map((p) => ({ user_id: p.id, name: p.name, cost_cents: rates.get(p.id) ?? null })) };
+  return { ...(await costSettings(app, loc)), people: (await team(app, loc)).map((p) => ({ user_id: p.id, name: p.name, cost_cents: rates.get(p.id) ?? null })) };
 }
 
 export async function setCostRate(app: App, loc: string, b: any) {
   const userId = str(b.user_id, 'Person', { required: true, max: 64 });
-  if (!isTeamMember(app, loc, userId)) throw bad('Nutzer nicht gefunden oder ohne Zugriff');
+  if (!(await isTeamMember(app, loc, userId))) throw bad('Nutzer nicht gefunden oder ohne Zugriff');
   if (b.cost_cents === null || b.cost_cents === '') {
     await app.db.run('DELETE FROM pm_cost_rates WHERE location_id = ? AND user_id = ?', loc, userId);
     return { ok: true, removed: true };
@@ -243,14 +243,14 @@ export async function saveBudget(app: App, loc: string, projectId: string, b: an
   if (b.notify !== undefined) {
     if (!Array.isArray(b.notify)) throw bad('Benachrichtigen: Liste von Nutzer-IDs');
     notify = [...new Set(b.notify.map(String))].slice(0, 20) as string[];
-    for (const u of notify) if (!isTeamMember(app, loc, u)) throw bad('Benachrichtigen: Nutzer nicht gefunden oder ohne Zugriff');
+    for (const u of notify) if (!(await isTeamMember(app, loc, u))) throw bad('Benachrichtigen: Nutzer nicht gefunden oder ohne Zugriff');
   }
   const includeCosts = b.include_costs === undefined ? (cur?.include_costs ?? 1) : b.include_costs ? 1 : 0;
   const t = now();
   if (cur) await app.db.run('UPDATE pm_budgets SET hours = ?, amount_cents = ?, include_costs = ?, thresholds = ?, notify = ?, updated_at = ? WHERE id = ?', hours, amount, includeCosts, JSON.stringify(thresholds), JSON.stringify(notify), t, cur.id);
   else await app.db.insert('pm_budgets', { id: newId(), location_id: loc, project_id: project.id, hours, amount_cents: amount, include_costs: includeCosts, thresholds: JSON.stringify(thresholds), notify: JSON.stringify(notify), fired: '{}', created_by: actor.id, created_at: t, updated_at: t });
   // A changed budget is checked at once: a lowered one may cross a threshold, a raised one re-arms them.
-  checkBudget(app, loc, project.id);
+  await checkBudget(app, loc, project.id);
   return budgetStatus(app, loc, project.id);
 }
 
@@ -342,7 +342,7 @@ export async function budgetStatus(app: App, loc: string, projectId: string) {
 
 /** Budgets of all projects of the sub-account with their state (for the overview). */
 export async function listBudgets(app: App, loc: string) {
-  return (await app.db.all<{ project_id: string; name: string; color: string }>('SELECT b.project_id, p.name, p.color FROM pm_budgets b JOIN pm_projects p ON p.id = b.project_id WHERE b.location_id = ? ORDER BY p.name', loc)).map((r) => ({ ...budgetStatus(app, loc, r.project_id), name: r.name, color: r.color }));
+  return await asyncMap(await app.db.all<{ project_id: string; name: string; color: string }>('SELECT b.project_id, p.name, p.color FROM pm_budgets b JOIN pm_projects p ON p.id = b.project_id WHERE b.location_id = ? ORDER BY p.name', loc), async (r) => ({ ...(await budgetStatus(app, loc, r.project_id)), name: r.name, color: r.color }));
 }
 
 /** Leitung of a sub-account: agency admins and members with the settings area. */
@@ -388,7 +388,7 @@ export async function checkBudget(app: App, loc: string, projectId: string): Pro
     if (!mine.length) continue;
     const top = mine[mine.length - 1];
     const what = kind === 'hours' ? `${fmtHours(top.used)} from ${fmtHours(top.budget)}` : `${fmtEur(top.used)} from ${fmtEur(top.budget)}`;
-    const title = `Budget „${project.name}“: ${String(round1(top.percent)).replace('.', ',')} % ${kind === 'hours' ? 'per hour' : 'of the budget'} verbraucht`;
+    const title = `Budget „${project.name}“: ${String(round1(top.percent)).replace('.', ',')} % ${kind === 'hours' ? 'der Stunden' : 'des Budgets'} verbraucht`;
     const stamp = now().slice(0, 16);
     for (const u of people) await notifyMember(app, { locationId: loc, userId: u, kind: 'budget', title, body: `${what} (Schwelle ${top.threshold} %)`, link: `/app/pm/${project.id}`, projectId: project.id, ref: `budget:${project.id}:${kind}:${top.threshold}:${stamp}`, area: kind === 'amount' ? 'payments' : 'tasks', push: 'payments' });
     await app.services.audit?.({ action: 'pm.budget.threshold', actor: 'System', locationId: loc, entityId: project.id, summary: `${title} – ${what}` });

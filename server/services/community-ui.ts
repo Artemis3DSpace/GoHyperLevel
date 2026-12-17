@@ -106,7 +106,7 @@ export function communityUi(app: App): CommunityUi {
 
 /** The pieces of the member pages other modules reuse (set by community-portal.ts). */
 export interface CommunityKit {
-  portal: { resolve(key: string): any; memberOf(ctx: Ctx, p: any): PortalMember | undefined };
+  portal: { resolve(key: string): Promise<any>; memberOf(ctx: Ctx, p: any): Promise<PortalMember | undefined> };
   cbase(p: PortalCtx): string;
   gHref(p: PortalCtx, g: Group): string;
   postHref(p: PortalCtx, g: Group, postId: string): string;
@@ -115,9 +115,9 @@ export interface CommunityKit {
   when(p: PortalCtx, iso: string): string;
   fileUrl(p: PortalCtx, fileId: string): string;
   avatar(p: PortalCtx, name: string, pr?: any, size?: string, level?: number): string;
-  profile(p: PortalCtx, contactId: string): any;
-  levelOf(g: Group, contactId: string | null): number;
-  renderText(p: PortalCtx, src: string, byMember: boolean): string;
+  profile(p: PortalCtx, contactId: string): Promise<any>;
+  levelOf(g: Group, contactId: string | null): Promise<number>;
+  renderText(p: PortalCtx, src: string, byMember: boolean): Promise<string>;
   frame(p: PortalCtx, m: PortalMember, title: string, body: string, status?: number, opts?: { scripts?: string[]; head?: string; frameSrc?: string[]; permissions?: string }): RawResult;
   errorPage(p: PortalCtx, m: PortalMember, msg: string, status: number): RawResult;
   withMember(ctx: Ctx, fn: (p: PortalCtx, m: PortalMember) => RawResult | Promise<RawResult>): RawResult | Promise<RawResult>;

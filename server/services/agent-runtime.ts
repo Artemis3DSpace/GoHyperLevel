@@ -439,7 +439,7 @@ export async function runLoop(env: RunEnv, history: Msg[], state: LoopState): Pr
       }
       return { status: 'error', text: '', error: err.message };
     }
-    env.hooks.usage({ model: res.model, usage: res.usage, ms: res.ms, status: 'ok', estimated: res.estimated, conn: env.connection });
+    await env.hooks.usage({ model: res.model, usage: res.usage, ms: res.ms, status: 'ok', estimated: res.estimated, conn: env.connection });
     env.emit({ type: 'usage', input_tokens: res.usage.input_tokens + res.usage.cache_read_tokens + res.usage.cache_write_tokens, output_tokens: res.usage.output_tokens });
     history.push(res.message);
     if (!res.toolCalls.length) return { status: 'done', text: res.text };

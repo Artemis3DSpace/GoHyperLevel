@@ -64,7 +64,7 @@ describe('new contact dialog', () => {
 
 describe('timer chip', () => {
   it('has an accessible name when the label is hidden on a phone (icon only)', () => {
-    expect(read('pages/PmGlobal.tsx')).toMatch(/<Link to="time" className="btn secondary small pm-chip-idle"[^>]*label=(?:"Zeiterfassung"|\{t\('Zeiterfassung'\)\})/);
+    expect(read('pages/PmGlobal.tsx')).toMatch(/<Link to="time" className="btn secondary small pm-chip-idle"[^>]*label=\{t\('Time tracking'\)\}/);
     expect(read('ui.tsx')).toMatch(/aria-label=\{label\}/);
   });
 });
@@ -75,7 +75,7 @@ describe('public invoice page on a phone', () => {
     t = await startTestApp();
     await t.setup();
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
 
   it('scrolls the items table inside the card and tightens its cells instead of widening the whole page', async () => {
     const contact = (await t.api.post('/api/contacts', { email: 'kunde@kunde.example', first_name: 'Max', last_name: 'Kunde' })).data;
@@ -101,9 +101,9 @@ describe('demo seed', () => {
     const t = await startTestApp({ demoMode: true });
     try {
       for (let i = 0; i < 600 && !(await t.api.get('/api/version')).data.demo?.last_reset; i++) await new Promise((r) => setTimeout(r, 50));
-      const n = (sql: string) => Number(t.app.db.get(sql)?.n ?? 0);
-      expect(n(`SELECT COUNT(*) n FROM opportunities WHERE status = 'lost' AND lost_reason != ''`)).toBeGreaterThan(0);
-      expect(n(`SELECT COUNT(*) n FROM opportunities WHERE status = 'lost' AND lost_reason = ''`)).toBe(0);
+      const n = async (sql: string) => Number((await t.app.db.get(sql))?.n ?? 0);
+      expect((await n(`SELECT COUNT(*) n FROM opportunities WHERE status = 'lost' AND lost_reason != ''`))).toBeGreaterThan(0);
+      expect((await n(`SELECT COUNT(*) n FROM opportunities WHERE status = 'lost' AND lost_reason = ''`))).toBe(0);
     } finally {
       await t.close();
       uninstallOutboundGuard();
@@ -133,7 +133,7 @@ describe('open items of the crawl (fix/polish)', () => {
     expect(contrast(dark, '#121a2e')).toBeGreaterThanOrEqual(4.5);
     expect(css).toMatch(/:root:not\(\[data-theme='light'\]\) \{[^}]*--star-text: #fbbf24/);
     expect(read('pages/Reviews.tsx')).not.toContain('#f59e0b');
-    expect(read('pages/Reviews.tsx')).toMatch(/className="g-stars" aria-label=\{`\$\{r\.rating\} von 5 Sternen`\}/);
+    expect(read('pages/Reviews.tsx')).toMatch(/className="g-stars" aria-label=\{`\$\{r\.rating\} out of 5 stars`\}/);
     for (const [file, sel] of [['styles.css', '.g-stars'], ['styles.css', '.wk-stars'], ['pages/CourseDepth.css', '.cd-stars']] as const) {
       expect(noComments(read(file)), `${file} ${sel}`).toMatch(new RegExp(`${sel.replace('.', '\\.')} \\{ color: var\\(--star-text, #b45309\\)`));
     }
@@ -144,15 +144,15 @@ describe('open items of the crawl (fix/polish)', () => {
     const thumb = /\.cv-thumb \.muted \{ color: (#[0-9a-f]{6}); \}/.exec(css)![1];
     expect(contrast(thumb, '#ffffff')).toBeGreaterThanOrEqual(4.5);
     expect(contrast(/\.cv-preview \{[^}]*color: (#[0-9a-f]{6})/.exec(css)![1], '#ffffff')).toBeGreaterThanOrEqual(4.5);
-    expect(read('canvas/CanvasPage.tsx')).toContain('<span className="muted">Leer</span>');
+    expect(read('canvas/CanvasPage.tsx')).toContain('<span className="muted">Empty</span>');
   });
 
   it('community group: channel inputs and the Markdown text areas have accessible names', () => {
     const src = read('pages/Community.tsx');
-    for (const what of ['Emoji', 'Name', 'Kategorie', 'Beschreibung']) expect(src).toContain(`aria-label={\`${what} Kanal \${i + 1}\`}`);
+    for (const what of ['Emoji', 'Name', 'Category', 'Description']) expect(src).toContain(`aria-label={\`${what} channel \${i + 1}\`}`);
     // A <Field> label around the editor names its first toolbar button, not the text area.
     expect(read('pages/ContentKit.tsx')).toMatch(/className="md-area" aria-label=\{label\}/);
     expect(read('pages/ContentKit.tsx')).toMatch(/label = 'Text \(Markdown\)'/);
-    expect(read('pages/CommunityJoin.tsx')).toMatch(/<MarkdownEditor value=\{f\.about\}.* label="Über uns \(Markdown\)" \/>/);
+    expect(read('pages/CommunityJoin.tsx')).toMatch(/<MarkdownEditor value=\{f\.about\}.* label="About Us \(Markdown\)" \/>/);
   });
 });

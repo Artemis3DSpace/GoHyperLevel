@@ -220,7 +220,7 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
         }
       }
       if (!sent) return finishOutbound(app, rec, { ok: false, error: lastError ? `Push failed: ${lastError}` : 'No device reachable (notifications unsubscribed)' });
-      return { ...finishOutbound(app, rec, { ok: true, activity: `Push sent (${sent} ${sent === 1 ? 'device' : 'devices'})` }), devices: sent };
+      return { ...(await finishOutbound(app, rec, { ok: true, activity: `Push sent (${sent} ${sent === 1 ? 'device' : 'devices'})` })), devices: sent };
     };
     app.services.contactPush = pushToContact;
 

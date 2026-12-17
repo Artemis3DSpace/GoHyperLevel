@@ -31,42 +31,42 @@ export const communityPwaModule: Module = {
   register(app) {
     const { db, router } = app;
     const ui = communityUi(app);
-    const raw = () => app.services.contactPushRaw as { publicKey: string; send(loc: string, cid: string, p: { title: string; body: string; url?: string; tag?: string }): Promise<number>; devices(loc: string, cid: string): number; subscribe(loc: string, cid: string, s: unknown, ua?: string): void; unsubscribe(loc: string, cid: string, endpoint: string): boolean } | undefined;
+    const raw = () => app.services.contactPushRaw as { publicKey: string; send(loc: string, cid: string, p: { title: string; body: string; url?: string; tag?: string }): Promise<number>; devices(loc: string, cid: string): Promise<number>; subscribe(loc: string, cid: string, s: unknown, ua?: string): Promise<void>; unsubscribe(loc: string, cid: string, endpoint: string): Promise<boolean> } | undefined;
     const pwa = (p: PortalCtx) => ({ base: p.base as string, name: String(p.name ?? p.title ?? ''), color: String(p.color ?? '') });
 
     ui.scripts.push('/portal-pwa.js');
     ui.head.push((p) => `${headOf(pwa(p), raw()?.publicKey)}${CSS}`);
 
     // --- files of the app -----------------------------------------------------------------------------------------------------------------
-    const portalOf = (key: string): PortalCtx => {
-      const p = kitOf(app).portal.resolve(key);
+    const portalOf = async (key: string): Promise<PortalCtx> => {
+      const p = await kitOf(app).portal.resolve(key);
       if (!p) throw new HttpError(404, 'Diesen Mitgliederbereich gibt es nicht');
       return p;
     };
-    router.get('/portal/:p/manifest.webmanifest', 'public', (ctx) => {
-      const p = portalOf(ctx.params.p);
+    router.get('/portal/:p/manifest.webmanifest', 'public', async (ctx) => {
+      const p = await portalOf(ctx.params.p);
       const manifest = manifestOf(pwa(p));
       // The member app is more than the community when the sub-account has courses (modules/course-pwa.ts): app.services.memberAppManifest = [(manifest, portal) => void].
-      for (const fn of (app.services.memberAppManifest ?? []) as ((m: ReturnType<typeof manifestOf>, p: PortalCtx) => void)[]) fn(manifest, p);
+      for (const fn of (app.services.memberAppManifest ?? []) as ((m: ReturnType<typeof manifestOf>, p: PortalCtx) => void | Promise<void>)[]) await fn(manifest, p);
       const r = text(JSON.stringify(manifest), 'application/manifest+json; charset=utf-8');
       r.headers['cache-control'] = 'no-cache';
       return r;
     });
-    router.get('/portal/:p/community-sw.js', 'public', (ctx) => {
-      const p = portalOf(ctx.params.p);
+    router.get('/portal/:p/community-sw.js', 'public', async (ctx) => {
+      const p = await portalOf(ctx.params.p);
       const r = text(swJs(pwa(p)), 'text/javascript; charset=utf-8');
       r.headers['cache-control'] = 'no-cache';
       r.headers['service-worker-allowed'] = `${p.base}/`;
       return r;
     });
-    router.get('/portal/:p/icon/:file', 'public', (ctx): RawResult => {
-      const p = portalOf(ctx.params.p);
+    router.get('/portal/:p/icon/:file', 'public', async (ctx): Promise<RawResult> => {
+      const p = await portalOf(ctx.params.p);
       const kind = String(ctx.params.file).replace(/\.png$/, '') as IconKind;
       if (!(kind in ICON_KINDS)) throw new HttpError(404, 'Symbol nicht gefunden');
       return { __raw: true, status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' }, body: iconPng({ name: pwa(p).name, color: pwa(p).color, logo: String(p.logo ?? '') }, kind) };
     });
-    router.get(`/portal/:p/${OFFLINE_PATH}`, 'public', (ctx) => {
-      const r = html(offlineHtml(pwa(portalOf(ctx.params.p))));
+    router.get(`/portal/:p/${OFFLINE_PATH}`, 'public', async (ctx) => {
+      const r = html(offlineHtml(pwa(await portalOf(ctx.params.p))));
       r.headers['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
       r.headers['cache-control'] = 'no-cache';
       return r;
@@ -79,10 +79,10 @@ export const communityPwaModule: Module = {
 
     // --- devices ----------------------------------------------------------------------------------------------------------------------------
     /** A member's device: logged in, same origin and the app's own header (a cross-site page can't send it without our consent). */
-    const withDevice = (ctx: any, fn: (p: PortalCtx, contactId: string, k: NonNullable<ReturnType<typeof raw>>) => unknown) => {
+    const withDevice = async (ctx: any, fn: (p: PortalCtx, contactId: string, k: NonNullable<ReturnType<typeof raw>>) => unknown) => {
       const kit = kitOf(app);
-      const p = kit.portal.resolve(ctx.params.p);
-      const m = p && kit.portal.memberOf(ctx, p);
+      const p = await kit.portal.resolve(ctx.params.p);
+      const m = p && (await kit.portal.memberOf(ctx, p));
       const k = raw();
       if (!p || !m) throw new HttpError(401, 'Bitte neu anmelden');
       if (!k) throw new HttpError(503, 'Benachrichtigungen sind auf diesem Server nicht eingerichtet');
@@ -90,24 +90,25 @@ export const communityPwaModule: Module = {
       return fn(p, m.contact.id, k);
     };
     router.post('/portal/:p/community/push', 'public', (ctx) =>
-      withDevice(ctx, (p, cid, k) => {
-        k.subscribe(p.locationId, cid, ctx.body?.subscription, String(ctx.req.headers['user-agent'] ?? ''));
-        return { ok: true, devices: k.devices(p.locationId, cid) };
+      withDevice(ctx, async (p, cid, k) => {
+        await k.subscribe(p.locationId, cid, ctx.body?.subscription, String(ctx.req.headers['user-agent'] ?? ''));
+        return { ok: true, devices: await k.devices(p.locationId, cid) };
       }),
     );
     router.post('/portal/:p/community/push/unsubscribe', 'public', (ctx) =>
-      withDevice(ctx, (p, cid, k) => ({ ok: true, removed: k.unsubscribe(p.locationId, cid, String(ctx.body?.endpoint ?? '')), devices: k.devices(p.locationId, cid) })),
+      withDevice(ctx, async (p, cid, k) => ({ ok: true, removed: await k.unsubscribe(p.locationId, cid, String(ctx.body?.endpoint ?? '')), devices: await k.devices(p.locationId, cid) })),
     );
 
     // --- messages to devices ----------------------------------------------------------------------------------------------------------------
     const pending = new Set<Promise<unknown>>();
     app.services.communityPush = { flush: async () => void (await Promise.all([...pending])) };
-    const fire = (loc: string, cid: string, title: string, body: string, url: string, tag: string) => {
+    const fire = async (loc: string, cid: string, title: string, body: string, url: string, tag: string) => {
       const k = raw();
-      if (!k || !k.devices(loc, cid)) return;
+      if (!k || !(await k.devices(loc, cid))) return;
       const job = k.send(loc, cid, { title, body, url, tag }).catch((e) => console.error('[community] push', (e as Error).message));
       pending.add(job);
       void job.finally(() => pending.delete(job));
+      await job;
     };
     const absPortal = (loc: string) => portalUrl(app, loc);
 
@@ -126,7 +127,7 @@ export const communityPwaModule: Module = {
       if (!pref || n.quiet) return; // likes, levels, badges and DMs (own path) do not push
       for (const cid of ids) {
         if (!(await pushPrefs(app, g.location_id, cid))[pref]) continue;
-        fire(g.location_id, cid, n.actor ? `${n.actor} · ${g.name}` : g.name, n.text, (await urlOf(g, cid, n)), `n-${g.id}-${n.kind}`);
+        await fire(g.location_id, cid, n.actor ? `${n.actor} · ${g.name}` : g.name, n.text, (await urlOf(g, cid, n)), `n-${g.id}-${n.kind}`);
       }
     });
 
@@ -142,7 +143,7 @@ export const communityPwaModule: Module = {
       if (!(await pushPrefs(app, e.locationId, d.contactId)).dms) return;
       const g = (await db.get<any>(`SELECT g.* FROM community_groups g JOIN community_members m ON m.group_id = g.id AND m.contact_id = ? AND m.banned_at IS NULL WHERE g.location_id = ? AND g.status = 'active' ORDER BY g.position LIMIT 1`, d.contactId, e.locationId));
       if (!g) return;
-      fire(e.locationId, d.contactId, String(d.from?.name ?? 'Neue Nachricht'), String(d.message?.text ?? ''), (await urlOf(g, d.contactId, { kind: 'dm', postId: d.threadId })), `dm-${d.threadId}`);
+      await fire(e.locationId, d.contactId, String(d.from?.name ?? 'Neue Nachricht'), String(d.message?.text ?? ''), (await urlOf(g, d.contactId, { kind: 'dm', postId: d.threadId })), `dm-${d.threadId}`);
     });
 
     // New posts for members who asked for all of them (off by default).

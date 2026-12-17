@@ -226,11 +226,11 @@ export const callIntelModule: Module = {
     const aiProblem = async (locationId: string): Promise<string | null> => (app.services.aiReady ? ((await app.services.aiReady(locationId)) as string | null) : 'Das Modul KI-Assistent fehlt.');
     router.get('/api/call-intel/settings', 'location', async (ctx) => {
       const s = (await settingsOf(ctx.locationId));
-      const stt = app.services.aiConnections?.list?.(ctx.locationId, 'stt');
+      const stt = (await app.services.aiConnections?.list?.(ctx.locationId, 'stt'));
       return { settings: s, ai_problem: (await aiProblem(ctx.locationId)), stt_ready: Array.isArray(stt) ? stt.length > 0 : false, stt_connections: Array.isArray(stt) ? stt.map((c: any) => ({ id: c.id, label: c.label, provider: c.provider })) : [], scorecards: (await db.all('SELECT id, name FROM call_scorecards WHERE location_id = ? ORDER BY name', ctx.locationId)), fillers: FILLERS };
     });
     router.put('/api/call-intel/settings', 'location', async (ctx) => {
-      const next = cleanSettings(ctx.body ?? {}, (await settingsOf(ctx.locationId)), ctx.locationId);
+      const next = await cleanSettings(ctx.body ?? {}, (await settingsOf(ctx.locationId)), ctx.locationId);
       await db.run('INSERT INTO call_intel_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(next), now());
       return { settings: next };
     });
@@ -247,7 +247,7 @@ export const callIntelModule: Module = {
         contact_id: r.contact_id,
         contact_name: c ? contactName(c) : '',
         user_id: r.user_id,
-        user_name: userName(r.user_id),
+        user_name: (await userName(r.user_id)),
         title: r.title,
         status: r.status,
         error: r.error,
@@ -461,7 +461,7 @@ export const callIntelModule: Module = {
         created_at: now(),
       });
       const items = r.action_items.map((a, i) => (i === index ? { ...a, task_id: taskId } : a));
-      setRow(r.id, { action_items: items });
+      await setRow(r.id, { action_items: items });
       r.action_items = items;
       return taskId;
     };
@@ -477,7 +477,7 @@ export const callIntelModule: Module = {
         let separated = !!r.separated;
         let heard: Heard | null = null;
         if (r.source !== 'text') {
-          setRow(r.id, { status: 'transcribing', error: '' });
+          await setRow(r.id, { status: 'transcribing', error: '' });
           let audio: Buffer;
           let direction = 'in';
           if (r.source === 'call') {
@@ -495,15 +495,15 @@ export const callIntelModule: Module = {
           text = heard.text;
           utterances = heard.utterances;
           separated = heard.separated;
-          setRow(r.id, { transcript: text, utterances, separated: separated ? 1 : 0, provider: heard.provider, duration_s: r.duration_s || heard.seconds, audio_bytes: audio.length });
+          await setRow(r.id, { transcript: text, utterances, separated: separated ? 1 : 0, provider: heard.provider, duration_s: r.duration_s || heard.seconds, audio_bytes: audio.length });
         }
-        setRow(r.id, { status: 'analyzing' });
+        await setRow(r.id, { status: 'analyzing' });
         const language = r.language || s.language;
         const metrics = measure(text, utterances, heard, s, language);
         const { analysis, error } = await analyse(r, s, text, separated);
         const customerText = utterances.filter((u) => u.speaker === 'customer').map((u) => u.text).join(' ');
         const local = sentimentOf(separated && customerText ? customerText : text);
-        setRow(r.id, {
+        await setRow(r.id, {
           status: 'done',
           title: r.title || analysis?.title || (r.source === 'call' ? 'Phone call' : 'Conversation'),
           summary: analysis?.summary ?? '',
@@ -520,12 +520,12 @@ export const callIntelModule: Module = {
         // The audio is not kept: it was only needed for the transcript.
         if (r.source === 'upload' && r.audio_file) {
           rmSync(join(callIntelDir(app), r.audio_file), { force: true });
-          setRow(r.id, { audio_file: '' });
+          await setRow(r.id, { audio_file: '' });
         }
-        effects(r, s);
+        await effects(r, s);
       } catch (e) {
         const he = e instanceof HttpError ? e : asHttp(e);
-        setRow(r.id, { status: 'failed', error: he.message.slice(0, 400) });
+        await setRow(r.id, { status: 'failed', error: he.message.slice(0, 400) });
       }
     }
 
@@ -546,9 +546,9 @@ export const callIntelModule: Module = {
       if (!o.force && (!s.auto_calls || (call.recording_duration ?? 0) < s.min_seconds)) return null;
       return enqueue({ location_id: locationId, source: 'call', call_id: callId, contact_id: call.contact_id ?? null, user_id: call.user_id ?? o.userId ?? null, duration_s: call.recording_duration ?? 0 });
     };
-    app.events.on('call.recorded', (e) => {
+    app.events.on('call.recorded', async (e) => {
       if (e.data.voicemail || !e.data.callId) return;
-      enqueueCall(e.locationId, e.data.callId);
+      await enqueueCall(e.locationId, e.data.callId);
     });
     app.services.callIntel = { enqueueCall, idle: async () => { while (running.size) await Promise.allSettled([...running]); } };
 
@@ -609,7 +609,7 @@ export const callIntelModule: Module = {
         avg_sentiment: avg(rows.map((r) => r.sentiment?.score ?? 0)),
         sentiment: sent,
         topics: [...topics].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([topic, n]) => ({ topic, n })),
-        agents: [...agents].map(([uid, a]) => ({ user_id: uid || null, name: uid ? userName(uid) : '(unbekannt)', calls: a.n, avg_agent_talk_pct: avg(a.talk), avg_fillers_per_100: avg(a.fillers), avg_score: avg(a.score), avg_sentiment: avg(a.sentiment) })).sort((a, b) => b.calls - a.calls),
+        agents: (await asyncMap([...agents], async ([uid, a]) => ({ user_id: uid || null, name: uid ? await userName(uid) : '(unbekannt)', calls: a.n, avg_agent_talk_pct: avg(a.talk), avg_fillers_per_100: avg(a.fillers), avg_score: avg(a.score), avg_sentiment: avg(a.sentiment) }))).sort((a, b) => b.calls - a.calls),
       };
     });
 
@@ -703,7 +703,7 @@ export const callIntelModule: Module = {
       if (!r) throw notFound('Analysis not found');
       const patch: Record<string, unknown> = {};
       if (ctx.body?.title !== undefined) patch.title = str(ctx.body.title, 'Titel', { max: 120 });
-      if (ctx.body?.contact_id !== undefined) patch.contact_id = contactOf(ctx, ctx.body.contact_id);
+      if (ctx.body?.contact_id !== undefined) patch.contact_id = await contactOf(ctx, ctx.body.contact_id);
       await db.update('call_intel', r.id, patch);
       return (await out((await row(ctx.locationId, r.id))!, true));
     });
@@ -714,7 +714,7 @@ export const callIntelModule: Module = {
       if (['queued', 'transcribing', 'analyzing'].includes(r.status)) throw bad('Analysis is still running');
       if (r.source === 'upload' && !r.audio_file && !r.transcript) throw bad('The recording was deleted after analysis – please upload again');
       // With a transcript at hand only the analysis is repeated.
-      setRow(r.id, { status: 'queued', error: '', ai_error: '', ...(r.transcript && r.source !== 'call' ? {} : { transcript: '', utterances: [] }) });
+      await setRow(r.id, { status: 'queued', error: '', ai_error: '', ...(r.transcript && r.source !== 'call' ? {} : { transcript: '', utterances: [] }) });
       kick(r.id);
       return (await out((await row(ctx.locationId, r.id))!));
     });
@@ -731,7 +731,7 @@ export const callIntelModule: Module = {
       if (!r) throw notFound('Analysis not found');
       const i = Math.round(num(ctx.params.n, -1));
       if (!r.action_items[i]) throw notFound('Task not found');
-      const taskId = makeTask(r, i, (await app.location(ctx.locationId))!.timezone);
+      const taskId = await makeTask(r, i, (await app.location(ctx.locationId))!.timezone);
       return { ok: true, task_id: taskId, items: (await row(ctx.locationId, r.id))!.action_items };
     });
     router.patch('/api/call-intel/:id/action-items/:n', 'location', async (ctx) => {
@@ -739,7 +739,7 @@ export const callIntelModule: Module = {
       if (!r) throw notFound('Analysis not found');
       const i = Math.round(num(ctx.params.n, -1));
       if (!r.action_items[i]) throw notFound('Task not found');
-      setRow(r.id, { action_items: r.action_items.map((a, k) => (k === i ? { ...a, done: !!ctx.body?.done } : a)) });
+      await setRow(r.id, { action_items: r.action_items.map((a, k) => (k === i ? { ...a, done: !!ctx.body?.done } : a)) });
       return { items: (await row(ctx.locationId, r.id))!.action_items };
     });
 

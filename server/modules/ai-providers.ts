@@ -119,7 +119,7 @@ export const aiProvidersModule: Module = {
       const own: AiProvider | null = userId ? ((await app.services.aiSubscriptions?.providerFor?.({ locationId: locId, purpose, userId })) ?? null) : null;
       if (own) return own;
       // KI-Anbieter (BYOK): a routing for quick texts/summaries to any connection wins over the choice here.
-      const routed: AiProvider | null = app.services.aiConnections?.textProvider?.(locId, purpose) ?? null;
+      const routed: AiProvider | null = (await app.services.aiConnections?.textProvider?.(locId, purpose)) ?? null;
       if (routed) return routed;
       const r = (await resolve(locId));
       return r.provider === 'openai' ? provider(r.model, r.apiKey, r.keySource) : null;
@@ -195,8 +195,8 @@ export const aiProvidersModule: Module = {
         ],
         openai: { model: l.openai_model, effective_model: r.model, default_model: a.openai_model || DEFAULT_MODEL, models: MODELS, key_set: !!l.openai_key, key_hint: hint(l.openai_key), key_source: r.keySource },
         // Quick texts routed to a BYOK connection (KI-Anbieter) – shown as a hint above the choice here.
-        routed: (() => {
-          const p: AiProvider | null = app.services.aiConnections?.textProvider?.(locId) ?? null;
+        routed: await (async () => {
+          const p: AiProvider | null = (await app.services.aiConnections?.textProvider?.(locId)) ?? null;
           return p ? { label: p.label, model: p.model, connection_id: p.connectionId } : null;
         })(),
       };
@@ -247,7 +247,7 @@ export const aiProvidersModule: Module = {
       }
       if (b.openai_model !== undefined) a.openai_model = cleanModel(b.openai_model);
       a.openai_key = keyPatch(b, a.openai_key);
-      saveAgency(a);
+      await saveAgency(a);
       return agencyOut();
     });
     router.post('/api/agency/ai-provider/test', 'admin', async (ctx) => {

@@ -123,7 +123,7 @@ export const saveState = (app: App, st: TodoistState) => write(app, 'todoist_sta
 export const limitBlocked = (st: TodoistState) => !!st.limit_error && Date.now() - (Date.parse(st.limit_at ?? '') || 0) < LIMIT_RETRY_MS;
 export const clearLimit = async (app: App) => {
   const st = (await getState(app));
-  if (st.limit_error) saveState(app, { ...st, limit_error: undefined, limit_at: undefined });
+  if (st.limit_error) await saveState(app, { ...st, limit_error: undefined, limit_at: undefined });
 };
 
 export async function log(app: App, level: 'info' | 'warn' | 'error' | 'conflict', message: string, ref: { task_id?: string | null; todoist_id?: string | null } = {}) {
@@ -206,29 +206,29 @@ export async function setMapping(app: App, locationId: string, patch: MappingPat
 /** Forget the links of a project/section that is gone in Todoist; the tasks here stay as they are. */
 const dropLinks = async (app: App, where: string, ...params: (string | null)[]) => (await app.db.run(`DELETE FROM todoist_links WHERE status IN ('active', 'pending') AND ${where}`, ...params));
 
-function projectGone(app: App, t: Target, counts: RunCounts) {
-  setMapping(app, t.location_id, { mode: 'off', project_id: null });
-  dropLinks(app, 'location_id = ? AND (project_id = ? OR todoist_id IS NULL)', t.location_id, t.project_id);
-  log(app, 'warn', `Todoist-Projekt „${t.project_name || t.project_id}“ gibt es nicht mehr – „${t.name}“ wird nicht mehr abgeglichen, die Aufgaben hier bleiben unverändert (unter Agentur → Integrationen neu zuordnen).`);
+async function projectGone(app: App, t: Target, counts: RunCounts) {
+  await setMapping(app, t.location_id, { mode: 'off', project_id: null });
+  await dropLinks(app, 'location_id = ? AND (project_id = ? OR todoist_id IS NULL)', t.location_id, t.project_id);
+  await log(app, 'warn', `Todoist-Projekt „${t.project_name || t.project_id}“ gibt es nicht mehr – „${t.name}“ wird nicht mehr abgeglichen, die Aufgaben hier bleiben unverändert (unter Agentur → Integrationen neu zuordnen).`);
   counts.errors++;
 }
 
-function sectionGone(app: App, t: Target, counts: RunCounts) {
-  setMapping(app, t.location_id, { section_mode: 'off', section_id: null, section_name: '' });
-  dropLinks(app, 'location_id = ? AND (section_id = ? OR todoist_id IS NULL)', t.location_id, t.section_id);
-  log(app, 'warn', `Todoist-Abschnitt „${t.section_name || t.section_id}“ gibt es nicht mehr – „${t.name}“ wird nicht mehr abgeglichen, die Aufgaben hier bleiben unverändert (unter Agentur → Integrationen neu zuordnen).`);
+async function sectionGone(app: App, t: Target, counts: RunCounts) {
+  await setMapping(app, t.location_id, { section_mode: 'off', section_id: null, section_name: '' });
+  await dropLinks(app, 'location_id = ? AND (section_id = ? OR todoist_id IS NULL)', t.location_id, t.section_id);
+  await log(app, 'warn', `Todoist-Abschnitt „${t.section_name || t.section_id}“ gibt es nicht mehr – „${t.name}“ wird nicht mehr abgeglichen, die Aufgaben hier bleiben unverändert (unter Agentur → Integrationen neu zuordnen).`);
   counts.errors++;
 }
 
 /** Sections layout: the one project is gone – switch the sync off instead of guessing. */
 async function homeGone(app: App, cfg: TodoistConfig, state: TodoistState, counts: RunCounts) {
   const home = homeId(cfg, state);
-  saveConfig(app, { ...(await getConfig(app)), enabled: false, home_project_id: null, home_project_name: '' });
+  await saveConfig(app, { ...(await getConfig(app)), enabled: false, home_project_id: null, home_project_name: '' });
   Object.assign(cfg, { enabled: false, home_project_id: null, home_project_name: '' });
   state.parent_project_id = undefined;
   await app.db.run(`UPDATE todoist_projects SET section_id = NULL, section_name = '', section_mode = CASE WHEN section_mode = 'existing' THEN NULL ELSE section_mode END`);
-  dropLinks(app, '(project_id = ? OR todoist_id IS NULL)', home);
-  log(app, 'error', `Das Todoist-Projekt „${homeName(cfg)}“ gibt es nicht mehr – der Abgleich ist ausgeschaltet, die Aufgaben hier bleiben unverändert. Projekt neu wählen (oder automatisch anlegen lassen) und den Abgleich wieder einschalten.`);
+  await dropLinks(app, '(project_id = ? OR todoist_id IS NULL)', home);
+  await log(app, 'error', `Das Todoist-Projekt „${homeName(cfg)}“ gibt es nicht mehr – der Abgleich ist ausgeschaltet, die Aufgaben hier bleiben unverändert. Projekt neu wählen (oder automatisch anlegen lassen) und den Abgleich wieder einschalten.`);
   counts.errors++;
 }
 
@@ -258,8 +258,8 @@ async function doRun(app: App, mode: RunMode) {
   const prevLimit = state.limit_error;
   const blocked = limitBlocked(state);
   if (!blocked) Object.assign(state, { limit_error: undefined, limit_at: undefined }); // try again
-  const finish = () => {
-    if (state.limit_error && state.limit_error !== prevLimit) log(app, 'error', state.limit_error);
+  const finish = async () => {
+    if (state.limit_error && state.limit_error !== prevLimit) await log(app, 'error', state.limit_error);
   };
   try {
     let known: TodoistProject[] | undefined;
@@ -271,7 +271,7 @@ async function doRun(app: App, mode: RunMode) {
       await applyPull(app, cfg, state, res, res.full_sync ? Date.parse(res.full_sync_date_utc ?? '') || Date.now() : 0, counts);
       if (res.full_sync) (known = res.projects), (knownSections = res.sections);
       Object.assign(state, { sync_token: res.sync_token, last_sync: started, ...(res.full_sync ? { last_full: started } : {}) });
-      saveState(app, state); // the pulled changes are applied – never read them twice
+      await saveState(app, state); // the pulled changes are applied – never read them twice
     };
     if (pulling) await pull(mode === 'full' ? '*' : state.sync_token || '*');
     else if (mode === 'full') state.last_full = started;
@@ -281,14 +281,14 @@ async function doRun(app: App, mode: RunMode) {
       if (pulling && state.sync_token === undefined) await pull('*');
       await push(app, client, cfg, state, counts);
     }
-    finish();
-    saveState(app, { ...state, last_run: started, last_push: started, last_error: '', counts });
+    await finish();
+    await saveState(app, { ...state, last_run: started, last_push: started, last_error: '', counts });
     return { ok: true as const, mode, counts };
   } catch (e) {
     const msg = (e as Error).message;
-    if (msg !== prevError) log(app, 'error', msg);
-    finish();
-    saveState(app, { ...state, last_run: started, last_error: msg, counts: { ...counts, errors: counts.errors + 1 } });
+    if (msg !== prevError) await log(app, 'error', msg);
+    await finish();
+    await saveState(app, { ...state, last_run: started, last_error: msg, counts: { ...counts, errors: counts.errors + 1 } });
     throw e;
   }
 }
@@ -303,16 +303,16 @@ async function applyPull(app: App, cfg: TodoistConfig, state: TodoistState, res:
   for (const p of res.projects) {
     if (!p.is_deleted && !p.is_archived) continue;
     if (cfg.layout === 'sections') {
-      if (p.id === homeId(cfg, state)) homeGone(app, cfg, state, counts);
+      if (p.id === homeId(cfg, state)) await homeGone(app, cfg, state, counts);
       continue;
     }
     if (p.id === state.parent_project_id) state.parent_project_id = undefined;
-    for (const t of (await targets(app, cfg, state))) if (t.mode !== 'off' && t.project_id === p.id) projectGone(app, t, counts);
+    for (const t of (await targets(app, cfg, state))) if (t.mode !== 'off' && t.project_id === p.id) await projectGone(app, t, counts);
   }
   if (cfg.layout === 'sections') {
     for (const s of res.sections) {
       if (!s.is_deleted && !s.is_archived) continue;
-      for (const t of (await targets(app, cfg, state))) if (t.mode !== 'off' && t.section_id === s.id) sectionGone(app, t, counts);
+      for (const t of (await targets(app, cfg, state))) if (t.mode !== 'off' && t.section_id === s.id) await sectionGone(app, t, counts);
     }
   }
   if (!cfg.enabled) return; // the home project is gone – nothing to sync into
@@ -361,7 +361,7 @@ async function applyPull(app: App, cfg: TodoistConfig, state: TodoistState, res:
       const task = (await db.get('SELECT * FROM tasks WHERE id = ?', link.task_id));
       if (!task) continue; // deleted here – the push step deletes it there
       if (item.is_deleted) {
-        remoteDeleted(app, cfg, link, task, counts);
+        await remoteDeleted(app, cfg, link, task, counts);
         continue;
       }
       const remote = remoteFields(item, userTz(t));
@@ -379,9 +379,9 @@ async function applyPull(app: App, cfg: TodoistConfig, state: TodoistState, res:
         const remoteAt = Date.parse(item.updated_at ?? item.completed_at ?? '') || 0;
         counts.conflicts++;
         if (remoteAt > localAt) {
-          log(app, 'conflict', `„${local.title}“ in beiden Systemen geändert – Todoist ist neuer und gewinnt.`, { task_id: task.id, todoist_id: item.id });
+          await log(app, 'conflict', `„${local.title}“ in beiden Systemen geändert – Todoist ist neuer und gewinnt.`, { task_id: task.id, todoist_id: item.id });
         } else {
-          log(app, 'conflict', `„${local.title}“ in beiden Systemen geändert – HyperLevel ist neuer und gewinnt.`, { task_id: task.id, todoist_id: item.id });
+          await log(app, 'conflict', `„${local.title}“ in beiden Systemen geändert – HyperLevel ist neuer und gewinnt.`, { task_id: task.id, todoist_id: item.id });
           // remember what Todoist has now; a cleared local hash makes the push send every field
           await db.run('UPDATE todoist_links SET remote_hash = ?, synced_done = ?, local_hash = NULL, remote_updated_at = ?, project_id = ?, section_id = ? WHERE task_id = ?', hashFields(remote), remoteDone ? 1 : 0, item.updated_at ?? null, item.project_id, item.section_id ?? null, link.task_id);
           continue;
@@ -414,7 +414,7 @@ async function applyPull(app: App, cfg: TodoistConfig, state: TodoistState, res:
         if (activeIds.has(r.todoist_id) || !byLocation.has(r.location_id) || r.task_done) continue;
         await db.update('tasks', r.task_id, { done: 1, completed_at: now() });
         await db.run('UPDATE todoist_links SET synced_done = 1, local_changed_at = NULL, synced_at = ? WHERE task_id = ?', now(), r.task_id);
-        log(app, 'info', `„${r.title}“ ist in Todoist nicht mehr offen – hier als erledigt markiert.`, { task_id: r.task_id, todoist_id: r.todoist_id });
+        await log(app, 'info', `„${r.title}“ ist in Todoist nicht mehr offen – hier als erledigt markiert.`, { task_id: r.task_id, todoist_id: r.todoist_id });
         counts.closed_here++;
       }
     }
@@ -428,7 +428,7 @@ async function remoteDeleted(app: App, cfg: TodoistConfig, link: Row, task: Row,
     counts.closed_here++;
   }
   await app.db.run(`UPDATE todoist_links SET status = 'remote_deleted', synced_at = ? WHERE task_id = ?`, now(), link.task_id);
-  log(app, 'warn', cfg.direction === 'both' ? `„${task.title}“ wurde in Todoist gelöscht – hier als erledigt markiert und abgekoppelt.` : `„${task.title}“ wurde in Todoist gelöscht – abgekoppelt.`, { task_id: task.id, todoist_id: link.todoist_id });
+  await log(app, 'warn', cfg.direction === 'both' ? `„${task.title}“ wurde in Todoist gelöscht – hier als erledigt markiert und abgekoppelt.` : `„${task.title}“ wurde in Todoist gelöscht – abgekoppelt.`, { task_id: task.id, todoist_id: link.todoist_id });
 }
 
 // --- projects & sections --------------------------------------------------------------------
@@ -444,7 +444,7 @@ async function create(app: App, client: TodoistClient, state: TodoistState, cmds
   else {
     for (const c of cmds) {
       if (status[c.uuid] === 'ok') continue;
-      log(app, 'error', `Todoist: „${String(c.args.name)}“ (${c.type}) fehlgeschlagen: ${commandError(status[c.uuid])}`);
+      await log(app, 'error', `Todoist: „${String(c.args.name)}“ (${c.type}) fehlgeschlagen: ${commandError(status[c.uuid])}`);
       counts.errors++;
     }
   }
@@ -471,7 +471,7 @@ async function ensureTargets(app: App, client: TodoistClient, cfg: TodoistConfig
   for (const t of need) {
     const existing = active.find((p) => p.name === t.name && (p.parent_id ?? null) === parentRef);
     if (existing) {
-      setMapping(app, t.location_id, { mode: 'auto', project_id: existing.id, project_name: existing.name });
+      await setMapping(app, t.location_id, { mode: 'auto', project_id: existing.id, project_name: existing.name });
       state.sync_token = undefined; // its tasks are not "changed" – the next run reads everything once
       continue;
     }
@@ -488,8 +488,8 @@ async function ensureTargets(app: App, client: TodoistClient, cfg: TodoistConfig
   for (const { t, ref } of planned) {
     const pid = tempIds[ref];
     if (!pid) continue;
-    setMapping(app, t.location_id, { mode: 'auto', project_id: pid, project_name: t.name });
-    log(app, 'info', `Todoist-Projekt „${t.name}“ angelegt${cfg.parent_name ? ` (unter „${cfg.parent_name}“)` : ''}.`);
+    await setMapping(app, t.location_id, { mode: 'auto', project_id: pid, project_name: t.name });
+    await log(app, 'info', `Todoist-Projekt „${t.name}“ angelegt${cfg.parent_name ? ` (unter „${cfg.parent_name}“)` : ''}.`);
   }
 }
 
@@ -518,7 +518,7 @@ async function ensureSections(app: App, client: TodoistClient, cfg: TodoistConfi
     for (const t of need) {
       const existing = sections.find((s) => s.name === t.name);
       if (existing) {
-        setMapping(app, t.location_id, { section_id: existing.id, section_name: existing.name });
+        await setMapping(app, t.location_id, { section_id: existing.id, section_name: existing.name });
         state.sync_token = undefined;
         continue;
       }
@@ -536,12 +536,17 @@ async function ensureSections(app: App, client: TodoistClient, cfg: TodoistConfi
   const { status, tempIds } = await create(app, client, state, cmds, counts);
   if (newHome && tempIds[newHome]) {
     Object.assign(state, { parent_project_id: tempIds[newHome], parent_project_name: homeName(cfg) });
-    log(app, 'info', `Todoist-Projekt „${homeName(cfg)}“ angelegt.`);
+    await log(app, 'info', `Todoist-Projekt „${homeName(cfg)}“ angelegt.`);
   }
   if (renameHome && status[renameHome.uuid] === 'ok') state.parent_project_name = homeName(cfg);
-  const made = planned.filter(({ t, ref }) => tempIds[ref] && (setMapping(app, t.location_id, { section_id: tempIds[ref], section_name: t.name }), true));
-  if (made.length) log(app, 'info', `${made.length === 1 ? 'Abschnitt' : `${made.length} Abschnitte`} in „${homeName(cfg)}“ angelegt: ${made.map(({ t }) => t.name).join(', ')}.`);
-  for (const { t, c } of renamed) if (status[c.uuid] === 'ok') setMapping(app, t.location_id, { section_name: t.name });
+  const made: { t: Target; ref: string }[] = [];
+  for (const { t, ref } of planned) {
+    if (!tempIds[ref]) continue;
+    await setMapping(app, t.location_id, { section_id: tempIds[ref], section_name: t.name });
+    made.push({ t, ref });
+  }
+  if (made.length) await log(app, 'info', `${made.length === 1 ? 'Abschnitt' : `${made.length} Abschnitte`} in „${homeName(cfg)}“ angelegt: ${made.map(({ t }) => t.name).join(', ')}.`);
+  for (const { t, c } of renamed) if (status[c.uuid] === 'ok') await setMapping(app, t.location_id, { section_name: t.name });
 }
 
 // --- push -----------------------------------------------------------------------------------
@@ -588,17 +593,17 @@ async function push(app: App, client: TodoistClient, cfg: TodoistConfig, state: 
   const after: ((status: Record<string, CommandStatus>, tempIds: Record<string, string>) => void)[] = [];
   const tz = (locationId: string) => all.get(locationId)?.timezone || 'Europe/Berlin';
   const gone = new Set<string>();
-  const lostContainer = (locationId: string) => {
+  const lostContainer = async (locationId: string) => {
     const t = all.get(locationId);
     if (!t || gone.has(locationId)) return;
     gone.add(locationId);
-    if (cfg.layout === 'sections') sectionGone(app, t, counts);
-    else projectGone(app, t, counts);
+    if (cfg.layout === 'sections') await sectionGone(app, t, counts);
+    else await projectGone(app, t, counts);
   };
   const fail = async (link: Row, s: CommandStatus | undefined, what: string) => {
     const msg = `${what} „${link.title ?? link.task_id}“ fehlgeschlagen: ${commandError(s)}`;
     await db.run('UPDATE todoist_links SET fail_count = fail_count + 1, last_error = ? WHERE task_id = ?', msg, link.task_id);
-    log(app, 'error', msg, { task_id: link.task_id, todoist_id: link.todoist_id });
+    await log(app, 'error', msg, { task_id: link.task_id, todoist_id: link.todoist_id });
     counts.errors++;
   };
 
@@ -606,7 +611,7 @@ async function push(app: App, client: TodoistClient, cfg: TodoistConfig, state: 
   const activeLinks = Number((await db.get(`SELECT COUNT(*) AS n FROM todoist_links WHERE status = 'active'`))?.n ?? 0);
   if (work.deletes.length > MASS_DELETE && work.deletes.length > activeLinks / 2) {
     await db.run(`UPDATE todoist_links SET status = 'orphaned' WHERE task_id IN (${work.deletes.map(() => '?').join(',')})`, ...work.deletes.map((l) => l.task_id));
-    log(app, 'error', `Sicherheitsstopp: ${work.deletes.length} von ${activeLinks} verknüpften Aufgaben fehlen hier auf einmal – sie werden in Todoist NICHT gelöscht, nur abgekoppelt.`);
+    await log(app, 'error', `Sicherheitsstopp: ${work.deletes.length} von ${activeLinks} verknüpften Aufgaben fehlen hier auf einmal – sie werden in Todoist NICHT gelöscht, nur abgekoppelt.`);
     counts.errors++;
   } else {
     for (const link of work.deletes) {
@@ -617,7 +622,7 @@ async function push(app: App, client: TodoistClient, cfg: TodoistConfig, state: 
         if (st[c.uuid] === 'ok' || isGone(st[c.uuid])) {
           await db.run('DELETE FROM todoist_links WHERE task_id = ?', link.task_id);
           counts.deleted++;
-        } else fail(link, st[c.uuid], 'Löschen von');
+        } else await fail(link, st[c.uuid], 'Löschen von');
       });
     }
   }
@@ -642,8 +647,8 @@ async function push(app: App, client: TodoistClient, cfg: TodoistConfig, state: 
       }
       if (mine.some((c) => isGone(st[c.uuid]))) {
         const task = (await db.get('SELECT * FROM tasks WHERE id = ?', r.task_id));
-        if (task) remoteDeleted(app, cfg, r, task, counts);
-      } else fail(r, st[mine.find((c) => st[c.uuid] !== 'ok')!.uuid], 'Abgleich von');
+        if (task) await remoteDeleted(app, cfg, r, task, counts);
+      } else await fail(r, st[mine.find((c) => st[c.uuid] !== 'ok')!.uuid], 'Abgleich von');
     });
   }
 
@@ -690,15 +695,15 @@ async function push(app: App, client: TodoistClient, cfg: TodoistConfig, state: 
         await db.run(`DELETE FROM todoist_links WHERE task_id = ? AND status = 'pending'`, t.id);
         if (!state.limit_error) hitLimit(state, `Aufgabe „${localFields(t).title}“ konnte nicht angelegt werden`, s, counts);
       } else if (s.error_tag === 'PROJECT_NOT_FOUND' || s.error_tag === 'SECTION_NOT_FOUND') {
-        lostContainer(locationId);
-      } else fail({ ...t, task_id: t.id }, s, 'Anlegen von');
+        await lostContainer(locationId);
+      } else await fail({ ...t, task_id: t.id }, s, 'Anlegen von');
     });
   }
 
   if (!cmds.length) return;
   const { status, tempIds, error } = await client.commands(cmds);
-  await db.tx(() => {
-    for (const fn of after) fn(status, tempIds);
+  await db.tx(async () => {
+    for (const fn of after) await fn(status, tempIds);
   });
   if (error) throw error;
 }

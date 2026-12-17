@@ -109,23 +109,23 @@ export const adsConversionsModule: Module = {
       for (const r of rows) {
         const c = r.contact_id ? (await getContact(app, loc, r.contact_id)) : undefined;
         if (!c) {
-          mark(r, 'skipped', 'Kontakt gibt es nicht mehr');
+          await mark(r, 'skipped', 'Kontakt gibt es nicht mehr');
           continue;
         }
         if (!(await consentOk(loc, c.id))) {
-          mark(r, 'blocked', 'No consent (marketing) – not uploaded');
+          await mark(r, 'blocked', 'No consent (marketing) – not uploaded');
           continue;
         }
         const touches: TouchRow[] = (await app.services.attribution?.touchesOf?.(loc, c.id)) ?? [];
         const click = googleClick(touches);
         const identifiers = cfg.enhanced_leads ? userIdentifiers(c) : [];
         if (!click && !identifiers.length) {
-          mark(r, 'skipped', cfg.enhanced_leads ? 'Keine Google-Klick-ID und weder E-Mail noch Telefon' : 'Keine Google-Klick-ID (gclid/gbraid/wbraid) in den letzten 90 Tagen');
+          await mark(r, 'skipped', cfg.enhanced_leads ? 'Keine Google-Klick-ID und weder E-Mail noch Telefon' : 'Keine Google-Klick-ID (gclid/gbraid/wbraid) in den letzten 90 Tagen');
           continue;
         }
         const at = new Date(r.occurred_at);
         if (click && at.getTime() < Date.parse(click.at)) {
-          mark(r, 'skipped', 'The conversion is before the click');
+          await mark(r, 'skipped', 'The conversion is before the click');
           continue;
         }
         out.push({ row: r, click: click?.kind ?? '', conv: clickConversion({ action: r.conversion_action, orderId: r.order_id, at, timeZone: (await tzOf(loc)), value: r.value ?? undefined, currency: r.currency, click, identifiers }) });

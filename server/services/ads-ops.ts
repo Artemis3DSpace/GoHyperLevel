@@ -162,8 +162,8 @@ export async function prepare(app: App, locationId: string, specIn: AdSpec): Pro
       }
     }
   };
-  pick(spec.audience.audience_ids, audiences);
-  pick(spec.audience.exclude_audience_ids, excluded);
+  await pick(spec.audience.audience_ids, audiences);
+  await pick(spec.audience.exclude_audience_ids, excluded);
   const lf = spec.lead_form_id ? (await app.db.get<{ id: string; form_id: string; name: string }>('SELECT id, form_id, name FROM ads_leadforms WHERE id = ? AND location_id = ?', spec.lead_form_id, locationId)) : undefined;
   const mediaNames: string[] = [];
   for (const m of spec.creative.media ?? []) {
@@ -263,15 +263,15 @@ export async function publish(app: App, ctx: Ctx | undefined, row: CampaignRow, 
       remoteId = published.campaign_id;
     }
     await app.db.run(`UPDATE ads_campaigns SET status = 'paused', remote = ?, remote_id = ?, currency = ?, published_at = ?, updated_at = ?, last_error = NULL WHERE id = ?`, JSON.stringify(remote), remoteId, p.currency, now(), now(), row.id);
-    cacheRemote(app, row.location_id, spec.platform, { id: remoteId, name: spec.name, status: 'paused', raw_status: 'PAUSED', objective: spec.goal, budget_cents: spec.budget.amount_cents, budget_type: spec.budget.type });
+    await cacheRemote(app, row.location_id, spec.platform, { id: remoteId, name: spec.name, status: 'paused', raw_status: 'PAUSED', objective: spec.goal, budget_cents: spec.budget.amount_cents, budget_type: spec.budget.type });
     const summary = `Kampagne „${spec.name}“ bei ${PLATFORM_LABEL[spec.platform]} pausiert angelegt (${spec.budget.type === 'daily' ? 'Tagesbudget' : 'Gesamtbudget'} ${(spec.budget.amount_cents / 100).toLocaleString('de-DE', { style: 'currency', currency: p.currency })})`;
-    audit(app, ctx, 'ads.campaign.publish', summary, { locationId: row.location_id, entityId: row.id, actor: o.actor });
-    activity(app, row.location_id, { campaignId: row.id, platform: spec.platform, remoteId, kind: 'published', summary, actor: o.actor ?? ctx?.user?.name, via: ctx?.via });
+    await audit(app, ctx, 'ads.campaign.publish', summary, { locationId: row.location_id, entityId: row.id, actor: o.actor });
+    await activity(app, row.location_id, { campaignId: row.id, platform: spec.platform, remoteId, kind: 'published', summary, actor: o.actor ?? ctx?.user?.name, via: ctx?.via });
     return (await getCampaign(app, row.location_id, row.id))!;
   } catch (e) {
     const msg = (e as Error).message;
     await app.db.run(`UPDATE ads_campaigns SET status = 'error', last_error = ?, updated_at = ? WHERE id = ?`, msg.slice(0, 500), now(), row.id);
-    activity(app, row.location_id, { campaignId: row.id, platform: spec.platform, kind: 'error', summary: `Anlegen fehlgeschlagen: ${msg}`, actor: o.actor ?? ctx?.user?.name, via: ctx?.via });
+    await activity(app, row.location_id, { campaignId: row.id, platform: spec.platform, kind: 'error', summary: `Anlegen fehlgeschlagen: ${msg}`, actor: o.actor ?? ctx?.user?.name, via: ctx?.via });
     if (e instanceof HttpError) throw e;
     throw new HttpError(e instanceof AdsError || (e as any)?.status ? 502 : 500, msg);
   }
@@ -301,7 +301,7 @@ export async function refreshRemote(app: App, locationId: string, platform: Plat
       list = await google.listCampaigns(google.googleApi(fetcherOf(app), await googleAuth(app, conn)));
     }
     await app.db.tx(async () => {
-      for (const c of list) cacheRemote(app, locationId, platform, c);
+      for (const c of list) await cacheRemote(app, locationId, platform, c);
       const keep = new Set(list.map((c) => c.id));
       for (const r of (await app.db.all<{ campaign_id: string }>('SELECT campaign_id FROM ads_remote WHERE location_id = ? AND platform = ?', locationId, platform))) {
         if (!keep.has(r.campaign_id)) await app.db.run('DELETE FROM ads_remote WHERE location_id = ? AND platform = ? AND campaign_id = ?', locationId, platform, r.campaign_id);
@@ -311,11 +311,11 @@ export async function refreshRemote(app: App, locationId: string, platform: Plat
         if (st) await app.db.run(`UPDATE ads_campaigns SET status = ?, updated_at = ? WHERE location_id = ? AND platform = ? AND remote_id = ? AND status IN ('paused', 'active') AND status != ?`, st, now(), locationId, platform, c.id, st);
       }
     });
-    setConnectionError(app, locationId, platform, null);
+    await setConnectionError(app, locationId, platform, null);
     return list.length;
   } catch (e) {
     const msg = (e as Error).message;
-    setConnectionError(app, locationId, platform, msg);
+    await setConnectionError(app, locationId, platform, msg);
     if (e instanceof HttpError) throw e;
     throw new HttpError(502, msg);
   }
@@ -368,8 +368,8 @@ export async function applyStatus(app: App, ctx: Ctx | undefined, o: { locationI
   await app.db.run('UPDATE ads_remote SET status = ?, raw_status = ?, updated_at = ? WHERE location_id = ? AND platform = ? AND campaign_id = ?', o.status, o.status === 'active' ? 'ACTIVE' : 'PAUSED', now(), o.locationId, o.platform, remoteId);
   await app.db.run(`UPDATE ads_campaigns SET status = ?, updated_at = ? WHERE location_id = ? AND platform = ? AND remote_id = ? AND status IN ('paused', 'active')`, o.status, now(), o.locationId, o.platform, remoteId);
   const summary = `„${name}“ bei ${PLATFORM_LABEL[o.platform]} ${o.status === 'active' ? 'aktiviert' : 'pausiert'}${o.why ? ` (${o.why})` : ''}`;
-  audit(app, ctx, o.status === 'active' ? 'ads.campaign.activate' : 'ads.campaign.pause', summary, { locationId: o.locationId, entityId: local?.id ?? remoteId, actor: o.actor });
-  activity(app, o.locationId, { campaignId: local?.id, platform: o.platform, remoteId, kind: o.status === 'active' ? 'activated' : 'paused', summary, actor: o.actor ?? ctx?.user?.name, via: ctx?.via });
+  await audit(app, ctx, o.status === 'active' ? 'ads.campaign.activate' : 'ads.campaign.pause', summary, { locationId: o.locationId, entityId: local?.id ?? remoteId, actor: o.actor });
+  await activity(app, o.locationId, { campaignId: local?.id, platform: o.platform, remoteId, kind: o.status === 'active' ? 'activated' : 'paused', summary, actor: o.actor ?? ctx?.user?.name, via: ctx?.via });
   app.events.emit(o.locationId, o.status === 'active' ? 'ads.campaign_activated' : 'ads.campaign_paused', { platform: o.platform, campaignId: remoteId, name });
 }
 
@@ -409,8 +409,8 @@ export async function applyBudget(app: App, ctx: Ctx | undefined, o: { locationI
     await app.db.run('UPDATE ads_campaigns SET spec = ?, updated_at = ? WHERE id = ?', JSON.stringify(spec), now(), local.id);
   }
   const summary = `Budget von „${name}“ bei ${PLATFORM_LABEL[o.platform]} geändert: ${from === null ? '?' : eur(from, currency)} → ${eur(cents, currency)}`;
-  audit(app, ctx, 'ads.campaign.budget', summary, { locationId: o.locationId, entityId: local?.id ?? remoteId, actor: o.actor });
-  activity(app, o.locationId, { campaignId: local?.id, platform: o.platform, remoteId, kind: 'budget', summary, actor: o.actor ?? ctx?.user?.name, via: ctx?.via });
+  await audit(app, ctx, 'ads.campaign.budget', summary, { locationId: o.locationId, entityId: local?.id ?? remoteId, actor: o.actor });
+  await activity(app, o.locationId, { campaignId: local?.id, platform: o.platform, remoteId, kind: 'budget', summary, actor: o.actor ?? ctx?.user?.name, via: ctx?.via });
   return { from_cents: from, to_cents: cents };
 }
 
@@ -468,7 +468,7 @@ export async function spend(app: App, ctx: Ctx, a: SpendAction, confirm: boolean
   if (a.action === 'budget' && !(Number(a.amountCents) > 0)) throw bad('Budget fehlt');
   if (a.action === 'budget' && (a.type ?? 'daily') === 'daily' && Number(a.amountCents) > (await maxDailyBudget(app, a.locationId))) throw bad(`Das Tagesbudget liegt über dem Limit dieses Sub-Accounts (${eur((await maxDailyBudget(app, a.locationId)))})`);
   // Fail early (not connected / read-only) instead of leaving an approval nobody can execute.
-  managed(app, a.locationId, a.platform);
+  await managed(app, a.locationId, a.platform);
   const summary = (await describe(app, a));
   if (isHuman(ctx)) {
     if (!confirm) throw new HttpError(409, `Bitte bestätigen: ${summary}`);
@@ -486,7 +486,7 @@ export async function spend(app: App, ctx: Ctx, a: SpendAction, confirm: boolean
       platform: a.platform,
       campaign_id: (await localOf(app, a.locationId, a.platform, a.remoteId))?.id ?? null,
       remote_id: a.remoteId,
-      campaign_name: nameOf(app, a.locationId, a.platform, a.remoteId),
+      campaign_name: (await nameOf(app, a.locationId, a.platform, a.remoteId)),
       action: a.action,
       payload,
       summary,
@@ -497,8 +497,8 @@ export async function spend(app: App, ctx: Ctx, a: SpendAction, confirm: boolean
       created_at: now(),
       expires_at: new Date(Date.now() + APPROVAL_TTL_MS).toISOString(),
     });
-    audit(app, ctx, 'ads.approval.request', `Freigabe angefragt: ${summary}`, { locationId: a.locationId, entityId: approvalId });
-    activity(app, a.locationId, { platform: a.platform, remoteId: a.remoteId, kind: 'approval', summary: `Freigabe angefragt: ${summary}`, actor: ctx.user?.name, via: ctx.via });
+    await audit(app, ctx, 'ads.approval.request', `Freigabe angefragt: ${summary}`, { locationId: a.locationId, entityId: approvalId });
+    await activity(app, a.locationId, { platform: a.platform, remoteId: a.remoteId, kind: 'approval', summary: `Freigabe angefragt: ${summary}`, actor: ctx.user?.name, via: ctx.via });
     app.events.emit(a.locationId, 'ads.approval_requested', { approvalId, summary });
   }
   return { status: 'approval_required', summary, approval_id: approvalId, message: 'Wartet auf Freigabe: Eine Person muss das unter Anzeigen → Freigaben bestätigen. Es wurde noch nichts geändert und kein Geld ausgegeben.' };
@@ -519,19 +519,19 @@ export async function decide(app: App, ctx: Ctx, locationId: string, approvalId:
   const claimed = (await app.db.run(`UPDATE ads_approvals SET status = ?, decided_by = ?, decided_by_name = ?, decided_at = ? WHERE id = ? AND status = 'pending'`, approve ? 'approved' : 'rejected', ctx.user?.id ?? null, who, now(), row.id)).changes;
   if (!claimed) throw new HttpError(409, 'Diese Freigabe ist schon entschieden');
   if (!approve) {
-    audit(app, ctx, 'ads.approval.reject', `Freigabe abgelehnt: ${row.summary}`, { locationId, entityId: row.id });
-    activity(app, locationId, { campaignId: row.campaign_id, platform: row.platform, remoteId: row.remote_id, kind: 'approval', summary: `Freigabe abgelehnt: ${row.summary}`, actor: who, via: ctx.via });
+    await audit(app, ctx, 'ads.approval.reject', `Freigabe abgelehnt: ${row.summary}`, { locationId, entityId: row.id });
+    await activity(app, locationId, { campaignId: row.campaign_id, platform: row.platform, remoteId: row.remote_id, kind: 'approval', summary: `Freigabe abgelehnt: ${row.summary}`, actor: who, via: ctx.via });
     return { status: 'rejected', summary: row.summary };
   }
   const p = JSON.parse(row.payload || '{}');
   try {
     await execute(app, ctx, { locationId, platform: row.platform, remoteId: row.remote_id, action: row.action, type: p.type, amountCents: p.amountCents }, who);
-    audit(app, ctx, 'ads.approval.approve', `Freigegeben (angefragt über ${row.requested_via || 'API'} von ${row.requested_by_name}): ${row.summary}`, { locationId, entityId: row.id });
+    await audit(app, ctx, 'ads.approval.approve', `Freigegeben (angefragt über ${row.requested_via || 'API'} von ${row.requested_by_name}): ${row.summary}`, { locationId, entityId: row.id });
     return { status: 'approved', summary: row.summary };
   } catch (e) {
     const msg = (e as Error).message;
     await app.db.run(`UPDATE ads_approvals SET status = 'failed', result = ? WHERE id = ?`, msg.slice(0, 500), row.id);
-    audit(app, ctx, 'ads.approval.failed', `Freigabe fehlgeschlagen: ${row.summary} – ${msg}`, { locationId, entityId: row.id });
+    await audit(app, ctx, 'ads.approval.failed', `Freigabe fehlgeschlagen: ${row.summary} – ${msg}`, { locationId, entityId: row.id });
     throw e;
   }
 }

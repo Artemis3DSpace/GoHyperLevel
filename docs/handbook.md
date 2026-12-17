@@ -16,7 +16,7 @@ This handbook is the printed version of the complete guide **“Taking over the 
 6. [Websites & funnels](#chapter-6-websites--funnels) – Page builder, blog, A/B tests, forms, calendar booking and custom domains.
 7. [Courses & community](#chapter-7-courses--community) – Online courses, members' area and community groups – access, moderation, members.
 8. [Revenue](#chapter-8-revenue) – Invoices & quotes, Stripe, products & buy links, accounting with Norman, contracts.
-9. [Reputation](#chapter-9-reputation) – Collecting reviews, connecting the Google profile, replying to reviews.
+9. [reputation](#chapter-9-reputation) – Collecting reviews, connecting the Google profile, replying to reviews.
 10. [Service & support](#chapter-10-service--support) – Tickets and SLAs, assignment, support mailbox, knowledge base, satisfaction (CSAT/NPS) and at-risk customers in the health score.
 11. [AI](#chapter-11-ai) – AI assistant in the inbox and chat, AI phone agent and the Claude tools (MCP).
 12. [Settings & integrations](#chapter-12-settings--integrations) – Channels, telephony, Stripe, integrations catalogue, Zapier/Make/n8n, HubSpot import, OAuth, Todoist, Supabase, Android app, SaaS, white label, domains, snapshots.
@@ -84,9 +84,9 @@ The 15-minute round every morning: inbox (including WhatsApp and calls), tasks, 
 
 1. **The morning round** – The same round every morning, about 15 minutes: 1. dashboard, 2. inbox, 3. missed calls, 4. tasks, 5. appointments, 6. pipeline – and if you do customer service: 7. tickets. With several projects: the agency overview first.
 2. **1. Dashboard** *(Dashboard)* – One glance is enough: new contacts, messages, appointments, revenue. Unusual numbers? Follow up.
-3. **2. Inbox: new items only** *(Conversations)* – E-mail, SMS, WhatsApp, Messenger, Instagram, chat and calls all land here. – *How to:* Click **New**.
-4. **Work through it** – From top to bottom: open, reply or keep as a task. Under “Drafts”, replies from the AI assistant and imported e-mail drafts wait for your approval.
-5. **Replying** – Choose the channel at the bottom of the thread and write. WhatsApp has a 24-hour window – after that, only with a template.
+3. **2. Inbox: new only** *(Conversations)* – Email, SMS, WhatsApp, Messenger, Instagram, chat and calls all land here. – *How to:* Click **New**.
+4. **Work through them** – Top to bottom: open, reply or save as a task. Under “Drafts”, AI assistant replies and imported mail drafts wait for your approval.
+5. **Replying** – At the bottom of the thread choose the channel and write. For WhatsApp the 24-hour window applies – afterwards only with a template.
 6. **3. Missed calls** *(Calls)* – Who called and didn't reach anyone – with voicemail to listen to. – *How to:* Click **Missed**.
 7. **Calling back** – “Call back” rings you first (phone or browser) and then connects.
 8. **4. Tasks** *(Tasks)* – What is due today, what is overdue (red)? Tick off what's done, add new tasks with a date.
@@ -116,7 +116,7 @@ Contact and company profiles, custom objects and properties, project profile, we
 1. **Finding a client** *(Contacts)* – Name, e-mail, phone or company – search finds everything. – *How to:* Search for a client, e.g. “Anna”.
 2. **Open** – Clicking the row opens the contact profile with all the details and the history. – *How to:* Click a contact.
 3. **The profile** – All details, custom fields, tags, “Do not disturb” and actions: call, request a review, write an invoice.
-4. **The history** – Everything that has happened with the client: messages, appointments, forms, purchases, notes, tasks. For important clients, read through it all once.
+4. **History** – Everything that has happened with the client: messages, appointments, forms, purchases, notes, tasks. For important clients, read through it all once.
 5. **Tags** – Tags control newsletters, workflows and course access. Change them deliberately – removing a tag can, for example, take away access to a course.
 6. **Companies** *(Companies)* – Contacts belong to companies – automatically via the “Company” field or the e-mail domain. The company page shows all contacts, deals, tickets and tasks of a company.
 7. **Duplicate companies** – After a takeover, companies are often duplicated (“Muster GmbH” and “Muster”). Search for the name and merge them on the company page with “Merge”.
@@ -151,7 +151,7 @@ Campaigns with the e-mail designer, Social Planner, workflows, attribution, affi
 5. **Check the list** – Open every active workflow once: trigger, steps, history. Pause what nobody needs any more instead of deleting it.
 6. **Social Planner** *(Social Planner)* – Scheduled posts for Instagram, Facebook, LinkedIn & co. in a monthly calendar.
 7. **Where do the customers come from?** *(Attribution → Report)* – Attribution shows leads, deals and revenue per source, campaign or funnel – without any third-party tracking.
-8. **Advertising** – If Meta or Google Ads are connected: cost per lead and revenue per euro spent on ads, for each campaign. That shows you which ad pays off.
+8. **Marketing** – If Meta or Google Ads are connected: cost per lead and revenue per euro spent on ads, for each campaign. That shows you which ad pays off.
 9. **Affiliates** *(Affiliates)* – Partners who recommend you earn commission. Once a month: approve and pay out commissions.
 10. **Lead scoring** *(Lead scoring)* – Points for matching properties and activity show who is ready to buy. From a threshold such as MQL or SQL, a workflow can notify sales – check that the rules and thresholds are still right.
 11. **Marketing dashboard** *(Reports → Templates)* – The “Marketing” template shows new leads, lead → deal, leads per source and campaign performance – as your own dashboard with one click.
@@ -242,7 +242,7 @@ More: [Stripe & payments](stripe.md)
 
 ---
 
-## Chapter 9: Reputation
+## Chapter 9: reputation
 
 Collecting reviews, connecting the Google profile, replying to reviews. *(about 10 minutes)*
 
@@ -403,8 +403,8 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 ### Getting started
 
 - **Finding your way around** (10 steps, about 5 min.) – Menu, project switcher, search, Ctrl+K and the “?” – the interface in five minutes.
-- **The Academy & the practice company** (7 steps, about 4 min.) – Complete guide, module tours, badges, handover status and the handbook.
-- **Undo, history and bin** (8 steps, about 3 min.) – Every change can be undone: the notice after the change, Ctrl+Z, history and bin.
+- **The Academy & the practice firm** (7 steps, about 4 min.) – Full guide, module tours, badges, handover status and the handbook.
+- **Undo, history and bin** (8 steps, about 3 min.) – Every change can be undone: the notice after the change, Ctrl+Z, history and trash.
 - **Bug reports & wish list** (15 steps, about 4 min.) – Report a bug with a screenshot, read replies under “My reports” and vote for new features.
 
 ### Course: Run your company
@@ -413,7 +413,7 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 - **Sales: pipeline, lead scoring, sequences, quotes** (6 steps, about 15 min.) – From prospect to customer: a pipeline that fits your sales process, lead scoring, personal sequences and quotes with signature.
 - **Marketing: funnels, forms, e-mail, social, attribution** (6 steps, about 15 min.) – Landing page and waitlist, forms with double opt-in, newsletter, social planner and the question of which channel really brings customers.
 - **Customer service: inbox, helpdesk, SLAs, knowledge base** (6 steps, about 15 min.) – All channels in one inbox, tickets with SLAs, a knowledge base that answers questions before they are asked.
-- **Finance: invoices, SEPA, dunning, DATEV, profit calculator** (6 steps, about 20 min.) – Invoices with XRechnung/ZUGFeRD, SEPA direct debit, automatic dunning, DATEV export, light bookkeeping and the profit calculator for your pricing.
+- **Finance: invoices, SEPA, collections, DATEV, profit calculator** (6 steps, about 20 min.) – Invoices with XRechnung/ZUGFeRD, SEPA direct debit, automatic collections, DATEV export, light bookkeeping and the profit calculator for your pricing.
 - **Projects & time** (6 steps, about 10 min.) – Tasks, projects, recurring routines and time tracking – so your roadmap and your week do not live in your head.
 - **AI employees & automation** (6 steps, about 15 min.) – Workflows that take routine work off your plate, and AI agents with clear boundaries: drafts, approvals, audit log – nothing goes to customers unchecked.
 - **Metrics & weekly routine** (6 steps, about 15 min.) – The CEO cockpit with MRR, ARR, trials, conversion, churn, sources and SLAs – and a weekly review in 30 minutes.
@@ -422,29 +422,29 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 
 ### Clients & daily business
 
-- **Reading the dashboard** (7 steps, about 3 min.) – Key figures, new contacts, appointments, pipeline and lead sources at a glance.
+- **Reading the dashboard** (7 steps, about 3 min.) – Metrics, new contacts, appointments, pipeline and lead sources at a glance.
 - **Project profile & website monitoring** (11 steps, about 5 min.) – Status, website check every 10 minutes, goals, documents, Claude sessions and server notes per project.
-- **Inbox: all messages in one place** (7 steps, about 5 min.) – E-mail, SMS, chat, WhatsApp, Messenger, Instagram and calls – read, filter, reply.
+- **Inbox: every message in one place** (7 steps, about 5 min.) – Email, SMS, chat, WhatsApp, Messenger, Instagram and calls – read, filter, reply.
 - **Calls & browser phone** (7 steps, about 4 min.) – Call list, missed calls, voicemails, calling back and phoning straight from the browser.
 - **Calendars & online booking** (9 steps, about 6 min.) – See appointments, create calendars with a booking page, set availability and reminders.
 - **Calendar sync with Google & Outlook** (7 steps, about 4 min.) – Connect your own Google or Outlook calendar so nothing gets double-booked.
-- **Managing contacts** (13 steps, about 7 min.) – Search, filter, create, add tags, read the history, import and export.
+- **Manage contacts** (13 steps, about 7 min.) – Search, filter, create, apply tags, read the timeline, import and export.
 - **Pipeline & deals** (10 steps, about 5 min.) – Drag deals as cards through the stages, keep values up to date, mark them won/lost.
 - **Tasks** (7 steps, about 3 min.) – Create to-dos, give them a due date, tick them off – on the contact too.
-- **Power dialler: working through call lists** (7 steps, about 6 min.) – Turn smart lists or tags into a call list, call contact after contact, record the outcome, arrange call-backs – while consent, “Do not disturb” and calling hours are respected automatically.
-- **Team inbox: assign, snooze, add notes** (13 steps, about 7 min.) – Who does what: views, assignees, status, snoozing, internal notes, response deadlines and the rules for new conversations.
-- **Team calendars: round robin, questions, payment, video** (13 steps, about 8 min.) – Distribute bookings across the team, ask questions, take payment at booking, create video links and use routing forms.
+- **Power dialler: work through call lists** (7 steps, about 6 min.) – Build a call list from smart lists or tags, call contact by contact, record the outcome, arrange callbacks – while automatically respecting consent, “Do not disturb” and calling hours.
+- **Team inbox: assign, snooze, note** (13 steps, about 7 min.) – Who does what: views, assignees, status, snoozing, internal notes, response deadlines and the rules for new conversations.
+- **Team calendars: round robin, questions, payment, video** (13 steps, about 8 min.) – Share bookings across the team, ask questions, take payment at booking, create video links and use routing forms.
 - **Project planning: projects, board & Gantt** (15 steps, about 8 min.) – Plan projects with tasks, subtasks and dependencies – as a list, board, calendar or Gantt chart.
-- **Time tracking: timer, timesheets, billing** (14 steps, about 6 min.) – Record time with a timer or afterwards, approve weeks, analyse reports and turn them into invoices.
+- **Time tracking: timer, timesheets, billing** (14 steps, about 6 min.) – Track time with a timer or log it afterwards, approve weeks, analyse reports and turn billable hours into invoices.
 - **Reports & dashboards** (11 steps, about 7 min.) – Dashboard from a template, period and filters, sharing, sending by e-mail – and building your own reports.
-- **Companies** (12 steps, about 6 min.) – Company list with views, automatic matching by e-mail domain, the company page with links – and merging duplicates.
+- **Companies** (12 steps, about 6 min.) – Company list with views, automatic matching by email domain, the company page with links – and merging duplicates.
 - **Custom objects & associations** (14 steps, about 7 min.) – Your own record types such as vehicles or contracts: object builder, records and associations with labels.
 - **Properties & groups** (12 steps, about 5 min.) – Custom fields for contacts, companies, deals and custom objects – in groups, with type and help text – and the labels for associations.
-- **Wiki: capturing knowledge in the team** (12 steps, about 7 min.) – Pages in spaces and levels, with live cards from the CRM, checklists, comments, history and a sharing link.
-- **Team chat: quick coordination** (9 steps, about 6 min.) – Channels, direct messages and threads – with cards from the CRM, commands such as /aufgabe and the AI agent.
-- **Living Boards: your workspace, the way you want it** (12 steps, about 7 min.) – Put together your own start page from building blocks – by dragging, or by telling the board what you want to see – with history and undo.
-- **Sequences: reaching new customers in several steps** (11 steps, about 7 min.) – From your own mailbox: e-mails, tasks and calls with waiting times – and it stops as soon as someone replies.
-- **Quotas, duplicates and access** (10 steps, about 8 min.) – Targets and a leaderboard for the team, cleanly merging duplicate contacts and deciding who sees which records.
+- **Wiki: capture team knowledge** (12 steps, about 7 min.) – Pages in spaces and hierarchies, with live cards from the CRM, checklists, comments, version history and sharing links.
+- **Team chat: coordinate quickly** (9 steps, about 6 min.) – Channels, direct messages and threads — with CRM cards, commands such as /task, and the AI agent.
+- **Living Boards: your workspace, the way you want it** (12 steps, about 7 min.) – Build your own home screen from blocks – by dragging or by telling the board what you want to see – with history and undo.
+- **Sequences: reach out to prospects in multiple steps** (11 steps, about 7 min.) – From your own mailbox: emails, tasks and calls with wait times – and stops automatically as soon as someone replies.
+- **Quotas, duplicates and access** (10 steps, about 8 min.) – Targets and leaderboard for your team, clean duplicate contact merging and record-level access rules.
 
 ### Marketing
 
@@ -457,19 +457,19 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 - **Attribution & advertising** (9 steps, about 6 min.) – Where leads and revenue come from – UTM, campaigns, funnels – plus cost per lead and ROAS from Meta/Google Ads.
 - **Affiliates (partner programme)** (8 steps, about 5 min.) – Partners recommend you with their own link – approve and pay out commissions.
 - **Workflows: finding and configuring steps** (12 steps, about 6 min.) – Over 130 actions and over 140 triggers: picker with search and help, forms per step, triggers by topic and filters for every trigger.
-- **Workflows: testing, versions and sharing** (9 steps, about 5 min.) – Test with sample data, read the log for each step, publish drafts, restore versions and exchange workflows as JSON.
+- **Workflows: testing, versions and exchange** (9 steps, about 5 min.) – Test with sample data, read the log per step, publish drafts, restore versions and exchange workflows as JSON.
 - **Lead scoring: MQL & SQL** (12 steps, about 7 min.) – Points for matching properties and activity, thresholds such as MQL and SQL, decay – and the score on the contact and in the contact list.
-- **Canvas: draw, plan, design** (15 steps, about 8 min.) – Infinite boards with shapes, arrows, notes and designs – with live cards from the CRM, AI drawing and working together.
+- **Canvas: draw, plan, design** (15 steps, about 8 min.) – Infinite boards with shapes, arrows, notes and designs – with live cards from the CRM, AI drawing and collaboration.
 - **Ads: Meta & Google** (15 steps, about 8 min.) – Create, review and manage campaigns on Facebook, Instagram and Google directly in HyperLevel – everything starts paused, and money is only spent after your confirmation.
 - **Webinars: automated sign-ups and sales** (15 steps, about 8 min.) – Play a video at the scheduled time, collect sign-ups, send reminders, show questions and an offer – and see who attended and for how long.
-- **Comment-to-DM on Instagram and Facebook** (9 steps, about 6 min.) – Reply publicly to a keyword in a comment, send the link privately and create the contact.
+- **Comment to DM on Instagram and Facebook** (9 steps, about 6 min.) – On a keyword in a comment, reply publicly, send the link privately and create the contact.
 - **“Receive webhook” in workflows** (10 steps, about 6 min.) – Accept data from shops, Typeform & co. by webhook: secret URL, test data, field mapping and signature.
 
 ### Websites, courses & community
 
 - **Building funnels & websites** (13 steps, about 8 min.) – Landing pages and whole websites from blocks – with live preview, SEO and your own domain.
 - **Website builder: templates, sections & design** (9 steps, about 9 min.) – Start from one of 23 templates, drag in sections with columns, fine-tune for phone and tablet, set colours and the header once for the whole website.
-- **Collections, redirects, accessibility & statistics** (9 steps, about 8 min.) – Keep the team, projects or products as a collection, redirect old addresses, check the page for accessibility and see for each step where visitors drop off.
+- **Collections, redirects & statistics** (7 steps, about 8 min.) – Keep the team, projects or products as a collection, redirect old addresses and see for each step where visitors drop off.
 - **Writing the blog** (6 steps, about 5 min.) – Posts in Markdown with a cover image – draft, scheduled or published, with RSS and sitemap.
 - **A/B tests** (5 steps, about 5 min.) – Test two versions of a page against each other – with a goal, a split and the winner in one click.
 - **Forms & surveys** (14 steps, about 8 min.) – Build fields, send leads to the CRM, start workflows, embed – also question by question, with scores and ready-made templates.
@@ -479,34 +479,34 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 
 ### Revenue
 
-- **Invoices & quotes** (15 steps, about 7 min.) – Write an invoice, finalise it, send it as PDF/XRechnung, record payments, cancel – GoBD-compliant, with quotes and subscriptions.
-- **Products & buy links** (7 steps, about 5 min.) – Create services with prices – and sell them with Stripe as a /buy/… page, including order bump and upsell.
+- **Invoices & quotes** (15 steps, about 7 min.) – Create and finalise invoices, send as PDF/XRechnung, record payments and issue cancellations or credit notes.
+- **Products & buy links** (7 steps, about 5 min.) – Create services with prices and sell them via Stripe as a /buy/… checkout page, including order bump and upsell.
 - **Connecting Stripe & order bumps** (5 steps, about 5 min.) – Online payment by card, SEPA, Apple/Google Pay – keys, webhook, test mode, order bump and upsell.
-- **Signing contracts online** (5 steps, about 4 min.) – Templates with placeholders, a link for signing, checksum and log.
+- **Sign contracts online** (5 steps, about 4 min.) – Templates with placeholders, signing link, checksum and audit log.
 - **Light bookkeeping: receipts, entries, DATEV** (14 steps, about 8 min.) – Collect receipts, prepare entries, reconcile the bank and hand everything to the tax adviser – without replacing certified software.
-- **Inventory & purchasing** (11 steps, about 6 min.) – Items, stock and locations, minimum stock with warnings, supplier orders, stocktaking and inventory valuation.
-- **Profit calculator: what is left over?** (15 steps, about 8 min.) – Enter prices, customer numbers, costs and taxes and see straight away what is left after everything – with a table, break-even, forecast and scenarios.
-- **Instalments: customers pay in instalments** (8 steps, about 5 min.) – Attach an instalment plan to a product, offer it on the buy page and see how far each customer has paid.
-- **Dunning: failed payments and overdue invoices** (14 steps, about 8 min.) – Catch failed subscription payments, chase overdue invoices and let customers manage their own subscriptions.
-- **SEPA: direct debit without a payment provider** (12 steps, about 7 min.) – Collect mandates, collect open invoices by direct debit, record returned debits and create credit transfer files for suppliers.
-- **Quotes: from deal to signature** (11 steps, about 8 min.) – Line items on the deal, a quote with options and a deposit, online signature and invoice.
+- **Inventory & purchasing** (11 steps, about 6 min.) – Articles, stock and storage locations, minimum stock alerts, supplier purchase orders, stocktakes and inventory valuation.
+- **Profit calculator** (15 steps, about 8 min.) – What do you earn at which price and how many customers – after all costs, fees and taxes? Change the figures; the table recalculates immediately.
+- **Payment plans: customers pay in instalments** (8 steps, about 5 min.) – Attach an instalment plan to a product, offer it on the checkout page and track payment progress.
+- **Collections: failed payments and overdue invoices** (14 steps, about 8 min.) – Catch failed subscription payments, follow up on overdue invoices, and let customers manage their own subscription.
+- **SEPA: Direct debit without a payment provider** (12 steps, about 7 min.) – Collect mandates, collect open invoices via direct debit, record returns and generate bank transfer files for suppliers.
+- **Quotes: from deal to signature** (11 steps, about 8 min.) – Deal line items, a quote with options and deposit, online signature and invoice.
 - **Accounting: Lexware Office & sevDesk** (6 steps, about 4 min.) – Finalised invoices go to Lexware Office or sevDesk by themselves, incoming payments come back – and won deals go to Google Ads if you want.
 
-### Reputation
+### reputation
 
 - **Collecting reviews** (7 steps, about 4 min.) – Send review requests: 4–5★ go to Google, criticism stays internal – plus a widget for the website.
 - **Google Business Profile** (5 steps, about 4 min.) – Connect the profile: all reviews, reply directly, publish Google posts.
 
 ### Service & support
 
-- **Tickets: handling customer requests** (14 steps, about 8 min.) – Filter, views, creating a ticket, replying or adding notes, keeping the SLA in view – and the team's overview and workload.
+- **Tickets: handle customer requests** (14 steps, about 8 min.) – Filter, saved views, create a ticket, reply or write notes, monitor SLAs — plus team overview and workload.
 - **Knowledge base & help centre** (11 steps, about 6 min.) – Write help articles in categories, publish them and show them in the public help centre – also as suggestions when replying.
 - **Surveys (CSAT & NPS) and health score** (9 steps, about 6 min.) – Satisfaction after solved tickets, recommendation via NPS survey and the customer traffic light built from all signals.
 - **Setting up service: SLAs, teams & assignment** (12 steps, about 10 min.) – SLA targets and business hours, ticket pipelines, teams and assignment rules, e-mail → ticket, replies, CSAT, portal and health score.
 
 ### AI
 
-- **Analysing conversations: summary, tasks, scorecards** (9 steps, about 6 min.) – Transcribe and analyse recorded calls and meeting recordings: summary, tasks, sentiment, talk ratio, filler words – and rate them with scorecards.
+- **Analyse conversations: summary, tasks, scorecards** (9 steps, about 6 min.) – Transcribe and analyse recorded calls and meeting recordings: summary, tasks, sentiment, talk share, filler words – and score with scorecards.
 - **Setting up the AI assistant** (10 steps, about 6 min.) – Claude suggests replies, summarises and looks after the website chat – with its own key and a monthly limit.
 - **AI phone agent** (6 steps, about 5 min.) – Claude answers calls, books appointments, takes messages and transfers calls.
 - **Connecting AI tools (Codex, ChatGPT, Claude)** (10 steps, about 5 min.) – Codex, Claude Code, Cursor, ChatGPT and Claude.ai work directly with HyperLevel – with their own key or by signing in (OAuth).
@@ -514,18 +514,18 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 - **The AI agent** (10 steps, about 5 min.) – An AI employee on every page: searches, summarises, creates records and gets tasks done – with confirmation before any change.
 - **AI providers (BYOK)** (8 steps, about 4 min.) – Any model with your own key: OpenAI, Anthropic, Gemini, OpenRouter, Groq, local models, fal.ai, kie.ai and more.
 - **AI Studio: build apps in the chat (beta)** (5 steps, about 3 min.) – With your own Claude, OpenAI or OpenRouter key, build small apps and websites in the chat, check them in the preview and publish them at their own address.
-- **AI studio: images, videos & voice** (12 steps, about 5 min.) – Generate images, videos, music and speech with your own AI provider (fal.ai, kie.ai, Replicate, OpenAI, Gemini, ElevenLabs …) – with any model.
-- **Werkstatt: have wishes built** (15 steps, about 6 min.) – A wish becomes a plan and, after your confirmation, a setup or a plugin of your own – at first just for you.
-- **Marketplace: discovering and installing plugins** (8 steps, about 4 min.) – Plugins with categories, search, live preview and ratings – installed with a clear list of permissions.
+- **Media studio: Images, Videos & Speech** (12 steps, about 5 min.) – Generate images, videos, music and speech with your own AI providers (fal.ai, kie.ai, Replicate, OpenAI, Gemini, ElevenLabs …) – using any model.
+- **Workshop: Bringing your ideas to life** (15 steps, about 6 min.) – A wish is a plan; once you’ve confirmed it, it’ll become a feature or a custom plugin – just for you, to start with.
+- **Marketplace: Discover and install plugins** (8 steps, about 4 min.) – Plugins with categories, search, live preview and reviews – install them using a clear list of permissions.
 - **Voice & speech recognition** (10 steps, about 6 min.) – Your own voice for the phone agent and AI agent, a microphone button, voicemail as text – with your provider (ElevenLabs, OpenAI, Deepgram, local …).
 - **Building workflows with AI** (8 steps, about 5 min.) – Describe a process in everyday language, review the suggestion and save it as a draft.
 
 ### Settings & channels
 
-- **Phone menu, schedules and queues** (9 steps, about 7 min.) – Greet callers with an announcement, route them by keypress, respect opening hours and public holidays, ring groups and queues – and test the flow beforehand.
-- **Buying and assigning numbers, and calls by source** (5 steps, about 6 min.) – Buy and release phone numbers at Twilio, give each number a destination, tracking numbers per campaign and pool numbers for the website – with call reports by source.
+- **Phone menu, schedules and queues** (9 steps, about 7 min.) – Greet callers with an announcement, route by key press, respect opening hours and holidays, ring groups and queues – and test the flow beforehand.
+- **Buy numbers, assign them and calls by source** (5 steps, about 6 min.) – Buy and release Twilio numbers, give each number a destination, tracking numbers per campaign and pool numbers for the website – with a report of calls by source.
 - **Connecting a mailbox: Gmail & Outlook** (12 steps, about 5 min.) – Connect Gmail or Outlook directly: e-mails in the inbox, reply from HyperLevel in the same thread, archive, labels, drafts and scheduled sending.
-- **Spatial mode and XR: working with gaze, pinch and headset** (9 steps, about 5 min.) – Large targets for Vision Pro, Quest and Android XR, four pages side by side on the headset's giant screen – and boards as floating panels in the room.
+- **Space mode and XR: work with gaze, pinch and glasses** (9 steps, about 5 min.) – Large targets for Vision Pro, Quest and Android XR, up to four pages side by side on an ultrawide display – and boards as floating panels in space.
 - **Securing your account** (6 steps, about 4 min.) – Password, two-factor sign-in, signed-in devices and light/dark.
 - **Customising the look** (11 steps, about 5 min.) – Theme, accent colour, area colours, narrow sidebar, icon pack and which areas appear in the menu.
 - **App & push notifications** (5 steps, about 3 min.) – Install HyperLevel as an app and get push notifications for messages, website outages, tasks and payments.
@@ -537,8 +537,8 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 - **Website chat** (5 steps, about 3 min.) – A chat bubble for every website – messages land in the inbox, and the AI assistant can reply if you want.
 - **Team & access** (6 steps, about 4 min., agency) – Create staff and client logins, grant rights per area, reset 2FA.
 - **Your cloud account** (11 steps, about 5 min.) – Hosted accounts only: plan and invoices, team, usage, data export and deleting the account.
-- **Switching over: from your previous tool to here** (14 steps, about 7 min.) – Bring over contacts, deals, tickets, projects, wiki pages, tables, forms, appointments and more from 24 tools – from Mailchimp to sevDesk – with preview, dry run and undo.
-- **Checking e-mail deliverability** (9 steps, about 5 min.) – Check SPF, DKIM, DMARC and MX of your sender domain and copy the missing DNS records with instructions in German – so campaigns don't end up in spam.
+- **Switching over: from your previous tool to here** (14 steps, about 7 min.) – Bring contacts, deals, tickets, projects, wiki pages, tables, forms, appointments and more from 24 tools — from Mailchimp to sevDesk — with preview, dry run and undo.
+- **Checking e-mail deliverability** (9 steps, about 5 min.) – Check SPF, DKIM, DMARC and MX for your sender domain and copy any missing DNS records — so campaigns do not land in spam.
 - **Knowledge memory (Cognee)** (9 steps, about 5 min.) – Query a knowledge graph built from the wiki, notes, tickets & co. – only with what your sub-account explicitly shares, with redaction and deletion.
 - **Integrations catalogue & apps** (7 steps, about 4 min.) – What is connected and what else is possible: all integrations with status, instructions and a direct route to setting them up.
 - **Composio: connecting 250+ apps** (9 steps, about 6 min.) – Connect Slack, HubSpot, Shopify, Google Sheets & co. via Composio, use them in workflows, receive app events and make them available to AI & MCP.
@@ -551,7 +551,7 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 
 ### Agency & operations
 
-- **People: holidays, absences, staff** (13 steps, about 7 min.) – Request and approve holidays, team calendar, staff records with protected salary fields and checklists for joiners and leavers.
+- **People: leave, absences, employees** (13 steps, about 7 min.) – Request and approve leave, team calendar, staff records with protected salary fields and checklists for joiners and leavers.
 - **Agency overview** (7 steps, about 5 min., agency) – All projects with key figures and website status, cross-project contacts, deals, tasks and documents.
 - **Clients & snapshots** (5 steps, about 4 min., agency) – New clients in seconds: a sub-account from a starter pack, client login, your own branding.
 - **SaaS mode** (5 steps, about 5 min., agency) – Sell sub-accounts as a subscription: plans, sign-up page, limits, payments via the agency's Stripe.

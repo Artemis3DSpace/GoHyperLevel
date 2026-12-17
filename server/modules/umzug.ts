@@ -116,12 +116,12 @@ export const umzugModule: Module = {
       }
     };
 
-    router.get('/api/umzug', 'location', (ctx) => ({
+    router.get('/api/umzug', 'location', async (ctx) => ({
       sources: sourceList().map(publicSource),
       file_kinds: FILE_KINDS,
       connections: Object.fromEntries(sourceList().map((s) => [s.key, connOut(connRow(ctx.locationId, s.key))])),
-      jobs: parseJobs(ctx.locationId, 10),
-      files: filesOf(ctx.locationId),
+      jobs: (await parseJobs(ctx.locationId, 10)),
+      files: (await filesOf(ctx.locationId)),
       max_upload_mb: maxMb(),
     }));
 
@@ -148,7 +148,7 @@ export const umzugModule: Module = {
       const row = { label: acc.label.slice(0, 120), account: acc.account.slice(0, 120), secret_sealed: sealSecret(app, JSON.stringify(acc.secrets ?? creds)), hint: secretKey ? `…${String(creds[secretKey] ?? '').replace(/-[a-z]{2,4}\d{1,3}$/, '').slice(-4)}` : '', meta: acc.meta ?? {}, updated_at: now() };
       if ((await connRow(ctx.locationId, def.key))) await db.update('umzug_connections', (await connRow(ctx.locationId, def.key)).id, row);
       else await db.insert('umzug_connections', { id: id(), location_id: ctx.locationId, source: def.key, created_at: now(), ...row });
-      return connOut(connRow(ctx.locationId, def.key));
+      return connOut((await connRow(ctx.locationId, def.key)));
     });
     router.delete('/api/umzug/connections/:source', 'location', async (ctx) => {
       uiOnly(ctx);
@@ -227,7 +227,7 @@ export const umzugModule: Module = {
       const f = (await db.get<any>('SELECT * FROM umzug_files WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!f) throw notFound();
       cache.delete(f.id);
-      removeFile(f);
+      await removeFile(f);
       return { ok: true };
     });
 
@@ -371,7 +371,7 @@ export const umzugModule: Module = {
         } catch (e) {
           const paused = e instanceof Cancelled;
           const msg = (e as Error).message;
-          say(paused ? 'Paused – click ‘Continue’ to carry on from where you left off' : `Aborted: ${msg}`);
+          await say(paused ? 'Paused – click ‘Continue’ to carry on from where you left off' : `Aborted: ${msg}`);
           await db.run(`UPDATE umzug_jobs SET status = ?, error = ?, updated_at = ? WHERE id = ?`, paused ? 'interrupted' : 'failed', paused ? null : msg.slice(0, 500), now(), jobId);
           if (!paused) await audit(job, job.kind === 'dry_run' ? 'umzug.dryrun.failed' : 'umzug.import.failed', msg);
         } finally {
@@ -425,7 +425,7 @@ export const umzugModule: Module = {
       running.set(ctx.locationId, flag);
       await db.run(`UPDATE umzug_jobs SET status = 'undoing', result = ?, updated_at = ? WHERE id = ?`, JSON.stringify({ ...(j.result ?? {}), phase: 'undo' }), now(), j.id);
       await audit(j, 'umzug.undo.start', `${SOURCES[j.source].label}: The move from ${j.created_at.slice(0, 10)} is undone`, actor(ctx));
-      track(
+      await track(
         undoJob(app, j, async (done, total) => (await db.run('UPDATE umzug_jobs SET updated_at = ?, progress = ? WHERE id = ?', now(), JSON.stringify({ ...j.progress, undo: { done, total } }), j.id)))
           .then(async (res) => {
             await db.run(`UPDATE umzug_jobs SET status = 'undone', undone_at = ?, updated_at = ?, result = ? WHERE id = ?`, now(), now(), JSON.stringify({ ...(j.result ?? {}), undo: res }), j.id);
@@ -446,7 +446,7 @@ export const umzugModule: Module = {
       if (Date.now() - swept < 6 * 3_600_000) return;
       swept = Date.now();
       const cutoff = new Date(Date.now() - FILE_TTL_DAYS * 864e5).toISOString();
-      for (const f of (await db.all<any>('SELECT * FROM umzug_files WHERE created_at < ?', cutoff))) removeFile(f);
+      for (const f of (await db.all<any>('SELECT * FROM umzug_files WHERE created_at < ?', cutoff))) await removeFile(f);
       // The "before" copies of merged contacts (they make the undo exact) are kept for 30 days.
       await db.run('UPDATE umzug_items SET before = NULL WHERE before IS NOT NULL AND job_id IN (SELECT id FROM umzug_jobs WHERE created_at < ?)', new Date(Date.now() - UNDO_DAYS * 864e5).toISOString());
       // Files of deleted sub-accounts (the rows cascaded away) and half-written uploads.

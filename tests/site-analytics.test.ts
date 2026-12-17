@@ -11,7 +11,7 @@ beforeAll(async () => {
   await t.setup();
   await connectStripe(t);
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const ua = (n: string) => `Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) Safari/605.1.15 Besucher-${n}`;
 const visit = async (path: string, who: string, extra: Record<string, string> = {}) => {
@@ -92,7 +92,7 @@ describe('counting visits per step', () => {
     expect(r.steps[0]).toMatchObject({ name: 'Opt-in', visitors: 3, views: 4, entries: 3, continued: 1 });
     expect(r.steps[0].continue_rate).toBeCloseTo(1 / 3);
     expect(r.steps[0].drop_off).toBeCloseTo(2 / 3);
-    expect(r.steps[1]).toMatchObject({ name: 'Danke', visitors: 1, views: 1, entries: 0, drop_off: 0 });
+    expect(r.steps[1]).toMatchObject({ name: 'Thank you', visitors: 1, views: 1, entries: 0, drop_off: 0 });
     expect(r.totals).toMatchObject({ visitors: 3, views: 5 });
     expect(r.totals.reach_last).toBeCloseTo(1 / 3);
     expect(r.sources).toEqual(expect.arrayContaining([{ source: 'google (Suche)', visitors: 1 }, { source: 'direkt', visitors: 2 }]));
@@ -101,7 +101,7 @@ describe('counting visits per step', () => {
     expect(r.daily[0].visitors).toBe(3);
 
     // nothing about a person is stored
-    const rows = t.app.db.all('SELECT * FROM site_hits WHERE funnel_id = ?', f.id);
+    const rows = (await t.app.db.all('SELECT * FROM site_hits WHERE funnel_id = ?', f.id));
     expect(JSON.stringify(rows)).not.toContain('127.0.0.1');
     expect(JSON.stringify(rows)).not.toContain('Besucher-A');
     expect(rows.every((x: any) => /^[0-9a-f]{16}$/.test(x.visitor))).toBe(true);
@@ -241,13 +241,13 @@ describe('overview, widget, tool and retention', () => {
   it('deletes counts older than the retention', async () => {
     const f = (await t.api.post('/api/funnels', { name: 'Aufbewahrung', template: 'blank' })).data;
     await t.api.patch(`/api/funnels/${f.id}`, { settings: { analytics: { retention_days: 30 } } });
-    const insert = (day: string) => t.app.db.run(`INSERT INTO site_hits (funnel_id, location_id, page_id, visitor, day, views, first_at, last_at) VALUES (?, ?, ?, ?, ?, 1, 'x', 'x')`, f.id, t.api.location, f.pages[0].id, `v${day}`, day);
+    const insert = async (day: string) => (await t.app.db.run(`INSERT INTO site_hits (funnel_id, location_id, page_id, visitor, day, views, first_at, last_at) VALUES (?, ?, ?, ?, ?, 1, 'x', 'x')`, f.id, t.api.location, f.pages[0].id, `v${day}`, day));
     const day = (ago: number) => new Date(Date.now() - ago * 864e5).toISOString().slice(0, 10);
-    insert(day(5));
-    insert(day(40));
-    insert(day(400));
+    await insert(day(5));
+    await insert(day(40));
+    await insert(day(400));
     await t.app.tick();
-    const left = t.app.db.all('SELECT day FROM site_hits WHERE funnel_id = ?', f.id).map((r: any) => r.day);
+    const left = (await t.app.db.all('SELECT day FROM site_hits WHERE funnel_id = ?', f.id)).map((r: any) => r.day);
     expect(left).toEqual([day(5)]);
   });
 

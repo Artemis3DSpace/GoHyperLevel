@@ -228,7 +228,7 @@ export async function sendToContact(app: App, locationId: string, input: SendInp
       res = await deliverSms(loc, contact.phone, body);
     }
     await app.db.run('UPDATE messages SET status = ?, provider_id = ? WHERE id = ?', res.status, res.providerId ?? null, msg.id);
-    logActivity(app, locationId, contact.id, `${input.channel}.sent`, `${input.channel === 'email' ? 'E-Mail' : input.channel === 'chat' ? 'Chat-Antwort' : 'SMS'} gesendet${input.subject ? `: ${input.subject}` : ''}`);
+    await logActivity(app, locationId, contact.id, `${input.channel}.sent`, `${input.channel === 'email' ? 'E-Mail' : input.channel === 'chat' ? 'Chat-Antwort' : 'SMS'} gesendet${input.subject ? `: ${input.subject}` : ''}`);
     return { ...msg, status: res.status };
   } catch (e) {
     return fail((e as Error).message);
@@ -307,7 +307,7 @@ export async function receiveMessage(app: App, locationId: string, input: { chan
   // Receive hook (services/inbound-gate.ts): a blocked sender's message is archived silently – no event, no workflow.
   const claim = await inboundGate(app, { locationId, contactId: contact.id, channel: input.channel });
   if (claim) return (await claim.archive(conversationId, msg.id), msg);
-  logActivity(app, locationId, contact.id, `${input.channel}.received`, `${isEmail ? 'E-Mail' : 'SMS'} empfangen`);
+  await logActivity(app, locationId, contact.id, `${input.channel}.received`, `${isEmail ? 'E-Mail' : 'SMS'} empfangen`);
   // `to`: the address the mail was sent to (helpdesk: support address → ticket).
   app.events.emit(locationId, 'message.inbound', { contactId: contact.id, contact, message: msg, ...(input.to ? { to: input.to } : {}) });
   return msg;

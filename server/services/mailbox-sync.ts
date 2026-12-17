@@ -207,7 +207,7 @@ export async function applyBatch(app: App, mb: MailboxRow, messages: RemoteMessa
       counts.fetched++;
       const map = (await getMap(app, mb.id, remote.id));
       if (map) {
-        updateMapped(app, mb, map, remote, counts, pending.has(remote.id));
+        await updateMapped(app, mb, map, remote, counts, pending.has(remote.id));
         continue;
       }
       if (remote.partial) continue;
@@ -230,7 +230,7 @@ export async function applyBatch(app: App, mb: MailboxRow, messages: RemoteMessa
       // The same mail again (copy in another mailbox, or sent from here / by a workflow): link, don't duplicate.
       const same = (await findLocal(app, loc, remote.internetId));
       if (same) {
-        link(app, mb, remote, loc, same);
+        await link(app, mb, remote, loc, same);
         counts.linked++;
         continue;
       }
@@ -261,7 +261,7 @@ export async function applyBatch(app: App, mb: MailboxRow, messages: RemoteMessa
           counts.skipped++;
           continue;
         }
-        saveMap(app, {
+        await saveMap(app, {
           mailbox_id: mb.id,
           remote_id: remote.id,
           location_id: loc,
@@ -300,11 +300,11 @@ async function link(app: App, mb: MailboxRow, remote: RemoteMessage, loc: string
   // A draft edited over there (Gmail: a new message with the same Message-ID): its text follows.
   if (local?.status === 'draft' && remote.draft) {
     await db.run('UPDATE messages SET subject = ?, body = ? WHERE id = ?', remote.subject, remote.text || remote.snippet, same.message_id);
-    refreshPreview(app, same.conversation_id);
+    await refreshPreview(app, same.conversation_id);
   }
   // A mail sent from here has no external id until it comes back: it gets the one of this mailbox.
   await db.run('UPDATE messages SET external_id = ? WHERE id = ? AND external_id IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE location_id = ? AND external_id = ?)', externalId(mb.id, remote.id), same.message_id, loc, externalId(mb.id, remote.id));
-  saveMap(app, {
+  await saveMap(app, {
     mailbox_id: mb.id,
     remote_id: remote.id,
     location_id: loc,
@@ -334,7 +334,7 @@ async function updateMapped(app: App, mb: MailboxRow, map: MapRow, remote: Remot
     const dir = (await db.get<{ direction: string }>('SELECT direction FROM messages WHERE id = ?', map.message_id))?.direction;
     if (unread !== map.unread && dir === 'in') {
       if (unread) await db.run('UPDATE conversations SET unread = unread + 1 WHERE id = ?', map.conversation_id);
-      else await db.run('UPDATE conversations SET unread = MAX(0, unread - 1) WHERE id = ?', map.conversation_id);
+      else await db.run('UPDATE conversations SET unread = GREATEST(0, unread - 1) WHERE id = ?', map.conversation_id);
     }
     patch.unread = unread;
     patch.starred = starred;
@@ -353,7 +353,7 @@ async function updateMapped(app: App, mb: MailboxRow, map: MapRow, remote: Remot
     const local = (await db.get<{ status: string }>('SELECT status FROM messages WHERE id = ?', map.message_id));
     if (local?.status === 'draft' && remote.draft) {
       await db.run('UPDATE messages SET subject = ?, body = ? WHERE id = ?', remote.subject, remote.text || remote.snippet, map.message_id);
-      refreshPreview(app, map.conversation_id);
+      await refreshPreview(app, map.conversation_id);
     }
   }
   // A draft that was sent over there (the DRAFT label is gone, or it moved to Sent Items) is a sent message now.
@@ -363,7 +363,7 @@ async function updateMapped(app: App, mb: MailboxRow, map: MapRow, remote: Remot
   }
   const keys = Object.keys(patch);
   await db.run(`UPDATE mailbox_messages SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE mailbox_id = ? AND remote_id = ?`, ...keys.map((k) => patch[k] as any), mb.id, map.remote_id);
-  if (starChanged) await db.run('UPDATE conversations SET starred = EXISTS (SELECT 1 FROM mailbox_messages WHERE conversation_id = ? AND starred = 1) WHERE id = ?', map.conversation_id, map.conversation_id);
+  if (starChanged) await db.run('UPDATE conversations SET starred = CASE WHEN EXISTS (SELECT 1 FROM mailbox_messages WHERE conversation_id = ? AND starred = 1) THEN 1 ELSE 0 END WHERE id = ?', map.conversation_id, map.conversation_id);
   counts.updated++;
 }
 
@@ -393,7 +393,7 @@ export async function removeDraft(app: App, map: Pick<MapRow, 'mailbox_id' | 're
   await db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', map.mailbox_id, map.remote_id);
   if ((await db.get('SELECT 1 AS x FROM mailbox_messages WHERE message_id = ?', map.message_id))) return false;
   const gone = (await db.run(`DELETE FROM messages WHERE id = ? AND status = 'draft'`, map.message_id)).changes > 0;
-  refreshPreview(app, map.conversation_id);
+  await refreshPreview(app, map.conversation_id);
   return gone;
 }
 
@@ -558,7 +558,7 @@ export async function syncMailbox(app: App, mailboxId: string, opts: SyncOptions
       mb = (await getMailbox(app, mailboxId)) ?? mb;
     }
     // Removals last: a message that only moved to another folder was seen again in the meantime.
-    if (removals.length) applyDeletes(app, mb, removals, counts);
+    if (removals.length) await applyDeletes(app, mb, removals, counts);
     if (!more && api.drafts && (mb.folders.length === 0 || mb.folders.includes('DRAFT') || mb.folders.includes('*'))) await reconcileDrafts(app, mb, api, counts);
     if (!more) {
       state.ready = true;

@@ -83,7 +83,7 @@ export const aiStudioPublishModule: Module = {
         domain = normalizeDomain(ctx.body.domain);
         if (domain && domain !== cur?.domain) {
           if (app.services.cloud?.enabled) throw bad('Custom domains for AI Studio apps are not available in the cloud yet – use the /apps/ address.');
-          if ((await studioHas(domain, p.id)) || (app.services.domainTaken as ((d: string, e?: object, c?: unknown) => boolean) | undefined)?.(domain, {}, { user: ctx.user, studioProject: p.id })) throw new HttpError(409, 'This domain is already taken.');
+          if ((await studioHas(domain, p.id)) || (await app.services.domainTaken?.(domain, {}, { user: ctx.user, studioProject: p.id }))) throw new HttpError(409, 'This domain is already taken.');
         }
       }
       const b = await buildProject(new Workspace(app.config.dataDir, p.location_id, p.id), p.stack as Stack);

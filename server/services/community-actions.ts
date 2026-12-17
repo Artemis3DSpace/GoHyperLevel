@@ -84,10 +84,10 @@ export async function updateProfile(app: App, locationId: string, contact: Conta
   if (input.digest !== undefined) patch.digest = input.digest ? 1 : 0;
   if (input.avatar) {
     const f = (await saveImage(app, locationId, contact.id, null, 'avatar', input.avatar, 2 * 1024 * 1024));
-    if (p.avatar_file_id) removeFiles(app, [p.avatar_file_id]);
+    if (p.avatar_file_id) await removeFiles(app, [p.avatar_file_id]);
     patch.avatar_file_id = f.id;
   } else if (input.remove_avatar && p.avatar_file_id) {
-    removeFiles(app, [p.avatar_file_id]);
+    await removeFiles(app, [p.avatar_file_id]);
     patch.avatar_file_id = null;
   }
   const keys = Object.keys(patch);
@@ -142,7 +142,7 @@ export async function joinGroup(app: App, g: any, contact: Contact): Promise<boo
     return false;
   }
   await ensureProfile(app, g.location_id, contact);
-  logActivity(app, g.location_id, contact.id, 'community.joined', `Community-Gruppe „${g.name}“ beigetreten`);
+  await logActivity(app, g.location_id, contact.id, 'community.joined', `Community-Gruppe „${g.name}“ beigetreten`);
   app.events.emit(g.location_id, 'community.member_joined', { contactId: contact.id, groupId: g.id, group: { id: g.id, name: g.name } });
   return true;
 }
@@ -151,7 +151,7 @@ export async function joinGroup(app: App, g: any, contact: Contact): Promise<boo
 export async function award(app: App, g: any, contactId: string, points: number, reason: string, targetId: string, actorId = '') {
   if (!points) return;
   await app.db.insert('community_points', { id: id(), location_id: g.location_id, group_id: g.id, contact_id: contactId, points, reason, target_id: targetId, actor_id: actorId, created_at: now() });
-  checkLevel(app, g, contactId);
+  await checkLevel(app, g, contactId);
 }
 
 export async function checkLevel(app: App, g: any, contactId: string) {
@@ -163,9 +163,9 @@ export async function checkLevel(app: App, g: any, contactId: string) {
   await app.db.run('UPDATE community_members SET level = ? WHERE group_id = ? AND contact_id = ?', lvl, g.id, contactId);
   for (let l = member.level + 1; l <= lvl; l++) {
     const name = s.levels[l - 1]?.name ?? `Level ${l}`;
-    logActivity(app, g.location_id, contactId, 'community.level', `Community „${g.name}“: ${name} erreicht`);
+    await logActivity(app, g.location_id, contactId, 'community.level', `Community „${g.name}“: ${name} erreicht`);
     app.events.emit(g.location_id, 'community.level_reached', { contactId, groupId: g.id, level: l, level_name: name, group: { id: g.id, name: g.name } });
-    notify(app, g, [contactId], { kind: 'level', text: `Glückwunsch! Du hast ${name} erreicht.` });
+    await notify(app, g, [contactId], { kind: 'level', text: `Glückwunsch! Du hast ${name} erreicht.` });
     for (const u of s.level_unlocks.filter((x) => x.level === l)) {
       try {
         await grantAccess(app, g.location_id, u.course_id, contactId, 'community', g.id);
@@ -196,7 +196,7 @@ export async function notify(app: App, g: any, contactIds: Iterable<string>, n: 
     sent.push(cid);
   }
   // Web push and other channels of the extensions follow the bell.
-  if (sent.length) for (const fn of communityUi(app).notified) fn(g, sent, n);
+  if (sent.length) for (const fn of communityUi(app).notified) await fn(g, sent, n);
 }
 
 /** Only members that may still see the group get told about it. */
@@ -244,7 +244,7 @@ export async function createPost(app: App, g: any, channel: any, author: Author,
   const member = author.kind === 'member';
   if (member) {
     if (channel.admin_only && !opts.bypassLock) throw new HttpError(403, 'In diesem Kanal schreibt nur das Team.');
-    checkRate(app, g, author.contact.id, 'post');
+    await checkRate(app, g, author.contact.id, 'post');
   }
   const title = cleanText(g, String(input.title ?? ''), 'Titel', TITLE_MAX, true, member);
   const body = cleanText(g, String(input.body ?? ''), 'Text', BODY_MAX, false, member);
@@ -272,12 +272,12 @@ export async function createPost(app: App, g: any, channel: any, author: Author,
     await app.db.insert('community_posts', post);
     if (member) {
       await app.db.run('INSERT OR IGNORE INTO community_follows (post_id, contact_id, created_at) VALUES (?, ?, ?)', post.id, author.contact.id, now());
-      markRead(app, author.contact.id, post.id);
+      await markRead(app, author.contact.id, post.id);
     }
   });
   if (member) {
-    award(app, g, author.contact.id, groupSettings(g).points.post, 'post', post.id);
-    logActivity(app, g.location_id, author.contact.id, 'community.post', `Community-Beitrag „${title}“ in „${g.name}“`);
+    await award(app, g, author.contact.id, groupSettings(g).points.post, 'post', post.id);
+    await logActivity(app, g.location_id, author.contact.id, 'community.post', `Community-Beitrag „${title}“ in „${g.name}“`);
   }
   const short = title.length > 60 ? `${title.slice(0, 60)}…` : title;
   const tagged = (await mentioned(app, g, `${title}\n${body}`)).filter((c) => c !== post.contact_id);
@@ -308,7 +308,7 @@ export async function editPost(app: App, g: any, post: any, input: { title?: unk
 export async function addComment(app: App, g: any, post: any, author: Author, input: { body?: unknown; parent_id?: unknown }) {
   const member = author.kind === 'member';
   if (post.status !== 'visible') throw bad('Dieser Beitrag ist ausgeblendet.');
-  if (member) checkRate(app, g, author.contact.id, 'comment');
+  if (member) await checkRate(app, g, author.contact.id, 'comment');
   const body = cleanText(g, String(input.body ?? ''), 'Kommentar', COMMENT_MAX, true, member);
   // One level of threads: a reply to a reply goes under the same top-level comment.
   const direct = input.parent_id ? (await app.db.get('SELECT * FROM community_comments WHERE id = ? AND post_id = ?', String(input.parent_id), post.id)) : undefined;
@@ -334,10 +334,10 @@ export async function addComment(app: App, g: any, post: any, author: Author, in
     await app.db.run(`UPDATE community_posts SET comment_count = (SELECT COUNT(*) FROM community_comments WHERE post_id = ? AND status = 'visible'), last_activity_at = ? WHERE id = ?`, post.id, now(), post.id);
     if (member) {
       await app.db.run('INSERT OR IGNORE INTO community_follows (post_id, contact_id, created_at) VALUES (?, ?, ?)', post.id, author.contact.id, now());
-      markRead(app, author.contact.id, post.id);
+      await markRead(app, author.contact.id, post.id);
     }
   });
-  if (member) award(app, g, author.contact.id, groupSettings(g).points.comment, 'comment', c.id);
+  if (member) await award(app, g, author.contact.id, groupSettings(g).points.comment, 'comment', c.id);
   const me = member ? author.contact.id : '';
   const short = post.title.length > 50 ? `${post.title.slice(0, 50)}…` : post.title;
   const tagged = new Set((await mentioned(app, g, body)).filter((x) => x !== me));
@@ -365,11 +365,11 @@ export async function toggleLike(app: App, g: any, kind: 'post' | 'comment', tar
   if (target.contact_id) {
     if (had) await app.db.run(`DELETE FROM community_points WHERE reason = 'like' AND target_id = ? AND actor_id = ?`, target.id, contact.id);
     else {
-      award(app, g, target.contact_id, groupSettings(g).points.like, 'like', target.id, contact.id);
+      await award(app, g, target.contact_id, groupSettings(g).points.like, 'like', target.id, contact.id);
       const name = (await ensureProfile(app, g.location_id, contact)).display_name;
       const post = kind === 'post' ? target : (await app.db.get('SELECT id, title FROM community_posts WHERE id = ?', target.post_id));
       const short = post.title.length > 50 ? `${post.title.slice(0, 50)}…` : post.title;
-      notify(app, g, (await stillMembers(app, g, [target.contact_id])), { kind: 'like', postId: post.id, commentId: kind === 'comment' ? target.id : undefined, actor: name, text: kind === 'post' ? `${name} gefällt dein Beitrag „${short}“` : `${name} gefällt dein Kommentar zu „${short}“` });
+      await notify(app, g, (await stillMembers(app, g, [target.contact_id])), { kind: 'like', postId: post.id, commentId: kind === 'comment' ? target.id : undefined, actor: name, text: kind === 'post' ? `${name} gefällt dein Beitrag „${short}“` : `${name} gefällt dein Kommentar zu „${short}“` });
     }
   }
   const count = (await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_likes WHERE target_id = ?', target.id))!.n;
@@ -391,12 +391,12 @@ export async function setHidden(app: App, kind: 'post' | 'comment', target: any,
   if (kind === 'post') await app.db.run('UPDATE community_posts SET status = ?, hidden_reason = ?, pinned = CASE WHEN ? THEN 0 ELSE pinned END WHERE id = ?', hidden ? 'hidden' : 'visible', hidden ? reason : '', hidden ? 1 : 0, target.id);
   else {
     await app.db.run('UPDATE community_comments SET status = ? WHERE id = ?', hidden ? 'hidden' : 'visible', target.id);
-    recount(app, target.post_id);
+    await recount(app, target.post_id);
   }
 }
 
 export async function deletePost(app: App, post: any) {
-  for (const h of communityUi(app).postExtras) h.remove?.(post);
+  for (const h of communityUi(app).postExtras) await h.remove?.(post);
   const comments = (await app.db.all<{ id: string }>('SELECT id FROM community_comments WHERE post_id = ?', post.id)).map((r) => r.id);
   const targets = [post.id, ...comments];
   await app.db.tx(async () => {
@@ -406,7 +406,7 @@ export async function deletePost(app: App, post: any) {
     await app.db.run('DELETE FROM community_notifications WHERE post_id = ?', post.id);
     await app.db.run('DELETE FROM community_posts WHERE id = ?', post.id);
   });
-  removeFiles(app, parseJson({ ...post }, ['images']).images ?? []);
+  await removeFiles(app, parseJson({ ...post }, ['images']).images ?? []);
 }
 
 export async function deleteComment(app: App, comment: any) {
@@ -417,7 +417,7 @@ export async function deleteComment(app: App, comment: any) {
     await app.db.run(`DELETE FROM community_reports WHERE target_id IN (${targets.map(() => '?').join(',')})`, ...targets);
     await app.db.run(`DELETE FROM community_notifications WHERE comment_id IN (${targets.map(() => '?').join(',')})`, ...targets);
     await app.db.run('DELETE FROM community_comments WHERE id = ?', comment.id);
-    recount(app, comment.post_id);
+    await recount(app, comment.post_id);
   });
 }
 
@@ -439,10 +439,10 @@ export async function report(app: App, g: any, kind: 'post' | 'comment', target:
   const limit = groupSettings(g).auto_hide_reports;
   let hidden = false;
   if (r.changes && limit && open >= limit && target.status === 'visible') {
-    setHidden(app, kind, target, true, `${open} Meldungen`);
+    await setHidden(app, kind, target, true, `${open} Meldungen`);
     hidden = true;
   }
-  if (r.changes) logActivity(app, g.location_id, contactId, 'community.report', `${kind === 'post' ? 'Beitrag' : 'Kommentar'} in „${g.name}“ gemeldet`);
+  if (r.changes) await logActivity(app, g.location_id, contactId, 'community.report', `${kind === 'post' ? 'Beitrag' : 'Kommentar'} in „${g.name}“ gemeldet`);
   return { created: r.changes > 0, hidden };
 }
 
@@ -463,12 +463,12 @@ export async function setBan(app: App, g: any, contactId: string, ban: boolean, 
       await app.db.run(`UPDATE community_posts SET status = 'hidden', hidden_reason = 'Mitglied gesperrt', pinned = 0 WHERE group_id = ? AND contact_id = ?`, g.id, contactId);
       const posts = (await app.db.all<{ post_id: string }>(`SELECT DISTINCT post_id FROM community_comments WHERE group_id = ? AND contact_id = ?`, g.id, contactId));
       await app.db.run(`UPDATE community_comments SET status = 'hidden' WHERE group_id = ? AND contact_id = ?`, g.id, contactId);
-      for (const p of posts) recount(app, p.post_id);
+      for (const p of posts) await recount(app, p.post_id);
     }
-    logActivity(app, g.location_id, contactId, 'community.banned', `Aus Community-Gruppe „${g.name}“ ausgeschlossen${opts.reason ? ` (${opts.reason})` : ''}`);
+    await logActivity(app, g.location_id, contactId, 'community.banned', `Aus Community-Gruppe „${g.name}“ ausgeschlossen${opts.reason ? ` (${opts.reason})` : ''}`);
   } else {
     await app.db.run(`UPDATE community_members SET banned_at = NULL, ban_reason = '', banned_by = '' WHERE group_id = ? AND contact_id = ?`, g.id, contactId);
-    logActivity(app, g.location_id, contactId, 'community.unbanned', `Sperre in Community-Gruppe „${g.name}“ aufgehoben`);
+    await logActivity(app, g.location_id, contactId, 'community.unbanned', `Sperre in Community-Gruppe „${g.name}“ aufgehoben`);
   }
 }
 

@@ -89,7 +89,7 @@ export const socialQueuesModule: Module = {
       ...q,
       active: !!q.active,
       recycle: !!q.recycle,
-      items: itemsOf(q.id),
+      items: (await itemsOf(q.id)),
       runs: (await db.all('SELECT * FROM social_queue_runs WHERE queue_id = ? ORDER BY at DESC LIMIT 10', q.id)),
     });
     const plan = async (q: any, after = new Date()) => (q.active ? nextSlot(cleanSlots(q.slots), after, (await tzOf(q.location_id)))?.toISOString() ?? null : null);
@@ -201,7 +201,7 @@ export const socialQueuesModule: Module = {
       if (!(await itemsOf(q.id)).length) throw bad('The category has no posts');
       if (!(q.integration_ids as string[]).length) throw bad('Choose channels first');
       const r = await runQueue(q, true);
-      return { ...r, queue: full(parseJson((await db.get('SELECT * FROM social_queues WHERE id = ?', q.id)), ['integration_ids', 'slots'])) };
+      return { ...r, queue: (await full(parseJson((await db.get('SELECT * FROM social_queues WHERE id = ?', q.id)), ['integration_ids', 'slots']))) };
     });
 
     // The scheduler: due queues, a few per tick.

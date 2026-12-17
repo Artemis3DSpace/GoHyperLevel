@@ -127,7 +127,7 @@ export const healthScoreModule: Module = {
       app.events.on(type, async (e) => {
         const cid = e.data.contactId;
         if (!cid || !(await loadHelpdeskSettings(app, e.locationId)).health.enabled) return;
-        compute(e.locationId, cid);
+        await compute(e.locationId, cid);
       });
     }
 
@@ -149,28 +149,47 @@ export const healthScoreModule: Module = {
       );
       const stamp = [...off].sort().join(',');
       if (stamp !== ((await syncValue('disabled')) ?? '')) {
-        setSync('disabled', stamp);
-        setSync('cursor', '0');
+        await setSync('disabled', stamp);
+        await setSync('cursor', '0');
       }
       const pause = sliceTimer(40);
       let budget = PER_TICK;
-      // 1. new contacts
-      const rows = (await db.all(
-        'SELECT c.id, c.location_id FROM contacts c WHERE NOT EXISTS (SELECT 1 FROM health_scores hs WHERE hs.contact_id = c.id) ORDER BY c.created_at, c.id LIMIT ?',
-        PER_TICK,
-      ));
+      // 1. new contacts, in creation order from a stored cursor (keyset on created_at, id; no full-table scan)
+      const rawCursor = await syncValue('cursor');
+      let cursor: { at: string; id: string } | null = null;
+      if (rawCursor && rawCursor !== '0') {
+        try {
+          const parsed = JSON.parse(rawCursor);
+          if (typeof parsed?.at === 'string' && typeof parsed?.id === 'string') cursor = parsed;
+        } catch {
+          /* old cursor format: start over */
+        }
+      }
+      const lastContact = await db.get<{ at: string; id: string }>('SELECT created_at AS at, id FROM contacts ORDER BY created_at DESC, id DESC LIMIT 1');
+      // Contacts deleted from the end (or a cursor ahead of the table): start over.
+      if (cursor && (!lastContact || cursor.at > lastContact.at || (cursor.at === lastContact.at && cursor.id > lastContact.id))) cursor = null;
+      const rows = cursor
+        ? await db.all<{ id: string; location_id: string; created_at: string }>(
+            'SELECT id, location_id, created_at FROM contacts WHERE created_at > ? OR (created_at = ? AND id > ?) ORDER BY created_at, id LIMIT ?',
+            cursor.at,
+            cursor.at,
+            cursor.id,
+            PER_TICK,
+          )
+        : await db.all<{ id: string; location_id: string; created_at: string }>('SELECT id, location_id, created_at FROM contacts ORDER BY created_at, id LIMIT ?', PER_TICK);
       for (const r of rows) {
-        if (!off.has(r.location_id)) {
-          compute(r.location_id, r.id);
+        if (!off.has(r.location_id) && !(await db.get('SELECT 1 AS x FROM health_scores WHERE contact_id = ?', r.id))) {
+          await compute(r.location_id, r.id);
           budget--;
           await pause();
         }
       }
+      if (rows.length) await setSync('cursor', JSON.stringify({ at: rows[rows.length - 1].created_at, id: rows[rows.length - 1].id }));
       // 2. stale scores
       if (budget <= 0) return;
       const stale = new Date(Date.now() - STALE_MS).toISOString();
       for (const r of (await db.all('SELECT contact_id AS id, location_id FROM health_scores WHERE computed_at < ? ORDER BY computed_at LIMIT ?', stale, budget))) {
-        if (!off.has(r.location_id)) compute(r.location_id, r.id);
+        if (!off.has(r.location_id)) await compute(r.location_id, r.id);
         await pause();
       }
     });
@@ -213,7 +232,7 @@ export const healthScoreModule: Module = {
     router.post('/api/health/recompute', 'location', async (ctx) => {
       if (!(await loadHelpdeskSettings(app, ctx.locationId)).health.enabled) throw bad('Der Health-Score ist ausgeschaltet');
       const ids = (await db.all('SELECT id FROM contacts WHERE location_id = ? ORDER BY last_activity_at DESC LIMIT 5000', ctx.locationId));
-      for (const r of ids) compute(ctx.locationId, r.id);
+      for (const r of ids) await compute(ctx.locationId, r.id);
       return { count: ids.length };
     });
 

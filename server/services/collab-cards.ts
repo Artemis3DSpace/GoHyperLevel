@@ -28,9 +28,9 @@ type Resolver = (app: App, ctx: Ctx, id: string, tz: string) => EmbedCard | Prom
 
 const RESOLVERS: Partial<Record<CardKind, Resolver>> = {
   canvas: async (app, ctx, id, tz) => {
-    if (!areaAllowed(app, ctx, '/api/canvas')) return { ok: false, kind: 'canvas', error: 'No access to Canvas' };
+    if (!(await areaAllowed(app, ctx, '/api/canvas'))) return { ok: false, kind: 'canvas', error: 'No access to Canvas' };
     const b = (await app.db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ? AND location_id = ?', id, ctx.locationId));
-    if (!b || !accessOf(app, ctx, b)) return { ok: false, kind: 'canvas', error: 'Board not found (deleted, private or in another sub-account)' };
+    if (!b || !(await accessOf(app, ctx, b))) return { ok: false, kind: 'canvas', error: 'Board not found (deleted, private or in another sub-account)' };
     return {
       ok: true,
       kind: 'canvas',
@@ -47,7 +47,7 @@ const RESOLVERS: Partial<Record<CardKind, Resolver>> = {
     };
   },
   doc: async (app, ctx, id, tz) => {
-    if (!areaAllowed(app, ctx, '/api/docs')) return { ok: false, kind: 'doc', error: 'No access to Documents' };
+    if (!(await areaAllowed(app, ctx, '/api/docs'))) return { ok: false, kind: 'doc', error: 'No access to Documents' };
     const d = (await app.db.get<any>('SELECT * FROM docs WHERE id = ? AND location_id = ?', id, ctx.locationId));
     if (!d) return { ok: false, kind: 'doc', error: 'Document not found (deleted or in another project)' };
     return {

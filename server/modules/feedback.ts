@@ -232,7 +232,7 @@ export async function createReport(app: App, ctx: Ctx, kindIn?: FeedbackKind) {
     const admins = (await app.db.all(`SELECT id FROM users WHERE role = 'admin'`)).map((r) => r.id as string).filter((u) => u !== user.id);
     const t = (await ticketOf(app, f));
     if (admins.length && t)
-      void Promise.resolve(app.services.pushNotify?.({ userIds: admins, kind: 'feedback', title: `${kind === 'question' ? 'Neue Frage' : 'Neue Fehlermeldung'} #${t.number} von ${user.name || user.email}`, body: f.title, url: `/app/tickets/${t.id}`, tag: `ticket-${t.id}` })).catch(() => {});
+      void Promise.resolve((await app.services.pushNotify?.({ userIds: admins, kind: 'feedback', title: `${kind === 'question' ? 'Neue Frage' : 'Neue Fehlermeldung'} #${t.number} von ${user.name || user.email}`, body: f.title, url: `/app/tickets/${t.id}`, tag: `ticket-${t.id}` }))).catch(() => {});
   }
   return f;
 }
@@ -288,7 +288,7 @@ export const feedbackModule: Module = {
     const { db, router } = app;
 
     const ensurePrefs = async (userId: string) => {
-      if (!prefsOf(app, userId)) await db.run('INSERT OR IGNORE INTO feedback_prefs (user_id, auto_capture, email, changelog_seen_at, updated_at) VALUES (?, NULL, 1, ?, ?)', userId, now(), now());
+      if (!(await prefsOf(app, userId))) await db.run('INSERT OR IGNORE INTO feedback_prefs (user_id, auto_capture, email, changelog_seen_at, updated_at) VALUES (?, NULL, 1, ?, ?)', userId, now(), now());
       return (await prefsOf(app, userId))!;
     };
 

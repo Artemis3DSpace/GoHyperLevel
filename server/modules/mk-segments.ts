@@ -161,14 +161,14 @@ export const mkSegmentsModule: Module = {
     router.post('/api/segments/count', 'location', async (ctx) => {
       const def = cleanDefinition(ctx.body?.definition);
       const sample = (await listMembers(app, ctx.locationId, def, { limit: 5 })).map((c) => ({ id: c.id, name: contactName(c), email: c.email }));
-      return { count: countMembers(app, ctx.locationId, def), sample, summary: (await summarize(ctx.locationId, def)) };
+      return { count: (await countMembers(app, ctx.locationId, def)), sample, summary: (await summarize(ctx.locationId, def)) };
     });
 
     router.post('/api/segments', 'location', async (ctx) => {
       const name = str(ctx.body?.name, 'Name', { required: true, max: 120 });
       const def = cleanDefinition(ctx.body?.definition);
       if (((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM mk_segments WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= 200) throw bad('Höchstens 200 Segmente');
-      const row = { id: id(), location_id: ctx.locationId, name, description: str(ctx.body?.description, 'Beschreibung', { max: 500 }), definition: def, watch: ctx.body?.watch ? 1 : 0, count: countMembers(app, ctx.locationId, def), counted_at: now(), created_at: now(), updated_at: now() };
+      const row = { id: id(), location_id: ctx.locationId, name, description: str(ctx.body?.description, 'Beschreibung', { max: 500 }), definition: def, watch: ctx.body?.watch ? 1 : 0, count: (await countMembers(app, ctx.locationId, def)), counted_at: now(), created_at: now(), updated_at: now() };
       await db.insert('mk_segments', row);
       return (await out((await getSegment(app, ctx.locationId, row.id))!));
     });
@@ -189,7 +189,7 @@ export const mkSegmentsModule: Module = {
         const text = JSON.stringify(def);
         if (text.includes(`"segment_id":"${s.id}"`)) throw bad('Ein Segment kann sich nicht selbst enthalten');
         patch.definition = def;
-        patch.count = countMembers(app, ctx.locationId, def, new Date(), [s.id]);
+        patch.count = await countMembers(app, ctx.locationId, def, new Date(), [s.id]);
         patch.counted_at = now();
         // The members of a changed definition are a new baseline for the watcher.
         patch.watched_at = null;
@@ -287,7 +287,7 @@ export const mkSegmentsModule: Module = {
       for (const s of (await watched())) {
         if (Date.now() - started > WATCH_BUDGET_MS) break;
         try {
-          watch(s);
+          await watch(s);
         } catch (e) {
           console.error('[segments] Beobachtung fehlgeschlagen', s.id, (e as Error).message);
         }

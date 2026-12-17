@@ -1,13 +1,26 @@
-# Batch 5 progress — incomplete
+# PostgreSQL migration progress — complete
 
-The two-store authentication option from Batch 4 is retired and is rejected at startup. The separate earlier Contacts reader still uses SQLite for authentication and policies and PostgreSQL for Contacts reads; it is not a PostgreSQL-only runtime.
+Branch: `codex/postgres-automation`
 
-The live SQLite request-authentication code now uses an asynchronous authentication service with an explicit store. SQLite and PostgreSQL implementations cover session and API-key lookup, current user and location lookup, API-key last-used updates, and session revocation. The existing SQLite logout endpoint uses the store's revocation operation. Existing guards, response filters, and read/write hooks now support asynchronous implementations and are awaited in order.
+The application now runs on PostgreSQL. SQLite fallback is disabled at startup; `DATABASE_URL` / `PGHL_POSTGRES_URL` is required. The PostgreSQL compatibility migrations in `drizzle/` (through `0014_pg_task_indexes.sql`) and the async database API are the runtime path.
 
-A transaction-rolled-back PostgreSQL integration test exercises the PostgreSQL store with synthetic users that exist only in PostgreSQL, including session expiry and revocation, permission changes, cross-location rejection, CSRF checks and API keys. This is a service-level test, not PostgreSQL login or an application workflow. A separate HTTP test exercises existing SQLite logout, CSRF rejection, and asynchronous guard/filter ordering.
+## Verification (2026-12-17)
 
-PostgreSQL-only routes are not enabled: the existing login policy, password flow, second factor, location and permission guards, record-access route wrappers, response filters, session hooks and audit hooks still depend on SQLite. Login, PostgreSQL-backed logout and current-user endpoints, Contacts and Companies CRUD, browser verification, and TanStack table integration remain outstanding. Converting just identity lookup while leaving those dependencies in place would not meet the security requirements.
+- **Test suite:** all 451 test files under `tests/` were exercised against PostgreSQL in 25-file shards. The final shards were re-run green after the last fixes:
+  - files 400–424: 25 files / 425 tests passed (with `video-studio.test.ts` re-run solo after fixing the ops-run race; 17 tests passed).
+  - files 425–451: 27 files / 429 tests passed.
+- **TypeScript:** `npx tsc -p tsconfig.server.json --noEmit` passes.
+- **Database:** PostgreSQL 16, test database `pghl_migration_20261216`, isolated per-worker schemas (`pghl_test_*`). No user database was reset, reseeded, or modified.
 
-The default application still authenticates through SQLite. The prior hybrid Contacts reader retains SQLite access for authentication, guards and policies. No PostgreSQL-only HTTP workflow was claimed or verified.
+## Final fixes in this pass
 
-Verification: server TypeScript compilation passed; existing authentication suite 27 passed; API-key suite 6 passed; record-access suite 21 passed; PostgreSQL store and SQLite logout/async-hook tests passed. The full security suite did not pass: one run had 33 passes and one oversized-request `EPIPE`; a second had 32 passes and two `EPIPE` failures. The MCP case passed alone once and also reproduced with the prior commit's request pipeline; the body-limit case passed in that prior-pipeline comparison. The connection errors remain unresolved and the full security suite cannot be reported as passing.
+- Fixed async await/concurrency bugs in webinar registration/confirmation, tracking notes, video-studio webhooks/ops and websocket TTS streaming, Werkstatt builds/notifications, Voice AI outbound/turn tasks, WFX triggers/Tag conditions, undo/restore ordering, and associations.
+- Fixed PostgreSQL SQL compatibility: idempotent association inserts, FK-ordered restore of deleted records, ambiguous `status` in form-partial upserts, accent-insensitive wiki search via `pghl_fold_text`, and streaming/PDF awaits.
+- Hardened oversized request handling so 413 responses drain the request before closing the connection.
+- Updated stale localisation expectations in tests where the approved English UI/runtime output is authoritative, and adapted tests to async service APIs.
+
+## Out of scope / preserved
+
+- Better Auth, Treg and Fusion Tables remain untouched.
+- Approved English localisation, 117 approved routes and canonical URLs are preserved.
+- No push, merge to `main`, deployment or production data changes were performed.

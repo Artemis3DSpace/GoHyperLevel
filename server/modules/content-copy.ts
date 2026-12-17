@@ -150,13 +150,12 @@ export const contentCopyModule: Module = {
           (await asyncForEach((Array.isArray(c.modules) ? c.modules : []), async (m: any, mi: number) => {
             const mid = id();
             await db.insert('course_modules', { id: mid, location_id: loc, course_id: cid, title: String(m.title ?? `Modul ${mi + 1}`).slice(0, 160), position: Number(m.position ?? mi), drip_days: Number(m.drip_days) || 0, published: m.published === 0 ? 0 : 1, created_at: now(), updated_at: now() });
-            (Array.isArray(m.lessons) ? m.lessons : []).forEach(async (l: any, li: number) => {
-              const downloads = (Array.isArray(l.downloads) ? l.downloads : [])
-                .map(async (d: any) => {
-                  const up = (await copyUpload(app, loc, String(d?.upload_id ?? ''), uploads));
-                  return up ? { upload_id: up, name: String(d.name ?? '').slice(0, 200) } : null;
-                })
-                .filter(Boolean);
+            await asyncForEach((Array.isArray(m.lessons) ? m.lessons : []), async (l: any, li: number) => {
+              const downloads: { upload_id: string; name: string }[] = [];
+              for (const d of (Array.isArray(l.downloads) ? l.downloads : [])) {
+                const up = (await copyUpload(app, loc, String(d?.upload_id ?? ''), uploads));
+                if (up) downloads.push({ upload_id: up, name: String(d.name ?? '').slice(0, 200) });
+              }
               await db.insert('course_lessons', {
                 id: id(),
                 location_id: loc,

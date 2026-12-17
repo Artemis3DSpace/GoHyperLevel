@@ -64,14 +64,14 @@ export const inboxSpamModule: Module = {
       await db.tx(async () => {
         if (cur) await db.run('UPDATE blocked_contacts SET reason = ?, note = ? WHERE id = ?', reason, note, cur.id);
         else await db.insert('blocked_contacts', { id: id(), location_id: locationId, contact_id: contactId, reason, note, source: o.source, blocked_by: o.by ?? null, created_at: now() });
-        for (const c of (await db.all<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locationId, contactId))) archiveConversation(c.id);
+        for (const c of (await db.all<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locationId, contactId))) await archiveConversation(c.id);
       });
-      if (!cur) logActivity(app, locationId, contactId, 'contact.blocked', `Marked as ${REASON_TEXT[reason]} and blocked`);
+      if (!cur) await logActivity(app, locationId, contactId, 'contact.blocked', `Marked as ${REASON_TEXT[reason]} and blocked`);
       return { ...(await blockOf(locationId, contactId)), blocked: true };
     };
     const unblock = async (locationId: string, contactId: string) => {
       const n = (await db.run('DELETE FROM blocked_contacts WHERE location_id = ? AND contact_id = ?', locationId, contactId)).changes;
-      if (n) logActivity(app, locationId, contactId, 'contact.unblocked', 'Unblocked');
+      if (n) await logActivity(app, locationId, contactId, 'contact.unblocked', 'Unblocked');
       return n > 0;
     };
 
@@ -124,7 +124,7 @@ export const inboxSpamModule: Module = {
         const call = (await db.get('SELECT * FROM calls WHERE id = ?', input.call.id));
         if (call) await syncMessage(app, call as any);
         if (call?.message_id) await db.run(`UPDATE messages SET status = 'spam' WHERE id = ?`, call.message_id);
-        for (const c of (await db.all<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', input.loc.id, cid))) archiveConversation(c.id);
+        for (const c of (await db.all<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', input.loc.id, cid))) await archiveConversation(c.id);
         await db.run('UPDATE blocked_contacts SET blocked_calls = blocked_calls + 1, last_blocked_at = ? WHERE id = ?', now(), b.id);
         return twiml('<Reject reason="rejected"/>');
       },

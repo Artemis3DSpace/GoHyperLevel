@@ -20,7 +20,7 @@ const project = async (body: Record<string, any> = {}) => {
   expect(r.status, JSON.stringify(r.data)).toBe(200);
   return r.data;
 };
-const running = () => t.app.db.all('SELECT * FROM pm_time_entries WHERE ended_at IS NULL');
+const running = async () => (await t.app.db.all('SELECT * FROM pm_time_entries WHERE ended_at IS NULL'));
 const hours = (s: number) => Math.round((s / 3600) * 100) / 100;
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -31,11 +31,11 @@ beforeAll(async () => {
   ben = await p.login(p.ben.email);
 });
 // Every test starts with a clean time sheet: entries of earlier tests would overlap new ones.
-beforeEach(() => {
-  t.app.db.run('DELETE FROM pm_time_entries');
-  t.app.db.run('DELETE FROM pm_timesheets');
+beforeEach(async () => {
+  await t.app.db.run('DELETE FROM pm_time_entries');
+  await t.app.db.run('DELETE FROM pm_timesheets');
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('timer', () => {
   it('runs one timer per person: starting another stops the first, the same one is a no-op', async () => {
@@ -53,26 +53,26 @@ describe('timer', () => {
     expect(again.data).toMatchObject({ already_running: true });
     expect(again.data.entry.id).toBe(start.data.entry.id);
 
-    t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(90), start.data.entry.id);
+    await t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(90), start.data.entry.id);
     const next = await anna('POST', '/api/pm/timer/start', { task_id: b.id });
     expect(next.data.stopped).toMatchObject({ task_title: 'Aufgabe A', running: false });
     expect(next.data.stopped.seconds).toBeGreaterThanOrEqual(90 * 60 - 2);
     expect(next.data.stopped.seconds).toBeLessThan(90 * 60 + 10);
-    expect(running().filter((r) => r.user_id === p.anna.id)).toHaveLength(1);
+    expect((await running()).filter((r) => r.user_id === p.anna.id)).toHaveLength(1);
     expect((await anna('GET', '/api/pm/timer')).data.running.task_id).toBe(b.id);
 
     // other people's timers are their own
     await ben('POST', '/api/pm/timer/start', { task_id: a.id });
-    expect(running()).toHaveLength(2);
+    expect((await running())).toHaveLength(2);
     // the database itself refuses a second running timer for one person
-    expect(() => t.app.db.run(`INSERT INTO pm_time_entries (id, location_id, user_id, started_at, created_at, updated_at) VALUES ('dup', ?, ?, ?, ?, ?)`, p.A, p.anna.id, ago(1), ago(1), ago(1))).toThrow(/UNIQUE/);
+    await expect((async () => await t.app.db.run(`INSERT INTO pm_time_entries (id, location_id, user_id, started_at, created_at, updated_at) VALUES ('dup', ?, ?, ?, ?, ?)`, p.A, p.anna.id, ago(1), ago(1), ago(1)))()).rejects.toMatchObject({ name: 'PostgresOperationError', code: '23505' });
   });
 
   it('stops the timer with its duration, can be given a real end, and refuses nonsense', async () => {
     const x = await task({ title: 'Stoppen' });
     expect((await anna('POST', '/api/pm/timer/stop', {})).status).toBe(409);
     const start = (await anna('POST', '/api/pm/timer/start', { task_id: x.id })).data.entry;
-    t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(120), start.id);
+    await t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(120), start.id);
     // end before the start / in the future
     expect((await anna('POST', '/api/pm/timer/stop', { at: ago(130) })).data.error).toContain('before start time');
     expect((await anna('POST', '/api/pm/timer/stop', { at: new Date(Date.now() + 3_600_000).toISOString() })).data.error).toContain('in the future');
@@ -89,10 +89,10 @@ describe('timer', () => {
     const e = (await anna('POST', '/api/pm/timer/start', { task_id: x.id })).data.entry;
     const dropped = (await anna('POST', '/api/pm/timer/stop', { at: e.started_at })).data;
     expect(dropped).toMatchObject({ entry: null, discarded: true });
-    expect(t.app.db.get('SELECT 1 AS x FROM pm_time_entries WHERE id = ?', e.id)).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 AS x FROM pm_time_entries WHERE id = ?', e.id))).toBeUndefined();
 
     const long = (await anna('POST', '/api/pm/timer/start', { task_id: x.id })).data.entry;
-    t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(26 * 60), long.id);
+    await t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(26 * 60), long.id);
     expect((await anna('POST', '/api/pm/timer/stop', {})).data.error).toContain('over 24 hours');
     expect((await anna('POST', '/api/pm/timer/stop', { at: ago(25 * 60) })).data.entry.seconds).toBe(3600);
   });
@@ -100,22 +100,22 @@ describe('timer', () => {
   it('stops forgotten timers after the limit and tells the person', async () => {
     const x = await task({ title: 'Vergessen' });
     const e = (await anna('POST', '/api/pm/timer/start', { task_id: x.id })).data.entry;
-    t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(10 * 60), e.id);
-    expect(t.app.services.pmTime.autoStopTimers()).toBe(0); // 10 hours: within the 16-hour limit
-    t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(17 * 60), e.id);
-    expect(t.app.services.pmTime.autoStopTimers()).toBe(1);
-    const row = t.app.db.get('SELECT * FROM pm_time_entries WHERE id = ?', e.id)!;
+    await t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(10 * 60), e.id);
+    expect((await t.app.services.pmTime.autoStopTimers())).toBe(0); // 10 hours: within the 16-hour limit
+    await t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(17 * 60), e.id);
+    expect((await t.app.services.pmTime.autoStopTimers())).toBe(1);
+    const row = (await t.app.db.get('SELECT * FROM pm_time_entries WHERE id = ?', e.id))!;
     expect(row).toMatchObject({ auto_stopped: 1, seconds: 16 * 3600 });
     expect(row.ended_at).toBeTruthy();
     const note = (await anna('GET', '/api/pm/notifications')).data.items.find((n: any) => n.kind === 'timer');
     expect(note.title).toContain('stopped automatically');
-    expect(t.app.db.get(`SELECT 1 AS x FROM audit_log WHERE action = 'pm.time.auto_stop' AND entity_id = ?`, e.id)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM audit_log WHERE action = 'pm.time.auto_stop' AND entity_id = ?`, e.id))).toBeTruthy();
     // a limit set by the leadership applies
     await api().put('/api/pm/settings', { max_timer_hours: 2 });
     const e2 = (await anna('POST', '/api/pm/timer/start', { task_id: x.id })).data.entry;
-    t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(3 * 60), e2.id);
-    expect(t.app.services.pmTime.autoStopTimers()).toBe(1);
-    expect(t.app.db.get('SELECT seconds FROM pm_time_entries WHERE id = ?', e2.id)!.seconds).toBe(2 * 3600);
+    await t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(3 * 60), e2.id);
+    expect((await t.app.services.pmTime.autoStopTimers())).toBe(1);
+    expect((await t.app.db.get('SELECT seconds FROM pm_time_entries WHERE id = ?', e2.id))!.seconds).toBe(2 * 3600);
     await api().put('/api/pm/settings', { max_timer_hours: 16 });
   });
 
@@ -125,7 +125,7 @@ describe('timer', () => {
     const y = (await api().post('/api/pm/tasks', { title: 'In B' })).data;
     t.api.setLocation(p.A);
     const first = (await api().post('/api/pm/timer/start', { task_id: x.id })).data.entry;
-    t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(30), first.id);
+    await t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(30), first.id);
     t.api.setLocation(p.B);
     try {
       // asking from B shows the timer that runs in A (with its details, Chef may open both)
@@ -133,8 +133,8 @@ describe('timer', () => {
       const started = (await api().post('/api/pm/timer/start', { task_id: y.id })).data;
       expect(started.stopped).toMatchObject({ task_title: 'In A', location_id: p.A });
       expect(started.stopped.seconds).toBeGreaterThanOrEqual(30 * 60 - 2);
-      expect(running()).toHaveLength(1);
-      expect(running()[0].location_id).toBe(p.B);
+      expect((await running())).toHaveLength(1);
+      expect((await running())[0].location_id).toBe(p.B);
       // a task of another sub-account is not found
       expect((await api().post('/api/pm/timer/start', { task_id: x.id })).status).toBe(404);
     } finally {
@@ -144,7 +144,7 @@ describe('timer', () => {
     await ben('POST', '/api/pm/timer/start', { task_id: x.id });
     expect((await anna('POST', '/api/pm/timer/stop', { user_id: p.ben.id })).status).toBe(400);
     expect((await anna('POST', '/api/pm/timer/start', { task_id: x.id, user_id: p.ben.id })).status).toBe(400);
-    expect(running().some((r) => r.user_id === p.ben.id)).toBe(true);
+    expect((await running()).some((r) => r.user_id === p.ben.id)).toBe(true);
     const stopped = await api().post('/api/pm/timer/stop', { user_id: p.ben.id, at: new Date().toISOString() });
     expect(stopped.status).toBe(200);
   });
@@ -210,11 +210,11 @@ describe('manual entries and overlaps', () => {
   it('counts the running timer as busy time, and refuses to start while a clock entry covers now', async () => {
     const x = await task({ title: 'Läuft' });
     const e = (await anna('POST', '/api/pm/timer/start', { task_id: x.id })).data.entry;
-    t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(30), e.id);
+    await t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', ago(30), e.id);
     const log = (from: number, to: number) => anna('POST', '/api/pm/time', { task_id: x.id, start_at: ago(from), end_at: ago(to) });
     expect((await log(60, 10)).data.error).toContain('Overlap');
     expect((await log(90, 35)).status).toBe(200);
-    t.app.db.run('DELETE FROM pm_time_entries WHERE user_id = ?', p.anna.id);
+    await t.app.db.run('DELETE FROM pm_time_entries WHERE user_id = ?', p.anna.id);
     // a clock entry that reaches into the next minutes blocks starting a timer
     const soon = await anna('POST', '/api/pm/time', { task_id: x.id, start_at: ago(10), end_at: new Date(Date.now() + 3 * 60_000).toISOString() });
     expect(soon.status).toBe(200);
@@ -317,7 +317,7 @@ describe('timesheets and approval', () => {
     const x = await task({ title: 'Läuft in der Woche' });
     const e = (await ben('POST', '/api/pm/timer/start', { task_id: x.id })).data.entry;
     const thisWeek = mondayOf(day(0));
-    t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', `${day(0)}T00:00:00.000Z`, e.id);
+    await t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE id = ?', `${day(0)}T00:00:00.000Z`, e.id);
     expect((await ben('POST', '/api/pm/timesheet/submit', { week: thisWeek })).data.error).toContain('timer');
   });
 });
@@ -379,7 +379,7 @@ describe('reports and export', () => {
     expect(text).toContain("'+SUMME(A1)");
     expect(text).toContain('1.50');
     // exports are in the audit log
-    expect(t.app.db.get(`SELECT 1 AS x FROM audit_log WHERE action LIKE 'export:%' AND route LIKE '%time/export.csv'`)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM audit_log WHERE action LIKE 'export:%' AND route LIKE '%time/export.csv'`))).toBeTruthy();
   });
 });
 
@@ -455,15 +455,15 @@ describe('rates and billing', () => {
     expect((await api().get('/api/invoices')).data.some((i: any) => i.id === inv.id)).toBe(true);
 
     // entries are billed: no second invoice, no edits
-    const row = t.app.db.get('SELECT * FROM pm_time_entries WHERE id = ?', a1.id)!;
+    const row = (await t.app.db.get('SELECT * FROM pm_time_entries WHERE id = ?', a1.id))!;
     expect(row).toMatchObject({ invoice_id: inv.id, billed_rate_cents: 12000, billed_seconds: 5400 });
-    expect(t.app.db.get('SELECT billed_seconds FROM pm_time_entries WHERE id = ?', b1.id)!.billed_seconds).toBe(3600);
+    expect((await t.app.db.get('SELECT billed_seconds FROM pm_time_entries WHERE id = ?', b1.id))!.billed_seconds).toBe(3600);
     expect((await api().post('/api/pm/billing/invoice', { project_id: proj.id })).data.error).toContain('No billable');
     expect((await anna('PATCH', `/api/pm/time/${a1.id}`, { note: 'x' })).data.error).toContain('already been billed');
     expect((await api().del(`/api/pm/time/${a1.id}`)).data.error).toContain('already been billed');
     expect((await api().get(`/api/pm/time?billed=1&project_id=${proj.id}`)).data.entries.map((e: any) => e.invoice_number)).toEqual(['Draft', 'Draft', 'Draft']);
-    expect(t.app.db.get('SELECT invoice_id FROM pm_time_entries WHERE id = ?', nb.id)!.invoice_id).toBeNull();
-    expect(t.app.db.get('SELECT invoice_id FROM pm_time_entries WHERE id = ?', c1.id)!.invoice_id).toBe(inv.id);
+    expect((await t.app.db.get('SELECT invoice_id FROM pm_time_entries WHERE id = ?', nb.id))!.invoice_id).toBeNull();
+    expect((await t.app.db.get('SELECT invoice_id FROM pm_time_entries WHERE id = ?', c1.id))!.invoice_id).toBe(inv.id);
 
     // deleting the draft frees the time again; so does cancelling an invoice
     expect((await api().del(`/api/invoices/${inv.id}`)).status).toBe(200);

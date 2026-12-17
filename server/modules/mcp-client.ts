@@ -244,7 +244,7 @@ export const mcpClientModule: Module = {
         if (!rt) throw new HttpError(409, `Die Anmeldung bei „${s.name}“ ist abgelaufen – bitte neu verbinden.`);
         try {
           const t = await tokenRequest(d.as, oauthClient(s), { grant_type: 'refresh_token', refresh_token: rt, resource: d.resource }, fetcher(), !!s.allow_private);
-          saveToken(s.id, { location_id: row.location_id, user_id: row.user_id }, t, row.refresh_token);
+          await saveToken(s.id, { location_id: row.location_id, user_id: row.user_id }, t, row.refresh_token);
         } catch (e) {
           if (e instanceof McpError && e.status === 401) await db.run('DELETE FROM mcp_server_tokens WHERE id = ?', row.id);
           throw e instanceof McpError ? new HttpError(409, `Die Anmeldung bei „${s.name}“ ist abgelaufen – bitte neu verbinden (${e.message})`) : e;
@@ -266,7 +266,7 @@ export const mcpClientModule: Module = {
       }
       const o = owner(s, loc, userId);
       if (o.perUser && !o.user_id && !anyToken) throw new HttpError(409, `„${s.name}“ verbindet sich pro Nutzer – in Workflows und mit API-Schlüsseln nicht nutzbar.`);
-      let row: any = tokenRow(s.id, o);
+      let row: any = await tokenRow(s.id, o);
       if (!row && anyToken) row = (await db.get('SELECT * FROM mcp_server_tokens WHERE server_id = ? ORDER BY updated_at DESC LIMIT 1', s.id));
       if (!row) throw new HttpError(409, `„${s.name}“ ist hier noch nicht verbunden – unter MCP-Server „Verbinden“.`);
       if (row.expires_at && Date.parse(row.expires_at) - Date.now() < 60_000 && row.refresh_token) row = await refreshToken(s, row);
@@ -326,7 +326,7 @@ export const mcpClientModule: Module = {
         else if (t.hash !== e.hash) changed.push({ name: e.name, why: 'Beschreibung oder Eingaben geändert – bitte prüfen und wieder freigeben' });
         else enabled.push(e);
       }
-      save(s.id, { tools: result.tools, tools_at: now(), enabled_tools: enabled, tools_changed: changed, server_info: result.info, status: 'ok', last_error: '' });
+      await save(s.id, { tools: result.tools, tools_at: now(), enabled_tools: enabled, tools_changed: changed, server_info: result.info, status: 'ok', last_error: '' });
       return { ...(await get(s.id))!, info: result.info };
     };
     const toolsOf = async (s: ServerRow, loc: string | null, userId: string | null | undefined, refresh: boolean) => {
@@ -353,10 +353,10 @@ export const mcpClientModule: Module = {
       try {
         const r = await withSession(s, loc, opts.userId, (session) => callTool(session, tool, args));
         const ms = Date.now() - started;
-        logCall(loc, s.id, tool, opts.source, !r.is_error, r.is_error ? r.text.slice(0, 300) : '', ms, r.text.length);
+        await logCall(loc, s.id, tool, opts.source, !r.is_error, r.is_error ? r.text.slice(0, 300) : '', ms, r.text.length);
         return { server: s.name, tool, ok: !r.is_error, text: r.text, data: resultData(r), truncated: r.truncated, ms };
       } catch (e) {
-        logCall(loc, s.id, tool, opts.source, false, (e as Error).message, Date.now() - started, 0);
+        await logCall(loc, s.id, tool, opts.source, false, (e as Error).message, Date.now() - started, 0);
         throw e;
       }
     };
@@ -467,7 +467,7 @@ export const mcpClientModule: Module = {
       const row = o.perUser && !o.user_id ? undefined : (await tokenRow(s.id, o));
       return { needed: true, connected: !!row, per: tokenScope(s), expires_at: row?.expires_at ?? null, connections: Number((await db.get('SELECT COUNT(*) AS n FROM mcp_server_tokens WHERE server_id = ?', s.id))?.n ?? 0) };
     };
-    const out = (s: ServerRow, ctx: Ctx, detail = false) => ({
+    const out = async (s: ServerRow, ctx: Ctx, detail = false) => ({
       id: s.id,
       scope: s.location_id ? 'location' : 'agency',
       editable: s.location_id ? s.location_id === ctx.locationId : ctx.path.startsWith('/api/agency/'),
@@ -485,7 +485,7 @@ export const mcpClientModule: Module = {
       share: ctx.path.startsWith('/api/agency/') ? s.share : s.location_id ? [] : s.share.includes('*') ? ['*'] : [ctx.locationId],
       token_scope: tokenScope(s),
       oauth: { scope: s.oauth.scope ?? '', client: s.oauth.client ? { client_id: s.oauth.client.client_id, manual: !!s.oauth.client.manual, secret_set: !!s.oauth.client.client_secret } : null, issuer: s.oauth.discovery?.as.issuer ?? '', registration: !!s.oauth.discovery?.as.registration_endpoint, callback_url: redirectUri() },
-      connection: connection(s, s.location_id ?? (ctx.path.startsWith('/api/agency/') ? null : ctx.locationId), ctx.user?.id),
+      connection: await connection(s, s.location_id ?? (ctx.path.startsWith('/api/agency/') ? null : ctx.locationId), ctx.user?.id),
       tools_count: s.tools.length,
       enabled_count: s.enabled.length,
       changed: s.changed,
@@ -515,7 +515,7 @@ export const mcpClientModule: Module = {
       if (!Array.isArray(names)) throw bad('enabled muss eine Liste von Werkzeug-Namen sein');
       const byName = new Map(s.tools.map((t) => [t.name, t] as const));
       const enabled = [...new Set(names.map(String))].filter((n) => byName.has(n)).map((n) => ({ name: n, hash: byName.get(n)!.hash }));
-      save(s.id, { enabled_tools: enabled, tools_changed: s.changed.filter((c) => !enabled.some((e) => e.name === c.name)) });
+      await save(s.id, { enabled_tools: enabled, tools_changed: s.changed.filter((c) => !enabled.some((e) => e.name === c.name)) });
       return (await get(s.id))!;
     };
 
@@ -548,10 +548,10 @@ export const mcpClientModule: Module = {
           oauth.client = { client_id: c.client_id, ...(c.client_secret ? { client_secret: sealSecret(app, c.client_secret) } : {}), auth_method: c.auth_method, redirect_uri: redirectUri() };
         }
       } catch (e) {
-        save(s.id, { oauth, status: 'error', last_error: (e as Error).message.slice(0, 300) });
+        await save(s.id, { oauth, status: 'error', last_error: (e as Error).message.slice(0, 300) });
         return toHttp(e, s);
       }
-      save(s.id, { oauth });
+      await save(s.id, { oauth });
       const pk = pkcePair();
       const nonce = token(18);
       await db.run('DELETE FROM mcp_oauth_pending WHERE expires_at < ?', now());
@@ -588,12 +588,12 @@ export const mcpClientModule: Module = {
       if (iss && iss.replace(/\/+$/, '') !== s.oauth.discovery.as.issuer.replace(/\/+$/, '')) return back({ mcp: 'error', msg: 'Die Antwort kommt von einem anderen Autorisierungs-Server.' });
       try {
         const t = await tokenRequest(s.oauth.discovery.as, oauthClient(s), { grant_type: 'authorization_code', code, redirect_uri: s.oauth.client.redirect_uri, code_verifier: open(p.verifier), resource: s.oauth.discovery.resource }, fetcher(), !!s.allow_private);
-        saveToken(s.id, { location_id: p.location_id, user_id: p.user_id }, t);
-        save(s.id, { status: 'ok', last_error: '' });
+        await saveToken(s.id, { location_id: p.location_id, user_id: p.user_id }, t);
+        await save(s.id, { status: 'ok', last_error: '' });
         await app.services.audit?.({ ctx, action: 'mcp_client.connected', summary: `MCP-Server verbunden: ${s.name}`, userId: user.id, locationId: p.location_id ?? undefined, entityId: s.id });
         return back({ mcp: 'ok' });
       } catch (e) {
-        save(s.id, { last_error: (e as Error).message.slice(0, 300) });
+        await save(s.id, { last_error: (e as Error).message.slice(0, 300) });
         return back({ mcp: 'error', msg: (e as Error).message.slice(0, 300) });
       }
     });
@@ -604,19 +604,19 @@ export const mcpClientModule: Module = {
     // --- agency routes -------------------------------------------------------------------------------------
     const agencyOne = (ctx: Ctx) => ownOf(null, ctx.params.id);
     router.get('/api/agency/mcp-servers', 'admin', async (ctx) => ({
-      servers: (await db.all('SELECT * FROM mcp_servers WHERE location_id IS NULL ORDER BY name')).map((r) => out(parse(r), ctx)),
+      servers: await Promise.all((await db.all('SELECT * FROM mcp_servers WHERE location_id IS NULL ORDER BY name')).map(async (r) => out(parse(r), ctx))),
       locations: (await db.all('SELECT id, name FROM locations ORDER BY name')),
       callback_url: redirectUri(),
     }));
     router.post('/api/agency/mcp-servers', 'admin', async (ctx) => {
       sessionOnly(ctx);
       if (Number((await db.get('SELECT COUNT(*) AS n FROM mcp_servers WHERE location_id IS NULL'))?.n ?? 0) >= MAX_SERVERS) throw bad(`Höchstens ${MAX_SERVERS} MCP-Server`);
-      const patch = cleanInput(ctx, ctx.body);
+      const patch = await cleanInput(ctx, ctx.body);
       const row: Record<string, any> = { id: id(), location_id: null, transport: 'auto', auth: 'none', share: ['*'], created_by: ctx.user?.id ?? null, created_at: now(), updated_at: now(), ...patch };
-      if (ctx.body.share !== undefined) row.share = cleanShare(ctx.body.share);
+      if (ctx.body.share !== undefined) row.share = await cleanShare(ctx.body.share);
       await db.insert('mcp_servers', row);
       await app.services.audit?.({ ctx, action: 'mcp_client.create', summary: `MCP-Server angelegt: ${row.name}`, entityId: row.id });
-      return out((await get(row.id))!, ctx, true);
+      return await out((await get(row.id))!, ctx, true);
     });
     const cleanShare = async (v: unknown): Promise<string[]> => {
       if (v === '*' || (Array.isArray(v) && v.includes('*'))) return ['*'];
@@ -624,14 +624,14 @@ export const mcpClientModule: Module = {
       const ids = (await asyncFilter([...new Set(v.map(String))], async (x) => (await db.get('SELECT id FROM locations WHERE id = ?', x))));
       return ids;
     };
-    router.get('/api/agency/mcp-servers/:id', 'admin', async (ctx) => ({ ...out((await agencyOne(ctx)), ctx, true), calls: callsOf(ctx.params.id, null) }));
+    router.get('/api/agency/mcp-servers/:id', 'admin', async (ctx) => ({ ...(await out((await agencyOne(ctx)), ctx, true)), calls: (await callsOf(ctx.params.id, null)) }));
     router.patch('/api/agency/mcp-servers/:id', 'admin', async (ctx) => {
       sessionOnly(ctx);
       const s = (await agencyOne(ctx));
       const patch = (await cleanInput(ctx, ctx.body, s));
-      if (ctx.body.share !== undefined) patch.share = cleanShare(ctx.body.share);
-      save(s.id, patch);
-      return out((await get(s.id))!, ctx, true);
+      if (ctx.body.share !== undefined) patch.share = await cleanShare(ctx.body.share);
+      await save(s.id, patch);
+      return await out((await get(s.id))!, ctx, true);
     });
     router.delete('/api/agency/mcp-servers/:id', 'admin', async (ctx) => {
       sessionOnly(ctx);
@@ -641,8 +641,8 @@ export const mcpClientModule: Module = {
       return { ok: true };
     });
     router.post('/api/agency/mcp-servers/:id/test', 'admin', async (ctx) => testServer((await agencyOne(ctx)), null, ctx.user?.id, true));
-    router.get('/api/agency/mcp-servers/:id/tools', 'admin', async (ctx) => out(await toolsOf((await agencyOne(ctx)), null, ctx.user?.id, ctx.query.get('refresh') === '1'), ctx, true));
-    router.put('/api/agency/mcp-servers/:id/tools', 'admin', async (ctx) => (sessionOnly(ctx), out((await setTools((await agencyOne(ctx)), ctx.body.enabled)), ctx, true)));
+    router.get('/api/agency/mcp-servers/:id/tools', 'admin', async (ctx) => await out(await toolsOf((await agencyOne(ctx)), null, ctx.user?.id, ctx.query.get('refresh') === '1'), ctx, true));
+    router.put('/api/agency/mcp-servers/:id/tools', 'admin', async (ctx) => (sessionOnly(ctx), await out((await setTools((await agencyOne(ctx)), ctx.body.enabled)), ctx, true)));
     router.post('/api/agency/mcp-servers/:id/oauth/start', 'admin', async (ctx) => {
       const s = (await agencyOne(ctx));
       if (tokenScope(s) !== 'server') throw bad('Dieser Server wird je Sub-Account bzw. je Nutzer verbunden – im Sub-Account unter Apps → MCP-Server.');
@@ -651,7 +651,7 @@ export const mcpClientModule: Module = {
     router.delete('/api/agency/mcp-servers/:id/oauth', 'admin', async (ctx) => {
       const s = (await agencyOne(ctx));
       await db.run(`DELETE FROM mcp_server_tokens WHERE server_id = ?${ctx.query.get('all') === '1' ? '' : ' AND location_id IS NULL AND user_id IS NULL'}`, s.id);
-      return out((await get(s.id))!, ctx, true);
+      return await out((await get(s.id))!, ctx, true);
     });
 
     // --- sub-account routes ---------------------------------------------------------------------------------
@@ -661,15 +661,15 @@ export const mcpClientModule: Module = {
       if (!s) throw notFound('MCP-Server nicht gefunden');
       return s;
     };
-    router.get('/api/mcp-servers', 'location', async (ctx) => ({ servers: (await available(ctx.locationId)).map((s) => out(s, ctx)), can_internal: ctx.user?.role === 'admin', callback_url: redirectUri() }));
+    router.get('/api/mcp-servers', 'location', async (ctx) => ({ servers: await Promise.all((await available(ctx.locationId)).map(async (s) => out(s, ctx))), can_internal: ctx.user?.role === 'admin', callback_url: redirectUri() }));
     router.post('/api/mcp-servers', 'location', async (ctx) => {
       sessionOnly(ctx);
       if (Number((await db.get('SELECT COUNT(*) AS n FROM mcp_servers WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= MAX_SERVERS) throw bad(`Höchstens ${MAX_SERVERS} MCP-Server`);
-      const patch = cleanInput(ctx, ctx.body);
+      const patch = await cleanInput(ctx, ctx.body);
       const row: Record<string, any> = { id: id(), location_id: ctx.locationId, transport: 'auto', auth: 'none', share: [], created_by: ctx.user?.id ?? null, created_at: now(), updated_at: now(), ...patch };
       await db.insert('mcp_servers', row);
       await app.services.audit?.({ ctx, action: 'mcp_client.create', summary: `MCP-Server angelegt: ${row.name}`, locationId: ctx.locationId, entityId: row.id });
-      return out((await get(row.id))!, ctx, true);
+      return await out((await get(row.id))!, ctx, true);
     });
     router.get('/api/mcp-servers/tools', 'location', async (ctx) => ({
       servers: (await available(ctx.locationId))
@@ -692,13 +692,13 @@ export const mcpClientModule: Module = {
     });
     router.get('/api/mcp-servers/:id', 'location', async (ctx) => {
       const s = (await visible(ctx));
-      return { ...out(s, ctx, true), calls: (await callsOf(s.id, s.location_id ? null : ctx.locationId)) };
+      return { ...(await out(s, ctx, true)), calls: (await callsOf(s.id, s.location_id ? null : ctx.locationId)) };
     });
     router.patch('/api/mcp-servers/:id', 'location', async (ctx) => {
       sessionOnly(ctx);
       const s = (await mine(ctx));
-      save(s.id, (await cleanInput(ctx, ctx.body, s)));
-      return out((await get(s.id))!, ctx, true);
+      await save(s.id, (await cleanInput(ctx, ctx.body, s)));
+      return await out((await get(s.id))!, ctx, true);
     });
     router.delete('/api/mcp-servers/:id', 'location', async (ctx) => {
       sessionOnly(ctx);
@@ -714,9 +714,9 @@ export const mcpClientModule: Module = {
     router.get('/api/mcp-servers/:id/tools', 'location', async (ctx) => {
       const s = (await visible(ctx));
       // Only the owner reloads; a shared agency server keeps the agency's list.
-      return out(await toolsOf(s, ctx.locationId, ctx.user?.id, ctx.query.get('refresh') === '1' && s.location_id === ctx.locationId), ctx, true);
+      return await out(await toolsOf(s, ctx.locationId, ctx.user?.id, ctx.query.get('refresh') === '1' && s.location_id === ctx.locationId), ctx, true);
     });
-    router.put('/api/mcp-servers/:id/tools', 'location', async (ctx) => (sessionOnly(ctx), out((await setTools((await mine(ctx)), ctx.body.enabled)), ctx, true)));
+    router.put('/api/mcp-servers/:id/tools', 'location', async (ctx) => (sessionOnly(ctx), await out((await setTools((await mine(ctx)), ctx.body.enabled)), ctx, true)));
     router.post('/api/mcp-servers/:id/oauth/start', 'location', async (ctx) => {
       const s = (await visible(ctx));
       if (!s.location_id && tokenScope(s) === 'server') throw new HttpError(403, 'Diesen Server verbindet die Agentur.');
@@ -727,7 +727,7 @@ export const mcpClientModule: Module = {
       const o = owner(s, ctx.locationId, ctx.user?.id);
       if (!s.location_id && tokenScope(s) === 'server') throw new HttpError(403, 'Diesen Server verwaltet die Agentur.');
       await db.run(`DELETE FROM mcp_server_tokens WHERE server_id = ? AND COALESCE(location_id, '') = ? AND COALESCE(user_id, '') = ?`, s.id, o.location_id ?? '', o.user_id ?? '');
-      return out((await get(s.id))!, ctx, true);
+      return await out((await get(s.id))!, ctx, true);
     });
 
     // --- workflow action: MCP-Werkzeug ausführen ---------------------------------------------------------------

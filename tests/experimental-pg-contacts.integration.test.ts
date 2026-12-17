@@ -24,7 +24,7 @@ describe.skipIf(!isolated)('experimental authenticated PostgreSQL Contacts endpo
     expect(() => validateExperimentalPostgresUrl('postgresql://localhost/pghl_migration_local?host=%2Ftmp&host=example.com')).toThrow();
     const dataDir = pathResolve('../../.local/batch3-test-runtime');
     mkdirSync(dataDir, { recursive:true });
-    const instance = createApp({ port:0, host:'127.0.0.1', dataDir, dbFile:':memory:', baseUrl:'http://localhost', webDir:dataDir, behindProxy:false, tickMs:0, secret:'batch3-test-only' }, MODULES);
+    const instance = (await createApp({ port:0, host:'127.0.0.1', dataDir, dbFile:':memory:', baseUrl:'http://localhost', webDir:dataDir, behindProxy:false, tickMs:0, secret:'batch3-test-only' }, MODULES));
     const server = await instance.listen();
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const setup = client(base, { 'x-pghl':'1' });
@@ -50,7 +50,7 @@ describe.skipIf(!isolated)('experimental authenticated PostgreSQL Contacts endpo
         const dbName = await tx.get(sql`SELECT current_database() AS name`);
         expect(dbName?.name).toMatch(/^pghl_migration_/);
         for (const loc of [locA,locB]) {
-          const row = instance.app.db.get('SELECT * FROM locations WHERE id = ?', loc);
+          const row = (await instance.app.db.get('SELECT * FROM locations WHERE id = ?', loc));
           expect(row).toBeDefined();
           await tx.insert(['migration_full_01','locations'], row);
         }
@@ -61,7 +61,7 @@ describe.skipIf(!isolated)('experimental authenticated PostgreSQL Contacts endpo
           {id:contactOther,location_id:locB,first_name:'PgOther',created_at:at,updated_at:at},
         ];
         for (const fixture of fixtures) {
-          instance.app.db.insert('contacts', fixture);
+          await instance.app.db.insert('contacts', fixture);
           await tx.insert(['migration_full_01','contacts'], fixture);
         }
         const baseline = await admin('GET','/api/contacts?q=Pg&sort=name&dir=asc&limit=1&offset=0');
@@ -73,8 +73,8 @@ describe.skipIf(!isolated)('experimental authenticated PostgreSQL Contacts endpo
         } finally { instance.app.config.host = originalHost; }
         let contactQueries = 0;
         const tracked = { ...tx,
-          get: async (query: SQL) => { contactQueries++; return tx.get(query); },
-          all: async (query: SQL) => { contactQueries++; return tx.all(query); },
+          get: async (query: SQL) => { contactQueries++; return (await tx.get(query)); },
+          all: async (query: SQL) => { contactQueries++; return (await tx.all(query)); },
         };
         installExperimentalPgContacts(instance.app,tracked,'migration_full_01');
         const unauth = await fetch(`${base}/api/contacts`, {headers:{'x-location-id':locA}});
@@ -96,7 +96,7 @@ describe.skipIf(!isolated)('experimental authenticated PostgreSQL Contacts endpo
         expect((await admin('GET','/api/contacts?sort=__proto__')).status).toBe(400);
         expect((await admin('POST','/api/contacts',{first_name:'MustNotWrite'})).status).toBe(501);
         expect((await admin('GET',`/api/contacts/${contactA}`)).status).toBe(501);
-        expect(instance.app.db.get('SELECT id FROM contacts WHERE first_name = ?', 'MustNotWrite')).toBeUndefined();
+        expect((await instance.app.db.get('SELECT id FROM contacts WHERE first_name = ?', 'MustNotWrite'))).toBeUndefined();
         const rules = await admin('PUT','/api/sales/access',{enabled:true,unassigned:'hide',rules:{default:{levels:{contacts:'own'},hidden:{contacts:['email']}}}});
         expect(rules.status).toBe(200);
         const own = await alice('GET','/api/contacts');

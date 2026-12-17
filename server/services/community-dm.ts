@@ -114,7 +114,7 @@ async function checkLimits(app: App, locationId: string, from: string, to: strin
   const newPerDay = Math.min(...(await asyncMap(groups, async (g) => (await extOf(app, g.id)).dms.new_per_day)));
   const hour = (await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_dm_messages WHERE location_id = ? AND sender_id = ? AND created_at > ?', locationId, from, new Date(Date.now() - 36e5).toISOString()))!.n;
   if (hour >= perHour) throw new HttpError(429, `Du kannst höchstens ${perHour} Nachrichten pro Stunde schreiben – bitte später noch einmal.`);
-  if (!threadOf(app, locationId, from, to)) {
+  if (!(await threadOf(app, locationId, from, to))) {
     const day = (await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_dm_threads t WHERE t.location_id = ? AND t.created_at > ? AND EXISTS (SELECT 1 FROM community_dm_messages m WHERE m.thread_id = t.id AND m.sender_id = ?)', locationId, new Date(Date.now() - 864e5).toISOString(), from))!.n;
     if (day >= newPerDay) throw new HttpError(429, `Du kannst höchstens ${newPerDay} neue Gespräche pro Tag beginnen.`);
   }
@@ -149,7 +149,7 @@ export async function sendDm(app: App, locationId: string, from: string, to: str
     await app.db.insert('community_dm_messages', msg);
     await app.db.run('UPDATE community_dm_threads SET last_message_at = ?, last_preview = ? WHERE id = ?', msg.created_at, previewOf(text), thread.id);
     // The sender has read everything up to here.
-    markRead(app, thread.id, from, msg.created_at);
+    await markRead(app, thread.id, from, msg.created_at);
   });
   const next = { ...thread, last_message_at: msg.created_at, last_preview: previewOf(text) };
   if (to !== TEAM) {
@@ -159,13 +159,13 @@ export async function sendDm(app: App, locationId: string, from: string, to: str
       await notify(app, g, [to], { kind: 'dm', postId: thread.id, actor: fromName, text: `${fromName}: ${previewOf(text).slice(0, 80)}` });
     }
     app.events.emit(locationId, 'community.dm_received', { contactId: to, from: { id: from === TEAM ? '' : from, name: fromName, team: from === TEAM }, message: { id: msg.id, text: previewOf(text) }, threadId: thread.id, ...(opts.via ? { viaWorkflow: opts.via } : {}) });
-    if (from !== TEAM) logActivity(app, locationId, from, 'community.dm_sent', `Nachricht an ${(await nameOf(app, locationId, to))} geschrieben`);
+    if (from !== TEAM) await logActivity(app, locationId, from, 'community.dm_sent', `Nachricht an ${(await nameOf(app, locationId, to))} geschrieben`);
   } else {
     // A member writes to the team: a workflow trigger and a line in the member's timeline; the team answers in the CRM.
     app.events.emit(locationId, 'community.dm_received', { contactId: from, from: { id: from, name: fromName, team: false }, toTeam: true, message: { id: msg.id, text: previewOf(text) }, threadId: thread.id });
-    logActivity(app, locationId, from, 'community.dm_to_team', `Nachricht an das Community-Team: ${previewOf(text).slice(0, 80)}`);
+    await logActivity(app, locationId, from, 'community.dm_to_team', `Nachricht an das Community-Team: ${previewOf(text).slice(0, 80)}`);
     // The team gets one mail per member and hour, not one per line.
-    if (!lastOwn || Date.parse(lastOwn) < Date.now() - 36e5) void notifyStaff(app, locationId, `Community: Nachricht von ${fromName}`, `${fromName} hat dem Team geschrieben:\n\n${text}\n\nAntworten kannst du im CRM am Kontakt (Community → Nachrichten).`);
+    if (!lastOwn || Date.parse(lastOwn) < Date.now() - 36e5) await notifyStaff(app, locationId, `Community: Nachricht von ${fromName}`, `${fromName} hat dem Team geschrieben:\n\n${text}\n\nAntworten kannst du im CRM am Kontakt (Community → Nachrichten).`);
   }
   return { message: msg, thread: next };
 }
@@ -235,6 +235,6 @@ export async function reportMessage(app: App, locationId: string, reporter: stri
     String(reason ?? '').trim().slice(0, 500),
     now(),
   ));
-  if (r.changes) logActivity(app, locationId, reporter, 'community.dm_reported', 'Eine Nachricht an das Team gemeldet');
+  if (r.changes) await logActivity(app, locationId, reporter, 'community.dm_reported', 'Eine Nachricht an das Team gemeldet');
   return { created: r.changes > 0 };
 }

@@ -69,7 +69,7 @@ export const aiStudioModule: Module = {
       const n = ((await db.get<{ n: number }>('SELECT COALESCE(MAX(n), 0) AS n FROM studio_versions WHERE project_id = ?', p.id))?.n ?? 0) + 1;
       w.saveVersion(n, map);
       await db.insert('studio_versions', { project_id: p.id, location_id: p.location_id, n, label: label.slice(0, 120), files: Object.keys(map).length, bytes: Object.values(map).reduce((s, c) => s + Buffer.byteLength(c), 0), created_at: now() });
-      for (const old of (await db.all<{ n: number }>('SELECT n FROM studio_versions WHERE project_id = ? ORDER BY n DESC LIMIT -1 OFFSET ?', p.id, MAX_VERSIONS))) {
+      for (const old of (await db.all<{ n: number }>('SELECT n FROM studio_versions WHERE project_id = ? ORDER BY n DESC OFFSET ?', p.id, MAX_VERSIONS))) {
         w.dropVersion(old.n);
         await db.run('DELETE FROM studio_versions WHERE project_id = ? AND n = ?', p.id, old.n);
       }
@@ -110,11 +110,11 @@ export const aiStudioModule: Module = {
     // --- projects ----------------------------------------------------------------------------------------------------
     const view = (p: any) => ({ ...p, cost_usd: p.cost_micros / 1e6 });
     /** Whether a turn can run: a text connection of the sub-account (or the install) speaking OpenAI or Anthropic, or the test stub. */
-    const aiReady = (loc: string) => {
-      const r = app.services.aiConnections?.resolve(loc, 'text') as Resolved | null | undefined;
+    const aiReady = async (loc: string) => {
+      const r = (await app.services.aiConnections?.resolve(loc, 'text')) as Resolved | null | undefined;
       return !!app.services.aiStudioChat || r?.wire === 'openai' || r?.wire === 'anthropic';
     };
-    router.get('/api/ai-studio/setup', 'location', (ctx) => ({ ai_ready: aiReady(ctx.locationId), settings_path: 'settings/ai-providers' }));
+    router.get('/api/ai-studio/setup', 'location', async (ctx) => ({ ai_ready: (await aiReady(ctx.locationId)), settings_path: 'settings/ai-providers' }));
     router.get('/api/ai-studio/projects', 'location', async (ctx) => (await db.all('SELECT * FROM studio_projects WHERE location_id = ? ORDER BY updated_at DESC', ctx.locationId)).map(view));
     router.post('/api/ai-studio/projects', 'location', async (ctx) => {
       const name = str(ctx.body?.name, 'Name', { required: true, max: 80 });
@@ -123,7 +123,7 @@ export const aiStudioModule: Module = {
       const p = { id: id(), location_id: ctx.locationId, name, stack, connection_id: str(ctx.body?.connection_id, 'Connection', { max: 64 }), created_by: ctx.user?.id ?? null, created_at: now(), updated_at: now() };
       await db.insert('studio_projects', p);
       ws(p).replaceAll(starterFiles(stack, name));
-      snapshot(p, 'Template');
+      await snapshot(p, 'Template');
       await build(p);
       return view((await db.get('SELECT * FROM studio_projects WHERE id = ?', p.id)));
     });
@@ -137,9 +137,9 @@ export const aiStudioModule: Module = {
         turns: (await db.all('SELECT * FROM studio_turns WHERE project_id = ? ORDER BY created_at', p.id)).map((t: any) => ({ ...t, tools: JSON.parse(t.tools), files: JSON.parse(t.files), cost_usd: t.cost_micros / 1e6 })),
         versions: (await db.all('SELECT n, label, files, bytes, created_at FROM studio_versions WHERE project_id = ? ORDER BY n DESC', p.id)),
         preview_url: previewPath(p.id),
-        connections: (app.services.aiConnections?.list(ctx.locationId, 'text') ?? []).map((c: any) => ({ id: c.id, label: c.label, model: c.model })),
-        budget: budget(app, ctx.locationId),
-        ai_ready: aiReady(ctx.locationId),
+        connections: ((await app.services.aiConnections?.list(ctx.locationId, 'text')) ?? []).map((c: any) => ({ id: c.id, label: c.label, model: c.model })),
+        budget: (await budget(app, ctx.locationId)),
+        ai_ready: (await aiReady(ctx.locationId)),
       };
     });
     router.patch('/api/ai-studio/projects/:id', 'location', async (ctx) => {
@@ -173,7 +173,7 @@ export const aiStudioModule: Module = {
       if (!(await db.get('SELECT 1 AS x FROM studio_versions WHERE project_id = ? AND n = ?', p.id, n))) throw notFound('Version not found');
       const w = ws(p);
       w.replaceAll(w.loadVersion(n));
-      const version = snapshot(p, `Wiederhergestellt: Version ${n}`);
+      const version = await snapshot(p, `Wiederhergestellt: Version ${n}`);
       const b = await build(p);
       return { ok: true, version, build: b };
     });
@@ -186,7 +186,7 @@ export const aiStudioModule: Module = {
 
     // --- the agent turn ----------------------------------------------------------------------------------------------
     const logCall = async (locationId: string, userId: string | null, conn: Resolved, r: ChatResult, cost: number) => {
-      if (!conn.connectionId.startsWith('implicit:') && !conn.connectionId.startsWith('stub')) app.services.aiConnections?.recordUsage(conn.connectionId, locationId, r.usage, cost);
+      if (!conn.connectionId.startsWith('implicit:') && !conn.connectionId.startsWith('stub')) await app.services.aiConnections?.recordUsage(conn.connectionId, locationId, r.usage, cost);
       try {
         await db.insert('ai_calls', { id: id(), location_id: locationId, purpose: 'ai_studio', model: `${conn.provider}:${r.model}`.slice(0, 120), status: 'ok', ...r.usage, cost_micros: cost, ms: r.ms, contact_id: null, conversation_id: null, user_id: userId, error: '', created_at: now() });
       } catch {
@@ -197,7 +197,7 @@ export const aiStudioModule: Module = {
       const p = (await project(ctx));
       const prompt = str(ctx.body?.prompt, 'Message', { required: true, max: 8000 });
       const stub = app.services.aiStudioChat as ((req: ChatRequest) => Promise<ChatResult>) | undefined;
-      const resolved: Resolved | null = app.services.aiConnections?.resolve(ctx.locationId, 'text', p.connection_id || undefined) ?? null;
+      const resolved: Resolved | null = (await app.services.aiConnections?.resolve(ctx.locationId, 'text', p.connection_id || undefined)) ?? null;
       const target = resolved ?? (stub ? ({ connectionId: 'stub', provider: 'stub', baseUrl: '', apiKey: '', headers: {}, authStyle: 'none', model: 'stub-1', label: 'Stub', wire: 'openai', capabilities: ['text'], options: {} } as unknown as Resolved) : null);
       if (!target || (target.wire !== 'openai' && target.wire !== 'anthropic')) throw new HttpError(409, 'No text model connected – please add a connection under Settings → AI providers (Claude, OpenAI, OpenRouter …).');
       if (busy.has(p.id)) throw new HttpError(409, 'A request is already running in this project.');

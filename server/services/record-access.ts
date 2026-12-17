@@ -400,9 +400,9 @@ export async function assertContactUpsertAllowed(app: App, r: Resolved | null, i
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
   const phone = typeof input.phone === 'string' ? input.phone.trim() : '';
   const byEmail = email ? (await app.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', r.locationId, email)) : undefined;
-  if (byEmail && !permits(app, r, 'contacts', byEmail.id)) throw new HttpError(409, 'Zu dieser E-Mail-Adresse gibt es schon einen Kontakt, der dir nicht zugeordnet ist – bitte beim Team nachfragen');
+  if (byEmail && !(await permits(app, r, 'contacts', byEmail.id))) throw new HttpError(409, 'Zu dieser E-Mail-Adresse gibt es schon einen Kontakt, der dir nicht zugeordnet ist – bitte beim Team nachfragen');
   const byPhone = !byEmail && phone ? (await app.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', r.locationId, phone)) : undefined;
-  if (byPhone && !permits(app, r, 'contacts', byPhone.id)) throw new HttpError(409, 'Zu dieser Telefonnummer gibt es schon einen Kontakt, der dir nicht zugeordnet ist – bitte beim Team nachfragen');
+  if (byPhone && !(await permits(app, r, 'contacts', byPhone.id))) throw new HttpError(409, 'Zu dieser Telefonnummer gibt es schon einen Kontakt, der dir nicht zugeordnet ist – bitte beim Team nachfragen');
 }
 
 /**
@@ -417,7 +417,7 @@ export async function canConfigure(app: App, ctx: Ctx): Promise<boolean> {
   return !u.permissions || u.permissions.includes('settings');
 }
 
-export function mustConfigure(app: App, ctx: Ctx): void {
+export async function mustConfigure(app: App, ctx: Ctx): Promise<void> {
   if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
-  if (!canConfigure(app, ctx)) throw new HttpError(403, 'Nur Admins (und Mitglieder ohne eingeschränkten Zugriff mit dem Bereich „Einstellungen“) dürfen das ändern');
+  if (!(await canConfigure(app, ctx))) throw new HttpError(403, 'Nur Admins (und Mitglieder ohne eingeschränkten Zugriff mit dem Bereich „Einstellungen“) dürfen das ändern');
 }

@@ -32,9 +32,9 @@ export const accountingAutopostModule: Module = {
       const invoiceId = e.data?.invoice?.id;
       if (invoiceId) await safe(e.locationId, invoiceId);
     });
-    app.events.on('payment.refunded', (e) => {
+    app.events.on('payment.refunded', async (e) => {
       try {
-        bookStripeRefund(app, e.locationId, { invoiceId: e.data?.invoiceId, amount_cents: e.data?.amount_cents });
+        await bookStripeRefund(app, e.locationId, { invoiceId: e.data?.invoiceId, amount_cents: e.data?.amount_cents });
       } catch (err) {
         console.error('[accounting] refund', (err as Error).message);
       }

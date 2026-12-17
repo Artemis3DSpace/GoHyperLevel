@@ -17,7 +17,7 @@ beforeAll(async () => {
   t.app.services.emailTransports = { capture: async (_l: any, mail: any) => (mails.push({ to: mail.to, subject: mail.subject }), { status: 'sent', providerId: `m${mails.length}` }) };
   await t.api.patch('/api/location', { settings: { email: { provider: 'capture', fromEmail: 'info@absender.example' } } });
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 let seq = 0;
 async function contacts(n: number, tag: string, domain = 'kunde.example') {
@@ -28,16 +28,16 @@ async function contacts(n: number, tag: string, domain = 'kunde.example') {
 const campaign = async (tag: string, extra: Record<string, unknown> = {}) => (await t.api.post('/api/campaigns', { name: `Kampagne ${tag}`, subject: `Betreff ${tag}`, body: 'Hallo', filter: { tags: [tag] }, ...extra })).data;
 
 /** Messages of a finished campaign written straight into the tables (fast, any status): one contact per row. */
-function seedSent(campaignId: string, rows: { email: string; status: string; opened?: boolean; at?: string }[]) {
-  t.app.db.tx(() => {
+async function seedSent(campaignId: string, rows: { email: string; status: string; opened?: boolean; at?: string }[]) {
+  await t.app.db.tx(async () => {
     for (const r of rows) {
       const cid = newId();
       const mid = newId();
       const at = r.at ?? new Date().toISOString();
-      t.app.db.insert('contacts', { id: cid, location_id: loc, email: r.email, first_name: 'x', created_at: at, updated_at: at });
-      t.app.db.insert('conversations', { id: `cv-${cid}`, location_id: loc, contact_id: cid, unread: 0, last_message_at: at, created_at: at });
-      t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: `cv-${cid}`, contact_id: cid, channel: 'email', direction: 'out', subject: 's', body: 'b', status: r.status, error: '', source: 'Kampagne: seed', created_at: at, opened_at: r.opened ? at : null });
-      t.app.db.insert('campaign_recipients', { campaign_id: campaignId, contact_id: cid, status: 'sent', message_id: mid, sent_at: at, variant: '' });
+      await t.app.db.insert('contacts', { id: cid, location_id: loc, email: r.email, first_name: 'x', created_at: at, updated_at: at });
+      await t.app.db.insert('conversations', { id: `cv-${cid}`, location_id: loc, contact_id: cid, unread: 0, last_message_at: at, created_at: at });
+      await t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: `cv-${cid}`, contact_id: cid, channel: 'email', direction: 'out', subject: 's', body: 'b', status: r.status, error: '', source: 'Kampagne: seed', created_at: at, opened_at: r.opened ? at : null });
+      await t.app.db.insert('campaign_recipients', { campaign_id: campaignId, contact_id: cid, status: 'sent', message_id: mid, sent_at: at, variant: '' });
     }
   });
 }
@@ -66,9 +66,9 @@ describe('warm-up plan over the API', () => {
     // Five engaged contacts (they open) – created last, so only "engagement first" puts them into the first 20.
     const engaged = await contacts(5, 'wu');
     const mid = newId();
-    t.app.db.insert('conversations', { id: `cv-${mid}`, location_id: loc, contact_id: engaged[0], unread: 0, last_message_at: iso(3), created_at: iso(3) });
-    t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: `cv-${mid}`, contact_id: engaged[0], channel: 'email', direction: 'out', subject: 's', body: 'b', status: 'sent', error: '', source: 'Kampagne: alt', created_at: iso(3) });
-    for (const cid of engaged) for (let i = 0; i < 4; i++) t.app.db.insert('email_events', { id: newId(), location_id: loc, message_id: mid, contact_id: cid, kind: 'click', at: iso(2 + i), method: 'GET', ua_class: 'desktop', ua_hash: '', ip_prefix: '', classification: 'human', reason: '', applied: 1 });
+    await t.app.db.insert('conversations', { id: `cv-${mid}`, location_id: loc, contact_id: engaged[0], unread: 0, last_message_at: iso(3), created_at: iso(3) });
+    await t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: `cv-${mid}`, contact_id: engaged[0], channel: 'email', direction: 'out', subject: 's', body: 'b', status: 'sent', error: '', source: 'Kampagne: alt', created_at: iso(3) });
+    for (const cid of engaged) for (let i = 0; i < 4; i++) await t.app.db.insert('email_events', { id: newId(), location_id: loc, message_id: mid, contact_id: cid, kind: 'click', at: iso(2 + i), method: 'GET', ua_class: 'desktop', ua_hash: '', ip_prefix: '', classification: 'human', reason: '', applied: 1 });
 
     await t.api.post('/api/deliverability/warmup', { plan: 'conservative' }); // 20 mails on the first day
     const c = await campaign('wu');
@@ -82,7 +82,7 @@ describe('warm-up plan over the API', () => {
     expect(cur.stats).toMatchObject({ sent: 20, pending: 10 });
     expect(cur.plan).toMatchObject({ cap: 20, remaining: 0, sent_today: 20 });
     const sentTo = new Set(mails.map((m) => m.to));
-    for (const id of engaged) expect(sentTo.has(t.app.db.get<{ email: string }>('SELECT email FROM contacts WHERE id = ?', id)!.email), 'engaged contacts go first').toBe(true);
+    for (const id of engaged) expect(sentTo.has((await t.app.db.get<{ email: string }>('SELECT email FROM contacts WHERE id = ?', id))!.email), 'engaged contacts go first').toBe(true);
 
     // The cap holds over more ticks.
     mails.length = 0;
@@ -92,11 +92,11 @@ describe('warm-up plan over the API', () => {
     expect((await t.api.get(`/api/campaigns/${c.id}`)).data.stats.pending).toBe(10);
 
     // The next day the cap is higher (25): five more may go out, the rest follows the day after.
-    t.app.db.run('UPDATE mk_warmup SET started_at = ? WHERE location_id = ?', iso(1), loc);
+    await t.app.db.run('UPDATE mk_warmup SET started_at = ? WHERE location_id = ?', iso(1), loc);
     expect((await t.api.get('/api/deliverability/warmup')).data.state).toMatchObject({ day: 2, cap: 25, remaining: 5 });
     await t.app.tick();
     expect(mails).toHaveLength(5);
-    t.app.db.run('UPDATE mk_warmup SET started_at = ? WHERE location_id = ?', iso(2), loc);
+    await t.app.db.run('UPDATE mk_warmup SET started_at = ? WHERE location_id = ?', iso(2), loc);
     await t.app.tick();
     expect(mails).toHaveLength(10);
     expect((await t.api.get(`/api/campaigns/${c.id}`)).data.status).toBe('sent');
@@ -118,16 +118,16 @@ describe('warm-up plan over the API', () => {
 describe('list hygiene', () => {
   it('finds contacts whose mails keep failing softly and puts them on "Nicht stören"', async () => {
     const [three, two, recovered, already] = await contacts(4, 'soft');
-    const fail = (cid: string, daysAgo: number) => t.app.db.insert('activities', { id: newId(), location_id: loc, contact_id: cid, type: 'email.failed', summary: 'E-Mail nicht zugestellt: Postfach voll', data: {}, created_at: iso(daysAgo) });
-    for (const d of [10, 6, 2]) fail(three, d);
-    for (const d of [5, 1]) fail(two, d);
-    for (const d of [20, 10, 5]) fail(recovered, d);
-    for (const d of [20, 10, 5]) fail(already, d);
-    t.app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', already);
+    const fail = async (cid: string, daysAgo: number) => (await t.app.db.insert('activities', { id: newId(), location_id: loc, contact_id: cid, type: 'email.failed', summary: 'E-Mail nicht zugestellt: Postfach voll', data: {}, created_at: iso(daysAgo) }));
+    for (const d of [10, 6, 2]) await fail(three, d);
+    for (const d of [5, 1]) await fail(two, d);
+    for (const d of [20, 10, 5]) await fail(recovered, d);
+    for (const d of [20, 10, 5]) await fail(already, d);
+    await t.app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', already);
     // after the last failure a mail was delivered to "recovered"
     const mid = newId();
-    t.app.db.insert('conversations', { id: `cv-${mid}`, location_id: loc, contact_id: recovered, unread: 0, last_message_at: iso(1), created_at: iso(1) });
-    t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: `cv-${mid}`, contact_id: recovered, channel: 'email', direction: 'out', subject: 's', body: 'b', status: 'delivered', error: '', source: 'Kampagne: x', created_at: iso(1) });
+    await t.app.db.insert('conversations', { id: `cv-${mid}`, location_id: loc, contact_id: recovered, unread: 0, last_message_at: iso(1), created_at: iso(1) });
+    await t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: `cv-${mid}`, contact_id: recovered, channel: 'email', direction: 'out', subject: 's', body: 'b', status: 'delivered', error: '', source: 'Kampagne: x', created_at: iso(1) });
 
     const h = (await t.api.get('/api/deliverability/hygiene')).data;
     expect(h).toMatchObject({ soft_bounce_limit: 3, auto_suppress: true, suspect_count: 1 });
@@ -140,36 +140,36 @@ describe('list hygiene', () => {
 
     const r = await t.api.post('/api/deliverability/hygiene/suppress', {});
     expect(r.data).toEqual({ suppressed: 1, limit: 3 });
-    expect(t.app.db.get<any>('SELECT dnd FROM contacts WHERE id = ?', three).dnd).toBe(1);
-    expect(t.app.db.get<any>('SELECT dnd FROM contacts WHERE id = ?', two).dnd).toBe(0);
-    const log = t.app.db.all<any>(`SELECT summary FROM activities WHERE contact_id = ? AND type = 'contact.dnd'`, three);
+    expect((await t.app.db.get<any>('SELECT dnd FROM contacts WHERE id = ?', three)).dnd).toBe(1);
+    expect((await t.app.db.get<any>('SELECT dnd FROM contacts WHERE id = ?', two)).dnd).toBe(0);
+    const log = (await t.app.db.all<any>(`SELECT summary FROM activities WHERE contact_id = ? AND type = 'contact.dnd'`, three));
     expect(log[0].summary).toContain('Soft Bounce');
     expect((await t.api.post('/api/deliverability/hygiene/suppress', {})).data.suppressed).toBe(0);
   });
 
   it('does it on its own once an hour (and not when the sub-account switched it off)', async () => {
     const [auto] = await contacts(1, 'autosoft');
-    for (const d of [5, 3, 1]) t.app.db.insert('activities', { id: newId(), location_id: loc, contact_id: auto, type: 'email.failed', summary: 'x', data: {}, created_at: iso(d) });
+    for (const d of [5, 3, 1]) await t.app.db.insert('activities', { id: newId(), location_id: loc, contact_id: auto, type: 'email.failed', summary: 'x', data: {}, created_at: iso(d) });
     await t.api.put('/api/deliverability/settings', { hygiene: { auto_suppress: false } });
     await t.app.services.mkJobs(true);
-    expect(t.app.db.get<any>('SELECT dnd FROM contacts WHERE id = ?', auto).dnd).toBe(0);
+    expect((await t.app.db.get<any>('SELECT dnd FROM contacts WHERE id = ?', auto)).dnd).toBe(0);
     await t.api.put('/api/deliverability/settings', { hygiene: { auto_suppress: true } });
     // the job runs once an hour on its own; here it is run at once
     await t.app.services.mkJobs(true);
-    expect(t.app.db.get<any>('SELECT dnd FROM contacts WHERE id = ?', auto).dnd).toBe(1);
+    expect((await t.app.db.get<any>('SELECT dnd FROM contacts WHERE id = ?', auto)).dnd).toBe(1);
   });
 
   it('collects contacts who never open into the sunset segment', async () => {
     const ids = await contacts(3, 'sunset');
-    const mailTo = (cid: string, daysAgo: number, opened = false) => {
+    const mailTo = async (cid: string, daysAgo: number, opened = false) => {
       const mid = newId();
-      const cv = t.app.db.get<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', loc, cid)?.id ?? `cv-${mid}`;
-      if (cv === `cv-${mid}`) t.app.db.insert('conversations', { id: cv, location_id: loc, contact_id: cid, unread: 0, last_message_at: iso(daysAgo), created_at: iso(daysAgo) });
-      t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: cv, contact_id: cid, channel: 'email', direction: 'out', subject: 's', body: 'b', status: 'sent', error: '', source: 'Kampagne: x', created_at: iso(daysAgo), opened_at: opened ? iso(daysAgo) : null });
+      const cv = (await t.app.db.get<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', loc, cid))?.id ?? `cv-${mid}`;
+      if (cv === `cv-${mid}`) await t.app.db.insert('conversations', { id: cv, location_id: loc, contact_id: cid, unread: 0, last_message_at: iso(daysAgo), created_at: iso(daysAgo) });
+      await t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: cv, contact_id: cid, channel: 'email', direction: 'out', subject: 's', body: 'b', status: 'sent', error: '', source: 'Kampagne: x', created_at: iso(daysAgo), opened_at: opened ? iso(daysAgo) : null });
     };
-    for (const d of [20, 60, 100, 150]) mailTo(ids[0], d); // never opens
-    for (const d of [20, 60, 100, 150]) mailTo(ids[1], d, d === 100); // opened one of them
-    mailTo(ids[2], 20); // got only one mail
+    for (const d of [20, 60, 100, 150]) await mailTo(ids[0], d); // never opens
+    for (const d of [20, 60, 100, 150]) await mailTo(ids[1], d, d === 100); // opened one of them
+    await mailTo(ids[2], 20); // got only one mail
     const r = await t.api.post('/api/deliverability/hygiene/sunset', { months: 6 });
     expect(r.status).toBe(200);
     expect(r.data).toMatchObject({ months: 6, count: 1, tagged: 0 });
@@ -181,7 +181,7 @@ describe('list hygiene', () => {
     const again = await t.api.post('/api/deliverability/hygiene/sunset', { months: 6, tag: 'inaktiv' });
     expect(again.data).toMatchObject({ segment_id: seg.id, count: 1, tagged: 1 });
     expect((await t.api.get(`/api/contacts/${ids[0]}`)).data.tags).toContain('inaktiv');
-    expect(t.app.db.all('SELECT id FROM mk_segments WHERE location_id = ? AND name = ?', loc, seg.name)).toHaveLength(1);
+    expect((await t.app.db.all('SELECT id FROM mk_segments WHERE location_id = ? AND name = ?', loc, seg.name))).toHaveLength(1);
     expect((await t.api.get('/api/deliverability/hygiene')).data.sunset_segment).toMatchObject({ id: seg.id });
   });
 });
@@ -240,12 +240,12 @@ describe('address checks', () => {
     const sum = scan.summary;
     expect(sum.unchecked).toBe(0);
     expect(sum.invalid).toBeGreaterThanOrEqual(1);
-    const verdictOf = (id: string) => t.app.db.get<any>('SELECT verdict, mx, role, disposable FROM mk_email_checks WHERE contact_id = ?', id);
-    expect(verdictOf(good)).toMatchObject({ verdict: 'ok', mx: 1 });
-    expect(verdictOf(role)).toMatchObject({ verdict: 'risky', role: 1 });
-    expect(verdictOf(nomx)).toMatchObject({ verdict: 'invalid', mx: 0 });
-    expect(verdictOf(typo).verdict).toBe('risky');
-    expect(verdictOf(tmp)).toMatchObject({ verdict: 'risky', disposable: 1 });
+    const verdictOf = async (id: string) => (await t.app.db.get<any>('SELECT verdict, mx, role, disposable FROM mk_email_checks WHERE contact_id = ?', id));
+    expect((await verdictOf(good))).toMatchObject({ verdict: 'ok', mx: 1 });
+    expect((await verdictOf(role))).toMatchObject({ verdict: 'risky', role: 1 });
+    expect((await verdictOf(nomx))).toMatchObject({ verdict: 'invalid', mx: 0 });
+    expect((await verdictOf(typo)).verdict).toBe('risky');
+    expect((await verdictOf(tmp))).toMatchObject({ verdict: 'risky', disposable: 1 });
     const issues = (await t.api.get('/api/email-validation/issues?verdict=invalid')).data;
     expect(issues.map((i: any) => i.email)).toContain('weg@keinmx.de');
     expect(issues.find((i: any) => i.email === 'weg@keinmx.de').issues[0].code).toBe('no_mx');
@@ -257,20 +257,20 @@ describe('address checks', () => {
     // A changed address is checked again.
     await t.api.patch(`/api/contacts/${nomx}`, { email: 'jetzt@firma.de' });
     expect((await t.api.post('/api/email-validation/scan', {})).data.checked).toBeGreaterThanOrEqual(1);
-    expect(verdictOf(nomx).verdict).toBe('ok');
+    expect((await verdictOf(nomx)).verdict).toBe('ok');
     delete t.app.services.mkResolver;
   });
 
   it('the background job checks new contacts on its own', async () => {
     const c = (await t.api.post('/api/contacts', { email: 'hintergrund@firma.de' })).data;
-    expect(t.app.db.get('SELECT 1 FROM mk_email_checks WHERE contact_id = ?', c.id)).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 FROM mk_email_checks WHERE contact_id = ?', c.id))).toBeUndefined();
     await t.app.services.mkJobs(true);
-    expect(t.app.db.get<any>('SELECT verdict FROM mk_email_checks WHERE contact_id = ?', c.id)).toMatchObject({ verdict: 'ok' });
+    expect((await t.app.db.get<any>('SELECT verdict FROM mk_email_checks WHERE contact_id = ?', c.id))).toMatchObject({ verdict: 'ok' });
     // switched off for the sub-account: nobody is checked in the background
     await t.api.put('/api/deliverability/settings', { validation: { auto: false } });
     const d = (await t.api.post('/api/contacts', { email: 'aus@firma.de' })).data;
     await t.app.services.mkJobs(true);
-    expect(t.app.db.get('SELECT 1 FROM mk_email_checks WHERE contact_id = ?', d.id)).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 FROM mk_email_checks WHERE contact_id = ?', d.id))).toBeUndefined();
     await t.api.put('/api/deliverability/settings', { validation: { auto: true } });
   });
 

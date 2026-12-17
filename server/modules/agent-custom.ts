@@ -118,7 +118,7 @@ export const agentCustomModule: Module = {
       return { ...u, role: 'member', locations: [a.location_id], permissions: u.role === 'admin' ? null : u.permissions };
     };
 
-    const toConfig = (a: any): AgentConfig => ({
+    const toConfig = async (a: any): Promise<AgentConfig> => ({
       id: a.id,
       name: a.name,
       emoji: a.emoji,
@@ -128,7 +128,7 @@ export const agentCustomModule: Module = {
       confirmSensitive: !!a.confirm_sensitive,
       tools: a.tools ? parse<string[] | null>(a.tools, null) : null,
       knowledge: { sources: parse<any>(a.knowledge, {}).sources ?? [], text: parse<any>(a.knowledge, {}).text ?? '' },
-      webFetch: !!a.web_fetch && svc()?.agencySettings().web_fetch_allowed !== false,
+      webFetch: !!a.web_fetch && (await svc()?.agencySettings())?.web_fetch_allowed !== false,
       maxSteps: Math.min(Math.max(Number(a.max_steps) || 12, 1), 30),
       memory: !!a.memory,
     });
@@ -184,7 +184,7 @@ export const agentCustomModule: Module = {
         };
       });
     };
-    const clean = (b: any, u: User, loc: string, cur?: any) => {
+    const clean = async (b: any, u: User, loc: string, cur?: any) => {
       const p: Record<string, unknown> = {};
       if (b.name !== undefined || !cur) p.name = str(b.name, 'Name', { required: true, max: 60 });
       if (b.emoji !== undefined) p.emoji = str(b.emoji, 'Emoji', { max: 16 }) || '🤖';
@@ -197,7 +197,7 @@ export const agentCustomModule: Module = {
       if (b.instructions !== undefined) p.instructions = str(b.instructions, 'Anweisungen', { max: 20_000 });
       if (b.connection_id !== undefined) {
         const cid = str(b.connection_id, 'Modell-Verbindung', { max: 80 });
-        if (cid && cid !== 'bridge' && !app.services.aiConnections?.resolve(loc, 'text', cid)) throw bad('Diese Modell-Verbindung gibt es hier nicht (oder sie kann keinen Text).');
+        if (cid && cid !== 'bridge' && !(await app.services.aiConnections?.resolve(loc, 'text', cid))) throw bad('Diese Modell-Verbindung gibt es hier nicht (oder sie kann keinen Text).');
         p.connection_id = cid;
       }
       if (b.model !== undefined) {
@@ -260,7 +260,7 @@ export const agentCustomModule: Module = {
       config: async (aid: string, u: User, loc: string) => {
         const a = (await get(aid, loc));
         if (!a || !canSee(u, a)) throw notFound('Agent nicht gefunden');
-        return { cfg: toConfig(a), connectionId: a.connection_id || null, model: a.model, ownerId: a.owner_id };
+        return { cfg: await toConfig(a), connectionId: a.connection_id || null, model: a.model, ownerId: a.owner_id };
       },
       /** Who an API-key/MCP/automation run acts as (null: not allowed). */
       owner: async (aid: string, loc: string, keyUser: User | null) => {
@@ -287,17 +287,17 @@ export const agentCustomModule: Module = {
       if (!a || !canSee(needUser(ctx), a)) throw notFound('Agent nicht gefunden');
       return a;
     };
-    const editable = (ctx: Ctx) => {
-      const a = visible(ctx);
+    const editable = async (ctx: Ctx) => {
+      const a = await visible(ctx);
       if (!canEdit(needUser(ctx), a)) throw new HttpError(403, 'Diesen Agenten kann nur die Person ändern, die ihn angelegt hat.');
       return a;
     };
     const create = async (u: User, loc: string, b: any, template = '') => {
-      const p = clean(b, u, loc);
+      const p = (await clean(b, u, loc));
       const row: Record<string, unknown> & { id: string } = { id: id(), location_id: loc, owner_id: u.id, emoji: '🤖', mode: 'ask', visibility: 'private', ...p, template, created_at: now(), updated_at: now() };
       await db.insert('agents', row);
       const r = parse<Responder>(row.responder as string, { enabled: false, channels: [], mode: 'draft', outside_hours: false });
-      if (r.enabled) claimChannels(loc, row.id, r.channels);
+      if (r.enabled) await claimChannels(loc, row.id, r.channels);
       return out((await get(row.id, loc)), u);
     };
 
@@ -311,25 +311,25 @@ export const agentCustomModule: Module = {
       return (await asyncMap(list, (a) => out(a, u)));
     });
     router.get('/api/agents/templates', 'location', () => TEMPLATES);
-    router.post('/api/agents', 'location', (ctx) => {
+    router.post('/api/agents', 'location', async (ctx) => {
       const u = needUser(ctx);
       const b = ctx.body ?? {};
       if (b.template) {
         const t = templateByKey(String(b.template));
         if (!t) throw bad('Vorlage nicht gefunden');
         const { key, suggestion: _s, knowledge, web_fetch, ...rest } = t;
-        return create(u, ctx.locationId, { ...rest, knowledge: { sources: knowledge, text: '' }, web_fetch: !!web_fetch, ...b, template: undefined }, key);
+        return (await create(u, ctx.locationId, { ...rest, knowledge: { sources: knowledge, text: '' }, web_fetch: !!web_fetch, ...b, template: undefined }, key));
       }
-      return create(u, ctx.locationId, b);
+      return (await create(u, ctx.locationId, b));
     });
-    router.get('/api/agents/:id', 'location', (ctx) => out(visible(ctx), ctx.user));
+    router.get('/api/agents/:id', 'location', async (ctx) => out((await visible(ctx)), ctx.user));
     router.patch('/api/agents/:id', 'location', async (ctx) => {
       const a = (await editable(ctx));
-      const p = clean(ctx.body ?? {}, needUser(ctx), ctx.locationId, a);
+      const p = (await clean(ctx.body ?? {}, needUser(ctx), ctx.locationId, a));
       await db.update('agents', a.id, { ...p, updated_at: now() });
       if (p.responder) {
         const r = parse<Responder>(p.responder as string, { enabled: false, channels: [], mode: 'draft', outside_hours: false });
-        if (r.enabled) claimChannels(ctx.locationId, a.id, r.channels);
+        if (r.enabled) await claimChannels(ctx.locationId, a.id, r.channels);
       }
       return out((await get(a.id, ctx.locationId)), ctx.user);
     });
@@ -345,15 +345,15 @@ export const agentCustomModule: Module = {
     };
     router.post('/api/agents/:id/clone', 'location', async (ctx) => {
       const a = (await visible(ctx));
-      return create(needUser(ctx), ctx.locationId, { ...(await exportable(a)).agent, name: `${a.name} (Kopie)`.slice(0, 60) }, a.template);
+      return (await create(needUser(ctx), ctx.locationId, { ...(await exportable(a)).agent, name: `${a.name} (Kopie)`.slice(0, 60) }, a.template));
     });
-    router.get('/api/agents/:id/export', 'location', (ctx) => exportable(visible(ctx)));
-    router.post('/api/agents/import', 'location', (ctx) => {
+    router.get('/api/agents/:id/export', 'location', async (ctx) => exportable((await visible(ctx))));
+    router.post('/api/agents/import', 'location', async (ctx) => {
       const u = needUser(ctx);
       const data = ctx.body?.agent ? ctx.body : ctx.body?.data;
       if (!data || data.format !== 'gohigh-agent' || typeof data.agent !== 'object') throw bad('Das ist kein exportierter KI-Agent (format „gohigh-agent“).');
       const { visibility: _v, responder: _r, confirm_sensitive: _c, connection_id: _cid, ...rest } = data.agent;
-      return create(u, ctx.locationId, rest);
+      return (await create(u, ctx.locationId, rest));
     });
     router.get('/api/agents/:id/runs', 'location', async (ctx) => {
       const a = (await visible(ctx));
@@ -366,7 +366,7 @@ export const agentCustomModule: Module = {
       const s = parse<Schedule[]>(a.schedules, []).find((x) => x.id === ctx.params.sid);
       if (!s) throw notFound('Zeitplan nicht gefunden');
       ctx.skipAfterWrite = true;
-      return runSchedule(a, s);
+      return (await runSchedule(a, s));
     });
 
     // --- automatic runs --------------------------------------------------------------------------------------
@@ -390,7 +390,7 @@ export const agentCustomModule: Module = {
       } else if (s.deliver === 'task' && u) {
         await callRoute(app, { ...backgroundCtx(u, a.location_id), via: 'agent' as Ctx['via'], user: { ...u, name: `KI-Agent (im Auftrag von ${owner?.name ?? ''})` } }, 'POST', '/api/tasks', { locationId: a.location_id, body: { title, description: `${text}${pendingNote}`.slice(0, 5000), due_at: new Date().toISOString(), assigned_to: a.owner_id } }).catch((e: unknown) => console.error('[agent] schedule task', (e as Error).message));
       } else {
-        await Promise.resolve(app.services.pushNotify?.({ userIds: [a.owner_id], kind: 'agent', title, body: `${text}${pendingNote}`.slice(0, 300), url: `/app/agents?conversation=${r.conversation_id}`, locationId: a.location_id })).catch(() => undefined);
+        await Promise.resolve((await app.services.pushNotify?.({ userIds: [a.owner_id], kind: 'agent', title, body: `${text}${pendingNote}`.slice(0, 300), url: `/app/agents?conversation=${r.conversation_id}`, locationId: a.location_id }))).catch(() => undefined);
       }
       app.events.emit(a.location_id, 'agent.run_finished', { agentId: a.id, source: 'schedule', status: r.status, conversationId: r.conversation_id });
       return { ...r, delivered: s.deliver };

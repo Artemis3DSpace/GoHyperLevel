@@ -34,7 +34,7 @@ export const reportsModule: Module = {
     };
 
     router.get('/api/accounting/reports/susa', 'location', async (ctx) => {
-      requireEnabled(app, ctx.locationId);
+      await requireEnabled(app, ctx.locationId);
       const r = (await range(ctx.query, ctx.locationId));
       const out = (await susa(app, ctx.locationId, r.from, r.to));
       if (ctx.query.get('format') === 'csv') {
@@ -44,21 +44,21 @@ export const reportsModule: Module = {
       return out;
     });
     router.get('/api/accounting/reports/bwa', 'location', async (ctx) => {
-      requireEnabled(app, ctx.locationId);
+      await requireEnabled(app, ctx.locationId);
       const r = (await range(ctx.query, ctx.locationId));
       return bwa(app, ctx.locationId, r.from, r.to, { months: ctx.query.get('months') === '1' });
     });
     router.get('/api/accounting/reports/euer', 'location', async (ctx) => {
-      requireEnabled(app, ctx.locationId);
+      await requireEnabled(app, ctx.locationId);
       const r = (await range(ctx.query, ctx.locationId));
       return euer(app, ctx.locationId, r.from, r.to);
     });
-    router.get('/api/accounting/reports/ustva', 'location', (ctx) => {
-      requireEnabled(app, ctx.locationId);
+    router.get('/api/accounting/reports/ustva', 'location', async (ctx) => {
+      await requireEnabled(app, ctx.locationId);
       return ustva(app, ctx.locationId, String(ctx.query.get('period') ?? ''));
     });
     router.get('/api/accounting/reports/open-items', 'location', async (ctx) => {
-      requireEnabled(app, ctx.locationId);
+      await requireEnabled(app, ctx.locationId);
       const type = ctx.query.get('type') === 'payable' ? 'payable' : 'receivable';
       const asof = ctx.query.get('asof') ? cleanDate(ctx.query.get('asof'), 'Stichtag') : (await todayYmd(app, ctx.locationId));
       return (await openItems(app, ctx.locationId, type, asof));
@@ -66,7 +66,7 @@ export const reportsModule: Module = {
 
     // The journal as a spreadsheet (one row per line).
     router.get('/api/accounting/reports/journal.csv', 'location', async (ctx) => {
-      requireEnabled(app, ctx.locationId);
+      await requireEnabled(app, ctx.locationId);
       const r = (await range(ctx.query, ctx.locationId));
       const chart = (await chartMap(app, ctx.locationId));
       const rows = (await db.all<any>(
@@ -102,7 +102,7 @@ export const reportsModule: Module = {
     };
 
     router.get('/api/accounting/datev/preview', 'location', async (ctx) => {
-      requireEnabled(app, ctx.locationId);
+      await requireEnabled(app, ctx.locationId);
       const r = cleanRange(ctx.query.get('from'), ctx.query.get('to'), (await localYear(ctx.locationId)));
       const { warnings } = (await datevCheck(ctx.locationId, r.from, r.to));
       const entries = (await entriesIn(ctx.locationId, r.from, r.to));
@@ -133,7 +133,7 @@ export const reportsModule: Module = {
       const rows = parseExtf(built.text);
       if (rows.slice(2).some((x) => x.length !== EXTF_FIELDS)) throw new Error('Interner Fehler: Zeilenlänge im DATEV-Export');
       const a = actor(ctx);
-      trail(app, ctx.locationId, a, 'datev.export', null, `${r.from} bis ${r.to}: ${entries.length} Buchungen, ${built.rows} Zeilen`);
+      await trail(app, ctx.locationId, a, 'datev.export', null, `${r.from} bis ${r.to}: ${entries.length} Buchungen, ${built.rows} Zeilen`);
       return file(`EXTF_Buchungsstapel_${r.from}_${r.to}.csv`, 'text/csv; charset=windows-1252', encodeCp1252(built.text));
     });
 
@@ -141,11 +141,11 @@ export const reportsModule: Module = {
     // (booking ↔ file ↔ hash ↔ GUID). index=0 leaves the index out (Belegtransfer only needs document.xml and the files),
     // process=archive sends the documents as archive documents (processID 2) instead of "buchungsrelevant".
     router.get('/api/accounting/datev/documents', 'location', async (ctx) => {
-      requireEnabled(app, ctx.locationId);
+      await requireEnabled(app, ctx.locationId);
       const r = cleanRange(ctx.query.get('from'), ctx.query.get('to'), (await localYear(ctx.locationId)));
       const out = (await datevDocumentsArchive(app, ctx.locationId, r.from, r.to, { index: ctx.query.get('index') !== '0', process: ctx.query.get('process') === 'archive' ? 2 : 1 }));
       await exported(ctx, 'datev/documents', `${r.from} bis ${r.to}`);
-      trail(app, ctx.locationId, actor(ctx), 'datev.documents', null, `${r.from} bis ${r.to}: ${out.documents} Belege${out.missing ? `, ${out.missing} Dateien fehlen` : ''}`);
+      await trail(app, ctx.locationId, actor(ctx), 'datev.documents', null, `${r.from} bis ${r.to}: ${out.documents} Belege${out.missing ? `, ${out.missing} Dateien fehlen` : ''}`);
       return file(`Belege_${r.from}_${r.to}.zip`, 'application/zip', out.zip);
     });
   },

@@ -33,29 +33,41 @@ interface ValueRow {
 
 /** Every app of this process (tests run several): the template namespace is process-wide, the values live in each app's database. */
 const APPS = new Set<App>();
+/** Sync cache of location -> key -> value: render() is synchronous, so namespaces must answer without I/O. */
+const CACHES = new WeakMap<App, Map<string, Map<string, string>>>();
 let unregister: (() => void) | null = null;
+
+const cacheOf = (app: App): Map<string, Map<string, string>> => {
+  let c = CACHES.get(app);
+  if (!c) CACHES.set(app, (c = new Map()));
+  return c;
+};
+const setCache = (app: App, loc: string, key: string, value: string) => {
+  const c = cacheOf(app);
+  let m = c.get(loc);
+  if (!m) c.set(loc, (m = new Map()));
+  m.set(key, value);
+};
+const delCache = (app: App, loc: string, key: string) => cacheOf(app).get(loc)?.delete(key);
+async function loadCache(app: App) {
+  const c = cacheOf(app);
+  c.clear();
+  const rows = await app.db.all<{ location_id: string; key: string; value: string }>('SELECT location_id, key, value FROM custom_values');
+  for (const r of rows) setCache(app, r.location_id, r.key, r.value);
+}
 
 const out = (r: ValueRow) => ({ id: r.id, key: r.key, name: r.name, value: r.value, folder: r.folder, description: r.description, in_snapshot: !!r.in_snapshot, needs_value: !!r.needs_value, placeholder: placeholderOf(r.key), created_at: r.created_at, updated_at: r.updated_at });
 
-async function valueIn(app: App, locationId: string, key: string): Promise<string | undefined> {
-  const r = (await app.db.get<{ value: string }>('SELECT value FROM custom_values WHERE location_id = ? AND key = ?', locationId, key));
-  return r ? r.value : undefined;
-}
-
 /** The value for template data: the app the location row came from first, then every app of the process. */
-async function resolve(rest: string, data: Record<string, any>): Promise<string | undefined> {
+function resolve(rest: string, data: Record<string, any>): string | undefined {
   const key = cleanKey(rest);
   const loc = locationOfData(data);
   if (!key || !loc) return undefined;
   const own = data?.location?.app as App | undefined;
   const apps = own && APPS.has(own) ? [own, ...[...APPS].filter((a) => a !== own)] : [...APPS];
   for (const app of apps) {
-    try {
-      const v = (await valueIn(app, loc, key));
-      if (v !== undefined) return v;
-    } catch {
-      APPS.delete(app); // closed database (a finished test app)
-    }
+    const v = CACHES.get(app)?.get(loc)?.get(key);
+    if (v !== undefined) return v;
   }
   return undefined;
 }
@@ -119,6 +131,7 @@ export const customValuesModule: Module = {
     const { db, router } = app;
     APPS.add(app);
     unregister ??= templateNamespace(NAMESPACE, resolve);
+    await loadCache(app);
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
     const writable = (ctx: Ctx) => {
@@ -149,6 +162,7 @@ export const customValuesModule: Module = {
       if (n >= LIMITS.perLocation) throw bad(`At most ${LIMITS.perLocation} custom values per sub-account`);
       const row: ValueRow = { id: id(), location_id: ctx.locationId, key, name, value: text(b.value, 'Wert', LIMITS.value), folder: folderOf(b.folder), description: text(b.description, 'Hint', LIMITS.description).trim(), in_snapshot: b.in_snapshot ? 1 : 0, needs_value: 0, created_at: now(), updated_at: now() };
       await db.insert('custom_values', row);
+      setCache(app, row.location_id, row.key, row.value);
       return row;
     }
     async function patch(ctx: Ctx, r: ValueRow, b: Record<string, any>) {
@@ -171,7 +185,10 @@ export const customValuesModule: Module = {
       if (b.description !== undefined) p.description = text(b.description, 'Hint', LIMITS.description).trim();
       if (b.in_snapshot !== undefined) p.in_snapshot = b.in_snapshot ? 1 : 0;
       await db.update('custom_values', r.id, p);
-      return (await db.get<ValueRow>('SELECT * FROM custom_values WHERE id = ?', r.id))!;
+      const fresh = (await db.get<ValueRow>('SELECT * FROM custom_values WHERE id = ?', r.id))!;
+      if (fresh.key !== r.key) delCache(app, r.location_id, r.key);
+      setCache(app, r.location_id, fresh.key, fresh.value);
+      return fresh;
     }
 
     // --- routes ------------------------------------------------------------------------------------------------------
@@ -201,6 +218,7 @@ export const customValuesModule: Module = {
       writable(ctx);
       const r = (await rowOf(ctx, ctx.params.id));
       await db.run('DELETE FROM custom_values WHERE id = ? AND location_id = ?', r.id, ctx.locationId);
+      delCache(app, r.location_id, r.key);
       return { ok: true, key: r.key };
     });
     /** A text with placeholders as this sub-account would send it (contact fields stay empty). */
@@ -251,6 +269,7 @@ export const customValuesModule: Module = {
         if (raw === undefined || raw === null || raw === '') continue;
         const v = (Array.isArray(raw) ? raw.join(', ') : String(raw)).slice(0, LIMITS.value);
         await db.run('UPDATE custom_values SET value = ?, needs_value = 0, updated_at = ? WHERE location_id = ? AND key = ?', v, now(), e.locationId, t.value_key);
+        setCache(app, e.locationId, t.value_key, v);
       }
     });
 
@@ -286,7 +305,7 @@ export const customValuesModule: Module = {
           const key = cleanKey(it.key);
           if (!key) continue;
           const value = it.in_snapshot ? String(it.value ?? '').slice(0, LIMITS.value) : '';
-          n += (await db.run(
+          const inserted = (await db.run(
             `INSERT OR IGNORE INTO custom_values (id, location_id, key, name, value, folder, description, in_snapshot, needs_value, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             id(),
             locationId,
@@ -300,6 +319,8 @@ export const customValuesModule: Module = {
             now(),
             now(),
           )).changes;
+          n += inserted;
+          if (inserted) setCache(app, locationId, key, value);
         }
         ctx.created.custom_values = n;
       },

@@ -294,7 +294,7 @@ export async function approvalWithQuote(app: App, loc: string, aid: string): Pro
 export async function decide(app: App, loc: string, aid: string, decision: 'approved' | 'rejected', comment: string, actor: Actor) {
   const { a, q } = (await approvalWithQuote(app, loc, aid));
   const rule = (await ruleOf(app, loc));
-  if (!holdsRole(app, loc, rule, actor)) throw new HttpError(403, `Only users with the "${APPROVER_LABEL[rule.approver_role]}" role may approve`);
+  if (!(await holdsRole(app, loc, rule, actor))) throw new HttpError(403, `Only users with the "${APPROVER_LABEL[rule.approver_role]}" role may approve`);
   if (!rule.self_approve && a.requested_by === actor.id) throw new HttpError(403, 'A second person must approve your own quotes');
   if (a.status !== 'pending') throw new HttpError(409, 'This request has already been decided');
   if (q.status !== 'draft') throw new HttpError(409, 'This quote is no longer a draft');

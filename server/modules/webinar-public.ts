@@ -76,7 +76,7 @@ export const webinarPublicModule: Module = {
     router.get('/w/:slug', 'public', (ctx) =>
       asPage(async () => {
         const w = (await published(ctx.params.slug));
-        const attr = app.services.attribution?.visit(ctx, w.location_id) ?? '';
+        const attr = (await app.services.attribution?.visit(ctx, w.location_id)) ?? '';
         return (await registrationPage(app, w, { embed: ctx.query.get('embed') === '1', attr }));
       })(),
     );
@@ -141,7 +141,7 @@ export const webinarPublicModule: Module = {
     router.post('/w/:slug/cancel', 'public', (ctx) =>
       asPage(async () => {
         const { w, reg } = (await viewer(ctx.params.slug, ctx.query.get('t')));
-        cancelRegistration(app, w, reg, 'via the link');
+        await cancelRegistration(app, w, reg, 'via the link');
         return noticePage(app, 'Anmeldung abgesagt', 'Your registration has been cancelled. You can register again at any time.', 200, { href: pageUrl(app, w), label: 'Neu anmelden' });
       })(),
     );
@@ -231,10 +231,10 @@ export const webinarPublicModule: Module = {
         consent: true,
         sms_consent: b.sms_consent === true && !!phone,
       }));
-      if (r.created) app.services.attribution?.capture(ctx, w.location_id, r.contact.id, 'webinar', { attr: b._a, page: b._page, referrer: b._referrer, params: b });
+      if (r.created) await app.services.attribution?.capture(ctx, w.location_id, r.contact.id, 'webinar', { attr: b._a, page: b._page, referrer: b._referrer, params: b });
       else void resendConfirmation(app, w, r.registration).catch(() => undefined);
       // The consent of the registration page (and the SMS box) goes into the consent ledger (modules/consent-capture.ts).
-      app.services.consent?.captureWebinar?.(ctx, w, r, b);
+      await app.services.consent?.captureWebinar?.(ctx, w, r, b);
       const ondemand = r.session.kind === 'ondemand';
       // The personal link goes by e-mail (that proves the address is theirs); only a session that starts right now opens at once.
       return { ok: true, created: r.created, session: r.session, ...(ondemand ? { join_url: linksOf(app, w, r.registration.id).join_url } : {}) };
@@ -252,7 +252,7 @@ export const webinarPublicModule: Module = {
 
     router.post('/api/public/webinars/:slug/question', 'public', async (ctx) => {
       const { w, reg } = (await viewer(ctx.params.slug, ctx.body?.t));
-      return { ok: true, ...askQuestion(app, w, reg, String(ctx.body?.text ?? ''), nowOf(app)) };
+      return { ok: true, ...(await askQuestion(app, w, reg, String(ctx.body?.text ?? ''), nowOf(app))) };
     });
 
     router.post('/api/public/webinars/:slug/vote', 'public', async (ctx) => {

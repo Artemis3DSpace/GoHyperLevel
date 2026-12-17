@@ -111,7 +111,7 @@ export const calendarConnectModule: Module = {
     // --- busy times -------------------------------------------------------------------
     const prevBusy = app.services.externalBusy;
     app.services.externalBusy = async (cal: { id: string }, from: string, to: string) => [
-      ...(prevBusy?.(cal, from, to) ?? []),
+      ...((await prevBusy?.(cal, from, to)) ?? []),
       ...(await db.all(
         `SELECT b.start_at, b.end_at FROM oauth_busy b JOIN oauth_calendar_links l ON l.connection_id = b.connection_id
          WHERE l.calendar_id = ? AND b.end_at > ? AND b.start_at < ?`,
@@ -206,18 +206,18 @@ export const calendarConnectModule: Module = {
         if (a.status !== 'cancelled') {
           await db.run(`UPDATE appointments SET status = 'cancelled' WHERE id = ?`, a.id);
           const next = (await db.get('SELECT * FROM appointments WHERE id = ?', a.id))!;
-          if (a.contact_id) logActivity(app, loc, a.contact_id, 'appointment.status_changed', `Termin in ${label(c)} gelöscht – abgesagt`);
+          if (a.contact_id) await logActivity(app, loc, a.contact_id, 'appointment.status_changed', `Termin in ${label(c)} gelöscht – abgesagt`);
           app.events.emit(loc, 'appointment.status_changed', { contactId: a.contact_id, appointment: next, status: 'cancelled', calendarId: a.calendar_id, source: c.provider });
         }
-        saveMap(c.id, a.id, { deleted: 1, synced_hash: hashOf({ ...a, status: 'cancelled' }), ext_updated: ev?.updated || now(), attempts: 0, next_attempt_at: null, last_error: null, synced_at: now() });
-        log(c.id, 'info', `„${a.title}“ wurde in ${label(c)} gelöscht → hier abgesagt`);
+        await saveMap(c.id, a.id, { deleted: 1, synced_hash: hashOf({ ...a, status: 'cancelled' }), ext_updated: ev?.updated || now(), attempts: 0, next_attempt_at: null, last_error: null, synced_at: now() });
+        await log(c.id, 'info', `„${a.title}“ wurde in ${label(c)} gelöscht → hier abgesagt`);
         return;
       }
       await db.run('UPDATE appointments SET start_at = ?, end_at = ?, reminder_sent = 0 WHERE id = ?', ev.start, ev.end, a.id);
       const tz = (await db.get('SELECT timezone FROM calendars WHERE id = ?', a.calendar_id))?.timezone ?? 'Europe/Berlin';
-      if (a.contact_id) logActivity(app, loc, a.contact_id, 'appointment.rescheduled', `Termin in ${label(c)} verschoben: ${formatInTz(ev.start, tz)}`);
-      saveMap(c.id, a.id, { synced_hash: hashOf({ ...a, start_at: ev.start, end_at: ev.end }), ext_start: ev.start, ext_end: ev.end, ext_updated: ev.updated || now(), etag: ev.etag || m?.etag || '', attempts: 0, next_attempt_at: null, last_error: null, synced_at: now() });
-      log(c.id, 'info', `„${a.title}“ in ${label(c)} verschoben auf ${formatInTz(ev.start, tz)}`);
+      if (a.contact_id) await logActivity(app, loc, a.contact_id, 'appointment.rescheduled', `Termin in ${label(c)} verschoben: ${formatInTz(ev.start, tz)}`);
+      await saveMap(c.id, a.id, { synced_hash: hashOf({ ...a, start_at: ev.start, end_at: ev.end }), ext_start: ev.start, ext_end: ev.end, ext_updated: ev.updated || now(), etag: ev.etag || m?.etag || '', attempts: 0, next_attempt_at: null, last_error: null, synced_at: now() });
+      await log(c.id, 'info', `„${a.title}“ in ${label(c)} verschoben auf ${formatInTz(ev.start, tz)}`);
     }
 
     async function pushChanges(c: OAuthConnection, api: CalendarApi, res: SyncResult) {
@@ -269,13 +269,13 @@ export const calendarConnectModule: Module = {
               const local = (await touchedAt(a.id));
               const external = ev?.updated || (gone ? '' : now());
               if (local && local > external) {
-                if (ev && !ev.cancelled) wrote(c.id, a, m.external_calendar_id, await api.patch(m.external_calendar_id, m.external_event_id, (await inputOf(c, a))));
-                else wrote(c.id, a, target, await api.create(target, (await inputOf(c, a))));
-                log(c.id, 'warn', `Konflikt bei „${a.title}“: hier zuletzt geändert – ${label(c)} überschrieben`);
+                if (ev && !ev.cancelled) await wrote(c.id, a, m.external_calendar_id, await api.patch(m.external_calendar_id, m.external_event_id, (await inputOf(c, a))));
+                else await wrote(c.id, a, target, await api.create(target, (await inputOf(c, a))));
+                await log(c.id, 'warn', `Konflikt bei „${a.title}“: hier zuletzt geändert – ${label(c)} überschrieben`);
                 res.updated++;
               } else {
-                applyExternal(c, a, m, ev);
-                log(c.id, 'warn', `Konflikt bei „${a.title}“: in ${label(c)} zuletzt geändert – Termin hier angepasst`);
+                await applyExternal(c, a, m, ev);
+                await log(c.id, 'warn', `Konflikt bei „${a.title}“: in ${label(c)} zuletzt geändert – Termin hier angepasst`);
                 res.pulled++;
               }
             }
@@ -284,8 +284,8 @@ export const calendarConnectModule: Module = {
           if (e instanceof OAuthError) throw e;
           const attempts = Number(m?.attempts ?? 0) + 1;
           const msg = (e as Error).message;
-          saveMap(c.id, a.id, { attempts, next_attempt_at: new Date(Date.now() + backoffMs(attempts)).toISOString(), last_error: msg.slice(0, 500), ...(m ? {} : { external_calendar_id: target }) });
-          if (attempts === 1 || attempts % 5 === 0) log(c.id, 'error', `${a.title || 'Termin'}: ${msg} (Versuch ${attempts})`);
+          await saveMap(c.id, a.id, { attempts, next_attempt_at: new Date(Date.now() + backoffMs(attempts)).toISOString(), last_error: msg.slice(0, 500), ...(m ? {} : { external_calendar_id: target }) });
+          if (attempts === 1 || attempts % 5 === 0) await log(c.id, 'error', `${a.title || 'Termin'}: ${msg} (Versuch ${attempts})`);
           res.errors.push(msg);
         }
       }
@@ -311,15 +311,15 @@ export const calendarConnectModule: Module = {
         a.meeting_location = a.meeting_url || ka?.meeting_location || '';
         if (!ev.cancelled && ev.start === m.ext_start && ev.end === m.ext_end) {
           // Our own write coming back, or a change we don't sync (title, colour…).
-          saveMap(c.id, a.id, { etag: ev.etag || m.etag, ext_updated: ev.updated || m.ext_updated });
+          await saveMap(c.id, a.id, { etag: ev.etag || m.etag, ext_updated: ev.updated || m.ext_updated });
           continue;
         }
         if (!ev.cancelled && ev.start === a.start_at && ev.end === a.end_at) {
-          saveMap(c.id, a.id, { etag: ev.etag || m.etag, ext_start: ev.start, ext_end: ev.end, ext_updated: ev.updated || m.ext_updated });
+          await saveMap(c.id, a.id, { etag: ev.etag || m.etag, ext_start: ev.start, ext_end: ev.end, ext_updated: ev.updated || m.ext_updated });
           continue;
         }
         if (ev.cancelled && a.status === 'cancelled') {
-          saveMap(c.id, a.id, { deleted: 1, synced_hash: hashOf(a) });
+          await saveMap(c.id, a.id, { deleted: 1, synced_hash: hashOf(a) });
           continue;
         }
         const localPending = hashOf(a) !== m.synced_hash;
@@ -327,16 +327,16 @@ export const calendarConnectModule: Module = {
         if (localPending && local && local > (ev.updated || '')) {
           // Changed here after the change over there: ours wins and goes out with the next push.
           res.conflicts++;
-          saveMap(c.id, a.id, ev.cancelled ? { deleted: 1, synced_hash: '' } : { etag: '' });
-          log(c.id, 'warn', `Konflikt bei „${a.title}“: hier zuletzt geändert – ${label(c)} wird überschrieben`);
+          await saveMap(c.id, a.id, ev.cancelled ? { deleted: 1, synced_hash: '' } : { etag: '' });
+          await log(c.id, 'warn', `Konflikt bei „${a.title}“: hier zuletzt geändert – ${label(c)} wird überschrieben`);
           continue;
         }
         if (localPending) {
           res.conflicts++;
-          log(c.id, 'warn', `Konflikt bei „${a.title}“: in ${label(c)} zuletzt geändert – Termin hier angepasst`);
+          await log(c.id, 'warn', `Konflikt bei „${a.title}“: in ${label(c)} zuletzt geändert – Termin hier angepasst`);
         }
         if (!ev.cancelled && a.status === 'cancelled') continue; // cancelled here: the push deletes it
-        applyExternal(c, a, m, ev);
+        await applyExternal(c, a, m, ev);
         res.pulled++;
       }
       await patchState(c.id, { cursor: cs.cursor, cursor_cal: target, ...(cs.reset || !fresh ? { cursor_at: now() } : {}), inbound_at: now(), inbound_error: null });
@@ -362,7 +362,7 @@ export const calendarConnectModule: Module = {
           } catch (e) {
             if (e instanceof OAuthError) throw e;
             await patchState(cid, { inbound_at: now(), inbound_error: (e as Error).message });
-            log(cid, 'error', `Abgleich aus ${label(c)}: ${(e as Error).message}`);
+            await log(cid, 'error', `Abgleich aus ${label(c)}: ${(e as Error).message}`);
             res.errors.push((e as Error).message);
           }
           c = (await getConn(cid))!;
@@ -374,7 +374,7 @@ export const calendarConnectModule: Module = {
             res.busy = await refreshBusy(c);
           } catch (e) {
             if (e instanceof OAuthError) throw e;
-            log(cid, 'error', `Belegte Zeiten: ${(e as Error).message}`);
+            await log(cid, 'error', `Belegte Zeiten: ${(e as Error).message}`);
             res.errors.push((e as Error).message);
           }
         }
@@ -382,10 +382,10 @@ export const calendarConnectModule: Module = {
       } catch (e) {
         const msg = (e as Error).message;
         if (!(e instanceof OAuthError && e.needsReconnect)) await db.run('UPDATE oauth_connections SET last_error = ?, last_sync_at = ? WHERE id = ?', msg.slice(0, 500), now(), cid);
-        log(cid, 'error', msg);
+        await log(cid, 'error', msg);
         res.errors.push(msg);
       }
-      if (res.created || res.updated || res.deleted || res.pulled) log(cid, 'info', `Abgeglichen: ${res.created} neu, ${res.updated} geändert, ${res.deleted} gelöscht, ${res.pulled} aus ${label(c!)} übernommen`);
+      if (res.created || res.updated || res.deleted || res.pulled) await log(cid, 'info', `Abgeglichen: ${res.created} neu, ${res.updated} geändert, ${res.deleted} gelöscht, ${res.pulled} aus ${label(c!)} übernommen`);
       return res;
     }
     app.services.calendarConnectSync = syncConnection;
@@ -420,7 +420,7 @@ export const calendarConnectModule: Module = {
       return {
         ...connectionOut(c),
         settings: { check_calendars: c.settings.check_calendars ?? [], target_calendar: c.settings.target_calendar ?? '' },
-        booking_calendars: links(c.id),
+        booking_calendars: (await links(c.id)),
         busy: { count: st.busy_count ?? 0, at: st.busy_at ?? null, error: st.busy_error ?? null },
         inbound: { at: st.inbound_at ?? null, error: st.inbound_error ?? null },
         events: { synced: Number(counts?.synced ?? 0), failing: Number(counts?.failing ?? 0) },
@@ -429,7 +429,7 @@ export const calendarConnectModule: Module = {
     };
 
     router.get('/api/me/calendar-connections', 'user', async (ctx) => ({
-      providers: { google: oauth().configured('google'), microsoft: oauth().configured('microsoft') },
+      providers: { google: await oauth().configured('google'), microsoft: await oauth().configured('microsoft') },
       connections: (await asyncMap((await db.all(`SELECT id FROM oauth_connections WHERE purpose = 'calendar' AND user_id = ? ORDER BY created_at`, ctx.user!.id)), async (r) => out((await getConn(r.id))!))),
     }));
     router.get('/api/me/calendar-connections/booking-calendars', 'user', (ctx) => usableCalendars(ctx.user!));
@@ -474,7 +474,7 @@ export const calendarConnectModule: Module = {
     router.post('/api/me/calendar-connections/:id/sync', 'user', async (ctx) => {
       const c = (await mine(ctx.user!, ctx.params.id));
       const result = await syncConnection(c.id, true);
-      return { result, connection: out((await getConn(c.id))!) };
+      return { result, connection: (await out((await getConn(c.id))!)) };
     });
 
     /** Which connected Google/Outlook calendars feed a booking calendar (calendar editor). */

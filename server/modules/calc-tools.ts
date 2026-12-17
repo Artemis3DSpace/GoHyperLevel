@@ -161,7 +161,7 @@ export const calcToolsModule: Module = {
     router.get('/api/mobile/calc/scenarios', 'user', async (ctx) => {
       const l = (await loc(ctx));
       // Same rights as the web app: the area "Rechnungen & Produkte" and the SaaS plan.
-      checkArea(app, ctx, l.id, 'payments');
+      await checkArea(app, ctx, l.id, 'payments');
       return {
         location_id: l.id,
         scenarios: ((await app.services.calc.scenarios(l.id)) as any[]).map((s) => ({
@@ -182,7 +182,7 @@ export const calcToolsModule: Module = {
       // A calculation changes nothing: no audit entry.
       ctx.skipAfterWrite = true;
       const l = (await loc(ctx));
-      checkArea(app, ctx, l.id, 'payments');
+      await checkArea(app, ctx, l.id, 'payments');
       return (await app.services.calc.run(l.id, ctx.params.id, { customers: ctx.body?.customers, input: ctx.body?.input, sensitivity: ctx.body?.sensitivity !== false }));
     });
   },

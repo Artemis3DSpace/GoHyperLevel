@@ -9,7 +9,7 @@ let otherCal = '';
 let contactId = '';
 let userId = '';
 const weekdays = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [d, [['09:00', '17:00']]]));
-const mails = (subject: string) => t.app.db.all<any>(`SELECT * FROM messages WHERE channel = 'email' AND subject LIKE ?`, `${subject}%`);
+const mails = async (subject: string) => (await t.app.db.all<any>(`SELECT * FROM messages WHERE channel = 'email' AND subject LIKE ?`, `${subject}%`));
 const settle = () => new Promise((r) => setTimeout(r, 60));
 
 beforeAll(async () => {
@@ -43,7 +43,7 @@ describe('calendar view data', () => {
     const a = (await t.api.post('/api/appointments', { calendar_id: calId, contact_id: contactId, start: '2026-10-13T08:00:00Z', notes: 'Erstgespräch', force: true })).data;
     await t.api.post('/api/appointments', { calendar_id: otherCal, blocked: true, title: 'Mittag', start: '2026-10-14T10:00:00Z', end: '2026-10-14T11:00:00Z' });
     // A busy time of the calendar's iCal import and an absence of the team member.
-    t.app.db.insert('external_busy', {
+    await t.app.db.insert('external_busy', {
       calendar_id: calId,
       start_at: '2026-10-15T12:00:00.000Z',
       end_at: '2026-10-15T13:00:00.000Z',
@@ -128,12 +128,12 @@ describe('drag & drop', () => {
   });
 
   it('a plain move goes through the reschedule logic: the contact gets the "verschoben" e-mail', async () => {
-    const before = mails('Termin verschoben').length;
+    const before = (await mails('Termin verschoben')).length;
     const r = await t.api.post(`/api/calendar-view/appointments/${appt.id}/move`, { start: '2026-10-19T10:00:00Z' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data).toMatchObject({ via: 'reschedule', notified: true, appointment: { start_at: '2026-10-19T10:00:00.000Z', end_at: '2026-10-19T11:00:00.000Z' } });
     await settle();
-    expect(mails('Termin verschoben').length).toBe(before + 1);
+    expect((await mails('Termin verschoben')).length).toBe(before + 1);
   });
 
   it('refuses a conflicting drop with the reasons and takes it with force', async () => {
@@ -169,7 +169,7 @@ describe('drag & drop', () => {
     const occ = s.appointments[1];
     const r = await t.api.post(`/api/calendar-view/appointments/${occ.id}/move`, { start: '2026-10-29T12:00:00Z', notify: false });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
-    expect(t.app.db.get<any>('SELECT series_exception FROM appointments WHERE id = ?', occ.id).series_exception).toBe(1);
+    expect((await t.app.db.get<any>('SELECT series_exception FROM appointments WHERE id = ?', occ.id)).series_exception).toBe(1);
     await t.api.patch(`/api/appointments/${s.appointments[2].id}`, { status: 'cancelled' });
     expect((await t.api.post(`/api/calendar-view/appointments/${s.appointments[2].id}/move`, { start: '2026-11-05T12:00:00Z' })).status).toBe(409);
   });

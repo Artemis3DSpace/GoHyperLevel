@@ -186,9 +186,9 @@ export const consentBannerModule: Module = {
         for (const p of OPTIONAL) {
           const was = last(p);
           if (c.granted[p] && was?.action !== 'granted') {
-            grantConsent(app, { locationId, contactId, channel: 'tracking', purposes: [p], source: { kind: 'cmp', id: c.cid, label: `Cookie-Banner (Version ${s.version})` }, text: { key: `cmp:${p}`, text: `${s.categories[p].label}: ${s.categories[p].description}` }, note: `Entscheidung im Cookie-Banner, Protokoll-ID ${c.cid}`, meta: { ip_net: ipNetwork(ctx.ip), ua_digest: uaHash(ctx.req.headers['user-agent']) }, actor: 'contact' });
+            await grantConsent(app, { locationId, contactId, channel: 'tracking', purposes: [p], source: { kind: 'cmp', id: c.cid, label: `Cookie-Banner (Version ${s.version})` }, text: { key: `cmp:${p}`, text: `${s.categories[p].label}: ${s.categories[p].description}` }, note: `Entscheidung im Cookie-Banner, Protokoll-ID ${c.cid}`, meta: { ip_net: ipNetwork(ctx.ip), ua_digest: uaHash(ctx.req.headers['user-agent']) }, actor: 'contact' });
           } else if (!c.granted[p] && was?.action === 'granted') {
-            revokeConsent(app, { locationId, contactId, channel: 'tracking', purposes: [p], source: { kind: 'cmp', id: c.cid, label: 'Cookie-Banner' }, actor: 'contact', note: `Entscheidung im Cookie-Banner, Protokoll-ID ${c.cid}` });
+            await revokeConsent(app, { locationId, contactId, channel: 'tracking', purposes: [p], source: { kind: 'cmp', id: c.cid, label: 'Cookie-Banner' }, actor: 'contact', note: `Entscheidung im Cookie-Banner, Protokoll-ID ${c.cid}` });
           }
         }
       } catch (e) {
@@ -216,14 +216,14 @@ export const consentBannerModule: Module = {
       const next = cleanCmp(merged);
       // New wording or categories: everybody is asked again.
       if (wordingKey(next) !== wordingKey(cur)) next.version = cur.version + 1;
-      save(ctx.locationId, next);
+      await save(ctx.locationId, next);
       return { settings: next };
     });
     router.post('/api/cmp/reask', 'location', async (ctx) => {
       writable(ctx);
       const cur = (await settingsOf(ctx.locationId));
       const next = { ...cur, version: cur.version + 1 };
-      save(ctx.locationId, next);
+      await save(ctx.locationId, next);
       return { settings: next };
     });
     /** The editor's preview: a page with the banner as the posted draft would show it. */

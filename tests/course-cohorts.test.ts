@@ -10,7 +10,7 @@ describe('path and cohort rules', () => {
     const items = [{ course_id: 'a', title: 'A', percent: 100 }, { course_id: 'b', title: 'B', percent: 40 }, { course_id: 'c', title: 'C', percent: 0 }];
     const seq = pathSteps(items, { sequential: true, unlockPercent: 100 });
     expect(seq.map((s) => s.state)).toEqual(['done', 'open', 'locked']);
-    expect(seq[2].reason).toBe('Schließe zuerst den Kurs „B“ ab (40 % von 100 %).');
+    expect(seq[2].reason).toBe('Complete the course “B” first (40% of 100%).');
     expect(pathPercent(seq)).toBe(33);
     // 40 % is enough when the rule says 40
     expect(pathSteps(items, { sequential: true, unlockPercent: 40 }).map((s) => s.state)).toEqual(['done', 'open', 'open']);
@@ -59,7 +59,7 @@ beforeAll(async () => {
   loc = t.api.location;
   t.app.services.courseMediaRun = ff.run;
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 async function mkCourse(title: string, shape: { drip: number; titles: string[] }[]) {
   const co = (await t.api.post('/api/courses', { title, empty: true })).data;
@@ -86,7 +86,7 @@ describe('cohorts', () => {
 
   it('creates cohorts with checks and a link into the community', async () => {
     co = await mkCourse('Cohort-Kurs', [{ drip: 0, titles: ['Start'] }, { drip: 3, titles: ['Woche 1'] }]);
-    const bad = (body: any) => t.api.post(`/api/courses/${co.id}/cohorts`, body);
+    const bad = async (body: any) => (await t.api.post(`/api/courses/${co.id}/cohorts`, body));
     expect((await bad({ name: 'X', starts_at: '2026-13-40' })).status).toBe(400);
     expect((await bad({ name: 'X' })).status).toBe(400);
     expect((await bad({ starts_at: berlinDay(3) })).status).toBe(400);
@@ -118,28 +118,28 @@ describe('cohorts', () => {
     [doraC, emilC, finnC] = [await memberLogin(t, dora), await memberLogin(t, emil), await memberLogin(t, finn)];
     // Dora: the cohort has not started – even the first lesson waits
     const wait = await html(lessonPath(co, co.lessons[0]), doraC);
-    expect(wait).toContain('Noch nicht freigeschaltet');
-    expect(wait).toMatch(/steht dir ab dem <strong>\d{2}\.\d{2}\.\d{4}<\/strong>/);
+    expect(wait).toContain('Not unlocked yet');
+    expect(wait).toMatch(/available from <strong>\d{2}\.\d{2}\.\d{4}<\/strong>/);
     // Emil joined a cohort that started ten days ago: week 1 (drip 3) is open though he was enrolled just now
-    expect(await html(lessonPath(co, co.lessons[1]), emilC)).not.toContain('Noch nicht freigeschaltet');
+    expect(await html(lessonPath(co, co.lessons[1]), emilC)).not.toContain('Not unlocked yet');
     // Finn has no cohort: his drip counts from today
-    expect(await html(lessonPath(co, co.lessons[0]), finnC)).not.toContain('Noch nicht freigeschaltet');
-    expect(await html(lessonPath(co, co.lessons[1]), finnC)).toContain('Noch nicht freigeschaltet');
+    expect(await html(lessonPath(co, co.lessons[0]), finnC)).not.toContain('Not unlocked yet');
+    expect(await html(lessonPath(co, co.lessons[1]), finnC)).toContain('Not unlocked yet');
     // the origin the server uses
-    const en = t.app.db.get<any>('SELECT * FROM course_enrollments WHERE contact_id = ? AND course_id = ?', emil, co.id);
-    expect(dripOrigin(t.app, en).slice(0, 10) <= berlinDay(-10)).toBe(true);
+    const en = (await t.app.db.get<any>('SELECT * FROM course_enrollments WHERE contact_id = ? AND course_id = ?', emil, co.id));
+    expect((await dripOrigin(t.app, en)).slice(0, 10) <= berlinDay(-10)).toBe(true);
   });
 
   it('shows the cohort on the course page with the link to its community channel', async () => {
     const d = await html(`/portal/${loc}/c/${co.slug}`, doraC);
-    expect(d).toContain('Dein Cohort: Herbst 2026');
-    expect(d).toMatch(/startet am \d{2}\.\d{2}\.\d{4}/);
-    expect(d).toMatch(/href="\/portal\/[^"]+\/community\/g\/herbst-club\?ch=allgemein">Zum Cohort-Chat<\/a>/);
+    expect(d).toContain('Your cohort: Herbst 2026');
+    expect(d).toMatch(/starts on \d{2}\.\d{2}\.\d{4}/);
+    expect(d).toMatch(/href="\/portal\/[^"]+\/community\/g\/herbst-club\?ch=general">To the cohort chat<\/a>/);
     const e = await html(`/portal/${loc}/c/${co.slug}`, emilC);
-    expect(e).toContain('Dein Cohort: Sommer-Cohort');
-    expect(e).toMatch(/läuft seit \d{2}\.\d{2}\.\d{4}/);
-    expect(e).not.toContain('Zum Cohort-Chat');
-    expect(await html(`/portal/${loc}/c/${co.slug}`, finnC)).not.toContain('Dein Cohort');
+    expect(e).toContain('Your cohort: Sommer-Cohort');
+    expect(e).toMatch(/running since \d{2}\.\d{2}\.\d{4}/);
+    expect(e).not.toContain('To the cohort chat');
+    expect(await html(`/portal/${loc}/c/${co.slug}`, finnC)).not.toContain('Your cohort');
   });
 
   it('respects the capacity and lists the members', async () => {
@@ -147,7 +147,7 @@ describe('cohorts', () => {
     expect(hanna.status).toBe(200);
     const full = await t.api.post(`/api/courses/${co.id}/cohorts/${running.id}/members`, { email: 'ida@example.de' });
     expect(full.status).toBe(409);
-    expect(full.data.error).toMatch(/voll/);
+    expect(full.data.error).toMatch(/full/i);
     // the same person again is not "one more"
     expect((await t.api.post(`/api/courses/${co.id}/cohorts/${running.id}/members`, { contact_id: hanna.data.contact_id })).status).toBe(200);
     const members = (await t.api.get(`/api/courses/${co.id}/cohorts/${running.id}/members`)).data;
@@ -160,22 +160,22 @@ describe('cohorts', () => {
   it('puts new members into the next open cohort when the course is set to automatic', async () => {
     const auto = await t.api.post(`/api/courses/${co.id}/enrollments`, { email: 'jana@example.de' });
     await t.app.events.flush();
-    expect(t.app.db.get<any>('SELECT cohort_id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', auto.data.contact_id, co.id).cohort_id).toBeNull();
+    expect((await t.app.db.get<any>('SELECT cohort_id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', auto.data.contact_id, co.id)).cohort_id).toBeNull();
     expect((await t.api.patch(`/api/courses/${co.id}`, { settings: { cohort_mode: 'auto' } })).data.settings.cohort_mode).toBe('auto');
     const joined: string[] = [];
     t.app.events.on('course.cohort_joined', (e) => void joined.push(e.data.cohortId));
     const kim = await t.api.post(`/api/courses/${co.id}/enrollments`, { email: 'kim@example.de' });
     await t.app.events.flush();
-    expect(t.app.db.get<any>('SELECT cohort_id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', kim.data.contact_id, co.id).cohort_id).toBe(upcoming.id);
+    expect((await t.app.db.get<any>('SELECT cohort_id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', kim.data.contact_id, co.id)).cohort_id).toBe(upcoming.id);
     await t.app.events.flush();
     expect(joined).toContain(upcoming.id);
   });
 
   it('frees the members when a cohort goes', async () => {
     expect((await t.api.del(`/api/courses/${co.id}/cohorts/${upcoming.id}`)).status).toBe(200);
-    expect(t.app.db.all('SELECT 1 FROM course_enrollments WHERE cohort_id = ?', upcoming.id)).toHaveLength(0);
+    expect((await t.app.db.all('SELECT 1 FROM course_enrollments WHERE cohort_id = ?', upcoming.id))).toHaveLength(0);
     // Dora's lessons now count from her enrolment date: open
-    expect(await html(lessonPath(co, co.lessons[0]), doraC)).not.toContain('Noch nicht freigeschaltet');
+    expect(await html(lessonPath(co, co.lessons[0]), doraC)).not.toContain('Not unlocked yet');
     expect((await t.api.del(`/api/courses/${co.id}/cohorts/${upcoming.id}`)).status).toBe(404);
   });
 });
@@ -219,11 +219,11 @@ describe('course analytics', () => {
   });
 
   it('adds the watch time and the retention curve of hosted videos', async () => {
-    const e1 = t.app.db.get<any>('SELECT id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', ids.m1, co.id).id;
-    const e2 = t.app.db.get<any>('SELECT id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', ids.m2, co.id).id;
-    const put = (e: string, furthest: number, watched: number) => t.app.db.run('INSERT INTO course_playback (enrollment_id, lesson_id, position_sec, duration_sec, furthest_sec, watched_sec, speed, updated_at) VALUES (?, ?, 0, 100, ?, ?, 1, ?)', e, co.lessons[1].id, furthest, watched, new Date().toISOString());
-    put(e1, 100, 95);
-    put(e2, 50, 40);
+    const e1 = (await t.app.db.get<any>('SELECT id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', ids.m1, co.id)).id;
+    const e2 = (await t.app.db.get<any>('SELECT id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', ids.m2, co.id)).id;
+    const put = async (e: string, furthest: number, watched: number) => (await t.app.db.run('INSERT INTO course_playback (enrollment_id, lesson_id, position_sec, duration_sec, furthest_sec, watched_sec, speed, updated_at) VALUES (?, ?, 0, 100, ?, ?, 1, ?)', e, co.lessons[1].id, furthest, watched, new Date().toISOString()));
+    await put(e1, 100, 95);
+    await put(e2, 50, 40);
     const a = (await t.api.get(`/api/courses/${co.id}/analytics`)).data;
     expect(a.lessons[1].video).toEqual({ hosted: true, viewers: 2, avg_watched_percent: 68, avg_furthest_percent: 75, watch_minutes: 2.3, retention: [100, 100, 100, 100, 100, 50, 50, 50, 50, 50] });
     expect(a.totals.watch_hours).toBeCloseTo(0.0, 1);
@@ -232,19 +232,19 @@ describe('course analytics', () => {
 
   it('reports quiz scores, reviews and open questions', async () => {
     const quiz = (await t.api.post('/api/quizzes', { course_id: co.id, lesson_id: co.lessons[2].id, title: 'Abschlusstest', pass_percent: 70, questions: [{ kind: 'single', text: 'Frage?', options: [{ text: 'Ja', correct: true }, { text: 'Nein' }] }] })).data;
-    const e1 = t.app.db.get<any>('SELECT id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', ids.m1, co.id).id;
-    const e2 = t.app.db.get<any>('SELECT id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', ids.m2, co.id).id;
+    const e1 = (await t.app.db.get<any>('SELECT id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', ids.m1, co.id)).id;
+    const e2 = (await t.app.db.get<any>('SELECT id FROM course_enrollments WHERE contact_id = ? AND course_id = ?', ids.m2, co.id)).id;
     const at = new Date().toISOString();
-    const attempt = (n: number, e: string, contact: string, percent: number, passed: number, status = 'graded') =>
-      t.app.db.run(`INSERT INTO quiz_attempts (id, location_id, quiz_id, enrollment_id, contact_id, attempt_no, status, answers, reviews, score, max_score, percent, passed, comment, submitted_at, reviewed_at, reviewer) VALUES (?, ?, ?, ?, ?, ?, ?, '{}', '{}', 0, 1, ?, ?, '', ?, ?, '')`, `att${n}x`.padEnd(20, '0'), loc, quiz.id, e, contact, n, status, percent, passed, at, at);
-    attempt(1, e1, ids.m1, 50, 0);
-    attempt(2, e1, ids.m1, 90, 1);
-    attempt(3, e2, ids.m2, 60, 0);
-    attempt(4, e2, ids.m2, 100, 1, 'pending'); // not graded yet: does not count
+    const attempt = async (n: number, e: string, contact: string, percent: number, passed: number, status = 'graded') =>
+      (await t.app.db.run(`INSERT INTO quiz_attempts (id, location_id, quiz_id, enrollment_id, contact_id, attempt_no, status, answers, reviews, score, max_score, percent, passed, comment, submitted_at, reviewed_at, reviewer) VALUES (?, ?, ?, ?, ?, ?, ?, '{}', '{}', 0, 1, ?, ?, '', ?, ?, '')`, `att${n}x`.padEnd(20, '0'), loc, quiz.id, e, contact, n, status, percent, passed, at, at));
+    await attempt(1, e1, ids.m1, 50, 0);
+    await attempt(2, e1, ids.m1, 90, 1);
+    await attempt(3, e2, ids.m2, 60, 0);
+    await attempt(4, e2, ids.m2, 100, 1, 'pending'); // not graded yet: does not count
     // a published review and an unanswered question
-    t.app.db.run(`INSERT INTO course_reviews (id, location_id, course_id, contact_id, author_name, rating, status, created_at, updated_at) VALUES ('rev1', ?, ?, ?, 'M', 4, 'published', ?, ?)`, loc, co.id, ids.m1, at, at);
-    t.app.db.run(`INSERT INTO course_reviews (id, location_id, course_id, contact_id, author_name, rating, status, created_at, updated_at) VALUES ('rev2', ?, ?, ?, 'M', 1, 'pending', ?, ?)`, loc, co.id, ids.m2, at, at);
-    t.app.db.run(`INSERT INTO course_comments (id, location_id, course_id, lesson_id, contact_id, author_name, body, created_at) VALUES ('com1', ?, ?, ?, ?, 'M', 'Frage', ?)`, loc, co.id, co.lessons[0].id, ids.m1, at);
+    await t.app.db.run(`INSERT INTO course_reviews (id, location_id, course_id, contact_id, author_name, rating, status, created_at, updated_at) VALUES ('rev1', ?, ?, ?, 'M', 4, 'published', ?, ?)`, loc, co.id, ids.m1, at, at);
+    await t.app.db.run(`INSERT INTO course_reviews (id, location_id, course_id, contact_id, author_name, rating, status, created_at, updated_at) VALUES ('rev2', ?, ?, ?, 'M', 1, 'pending', ?, ?)`, loc, co.id, ids.m2, at, at);
+    await t.app.db.run(`INSERT INTO course_comments (id, location_id, course_id, lesson_id, contact_id, author_name, body, created_at) VALUES ('com1', ?, ?, ?, ?, 'M', 'Frage', ?)`, loc, co.id, co.lessons[0].id, ids.m1, at);
     const a = (await t.api.get(`/api/courses/${co.id}/analytics`)).data;
     expect(a.quizzes).toEqual([{ quiz_id: quiz.id, lesson_id: co.lessons[2].id, title: 'Abschlusstest', pass_percent: 70, attempts: 3, takers: 2, avg_percent: 67, avg_best_percent: 75, pass_rate: 50 }]);
     expect(a.reviews).toEqual({ count: 1, average: 4, distribution: [0, 0, 0, 1, 0], pending: 1 });
@@ -263,7 +263,7 @@ describe('course analytics', () => {
     expect(csv.status).toBe(200);
     expect(csv.headers.get('content-disposition')).toContain('attachment');
     const text = await csv.text();
-    expect(text.split('\n')[0]).toContain('Abbruch gegenüber Vorgänger %');
+    expect(text.split('\n')[0]).toContain('Drop-off vs previous %');
     expect(text.split('\n').filter(Boolean)).toHaveLength(4);
     // a title that looks like a formula is defused
     expect(text).toContain(`"'=HYPERLINK(""http://x"")"`);
@@ -275,9 +275,9 @@ describe('installable member app', () => {
   it('opens on the member home and offers "Meine Kurse" when courses exist', async () => {
     const m = await (await t.api.raw(`/portal/${loc}/manifest.webmanifest`)).json();
     expect(m.start_url).toBe(`/portal/${loc}/?source=app`);
-    expect(m.shortcuts[0]).toMatchObject({ name: 'Meine Kurse', url: `/portal/${loc}/` });
+    expect(m.shortcuts[0]).toMatchObject({ name: 'My courses', url: `/portal/${loc}/` });
     expect(m.shortcuts.some((s: any) => s.name === 'Nachrichten')).toBe(true);
-    expect(m.description).toMatch(/^Kurse und Community von /);
+    expect(m.description).toMatch(/^Courses and community from /);
     expect(m.scope).toBe(`/portal/${loc}/`);
     // a sub-account without a published course keeps the plain community app
     const other = (await t.api.post('/api/locations', { name: 'Ohne Kurse' })).data.id;

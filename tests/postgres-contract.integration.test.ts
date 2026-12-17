@@ -11,7 +11,7 @@ describe.skipIf(!isolated)('PostgreSQL asynchronous contract', () => {
   afterAll(async () => { await db.close(); });
 
   it('binds values, preserves scopes, counts writes, serializes JSON and rolls back nested and outer transactions', async () => {
-    await expect(db.tx(async outer => {
+    await expect((await db.tx(async outer => {
       const server = await outer.get(sql`SELECT current_database() AS name`);
       const injection = "x'); SELECT 2; --";
       expect(await outer.get("SELECT /*pghl-bind*/?::text AS value, '?'::text AS literal", injection)).toEqual({ value: injection, literal: '?' });
@@ -57,7 +57,7 @@ describe.skipIf(!isolated)('PostgreSQL asynchronous contract', () => {
       expect(new PostgresOperationError({ cause: { code: '23505', detail: payload } }).message).not.toContain(payload);
       expect((await outer.all(sql`SELECT id FROM pg_temp.pghl_contract_probe`)).length).toBe(2);
       throw new Error('outer-rollback');
-    })).rejects.toThrow('outer-rollback');
+    }))).rejects.toThrow('outer-rollback');
     const after = await db.get(sql`SELECT to_regclass('pg_temp.pghl_contract_probe') AS name`);
     expect(after?.name).toBeNull();
   });

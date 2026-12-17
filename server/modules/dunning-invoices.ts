@@ -80,7 +80,7 @@ export const dunningInvoicesModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
-    const settings = (loc: string): DunningSettings => app.services.dunning.settings(loc);
+    const settings = async (loc: string): Promise<DunningSettings> => (await app.services.dunning.settings(loc));
     const invoiceOf = async (loc: string, invoiceId: string) => {
       const r = (await db.get<any>('SELECT * FROM invoices WHERE id = ? AND location_id = ?', invoiceId, loc));
       if (r) r.items = JSON.parse(r.items || '[]');
@@ -130,7 +130,7 @@ export const dunningInvoicesModule: Module = {
       const loc = (await app.location(n.location_id))!;
       const inf = loc.settings.invoices ?? {};
       const brand = loc.settings.branding ?? {};
-      const s = settings(n.location_id).inv;
+      const s = (await settings(n.location_id)).inv;
       const level = s.levels.find((l) => l.key === n.level_key) ?? s.levels[n.level - 1] ?? s.levels[0];
       const body = (await renderText(n, { ...level, subject: '', body: level.body }, inv, contact, n.location_id))
         .body.split('\n')
@@ -156,7 +156,7 @@ export const dunningInvoicesModule: Module = {
     }
 
     async function create(loc: string, inv: any, index: number, source: string): Promise<Notice> {
-      const s = settings(loc).inv;
+      const s = (await settings(loc)).inv;
       const contact = inv.contact_id ? (await getContact(app, loc, inv.contact_id)) : undefined;
       const { level, a, deadline } = (await compose(inv, contact, s, index));
       const base = { token: token(18), currency: inv.currency, deadline_at: deadline.toISOString(), principal_cents: a.principal_cents, prior_fee_cents: a.prior_fee_cents, fee_cents: a.fee_cents, interest_cents: a.interest_cents, flat_fee_cents: a.flat_fee_cents, total_cents: a.total_cents };
@@ -199,7 +199,7 @@ export const dunningInvoicesModule: Module = {
       if ((await holdOf(inv.id))) return cancel('Reminder hold is set');
       const contact = n.contact_id ? (await getContact(app, n.location_id, n.contact_id)) : undefined;
       if (!contact) return cancel('Contact missing');
-      const s = settings(n.location_id).inv;
+      const s = (await settings(n.location_id)).inv;
       const index = Math.max(0, s.levels.findIndex((l) => l.key === n.level_key));
       const { level, a, deadline } = (await compose(inv, contact, s, index));
       // Interest runs until the day of sending; a text the team edited stays as it is.
@@ -229,7 +229,7 @@ export const dunningInvoicesModule: Module = {
         now(), JSON.stringify(channels), by, t.subject, t.body, fresh.principal_cents, fresh.prior_fee_cents, fresh.fee_cents, fresh.interest_cents, fresh.flat_fee_cents, fresh.total_cents, fresh.interest_rate, fresh.days_overdue, fresh.deadline_at, n.id,
       );
       const sent = (await db.get<Notice>('SELECT * FROM dunning_notices WHERE id = ?', n.id))!;
-      logActivity(app, n.location_id, contact.id, 'invoice.dunning', `${level.label} for invoice ${inv.number} sent (claim ${money(sent.total_cents, sent.currency)}, due by ${deDate(sent.deadline_at, (await app.location(n.location_id))?.timezone)})`);
+      await logActivity(app, n.location_id, contact.id, 'invoice.dunning', `${level.label} for invoice ${inv.number} sent (claim ${money(sent.total_cents, sent.currency)}, due by ${deDate(sent.deadline_at, (await app.location(n.location_id))?.timezone)})`);
       await auditLog(app, undefined, n.location_id, 'dunning.notice_sent', `${level.label} for ${inv.number} sent (${money(sent.total_cents, sent.currency)}, ${channels.join('+')})`, n.id, by);
       app.events.emit(n.location_id, 'invoice.dunning_sent', {
         contactId: contact.id,
@@ -259,7 +259,7 @@ export const dunningInvoicesModule: Module = {
       held: boolean;
     }
     async function candidates(loc: string, opts: { invoiceId?: string; force?: boolean; at?: Date } = {}): Promise<Candidate[]> {
-      const s = settings(loc).inv;
+      const s = (await settings(loc)).inv;
       const at = opts.at ?? new Date();
       const rows = (await db.all<any>(
         `SELECT * FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'sent' AND total_cents - paid_cents - credited_cents - deducted_cents > 0 AND contact_id IS NOT NULL AND due_at IS NOT NULL AND due_at < ? ${opts.invoiceId ? 'AND id = ?' : ''} ORDER BY due_at LIMIT 300`,
@@ -280,13 +280,13 @@ export const dunningInvoicesModule: Module = {
         if (index === null || (opts.force && (last?.level ?? 0) >= s.levels.length)) continue;
         const contact = (await getContact(app, loc, inv.contact_id));
         const { level, a } = (await compose(inv, contact, s, index, at));
-        out.push({ invoice: inv, index, amounts: a, label: level.label, days: daysOverdue(inv.due_at, at, (await tzOf(loc))), held: !!holdOf(inv.id) });
+        out.push({ invoice: inv, index, amounts: a, label: level.label, days: daysOverdue(inv.due_at, at, (await tzOf(loc))), held: !!(await holdOf(inv.id)) });
       }
       return out;
     }
 
     async function run(loc: string, o: { dry?: boolean; invoiceId?: string; by?: string; force?: boolean; send?: 'now' | 'draft' } = {}) {
-      const s = settings(loc).inv;
+      const s = (await settings(loc)).inv;
       if (s.mode === 'off' && !o.force) return { mode: s.mode, created: [] as any[], sent: [] as any[], skipped: 0 };
       // A single invoice picked by hand follows the mode (off counts as "ask first"); the team may force sending or a draft.
       const mode = o.send === 'now' ? 'auto' : o.send === 'draft' ? 'approval' : s.mode === 'off' ? 'approval' : s.mode;
@@ -306,7 +306,7 @@ export const dunningInvoicesModule: Module = {
           const r = await send(n, o.by ?? 'Automatic');
           sent.push({ id: r.id, number: c.invoice.number, label: r.label, status: r.status });
         } else {
-          void Promise.resolve(app.services.pushNotify?.({ locationId: loc, kind: 'payments', title: `${n.label} awaiting approval`, body: `Invoice ${c.invoice.number}`, url: '/app/collections', tag: `dunning-${n.id}` })).catch(() => undefined);
+          void Promise.resolve((await app.services.pushNotify?.({ locationId: loc, kind: 'payments', title: `${n.label} awaiting approval`, body: `Invoice ${c.invoice.number}`, url: '/app/collections', tag: `dunning-${n.id}` }))).catch(() => undefined);
         }
       }
       return { mode: s.mode, created, sent, skipped: list.filter((c) => c.held).length };
@@ -318,7 +318,7 @@ export const dunningInvoicesModule: Module = {
       lastRun = Date.now();
       for (const r of (await db.all<{ location_id: string }>('SELECT location_id FROM dunning_settings'))) {
         try {
-          if (settings(r.location_id).inv.mode !== 'off') await run(r.location_id);
+          if ((await settings(r.location_id)).inv.mode !== 'off') await run(r.location_id);
         } catch (e) {
           console.error('[dunning] Mahnlauf', (e as Error).message);
         }
@@ -337,15 +337,15 @@ export const dunningInvoicesModule: Module = {
       const n = (await db.run(`UPDATE dunning_notices SET status = 'canceled', error = ? WHERE invoice_id = ? AND status = 'pending'`, why, inv.id)).changes;
       if (n) await auditLog(app, undefined, locationId, 'dunning.stopped', `Invoice ${inv.number}: ${why} – ${n} open notice(s) withdrawn`, inv.id);
     };
-    app.events.on('invoice.cancelled', (e) => {
-      if (e.data.invoice?.id) withdraw(e.locationId, e.data.invoice, 'Invoice is voided');
+    app.events.on('invoice.cancelled', async (e) => {
+      if (e.data.invoice?.id) await withdraw(e.locationId, e.data.invoice, 'Invoice is voided');
     });
     app.events.on('invoice.finalised', async (e) => {
       const cn = e.data.invoice;
       if (cn?.kind !== 'credit_note' || !cn.ref_id) return;
       const inv = (await invoiceOf(e.locationId, cn.ref_id));
-      if (inv && !unpaid(inv) && inv.status !== 'paid') withdraw(e.locationId, inv, 'Invoice is credited');
-      else if (inv && unpaid(inv) && openCents(inv) <= 0) withdraw(e.locationId, inv, 'nichts mehr offen');
+      if (inv && !unpaid(inv) && inv.status !== 'paid') await withdraw(e.locationId, inv, 'Invoice is credited');
+      else if (inv && unpaid(inv) && openCents(inv) <= 0) await withdraw(e.locationId, inv, 'nichts mehr offen');
     });
 
     // --- API ------------------------------------------------------------------------------------------------------------------------
@@ -407,19 +407,19 @@ export const dunningInvoicesModule: Module = {
     router.post('/api/dunning/run', 'location', async (ctx) => {
       const invoiceId = clip(ctx.body?.invoice_id, 40) || undefined;
       if (invoiceId && !(await invoiceOf(ctx.locationId, invoiceId))) throw notFound('Invoice not found');
-      return run(ctx.locationId, { dry: !!ctx.body?.dry_run, invoiceId, force: !!invoiceId, by: ctx.user?.name ?? (ctx.viaApiKey ? 'API' : 'MCP') });
+      return (await run(ctx.locationId, { dry: !!ctx.body?.dry_run, invoiceId, force: !!invoiceId, by: ctx.user?.name ?? (ctx.viaApiKey ? 'API' : 'MCP') }));
     });
     router.get('/api/dunning/preview', 'location', async (ctx) => {
       const inv = (await invoiceOf(ctx.locationId, String(ctx.query.get('invoice_id') ?? '')));
       if (!inv) throw notFound('Invoice not found');
-      const s = settings(ctx.locationId).inv;
+      const s = (await settings(ctx.locationId)).inv;
       const contact = inv.contact_id ? (await getContact(app, ctx.locationId, inv.contact_id)) : undefined;
       const lv = Math.min(s.levels.length, Math.max(1, Math.round(Number(ctx.query.get('level')) || 1))) - 1;
       const { level, a, deadline } = (await compose(inv, contact, s, lv));
       return { level: lv + 1, label: level.label, amounts: a, deadline_at: deadline.toISOString(), business: a.business };
     });
     router.get('/api/dunning/invoices', 'location', async (ctx) => {
-      const s = settings(ctx.locationId).inv;
+      const s = (await settings(ctx.locationId)).inv;
       const rows = (await db.all<any>(
         `SELECT i.*, c.first_name, c.last_name, c.email, c.company FROM invoices i LEFT JOIN contacts c ON c.id = i.contact_id
          WHERE i.location_id = ? AND i.kind = 'invoice' AND i.status = 'sent' AND i.total_cents - i.paid_cents - i.credited_cents - i.deducted_cents > 0 AND i.due_at IS NOT NULL AND i.due_at < ? ORDER BY i.due_at LIMIT 200`,
@@ -435,7 +435,7 @@ export const dunningInvoicesModule: Module = {
           id: inv.id, number: inv.number, title: inv.title, total_cents: inv.total_cents, currency: inv.currency, due_at: inv.due_at, days_overdue: daysOverdue(inv.due_at, new Date(), (await tzOf(ctx.locationId))), url: `${app.baseUrl()}/i/${inv.public_token}`,
           contact: { id: inv.contact_id, name: [inv.first_name, inv.last_name].filter(Boolean).join(' ') || inv.email || '', company: inv.company ?? '' },
           level: last?.level ?? 0, level_label: last ? last.label : 'None yet', last_status: last?.status ?? null, last_sent_at: last?.sent_at ?? null,
-          next_label: (last?.level ?? 0) >= s.levels.length ? null : s.levels[nextIdx].label, next_total_cents: a.total_cents, held: !!holdOf(inv.id),
+          next_label: (last?.level ?? 0) >= s.levels.length ? null : s.levels[nextIdx].label, next_total_cents: a.total_cents, held: !!(await holdOf(inv.id)),
         };
       }));
     });
@@ -448,7 +448,7 @@ export const dunningInvoicesModule: Module = {
       if (!inv.contact_id) throw bad('The invoice has no contact');
       const last = (await lastNotice(inv.id));
       if (last?.status === 'pending') throw bad('A notice for this invoice is already awaiting approval');
-      if ((last?.level ?? 0) >= settings(ctx.locationId).inv.levels.length) throw bad('All reminder stages are already complete');
+      if ((last?.level ?? 0) >= (await settings(ctx.locationId)).inv.levels.length) throw bad('All reminder stages are already complete');
       const r = await run(ctx.locationId, { invoiceId: inv.id, force: true, send: ctx.body?.send === false ? 'draft' : 'now', by: ctx.user?.name ?? 'API' });
       if (!r.created.length) throw bad('No notice is due yet');
       return r;
@@ -509,7 +509,7 @@ export const dunningInvoicesModule: Module = {
           if (!unpaid(inv)) return `Invoice ${inv.number} is not open – no notice`;
           if ((await holdOf(inv.id))) return `Reminder hold on ${inv.number}`;
           const last = (await lastNotice(inv.id));
-          const s = settings(run.location_id).inv;
+          const s = (await settings(run.location_id)).inv;
           if ((last?.level ?? 0) >= s.levels.length) return `All reminder stages for ${inv.number} are already complete`;
           if (last?.status === 'pending') return `A notice for ${inv.number} is already awaiting approval`;
           const n = (await create(run.location_id, inv, last?.level ?? 0, 'workflow'));

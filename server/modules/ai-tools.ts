@@ -80,7 +80,7 @@ export const aiToolsModule: Module = {
       const l = str(label, 'Name', { max: 60 }).replace(/[\u0000-\u001f]/g, '');
       return `${AI_TOOLS[tool]} – ${l || 'Device'}`;
     };
-    const apps = (f: Filter) => (app.services.mcpOAuth?.list(f) ?? []) as unknown[];
+    const apps = async (f: Filter) => ((await app.services.mcpOAuth?.list(f)) ?? []) as unknown[];
     const revokeApp = async (ctx: Ctx, grantId: string, f: Filter) => {
       person(ctx);
       if (!(await app.services.mcpOAuth?.revoke(grantId, f, ctx))) throw notFound('Connection not found');
@@ -108,8 +108,8 @@ export const aiToolsModule: Module = {
           docs: 'docs/ai-tools.md',
           guide: ['Settings → AI tools → choose tool and device → “Create key”.', 'Paste the shown snippet (Codex: ~/.codex/config.toml, Claude Code: claude mcp add …, Cursor: mcp.json) and “Test connection”.', 'ChatGPT/Claude.ai: create a connector with the MCP URL, pick the sub-account at login and allow.'],
         },
-        location: async (_ctx: Ctx, loc: string) => status((await count('SELECT COUNT(*) AS n FROM api_keys WHERE location_id = ?', loc)), apps({ locationId: loc }).length),
-        agency: async () => status((await count('SELECT COUNT(*) AS n FROM agency_api_keys')), apps({ agency: true }).length),
+        location: async (_ctx: Ctx, loc: string) => status((await count('SELECT COUNT(*) AS n FROM api_keys WHERE location_id = ?', loc)), (await apps({ locationId: loc })).length),
+        agency: async () => status((await count('SELECT COUNT(*) AS n FROM agency_api_keys')), (await apps({ agency: true })).length),
       },
     ];
 
@@ -124,13 +124,13 @@ export const aiToolsModule: Module = {
          WHERE k.location_id = ? ORDER BY k.created_at DESC`,
         ctx.locationId,
       )),
-      apps: apps({ locationId: ctx.locationId }),
+      apps: (await apps({ locationId: ctx.locationId })),
     }));
     /** Always a sub-account key (pghl_…), whoever asks and whatever the body says. */
     router.post('/api/ai-tools/keys', 'location', async (ctx) => {
       const u = person(ctx);
       const tool = toolOf(ctx.body?.tool);
-      const userId = keyUserFor(app, ctx, ctx.body?.user_id);
+      const userId = await keyUserFor(app, ctx, ctx.body?.user_id);
       const key = `pghl_${token(24)}`;
       const row = { id: id(), location_id: ctx.locationId, name: nameOf(tool, ctx.body?.label), key_hash: sha256(key), prefix: key.slice(0, 10), user_id: userId, created_at: now() };
       await db.insert('api_keys', row);
@@ -165,7 +165,7 @@ export const aiToolsModule: Module = {
         oauth: !!app.services.mcpOAuth,
         tools: AI_TOOLS,
         keys: (await db.all(`SELECT k.id, k.name, k.prefix, k.scope, k.created_at, k.last_used_at, m.tool FROM agency_api_keys k LEFT JOIN ai_tool_keys m ON m.key_id = k.id ORDER BY k.created_at DESC`)),
-        apps: apps({ agency: true }),
+        apps: (await apps({ agency: true })),
       };
     });
     router.post('/api/agency/ai-tools/keys', 'admin', async (ctx) => {

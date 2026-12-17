@@ -3,9 +3,12 @@ import { expect, it } from 'vitest';
 import { createApp } from '../server/core/app.js';
 import { HttpError } from '../server/core/http.js';
 import { MODULES } from '../server/modules/index.js';
+import { DEFAULT_TEST_DATABASE_URL, resetPostgresSchema, testWorkerSchema } from './helpers.js';
 
-it('revokes the SQLite session on logout and requires CSRF protection', async () => {
-  const instance = createApp({ port: 0, host: '127.0.0.1', dataDir: '/private/tmp', dbFile: ':memory:', baseUrl: 'http://localhost', webDir: '/private/tmp', behindProxy: false, tickMs: 0, secret: 'test-only' }, MODULES);
+it('revokes the PostgreSQL session on logout and requires CSRF protection', async () => {
+  const schema = testWorkerSchema('auth_logout');
+  const skipMigrations = await resetPostgresSchema(DEFAULT_TEST_DATABASE_URL, schema);
+  const instance = await createApp({ port: 0, host: '127.0.0.1', dataDir: '/private/tmp', databaseUrl: DEFAULT_TEST_DATABASE_URL, postgresSchema: schema, postgresMaxConnections: 4, skipMigrations, baseUrl: 'http://localhost', webDir: '/private/tmp', behindProxy: false, tickMs: 0, secret: 'test-only' }, MODULES);
   const server = await instance.listen();
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {

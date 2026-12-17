@@ -175,7 +175,7 @@ export const coursesModule: Module = {
                 (SELECT COUNT(*) FROM course_enrollments WHERE course_id = ? AND status = 'active' AND completed_at IS NOT NULL) AS completed`,
         cid, cid, cid, cid, cid,
       ));
-    const courseOut = async (c: any) => ({ ...c, settings: courseSettings(c), ...stats(c.id), url: `${(await portalUrl(app, c.location_id))}/c/${encodeURIComponent(c.slug)}` });
+    const courseOut = async (c: any) => ({ ...c, settings: courseSettings(c), ...(await stats(c.id)), url: `${(await portalUrl(app, c.location_id))}/c/${encodeURIComponent(c.slug)}` });
 
     // --- portal settings (before /api/courses/:id) -------------------------------------
     const portalOf = async (loc: string) => {
@@ -186,7 +186,7 @@ export const coursesModule: Module = {
         slug: row?.slug ?? '',
         settings: { title: '', welcome: '', color: '', logo_url: '', support_email: '', ...(row?.settings ?? {}) },
         defaults: { title: `${brand.name || l.name} – members’ area`, color: brand.color || '#2563eb', logo_url: brand.logo_url || l.logo_url || '', support_email: brand.support_email || l.email || '' },
-        url: portalUrl(app, loc),
+        url: (await portalUrl(app, loc)),
       };
     };
     router.get('/api/courses/portal', 'location', (ctx) => portalOf(ctx.locationId));
@@ -255,14 +255,14 @@ export const coursesModule: Module = {
     });
     router.get('/api/courses/:id', 'location', async (ctx) => {
       const c = (await mustCourse(ctx.locationId, ctx.params.id));
-      return { ...courseOut(c), modules: courseOutline(app, c.id), defaults: { welcome_subject: DEFAULT_WELCOME_SUBJECT, welcome_body: DEFAULT_WELCOME_BODY } };
+      return { ...(await courseOut(c)), modules: (await courseOutline(app, c.id)), defaults: { welcome_subject: DEFAULT_WELCOME_SUBJECT, welcome_body: DEFAULT_WELCOME_BODY } };
     });
     router.patch('/api/courses/:id', 'location', async (ctx) => {
       const c = (await mustCourse(ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { updated_at: now() };
       if (b.title !== undefined) patch.title = str(b.title, 'Title', { required: true, max: 160 });
-      if (b.slug !== undefined) patch.slug = uniqueSlug(ctx.locationId, String(b.slug || c.title), c.id);
+      if (b.slug !== undefined) patch.slug = await uniqueSlug(ctx.locationId, String(b.slug || c.title), c.id);
       if (b.description !== undefined) patch.description = str(b.description, 'Description', { max: 5000 });
       if (b.cover_image !== undefined) patch.cover_image = cleanImage(b.cover_image, 'Cover image');
       if (b.position !== undefined) patch.position = num(b.position);
@@ -284,7 +284,7 @@ export const coursesModule: Module = {
         const ids = (await db.all<{ id: string }>(`SELECT id FROM contacts WHERE location_id = ? AND EXISTS (SELECT 1 FROM json_each(contacts.tags) WHERE value = ?)`, ctx.locationId, tag));
         for (const r of ids) if ((await grantAccess(app, ctx.locationId, c.id, r.id, 'tag', tag)).changed) synced++;
       }
-      return { ...courseOut((await getCourse(app, ctx.locationId, c.id))), synced };
+      return { ...(await courseOut((await getCourse(app, ctx.locationId, c.id)))), synced };
     });
     router.delete('/api/courses/:id', 'location', async (ctx) => {
       if (!(await db.run('DELETE FROM courses WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Course not found');
@@ -309,7 +309,7 @@ export const coursesModule: Module = {
       const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM course_modules WHERE course_id = ?', c.id))!.n;
       const m = { id: id(), location_id: ctx.locationId, course_id: c.id, title: str(ctx.body.title, 'Title', { max: 160 }) || `Module ${pos + 1}`, position: pos, drip_days: days(ctx.body.drip_days), published: ctx.body.published === false ? 0 : 1, created_at: now(), updated_at: now() };
       await db.insert('course_modules', m);
-      touch(c.id);
+      await touch(c.id);
       return { ...m, lessons: [] };
     });
     router.patch('/api/courses/:id/modules/:mid', 'location', async (ctx) => {
@@ -320,13 +320,13 @@ export const coursesModule: Module = {
       if (ctx.body.drip_days !== undefined) patch.drip_days = days(ctx.body.drip_days);
       if (ctx.body.published !== undefined) patch.published = ctx.body.published ? 1 : 0;
       await db.update('course_modules', m.id, patch);
-      touch(c.id);
+      await touch(c.id);
       return (await db.get('SELECT * FROM course_modules WHERE id = ?', m.id));
     });
     router.delete('/api/courses/:id/modules/:mid', 'location', async (ctx) => {
       const c = (await mustCourse(ctx.locationId, ctx.params.id));
       await db.run('DELETE FROM course_modules WHERE id = ? AND course_id = ?', ctx.params.mid, c.id);
-      touch(c.id);
+      await touch(c.id);
       return { ok: true };
     });
 
@@ -346,7 +346,7 @@ export const coursesModule: Module = {
         chapters: cleanChapters(ctx.body.chapters),
         complete_percent: cleanCompletePercent(ctx.body.complete_percent),
         body: str(ctx.body.body, 'Text', { max: 100_000 }),
-        downloads: ctx.body.downloads ? cleanDownloads(app, ctx.locationId, ctx.body.downloads) : [],
+        downloads: ctx.body.downloads ? await cleanDownloads(app, ctx.locationId, ctx.body.downloads) : [],
         duration_min: days(ctx.body.duration_min),
         drip_days: days(ctx.body.drip_days),
         published: ctx.body.published === false ? 0 : 1,
@@ -354,7 +354,7 @@ export const coursesModule: Module = {
         updated_at: now(),
       };
       await db.insert('course_lessons', l);
-      touch(c.id);
+      await touch(c.id);
       return l;
     });
     router.patch('/api/courses/:id/lessons/:lid', 'location', async (ctx) => {
@@ -368,19 +368,19 @@ export const coursesModule: Module = {
       if (b.chapters !== undefined) patch.chapters = cleanChapters(b.chapters);
       if (b.complete_percent !== undefined) patch.complete_percent = cleanCompletePercent(b.complete_percent);
       if (b.body !== undefined) patch.body = str(b.body, 'Text', { max: 100_000 });
-      if (b.downloads !== undefined) patch.downloads = cleanDownloads(app, ctx.locationId, b.downloads);
+      if (b.downloads !== undefined) patch.downloads = await cleanDownloads(app, ctx.locationId, b.downloads);
       if (b.duration_min !== undefined) patch.duration_min = days(b.duration_min);
       if (b.drip_days !== undefined) patch.drip_days = days(b.drip_days);
       if (b.published !== undefined) patch.published = b.published ? 1 : 0;
       if (b.module_id !== undefined && b.module_id !== l.module_id) patch.module_id = (await mustModule(c.id, String(b.module_id))).id;
       await db.update('course_lessons', l.id, patch);
-      touch(c.id);
+      await touch(c.id);
       return mustLesson(c.id, l.id);
     });
     router.delete('/api/courses/:id/lessons/:lid', 'location', async (ctx) => {
       const c = (await mustCourse(ctx.locationId, ctx.params.id));
       await db.run('DELETE FROM course_lessons WHERE id = ? AND course_id = ?', ctx.params.lid, c.id);
-      touch(c.id);
+      await touch(c.id);
       return { ok: true };
     });
     /** New order of modules and lessons (lessons may move between modules): {modules: [{id, lessons: [id…]}]}. */
@@ -389,18 +389,20 @@ export const coursesModule: Module = {
       const list = Array.isArray(ctx.body.modules) ? ctx.body.modules : [];
       const own = new Set((await db.all<{ id: string }>('SELECT id FROM course_modules WHERE course_id = ?', c.id)).map((r) => r.id));
       const ownLessons = new Set((await db.all<{ id: string }>('SELECT id FROM course_lessons WHERE course_id = ?', c.id)).map((r) => r.id));
-      await db.tx(() => {
-        list.forEach(async (m: any, mi: number) => {
-          if (!own.has(String(m?.id))) throw bad('Module does not belong to this course');
+      for (const m of list) {
+        if (!own.has(String(m?.id))) throw bad('Module does not belong to this course');
+        for (const lid of Array.isArray(m.lessons) ? m.lessons : []) if (!ownLessons.has(String(lid))) throw bad('Lesson does not belong to this course');
+      }
+      await db.tx(async () => {
+        for (let mi = 0; mi < list.length; mi++) {
+          const m = list[mi];
           await db.run('UPDATE course_modules SET position = ? WHERE id = ?', mi, m.id);
-          (Array.isArray(m.lessons) ? m.lessons : []).forEach(async (lid: string, li: number) => {
-            if (!ownLessons.has(String(lid))) throw bad('Lesson does not belong to this course');
-            await db.run('UPDATE course_lessons SET position = ?, module_id = ? WHERE id = ?', li, m.id, lid);
-          });
-        });
+          const lessons = Array.isArray(m.lessons) ? m.lessons : [];
+          for (let li = 0; li < lessons.length; li++) await db.run('UPDATE course_lessons SET position = ?, module_id = ? WHERE id = ?', li, m.id, lessons[li]);
+        }
       });
-      touch(c.id);
-      return { modules: courseOutline(app, c.id) };
+      await touch(c.id);
+      return { modules: (await courseOutline(app, c.id)) };
     });
     /** Chapters of an unsaved draft: text from the editor is read like on save; what does not parse falls back to the saved ones. */
     const draftChapters = (input: unknown, fallback: unknown) => {
@@ -418,7 +420,7 @@ export const coursesModule: Module = {
       const draft = { ...l, title: b.title ?? l.title, video_url: b.video_url ?? l.video_url, video_id: b.video_id === undefined ? l.video_id : b.video_id || null, chapters: b.chapters === undefined ? l.chapters : draftChapters(b.chapters, l.chapters), body: b.body ?? l.body, downloads: Array.isArray(b.downloads) ? b.downloads : l.downloads, duration_min: b.duration_min ?? l.duration_min };
       const render = app.services.renderLessonPreview;
       if (!render) throw new HttpError(501, 'Preview not available');
-      return html(render(ctx.locationId, c, draft));
+      return html(await render(ctx.locationId, c, draft));
     });
 
     // --- members ---------------------------------------------------------------------------
@@ -448,7 +450,7 @@ export const coursesModule: Module = {
     });
     router.delete('/api/courses/:id/enrollments/:contactId', 'location', async (ctx) => {
       const c = (await mustCourse(ctx.locationId, ctx.params.id));
-      if (!revokeAccess(app, ctx.locationId, c.id, ctx.params.contactId, ctx.user?.name ? `by ${ctx.user.name}` : '')) throw notFound('No active access');
+      if (!(await revokeAccess(app, ctx.locationId, c.id, ctx.params.contactId, ctx.user?.name ? `by ${ctx.user.name}` : ''))) throw notFound('No active access');
       return { ok: true };
     });
     router.post('/api/courses/:id/enrollments/:contactId/login-link', 'location', async (ctx) => {
@@ -486,7 +488,7 @@ export const coursesModule: Module = {
         if (!en || en.source !== 'tag' || c.access?.revoke_on_tag_removal === false) continue;
         // Still holding another access tag of this course? Then access stays.
         if ((c.access?.tags ?? []).some((t: string) => contact.tags.includes(t))) continue;
-        revokeAccess(app, e.locationId, c.id, contactId, `Tag „${tag}“ entfernt`);
+        await revokeAccess(app, e.locationId, c.id, contactId, `Tag „${tag}“ entfernt`);
       }
     });
     // Product purchases (payments) grant the courses linked to that product.

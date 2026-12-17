@@ -80,8 +80,8 @@ export async function seedInboxExtras(k: Kit) {
       const conv = (await getOrCreateConversation(k.app, k.L, c.id));
       const msg = async (direction: 'in' | 'out', body: string) =>
         (await db.insert('messages', { id: id(), location_id: k.L, conversation_id: conv, contact_id: c.id, channel: 'whatsapp', direction, subject: '', body, status: direction === 'in' ? 'received' : 'logged', error: '', source: direction === 'in' ? 'eingehend' : 'Demo', created_at: now() }));
-      msg('in', text);
-      if (answer) msg('out', answer);
+      await msg('in', text);
+      if (answer) await msg('out', answer);
       await db.run('UPDATE conversations SET last_message_at = ?, last_message = ?, unread = unread + ? WHERE id = ?', now(), (answer || text).slice(0, 120), answer ? 0 : 1, conv);
     });
   }

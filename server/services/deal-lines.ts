@@ -54,7 +54,7 @@ export async function setDealLines(app: App, loc: string, deal: { id: string; co
       await db.run('UPDATE opportunities SET value = ?, updated_at = ? WHERE id = ? AND location_id = ?', amount, now(), deal.id, loc);
     }
   });
-  logActivity(app, loc, deal.contact_id, 'opportunity.lines', lines.length ? `„${deal.name}“: ${lines.length} Position${lines.length === 1 ? '' : 'en'}, Wert ${amount} (netto)` : `„${deal.name}“: Positionen entfernt`);
+  await logActivity(app, loc, deal.contact_id, 'opportunity.lines', lines.length ? `„${deal.name}“: ${lines.length} Position${lines.length === 1 ? '' : 'en'}, Wert ${amount} (netto)` : `„${deal.name}“: Positionen entfernt`);
   return { amount };
 }
 

@@ -145,12 +145,12 @@ export const offsiteBackupModule: Module = {
         rmSync(snap, { force: true });
         await writeManifest(s3, c, { format: 1, stamp, created_at: at.toISOString(), instance: app.config.baseUrl, db: { key: keys.db(stamp), bytes: dbBytes }, rows, files: files.list }, tmpDir);
         const pruned = await prune(c, s3);
-        finish(runId, { status: 'ok', bytes: dbBytes + files.bytes, files_uploaded: files.uploaded, detail: JSON.stringify({ rows, files: files.list.length, db_bytes: dbBytes, ...pruned }) });
+        await finish(runId, { status: 'ok', bytes: dbBytes + files.bytes, files_uploaded: files.uploaded, detail: JSON.stringify({ rows, files: files.list.length, db_bytes: dbBytes, ...pruned }) });
         await ping(c.pingUrl, true, app.services.backupPingFetch ?? fetch);
       } catch (e) {
         const msg = (e as Error).message.slice(0, 500);
         console.error('[offsite-backup]', msg);
-        finish(runId, { status: 'failed', error: msg });
+        await finish(runId, { status: 'failed', error: msg });
         await ping(c.pingUrl, false, app.services.backupPingFetch ?? fetch);
       } finally {
         rmSync(tmpDir, { recursive: true, force: true });
@@ -168,13 +168,13 @@ export const offsiteBackupModule: Module = {
         const r = await restoreSnapshot(c, { dir, sampleFiles: SAMPLE_FILES, s3 });
         const detail = JSON.stringify({ integrity: r.integrity, rows: r.rows, expected: r.expectedRows, files: r.files, files_checked: r.filesChecked, seconds: Math.round((Date.now() - t0) / 1000), problems: r.problems });
         if (r.problems.length) {
-          finish(runId, { status: 'failed', stamp: r.stamp, error: r.problems.slice(0, 5).join(' · ').slice(0, 500), detail });
-          app.services.opsAlert?.event({ key: 'restore_test_failed', severity: 'critical', title: 'Restore-Test fehlgeschlagen', body: `Sicherung ${r.stamp}: ${r.problems.slice(0, 5).join(' · ')}` });
-        } else finish(runId, { status: 'ok', stamp: r.stamp, detail });
+          await finish(runId, { status: 'failed', stamp: r.stamp, error: r.problems.slice(0, 5).join(' · ').slice(0, 500), detail });
+          await app.services.opsAlert?.eventAsync?.({ key: 'restore_test_failed', severity: 'critical', title: 'Restore-Test fehlgeschlagen', body: `Sicherung ${r.stamp}: ${r.problems.slice(0, 5).join(' · ')}` });
+        } else await finish(runId, { status: 'ok', stamp: r.stamp, detail });
       } catch (e) {
         const msg = (e as Error).message.slice(0, 500);
-        finish(runId, { status: 'failed', error: msg });
-        app.services.opsAlert?.event({ key: 'restore_test_failed', severity: 'critical', title: 'Restore-Test fehlgeschlagen', body: msg });
+        await finish(runId, { status: 'failed', error: msg });
+        await app.services.opsAlert?.eventAsync?.({ key: 'restore_test_failed', severity: 'critical', title: 'Restore-Test fehlgeschlagen', body: msg });
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

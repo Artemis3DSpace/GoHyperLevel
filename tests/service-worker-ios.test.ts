@@ -55,8 +55,8 @@ function worker(opts: { fetch?: (url: URL, init?: any) => Response | Promise<Res
     await Promise.all(waits);
     return response;
   }
-  const push = (data: unknown) => fire('push', { data: { json: () => data, text: () => JSON.stringify(data) } });
-  const click = (data: Record<string, unknown>, action = '') => fire('notificationclick', { action, notification: { close: () => undefined, data } });
+  const push = async (data: unknown) => (await fire('push', { data: { json: () => data, text: () => JSON.stringify(data) } }));
+  const click = async (data: Record<string, unknown>, action = '') => (await fire('notificationclick', { action, notification: { close: () => undefined, data } }));
   return { fire, push, click, shown, badge, opened, subscribed, fetchMock, store };
 }
 

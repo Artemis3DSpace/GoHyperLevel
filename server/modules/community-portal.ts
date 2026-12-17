@@ -332,11 +332,11 @@ export const communityPortalModule: Module = {
         const a = g ? (await groupAccess(app, g, m.contact)) : 'none';
         if (a === 'banned') return errorPage(p, m, 'Du wurdest aus dieser Gruppe ausgeschlossen. Bei Fragen wende dich an das Team.', 403);
         if (a !== 'ok' || !g) return kit().notFoundPage(p, m);
-        joinGroup(app, g, m.contact);
+        await joinGroup(app, g, m.contact);
         // Who is here right now, and on which days (the numbers of the analytics), plus whatever the extensions track.
-        touchPresence(app, p.locationId, m.contact.id);
-        touchActive(app, g as { id: string; location_id: string }, m.contact.id);
-        for (const fn of ui.visit) fn(app, g, m.contact.id);
+        await touchPresence(app, p.locationId, m.contact.id);
+        await touchActive(app, g as { id: string; location_id: string }, m.contact.id);
+        for (const fn of ui.visit) await fn(app, g, m.contact.id);
         return fn(p, m, g);
       }));
     const back = (p: Portal, v: unknown, fallback: string) => {
@@ -393,7 +393,7 @@ export const communityPortalModule: Module = {
       ...(app.services.portalMemberCheck ?? []),
       async (loc: string, cid: string) => {
         const c = (await getContact(app, loc, cid));
-        return !!c && isPortalMember(app, loc, c);
+        return !!c && (await isPortalMember(app, loc, c));
       },
     ];
 
@@ -503,7 +503,7 @@ ${extras}
       const total = lockedHere ? 0 : (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM community_posts WHERE ${where}`, ...args))!.n;
       const posts = lockedHere ? [] : parseRows((await db.all(`SELECT * FROM community_posts WHERE ${where} ORDER BY pinned DESC, last_activity_at DESC LIMIT ? OFFSET ?`, ...args, PER_PAGE, (page - 1) * PER_PAGE)), ['images']);
       const unread = (await unreadByChannel(g, m.contact.id));
-      const since = joinedAt(g, m.contact.id);
+      const since = await joinedAt(g, m.contact.id);
       const reads = new Map(posts.length ? (await db.all<{ post_id: string; read_at: string }>(`SELECT post_id, read_at FROM community_reads WHERE contact_id = ? AND post_id IN (${posts.map(() => '?').join(',')})`, m.contact.id, ...posts.map((x) => x.id))).map((r) => [r.post_id, r.read_at]) : []);
       const byId = new Map(chans.map((c) => [c.id, c]));
       const qs = (extra: Record<string, string>) => new URLSearchParams({ ...(current ? { ch: current.slug } : {}), ...(filter ? { f: filter.key } : {}), ...extra }).toString();
@@ -542,7 +542,7 @@ ${extras}
 <div class="cm-grid"><section>
 ${chips}${top}
 ${current?.description ? `<p class="muted" style="margin:0 0 12px">${escapeHtml(current.description)}</p>` : ''}
-${lockedHere ? '' : current?.admin_only && !CAN.writeAnnouncements((await roleIn(g, m.contact.id))) ? '<p class="cm-hint" style="margin:0 0 12px">In diesem Kanal schreibt nur das Team.</p>' : composer(p, m, g, open, current && !lockedHere ? current : null, opts)}
+${lockedHere ? '' : current?.admin_only && !CAN.writeAnnouncements((await roleIn(g, m.contact.id))) ? '<p class="cm-hint" style="margin:0 0 12px">In diesem Kanal schreibt nur das Team.</p>' : await composer(p, m, g, open, current && !lockedHere ? current : null, opts)}
 ${filterBar}${feed}${pager}
 </section><aside class="cm-side"><nav class="cm-box cm-chlist" aria-label="Kanäle">${sideList}</nav>${(await meCard(p, m, g))}${side}${(await upcoming(p, g))}${about}</aside></div>`,
         opts.status,
@@ -647,7 +647,7 @@ ${groups.length ? `<div class="cm-groups" style="margin-top:18px">${(await async
         if (!ch) return (await groupPage(p, m, g, new URLSearchParams(), { error: 'Bitte einen Kanal wählen.', draft, status: 400 }));
         try {
           if ((await closedFor(g, m.contact.id)).has(ch.id)) throw new HttpError(403, 'Dieser Kanal ist für dich noch gesperrt.');
-          const prepared = ui.postExtras.map((h) => h.fromForm?.(ctx, g, m));
+          const prepared = await asyncMap(ui.postExtras, (h) => h.fromForm?.(ctx, g, m));
           const post = (await createPost(app, g, ch, { kind: 'member', contact: m.contact }, { title: b.title, body: b.body, images: formAll(ctx, 'image') }, { bypassLock: CAN.writeAnnouncements((await roleIn(g, m.contact.id))) }));
           (await asyncForEach(ui.postExtras, (h, i) => h.attach?.(post, g, prepared[i], 'member')));
           return redirect(postHref(p, g, post.id), 303);
@@ -673,9 +673,9 @@ ${groups.length ? `<div class="cm-groups" style="margin-top:18px">${(await async
       });
 
     router.get('/portal/:p/community/g/:group/p/:post', 'public', (ctx) =>
-      withPost(ctx, (p, m, g, post) => {
+      withPost(ctx, async (p, m, g, post) => {
         const r = postPage(p, m, g, post, { notice: ctx.query.get('gemeldet') === '1' ? 'Danke! Das Team schaut sich die Meldung an.' : '' });
-        markRead(app, m.contact.id, post.id);
+        await markRead(app, m.contact.id, post.id);
         return r;
       }),
     );
@@ -691,9 +691,9 @@ ${groups.length ? `<div class="cm-groups" style="margin-top:18px">${(await async
       }),
     );
     router.post('/portal/:p/community/g/:group/p/:post/like', 'public', (ctx) =>
-      withPost(ctx, (p, m, g, post) => {
+      withPost(ctx, async (p, m, g, post) => {
         try {
-          toggleLike(app, g, 'post', post, m.contact);
+          await toggleLike(app, g, 'post', post, m.contact);
         } catch (e) {
           return errorPage(p, m, fail(e).msg, 400);
         }
@@ -701,9 +701,9 @@ ${groups.length ? `<div class="cm-groups" style="margin-top:18px">${(await async
       }),
     );
     router.post('/portal/:p/community/g/:group/c/:comment/like', 'public', (ctx) =>
-      withComment(ctx, (p, m, g, c, post) => {
+      withComment(ctx, async (p, m, g, c, post) => {
         try {
-          toggleLike(app, g, 'comment', c, m.contact);
+          await toggleLike(app, g, 'comment', c, m.contact);
         } catch (e) {
           return errorPage(p, m, fail(e).msg, 400);
         }
@@ -711,8 +711,8 @@ ${groups.length ? `<div class="cm-groups" style="margin-top:18px">${(await async
       }),
     );
     router.post('/portal/:p/community/g/:group/p/:post/follow', 'public', (ctx) =>
-      withPost(ctx, (p, m, g, post) => {
-        toggleFollow(app, post.id, m.contact.id);
+      withPost(ctx, async (p, m, g, post) => {
+        await toggleFollow(app, post.id, m.contact.id);
         return redirect(postHref(p, g, post.id), 303);
       }),
     );
@@ -727,9 +727,9 @@ ${groups.length ? `<div class="cm-groups" style="margin-top:18px">${(await async
       }),
     );
     router.post('/portal/:p/community/g/:group/c/:comment/report', 'public', (ctx) =>
-      withComment(ctx, (p, m, g, c, post) => {
+      withComment(ctx, async (p, m, g, c, post) => {
         try {
-          report(app, g, 'comment', c, m.contact.id, ctx.body?.reason);
+          await report(app, g, 'comment', c, m.contact.id, ctx.body?.reason);
         } catch (e) {
           return errorPage(p, m, fail(e).msg, 400);
         }
@@ -737,16 +737,16 @@ ${groups.length ? `<div class="cm-groups" style="margin-top:18px">${(await async
       }),
     );
     router.post('/portal/:p/community/g/:group/p/:post/delete', 'public', (ctx) =>
-      withPost(ctx, (p, m, g, post) => {
+      withPost(ctx, async (p, m, g, post) => {
         if (post.contact_id !== m.contact.id) return errorPage(p, m, 'Nur eigene Beiträge kannst du löschen.', 403);
-        deletePost(app, post);
+        await deletePost(app, post);
         return redirect(gHref(p, g), 303);
       }),
     );
     router.post('/portal/:p/community/g/:group/c/:comment/delete', 'public', (ctx) =>
-      withComment(ctx, (p, m, g, c, post) => {
+      withComment(ctx, async (p, m, g, c, post) => {
         if (c.contact_id !== m.contact.id) return errorPage(p, m, 'Nur eigene Kommentare kannst du löschen.', 403);
-        deleteComment(app, c);
+        await deleteComment(app, c);
         return redirect(`${postHref(p, g, post.id)}#kommentare`, 303);
       }),
     );
@@ -767,10 +767,10 @@ ${error ? `<div class="cm-err" role="alert">${escapeHtml(error)}</div>` : ''}
       withPost(ctx, (p, m, g, post) => (post.contact_id === m.contact.id ? editPage(p, m, g, post) : errorPage(p, m, 'Nur eigene Beiträge kannst du bearbeiten.', 403))),
     );
     router.post('/portal/:p/community/g/:group/p/:post/edit', 'public', (ctx) =>
-      withPost(ctx, (p, m, g, post) => {
+      withPost(ctx, async (p, m, g, post) => {
         if (post.contact_id !== m.contact.id) return errorPage(p, m, 'Nur eigene Beiträge kannst du bearbeiten.', 403);
         try {
-          editPost(app, g, post, { title: ctx.body?.title, body: ctx.body?.body }, false);
+          await editPost(app, g, post, { title: ctx.body?.title, body: ctx.body?.body }, false);
           return redirect(postHref(p, g, post.id), 303);
         } catch (e) {
           const f = fail(e);
@@ -975,7 +975,7 @@ ${(await asyncMap(ui.profileEdit, (fn) => fn(p, m))).join('')}
         try {
           const digest = formAll(ctx, 'digest');
           await updateProfile(app, p.locationId, m.contact as Contact, { display_name: b.display_name, bio: b.bio, digest: digest.length ? digest.includes('1') : undefined, avatar: formAll(ctx, 'avatar')[0], remove_avatar: b.remove_avatar === '1' });
-          for (const fn of ui.profileSave) fn(p, m, b, (name) => formAll(ctx, name));
+          for (const fn of ui.profileSave) await fn(p, m, b, (name) => formAll(ctx, name));
           profilesById.clear();
           return profileForm(p, m, { notice: 'Gespeichert.' });
         } catch (e) {

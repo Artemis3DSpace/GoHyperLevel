@@ -78,7 +78,7 @@ export const siteRoutingModule: Module = {
       const seg = source.replace(/^\//, '');
       return !seg.includes('/') && !!(await db.get('SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = ?', fid, seg));
     };
-    const ruleOut = (r: any, fid: string) => ({ ...r, wildcard: !!r.wildcard, keep_query: !!r.keep_query, page_conflict: pageConflict(fid, r.source, !!r.wildcard) });
+    const ruleOut = async (r: any, fid: string) => ({ ...r, wildcard: !!r.wildcard, keep_query: !!r.keep_query, page_conflict: await pageConflict(fid, r.source, !!r.wildcard) });
 
     /** Validated fields of a rule from a request body; German messages. */
     function ruleFields(b: any, cur?: any) {
@@ -130,7 +130,7 @@ export const siteRoutingModule: Module = {
         const at = now();
         await db.run(
           `INSERT INTO site_misses (funnel_id, location_id, path, hits, first_at, last_at) VALUES (?, ?, ?, 1, ?, ?)
-           ON CONFLICT(funnel_id, path) DO UPDATE SET hits = hits + 1, last_at = excluded.last_at`,
+           ON CONFLICT(funnel_id, path) DO UPDATE SET hits = site_misses.hits + 1, last_at = excluded.last_at`,
           f.id,
           f.location_id,
           path,
@@ -147,7 +147,7 @@ export const siteRoutingModule: Module = {
     router.get('/api/funnels/:id/redirects', 'location', async (ctx) => {
       const f = (await funnelOr404(ctx));
       return {
-        rules: (await db.all('SELECT * FROM site_redirects WHERE funnel_id = ? ORDER BY position, created_at', f.id)).map((r) => ruleOut(r, f.id)),
+        rules: await Promise.all((await db.all('SELECT * FROM site_redirects WHERE funnel_id = ? ORDER BY position, created_at', f.id)).map((r) => ruleOut(r, f.id))),
         misses: (await asyncFilter((await db.all('SELECT path, hits, last_at FROM site_misses WHERE funnel_id = ? ORDER BY hits DESC, last_at DESC LIMIT 50', f.id)), async (m) => !matchRedirect((await rulesOf(f.id)), m.path))),
         max: MAX_RULES,
       };
@@ -160,7 +160,7 @@ export const siteRoutingModule: Module = {
       if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_redirects WHERE funnel_id = ?', f.id))!.n >= MAX_RULES) throw bad(`Höchstens ${MAX_RULES} Umleitungen je Website`);
       if ((await db.get('SELECT id FROM site_redirects WHERE funnel_id = ? AND source = ?', f.id, fields.source))) throw bad('Für diese Quelle gibt es schon eine Umleitung');
       const row = { id: id(), location_id: ctx.locationId, funnel_id: f.id, keep_query: 1, note: '', position: (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM site_redirects WHERE funnel_id = ?', f.id))!.n, hits: 0, created_at: now(), updated_at: now(), ...fields } as any;
-      assertNoLoop(f.id, row);
+      await assertNoLoop(f.id, row);
       await db.insert('site_redirects', row);
       changed(f.id);
       return ruleOut(row, f.id);
@@ -171,7 +171,7 @@ export const siteRoutingModule: Module = {
       if (!cur) throw notFound('Umleitung nicht gefunden');
       const fields = ruleFields(ctx.body ?? {}, cur);
       if (fields.source && fields.source !== cur.source && (await db.get('SELECT id FROM site_redirects WHERE funnel_id = ? AND source = ? AND id != ?', cur.funnel_id, fields.source, cur.id))) throw bad('Für diese Quelle gibt es schon eine Umleitung');
-      assertNoLoop(cur.funnel_id, { ...cur, ...fields } as any);
+      await assertNoLoop(cur.funnel_id, { ...cur, ...fields } as any);
       await db.update('site_redirects', cur.id, { ...fields, updated_at: now() });
       changed(cur.funnel_id);
       return ruleOut((await db.get('SELECT * FROM site_redirects WHERE id = ?', cur.id)), cur.funnel_id);
@@ -237,8 +237,8 @@ export const siteRoutingModule: Module = {
     // --- deeper public paths ----------------------------------------------------------------------------------------------------
     for (const depth of [2, 3, 4]) {
       const names = ['a', 'b', 'c', 'd'].slice(0, depth);
-      router.get(`/p/:funnel/${names.map((n) => `:${n}`).join('/')}`, 'public', (ctx) => {
-        const f = serve().bySlug(ctx.params.funnel);
+      router.get(`/p/:funnel/${names.map((n) => `:${n}`).join('/')}`, 'public', async (ctx) => {
+        const f = await serve().bySlug(ctx.params.funnel);
         return f ? serve().page(ctx, f, names.map((n) => ctx.params[n])) : serve().gone();
       });
     }

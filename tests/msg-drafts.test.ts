@@ -40,7 +40,7 @@ const mcp = async (k: string, name: string, args: Record<string, unknown>) => {
   const res = (await r.json()).result;
   return { error: !!res.isError, text: String(res.content?.[0]?.text ?? ''), data: res.isError ? null : JSON.parse(res.content[0].text) };
 };
-const messagesOf = (contactId: string) => t.app.db.all<any>('SELECT * FROM messages WHERE contact_id = ? ORDER BY created_at', contactId);
+const messagesOf = async (contactId: string) => (await t.app.db.all<any>('SELECT * FROM messages WHERE contact_id = ? ORDER BY created_at', contactId));
 const login = async (email: string) => {
   t.api.clearCookie();
   expect((await t.api.post('/api/auth/login', { email, password: 'geheim123' })).status).toBe(200);
@@ -61,7 +61,7 @@ beforeAll(async () => {
   locA = t.api.location;
   expect((await t.api.put('/api/settings/meta', { wa_phone_number_id: '1111', wa_business_account_id: '2222', wa_token: WA_TOKEN, app_secret: APP_SECRET })).status).toBe(200);
   expect((await waHook('4915112345678', 'wamid.IN1', 'Hallo, habt ihr morgen Zeit?')).status).toBe(200);
-  anna = t.app.db.get<any>(`SELECT contact_id FROM messages WHERE channel = 'whatsapp' AND direction = 'in'`).contact_id;
+  anna = (await t.app.db.get<any>(`SELECT contact_id FROM messages WHERE channel = 'whatsapp' AND direction = 'in'`)).contact_id;
   ben = (await t.api.post('/api/contacts', { first_name: 'Ben', phone: '+4917099998888' })).data.id;
   noPhone = (await t.api.post('/api/contacts', { first_name: 'Ohne', email: 'ohne@example.com' })).data.id;
   key = (await t.api.post('/api/api-keys', { name: 'Entwürfe' })).data.key;
@@ -79,11 +79,11 @@ afterAll(async () => {
 });
 
 describe('ghl_draft_message (agent / MCP)', () => {
-  it('is a plain write tool that never sends and returns no third-party text', () => {
+  it('is a plain write tool that never sends and returns no third-party text', async () => {
     const tool = MSG_DRAFT_TOOLS.find((x) => x.name === 'ghl_draft_message')!;
     expect(tool.annotations.openWorldHint).toBe(false);
     expect(tool.untrusted).toBeFalsy();
-    const admin = t.app.db.get('SELECT * FROM users WHERE role = ? LIMIT 1', 'admin');
+    const admin = (await t.app.db.get('SELECT * FROM users WHERE role = ? LIMIT 1', 'admin'));
     expect(toolCatalog(t.app, admin, {}).find((x) => x.name === 'ghl_draft_message')?.klass).toBe('write');
   });
 
@@ -93,7 +93,7 @@ describe('ghl_draft_message (agent / MCP)', () => {
     expect(r.error, r.text).toBe(false);
     expect(r.data).toMatchObject({ ok: true, draft: true, sent: false, channel: 'sms', contact_id: ben, replaced: 0 });
     expect(r.data.link).toBe(`conversations/${r.data.conversation_id}`);
-    const rows = messagesOf(ben);
+    const rows = (await messagesOf(ben));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ status: 'draft', channel: 'sms', direction: 'out', source: 'KI-Agent', provider_id: null });
     expect(graph.length).toBe(before);
@@ -108,7 +108,7 @@ describe('ghl_draft_message (agent / MCP)', () => {
   it('a new draft replaces the previous one of the same channel', async () => {
     const r = await mcp(key, 'ghl_draft_message', { contact_id: ben, channel: 'sms', body: 'Neue Fassung' });
     expect(r.data.replaced).toBe(1);
-    expect(messagesOf(ben).map((m) => [m.status, m.body])).toEqual([['draft', 'Neue Fassung']]);
+    expect((await messagesOf(ben)).map((m) => [m.status, m.body])).toEqual([['draft', 'Neue Fassung']]);
   });
 
   it('WhatsApp: says whether the 24-hour window is open, sends nothing', async () => {
@@ -120,11 +120,11 @@ describe('ghl_draft_message (agent / MCP)', () => {
     expect(closed.data).toMatchObject({ draft: true, window_open: false });
     expect(closed.data.hint).toContain('24-Stunden-Fenster');
     expect(graph.length).toBe(before);
-    expect(messagesOf(anna).filter((m) => m.direction === 'out').map((m) => m.status)).toEqual(['draft']);
+    expect((await messagesOf(anna)).filter((m) => m.direction === 'out').map((m) => m.status)).toEqual(['draft']);
   });
 
   it('takes a conversation id too, and refuses what does not fit', async () => {
-    const conv = t.app.db.get<any>('SELECT id FROM conversations WHERE contact_id = ?', anna).id;
+    const conv = (await t.app.db.get<any>('SELECT id FROM conversations WHERE contact_id = ?', anna)).id;
     const r = await mcp(key, 'ghl_draft_message', { conversation_id: conv, channel: 'sms', body: 'Per SMS' });
     expect(r.data).toMatchObject({ contact_id: anna, conversation_id: conv, channel: 'sms' });
     expect((await mcp(key, 'ghl_draft_message', { channel: 'sms', body: 'x' })).text).toContain('contact_id oder conversation_id');
@@ -138,33 +138,33 @@ describe('ghl_draft_message (agent / MCP)', () => {
 
 describe('sending and discarding use the existing paths and rules', () => {
   it('WhatsApp outside the window: the draft text is refused by the send path and the draft stays', async () => {
-    const draft = messagesOf(ben).find((m) => m.channel === 'whatsapp' && m.status === 'draft')!;
+    const draft = (await messagesOf(ben)).find((m) => m.channel === 'whatsapp' && m.status === 'draft')!;
     const r = await t.api.post('/api/messages/meta', { contact_id: ben, channel: 'whatsapp', body: draft.body });
     expect(r.status).toBe(400);
     expect(r.data.error).toContain('24-Stunden-Fenster');
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', draft.id)).toEqual({ status: 'draft' });
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', draft.id))).toEqual({ status: 'draft' });
   });
 
   it('WhatsApp inside the window: sent like any reply, then the draft is removed', async () => {
-    const draft = messagesOf(anna).find((m) => m.channel === 'whatsapp' && m.status === 'draft')!;
+    const draft = (await messagesOf(anna)).find((m) => m.channel === 'whatsapp' && m.status === 'draft')!;
     const sent = (await t.api.post('/api/messages/meta', { contact_id: anna, channel: 'whatsapp', body: `${draft.body} Bis dann!` })).data;
     expect(sent.status).toBe('sent');
     expect(graph.at(-1)).toMatchObject({ method: 'POST', path: '1111/messages' });
     expect((await t.api.del(`/api/messages/${draft.id}`)).status).toBe(200);
-    expect(t.app.db.get('SELECT id FROM messages WHERE id = ?', draft.id)).toBeUndefined();
+    expect((await t.app.db.get('SELECT id FROM messages WHERE id = ?', draft.id))).toBeUndefined();
     // a sent message is not a draft and cannot be discarded
     expect((await t.api.del(`/api/messages/${sent.id}`)).status).toBe(400);
   });
 
   it('SMS: sending goes through POST /api/messages (DND applies), discarding through DELETE', async () => {
     await t.api.patch(`/api/contacts/${ben}`, { dnd: 1 });
-    const draft = messagesOf(ben).find((m) => m.channel === 'sms' && m.status === 'draft')!;
+    const draft = (await messagesOf(ben)).find((m) => m.channel === 'sms' && m.status === 'draft')!;
     const blocked = (await t.api.post('/api/messages', { contact_id: ben, channel: 'sms', body: draft.body })).data;
     expect(blocked.status).toBe('failed');
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', draft.id)).toEqual({ status: 'draft' });
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', draft.id))).toEqual({ status: 'draft' });
     await t.api.patch(`/api/contacts/${ben}`, { dnd: 0 });
     expect((await t.api.del(`/api/messages/${draft.id}`)).status).toBe(200);
-    expect(messagesOf(ben).filter((m) => m.channel === 'sms').map((m) => m.status)).toEqual(['failed']);
+    expect((await messagesOf(ben)).filter((m) => m.channel === 'sms').map((m) => m.status)).toEqual(['failed']);
   });
 });
 
@@ -172,14 +172,14 @@ describe('sub-account isolation and rights', () => {
   it('a key of one sub-account cannot draft into, or see, another one', async () => {
     expect((await mcp(key, 'ghl_draft_message', { contact_id: geheim, channel: 'sms', body: 'x' })).error).toBe(true);
     expect((await mcp(key, 'ghl_draft_message', { location_id: locB, contact_id: geheim, channel: 'sms', body: 'x' })).error).toBe(true);
-    expect(messagesOf(geheim)).toEqual([]);
+    expect((await messagesOf(geheim))).toEqual([]);
     const own = await mcp(keyB, 'ghl_draft_message', { contact_id: geheim, channel: 'sms', body: 'Nur in B' });
     expect(own.error, own.text).toBe(false);
     // locA can neither use B's conversation nor discard B's draft
     expect((await mcp(key, 'ghl_draft_message', { conversation_id: own.data.conversation_id, channel: 'sms', body: 'x' })).error).toBe(true);
     expect((await t.api.post('/api/conversations/drafts', { conversation_id: own.data.conversation_id, channel: 'sms', body: 'x' })).status).toBe(404);
     expect((await t.api.del(`/api/messages/${own.data.id}`)).status).toBe(400);
-    expect(t.app.db.get('SELECT status FROM messages WHERE id = ?', own.data.id)).toEqual({ status: 'draft' });
+    expect((await t.app.db.get('SELECT status FROM messages WHERE id = ?', own.data.id))).toEqual({ status: 'draft' });
     expect((await t.api.get('/api/conversations/drafts')).data.some((d: any) => d.id === own.data.id)).toBe(false);
   });
 
@@ -191,7 +191,7 @@ describe('sub-account isolation and rights', () => {
     t.api.setLocation(locA);
     const r = await t.api.post('/api/conversations/drafts', { contact_id: ben, channel: 'sms', body: 'Von Mia', source: 'Mia' });
     expect(r.status).toBe(200);
-    expect(t.app.db.get<any>('SELECT source, user_id FROM messages WHERE id = ?', r.data.id).source).toBe('Mia');
+    expect((await t.app.db.get<any>('SELECT source, user_id FROM messages WHERE id = ?', r.data.id)).source).toBe('Mia');
     await login('chef@example.com');
   });
 });

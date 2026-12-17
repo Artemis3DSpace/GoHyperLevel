@@ -24,15 +24,15 @@ beforeAll(async () => {
   contactId = (await t.api.post('/api/contacts', { first_name: 'Lena', last_name: 'Lead', email: 'lena@lead.example' })).data.id;
   await t.api.post('/api/users', { email: 'kunde@example.com', name: 'Kundin', password: 'geheim123', role: 'member', locations: [t.api.location], permissions: ['contacts', 'conversations', 'settings'] });
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(() => model.reset());
 
 describe('custom agents', () => {
   it('creates from the template gallery, edits, clones, exports and imports', async () => {
     const templates = (await t.api.get('/api/agents/templates')).data;
-    expect(templates.map((x: any) => x.name)).toEqual(['Vertriebs-Assistent', 'Support-Agent', 'Social-Media-Manager', 'Projekt-Manager', 'Rechnungs-Assistent', 'Onboarding-Coach', 'Daten-Aufräumer', 'Lead-Recherche']);
+    expect(templates.map((x: any) => x.name)).toEqual(['Sales assistant', 'Support agent', 'Social media manager', 'Project manager', 'Invoice assistant', 'Onboarding coach', 'Data cleaner', 'Lead research']);
     const a = (await t.api.post('/api/agents', { template: 'sales' })).data;
-    expect(a).toMatchObject({ name: 'Vertriebs-Assistent', emoji: '💼', mode: 'ask', visibility: 'private', template: 'sales', can_edit: true });
+    expect(a).toMatchObject({ name: 'Sales assistant', emoji: '💼', mode: 'ask', visibility: 'private', template: 'sales', can_edit: true });
     expect(a.tools).toContain('ghl_list_opportunities');
     expect(a.starters.length).toBeGreaterThan(2);
     const p = (await t.api.patch(`/api/agents/${a.id}`, { name: 'Vertrieb Nord', instructions: 'Nur Norddeutschland.', starters: ['Was ist heute dran?'] })).data;

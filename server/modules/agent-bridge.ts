@@ -81,7 +81,7 @@ export const agentBridgeModule: Module = {
     const waiters = new Map<string, () => void>(); // deviceId → wake the long-poll
     const decisions = new Map<string, (approved: boolean) => void>(); // pendingId → waiting MCP call
 
-    const enabled = () => !!svc()?.agencySettings().bridge_enabled;
+    const enabled = async () => !!((await svc()?.agencySettings())?.bridge_enabled);
     const deviceOut = (d: any) => ({ id: d.id, name: d.name, cli: d.cli, model: d.model ?? '', clis: JSON.parse(d.clis || '[]'), version: d.version, prefix: d.prefix, created_at: d.created_at, last_seen_at: d.last_seen_at, online: !!d.last_seen_at && Date.now() - Date.parse(d.last_seen_at) < ONLINE_MS });
     const devicesOf = async (userId: string) => (await db.all('SELECT * FROM agent_bridge_devices WHERE user_id = ? ORDER BY last_seen_at DESC', userId));
     const deviceByToken = async (ctx: Ctx) => {
@@ -89,17 +89,17 @@ export const agentBridgeModule: Module = {
       if (!bearer.startsWith(DEVICE_PREFIX)) throw new HttpError(401, 'Bridge-Token fehlt');
       const d = (await db.get('SELECT * FROM agent_bridge_devices WHERE token_hash = ?', sha256(bearer)));
       if (!d) throw new HttpError(401, 'Diese Bridge ist nicht (mehr) gekoppelt – bitte neu koppeln.');
-      if (!enabled()) throw new HttpError(403, 'Die Bridge ist für diese Agentur ausgeschaltet.');
+      if (!(await enabled())) throw new HttpError(403, 'Die Bridge ist für diese Agentur ausgeschaltet.');
       await db.run('UPDATE agent_bridge_devices SET last_seen_at = ? WHERE id = ?', now(), d.id);
       return d;
     };
 
     // --- web: pairing & devices ------------------------------------------------------------------------------
-    router.get('/api/agent/bridge', 'location', async (ctx) => ({ enabled: enabled(), devices: (await devicesOf(ctx.user?.id ?? '')).map(deviceOut), script_url: `${app.baseUrl()}/api/agent/bridge/script`, base_url: app.baseUrl() }));
+    router.get('/api/agent/bridge', 'location', async (ctx) => ({ enabled: await enabled(), devices: (await devicesOf(ctx.user?.id ?? '')).map(deviceOut), script_url: `${app.baseUrl()}/api/agent/bridge/script`, base_url: app.baseUrl() }));
     router.post('/api/agent/bridge/code', 'location', async (ctx) => {
       const u = ctx.user;
       if (!u || ctx.via !== 'session') throw new HttpError(403, 'Koppeln geht nur angemeldet im Browser.');
-      if (!enabled()) throw new HttpError(403, 'Die Bridge ist für diese Agentur ausgeschaltet (Agentur-Admin: KI-Agenten → Bridge).');
+      if (!(await enabled())) throw new HttpError(403, 'Die Bridge ist für diese Agentur ausgeschaltet (Agentur-Admin: KI-Agenten → Bridge).');
       const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       // Pairing hands over a device token: the code comes from the system's random source (32 letters, so no modulo bias), never Math.random.
       const raw = Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join('');
@@ -141,7 +141,7 @@ export const agentBridgeModule: Module = {
 
     // --- bridge side ---------------------------------------------------------------------------------------------
     router.post('/api/agent/bridge/pair', 'public', async (ctx) => {
-      if (!enabled()) throw new HttpError(403, 'Die Bridge ist für diese Agentur ausgeschaltet.');
+      if (!(await enabled())) throw new HttpError(403, 'Die Bridge ist für diese Agentur ausgeschaltet.');
       const raw = String(ctx.body?.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       const row = raw.length === 8 ? (await db.get('SELECT * FROM agent_bridge_codes WHERE code_hash = ?', sha256(raw))) : null;
       if (!row || row.used_at || row.expires_at < now()) throw new HttpError(401, 'Code ungültig oder abgelaufen – bitte in HyperLevel einen neuen erzeugen.');
@@ -337,7 +337,7 @@ export const agentBridgeModule: Module = {
     app.services.agentBridge = {
       statusFor: async (userId: string) => {
         const list = (await devicesOf(userId)).map(deviceOut);
-        return { enabled: enabled(), paired: list.length > 0, online: list.some((d) => d.online), devices: list };
+        return { enabled: await enabled(), paired: list.length > 0, online: list.some((d) => d.online), devices: list };
       },
       decided: (pendingId: string, approved: boolean) => decisions.get(pendingId)?.(approved),
       stop: (conversationId: string) => {
@@ -348,7 +348,7 @@ export const agentBridgeModule: Module = {
           }
       },
       run: async (o: { user: User; locationId: string; conversationId: string; agent: AgentConfig; history: Msg[]; emit: (ev: AgentEvent) => void; signal: AbortSignal; baseCtx?: Ctx; ui: UiContext | null }) => {
-        if (!enabled()) return { text: '', parts: [], results: [], error: 'Die Bridge ist für diese Agentur ausgeschaltet.' };
+        if (!(await enabled())) return { text: '', parts: [], results: [], error: 'Die Bridge ist für diese Agentur ausgeschaltet.' };
         const devices = (await devicesOf(o.user.id)).map(deviceOut);
         const device = devices.find((d) => d.online);
         if (!device) return { text: '', parts: [], results: [], error: devices.length ? 'Deine Bridge ist gerade nicht verbunden – starte „gohigh-bridge“ auf deinem Rechner.' : 'Keine Bridge gekoppelt – unter KI-Agenten → Mit deinem Abo koppeln.' };

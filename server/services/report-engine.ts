@@ -1,5 +1,6 @@
+import { asyncMap } from '../core/async.js';
 import type { Db, Param } from '../core/db.js';
-import { addDaysYmd, tzOffsetMinutes, ymdInTz, zonedToUtc } from '../core/time.js';
+import { addDaysYmd, localDayStart, tzOffsetMinutes, ymdInTz, zonedToUtc } from '../core/time.js';
 import { csvSafe } from '../core/csv.js';
 
 /**
@@ -123,7 +124,7 @@ export interface RunContext {
   timeoutMs?: number;
   maxRows?: number;
   /** Narrows a source's rows to what the caller may see (record-access rules, docs/sales.md): a SQL condition over the source's aliases. */
-  rowScope?: (src: ReportSource) => { sql: string; params: Param[] } | undefined;
+  rowScope?: (src: ReportSource) => Promise<{ sql: string; params: Param[] } | undefined> | { sql: string; params: Param[] } | undefined;
 }
 
 export interface ResultRow {
@@ -411,6 +412,7 @@ export function localParts(ts: string, tz: string): [number, number, number, num
 export function prepareDb(_db: Db): void {}
 
 async function guarded<T>(db: Db, timeoutMs: number, fn: () => Promise<T>): Promise<T> {
+  if (timeoutMs <= 0) throw new ReportError('Der Bericht dauert zu lange – bitte Zeitraum oder Filter einschränken.');
   try {
     return await db.readOnlyTx(fn, timeoutMs);
   } catch (e) {
@@ -593,10 +595,10 @@ function filterSql(f: ReportField, flt: ReportFilter, params: Param[], tz: strin
       return `COALESCE(${s}, 0) = 0`;
     case 'has':
       params.push(one());
-      return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${s}) THEN ${s} ELSE '[]' END) WHERE value = ?)`;
+      return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${s}) = 1 THEN ${s} ELSE '[]' END) WHERE value = ?)`;
     case 'not_has':
       params.push(one());
-      return `NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${s}) THEN ${s} ELSE '[]' END) WHERE value = ?)`;
+      return `NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${s}) = 1 THEN ${s} ELSE '[]' END) WHERE value = ?)`;
     case 'in_range': {
       const r = resolveRange(v && typeof v === 'object' && !Array.isArray(v) ? (v as { from: string; to: string }) : String(v ?? ''), tz, now).current;
       const parts: string[] = [];
@@ -661,13 +663,13 @@ export async function buildSql(rc: RunContext, q: ReportQuery, range: RangeInfo,
     select.push(`${m.sql} AS m${i}`);
   });
   const where: string[] = [];
-  if (!rc.locations.length) where.push('0');
+  if (!rc.locations.length) where.push('FALSE');
   else {
     where.push(`${p.src.location} IN (${rc.locations.map(() => '?').join(', ')})`);
     whereParams.push(...rc.locations);
   }
   if (p.src.where) where.push(`(${p.src.where})`);
-  const scoped = rc.rowScope?.(p.src);
+  const scoped = await rc.rowScope?.(p.src);
   if (scoped) {
     where.push(`(${scoped.sql})`);
     whereParams.push(...scoped.params);
@@ -700,7 +702,7 @@ export async function buildSql(rc: RunContext, q: ReportQuery, range: RangeInfo,
       params.push(opts.limit);
     }
   }
-  return { sql, params };
+  return { sql: sql.replace(/rpt_day_start\(\)/g, () => `'${localDayStart(rc.tz, now).replace(/'/g, "''")}'`), params };
 }
 
 const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
@@ -769,7 +771,7 @@ export async function runReport(rc: RunContext, input: any): Promise<ReportResul
       }
     }
     // Labels and natural order (stages, enum order, time).
-    const labelMaps = await Promise.all(p.dims.map(async (d, i) => (await dimLabels(rc, d, rows.map((r) => r.k[i])))));
+    const labelMaps = await Promise.all((await asyncMap(p.dims, async (d, i) => (await dimLabels(rc, d, rows.map((r) => r.k[i]))))));
     for (const r of rows) {
       r.l = p.dims.map((d, i) => {
         const k = r.k[i];
@@ -863,8 +865,8 @@ export async function fieldValues(rc: RunContext, sourceKey: string, fieldKey: s
   const loc = `${src.location} IN (${rc.locations.map(() => '?').join(', ')})`;
   const join = f.join ? src.joins?.[f.join]?.sql ?? '' : '';
   const base = f.type === 'tags' ? `SELECT DISTINCT tg.value AS v FROM ${src.from} ${join}, json_each(CASE WHEN json_valid(${f.sql}) = 1 THEN ${f.sql} ELSE '[]' END) tg` : `SELECT DISTINCT ${f.sql} AS v FROM ${src.from} ${join}`;
-  const scoped = rc.rowScope?.(src);
-  const sql = `SELECT DISTINCT sub.v FROM (${base} WHERE ${loc}${src.where ? ` AND (${src.where})` : ''}${scoped ? ` AND (${scoped.sql})` : ''} AND rpt_tick() = 1) sub WHERE sub.v IS NOT NULL AND sub.v != '' LIMIT ?`;
+  const scoped = await rc.rowScope?.(src);
+  const sql = `SELECT DISTINCT sub.v FROM (${base} WHERE ${loc}${src.where ? ` AND (${src.where})` : ''}${scoped ? ` AND (${scoped.sql})` : ''} AND rpt_tick() = 1) sub WHERE sub.v IS NOT NULL AND sub.v != '' LIMIT ?`.replace(/rpt_day_start\(\)/g, () => `'${localDayStart(rc.tz, rc.now ?? new Date()).replace(/'/g, "''")}'`);
   const rows = await guarded(rc.db, rc.timeoutMs ?? 8000, async () => (await rc.db.all(sql, ...rc.locations, ...(scoped?.params ?? []), limit)));
   const keys = rows.map((r) => String(r.v));
   const labels = f.lookup ? await f.lookup(rc.db, keys) : new Map();

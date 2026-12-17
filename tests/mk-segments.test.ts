@@ -53,13 +53,13 @@ let productId = '';
 const iso = (daysAgo: number) => new Date(Date.now() - daysAgo * 864e5).toISOString();
 
 /** A mail (a message of a campaign) with what happened to it. */
-function mail(contactId: string, o: { campaign?: string; opened?: boolean; clicked?: boolean; daysAgo?: number; status?: string } = {}) {
+async function mail(contactId: string, o: { campaign?: string; opened?: boolean; clicked?: boolean; daysAgo?: number; status?: string } = {}) {
   const mid = newId();
   const at = iso(o.daysAgo ?? 1);
-  const cv = t.app.db.get<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', loc, contactId)?.id ?? `cv-${mid}`;
-  if (cv === `cv-${mid}`) t.app.db.insert('conversations', { id: cv, location_id: loc, contact_id: contactId, unread: 0, last_message_at: at, created_at: at });
-  t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: cv, contact_id: contactId, channel: 'email', direction: 'out', subject: 'x', body: 'x', status: o.status ?? 'sent', error: '', source: 'Kampagne: x', created_at: at, opened_at: o.opened || o.clicked ? at : null, clicked_at: o.clicked ? at : null });
-  if (o.campaign) t.app.db.insert('campaign_recipients', { campaign_id: o.campaign, contact_id: contactId, status: 'sent', message_id: mid, sent_at: at, variant: '' });
+  const cv = (await t.app.db.get<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', loc, contactId))?.id ?? `cv-${mid}`;
+  if (cv === `cv-${mid}`) await t.app.db.insert('conversations', { id: cv, location_id: loc, contact_id: contactId, unread: 0, last_message_at: at, created_at: at });
+  await t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: cv, contact_id: contactId, channel: 'email', direction: 'out', subject: 'x', body: 'x', status: o.status ?? 'sent', error: '', source: 'Kampagne: x', created_at: at, opened_at: o.opened || o.clicked ? at : null, clicked_at: o.clicked ? at : null });
+  if (o.campaign) await t.app.db.insert('campaign_recipients', { campaign_id: o.campaign, contact_id: contactId, status: 'sent', message_id: mid, sent_at: at, variant: '' });
   return mid;
 }
 
@@ -76,20 +76,20 @@ beforeAll(async () => {
   await mk('dirk', { city: 'München', dnd: true });
   await mk('eva', { tags: ['lead'] });
   campaignId = (await t.api.post('/api/campaigns', { name: 'Herbstmail', subject: 'Herbst', body: 'x' })).data.id;
-  t.app.db.run(`UPDATE campaigns SET status = 'sent', sent_at = ? WHERE id = ?`, iso(2), campaignId);
-  mail(C.anna, { campaign: campaignId, opened: true });
-  mail(C.ben, { campaign: campaignId });
-  mail(C.carla, { campaign: campaignId, opened: true, clicked: true });
-  mail(C.dirk, { campaign: campaignId });
+  await t.app.db.run(`UPDATE campaigns SET status = 'sent', sent_at = ? WHERE id = ?`, iso(2), campaignId);
+  await mail(C.anna, { campaign: campaignId, opened: true });
+  await mail(C.ben, { campaign: campaignId });
+  await mail(C.carla, { campaign: campaignId, opened: true, clicked: true });
+  await mail(C.dirk, { campaign: campaignId });
   formId = (await t.api.post('/api/forms', { name: 'Kontakt' })).data.id;
-  for (const k of ['anna', 'eva']) t.app.db.insert('form_submissions', { id: newId(), location_id: loc, form_id: formId, contact_id: C[k], data: {}, meta: {}, created_at: iso(3) });
+  for (const k of ['anna', 'eva']) await t.app.db.insert('form_submissions', { id: newId(), location_id: loc, form_id: formId, contact_id: C[k], data: {}, meta: {}, created_at: iso(3) });
   productId = (await t.api.post('/api/products', { name: 'Kurs', price_cents: 9900 })).data.id;
-  t.app.db.insert('stripe_checkouts', { id: `cs_${newId(6)}`, location_id: loc, kind: 'product', product_id: productId, contact_id: C.carla, status: 'paid', amount_cents: 9900, currency: 'EUR', email: 'carla@kunde.example', created_at: iso(5), paid_at: iso(5) });
-  t.app.db.insert('invoices', { id: newId(), location_id: loc, kind: 'invoice', number: 'S-1', contact_id: C.ben, title: 'x', items: [], currency: 'EUR', subtotal_cents: 100, tax_cents: 0, total_cents: 100, status: 'paid', public_token: newId(20), issued_at: iso(40), paid_at: iso(40), created_at: iso(40), updated_at: iso(40) });
-  t.app.db.insert('attribution_touches', { id: newId(), location_id: loc, contact_id: C.anna, kind: 'visit', channel: 'direct', landing_page: '/p/mein-funnel/preise', created_at: iso(2) });
-  t.app.db.insert('attribution_touches', { id: newId(), location_id: loc, contact_id: C.ben, kind: 'visit', channel: 'direct', landing_page: '/p/mein-funnel/preise', created_at: iso(60) });
+  await t.app.db.insert('stripe_checkouts', { id: `cs_${newId(6)}`, location_id: loc, kind: 'product', product_id: productId, contact_id: C.carla, status: 'paid', amount_cents: 9900, currency: 'EUR', email: 'carla@kunde.example', created_at: iso(5), paid_at: iso(5) });
+  await t.app.db.insert('invoices', { id: newId(), location_id: loc, kind: 'invoice', number: 'S-1', contact_id: C.ben, title: 'x', items: [], currency: 'EUR', subtotal_cents: 100, tax_cents: 0, total_cents: 100, status: 'paid', public_token: newId(20), issued_at: iso(40), paid_at: iso(40), created_at: iso(40), updated_at: iso(40) });
+  await t.app.db.insert('attribution_touches', { id: newId(), location_id: loc, contact_id: C.anna, kind: 'visit', channel: 'direct', landing_page: '/p/mein-funnel/preise', created_at: iso(2) });
+  await t.app.db.insert('attribution_touches', { id: newId(), location_id: loc, contact_id: C.ben, kind: 'visit', channel: 'direct', landing_page: '/p/mein-funnel/preise', created_at: iso(60) });
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 const count = async (def: unknown) => {
   const r = await t.api.post('/api/segments/count', { definition: def });
@@ -133,7 +133,7 @@ describe('segment conditions on real data', () => {
     expect(await idsOf(e('not_opened'))).toEqual(['ben', 'dirk']);
     expect(await idsOf(e('received'))).toEqual(['anna', 'ben', 'carla', 'dirk']);
     // a machine's open (no opened_at) leaves the contact among the non-openers
-    t.app.db.run('UPDATE messages SET machine_open_count = 4 WHERE contact_id = ?', C.ben);
+    await t.app.db.run('UPDATE messages SET machine_open_count = 4 WHERE contact_id = ?', C.ben);
     expect(await idsOf(e('not_opened'))).toEqual(['ben', 'dirk']);
   });
 
@@ -167,9 +167,9 @@ describe('segment conditions on real data', () => {
   });
 
   it('last activity and creation date', async () => {
-    t.app.db.run('UPDATE contacts SET last_activity_at = ? WHERE id = ?', iso(100), C.ben);
-    t.app.db.run('UPDATE contacts SET last_activity_at = NULL WHERE id = ?', C.eva);
-    t.app.db.run('UPDATE contacts SET created_at = ? WHERE id = ?', iso(400), C.dirk);
+    await t.app.db.run('UPDATE contacts SET last_activity_at = ? WHERE id = ?', iso(100), C.ben);
+    await t.app.db.run('UPDATE contacts SET last_activity_at = NULL WHERE id = ?', C.eva);
+    await t.app.db.run('UPDATE contacts SET created_at = ? WHERE id = ?', iso(400), C.dirk);
     expect(await idsOf(g('and', { type: 'activity', op: 'older_than', days: 30 }))).toEqual(['ben', 'eva']);
     expect(await idsOf(g('and', { type: 'activity', op: 'never' }))).toEqual(['eva']);
     expect((await count(g('and', { type: 'activity', op: 'within', days: 30 }))).count).toBe(3);
@@ -179,7 +179,7 @@ describe('segment conditions on real data', () => {
 
   it('engagement: active, and inactive (got mail for months, never opened)', async () => {
     // dirk got three mails over the last months and never opened one
-    for (const d of [20, 60, 120]) mail(C.dirk, { daysAgo: d });
+    for (const d of [20, 60, 120]) await mail(C.dirk, { daysAgo: d });
     expect(await idsOf(g('and', { type: 'engagement', state: 'active', days: 30 }))).toEqual(['anna', 'carla']);
     expect(await idsOf(g('and', { type: 'engagement', state: 'inactive', days: 180 }))).toEqual(['dirk']);
     // with fewer mails required ben (one mail, not opened) joins
@@ -189,11 +189,11 @@ describe('segment conditions on real data', () => {
   it('do not disturb, and the address check', async () => {
     expect(await idsOf(g('and', { type: 'dnd', value: true }))).toEqual(['dirk']);
     expect((await count(g('and', { type: 'dnd', value: false }))).count).toBe(4);
-    t.app.db.insert('mk_email_checks', { contact_id: C.eva, location_id: loc, email: 'eva@kunde.example', verdict: 'invalid', issues: '[]', role: 0, disposable: 0, mx: 0, checked_at: iso(1) });
+    await t.app.db.insert('mk_email_checks', { contact_id: C.eva, location_id: loc, email: 'eva@kunde.example', verdict: 'invalid', issues: '[]', role: 0, disposable: 0, mx: 0, checked_at: iso(1) });
     expect(await idsOf(g('and', { type: 'email_check', verdict: 'invalid' }))).toEqual(['eva']);
     expect((await count(g('and', { type: 'email_check', verdict: 'unchecked' }))).count).toBe(4);
     // a changed address means the old verdict does not count
-    t.app.db.run(`UPDATE contacts SET email = 'eva2@kunde.example' WHERE id = ?`, C.eva);
+    await t.app.db.run(`UPDATE contacts SET email = 'eva2@kunde.example' WHERE id = ?`, C.eva);
     expect((await count(g('and', { type: 'email_check', verdict: 'invalid' }))).count).toBe(0);
   });
 
@@ -319,7 +319,7 @@ describe('segments as the audience of a campaign', () => {
     expect((await t.api.del(`/api/segments/${seg.id}`)).status).toBe(400);
     const sent = await t.api.post(`/api/campaigns/${camp.id}/send`, {});
     expect(sent.data.recipients).toBe(2);
-    const to = t.app.db.all<{ contact_id: string }>('SELECT contact_id FROM campaign_recipients WHERE campaign_id = ?', camp.id).map((r) => r.contact_id).sort();
+    const to = (await t.app.db.all<{ contact_id: string }>('SELECT contact_id FROM campaign_recipients WHERE campaign_id = ?', camp.id)).map((r) => r.contact_id).sort();
     expect(to).toEqual([C.anna, C.carla].sort());
     // after sending, the segment can go – a later campaign with that id reaches nobody (never everybody)
     expect((await t.api.del(`/api/segments/${seg.id}`)).status).toBe(200);
@@ -332,20 +332,20 @@ describe('segments in workflows: entering and leaving', () => {
     const seg = (await t.api.post('/api/segments', { name: 'Neue Leads', watch: true, definition: g('and', { type: 'tag', tag: 'wf-lead' }) })).data;
     const events: { type: string; contactId: string }[] = [];
     for (const type of ['segment.entered', 'segment.left']) t.app.events.on(type, (e) => void events.push({ type, contactId: e.data.contactId }));
-    const watch = () => t.app.services.mkWatchSegments(loc);
+    const watch = async () => (await t.app.services.mkWatchSegments(loc));
     const wf = (await t.api.post('/api/workflows', { name: 'Segment-Beitritt', trigger: { type: 'segment.entered', config: { segment_id: seg.id } }, steps: [{ type: 'add_tag', tags: ['im-segment'] }] })).data;
     await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' });
 
     // First run: the existing members are only remembered.
     const early = (await t.api.post('/api/contacts', { email: 'frueh@kunde.example', first_name: 'frueh', tags: ['wf-lead'] })).data;
-    expect(watch()).toEqual({ entered: 0, left: 0 });
+    expect((await watch())).toEqual({ entered: 0, left: 0 });
     await t.app.events.flush();
     expect(events).toHaveLength(0);
 
     // Later: a new member is announced once, and the workflow runs for them.
     const fresh = (await t.api.post('/api/contacts', { email: 'neu@kunde.example', first_name: 'neu', tags: ['wf-lead'] })).data;
-    expect(watch()).toEqual({ entered: 1, left: 0 });
-    expect(watch()).toEqual({ entered: 0, left: 0 });
+    expect((await watch())).toEqual({ entered: 1, left: 0 });
+    expect((await watch())).toEqual({ entered: 0, left: 0 });
     await t.app.events.flush();
     expect(events).toEqual([{ type: 'segment.entered', contactId: fresh.id }]);
     expect((await t.api.get(`/api/contacts/${fresh.id}`)).data.tags).toContain('im-segment');
@@ -353,11 +353,11 @@ describe('segments in workflows: entering and leaving', () => {
 
     // Leaving is announced as well.
     await t.api.patch(`/api/contacts/${fresh.id}`, { tags: [] });
-    expect(watch()).toEqual({ entered: 0, left: 1 });
+    expect((await watch())).toEqual({ entered: 0, left: 1 });
     await t.app.events.flush();
     expect(events.at(-1)).toEqual({ type: 'segment.left', contactId: fresh.id });
     // The workflow trigger only listens to its own segment.
-    const members = t.app.db.all('SELECT contact_id FROM mk_segment_members WHERE segment_id = ?', seg.id);
+    const members = (await t.app.db.all('SELECT contact_id FROM mk_segment_members WHERE segment_id = ?', seg.id));
     expect(members).toHaveLength(1);
   });
 
@@ -396,7 +396,7 @@ describe('MCP tools for segments', () => {
     expect(upd.json.name).toBe('Umbenannt');
     expect((await m.rpc('ghl_segment_count', {})).error).toBe(true);
     // never another sub-account's segment
-    const foreign = t.app.db.get<{ id: string }>('SELECT id FROM mk_segments WHERE location_id = ?', other)!;
+    const foreign = (await t.app.db.get<{ id: string }>('SELECT id FROM mk_segments WHERE location_id = ?', other))!;
     expect((await m.rpc('ghl_segment_count', { segment_id: foreign.id })).error).toBe(true);
   });
 });

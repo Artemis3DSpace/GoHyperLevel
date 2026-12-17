@@ -140,15 +140,22 @@ export const quotesModule: Module = {
       swept = Date.now();
       expireQuotes(app);
     });
-    app.events.on('invoice.paid', (e) => {
+    app.events.on('invoice.paid', async (e) => {
       const inv = e.data?.invoice;
-      if (inv?.id) invoicePaid(app, e.locationId, inv.id);
+      if (inv?.id) await invoicePaid(app, e.locationId, inv.id);
     });
 
     // --- helpers ----------------------------------------------------------------------------------------------------------------
     const asHttp = <T>(fn: () => T): T => {
       try {
-        return fn();
+        const r = fn();
+        if (r && typeof (r as any).then === 'function') {
+          return (r as any).catch((e: unknown) => {
+            if (e instanceof LineError) throw bad(e.message);
+            throw e;
+          });
+        }
+        return r;
       } catch (e) {
         if (e instanceof LineError) throw bad(e.message);
         throw e;
@@ -180,7 +187,7 @@ export const quotesModule: Module = {
     // The fixed path comes before ":id".
     router.get('/api/quotes/stats', 'location', async (ctx) => {
       const { scope } = (await filters(ctx));
-      return { ...quoteStats(app, ctx.locationId, scope), labels: QUOTE_STATUS_LABEL };
+      return { ...(await quoteStats(app, ctx.locationId, scope)), labels: QUOTE_STATUS_LABEL };
     });
 
     router.get('/api/quotes', 'location', async (ctx) => {
@@ -230,7 +237,7 @@ export const quotesModule: Module = {
       const q = (await must(ctx));
       const b = ctx.body ?? {};
       const r = await sendQuote(app, ctx.locationId, q, { userId: ctx.user?.id, channel: b.channel === 'sms' ? 'sms' : 'email', subject: b.subject, body: b.body, deliver: b.deliver !== false });
-      return { ...quoteOut(app, r.quote), message: r.message };
+      return { ...(await quoteOut(app, r.quote)), message: r.message };
     });
 
     router.post('/api/quotes/:id/void', 'location', async (ctx) => quoteOut(app, (await voidQuote(app, ctx.locationId, (await must(ctx)), str(ctx.body?.reason, 'Grund', { max: 300 })))));
@@ -251,7 +258,7 @@ export const quotesModule: Module = {
       const inv = (await convertEstimate(app, ctx.locationId, q.estimate_id, actor, { inv_type: partial ? 'final' : 'standard' }));
       if (partial) await db.run('UPDATE invoices SET deduct_ids = ? WHERE id = ?', JSON.stringify([q.invoice_id]), inv.id);
       await db.run('UPDATE deal_quotes SET final_invoice_id = ?, updated_at = ? WHERE id = ?', inv.id, now(), q.id);
-      return { invoice_id: inv.id, kind: partial ? 'final' : 'standard', invoice: (await mustInvoice(app, ctx.locationId, inv.id)).id, quote: quoteOut(app, (await getQuote(app, ctx.locationId, q.id))!) };
+      return { invoice_id: inv.id, kind: partial ? 'final' : 'standard', invoice: (await mustInvoice(app, ctx.locationId, inv.id)).id, quote: (await quoteOut(app, (await getQuote(app, ctx.locationId, q.id))!)) };
     });
 
     // --- the customer's page ---------------------------------------------------------------------------------------------------------
@@ -274,7 +281,7 @@ export const quotesModule: Module = {
       const q = (await quoteByToken(app, ctx.params.token));
       if (!q || q.status === 'draft') return html(messagePage('Not found', 'This quote does not exist.'), 404);
       if (throttled(ctx.ip, 120)) return html(messagePage('Please wait a moment', 'Too many requests – please try again in a minute.'), 429);
-      markViewed(app, q);
+      await markViewed(app, q);
       return { __raw: true, status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex' }, body: (await quoteHtml(app, (await getQuote(app, q.location_id, q.id))!)) };
     });
 
@@ -302,7 +309,7 @@ export const quotesModule: Module = {
 
     router.post('/api/public/quotes/:token/decline', 'public', async (ctx) => {
       if (throttled(`${ctx.ip}|${ctx.params.token}`, 20)) throw new HttpError(429, 'Zu viele Versuche – bitte kurz warten');
-      declineQuote(app, (await open(ctx.params.token)), str(ctx.body?.reason, 'Grund', { max: 1000 }));
+      await declineQuote(app, (await open(ctx.params.token)), str(ctx.body?.reason, 'Grund', { max: 1000 }));
       return { ok: true };
     });
   },

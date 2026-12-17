@@ -147,7 +147,7 @@ export const pwaIosModule: Module = {
       if (!locs.length) return { unread: 0, total: 0, here: 0 };
       const sum = async (ids: string[]) => Math.max(0, Math.round(Number((await db.get(`SELECT COALESCE(SUM(unread), 0) n FROM conversations WHERE unread > 0 AND location_id IN (${ids.map(() => '?').join(',')})`, ...ids))?.n) || 0));
       const unread = (await sum(locs));
-      return { unread, total: Math.min(999, unread), here: locs.includes(want) && locs.length > 1 ? sum([want]) : unread };
+      return { unread, total: Math.min(999, unread), here: locs.includes(want) && locs.length > 1 ? await sum([want]) : unread };
     };
     const whoIs = async (userId: string): Promise<Who | null> => {
       const r = (await db.get('SELECT role, locations, permissions FROM users WHERE id = ?', userId));

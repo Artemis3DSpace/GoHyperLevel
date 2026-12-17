@@ -21,7 +21,7 @@ describe.skipIf(!isolated)('experimental PostgreSQL authentication intersection'
   it('requires matching live sessions, principals, location and scoped keys in both stores', async () => {
     const dataDir = resolve('../../.local/batch4-test-runtime');
     mkdirSync(dataDir, {recursive:true});
-    const instance = createApp({port:0, host:'127.0.0.1', dataDir, dbFile:':memory:', baseUrl:'http://localhost', webDir:dataDir, behindProxy:false, tickMs:0, secret:'batch4-test-only'}, MODULES);
+    const instance = (await createApp({port:0, host:'127.0.0.1', dataDir, dbFile:':memory:', baseUrl:'http://localhost', webDir:dataDir, behindProxy:false, tickMs:0, secret:'batch4-test-only'}, MODULES));
     const server = await instance.listen();
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const setup = client(base, {'x-pghl':'1'});
@@ -46,8 +46,8 @@ describe.skipIf(!isolated)('experimental PostgreSQL authentication intersection'
       const apiKey = client(base, {authorization:`Bearer ${keyValue}`,'x-location-id':locA});
       await expect(pg.tx(async tx => {
         await tx.execute(sql`SET LOCAL ROLE pghl_migration_20261216`);
-        for (const id of [locA,locB]) await tx.insert(['migration_full_01','locations'], instance.app.db.get('SELECT * FROM locations WHERE id = ?',id));
-        for (const id of [adminId,memberId]) await tx.insert(['migration_full_01','users'], instance.app.db.get('SELECT * FROM users WHERE id = ?',id));
+        for (const id of [locA,locB]) await tx.insert(['migration_full_01','locations'], (await instance.app.db.get('SELECT * FROM locations WHERE id = ?',id)));
+        for (const id of [adminId,memberId]) await tx.insert(['migration_full_01','users'], (await instance.app.db.get('SELECT * FROM users WHERE id = ?',id)));
         const contactId = `batch4-${unique}`;
         const otherContactId = `batch4-other-${unique}`;
         const at = new Date().toISOString();
@@ -57,9 +57,9 @@ describe.skipIf(!isolated)('experimental PostgreSQL authentication intersection'
         await tx.insert(['migration_full_01','record_access_rules'], {location_id:locA,subject_type:'default',subject_id:'',levels:{contacts:'own'},hidden:{contacts:['email']},updated_at:at});
         const counts = {authentication:0, contactsAndPolicy:0};
         const counted = (kind: keyof typeof counts) => ({ ...tx,
-          get: async (query: SQL) => { counts[kind]++; return tx.get(query); },
-          all: async (query: SQL) => { counts[kind]++; return tx.all(query); },
-          run: async (query: SQL) => { counts[kind]++; return tx.run(query); },
+          get: async (query: SQL) => { counts[kind]++; return (await tx.get(query)); },
+          all: async (query: SQL) => { counts[kind]++; return (await tx.all(query)); },
+          run: async (query: SQL) => { counts[kind]++; return (await tx.run(query)); },
         });
         installExperimentalPgContacts(instance.app,counted('contactsAndPolicy'),'migration_full_01');
         instance.app.config.localGuestAccess = true;
@@ -69,7 +69,7 @@ describe.skipIf(!isolated)('experimental PostgreSQL authentication intersection'
         expect((await fetch(`${base}/api/contacts`, {headers:{'x-location-id':locA}})).status).toBe(401);
         expect((await admin('GET','/api/contacts')).status).toBe(401);
         for (const id of [adminId,memberId]) {
-          const session = instance.app.db.get('SELECT * FROM sessions WHERE user_id = ?',id);
+          const session = (await instance.app.db.get('SELECT * FROM sessions WHERE user_id = ?',id));
           expect(session).toBeDefined();
           await tx.insert(['migration_full_01','sessions'], session);
         }
@@ -88,8 +88,8 @@ describe.skipIf(!isolated)('experimental PostgreSQL authentication intersection'
         expect(team.status).toBe(200);
         expect(team.data.contacts.map((row: {id:string}) => row.id).sort()).toEqual([contactId,otherContactId].sort());
         expect(team.data.contacts.every((row: {email:string}) => row.email === '')).toBe(true);
-        instance.app.db.insert('record_access_settings', {location_id:locA,enabled:1,unassigned:'hide',updated_at:at});
-        instance.app.db.insert('record_access_rules', {location_id:locA,subject_type:'default',subject_id:'',levels:{contacts:'own'},hidden:{contacts:['email']},updated_at:at});
+        await instance.app.db.insert('record_access_settings', {location_id:locA,enabled:1,unassigned:'hide',updated_at:at});
+        await instance.app.db.insert('record_access_rules', {location_id:locA,subject_type:'default',subject_id:'',levels:{contacts:'own'},hidden:{contacts:['email']},updated_at:at});
         const intersection = await alice('GET','/api/contacts?q=Batch4');
         expect(intersection.status).toBe(200);
         expect(intersection.data.contacts.map((row: {id:string}) => row.id)).toEqual([contactId]);
@@ -98,10 +98,10 @@ describe.skipIf(!isolated)('experimental PostgreSQL authentication intersection'
         await tx.run(sql`UPDATE migration_full_01.record_access_rules SET levels=${JSON.stringify({contacts:'team'})} WHERE location_id=${locA} AND subject_type=${'default'} AND subject_id=${''}`);
         expect((await alice('GET','/api/contacts',undefined,{'x-location-id':locB})).status).toBe(403);
         expect((await apiKey('GET','/api/contacts')).status).toBe(401);
-        const localKey = instance.app.db.get('SELECT * FROM api_keys WHERE id = ?', keyId);
+        const localKey = (await instance.app.db.get('SELECT * FROM api_keys WHERE id = ?', keyId));
         await tx.insert(['migration_full_01','api_keys'], localKey);
         expect((await apiKey('GET','/api/contacts?q=Batch4')).status).toBe(200);
-        expect(instance.app.db.get('SELECT last_used_at FROM api_keys WHERE id = ?',keyId)?.last_used_at).toBeNull();
+        expect((await instance.app.db.get('SELECT last_used_at FROM api_keys WHERE id = ?',keyId))?.last_used_at).toBeNull();
         await tx.update(['migration_full_01','api_keys'],keyId,{scope:'write'});
         expect((await apiKey('GET','/api/contacts')).status).toBe(401);
         await tx.update(['migration_full_01','api_keys'],keyId,{scope:'read'});
@@ -109,7 +109,7 @@ describe.skipIf(!isolated)('experimental PostgreSQL authentication intersection'
         expect((await alice('GET','/api/contacts')).status).toBe(403);
         expect((await apiKey('GET','/api/contacts')).status).toBe(403);
         await tx.update(['migration_full_01','users'],memberId,{permissions:['contacts']});
-        const session = instance.app.db.get('SELECT token_hash FROM sessions WHERE user_id = ?',memberId);
+        const session = (await instance.app.db.get('SELECT token_hash FROM sessions WHERE user_id = ?',memberId));
         await tx.run(sql`UPDATE migration_full_01.sessions SET expires_at=${'2000-01-01T00:00:00.000Z'} WHERE token_hash=${session.token_hash}`);
         expect((await alice('GET','/api/contacts')).status).toBe(401);
         expect((await admin('POST','/api/auth/logout')).status).toBe(501);

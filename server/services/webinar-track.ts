@@ -47,9 +47,9 @@ export function replayWindow(w: Webinar, reg: Registration, at: Date): ReplayWin
 
 // --- tags, timeline, events -----------------------------------------------------------------------
 
-function note(app: App, w: Webinar, reg: Registration, type: string, summary: string, tagList: string[], data: Record<string, unknown> = {}) {
-  logActivity(app, w.location_id, reg.contact_id, type, summary, { webinar_id: w.id, session: reg.session_start, ...data });
-  if (tagList.length) addTags(app, w.location_id, reg.contact_id, tagList);
+async function note(app: App, w: Webinar, reg: Registration, type: string, summary: string, tagList: string[], data: Record<string, unknown> = {}) {
+  await logActivity(app, w.location_id, reg.contact_id, type, summary, { webinar_id: w.id, session: reg.session_start, ...data });
+  if (tagList.length) await addTags(app, w.location_id, reg.contact_id, tagList);
 }
 const emit = async (app: App, w: Webinar, reg: Registration, type: string, extra: Record<string, unknown> = {}) => app.events.emit(w.location_id, type, eventData(app, w, reg, (await getContact(app, w.location_id, reg.contact_id)), extra));
 
@@ -75,7 +75,7 @@ export async function ping(app: App, w: Webinar, reg: Registration, p: Ping, at 
     await app.db.run('UPDATE webinar_registrations SET replay_pos_s = ?, replay_watched_s = MIN(replay_watched_s + ?, ?), replay_at = COALESCE(replay_at, ?), last_seen_at = ? WHERE id = ?', pos, add, w.duration_s * 4, first ? nowIso : null, nowIso, reg.id);
     if (first) {
       const percent = percentOf(pos, w.duration_s);
-      note(app, w, reg, 'webinar.replay', `Viewed the recording of ‘${w.title}’`, w.settings.tags.replay);
+      await note(app, w, reg, 'webinar.replay', `Viewed the recording of ‘${w.title}’`, w.settings.tags.replay);
       await emit(app, w, reg, 'webinar.replay_watched', { percent });
     }
     return { clock: clockFor(w, reg, at) };
@@ -99,7 +99,7 @@ export async function ping(app: App, w: Webinar, reg: Registration, p: Ping, at 
       reg.id,
     );
     if (firstTime) {
-      note(app, w, reg, 'webinar.attended', `Im Webinar „${w.title}“ (ab ${clock(c.offset_s)} Min.)`, w.settings.tags.attended);
+      await note(app, w, reg, 'webinar.attended', `Im Webinar „${w.title}“ (ab ${clock(c.offset_s)} Min.)`, w.settings.tags.attended);
       await emit(app, w, reg, 'webinar.attended', { offset_s: Math.round(c.offset_s) });
     }
   }
@@ -127,7 +127,7 @@ export async function offerTarget(app: App, w: Webinar, contactEmail: string): P
   if (t.type === 'form') return t.form_id && (await app.db.get('SELECT id FROM forms WHERE id = ? AND location_id = ?', t.form_id, w.location_id)) ? `${app.baseUrl()}/f/${encodeURIComponent(t.form_id)}` : undefined;
   const p = t.product_id ? (await app.db.get<{ id: string }>('SELECT id FROM products WHERE id = ? AND location_id = ? AND active = 1', t.product_id, w.location_id)) : undefined;
   if (!p) return undefined;
-  const slug = app.services.stripeBuy?.linkOf?.(p.id)?.slug as string | undefined;
+  const slug = (await app.services.stripeBuy?.linkOf?.(p.id))?.slug as string | undefined;
   return `${app.baseUrl()}/buy/${encodeURIComponent(slug || p.id)}${contactEmail ? `?email=${encodeURIComponent(contactEmail)}` : ''}`;
 }
 
@@ -143,7 +143,7 @@ export async function ctaClick(app: App, w: Webinar, reg: Registration, at = now
   const first = !reg.cta_clicked_at;
   await app.db.run('UPDATE webinar_registrations SET cta_clicked_at = COALESCE(cta_clicked_at, ?), cta_clicks = cta_clicks + 1 WHERE id = ?', at.toISOString(), reg.id);
   if (first) {
-    note(app, w, reg, 'webinar.cta_clicked', `Offer clicked in the webinar “${w.title}” ${o.title ? `: ${o.title}` : ''}`, w.settings.tags.cta);
+    await note(app, w, reg, 'webinar.cta_clicked', `Offer clicked in the webinar “${w.title}” ${o.title ? `: ${o.title}` : ''}`, w.settings.tags.cta);
     await emit(app, w, reg, 'webinar.cta_clicked', { offer: { title: o.title, url } });
   }
   return { url };
@@ -164,7 +164,7 @@ export async function attributePurchase(app: App, locationId: string, d: { conta
     if (!w || t?.type !== 'product' || t.product_id !== d.productId) continue;
     const cents = Math.max(0, Math.round(Number(d.amount_cents) || 0));
     await app.db.run('UPDATE webinar_registrations SET purchased_at = COALESCE(purchased_at, ?), purchase_cents = purchase_cents + ?, purchase_count = purchase_count + 1 WHERE id = ?', nowOf(app).toISOString(), cents, reg.id);
-    note(app, w, reg, 'webinar.purchased', `Purchased following the webinar ‘${w.title}’ (${(cents / 100).toFixed(2).replace('.', ',')} €)`, w.settings.tags.purchased, { amount_cents: cents });
+    await note(app, w, reg, 'webinar.purchased', `Purchased following the webinar ‘${w.title}’ (${(cents / 100).toFixed(2).replace('.', ',')} €)`, w.settings.tags.purchased, { amount_cents: cents });
     return true;
   }
   return false;
@@ -190,7 +190,7 @@ export async function askQuestion(app: App, w: Webinar, reg: Registration, body:
   const c = clockFor(w, reg, at);
   const q = { id: newId(), location_id: w.location_id, webinar_id: w.id, registration_id: reg.id, contact_id: contact.id, session_start: reg.session_start, offset_s: c.state === 'running' ? c.offset_s : null, body: text, message_id: msg.id, created_at: at.toISOString() };
   await app.db.insert('webinar_questions', q);
-  logActivity(app, w.location_id, contact.id, 'webinar.question', `Frage im Webinar „${w.title}“: ${text.slice(0, 120)}`, { webinar_id: w.id });
+  await logActivity(app, w.location_id, contact.id, 'webinar.question', `Frage im Webinar „${w.title}“: ${text.slice(0, 120)}`, { webinar_id: w.id });
   app.events.emit(w.location_id, 'message.inbound', { contactId: contact.id, contact, message: msg });
   return { id: q.id };
 }
@@ -213,7 +213,7 @@ export async function vote(app: App, w: Webinar, reg: Registration, pollId: stri
   if (!picked.length) throw bad('Bitte eine Antwort wählen');
   if (!poll.multiple && picked.length > 1) throw bad('Bei dieser Umfrage ist nur eine Antwort möglich');
   const first = (await app.db.run('INSERT OR IGNORE INTO webinar_votes (registration_id, poll_id, webinar_id, location_id, choice, created_at) VALUES (?, ?, ?, ?, ?, ?)', reg.id, poll.id, w.id, w.location_id, JSON.stringify(picked), nowOf(app).toISOString())).changes > 0;
-  if (first) logActivity(app, w.location_id, reg.contact_id, 'webinar.poll', `Survey in the webinar ‘${w.title}’: ${poll.question.slice(0, 80)} → ${picked.map((i) => poll.options[i]).join(', ')}`, { webinar_id: w.id, poll_id: poll.id });
+  if (first) await logActivity(app, w.location_id, reg.contact_id, 'webinar.poll', `Survey in the webinar ‘${w.title}’: ${poll.question.slice(0, 80)} → ${picked.map((i) => poll.options[i]).join(', ')}`, { webinar_id: w.id, poll_id: poll.id });
   return pollCounts(app, w, poll.id, reg.id);
 }
 
@@ -261,10 +261,10 @@ export async function finalizeDue(app: App, at = nowOf(app)): Promise<number> {
     const fresh = (await getRegistration(app, reg.id))!;
     if (fresh.attended_at) {
       const reached = clock(fresh.last_off ?? 0);
-      note(app, w, fresh, 'webinar.watched', `Webinar ‘${w.title}’: ${fresh.watch_pct}% viewed (up to ${reached} mins)`, [], { percent: fresh.watch_pct, watched_s: Math.round(fresh.watched_s), left_at: fresh.left_at });
+      await note(app, w, fresh, 'webinar.watched', `Webinar ‘${w.title}’: ${fresh.watch_pct}% viewed (up to ${reached} mins)`, [], { percent: fresh.watch_pct, watched_s: Math.round(fresh.watched_s), left_at: fresh.left_at });
       await emit(app, w, fresh, 'webinar.watched_percent', { percent: fresh.watch_pct, watched_s: Math.round(fresh.watched_s), left_at: fresh.left_at });
     } else {
-      note(app, w, fresh, 'webinar.missed', `Webinar „${w.title}“ verpasst`, w.settings.tags.missed);
+      await note(app, w, fresh, 'webinar.missed', `Webinar „${w.title}“ verpasst`, w.settings.tags.missed);
       await emit(app, w, fresh, 'webinar.missed');
     }
   }

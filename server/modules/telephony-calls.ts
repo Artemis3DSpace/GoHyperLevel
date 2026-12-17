@@ -109,7 +109,7 @@ export const telephonyCallsModule: Module = {
         contactNote = id();
         const when = at !== null ? ` (nach ${Math.floor(at / 60)}:${String(at % 60).padStart(2, '0')})` : '';
         await db.insert('notes', { id: contactNote, location_id: ctx.locationId, contact_id: call.contact_id, body: `Anrufnotiz${when}: ${body}`, user_id: ctx.user?.id ?? null, created_at: now() });
-        logActivity(app, ctx.locationId, call.contact_id, 'call.note', `Notiz zum Anruf: ${body.slice(0, 140)}`, { callId: call.id });
+        await logActivity(app, ctx.locationId, call.contact_id, 'call.note', `Notiz zum Anruf: ${body.slice(0, 140)}`, { callId: call.id });
       }
       await db.insert('call_notes', { id: nid, location_id: ctx.locationId, call_id: call.id, contact_id: call.contact_id ?? null, user_id: ctx.user?.id ?? null, note_id: contactNote, body, at_second: at, created_at: now() });
       return noteOut((await db.get('SELECT * FROM call_notes WHERE id = ?', nid)));
@@ -203,7 +203,7 @@ export const telephonyCallsModule: Module = {
           await twilioRequest(app, cfg, 'POST', `/Calls/${encodeURIComponent(remote)}.json`, [['Twiml', twiml(dial)]]);
         } catch (e) {
           await db.run('UPDATE phone_calls SET hold = ?, updated_at = ? WHERE call_id = ?', pc.hold ? 1 : 0, now(), call.id);
-          setStatus(t, 'failed', (e as Error).message.slice(0, 300));
+          await setStatus(t, 'failed', (e as Error).message.slice(0, 300));
           throw e;
         }
       } else {
@@ -224,11 +224,11 @@ export const telephonyCallsModule: Module = {
             ['StatusCallbackEvent', 'completed'],
           ]);
         } catch (e) {
-          setStatus(t, 'failed', (e as Error).message.slice(0, 300));
+          await setStatus(t, 'failed', (e as Error).message.slice(0, 300));
           throw e;
         }
       }
-      if (call.contact_id) logActivity(app, ctx.locationId, call.contact_id, 'call.transfer', `Anruf ${mode === 'cold' ? 'weitergeleitet' : 'mit Ansage übergeben'} an ${label}${note ? ` – ${note}` : ''}`);
+      if (call.contact_id) await logActivity(app, ctx.locationId, call.contact_id, 'call.transfer', `Anruf ${mode === 'cold' ? 'weitergeleitet' : 'mit Ansage übergeben'} an ${label}${note ? ` – ${note}` : ''}`);
       app.events.emit(ctx.locationId, 'call.transferred', { contactId: call.contact_id ?? undefined, callId: call.id, mode, to: label, by: ctx.user?.id ?? null });
       return transferOut((await transferRow(ctx.locationId, t.id))!);
     });
@@ -241,7 +241,7 @@ export const telephonyCallsModule: Module = {
       if (!t) return { id: null };
       // A ring that nobody answered within a minute is over (the colleague's phone stopped ringing).
       if (t.status === 'ringing' && Date.now() - Date.parse(t.created_at) > RING_MS) {
-        setStatus(t, 'failed', 'Niemand hat abgenommen');
+        await setStatus(t, 'failed', 'Niemand hat abgenommen');
         t.status = 'failed';
         t.error = 'Niemand hat abgenommen';
       }
@@ -263,7 +263,7 @@ export const telephonyCallsModule: Module = {
       const sid = str(ctx.body?.agent_sid, 'Verbindung', { max: 64 });
       await db.run('UPDATE phone_calls SET user_id = ?, agent_sid = ?, hold = 0, updated_at = ? WHERE call_id = ?', ctx.user.id, sid || null, now(), call.id);
       await db.run(`UPDATE calls SET user_id = ?, answered = 1, answered_at = COALESCE(answered_at, ?), status = 'in-progress', updated_at = ? WHERE id = ?`, ctx.user.id, now(), now(), call.id);
-      setStatus(t, 'accepted');
+      await setStatus(t, 'accepted');
       await syncMessage(app, (await getCall(call.id)));
       return { call_id: call.id, contact_id: call.contact_id, ok: true };
     });
@@ -285,14 +285,14 @@ export const telephonyCallsModule: Module = {
         // The colleague pressed 1 – but only while the caller still waits on hold.
         const pc = (await phoneCall(loc.id, call.id));
         if (t.status !== 'ringing' || p.Digits !== '1') {
-          if (t.status === 'ringing') setStatus(t, 'declined');
+          if (t.status === 'ringing') await setStatus(t, 'declined');
           return hangup();
         }
         if (call.ended_at || !pc?.hold) {
-          setStatus(t, 'failed', 'Der Anruf wird nicht mehr gehalten');
+          await setStatus(t, 'failed', 'Der Anruf wird nicht mehr gehalten');
           return hangup('Der Anruf wird nicht mehr gehalten. Auf Wiederhören.');
         }
-        setStatus(t, 'accepted');
+        await setStatus(t, 'accepted');
         // The caller leaves "hold": the colleague owns the call, and when the room ends the call ends.
         await db.run('UPDATE phone_calls SET hold = 0, user_id = ?, agent_sid = ?, updated_at = ? WHERE call_id = ?', t.target_type === 'user' ? t.target_id : pc.user_id, p.CallSid || pc.agent_sid, now(), call.id);
         if (t.target_type === 'user') await db.run('UPDATE calls SET user_id = ?, updated_at = ? WHERE id = ?', t.target_id, now(), call.id);
@@ -302,9 +302,9 @@ export const telephonyCallsModule: Module = {
       if (step === 'status') {
         const st = String(p.CallStatus ?? '');
         if (t.status === 'ringing') {
-          if (['busy', 'no-answer', 'failed', 'canceled'].includes(st)) setStatus(t, 'failed', st === 'busy' ? 'Besetzt' : st === 'no-answer' ? 'Niemand hat abgenommen' : 'Anruf nicht möglich');
-          else if (st === 'completed') setStatus(t, 'declined');
-        } else if (t.status === 'accepted' && st === 'completed') setStatus(t, 'done');
+          if (['busy', 'no-answer', 'failed', 'canceled'].includes(st)) await setStatus(t, 'failed', st === 'busy' ? 'Besetzt' : st === 'no-answer' ? 'Niemand hat abgenommen' : 'Anruf nicht möglich');
+          else if (st === 'completed') await setStatus(t, 'declined');
+        } else if (t.status === 'accepted' && st === 'completed') await setStatus(t, 'done');
         return twiml('');
       }
 
@@ -312,12 +312,12 @@ export const telephonyCallsModule: Module = {
       await db.run('UPDATE phone_calls SET hold = 0, updated_at = ? WHERE call_id = ?', now(), call.id);
       const st = String(p.DialCallStatus ?? '');
       if (st === 'completed' || st === 'answered') {
-        setStatus(t, 'done');
+        await setStatus(t, 'done');
         await db.run('UPDATE calls SET answered = 1, answered_at = COALESCE(answered_at, ?), updated_at = ? WHERE id = ?', now(), now(), call.id);
         await finalizeCall(app, (await getCall(call.id)), 'completed', { duration: secondsSince((await getCall(call.id)).answered_at) });
         return hangup();
       }
-      setStatus(t, 'failed', st === 'busy' ? 'Besetzt' : 'Niemand hat abgenommen');
+      await setStatus(t, 'failed', st === 'busy' ? 'Besetzt' : 'Niemand hat abgenommen');
       // An inbound caller gets the usual voicemail; whom we called ourselves just hears that nobody is there.
       if (call.direction === 'in') return kit().unanswered(loc, cfg, call);
       await finalizeCall(app, call, call.answered ? 'completed' : 'no-answer', { duration: call.answered ? secondsSince(call.answered_at) : 0 });

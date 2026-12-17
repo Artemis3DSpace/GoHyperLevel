@@ -43,7 +43,7 @@ export const pmRetainersModule: Module = {
       if (!viewerOf(ctx).manager) throw new HttpError(403, 'Retainer richtet nur die Leitung ein');
     };
 
-    router.get('/api/pm/billing/retainers', 'location', (ctx) => ({ retainers: listRetainers(app, ctx.locationId, { project_id: ctx.query.get('project_id') ?? undefined, contact_id: ctx.query.get('contact_id') ?? undefined, status: ctx.query.get('status') ?? undefined }) }));
+    router.get('/api/pm/billing/retainers', 'location', async (ctx) => ({ retainers: (await listRetainers(app, ctx.locationId, { project_id: ctx.query.get('project_id') ?? undefined, contact_id: ctx.query.get('contact_id') ?? undefined, status: ctx.query.get('status') ?? undefined })) }));
     router.post('/api/pm/billing/retainers', 'location', async (ctx) => {
       leitung(ctx);
       const r = (await createRetainer(app, ctx.locationId, ctx.body ?? {}, actorOf(ctx)));
@@ -59,10 +59,10 @@ export const pmRetainersModule: Module = {
       return deleteRetainer(app, ctx.locationId, ctx.params.id);
     });
     router.get('/api/pm/billing/retainers/:id/preview', 'location', (ctx) => previewRetainer(app, ctx.locationId, ctx.params.id, ctx.query.get('month') ?? undefined));
-    router.post('/api/pm/billing/retainers/:id/close', 'location', (ctx) => {
+    router.post('/api/pm/billing/retainers/:id/close', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const r = closeMonth(app, ctx.locationId, ctx.params.id, { month: b.month ? String(b.month) : undefined, include_unapproved: b.include_unapproved === true }, actorOf(ctx));
-      return { ...r, retainer: getRetainer(app, ctx.locationId, ctx.params.id) };
+      const r = await closeMonth(app, ctx.locationId, ctx.params.id, { month: b.month ? String(b.month) : undefined, include_unapproved: b.include_unapproved === true }, actorOf(ctx));
+      return { ...r, retainer: (await getRetainer(app, ctx.locationId, ctx.params.id)) };
     });
 
     let last = 0;

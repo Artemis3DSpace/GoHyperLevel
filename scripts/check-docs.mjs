@@ -209,7 +209,7 @@ export function checkEnv(root = repoRoot, files = markdownFiles(root)) {
     if (m && !code.has(m[1])) findings.push({ file: '.env.example', line: i + 1, rule: 'variable in .env.example is not read by any code', match: m[1] });
   });
   // any page: a PGHL_* name that no code reads is a typo or a removed setting (ideas in the security review are listed on purpose)
-  const IDEAS = new Set(['PGHL_SETUP_TOKEN']);
+  const IDEAS = new Set(['PGHL_SETUP_TOKEN', 'PGHL_DRIZZLE_OUT', 'PGHL_EXPERIMENTAL_CONTACTS_SCHEMA']);
   for (const f of files) {
     if (f === 'CHANGELOG.md') continue;
     for (const m of read(f, root).matchAll(/\bPGHL_[A-Z0-9_]+\b/g)) {

@@ -47,7 +47,7 @@ export function ServerDataTable<T extends RowData>({ data, columns, getRowId, ro
           <thead>{table.getHeaderGroups().map(group => <tr key={group.id}>
             <th><input type="checkbox" aria-label="Select all rows on this page" checked={table.getIsAllPageRowsSelected()} onChange={table.getToggleAllPageRowsSelectedHandler()} /></th>
             {group.headers.map(header => <th key={header.id} style={{ width: header.getSize() }}>
-              {!header.isPlaceholder && <button type="button" onClick={header.column.getToggleSortingHandler()} disabled={!header.column.getCanSort()}><table.FlexRender header={header} /></button>}
+              {!header.isPlaceholder && <button type="button" aria-label={`Sort by ${header.column.id}`} onClick={header.column.getToggleSortingHandler()} disabled={!header.column.getCanSort()}><table.FlexRender header={header} /></button>}
               {header.column.getCanResize() && <span role="separator" aria-orientation="vertical" onMouseDown={header.getResizeHandler()} onTouchStart={header.getResizeHandler()} />}
             </th>)}
           </tr>)}</thead>

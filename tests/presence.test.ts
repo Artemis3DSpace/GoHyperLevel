@@ -196,7 +196,7 @@ describe('presence: who may take part', () => {
 
   it('is not written anywhere: no audit line, no journal', async () => {
     await beat(anna, 'anna-tab-2', '/contacts/abc', { editing: true, saved: true });
-    const rows = t.app.db.all("SELECT * FROM audit_log WHERE route LIKE '%presence%' OR summary LIKE '%/contacts/abc%'");
+    const rows = (await t.app.db.all("SELECT * FROM audit_log WHERE route LIKE '%presence%' OR summary LIKE '%/contacts/abc%'"));
     expect(rows).toEqual([]);
     await anna('POST', '/api/presence', { clientId: 'anna-tab-2', leaving: true });
   });
@@ -278,7 +278,7 @@ describe('presence: what the others see', () => {
     try {
       expect((await team(admin)).people.map((p: any) => p.name)).not.toContain('Ben Berg');
       watch.clear();
-      hub.sweep();
+      await hub.sweep();
       expect(await watch.until(/event: gone/)).toBe(true);
     } finally {
       hub.now = realNow;
@@ -334,8 +334,8 @@ describe('presence: what the others see', () => {
     // a session that just ran out is caught by the next round
     const fourth = await login();
     const s3 = await openStream(fourth, 'anna-tab-s4');
-    t.app.db.run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', new Date(Date.now() - 1000).toISOString(), sha256(decodeURIComponent(fourth.cookie().split('=')[1])));
-    hub.sweep();
+    await t.app.db.run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', new Date(Date.now() - 1000).toISOString(), sha256(decodeURIComponent(fourth.cookie().split('=')[1])));
+    await hub.sweep();
     expect(hub.sub('anna-tab-s4')).toBeUndefined();
     expect(hub.sub('anna-tab-s3')).toBeTruthy();
     for (const s of [s1, s2, s3, own]) await s.close();
@@ -568,18 +568,18 @@ describe('presence: the sub-account switch', () => {
   });
 
   it('the switch is audit-logged like every sub-account setting (one readable line) – the own choices are not', async () => {
-    const lines = () => t.app.db.all<any>("SELECT * FROM audit_log WHERE action LIKE 'presence%' ORDER BY at, rowid");
-    const before = lines().length;
+    const lines = async () => (await t.app.db.all<any>("SELECT * FROM audit_log WHERE action LIKE 'presence%' ORDER BY at, rowid"));
+    const before = (await lines()).length;
     expect((await nina('PUT', '/api/presence/settings', { enabled: false })).status).toBe(200);
     expect((await nina('PUT', '/api/presence/settings', { enabled: true })).status).toBe(200);
     expect((await nina('PUT', '/api/presence/prefs', { invisible: true })).status).toBe(200);
     expect((await nina('PUT', '/api/presence/prefs', { invisible: false })).status).toBe(200);
-    const added = lines().slice(before);
+    const added = (await lines()).slice(before);
     expect(added.map((r) => [r.action, r.summary, r.location_id, r.user_id, r.via])).toEqual([
       ['presence.settings.update', 'Live-Zusammenarbeit ausgeschaltet', loc, ids['Nina Nebel'], 'session'],
       ['presence.settings.update', 'Live-Zusammenarbeit eingeschaltet', loc, ids['Nina Nebel'], 'session'],
     ]);
-    expect(t.app.db.all("SELECT * FROM audit_log WHERE route LIKE '%/api/presence/prefs%' OR route = 'POST /api/presence'")).toEqual([]);
+    expect((await t.app.db.all("SELECT * FROM audit_log WHERE route LIKE '%/api/presence/prefs%' OR route = 'POST /api/presence'"))).toEqual([]);
   });
 
   it('one person cannot flood the sub-account with heartbeats', async () => {

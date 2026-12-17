@@ -116,9 +116,9 @@ interface LeadKey {
 async function record(app: App, k: LeadKey, status: 'imported' | 'skipped' | 'failed', o: { contactId?: string; error?: string; source: string }) {
   await app.db.run(
     `INSERT INTO ads_leads (location_id, leadgen_id, page_id, form_id, ad_id, campaign_id, campaign_name, contact_id, status, error, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(location_id, leadgen_id) DO UPDATE SET contact_id = COALESCE(excluded.contact_id, contact_id), status = excluded.status, error = excluded.error,
-       form_id = CASE WHEN excluded.form_id != '' THEN excluded.form_id ELSE form_id END, campaign_id = CASE WHEN excluded.campaign_id != '' THEN excluded.campaign_id ELSE campaign_id END,
-       campaign_name = CASE WHEN excluded.campaign_name != '' THEN excluded.campaign_name ELSE campaign_name END`,
+     ON CONFLICT(location_id, leadgen_id) DO UPDATE SET contact_id = COALESCE(excluded.contact_id, ads_leads.contact_id), status = excluded.status, error = excluded.error,
+       form_id = CASE WHEN excluded.form_id != '' THEN excluded.form_id ELSE ads_leads.form_id END, campaign_id = CASE WHEN excluded.campaign_id != '' THEN excluded.campaign_id ELSE ads_leads.campaign_id END,
+       campaign_name = CASE WHEN excluded.campaign_name != '' THEN excluded.campaign_name ELSE ads_leads.campaign_name END`,
     k.location_id, k.leadgen_id, k.page_id, k.form_id, k.ad_id, k.campaign_id, k.campaign_name, o.contactId ?? null, status, (o.error ?? '').slice(0, 300), o.source, now(),
   );
 }
@@ -150,10 +150,10 @@ export async function importLead(app: App, locationId: string, lead: any, source
       user_id: null,
       created_at: now(),
     });
-    logActivity(app, locationId, contact.id, 'ads.lead', `Lead aus ${organic ? 'Instant-Formular' : 'Anzeige'}${lead.campaign_name ? ` „${lead.campaign_name}“` : ''}`, { leadgen_id: leadId, form_id: key.form_id, campaign_id: key.campaign_id, ad_id: key.ad_id });
+    await logActivity(app, locationId, contact.id, 'ads.lead', `Lead aus ${organic ? 'Instant-Formular' : 'Anzeige'}${lead.campaign_name ? ` „${lead.campaign_name}“` : ''}`, { leadgen_id: leadId, form_id: key.form_id, campaign_id: key.campaign_id, ad_id: key.ad_id });
     // The campaign (utm_campaign = its name) is what the attribution report and the ad report join on.
     try {
-      app.services.attribution?.capture(undefined, locationId, contact.id, 'lead_ad', {
+      await app.services.attribution?.capture(undefined, locationId, contact.id, 'lead_ad', {
         params: organic ? { utm_source: platformName, utm_medium: 'organic_social' } : { utm_source: platformName, utm_medium: 'paid_social', utm_campaign: lead.campaign_name || lead.campaign_id, utm_content: lead.ad_name || lead.ad_id, utm_term: lead.adset_name || '' },
       });
     } catch (e) {

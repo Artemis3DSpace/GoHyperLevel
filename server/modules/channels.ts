@@ -73,7 +73,7 @@ export const channelsModule: Module = {
       const c = (await getContact(app, ctx.locationId, str(ctx.query.get('contact_id'), 'Kontakt', { required: true })));
       if (!c) throw notFound('Kontakt nicht gefunden');
       const fns: Record<string, (loc: string, contact: Contact) => any> = app.services.channelStatus ?? {};
-      return { channels: Object.fromEntries(Object.entries(fns).map(([ch, fn]) => [ch, fn(ctx.locationId, c)])) };
+      return { channels: Object.fromEntries(await Promise.all(Object.entries(fns).map(async ([ch, fn]) => [ch, await fn(ctx.locationId, c)] as const))) };
     });
 
     /** File of an inbound Telegram/Discord message, fetched from the platform when someone looks at it. */

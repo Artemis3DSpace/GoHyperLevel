@@ -74,8 +74,8 @@ export async function recordAttendance(app: App, g: any, ev: { id: string; title
   const r = (await app.db.run('INSERT OR IGNORE INTO community_event_attendance (event_id, group_id, contact_id, location_id, joined_at) VALUES (?, ?, ?, ?, ?)', ev.id, g.id, contactId, g.location_id, now()));
   if (!r.changes) return false;
   const pts = (await extOf(app, g.id)).points.event;
-  if (pts) award(app, g, contactId, pts, 'event', ev.id);
-  logActivity(app, g.location_id, contactId, 'community.event_attended', `Live-Call „${ev.title}“ besucht`);
+  if (pts) await award(app, g, contactId, pts, 'event', ev.id);
+  await logActivity(app, g.location_id, contactId, 'community.event_attended', `Live-Call „${ev.title}“ besucht`);
   app.events.emit(g.location_id, 'community.event_attended', { contactId, groupId: g.id, group: { id: g.id, name: g.name }, event: { id: ev.id, title: ev.title } });
   return true;
 }

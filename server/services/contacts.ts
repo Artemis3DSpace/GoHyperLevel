@@ -148,12 +148,12 @@ export async function upsertContact(
       updated_at: now(),
     };
     await app.db.insert('contacts', c);
-    ensureTags(app, locationId, tags);
+    await ensureTags(app, locationId, tags);
     const contact = (await getContact(app, locationId, c.id))!;
-    logActivity(app, locationId, c.id, 'contact.created', `Kontakt angelegt (${c.source})`);
+    await logActivity(app, locationId, c.id, 'contact.created', `Kontakt angelegt (${c.source})`);
     // Public input with a known number but another address: a contact of its own (see above); say why there are two.
     if (opts.publicInput && fields.email && fields.phone && (await app.db.get('SELECT 1 AS x FROM contacts WHERE location_id = ? AND phone = ? AND id <> ?', locationId, fields.phone, c.id))) {
-      logActivity(app, locationId, c.id, 'contact.possible_duplicate', 'Gleiche Telefonnummer wie ein bestehender Kontakt mit anderer E-Mail-Adresse – nicht zusammengeführt (öffentliche Eingabe). Ist es dieselbe Person, in den Dubletten zusammenführen.', { phone: fields.phone, source: c.source });
+      await logActivity(app, locationId, c.id, 'contact.possible_duplicate', 'Gleiche Telefonnummer wie ein bestehender Kontakt mit anderer E-Mail-Adresse – nicht zusammengeführt (öffentliche Eingabe). Ist es dieselbe Person, in den Dubletten zusammenführen.', { phone: fields.phone, source: c.source });
     }
     if (!opts.quiet) {
       app.events.emit(locationId, 'contact.created', { contactId: c.id, contact });
@@ -173,7 +173,7 @@ export async function upsertContact(
       if (k === 'phone' ? sameNumber(had, got) : had === got) continue;
       // Never overwritten from unproven input: the value stays visible to the team as an unverified alternative.
       const source = fields.source || opts.source || 'öffentliche Eingabe';
-      logActivity(app, locationId, existing.id, 'contact.unverified_alternative', `Abweichende ${IDENTITY_LABEL[k]} aus „${source}“ nicht übernommen (unbestätigt): ${got}`, { field: k, value: got, source });
+      await logActivity(app, locationId, existing.id, 'contact.unverified_alternative', `Abweichende ${IDENTITY_LABEL[k]} aus „${source}“ nicht übernommen (unbestätigt): ${got}`, { field: k, value: got, source });
     }
   }
   const newTags = tags.filter((t) => !existing!.tags.includes(t));
@@ -182,7 +182,7 @@ export async function upsertContact(
   if (input.dnd !== undefined) patch.dnd = input.dnd ? 1 : 0;
   patch.updated_at = now();
   await app.db.update('contacts', existing.id, patch);
-  ensureTags(app, locationId, newTags);
+  await ensureTags(app, locationId, newTags);
   const contact = (await getContact(app, locationId, existing.id))!;
   if (!opts.quiet) {
     app.events.emit(locationId, 'contact.updated', { contactId: contact.id, contact, previous: existing });
@@ -196,28 +196,43 @@ export async function ensureTags(app: App, locationId: string, tags: string[]) {
 }
 
 export async function addTags(app: App, locationId: string, contactId: string, tags: string[]) {
-  const c = (await getContact(app, locationId, contactId));
-  if (!c) return;
-  const add = uniq(tags.map((t) => t.trim()).filter((t) => t && !c.tags.includes(t)));
-  if (!add.length) return;
-  await app.db.update('contacts', c.id, { tags: [...c.tags, ...add], updated_at: now() });
-  ensureTags(app, locationId, add);
-  const contact = (await getContact(app, locationId, contactId))!;
+  const wanted = uniq(tags.map((t) => t.trim()).filter(Boolean));
+  if (!wanted.length) return;
+  let add: string[] = [];
+  let contact: Contact | undefined;
+  // Lock the contact row: two workflows/events adding tags at once must not overwrite each other's tags.
+  await app.db.tx(async () => {
+    const c = parseJson((await app.db.get<Contact>('SELECT * FROM contacts WHERE id = ? AND location_id = ? FOR UPDATE', contactId, locationId)), ['tags', 'custom']);
+    if (!c) return;
+    add = wanted.filter((t) => !c.tags.includes(t));
+    if (!add.length) return;
+    await app.db.update('contacts', c.id, { tags: [...c.tags, ...add], updated_at: now() });
+    await ensureTags(app, locationId, add);
+    contact = (await getContact(app, locationId, contactId))!;
+  });
+  if (!contact) return;
   for (const t of add) {
-    logActivity(app, locationId, contactId, 'tag.added', `Tag „${t}“ hinzugefügt`);
+    await logActivity(app, locationId, contactId, 'tag.added', `Tag „${t}“ hinzugefügt`);
     app.events.emit(locationId, 'contact.tag_added', { contactId, tag: t, contact });
   }
 }
 
 export async function removeTags(app: App, locationId: string, contactId: string, tags: string[]) {
-  const c = (await getContact(app, locationId, contactId));
-  if (!c) return;
-  const drop = tags.filter((t) => c.tags.includes(t));
-  if (!drop.length) return;
-  await app.db.update('contacts', c.id, { tags: c.tags.filter((t) => !drop.includes(t)), updated_at: now() });
-  const contact = (await getContact(app, locationId, contactId))!;
+  const wanted = uniq(tags.map((t) => t.trim()).filter(Boolean));
+  if (!wanted.length) return;
+  let drop: string[] = [];
+  let contact: Contact | undefined;
+  await app.db.tx(async () => {
+    const c = parseJson((await app.db.get<Contact>('SELECT * FROM contacts WHERE id = ? AND location_id = ? FOR UPDATE', contactId, locationId)), ['tags', 'custom']);
+    if (!c) return;
+    drop = wanted.filter((t) => c.tags.includes(t));
+    if (!drop.length) return;
+    await app.db.update('contacts', c.id, { tags: c.tags.filter((t) => !drop.includes(t)), updated_at: now() });
+    contact = (await getContact(app, locationId, contactId))!;
+  });
+  if (!contact) return;
   for (const t of drop) {
-    logActivity(app, locationId, contactId, 'tag.removed', `Tag „${t}“ entfernt`);
+    await logActivity(app, locationId, contactId, 'tag.removed', `Tag „${t}“ entfernt`);
     app.events.emit(locationId, 'contact.tag_removed', { contactId, tag: t, contact });
   }
 }

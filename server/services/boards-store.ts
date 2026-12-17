@@ -123,7 +123,7 @@ export const versionRow = async (app: App, boardId: string, n: number): Promise<
 
 export async function canUndo(app: App, b: BoardRow): Promise<boolean> {
   const cur = (await versionRow(app, b.id, b.head));
-  return !!cur && cur.parent_n !== null && !!versionRow(app, b.id, cur.parent_n);
+  return !!cur && cur.parent_n !== null && !!(await versionRow(app, b.id, cur.parent_n));
 }
 export const canRedo = (b: BoardRow): boolean => redoOf(b).length > 0;
 
@@ -249,7 +249,7 @@ function preview(b: BoardRow) {
   return spec.widgets.slice(0, 40).map((w) => ({ type: w.type, ...w.layout.lg }));
 }
 
-export function boardOut(app: App, ctx: Ctx, b: BoardRow, access: Access, extra: { full?: boolean; home?: boolean; viewers?: { user_id: string | null; name: string }[] } = {}) {
+export async function boardOut(app: App, ctx: Ctx, b: BoardRow, access: Access, extra: { full?: boolean; home?: boolean; viewers?: { user_id: string | null; name: string }[] } = {}) {
   const spec = extra.full ? parseSpec(b.spec) : undefined;
   const base = {
     id: b.id,
@@ -271,7 +271,7 @@ export function boardOut(app: App, ctx: Ctx, b: BoardRow, access: Access, extra:
     viewers: extra.viewers ?? [],
   };
   if (!extra.full) return { ...base, widgets: parseSpec(b.spec).widgets.length, preview: preview(b) };
-  return { ...base, widgets: spec!.widgets.length, spec, can_undo: canUndo(app, b), can_redo: canRedo(b) };
+  return { ...base, widgets: spec!.widgets.length, spec, can_undo: await canUndo(app, b), can_redo: canRedo(b) };
 }
 
 export async function deleteBoard(app: App, board: BoardRow) {

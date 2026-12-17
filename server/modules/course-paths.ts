@@ -128,7 +128,7 @@ export const courseCohortModule: Module = {
     const pathOut = async (p: any) => ({
       ...p,
       sequential: !!p.sequential,
-      items: itemsOf(p.id),
+      items: (await itemsOf(p.id)),
       members: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM course_path_members WHERE path_id = ?', p.id))!.n,
       completed: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM course_path_members WHERE path_id = ? AND completed_at IS NOT NULL', p.id))!.n,
       url: `${(await portalUrl(app, p.location_id))}`,
@@ -143,7 +143,7 @@ export const courseCohortModule: Module = {
       if (!had) await db.insert('course_path_members', { path_id: pid, contact_id: contactId, location_id: loc, source, source_ref: ref, enrolled_at: now(), completed_at: null });
       for (const it of (await itemsOf(pid))) await grantAccess(app, loc, it.course_id, contactId, 'path', pid);
       if (!had) {
-        logActivity(app, loc, contactId, 'course.path_enrolled', `Lernpfad „${p.title}“ freigeschaltet (${source})`);
+        await logActivity(app, loc, contactId, 'course.path_enrolled', `Lernpfad „${p.title}“ freigeschaltet (${source})`);
         app.events.emit(loc, 'course.path_enrolled', { contactId, pathId: pid, path: { id: pid, title: p.title }, source });
       }
       return { changed: !had };
@@ -155,7 +155,7 @@ export const courseCohortModule: Module = {
       // Only access that came from this path goes with it.
       for (const it of (await itemsOf(pid))) {
         const e = (await getEnrollment(app, it.course_id, contactId));
-        if (e?.status === 'active' && e.source === 'path' && e.source_ref === pid) revokeAccess(app, loc, it.course_id, contactId, why || 'learning path revoked');
+        if (e?.status === 'active' && e.source === 'path' && e.source_ref === pid) await revokeAccess(app, loc, it.course_id, contactId, why || 'learning path revoked');
       }
       return true;
     }
@@ -194,9 +194,9 @@ export const courseCohortModule: Module = {
         await db.insert('course_paths', row);
         if (ctx.body?.items !== undefined) await setItems(ctx.locationId, row.id, ctx.body.items);
       });
-      return pathOut(pathOf(ctx.locationId, row.id));
+      return pathOut((await pathOf(ctx.locationId, row.id)));
     });
-    router.get('/api/courses/paths/:pid', 'location', (ctx) => pathOut(mustPath(ctx.locationId, ctx.params.pid)));
+    router.get('/api/courses/paths/:pid', 'location', async (ctx) => pathOut((await mustPath(ctx.locationId, ctx.params.pid))));
     router.patch('/api/courses/paths/:pid', 'location', async (ctx) => {
       const p = (await mustPath(ctx.locationId, ctx.params.pid));
       const b = ctx.body ?? {};
@@ -268,7 +268,7 @@ export const courseCohortModule: Module = {
     app.events.on('contact.tag_added', async (e) => {
       const { contactId, tag } = e.data;
       if (!contactId || !tag) return;
-      for (const p of (await pathsWith(e.locationId, 'tags', String(tag)))) grantPath(e.locationId, p.id, contactId, 'tag', String(tag));
+      for (const p of (await pathsWith(e.locationId, 'tags', String(tag)))) await grantPath(e.locationId, p.id, contactId, 'tag', String(tag));
     });
     app.events.on('contact.tag_removed', async (e) => {
       const { contactId, tag } = e.data;
@@ -286,7 +286,7 @@ export const courseCohortModule: Module = {
     app.events.on('product.purchased', async (e) => {
       const { contactId, productId } = e.data;
       if (!contactId || !productId) return;
-      for (const p of (await pathsWith(e.locationId, 'product_ids', String(productId)))) grantPath(e.locationId, p.id, contactId, 'purchase', String(productId));
+      for (const p of (await pathsWith(e.locationId, 'product_ids', String(productId)))) await grantPath(e.locationId, p.id, contactId, 'purchase', String(productId));
     });
     // A path is finished when every course on it is.
     app.events.on('course.completed', async (e) => {
@@ -299,7 +299,7 @@ export const courseCohortModule: Module = {
           return !en || en.status !== 'active' || en.completed_at;
         }));
         if (all && items.length && (await db.run('UPDATE course_path_members SET completed_at = ? WHERE path_id = ? AND contact_id = ? AND completed_at IS NULL', now(), m.path_id, contactId)).changes) {
-          logActivity(app, e.locationId, contactId, 'course.path_completed', `Lernpfad „${m.title}“ abgeschlossen`);
+          await logActivity(app, e.locationId, contactId, 'course.path_completed', `Lernpfad „${m.title}“ abgeschlossen`);
           app.events.emit(e.locationId, 'course.path_completed', { contactId, pathId: m.path_id, path: { id: m.path_id, title: m.title } });
         }
       }
@@ -396,7 +396,7 @@ export const courseCohortModule: Module = {
       }
     };
     const cohortOut = async (loc: string, c: any) => {
-      const members = countOf(c.id);
+      const members = await countOf(c.id);
       return { ...c, state: cohortState(c, (await todayIn(loc))), members, full: !!c.capacity && members >= c.capacity };
     };
 
@@ -409,7 +409,7 @@ export const courseCohortModule: Module = {
       const starts = dateOf(ctx.body?.starts_at, 'Startdatum');
       const ends = dateOf(ctx.body?.ends_at, 'Enddatum', false);
       if (ends && ends < starts) throw bad('Das Ende liegt vor dem Start');
-      const link = communityLink(ctx.locationId, ctx.body?.group_id, ctx.body?.channel_id);
+      const link = await communityLink(ctx.locationId, ctx.body?.group_id, ctx.body?.channel_id);
       const row = { id: id(), location_id: ctx.locationId, course_id: c.id, name: str(ctx.body?.name, 'Name', { required: true, max: 120 }), starts_at: starts, ends_at: ends || null, capacity: Math.min(Math.max(Math.round(num(ctx.body?.capacity)), 0), 100000), ...link, created_at: now(), updated_at: now() };
       await db.insert('course_cohorts', row);
       return cohortOut(ctx.locationId, row);
@@ -426,7 +426,7 @@ export const courseCohortModule: Module = {
       if (b.capacity !== undefined) patch.capacity = Math.min(Math.max(Math.round(num(b.capacity)), 0), 100000);
       if (b.group_id !== undefined || b.channel_id !== undefined) Object.assign(patch, communityLink(ctx.locationId, b.group_id ?? k.group_id, b.group_id === undefined ? b.channel_id ?? k.channel_id : b.channel_id));
       await db.update('course_cohorts', k.id, patch);
-      return cohortOut(ctx.locationId, mustCohort(c.id, k.id));
+      return cohortOut(ctx.locationId, (await mustCohort(c.id, k.id)));
     });
     router.delete('/api/courses/:id/cohorts/:cid', 'location', async (ctx) => {
       const c = (await mustCourse(ctx.locationId, ctx.params.id));
@@ -449,7 +449,7 @@ export const courseCohortModule: Module = {
       const k = (await mustCohort(c.id, ctx.params.cid));
       const contactId = (await contactFrom(ctx.locationId, ctx.body, 'Courses'));
       const cur = (await getEnrollment(app, c.id, contactId));
-      if (!(cur?.cohort_id === k.id) && k.capacity && countOf(k.id) >= k.capacity) throw new HttpError(409, 'This cohort is full');
+      if (!(cur?.cohort_id === k.id) && k.capacity && (await countOf(k.id)) >= k.capacity) throw new HttpError(409, 'This cohort is full');
       await grantAccess(app, ctx.locationId, c.id, contactId, ctx.viaApiKey ? 'api' : 'manual', ctx.user?.name ?? '');
       await db.run('UPDATE course_enrollments SET cohort_id = ? WHERE course_id = ? AND contact_id = ?', k.id, c.id, contactId);
       app.events.emit(ctx.locationId, 'course.cohort_joined', { contactId, courseId: c.id, cohortId: k.id, cohort: { id: k.id, name: k.name, starts_at: k.starts_at } });

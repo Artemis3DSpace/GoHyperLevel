@@ -49,7 +49,14 @@ const principal = (ctx: Ctx): Principal => ({ user: ctx.user, locationId: ctx.lo
 
 const asHttp = <T>(fn: () => T): T => {
   try {
-    return fn();
+    const r = fn();
+    if (r && typeof (r as any).then === 'function') {
+      return (r as any).catch((e: unknown) => {
+        if (e instanceof ReportError) throw bad(e.message);
+        throw e;
+      });
+    }
+    return r;
   } catch (e) {
     if (e instanceof ReportError) throw bad(e.message);
     throw e;
@@ -61,12 +68,12 @@ function cleanVisibility(v: unknown, fallback: Visibility = 'private'): Visibili
 }
 
 /** Report config from the builder/API (validated against the sources). */
-function cleanConfig(app: App, v: any): ReportConfig {
+async function cleanConfig(app: App, v: any): Promise<ReportConfig> {
   if (!v || typeof v !== 'object') throw bad('Bericht fehlt');
   const viz = VIZ.includes(v.viz) ? v.viz : 'table';
   const query = v.query && typeof v.query === 'object' ? v.query : null;
   if (!query) throw bad('Bericht ohne Abfrage');
-  asHttp(async () => (await normalizeQuery(query, (await sources(app)), app.db)));
+  await asHttp(async () => (await normalizeQuery(query, (await sources(app)), app.db)));
   const keep = ['source', 'measures', 'group_by', 'filters', 'date_field', 'range', 'compare', 'sort', 'limit'];
   const q = Object.fromEntries(keep.filter((k) => query[k] !== undefined).map((k) => [k, query[k]]));
   return { viz, query: q, ...(v.title ? { title: str(v.title, 'Titel', { max: 120 }) } : {}), ...(v.fixed_range ? { fixed_range: true } : {}) };
@@ -108,10 +115,10 @@ async function allowedLocations(app: App, p: Principal, src: ReportSource, scope
     locs = locs.filter((l) => set.has(l));
   }
   // SaaS plans: customer logins and sub-account keys never read areas their plan leaves out.
-  const blocked = app.services.saasAreaBlocked as ((loc: string, area: string) => boolean) | undefined;
+  const blocked = app.services.saasAreaBlocked as ((loc: string, area: string) => Promise<boolean>) | undefined;
   if (!isAdmin(p) && blocked) {
     const before = locs.length;
-    locs = locs.filter((l) => !blocked(l, src.area) && !blocked(l, 'dashboard'));
+    locs = await asyncFilter(locs, async (l) => !(await blocked(l, src.area)) && !(await blocked(l, 'dashboard')));
     if (before && !locs.length) throw new HttpError(403, `„${PERMISSIONS[src.area as Permission] ?? src.area}“ ist in deinem Tarif nicht enthalten`);
   }
   return locs;
@@ -119,7 +126,7 @@ async function allowedLocations(app: App, p: Principal, src: ReportSource, scope
 
 /** Record-access rules (modules/record-access.ts): a person with a limited view reports on their own records only. */
 function rowScope(app: App, p: Principal, locations: string[]) {
-  const hook = app.services.reportRowScope as ((p: Principal, src: ReportSource, locations: string[]) => { sql: string; params: any[] } | undefined) | undefined;
+  const hook = app.services.reportRowScope as ((p: Principal, src: ReportSource, locations: string[]) => Promise<{ sql: string; params: any[] } | undefined> | { sql: string; params: any[] } | undefined) | undefined;
   return hook ? { rowScope: (src: ReportSource) => hook(p, src, locations) } : {};
 }
 
@@ -138,7 +145,7 @@ async function run(app: App, p: Principal, input: any, opts: { scope?: string; l
     const src = list.find((s) => s.key === norm.source)!;
     const locations = (await allowedLocations(app, p, src, opts.scope ?? 'location', opts.locationIds));
     // Record-access rules: a source whose numbers would show a field hidden from this person is closed to them.
-    const why = (app.services.reportBlocked as ((p: Principal, sourceKey: string, locations: string[]) => string | undefined) | undefined)?.(p, src.key, locations);
+    const why = await (app.services.reportBlocked as ((p: Principal, sourceKey: string, locations: string[]) => Promise<string | undefined> | string | undefined) | undefined)?.(p, src.key, locations);
     if (why) throw new HttpError(403, why);
     return (await runReport({ db: app.db, sources: list, locations, tz: (await tzOf(app, p.locationId)), timeoutMs: app.services.reportTimeoutMs ?? 8000, maxRows: 1000, ...rowScope(app, p, locations) }, q));
   }));
@@ -192,7 +199,7 @@ async function cleanWidgets(app: App, list: unknown): Promise<Widget[]> {
     return {
       id: w?.id && /^[\w-]{1,40}$/.test(String(w.id)) ? String(w.id) : id(10),
       title: str(w?.title, 'Titel', { max: 120 }) || 'Bericht',
-      ...(reportId ? { report_id: reportId } : { config: cleanConfig(app, w?.config) }),
+      ...(reportId ? { report_id: reportId } : { config: await cleanConfig(app, w?.config) }),
       w: width,
       h: clamp(w?.h, 1, 12, 4),
       x: clamp(w?.x, 0, 12 - width, 0),
@@ -219,7 +226,7 @@ async function dashboardData(app: App, p: Principal, dash: any, overrides: { ran
     const { config, error } = (await resolveWidget(app, p, w));
     if (!config) return { id: w.id, error };
     try {
-      const result = run(app, p, config.query, { scope, locationIds, ...(config.fixed_range ? {} : { range }), ...(overrides.compare ? { compare: true } : {}) });
+      const result = await run(app, p, config.query, { scope, locationIds, ...(config.fixed_range ? {} : { range }), ...(overrides.compare ? { compare: true } : {}) });
       return { id: w.id, viz: config.viz, result };
     } catch (e) {
       return { id: w.id, viz: config.viz, error: (e as Error).message };
@@ -354,11 +361,12 @@ export const reportsModule: Module = {
     router.get('/api/reports/sources', 'location', async (ctx) => {
       const p = principal(ctx);
       const u = p.user;
-      const blocked = app.services.saasAreaBlocked as ((loc: string, area: string) => boolean) | undefined;
+      const blocked = app.services.saasAreaBlocked as ((loc: string, area: string) => Promise<boolean>) | undefined;
+      const visible = (await sourcesFor(app, p))
+        .filter((s) => !u || u.role === 'admin' || !u.permissions || u.permissions.includes(s.area as Permission));
+      const allowed = blocked && !isAdmin(p) ? await asyncFilter(visible, async (s) => !(await blocked(p.locationId, s.area))) : visible;
       return {
-        sources: (await asyncMap((await sourcesFor(app, p))
-          .filter((s) => !u || u.role === 'admin' || !u.permissions || u.permissions.includes(s.area as Permission))
-          .filter((s) => isAdmin(p) || !blocked?.(p.locationId, s.area)), async (s) => ({
+        sources: (await asyncMap(allowed, async (s) => ({
             key: s.key,
             label: s.label,
             description: s.description ?? '',
@@ -427,7 +435,7 @@ export const reportsModule: Module = {
         owner_id: u.id,
         name: str(ctx.body.name, 'Name', { required: true, max: 120 }),
         description: str(ctx.body.description, 'Beschreibung', { max: 1000 }),
-        config: cleanConfig(app, ctx.body.config),
+        config: (await cleanConfig(app, ctx.body.config)),
         visibility: cleanVisibility(ctx.body.visibility),
         created_at: now(),
         updated_at: now(),
@@ -441,7 +449,7 @@ export const reportsModule: Module = {
       const patch: Record<string, unknown> = { updated_at: now() };
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 120 });
       if (ctx.body.description !== undefined) patch.description = str(ctx.body.description, 'Beschreibung', { max: 1000 });
-      if (ctx.body.config !== undefined) patch.config = cleanConfig(app, ctx.body.config);
+      if (ctx.body.config !== undefined) patch.config = await cleanConfig(app, ctx.body.config);
       if (ctx.body.visibility !== undefined) patch.visibility = cleanVisibility(ctx.body.visibility);
       await db.update('report_definitions', r.id, patch);
       return getReport(r.id);
@@ -470,11 +478,11 @@ export const reportsModule: Module = {
         .map((d) => parseJson(d, DASH_JSON))
         .filter((d) => canSee(p, d as Owned))
         .map((d) => withMeta(p, d));
-      return { dashboards: list, default_id: defaultOf(p.user) };
+      return { dashboards: list, default_id: (await defaultOf(p.user)) };
     });
-    router.get('/api/reports/dashboards/:id', 'location', (ctx) => withMeta(principal(ctx), visibleDash(ctx, ctx.params.id)));
-    router.get('/api/reports/dashboards/:id/data', 'location', async (ctx) => (await cached(app, ctx, 15_000, () => {
-      const d = visibleDash(ctx, ctx.params.id);
+    router.get('/api/reports/dashboards/:id', 'location', async (ctx) => withMeta(principal(ctx), (await visibleDash(ctx, ctx.params.id))));
+    router.get('/api/reports/dashboards/:id/data', 'location', async (ctx) => (await cached(app, ctx, 15_000, async () => {
+      const d = await visibleDash(ctx, ctx.params.id);
       const q = ctx.query;
       let range: unknown;
       const r = q.get('range');
@@ -500,7 +508,7 @@ export const reportsModule: Module = {
         owner_id: u.id,
         name: str(ctx.body.name, 'Name', { required: true, max: 120 }),
         visibility: cleanVisibility(ctx.body.visibility),
-        widgets: cleanWidgets(app, ctx.body.widgets ?? []),
+        widgets: (await cleanWidgets(app, ctx.body.widgets ?? [])),
         settings: cleanSettings(ctx.body.settings, { range: 'last_30_days', scope: 'location', refresh: 0 }),
         template: null,
         created_at: now(),
@@ -517,10 +525,10 @@ export const reportsModule: Module = {
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 120 });
       // Only the owner decides who else sees it.
       if (ctx.body.visibility !== undefined && d.owner_id === p.user!.id) patch.visibility = cleanVisibility(ctx.body.visibility);
-      if (ctx.body.widgets !== undefined) patch.widgets = cleanWidgets(app, ctx.body.widgets);
+      if (ctx.body.widgets !== undefined) patch.widgets = await cleanWidgets(app, ctx.body.widgets);
       if (ctx.body.settings !== undefined) patch.settings = cleanSettings(ctx.body.settings, d.settings);
       await db.update('report_dashboards', d.id, patch);
-      return withMeta(p, getDash(d.id));
+      return withMeta(p, (await getDash(d.id)));
     });
     router.delete('/api/reports/dashboards/:id', 'location', async (ctx) => {
       const p = principal(ctx);
@@ -533,7 +541,7 @@ export const reportsModule: Module = {
     router.put('/api/reports/default', 'location', async (ctx) => {
       const u = needUser(principal(ctx));
       const did = ctx.body.dashboard_id ? String(ctx.body.dashboard_id) : null;
-      if (did) visibleDash(ctx, did);
+      if (did) await visibleDash(ctx, did);
       await db.run(
         `INSERT INTO report_user_prefs (user_id, default_dashboard_id, updated_at) VALUES (?, ?, ?)
          ON CONFLICT(user_id) DO UPDATE SET default_dashboard_id = excluded.default_dashboard_id, updated_at = excluded.updated_at`,
@@ -679,8 +687,8 @@ export const reportsModule: Module = {
       const b = ctx.body ?? {};
       const dashboardId = b.dashboard_id ? String(b.dashboard_id) : null;
       const reportId = !dashboardId && b.report_id ? String(b.report_id) : null;
-      if (dashboardId) visibleDash(ctx, dashboardId);
-      else if (reportId) visibleReport(ctx, reportId);
+      if (dashboardId) await visibleDash(ctx, dashboardId);
+      else if (reportId) await visibleReport(ctx, reportId);
       else throw bad('Dashboard oder Bericht wählen');
       const t = timing(b);
       const row = {
@@ -718,9 +726,9 @@ export const reportsModule: Module = {
       await db.run('DELETE FROM report_schedules WHERE id = ?', s.id);
       return { ok: true };
     });
-    router.post('/api/reports/schedules/:id/send', 'location', async (ctx) => ({ status: await sendSchedule(mySchedule(ctx, ctx.params.id)) }));
+    router.post('/api/reports/schedules/:id/send', 'location', async (ctx) => ({ status: await sendSchedule((await mySchedule(ctx, ctx.params.id))) }));
     router.get('/api/reports/schedules/:id/preview', 'location', async (ctx) => {
-      const s = mySchedule(ctx, ctx.params.id);
+      const s = await mySchedule(ctx, ctx.params.id);
       try {
         const mail = (await buildEmail(s));
         return { subject: mail.subject, html: mail.html, text: mail.text };

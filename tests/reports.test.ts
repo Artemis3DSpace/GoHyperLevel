@@ -26,12 +26,12 @@ const TZ = 'Europe/Berlin';
 describe('report engine: ranges and buckets', () => {
   it('resolves relative ranges in the sub-account time zone, with the previous period', () => {
     const r7 = resolveRange('last_7_days', TZ, NOW);
-    expect(r7.current).toMatchObject({ fromYmd: '2026-04-09', toYmd: '2026-04-16', label: 'Letzte 7 Tage' });
+    expect(r7.current).toMatchObject({ fromYmd: '2026-04-09', toYmd: '2026-04-16', label: 'Last 7 days' });
     expect(r7.current.from).toBe('2026-04-08T22:00:00.000Z'); // midnight in Berlin (CEST)
     expect(r7.previous).toMatchObject({ fromYmd: '2026-04-02', toYmd: '2026-04-09' });
     // "Dieser Monat" = month to date, compared with the same days of last month.
     const m = resolveRange('this_month', TZ, NOW);
-    expect(m.current).toMatchObject({ fromYmd: '2026-04-01', toYmd: '2026-04-16', label: 'Dieser Monat' });
+    expect(m.current).toMatchObject({ fromYmd: '2026-04-01', toYmd: '2026-04-16', label: 'This month' });
     expect(m.previous).toMatchObject({ fromYmd: '2026-03-01', toYmd: '2026-03-16' });
     expect(resolveRange('last_month', TZ, NOW).current).toMatchObject({ fromYmd: '2026-03-01', toYmd: '2026-04-01' });
     expect(resolveRange('last_month', TZ, NOW).current.from).toBe('2026-02-28T23:00:00.000Z'); // CET
@@ -103,88 +103,88 @@ let adminId = '';
 let db: Db;
 let sources: ReportSource[];
 
-const ins = (table: string, row: Record<string, unknown>) => db.insert(table, row);
+const ins = async (table: string, row: Record<string, unknown>) => (await db.insert(table, row));
 const ts = (s: string) => new Date(s).toISOString();
 
-function seed(loc: string, p: string) {
-  const c = (n: number, source: string, created: string, extra: Record<string, unknown> = {}) =>
-    ins('contacts', { id: `${p}c${n}`, location_id: loc, first_name: `Kontakt${n}`, last_name: p, source, created_at: ts(created), updated_at: ts(created), ...extra });
-  c(1, 'Google', '2026-03-02T09:00:00Z', { tags: '["vip"]', email: `c1${p}@x.de` });
-  c(2, 'Google', '2026-03-28T23:30:00Z');
-  c(3, 'Facebook', '2026-04-01T10:00:00Z');
-  c(4, '', '2026-04-10T10:00:00Z');
-  c(5, 'Google', '2026-04-14T21:30:00Z', { assigned_to: adminId });
-  c(6, 'Empfehlung', '2026-01-10T10:00:00Z');
+async function seed(loc: string, p: string) {
+  const c = async (n: number, source: string, created: string, extra: Record<string, unknown> = {}) =>
+    (await ins('contacts', { id: `${p}c${n}`, location_id: loc, first_name: `Kontakt${n}`, last_name: p, source, created_at: ts(created), updated_at: ts(created), ...extra }));
+  await c(1, 'Google', '2026-03-02T09:00:00Z', { tags: '["vip"]', email: `c1${p}@x.de` });
+  await c(2, 'Google', '2026-03-28T23:30:00Z');
+  await c(3, 'Facebook', '2026-04-01T10:00:00Z');
+  await c(4, '', '2026-04-10T10:00:00Z');
+  await c(5, 'Google', '2026-04-14T21:30:00Z', { assigned_to: adminId });
+  await c(6, 'Empfehlung', '2026-01-10T10:00:00Z');
 
-  ins('pipelines', { id: `${p}pipe`, location_id: loc, name: 'Vertrieb', created_at: ts('2026-01-01T00:00:00Z'), stages: JSON.stringify([{ id: `${p}s1`, name: 'Neu', probability: 10 }, { id: `${p}s2`, name: 'Angebot', probability: 60 }, { id: `${p}s3`, name: 'Verhandlung' }]) });
-  const o = (n: number, stage: string, status: string, value: number, created: string, closed: string | null, contact: number) =>
-    ins('opportunities', { id: `${p}o${n}`, location_id: loc, pipeline_id: `${p}pipe`, stage_id: `${p}${stage}`, contact_id: `${p}c${contact}`, name: `Deal ${n}`, value, status, assigned_to: n % 2 ? adminId : null, created_at: ts(created), updated_at: ts(closed ?? created), closed_at: closed ? ts(closed) : null });
-  o(1, 's1', 'open', 1000, '2026-03-05T10:00:00Z', null, 1);
-  o(2, 's2', 'open', 2000, '2026-03-10T10:00:00Z', null, 2);
-  o(3, 's3', 'open', 4000, '2026-03-15T10:00:00Z', null, 3);
-  o(4, 's3', 'won', 5000, '2026-03-01T10:00:00Z', '2026-03-11T10:00:00Z', 4);
-  o(5, 's2', 'won', 3000, '2026-03-20T10:00:00Z', '2026-04-09T10:00:00Z', 1);
-  o(6, 's1', 'lost', 800, '2026-03-02T10:00:00Z', '2026-03-12T10:00:00Z', 2);
+  await ins('pipelines', { id: `${p}pipe`, location_id: loc, name: 'Vertrieb', created_at: ts('2026-01-01T00:00:00Z'), stages: JSON.stringify([{ id: `${p}s1`, name: 'Neu', probability: 10 }, { id: `${p}s2`, name: 'Angebot', probability: 60 }, { id: `${p}s3`, name: 'Verhandlung' }]) });
+  const o = async (n: number, stage: string, status: string, value: number, created: string, closed: string | null, contact: number) =>
+    (await ins('opportunities', { id: `${p}o${n}`, location_id: loc, pipeline_id: `${p}pipe`, stage_id: `${p}${stage}`, contact_id: `${p}c${contact}`, name: `Deal ${n}`, value, status, assigned_to: n % 2 ? adminId : null, created_at: ts(created), updated_at: ts(closed ?? created), closed_at: closed ? ts(closed) : null }));
+  await o(1, 's1', 'open', 1000, '2026-03-05T10:00:00Z', null, 1);
+  await o(2, 's2', 'open', 2000, '2026-03-10T10:00:00Z', null, 2);
+  await o(3, 's3', 'open', 4000, '2026-03-15T10:00:00Z', null, 3);
+  await o(4, 's3', 'won', 5000, '2026-03-01T10:00:00Z', '2026-03-11T10:00:00Z', 4);
+  await o(5, 's2', 'won', 3000, '2026-03-20T10:00:00Z', '2026-04-09T10:00:00Z', 1);
+  await o(6, 's1', 'lost', 800, '2026-03-02T10:00:00Z', '2026-03-12T10:00:00Z', 2);
 
-  ins('tasks', { id: `${p}t1`, location_id: loc, title: 'Anrufen', assigned_to: adminId, done: 1, created_at: ts('2026-04-01T08:00:00Z'), completed_at: ts('2026-04-02T08:00:00Z') });
-  ins('tasks', { id: `${p}t2`, location_id: loc, title: 'Angebot', assigned_to: adminId, done: 0, due_at: ts('2026-04-10T08:00:00Z'), created_at: ts('2026-04-03T08:00:00Z') });
-  ins('tasks', { id: `${p}t3`, location_id: loc, title: 'Später', done: 0, due_at: ts('2099-01-01T08:00:00Z'), created_at: ts('2026-04-04T08:00:00Z') });
+  await ins('tasks', { id: `${p}t1`, location_id: loc, title: 'Anrufen', assigned_to: adminId, done: 1, created_at: ts('2026-04-01T08:00:00Z'), completed_at: ts('2026-04-02T08:00:00Z') });
+  await ins('tasks', { id: `${p}t2`, location_id: loc, title: 'Angebot', assigned_to: adminId, done: 0, due_at: ts('2026-04-10T08:00:00Z'), created_at: ts('2026-04-03T08:00:00Z') });
+  await ins('tasks', { id: `${p}t3`, location_id: loc, title: 'Später', done: 0, due_at: ts('2099-01-01T08:00:00Z'), created_at: ts('2026-04-04T08:00:00Z') });
 
-  ins('calendars', { id: `${p}cal`, location_id: loc, name: 'Beratung', slug: `beratung-${p}`, created_at: ts('2026-01-01T00:00:00Z') });
-  const a = (n: number, status: string, start: string) => ins('appointments', { id: `${p}a${n}`, location_id: loc, calendar_id: `${p}cal`, contact_id: `${p}c1`, title: 'Termin', start_at: ts(start), end_at: new Date(new Date(start).getTime() + 30 * 60000).toISOString(), status, manage_token: `${p}tok${n}`, created_at: ts('2026-03-30T08:00:00Z') });
-  a(1, 'showed', '2026-04-02T08:00:00Z');
-  a(2, 'noshow', '2026-04-03T08:00:00Z');
-  a(3, 'showed', '2026-04-06T12:00:00Z');
-  a(4, 'cancelled', '2026-04-07T08:00:00Z');
-  a(5, 'blocked', '2026-04-08T08:00:00Z');
+  await ins('calendars', { id: `${p}cal`, location_id: loc, name: 'Beratung', slug: `beratung-${p}`, created_at: ts('2026-01-01T00:00:00Z') });
+  const a = async (n: number, status: string, start: string) => (await ins('appointments', { id: `${p}a${n}`, location_id: loc, calendar_id: `${p}cal`, contact_id: `${p}c1`, title: 'Termin', start_at: ts(start), end_at: new Date(new Date(start).getTime() + 30 * 60000).toISOString(), status, manage_token: `${p}tok${n}`, created_at: ts('2026-03-30T08:00:00Z') }));
+  await a(1, 'showed', '2026-04-02T08:00:00Z');
+  await a(2, 'noshow', '2026-04-03T08:00:00Z');
+  await a(3, 'showed', '2026-04-06T12:00:00Z');
+  await a(4, 'cancelled', '2026-04-07T08:00:00Z');
+  await a(5, 'blocked', '2026-04-08T08:00:00Z');
 
-  ins('conversations', { id: `${p}conv`, location_id: loc, contact_id: `${p}c1`, last_message_at: ts('2026-04-05T08:00:00Z'), created_at: ts('2026-04-02T08:00:00Z') });
-  const m = (n: number, channel: string, direction: string, at: string, extra: Record<string, unknown> = {}) =>
-    ins('messages', { id: `${p}m${n}`, location_id: loc, conversation_id: `${p}conv`, contact_id: `${p}c1`, channel, direction, body: 'Hallo', status: direction === 'in' ? 'received' : 'sent', created_at: ts(at), ...extra });
-  m(1, 'email', 'out', '2026-04-02T08:00:00Z', { opened_at: ts('2026-04-02T09:00:00Z'), user_id: adminId });
-  m(2, 'email', 'out', '2026-04-03T08:00:00Z');
-  m(3, 'sms', 'in', '2026-04-03T09:00:00Z');
-  m(4, 'whatsapp', 'in', '2026-04-05T08:00:00Z');
-  m(5, 'email', 'out', '2026-04-05T09:00:00Z', { status: 'draft' });
+  await ins('conversations', { id: `${p}conv`, location_id: loc, contact_id: `${p}c1`, last_message_at: ts('2026-04-05T08:00:00Z'), created_at: ts('2026-04-02T08:00:00Z') });
+  const m = async (n: number, channel: string, direction: string, at: string, extra: Record<string, unknown> = {}) =>
+    (await ins('messages', { id: `${p}m${n}`, location_id: loc, conversation_id: `${p}conv`, contact_id: `${p}c1`, channel, direction, body: 'Hallo', status: direction === 'in' ? 'received' : 'sent', created_at: ts(at), ...extra }));
+  await m(1, 'email', 'out', '2026-04-02T08:00:00Z', { opened_at: ts('2026-04-02T09:00:00Z'), user_id: adminId });
+  await m(2, 'email', 'out', '2026-04-03T08:00:00Z');
+  await m(3, 'sms', 'in', '2026-04-03T09:00:00Z');
+  await m(4, 'whatsapp', 'in', '2026-04-05T08:00:00Z');
+  await m(5, 'email', 'out', '2026-04-05T09:00:00Z', { status: 'draft' });
 
-  const k = (n: number, direction: string, answered: number, duration: number, at: string) => ins('calls', { id: `${p}k${n}`, location_id: loc, direction, status: answered ? 'completed' : 'missed', answered, duration, user_id: n === 1 ? adminId : null, started_at: ts(at), updated_at: ts(at) });
-  k(1, 'in', 1, 120, '2026-04-02T08:00:00Z');
-  k(2, 'in', 0, 0, '2026-04-03T08:00:00Z');
-  k(3, 'out', 1, 300, '2026-04-04T08:00:00Z');
+  const k = async (n: number, direction: string, answered: number, duration: number, at: string) => (await ins('calls', { id: `${p}k${n}`, location_id: loc, direction, status: answered ? 'completed' : 'missed', answered, duration, user_id: n === 1 ? adminId : null, started_at: ts(at), updated_at: ts(at) }));
+  await k(1, 'in', 1, 120, '2026-04-02T08:00:00Z');
+  await k(2, 'in', 0, 0, '2026-04-03T08:00:00Z');
+  await k(3, 'out', 1, 300, '2026-04-04T08:00:00Z');
 
-  const inv = (n: number, status: string, total: number, items: unknown[], extra: Record<string, unknown>) =>
-    ins('invoices', { id: `${p}i${n}`, location_id: loc, kind: 'invoice', number: `RE-${n}`, items: JSON.stringify(items), subtotal_cents: Math.round(total / 1.19), tax_cents: total - Math.round(total / 1.19), total_cents: total, status, public_token: `${p}pt${n}`, issued_at: ts('2026-04-01T08:00:00Z'), created_at: ts('2026-04-01T08:00:00Z'), updated_at: ts('2026-04-01T08:00:00Z'), ...extra });
-  inv(1, 'paid', 11900, [{ name: 'Website', qty: 1, price_cents: 10000 }], { paid_at: ts('2026-04-03T08:00:00Z') });
-  inv(2, 'sent', 5950, [{ name: 'Hosting', qty: 2, price_cents: 2500 }], { issued_at: ts('2026-04-05T08:00:00Z'), due_at: ts('2026-04-20T08:00:00Z') });
-  inv(3, 'paid', 23800, [{ name: 'Website', qty: 2, price_cents: 10000 }], { paid_at: ts('2026-04-10T08:00:00Z') });
-  inv(4, 'draft', 2000, [{ name: 'Wartung', qty: 1, price_cents: 1681 }], { recurring: JSON.stringify({ interval: 'month', active: true, next_at: ts('2026-05-01T08:00:00Z'), end_at: null }) });
-  inv(5, 'draft', 12000, [{ name: 'Lizenz', qty: 1, price_cents: 10084 }], { recurring: JSON.stringify({ interval: 'year', active: true, next_at: ts('2027-01-01T08:00:00Z'), end_at: null }) });
-  inv(6, 'draft', 5000, [{ name: 'Alt', qty: 1, price_cents: 4202 }], { recurring: JSON.stringify({ interval: 'month', active: false, next_at: ts('2026-05-01T08:00:00Z'), end_at: null }) });
+  const inv = async (n: number, status: string, total: number, items: unknown[], extra: Record<string, unknown>) =>
+    (await ins('invoices', { id: `${p}i${n}`, location_id: loc, kind: 'invoice', number: `RE-${n}`, items: JSON.stringify(items), subtotal_cents: Math.round(total / 1.19), tax_cents: total - Math.round(total / 1.19), total_cents: total, status, public_token: `${p}pt${n}`, issued_at: ts('2026-04-01T08:00:00Z'), created_at: ts('2026-04-01T08:00:00Z'), updated_at: ts('2026-04-01T08:00:00Z'), ...extra }));
+  await inv(1, 'paid', 11900, [{ name: 'Website', qty: 1, price_cents: 10000 }], { paid_at: ts('2026-04-03T08:00:00Z') });
+  await inv(2, 'sent', 5950, [{ name: 'Hosting', qty: 2, price_cents: 2500 }], { issued_at: ts('2026-04-05T08:00:00Z'), due_at: ts('2026-04-20T08:00:00Z') });
+  await inv(3, 'paid', 23800, [{ name: 'Website', qty: 2, price_cents: 10000 }], { paid_at: ts('2026-04-10T08:00:00Z') });
+  await inv(4, 'draft', 2000, [{ name: 'Wartung', qty: 1, price_cents: 1681 }], { recurring: JSON.stringify({ interval: 'month', active: true, next_at: ts('2026-05-01T08:00:00Z'), end_at: null }) });
+  await inv(5, 'draft', 12000, [{ name: 'Lizenz', qty: 1, price_cents: 10084 }], { recurring: JSON.stringify({ interval: 'year', active: true, next_at: ts('2027-01-01T08:00:00Z'), end_at: null }) });
+  await inv(6, 'draft', 5000, [{ name: 'Alt', qty: 1, price_cents: 4202 }], { recurring: JSON.stringify({ interval: 'month', active: false, next_at: ts('2026-05-01T08:00:00Z'), end_at: null }) });
 
-  ins('campaigns', { id: `${p}cp`, location_id: loc, name: 'Frühling', channel: 'email', status: 'sent', sent_at: ts('2026-04-02T08:00:00Z'), created_at: ts('2026-04-01T08:00:00Z'), updated_at: ts('2026-04-02T08:00:00Z') });
-  ins('campaign_recipients', { campaign_id: `${p}cp`, contact_id: `${p}c1`, status: 'sent', message_id: `${p}m1`, sent_at: ts('2026-04-02T08:00:00Z') });
-  ins('campaign_recipients', { campaign_id: `${p}cp`, contact_id: `${p}c2`, status: 'sent', message_id: `${p}m2`, sent_at: ts('2026-04-02T08:00:00Z') });
-  ins('campaign_recipients', { campaign_id: `${p}cp`, contact_id: `${p}c3`, status: 'failed', sent_at: ts('2026-04-02T08:00:00Z') });
+  await ins('campaigns', { id: `${p}cp`, location_id: loc, name: 'Frühling', channel: 'email', status: 'sent', sent_at: ts('2026-04-02T08:00:00Z'), created_at: ts('2026-04-01T08:00:00Z'), updated_at: ts('2026-04-02T08:00:00Z') });
+  await ins('campaign_recipients', { campaign_id: `${p}cp`, contact_id: `${p}c1`, status: 'sent', message_id: `${p}m1`, sent_at: ts('2026-04-02T08:00:00Z') });
+  await ins('campaign_recipients', { campaign_id: `${p}cp`, contact_id: `${p}c2`, status: 'sent', message_id: `${p}m2`, sent_at: ts('2026-04-02T08:00:00Z') });
+  await ins('campaign_recipients', { campaign_id: `${p}cp`, contact_id: `${p}c3`, status: 'failed', sent_at: ts('2026-04-02T08:00:00Z') });
 
-  ins('forms', { id: `${p}f`, location_id: loc, name: 'Kontakt', created_at: ts('2026-01-01T00:00:00Z'), updated_at: ts('2026-01-01T00:00:00Z') });
-  for (const [n, cn] of [[1, 1], [2, 3], [3, 6]]) ins('form_submissions', { id: `${p}fs${n}`, location_id: loc, form_id: `${p}f`, contact_id: `${p}c${cn}`, created_at: ts(`2026-04-0${n}T08:00:00Z`) });
+  await ins('forms', { id: `${p}f`, location_id: loc, name: 'Kontakt', created_at: ts('2026-01-01T00:00:00Z'), updated_at: ts('2026-01-01T00:00:00Z') });
+  for (const [n, cn] of [[1, 1], [2, 3], [3, 6]]) await ins('form_submissions', { id: `${p}fs${n}`, location_id: loc, form_id: `${p}f`, contact_id: `${p}c${cn}`, created_at: ts(`2026-04-0${n}T08:00:00Z`) });
 
-  ins('attribution_touches', { id: `${p}at1`, location_id: loc, visitor_id: 'v1', kind: 'visit', channel: 'campaign', source: 'google', created_at: ts('2026-04-01T08:00:00Z') });
-  ins('attribution_touches', { id: `${p}at2`, location_id: loc, visitor_id: 'v1', contact_id: `${p}c1`, kind: 'form', channel: 'campaign', source: 'google', created_at: ts('2026-04-01T08:05:00Z') });
-  ins('attribution_touches', { id: `${p}at3`, location_id: loc, visitor_id: 'v2', kind: 'visit', channel: 'direct', source: 'direct', created_at: ts('2026-04-02T08:00:00Z') });
+  await ins('attribution_touches', { id: `${p}at1`, location_id: loc, visitor_id: 'v1', kind: 'visit', channel: 'campaign', source: 'google', created_at: ts('2026-04-01T08:00:00Z') });
+  await ins('attribution_touches', { id: `${p}at2`, location_id: loc, visitor_id: 'v1', contact_id: `${p}c1`, kind: 'form', channel: 'campaign', source: 'google', created_at: ts('2026-04-01T08:05:00Z') });
+  await ins('attribution_touches', { id: `${p}at3`, location_id: loc, visitor_id: 'v2', kind: 'visit', channel: 'direct', source: 'direct', created_at: ts('2026-04-02T08:00:00Z') });
 
-  ins('affiliate_programs', { id: `${p}ap`, location_id: loc, name: 'Partner', slug: `partner-${p}`, created_at: ts('2026-01-01T00:00:00Z'), updated_at: ts('2026-01-01T00:00:00Z') });
-  ins('affiliates', { id: `${p}af`, location_id: loc, program_id: `${p}ap`, name: 'Anna', email: `anna${p}@x.de`, code: `anna${p}`, created_at: ts('2026-01-01T00:00:00Z'), updated_at: ts('2026-01-01T00:00:00Z') });
-  ins('affiliate_commissions', { id: `${p}ac1`, location_id: loc, program_id: `${p}ap`, affiliate_id: `${p}af`, invoice_id: `${p}i1`, amount_cents: 1000, status: 'pending', created_at: ts('2026-04-03T08:00:00Z') });
-  ins('affiliate_commissions', { id: `${p}ac2`, location_id: loc, program_id: `${p}ap`, affiliate_id: `${p}af`, invoice_id: `${p}i3`, amount_cents: 2500, status: 'approved', created_at: ts('2026-04-10T08:00:00Z') });
+  await ins('affiliate_programs', { id: `${p}ap`, location_id: loc, name: 'Partner', slug: `partner-${p}`, created_at: ts('2026-01-01T00:00:00Z'), updated_at: ts('2026-01-01T00:00:00Z') });
+  await ins('affiliates', { id: `${p}af`, location_id: loc, program_id: `${p}ap`, name: 'Anna', email: `anna${p}@x.de`, code: `anna${p}`, created_at: ts('2026-01-01T00:00:00Z'), updated_at: ts('2026-01-01T00:00:00Z') });
+  await ins('affiliate_commissions', { id: `${p}ac1`, location_id: loc, program_id: `${p}ap`, affiliate_id: `${p}af`, invoice_id: `${p}i1`, amount_cents: 1000, status: 'pending', created_at: ts('2026-04-03T08:00:00Z') });
+  await ins('affiliate_commissions', { id: `${p}ac2`, location_id: loc, program_id: `${p}ap`, affiliate_id: `${p}af`, invoice_id: `${p}i3`, amount_cents: 2500, status: 'approved', created_at: ts('2026-04-10T08:00:00Z') });
 
-  ins('courses', { id: `${p}co`, location_id: loc, title: 'Kurs', slug: `kurs-${p}`, created_at: ts('2026-01-01T00:00:00Z'), updated_at: ts('2026-01-01T00:00:00Z') });
-  ins('course_enrollments', { id: `${p}ce1`, location_id: loc, course_id: `${p}co`, contact_id: `${p}c1`, enrolled_at: ts('2026-04-01T08:00:00Z'), started_at: ts('2026-04-01T09:00:00Z'), completed_at: ts('2026-04-05T09:00:00Z'), created_at: ts('2026-04-01T08:00:00Z') });
-  ins('course_enrollments', { id: `${p}ce2`, location_id: loc, course_id: `${p}co`, contact_id: `${p}c2`, enrolled_at: ts('2026-04-02T08:00:00Z'), started_at: ts('2026-04-02T09:00:00Z'), created_at: ts('2026-04-02T08:00:00Z') });
+  await ins('courses', { id: `${p}co`, location_id: loc, title: 'Kurs', slug: `kurs-${p}`, created_at: ts('2026-01-01T00:00:00Z'), updated_at: ts('2026-01-01T00:00:00Z') });
+  await ins('course_enrollments', { id: `${p}ce1`, location_id: loc, course_id: `${p}co`, contact_id: `${p}c1`, enrolled_at: ts('2026-04-01T08:00:00Z'), started_at: ts('2026-04-01T09:00:00Z'), completed_at: ts('2026-04-05T09:00:00Z'), created_at: ts('2026-04-01T08:00:00Z') });
+  await ins('course_enrollments', { id: `${p}ce2`, location_id: loc, course_id: `${p}co`, contact_id: `${p}c2`, enrolled_at: ts('2026-04-02T08:00:00Z'), started_at: ts('2026-04-02T09:00:00Z'), created_at: ts('2026-04-02T08:00:00Z') });
 }
 
 /** Runs a report directly on the engine (fixed "now"), only for sub-account A unless told otherwise. */
-const rep = (q: Record<string, unknown>, locations = [locA]) => runReport({ db, sources, locations, tz: TZ, now: NOW }, { range: 'all', ...q });
+const rep = async (q: Record<string, unknown>, locations = [locA]) => (await runReport({ db, sources, locations, tz: TZ, now: NOW }, { range: 'all', ...q }));
 const APRIL = { from: '2026-04-01', to: '2026-04-30' };
 
 beforeAll(async () => {
@@ -195,13 +195,13 @@ beforeAll(async () => {
   locB = (await t.api.post('/api/locations', { name: 'Zweitfirma' })).data.id;
   db = t.app.db;
   sources = (t.app.services.reportSources as ReportSource[]).map(withLocationField);
-  seed(locA, 'A');
-  seed(locB, 'B');
+  await seed(locA, 'A');
+  await seed(locB, 'B');
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('report sources', () => {
-  it('compiles every field, group, filter and measure of every source', () => {
+  it('compiles every field, group, filter and measure of every source', async () => {
     const sample: Record<string, (f: any) => unknown> = {
       string: () => ({ op: 'eq', value: 'x' }),
       enum: (f) => ({ op: 'in', value: Object.keys(f.options ?? { x: 1 }).slice(0, 2) }),
@@ -213,44 +213,44 @@ describe('report sources', () => {
     let runs = 0;
     for (const s of sources) {
       const base = { source: s.key };
-      expect(() => rep(base, [locA, locB]), s.key).not.toThrow();
+      await (async () => await rep(base, [locA, locB]))();
       for (const f of s.fields) {
         const flt = sample[f.type](f) as any;
-        expect(() => rep({ ...base, filters: [{ field: f.key, ...flt }] }), `${s.key}.${f.key} filter`).not.toThrow();
-        if (f.type === 'number') for (const agg of ['sum', 'avg', 'min', 'max']) expect(() => rep({ ...base, measures: [`${agg}:${f.key}`] }), `${s.key}.${f.key} ${agg}`).not.toThrow();
+        await (async () => await rep({ ...base, filters: [{ field: f.key, ...flt }] }))();
+        if (f.type === 'number') for (const agg of ['sum', 'avg', 'min', 'max']) await (async () => await rep({ ...base, measures: [`${agg}:${f.key}`] }))();
         else if (f.type !== 'tags' && !f.noGroup) {
-          expect(() => rep({ ...base, group_by: [f.type === 'date' ? `${f.key}:week` : f.key], measures: ['count', `count_distinct:${f.key}`] }), `${s.key}.${f.key} group`).not.toThrow();
+          await (async () => await rep({ ...base, group_by: [f.type === 'date' ? `${f.key}:week` : f.key], measures: ['count', `count_distinct:${f.key}`] }))();
         }
         runs++;
       }
-      for (const c of s.calcs ?? []) expect(() => rep({ ...base, measures: [`calc:${c.key}`], group_by: ['location'], compare: true, range: 'last_30_days' }), `${s.key} calc:${c.key}`).not.toThrow();
+      for (const c of s.calcs ?? []) await (async () => await rep({ ...base, measures: [`calc:${c.key}`], group_by: ['location'], compare: true, range: 'last_30_days' }))();
     }
     expect(sources.length).toBeGreaterThanOrEqual(15);
     expect(runs).toBeGreaterThan(100);
   });
 
-  it('counts contacts per source, fills empty days and compares with the previous period', () => {
-    const bySource = rep({ source: 'contacts', group_by: ['source'], range: { from: '2026-03-01', to: '2026-04-30' } });
+  it('counts contacts per source, fills empty days and compares with the previous period', async () => {
+    const bySource = (await rep({ source: 'contacts', group_by: ['source'], range: { from: '2026-03-01', to: '2026-04-30' } }));
     expect(bySource.rows.map((r) => [r.l[0], r.v[0]])).toEqual([['Google', 3], ['Facebook', 1], ['Unbekannt', 1]]);
     expect(bySource.totals.v).toEqual([5]);
 
-    const days = rep({ source: 'contacts', group_by: ['created_at:day'], range: { from: '2026-03-28', to: '2026-03-30' } });
+    const days = (await rep({ source: 'contacts', group_by: ['created_at:day'], range: { from: '2026-03-28', to: '2026-03-30' } }));
     expect(days.rows.map((r) => [r.k[0], r.v[0]])).toEqual([['2026-03-28', 0], ['2026-03-29', 1], ['2026-03-30', 0]]);
     expect(days.axis?.map((a) => a.l)).toEqual(['28.03.2026', '29.03.2026', '30.03.2026']);
 
-    const cmp = rep({ source: 'contacts', range: { from: '2026-04-01', to: '2026-04-15' }, compare: true });
+    const cmp = (await rep({ source: 'contacts', range: { from: '2026-04-01', to: '2026-04-15' }, compare: true }));
     expect(cmp.totals).toEqual({ v: [3], p: [1] });
     expect(cmp.previous?.dates).toBe('17.03.2026 – 31.03.2026');
 
-    const weekly = rep({ source: 'contacts', group_by: ['created_at:week'], range: { from: '2026-04-01', to: '2026-04-15' }, compare: true });
+    const weekly = (await rep({ source: 'contacts', group_by: ['created_at:week'], range: { from: '2026-04-01', to: '2026-04-15' }, compare: true }));
     // KW 16 holds c5 (23:30 local on the 14th); week n is compared with week n of the period before (KW 13 holds c2, local 29.03.).
     expect(weekly.rows.map((r) => [r.l[0], r.v[0], r.p?.[0]])).toEqual([['KW 14/2026', 1, 0], ['KW 15/2026', 1, 1], ['KW 16/2026', 1, 0]]);
   });
 
-  it('reports pipeline value per stage, win rate, weighted forecast and deal velocity', () => {
-    const funnel = rep({ source: 'opportunities', measures: ['sum:value'], group_by: ['stage'], filters: [{ field: 'status', op: 'eq', value: 'open' }] });
+  it('reports pipeline value per stage, win rate, weighted forecast and deal velocity', async () => {
+    const funnel = (await rep({ source: 'opportunities', measures: ['sum:value'], group_by: ['stage'], filters: [{ field: 'status', op: 'eq', value: 'open' }] }));
     expect(funnel.rows.map((r) => [r.l[0], r.v[0]])).toEqual([['Neu', 1000], ['Angebot', 2000], ['Verhandlung', 4000]]);
-    const kpis = rep({ source: 'opportunities', measures: ['calc:open_value', 'calc:forecast', 'calc:win_rate', 'calc:velocity', 'calc:won_value'] });
+    const kpis = (await rep({ source: 'opportunities', measures: ['calc:open_value', 'calc:forecast', 'calc:win_rate', 'calc:velocity', 'calc:won_value'] }));
     // 1000×10 % + 2000×60 % + 4000×75 % (default for the 3rd of 3 stages).
     expect(kpis.totals.v[0]).toBe(7000);
     expect(kpis.totals.v[1]).toBeCloseTo(4300);
@@ -258,123 +258,123 @@ describe('report sources', () => {
     expect(kpis.totals.v[3]).toBeCloseTo(15);
     expect(kpis.totals.v[4]).toBe(8000);
     expect(kpis.measures.map((m) => m.format)).toEqual(['money', 'money', 'percent', 'days', 'money']);
-    const marchClosed = rep({ source: 'opportunities', measures: ['calc:win_rate'], date_field: 'closed_at', range: { from: '2026-03-01', to: '2026-03-31' } });
+    const marchClosed = (await rep({ source: 'opportunities', measures: ['calc:win_rate'], date_field: 'closed_at', range: { from: '2026-03-01', to: '2026-03-31' } }));
     expect(marchClosed.totals.v[0]).toBe(50);
-    const byStatus = rep({ source: 'opportunities', group_by: ['status'] });
+    const byStatus = (await rep({ source: 'opportunities', group_by: ['status'] }));
     expect(byStatus.rows.map((r) => r.l[0])).toEqual(['Offen', 'Gewonnen', 'Verloren']);
-    const owner = rep({ source: 'opportunities', group_by: ['assigned_to'], measures: ['count'] });
+    const owner = (await rep({ source: 'opportunities', group_by: ['assigned_to'], measures: ['count'] }));
     expect(owner.rows.map((r) => [r.l[0], r.v[0]])).toEqual([['Chef', 3], ['Nicht zugewiesen', 3]]);
-    const stacked = rep({ source: 'opportunities', group_by: ['stage', 'status'], measures: ['count'] });
+    const stacked = (await rep({ source: 'opportunities', group_by: ['stage', 'status'], measures: ['count'] }));
     expect(stacked.rows.map((r) => r.l.join('/'))).toEqual(['Neu/Offen', 'Neu/Verloren', 'Angebot/Offen', 'Angebot/Gewonnen', 'Verhandlung/Offen', 'Verhandlung/Gewonnen']);
-    const contactSource = rep({ source: 'opportunities', group_by: ['contact_source'], measures: ['sum:value'] });
+    const contactSource = (await rep({ source: 'opportunities', group_by: ['contact_source'], measures: ['sum:value'] }));
     expect(contactSource.rows[0]).toMatchObject({ l: ['Google'], v: [6800] });
   });
 
-  it('covers tasks, appointments, messages, calls, invoices, products, MRR, campaigns, forms, attribution, affiliates and courses', () => {
-    expect(rep({ source: 'tasks', measures: ['calc:completion_rate', 'calc:open_count'] }).totals.v[0]).toBeCloseTo(33.33, 1);
-    expect(rep({ source: 'tasks', group_by: ['assigned_to', 'done'] }).rows.map((r) => [...r.l, r.v[0]])).toEqual([['Chef', 'Offen', 1], ['Chef', 'Erledigt', 1], ['Nicht zugewiesen', 'Offen', 1]]);
-    expect(rep({ source: 'tasks', filters: [{ field: 'overdue', op: 'is_true' }] }).totals.v[0]).toBe(1);
+  it('covers tasks, appointments, messages, calls, invoices, products, MRR, campaigns, forms, attribution, affiliates and courses', async () => {
+    expect((await rep({ source: 'tasks', measures: ['calc:completion_rate', 'calc:open_count'] })).totals.v[0]).toBeCloseTo(33.33, 1);
+    expect((await rep({ source: 'tasks', group_by: ['assigned_to', 'done'] })).rows.map((r) => [...r.l, r.v[0]])).toEqual([['Chef', 'Offen', 1], ['Chef', 'Erledigt', 1], ['Nicht zugewiesen', 'Offen', 1]]);
+    expect((await rep({ source: 'tasks', filters: [{ field: 'overdue', op: 'is_true' }] })).totals.v[0]).toBe(1);
 
-    const appts = rep({ source: 'appointments', measures: ['count', 'calc:no_show_rate', 'calc:cancel_rate'], range: APRIL });
+    const appts = (await rep({ source: 'appointments', measures: ['count', 'calc:no_show_rate', 'calc:cancel_rate'], range: APRIL }));
     expect(appts.totals.v[0]).toBe(4); // the blocked slot is no appointment
     expect(appts.totals.v[1]).toBeCloseTo(33.33, 1);
     expect(appts.totals.v[2]).toBe(25);
-    const heat = rep({ source: 'appointments', group_by: ['start_at:weekday', 'start_at:hour'], range: APRIL });
+    const heat = (await rep({ source: 'appointments', group_by: ['start_at:weekday', 'start_at:hour'], range: APRIL }));
     expect(heat.rows.find((r) => r.k[0] === '4' && r.k[1] === '10')).toMatchObject({ l: ['Do', '10 Uhr'], v: [1] }); // 08:00Z = 10:00 CEST
     expect(heat.axis).toHaveLength(7);
 
-    const msgs = rep({ source: 'messages', group_by: ['channel'], measures: ['count', 'calc:open_rate'], range: APRIL });
+    const msgs = (await rep({ source: 'messages', group_by: ['channel'], measures: ['count', 'calc:open_rate'], range: APRIL }));
     expect(msgs.rows.map((r) => [r.l[0], r.v[0]])).toEqual([['E-Mail', 2], ['SMS', 1], ['WhatsApp', 1]]);
     expect(msgs.totals.v[1]).toBe(50);
-    expect(rep({ source: 'messages', group_by: ['direction'] }).rows.map((r) => [r.l[0], r.v[0]])).toEqual([['Eingehend', 2], ['Ausgehend', 2]]);
-    expect(rep({ source: 'conversations', measures: ['count'] }).totals.v[0]).toBe(1);
+    expect((await rep({ source: 'messages', group_by: ['direction'] })).rows.map((r) => [r.l[0], r.v[0]])).toEqual([['Eingehend', 2], ['Ausgehend', 2]]);
+    expect((await rep({ source: 'conversations', measures: ['count'] })).totals.v[0]).toBe(1);
 
-    const calls = rep({ source: 'calls', measures: ['calc:answer_rate', 'calc:minutes', 'calc:missed'] });
+    const calls = (await rep({ source: 'calls', measures: ['calc:answer_rate', 'calc:minutes', 'calc:missed'] }));
     expect(calls.totals.v[0]).toBeCloseTo(66.67, 1);
     expect(calls.totals.v[1]).toBe(7);
     expect(calls.totals.v[2]).toBe(1);
 
-    const inv = rep({ source: 'invoices', measures: ['calc:paid_amount', 'calc:open_amount'], date_field: 'paid_at', range: APRIL });
+    const inv = (await rep({ source: 'invoices', measures: ['calc:paid_amount', 'calc:open_amount'], date_field: 'paid_at', range: APRIL }));
     expect(inv.totals.v[0]).toBe(357);
-    expect(rep({ source: 'invoices', measures: ['calc:open_amount'] }).totals.v[0]).toBe(59.5);
-    const products = rep({ source: 'invoice_items', group_by: ['product'], measures: ['calc:paid_revenue', 'sum:qty'], date_field: 'issued_at', range: APRIL });
+    expect((await rep({ source: 'invoices', measures: ['calc:open_amount'] })).totals.v[0]).toBe(59.5);
+    const products = (await rep({ source: 'invoice_items', group_by: ['product'], measures: ['calc:paid_revenue', 'sum:qty'], date_field: 'issued_at', range: APRIL }));
     expect(products.rows[0]).toMatchObject({ l: ['Website'], v: [300, 3] });
     expect(products.rows.find((r) => r.l[0] === 'Hosting')?.v).toEqual([0, 2]);
-    const mrr = rep({ source: 'subscriptions', measures: ['calc:mrr', 'calc:arr', 'calc:active_count'] });
+    const mrr = (await rep({ source: 'subscriptions', measures: ['calc:mrr', 'calc:arr', 'calc:active_count'] }));
     expect(mrr.totals.v).toEqual([30, 360, 2]);
-    expect(rep({ source: 'subscriptions', group_by: ['interval'], measures: ['calc:mrr'] }).rows.map((r) => [r.l[0], r.v[0]])).toEqual([['Monatlich', 20], ['Jährlich', 10]]);
+    expect((await rep({ source: 'subscriptions', group_by: ['interval'], measures: ['calc:mrr'] })).rows.map((r) => [r.l[0], r.v[0]])).toEqual([['Monatlich', 20], ['Jährlich', 10]]);
 
-    const camp = rep({ source: 'campaigns', group_by: ['campaign'], measures: ['calc:sent', 'calc:opened', 'calc:open_rate'], range: APRIL });
+    const camp = (await rep({ source: 'campaigns', group_by: ['campaign'], measures: ['calc:sent', 'calc:opened', 'calc:open_rate'], range: APRIL }));
     expect(camp.rows[0]).toMatchObject({ l: ['Frühling'], v: [2, 1, 50] });
-    const forms = rep({ source: 'form_submissions', group_by: ['form'], measures: ['count', 'calc:deal_rate', 'calc:customer_rate'], range: APRIL });
+    const forms = (await rep({ source: 'form_submissions', group_by: ['form'], measures: ['count', 'calc:deal_rate', 'calc:customer_rate'], range: APRIL }));
     expect(forms.rows[0].l).toEqual(['Kontakt']);
     expect(forms.rows[0].v[0]).toBe(3);
     expect(forms.rows[0].v[1]).toBeCloseTo(66.67, 1);
     expect(forms.rows[0].v[2]).toBeCloseTo(33.33, 1);
-    expect(rep({ source: 'attribution', measures: ['count', 'calc:visitors', 'calc:contacts'] }).totals.v).toEqual([3, 2, 1]);
-    expect(rep({ source: 'affiliate_commissions', group_by: ['affiliate'], measures: ['sum:amount'] }).rows[0]).toMatchObject({ l: ['Anna'], v: [35] });
-    expect(rep({ source: 'course_enrollments', measures: ['calc:completion_rate'] }).totals.v[0]).toBe(50);
+    expect((await rep({ source: 'attribution', measures: ['count', 'calc:visitors', 'calc:contacts'] })).totals.v).toEqual([3, 2, 1]);
+    expect((await rep({ source: 'affiliate_commissions', group_by: ['affiliate'], measures: ['sum:amount'] })).rows[0]).toMatchObject({ l: ['Anna'], v: [35] });
+    expect((await rep({ source: 'course_enrollments', measures: ['calc:completion_rate'] })).totals.v[0]).toBe(50);
   });
 
-  it('applies filters with bound parameters only', () => {
-    const n = (filters: unknown[], extra: Record<string, unknown> = {}) => rep({ source: 'contacts', filters, ...extra }).totals.v[0];
-    expect(n([{ field: 'source', op: 'eq', value: 'Google' }])).toBe(3);
-    expect(n([{ field: 'source', op: 'neq', value: 'Google' }])).toBe(3);
-    expect(n([{ field: 'source', op: 'in', value: ['Google', 'Facebook'] }])).toBe(4);
-    expect(n([{ field: 'source', op: 'not_in', value: ['Google'] }])).toBe(3);
-    expect(n([{ field: 'source', op: 'contains', value: 'oog' }])).toBe(3);
-    expect(n([{ field: 'source', op: 'contains', value: '%' }])).toBe(0);
-    expect(n([{ field: 'source', op: 'starts_with', value: 'Fa' }])).toBe(1);
-    expect(n([{ field: 'source', op: 'empty' }])).toBe(1);
-    expect(n([{ field: 'tags', op: 'has', value: 'vip' }])).toBe(1);
-    expect(n([{ field: 'tags', op: 'not_has', value: 'vip' }])).toBe(5);
-    expect(n([{ field: 'has_email', op: 'is_true' }])).toBe(1);
-    expect(n([{ field: 'has_opportunity', op: 'is_false' }])).toBe(2);
-    expect(n([{ field: 'created_at', op: 'before', value: '2026-03-01' }])).toBe(1);
-    expect(n([{ field: 'created_at', op: 'after', value: '2026-04-09' }])).toBe(2);
-    expect(n([{ field: 'created_at', op: 'in_range', value: { from: '2026-04-01', to: '2026-04-30' } }])).toBe(3);
-    expect(n([{ field: 'assigned_to', op: 'eq', value: adminId }])).toBe(1);
-    expect(rep({ source: 'opportunities', filters: [{ field: 'value', op: 'gte', value: 3000 }] }).totals.v[0]).toBe(3);
-    expect(rep({ source: 'opportunities', filters: [{ field: 'value', op: 'between', value: [900, 2500] }] }).totals.v[0]).toBe(2);
+  it('applies filters with bound parameters only', async () => {
+    const n = async (filters: unknown[], extra: Record<string, unknown> = {}) => (await rep({ source: 'contacts', filters, ...extra })).totals.v[0];
+    expect((await n([{ field: 'source', op: 'eq', value: 'Google' }]))).toBe(3);
+    expect((await n([{ field: 'source', op: 'neq', value: 'Google' }]))).toBe(3);
+    expect((await n([{ field: 'source', op: 'in', value: ['Google', 'Facebook'] }]))).toBe(4);
+    expect((await n([{ field: 'source', op: 'not_in', value: ['Google'] }]))).toBe(3);
+    expect((await n([{ field: 'source', op: 'contains', value: 'oog' }]))).toBe(3);
+    expect((await n([{ field: 'source', op: 'contains', value: '%' }]))).toBe(0);
+    expect((await n([{ field: 'source', op: 'starts_with', value: 'Fa' }]))).toBe(1);
+    expect((await n([{ field: 'source', op: 'empty' }]))).toBe(1);
+    expect((await n([{ field: 'tags', op: 'has', value: 'vip' }]))).toBe(1);
+    expect((await n([{ field: 'tags', op: 'not_has', value: 'vip' }]))).toBe(5);
+    expect((await n([{ field: 'has_email', op: 'is_true' }]))).toBe(1);
+    expect((await n([{ field: 'has_opportunity', op: 'is_false' }]))).toBe(2);
+    expect((await n([{ field: 'created_at', op: 'before', value: '2026-03-01' }]))).toBe(1);
+    expect((await n([{ field: 'created_at', op: 'after', value: '2026-04-09' }]))).toBe(2);
+    expect((await n([{ field: 'created_at', op: 'in_range', value: { from: '2026-04-01', to: '2026-04-30' } }]))).toBe(3);
+    expect((await n([{ field: 'assigned_to', op: 'eq', value: adminId }]))).toBe(1);
+    expect((await rep({ source: 'opportunities', filters: [{ field: 'value', op: 'gte', value: 3000 }] })).totals.v[0]).toBe(3);
+    expect((await rep({ source: 'opportunities', filters: [{ field: 'value', op: 'between', value: [900, 2500] }] })).totals.v[0]).toBe(2);
     // Injection attempts stay values.
-    expect(n([{ field: 'source', op: 'eq', value: "x' OR '1'='1" }])).toBe(0);
-    const { sql, params } = buildSql({ db, sources, locations: [locA], tz: TZ, now: NOW }, normalizeQuery({ source: 'contacts', filters: [{ field: 'source', op: 'eq', value: "x'; DROP TABLE contacts; --" }] }, sources, db), resolveRange('all', TZ).current, { grouped: false });
+    expect((await n([{ field: 'source', op: 'eq', value: "x' OR '1'='1" }]))).toBe(0);
+    const { sql, params } = (await buildSql({ db, sources, locations: [locA], tz: TZ, now: NOW }, (await normalizeQuery({ source: 'contacts', filters: [{ field: 'source', op: 'eq', value: "x'; DROP TABLE contacts; --" }] }, sources, db)), resolveRange('all', TZ).current, { grouped: false }));
     expect(sql).not.toContain('DROP');
     expect(params).toContain("x'; DROP TABLE contacts; --");
-    expect(() => rep({ source: 'contacts', filters: [{ field: 'c.id) OR (1', op: 'eq', value: 1 }] })).toThrow('Unbekanntes Feld');
-    expect(() => rep({ source: 'contacts', group_by: ['source; DROP'] })).toThrow();
-    expect(() => rep({ source: 'contacts', measures: ['sum:source'] })).toThrow('keine Zahl');
-    expect(() => rep({ source: 'contacts', filters: [{ field: 'source', op: 'gt', value: 1 }] })).toThrow('passt nicht');
-    expect(() => rep({ source: 'contacts', group_by: ['created_at:minute'] })).toThrow('Zeiteinheit');
-    expect(() => rep({ source: 'nope' })).toThrow('Datenquelle');
-    expect(() => rep({ source: 'contacts', measures: ['count', 'count', 'count', 'count', 'count', 'count', 'count'] })).toThrow('Höchstens');
+    await expect((async () => await rep({ source: 'contacts', filters: [{ field: 'c.id) OR (1', op: 'eq', value: 1 }] }))()).rejects.toThrow('Unbekanntes Feld');
+    await expect((async () => await rep({ source: 'contacts', group_by: ['source; DROP'] }))()).rejects.toThrow();
+    await expect((async () => await rep({ source: 'contacts', measures: ['sum:source'] }))()).rejects.toThrow('keine Zahl');
+    await expect((async () => await rep({ source: 'contacts', filters: [{ field: 'source', op: 'gt', value: 1 }] }))()).rejects.toThrow('passt nicht');
+    await expect((async () => await rep({ source: 'contacts', group_by: ['created_at:minute'] }))()).rejects.toThrow('Zeiteinheit');
+    await expect((async () => await rep({ source: 'nope' }))()).rejects.toThrow('Datenquelle');
+    await expect((async () => await rep({ source: 'contacts', measures: ['count', 'count', 'count', 'count', 'count', 'count', 'count'] }))()).rejects.toThrow('Höchstens');
   });
 
-  it('scopes rows to the given sub-accounts, limits rows and exports CSV', () => {
-    expect(rep({ source: 'contacts' }, [locA]).totals.v[0]).toBe(6);
-    expect(rep({ source: 'contacts' }, [locA, locB]).totals.v[0]).toBe(12);
-    expect(rep({ source: 'contacts' }, []).totals.v[0]).toBe(0);
-    const perLoc = rep({ source: 'opportunities', group_by: ['location'], measures: ['calc:won_value'] }, [locA, locB]);
+  it('scopes rows to the given sub-accounts, limits rows and exports CSV', async () => {
+    expect((await rep({ source: 'contacts' }, [locA])).totals.v[0]).toBe(6);
+    expect((await rep({ source: 'contacts' }, [locA, locB])).totals.v[0]).toBe(12);
+    expect((await rep({ source: 'contacts' }, [])).totals.v[0]).toBe(0);
+    const perLoc = (await rep({ source: 'opportunities', group_by: ['location'], measures: ['calc:won_value'] }, [locA, locB]));
     expect(perLoc.rows.map((r) => r.l[0]).sort()).toEqual(['Testfirma', 'Zweitfirma']);
-    const top = rep({ source: 'contacts', group_by: ['source'], limit: 2 });
+    const top = (await rep({ source: 'contacts', group_by: ['source'], limit: 2 }));
     expect(top.rows).toHaveLength(2);
     expect(top.truncated).toBe(true);
-    const csv = toCsv(rep({ source: 'opportunities', group_by: ['stage'], measures: ['sum:value', 'calc:win_rate'] }));
+    const csv = toCsv((await rep({ source: 'opportunities', group_by: ['stage'], measures: ['sum:value', 'calc:win_rate'] })));
     expect(csv.startsWith('﻿Phase;Wert (Summe);Win-Rate\r\n')).toBe(true);
     expect(csv).toContain('Verhandlung;9000;100\r\n');
     expect(csv).toContain('Neu;1800;0\r\n');
   });
 
-  it('stops queries that run too long', () => {
-    for (let i = 0; i < 1200; i++) ins('contacts', { id: `bulk${i}`, location_id: locB, created_at: ts('2026-02-01T00:00:00Z'), updated_at: ts('2026-02-01T00:00:00Z') });
-    expect(() => runReport({ db, sources, locations: [locB], tz: TZ, now: NOW, timeoutMs: -1 }, { source: 'contacts', range: 'all' })).toThrow('dauert zu lange');
-    expect(runReport({ db, sources, locations: [locB], tz: TZ, now: NOW }, { source: 'contacts', range: 'all' }).totals.v[0]).toBe(1206);
-    db.run(`DELETE FROM contacts WHERE id LIKE 'bulk%'`);
+  it('stops queries that run too long', async () => {
+    for (let i = 0; i < 1200; i++) await ins('contacts', { id: `bulk${i}`, location_id: locB, created_at: ts('2026-02-01T00:00:00Z'), updated_at: ts('2026-02-01T00:00:00Z') });
+    await expect((async () => await runReport({ db, sources, locations: [locB], tz: TZ, now: NOW, timeoutMs: -1 }, { source: 'contacts', range: 'all' }))()).rejects.toThrow('dauert zu lange');
+    expect((await runReport({ db, sources, locations: [locB], tz: TZ, now: NOW }, { source: 'contacts', range: 'all' })).totals.v[0]).toBe(1206);
+    await db.run(`DELETE FROM contacts WHERE id LIKE 'bulk%'`);
   });
 });
 
 describe('reports API', () => {
-  const run = (body: unknown, h?: Record<string, string>) => t.api.post('/api/reports/run', body, h);
+  const run = async (body: unknown, h?: Record<string, string>) => (await t.api.post('/api/reports/run', body, h));
 
   it('lists sources with fields, operators and calculations', async () => {
     const r = await t.api.get('/api/reports/sources');
@@ -385,7 +385,7 @@ describe('reports API', () => {
     expect(opp.fields.find((f: any) => f.key === 'location')).toMatchObject({ label: 'Sub-Account' });
     expect(opp.calcs.map((c: any) => c.key)).toContain('forecast');
     expect(JSON.stringify(r.data)).not.toContain('SELECT');
-    expect(r.data.ranges.this_month).toBe('Dieser Monat');
+    expect(r.data.ranges.this_month).toBe('This month');
     expect(r.data.canAgency).toBe(true);
   });
 
@@ -568,10 +568,10 @@ describe('reports API', () => {
     const opp = (await t.api.post('/api/opportunities', { pipeline_id: pipe.id, contact: { email: 'neu@x.de' }, value: 100 })).data;
     await t.api.patch(`/api/opportunities/${opp.id}`, { status: 'won' });
     await t.app.events.flush();
-    expect(db.get('SELECT closed_at FROM opportunities WHERE id = ?', opp.id)!.closed_at).toBeTruthy();
+    expect((await db.get('SELECT closed_at FROM opportunities WHERE id = ?', opp.id))!.closed_at).toBeTruthy();
     await t.api.patch(`/api/opportunities/${opp.id}`, { status: 'open' });
     await t.app.events.flush();
-    expect(db.get('SELECT closed_at FROM opportunities WHERE id = ?', opp.id)!.closed_at).toBeNull();
+    expect((await db.get('SELECT closed_at FROM opportunities WHERE id = ?', opp.id))!.closed_at).toBeNull();
   });
 
   it('offers MCP tools for reports and dashboards', async () => {

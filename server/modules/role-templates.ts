@@ -40,11 +40,11 @@ export const roleTemplatesModule: Module = {
     ],
     // Tasks & projects became their own area (core 004): a role with contacts keeps them, read-only where contacts were.
     ['002-tasks-area', `UPDATE role_templates SET permissions = json_insert(permissions, '$[#]', 'tasks')
-       WHERE permissions IS NOT NULL AND json_valid(permissions)
+       WHERE permissions IS NOT NULL AND json_valid(permissions) = 1
          AND EXISTS (SELECT 1 FROM json_each(role_templates.permissions) WHERE value = 'contacts')
          AND NOT EXISTS (SELECT 1 FROM json_each(role_templates.permissions) WHERE value = 'tasks');
       UPDATE role_templates SET readonly = json_insert(readonly, '$[#]', 'tasks')
-       WHERE json_valid(readonly) AND EXISTS (SELECT 1 FROM json_each(role_templates.readonly) WHERE value = 'contacts')
+       WHERE json_valid(readonly) = 1 AND EXISTS (SELECT 1 FROM json_each(role_templates.readonly) WHERE value = 'contacts')
          AND NOT EXISTS (SELECT 1 FROM json_each(role_templates.readonly) WHERE value = 'tasks');`],
   ],
   register(app: App) {
@@ -97,7 +97,7 @@ export const roleTemplatesModule: Module = {
       if ((await db.get('SELECT id FROM role_templates WHERE name = ? AND id != ?', data.name, cur.id))) throw bad('Eine Rolle mit diesem Namen gibt es schon');
       await db.tx(async () => {
         await db.update('role_templates', cur.id, { ...data, updated_at: now() });
-        applyTo({ id: cur.id, permissions: data.permissions });
+        await applyTo({ id: cur.id, permissions: data.permissions });
       });
       return one(cur.id);
     });
@@ -116,9 +116,9 @@ export const roleTemplatesModule: Module = {
       if (!members.length) throw bad('Keine Mitglieder gewählt (Admins haben immer alle Rechte)');
       await db.tx(async () => {
         for (const u of members) await db.run('INSERT INTO user_role_templates (user_id, template_id, assigned_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET template_id = excluded.template_id, assigned_at = excluded.assigned_at', u, tpl.id, now());
-        applyTo(tpl, members);
+        await applyTo(tpl, members);
       });
-      return { ok: true, assigned: members.length, template: one(tpl.id) };
+      return { ok: true, assigned: members.length, template: (await one(tpl.id)) };
     });
     router.post('/api/role-templates/unassign', 'admin', async (ctx) => {
       noKey(ctx);

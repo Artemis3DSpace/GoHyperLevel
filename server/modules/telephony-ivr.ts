@@ -211,45 +211,45 @@ export const telephonyIvrModule: Module = {
     /** The inner TwiML of a node (so an announcement can stand in front of the next node). */
     const exec = async (r: Run, nodeId: string, hops = 0): Promise<string> => {
       const node = r.flow.nodes[nodeId];
-      if (!node || hops > MAX_HOPS) return innerOf(kit().unanswered(r.loc, r.cfg, (await db.get('SELECT * FROM calls WHERE id = ?', r.call.id))));
+      if (!node || hops > MAX_HOPS) return innerOf((await kit().unanswered(r.loc, r.cfg, (await db.get('SELECT * FROM calls WHERE id = ?', r.call.id)))));
       switch (node.type) {
         case 'menu':
           r.depth += 1;
-          note(r, node);
+          await note(r, node);
           return innerOf((await menuXml(r, node, 0)));
         case 'say':
-          note(r, node);
-          return speech(node.say, node.audio_id ? (await audio(r.loc.id, node.audio_id)) : undefined) + (node.next ? exec(r, node.next, hops + 1) : '<Hangup/>');
+          await note(r, node);
+          return speech(node.say, node.audio_id ? (await audio(r.loc.id, node.audio_id)) : undefined) + (node.next ? (await exec(r, node.next, hops + 1)) : '<Hangup/>');
         case 'schedule': {
           const s = node.schedule_id ? (await schedules(r.loc.id))[node.schedule_id] : undefined;
           const state = s ? scheduleState(s, r.loc.timezone) : { state: isOpen(r.cfg.s.hours_mode, r.cfg.s.hours, r.loc.timezone) ? ('open' as const) : ('closed' as const), reason: '' };
-          note(r, node, `${node.label}: ${state.state === 'open' ? 'open' : state.reason || 'closed'}`);
-          return exec(r, state.state === 'open' ? node.open : state.state === 'holiday' ? node.holiday || node.closed : node.closed, hops + 1);
+          await note(r, node, `${node.label}: ${state.state === 'open' ? 'open' : state.reason || 'closed'}`);
+          return (await exec(r, state.state === 'open' ? node.open : state.state === 'holiday' ? node.holiday || node.closed : node.closed, hops + 1));
         }
         case 'forward':
           return forward(r, node, hops);
         case 'group': {
-          note(r, node);
-          const out: string | undefined = app.services.callGroups?.enter({ loc: r.loc, cfg: r.cfg, call: (await db.get('SELECT * FROM calls WHERE id = ?', r.call.id)), groupId: node.group_id });
+          await note(r, node);
+          const out: string | undefined = (await app.services.callGroups?.enter({ loc: r.loc, cfg: r.cfg, call: (await db.get('SELECT * FROM calls WHERE id = ?', r.call.id)), groupId: node.group_id }));
           if (out) return innerOf(out);
-          return exec(r, node.on_fail || '', hops + 1);
+          return (await exec(r, node.on_fail || '', hops + 1));
         }
         case 'voicemail': {
-          note(r, node, `Voicemail ${node.box}`);
+          await note(r, node, `Voicemail ${node.box}`);
           const prompt = speech(node.say || DEFAULT_VOICEMAIL_GREETING, node.audio_id ? (await audio(r.loc.id, node.audio_id)) : undefined);
           // The greeting is played (or read) here; the recorder itself starts without its own greeting.
-          const vm = kit().voicemail(r.loc, r.cfg, (await db.get('SELECT * FROM calls WHERE id = ?', r.call.id)), { greeting: ' ', box: node.box, record: true });
+          const vm = await kit().voicemail(r.loc, r.cfg, (await db.get('SELECT * FROM calls WHERE id = ?', r.call.id)), { greeting: ' ', box: node.box, record: true });
           return prompt + innerOf(vm);
         }
         case 'ai': {
-          note(r, node);
+          await note(r, node);
           const open = isOpen(r.cfg.s.hours_mode, r.cfg.s.hours, r.loc.timezone);
           const out: string | undefined = (await app.services.voiceAgent?.({ stage: 'inbound', loc: r.loc, call: (await db.get('SELECT * FROM calls WHERE id = ?', r.call.id)), open, force: true }));
           if (out) return innerOf(out);
-          return exec(r, node.on_fail || '', hops + 1);
+          return (await exec(r, node.on_fail || '', hops + 1));
         }
         case 'hangup':
-          note(r, node);
+          await note(r, node);
           return `${say(node.say)}<Hangup/>`;
       }
     };
@@ -264,10 +264,10 @@ export const telephonyIvrModule: Module = {
       });
 
     const forward = async (r: Run, node: ForwardNode, hops: number): Promise<string> => {
-      note(r, node);
+      await note(r, node);
       const call = (await db.get<CallRow>('SELECT * FROM calls WHERE id = ?', r.call.id))!;
       const clients = (await asyncMap(node.users, async (u) => (await app.services.voiceUserClient?.(r.loc.id, u, call)))).filter(Boolean) as { identity: string; params?: Record<string, string> }[];
-      if (!node.numbers.length && !clients.length) return exec(r, node.on_fail || '', hops + 1);
+      if (!node.numbers.length && !clients.length) return (await exec(r, node.on_fail || '', hops + 1));
       const announce = r.cfg.s.record_inbound && r.cfg.s.record_announce;
       if (announce) await db.run('UPDATE calls SET consent_announced = 1 WHERE id = ?', call.id);
       return innerOf(
@@ -320,7 +320,7 @@ export const telephonyIvrModule: Module = {
       }
       if (d.kind === 'repeat') return (await menuXml(run, m, d.attempt, d.reason === 'invalid' ? say('Diese Eingabe kenne ich nicht.') : ''));
       await note(run, m, d.reason === 'invalid' ? 'falsche Eingabe' : 'keine Eingabe');
-      return d.node ? twiml((await exec(run, d.node))) : kit().unanswered(loc, cfg, call);
+      return d.node ? twiml((await exec(run, d.node))) : (await kit().unanswered(loc, cfg, call));
     });
 
     /** After a forward step: somebody answered → done; nobody → the step's "niemand erreichbar" branch. */
@@ -332,7 +332,7 @@ export const telephonyIvrModule: Module = {
       await db.run(`UPDATE calls SET reason = 'no_answer' WHERE id = ?`, call.id);
       const found = (await runOf(loc, cfg, call, q));
       const fail = found && found.node.type === 'forward' ? found.node.on_fail : '';
-      return found && fail ? twiml((await exec(found.run, fail))) : kit().unanswered(loc, cfg, (await db.get('SELECT * FROM calls WHERE id = ?', call.id)));
+      return found && fail ? twiml((await exec(found.run, fail))) : (await kit().unanswered(loc, cfg, (await db.get('SELECT * FROM calls WHERE id = ?', call.id))));
     });
 
     // A message left in a branch with an owner becomes a callback task for that person.

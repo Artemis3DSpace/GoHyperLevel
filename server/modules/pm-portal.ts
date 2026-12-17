@@ -64,7 +64,7 @@ export const pmPortalModule: Module = {
 
     /** Projects shown to one customer. */
     const sharedWith = async (locationId: string, contactId: string): Promise<any[]> => {
-      const companies: string[] = (app.services.associations?.list?.(locationId, { type: 'contact', id: contactId }, { type: 'company' }) ?? []).map((l: any) => l.record_id);
+      const companies: string[] = ((await app.services.associations?.list?.(locationId, { type: 'contact', id: contactId }, { type: 'company' })) ?? []).map((l: any) => l.record_id);
       const rows = (await db.all<any>(
         `SELECT p.* FROM pm_projects p LEFT JOIN opportunities o ON o.id = p.opportunity_id
          WHERE p.location_id = ? AND p.portal_visible = 1 AND p.status != 'archived' AND p.is_default = 0
@@ -110,11 +110,11 @@ export const pmPortalModule: Module = {
     app.services.portalNextPrefixes = [...(app.services.portalNextPrefixes ?? []), 'projects'];
 
     const frame = (p: Portal, m: Member, title: string, body: string, status = 200) => kit().page(p, { title, body, member: m, status, head: HEAD_CSS });
-    const withMember = (ctx: Ctx, fn: (p: Portal, m: Member) => Promise<RawResult> | RawResult) => {
+    const withMember = async (ctx: Ctx, fn: (p: Portal, m: Member) => Promise<RawResult> | RawResult) => {
       const k = kit();
-      const p = k.resolve(ctx.params.p);
+      const p = await k.resolve(ctx.params.p);
       if (!p) return k.unknownPortal();
-      const m = k.memberOf(ctx, p);
+      const m = await k.memberOf(ctx, p);
       if (!m) return k.loginPage(p, { status: 401, next: ctx.path });
       return fn(p, m);
     };

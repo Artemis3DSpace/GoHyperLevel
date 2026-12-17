@@ -79,7 +79,9 @@ async function needsBookingPage(app: App, calId: string): Promise<boolean> {
 export async function bookableCalendars(app: App, locationId: string, s?: AiBookingSettings): Promise<CalendarRow[]> {
   if (s === undefined) s = (await loadSettings(app, locationId));
   const all = (await app.db.all<CalendarRow>('SELECT * FROM calendars WHERE location_id = ? AND active = 1 ORDER BY name', locationId)).map((c) => parseJson(c, ['availability', 'settings']));
-  return all.filter((c) => (!s.calendars.length || s.calendars.includes(c.id)) && !needsBookingPage(app, c.id));
+  const out: CalendarRow[] = [];
+  for (const c of all) if ((!s.calendars.length || s.calendars.includes(c.id)) && !(await needsBookingPage(app, c.id))) out.push(c);
+  return out;
 }
 
 const spread = <T>(xs: T[], n: number): T[] => (xs.length <= n ? xs : Array.from({ length: n }, (_, i) => xs[Math.round((i * (xs.length - 1)) / (n - 1))]));

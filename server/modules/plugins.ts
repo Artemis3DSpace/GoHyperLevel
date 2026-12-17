@@ -185,7 +185,7 @@ export const pluginsModule: Module = {
         core_status: p.core_status,
         core_version: p.core_version,
         owner: u.role === 'admin' ? { user: p.owner_user_id ? ((await db.get('SELECT name FROM users WHERE id = ?', p.owner_user_id))?.name ?? '') : '', location: p.owner_location_id ? ((await loc(p.owner_location_id))?.name ?? '') : '' } : undefined,
-        health: mine ? healthOf(app, p.id) : undefined,
+        health: mine ? await healthOf(app, p.id) : undefined,
         created_at: p.created_at,
         updated_at: p.updated_at,
       };
@@ -253,18 +253,18 @@ export const pluginsModule: Module = {
       const p = (await createPlugin(app, { manifest, ownerLocationId: ctx.locationId, ownerUserId: u.id, origin: 'example' }));
       const { version, verification } = await storeVersion(app, p, { manifest, ui_html: e.ui_html, server_js: e.server_js, steps: e.steps ?? null, changelog: 'Example plugin', source: 'example' }, u, ctx.locationId);
       if (version.status !== 'checked') {
-        deletePlugin(app, p.id);
+        await deletePlugin(app, p.id);
         throw bad(`The example failed the test: ${verification.issues.filter((i) => i.level === 'error').map((i) => i.message).join(' ')}`);
       }
       await activateVersion(app, p, version, u, version.manifest.scopes);
-      upsertInstall(app, { pluginId: p.id, locationId: ctx.locationId, userId: u.id, consent: version.manifest.scopes, by: u.id });
+      await upsertInstall(app, { pluginId: p.id, locationId: ctx.locationId, userId: u.id, consent: version.manifest.scopes, by: u.id });
       return pluginBrief((await getPlugin(app, p.id))!, u, ctx.locationId);
     });
 
     router.get('/api/plugins/:id', 'location', async (ctx) => {
       const u = actor(ctx);
       const p = (await seeing(u, ctx.locationId, ctx.params.id));
-      const brief = pluginBrief(p, u, ctx.locationId);
+      const brief = await pluginBrief(p, u, ctx.locationId);
       const mine = canManage(u, p);
       const cur = (await getVersion(app, p.active_version_id));
       return {
@@ -285,7 +285,7 @@ export const pluginsModule: Module = {
       const v = (await getVersion(app, ctx.params.vid));
       if (!v || v.plugin_id !== p.id) throw notFound('Version not found');
       const r = (await activateVersion(app, p, v, u, Array.isArray(ctx.body?.consent) ? ctx.body.consent.map(String) : undefined));
-      return { ...pluginBrief((await getPlugin(app, p.id))!, u, ctx.locationId), new_scopes: r.newScopes };
+      return { ...(await pluginBrief((await getPlugin(app, p.id))!, u, ctx.locationId)), new_scopes: r.newScopes };
     });
     /** Wider rollout: privat → Sub-Account (team) → Agentur-weit (admin). The Marktplatz has its own route (review first). */
     router.post('/api/plugins/:id/scope', 'location', async (ctx) => {
@@ -303,7 +303,7 @@ export const pluginsModule: Module = {
         await db.run('DELETE FROM plugin_installs WHERE plugin_id = ? AND location_id = ? AND user_id IS NULL', p.id, homeLoc);
         const own = (await db.get<{ id: string }>('SELECT id FROM plugin_installs WHERE plugin_id = ? AND location_id = ? AND user_id IS NOT NULL', p.id, homeLoc));
         if (own) await db.run('UPDATE plugin_installs SET user_id = NULL, updated_at = ? WHERE id = ?', now(), own.id);
-        else upsertInstall(app, { pluginId: p.id, locationId: homeLoc, userId: null, consent: cur.manifest.scopes, by: u.id });
+        else await upsertInstall(app, { pluginId: p.id, locationId: homeLoc, userId: null, consent: cur.manifest.scopes, by: u.id });
         await db.run(`UPDATE plugins SET scope = 'location', updated_at = ? WHERE id = ?`, now(), p.id);
       } else if (to === 'agency') {
         if (u.role !== 'admin') throw new HttpError(403, 'Only admins can share agency-wide.');
@@ -330,7 +330,7 @@ export const pluginsModule: Module = {
         if (!isTeam(u)) throw new HttpError(403, 'The plugin belongs to the entire sub-account – for this, you need the ‘Settings’ permission.');
         const cur = (await db.get<{ id: string }>('SELECT id FROM plugin_installs WHERE plugin_id = ? AND location_id = ? AND user_id IS NULL', p.id, ctx.locationId));
         if (cur) await db.run('UPDATE plugin_installs SET enabled = ?, updated_at = ? WHERE id = ?', enabled ? 1 : 0, now(), cur.id);
-        else if (p.scope === 'agency') upsertInstall(app, { pluginId: p.id, locationId: ctx.locationId, userId: null, enabled, consent: (await getVersion(app, p.active_version_id))?.manifest.scopes ?? [], by: u.id });
+        else if (p.scope === 'agency') await upsertInstall(app, { pluginId: p.id, locationId: ctx.locationId, userId: null, enabled, consent: (await getVersion(app, p.active_version_id))?.manifest.scopes ?? [], by: u.id });
         else throw notFound('The plugin is not installed here.');
       }
       return pluginBrief(p, u, ctx.locationId);
@@ -356,15 +356,15 @@ export const pluginsModule: Module = {
       const u = user(ctx);
       const p = (await managing(u, ctx.locationId, ctx.params.id));
       if (p.scope === 'marketplace' && u.role !== 'admin') throw new HttpError(403, `Only an admin can delete from ${NAMES.marktplatz}.`);
-      deletePlugin(app, p.id);
+      await deletePlugin(app, p.id);
       return { ok: true };
     });
     /** One-click rollback: back to the version before (or the one named); also switches a killed plugin on again. */
     router.post('/api/plugins/:id/rollback', 'location', async (ctx) => {
       const u = user(ctx);
       const p = (await managing(u, ctx.locationId, ctx.params.id));
-      const r = rollbackPlugin(app, p, u, ctx.body?.version_id ? String(ctx.body.version_id) : undefined);
-      return { ...r, plugin: pluginBrief((await getPlugin(app, p.id))!, u, ctx.locationId) };
+      const r = await rollbackPlugin(app, p, u, ctx.body?.version_id ? String(ctx.body.version_id) : undefined);
+      return { ...r, plugin: (await pluginBrief((await getPlugin(app, p.id))!, u, ctx.locationId)) };
     });
     router.post('/api/plugins/:id/kill', 'admin', async (ctx) => {
       const p = (await pluginOrThrow(app, ctx.params.id));
@@ -373,14 +373,14 @@ export const pluginsModule: Module = {
     });
     router.post('/api/plugins/:id/revive', 'admin', async (ctx) => {
       const p = (await pluginOrThrow(app, ctx.params.id));
-      revivePlugin(app, p.id);
+      await revivePlugin(app, p.id);
       return { ok: true };
     });
     router.get('/api/plugins/:id/health', 'location', async (ctx) => {
       const u = user(ctx);
       const p = (await managing(u, ctx.locationId, ctx.params.id));
       const rows = (await db.all('SELECT kind, detail, ms, created_at FROM plugin_events WHERE plugin_id = ? ORDER BY created_at DESC LIMIT 30', p.id));
-      return { health: healthOf(app, p.id), events: rows, kill: (await loadPolicy(app)).kill };
+      return { health: (await healthOf(app, p.id)), events: rows, kill: (await loadPolicy(app)).kill };
     });
 
     // --- export / import ------------------------------------------------------------------------------------------------------------
@@ -408,12 +408,12 @@ export const pluginsModule: Module = {
       const p = (await createPlugin(app, { manifest: b.manifest, ownerLocationId: ctx.locationId, ownerUserId: u.id, origin: 'import' }));
       const { version, verification } = await storeVersion(app, p, { manifest: b.manifest, ui_html: b.ui_html, server_js: b.server_js, steps: b.steps, changelog: b.changelog || 'Importiert', source: 'import', meta: { signature: { state: b.signature.state, key_id: b.signature.key_id, label: b.signature.label, gohigh: b.signature.gohigh } } }, u, ctx.locationId);
       if (version.status !== 'checked') {
-        deletePlugin(app, p.id);
+        await deletePlugin(app, p.id);
         throw bad(`The test has failed: ${verification.issues.filter((i) => i.level === 'error').map((i) => i.message).join(' ')}`);
       }
       await activateVersion(app, p, version, u, version.manifest.scopes);
-      upsertInstall(app, { pluginId: p.id, locationId: ctx.locationId, userId: u.id, consent: version.manifest.scopes, by: u.id });
-      return { ...pluginBrief((await getPlugin(app, p.id))!, u, ctx.locationId), intact: b.intact, signature: b.signature };
+      await upsertInstall(app, { pluginId: p.id, locationId: ctx.locationId, userId: u.id, consent: version.manifest.scopes, by: u.id });
+      return { ...(await pluginBrief((await getPlugin(app, p.id))!, u, ctx.locationId)), intact: b.intact, signature: b.signature };
     });
     /** Dry-run of an import: shows what the bundle asks for (the consent screen), creates nothing. */
     router.post('/api/plugins/import/preview', 'location', async (ctx) => {
@@ -611,8 +611,8 @@ export const pluginsModule: Module = {
         }
       };
       for (const p of (await db.all<PluginRow>(`SELECT * FROM plugins WHERE status = 'active'`))) {
-        for (const i of (await db.all<{ location_id: string }>('SELECT DISTINCT location_id FROM plugin_installs WHERE plugin_id = ? AND enabled = 1', p.id))) consider(p, i.location_id);
-        if (p.scope === 'agency') for (const l of (await db.all<{ id: string }>('SELECT id FROM locations'))) consider(p, l.id);
+        for (const i of (await db.all<{ location_id: string }>('SELECT DISTINCT location_id FROM plugin_installs WHERE plugin_id = ? AND enabled = 1', p.id))) await consider(p, i.location_id);
+        if (p.scope === 'agency') for (const l of (await db.all<{ id: string }>('SELECT id FROM locations'))) await consider(p, l.id);
       }
       return [...out.values()];
     };
@@ -640,7 +640,7 @@ export const pluginsModule: Module = {
       }
       if (Date.now() - lastPrune > 6 * 3600_000) {
         lastPrune = Date.now();
-        pruneEvents(app);
+        await pruneEvents(app);
       }
       return ran;
     };

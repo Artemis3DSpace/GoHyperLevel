@@ -171,7 +171,7 @@ export const meetingNotesModule: Module = {
           }
         }
       });
-      logActivity(app, loc, contact.id, 'call.summary', `${title}: ${summary.replace(/\s+/g, ' ').slice(0, 140)}`, { meeting_note_id: row.id, deal_id: dealId, source, duration_sec: row.duration_sec });
+      await logActivity(app, loc, contact.id, 'call.summary', `${title}: ${summary.replace(/\s+/g, ' ').slice(0, 140)}`, { meeting_note_id: row.id, deal_id: dealId, source, duration_sec: row.duration_sec });
       app.events.emit(loc, 'meeting_note.added', { contactId: contact.id, dealId, note: { id: row.id, title, summary: summary.slice(0, 2000), action_items: items, source, duration_sec: row.duration_sec } });
       return { id: row.id, dealId, noteId: row.note_id, taskIds, duplicate: false };
     }
@@ -180,7 +180,7 @@ export const meetingNotesModule: Module = {
     app.services.attachCallSummary = async (loc: string, input: CallSummaryInput): Promise<CallSummaryResult> => (await attach(loc, input));
 
     router.get('/api/opportunities/:id/meeting-notes', 'location', async (ctx) => {
-      if (!getOpportunity(app, ctx.locationId, ctx.params.id)) throw notFound('Deal nicht gefunden');
+      if (!(await getOpportunity(app, ctx.locationId, ctx.params.id))) throw notFound('Deal nicht gefunden');
       return (await db.all('SELECT * FROM deal_meeting_notes WHERE location_id = ? AND deal_id = ? ORDER BY occurred_at DESC LIMIT ?', ctx.locationId, ctx.params.id, clampLimit(ctx.query.get('limit'), 50, 200))).map(out);
     });
 

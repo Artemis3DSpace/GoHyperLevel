@@ -94,12 +94,15 @@ export const csatModule: Module = {
 
     /** Sends the CSAT request for a solved ticket (email with five buttons, or SMS with the link). */
     const sendCsat = async (loc: string, ticketId: string, force = false) => {
-      const t = (await getTicketRow(app, loc, ticketId));
-      if (!t || !t.contact_id || t.merged_into) return { status: 'skipped', reason: 'no contact' };
-      if (csatSending.has(t.id)) {
+      // Claimed before the first await: a second forced click arriving while the ticket is being read is refused at once.
+      if (csatSending.has(ticketId)) {
         if (force) throw new HttpError(409, 'The survey is currently being sent');
         return { status: 'skipped', reason: 'currently sending' };
       }
+      csatSending.add(ticketId);
+      try {
+      const t = (await getTicketRow(app, loc, ticketId));
+      if (!t || !t.contact_id || t.merged_into) return { status: 'skipped', reason: 'no contact' };
       if (t.csat_sent_at && !force) return { status: 'skipped', reason: 'already sent' };
       const s = (await loadHelpdeskSettings(app, loc));
       const contact = (await getContact(app, loc, t.contact_id));
@@ -126,7 +129,6 @@ export const csatModule: Module = {
       // on its way – reopened by the customer's answer, solved by the agent – or the delayed job finds it asked already.
       const claim = now();
       if (!(await db.run(`UPDATE tickets SET csat_sent_at = ?, csat_due_at = NULL WHERE id = ? ${force ? '' : 'AND csat_sent_at IS NULL'}`, claim, t.id)).changes) return { status: 'skipped', reason: 'already sent' };
-      csatSending.add(t.id);
       let msg;
       try {
         msg = await sendToContact(app, loc, { contactId: contact.id, channel, subject: (await renderTicketText(app, t, s.csat.subject)), body, text: channel === 'email' ? textBody : undefined, isHtml, source: 'Satisfaction (CSAT)', purpose: 'marketing', bulk: true });
@@ -134,11 +136,12 @@ export const csatModule: Module = {
         // nothing went out: the survey may be asked again later
         await db.run('UPDATE tickets SET csat_sent_at = ?, csat_due_at = ? WHERE id = ? AND csat_sent_at = ?', t.csat_sent_at ?? null, t.csat_due_at ?? null, t.id, claim);
         throw e;
-      } finally {
-        csatSending.delete(t.id);
       }
-      addTicketEvent(app, t, 'csat_sent', { body: 'Satisfaction survey sent', messageId: msg.id, data: { channel, status: msg.status } });
+      await addTicketEvent(app, t, 'csat_sent', { body: 'Satisfaction survey sent', messageId: msg.id, data: { channel, status: msg.status } });
       return { status: msg.status, error: msg.error || undefined };
+      } finally {
+        csatSending.delete(ticketId);
+      }
     };
     app.services.sendCsat = sendCsat;
 
@@ -195,9 +198,9 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
       const comment = String(ctx.body?.comment ?? '').trim().slice(0, 2000);
       const first = t.csat_score === null || t.csat_score === undefined;
       await db.run('UPDATE tickets SET csat_score = ?, csat_comment = ?, csat_at = ? WHERE id = ?', score, comment, now(), t.id);
-      addTicketEvent(app, t, 'csat', { body: comment, data: { score, label: CSAT_LABELS[score - 1], updated: !first } });
+      await addTicketEvent(app, t, 'csat', { body: comment, data: { score, label: CSAT_LABELS[score - 1], updated: !first } });
       if (t.contact_id) {
-        logActivity(app, t.location_id, t.contact_id, 'csat.received', `Satisfaction on ticket #${t.number}: ${score}/5`, { ticketId: t.id, score });
+        await logActivity(app, t.location_id, t.contact_id, 'csat.received', `Satisfaction on ticket #${t.number}: ${score}/5`, { ticketId: t.id, score });
         app.events.emit(t.location_id, 'csat.received', { contactId: t.contact_id, ticketId: t.id, score, comment });
       }
       return redirect(`/survey/csat/${encodeURIComponent(ctx.params.token)}/danke`, 303);
@@ -209,7 +212,7 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
     });
 
     router.post('/api/surveys/csat/:ticketId/send', 'location', async (ctx) => {
-      if (!getTicketRow(app, ctx.locationId, ctx.params.ticketId)) throw notFound('Ticket not found');
+      if (!(await getTicketRow(app, ctx.locationId, ctx.params.ticketId))) throw notFound('Ticket not found');
       return sendCsat(ctx.locationId, ctx.params.ticketId, true);
     });
 
@@ -230,7 +233,7 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
         from,
         ...(score ? [score] : []),
       ));
-      return { summary: csatSummary(ctx.locationId, from), responses: list };
+      return { summary: (await csatSummary(ctx.locationId, from)), responses: list };
     });
 
     // --- NPS -------------------------------------------------------------------------------------
@@ -243,7 +246,7 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
     };
     app.services.npsStats = (loc: string, from?: string) => npsStats(loc, from);
 
-    const campaignIn = (b: any, cur: any | null, who: ListReader) => {
+    const campaignIn = async (b: any, cur: any | null, who: ListReader) => {
       const out: Record<string, any> = {};
       if (b.name !== undefined || !cur) out.name = str(b.name, 'Name', { required: true, max: 120 });
       if (b.question !== undefined || !cur) out.question = str(b.question, 'Question', { max: 300 }) || 'How likely are you to recommend us to friends or colleagues?';
@@ -260,7 +263,7 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
       if (b.tags !== undefined) out.tags = (Array.isArray(b.tags) ? b.tags : String(b.tags).split(',')).map((t: unknown) => String(t).trim()).filter(Boolean).slice(0, 20);
       if (b.smart_list_id !== undefined) {
         const sl = str(b.smart_list_id, 'Smart List', { max: 40 }) || null;
-        if (sl && !smartListById(app, cur?.location_id ?? b.__loc, sl, who)) throw bad('Unknown Smart List');
+        if (sl && !(await smartListById(app, cur?.location_id ?? b.__loc, sl, who))) throw bad('Unknown Smart List');
         out.smart_list_id = sl;
       }
       return out;
@@ -279,19 +282,19 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
     };
     const campaignOut = async (c: any) => ({
       ...parseJson(c, ['tags']),
-      stats: npsStats(c.location_id, undefined, c.id),
+      stats: (await npsStats(c.location_id, undefined, c.id)),
       sends: (await db.get(`SELECT COUNT(*) AS total, SUM(CASE WHEN status IN ('pending', 'sending') THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed FROM nps_sends WHERE campaign_id = ?`, c.id)),
     });
     router.get('/api/surveys/nps', 'location', async (ctx) => (await asyncMap((await db.all('SELECT * FROM nps_campaigns WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId)), campaignOut)));
     router.post('/api/surveys/nps', 'location', async (ctx) => {
-      const row = { id: id(), location_id: ctx.locationId, channel: 'email', tags: [], status: 'draft', created_at: now(), updated_at: now(), ...campaignIn({ ...ctx.body, __loc: ctx.locationId }, null, ctx) };
+      const row = { id: id(), location_id: ctx.locationId, channel: 'email', tags: [], status: 'draft', created_at: now(), updated_at: now(), ...(await campaignIn({ ...ctx.body, __loc: ctx.locationId }, null, ctx)) };
       await db.insert('nps_campaigns', row);
       return campaignOut((await db.get('SELECT * FROM nps_campaigns WHERE id = ?', row.id)));
     });
     router.patch('/api/surveys/nps/:id', 'location', async (ctx) => {
       const c = (await db.get('SELECT * FROM nps_campaigns WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!c) throw notFound();
-      await db.update('nps_campaigns', c.id, { ...campaignIn(ctx.body ?? {}, c, ctx), updated_at: now() }, ctx.locationId);
+      await db.update('nps_campaigns', c.id, { ...(await campaignIn(ctx.body ?? {}, c, ctx)), updated_at: now() }, ctx.locationId);
       return campaignOut((await db.get('SELECT * FROM nps_campaigns WHERE id = ?', c.id)));
     });
     router.delete('/api/surveys/nps/:id', 'location', async (ctx) => {
@@ -316,10 +319,10 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
         c.id,
       ));
     });
-    router.get('/api/surveys/summary', 'location', (ctx) => {
+    router.get('/api/surveys/summary', 'location', async (ctx) => {
       const days = Math.min(730, Math.max(1, Math.round(num(ctx.query.get('days'), 90))));
       const from = new Date(Date.now() - days * 864e5).toISOString();
-      return { days, csat: csatSummary(ctx.locationId, from), nps: npsStats(ctx.locationId, from) };
+      return { days, csat: (await csatSummary(ctx.locationId, from)), nps: (await npsStats(ctx.locationId, from)) };
     });
 
     const npsTick = async () => {
@@ -397,7 +400,7 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
         now(),
         now(),
       );
-      logActivity(app, x.c.location_id, x.contact.id, 'nps.received', `NPS "${x.c.name}": ${score}/10`, { campaignId: x.c.id, score });
+      await logActivity(app, x.c.location_id, x.contact.id, 'nps.received', `NPS "${x.c.name}": ${score}/10`, { campaignId: x.c.id, score });
       app.events.emit(x.c.location_id, 'nps.received', { contactId: x.contact.id, campaignId: x.c.id, score, comment });
       return surveyPage('Thank you!', `<div class="ok"><div class="big">🙏</div><h1>Thank you for your reply!</h1><p class="muted">You gave a score of ${score} out of 10.</p></div>`, (await colorOf(x.c.location_id)));
     });

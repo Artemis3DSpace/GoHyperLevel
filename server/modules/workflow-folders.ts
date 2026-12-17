@@ -150,7 +150,7 @@ export const workflowFoldersModule: Module = {
       if (own.length !== ids.length) throw bad('Unknown workflow');
       if (action === 'move') {
         const fid = ctx.body?.folder_id ? String(ctx.body.folder_id) : null;
-        if (fid && !folder(ctx.locationId, fid)) throw bad('Folder not found');
+        if (fid && !(await folder(ctx.locationId, fid))) throw bad('Folder not found');
         const n = (await db.run(`UPDATE workflows SET folder_id = ? WHERE location_id = ? AND id IN (${ids.map(() => '?').join(',')})`, fid, ctx.locationId, ...ids)).changes;
         return { count: n, failed: [] };
       }

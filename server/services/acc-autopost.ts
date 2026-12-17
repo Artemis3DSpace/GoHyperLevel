@@ -178,7 +178,7 @@ export async function ensureIssued(app: App, locationId: string, inv: any, setti
     contact_id: inv.contact_id ?? null,
     actor: credit ? 'Automatik (Gutschrift)' : 'Automatik (Rechnung)',
   }));
-  if (warnings.length) trail(app, locationId, null, 'autopost.warning', out.entry.id, warnings.join('; '));
+  if (warnings.length) await trail(app, locationId, null, 'autopost.warning', out.entry.id, warnings.join('; '));
   return out.entry;
 }
 
@@ -244,12 +244,12 @@ export async function syncInvoices(app: App, locationId: string, opts: { invoice
         const e = (await entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`));
         if (e && !e.reversed_by) {
           const storno = inv.storno_id ? (await app.db.get<{ number: string }>('SELECT number FROM invoices WHERE id = ? AND location_id = ?', inv.storno_id, locationId)) : undefined;
-          stornoEntry(app, locationId, e.id, { reason: storno ? `Stornorechnung ${storno.number}` : 'Rechnung storniert', user: { id: null, name: 'Automatik (Rechnung)' } });
+          await stornoEntry(app, locationId, e.id, { reason: storno ? `Stornorechnung ${storno.number}` : 'Rechnung storniert', user: { id: null, name: 'Automatik (Rechnung)' } });
           out.cancelled++;
         }
         continue;
       }
-      const had = !!entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`);
+      const had = !!(await entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`));
       const issued = (await ensureIssued(app, locationId, inv, settings));
       if (!issued) continue;
       if (!had) out.posted++;
@@ -259,16 +259,16 @@ export async function syncInvoices(app: App, locationId: string, opts: { invoice
         // every recorded payment on its own entry (partial payments); payments the bank import booked itself are skipped
         for (const p of (await app.db.all<any>(`SELECT * FROM invoice_payments WHERE invoice_id = ? ORDER BY created_at, rowid`, inv.id))) {
           const key = `invoice:${inv.id}:pay:${p.id}`;
-          if (p.kind === 'payment' && p.source !== 'bank' && !entryBySourceKey(app, locationId, key)) {
+          if (p.kind === 'payment' && p.source !== 'bank' && !(await entryBySourceKey(app, locationId, key))) {
             const via = viaStripe || (settings.autopost.stripe && /^stripe/i.test(p.method)) ? 'stripe' : 'bank';
             if ((await postInvoicePayment(app, locationId, inv, { date: (await day(app, locationId, p.paid_at)), amount_cents: p.amount_cents, via, key }))) out.payments++;
           } else if (p.kind === 'reversal') {
             const orig = (await entryBySourceKey(app, locationId, `invoice:${inv.id}:pay:${p.reverses_id}`));
-            if (orig && !orig.reversed_by) stornoEntry(app, locationId, orig.id, { reason: 'Zahlung zurückgenommen', user: { id: null, name: 'Automatik (Zahlung)' } });
+            if (orig && !orig.reversed_by) await stornoEntry(app, locationId, orig.id, { reason: 'Zahlung zurückgenommen', user: { id: null, name: 'Automatik (Zahlung)' } });
           } else if (p.kind === 'skonto') {
             // a Skonto deduction has no bank movement: the difference stays open on the receivable until the advisor clears it (said once)
             const detail = `${inv.number}: Skonto-Abzug von ${(p.amount_cents / 100).toFixed(2)} € nicht gebucht – die Differenz bleibt auf dem Forderungskonto offen (Erlösschmälerung mit dem Steuerberater klären)`;
-            if (!(await app.db.get(`SELECT 1 AS x FROM acc_audit WHERE location_id = ? AND action = 'autopost.warning' AND detail = ?`, locationId, detail))) trail(app, locationId, null, 'autopost.warning', issued.id, detail);
+            if (!(await app.db.get(`SELECT 1 AS x FROM acc_audit WHERE location_id = ? AND action = 'autopost.warning' AND detail = ?`, locationId, detail))) await trail(app, locationId, null, 'autopost.warning', issued.id, detail);
           }
         }
         // invoices paid the old way (no payment rows): the open balance is booked as one payment
@@ -281,7 +281,7 @@ export async function syncInvoices(app: App, locationId: string, opts: { invoice
         seenErrors.add(`${locationId}|${msg}`);
         console.error('[accounting] autopost', msg);
         try {
-          trail(app, locationId, null, 'autopost.error', null, msg);
+          await trail(app, locationId, null, 'autopost.error', null, msg);
         } catch {
           /* trail is best effort */
         }
@@ -303,7 +303,7 @@ export async function bookStripePayout(app: App, locationId: string, payout: any
   const cur = String(payout?.currency ?? 'eur').toUpperCase();
   if (!payout?.id || !Number.isInteger(amount) || amount <= 0) return { handled: 'ignored' };
   if (cur !== 'EUR') {
-    trail(app, locationId, null, 'autopost.error', null, `Stripe-Auszahlung ${payout.id} in ${cur} nicht gebucht (nur EUR)`);
+    await trail(app, locationId, null, 'autopost.error', null, `Stripe-Auszahlung ${payout.id} in ${cur} nicht gebucht (nur EUR)`);
     return { handled: 'ignored' };
   }
   const m = settings.mapping;
@@ -367,7 +367,7 @@ export async function bookStripeRefund(app: App, locationId: string, e: { invoic
   const settings = (await getSettings(app, locationId));
   if (!settings.enabled || !settings.autopost.stripe || !e.invoiceId) return { handled: 'ignored' };
   const inv = (await app.db.get<any>('SELECT * FROM invoices WHERE id = ? AND location_id = ?', e.invoiceId, locationId));
-  if (!inv || !entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`)) return { handled: 'ignored' };
+  if (!inv || !(await entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`))) return { handled: 'ignored' };
   // payment.refunded carries the refunded total so far: book the part not booked yet.
   const booked = (await app.db.get<{ s: number }>(`SELECT COALESCE(SUM(json_extract(postings, '$[0].amount_cents')), 0) AS s FROM acc_entries WHERE location_id = ? AND source_key LIKE ?`, locationId, `refund:${inv.id}:%`))?.s ?? 0;
   const amount = Number(e.amount_cents ?? 0) - booked;

@@ -59,7 +59,7 @@ export const fieldCleanupModule: Module = {
       const counts = new Map(
         (await db
           .all<{ key: string; n: number }>(
-            `SELECT j.key AS key, COUNT(*) AS n FROM contacts c, json_each(CASE WHEN json_valid(c.custom) THEN c.custom ELSE '{}' END) j
+            `SELECT j.key AS key, COUNT(*) AS n FROM contacts c, json_each(CASE WHEN json_valid(c.custom) = 1 THEN c.custom ELSE '{}' END) j
              WHERE c.location_id = ? AND j.value IS NOT NULL AND j.value != '' AND j.value != '[]' GROUP BY j.key`,
             locationId,
           ))

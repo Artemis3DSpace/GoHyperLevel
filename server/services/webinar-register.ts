@@ -120,7 +120,7 @@ export async function registerContact(app: App, w: Webinar, input: RegisterInput
     contact = r.contact;
     const have = (await existing(contact));
     if (have) return (await reuse(app, w, have, contact, tz));
-  } else if (w.settings.registration.tags.length) addTags(app, w.location_id, contact.id, w.settings.registration.tags);
+  } else if (w.settings.registration.tags.length) await addTags(app, w.location_id, contact.id, w.settings.registration.tags);
   if (input.phone && contact && !contact.phone) await app.db.run('UPDATE contacts SET phone = ? WHERE id = ? AND phone = ?', String(input.phone).slice(0, 40), contact.id, '');
 
   const row: Record<string, unknown> = {
@@ -142,7 +142,13 @@ export async function registerContact(app: App, w: Webinar, input: RegisterInput
   const links = linksOf(app, w, reg.id);
   await logActivity(app, w.location_id, contact.id, 'webinar.registered', `Registered for the webinar ‘${w.title}’ (${whenText(start, tz)})`, { webinar_id: w.id, session: start });
   app.events.emit(w.location_id, 'webinar.registered', eventData(app, w, reg, contact, { join_url: links.join_url, replay_url: links.replay_url }));
-  if (!input.silent) void sendConfirmation(app, w, reg).catch((e) => console.error('[webinar] confirmation:', e));
+  if (!input.silent) {
+    try {
+      await sendConfirmation(app, w, reg);
+    } catch (e) {
+      console.error('[webinar] confirmation:', e);
+    }
+  }
   if (w.settings.registration.notify_team) void notifyTeam(app, w.location_id, `Neue Webinar-Anmeldung: ${w.title}`, `${contact.first_name} ${contact.last_name} <${contact.email}>\nTermin: ${whenText(start, (await webinarTz(app, w)))}`).catch(() => undefined);
   return { registration: reg, contact, created: true, session: { start, kind } };
 }
@@ -174,7 +180,7 @@ const linksOnly = (app: App, w: Webinar, reg: Registration) => {
 export async function cancelRegistration(app: App, w: Webinar, reg: Registration, by: string) {
   if (reg.status === 'cancelled') return;
   await app.db.run(`UPDATE webinar_registrations SET status = 'cancelled' WHERE id = ?`, reg.id);
-  logActivity(app, w.location_id, reg.contact_id, 'webinar.cancelled', `Webinar-Anmeldung „${w.title}“ abgesagt (${by})`, { webinar_id: w.id, session: reg.session_start });
+  await logActivity(app, w.location_id, reg.contact_id, 'webinar.cancelled', `Webinar-Anmeldung „${w.title}“ abgesagt (${by})`, { webinar_id: w.id, session: reg.session_start });
 }
 
 // --- e-mail and SMS --------------------------------------------------------------------------------
