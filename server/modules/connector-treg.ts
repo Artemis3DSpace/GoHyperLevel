@@ -10,11 +10,11 @@ import { registerActionMeta } from '../services/wfx-kit.js';
  * Paid provider execution remains gated by env ALLOW_PAID_PROVIDER_CALLS (Fusion policy).
  */
 
-function base(cfg: ConnectorConfig): string {
+export function tregBase(cfg: ConnectorConfig): string {
   return (cfg.base_url || '').replace(/\/$/, '');
 }
 
-function headers(cfg: ConnectorConfig): Record<string, string> {
+export function tregHeaders(cfg: ConnectorConfig): Record<string, string> {
   const h: Record<string, string> = { accept: 'application/json' };
   if (cfg.token) {
     if (cfg.token.trimStart().startsWith('treg_session=')) h.cookie = cfg.token;
@@ -23,11 +23,11 @@ function headers(cfg: ConnectorConfig): Record<string, string> {
   return h;
 }
 
-async function tregGet(app: App, cfg: ConnectorConfig, path: string) {
-  const url = `${base(cfg)}${path.startsWith('/') ? path : `/${path}`}`;
+export async function tregGet(app: App, cfg: ConnectorConfig, path: string) {
+  const url = `${tregBase(cfg)}${path.startsWith('/') ? path : `/${path}`}`;
   const res = await connectorFetch(app)(url, {
     method: 'GET',
-    headers: headers(cfg),
+    headers: tregHeaders(cfg),
     timeoutMs: 10_000,
     maxBytes: 2 * 1024 * 1024,
   });
@@ -35,7 +35,7 @@ async function tregGet(app: App, cfg: ConnectorConfig, path: string) {
 }
 
 async function test(app: App, cfg: ConnectorConfig): Promise<string> {
-  if (!base(cfg)) throw new Error('Treg base URL missing');
+  if (!tregBase(cfg)) throw new Error('Treg base URL missing');
   const meta = await tregGet(app, cfg, '/meta');
   const platforms = await tregGet(app, cfg, '/catalog/platforms');
   if (cfg.token) await tregGet(app, cfg, '/auth/me');
@@ -88,6 +88,14 @@ export const connectorTregModule: Module = {
           placeholder: 'Treg API token or treg_session=…',
           help: 'Server-side only. Leave empty for public catalogue endpoints when the instance allows it.',
         },
+        {
+          key: 'max_cost_usd',
+          label: 'Maximum spend per provider call (USD)',
+          required: false,
+          placeholder: '0.50',
+          help: 'Sent to Treg as X-Treg-Route-Max-Cost. Defaults to 0.50 USD.',
+          max: 20,
+        },
       ],
       test,
       guide: [
@@ -128,12 +136,12 @@ export const connectorTregModule: Module = {
       const cfg = cfgOrThrow(app, ctx.locationId);
       try {
         const detail = await test(app, cfg);
-        return { status: 'connected', detail, base_url: base(cfg) };
+        return { status: 'connected', detail, base_url: tregBase(cfg) };
       } catch (e) {
         return {
           status: 'degraded',
           detail: e instanceof Error ? e.message : String(e),
-          base_url: base(cfg),
+          base_url: tregBase(cfg),
         };
       }
     });
