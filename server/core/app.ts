@@ -78,6 +78,8 @@ export interface App {
   tick(): Promise<void>;
   baseUrl(): string;
   location(id: string): Promise<LocationRow | undefined>;
+  /** Raw HTTP mounts (Better Auth runtime): prefix + Web Request handler, checked after registered routes. */
+  mounts: { prefix: string; handler: (req: Request) => Promise<Response> }[];
   /** Host-based rewrites (custom funnel domains): return a new path, or undefined to pass. */
   rewrites: ((host: string, path: string) => string | undefined | Promise<string | undefined>)[];
   /** Run after authentication on every non-public route; throw an HttpError to refuse. */
@@ -179,6 +181,7 @@ export async function createApp(config: Config, modules: Module[]) {
     },
     // A module (agency white-label) may serve links from another domain once it is live.
     baseUrl: () => (app.services.publicBaseUrl?.() ?? config.baseUrl).replace(/\/$/, ''),
+    mounts: [],
     rewrites: [],
     guards: [],
     bearerAuth: [],
@@ -430,6 +433,43 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
 
   const found = app.router.match(method, path);
   if (!found) {
+    // Explicit Web Request mounts (Better Auth): exact GoHyperLevel routes above always take precedence.
+    for (const mount of app.mounts) {
+      if (path === mount.prefix || path.startsWith(`${mount.prefix}/`)) {
+        seen.route = `${mount.prefix}/*`;
+        try {
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(req.headers)) {
+            if (v === undefined) continue;
+            if (Array.isArray(v)) for (const item of v) headers.append(k, item);
+            else headers.set(k, v);
+          }
+          let body: BodyInit | undefined;
+          if (!bodylessMethod(method)) {
+            const raw = await readBodyBuffer(req, PUBLIC_BODY_LIMIT);
+            if (raw.length) body = new Uint8Array(raw);
+          }
+          const target = new URL(req.url ?? '/', app.config.baseUrl);
+          const response = await mount.handler(new Request(target, { method, headers, body }));
+          res.statusCode = response.status;
+          for (const [k, v] of response.headers) {
+            if (k.toLowerCase() !== 'set-cookie') res.setHeader(k, v);
+          }
+          const setCookies = typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : [];
+          if (setCookies.length) res.setHeader('set-cookie', setCookies);
+          else {
+            const single = response.headers.get('set-cookie');
+            if (single) res.setHeader('set-cookie', single);
+          }
+          const buffer = Buffer.from(await response.arrayBuffer());
+          return void res.end(buffer);
+        } catch (e) {
+          console.error(`[mount ${mount.prefix}]`, e);
+          if (!res.headersSent) return send(res, 500, { error: 'Interner Fehler' });
+          return void res.end();
+        }
+      }
+    }
     // The web app's files: GET and HEAD alike (a HEAD request used to get a 404 JSON with no-store).
     if ((method === 'GET' || method === 'HEAD') && !path.startsWith('/api/')) {
       return serveStatic(req, res, {
@@ -494,6 +534,7 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
         return false;
       },
       relay: isRelay,
+      resolveSession: app.services.betterAuth ? (cookieHeader) => app.services.betterAuth.getSession(cookieHeader) : undefined,
     });
   } catch (e) {
     if (e instanceof HttpError) {

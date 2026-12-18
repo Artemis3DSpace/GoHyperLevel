@@ -47,10 +47,12 @@ type Options = {
   store: AuthenticationStore;
   bearer: (ctx: Ctx, value: string, auth: Auth) => boolean | Promise<boolean>;
   relay: (ctx: Ctx) => boolean;
+  /** Better Auth session lookup on the request's cookie header (returns the GoHyperLevel user id). */
+  resolveSession?: (cookieHeader: string) => Promise<{ id: string } | null>;
 };
 
 /** Existing request authentication rules, independent of a particular database implementation. */
-export async function authenticateRequest(ctx: Ctx, auth: Auth, { store, bearer, relay }: Options): Promise<void> {
+export async function authenticateRequest(ctx: Ctx, auth: Auth, { store, bearer, relay, resolveSession }: Options): Promise<void> {
   if (auth === 'public') return;
   const supplied = String(ctx.req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
   if (supplied) {
@@ -74,8 +76,13 @@ export async function authenticateRequest(ctx: Ctx, auth: Auth, { store, bearer,
     if (key.scope === 'read') ctx.scope = 'read';
     return;
   }
+  let row: Row | undefined;
+  if (resolveSession) {
+    const baSession = await resolveSession(String(ctx.req.headers.cookie ?? ''));
+    if (baSession?.id) row = await store.user(baSession.id);
+  }
   const sid = ctx.cookies[SESSION_COOKIE];
-  const row = sid ? await store.sessionUser(sha256(sid), new Date().toISOString()) : undefined;
+  if (!row) row = sid ? await store.sessionUser(sha256(sid), new Date().toISOString()) : undefined;
   if (!row) throw new HttpError(401, 'Nicht angemeldet');
   if (ctx.method !== 'GET' && ctx.req.headers[CSRF_HEADER] !== '1') throw new HttpError(403, 'CSRF-Schutz: Header fehlt');
   const user = principal(row);

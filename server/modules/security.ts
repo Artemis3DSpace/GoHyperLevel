@@ -3,6 +3,7 @@ import type { App, Module } from '../core/app.js';
 import { SESSION_COOKIE } from '../core/app.js';
 import { HttpError, notFound, type Ctx, clampLimit } from '../core/http.js';
 import { id, now, sha256 } from '../core/util.js';
+import { betterAuthOf, clearBetterAuthCookie } from './better-auth.js';
 
 /**
  * Security: an audit log of every write (who, how – session, API key, agency key, MCP – from where,
@@ -155,17 +156,38 @@ export const securityModule: Module = {
       const row = (await db.all('SELECT token_hash FROM sessions WHERE user_id = ?', ctx.user!.id)).find((s) => handle(s.token_hash) === ctx.params.id);
       if (!row) throw notFound();
       await db.run('DELETE FROM sessions WHERE token_hash = ?', row.token_hash);
+      const cur = sha256(ctx.cookies[SESSION_COOKIE] ?? '');
+      const ba = betterAuthOf(app);
+      if (ba) {
+        const cookieHeader = String(ctx.req.headers.cookie ?? '');
+        if (row.token_hash === cur) {
+          await ba.signOut(cookieHeader);
+          clearBetterAuthCookie(app, ctx);
+        } else if (await ba.getSession(cookieHeader)) {
+          await ba.revokeOtherSessions(cookieHeader);
+        } else {
+          await ba.revokeUserSessions(ctx.user!.id);
+        }
+      }
       return { ok: true };
     });
     router.post('/api/me/sessions/revoke-others', 'user', async (ctx) => {
       if (ctx.via !== 'session') throw new HttpError(403, 'Nur mit Anmeldung');
       const cur = sha256(ctx.cookies[SESSION_COOKIE] ?? '');
       const n = (await db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', ctx.user!.id, cur)).changes;
+      const ba = betterAuthOf(app);
+      if (ba) {
+        const cookieHeader = String(ctx.req.headers.cookie ?? '');
+        if (await ba.getSession(cookieHeader)) await ba.revokeOtherSessions(cookieHeader);
+        else await ba.revokeUserSessions(ctx.user!.id);
+      }
       return { ok: true, revoked: n };
     });
     router.post('/api/users/:id/sessions/revoke', 'admin', async (ctx) => {
       if (!(await db.get('SELECT id FROM users WHERE id = ?', ctx.params.id))) throw notFound();
-      return { ok: true, revoked: (await db.run('DELETE FROM sessions WHERE user_id = ?', ctx.params.id)).changes };
+      const revoked = (await db.run('DELETE FROM sessions WHERE user_id = ?', ctx.params.id)).changes;
+      await betterAuthOf(app)?.revokeUserSessions(ctx.params.id);
+      return { ok: true, revoked };
     });
   },
 };

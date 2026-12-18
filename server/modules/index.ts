@@ -9,6 +9,7 @@ import { campaignsModule } from './campaigns.js';
 import { contactsModule } from './contacts.js';
 import { conversationsModule } from './conversations.js';
 import { coreModule } from './core.js';
+import { betterAuthModule } from './better-auth.js';
 import { dashboardModule } from './dashboard.js';
 import { formsModule } from './forms.js';
 import { formLibraryModule } from './form-library.js';
@@ -355,6 +356,7 @@ import { cloudSitesModule } from './cloud-sites.js';
  */
 export const MODULES: Module[] = [
   coreModule,
+  betterAuthModule,
   contactsModule,
   pipelinesModule,
   calendarsModule,

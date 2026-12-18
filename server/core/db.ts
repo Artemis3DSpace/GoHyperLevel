@@ -114,6 +114,11 @@ export class Db {
   private current(): SqlHandle | TxHandle {
     return this.txStore.getStore() ?? this.sql;
   }
+
+  /** Shared postgres.js pool for adapters (Better Auth Drizzle) that must honor the same schema search_path. */
+  get client() {
+    return this.sql;
+  }
   /** Runs `fn` outside the current transaction context (used for deferred event listeners). */
   runOutsideTransaction<T>(fn: () => T): T {
     return this.txStore.exit(fn);
