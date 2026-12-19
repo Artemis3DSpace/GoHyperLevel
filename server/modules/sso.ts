@@ -4,8 +4,8 @@ import { parseJson } from '../core/db.js';
 import { HttpError, bad, html, notFound, redirect, str, type Ctx } from '../core/http.js';
 import { publicPage } from '../core/page.js';
 import { escapeHtml } from '../core/template.js';
-import { hashPassword, id, now, sha256, token, verifyPassword } from '../core/util.js';
-import { betterAuthOf } from './better-auth.js';
+import { hashPasswordAsync, id, now, sha256, token, verifyPassword } from '../core/util.js';
+import { betterAuthOf, revokeOtherSessionsForCurrent } from './better-auth.js';
 import { JoseError, JwksCache, verifyIdToken } from '../services/jose.js';
 import { cleanPerms, domainList, emailDomain, PolicyError, socialReady } from '../services/login-policy.js';
 import { exchangeCode as oauthExchange, pkcePair } from '../services/oauth.js';
@@ -329,6 +329,7 @@ export const ssoModule: Module = {
       const m = mappingFor(r, groups);
       const role = u.role === 'admin' && m.role !== 'admin' && (await lastAdmin(u.id)) ? 'admin' : m.role;
       await db.run('UPDATE users SET role = ?, locations = ?, permissions = ? WHERE id = ?', role, JSON.stringify(m.locations), role === 'admin' || m.permissions === null ? null : JSON.stringify(m.permissions), u.id);
+      await betterAuthOf(app)?.syncOrganizations();
     }
     async function mayLink(p: Prov, u: any, auto: boolean): Promise<boolean> {
       if (p.kind === 'oidc') return p.row.location_id ? onlyClientOf(u, p.row.location_id) : true;
@@ -546,9 +547,14 @@ export const ssoModule: Module = {
       if (u.password_set) throw bad('Du hast schon ein Passwort – ändere es mit dem aktuellen Passwort');
       const pw = str(ctx.body.password, 'Passwort', { required: true, max: 200 });
       if (pw.length < 8) throw bad('Passwort braucht mindestens 8 Zeichen');
-      const hash = hashPassword(pw);
+      const hash = await hashPasswordAsync(pw);
       await db.run('UPDATE users SET password_hash = ?, password_set = 1 WHERE id = ?', hash, u.id);
-      await betterAuthOf(app)?.syncLegacyUser({ ...u, password_hash: hash, password_set: 1 });
+      const ba = betterAuthOf(app);
+      if (ba) {
+        await ba.syncLegacyUser({ ...u, password_hash: hash, password_set: 1 });
+        // Setting a first password is a credential change: sign out every other device in both stores.
+        await revokeOtherSessionsForCurrent(app, ctx, u.id);
+      }
       return { ok: true };
     });
 

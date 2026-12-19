@@ -1,5 +1,5 @@
 import { asyncMap } from '../core/async.js';
-import { SESSION_COOKIE, type LocationRow, type Module } from '../core/app.js';
+import { type LocationRow, type Module } from '../core/app.js';
 import { HttpError, bad, html, notFound, redirect, type Ctx } from '../core/http.js';
 import { publicPage } from '../core/page.js';
 import { PERMISSIONS } from '../core/permissions.js';
@@ -11,7 +11,8 @@ import { isCloudPlanId } from '../services/cloud.js';
 import { applySnapshot, validateSnapshot } from '../services/snapshots.js';
 import { getBranding } from './agency.js';
 import { cloudEnabled } from './cloud.js';
-import { createLocation } from './core.js';
+import { createLocation, startSession } from './core.js';
+import { betterAuthOf } from './better-auth.js';
 import { fetchSubscription, fromStripeSub, logSaasEvent, planById, saasSettings, saasStripe, stripeKeyOf, upsertSubscription } from './saas.js';
 
 /**
@@ -26,7 +27,6 @@ import { fetchSubscription, fromStripeSub, logSaasEvent, planById, saasSettings,
 
 const SIGNUP_COOKIE = 'pghl_signup';
 const INVITE_DAYS = 7;
-const SESSION_DAYS = 30;
 
 /** Per-IP throttle for signups (each paid one is a Stripe call). */
 const hits = new Map<string, number[]>();
@@ -203,6 +203,12 @@ export const saasSignupModule: Module = {
         // No usable password at all ('!…' never verifies) until the invite is accepted.
         await db.insert('users', { ...user, password_hash: `!unset-${token(12)}` });
         isNew = true;
+      }
+      user = (await db.get('SELECT * FROM users WHERE id = ?', user.id))!;
+      const ba = betterAuthOf(app);
+      if (ba) {
+        await ba.syncLegacyUser(user);
+        await ba.syncOrganizations();
       }
       const fields = stripe?.sub
         ? await fromStripeSub(app, stripe.sub)
@@ -424,12 +430,16 @@ ${error ? `<div class="error" role="alert">${escapeHtml(error)}</div>` : ''}
       // Claim the link first: two parallel posts can't both set a password with one single-use link.
       if (!(await db.run('UPDATE saas_invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', now(), sha256(ctx.params.token))).changes) return expired();
       await db.run('UPDATE saas_invites SET used_at = ? WHERE user_id = ? AND used_at IS NULL', now(), found.user.id);
-      await db.run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPasswordAsync(pw), found.user.id);
-      await db.run('DELETE FROM sessions WHERE user_id = ?', found.user.id);
-      const t = token(32);
-      await db.insert('sessions', { token_hash: sha256(t), user_id: found.user.id, created_at: now(), expires_at: new Date(Date.now() + SESSION_DAYS * 864e5).toISOString() });
-      await app.services.onSessionStart?.(sha256(t), ctx, found.user.id);
-      ctx.setCookie(SESSION_COOKIE, t, { maxAge: SESSION_DAYS * 86400 });
+      const pwHash = await hashPasswordAsync(pw);
+      await db.run('UPDATE users SET password_hash = ?, password_set = 1 WHERE id = ?', pwHash, found.user.id);
+      const ba = betterAuthOf(app);
+      if (ba) {
+        await ba.syncLegacyUser({ ...found.user, password_hash: pwHash, password_set: 1 });
+        await ba.revokeUserSessions(found.user.id);
+      } else {
+        await db.run('DELETE FROM sessions WHERE user_id = ?', found.user.id);
+      }
+      await startSession(ctx, app, found.user.id);
       await logSaasEvent(app, found.inv.location_id, 'invite_accepted', found.user.email);
       return redirect('/app', 303);
     });

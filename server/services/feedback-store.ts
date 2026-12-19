@@ -109,6 +109,7 @@ export async function ensureSupport(app: App): Promise<{ locationId: string; pip
     const hs = (await loadHelpdeskSettings(app, loc));
     await saveHelpdeskSettings(app, loc, { ...hs, csat: { ...hs.csat, enabled: false } });
     await saveFeedbackSettings(app, { ...(await loadFeedbackSettings(app)), support_location_id: loc });
+    await (app.services.betterAuth as { syncOrganizations?: () => Promise<void> } | undefined)?.syncOrganizations?.();
   }
   return { locationId: loc, pipelineId: (await ensurePipeline(app, loc)), created };
 }

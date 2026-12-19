@@ -12653,6 +12653,7 @@ export const sessionsInMigrationFull01 = migrationFull01.table("sessions", {
 	authMethod: text("auth_method").default('password').notNull(),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	authMfa: bigint("auth_mfa", { mode: "number" }).default(0).notNull(),
+	baSessionId: text("ba_session_id"),
 }, (table) => [
 	foreignKey({
 			columns: [table.userId],

@@ -13,6 +13,7 @@ import { renderMarkdown } from '../services/markdown.js';
 import { buildWikiPdf } from '../services/wiki-pdf.js';
 import type { PageRow } from '../services/wiki-store.js';
 import { createLocation } from './core.js';
+import { betterAuthOf } from './better-auth.js';
 import {
   appLink,
   cloudBrand,
@@ -196,6 +197,7 @@ export const cloudAccountModule: Module = {
         await db.run('DELETE FROM users WHERE id = ?', m.id);
         await forgetUser(app, m.id);
       });
+      await betterAuthOf(app)?.deleteUser(m.id);
       await logCloudEvent(app, t.id, 'member_removed', '');
       await app.services.audit?.({ ctx, action: 'cloud.team.remove', summary: m.email, locationId: t.location_id });
       return { ok: true };
@@ -279,6 +281,7 @@ export const cloudAccountModule: Module = {
           if (!rest.length && m.role !== 'owner') {
             await db.run('DELETE FROM users WHERE id = ?', m.id);
             await forgetUser(app, m.id);
+            await betterAuthOf(app)?.deleteUser(m.id);
           }
           else await db.update('users', m.id, { locations: rest });
         }

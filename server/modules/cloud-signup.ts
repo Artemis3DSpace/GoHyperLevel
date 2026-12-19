@@ -12,6 +12,7 @@ import { identityFromClaims, socialEndpoints, socialIssuerCheck } from '../servi
 import { applySnapshot, validateSnapshot } from '../services/snapshots.js';
 import type { Interval } from '../services/saas.js';
 import { createLocation, startSession } from './core.js';
+import { betterAuthOf } from './better-auth.js';
 import { clientConfig } from './oauth-connect.js';
 import {
   appLink,
@@ -194,6 +195,12 @@ export const cloudSignupModule: Module = {
         else await logCloudEvent(app, tid, 'subscribed', PLAN_INFO[signup.plan_key].name);
         return { tid, loc, userId };
       }));
+      const ba = betterAuthOf(app);
+      if (ba) {
+        const user = await db.get('SELECT * FROM users WHERE id = ?', out.userId);
+        if (user) await ba.syncLegacyUser(user);
+        await ba.syncOrganizations();
+      }
       await app.services.audit?.({ action: 'cloud.provisioned', summary: `${signup.company} (${signup.plan_key})`, userId: out.userId, locationId: out.loc.id, actor: 'Cloud-Anmeldung' });
       return out;
     }

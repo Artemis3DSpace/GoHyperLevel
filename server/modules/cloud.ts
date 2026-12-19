@@ -28,6 +28,7 @@ import { isReadOnly, readOnlyMessage, type Subscription } from '../services/saas
 import { isSecretKey, isWebhookSecret, keyHint, isLiveKey } from '../services/stripe.js';
 import { getBranding } from './agency.js';
 import { planById, saasSettings, saasStripe, stockCount, stripeKeyOf, subscriptionOf, upsertSubscription, usageOf } from './saas.js';
+import { betterAuthOf } from './better-auth.js';
 
 /**
  * Cloud mode (PGHL_CLOUD_MODE=1): the hosted service – self-serve signup, billing, tenants, operator console.
@@ -486,6 +487,11 @@ export async function eraseTenant(app: App, t: Tenant, why: string): Promise<{ r
     );
     await logCloudEvent(app, t.id, 'deleted', why);
   });
+  const ba = betterAuthOf(app);
+  if (ba) {
+    for (const uid of users) await ba.deleteUser(uid);
+    await ba.syncOrganizations();
+  }
   await app.services.audit?.({ action: 'cloud.deleted', summary: `${why} (${out.rows} Zeilen, ${out.files} Dateien)`, actor: 'Cloud', entityId: t.id });
   return out;
 }

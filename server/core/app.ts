@@ -444,6 +444,9 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
             if (Array.isArray(v)) for (const item of v) headers.append(k, item);
             else headers.set(k, v);
           }
+          // Trusted client address computed by the server; Better Auth handlers (origin checks, rate limits,
+          // lockouts, session device metadata) must not parse spoofable headers themselves.
+          headers.set('x-pghl-resolved-ip', ip);
           let body: BodyInit | undefined;
           if (!bodylessMethod(method)) {
             const raw = await readBodyBuffer(req, PUBLIC_BODY_LIMIT);
@@ -534,7 +537,8 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
         return false;
       },
       relay: isRelay,
-      resolveSession: app.services.betterAuth ? (cookieHeader) => app.services.betterAuth.getSession(cookieHeader) : undefined,
+      resolveSession: app.services.betterAuth ? (cookieHeader) => app.services.betterAuth.resolveSession(cookieHeader) : undefined,
+      linkedSessionActive: app.services.betterAuth ? (userId, sessionId) => app.services.betterAuth.isSessionActive(userId, sessionId) : undefined,
     });
   } catch (e) {
     if (e instanceof HttpError) {

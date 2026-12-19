@@ -15,10 +15,10 @@ import { snapshotInto } from './backups.js';
 import { eraseLocations } from '../services/cloud-export.js';
 import { forgetUser } from '../services/user-erase.js';
 import { fe } from '../i18n/fusion-en.js';
-import { betterAuthOf, clearBetterAuthCookie, type BetterAuthSessionCookie } from './better-auth.js';
+import { betterAuthOf, clearBetterAuthCookie, revokeOtherSessionsForCurrent, type BetterAuthSessionCookie } from './better-auth.js';
+import { accountLocked, checkPasswordPolicy as checkPassword, clearAccountFailures, clearLoginFailure, loginIpBlocked, recordAccountFailure, recordLoginFailure } from '../services/auth-guard.js';
 
 const SESSION_DAYS = 30;
-const loginAttempts = new Map<string, { n: number; until: number }>();
 
 /** Settings fields whose values are secrets: never sent back to the browser. */
 const SECRET_KEYS = ['pass', 'password', 'authToken', 'apiKey', 'secret', 'token', 'inbound_key'];
@@ -48,16 +48,12 @@ function userOut(u: any) {
   return { id: u.id, email: u.email, name: u.name, role: u.role, locations: JSON.parse(u.locations || '[]'), permissions: perms, created_at: u.created_at, totp_enabled: !!u.totp_enabled };
 }
 
-/** New passwords: 8 to 1024 characters (scrypt input stays bounded). */
-function checkPassword(v: unknown, field: string): string {
-  const pw = str(v, field, { required: true });
-  if (pw.length < 8) throw bad('Passwort braucht mindestens 8 Zeichen');
-  if (pw.length > 1024) throw bad('Passwort ist zu lang');
-  return pw;
-}
-
 /** Signs the browser in; returns the session's token hash. Lifetime: login policy (app.services.sessionDays) or 30 days. */
-export async function startSession(ctx: Ctx, app: App, userId: string): Promise<string> {
+export async function startSession(ctx: Ctx, app: App, userId: string, opts: { baSessionId?: string | null } = {}): Promise<string> {
+  // A Better Auth identity whose e-mail is not verified never receives a session through any login method.
+  // Migrated/legacy accounts without a Better Auth row keep working unchanged.
+  const baIdentity = await app.db.get<{ email_verified: boolean }>('SELECT email_verified FROM "user" WHERE id = ?', userId);
+  if (baIdentity && !baIdentity.email_verified) throw new HttpError(403, 'E-Mail-Adresse ist noch nicht bestätigt');
   const ba = betterAuthOf(app);
   const baCookieHeader = String(ctx.req.headers.cookie ?? '');
   // A different sign-in method in the same browser replaces any Better Auth session cookie.
@@ -67,25 +63,26 @@ export async function startSession(ctx: Ctx, app: App, userId: string): Promise<
   }
   // A session id the browser brought along (planted by someone else, or the previous user's) never survives a login.
   const old = ctx.cookies[SESSION_COOKIE];
-  if (old) await app.db.run('DELETE FROM sessions WHERE token_hash = ?', sha256(old));
+  if (old) {
+    const oldHash = sha256(old);
+    const oldRow = await app.db.get<{ ba_session_id?: string | null }>('SELECT ba_session_id FROM sessions WHERE token_hash = ?', oldHash);
+    if (oldRow?.ba_session_id) {
+      // The previous browser login was a linked Better Auth + legacy pair: end both, not just the mirror.
+      await app.db.run('DELETE FROM "session" WHERE id = ?', oldRow.ba_session_id);
+      await app.db.run('DELETE FROM sessions WHERE ba_session_id = ?', oldRow.ba_session_id);
+      if (!ba?.hasSessionCookie(baCookieHeader)) clearBetterAuthCookie(app, ctx);
+    } else {
+      await app.db.run('DELETE FROM sessions WHERE token_hash = ?', oldHash);
+    }
+  }
   const t = token(32);
   const days = Math.min(365, Math.max(1, Number(await app.services.sessionDays?.(userId)) || SESSION_DAYS));
   const expires = new Date(Date.now() + days * 864e5).toISOString();
-  await app.db.insert('sessions', { token_hash: sha256(t), user_id: userId, created_at: now(), expires_at: expires });
+  await app.db.insert('sessions', { token_hash: sha256(t), user_id: userId, created_at: now(), expires_at: expires, ba_session_id: opts.baSessionId ?? null });
   // Device info for "signed-in devices" (security module).
   await app.services.onSessionStart?.(sha256(t), ctx, userId);
   ctx.setCookie(SESSION_COOKIE, t, { maxAge: days * 86400 });
   return sha256(t);
-}
-
-/** Failed logins per account (on top of per-IP), so a botnet can't guess one password slowly. */
-const accountFails = new Map<string, number[]>();
-function accountLocked(email: string): boolean {
-  const t = Date.now();
-  const list = (accountFails.get(email) ?? []).filter((x) => t - x < 15 * 60_000);
-  if (accountFails.size > 100_000) accountFails.clear();
-  accountFails.set(email, list);
-  return list.length >= 10;
 }
 
 /**
@@ -214,9 +211,7 @@ export const coreModule: Module = {
     });
 
     router.post('/api/auth/login', 'public', async (ctx) => {
-      const key = ctx.ip;
-      const att = loginAttempts.get(key);
-      if (att && att.until > Date.now()) throw new HttpError(429, 'Zu viele Versuche, bitte kurz warten');
+      if (loginIpBlocked(ctx.ip)) throw new HttpError(429, 'Zu viele Versuche, bitte kurz warten');
       const email = str(ctx.body.email, 'E-Mail', { required: true, max: 320 }).toLowerCase();
       // Login policy (login-policy module): password sign-in off here, or SSO enforced for the domain.
       const refused = (await app.services.passwordRefused?.(ctx, email));
@@ -226,10 +221,7 @@ export const coreModule: Module = {
         throw new HttpError(429, 'Zu viele Fehlversuche für dieses Konto – bitte in 15 Minuten wieder');
       }
       const failed = async (what: string, userId?: string) => {
-        const n = (att?.n ?? 0) + 1;
-        loginAttempts.set(key, { n, until: n >= 5 ? Date.now() + 60_000 : 0 });
-        if (loginAttempts.size > 50_000) loginAttempts.clear();
-        accountFails.get(email)!.push(Date.now());
+        recordLoginFailure(ctx.ip, email);
         await app.services.audit?.({ ctx, action: what, summary: email, userId });
       };
       const u = (await db.get('SELECT * FROM users WHERE email = ?', email));
@@ -238,6 +230,12 @@ export const coreModule: Module = {
       if (!(await verifyPasswordAsync(password, u?.password_hash)) || !u) {
         await failed('login.failed', u?.id);
         throw new HttpError(401, 'E-Mail oder Passwort falsch');
+      }
+      // A Better Auth account that has not verified its e-mail must not enter through the legacy route either.
+      const baIdentity = await db.get<{ email_verified: boolean }>('SELECT email_verified FROM "user" WHERE id = ?', u.id);
+      if (baIdentity && !baIdentity.email_verified) {
+        await app.services.audit?.({ ctx, action: 'login.unverified', summary: email, userId: u.id });
+        throw new HttpError(403, 'E-Mail-Adresse ist noch nicht bestätigt');
       }
       // Optional second factor (twofactor module): ask for the code before starting a session.
       const second = (await app.services.secondFactor?.(u, ctx.body.code, ctx)) ?? 'ok';
@@ -248,8 +246,6 @@ export const coreModule: Module = {
         await failed('login.2fa_failed', u.id);
         throw new HttpError(401, 'Code falsch');
       }
-      loginAttempts.delete(key);
-      accountFails.delete(email);
       if (needsRehash(u.password_hash)) {
         const rehashed = await hashPasswordAsync(password);
         await db.run('UPDATE users SET password_hash = ? WHERE id = ?', rehashed, u.id);
@@ -259,6 +255,7 @@ export const coreModule: Module = {
       // modules that still read sessions (device list, login policy) and as a fallback for non-BA clients.
       const ba = betterAuthOf(app);
       let baSessionCookie: BetterAuthSessionCookie | undefined;
+      let baSessionId: string | null = null;
       if (ba) {
         await ba.syncLegacyUser(u);
         const headers = new Headers();
@@ -268,28 +265,40 @@ export const coreModule: Module = {
         if (ctx.ip) headers.set('x-forwarded-for', ctx.ip);
         try {
           const result = await ba.signInEmail({ email: u.email, password, headers });
+          if (result.response?.user?.id && String(result.response.user.id) !== String(u.id)) {
+            if (result.sessionId) await db.run('DELETE FROM "session" WHERE id = ?', result.sessionId);
+            await failed('login.failed', u.id);
+            throw new HttpError(403, 'Anmeldung nicht erlaubt');
+          }
           baSessionCookie = ba.sessionCookieFromHeaders(result.headers);
+          baSessionId = result.sessionId ?? null;
         } catch (e) {
           const err = e as { status?: string; statusCode?: number };
-          if (err?.status === 'UNAUTHORIZED' || err?.statusCode === 401) throw new HttpError(401, 'E-Mail oder Passwort falsch');
+          if (err?.status === 'UNAUTHORIZED' || err?.statusCode === 401) {
+            await failed('login.failed', u.id);
+            throw new HttpError(401, 'E-Mail oder Passwort falsch');
+          }
+          if (err?.status === 'FORBIDDEN' || err?.statusCode === 403) throw new HttpError(403, 'E-Mail-Adresse ist noch nicht bestätigt');
           if (err?.status === 'TOO_MANY_REQUESTS' || err?.statusCode === 429) throw new HttpError(429, 'Zu viele Versuche, bitte kurz warten');
           throw e;
         }
       }
-      await startSession(ctx, app, u.id);
+      await startSession(ctx, app, u.id, { baSessionId });
       if (baSessionCookie) ctx.setCookie(baSessionCookie.name, baSessionCookie.value, { maxAge: baSessionCookie.maxAge });
+      clearLoginFailure(ctx.ip, email);
       await app.services.audit?.({ ctx, action: 'login', summary: u.email, userId: u.id, actor: u.name });
       return { user: userOut(u) };
     });
 
     router.post('/api/auth/logout', 'user', async (ctx) => {
-      const sid = ctx.cookies[SESSION_COOKIE];
-      if (sid) await createAuthenticationStore(db).revokeSession(sha256(sid));
       const ba = betterAuthOf(app);
       if (ba) {
+        // Revokes the Better Auth session, its linked legacy mirror row(s) and any legacy cookie session.
         await ba.signOut(String(ctx.req.headers.cookie ?? ''));
         clearBetterAuthCookie(app, ctx);
       }
+      const sid = ctx.cookies[SESSION_COOKIE];
+      if (sid) await createAuthenticationStore(db).revokeSession(sha256(sid));
       ctx.setCookie(SESSION_COOKIE, '', { maxAge: 0 });
       return { ok: true };
     });
@@ -309,25 +318,21 @@ export const coreModule: Module = {
     router.post('/api/me/password', 'user', async (ctx) => {
       const u = (await db.get('SELECT * FROM users WHERE id = ?', ctx.user!.id))!;
       // A stolen session must not be able to guess the current password at full speed.
-      if (accountLocked(`pw:${u.id}`)) throw new HttpError(429, 'Zu viele Fehlversuche – bitte in 15 Minuten wieder');
+      const lockKey = `pw:${u.id}`;
+      if (accountLocked(lockKey)) throw new HttpError(429, 'Zu viele Fehlversuche – bitte in 15 Minuten wieder');
       if (!(await verifyPasswordAsync(String(ctx.body.current ?? '').slice(0, 1024), u.password_hash))) {
-        accountFails.get(`pw:${u.id}`)!.push(Date.now());
+        recordAccountFailure(lockKey);
         throw bad('Aktuelles Passwort falsch');
       }
+      clearAccountFailures(lockKey);
       const next = checkPassword(ctx.body.next, 'Neues Passwort');
       const nextHash = await hashPasswordAsync(next);
       await db.run('UPDATE users SET password_hash = ? WHERE id = ?', nextHash, u.id);
       await app.services.audit?.({ ctx, action: 'me.password.change', summary: u.email });
-      // Other devices must sign in again with the new password.
-      const sid = ctx.cookies[SESSION_COOKIE];
-      await db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', u.id, sid ? sha256(sid) : '');
+      // Other devices must sign in again with the new password; the current login stays.
       const ba = betterAuthOf(app);
-      if (ba) {
-        await ba.syncLegacyUser({ ...u, password_hash: nextHash });
-        const cookieHeader = String(ctx.req.headers.cookie ?? '');
-        if (await ba.getSession(cookieHeader)) await ba.revokeOtherSessions(cookieHeader);
-        else await ba.revokeUserSessions(u.id);
-      }
+      if (ba) await ba.syncLegacyUser({ ...u, password_hash: nextHash });
+      await revokeOtherSessionsForCurrent(app, ctx, u.id);
       return { ok: true };
     });
 
@@ -373,12 +378,13 @@ export const coreModule: Module = {
       }
       // A password set by the admin (lost or leaked password) signs the person out everywhere else.
       if (patch.password_hash) {
-        const sid = ctx.cookies[SESSION_COOKIE];
-        await db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', ctx.params.id, sid ? sha256(sid) : '');
-        if (ba) {
-          const cookieHeader = String(ctx.req.headers.cookie ?? '');
-          if (ctx.params.id === ctx.user!.id && (await ba.getSession(cookieHeader))) await ba.revokeOtherSessions(cookieHeader);
-          else await ba.revokeUserSessions(ctx.params.id);
+        const ba = betterAuthOf(app);
+        if (ctx.params.id === ctx.user!.id) {
+          await revokeOtherSessionsForCurrent(app, ctx, ctx.params.id);
+        } else if (ba) {
+          await ba.revokeUserSessions(ctx.params.id);
+        } else {
+          await db.run('DELETE FROM sessions WHERE user_id = ?', ctx.params.id);
         }
       }
       return userOut(updated);

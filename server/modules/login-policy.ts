@@ -18,6 +18,7 @@ import {
 import { SOCIAL_IDS, SOCIAL_LABEL } from '../services/social-login.js';
 import { getBranding } from './agency.js';
 import { startSession } from './core.js';
+import { betterAuthOf } from './better-auth.js';
 import { openSecret, sealSecret } from './mail-sync.js';
 import { clientConfig, redirectUriFor } from './oauth-connect.js';
 
@@ -205,6 +206,11 @@ export const loginPolicyModule: Module = {
         await app.services.audit?.({ ctx, action: 'login.refused', summary: `${u.email}: ${why}`, userId: u.id });
         throw new HttpError(403, why);
       }
+      const baIdentity = await db.get<{ email_verified: boolean }>('SELECT email_verified FROM "user" WHERE id = ?', u.id);
+      if (baIdentity && !baIdentity.email_verified) {
+        await app.services.audit?.({ ctx, action: 'login.unverified', summary: u.email, userId: u.id });
+        throw new HttpError(403, 'E-Mail-Adresse ist noch nicht bestätigt');
+      }
       if ((await secondFactorNeeded(u, o))) {
         const t = await tickets.create('second_factor', { method: o.method, provider: o.provider ?? null, next: safeNext(o.next) }, { userId: u.id, ttlMs: 5 * 60_000 });
         return { second_factor: { token: t, ...(await secondFactorInfo(u, ctx)) } };
@@ -221,6 +227,11 @@ export const loginPolicyModule: Module = {
       const known = new Set((await db.all('SELECT id FROM locations')).map((l) => l.id));
       const u = { id: id(), email: o.email, name: o.name || o.email, password_hash: hashPassword(token(24)), role: o.role, locations: o.locations.filter((l) => known.has(l)), permissions: o.role === 'admin' ? null : o.permissions, created_at: now(), password_set: 0 };
       await db.insert('users', u);
+      const ba = betterAuthOf(app);
+      if (ba) {
+        await ba.syncLegacyUser(u);
+        await ba.syncOrganizations();
+      }
       await app.services.audit?.({ action: 'user.provisioned', summary: `${o.email} (${o.via})`, userId: u.id, actor: 'Anmeldung' });
       return userRow(u.id);
     }
