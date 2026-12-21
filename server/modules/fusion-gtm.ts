@@ -5,7 +5,7 @@ import { grants } from '../core/permissions.js';
 import { now } from '../core/util.js';
 import { connectorFetch, type ConnectorConfig } from '../services/connectors.js';
 import { callRoute } from '../services/route-call.js';
-import { tregBase, tregHeaders } from './connector-treg.js';
+import { recordTregUsage, tregBase, tregHeaders } from './connector-treg.js';
 
 /**
  * Artemis Fusion GTM workspace: provider catalogue, company/person discovery, enrichment and
@@ -695,6 +695,7 @@ export const fusionGtmModule: Module = {
         maxBytes: 5 * 1024 * 1024,
       });
       const attribution = attributionFrom(endpointId, res, requestBody, maxCost);
+      await recordTregUsage(app, ctx.locationId, attribution.cost_micro ?? 0);
       const results = normalizeSearchResponse(kind, res.data, attribution);
       return {
         kind,
@@ -731,6 +732,7 @@ export const fusionGtmModule: Module = {
         maxBytes: 5 * 1024 * 1024,
       });
       const attribution = attributionFrom(endpointId, res, requestBody, maxCost);
+      await recordTregUsage(app, ctx.locationId, attribution.cost_micro ?? 0);
       const enriched = normalizeEnrichResponse(kind, res.data, attribution);
       return {
         kind,

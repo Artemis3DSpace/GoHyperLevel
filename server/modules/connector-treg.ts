@@ -49,6 +49,36 @@ export interface TregCallResult {
   status: number;
 }
 
+const tregMonthKey = (d = new Date()): string => d.toISOString().slice(0, 7);
+const tregDayKey = (d = new Date()): string => d.toISOString().slice(0, 10);
+
+/** This sub-account's metered Treg spend in the current month (µUSD). */
+export async function tregMonthlySpendMicros(app: App, locationId: string): Promise<number> {
+  const row = await app.db.get<{ cost: number }>(
+    `SELECT COALESCE(SUM(cost_micros), 0) AS cost FROM treg_usage WHERE location_id = ? AND day LIKE ?`,
+    locationId,
+    `${tregMonthKey()}-%`,
+  );
+  return Number(row?.cost ?? 0);
+}
+
+/** Record one paid Treg call against the sub-account (µUSD). Used by every paid path. */
+export async function recordTregUsage(app: App, locationId: string, costMicros: number): Promise<void> {
+  await app.db.run(
+    `INSERT INTO treg_usage (location_id, day, calls, cost_micros) VALUES (?, ?, 1, ?)
+     ON CONFLICT(location_id, day) DO UPDATE SET calls = treg_usage.calls + 1, cost_micros = treg_usage.cost_micros + excluded.cost_micros`,
+    locationId,
+    tregDayKey(),
+    Math.max(0, Math.round(Number(costMicros) || 0)),
+  );
+}
+
+/** Optional per-sub-account monthly budget (USD) from the connection; 0 = no limit. */
+export const tregBudgetUsd = (cfg: ConnectorConfig): number => {
+  const n = Number(cfg.monthly_budget_usd ?? '');
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 1_000_000) : 0;
+};
+
 /**
  * Call one routed Treg **data** capability (`/call/<endpoint>`), gated by ALLOW_PAID_PROVIDER_CALLS.
  * Sends `X-Treg-Meta` (customer + feature) and `X-Treg-Route-Max-Cost`; Treg picks the provider and
@@ -67,6 +97,14 @@ export async function tregCall(
   if (!tregExecutionEnabled())
     throw new HttpError(503, 'Provider execution is disabled. Set ALLOW_PAID_PROVIDER_CALLS=true after approving provider spend.', { code: 'provider_execution_disabled' });
   const maxCost = tregMaxCost(cfg);
+  // Enterprise spend governance: the per-call ceiling is only a safety cap; the real control is the
+  // per-sub-account monthly budget. Many customers can call freely until their budget is reached.
+  const budgetUsd = tregBudgetUsd(cfg);
+  if (budgetUsd > 0) {
+    const spent = await tregMonthlySpendMicros(app, locationId);
+    if (spent >= budgetUsd * 1_000_000)
+      throw new HttpError(402, `Treg monthly budget for this sub-account is reached ($${budgetUsd.toFixed(2)}).`, { code: 'treg_budget_reached' });
+  }
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v === undefined || v === null || v === '') continue;
@@ -99,7 +137,11 @@ export async function tregCall(
     if (res.status === 429) throw new HttpError(429, `Treg: too many requests – try again later${detail ? ` – ${detail}` : ''}`);
     throw new HttpError(502, `Treg answered ${res.status}${detail ? ` – ${detail}` : ''}`);
   }
-  return { data, headers: (res.headers ?? {}) as Record<string, any>, status: res.status };
+  const headers = (res.headers ?? {}) as Record<string, any>;
+  // Meter every paid call against the sub-account so budgets and reporting are real.
+  const attribution = tregAttribution(endpoint, { data, headers, status: res.status }, maxCost);
+  await recordTregUsage(app, locationId, attribution.cost_micro ?? 0);
+  return { data, headers, status: res.status };
 }
 
 /** Attribution parsed from a Treg answer (headers + `_treg`): provider, cost, call id, tier. */
@@ -151,6 +193,21 @@ async function cfgOrThrow(app: App, locationId: string): Promise<ConnectorConfig
 
 export const connectorTregModule: Module = {
   name: 'connector-treg',
+  migrations: [
+    [
+      '001-treg-usage',
+      `
+      CREATE TABLE IF NOT EXISTS treg_usage (
+        location_id TEXT NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+        day TEXT NOT NULL,
+        calls INTEGER NOT NULL DEFAULT 0,
+        cost_micros INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (location_id, day)
+      );
+      CREATE INDEX IF NOT EXISTS treg_usage_loc ON treg_usage(location_id, day);
+      `,
+    ],
+  ],
   register(app) {
     registerConnector(app, {
       key: 'treg',
@@ -181,10 +238,18 @@ export const connectorTregModule: Module = {
         },
         {
           key: 'max_cost_usd',
-          label: 'Maximum spend per provider call (USD)',
+          label: 'Safety ceiling per provider call (USD)',
           required: false,
-          placeholder: '0.50',
-          help: 'Sent to Treg as X-Treg-Route-Max-Cost. Defaults to 0.50 USD.',
+          placeholder: '1.00',
+          help: 'Sent to Treg as X-Treg-Route-Max-Cost. A safety cap, not a throttle — set high enough not to block legitimate calls. Defaults to 0.50 USD.',
+          max: 20,
+        },
+        {
+          key: 'monthly_budget_usd',
+          label: 'Monthly budget per sub-account (USD, optional)',
+          required: false,
+          placeholder: 'e.g. 25',
+          help: 'The real spend control: blocks new paid calls once this sub-account reaches the budget in the current month. Empty = no limit.',
           max: 20,
         },
       ],
@@ -314,6 +379,25 @@ export const connectorTregModule: Module = {
         areas: TREG_CAPABILITY_AREAS,
         capabilities: listTregCapabilities(area),
         execution: { enabled: tregExecutionEnabled() },
+      };
+    });
+
+    // Per-sub-account metered Treg usage for the current month (spend, calls, budget).
+    app.router.get('/api/treg/usage', 'location', async (ctx) => {
+      const cfg: ConnectorConfig | null = (await app.services.connectorConfig?.(ctx.locationId, 'treg')) ?? null;
+      const spent = await tregMonthlySpendMicros(app, ctx.locationId);
+      const month = tregMonthKey();
+      const days = await app.db.all<{ day: string; calls: number; cost_micros: number }>(
+        `SELECT day, calls, cost_micros FROM treg_usage WHERE location_id = ? AND day LIKE ? ORDER BY day DESC LIMIT 31`,
+        ctx.locationId,
+        `${month}-%`,
+      );
+      return {
+        month,
+        spent_usd: Number((spent / 1e6).toFixed(6)),
+        budget_usd: cfg ? tregBudgetUsd(cfg) : 0,
+        calls: days.reduce((n, d) => n + Number(d.calls), 0),
+        days,
       };
     });
 
