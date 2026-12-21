@@ -44,7 +44,7 @@ export interface Plan {
   /** Areas (permission keys) the plan includes. */
   features: Permission[];
   /** null / missing = unlimited. */
-  limits: Partial<Record<LimitKey, number | null>>;
+  limits: Partial<Record<LimitKey, number | null>> & { /** Treg monetary allowance per month, micro-USD. */ treg_micro?: number | null };
   /** What happens above the included monthly amount: block (default) or bill to Stripe. */
   overage: Partial<Record<UsageKey, Overage>>;
   /** Markup on the agency's unit cost for rebilled usage; null = agency default. */
@@ -124,6 +124,16 @@ export function cleanPlan(b: any, cur?: Partial<Plan>): Omit<Plan, 'id' | 'strip
   if (b.limits !== undefined) {
     if (!b.limits || typeof b.limits !== 'object') throw new Error('Limits als Objekt');
     for (const k of Object.keys(LIMITS) as LimitKey[]) if (k in b.limits) limits[k] = count(b.limits[k], LIMITS[k]);
+    // Treg is monetary (micro-USD), not a count: an included monthly allowance in µUSD.
+    if ('treg_micro' in b.limits) {
+      const v = (b.limits as Record<string, unknown>).treg_micro;
+      if (v === null || v === '') delete limits.treg_micro;
+      else {
+        const n = Number(v);
+        if (!Number.isFinite(n) || n < 0) throw new Error('Treg allowance (µUSD) must be a number ≥ 0');
+        limits.treg_micro = Math.round(n);
+      }
+    }
   }
   const overage: Plan['overage'] = { ...(cur?.overage ?? {}) };
   if (b.overage !== undefined) {

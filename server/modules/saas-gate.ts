@@ -107,5 +107,19 @@ export const saasGateModule: Module = {
       );
       return undefined;
     };
+
+    /** Monthly Treg allowance for a sub-account (micro-USD) from its plan, or null when unset. */
+    app.services.tregAllowanceMicros = async (locationId: string): Promise<number | null> => {
+      const acc = await accountOf(app, locationId);
+      const v = acc?.plan?.limits?.treg_micro;
+      return typeof v === 'number' && Number.isFinite(v) ? v : null;
+    };
+
+    /** Retail markup percent for Treg usage (the plan's markup, else none). */
+    app.services.tregMarkupPercent = async (locationId: string): Promise<number> => {
+      const acc = await accountOf(app, locationId);
+      const m = acc?.plan?.markup_percent;
+      return typeof m === 'number' && Number.isFinite(m) && m > 0 ? m : 0;
+    };
   },
 };

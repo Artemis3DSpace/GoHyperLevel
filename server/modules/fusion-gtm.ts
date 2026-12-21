@@ -5,7 +5,9 @@ import { grants } from '../core/permissions.js';
 import { now } from '../core/util.js';
 import { connectorFetch, type ConnectorConfig } from '../services/connectors.js';
 import { callRoute } from '../services/route-call.js';
-import { recordTregUsage, tregBase, tregHeaders } from './connector-treg.js';
+import { tregBase, tregHeaders } from './connector-treg.js';
+import { executeTregCall } from '../services/treg-execution.js';
+import { tregCapability } from '../services/treg-capabilities.js';
 
 /**
  * Artemis Fusion GTM workspace: provider catalogue, company/person discovery, enrichment and
@@ -133,13 +135,6 @@ async function cfgOrThrow(app: App, locationId: string): Promise<ConnectorConfig
   return cfg;
 }
 
-function headerValue(headers: Record<string, any> | undefined, name: string): string {
-  if (!headers) return '';
-  const v = headers[name.toLowerCase()] ?? headers[name];
-  if (Array.isArray(v)) return clean(v[0], 300);
-  return clean(v, 300);
-}
-
 function errorDetail(data: any, raw: string): string {
   const detail = data?.detail ?? data?.error?.message ?? data?.error ?? data?.message ?? raw;
   if (typeof detail === 'string') return clean(detail, 300);
@@ -199,46 +194,6 @@ async function tregRequest(
 function capabilityOfEndpoint(id: string): Capability | '' {
   const hit = CAPABILITIES.find((c) => id === `treg.${c}` || id.endsWith(`.${c}`));
   return hit ?? '';
-}
-
-function attributionFrom(
-  endpointId: string,
-  res: { data: any; headers: Record<string, any> },
-  requestBody: unknown,
-  maxCost: number,
-): Json {
-  const data = res.data;
-  const meta = isObject(data?._treg) ? data._treg : {};
-  const servedBy = clean(meta.served_by, 160) || headerValue(res.headers, 'x-treg-served-by') || endpointId;
-  const provider = clean(meta.provider, 80) || servedBy.split('.')[0] || '';
-  const costRaw = meta.charged_micro ?? headerValue(res.headers, 'x-treg-cost-micro');
-  const costNum = costRaw === '' || costRaw === null || costRaw === undefined ? NaN : Number(costRaw);
-  const costMicro = Number.isFinite(costNum) ? Math.max(0, Math.round(costNum)) : null;
-  const tried = Array.isArray(meta.tried)
-    ? meta.tried.slice(0, 8).map((t: any) => ({
-        endpoint_id: clean(t?.endpoint_id, 160),
-        provider: clean(t?.provider, 80),
-        outcome: clean(t?.outcome, 40),
-        charged_micro: Number.isFinite(Number(t?.charged_micro)) ? Number(t.charged_micro) : null,
-      }))
-    : undefined;
-  return {
-    endpoint_id: endpointId,
-    capability: capabilityOfEndpoint(endpointId),
-    served_by: servedBy,
-    provider,
-    call_id: headerValue(res.headers, 'x-treg-call-id') || clean(meta.call_id, 120) || null,
-    cost_micro: costMicro,
-    cost_usd: costMicro === null ? null : Number((costMicro / 1_000_000).toFixed(6)),
-    outcome: clean(meta.outcome, 40) || null,
-    tier: clean(meta.tier, 40) || null,
-    served_via: headerValue(res.headers, 'x-treg-served-via') || null,
-    executed_at: now(),
-    max_cost_usd: maxCost,
-    advice: clean(meta.advice, 500) || null,
-    ...(tried?.length ? { tried } : {}),
-    request: requestBody,
-  };
 }
 
 function normalizePerson(rawRow: unknown, index: number, provider: string): Json {
@@ -681,28 +636,21 @@ export const fusionGtmModule: Module = {
       const endpointId = searchEndpoint(kind);
       const requestBody = buildSearchBody(kind, isObject(ctx.body) ? ctx.body : {});
       const provider = providerPreference(ctx.body?.provider);
-      const maxCost = maxCostUsd(cfg);
-      const headers: Record<string, string> = {
-        'X-Treg-Route-Max-Cost': String(maxCost),
-        'X-Treg-Meta': `customer=${clean(ctx.locationId, 80).replace(/[^A-Za-z0-9._:-]/g, '')}, feature=gtm-${kind}-search`,
-      };
-      if (provider) headers['X-Treg-Route-Prefer'] = provider;
-      const res = await tregRequest(app, cfg, `/call/${encodeURIComponent(endpointId)}`, {
-        method: 'POST',
-        body: requestBody,
-        headers,
-        timeoutMs: 45_000,
-        maxBytes: 5 * 1024 * 1024,
+      const out = await executeTregCall(app, { locationId: ctx.locationId, userId: ctx.user?.id ?? null }, {
+        capability: endpointId,
+        params: requestBody,
+        feature: `gtm-${kind}-search`,
+        preferProvider: provider || undefined,
+        idempotencyKey: ctx.body?.idempotency_key ? String(ctx.body.idempotency_key).slice(0, 200) : undefined,
       });
-      const attribution = attributionFrom(endpointId, res, requestBody, maxCost);
-      await recordTregUsage(app, ctx.locationId, attribution.cost_micro ?? 0);
-      const results = normalizeSearchResponse(kind, res.data, attribution);
+      const attribution = { ...out.attribution, endpoint: endpointId, area: tregCapability(endpointId)?.area ?? '', capability: capabilityOfEndpoint(endpointId) };
+      const results = normalizeSearchResponse(kind, out.data, attribution);
       return {
         kind,
         results,
         count: results.length,
         attribution,
-        execution: { enabled: true, max_cost_usd: maxCost },
+        execution: { enabled: true, max_cost_usd: out.attribution.max_cost_usd },
       };
     });
 
@@ -718,27 +666,20 @@ export const fusionGtmModule: Module = {
       const endpointId = enrichEndpoint(kind);
       const requestBody = buildEnrichBody(kind, record);
       const provider = providerPreference(ctx.body?.provider);
-      const maxCost = maxCostUsd(cfg);
-      const headers: Record<string, string> = {
-        'X-Treg-Route-Max-Cost': String(maxCost),
-        'X-Treg-Meta': `customer=${clean(ctx.locationId, 80).replace(/[^A-Za-z0-9._:-]/g, '')}, feature=gtm-${kind}-enrich`,
-      };
-      if (provider) headers['X-Treg-Route-Prefer'] = provider;
-      const res = await tregRequest(app, cfg, `/call/${encodeURIComponent(endpointId)}`, {
-        method: 'POST',
-        body: requestBody,
-        headers,
-        timeoutMs: 45_000,
-        maxBytes: 5 * 1024 * 1024,
+      const out = await executeTregCall(app, { locationId: ctx.locationId, userId: ctx.user?.id ?? null }, {
+        capability: endpointId,
+        params: requestBody,
+        feature: `gtm-${kind}-enrich`,
+        preferProvider: provider || undefined,
+        idempotencyKey: ctx.body?.idempotency_key ? String(ctx.body.idempotency_key).slice(0, 200) : undefined,
       });
-      const attribution = attributionFrom(endpointId, res, requestBody, maxCost);
-      await recordTregUsage(app, ctx.locationId, attribution.cost_micro ?? 0);
-      const enriched = normalizeEnrichResponse(kind, res.data, attribution);
+      const attribution = { ...out.attribution, endpoint: endpointId, area: tregCapability(endpointId)?.area ?? '', capability: capabilityOfEndpoint(endpointId) };
+      const enriched = normalizeEnrichResponse(kind, out.data, attribution);
       return {
         kind,
         record: enriched,
         attribution,
-        execution: { enabled: true, max_cost_usd: maxCost },
+        execution: { enabled: true, max_cost_usd: out.attribution.max_cost_usd },
       };
     });
 

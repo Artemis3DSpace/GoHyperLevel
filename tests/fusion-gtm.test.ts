@@ -72,7 +72,7 @@ beforeAll(async () => {
     }
     return reply(404, { detail: `unknown test route ${path}` });
   };
-  const saved = await t.api.put('/api/connectors/treg', { values: { base_url: 'https://treg.example.test', token: 'test-token', max_cost_usd: '0.25' } });
+  const saved = await t.api.put('/api/connectors/treg', { values: { base_url: 'https://treg.example.test', token: 'test-token', max_cost_usd: '0.25', monthly_budget_usd: '25.00' } });
   expect(saved.status, JSON.stringify(saved.data)).toBe(200);
 });
 
