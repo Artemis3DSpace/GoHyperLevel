@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Badge, Empty, Link, PageHead, Spinner, useLoad } from '../ui';
 import { CataloguePanel, GtmStatusCard, errorText } from './GtmKit';
+import { TregCapabilityPanel } from './TregCapabilities';
 
 /**
  * Intelligence — Artemis Fusion inside the GoHyperLevel shell.
@@ -36,6 +37,8 @@ export function IntelligencePage() {
       </PageHead>
 
       <GtmStatusCard />
+
+      <TregCapabilityPanel />
 
       <section className="card" style={{ padding: 16, marginBottom: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
