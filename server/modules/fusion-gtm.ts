@@ -636,7 +636,7 @@ export const fusionGtmModule: Module = {
       const endpointId = searchEndpoint(kind);
       const requestBody = buildSearchBody(kind, isObject(ctx.body) ? ctx.body : {});
       const provider = providerPreference(ctx.body?.provider);
-      const out = await executeTregCall(app, { locationId: ctx.locationId, userId: ctx.user?.id ?? null }, {
+      const out = await executeTregCall(app, { locationId: ctx.locationId, userId: ctx.user?.id ?? null, role: ctx.user?.role, permissions: ctx.user?.permissions }, {
         capability: endpointId,
         params: requestBody,
         feature: `gtm-${kind}-search`,
@@ -666,7 +666,7 @@ export const fusionGtmModule: Module = {
       const endpointId = enrichEndpoint(kind);
       const requestBody = buildEnrichBody(kind, record);
       const provider = providerPreference(ctx.body?.provider);
-      const out = await executeTregCall(app, { locationId: ctx.locationId, userId: ctx.user?.id ?? null }, {
+      const out = await executeTregCall(app, { locationId: ctx.locationId, userId: ctx.user?.id ?? null, role: ctx.user?.role, permissions: ctx.user?.permissions }, {
         capability: endpointId,
         params: requestBody,
         feature: `gtm-${kind}-enrich`,

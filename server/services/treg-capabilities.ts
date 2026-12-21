@@ -94,6 +94,25 @@ export const TREG_CAPABILITIES: TregCapability[] = [
   { endpoint: 'treg.meta-ads.library.advertiser', area: 'ads', label: 'Meta advertiser ads', hint: 'Ads one Facebook page is running.', inputs: 'page_id, country' },
 ];
 
+/** GoHyperLevel permission area a capability needs (admins bypass; null = no specific area). */
+export function requiredPermission(area: TregCapabilityArea): string | null {
+  switch (area) {
+    case 'prospecting':
+    case 'email':
+    case 'company':
+      return 'contacts';
+    case 'seo':
+    case 'web':
+      return 'funnels';
+    case 'social':
+      return 'social';
+    case 'ads':
+      return 'campaigns';
+    default:
+      return null;
+  }
+}
+
 const BY_ENDPOINT = new Map(TREG_CAPABILITIES.map((c) => [c.endpoint, c]));
 
 export const isTregCapability = (endpoint: string): boolean => BY_ENDPOINT.has(endpoint);

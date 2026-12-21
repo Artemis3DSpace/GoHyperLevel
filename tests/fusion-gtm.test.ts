@@ -117,12 +117,16 @@ describe('GTM provider catalogue and search', () => {
     expect(res.data.count).toBe(1);
     expect(res.data.results[0]).toMatchObject({ name: 'Acme Ltd', domain: 'acme.test', industry: 'Software', size: '120', city: 'London', country: 'GB' });
     expect(res.data.results[0].key).toMatch(/^[a-f0-9]{16}$/);
-    expect(res.data.attribution).toMatchObject({ endpoint_id: 'treg.companies.search', served_by: 'apollo.companies.search', provider: 'apollo', call_id: 'call-company-search', cost_micro: 2500, cost_usd: 0.0025, max_cost_usd: 0.25, outcome: 'hit' });
+    expect(res.data.attribution).toMatchObject({ endpoint_id: 'treg.companies.search', served_by: 'apollo.companies.search', provider: 'apollo', call_id: 'call-company-search', cost_micro: 2500, cost_usd: 0.0025, outcome: 'hit' });
+    // request-specific effective ceiling: > 0 and never above the connection ceiling
+    expect(res.data.attribution.max_cost_usd).toBeGreaterThan(0);
+    expect(res.data.attribution.max_cost_usd).toBeLessThanOrEqual(0.25);
     const call = requests.filter((r) => r.path === '/call/treg.companies.search').at(-1)!;
     expect(call.method).toBe('POST');
     expect(call.body).toEqual({ q: 'software', limit: 5, country: 'GB' });
     expect(call.headers['x-treg-token']).toBe('test-token');
-    expect(call.headers['x-treg-route-max-cost']).toBe('0.25');
+    expect(Number(call.headers['x-treg-route-max-cost'])).toBeGreaterThan(0);
+    expect(Number(call.headers['x-treg-route-max-cost'])).toBeLessThanOrEqual(0.25);
     expect(call.headers['x-treg-route-prefer']).toBe('apollo');
     expect(call.headers['x-treg-meta']).toContain('feature=gtm-companies-search');
   });

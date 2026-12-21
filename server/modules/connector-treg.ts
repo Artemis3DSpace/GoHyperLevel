@@ -261,7 +261,7 @@ export const connectorTregModule: Module = {
       const endpoint = String(ctx.body?.endpoint ?? ctx.body?.capability ?? '').slice(0, 80);
       const params = ctx.body?.params && typeof ctx.body.params === 'object' ? ctx.body.params : {};
       const idempotencyKey = ctx.body?.idempotency_key ? String(ctx.body.idempotency_key).slice(0, 200) : undefined;
-      const out = await executeTregCall(app, { locationId: ctx.locationId, userId: ctx.user?.id ?? null }, { capability: endpoint, params, feature: 'gtm-capability', idempotencyKey });
+      const out = await executeTregCall(app, { locationId: ctx.locationId, userId: ctx.user?.id ?? null, role: ctx.user?.role, permissions: ctx.user?.permissions }, { capability: endpoint, params, feature: 'gtm-capability', idempotencyKey });
       return {
         endpoint,
         area: tregCapability(endpoint)?.area ?? '',
