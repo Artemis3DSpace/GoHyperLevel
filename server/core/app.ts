@@ -58,6 +58,8 @@ export interface Config {
    * when bind + baseUrl + client are loopback. Must stay false/unset on Railway.
    */
   localGuestAccess?: boolean;
+  /** Local guest personas (PGHL_LOCAL_GUEST_EMAILS, comma-separated). Defaults to demo@example.com. */
+  localGuestEmails?: string[];
   /** Key for secrets at rest (hex, 32 bytes; data.key or PGHL_DATA_KEY). Without it a key derived from `secret` is used. */
   dataKey?: string;
   /** Earlier data keys, so values sealed before a rotation still open (data.key.previous / PGHL_DATA_KEY_PREVIOUS). */

@@ -49,6 +49,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     cloudMode: env.PGHL_CLOUD_MODE === '1',
     /** Local Artemis Fusion evaluation only. Never set on Railway. Requires loopback bind + baseUrl. */
     localGuestAccess: env.PGHL_LOCAL_GUEST_ACCESS === '1',
+    localGuestEmails: (env.PGHL_LOCAL_GUEST_EMAILS ?? '')
+      .split(',')
+      .map((e) => e.trim())
+      .filter(Boolean),
     dataKey,
     previousDataKeys,
   };

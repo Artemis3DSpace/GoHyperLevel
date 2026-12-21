@@ -239,11 +239,8 @@ export default {
   Calculator: 'Calculator',
   Zahlung: 'Payment',
   Payment: 'Payment',
-  'Datei-Upload': 'File upload',
   'File upload': 'File upload',
-  Unterschrift: 'Signature',
   Signature: 'Signature',
-  Kontaktformular: 'Contact form',
   'Contact form': 'Contact form',
 
   // FormDesign.tsx – layout & flow

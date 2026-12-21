@@ -117,6 +117,8 @@ describe('Better Auth 1.6.27 runtime', () => {
   });
 
   it('registers through /api/auth/sign-up/email, mirrors the legacy user and verifies e-mail', async () => {
+    // Native sign-up enforces the sub-account signup policy (login-policy), so allow this address first.
+    await t.api.put('/api/agency/login', { signup: { mode: 'domains', domains: ['example.com'] } });
     const b = browser(t.base);
     const signup = await b.post(
       '/api/auth/sign-up/email',
@@ -125,7 +127,8 @@ describe('Better Auth 1.6.27 runtime', () => {
     );
     expect(signup.status).toBe(200);
     expect(signup.data.user.email).toBe('newbie@example.com');
-    expect(b.jar.get('pghl_ba.session_token')).toBeTruthy();
+    // Native sign-up is a synthetic no-session response (autoSignIn: false): no app access before e-mail verification.
+    expect(b.jar.get('pghl_ba.session_token')).toBeFalsy();
 
     const baUser = await t.app.db.get<any>('SELECT * FROM "user" WHERE email = ?', 'newbie@example.com');
     expect(baUser).toMatchObject({ name: 'Newbie', email_verified: false });
