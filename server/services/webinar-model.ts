@@ -103,40 +103,40 @@ export const DEFAULT_REPLAY_LABEL = 'Aufzeichnung';
 /** Fixed text on every scripted chat message – not editable. */
 export const SCRIPTED_LABEL = 'Automatic message';
 
-export const DEFAULT_CONFIRMATION_SUBJECT = 'You are logged in: {{webinar.title}}';
-export const DEFAULT_CONFIRMATION_BODY = `Hallo {{contact.first_name|du}},
+export const DEFAULT_CONFIRMATION_SUBJECT = 'You are registered: {{webinar.title}}';
+export const DEFAULT_CONFIRMATION_BODY = `Hello {{contact.first_name|there}},
 
-du bist für das Webinar „{{webinar.title}}“ angemeldet.
+you are registered for the webinar “{{webinar.title}}”.
 
-Termin: {{session.start_text}}
+Time: {{session.start_text}}
 
-Hier kommst du in den Webinar-Raum:
+Here is how to join the webinar room:
 {{join_url}}
 
-Zum Kalender hinzufügen:
+Add to calendar:
 {{ics_url}}
 
-Falls du nicht kannst, sag den Termin hier ab:
+If you cannot make it, cancel the appointment here:
 {{cancel_url}}
 
-Das ist ein automatisiertes Webinar: Das Video wird zum Termin abgespielt. Fragen, die du im Raum stellst, beantwortet dir unser Team anschließend per E-Mail.
+This is an automated webinar: the video plays at the scheduled time. Questions you post in the room are answered afterwards by our team by email.
 
 {{location.name}}`;
 
-const REMINDER_BODY = (when: string) => `Hallo {{contact.first_name|du}},
+const REMINDER_BODY = (when: string) => `Hello {{contact.first_name|there}},
 
-${when} startet das Webinar „{{webinar.title}}“ ({{session.start_text}}).
+${when} the webinar “{{webinar.title}}” ({{session.start_text}}) starts.
 
-Hier geht es zum Webinar-Raum:
+Here is how to get to the webinar room:
 {{join_url}}
 
 {{location.name}}`;
 
 export const DEFAULT_REMINDERS: ReminderDef[] = [
-  { key: '24h', offset_min: 1440, email: true, sms: false, subject: 'Tomorrow: {{webinar.title}}', body: REMINDER_BODY('Morgen'), sms_text: '{{webinar.title}} starts tomorrow, {{session.start_text}}. Venue: {{join_url}}' },
+  { key: '24h', offset_min: 1440, email: true, sms: false, subject: 'Tomorrow: {{webinar.title}}', body: REMINDER_BODY('Tomorrow'), sms_text: '{{webinar.title}} starts tomorrow, {{session.start_text}}. Venue: {{join_url}}' },
   { key: '1h', offset_min: 60, email: true, sms: false, subject: 'In one hour: {{webinar.title}}', body: REMINDER_BODY('In one hour'), sms_text: '{{webinar.title}} starts in an hour. Room: {{join_url}}' },
   { key: '15m', offset_min: 15, email: true, sms: false, subject: 'In 15 minutes: {{webinar.title}}', body: REMINDER_BODY('In 15 minutes'), sms_text: '{{webinar.title}} starts in 15 minutes. Room: {{join_url}}' },
-  { key: 'start', offset_min: 0, email: true, sms: false, subject: 'Es geht los: {{webinar.title}}', body: REMINDER_BODY('Now'), sms_text: '{{webinar.title}} Start now. Room: {{join_url}}' },
+  { key: 'start', offset_min: 0, email: true, sms: false, subject: 'Starting now: {{webinar.title}}', body: REMINDER_BODY('Now'), sms_text: '{{webinar.title}} starts now. Room: {{join_url}}' },
 ];
 
 export const DEFAULT_OFFER: OfferDef = { enabled: false, at_s: 0, title: '', text: '', button_text: 'View the offer', target: { type: 'url', url: '' }, countdown_s: 0, show_in_replay: true };

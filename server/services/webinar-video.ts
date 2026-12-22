@@ -30,15 +30,15 @@ const VIMEO = /^(?:https?:\/\/)?(?:www\.)?(?:player\.)?vimeo\.com\/(?:video\/|[\
 export function httpsUrl(v: unknown, what = 'Link'): string {
   const raw = String(v ?? '').trim();
   if (!raw) throw new VideoError(`${what} fehlt`);
-  if (raw.length > 2000) throw new VideoError(`${what} ist zu lang`);
+  if (raw.length > 2000) throw new VideoError(`${what} is too long`);
   let u: URL;
   try {
     u = new URL(raw);
   } catch {
-    throw new VideoError(`${what}: bitte eine vollständige Adresse mit https:// angeben`);
+    throw new VideoError(`${what}: please provide a complete address with https://`);
   }
   if (u.protocol !== 'https:') throw new VideoError(`${what}: only https:// is permitted (browsers block mixed content)`);
-  if (u.username || u.password) throw new VideoError(`${what}: Zugangsdaten gehören nicht in die Adresse`);
+  if (u.username || u.password) throw new VideoError(`${what}: credentials must not be in the address`);
   return u.href;
 }
 

@@ -42,9 +42,9 @@ export const ROOM_SCRIPT = String.raw`(function () {
     var s = document.createElement('script');
     s.src = '/w/_hls.js';
     s.onload = function () {
-      if (window.Hls && window.Hls.isSupported()) { var h = new window.Hls(); h.loadSource(src); h.attachMedia(video); done(); } else fail('Dein Browser kann dieses Videoformat (HLS) nicht abspielen.');
+      if (window.Hls && window.Hls.isSupported()) { var h = new window.Hls(); h.loadSource(src); h.attachMedia(video); done(); } else fail('Your browser cannot play this video format (HLS).');
     };
-    s.onerror = function () { fail('Dein Browser kann dieses Videoformat (HLS) nicht abspielen. Bitte nimm Safari oder wende dich an das Team.'); };
+    s.onerror = function () { fail('Your browser cannot play this video format (HLS). Please use Safari or contact the team.'); };
     document.head.appendChild(s);
   }
   function fail(t) { $('player-msg').textContent = t; $('player-msg').hidden = false; }
@@ -70,7 +70,7 @@ export const ROOM_SCRIPT = String.raw`(function () {
       frame.src = src; frame.title = C.title; frame.allow = 'autoplay; fullscreen; picture-in-picture'; frame.setAttribute('allowfullscreen', '');
       $('embed').appendChild(frame); $('embed').hidden = false;
       $('shield').hidden = !live;
-    } else fail('Für dieses Webinar ist noch kein Video hinterlegt.');
+    } else fail('No video has been added for this webinar yet.');
     $('mute').hidden = pb.kind === 'none';
     $('fs').hidden = !($('stage').requestFullscreen);
   }
@@ -163,7 +163,7 @@ export const ROOM_SCRIPT = String.raw`(function () {
   function showPoll(p) {
     openPoll = p;
     var box = $('poll'); box.textContent = '';
-    var head = el('div', 'bar'); head.appendChild(el('b', '', 'Umfrage')); var x = el('button', 'x', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Umfrage schließen'); x.addEventListener('click', closePoll); head.appendChild(x);
+    var head = el('div', 'bar'); head.appendChild(el('b', '', 'Poll')); var x = el('button', 'x', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close poll'); x.addEventListener('click', closePoll); head.appendChild(x);
     box.appendChild(head); box.appendChild(el('p', 'q', p.question));
     var form = el('form'), picked = [];
     var results = function (counts) {
@@ -175,7 +175,7 @@ export const ROOM_SCRIPT = String.raw`(function () {
         form.appendChild(row);
       });
     };
-    if (p.mine && p.mine.length) { if (p.counts && p.show_results) results(p.counts); else form.appendChild(el('p', 'muted', 'Danke für deine Antwort!')); }
+    if (p.mine && p.mine.length) { if (p.counts && p.show_results) results(p.counts); else form.appendChild(el('p', 'muted', 'Thank you for your answer!')); }
     else {
       p.options.forEach(function (o, i) {
         var lab = el('label', 'opt'); var inp = document.createElement('input'); inp.type = p.multiple ? 'checkbox' : 'radio'; inp.name = 'o'; inp.value = String(i);
@@ -187,8 +187,8 @@ export const ROOM_SCRIPT = String.raw`(function () {
       form.addEventListener('submit', function (e) {
         e.preventDefault();
         if (!picked.length) { err.textContent = 'Please choose an answer.'; return; }
-        if (preview) { toast('Vorschau: Antworten werden nicht gespeichert.'); return closePoll(); }
-        post(C.urls.vote, { t: C.token, poll_id: p.id, choice: picked }).then(function (r) { p.mine = r.mine; if (p.show_results) results(r.counts); else { form.textContent = ''; form.appendChild(el('p', 'muted', 'Danke für deine Antwort!')); } setTimeout(closePoll, 6000); }).catch(function (e2) { err.textContent = e2.message; });
+        if (preview) { toast('Preview: answers are not saved.'); return closePoll(); }
+        post(C.urls.vote, { t: C.token, poll_id: p.id, choice: picked }).then(function (r) { p.mine = r.mine; if (p.show_results) results(r.counts); else { form.textContent = ''; form.appendChild(el('p', 'muted', 'Thank you for your answer!')); } setTimeout(closePoll, 6000); }).catch(function (e2) { err.textContent = e2.message; });
       });
     }
     box.appendChild(form); box.hidden = false;
@@ -199,11 +199,11 @@ export const ROOM_SCRIPT = String.raw`(function () {
   function showOffer() {
     offerOpen = true;
     var o = C.offer, box = $('offer'); box.textContent = '';
-    var head = el('div', 'bar'); head.appendChild(el('b', '', o.title || 'Offer')); var x = el('button', 'x', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Angebot schließen'); x.addEventListener('click', function () { box.hidden = true; }); head.appendChild(x);
+    var head = el('div', 'bar'); head.appendChild(el('b', '', o.title || 'Offer')); var x = el('button', 'x', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close offer'); x.addEventListener('click', function () { box.hidden = true; }); head.appendChild(x);
     box.appendChild(head);
     if (o.text) box.appendChild(el('p', '', o.text));
     var a = el('a', 'btn', o.button_text); a.id = 'offer-btn'; a.target = '_blank'; a.rel = 'noopener';
-    if (preview) { a.href = '#'; a.addEventListener('click', function (e) { e.preventDefault(); toast('Vorschau: Hier ginge es weiter zu ' + (o.preview_url || 'deinem Angebot') + '.'); }); } else a.href = C.urls.go;
+    if (preview) { a.href = '#'; a.addEventListener('click', function (e) { e.preventDefault(); toast('Preview: this is where it would continue to ' + (o.preview_url || 'your offer') + '.'); }); } else a.href = C.urls.go;
     box.appendChild(a);
     if (o.deadline_ms !== null && o.deadline_ms !== undefined) { var c = el('div', 'deadline'); c.id = 'offer-count'; box.appendChild(c); }
     box.hidden = false; tickOffer();
@@ -211,8 +211,8 @@ export const ROOM_SCRIPT = String.raw`(function () {
   function tickOffer() {
     var c = $('offer-count'); if (!c) return;
     var left = (C.offer.deadline_ms - now()) / 1000;
-    if (left > 0) { c.textContent = 'Das Angebot gilt noch ' + countdown(left); return; }
-    c.textContent = 'Das Angebot ist beendet.';
+    if (left > 0) { c.textContent = 'The offer is still valid for ' + countdown(left); return; }
+    c.textContent = 'The offer has ended.';
     var b = $('offer-btn'); if (b) b.hidden = true;
   }
 
@@ -222,9 +222,9 @@ export const ROOM_SCRIPT = String.raw`(function () {
     e.preventDefault();
     var ta = $('q-text'), err = $('q-err'), text = ta.value.trim(); err.textContent = '';
     if (!text) return;
-    if (preview) { toast('Vorschau: Fragen werden nicht gesendet.'); return; }
+    if (preview) { toast('Preview: questions are not sent.'); return; }
     $('q-send').disabled = true;
-    post(C.urls.question, { t: C.token, text: text }).then(function () { addChat('me', 'Du', text, false); ta.value = ''; toast('Danke! Deine Frage ist beim Team angekommen.'); }).catch(function (e2) { err.textContent = e2.message; }).then(function () { $('q-send').disabled = false; });
+    post(C.urls.question, { t: C.token, text: text }).then(function () { addChat('me', 'Du', text, false); ta.value = ''; toast('Thank you! Your question has reached the team.'); }).catch(function (e2) { err.textContent = e2.message; }).then(function () { $('q-send').disabled = false; });
   });
   function renderAnswers(list) {
     if (!list || list.length <= answersShown) return;
@@ -254,7 +254,7 @@ export const ROOM_SCRIPT = String.raw`(function () {
   function renderReplay() {
     var r = C.replay, links = document.querySelectorAll('[data-replay]');
     [].forEach.call(links, function (a) { a.hidden = !r.available; if (r.available) a.href = r.url; });
-    ['replay-note', 'replay-note-late'].forEach(function (id) { var note = $(id); if (note) note.textContent = r.available ? '' : r.reason === 'expired' ? 'Die Aufzeichnung ist leider nicht mehr verfügbar.' : r.reason === 'not_yet' ? 'Die Aufzeichnung steht nach dem Webinar bereit.' : ''; });
+    ['replay-note', 'replay-note-late'].forEach(function (id) { var note = $(id); if (note) note.textContent = r.available ? '' : r.reason === 'expired' ? 'The recording is unfortunately no longer available.' : r.reason === 'not_yet' ? 'The recording will be available after the webinar.' : ''; });
   }
   window.addEventListener('pagehide', function () { if (preview) return; try { navigator.sendBeacon(C.urls.ping, new Blob([JSON.stringify(body())], { type: 'application/json' })); } catch (e) { /* none */ } });
 
