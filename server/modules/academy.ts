@@ -14,7 +14,7 @@ import { createLocation } from './core.js';
  */
 
 const TOUR_ID = /^[a-z0-9][a-z0-9-]{1,63}$/;
-export const SANDBOX_NAME = 'Training company (academy)';
+export const SANDBOX_NAME = 'Übungs-Firma (Akademie)';
 
 function tourId(v: unknown): string {
   const s = String(v ?? '');

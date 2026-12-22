@@ -248,7 +248,7 @@ export function phaseOf(t: Tenant, sub: Subscription | undefined): Phase {
   }
 }
 
-export const PHASE_LABEL: Record<Phase, string> = { trial: 'Testphase', active: 'aktiv', comped: 'geschenkt', past_due: 'Zahlung offen', read_only: 'read-only', canceled: 'terminated', deletion_scheduled: 'Deletion planned' };
+export const PHASE_LABEL: Record<Phase, string> = { trial: 'Trial', active: 'Active', comped: 'Comped', past_due: 'Payment overdue', read_only: 'Read-only', canceled: 'Cancelled', deletion_scheduled: 'Deletion planned' };
 
 // --- links and mails ------------------------------------------------------------------------------------------------
 

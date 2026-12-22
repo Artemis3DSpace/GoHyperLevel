@@ -570,7 +570,7 @@ export const aiAssistantModule: Module = {
 
     const captureLead = async (locId: string, contact: Contact, lead: BotLead) => {
       const patch: Record<string, string> = {};
-      const placeholder = !contact.first_name || contact.first_name === 'Website visitors';
+      const placeholder = !contact.first_name || contact.first_name === 'Website-Besucher';
       if (lead.first_name && placeholder) patch.first_name = lead.first_name;
       if (lead.last_name && !contact.last_name && (placeholder || lead.first_name.toLowerCase() === contact.first_name.toLowerCase())) patch.last_name = lead.last_name;
       if (lead.email && !contact.email) {

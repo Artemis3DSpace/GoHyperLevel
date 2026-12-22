@@ -37,7 +37,7 @@ export const cleanArea = (v: unknown) => {
 
 // --- pipeline & status ------------------------------------------------------------------------
 
-export const PIPELINE_NAME = 'Bugs & Requests';
+export const PIPELINE_NAME = 'Fehler & Wünsche';
 
 /** The dedicated ticket pipeline in the support sub-account. Stage ids are what the feature relies on. */
 export const feedbackStages = (): Stage[] => [

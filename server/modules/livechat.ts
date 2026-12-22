@@ -103,7 +103,7 @@ poll();setInterval(poll,4000);
       if (!visitor) {
         const email = str(ctx.body.email, 'Email', { max: 200 });
         if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Please enter a valid email address');
-        const { contact } = (await upsertContact(app, s.loc.id, { name: str(ctx.body.name, 'Name', { max: 120 }) || (email ? '' : 'Website visitors'), email }, { source: 'Live-Chat', tags: ['live-chat'], publicInput: true }));
+        const { contact } = (await upsertContact(app, s.loc.id, { name: str(ctx.body.name, 'Name', { max: 120 }) || (email ? '' : 'Website-Besucher'), email }, { source: 'Live-Chat', tags: ['live-chat'], publicInput: true }));
         visitor = { token: token(18), location_id: s.loc.id, contact_id: contact.id, page: str(ctx.body.page, 'Seite', { max: 500 }), created_at: now() };
         await db.insert('chat_visitors', visitor);
         await app.services.attribution?.capture(ctx, s.loc.id, contact.id, 'chat', { attr: ctx.body.attr, page: ctx.body.page, referrer: ctx.body.ref });

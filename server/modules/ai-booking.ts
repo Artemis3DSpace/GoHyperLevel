@@ -121,7 +121,7 @@ export function splitBooking(raw: string): { rest: Record<string, any>; booking:
 const EMAIL = /^[^@\s<>"]+@[^@\s<>"]+\.[a-z]{2,}$/i;
 const PHONE = /^\+?[\d][\d\s()/-]{4,24}$/;
 const NAME = /^[\p{L}][\p{L}\p{M}' .-]{0,79}$/u;
-export const placeholder = (c: Contact) => !c.first_name || c.first_name === 'Website visitors';
+export const placeholder = (c: Contact) => !c.first_name || c.first_name === 'Website-Besucher';
 
 /** Fills empty contact fields from what the visitor said (like the KI-Assistent's lead capture: never an e-mail another contact has). */
 export async function fillLead(app: App, locationId: string, c: Contact, lead: Record<string, unknown>): Promise<Contact> {
