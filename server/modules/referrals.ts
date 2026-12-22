@@ -5,7 +5,7 @@ import { now } from '../core/util.js';
 import type { Tool } from './mcp.js';
 
 /**
- * Provider sign-up links ("Konto anlegen") next to every place where HyperLevel asks for a third-party
+ * Provider sign-up links ("Create an account") next to every place where HyperLevel asks for a third-party
  * key or account. A link may be a referral (partner) link of the maintainer – always labelled in
  * the UI, and replaceable or switchable off by every self-hoster:
  *
@@ -268,7 +268,7 @@ export interface ResolveOptions {
   disabled?: boolean;
 }
 
-/** Where a provider's "Konto anlegen" goes: agency override → env → defaults → plain sign-up URL. */
+/** Where a provider's "Create an account" goes: agency override → env → defaults → plain sign-up URL. */
 export function resolveLink(p: ReferralProvider, o: ResolveOptions = {}): ResolvedLink {
   const plain: ResolvedLink = { url: p.signup, is_referral: false, source: p.signup ? 'signup' : null };
   if (o.disabled || o.agency?.enabled === false) return plain;
@@ -338,12 +338,12 @@ export function patchConfig(prev: ReferralConfig, body: unknown): ReferralConfig
   const b = body && typeof body === 'object' ? (body as Record<string, any>) : {};
   let enabled = prev.enabled;
   if (b.enabled !== undefined) {
-    if (typeof b.enabled !== 'boolean') throw bad('„enabled“ muss true oder false sein');
+    if (typeof b.enabled !== 'boolean') throw bad('\"enabled\" must be either true or false');
     enabled = b.enabled;
   }
   let links = prev.links;
   if (b.links !== undefined) {
-    if (!b.links || typeof b.links !== 'object' || Array.isArray(b.links)) throw bad('„links“ muss ein Objekt sein');
+    if (!b.links || typeof b.links !== 'object' || Array.isArray(b.links)) throw bad('‘links’ must be an object');
     links = {};
     for (const [k, v] of Object.entries(b.links as Record<string, unknown>)) {
       const p = BY_ID.get(k);
@@ -354,7 +354,7 @@ export function patchConfig(prev: ReferralConfig, body: unknown): ReferralConfig
         continue;
       }
       const url = safeHttpsUrl(v);
-      if (!url) throw bad(`${p.name}: nur https-Links sind erlaubt`);
+      if (!url) throw bad(`${p.name}: Only https links are permitted`);
       links[k] = url;
     }
   }
@@ -424,7 +424,7 @@ export const referralsModule: Module = {
       return { __raw: true, status: 302, headers: { location: r.url, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow' }, body: '' };
     });
 
-    // --- for every logged-in user: what the "Konto anlegen" links show ------------------------
+    // --- for every logged-in user: what the "Create an account" links show ------------------------
     router.get('/api/referrals', 'user', async () => {
       // `sponsor` says whose partner link it is: the maintainer's default or one the operator set.
       const out: Record<string, { name: string; url: string; is_referral: boolean; sponsor?: 'gohigh' | 'operator' }> = {};
@@ -494,7 +494,7 @@ export const referralsModule: Module = {
           const p = referralProvider(q) ?? REFERRAL_PROVIDERS.find((x) => norm(x.name) === norm(q) || (norm(q).length >= 3 && norm(x.name).startsWith(norm(q))));
           if (!p) throw bad(`Unknown provider “${q.slice(0, 40)}” – known: ${REFERRAL_PROVIDERS.map((x) => x.id).join(', ')}`);
           const r = (await resolve(p));
-          if (!r.url) throw bad(`No sign-up link is set for ${p.name}`);
+          if (!r.url) throw bad(`No sign-up link has been set for ${p.name}`);
           return {
             provider: p.id,
             name: p.name,

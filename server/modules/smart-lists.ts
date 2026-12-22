@@ -24,7 +24,7 @@ const TOOLS: Tool[] = [
     name: 'ghl_smart_lists',
     title: 'Smart Lists',
     description:
-      'Gespeicherte Kontakt-Ansichten (Smart Lists) eines Projekts: Name, Filter, sichtbare Spalten, Sortierung und ob die Liste fürs Team geteilt oder privat ist. ' +
+      'Saved contact views (smart lists) of a project: name, filter, visible columns, sorting and whether the list is shared with the team or private.' +
       'Private Listen sieht nur, wer sie angelegt hat (mit einem API-Schlüssel nur die geteilten). Die Kontakte einer Liste liefert ghl_smart_list_contacts.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -36,7 +36,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_smart_list_contacts',
     title: 'Kontakte einer Smart List',
-    description: `Die Kontakte einer Smart List (list_id aus ghl_smart_lists) mit Filter und Sortierung der Liste, seitenweise (limit bis 200, offset). Mit sort/dir lässt sich anders sortieren: ${SORT_KEYS.join(', ')} oder custom.<feld>. Es gelten die Datensatz-Rechte der Person.`,
+    description: `The contacts of a smart list (list_id from ghl_smart_lists) with the list's filter and sorting, paginated (limit up to 200, offset). With sort/dir you can sort differently: ${SORT_KEYS.join(', ')} or custom.<field>. The person's record permissions apply.`,
     inputSchema: {
       type: 'object',
       properties: { location_id: { type: 'string' }, list_id: { type: 'string' }, limit: { type: 'number' }, offset: { type: 'number' }, sort: { type: 'string' }, dir: { type: 'string', enum: ['asc', 'desc'] } },
@@ -101,12 +101,12 @@ export const smartListsModule: Module = {
     };
     const load = async (ctx: Ctx, listId: string): Promise<ListRow> => {
       const l = (await smartListById(app, ctx.locationId, listId, ctx));
-      if (!l) throw notFound('Smart List nicht gefunden');
+      if (!l) throw notFound('Smart list not found');
       return l;
     };
     const visibilityOf = (ctx: Ctx, v: unknown): 'shared' | 'private' => {
       if (v !== 'private') return 'shared';
-      if (!ctx.user) throw bad('Private Smart Lists gibt es nur mit Anmeldung – mit einem API-Schlüssel ist jede Liste geteilt');
+      if (!ctx.user) throw bad('Private smart lists only exist with a sign-in; with an API key every list is shared');
       return 'private';
     };
 
@@ -141,7 +141,7 @@ export const smartListsModule: Module = {
 
     router.patch('/api/smart-lists/:id', 'location', async (ctx) => {
       const l = (await load(ctx, ctx.params.id));
-      if (!canEdit(ctx, l)) throw new HttpError(403, 'Diese Smart List kann nur ändern, wer sie angelegt hat (oder ein Admin, wenn sie geteilt ist)');
+      if (!canEdit(ctx, l)) throw new HttpError(403, 'Only the person who created this smart list can change it (or an admin, if it is shared)');
       const b = ctx.body ?? {};
       const patch: Record<string, unknown> = { updated_at: now() };
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true, max: 100 });
@@ -151,7 +151,7 @@ export const smartListsModule: Module = {
       if (b.sort_dir !== undefined) patch.sort_dir = cleanDir(b.sort_dir);
       if (b.visibility !== undefined) {
         const next = visibilityOf(ctx, b.visibility);
-        if (next !== l.visibility && l.owner_id !== me(ctx)) throw new HttpError(403, 'Nur wer die Liste angelegt hat, kann sie teilen oder privat machen');
+        if (next !== l.visibility && l.owner_id !== me(ctx)) throw new HttpError(403, 'Only the person who created the list can share it or make it private');
         patch.visibility = next;
       }
       await db.update('smart_lists', l.id, patch, ctx.locationId);
@@ -161,7 +161,7 @@ export const smartListsModule: Module = {
     router.delete('/api/smart-lists/:id', 'location', async (ctx) => {
       const l = (await smartListById(app, ctx.locationId, ctx.params.id, ctx));
       if (!l) return { ok: true };
-      if (!canEdit(ctx, l)) throw new HttpError(403, 'Diese Smart List kann nur löschen, wer sie angelegt hat (oder ein Admin, wenn sie geteilt ist)');
+      if (!canEdit(ctx, l)) throw new HttpError(403, 'Only the person who created this smart list can delete it (or an admin, if it is shared)');
       await db.run('DELETE FROM smart_lists WHERE id = ? AND location_id = ?', l.id, ctx.locationId);
       return { ok: true };
     });

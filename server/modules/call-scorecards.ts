@@ -9,7 +9,7 @@ import { SCORECARD_TEMPLATES, SCORE_SCHEMA, cleanCriteria, normalise, parseScore
 /**
  * Scorecards for conversations: a checklist of weighted criteria (yes/no or 1–5) per kind of conversation. The AI assistant
  * pre-scores a conversation against it with a reason and a quote for every criterion; a manager looks at it, corrects single
- * scores and adds a comment ("Prüfung"). The result of a criterion is the manager's score when there is one, else the AI's; the
+ * scores and adds a comment ("Examination"). The result of a criterion is the manager's score when there is one, else the AI's; the
  * total is the weighted share of the points in percent. The report shows the average per criterion and per person.
  */
 

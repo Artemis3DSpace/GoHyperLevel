@@ -9,7 +9,7 @@ import { verifySignature } from './meta.js';
 /**
  * Meta Lead Ads → HyperLevel: a lead (instant form answer) becomes a contact – tagged, with its answers as a note and
  * custom fields, attributed to its campaign/ad – and starts workflows (trigger "Neuer Lead aus Anzeige", plus the
- * usual "Kontakt angelegt" / "Tag hinzugefügt"). Leads arrive by webhook (`leadgen`, signed with X-Hub-Signature-256);
+ * usual "Contact created" / "Tag added"). Leads arrive by webhook (`leadgen`, signed with X-Hub-Signature-256);
  * the webhook only names the lead – its data is always fetched from the Graph API with the Page's token – and a
  * polling job catches anything the webhook missed.
  */
@@ -126,7 +126,7 @@ async function record(app: App, k: LeadKey, status: 'imported' | 'skipped' | 'fa
 /** Creates or updates the contact of one lead and starts the workflows. Idempotent per lead id. */
 export async function importLead(app: App, locationId: string, lead: any, source: 'webhook' | 'poll', o: { tags?: string[]; formName?: string } = {}): Promise<ImportResult> {
   const leadId = String(lead?.id ?? '');
-  if (!/^\d{5,30}$/.test(leadId)) return { status: 'skipped', error: 'Lead ohne gültige ID' };
+  if (!/^\d{5,30}$/.test(leadId)) return { status: 'skipped', error: 'Lead without a valid ID' };
   const seen = (await app.db.get<{ status: string }>('SELECT status FROM ads_leads WHERE location_id = ? AND leadgen_id = ?', locationId, leadId));
   if (seen?.status === 'imported') return { status: 'duplicate' };
   const key: LeadKey = { location_id: locationId, leadgen_id: leadId, page_id: String(lead.page_id ?? ''), form_id: String(lead.form_id ?? ''), ad_id: String(lead.ad_id ?? ''), campaign_id: String(lead.campaign_id ?? ''), campaign_name: String(lead.campaign_name ?? '').slice(0, 300) };

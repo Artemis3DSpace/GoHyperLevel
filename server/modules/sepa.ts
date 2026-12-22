@@ -218,7 +218,7 @@ export const sepaModule: Module = {
     router.get('/api/sepa/runs/:id', 'location', async (ctx) => runOut(app, (await mustRun(app, ctx.locationId, ctx.params.id)), true));
     router.get('/api/sepa/runs/:id/xml', 'location', async (ctx): Promise<RawResult> => {
       const run = (await mustRun(app, ctx.locationId, ctx.params.id));
-      if (!run.xml) throw bad('Die Datei entsteht beim Einreichen – bitte den Lauf zuerst einreichen');
+      if (!run.xml) throw bad('The file is created upon submission – please submit the run first');
       const name = `SEPA-${run.kind === 'debit' ? 'Lastschrift' : 'Ueberweisung'}-${run.exec_date}-${run.msg_id.slice(-6)}.xml`;
       return { __raw: true, status: 200, headers: { 'content-type': 'application/xml; charset=utf-8', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }, body: run.xml };
     });
@@ -301,7 +301,7 @@ export const sepaModule: Module = {
     app.services.privacyExport = [
       ...(app.services.privacyExport ?? []),
       async (_a: App, loc: string, contact: { id: string }) => {
-        const rows = (await db.all<any>('SELECT reference, scheme, kind, status, holder, iban, bic, signed_at, signed_place, source, text, proof, last_used_at, ended_at, end_reason FROM sepa_mandates WHERE location_id = ? AND contact_id = ?', loc, contact.id));
+        const rows = (await db.all<any>('SELECT reference, scheme, type, status, holder, IBAN, BIC, signed_at, signed_place, source, text, proof, last_used_at, ended_at, end_reason FROM sepa_mandates WHERE location_id = ? AND contact_id = ?', loc, contact.id));
         const items = (await db.all<any>(`SELECT s.end_to_end, s.amount_cents, s.seq, s.status, s.return_code, r.exec_date FROM sepa_items s JOIN sepa_runs r ON r.id = s.run_id WHERE s.location_id = ? AND s.contact_id = ?`, loc, contact.id));
         return { ...(rows.length ? { 'SEPA-Mandate': rows } : {}), ...(items.length ? { 'SEPA-Lastschriften': items } : {}) };
       },

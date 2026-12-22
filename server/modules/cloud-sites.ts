@@ -88,7 +88,7 @@ export const cloudSitesModule: Module = {
     async function check(domain: string, lid: string): Promise<Check> {
       await ensure(domain, lid);
       const ok = txtHas(await lookup(verifyRecordName(domain)), verifyToken(app.config.secret, lid, domain));
-      await db.run('UPDATE site_domain_checks SET checked_at = ?, verified_at = COALESCE(verified_at, ?), error = ? WHERE domain = ?', now(), ok ? now() : null, ok ? '' : 'TXT-Eintrag noch nicht gefunden', domain);
+      await db.run('UPDATE site_domain_checks SET checked_at = ?, verified_at = COALESCE(verified_at, ?), error = ? WHERE domain = ?', now(), ok ? now() : null, ok ? '' : 'TXT entry not yet found', domain);
       return (await row(domain))!;
     }
     const info = async (domain: string, lid: string) => {
@@ -112,7 +112,7 @@ export const cloudSitesModule: Module = {
     });
     router.get('/_site/:kind', 'public', (ctx) => {
       const pending = ctx.params.kind === 'pending';
-      const r = html(pending ? messagePage('Domain wird geprüft', 'Diese Website ist eingerichtet, die Domain aber noch nicht bestätigt. Sobald der Inhaber den DNS-Eintrag angelegt hat, ist sie hier erreichbar.') : messagePage('Nicht gefunden', 'Unter dieser Adresse gibt es keine Website.'), pending ? 503 : 404);
+      const r = html(pending ? messagePage('Domain is being checked', 'This website has been set up, but the domain has not yet been verified. It will be accessible here as soon as the owner has created the DNS record.') : messagePage('Not found', 'There is no website at this address.'), pending ? 503 : 404);
       r.headers['x-robots-tag'] = 'noindex';
       r.headers['cache-control'] = 'no-store';
       return r;
@@ -133,7 +133,7 @@ export const cloudSitesModule: Module = {
             const rest = (ctx.path.startsWith(prefix) ? ctx.path.slice(prefix.length) : '') || '/';
             if (sd && hostSafeSlug(f.slug)) return redirect(`https://${f.slug}.${sd}${rest}${ctx.url.search}`, 301);
             if (f.domain && (await verified(f.domain, f.location_id))) return redirect(`https://${f.domain}${rest}${ctx.url.search}`, 301);
-            const r = html(messagePage('Nicht hier', 'Diese Website ist nur über ihre eigene Adresse erreichbar.'), 404);
+            const r = html(messagePage('Not here', 'This website can only be accessed via its own address.'), 404);
             r.headers['x-robots-tag'] = 'noindex';
             return r;
           }
@@ -158,7 +158,7 @@ export const cloudSitesModule: Module = {
       const f = d ? (await funnelByHost(d)) : undefined;
       if (f && f.domain === d && (await isTenant(f.location_id)) && !(await verified(d, f.location_id))) {
         const i = (await info(d, f.location_id));
-        return { status: 'unverified', message: `Domain bestätigen: TXT-Eintrag „${i.record.name}“ mit dem Wert „${i.record.value}“ anlegen. Die Seite startet nach der Prüfung (alle 10 Minuten oder sofort per „aktualisieren“).` };
+        return { status: 'unverified', message: `Verify domain: Create a TXT record named “${i.record.name}” with the value “${i.record.value}”. The page will load once the verification is complete (every 10 minutes or immediately by clicking “Refresh”).` };
       }
       return prevStatus?.(d);
     };
@@ -178,7 +178,7 @@ export const cloudSitesModule: Module = {
     const ownDomain = async (ctx: Ctx, raw: unknown) => {
       const d = normalizeDomain(raw);
       const f = d ? (await db.get<{ domain: string }>('SELECT domain FROM funnels WHERE location_id = ? AND domain = ?', ctx.locationId, d)) : undefined;
-      if (!f) throw notFound('Diese Domain ist keiner Website dieses Sub-Accounts zugeordnet');
+      if (!f) throw notFound('This domain is not assigned to any website on this sub-account');
       return f.domain;
     };
     router.get('/api/site-domain-check', 'location', async (ctx) => {

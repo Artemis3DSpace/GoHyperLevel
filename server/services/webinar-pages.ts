@@ -220,7 +220,7 @@ export function roomPage(app: App, w: Webinar, cfg: Awaited<ReturnType<typeof ro
   <div id="poll" class="over" hidden></div>
  </div>
 </section>
-<aside aria-label="Fragen und Hinweise"><h3>${w.settings.room.questions ? 'Fragen an das Team' : 'Hinweise'}</h3>
+<aside aria-label="Fragen und Hinweise"><h3>${w.settings.room.questions ? 'Ask on the Teon' : 'Hinweise'}</h3>
  <p id="chat-empty">${w.settings.room.questions ? 'Ask your question below – the team will reply after the webinar.' : 'Notes will appear here during the webinar.'}</p>
  <ul id="chat" aria-live="polite"></ul>
  ${w.settings.room.questions ? `<form id="q-form"><textarea id="q-text" maxlength="1000" placeholder="Deine Frage an das Team …" aria-label="Deine Frage"></textarea><div class="row"><span class="hint">Questions should only be directed to the team, not to other viewers.</span><button class="btn small" id="q-send" type="submit"></button></div><div class="err" id="q-err" role="alert"></div></form>` : ''}

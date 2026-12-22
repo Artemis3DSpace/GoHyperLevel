@@ -77,7 +77,7 @@ function streamFile(path: string, ctx: Ctx, mime: string, cache = 'private, no-c
 const plain = (status: number, message: string): RawResult => ({ __raw: true, status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...MEDIA_HEADERS }, body: message });
 
 export const courseVideoModule: Module = {
-  name: 'course-video',
+  name: 'course video',
   migrations: [
     [
       '001-init',
@@ -215,14 +215,14 @@ export const courseVideoModule: Module = {
         if (!m) throw bad('Please send a JPEG, PNG or WebP image');
         const buf = Buffer.from(m[2], 'base64');
         if (buf.length > POSTER_MAX) throw bad('The image is larger than 2 MB');
-        if (!contentMatches(m[1], buf)) throw bad('Der Dateiinhalt passt nicht zum Bildtyp');
+        if (!contentMatches(m[1], buf)) throw bad('The file contents do not match the image type');
         const name = `${v.id}${POSTER_TYPES[m[1]]}`;
         writeFileSync(join(courseVideoDir(app), name), buf);
         await db.run('UPDATE course_videos SET poster = ? WHERE id = ?', name, v.id);
       } else {
-        if (!(await hasFfmpeg(app))) throw new HttpError(409, 'Without ffmpeg the cover image cannot be taken from the video – upload an image.');
+        if (!(await hasFfmpeg(app))) throw new HttpError(409, 'Without FFmpeg, the cover image cannot be extracted from the video – please upload an image.');
         const at = Math.max(0, Number(ctx.body?.at) || 0);
-        if (!(await makePoster(app, ctx.locationId, v.id, at))) throw new HttpError(502, 'ffmpeg could not take a frame from the video');
+        if (!(await makePoster(app, ctx.locationId, v.id, at))) throw new HttpError(502, 'ffmpeg was unable to extract a frame from the video');
       }
       return detail((await mustVideo(ctx.locationId, v.id)));
     });
@@ -268,7 +268,7 @@ export const courseVideoModule: Module = {
     const memberMedia = async (ctx: Ctx): Promise<{ v: CourseVideo; contactId: string; token: string } | RawResult> => {
       const kit = app.services.portalKit;
       const p = await kit?.resolve(ctx.params.p);
-      if (!p) return plain(404, 'Nicht gefunden');
+      if (!p) return plain(404, 'Not found');
       const m = await kit.memberOf(ctx, p);
       if (!m) return plain(401, 'Please sign in');
       const site = String(ctx.req.headers['sec-fetch-site'] ?? '');
@@ -292,7 +292,7 @@ export const courseVideoModule: Module = {
         m.contact.id,
       ));
       const v = allowed && (await readyVideo(app, p.locationId, tok.v));
-      if (!v) return plain(404, 'Nicht gefunden');
+      if (!v) return plain(404, 'Not found');
       return { v, contactId: m.contact.id, token: raw };
     };
     const isRaw = (x: unknown): x is RawResult => !!x && typeof x === 'object' && (x as RawResult).__raw === true;
@@ -305,16 +305,16 @@ export const courseVideoModule: Module = {
       if (file === 'video.mp4') return streamFile(videoFile(app, v), ctx, mimeOfVideo(v.file));
       if (file === 'poster.jpg') {
         const f = posterFile(app, v);
-        if (!v.poster || !existsSync(f)) return plain(404, 'Nicht gefunden');
+        if (!v.poster || !existsSync(f)) return plain(404, 'Not found');
         return { __raw: true, status: 200, headers: { 'content-type': IMG_MIME[v.poster.slice(v.poster.lastIndexOf('.'))] ?? 'image/jpeg', 'cache-control': 'private, max-age=600', ...MEDIA_HEADERS }, body: readFileSync(f) };
       }
       const cap = /^cap-([a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?)\.vtt$/.exec(file);
       if (cap) {
         const c = (await captionsOf(app, v.id)).find((x) => x.lang === cap[1]);
-        if (!c) return plain(404, 'Nicht gefunden');
+        if (!c) return plain(404, 'Not found');
         return { __raw: true, status: 200, headers: { 'content-type': 'text/vtt; charset=utf-8', 'cache-control': 'private, max-age=300', ...MEDIA_HEADERS }, body: c.vtt };
       }
-      return plain(404, 'Nicht gefunden');
+      return plain(404, 'Not found');
     });
     router.get('/portal/:p/media/:vid/hls/:name', 'public', async (ctx) => {
       const got = await memberMedia(ctx);
@@ -322,7 +322,7 @@ export const courseVideoModule: Module = {
       const { v, token } = got;
       const name = ctx.params.name;
       const path = join(hlsDir(app, v), name);
-      if (!HLS_NAME.test(name) || !hlsReady(app, v) || !existsSync(path)) return plain(404, 'Nicht gefunden');
+      if (!HLS_NAME.test(name) || !hlsReady(app, v) || !existsSync(path)) return plain(404, 'Not found');
       const ext = name.slice(name.lastIndexOf('.'));
       if (ext === '.m3u8') return { __raw: true, status: 200, headers: { 'content-type': HLS_TYPES[ext], 'cache-control': 'private, no-cache', ...MEDIA_HEADERS }, body: signPlaylist(readFileSync(path, 'utf8'), token) };
       return streamFile(path, ctx, HLS_TYPES[ext]);
@@ -386,7 +386,7 @@ export const courseVideoModule: Module = {
       const kit = app.services.portalKit;
       const course = app.services.courseKit;
       const p = await kit?.resolve(ctx.params.p);
-      if (!p || !course) return json({ error: 'Nicht gefunden' }, 404);
+      if (!p || !course) return json({ error: 'Not found' }, 404);
       const m = await kit.memberOf(ctx, p);
       if (!m) return json({ error: 'Please sign in again' }, 401);
       // Only our own player may report: same origin and a header that a foreign page cannot add without our consent.
@@ -394,7 +394,7 @@ export const courseVideoModule: Module = {
       if (reportLimit(m.contact.id)) return json({ error: 'Zu viele Meldungen' }, 429);
       const s = await course.seat(p, m.contact.id, ctx.params.course);
       const l = s?.lessons.find((x: any) => x.id === ctx.params.lesson);
-      if (!s || !l || !l.video_id || !(await course.open(s, l))) return json({ error: 'Nicht gefunden' }, 404);
+      if (!s || !l || !l.video_id || !(await course.open(s, l))) return json({ error: 'Not found' }, 404);
       const v = (await readyVideo(app, p.locationId, l.video_id));
       const prev = (await getPlayback(app, s.enrollment.id, l.id));
       const pb = applyPlayback(prev.updated_at ? prev : undefined, ctx.body ?? {}, { duration: v?.duration_sec });

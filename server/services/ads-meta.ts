@@ -239,7 +239,7 @@ export async function publishMeta(api: MetaApi, adAccountId: string, spec: AdSpe
     if (media.image?.base64) c.imageHash = out.image_hash = await uploadImage(api, adAccountId, media.image.base64);
     if (media.thumbnail?.base64) c.thumbnailHash = await uploadImage(api, adAccountId, media.thumbnail.base64);
     if (media.video?.url) c.videoId = out.video_id = await uploadVideo(api, adAccountId, media.video.url, media.video.name, sleep);
-    if (!c.imageHash && !c.videoId) throw new AdsError('Bild oder Video fehlt');
+    if (!c.imageHash && !c.videoId) throw new AdsError('Image or video is missing');
     out.campaign_id = idOf(await api.call('POST', `act_${adAccountId}/campaigns`, campaignPayload(spec)), 'Kampagnen');
     created.push(out.campaign_id);
     out.adset_id = idOf(await api.call('POST', `act_${adAccountId}/adsets`, adsetPayload(spec, out.campaign_id, c)), 'Anzeigengruppen');
@@ -426,7 +426,7 @@ export function leadFormPayload(f: LeadFormSpec) {
   };
   if (f.headline || f.description) p.context_card = { title: (f.headline || f.name).slice(0, 60), style: 'PARAGRAPH_STYLE', content: [(f.description || '').slice(0, 500)].filter(Boolean), button_text: 'Weiter' };
   if (f.thank_you?.title || f.thank_you?.body) {
-    p.thank_you_page = { title: (f.thank_you.title || 'Danke!').slice(0, 60), body: (f.thank_you.body || '').slice(0, 200), button_type: 'VIEW_WEBSITE', button_text: (f.thank_you.button_text || 'Zur Website').slice(0, 30), website_url: f.thank_you.url || f.privacy_url };
+    p.thank_you_page = { title: (f.thank_you.title || 'Danke!').slice(0, 60), body: (f.thank_you.body || '').slice(0, 200), button_type: 'VIEW_WEBSITE', button_text: (f.thank_you.button_text || 'Go to website').slice(0, 30), website_url: f.thank_you.url || f.privacy_url };
   }
   return p;
 }

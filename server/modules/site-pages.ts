@@ -29,7 +29,7 @@ export const sitePagesModule: Module = {
     const { db, router } = app;
     const funnelOr404 = async (ctx: Ctx, fid: string) => {
       const f = (await db.get<{ id: string }>('SELECT id FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId));
-      if (!f) throw notFound('Website nicht gefunden');
+      if (!f) throw notFound('Website not found');
       return f;
     };
     const state = async (fid: string) => {
@@ -39,9 +39,9 @@ export const sitePagesModule: Module = {
 
     router.get('/api/funnels/:id/pages-state', 'location', async (ctx) => state((await funnelOr404(ctx, ctx.params.id)).id));
     router.put('/api/funnel-pages/:id/offline', 'location', async (ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
       const p = parseJson((await db.get<any>('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)), ['seo']);
-      if (!p) throw notFound('Seite nicht gefunden');
+      if (!p) throw notFound('Page not found');
       const offline = ctx.body?.offline === true;
       const row = (await db.get<{ prev_noindex: number }>('SELECT prev_noindex FROM site_page_offline WHERE page_id = ?', p.id));
       await db.tx(async () => {
@@ -60,7 +60,7 @@ export const sitePagesModule: Module = {
       const f = (await funnelOr404(ctx, ctx.params.id));
       const ids: string[] = Array.isArray(ctx.body?.page_ids) ? ctx.body.page_ids.map(String) : [];
       const have = (await db.all<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ?', f.id)).map((r) => r.id);
-      if (ids.length !== have.length || new Set(ids).size !== ids.length || ids.some((x) => !have.includes(x))) throw bad('Bitte jede Seite der Website genau einmal angeben');
+      if (ids.length !== have.length || new Set(ids).size !== ids.length || ids.some((x) => !have.includes(x))) throw bad('Please give every page of the website exactly once');
       await db.tx(async () => {
         (await asyncForEach(ids, async (pid, i) => (await db.run('UPDATE funnel_pages SET position = ? WHERE id = ?', i, pid))));
         await db.run('UPDATE funnels SET updated_at = ? WHERE id = ?', now(), f.id);
@@ -89,7 +89,7 @@ export const sitePagesModule: Module = {
       {
         name: 'ghl_site_page_offline',
         title: 'Seite offline nehmen oder wieder online stellen',
-        description: 'Nimmt eine einzelne Seite einer Website offline (Besucher sehen die 404-Seite, die Domain und andere Seiten bleiben online) oder stellt sie wieder online.',
+        description: 'Takes a single page of a website offline (visitors see the 404 page, the domain and other pages stay online) or brings it back online.',
         inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, page_id: { type: 'string' }, offline: { type: 'boolean' } }, required: ['location_id', 'page_id', 'offline'], additionalProperties: false },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         run: (call, a) => call.api('PUT', `/api/funnel-pages/${encodeURIComponent(a.page_id)}/offline`, { location: a.location_id, body: { offline: a.offline } }),

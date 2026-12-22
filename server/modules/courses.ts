@@ -36,7 +36,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_list_courses',
     title: 'List courses',
-    description: 'Courses for a project with status, lessons, student count and the members’ area address.',
+    description: 'Courses for a project, showing their status, number of lessons, number of students and the address of the members’ area.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID' } }, required: ['location_id'], additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', '/api/courses', { location: a.location_id }),
@@ -70,7 +70,7 @@ async function cleanDownloads(app: App, locationId: string, input: unknown) {
 
 function cleanVideo(v: unknown): string {
   const s = str(v, 'Video URL', { max: 1000 });
-  if (s && !/^https?:\/\/[^\s]+$/i.test(s)) throw bad('Video URL must start with https://');
+  if (s && !/^https?:\/\/[^\s]+$/i.test(s)) throw bad('The video URL must begin with https://');
   return s;
 }
 
@@ -78,7 +78,7 @@ function cleanVideo(v: unknown): string {
 async function cleanVideoId(app: App, locationId: string, v: unknown): Promise<string | null> {
   const s = str(v, 'Video', { max: 60 });
   if (!s) return null;
-  if (!(await readyVideo(app, locationId, s))) throw bad('Video not found or upload not finished yet');
+  if (!(await readyVideo(app, locationId, s))) throw bad('Video not found or upload not yet complete');
   return s;
 }
 
@@ -233,7 +233,7 @@ export const coursesModule: Module = {
         location_id: ctx.locationId,
         title,
         slug,
-        description: str(ctx.body.description, 'Beschreibung', { max: 5000 }),
+        description: str(ctx.body.description, 'Description', { max: 5000 }),
         cover_image: cleanImage(ctx.body.cover_image, 'Cover image'),
         status: 'draft',
         position: pos,
@@ -267,7 +267,7 @@ export const coursesModule: Module = {
       if (b.cover_image !== undefined) patch.cover_image = cleanImage(b.cover_image, 'Cover image');
       if (b.position !== undefined) patch.position = num(b.position);
       if (b.status !== undefined) {
-        if (!COURSE_STATUS.includes(b.status)) throw bad('Unknown status');
+        if (!COURSE_STATUS.includes(b.status)) throw bad('Status unknown');
         patch.status = b.status;
       }
       if (b.settings !== undefined) patch.settings = cleanCourseSettings(b.settings, courseSettings(c));

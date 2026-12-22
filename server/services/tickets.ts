@@ -488,7 +488,7 @@ export async function updateTicket(app: App, locationId: string, ticketId: strin
           Object.assign(upd, { resolution_due_at: d.resolution_due_at, resolution_warn_at: d.resolution_warn_at, sla_resolution_state: '' });
         }
       }
-      // "Wartet auf Kunde": the resolution clock stops and later resumes with the time that was left.
+      // "Waiting for customer": the resolution clock stops and later resumes with the time that was left.
       const pausedAt = t.sla_paused_at;
       const nowPaused = !!st.pause_sla && OPEN_KINDS.includes(st.kind);
       if (nowPaused && !pausedAt) upd.sla_paused_at = at;
@@ -719,7 +719,7 @@ export async function importTicket(app: App, locationId: string, input: TicketIm
   const { db } = app;
   const source = String(input.external_source ?? '').trim().slice(0, 40) || 'import';
   const extId = String(input.external_id ?? '').trim().slice(0, 120);
-  if (!extId) throw bad('external_id fehlt');
+  if (!extId) throw bad('external_id is missing');
   const pipes = (await ticketPipelines(app, locationId));
   const wanted = String(input.pipeline ?? '').trim().toLowerCase();
   const pipe = (wanted && pipes.find((p) => p.name.toLowerCase() === wanted)) || pipes[0];

@@ -132,22 +132,22 @@ export const mobileAppModule: Module = {
       method === 'PUT' && path === '/api/mobile/app' && (await uploader(req, cookies)) ? MAX_APK : prevLimit?.(method, path, req, cookies);
 
     router.put('/api/mobile/app', 'admin', async (ctx: Ctx) => {
-      if (ctx.via === 'app') throw new HttpError(403, 'Hochladen nur im Browser oder mit einem Agentur-Schlüssel');
+      if (ctx.via === 'app') throw new HttpError(403, 'Uploading is only possible via a browser or using an agency key');
       const buf = ctx.rawBuffer;
-      if (!buf?.length) throw bad('APK fehlt (Datei als Rohdaten im Body, content-type: application/vnd.android.package-archive)');
+      if (!buf?.length) throw bad('APK missing (file as raw data in the body, content-type: application/vnd.android.package-archive)');
       // An APK is a ZIP archive.
-      if (buf.length < 1024 || buf.readUInt32LE(0) !== 0x04034b50) throw bad('Das ist keine APK-Datei');
+      if (buf.length < 1024 || buf.readUInt32LE(0) !== 0x04034b50) throw bad('This is not an APK file');
       const code = Math.round(num(ctx.req.headers['x-version-code'], 0));
-      if (!(code >= 1 && code <= 2_100_000_000)) throw bad('x-version-code fehlt (ganze Zahl ≥ 1)');
+      if (!(code >= 1 && code <= 2_100_000_000)) throw bad('x-version-code is missing (integer ≥ 1)');
       const name = str(ctx.req.headers['x-version-name'], 'x-version-name', { required: true, max: 50 });
       let changelog = '';
       try {
         changelog = decodeURIComponent(String(ctx.req.headers['x-changelog'] ?? '').replace(/\+/g, ' ')).trim().slice(0, 5000);
       } catch {
-        throw bad('x-changelog bitte URL-kodiert senden');
+        throw bad('Please send the x-changelog URL-encoded');
       }
       const cur = (await latest());
-      if (cur && code < Number(cur.version_code)) throw bad(`Versionscode ${code} ist älter als die aktuelle Version (${cur.version_code})`);
+      if (cur && code < Number(cur.version_code)) throw bad(`Version code ${code} is older than the current version (${cur.version_code})`);
       const minCode = Math.max(0, Math.round(num(ctx.req.headers['x-min-supported-code'], 0)));
       mkdirSync(dir, { recursive: true });
       const file = `gohigh-${code}-${id(8)}.apk`;
@@ -182,7 +182,7 @@ export const mobileAppModule: Module = {
 
     router.get('/api/mobile/app', 'public', async () => {
       const i = (await info());
-      if (!i) throw notFound('Noch keine App hochgeladen');
+      if (!i) throw notFound('No apps have been uploaded yet');
       return i;
     });
     router.get('/api/mobile/app/releases', 'admin', async () =>
@@ -192,7 +192,7 @@ export const mobileAppModule: Module = {
     const download = async () => {
       const r = (await latest());
       const path = r?.file ? join(dir, r.file) : '';
-      if (!r || !path || !existsSync(path)) throw notFound('Noch keine App hochgeladen');
+      if (!r || !path || !existsSync(path)) throw notFound('No apps have been uploaded yet');
       return {
         __raw: true,
         status: 200,
@@ -254,8 +254,8 @@ export const mobileAppModule: Module = {
 </div>`;
       const res = html(
         publicPage({
-          title: `${b.name} – App für Android`,
-          description: `${b.name} als App für Android herunterladen`,
+          title: `${b.name} – Android app`,
+          description: `${b.name} Download as an Android app`,
           color: b.color,
           body,
           head: `<style>
@@ -287,7 +287,7 @@ export const mobileAppModule: Module = {
       }
       if (b.package_name !== undefined) {
         const p = String(b.package_name ?? '').trim();
-        if (p && !PACKAGE_RE.test(p)) throw bad('Paketname ungültig (z. B. de.deinefirma.crm)');
+        if (p && !PACKAGE_RE.test(p)) throw bad('Invalid package name (e.g. de.yourcompany.crm)');
         cur.package_name = p;
       }
       if (b.min_supported_code !== undefined) cur.min_supported_code = Math.max(0, Math.round(num(b.min_supported_code, 0)));

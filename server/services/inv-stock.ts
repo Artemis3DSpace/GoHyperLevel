@@ -86,7 +86,7 @@ const txn = async <T>(app: App, fn: () => Promise<T> | T): Promise<T> => (app.db
 
 export const getArticle = async (app: App, locationId: string, articleId: string): Promise<ArticleRow> => {
   const a = (await app.db.get<ArticleRow>('SELECT * FROM inv_articles WHERE id = ? AND location_id = ?', articleId, locationId));
-  if (!a) throw notFound('Artikel nicht gefunden');
+  if (!a) throw notFound('Item not found');
   return a;
 };
 
@@ -108,14 +108,14 @@ const placeQty = async (app: App, articleId: string, placeId: string): Promise<n
 export async function applyMovement(app: App, locationId: string, m: MovementIn): Promise<{ id: string; balance: number; low: boolean; article: ArticleRow }> {
   const qtyIn = q3(Number(m.qty));
   if (!Number.isFinite(qtyIn) || qtyIn === 0) throw bad('Menge muss ungleich 0 sein');
-  if (Math.abs(qtyIn) > 1e9) throw bad('Menge zu groß');
-  if ((m.type === 'receipt' || m.type === 'issue' || m.type === 'transfer_in' || m.type === 'transfer_out') && qtyIn < 0) throw bad('Menge muss größer als 0 sein');
+  if (Math.abs(qtyIn) > 1e9) throw bad('Quantity too large');
+  if ((m.type === 'receipt' || m.type === 'issue' || m.type === 'transfer_in' || m.type === 'transfer_out') && qtyIn < 0) throw bad('The quantity must be greater than 0');
   const signed = m.type === 'issue' || m.type === 'transfer_out' ? -qtyIn : qtyIn;
   return (await txn(app, async () => {
     const a = (await getArticle(app, locationId, m.article_id));
     if (!a.active) throw bad(`Artikel ${a.sku} ist deaktiviert`);
     const place = m.place_id ?? a.default_place_id ?? (await defaultPlace(app, locationId));
-    if (!(await app.db.get('SELECT 1 FROM inv_places WHERE id = ? AND location_id = ?', place, locationId))) throw notFound('Lagerort nicht gefunden');
+    if (!(await app.db.get('SELECT 1 FROM inv_places WHERE id = ? AND location_id = ?', place, locationId))) throw notFound('Storage location not found');
     const before = (await placeQty(app, a.id, place));
     const after = q3(before + signed);
     if (after < 0 && !m.allowNegative) throw bad(`Bestand nicht ausreichend: ${a.sku} hat im Lagerort ${q3(before)} ${a.unit}, gebucht werden sollen ${q3(-signed)}`);
@@ -125,7 +125,7 @@ export async function applyMovement(app: App, locationId: string, m: MovementIn)
     let last = a.last_cost_cents;
     if (m.type === 'receipt' && m.unit_cost_cents !== undefined && m.unit_cost_cents !== null) {
       const cost = Math.round(Number(m.unit_cost_cents));
-      if (!Number.isFinite(cost) || cost < 0) throw bad('Einkaufspreis ungültig');
+      if (!Number.isFinite(cost) || cost < 0) throw bad('Invalid purchase price');
       unitCost = cost;
       last = cost;
       // Moving average over the stock on hand (nothing, if the stock was empty or negative).
@@ -176,7 +176,7 @@ async function announceLow(app: App, locationId: string, a: ArticleRow, qty: num
 
 /** Moves stock between two places: two linked log entries. */
 export async function transferStock(app: App, locationId: string, t: { article_id: string; from_place_id: string; to_place_id: string; qty: number; note?: string; user_id?: string | null }) {
-  if (t.from_place_id === t.to_place_id) throw bad('Quell- und Ziel-Lagerort müssen verschieden sein');
+  if (t.from_place_id === t.to_place_id) throw bad('Source and target locations must be different');
   const tid = id();
   return (await txn(app, async () => {
     const out = await applyMovement(app, locationId, { article_id: t.article_id, place_id: t.from_place_id, type: 'transfer_out', qty: t.qty, transfer_id: tid, note: t.note, user_id: t.user_id });
@@ -315,10 +315,10 @@ export async function issueForInvoice(app: App, locationId: string, inv: { id: s
 // --- inventory count ----------------------------------------------------------------------------------------------------
 
 export async function startCount(app: App, locationId: string, o: { name: string; place_id?: string | null; user_id?: string | null; note?: string }) {
-  if (o.place_id && !(await app.db.get('SELECT 1 FROM inv_places WHERE id = ? AND location_id = ?', o.place_id, locationId))) throw notFound('Lagerort nicht gefunden');
+  if (o.place_id && !(await app.db.get('SELECT 1 FROM inv_places WHERE id = ? AND location_id = ?', o.place_id, locationId))) throw notFound('Storage location not found');
   // One open count per area: a count of everything excludes the others, a place excludes the same place and the whole.
   const open = (await app.db.all<{ place_id: string | null }>(`SELECT place_id FROM inv_counts WHERE location_id = ? AND status = 'open'`, locationId));
-  if (open.some((c) => !c.place_id || !o.place_id || c.place_id === o.place_id)) throw bad('Es läuft schon eine Inventur für diesen Bereich – bitte zuerst abschließen oder abbrechen');
+  if (open.some((c) => !c.place_id || !o.place_id || c.place_id === o.place_id)) throw bad('A stocktake is already running for this area; please complete or cancel it first');
   const cid = id();
   await txn(app, async () => {
     await app.db.run(`INSERT INTO inv_counts (id, location_id, name, place_id, status, note, created_by, created_at) VALUES (?, ?, ?, ?, 'open', ?, ?, ?)`, cid, locationId, o.name.slice(0, 120), o.place_id ?? null, String(o.note ?? '').slice(0, 300), o.user_id ?? null, now());
@@ -335,7 +335,7 @@ export async function startCount(app: App, locationId: string, o: { name: string
 
 export async function countReport(app: App, locationId: string, countId: string) {
   const c = (await app.db.get<any>('SELECT * FROM inv_counts WHERE id = ? AND location_id = ?', countId, locationId));
-  if (!c) throw notFound('Inventur nicht gefunden');
+  if (!c) throw notFound('Stocktake not found');
   const lines = (await app.db.all<any>(
     `SELECT l.id, l.article_id, l.place_id, l.expected, l.counted, a.sku, a.name, a.unit, a.avg_cost_cents, p.name AS place
      FROM inv_count_lines l JOIN inv_articles a ON a.id = l.article_id LEFT JOIN inv_places p ON p.id = l.place_id WHERE l.count_id = ? AND l.location_id = ? ORDER BY a.sku, p.name`,
@@ -361,8 +361,8 @@ export async function countReport(app: App, locationId: string, countId: string)
 /** Closes the count: every counted line with a difference becomes a count movement; uncounted lines stay untouched. */
 export async function closeCount(app: App, locationId: string, countId: string, user: string | null) {
   const c = (await app.db.get<any>('SELECT * FROM inv_counts WHERE id = ? AND location_id = ?', countId, locationId));
-  if (!c) throw notFound('Inventur nicht gefunden');
-  if (c.status !== 'open') throw bad('Diese Inventur ist schon abgeschlossen');
+  if (!c) throw notFound('Stocktake not found');
+  if (c.status !== 'open') throw bad('This stocktake is already completed');
   return (await txn(app, async () => {
     const lines = (await app.db.all<{ article_id: string; place_id: string; expected: number; counted: number }>('SELECT article_id, place_id, expected, counted FROM inv_count_lines WHERE count_id = ? AND counted IS NOT NULL', countId));
     let booked = 0;

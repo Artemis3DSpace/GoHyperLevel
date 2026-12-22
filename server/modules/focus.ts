@@ -18,7 +18,7 @@ import type { Tool } from './mcp.js';
  * an invalid answer or over the hourly limit, German/English keyword rules do the same (services/focus-rules.ts). Every tile is
  * checked against the widget catalogue and read through the caller's own API routes, pinned to the caller's sub-account – so
  * nothing is invented and nothing is shown the caller could not open on its page. Read only: no route here writes CRM data (an AI
- * call is logged in ai_calls like every other). Asking for an action ("schick eine Mail …") gets a note and the offer to continue in
+ * call is logged in ai_calls like every other). Asking for an action ("send an email …") gets a note and the offer to continue in
  * the HyperLevel Agent. Docs: docs/living-boards.md#fokus-modus.
  */
 
@@ -33,16 +33,16 @@ const obj = (props: Record<string, unknown>, required: string[] = []) => ({ type
 export const FOCUS_TOOLS: Tool[] = [
   {
     name: 'ghl_focus_view',
-    title: 'Fokus: Frage → fertige Ansicht',
+    title: 'Focus: Question → Final view',
     description:
-      'Beantwortet eine Frage in Alltagssprache („Offene Deals“, „Umsatz diesen Monat“, „Was ist überfällig?“, „Termine heute“) mit einer fertigen Ansicht: say (ein Satz zum Vorlesen, mit Zahlen nur aus den gelesenen Daten) und tiles – Living-Boards-Widgets mit ihren aktuellen Daten (data: Kennzahl, Liste, Termine …) und ihrer Quelle (Bereich, Zeitraum, Link). Gelesen mit den Rechten der Verbindung im genannten Sub-Account, nur lesend – Aktionen führt das Werkzeug nie aus (action nennt sie nur). Mit KI-Assistent wählt die KI die Widgets, sonst feste Regeln (rules_only erzwingt sie). Gut als Einstieg, bevor man einzelne Listen-Werkzeuge bemüht.',
+      'Answers a question in everyday language (“Open deals”, “This month’s turnover”, “What’s overdue?”, ‘Appointments today’)) with a ready-made view: say (a sentence to be read aloud, with figures taken solely from the data read) and tiles – Living Boards widgets displaying their current data (data: metric, list, appointments, etc.) and their source (section, time period, link). Read using the permissions of the connection in the specified sub-account, read-only – the tool never performs any actions (it merely names them). With the AI assistant, the AI selects the widgets; otherwise, fixed rules apply (’rules_only’ enforces them). A good starting point before using individual list tools.',
     inputSchema: obj(
       {
         location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects)' },
-        question: { type: 'string', description: 'Die Frage, z. B. „Offene Deals über 5.000 €“ oder „Was ist heute überfällig?“' },
-        history: { type: 'array', items: { type: 'string' }, description: 'Frühere Fragen (älteste zuerst) für Rückfragen wie „und nur meine?“' },
-        lang: { type: 'string', enum: ['de', 'en'], description: 'Sprache von say und den Titeln (Standard de)' },
-        rules_only: { type: 'boolean', description: 'Ohne KI, nur nach festen Regeln (kostet keine Tokens)' },
+        question: { type: 'string', description: 'Questions such as, for example, ‘Outstanding deals over €5,000’ or ‘What is overdue today?’' },
+        history: { type: 'array', items: { type: 'string' }, description: 'Previous questions (oldest first) for follow-up queries such as ‘and only mine?’' },
+        lang: { type: 'string', enum: ['de', 'en'], description: 'Language of say and the titles (default de)' },
+        rules_only: { type: 'boolean', description: 'Without AI, based solely on fixed rules (doesn’t cost any tokens)' },
       },
       ['location_id', 'question'],
     ),
@@ -81,7 +81,7 @@ export const focusModule: Module = {
       const key = ctx.user?.id ?? ctx.ip;
       const t = Date.now();
       const list = (hits.get(key) ?? []).filter((x) => t - x < 60_000);
-      if (list.length >= PER_MINUTE) throw new HttpError(429, 'Zu viele Fragen in kurzer Zeit – bitte eine Minute warten');
+      if (list.length >= PER_MINUTE) throw new HttpError(429, 'Too many questions in a short space of time – please wait a minute');
       list.push(t);
       hits.set(key, list);
       if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((x) => t - x < 60_000)) hits.delete(k);
@@ -95,7 +95,7 @@ export const focusModule: Module = {
       return (await aiUsed(ctx)) >= HOURLY ? 'limit' : null;
     };
 
-    /** The ids of the caller's own data the model may name – each list read with the caller's rights; a missing area is left out. */
+    /** The ids of the caller'the model may name its own data – each list is read by the caller's rights; a missing area is left out. */
     const viewerContext = async (ctx: Ctx): Promise<FocusContext> => {
       const get = async (path: string): Promise<{ id: string; name: string }[]> => {
         try {
@@ -111,8 +111,8 @@ export const focusModule: Module = {
     };
 
     const read = (ctx: Ctx, src: Record<string, any>, query: boolean) => {
-      const text = cleanLine(str(src.text, 'Frage', { required: true, max: MAX_TEXT }), MAX_TEXT);
-      if (text.length < 2) throw bad('Bitte sag kurz, was du wissen möchtest.');
+      const text = cleanLine(str(src.text, 'Question', { required: true, max: MAX_TEXT }), MAX_TEXT);
+      if (text.length < 2) throw bad('Please briefly tell me what you’d like to know.');
       const rawHistory = query ? ctx.query.getAll('history') : Array.isArray(src.history) ? src.history : [];
       const history = rawHistory
         .filter((h: unknown) => typeof h === 'string')
@@ -176,7 +176,7 @@ export const focusModule: Module = {
         // the general overview leaves out what the caller may not see; an explicit question keeps the locked card (it says why)
         .filter((x) => !(x.optional && x.data?.view?.kind === 'locked'))
         .map(({ optional: _o, ...x }) => x);
-      if (!say) say = input.lang === 'en' ? 'Here is what I found.' : 'Das habe ich dazu gefunden.';
+      if (!say) say = input.lang === 'en' ? 'Here is what I found.' : 'This is what I found on the subject.';
       const facts = factsOf(tiles.map((x) => ({ type: x.type, title: x.title, config: x.config, view: x.data?.view as View | undefined })), input.lang);
       if (facts.length) say = `${say.replace(/[.!?…]?$/, '.')} ${facts.join(', ')}.`;
       return { say, source, note, action, tiles, at: now() };
@@ -184,7 +184,7 @@ export const focusModule: Module = {
 
     router.get('/api/focus/status', 'location', async (ctx) => {
       const block = (await aiBlock(ctx));
-      const why = block === 'off' ? (((await app.services.aiReady?.(ctx.locationId)) as string | null) ?? 'Der KI-Assistent ist nicht verfügbar.') : block === 'limit' ? `Du hast in der letzten Stunde schon ${HOURLY} Fragen an die KI gestellt – bis dahin antworten feste Regeln.` : null;
+      const why = block === 'off' ? (((await app.services.aiReady?.(ctx.locationId)) as string | null) ?? 'The AI assistant is not available.') : block === 'limit' ? `You’ve already asked the AI ${HOURLY} questions in the last hour – up to that point, it responds according to fixed rules.` : null;
       return { ai: !block, reason: why, hourly: HOURLY, used: (await aiUsed(ctx)), can_save: !(await denial(app, ctx, '/api/boards')) };
     });
 

@@ -49,7 +49,7 @@ function parseObj(v: unknown): Record<string, any> | undefined {
     try {
       return JSON.parse(v);
     } catch {
-      throw bad('custom: ungültiges JSON');
+      throw bad('custom: invalid JSON');
     }
   }
   return undefined;
@@ -129,7 +129,7 @@ export const restHooksModule: Module = {
       if (!d) return undefined;
       const hook = (await db.get('SELECT * FROM rest_hooks WHERE id = ?', d.hook_id));
       if (!hook) {
-        await db.run(`UPDATE rest_hook_deliveries SET status = 'cancelled', error = ?, next_attempt_at = NULL, updated_at = ? WHERE id = ?`, 'Abo gelöscht', now(), d.id);
+        await db.run(`UPDATE rest_hook_deliveries SET status = 'cancelled', error = ?, next_attempt_at = NULL, updated_at = ? WHERE id = ?`, 'Subscription cancelled', now(), d.id);
         return (await db.get('SELECT * FROM rest_hook_deliveries WHERE id = ?', d.id));
       }
       await db.run(`UPDATE rest_hook_deliveries SET status = 'pending', updated_at = ? WHERE id = ?`, now(), d.id);
@@ -172,7 +172,7 @@ export const restHooksModule: Module = {
           at,
           `410 ${d.event}`,
           off ? 'disabled' : hook.status,
-          off ? `Ziel antwortet ${GONE_LIMIT}× mit 410 Gone – automatisch deaktiviert` : hook.disabled_reason,
+          off ? `Target responds ${GONE_LIMIT}× with 410 Gone – automatically deactivated` : hook.disabled_reason,
           at,
           hook.id,
         );
@@ -278,7 +278,7 @@ export const restHooksModule: Module = {
     router.get('/api/hooks/actions', 'location', () => HOOK_ACTIONS);
     router.get('/api/hooks/triggers/:key/sample', 'location', async (ctx) => {
       const t = triggerByKey(ctx.params.key);
-      if (!t) throw notFound('Unbekannter Auslöser');
+      if (!t) throw notFound('Unknown cause');
       const rows = (await db.all('SELECT payload FROM rest_hook_samples WHERE location_id = ? AND event = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', ctx.locationId, t.key, KEEP_SAMPLES));
       return rows.length ? rows.map((r) => JSON.parse(r.payload)) : [staticSample(t, ctx.locationId)];
     });
@@ -312,7 +312,7 @@ export const restHooksModule: Module = {
     router.post('/api/hooks/deliveries/:id/retry', 'location', async (ctx) => {
       const d = (await db.get('SELECT * FROM rest_hook_deliveries WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!d) throw notFound();
-      if (d.status === 'pending') throw bad('Wird gerade zugestellt');
+      if (d.status === 'pending') throw bad('Currently being delivered');
       return parseJson(await attempt(d.id), ['payload']);
     });
 
@@ -325,7 +325,7 @@ export const restHooksModule: Module = {
       if (q.get('email')) (where.push('email = ?'), params.push(normalizeEmail(q.get('email'))));
       if (q.get('phone')) (where.push('phone = ?'), params.push(normalizePhone(q.get('phone'))));
       if (q.get('q')) (where.push(`(first_name || ' ' || last_name || ' ' || email || ' ' || phone || ' ' || company) LIKE ?`), params.push(`%${q.get('q')}%`));
-      if (where.length === 1) throw bad('id, email, phone oder q angeben');
+      if (where.length === 1) throw bad('Enter id, email, phone or q');
       return parseRows((await db.all(`SELECT * FROM contacts WHERE ${where.join(' AND ')} ORDER BY updated_at DESC LIMIT 10`, ...params)), ['tags', 'custom']);
     });
     router.get('/api/hooks/search/opportunities', 'location', async (ctx) => {
@@ -337,7 +337,7 @@ export const restHooksModule: Module = {
       if (q.get('email')) (where.push('c.email = ?'), params.push(normalizeEmail(q.get('email'))));
       if (q.get('status')) (where.push('o.status = ?'), params.push(q.get('status')));
       if (q.get('q')) (where.push('o.name LIKE ?'), params.push(`%${q.get('q')}%`));
-      if (where.length === 1) throw bad('id, contact_id, email, status oder q angeben');
+      if (where.length === 1) throw bad('Specify id, contact_id, email, status or q');
       return (await db.all(
         `SELECT o.*, c.first_name, c.last_name, c.email FROM opportunities o LEFT JOIN contacts c ON c.id = o.contact_id WHERE ${where.join(' AND ')} ORDER BY o.updated_at DESC LIMIT 10`,
         ...params,
@@ -355,9 +355,9 @@ export const restHooksModule: Module = {
     const resolveContact = async (ctx: Ctx, b: Record<string, any>, create: boolean) => {
       const found = (await findContact(ctx.locationId, b));
       if (found) return found;
-      if (b.contact_id) throw notFound('Kontakt nicht gefunden');
+      if (b.contact_id) throw notFound('Contact not found');
       if (create && (b.email || b.phone)) return callRoute(app, ctx, 'POST', '/api/contacts', { ...contactInput(b), source: b.source || sourceLabel(ctx) });
-      throw notFound('Kontakt nicht gefunden – contact_id, email oder phone angeben');
+      throw notFound('Contact not found – please enter contact_id, email or phone');
     };
     const sourceLabel = (ctx: Ctx) => {
       const ua = String(ctx.req.headers['user-agent'] ?? '').toLowerCase();
@@ -375,7 +375,7 @@ export const restHooksModule: Module = {
     const ACTIONS: Record<string, (ctx: Ctx, b: Record<string, any>) => Promise<any>> = {
       create_contact: async (ctx, b) => {
         const input = contactInput(b);
-        if (!input.email && !input.phone && !input.first_name && !input.last_name && !input.name) throw bad('Name, E-Mail oder Telefon angeben');
+        if (!input.email && !input.phone && !input.first_name && !input.last_name && !input.name) throw bad('Please provide your name, email address or telephone number');
         return callRoute(app, ctx, 'POST', '/api/contacts', { ...input, source: input.source || sourceLabel(ctx) });
       },
       update_contact: async (ctx, b) => {
@@ -388,13 +388,13 @@ export const restHooksModule: Module = {
       },
       add_tag: async (ctx, b) => {
         const tags = toList(b.tags ?? b.tag);
-        if (!tags.length) throw bad('tags fehlt');
+        if (!tags.length) throw bad('tags are missing');
         const c = await resolveContact(ctx, b, true);
         return callRoute(app, ctx, 'POST', `/api/contacts/${c.id}/tags`, { add: tags });
       },
       remove_tag: async (ctx, b) => {
         const tags = toList(b.tags ?? b.tag);
-        if (!tags.length) throw bad('tags fehlt');
+        if (!tags.length) throw bad('tags are missing');
         const c = await resolveContact(ctx, b, false);
         return callRoute(app, ctx, 'POST', `/api/contacts/${c.id}/tags`, { remove: tags });
       },
@@ -402,7 +402,7 @@ export const restHooksModule: Module = {
         const list = (await pipelines(ctx.locationId));
         const want = b.pipeline ?? b.pipeline_id;
         const p = want ? list.find((x) => x.id === want || String(x.name).toLowerCase() === String(want).trim().toLowerCase()) : list[0];
-        if (!p) throw bad(want ? `Pipeline „${want}“ nicht gefunden` : 'Keine Pipeline vorhanden');
+        if (!p) throw bad(want ? `Pipeline “${want}” not found` : 'No pipeline available');
         const c = await resolveContact(ctx, b, true);
         return callRoute(app, ctx, 'POST', '/api/opportunities', {
           pipeline_id: p.id,
@@ -420,7 +420,7 @@ export const restHooksModule: Module = {
       move_stage: async (ctx, b) => {
         const oid = str(b.opportunity_id ?? b.id, 'opportunity_id', { required: true });
         const o = (await db.get('SELECT * FROM opportunities WHERE id = ? AND location_id = ?', oid, ctx.locationId));
-        if (!o) throw notFound('Opportunity nicht gefunden');
+        if (!o) throw notFound('Opportunity not found');
         const p = (await pipelines(ctx.locationId)).find((x) => x.id === o.pipeline_id);
         const patch: Record<string, any> = {};
         const stageId = p ? pickStage(p, b.stage ?? b.stage_id) : undefined;
@@ -428,7 +428,7 @@ export const restHooksModule: Module = {
         if (b.status) patch.status = String(b.status);
         if (b.lost_reason !== undefined) patch.lost_reason = String(b.lost_reason);
         if (b.expected_close_date !== undefined) patch.expected_close_date = b.expected_close_date;
-        if (!Object.keys(patch).length) throw bad('stage oder status angeben');
+        if (!Object.keys(patch).length) throw bad('Specify the stage or status');
         return callRoute(app, ctx, 'PATCH', `/api/opportunities/${o.id}`, patch);
       },
       create_task: async (ctx, b) => {
@@ -446,7 +446,7 @@ export const restHooksModule: Module = {
       create_invoice_draft: async (ctx, b) => {
         const who = b.contact_id || b.email || b.phone ? await resolveContact(ctx, b, true) : undefined;
         const items = invoiceItems(b.items);
-        if (!items.length) throw bad('items fehlt (mindestens eine Position)');
+        if (!items.length) throw bad('Items are missing (at least one item)');
         return callRoute(app, ctx, 'POST', '/api/invoices', { contact_id: who?.id ?? null, title: b.title ?? '', items, due_at: b.due_at || undefined, notes: b.notes ?? '', currency: b.currency || undefined });
       },
     };
@@ -472,14 +472,14 @@ export const restHooksModule: Module = {
       try {
         u = new URL(url);
       } catch {
-        throw bad('target_url ist keine gültige Adresse');
+        throw bad('target_url is not a valid address');
       }
-      if (u.protocol !== 'https:' && u.protocol !== 'http:') throw bad('target_url muss mit http(s):// beginnen');
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') throw bad('target_url must begin with http(s)://');
       const key = str(b.event ?? b.trigger, 'event', { required: true });
       const t = triggerByKey(key);
-      if (!t) throw bad(`Unbekannter Auslöser „${key}“ – siehe GET /api/hooks/triggers`);
+      if (!t) throw bad(`Unknown trigger “${key}” – see GET /api/hooks/triggers`);
       const n = (await db.get<{ n: number }>(`SELECT COUNT(*) n FROM rest_hooks WHERE location_id = ? AND status != 'disabled'`, ctx.locationId))!.n;
-      if (n >= MAX_HOOKS) throw bad(`Höchstens ${MAX_HOOKS} Abos je Sub-Account`);
+      if (n >= MAX_HOOKS) throw bad(`A maximum of ${MAX_HOOKS} subscriptions per sub-account`);
       const row = {
         id: `hook_${id(18)}`,
         location_id: ctx.locationId,
@@ -499,15 +499,15 @@ export const restHooksModule: Module = {
     });
     router.get('/api/hooks/:id', 'location', async (ctx) => {
       const h = (await getHook(ctx.locationId, ctx.params.id));
-      if (!h) throw notFound('Abo nicht gefunden');
+      if (!h) throw notFound('Subscription not found');
       return hookOut(h);
     });
     router.patch('/api/hooks/:id', 'location', async (ctx) => {
       const h = (await getHook(ctx.locationId, ctx.params.id));
-      if (!h) throw notFound('Abo nicht gefunden');
+      if (!h) throw notFound('Subscription not found');
       const patch: Record<string, any> = { updated_at: now() };
       if (ctx.body.status !== undefined) {
-        if (!['active', 'paused'].includes(ctx.body.status)) throw bad('status: active oder paused');
+        if (!['active', 'paused'].includes(ctx.body.status)) throw bad('status: active or paused');
         patch.status = ctx.body.status;
         if (ctx.body.status === 'active') Object.assign(patch, { gone_count: 0, fail_streak: 0, disabled_reason: null });
       }
@@ -517,15 +517,15 @@ export const restHooksModule: Module = {
       return hookOut((await getHook(ctx.locationId, h.id)));
     });
     router.delete('/api/hooks/:id', 'location', async (ctx) => {
-      if (!(await db.run('DELETE FROM rest_hooks WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Abo nicht gefunden');
+      if (!(await db.run('DELETE FROM rest_hooks WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Subscription not found');
       await db.run(`UPDATE rest_hook_deliveries SET status = 'cancelled', next_attempt_at = NULL, error = 'Abo gelöscht', updated_at = ? WHERE hook_id = ? AND status = 'retrying'`, now(), ctx.params.id);
       return { ok: true };
     });
     router.post('/api/hooks/:id/test', 'location', async (ctx) => {
       const h = (await getHook(ctx.locationId, ctx.params.id));
-      if (!h) throw notFound('Abo nicht gefunden');
+      if (!h) throw notFound('Subscription not found');
       const t = triggerByKey(h.event);
-      if (!t) throw new HttpError(500, 'Auslöser fehlt');
+      if (!t) throw new HttpError(500, 'Trigger missing');
       const real = (await db.get('SELECT payload FROM rest_hook_samples WHERE location_id = ? AND event = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', ctx.locationId, t.key));
       const payload = { ...(real ? JSON.parse(real.payload) : staticSample(t, ctx.locationId)), test: true };
       const dId = (await queue(h, t.key, payload.type, String(payload.id), payload));

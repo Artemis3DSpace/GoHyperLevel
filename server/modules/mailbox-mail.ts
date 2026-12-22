@@ -27,32 +27,32 @@ async function viaProvider<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof OAuthError) throw new HttpError(409, e.needsReconnect ? 'Zugriff auf das Postfach abgelaufen oder entzogen – bitte neu verbinden' : e.message);
+    if (e instanceof OAuthError) throw new HttpError(409, e.needsReconnect ? 'Access to the mailbox has expired or been revoked – please reconnect' : e.message);
     if (e instanceof MailError) throw new HttpError(e.status === 403 ? 403 : e.status === 404 ? 404 : 502, e.message);
     throw e;
   }
 }
 
 const TOOL_ANNOTATIONS = { read: { readOnlyHint: true, openWorldHint: false }, write: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }, send: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } };
-const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects); mit einem Sub-Account-Schlüssel weglassen' } };
+const LOC = { location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects); omit if using a sub-account key' } };
 const MAIL_FIELDS = {
   mailbox_id: { type: 'string', description: 'Postfach (id aus ghl_mailbox_list)' },
-  to: { type: ['array', 'string'], items: { type: 'string' }, description: 'Empfänger (E-Mail-Adressen)' },
+  to: { type: ['array', 'string'], items: { type: 'string' }, description: 'Recipients (email addresses)' },
   cc: { type: ['array', 'string'], items: { type: 'string' } },
   bcc: { type: ['array', 'string'], items: { type: 'string' } },
   subject: { type: 'string' },
-  body: { type: 'string', description: 'Text der Nachricht (Klartext; mit html=true HTML). Die Signatur des Postfachs wird angehängt.' },
-  html: { type: 'boolean', description: 'body ist HTML' },
-  reply_to_message_id: { type: 'string', description: 'Nachricht (id aus ghl_mail_search / ghl_get_conversation), auf die geantwortet wird – die Antwort bleibt im selben Thread' },
-  contact_id: { type: 'string', description: 'Kontakt, in dessen Konversation die Nachricht landet (sonst der erste Empfänger)' },
-  attachments: { type: 'array', items: { type: 'object', properties: { filename: { type: 'string' }, content_base64: { type: 'string' }, content_type: { type: 'string' } }, required: ['filename', 'content_base64'] }, description: 'Anhänge (zusammen höchstens 8 MB)' },
+  body: { type: 'string', description: 'Message text (plain text; HTML if html=true). The mailbox’s signature is appended.' },
+  html: { type: 'boolean', description: 'body is HTML' },
+  reply_to_message_id: { type: 'string', description: 'Message (ID from ghl_mail_search / ghl_get_conversation) being replied to – the reply remains in the same thread' },
+  contact_id: { type: 'string', description: 'The contact to whom the message is sent (otherwise, the first recipient)' },
+  attachments: { type: 'array', items: { type: 'object', properties: { filename: { type: 'string' }, content_base64: { type: 'string' }, content_type: { type: 'string' } }, required: ['filename', 'content_base64'] }, description: 'Attachments (maximum total size: 8 MB)' },
 };
 
 const TOOLS: Tool[] = [
   {
     name: 'ghl_mailbox_list',
-    title: 'Verbundene Postfächer',
-    description: 'Gmail- und Outlook-Postfächer, die in diesem Sub-Account verbunden sind (id, Adresse, Anbieter, Status, letzter Abgleich, ob gesendet/verwaltet werden darf). Persönliche Postfächer einzelner Personen sind hier nicht sichtbar.',
+    title: 'Linked mailboxes',
+    description: 'Gmail and Outlook mailboxes linked to this sub-account (ID, address, provider, status, last synchronisation, whether sending/management is permitted). Individual users’ personal mailboxes are not visible here.',
     inputSchema: { type: 'object', properties: { ...LOC }, additionalProperties: false },
     annotations: TOOL_ANNOTATIONS.read,
     run: (call, a) => call.api('GET', '/api/mail/mailboxes', { location: a.location_id }),
@@ -61,7 +61,7 @@ const TOOLS: Tool[] = [
     name: 'ghl_mail_search',
     title: 'E-Mails durchsuchen',
     description:
-      'Sucht in den synchronisierten E-Mails eines Sub-Accounts (Betreff, Text, Absender/Empfänger-Kontakt). Filter: mailbox_id, folder (inbox|archive|sent|drafts|all), unread, label. remote=true sucht zusätzlich direkt bei Gmail/Outlook (mailbox_id nötig) und liefert auch Mails außerhalb des Abgleich-Zeitraums.',
+      'Searches the synchronised emails of a sub-account (subject, body, sender/recipient contact). Filters: mailbox_id, folder (inbox|archive|sent|drafts|all), unread, label. remote=true also searches directly in Gmail/Outlook (mailbox_id required) and returns emails outside the synchronisation period.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -87,10 +87,10 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_mail_draft',
-    title: 'E-Mail-Entwurf anlegen',
+    title: 'Create an email draft',
     description:
-      'Legt einen Entwurf im Postfach an (er erscheint auch in Gmail/Outlook unter „Entwürfe“ und in der Konversation) – es wird nichts gesendet. Mit draft_id (Nachrichten-id eines Entwurfs) wird ein bestehender Entwurf geändert. Antworten: reply_to_message_id setzen, dann bleibt der Entwurf im Thread.',
-    inputSchema: { type: 'object', properties: { ...LOC, ...MAIL_FIELDS, draft_id: { type: 'string', description: 'Entwurf ändern statt neu anlegen (Nachrichten-id)' }, signature: { type: 'boolean', description: 'Signatur anhängen (Standard: ja)' } }, required: ['body'], additionalProperties: false },
+      'Creates a draft in the mailbox (it also appears in Gmail/Outlook under "Drafts" and in the conversation) – nothing is sent. With draft_id (the message id of a draft) an existing draft is changed. For replies: set reply_to_message_id and the draft stays in the thread.',
+    inputSchema: { type: 'object', properties: { ...LOC, ...MAIL_FIELDS, draft_id: { type: 'string', description: 'Edit a draft rather than create a new one (message ID)' }, signature: { type: 'boolean', description: 'Attach signature (default: yes)' } }, required: ['body'], additionalProperties: false },
     annotations: TOOL_ANNOTATIONS.write,
     run: (call, a) => {
       const { location_id: _l, draft_id, ...body } = a;
@@ -99,15 +99,15 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_mail_send',
-    title: 'E-Mail über Postfach senden',
+    title: 'Send an email via the mailbox',
     description:
-      'Sendet eine E-Mail über ein verbundenes Postfach (echt, vom Konto der Person/des Sub-Accounts) – neu oder als Antwort im selben Thread (reply_to_message_id). draft_id sendet einen vorhandenen Entwurf. send_at (ISO-Zeit, bis 90 Tage voraus) plant das Senden. Die Nachricht landet in der Konversation des Kontakts.',
-    inputSchema: { type: 'object', properties: { ...LOC, ...MAIL_FIELDS, draft_id: { type: 'string', description: 'Vorhandenen Entwurf senden (Nachrichten-id)' }, send_at: { type: 'string', description: 'ISO-Zeitpunkt für geplantes Senden' }, signature: { type: 'boolean' }, reply_all: { type: 'boolean' }, track: { type: 'boolean', description: 'false = diese Mail ohne Öffnungs- und Klick-Verfolgung senden (ob das Postfach überhaupt verfolgt, stellt die Person in den Postfach-Einstellungen ein; true schaltet nichts ein)' } }, additionalProperties: false },
+      'Sends an email via a linked mailbox (genuine, from the person’s account or sub-account) – either as a new message or as a reply within the same thread (reply_to_message_id). draft_id sends an existing draft. send_at (ISO time, up to 90 days in advance) schedules the message to be sent. The message appears in the contact’s conversation.',
+    inputSchema: { type: 'object', properties: { ...LOC, ...MAIL_FIELDS, draft_id: { type: 'string', description: 'Vorhandenen Entwurf senden (Nachrichten-id)' }, send_at: { type: 'string', description: 'ISO time for scheduled transmission' }, signature: { type: 'boolean' }, reply_all: { type: 'boolean' }, track: { type: 'boolean', description: 'false = send this email without tracking opens and clicks (whether the mailbox tracks this at all is set by the user in the mailbox settings; true does not enable any tracking)' } }, additionalProperties: false },
     annotations: TOOL_ANNOTATIONS.send,
     run: (call, a) => {
       const { location_id: _l, draft_id, ...body } = a;
       if (draft_id) return call.api('POST', `/api/mail/drafts/${encodeURIComponent(draft_id)}/send`, { location: a.location_id, body: {} });
-      if (!a.body) throw new HttpError(400, 'body fehlt');
+      if (!a.body) throw new HttpError(400, 'body is missing');
       return call.api('POST', '/api/mail/send', { location: a.location_id, body });
     },
   },
@@ -122,12 +122,12 @@ export const mailboxMailModule: Module = {
       if (mb) return mb;
       // A mailbox the caller may see but that was connected with less access says so; anything else does not exist.
       const seen = (await usableMailbox(app, ctx, id, 'read')) ?? (await usableMailbox(app, ctx, id, 'send'));
-      if (seen) throw new HttpError(403, need === 'send' ? 'Dieses Postfach darf nicht senden (nur Lesezugriff)' : need === 'modify' ? 'Dieses Postfach darf nicht verändert werden (nur Lese- oder Sendezugriff)' : 'Dieses Postfach darf nicht gelesen werden (nur Sendezugriff)');
-      throw notFound('Postfach nicht gefunden');
+      if (seen) throw new HttpError(403, need === 'send' ? 'This mailbox cannot send messages (read-only access)' : need === 'modify' ? 'This mailbox must not be modified (read-only or write access only)' : 'This mailbox must not be read (write access only)');
+      throw notFound('P.O. box not found');
     };
     const conversationOf = async (ctx: Ctx) => {
       const c = (await db.get<{ id: string; contact_id: string }>('SELECT id, contact_id FROM conversations WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!c) throw notFound('Konversation nicht gefunden');
+      if (!c) throw notFound('Conversation not found');
       return c;
     };
     const usable = async (ctx: Ctx, need: 'read' | 'modify' | 'send' = 'read') => (await asyncFilter((await visibleMailboxes(app, ctx)), async (mb) => mb.enabled && (await usableMailbox(app, ctx, mb.id, need))));
@@ -183,7 +183,7 @@ export const mailboxMailModule: Module = {
       const mailboxId = ctx.body?.mailbox_id ? String(ctx.body.mailbox_id) : undefined;
       if (mailboxId) await mailboxOf(ctx, mailboxId, 'modify');
       const r = (await actOnConversation(app, ctx, c.id, { kind: 'archive', archive }, mailboxId));
-      if (!r.changed) throw new HttpError(409, archive ? 'Es gibt nichts zu archivieren (keine Mail im Posteingang eines Postfachs, das du ändern darfst)' : 'Es gibt nichts zurückzuholen');
+      if (!r.changed) throw new HttpError(409, archive ? 'There is nothing to archive (no emails in the inbox of a mailbox that you are authorised to access)' : 'There’s nothing to be done about it');
       return { ok: true, archived: archive, changed: r.changed, pending: await flush(r.mailboxes) };
     });
 
@@ -192,11 +192,11 @@ export const mailboxMailModule: Module = {
       const list = (v: unknown) => (Array.isArray(v) ? [...new Set(v.map((x) => String(x).slice(0, 300)).filter(Boolean))].slice(0, 20) : []);
       const add = list(ctx.body?.add);
       const remove = list(ctx.body?.remove);
-      if (!add.length && !remove.length) throw bad('Nichts zu ändern (add / remove)');
+      if (!add.length && !remove.length) throw bad('No changes (add / remove)');
       const mailboxId = ctx.body?.mailbox_id ? String(ctx.body.mailbox_id) : undefined;
       if (mailboxId) await mailboxOf(ctx, mailboxId, 'modify');
       const r = (await actOnConversation(app, ctx, c.id, { kind: 'labels', add, remove }, mailboxId));
-      if (!r.changed) throw new HttpError(409, 'Keine Mail dieser Konversation liegt in einem Postfach, das du ändern darfst');
+      if (!r.changed) throw new HttpError(409, 'None of the emails from this conversation are in a mailbox that you are authorised to change');
       return { ok: true, changed: r.changed, pending: await flush(r.mailboxes) };
     });
 
@@ -217,12 +217,12 @@ export const mailboxMailModule: Module = {
         for (const h of held) mb ??= (await usableMailbox(app, ctx, h.mailbox_id, 'send'));
         mb ??= (await usable(ctx, 'send'))[0];
       }
-      if (!mb) throw new HttpError(409, 'Kein Postfach zum Senden verbunden (Einstellungen → E-Mail & SMS → Postfach verbinden)');
+      if (!mb) throw new HttpError(409, 'No mailbox connected for sending (Settings → Email & SMS → Connect mailbox)');
       const b = ctx.body ?? {};
       const input: MailInput = { ...b, reply_to_message_id: last?.id, contact_id: c.contact_id };
       if (!last && !b.to) {
         const email = (await db.get<{ email: string }>('SELECT email FROM contacts WHERE id = ?', c.contact_id))?.email;
-        if (!email) throw bad('Der Kontakt hat keine E-Mail-Adresse');
+        if (!email) throw bad('The contact does not have an email address');
         input.to = [email];
       }
       return viaProvider(async () => (await sendMail(app, mb!, actor(ctx), input)));
@@ -252,7 +252,7 @@ export const mailboxMailModule: Module = {
         const mb = (await usableMailbox(app, ctx, r.mailbox_id, 'send'));
         if (mb) return mb;
       }
-      throw notFound('Entwurf nicht gefunden');
+      throw notFound('Draft not found');
     };
     router.put('/api/mail/drafts/:id', 'location', async (ctx) => viaProvider(async () => updateDraft(app, (await draftMailbox(ctx)), actor(ctx), ctx.params.id, ctx.body as MailInput)));
     router.post('/api/mail/drafts/:id/send', 'location', async (ctx) => viaProvider(async () => sendDraft(app, (await draftMailbox(ctx)), actor(ctx), ctx.params.id)));
@@ -271,7 +271,7 @@ export const mailboxMailModule: Module = {
     });
     router.delete('/api/mail/scheduled/:id', 'location', async (ctx) => {
       const r = (await db.get<{ mailbox_id: string }>(`SELECT mailbox_id FROM mailbox_scheduled WHERE id = ? AND location_id = ? AND status IN ('pending', 'failed')`, ctx.params.id, ctx.locationId));
-      if (!r) throw notFound('Geplante Nachricht nicht gefunden');
+      if (!r) throw notFound('Scheduled message not found');
       await mailboxOf(ctx, r.mailbox_id, 'send');
       await db.run(`UPDATE mailbox_scheduled SET status = 'cancelled' WHERE id = ? AND status IN ('pending', 'failed')`, ctx.params.id);
       return { ok: true };
@@ -322,10 +322,10 @@ export const mailboxMailModule: Module = {
       }
       // Straight at Gmail/Outlook: finds mail outside the window that was imported.
       if (ctx.query.get('remote') === '1') {
-        if (!mailboxId) throw bad('Für die Suche direkt beim Anbieter mailbox_id angeben');
-        if (!q) throw bad('Suchtext fehlt');
+        if (!mailboxId) throw bad('When searching directly on the provider’s website, enter the mailbox_id');
+        if (!q) throw bad('Search text missing');
         const mb = boxes[0];
-        if (!mb || !mb.enabled) throw notFound('Postfach nicht gefunden');
+        if (!mb || !mb.enabled) throw notFound('P.O. box not found');
         const found = await viaProvider(() => apiFor(app, mb).search(q, limit));
         out.remote = found.map((m) => ({ id: m.id, thread_id: m.threadId, subject: m.subject, from: m.from, to: m.to, date: m.date, snippet: m.snippet || m.text.slice(0, 300), unread: m.unread, imported: !!getMap(app, mb.id, m.id) }));
       }
@@ -338,7 +338,7 @@ export const mailboxMailModule: Module = {
       const row = (await db.get<{ remote_id: string }>('SELECT remote_id FROM mailbox_messages WHERE mailbox_id = ? AND message_id = ? AND location_id = ?', mb.id, ctx.params.messageId, ctx.locationId));
       const map = row ? (await getMap(app, mb.id, row.remote_id)) : undefined;
       const att = map?.attachments[Number(ctx.params.index)];
-      if (!map || !att?.id) throw notFound('Anhang nicht gefunden');
+      if (!map || !att?.id) throw notFound('Appendix not found');
       const api = apiFor(app, mb);
       let data: Buffer;
       try {
@@ -360,8 +360,8 @@ export const mailboxMailModule: Module = {
       ...(app.services.emailTransports ?? {}),
       mailbox: async (loc: LocationRow, mail: OutMail) => {
         const mb = (await getMailbox(app, String(loc.settings.email?.mailbox_id ?? '')));
-        if (!mb || mb.scope !== 'location' || mb.location_id !== loc.id) throw new Error('Kein Postfach gewählt (Einstellungen → E-Mail & SMS → Anbieter „Verbundenes Postfach“)');
-        if (!canSend(mb.access)) throw new Error('Dieses Postfach darf nicht senden');
+        if (!mb || mb.scope !== 'location' || mb.location_id !== loc.id) throw new Error('No mailbox selected (Settings → Email & SMS → ‘Linked mailbox’ provider)');
+        if (!canSend(mb.access)) throw new Error('This mailbox is not authorised to send messages');
         const r = await sendRaw(app, mb, mail);
         return { status: 'sent' as const, providerId: r.providerId };
       },
@@ -399,9 +399,9 @@ export const mailboxMailModule: Module = {
     });
     router.post('/api/mobile/conversations/:id/mail-reply', 'user', async (ctx) => {
       ctx.skipAfterWrite = true;
-      const loc = (await ownLocation(app, ctx, 'conversations', ctx.params.id, 'Konversation nicht gefunden'));
+      const loc = (await ownLocation(app, ctx, 'conversations', ctx.params.id, 'Conversation not found'));
       const b = ctx.body ?? {};
-      const body = { body: str(b.body, 'Nachricht', { required: true, max: 100_000 }), ...(b.subject ? { subject: str(b.subject, 'Betreff', { max: 300 }) } : {}), ...(b.mailbox_id ? { mailbox_id: String(b.mailbox_id) } : {}), ...(b.send_at ? { send_at: String(b.send_at) } : {}), ...(b.signature === false ? { signature: false } : {}) };
+      const body = { body: str(b.body, 'Message', { required: true, max: 100_000 }), ...(b.subject ? { subject: str(b.subject, 'Betreff', { max: 300 }) } : {}), ...(b.mailbox_id ? { mailbox_id: String(b.mailbox_id) } : {}), ...(b.send_at ? { send_at: String(b.send_at) } : {}), ...(b.signature === false ? { signature: false } : {}) };
       return callRoute(app, ctx, 'POST', `/api/mail/conversations/${encodeURIComponent(ctx.params.id)}/reply`, { locationId: loc.id, body });
     });
   },

@@ -8,7 +8,7 @@ import type { Caller, Tool } from './mcp.js';
  * MCP tools for the planner (projects, tasks with subtasks, status moves, time, timesheets, billing) – so the
  * HyperLevel Agent, Claude, ChatGPT and Codex can plan and track work. Every tool is a thin relay onto the REST API
  * (rights, validation, audit log apply). "Projekt" here means a planning project inside a sub-account, not the
- * sub-account itself (that is `location_id`). Also registers the report sources "Zeiteinträge" and "Projekte".
+ * sub-account itself (that is `location_id`). Also registers the report sources "Time entries" and "Projekte".
  */
 
 type Json = Record<string, any>;
@@ -35,7 +35,7 @@ const TASK_FIELDS = {
   parent_id: { type: 'string', description: 'Parent task (makes the new one a sub-task)' },
   status: { type: 'string', description: 'Project status name, e.g. ‘In progress’ (see ghl_pm_get_project)' },
   priority: { type: 'string', enum: ['none', 'low', 'normal', 'high', 'urgent'] },
-  assignees: { type: 'array', items: { type: 'string' }, description: 'Responsible person: User ID, email or name (see ghl_pm_team)' },
+  assignees: { type: 'array', items: { type: 'string' }, description: 'Person responsible: User ID, email address or name (see ghl_pm_team)' },
   watchers: { type: 'array', items: { type: 'string' } },
   start_at: { type: 'string', description: 'Start, YYYY-MM-DD or ISO 8601' },
   due_at: { type: 'string', description: 'Due date, YYYY-MM-DD or ISO 8601' },
@@ -140,7 +140,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_pm_list_tasks',
     title: 'Planning: Project tasks',
-    description: 'Tasks (including sub-tasks) for a planning project or an entire sub-account, filterable by status/category, person responsible, priority, tag, due date and search text. The result is summarised; details are available via ghl_pm_get_task.',
+    description: 'Tasks (including sub-tasks) for a planning project or an entire sub-account, which can be filtered by status/category, person responsible, priority, tag, due date and search text. The results are summarised; details are available via ghl_pm_get_task.',
     inputSchema: obj(
       {
         ...LOC,
@@ -221,12 +221,12 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_pm_move_task',
-    title: 'Planung: Status setzen',
-    description: 'Sets the status of a task (name taken from the project, e.g. ‘Under review’) or just the category (todo|active|done). ‘Done’ completes the task (recurring tasks create the next one).',
+    title: 'Planning: Set status',
+    description: 'Sets the status of a task (name taken from the project, e.g. ‘Under review’) or simply the category (todo|active|done). ‘Done’ marks the task as completed (recurring tasks create the next one).',
     inputSchema: obj({ ...LOC, task_id: { type: 'string' }, status: { type: 'string', description: 'Statusname' }, category: { type: 'string', enum: ['todo', 'active', 'done'] } }, ['location_id', 'task_id']),
     annotations: { ...W, idempotentHint: true },
     run: async (call, a) => {
-      if (!a.status && !a.category) throw new HttpError(400, 'status oder category angeben');
+      if (!a.status && !a.category) throw new HttpError(400, 'Specify status or category');
       return brief(await call.api('POST', `/api/pm/tasks/${encodeURIComponent(a.task_id)}/move`, { location: a.location_id, body: { status: a.status, category: a.category } }));
     },
   },
@@ -293,7 +293,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_pm_timer',
     title: 'Zeit: Timer starten/stoppen',
-    description: 'Starts a person’s timer on a task or project (a running timer is stopped in the process – only one can be running at a time) or stops it. action: start | stop | status.',
+    description: 'Starts a person’s timer for a task or project (any timer that is already running is stopped in the process – only one can be running at a time) or stops it. action: start | stop | status.',
     inputSchema: obj({ ...LOC, action: { type: 'string', enum: ['start', 'stop', 'status'] }, task_id: { type: 'string' }, project_id: { type: 'string' }, note: { type: 'string' }, user_id: { type: 'string' } }, ['location_id', 'action']),
     annotations: W,
     run: async (call, a) => {
@@ -310,7 +310,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_pm_timesheet_summary',
     title: 'Zeit: Auswertung',
-    description: 'Hours within a period, grouped by project, person, client, task, day or week (total and billable). Without a period: the current week. With ‘week + user_id’: a person’s weekly timesheet (days × tasks, approval status).',
+    description: 'Hours within a period, grouped by project, person, client, task, day or week (total and billable). If no period is specified: the current week. If ‘week + user_id’ is specified: a person’s weekly timesheet (days × tasks, approval status).',
     inputSchema: obj({ ...LOC, from: { type: 'string' }, to: { type: 'string' }, group: { type: 'string', enum: ['project', 'user', 'client', 'task', 'day', 'week'] }, project_id: { type: 'string' }, user_id: { type: 'string' }, week: { type: 'string', description: 'A day of the week (YYYY-MM-DD) – returns the weekly schedule for user_id' } }, ['location_id']),
     annotations: RO,
     run: async (call, a) => {
@@ -356,21 +356,21 @@ const PROJECT_LOOKUP = lookupTable('pm_projects', 'name');
 
 const TIME_ENTRIES: ReportSource = {
   key: 'time_entries',
-  label: 'Zeiteinträge',
-  description: 'Gebuchte Arbeitszeit je Projekt, Person, Aufgabe und Tag – gesamt und abrechenbar.',
+  label: 'Time entries',
+  description: 'Time booked per project, person, task and day – total and billable.',
   area: 'tasks',
   from: 'pm_time_entries e',
   location: 'e.location_id',
   where: 'e.ended_at IS NOT NULL',
   dateField: 'started_at',
   requires: ['pm_time_entries'],
-  countLabel: 'Anzahl Einträge',
+  countLabel: 'Number of entries',
   fields: [
-    { key: 'started_at', label: 'Datum', type: 'date', sql: 'e.started_at' },
+    { key: 'started_at', label: 'Date', type: 'date', sql: 'e.started_at' },
     { key: 'user', label: 'Person', type: 'string', sql: 'e.user_id', lookup: userLookup, empty: 'Unbekannt' },
-    { key: 'project', label: 'Projekt', type: 'string', sql: 'e.project_id', lookup: PROJECT_LOOKUP, empty: 'Ohne Projekt' },
-    { key: 'task', label: 'Aufgabe', type: 'string', sql: `NULLIF(e.task_title, '')`, empty: 'Ohne Aufgabe' },
-    { key: 'billable', label: 'Abrechenbar', type: 'boolean', sql: 'e.billable', options: { '1': 'Abrechenbar', '0': 'Nicht abrechenbar' } },
+    { key: 'project', label: 'Projekt', type: 'string', sql: 'e.project_id', lookup: PROJECT_LOOKUP, empty: 'No project' },
+    { key: 'task', label: 'Task', type: 'string', sql: `NULLIF(e.task_title, '')`, empty: 'No task' },
+    { key: 'billable', label: 'Abrechenbar', type: 'boolean', sql: 'e.billable', options: { '1': 'Abrechenbar', '0': 'Not billable' } },
     { key: 'billed', label: 'Abgerechnet', type: 'boolean', sql: 'CASE WHEN e.invoice_id IS NULL THEN 0 ELSE 1 END', options: { '1': 'Abgerechnet', '0': 'Offen' } },
     { key: 'approval', label: 'Freigabe', type: 'enum', sql: 'e.approval', options: { open: 'Offen', submitted: 'Abgegeben', approved: 'Freigegeben', rejected: 'Abgelehnt' } },
     { key: 'source', label: 'Herkunft', type: 'enum', sql: 'e.source', options: { timer: 'Timer', manual: 'Manuell', api: 'API / KI' } },
@@ -386,7 +386,7 @@ const TIME_ENTRIES: ReportSource = {
 const PM_PROJECTS: ReportSource = {
   key: 'pm_projects',
   label: 'Planungsprojekte',
-  description: 'Projekte mit Status, Kunde und Aufgabenzahlen.',
+  description: 'Projects with status, client and task counts.',
   area: 'tasks',
   from: 'pm_projects p',
   location: 'p.location_id',
@@ -395,13 +395,13 @@ const PM_PROJECTS: ReportSource = {
   requires: ['pm_projects'],
   countLabel: 'Anzahl Projekte',
   fields: [
-    { key: 'created_at', label: 'Angelegt am', type: 'date', sql: 'p.created_at' },
+    { key: 'created_at', label: 'Created on', type: 'date', sql: 'p.created_at' },
     { key: 'due_at', label: 'Zieltermin', type: 'date', sql: 'p.due_at' },
     { key: 'status', label: 'Status', type: 'enum', sql: 'p.status', options: { active: 'Aktiv', paused: 'Pausiert', done: 'Abgeschlossen', archived: 'Archiviert' } },
     { key: 'name', label: 'Name', type: 'string', sql: 'p.name', noGroup: true },
-    { key: 'owner', label: 'Verantwortlich', type: 'string', sql: 'p.owner_id', lookup: userLookup, empty: 'Niemand' },
-    { key: 'open_tasks', label: 'Offene Aufgaben', type: 'number', sql: '(SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.done = 0)', format: 'number' },
-    { key: 'done_tasks', label: 'Erledigte Aufgaben', type: 'number', sql: '(SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.done = 1)', format: 'number' },
+    { key: 'owner', label: 'Verantwortlich', type: 'string', sql: 'p.owner_id', lookup: userLookup, empty: 'Nobody' },
+    { key: 'open_tasks', label: 'Outstanding tasks', type: 'number', sql: '(SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.done = 0)', format: 'number' },
+    { key: 'done_tasks', label: 'Tasks completed', type: 'number', sql: '(SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.done = 1)', format: 'number' },
     { key: 'hours', label: 'Gebuchte Stunden', type: 'number', sql: '(SELECT COALESCE(SUM(e.seconds), 0) / 3600.0 FROM pm_time_entries e WHERE e.project_id = p.id AND e.ended_at IS NOT NULL)', format: 'number' },
   ],
 };

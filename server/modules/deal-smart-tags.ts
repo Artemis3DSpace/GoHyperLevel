@@ -61,8 +61,8 @@ export function ruleSql(r: Rule, today: string, nowIso: string): { sql: string; 
 const TOOLS: Tool[] = [
   {
     name: 'ghl_deal_smart_tags',
-    title: 'Smart Tags der Deals',
-    description: 'Regeln für farbige Chips auf Deal-Karten (hoher Wert, überfällig, ohne Abschlussdatum, ohne Zuständigen, zu lange in einer Stufe, ohne Aktivität) und welche offenen Deals sie gerade markieren – gut, um verrottende Deals zu finden.',
+    title: 'Smart Tags for Deals',
+    description: 'Rules for coloured chips on deal cards (high value, overdue, no closing date, no assigned person, stuck at the same stage for too long, no activity) and which open deals they are currently flagging – useful for identifying deals that are stalling.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, pipeline_id: { type: 'string' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (call, a) => {
@@ -99,7 +99,7 @@ export const dealSmartTagsModule: Module = {
   register(app) {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
-    const list = async (loc: string) => (await db.all<any>('SELECT id, name, color, rule, position FROM deal_smart_tags WHERE location_id = ? ORDER BY position, created_at', loc)).map((r) => ({ ...r, rule: JSON.parse(r.rule) as Rule }));
+    const list = async (loc: string) => (await db.all<any>('SELECT id, name, colour, rule, position FROM deal_smart_tags WHERE location_id = ? ORDER BY position, created_at', loc)).map((r) => ({ ...r, rule: JSON.parse(r.rule) as Rule }));
     const one = async (loc: string, tid: string) => (await list(loc)).find((r) => r.id === tid);
     const today = async (loc: string) => new Intl.DateTimeFormat('en-CA', { timeZone: (await app.location(loc))?.timezone || 'Europe/Berlin' }).format(new Date());
 
@@ -108,14 +108,14 @@ export const dealSmartTagsModule: Module = {
       const name = str(ctx.body?.name, 'Name', { required: true, max: 40 });
       const rule = asHttp(() => cleanRule(ctx.body?.rule));
       const color = asHttp(() => cleanColor(ctx.body?.color));
-      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM deal_smart_tags WHERE location_id = ?', ctx.locationId))!.n >= MAX_RULES) throw bad(`Höchstens ${MAX_RULES} Smart Tags`);
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM deal_smart_tags WHERE location_id = ?', ctx.locationId))!.n >= MAX_RULES) throw bad(`A maximum of ${MAX_RULES} Smart Tags`);
       const pos = (await db.get<{ p: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM deal_smart_tags WHERE location_id = ?', ctx.locationId))!.p;
       const row = { id: id(), location_id: ctx.locationId, name, color, rule, position: pos, created_at: now() };
       await db.insert('deal_smart_tags', row);
       return (await one(ctx.locationId, row.id));
     });
     router.patch('/api/deal-smart-tags/:id', 'location', async (ctx) => {
-      if (!(await one(ctx.locationId, ctx.params.id))) throw notFound('Smart Tag nicht gefunden');
+      if (!(await one(ctx.locationId, ctx.params.id))) throw notFound('Smart Tag not found');
       const patch: Record<string, unknown> = {};
       if (ctx.body?.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 40 });
       if (ctx.body?.color !== undefined) patch.color = asHttp(() => cleanColor(ctx.body.color));
@@ -125,7 +125,7 @@ export const dealSmartTagsModule: Module = {
       return (await one(ctx.locationId, ctx.params.id));
     });
     router.delete('/api/deal-smart-tags/:id', 'location', async (ctx) => {
-      if (!(await db.run('DELETE FROM deal_smart_tags WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Smart Tag nicht gefunden');
+      if (!(await db.run('DELETE FROM deal_smart_tags WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Smart Tag not found');
       return { ok: true };
     });
 

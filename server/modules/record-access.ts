@@ -92,10 +92,10 @@ const CONTACT_LISTS: Record<string, { key?: string; field: string; conversation?
 const MEMORY_PERSONAL = ['contacts', 'notes', 'conversations'];
 /** Credentials and exports that would hand a restricted person more than they may see. */
 const REFUSED: { method?: string; re: RegExp; what: string }[] = [
-  { method: 'POST', re: /^\/api\/api-keys$/, what: 'API-Schlüssel anlegen' },
-  { re: /^\/api\/(webhooks|hooks)(\/|$)/, what: 'Webhooks und REST-Hooks' },
-  { re: /^\/api\/sheets\/export(\/|$)/, what: 'der Export nach Google Sheets' },
-  { method: 'POST', re: /^\/api\/(contacts|companies)\/import$/, what: 'der Import (er würde fremde Kontakte und Firmen überschreiben)' },
+  { method: 'POST', re: /^\/api\/api-keys$/, what: 'Create an API key' },
+  { re: /^\/api\/(webhooks|hooks)(\/|$)/, what: 'Webhooks and REST hooks' },
+  { re: /^\/api\/sheets\/export(\/|$)/, what: 'Export to Google Sheets' },
+  { method: 'POST', re: /^\/api\/(contacts|companies)\/import$/, what: 'the import (it would overwrite other people’s contacts and companies)' },
   { method: 'POST', re: /^\/api\/mcp-oauth(\/|$)/, what: 'KI-Apps verbinden' },
   { method: 'POST', re: /^\/api\/oauth\/consent(\/|$)/, what: 'KI-Apps verbinden' },
 ];
@@ -103,8 +103,8 @@ const REFUSED: { method?: string; re: RegExp; what: string }[] = [
 const TOOLS: Tool[] = [
   {
     name: 'ghl_sales_access',
-    title: 'Datensatz-Zugriff und Teams',
-    description: 'Zeigt, wie der Datensatz-Zugriff dieses Sub-Accounts eingestellt ist (an/aus, Regel je Datensatzart für alle, Personen und Teams) und die Vertriebsteams mit ihren Mitgliedern. Nur lesen. Schlüssel und MCP sehen unabhängig davon alle Datensätze.',
+    title: 'Data Set Access and Teams',
+    description: 'Shows how record access is configured for this sub-account (on/off, rules by record type for all, individuals and teams) and the sales teams and their members. Read-only. Key users and MCPs can view all records regardless of these settings.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', '/api/sales/access', { location: a.location_id }),
@@ -217,7 +217,7 @@ export const recordAccessModule: Module = {
       return async (ctx) => {
         const r = (await who(ctx));
         if (!r) return next(ctx);
-        if (refused) throw new HttpError(403, `Mit eingeschränktem Datensatz-Zugriff nicht erlaubt: ${refused.what}`);
+        if (refused) throw new HttpError(403, `Not permitted with restricted access to the dataset: ${refused.what}`);
         // 1. the record the path names
         if (rec && limits(r, rec.entity) && ctx.params.id) denyUnless((await permits(app, r, rec.entity, ctx.params.id)));
         if (child && limits(r, child.entity)) {
@@ -245,7 +245,7 @@ export const recordAccessModule: Module = {
         const entity = writeEntity(route.method, pattern);
         if (entity) {
           const hidden = hiddenFieldsIn(r, entity, ctx.body);
-          if (hidden.length) throw new HttpError(403, `Das Feld „${hidden[0]}“ ist für dich ausgeblendet – du kannst es nicht ändern`);
+          if (hidden.length) throw new HttpError(403, `The ‘${hidden[0]}’ field is hidden from you – you cannot change it`);
         }
         // 5. a new contact must not merge into somebody else's (the upsert would show it to the person who typed the address)
         if (key === 'POST /api/contacts') await assertContactUpsertAllowed(app, r, ctx.body);
@@ -486,11 +486,11 @@ export const recordAccessModule: Module = {
         const rules = b.rules ?? {};
         if (rules.default !== undefined) await save('default', '', rules.default ?? {});
         for (const [uid, v] of Object.entries<any>(rules.users ?? {})) {
-          if (!people.has(uid)) throw bad('Eine der Personen gehört nicht zu diesem Sub-Account');
+          if (!people.has(uid)) throw bad('One of the people is not associated with this sub-account');
           await save('user', uid, v);
         }
         for (const [tid, v] of Object.entries<any>(rules.teams ?? {})) {
-          if (!teams.has(tid)) throw bad('Eines der Teams gibt es nicht');
+          if (!teams.has(tid)) throw bad('One of the teams doesn’t exist');
           await save('team', tid, v);
         }
       });
@@ -506,7 +506,7 @@ export const recordAccessModule: Module = {
       const rows: { user_id: string; role: string }[] = [];
       for (const m of raw.slice(0, 200)) {
         const uid = typeof m === 'string' ? m : String(m?.user_id ?? '');
-        if (!people.has(uid)) throw bad('Eine der Personen gehört nicht zu diesem Sub-Account');
+        if (!people.has(uid)) throw bad('One of the people is not associated with this sub-account');
         if (!rows.some((x) => x.user_id === uid)) rows.push({ user_id: uid, role: typeof m === 'object' && m?.role === 'lead' ? 'lead' : 'member' });
       }
       await db.run('DELETE FROM sales_team_members WHERE team_id = ?', teamId);
@@ -514,15 +514,15 @@ export const recordAccessModule: Module = {
     };
     const teamOf = async (ctx: Ctx) => {
       const t = (await db.get<{ id: string }>('SELECT id FROM sales_teams WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!t) throw notFound('Team nicht gefunden');
+      if (!t) throw notFound('Team not found');
       return t.id;
     };
 
     router.post('/api/sales/teams', 'location', async (ctx) => {
       await mustConfig(ctx);
       const name = str(ctx.body?.name, 'Name', { required: true, max: 80 });
-      if ((await db.get('SELECT 1 AS x FROM sales_teams WHERE location_id = ? AND lower(name) = lower(?)', ctx.locationId, name))) throw bad('Ein Team mit diesem Namen gibt es schon');
-      const team = { id: id(), location_id: ctx.locationId, name, description: str(ctx.body?.description, 'Beschreibung', { max: 300 }), created_at: now() };
+      if ((await db.get('SELECT 1 AS x FROM sales_teams WHERE location_id = ? AND lower(name) = lower(?)', ctx.locationId, name))) throw bad('There’s already a team with that name');
+      const team = { id: id(), location_id: ctx.locationId, name, description: str(ctx.body?.description, 'Description', { max: 300 }), created_at: now() };
       await db.tx(async () => {
         await db.insert('sales_teams', team);
         if (ctx.body?.members !== undefined) await setMembers(ctx.locationId, team.id, ctx.body.members);
@@ -535,9 +535,9 @@ export const recordAccessModule: Module = {
       const patch: Record<string, any> = {};
       if (ctx.body?.name !== undefined) {
         patch.name = str(ctx.body.name, 'Name', { required: true, max: 80 });
-        if ((await db.get('SELECT 1 AS x FROM sales_teams WHERE location_id = ? AND lower(name) = lower(?) AND id != ?', ctx.locationId, patch.name, tid))) throw bad('Ein Team mit diesem Namen gibt es schon');
+        if ((await db.get('SELECT 1 AS x FROM sales_teams WHERE location_id = ? AND lower(name) = lower(?) AND id != ?', ctx.locationId, patch.name, tid))) throw bad('There’s already a team with that name');
       }
-      if (ctx.body?.description !== undefined) patch.description = str(ctx.body.description, 'Beschreibung', { max: 300 });
+      if (ctx.body?.description !== undefined) patch.description = str(ctx.body.description, 'Description', { max: 300 });
       await db.tx(async () => {
         if (Object.keys(patch).length) await db.update('sales_teams', tid, patch, ctx.locationId);
         if (ctx.body?.members !== undefined) await setMembers(ctx.locationId, tid, ctx.body.members);

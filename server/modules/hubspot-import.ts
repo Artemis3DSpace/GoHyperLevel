@@ -168,7 +168,7 @@ export const hubspotImportModule: Module = {
       say(progress.done_steps.length ? `Continued at ‘${progress.step}’` : 'Import gestartet');
       const done = runHubSpotImport(app, loc, c, job.parts, progress, { save, log: say, cancelled: () => flag.cancel })
         .then(async () => {
-          await say('Fertig');
+          await say('Done');
           await db.run(`UPDATE hubspot_jobs SET status = 'done', finished_at = ?, updated_at = ? WHERE id = ?`, now(), now(), jobId);
         })
         .catch(async (e) => {

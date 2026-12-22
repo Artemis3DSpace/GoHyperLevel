@@ -27,13 +27,13 @@ import { sealSecret } from '../core/secrets.js';
 import type { Tool } from './mcp.js';
 
 /**
- * Buchhaltung light – "Vorbereitung für Steuerberater". Chart of accounts (SKR03/SKR04), double-entry journal with
+ * Buchhaltung light – "Preparation for tax advisers". Chart of accounts (SKR03/SKR04), double-entry journal with
  * Storno instead of editing, period lock (Festschreibung), audit trail. NOT certified accounting software, no
  * GoBD certification, no ELSTER. See docs/backoffice.md.
  */
 
 export const DISCLAIMER =
-  'Buchhaltung light zur Vorbereitung für den Steuerberater – keine zertifizierte Buchhaltungssoftware, keine GoBD-Zertifizierung, keine Steuerberatung und keine Übermittlung an das Finanzamt (ELSTER). Bitte alle Auswertungen und Exporte mit dem Steuerberater abstimmen.';
+  'Basic bookkeeping to prepare for the tax adviser – no certified bookkeeping software, no GoBD certification, no tax advice and no submission to the tax office (ELSTER). Please discuss all reports and exports with your tax adviser.';
 
 const MIGRATION = `
 CREATE TABLE acc_settings (
@@ -106,67 +106,67 @@ CREATE INDEX acc_bank_txns_loc ON acc_bank_txns(location_id, status, booking_dat
 -- GoBD principles: posted entries are immutable (a mistake is cancelled by a Storno entry), the audit trail is append-only,
 -- a locked period (Festschreibung) stays locked. The delete triggers step aside only while a whole sub-account is removed.
 CREATE TRIGGER acc_entries_no_update BEFORE UPDATE OF location_id, seq, number, date, doc_date, due_date, period, text, doc_ref, source, source_id, source_key, postings, currency, party_name, reverses_id, prev_hash, hash, created_by, created_at ON acc_entries
-BEGIN SELECT RAISE(ABORT, 'Gebuchte Buchungen sind unveränderbar (GoBD) – bitte stornieren'); END;
+BEGIN SELECT RAISE(ABORT, 'Entries that have been posted cannot be amended (GoBD) – please cancel them'); END;
 CREATE TRIGGER acc_entries_reversed_once BEFORE UPDATE OF reversed_by ON acc_entries WHEN OLD.reversed_by IS NOT NULL
 BEGIN SELECT RAISE(ABORT, 'Diese Buchung wurde schon storniert'); END;
 CREATE TRIGGER acc_entries_no_delete BEFORE DELETE ON acc_entries WHEN EXISTS (SELECT 1 FROM locations WHERE id = OLD.location_id)
-BEGIN SELECT RAISE(ABORT, 'Gebuchte Buchungen lassen sich nicht löschen (GoBD) – bitte stornieren'); END;
+BEGIN SELECT RAISE(ABORT, 'Entries that have been posted cannot be deleted (GoBD) – please reverse them'); END;
 CREATE TRIGGER acc_lines_no_update BEFORE UPDATE ON acc_lines
-BEGIN SELECT RAISE(ABORT, 'Gebuchte Buchungen sind unveränderbar (GoBD) – bitte stornieren'); END;
+BEGIN SELECT RAISE(ABORT, 'Entries that have been posted cannot be amended (GoBD) – please cancel them'); END;
 CREATE TRIGGER acc_lines_no_delete BEFORE DELETE ON acc_lines WHEN EXISTS (SELECT 1 FROM acc_entries WHERE id = OLD.entry_id)
-BEGIN SELECT RAISE(ABORT, 'Gebuchte Buchungen lassen sich nicht löschen (GoBD) – bitte stornieren'); END;
+BEGIN SELECT RAISE(ABORT, 'Entries that have been posted cannot be deleted (GoBD) – please reverse them'); END;
 CREATE TRIGGER acc_periods_stay_locked BEFORE UPDATE OF locked_at, period ON acc_periods WHEN OLD.locked_at IS NOT NULL
-BEGIN SELECT RAISE(ABORT, 'Festgeschriebene Zeiträume lassen sich nicht wieder öffnen'); END;
+BEGIN SELECT RAISE(ABORT, 'Fixed time periods cannot be reopened'); END;
 CREATE TRIGGER acc_periods_no_delete BEFORE DELETE ON acc_periods WHEN OLD.locked_at IS NOT NULL AND EXISTS (SELECT 1 FROM locations WHERE id = OLD.location_id)
-BEGIN SELECT RAISE(ABORT, 'Festgeschriebene Zeiträume lassen sich nicht wieder öffnen'); END;
+BEGIN SELECT RAISE(ABORT, 'Fixed time periods cannot be reopened'); END;
 CREATE TRIGGER acc_audit_no_update BEFORE UPDATE ON acc_audit
-BEGIN SELECT RAISE(ABORT, 'Das Änderungsprotokoll der Buchhaltung ist unveränderbar'); END;
+BEGIN SELECT RAISE(ABORT, 'The accounting audit trail cannot be altered'); END;
 CREATE TRIGGER acc_audit_no_delete BEFORE DELETE ON acc_audit WHEN EXISTS (SELECT 1 FROM locations WHERE id = OLD.location_id)
-BEGIN SELECT RAISE(ABORT, 'Das Änderungsprotokoll der Buchhaltung ist unveränderbar'); END;
+BEGIN SELECT RAISE(ABORT, 'The accounting audit trail cannot be altered'); END;
 CREATE TRIGGER acc_documents_no_update BEFORE UPDATE OF location_id, name, mime, size, sha256, source, created_at ON acc_documents
-BEGIN SELECT RAISE(ABORT, 'Archivierte Belege sind unveränderbar (GoBD)'); END;
+BEGIN SELECT RAISE(ABORT, 'Archived documents cannot be altered (GoBD)'); END;
 CREATE TRIGGER acc_documents_no_delete BEFORE DELETE ON acc_documents WHEN EXISTS (SELECT 1 FROM locations WHERE id = OLD.location_id)
-BEGIN SELECT RAISE(ABORT, 'Archivierte Belege lassen sich nicht löschen (GoBD)'); END;
+BEGIN SELECT RAISE(ABORT, 'Archived documents cannot be deleted (GoBD)'); END;
 `;
 
 /** Who acts, for the accounting trail and the entries' created_by. */
 export function actor(ctx: Ctx): { id: string | null; name: string } {
   if (ctx.user && ctx.via !== 'agency_key' && ctx.via !== 'mcp') return { id: ctx.user.id, name: ctx.user.name || ctx.user.email };
-  if (ctx.via === 'mcp' || ctx.via === 'agency_key') return { id: null, name: 'MCP/Agentur-Schlüssel' };
-  return { id: null, name: ctx.viaApiKey ? 'API-Schlüssel' : 'System' };
+  if (ctx.via === 'mcp' || ctx.via === 'agency_key') return { id: null, name: 'MCP/Agency code' };
+  return { id: null, name: ctx.viaApiKey ? 'API key' : 'System' };
 }
 
 const TOOLS: Tool[] = [
   {
     name: 'ghl_booking_summary',
-    title: 'Buchungsübersicht für einen Zeitraum',
+    title: 'Booking overview for a period',
     description:
-      'Zusammenfassung der Buchhaltung (Buchhaltung light, Vorbereitung für den Steuerberater) für einen Zeitraum: Anzahl Buchungen, Erlöse, Aufwand, Ergebnis, größte Kostenarten, offene Forderungen und Verbindlichkeiten. from/to als JJJJ-MM-TT (Standard: laufendes Jahr). Keine Steuerberatung.',
+      'Summary of the accounts (basic accounting, preparation for the tax adviser) for a specific period: number of entries, revenue, expenses, profit or loss, main cost categories, outstanding receivables and payables. From/to in the format YYYY-MM-DD (default: current year). No tax advice.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/accounting/summary?${new URLSearchParams({ ...(a.from ? { from: a.from } : {}), ...(a.to ? { to: a.to } : {}) })}`, { location: a.location_id }),
   },
   {
     name: 'ghl_euer_report',
-    title: 'EÜR (Einnahmen-Überschuss-Rechnung)',
+    title: 'Income surplus statement (EÜR)',
     description:
-      'Einnahmen-Überschuss-Rechnung für ein Jahr oder einen Zeitraum nach Zufluss/Abfluss (Betriebseinnahmen und -ausgaben nach Gruppen, Umsatzsteuer, Gewinn). year (z. B. 2025) oder from/to. Übersicht zur Vorbereitung für den Steuerberater, keine Steuererklärung.',
+      'Income and expenditure statement for a year or a period based on cash inflows/outflows (operating income and expenditure by category, VAT, profit). Year (e.g. 2025) or from/to. Overview for preparation by the tax adviser; not a tax return.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, year: { type: 'integer' }, from: { type: 'string' }, to: { type: 'string' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/accounting/reports/euer?${new URLSearchParams({ ...(a.year ? { year: String(a.year) } : {}), ...(a.from ? { from: a.from } : {}), ...(a.to ? { to: a.to } : {}) })}`, { location: a.location_id }),
   },
   {
     name: 'ghl_vat_overview',
-    title: 'USt-Voranmeldung (Übersicht)',
-    description: 'Kennzahlen der Umsatzsteuer-Voranmeldung (81, 86, 66 …, Zahllast) für einen Monat (JJJJ-MM), ein Quartal (JJJJ-Q1) oder ein Jahr. Nur Vorbereitung – keine Übermittlung an ELSTER.',
-    inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, period: { type: 'string', description: 'JJJJ-MM, JJJJ-Q1 … JJJJ-Q4 oder JJJJ' } }, required: ['period'], additionalProperties: false },
+    title: 'VAT return (overview)',
+    description: 'Key figures from the advance VAT return (81, 86, 66 …, tax liability) for a month (YYYY-MM), a quarter (YYYY-Q1) or a year. For preparation purposes only – not to be submitted to ELSTER.',
+    inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, period: { type: 'string', description: 'YYYY-MM, YYYY-Q1 … YYYY-Q4 or YYYY' } }, required: ['period'], additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/accounting/reports/ustva?period=${encodeURIComponent(a.period)}`, { location: a.location_id }),
   },
   {
     name: 'ghl_open_items',
     title: 'Offene Posten',
-    description: 'Offene Posten: Forderungen (receivable) oder Verbindlichkeiten (payable) mit Belegnummer, Betrag und Überfälligkeit.',
+    description: 'Open items: receivables or payables, showing the document number, amount and whether they are overdue.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, type: { type: 'string', enum: ['receivable', 'payable'] }, asof: { type: 'string' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/accounting/reports/open-items?${new URLSearchParams({ type: a.type ?? 'receivable', ...(a.asof ? { asof: a.asof } : {}) })}`, { location: a.location_id }),
@@ -250,9 +250,9 @@ export const accountingModule: Module = {
     router.post('/api/accounting/setup', 'location', async (ctx) => {
       const cur = (await getSettings(app, ctx.locationId));
       const standard = ctx.body?.standard;
-      if (!isStandard(standard)) throw bad('Kontenrahmen: skr03 oder skr04');
+      if (!isStandard(standard)) throw bad('Chart of accounts: skr03 or skr04');
       const entries = (await counts(ctx.locationId)).entries;
-      if (cur.enabled && cur.standard !== standard && entries) throw bad('Der Kontenrahmen lässt sich nach der ersten Buchung nicht mehr wechseln');
+      if (cur.enabled && cur.standard !== standard && entries) throw bad('The chart of accounts cannot be changed after the first entry has been made');
       const small = ctx.body?.vat_mode === 'small' || (ctx.body?.vat_mode === undefined && !!(await app.location(ctx.locationId))?.settings.invoices?.small_business);
       await db.tx(async () => {
         // A different chart before any booking: the standard accounts of the old one go, own accounts stay.
@@ -286,7 +286,7 @@ export const accountingModule: Module = {
         next.vat_mode = b.vat_mode;
       }
       if (b.vat_method !== undefined) {
-        if (!['soll', 'ist'].includes(b.vat_method)) throw bad('VAT timing: use soll or ist');
+        if (!['soll', 'ist'].includes(b.vat_method)) throw bad('VAT timing: use ‘soll’ or ‘ist’');
         next.vat_method = b.vat_method;
       }
       if (b.fy_start_month !== undefined) {
@@ -350,8 +350,8 @@ export const accountingModule: Module = {
       const number = str(ctx.body?.number, 'Kontonummer', { required: true, max: 8 });
       if (!ACCOUNT_RE.test(number)) throw bad('Kontonummer: 4 bis 8 Ziffern');
       const type = ctx.body?.type;
-      if (!TYPES.includes(type)) throw bad('Kontoart: asset, liability, equity, income oder expense');
-      if ((await db.get('SELECT 1 FROM acc_accounts WHERE location_id = ? AND number = ?', ctx.locationId, number))) throw bad('Diese Kontonummer gibt es schon');
+      if (!TYPES.includes(type)) throw bad('Account type: asset, liability, equity, income or expense');
+      if ((await db.get('SELECT 1 FROM acc_accounts WHERE location_id = ? AND number = ?', ctx.locationId, number))) throw bad('This account number already exists');
       const row = {
         id: id(),
         location_id: ctx.locationId,
@@ -376,7 +376,7 @@ export const accountingModule: Module = {
       if (ctx.body?.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 120 });
       if (ctx.body?.active !== undefined) {
         const used = Object.values((await getSettings(app, ctx.locationId)).mapping).includes(a.number);
-        if (!ctx.body.active && used) throw bad('Dieses Konto ist in den Einstellungen zugeordnet – bitte dort zuerst ein anderes wählen');
+        if (!ctx.body.active && used) throw bad('This account is assigned in the settings – please select a different one there first');
         patch.active = ctx.body.active ? 1 : 0;
       }
       if (ctx.body?.grp !== undefined) patch.grp = str(ctx.body.grp, 'Gruppe', { max: 30 });
@@ -424,14 +424,14 @@ export const accountingModule: Module = {
     });
     router.get('/api/accounting/entries/:id', 'location', async (ctx) => {
       const e = (await getEntry(app, ctx.locationId, ctx.params.id));
-      if (!e) throw notFound('Buchung nicht gefunden');
+      if (!e) throw notFound('Booking not found');
       const original = e.reverses_id ? (await getEntry(app, ctx.locationId, e.reverses_id)) : undefined;
       const reversal = e.reversed_by ? (await getEntry(app, ctx.locationId, e.reversed_by)) : undefined;
       return { ...e, original: original && { id: original.id, number: original.number }, reversal: reversal && { id: reversal.id, number: reversal.number } };
     });
     router.post('/api/accounting/entries', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      if (!Array.isArray(b.postings)) throw bad('postings fehlt');
+      if (!Array.isArray(b.postings)) throw bad('postings are missing');
       const postings: PostingIn[] = b.postings.slice(0, 200).map((p: any) => ({
         debit: String(p?.debit ?? ''),
         credit: String(p?.credit ?? ''),
@@ -464,7 +464,7 @@ export const accountingModule: Module = {
     router.get('/api/accounting/periods', 'location', async (ctx) => {
       // Default: this year in the sub-account's time zone, not in UTC (00:30 on 1 January in Berlin is the new year).
       const y = Math.round(num(ctx.query.get('year'), Number((await todayYmd(app, ctx.locationId)).slice(0, 4))));
-      if (y < 2000 || y > 2100) throw bad('Jahr ungültig');
+      if (y < 2000 || y > 2100) throw bad('Year invalid');
       return { year: y, periods: (await listPeriods(app, ctx.locationId, y)) };
     });
     router.post('/api/accounting/periods/lock', 'location', async (ctx) => {

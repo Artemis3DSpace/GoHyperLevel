@@ -109,7 +109,7 @@ export const adsConversionsModule: Module = {
       for (const r of rows) {
         const c = r.contact_id ? (await getContact(app, loc, r.contact_id)) : undefined;
         if (!c) {
-          await mark(r, 'skipped', 'Kontakt gibt es nicht mehr');
+          await mark(r, 'skipped', 'There is no longer any contact');
           continue;
         }
         if (!(await consentOk(loc, c.id))) {
@@ -120,7 +120,7 @@ export const adsConversionsModule: Module = {
         const click = googleClick(touches);
         const identifiers = cfg.enhanced_leads ? userIdentifiers(c) : [];
         if (!click && !identifiers.length) {
-          await mark(r, 'skipped', cfg.enhanced_leads ? 'Keine Google-Klick-ID und weder E-Mail noch Telefon' : 'Keine Google-Klick-ID (gclid/gbraid/wbraid) in den letzten 90 Tagen');
+          await mark(r, 'skipped', cfg.enhanced_leads ? 'No Google click ID, and neither an email address nor a telephone number' : 'No Google click ID (gclid/gbraid/wbraid) in the last 90 days');
           continue;
         }
         const at = new Date(r.occurred_at);
@@ -293,7 +293,7 @@ export const adsConversionsModule: Module = {
 
     router.post('/api/ads/conversions/:id/retry', 'location', async (ctx) => {
       const r = (await db.get('SELECT * FROM ads_gconv_queue WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!r) throw notFound('Eintrag nicht gefunden');
+      if (!r) throw notFound('Entry not found');
       if (['sent', 'duplicate'].includes(r.status)) throw new HttpError(409, 'Already uploaded');
       await db.run(`UPDATE ads_gconv_queue SET status = 'pending', attempts = 0, next_at = ?, error = '' WHERE id = ?`, now(), r.id);
       void run(ctx.locationId).catch(() => undefined);

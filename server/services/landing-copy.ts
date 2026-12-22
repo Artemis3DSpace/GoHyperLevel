@@ -388,11 +388,11 @@ const de: Copy = {
     copy: 'Kopieren',
     copied: 'Kopiert',
     github: 'Quellcode auf GitHub',
-    docs: 'Anleitung',
+    docs: 'Guide',
     note: 'Das Skript zeigt vor jedem Schritt, was es tut. Lieber von Hand: git clone, .env anpassen, docker compose up.',
   },
   faq: {
-    h2: 'Häufige Fragen',
+    h2: 'Frequently asked questions',
     items: [
       ['Ist {b} wirklich kostenlos?', 'Selbst gehostet ja: Open Source unter AGPL-3.0, alle Funktionen, keine Nutzer- oder Kontaktgrenzen. Du zahlst nur deinen Server. Die Cloud kostet ab 49,99 € im Monat zzgl. USt.'],
       ['Wie unterscheidet sich {b} von HighLevel?', '{b} deckt die Kernbereiche ab – CRM, Postfach, Funnels, Automationen, Kalender, Kurse, Rechnungen – und ist Open Source. Nicht alles ist gleich: eine App im Store gibt es bei uns nicht, und manche Integrationen fehlen. Die Vergleichstabelle zeigt beides.'],

@@ -376,7 +376,7 @@ export const ticketsModule: Module = {
           if (used) throw bad(`${used} tickets are still in removed stages – please move them first`);
         }
         patch.stages = stages;
-        // Kind changes (e.g. a stage now counts as "Gelöst") apply to the tickets in it.
+        // Kind changes (e.g. a stage now counts as "Resolved") apply to the tickets in it.
         for (const s of stages) await db.run('UPDATE tickets SET status_kind = ? WHERE pipeline_id = ? AND stage_id = ? AND status_kind != ?', s.kind, p.id, s.id, s.kind);
       }
       await db.update('ticket_pipelines', p.id, patch, ctx.locationId);

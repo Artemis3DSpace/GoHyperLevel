@@ -30,7 +30,7 @@ export function discordErrorText(status: number, code: number, message: string):
   if (status === 401) return 'Bot-Token ungültig';
   if (code === 50007) return 'Kontakt nimmt keine Direktnachrichten vom Bot an (Datenschutz-Einstellung oder kein gemeinsamer Server)';
   if (code === 50001 || code === 50013) return 'Dem Bot fehlt die Berechtigung für diesen Kanal';
-  if (code === 10003) return 'Kanal nicht gefunden';
+  if (code === 10003) return 'Channel not found';
   if (status === 429) return 'Zu viele Anfragen – Discord bittet um eine kurze Pause';
   return `Discord: ${message.slice(0, 200) || `Fehler ${status}`}`;
 }

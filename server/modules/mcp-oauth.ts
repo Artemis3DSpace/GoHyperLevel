@@ -166,7 +166,7 @@ export const mcpOAuthModule: Module = {
 
     // --- dynamic client registration ----------------------------------------------------
     router.post('/oauth/register', 'public', async (ctx) => {
-      if (limited('register', ctx.ip)) return oauthError(429, 'slow_down', 'Zu viele Registrierungen – bitte später erneut versuchen');
+      if (limited('register', ctx.ip)) return oauthError(429, 'slow_down', 'Too many registrations – please try again later');
       const meta = cleanClientMeta(ctx.body);
       if (!meta.ok) return oauthError(400, meta.error, meta.description);
       const m = meta.value;
@@ -197,25 +197,25 @@ export const mcpOAuthModule: Module = {
       return u.toString();
     };
     router.get('/oauth/authorize', 'public', async (ctx) => {
-      if (limited('authorize', ctx.ip)) return errorPage('Zu viele Anfragen', 'Bitte kurz warten und in der App erneut verbinden.');
+      if (limited('authorize', ctx.ip)) return errorPage('Zu viele Anfragen', 'Please wait a moment and reconnect via the app.');
       const q = ctx.query;
       const client = (await db.get('SELECT * FROM mcp_oauth_clients WHERE id = ?', q.get('client_id') ?? ''));
       // Without a known client and an exactly registered redirect URI nothing is sent anywhere.
-      if (!client) return errorPage('Unbekannte App', 'Diese App ist nicht (mehr) registriert. Bitte die Verbindung in der App neu einrichten.');
+      if (!client) return errorPage('Unbekannte App', 'This app is not (any longer) registered. Please set up the connection again in the app.');
       const uris: string[] = JSON.parse(client.redirect_uris);
       const given = q.get('redirect_uri');
       const redirectUri = given ?? (uris.length === 1 ? uris[0] : null);
-      if (!redirectUri || !uris.includes(redirectUri)) return errorPage('Ungültige Weiterleitung', 'Die Rücksprung-Adresse dieser App stimmt nicht mit der registrierten überein. Aus Sicherheitsgründen wird nicht weitergeleitet.');
+      if (!redirectUri || !uris.includes(redirectUri)) return errorPage('Invalid redirection', 'The redirect URL for this app does not match the one on file. For security reasons, you will not be redirected.');
       const state = q.get('state');
       const issuer = await originOf(ctx);
       const fail = (error: string, description: string) => redirect(back(redirectUri, { error, error_description: description, state, iss: issuer }));
       if (state && state.length > 1000) return fail('invalid_request', 'state ist zu lang');
       if (q.get('response_type') !== 'code') return fail('unsupported_response_type', 'Nur response_type=code');
       const challenge = q.get('code_challenge') ?? '';
-      if (!challenge) return fail('invalid_request', 'PKCE ist Pflicht (code_challenge fehlt)');
+      if (!challenge) return fail('invalid_request', 'PKCE is mandatory (code_challenge is missing)');
       if (q.get('code_challenge_method') !== 'S256') return fail('invalid_request', 'Nur code_challenge_method=S256');
-      if (!CHALLENGE_RE.test(challenge)) return fail('invalid_request', 'code_challenge ist ungültig');
-      if (!(await resourceOk(ctx, q.get('resource')))) return fail('invalid_target', 'resource muss der MCP-Server dieser Instanz sein');
+      if (!CHALLENGE_RE.test(challenge)) return fail('invalid_request', 'code_challenge is invalid');
+      if (!(await resourceOk(ctx, q.get('resource')))) return fail('invalid_target', 'The resource must be the MCP server for this instance');
       const reqId = token(24);
       await db.insert('mcp_oauth_requests', { id: reqId, client_id: client.id, redirect_uri: redirectUri, redirect_given: given ? 1 : 0, state, code_challenge: challenge, access: accessFromScope(q.get('scope')), resource: q.get('resource'), issuer, created_at: now(), expires_at: iso(REQUEST_TTL_S) });
       return redirect(`/app/oauth-consent?request=${encodeURIComponent(reqId)}`);
@@ -224,12 +224,12 @@ export const mcpOAuthModule: Module = {
     // --- consent (the app's login) --------------------------------------------------------
     const sessionUser = (ctx: Ctx): User => {
       // Only a person signed in to the app may consent – never a key or token.
-      if (ctx.via !== 'session' || !ctx.user) throw new HttpError(403, 'Nur mit Anmeldung im Browser');
+      if (ctx.via !== 'session' || !ctx.user) throw new HttpError(403, 'Only if you log in via your browser');
       return ctx.user;
     };
     const pending = async (reqId: string) => {
       const r = (await db.get('SELECT r.*, c.name AS client_name, c.client_uri FROM mcp_oauth_requests r JOIN mcp_oauth_clients c ON c.id = r.client_id WHERE r.id = ?', reqId));
-      if (!r || r.expires_at <= now()) throw notFound('Diese Anfrage ist abgelaufen – bitte in der App neu verbinden.');
+      if (!r || r.expires_at <= now()) throw notFound('This request has expired – please reconnect via the app.');
       return r;
     };
     /** Sub-accounts this login may connect: members only their own with the settings area, admins all. */
@@ -256,15 +256,15 @@ export const mcpOAuthModule: Module = {
     });
     router.post('/api/mcp-oauth/requests/:id/approve', 'user', async (ctx) => {
       const u = sessionUser(ctx);
-      if (limited('consent', u.id)) throw new HttpError(429, 'Zu viele Versuche – bitte kurz warten');
+      if (limited('consent', u.id)) throw new HttpError(429, 'Too many attempts – please wait a moment');
       const r = (await pending(ctx.params.id));
       const target = str(ctx.body?.target, 'Ziel', { required: true, max: 64 });
       let locationId: string | null = null;
       if (target === 'agency') {
-        if (u.role !== 'admin') throw new HttpError(403, 'Nur Admins dürfen Zugriff auf die ganze Agentur geben');
+        if (u.role !== 'admin') throw new HttpError(403, 'Only administrators may grant access to the entire agency');
       } else {
-        if (!(await app.location(target))) throw notFound('Sub-Account nicht gefunden');
-        if (!canManageLocation(u, target)) throw new HttpError(403, 'Für diesen Sub-Account fehlt dir das Recht „Einstellungen“');
+        if (!(await app.location(target))) throw notFound('Sub-account not found');
+        if (!canManageLocation(u, target)) throw new HttpError(403, 'You do not have the ‘Settings’ permission for this sub-account');
         locationId = target;
       }
       // "nur lesen" requested by the app cannot be widened here.
@@ -299,14 +299,14 @@ export const mcpOAuthModule: Module = {
           id2 = decodeURIComponent((i >= 0 ? raw.slice(0, i) : raw).replace(/\+/g, ' '));
           secret = decodeURIComponent((i >= 0 ? raw.slice(i + 1) : '').replace(/\+/g, ' '));
         } catch {
-          return { error: oauthError(401, 'invalid_client', 'Client-Anmeldung ungültig', { 'www-authenticate': 'Basic realm="oauth"' }) };
+          return { error: oauthError(401, 'invalid_client', 'Invalid client login', { 'www-authenticate': 'Basic realm="oauth"' }) };
         }
-        if (clientId && clientId !== id2) return { error: oauthError(400, 'invalid_request', 'client_id passt nicht zur Anmeldung') };
+        if (clientId && clientId !== id2) return { error: oauthError(400, 'invalid_request', 'The client_id does not match the login details') };
         clientId = id2;
       }
       const client = clientId ? (await db.get('SELECT * FROM mcp_oauth_clients WHERE id = ?', clientId)) : undefined;
       if (!client) return { error: oauthError(401, 'invalid_client', 'Unbekannte App (client_id)') };
-      if (client.secret_hash && (!secret || sha256(secret) !== client.secret_hash)) return { error: oauthError(401, 'invalid_client', 'client_secret fehlt oder ist falsch', basic ? { 'www-authenticate': 'Basic realm="oauth"' } : {}) };
+      if (client.secret_hash && (!secret || sha256(secret) !== client.secret_hash)) return { error: oauthError(401, 'invalid_client', 'client_secret is missing or incorrect', basic ? { 'www-authenticate': 'Basic realm="oauth"' } : {}) };
       return { client };
     };
 
@@ -341,7 +341,7 @@ export const mcpOAuthModule: Module = {
 
     // --- token endpoint -------------------------------------------------------------------
     router.post('/oauth/token', 'public', async (ctx) => {
-      if (limited('token', ctx.ip)) return oauthError(429, 'slow_down', 'Zu viele Anfragen – bitte kurz warten');
+      if (limited('token', ctx.ip)) return oauthError(429, 'slow_down', 'Too many enquiries – please wait a moment');
       const auth = (await authClient(ctx));
       if ('error' in auth) return auth.error;
       const client = auth.client;
@@ -352,27 +352,27 @@ export const mcpOAuthModule: Module = {
       if (b.grant_type === 'authorization_code') {
         const code = typeof b.code === 'string' ? b.code : '';
         const c = code ? (await db.get('SELECT * FROM mcp_oauth_codes WHERE code_hash = ?', sha256(code))) : undefined;
-        if (!c) return oauthError(400, 'invalid_grant', 'Code unbekannt oder abgelaufen');
-        if (c.client_id !== client.id) return oauthError(400, 'invalid_grant', 'Code gehört zu einer anderen App');
+        if (!c) return oauthError(400, 'invalid_grant', 'Code unknown or expired');
+        if (c.client_id !== client.id) return oauthError(400, 'invalid_grant', 'This code belongs to a different app');
         if (c.used_at) {
           // A second use means the code leaked: end everything issued from it.
-          await revokeGrant(c.grant_id, 'Code wurde zweimal eingelöst', ctx);
-          return oauthError(400, 'invalid_grant', 'Code wurde bereits eingelöst');
+          await revokeGrant(c.grant_id, 'The code has been redeemed twice', ctx);
+          return oauthError(400, 'invalid_grant', 'The code has already been redeemed');
         }
         if (c.expires_at <= now()) return oauthError(400, 'invalid_grant', 'Code abgelaufen');
-        if (b.redirect_uri !== undefined ? b.redirect_uri !== c.redirect_uri : c.redirect_given) return oauthError(400, 'invalid_grant', 'redirect_uri passt nicht');
-        if (!verifyPkce(b.code_verifier, c.code_challenge)) return oauthError(400, 'invalid_grant', 'PKCE-Prüfung fehlgeschlagen (code_verifier)');
-        if (!(await resourceOk(ctx, b.resource)) || (b.resource && c.resource && String(b.resource).replace(/\/$/, '') !== String(c.resource).replace(/\/$/, ''))) return oauthError(400, 'invalid_target', 'resource passt nicht');
+        if (b.redirect_uri !== undefined ? b.redirect_uri !== c.redirect_uri : c.redirect_given) return oauthError(400, 'invalid_grant', 'redirect_uri does not match');
+        if (!verifyPkce(b.code_verifier, c.code_challenge)) return oauthError(400, 'invalid_grant', 'PKCE verification failed (code_verifier)');
+        if (!(await resourceOk(ctx, b.resource)) || (b.resource && c.resource && String(b.resource).replace(/\/$/, '') !== String(c.resource).replace(/\/$/, ''))) return oauthError(400, 'invalid_target', 'resource does not fit');
         // Single use, also under concurrency.
-        if (!(await db.run('UPDATE mcp_oauth_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL', now(), c.code_hash)).changes) return oauthError(400, 'invalid_grant', 'Code wurde bereits eingelöst');
+        if (!(await db.run('UPDATE mcp_oauth_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL', now(), c.code_hash)).changes) return oauthError(400, 'invalid_grant', 'The code has already been redeemed');
         const g = (await db.get('SELECT * FROM mcp_oauth_grants WHERE id = ?', c.grant_id));
         if (!g || !(await grantValid(g))) return oauthError(400, 'invalid_grant', 'Zugriff wurde widerrufen');
-        await audit({ ctx, action: 'mcp_oauth.token', summary: `${client.name}: Zugang ausgestellt`, locationId: g.location_id, entityId: g.id, userId: g.user_id, actor: client.name });
+        await audit({ ctx, action: 'mcp_oauth.token', summary: `${client.name}: Access granted`, locationId: g.location_id, entityId: g.id, userId: g.user_id, actor: client.name });
         return issue(g.id, g.access);
       }
 
       if (b.grant_type === 'refresh_token') {
-        if (!grantTypes.includes('refresh_token')) return oauthError(400, 'unauthorized_client', 'Diese App darf keine Refresh-Tokens nutzen');
+        if (!grantTypes.includes('refresh_token')) return oauthError(400, 'unauthorized_client', 'This app must not use refresh tokens');
         const rt = typeof b.refresh_token === 'string' ? b.refresh_token : '';
         const row = rt.startsWith(REFRESH_PREFIX) ? (await db.get(`SELECT t.*, g.client_id, g.access, g.location_id, g.user_id, g.revoked_at FROM mcp_oauth_tokens t JOIN mcp_oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = ? AND t.kind = 'refresh'`, sha256(rt))) : undefined;
         if (!row || row.client_id !== client.id) return oauthError(400, 'invalid_grant', 'Refresh-Token unbekannt');
@@ -383,7 +383,7 @@ export const mcpOAuthModule: Module = {
         }
         if (row.expires_at <= now()) return oauthError(400, 'invalid_grant', 'Refresh-Token abgelaufen');
         if (!(await grantValid(row))) {
-          await revokeGrant(row.grant_id, 'Login hat keinen Zugriff mehr', ctx);
+          await revokeGrant(row.grant_id, 'Login no longer has access', ctx);
           return oauthError(400, 'invalid_grant', 'Zugriff wurde widerrufen');
         }
         if (!(await db.run('UPDATE mcp_oauth_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', now(), row.token_hash)).changes) return oauthError(400, 'invalid_grant', 'Refresh-Token wurde bereits benutzt');
@@ -392,19 +392,19 @@ export const mcpOAuthModule: Module = {
         if (access !== row.access) await db.run('UPDATE mcp_oauth_grants SET access = ? WHERE id = ?', access, row.grant_id);
         return issue(row.grant_id, access);
       }
-      return oauthError(400, 'unsupported_grant_type', 'Nur authorization_code und refresh_token');
+      return oauthError(400, 'unsupported_grant_type', 'Only authorisation_code and refresh_token');
     });
 
     // --- revocation (RFC 7009) --------------------------------------------------------------
     router.post('/oauth/revoke', 'public', async (ctx) => {
-      if (limited('revoke', ctx.ip)) return oauthError(429, 'slow_down', 'Zu viele Anfragen – bitte kurz warten');
+      if (limited('revoke', ctx.ip)) return oauthError(429, 'slow_down', 'Too many enquiries – please wait a moment');
       const auth = (await authClient(ctx));
       if ('error' in auth) return auth.error;
       const tok = typeof ctx.body?.token === 'string' ? ctx.body.token : '';
       const row = tok ? (await db.get('SELECT t.*, g.client_id FROM mcp_oauth_tokens t JOIN mcp_oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = ?', sha256(tok))) : undefined;
       // Unknown tokens and tokens of other apps: answered the same way, nothing happens.
       if (row && row.client_id === auth.client.id) {
-        if (row.kind === 'refresh') await revokeGrant(row.grant_id, 'von der App abgemeldet', ctx);
+        if (row.kind === 'refresh') await revokeGrant(row.grant_id, 'logged out of the app', ctx);
         else await db.run('DELETE FROM mcp_oauth_tokens WHERE token_hash = ?', row.token_hash);
       }
       return json(200, {});
@@ -440,22 +440,22 @@ export const mcpOAuthModule: Module = {
     app.bearerAuth.push(async (ctx, tok, auth) => {
       if (!tok.startsWith(ACCESS_PREFIX)) return false;
       const r = (await resolveAccess(tok));
-      if (!r) throw new HttpError(401, 'Ungültiges oder abgelaufenes Token');
-      if (!isRelay(ctx)) throw new HttpError(403, 'OAuth-Tokens gelten nur für den MCP-Server (/mcp)');
+      if (!r) throw new HttpError(401, 'Invalid or expired token');
+      if (!isRelay(ctx)) throw new HttpError(403, 'OAuth tokens are only valid for the MCP server (/mcp)');
       if (r.grant.access === 'read' && ctx.method !== 'GET' && !isReadOnlyToolRelay(ctx)) throw new HttpError(403, 'Diese Verbindung darf nur lesen');
       ctx.viaApiKey = true;
       ctx.via = 'mcp';
       ctx.scope = r.grant.access;
       if (r.grant.location_id) {
-        if (auth !== 'location') throw new HttpError(403, 'Diese Verbindung gilt nur für einen Sub-Account');
+        if (auth !== 'location') throw new HttpError(403, 'This link is only valid for one sub-account');
         ctx.locationId = r.grant.location_id;
         return true;
       }
       ctx.user = { ...r.user, name: `${r.user.name} (${r.grant.client_name})`, locations: [], permissions: null };
       if (auth === 'location') {
         const loc = String(ctx.req.headers['x-location-id'] ?? ctx.query.get('locationId') ?? '');
-        if (!loc) throw new HttpError(400, 'Kein Sub-Account gewählt (x-location-id)');
-        if (!(await app.location(loc))) throw new HttpError(404, 'Sub-Account nicht gefunden');
+        if (!loc) throw new HttpError(400, 'No sub-account selected (x-location-id)');
+        if (!(await app.location(loc))) throw new HttpError(404, 'Sub-account not found');
         ctx.locationId = loc;
       }
       return true;
@@ -484,7 +484,7 @@ export const mcpOAuthModule: Module = {
       revoke: async (grantId: string, filter: { locationId?: string; agency?: boolean }, ctx?: Ctx) => {
         const g = (await db.get('SELECT location_id FROM mcp_oauth_grants WHERE id = ? AND revoked_at IS NULL', grantId));
         if (!g || (filter.agency ? g.location_id !== null : g.location_id !== filter.locationId)) return false;
-        return revokeGrant(grantId, 'in den KI-Werkzeugen getrennt', ctx);
+        return revokeGrant(grantId, 'separately within the AI tools', ctx);
       },
     };
 

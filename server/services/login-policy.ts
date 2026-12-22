@@ -137,7 +137,7 @@ export function patchPolicy(cur: LoginPolicy, b: any, o: { locationExists: (id: 
   }
   if (b?.mail_location_id !== undefined) {
     const id = s(b.mail_location_id, 40);
-    if (id && !o.locationExists(id)) throw new PolicyError('Sub-Account für den Mail-Versand nicht gefunden');
+    if (id && !o.locationExists(id)) throw new PolicyError('Sub-account for sending emails not found');
     next.mail_location_id = id;
   }
   if (b?.signup && typeof b.signup === 'object') {
@@ -156,7 +156,7 @@ export function patchPolicy(cur: LoginPolicy, b: any, o: { locationExists: (id: 
   }
   if (b?.clients && typeof b.clients === 'object') {
     for (const [id, v] of Object.entries(b.clients)) {
-      if (!o.locationExists(id)) throw new PolicyError('Sub-Account nicht gefunden');
+      if (!o.locationExists(id)) throw new PolicyError('Sub-account not found');
       if (v === null) delete next.clients[id];
       else next.clients[id] = cleanClient(v);
     }

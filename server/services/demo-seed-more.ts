@@ -362,7 +362,7 @@ export async function seedTeam(k: Kit) {
 // --- NPS survey with answers ---------------------------------------------------------------------------------------------------------
 
 const NPS_COMMENTS: Record<string, string[]> = {
-  promoter: ['Immer freundlich und schnell – gerne wieder!', 'Top Beratung, ich habe euch schon zweimal weiterempfohlen.', 'Alles hat perfekt geklappt.', '', 'Sehr zuverlaessig.', ''],
+  promoter: ['Always friendly and fast – happy to come back!', 'Top Beratung, ich habe euch schon zweimal weiterempfohlen.', 'Alles hat perfekt geklappt.', '', 'Sehr zuverlaessig.', ''],
   passive: ['Gut, aber die Terminfindung dauert manchmal.', 'Passt, die Preise sind etwas hoch.', ''],
   detractor: ['Callback kam erst nach drei Tagen.', 'Die Rechnung war zuerst falsch.'],
 };

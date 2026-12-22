@@ -55,7 +55,7 @@ export interface PeriodRow extends PeriodResult {
 
 const retainerRow = async (app: App, loc: string, rid: string): Promise<RetainerRow> => {
   const r = (await app.db.get<RetainerRow>('SELECT * FROM pm_retainers WHERE id = ? AND location_id = ?', String(rid ?? ''), loc));
-  if (!r) throw notFound('Retainer nicht gefunden');
+  if (!r) throw notFound('Retainer not found');
   return r;
 };
 
@@ -74,13 +74,13 @@ async function cleanRetainer(app: App, loc: string, b: any, cur?: RetainerRow) {
   if (b.project_id !== undefined) out.project_id = b.project_id ? (await getProject(app, loc, String(b.project_id))).id : null;
   if (b.contact_id !== undefined) {
     out.contact_id = b.contact_id ? String(b.contact_id) : null;
-    if (out.contact_id && !(await app.db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', out.contact_id, loc))) throw bad('Kontakt nicht gefunden');
+    if (out.contact_id && !(await app.db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', out.contact_id, loc))) throw bad('Contact not found');
   }
   if (b.hours_per_month !== undefined || !cur) out.hours_per_month = round2(num(b.hours_per_month, 'Stunden pro Monat', 0.25, 744));
   if (b.price_cents !== undefined || !cur) out.price_cents = centsOf(b.price_cents, 'Preis pro Monat');
   if (b.overage_rate_cents !== undefined) out.overage_rate_cents = centsOf(b.overage_rate_cents || 0, 'Rate for overtime');
   if (b.rollover !== undefined) {
-    if (!(ROLLOVERS as readonly string[]).includes(b.rollover)) throw bad('Übertrag: none, capped oder unlimited');
+    if (!(ROLLOVERS as readonly string[]).includes(b.rollover)) throw bad('Carry-over: none, capped or unlimited');
     out.rollover = b.rollover;
   }
   if (b.rollover_max_hours !== undefined) out.rollover_max_hours = round2(num(b.rollover_max_hours || 0, 'Highest transfer', 0, 10_000));
@@ -94,21 +94,21 @@ async function cleanRetainer(app: App, loc: string, b: any, cur?: RetainerRow) {
     if (out.end_month && !isMonth(out.end_month)) throw bad('Endmonat als JJJJ-MM');
   }
   if (b.status !== undefined) {
-    if (!['active', 'ended'].includes(b.status)) throw bad('Status: active oder ended');
+    if (!['active', 'ended'].includes(b.status)) throw bad('Status: active or ended');
     out.status = b.status;
   }
   if (b.auto_close !== undefined) out.auto_close = b.auto_close ? 1 : 0;
   if (b.tax_rate !== undefined) out.tax_rate = b.tax_rate === null || b.tax_rate === '' ? null : num(b.tax_rate, 'Steuersatz', 0, 100);
   if (b.notes !== undefined) out.notes = str(b.notes, 'Hinweise', { max: 2000 });
   const next = { ...cur, ...out } as RetainerRow;
-  if (next.end_month && next.end_month < next.start_month) throw bad('Der Endmonat liegt vor dem Startmonat');
-  if (next.rollover === 'capped' && !(next.rollover_max_hours > 0)) throw bad('Für „Übertrag bis zu N Stunden“ bitte N angeben');
+  if (next.end_month && next.end_month < next.start_month) throw bad('The end month is before the start month');
+  if (next.rollover === 'capped' && !(next.rollover_max_hours > 0)) throw bad('For “carry over up to N hours”, please give N');
   // The invoice needs a customer: the contact, or the customer of the project.
   if (!next.contact_id && next.project_id) {
     const p = (await getProject(app, loc, next.project_id));
     out.contact_id = (await projectContact(app, loc, p));
   }
-  if (!next.contact_id && !out.contact_id) throw bad('Kunde fehlt: Kontakt wählen oder ein Projekt mit Kunde');
+  if (!next.contact_id && !out.contact_id) throw bad('Customer is missing: choose a contact or a project with a customer');
   return out;
 }
 
@@ -136,7 +136,7 @@ export async function createRetainer(app: App, loc: string, b: any, actor: Actor
     created_at: t,
     updated_at: t,
   };
-  if (row.project_id && (await app.db.get(`SELECT 1 AS x FROM pm_retainers WHERE location_id = ? AND project_id = ? AND status = 'active'`, loc, row.project_id))) throw bad('Für dieses Projekt läuft schon ein Retainer');
+  if (row.project_id && (await app.db.get(`SELECT 1 AS x FROM pm_retainers WHERE location_id = ? AND project_id = ? AND status = 'active'`, loc, row.project_id))) throw bad('A retainer is already running for this project');
   await app.db.insert('pm_retainers', row);
   return row;
 }
@@ -144,14 +144,14 @@ export async function createRetainer(app: App, loc: string, b: any, actor: Actor
 export async function updateRetainer(app: App, loc: string, rid: string, b: any): Promise<RetainerRow> {
   const cur = (await retainerRow(app, loc, rid));
   const clean = (await cleanRetainer(app, loc, b, cur));
-  if (clean.start_month && clean.start_month !== cur.start_month && (await validPeriods(app, loc, cur.id)).length) throw bad('Der Startmonat lässt sich nach dem ersten abgeschlossenen Monat nicht mehr ändern');
+  if (clean.start_month && clean.start_month !== cur.start_month && (await validPeriods(app, loc, cur.id)).length) throw bad('The start month cannot be changed after the first closed month');
   if (Object.keys(clean).length) await app.db.update('pm_retainers', cur.id, { ...clean, updated_at: now() }, loc);
   return (await retainerRow(app, loc, cur.id));
 }
 
 export async function deleteRetainer(app: App, loc: string, rid: string) {
   const r = (await retainerRow(app, loc, rid));
-  if ((await app.db.get('SELECT 1 AS x FROM pm_retainer_periods WHERE retainer_id = ?', r.id))) throw new HttpError(409, 'Dieser Retainer hat abgeschlossene Monate – bitte beenden statt löschen');
+  if ((await app.db.get('SELECT 1 AS x FROM pm_retainer_periods WHERE retainer_id = ?', r.id))) throw new HttpError(409, 'This retainer has closed months; please end it instead of deleting');
   await app.db.run('DELETE FROM pm_retainers WHERE id = ? AND location_id = ?', r.id, loc);
   return { ok: true };
 }
@@ -259,13 +259,13 @@ export interface CloseResult {
 export async function closeMonth(app: App, loc: string, rid: string, b: { month?: string; include_unapproved?: boolean }, actor: Actor): Promise<CloseResult> {
   const r = (await retainerRow(app, loc, rid));
   const next = (await nextMonth(app, loc, r));
-  if (!next.month) throw new HttpError(409, 'Für diesen Retainer ist kein Monat mehr offen');
+  if (!next.month) throw new HttpError(409, 'No month is open for this retainer any more');
   const month = b.month ? String(b.month) : next.month;
   if (!isMonth(month)) throw bad('Monat als JJJJ-MM');
   if (month !== next.month) throw new HttpError(409, `Monate werden der Reihe nach abgeschlossen – zuerst ${monthLabel(next.month)}`);
   if (!next.due) throw new HttpError(409, `${monthLabel(month)} ist noch nicht vorbei`);
   const contactId = r.contact_id ?? (r.project_id ? (await projectContact(app, loc, (await getProject(app, loc, r.project_id)))) : null);
-  if (!contactId) throw bad('Der Retainer hat keinen Kunden – bitte einen Kontakt hinterlegen');
+  if (!contactId) throw bad('The retainer has no customer; please add a contact');
   const settings = (await getSettings(app, loc));
   const preview = (await previewMonth(app, loc, r, month));
   if (preview.unapproved_hours > 0 && !b.include_unapproved) throw new HttpError(409, `In ${preview.label} sind noch ${String(preview.unapproved_hours).replace('.', ',')} Std. nicht freigegeben – erst freigeben oder ausdrücklich mitnehmen`);

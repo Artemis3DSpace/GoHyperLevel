@@ -37,7 +37,7 @@ const ticketContact = contactJoin('t.contact_id');
 const TICKETS: ReportSource = {
   key: 'tickets',
   label: 'Tickets',
-  description: 'Helpdesk tickets with status, priority, assignees, response and resolution times, and SLA',
+  description: 'Helpdesk tickets showing status, priority, assignees, response and resolution times, and SLA',
   area: 'helpdesk',
   from: 'tickets t',
   location: 't.location_id',

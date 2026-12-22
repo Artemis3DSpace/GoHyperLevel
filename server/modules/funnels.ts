@@ -122,7 +122,7 @@ export const funnelsModule: Module = {
         (await asyncForEach(tpl, async (p, i) =>
           (await db.insert('funnel_pages', { id: id(), location_id: ctx.locationId, funnel_id: f.id, name: p.name, slug: p.slug, position: i, blocks: p.blocks.map((b) => ({ ...b, id: id(8) })), seo: { title: p.name }, created_at: now(), updated_at: now() }))));
       });
-      // A new website: its Impressum and Datenschutz pages are filled from the company data (modules/legal-pages.ts) instead of "Hier einfügen".
+      // A new website: its Impressum and Datenschutz pages are filled from the company data (modules/legal-pages.ts) instead of "Insert here".
       if (tpl === TEMPLATES.website) await app.services.legalTexts?.prefill?.(ctx.locationId, f.id);
       return { ...f, url: urlOf(f), pages: await pagesOf(f.id) };
     });
@@ -141,9 +141,9 @@ export const funnelsModule: Module = {
         const d = normalizeDomain(ctx.body.domain);
         const alias = d ? domainAlias(d) : undefined;
         if (d && (await db.get('SELECT id FROM funnels WHERE (domain = ? OR domain = ?) AND id != ?', d, alias ?? d, f.id))) throw bad('Domain schon verbunden');
-        if (d && d === new URL(app.config.baseUrl).hostname) throw bad('Das ist die Adresse der App selbst');
+        if (d && d === new URL(app.config.baseUrl).hostname) throw bad('That is the address of the app itself');
         // Not a login domain of the agency or of a client, not a help center's, nothing the host service reserves (a host decides which pages it serves).
-        if (d && d !== f.domain && (await app.services.domainTaken?.(d, { funnel: f.id }, ctx))) throw bad('Diese Domain ist schon vergeben');
+        if (d && d !== f.domain && (await app.services.domainTaken?.(d, { funnel: f.id }, ctx))) throw bad('This domain is already taken');
         patch.domain = d || null;
       }
       if (ctx.body.settings) patch.settings = { ...f.settings, ...cleanSiteSettings(ctx.body.settings, f.settings) };
@@ -161,7 +161,7 @@ export const funnelsModule: Module = {
       if (!f) throw notFound();
       const name = str(ctx.body.name, 'Name', { required: true, max: 120 });
       let slug = slugify(ctx.body.slug || name);
-      for (let i = 2; (await db.get('SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = ?', f.id, slug)); i++) slug = `${slugify(ctx.body.slug || name)}-${i}`;
+      for (let i = 2; (await db.get('SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = ?', f.id, slug)); i++) slug = `${slugify(ctx.body.slug || name)}–${i}`;
       const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM funnel_pages WHERE funnel_id = ?', f.id))!.n;
       const p = { id: id(), location_id: ctx.locationId, funnel_id: f.id, name, slug, position: pos, blocks: ctx.body.blocks ? cleanBlocks(ctx.body.blocks) : [], seo: { title: name }, created_at: now(), updated_at: now() };
       await db.insert('funnel_pages', p);
@@ -199,7 +199,7 @@ export const funnelsModule: Module = {
       return html((await renderPage(app, draft, { ...p, layout, blocks: cleanBlocks(ctx.body.blocks ?? p.blocks) }, false, { preview: true })));
     });
 
-    /** The site's own "Seite nicht gefunden": the page chosen under Einstellungen (or one with the path "404"), else a plain themed notice. */
+    /** The site's own "Page not found": the page chosen under Einstellungen (or one with the path "404"), else a plain themed notice. */
     const notFoundPage = async (ctx: Ctx, f: any, pages: any[]) => {
       const nf = f.settings?.not_found ?? {};
       const chosen = (nf.page_id && pages.find((p) => p.id === nf.page_id)) || pages.find((p) => p.slug === '404');
@@ -280,7 +280,7 @@ export const funnelsModule: Module = {
       return r;
     };
     const bySlug = async (slug: string) => parseJson((await db.get('SELECT * FROM funnels WHERE slug = ?', slug)), ['settings']);
-    const gone = () => html(messagePage('Nicht gefunden', 'Diese Seite gibt es nicht.'), 404);
+    const gone = () => html(messagePage('Not found', 'This page does not exist.'), 404);
     router.get('/p/:funnel', 'public', async (ctx) => {
       const f = await bySlug(ctx.params.funnel);
       return f ? servePage(ctx, f) : gone();

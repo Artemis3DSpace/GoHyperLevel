@@ -88,14 +88,14 @@ export const wikiPublicModule: Module = {
 
     router.get('/api/public/wiki/:token', 'public', async (ctx) => {
       const hit = (await shared(ctx.params.token));
-      if (!hit) throw notFound('Link ungültig oder widerrufen');
+      if (!hit) throw notFound('Link invalid or revoked');
       const r = renderMarkdown(hit.page.body, { publicView: true, baseLevel: 2 });
       return { title: hit.page.title, html: r.html, toc: r.toc, updated_at: hit.page.updated_at };
     });
 
     router.get('/api/public/wiki/:token/pdf', 'public', async (ctx) => {
       const hit = (await shared(ctx.params.token));
-      if (!hit) throw notFound('Link ungültig oder widerrufen');
+      if (!hit) throw notFound('Link invalid or revoked');
       const make = app.services.wikiPdf as ((a: unknown, p: PageRow[], opts: { space: string; baseUrl: string; author: string; publicView?: boolean }) => Promise<Uint8Array>) | undefined;
       if (!make) throw notFound();
       const bytes = await make(app, [hit.page], { space: hit.space.name, baseUrl: (await app.baseUrl()), author: hit.page.updated_by_name, publicView: true });

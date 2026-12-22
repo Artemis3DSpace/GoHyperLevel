@@ -157,7 +157,7 @@ export function cleanQuestions(v: unknown, cur: Question[] = []): Question[] {
     if (!label) continue;
     if (out.length >= QUESTION_MAX) throw bad(`Höchstens ${QUESTION_MAX} Fragen`);
     const key = str(raw?.field_key, 60).toLowerCase().replace(/-/g, '_');
-    if (key && !/^[a-z][a-z0-9_]{1,59}$/.test(key)) throw bad('Kontaktfeld: nur a–z, 0–9 und _');
+    if (key && !/^[a-z][a-z0-9_]{1,59}$/.test(key)) throw bad('Contact field: only a–z, 0–9 and _');
     out.push({ id: str(raw?.id, 20).replace(/[^a-z0-9_-]/gi, '') || `q${out.length + 1}`, label, required: raw?.required === true || raw?.required === 1, field_key: key });
   }
   const seen = new Set<string>();
@@ -185,14 +185,14 @@ export async function cleanPage(app: App, g: { id: string; location_id: string; 
   let slug = cur?.slug ?? '';
   if (b.slug !== undefined || !cur) {
     slug = slugify(String(b.slug ?? g.slug ?? g.name));
-    if (!SLUG.test(slug)) throw bad('Adresse: 3–50 Zeichen, a–z, 0–9 und -');
-    if (['new', 'api', 'i', 'app'].includes(slug)) throw bad('Diese Adresse ist reserviert');
+    if (!SLUG.test(slug)) throw bad('Address: 3–50 characters, a–z, 0–9 and -');
+    if (['new', 'api', 'i', 'app'].includes(slug)) throw bad('This address is reserved');
     const taken = (await app.db.get('SELECT group_id FROM community_pages WHERE slug = ? AND group_id != ?', slug, g.id));
-    if (taken) throw bad('Diese Adresse ist schon vergeben – bitte eine andere wählen');
+    if (taken) throw bad('This address is already taken; please choose another');
   }
   const pick = <K extends keyof PageRow>(k: K, fn: (v: unknown) => any, fallback: PageRow[K]) => (b[k] === undefined ? (cur?.[k] ?? fallback) : fn(b[k]));
   const video = b.video_url === undefined ? (cur?.video_url ?? '') : cleanHttps(b.video_url, 'Video');
-  if (video && !videoEmbed(video)) throw bad('Video: YouTube, Vimeo, Loom oder eine direkte MP4-Datei (https://)');
+  if (video && !videoEmbed(video)) throw bad('Video: YouTube, Vimeo, Loom or a direct MP4 file (https://)');
   return {
     group_id: g.id,
     location_id: g.location_id,
@@ -308,7 +308,7 @@ export async function cleanTier(app: App, locationId: string, input: any, cur?: 
   const out: Record<string, any> = {};
   if (b.name !== undefined || !cur) {
     const name = str(b.name, 60);
-    if (!name) throw bad('Name der Stufe fehlt');
+    if (!name) throw bad('Level name is missing');
     out.name = name;
   }
   if (b.description !== undefined) out.description = str(b.description, 500);
@@ -316,7 +316,7 @@ export async function cleanTier(app: App, locationId: string, input: any, cur?: 
   if (b.tags !== undefined) out.tags = list(b.tags, 10, 60);
   if (b.course_ids !== undefined) {
     const ids = list(b.course_ids, 20, 40);
-    for (const cid of ids) if (!(await app.db.get('SELECT id FROM courses WHERE id = ? AND location_id = ?', cid, locationId))) throw bad('Kurs nicht gefunden');
+    for (const cid of ids) if (!(await app.db.get('SELECT id FROM courses WHERE id = ? AND location_id = ?', cid, locationId))) throw bad('Course not found');
     out.course_ids = ids;
   }
   for (const k of ['active', 'highlight'] as const) if (b[k] !== undefined) out[k] = b[k] ? 1 : 0;
@@ -329,17 +329,17 @@ export async function cleanTier(app: App, locationId: string, input: any, cur?: 
   }
   const main = (await productInfo(app, locationId, productId));
   const annual = (await productInfo(app, locationId, annualId));
-  if (productId && main && main.price_cents <= 0) throw bad('Das Produkt braucht einen Preis über 0 – kostenlose Stufen haben kein Produkt');
+  if (productId && main && main.price_cents <= 0) throw bad('The product needs a price above 0; free levels have no product');
   if (annualId) {
-    if (!productId) throw bad('Das Jahres-Produkt braucht zusätzlich ein Monats-Produkt');
-    if (annual?.recurring !== 'year') throw bad('Jahres-Produkt: bitte ein Produkt mit „jährlich“ als Zahlungsweise wählen');
-    if (main?.recurring !== 'month') throw bad('Monats-Produkt: bitte ein Produkt mit „monatlich“ als Zahlungsweise wählen (oder das Jahres-Produkt weglassen)');
+    if (!productId) throw bad('The yearly product also needs a monthly product');
+    if (annual?.recurring !== 'year') throw bad('Yearly product: please choose a product with “yearly” billing');
+    if (main?.recurring !== 'month') throw bad('Monthly product: please choose a product with “monthly” billing (or leave out the yearly product)');
   }
   out.product_id = productId;
   out.annual_product_id = annualId;
   if (b.trial_days !== undefined || (!cur && productId)) {
     const days = Math.min(Math.max(Math.round(Number(b.trial_days) || 0), 0), 90);
-    if (days && !(main?.recurring || annual?.recurring)) throw bad('Eine Testphase gibt es nur bei monatlicher oder jährlicher Zahlung');
+    if (days && !(main?.recurring || annual?.recurring)) throw bad('A trial only exists with monthly or yearly billing');
     out.trial_days = days;
   }
   return out;
@@ -446,9 +446,9 @@ export async function openMembership(app: App, g: G, contact: Contact, fields: P
  */
 export async function activateMembership(app: App, g: G, m: Membership, opts: { trial?: { ends_at: string }; by?: string; subscription?: string | null; quiet?: boolean } = {}): Promise<Membership> {
   const contact = (await getContact(app, g.location_id, m.contact_id));
-  if (!contact) throw new HttpError(404, 'Kontakt nicht gefunden');
+  if (!contact) throw new HttpError(404, 'Contact not found');
   const ban = (await app.db.get<{ banned_at: string | null }>('SELECT banned_at FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contact.id));
-  if (ban?.banned_at) throw new HttpError(403, 'Dieses Mitglied ist gesperrt');
+  if (ban?.banned_at) throw new HttpError(403, 'This member is blocked');
   const was: MStatus = m.status;
   const wasWaiting = was === 'pending' || was === 'awaiting_payment';
   const trialing = !!opts.trial;
@@ -561,7 +561,7 @@ export const portalCommunityUrl = async (app: App, g: { location_id: string; slu
 
 /** Approving a request: free tiers are in at once, paid ones get the checkout link by mail. */
 export async function approveMembership(app: App, g: G, m: Membership, by = ''): Promise<Membership> {
-  if (m.status !== 'pending') throw bad('Diese Anfrage ist nicht mehr offen');
+  if (m.status !== 'pending') throw bad('This request is no longer open');
   const tier = (await tierOf(app, g.id, m.tier_id));
   const prices = tier ? (await tierPrices(app, tier)) : ({ free: true } as TierPrices);
   const contact = (await getContact(app, g.location_id, m.contact_id));

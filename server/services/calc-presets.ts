@@ -102,7 +102,7 @@ export const PRESETS: CalcPreset[] = [
         price_basis: 'net',
         plans: [
           { name: 'Basic', mix: 40, base_price: 1500, setup_fee: 500, users: 1, note: 'Social media + ads, ~12 hrs/month' },
-          { name: 'Standard', mix: 45, base_price: 2500, setup_fee: 500, users: 1, note: '+ email marketing + funnel, ~20 hrs/month' },
+          { name: 'Default', mix: 45, base_price: 2500, setup_fee: 500, users: 1, note: '+ email marketing + funnel, ~20 hrs/month' },
           { name: 'Premium', mix: 15, base_price: 4500, setup_fee: 1000, users: 1, note: '+ strategy calls, ~32 hrs/month' },
         ],
       },

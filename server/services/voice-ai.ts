@@ -100,7 +100,7 @@ export function cleanVoiceSettings(b: any, cur: VoiceAiSettings): VoiceAiSetting
     if (!VOICE_MODES.includes(b.mode)) throw bad('Unbekannter Modus');
     out.mode = b.mode;
   }
-  if (b.greeting !== undefined) out.greeting = str(b.greeting, 'Begrüßung', { max: 500 }) || DEFAULT_GREETING;
+  if (b.greeting !== undefined) out.greeting = str(b.greeting, 'Greeting', { max: 500 }) || DEFAULT_GREETING;
   if (b.goodbye !== undefined) out.goodbye = str(b.goodbye, 'Verabschiedung', { max: 300 }) || DEFAULT_GOODBYE;
   if (b.persona !== undefined) out.persona = str(b.persona, 'Persona', { max: 2000 });
   if (b.instructions !== undefined) out.instructions = str(b.instructions, 'Anweisungen', { max: 6000 });
@@ -113,7 +113,7 @@ export function cleanVoiceSettings(b: any, cur: VoiceAiSettings): VoiceAiSetting
   if (b.max_turns !== undefined) out.max_turns = clampInt(b.max_turns, 2, 40, 'Höchstzahl Gesprächsrunden');
   if (b.transfer_number !== undefined) {
     const n = normalizePhone(String(b.transfer_number ?? ''));
-    if (n && !E164.test(n)) throw bad('Weiterleitungsnummer: bitte im Format +49…');
+    if (n && !E164.test(n)) throw bad('Forwarding number: please in the format +44…');
     out.transfer_number = n;
   }
   if (b.calendar_ids !== undefined) {
@@ -122,7 +122,7 @@ export function cleanVoiceSettings(b: any, cur: VoiceAiSettings): VoiceAiSetting
   }
   for (const k of ['transfer', 'booking', 'booking_sms', 'sms_link', 'tasks', 'notify_email', 'notify_push'] as const) if (b[k] !== undefined) out[k] = bool(b[k]);
   if (b.pipeline_id !== undefined) out.pipeline_id = str(b.pipeline_id, 'Pipeline', { max: 64 });
-  if (b.stage_id !== undefined) out.stage_id = str(b.stage_id, 'Stufe', { max: 64 });
+  if (b.stage_id !== undefined) out.stage_id = str(b.stage_id, 'Stage', { max: 64 });
   return out;
 }
 
@@ -248,16 +248,16 @@ export function parseVoiceOutput(raw: string, allowed: readonly VoiceAction[] = 
   try {
     v = JSON.parse(String(raw ?? '').trim());
   } catch {
-    return { ok: false, error: 'Kein gültiges JSON' };
+    return { ok: false, error: 'Not valid JSON' };
   }
   if (!isObj(v)) return { ok: false, error: 'JSON-Objekt erwartet' };
   const keys = Object.keys(v);
   if (keys.length !== 3 || !['say', 'action', 'args'].every((k) => k in v)) return { ok: false, error: 'Felder say, action, args erwartet' };
   const { say, action, args } = v as Record<string, unknown>;
-  if (typeof say !== 'string' || say.length > 800) return { ok: false, error: 'say ungültig' };
+  if (typeof say !== 'string' || say.length > 800) return { ok: false, error: 'Invalid say' };
   if (typeof action !== 'string' || !(VOICE_ACTIONS as readonly string[]).includes(action)) return { ok: false, error: 'action unbekannt' };
   if (!allowed.includes(action as VoiceAction)) return { ok: false, error: `Werkzeug ${action} ist hier nicht erlaubt` };
-  if (!isObj(args)) return { ok: false, error: 'args ungültig' };
+  if (!isObj(args)) return { ok: false, error: 'Invalid args' };
   const extra = Object.keys(args).filter((k) => !(ARG_KEYS as string[]).includes(k));
   if (extra.length) return { ok: false, error: `args: unbekanntes Feld ${extra[0]}` };
   const a = {} as VoiceArgs;
@@ -268,11 +268,11 @@ export function parseVoiceOutput(raw: string, allowed: readonly VoiceAction[] = 
     if (t.length > ARG_MAX[k]) return { ok: false, error: `args.${k} zu lang` };
     a[k] = t;
   }
-  if (a.date && !validDate(a.date)) return { ok: false, error: 'args.date ungültig' };
-  if (a.time && !TIME_RE.test(a.time)) return { ok: false, error: 'args.time ungültig' };
-  if (a.email && !EMAIL_RE.test(a.email)) return { ok: false, error: 'args.email ungültig' };
-  if (a.first_name && !NAME_RE.test(a.first_name)) return { ok: false, error: 'args.first_name ungültig' };
-  if (a.last_name && !NAME_RE.test(a.last_name)) return { ok: false, error: 'args.last_name ungültig' };
+  if (a.date && !validDate(a.date)) return { ok: false, error: 'Invalid args.date' };
+  if (a.time && !TIME_RE.test(a.time)) return { ok: false, error: 'Invalid args.time' };
+  if (a.email && !EMAIL_RE.test(a.email)) return { ok: false, error: 'Invalid args.email' };
+  if (a.first_name && !NAME_RE.test(a.first_name)) return { ok: false, error: 'Invalid args.first_name' };
+  if (a.last_name && !NAME_RE.test(a.last_name)) return { ok: false, error: 'Invalid args.last_name' };
   const act = action as VoiceAction;
   const need: Partial<Record<VoiceAction, (keyof VoiceArgs)[]>> = { check_slots: ['date'], book_appointment: ['date', 'time'], take_message: ['message'], create_task: ['title'], create_opportunity: ['title'] };
   for (const k of need[act] ?? []) if (!a[k]) return { ok: false, error: `${act}: args.${k} fehlt` };
@@ -332,14 +332,14 @@ export const SUMMARY_TASK_VOICE =
 // --- outcome -------------------------------------------------------------------------------
 
 export const OUTCOMES: Record<string, string> = {
-  booked: 'Termin gebucht',
+  booked: 'Appointment booked',
   transferred: 'Weiterverbunden',
   message: 'Nachricht aufgenommen',
   opportunity: 'Opportunity angelegt',
-  task: 'Aufgabe angelegt',
+  task: 'Task created',
   sms_link: 'Buchungslink per SMS',
   answered: 'Fragen beantwortet',
-  hangup: 'Aufgelegt ohne Anliegen',
+  hangup: 'Aufgelegt without Toliegen',
   voicemail: 'Voicemail',
   limit: 'Limit erreicht',
   error: 'Technischer Fehler',

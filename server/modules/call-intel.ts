@@ -223,7 +223,7 @@ export const callIntelModule: Module = {
       }
       return s;
     };
-    const aiProblem = async (locationId: string): Promise<string | null> => (app.services.aiReady ? ((await app.services.aiReady(locationId)) as string | null) : 'Das Modul KI-Assistent fehlt.');
+    const aiProblem = async (locationId: string): Promise<string | null> => (app.services.aiReady ? ((await app.services.aiReady(locationId)) as string | null) : 'The AI Assistant module is missing.');
     router.get('/api/call-intel/settings', 'location', async (ctx) => {
       const s = (await settingsOf(ctx.locationId));
       const stt = (await app.services.aiConnections?.list?.(ctx.locationId, 'stt'));
@@ -400,7 +400,7 @@ export const callIntelModule: Module = {
     async function analyse(r: IntelRow, s: IntelSettings, transcript: string, separated: boolean): Promise<{ analysis: Analysis | null; error: string }> {
       if (!s.ai) return { analysis: null, error: '' };
       const problem = (await aiProblem(r.location_id));
-      if (problem || !app.services.aiRun) return { analysis: null, error: problem || 'KI-Assistent fehlt' };
+      if (problem || !app.services.aiRun) return { analysis: null, error: problem || 'AI assistant missing' };
       const loc = (await app.location(r.location_id))!;
       const contact = r.contact_id ? (await getContact(app, r.location_id, r.contact_id)) : undefined;
       try {
@@ -413,7 +413,7 @@ export const callIntelModule: Module = {
           contactId: r.contact_id,
         });
         const parsed = parseAnalysis(res.text);
-        return parsed.ok ? { analysis: parsed.value, error: '' } : { analysis: null, error: `Ungültige KI-Antwort: ${parsed.error}` };
+        return parsed.ok ? { analysis: parsed.value, error: '' } : { analysis: null, error: `Invalid AI response: ${parsed.error}` };
       } catch (e) {
         return { analysis: null, error: (e as Error).message };
       }
@@ -660,7 +660,7 @@ export const callIntelModule: Module = {
       const rid = (await enqueue({
         location_id: ctx.locationId,
         source: 'upload',
-        title: str(ctx.query.get('title'), 'Titel', { max: 120 }),
+        title: str(ctx.query.get('title'), 'Title', { max: 120 }),
         contact_id: (await contactOf(ctx, ctx.query.get('contact_id'))),
         user_id: ctx.user?.id ?? null,
         audio_file: file,
@@ -677,7 +677,7 @@ export const callIntelModule: Module = {
       const b = ctx.body ?? {};
       const transcript = str(b.transcript, 'Transkript', { required: true, max: 200_000 });
       if (wordCount(transcript) < 20) throw bad('The transcript is too short for analysis (at least 20 words)');
-      const rid = (await enqueue({ location_id: ctx.locationId, source: 'text', title: str(b.title, 'Titel', { max: 120 }), contact_id: (await contactOf(ctx, b.contact_id)), user_id: ctx.user?.id ?? null, transcript, language: String(b.language ?? '').toLowerCase().slice(0, 5) || (await settingsOf(ctx.locationId)).language }));
+      const rid = (await enqueue({ location_id: ctx.locationId, source: 'text', title: str(b.title, 'Title', { max: 120 }), contact_id: (await contactOf(ctx, b.contact_id)), user_id: ctx.user?.id ?? null, transcript, language: String(b.language ?? '').toLowerCase().slice(0, 5) || (await settingsOf(ctx.locationId)).language }));
       return (await out((await row(ctx.locationId, rid))!));
     });
 
@@ -702,7 +702,7 @@ export const callIntelModule: Module = {
       const r = (await row(ctx.locationId, ctx.params.id));
       if (!r) throw notFound('Analysis not found');
       const patch: Record<string, unknown> = {};
-      if (ctx.body?.title !== undefined) patch.title = str(ctx.body.title, 'Titel', { max: 120 });
+      if (ctx.body?.title !== undefined) patch.title = str(ctx.body.title, 'Title', { max: 120 });
       if (ctx.body?.contact_id !== undefined) patch.contact_id = await contactOf(ctx, ctx.body.contact_id);
       await db.update('call_intel', r.id, patch);
       return (await out((await row(ctx.locationId, r.id))!, true));

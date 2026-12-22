@@ -106,7 +106,7 @@ async function tables(app: App, forExport: boolean): Promise<Table[]> {
 
 /** Which rows of which tables belong to these sub-accounts (SQL conditions on the table itself). */
 export async function tenantScopes(app: App, locationIds: string[], forExport = false): Promise<Scope[]> {
-  if (!locationIds.length || locationIds.some((l) => !SAFE_ID.test(l))) throw new Error('Ungültige Sub-Account-ID');
+  if (!locationIds.length || locationIds.some((l) => !SAFE_ID.test(l))) throw new Error('Invalid sub-account ID');
   const lit = locationIds.map((l) => `'${l}'`).join(', ');
   const meta = await exportMeta(app);
   const all = meta.all.filter((t) => !NEVER.test(t.name) && !(forExport && NOT_EXPORTED.test(t.name)));

@@ -17,7 +17,7 @@ import { cleanSteps } from './workflows.js';
 /**
  * Tools around workflows: the catalog of steps and triggers for the editor (categories, search, docs, form fields), test
  * runs with sample data (nothing is sent or changed), the run log with inputs/outputs of every step, split-test results,
- * versions with a draft and "Veröffentlichen", import/export as JSON, and custom events from outside (REST and MCP).
+ * versions with a draft and "Publish", import/export as JSON, and custom events from outside (REST and MCP).
  * Docs: docs/workflow-actions.md.
  */
 

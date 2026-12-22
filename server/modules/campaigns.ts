@@ -23,10 +23,10 @@ const channelOf = (v: unknown) => (CHANNELS.includes(String(v)) ? String(v) : 'e
 const TOOLS: Tool[] = [
   {
     name: 'ghl_campaign_ab_results',
-    title: 'A/B-Test einer Kampagne',
+    title: 'A/B test of a campaign',
     description:
-      'Ergebnis des A/B-Tests einer E-Mail-Kampagne: je Variante (A–D) Betreff, Gesendet, Öffnungen und Klicks von Personen (Maschinen zählen nicht), Käufer und Umsatz, dazu Einschätzung gegen das Original, Stand (Test läuft / wartet auf Entscheidung / Gewinner), Entscheidungszeit und – falls eingerichtet – die Erinnerung an Nicht-Öffner. Ohne campaign_id: die Kampagnen mit A/B-Test oder Erinnerung.',
-    inputSchema: { type: 'object', properties: { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID' }, campaign_id: { type: 'string', description: 'Kampagne; leer = Liste der Kampagnen mit Test' } }, additionalProperties: false },
+      'Results of the A/B test for an email campaign: for each variant (A–D), subject line, number of emails sent, opens and clicks by people (machines do not count), buyers and turnover, plus an assessment compared to the original, status (test in progress / awaiting decision / winner), decision time and – if set up – the reminder for non-openers. Without campaign_id: the campaigns with an A/B test or reminder.',
+    inputSchema: { type: 'object', properties: { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID' }, campaign_id: { type: 'string', description: 'Campaign; empty = list of campaigns with tests' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (call, a) => {
       if (!a.campaign_id) {
@@ -111,7 +111,7 @@ export const campaignsModule: Module = {
     // Array.prototype.filter) and ended as a 500; top-level arrays stay allowed elsewhere (webhooks), so the check lives here.
     app.guards.push((ctx) => {
       if (!['POST', 'PUT', 'PATCH'].includes(ctx.method) || !/^\/api\/(campaigns|templates)(\/|$)/.test(ctx.path)) return;
-      if (typeof ctx.body !== 'object' || ctx.body === null || Array.isArray(ctx.body)) throw bad('Ungültige Daten: bitte ein JSON-Objekt senden');
+      if (typeof ctx.body !== 'object' || ctx.body === null || Array.isArray(ctx.body)) throw bad('Invalid data: please send a JSON object');
     });
     // `design` (email builder) is rendered into body/body_text on save, see services/email-design.ts.
     const get = async (loc: string, cid: string) => parseCampaign((await db.get('SELECT * FROM campaigns WHERE id = ? AND location_id = ?', cid, loc)));
@@ -123,7 +123,7 @@ export const campaignsModule: Module = {
     /** A smart list in the audience must be one the person may load – another person's private list counts as missing. */
     const checkList = async <T,>(ctx: Ctx, filter: T): Promise<T> => {
       const sid = (filter as any)?.smart_list_id;
-      if (sid && !(await smartListById(app, ctx.locationId, sid, ctx))) throw bad('Smart List nicht gefunden');
+      if (sid && !(await smartListById(app, ctx.locationId, sid, ctx))) throw bad('Smart List not found');
       return filter;
     };
     router.get('/api/campaigns', 'location', async (ctx) =>
@@ -157,7 +157,7 @@ export const campaignsModule: Module = {
     router.put('/api/campaigns/:id/speed', 'location', async (ctx) => {
       const c = (await get(ctx.locationId, ctx.params.id));
       if (!c) throw notFound();
-      if (!['draft', 'scheduled', 'sending'].includes(c.status)) throw bad('Diese Kampagne ist schon versendet');
+      if (!['draft', 'scheduled', 'sending'].includes(c.status)) throw bad('This campaign has already been sent out');
       const speed = cleanSpeed(ctx.body?.speed_per_hour);
       await db.run('UPDATE campaigns SET speed_per_hour = ?, throttle_at = ?, throttle_sent = ?, updated_at = ? WHERE id = ?', speed, now(), (await handled(app, c.id)), now(), c.id);
       const next = (await get(ctx.locationId, c.id));
@@ -191,7 +191,7 @@ export const campaignsModule: Module = {
     router.patch('/api/campaigns/:id', 'location', async (ctx) => {
       const c = (await get(ctx.locationId, ctx.params.id));
       if (!c) throw notFound();
-      if (!['draft', 'scheduled'].includes(c.status)) throw bad('Versendete Kampagnen lassen sich nicht ändern');
+      if (!['draft', 'scheduled'].includes(c.status)) throw bad('Campaigns that have already been sent cannot be amended');
       const patch: Record<string, any> = { updated_at: now() };
       for (const k of ['name', 'subject', 'body']) if (ctx.body[k] !== undefined) patch[k] = str(ctx.body[k], k, { max: 200_000 });
       if (ctx.body.channel !== undefined) patch.channel = channelOf(ctx.body.channel);
@@ -262,8 +262,8 @@ export const campaignsModule: Module = {
         const wa = await resolveWaTemplate(app, ctx.locationId, c.wa_template);
         c.wa_template = { name: wa.name, language: wa.language, category: wa.category, values: wa.values };
         await db.update('campaigns', c.id, { wa_template: c.wa_template });
-      } else if (!c.body) throw bad('Text fehlt');
-      if (c.channel === 'email' && !c.subject) throw bad('Betreff fehlt');
+      } else if (!c.body) throw bad('Text missing');
+      if (c.channel === 'email' && !c.subject) throw bad('Subject missing');
       if (c.channel === 'email') {
         assertCampaignDesign(c.design, { location: (await app.location(ctx.locationId)) });
         for (const v of c.ab?.enabled ? c.ab.variants : []) if (v.design) assertCampaignDesign(v.design, { location: (await app.location(ctx.locationId)) });
@@ -271,7 +271,7 @@ export const campaignsModule: Module = {
       await checkList(ctx, c.filter);
       if (ctx.body.scheduled_at) {
         const at = new Date(ctx.body.scheduled_at);
-        if (Number.isNaN(at.getTime())) throw bad('Ungültiger Zeitpunkt');
+        if (Number.isNaN(at.getTime())) throw bad('Invalid time');
         await db.run(`UPDATE campaigns SET status = 'scheduled', scheduled_at = ? WHERE id = ?`, at.toISOString(), c.id);
         return (await get(ctx.locationId, c.id));
       }
@@ -290,7 +290,7 @@ export const campaignsModule: Module = {
       const c = (await get(ctx.locationId, ctx.params.id));
       if (!c) throw notFound();
       const contact = (await getContact(app, ctx.locationId, str(ctx.body.contact_id, 'Testkontakt', { required: true })));
-      if (!contact) throw notFound('Kontakt nicht gefunden');
+      if (!contact) throw notFound('Contact not found');
       const vars = { contact: contactVars(contact), location: (await app.location(ctx.locationId)) };
       if (c.channel === 'whatsapp') {
         const wa = await resolveWaTemplate(app, ctx.locationId, c.wa_template);
@@ -330,7 +330,7 @@ export const campaignsModule: Module = {
     router.post('/api/campaigns/:id/ab/winner', 'location', async (ctx) => {
       const c = (await get(ctx.locationId, ctx.params.id));
       if (!c) throw notFound();
-      if (!c.ab?.enabled || c.status !== 'testing' || c.ab.phase !== 'waiting') throw bad('Der Gewinner lässt sich nur wählen, solange der Test auf die Entscheidung wartet');
+      if (!c.ab?.enabled || c.status !== 'testing' || c.ab.phase !== 'waiting') throw bad('The winner can only be selected whilst the test is awaiting a decision');
       const key = ctx.body?.key === undefined || ctx.body?.key === '' ? undefined : String(ctx.body.key);
       if (key && !c.ab.variants.some((v: { key: string }) => v.key === key)) throw bad('Unbekannte Variante');
       const r = await releaseWinner(app, c, key ? 'manual' : 'auto', key);
@@ -345,13 +345,13 @@ export const campaignsModule: Module = {
     router.post('/api/campaigns/:id/resend', 'location', async (ctx) => {
       const c = (await get(ctx.locationId, ctx.params.id));
       if (!c) throw notFound();
-      if (c.channel !== 'email') throw bad('„Erneut an Nicht-Öffner“ gibt es nur für E-Mail-Kampagnen');
-      if (!['sent', 'sending', 'testing'].includes(c.status)) throw bad('Für Entwürfe und geplante Kampagnen den Betreff direkt in der Kampagne einstellen');
-      if (c.resend?.status === 'created') throw bad('Die Erinnerung ist schon erstellt');
+      if (c.channel !== 'email') throw bad('\"Resend to non-openers\" is only available for email campaigns');
+      if (!['sent', 'sending', 'testing'].includes(c.status)) throw bad('For drafts and planned campaigns, set the subject line directly within the campaign');
+      if (c.resend?.status === 'created') throw bad('The reminder has already been created');
       const cfg = cleanResendConfig({ ...ctx.body, enabled: true }, { channel: c.channel, subject: c.subject, parent_id: c.parent_id })!;
       await db.run('UPDATE campaigns SET resend = ? WHERE id = ?', JSON.stringify(cfg), c.id);
       if (ctx.body?.now === true) {
-        if (c.status !== 'sent') throw bad('Die Erinnerung geht erst, wenn die Kampagne fertig versendet ist');
+        if (c.status !== 'sent') throw bad('The reminder will only be sent once the campaign has been fully dispatched');
         const child = await createResend(app, { ...c, resend: cfg });
         return { ...(await extrasOf((await get(ctx.locationId, c.id)))), child_id: child };
       }
@@ -360,7 +360,7 @@ export const campaignsModule: Module = {
     router.delete('/api/campaigns/:id/resend', 'location', async (ctx) => {
       const c = (await get(ctx.locationId, ctx.params.id));
       if (!c) throw notFound();
-      if (c.resend?.status === 'created') throw bad('Die Erinnerung ist schon erstellt');
+      if (c.resend?.status === 'created') throw bad('The reminder has already been created');
       await db.run('UPDATE campaigns SET resend = NULL WHERE id = ?', c.id);
       return { ok: true };
     });

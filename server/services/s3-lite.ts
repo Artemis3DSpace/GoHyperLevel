@@ -129,7 +129,7 @@ export class S3Client {
   private async putMultipart(key: string, file: string, size: number): Promise<void> {
     const init = await this.ok(await this.send('POST', this.url(key, { uploads: '' })), `Upload starten ${key}`);
     const uploadId = tag(init, 'UploadId');
-    if (!uploadId) throw new Error('S3: keine UploadId erhalten');
+    if (!uploadId) throw new Error('S3: no UploadId received');
     const parts: { n: number; etag: string }[] = [];
     const fh = await open(file, 'r');
     try {

@@ -176,12 +176,12 @@ export const loginPolicyModule: Module = {
     async function refusal(u: any, o: FinishOptions, host?: HostInfo): Promise<string | null> {
       if (breakGlass() && u.role === 'admin') return null;
       const sso = await enforced(u.email);
-      if (sso && !(o.method === 'sso' && o.provider === sso.id)) return `Für @${emailDomain(u.email)} ist die Anmeldung über „${sso.label}“ vorgeschrieben`;
+      if (sso && !(o.method === 'sso' && o.provider === sso.id)) return `For @${emailDomain(u.email)}, registration via “${sso.label}” is mandatory`;
       if (host) {
         const m = hostMethods((await policy()), host.locationId);
-        if (o.method === 'password' && !m.password) return 'Anmelden mit Passwort ist hier ausgeschaltet';
-        if (o.method === 'passkey' && !m.passkey) return 'Anmelden mit Passkey ist hier ausgeschaltet';
-        if (o.method === 'magic' && !m.magic_link) return 'Anmelden per E-Mail-Link ist hier ausgeschaltet';
+        if (o.method === 'password' && !m.password) return 'Logging in with a password is disabled here';
+        if (o.method === 'passkey' && !m.passkey) return 'Logging in with Passkey is disabled here';
+        if (o.method === 'magic' && !m.magic_link) return 'Logging in via an email link is disabled here';
       }
       return null;
     }
@@ -209,7 +209,7 @@ export const loginPolicyModule: Module = {
       const baIdentity = await db.get<{ email_verified: boolean }>('SELECT email_verified FROM "user" WHERE id = ?', u.id);
       if (baIdentity && !baIdentity.email_verified) {
         await app.services.audit?.({ ctx, action: 'login.unverified', summary: u.email, userId: u.id });
-        throw new HttpError(403, 'E-Mail-Adresse ist noch nicht bestätigt');
+        throw new HttpError(403, 'Your email address has not yet been confirmed');
       }
       if ((await secondFactorNeeded(u, o))) {
         const t = await tickets.create('second_factor', { method: o.method, provider: o.provider ?? null, next: safeNext(o.next) }, { userId: u.id, ttlMs: 5 * 60_000 });
@@ -269,9 +269,9 @@ export const loginPolicyModule: Module = {
     app.services.passwordRefused = async (ctx: Ctx, email: string): Promise<string | null> => {
       if (breakGlass() && (await db.get(`SELECT id FROM users WHERE email = ? AND role = 'admin'`, email))) return null;
       const m = hostMethods((await policy()), (await hostInfo(app, ctx)).locationId);
-      if (!m.password) return 'Anmelden mit Passwort ist ausgeschaltet – bitte eine andere Anmeldeart wählen';
+      if (!m.password) return 'Logging in with a password is disabled – please choose another login method';
       const sso = await enforced(email);
-      return sso ? `Für @${emailDomain(email)} ist die Anmeldung über „${sso.label}“ vorgeschrieben` : null;
+      return sso ? `For @${emailDomain(email)}, registration via “${sso.label}” is mandatory` : null;
     };
 
     // --- 2FA duty for admins: until set up, only the setup screens work ---------------------------------
@@ -287,7 +287,7 @@ export const loginPolicyModule: Module = {
     app.guards.push(async (ctx) => {
       if (ctx.path === '/api/me' && ctx.method === 'GET') return;
       if (GATE_OPEN.some((p) => ctx.path === p || ctx.path.startsWith(p + '/'))) return;
-      if ((await gated(ctx))) throw new HttpError(403, 'Zwei-Faktor-Login ist für Admins Pflicht – bitte zuerst einrichten');
+      if ((await gated(ctx))) throw new HttpError(403, 'Two-factor authentication is mandatory for admins – please set this up first');
     });
     router.get('/api/auth/gate', 'user', async (ctx) => {
       const row = (await userRow(ctx.user!.id));
@@ -309,8 +309,8 @@ export const loginPolicyModule: Module = {
       list.push(t);
       discoverHits.set(ctx.ip, list);
       if (discoverHits.size > 20_000) discoverHits.clear();
-      if (list.length > 60) throw new HttpError(429, 'Zu viele Anfragen – bitte kurz warten');
-      const email = str(ctx.body.email, 'E-Mail', { max: 200 }).toLowerCase();
+      if (list.length > 60) throw new HttpError(429, 'Too many enquiries – please wait a moment');
+      const email = str(ctx.body.email, 'Email', { max: 200 }).toLowerCase();
       const sso = email.includes('@') ? await enforced(email) : null;
       const m = hostMethods((await policy()), (await hostInfo(app, ctx)).locationId);
       return { sso: sso && !breakGlass() ? sso : null, password: m.password && !(sso && !breakGlass()) };
@@ -320,19 +320,19 @@ export const loginPolicyModule: Module = {
     router.post('/api/auth/second-factor', 'public', async (ctx) => {
       const t = String(ctx.body.token ?? '');
       const tk = (await tickets.peek(t, 'second_factor'));
-      if (!tk) throw new HttpError(410, 'Die Anmeldung ist abgelaufen – bitte noch einmal anmelden');
+      if (!tk) throw new HttpError(410, 'Your registration has expired – please register again');
       const u = (await userRow(tk.user_id));
-      if (!u) throw new HttpError(410, 'Konto nicht gefunden');
+      if (!u) throw new HttpError(410, 'Account not found');
       const r = (await app.services.secondFactor?.(u, ctx.body.code, ctx)) ?? 'ok';
-      if (r === 'needed') throw bad('Bitte den Code eingeben oder mit Passkey bestätigen');
+      if (r === 'needed') throw bad('Please enter the code or confirm using your passkey');
       if (r === 'invalid') {
         if ((await tickets.failed(t)) >= 5) {
           await tickets.drop(t);
-          throw new HttpError(429, 'Zu viele Fehlversuche – bitte neu anmelden');
+          throw new HttpError(429, 'Too many failed attempts – please log in again');
         }
         throw new HttpError(401, 'Code falsch');
       }
-      if (!(await tickets.take(t, 'second_factor'))) throw new HttpError(410, 'Die Anmeldung ist abgelaufen – bitte noch einmal anmelden');
+      if (!(await tickets.take(t, 'second_factor'))) throw new HttpError(410, 'Your registration has expired – please register again');
       return complete(ctx, u, { method: tk.data.method, provider: tk.data.provider ?? undefined, mfa: true, next: tk.data.next });
     });
 
@@ -379,7 +379,7 @@ export const loginPolicyModule: Module = {
         if (so.apple.private_key === null) delete next.social.apple.private_key;
         else if (typeof so.apple.private_key === 'string' && so.apple.private_key.trim() && so.apple.private_key !== MASK) {
           const pem = so.apple.private_key.trim();
-          if (!/^-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----$/.test(pem) || pem.length > 2000) throw bad('Apple-Schlüssel: Inhalt der .p8-Datei einfügen (BEGIN PRIVATE KEY …)'); // oss-check: allow
+          if (!/^-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----$/.test(pem) || pem.length > 2000) throw bad('Apple key: Paste the contents of the .p8 file (BEGIN PRIVATE KEY …)'); // oss-check: allow
           next.social.apple.private_key = sealSecret(app, pem);
         }
       }
@@ -391,18 +391,18 @@ export const loginPolicyModule: Module = {
         throw bad((e as Error).message);
       }
       await save(next);
-      await app.services.audit?.({ ctx, action: 'login_policy.update', summary: 'Anmelde-Einstellungen geändert' });
+      await app.services.audit?.({ ctx, action: 'login_policy.update', summary: 'Login settings changed' });
       return (await out());
     });
 
     // --- invites (sign-up mode "invite") ------------------------------------------------------------
     router.post('/api/agency/login/invites', 'admin', async (ctx) => {
-      const email = str(ctx.body.email, 'E-Mail', { required: true, max: 200 }).toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('E-Mail ungültig');
-      if ((await db.get('SELECT id FROM users WHERE email = ?', email))) throw bad('Für diese E-Mail gibt es schon ein Konto');
-      if ((await policy()).signup.mode === 'closed') throw bad('Neue Konten sind geschlossen – stelle die Registrierung erst auf „Nur mit Einladung“');
+      const email = str(ctx.body.email, 'Email', { required: true, max: 200 }).toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Invalid email address');
+      if ((await db.get('SELECT id FROM users WHERE email = ?', email))) throw bad('An account already exists for this email address');
+      if ((await policy()).signup.mode === 'closed') throw bad('New accounts are closed – set the registration to ‘By invitation only’ first');
       const locations = Array.isArray(ctx.body.locations) ? ctx.body.locations.map(String) : [];
-      for (const l of locations) if (!(await app.location(l))) throw notFound('Sub-Account nicht gefunden');
+      for (const l of locations) if (!(await app.location(l))) throw notFound('Sub-account not found');
       const days = Math.min(90, Math.max(1, Number(ctx.body.days) || 14));
       await db.run(
         `INSERT INTO login_invites (email, locations, permissions, invited_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)

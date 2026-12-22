@@ -218,13 +218,13 @@ export const ROUTE_DOCS: RouteDoc[] = [
   { method: 'get', path: '/api/contacts/{id}/messages', tag: 'Kontakte', summary: 'Nachrichtenverlauf eines Kontakts' },
   { method: 'post', path: '/api/contacts/import', tag: 'Kontakte', summary: 'CSV-Import', body: obj({ csv: s('CSV-Text mit Kopfzeile'), mapping: anyObj('Spalte → Feld'), tags: s('Zusätzliche Tags, durch Komma getrennt') }, ['csv']) },
   { method: 'get', path: '/api/contacts/export.csv', tag: 'Kontakte', summary: 'CSV-Export (gleiche Filter wie die Liste)', query: LIST_CONTACT_QUERY },
-  { method: 'delete', path: '/api/notes/{id}', tag: 'Kontakte', summary: 'Notiz löschen' },
+  { method: 'delete', path: '/api/notes/{id}', tag: 'Kontakte', summary: 'Delete note' },
 
   // Tasks
   { method: 'get', path: '/api/tasks', tag: 'Aufgaben', summary: 'Aufgaben (offen, erledigt oder alle)', query: [q('status', 'open (Standard) | done | all')], response: arr(ref('Task')) },
-  { method: 'post', path: '/api/tasks', tag: 'Aufgaben', summary: 'Aufgabe anlegen', body: ref('TaskInput'), response: ref('Task') },
+  { method: 'post', path: '/api/tasks', tag: 'Aufgaben', summary: 'Create task', body: ref('TaskInput'), response: ref('Task') },
   { method: 'patch', path: '/api/tasks/{id}', tag: 'Aufgaben', summary: 'Aufgabe ändern oder erledigen (`done: true` löst task.completed aus)', body: ref('TaskPatch'), response: ref('Task') },
-  { method: 'delete', path: '/api/tasks/{id}', tag: 'Aufgaben', summary: 'Aufgabe löschen' },
+  { method: 'delete', path: '/api/tasks/{id}', tag: 'Aufgaben', summary: 'Delete task' },
 
   // Pipelines & deals
   { method: 'get', path: '/api/pipelines', tag: 'Pipelines & Deals', summary: 'Pipelines mit Stufen', response: arr(ref('Pipeline')) },
@@ -241,8 +241,8 @@ export const ROUTE_DOCS: RouteDoc[] = [
   { method: 'get', path: '/api/appointments', tag: 'Kalender & Termine', summary: 'Termine im Zeitraum', query: [q('from', 'ISO-Datum'), q('to', 'ISO-Datum'), q('calendar_id', 'Kalender')], response: arr(ref('Appointment')) },
   { method: 'post', path: '/api/appointments', tag: 'Kalender & Termine', summary: 'Termin eintragen (Dauer und Titel vom Kalender; mit blocked: true eine Blockzeit von start_at bis end_at)', body: obj({ calendar_id: s(), contact_id: s(), contact: ref('ContactInput'), start_at: s('Beginn (ISO, auch als start)', { format: 'date-time' }), notes: s(), force: b('Auch außerhalb der freien Zeiten eintragen'), blocked: b('Blockzeit statt Termin'), end_at: s('Nur bei blocked: Ende (ISO, auch als end)', { format: 'date-time' }), title: s('Nur bei blocked') }, ['calendar_id', 'start_at']), response: ref('Appointment') },
   { method: 'patch', path: '/api/appointments/{id}', tag: 'Kalender & Termine', summary: 'Termin ändern, verschieben oder Status setzen', body: obj({ status: s(undefined, { enum: ['confirmed', 'cancelled', 'showed', 'noshow'] }), start_at: s('Neuer Beginn (ISO, auch als start) – die Dauer bleibt, außer end_at kommt mit', { format: 'date-time' }), end_at: s('Neues Ende (ISO, auch als end)', { format: 'date-time' }), title: s(), notes: s() }) },
-  { method: 'get', path: '/api/public/calendars/{slug}/slots', tag: 'Öffentlich', summary: 'Freie Zeiten einer Buchungsseite', auth: 'public' },
-  { method: 'post', path: '/api/public/calendars/{slug}/book', tag: 'Öffentlich', summary: 'Termin buchen (Buchungsseite)', auth: 'public', body: obj({ start: s('Beginn eines freien Termins (ISO, aus /slots)', { format: 'date-time' }), first_name: s(), last_name: s(), name: s('Statt first_name/last_name: wird geteilt'), email: s(), phone: s(), notes: s() }, ['start', 'email']) },
+  { method: 'get', path: '/api/public/calendars/{slug}/slots', tag: 'Public', summary: 'Freie Zeiten einer Buchungsseite', auth: 'public' },
+  { method: 'post', path: '/api/public/calendars/{slug}/book', tag: 'Public', summary: 'Termin buchen (Buchungsseite)', auth: 'public', body: obj({ start: s('Beginn eines freien Termins (ISO, aus /slots)', { format: 'date-time' }), first_name: s(), last_name: s(), name: s('Statt first_name/last_name: wird geteilt'), email: s(), phone: s(), notes: s() }, ['start', 'email']) },
 
   // Messages
   { method: 'post', path: '/api/messages', tag: 'Nachrichten', summary: 'Nachricht senden (E-Mail, SMS, Chat, WhatsApp, Messenger, Instagram, Telegram, Discord, Push)', body: ref('MessageInput'), response: ref('Message') },
@@ -284,12 +284,12 @@ export const ROUTE_DOCS: RouteDoc[] = [
   { method: 'get', path: '/api/forms/templates', tag: 'Formulare', summary: 'Formular-Vorlagen (26 deutsche Vorlagen)' },
   { method: 'post', path: '/api/forms/templates/{id}/use', tag: 'Formulare', summary: 'Vorlage als neues Formular anlegen', body: obj({ name: s(), product_id: s() }) },
   { method: 'get', path: '/api/forms/{id}/analytics', tag: 'Formulare', summary: 'Auswertung je Feld: Aufrufe, Abbrüche, Dauer, Trichter', query: [q('days', '7, 30, 90 oder 180 (Standard 30)')] },
-  { method: 'post', path: '/api/public/forms/{id}/submit', tag: 'Öffentlich', summary: 'Formular absenden', auth: 'public', body: anyObj('Feldwerte') },
+  { method: 'post', path: '/api/public/forms/{id}/submit', tag: 'Public', summary: 'Formular absenden', auth: 'public', body: anyObj('Feldwerte') },
 
   // Payments
   { method: 'get', path: '/api/invoices', tag: 'Rechnungen & Produkte', summary: 'Rechnungen, Gutschriften und Angebote', query: [q('kind', 'invoice (Standard), credit_note oder estimate')], response: arr(ref('Invoice')) },
   { method: 'post', path: '/api/invoices', tag: 'Rechnungen & Produkte', summary: 'Rechnung/Angebot als Entwurf anlegen', body: ref('InvoiceInput'), response: ref('Invoice') },
-  { method: 'get', path: '/api/invoices/{id}', tag: 'Rechnungen & Produkte', summary: 'Rechnung', response: ref('Invoice') },
+  { method: 'get', path: '/api/invoices/{id}', tag: 'Rechnungen & Produkte', summary: 'Invoice', response: ref('Invoice') },
   { method: 'patch', path: '/api/invoices/{id}', tag: 'Rechnungen & Produkte', summary: 'Rechnung ändern (festgeschrieben: nur Hinweistext, Fälligkeit, Zahlungslink – sonst 409) oder Status wechseln (folgt dem Zustandsautomaten)', body: obj({ status: s(undefined, { enum: ['draft', 'sent', 'paid', 'void', 'accepted'] }), items: arr(ref('LineItem')), due_at: s(), recurring: anyObj() }) },
   { method: 'post', path: '/api/invoices/{id}/send', tag: 'Rechnungen & Produkte', summary: 'Rechnung per E-Mail senden' },
   { method: 'post', path: '/api/invoices/{id}/finalise', tag: 'Rechnungen & Produkte', summary: 'Festschreiben: Nummer vergeben, Inhalt sperren, Momentaufnahme + SHA-256', response: ref('Invoice') },
@@ -312,8 +312,8 @@ export const ROUTE_DOCS: RouteDoc[] = [
   { method: 'put', path: '/api/invoice-settings', tag: 'Rechnungen & Produkte', summary: 'Absender, Bank, Steuer, Prüfungen und Nummernkreise speichern', body: anyObj() },
   { method: 'get', path: '/api/products', tag: 'Rechnungen & Produkte', summary: 'Produkte', response: arr(ref('Product')) },
   { method: 'get', path: '/api/subscriptions', tag: 'Rechnungen & Produkte', summary: 'Abo-Rechnungen' },
-  { method: 'get', path: '/api/contracts', tag: 'Verträge', summary: 'Verträge und Vorlagen', query: [q('kind', 'template = nur Vorlagen')] },
-  { method: 'post', path: '/api/contracts', tag: 'Verträge', summary: 'Vertrag aus Vorlage', body: obj({ template_id: s(), contact_id: s() }) },
+  { method: 'get', path: '/api/contracts', tag: 'Contracts', summary: 'Verträge und Vorlagen', query: [q('kind', 'template = nur Vorlagen')] },
+  { method: 'post', path: '/api/contracts', tag: 'Contracts', summary: 'Vertrag aus Vorlage', body: obj({ template_id: s(), contact_id: s() }) },
 
   // Tags & fields
   { method: 'get', path: '/api/tags', tag: 'Tags & Felder', summary: 'Tags mit Anzahl', response: arr(ref('Tag')) },
@@ -329,13 +329,13 @@ export const ROUTE_DOCS: RouteDoc[] = [
   // REST hooks
   { method: 'get', path: '/api/hooks/triggers', tag: 'REST-Hooks', summary: 'Verfügbare Auslöser', response: arr(ref('HookTrigger')) },
   { method: 'get', path: '/api/hooks/triggers/{key}/sample', tag: 'REST-Hooks', summary: 'Beispieldaten (die letzten echten Ereignisse, sonst ein Muster)', response: arr(ref('HookPayload')) },
-  { method: 'get', path: '/api/hooks', tag: 'REST-Hooks', summary: 'Abos auflisten', query: [q('event', 'Auslöser'), q('source', 'zapier | make | n8n | api')], response: arr(ref('HookSubscription')) },
+  { method: 'get', path: '/api/hooks', tag: 'REST-Hooks', summary: 'Abos auflisten', query: [q('event', 'Trigger'), q('source', 'zapier | make | n8n | api')], response: arr(ref('HookSubscription')) },
   { method: 'post', path: '/api/hooks', tag: 'REST-Hooks', summary: 'Abonnieren (subscribe)', body: ref('HookSubscriptionInput'), response: ref('HookSubscription') },
   { method: 'get', path: '/api/hooks/{id}', tag: 'REST-Hooks', summary: 'Abo lesen', response: ref('HookSubscription') },
   { method: 'patch', path: '/api/hooks/{id}', tag: 'REST-Hooks', summary: 'Abo pausieren/fortsetzen, Filter ändern', body: obj({ status: s(undefined, { enum: ['active', 'paused'] }), label: s(), filters: anyObj() }), response: ref('HookSubscription') },
   { method: 'delete', path: '/api/hooks/{id}', tag: 'REST-Hooks', summary: 'Abbestellen (unsubscribe)', response: ref('Ok') },
   { method: 'post', path: '/api/hooks/{id}/test', tag: 'REST-Hooks', summary: 'Beispiel-Ereignis sofort zustellen', response: ref('HookDelivery') },
-  { method: 'get', path: '/api/hooks/deliveries', tag: 'REST-Hooks', summary: 'Zustell-Protokoll', query: [q('hook_id', 'Abo'), q('status', 'success | retrying | failed | gone | cancelled'), q('event', 'Auslöser'), q('limit', 'max. 200', { type: 'integer' }), q('offset', 'Versatz', { type: 'integer' })], response: obj({ total: i(), deliveries: arr(ref('HookDelivery')), counts_7d: anyObj() }) },
+  { method: 'get', path: '/api/hooks/deliveries', tag: 'REST-Hooks', summary: 'Zustell-Protokoll', query: [q('hook_id', 'Abo'), q('status', 'success | retrying | failed | gone | cancelled'), q('event', 'Trigger'), q('limit', 'max. 200', { type: 'integer' }), q('offset', 'Versatz', { type: 'integer' })], response: obj({ total: i(), deliveries: arr(ref('HookDelivery')), counts_7d: anyObj() }) },
   { method: 'get', path: '/api/hooks/deliveries/{id}', tag: 'REST-Hooks', summary: 'Zustellung mit Payload und Antwort', response: ref('HookDelivery') },
   { method: 'post', path: '/api/hooks/deliveries/{id}/retry', tag: 'REST-Hooks', summary: 'Zustellung jetzt erneut senden', response: ref('HookDelivery') },
   { method: 'get', path: '/api/hooks/actions', tag: 'REST-Hook-Aktionen', summary: 'Verfügbare Aktionen mit Feldern' },
@@ -351,7 +351,7 @@ export const ROUTE_DOCS: RouteDoc[] = [
     }),
   ),
   { method: 'get', path: '/api/hooks/search/contacts', tag: 'Suche', summary: 'Kontakt finden', query: [q('id', 'Kontakt-ID'), q('email', 'E-Mail'), q('phone', 'Telefon'), q('q', 'Suchtext')], response: arr(ref('Contact')) },
-  { method: 'get', path: '/api/hooks/search/opportunities', tag: 'Suche', summary: 'Opportunity finden', query: [q('id', 'ID'), q('contact_id', 'Kontakt'), q('email', 'E-Mail des Kontakts'), q('status', 'Status'), q('q', 'Name enthält')], response: arr(ref('Opportunity')) },
+  { method: 'get', path: '/api/hooks/search/opportunities', tag: 'Suche', summary: 'Opportunity finden', query: [q('id', 'ID'), q('contact_id', 'Contact'), q('email', 'E-Mail des Kontakts'), q('status', 'Status'), q('q', 'Name enthält')], response: arr(ref('Opportunity')) },
 
   // Vertrieb (docs/sales.md)
   { method: 'get', path: '/api/sequences', tag: 'Vertrieb', summary: 'Vertriebs-Sequenzen mit Status und Kennzahlen' },
@@ -376,7 +376,7 @@ export const ROUTE_DOCS: RouteDoc[] = [
   { method: 'get', path: '/api/docs.html', tag: 'Referenz', summary: 'API-Referenz als Webseite', auth: 'public' },
 ];
 
-const TAG_ORDER = ['Sub-Account', 'Kontakte', 'Aufgaben', 'Pipelines & Deals', 'Kalender & Termine', 'Nachrichten', 'Workflows', 'Vorlagen & Kampagnen', 'Formulare', 'Rechnungen & Produkte', 'Verträge', 'SEPA', 'Vertrieb', 'Tags & Felder', 'Webhooks', 'REST-Hooks', 'REST-Hook-Aktionen', 'Suche', 'Eingehende Webhooks', 'Öffentlich', 'Referenz'];
+const TAG_ORDER = ['Sub-Account', 'Kontakte', 'Aufgaben', 'Pipelines & Deals', 'Kalender & Termine', 'Nachrichten', 'Workflows', 'Vorlagen & Kampagnen', 'Formulare', 'Rechnungen & Produkte', 'Contracts', 'SEPA', 'Vertrieb', 'Tags & Felder', 'Webhooks', 'REST-Hooks', 'REST-Hook-Aktionen', 'Suche', 'Eingehende Webhooks', 'Public', 'Referenz'];
 
 const opId = (r: RouteDoc) => r.operationId ?? `${r.method}_${r.path.replace(/^\//, '').replace(/\{(\w+)\}/g, 'by_$1').replace(/[^a-zA-Z0-9]+/g, '_').replace(/_$/, '')}`;
 

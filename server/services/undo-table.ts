@@ -15,7 +15,7 @@ export type SnapMode = 'now' | 'before' | 'deep';
 
 /** What one kind of record offers the journal (`app.services.undo.register(type, entity)`). */
 export interface UndoEntity {
-  /** Noun used in labels: "Aufgabe" → "Aufgabe „Angebot schreiben“ erledigt". */
+  /** Noun used in labels: "Task" → "Aufgabe „Angebot schreiben“ erledigt". */
   noun: string;
   plural?: string;
   /** Permission area (server/core/permissions.ts) the person needs to undo a change of this kind. */

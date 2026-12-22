@@ -39,7 +39,7 @@ const CSS = `<style>
 </style>`;
 
 export const communityGrowthModule: Module = {
-  name: 'community-growth',
+  name: 'community growth',
   migrations: [
     [
       '001-init',
@@ -72,7 +72,7 @@ export const communityGrowthModule: Module = {
     ui.head.push(() => CSS);
     const mustGroup = async (loc: string, gid: string) => {
       const g = (await getGroup(app, loc, gid));
-      if (!g) throw notFound('Gruppe nicht gefunden');
+      if (!g) throw notFound('Group not found');
       return g as unknown as { id: string; location_id: string; name: string; slug: string; [k: string]: any };
     };
 
@@ -132,8 +132,8 @@ export const communityGrowthModule: Module = {
     });
     router.delete('/api/community/broadcasts/:bid', 'location', async (ctx) => {
       const b = (await db.get<any>('SELECT * FROM community_broadcasts WHERE id = ? AND location_id = ?', ctx.params.bid, ctx.locationId));
-      if (!b) throw notFound('Rundschreiben nicht gefunden');
-      if (b.status !== 'scheduled') throw bad('Nur geplante Rundschreiben lassen sich zurücknehmen');
+      if (!b) throw notFound('Circular not found');
+      if (b.status !== 'scheduled') throw bad('Only scheduled circulars can be cancelled');
       await db.run('DELETE FROM community_broadcast_queue WHERE broadcast_id = ?', b.id);
       if (b.campaign_id) await db.run(`UPDATE campaigns SET status = 'draft' WHERE id = ? AND status = 'scheduled'`, b.campaign_id);
       await db.run(`UPDATE community_broadcasts SET status = 'canceled' WHERE id = ?`, b.id);
@@ -155,13 +155,13 @@ export const communityGrowthModule: Module = {
         landing_url: `${app.baseUrl()}/c/${(await db.get<{ slug: string }>('SELECT slug FROM community_pages WHERE group_id = ?', g.id))?.slug ?? ''}`,
       };
     });
-    /** Links the group to a program and points the program's links at the community's public page. */
+    /** Links the group to a program and points the program'links on the community page's public page. */
     router.put('/api/community/groups/:id/affiliate', 'location', async (ctx) => {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
       const pid = String(ctx.body?.program_id ?? '');
       if (pid) {
         const p = await kit()?.programOf(pid, g.location_id);
-        if (!p) throw notFound('Partnerprogramm nicht gefunden');
+        if (!p) throw notFound('Affiliate programme not found');
         const page = (await db.get<{ slug: string }>('SELECT slug FROM community_pages WHERE group_id = ? AND enabled = 1', g.id));
         if (ctx.body?.point_links && page) await db.run('UPDATE affiliate_programs SET landing_url = ? WHERE id = ?', `${app.baseUrl()}/c/${page.slug}`, p.id);
       }
@@ -197,7 +197,7 @@ export const communityGrowthModule: Module = {
     router.post('/portal/:p/community/g/:group/checklist/:item/done', 'public', (ctx) =>
       kitOf(app).withGroup(ctx, async (p, m, g) => {
         const it = (await extOf(app, g.id)).welcome.checklist.items.find((x) => x.id === ctx.params.item && x.kind === 'custom');
-        if (!it) return kitOf(app).errorPage(p, m, 'Diesen Punkt gibt es nicht.', 404);
+        if (!it) return kitOf(app).errorPage(p, m, 'That item does not exist.', 404);
         await markChecklist(app, g as any, m.contact.id, it.id);
         return redirect(kitOf(app).gHref(p, g), 303);
       }),
@@ -214,26 +214,26 @@ export const communityGrowthModule: Module = {
       kitOf(app).withGroup(ctx, async (p, m, g) => {
         const k = kitOf(app);
         const prog = (await partnerProgram(g));
-        if (!prog) return k.errorPage(p, m, 'Hier gibt es kein Partnerprogramm.', 404);
+        if (!prog) return k.errorPage(p, m, 'There is no affiliate scheme here.', 404);
         const aff = await kit()!.forContact(prog.id, m.contact.id);
         const s = aff ? await kit()!.statsOf(aff.id) : undefined;
         const terms = prog.commission_type === 'fixed' ? `${money(prog.commission_value)} pro Verkauf` : `${prog.commission_value} % Provision`;
         const body = !aff
           ? `<p>Empfiehl diese Community weiter und verdiene mit: <strong>${escapeHtml(terms)}</strong>${prog.recurring ? ' – auch bei jeder Folgezahlung' : ''}.</p>${prog.terms ? `<p class="muted small" style="white-space:pre-wrap">${escapeHtml(prog.terms)}</p>` : ''}<form method="post" action="${k.gHref(p, g)}/partner">${k.tokenInput(m)}<label class="cm-check" style="margin:8px 0"><input type="checkbox" name="accept" value="1" required> Ich akzeptiere die Bedingungen des Partnerprogramms.</label><button class="btn">Partner werden</button></form>`
           : aff.status !== 'active'
-            ? '<p><strong>Deine Anmeldung wird geprüft.</strong> Sobald sie freigegeben ist, zählen deine Klicks und Verkäufe.</p>'
+            ? '<p><strong>Your registration is being reviewed.</strong> As soon as it has been approved, your clicks and sales will be counted.</p>'
             : `<p>Dein persönlicher Link – jeder, der darüber beitritt und kauft, bringt dir Provision (<strong>${escapeHtml(terms)}</strong>).</p><input class="cm-in" readonly value="${escapeHtml(await kit()!.linkOf(prog, aff))}" aria-label="Dein Partner-Link" onfocus="this.select()" style="width:100%">
 <div class="cm-pr" style="margin-top:14px"><div><b>${s?.clicks ?? 0}</b><span class="muted small">Klicks</span></div><div><b>${s?.leads ?? 0}</b><span class="muted small">Anmeldungen</span></div><div><b>${s?.sales ?? 0}</b><span class="muted small">Verkäufe</span></div><div><b>${money((s?.pending_cents ?? 0) + (s?.approved_cents ?? 0))}</b><span class="muted small">offen</span></div><div><b>${money(s?.paid_cents ?? 0)}</b><span class="muted small">ausgezahlt</span></div></div>
 <p style="margin-top:14px"><a class="btn ghost" href="${escapeHtml(kit()!.portalUrl(prog))}" target="_blank" rel="noopener noreferrer">Auszahlung &amp; Details im Partnerbereich</a></p>`;
-        return k.frame(p, m, `Partner · ${g.name}`, `${k.groupHead(p, g)}${k.groupTabs(p, m, g, 'partner')}<div class="cm-box" style="max-width:720px"><h2 style="margin-top:0">Partner-Programm</h2>${flash ? `<div class="cm-ok">${escapeHtml(flash)}</div>` : ''}${body}</div>`);
+        return k.frame(p, m, `Partners · ${g.name}`, `${k.groupHead(p, g)}${k.groupTabs(p, m, g, 'partner')}<div class="cm-box" style="max-width:720px"><h2 style="margin-top:0">Partner-Programm</h2>${flash ? `<div class="cm-ok">${escapeHtml(flash)}</div>` : ''}${body}</div>`);
       });
     router.get('/portal/:p/community/g/:group/partner', 'public', (ctx) => partnerPage(ctx));
     router.post('/portal/:p/community/g/:group/partner', 'public', (ctx) =>
       kitOf(app).withGroup(ctx, async (p, m, g) => {
         const k = kitOf(app);
         const prog = (await partnerProgram(g));
-        if (!prog) return k.errorPage(p, m, 'Hier gibt es kein Partnerprogramm.', 404);
-        if (!ctx.body?.accept) return k.errorPage(p, m, 'Bitte bestätige die Bedingungen.', 400);
+        if (!prog) return k.errorPage(p, m, 'There is no affiliate scheme here.', 404);
+        if (!ctx.body?.accept) return k.errorPage(p, m, 'Please confirm the terms and conditions.', 400);
         if (!(await kit()!.forContact(prog.id, m.contact.id))) {
           const c = (await getContact(app, g.location_id, m.contact.id))!;
           try {

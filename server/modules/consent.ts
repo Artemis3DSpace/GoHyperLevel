@@ -158,7 +158,7 @@ export const consentModule: Module = {
         revokeConsent(app, { locationId: loc, contactId, channel: 'all', source: { kind: 'unsubscribe', label: 'Unsubscribe link in an email' }, meta: metaOf(ctx), actor: 'contact' }),
     };
 
-    // "Nicht stören" changed by hand (contact page, bulk action, workflow step): the ledger keeps a line for it.
+    // "Do not disturb" changed by hand (contact page, bulk action, workflow step): the ledger keeps a line for it.
     app.events.on('contact.updated', async (e) => {
       const d = e.data ?? {};
       if (!Array.isArray(d.changed) || !d.changed.includes('dnd') || !!d.previous?.dnd === !!d.contact?.dnd || !d.contactId) return;

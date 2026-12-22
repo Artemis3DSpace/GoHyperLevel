@@ -46,7 +46,7 @@ const TRIGGERS: TriggerMeta[] = [
     category: 'payments',
     summary: 'A contact reached a new tier with their lifetime points (e.g. Silver or Gold).',
     doc: '{{event.tier}} (new tier), {{event.previous}} (before) and {{event.lifetime}} are on the event – e.g. for a thank-you email with a one-off discount code.',
-    fields: [{ key: 'tier', label: 'Only this tier', type: 'text', help: 'Tier name, empty = any' }],
+    fields: [{ key: 'tier', label: 'Only this tier', type: 'text', help: 'Animal name, empty = any' }],
     sample: { tier: 'Gold', previous: 'Silver', lifetime: 2010 },
     keywords: 'loyalty tier level gold silver vip',
   },
@@ -141,7 +141,7 @@ export const loyaltyModule: Module = {
       const points = Math.floor((Number(inv.total_cents) || 0) / 100 * s.points_per_euro);
       if (points <= 0) return;
       try {
-        await book(e.locationId, contactId, points, { reason: `Rechnung ${inv.number || inv.id}`, source: 'invoice', ref: inv.id });
+        await book(e.locationId, contactId, points, { reason: `Invoice ${inv.number || inv.id}`, source: 'invoice', ref: inv.id });
       } catch (err) {
         console.error('[loyalty]', (err as Error).message);
       }
@@ -159,8 +159,8 @@ export const loyaltyModule: Module = {
         s.points_per_euro = Math.round(v * 100) / 100;
       }
       if (b.tiers !== undefined) {
-        if (!Array.isArray(b.tiers) || b.tiers.length > 10) throw bad('Stufen: höchstens 10');
-        s.tiers = b.tiers.map((t: any, i: number) => ({ name: str(t?.name, `Stufe ${i + 1}: Name`, { required: true, max: 40 }), min_points: Math.max(0, Math.round(num(t?.min_points, 0))) })).sort((a: Tier, z: Tier) => a.min_points - z.min_points);
+        if (!Array.isArray(b.tiers) || b.tiers.length > 10) throw bad('Levels: maximum 10');
+        s.tiers = b.tiers.map((t: any, i: number) => ({ name: str(t?.name, `Step ${i + 1}: Name`, { required: true, max: 40 }), min_points: Math.max(0, Math.round(num(t?.min_points, 0))) })).sort((a: Tier, z: Tier) => a.min_points - z.min_points);
       }
       if (b.rewards !== undefined) {
         if (!Array.isArray(b.rewards) || b.rewards.length > 20) throw bad('Rewards: at most 20');
@@ -191,7 +191,7 @@ export const loyaltyModule: Module = {
     });
     const contactOr404 = async (loc: string, cid: string) => {
       const c = (await getContact(app, loc, cid));
-      if (!c) throw notFound('Kontakt nicht gefunden');
+      if (!c) throw notFound('Contact not found');
       return c;
     };
     async function contactOut(loc: string, cid: string) {

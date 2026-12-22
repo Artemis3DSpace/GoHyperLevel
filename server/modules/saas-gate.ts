@@ -68,7 +68,7 @@ export const saasGateModule: Module = {
       if (!acc) return;
       const customer = !ctx.user || ctx.user.role !== 'admin';
       if (customer) {
-        // Fixing the payment ("Abo & Rechnung") must stay possible while paused.
+        // Fixing the payment ("Subscription & Invoice") must stay possible while paused.
         if (isReadOnly(acc.sub.status) && ctx.method !== 'GET' && !ctx.path.startsWith('/api/saas/account')) throw new HttpError(403, readOnlyMessage(acc.sub.status));
         const area = requiredPermission(ctx.method, ctx.path);
         if (area && disabledAreas(acc.plan).includes(area)) throw new HttpError(403, featureMessage(area, acc.plan.name));

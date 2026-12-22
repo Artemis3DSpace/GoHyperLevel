@@ -78,9 +78,9 @@ export function cleanJitsiUrl(v: unknown): string {
   try {
     u = new URL(s);
   } catch {
-    throw bad('Jitsi-Adresse: bitte mit https:// angeben, z. B. https://meet.example.com');
+    throw bad('Jitsi address: please start with https://, e.g. https://meet.example.com');
   }
-  if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || (u.pathname !== '/' && u.pathname !== '')) throw bad('Jitsi-Adresse: nur https://server (ohne Pfad)');
+  if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || (u.pathname !== '/' && u.pathname !== '')) throw bad('Jitsi address: only https://server (without a path)');
   return u.origin;
 }
 
@@ -298,8 +298,8 @@ export function cleanLinks(v: unknown): { label: string; url: string }[] {
     } catch {
       throw bad(`Link „${url.slice(0, 40)}“ ist keine gültige Adresse`);
     }
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') throw bad('Links müssen mit https:// beginnen');
-    if (u.username || u.password) throw bad('Links ohne Zugangsdaten bitte');
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') throw bad('Links must start with https://');
+    if (u.username || u.password) throw bad('Please use links without credentials');
     out.push({ label: text(raw?.label, 40) || u.hostname.replace(/^www\./, ''), url: u.href.slice(0, 300) });
   }
   return out;
@@ -316,7 +316,7 @@ export async function saveProfileExt(app: App, locationId: string, contactId: st
     show_online: input.show_online === undefined ? cur.show_online : bool(input.show_online, true),
     show_activity: input.show_activity === undefined ? cur.show_activity : bool(input.show_activity, true),
   };
-  if (/[<>]/.test(`${next.headline}${next.city}${next.country}`)) throw bad('Bitte ohne < und > schreiben');
+  if (/[<>]/.test(`${next.headline}${next.city}${next.country}`)) throw bad('Please write without < and >');
   await app.db.run(
     `INSERT INTO community_profile_ext (location_id, contact_id, headline, city, country, links, show_on_map, show_online, show_activity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(location_id, contact_id) DO UPDATE SET headline = excluded.headline, city = excluded.city, country = excluded.country, links = excluded.links,

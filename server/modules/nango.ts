@@ -388,7 +388,7 @@ export const nangoModule: Module = {
       await db.run(`DELETE FROM nango_attempts WHERE location_id = ? AND created_at < ?`, loc.id, new Date(Date.now() - 7 * 864e5).toISOString());
       const attempt = { id: id(), location_id: loc.id, integration, mode, user_id: ctx.user.id, status: 'pending', expires_at: new Date(Date.now() + LINK_TTL_MS).toISOString(), created_at: now() };
       await db.insert('nango_attempts', attempt);
-      await app.services.audit?.({ ctx, action: 'nango.connect', summary: `Nango connection started: ${integ.name}`, locationId: loc.id, entityId: attempt.id });
+      await app.services.audit?.({ ctx, action: 'nango.connect', summary: `Nango connection established: ${integ.name}`, locationId: loc.id, entityId: attempt.id });
       return { url, mode, attempt_id: attempt.id, expires_at: attempt.expires_at };
     });
     router.get('/api/nango/attempts/:id', 'location', async (ctx) => {
@@ -432,7 +432,7 @@ export const nangoModule: Module = {
 
     const machine = (ctx: Ctx) => ctx.via !== 'session';
     router.post('/api/nango/request', 'location', async (ctx) => {
-      const contactId = str(ctx.body.contact_id, 'Kontakt', { max: 64 });
+      const contactId = str(ctx.body.contact_id, 'Contact', { max: 64 });
       let vars: Record<string, unknown> | undefined;
       if (contactId) {
         const c = (await getContact(app, ctx.locationId, contactId));
@@ -594,7 +594,7 @@ function mcpTool(): Tool {
         mode: { type: 'string', enum: ['integrations', 'request'] },
         integration: { type: 'string', description: 'request: Integrations-ID aus mode=integrations' },
         method: { type: 'string', enum: [...METHODS] },
-        path: { type: 'string', description: 'request: API-Pfad, z. B. /user oder /crm/v3/objects/contacts' },
+        path: { type: 'string', description: 'request: API path, e.g. /user or /crm/v3/objects/contacts' },
         query: { type: 'object', description: 'request: Query-Parameter' },
         body: { type: 'object', description: 'request: JSON-Body' },
       },
@@ -613,7 +613,7 @@ function mcpTool(): Tool {
         };
       }
       if (a.mode === 'request') return call.api('POST', '/api/nango/request', { location, body: { integration: a.integration, method: a.method ?? 'GET', path: a.path, query: a.query, body: a.body } });
-      throw new HttpError(400, 'mode muss integrations oder request sein');
+      throw new HttpError(400, 'mode must be integrations or request');
     },
   };
 }

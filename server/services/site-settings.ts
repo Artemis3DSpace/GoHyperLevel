@@ -95,7 +95,7 @@ export function cleanLanguages(v: any) {
  * Returns the patch to merge into the settings.
  */
 export function cleanSiteSettings(patch: Record<string, any>, current: Record<string, any> = {}): Record<string, any> {
-  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw bad('Einstellungen: ein Objekt erwartet');
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw bad('Settings: an object expected');
   const out: Record<string, any> = { ...patch };
   if ('tokens' in patch) {
     if (patch.tokens === null) out.tokens = undefined;

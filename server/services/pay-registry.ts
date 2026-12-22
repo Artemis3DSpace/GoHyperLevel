@@ -204,8 +204,8 @@ export async function sessionByRef(app: App, locationId: string, provider: strin
 /** A new pay session; a gift card (code) pays its part right away – the rest goes to a provider. */
 export async function startSession(app: App, input: StartInput): Promise<PaySession> {
   const total = Math.round(input.amountCents);
-  if (!Number.isInteger(total) || total < 0) throw bad('Ungültiger Betrag');
-  if (!/^[A-Z]{3}$/.test(input.currency)) throw bad('Ungültige Währung');
+  if (!Number.isInteger(total) || total < 0) throw bad('Invalid amount');
+  if (!/^[A-Z]{3}$/.test(input.currency)) throw bad('Invalid currency');
   const id = `ps_${token(16)}`;
   const t = now();
   const s: PaySession = {
@@ -257,7 +257,7 @@ export async function applyGift(app: App, s: PaySession, code: string): Promise<
 /** Makes (or reuses) the provider's checkout page for the session and returns its address. A session paid fully by gift card settles here. */
 export async function checkoutSession(app: App, s: PaySession, providerId: string): Promise<{ url: string; settled?: boolean }> {
   if (s.status === 'paid') return { url: String(s.meta.return_url ?? '/'), settled: true };
-  if (s.status !== 'open' && s.status !== 'pending') throw new HttpError(409, 'Diese Zahlung ist abgeschlossen');
+  if (s.status !== 'open' && s.status !== 'pending') throw new HttpError(409, 'This payment is completed');
   if (s.amount_cents === 0) {
     const r = (await settleSession(app, s, { status: 'paid', amount_cents: 0, currency: s.currency }, GIFT_PROVIDER));
     await r.pending;
@@ -265,7 +265,7 @@ export async function checkoutSession(app: App, s: PaySession, providerId: strin
   }
   if (s.amount_cents < MIN_CENTS) throw bad(`Der Betrag (${centsToMoney(s.amount_cents, s.currency)}) ist zu klein für eine Online-Zahlung`);
   const p = payProviders(app).get(providerId);
-  if (!p || !(await p.ready(app, s.location_id))) throw bad('Diese Zahlungsart ist nicht verfügbar');
+  if (!p || !(await p.ready(app, s.location_id))) throw bad('This payment method is not available');
   if (s.provider === providerId && s.url && s.status === 'open') return { url: s.url };
   const made = await p.create(app, s).catch((e) => {
     throw failHttp(e);
@@ -340,10 +340,10 @@ export async function refundSession(app: App, s: PaySession, amountCents?: numbe
   if (s.status !== 'paid' && s.status !== 'refunded') throw new HttpError(409, 'Nur bezahlte Zahlungen lassen sich erstatten');
   const left = s.received_cents - s.refunded_cents;
   const amount = amountCents === undefined ? left : Math.round(amountCents);
-  if (!Number.isInteger(amount) || amount <= 0) throw bad('Der Betrag muss größer als 0 sein');
+  if (!Number.isInteger(amount) || amount <= 0) throw bad('The amount must be greater than 0');
   if (amount > left) throw bad(`Höchstens ${centsToMoney(left, s.currency)} lassen sich noch erstatten`);
   const p = payProviders(app).get(s.provider);
-  if (!p) throw new HttpError(409, 'Diese Zahlung lief nicht über einen Zahlungsanbieter');
+  if (!p) throw new HttpError(409, 'This payment did not go through a payment provider');
   const r = await p.refund(app, s, amount).catch((e) => {
     throw failHttp(e);
   });

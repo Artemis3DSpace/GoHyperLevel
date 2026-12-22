@@ -4793,6 +4793,17 @@ export const ERRORS_EN: Record<string, string> = {
   "VAT timing: use soll or ist": "VAT timing: use ‘soll’ or ‘ist’",
   "TXT-Eintrag fehlt: ${TXT_PREFIX}.${domain} → \"${want}\"": "TXT entry missing: {v0}.{v1} → \"{v2}\"",
   "Unbekanntes Label „${s.slice(0, 60)}“ für ${a.type} ↔ ${b.type}": "Unknown label ‘{v0}’ for {v1} ↔ {v2}",
+  // Added by the localisation content pass (nested templates)
+  "Unbekannte Maßnahme ({v0}": "Unknown measure ({v0}",
+  "Größe: {v0}": "Size: {v0}",
+  "Keine Spalte passt zu den Eigenschaften ({v0}": "No column matches the properties ({v0}",
+  "Unbekannter Status – erlaubt: neu, bestaetigt, in_arbeit, behoben, ausgeliefert, abgelehnt": "Unknown status – permitted: new, confirmed, in progress, resolved, delivered, rejected",
+  "Der Kontakt hat keine Telefonnummer – kein {v0}": "The contact has no telephone number – no {v0}",
+  "Einen passenden Kanal wählen ({v0}": "Select a suitable channel ({v0}",
+  "Meta erlaubt keinen Wechsel zwischen Tages- und Gesamtbudget – diese Kampagne hat ein {v0}": "Meta does not allow switching between daily and total budgets – this campaign has a {v0}",
+  "„{v0}“: „{v1}“ ist nicht erlaubt (erlaubt: {v2}": "“{v0}”: “{v1}” is not permitted (permitted: {v2}",
+  "Versandgeschwindigkeit: zwischen {v0} und {v1}": "Delivery speed: between {v0} and {v1}",
+  "Dateityp nicht erlaubt (erlaubt: {v0}": "File type not permitted (permitted: {v0}",
 };
 
 /** The English text of a German error message; unknown messages stay as they are. */

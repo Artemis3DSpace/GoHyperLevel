@@ -34,7 +34,7 @@ export function parseBackupKey(raw: string): BackupKey {
     const b = Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
     if (b.length === 32) key = b;
   }
-  if (!key) throw new Error('PGHL_BACKUP_KEY muss 32 Bytes haben – als 64 Hex-Zeichen (openssl rand -hex 32) oder Base64');
+  if (!key) throw new Error('PGHL_BACKUP_KEY must have 32 bytes, as 64 hex characters (openssl rand -hex 32) or Base64');
   return { key, id: keyId(key) };
 }
 
@@ -115,7 +115,7 @@ export async function decryptFile(src: string, dst: string, keys: BackupKey[]): 
     header = Buffer.alloc(HEADER);
     tag = Buffer.alloc(TAG);
     await fh.read(header, 0, HEADER, 0);
-    if (size < HEADER + TAG || !header.subarray(0, 8).equals(MAGIC)) throw new Error('Keine verschlüsselte Sicherung von HyperLevel (Kennung fehlt)');
+    if (size < HEADER + TAG || !header.subarray(0, 8).equals(MAGIC)) throw new Error('Not an encrypted HyperLevel backup (identifier missing)');
     await fh.read(tag, 0, TAG, size - TAG);
   } finally {
     await fh.close();
@@ -135,7 +135,7 @@ export async function decryptFile(src: string, dst: string, keys: BackupKey[]): 
   } catch (e) {
     rmSync(dst, { force: true });
     const msg = (e as Error).message;
-    throw new Error(/authenticate|bad decrypt/i.test(msg) ? 'Die Sicherung ist beschädigt oder wurde verändert (Prüfsumme stimmt nicht)' : msg);
+    throw new Error(/authenticate|bad decrypt/i.test(msg) ? 'The backup is damaged or was changed (checksum does not match)' : msg);
   }
 }
 

@@ -51,7 +51,7 @@ export function cleanHealthConfig(b: any, cur: HealthConfig): HealthConfig {
     for (const k of HEALTH_SIGNALS) {
       if (b.weights[k] === undefined) continue;
       const v = Math.round(num(b.weights[k], NaN));
-      if (!Number.isFinite(v) || v < 0 || v > 100) throw bad('Gewichte zwischen 0 und 100');
+      if (!Number.isFinite(v) || v < 0 || v > 100) throw bad('Weights between 0 and 100');
       out.weights[k] = v;
     }
   }

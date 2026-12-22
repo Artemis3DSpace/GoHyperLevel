@@ -25,7 +25,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_dunning_overview',
     title: 'Collections: overview',
-    description: 'Failed subscription/instalment payments (cases with status open|failed|recovered|closed, attempts, next attempt, access paused) and invoice notices (drafts awaiting approval, sent, stages) with metrics. status filters the cases.',
+    description: 'Failed subscription/instalment payments (cases with the status ‘open’, ‘failed’, ‘recovered’ or ‘closed’, ‘attempts’, ‘next attempt’ or ‘access paused’) and invoice notifications (drafts awaiting approval, sent, or in progress) with metrics. The ‘status’ filter applies to the cases.',
     inputSchema: obj({ ...LOC, status: { type: 'string', enum: ['open', 'failed', 'recovered', 'closed'] } }, ['location_id']),
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (call, a) => {
@@ -58,7 +58,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_dunning_notice',
     title: 'Approve, send or discard notice',
-    description: 'Handles a notice draft (notice_id from ghl_dunning_overview): action approve (send), dismiss (discard) or resend. Sending emails the contact with a PDF link.',
+    description: 'Processes a notice draft (notice_id from ghl_dunning_overview): action approve (send), dismiss (discard) or resend. Sends an email to the contact containing a PDF link.',
     inputSchema: obj({ ...LOC, notice_id: { type: 'string' }, action: { type: 'string', enum: ['approve', 'dismiss', 'resend'] } }, ['location_id', 'notice_id', 'action']),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     run: (call, a) => call.api('POST', `/api/dunning/notices/${encodeURIComponent(a.notice_id)}/${a.action === 'approve' ? 'send' : a.action}`, { body: {}, location: a.location_id }),
@@ -177,7 +177,7 @@ export const dunningModule: Module = {
     async function notify(c: Case, kind: 'first' | 'reminder' | 'final', by = 'auto', onClaimed?: () => void) {
       if (!c.contact_id) {
         onClaimed?.();
-        return { sent: false, why: 'Kein Kontakt zugeordnet' };
+        return { sent: false, why: 'No contact assigned' };
       }
       const s = (await settings(c.location_id)).sub;
       const url = (await billingUrl(c.location_id, c.contact_id));
@@ -185,7 +185,7 @@ export const dunningModule: Module = {
       const contact = (await getContact(app, c.location_id, c.contact_id));
       if (!contact) {
         onClaimed?.();
-        return { sent: false, why: 'Kontakt nicht gefunden' };
+        return { sent: false, why: 'Contact not found' };
       }
       const subject = render(kind === 'first' ? s.email_subject : kind === 'reminder' ? s.reminder_subject : s.final_subject, vars as any);
       const body = render(kind === 'first' ? s.email_body : kind === 'reminder' ? s.reminder_body : s.final_body, vars as any);
@@ -363,7 +363,7 @@ export const dunningModule: Module = {
           case 'customer.subscription.deleted': {
             const c = o.id ? (await openCase(loc, String(o.id))) : undefined;
             if (c) {
-              if (String(o.cancellation_details?.reason ?? '') === 'payment_failed') await finalize(c, 'Stripe hat das Abo beendet');
+              if (String(o.cancellation_details?.reason ?? '') === 'payment_failed') await finalize(c, 'Stripe has cancelled the subscription');
               else await db.run(`UPDATE dunning_cases SET status = 'closed', closed_reason = 'Subscription cancelled', updated_at = ? WHERE id = ?`, now(), c.id);
             }
             break;
@@ -407,14 +407,14 @@ export const dunningModule: Module = {
           const day = s.retry_days.find((d) => age >= d && !tried.includes(d));
           if (day !== undefined) await retryNow(c, day).catch(() => undefined);
         }
-        if (s.final_after_days && age >= s.final_after_days) await finalize((await db.get<Case>('SELECT * FROM dunning_cases WHERE id = ?', c.id))!, `${s.final_after_days} Tage nach dem ersten Fehlschlag`);
+        if (s.final_after_days && age >= s.final_after_days) await finalize((await db.get<Case>('SELECT * FROM dunning_cases WHERE id = ?', c.id))!, `${s.final_after_days} days after the first failure`);
       }
       // optional: end the subscription after the final failure
       for (const c of (await db.all<Case>(`SELECT * FROM dunning_cases WHERE status = 'failed' AND cancel_done = 0 LIMIT 20`))) {
         if (!(await settings(c.location_id)).sub.cancel_on_final) continue;
         await db.run('UPDATE dunning_cases SET cancel_done = 1 WHERE id = ?', c.id);
         await stripeCall(app, c.location_id, 'DELETE', `/v1/subscriptions/${encodeURIComponent(c.stripe_subscription)}`).then(
-          () => caseEvent(c, 'subscription_canceled', 'Abo bei Stripe beendet'),
+          () => caseEvent(c, 'subscription_canceled', 'Subscription cancelled via Stripe'),
           (e) => caseEvent(c, 'cancel_failed', (e as Error).message),
         );
       }
@@ -549,7 +549,7 @@ export const dunningModule: Module = {
     );
     router.put('/api/dunning/products/:id', 'location', async (ctx) => {
       const p = (await db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!p) throw notFound('Produkt nicht gefunden');
+      if (!p) throw notFound('Product not found');
       if (!p.recurring) throw bad('Only subscription products (monthly/yearly) can be managed');
       const b = ctx.body ?? {};
       const cur = (await productSettings(ctx.locationId, p.id));
@@ -568,7 +568,7 @@ export const dunningModule: Module = {
     // --- workflows -----------------------------------------------------------------------------------------------------------
     const sample = { caseId: 'c1', productId: 'p1', product: { id: 'p1', name: 'Membership' }, subscription: 'sub_1', amount_cents: 2900, currency: 'EUR', attempts: 1, billing_url: 'https://example.com/abo/…' };
     registerTriggers(app, [
-      { type: 'dunning.started', label: 'Payment failed (subscription/instalment)', category: 'payments', summary: 'A subscription or instalment payment has failed – a debt recovery case has been opened.', doc: 'Runs once per case. {{event.billing_url}} is the signed billing-management link (update card), {{event.product.name}} the product, {{event.amount_cents}} the amount. Collections already sends an email – here you can also create a task or remind via WhatsApp.', fields: [{ key: 'product_id', label: 'Product only', type: 'product' }], sample, keywords: 'collections payment failed subscription card' },
+      { type: 'dunning.started', label: 'Payment failed (subscription/instalment)', category: 'payments', summary: 'A subscription or instalment payment has failed – a debt recovery case has been opened.', doc: 'Runs once per case. {{event.billing_url}} is the signed billing management link (update card), {{event.product.name}} the product, {{event.amount_cents}} the amount. The Collections team already sends an email – here you can also create a task or send a reminder via WhatsApp.', fields: [{ key: 'product_id', label: 'Product only', type: 'product' }], sample, keywords: 'collections payment failed subscription card' },
       { type: 'dunning.final_failed', label: 'Collections: payment finally failed', category: 'payments', summary: 'Stripe has stopped retrying or the deadline has passed – access has been paused (depending on the settings).', doc: '{{event.access}} indicates whether access was paused (paused, revoked) or remained active; {{event.why}} gives the reason.', fields: [{ key: 'product_id', label: 'Product only', type: 'product' }], sample: { ...sample, access: 'paused', why: 'Stripe is no longer retrying' }, keywords: 'collections paused final access' },
       { type: 'dunning.recovered', label: 'Collections: payment recovered', category: 'payments', summary: 'After a failure the payment went through after all.', doc: '{{event.access_restored}} is true when access that had been paused has been restored. A good time to say thank you.', fields: [{ key: 'product_id', label: 'Product only', type: 'product' }], sample: { ...sample, access_restored: true }, keywords: 'collections payment recovered resolved' },
     ]);

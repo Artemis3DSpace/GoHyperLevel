@@ -24,7 +24,7 @@ const TOOLS: Tool[] = [
     name: 'ghl_deliverability_report',
     title: 'Deliverability & reputation',
     description:
-      'Bounce, complaint and unsubscribe rates for a project’s campaign emails (overall, per campaign, per recipient domain, per week) with thresholds and warnings, plus the warm-up plan status (daily cap) and address check (invalid/risky).',
+      'Bounce, complaint and unsubscribe rates for a project’s campaign emails (overall, per campaign, per recipient domain, per week) with thresholds and warnings, plus the warm-up plan status (daily limit) and address check (invalid/risky).',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string', description: 'Sub-account / project ID' }, days: { type: 'number', description: 'Period in days (7–365, default 90)' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (call, a) => {
@@ -211,7 +211,7 @@ export const mkDeliverabilityModule: Module = {
     // --- background work -----------------------------------------------------------------------------------------
     let nextScan = 0;
     let lastSweep = 0;
-    /** Soft-bounce suspects of every sub-account that allows it go on "Nicht stören". */
+    /** Soft-bounce suspects of every sub-account that allows it go on "Do not disturb". */
     const sweep = async () => {
       for (const l of (await db.all<{ id: string }>('SELECT id FROM locations'))) {
         if ((await getSettings(app, l.id)).hygiene.auto_suppress) await suppressSoftBounces(app, l.id);

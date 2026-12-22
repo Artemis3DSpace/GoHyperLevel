@@ -45,7 +45,7 @@ export const quoteApprovalsModule: Module = {
     /** The quote of a request, if the person may see its deal (record access: a quote follows its deal). */
     const mustQuote = async (ctx: Ctx, qid: string): Promise<QuoteRow> => {
       const q = (await getQuote(app, ctx.locationId, qid));
-      if (!q) throw notFound('Angebot nicht gefunden');
+      if (!q) throw notFound('Offer not found');
       denyUnless((await permits(app, (await resolve(app, ctx)), 'deals', q.deal_id)));
       return q;
     };
@@ -56,7 +56,7 @@ export const quoteApprovalsModule: Module = {
     };
     const decider = (ctx: Ctx): Actor => {
       const p = person(ctx);
-      if (!p || (ctx.via !== 'session' && ctx.via !== 'app')) throw new HttpError(403, 'Genehmigen und Ablehnen geht nur angemeldet in HyperLevel (Web oder App) – nicht über API-Schlüssel oder KI-Werkzeuge');
+      if (!p || (ctx.via !== 'session' && ctx.via !== 'app')) throw new HttpError(403, 'Approvals and rejections can only be made whilst logged in to HyperLevel (web or app) – not via API keys or AI tools');
       return p;
     };
     const isManager = (ctx: Ctx) => !ctx.user || ctx.user.role === 'admin' || !ctx.user.permissions || ctx.user.permissions.includes('settings');
@@ -69,7 +69,7 @@ export const quoteApprovalsModule: Module = {
     });
     router.put('/api/quote-approvals/settings', 'location', async (ctx) => {
       // Keys and AI tools could otherwise switch the rule off and send: only a signed-in person with the settings area changes it.
-      if (!person(ctx) || (ctx.via !== 'session' && ctx.via !== 'app') || !(await canConfigure(app, ctx))) throw new HttpError(403, 'Die Genehmigungsregel ändern nur Admins und die Leitung (Einstellungen), angemeldet in HyperLevel');
+      if (!person(ctx) || (ctx.via !== 'session' && ctx.via !== 'app') || !(await canConfigure(app, ctx))) throw new HttpError(403, 'Only administrators and management (Settings) who are logged in to HyperLevel can change the approval rules');
       const before = (await ruleOf(app, ctx.locationId));
       const rule = (await saveRule(app, ctx.locationId, ctx.body ?? {}));
       await app.services.audit?.({ ctx, action: 'quote.approval.rule', entityId: ctx.locationId, summary: `Genehmigungsregel ${rule.enabled ? 'an' : 'aus'} (vorher ${before.enabled ? 'an' : 'aus'}): Betrag ${rule.min_net_cents ?? '–'} ct, Rabatt ${rule.max_discount_percent ?? '–'} %, Rolle ${rule.approver_role}` });
@@ -131,10 +131,10 @@ export const quoteApprovalsModule: Module = {
         label,
         category: 'sales',
         summary,
-        doc: '{{event.quote.title}}, {{event.quote.deal_id}}, {{event.approval.reasons}} or {{event.approval.status}} and {{event.approval.comment}}. Creates a contact for the quote.',
+        doc: '{{event.quote.title}}, {{event.quote.deal_id}}, {{event.approval.reasons}} or {{event.approval.status}} and {{event.approval.comment}}. Creates a contact for the quotation.',
         fields: [],
         sample: { contactId: 'c1', quote: { id: 'q1', title: 'Webseite', deal_id: 'd1' }, approval: { id: 'a1', status: 'approved', reasons: ['20 per cent discount on top of 15 per cent'], comment: 'Passt' } },
-        keywords: 'angebot genehmigung freigabe rabatt intern vier augen',
+        keywords: 'offer, approval, authorisation, discount, internal, dual control',
       })),
     );
   },

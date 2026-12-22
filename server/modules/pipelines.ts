@@ -25,7 +25,7 @@ const asHttp = <T>(fn: () => T): T => {
 };
 
 function cleanStages(input: unknown, keep: { id: string; name: string }[] = []) {
-  if (!Array.isArray(input) || !input.length) throw bad('Mindestens eine Stufe');
+  if (!Array.isArray(input) || !input.length) throw bad('At least one step');
   return input.map((s: any) => {
     const name = str(typeof s === 'string' ? s : s?.name, 'Stufenname', { required: true, max: 80 });
     const sid = typeof s === 'object' && s?.id && keep.some((k) => k.id === s.id) ? s.id : id(8);
@@ -117,7 +117,7 @@ export const pipelinesModule: Module = {
       return { ...out, lost_reason_options: lostReasonsOf(out) };
     });
     router.delete('/api/pipelines/:id', 'location', async (ctx) => {
-      if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM pipelines WHERE location_id = ?', ctx.locationId))!.n <= 1) throw bad('Die letzte Pipeline bleibt');
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM pipelines WHERE location_id = ?', ctx.locationId))!.n <= 1) throw bad('The last pipeline remains');
       await db.run('DELETE FROM pipelines WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
@@ -176,7 +176,7 @@ export const pipelinesModule: Module = {
           if (owner && !made.assigned_to) await db.run('UPDATE contacts SET assigned_to = ? WHERE id = ?', owner, made.id);
           contactId = made.id;
         }
-        if (!contactId) throw bad('Kontakt fehlt');
+        if (!contactId) throw bad('Contact details missing');
         const mine = defaultOwner(access, 'deals');
         const deal = (await createOpportunity(app, ctx.locationId, { ...ctx.body, contact_id: contactId, ...(mine && !ctx.body.assigned_to ? { assigned_to: mine } : {}) }));
         return access ? maskRow(access, 'deals', deal) : deal;
@@ -186,7 +186,7 @@ export const pipelinesModule: Module = {
       // A deal with positions (modules/deal-lines.ts) gets its amount from them: changing it by hand would be overwritten at the next edit.
       if (ctx.body?.value !== undefined && await app.services.dealValueLocked?.(ctx.locationId, ctx.params.id)) {
         const cur = (await db.get<{ value: number }>('SELECT value FROM opportunities WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-        if (cur && Math.round(Number(ctx.body.value) || 0) !== cur.value) throw new HttpError(409, 'Der Dealwert ergibt sich aus den Positionen des Deals – bitte dort ändern');
+        if (cur && Math.round(Number(ctx.body.value) || 0) !== cur.value) throw new HttpError(409, 'The deal value is calculated from the items in the deal – please amend it there');
       }
       const deal = await asHttp(() => updateOpportunity(app, ctx.locationId, ctx.params.id, ctx.body));
       const access = (await resolve(app, ctx));

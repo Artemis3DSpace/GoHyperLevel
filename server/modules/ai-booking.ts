@@ -17,7 +17,7 @@ import { managePage } from '../services/teamcal-pages.js';
  * AI books appointments directly in chat (docs/booking.md#ai-books-appointments). The phone agent's booking logic
  * (services/ai-booking.ts) as shared tools: `ghl_booking_slots` (free times) and `ghl_book_appointment` (book a free slot and confirm
  * it in the contact's channel with links to reschedule and cancel) for the HyperLevel Agent – they run without confirmation at the
- * agent's safety level "Termin buchen", also in auto-replies of every inbox channel – plus the website chat bot of the KI-Assistent
+ * agent's safety level "Book an appointment", also in auto-replies of every inbox channel – plus the website chat bot of the KI-Assistent
  * (hook `chatBotTurn`, switched on per sub-account). The page behind the reschedule link is `/book/move/<token>`.
  */
 
@@ -27,9 +27,9 @@ const CHANNELS = ['email', 'sms', 'chat', 'whatsapp', 'messenger', 'instagram'];
 export const BOOKING_TOOLS: Tool[] = [
   {
     name: 'ghl_booking_slots',
-    title: 'Freie Termine nachsehen',
+    title: 'Check for available dates',
     description:
-      'Freie Termine der Kalender, die für die KI freigegeben sind (dieselben Regeln wie Buchungsseite und KI-Telefonagent: Verfügbarkeit, Puffer, Vorlauf, Limits, belegte Zeiten aus Google/Outlook). Ohne calendar_id/date: die nächsten freien Zeiten je Kalender. Mit calendar_id und date (JJJJ-MM-TT): alle freien Zeiten des Tages – oder die nächsten Tage mit freien Zeiten. Uhrzeiten in der Zeitzone des Kalenders.',
+      'Available slots in calendars that have been made available to the AI (the same rules apply as for the booking page and the AI telephone agent: availability, buffer time, lead time, limits, booked times from Google/Outlook). Without calendar_id/date: the next available slots for each calendar. With calendar_id and date (YYYY-MM-DD): all available slots for the day – or the next few days with available slots. Times are in the calendar’s time zone.',
     inputSchema: {
       type: 'object',
       properties: { ...LOC, calendar_id: { type: 'string' }, date: { type: 'string', description: 'JJJJ-MM-TT' }, days: { type: 'integer', minimum: 1, maximum: 14 } },
@@ -46,9 +46,9 @@ export const BOOKING_TOOLS: Tool[] = [
   },
   {
     name: 'ghl_book_appointment',
-    title: 'Termin buchen',
+    title: 'Book an appointment',
     description:
-      'Bucht einen freien Termin (aus ghl_booking_slots) für einen Kontakt – nur auf Kalendern, die für die KI freigegeben sind, nie kostenpflichtige oder mit Pflichtfragen. date = JJJJ-MM-TT, time = HH:MM in der Zeitzone des Kalenders. Erst buchen, wenn der Kontakt genau diese Zeit bestätigt hat. Der Kontakt bekommt die Bestätigung im Kanal, in dem er zuletzt geschrieben hat (oder channel), mit Links zum Verschieben und Absagen. Höchstens wenige Buchungen je Kontakt und Tag.',
+      'Book an available slot (from ghl_booking_slots) for a contact – only on calendars that are shared with the AI, never on paid calendars or those with mandatory questions. date = YYYY-MM-DD, time = HH:MM in the calendar’s time zone. Only book the appointment once the contact has confirmed this exact time. The contact receives the confirmation in the channel where they last messaged (or ‘channel’), with links to reschedule or cancel. A maximum of a few bookings per contact per day.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -57,8 +57,8 @@ export const BOOKING_TOOLS: Tool[] = [
         contact_id: { type: 'string' },
         date: { type: 'string', description: 'JJJJ-MM-TT' },
         time: { type: 'string', description: 'HH:MM' },
-        notes: { type: 'string', description: 'Anliegen in einem Satz' },
-        channel: { type: 'string', enum: CHANNELS, description: 'Kanal der Bestätigung (Standard: der letzte Kanal des Kontakts)' },
+        notes: { type: 'string', description: 'The issue in a nutshell' },
+        channel: { type: 'string', enum: CHANNELS, description: 'Confirmation channel (default: the contact’s last channel)' },
       },
       required: ['location_id', 'calendar_id', 'contact_id', 'date', 'time'],
       additionalProperties: false,
@@ -121,7 +121,7 @@ export function splitBooking(raw: string): { rest: Record<string, any>; booking:
 const EMAIL = /^[^@\s<>"]+@[^@\s<>"]+\.[a-z]{2,}$/i;
 const PHONE = /^\+?[\d][\d\s()/-]{4,24}$/;
 const NAME = /^[\p{L}][\p{L}\p{M}' .-]{0,79}$/u;
-export const placeholder = (c: Contact) => !c.first_name || c.first_name === 'Website-Besucher';
+export const placeholder = (c: Contact) => !c.first_name || c.first_name === 'Website visitors';
 
 /** Fills empty contact fields from what the visitor said (like the KI-Assistent's lead capture: never an e-mail another contact has). */
 export async function fillLead(app: App, locationId: string, c: Contact, lead: Record<string, unknown>): Promise<Contact> {
@@ -177,20 +177,20 @@ export async function chatTurn(app: App, o: { locationId: string; contact: Conta
     let contact = (await getContact(app, o.locationId, o.contact.id)) ?? o.contact;
     contact = (await fillLead(app, o.locationId, contact, split.rest.lead ?? {}));
     if (placeholder(contact) || (!contact.email && !contact.phone)) {
-      tool('Buchung nicht möglich: Vorname und E-Mail-Adresse (oder Telefonnummer) des Besuchers fehlen – bitte zuerst danach fragen.');
+      tool('Booking not possible: The visitor’s first name and email address (or telephone number) are missing – please ask for these first.');
       continue;
     }
     const out = (await bookSlot(
       app,
       o.locationId,
-      { calendarId: cal.id, date: b.date, time: b.time, contact: { id: contact.id }, notes: 'Gebucht im Website-Chat vom KI-Assistenten.', source: 'KI-Assistent' },
+      { calendarId: cal.id, date: b.date, time: b.time, contact: { id: contact.id }, notes: 'Booked via the website chat with the AI assistant.', source: 'KI-Assistent' },
       s,
     ));
     if (!out.ok) {
       tool(out.text);
       continue;
     }
-    await logActivity(app, o.locationId, contact.id, 'ai.booked', `KI-Assistent hat im Website-Chat einen Termin gebucht: ${calLabel(cal)}`);
+    await logActivity(app, o.locationId, contact.id, 'ai.booked', `An AI assistant has booked an appointment via the website chat: ${calLabel(cal)}`);
     const reply = [String(split.rest.reply ?? '').trim(), out.confirmation].filter(Boolean).join('\n\n').slice(0, 1500);
     const conf = typeof split.rest.confidence === 'number' ? split.rest.confidence : 1;
     return { ...r, text: JSON.stringify({ ...split.rest, reply, handoff: false, handoff_reason: '', confidence: Math.max(conf, 0.95) }), booked: out.appointment.id };
@@ -259,7 +259,7 @@ export const aiBookingModule: Module = {
 
     router.get('/api/ai-booking/slots', 'location', async (ctx) => {
       const cals = (await bookableCalendars(app, ctx.locationId));
-      if (!cals.length) return { calendars: [], hint: 'Für die KI ist kein Kalender freigegeben (KI-Assistent → Termine buchen).' };
+      if (!cals.length) return { calendars: [], hint: 'No calendar has been made available to the AI (AI Assistant → Book appointments).' };
       const calId = ctx.query.get('calendar_id');
       const date = ctx.query.get('date');
       if (calId || date) {
@@ -283,7 +283,7 @@ export const aiBookingModule: Module = {
     router.post('/api/ai-booking/book', 'location', async (ctx: Ctx) => {
       const b = ctx.body ?? {};
       const contact = (await getContact(app, ctx.locationId, String(b.contact_id ?? '')));
-      if (!contact) throw bad('Kontakt nicht gefunden');
+      if (!contact) throw bad('Contact not found');
       const source = (ctx.via as string) === 'agent' ? 'KI-Agent' : 'KI-Buchung';
       const out = (await bookSlot(app, ctx.locationId, { calendarId: b.calendar_id, date: b.date, time: b.time, contact: { id: contact.id }, notes: typeof b.notes === 'string' ? b.notes : '', source }));
       if (!out.ok) throw new HttpError(409, out.text);
@@ -298,8 +298,8 @@ export const aiBookingModule: Module = {
           contactId: contact.id,
           channel,
           body: out.confirmation,
-          subject: channel === 'email' ? `Termin gebucht: ${out.calendar.name}` : undefined,
-          source: 'KI-Terminbestätigung',
+          subject: channel === 'email' ? `Appointment booked: ${out.calendar.name}` : undefined,
+          source: 'AI appointment confirmation',
           ignoreDnd: true,
         };
         const m = await (send ? send(ctx.locationId, input) : sendToContact(app, ctx.locationId, { ...input, channel: channel as 'email' | 'sms' | 'chat' })).catch((e: Error) => ({
@@ -327,7 +327,7 @@ export const aiBookingModule: Module = {
     // --- the reschedule link -------------------------------------------------------------------------------------
     router.get('/book/move/:token', 'public', async (ctx) => {
       const a = (await db.get<any>('SELECT * FROM appointments WHERE manage_token = ?', ctx.params.token));
-      if (!a) return html(messagePage('Nicht gefunden', 'Diesen Termin gibt es nicht.'), 404);
+      if (!a) return html(messagePage('Not found', 'That date does not exist.'), 404);
       const cal = parseJson((await db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ?', a.calendar_id)), ['availability', 'settings']);
       if (!cal) throw notFound();
       const page = (await movePage(app, a, cal));

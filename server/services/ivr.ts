@@ -118,7 +118,7 @@ export const emptyFlow = (): IvrFlow => ({ start: 'start', nodes: { start: { id:
 
 /** Validates a flow from the browser and returns the clean version. Throws a German error naming the node. */
 export function cleanFlow(raw: unknown, refs: FlowRefs): IvrFlow {
-  if (!raw || typeof raw !== 'object') throw bad('Ablauf fehlt');
+  if (!raw || typeof raw !== 'object') throw bad('Flow is missing');
   const r = raw as { start?: unknown; nodes?: unknown };
   const list = Array.isArray(r.nodes) ? r.nodes : r.nodes && typeof r.nodes === 'object' ? Object.values(r.nodes) : null;
   if (!list?.length) throw bad('The flow needs at least one step');
@@ -212,7 +212,7 @@ export function cleanFlow(raw: unknown, refs: FlowRefs): IvrFlow {
     }
   }
   const start = str(r.start, 40);
-  if (!nodes[start]) throw bad('Der Startschritt fehlt');
+  if (!nodes[start]) throw bad('The start step is missing');
   return { start, nodes };
 }
 

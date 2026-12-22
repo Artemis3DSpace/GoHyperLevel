@@ -90,7 +90,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_custom_value_set',
     title: 'Custom Value setzen',
-    description: 'Creates or modifies a custom value (using the key, e.g. telefon_hotline). Afterwards, {{custom_values.<key>}} replaces the text wherever placeholders are used. name and folder are optional (default: name from the key, no folder).',
+    description: 'Creates or modifies a custom value (using the key, e.g. telefon_hotline). Afterwards, {{custom_values.<key>}} replaces the text wherever placeholders are used. name and folder are optional (default: name taken from the key, no folder).',
     inputSchema: obj(
       {
         ...LOC,
@@ -154,7 +154,7 @@ export const customValuesModule: Module = {
 
     async function create(ctx: Ctx, b: Record<string, any>) {
       const name = text(b.name, 'Name', LIMITS.name).trim() || String(b.key ?? '').trim();
-      if (!name) throw bad('Name fehlt');
+      if (!name) throw bad('Name missing');
       const key = b.key !== undefined && b.key !== '' ? cleanKey(b.key) : keyFromName(name);
       if (!key) throw bad('Key: only lower-case letters, digits and underscores, starting with a letter (e.g. phone_hotline)');
       if ((await db.get('SELECT 1 FROM custom_values WHERE location_id = ? AND key = ?', ctx.locationId, key))) throw new HttpError(409, `The key “${key}” already exists`);
@@ -169,7 +169,7 @@ export const customValuesModule: Module = {
       const p: Partial<ValueRow> = { updated_at: now() };
       if (b.name !== undefined) {
         p.name = text(b.name, 'Name', LIMITS.name).trim();
-        if (!p.name) throw bad('Name fehlt');
+        if (!p.name) throw bad('Name missing');
       }
       if (b.key !== undefined && b.key !== r.key) {
         const key = cleanKey(b.key);
@@ -210,7 +210,7 @@ export const customValuesModule: Module = {
       const key = cleanKey(ctx.params.key);
       if (!key) throw bad('Key: only lower-case letters, digits and underscores, starting with a letter');
       const b = ctx.body ?? {};
-      if (b.value === undefined) throw bad('Wert fehlt');
+      if (b.value === undefined) throw bad('Value missing');
       const r = (await db.get<ValueRow>('SELECT * FROM custom_values WHERE location_id = ? AND key = ?', ctx.locationId, key));
       return out(r ? (await patch(ctx, r, { value: b.value, ...(b.name ? { name: b.name } : {}), ...(b.folder !== undefined ? { folder: b.folder } : {}) })) : (await create(ctx, { key, name: b.name || key, value: b.value, folder: b.folder })));
     });

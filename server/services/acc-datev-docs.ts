@@ -131,13 +131,13 @@ const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 function archived(app: App, d: { id: string; mime: string; name: string; sha256: string }): Found {
   const path = docPath(app, { id: d.id, mime: d.mime });
   const data = existsSync(path) ? readFileSync(path) : null;
-  return { data, name: d.name, sha256: d.sha256, check: !data ? 'fehlt' : sha(data) === d.sha256 ? 'Hash stimmt' : 'HASH ABWEICHEND' };
+  return { data, name: d.name, sha256: d.sha256, check: !data ? 'missing' : sha(data) === d.sha256 ? 'Hash stimmt' : 'HASH ABWEICHEND' };
 }
 
 async function fileFor(app: App, loc: string, x: Row): Promise<Found> {
   if (x.document_id) {
     const d = (await app.db.get<any>('SELECT id, name, mime, sha256 FROM acc_documents WHERE id = ? AND location_id = ?', x.document_id, loc));
-    return d ? archived(app, d) : { data: null, name: '', sha256: '', check: 'fehlt' };
+    return d ? archived(app, d) : { data: null, name: '', sha256: '', check: 'missing' };
   }
   // an invoice: its first archived PDF (what was sent), otherwise rendered now
   const a = (await app.db.get<any>(
@@ -151,7 +151,7 @@ async function fileFor(app: App, loc: string, x: Row): Promise<Found> {
     if (f.data) return f;
   }
   const inv = x.source_id ? (await loadInvoice(app, loc, x.source_id)) : undefined;
-  if (!inv) return { data: null, name: '', sha256: '', check: 'fehlt' };
+  if (!inv) return { data: null, name: '', sha256: '', check: 'missing' };
   const out = (await invoicePdfOf(app, inv));
   return { data: out.pdf, name: out.filename, sha256: sha(out.pdf), check: 'neu erzeugt (nicht archiviert)' };
 }
@@ -169,7 +169,7 @@ export async function datevDocumentsArchive(app: App, loc: string, from: string,
   ));
   const files: { name: string; data: Buffer }[] = [];
   const docs: DatevDoc[] = [];
-  const index: (string | number)[][] = [['Buchungsnummer', 'Buchungsdatum', 'Belegdatum', 'Belegnummer', 'Partner', 'Betrag', 'Datei', 'SHA-256', 'Prüfung', 'Art', 'Beleglink (GUID)']];
+  const index: (string | number)[][] = [['Buchungsnummer', 'Buchungsdatum', 'Belegdatum', 'Belegnummer', 'Partner', 'Betrag', 'Datei', 'SHA-256', 'Check', 'Art', 'Beleglink (GUID)']];
   const byKey = new Map<string, { file: string; guid: string; f: Found }>();
   const used = new Set<string>(['document.xml', 'index.csv']);
   let missing = 0;
@@ -203,7 +203,7 @@ export async function datevDocumentsArchive(app: App, loc: string, from: string,
     }
     index.push([x.number, x.date, x.doc_date, x.doc_ref, x.party_name, moneyDe(gross), d.file || '(Datei fehlt)', d.f.sha256, d.f.check, b.type === 1 ? 'Rechnungseingang' : b.type === 2 ? 'Rechnungsausgang' : '', d.file ? d.guid : '']);
   }
-  if (index.length === 1) throw bad('Im Zeitraum gibt es keine Belege zu Buchungen');
+  if (index.length === 1) throw bad('There are no documents for bookings in this period');
   if (docs.length > DATEV_MAX_DOCUMENTS) throw bad(`DATEV nimmt höchstens ${DATEV_MAX_DOCUMENTS} Belege je Archiv – bitte einen kürzeren Zeitraum wählen`);
   const s = (await getSettings(app, loc));
   const out: { name: string; data: Buffer }[] = [];

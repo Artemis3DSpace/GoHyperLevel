@@ -98,20 +98,20 @@ export const appPushModule: Module = {
 
     // --- the app's token -----------------------------------------------------------------------------------------------------
     const deviceIdOf = async (ctx: Ctx): Promise<string> => {
-      if (ctx.via !== 'app') throw new HttpError(403, 'Nur aus der App (Geräte-Token)');
+      if (ctx.via !== 'app') throw new HttpError(403, 'Only via the app (device token)');
       const tok = String(ctx.req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
       const d = (await db.get('SELECT id FROM mobile_devices WHERE token_hash = ?', sha256(tok)));
-      if (!d) throw new HttpError(401, 'Gerät unbekannt');
+      if (!d) throw new HttpError(401, 'Unknown device');
       return d.id;
     };
     router.post('/api/mobile/push-token', 'user', async (ctx) => {
       const deviceId = (await deviceIdOf(ctx));
       const mode = pushMode();
-      if (mode === 'off') return { ok: false, mode, reason: 'Native Mitteilungen sind auf diesem Server ausgeschaltet' };
+      if (mode === 'off') return { ok: false, mode, reason: 'Native notifications are disabled on this server' };
       const provider = String(ctx.body?.provider ?? '') as PushProvider;
-      if (provider !== 'fcm' && provider !== 'apns') throw bad('provider muss fcm oder apns sein');
+      if (provider !== 'fcm' && provider !== 'apns') throw bad('The provider must be FCM or APNS');
       const tok = str(ctx.body?.token, 'token', { required: true, max: 4096 });
-      if (!/^[\w:.-]{20,4096}$/.test(tok)) throw bad('Ungültiger Geräte-Token');
+      if (!/^[\w:.-]{20,4096}$/.test(tok)) throw bad('Invalid device token');
       const appId = str(ctx.body?.app_id, 'app_id', { max: 200 });
       const hash = sha256(`${provider}:${tok}`);
       const have = (await db.get('SELECT * FROM app_push_tokens WHERE device_id = ? AND provider = ?', deviceId, provider));
@@ -121,7 +121,7 @@ export const appPushModule: Module = {
         const r = await relay('/api/push-relay/devices', 'POST', { provider, token: tok }, await relayToken());
         ref = String(r.handle);
       } else {
-        if (!configuredProviders().includes(provider) && !app.services.nativePushTransport) throw bad(`${provider.toUpperCase()} ist auf diesem Server nicht eingerichtet`);
+        if (!configuredProviders().includes(provider) && !app.services.nativePushTransport) throw bad(`${provider.toUpperCase()} is not set up on this server`);
         ref = sealSecret(app, tok);
       }
       await db.run(
@@ -171,7 +171,7 @@ export const appPushModule: Module = {
         const body = { handles: list.map((r) => r.ref), content, ...msg };
         const res = await relay('/api/push-relay/send', 'POST', body, tok);
         const byHandle = new Map<string, any>((res.results ?? []).map((x: any) => [String(x.handle), x]));
-        for (const row of list) await done(row, byHandle.get(row.ref) ?? { ok: false, error: 'keine Antwort' });
+        for (const row of list) await done(row, byHandle.get(row.ref) ?? { ok: false, error: 'no reply' });
       }
     };
     app.services.pushSinks = [...(app.services.pushSinks ?? []), sink];
@@ -194,7 +194,7 @@ export const appPushModule: Module = {
     router.get('/api/agency/app-push', 'admin', status);
     router.patch('/api/agency/app-push', 'admin', async (ctx) => {
       const c = ctx.body?.content;
-      if (c !== undefined && c !== 'generic' && c !== 'preview') throw bad('content: generic oder preview');
+      if (c !== undefined && c !== 'generic' && c !== 'preview') throw bad('content: generic or preview');
       if (c) await save({ ...(await appPushSettings(app)), content: c });
       return status();
     });

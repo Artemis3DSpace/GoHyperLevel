@@ -32,7 +32,7 @@ export interface ReportField {
   empty?: string;
   /** Key of the source join this field needs. */
   join?: string;
-  /** Heading in the field picker ("Kontakt"). */
+  /** Heading in the field picker ("Contact"). */
   group?: string;
   /** Free text that makes no sense as a group (still filterable). */
   noGroup?: boolean;
@@ -458,7 +458,7 @@ const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefine
 
 /** Validates and completes a query from the API/MCP (strings like "sum:value" or "created_at:month" accepted). */
 export async function normalizeQuery(input: any, sources: ReportSource[], db: Db): Promise<ReportQuery> {
-  if (!input || typeof input !== 'object') throw new ReportError('Bericht fehlt');
+  if (!input || typeof input !== 'object') throw new ReportError('Report is missing');
   const src = findSource(sources, String(input.source ?? ''));
   const fields = new Map((await usableFields(db, src)).map((f) => [f.key, f]));
   const measures = asList(input.measures).map(String).filter(Boolean);

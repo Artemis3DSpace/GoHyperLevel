@@ -38,7 +38,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_todoist_sync_status',
     title: 'Todoist-Abgleich: Status',
-    description: 'Status des Todoist-Abgleichs der Aufgaben: aktiv?, Layout (ein Projekt mit Abschnitten oder ein Projekt je Sub-Account), Richtung, letzter Abgleich, Zähler, letzter Fehler, erreichte Todoist-Limits, Zuordnung je Sub-Account und die letzten Protokolleinträge (Konflikte, Fehler).',
+    description: 'Status of the Todoist sync of tasks: active?, layout (one project with sections or one project per sub-account), direction, last sync, counters, last error, Todoist limits reached, mapping per sub-account and the latest log entries (conflicts, errors).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     agencyOnly: true,
@@ -50,8 +50,8 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_todoist_sync',
     title: 'Todoist jetzt abgleichen',
-    description: 'Startet sofort einen Abgleich der Aufgaben mit Todoist (full=true liest alles neu statt nur Änderungen). Gibt die Zähler des Laufs zurück.',
-    inputSchema: { type: 'object', properties: { full: { type: 'boolean', description: 'Kompletter Abgleich statt nur Änderungen' } }, additionalProperties: false },
+    description: 'Starts a sync of tasks with Todoist immediately (full=true re-reads everything instead of only changes). Returns the counters of the run.',
+    inputSchema: { type: 'object', properties: { full: { type: 'boolean', description: 'Full sync instead of only changes' } }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     agencyOnly: true,
     run: async (call, a) => {
@@ -175,17 +175,17 @@ export const todoistModule: Module = {
       const cfg: TodoistConfig = { ...(await getConfig(app)) };
       const before = { ...cfg };
       if (b.layout !== undefined) {
-        if (!['sections', 'projects'].includes(b.layout)) throw bad('Layout: sections oder projects');
+        if (!['sections', 'projects'].includes(b.layout)) throw bad('Layout: sections or projects');
         cfg.layout = b.layout;
       }
       if (typeof b.token === 'string' && b.token.trim()) {
         const tokenValue = str(b.token, 'API-Token', { max: 200 });
-        if (/\s/.test(tokenValue)) throw bad('API-Token: bitte ohne Leerzeichen einfügen');
+        if (/\s/.test(tokenValue)) throw bad('API token: please paste it without spaces');
         let user;
         try {
           user = await todoistClient(app, tokenValue).user();
         } catch (e) {
-          throw bad(e instanceof TodoistError && (e.status === 401 || e.status === 403) ? 'Todoist lehnt den Token ab – bitte unter Todoist → Einstellungen → Integrationen → Entwickler neu kopieren' : `Token-Test fehlgeschlagen: ${(e as Error).message}`);
+          throw bad(e instanceof TodoistError && (e.status === 401 || e.status === 403) ? 'Todoist rejects the token; please copy it again under Todoist → Settings → Integrations → Developer' : `Token-Test fehlgeschlagen: ${(e as Error).message}`);
         }
         const premium = user.is_premium ?? (user.premium_status ? user.premium_status !== 'not_premium' : undefined);
         const account = { id: String(user.id), name: user.full_name ?? '', email: user.email ?? '', tz: user.tz_info?.timezone ?? '', premium };
@@ -197,15 +197,15 @@ export const todoistModule: Module = {
         await log(app, 'info', `Verbunden mit Todoist${account.name ? ` (${account.name})` : ''}.`);
       }
       if (b.enabled !== undefined) {
-        if (b.enabled && !cfg.token_sealed) throw bad('Bitte zuerst den API-Token eintragen');
+        if (b.enabled && !cfg.token_sealed) throw bad('Please enter the API token first');
         cfg.enabled = !!b.enabled;
       }
       if (b.direction !== undefined) {
-        if (!['both', 'push'].includes(b.direction)) throw bad('Richtung: both oder push');
+        if (!['both', 'push'].includes(b.direction)) throw bad('Direction: both or push');
         cfg.direction = b.direction;
       }
       if (b.scope !== undefined) {
-        if (!['mine', 'all'].includes(b.scope)) throw bad('Aufgaben: mine oder all');
+        if (!['mine', 'all'].includes(b.scope)) throw bad('Tasks: mine or all');
         cfg.scope = b.scope;
         if (b.scope === 'mine') cfg.owner_user_id = ctx.user?.id ?? cfg.owner_user_id ?? null;
       }
@@ -216,11 +216,11 @@ export const todoistModule: Module = {
       }
       if (b.unsectioned_location_id !== undefined) {
         const loc = b.unsectioned_location_id ? String(b.unsectioned_location_id) : null;
-        if (loc && !(await app.location(loc))) throw bad('Sub-Account für Aufgaben ohne Abschnitt nicht gefunden');
+        if (loc && !(await app.location(loc))) throw bad('Sub-account for tasks without a section not found');
         cfg.unsectioned_location_id = loc;
       }
       if (b.default_mode !== undefined) {
-        if (!['auto', 'off'].includes(b.default_mode)) throw bad('Standard: auto oder off');
+        if (!['auto', 'off'].includes(b.default_mode)) throw bad('Default: auto or off');
         cfg.default_mode = b.default_mode;
       }
       if (b.label !== undefined) cfg.label = !!b.label;
@@ -251,7 +251,7 @@ export const todoistModule: Module = {
     // Todoist projects for the "existing project" picker.
     router.get('/api/agency/todoist/projects', 'admin', async () => {
       const cfg = (await getConfig(app));
-      if (!cfg.token_sealed) throw bad('Bitte zuerst den API-Token eintragen');
+      if (!cfg.token_sealed) throw bad('Please enter the API token first');
       try {
         const list = await todoistClient(app, openSecret(app, cfg.token_sealed)).projects();
         const names = new Map(list.map((p) => [p.id, p.name]));
@@ -266,9 +266,9 @@ export const todoistModule: Module = {
     // Sections of the sections-layout project (or of ?project_id=) for the "existing section" picker.
     router.get('/api/agency/todoist/sections', 'admin', async (ctx) => {
       const cfg = (await getConfig(app));
-      if (!cfg.token_sealed) throw bad('Bitte zuerst den API-Token eintragen');
+      if (!cfg.token_sealed) throw bad('Please enter the API token first');
       const projectId = ctx.query.get('project_id') || homeId(cfg, (await getState(app)));
-      if (!projectId) throw bad('Das Todoist-Projekt gibt es noch nicht – erst ein vorhandenes wählen oder einmal abgleichen');
+      if (!projectId) throw bad('The Todoist project does not exist yet; choose an existing one first or sync once');
       try {
         const list = await todoistClient(app, openSecret(app, cfg.token_sealed)).sections(projectId);
         return list.filter((x) => !x.is_deleted && !x.is_archived && x.project_id === projectId).map((x) => ({ id: x.id, name: x.name }));
@@ -279,9 +279,9 @@ export const todoistModule: Module = {
 
     router.put('/api/agency/todoist/mapping/:locationId', 'admin', async (ctx) => {
       const loc = (await app.location(ctx.params.locationId));
-      if (!loc) throw notFound('Sub-Account nicht gefunden');
+      if (!loc) throw notFound('Sub-account not found');
       const mode = String(ctx.body?.mode ?? '') as Mode;
-      if (!['auto', 'existing', 'off'].includes(mode)) throw bad('Zuordnung: auto, existing oder off');
+      if (!['auto', 'existing', 'off'].includes(mode)) throw bad('Assignment: auto, existing or off');
       const cfg = (await getConfig(app));
       const cur = (await targets(app, cfg)).find((t) => t.location_id === loc.id)!;
       await clearLimit(app);
@@ -328,7 +328,7 @@ export const todoistModule: Module = {
     router.post('/hooks/todoist', 'public', async (ctx) => {
       const cfg = (await getConfig(app));
       if (!cfg.webhook_secret_sealed) throw notFound();
-      if (!verifyTodoistHmac(ctx.rawBody, openSecret(app, cfg.webhook_secret_sealed), ctx.req.headers['x-todoist-hmac-sha256'] as string | undefined)) throw new HttpError(401, 'Signatur ungültig');
+      if (!verifyTodoistHmac(ctx.rawBody, openSecret(app, cfg.webhook_secret_sealed), ctx.req.headers['x-todoist-hmac-sha256'] as string | undefined)) throw new HttpError(401, 'Signatur invalid');
       const event = String(ctx.body?.event_name ?? '');
       const forUs = !cfg.account?.id || String(ctx.body?.user_id ?? '') === cfg.account.id;
       if (forUs && cfg.enabled && cfg.token_sealed && /^(item|project):/.test(event) && cfg.direction === 'both') schedule(app, 'sync', app.services.todoistPushDelayMs ?? 1500);

@@ -189,7 +189,7 @@ export const canvasModule: Module = {
       if (Date.now() - (lastAudit.get(key) ?? 0) < 10 * 60_000) return;
       lastAudit.set(key, Date.now());
       if (lastAudit.size > 5000) lastAudit.clear();
-      await app.services.audit?.({ ctx, action: 'canvas.edit', route: `${ctx.method} /api/canvas/:id/ops`, entityId: board.id, summary: `Board „${board.name}“ bearbeitet` });
+      await app.services.audit?.({ ctx, action: 'canvas.edit', route: `${ctx.method} /api/canvas/:id/ops`, entityId: board.id, summary: `Board “${board.name}” edited` });
     };
     const cardRefs = (els: CanvasElement[]) => els.filter((e) => e.type === 'card' && e.card).map((e) => e.card!);
 
@@ -225,7 +225,7 @@ export const canvasModule: Module = {
     /** Renders a board (or a frame / some elements) as SVG, PNG or PDF with the caller's live card data. */
     const exportBoard = async (ctx: Ctx | null, board: BoardRow, o: ExportOptions): Promise<{ bytes: Buffer; mime: string; ext: string; width: number; height: number }> => {
       const els = (await boardElements(app, board.id));
-      if (o.frameId && !els.some((e) => e.id === o.frameId && e.type === 'frame')) throw notFound('Rahmen nicht gefunden');
+      if (o.frameId && !els.some((e) => e.id === o.frameId && e.type === 'frame')) throw notFound('Frame not found');
       const cards: Record<string, CardData> = ctx ? await resolveCards(app, ctx, cardRefs(els)) : {};
       const background = o.background === null ? undefined : (o.background ?? '#ffffff');
       const scale = Math.min(4, Math.max(0.25, Number(o.scale) || (o.format === 'png' ? 2 : 1)));
@@ -284,7 +284,7 @@ export const canvasModule: Module = {
 
     const exportOptions = (v: Record<string, any>): ExportOptions => {
       const format = String(v.format ?? 'png').toLowerCase();
-      if (!['svg', 'png', 'pdf'].includes(format)) throw bad('Format: png, svg oder pdf');
+      if (!['svg', 'png', 'pdf'].includes(format)) throw bad('Format: png, svg or pdf');
       const ids = Array.isArray(v.ids) ? v.ids.filter(isId) : typeof v.ids === 'string' && v.ids ? v.ids.split(',').filter(isId) : undefined;
       return {
         format: format as ExportOptions['format'],
@@ -404,8 +404,8 @@ export const canvasModule: Module = {
       if (b.description !== undefined) patch.description = cleanText(b.description, 2000);
       if (b.settings !== undefined) patch.settings = JSON.stringify(cleanSettings(b.settings, JSON.parse(board.settings || '{}')));
       if (b.team_access !== undefined) {
-        if (access !== 'owner') throw new HttpError(403, 'Nur die Besitzerin/der Besitzer des Boards darf die Freigabe ändern');
-        if (!['edit', 'view', 'none'].includes(b.team_access)) throw bad('team_access: edit, view oder none');
+        if (access !== 'owner') throw new HttpError(403, 'Only the owner of the board may change the access settings');
+        if (!['edit', 'view', 'none'].includes(b.team_access)) throw bad('team_access: edit, view or none');
         patch.team_access = b.team_access;
       }
       await db.update('canvas_boards', board.id, patch, ctx.locationId);
@@ -424,7 +424,7 @@ export const canvasModule: Module = {
 
     router.post('/api/canvas/:id/duplicate', 'location', async (ctx) => {
       const { board } = (await loadBoard(app, ctx, ctx.params.id));
-      const copy = (await createBoard(ctx, { name: str(ctx.body?.name, 'Name', { max: 200 }) || `${board.name} (Kopie)`, description: board.description, team_access: board.team_access, settings: JSON.parse(board.settings || '{}') }));
+      const copy = (await createBoard(ctx, { name: str(ctx.body?.name, 'Name', { max: 200 }) || `${board.name} (Copy)`, description: board.description, team_access: board.team_access, settings: JSON.parse(board.settings || '{}') }));
       const els = (await boardElements(app, board.id));
       if (els.length) await applyOps(app, ctx, copy, els.map((e) => ({ op: 'add', element: e })));
       const out = (await fresh(copy.id));
@@ -452,7 +452,7 @@ export const canvasModule: Module = {
       const plan = planAdd(existing, { elements: b.elements, layout, origin }, () => id(12));
       const r = (await ops(ctx, board, plan.ops));
       const failed = r.results.filter((x) => x.status === 'error');
-      if (failed.length && failed.length === r.results.length) throw bad(failed[0].error ?? 'Elemente ungültig');
+      if (failed.length && failed.length === r.results.length) throw bad(failed[0].error ?? 'Invalid elements');
       return { id: board.id, name: board.name, seq: r.seq, refs: plan.refs, created: r.results.filter((x) => x.status === 'ok').map((x) => x.id), errors: failed, elements: r.elements };
     });
 
@@ -470,7 +470,7 @@ export const canvasModule: Module = {
     router.get('/api/canvas/:id/stream', 'location', async (ctx): Promise<RawResult> => {
       const { board } = (await loadBoard(app, ctx, ctx.params.id));
       const clientId = String(ctx.query.get('clientId') ?? '');
-      if (!CLIENT_RE.test(clientId)) throw bad('clientId fehlt');
+      if (!CLIENT_RE.test(clientId)) throw bad('clientId is missing');
       const actor = (await actorOf(app, ctx));
       // the stream ends with the login it was opened with: a person's (browser, app; their access is re-checked too) or a key's
       // (deleted key, disconnected MCP connection)
@@ -479,7 +479,7 @@ export const canvasModule: Module = {
       const person = alive ? { userId: own ? ctx.user!.id : undefined, alive } : undefined;
       const stream = hub.subscribe(board.id, { clientId, userId: actor.id ?? undefined, name: actor.name, color: colorFor(actor.id ?? actor.name), kind: actor.kind, at: Date.now() }, board.seq, person);
       // not a 200 stream that ends at once: the browser's EventSource gives up instead of retrying every few seconds
-      if (!stream) throw new HttpError(503, 'Zu viele Live-Verbindungen – bitte später noch einmal');
+      if (!stream) throw new HttpError(503, 'Too many live connections – please try again later');
       return { __raw: true, status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' }, body: stream };
     });
 
@@ -488,7 +488,7 @@ export const canvasModule: Module = {
       const { board } = (await loadBoard(app, ctx, ctx.params.id));
       const b = ctx.body ?? {};
       const clientId = String(b.clientId ?? '');
-      if (!CLIENT_RE.test(clientId)) throw bad('clientId fehlt');
+      if (!CLIENT_RE.test(clientId)) throw bad('clientId is missing');
       const actor = (await actorOf(app, ctx));
       const num = (v: unknown) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10) / 10 : undefined);
       hub.touch(board.id, { clientId, userId: actor.id ?? undefined, name: actor.name, color: colorFor(actor.id ?? actor.name), kind: actor.kind, x: num(b.x), y: num(b.y), sel: Array.isArray(b.sel) ? b.sel.filter(isId).slice(0, 100) : undefined, at: Date.now() });
@@ -536,12 +536,12 @@ export const canvasModule: Module = {
       const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const name = str(ctx.body?.name, 'Dateiname', { max: 200 }) || 'Bild';
       const m = String(ctx.body?.data ?? '').match(/^data:([\w/+.-]+);base64,(.+)$/);
-      if (!m) throw bad('Erwarte eine data:-URL');
+      if (!m) throw bad('Expect a data:-URL');
       const mime = m[1];
-      if (!/^image\/(png|jpeg|gif|webp)$/.test(mime)) throw bad('Nur PNG, JPG, GIF oder WebP');
+      if (!/^image\/(png|jpeg|gif|webp)$/.test(mime)) throw bad('PNG, JPG, GIF or WebP only');
       const buf = Buffer.from(m[2], 'base64');
-      if (buf.length > 8 * 1024 * 1024) throw bad('Datei größer als 8 MB');
-      if (!contentMatches(mime, buf)) throw bad('Dateiinhalt passt nicht zum Dateityp');
+      if (buf.length > 8 * 1024 * 1024) throw bad('File larger than 8 MB');
+      if (!contentMatches(mime, buf)) throw bad('The file contents do not match the file type');
       const media = await saveMedia(ctx.locationId, name, buf, mime);
       return { ...media, ...(imageSize(buf) ?? {}), board_id: board.id };
     });
@@ -611,8 +611,8 @@ export const canvasModule: Module = {
       const { board } = (await loadBoard(app, ctx, ctx.params.id, 'owner'));
       const userId = String(ctx.body?.user_id ?? '');
       const role = String(ctx.body?.role ?? '');
-      if (!['edit', 'view', 'none'].includes(role)) throw bad('role: edit, view oder none');
-      if (!(await people(ctx.locationId)).some((u) => u.id === userId)) throw bad('Diese Person hat keinen Zugang zu diesem Sub-Account oder zum Canvas');
+      if (!['edit', 'view', 'none'].includes(role)) throw bad('role: edit, view or none');
+      if (!(await people(ctx.locationId)).some((u) => u.id === userId)) throw bad('This person does not have access to this sub-account or to Canvas');
       if (role === 'none') await db.run('DELETE FROM canvas_members WHERE board_id = ? AND user_id = ?', board.id, userId);
       else await db.run('INSERT INTO canvas_members (board_id, user_id, role, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(board_id, user_id) DO UPDATE SET role = excluded.role', board.id, userId, role, now());
       return { ok: true, id: board.id, name: board.name, user_id: userId, role };
@@ -631,7 +631,7 @@ export const canvasModule: Module = {
     router.get('/api/canvas/:id/snapshots/:sid/svg', 'location', async (ctx) => {
       const { board } = (await loadBoard(app, ctx, ctx.params.id));
       const s = (await db.get<{ elements: string }>('SELECT elements FROM canvas_snapshots WHERE id = ? AND board_id = ?', ctx.params.sid, board.id));
-      if (!s) throw notFound('Version nicht gefunden');
+      if (!s) throw notFound('Version not found');
       const r = renderSvg(JSON.parse(s.elements), { publicView: true, background: '#ffffff', maxSize: 800, idPrefix: `s${ctx.params.sid.slice(0, 6)}` });
       return { __raw: true, status: 200, headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'content-security-policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'" }, body: r.svg };
     });
@@ -642,7 +642,7 @@ export const canvasModule: Module = {
     });
     router.delete('/api/canvas/:id/snapshots/:sid', 'location', async (ctx) => {
       const { board } = (await loadBoard(app, ctx, ctx.params.id, 'owner'));
-      if (!(await db.run('DELETE FROM canvas_snapshots WHERE id = ? AND board_id = ?', ctx.params.sid, board.id)).changes) throw notFound('Version nicht gefunden');
+      if (!(await db.run('DELETE FROM canvas_snapshots WHERE id = ? AND board_id = ?', ctx.params.sid, board.id)).changes) throw notFound('Version not found');
       return { ok: true };
     });
 
@@ -654,7 +654,7 @@ export const canvasModule: Module = {
     });
     router.post('/api/canvas/:id/shares', 'location', async (ctx) => {
       const { board } = (await loadBoard(app, ctx, ctx.params.id, 'owner'));
-      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM canvas_shares WHERE board_id = ? AND revoked_at IS NULL', board.id))!.n >= 10) throw bad('Höchstens 10 aktive Links je Board');
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM canvas_shares WHERE board_id = ? AND revoked_at IS NULL', board.id))!.n >= 10) throw bad('A maximum of 10 active links per board');
       const tok = token(24);
       const row = { id: id(), board_id: board.id, location_id: ctx.locationId, token_hash: sha256(tok), token_sealed: sealSecret(app, tok), label: str(ctx.body?.label, 'Bezeichnung', { max: 120 }), created_by: (await actorOf(app, ctx)).name.slice(0, 200), created_at: now(), revoked_at: null, last_used_at: null, views: 0 };
       await db.insert('canvas_shares', row);
@@ -662,7 +662,7 @@ export const canvasModule: Module = {
     });
     router.delete('/api/canvas/:id/shares/:sid', 'location', async (ctx) => {
       const { board } = (await loadBoard(app, ctx, ctx.params.id, 'owner'));
-      if (!(await db.run('UPDATE canvas_shares SET revoked_at = ? WHERE id = ? AND board_id = ? AND revoked_at IS NULL', now(), ctx.params.sid, board.id)).changes) throw notFound('Link nicht gefunden');
+      if (!(await db.run('UPDATE canvas_shares SET revoked_at = ? WHERE id = ? AND board_id = ? AND revoked_at IS NULL', now(), ctx.params.sid, board.id)).changes) throw notFound('Link not found');
       return { ok: true, id: ctx.params.sid };
     });
 
@@ -680,10 +680,10 @@ export const canvasModule: Module = {
       let parent: any;
       if (b.parent_id) {
         parent = (await db.get('SELECT * FROM canvas_comments WHERE id = ? AND board_id = ?', String(b.parent_id), board.id));
-        if (!parent) throw notFound('Kommentar nicht gefunden');
+        if (!parent) throw notFound('Comment not found');
       }
       const elementId = isId(b.element_id) ? b.element_id : (parent?.element_id ?? null);
-      if (elementId && !(await db.get('SELECT 1 AS x FROM canvas_elements WHERE board_id = ? AND id = ? AND deleted = 0', board.id, elementId))) throw bad('Element nicht gefunden');
+      if (elementId && !(await db.get('SELECT 1 AS x FROM canvas_elements WHERE board_id = ? AND id = ? AND deleted = 0', board.id, elementId))) throw bad('Element not found');
       // mentions: ids from the editor's picker, or "@Name" in the text (API/agents)
       const team = (await asyncFilter((await people(ctx.locationId)), (u) => accessOf(app, { ...ctx, user: { id: u.id, email: u.email, name: u.name, role: u.role as 'admin' | 'member', locations: JSON.parse(u.locations || '[]'), permissions: u.permissions ? JSON.parse(u.permissions) : null } }, board)));
       const mentioned = new Set<string>();
@@ -697,7 +697,7 @@ export const canvasModule: Module = {
       const notify = [...mentioned].filter((u) => u !== actor.id);
       if (notify.length) {
         const link = `/app/canvas/${board.id}?comment=${row.id}`;
-        const title = `${actor.name} hat dich auf „${board.name}“ erwähnt`;
+        const title = `${actor.name} mentioned you in ‘${board.name}’`;
         try {
           await app.services.pushNotify?.({ userIds: notify, kind: 'canvas', title, body, url: link, tag: `canvas:${row.id}` });
         } catch (e) {
@@ -710,12 +710,12 @@ export const canvasModule: Module = {
     router.patch('/api/canvas/:id/comments/:cid', 'location', async (ctx) => {
       const { board, access } = (await loadBoard(app, ctx, ctx.params.id));
       const c = (await db.get('SELECT * FROM canvas_comments WHERE id = ? AND board_id = ?', ctx.params.cid, board.id));
-      if (!c) throw notFound('Kommentar nicht gefunden');
+      if (!c) throw notFound('Comment not found');
       const actor = (await actorOf(app, ctx));
       const mine = !!actor.id && c.author_id === actor.id;
       const patch: Record<string, unknown> = { updated_at: now() };
       if (ctx.body?.body !== undefined) {
-        if (!mine) throw new HttpError(403, 'Nur eigene Kommentare bearbeiten');
+        if (!mine) throw new HttpError(403, 'Edit only your own comments');
         patch.body = cleanText(str(ctx.body.body, 'Kommentar', { required: true, max: 5000 }), 5000);
       }
       if (ctx.body?.resolved !== undefined) {
@@ -730,9 +730,9 @@ export const canvasModule: Module = {
     router.delete('/api/canvas/:id/comments/:cid', 'location', async (ctx) => {
       const { board, access } = (await loadBoard(app, ctx, ctx.params.id));
       const c = (await db.get('SELECT * FROM canvas_comments WHERE id = ? AND board_id = ?', ctx.params.cid, board.id));
-      if (!c) throw notFound('Kommentar nicht gefunden');
+      if (!c) throw notFound('Comment not found');
       const actor = (await actorOf(app, ctx));
-      if (!(actor.id && c.author_id === actor.id) && access !== 'owner') throw new HttpError(403, 'Nur eigene Kommentare löschen');
+      if (!(actor.id && c.author_id === actor.id) && access !== 'owner') throw new HttpError(403, 'Delete only your own comments');
       await db.run('DELETE FROM canvas_comments WHERE (id = ? OR parent_id = ?) AND board_id = ?', c.id, c.id, board.id);
       hub.publish(board.id, 'comment-deleted', { id: c.id });
       return { ok: true };

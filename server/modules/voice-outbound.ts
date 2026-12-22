@@ -29,17 +29,17 @@ export const GOALS: Record<string, { label: string; task: string; greeting: stri
     greeting: 'Hallo {{contact.first_name}}, hier spricht der KI-Assistent von {{location.name}}. Sie hatten sich bei uns gemeldet – haben Sie zwei Minuten?',
   },
   book: {
-    label: 'Termin vereinbaren',
+    label: 'Book an appointment',
     task: 'Vereinbare einen Termin: frag nach passenden Tagen, prüfe freie Zeiten (check_slots) und buche (book_appointment). Kein Druck – wer keinen Termin will, bekommt keinen.',
     greeting: 'Hallo {{contact.first_name}}, hier spricht der KI-Assistent von {{location.name}}. Ich würde gern einen Termin mit Ihnen vereinbaren – passt es gerade kurz?',
   },
   remind: {
-    label: 'Termin-Erinnerung',
+    label: 'Appointment reminder',
     task: 'Erinnere an den Termin unten und frag, ob er noch passt. Passt er nicht, biete einen neuen an (check_slots, book_appointment) und nimm eine Absage mit take_message auf.',
     greeting: 'Hallo {{contact.first_name}}, hier spricht der KI-Assistent von {{location.name}}. Ich rufe wegen Ihres Termins an – haben Sie kurz Zeit?',
   },
 };
-export const RESULTS: Record<string, string> = { answered: 'Angenommen', booked: 'Termin gebucht', no_answer: 'Nicht erreicht', voicemail: 'Mailbox' };
+export const RESULTS: Record<string, string> = { answered: 'Angenommen', booked: 'Appointment booked', no_answer: 'No answer', voicemail: 'Mailbox' };
 const DEFAULTS = { daily_limit: 50, caller_id: '', voicemail_text: '' };
 const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' } };
 
@@ -87,14 +87,14 @@ const TOOLS: Tool[] = [
     name: 'ghl_voice_ai_call',
     title: 'KI-Anruf starten',
     description:
-      'Lässt den KI-Telefonagenten einen Kontakt anrufen (ruft ECHT an): goal qualify (qualifizieren), book (Termin vereinbaren) oder remind (Termin-Erinnerung), script = Leitfaden/Prompt. Vorher prüft der Server Nicht stören, Einwilligung (§ 7 UWG), Anrufzeiten, Feiertage und das Tageslimit – ist der Anruf nicht erlaubt, kommt status blocked mit Grund.',
+      'Lets the AI phone agent call a contact (calls FOR REAL): goal qualify, book (arrange an appointment) or remind (appointment reminder), script = guide/prompt. Beforehand the server checks do-not-disturb, consent (Section 7 UWG), calling hours, public holidays and the daily limit – if the call is not allowed, you get status blocked with a reason.',
     inputSchema: {
       type: 'object',
       properties: {
         ...LOC,
         contact_id: { type: 'string' },
         goal: { type: 'string', enum: Object.keys(GOALS) },
-        script: { type: 'string', description: 'Leitfaden: was der Agent sagen, fragen, anbieten soll' },
+        script: { type: 'string', description: 'Guide: what the agent should say, ask and offer' },
       },
       required: ['location_id', 'contact_id'],
       additionalProperties: false,
@@ -198,12 +198,12 @@ export const voiceOutboundModule: Module = {
     /** The gate, then Twilio. Returns the outbound row's id and status, or `blocked` with the reason. */
     const start = async (loc: string, input: StartInput) => {
       const contact = (await getContact(app, loc, input.contactId));
-      if (!contact) throw notFound('Kontakt nicht gefunden');
+      if (!contact) throw notFound('Contact not found');
       const goal = input.goal && GOALS[input.goal] ? input.goal : 'qualify';
       const cfg = (await telephonyConfig(app, loc));
-      if (!cfg.accountSid || !cfg.token || !cfg.numbers.length) throw bad('Telefonie ist nicht eingerichtet (Einstellungen → Telefonie: Account SID, Auth Token, Twilio-Nummer)');
-      if (!app.services.voiceAgent) throw new HttpError(409, 'Der KI-Telefonagent ist nicht verfügbar');
-      const aiProblem: string | null = app.services.aiReady ? (await app.services.aiReady(loc)) : 'Der KI-Assistent fehlt';
+      if (!cfg.accountSid || !cfg.token || !cfg.numbers.length) throw bad('Telephony is not set up (Settings → Telephony: account SID, auth token, Twilio number)');
+      if (!app.services.voiceAgent) throw new HttpError(409, 'The AI phone agent is not available');
+      const aiProblem: string | null = app.services.aiReady ? (await app.services.aiReady(loc)) : 'The AI assistant is missing';
       if (aiProblem) throw new HttpError(409, aiProblem);
       const dialer = app.services.dialer;
       if (!dialer?.verdict) throw new HttpError(409, 'Die Anrufregeln des Power-Dialers fehlen – ohne sie ruft der Agent nicht an');
@@ -432,7 +432,7 @@ export const voiceOutboundModule: Module = {
     });
     router.post('/api/voice-ai/outbound', 'location', async (ctx) => {
       const r = await start(ctx.locationId, {
-        contactId: str(ctx.body?.contact_id, 'Kontakt', { required: true }),
+        contactId: str(ctx.body?.contact_id, 'Contact', { required: true }),
         goal: str(ctx.body?.goal, 'Ziel', { max: 20 }) || 'qualify',
         script: str(ctx.body?.script, 'Leitfaden', { max: 5000 }),
         greeting: str(ctx.body?.greeting, 'Erster Satz', { max: 500 }) || undefined,
@@ -448,7 +448,7 @@ export const voiceOutboundModule: Module = {
       if (b.voicemail_text !== undefined) s.voicemail_text = str(b.voicemail_text, 'Mailbox-Nachricht', { max: 1000 });
       if (b.caller_id !== undefined) {
         const n = b.caller_id ? normalizePhone(String(b.caller_id)) : '';
-        if (n && !((await app.services.callerIds?.allowed(ctx.locationId)) ?? (await telephonyConfig(app, ctx.locationId)).numbers).includes(n)) throw bad('Absendernummer: eine Twilio-Nummer oder eine bestätigte eigene Nummer');
+        if (n && !((await app.services.callerIds?.allowed(ctx.locationId)) ?? (await telephonyConfig(app, ctx.locationId)).numbers).includes(n)) throw bad('Sender number: a Twilio number or a verified own number');
         s.caller_id = n;
       }
       await db.run('INSERT INTO voice_ai_outbound_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(s), now());

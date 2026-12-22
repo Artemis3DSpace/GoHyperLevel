@@ -40,7 +40,7 @@ export const communityPwaModule: Module = {
     // --- files of the app -----------------------------------------------------------------------------------------------------------------
     const portalOf = async (key: string): Promise<PortalCtx> => {
       const p = await kitOf(app).portal.resolve(key);
-      if (!p) throw new HttpError(404, 'Diesen Mitgliederbereich gibt es nicht');
+      if (!p) throw new HttpError(404, 'This members’ area does not exist');
       return p;
     };
     router.get('/portal/:p/manifest.webmanifest', 'public', async (ctx) => {
@@ -62,7 +62,7 @@ export const communityPwaModule: Module = {
     router.get('/portal/:p/icon/:file', 'public', async (ctx): Promise<RawResult> => {
       const p = await portalOf(ctx.params.p);
       const kind = String(ctx.params.file).replace(/\.png$/, '') as IconKind;
-      if (!(kind in ICON_KINDS)) throw new HttpError(404, 'Symbol nicht gefunden');
+      if (!(kind in ICON_KINDS)) throw new HttpError(404, 'Symbol not found');
       return { __raw: true, status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' }, body: iconPng({ name: pwa(p).name, color: pwa(p).color, logo: String(p.logo ?? '') }, kind) };
     });
     router.get(`/portal/:p/${OFFLINE_PATH}`, 'public', async (ctx) => {
@@ -84,8 +84,8 @@ export const communityPwaModule: Module = {
       const p = await kit.portal.resolve(ctx.params.p);
       const m = p && (await kit.portal.memberOf(ctx, p));
       const k = raw();
-      if (!p || !m) throw new HttpError(401, 'Bitte neu anmelden');
-      if (!k) throw new HttpError(503, 'Benachrichtigungen sind auf diesem Server nicht eingerichtet');
+      if (!p || !m) throw new HttpError(401, 'Please log in again');
+      if (!k) throw new HttpError(503, 'Notifications are not set up on this server');
       if (ctx.req.headers['x-community-pwa'] !== '1' || (ctx.req.headers['sec-fetch-site'] && ctx.req.headers['sec-fetch-site'] !== 'same-origin')) throw new HttpError(403, 'Anfrage abgelehnt');
       return fn(p, m.contact.id, k);
     };
@@ -143,7 +143,7 @@ export const communityPwaModule: Module = {
       if (!(await pushPrefs(app, e.locationId, d.contactId)).dms) return;
       const g = (await db.get<any>(`SELECT g.* FROM community_groups g JOIN community_members m ON m.group_id = g.id AND m.contact_id = ? AND m.banned_at IS NULL WHERE g.location_id = ? AND g.status = 'active' ORDER BY g.position LIMIT 1`, d.contactId, e.locationId));
       if (!g) return;
-      await fire(e.locationId, d.contactId, String(d.from?.name ?? 'Neue Nachricht'), String(d.message?.text ?? ''), (await urlOf(g, d.contactId, { kind: 'dm', postId: d.threadId })), `dm-${d.threadId}`);
+      await fire(e.locationId, d.contactId, String(d.from?.name ?? 'New message'), String(d.message?.text ?? ''), (await urlOf(g, d.contactId, { kind: 'dm', postId: d.threadId })), `dm-${d.threadId}`);
     });
 
     // New posts for members who asked for all of them (off by default).

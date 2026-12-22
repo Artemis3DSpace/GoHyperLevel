@@ -100,7 +100,7 @@ export function crmActions(app: App): ActionDef[] {
         { key: 'source', label: 'Welcher Deal', type: 'select', options: [['current', 'The contact’s most recent open deal'], ['id', 'Deal-ID']], default: 'current' },
         { key: 'deal_id', label: 'Deal-ID', type: 'text', placeholder: '{{var.deal.id}}', showIf: { field: 'source', in: ['id'] } },
         { key: 'pipeline_id', label: 'Pipeline', type: 'pipeline' },
-        { key: 'stage_id', label: 'Neue Stufe', type: 'stage' },
+        { key: 'stage_id', label: 'New stage', type: 'stage' },
         { key: 'status', label: 'Neuer Status', type: 'select', options: [['', 'unchanged'], ['open', 'Open'], ['won', 'Gewonnen'], ['lost', 'Verloren'], ['abandoned', 'Aufgegeben']] },
         { key: 'lost_reason', label: 'Lost reason', type: 'text', placeholder: 'Price too high', showIf: { field: 'status', in: ['lost'] } },
         { key: 'name', label: 'Neuer Name', type: 'text' },

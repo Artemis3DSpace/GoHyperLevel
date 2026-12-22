@@ -56,6 +56,6 @@ export function clearAccountFailures(account: string): void {
 export function checkPasswordPolicy(v: unknown, field: string): string {
   const pw = str(v, field, { required: true });
   if (pw.length < 8) throw bad('Passwort braucht mindestens 8 Zeichen');
-  if (pw.length > 1024) throw bad('Passwort ist zu lang');
+  if (pw.length > 1024) throw bad('The password is too long');
   return pw;
 }

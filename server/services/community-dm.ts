@@ -103,7 +103,7 @@ const previewOf = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 140);
 
 function cleanBody(body: unknown): string {
   const s = String(body ?? '').replace(/\r\n?/g, '\n').trim();
-  if (!s) throw bad('Bitte eine Nachricht schreiben.');
+  if (!s) throw bad('Please write a message.');
   if (s.length > TEXT_MAX) throw bad(`Die Nachricht ist zu lang (höchstens ${TEXT_MAX} Zeichen).`);
   return s;
 }
@@ -137,7 +137,7 @@ export async function sendDm(app: App, locationId: string, from: string, to: str
     for (const g of groups) {
       const s = groupSettings(g);
       const r = applyWordFilter(text, s.word_filter, s.filter_mode);
-      if (r.blocked) throw bad('Deine Nachricht enthält Wörter, die hier nicht erlaubt sind.');
+      if (r.blocked) throw bad('Your message contains words that are not allowed here.');
       text = r.text;
     }
   }
@@ -175,7 +175,7 @@ export async function nameOf(app: App, locationId: string, contactId: string): P
   const pr = (await app.db.get<{ display_name: string }>('SELECT display_name FROM community_profiles WHERE location_id = ? AND contact_id = ?', locationId, contactId));
   if (pr?.display_name) return pr.display_name;
   const c = (await getContact(app, locationId, contactId));
-  return [c?.first_name, c?.last_name].filter(Boolean).join(' ') || 'Mitglied';
+  return [c?.first_name, c?.last_name].filter(Boolean).join(' ') || 'Member';
 }
 
 export async function markRead(app: App, threadId: string, contactId: string, at = now()) {
@@ -223,8 +223,8 @@ export async function messagesOf(app: App, threadId: string, since = '', limit =
 
 export async function reportMessage(app: App, locationId: string, reporter: string, messageId: string, reason: unknown) {
   const m = (await app.db.get<Message>('SELECT m.* FROM community_dm_messages m JOIN community_dm_threads t ON t.id = m.thread_id WHERE m.id = ? AND m.location_id = ? AND (t.contact_a = ? OR t.contact_b = ?)', messageId, locationId, reporter, reporter));
-  if (!m) throw new HttpError(404, 'Nachricht nicht gefunden');
-  if (m.sender_id === reporter) throw bad('Eigene Nachrichten kann man nicht melden.');
+  if (!m) throw new HttpError(404, 'Message not found');
+  if (m.sender_id === reporter) throw bad('You cannot report your own messages.');
   const r = (await app.db.run(
     'INSERT OR IGNORE INTO community_dm_reports (id, location_id, thread_id, message_id, reporter_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     id(),

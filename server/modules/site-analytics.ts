@@ -29,7 +29,7 @@ import type { Tool } from './mcp.js';
  */
 
 const BEATS = new Map<string, number[]>();
-const WIDGET_RANGES: [string, string][] = [['7', 'Letzte 7 Tage'], ['30', 'Letzte 30 Tage'], ['90', 'Letzte 90 Tage']];
+const WIDGET_RANGES: [string, string][] = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days']];
 
 export const siteAnalyticsModule: Module = {
   name: 'site-analytics',
@@ -62,7 +62,7 @@ export const siteAnalyticsModule: Module = {
 
     const funnelOr404 = async (ctx: Ctx, fid = ctx.params.id) => {
       const f = parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId)), ['settings']);
-      if (!f) throw notFound('Website nicht gefunden');
+      if (!f) throw notFound('Website not found');
       return f;
     };
 
@@ -289,7 +289,7 @@ export const siteAnalyticsModule: Module = {
       const { from, to } = (await rangeFrom(ctx, f.location_id));
       const { steps } = (await report(f, from, to));
       const csv = toCsv([
-        ['Schritt', 'Seite', 'Aufrufe', 'Besucher', 'Weiter zum nächsten Schritt', 'Absprung', 'Formulare', 'Termine', 'Käufe', 'Conversion', 'Umsatz (EUR)', 'Ø Sekunden', 'Ø Scroll %'],
+        ['Schritt', 'Seite', 'Aufrufe', 'Besucher', 'Continue to the next step', 'Absprung', 'Formulare', 'Dates', 'Purchases', 'Conversion', 'Umsatz (EUR)', 'Ø Sekunden', 'Ø Scroll %'],
         ...steps.map((s, i) => [i + 1, s.name, s.views, s.visitors, s.continued, `${Math.round(s.drop_off * 100)} %`, s.conversions.form, s.conversions.booking, s.conversions.purchase, `${(s.conv_rate * 100).toFixed(1).replace('.', ',')} %`, (s.revenue_cents / 100).toFixed(2).replace('.', ','), s.avg_seconds, s.avg_scroll]),
       ]);
       const r = text(`﻿${csv}`, 'text/csv; charset=utf-8');
@@ -341,7 +341,7 @@ export const siteAnalyticsModule: Module = {
         type: 'funnel_overview',
         source: 'site-analytics',
         label: 'Funnel-Auswertung',
-        description: 'Besucher, Conversion und Umsatz deiner Funnels und Websites im Vergleich – je Seite des Funnels siehst du den Absprung im Funnel-Editor.',
+        description: 'A comparison of visitors, conversions and revenue across your funnels and websites – for each page in the funnel, you can see the bounce rate in the Funnel Editor.',
         icon: 'funnels',
         category: 'zahlen',
         keywords: ['funnel', 'website', 'conversion', 'besucher', 'absprung'],
@@ -358,12 +358,12 @@ export const siteAnalyticsModule: Module = {
             columns: [
               { key: 'name', label: 'Funnel' },
               { key: 'visitors', label: 'Besucher', align: 'right' },
-              { key: 'reach', label: 'Bis zum Ende', align: 'right' },
+              { key: 'reach', label: 'Until the end', align: 'right' },
               { key: 'conv', label: 'Conversion', align: 'right' },
               { key: 'revenue', label: 'Umsatz', align: 'right' },
             ],
             rows: rows.map((r) => ({ name: r.name, visitors: r.visitors, reach: r.pages > 1 ? rate(r.reach_last) : '–', conv: rate(r.conv_rate), revenue: euro(r.revenue_cents) })),
-            empty: 'Noch keine Besucher gezählt – sobald deine Seiten aufgerufen werden, erscheinen sie hier.',
+            empty: 'No visitors have been counted yet – as soon as your pages are viewed, they’ll appear here.',
             url: 'funnels',
           };
         },
@@ -376,9 +376,9 @@ export const siteAnalyticsModule: Module = {
     const TOOLS: Tool[] = [
       {
         name: 'ghl_funnel_analytics',
-        title: 'Funnel-Auswertung (Schritte, Absprung, Umsatz)',
+        title: 'Funnel analysis (steps, bounce rate, revenue)',
         description:
-          'Auswertung je Seite (Schritt) eines Funnels oder einer Website: Besucher, Aufrufe, wie viele zum nächsten Schritt weitergingen (Absprung), Conversions (Formular, Termin, Kauf) mit Umsatz, Zeit auf der Seite, A/B-Test je Schritt und der Umsatz laut Attribution. Ohne funnel_id: Vergleich aller Funnels des Projekts. from/to als YYYY-MM-DD (Standard: letzte 30 Tage).',
+          'Analytics per page (step) of a funnel or website: visitors, views, how many moved on to the next step (drop-off), conversions (form, appointment, purchase) with revenue, time on page, A/B test per step and revenue by attribution. Without funnel_id: comparison of all the project\'s funnels. from/to as YYYY-MM-DD (default: last 30 days).',
         inputSchema: { type: 'object', properties: { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID' }, funnel_id: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' } }, required: ['location_id'], additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
         run: (call, a) => {

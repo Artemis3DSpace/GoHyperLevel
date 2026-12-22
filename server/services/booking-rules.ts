@@ -159,7 +159,7 @@ export function cleanReminders(input: unknown): Reminder[] {
 
 export function cleanAfter(input: unknown, prev: Partial<AfterMessage> | undefined, kind: 'followup' | 'noshow', at: string): AfterMessage {
   const b = (input ?? {}) as Record<string, unknown>;
-  const label = kind === 'followup' ? 'Nachfassen' : 'Nicht erschienen';
+  const label = kind === 'followup' ? 'Nachfassen' : 'No-show';
   const enabled = bool(b.enabled);
   const email = b.email === undefined ? true : bool(b.email);
   const sms = bool(b.sms);

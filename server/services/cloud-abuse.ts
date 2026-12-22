@@ -17,7 +17,7 @@ export const CATEGORIES: Record<string, string> = {
   csam: 'Darstellung von Kindesmissbrauch',
   other: 'Sonstiges',
 };
-export const REPORT_STATUS: Record<string, string> = { new: 'Neu', in_review: 'In Prüfung', actioned: 'Maßnahme ergriffen', rejected: 'Abgelehnt' };
+export const REPORT_STATUS: Record<string, string> = { new: 'Neu', in_review: 'In review', actioned: 'Actioned', rejected: 'Abgelehnt' };
 
 export interface ReportInput {
   category: string;

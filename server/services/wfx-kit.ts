@@ -80,7 +80,7 @@ export interface ActionMeta {
   needs?: string;
   /** Another app/connector provides it (shown as a badge). */
   app?: string;
-  /** Sample settings for "Beispiel einfügen" and the docs. */
+  /** Sample settings for "Insert example" and the docs. */
   sample?: Record<string, unknown>;
   /** Branch keys the step owns (container steps). */
   container?: boolean;

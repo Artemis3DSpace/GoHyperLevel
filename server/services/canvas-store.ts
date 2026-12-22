@@ -78,7 +78,7 @@ export async function accessOf(app: App, ctx: Ctx, b: BoardRow): Promise<Access 
 export async function loadBoard(app: App, ctx: Ctx, boardId: string, need: Access = 'view'): Promise<{ board: BoardRow; access: Access }> {
   const b = (await app.db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ? AND location_id = ?', boardId, ctx.locationId));
   const access = b ? (await accessOf(app, ctx, b)) : null;
-  if (!b || !access) throw notFound('Board nicht gefunden');
+  if (!b || !access) throw notFound('Board not found');
   if (RANK[access] < RANK[need]) throw new HttpError(403, need === 'owner' ? 'Nur die Besitzerin/der Besitzer des Boards (oder die Agentur) darf das' : 'Nur Lesezugriff auf dieses Board');
   if (need !== 'view' && ctx.scope === 'read') throw new HttpError(403, 'Diese Verbindung darf nur lesen');
   return { board: b, access };
@@ -204,7 +204,7 @@ export async function applyOps(app: App, ctx: Ctx, board: BoardRow, ops: OpIn[],
             }
           }
           results.push({ id: eid, status: 'ok', version: r.version + 1 });
-        } else results.push({ id: eid, status: 'error', error: 'op: add, update oder delete' });
+        } else results.push({ id: eid, status: 'error', error: 'op: add, update or delete' });
       } catch (e) {
         if (e instanceof SceneError || e instanceof HttpError) results.push({ id: eid, status: 'error', error: e.message });
         else throw e;
@@ -254,7 +254,7 @@ async function maybeAutoSnapshot(app: App, boardId: string, actor: Actor) {
 /** Replaces the board's content with a snapshot (as one batch: tombstones + restored elements). */
 export async function restoreSnapshot(app: App, ctx: Ctx, board: BoardRow, snapshotId: string, clientId?: string): Promise<ApplyResult> {
   const snap = (await app.db.get<{ elements: string; name: string }>('SELECT elements, name FROM canvas_snapshots WHERE id = ? AND board_id = ?', snapshotId, board.id));
-  if (!snap) throw notFound('Version nicht gefunden');
+  if (!snap) throw notFound('Version not found');
   const actor = (await actorOf(app, ctx));
   await createSnapshot(app, board.id, `Vor Wiederherstellung von „${snap.name}“`, false, actor);
   const want = JSON.parse(snap.elements) as CanvasElement[];
@@ -295,7 +295,7 @@ export interface AddInput {
  */
 export function planAdd(existing: CanvasElement[], input: AddInput, newId: () => string): { ops: OpIn[]; refs: Record<string, string> } {
   const list = (Array.isArray(input.elements) ? input.elements : []).slice(0, LIMITS.opsPerRequest);
-  if (!list.length) throw bad('elements: mindestens ein Element');
+  if (!list.length) throw bad('elements: at least one element');
   const refs: Record<string, string> = {};
   const byId = new Map(existing.map((e) => [e.id, e]));
   // ids first, so references work in any order
@@ -416,7 +416,7 @@ export function relayoutOps(existing: CanvasElement[], ids: string[] | undefined
   const want = ids?.length ? new Set(ids) : null;
   const pool = existing.filter((e) => !e.hidden && (!want || want.has(e.id)));
   const g = graphOfElements([...pool.filter((e) => e.type !== 'arrow' && e.type !== 'line' && (want || !e.frameId)), ...existing.filter((e) => e.type === 'arrow' || e.type === 'line')]);
-  if (!g.nodes.length) throw bad('Keine Formen zum Anordnen');
+  if (!g.nodes.length) throw bad('No shapes to arrange');
   const before = unionBox(g.nodes.map((n) => elementBox(existing.find((e) => e.id === n.id)!)))!;
   const pos = layoutGraph(g.nodes, g.edges, o);
   const ops: OpIn[] = g.nodes.map((n) => ({ op: 'update', id: n.id, props: { x: before.x + pos[n.id].x, y: before.y + pos[n.id].y } }));

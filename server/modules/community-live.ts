@@ -52,7 +52,7 @@ export const communityLiveModule: Module = {
     ui.head.push(() => CSS);
     const mustGroup = async (loc: string, gid: string) => {
       const g = (await getGroup(app, loc, gid));
-      if (!g) throw notFound('Gruppe nicht gefunden');
+      if (!g) throw notFound('Group not found');
       return g as unknown as { id: string; location_id: string; name: string; slug: string; [k: string]: any };
     };
 
@@ -90,12 +90,12 @@ export const communityLiveModule: Module = {
       const e = (await mustEvent(app, ctx.locationId, ctx.params.id));
       const g = (await mustGroup(ctx.locationId, e.group_id));
       const b = ctx.body ?? {};
-      if (!b.video_url && !b.video_upload) throw bad('Bitte einen Video-Link (YouTube, Vimeo, Loom oder MP4) oder einen hochgeladenen Upload angeben');
+      if (!b.video_url && !b.video_upload) throw bad('Please provide a video link (YouTube, Vimeo, Loom or MP4) or an uploaded file');
       const ch = b.channel_id ? (await db.get<any>('SELECT * FROM community_channels WHERE id = ? AND group_id = ?', String(b.channel_id), g.id)) : (await db.get<any>('SELECT * FROM community_channels WHERE group_id = ? AND admin_only = 0 ORDER BY position, created_at', g.id));
-      if (!ch) throw bad('Kanal nicht gefunden');
+      if (!ch) throw bad('Channel not found');
       const author: Author = { kind: 'team', userId: ctx.user?.id ?? (ctx.via ?? 'api'), name: ctx.user?.name || 'Team' };
       const prepared = await asyncMap(ui.postExtras, (h) => h.fromApi?.({ video_url: b.video_url, video_upload: b.video_upload }, g));
-      const post = (await createPost(app, g, ch, author, { title: b.title || `Aufzeichnung: ${e.title}`, body: b.body ?? `Hier ist die Aufzeichnung von „${e.title}“ zum Nachschauen.` }, { notifyAll: b.notify !== false }));
+      const post = (await createPost(app, g, ch, author, { title: b.title || `Aufzeichnung: ${e.title}`, body: b.body ?? `Here is the recording of “${e.title}” for you to watch.` }, { notifyAll: b.notify !== false }));
       (await asyncForEach(ui.postExtras, (h, i) => h.attach?.(post, g, prepared[i], 'team')));
       await db.run(
         `INSERT INTO community_event_ext (event_id, group_id, location_id, live, room, recording_post_id) VALUES (?, ?, ?, 0, '', ?)
@@ -128,7 +128,7 @@ export const communityLiveModule: Module = {
         const kit = kitOf(app);
         const e = (await db.get<any>('SELECT * FROM community_events WHERE id = ? AND group_id = ?', ctx.params.eid, g.id));
         const x = e && (await extOfEvent(app, e.id));
-        if (!e || !x?.live) return kit.errorPage(p, m, 'Diesen Live-Call gibt es nicht.', 404);
+        if (!e || !x?.live) return kit.errorPage(p, m, 'This live call is not available.', 404);
         const ph = phaseOf(e);
         const base = `${kit.gHref(p, g)}/live/${encodeURIComponent(e.id)}`;
         const joined = !!(await db.get('SELECT 1 FROM community_event_attendance WHERE event_id = ? AND contact_id = ?', e.id, m.contact.id));
@@ -154,9 +154,9 @@ export const communityLiveModule: Module = {
         if (ph === 'on') {
           body = `<p><span class="cm-pulse"></span><strong>Der Call läuft.</strong></p><form method="post" action="${base}/join">${kit.tokenInput(m)}<button class="btn" style="font-size:17px;padding:14px 28px">Jetzt beitreten</button></form><p class="muted small" style="margin:12px 0 0">Beim Beitreten wird der Raum auf ${escapeHtml(new URL((await jitsiBase(app, g))).host)} geladen. Kamera und Mikrofon fragt dein Browser erst dort ab.</p>`;
         } else if (ph === 'before') {
-          body = `<p>Der Raum öffnet ${OPEN_BEFORE_MIN} Minuten vor dem Start.</p><p>${ics}</p>`;
+          body = `<p>The venue opens ${OPEN_BEFORE_MIN} minutes before the start.</p><p>${ics}</p>`;
         } else {
-          body = rec ? `<p><strong>Die Aufzeichnung ist da.</strong></p><p><a class="btn" href="${kit.postHref(p, g, rec.id)}">Aufzeichnung ansehen</a></p>` : '<p>Der Call ist vorbei. Eine Aufzeichnung gibt es (noch) nicht.</p>';
+          body = rec ? `<p><strong>Die Aufzeichnung ist da.</strong></p><p><a class="btn" href="${kit.postHref(p, g, rec.id)}">Aufzeichnung ansehen</a></p>` : '<p>The call has finished. There is no recording (yet).</p>';
         }
         return kit.frame(
           p,
@@ -171,7 +171,7 @@ export const communityLiveModule: Module = {
         const kit = kitOf(app);
         const e = (await db.get<any>('SELECT * FROM community_events WHERE id = ? AND group_id = ?', ctx.params.eid, g.id));
         const x = e && (await extOfEvent(app, e.id));
-        if (!e || !x?.live) return kit.errorPage(p, m, 'Diesen Live-Call gibt es nicht.', 404);
+        if (!e || !x?.live) return kit.errorPage(p, m, 'This live call is not available.', 404);
         if (phaseOf(e) !== 'on') return redirect(`${kit.gHref(p, g)}/live/${encodeURIComponent(e.id)}`, 303);
         await recordAttendance(app, g, e, m.contact.id);
         return redirect(`${kit.gHref(p, g)}/live/${encodeURIComponent(e.id)}?in=1`, 303);

@@ -154,12 +154,12 @@ export const telephonyDniModule: Module = {
       }
       if (b.on_funnels !== undefined) out.on_funnels = b.on_funnels ? 1 : 0;
       if (b.exhausted !== undefined) {
-        if (b.exhausted !== 'fallback' && b.exhausted !== 'oldest') throw bad('Wenn alle Nummern vergeben sind: Ersatznummer oder älteste teilen');
+        if (b.exhausted !== 'fallback' && b.exhausted !== 'oldest') throw bad('When all numbers are taken: fallback number or share the oldest');
         out.exhausted = b.exhausted;
       }
       if (b.selector !== undefined) {
         const sel = String(b.selector ?? '').trim();
-        if (!SELECTOR.test(sel)) throw bad('CSS-Selektor enthält unerlaubte Zeichen');
+        if (!SELECTOR.test(sel)) throw bad('The CSS selector contains characters that are not allowed');
         out.selector = sel;
       }
       return out;
@@ -175,13 +175,13 @@ export const telephonyDniModule: Module = {
     });
     router.put('/api/telephony/dni/pools/:id', 'location', async (ctx) => {
       const p = (await poolRow(ctx.locationId, ctx.params.id));
-      if (!p) throw notFound('Pool nicht gefunden');
+      if (!p) throw notFound('Pool not found');
       await db.update('dni_pools', p.id, { ...cleanPool(ctx.body ?? {}, p), updated_at: now() }, ctx.locationId);
       return poolOut((await poolRow(ctx.locationId, p.id))!);
     });
     router.delete('/api/telephony/dni/pools/:id', 'location', async (ctx) => {
       const p = (await poolRow(ctx.locationId, ctx.params.id));
-      if (!p) throw notFound('Pool nicht gefunden');
+      if (!p) throw notFound('Pool not found');
       // The numbers stay (and keep their calls' history) as plain tracking numbers.
       await db.run(`UPDATE phone_numbers SET kind = 'tracking', pool_id = NULL, updated_at = ? WHERE location_id = ? AND pool_id = ?`, now(), ctx.locationId, p.id);
       await db.run('DELETE FROM dni_pools WHERE id = ?', p.id);
@@ -190,7 +190,7 @@ export const telephonyDniModule: Module = {
     /** Puts numbers of this sub-account into the pool (and takes the ones not listed out). */
     router.put('/api/telephony/dni/pools/:id/numbers', 'location', async (ctx) => {
       const p = (await poolRow(ctx.locationId, ctx.params.id));
-      if (!p) throw notFound('Pool nicht gefunden');
+      if (!p) throw notFound('Pool not found');
       const ids: string[] = (Array.isArray(ctx.body?.number_ids) ? ctx.body.number_ids : []).map(String).slice(0, 100);
       await db.tx(async () => {
         await db.run(`UPDATE phone_numbers SET kind = 'tracking', pool_id = NULL, updated_at = ? WHERE location_id = ? AND pool_id = ?`, now(), ctx.locationId, p.id);
@@ -339,7 +339,7 @@ export const telephonyDniModule: Module = {
       const ok = (s: string | null) => (s && /^\d{4}-\d\d-\d\d$/.test(s) ? s : '');
       const to = ok(ctx.query.get('to')) || today;
       const from = ok(ctx.query.get('from')) || ymdInTz(new Date(Date.parse(`${to}T12:00:00Z`) - 29 * 864e5), tz);
-      if (from > to) throw bad('„Von“ liegt nach „Bis“');
+      if (from > to) throw bad('“From” is after “To”');
       return { from, to, fromIso: zonedToUtc(from, '00:00', tz).toISOString(), toIso: new Date(zonedToUtc(to, '00:00', tz).getTime() + 864e5).toISOString() };
     };
     const report = async (ctx: Ctx) => {

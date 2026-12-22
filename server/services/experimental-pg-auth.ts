@@ -56,7 +56,7 @@ export function installExperimentalPgAuthentication(app: App, pg: PostgresContra
       if (!session || session.id !== ctx.user.id) throw new HttpError(401, 'Experimental session verification failed');
       await matchingUser(pg, schema, ctx.user);
     }
-    if (auth === 'location' && !(await pg.get(sql`SELECT id FROM ${locations} WHERE id = ${ctx.locationId}`))) throw new HttpError(404, 'Sub-Account nicht gefunden');
+    if (auth === 'location' && !(await pg.get(sql`SELECT id FROM ${locations} WHERE id = ${ctx.locationId}`))) throw new HttpError(404, 'Sub-account not found');
     ctx.res.setHeader('x-pghl-auth-source', 'postgresql-and-sqlite');
   };
 }

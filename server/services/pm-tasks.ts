@@ -138,7 +138,7 @@ const marks = (n: number) => Array.from({ length: n }, () => '?').join(',');
 
 export async function taskRow(app: App, locationId: string, taskId: string): Promise<TaskRow> {
   const t = (await app.db.get<TaskRow>('SELECT * FROM tasks WHERE id = ? AND location_id = ?', String(taskId ?? ''), locationId));
-  if (!t) throw notFound('Aufgabe nicht gefunden');
+  if (!t) throw notFound('Task not found');
   return t;
 }
 
@@ -325,7 +325,7 @@ export async function listTasks(app: App, locationId: string, f: TaskFilter, vie
       params.push(today, now());
     } else {
       const span = f.due === 'today' ? 1 : f.due === 'week' ? 7 : f.due === 'month' ? 30 : 0;
-      if (!span) throw bad('Fällig: overdue, today, week, month oder none');
+      if (!span) throw bad('Due: overdue, today, week, month or none');
       const w = dueWindow('t.due_at', today, addDaysYmd(today, span), tz);
       where.push(`t.due_at IS NOT NULL AND ${w.sql}`);
       params.push(...w.params);
@@ -398,10 +398,10 @@ export async function treeAround(app: App, locationId: string, ids: (string | nu
 function cleanChecklists(v: unknown): Checklist[] {
   if (v === undefined || v === null) return [];
   if (!Array.isArray(v)) throw bad('Checklisten: Liste erwartet');
-  if (v.length > 20) throw bad('Höchstens 20 Checklisten je Aufgabe');
+  if (v.length > 20) throw bad('At most 20 checklists per task');
   return v.map((c: any) => {
     const items = Array.isArray(c?.items) ? c.items : [];
-    if (items.length > 100) throw bad('Höchstens 100 Punkte je Checkliste');
+    if (items.length > 100) throw bad('At most 100 items per checklist');
     return {
       id: String(c?.id || newId(8)).slice(0, 40),
       title: str(c?.title, 'Checkliste', { max: 120 }) || 'Checkliste',
@@ -415,7 +415,7 @@ function cleanEstimate(b: any): number | null | undefined {
   if (v === undefined) return undefined;
   if (v === null || v === '') return null;
   const n = Math.round(Number(v));
-  if (!Number.isFinite(n) || n < 0 || n > 1_000_000) throw bad('Schätzung: Minuten zwischen 0 und 1.000.000');
+  if (!Number.isFinite(n) || n < 0 || n > 1_000_000) throw bad('Estimate: minutes between 0 and 1,000,000');
   return n;
 }
 
@@ -426,7 +426,7 @@ const nextPosition = async (app: App, projectId: string, parentId: string | null
 export function resolveStatus(statuses: StatusRow[], b: { status_id?: unknown; status?: unknown; category?: unknown }): StatusRow | undefined {
   if (b.status_id) {
     const s = statuses.find((x) => x.id === String(b.status_id));
-    if (!s) throw bad('Status gehört nicht zu diesem Projekt');
+    if (!s) throw bad('The status does not belong to this project');
     return s;
   }
   if (b.status) {
@@ -437,7 +437,7 @@ export function resolveStatus(statuses: StatusRow[], b: { status_id?: unknown; s
   }
   if (b.category) {
     const s = statusFor(statuses, String(b.category) as StatusCategory);
-    if (!s) throw bad('Kein Status in dieser Kategorie');
+    if (!s) throw bad('No status in this category');
     return s;
   }
   return undefined;
@@ -446,14 +446,14 @@ export function resolveStatus(statuses: StatusRow[], b: { status_id?: unknown; s
 async function datesOf(app: App, locationId: string, b: any, cur: { start_at: string | null; due_at: string | null; milestone: number }, milestone: boolean) {
   const tz = (await tzOf(app, locationId));
   let start = b.start_at !== undefined ? normDate(b.start_at, 'Start') : cur.start_at;
-  let due = b.due_at !== undefined ? normDate(b.due_at, 'Fällig') : cur.due_at;
+  let due = b.due_at !== undefined ? normDate(b.due_at, 'Due') : cur.due_at;
   // A milestone is a single day: its date is the due date.
   if (milestone) {
     if (b.start_at !== undefined && b.due_at === undefined && start) due = start;
     start = due ?? start;
     if (!due) due = start;
   }
-  if (start && due && (dayOf(start, tz) as string) > (dayOf(due, tz) as string)) throw bad('Der Start liegt nach dem Fälligkeitsdatum');
+  if (start && due && (dayOf(start, tz) as string) > (dayOf(due, tz) as string)) throw bad('The start is after the due date');
   return { start_at: start, due_at: due };
 }
 
@@ -493,13 +493,13 @@ export async function createTask(app: App, locationId: string, b: any, actor: Ac
   const { db } = app;
   const top = !opts.nested;
   const nested = opts.nested ?? { n: 0, created: [] };
-  if (++nested.n > 300) throw bad('Höchstens 300 Aufgaben auf einmal');
+  if (++nested.n > 300) throw bad('At most 300 tasks at once');
   const title = str(b.title, 'Titel', { required: true, max: MAX_TITLE });
   const defaultProject = await ensureDefaultProject(app, locationId);
   let parent: TaskRow | undefined;
   if (b.parent_id) {
     parent = (await db.get<TaskRow>('SELECT * FROM tasks WHERE id = ? AND location_id = ?', String(b.parent_id), locationId));
-    if (!parent) throw bad('Übergeordnete Aufgabe nicht gefunden');
+    if (!parent) throw bad('Parent task not found');
     if (b.project_id && b.project_id !== parent.project_id) throw bad('Unteraufgaben bleiben im Projekt der übergeordneten Aufgabe');
     try {
       assertParent((await treeAround(app, locationId, [parent.id])), '', parent.id);
@@ -509,7 +509,7 @@ export async function createTask(app: App, locationId: string, b: any, actor: Ac
     if (Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tasks WHERE parent_id = ?', parent.id))?.n) >= MAX_SUBTASKS_PER_TASK) throw bad(`Höchstens ${MAX_SUBTASKS_PER_TASK} Unteraufgaben je Aufgabe`);
   }
   const project = (await getProject(app, locationId, parent?.project_id ?? b.project_id ?? defaultProject));
-  if (project.status === 'archived') throw bad('Das Projekt ist archiviert');
+  if (project.status === 'archived') throw bad('The project is archived');
   const statuses = (await statusesOf(app, project.id));
   let status = resolveStatus(statuses, b);
   if (!status && (b.done === true || b.done === 1 || b.done === '1')) status = statusFor(statuses, 'done');
@@ -517,13 +517,13 @@ export async function createTask(app: App, locationId: string, b: any, actor: Ac
   let sectionId: string | null = parent?.section_id ?? null;
   if (b.section_id !== undefined) {
     sectionId = b.section_id ? String(b.section_id) : null;
-    if (sectionId && !(await db.get('SELECT 1 AS x FROM pm_sections WHERE id = ? AND project_id = ?', sectionId, project.id))) throw bad('Abschnitt gehört nicht zu diesem Projekt');
+    if (sectionId && !(await db.get('SELECT 1 AS x FROM pm_sections WHERE id = ? AND project_id = ?', sectionId, project.id))) throw bad('The section does not belong to this project');
   }
-  if (b.contact_id && !(await db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', String(b.contact_id), locationId))) throw bad('Kontakt nicht gefunden');
+  if (b.contact_id && !(await db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', String(b.contact_id), locationId))) throw bad('Contact not found');
   const milestone = !!b.milestone;
   const dates = (await datesOf(app, locationId, b, { start_at: null, due_at: null, milestone: 0 }, milestone));
   const rule = await anchoredRule(app, locationId, ruleFrom(b.recurrence), dates.due_at);
-  const assignees = (await cleanPeople(app, locationId, b.assignees ?? (b.assigned_to ? [b.assigned_to] : []), 'Zuständige'));
+  const assignees = (await cleanPeople(app, locationId, b.assignees ?? (b.assigned_to ? [b.assigned_to] : []), 'Assignees'));
   const watchers = (await cleanPeople(app, locationId, b.watchers, 'Beobachter'));
   if (actor.id && (actor.via === 'session' || actor.via === 'app') && !watchers.includes(actor.id)) watchers.push(actor.id);
   const done = status.category === 'done';
@@ -635,7 +635,7 @@ export async function updateTask(app: App, locationId: string, taskId: string, b
   // --- project move (subtasks follow; statuses are mapped by name, then category)
   if (b.project_id !== undefined && b.project_id !== cur.project_id) {
     const target = (await getProject(app, locationId, String(b.project_id)));
-    if (target.status === 'archived') throw bad('Das Projekt ist archiviert');
+    if (target.status === 'archived') throw bad('The project is archived');
     if (cur.parent_id && b.parent_id === undefined) patch.parent_id = null;
     projectId = target.id;
     moved = true;
@@ -653,7 +653,7 @@ export async function updateTask(app: App, locationId: string, taskId: string, b
   if (b.description !== undefined) patch.description = str(b.description, 'Beschreibung', { max: MAX_DESCRIPTION });
   if (b.contact_id !== undefined) {
     patch.contact_id = b.contact_id ? String(b.contact_id) : null;
-    if (patch.contact_id && !(await db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', patch.contact_id, locationId))) throw bad('Kontakt nicht gefunden');
+    if (patch.contact_id && !(await db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', patch.contact_id, locationId))) throw bad('Contact not found');
   }
   if (b.priority !== undefined) {
     const v = cleanPriority(b.priority);
@@ -687,7 +687,7 @@ export async function updateTask(app: App, locationId: string, taskId: string, b
     const pid = b.parent_id ? String(b.parent_id) : null;
     if (pid) {
       const p = (await db.get<TaskRow>('SELECT * FROM tasks WHERE id = ? AND location_id = ?', pid, locationId));
-      if (!p) throw bad('Übergeordnete Aufgabe nicht gefunden');
+      if (!p) throw bad('Parent task not found');
       if (p.project_id !== projectId) throw bad('Unteraufgaben bleiben im Projekt der übergeordneten Aufgabe');
       try {
         assertParent((await treeAround(app, locationId, [cur.id, pid])), cur.id, pid);
@@ -699,14 +699,14 @@ export async function updateTask(app: App, locationId: string, taskId: string, b
       const depRows = (await db.all<{ task_id: string; depends_on: string }>('SELECT task_id, depends_on FROM pm_dependencies WHERE task_id = ? OR depends_on = ?', cur.id, cur.id));
       const pm = (await treeAround(app, locationId, [cur.id, pid]));
       pm.set(cur.id, pid);
-      for (const d of depRows) if (related(pm, d.task_id, d.depends_on)) throw bad('Die Aufgabe hängt von ihrer neuen übergeordneten Aufgabe (oder umgekehrt) ab – erst die Abhängigkeit lösen');
+      for (const d of depRows) if (related(pm, d.task_id, d.depends_on)) throw bad('The task depends on its new parent task (or the other way round); resolve the dependency first');
       patch.parent_id = pid;
       if (b.section_id === undefined) patch.section_id = p.section_id;
     } else patch.parent_id = null;
   }
   if (b.section_id !== undefined) {
     const s = b.section_id ? String(b.section_id) : null;
-    if (s && !(await db.get('SELECT 1 AS x FROM pm_sections WHERE id = ? AND project_id = ?', s, projectId))) throw bad('Abschnitt gehört nicht zu diesem Projekt');
+    if (s && !(await db.get('SELECT 1 AS x FROM pm_sections WHERE id = ? AND project_id = ?', s, projectId))) throw bad('The section does not belong to this project');
     patch.section_id = s;
   }
 
@@ -743,15 +743,15 @@ export async function updateTask(app: App, locationId: string, taskId: string, b
   let nextAssignees: string[] | undefined;
   if (b.assignees !== undefined || b.assigned_to !== undefined || b.add_assignees !== undefined || b.remove_assignees !== undefined) {
     const curList = before.assignees.map((a) => a.id);
-    if (b.assignees !== undefined) nextAssignees = (await cleanPeople(app, locationId, b.assignees, 'Zuständige'));
-    else if (b.assigned_to !== undefined) nextAssignees = (await cleanPeople(app, locationId, b.assigned_to ? [b.assigned_to] : [], 'Zuständige'));
+    if (b.assignees !== undefined) nextAssignees = (await cleanPeople(app, locationId, b.assignees, 'Assignees'));
+    else if (b.assigned_to !== undefined) nextAssignees = (await cleanPeople(app, locationId, b.assigned_to ? [b.assigned_to] : [], 'Assignees'));
     else nextAssignees = curList;
-    if (b.add_assignees !== undefined) nextAssignees = [...new Set([...nextAssignees, ...(await cleanPeople(app, locationId, b.add_assignees, 'Zuständige'))])];
+    if (b.add_assignees !== undefined) nextAssignees = [...new Set([...nextAssignees, ...(await cleanPeople(app, locationId, b.add_assignees, 'Assignees'))])];
     if (b.remove_assignees !== undefined) {
       const rm = new Set((Array.isArray(b.remove_assignees) ? b.remove_assignees : []).map(String));
       nextAssignees = nextAssignees.filter((u) => !rm.has(u));
     }
-    if (nextAssignees.length > 20) throw bad('Zuständige: höchstens 20 Personen');
+    if (nextAssignees.length > 20) throw bad('Assignees: at most 20 people');
   }
 
   const noChange = !Object.keys(patch).length && !nextAssignees && b.watchers === undefined && b.add_watchers === undefined && b.remove_watchers === undefined;
@@ -907,7 +907,7 @@ export async function addDependency(app: App, locationId: string, taskId: string
   const { db } = app;
   const task = (await taskRow(app, locationId, taskId));
   const on = (await taskRow(app, locationId, String(b.depends_on ?? b.on ?? '')));
-  if (task.project_id !== on.project_id) throw bad('Abhängigkeiten gibt es nur innerhalb eines Projekts');
+  if (task.project_id !== on.project_id) throw bad('Dependencies only exist within one project');
   try {
     const type = cleanDepType(b.type);
     const lag = cleanLag(b.lag);
@@ -927,7 +927,7 @@ export async function addDependency(app: App, locationId: string, taskId: string
 
 export async function updateDependency(app: App, locationId: string, depId: string, b: any) {
   const d = (await app.db.get<any>('SELECT * FROM pm_dependencies WHERE id = ? AND location_id = ?', depId, locationId));
-  if (!d) throw notFound('Abhängigkeit nicht gefunden');
+  if (!d) throw notFound('Dependency not found');
   try {
     const patch: Record<string, any> = {};
     if (b.type !== undefined) patch.type = cleanDepType(b.type);
@@ -965,7 +965,7 @@ export async function moveTaskDates(app: App, locationId: string, taskId: string
   };
   const start = b.start === undefined ? (dayOf(t.start_at, tz) ?? null) : ymd(b.start, 'Start');
   const due = b.due === undefined ? (dayOf(t.due_at, tz) ?? null) : ymd(b.due, 'Ende');
-  if (start && due && start > due) throw bad('Der Start liegt nach dem Ende');
+  if (start && due && start > due) throw bad('The start is after the end');
   const patch = { start_at: start ? withDay(t.start_at, start, tz) : null, due_at: due ? withDay(t.due_at, due, tz) : null, updated_at: now() };
   const shiftedIds: string[] = [];
   let blocked: string[] = [];
@@ -1014,8 +1014,8 @@ export interface BulkInput {
 /** Edits many tasks the same way (list view): status, people, priority, dates, tags, project, section; or deletes them. */
 export async function bulkTasks(app: App, locationId: string, b: BulkInput, actor: Actor): Promise<{ updated: number; failed: { id: string; error: string }[] }> {
   const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter(Boolean);
-  if (!ids.length) throw bad('Keine Aufgaben ausgewählt');
-  if (ids.length > 500) throw bad('Höchstens 500 Aufgaben auf einmal');
+  if (!ids.length) throw bad('No tasks selected');
+  if (ids.length > 500) throw bad('At most 500 tasks at once');
   let updated = 0;
   const failed: { id: string; error: string }[] = [];
   for (const tid of ids) {
@@ -1028,7 +1028,7 @@ export async function bulkTasks(app: App, locationId: string, b: BulkInput, acto
           const rm = new Set(cleanTags(b.remove_tags).map((x) => x.toLowerCase()));
           patch.tags = cleanTags([...cur.filter((x) => !rm.has(x.toLowerCase())), ...cleanTags(b.add_tags)]);
         }
-        if (!Object.keys(patch).length) throw bad('Nichts zu ändern');
+        if (!Object.keys(patch).length) throw bad('Nothing to change');
         await updateTask(app, locationId, tid, patch, actor);
       }
       updated++;

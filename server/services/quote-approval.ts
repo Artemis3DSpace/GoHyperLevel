@@ -109,19 +109,19 @@ export async function saveRule(app: App, loc: string, b: any): Promise<ApprovalR
   }
   if (b.max_discount_percent !== undefined) {
     const n = b.max_discount_percent === null || b.max_discount_percent === '' ? null : Number(b.max_discount_percent);
-    if (n !== null && (!Number.isFinite(n) || n < 0 || n > 100)) throw bad('Rabattgrenze: Prozent zwischen 0 und 100');
+    if (n !== null && (!Number.isFinite(n) || n < 0 || n > 100)) throw bad('Discount limit: per cent between 0 and 100');
     next.max_discount_percent = n === null ? null : r1(n);
   }
   if (b.approver_role !== undefined) {
-    if (!(APPROVER_ROLES as readonly string[]).includes(b.approver_role)) throw bad('Rolle: admin, leitung, finance oder team_lead');
+    if (!(APPROVER_ROLES as readonly string[]).includes(b.approver_role)) throw bad('Role: admin, leitung, finance or team_lead');
     next.approver_role = b.approver_role;
   }
   if (b.team_id !== undefined) next.team_id = b.team_id ? String(b.team_id) : null;
   if (b.self_approve !== undefined) next.self_approve = !!b.self_approve;
   if (next.approver_role === 'team_lead') {
-    if (!next.team_id || !(await app.db.get('SELECT 1 AS x FROM sales_teams WHERE id = ? AND location_id = ?', next.team_id, loc))) throw bad('Vertriebsteam für die Teamleitung wählen');
+    if (!next.team_id || !(await app.db.get('SELECT 1 AS x FROM sales_teams WHERE id = ? AND location_id = ?', next.team_id, loc))) throw bad('Choose the sales team for the team lead');
   } else next.team_id = null;
-  if (next.enabled && next.min_net_cents === null && next.max_discount_percent === null) throw bad('Betrags- oder Rabattgrenze angeben');
+  if (next.enabled && next.min_net_cents === null && next.max_discount_percent === null) throw bad('Give an amount or discount limit');
   await app.db.run('INSERT INTO quote_approval_rules (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', loc, JSON.stringify(next), now());
   return next;
 }

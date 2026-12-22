@@ -64,7 +64,7 @@ export const CLAUDE_IMPORT_TOOL: Tool = {
     type: 'object',
     properties: {
       name: { type: 'string', description: 'Claude project name = sub-account name' },
-      location_id: { type: 'string', description: 'Existing sub-account instead of searching by name' },
+      location_id: { type: 'string', description: 'Existing sub-account rather than searching by name' },
       instructions: { type: 'string', description: 'The project instructions (Custom Instructions)' },
       description: { type: 'string' },
       files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' }, data: { type: 'string' }, mime: { type: 'string' } }, required: ['path'] } },
@@ -76,7 +76,7 @@ export const CLAUDE_IMPORT_TOOL: Tool = {
   agencyOnly: true,
   run: async (call, a) => {
     const name = String(a.name).trim().slice(0, 120);
-    if (!name) throw new HttpError(400, 'name fehlt');
+    if (!name) throw new HttpError(400, 'name missing');
     const files: Json[] = Array.isArray(a.files) ? a.files : [];
     const links: Json[] = Array.isArray(a.links) ? a.links : [];
     if (files.some((f) => !f || typeof f !== 'object' || Array.isArray(f))) throw new HttpError(400, 'files: a list of objects {path, content} expected');

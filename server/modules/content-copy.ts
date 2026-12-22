@@ -66,7 +66,7 @@ export const contentCopyModule: Module = {
             id: id(),
             location_id: loc,
             funnel_id: fid,
-            title: String(p.title ?? 'Beitrag').slice(0, 200),
+            title: String(p.title ?? 'Post').slice(0, 200),
             slug,
             excerpt: String(p.excerpt ?? '').slice(0, 600),
             cover_image: String(p.cover_image ?? '').slice(0, 1000),
@@ -185,11 +185,11 @@ export const contentCopyModule: Module = {
     /** Copy one course (modules, lessons, downloads – no members or progress) into another sub-account. */
     router.post('/api/courses/:id/copy', 'location', async (ctx) => {
       const c = (await db.get('SELECT id FROM courses WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!c) throw notFound('Kurs nicht gefunden');
+      if (!c) throw notFound('Course not found');
       const target = str(ctx.body?.location_id, 'Ziel-Sub-Account') || ctx.locationId;
       const u = ctx.user;
-      if (!(await app.location(target))) throw notFound('Sub-Account nicht gefunden');
-      if (ctx.viaApiKey ? target !== ctx.locationId : u && u.role !== 'admin' && !u.locations.includes(target)) throw new HttpError(403, 'Kein Zugriff auf den Ziel-Sub-Account');
+      if (!(await app.location(target))) throw notFound('Sub-account not found');
+      if (ctx.viaApiKey ? target !== ctx.locationId : u && u.role !== 'admin' && !u.locations.includes(target)) throw new HttpError(403, 'No access to the target sub-account');
       return (await applySnapshot(app, target, (await exportSnapshot(app, ctx.locationId, { courseIds: [c.id] }))));
     });
   },

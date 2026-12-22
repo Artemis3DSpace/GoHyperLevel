@@ -92,10 +92,10 @@ export const magicLinkModule: Module = {
 
     router.post('/api/auth/magic-link', 'public', async (ctx) => {
       const h = await lp().hostInfo(ctx);
-      if (!hostMethods(await lp().get(), h.locationId).magic_link) throw new HttpError(403, 'Anmelden per E-Mail-Link ist hier ausgeschaltet');
-      if (throttleIp(ctx.ip)) throw new HttpError(429, 'Zu viele Anfragen – bitte in ein paar Minuten noch einmal');
+      if (!hostMethods(await lp().get(), h.locationId).magic_link) throw new HttpError(403, 'Signing in by email link is turned off here');
+      if (throttleIp(ctx.ip)) throw new HttpError(429, 'Too many requests; please try again in a few minutes');
       const email = str(ctx.body.email, 'E-Mail', { required: true, max: 200 }).toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) throw new HttpError(400, 'Bitte eine gültige E-Mail-Adresse angeben');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) throw new HttpError(400, 'Please enter a valid email address');
       const sso = await app.services.ssoEnforced?.(email);
       if (sso && !lp().breakGlass()) throw new HttpError(403, `Für @${emailDomain(email)} ist die Anmeldung über „${sso.label}“ vorgeschrieben`);
       const answer = { ok: true, message: 'Wenn es ein Konto für diese Adresse gibt, ist der Link unterwegs. Er gilt 15 Minuten.' };
@@ -119,7 +119,7 @@ export const magicLinkModule: Module = {
     /** Who the link signs in (shown before the click), without using it up. */
     router.post('/api/auth/magic-link/peek', 'public', async (ctx) => {
       const row = (await valid(ctx.body.token));
-      if (!usable(row)) throw new HttpError(410, 'Dieser Link ist abgelaufen oder wurde schon benutzt – fordere einfach einen neuen an');
+      if (!usable(row)) throw new HttpError(410, 'This link has expired or was already used – just request a new one');
       return { email: row.email, invite: row.kind === 'invite' };
     });
 
@@ -127,13 +127,13 @@ export const magicLinkModule: Module = {
       const t = String(ctx.body.token ?? '');
       const row = (await valid(t));
       if (!usable(row) || !(await db.run('UPDATE magic_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?', now(), row.token_hash, now())).changes) {
-        throw new HttpError(410, 'Dieser Link ist abgelaufen oder wurde schon benutzt – fordere einfach einen neuen an');
+        throw new HttpError(410, 'This link has expired or was already used – just request a new one');
       }
       let user = (await db.get('SELECT * FROM users WHERE email = ?', row.email));
-      if (user && row.user_id && user.id !== row.user_id) throw new HttpError(410, 'Dieser Link gilt nicht mehr');
+      if (user && row.user_id && user.id !== row.user_id) throw new HttpError(410, 'This link is no longer valid');
       if (!user) {
         user = await lp().provision(row.email, '', row.kind === 'invite' ? 'Einladung' : 'E-Mail-Link');
-        if (!user) throw new HttpError(403, 'Für diese Adresse gibt es kein Konto');
+        if (!user) throw new HttpError(403, 'There is no account for this address');
       }
       await db.run('UPDATE magic_links SET used_at = ? WHERE email = ? AND used_at IS NULL AND kind = ?', now(), row.email, 'login');
       return lp().finish(ctx, user, { method: 'magic', next: row.next });

@@ -62,35 +62,35 @@ const upcomingList = async (app: App, w: Webinar, at: Date) => upcomingSessions(
 export async function registerContact(app: App, w: Webinar, input: RegisterInput): Promise<Registered> {
   const at = nowOf(app);
   const tz = isValidTz(String(input.tz ?? '')) ? String(input.tz) : (await webinarTz(app, w));
-  if (w.status !== 'published') throw new HttpError(409, 'Dieses Webinar ist noch nicht veröffentlicht');
+  if (w.status !== 'published') throw new HttpError(409, 'This webinar is not published yet');
 
   // 1) the person (an error about the input comes before the search for a seat)
   let contact: Contact | undefined;
   if (input.contact_id) {
     contact = (await getContact(app, w.location_id, input.contact_id));
-    if (!contact) throw bad('Kontakt nicht gefunden');
-    if (!contact.email) throw bad('Der Kontakt hat keine E-Mail-Adresse – ohne sie kann es keine Bestätigung geben');
+    if (!contact) throw bad('Contact not found');
+    if (!contact.email) throw bad('The contact has no email address; without it there can be no confirmation');
   } else {
     const email = normalizeEmail(input.email);
-    if (!EMAIL.test(email)) throw bad('Bitte eine gültige E-Mail-Adresse angeben');
-    if (!String(input.first_name ?? input.name ?? '').trim()) throw bad('Bitte den Vornamen angeben');
+    if (!EMAIL.test(email)) throw bad('Please enter a valid email address');
+    if (!String(input.first_name ?? input.name ?? '').trim()) throw bad('Please give the first name');
   }
 
   // 2) the session
   let start = String(input.session ?? '').trim();
   let kind: SessionKind;
   if (start === 'ondemand' || (!start && w.schedule.ondemand.enabled && !w.schedule.fixed.enabled && !w.schedule.dates.length && !w.schedule.jit.enabled)) {
-    if (!w.schedule.ondemand.enabled) throw bad('„Sofort starten“ ist für dieses Webinar nicht eingerichtet');
+    if (!w.schedule.ondemand.enabled) throw bad('“Start now” is not set up for this webinar');
     start = sessionKey(at.getTime());
     kind = 'ondemand';
   } else {
     if (!start) {
       const next = (await asyncFind((await upcomingList(app, w, at)), async (s) => s.kind !== 'ondemand' && !(w.schedule.max_per_session > 0 && (await countFor(app, w.id, s.start)) >= w.schedule.max_per_session)));
-      if (!next) throw new HttpError(409, 'Zurzeit ist kein Termin buchbar');
+      if (!next) throw new HttpError(409, 'No date can be booked at the moment');
       start = next.start;
     }
     const k = offersSession(w.schedule, (await locationTz(app, w.location_id)), start, at);
-    if (!k) throw bad('Diesen Termin gibt es nicht (mehr) – bitte einen anderen wählen');
+    if (!k) throw bad('This date no longer exists; please choose another');
     kind = k;
   }
 
@@ -107,7 +107,7 @@ export async function registerContact(app: App, w: Webinar, input: RegisterInput
     if (have) return (await reuse(app, w, have, contact, tz));
   }
   const max = w.schedule.max_per_session;
-  if (kind !== 'ondemand' && max > 0 && (await countFor(app, w.id, start)) >= max) throw new HttpError(409, 'Dieser Termin ist leider ausgebucht – bitte einen anderen wählen');
+  if (kind !== 'ondemand' && max > 0 && (await countFor(app, w.id, start)) >= max) throw new HttpError(409, 'Sorry, this date is fully booked; please choose another');
 
   if (!contact) {
     const r = (await upsertContact(
@@ -282,7 +282,7 @@ const REMINDER_GRACE_MS = 20 * 60_000;
 /**
  * Sends the reminders that are due: for every registration of a coming session, each configured reminder once per channel.
  * Reminders whose moment lay before the person registered (or too long ago) are skipped – nobody gets "24 hours before"
- * a minute after signing up. E-mail and SMS go through the sub-account's senders and respect "Nicht stören".
+ * a minute after signing up. E-mail and SMS go through the sub-account's senders and respect "Do not disturb".
  */
 export async function sendDueReminders(app: App, at = nowOf(app)): Promise<number> {
   const nowMs = at.getTime();

@@ -46,7 +46,7 @@ const TOOLS: Tool[] = [
     name: 'ghl_follow_ups',
     title: 'Wiedervorlagen',
     description:
-      'Kontakte auf Wiedervorlage: state=due (Datum erreicht – jetzt bearbeiten), waiting (noch zurückgestellt) oder all. Setzen/aufheben: ghl_update_contact mit follow_up_at (Datum YYYY-MM-DD oder Zeitpunkt, null hebt auf) und follow_up_note.',
+      'Contacts due for follow-up: state=due (date reached – process now), waiting (still on hold) or all. Set/clear: ghl_update_contact with follow_up_at (date YYYY-MM-DD or time; null clears) and follow_up_note.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, state: { type: 'string', enum: ['due', 'waiting', 'all'] } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/follow-ups?state=${ENC(a.state ?? 'due')}`, { location: a.location_id }),
@@ -74,16 +74,16 @@ export const contactFollowupModule: Module = {
 
     const contactOf = async (ctx: Ctx) => {
       const c = (await getContact(app, ctx.locationId!, ctx.params.id));
-      if (!c) throw notFound('Kontakt nicht gefunden');
+      if (!c) throw notFound('Contact not found');
       return c;
     };
     /** A day ("2026-11-20") means the start of that day in the sub-account's time zone. */
     const dueOf = async (ctx: Ctx, v: unknown): Promise<string> => {
-      const s = str(v, 'Datum', { required: true, max: 40 });
+      const s = str(v, 'Date', { required: true, max: 40 });
       const tz = (await app.location(ctx.locationId!))?.timezone || 'Europe/Berlin';
       const d = DAY.test(s) ? zonedToUtc(s, '00:00', tz) : new Date(s);
-      if (Number.isNaN(d.getTime())) throw bad('Datum: YYYY-MM-DD oder ISO-Zeitpunkt');
-      if (d.getTime() > Date.now() + 5 * 365 * 86_400_000) throw bad('Wiedervorlage höchstens 5 Jahre im Voraus');
+      if (Number.isNaN(d.getTime())) throw bad('Date: YYYY-MM-DD or ISO timestamp');
+      if (d.getTime() > Date.now() + 5 * 365 * 86_400_000) throw bad('Resubmission no more than 5 years in advance');
       return d.toISOString();
     };
     const get = async (contactId: string) => (await db.get<FollowUp>('SELECT * FROM contact_followups WHERE contact_id = ?', contactId));
@@ -100,7 +100,7 @@ export const contactFollowupModule: Module = {
         contact_id: c.id,
         location_id: ctx.locationId!,
         due_at: (await dueOf(ctx, b.at ?? b.due_at)),
-        note: str(b.note, 'Notiz', { max: 500 }) ?? '',
+        note: str(b.note, 'Note', { max: 500 }) ?? '',
         set_by: ctx.user?.id ?? null,
         set_by_name: (ctx.user?.name ?? (ctx.viaApiKey ? 'API' : '')).slice(0, 200),
         created_at: now(),
@@ -116,7 +116,7 @@ export const contactFollowupModule: Module = {
     });
     router.get('/api/follow-ups', 'location', async (ctx) => {
       const state = ctx.query.get('state') ?? 'due';
-      if (!['due', 'waiting', 'all'].includes(state)) throw bad('state: due, waiting oder all');
+      if (!['due', 'waiting', 'all'].includes(state)) throw bad('state: due, waiting or all');
       const cond = state === 'due' ? 'AND f.due_at <= ?' : state === 'waiting' ? 'AND f.due_at > ?' : 'AND CAST(? AS TEXT) IS NOT NULL';
       return (await db
         .all<FollowUp & { first_name: string; last_name: string; email: string; phone: string }>(

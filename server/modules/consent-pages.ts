@@ -30,10 +30,10 @@ const plain = (title: string, text: string, status = 200): RawResult =>
   ((r) => ((r.headers['cache-control'] = 'no-store'), (r.headers['x-robots-tag'] = 'noindex'), (r.headers['content-security-policy'] = CSP), r))(html(publicPage({ title, body: `<div class="wrap"><div class="card"><h1>${escapeHtml(title)}</h1><p class="muted">${escapeHtml(text)}</p></div></div>` }), status));
 
 const PHRASE: Record<string, string> = {
-  newsletter: 'den Newsletter',
-  marketing: 'Angebote und Neuigkeiten',
+  newsletter: 'the newsletter',
+  marketing: 'Offers and news',
   webinar: 'Hinweise zu Webinaren',
-  community: 'Nachrichten aus der Community',
+  community: 'News from the community',
 };
 
 export const consentPagesModule: Module = {
@@ -54,13 +54,13 @@ export const consentPagesModule: Module = {
 
     router.get('/consent/confirm/:token', 'public', async (ctx) => {
       const f = await doiOf(ctx.params.token);
-      if (!f) return plain('Link ungültig', 'Dieser Bestätigungslink ist nicht gültig.', 404);
+      if (!f) return plain('Invalid link', 'This confirmation link is not valid.', 404);
       const { d, v } = f;
       const loc = (await app.location(d.location_id))!;
       const s = (await settingsOf(app, d.location_id)).doi.page;
       const vars = (await pageVars(d)) ?? { location: { name: loc.name }, purpose_text: 'Nachrichten' };
       if (d.status === 'confirmed') return shell(loc, s.success_title, `<h1>${escapeHtml(render(s.success_title, vars))}</h1><p>${escapeHtml(render(s.success_text, vars))}</p>`);
-      if (d.status === 'cancelled') return shell(loc, 'Nicht mehr gültig', '<h1>Nicht mehr gültig</h1><p class="muted">Diese Anfrage wurde zurückgezogen. Es ist keine Bestätigung nötig.</p>', 410);
+      if (d.status === 'cancelled') return shell(loc, 'No longer valid', '<h1>Nicht mehr gültig</h1><p class="muted">Diese Anfrage wurde zurückgezogen. Es ist keine Bestätigung nötig.</p>', 410);
       if (v.expired || d.status === 'expired' || Date.parse(d.expires_at) <= Date.now()) return shell(loc, s.expired_title, `<h1>${escapeHtml(render(s.expired_title, vars))}</h1><p class="muted">${escapeHtml(render(s.expired_text, vars))}</p>`, 410);
       return shell(loc, s.title, `<h1>${escapeHtml(render(s.title, vars))}</h1><p>${escapeHtml(render(s.text, vars))}</p>
 <form method="post" action="/consent/confirm/${escapeHtml(encodeURIComponent(ctx.params.token))}" style="margin-top:18px"><button type="submit" style="width:100%">${escapeHtml(render(s.button, vars))}</button></form>
@@ -69,7 +69,7 @@ export const consentPagesModule: Module = {
 
     router.post('/consent/confirm/:token', 'public', async (ctx) => {
       const f = await doiOf(ctx.params.token);
-      if (!f) return plain('Link ungültig', 'Dieser Bestätigungslink ist nicht gültig.', 404);
+      if (!f) return plain('Invalid link', 'This confirmation link is not valid.', 404);
       const loc = (await app.location(f.d.location_id))!;
       const s = (await settingsOf(app, f.d.location_id)).doi.page;
       const vars = (await pageVars(f.d)) ?? { location: { name: loc.name }, purpose_text: 'Nachrichten' };
@@ -78,7 +78,7 @@ export const consentPagesModule: Module = {
       if (!r.ok) {
         return r.reason === 'expired'
           ? shell(loc, s.expired_title, `<h1>${escapeHtml(render(s.expired_title, vars))}</h1><p class="muted">${escapeHtml(render(s.expired_text, vars))}</p>`, 410)
-          : shell(loc, 'Nicht mehr gültig', '<h1>Nicht mehr gültig</h1><p class="muted">Diese Anfrage wurde zurückgezogen. Es ist keine Bestätigung nötig.</p>', 410);
+          : shell(loc, 'No longer valid', '<h1>Nicht mehr gültig</h1><p class="muted">Diese Anfrage wurde zurückgezogen. Es ist keine Bestätigung nötig.</p>', 410);
       }
       if (s.redirect_url && !r.already) return redirect(s.redirect_url, 303);
       return shell(loc, s.success_title, `<h1>${escapeHtml(render(s.success_title, vars))}</h1><p>${escapeHtml(render(s.success_text, vars))}</p>`);
@@ -117,7 +117,7 @@ export const consentPagesModule: Module = {
         })
         .join('');
       const inner = `<h1>Deine Einstellungen</h1>
-<p class="muted">${escapeHtml(c.first_name ? `Hallo ${c.first_name}, hier` : 'Hier')} legst du fest, was du von ${escapeHtml(loc.name)} bekommst${c.email ? ` (${escapeHtml(maskMail(c.email))})` : ''}. Du kannst deine Einwilligung jederzeit mit Wirkung für die Zukunft ändern oder widerrufen.</p>
+<p class="muted">${escapeHtml(c.first_name ? `Hello ${c.first_name}, here` : 'Here')} legst du fest, was du von ${escapeHtml(loc.name)} bekommst${c.email ? ` (${escapeHtml(maskMail(c.email))})` : ''}. Du kannst deine Einwilligung jederzeit mit Wirkung für die Zukunft ändern oder widerrufen.</p>
 ${note ? `<p class="ok">${escapeHtml(note)}</p>` : ''}
 ${c.dnd ? '<p class="muted"><strong>Aktuell bekommst du von uns keine Werbung</strong> (abgemeldet). Wenn du etwas wieder aktivierst, schicken wir dir wieder Nachrichten.</p>' : ''}
 <form method="post" action="${escapeHtml(base)}">
@@ -125,38 +125,38 @@ ${body || '<p class="muted">Es gibt nichts einzustellen – zu deinem Kontakt si
 <div class="row" style="margin-top:18px"><button type="submit" name="do" value="save">Speichern</button><button type="submit" name="do" value="none" class="btn secondary" style="background:#fff;color:#111827;border:1px solid #e5e7eb">Alles abbestellen</button></div>
 </form>
 <p class="muted" style="font-size:12px;margin-bottom:0">Service-Nachrichten zu deinen Aufträgen und Terminen (Rechnung, Terminbestätigung) bekommst du weiterhin – sie sind keine Werbung.</p>`;
-      return shell(loc, 'Deine Einstellungen', inner);
+      return shell(loc, 'Your settings', inner);
     };
 
     router.get('/consent/p/:id/:token', 'public', async (ctx) => {
       const f = (await lookup(ctx));
-      if (!f) return plain('Link ungültig', 'Dieser Link ist nicht gültig.', 404);
-      return prefPage(ctx, f.c, f.loc, ctx.query.get('saved') === '1' ? 'Gespeichert.' : ctx.query.get('none') === '1' ? 'Du bekommst keine Werbung mehr von uns.' : '');
+      if (!f) return plain('Invalid link', 'This link is invalid.', 404);
+      return prefPage(ctx, f.c, f.loc, ctx.query.get('saved') === '1' ? 'Saved.' : ctx.query.get('none') === '1' ? 'You will no longer receive any adverts from us.' : '');
     });
 
     router.post('/consent/p/:id/:token', 'public', async (ctx) => {
       const f = (await lookup(ctx));
-      if (!f) return plain('Link ungültig', 'Dieser Link ist nicht gültig.', 404);
+      if (!f) return plain('Invalid link', 'This link is invalid.', 404);
       const { c, loc } = f;
       const back = `/consent/p/${encodeURIComponent(c.id)}/${encodeURIComponent(ctx.params.token)}`;
       const meta = metaOf(ctx);
-      const source = { kind: 'preferences', label: 'Einstellungsseite in einer E-Mail' };
+      const source = { kind: 'preferences', label: 'Recruitment page in an email' };
       if (ctx.body?.do === 'none') {
         await db.run('UPDATE contacts SET dnd = 1, updated_at = ? WHERE id = ?', now(), c.id);
         await revokeConsent(app, { locationId: loc.id, contactId: c.id, channel: 'all', source, meta, actor: 'contact' });
-        await logActivity(app, loc.id, c.id, 'contact.unsubscribed', 'Über die Einstellungsseite von allem abgemeldet');
+        await logActivity(app, loc.id, c.id, 'contact.unsubscribed', 'Logged out of everything via the settings page');
         app.events.emit(loc.id, 'contact.unsubscribed', { contactId: c.id });
         return redirect(`${back}?none=1`, 303);
       }
       const events = (await eventsOf(app, c.id));
       const offered = (await rows(c));
-      if (!offered.length) throw bad('Nichts zu speichern');
+      if (!offered.length) throw bad('Nothing to save');
       for (const [ch, p] of offered) {
         const want = ctx.body?.[`p__${ch}__${p}`] === '1';
         const cur = deriveChannel(events, ch, { dnd: false }).purposes[p].status;
         if (want && cur !== 'confirmed' && cur !== 'pending') {
           // The link comes from a mail to this person: that is enough proof of the address, no second mail.
-          const text = `Ich möchte ${loc.name} per ${CHANNEL_LABEL[ch]} ${PHRASE[p] ?? PURPOSE_LABEL[p]} schicken lassen.`;
+          const text = `I would like to have ${loc.name} sent via ${CHANNEL_LABEL[ch]} to ${PHRASE[p] ?? PURPOSE_LABEL[p]}.`;
           await grantConsent(app, { locationId: loc.id, contactId: c.id, channel: ch, purposes: [p], source, text: { key: `preferences:${ch}:${p}`, text }, proofUrl: `${app.baseUrl()}/consent/p`, meta, actor: 'contact', clearDnd: true });
         } else if (!want && (cur === 'confirmed' || cur === 'pending')) {
           await revokeConsent(app, { locationId: loc.id, contactId: c.id, channel: ch, purposes: [p], source, meta, actor: 'contact' });

@@ -19,9 +19,9 @@ import type { Tool } from './mcp.js';
 const TOOLS: Tool[] = [
   {
     name: 'ghl_contact_duplicates',
-    title: 'Doppelte Kontakte finden',
-    description: 'Listet Gruppen wahrscheinlich doppelter Kontakte (gleiche E-Mail, Telefonnummer oder Name + Firma) mit Vorschlag, welcher bleiben sollte. Nur lesen – zusammengeführt wird in der App (Vertrieb → Dubletten), dort lässt sich jedes Feld wählen und alles rückgängig machen.',
-    inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, confidence: { type: 'string', enum: ['high', 'medium'], description: 'high = nur sichere (E-Mail/Telefon/Name+Firma)' } }, additionalProperties: false },
+    title: 'Find duplicate contacts',
+    description: 'Lists groups of likely duplicate contacts (same email address, telephone number or name + company) with a suggestion as to which one should be kept. Read-only – merging takes place within the app (Sales → Duplicates), where you can select any field and undo everything.',
+    inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, confidence: { type: 'string', enum: ['high', 'medium'], description: 'high = secure methods only (email/telephone/name + company)' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/contact-duplicates${a.confidence ? `?min=${a.confidence}` : ''}`, { location: a.location_id }),
   },
@@ -49,12 +49,12 @@ export const contactDuplicatesModule: Module = {
     // --- undo: a merge is one entry that puts everything back ----------------------------------------------------------------
     const undo = app.services.undo as { register(type: string, e: any): void; track(rule: any): void } | undefined;
     if (undo) {
-      const fields = Object.fromEntries([...MERGE_FIELDS, { key: 'tags', label: 'Tags' }, { key: 'custom', label: 'Eigene Felder' }, { key: 'dnd', label: 'Nicht stören' }].map((f) => [f.key, { label: f.label, ...(f.key === 'tags' ? { fmt: 'tags' } : f.key === 'custom' ? { fmt: 'json' } : f.key === 'dnd' ? { fmt: 'bool' } : {}) }]));
+      const fields = Object.fromEntries([...MERGE_FIELDS, { key: 'tags', label: 'Tags' }, { key: 'custom', label: 'Eigene Felder' }, { key: 'dnd', label: 'Do not disturb' }].map((f) => [f.key, { label: f.label, ...(f.key === 'tags' ? { fmt: 'tags' } : f.key === 'custom' ? { fmt: 'json' } : f.key === 'dnd' ? { fmt: 'bool' } : {}) }]));
       undo.register(
         'contact_merge',
         (await tableEntity(app, {
-          noun: 'Kontakt',
-          plural: 'Kontakte',
+          noun: 'Contact',
+          plural: 'Contacts',
           area: 'contacts',
           table: 'contacts',
           title: (r) => contactName(r as any),
@@ -64,7 +64,7 @@ export const contactDuplicatesModule: Module = {
           skipKids: (await skipKidsOf(app)),
           // The second contact carries every row that moved (to put it back by id); the kept one only what its merge changed besides.
           parts: async (a, row, ctx) => (await mergeParts(a, row, ctx ? ctx.body?.from_id === row.id : true)),
-          // The note on the kept contact's timeline ("… zusammengeführt") goes when the merge is taken back.
+          // The note on the kept contact's timeline ("… brought together") goes when the merge is taken back.
           onRestore: async (a, target) => {
             if (target) await a.db.run(`DELETE FROM activities WHERE location_id = ? AND type = 'contact.merged' AND json_extract(data, '$.from.id') = ?`, String(target.row.location_id), target.id);
           },
@@ -84,8 +84,8 @@ export const contactDuplicatesModule: Module = {
     const isEn = (ctx: Ctx) => String(ctx.req.headers['x-pghl-lang'] ?? '') === 'en';
     const FIELD_EN: Record<string, string> = {
       Vorname: 'First name',
-      Nachname: 'Last name',
-      'E-Mail': 'Email',
+      Nachname: 'Surname',
+      'Email': 'Email',
       Telefon: 'Phone',
       Firma: 'Company',
       Adresse: 'Address',
@@ -109,7 +109,7 @@ export const contactDuplicatesModule: Module = {
       Tickets: 'Tickets',
       Angebote: 'Quotes',
       Anrufe: 'Calls',
-      'Formular-Antworten': 'Form submissions',
+      'Form responses': 'Form submissions',
       'Einwilligungs-Nachweise': 'Consent records',
       Sequenzen: 'Sequences',
     };
@@ -151,9 +151,9 @@ export const contactDuplicatesModule: Module = {
     /** The duplicates of one contact (the banner on its page): cheap candidates by e-mail, number, company and last name. */
     router.get('/api/contact-duplicates/for', 'location', async (ctx) => {
       const en = isEn(ctx);
-      const cid = str(ctx.query.get('contact_id'), 'Kontakt', { required: true, max: 64 });
+      const cid = str(ctx.query.get('contact_id'), 'Contact', { required: true, max: 64 });
       const c = (await getContact(app, ctx.locationId, cid));
-      if (!c) throw notFound('Kontakt nicht gefunden');
+      if (!c) throw notFound('Contact not found');
       const access = (await resolve(app, ctx));
       const scope = scopeClause(access, 'contacts', 'c');
       const digits = String(c.phone ?? '').replace(/\D/g, '');
@@ -178,14 +178,14 @@ export const contactDuplicatesModule: Module = {
       denyUnless((await permits(app, access, 'contacts', keepId)) && (await permits(app, access, 'contacts', fromId)));
       const keep = (await getContact(app, ctx.locationId, keepId));
       const from = (await getContact(app, ctx.locationId, fromId));
-      if (!keep || !from) throw notFound('Kontakt nicht gefunden');
-      if (keep.id === from.id) throw bad('Zweimal derselbe Kontakt');
+      if (!keep || !from) throw notFound('Contact not found');
+      if (keep.id === from.id) throw bad('The same contact twice');
       return { keep, from, access };
     };
 
     router.get('/api/contact-duplicates/preview', 'location', async (ctx) => {
       const en = isEn(ctx);
-      const { keep, from, access } = (await both(ctx, str(ctx.query.get('keep_id'), 'Behalten', { required: true, max: 64 }), str(ctx.query.get('from_id'), 'Zusammenführen', { required: true, max: 64 })));
+      const { keep, from, access } = (await both(ctx, str(ctx.query.get('keep_id'), 'Behalten', { required: true, max: 64 }), str(ctx.query.get('from_id'), 'Merge', { required: true, max: 64 })));
       const cmp = compareFields(keep, from);
       const hidden = (key: string) => hiddenFieldsIn(access, 'contacts', { [key]: 1 }).length > 0;
       const mask = (rows: typeof cmp.fields) => rows.map((r) => (hidden(r.key) ? { ...r, keep: '', from: '', differs: false, hidden: true } : r));
@@ -214,8 +214,8 @@ export const contactDuplicatesModule: Module = {
               ...(frozen ? [`${frozen} finalised ${frozen === 1 ? 'invoice will lose its' : 'invoices will lose their'} link (swapping roles keeps it).`] : []),
             ]
           : [
-              ...(from.dnd && !keep.dnd ? ['„Nicht stören“ des zweiten Kontakts gilt für den zusammengeführten.'] : []),
-              ...(f.dropped ? [`${f.dropped} Einträge, die nur zum zweiten Kontakt gehören (z. B. Mitgliedschaften, Kurszugänge, Scores), fallen weg – „Rückgängig“ holt sie zurück.`] : []),
+              ...(from.dnd && !keep.dnd ? ['The ‘Do Not Disturb’ setting for the second contact applies to the merged contact.'] : []),
+              ...(f.dropped ? [`${f.dropped} Entries that relate only to the second contact (e.g. memberships, course enrolments, scores) are omitted – ‘Undo’ restores them.`] : []),
               ...(frozen ? [`${frozen} festgeschriebene ${frozen === 1 ? 'Rechnung verliert' : 'Rechnungen verlieren'} die Verknüpfung (Rollen tauschen behält sie).`] : []),
             ],
       };
@@ -223,11 +223,11 @@ export const contactDuplicatesModule: Module = {
 
     router.post('/api/contact-duplicates/merge', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const { keep, from, access } = (await both(ctx, str(b.keep_id, 'Behalten', { required: true, max: 64 }), str(b.from_id, 'Zusammenführen', { required: true, max: 64 })));
+      const { keep, from, access } = (await both(ctx, str(b.keep_id, 'Behalten', { required: true, max: 64 }), str(b.from_id, 'Merge', { required: true, max: 64 })));
       const picks = b.picks && typeof b.picks === 'object' ? (b.picks as Record<string, unknown>) : {};
       // A person who may not see a field cannot take it from one contact to the other.
       const blocked = hiddenFieldsIn(access, 'contacts', Object.fromEntries(Object.keys(picks).map((k) => [k, 1])));
-      if (blocked.length) throw new HttpError(403, `Das Feld „${blocked[0]}“ ist für dich ausgeblendet – du kannst es nicht ändern`);
+      if (blocked.length) throw new HttpError(403, `The ‘${blocked[0]}’ field is hidden from you – you cannot change it`);
       const r = (await mergeContacts(app, ctx.locationId, { keepId: keep.id, fromId: from.id, picks, userId: ctx.user?.id ?? null, confirmDetach: b.confirm_detach === true }));
       return { contact: maskRow(access, 'contacts', r.contact as unknown as Row), moved: r.moved, other_links: r.other, dropped: r.dropped, detached_invoices: r.detached };
     });
@@ -235,10 +235,10 @@ export const contactDuplicatesModule: Module = {
     // --- "not the same person" ---------------------------------------------------------------------------------------------------------
     router.post('/api/contact-duplicates/ignore', 'location', async (ctx) => {
       const ids: string[] = [...new Set<string>((Array.isArray(ctx.body?.contact_ids) ? ctx.body.contact_ids : []).map(String))].slice(0, 20);
-      if (ids.length < 2) throw bad('Mindestens zwei Kontakte angeben');
+      if (ids.length < 2) throw bad('Please provide at least two contacts');
       const access = (await resolve(app, ctx));
       for (const id of ids) {
-        if (!(await getContact(app, ctx.locationId, id))) throw notFound('Kontakt nicht gefunden');
+        if (!(await getContact(app, ctx.locationId, id))) throw notFound('Contact not found');
         denyUnless((await permits(app, access, 'contacts', id)));
       }
       let n = 0;

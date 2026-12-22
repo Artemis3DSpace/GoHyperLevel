@@ -14,7 +14,7 @@ import type { Tool } from './mcp.js';
 /**
  * Knowledge base & public help center: categories and Markdown articles (draft/published), a help
  * center per sub-account at /help/<slug> (also under /help on connected website domains or on its
- * own domain), search, "War das hilfreich?" feedback, SEO tags and sitemap. The team gets article
+ * own domain), search, "Was that helpful?" feedback, SEO tags and sitemap. The team gets article
  * suggestions while answering tickets, MCP gets ghl_search_kb, and published articles are offered to
  * the KI-Assistent as knowledge (app.services.aiKnowledge).
  */
@@ -152,7 +152,7 @@ export const knowledgeBaseModule: Module = {
         slug: hc.slug || loc,
         base,
         origin: base.startsWith('http') ? '' : origin,
-        title: hc.title || `${name} Hilfe-Center`,
+        title: hc.title || `${name} Help Centre`,
         name,
         intro: hc.intro || 'How can we help?',
         color: [hc.color, brand.color].find((c) => /^#[0-9a-f]{6}$/i.test(c ?? '')) ?? '#2563eb',
@@ -373,7 +373,7 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
     router.get('/api/public/help/:slug/search', 'public', async (ctx) => {
       const loc = (await locBySlug(ctx.params.slug));
       const c = loc ? (await centerFor(loc, `/help/${encodeURIComponent(ctx.params.slug)}`)) : undefined;
-      if (!c?.enabled) throw notFound('Hilfe-Center nicht gefunden');
+      if (!c?.enabled) throw notFound('Help Centre not found');
       return (await search(c.locationId, String(ctx.query.get('q') ?? '').slice(0, 200), { limit: clampLimit(ctx.query.get('limit'), 8, 50) })).map(({ a }) => ({ title: a.title, excerpt: summary(a), url: absolute(c, `/${encodeURIComponent(a.slug)}`) }));
     });
 
@@ -400,7 +400,7 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
     router.post('/api/kb/categories', 'location', async (ctx) => {
       const name = str(ctx.body.name, 'Name', { required: true, max: 80 });
       const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM kb_categories WHERE location_id = ?', ctx.locationId))!.n;
-      const row = { id: id(), location_id: ctx.locationId, name, slug: (await uniqueSlug('kb_categories', ctx.locationId, str(ctx.body.slug, 'Adresse', { max: 80 }) || name)), description: str(ctx.body.description, 'Beschreibung', { max: 300 }), position: pos, created_at: now(), updated_at: now() };
+      const row = { id: id(), location_id: ctx.locationId, name, slug: (await uniqueSlug('kb_categories', ctx.locationId, str(ctx.body.slug, 'Address', { max: 80 }) || name)), description: str(ctx.body.description, 'Description', { max: 300 }), position: pos, created_at: now(), updated_at: now() };
       await db.insert('kb_categories', row);
       return row;
     });
@@ -409,8 +409,8 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
       if (!cur) throw notFound();
       const patch: Record<string, any> = { updated_at: now() };
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 80 });
-      if (ctx.body.description !== undefined) patch.description = str(ctx.body.description, 'Beschreibung', { max: 300 });
-      if (ctx.body.slug !== undefined) patch.slug = await uniqueSlug('kb_categories', ctx.locationId, str(ctx.body.slug, 'Adresse', { max: 80 }) || cur.name, cur.id);
+      if (ctx.body.description !== undefined) patch.description = str(ctx.body.description, 'Description', { max: 300 });
+      if (ctx.body.slug !== undefined) patch.slug = await uniqueSlug('kb_categories', ctx.locationId, str(ctx.body.slug, 'Address', { max: 80 }) || cur.name, cur.id);
       if (ctx.body.position !== undefined) patch.position = Math.round(num(ctx.body.position));
       await db.update('kb_categories', cur.id, patch, ctx.locationId);
       return (await db.get('SELECT * FROM kb_categories WHERE id = ?', cur.id));
@@ -422,7 +422,7 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
 
     const articleIn = async (b: any, cur: any | null, loc: string) => {
       const out: Record<string, any> = {};
-      if (b.title !== undefined || !cur) out.title = str(b.title, 'Titel', { required: true, max: 200 });
+      if (b.title !== undefined || !cur) out.title = str(b.title, 'Title', { required: true, max: 200 });
       if (b.body !== undefined) out.body = str(b.body, 'Text', { max: 200_000 });
       if (b.excerpt !== undefined) out.excerpt = str(b.excerpt, 'Auszug', { max: 400 });
       if (b.category_id !== undefined) {
@@ -431,17 +431,17 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
         out.category_id = cid;
       }
       if (b.status !== undefined) {
-        if (!['draft', 'published'].includes(b.status)) throw bad('Status: draft oder published');
+        if (!['draft', 'published'].includes(b.status)) throw bad('Status: draft or published');
         out.status = b.status;
         if (b.status === 'published' && !cur?.published_at) out.published_at = now();
       }
       if (b.tags !== undefined) out.tags = uniq((Array.isArray(b.tags) ? b.tags : String(b.tags).split(',')).map((t: unknown) => String(t).trim().slice(0, 40)).filter(Boolean)).slice(0, 20);
       if (b.seo !== undefined) {
         const s = b.seo && typeof b.seo === 'object' ? b.seo : {};
-        out.seo = { title: str(s.title, 'SEO-Titel', { max: 120 }), description: str(s.description, 'SEO-Beschreibung', { max: 300 }), noindex: !!s.noindex };
+        out.seo = { title: str(s.title, 'SEO title', { max: 120 }), description: str(s.description, 'SEO description', { max: 300 }), noindex: !!s.noindex };
       }
       if (b.position !== undefined) out.position = Math.round(num(b.position));
-      if (b.slug !== undefined || !cur) out.slug = await uniqueSlug('kb_articles', loc, str(b.slug, 'Adresse', { max: 80 }) || out.title || cur?.title, cur?.id ?? '');
+      if (b.slug !== undefined || !cur) out.slug = await uniqueSlug('kb_articles', loc, str(b.slug, 'Address', { max: 80 }) || out.title || cur?.title, cur?.id ?? '');
       return out;
     };
     router.get('/api/kb/articles', 'location', async (ctx) => {

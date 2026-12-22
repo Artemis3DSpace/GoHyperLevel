@@ -33,7 +33,7 @@ export interface Theme {
 }
 
 export const PRESETS: Record<string, { label: string; theme: Omit<Theme, 'preset'> }> = {
-  standard: { label: 'Standard', theme: { font: 'system', color: '#2563eb', background: '#f9fafb', card: '#ffffff', text: '#111827', button_text: '', bg_image: '', bg_overlay: 0, radius: 12, align: 'left' } },
+  standard: { label: 'Default', theme: { font: 'system', color: '#2563eb', background: '#f9fafb', card: '#ffffff', text: '#111827', button_text: '', bg_image: '', bg_overlay: 0, radius: 12, align: 'left' } },
   dunkel: { label: 'Dunkel', theme: { font: 'system', color: '#60a5fa', background: '#0b1020', card: '#111a2e', text: '#e5e7eb', button_text: '#0b1020', bg_image: '', bg_overlay: 0, radius: 12, align: 'left' } },
   minimal: { label: 'Minimal', theme: { font: 'serif', color: '#111827', background: '#ffffff', card: '#ffffff', text: '#111827', button_text: '#ffffff', bg_image: '', bg_overlay: 0, radius: 2, align: 'left' } },
   warm: { label: 'Warm', theme: { font: 'rounded', color: '#c2410c', background: '#fff7ed', card: '#fffbf5', text: '#431407', button_text: '#ffffff', bg_image: '', bg_overlay: 0, radius: 18, align: 'left' } },
@@ -56,7 +56,7 @@ const hexOf = (v: unknown, fallback: string, what: string) => {
 /** The theme from the editor (a preset and/or single changes) → a complete theme. Without a preset the standard one is the base. */
 export function cleanTheme(input: any, base?: Partial<Theme>): Theme {
   const presetKey = input?.preset !== undefined ? String(input.preset) : base?.preset ?? 'standard';
-  if (!PRESETS[presetKey]) throw bad('Unbekannte Vorlage für das Aussehen');
+  if (!PRESETS[presetKey]) throw bad('Unknown appearance template');
   // A different preset starts from that preset; the same one keeps what was changed on top of it.
   const switched = input?.preset !== undefined && input.preset !== base?.preset;
   const start: Omit<Theme, 'preset'> = { ...PRESETS[presetKey].theme, ...(switched ? {} : stripPreset(base ?? {})) };

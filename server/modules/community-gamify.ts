@@ -98,13 +98,13 @@ export const communityGamifyModule: Module = {
     ui.head.push(() => CSS);
     const mustGroup = async (loc: string, gid: string) => {
       const g = (await getGroup(app, loc, gid));
-      if (!g) throw notFound('Gruppe nicht gefunden');
+      if (!g) throw notFound('Group not found');
       return g as unknown as { id: string; location_id: string; name: string; [k: string]: any };
     };
     const badgeOut = async (b: any) => ({ ...b, awarded: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_badge_awards WHERE badge_id = ?', b.id))!.n });
     const mustBadge = async (loc: string, bid: string) => {
       const b = (await badgeById(app, loc, bid));
-      if (!b) throw notFound('Abzeichen nicht gefunden');
+      if (!b) throw notFound('Badge not found');
       return b;
     };
 
@@ -155,7 +155,7 @@ export const communityGamifyModule: Module = {
     });
     router.post('/api/community/groups/:id/badges', 'location', async (ctx) => {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
-      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_badges WHERE group_id = ?', g.id))!.n >= 60) throw bad('Es sind höchstens 60 Abzeichen pro Gruppe möglich');
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_badges WHERE group_id = ?', g.id))!.n >= 60) throw bad('A maximum of 60 badges are permitted per group');
       const f = cleanBadge(ctx.body);
       const row = { id: id(), location_id: ctx.locationId, group_id: g.id, description: '', emoji: '🏅', color: '', rule: { type: 'manual', value: 0 }, points: 0, position: (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM community_badges WHERE group_id = ?', g.id))!.n, ...f, created_at: now(), updated_at: now() };
       await db.insert('community_badges', row);
@@ -182,7 +182,7 @@ export const communityGamifyModule: Module = {
       const b = (await mustBadge(ctx.locationId, ctx.params.bid));
       const g = (await mustGroup(ctx.locationId, b.group_id));
       const cid = String(ctx.body?.contact_id ?? '');
-      if (!(await getContact(app, ctx.locationId, cid))) throw notFound('Kontakt nicht gefunden');
+      if (!(await getContact(app, ctx.locationId, cid))) throw notFound('Contact not found');
       return { awarded: (await awardBadge(app, g, cid, b, ctx.user?.name ?? 'Team', String(ctx.body?.reason ?? ''))) };
     });
     router.delete('/api/community/badges/:bid/award/:contactId', 'location', async (ctx) => {
@@ -201,8 +201,8 @@ export const communityGamifyModule: Module = {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
       const cid = String(ctx.body?.contact_id ?? '');
       const pts = Math.round(Number(ctx.body?.points));
-      if (!Number.isFinite(pts) || pts === 0 || Math.abs(pts) > 10_000) throw bad('Punkte: eine Zahl zwischen -10000 und 10000 (nicht 0)');
-      if (!(await db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, cid))) throw notFound('Diese Person ist kein Mitglied der Gruppe');
+      if (!Number.isFinite(pts) || pts === 0 || Math.abs(pts) > 10_000) throw bad('Points: a number between -10,000 and 10,000 (not 0)');
+      if (!(await db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, cid))) throw notFound('This person is not a member of the group');
       await award(app, g, cid, pts, 'manual', String(ctx.body?.reason ?? '').slice(0, 120), ctx.user?.id ?? 'api');
       return { points: (await memberPoints(app, g.id, cid)) };
     });
@@ -220,7 +220,7 @@ export const communityGamifyModule: Module = {
     const perkOut = (p: Perk) => ({ id: p.id, level: p.level, kind: p.kind, title: p.title, body: p.kind === 'file' ? '' : p.body, note: p.note, filename: p.filename, size: p.size, has_file: !!p.file });
     const mustPerk = async (loc: string, pid: string) => {
       const p = (await db.get<Perk>('SELECT * FROM community_perks WHERE id = ? AND location_id = ?', pid, loc));
-      if (!p) throw notFound('Vorteil nicht gefunden');
+      if (!p) throw notFound('Advantage not found');
       return p;
     };
     router.get('/api/community/groups/:id/perks', 'location', async (ctx) => {
@@ -229,7 +229,7 @@ export const communityGamifyModule: Module = {
     });
     router.post('/api/community/groups/:id/perks', 'location', async (ctx) => {
       const g = (await mustGroup(ctx.locationId, ctx.params.id));
-      if ((await perksOf(app, g.id)).length >= 100) throw bad('Es sind höchstens 100 Vorteile pro Gruppe möglich');
+      if ((await perksOf(app, g.id)).length >= 100) throw bad('A maximum of 100 benefits per group are permitted');
       const f = cleanPerk(ctx.body, groupSettings(g).levels);
       const row: Perk = { id: id(), location_id: ctx.locationId, group_id: g.id, body: '', note: '', file: '', filename: '', mime: '', size: 0, created_at: now(), ...(f as any) };
       // The file is checked before anything is stored, so a refused file leaves no half-made perk behind.
@@ -247,7 +247,7 @@ export const communityGamifyModule: Module = {
     });
     router.put('/api/community/perks/:pid/file', 'location', async (ctx) => {
       const p = (await mustPerk(ctx.locationId, ctx.params.pid));
-      if (p.kind !== 'file') throw bad('Dieser Vorteil ist kein Download');
+      if (p.kind !== 'file') throw bad('This benefit does not require a download');
       const saved = savePerkFile(app, p, ctx.body?.name, ctx.body?.data);
       if (p.file && p.file !== saved.file) removePerkFile(app, p);
       await db.update('community_perks', p.id, saved);
@@ -275,7 +275,7 @@ export const communityGamifyModule: Module = {
     });
     router.put('/api/community/channels/:cid/rules', 'location', async (ctx) => {
       const ch = (await db.get<any>('SELECT * FROM community_channels WHERE id = ? AND location_id = ?', ctx.params.cid, ctx.locationId));
-      if (!ch) throw notFound('Kanal nicht gefunden');
+      if (!ch) throw notFound('Channel not found');
       const g = (await mustGroup(ctx.locationId, ch.group_id));
       const r = (await cleanRule(app, g, ctx.body));
       if (r.min_level <= 1 && !r.tier_ids.length) await db.run('DELETE FROM community_channel_rules WHERE channel_id = ?', ch.id);
@@ -327,7 +327,7 @@ export const communityGamifyModule: Module = {
             return `<section class="cm-box cm-lvl"><h3>${open ? '✅' : '🔒'} ${escapeHtml(l.name)} <small>ab ${l.points} Punkten${open ? '' : ` · noch ${Math.max(0, l.points - mine)}`}</small></h3>${rows}</section>`;
           }))
           .join('');
-        return kit.frame(p, m, `Vorteile · ${g.name}`, `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'perks')}<div style="max-width:760px"><p class="muted">Du bist auf Level ${myLvl} mit ${mine} Punkten. Mit jedem Level öffnet sich mehr.</p>${blocks || '<div class="cm-box cm-empty"><p>Hier gibt es noch keine Vorteile.</p></div>'}</div>`);
+        return kit.frame(p, m, `Advantages · ${g.name}`, `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'perks')}<div style="max-width:760px"><p class="muted">Du bist auf Level ${myLvl} mit ${mine} Punkten. Mit jedem Level öffnet sich mehr.</p>${blocks || '<div class="cm-box cm-empty"><p>Hier gibt es noch keine Vorteile.</p></div>'}</div>`);
       }),
     );
     router.get('/portal/:p/community/g/:group/perks/:pid/download', 'public', (ctx) =>
@@ -335,8 +335,8 @@ export const communityGamifyModule: Module = {
         const kit = kitOf(app);
         const pk = (await db.get<Perk>('SELECT * FROM community_perks WHERE id = ? AND group_id = ?', ctx.params.pid, g.id));
         const lvl = levelFor((await memberPoints(app, g.id, m.contact.id)), groupSettings(g as any).levels);
-        if (!pk || pk.kind !== 'file' || (lvl < pk.level && !CAN.moderate(kit.roleOf(g, m.contact.id)))) return kit.errorPage(p, m, 'Diese Datei gibt es nicht oder sie ist noch gesperrt.', 404);
-        return perkFileResponse(app, pk) ?? kit.errorPage(p, m, 'Die Datei fehlt.', 404);
+        if (!pk || pk.kind !== 'file' || (lvl < pk.level && !CAN.moderate(kit.roleOf(g, m.contact.id)))) return kit.errorPage(p, m, 'This file does not exist or is still locked.', 404);
+        return perkFileResponse(app, pk) ?? kit.errorPage(p, m, 'The file is missing.', 404);
       }),
     );
 

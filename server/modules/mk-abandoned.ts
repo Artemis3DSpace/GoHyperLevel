@@ -71,7 +71,7 @@ export const mkAbandonedModule: Module = {
       const amount = Number(session.amount_total ?? row?.amount_cents ?? 0);
       const currency = String(session.currency ?? row?.currency ?? 'eur').toUpperCase();
       await addTags(app, locationId, contactId, [ABANDONED_TAG]);
-      await logActivity(app, locationId, contactId, 'checkout.abandoned', `Checkout abandoned: ${name}`);
+      await logActivity(app, locationId, contactId, 'checkout.abandoned', `Abandoned checkouts: ${name}`);
       app.events.emit(locationId, 'checkout.abandoned', {
         contactId,
         productId: md.product_id,

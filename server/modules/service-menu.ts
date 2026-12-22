@@ -40,22 +40,22 @@ const obj = (props: Record<string, unknown>, required: string[] = []) => ({ type
 export const SERVICE_MENU_TOOLS: Tool[] = [
   {
     name: 'ghl_service_menus',
-    title: 'Leistungsmenüs (Buchung nach Leistung)',
-    description: 'Die Leistungsmenüs eines Sub-Accounts: öffentliche Seiten /book/s/<slug>, auf denen Besucher eine Leistung (= ein Buchungskalender), dann eine Person und einen Termin wählen. Mit Kategorien, Leistungen (Name, Dauer, Preis) und Link.',
+    title: 'Service menus (booking by service)',
+    description: 'The service menus for a sub-account: public pages /book/s/<slug>, on which visitors can select a service (= a booking calendar), then a person and an appointment. With categories, services (name, duration, price) and a link.',
     inputSchema: obj({ ...LOC }, ['location_id']),
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', '/api/service-menus', { location: a.location_id }),
   },
   {
     name: 'ghl_service_menu_save',
-    title: 'Leistungsmenü anlegen oder ändern',
-    description: `Legt ein Leistungsmenü an (ohne menu_id) oder ändert es: Name, Kurzname für den Link, Einleitung und Kategorien mit den IDs der Buchungskalender (aus ghl_calendar_types; höchstens ${MAX_CATS} Kategorien mit je ${MAX_ITEMS} Leistungen). staff_choice=false blendet die Personenwahl aus.`,
+    title: 'Create or amend a service menu',
+    description: `Creates a service menu (without a menu_id) or edits it: name, short name for the link, introduction and categories with the IDs of the booking calendars (from ghl_calendar_types; a maximum of ${MAX_CATS} categories, each with ${MAX_ITEMS} services). staff_choice=false hides the staff selection.`,
     inputSchema: obj(
       {
         ...LOC,
-        menu_id: { type: 'string', description: 'Vorhandenes Menü ändern' },
+        menu_id: { type: 'string', description: 'Edit existing menu' },
         name: { type: 'string' },
-        slug: { type: 'string', description: 'Kurzname für /book/s/<slug> (a–z, 0–9, -)' },
+        slug: { type: 'string', description: 'Short name for /book/s/<slug> (a–z, 0–9, -)' },
         intro: { type: 'string' },
         staff_choice: { type: 'boolean' },
         active: { type: 'boolean' },
@@ -105,19 +105,19 @@ export const serviceMenuModule: Module = {
 
     async function cleanCats(locationId: string, raw: unknown): Promise<Category[]> {
       if (!Array.isArray(raw)) throw bad('Kategorien fehlen');
-      if (raw.length > MAX_CATS) throw bad(`Höchstens ${MAX_CATS} Kategorien`);
+      if (raw.length > MAX_CATS) throw bad(`A maximum of ${MAX_CATS} categories`);
       return (await asyncMap(raw, async (c: any, i) => {
-        if (!c || typeof c !== 'object') throw bad(`Kategorie ${i + 1}: ungültig`);
+        if (!c || typeof c !== 'object') throw bad(`Category ${i + 1}: invalid`);
         const ids: string[] = Array.isArray(c.calendar_ids) ? [...new Set<string>(c.calendar_ids.map(String))] : [];
-        if (ids.length > MAX_ITEMS) throw bad(`Kategorie ${i + 1}: höchstens ${MAX_ITEMS} Leistungen`);
-        for (const cid of ids) if (!(await db.get('SELECT 1 FROM calendars WHERE id = ? AND location_id = ?', cid, locationId))) throw bad(`Kategorie ${i + 1}: Kalender „${cid}“ gibt es nicht`);
-        return { name: str(c.name, `Kategorie ${i + 1}: Name`, { required: true, max: 80 }), calendar_ids: ids as string[] };
+        if (ids.length > MAX_ITEMS) throw bad(`Category ${i + 1}: a maximum of ${MAX_ITEMS} benefits`);
+        for (const cid of ids) if (!(await db.get('SELECT 1 FROM calendars WHERE id = ? AND location_id = ?', cid, locationId))) throw bad(`Category ${i + 1}: There is no ‘${cid}’ calendar`);
+        return { name: str(c.name, `Category ${i + 1}: Name`, { required: true, max: 80 }), calendar_ids: ids as string[] };
       }));
     }
     async function cleanSlug(raw: unknown, except?: string): Promise<string> {
       const slug = String(raw ?? '').trim().toLowerCase();
-      if (!SLUG.test(slug)) throw bad('Kurzname: nur a–z, 0–9 und Bindestrich (bis 60 Zeichen)');
-      if ((await db.get('SELECT 1 FROM service_menus WHERE slug = ? AND id != ?', slug, except ?? ''))) throw new HttpError(409, 'Dieser Kurzname ist schon vergeben');
+      if (!SLUG.test(slug)) throw bad('Short name: a–z, 0–9 and hyphens only (up to 60 characters)');
+      if ((await db.get('SELECT 1 FROM service_menus WHERE slug = ? AND id != ?', slug, except ?? ''))) throw new HttpError(409, 'This nickname is already taken');
       return slug;
     }
     const slugify = (s: string) =>
@@ -185,7 +185,7 @@ export const serviceMenuModule: Module = {
     // --- public -------------------------------------------------------------------------------------------------------------
     const activeMenu = async (slug: string) => {
       const m = (await db.get<any>('SELECT * FROM service_menus WHERE slug = ? AND active = 1', slug));
-      if (!m) throw notFound('Dieses Leistungsmenü gibt es nicht (mehr)');
+      if (!m) throw notFound('This service menu is no longer available');
       return m;
     };
     /** The services of a menu: active calendars of its sub-account, with what the visitor needs to choose. */
@@ -218,14 +218,14 @@ export const serviceMenuModule: Module = {
     const serviceOf = async (m: any, cid: string) => {
       const inMenu = parseCats(m.categories).some((c) => c.calendar_ids.includes(cid));
       const cal = inMenu ? (await calendarById(app, cid)) : undefined;
-      if (!cal || cal.location_id !== m.location_id || !cal.active) throw notFound('Diese Leistung gibt es hier nicht');
+      if (!cal || cal.location_id !== m.location_id || !cal.active) throw notFound('This service is not available here');
       return cal;
     };
     const hostOf = async (m: any, cal: CalendarRow, hostId: unknown) => {
       const h = String(hostId ?? '');
       if (!h) return undefined;
       const cfg = (await getConfig(app, cal.id));
-      if (!m.staff_choice || cfg.kind !== 'round_robin' || !(await membersOf(app, cal.id)).some((x) => x.user_id === h)) throw bad('Diese Person bietet die Leistung nicht an');
+      if (!m.staff_choice || cfg.kind !== 'round_robin' || !(await membersOf(app, cal.id)).some((x) => x.user_id === h)) throw bad('This person does not offer this service');
       return h;
     };
 
@@ -255,24 +255,24 @@ export const serviceMenuModule: Module = {
     router.post('/api/public/service-menus/:slug/book', 'public', async (ctx) => {
       const m = (await activeMenu(ctx.params.slug));
       const b = ctx.body ?? {};
-      if (String(b.website ?? '').trim()) throw bad('Das hat nicht geklappt – bitte noch einmal versuchen');
-      if (throttled(ctx.ip)) throw new HttpError(429, 'Zu viele Buchungsversuche – bitte in ein paar Minuten noch einmal');
+      if (String(b.website ?? '').trim()) throw bad('That didn’t work – please try again');
+      if (throttled(ctx.ip)) throw new HttpError(429, 'Too many booking attempts – please try again in a few minutes');
       const cal = (await serviceOf(m, String(b.calendar_id ?? '')));
       const hostId = (await hostOf(m, cal, b.host_id));
       const r = await bookTeam(
         app,
         cal,
         { start: String(b.start ?? ''), first_name: b.first_name, last_name: b.last_name, email: b.email, phone: b.phone, notes: b.notes, answers: b.answers, consent: b.consent === true, meta: { service_menu: m.slug } },
-        { hostId, source: 'Leistungsmenü' },
+        { hostId, source: 'Services Menu' },
       );
       if (r.status === 'confirmed') return { status: 'confirmed', start_at: r.appointment.start_at, manageUrl: r.manage_url, icsUrl: r.ics_url, meetingUrl: r.meeting_url, hosts: r.hosts.map((h) => h.name) };
       if (r.status === 'payment_required') return { status: r.status, checkout_url: r.checkout_url, expires_at: r.expires_at, due_cents: r.due_cents, currency: r.currency };
-      throw bad('Diese Leistung ist ausgebucht');
+      throw bad('This service is fully booked');
     });
 
     router.get('/book/s/:slug', 'public', async (ctx) => {
       const m = (await db.get<any>('SELECT * FROM service_menus WHERE slug = ? AND active = 1', ctx.params.slug));
-      if (!m) return html(messagePage('Nicht gefunden', 'Dieses Leistungsmenü gibt es nicht (mehr).'), 404);
+      if (!m) return html(messagePage('Not found', 'This service menu is no longer available.'), 404);
       const loc = (await app.location(m.location_id))!;
       return html(menuPage(m, loc, ctx.query.get('embed') === '1'));
     });
@@ -281,7 +281,7 @@ export const serviceMenuModule: Module = {
       const body = `<div class="wrap" style="max-width:760px"><div class="card">
   <h1>${escapeHtml(m.name)}</h1>
   ${m.intro ? `<p class="muted">${escapeHtml(m.intro)}</p>` : ''}
-  ${noscriptNotice('einen Termin zu buchen')}
+  ${noscriptNotice('to book an appointment')}
   <div id="steps" aria-live="polite"></div>
   <p class="error" id="err" role="alert"></p>
 </div></div>
@@ -305,7 +305,7 @@ export const serviceMenuModule: Module = {
       el.innerHTML=o+'</fieldset><p><button type="button" id="next">Weiter</button></p>'+back('service');wire();
       document.getElementById('next').onclick=function(){var c=el.querySelector('input[name=host]:checked');S.host=c?c.value:'';render('slot')};return}
     if(step==='slot'){el.innerHTML='<h2>'+h(S.svc.name)+': Termin wählen</h2><p class="muted">Lädt…</p>'+back(S.svc.team.length>1?'staff':'service');wire();
-      api('/slots?calendar_id='+encodeURIComponent(S.svc.id)+'&host_id='+encodeURIComponent(S.host)+'&days=14').then(function(r){var o='<h2>'+h(S.svc.name)+': Termin wählen</h2>',any=false;
+      api('/slots?calendar_id='+encodeURIComponent(S.svc.id)+'&host_id='+encodeURIComponent(S.host)+'&days=14').then(function(r){var o='<h2>'+h(S.svc.name)+': Choose a date</h2>',any=false;
         var chips='',panels='';r.days.forEach(function(d,i){if(!d.slots.length)return;var first=!any;any=true;chips+='<button type="button" class="btn secondary" data-day="'+i+'" aria-pressed="'+first+'" style="flex:0 0 auto">'+h(fmtD(d.date))+'</button>';panels+='<div class="row" data-panel="'+i+'" role="group" aria-label="'+h(fmtD(d.date))+'" style="flex-wrap:wrap;gap:6px;margin-top:12px;display:'+(first?'flex':'none')+'">';d.slots.forEach(function(t){panels+='<button type="button" class="btn secondary" data-t="'+h(t)+'" style="flex:0 0 auto">'+h(fmtT(t,r.timezone))+'</button>'});panels+='</div>'});
         o+='<div class="row" role="group" aria-label="Tage" style="flex-wrap:wrap;gap:6px">'+chips+'</div>'+panels;
         el.innerHTML=o+(any?'':'<p class="muted">In den nächsten zwei Wochen ist nichts frei.</p>')+back(S.svc.team.length>1?'staff':'service');wire();
@@ -321,7 +321,7 @@ export const serviceMenuModule: Module = {
         if(x.help)q+='<p class="muted" style="margin:2px 0 8px;font-size:13px">'+h(x.help)+'</p>';q+='</div>'});
       el.innerHTML='<h2>'+h(S.svc.name)+'</h2><p>'+h(S.label)+'</p><form id="f"><label for="fn">Vorname *</label><input id="fn" name="first_name" required autocomplete="given-name"><label for="ln">Nachname</label><input id="ln" name="last_name" autocomplete="family-name"><label for="em">E-Mail *</label><input id="em" name="email" type="email" required autocomplete="email"><label for="ph">Telefon</label><input id="ph" name="phone" type="tel" autocomplete="tel"><label for="no">Anmerkung</label><textarea id="no" name="notes"></textarea>'+q+
         '<input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true"><label class="check" style="margin-top:12px"><input type="checkbox" name="consent" required> '+h(S.svc.consent_text)+'</label>'+(S.svc.policy_text?'<p class="muted" style="font-size:13px">'+h(S.svc.policy_text)+'</p>':'')+
-        '<p><button type="submit">'+(S.svc.price_cents?'Weiter zur Zahlung':'Verbindlich buchen')+'</button></p></form>'+back('slot');wire();
+        '<p><button type="submit">'+(S.svc.price_cents?'Proceed to payment':'Make a binding booking')+'</button></p></form>'+back('slot');wire();
       var f=document.getElementById('f');
       function answersOf(){var ans={};
         f.querySelectorAll('[data-q]').forEach(function(i){if(!i.disabled)ans[i.getAttribute('data-q')]=i.value});

@@ -76,8 +76,8 @@ export async function scope(app: App, ctx: Ctx, area: Area, opts: { strict?: boo
   if (want !== 'all') {
     const loc = visible.find((l) => l.id === want);
     if (!loc) {
-      if (!(await app.db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-Account nicht gefunden');
-      throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
+      if (!(await app.db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-account not found');
+      throw new HttpError(403, 'No access to this sub-account');
     }
     if (opts.strict === false) return (await mayUse(app, ctx, loc.id, area)) ? [loc] : [];
     await checkArea(app, ctx, loc.id, area);
@@ -99,7 +99,7 @@ export async function scope(app: App, ctx: Ctx, area: Area, opts: { strict?: boo
 }
 
 /** The sub-account of one record, if the user can open it (otherwise "not found", never a hint that it exists). */
-export async function ownLocation(app: App, ctx: Ctx, table: string, recordId: string, what = 'Nicht gefunden'): Promise<Loc> {
+export async function ownLocation(app: App, ctx: Ctx, table: string, recordId: string, what = 'Not found'): Promise<Loc> {
   const row = (await app.db.get<{ location_id: string }>(`SELECT location_id FROM ${table} WHERE id = ?`, recordId));
   const loc = row && (await visibleLocations(app, ctx)).find((l) => l.id === row.location_id);
   if (!loc) throw notFound(what);
@@ -109,11 +109,11 @@ export async function ownLocation(app: App, ctx: Ctx, table: string, recordId: s
 /** A location the request names in its body (`location_id`), checked like an id in the query. */
 export async function bodyLocation(app: App, ctx: Ctx, value: unknown): Promise<Loc> {
   const want = String(value ?? '').trim();
-  if (!want) throw bad('Sub-Account fehlt (location_id)');
+  if (!want) throw bad('Sub-account is missing (location_id)');
   const loc = (await visibleLocations(app, ctx)).find((l) => l.id === want);
   if (!loc) {
-    if (!(await app.db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-Account nicht gefunden');
-    throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
+    if (!(await app.db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-account not found');
+    throw new HttpError(403, 'No access to this sub-account');
   }
   return loc;
 }
@@ -126,17 +126,17 @@ export async function bodyLocation(app: App, ctx: Ctx, value: unknown): Promise<
 export async function callRoute<T = any>(app: App, ctx: Ctx, method: string, path: string, opts: { locationId?: string; body?: unknown } = {}): Promise<T> {
   const url = new URL(path, 'http://local');
   const found = app.router.match(method, url.pathname);
-  if (!found) throw notFound('Funktion nicht verfügbar');
+  if (!found) throw notFound('Function not available');
   const { route } = found;
   const user = ctx.user;
-  if (!user) throw new HttpError(401, 'Nicht angemeldet');
-  if (route.auth === 'admin' && user.role !== 'admin') throw new HttpError(403, 'Nur für Admins');
+  if (!user) throw new HttpError(401, 'Not signed in');
+  if (route.auth === 'admin' && user.role !== 'admin') throw new HttpError(403, 'Admins only');
   let locationId = '';
   if (route.auth === 'location') {
     locationId = opts.locationId ?? '';
-    if (!locationId) throw bad('Kein Sub-Account gewählt');
-    if (user.role !== 'admin' && !user.locations.includes(locationId)) throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
-    if (!(await app.db.get("SELECT id FROM locations WHERE id = /*pghl-bind*/?", locationId))) throw notFound('Sub-Account nicht gefunden');
+    if (!locationId) throw bad('No sub-account chosen');
+    if (user.role !== 'admin' && !user.locations.includes(locationId)) throw new HttpError(403, 'No access to this sub-account');
+    if (!(await app.db.get("SELECT id FROM locations WHERE id = /*pghl-bind*/?", locationId))) throw notFound('Sub-account not found');
   }
   const sub = subCtx(ctx, method, url, found.params, opts.body, locationId);
   if (route.auth !== 'public') for (const g of app.guards) await g(sub, route.auth);

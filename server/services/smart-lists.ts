@@ -89,7 +89,7 @@ export async function cleanColumns(app: App, locationId: string, v: unknown): Pr
 /** The saved filter: the contact list's query values (search, tags, attribution, company, score, health …) – plain values only. */
 export function cleanFilter(v: unknown): Record<string, unknown> {
   if (v === undefined || v === null) return {};
-  if (typeof v !== 'object' || Array.isArray(v)) throw bad('Filter: ein Objekt angeben');
+  if (typeof v !== 'object' || Array.isArray(v)) throw bad('Filter: give an object');
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v as Record<string, unknown>).slice(0, 40)) {
     if (!/^[A-Za-z0-9_.-]{1,60}$/.test(k)) continue;
@@ -98,7 +98,7 @@ export function cleanFilter(v: unknown): Record<string, unknown> {
     else if (Array.isArray(x)) out[k] = x.filter((y) => typeof y === 'string').slice(0, 50).map((y) => (y as string).slice(0, 120));
     else if (x && typeof x === 'object') out[k] = cleanFilter(x);
   }
-  if (JSON.stringify(out).length > 8000) throw bad('Filter zu groß');
+  if (JSON.stringify(out).length > 8000) throw bad('Filter too large');
   return out;
 }
 

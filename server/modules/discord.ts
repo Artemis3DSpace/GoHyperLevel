@@ -42,7 +42,7 @@ import {
  */
 
 const CH = 'discord';
-const SETUP = 'Discord ist nicht eingerichtet (Einstellungen → Weitere Kanäle)';
+const SETUP = 'Discord has not been set up (Settings → More Channels)';
 
 export interface DiscordSendInput {
   contactId: string;
@@ -152,11 +152,11 @@ export const discordModule: Module = {
       const config: Record<string, any> = {};
       if (b.channel_ids !== undefined) {
         const ids = (Array.isArray(b.channel_ids) ? b.channel_ids : String(b.channel_ids).split(/[\s,]+/)).map((x: unknown) => String(x).trim()).filter(Boolean);
-        for (const x of ids) if (!SNOWFLAKE.test(x)) throw bad(`Kanal-ID „${x.slice(0, 30)}“ ist ungültig (Rechtsklick auf den Kanal → ID kopieren)`);
+        for (const x of ids) if (!SNOWFLAKE.test(x)) throw bad(`Channel ID “${x.slice(0, 30)}” is invalid (right-click on the channel → Copy ID)`);
         config.channel_ids = [...new Set(ids)].slice(0, 20);
       }
       if (b.reply_in_channel !== undefined) config.reply_in_channel = !!b.reply_in_channel;
-      if (b.command_reply !== undefined) config.command_reply = str(b.command_reply, 'Antwort auf /support', { max: 500 });
+      if (b.command_reply !== undefined) config.command_reply = str(b.command_reply, 'Reply to /support', { max: 500 });
       if (b.gateway !== undefined) config.gateway = !!b.gateway;
       const secrets: Record<string, string | null> = {};
       let info = cur?.info ?? {};
@@ -165,14 +165,14 @@ export const discordModule: Module = {
         info = {};
       } else if (b.bot_token !== undefined && b.bot_token !== '' && b.bot_token !== '••••••') {
         const t = str(b.bot_token, 'Bot-Token', { max: 200 }).replace(/\s+/g, '');
-        if (!/^[\w-]{20,}\.[\w-]{4,}\.[\w-]{20,}$/.test(t)) throw bad('Bot-Token sieht ungültig aus (Developer Portal → Bot → Reset Token)');
+        if (!/^[\w-]{20,}\.[\w-]{4,}\.[\w-]{20,}$/.test(t)) throw bad('The bot token appears to be invalid (Developer Portal → Bot → Reset Token)');
         try {
           const me = await discordCall(fetcher(), t, 'GET', '/users/@me', undefined, 10_000);
           const appInfo = await discordCall(fetcher(), t, 'GET', '/applications/@me', undefined, 10_000);
           info = { bot_id: String(me?.id ?? ''), bot_name: String(me?.username ?? '').slice(0, 80), app_id: String(appInfo?.id ?? ''), app_name: String(appInfo?.name ?? '').slice(0, 80) };
           if (appInfo?.verify_key && /^[0-9a-f]{64}$/i.test(appInfo.verify_key)) config.public_key = String(appInfo.verify_key).toLowerCase();
         } catch (e) {
-          throw bad(`Discord lehnt den Token ab: ${(e as Error).message}`);
+          throw bad(`Discord rejects the token: ${(e as Error).message}`);
         }
         secrets.bot_token = t;
       }
@@ -225,14 +225,14 @@ export const discordModule: Module = {
       const a = (await getAccount(app, loc, CH));
       if (!configured(a)) throw bad(SETUP);
       const c = (await getContact(app, loc, input.contactId));
-      if (!c) throw notFound('Kontakt nicht gefunden');
+      if (!c) throw notFound('Contact not found');
       const ident = (await identityOfContact(app, loc, c.id, CH));
-      if (!ident) throw bad('Kontakt hat noch nicht über Discord geschrieben');
+      if (!ident) throw bad('The contact has not written via Discord yet');
       const body = String(input.body ?? '').trim();
-      if (!body) throw bad('Nachricht fehlt');
-      if (body.length > TEXT_LIMIT) throw bad(`Zu lang für Discord: ${body.length} von max. ${TEXT_LIMIT} Zeichen`);
+      if (!body) throw bad('Message missing');
+      if (body.length > TEXT_LIMIT) throw bad(`Too long for Discord: ${body.length} out of a maximum of ${TEXT_LIMIT} characters`);
       const rec = (await recordOutbound(app, loc, c, CH, body, { userId: input.userId, source: input.source }));
-      if (c.dnd && !input.ignoreDnd) return finishOutbound(app, rec, { ok: false, error: 'Kontakt hat „Nicht stören“ aktiv' });
+      if (c.dnd && !input.ignoreDnd) return finishOutbound(app, rec, { ok: false, error: 'The contact has ‘Do Not Disturb’ enabled' });
       try {
         const d = ident.data ?? {};
         let channelId = '';
@@ -245,7 +245,7 @@ export const discordModule: Module = {
           if (!channelId) {
             const dm = await rest(a, 'POST', '/users/@me/channels', { recipient_id: ident.external_id });
             channelId = String(dm?.id ?? '');
-            if (!SNOWFLAKE.test(channelId)) throw new Error('Discord hat keinen Direktnachrichten-Kanal geöffnet');
+            if (!SNOWFLAKE.test(channelId)) throw new Error('Discord has not opened a direct message channel');
             await linkIdentity(app, loc, CH, ident.external_id, c.id, { data: { dm_channel_id: channelId } });
           }
         }
@@ -261,8 +261,8 @@ export const discordModule: Module = {
       ...(app.services.messageChannels ?? {}),
       discord: (ctx: Ctx) =>
         sendDiscord(ctx.locationId, {
-          contactId: str(ctx.body?.contact_id, 'Kontakt', { required: true }),
-          body: str(ctx.body?.body, 'Nachricht', { max: 10_000 }),
+          contactId: str(ctx.body?.contact_id, 'Contact', { required: true }),
+          body: str(ctx.body?.body, 'Message', { max: 10_000 }),
           userId: ctx.user?.id,
           source: typeof ctx.body?.source === 'string' ? ctx.body.source.slice(0, 60) : undefined,
           ignoreDnd: !!ctx.body?.ignoreDnd,
@@ -278,7 +278,7 @@ export const discordModule: Module = {
         return {
           configured: true,
           reachable: !!ident,
-          reason: ident ? undefined : 'Kontakt hat noch nicht über Discord geschrieben',
+          reason: ident ? undefined : 'The contact has not written via Discord yet',
           limit: TEXT_LIMIT,
           handle: ident?.handle ? `@${ident.handle}` : ident?.name ?? '',
           where: a.config.reply_in_channel && ident?.data?.last_from === 'channel' ? 'channel' : 'dm',
@@ -305,9 +305,9 @@ export const discordModule: Module = {
       const user = i.member?.user ?? i.user;
       const text = Array.isArray(i.data?.options) ? String(i.data.options.find((o: any) => o?.name === 'nachricht')?.value ?? '') : '';
       if (i.type !== 2 || i.data?.name !== 'support' || !user || !SNOWFLAKE.test(String(user.id ?? '')) || !text.trim()) {
-        return { type: 4, data: { content: 'Diesen Befehl kenne ich nicht.', flags: 64 } };
+        return { type: 4, data: { content: 'I’m not familiar with that command.', flags: 64 } };
       }
-      if (!a.enabled) return { type: 4, data: { content: 'Gerade nicht erreichbar.', flags: 64 } };
+      if (!a.enabled) return { type: 4, data: { content: 'Currently unavailable.', flags: 64 } };
       const dm = !i.guild_id;
       try {
         await receiveChat(app, a.location_id, {
@@ -323,7 +323,7 @@ export const discordModule: Module = {
       } catch (e) {
         await noteError(app, a.location_id, CH, `Eingang fehlgeschlagen: ${(e as Error).message}`);
       }
-      const reply = String(a.config.command_reply || 'Danke! Wir antworten dir per Direktnachricht.');
+      const reply = String(a.config.command_reply || 'Thank you! We’ll reply to you via direct message.');
       return { type: 4, data: { content: render(reply, {}).slice(0, TEXT_LIMIT), flags: 64 } };
     });
 
@@ -339,7 +339,7 @@ export const discordModule: Module = {
     app.services.catalogExtra = [
       ...(app.services.catalogExtra ?? []),
       {
-        entry: { key: 'discord', name: 'Discord', category: 'Communication', icon: 'discord', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'Bot for your community server: direct messages, chosen channels and /support land in the inbox; replies go back.', credentials: 'Bot token from the Discord Developer Portal (Message Content Intent on) under Settings → More channels.', docs: 'docs/channels.md#discord' },
+        entry: { key: 'discord', name: 'Discord', category: 'Communication', icon: 'discord', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'Bot for your community server: direct messages, selected channels and /support end up in the inbox; replies are sent back.', credentials: 'Bot token from the Discord Developer Portal (Message Content Intent on) under Settings → More channels.', docs: 'docs/channels.md#discord' },
         location: async (_ctx: Ctx, loc: string) => {
           const a = (await getAccount(app, loc, CH));
           if (!configured(a)) return { status: 'missing', detail: 'No bot token' };

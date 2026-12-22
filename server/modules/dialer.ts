@@ -31,7 +31,7 @@ import { audioOf, audioUrl } from './telephony-audio.js';
  * runs through the browser phone or click-to-call, so the person talking is always a person. Every entry ends with an
  * outcome code (interested, callback, not reached, wrong number, "nicht mehr anrufen" …) with a note; callbacks become tasks
  * and are offered first when due; a pre-recorded message can be left on a voicemail with one click. The rules are enforced
- * here, on the server, at the moment of every call: "Nicht stören", the consent ledger, calling hours and days (also public
+ * here, on the server, at the moment of every call: "Do not disturb", the consent ledger, calling hours and days (also public
  * holidays) and the number of attempts – the browser cannot talk its way around them.
  */
 
@@ -73,7 +73,7 @@ const TRIGGERS: TriggerMeta[] = [
     label: 'Power Dialler: call completed',
     category: 'messages',
     summary: 'A call from a call list was closed with an outcome (interested, callback, no answer, do not call again…).',
-    doc: 'Starts after every completed call in the power dialler. {{event.disposition}} is the outcome key, {{event.label}} its name, {{event.positive}} whether it was a good call, {{event.note}} the note. Typical: confirmation SMS for “Appointment booked”, a task or opportunity for “Interested”, a tag for “Wrong number”.',
+    doc: 'Starts after every completed call in the power dialler. {{event.disposition}} is the outcome key, {{event.label}} its name, {{event.positive}} whether it was a successful call, {{event.note}} the note. Typical examples include: a confirmation text message for ‘Appointment booked’, a task or opportunity for ‘Interested’, or a tag for ‘Wrong number’.',
     fields: [{ key: 'disposition', label: 'Outcome (key)', type: 'text', placeholder: 'e.g. booked – empty = any' }],
     sample: { disposition: 'booked', label: 'Appointment booked', positive: true, note: 'Appointment on Thursday', listId: 'l1' },
     keywords: 'call power dialer dialler outcome disposition callback sales phone',
@@ -135,7 +135,7 @@ export const dialerModule: Module = {
     /** Whether `contactId` may be called now: the compliance gate of the sub-account (nothing is written). */
     const verdictFor = async (locationId: string, contactId: string, item: { attempts: number; next_at: string | null }, s: DialerSettings, at = new Date()): Promise<Verdict> => {
       const c = (await getContact(app, locationId, contactId));
-      if (!c) return { ok: false, code: 'no_phone', reason: 'Kontakt nicht gefunden' };
+      if (!c) return { ok: false, code: 'no_phone', reason: 'Contact not found' };
       let consent: { allow: boolean; reason: string; confirmed: boolean } | null = null;
       const svc = app.services.consent;
       if (svc?.status && svc.settings) {
@@ -172,7 +172,7 @@ export const dialerModule: Module = {
       name: l.name,
       source: l.source,
       smart_list_id: l.smart_list_id,
-      smart_list_name: l.smart_list_id ? ((await smartListById(app, l.location_id, l.smart_list_id, who))?.name ?? '(gelöscht)') : null,
+      smart_list_name: l.smart_list_id ? ((await smartListById(app, l.location_id, l.smart_list_id, who))?.name ?? '(deleted)') : null,
       tags: l.tags,
       status: l.status,
       from_number: l.from_number,
@@ -189,7 +189,7 @@ export const dialerModule: Module = {
       if (l.source === 'smart_list' && l.smart_list_id) {
         // A deleted list – or another person's private one – selects nobody (never everybody).
         const sl = (await smartListById(app, l.location_id, l.smart_list_id, who));
-        if (!sl) throw notFound('Smart List nicht gefunden');
+        if (!sl) throw notFound('Smart List not found');
         const f = sl.filter;
         contacts = (await findContacts(app, l.location_id, { tags: f.tags ?? [], anyTags: f.anyTags ?? [], excludeTags: f.excludeTags ?? [], q: f.q ?? '', limit: MAX_ITEMS, extra: f })).contacts;
       } else if (l.source === 'tags' && l.tags.length) {
@@ -215,7 +215,7 @@ export const dialerModule: Module = {
           added++;
         }
       });
-      // Somebody who was blocked (no consent yet, "Nicht stören") may be callable now.
+      // Somebody who was blocked (no consent yet, "Do not disturb") may be callable now.
       const s = (await settingsOf(l.location_id));
       let released = 0;
       for (const b of (await db.all<ItemRow>(`SELECT * FROM dialer_items WHERE list_id = ? AND status = 'blocked'`, l.id))) {
@@ -233,10 +233,10 @@ export const dialerModule: Module = {
       const out: Record<string, unknown> = {};
       if (b.name !== undefined || !cur) out.name = str(b.name ?? cur?.name, 'Name', { required: true, max: 100 });
       if (b.status !== undefined) {
-        if (!['active', 'paused', 'archived'].includes(b.status)) throw bad('Status: aktiv, pausiert oder archiviert');
+        if (!['active', 'paused', 'archived'].includes(b.status)) throw bad('Status: active, paused or archived');
         out.status = b.status;
       }
-      if (b.notes !== undefined) out.notes = str(b.notes, 'Notiz', { max: 2000 });
+      if (b.notes !== undefined) out.notes = str(b.notes, 'Note', { max: 2000 });
       if (b.from_number !== undefined) out.from_number = str(b.from_number, 'Absender', { max: 30 });
       return out;
     };
@@ -245,24 +245,24 @@ export const dialerModule: Module = {
     router.post('/api/dialer/lists', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const source = b.source;
-      if (!['smart_list', 'tags', 'manual'].includes(source)) throw bad('Quelle: Smart List, Tags oder ausgewählte Kontakte');
+      if (!['smart_list', 'tags', 'manual'].includes(source)) throw bad('Source: Smart List, tags or selected contacts');
       const row: Record<string, unknown> = { id: id(), location_id: ctx.locationId, source, tags: [], contact_ids: [], created_by: ctx.user?.id ?? null, created_at: now(), updated_at: now(), ...cleanList(b) };
       if (source === 'smart_list') {
         const sid = str(b.smart_list_id, 'Smart List', { required: true, max: 64 });
-        if (!(await smartListById(app, ctx.locationId, sid, ctx))) throw bad('Smart List nicht gefunden');
+        if (!(await smartListById(app, ctx.locationId, sid, ctx))) throw bad('Smart List not found');
         row.smart_list_id = sid;
       } else if (source === 'tags') {
         const tags = (Array.isArray(b.tags) ? b.tags : []).map((t: unknown) => String(t).trim()).filter(Boolean).slice(0, 10);
-        if (!tags.length) throw bad('Bitte mindestens einen Tag wählen');
+        if (!tags.length) throw bad('Please select at least one day');
         row.tags = tags;
       } else {
         const ids = [...new Set((Array.isArray(b.contact_ids) ? b.contact_ids : []).map(String))].slice(0, 2000) as string[];
         const ok = (await asyncFilter(ids, async (cid) => (await getContact(app, ctx.locationId, cid))));
-        if (!ok.length) throw bad('Bitte mindestens einen Kontakt wählen');
+        if (!ok.length) throw bad('Please select at least one contact');
         row.contact_ids = ok;
       }
       if (b.drop_id) {
-        if (!(await audioOf(app, ctx.locationId, String(b.drop_id)))) throw bad('Voicemail-Nachricht nicht gefunden');
+        if (!(await audioOf(app, ctx.locationId, String(b.drop_id)))) throw bad('Voicemail message not found');
         row.drop_id = String(b.drop_id);
       }
       await db.insert('dialer_lists', row);
@@ -282,7 +282,7 @@ export const dialerModule: Module = {
       if (!l) throw notFound('Call list not found');
       const patch = cleanList(ctx.body ?? {}, l);
       if (ctx.body?.drop_id !== undefined) {
-        if (ctx.body.drop_id && !(await audioOf(app, ctx.locationId, String(ctx.body.drop_id)))) throw bad('Voicemail-Nachricht nicht gefunden');
+        if (ctx.body.drop_id && !(await audioOf(app, ctx.locationId, String(ctx.body.drop_id)))) throw bad('Voicemail message not found');
         patch.drop_id = ctx.body.drop_id || null;
       }
       await db.update('dialer_lists', l.id, { ...patch, updated_at: now() }, ctx.locationId);
@@ -336,16 +336,16 @@ export const dialerModule: Module = {
     };
 
     /**
-     * The next entry for this person (callbacks due first). Entries that must not be called are marked – "Nicht stören" and missing
+     * The next entry for this person (callbacks due first). Entries that must not be called are marked – "Do not disturb" and missing
      * consent block them until a sync finds them callable, used-up ones are done – and the next candidate is tried.
      */
     router.post('/api/dialer/lists/:id/next', 'location', async (ctx) => {
       const l = (await listRow(ctx.locationId, ctx.params.id));
       if (!l) throw notFound('Call list not found');
-      if (l.status !== 'active') return { item: null, done: false, paused: true, reason: 'Die Liste ist pausiert.', counts: (await counts(l.id)) };
+      if (l.status !== 'active') return { item: null, done: false, paused: true, reason: 'The list is paused.', counts: (await counts(l.id)) };
       const s = (await settingsOf(ctx.locationId));
       const w = callingWindow(s, (await tzOf(ctx.locationId)));
-      if (!w.open) return { item: null, done: false, waiting: true, reason: `Außerhalb der Anrufzeiten: ${w.reason}.`, next_window: w.next, counts: (await counts(l.id)) };
+      if (!w.open) return { item: null, done: false, waiting: true, reason: `Outside office hours: ${w.reason}.`, next_window: w.next, counts: (await counts(l.id)) };
       // Record access (modules/record-access.ts): a person who sees only part of the contacts is handed only those.
       const visible = (await app.services.recordAccess?.contactFilter?.(ctx)) as ((contactId: string) => Promise<boolean> | boolean) | undefined;
       for (let n = 0; n < 60; n++) {
@@ -354,7 +354,7 @@ export const dialerModule: Module = {
         const pick = pickNext(items, me(ctx));
         if (!pick) {
           const later = items.find((i) => i.next_at && i.next_at > now());
-          return { item: null, done: !later, waiting: !!later, reason: later ? 'Die übrigen Kontakte sind erst später dran (Rückruf oder Pause nach einem Versuch).' : 'Alle Kontakte sind abgearbeitet.', next_window: later?.next_at ?? null, counts: (await counts(l.id)) };
+          return { item: null, done: !later, waiting: !!later, reason: later ? 'The remaining contacts will be dealt with later (a call-back or a pause after one attempt).' : 'All contacts have been dealt with.', next_window: later?.next_at ?? null, counts: (await counts(l.id)) };
         }
         const item = items.find((i) => i.id === pick.id)!;
         const v = (await verdictFor(ctx.locationId, item.contact_id, item, s));
@@ -367,7 +367,7 @@ export const dialerModule: Module = {
         await db.run('UPDATE dialer_items SET locked_by = ?, locked_until = ?, updated_at = ? WHERE id = ?', me(ctx), new Date(Date.now() + LOCK_MS).toISOString(), now(), item.id);
         return { item: (await itemOut((await itemRow(ctx.locationId, item.id))!, s)), counts: (await counts(l.id)), wrap_seconds: s.wrap_seconds };
       }
-      return { item: null, done: false, reason: 'Es ließ sich gerade kein anrufbarer Kontakt finden.', counts: (await counts(l.id)) };
+      return { item: null, done: false, reason: 'No contact who could be reached by phone could be found at that moment.', counts: (await counts(l.id)) };
     });
 
     /** The server's yes or no before a call is placed from the dialer (the browser phone and click-to-call ask it again). */
@@ -376,8 +376,8 @@ export const dialerModule: Module = {
       if (!item) return { ok: false, reason: 'Call list entry not found' };
       const l = (await listRow(locationId, item.list_id));
       if (!l || l.status !== 'active') return { ok: false, reason: 'The call list is not active' };
-      if (item.status === 'done') return { ok: false, reason: 'Dieser Kontakt ist in der Liste schon abgeschlossen' };
-      if (item.locked_by && userId && item.locked_by !== userId && item.locked_until && item.locked_until > now()) return { ok: false, reason: 'Dieser Kontakt wird gerade von jemand anderem angerufen' };
+      if (item.status === 'done') return { ok: false, reason: 'This contact has already been marked as completed in the list' };
+      if (item.locked_by && userId && item.locked_by !== userId && item.locked_until && item.locked_until > now()) return { ok: false, reason: 'This contact is currently on the phone with someone else' };
       const v = (await verdictFor(locationId, item.contact_id, { attempts: item.attempts, next_at: null }, (await settingsOf(locationId))));
       // `from`: the list's caller ID (a Twilio number or a verified own number – checked again by modules/caller-ids.ts).
       return v.ok ? { ok: true, itemId: item.id, from: l.from_number || undefined } : { ok: false, reason: v.reason };
@@ -386,9 +386,9 @@ export const dialerModule: Module = {
 
     router.post('/api/dialer/items/:id/dial', 'location', async (ctx) => {
       const item = (await itemRow(ctx.locationId, ctx.params.id));
-      if (!item) throw notFound('Eintrag nicht gefunden');
+      if (!item) throw notFound('Entry not found');
       const a = (await authorize(ctx.locationId, item.id, me(ctx)));
-      if (!a.ok) throw bad(a.reason ?? 'Nicht erlaubt');
+      if (!a.ok) throw bad(a.reason ?? 'Not permitted');
       const c = (await getContact(app, ctx.locationId, item.contact_id))!;
       const l = (await listRow(ctx.locationId, item.list_id))!;
       await db.run('UPDATE dialer_items SET locked_by = ?, locked_until = ?, updated_at = ? WHERE id = ?', me(ctx), new Date(Date.now() + LOCK_MS).toISOString(), now(), item.id);
@@ -397,7 +397,7 @@ export const dialerModule: Module = {
 
     router.post('/api/dialer/items/:id/skip', 'location', async (ctx) => {
       const item = (await itemRow(ctx.locationId, ctx.params.id));
-      if (!item) throw notFound('Eintrag nicht gefunden');
+      if (!item) throw notFound('Entry not found');
       const last = (await db.get<{ p: number }>('SELECT MAX(position) p FROM dialer_items WHERE list_id = ?', item.list_id))!.p;
       await db.run('UPDATE dialer_items SET locked_by = NULL, locked_until = NULL, position = ?, updated_at = ? WHERE id = ?', last + 1, now(), item.id);
       return { ok: true };
@@ -420,7 +420,7 @@ export const dialerModule: Module = {
             id: taskId,
             location_id: locationId,
             contact_id: contact.id,
-            title: `Rückruf: ${contactName(contact)} (${contact.phone})`.slice(0, 200),
+            title: `Callback: ${contactName(contact)} (${contact.phone})`.slice(0, 200),
             description: `Vereinbart im Power-Dialer.${o.note ? `\n${o.note}` : ''}`.slice(0, 4000),
             due_at: r.next_at,
             assigned_to: o.callbackUser ?? userId ?? null,
@@ -439,7 +439,7 @@ export const dialerModule: Module = {
           callId,
           d.kind === 'callback' ? (o.callbackUser ?? userId ?? null) : null,
           taskId,
-          r.exhausted ? `Nach ${r.attempts} Versuchen nicht erreicht` : '',
+          r.exhausted ? `Not achieved after ${r.attempts} attempts` : '',
           now(),
           item.id,
         );
@@ -449,8 +449,8 @@ export const dialerModule: Module = {
       });
       if (d.tag) await addTags(app, locationId, contact.id, [d.tag]);
       if (d.dnd) {
-        // "Nicht mehr anrufen": the phone consent is withdrawn in the ledger (or, without the module, the contact gets "Nicht stören").
-        if (app.services.consent?.revoke) await app.services.consent.revoke({ locationId, contactId: contact.id, channel: 'phone', source: { kind: 'manual', label: 'Power-Dialer' }, note: o.note || 'Will nicht mehr angerufen werden', actor: userId ?? '' });
+        // "Nmet more onrufen": the phone consent is withdrawn in the ledger (or, without the module, the contact gets "Do not disturb").
+        if (app.services.consent?.revoke) await app.services.consent.revoke({ locationId, contactId: contact.id, channel: 'phone', source: { kind: 'manual', label: 'Power-Dialer' }, note: o.note || 'I don’t want to be phoned any more', actor: userId ?? '' });
         else await db.update('contacts', contact.id, { dnd: 1, updated_at: now() }, locationId);
         // Every other open entry of this contact in any list stops too.
         await db.run(`UPDATE dialer_items SET status = 'blocked', blocked_reason = 'Will nicht mehr angerufen werden', updated_at = ? WHERE contact_id = ? AND status IN ('pending', 'callback')`, now(), contact.id);
@@ -461,24 +461,24 @@ export const dialerModule: Module = {
 
     router.post('/api/dialer/items/:id/disposition', 'location', async (ctx) => {
       const item = (await itemRow(ctx.locationId, ctx.params.id));
-      if (!item) throw notFound('Eintrag nicht gefunden');
+      if (!item) throw notFound('Entry not found');
       const s = (await settingsOf(ctx.locationId));
       const d = s.dispositions.find((x) => x.key === String(ctx.body?.code ?? ''));
       if (!d) throw bad('Ergebnis unbekannt');
-      const note = str(ctx.body?.note, 'Notiz', { max: 4000 });
+      const note = str(ctx.body?.note, 'Note', { max: 4000 });
       let callbackAt: string | undefined;
       if (d.kind === 'callback') {
         const t = Date.parse(String(ctx.body?.callback_at ?? ''));
-        if (!Number.isFinite(t)) throw bad('Bitte Datum und Uhrzeit des Rückrufs angeben');
-        if (t < Date.now() - 60_000) throw bad('Der Rückruf liegt in der Vergangenheit');
-        if (t > Date.now() + 365 * 864e5) throw bad('Der Rückruf liegt mehr als ein Jahr in der Zukunft');
+        if (!Number.isFinite(t)) throw bad('Please state the date and time of the callback');
+        if (t < Date.now() - 60_000) throw bad('The recall is now a thing of the past');
+        if (t > Date.now() + 365 * 864e5) throw bad('The recall is more than a year away');
         callbackAt = new Date(t).toISOString();
       }
       let callbackUser: string | null = null;
       if (d.kind === 'callback' && ctx.body?.callback_user) {
         callbackUser = str(ctx.body.callback_user, 'Person', { max: 64 });
         const u = (await db.get<{ locations: string; role: string }>('SELECT locations, role FROM users WHERE id = ?', callbackUser));
-        if (!u || (u.role !== 'admin' && !JSON.parse(u.locations || '[]').includes(ctx.locationId))) throw bad('Person nicht gefunden');
+        if (!u || (u.role !== 'admin' && !JSON.parse(u.locations || '[]').includes(ctx.locationId))) throw bad('Person not found');
       }
       const done = (await finish(ctx.locationId, ctx.user?.id ?? null, item, d, { note, callbackAt, callbackUser, callId: ctx.body?.call_id ? String(ctx.body.call_id) : null }));
       return { ok: true, item: { id: done.id, status: done.status, attempts: done.attempts, next_at: done.next_at, disposition: done.disposition }, counts: (await counts(item.list_id)) };
@@ -488,14 +488,14 @@ export const dialerModule: Module = {
     /** Plays the recorded message to the person who has just been reached (an answering machine) and hangs up on them. */
     router.post('/api/dialer/calls/:callId/drop', 'location', async (ctx) => {
       const call = (await db.get<any>('SELECT * FROM calls WHERE id = ? AND location_id = ?', ctx.params.callId, ctx.locationId));
-      if (!call) throw notFound('Anruf nicht gefunden');
-      if (call.ended_at) throw bad('Der Anruf ist schon beendet');
-      if (call.direction !== 'out') throw bad('Eine Nachricht lässt sich nur bei ausgehenden Anrufen hinterlassen');
-      if (call.user_id && ctx.user && call.user_id !== ctx.user.id && ctx.user.role !== 'admin') throw new HttpError(403, 'Das ist nicht dein Anruf');
+      if (!call) throw notFound('Call not found');
+      if (call.ended_at) throw bad('The call has already ended');
+      if (call.direction !== 'out') throw bad('A message can only be left when making an outgoing call');
+      if (call.user_id && ctx.user && call.user_id !== ctx.user.id && ctx.user.role !== 'admin') throw new HttpError(403, 'That’s not your call');
       const item = call.dialer_item_id ? (await itemRow(ctx.locationId, call.dialer_item_id)) : undefined;
       const list = item ? (await listRow(ctx.locationId, item.list_id)) : undefined;
       const audio = (await audioOf(app, ctx.locationId, String(ctx.body?.drop_id ?? list?.drop_id ?? '')));
-      if (!audio || audio.kind !== 'drop') throw bad('Bitte eine Voicemail-Nachricht wählen (Anrufe → Audio, Art „Voicemail-Drop“)');
+      if (!audio || audio.kind !== 'drop') throw bad('Please select a voicemail message (Calls → Audio, type: ‘Voicemail drop’)');
       const cfg = (await telephonyConfig(app, ctx.locationId));
       // The other party's leg: known from the browser phone, else the child of the call that rang the person's own phone.
       let remote: string | null = (await db.get<{ remote_sid: string | null }>('SELECT remote_sid FROM phone_calls WHERE call_id = ?', call.id))?.remote_sid ?? null;
@@ -503,10 +503,10 @@ export const dialerModule: Module = {
         const j = await twilioRequest(app, cfg, 'GET', `/Calls.json?ParentCallSid=${call.sid}&Status=in-progress&PageSize=5`);
         remote = j.calls?.[0]?.sid ?? null;
       }
-      if (!remote || !CALL_SID.test(remote)) throw bad('Die Gegenstelle ist (noch) nicht verbunden');
+      if (!remote || !CALL_SID.test(remote)) throw bad('The remote end is not (yet) connected');
       await twilioRequest(app, cfg, 'POST', `/Calls/${remote}.json`, [['Twiml', twiml(`<Play>${xml(audioUrl(app, audio))}</Play><Hangup/>`)]]);
       await db.run('UPDATE calls SET disposition = ?, updated_at = ? WHERE id = ?', 'voicemail_drop', now(), call.id);
-      if (call.contact_id) await logActivity(app, ctx.locationId, call.contact_id, 'call.voicemail_drop', `Nachricht auf der Mailbox hinterlassen („${audio.name}“)`);
+      if (call.contact_id) await logActivity(app, ctx.locationId, call.contact_id, 'call.voicemail_drop', `Leave a message on the voicemail (“${audio.name}”)`);
       app.events.emit(ctx.locationId, 'dialer.voicemail_drop', { contactId: call.contact_id ?? undefined, callId: call.id, audioId: audio.id });
       const s = (await settingsOf(ctx.locationId));
       const d = s.dispositions.find((x) => x.key === 'voicemail_drop');

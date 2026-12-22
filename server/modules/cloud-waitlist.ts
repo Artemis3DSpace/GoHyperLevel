@@ -170,7 +170,7 @@ export const cloudWaitlistModule: Module = {
         (await app.services.pushNotify({
           userIds: ids,
           kind: 'cloud_waitlist',
-          title: 'Neu auf der Cloud-Warteliste',
+          title: 'New on the cloud waiting list',
           body: `${entry.plan ? `Tarif: ${WL_TEXT.de.plans[entry.plan]} · ` : ''}${total} ${total === 1 ? 'Eintrag' : 'Einträge'} insgesamt`,
           url: '/app/agency/cloud?tab=waitlist',
           tag: 'cloud-waitlist',
@@ -313,7 +313,7 @@ export const cloudWaitlistModule: Module = {
         ? async (ctx) => {
             // An existing customer's sub-account keeps its plan changes; a new cloud subscription anywhere else waits for the cloud.
             if ((await enabled()) && isCloudPlanId(ctx.body?.plan_id) && !(await app.services.cloud?.tenantOfLocation?.(ctx.params.id)))
-              throw new HttpError(409, 'Wartelisten-Modus: Cloud-Tarife gibt es nur für bestehende Cloud-Kunden – neue Cloud-Konten und -Zahlungen sind gesperrt.', { waitlist: true });
+              throw new HttpError(409, 'Waiting list mode: Cloud plans are only available to existing cloud customers – new cloud accounts and payments are suspended.', { waitlist: true });
             return next(ctx);
           }
         : next,
@@ -347,7 +347,7 @@ export const cloudWaitlistModule: Module = {
     router.get('/api/cloud/waitlist.csv', 'admin', async () => {
       const rows = (await db.all<Row>('SELECT * FROM cloud_waitlist ORDER BY created_at'));
       const csv = toCsv([
-        ['E-Mail', 'Name', 'Tarif', 'Sprache', 'Quelle', 'Einwilligung am', 'Einwilligungstext', 'Eingetragen am'],
+        ['Email', 'Name', 'Tarif', 'Sprache', 'Quelle', 'Einwilligung am', 'Einwilligungstext', 'Eingetragen am'],
         ...rows.map((r) => [r.email, r.name, r.plan ? WL_TEXT.de.plans[r.plan as WlPlan] ?? r.plan : '', r.lang, r.source, r.consent_at, r.consent_text, r.created_at]),
       ]);
       const r = text(`﻿${csv}`, 'text/csv; charset=utf-8');
@@ -356,7 +356,7 @@ export const cloudWaitlistModule: Module = {
       return r;
     });
     router.delete('/api/cloud/waitlist/:id', 'admin', async (ctx) => {
-      if (!(await db.run('DELETE FROM cloud_waitlist WHERE id = ?', ctx.params.id)).changes) throw notFound('Eintrag nicht gefunden');
+      if (!(await db.run('DELETE FROM cloud_waitlist WHERE id = ?', ctx.params.id)).changes) throw notFound('Entry not found');
       return { ok: true };
     });
   },

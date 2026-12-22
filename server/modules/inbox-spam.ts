@@ -149,7 +149,7 @@ export const inboxSpamModule: Module = {
           category: 'crm',
           icon: 'shield',
           summary: 'Blocks the contact: new messages are silently archived, calls are rejected.',
-          doc: 'The contact is added to the blocked senders list. Anything they send afterwards (email, SMS, WhatsApp, Messenger, Instagram, Telegram, Discord, Slack, synced mailboxes) is stored but silently archived – no unread badge, no notification, no workflow. Calls are rejected. Their conversations disappear from the inbox (“Spam” filter). Unblock with “Unblock contact” or in the inbox.',
+          doc: 'The contact is added to the list of blocked senders. Anything they send afterwards (email, SMS, WhatsApp, Messenger, Instagram, Telegram, Discord, Slack, synced mailboxes) is stored but silently archived – no unread badge, no notification, no workflow. Calls are rejected. Their messages disappear from the inbox (the ‘Spam’ filter). Unblock them using ‘Unblock contact’ or in the inbox.',
           keywords: 'spam block sender harassment',
           fields: [
             { key: 'reason', label: 'Reason', type: 'select', options: [['spam', 'Spam'], ['harassment', 'Harassment'], ['other', 'Other']], default: 'spam' },

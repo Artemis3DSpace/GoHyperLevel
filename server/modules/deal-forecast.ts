@@ -27,8 +27,8 @@ interface Deal {
 const TOOLS: Tool[] = [
   {
     name: 'ghl_deal_forecast',
-    title: 'Umsatzprognose der Deals',
-    description: 'Offene Deals je erwartetem Abschlussmonat mit gewichtetem Wert (Wert × Wahrscheinlichkeit der Stufe) und Risiko-Karten: ohne Abschlussdatum, überfällig, ohne Aktivität seit 14 Tagen, ohne Zuständigen – je mit Anzahl, Summe und den größten Deals.',
+    title: 'Revenue forecast for the deals',
+    description: 'Open deals by expected closure month, with weighted value (value × probability of the stage) and risk categories: no closure date, overdue, no activity for 14 days, no assigned person – each showing the number, total value and the largest deals.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, pipeline_id: { type: 'string' }, months: { type: 'number' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => {

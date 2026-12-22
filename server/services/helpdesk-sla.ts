@@ -113,7 +113,7 @@ export function slaDeadlines(from: Date, policy: SlaPolicy, cal: WorkCalendar, w
 }
 
 /**
- * After a pause (e.g. "Wartet auf Kunde"), the remaining working time of a deadline starts again
+ * After a pause (e.g. "Waiting for customer"), the remaining working time of a deadline starts again
  * from `now`. A deadline that had already passed when the pause began stays where it was.
  */
 export function shiftAfterPause(due: string | null, pausedAt: Date, now: Date, cal: WorkCalendar): string | null {

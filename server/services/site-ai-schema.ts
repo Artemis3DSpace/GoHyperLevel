@@ -43,7 +43,7 @@ const ALIGN: FieldSpec = { kind: 'enum', options: ['left', 'center', 'right'] };
 /** The blocks the AI may use – no pictures, videos or custom code (it cannot know real ones). */
 export const AI_BLOCKS: Record<string, AiBlockSpec> = {
   hero: { label: 'Hero', use: 'Seitenanfang: H1-Überschrift, Unterzeile, ein Button', fields: { heading: T(110, true, 'die H1 der Seite'), subheading: T(320), button_text: T(40), button_url: L(), align: ALIGN } },
-  heading: { label: 'Überschrift', use: 'Zwischenüberschrift', fields: { text: T(120, true), level: { kind: 'int', options: [1, 2, 3], hint: '1 nur, wenn die Seite keinen Hero hat' }, align: ALIGN } },
+  heading: { label: 'Heading', use: 'Subheading', fields: { text: T(120, true), level: { kind: 'int', options: [1, 2, 3], hint: '1 nur, wenn die Seite keinen Hero hat' }, align: ALIGN } },
   text: { label: 'Text', use: 'Absätze und Listen (**fett**, *kursiv*, - Liste)', fields: { text: MD(2400, true), align: ALIGN } },
   button: { label: 'Button', use: 'ein oder zwei Buttons', fields: { text: T(40, true), url: L(true), text2: T(40), url2: L(), align: ALIGN } },
   features: { label: 'Vorteile', use: '2–6 Vorteile mit Emoji-Icon', fields: { heading: T(110), align: ALIGN }, items: { min: 2, max: 6, fields: { icon: T(12, false, 'ein Emoji'), title: T(60, true), text: T(240) } } },

@@ -34,23 +34,23 @@ const DELETION = 'loeschung:geplant';
 const ENDING = 'testphase:endet-bald';
 
 const RULES: Record<string, Rule> = {
-  provisioned: { label: 'Cloud-Konto angelegt' },
+  provisioned: { label: 'Cloud account created' },
   trial_started: { label: 'Testphase gestartet' },
-  trial_extended: { remove: [ENDING], label: 'Testphase verlängert' },
+  trial_extended: { remove: [ENDING], label: 'Trial period extended' },
   trial_ending: { add: [ENDING], label: 'Testphase endet in wenigen Tagen' },
-  trial_expired: { remove: [ENDING], label: 'Testphase ohne Abo abgelaufen' },
+  trial_expired: { remove: [ENDING], label: 'The free trial period has expired' },
   trial_converted: { remove: [ENDING], label: 'Testphase → Abo' },
   subscribed: { remove: [ENDING], label: 'Abo abgeschlossen' },
   plan_changed: { label: 'Tarif gewechselt' },
   payment_failed: { add: [PAY], label: 'Zahlung fehlgeschlagen (Mahnlauf)' },
-  read_only: { add: [PAY], label: 'Konto schreibgeschützt (unbezahlt)' },
+  read_only: { add: [PAY], label: 'Account read-only (unpaid)' },
   payment_recovered: { remove: [PAY], label: 'Zahlung eingegangen' },
-  reactivated: { remove: [PAY], label: 'Konto wieder aktiv' },
-  cancel_scheduled: { add: [CANCEL], label: 'Kündigung zum Laufzeitende vorgemerkt' },
-  cancel_undone: { remove: [CANCEL], label: 'Kündigung zurückgenommen' },
+  reactivated: { remove: [PAY], label: 'Account reactivated' },
+  cancel_scheduled: { add: [CANCEL], label: 'Termination scheduled for the end of the term' },
+  cancel_undone: { remove: [CANCEL], label: 'Notice of termination withdrawn' },
   canceled: { remove: [CANCEL], label: 'Abo beendet' },
-  deletion_scheduled: { add: [DELETION], label: 'Löschung des Kontos geplant' },
-  deletion_undone: { remove: [DELETION], label: 'Löschung zurückgenommen' },
+  deletion_scheduled: { add: [DELETION], label: 'Account deletion scheduled' },
+  deletion_undone: { remove: [DELETION], label: 'Deletion cancelled' },
 };
 
 const PLAN_FIELD: Record<string, string> = { solo: 'Solo', team: 'Team & Company', agency: 'Agency' };
@@ -68,7 +68,7 @@ async function lifecycle(app: App, loc: string) {
   if (!p) return null;
   const stages = p.stages as { id: string; name: string }[];
   const find = (sid: string, name: string) => stages.find((s) => s.id === sid)?.id ?? stages.find((s) => s.name.startsWith(name))?.id ?? stages[0]?.id;
-  return { id: p.id as string, trial: find(STAGE.trial, 'Testphase'), customer: find(STAGE.customer, 'Kunde'), churn: find(STAGE.churn, 'Gekündigt') };
+  return { id: p.id as string, trial: find(STAGE.trial, 'Testphase'), customer: find(STAGE.customer, 'Customer'), churn: find(STAGE.churn, 'Terminated') };
 }
 
 async function link(app: App, tid: string) {
@@ -100,7 +100,7 @@ export async function syncTenant(app: App, tid: string, type: string, detail = '
   const s = (await stateOf(app, t));
   const owner = t.owner_user_id ? (await app.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', t.owner_user_id)) : undefined;
   const [first = '', ...rest] = String(owner?.name ?? '').trim().split(/\s+/);
-  const custom: Record<string, any> = { plan: PLAN_FIELD[s.key] ?? s.planName, mrr: s.paying ? s.monthly : 0, intervall: s.interval === 'year' ? 'Jährlich' : 'Monatlich', cloud_konto: t.id };
+  const custom: Record<string, any> = { plan: PLAN_FIELD[s.key] ?? s.planName, mrr: s.paying ? s.monthly : 0, intervall: s.interval === 'year' ? 'Annually' : 'Monatlich', cloud_konto: t.id };
   if (s.trialEnd) custom.testphase_ende = s.trialEnd.slice(0, 10);
   if (type === 'canceled' && t.cancel_reason) custom.kuendigungsgrund = t.cancel_reason;
   const known = (await link(app, tid));
@@ -139,7 +139,7 @@ async function anonymise(app: App, loc: string, tid: string) {
   if (!l) return;
   const c = (await getContact(app, loc, l.contact_id));
   if (c) {
-    const label = `Gelöschtes Cloud-Konto ${tid.slice(0, 8)}`;
+    const label = `Deleted cloud account ${tid.slice(0, 8)}`;
     const keep = ['plan', 'mrr', 'intervall', 'quelle', 'testphase_ende', 'cloud_konto', 'kuendigungsgrund'];
     const custom = Object.fromEntries(Object.entries(c.custom ?? {}).filter(([k]) => keep.includes(k)));
     await app.db.update('contacts', c.id, { first_name: label, last_name: '', email: '', phone: '', company: '', address: '', city: '', postal_code: '', country: '', website: '', date_of_birth: null, custom, dnd: 1, updated_at: now() });

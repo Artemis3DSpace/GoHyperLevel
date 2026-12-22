@@ -13,7 +13,7 @@ import type { Tool } from './mcp.js';
  * an import). Contacts: from `contact.updated` (every path that changes a contact emits it); the person comes from the request
  * that caused it. Deals: around `PATCH /api/opportunities/:id`, the deal before and after. The values live in `field_changes`;
  * the timeline entry (activity `field.changed` / `deal.field_changed`) names them only for fields record access can never hide –
- * for e-mail, phone, address, birthday, website, own fields, deal value and source it says "geändert" without the values, and
+ * for e-mail, phone, address, birthday, website, own fields, deal value and source it says "amended" without the values, and
  * `GET /api/contacts/:id/field-history` masks them per viewer.
  */
 
@@ -24,11 +24,11 @@ const SENSITIVE_DEAL = /^(value|source)$/;
 const hideKey = (field: string) => (/^(city|postal_code|country)$/.test(field) ? 'address' : field);
 
 const CONTACT_LABELS: Record<string, string> = {
-  first_name: 'Vorname', last_name: 'Nachname', email: 'E-Mail', phone: 'Telefon', company: 'Firma', address: 'Adresse', city: 'Ort',
-  postal_code: 'PLZ', country: 'Land', website: 'Website', source: 'Quelle', assigned_to: 'Zuständig', date_of_birth: 'Geburtstag', dnd: 'Nicht stören',
+  first_name: 'Vorname', last_name: 'Nachname', email: 'Email', phone: 'Telephone', company: 'Company', address: 'Address', city: 'Ort',
+  postal_code: 'PLZ', country: 'Land', website: 'Website', source: 'Quelle', assigned_to: 'Responsible', date_of_birth: 'Geburtstag', dnd: 'Do not disturb',
 };
 const DEAL_FIELDS: Record<string, string> = {
-  name: 'Name', value: 'Wert', currency: 'Währung', status: 'Status', stage_id: 'Stufe', pipeline_id: 'Pipeline', assigned_to: 'Zuständig',
+  name: 'Name', value: 'Wert', currency: 'Currency', status: 'Status', stage_id: 'Level', pipeline_id: 'Pipeline', assigned_to: 'Responsible',
   expected_close_date: 'Erwarteter Abschluss', source: 'Quelle', lost_reason: 'Verlustgrund',
 };
 const MAX_VALUE = 120;
@@ -46,8 +46,8 @@ interface Actor {
 const TOOLS: Tool[] = [
   {
     name: 'ghl_field_history',
-    title: 'Änderungsverlauf eines Kontakts',
-    description: 'Wer hat wann welches Feld eines Kontakts oder seiner Deals geändert – mit altem und neuem Wert und ob es eine Person, ein Workflow oder die API war.',
+    title: 'Change history for a contact',
+    description: 'Who changed which field of a contact or one of their deals, and when – including the old and new values, and whether it was a person, a workflow or the API.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, contact_id: { type: 'string' }, limit: { type: 'number' } }, required: ['contact_id'], additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/contacts/${encodeURIComponent(String(a.contact_id))}/field-history${a.limit ? `?limit=${Number(a.limit)}` : ''}`, { location: a.location_id }),
@@ -75,7 +75,7 @@ export const fieldHistoryModule: Module = {
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
     const userName = async (id: string | null | undefined) => (id ? ((await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', id))?.name ?? '') : '');
-    const actorOf = async (ctx: Ctx): Promise<Actor> => (ctx.user ? { kind: 'user', id: ctx.user.id, name: ctx.user.name ?? (await userName(ctx.user.id)) } : { kind: 'api', id: null, name: ctx.viaApiKey ? 'API-Schlüssel' : 'API' });
+    const actorOf = async (ctx: Ctx): Promise<Actor> => (ctx.user ? { kind: 'user', id: ctx.user.id, name: ctx.user.name ?? (await userName(ctx.user.id)) } : { kind: 'api', id: null, name: ctx.viaApiKey ? 'API key' : 'API' });
     const record = async (loc: string, contactId: string, opportunityId: string | null, field: string, label: string, oldV: unknown, newV: unknown, actor: Actor, summary: string) => {
       await db.insert('field_changes', { id: newId(), location_id: loc, contact_id: contactId, opportunity_id: opportunityId, field, label, old: short(oldV), new: short(newV), actor_kind: actor.kind, actor_id: actor.id, actor_name: actor.name, created_at: nowIso() });
       await logActivity(app, loc, contactId, opportunityId ? 'deal.field_changed' : 'field.changed', summary, { field, label, actor: actor.name, ...(opportunityId ? { opportunityId } : {}) });
@@ -116,7 +116,7 @@ export const fieldHistoryModule: Module = {
         const show = async (v: string) => (ch.field === 'assigned_to' ? (await userName(v)) || v : ch.field === 'dnd' ? (Number(v) ? 'an' : 'aus') : v);
         const oldV = short((await show(ch.old)));
         const newV = short((await show(ch.new)));
-        const text = SENSITIVE_CONTACT.test(ch.field) ? `${label} geändert · ${actor.name}` : `${label}: ${oldV || '–'} → ${newV || '–'} · ${actor.name}`;
+        const text = SENSITIVE_CONTACT.test(ch.field) ? `${label} amended · ${actor.name}` : `${label}: ${oldV || '–'} → ${newV || '–'} · ${actor.name}`;
         await record(e.locationId, contactId, null, ch.field, label, oldV, newV, actor, text);
       }
     });
@@ -159,7 +159,7 @@ export const fieldHistoryModule: Module = {
           f === 'stage_id' ? ((await pipe(row.pipeline_id)).stages.find((s) => s.id === v)?.name ?? v) : f === 'pipeline_id' ? (await pipe(String(v))).name || v : f === 'assigned_to' ? (await userName(v)) || v : v;
         const oldV = short((await show(a, was)));
         const newV = short((await show(b, now)));
-        const text = SENSITIVE_DEAL.test(f) ? `Deal „${short(now.name)}“ – ${label} geändert · ${actor.name}` : `Deal „${short(now.name)}“ – ${label}: ${oldV || '–'} → ${newV || '–'} · ${actor.name}`;
+        const text = SENSITIVE_DEAL.test(f) ? `Deal “${short(now.name)}” – ${label} amended · ${actor.name}` : `Deal „${short(now.name)}“ – ${label}: ${oldV || '–'} → ${newV || '–'} · ${actor.name}`;
         await record(ctx.locationId, now.contact_id, now.id, f, label, oldV, newV, actor, text);
       }
     });
@@ -174,7 +174,7 @@ export const fieldHistoryModule: Module = {
       const dealOk = new Map<string, boolean>();
       const mayOpen = async (dealId: string) => dealOk.get(dealId) ?? (dealOk.set(dealId, (await permits(app, access, 'deals', dealId))), dealOk.get(dealId)!);
       // A field the person may not see keeps its entry but loses the values (same rule as the record itself: maskRow on a probe row,
-      // own fields as `custom.<key>` inside `custom`, so both "alle eigenen Felder" and a single hidden own field apply).
+      // own fields as `custom.<key>` inside `custom`, so both "all custom fields" and a single hidden own field apply).
       const hiddenFor = (entity: 'contacts' | 'deals', field: string) => {
         if (!access) return false;
         if (field.startsWith('custom.')) {

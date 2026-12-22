@@ -91,20 +91,20 @@ export const siteCmsModule: Module = {
   register(app: App) {
     const { db, router } = app;
     const writable = (ctx: Ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
 
     const funnelOf = async (loc: string, fid: string) => parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, loc)), ['settings']);
     const funnelOr404 = async (ctx: Ctx, fid = ctx.params.id) => {
       const f = (await funnelOf(ctx.locationId, fid));
-      if (!f) throw notFound('Website nicht gefunden');
+      if (!f) throw notFound('Website not found');
       return f;
     };
     const parseColl = (r: any): Coll | undefined => (r ? (parseJson(r, ['fields', 'settings', 'detail_blocks']) as Coll) : undefined);
     const collOf = async (loc: string, cid: string) => parseColl((await db.get('SELECT * FROM site_collections WHERE id = ? AND location_id = ?', cid, loc)));
     const collOr404 = async (ctx: Ctx, cid = ctx.params.id): Promise<Coll> => {
       const c = await collOf(ctx.locationId, cid);
-      if (!c) throw notFound('Sammlung nicht gefunden');
+      if (!c) throw notFound('Collection not found');
       return c;
     };
     const parseItem = (r: any): Item => parseJson(r, ['data']) as Item;
@@ -227,7 +227,7 @@ export const siteCmsModule: Module = {
           const fields = cleanFields(preset.fields);
           const settings = cleanSettings(preset.settings, fields);
           const demo = { id: 'preset', location_id: env.locationId, funnel_id: '', name: preset.name, slug: preset.slug, singular: preset.singular, fields, settings, detail_blocks: [], created_at: '', updated_at: '' } as Coll;
-          const items = preset.samples.map((raw, i) => ({ id: `s${i}`, collection_id: 'preset', slug: `beispiel-${i + 1}`, data: cleanData(fields, raw), status: 'published', position: i, views: 0, published_at: now(), created_at: now(), updated_at: now() }) as Item);
+          const items = preset.samples.map((raw, i) => ({ id: `s${i}`, collection_id: 'preset', slug: `example-${i + 1}`, data: cleanData(fields, raw), status: 'published', position: i, views: 0, published_at: now(), created_at: now(), updated_at: now() }) as Item);
           const inner = (await renderList(env, demo, { layout: b.layout, columns: b.columns, limit: Number(b.limit) || undefined, filter: { field: b.filter_field, value: b.filter_value }, sort: b.sort_field, dir: b.sort_dir, heading: b.heading, filters: !!b.show_filters, paginate: !!b.paginate, button: b.button_text }, items));
           return o.bare ? `<div class="blk blk-collection">${inner}</div>` : `<section class="blk blk-collection"><div class="in wide">${inner}</div></section>`;
         }
@@ -337,8 +337,8 @@ export const siteCmsModule: Module = {
     };
     const slugOk = async (fid: string, slug: string, except = '') => {
       if (!slug || RESERVED_SLUGS.includes(slug)) throw bad(`Der Pfad „${slug || '…'}“ ist nicht möglich`);
-      if ((await db.get('SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = ?', fid, slug))) throw bad(`Es gibt schon eine Seite mit dem Pfad „${slug}“`);
-      if ((await db.get('SELECT id FROM site_collections WHERE funnel_id = ? AND slug = ? AND id != ?', fid, slug, except))) throw bad(`Es gibt schon eine Sammlung mit dem Pfad „${slug}“`);
+      if ((await db.get('SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = ?', fid, slug))) throw bad(`There is already a page with the path “${slug}”`);
+      if ((await db.get('SELECT id FROM site_collections WHERE funnel_id = ? AND slug = ? AND id != ?', fid, slug, except))) throw bad(`There is already a collection with the path “${slug}”`);
     };
 
     router.get('/api/funnels/:id/collection-presets', 'location', async (ctx) => {
@@ -353,7 +353,7 @@ export const siteCmsModule: Module = {
       writable(ctx);
       const f = (await funnelOr404(ctx));
       const b = ctx.body ?? {};
-      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_collections WHERE funnel_id = ?', f.id))!.n >= MAX_COLLECTIONS) throw bad(`Höchstens ${MAX_COLLECTIONS} Sammlungen je Website`);
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_collections WHERE funnel_id = ?', f.id))!.n >= MAX_COLLECTIONS) throw bad(`A maximum of ${MAX_COLLECTIONS} collections per website`);
       const preset = presetOf(b.preset);
       const name = str(b.name || preset?.name, 'Name', { required: true, max: 80 });
       const slug = slugify(String(b.slug || preset?.slug || name));
@@ -393,7 +393,7 @@ export const siteCmsModule: Module = {
         // A field's type cannot change once records exist (the values would no longer fit).
         for (const old of c.fields) {
           const n = fields.find((x) => x.key === old.key);
-          if (n && n.type !== old.type && (await db.get('SELECT id FROM site_items WHERE collection_id = ? LIMIT 1', c.id))) throw bad(`Der Typ von „${old.label}“ lässt sich nicht ändern, solange es Einträge gibt – lege ein neues Feld an`);
+          if (n && n.type !== old.type && (await db.get('SELECT id FROM site_items WHERE collection_id = ? LIMIT 1', c.id))) throw bad(`The type of “${old.label}” cannot be changed as long as there are entries – create a new field`);
         }
         patch.fields = fields;
       }
@@ -413,7 +413,7 @@ export const siteCmsModule: Module = {
     const itemOut = (f: any, c: Coll, it: Item) => ({ ...it, title: titleOf(c, it), url: itemUrl(f, c, it) });
     const itemOr404 = async (ctx: Ctx) => {
       const row = (await db.get('SELECT * FROM site_items WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!row) throw notFound('Eintrag nicht gefunden');
+      if (!row) throw notFound('Entry not found');
       const it = parseItem(row);
       return { it, c: (await collOf(ctx.locationId, it.collection_id))! };
     };
@@ -432,7 +432,7 @@ export const siteCmsModule: Module = {
       writable(ctx);
       const c = (await collOr404(ctx));
       const f = (await funnelOf(ctx.locationId, c.funnel_id));
-      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_items WHERE collection_id = ?', c.id))!.n >= MAX_ITEMS) throw bad(`Höchstens ${MAX_ITEMS} Einträge je Sammlung`);
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_items WHERE collection_id = ?', c.id))!.n >= MAX_ITEMS) throw bad(`A maximum of ${MAX_ITEMS} entries per collection`);
       const data = cleanData(c.fields, ctx.body?.data, await productExists(ctx.locationId));
       const status = statusOf(ctx.body?.status);
       const row = {
@@ -462,8 +462,8 @@ export const siteCmsModule: Module = {
       if (b.data !== undefined) patch.data = cleanData(c.fields, b.data, await productExists(ctx.locationId), it.data);
       if (b.slug !== undefined) {
         const slug = slugify(String(b.slug));
-        if (!slug) throw bad('Pfad fehlt');
-        if ((await db.get('SELECT id FROM site_items WHERE collection_id = ? AND slug = ? AND id != ?', c.id, slug, it.id))) throw bad('Diesen Pfad hat schon ein anderer Eintrag');
+        if (!slug) throw bad('Path missing');
+        if ((await db.get('SELECT id FROM site_items WHERE collection_id = ? AND slug = ? AND id != ?', c.id, slug, it.id))) throw bad('This path has already been used in another entry');
         patch.slug = slug;
       }
       if (b.status !== undefined) {
@@ -514,7 +514,7 @@ export const siteCmsModule: Module = {
         return r;
       }
       const row = ctx.body?.item_id ? (await db.get('SELECT * FROM site_items WHERE id = ? AND collection_id = ?', ctx.body.item_id, c.id)) : (await db.get('SELECT * FROM site_items WHERE collection_id = ? ORDER BY position LIMIT 1', c.id));
-      if (!row) throw bad('Lege zuerst einen Eintrag an, dann gibt es etwas zu sehen');
+      if (!row) throw bad('First create an entry, then there’ll be something to see');
       return detailPage(ctx, f, draft, parseItem(row), true);
     });
   },

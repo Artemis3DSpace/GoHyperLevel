@@ -244,7 +244,7 @@ export function readFile(app: App, fileRow: any): Buffer | null {
   return existsSync(path) ? readFileSync(path) : null;
 }
 
-const SEVERITY_TEXT: Record<string, string> = { gering: 'Kleinigkeit', mittel: 'Stört bei der Arbeit', hoch: 'Blockiert mich', kritisch: 'Kritisch' };
+const SEVERITY_TEXT: Record<string, string> = { gering: 'Kleinigkeit', mittel: 'Disturbs work', hoch: 'Blockiert mich', kritisch: 'Kritisch' };
 
 /** Creates the ticket in the support sub-account and the feedback row. */
 export async function createItem(app: App, input: NewItem): Promise<FeedbackRow> {
@@ -253,12 +253,12 @@ export async function createItem(app: App, input: NewItem): Promise<FeedbackRow>
   const loc = support.locationId;
   const user = input.user ?? null;
   const kind = input.kind;
-  const body = str(input.body, kind === 'wish' ? 'Beschreibung' : 'Was ist passiert?', { max: 20_000 });
+  const body = str(input.body, kind === 'wish' ? 'Beschreibung' : 'What happened?', { max: 20_000 });
   const expected = str(input.expected, 'Was hast du erwartet?', { max: 10_000 });
   const steps = str(input.steps, 'Schritte', { max: 10_000 });
   let title = str(input.title, 'Titel', { max: 200 });
   if (!title) title = subjectOf(body);
-  if (!title) throw bad(kind === 'wish' ? 'Titel fehlt' : 'Bitte beschreibe kurz, was passiert ist');
+  if (!title) throw bad(kind === 'wish' ? 'Title is missing' : 'Please beschreibe kurz, what passiert is');
   const origin = input.originLocationId ? (await app.location(input.originLocationId)) : undefined;
   const severity = kind === 'bug' ? input.severity || 'mittel' : '';
   const diag = input.diagnostics ?? {};
@@ -392,7 +392,7 @@ export async function publicThread(app: App, f: FeedbackRow, viewer: { id: strin
 export async function addUserMessage(app: App, f: FeedbackRow, user: User, body: unknown, screenshot?: unknown) {
   const text = str(body, 'Nachricht', { required: !screenshot, max: 10_000 }) || '(Screenshot)';
   const t = (await ticketOf(app, f));
-  if (!t) throw notFound('Diese Meldung gibt es nicht mehr');
+  if (!t) throw notFound('This report no longer exists');
   let fileNote = '';
   if (screenshot) {
     await saveFile(app, f.id, user.id, screenshot);
@@ -514,9 +514,9 @@ const stageNow = async (app: App, f: FeedbackRow) => {
 /** Moves the ticket to one of our stages (other pipelines: by kind). Notifications follow from the status event. */
 export async function setStatus(app: App, f: FeedbackRow, key: StatusKey, actor: Actor, opts: { reason?: string; note?: string } = {}) {
   const t = (await ticketOf(app, f));
-  if (!t) throw notFound('Ticket nicht gefunden');
-  if (key === 'duplikat') throw bad('„Duplikat“ bitte über „Als Duplikat von …“ setzen');
-  if (opts.reason !== undefined) await app.db.run('UPDATE feedback_items SET public_note = ?, updated_at = ? WHERE id = ?', str(opts.reason, 'Begründung', { max: 2000 }), now(), f.id);
+  if (!t) throw notFound('Ticket not found');
+  if (key === 'duplikat') throw bad('Please set “Duplicate” via “As a duplicate of …”');
+  if (opts.reason !== undefined) await app.db.run('UPDATE feedback_items SET public_note = ?, updated_at = ? WHERE id = ?', str(opts.reason, 'Reason', { max: 2000 }), now(), f.id);
   const pipe = (await app.db.get('SELECT stages FROM ticket_pipelines WHERE id = ?', t.pipeline_id));
   const stages: any[] = pipe ? JSON.parse(pipe.stages) : [];
   const target = stages.find((s) => s.id === key)?.id ?? stages.find((s) => s.kind === feedbackStages().find((x) => x.id === key)!.kind)?.id;
@@ -526,9 +526,9 @@ export async function setStatus(app: App, f: FeedbackRow, key: StatusKey, actor:
 
 /** A public answer from the team (visible to the reporter / on the wish) + notification incl. email. */
 export async function publicReply(app: App, f: FeedbackRow, body: unknown, actor: Actor) {
-  const text = str(body, 'Antwort', { required: true, max: 20_000 });
+  const text = str(body, 'Answer', { required: true, max: 20_000 });
   const t = (await ticketOf(app, f));
-  if (!t) throw notFound('Ticket nicht gefunden');
+  if (!t) throw notFound('Ticket not found');
   await addTicketEvent(app, t, 'reply', { body: text, userId: actor.userId ?? null, data: { channel: 'app', status: 'sent', via: actor.via ?? 'user' } });
   await app.db.run('UPDATE tickets SET last_agent_at = ?, first_response_at = COALESCE(first_response_at, ?), updated_at = ? WHERE id = ?', now(), now(), now(), t.id);
   // Neu → Bestätigt after the first answer, like the helpdesk does.
@@ -549,7 +549,7 @@ export async function markFixed(app: App, f: FeedbackRow, input: { version: unkn
   const version = str(input.version, 'Version', { required: true, max: 40 });
   const note = input.note === undefined ? undefined : str(input.note, 'Text für „Was ist neu“', { max: 500 });
   const t = (await ticketOf(app, f));
-  if (!t) throw notFound('Ticket nicht gefunden');
+  if (!t) throw notFound('Ticket not found');
   await app.db.run('UPDATE feedback_items SET version = ?, public_note = COALESCE(?, public_note), fixed_at = ?, updated_at = ? WHERE id = ?', version, note ?? null, now(), now(), f.id);
   const key: StatusKey = input.shipped === false ? 'behoben' : 'ausgeliefert';
   await addTicketEvent(app, t, 'released', { body: `${f.kind === 'wish' ? 'Umgesetzt' : 'Behoben'} in Version ${version}`, userId: actor.userId ?? null, data: { version, via: actor.via ?? 'user' } });
@@ -566,11 +566,11 @@ export async function markFixed(app: App, f: FeedbackRow, input: { version: unkn
 export async function markDuplicate(app: App, f: FeedbackRow, target: FeedbackRow, actor: Actor) {
   const { db } = app;
   const into = (await canonical(app, target));
-  if (into.id === f.id) throw bad('Ein Eintrag kann kein Duplikat von sich selbst sein');
+  if (into.id === f.id) throw bad('An entry cannot be a duplicate of itself');
   if (f.duplicate_of) throw bad('Schon als Duplikat markiert');
   const src = (await ticketOf(app, f));
   const dst = (await ticketOf(app, into));
-  if (!src || !dst) throw notFound('Ticket nicht gefunden');
+  if (!src || !dst) throw notFound('Ticket not found');
   const moved = (await audienceOf(app, f, { autoFixed: true, wishAll: true }));
   await db.tx(async () => {
     await db.run('UPDATE feedback_items SET duplicate_of = ?, updated_at = ? WHERE id = ?', into.id, now(), f.id);

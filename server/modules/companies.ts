@@ -44,7 +44,7 @@ export interface CompanySettings {
   auto_associate: boolean;
   /** Create a company from an unknown e-mail domain. */
   create_from_domain: boolean;
-  /** Create a company from the contact's "Firma" text. */
+  /** Create a company from the contact's "Company" text. */
   create_from_text: boolean;
 }
 const DEFAULT_SETTINGS: CompanySettings = { auto_associate: true, create_from_domain: false, create_from_text: true };
@@ -99,7 +99,7 @@ async function cleanFields(app: App, locationId: string, input: Record<string, a
   if (has('domain')) {
     const raw = s('domain', 300);
     out.domain = companyDomain(raw);
-    if (raw && !out.domain) throw bad('Ungültige Domain');
+    if (raw && !out.domain) throw bad('Invalid domain');
   }
   if (has('website')) {
     const w = s('website', 1000);
@@ -133,7 +133,7 @@ async function cleanFields(app: App, locationId: string, input: Record<string, a
     const v = input.owner_id ? String(input.owner_id) : null;
     const locUsers = v ? (await schema(app).users(locationId)) : [];
     const found = v ? locUsers.find((u) => u.id === v || u.email === v.toLowerCase()) : undefined;
-    if (v && !found) throw bad('Zuständig: Nutzer hat keinen Zugriff auf diesen Sub-Account');
+    if (v && !found) throw bad('Responsibility: The user does not have access to this sub-account');
     out.owner_id = found ? found.id : null;
   }
   return out;
@@ -151,10 +151,10 @@ export interface CompanyOpts {
 export async function createCompany(app: App, locationId: string, input: Record<string, any>, opts: CompanyOpts = {}): Promise<any> {
   const fields = await cleanFields(app, locationId, input, false);
   if (!fields.name && fields.domain) fields.name = nameFromDomain(fields.domain);
-  if (!fields.name) throw bad('Name oder Domain angeben');
+  if (!fields.name) throw bad('Enter a name or domain');
   if (fields.domain) {
     const dup = (await findCompanyByDomain(app, locationId, fields.domain));
-    if (dup) throw new HttpError(409, `Domain ${fields.domain} already belongs to „${dup.name}“`);
+    if (dup) throw new HttpError(409, `The domain ${fields.domain} already belongs to “${dup.name}”`);
   }
   const custom = (await schema(app).validate(locationId, 'company', input.custom ?? {}, {}));
   const row = {
@@ -191,10 +191,10 @@ export async function updateCompany(app: App, locationId: string, cid: string, i
   const cur = (await getCompany(app, locationId, cid));
   if (!cur) throw notFound('Company not found');
   const fields = await cleanFields(app, locationId, input, true);
-  if (fields.name !== undefined && !fields.name) throw bad('Name darf nicht leer sein');
+  if (fields.name !== undefined && !fields.name) throw bad('The name field must not be left blank');
   if (fields.domain && fields.domain !== cur.domain) {
     const dup = (await findCompanyByDomain(app, locationId, fields.domain));
-    if (dup && dup.id !== cur.id) throw new HttpError(409, `Domain ${fields.domain} already belongs to “${dup.name}” – merge companies?`);
+    if (dup && dup.id !== cur.id) throw new HttpError(409, `The domain ${fields.domain} already belongs to “${dup.name}” – should the companies merge?`);
   }
   const customPatch = input.custom !== undefined ? (await schema(app).validate(locationId, 'company', input.custom, { partial: true, current: cur.custom, recordId: cur.id })) : {};
   const nextCustom = mergeProps(cur.custom, customPatch);
@@ -298,7 +298,7 @@ export async function associateDomainContacts(app: App, locationId: string, comp
 }
 
 /**
- * Keeps one contact in step with companies: the "Firma" text picks (or creates) the primary
+ * Keeps one contact in step with companies: the "Company" text picks (or creates) the primary
  * company, an empty text drops the primary flag, the e-mail domain links the company with that
  * domain. Writes to contacts never emit events (no workflow loops).
  */
@@ -321,7 +321,7 @@ export async function syncContact(app: App, locationId: string, contactId: strin
       if (target) await A.link(locationId, ref, { type: 'company', id: target.id }, { primary: true });
     }
   } else if (prim) {
-    // "Firma" emptied on the contact: keep the link, drop the primary flag.
+    // "Company" emptied on the contact: keep the link, drop the primary flag.
     await app.db.run(`UPDATE associations SET primary_of = '' WHERE location_id = ? AND primary_of = ? AND (a_type = 'company' OR b_type = 'company')`, locationId, c.id);
   }
   if (workDomain && set.auto_associate) {
@@ -424,7 +424,7 @@ export const companiesModule: Module = {
 
     A.registerType({
       type: 'company',
-      label: 'Firma',
+      label: 'Company',
       plural: 'Companies',
       icon: 'company',
       table: 'companies',
@@ -594,8 +594,8 @@ export const companiesModule: Module = {
 
     router.post('/api/companies/import', 'location', async (ctx) => {
       const rows = parseCsv(String(ctx.body.csv ?? ''));
-      if (rows.length < 2) throw bad('CSV braucht eine Kopfzeile und mindestens eine Zeile');
-      if (rows.length > 20001) throw bad('Höchstens 20.000 Zeilen auf einmal');
+      if (rows.length < 2) throw bad('A CSV file requires a header row and at least one row');
+      if (rows.length > 20001) throw bad('A maximum of 20,000 lines at a time');
       const defs = await S.defs(ctx.locationId, 'company');
       const mapping: Record<number, string> = {};
       rows[0].forEach((h, i) => {
@@ -604,7 +604,7 @@ export const companiesModule: Module = {
         const m = given ?? guessCompanyField(h) ?? (def ? `custom.${def.key}` : undefined);
         if (m) mapping[i] = m;
       });
-      if (!Object.values(mapping).some((m) => m === 'name' || m === 'domain' || m === 'website')) throw bad('Spalte für Name, Domain oder Webseite fehlt');
+      if (!Object.values(mapping).some((m) => m === 'name' || m === 'domain' || m === 'website')) throw bad('Column for name, domain or website is missing');
       let created = 0;
       let updated = 0;
       let skipped = 0;
@@ -699,9 +699,9 @@ export const companiesModule: Module = {
 
     router.post('/api/companies/:id/merge', 'location', async (ctx) => {
       const keep = (await getCompany(app, ctx.locationId, ctx.params.id));
-      const other = (await getCompany(app, ctx.locationId, str(ctx.body.from_id, 'Zweite Firma', { required: true })));
+      const other = (await getCompany(app, ctx.locationId, str(ctx.body.from_id, 'Second company', { required: true })));
       if (!keep || !other) throw notFound('Company not found');
-      if (keep.id === other.id) throw bad('Zweimal dieselbe Firma');
+      if (keep.id === other.id) throw bad('The same company twice');
       const loc = ctx.locationId;
       await db.tx(async () => {
         // Empty fields of the kept company take the other's values.
@@ -720,7 +720,7 @@ export const companiesModule: Module = {
         await db.run(`UPDATE record_activities SET record_id = ? WHERE object_key = 'company' AND record_id = ?`, keep.id, other.id);
         await A.removeAll(ref);
         await db.run('DELETE FROM companies WHERE id = ?', other.id);
-        await S.log(loc, 'company', keep.id, 'company.merged', `„${other.name}“ zusammengeführt`, { from: other.id }, uid(ctx));
+        await S.log(loc, 'company', keep.id, 'company.merged', `“${other.name}” merged`, { from: other.id }, uid(ctx));
       });
       const company = (await getCompany(app, loc, keep.id))!;
       app.events.emit(loc, 'company.updated', { companyId: keep.id, company, changed: ['merged'] });
@@ -729,7 +729,7 @@ export const companiesModule: Module = {
 
     router.post('/api/companies/:id/notes', 'location', async (ctx) => {
       if (!(await getCompany(app, ctx.locationId, ctx.params.id))) throw notFound('Company not found');
-      return S.addNote(ctx.locationId, 'company', ctx.params.id, str(ctx.body.body, 'Notiz', { required: true, max: 20000 }), uid(ctx));
+      return S.addNote(ctx.locationId, 'company', ctx.params.id, str(ctx.body.body, 'Note', { required: true, max: 20000 }), uid(ctx));
     });
     router.post('/api/companies/:id/tasks', 'location', async (ctx) => {
       const c = (await getCompany(app, ctx.locationId, ctx.params.id));
@@ -740,8 +740,8 @@ export const companiesModule: Module = {
         id: id(),
         location_id: ctx.locationId,
         contact_id: contactId,
-        title: str(ctx.body.title, 'Titel', { required: true, max: 300 }),
-        description: str(ctx.body.description, 'Beschreibung', { max: 5000 }),
+        title: str(ctx.body.title, 'Title', { required: true, max: 300 }),
+        description: str(ctx.body.description, 'Description', { max: 5000 }),
         due_at: ctx.body.due_at || null,
         assigned_to: ctx.body.assigned_to || ctx.user?.id || null,
         done: 0,

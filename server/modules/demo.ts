@@ -38,7 +38,7 @@ const BLOCKED: [method: RegExp, path: RegExp][] = [
   [/./, /^\/api\/admin\/backups(\/|$)/],
 ];
 
-export const DEMO_BLOCKED_MESSAGE = 'Im Demo-Modus nicht verfügbar – Versand, Zugangsdaten und Integrationen sind abgeschaltet.';
+export const DEMO_BLOCKED_MESSAGE = 'Not available in demo mode – shipping, login details and integrations are disabled.';
 
 /**
  * Own domains stay off: a visitor must not point a domain of theirs at the public demo – the reverse proxy would fetch a
@@ -51,10 +51,10 @@ const DOMAIN_WRITES: [path: RegExp, pick: (body: any) => unknown][] = [
 ];
 
 /** Shown on every public page of a demo (websites, forms, booking …): nobody should type real data or passwords into it. */
-export const DEMO_PAGE_NOTE = 'Demo-Instanz: Alle Daten werden mehrmals täglich gelöscht. Bitte hier keine echten Daten oder Passwörter eingeben.';
+export const DEMO_PAGE_NOTE = 'Demo instance: All data is deleted several times a day. Please do not enter any real data or passwords here.';
 
 /** What a public demo page shows to someone outside the demo (no demo session): a link to it proves nothing and asks for nothing. */
-export const DEMO_OUTSIDE_NOTE = 'Diese Seite gehört zur öffentlichen HyperLevel-Demo und ist nur innerhalb der Demo sichtbar.';
+export const DEMO_OUTSIDE_NOTE = 'This page is part of the public HyperLevel demo and is only visible within the demo.';
 const demoOutsideHtml = () =>
   `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>HyperLevel Demo</title></head>` +
   `<body style="margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#f6f7f9;color:#1d2433">` +
@@ -81,7 +81,7 @@ export function demoCredentials() {
 export function demoBlocks(ctx: Pick<Ctx, 'method' | 'path' | 'body'> & { demoSeed?: boolean }): boolean {
   if (ctx.demoSeed || ctx.method === 'GET' || ctx.method === 'HEAD') return false;
   if (BLOCKED.some(([m, p]) => m.test(ctx.method) && p.test(ctx.path))) return true;
-  // Profile edits are fine; switching the e-mail/SMS provider away from "nur speichern" is not.
+  // Profile edits are fine; switching the e-mail/SMS provider away from "Save only" is not.
   if (ctx.path === '/api/location' && ctx.body?.settings && ('email' in ctx.body.settings || 'sms' in ctx.body.settings)) return true;
   for (const [p, pick] of DOMAIN_WRITES) {
     const v = p.test(ctx.path) ? pick(ctx.body) : undefined;
@@ -124,7 +124,7 @@ export async function wipeData(app: App) {
     const chunk = tables.slice(i, i + 20).map(q).join(', ');
     await app.db.exec(`TRUNCATE TABLE ${chunk} CASCADE`);
   }
-  for (const dir of ['uploads', 'form-files', 'community', 'video-studio', 'mobile-app', 'teamchat-files']) {
+  for (const dir of ['uploads', 'form-files', 'community', 'video studio', 'mobile-app', 'teamchat-files']) {
     const full = join(app.config.dataDir, dir);
     if (!existsSync(full)) continue;
     for (const f of readdirSync(full)) rmSync(join(full, f), { recursive: true, force: true });
@@ -150,7 +150,7 @@ export const demoModule: Module = {
       if (busy) return busy;
       const hasUsers = !!(await app.db.get('SELECT id FROM users LIMIT 1'));
       if (hasUsers && !(await getState(SEEDED_KEY))) {
-        if (!refused) console.error('[demo] PGHL_DEMO_MODE=1, aber die Datenbank enthält echte Daten – sie wird NICHT zurückgesetzt. Demo-Modus nur mit leerem Datenordner starten.');
+        if (!refused) console.error('[demo] PGHL_DEMO_MODE=1, but the database contains real data – it will NOT be reset. Only start demo mode with an empty data folder.');
         refused = true;
         return null;
       }
@@ -160,7 +160,7 @@ export const demoModule: Module = {
         await setState(SEEDED_KEY, now());
         await setState(RESET_KEY, currentSlot());
         console.log(`[demo] Demo-Daten ${reason}: ${r.locations.length} Sub-Accounts, ${r.ok} Schritte${r.failed.length ? `, ${r.failed.length} übersprungen` : ''}`);
-        if (r.failed.length) console.warn('[demo] übersprungen:', r.failed.slice(0, 20).join(' | '));
+        if (r.failed.length) console.warn('[demo] skipped:', r.failed.slice(0, 20).join(' | '));
         return r;
       })().finally(() => (busy = null));
       return busy;
@@ -213,9 +213,9 @@ export const demoModule: Module = {
       return true;
     };
 
-    // One click "Demo öffnen" (no password typing, no account lockout by strangers' wrong guesses).
+    // One click "Open demo" (no password typing, no account lockout by strangers' wrong guesses).
     app.router.post('/api/demo/login', 'public', async (ctx) => {
-      if (!(await enter(ctx))) throw new HttpError(503, 'Die Demo wird gerade vorbereitet – bitte in ein paar Sekunden noch einmal.');
+      if (!(await enter(ctx))) throw new HttpError(503, 'The demo is currently being prepared – please try again in a few seconds.');
       return { ok: true };
     });
 
@@ -244,7 +244,7 @@ export const demoModule: Module = {
     app.onTick(async () => {
       const slot = dueResetSlot(new Date(), tz(), resetHours());
       if (!slot || (await getState(RESET_KEY)) === slot || !(await getState(SEEDED_KEY))) return;
-      await reset('zurückgesetzt');
+      await reset('reset');
     });
   },
 };

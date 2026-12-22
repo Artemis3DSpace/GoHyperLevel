@@ -18,12 +18,12 @@ import { hiddenUser } from '../core/permissions.js';
  */
 
 export const PUSH_KINDS: Record<string, { label: string; perm: string }> = {
-  messages: { label: 'Neue Nachrichten', perm: 'conversations' },
-  uptime: { label: 'Website nicht erreichbar / wieder online', perm: 'dashboard' },
-  tasks: { label: 'Aufgaben (zugewiesen, heute fällig)', perm: 'contacts' },
-  payments: { label: 'Zahlungen und Käufe', perm: 'payments' },
-  feedback: { label: 'Meine Meldungen & Wünsche (Antworten, Status)', perm: '' },
-  canvas: { label: 'Canvas: Erwähnungen in Kommentaren', perm: 'canvas' },
+  messages: { label: 'Latest news', perm: 'conversations' },
+  uptime: { label: 'Website unavailable / back online', perm: 'dashboard' },
+  tasks: { label: 'Assignments (assigned, due today)', perm: 'contacts' },
+  payments: { label: 'Payments and purchases', perm: 'payments' },
+  feedback: { label: 'My reports & requests (replies, status)', perm: '' },
+  canvas: { label: 'Canvas: Mentions in comments', perm: 'canvas' },
 };
 
 export interface PushInput {
@@ -105,7 +105,7 @@ export const pushModule: Module = {
 
     async function pushNotify(input: PushInput) {
       const users = (await asyncFilter((input.userIds ?? (input.locationId ? (await audience(input.locationId, input.kind)) : [])), async (u) => input.kind === 'test' || (await prefsOf(u))[input.kind] !== false));
-      const title = str(input.title, 'Titel').slice(0, 120) || 'Benachrichtigung';
+      const title = str(input.title, 'Title').slice(0, 120) || 'Benachrichtigung';
       const body = String(input.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
       const url = String(input.url ?? '/app').startsWith('/') ? String(input.url ?? '/app') : '/app';
       const actions = (input.actions ?? [])
@@ -165,7 +165,7 @@ export const pushModule: Module = {
       const p256dh = str(sub.keys?.p256dh, 'p256dh', { required: true, max: 200 });
       const auth = str(sub.keys?.auth, 'auth', { required: true, max: 100 });
       const pk = fromB64u(p256dh);
-      if (pk.length !== 65 || pk[0] !== 4 || fromB64u(auth).length < 16) throw bad('Ungültige Geräteschlüssel');
+      if (pk.length !== 65 || pk[0] !== 4 || fromB64u(auth).length < 16) throw bad('Invalid device keys');
       const ua = String(ctx.req.headers['user-agent'] ?? '').slice(0, 300);
       // The same browser signing in as someone else takes the device over.
       await db.run(
@@ -192,8 +192,8 @@ export const pushModule: Module = {
       return cur;
     });
     router.post('/api/push/test', 'user', async (ctx) => {
-      if (!(await db.get('SELECT id FROM push_subscriptions WHERE user_id = ?', ctx.user!.id))) throw bad('Benachrichtigungen sind noch auf keinem Gerät eingeschaltet');
-      const r = await pushNotify({ userIds: [ctx.user!.id], kind: 'test', title: 'Test-Benachrichtigung', body: 'So sehen Benachrichtigungen auf diesem Gerät aus.', url: '/app/settings/account', tag: 'test' });
+      if (!(await db.get('SELECT id FROM push_subscriptions WHERE user_id = ?', ctx.user!.id))) throw bad('Notifications are not yet enabled on any device');
+      const r = await pushNotify({ userIds: [ctx.user!.id], kind: 'test', title: 'Test-Benachrichtigung', body: 'This is what notifications look like on this device.', url: '/app/settings/account', tag: 'test' });
       if (!r.sent) {
         const err = (await db.get(`SELECT last_error FROM push_subscriptions WHERE user_id = ? AND last_error != '' ORDER BY created_at DESC`, ctx.user!.id))?.last_error;
         throw bad(`Senden fehlgeschlagen${err ? `: ${err}` : ' – bitte Benachrichtigungen auf dem Gerät neu einschalten'}`);
@@ -221,7 +221,7 @@ export const pushModule: Module = {
         if (lastConv.size > 5000) lastConv.clear();
       }
       const who = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || c.phone || 'Unbekannt';
-      const label = m.channel === 'email' ? 'Neue E-Mail' : m.channel === 'sms' ? 'Neue SMS' : m.channel === 'chat' ? 'Neue Chat-Nachricht' : 'Neue Nachricht';
+      const label = m.channel === 'email' ? 'New email' : m.channel === 'sms' ? 'New text message' : m.channel === 'chat' ? 'New chat message' : 'New message';
       // Assigned contacts notify their owner only; everyone else's go to the team.
       // A conversation with an assignee (Team-Posteingang) tells only them; otherwise the contact's owner, otherwise the team.
       const owner = (conv ? ((await app.services.inboxAudience?.(e.locationId, conv)) as string[] | undefined) : undefined) ?? (c.assigned_to && (await mayAccess(c.assigned_to, e.locationId)) ? [c.assigned_to as string] : undefined);
@@ -229,7 +229,7 @@ export const pushModule: Module = {
         locationId: e.locationId,
         userIds: owner,
         kind: 'messages',
-        title: `${label} von ${who}${(await projectSuffix(e.locationId))}`,
+        title: `${label} of ${who}${(await projectSuffix(e.locationId))}`,
         body: [m.subject, preview(m.body)].filter(Boolean).join(' – '),
         url: conv ? `/app/conversations/${conv}` : '/app/conversations',
         tag: conv ? `conv-${conv}` : undefined,
@@ -241,7 +241,7 @@ export const pushModule: Module = {
       return fire({
         locationId: e.locationId,
         kind: 'uptime',
-        title: down ? `⚠️ ${name} ist nicht erreichbar` : `✅ ${name} ist wieder online`,
+        title: down ? `⚠️ ${name} is unavailable` : `✅ ${name} is back online`,
         body: `${e.data.website ?? ''} – Status ${e.data.status || 'keine Antwort'}${e.data.ms ? ` (${e.data.ms} ms)` : ''}`,
         url: '/app/project',
         tag: `uptime-${e.locationId}`,
@@ -262,7 +262,7 @@ export const pushModule: Module = {
         locationId,
         userIds: [task.assigned_to],
         kind: 'tasks',
-        title: `Neue Aufgabe für dich${(await projectSuffix(locationId))}`,
+        title: `A new task for you${(await projectSuffix(locationId))}`,
         body: `${task.title}${task.due_at ? ` · fällig ${due(task.due_at)}` : ''}`,
         url: '/app/tasks',
         tag: `task-${task.id}`,
@@ -300,11 +300,11 @@ export const pushModule: Module = {
             locationId: loc.id,
             userIds: [userId],
             kind: 'tasks',
-            title: list.length === 1 ? `Heute fällig: ${list[0].title}` : `${list.length} Aufgaben heute fällig${(await projectSuffix(loc.id))}`,
+            title: list.length === 1 ? `Due today: ${list[0].title}` : `${list.length} Assignments due today${(await projectSuffix(loc.id))}`,
             body: list.length === 1 ? (list[0].description || (await app.location(loc.id))?.name || '') : list.map((t) => t.title).join(' · '),
             url: '/app/tasks',
             tag: `due-${loc.id}-${today}`,
-          }).catch((e) => console.error('[push] fällig', (e as Error).message));
+          }).catch((e) => console.error('[push] due', (e as Error).message));
         }
       }
       await db.run('DELETE FROM push_task_seen WHERE at < ?', new Date(at.getTime() - 14 * 864e5).toISOString());

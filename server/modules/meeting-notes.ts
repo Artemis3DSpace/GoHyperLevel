@@ -48,9 +48,9 @@ export interface CallSummaryResult {
 const TOOLS: Tool[] = [
   {
     name: 'ghl_deal_meeting_note',
-    title: 'Gesprächsnotiz an einen Deal hängen',
+    title: 'Attach a conversation note to a deal',
     description:
-      'Hängt die Zusammenfassung eines Gesprächs oder Meetings an einen Deal und den Kontakt (mit Verlaufseintrag). Ohne deal_id nimmt es den offenen Deal des Kontakts. action_items + create_tasks=true legt Aufgaben für den Zuständigen an. Gleiche external_id = kein zweites Mal.',
+      'Links the summary of a conversation or meeting to a deal and the contact (with a history entry). If no deal_id is provided, it uses the contact’s open deal. action_items + create_tasks=true creates tasks for the person responsible. If the external_id is the same, it is not created a second time.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -118,9 +118,9 @@ export const meetingNotesModule: Module = {
 
     async function attach(loc: string, input: CallSummaryInput): Promise<CallSummaryResult> {
       const contact = (await getContact(app, loc, String(input.contactId ?? '')));
-      if (!contact) throw notFound('Kontakt nicht gefunden');
+      if (!contact) throw notFound('Contact not found');
       const summary = String(input.summary ?? '').trim().slice(0, 20_000);
-      if (!summary) throw bad('Die Zusammenfassung fehlt');
+      if (!summary) throw bad('The summary is missing');
       const source = String(input.source ?? '').trim().slice(0, 60);
       const external = input.externalId ? String(input.externalId).slice(0, 200) : null;
       if (external) {
@@ -130,13 +130,13 @@ export const meetingNotesModule: Module = {
       let dealId: string | null = null;
       if (input.dealId) {
         const deal = (await getOpportunity(app, loc, String(input.dealId))) as { id: string; contact_id: string } | undefined;
-        if (!deal) throw notFound('Deal nicht gefunden');
-        if (deal.contact_id !== contact.id) throw bad('Der Deal gehört zu einem anderen Kontakt');
+        if (!deal) throw notFound('Deal not found');
+        if (deal.contact_id !== contact.id) throw bad('The deal is linked to another contact');
         dealId = deal.id;
       } else dealId = (await dealOf(loc, contact.id));
       const at = input.at && !Number.isNaN(Date.parse(input.at)) ? new Date(input.at).toISOString() : now();
       const items = (Array.isArray(input.actionItems) ? input.actionItems : []).map((x) => String(x).trim().slice(0, 300)).filter(Boolean).slice(0, 20);
-      const title = String(input.title ?? '').trim().slice(0, 200) || 'Gesprächsnotiz';
+      const title = String(input.title ?? '').trim().slice(0, 200) || 'Meeting notes';
       const minutes = input.durationSec && input.durationSec > 0 ? Math.max(1, Math.round(input.durationSec / 60)) : 0;
       const row = {
         id: id(),
@@ -166,7 +166,7 @@ export const meetingNotesModule: Module = {
           const owner = dealId ? ((await db.get<{ assigned_to: string | null }>('SELECT assigned_to FROM opportunities WHERE id = ?', dealId))?.assigned_to ?? contact.assigned_to ?? null) : (contact.assigned_to ?? null);
           for (const item of items) {
             const tid = id();
-            await db.insert('tasks', { id: tid, location_id: loc, contact_id: contact.id, title: item, description: `Aus der Gesprächsnotiz „${title}“`, due_at: null, done: 0, assigned_to: owner, created_at: now() });
+            await db.insert('tasks', { id: tid, location_id: loc, contact_id: contact.id, title: item, description: `From the meeting note ‘${title}’`, due_at: null, done: 0, assigned_to: owner, created_at: now() });
             taskIds.push(tid);
           }
         }
@@ -180,7 +180,7 @@ export const meetingNotesModule: Module = {
     app.services.attachCallSummary = async (loc: string, input: CallSummaryInput): Promise<CallSummaryResult> => (await attach(loc, input));
 
     router.get('/api/opportunities/:id/meeting-notes', 'location', async (ctx) => {
-      if (!(await getOpportunity(app, ctx.locationId, ctx.params.id))) throw notFound('Deal nicht gefunden');
+      if (!(await getOpportunity(app, ctx.locationId, ctx.params.id))) throw notFound('Deal not found');
       return (await db.all('SELECT * FROM deal_meeting_notes WHERE location_id = ? AND deal_id = ? ORDER BY occurred_at DESC LIMIT ?', ctx.locationId, ctx.params.id, clampLimit(ctx.query.get('limit'), 50, 200))).map(out);
     });
 
@@ -188,10 +188,10 @@ export const meetingNotesModule: Module = {
     router.post('/api/meeting-notes', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const r = (await attach(ctx.locationId, {
-        contactId: str(b.contact_id, 'Kontakt', { required: true, max: 64 }),
+        contactId: str(b.contact_id, 'Contact', { required: true, max: 64 }),
         dealId: b.deal_id ? String(b.deal_id) : null,
         summary: str(b.summary, 'Zusammenfassung', { required: true, max: 20_000 }),
-        title: str(b.title, 'Titel', { max: 200 }),
+        title: str(b.title, 'Title', { max: 200 }),
         externalId: b.external_id ? String(b.external_id) : undefined,
         source: ctx.viaApiKey ? str(b.source, 'Quelle', { max: 60 }) || 'API' : str(b.source, 'Quelle', { max: 60 }),
         durationSec: b.duration_sec === undefined ? undefined : Number(b.duration_sec),
@@ -206,7 +206,7 @@ export const meetingNotesModule: Module = {
 
     router.delete('/api/meeting-notes/:id', 'location', async (ctx) => {
       const n = (await db.get<{ id: string; note_id: string | null; deal_id: string | null }>('SELECT id, note_id, deal_id FROM deal_meeting_notes WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!n) throw notFound('Notiz nicht gefunden');
+      if (!n) throw notFound('Note not found');
       await db.tx(async () => {
         await db.run('DELETE FROM deal_meeting_notes WHERE id = ?', n.id);
         if (n.note_id) await db.run('DELETE FROM notes WHERE id = ? AND location_id = ?', n.note_id, ctx.locationId);

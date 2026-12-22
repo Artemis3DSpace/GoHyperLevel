@@ -7,7 +7,7 @@ import { telephonyConfig, twilioRequest, verifyTwilio } from './telephony.js';
 /**
  * Your own existing number as caller ID: Twilio "Verified Caller IDs". Adding a number starts Twilio's verification call – Twilio
  * rings that number and the person types the six-digit code HyperLevel shows; Twilio reports the result to a signed status callback
- * (and "Prüfen" asks Twilio's list as a fallback). Verified numbers – and the sub-account's Twilio numbers – can be chosen as the
+ * (and "Check" asks Twilio's list as a fallback). Verified numbers – and the sub-account's Twilio numbers – can be chosen as the
  * caller ID of the browser phone, the power dialer, click-to-call and the outbound AI calls: `app.services.callerIds.pick()` is the
  * one place that decides, everything else falls back to the first Twilio number. Docs: docs/telephony.md#your-own-number-as-caller-id.
  */
@@ -74,7 +74,7 @@ export const callerIdsModule: Module = {
 
     const rowOf = async (loc: string, key: string) => {
       const r = (await db.get<CallerId>('SELECT * FROM caller_ids WHERE id = ? AND location_id = ?', key, loc));
-      if (!r) throw notFound('Nummer nicht gefunden');
+      if (!r) throw notFound('Number not found');
       return r;
     };
     const rowOut = (r: CallerId) => ({ id: r.id, number: r.number, name: r.friendly_name, status: r.status, validation_code: r.status === 'pending' ? r.validation_code : '', error: r.error, created_at: r.created_at, verified_at: r.verified_at });
@@ -103,14 +103,14 @@ export const callerIdsModule: Module = {
     router.post('/api/caller-ids', 'location', async (ctx) => {
       const number = normalizePhone(str(ctx.body?.number, 'Nummer', { required: true, max: 30 }));
       if (!E164.test(number)) throw bad('Nummer im Format +49… angeben');
-      if ((await twilioNumbers(ctx.locationId)).includes(number)) throw bad('Das ist schon eine Twilio-Nummer dieses Sub-Accounts – sie ist ohne Bestätigung nutzbar');
+      if ((await twilioNumbers(ctx.locationId)).includes(number)) throw bad('That’s quite a feature of this Twilio sub-account – it can be used without verification');
       const name = str(ctx.body?.name, 'Bezeichnung', { max: 64 }) || number;
       const cfg = (await telephonyConfig(app, ctx.locationId));
-      if (!cfg.accountSid || !cfg.token) throw bad('Twilio-Zugangsdaten fehlen (Einstellungen → Telefonie)');
+      if (!cfg.accountSid || !cfg.token) throw bad('Twilio login details are missing (Settings → Telephony)');
       let r = (await db.get<CallerId>('SELECT * FROM caller_ids WHERE location_id = ? AND number = ?', ctx.locationId, number));
-      if (r?.status === 'verified') throw bad('Diese Nummer ist schon bestätigt');
+      if (r?.status === 'verified') throw bad('This number has already been confirmed');
       if (!r) {
-        if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM caller_ids WHERE location_id = ?', ctx.locationId))!.n >= 20) throw bad('Höchstens 20 eigene Nummern je Sub-Account');
+        if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM caller_ids WHERE location_id = ?', ctx.locationId))!.n >= 20) throw bad('A maximum of 20 of your own numbers per sub-account');
         await db.insert('caller_ids', { id: id(), location_id: ctx.locationId, number, friendly_name: name, status: 'pending', created_at: now(), updated_at: now() });
         r = (await db.get<CallerId>('SELECT * FROM caller_ids WHERE location_id = ? AND number = ?', ctx.locationId, number))!;
       }
@@ -146,7 +146,7 @@ export const callerIdsModule: Module = {
 
     router.put('/api/caller-ids/default', 'location', async (ctx) => {
       const n = ctx.body?.number ? normalizePhone(String(ctx.body.number)) : '';
-      if (n && !(await allowed(ctx.locationId)).includes(n)) throw bad('Nur eine Twilio-Nummer oder eine bestätigte eigene Nummer');
+      if (n && !(await allowed(ctx.locationId)).includes(n)) throw bad('Only a Twilio number or your own verified number');
       await db.run('INSERT INTO caller_id_settings (location_id, default_number, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET default_number = excluded.default_number, updated_at = excluded.updated_at', ctx.locationId, n, now());
       return (await listOut(ctx.locationId));
     });
@@ -174,7 +174,7 @@ export const callerIdsModule: Module = {
       const p = (ctx.body ?? {}) as Record<string, string>;
       if (r && r.status !== 'verified') {
         if (String(p.VerificationStatus) === 'success') await markVerified(r, /^PN[0-9a-fA-F]{32}$/.test(String(p.OutgoingCallerIdSid ?? '')) ? String(p.OutgoingCallerIdSid) : null);
-        else await db.run(`UPDATE caller_ids SET status = 'failed', error = ?, updated_at = ? WHERE id = ?`, 'Bestätigung fehlgeschlagen – Code nicht oder falsch eingegeben', now(), r.id);
+        else await db.run(`UPDATE caller_ids SET status = 'failed', error = ?, updated_at = ? WHERE id = ?`, 'Confirmation failed – code not entered or entered incorrectly', now(), r.id);
       }
       return text(twiml(''), 'text/xml; charset=utf-8');
     });

@@ -149,7 +149,7 @@ export const voiceAiModule: Module = {
       const s = (await load(loc.id));
       if (!input.force && (stage === 'outbound' || !shouldAnswer(s.mode, stage, open))) return undefined;
       if ((await db.get('SELECT id FROM voice_ai_sessions WHERE location_id = ? AND call_sid = ?', loc.id, call.sid))) return undefined;
-      const problem: string | null = app.services.aiReady ? (await app.services.aiReady(loc.id)) : 'KI-Assistent fehlt';
+      const problem: string | null = app.services.aiReady ? (await app.services.aiReady(loc.id)) : 'AI assistant is missing';
       if (problem) {
         console.warn(`[voice-ai] ${loc.id}: nimmt nicht ab – ${problem}`);
         return undefined;

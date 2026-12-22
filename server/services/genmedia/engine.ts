@@ -173,7 +173,7 @@ export async function createJob(app: App, inp: CreateIn) {
   const { db } = app;
   const b = inp.body ?? {};
   const cap = String(b.capability ?? '') as Capability;
-  if (!CAPABILITIES.includes(cap)) throw bad(`Art fehlt oder unbekannt (${CAPABILITIES.join(', ')})`);
+  if (!CAPABILITIES.includes(cap)) throw bad(`Type missing or unknown (${CAPABILITIES.join(', ')})`);
   const connectionId = txt(b.connection_id, 'Verbindung', 120) || null;
   const conn = await resolveConnection(app, inp.locationId, cap, connectionId);
   const adapter = adapterFor(conn.provider);

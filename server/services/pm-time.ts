@@ -27,7 +27,7 @@ import { hiddenUser } from '../core/permissions.js';
 
 /**
  * Time tracking: one running timer per person (across sub-accounts, enforced by a unique index), manual entries
- * with overlap checks, weekly timesheets with optional approval, rates, reports and "In Rechnung stellen"
+ * with overlap checks, weekly timesheets with optional approval, rates, reports and "Invoice"
  * (billable entries → an invoice draft of the invoices module).
  */
 
@@ -717,7 +717,7 @@ export interface InvoiceResult {
 }
 
 /**
- * "In Rechnung stellen": turns the matching billable entries into an invoice draft (invoices module) and marks them as
+ * "Invoice": turns the matching billable entries into an invoice draft (invoices module) and marks them as
  * billed with the rate and rounded time that went on it. Lines are grouped by task, person, project or one per entry –
  * and always by rate, so a line has one price.
  */

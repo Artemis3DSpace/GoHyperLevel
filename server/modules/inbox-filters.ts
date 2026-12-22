@@ -17,7 +17,7 @@ import type { Tool } from './mcp.js';
 const HIT = ['\u0001', '\u0002'] as const;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** FTS5 query from what a person typed: every word must appear, as a prefix ("rech" finds "Rechnung"). */
+/** FTS5 query from what a person typed: every word must appear, as a prefix ("rech" finds "Invoice"). */
 export function ftsQuery(q: string): string {
   const words = q
     .normalize('NFC')
@@ -93,17 +93,17 @@ const TOOLS: Tool[] = [
     name: 'ghl_search_messages',
     title: 'Nachrichten durchsuchen (Volltext)',
     description:
-      'Volltextsuche über alle Nachrichten aller Kanäle (E-Mail, SMS, Chat, WhatsApp …) des Sub-Accounts: findet Wörter in Betreff und Text (Wortanfänge genügen), mit Ausschnitt, Kanal, Richtung, Datum, Kontakt und Konversations-ID. Optional nach Kanal, Tag, Pipeline/Stufe oder Zuständigem filtern.',
+      'Full-text search across all messages on all channels (email, SMS, chat, WhatsApp, etc.) of the sub-account: finds words in the subject line and body text (partial matches are sufficient), including excerpt, channel, direction, date, contact and conversation ID. Optionally filter by channel, tag, pipeline/stage or person responsible.',
     inputSchema: {
       type: 'object',
       properties: {
         location_id: { type: 'string' },
-        q: { type: 'string', description: 'Suchwörter' },
+        q: { type: 'string', description: 'Search terms' },
         channel: { type: 'string', description: 'email, sms, chat, whatsapp …' },
         tag: { type: 'string' },
         pipeline_id: { type: 'string' },
         stage_id: { type: 'string' },
-        owner: { type: 'string', description: 'User-ID, me oder none' },
+        owner: { type: 'string', description: 'User ID, me or none' },
         limit: { type: 'number' },
       },
       required: ['q'],

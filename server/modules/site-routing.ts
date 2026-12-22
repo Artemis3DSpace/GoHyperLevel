@@ -52,11 +52,11 @@ export const siteRoutingModule: Module = {
 
     const funnelOr404 = async (ctx: Ctx, fid = ctx.params.id) => {
       const f = parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId)), ['settings']);
-      if (!f) throw notFound('Website nicht gefunden');
+      if (!f) throw notFound('Website not found');
       return f;
     };
     const writable = (ctx: Ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
 
     // --- redirect rules ---------------------------------------------------------------------------------------------------
@@ -158,7 +158,7 @@ export const siteRoutingModule: Module = {
       const b = ctx.body ?? {};
       const fields = ruleFields(b);
       if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_redirects WHERE funnel_id = ?', f.id))!.n >= MAX_RULES) throw bad(`Höchstens ${MAX_RULES} Umleitungen je Website`);
-      if ((await db.get('SELECT id FROM site_redirects WHERE funnel_id = ? AND source = ?', f.id, fields.source))) throw bad('Für diese Quelle gibt es schon eine Umleitung');
+      if ((await db.get('SELECT id FROM site_redirects WHERE funnel_id = ? AND source = ?', f.id, fields.source))) throw bad('There is already a redirect for this source');
       const row = { id: id(), location_id: ctx.locationId, funnel_id: f.id, keep_query: 1, note: '', position: (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM site_redirects WHERE funnel_id = ?', f.id))!.n, hits: 0, created_at: now(), updated_at: now(), ...fields } as any;
       await assertNoLoop(f.id, row);
       await db.insert('site_redirects', row);
@@ -168,9 +168,9 @@ export const siteRoutingModule: Module = {
     router.patch('/api/site-redirects/:id', 'location', async (ctx) => {
       writable(ctx);
       const cur = (await db.get('SELECT * FROM site_redirects WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!cur) throw notFound('Umleitung nicht gefunden');
+      if (!cur) throw notFound('Redirect not found');
       const fields = ruleFields(ctx.body ?? {}, cur);
-      if (fields.source && fields.source !== cur.source && (await db.get('SELECT id FROM site_redirects WHERE funnel_id = ? AND source = ? AND id != ?', cur.funnel_id, fields.source, cur.id))) throw bad('Für diese Quelle gibt es schon eine Umleitung');
+      if (fields.source && fields.source !== cur.source && (await db.get('SELECT id FROM site_redirects WHERE funnel_id = ? AND source = ? AND id != ?', cur.funnel_id, fields.source, cur.id))) throw bad('There is already a redirect for this source');
       await assertNoLoop(cur.funnel_id, { ...cur, ...fields } as any);
       await db.update('site_redirects', cur.id, { ...fields, updated_at: now() });
       changed(cur.funnel_id);
@@ -179,7 +179,7 @@ export const siteRoutingModule: Module = {
     router.delete('/api/site-redirects/:id', 'location', async (ctx) => {
       writable(ctx);
       const cur = (await db.get('SELECT funnel_id FROM site_redirects WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!cur) throw notFound('Umleitung nicht gefunden');
+      if (!cur) throw notFound('Redirect not found');
       await db.run('DELETE FROM site_redirects WHERE id = ?', ctx.params.id);
       changed(cur.funnel_id);
       return { ok: true };
@@ -248,15 +248,15 @@ export const siteRoutingModule: Module = {
     router.post('/api/funnel-pages/:id/translation', 'location', async (ctx) => {
       writable(ctx);
       const p = parseJson((await db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)), ['blocks', 'seo', 'layout']);
-      if (!p) throw notFound('Seite nicht gefunden');
+      if (!p) throw notFound('Page not found');
       const f = (await funnelOr404(ctx, p.funnel_id));
       const lang = String(ctx.body?.lang ?? '').trim().toLowerCase();
-      if (!/^[a-z]{2,3}(-[a-z]{2,4})?$/.test(lang)) throw bad('Sprache: ein Kürzel wie en oder fr');
+      if (!/^[a-z]{2,3}(-[a-z]{2,4})?$/.test(lang)) throw bad('Language: a code such as en or fr');
       const group = String(p.layout?.group || id(8));
       const taken = (await pagesIn(f.id));
-      if (taken.some((x) => String(x.layout?.group ?? '') === group && x.layout?.lang === lang)) throw bad('Für diese Sprache gibt es die Seite schon');
+      if (taken.some((x) => String(x.layout?.group ?? '') === group && x.layout?.lang === lang)) throw bad('The page already exists for this language');
       const own = String(p.layout?.lang || f.settings?.languages?.default || 'de');
-      if (lang === own) throw bad('Das ist die Sprache dieser Seite');
+      if (lang === own) throw bad('This is the language of this page');
       let slug = slugify(String(ctx.body?.slug || `${p.slug}-${lang}`));
       for (let i = 2; (await db.get('SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = ?', f.id, slug)); i++) slug = `${slugify(String(ctx.body?.slug || `${p.slug}-${lang}`))}-${i}`;
       const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM funnel_pages WHERE funnel_id = ?', f.id))!.n;

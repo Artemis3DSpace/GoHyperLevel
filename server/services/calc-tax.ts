@@ -1,7 +1,7 @@
 /**
  * Gewinnrechner: German taxes on business profit – pure functions, no imports (see calc-engine.ts).
  *
- * An estimate, not tax advice ("Schätzung, keine Steuerberatung"). Parameters are plain data so the user can
+ * An estimate, not tax advice ("Estimate, not tax advice"). Parameters are plain data so the user can
  * edit them: the income tax tariff of § 32a EStG for 2024–2026, Solidaritätszuschlag, Kirchensteuer,
  * Gewerbesteuer incl. § 35 EStG credit, Körperschaftsteuer. Sources: docs/gewinnrechner.md.
  *

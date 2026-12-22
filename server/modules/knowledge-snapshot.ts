@@ -61,7 +61,7 @@ export async function learningsMarkdown(app: App, locationId: string): Promise<s
      FROM campaigns c WHERE c.location_id = ? AND c.channel = 'email' AND c.status IN ('sent', 'sending')`,
     locationId,
   )).filter((c) => c.sent >= 20);
-  lines.push('## E-Mail: Betreffzeilen, die geöffnet wurden', '');
+  lines.push('## Email: Subject lines that have been opened', '');
   if (camps.length) {
     const top = [...camps].sort((a, b) => b.opened / b.sent - a.opened / a.sent).slice(0, 5);
     const avg = pct(camps.reduce((n, c) => n + c.opened, 0), camps.reduce((n, c) => n + c.sent, 0));
@@ -76,9 +76,9 @@ export async function learningsMarkdown(app: App, locationId: string): Promise<s
      FROM contacts c LEFT JOIN opportunities o ON o.contact_id = c.id WHERE c.location_id = ? GROUP BY 1 ORDER BY won_value DESC, n DESC LIMIT 8`,
     locationId,
   ));
-  lines.push('## Lead-Quellen: woher die Kunden kommen', '');
+  lines.push('## Lead sources: where customers come from', '');
   if (sources.length) {
-    lines.push('| Source | Contacts | Deals won | Revenue generated |', '|---|---|---|---|');
+    lines.push('| Source | Contacts | Contracts won | Revenue generated |', '|---|---|---|---|');
     for (const r of sources) lines.push(`| ${r.source.replace(/\|/g, '/')} | ${r.n} | ${r.won} | ${euro(r.won_value)} |`);
   } else lines.push('No contacts yet.');
   lines.push('');
@@ -89,12 +89,12 @@ export async function learningsMarkdown(app: App, locationId: string): Promise<s
     locationId,
     new Date(Date.now() - 180 * 864e5).toISOString(),
   ));
-  lines.push('## Kanäle: wo Kunden antworten (letzte 180 Tage)', '');
+  lines.push('## Channels: where customers respond (last 180 days)', '');
   if (channels.length) {
     lines.push('| Channel | Incoming | Outgoing | Response rate |', '|---|---|---|---|');
     for (const c of channels) lines.push(`| ${c.channel} | ${c.inbound} | ${c.outbound} | ${c.outbound ? `${pct(c.inbound, c.outbound)} %` : '–'} |`);
-  } else lines.push('Noch keine Nachrichten.');
-  lines.push('', '## Für Agenten', '', 'Use these figures as starting points in the new market: adopt the best-performing subject lines and channels, test them there, and replace this page as soon as you have your own figures.');
+  } else lines.push('No news yet.');
+  lines.push('', '## For agents', '', 'Use these figures as starting points in the new market: adopt the best-performing subject lines and channels, test them there, and replace this page as soon as you have your own figures.');
   return lines.join('\n');
 }
 
@@ -277,7 +277,7 @@ export function knowledgeParts(app: App): SnapshotPart[] {
       }
       for (const x of items.filter((i) => i.type === 'article').slice(0, MAX.articles)) {
         // drafts: a copied help centre is checked before it goes public under the new brand
-        await db.insert('kb_articles', { id: id(), location_id: loc, category_id: cats.get(String(x.category_id)) ?? null, title: s(x.title, 200) || 'Artikel', slug: (await slug('kb_articles', x.slug || x.title)), body: s(x.body, 200_000), excerpt: s(x.excerpt, 500), status: 'draft', tags: JSON.stringify(Array.isArray(x.tags) ? x.tags : []), seo: '{}', position: Number(x.position) || 0, created_at: now(), updated_at: now() });
+        await db.insert('kb_articles', { id: id(), location_id: loc, category_id: cats.get(String(x.category_id)) ?? null, title: s(x.title, 200) || 'Article', slug: (await slug('kb_articles', x.slug || x.title)), body: s(x.body, 200_000), excerpt: s(x.excerpt, 500), status: 'draft', tags: JSON.stringify(Array.isArray(x.tags) ? x.tags : []), seo: '{}', position: Number(x.position) || 0, created_at: now(), updated_at: now() });
         n++;
       }
       c.created.knowledge_kb = n;
@@ -341,9 +341,9 @@ const TRANSLATE_SCHEMA = { type: 'object', properties: { texts: { type: 'array',
  * {{placeholders}} stay as they are. Returns how many texts were translated; throws when the assistant is not set up.
  */
 export async function translateKnowledge(app: App, d: SnapshotData, locationId: string, language: string, userId: string | null): Promise<number> {
-  if (!app.services.aiRun) throw new Error('Der KI-Assistent ist auf diesem Server nicht verfügbar');
+  if (!app.services.aiRun) throw new Error('The AI assistant is not available on this server');
   const why: string | null = (await app.services.aiReady?.(locationId)) ?? null;
-  if (why) throw new Error(`${why} (Einstellungen → KI-Assistent)`);
+  if (why) throw new Error(`${why} (Settings → AI Assistant)`);
   const texts = knowledgeTexts(d);
   const batches: (typeof texts)[] = [];
   let cur: typeof texts = [];

@@ -176,7 +176,7 @@ export async function ensureIssued(app: App, locationId: string, inv: any, setti
     postings,
     party_name: (await partyOf(app, inv)),
     contact_id: inv.contact_id ?? null,
-    actor: credit ? 'Automatik (Gutschrift)' : 'Automatik (Rechnung)',
+    actor: credit ? 'Automatik (Gutschrift)' : 'Automatic (invoice)',
   }));
   if (warnings.length) await trail(app, locationId, null, 'autopost.warning', out.entry.id, warnings.join('; '));
   return out.entry;
@@ -244,7 +244,7 @@ export async function syncInvoices(app: App, locationId: string, opts: { invoice
         const e = (await entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`));
         if (e && !e.reversed_by) {
           const storno = inv.storno_id ? (await app.db.get<{ number: string }>('SELECT number FROM invoices WHERE id = ? AND location_id = ?', inv.storno_id, locationId)) : undefined;
-          await stornoEntry(app, locationId, e.id, { reason: storno ? `Stornorechnung ${storno.number}` : 'Rechnung storniert', user: { id: null, name: 'Automatik (Rechnung)' } });
+          await stornoEntry(app, locationId, e.id, { reason: storno ? `Stornorechnung ${storno.number}` : 'Rechnung storniert', user: { id: null, name: 'Automatic (invoice)' } });
           out.cancelled++;
         }
         continue;
@@ -264,7 +264,7 @@ export async function syncInvoices(app: App, locationId: string, opts: { invoice
             if ((await postInvoicePayment(app, locationId, inv, { date: (await day(app, locationId, p.paid_at)), amount_cents: p.amount_cents, via, key }))) out.payments++;
           } else if (p.kind === 'reversal') {
             const orig = (await entryBySourceKey(app, locationId, `invoice:${inv.id}:pay:${p.reverses_id}`));
-            if (orig && !orig.reversed_by) await stornoEntry(app, locationId, orig.id, { reason: 'Zahlung zurückgenommen', user: { id: null, name: 'Automatik (Zahlung)' } });
+            if (orig && !orig.reversed_by) await stornoEntry(app, locationId, orig.id, { reason: 'Payment withdrawn', user: { id: null, name: 'Automatik (Zahlung)' } });
           } else if (p.kind === 'skonto') {
             // a Skonto deduction has no bank movement: the difference stays open on the receivable until the advisor clears it (said once)
             const detail = `${inv.number}: Skonto-Abzug von ${(p.amount_cents / 100).toFixed(2)} € nicht gebucht – die Differenz bleibt auf dem Forderungskonto offen (Erlösschmälerung mit dem Steuerberater klären)`;

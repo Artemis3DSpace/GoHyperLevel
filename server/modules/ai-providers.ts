@@ -136,7 +136,7 @@ export const aiProvidersModule: Module = {
           icon: 'ai',
           scope: 'location',
           setup: { location: 'settings/ai', agency: 'agency/ai-tools' },
-          description: 'AI assistant with GPT instead of Claude: reply suggestions, chat bot, AI copy in workflows, phone agent, video recycling.',
+          description: 'AI assistant using GPT instead of Claude: reply suggestions, chatbot, AI-generated content in workflows, telephone agent, video recycling.',
           credentials: 'OpenAI API key (sk-…) under Settings → AI assistant → AI provider – or one for everyone under Agency → AI tools.',
           docs: 'docs/ai-assistant.md#ai-provider-anthropic-or-openai',
           guide: ['Create a key at platform.openai.com → API keys.', 'Settings → AI assistant → choose AI provider “OpenAI”, enter the key, pick a model, “Test OpenAI”.', 'Turn the assistant on – limit and log work the same as with Claude.'],

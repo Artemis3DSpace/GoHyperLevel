@@ -59,7 +59,7 @@ async function deliver(app: App, a: any, cal: CalendarRow, t: Template, defaults
   if (t.email && contact.email) {
     await sendToContact(app, a.location_id, { contactId: contact.id, channel: 'email', subject: render(t.subject || defaults.subject, vars), body: render(t.body || defaults.body, vars), source: o.source, ignoreDnd: o.ignoreDnd });
   }
-  // SMS only when a provider is set up and the contact has a number; it follows "Nicht stören" (E-Mail-Bestätigungen sind Pflichtmails, SMS nicht).
+  // SMS only when a provider is set up and the contact has a number; it follows "Do not disturb" (E-Mail-Bestätigungen sind Pflichtmails, SMS nicht).
   if (t.sms && contact.phone && (await smsReady(app, a.location_id))) {
     await sendToContact(app, a.location_id, { contactId: contact.id, channel: 'sms', body: render(t.sms_body || defaults.sms_body, vars).slice(0, 480), source: o.source, ignoreDnd: false });
   }
@@ -136,7 +136,7 @@ export async function sendFollowups(app: App, at = new Date()): Promise<number> 
   return sent;
 }
 
-/** The "we missed you" message when an appointment is set to "nicht erschienen" (once per start time). */
+/** The "we missed you" message when an appointment is set to "no-show" (once per start time). */
 export async function sendNoShow(app: App, appointment: { id: string }, at = new Date()): Promise<boolean> {
   const a = (await app.db.get<any>("SELECT * FROM appointments WHERE id = /*pghl-bind*/?", appointment.id));
   if (!a || a.status !== 'noshow' || !a.contact_id || Date.parse(a.start_at) > at.getTime()) return false;

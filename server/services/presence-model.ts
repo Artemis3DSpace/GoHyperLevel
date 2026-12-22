@@ -30,7 +30,7 @@ export const CURSOR_MODES: CursorMode[] = ['boards', 'all', 'off'];
 export interface PresencePrefs {
   /** Nobody sees me: no presence, no cursor, no "saved" notice. I still see the others. */
   invisible: boolean;
-  /** Avatars of colleagues next to the menu entries ("Team im Menü zeigen"). */
+  /** Avatars of colleagues next to the menu entries ("Show the team in the menu"). */
   menu: boolean;
   /** Other people's cursors: only on Canvas and Living Boards (default), on every page, or never. Mine go only where theirs come back. */
   cursors: CursorMode;
@@ -47,7 +47,7 @@ export function cleanPresencePrefs(input: unknown): Partial<PresencePrefs> {
     out[k] = src[k] as boolean;
   }
   if ('cursors' in src) {
-    if (!CURSOR_MODES.includes(src.cursors as CursorMode)) throw new Error('cursors muss boards, all oder off sein');
+    if (!CURSOR_MODES.includes(src.cursors as CursorMode)) throw new Error('cursors must be boards, all or off');
     out.cursors = src.cursors as CursorMode;
   }
   return out;

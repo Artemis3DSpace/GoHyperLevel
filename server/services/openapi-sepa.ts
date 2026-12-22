@@ -20,7 +20,7 @@ export const SEPA_DOCS: RouteDoc[] = [
     summary: 'Gläubiger-ID (mit Prüfziffern), Empfängerkonto, Vorlauf der Vorabankündigung (1–60 Tage, Standard 14), Texte, Präfix der Mandatsreferenz',
     body: obj({ creditor_id: str(), creditor_name: str(), iban: str(), bic: str(), prenotify_days: int(), prenotify_email: bool(), prenotify_subject: str(), prenotify_body: str(), mandate_prefix: str(), batch_booking: bool(), capture_days: int(), default_scheme: str(undefined, { enum: ['CORE', 'B2B'] }), return_fee_cents: int() }),
   },
-  { method: 'get', path: '/api/sepa/mandates', tag: T, summary: 'Mandate (IBAN maskiert)', query: [q('status', 'pending | active | suspended | ended'), q('contact_id', 'Kontakt'), q('q', 'Suche (Referenz, Inhaber, Kontakt)')] },
+  { method: 'get', path: '/api/sepa/mandates', tag: T, summary: 'Mandate (IBAN maskiert)', query: [q('status', 'pending | active | suspended | ended'), q('contact_id', 'Contact'), q('q', 'Suche (Referenz, Inhaber, Kontakt)')] },
   {
     method: 'post',
     path: '/api/sepa/mandates',

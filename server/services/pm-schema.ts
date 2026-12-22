@@ -6,7 +6,7 @@
 /** Statuses every project starts with (kept in step with DEFAULT_STATUSES in pm-core.ts). */
 const DEFAULT_STATUS_ROWS = `SELECT 'Offen' AS name, 'todo' AS category, '#94a3b8' AS color, 0 AS position
   UNION ALL SELECT 'In Arbeit', 'active', '#3b82f6', 1
-  UNION ALL SELECT 'In Prüfung', 'active', '#f59e0b', 2
+  UNION ALL SELECT 'In review', 'active', '#f59e0b', 2
   UNION ALL SELECT 'Erledigt', 'done', '#10b981', 3`;
 
 export const PM_INIT = `

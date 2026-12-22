@@ -28,7 +28,7 @@ const FILE_TYPES = /^(image\/(png|jpeg|gif|webp|heic)|application\/(pdf|zip|mswo
 
 export const DEFAULT_FIELDS: FormField[] = [
   { id: 'f1', type: 'text', label: 'First name', name: 'first_name', required: true },
-  { id: 'f2', type: 'text', label: 'Last name', name: 'last_name' },
+  { id: 'f2', type: 'text', label: 'Surname', name: 'last_name' },
   { id: 'f3', type: 'email', label: 'Email', name: 'email', required: true },
   { id: 'f4', type: 'phone', label: 'Phone', name: 'phone' },
   { id: 'f5', type: 'textarea', label: 'Message', name: 'message' },
@@ -40,7 +40,7 @@ const RESIZE_SCRIPT = `<script>new ResizeObserver(()=>parent.postMessage({pghlHe
 /** What the page needs beyond the form itself: the captcha's site key, the product behind a payment field, whether abandoned entries are wanted. */
 async function runtimeOf(app: App, f: { id?: string; location_id: string; fields: FormField[]; settings?: any }): Promise<FormRuntime> {
   const rt: FormRuntime = {};
-  // The page reports half-typed e-mail/phone only while a workflow "Formular abgebrochen" listens (the server stores nothing otherwise).
+  // The page reports half-typed e-mail/phone only while a workflow "Form cancelled" listens (the server stores nothing otherwise).
   // (Looked up when the page is rendered, not each time a form is loaded.)
   if (f.id) rt.partial = !!(await app.services.formAbandonListening?.(f.location_id, f.id));
   if (f.settings?.captcha?.enabled) {
@@ -90,12 +90,12 @@ async function saveFormFile(app: App, form: any, submissionId: string, f: FormFi
   // A signature arrives as a plain PNG data URL.
   if (typeof v === 'string' && v.startsWith('data:')) v = { name: 'unterschrift.png', data: v };
   const m = String(v?.data ?? '').match(/^data:([\w/+.-]+);base64,(.+)$/);
-  if (!m) throw bad(`„${f.label}“: Datei fehlt`);
-  if (!FILE_TYPES.test(m[1])) throw bad(`„${f.label}“: Dateityp nicht erlaubt (Bilder, PDF, Office, ZIP, TXT)`);
+  if (!m) throw bad(`“${f.label}”: File missing`);
+  if (!FILE_TYPES.test(m[1])) throw bad(`“${f.label}”: File type not permitted (images, PDF, Office, ZIP, TXT)`);
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > maxBytes) throw bad(`„${f.label}“: Datei größer als ${Math.round(maxBytes / 1024 / (maxBytes >= 1024 * 1024 ? 1024 : 1))} ${maxBytes >= 1024 * 1024 ? 'MB' : 'KB'}`);
   // The bytes must match the claimed type (an "image" that is really HTML is refused).
-  if (!contentMatches(m[1], buf)) throw bad(`„${f.label}“: Dateiinhalt passt nicht zum Dateityp`);
+  if (!contentMatches(m[1], buf)) throw bad(`“${f.label}”: File contents do not match the file type`);
   const name = String(v.name || 'datei').replace(/[\\/\r\n"]/g, '_').slice(0, 150);
   const row = { id: id(20), location_id: form.location_id, form_id: form.id, submission_id: submissionId, field: f.name, name, mime: m[1], size: buf.length, created_at: now() };
   mkdirSync(formFileDir(app), { recursive: true });
@@ -133,7 +133,7 @@ export function planSubmission(form: any, raw: Record<string, any>): Plan {
     }
     const v = raw[f.name];
     if (isEmpty(v)) {
-      if (f.required && f.type !== 'hidden') throw bad(`Bitte „${f.label}“ ausfüllen`);
+      if (f.required && f.type !== 'hidden') throw bad(`Please fill in ‘${f.label}’`);
       continue;
     }
     if (f.type === 'file' || f.type === 'signature' || f.type === 'hidden') continue;
@@ -183,7 +183,7 @@ export async function storeSubmission(app: App, plan: Plan, meta: { ip?: string 
     const val = f.type === 'hidden' ? (Array.isArray(v) ? v.map(String) : String(v).slice(0, 10000)) : cleaned.get(f.id)!;
     answers[label(f)] = val;
     // Owner and lead source stay the team's (modules/form-mapping.ts): an older form that maps there skips them and says so.
-    if (isProtectedContactKey(f.name)) refused.push(`${label(f)}: Kontakt-Feld „${f.name}“ ist geschützt – nicht übernommen`);
+    if (isProtectedContactKey(f.name)) refused.push(`${label(f)}: The ‘${f.name}’ contact field is protected – not applied`);
     else if ((CONTACT_FIELDS as readonly string[]).includes(f.name) || f.name === 'name') contactInput[f.name] = asText(val);
     else if (f.name.startsWith('custom.')) contactInput.custom[f.name.slice(7)] = asText(val);
   }
@@ -203,21 +203,21 @@ export async function storeSubmission(app: App, plan: Plan, meta: { ip?: string 
     if (found && found.p.location_id === form.location_id) {
       const gross = (await app.services.stripeBuy.grossOf(found.p)).gross as number;
       payment = { status: 'pending', product_id: found.p.id, product: found.p.name, amount_cents: gross, currency: found.p.currency };
-      answers[label(pay)] = `${found.p.name} – ${centsToMoney(gross, found.p.currency)} (Zahlung offen)`;
-    } else answers[label(pay)] = 'Zahlung nicht eingerichtet';
+      answers[label(pay)] = `${found.p.name} – ${centsToMoney(gross, found.p.currency)} (payment outstanding)`;
+    } else answers[label(pay)] = 'Payment not set up';
   }
   let contactId: string | null = null;
   let mapped: { dealHandled?: boolean; [k: string]: unknown } | undefined;
   const tags = [...(s.tags ?? []), ...(ending?.tag ? [ending.tag] : [])];
   if (contactInput.email || contactInput.phone || contactInput.first_name || contactInput.name) {
     // Public input: never changes a stored e-mail address or phone number (services/contacts.ts).
-    const { contact } = (await upsertContact(app, form.location_id, contactInput, { source: `Formular: ${form.name}`, tags, publicInput: true }));
+    const { contact } = (await upsertContact(app, form.location_id, contactInput, { source: `Form: ${form.name}`, tags, publicInput: true }));
     contactId = contact.id;
-    await logActivity(app, form.location_id, contact.id, 'form.submitted', `Formular „${form.name}“ ausgefüllt`, { answers });
+    await logActivity(app, form.location_id, contact.id, 'form.submitted', `Form ‘${form.name}’ completed`, { answers });
     mapped = await app.services.formMapping?.apply(form, plan, contact.id);
     if (s.pipeline_id && !mapped?.dealHandled) {
       try {
-        await createOpportunity(app, form.location_id, { pipeline_id: s.pipeline_id, stage_id: s.stage_id, contact_id: contact.id, source: `Formular: ${form.name}` });
+        await createOpportunity(app, form.location_id, { pipeline_id: s.pipeline_id, stage_id: s.stage_id, contact_id: contact.id, source: `Form: ${form.name}` });
       } catch (e) {
         console.warn('[forms] opportunity:', (e as Error).message);
       }
@@ -244,7 +244,7 @@ export async function storeSubmission(app: App, plan: Plan, meta: { ip?: string 
     payUrl = found ? `${app.baseUrl()}/buy/${encodeURIComponent(key)}?fs=${encodeURIComponent(token)}${email}` : undefined;
   }
   if (s.notify_team !== false) {
-    void notifyTeam(app, form.location_id, `Neue Anfrage: ${form.name}`, Object.entries(answers).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join('\n'), s.notify_email);
+    void notifyTeam(app, form.location_id, `New enquiry: ${form.name}`, Object.entries(answers).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join('\n'), s.notify_email);
   }
   app.events.emit(form.location_id, 'form.submitted', { contactId, formId: form.id, submission: sub, answers });
   if (scored) app.events.emit(form.location_id, 'form.scored', { contactId, formId: form.id, submissionId: subId, values: submissionMeta.score?.values ?? {}, ending: ending ? { title: ending.title, tag: ending.tag ?? '' } : null });
@@ -356,7 +356,7 @@ export const formsModule: Module = {
         const cleaned = cleanFormSettings(ctx.body.settings, fields);
         if (cleaned.theme !== undefined) cleaned.theme = cleanTheme(cleaned.theme, f.settings.theme);
         patch.settings = { ...f.settings, ...cleaned };
-        if (cleaned.captcha?.enabled && !(await captchaKeys(app, ctx.locationId))) throw bad('Zuerst Turnstile-Schlüssel eintragen (Formulare → Sicherheit)');
+        if (cleaned.captcha?.enabled && !(await captchaKeys(app, ctx.locationId))) throw bad('First, register turnstile keys (Forms → Security)');
       } else if (patch.fields && (f.settings.variables || f.settings.endings)) {
         cleanFormSettings({ variables: f.settings.variables, endings: f.settings.endings }, fields);
       }
@@ -407,7 +407,7 @@ export const formsModule: Module = {
 
     router.get('/f/:id', 'public', async (ctx) => {
       const f = (await getForm(app, ctx.params.id));
-      if (!f) return html(messagePage('Nicht gefunden', 'Dieses Formular gibt es nicht.'), 404);
+      if (!f) return html(messagePage('Not found', 'This form does not exist.'), 404);
       const embed = ctx.query.get('embed') === '1';
       const s = f.settings ?? {};
       const theme = themeOf(s);

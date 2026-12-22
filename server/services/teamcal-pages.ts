@@ -115,7 +115,7 @@ export async function bookingPage(app: App, cal: CalendarRow, cfg: TeamCalConfig
   const policy = cfg.policy_text || !cfg.allow_cancel || cfg.cancel_cutoff_hours
     ? `<details class="policy"><summary>Absage- und Erstattungsregeln</summary><p>${cfg.policy_text ? nl(cfg.policy_text) : ''}</p>${cfg.cancel_cutoff_hours ? `<p class="muted">Online absagen oder verschieben geht bis ${cfg.cancel_cutoff_hours} Stunden vor dem Termin.</p>` : ''}${cfg.allow_cancel ? '' : '<p class="muted">Dieser Termin kann online nicht abgesagt werden.</p>'}</details>`
     : '';
-  const submitLabel = pay.mode === 'none' ? 'Termin buchen' : `Weiter zur Zahlung (${money(pay.mode === 'deposit' ? pay.deposit_cents : pay.amount_cents, pay.currency)})`;
+  const submitLabel = pay.mode === 'none' ? 'Book appointments' : `Weiter zur Zahlung (${money(pay.mode === 'deposit' ? pay.deposit_cents : pay.amount_cents, pay.currency)})`;
   const body = `
 <main class="wrap tc" id="main">
   <div class="card">
@@ -232,7 +232,7 @@ $('step2').onsubmit = function (e) {
   const btn = $('submit'), err = $('err'); err.textContent = '';
   if ($('f-hp').value) { err.textContent = 'Das hat nicht geklappt.'; return; }
   if (!$('f-first').value.trim()) { err.textContent = 'Bitte den Vornamen angeben.'; $('f-first').focus(); return; }
-  if (!$('f-email').validity.valid || !$('f-email').value) { err.textContent = 'Bitte eine gültige E-Mail-Adresse angeben.'; $('f-email').focus(); return; }
+  if (!$('f-email').validity.valid || !$('f-email').value) { err.textContent = 'Please enter a valid email address.'; $('f-email').focus(); return; }
   for (let i = 0; i < CFG.questions.length; i++) {
     const qq = CFG.questions[i]; if (!qq.required || !shownQ(qq)) continue; const a = answers()[qq.id];
     if (!a || (Array.isArray(a) && !a.length)) { err.textContent = 'Bitte beantworten: ' + qq.label; const t = document.getElementById('q-' + qq.id) || document.getElementById('q-' + qq.id + '-0'); if (t) t.focus(); return; }
@@ -290,7 +290,7 @@ export function managePage(app: App, appt: any, cal: CalendarRow, cfg: TeamCalCo
 <main class="wrap tc" id="main"><div class="card">
   <h1 id="title" tabindex="-1">${escapeHtml(cal.name)}</h1>
   <p><strong>${escapeHtml(formatInTz(appt.start_at, cal.timezone))}</strong> <span class="muted">(${escapeHtml(cal.timezone)})</span></p>
-  <p>Status: <span class="status ${cancelled ? 'off' : 'ok'}">${cancelled ? 'abgesagt' : appt.status === 'confirmed' ? 'bestätigt' : escapeHtml(appt.status)}</span></p>
+  <p>Status: <span class="status ${cancelled ? 'off' : 'ok'}">${cancelled ? 'abgesagt' : appt.status === 'confirmed' ? 'confirmed' : escapeHtml(appt.status)}</span></p>
   ${hosts.length && cfg.show_hosts ? `<p>Mit ${escapeHtml(hosts.join(' und '))}</p>` : ''}
   ${appt.meeting_url && !cancelled ? `<p><a class="btn" href="${escapeHtml(/^https?:\/\//.test(appt.meeting_url) ? appt.meeting_url : '#')}" target="_blank" rel="noopener">${/^https?:\/\//.test(appt.meeting_url) ? 'Zum Video-Gespräch' : escapeHtml(appt.meeting_url)}</a></p>` : ''}
   ${payLine ? `<p class="price">${escapeHtml(payLine)}</p>` : ''}
@@ -388,7 +388,7 @@ export function routingPage(r: { slug: string; name: string; question: string; i
 document.getElementById('f').onsubmit = function (e) {
   e.preventDefault();
   var c = document.querySelector('input[name=o]:checked');
-  if (!c) { document.getElementById('err').textContent = 'Bitte eine Antwort wählen.'; return; }
+  if (!c) { document.getElementById('err').textContent = 'Please choose an answer.'; return; }
   var q = new URLSearchParams(location.search); var out = new URLSearchParams(); out.set('via', ${jsonForScript(r.slug)} + ':' + c.value);
   ['embed', 'ab', '_a', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'fbclid', 'ref'].forEach(function (k) { if (q.get(k)) out.set(k, q.get(k)); });
   location.href = '/book/' + c.dataset.cal + '?' + out.toString();
@@ -408,7 +408,7 @@ export function waitlistPage(app: App, w: { token: string; start_at: string; sta
 </div></main>${CSS}
 <script>
 var b = document.getElementById('book');
-if (b) b.onclick = function () { b.disabled = true; fetch('/api/public/team-calendars/waitlist/' + ${jsonForScript(w.token)} + '/book', { method: 'POST' }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); }).then(function (x) { var m = document.getElementById('msg'); if (x.ok && x.j.checkout_url) { m.textContent = 'Weiter zur Zahlung …'; location.href = x.j.checkout_url; } else if (x.ok) { m.textContent = 'Gebucht! Die Bestätigung kommt per E-Mail.'; if (x.j.manageUrl) { var a = document.createElement('a'); a.href = x.j.manageUrl; a.className = 'btn secondary'; a.textContent = 'Termin verwalten'; m.appendChild(document.createElement('br')); m.appendChild(a); } } else { b.disabled = false; m.textContent = x.j.error || 'Der Platz ist leider nicht mehr frei.'; m.style.color = '#b91c1c'; } }); };
+if (b) b.onclick = function () { b.disabled = true; fetch('/api/public/team-calendars/waitlist/' + ${jsonForScript(w.token)} + '/book', { method: 'POST' }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); }).then(function (x) { var m = document.getElementById('msg'); if (x.ok && x.j.checkout_url) { m.textContent = 'Weiter zur Zahlung …'; location.href = x.j.checkout_url; } else if (x.ok) { m.textContent = 'Gebucht! Die Bestätigung kommt per E-Mail.'; if (x.j.manageUrl) { var a = document.createElement('a'); a.href = x.j.manageUrl; a.className = 'btn secondary'; a.textContent = 'Termin verwalten'; m.appendChild(document.createElement('br')); m.appendChild(a); } } else { b.disabled = false; m.textContent = x.j.error || 'Sorry, the slot is no longer available.'; m.style.color = '#b91c1c'; } }); };
 </script>`;
   return publicPage({ title: 'Platz frei', body, color: cal.color });
 }

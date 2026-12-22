@@ -83,7 +83,7 @@ export const adsGoogleLeadsModule: Module = {
     router.get('/api/ads/google-leads', 'location', async (ctx) => (await status(ctx.locationId)));
     /** Switches the source on and hands out a new key – shown once, to paste into Google Ads next to the URL. */
     router.post('/api/ads/google-leads/enable', 'location', async (ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
       const key = token(18);
       const tags = Array.isArray(ctx.body?.tags) ? ctx.body.tags.map((t: unknown) => String(t).trim()).filter(Boolean).slice(0, 10) : DEFAULT_TAGS;
       await db.run(
@@ -110,7 +110,7 @@ export const adsGoogleLeadsModule: Module = {
       const { input, custom } = mapGoogleLead(ctx.body);
       if (!input.email && !input.phone && !input.name && !input.first_name) return reply({ error: 'no contact data' }, 400);
       const tags = [...(h.tags?.length ? h.tags : DEFAULT_TAGS), ...(test ? ['test-lead'] : [])];
-      const { contact, created } = (await upsertContact(app, loc, { ...input, custom }, { source: 'Google Lead-Formular', tags, publicInput: true }));
+      const { contact, created } = (await upsertContact(app, loc, { ...input, custom }, { source: 'Google Lead Form', tags, publicInput: true }));
       await db.run(
         'INSERT INTO google_leads (lead_id, location_id, contact_id, form_id, campaign_id, gclid, is_test, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         leadId, loc, contact.id, String(ctx.body?.form_id ?? '').slice(0, 60), String(ctx.body?.campaign_id ?? '').slice(0, 60), String(ctx.body?.gcl_id ?? '').slice(0, 200), test ? 1 : 0, now(),
@@ -129,8 +129,8 @@ export const adsGoogleLeadsModule: Module = {
     const TOOLS: Tool[] = [
       {
         name: 'ghl_google_lead_forms',
-        title: 'Google-Lead-Formulare: Status und letzte Leads',
-        description: 'Zeigt, ob Google-Ads-Lead-Formulare als Lead-Quelle verbunden sind (Webhook-URL, Tags) und die letzten 20 importierten Leads.',
+        title: 'Google Lead Forms: Status and latest leads',
+        description: 'Shows whether Google Ads lead forms are connected as a lead source (webhook URL, tags) and the last 20 imported leads.',
         inputSchema: { type: 'object', properties: { location_id: { type: 'string' } }, required: ['location_id'], additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
         untrusted: true,

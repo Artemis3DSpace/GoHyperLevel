@@ -58,7 +58,7 @@ export const PROTECTED_CONTACT_KEYS = ['assigned_to'] as const;
 export const isProtectedContactKey = (name: string) => (PROTECTED_CONTACT_KEYS as readonly string[]).includes(name);
 /** Save check of the contact targets: throws a German message for a field that writes to a protected contact column. */
 export function checkContactFields(fields: FormField[]): void {
-  for (const f of fields) if (isProtectedContactKey(f.name)) throw bad(`„${f.label || f.name}“: Kontakt-Feld „${f.name}“ ist geschützt – ein Formular kann es nicht setzen`);
+  for (const f of fields) if (isProtectedContactKey(f.name)) throw bad(`“${f.label || f.name}”: The “${f.name}” contact field is protected – a form cannot set it`);
 }
 
 /** Named on purpose so a refusal can say why. */
@@ -67,7 +67,7 @@ const PROTECTED = ['id', 'location_id', 'owner_id', 'assigned_to', 'lifecycle_st
 const NO_FORM_TYPES = ['user', 'file'];
 /** Field types without an answer that could go anywhere. */
 const NO_ANSWER = ['heading', 'page_break', 'payment', 'file', 'signature'];
-const TARGET_LABEL: Record<MapTarget, string> = { company: 'Firma', opportunity: 'Deal', object: 'Objekt' };
+const TARGET_LABEL: Record<MapTarget, string> = { company: 'Company', opportunity: 'Deal', object: 'Objekt' };
 
 const schema = (app: App): ObjectSchema => app.services.objectSchema;
 const assoc = (app: App): AssociationsService => app.services.associations;
@@ -77,21 +77,21 @@ const isEmpty = (v: unknown) => v === undefined || v === null || v === '' || (Ar
 async function resolveKey(app: App, loc: string, target: MapTarget, key: string, object?: string): Promise<{ std?: string; def?: PropertyDef; label: string } | string> {
   if (target === 'object') {
     const t = object && CUSTOM_OBJECT_RE.test(object) ? (await objectType(app, loc, object)) : undefined;
-    if (!t) return 'das Objekt gibt es in diesem Sub-Account nicht';
+    if (!t) return 'The object does not exist in this sub-account';
     const def = (await schema(app).defs(loc, t.key)).find((d) => d.key === key);
-    if (!def) return `die Eigenschaft „${key}“ gibt es bei ${t.singular} nicht`;
+    if (!def) return `The property ‘${key}’ does not exist for ${t.singular}`;
     if (NO_FORM_TYPES.includes(def.type)) return `„${def.label}“ (${def.type === 'user' ? 'Nutzer' : 'Datei'}) kann ein Formular nicht setzen`;
     return { def, label: `${t.singular}: ${def.label}` };
   }
   const obj = target;
   if (key.startsWith('custom.')) {
     const def = (await schema(app).defs(loc, obj)).find((d) => d.key === key.slice(7));
-    if (!def) return `die Eigenschaft „${key.slice(7)}“ gibt es nicht`;
+    if (!def) return `The property “${key.slice(7)}” does not exist`;
     if (NO_FORM_TYPES.includes(def.type)) return `„${def.label}“ (${def.type === 'user' ? 'Nutzer' : 'Datei'}) kann ein Formular nicht setzen`;
     return { def, label: `${TARGET_LABEL[target]}: ${def.label}` };
   }
   const allowed: readonly string[] = target === 'company' ? COMPANY_KEYS : DEAL_KEYS;
-  if (!allowed.includes(key)) return PROTECTED.includes(key) || STANDARD_PROPS[obj]?.some((p) => p.key === key) ? `„${key}“ ist geschützt – ein Formular kann es nicht setzen` : `das Feld „${key}“ gibt es nicht`;
+  if (!allowed.includes(key)) return PROTECTED.includes(key) || STANDARD_PROPS[obj]?.some((p) => p.key === key) ? `“${key}” is a protected character – a form cannot enter it` : `The field ‘${key}’ does not exist`;
   return { std: key, label: `${TARGET_LABEL[target]}: ${STANDARD_PROPS[obj]?.find((p) => p.key === key)?.label ?? key}` };
 }
 
@@ -114,7 +114,7 @@ export async function cleanMapping(app: App, loc: string, input: any, fields: Fo
     if (!f) continue; // the field was removed
     const label = f.label || f.name;
     if (NO_ANSWER.includes(f.type)) {
-      fail(`„${label}“ hat keine Antwort, die gespeichert werden kann`);
+      fail(`“${label}” has no reply that can be saved`);
       continue;
     }
     const target = String(m.target) as MapTarget;
@@ -148,12 +148,12 @@ export async function cleanMapping(app: App, loc: string, input: any, fields: Fo
     const pid = String(d.pipeline_id || opts.legacyPipeline || '');
     const p = pid ? (await getPipeline(app, loc, pid)) : undefined;
     if (!p) {
-      fail('für Deal-Felder bitte eine Pipeline wählen');
+      fail('Please select a pipeline for deal fields');
       for (const [fid, m] of Object.entries(out.fields)) if (m.target === 'opportunity') delete out.fields[fid];
     } else {
       const sid = String(d.stage_id || (d.pipeline_id ? '' : opts.legacyStage) || '');
       const stage = p.stages.find((s: any) => s.id === sid) ?? p.stages[0];
-      if (sid && stage?.id !== sid) fail('die Stufe gehört nicht zur Pipeline');
+      if (sid && stage?.id !== sid) fail('This stage is not part of the pipeline');
       out.deal = { mode: d.mode === 'open' ? 'open' : 'new', pipeline_id: p.id, stage_id: stage?.id ?? '' };
     }
   }
@@ -162,10 +162,10 @@ export async function cleanMapping(app: App, loc: string, input: any, fields: Fo
   // A new record needs every required property: say so at save, not at the first submission.
   if (!opts.lenient) {
     const need = async (obj: string, mapped: string[], what: string) => {
-      for (const d of (await schema(app).defs(loc, obj))) if (d.required && !mapped.includes(d.key)) fail(`${what}: die Pflicht-Eigenschaft „${d.label}“ fehlt in der Zuordnung`);
+      for (const d of (await schema(app).defs(loc, obj))) if (d.required && !mapped.includes(d.key)) fail(`${what}: the mandatory attribute “${d.label}” is missing from the mapping`);
     };
     const keysOf = (target: MapTarget, object?: string) => Object.values(out.fields).filter((m) => m.target === target && m.object === object).map((m) => (target === 'object' ? m.key : m.key.replace(/^custom\./, '')));
-    if (list.some((m) => m.target === 'company')) await need('company', keysOf('company'), 'Firma');
+    if (list.some((m) => m.target === 'company')) await need('company', keysOf('company'), 'Company');
     if (out.deal) await need('opportunity', keysOf('opportunity'), 'Deal');
     for (const o of objs) await need(o, keysOf('object', o), (await objectType(app, loc, o))?.singular ?? o);
   }
@@ -223,7 +223,7 @@ function germanNumber(v: unknown): number {
   // German notation: 1.500,50 and 1.500 (dots group thousands)
   if (s.includes(',') || /^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
   const n = Number(s);
-  if (!Number.isFinite(n)) throw bad('Bitte eine Zahl angeben');
+  if (!Number.isFinite(n)) throw bad('Please enter a number');
   return n;
 }
 
@@ -307,7 +307,7 @@ export async function applySubmission(app: App, form: any, plan: Plan, contactId
   if (!p || !m) return undefined;
   const loc = form.location_id;
   const overwrite = !!m.overwrite;
-  const source = `Formular: ${form.name}`.slice(0, 80);
+  const source = `Form: ${form.name}`.slice(0, 80);
   const contact = { type: 'contact', id: contactId };
   const res: MappingResult = {};
   const errors = [...p.skipped];
@@ -320,7 +320,7 @@ export async function applySubmission(app: App, form: any, plan: Plan, contactId
   };
   if (p.company && (Object.keys(p.company.std).length || Object.keys(p.company.custom).length)) {
     const c = p.company;
-    await attempt('Firma', async () => {
+    await attempt('Company', async () => {
       const prim = (await assoc(app).primary(loc, contact, 'company'));
       let cur = prim ? (await getCompany(app, loc, prim)) : undefined;
       const dom = companyDomain(c.std.domain || c.std.website || '');
@@ -341,7 +341,7 @@ export async function applySubmission(app: App, form: any, plan: Plan, contactId
     const cfg = m.deal;
     await attempt('Deal', async () => {
       const pipe = (await getPipeline(app, loc, cfg.pipeline_id));
-      if (!pipe) throw new Error('Pipeline nicht gefunden');
+      if (!pipe) throw new Error('Pipeline not found');
       const open =
         cfg.mode === 'open' ? (await app.db.get('SELECT * FROM opportunities WHERE location_id = ? AND contact_id = ? AND pipeline_id = ? AND status = ? ORDER BY updated_at DESC LIMIT 1', loc, contactId, pipe.id, 'open')) : undefined;
       let opp: any;
@@ -376,7 +376,7 @@ export async function applySubmission(app: App, form: any, plan: Plan, contactId
   for (const [key, props] of Object.entries(p.objects)) {
     await attempt(key, async () => {
       const t = (await objectType(app, loc, key));
-      if (!t || t.key !== key) throw new Error('Objekt nicht gefunden');
+      if (!t || t.key !== key) throw new Error('Object not found');
       const mode = m.objects?.[key]?.mode ?? 'new';
       const linked = new Set((await assoc(app).ids(loc, contact, t.key)));
       // A unique value that already exists: the record is updated only when it belongs to this contact.
@@ -385,7 +385,7 @@ export async function applySubmission(app: App, form: any, plan: Plan, contactId
         const v = props[d.key];
         if (isEmpty(v)) continue;
         const hit = (await app.db.get(`SELECT id FROM object_records WHERE type_id = ? AND lower(CAST(json_extract(properties, '$.${d.key}') AS TEXT)) = lower(?) LIMIT 1`, t.id, String(v).trim()));
-        if (hit && !linked.has(hit.id)) throw new Error(`„${d.label}“ „${String(v).slice(0, 60)}“ gehört zu einem anderen Datensatz – nicht geändert`);
+        if (hit && !linked.has(hit.id)) throw new Error(`“${d.label}” “${String(v).slice(0, 60)}” belongs to a different data set – not changed`);
         if (hit) target = await getRecord(app, loc, t.id, hit.id);
       }
       if (!target && mode === 'linked' && linked.size) {
@@ -418,10 +418,10 @@ const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-I
 export const FORM_MAPPING_TOOLS: Tool[] = [
   {
     name: 'ghl_form_mapping',
-    title: 'Formular-Zuordnung (Firma, Deal, Objekt)',
+    title: 'Form assignment (company, deal, property)',
     description:
-      'Wohin die Felder eines Formulars schreiben, außer in den Kontakt: Firma, Deal (mit Pipeline/Stufe, neu oder offener Deal des Kontakts) oder eigenes Objekt. Nur lesen – ändern im Formular-Editor oder per PATCH /api/forms/:id (settings.mapping).',
-    inputSchema: { type: 'object', properties: { ...LOC, form_id: { type: 'string', description: 'Formular-ID (aus ghl_list_forms)' } }, required: ['form_id'], additionalProperties: false },
+      'Where to write the fields of a form, apart from the contact: company, deal (including pipeline/stage, new or open deal for the contact) or a custom object. Read-only – can be edited in the form editor or via PATCH /api/forms/:id (settings.mapping).',
+    inputSchema: { type: 'object', properties: { ...LOC, form_id: { type: 'string', description: 'Form ID (from ghl_list_forms)' } }, required: ['form_id'], additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (call, a) => {
       const r = await call.api('GET', `/api/forms/${encodeURIComponent(a.form_id)}/mapping`, { location: a.location_id });

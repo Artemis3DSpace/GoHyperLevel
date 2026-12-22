@@ -81,7 +81,7 @@ export const quizPortalModule: Module = {
       if (reveal && g.correct !== true) {
         sol =
           q.kind === 'short'
-            ? q.accepted.length ? `Richtig wäre z. B.: ${escapeHtml(q.accepted[0])}` : ''
+            ? q.accepted.length ? `The correct form would be, for example: ${escapeHtml(q.accepted[0])}` : ''
             : `Richtig: ${q.options.filter((o) => o.correct).map((o) => escapeHtml(o.text)).join(', ')}`;
         if (q.explanation) sol += `${sol ? ' – ' : ''}${escapeHtml(q.explanation)}`;
       }
@@ -129,7 +129,7 @@ export const quizPortalModule: Module = {
       const last = st.last;
       if (last) {
         const label = last.status === 'passed' ? 'Passed' : last.status === 'failed' ? 'Not passed' : last.status === 'revision' ? 'Please revise' : 'Submitted – under review';
-        parts.push(`<div class="box ${last.status === 'passed' ? 'pass' : last.status === 'submitted' ? '' : 'fail'}"><b>${label}</b> <span class="muted small">(Submission ${last.attempt_no} on ${escapeHtml(deDate(last.submitted_at, tz))})</span>${last.feedback ? `<div class="fb small" style="margin-top:8px"><b>Feedback:</b>\n${escapeHtml(last.feedback)}</div>` : ''}${last.file_name ? `<div class="small" style="margin-top:8px"><a href="${lessonUrl(p, s.course.slug, l.id)}/aufgabe/datei/${encodeURIComponent(last.id)}">${escapeHtml(last.file_name)}</a></div>` : ''}</div>`);
+        parts.push(`<div class="box ${last.status === 'passed' ? 'pass' : last.status === 'submitted' ? '' : 'fail'}"><b>${label}</b> <span class="muted small">(Submission ${last.attempt_no} on ${escapeHtml(deDate(last.submitted_at, tz))})</span>${last.feedback ? `<div class="fb small" style="margin-top:8px"><b>Feedback:</b>\n${escapeHtml(last.feedback)}</div>` : ''}${last.file_name ? `<div class="small" style="margin-top:8px"><a href="${lessonUrl(p, s.course.slug, l.id)}/task/file/${encodeURIComponent(last.id)}">${escapeHtml(last.file_name)}</a></div>` : ''}</div>`);
       }
       if (st.passed) parts.push('<p class="ok">✓ This assignment is complete.</p>');
       else if (st.canSubmit) parts.push(`<p><a class="btn ok" href="${lessonUrl(p, s.course.slug, l.id)}/aufgabe">${last ? 'Resubmit' : 'Work on and submit assignment'}</a></p>`);
@@ -187,11 +187,11 @@ export const quizPortalModule: Module = {
       r.headers['cache-control'] = 'public, max-age=3600';
       return r;
     });
-    router.get('/portal/:p/c/:course/:lesson/aufgabe', 'public', (ctx) =>
+    router.get('/portal/:p/c/:course/:lesson/exercise', 'public', (ctx) =>
       withAssignment(ctx, async (k, p, m, c, a) => {
         const st = (await assignments().standing(a, m.contact.id)) as { passed: boolean; canSubmit: boolean };
         const back = lessonUrl(p, ctx.params.course, ctx.params.lesson);
-        if (!st.canSubmit || st.passed) return redirect(`${back}#aufgabe`, 303);
+        if (!st.canSubmit || st.passed) return redirect(`${back}#task`, 303);
         const err = String(ctx.query.get('fehler') ?? '');
         const text = a.kind === 'file' ? '' : `<label for="a-text" style="display:block;font-weight:600;margin:0 0 6px">Dein Text</label><textarea id="a-text" name="text" maxlength="20000"></textarea>`;
         const file = a.kind === 'text' ? '' : `<label for="a-file" style="display:block;font-weight:600;margin:14px 0 6px">Datei (optional, bis 5 MB: PDF, Bild, Word, Excel, ZIP, Text)</label><input id="a-file" type="file" data-assign accept=".pdf,.png,.jpg,.jpeg,.zip,.txt,.csv,.docx,.xlsx,.pptx"><input type="hidden" id="a-data" name="data"><input type="hidden" id="a-name" name="file_name"><div id="a-msg" class="muted small" role="status"></div>`;
@@ -200,27 +200,27 @@ export const quizPortalModule: Module = {
             title: a.title,
             member: m,
             head: `${CSS}<script src="/portal-assignments.js" defer></script>`,
-            body: `<div class="qz"><div class="crumb"><a href="${escapeHtml(back)}">← Zur Lektion</a></div><h1>${escapeHtml(a.title)}</h1>${a.instructions ? `<div class="prose" style="margin:0 0 16px">${renderMarkdown(a.instructions)}</div>` : ''}${err ? `<div class="box fail">${escapeHtml(MSG[err] ?? 'Das hat nicht geklappt.')}</div>` : ''}<form method="post" action="${escapeHtml(back)}/aufgabe">${text}${file}<p style="margin-top:18px"><button class="btn ok">Abgeben</button></p></form></div>`,
+            body: `<div class="qz"><div class="crumb"><a href="${escapeHtml(back)}">← Zur Lektion</a></div><h1>${escapeHtml(a.title)}</h1>${a.instructions ? `<div class="prose" style="margin:0 0 16px">${renderMarkdown(a.instructions)}</div>` : ''}${err ? `<div class="box fail">${escapeHtml(MSG[err] ?? 'That didn’t work out.')}</div>` : ''}<form method="post" action="${escapeHtml(back)}/aufgabe">${text}${file}<p style="margin-top:18px"><button class="btn ok">Abgeben</button></p></form></div>`,
           }),
         );
       }),
     );
-    const MSG: Record<string, string> = { leer: 'Bitte einen Text eingeben oder eine Datei auswählen.', datei: 'Die Datei konnte nicht angenommen werden (PDF, Bild, Word, Excel, ZIP oder Text, bis 5 MB).', viel: 'Zu viele Abgaben – bitte warte etwas.', status: 'Diese Aufgabe lässt sich gerade nicht abgeben.' };
-    router.post('/portal/:p/c/:course/:lesson/aufgabe', 'public', (ctx) =>
+    const MSG: Record<string, string> = { leer: 'Please enter some text or select a file.', datei: 'The file could not be accepted (PDF, image, Word, Excel, ZIP or text, up to 5 MB).', viel: 'Too many payments – please wait a moment.', status: 'This task simply cannot be delegated at the moment.' };
+    router.post('/portal/:p/c/:course/:lesson/exercise', 'public', (ctx) =>
       withAssignment(ctx, async (k, p, m, c, a) => {
         if (!k.sameOrigin(ctx)) return k.notFoundPage(p, m);
         const back = lessonUrl(p, ctx.params.course, ctx.params.lesson);
-        if (submitLimit(m.contact.id)) return redirect(`${back}/aufgabe?fehler=viel`, 303);
+        if (submitLimit(m.contact.id)) return redirect(`${back}/task?error=many`, 303);
         try {
           await assignments().submit(a, c.seat.enrollment.id, m.contact.id, { text: String(ctx.body?.text ?? ''), data: ctx.body?.data, fileName: ctx.body?.file_name });
         } catch (e) {
           const msg = (e as Error).message;
           return redirect(`${back}/aufgabe?fehler=${/^Bitte/.test(msg) ? 'leer' : /bestanden|geprüft/.test(msg) ? 'status' : 'datei'}`, 303);
         }
-        return redirect(`${back}#aufgabe`, 303);
+        return redirect(`${back}#task`, 303);
       }),
     );
-    router.get('/portal/:p/c/:course/:lesson/aufgabe/datei/:sid', 'public', async (ctx) =>
+    router.get('/portal/:p/c/:course/:lesson/assignment/file/:sid', 'public', async (ctx) =>
       (await withAssignment(ctx, async (k, p, m, _c, a) => {
         const s = (await db.get<SubmissionRow>('SELECT * FROM assignment_submissions WHERE id = ? AND assignment_id = ? AND contact_id = ? AND location_id = ?', ctx.params.sid, a.id, m.contact.id, p.locationId));
         return s?.file_path ? assignments().fileResult(s) : k.notFoundPage(p, m);

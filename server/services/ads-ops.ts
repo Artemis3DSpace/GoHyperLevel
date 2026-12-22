@@ -21,7 +21,7 @@ import { PLATFORM_LABEL, activity, audit, canManage, connected, currencyDivisor,
 const REMOTE_ID = /^\d{3,25}$/;
 export const checkRemoteId = (v: unknown): string => {
   const s = String(v ?? '').trim();
-  if (!REMOTE_ID.test(s)) throw bad('Ungültige Kampagnen-ID');
+  if (!REMOTE_ID.test(s)) throw bad('Invalid campaign ID');
   return s;
 };
 
@@ -52,7 +52,7 @@ export const getCampaign = async (app: App, locationId: string, cid: string): Pr
 
 export async function mustCampaign(app: App, locationId: string, cid: string): Promise<CampaignRow> {
   const row = (await getCampaign(app, locationId, cid));
-  if (!row) throw notFound('Kampagne nicht gefunden');
+  if (!row) throw notFound('Campaign not found');
   return row;
 }
 
@@ -81,10 +81,10 @@ export async function resolveLink(app: App, locationId: string, spec: AdSpec): P
   const l = spec.creative.link ?? {};
   if (l.funnel_id) {
     const f = parseJson((await app.db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', l.funnel_id, locationId)), ['settings']);
-    if (!f) throw bad('Funnel nicht gefunden');
+    if (!f) throw bad('Funnel not found');
     const pages = (await app.db.all('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', f.id));
     const page = l.page_id ? pages.find((p) => p.id === l.page_id) : pages[0];
-    if (l.page_id && !page) throw bad('Funnel-Seite nicht gefunden');
+    if (l.page_id && !page) throw bad('Funnel page not found');
     return pageUrl(app, f, page, !page || pages[0]?.id === page.id);
   }
   if (!l.url) return '';
@@ -93,7 +93,7 @@ export async function resolveLink(app: App, locationId: string, spec: AdSpec): P
     if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('scheme');
     return u.toString();
   } catch {
-    throw bad('Link ungültig – er muss mit https:// beginnen');
+    throw bad('Invalid link; it must start with https://');
   }
 }
 
@@ -179,7 +179,7 @@ export async function prepare(app: App, locationId: string, specIn: AdSpec): Pro
     link,
   });
   if (!ready) problems.errors.unshift(`${PLATFORM_LABEL[spec.platform]} ist noch nicht verbunden (Anzeigen → Verbindungen)`);
-  else if (!canManage(spec.platform, conn)) problems.errors.unshift('Der Zugang darf nur lesen – bitte neu verbinden und „Anzeigen verwalten“ erlauben');
+  else if (!canManage(spec.platform, conn)) problems.errors.unshift('The access is read-only; please reconnect and allow “Manage ads”');
   problems.errors.push(...linkError, ...[...new Set(missing)]);
   const account = spec.platform === 'meta' ? meta_.adAccountId : String(conn?.config.customer_id ?? '');
   return { conn, spec, link, currency, accountName, pageName: String(conn?.config.page_name ?? ''), audiences, excluded, audienceNames, leadForm: lf, mediaNames, problems, hash: reviewHash(spec, `${spec.platform}:${account}`) };
@@ -206,14 +206,14 @@ async function metaMedia(app: App, locationId: string, spec: AdSpec) {
   const out: { image?: meta.MediaFile; video?: meta.MediaFile; thumbnail?: meta.MediaFile } = {};
   if (videos.length) {
     const base = (await app.baseUrl());
-    if (!/^https:\/\//.test(base) || /localhost|127\.0\.0\.1/.test(base)) throw bad('Ein Video holt Meta über eine öffentliche https-Adresse ab – setze PGHL_BASE_URL auf die öffentliche Adresse oder nimm ein Bild');
+    if (!/^https:\/\//.test(base) || /localhost|127\.0\.0\.1/.test(base)) throw bad('Meta fetches a video from a public https address; set PGHL_BASE_URL to the public address or use an image');
     out.video = { kind: 'video', url: `${base}/uploads/${videos[0].file}`, name: videos[0].name };
     const thumb = images.find((i) => i.role === 'thumbnail') ?? images[0];
-    if (!thumb) throw bad('Für ein Video brauchst du zusätzlich ein Vorschaubild');
+    if (!thumb) throw bad('For a video you also need a thumbnail');
     out.thumbnail = { kind: 'image', base64: readUpload(app, thumb.u).toString('base64'), name: thumb.u.name, thumbnail: true };
   } else {
     const first = images.find((i) => i.role !== 'thumbnail') ?? images[0];
-    if (!first) throw bad('Bild oder Video fehlt');
+    if (!first) throw bad('Image or video is missing');
     out.image = { kind: 'image', base64: readUpload(app, first.u).toString('base64'), name: first.u.name };
   }
   return out;
@@ -221,13 +221,13 @@ async function metaMedia(app: App, locationId: string, spec: AdSpec) {
 
 /** Creates the campaign at the platform – PAUSED – bound to the version the person reviewed. */
 export async function publish(app: App, ctx: Ctx | undefined, row: CampaignRow, expectHash: string | undefined, o: { actor?: string } = {}): Promise<CampaignRow> {
-  if (row.status !== 'draft' && row.status !== 'error') throw new HttpError(409, row.status === 'publishing' ? 'Die Kampagne wird gerade angelegt' : 'Die Kampagne ist schon angelegt');
+  if (row.status !== 'draft' && row.status !== 'error') throw new HttpError(409, row.status === 'publishing' ? 'The campaign is being created right now' : 'The campaign has already been created');
   const p = (await prepare(app, row.location_id, row.spec));
   if (p.problems.errors.length) throw bad(`Noch nicht bereit: ${p.problems.errors.slice(0, 3).join(' · ')}`);
-  if (!expectHash) throw bad('Bitte zuerst die Prüfung ansehen (review_hash fehlt)');
-  if (expectHash !== p.hash) throw new HttpError(409, 'Die Kampagne wurde seit der Prüfung geändert – bitte noch einmal prüfen');
+  if (!expectHash) throw bad('Please look at the check first (review_hash is missing)');
+  if (expectHash !== p.hash) throw new HttpError(409, 'The campaign has changed since the check; please check again');
   const claimed = (await app.db.run(`UPDATE ads_campaigns SET status = 'publishing', last_error = NULL, updated_at = ? WHERE id = ? AND status IN ('draft', 'error')`, now(), row.id)).changes;
-  if (!claimed) throw new HttpError(409, 'Die Kampagne wird gerade angelegt');
+  if (!claimed) throw new HttpError(409, 'The campaign is being created right now');
   const spec = p.spec;
   try {
     let remote: Record<string, any>;
@@ -328,7 +328,7 @@ const eur = (cents: number, cur = 'EUR') => (cents / 100).toLocaleString('de-DE'
 async function managed(app: App, locationId: string, platform: Platform): Promise<Connection> {
   const conn = (await loadConnection(app, locationId, platform));
   if (!(await connected(app, platform, conn))) throw bad(`${PLATFORM_LABEL[platform]} ist nicht verbunden`);
-  if (!canManage(platform, conn)) throw bad('Der Zugang darf nur lesen – bitte neu verbinden und „Anzeigen verwalten“ erlauben');
+  if (!canManage(platform, conn)) throw bad('The access is read-only; please reconnect and allow “Manage ads”');
   return conn!;
 }
 
@@ -377,7 +377,7 @@ export async function applyStatus(app: App, ctx: Ctx | undefined, o: { locationI
 export async function applyBudget(app: App, ctx: Ctx | undefined, o: { locationId: string; platform: Platform; remoteId: string; type?: 'daily' | 'lifetime'; amountCents: number; actor?: string }): Promise<{ from_cents: number | null; to_cents: number }> {
   const remoteId = checkRemoteId(o.remoteId);
   const cents = Math.round(o.amountCents);
-  if (!(cents > 0)) throw bad('Budget muss größer als 0 sein');
+  if (!(cents > 0)) throw bad('The budget must be greater than 0');
   const max = (await maxDailyBudget(app, o.locationId));
   if ((o.type ?? 'daily') === 'daily' && cents > max) throw bad(`Das Tagesbudget liegt über dem Limit dieses Sub-Accounts (${eur(max)})`);
   const conn = (await managed(app, o.locationId, o.platform));
@@ -465,7 +465,7 @@ async function execute(app: App, ctx: Ctx | undefined, a: SpendAction, actor?: s
  */
 export async function spend(app: App, ctx: Ctx, a: SpendAction, confirm: boolean): Promise<SpendResult> {
   checkRemoteId(a.remoteId);
-  if (a.action === 'budget' && !(Number(a.amountCents) > 0)) throw bad('Budget fehlt');
+  if (a.action === 'budget' && !(Number(a.amountCents) > 0)) throw bad('Budget is missing');
   if (a.action === 'budget' && (a.type ?? 'daily') === 'daily' && Number(a.amountCents) > (await maxDailyBudget(app, a.locationId))) throw bad(`Das Tagesbudget liegt über dem Limit dieses Sub-Accounts (${eur((await maxDailyBudget(app, a.locationId)))})`);
   // Fail early (not connected / read-only) instead of leaving an approval nobody can execute.
   await managed(app, a.locationId, a.platform);
@@ -491,7 +491,7 @@ export async function spend(app: App, ctx: Ctx, a: SpendAction, confirm: boolean
       payload,
       summary,
       requested_by: ctx.user?.id ?? null,
-      requested_by_name: String(ctx.user?.name ?? 'API-Schlüssel').slice(0, 200),
+      requested_by_name: String(ctx.user?.name ?? 'API key').slice(0, 200),
       requested_via: ctx.via ?? '',
       status: 'pending',
       created_at: now(),
@@ -506,18 +506,18 @@ export async function spend(app: App, ctx: Ctx, a: SpendAction, confirm: boolean
 
 /** A person decides on an approval. Only logins in the web/native app (never keys, MCP or the agent) may approve. */
 export async function decide(app: App, ctx: Ctx, locationId: string, approvalId: string, approve: boolean): Promise<{ status: string; summary: string; error?: string }> {
-  if (!isHuman(ctx)) throw new HttpError(403, 'Freigaben kann nur eine Person in der Oberfläche entscheiden');
+  if (!isHuman(ctx)) throw new HttpError(403, 'Only a person in the interface can decide approvals');
   const row = (await app.db.get('SELECT * FROM ads_approvals WHERE id = ? AND location_id = ?', approvalId, locationId));
-  if (!row) throw notFound('Freigabe nicht gefunden');
-  if (row.status !== 'pending') throw new HttpError(409, 'Diese Freigabe ist schon entschieden');
+  if (!row) throw notFound('Approval not found');
+  if (row.status !== 'pending') throw new HttpError(409, 'This approval has already been decided');
   const who = String(ctx.user?.name ?? '').slice(0, 200);
   if (row.expires_at < now()) {
     await app.db.run(`UPDATE ads_approvals SET status = 'expired' WHERE id = ?`, row.id);
-    throw new HttpError(409, 'Die Freigabe ist abgelaufen – bitte neu anfragen');
+    throw new HttpError(409, 'The approval has expired; please request it again');
   }
   // Claim it first, so a second click (or a second person) cannot run it twice.
   const claimed = (await app.db.run(`UPDATE ads_approvals SET status = ?, decided_by = ?, decided_by_name = ?, decided_at = ? WHERE id = ? AND status = 'pending'`, approve ? 'approved' : 'rejected', ctx.user?.id ?? null, who, now(), row.id)).changes;
-  if (!claimed) throw new HttpError(409, 'Diese Freigabe ist schon entschieden');
+  if (!claimed) throw new HttpError(409, 'This approval has already been decided');
   if (!approve) {
     await audit(app, ctx, 'ads.approval.reject', `Freigabe abgelehnt: ${row.summary}`, { locationId, entityId: row.id });
     await activity(app, locationId, { campaignId: row.campaign_id, platform: row.platform, remoteId: row.remote_id, kind: 'approval', summary: `Freigabe abgelehnt: ${row.summary}`, actor: who, via: ctx.via });

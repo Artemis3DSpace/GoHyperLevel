@@ -347,7 +347,7 @@ export const aiConnectionsModule: Module = {
         provider: target.provider,
         label: target.label,
         model: target.model,
-        apiKey: target.apiKey || 'ohne-schluessel',
+        apiKey: target.apiKey || 'keyless',
         keySource: 'registry' as const,
         connectionId: target.connectionId,
         call: async (input: { system: { text: string; cache?: boolean }[]; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens: number; schema?: Record<string, unknown>; timeoutMs?: number; effort?: Effort; strictEffort?: boolean }) => {

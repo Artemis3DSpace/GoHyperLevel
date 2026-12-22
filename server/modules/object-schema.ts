@@ -166,7 +166,7 @@ export const objectSchemaModule: Module = {
         if (d.type === 'user' && !(await users(loc)).some((u) => u.id === v)) throw bad(`„${d.label}“: Nutzer hat keinen Zugriff auf diesen Sub-Account`);
         if (d.type === 'file') {
           const up = (await db.get('SELECT id, name, file FROM uploads WHERE id = ? AND location_id = ?', String(v), loc));
-          if (!up) throw bad(`„${d.label}“: Datei nicht gefunden (erst hochladen)`);
+          if (!up) throw bad(`“${d.label}”: File not found (please upload it first)`);
           out[d.key] = { id: up.id, name: up.name, url: `${app.baseUrl()}/uploads/${up.file}` };
         }
         if (d.unique && store) {
@@ -202,7 +202,7 @@ export const objectSchemaModule: Module = {
       addNote: async (loc, obj, rid, body, userId = null) => {
         const note = { id: id(), location_id: loc, object_key: obj, record_id: rid, body: body.slice(0, 20000), user_id: userId, created_at: now() };
         await db.insert('record_notes', note);
-        await log(loc, obj, rid, 'note.added', 'Notiz hinzugefügt', {}, userId);
+        await log(loc, obj, rid, 'note.added', 'Note added', {}, userId);
         return note;
       },
       forget: async (obj, rid) => {
@@ -267,16 +267,16 @@ export const objectSchemaModule: Module = {
     const createProperty = async (loc: string, objKey: string, body: any) => {
       const o = await needObject(loc, objKey);
       const def = asBad(() => cleanPropertyDef(body, { types: o.key === 'contact' ? CONTACT_FIELD_TYPES : undefined }));
-      if (!(await groupExists(loc, o.key, def.group_key))) throw bad('Gruppe nicht gefunden');
-      if ((STANDARD_PROPS[o.key] ?? []).some((s) => s.key === def.key)) throw bad(`„${def.key}“ ist eine Standard-Eigenschaft`);
-      if (o.key !== 'contact' && RESERVED.includes(def.key)) throw bad(`„${def.key}“ ist reserviert – bitte einen anderen internen Namen`);
+      if (!(await groupExists(loc, o.key, def.group_key))) throw bad('Group not found');
+      if ((STANDARD_PROPS[o.key] ?? []).some((s) => s.key === def.key)) throw bad(`“${def.key}” is a standard property`);
+      if (o.key !== 'contact' && RESERVED.includes(def.key)) throw bad(`“${def.key}” is reserved – please choose a different internal name`);
       if (o.key === 'contact') {
-        if ((await db.get('SELECT id FROM custom_fields WHERE location_id = ? AND key = ?', loc, def.key))) throw bad('Interner Name existiert schon');
+        if ((await db.get('SELECT id FROM custom_fields WHERE location_id = ? AND key = ?', loc, def.key))) throw bad('Internal name already exists');
         const row = { id: id(), location_id: loc, key: def.key, label: def.label, type: def.type, options: def.options, position: def.position, group_key: def.group_key, description: def.description, created_at: now() };
         await db.insert('custom_fields', row);
         return { ...row, object_key: 'contact', required: false, unique: false };
       }
-      if ((await db.get('SELECT id FROM object_properties WHERE location_id = ? AND object_key = ? AND key = ?', loc, o.key, def.key))) throw bad('Interner Name existiert schon');
+      if ((await db.get('SELECT id FROM object_properties WHERE location_id = ? AND object_key = ? AND key = ?', loc, o.key, def.key))) throw bad('Internal name already exists');
       const row = {
         id: id(),
         location_id: loc,
@@ -304,7 +304,7 @@ export const objectSchemaModule: Module = {
       if (p) return { kind: 'object' as const, row: propOut(p) };
       const f = parseJson((await db.get('SELECT * FROM custom_fields WHERE id = ? AND location_id = ?', pid, loc)), OUT_JSON);
       if (f) return { kind: 'contact' as const, row: { ...f, object_key: 'contact', required: false, unique: false } };
-      throw notFound('Eigenschaft nicht gefunden');
+      throw notFound('Property not found');
     };
 
     router.patch('/api/properties/:id', 'location', async (ctx) => {
@@ -312,7 +312,7 @@ export const objectSchemaModule: Module = {
       const cur = found.row;
       // The internal name and the type of a contact field stay; a type change elsewhere must fit the stored values.
       const def = asBad(() => cleanPropertyDef({ ...ctx.body, key: cur.key }, { existing: { ...cur, key: cur.key }, types: found.kind === 'contact' ? CONTACT_FIELD_TYPES : undefined }));
-      if (!(await groupExists(ctx.locationId, cur.object_key, def.group_key))) throw bad('Gruppe nicht gefunden');
+      if (!(await groupExists(ctx.locationId, cur.object_key, def.group_key))) throw bad('Group not found');
       if (found.kind === 'contact') {
         await db.update('custom_fields', cur.id, { label: def.label, type: def.type, options: def.options, position: def.position, group_key: def.group_key, description: def.description }, ctx.locationId);
         return { ...parseJson((await db.get('SELECT * FROM custom_fields WHERE id = ?', cur.id)), OUT_JSON), object_key: 'contact', required: false, unique: false };
@@ -325,7 +325,7 @@ export const objectSchemaModule: Module = {
             `SELECT json_extract(${store.column}, '$.${cur.key}') AS v, COUNT(*) AS n FROM ${store.table} WHERE ${w} AND json_extract(${store.column}, '$.${cur.key}') IS NOT NULL GROUP BY v HAVING n > 1 LIMIT 1`,
             ...(p as any[]),
           ));
-          if (dup) throw bad(`Nicht eindeutig: „${String(dup.v).slice(0, 80)}“ kommt ${dup.n}× vor`);
+          if (dup) throw bad(`Ambiguous: “${String(dup.v).slice(0, 80)}” occurs ${dup.n}×`);
         }
       }
       await db.update('object_properties', cur.id, { label: def.label, type: def.type, options: def.options, group_key: def.group_key, description: def.description, is_required: def.required ? 1 : 0, is_unique: def.unique ? 1 : 0, position: def.position, updated_at: now() }, ctx.locationId);
@@ -355,8 +355,8 @@ export const objectSchemaModule: Module = {
     router.post('/api/property-groups', 'location', async (ctx) => {
       const o = await needObject(ctx.locationId, ctx.body.object);
       const label = str(ctx.body.label, 'Name', { required: true, max: 80 });
-      const key = (str(ctx.body.key, 'Interner Name') || keyFromLabel(label)).slice(0, 60);
-      if (!/^[a-z][a-z0-9_]*$/.test(key)) throw bad('Interner Name: nur a-z, 0-9 und _');
+      const key = (str(ctx.body.key, 'Internal name') || keyFromLabel(label)).slice(0, 60);
+      if (!/^[a-z][a-z0-9_]*$/.test(key)) throw bad('Internal name: a–z, 0–9 and _ only');
       if ((await db.get('SELECT id FROM property_groups WHERE location_id = ? AND object_key = ? AND key = ?', ctx.locationId, o.key, key))) throw bad('Gruppe existiert schon');
       const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), 0) + 1 AS n FROM property_groups WHERE location_id = ? AND object_key = ?', ctx.locationId, o.key))!.n;
       const row = { id: id(), location_id: ctx.locationId, object_key: o.key, key, label, position: Number(ctx.body.position ?? pos) || pos, created_at: now() };
@@ -412,7 +412,7 @@ export const objectSchemaModule: Module = {
     router.patch('/api/object-views/:id', 'location', async (ctx) => {
       const v = (await db.get('SELECT * FROM object_views WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!v) throw notFound();
-      if (!canEditView(ctx, v)) throw new HttpError(403, 'Nur die eigene Ansicht ändern');
+      if (!canEditView(ctx, v)) throw new HttpError(403, 'Change only your own view');
       const patch: Record<string, unknown> = { updated_at: now() };
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 80 });
       if (ctx.body.config !== undefined) patch.config = cleanView(ctx.body);
@@ -424,7 +424,7 @@ export const objectSchemaModule: Module = {
     router.delete('/api/object-views/:id', 'location', async (ctx) => {
       const v = (await db.get('SELECT * FROM object_views WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!v) throw notFound();
-      if (!canEditView(ctx, v)) throw new HttpError(403, 'Nur die eigene Ansicht löschen');
+      if (!canEditView(ctx, v)) throw new HttpError(403, 'Delete only your own post');
       await db.run('DELETE FROM object_views WHERE id = ?', v.id);
       return { ok: true };
     });
@@ -438,7 +438,7 @@ export const objectSchemaModule: Module = {
     // --- deal (opportunity) property values ----------------------------------------------------
     const opp = async (loc: string, oid: string) => {
       const o = (await db.get('SELECT id FROM opportunities WHERE id = ? AND location_id = ?', oid, loc));
-      if (!o) throw notFound('Opportunity nicht gefunden');
+      if (!o) throw notFound('Opportunity not found');
       return o;
     };
     const oppProps = async (oid: string): Promise<Record<string, unknown>> => parseJson((await db.get('SELECT props FROM record_props WHERE object_key = ? AND record_id = ?', 'opportunity', oid)), ['props'])?.props ?? {};

@@ -67,13 +67,13 @@ export interface Attachment {
 
 function attachmentsOf(v: unknown): Attachment[] {
   if (v === undefined || v === null || v === '') return [];
-  if (!Array.isArray(v)) throw bad('Anhänge als Liste angeben');
+  if (!Array.isArray(v)) throw bad('Give the attachments as a list');
   if (v.length > MAX_ATTACHMENTS) throw bad(`Höchstens ${MAX_ATTACHMENTS} Anhänge`);
   let total = 0;
   return v.map((a: any) => {
     const name = String(a?.filename ?? a?.name ?? '').replace(/[\r\n\\/"]+/g, '_').trim().slice(0, 200);
     const b64 = String(a?.content_base64 ?? a?.content ?? '');
-    if (!name || !b64) throw bad('Anhang: filename und content_base64 nötig');
+    if (!name || !b64) throw bad('Attachment: filename and content_base64 needed');
     if (!/^[A-Za-z0-9+/=_\-\s]+$/.test(b64)) throw bad(`Anhang „${name}“: kein gültiges Base64`);
     const content = Buffer.from(b64.replace(/\s+/g, ''), b64.includes('-') || b64.includes('_') ? 'base64url' : 'base64');
     total += content.length;
@@ -112,7 +112,7 @@ export async function prepareMail(app: App, mb: MailboxRow, actor: Actor, input:
   const replyId = typeof input.reply_to_message_id === 'string' ? input.reply_to_message_id : '';
   if (replyId) {
     const orig = (await app.db.get<{ id: string; subject: string; direction: string; contact_id: string }>('SELECT id, subject, direction, contact_id FROM messages WHERE id = ? AND location_id = ? AND channel = ?', replyId, actor.locationId, 'email'));
-    if (!orig) throw notFound('Die Nachricht, auf die geantwortet wird, gibt es nicht');
+    if (!orig) throw notFound('The message being replied to does not exist');
     const maps = (await asyncMap((await app.db.all<any>('SELECT * FROM mailbox_messages WHERE message_id = ? AND location_id = ? ORDER BY synced_at DESC', replyId, actor.locationId)), async (m) => (await getMap(app, m.mailbox_id, m.remote_id))!));
     const same = (await maps.find((m) => m.mailbox_id === mb.id));
     const ref = same ?? maps[0];
@@ -138,7 +138,7 @@ export async function prepareMail(app: App, mb: MailboxRow, actor: Actor, input:
     prepared.replyTo = { messageId: orig.id, contactId: orig.contact_id };
     prepared.to = to;
   }
-  if (!prepared.to.length) throw bad('Empfänger fehlt');
+  if (!prepared.to.length) throw bad('Recipient is missing');
   if (prepared.to.length + cc.length + bcc.length > MAX_RECIPIENTS) throw bad(`Höchstens ${MAX_RECIPIENTS} Empfänger`);
   prepared.subject = subject || '(kein Betreff)';
   const composed = composeBody(body, !!input.html);
@@ -146,7 +146,7 @@ export async function prepareMail(app: App, mb: MailboxRow, actor: Actor, input:
   prepared.text = signed.text;
   prepared.html = `<!doctype html><html><body style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1f2937">${signed.html}</body></html>`;
   if (typeof input.contact_id === 'string' && input.contact_id) {
-    if (!(await getContact(app, actor.locationId, input.contact_id))) throw notFound('Kontakt nicht gefunden');
+    if (!(await getContact(app, actor.locationId, input.contact_id))) throw notFound('Contact not found');
     prepared.contactId = input.contact_id;
   }
   return prepared;
@@ -226,8 +226,8 @@ async function record(app: App, mb: MailboxRow, actor: Actor, p: Prepared, ref: 
 }
 
 const needSend = (mb: MailboxRow) => {
-  if (!mb.enabled) throw new HttpError(409, 'Dieses Postfach ist ausgeschaltet');
-  if (!canSend(mb.access)) throw new HttpError(403, 'Dieses Postfach darf nicht senden (nur Lesezugriff)');
+  if (!mb.enabled) throw new HttpError(409, 'This inbox is switched off');
+  if (!canSend(mb.access)) throw new HttpError(403, 'This inbox may not send (read access only)');
 };
 
 export interface SendResult {
@@ -246,9 +246,9 @@ export async function sendMail(app: App, mb: MailboxRow, actor: Actor, input: Ma
   const prepared = (await prepareMail(app, mb, actor, input));
   if (input.send_at !== undefined && input.send_at !== null && input.send_at !== '') {
     const at = Date.parse(String(input.send_at));
-    if (Number.isNaN(at)) throw bad('Sendezeit ungültig');
-    if (at < Date.now() + 30_000) throw bad('Die Sendezeit muss mindestens 30 Sekunden in der Zukunft liegen');
-    if (at > Date.now() + MAX_SCHEDULE_MS) throw bad('Geplantes Senden geht höchstens 90 Tage im Voraus');
+    if (Number.isNaN(at)) throw bad('Invalid send time');
+    if (at < Date.now() + 30_000) throw bad('The send time must be at least 30 seconds in the future');
+    if (at > Date.now() + MAX_SCHEDULE_MS) throw bad('Scheduled sending works at most 90 days ahead');
     const sid = id();
     await app.db.insert('mailbox_scheduled', { id: sid, mailbox_id: mb.id, location_id: actor.locationId, user_id: actor.userId, send_at: new Date(at).toISOString(), input: { ...input, send_at: undefined }, status: 'pending', attempts: 0, created_at: now() });
     return { status: 'scheduled', scheduled_id: sid, send_at: new Date(at).toISOString() };
@@ -269,7 +269,7 @@ export async function sendMail(app: App, mb: MailboxRow, actor: Actor, input: Ma
 export async function sendRaw(app: App, mb: MailboxRow, mail: { to: string; subject: string; html: string; text: string; replyTo?: string }): Promise<{ providerId: string }> {
   needSend(mb);
   const to = addresses(mail.to, 'An');
-  if (!to.length) throw bad('Empfänger fehlt');
+  if (!to.length) throw bad('Recipient is missing');
   const ref = await apiFor(app, mb).send({
     from: { email: own(mb), name: '' },
     to,
@@ -313,11 +313,11 @@ export async function runScheduled(app: App, limit = 5): Promise<number> {
     inFlight.add(row.id);
     try {
       const mb = (await getMailbox(app, row.mailbox_id));
-      if (!mb) throw new Error('Das Postfach wurde getrennt');
+      if (!mb) throw new Error('The mailbox was disconnected');
       // The same rule as when it was scheduled: the sub-account's mailbox, or the person's own.
       const allowed = mb.scope === 'location' ? mb.location_id === row.location_id : !!row.user_id && mb.owner_user_id === row.user_id;
-      if (!allowed) throw new Error('Kein Zugriff mehr auf dieses Postfach');
-      if (row.user_id && !(await db.get('SELECT id FROM users WHERE id = ?', row.user_id))) throw new Error('Der Absender existiert nicht mehr');
+      if (!allowed) throw new Error('No longer any access to this mailbox');
+      if (row.user_id && !(await db.get('SELECT id FROM users WHERE id = ?', row.user_id))) throw new Error('The sender no longer exists');
       const input = JSON.parse(row.input);
       const res = await sendMail(app, mb, { locationId: row.location_id, userId: row.user_id }, input);
       await db.run(`UPDATE mailbox_scheduled SET status = 'sent', sent_at = ?, message_id = ?, error = NULL WHERE id = ?`, now(), res.message_id ?? null, row.id);
@@ -342,7 +342,7 @@ export async function runScheduled(app: App, limit = 5): Promise<number> {
 async function draftMap(app: App, mb: MailboxRow, actor: Actor, messageId: string): Promise<MapRow> {
   const row = (await app.db.get<{ remote_id: string }>(`SELECT remote_id FROM mailbox_messages WHERE mailbox_id = ? AND message_id = ? AND location_id = ? AND folder = 'drafts'`, mb.id, messageId, actor.locationId));
   const map = row ? (await getMap(app, mb.id, row.remote_id)) : undefined;
-  if (!map) throw notFound('Entwurf nicht gefunden');
+  if (!map) throw notFound('Draft not found');
   return map;
 }
 
@@ -395,7 +395,7 @@ export async function sendDraft(app: App, mb: MailboxRow, actor: Actor, messageI
 }
 
 export async function deleteDraft(app: App, mb: MailboxRow, actor: Actor, messageId: string) {
-  if (!mb.enabled) throw new HttpError(409, 'Dieses Postfach ist ausgeschaltet');
+  if (!mb.enabled) throw new HttpError(409, 'This inbox is switched off');
   const map = (await draftMap(app, mb, actor, messageId));
   await apiFor(app, mb).deleteDraft({ id: map.remote_id, draftId: map.draft_id });
   await app.db.tx(async () => {

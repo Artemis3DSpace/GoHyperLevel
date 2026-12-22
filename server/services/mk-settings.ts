@@ -8,7 +8,7 @@ import { now } from '../core/util.js';
 
 export interface MkSettings {
   hygiene: {
-    /** This many soft bounces in a row put the address on "Nicht stören". */
+    /** This many soft bounces in a row put the address on "Do not disturb". */
     soft_bounce_limit: number;
     /** Do it automatically (hourly) – off means the dashboard only lists them. */
     auto_suppress: boolean;

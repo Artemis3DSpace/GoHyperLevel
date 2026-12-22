@@ -9,7 +9,7 @@ import type { ComposioApi } from './composio.js';
 import type { Tool } from './mcp.js';
 
 /**
- * Composio in automations: the workflow action "App-Aktion ausführen (Composio)" (arguments from
+ * Composio in automations: the workflow action "Run app action (Composio)" (arguments from
  * the action's JSON schema with merge fields, result in the run log, optionally mapped into contact
  * fields), the AI agent that may use the sub-account's allow-listed app actions (on the KI-Assistent's
  * `aiRun`, one structured step per call), its workflow action, and the MCP tool `ghl_app_action`.
@@ -69,14 +69,14 @@ export const composioAutomationModule: Module = {
   register(app) {
     const composio = (): ComposioApi => {
       const c = app.services.composio as ComposioApi | undefined;
-      if (!c) throw new HttpError(404, 'Das Composio-Modul ist nicht installiert.');
+      if (!c) throw new HttpError(404, 'The Composio module is not installed.');
       return c;
     };
 
     // --- workflow action: run one app action -------------------------------------------------------
     const runAction = async (run: any, step: any, vars: Record<string, any>): Promise<string> => {
       const tool = String(step.tool ?? '').trim();
-      if (!tool) throw new Error('Keine App-Aktion gewählt');
+      if (!tool) throw new Error('No app action selected');
       const r = await composio().execute(run.location_id, tool, step.arguments ?? {}, { vars, source: 'workflow' });
       if (!r.successful) throw new Error(`${r.tool}: ${r.error ?? 'von der App abgelehnt'}`);
       // Later steps read the result as {{event.app_result.…}}.
@@ -118,9 +118,9 @@ export const composioAutomationModule: Module = {
     const runAgent = async (loc: string, task: string, opts: { contactId?: string | null; userId?: string | null; purpose: string }) => {
       const c = composio();
       const aiRun = app.services.aiRun as ((i: Record<string, unknown>) => Promise<{ text: string; model: string }>) | undefined;
-      if (!aiRun) throw new HttpError(409, 'Der KI-Assistent ist nicht installiert.');
+      if (!aiRun) throw new HttpError(409, 'The AI assistant is not installed.');
       const allow = await c.allowOf(loc);
-      if (!allow.length) throw new HttpError(409, 'Für die KI ist noch keine App-Aktion freigegeben (Apps → Composio → KI & MCP).');
+      if (!allow.length) throw new HttpError(409, 'No app action has yet been approved for AI (Apps → Composio → AI & MCP).');
       const explicit = allow.filter((a) => !a.endsWith(':*'));
       const apps = allow.filter((a) => a.endsWith(':*')).map((a) => a.slice(0, -2));
       const contact = opts.contactId ? (await getContact(app, loc, opts.contactId)) : undefined;
@@ -131,11 +131,11 @@ export const composioAutomationModule: Module = {
       for (let i = 0; i < MAX_AGENT_STEPS; i++) {
         const user = [
           `Du erledigst eine Aufgabe für „${loc_?.name ?? 'diesen Sub-Account'}“ und darfst dafür Aktionen in verbundenen Apps ausführen – ausschließlich die unten erlaubten.`,
-          `Aufgabe: ${task}`,
+          `Task: ${task}`,
           contact ? `Kontakt: ${contactName(contact)} · E-Mail ${contact.email || '–'} · Telefon ${contact.phone || '–'} · Firma ${contact.company || '–'}` : '',
           tools ? `Erlaubte Aktionen:\n${tools}` : '',
           apps.length ? `Ganze Apps (Aktionen mit action "search" finden, optional toolkit setzen): ${apps.join(', ')}` : '',
-          history.length ? `Bisherige Schritte:\n${history.map((h, n) => `${n + 1}. ${h}`).join('\n')}` : 'Noch keine Schritte.',
+          history.length ? `Bisherige Schritte:\n${history.map((h, n) => `${n + 1}. ${h}`).join('\n')}` : 'No steps yet.',
           `Antworte mit genau einem nächsten Schritt: action "search" (query, toolkit optional), "execute" (tool = Slug, arguments_json = Eingaben als JSON-Objekt-Text) oder "answer" (answer = kurzes Ergebnis auf Deutsch für den Nutzer). Führe nur aus, was die Aufgabe verlangt; erfinde keine Daten. Nicht benötigte Felder als "".${i === MAX_AGENT_STEPS - 1 ? ' Dies ist der letzte Schritt: antworte jetzt mit "answer".' : ''}`,
         ]
           .filter(Boolean)
@@ -148,7 +148,7 @@ export const composioAutomationModule: Module = {
           s = { action: 'answer', answer: r.text };
         }
         if (s.action === 'answer' || !s.action) {
-          const answer = String(s.answer ?? '').trim() || 'Fertig.';
+          const answer = String(s.answer ?? '').trim() || 'Done.';
           steps.push({ action: 'answer', detail: answer });
           return { answer, steps };
         }
@@ -169,7 +169,7 @@ export const composioAutomationModule: Module = {
         try {
           args = s.arguments_json ? JSON.parse(s.arguments_json) : {};
         } catch {
-          history.push(`execute ${tool} → Fehler: arguments_json ist kein gültiges JSON`);
+          history.push(`execute ${tool} → Error: arguments_json is not valid JSON`);
           continue;
         }
         try {
@@ -181,20 +181,20 @@ export const composioAutomationModule: Module = {
           steps.push({ action: 'execute', tool, ok: false, detail: (e as Error).message });
         }
       }
-      return { answer: 'Abgebrochen – zu viele Schritte.', steps };
+      return { answer: 'Aborted – too many steps.', steps };
     };
     app.services.composioAgent = runAgent;
 
     app.router.post('/api/composio/ai', 'location', async (ctx) => {
-      const prompt = str(ctx.body.prompt, 'Aufgabe', { required: true, max: 4000 });
-      const contactId = str(ctx.body.contact_id, 'Kontakt', { max: 64 }) || null;
-      if (contactId && !(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
+      const prompt = str(ctx.body.prompt, 'Task', { required: true, max: 4000 });
+      const contactId = str(ctx.body.contact_id, 'Contact', { max: 64 }) || null;
+      if (contactId && !(await getContact(app, ctx.locationId, contactId))) throw notFound('Contact not found');
       return runAgent(ctx.locationId, prompt, { contactId, userId: ctx.user?.id ?? null, purpose: 'app_agent' });
     });
 
     const runAgentStep = async (run: any, step: any, vars: Record<string, any>): Promise<string> => {
       const prompt = render(String(step.prompt ?? ''), vars).trim();
-      if (!prompt) throw new Error('Keine Aufgabe für die KI');
+      if (!prompt) throw new Error('Not a job for AI');
       const r = await runAgent(run.location_id, prompt, { contactId: run.contact_id, purpose: 'workflow' });
       const field = String(step.save_field ?? '');
       if (field.startsWith('custom.') && /^custom\.[\w-]{1,60}$/.test(field)) {
@@ -221,16 +221,16 @@ function mcpTools(): Tool[] {
       name: 'ghl_app_action',
       title: 'App-Aktion (Composio)',
       description:
-        'Aktionen in den verbundenen Apps eines Projekts über Composio (Slack, Notion, HubSpot, Shopify, Google Sheets, Calendly …). mode=connections: verbundene Apps; mode=search: freigegebene Aktionen finden (query, optional toolkit) – liefert Slug und Eingaben (input_parameters); mode=execute: Aktion ausführen (tool = Slug aus search, arguments = Objekt nach input_parameters). Nur Aktionen, die im Projekt unter Apps → Composio → KI & MCP freigegeben sind. Ausgeführte Aktionen wirken sofort in der App.',
+        'Actions in a project’s connected apps via Composio (Slack, Notion, HubSpot, Shopify, Google Sheets, Calendly …). mode=connections: connected apps; mode=search: find shared actions (query, optional toolkit) – returns the slug and input parameters (input_parameters); mode=execute: execute action (tool = slug from search, arguments = object based on input_parameters). Only actions that are shared within the project under Apps → Composio → AI & MCP. Executed actions take effect immediately in the app.',
       inputSchema: {
         type: 'object',
         properties: {
           location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' },
           mode: { type: 'string', enum: ['connections', 'search', 'execute'] },
-          query: { type: 'string', description: 'search: was die Aktion tun soll, z. B. „Nachricht in Slack-Kanal senden“' },
+          query: { type: 'string', description: 'search: what the action should do, e.g. ‘Send a message to a Slack channel’' },
           toolkit: { type: 'string', description: 'search: nur diese App (Slug, z. B. slack)' },
-          tool: { type: 'string', description: 'execute: Slug der Aktion, z. B. SLACK_SEND_MESSAGE' },
-          arguments: { type: 'object', description: 'execute: Eingaben der Aktion' },
+          tool: { type: 'string', description: 'execute: The action’s slug, e.g. SLACK_SEND_MESSAGE' },
+          arguments: { type: 'object', description: 'execute: Action inputs' },
         },
         required: ['location_id', 'mode'],
         additionalProperties: false,
@@ -252,14 +252,14 @@ function mcpTools(): Tool[] {
           for (const t of items.slice(0, 5)) detailed.push(await call.api('GET', `/api/composio/tools/${encodeURIComponent(t.slug)}`, { location }).catch(() => t));
           return {
             tools: [...detailed.map((t: any) => ({ slug: t.slug, name: t.name, toolkit: t.toolkit?.slug, description: t.description, input_parameters: t.input_parameters })), ...items.slice(5).map((t) => ({ slug: t.slug, name: t.name, toolkit: t.toolkit?.slug, description: t.description }))],
-            hint: items.length ? undefined : 'Keine freigegebene Aktion gefunden – im Projekt unter Apps → Composio → KI & MCP freigeben.',
+            hint: items.length ? undefined : 'No shared action found – share it in the project under Apps → Composio → AI & MCP.',
           };
         }
         if (a.mode === 'execute') {
-          if (!a.tool) throw new HttpError(400, 'tool fehlt (Slug aus mode=search)');
+          if (!a.tool) throw new HttpError(400, 'Tool missing (slug from mode=search)');
           return call.api('POST', '/api/composio/execute', { location, body: { tool: a.tool, arguments: a.arguments ?? {} } });
         }
-        throw new HttpError(400, 'mode muss connections, search oder execute sein');
+        throw new HttpError(400, 'The mode must be ‘connections’, ‘search’ or ‘execute’');
       },
     },
   ];

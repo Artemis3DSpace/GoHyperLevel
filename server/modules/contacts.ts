@@ -98,7 +98,7 @@ export const contactsModule: Module = {
 
     router.post('/api/contacts', 'location', async (ctx) => {
       const b = ctx.body;
-      if (!b.email && !b.phone && !b.first_name && !b.last_name && !b.name) throw bad('Name, E-Mail oder Telefon angeben');
+      if (!b.email && !b.phone && !b.first_name && !b.last_name && !b.name) throw bad('Please provide your name, email address or telephone number');
       const { contact, created } = (await upsertContact(app, ctx.locationId, b, { source: ctx.viaApiKey ? 'API' : 'manuell' }));
       // `consent` in the body (true or { channels, purposes, doi, text, proof_url, note }): the yes goes into the consent ledger (modules/consent.ts).
       if (b.consent) await app.services.consent?.captureApi?.(ctx, ctx.locationId, contact.id, b.consent);
@@ -128,7 +128,7 @@ export const contactsModule: Module = {
 
     router.post('/api/contacts/import', 'location', async (ctx) => {
       const rows = parseCsv(String(ctx.body.csv ?? ''));
-      if (rows.length < 2) throw bad('CSV braucht eine Kopfzeile und mindestens eine Zeile');
+      if (rows.length < 2) throw bad('A CSV file requires a header row and at least one row');
       const header = rows[0];
       const customKeys = new Set((await db.all('SELECT key FROM custom_fields WHERE location_id = ?', ctx.locationId)).map((r) => r.key));
       const mapping: Record<number, string> = {};
@@ -190,7 +190,7 @@ export const contactsModule: Module = {
 
     router.get('/api/contacts/:id', 'location', async (ctx) => {
       const c = (await getContact(app, ctx.locationId, ctx.params.id));
-      if (!c) throw notFound('Kontakt nicht gefunden');
+      if (!c) throw notFound('Contact not found');
       return {
         ...c,
         name: contactName(c),
@@ -202,7 +202,7 @@ export const contactsModule: Module = {
 
     router.patch('/api/contacts/:id', 'location', async (ctx) => {
       const c = (await getContact(app, ctx.locationId, ctx.params.id));
-      if (!c) throw notFound('Kontakt nicht gefunden');
+      if (!c) throw notFound('Contact not found');
       const b = ctx.body;
       const patch: Record<string, any> = {};
       for (const k of CONTACT_FIELDS) if (b[k] !== undefined) patch[k] = b[k] === null ? null : String(b[k]).trim();
@@ -217,7 +217,7 @@ export const contactsModule: Module = {
         await removeTags(app, ctx.locationId, c.id, c.tags.filter((t) => !next.includes(t)));
       }
       const contact = (await getContact(app, ctx.locationId, c.id))!;
-      // `previous`: the contact before the change (trigger "Feld geändert" compares it with `contact`).
+      // `previous`: the contact before the change (trigger "Field changed" compares it with `contact`).
       app.events.emit(ctx.locationId, 'contact.updated', { contactId: c.id, contact, changed: Object.keys(patch), previous: c });
       return contact;
     });
@@ -241,9 +241,9 @@ export const contactsModule: Module = {
     // --- notes --------------------------------------------------------------
     router.post('/api/contacts/:id/notes', 'location', async (ctx) => {
       if (!(await getContact(app, ctx.locationId, ctx.params.id))) throw notFound();
-      const note = { id: id(), location_id: ctx.locationId, contact_id: ctx.params.id, body: str(ctx.body.body, 'Notiz', { required: true, max: 20000 }), user_id: ctx.user?.id ?? null, created_at: now() };
+      const note = { id: id(), location_id: ctx.locationId, contact_id: ctx.params.id, body: str(ctx.body.body, 'Note', { required: true, max: 20000 }), user_id: ctx.user?.id ?? null, created_at: now() };
       await db.insert('notes', note);
-      await logActivity(app, ctx.locationId, ctx.params.id, 'note.added', 'Notiz hinzugefügt');
+      await logActivity(app, ctx.locationId, ctx.params.id, 'note.added', 'Note added');
       return note;
     });
     router.delete('/api/notes/:id', 'location', async (ctx) => {
@@ -272,14 +272,14 @@ export const contactsModule: Module = {
         id: id(),
         location_id: ctx.locationId,
         contact_id: ctx.body.contact_id || null,
-        title: str(ctx.body.title, 'Titel', { required: true, max: 300 }),
-        description: str(ctx.body.description, 'Beschreibung', { max: 5000 }),
+        title: str(ctx.body.title, 'Title', { required: true, max: 300 }),
+        description: str(ctx.body.description, 'Description', { max: 5000 }),
         due_at: ctx.body.due_at || null,
         assigned_to: ctx.body.assigned_to || ctx.user?.id || null,
         done: 0,
         created_at: now(),
       };
-      if (t.contact_id && !(await getContact(app, ctx.locationId, t.contact_id))) throw bad('Kontakt nicht gefunden');
+      if (t.contact_id && !(await getContact(app, ctx.locationId, t.contact_id))) throw bad('Contact not found');
       await db.insert('tasks', t);
       return t;
     });
@@ -335,9 +335,9 @@ export const contactsModule: Module = {
     router.get('/api/custom-fields', 'location', async (ctx) => parseRows((await db.all('SELECT * FROM custom_fields WHERE location_id = ? ORDER BY position, label', ctx.locationId)), ['options']));
     router.post('/api/custom-fields', 'location', async (ctx) => {
       const label = str(ctx.body.label, 'Bezeichnung', { required: true, max: 100 });
-      const key = (str(ctx.body.key, 'Schlüssel') || slugify(label)).replace(/-/g, '_');
-      if (!/^[a-z0-9_]+$/.test(key)) throw bad('Schlüssel nur a-z, 0-9 und _');
-      if ((await db.get('SELECT id FROM custom_fields WHERE location_id = ? AND key = ?', ctx.locationId, key))) throw bad('Schlüssel existiert schon');
+      const key = (str(ctx.body.key, 'Key') || slugify(label)).replace(/-/g, '_');
+      if (!/^[a-z0-9_]+$/.test(key)) throw bad('Password must contain only a-z, 0-9 and _');
+      if ((await db.get('SELECT id FROM custom_fields WHERE location_id = ? AND key = ?', ctx.locationId, key))) throw bad('The key already exists');
       const type = FIELD_TYPES.includes(ctx.body.type) ? ctx.body.type : 'text';
       const row = { id: id(), location_id: ctx.locationId, key, label, type, options: Array.isArray(ctx.body.options) ? ctx.body.options.map(String) : [], position: num(ctx.body.position), created_at: now() };
       await db.insert('custom_fields', row);
@@ -380,14 +380,14 @@ export const contactsModule: Module = {
       const c = (await db.get('SELECT id, location_id FROM contacts WHERE id = ?', contactId));
       if (!c || tokenStr !== unsubscribeToken(app, contactId)) return false;
       await db.run('UPDATE contacts SET dnd = 1, updated_at = ? WHERE id = ?', now(), c.id);
-      await logActivity(app, c.location_id, c.id, 'contact.unsubscribed', 'Vom E-Mail-Versand abgemeldet');
+      await logActivity(app, c.location_id, c.id, 'contact.unsubscribed', 'Unsubscribed from email updates');
       // The consent ledger records the withdrawal with the proof data of this click (modules/consent.ts).
       await app.services.consent?.unsubscribed?.(ctx, c.location_id, c.id);
       app.events.emit(c.location_id, 'contact.unsubscribed', { contactId: c.id });
       return true;
     };
-    const unsubscribed = async (contactId: string) => (await app.services.consent?.unsubscribedPage?.(contactId)) ?? html(messagePage('Abgemeldet', 'Du bekommst von uns keine Nachrichten mehr.'));
-    const invalid = (status = 200) => html(messagePage('Link ungültig', 'Dieser Abmeldelink ist nicht gültig.'), status);
+    const unsubscribed = async (contactId: string) => (await app.services.consent?.unsubscribedPage?.(contactId)) ?? html(messagePage('Abgemeldet', 'You won’t be receiving any more messages from us.'));
+    const invalid = (status = 200) => html(messagePage('Invalid link', 'This unsubscribe link is not valid.'), status);
     // The link in the mail opens a page with one button: opening it changes nothing. Link scanners of mail gateways and
     // anti-spam filters fetch every link of a mail (also the List-Unsubscribe header) with GET – that must not unsubscribe anybody.
     router.get('/u/:id/:token', 'public', async (ctx) => {
@@ -410,7 +410,7 @@ export const contactsModule: Module = {
       const page = String(ctx.body?.confirm ?? '') === '1';
       if (!(await unsubscribe(ctx, ctx.params.id, ctx.params.token))) {
         if (page) return invalid(400);
-        throw bad('Abmeldelink ungültig');
+        throw bad('Unvalid unsubscribe link');
       }
       return page ? unsubscribed(ctx.params.id) : { ok: true };
     });

@@ -35,7 +35,7 @@ document.getElementById('zin').onclick=function(){zoom(1.25,wrap.clientWidth/2,w
 document.getElementById('zout').onclick=function(){zoom(0.8,wrap.clientWidth/2,wrap.clientHeight/2);};
 document.getElementById('zfit').onclick=fit;
 window.addEventListener('resize',fit);fit();
-setInterval(function(){if(document.hidden)return;fetch('/api/public/canvas/'+tok+'?seq='+seq).then(function(r){return r.ok?r.json():null;}).then(function(d){if(!d){document.getElementById('state').textContent='Link nicht mehr gültig';return;}if(d.unchanged)return;seq=d.seq;stage.innerHTML=d.svg;document.getElementById('state').textContent='aktualisiert';}).catch(function(){});},15000);
+setInterval(function(){if(document.hidden)return;fetch('/api/public/canvas/'+tok+'?seq='+seq).then(function(r){return r.ok?r.json():null;}).then(function(d){if(!d){document.getElementById('state').textContent='Link no longer valid';return;}if(d.unchanged)return;seq=d.seq;stage.innerHTML=d.svg;document.getElementById('state').textContent='updated';}).catch(function(){});},15000);
 })();`;
 const VIEWER_HASH = `sha256-${createHash('sha256').update(VIEWER_JS).digest('base64')}`;
 
@@ -127,7 +127,7 @@ export const canvasPublicModule: Module = {
     router.get('/api/mobile/canvases/:id/svg', 'user', async (ctx) => {
       const b = (await db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', ctx.params.id));
       // unknown, foreign or not shared with this user: the same "not found"
-      if (!b || !(await visibleLocations(app, ctx)).some((l) => l.id === b.location_id) || !(await canvasAllowed(ctx, b.location_id)) || !(await accessOf(app, inLocation(ctx, b.location_id), b))) throw notFound('Board nicht gefunden');
+      if (!b || !(await visibleLocations(app, ctx)).some((l) => l.id === b.location_id) || !(await canvasAllowed(ctx, b.location_id)) || !(await accessOf(app, inLocation(ctx, b.location_id), b))) throw notFound('Board not found');
       const els = (await boardElements(app, b.id));
       const cards = await resolveCards(app, inLocation(ctx, b.location_id), els.filter((e) => e.type === 'card' && e.card).map((e) => e.card!));
       const theme = ctx.query.get('theme') === 'dark' ? 'dark' : 'light';

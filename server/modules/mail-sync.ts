@@ -93,13 +93,13 @@ export async function syncMailbox(app: App, accountId: string, factory: ImapFact
   const own = String(acc.own_address || acc.username).toLowerCase();
   const rules: MailRule[] = acc.rules ?? [];
   const state: Record<string, { uidValidity: string; lastUid: number }> = acc.state ?? {};
-  const source = `Postfach ${acc.name}`.slice(0, 60);
+  const source = `PO Box ${acc.name}`.slice(0, 60);
   const batches = new Map<string, any[]>();
   const currentDrafts = new Set<string>();
   let fetched = 0;
   if (!process.env.PGHL_ALLOW_PRIVATE_FETCH) {
     const ips = await lookup(acc.host, { all: true }).catch(() => []);
-    if (ips.some((x) => isPrivateIp(x.address))) throw new HttpError(400, 'IMAP-Server liegt in einem internen Netz');
+    if (ips.some((x) => isPrivateIp(x.address))) throw new HttpError(400, 'The IMAP server is located on an internal network');
   }
   const client = factory({ host: acc.host, port: acc.port, secure: !!acc.secure, auth: { user: acc.username, pass: openSecret(app, acc.password) } });
   await client.connect();
@@ -207,17 +207,17 @@ export const mailSyncModule: Module = {
       if (b.name !== undefined || !cur.id) row.name = str(b.name ?? cur.name, 'Name', { required: true, max: 100 });
       if (b.host !== undefined || !cur.id) {
         const host = str(b.host ?? 'imap.gmail.com', 'Server', { required: true, max: 200 }).toLowerCase();
-        if (!/^[a-z0-9.-]+$/.test(host)) throw bad('Server ungültig');
+        if (!/^[a-z0-9.-]+$/.test(host)) throw bad('Server invalid');
         row.host = host;
       }
       if (b.port !== undefined) row.port = Math.max(1, Math.min(65535, num(b.port, 993)));
       if (b.secure !== undefined) row.secure = b.secure ? 1 : 0;
       if (b.username !== undefined || !cur.id) row.username = str(b.username ?? cur.username, 'Benutzer', { required: true, max: 200 });
       if (b.password) row.password = sealSecret(app, str(b.password, 'Passwort', { max: 300 }));
-      else if (!cur.id) throw bad('Passwort fehlt (bei Gmail: App-Passwort)');
-      if (b.own_address !== undefined) row.own_address = str(b.own_address, 'Eigene Adresse', { max: 200 }).toLowerCase();
+      else if (!cur.id) throw bad('Password missing (for Gmail: app password)');
+      if (b.own_address !== undefined) row.own_address = str(b.own_address, 'Your own address', { max: 200 }).toLowerCase();
       if (b.default_location_id !== undefined) {
-        if (b.default_location_id && !(await app.location(String(b.default_location_id)))) throw notFound('Projekt nicht gefunden');
+        if (b.default_location_id && !(await app.location(String(b.default_location_id)))) throw notFound('Project not found');
         row.default_location_id = b.default_location_id || null;
       }
       if (b.rules !== undefined) {
@@ -225,7 +225,7 @@ export const mailSyncModule: Module = {
         row.rules = await Promise.all(
           b.rules.slice(0, 200).map(async (r: any) => {
             if (!RULE_FIELDS.includes(r?.field)) throw bad('Regel: Feld unbekannt');
-            if (!(await app.location(String(r.location_id ?? '')))) throw bad('Regel: Projekt nicht gefunden');
+            if (!(await app.location(String(r.location_id ?? '')))) throw bad('Rule: Project not found');
             return { field: r.field, value: str(r.value, 'Regel-Wert', { required: true, max: 200 }), location_id: String(r.location_id) };
           }),
         );

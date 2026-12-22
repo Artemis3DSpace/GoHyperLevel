@@ -37,7 +37,7 @@ const CSS = `<style>
 </style>`;
 
 export const communityMembersModule: Module = {
-  name: 'community-members',
+  name: 'community members',
   register(app) {
     const { db, router } = app;
     const ui = communityUi(app);
@@ -60,12 +60,12 @@ export const communityMembersModule: Module = {
       const pp = (await pushPrefs(app, p.locationId, m.contact.id));
       const links = [...e.links, ...Array.from({ length: 5 }, () => ({ label: '', url: '' }))].slice(0, 5);
       const box = (name: string, on: boolean, label: string) => `<label class="cm-check"><input type="hidden" name="${name}" value="0"><input type="checkbox" name="${name}" value="1"${on ? ' checked' : ''}> ${label}</label>`;
-      return `<label for="hl">Kurzbeschreibung</label><input id="hl" type="text" name="headline" maxlength="80" placeholder="z. B. Coach für Selbstständige" value="${escapeHtml(e.headline)}">
+      return `<label for="hl">Kurzbeschreibung</label><input id="hl" type="text" name="headline" maxlength="80" placeholder="e.g. coach for the self-employed" value="${escapeHtml(e.headline)}">
 <div class="cm-row"><div class="grow"><label for="ci">Stadt</label><input id="ci" type="text" name="city" maxlength="80" value="${escapeHtml(e.city)}" autocomplete="address-level2"></div><div class="grow"><label for="co">Land</label><input id="co" type="text" name="country" maxlength="60" value="${escapeHtml(e.country)}" autocomplete="country-name"></div></div>
-${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Mich auf der Mitglieder-Karte zeigen (nur die Stadt, nie die genaue Adresse)') : ''}
+${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Show me on the members’ map (only the town, never the exact address)') : ''}
 <fieldset class="cm-fieldset"><legend>Links auf deinem Profil</legend>${links.map((l, i) => `<div class="cm-row" style="margin-bottom:6px"><input type="text" name="link_label" maxlength="40" placeholder="Name (z. B. Website)" value="${escapeHtml(l.label)}" style="max-width:200px" aria-label="Link ${i + 1}: Name"><input type="text" name="link_url" maxlength="300" placeholder="https://…" value="${escapeHtml(l.url)}" class="grow" aria-label="Link ${i + 1}: Adresse"></div>`).join('')}</fieldset>
-<fieldset class="cm-fieldset"><legend>Was andere sehen</legend>${box('show_online', e.show_online, 'Zeigen, wenn ich gerade online bin')}${box('show_activity', e.show_activity, 'Meine Aktivität (Kalender) auf dem Profil zeigen')}</fieldset>
-<fieldset class="cm-fieldset"><legend>Benachrichtigungen aufs Gerät</legend><p class="cm-hint" style="margin:0 0 6px">Pushmitteilungen kommen nur auf Geräten an, auf denen du sie erlaubt hast.</p><div data-push-box></div>${box('push_dms', pp.dms, 'Neue Nachrichten')}${box('push_mentions', pp.mentions, 'Wenn mich jemand erwähnt')}${box('push_replies', pp.replies, 'Antworten auf meine Kommentare')}${box('push_announcements', pp.announcements, 'Ankündigungen des Teams')}${box('push_posts', pp.posts, 'Alle neuen Beiträge')}</fieldset>`;
+<fieldset class="cm-fieldset"><legend>Was andere sehen</legend>${box('show_online', e.show_online, 'Zeigen, wenn ich gerade online bin')}${box('show_activity', e.show_activity, 'Show my activity (calendar) on my profile')}</fieldset>
+<fieldset class="cm-fieldset"><legend>Benachrichtigungen aufs Gerät</legend><p class="cm-hint" style="margin:0 0 6px">Pushmitteilungen kommen nur auf Geräten an, auf denen du sie erlaubt hast.</p><div data-push-box></div>${box('push_dms', pp.dms, 'Latest news')}${box('push_mentions', pp.mentions, 'When someone mentions me')}${box('push_replies', pp.replies, 'Replies to my comments')}${box('push_announcements', pp.announcements, 'Announcements from the team')}${box('push_posts', pp.posts, 'All new posts')}</fieldset>`;
     });
     ui.profileSave.push(async (p, m, b, forms) => {
       const flag = (name: string) => forms(name).includes('1');
@@ -129,7 +129,7 @@ ${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Mich auf 
       if (!CAN.moderate(role)) return '';
       const href = `${kitOf(app).postHref(p, g, post.id)}/mod`;
       const own = post.contact_id === m.contact.id;
-      return `<span class="cm-modbar" aria-label="Moderation">${modBtn(href, csrf, post.pinned ? 'unpin' : 'pin', post.pinned ? 'Lösen' : 'Anheften')}${own ? '' : `${modBtn(href, csrf, 'hide', 'Ausblenden', 'Beitrag für alle ausblenden?')}${modBtn(href, csrf, 'delete', 'Löschen', 'Beitrag mit allen Kommentaren endgültig löschen?')}`}</span>`;
+      return `<span class="cm-modbar" aria-label="Moderation">${modBtn(href, csrf, post.pinned ? 'unpin' : 'pin', post.pinned ? 'Lösen' : 'Anheften')}${own ? '' : `${modBtn(href, csrf, 'hide', 'Ausblenden', 'Hide this post for everyone?')}${modBtn(href, csrf, 'delete', 'Delete', 'Permanently delete this post, including all comments?')}`}</span>`;
     });
     ui.commentActions.push(async (p, m, g, post, c, csrf) => {
       const role = (await roleOfM(g, m));
@@ -142,7 +142,7 @@ ${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Mich auf 
     router.post('/portal/:p/community/g/:group/p/:post/mod', 'public', (ctx) =>
       kitOf(app).withPost(ctx, async (p, m, g, post) => {
         const kit = kitOf(app);
-        if (!CAN.moderate((await roleOfM(g, m)))) return kit.errorPage(p, m, 'Das dürfen nur Moderatorinnen, Moderatoren und Admins.', 403);
+        if (!CAN.moderate((await roleOfM(g, m)))) return kit.errorPage(p, m, 'Only moderators and admins are allowed to do that.', 403);
         const action = String(ctx.body?.action ?? '');
         const href = kit.gHref(p, g);
         if (action === 'pin' || action === 'unpin') {
@@ -163,7 +163,7 @@ ${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Mich auf 
     router.post('/portal/:p/community/g/:group/c/:comment/mod', 'public', (ctx) =>
       kitOf(app).withComment(ctx, async (p, m, g, c, post) => {
         const kit = kitOf(app);
-        if (!CAN.moderate((await roleOfM(g, m)))) return kit.errorPage(p, m, 'Das dürfen nur Moderatorinnen, Moderatoren und Admins.', 403);
+        if (!CAN.moderate((await roleOfM(g, m)))) return kit.errorPage(p, m, 'Only moderators and admins are allowed to do that.', 403);
         const action = String(ctx.body?.action ?? '');
         if (action === 'hide') await setHidden(app, 'comment', c, true);
         else if (action === 'delete') await deleteComment(app, c);
@@ -176,7 +176,7 @@ ${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Mich auf 
       kitOf(app).withGroup(ctx, async (p, m, g) => {
         const kit = kitOf(app);
         const role = (await roleOfM(g, m));
-        if (!CAN.moderate(role)) return kit.errorPage(p, m, 'Dieser Bereich ist für Moderatorinnen, Moderatoren und Admins.', 403);
+        if (!CAN.moderate(role)) return kit.errorPage(p, m, 'This section is for moderators and administrators.', 403);
         const csrf = kit.csrf(m);
         const reports = (await db.all<any>(`SELECT * FROM community_reports WHERE group_id = ? AND status = 'open' ORDER BY created_at DESC LIMIT 50`, g.id));
         const repHtml = (await asyncMap(reports, async (r) => {
@@ -199,7 +199,7 @@ ${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Mich auf 
         return kit.frame(
           p,
           m,
-          `Moderation · ${g.name}`,
+          `Presenter · ${g.name}`,
           `<div class="crumb"><a href="${kit.gHref(p, g)}">${escapeHtml(g.name)}</a></div><h1>Moderation</h1><p class="muted">Du bist ${role === 'admin' ? 'Admin' : 'Moderator'} in dieser Gruppe.</p>
 <h2>Meldungen (${reports.length})</h2>${repHtml || '<div class="cm-box cm-empty">Keine offenen Meldungen. 🎉</div>'}
 ${CAN.admin(role) ? `<h2>Beitrittsanfragen (${joins.length})</h2>${joinHtml || '<div class="cm-box cm-empty">Keine offenen Anfragen.</div>'}` : ''}`,
@@ -210,9 +210,9 @@ ${CAN.admin(role) ? `<h2>Beitrittsanfragen (${joins.length})</h2>${joinHtml || '
     router.post('/portal/:p/community/g/:group/mod/report/:rid', 'public', (ctx) =>
       kitOf(app).withGroup(ctx, async (p, m, g) => {
         const kit = kitOf(app);
-        if (!CAN.moderate((await roleOfM(g, m)))) return kit.errorPage(p, m, 'Das dürfen nur Moderatorinnen, Moderatoren und Admins.', 403);
+        if (!CAN.moderate((await roleOfM(g, m)))) return kit.errorPage(p, m, 'Only moderators and admins are allowed to do that.', 403);
         const r = (await db.get<any>('SELECT * FROM community_reports WHERE id = ? AND group_id = ?', ctx.params.rid, g.id));
-        if (!r) return kit.errorPage(p, m, 'Meldung nicht gefunden.', 404);
+        if (!r) return kit.errorPage(p, m, 'Message not found.', 404);
         const action = String(ctx.body?.action ?? '');
         if (!['dismiss', 'hide', 'delete'].includes(action)) return kit.errorPage(p, m, 'Unbekannte Aktion.', 400);
         const table = r.kind === 'post' ? 'community_posts' : 'community_comments';
@@ -236,16 +236,16 @@ ${CAN.admin(role) ? `<h2>Beitrittsanfragen (${joins.length})</h2>${joinHtml || '
         const kit = kitOf(app);
         if (!CAN.admin((await roleOfM(g, m)))) return kit.errorPage(p, m, 'Beitrittsanfragen beantworten nur Admins.', 403);
         const row = (await membershipById(app, p.locationId, ctx.params.mid));
-        if (!row || row.group_id !== g.id) return kit.errorPage(p, m, 'Anfrage nicht gefunden.', 404);
+        if (!row || row.group_id !== g.id) return kit.errorPage(p, m, 'Request not found.', 404);
         try {
           const action = String(ctx.body?.action ?? '');
           const by = m.contact.first_name || 'Admin';
           if (action === 'approve') await approveMembership(app, g as any, row, by);
           else if (action === 'reject') {
-            if (row.status !== 'pending') throw bad('Diese Anfrage ist nicht mehr offen');
+            if (row.status !== 'pending') throw bad('This enquiry is no longer open');
             await rejectMembership(app, g as any, row, by);
             const c = (await getContact(app, p.locationId, row.contact_id));
-            if (c?.email) await communityMail(app, p.locationId, c.email, `Dein Beitritt zu „${g.name}“`, [`Leider können wir deine Anfrage für „${g.name}“ im Moment nicht annehmen.`]);
+            if (c?.email) await communityMail(app, p.locationId, c.email, `Your membership of “${g.name}”`, [`Unfortunately, we are unable to accept your enquiry regarding “${g.name}” at the moment.`]);
           } else throw bad('Unbekannte Aktion');
         } catch (e) {
           if (e instanceof HttpError) return kit.errorPage(p, m, e.message, e.status);

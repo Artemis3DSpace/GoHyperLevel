@@ -132,7 +132,7 @@ export async function apptVars(app: App, appt: any, cal: CalendarRow) {
       // Team calendars (modules/teamcal*.ts): who hosts, and the video link made for this appointment.
       ...((await app.services.teamcalVars?.(appt)) ?? {}),
     },
-    calendar: { ...cal, meeting_location: appt.meeting_url ? `Ort/Link: ${appt.meeting_url}` : cal.settings.meeting_location ? `Ort/Link: ${cal.settings.meeting_location}` : '' },
+    calendar: { ...cal, meeting_location: appt.meeting_url ? `Location/Link: ${appt.meeting_url}` : cal.settings.meeting_location ? `Location/Link: ${cal.settings.meeting_location}` : '' },
     location: loc,
   };
 }
@@ -155,14 +155,14 @@ export interface BookInput {
 /** Writes the appointment (slot check, contact, tags, opportunity); `finish()` sends the confirmation and fires appointment.booked. */
 export async function beginBooking(app: App, cal: CalendarRow, input: BookInput) {
   const start = new Date(input.start);
-  if (Number.isNaN(start.getTime())) throw bad('Ungültige Startzeit');
+  if (Number.isNaN(start.getTime())) throw bad('Invalid start time');
   const ymd = ymdInTz(start, cal.timezone);
   // --- team calendars (modules/teamcal*.ts): hosts, capacity, payment and question rules; they check the slot themselves
   const prep = (await app.services.teamcalPrepare?.(cal, input, start)) as { extra: Record<string, any>; checked: boolean } | undefined;
   if (!prep?.checked && !input.skipCheck && !computeSlots(cal, ymd, (await busyFor(app, cal, ymd))).includes(start.toISOString())) {
-    throw new HttpError(409, 'Dieser Termin ist leider nicht mehr frei');
+    throw new HttpError(409, 'Unfortunately, this slot is no longer available');
   }
-  const { contact } = (await upsertContact(app, cal.location_id, input.contact, { source: `Kalender: ${cal.name}`, publicInput: input.publicInput }));
+  const { contact } = (await upsertContact(app, cal.location_id, input.contact, { source: `Calendar: ${cal.name}`, publicInput: input.publicInput }));
   const appt = {
     id: id(),
     location_id: cal.location_id,
@@ -172,8 +172,8 @@ export async function beginBooking(app: App, cal: CalendarRow, input: BookInput)
     start_at: start.toISOString(),
     end_at: new Date(start.getTime() + cal.duration * 60_000).toISOString(),
     status: 'confirmed',
-    notes: str(input.notes, 'Notizen', { max: 5000 }),
-    source: input.source ?? 'Buchungsseite',
+    notes: str(input.notes, 'Notes', { max: 5000 }),
+    source: input.source ?? 'Booking page',
     manage_token: token(18),
     reminder_sent: 0,
     created_at: now(),
@@ -181,11 +181,11 @@ export async function beginBooking(app: App, cal: CalendarRow, input: BookInput)
     ...(input.extra ?? {}),
   };
   await app.db.insert('appointments', appt);
-  await logActivity(app, cal.location_id, contact.id, 'appointment.booked', `Termin gebucht: ${formatInTz(appt.start_at, cal.timezone)}`);
+  await logActivity(app, cal.location_id, contact.id, 'appointment.booked', `Appointment booked: ${formatInTz(appt.start_at, cal.timezone)}`);
   if (cal.settings.tags?.length) await addTags(app, cal.location_id, contact.id, cal.settings.tags);
   if (cal.settings.pipeline_id) {
     try {
-      await createOpportunity(app, cal.location_id, { pipeline_id: cal.settings.pipeline_id, stage_id: cal.settings.stage_id, contact_id: contact.id, source: `Kalender: ${cal.name}` });
+      await createOpportunity(app, cal.location_id, { pipeline_id: cal.settings.pipeline_id, stage_id: cal.settings.stage_id, contact_id: contact.id, source: `Calendar: ${cal.name}` });
     } catch (e) {
       console.warn('[calendars] opportunity:', (e as Error).message);
     }
@@ -200,12 +200,12 @@ export async function beginBooking(app: App, cal: CalendarRow, input: BookInput)
         channel: 'email',
         subject: render(cal.settings.confirmation_subject, vars),
         body: render(cal.settings.confirmation_body, vars),
-        source: 'Terminbestätigung',
+        source: 'Appointment confirmation',
         ignoreDnd: true,
       }));
     }
     if (cal.settings.notify_team) {
-      void (await notifyTeam(app, cal.location_id, `Neuer Termin: ${appt.title}`, `${appt.title}\n${vars.appointment.start_text}\nE-Mail: ${contact.email}\nTelefon: ${contact.phone}\nNotizen: ${appt.notes}`));
+      void (await notifyTeam(app, cal.location_id, `New date: ${appt.title}`, `${appt.title}\n${vars.appointment.start_text}\nE-Mail: ${contact.email}\nTelefon: ${contact.phone}\nNotizen: ${appt.notes}`));
     }
     // meta: attribution passed through from the booking page (e.g. the A/B test visitor `ab`).
     app.events.emit(cal.location_id, 'appointment.booked', { contactId: contact.id, appointment: { ...row, ...((await app.services.teamcalPayload?.(row)) ?? {}) }, calendarId: cal.id, meta: input.meta ?? {} });
@@ -229,7 +229,7 @@ function icsFor(appt: any, cal: CalendarRow, locName: string) {
     'PRODID:-//HyperLevel//DE',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
-    // The UID suffix is the project's first name; kept stable so calendars that imported it don't duplicate events.
+    // The UID suffix is the project's first name; kept consistent so that calendars which have imported it do not't duplicate events.
     `UID:${appt.id}@private-ghl`,
     `DTSTAMP:${fmt(new Date().toISOString())}`,
     `DTSTART:${fmt(appt.start_at)}`,
@@ -254,7 +254,7 @@ async function bookingPage(app: App, cal: CalendarRow, embed: boolean) {
     <h1>${escapeHtml(cal.name)}</h1>
     <p class="muted">⏱ ${cal.duration} Minuten${s.meeting_location ? ` · 📍 ${escapeHtml(s.meeting_location)}` : ''}</p>
     ${cal.description ? `<p>${escapeHtml(cal.description).replace(/\n/g, '<br>')}</p>` : ''}
-    ${noscriptNotice('einen Termin zu buchen')}
+    ${noscriptNotice('to book an appointment')}
     <div id="step1">
       <div class="days" id="days"></div>
       <div class="slots" id="slots" aria-live="polite"><p class="muted">Lade freie Termine…</p></div>
@@ -263,7 +263,7 @@ async function bookingPage(app: App, cal: CalendarRow, embed: boolean) {
     </div>
     <form id="step2" hidden>
       <p><strong id="chosen"></strong> <a href="#" id="back">ändern</a></p>
-      <div class="row"><div><label for="bk-first">Vorname *</label><input id="bk-first" name="first_name" required autocomplete="given-name"></div><div><label for="bk-last">Nachname</label><input id="bk-last" name="last_name" autocomplete="family-name"></div></div>
+      <div class="row"><div><label for="bk-first">Vorname *</label><input id="bk-first" name="first_name" required autocomplete="first name"></div><div><label for="bk-last">Nachname</label><input id="bk-last" name="last_name" autocomplete="surname"></div></div>
       <label for="bk-email">E-Mail *</label><input id="bk-email" name="email" type="email" required autocomplete="email">
       ${s.ask_phone ? '<label for="bk-phone">Telefon</label><input id="bk-phone" name="phone" type="tel" autocomplete="tel">' : ''}
       ${s.ask_notes ? '<label for="bk-notes">Worum geht es?</label><textarea id="bk-notes" name="notes"></textarea>' : ''}
@@ -304,7 +304,7 @@ function draw() {
     const dt = new Date(d.date + 'T12:00:00');
     b.innerHTML = dt.toLocaleDateString('de-DE', { weekday: 'short' }) + '<br>' + dt.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
     b.setAttribute('aria-pressed', String(d === sel));
-    b.setAttribute('aria-label', dt.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) + (d.slots.length ? '' : ' – keine freien Zeiten'));
+    b.setAttribute('aria-label', dt.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) + (d.slots.length ? '' : ' – no free slots'));
     b.onclick = () => { sel = d; draw(); }; $('days').appendChild(b);
   }
   $('slots').innerHTML = sel && sel.slots.length ? '' : '<p class="muted">Keine freien Zeiten an diesem Tag.</p>';
@@ -329,7 +329,7 @@ $('step2').onsubmit = async (e) => {
   if (!r.ok) { $('err').textContent = j.error || 'Fehler'; if (r.status === 409) { $('step2').hidden = true; $('step1').hidden = false; load(); } return; }
   if (CFG.redirect) { location.href = CFG.redirect; return; }
   $('step2').hidden = true; $('done').hidden = false;
-  $('done').innerHTML = '<strong>Termin gebucht! ✅</strong><br>' + $('chosen').textContent + '<br>Eine Bestätigung kommt per E-Mail. <a href="' + j.icsUrl + '">In Kalender eintragen</a>';
+  $('done').innerHTML = '<strong>Appointment booked! ✅</strong><br>' + $('chosen').textContent + '<br>Eine Bestätigung kommt per E-Mail. <a href="' + j.icsUrl + '">In Kalender eintragen</a>';
 };
 load();
 </script>`;
@@ -389,7 +389,7 @@ export const calendarsModule: Module = {
         location_id: ctx.locationId,
         name,
         slug: await uniqueSlug(b.slug || name),
-        description: str(b.description, 'Beschreibung', { max: 5000 }),
+        description: str(b.description, 'Description', { max: 5000 }),
         duration: Math.max(5, num(b.duration, 30)),
         interval: Math.max(5, num(b.interval, num(b.duration, 30))),
         buffer: Math.max(0, num(b.buffer, 0)),
@@ -412,7 +412,7 @@ export const calendarsModule: Module = {
       const patch: Record<string, any> = {};
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true });
       if (b.slug !== undefined) patch.slug = await uniqueSlug(b.slug, cal.id);
-      if (b.description !== undefined) patch.description = str(b.description, 'Beschreibung', { max: 5000 });
+      if (b.description !== undefined) patch.description = str(b.description, 'Description', { max: 5000 });
       for (const k of ['duration', 'interval', 'buffer', 'min_notice', 'max_days'] as const) if (b[k] !== undefined) patch[k] = Math.max(k === 'buffer' || k === 'min_notice' ? 0 : 1, num(b[k]));
       if (b.availability !== undefined) patch.availability = cleanAvailability(b.availability);
       if (b.timezone !== undefined) {
@@ -459,14 +459,14 @@ export const calendarsModule: Module = {
     const endOf = (b: any) => b.end || b.end_at;
     router.post('/api/appointments', 'location', async (ctx) => {
       const cal = (await getCal(ctx.locationId, String(ctx.body.calendar_id ?? '')));
-      if (!cal) throw bad('Kalender fehlt');
+      if (!cal) throw bad('Calendar missing');
       if (ctx.body.blocked) {
         const row = {
           id: id(),
           location_id: ctx.locationId,
           calendar_id: cal.id,
           contact_id: null,
-          title: str(ctx.body.title, 'Titel') || 'Blockiert',
+          title: str(ctx.body.title, 'Title') || 'Blockiert',
           start_at: new Date(startOf(ctx.body)).toISOString(),
           end_at: new Date(endOf(ctx.body)).toISOString(),
           status: 'blocked',
@@ -479,7 +479,7 @@ export const calendarsModule: Module = {
         return row;
       }
       const contact = ctx.body.contact_id ? (await getContact(app, ctx.locationId, ctx.body.contact_id)) : ctx.body.contact;
-      if (!contact) throw bad('Kontakt fehlt');
+      if (!contact) throw bad('Contact details missing');
       return bookAppointment(app, cal, { start: startOf(ctx.body), contact: ctx.body.contact_id ? { id: ctx.body.contact_id } : contact, notes: ctx.body.notes, source: 'manuell', skipCheck: !!ctx.body.force });
     });
     router.patch('/api/appointments/:id', 'location', async (ctx) => {
@@ -487,7 +487,7 @@ export const calendarsModule: Module = {
       if (!a) throw notFound();
       const patch: Record<string, any> = {};
       if (ctx.body.status !== undefined) {
-        if (!['confirmed', 'cancelled', 'showed', 'noshow', 'blocked'].includes(ctx.body.status)) throw bad('Unbekannter Status');
+        if (!['confirmed', 'cancelled', 'showed', 'noshow', 'blocked'].includes(ctx.body.status)) throw bad('Status unknown');
         patch.status = ctx.body.status;
       }
       const startIn = startOf(ctx.body);
@@ -496,22 +496,22 @@ export const calendarsModule: Module = {
         // A new start keeps the length unless an end comes along; an end alone changes only the end.
         const start = new Date(startIn || a.start_at);
         const end = endIn ? new Date(endIn) : new Date(start.getTime() + (new Date(a.end_at).getTime() - new Date(a.start_at).getTime()));
-        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw bad('Ungültige Zeit');
-        if (end <= start) throw bad('Das Ende muss nach dem Beginn liegen');
+        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw bad('Invalid time');
+        if (end <= start) throw bad('The end must come after the beginning');
         patch.start_at = start.toISOString();
         patch.end_at = end.toISOString();
         if (startIn) patch.reminder_sent = 0;
       }
-      if (ctx.body.notes !== undefined) patch.notes = str(ctx.body.notes, 'Notizen', { max: 5000 });
-      if (ctx.body.title !== undefined) patch.title = str(ctx.body.title, 'Titel', { max: 300 });
+      if (ctx.body.notes !== undefined) patch.notes = str(ctx.body.notes, 'Notes', { max: 5000 });
+      if (ctx.body.title !== undefined) patch.title = str(ctx.body.title, 'Title', { max: 300 });
       await db.update('appointments', a.id, patch);
       const next = (await db.get('SELECT * FROM appointments WHERE id = ?', a.id))!;
       if (patch.status && patch.status !== a.status) {
-        if (a.contact_id) await logActivity(app, ctx.locationId, a.contact_id, 'appointment.status_changed', `Termin: ${patch.status}`);
+        if (a.contact_id) await logActivity(app, ctx.locationId, a.contact_id, 'appointment.status_changed', `Date: ${patch.status}`);
         app.events.emit(ctx.locationId, 'appointment.status_changed', { contactId: a.contact_id, appointment: next, status: patch.status, calendarId: a.calendar_id });
       }
       if (patch.start_at && patch.start_at !== a.start_at && a.contact_id) {
-        if (a.contact_id) await logActivity(app, ctx.locationId, a.contact_id, 'appointment.rescheduled', 'Termin verschoben');
+        if (a.contact_id) await logActivity(app, ctx.locationId, a.contact_id, 'appointment.rescheduled', 'Event postponed');
         app.events.emit(ctx.locationId, 'appointment.rescheduled', { contactId: a.contact_id, appointment: next, previousStart: a.start_at, calendarId: a.calendar_id });
       }
       return next;
@@ -524,7 +524,7 @@ export const calendarsModule: Module = {
     // --- public booking -----------------------------------------------------
     router.get('/book/:slug', 'public', async (ctx) => {
       const cal = (await getCalendarBySlug(app, ctx.params.slug));
-      if (!cal) return html(messagePage('Nicht gefunden', 'Diesen Kalender gibt es nicht (mehr).'), 404);
+      if (!cal) return html(messagePage('Not found', 'This calendar is no longer available.'), 404);
       // Team calendars (questions, payment, several hosts …) render their own server-side page.
       const team = (await app.services.teamcalPage?.(cal, ctx.query.get('embed') === '1', ctx)) as string | undefined;
       return html(team ?? (await bookingPage(app, cal, ctx.query.get('embed') === '1')));
@@ -548,7 +548,7 @@ export const calendarsModule: Module = {
       const cal = (await getCalendarBySlug(app, ctx.params.slug));
       if (!cal) throw notFound();
       const b = ctx.body;
-      if (!b.email) throw bad('E-Mail fehlt');
+      if (!b.email) throw bad('Email address missing');
       const appt = (await bookAppointment(app, cal, {
         start: b.start,
         // `name` (one field, as the OpenAPI description offers it) is split like on every contact create.
@@ -570,7 +570,7 @@ export const calendarsModule: Module = {
     });
     router.get('/book/manage/:token', 'public', async (ctx) => {
       const a = (await db.get('SELECT * FROM appointments WHERE manage_token = ?', ctx.params.token));
-      if (!a) return html(messagePage('Nicht gefunden', 'Diesen Termin gibt es nicht.'), 404);
+      if (!a) return html(messagePage('Not found', 'That date does not exist.'), 404);
       const cal = parseJson((await db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ?', a.calendar_id))!, ['availability', 'settings']);
       // Cancel and reschedule with the calendar's rules (modules/teamcal-public.ts).
       const manage = (await app.services.teamcalManagePage?.(a, cal, ctx)) as string | undefined;
@@ -579,11 +579,11 @@ export const calendarsModule: Module = {
       const body = `<div class="wrap"><div class="card">
         <h1>${escapeHtml(cal.name)}</h1>
         <p>${escapeHtml(formatInTz(a.start_at, cal.timezone))} (${escapeHtml(cal.timezone)})</p>
-        <p>Status: <strong>${cancelled ? 'abgesagt' : 'bestätigt'}</strong></p>
+        <p>Status: <strong>${cancelled ? 'abgesagt' : 'confirmed'}</strong></p>
         ${cancelled ? `<a class="btn" href="/book/${escapeHtml(cal.slug)}">Neuen Termin buchen</a>` : `${noscriptNotice('den Termin abzusagen')}<div class="row"><a class="btn secondary" href="/book/ics/${escapeHtml(a.manage_token)}">In Kalender eintragen</a><button id="cancel" class="btn">Termin absagen</button></div>`}
         <p id="msg" class="muted"></p></div></div>
-        <script>const b=document.getElementById('cancel'); if (b) b.onclick=async()=>{ if(!confirm('Termin wirklich absagen?'))return; const r=await fetch('/api/public/appointments/${escapeHtml(a.manage_token)}/cancel',{method:'POST'}); if(r.ok) location.reload(); else document.getElementById('msg').textContent='Absagen ging nicht.'; };</script>`;
-      return html(publicPage({ title: 'Termin verwalten', body, color: cal.color }));
+        <script>const b=document.getElementById('cancel'); if (b) b.onclick=async()=>{ if(!confirm('Do I really want to cancel the appointment?'))return; const r=await fetch('/api/public/appointments/${escapeHtml(a.manage_token)}/cancel',{method:'POST'}); if(r.ok) location.reload(); else document.getElementById('msg').textContent='There was no way to cancel.'; };</script>`;
+      return html(publicPage({ title: 'Manage appointments', body, color: cal.color }));
     });
     router.post('/api/public/appointments/:token/cancel', 'public', async (ctx) => {
       const a = (await db.get('SELECT * FROM appointments WHERE manage_token = ?', ctx.params.token));
@@ -593,9 +593,9 @@ export const calendarsModule: Module = {
       if (handled) return handled;
       if (a.status !== 'cancelled') {
         await db.run(`UPDATE appointments SET status = 'cancelled' WHERE id = ?`, a.id);
-        if (a.contact_id) await logActivity(app, a.location_id, a.contact_id, 'appointment.status_changed', 'Termin vom Kontakt abgesagt');
+        if (a.contact_id) await logActivity(app, a.location_id, a.contact_id, 'appointment.status_changed', 'Appointment cancelled by the contact');
         app.events.emit(a.location_id, 'appointment.status_changed', { contactId: a.contact_id, appointment: { ...a, status: 'cancelled' }, status: 'cancelled', calendarId: a.calendar_id });
-        void notifyTeam(app, a.location_id, `Termin abgesagt: ${a.title}`, `${a.title} wurde vom Kontakt abgesagt.`);
+        void notifyTeam(app, a.location_id, `Event cancelled: ${a.title}`, `${a.title} was cancelled by the contact.`);
       }
       return { ok: true };
     });

@@ -103,7 +103,7 @@ export interface EInvoiceReport {
 
 /** What XRechnung would say about this invoice right now – without writing a file or refusing. */
 export async function einvoiceReport(app: App, inv: Inv, syntax: 'cii' | 'ubl' = 'cii'): Promise<EInvoiceReport> {
-  if (inv.kind === 'estimate') return { final: false, syntax, ready: false, problems: ['Für Angebote gibt es keine E-Rechnung'], errors: [], warnings: [] };
+  if (inv.kind === 'estimate') return { final: false, syntax, ready: false, problems: ['There is no e-invoice for quotes'], errors: [], warnings: [] };
   const doc = (await docOf(app, inv));
   const { einvoice, problems } = buildEInvoice(doc);
   const xml = syntax === 'ubl' ? ublXml(einvoice) : ciiXml(einvoice);

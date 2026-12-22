@@ -199,7 +199,7 @@ export function snapshotSummary(d: SnapshotData) {
 
 /** Throws on anything that isn't a snapshot this version can read. */
 export function validateSnapshot(d: any): SnapshotData {
-  if (!d || typeof d !== 'object' || d.version !== 1) throw new Error('Keine gültige Snapshot-Datei (version 1)');
+  if (!d || typeof d !== 'object' || d.version !== 1) throw new Error('Not a valid snapshot file (version 1)');
   for (const k of ['custom_fields', 'tags', 'pipelines', 'calendars', 'forms', 'funnels', 'workflows', 'templates', 'products']) {
     if (d[k] === undefined) d[k] = [];
     if (!Array.isArray(d[k])) throw new Error(`Snapshot: ${k} muss eine Liste sein`);
@@ -222,7 +222,7 @@ async function uniqueSlug(app: App, table: 'calendars' | 'funnels', base: string
 export async function applySnapshot(app: App, locationId: string, data: SnapshotData, opts: { activateWorkflows?: boolean } = {}) {
   const db = app.db;
   const loc = (await app.location(locationId));
-  if (!loc) throw new Error('Sub-Account nicht gefunden');
+  if (!loc) throw new Error('Sub-account not found');
   const maps: Maps = { forms: new Map(), calendars: new Map(), pipelines: new Map(), workflows: new Map(), calendarSlugs: new Map(), products: new Map(), funnels: new Map() };
   const created: Record<string, any> & { funnels: { id: string; slug: string; name: string }[]; calendars: { id: string; slug: string }[]; forms: string[]; workflows: string[] } = { funnels: [], calendars: [], forms: [], workflows: [] };
   const parts = snapshotParts(app).filter((p) => Array.isArray(data[p.key]));

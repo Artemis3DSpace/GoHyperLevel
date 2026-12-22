@@ -73,7 +73,7 @@ export async function startUpload(app: App, locationId: string, name: string, si
   if (!(size > 0)) throw bad('File size missing');
   if (size > maxCourseVideoMb() * 1024 * 1024) throw bad(`Video larger than ${maxCourseVideoMb()} MB (limit set with PGHL_COURSE_VIDEO_MB)`);
   const open = (await app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM course_videos WHERE location_id = ? AND status = 'open'`, locationId))!.n;
-  if (open >= 3) throw new HttpError(429, 'Es laufen schon drei Uploads – bitte warten oder einen abbrechen.');
+  if (open >= 3) throw new HttpError(429, 'Three uploads are already running; please wait or cancel one.');
   // Hosted service: the plan's media storage (fair use) counts videos too.
   await app.services.storageGate?.(locationId, size);
   mkdirSync(courseVideoDir(app), { recursive: true });
@@ -219,7 +219,7 @@ const running = new Set<string>();
 export async function startHls(app: App, locationId: string, videoId: string): Promise<() => Promise<void>> {
   const v = (await getVideo(app, locationId, videoId));
   if (!v || v.status !== 'complete') throw bad('The video upload is not finished yet');
-  if (!(await hasFfmpeg(app))) throw new HttpError(409, 'ffmpeg ist auf diesem Server nicht installiert – ohne ffmpeg wird die MP4-Datei direkt ausgeliefert.');
+  if (!(await hasFfmpeg(app))) throw new HttpError(409, 'ffmpeg is not installed on this server; without ffmpeg the MP4 file is served directly.');
   if (running.has(v.id)) throw new HttpError(409, 'Conversion is already running');
   running.add(v.id);
   await app.db.run(`UPDATE course_videos SET hls = 'pending', hls_note = '' WHERE id = ?`, v.id);
@@ -230,7 +230,7 @@ export async function startHls(app: App, locationId: string, videoId: string): P
       mkdirSync(dir, { recursive: true });
       const info = await probe(app, videoFile(app, v));
       const r = await toolRun(app, 'ffmpeg', hlsArgs(videoFile(app, v), dir, info.height, info.audio), 6 * 3600_000);
-      if (r.code !== 0 || !existsSync(join(dir, 'master.m3u8'))) throw new Error(r.stderr.split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 300) || 'ffmpeg ist fehlgeschlagen');
+      if (r.code !== 0 || !existsSync(join(dir, 'master.m3u8'))) throw new Error(r.stderr.split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 300) || 'ffmpeg failed');
       await app.db.run(`UPDATE course_videos SET hls = 'ready', hls_note = '' WHERE id = ?`, v.id);
     } catch (e) {
       rmSync(hlsDir(app, v), { recursive: true, force: true });
@@ -312,7 +312,7 @@ export async function startTranscribe(app: App, locationId: string, videoId: str
         chunks.push({ start: i * 60, end: Math.min((i + 1) * 60, Math.max(total, i * 60 + 1)), text: out.text });
       }
       const cues = cuesFromChunks(chunks);
-      if (!cues.length) throw new Error('Es wurde keine Sprache erkannt');
+      if (!cues.length) throw new Error('No speech was recognised');
       await saveCaption(app, (await getVideo(app, locationId, v.id)) ?? v, language, langLabel(language), formatVtt(cues), 'ai');
       await app.db.run(`UPDATE course_videos SET ai_status = 'done', ai_note = '' WHERE id = ?`, v.id);
     } catch (e) {

@@ -67,7 +67,7 @@ export async function addComment(app: App, locationId: string, taskId: string, b
 
 export async function editComment(app: App, locationId: string, commentId: string, b: any, actor: Actor, isManager: boolean): Promise<CommentOut> {
   const c = (await app.db.get<any>('SELECT * FROM pm_comments WHERE id = ? AND location_id = ?', commentId, locationId));
-  if (!c) throw notFound('Kommentar nicht gefunden');
+  if (!c) throw notFound('Comment not found');
   if (c.user_id !== actor.id && !isManager) throw bad('Nur eigene Kommentare bearbeiten');
   const body = str(b.body, 'Kommentar', { required: true, max: 10_000 });
   const before = new Set(json<string[]>(c.mentions, []));
@@ -80,8 +80,8 @@ export async function editComment(app: App, locationId: string, commentId: strin
 
 export async function deleteComment(app: App, locationId: string, commentId: string, actor: Actor, isManager: boolean) {
   const c = (await app.db.get<any>('SELECT * FROM pm_comments WHERE id = ? AND location_id = ?', commentId, locationId));
-  if (!c) throw notFound('Kommentar nicht gefunden');
-  if (c.user_id !== actor.id && !isManager) throw bad('Nur eigene Kommentare löschen');
+  if (!c) throw notFound('Comment not found');
+  if (c.user_id !== actor.id && !isManager) throw bad('You can only delete your own comments');
   await app.db.run('DELETE FROM pm_comments WHERE id = ?', c.id);
   return { ok: true };
 }
@@ -135,7 +135,7 @@ async function assertRoom(app: App, taskId: string) {
 export async function addLink(app: App, locationId: string, taskId: string, b: any, actor: Actor): Promise<AttachmentOut> {
   const task = (await taskRow(app, locationId, taskId));
   const url = str(b.url, 'Link', { required: true, max: 1000 });
-  if (!/^https?:\/\/[^\s]+$/i.test(url)) throw bad('Link: bitte mit https:// angeben');
+  if (!/^https?:\/\/[^\s]+$/i.test(url)) throw bad('Link: please start with https://');
   await assertRoom(app, task.id);
   let host = url;
   try {
@@ -152,13 +152,13 @@ export async function addLink(app: App, locationId: string, taskId: string, b: a
 export async function addFile(app: App, locationId: string, taskId: string, b: any, actor: Actor): Promise<AttachmentOut> {
   const task = (await taskRow(app, locationId, taskId));
   const mime = String(b.mime ?? '').toLowerCase().split(';')[0].trim();
-  if (!FILE_TYPES.includes(mime)) throw bad('Dateityp nicht erlaubt (Bilder, PDF, Office, Text, CSV, ZIP) – andere Dateien als Link anhängen');
+  if (!FILE_TYPES.includes(mime)) throw bad('File type not allowed (images, PDF, Office, text, CSV, ZIP); attach other files as a link');
   const raw = String(b.data ?? '').replace(/^data:[^,]*,/, '');
-  if (!raw) throw bad('Datei fehlt');
+  if (!raw) throw bad('File is missing');
   const buf = Buffer.from(raw, 'base64');
-  if (!buf.length) throw bad('Datei ist leer');
-  if (buf.length > MAX_FILE_BYTES) throw bad('Datei ist zu groß (höchstens 8 MB)');
-  if (!contentMatches(mime, buf)) throw bad('Der Inhalt passt nicht zum Dateityp');
+  if (!buf.length) throw bad('File is empty');
+  if (buf.length > MAX_FILE_BYTES) throw bad('The file is too large (at most 8 MB)');
+  if (!contentMatches(mime, buf)) throw bad('The content does not match the file type');
   await assertRoom(app, task.id);
   const id = newId();
   const stored = `${id}${extFor(mime)}`;
@@ -174,15 +174,15 @@ export async function addFile(app: App, locationId: string, taskId: string, b: a
 /** The stored file of an attachment of this sub-account (for the download route). */
 export async function attachmentFile(app: App, locationId: string, attachmentId: string): Promise<{ path: string; name: string; mime: string }> {
   const a = (await app.db.get<any>(`SELECT * FROM pm_attachments WHERE id = ? AND location_id = ? AND kind = 'file'`, attachmentId, locationId));
-  if (!a || !a.file) throw notFound('Anhang nicht gefunden');
+  if (!a || !a.file) throw notFound('Attachment not found');
   const path = storedPath(app, a.file);
-  if (!existsSync(path)) throw notFound('Datei nicht mehr vorhanden');
+  if (!existsSync(path)) throw notFound('The file no longer exists');
   return { path, name: a.name, mime: a.mime };
 }
 
 export async function deleteAttachment(app: App, locationId: string, attachmentId: string) {
   const a = (await app.db.get<any>('SELECT * FROM pm_attachments WHERE id = ? AND location_id = ?', attachmentId, locationId));
-  if (!a) throw notFound('Anhang nicht gefunden');
+  if (!a) throw notFound('Attachment not found');
   await app.db.run('DELETE FROM pm_attachments WHERE id = ?', a.id);
   removeFiles(app, [a.file]);
   return { ok: true };

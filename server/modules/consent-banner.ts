@@ -104,7 +104,7 @@ export const consentBannerModule: Module = {
       if (dest && dest !== 'document') {
         r.status = 403;
         r.headers = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' };
-        r.body = 'Nur über die Seite selbst';
+        r.body = 'Only via the website itself';
         return true;
       }
       let granted: Record<Optional, boolean>;
@@ -198,7 +198,7 @@ export const consentBannerModule: Module = {
 
     // --- admin API ---------------------------------------------------------------------------------------------------------------
     const writable = (ctx: Ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
     router.get('/api/cmp/settings', 'location', async (ctx) => ({ settings: (await settingsOf(ctx.locationId)), defaults: DEFAULT_CMP, reopen_link: '<a href="#cookie-settings">Cookie-Einstellungen</a>' }));
     router.put('/api/cmp/settings', 'location', async (ctx) => {

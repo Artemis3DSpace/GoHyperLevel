@@ -15,7 +15,7 @@ import { designFields } from './email-design.js';
 export const AB_KEYS = ['A', 'B', 'C', 'D'] as const;
 export const METRICS = ['opens', 'clicks', 'revenue'] as const;
 export type AbMetric = (typeof METRICS)[number];
-export const METRIC_LABEL: Record<AbMetric, string> = { opens: 'Öffnungen', clicks: 'Klicks', revenue: 'Umsatz' };
+export const METRIC_LABEL: Record<AbMetric, string> = { opens: 'Opens', clicks: 'Klicks', revenue: 'Umsatz' };
 
 export const MIN_TEST_PERCENT = 5;
 export const MAX_TEST_PERCENT = 50;
@@ -80,12 +80,12 @@ export const cleanSender = (v: unknown) => String(v ?? '').replace(/["\\<>\r\n\u
  */
 export function cleanAbConfig(input: unknown, campaign: { channel: string; subject?: string }): AbConfig | null {
   if (input === null || input === undefined || input === false) return null;
-  if (typeof input !== 'object') throw bad('A/B-Test: ungültige Angaben');
+  if (typeof input !== 'object') throw bad('A/B test: invalid details');
   const o = input as Record<string, any>;
   if (o.enabled === false) return null;
-  if (campaign.channel !== 'email') throw bad('A/B-Tests gibt es nur für E-Mail-Kampagnen');
+  if (campaign.channel !== 'email') throw bad('A/B tests only exist for email campaigns');
   const list = Array.isArray(o.variants) ? o.variants.slice(0, AB_KEYS.length) : [];
-  if (list.length < 2) throw bad('A/B-Test: mindestens zwei Varianten (A und B)');
+  if (list.length < 2) throw bad('A/B test: at least two variants (A and B)');
   const metric: AbMetric = METRICS.includes(o.metric) ? o.metric : 'opens';
   const variants: AbVariant[] = list.map((raw: any, i: number) => {
     const key = AB_KEYS[i];

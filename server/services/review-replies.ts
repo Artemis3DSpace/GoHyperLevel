@@ -3,7 +3,7 @@ import type { SystemBlock } from './anthropic.js';
 import { redactSecrets } from './ai-context.js';
 
 /**
- * Pure building blocks of "KI-Antwort vorschlagen" for Google reviews: the settings (tone, address, own hints,
+ * Pure building blocks of "Suggest AI reply" for Google reviews: the settings (tone, address, own hints,
  * signature, auto-draft), the prompt and the cleaning of the model's text. No database, no network – the module
  * (modules/review-replies.ts) calls the AI runner and stores the draft; nothing here ever posts a reply.
  */

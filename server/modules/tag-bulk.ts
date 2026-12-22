@@ -39,7 +39,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_tags_usage',
     title: 'Tags mit Nutzung auflisten',
-    description: 'Alle Tags des Sub-Accounts mit Farbe, Kategorie und Nutzung: Anzahl Kontakte, Workflows und Smart Lists, die den Tag nennen. Ungenutzte Tags haben überall 0.',
+    description: 'All tags of the sub-account with colour, category and usage: number of contacts, workflows and smart lists that mention the tag. Unused tags are 0 everywhere.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, unused_only: { type: 'boolean' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (call, a) => {
@@ -51,7 +51,7 @@ const TOOLS: Tool[] = [
     name: 'ghl_tags_bulk',
     title: 'Tags umbenennen, zusammenführen, löschen, färben',
     description:
-      'Massenpflege von Tags (IDs aus ghl_tags_usage). action: rename (ids=[eine ID], name), merge (ids = Quellen, into = Ziel-Tag-ID; die Quellen verschwinden, ihre Kontakte bekommen das Ziel), delete (ids; der Tag verschwindet von allen Kontakten), color (ids, color #rrggbb oder leer), category (ids, category_id oder leer). Löst keine Tag-Workflows aus; jede Aktion ist ein Eintrag im Verlauf (rückgängig machbar).',
+      'Bulk maintenance of tags (ids from ghl_tags_usage). action: rename (ids=[one id], name), merge (ids = sources, into = target tag id; the sources disappear and their contacts get the target), delete (ids; the tag disappears from all contacts), color (ids, color #rrggbb or empty), category (ids, category_id or empty). Does not trigger tag workflows; every action is an entry in the history (can be undone).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -114,13 +114,13 @@ export const tagBulkModule: Module = {
       const action = String(ctx.body?.action ?? '') as Action;
       if (!ACTIONS.includes(action)) throw bad(`Unbekannte Aktion (${ACTIONS.join(', ')})`);
       const ids = bodyIds(ctx.body);
-      if (!ids.length) throw bad('ids: die gewählten Tags angeben');
+      if (!ids.length) throw bad('ids: give the chosen tags');
       const tags = (await tagsOf(ctx.locationId, ids));
       if (tags.length !== ids.length) throw bad('Unbekannter Tag');
       const loc = ctx.locationId;
 
       if (action === 'rename') {
-        if (tags.length !== 1) throw bad('Umbenennen geht für genau einen Tag');
+        if (tags.length !== 1) throw bad('Renaming works for exactly one tag');
         const name = str(ctx.body.name, 'Name', { required: true, max: 80 });
         const old = tags[0];
         if (name === old.name) return { count: 0, tags: (await tagsOf(loc, ids)) };
@@ -135,9 +135,9 @@ export const tagBulkModule: Module = {
 
       if (action === 'merge') {
         const into = (await tagsOf(loc, [String(ctx.body.into ?? '')]))[0];
-        if (!into) throw bad('into: den Ziel-Tag angeben');
+        if (!into) throw bad('into: give the target tag');
         const sources = tags.filter((t) => t.id !== into.id);
-        if (!sources.length) throw bad('Mindestens einen anderen Tag zum Zusammenführen wählen');
+        if (!sources.length) throw bad('Choose at least one other tag to merge');
         const names = sources.map((t) => t.name);
         let contacts = 0;
         await db.tx(async () => {
@@ -174,7 +174,7 @@ export const tagBulkModule: Module = {
 
       // category
       const cid = ctx.body.category_id ? String(ctx.body.category_id) : null;
-      if (cid && !(await db.get('SELECT 1 AS x FROM tag_categories WHERE id = ? AND location_id = ?', cid, loc))) throw bad('Kategorie nicht gefunden');
+      if (cid && !(await db.get('SELECT 1 AS x FROM tag_categories WHERE id = ? AND location_id = ?', cid, loc))) throw bad('Category not found');
       await db.tx(async () => {
         for (const t of tags) await db.run('UPDATE tags SET category_id = ? WHERE id = ?', cid, t.id);
       });
@@ -192,7 +192,7 @@ export const tagBulkModule: Module = {
     // --- undo: one entry per request; the `tag` entity (services/undo-entities.ts) remembers the contacts carrying each tag ----------
     const undo = app.services.undo as { track(rule: unknown): void } | undefined;
     if (undo) {
-      const LABEL: Record<string, string> = { rename: 'umbenannt', merge: 'zusammengeführt', delete: 'gelöscht', color: 'neu gefärbt', category: 'neu einsortiert' };
+      const LABEL: Record<string, string> = { rename: 'umbenannt', merge: 'zusammengeführt', delete: 'deleted', color: 'neu gefärbt', category: 'neu einsortiert' };
       undo.track({
         method: 'POST',
         pattern: '/api/tags/bulk',

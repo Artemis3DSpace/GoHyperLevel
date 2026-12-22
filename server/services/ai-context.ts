@@ -94,38 +94,38 @@ export function cleanSettings(b: any, cur: AiSettings): AiSettings {
     if (!MODELS.some((m) => m.id === b.model)) throw bad('Unbekanntes Modell');
     out.model = b.model;
   }
-  if (b.assistant_name !== undefined) out.assistant_name = str(b.assistant_name, 'Name des Assistenten', { max: 60 }) || 'KI-Assistent';
+  if (b.assistant_name !== undefined) out.assistant_name = str(b.assistant_name, 'Assistant name', { max: 60 }) || 'KI-Assistent';
   if (b.persona !== undefined) out.persona = str(b.persona, 'Tonfall', { max: 4000 });
   if (b.facts !== undefined) out.facts = str(b.facts, 'Fakten', { max: 20_000 });
   if (b.knowledge_text !== undefined) out.knowledge_text = str(b.knowledge_text, 'Wissen', { max: 30_000 });
   if (b.knowledge !== undefined) {
     if (!Array.isArray(b.knowledge)) throw bad('Fragen & Antworten als Liste');
-    if (b.knowledge.length > 200) throw bad('Höchstens 200 Fragen & Antworten');
+    if (b.knowledge.length > 200) throw bad('At most 200 questions & answers');
     out.knowledge = b.knowledge
-      .map((k: any) => ({ q: str(k?.q, 'Frage', { max: 500 }), a: str(k?.a, 'Antwort', { max: 3000 }) }))
+      .map((k: any) => ({ q: str(k?.q, 'Frage', { max: 500 }), a: str(k?.a, 'Answer', { max: 3000 }) }))
       .filter((k: { q: string; a: string }) => k.q && k.a);
   }
   if (b.use_project_profile !== undefined) out.use_project_profile = bool(b.use_project_profile);
   if (b.use_faq_blocks !== undefined) out.use_faq_blocks = bool(b.use_faq_blocks);
   if (b.business_hours !== undefined) {
-    if (!b.business_hours || typeof b.business_hours !== 'object') throw bad('Geschäftszeiten ungültig');
+    if (!b.business_hours || typeof b.business_hours !== 'object') throw bad('Invalid business hours');
     for (const d of DAYS) {
       const h = b.business_hours[d];
       if (h === undefined) continue;
       const from = String(h?.from ?? '09:00');
       const to = String(h?.to ?? '17:00');
-      if (!HM.test(from) || !HM.test(to)) throw bad('Uhrzeit bitte als HH:MM');
+      if (!HM.test(from) || !HM.test(to)) throw bad('Please give the time as HH:MM');
       out.business_hours[d] = { open: bool(h?.open), from, to };
     }
   }
   if (b.monthly_limit_usd !== undefined) {
     const v = num(b.monthly_limit_usd, NaN);
-    if (!Number.isFinite(v) || v <= 0 || v > 10_000) throw bad('Monatslimit: zwischen 0,01 und 10.000 US-Dollar');
+    if (!Number.isFinite(v) || v <= 0 || v > 10_000) throw bad('Monthly limit: between 0.01 and 10,000 US dollars');
     out.monthly_limit_usd = Math.round(v * 100) / 100;
   }
   if (b.monthly_token_limit !== undefined) {
     const v = num(b.monthly_token_limit, NaN);
-    if (!Number.isFinite(v) || v < 0 || v > 1e10) throw bad('Token-Limit ungültig');
+    if (!Number.isFinite(v) || v < 0 || v > 1e10) throw bad('Invalid token limit');
     out.monthly_token_limit = Math.round(v);
   }
   if (b.bot_mode !== undefined) {
@@ -133,23 +133,23 @@ export function cleanSettings(b: any, cur: AiSettings): AiSettings {
     out.bot_mode = b.bot_mode;
   }
   if (b.handoff_keywords !== undefined) {
-    if (!Array.isArray(b.handoff_keywords)) throw bad('Stichwörter als Liste');
+    if (!Array.isArray(b.handoff_keywords)) throw bad('Keywords as a list');
     out.handoff_keywords = [...new Set(b.handoff_keywords.map((k: unknown) => String(k).trim().toLowerCase()).filter(Boolean))].slice(0, 50).map((k) => String(k).slice(0, 60));
   }
-  if (b.handoff_message !== undefined) out.handoff_message = str(b.handoff_message, 'Übergabe-Text', { max: 500 }) || defaultSettings().handoff_message;
+  if (b.handoff_message !== undefined) out.handoff_message = str(b.handoff_message, 'Handover text', { max: 500 }) || defaultSettings().handoff_message;
   if (b.min_confidence !== undefined) {
     const v = num(b.min_confidence, NaN);
-    if (!Number.isFinite(v) || v < 0 || v > 1) throw bad('Mindest-Sicherheit zwischen 0 und 1');
+    if (!Number.isFinite(v) || v < 0 || v > 1) throw bad('Minimum confidence between 0 and 1');
     out.min_confidence = v;
   }
   if (b.max_bot_replies !== undefined) {
     const v = Math.round(num(b.max_bot_replies, NaN));
-    if (!Number.isFinite(v) || v < 1 || v > 50) throw bad('Bot-Antworten pro Gespräch: 1 bis 50');
+    if (!Number.isFinite(v) || v < 1 || v > 50) throw bad('Bot replies per conversation: 1 to 50');
     out.max_bot_replies = v;
   }
   for (const k of ['lead_capture', 'create_opportunity', 'create_task', 'email_drafts'] as const) if (b[k] !== undefined) out[k] = bool(b[k]);
   if (b.pipeline_id !== undefined) out.pipeline_id = str(b.pipeline_id, 'Pipeline', { max: 64 });
-  if (b.stage_id !== undefined) out.stage_id = str(b.stage_id, 'Stufe', { max: 64 });
+  if (b.stage_id !== undefined) out.stage_id = str(b.stage_id, 'Stage', { max: 64 });
   return out;
 }
 
@@ -307,28 +307,28 @@ export function parseBotOutput(raw: string): Parsed<BotOutput> {
   try {
     v = JSON.parse(String(raw ?? '').trim());
   } catch {
-    return { ok: false, error: 'Kein gültiges JSON' };
+    return { ok: false, error: 'Not valid JSON' };
   }
   if (!isObj(v)) return { ok: false, error: 'JSON-Objekt erwartet' };
-  const keyErr = exactKeys(v, BOT_SCHEMA.required, 'Antwort');
+  const keyErr = exactKeys(v, BOT_SCHEMA.required, 'Answer');
   if (keyErr) return { ok: false, error: keyErr };
   const { reply, confidence, handoff, handoff_reason, lead, buying_intent, intent_summary } = v as Record<string, unknown>;
-  if (typeof reply !== 'string' || reply.length > 1500) return { ok: false, error: 'reply ungültig' };
-  if (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) return { ok: false, error: 'confidence ungültig' };
-  if (typeof handoff !== 'boolean') return { ok: false, error: 'handoff ungültig' };
-  if (typeof handoff_reason !== 'string' || handoff_reason.length > 300) return { ok: false, error: 'handoff_reason ungültig' };
-  if (typeof buying_intent !== 'boolean') return { ok: false, error: 'buying_intent ungültig' };
-  if (typeof intent_summary !== 'string' || intent_summary.length > 300) return { ok: false, error: 'intent_summary ungültig' };
+  if (typeof reply !== 'string' || reply.length > 1500) return { ok: false, error: 'Invalid reply' };
+  if (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) return { ok: false, error: 'Invalid confidence' };
+  if (typeof handoff !== 'boolean') return { ok: false, error: 'Invalid handoff' };
+  if (typeof handoff_reason !== 'string' || handoff_reason.length > 300) return { ok: false, error: 'Invalid handoff_reason' };
+  if (typeof buying_intent !== 'boolean') return { ok: false, error: 'Invalid buying_intent' };
+  if (typeof intent_summary !== 'string' || intent_summary.length > 300) return { ok: false, error: 'Invalid intent_summary' };
   if (!handoff && !reply.trim()) return { ok: false, error: 'reply leer' };
-  if (!isObj(lead)) return { ok: false, error: 'lead ungültig' };
+  if (!isObj(lead)) return { ok: false, error: 'Invalid lead' };
   const leadErr = exactKeys(lead, ['first_name', 'last_name', 'email', 'phone'], 'lead');
   if (leadErr) return { ok: false, error: leadErr };
   for (const k of ['first_name', 'last_name', 'email', 'phone']) if (typeof lead[k] !== 'string' || (lead[k] as string).length > 200) return { ok: false, error: `lead.${k} ungültig` };
   const l = Object.fromEntries(Object.entries(lead).map(([k, x]) => [k, String(x).trim()])) as unknown as BotLead;
-  if (l.email && !EMAIL_RE.test(l.email)) return { ok: false, error: 'lead.email ungültig' };
-  if (l.phone && !PHONE_RE.test(l.phone)) return { ok: false, error: 'lead.phone ungültig' };
-  if (l.first_name && !NAME_RE.test(l.first_name)) return { ok: false, error: 'lead.first_name ungültig' };
-  if (l.last_name && !NAME_RE.test(l.last_name)) return { ok: false, error: 'lead.last_name ungültig' };
+  if (l.email && !EMAIL_RE.test(l.email)) return { ok: false, error: 'Invalid lead.email' };
+  if (l.phone && !PHONE_RE.test(l.phone)) return { ok: false, error: 'Invalid lead.phone' };
+  if (l.first_name && !NAME_RE.test(l.first_name)) return { ok: false, error: 'Invalid lead.first_name' };
+  if (l.last_name && !NAME_RE.test(l.last_name)) return { ok: false, error: 'Invalid lead.last_name' };
   return { ok: true, value: { reply: reply.trim(), confidence, handoff, handoff_reason: handoff_reason.trim(), lead: l, buying_intent, intent_summary: intent_summary.trim() } };
 }
 
@@ -337,13 +337,13 @@ export function parseSummary(raw: string): Parsed<{ summary: string; next_step: 
   try {
     v = JSON.parse(String(raw ?? '').trim());
   } catch {
-    return { ok: false, error: 'Kein gültiges JSON' };
+    return { ok: false, error: 'Not valid JSON' };
   }
   if (!isObj(v)) return { ok: false, error: 'JSON-Objekt erwartet' };
   const keyErr = exactKeys(v, ['summary', 'next_step'], 'Zusammenfassung');
   if (keyErr) return { ok: false, error: keyErr };
-  if (typeof v.summary !== 'string' || !v.summary.trim() || v.summary.length > 3000) return { ok: false, error: 'summary ungültig' };
-  if (typeof v.next_step !== 'string' || v.next_step.length > 1000) return { ok: false, error: 'next_step ungültig' };
+  if (typeof v.summary !== 'string' || !v.summary.trim() || v.summary.length > 3000) return { ok: false, error: 'Invalid summary' };
+  if (typeof v.next_step !== 'string' || v.next_step.length > 1000) return { ok: false, error: 'Invalid next_step' };
   return { ok: true, value: { summary: v.summary.trim(), next_step: v.next_step.trim() } };
 }
 
@@ -450,7 +450,7 @@ export function transcript(messages: MsgLike[], tz: string, max = 20): string {
   if (!real.length) return '<verlauf>\n(noch keine Nachrichten)\n</verlauf>';
   const fmt = new Intl.DateTimeFormat('de-DE', { timeZone: tz, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const lines = real.map((m) => {
-    const who = m.direction === 'in' ? 'Kunde' : isBotSource(m.source) ? 'Assistent (KI)' : 'Team';
+    const who = m.direction === 'in' ? 'Customer' : isBotSource(m.source) ? 'Assistent (KI)' : 'Team';
     const subject = m.subject ? `Betreff: ${m.subject}\n` : '';
     return `[${fmt.format(new Date(m.created_at))} · ${CHANNEL_LABEL[m.channel] ?? m.channel} · ${who}]\n${subject}${clip(plain(m.body), 1500)}`;
   });

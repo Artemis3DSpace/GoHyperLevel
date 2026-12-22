@@ -11,7 +11,7 @@ import type { Tool } from './mcp.js';
 /**
  * Google reviews in Reputation: once a day the place's rating, review count and newest reviews are
  * read and stored (deduplicated). New low ratings notify the team and every new review fires the
- * workflow trigger "Neue Google-Bewertung". Source: the Business Profile API when the sub-account has
+ * workflow trigger "New Google review". Source: the Business Profile API when the sub-account has
  * connected its Google account (google-business module: all reviews, replies, posts), otherwise the
  * Places API (New) with an API key (5 newest reviews, no replying – the UI links to Google instead).
  */

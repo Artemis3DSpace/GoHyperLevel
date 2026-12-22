@@ -70,7 +70,7 @@ export const systemMailsModule: Module = {
       if (!d) throw notFound('Unbekannte System-Mail');
       const subject = str(ctx.body?.subject, 'Betreff', { required: true, max: 200 });
       const body = str(ctx.body?.body, 'Text', { required: true, max: 5000 });
-      if (!/\{\{\s*link\s*\}\}/.test(body)) throw bad('Der Text muss {{link}} enthalten – sonst kann sich niemand anmelden');
+      if (!/\{\{\s*link\s*\}\}/.test(body)) throw bad('The text must contain {{link}}, otherwise nobody can sign in');
       await db.run('INSERT INTO system_mail_texts (key, subject, body, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET subject = excluded.subject, body = excluded.body, updated_at = excluded.updated_at', ctx.params.key, subject, body, now());
       return { ok: true };
     });

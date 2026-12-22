@@ -27,7 +27,7 @@ export const KIND_KEYS = Object.keys(RECYCLE_KINDS) as RecycleKind[];
 export const isKind = (k: unknown): k is RecycleKind => typeof k === 'string' && k in RECYCLE_KINDS;
 export const SOCIAL_KINDS: RecycleKind[] = ['linkedin', 'x_thread', 'instagram', 'facebook'];
 
-export const LANGUAGES: Record<string, string> = { auto: 'Language of the video', de: 'Deutsch', en: 'Englisch', es: 'Spanisch', fr: 'Französisch', it: 'Italienisch', nl: 'Niederländisch' };
+export const LANGUAGES: Record<string, string> = { auto: 'Language of the video', de: 'Deutsch', en: 'Englisch', es: 'Spanisch', fr: 'French', it: 'Italienisch', nl: 'Dutch' };
 
 // --- transcript ---------------------------------------------------------------------------------
 
@@ -174,7 +174,7 @@ export function parseJsonAnswer(text: string): any {
   } catch {
     const m = t.match(/\{[\s\S]*\}/);
     if (m) return JSON.parse(m[0]);
-    throw new Error('Die KI hat kein gültiges JSON geliefert');
+    throw new Error('The AI did not return valid JSON');
   }
 }
 
@@ -301,7 +301,7 @@ export function newsletterDesign(c: Record<string, any>, media: { videoUrl: stri
   if (media.videoUrl && media.videoThumb) one(newBlock('video', { url: media.videoUrl, thumbnail: media.videoThumb, alt: 'Video ansehen', caption: '▶ Video ansehen' }));
   if (c.takeaways?.length) {
     one(
-      newBlock('heading', { text: c.takeaways.length === 3 ? 'The 3 most important points' : 'Die wichtigsten Punkte', level: 2 }),
+      newBlock('heading', { text: c.takeaways.length === 3 ? 'The 3 most important points' : 'Tuee wmetigsten Points', level: 2 }),
       newBlock('text', { text: c.takeaways.map((t: any, i: number) => `**${i + 1}. ${t.title}**\n${t.text}`).join('\n\n') }),
     );
   }

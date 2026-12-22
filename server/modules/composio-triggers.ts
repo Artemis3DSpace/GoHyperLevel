@@ -69,7 +69,7 @@ export const composioTriggersModule: Module = {
 
     const composio = (): ComposioApi => {
       const c = app.services.composio as ComposioApi | undefined;
-      if (!c) throw new HttpError(404, 'Das Composio-Modul ist nicht installiert.');
+      if (!c) throw new HttpError(404, 'The Composio module is not installed.');
       return c;
     };
     const out = (r: any) => ({
@@ -89,7 +89,7 @@ export const composioTriggersModule: Module = {
     });
     const getRow = async (loc: string, tid: string) => {
       const r = (await db.get('SELECT * FROM composio_triggers WHERE id = ? AND location_id = ?', tid, loc));
-      if (!r) throw notFound('Auslöser nicht gefunden');
+      if (!r) throw notFound('Trigger not found');
       return r;
     };
     const customKeys = async (loc: string) => (await db.all('SELECT key FROM custom_fields WHERE location_id = ?', loc)).map((r) => String(r.key));
@@ -130,9 +130,9 @@ export const composioTriggersModule: Module = {
       const c = composio();
       const info = (await c.requireKey(loc));
       const conn = (await c.activeConnection(loc, toolkit, info.scope));
-      if (!conn) throw new HttpError(409, 'Diese App ist in diesem Sub-Account nicht verbunden (Apps → Composio → Verbinden).');
+      if (!conn) throw new HttpError(409, 'This app is not connected to this sub-account (Apps → Composio → Connect).');
       const type = await c.call(() => c.client(info).getTriggerType(slug));
-      if (type.toolkit && type.toolkit.toLowerCase() !== toolkit) throw bad('Das Ereignis gehört zu einer anderen App.');
+      if (type.toolkit && type.toolkit.toLowerCase() !== toolkit) throw bad('The event belongs to a different app.');
       const { args: config, errors } = coerceArgs(type.config, ctx.body.config ?? {});
       if (errors.length) throw bad(`Einstellungen passen nicht: ${errors.slice(0, 6).join('; ')}`);
       const mapping = await mappingOf(loc, ctx.body.mapping);
@@ -167,7 +167,7 @@ export const composioTriggersModule: Module = {
       if (ctx.body.mapping !== undefined) patch.mapping = JSON.stringify((await mappingOf(ctx.locationId, ctx.body.mapping)));
       if (ctx.body.tags !== undefined) patch.tags = JSON.stringify(cleanTags(ctx.body.tags));
       if (ctx.body.status !== undefined) {
-        if (!['active', 'paused'].includes(ctx.body.status)) throw bad('Unbekannter Status');
+        if (!['active', 'paused'].includes(ctx.body.status)) throw bad('Status unknown');
         const c = composio();
         const info = (await c.requireKey(ctx.locationId));
         if (r.composio_id) await c.client(info).setTriggerStatus(r.composio_id, ctx.body.status === 'active').catch(fail);
@@ -239,7 +239,7 @@ export const composioTriggersModule: Module = {
       const { input, tags } = contactFrom(data, JSON.parse(row.mapping || '[]'), JSON.parse(row.tags || '[]'));
       await db.run('UPDATE composio_triggers SET events = events + 1, last_event_at = ?, last_error = ? WHERE id = ?', now(), '', row.id);
       if (!input.email && !input.phone) {
-        await record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug || ev.type, status: 'no_contact', detail: 'Keine E-Mail oder Telefonnummer im Ereignis – Feldzuordnung prüfen', payload: data });
+        await record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug || ev.type, status: 'no_contact', detail: 'No email address or telephone number in the event – check field mapping', payload: data });
         return null;
       }
       const { contact } = (await upsertContact(app, row.location_id, input, { source: `App: ${row.toolkit_name || row.toolkit}`, tags }));
@@ -258,7 +258,7 @@ export const composioTriggersModule: Module = {
       const h = { id: String(ctx.req.headers['webhook-id'] ?? ''), timestamp: String(ctx.req.headers['webhook-timestamp'] ?? ''), signature: String(ctx.req.headers['webhook-signature'] ?? '') };
       let ok = verifyWebhook(secret, h, ctx.rawBody);
       if (!ok && h.signature && (await c.refreshWebhookSecret(sk))) ok = verifyWebhook((await c.webhookSecret(sk)) ?? '', h, ctx.rawBody);
-      if (!ok) throw new HttpError(401, 'Signatur ungültig');
+      if (!ok) throw new HttpError(401, 'Invalid signature');
 
       const msgId = `${sk}:${h.id}`.slice(0, 300);
       // Composio retries deliveries: the webhook-id is processed once.
@@ -288,15 +288,15 @@ export const composioTriggersModule: Module = {
         }
         const row = ev.triggerId ? (await db.get('SELECT * FROM composio_triggers WHERE composio_id = ?', ev.triggerId)) : undefined;
         if (!row || !inScope(row.scope, row.location_id)) {
-          await record(msgId, { type: ev.triggerSlug || ev.type, status: 'ignored', detail: 'Unbekannter Auslöser' });
+          await record(msgId, { type: ev.triggerSlug || ev.type, status: 'ignored', detail: 'Unknown cause' });
           return { ok: true, ignored: true };
         }
         if (ev.userId && ev.userId !== (await userIdFor(row.location_id))) {
-          await record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug, status: 'ignored', detail: 'Ereignis gehört zu einem anderen Sub-Account' });
+          await record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug, status: 'ignored', detail: 'The event belongs to a different sub-account' });
           return { ok: true, ignored: true };
         }
         if (row.status !== 'active') {
-          await record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug, status: 'ignored', detail: 'Auslöser pausiert', payload: ev.data });
+          await record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug, status: 'ignored', detail: 'Trigger paused', payload: ev.data });
           return { ok: true, ignored: true };
         }
         const contactId = (await handle(row, ev, msgId));
@@ -322,7 +322,7 @@ function workflowRecipes(app: App) {
       trigger: { type: APP_EVENT, config: {} },
       steps: [
         { type: 'add_tag', tags: ['app-event'] },
-        { type: 'create_task', title: 'Check new event from {{event.app}} for {{contact.name}}', due_in_days: 0 },
+        { type: 'create_task', title: 'Check out the new event from {{event.app}} for {{contact.name}}', due_in_days: 0 },
       ],
     },
   };

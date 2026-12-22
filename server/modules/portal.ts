@@ -533,7 +533,7 @@ ${modules || '<div class="panel empty"><p class="muted">This course has no lesso
       const p = (await resolve(ctx.params.p));
       if (!p) return unknownPortal();
       if (!sameOrigin(ctx)) return loginPage(p, { error: 'Please reload the page and try again.', status: 403 });
-      if (ipLimited(ctx.ip)) return loginPage(p, { error: 'Zu viele Versuche – bitte in ein paar Minuten noch einmal.', status: 429 });
+      if (ipLimited(ctx.ip)) return loginPage(p, { error: 'Too many attempts – please try again in a few minutes.', status: 429 });
       const email = normalizeEmail(ctx.body?.email);
       if (!EMAIL_RE.test(email) || email.length > 200) return loginPage(p, { error: 'Please enter a valid email address.', email: String(ctx.body?.email ?? '').slice(0, 200), status: 400, next: safeNext(p, ctx.body?.next) });
       // Same answer whether or not the address is known (no account guessing).

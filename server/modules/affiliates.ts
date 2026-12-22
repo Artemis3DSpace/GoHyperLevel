@@ -31,7 +31,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_list_affiliates',
     title: 'Affiliates auflisten',
-    description: 'Affiliates eines Projekts mit Programm, Status, Code/Link und Zahlen: Klicks, Leads, Verkäufe, Umsatz, Provision offen/freigegeben/ausgezahlt. Filter: program_id, status (pending|active|blocked).',
+    description: 'Affiliates of a project, showing programme, status, code/link and figures: clicks, leads, sales, turnover, commission (pending/approved/paid out). Filters: program_id, status (pending|active|blocked).',
     inputSchema: {
       type: 'object',
       properties: { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' }, program_id: { type: 'string' }, status: { type: 'string', enum: ['pending', 'active', 'blocked'] } },
@@ -163,15 +163,15 @@ export const affiliatesModule: Module = {
     // --- creating affiliates (admin or public sign-up) --------------------------------------------
     async function createAffiliate(p: any, input: Record<string, any>, source: 'manual' | 'signup') {
       const email = normalizeEmail(input.email);
-      if (!EMAIL_RE.test(email) || email.length > 200) throw bad('Bitte eine gültige E-Mail-Adresse angeben');
-      if ((await db.get('SELECT id FROM affiliates WHERE program_id = ? AND email = ?', p.id, email))) throw bad('Diese E-Mail ist in diesem Programm schon angemeldet');
+      if (!EMAIL_RE.test(email) || email.length > 200) throw bad('Please enter a valid email address');
+      if ((await db.get('SELECT id FROM affiliates WHERE program_id = ? AND email = ?', p.id, email))) throw bad('This email address is already registered in this programme');
       const name = str(input.name, 'Name', { max: 120 });
       let code = input.code ? cleanRef(input.code) : '';
-      if (code && code.length < 3) throw bad('Code: mindestens 3 Zeichen (a–z, 0–9, - und _)');
+      if (code && code.length < 3) throw bad('Code: at least 3 characters (a–z, 0–9, - and _)');
       if (code && (await db.get('SELECT id FROM affiliates WHERE location_id = ? AND code = ?', p.location_id, code))) throw bad('Code schon vergeben');
       code ||= await uniqueCode(p.location_id, name || email.split('@')[0]);
       const iban = cleanIban(input.iban);
-      if (iban && !validIban(iban)) throw bad('IBAN ist ungültig');
+      if (iban && !validIban(iban)) throw bad('The IBAN is invalid');
       const { contact } = (await upsertContact(app, p.location_id, { name, email }, { source: 'Affiliate-Programm', tags: ['affiliate'] }));
       const status = source === 'manual' ? (['pending', 'active', 'blocked'].includes(input.status) ? input.status : 'active') : p.auto_approve ? 'active' : 'pending';
       const row = {
@@ -187,7 +187,7 @@ export const affiliatesModule: Module = {
         iban,
         bic: str(input.bic, 'BIC', { max: 11 }).toUpperCase(),
         paypal_email: normalizeEmail(input.paypal_email),
-        notes: str(input.notes, 'Notiz', { max: 2000 }),
+        notes: str(input.notes, 'Note', { max: 2000 }),
         source,
         created_at: now(),
         updated_at: now(),
@@ -237,7 +237,7 @@ export const affiliatesModule: Module = {
         if (!a || Date.now() - Date.parse(t.created_at) > Number(a.cookie_days) * 864e5) continue;
         const self = a.contact_id === contactId || (!!contact?.email && contact.email === a.email);
         if (self) {
-          await logActivity(app, locationId, contactId, 'affiliate.self_referral', `Eigenempfehlung von Affiliate ${a.code} nicht gezählt`);
+          await logActivity(app, locationId, contactId, 'affiliate.self_referral', `Self-referral from Affiliate ${a.code} not counted`);
           continue;
         }
         candidates.push({ t, a });
@@ -246,7 +246,7 @@ export const affiliatesModule: Module = {
       const latest = candidates[candidates.length - 1];
       const pick = latest.a.attribution === 'first' ? candidates[0] : latest;
       if (!(await db.run('INSERT OR IGNORE INTO affiliate_referrals (location_id, contact_id, affiliate_id, program_id, touch_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', locationId, contactId, pick.a.id, pick.a.program_id, pick.t.created_at, now())).changes) return;
-      await logActivity(app, locationId, contactId, 'affiliate.referred', `Geworben von Affiliate ${pick.a.name || pick.a.code} (${pick.a.code})`);
+      await logActivity(app, locationId, contactId, 'affiliate.referred', `Referred by Affiliate ${pick.a.name || pick.a.code} (${pick.a.code})`);
       // A purchase that paid a moment before the visit was linked (event order) still counts.
       for (const inv of (await db.all("SELECT id FROM invoices WHERE location_id = ? AND contact_id = ? AND status = 'paid' AND paid_at > ?", locationId, contactId, new Date(Date.now() - 10 * 60_000).toISOString()))) await commissionForInvoice(locationId, inv.id);
     }
@@ -292,7 +292,7 @@ export const affiliatesModule: Module = {
         c.id, c.location_id, c.program_id, c.affiliate_id, c.contact_id, c.invoice_id, c.kind, c.base_cents, c.amount_cents, c.amount_cents, c.currency, c.status, c.note, c.created_at,
       )).changes)
         return;
-      if (a.contact_id) await logActivity(app, locationId, a.contact_id, 'affiliate.commission_created', `Provision ${money(amount, c.currency)} für ${c.note}`);
+      if (a.contact_id) await logActivity(app, locationId, a.contact_id, 'affiliate.commission_created', `Commission ${money(amount, c.currency)} for ${c.note}`);
       app.events.emit(locationId, 'affiliate.commission_created', { contactId: a.contact_id, affiliateId: a.id, programId: p.id, commissionId: c.id, amount_cents: amount, currency: c.currency, kind: c.kind, customerId: inv.contact_id, invoiceId: inv.id });
     }
     app.events.on('invoice.paid', async (e) => {
@@ -325,7 +325,7 @@ export const affiliatesModule: Module = {
       await db.run(
         `INSERT INTO affiliate_commissions (id, location_id, program_id, affiliate_id, contact_id, invoice_id, kind, base_cents, amount_cents, currency, status, note, reversal_of, created_at, approved_at)
          VALUES (?, ?, ?, ?, ?, ?, 'clawback', 0, ?, ?, 'approved', ?, ?, ?, ?)`,
-        id(), c.location_id, c.program_id, c.affiliate_id, c.contact_id, rows.length ? c.invoice_id : null, want, c.currency, `Rückbuchung: ${c.note} (${why})`.slice(0, 300), rows.length ? null : c.id, now(), now(),
+        id(), c.location_id, c.program_id, c.affiliate_id, c.contact_id, rows.length ? c.invoice_id : null, want, c.currency, `Reversal: ${c.note} (${why})`.slice(0, 300), rows.length ? null : c.id, now(), now(),
       );
     }
 
@@ -335,7 +335,7 @@ export const affiliatesModule: Module = {
       const clawed = (await clawbacksOf(c)).length > 0;
       const adj = refundAdjustment(clawed ? { ...c, payout_id: c.payout_id ?? 'clawed' } : c, refunded, total);
       if (adj.action === 'reverse') await db.run(`UPDATE affiliate_commissions SET status = 'reversed', reversed_at = ?, note = ? WHERE id = ?`, now(), `${c.note} · storniert (${why})`.slice(0, 300), c.id);
-      else if (adj.action === 'reduce') await db.run('UPDATE affiliate_commissions SET amount_cents = ?, note = ? WHERE id = ?', adj.amount, `${c.note} · gekürzt (${why})`.slice(0, 300), c.id);
+      else if (adj.action === 'reduce') await db.run('UPDATE affiliate_commissions SET amount_cents = ?, note = ? WHERE id = ?', adj.amount, `${c.note} · abridged (${why})`.slice(0, 300), c.id);
       else if (adj.action === 'clawback') await clawback(c, adj.amount, why);
     }
     const commissionsOf = async (locationId: string, invoiceId: string) => (await db.all<any>("SELECT * FROM affiliate_commissions WHERE location_id = ? AND invoice_id = ? AND kind != 'clawback'", locationId, invoiceId));
@@ -364,7 +364,7 @@ export const affiliatesModule: Module = {
     // A Stornorechnung takes all of it back (the tick below is the fallback for invoices voided another way).
     app.events.on('invoice.cancelled', async (e) => {
       const inv = e.data.invoice;
-      if (inv?.id) await applyRefund(e.locationId, inv.id, 1, 1, 'Rechnung storniert');
+      if (inv?.id) await applyRefund(e.locationId, inv.id, 1, 1, 'Invoice cancelled');
     });
     app.events.on('payment.refunded', async (e) => {
       if (!e.data.invoiceId) return;
@@ -379,7 +379,7 @@ export const affiliatesModule: Module = {
         `SELECT c.location_id, c.invoice_id, i.total_cents FROM affiliate_commissions c JOIN invoices i ON i.id = c.invoice_id
          WHERE c.kind != 'clawback' AND i.status = 'void' AND c.status != 'reversed' AND NOT EXISTS (SELECT 1 FROM affiliate_commissions x WHERE x.reversal_of = c.id)`,
       )))
-        await applyRefund(c.location_id, c.invoice_id, c.total_cents || 1, c.total_cents || 1, 'Rechnung storniert');
+        await applyRefund(c.location_id, c.invoice_id, c.total_cents || 1, c.total_cents || 1, 'Invoice cancelled');
       for (const p of (await db.all('SELECT id, hold_days FROM affiliate_programs WHERE hold_days > 0')))
         await db.run(`UPDATE affiliate_commissions SET status = 'approved', approved_at = ? WHERE program_id = ? AND status = 'pending' AND created_at < ?`, now(), p.id, new Date(Date.now() - p.hold_days * 864e5).toISOString());
       await db.run('DELETE FROM affiliate_login_tokens WHERE expires_at < ?', new Date(Date.now() - 864e5).toISOString());
@@ -426,7 +426,7 @@ export const affiliatesModule: Module = {
       if (b.hold_days !== undefined) out.hold_days = Math.min(Math.max(Math.round(num(b.hold_days, 0)), 0), 365);
       if (b.landing_url !== undefined) {
         const u = str(b.landing_url, 'Ziel-Link', { max: 500 });
-        if (u && !/^https?:\/\/[^\s]+$/i.test(u)) throw bad('Ziel-Link: bitte mit https:// angeben');
+        if (u && !/^https?:\/\/[^\s]+$/i.test(u)) throw bad('Destination link: please specify using https://');
         out.landing_url = u;
       }
       for (const k of ['public_signup', 'auto_approve', 'active']) if (b[k] !== undefined) out[k] = b[k] ? 1 : 0;
@@ -444,7 +444,7 @@ export const affiliatesModule: Module = {
     router.post('/api/affiliates/programs', 'location', async (ctx) => {
       const fields = cleanProgram(ctx.body ?? {});
       let slug = slugify(ctx.body?.slug || fields.name);
-      for (let i = 2; (await db.get('SELECT id FROM affiliate_programs WHERE slug = ?', slug)); i++) slug = `${slugify(ctx.body?.slug || fields.name)}-${i}`;
+      for (let i = 2; (await db.get('SELECT id FROM affiliate_programs WHERE slug = ?', slug)); i++) slug = `${slugify(ctx.body?.slug || fields.name)}–${i}`;
       const row = { id: id(), location_id: ctx.locationId, slug, commission_type: 'percent', commission_value: 20, attribution: 'last', cookie_days: 30, recurring: 0, payout_threshold_cents: 5000, hold_days: 0, landing_url: '', public_signup: 1, auto_approve: 0, active: 1, terms: '', ...fields, created_at: now(), updated_at: now() };
       await db.insert('affiliate_programs', row);
       return programOut((await program(row.id)));
@@ -455,7 +455,7 @@ export const affiliatesModule: Module = {
       const patch = cleanProgram(ctx.body ?? {}, p);
       if (ctx.body?.slug !== undefined) {
         const slug = slugify(String(ctx.body.slug));
-        if ((await db.get('SELECT id FROM affiliate_programs WHERE slug = ? AND id != ?', slug, p.id))) throw bad('Adresse schon vergeben');
+        if ((await db.get('SELECT id FROM affiliate_programs WHERE slug = ? AND id != ?', slug, p.id))) throw bad('Address already taken');
         patch.slug = slug;
       }
       await db.update('affiliate_programs', p.id, { ...patch, updated_at: now() });
@@ -483,10 +483,10 @@ export const affiliatesModule: Module = {
     });
     router.post('/api/affiliates/commissions', 'location', async (ctx) => {
       const a = (await affiliate(String(ctx.body?.affiliate_id ?? ''), ctx.locationId));
-      if (!a) throw bad('Affiliate wählen');
+      if (!a) throw bad('Select an affiliate');
       const amount = Math.round(num(ctx.body?.amount_cents, 0));
-      if (!amount) throw bad('Betrag fehlt');
-      const row = { id: id(), location_id: ctx.locationId, program_id: a.program_id, affiliate_id: a.id, kind: 'manual', base_cents: 0, amount_cents: amount, currency: 'EUR', status: 'approved', note: str(ctx.body?.note, 'Notiz', { max: 300 }) || 'Manuelle Buchung', created_at: now(), approved_at: now() };
+      if (!amount) throw bad('Amount missing');
+      const row = { id: id(), location_id: ctx.locationId, program_id: a.program_id, affiliate_id: a.id, kind: 'manual', base_cents: 0, amount_cents: amount, currency: 'EUR', status: 'approved', note: str(ctx.body?.note, 'Note', { max: 300 }) || 'Manuelle Buchung', created_at: now(), approved_at: now() };
       await db.insert('affiliate_commissions', row);
       return row;
     });
@@ -499,8 +499,8 @@ export const affiliatesModule: Module = {
     router.post('/api/affiliates/commissions/:id/reverse', 'location', async (ctx) => {
       const c = (await db.get('SELECT * FROM affiliate_commissions WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!c) throw notFound();
-      if (c.status === 'paid') throw bad('Schon ausgezahlt – bitte eine manuelle Gegenbuchung anlegen');
-      if (c.payout_id) throw bad('Steckt in einer offenen Auszahlung – erst die Auszahlung löschen');
+      if (c.status === 'paid') throw bad('Already paid out – please create a manual offsetting entry');
+      if (c.payout_id) throw bad('If you’re in the middle of an open payout – first cancel the payout');
       await db.run(`UPDATE affiliate_commissions SET status = 'reversed', reversed_at = ?, note = ? WHERE id = ?`, now(), `${c.note} · storniert${ctx.body?.note ? `: ${str(ctx.body.note, 'Grund', { max: 200 })}` : ''}`.slice(0, 300), c.id);
       return { ok: true };
     });
@@ -574,9 +574,9 @@ export const affiliatesModule: Module = {
     router.get('/api/affiliates/payouts/sepa.xml', 'location', async (ctx) => {
       const loc = (await app.location(ctx.locationId))!;
       const inv = loc.settings.invoices ?? {};
-      if (!inv.iban || !validIban(inv.iban)) throw bad('Für die SEPA-Datei fehlt deine IBAN (Einstellungen → Rechnungen)');
+      if (!inv.iban || !validIban(inv.iban)) throw bad('Your IBAN is missing from the SEPA file (Settings → Invoices)');
       const lines = (await payoutLines(ctx.locationId, idsOf(ctx))).filter((l) => l.method !== 'paypal');
-      if (!lines.some((l) => validIban(l.iban))) throw bad('Keine Auszahlung mit gültiger IBAN');
+      if (!lines.some((l) => validIban(l.iban))) throw bad('No payout with a valid IBAN');
       // Execution date = the next calendar day in the sub-account's zone (a UTC "tomorrow" is today between 00:00 and 02:00 in Berlin).
       const tomorrow = addDaysYmd((await today(app, ctx.locationId)), 1);
       const r = text(sepaXml({ name: loc.name, iban: inv.iban, bic: inv.bic }, lines, { msgId: `AFF-${Date.now()}`, executionDate: tomorrow }), 'application/xml; charset=utf-8');
@@ -610,7 +610,7 @@ export const affiliatesModule: Module = {
     });
     router.post('/api/affiliates', 'location', async (ctx) => {
       const p = (await program(String(ctx.body?.program_id ?? ''), ctx.locationId));
-      if (!p) throw bad('Programm wählen');
+      if (!p) throw bad('Select a programme');
       const row = (await createAffiliate(p, ctx.body ?? {}, 'manual'));
       return (await withStats('a.id = ?', row.id))[0];
     });
@@ -620,25 +620,25 @@ export const affiliatesModule: Module = {
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { updated_at: now() };
       if (b.status !== undefined) {
-        if (!['pending', 'active', 'blocked'].includes(b.status)) throw bad('Unbekannter Status');
+        if (!['pending', 'active', 'blocked'].includes(b.status)) throw bad('Status unknown');
         patch.status = b.status;
       }
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { max: 120 });
       if (b.code !== undefined) {
         const code = cleanRef(b.code);
-        if (code.length < 3) throw bad('Code: mindestens 3 Zeichen (a–z, 0–9, - und _)');
+        if (code.length < 3) throw bad('Code: at least 3 characters (a–z, 0–9, - and _)');
         if ((await db.get('SELECT id FROM affiliates WHERE location_id = ? AND code = ? AND id != ?', a.location_id, code, a.id))) throw bad('Code schon vergeben');
         patch.code = code;
       }
       if (b.iban !== undefined) {
         const iban = cleanIban(b.iban);
-        if (iban && !validIban(iban)) throw bad('IBAN ist ungültig');
+        if (iban && !validIban(iban)) throw bad('The IBAN is invalid');
         patch.iban = iban;
       }
       if (b.bic !== undefined) patch.bic = str(b.bic, 'BIC', { max: 11 }).toUpperCase();
       if (b.paypal_email !== undefined) patch.paypal_email = normalizeEmail(b.paypal_email);
       if (b.payout_method !== undefined) patch.payout_method = b.payout_method === 'paypal' ? 'paypal' : 'sepa';
-      if (b.notes !== undefined) patch.notes = str(b.notes, 'Notiz', { max: 2000 });
+      if (b.notes !== undefined) patch.notes = str(b.notes, 'Note', { max: 2000 });
       await db.update('affiliates', a.id, patch);
       if (patch.status === 'active' && a.status === 'pending' && a.contact_id) await logActivity(app, a.location_id, a.contact_id, 'affiliate.approved', 'Affiliate freigeschaltet');
       return (await withStats('a.id = ?', a.id))[0];
@@ -702,10 +702,10 @@ export const affiliatesModule: Module = {
       const raw = token(32);
       await db.insert('affiliate_login_tokens', { token_hash: sha256(raw), affiliate_id: a.id, created_at: now(), expires_at: new Date(Date.now() + LINK_TTL_MS).toISOString() });
       const link = `${portalUrl(p)}/auth?token=${encodeURIComponent(raw)}`;
-      const hello = a.name ? `Hallo ${a.name}` : 'Hallo';
+      const hello = a.name ? `Hello ${a.name}` : 'Hello';
       const r = await mailer(b.loc, {
         to: a.email,
-        subject: `Dein Login für das Partnerprogramm „${p.name}“`,
+        subject: `Your login details for the ‘${p.name}’ affiliate programme`,
         text: `${hello},\n\nhier ist dein Login-Link für das Partnerprogramm „${p.name}“:\n${link}\n\nDer Link gilt 30 Minuten und funktioniert genau einmal.\n\n${b.name}`,
         html: `<p>${escapeHtml(hello)},</p><p>mit diesem Link meldest du dich im Partnerbereich „${escapeHtml(p.name)}“ an:</p><p><a href="${escapeHtml(link)}" style="display:inline-block;background:${b.color};color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">Jetzt anmelden</a></p><p style="color:#64748b;font-size:13px">Der Link gilt 30 Minuten und funktioniert genau einmal.</p>`,
       });
@@ -741,11 +741,11 @@ ${p.public_signup ? `<p class="muted small">Noch kein Partner? <a href="${base(p
 
     const dashboard = async (p: any, a: any, notice = '') => {
       const s = (await withStats('a.id = ?', a.id))[0];
-      const comms = (await db.all('SELECT created_at, kind, amount_cents, currency, status FROM affiliate_commissions WHERE affiliate_id = ? ORDER BY created_at DESC LIMIT 50', a.id));
+      const comms = (await db.all('SELECT created_at, type, amount_cents, currency, status FROM affiliate_commissions WHERE affiliate_id = ? ORDER BY created_at DESC LIMIT 50', a.id));
       const payouts = (await db.all('SELECT created_at, amount_cents, currency, status, paid_at, method FROM affiliate_payouts WHERE affiliate_id = ? ORDER BY created_at DESC LIMIT 24', a.id));
       const pill = (st: string) => `<span class="pill${st === 'paid' || st === 'approved' ? ' ok' : st === 'reversed' ? ' off' : ''}">${escapeHtml(STATUS_DE[st] ?? st)}</span>`;
       const tile = (label: string, v: string) => `<div class="tile"><span class="muted small">${label}</span><b>${v}</b></div>`;
-      const kind = (k: string) => (k === 'recurring' ? 'Abo-Verlängerung' : k === 'clawback' ? 'Rückbuchung' : k === 'manual' ? 'Gutschrift' : 'Verkauf');
+      const kind = (k: string) => (k === 'recurring' ? 'Subscription renewal' : k === 'clawback' ? 'Chargeback' : k === 'manual' ? 'Gutschrift' : 'Verkauf');
       return page(p, {
         title: 'Partnerbereich',
         who: a,
@@ -755,7 +755,7 @@ ${p.public_signup ? `<p class="muted small">Noch kein Partner? <a href="${base(p
 ${a.status === 'pending' ? '<div class="panel"><strong>Deine Anmeldung wird geprüft.</strong> <span class="muted">Sobald sie freigegeben ist, zählen deine Klicks und Verkäufe.</span></div>' : ''}
 <div class="panel"><h2>Dein Link</h2><input class="copy" readonly value="${escapeHtml(s.link)}" aria-label="Dein Partner-Link">
 <p class="muted small" style="margin-bottom:0">Du kannst <code>?ref=${escapeHtml(a.code)}</code> auch an jede andere Seite von uns hängen. Dein Code: <strong>${escapeHtml(a.code)}</strong></p></div>
-<div class="tiles">${tile('Klicks', String(s.clicks))}${tile('Leads', String(s.leads))}${tile('Verkäufe', String(s.sales))}${tile('Provision offen', money(s.pending_cents))}${tile('Freigegeben', money(s.approved_cents))}${tile('Ausgezahlt', money(s.paid_cents))}</div>
+<div class="tiles">${tile('Klicks', String(s.clicks))}${tile('Leads', String(s.leads))}${tile('Sales', String(s.sales))}${tile('Provision offen', money(s.pending_cents))}${tile('Freigegeben', money(s.approved_cents))}${tile('Ausgezahlt', money(s.paid_cents))}</div>
 <div class="grid2"><div class="panel scroll"><h2>Provisionen</h2>${comms.length ? `<table><thead><tr><th>Datum</th><th>Art</th><th>Betrag</th><th>Status</th></tr></thead><tbody>${comms.map((c) => `<tr><td>${new Date(c.created_at).toLocaleDateString('de-DE')}</td><td>${kind(c.kind)}</td><td>${money(c.amount_cents, c.currency)}</td><td>${pill(c.status)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Noch keine Provisionen.</p>'}</div>
 <div class="panel scroll"><h2>Auszahlungen</h2>${payouts.length ? `<table><thead><tr><th>Datum</th><th>Betrag</th><th>Status</th></tr></thead><tbody>${payouts.map((o) => `<tr><td>${new Date(o.paid_at || o.created_at).toLocaleDateString('de-DE')}</td><td>${money(o.amount_cents, o.currency)}</td><td>${pill(o.status)}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">Noch keine Auszahlung. Ausgezahlt wird ab ${money(p.payout_threshold_cents)} freigegebener Provision.</p>`}</div></div>
 <div class="panel"><h2>Auszahlungsdaten</h2><form method="post" action="${base(p)}/settings">
@@ -779,7 +779,7 @@ ${a.status === 'pending' ? '<div class="panel"><strong>Deine Anmeldung wird gepr
     });
     const joinPage = (p: any, opts: { error?: string; values?: any; status?: number } = {}) =>
       page(p, {
-        title: 'Partner werden',
+        title: 'Become a partner',
         status: opts.status,
         body: `<div class="auth"><div class="panel"><h1>Partner werden</h1><p class="muted">${escapeHtml(terms(p))}</p>
 <form method="post" action="${base(p)}/join">
@@ -795,14 +795,14 @@ ${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button cl
       const p = (await bySlug(ctx.params.program));
       if (!p || !p.active || !p.public_signup) return unknown();
       const values = { name: String(ctx.body?.name ?? '').slice(0, 120), email: String(ctx.body?.email ?? '').slice(0, 200) };
-      if (!sameOrigin(ctx)) return joinPage(p, { error: 'Bitte die Seite neu laden und noch einmal versuchen.', values, status: 403 });
-      if (ctx.body?.website) return loginPage(p, { notice: 'Danke! Wir melden uns per E-Mail.' });
-      if (limited(`join:${ctx.ip}`, 5)) return joinPage(p, { error: 'Zu viele Versuche – bitte später noch einmal.', values, status: 429 });
-      if (!ctx.body?.accept) return joinPage(p, { error: 'Bitte die Bedingungen bestätigen.', values, status: 400 });
+      if (!sameOrigin(ctx)) return joinPage(p, { error: 'Please refresh the page and try again.', values, status: 403 });
+      if (ctx.body?.website) return loginPage(p, { notice: 'Thank you! We’ll get in touch by email.' });
+      if (limited(`join:${ctx.ip}`, 5)) return joinPage(p, { error: 'Too many attempts – please try again later.', values, status: 429 });
+      if (!ctx.body?.accept) return joinPage(p, { error: 'Please confirm the terms and conditions.', values, status: 400 });
       try {
         const a = (await createAffiliate(p, { name: values.name, email: values.email }, 'signup'));
         if (a.status === 'active') await sendLoginLink(a).catch((e) => console.error('[affiliates] login mail', e));
-        return loginPage(p, { notice: a.status === 'active' ? 'Willkommen! Dein Login-Link ist per E-Mail unterwegs.' : 'Danke für deine Anmeldung! Wir prüfen sie und melden uns per E-Mail.' });
+        return loginPage(p, { notice: a.status === 'active' ? 'Welcome! Your login link has been sent to you by email.' : 'Thank you for registering! We’ll review your registration and get back to you by email.' });
       } catch (e) {
         return joinPage(p, { error: (e as Error).message, values, status: 400 });
       }
@@ -810,14 +810,14 @@ ${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button cl
     router.post('/affiliate/:program/login', 'public', async (ctx) => {
       const p = (await bySlug(ctx.params.program));
       if (!p || !p.active) return unknown();
-      if (!sameOrigin(ctx)) return loginPage(p, { error: 'Bitte die Seite neu laden und noch einmal versuchen.', status: 403 });
-      if (limited(`login:${ctx.ip}`, 20)) return loginPage(p, { error: 'Zu viele Versuche – bitte in ein paar Minuten noch einmal.', status: 429 });
+      if (!sameOrigin(ctx)) return loginPage(p, { error: 'Please refresh the page and try again.', status: 403 });
+      if (limited(`login:${ctx.ip}`, 20)) return loginPage(p, { error: 'Too many attempts – please try again in a few minutes.', status: 429 });
       const email = normalizeEmail(ctx.body?.email);
-      if (!EMAIL_RE.test(email)) return loginPage(p, { error: 'Bitte eine gültige E-Mail-Adresse eingeben.', status: 400 });
+      if (!EMAIL_RE.test(email)) return loginPage(p, { error: 'Please enter a valid email address.', status: 400 });
       const a = (await db.get("SELECT * FROM affiliates WHERE program_id = ? AND email = ? AND status != 'blocked'", p.id, email));
       // Same answer either way (no guessing who is a partner); at most 3 links per 15 minutes.
       if (a && !limited(`mail:${a.id}`, 3)) await sendLoginLink(a).catch((e) => console.error('[affiliates] login mail', e));
-      return loginPage(p, { notice: `Wenn ${email} als Partner angemeldet ist, kommt gleich ein Login-Link per E-Mail.` });
+      return loginPage(p, { notice: `If ${email} is registered as a partner, a login link will be sent by email straight away.` });
     });
     const tokenRow = async (raw: string) => (raw ? (await db.get('SELECT * FROM affiliate_login_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?', sha256(raw), now())) : undefined);
     // Opening the link only shows a button, so mail scanners cannot use it up.
@@ -827,7 +827,7 @@ ${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button cl
       const raw = String(ctx.query.get('token') ?? '');
       const row = (await tokenRow(raw));
       const a = row && (await affiliate(row.affiliate_id));
-      if (!a || a.program_id !== p.id) return loginPage(p, { error: 'Dieser Link ist abgelaufen oder wurde schon benutzt.', status: 400 });
+      if (!a || a.program_id !== p.id) return loginPage(p, { error: 'This link has expired or has already been used.', status: 400 });
       return page(p, { title: 'Anmelden', body: `<div class="auth"><div class="panel"><h1>Willkommen zurück</h1><p class="muted">Angemeldet wirst du als <strong>${escapeHtml(a.email)}</strong>.</p><form method="post" action="${base(p)}/auth"><input type="hidden" name="token" value="${escapeHtml(raw)}"><button class="btn wide">Jetzt anmelden</button></form></div></div>` });
     });
     router.post('/affiliate/:program/auth', 'public', async (ctx) => {
@@ -837,7 +837,7 @@ ${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button cl
       const row = (await tokenRow(raw));
       const a = row && (await affiliate(row.affiliate_id));
       if (!sameOrigin(ctx) || !a || a.program_id !== p.id || !(await db.run('UPDATE affiliate_login_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', now(), row.token_hash)).changes)
-        return loginPage(p, { error: 'Dieser Link ist abgelaufen oder wurde schon benutzt.', status: 400 });
+        return loginPage(p, { error: 'This link has expired or has already been used.', status: 400 });
       const sid = token(32);
       await db.insert('affiliate_sessions', { token_hash: sha256(sid), affiliate_id: a.id, created_at: now(), expires_at: new Date(Date.now() + SESSION_DAYS * 864e5).toISOString() });
       // Clicks from the partner's own connection are not counted (self-referral).
@@ -859,9 +859,9 @@ ${opts.error ? `<p class="err">${escapeHtml(opts.error)}</p>` : ''}<p><button cl
       const a = (await memberOf(ctx, p));
       if (!a || !sameOrigin(ctx)) return redirect(base(p), 303);
       const iban = cleanIban(ctx.body?.iban);
-      if (iban && !validIban(iban)) return dashboard(p, a, 'Die IBAN ist ungültig – bitte prüfen.');
+      if (iban && !validIban(iban)) return dashboard(p, a, 'The IBAN is invalid – please check it.');
       await db.update('affiliates', a.id, { payout_method: ctx.body?.payout_method === 'paypal' ? 'paypal' : 'sepa', iban, bic: String(ctx.body?.bic ?? '').trim().toUpperCase().slice(0, 11), paypal_email: normalizeEmail(ctx.body?.paypal_email).slice(0, 200), updated_at: now() });
-      return dashboard(p, (await affiliate(a.id)), 'Gespeichert.');
+      return dashboard(p, (await affiliate(a.id)), 'Saved.');
     });
   },
 };

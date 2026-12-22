@@ -62,7 +62,7 @@ export function cleanOptions(input: Record<string, unknown> | undefined, cur: Pa
   const o: SyncOptions = { ...DEFAULT_OPTIONS, ...cur };
   const b = input ?? {};
   if (b.contact_match !== undefined) {
-    if (b.contact_match !== 'auto' && b.contact_match !== 'collective') throw new Error('Kontakt-Abgleich: auto oder collective');
+    if (b.contact_match !== 'auto' && b.contact_match !== 'collective') throw new Error('Contact matching: auto or collective');
     o.contact_match = b.contact_match;
   }
   if (b.customer_number_field !== undefined) {
@@ -73,7 +73,7 @@ export function cleanOptions(input: Record<string, unknown> | undefined, cur: Pa
   for (const k of ['push_credit_notes', 'pull_payments', 'attach_pdf', 'mark_sent'] as const) if (b[k] !== undefined) o[k] = !!b[k];
   if (b.category_id !== undefined) {
     const c = String(b.category_id ?? '').trim() || LEX_REVENUE_CATEGORY;
-    if (!UUID.test(c)) throw new Error('Buchungskategorie: eine ID wie 8f8664a8-fd86-11e1-a21f-0800200c9a66');
+    if (!UUID.test(c)) throw new Error('Booking category: an ID such as 8f8664a8-fd86-11e1-a21f-0800200c9a66');
     o.category_id = c.toLowerCase();
   }
   for (const k of ['sev_user_id', 'unity_id'] as const) {

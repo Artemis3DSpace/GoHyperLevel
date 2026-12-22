@@ -86,8 +86,8 @@ const fmtValue = (f: ConfigField, v: unknown): string => {
   if (f.type === 'multi' && Array.isArray(v)) return v.join(', ') || '–';
   if (f.type === 'list') return `${(v as unknown[]).length} Einträge`;
   if (f.type === 'json') return 'eigene Abfrage';
-  if (f.type === 'textarea') return 'geändert';
-  if (f.type === 'select' && f.optionsFrom) return 'gewählt';
+  if (f.type === 'textarea') return 'changed';
+  if (f.type === 'select' && f.optionsFrom) return 'selected';
   return String(v).slice(0, 60);
 };
 

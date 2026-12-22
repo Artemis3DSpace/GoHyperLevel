@@ -69,14 +69,14 @@ function cleanVisibility(v: unknown, fallback: Visibility = 'private'): Visibili
 
 /** Report config from the builder/API (validated against the sources). */
 async function cleanConfig(app: App, v: any): Promise<ReportConfig> {
-  if (!v || typeof v !== 'object') throw bad('Bericht fehlt');
+  if (!v || typeof v !== 'object') throw bad('Report missing');
   const viz = VIZ.includes(v.viz) ? v.viz : 'table';
   const query = v.query && typeof v.query === 'object' ? v.query : null;
-  if (!query) throw bad('Bericht ohne Abfrage');
+  if (!query) throw bad('Report without query');
   await asHttp(async () => (await normalizeQuery(query, (await sources(app)), app.db)));
   const keep = ['source', 'measures', 'group_by', 'filters', 'date_field', 'range', 'compare', 'sort', 'limit'];
   const q = Object.fromEntries(keep.filter((k) => query[k] !== undefined).map((k) => [k, query[k]]));
-  return { viz, query: q, ...(v.title ? { title: str(v.title, 'Titel', { max: 120 }) } : {}), ...(v.fixed_range ? { fixed_range: true } : {}) };
+  return { viz, query: q, ...(v.title ? { title: str(v.title, 'Title', { max: 120 }) } : {}), ...(v.fixed_range ? { fixed_range: true } : {}) };
 }
 
 /** Every registered source the database can serve (+ the "Sub-Account" group). */
@@ -99,7 +99,7 @@ const isAdmin = (p: Principal) => p.user?.role === 'admin';
 async function allowedLocations(app: App, p: Principal, src: ReportSource, scope: string, wanted?: unknown): Promise<string[]> {
   const u = p.user;
   if (u && u.role !== 'admin' && u.permissions && !u.permissions.includes(src.area as Permission)) {
-    throw new HttpError(403, `Kein Zugriff auf „${PERMISSIONS[src.area as Permission] ?? src.area}“`);
+    throw new HttpError(403, `No access to “${PERMISSIONS[src.area as Permission] ?? src.area}”`);
   }
   let locs: string[];
   if (scope !== 'all') locs = [p.locationId];
@@ -119,7 +119,7 @@ async function allowedLocations(app: App, p: Principal, src: ReportSource, scope
   if (!isAdmin(p) && blocked) {
     const before = locs.length;
     locs = await asyncFilter(locs, async (l) => !(await blocked(l, src.area)) && !(await blocked(l, 'dashboard')));
-    if (before && !locs.length) throw new HttpError(403, `„${PERMISSIONS[src.area as Permission] ?? src.area}“ ist in deinem Tarif nicht enthalten`);
+    if (before && !locs.length) throw new HttpError(403, `“${PERMISSIONS[src.area as Permission] ?? src.area}” is not included in your tariff`);
   }
   return locs;
 }
@@ -171,7 +171,7 @@ function canSee(p: Principal, row: Owned): boolean {
 const canEdit = (p: Principal, row: Owned) => !!p.user && (row.owner_id === p.user.id || (p.user.role === 'admin' && row.visibility !== 'private'));
 
 function needUser(p: Principal): User {
-  if (!p.user) throw new HttpError(403, 'Dafür braucht es eine Anmeldung oder einen Agentur-Schlüssel');
+  if (!p.user) throw new HttpError(403, 'To do this, you need to log in or have an agency key');
   return p.user;
 }
 
@@ -190,15 +190,15 @@ function cleanSettings(v: any, cur: Record<string, any> = {}) {
 
 async function cleanWidgets(app: App, list: unknown): Promise<Widget[]> {
   if (!Array.isArray(list)) throw bad('Widgets fehlen');
-  if (list.length > 40) throw bad('Höchstens 40 Widgets je Dashboard');
+  if (list.length > 40) throw bad('A maximum of 40 widgets per dashboard');
   const clamp = (v: unknown, lo: number, hi: number, d: number) => Math.max(lo, Math.min(hi, Math.round(Number.isFinite(Number(v)) ? Number(v) : d)));
   return (await asyncMap(list, async (w: any) => {
     const reportId = w?.report_id ? String(w.report_id) : undefined;
-    if (reportId && !(await app.db.get('SELECT id FROM report_definitions WHERE id = ?', reportId))) throw bad('Gespeicherter Bericht nicht gefunden');
+    if (reportId && !(await app.db.get('SELECT id FROM report_definitions WHERE id = ?', reportId))) throw bad('Saved report not found');
     const width = clamp(w?.w, 1, 12, 6);
     return {
       id: w?.id && /^[\w-]{1,40}$/.test(String(w.id)) ? String(w.id) : id(10),
-      title: str(w?.title, 'Titel', { max: 120 }) || 'Bericht',
+      title: str(w?.title, 'Title', { max: 120 }) || 'Bericht',
       ...(reportId ? { report_id: reportId } : { config: await cleanConfig(app, w?.config) }),
       w: width,
       h: clamp(w?.h, 1, 12, 4),
@@ -212,8 +212,8 @@ async function cleanWidgets(app: App, list: unknown): Promise<Widget[]> {
 async function resolveWidget(app: App, p: Principal, w: Widget): Promise<{ config?: ReportConfig; error?: string }> {
   if (!w.report_id) return { config: w.config };
   const r = parseJson((await app.db.get('SELECT * FROM report_definitions WHERE id = ?', w.report_id)), ['config']);
-  if (!r) return { error: 'Bericht wurde gelöscht' };
-  if (!canSee(p, r as Owned)) return { error: 'Kein Zugriff auf diesen Bericht' };
+  if (!r) return { error: 'The report has been deleted' };
+  if (!canSee(p, r as Owned)) return { error: 'No access to this report' };
   return { config: r.config };
 }
 
@@ -239,44 +239,44 @@ async function dashboardData(app: App, p: Principal, dash: any, overrides: { ran
 
 const RO = { readOnlyHint: true, openWorldHint: false };
 const queryProps = {
-  location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (bei Agentur-Schlüsseln; sonst der des Schlüssels)' },
+  location_id: { type: 'string', description: 'Sub-account/project ID (for agency keys; otherwise that of the key)' },
   source: { type: 'string', description: 'Datenquelle, z. B. contacts, opportunities, tasks, appointments, messages, conversations, calls, invoices, invoice_items, subscriptions, campaigns, form_submissions, attribution, affiliate_commissions, course_enrollments (Liste: GET /api/reports/sources)' },
   measures: { type: 'array', items: { type: 'string' }, description: 'Kennzahlen: "count", "sum:<feld>", "avg:<feld>", "min:<feld>", "max:<feld>", "count_distinct:<feld>", "calc:<kennzahl>" (z. B. calc:win_rate, calc:forecast, calc:mrr, calc:no_show_rate)' },
-  group_by: { type: 'array', items: { type: 'string' }, description: 'Bis zu 2 Gruppierungen, Datumsfelder mit Einheit: "stage", "created_at:month" (day|week|month|quarter|year|weekday|hour), "location" = Sub-Account' },
-  filters: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' }, op: { type: 'string' }, value: { description: 'Vergleichswert: Text, Zahl, Liste oder Zeitraum – je nach Operator' } }, required: ['field', 'op'] }, description: 'z. B. {"field":"status","op":"eq","value":"won"}; Operatoren: eq, neq, in, not_in, contains, gt, gte, lt, lte, between, empty, not_empty, is_true, is_false, has (Tags), in_range (Datum, Wert = Zeitraum)' },
-  range: { description: 'Zeitraum: today, yesterday, this_week, last_week, last_7_days, last_30_days, last_90_days, last_365_days, this_month, last_month, this_quarter, last_quarter, this_year, last_year, last_12_months, all – oder {"from":"2026-01-01","to":"2026-03-31"}' },
-  date_field: { type: 'string', description: 'Datumsfeld für den Zeitraum (Standard je Quelle, z. B. created_at, won_at, paid_at)' },
-  compare: { type: 'boolean', description: 'Mit Vorperiode vergleichen' },
-  scope: { type: 'string', enum: ['location', 'all'], description: 'all = alle erlaubten Sub-Accounts (Agentur)' },
-  limit: { type: 'integer', description: 'Höchstens so viele Gruppen (Top N)' },
+  group_by: { type: 'array', items: { type: 'string' }, description: 'Up to 2 groupings, date fields with unit: "stage", "created_at:month" (day|week|month|quarter|year|weekday|hour), "location" = sub-account' },
+  filters: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' }, op: { type: 'string' }, value: { description: 'Comparison value: text, number, list or time period – depending on the operator' } }, required: ['field', 'op'] }, description: 'z. B. {"field":"status","op":"eq","value":"won"}; Operatoren: eq, neq, in, not_in, contains, gt, gte, lt, lte, between, empty, not_empty, is_true, is_false, has (Tags), in_range (Datum, Wert = Zeitraum)' },
+  range: { description: 'Period: today, yesterday, this_week, last_week, last_7_days, last_30_days, last_90_days, last_365_days, this_month, last_month, this_quarter, last_quarter, this_year, last_year, last_12_months, all – or {"from":"2026-01-01","to":"2026-03-31"}' },
+  date_field: { type: 'string', description: 'Date field for the time period (default per source, e.g. created_at, won_at, paid_at)' },
+  compare: { type: 'boolean', description: 'Compare with the previous period' },
+  scope: { type: 'string', enum: ['location', 'all'], description: 'all = all permitted sub-accounts (agency)' },
+  limit: { type: 'integer', description: 'No more than this many groups (Top N)' },
 };
 
 async function toolLocation(call: { agency: boolean; locationId?: string; api: (m: string, p: string, o?: any) => Promise<any> }, loc?: string) {
   if (!call.agency) return undefined;
   if (loc) return loc;
   const list: any[] = await call.api('GET', '/api/agency/projects');
-  if (!list.length) throw new HttpError(400, 'Kein Sub-Account vorhanden');
+  if (!list.length) throw new HttpError(400, 'No sub-account available');
   return list[0].id as string;
 }
 
 const TOOLS: Tool[] = [
   {
     name: 'ghl_run_report',
-    title: 'Bericht ausführen',
-    description: 'Freier Bericht über jede Datenquelle: Kennzahlen (Anzahl, Summe, Ø, Win-Rate, Prognose, MRR …) gruppiert nach bis zu 2 Feldern, mit Filtern, Zeitraum und Vergleich zur Vorperiode. Antwort: Spalten, Zeilen (k = Schlüssel, l = Beschriftung, v = Werte, p = Vorperiode) und Summen.',
+    title: 'Run report',
+    description: 'Flexible reporting on any data source: key metrics (count, total, average, win rate, forecast, MRR, etc.) grouped by up to two fields, with filters, time period and comparison with the previous period. Response: columns, rows (k = key, l = label, v = values, p = previous period) and totals.',
     inputSchema: { type: 'object', properties: queryProps, required: ['source'], additionalProperties: false },
     annotations: RO,
     run: async (call, a) => {
       const { location_id, scope, ...query } = a;
       const location = await toolLocation(call, location_id);
-      if (!call.agency && location_id && location_id !== call.locationId) throw new HttpError(403, 'Dieser Schlüssel gilt nur für einen Sub-Account');
+      if (!call.agency && location_id && location_id !== call.locationId) throw new HttpError(403, 'This key is valid for one sub-account only');
       return call.api('POST', '/api/reports/run', { location, body: { query, scope } });
     },
   },
   {
     name: 'ghl_list_dashboards',
     title: 'Dashboards auflisten',
-    description: 'Eigene und geteilte Dashboards (Name, Freigabe, Widgets, Zeitraum).',
+    description: 'Personal and shared dashboards (name, sharing, widgets, time period).',
     inputSchema: { type: 'object', properties: { location_id: queryProps.location_id }, additionalProperties: false },
     annotations: RO,
     run: async (call, a) => {
@@ -287,8 +287,8 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_get_dashboard',
-    title: 'Dashboard mit Zahlen',
-    description: 'Ein Dashboard samt Ergebnissen aller Widgets (optional anderer Zeitraum).',
+    title: 'Dashboard with figures',
+    description: 'A dashboard showing the results from all widgets (with the option to select a different time period).',
     inputSchema: { type: 'object', properties: { location_id: queryProps.location_id, dashboard_id: { type: 'string' }, range: queryProps.range }, required: ['dashboard_id'], additionalProperties: false },
     annotations: RO,
     run: async (call, a) => {
@@ -412,7 +412,7 @@ export const reportsModule: Module = {
     const getReport = async (rid: string) => parseJson((await db.get('SELECT * FROM report_definitions WHERE id = ?', rid)), ['config']);
     const visibleReport = async (ctx: Ctx, rid: string) => {
       const r = (await getReport(rid));
-      if (!r || !canSee(principal(ctx), r as Owned)) throw notFound('Bericht nicht gefunden');
+      if (!r || !canSee(principal(ctx), r as Owned)) throw notFound('Report not found');
       return r;
     };
     router.get('/api/reports/library', 'location', async (ctx) => {
@@ -434,7 +434,7 @@ export const reportsModule: Module = {
         location_id: ctx.locationId,
         owner_id: u.id,
         name: str(ctx.body.name, 'Name', { required: true, max: 120 }),
-        description: str(ctx.body.description, 'Beschreibung', { max: 1000 }),
+        description: str(ctx.body.description, 'Description', { max: 1000 }),
         config: (await cleanConfig(app, ctx.body.config)),
         visibility: cleanVisibility(ctx.body.visibility),
         created_at: now(),
@@ -445,10 +445,10 @@ export const reportsModule: Module = {
     });
     router.patch('/api/reports/library/:id', 'location', async (ctx) => {
       const r = (await visibleReport(ctx, ctx.params.id));
-      if (!canEdit(principal(ctx), r as Owned)) throw new HttpError(403, 'Nur die Person, die den Bericht angelegt hat, kann ihn ändern');
+      if (!canEdit(principal(ctx), r as Owned)) throw new HttpError(403, 'Only the person who created the report can edit it');
       const patch: Record<string, unknown> = { updated_at: now() };
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 120 });
-      if (ctx.body.description !== undefined) patch.description = str(ctx.body.description, 'Beschreibung', { max: 1000 });
+      if (ctx.body.description !== undefined) patch.description = str(ctx.body.description, 'Description', { max: 1000 });
       if (ctx.body.config !== undefined) patch.config = await cleanConfig(app, ctx.body.config);
       if (ctx.body.visibility !== undefined) patch.visibility = cleanVisibility(ctx.body.visibility);
       await db.update('report_definitions', r.id, patch);
@@ -456,7 +456,7 @@ export const reportsModule: Module = {
     });
     router.delete('/api/reports/library/:id', 'location', async (ctx) => {
       const r = (await visibleReport(ctx, ctx.params.id));
-      if (!canEdit(principal(ctx), r as Owned)) throw new HttpError(403, 'Nur die Person, die den Bericht angelegt hat, kann ihn löschen');
+      if (!canEdit(principal(ctx), r as Owned)) throw new HttpError(403, 'Only the person who created the report can delete it');
       await db.run('DELETE FROM report_definitions WHERE id = ?', r.id);
       return { ok: true };
     });
@@ -465,7 +465,7 @@ export const reportsModule: Module = {
     const getDash = async (did: string) => parseJson((await db.get('SELECT * FROM report_dashboards WHERE id = ?', did)), DASH_JSON);
     const visibleDash = async (ctx: Ctx, did: string) => {
       const d = (await getDash(did));
-      if (!d || !canSee(principal(ctx), d as Owned)) throw notFound('Dashboard nicht gefunden');
+      if (!d || !canSee(principal(ctx), d as Owned)) throw notFound('Dashboard not found');
       return d;
     };
     const withMeta = (p: Principal, d: any) => ({ ...d, can_edit: canEdit(p, d as Owned), is_owner: !!p.user && d.owner_id === p.user.id });
@@ -490,7 +490,7 @@ export const reportsModule: Module = {
         try {
           range = r.startsWith('{') ? JSON.parse(r) : r;
         } catch {
-          throw bad('Ungültiger Zeitraum');
+          throw bad('Invalid period');
         }
       }
       return dashboardData(app, principal(ctx), d, {
@@ -533,7 +533,7 @@ export const reportsModule: Module = {
     router.delete('/api/reports/dashboards/:id', 'location', async (ctx) => {
       const p = principal(ctx);
       const d = (await visibleDash(ctx, ctx.params.id));
-      if (!p.user || (d.owner_id !== p.user.id && p.user.role !== 'admin')) throw new HttpError(403, 'Nur die Person, die das Dashboard angelegt hat, kann es löschen');
+      if (!p.user || (d.owner_id !== p.user.id && p.user.role !== 'admin')) throw new HttpError(403, 'Only the person who created the dashboard can delete it');
       await db.run('DELETE FROM report_dashboards WHERE id = ?', d.id);
       await db.run('UPDATE report_user_prefs SET default_dashboard_id = NULL WHERE default_dashboard_id = ?', d.id);
       return { ok: true };
@@ -555,7 +555,7 @@ export const reportsModule: Module = {
     router.post('/api/reports/templates/:key', 'location', async (ctx) => {
       const u = needUser(principal(ctx));
       const t = TEMPLATES.find((x) => x.key === ctx.params.key);
-      if (!t) throw notFound('Vorlage nicht gefunden');
+      if (!t) throw notFound('Template not found');
       const available = new Set((await sources(app)).map((s) => s.key));
       const parts = t.widgets.filter((w) => available.has(String(w.config.query.source)));
       const pos = packWidgets(parts);
@@ -582,14 +582,14 @@ export const reportsModule: Module = {
     const mySchedule = async (ctx: Ctx, sid: string) => {
       const u = needUser(principal(ctx));
       const s = (await getSchedule(sid));
-      if (!s || (s.owner_id !== u.id && u.role !== 'admin')) throw notFound('Zeitplan nicht gefunden');
+      if (!s || (s.owner_id !== u.id && u.role !== 'admin')) throw notFound('Timetable not found');
       return s;
     };
     const cleanRecipients = (v: unknown) => {
       const list = (Array.isArray(v) ? v : String(v ?? '').split(/[,;\s]+/)).map((x) => String(x).trim().toLowerCase()).filter(Boolean);
-      if (!list.length) throw bad('Mindestens eine E-Mail-Adresse');
-      if (list.length > 20) throw bad('Höchstens 20 Empfänger');
-      for (const e of list) if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw bad(`Ungültige E-Mail-Adresse: ${e}`);
+      if (!list.length) throw bad('At least one email address');
+      if (list.length > 20) throw bad('A maximum of 20 recipients');
+      for (const e of list) if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw bad(`Invalid email address: ${e}`);
       return [...new Set(list)];
     };
     const timing = (b: any, cur: any = {}) => {
@@ -604,7 +604,7 @@ export const reportsModule: Module = {
     /** Builds the e-mail of a schedule with the owner's rights at send time. */
     const buildEmail = async (s: any) => {
       const owner = (await db.get('SELECT * FROM users WHERE id = ?', s.owner_id));
-      if (!owner) throw new Error('Die Person, die den Zeitplan angelegt hat, gibt es nicht mehr');
+      if (!owner) throw new Error('The person who created the timetable is no longer with us');
       const p: Principal = {
         user: { id: owner.id, email: owner.email, name: owner.name, role: owner.role, locations: JSON.parse(owner.locations || '[]'), permissions: owner.permissions ? JSON.parse(owner.permissions) : null },
         locationId: s.location_id,
@@ -617,7 +617,7 @@ export const reportsModule: Module = {
       let widgets: { title: string; viz: string; result?: ReportResult; error?: string }[] = [];
       if (s.dashboard_id) {
         const d = (await getDash(s.dashboard_id));
-        if (!d || !canSee(p, d as Owned)) throw new Error('Dashboard nicht gefunden');
+        if (!d || !canSee(p, d as Owned)) throw new Error('Dashboard not found');
         title = d.name;
         link = `${app.baseUrl()}/app/reports/d/${d.id}`;
         const data = (await dashboardData(app, p, d, { range, compare: true }));
@@ -627,7 +627,7 @@ export const reportsModule: Module = {
         }));
       } else {
         const r = (await getReport(s.report_id));
-        if (!r || !canSee(p, r as Owned)) throw new Error('Bericht nicht gefunden');
+        if (!r || !canSee(p, r as Owned)) throw new Error('Report not found');
         title = r.name;
         link = `${app.baseUrl()}/app/reports/r/${r.id}`;
         try {
@@ -645,13 +645,13 @@ export const reportsModule: Module = {
 
     const sendSchedule = async (s: any) => {
       const loc = (await app.location(s.location_id));
-      if (!loc) return 'Sub-Account fehlt';
+      if (!loc) return 'Sub-account missing';
       let status = '';
       try {
         const mail = (await buildEmail(s));
         const results: string[] = [];
         for (const to of s.recipients as string[]) results.push((await mailer(loc, { to, subject: mail.subject, html: mail.html, text: mail.text })).status);
-        status = results.includes('sent') ? `gesendet an ${results.length}` : results.includes('logged') ? 'nur protokolliert (kein E-Mail-Versand eingerichtet)' : results.join(', ');
+        status = results.includes('sent') ? `gesendet an ${results.length}` : results.includes('logged') ? 'logged only (no email dispatch set up)' : results.join(', ');
       } catch (e) {
         status = `Fehler: ${(e as Error).message}`;
       }
@@ -689,7 +689,7 @@ export const reportsModule: Module = {
       const reportId = !dashboardId && b.report_id ? String(b.report_id) : null;
       if (dashboardId) await visibleDash(ctx, dashboardId);
       else if (reportId) await visibleReport(ctx, reportId);
-      else throw bad('Dashboard oder Bericht wählen');
+      else throw bad('Select a dashboard or report');
       const t = timing(b);
       const row = {
         id: id(),

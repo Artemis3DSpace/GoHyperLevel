@@ -68,7 +68,7 @@ export function assemble(fields: FormField[], a: Aggregates) {
     };
   });
   const funnel = [
-    { step: 'Geöffnet', count: a.opened, percent: a.opened ? 100 : 0 },
+    { step: 'Opened', count: a.opened, percent: a.opened ? 100 : 0 },
     ...(a.started ? [{ step: 'Begonnen', count: a.started, percent: pct(a.started, a.opened) }] : []),
     ...rows.map((r) => ({ step: r.label, field: r.id, count: r.views, percent: pct(r.views, a.opened) })),
     { step: 'Abgeschickt', count: a.submitted, percent: pct(a.submitted, a.opened) },

@@ -102,7 +102,7 @@ export const objectsAutomationModule: Module = {
     };
     const needType = async (loc: string, object: string) => {
       const t = (await objectType(app, loc, object));
-      if (!t) throw new Error(object ? `Objekt ${object} nicht gefunden` : 'Kein Objekt gewählt');
+      if (!t) throw new Error(object ? `Object ${object} not found` : 'No item selected');
       return t;
     };
     const findByProperty = async (loc: string, object: string, property: string, value: string): Promise<string[]> => {
@@ -318,7 +318,7 @@ alter table public.ghl_associations enable row level security;`,
       const out = s.toString();
       return out ? `?${out}` : '';
     };
-    const FILTERS = { type: 'array', description: 'Filter [{field, op: eq|neq|contains|not_contains|empty|not_empty|gt|lt|gte|lte|in, value}]; Fields: Property key (Companies: standard fields or custom.<schlüssel>)', items: { type: 'object' } };
+    const FILTERS = { type: 'array', description: 'Filter [{field, op: eq|neq|contains|not_contains|empty|not_empty|gt|lt|gte|lte|in, value}]; Fields: Property key (Companies: standard fields or custom.<key>)', items: { type: 'object' } };
     const TOOLS: Tool[] = [
       {
         name: 'ghl_list_companies',
@@ -332,7 +332,7 @@ alter table public.ghl_associations enable row level security;`,
         name: 'ghl_upsert_company',
         title: 'Create/edit company',
         description:
-          'Creates or updates a company (by ID, otherwise by domain – no duplicates). Fields: name, domain, industry, size (1–10 … 1000+ or number), phone, website, address, postal_code, city, country, lifecycle_stage (subscriber|lead|mql|sql|opportunity|customer|evangelist|other), description, custom {key: value}; contact_ids links contacts (the first company is designated as the primary one).',
+          'Creates or updates a company (by ID, otherwise by domain – no duplicates). Fields: name, domain, industry, size (1–10 … 1000+ or number), telephone, website, address, postcode, town, country, lifecycle_stage (subscriber|lead|mql|sql|opportunity|customer|evangelist|other), description, custom {key: value}; contact_ids link contacts (the first company is designated as the primary one).',
         inputSchema: obj(
           {
             ...LOC,
@@ -396,7 +396,7 @@ alter table public.ghl_associations enable row level security;`,
       },
       {
         name: 'ghl_associate',
-        title: 'Datensätze verknüpfen',
+        title: 'Linking records',
         description:
           'Links two records (types: contact, company, opportunity, task, p_… and those registered by modules such as ticket), optionally with a label (name, e.g. ‘Decision-maker’) and primary=true (e.g. a contact’s primary company: from=contact, to=company). remove=true breaks the link.',
         inputSchema: obj({ ...LOC, from_type: { type: 'string' }, from_id: { type: 'string' }, to_type: { type: 'string' }, to_id: { type: 'string' }, label: { type: 'string' }, primary: { type: 'boolean' }, remove: { type: 'boolean' } }, ['location_id', 'from_type', 'from_id', 'to_type', 'to_id']),
@@ -405,7 +405,7 @@ alter table public.ghl_associations enable row level security;`,
           if (a.remove) {
             const list: any[] = await call.api('GET', `/api/associations${qs({ type: a.from_type, id: a.from_id, to_type: a.to_type })}`, { location: a.location_id });
             const hit = list.find((x) => x.record_id === a.to_id);
-            if (!hit) throw new HttpError(404, 'Nicht verknüpft');
+            if (!hit) throw new HttpError(404, 'Not linked');
             await call.api('DELETE', `/api/associations/${hit.association_id}`, { location: a.location_id });
             return { ok: true, removed: true };
           }

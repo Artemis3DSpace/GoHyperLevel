@@ -315,7 +315,7 @@ export const wfxTriggersModule: Module = {
           if (!(await once('form.abandoned', `${wf.id}:${p.id}:${p.last_at}`))) continue;
           const data = JSON.parse(p.data);
           const form = (await db.get<any>('SELECT id, name FROM forms WHERE id = ?', p.form_id));
-          // an existing contact is found, never changed; a new one is created quietly (no "Kontakt angelegt" workflows) and tagged
+          // an existing contact is found, never changed; a new one is created quietly (no "Contact created" workflows) and tagged
           // (public input: a phone number only counts when the visitor gave no e-mail address – services/contacts.ts)
           let contactId = (data.email ? (await db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', p.location_id, data.email))?.id : undefined) ?? (data.phone && !data.email ? (await db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', p.location_id, data.phone))?.id : undefined);
           if (!contactId) {

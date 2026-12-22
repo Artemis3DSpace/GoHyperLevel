@@ -21,7 +21,7 @@ export const kindOfCategory = (v: unknown): FeedbackKind => KIND_OF_CATEGORY[Str
 /** Severity → label and ticket priority (drives the helpdesk SLA). */
 export const SEVERITIES: [key: string, label: string, priority: string][] = [
   ['gering', 'Kleinigkeit', 'niedrig'],
-  ['mittel', 'Stört bei der Arbeit', 'normal'],
+  ['mittel', 'Disturbs work', 'normal'],
   ['hoch', 'Blockiert mich', 'hoch'],
   ['kritisch', 'Kritisch – Daten falsch oder alle betroffen', 'dringend'],
 ];
@@ -37,12 +37,12 @@ export const cleanArea = (v: unknown) => {
 
 // --- pipeline & status ------------------------------------------------------------------------
 
-export const PIPELINE_NAME = 'Fehler & Wünsche';
+export const PIPELINE_NAME = 'Bugs & Requests';
 
 /** The dedicated ticket pipeline in the support sub-account. Stage ids are what the feature relies on. */
 export const feedbackStages = (): Stage[] => [
   { id: 'neu', name: 'Neu', kind: 'new' },
-  { id: 'bestaetigt', name: 'Bestätigt', kind: 'open' },
+  { id: 'bestaetigt', name: 'Confirmed', kind: 'open' },
   { id: 'in_arbeit', name: 'In Arbeit', kind: 'open' },
   { id: 'behoben', name: 'Behoben', kind: 'resolved' },
   { id: 'ausgeliefert', name: 'Ausgeliefert', kind: 'closed' },
@@ -146,7 +146,7 @@ export function redact(input: unknown, max = 2000): string {
 export function cleanUrl(input: unknown, max = 500): string {
   const raw = String(input ?? '').trim().slice(0, 2000);
   if (!raw) return '';
-  // A screen name from the app ("Einstellungen") or a route pattern ("POST /api/x") is no URL.
+  // A screen name from the app ("Settings") or a route pattern ("POST /api/x") is no URL.
   if (!/[/?#]/.test(raw) || /^[A-Z]+ \//.test(raw)) return redact(raw, max);
   try {
     const u = new URL(raw, 'http://local.invalid');
@@ -311,14 +311,14 @@ export const EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': '
 /** A screenshot as data URL → bytes. PNG, JPEG or WebP, at most 3 MB, and the bytes must match the type. */
 export function parseScreenshot(input: unknown, max = SCREENSHOT_MAX): { mime: string; buf: Buffer } {
   const m = String(input ?? '').match(/^data:([\w/+.-]+);base64,([A-Za-z0-9+/=\s]+)$/);
-  if (!m) throw bad('Screenshot bitte als Bild (data:-URL)');
+  if (!m) throw bad('Screenshot please as an image (data: URL)');
   const mime = m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase();
-  if (!MAGIC[mime]) throw bad('Screenshot nur als PNG, JPG oder WebP');
+  if (!MAGIC[mime]) throw bad('Screenshot only as PNG, JPG or WebP');
   // Base64 is 4/3 of the bytes – refuse oversized input before decoding it.
   if (m[2].length > Math.ceil((max * 4) / 3) + 8) throw bad(`Screenshot ist größer als ${Math.round(max / 1024 / 1024)} MB`);
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > max) throw bad(`Screenshot ist größer als ${Math.round(max / 1024 / 1024)} MB`);
-  if (buf.length < 16 || !MAGIC[mime](buf)) throw bad('Dateiinhalt passt nicht zum Bildtyp');
+  if (buf.length < 16 || !MAGIC[mime](buf)) throw bad('The file content does not match the image type');
   return { mime, buf };
 }
 

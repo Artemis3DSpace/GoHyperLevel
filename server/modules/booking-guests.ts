@@ -47,8 +47,8 @@ function invitation(loc: LocationRow, r: Due) {
   }
   const when = `${formatInTz(r.start_at, r.timezone || loc.timezone)} Uhr`;
   const text = `Hallo,\n\ndu bist zu einem Termin bei ${loc.name} eingeladen:\n\n${r.calendar_name}\n${when}${place ? `\nOrt/Link: ${place}` : ''}\n\nDie Kalenderdatei zum Eintragen hängt an. Wenn du diesen Termin nicht erwartest, kannst du diese E-Mail einfach ignorieren.\n\nViele Grüße\n${loc.name}`;
-  const ics = icsFeed(r.calendar_name, [{ id: r.id, start_at: r.start_at, end_at: r.end_at, title: `${r.calendar_name} (${loc.name})`, description: place ? `Ort/Link: ${place}` : undefined }]);
-  return { to: r.email, subject: `Einladung: ${r.calendar_name} am ${when}`, text, html: textToHtml(text), attachments: [{ filename: 'termin.ics', content: ics, contentType: 'text/calendar; charset=utf-8' }] };
+  const ics = icsFeed(r.calendar_name, [{ id: r.id, start_at: r.start_at, end_at: r.end_at, title: `${r.calendar_name} (${loc.name})`, description: place ? `Location/Link: ${place}` : undefined }]);
+  return { to: r.email, subject: `Einladung: ${r.calendar_name} am ${when}`, text, html: textToHtml(text), attachments: [{ filename: 'appointment.ics', content: ics, contentType: 'text/calendar; charset=utf-8' }] };
 }
 
 /** Sends the invitations whose delay has passed (background tick); returns how many went out. */
@@ -124,7 +124,7 @@ export const bookingGuestsModule: Module = {
         if (!n) return next(ctx);
         const t = Date.now();
         const list = (byIp.get(ctx.ip) ?? []).filter((x) => t - x.at < 3600_000);
-        if (list.reduce((s, x) => s + x.n, 0) + n > GUESTS_PER_IP_HOUR) throw new HttpError(429, 'Zu viele Gäste-Einladungen – bitte später noch einmal oder ohne Gäste buchen');
+        if (list.reduce((s, x) => s + x.n, 0) + n > GUESTS_PER_IP_HOUR) throw new HttpError(429, 'Too many guest invitations – please book again later or without guests');
         const entry = { at: t, n };
         byIp.set(ctx.ip, [...list, entry]);
         if (byIp.size > 20_000) byIp.clear();
@@ -152,7 +152,7 @@ export const bookingGuestsModule: Module = {
     app.onTick(async () => inviteDueGuests(app).then(() => undefined));
 
     router.get('/api/appointments/:id/guests', 'location', async (ctx) => {
-      if (!(await db.get('SELECT 1 FROM appointments WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId))) throw notFound('Termin nicht gefunden');
+      if (!(await db.get('SELECT 1 FROM appointments WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId))) throw notFound('Appointment not found');
       return (await db.all('SELECT email, invited_at, created_at FROM appointment_guests WHERE appointment_id = ? ORDER BY created_at, email', ctx.params.id));
     });
     // Appointment lists (calendar page, app) get the guests – one query for the whole list.
@@ -180,7 +180,7 @@ export const bookingGuestsModule: Module = {
         const email = normalizeEmail(contact.email);
         if (!email) return {};
         const rows = (await db.all('SELECT g.email, g.invited_at, a.start_at, a.title FROM appointment_guests g JOIN appointments a ON a.id = g.appointment_id WHERE g.location_id = ? AND g.email = ?', loc, email));
-        return rows.length ? { 'appointment_guests (E-Mail)': rows } : {};
+        return rows.length ? { 'appointment_guests (email)': rows } : {};
       },
     ];
   },

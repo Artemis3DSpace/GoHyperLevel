@@ -6,8 +6,8 @@ import { createHash } from 'node:crypto';
  * 1. Every tool has a class: `read`, `write`, `sensitive` (outbound or hard to undo: sending
  *    messages, deleting, payments, plans, publishing, social posts …) or `internal` (agent-only:
  *    open a page, notes for itself).
- * 2. The agent's mode decides: "Nur lesen" blocks write/sensitive, "Vor Änderungen fragen" asks
- *    before write/sensitive, "Termin buchen" asks like that but books free slots on its own (the
+ * 2. The agent's mode decides: "Nur lesen" blocks write/sensitive, "Ask before changes" asks
+ *    before write/sensitive, "Book appointments" asks like that but books free slots on its own (the
  *    booking tools, also after reading a customer's message – that is what the level is for),
  *    "Autonom" runs writes and still asks before sensitive ones – unless an
  *    admin switched that off for the agent, and never after the run read untrusted content
@@ -22,7 +22,7 @@ export type Klass = 'read' | 'write' | 'sensitive' | 'internal';
 export type Mode = 'read' | 'ask' | 'book' | 'auto';
 export type Decision = 'run' | 'confirm' | 'block';
 export const MODES: Mode[] = ['read', 'ask', 'book', 'auto'];
-export const MODE_LABELS: Record<Mode, string> = { read: 'Nur lesen', ask: 'Vor Änderungen fragen', book: 'Termin buchen', auto: 'Autonom' };
+export const MODE_LABELS: Record<Mode, string> = { read: 'Nur lesen', ask: 'Ask before changes', book: 'Book appointments', auto: 'Autonom' };
 
 /** Tool names that mean "goes out to people or can't be undone" (checked without the ghl_ prefix). */
 const SENSITIVE_NAME = /(^|_)(send|delete|remove|refund|charge|pay|payment|publish|reply|grant|revoke|plan|post|invite|whatsapp|sms|merge|bulk|campaign|app_action)(_|$)/i;
@@ -47,14 +47,14 @@ export interface DecideOpts {
   confirmSensitive: boolean;
   /** The run has read untrusted content (inbound messages, web pages). */
   tainted: boolean;
-  /** The tool belongs to the level "Termin buchen": free slots and booking a free slot (modules/ai-booking.ts). */
+  /** The tool belongs to the level "Book appointments": free slots and booking a free slot (modules/ai-booking.ts). */
   booking?: boolean;
 }
 
 export function decide(klass: Klass, mode: Mode, opts: DecideOpts): Decision {
   if (klass === 'internal' || klass === 'read') return 'run';
   if (mode === 'read') return 'block';
-  // "Termin buchen": a free slot is booked without a click – the tool checks the slot, the calendars released for the AI and its own limits.
+  // "Book appointments": a free slot is booked without a click – the tool checks the slot, the calendars released for the AI and its own limits.
   if (opts.booking && klass === 'write' && (mode === 'book' || mode === 'auto')) return 'run';
   if (mode === 'book') return 'confirm';
   if (klass === 'sensitive') return mode === 'auto' && !opts.confirmSensitive && !opts.tainted ? 'run' : 'confirm';

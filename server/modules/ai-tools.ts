@@ -103,7 +103,7 @@ export const aiToolsModule: Module = {
           icon: 'aiTools',
           scope: 'both',
           setup: { location: 'settings/ai-tools', agency: 'agency/ai-tools' },
-          description: 'OpenAI Codex (CLI/IDE), Claude Code, Cursor, and ChatGPT / Claude.ai connectors work via MCP directly with contacts, deals, tasks and inbox.',
+          description: 'OpenAI Codex (CLI/IDE), Claude Code, Cursor and ChatGPT / Claude.ai connectors work directly with contacts, deals, tasks and the inbox via MCP.',
           credentials: 'One key per tool (one click under Settings → AI tools) or sign in with OAuth without a key (ChatGPT, Claude.ai, codex mcp login).',
           docs: 'docs/ai-tools.md',
           guide: ['Settings → AI tools → choose tool and device → “Create key”.', 'Paste the shown snippet (Codex: ~/.codex/config.toml, Claude Code: claude mcp add …, Cursor: mcp.json) and “Test connection”.', 'ChatGPT/Claude.ai: create a connector with the MCP URL, pick the sub-account at login and allow.'],

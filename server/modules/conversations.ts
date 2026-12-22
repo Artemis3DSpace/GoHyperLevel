@@ -93,8 +93,8 @@ export const conversationsModule: Module = {
       const extras = app.services.messageChannels ?? {};
       if (typeof ctx.body.channel === 'string' && Object.hasOwn(extras, ctx.body.channel)) return extras[ctx.body.channel](ctx);
       const channel = ctx.body.channel === 'sms' ? 'sms' : ctx.body.channel === 'chat' ? 'chat' : 'email';
-      const contactId = str(ctx.body.contact_id, 'Kontakt', { required: true });
-      if (!(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
+      const contactId = str(ctx.body.contact_id, 'Contact', { required: true });
+      if (!(await getContact(app, ctx.locationId, contactId))) throw notFound('Contact not found');
       const body = str(ctx.body.body, 'Message', { required: true, max: 100_000 });
       return (await sendToContact(app, ctx.locationId, {
         contactId,
@@ -112,9 +112,9 @@ export const conversationsModule: Module = {
       const loc = (await app.location(ctx.locationId))!;
       const to = str(ctx.body.to, 'Recipient', { required: true });
       try {
-        if (ctx.body.channel === 'sms') return await deliverSms(loc, to, `Test von ${loc.name}: SMS-Versand funktioniert.`);
+        if (ctx.body.channel === 'sms') return await deliverSms(loc, to, `Test of ${loc.name}: Text messaging is working.`);
         const body = `Hallo,\n\ndiese Test-E-Mail kommt von ${loc.name}. Der Versand funktioniert.`;
-        return await deliverEmail(loc, { to, subject: 'Test-E-Mail', text: body, html: textToHtml(body) });
+        return await deliverEmail(loc, { to, subject: 'Test email', text: body, html: textToHtml(body) });
       } catch (e) {
         throw bad(`Versand fehlgeschlagen: ${(e as Error).message}`);
       }

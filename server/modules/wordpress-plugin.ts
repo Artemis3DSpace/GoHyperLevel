@@ -109,7 +109,7 @@ export const wordpressPluginModule: Module = {
       {
         name: 'ghl_wordpress_shortcodes',
         title: 'WordPress-Plugin: Shortcodes',
-        description: 'Liefert den Download-Pfad des WordPress-Plugins dieses Sub-Accounts und die fertigen Shortcodes für alle Formulare ([hyperlevel_form id="…"]) und Buchungskalender ([hyperlevel_calendar slug="…"]).',
+        description: 'Returns the download path of this sub-account\'s WordPress plugin and the ready-made shortcodes for all forms ([hyperlevel_form id="…"]) and booking calendars ([hyperlevel_calendar slug="…"]).',
         inputSchema: { type: 'object', properties: { location_id: { type: 'string' } }, required: ['location_id'], additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
         run: (call, a) => call.api('GET', '/api/wordpress-plugin', { location: a.location_id }),

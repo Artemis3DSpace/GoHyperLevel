@@ -46,7 +46,7 @@ export function cleanPlan(b: any, cur?: Partial<PlanLike> & { name?: string; on_
     if (first === amount) first = null;
   }
   const onDefault = String(v.on_default ?? 'pause');
-  if (!['pause', 'revoke', 'keep'].includes(onDefault)) throw bad('Bei Zahlungsausfall: pause, revoke oder keep');
+  if (!['pause', 'revoke', 'keep'].includes(onDefault)) throw bad('On payment failure: pause, revoke or keep');
   return { installments, interval, interval_count: count, amount_cents: amount, first_amount_cents: first, on_default: onDefault as OnDefault, name: String(v.name ?? '').trim().slice(0, 120) };
 }
 
@@ -54,8 +54,8 @@ export const totalCents = (p: PlanLike) => (p.first_amount_cents ?? p.amount_cen
 
 export function intervalLabel(p: Pick<PlanLike, 'interval' | 'interval_count'>): string {
   const n = p.interval_count;
-  if (p.interval === 'week') return n === 1 ? 'wöchentlich' : `alle ${n} Wochen`;
-  return n === 1 ? 'monatlich' : n === 12 ? 'jährlich' : `alle ${n} Monate`;
+  if (p.interval === 'week') return n === 1 ? 'weekly' : `alle ${n} Wochen`;
+  return n === 1 ? 'monatlich' : n === 12 ? 'yearly' : `alle ${n} Monate`;
 }
 
 /** "3 × 99,00 € monatlich" – with a different first payment "150,00 € + 2 × 99,00 € monatlich". */

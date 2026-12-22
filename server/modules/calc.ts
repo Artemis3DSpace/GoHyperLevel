@@ -12,7 +12,7 @@ import { METRIC_KEYS, breakevenReport, compactRun, compare, kpisOf, type Kpis } 
  * The maths is a pure engine (services/calc-engine.ts) that also runs in the browser; this module is the
  * API around it – a stateless run/break-even endpoint and the sub-account's saved scenarios. Everything is
  * a plain JSON input (GET /api/calc/schema), so agents and scripts calculate exactly what people see.
- * Rights: the area "Rechnungen & Produkte" (permissions.ts, `/api/calc`); scenarios belong to one sub-account.
+ * Rights: the area "Invoices & Products" (permissions.ts, `/api/calc`); scenarios belong to one sub-account.
  * A calculation changes nothing, so it is not a write (no audit entry); saving, changing and deleting a scenario is.
  */
 
@@ -188,7 +188,7 @@ export const calcModule: Module = {
     router.post('/api/calc/scenarios', 'location', async (ctx) => {
       const b = isObj(ctx.body) ? ctx.body : {};
       const name = str(b.name, 'Name', { required: true, max: 80 });
-      const note = str(b.note, 'Notiz', { max: 500 });
+      const note = str(b.note, 'Note', { max: 500 });
       if (((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM calc_scenarios WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= MAX_SCENARIOS) throw bad(`At most ${MAX_SCENARIOS} scenarios per sub-account – please delete old ones`);
       const { input } = (await inputOf(ctx.locationId, { preset: b.preset, input: b.input }));
       const preset = b.preset && presetByKey(String(b.preset)) ? String(b.preset) : null;
@@ -214,7 +214,7 @@ export const calcModule: Module = {
       const cur = (await scenario(ctx.locationId, ctx.params.id));
       const b = isObj(ctx.body) ? ctx.body : {};
       const name = b.name !== undefined ? str(b.name, 'Name', { required: true, max: 80 }) : cur.name;
-      const note = b.note !== undefined ? str(b.note, 'Notiz', { max: 500 }) : cur.note;
+      const note = b.note !== undefined ? str(b.note, 'Note', { max: 500 }) : cur.note;
       let input = cur.input;
       let summary = cur.summary;
       if (b.input !== undefined) {
@@ -240,7 +240,7 @@ export const calcModule: Module = {
     router.post('/api/calc/compare', 'location', async (ctx) => {
       ctx.skipAfterWrite = true;
       const ids = Array.isArray(ctx.body?.ids) ? [...new Set<string>(ctx.body.ids.map(String))] : [];
-      if (ids.length < 2 || ids.length > MAX_COMPARE) throw bad(`ids: zwei bis ${MAX_COMPARE} Szenarien zum Vergleichen angeben`);
+      if (ids.length < 2 || ids.length > MAX_COMPARE) throw bad(`ids: Specify between two and ${MAX_COMPARE} scenarios for comparison`);
       // Recalculated, not read from the stored key figures: the comparison always matches the current engine.
       const items = (await asyncMap(ids, async (sid) => {
         const row = (await scenario(ctx.locationId, sid));

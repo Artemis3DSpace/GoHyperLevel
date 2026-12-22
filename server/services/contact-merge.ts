@@ -11,7 +11,7 @@ import type { PartSpec } from './undo-table.js';
  * messages, appointments, invoices, quotes, consent proof, activities … – found by looking at the schema, so a table another module
  * adds later moves along without anyone listing it. What cannot move: rows keyed by the contact itself (memberships, lead scores …,
  * dropped with the second contact and counted in the preview) and finalised invoices (frozen by law: they lose the link, which
- * the person has to confirm). The two conversations become one. The journal (undo) gets every moved row, so "Rückgängig" puts
+ * the person has to confirm). The two conversations become one. The journal (undo) gets every moved row, so "Undo" puts
  * everything back (see contact-duplicates.ts, which registers the entity).
  */
 
@@ -28,7 +28,7 @@ export const MERGE_FIELDS: { key: string; label: string }[] = [
   { key: 'website', label: 'Website' },
   { key: 'source', label: 'Quelle' },
   { key: 'date_of_birth', label: 'Geburtstag' },
-  { key: 'assigned_to', label: 'Zuständig' },
+  { key: 'assigned_to', label: 'Owner' },
 ];
 
 /** What the person reads in the preview for the tables that matter to them; everything else is counted as "weitere Verknüpfungen". */
@@ -37,10 +37,10 @@ export const TABLE_LABEL: Record<string, string> = {
   tasks: 'Aufgaben',
   notes: 'Notizen',
   messages: 'Nachrichten',
-  activities: 'Aktivitäten',
+  activities: 'Activities',
   appointments: 'Termine',
   invoices: 'Rechnungen',
-  contracts: 'Verträge',
+  contracts: 'Contracts',
   tickets: 'Tickets',
   deal_quotes: 'Angebote',
   calls: 'Anrufe',
@@ -263,10 +263,10 @@ async function mergeAssociations(app: App, loc: string, keepId: string, fromId: 
 
 export async function mergeContacts(app: App, loc: string, o: MergeInput): Promise<MergeResult> {
   const { db } = app;
-  if (o.keepId === o.fromId) throw bad('Zweimal derselbe Kontakt');
+  if (o.keepId === o.fromId) throw bad('The same contact twice');
   const keep = (await getContact(app, loc, o.keepId));
   const from = (await getContact(app, loc, o.fromId));
-  if (!keep || !from) throw notFound('Kontakt nicht gefunden');
+  if (!keep || !from) throw notFound('Contact not found');
   const frozen = (await frozenInvoices(app, from.id));
   if (frozen && !o.confirmDetach) {
     throw new HttpError(409, `Der zweite Kontakt hat ${frozen} festgeschriebene ${frozen === 1 ? 'Rechnung' : 'Rechnungen'}. Festgeschriebene Rechnungen lassen sich nicht auf einen anderen Kontakt umstellen – sie würden beim Zusammenführen die Verknüpfung zum Kontakt verlieren. Behalte lieber den Kontakt mit den Rechnungen (Rollen tauschen) oder bestätige das Lösen der Verknüpfung.`, { code: 'frozen_invoices', count: frozen });
@@ -292,7 +292,7 @@ export async function mergeContacts(app: App, loc: string, o: MergeInput): Promi
   }
   if (JSON.stringify(custom) !== JSON.stringify(customOf(keep))) patch.custom = custom;
   if (cmp.tags.merged.length !== keep.tags.length) patch.tags = cmp.tags.merged;
-  // "Nicht stören" of either contact holds for the merged one.
+  // "Do not disturb" of either contact holds for the merged one.
   if (from.dnd && !keep.dnd) patch.dnd = 1;
 
   const moved: Record<string, number> = {};
@@ -321,7 +321,7 @@ export async function mergeContacts(app: App, loc: string, o: MergeInput): Promi
     });
   });
   const contact = (await getContact(app, loc, keep.id))!;
-  // "Nicht stören" is not announced as a change: the consent ledger of the second contact came along with its proof, a second
+  // "Do not disturb" is not announced as a change: the consent ledger of the second contact came along with its proof, a second
   // "revoked" entry would only clutter it (and an undo could not take it back) – but running sequences must stop.
   if (patch.dnd) (app.services.sequences as { stopContact?: (l: string, c: string, r: string, o?: unknown) => void } | undefined)?.stopContact?.(loc, keep.id, 'unsubscribed', { detail: 'Nicht stören (zusammengeführt)' });
   app.events.emit(loc, 'contact.updated', { contactId: keep.id, contact, previous: keep, changed: ['merged', ...Object.keys(patch).filter((k) => k !== 'dnd')] });

@@ -20,7 +20,7 @@ const TOOLS: Tool[] = [
     name: 'ghl_companies_bulk',
     title: 'Edit several companies',
     description:
-      'Massenaktion für Firmen (IDs aus ghl_list_companies): owner (owner_id = Nutzer-ID oder leer), delete, enroll (die mit den Firmen verknüpften Kontakte in workflow_id aufnehmen). Jede Firma läuft über die normale Route; Fehler stehen je Firma in failed.',
+      'Bulk action for companies (IDs from ghl_list_companies): owner (owner_id = user ID or empty), delete, enrol (add the contacts linked to the companies to workflow_id). Each company follows the normal process; errors are listed for each company in ‘failed’.',
     inputSchema: {
       type: 'object',
       properties: { location_id: { type: 'string' }, action: { type: 'string', enum: [...ACTIONS] }, ids: { type: 'array', items: { type: 'string' } }, owner_id: { type: 'string' }, workflow_id: { type: 'string' } },
@@ -51,7 +51,7 @@ export const companyBulkModule: Module = {
 
       if (action === 'enroll') {
         const wf = String(ctx.body?.workflow_id ?? '');
-        if (!wf) throw bad('workflow_id: den Workflow angeben');
+        if (!wf) throw bad('workflow_id: specify the workflow');
         const contacts = (await db.all<{ cid: string }>(
           `SELECT DISTINCT CASE WHEN a.a_type = 'contact' THEN a.a_id ELSE a.b_id END AS cid FROM associations a
            WHERE a.location_id = ? AND ((a.a_type = 'contact' AND a.b_type = 'company' AND a.b_id IN (${ids.map(() => '?').join(',')}))

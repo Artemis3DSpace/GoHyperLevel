@@ -13,7 +13,7 @@ export const DOC_KINDS = ['artifact', 'report', 'doc', 'session', 'link'];
 
 const cleanUrl = (v: unknown) => {
   const s = str(v, 'Link', { required: true, max: 1000 });
-  if (!/^https:\/\/[^\s]+$/i.test(s)) throw bad('Link: bitte mit https:// angeben');
+  if (!/^https:\/\/[^\s]+$/i.test(s)) throw bad('Link: please include https://');
   return s;
 };
 
@@ -62,10 +62,10 @@ export async function saveDocs(app: App, list: DocIn[], opts: { locationId?: str
     const guess = guessDoc(url);
     const kind = DOC_KINDS.includes(String(raw.kind)) ? String(raw.kind) : (guess?.kind ?? 'artifact');
     const loc = raw.location_id !== undefined ? raw.location_id || null : (opts.locationId ?? null);
-    if (loc && !(await app.location(loc))) throw bad(`Projekt ${loc} gibt es nicht`);
+    if (loc && !(await app.location(loc))) throw bad(`Project ${loc} does not exist`);
     const at = raw.updated_at && !Number.isNaN(Date.parse(raw.updated_at)) ? new Date(raw.updated_at).toISOString() : now();
     const fields = {
-      title: str(raw.title, 'Titel', { max: 300 }) || url,
+      title: str(raw.title, 'Title', { max: 300 }) || url,
       kind,
       source: str(raw.source, 'Quelle', { max: 100 }) || guess?.source || '',
       session_url: raw.session_url ? cleanUrl(raw.session_url) : null,
@@ -91,8 +91,8 @@ const SELECT = `SELECT d.*, l.name AS project FROM docs d LEFT JOIN locations l 
 const TOOLS: Tool[] = [
   {
     name: 'ghl_list_docs',
-    title: 'Berichte & Artefakte',
-    description: 'Berichte, Claude-/ChatGPT-Artefakte, Codex-Aufgaben und Dokumente – pro Projekt (location_id) oder alle; unassigned=true zeigt den Eingang ohne Projekt.',
+    title: 'Reports & Artefacts',
+    description: 'Reports, Claude/ChatGPT artefacts, Codex tasks and documents – by project (location_id) or all; unassigned=true displays items without a project.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, unassigned: { type: 'boolean' }, query: { type: 'string' } } },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) =>
@@ -102,9 +102,9 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_save_docs',
-    title: 'Berichte & Artefakte ablegen',
+    title: 'File reports and artefacts',
     description:
-      'Legt Dokumente per URL ab oder aktualisiert sie (z. B. Claude-Artefakte von claude.ai/artifact/…, ChatGPT-Canvas/-Chats oder Codex-Aufgaben von chatgpt.com – Art und Quelle werden dann erkannt, wenn kind/source fehlen). docs: [{url, title, kind: artifact|report|doc|session|link, location_id?, source?, session_url?, summary?, updated_at?}]. Ohne location_id landet ein neues Dokument im Eingang. Eine manuelle Zuordnung bleibt erhalten, außer force=true.',
+      'Upload or update documents via URL (e.g. Claude artefacts from claude.ai/artifact/…, ChatGPT Canvas/Chats or Codex tasks from chatgpt.com – the type and source are then recognised if ‘kind’ or ‘source’ are missing). docs: [{url, title, kind: artifact|report|doc|session|link, location_id?, source?, session_url?, summary?, updated_at?}]. Without a location_id, a new document is placed in the inbox. Manual assignment is retained, unless force=true.',
     inputSchema: {
       type: 'object',
       properties: { docs: { type: 'array', items: { type: 'object' } }, force: { type: 'boolean' } },
@@ -116,8 +116,8 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_assign_doc',
-    title: 'Dokument einem Projekt zuordnen',
-    description: 'Ordnet ein Dokument (id aus ghl_list_docs) einem Projekt zu; location_id leer = zurück in den Eingang. pinned hebt es im Projekt hervor.',
+    title: 'Assign a document to a project',
+    description: 'Assigns a document (id from ghl_list_docs) to a project; if location_id is empty, it is returned to the inbox. If ‘pinned’, it is highlighted within the project.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, location_id: { type: 'string' }, pinned: { type: 'boolean' } }, required: ['id'] },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     agencyOnly: true,
@@ -153,7 +153,7 @@ export const docsModule: Module = {
       // must not be moved here by a client login or key – that would hand over another tenant's document.
       const url = cleanUrl(ctx.body?.url);
       const cur = (await db.get('SELECT location_id FROM docs WHERE url = ?', url));
-      if (cur && cur.location_id !== ctx.locationId && !(ctx.user?.role === 'admin' && ctx.via === 'session')) throw new HttpError(409, 'Dieser Link ist schon einem anderen Projekt zugeordnet');
+      if (cur && cur.location_id !== ctx.locationId && !(ctx.user?.role === 'admin' && ctx.via === 'session')) throw new HttpError(409, 'This link has already been assigned to another project');
       const r = (await saveDocs(app, [{ ...ctx.body, url, location_id: ctx.locationId }], { force: true }));
       return { ...r, doc: (await db.get(`${SELECT} WHERE d.url = ? AND d.location_id = ?`, url, ctx.locationId)) };
     });
@@ -161,7 +161,7 @@ export const docsModule: Module = {
       const d = (await db.get('SELECT * FROM docs WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!d) throw notFound();
       if (ctx.body.pinned !== undefined) await db.run('UPDATE docs SET pinned = ? WHERE id = ?', ctx.body.pinned ? 1 : 0, d.id);
-      if (ctx.body.title !== undefined) await db.run('UPDATE docs SET title = ? WHERE id = ?', str(ctx.body.title, 'Titel', { required: true, max: 300 }), d.id);
+      if (ctx.body.title !== undefined) await db.run('UPDATE docs SET title = ? WHERE id = ?', str(ctx.body.title, 'Title', { required: true, max: 300 }), d.id);
       return (await db.get(`${SELECT} WHERE d.id = ?`, d.id));
     });
     router.delete('/api/docs/:id', 'location', async (ctx) => {
@@ -189,7 +189,7 @@ export const docsModule: Module = {
       if (!d) throw notFound();
       if (ctx.body.location_id !== undefined) {
         const loc = ctx.body.location_id || null;
-        if (loc && !(await app.location(loc))) throw bad('Projekt gibt es nicht');
+        if (loc && !(await app.location(loc))) throw bad('There is no such project');
         await db.run('UPDATE docs SET location_id = ? WHERE id = ?', loc, d.id);
       }
       if (ctx.body.pinned !== undefined) await db.run('UPDATE docs SET pinned = ? WHERE id = ?', ctx.body.pinned ? 1 : 0, d.id);

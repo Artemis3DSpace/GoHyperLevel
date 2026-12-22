@@ -68,8 +68,8 @@ export const accountingAutopostModule: Module = {
     });
 
     router.post('/api/accounting/autopost/run', 'location', async (ctx) => {
-      if (!(await getSettings(app, ctx.locationId)).enabled) throw new HttpError(409, 'Die Buchhaltung ist noch nicht eingerichtet');
-      return (await safe(ctx.locationId)) ?? { posted: 0, payments: 0, cancelled: 0, errors: ['Fehler beim Buchen – siehe Protokoll'] };
+      if (!(await getSettings(app, ctx.locationId)).enabled) throw new HttpError(409, 'The accounts have not yet been set up');
+      return (await safe(ctx.locationId)) ?? { posted: 0, payments: 0, cancelled: 0, errors: ['Error during booking – see log'] };
     });
   },
 };

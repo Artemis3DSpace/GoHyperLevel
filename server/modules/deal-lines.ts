@@ -15,17 +15,17 @@ import type { Tool } from './mcp.js';
 const TOOLS: Tool[] = [
   {
     name: 'ghl_deal_lines',
-    title: 'Positionen eines Deals',
-    description: 'Die Positionen eines Deals (Produkt, Menge, Preis, Rabatt, Steuer) mit Summen. Nur lesen.',
+    title: 'Positions in a deal',
+    description: 'The items in a deal (product, quantity, price, discount, tax) with totals. Read-only.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, deal_id: { type: 'string' } }, required: ['deal_id'], additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/opportunities/${encodeURIComponent(a.deal_id)}/lines`, { location: a.location_id }),
   },
   {
     name: 'ghl_deal_set_lines',
-    title: 'Positionen eines Deals setzen',
+    title: 'Setting the terms of a deal',
     description:
-      'Ersetzt alle Positionen eines Deals; der Dealwert wird die Nettosumme (nach Rabatt). Jede Position: product_id (Katalog; Name, Preis, Steuer kommen sonst von dort) oder name + price_cents, qty, discount_type (percent|amount|none) + discount_value (Prozent bzw. Cent), tax_rate. Leere Liste entfernt die Positionen.',
+      'Replaces all items in a deal; the deal value becomes the net total (after discount). Each line item: product_id (catalogue; name, price and tax are otherwise taken from there) or name + price_cents, qty, discount_type (percent|amount|none) + discount_value (percentage or cents), tax_rate. An empty list removes the line items.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -85,7 +85,7 @@ export const dealLinesModule: Module = {
 
     const must = async (loc: string, dealId: string) => {
       const deal = (await getOpportunity(app, loc, dealId));
-      if (!deal) throw notFound('Deal nicht gefunden');
+      if (!deal) throw notFound('Deal not found');
       return deal as { id: string; contact_id: string; name: string; value: number; currency: string };
     };
 

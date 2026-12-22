@@ -23,7 +23,7 @@ export const formPaymentModule: Module = {
         doc: '{{event.values.score}} is the score, {{event.ending.title}} is the result displayed, and {{event.ending.tag}} is the tag for the result. Suitable for “Quiz result → Set tag → relevant email”.',
         fields: [{ key: 'form_id', label: 'For form (ID) only', type: 'text' }, { key: 'tag', label: 'Only when outcome has tag', type: 'text' }],
         sample: { formId: 'f1', submissionId: 's1', values: { score: 18 }, ending: { title: 'Pro', tag: 'quiz:pro' } },
-        keywords: 'form quiz points score outcome lead qualification formular',
+        keywords: 'form, quiz, points, score, outcome, lead, qualification, form',
       },
       {
         type: 'form.paid',
@@ -33,7 +33,7 @@ export const formPaymentModule: Module = {
         doc: '{{event.amount_cents}} is the amount in cents, {{event.productId}} the paid product, {{event.submissionId}} the submission.',
         fields: [{ key: 'form_id', label: 'For form (ID) only', type: 'text' }, { key: 'product_id', label: 'For product (ID) only', type: 'text' }],
         sample: { formId: 'f1', submissionId: 's1', productId: 'p1', invoiceId: 'i1', amount_cents: 4900 },
-        keywords: 'form paid payment stripe registration order formular bezahlt',
+        keywords: 'paid payment Stripe registration order form',
       },
     ]);
     const filters = (app.services.workflowTriggerFilters ?? {}) as Record<string, (c: Record<string, any>, d: Record<string, any>) => boolean>;
@@ -87,7 +87,7 @@ export const formPaymentModule: Module = {
       for (const [k, v] of Object.entries(answers)) if (typeof v === 'string' && v.endsWith('(Zahlung offen)')) answers[k] = v.replace('(Zahlung offen)', '(bezahlt)');
       await db.run('UPDATE form_submissions SET data = ? WHERE id = ?', JSON.stringify(answers), sub.id);
       const cid = sub.contact_id ?? contactId;
-      if (cid) await logActivity(app, e.locationId, cid, 'form.paid', `Formular-Bestellung bezahlt: ${pay.product}`);
+      if (cid) await logActivity(app, e.locationId, cid, 'form.paid', `Form order paid: ${pay.product}`);
       app.events.emit(e.locationId, 'form.paid', { contactId: cid ?? null, formId: sub.form_id, submissionId: sub.id, productId, invoiceId: invoiceId ?? null, amount_cents: pay.amount_cents });
     });
   },

@@ -113,7 +113,7 @@ export const payRegistryModule: Module = {
       /** Everything back: what the provider charged, and the gift-card part onto the card. */
       refundAll: async (id: string) => {
         const s = (await getSession(app, id));
-        if (!s) throw notFound('Zahlung nicht gefunden');
+        if (!s) throw notFound('Payment not found');
         const left = s.received_cents - s.refunded_cents;
         const r = left > 0 && s.provider !== GIFT_PROVIDER ? await refundSession(app, s, left) : { id: '', amount_cents: 0 };
         if (s.gift_cents > 0 && s.gift_card_id) await app.services.giftCards?.refund(s.location_id, s.gift_card_id, s.gift_cents, s.purpose, s.ref_id);
@@ -121,7 +121,7 @@ export const payRegistryModule: Module = {
       },
       refund: async (id: string, amount?: number) => {
         const s = (await getSession(app, id));
-        if (!s) throw notFound('Zahlung nicht gefunden');
+        if (!s) throw notFound('Payment not found');
         return refundSession(app, s, amount);
       },
       label: (id: string) => providerLabel(app, id),
@@ -163,17 +163,17 @@ export const payRegistryModule: Module = {
         take('webhook_id', 'Webhook-ID');
         if (b?.mode !== undefined) options.mode = b.mode === 'live' ? 'live' : 'sandbox';
         if (b?.pay_later !== undefined) options.pay_later = b.pay_later !== false;
-        if (secrets.client_id && !/^[A-Za-z0-9_-]{20,}$/.test(secrets.client_id)) throw bad('Client-ID: so wie sie in der PayPal-Entwickleransicht steht (Apps & Credentials)');
-        if (secrets.webhook_id && !/^[A-Za-z0-9-]{6,40}$/.test(secrets.webhook_id)) throw bad('Webhook-ID: die ID des Webhooks aus der PayPal-Entwickleransicht');
+        if (secrets.client_id && !/^[A-Za-z0-9_-]{20,}$/.test(secrets.client_id)) throw bad('Client ID: as shown in the PayPal Developer Dashboard (Apps & Credentials)');
+        if (secrets.webhook_id && !/^[A-Za-z0-9-]{6,40}$/.test(secrets.webhook_id)) throw bad('Webhook ID: the ID of the webhook from the PayPal Developer Dashboard');
         return { secrets, options, hint: secretHint(secrets.client_id ?? ''), checked_at: cur.checked_at };
       }
-      take('api_key', 'API-Schlüssel');
+      take('api_key', 'API key');
       if (Array.isArray(b?.methods)) options.methods = b.methods.map(String).filter((m: string) => MOLLIE_METHODS.some(([k]) => k === m));
-      if (secrets.api_key && !isMollieKey(secrets.api_key)) throw bad('API-Schlüssel: beginnt mit live_ oder test_ (Mollie → Entwickler → API-Schlüssel)');
+      if (secrets.api_key && !isMollieKey(secrets.api_key)) throw bad('API key: begins with live_ or test_ (Mollie → Developer → API key)');
       return { secrets, options, hint: secretHint(secrets.api_key ?? ''), checked_at: cur.checked_at };
     };
     const known = (id: string) => {
-      if (id !== 'paypal' && id !== 'mollie') throw notFound('Diesen Zahlungsanbieter gibt es nicht (Stripe: Einstellungen → Stripe)');
+      if (id !== 'paypal' && id !== 'mollie') throw notFound('This payment provider does not exist (Stripe: Settings → Stripe)');
       return id;
     };
     const test = (provider: string, acc: Account) => (provider === 'paypal' ? testPaypal(app, acc) : testMollie(app, acc));
@@ -182,7 +182,7 @@ export const payRegistryModule: Module = {
     router.put('/api/pay/providers/:id', 'location', async (ctx) => {
       const provider = known(ctx.params.id);
       const acc = (await merged(ctx.locationId, provider, ctx.body ?? {}));
-      if (!complete(provider, acc)) throw bad(provider === 'paypal' ? 'Bitte Client-ID und Secret eintragen' : 'Bitte den API-Schlüssel eintragen');
+      if (!complete(provider, acc)) throw bad(provider === 'paypal' ? 'Please enter your client ID and secret' : 'Please enter the API key');
       await test(provider, acc).catch((e) => {
         throw failHttp(e);
       });
@@ -192,7 +192,7 @@ export const payRegistryModule: Module = {
     router.post('/api/pay/providers/:id/test', 'location', async (ctx) => {
       const provider = known(ctx.params.id);
       const acc = (await merged(ctx.locationId, provider, ctx.body ?? {}));
-      if (!complete(provider, acc)) throw bad('Noch keine Zugangsdaten gespeichert');
+      if (!complete(provider, acc)) throw bad('No login details have been saved yet');
       try {
         return await test(provider, acc);
       } catch (e) {
@@ -221,7 +221,7 @@ export const payRegistryModule: Module = {
     });
     const mine = async (ctx: Ctx) => {
       const s = (await getSession(app, ctx.params.id));
-      if (!s || s.location_id !== ctx.locationId) throw notFound('Zahlung nicht gefunden');
+      if (!s || s.location_id !== ctx.locationId) throw notFound('Payment not found');
       return s;
     };
     router.get('/api/pay/sessions/:id', 'location', async (ctx) => sessionOut(app, (await mine(ctx))));
@@ -248,16 +248,16 @@ export const payRegistryModule: Module = {
     router.post('/hooks/paypal/:locationId', 'public', async (ctx) => {
       const loc = ctx.params.locationId;
       const acc = (await accountOf(app, loc, 'paypal'));
-      if (!acc?.secrets.webhook_id) throw notFound('PayPal ist für diesen Account nicht eingerichtet');
+      if (!acc?.secrets.webhook_id) throw notFound('PayPal is not set up for this account');
       let event: any;
       try {
         event = JSON.parse(ctx.rawBody);
       } catch {
-        throw bad('Ungültiges JSON');
+        throw bad('Invalid JSON');
       }
-      if (typeof event?.id !== 'string' || typeof event?.event_type !== 'string') throw bad('Kein PayPal-Ereignis');
+      if (typeof event?.id !== 'string' || typeof event?.event_type !== 'string') throw bad('No PayPal event');
       const ok = await verifyPaypalWebhook(app, acc, ctx.req.headers, event).catch(() => false);
-      if (!ok) throw bad('Ungültige PayPal-Signatur');
+      if (!ok) throw bad('Invalid PayPal signature');
       return once(loc, 'paypal', event.id, event.event_type, async () => {
         const r = event.resource ?? {};
         if (event.event_type === 'CHECKOUT.ORDER.APPROVED') {
@@ -285,9 +285,9 @@ export const payRegistryModule: Module = {
     router.post('/hooks/mollie/:locationId', 'public', async (ctx) => {
       const loc = ctx.params.locationId;
       const acc = (await accountOf(app, loc, 'mollie'));
-      if (!acc?.secrets.api_key) throw notFound('Mollie ist für diesen Account nicht eingerichtet');
+      if (!acc?.secrets.api_key) throw notFound('Mollie is not set up for this account');
       const pid = String(ctx.body?.id ?? '');
-      if (!/^tr_[A-Za-z0-9]{4,40}$/.test(pid)) throw bad('Keine Mollie-Zahlungs-ID');
+      if (!/^tr_[A-Za-z0-9]{4,40}$/.test(pid)) throw bad('No Mollie payment ID');
       const s = (await sessionByRef(app, loc, 'mollie', pid));
       if (!s || s.status === 'paid') return { received: true, handled: 'ignored' };
       const p = await mollieApi(app, acc, 'GET', `/payments/${encodeURIComponent(pid)}`).catch((e) => {
@@ -346,7 +346,7 @@ export const payRegistryModule: Module = {
 
     // --- the pay page ----------------------------------------------------------------------------------------------------------
     const page = (title: string, body: string, color?: string, status = 200) => html(publicPage({ title, body: `<div class="wrap" style="max-width:560px"><div class="card">${body}</div></div>`, color }), status);
-    const notThere = () => page('Nicht gefunden', '<h1>Nicht gefunden</h1><p class="muted">Diese Zahlung gibt es nicht (mehr).</p>', undefined, 404);
+    const notThere = () => page('Not found', '<h1>Nicht gefunden</h1><p class="muted">Diese Zahlung gibt es nicht (mehr).</p>', undefined, 404);
     const back = (s: PaySession) => String(s.meta.return_url || `/pay/${s.id}`);
 
     async function payPage(s: PaySession, error = ''): Promise<RawResult> {
@@ -355,7 +355,7 @@ export const payRegistryModule: Module = {
       const head = `${loc?.logo_url ? `<img src="${escapeHtml(loc.logo_url)}" alt="" style="max-height:48px;margin-bottom:12px">` : `<p class="muted" style="margin:0 0 6px">${escapeHtml(loc?.name ?? '')}</p>`}`;
       if (s.status === 'paid')
         return page('Bezahlt', `${head}<h1>Danke!</h1><p class="ok">Die Zahlung über ${escapeHtml(money(s.received_cents + s.gift_cents, s.currency))} ist eingegangen.</p><p class="muted">${escapeHtml(s.description)}</p>${s.meta.return_url ? `<p><a class="btn secondary" href="${escapeHtml(String(s.meta.return_url))}">Weiter</a></p>` : ''}`, color);
-      if (s.status === 'pending') return page('In Bearbeitung', `${head}<h1>Danke!</h1><p>Deine Zahlung wird bearbeitet (z. B. eine Überweisung oder Lastschrift). Sobald sie bestätigt ist, bekommst du Bescheid.</p>`, color);
+      if (s.status === 'pending') return page('In Bearbeitung', `${head}<h1>Thank you!</h1><p>Your payment is being processed (e.g. a bank transfer or direct debit). You’ll be notified as soon as it’s confirmed.</p>`, color);
       if (s.status !== 'open') return page('Abgelaufen', `${head}<h1>Diese Zahlung ist abgelaufen</h1><p class="muted">Bitte starte den Vorgang noch einmal.</p>`, color, 410);
       const total = s.amount_cents + s.gift_cents;
       const gift = app.services.giftCards && !s.provider_ref;
@@ -393,7 +393,7 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
     router.post('/pay/:id/gift', 'public', async (ctx) => {
       const s = (await getSession(app, ctx.params.id));
       if (!s) return notThere();
-      if (throttled(`gift:${ctx.ip}`, 20)) return payPage(s, 'Zu viele Versuche – bitte in einer Stunde noch einmal.');
+      if (throttled(`gift:${ctx.ip}`, 20)) return payPage(s, 'Too many attempts – please try again in an hour.');
       try {
         await applyGift(app, s, String(ctx.body?.code ?? ''));
       } catch (e) {
@@ -404,7 +404,7 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
     router.post('/pay/:id/go', 'public', async (ctx) => {
       const s = (await getSession(app, ctx.params.id));
       if (!s) return notThere();
-      if (throttled(`go:${ctx.ip}`)) return payPage(s, 'Zu viele Versuche – bitte in ein paar Minuten noch einmal.');
+      if (throttled(`go:${ctx.ip}`)) return payPage(s, 'Too many attempts – please try again in a few minutes.');
       try {
         const r = await checkoutSession(app, s, String(ctx.body?.provider ?? ''));
         return redirect(r.settled ? back((await getSession(app, s.id))!) : r.url, 303);
@@ -454,10 +454,10 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
     };
     router.post('/i/:token/pay-options', 'public', async (ctx) => {
       const inv = parseJson((await db.get<any>('SELECT * FROM invoices WHERE public_token = ?', ctx.params.token)), ['items']);
-      if (!inv || inv.status === 'draft') return page('Nicht gefunden', '<h1>Nicht gefunden</h1><p class="muted">Dieses Dokument gibt es nicht.</p>', undefined, 404);
+      if (!inv || inv.status === 'draft') return page('Not found', '<h1>Nicht gefunden</h1><p class="muted">Dieses Dokument gibt es nicht.</p>', undefined, 404);
       const backTo = `/i/${encodeURIComponent(inv.public_token)}`;
-      if (!payable(inv)) return page('Online-Zahlung nicht möglich', `<h1>Online-Zahlung nicht möglich</h1><p class="muted">${inv.status === 'paid' ? 'Diese Rechnung ist schon bezahlt.' : 'Für diese Rechnung ist nichts (mehr) online zu bezahlen.'}</p><p><a class="btn secondary" href="${backTo}">Zurück</a></p>`);
-      if (throttled(`inv:${ctx.ip}`)) return page('Bitte kurz warten', '<h1>Bitte kurz warten</h1><p class="muted">Zu viele Versuche – bitte in ein paar Minuten noch einmal.</p>', undefined, 429);
+      if (!payable(inv)) return page('Online payment is not possible', `<h1>Online-Zahlung nicht möglich</h1><p class="muted">${inv.status === 'paid' ? 'Diese Rechnung ist schon bezahlt.' : 'Für diese Rechnung ist nichts (mehr) online zu bezahlen.'}</p><p><a class="btn secondary" href="${backTo}">Zurück</a></p>`);
+      if (throttled(`inv:${ctx.ip}`)) return page('Please wait a moment', '<h1>Bitte kurz warten</h1><p class="muted">Zu viele Versuche – bitte in ein paar Minuten noch einmal.</p>', undefined, 429);
       const open = openCents(inv);
       const recent = (await db.get<{ id: string }>(
         `SELECT id FROM pay_sessions WHERE location_id = ? AND purpose = 'invoice' AND ref_id = ? AND status = 'open' AND amount_cents + gift_cents = ? AND created_at > ? ORDER BY created_at DESC LIMIT 1`,
@@ -471,7 +471,7 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
         refId: inv.id,
         amountCents: open,
         currency: inv.currency,
-        description: `${open < inv.total_cents ? 'Restbetrag ' : ''}Rechnung ${inv.number}`,
+        description: `${open < inv.total_cents ? 'Remaining amount ' : ''}Invoice ${inv.number}`,
         email: contact?.email ?? '',
         name: [contact?.first_name, contact?.last_name].filter(Boolean).join(' '),
         returnUrl: `${app.baseUrl()}${backTo}`,
@@ -497,11 +497,11 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
     app.services.payBuy = async (ctx: Ctx, found: { p: any; link: any }, key: string): Promise<RawResult> => {
       const { p, link } = found;
       const self = `/buy/${encodeURIComponent(key)}`;
-      const fail = (msg: string) => page('Kauf gerade nicht möglich', `<h1>Kauf gerade nicht möglich</h1><p class="muted">${escapeHtml(msg)}</p><p><a class="btn secondary" href="${escapeHtml(self)}">Zurück</a></p>`);
+      const fail = (msg: string) => page('Purchase not currently possible', `<h1>Kauf gerade nicht möglich</h1><p class="muted">${escapeHtml(msg)}</p><p><a class="btn secondary" href="${escapeHtml(self)}">Zurück</a></p>`);
       const providerId = String(ctx.body?.provider ?? '');
       const prov = payProviders(app).get(providerId);
-      if (!prov || !(await prov.ready(app, p.location_id))) return fail('Diese Zahlungsart ist nicht verfügbar');
-      if (p.recurring) return fail('Abos lassen sich nur mit Karte oder SEPA (Stripe) abschließen');
+      if (!prov || !(await prov.ready(app, p.location_id))) return fail('This payment method is not available');
+      if (p.recurring) return fail('Subscriptions can only be taken out using a card or SEPA (Stripe)');
       const sb = app.services.stripeBuy;
       try {
         const { tax, gross } = await sb.grossOf(p);
@@ -509,10 +509,10 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
         const meta: Record<string, any> = { location_id: p.location_id, product_id: p.id, product_name: String(p.name).slice(0, 200), price_cents: p.price_cents, tax_rate: tax, qty: 1, tag: sb.tagOf(p, link).slice(0, 200) };
         const params: Record<string, any> = { mode: 'payment', line_items: lineItemParams([{ name: p.name, unit_amount: gross, quantity: 1 }], p.currency), metadata: meta };
         for (const fn of app.services.buyCheckout ?? []) await fn(ctx, { product: p, link, params, meta, key });
-        if (params.mode !== 'payment') return fail('Ratenzahlung gibt es nur mit Karte oder SEPA (Stripe)');
+        if (params.mode !== 'payment') return fail('Payment in instalments is only available by card or via SEPA (Stripe)');
         const lines = (params.line_items as any[]).map((l) => ({ name: String(l.price_data?.product_data?.name ?? p.name), qty: Number(l.quantity) || 1, unit_cents: Number(l.price_data?.unit_amount ?? 0), tax_rate: Number(tax) || 0 }));
         const amount = lines.reduce((n, l) => n + l.qty * l.unit_cents, 0);
-        if (amount < MIN_CENTS) return fail('Der Preis ist zu klein für eine Online-Zahlung');
+        if (amount < MIN_CENTS) return fail('The amount is too small for an online payment');
         const s = (await startSession(app, { locationId: p.location_id, purpose: 'product', refId: p.id, amountCents: amount, currency: p.currency, description: String(p.name), email, lines, returnUrl: link?.redirect_url || '', cancelUrl: `${app.baseUrl()}${self}`, meta: { md: meta } }));
         await app.services.attribution?.checkout(ctx, p.location_id, s.id, ctx.body?._a);
         const r = await checkoutSession(app, s, providerId);

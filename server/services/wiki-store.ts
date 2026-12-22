@@ -70,14 +70,14 @@ const needMessage = (need: SpaceAccess) => (need === 'owner' ? 'Only the owner o
 export async function loadSpace(app: App, ctx: Ctx, spaceId: string, need: SpaceAccess = 'view'): Promise<{ space: SpaceRow; access: SpaceAccess }> {
   const s = (await app.db.get<SpaceRow>('SELECT * FROM wiki_spaces WHERE id = ? AND location_id = ?', String(spaceId), ctx.locationId));
   const access = s ? spaceAccess(ctx, s) : null;
-  if (!s || !access) throw notFound('Bereich nicht gefunden');
+  if (!s || !access) throw notFound('Area not found');
   if (RANK[access] < RANK[need]) throw new HttpError(403, needMessage(need));
   return { space: s, access };
 }
 
 export async function loadPage(app: App, ctx: Ctx, pageId: string, need: SpaceAccess = 'view', opts: { trashed?: boolean } = {}): Promise<{ page: PageRow; space: SpaceRow; access: SpaceAccess }> {
   const p = (await app.db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ? AND location_id = ?', String(pageId), ctx.locationId));
-  if (!p || (p.trashed_at && !opts.trashed)) throw notFound('Seite nicht gefunden');
+  if (!p || (p.trashed_at && !opts.trashed)) throw notFound('Page not found');
   const { space, access } = (await loadSpace(app, ctx, p.space_id, need));
   return { page: p, space, access };
 }
@@ -156,7 +156,7 @@ const cleanIcon = (v: unknown) => {
 };
 const cleanBody = (v: unknown) => {
   const s = String(v ?? '').replace(/\r\n?/g, '\n');
-  if (s.length > MAX_SOURCE) throw bad(`Die Seite ist zu lang (höchstens ${MAX_SOURCE.toLocaleString('de-DE')} Zeichen)`);
+  if (s.length > MAX_SOURCE) throw bad(`The page is too long (maximum ${MAX_SOURCE.toLocaleString('en-GB')} characters)`);
   return s;
 };
 export { cleanTitle, cleanBody, cleanIcon };
@@ -179,7 +179,7 @@ export async function createPage(app: App, ctx: Ctx, input: NewPage): Promise<Pa
   let parent: PageRow | undefined;
   if (input.parentId) {
     parent = (await app.db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ? AND space_id = ? AND trashed_at IS NULL', String(input.parentId), space.id));
-    if (!parent) throw bad('Übergeordnete Seite nicht gefunden');
+    if (!parent) throw bad('Parent page not found');
     if ((await depthOf(app, parent.id)) + 1 >= LIMITS.depth) throw bad(`Höchstens ${LIMITS.depth} Ebenen`);
   }
   const body = cleanBody(input.body ?? '');
@@ -280,8 +280,8 @@ export async function movePage(app: App, ctx: Ctx, page: PageRow, target: { spac
   const parentId = target.parentId === undefined ? page.parent_id : target.parentId || null;
   if (parentId) {
     const parent = (await app.db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ? AND space_id = ? AND trashed_at IS NULL', parentId, spaceId));
-    if (!parent) throw bad('Zielseite nicht gefunden');
-    if ((await subtreeIds(app, page.id)).includes(parent.id)) throw bad('Eine Seite kann nicht unter sich selbst oder ihren Unterseiten liegen');
+    if (!parent) throw bad('Target page not found');
+    if ((await subtreeIds(app, page.id)).includes(parent.id)) throw bad('A page cannot be under itself or its subpages');
     if ((await depthOf(app, parent.id)) + 1 + (await subtreeDepth(app, page.id)) >= LIMITS.depth) throw bad(`Höchstens ${LIMITS.depth} Ebenen`);
   }
   const oldParent = page.parent_id;
@@ -335,7 +335,7 @@ export async function purgeIds(app: App, pageIds: string[]) {
 
 export async function restoreVersion(app: App, ctx: Ctx, page: PageRow, space: SpaceRow, versionId: string): Promise<PageRow> {
   const v = (await app.db.get<any>('SELECT * FROM wiki_versions WHERE id = ? AND page_id = ?', versionId, page.id));
-  if (!v) throw notFound('Version nicht gefunden');
+  if (!v) throw notFound('Version not found');
   const label = `Restored from version dated ${new Date(v.saved_at).toLocaleString('de-DE', { timeZone: (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin' })}`;
   return updatePage(app, ctx, page, space, { title: v.title, body: v.body }, { force: true, note: label });
 }

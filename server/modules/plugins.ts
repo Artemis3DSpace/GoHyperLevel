@@ -272,7 +272,7 @@ export const pluginsModule: Module = {
         manifest: cur?.manifest ?? null,
         versions: mine ? (await asyncMap((await versionsOf(app, p.id)), async (v) => (await versionBrief(v, p)))) : cur ? [(await versionBrief(cur, p))] : [],
         installs: mine ? (await asyncMap((await installsOf(app, p.id)), async (i) => ({ id: i.id, location: (await loc(i.location_id))?.name ?? '', location_id: i.location_id, private: !!i.user_id, enabled: i.enabled === 1, version_id: i.version_id, created_at: i.created_at }))) : undefined,
-        runs: mine ? (await db.all('SELECT kind, entry_id, status, detail, ms, created_at FROM plugin_runs WHERE plugin_id = ? ORDER BY created_at DESC LIMIT 20', p.id)) : undefined,
+        runs: mine ? (await db.all('SELECT child, entry_id, status, detail, ms, created_at FROM plugin_runs WHERE plugin_id = ? ORDER BY created_at DESC LIMIT 20', p.id)) : undefined,
         created_count: mine ? (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM plugin_created WHERE plugin_id = ? AND location_id = ?', p.id, ctx.locationId))!.n : undefined,
         wish: p.wish_id ? ((await db.get('SELECT id, title FROM feedback_items WHERE id = ?', p.wish_id)) ?? null) : null,
       };

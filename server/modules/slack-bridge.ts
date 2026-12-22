@@ -14,7 +14,7 @@ import { BOT_TOKEN, CHANNEL_ID, SIGNING_SECRET, fromSlack, isSlackWebhook, slack
  */
 
 const CH = 'slack';
-const LABELS: Record<string, string> = { email: 'E-Mail', sms: 'SMS', chat: 'Website-Chat', whatsapp: 'WhatsApp', messenger: 'Messenger', instagram: 'Instagram', telegram: 'Telegram', discord: 'Discord' };
+const LABELS: Record<string, string> = { email: 'E-Mail', sms: 'SMS', chat: 'Website chat', whatsapp: 'WhatsApp', messenger: 'Messenger', instagram: 'Instagram', telegram: 'Telegram', discord: 'Discord' };
 const label = (ch: string) => LABELS[ch] ?? ch;
 
 export const slackBridgeModule: Module = {
@@ -69,7 +69,7 @@ export const slackBridgeModule: Module = {
       const c = data.contact ?? (await getContact(app, loc, m.contact_id));
       const who = slackEscape(contactName(c));
       const url = `${app.baseUrl()}/app/conversations/${m.conversation_id}`;
-      const body = String(m.body ?? '').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').trim() || (m.subject ? '' : '(ohne Text)');
+      const body = String(m.body ?? '').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').trim() || (m.subject ? '' : '(without Text)');
       const quote = slackQuote(`${m.subject ? `${m.subject}\n` : ''}${body}`);
       try {
         if (mode(a) === 'webhook') {
@@ -135,7 +135,7 @@ export const slackBridgeModule: Module = {
     router.post('/hooks/slack/:loc', 'public', async (ctx) => {
       const a = (await getAccount(app, ctx.params.loc, CH));
       if (!a?.secrets.signing_secret) throw notFound();
-      if (!verifySlack(ctx.rawBody, header(ctx.req.headers, 'x-slack-request-timestamp'), header(ctx.req.headers, 'x-slack-signature'), a.secrets.signing_secret)) throw new HttpError(401, 'Signatur ungültig');
+      if (!verifySlack(ctx.rawBody, header(ctx.req.headers, 'x-slack-request-timestamp'), header(ctx.req.headers, 'x-slack-signature'), a.secrets.signing_secret)) throw new HttpError(401, 'Signatur invalid');
       const b = ctx.body ?? {};
       // Slack checks the address once when it is entered under Event Subscriptions.
       if (b.type === 'url_verification') return { challenge: String(b.challenge ?? '').slice(0, 200) };
@@ -205,7 +205,7 @@ export const slackBridgeModule: Module = {
 
     router.post('/api/settings/channels/slack/test', 'location', async (ctx) => {
       const a = (await getAccount(app, ctx.locationId, CH));
-      if (!ready(a)) throw bad('Slack ist noch nicht vollständig eingerichtet');
+      if (!ready(a)) throw bad('Slack is not fully set up yet');
       const text = `:white_check_mark: Test von ${slackEscape((await app.location(ctx.locationId))?.name ?? 'HyperLevel')}: Neue Nachrichten aus dem Posteingang erscheinen hier.`;
       try {
         if (mode(a) === 'webhook') await postWebhook(a, text);
@@ -223,7 +223,7 @@ export const slackBridgeModule: Module = {
         entry: { key: 'slack', name: 'Slack (Team)', category: 'Communication', icon: 'slack', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'New customer messages as a thread in a Slack channel; replies in the thread go back to the customer.', credentials: 'Bot token (xoxb-…), channel ID and signing secret – or only an incoming webhook URL – under Settings → More channels.', docs: 'docs/channels.md#slack' },
         location: async (_ctx: Ctx, loc: string) => {
           const a = (await getAccount(app, loc, CH));
-          if (!ready(a)) return { status: 'missing', detail: 'Nicht eingerichtet' };
+          if (!ready(a)) return { status: 'missing', detail: 'Not set' };
           if (a.last_error) return { status: 'partial', detail: `Fehler: ${a.last_error.slice(0, 80)}` };
           if (mode(a) === 'webhook') return { status: 'ok', detail: 'Notifications via webhook' };
           return a.secrets.signing_secret ? { status: 'ok', detail: `${a.info.team || 'Slack'} · Antworten aus Slack an` } : { status: 'partial', detail: 'Notifications only – signing secret missing for replies' };

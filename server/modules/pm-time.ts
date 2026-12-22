@@ -29,7 +29,7 @@ import {
 
 /**
  * Time tracking: timer (one per person), manual entries, weekly timesheets with optional approval, reports,
- * hourly rates and "In Rechnung stellen". Money lives under /api/pm/billing (area "Rechnungen & Produkte").
+ * hourly rates and "Invoice". Money lives under /api/pm/billing (area "Invoices & Products").
  */
 
 const timeFilter = (q: URLSearchParams): TimeFilter => ({

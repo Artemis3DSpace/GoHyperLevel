@@ -63,7 +63,7 @@ const TOOLS: Tool[] = [
     name: 'ghl_attribution_report',
     title: 'Attribution: leads & revenue by source',
     description:
-      'Where leads, won deals and revenue (paid invoices including Stripe) come from – by source, source/medium, campaign (utm_campaign) or funnel. from/to as YYYY-MM-DD (default: last 30 days), model first|last (first or last touchpoint).',
+      'Where leads, won deals and revenue (paid invoices, including Stripe) come from – by source, source/medium, campaign (utm_campaign) or funnel. From/to in the format YYYY-MM-DD (default: last 30 days), model first|last (first or last touchpoint).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -504,9 +504,9 @@ fetch(base+'/api/public/attribution/'+encodeURIComponent(loc)+'/touch',{method:'
     router.get('/api/attribution/report.csv', 'location', async (ctx) => {
       const a = await reportArgs(ctx);
       const { rows } = (await report(ctx.locationId, a));
-      const head = a.group === 'funnel' ? ['Funnel'] : ['Quelle', 'Medium', 'Kampagne'];
+      const head = a.group === 'funnel' ? ['Funnel'] : ['Quelle', 'Medium', 'Campaign'];
       const csv = toCsv([
-        [...head, 'Leads', 'Won deals', 'Deal value (EUR)', 'Customers', 'Revenue (EUR)'],
+        [...head, 'Leads', 'Deals won', 'Deal value (EUR)', 'Customers', 'Revenue (EUR)'],
         ...rows.map((r) => [
           ...(a.group === 'funnel' ? [r.label] : [sourceLabel(r.source), a.group === 'source' ? '' : sourceLabel(r.medium), a.group === 'campaign' ? r.campaign : '']),
           r.leads,

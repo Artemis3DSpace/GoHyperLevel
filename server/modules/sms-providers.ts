@@ -127,19 +127,19 @@ export const smsProvidersModule: Module = {
       let w: SmsWebhook = { events: [], inbound: [] };
       switch (p) {
         case 'seven':
-          if (a.secrets.signing_secret && !verifySeven({ timestamp: h('x-timestamp'), nonce: h('x-nonce'), method: ctx.method, url, body: ctx.rawBody, signature: h('x-signature') }, a.secrets.signing_secret)) throw new HttpError(401, 'Signatur ungültig');
+          if (a.secrets.signing_secret && !verifySeven({ timestamp: h('x-timestamp'), nonce: h('x-nonce'), method: ctx.method, url, body: ctx.rawBody, signature: h('x-signature') }, a.secrets.signing_secret)) throw new HttpError(401, 'Signatur invalid');
           w = parseSeven(ctx.body);
           break;
         case 'bird':
-          if (a.secrets.signing_key && !verifyBird(h('messagebird-request-timestamp'), url, ctx.rawBody, h('messagebird-signature'), a.secrets.signing_key)) throw new HttpError(401, 'Signatur ungültig');
+          if (a.secrets.signing_key && !verifyBird(h('messagebird-request-timestamp'), url, ctx.rawBody, h('messagebird-signature'), a.secrets.signing_key)) throw new HttpError(401, 'Signatur invalid');
           w = parseBird(ctx.body);
           break;
         case 'vonage':
-          if (a.secrets.signature_secret && !verifyVonageJwt(h('authorization'), a.secrets.signature_secret, ctx.rawBody)) throw new HttpError(401, 'Signatur ungültig');
+          if (a.secrets.signature_secret && !verifyVonageJwt(h('authorization'), a.secrets.signature_secret, ctx.rawBody)) throw new HttpError(401, 'Signatur invalid');
           w = parseVonage(ctx.body);
           break;
         case 'plivo':
-          if (!verifyPlivo(url, h('x-plivo-signature-v2-nonce'), h('x-plivo-signature-v2'), a.secrets.auth_token)) throw new HttpError(401, 'Signatur ungültig');
+          if (!verifyPlivo(url, h('x-plivo-signature-v2-nonce'), h('x-plivo-signature-v2'), a.secrets.auth_token)) throw new HttpError(401, 'Signatur invalid');
           w = parsePlivo(ctx.body);
           break;
       }

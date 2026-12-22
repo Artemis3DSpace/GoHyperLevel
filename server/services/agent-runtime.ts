@@ -243,7 +243,7 @@ async function withTimeout<T>(p: Promise<T>, ms: number, signal: AbortSignal): P
     return await Promise.race([
       p,
       new Promise<T>((_, reject) => {
-        timer = setTimeout(() => reject(new HttpError(504, 'Das Werkzeug hat zu lange gebraucht.')), ms);
+        timer = setTimeout(() => reject(new HttpError(504, 'The tool took too long.')), ms);
         onAbort = () => reject(new HttpError(499, 'Abgebrochen.'));
         signal.addEventListener('abort', onAbort, { once: true });
       }),
@@ -257,7 +257,7 @@ async function withTimeout<T>(p: Promise<T>, ms: number, signal: AbortSignal): P
 /** Runs one tool call with the API access its class allows; the result is wrapped as data. */
 export async function execTool(env: RunEnv, state: LoopState, tool: AgentTool, call: ToolCall, klass: Klass): Promise<Extract<Part, { type: 'tool_result' }>> {
   env.emit({ type: 'tool', id: call.id, name: tool.name, title: tool.title, klass, args: previewArgs(call.args), status: 'running' });
-  // The undo journal (modules/undo.ts) drops what this call changed here: the card then offers "Rückgängig".
+  // The undo journal (modules/undo.ts) drops what this call changed here: the card then offers "Undo".
   const undoSink: NonNullable<Ctx['undoSink']> = [];
   const callCtx: Ctx = { ...env.ctx, undoSink };
   const tenv: ToolEnv = {
@@ -319,7 +319,7 @@ async function processCalls(env: RunEnv, history: Msg[], state: LoopState): Prom
     const tool = env.tools.find((t) => t.name === call.name);
     if (!tool) {
       aw.results.push(errorResult(call, `Unbekanntes oder für diesen Agenten nicht freigegebenes Werkzeug: ${call.name}`, 'error'));
-      env.emit({ type: 'tool_result', id: call.id, status: 'error', error: 'Werkzeug nicht verfügbar', name: call.name });
+      env.emit({ type: 'tool_result', id: call.id, status: 'error', error: 'Tool not available', name: call.name });
       aw.index++;
       continue;
     }
@@ -369,7 +369,7 @@ async function processCalls(env: RunEnv, history: Msg[], state: LoopState): Prom
 /** Continues after a confirmation: runs (or skips) the waiting call, then the rest of the turn and the loop. */
 export async function resumeLoop(env: RunEnv, history: Msg[], state: LoopState, approved: boolean): Promise<Outcome> {
   const aw = state.awaiting;
-  if (!aw) throw new HttpError(409, 'Hier wartet nichts auf eine Bestätigung.');
+  if (!aw) throw new HttpError(409, 'Nothing is waiting for confirmation here.');
   const call = aw.calls[aw.index];
   const tool = env.tools.find((t) => t.name === call.name);
   if (approved && tool) aw.results.push(await execTool(env, state, tool, call, tool.klassFor?.(call.args) ?? tool.klass));

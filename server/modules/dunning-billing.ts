@@ -135,7 +135,7 @@ export const dunningBillingModule: Module = {
         const open = !!(await caseOf(base.id)) || status === 'past_due' || status === 'unpaid';
         let label = 'Active';
         let tone: View['tone'] = 'ok';
-        if (!s) (label = 'Status unavailable'), (tone = '');
+        if (!s) (label = 'Status: unavailable'), (tone = '');
         else if (status === 'canceled') (label = 'Ended'), (tone = '');
         else if (open) (label = 'Payment due'), (tone = 'err');
         else if (paused) (label = 'Paused'), (tone = 'warn');
@@ -349,7 +349,7 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
     };
     const note = async (f: { p: { l: string }; contact: { id: string } }, action: string, summary: string, subId: string) => {
       await logActivity(app, f.p.l, f.contact.id, `billing.${action}`, summary);
-      await auditLog(app, undefined, f.p.l, `billing.${action}`, summary, subId, 'Kunde');
+      await auditLog(app, undefined, f.p.l, `billing.${action}`, summary, subId, 'Customer');
     };
 
     post('pause', async (f, _ctx, subId) => {
@@ -408,7 +408,7 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
       if (oldTag && oldTag !== tag) await setPurchaseAccess(app, f.p.l, f.contact.id, pr.id, oldTag, false, 'Tarif gewechselt');
       await setPurchaseAccess(app, f.p.l, f.contact.id, target.id, tag, true, 'Tarif gewechselt');
       await db.run(`UPDATE stripe_checkouts SET product_id = ? WHERE location_id = ? AND subscription = ? AND kind = 'product'`, target.id, f.p.l, subId);
-      await note(f, 'switched', `Plan switched via billing management to “${target.name}”`, subId);
+      await note(f, 'switched', `The plan was switched to “${target.name}” via billing management`, subId);
       app.events.emit(f.p.l, 'billing.plan_switched', { contactId: f.contact.id, subscription: subId, fromProductId: pr.id, productId: target.id, product: { id: target.id, name: target.name } });
       return 'switched';
     });

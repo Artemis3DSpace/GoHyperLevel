@@ -138,12 +138,12 @@ export const labelRank = (label: string, thresholds: Threshold[]) => [...thresho
 
 const FIELD_LABELS: Record<string, string> = {
   source: 'Quelle', email: 'E-Mail', phone: 'Telefon', company: 'Firma', website: 'Webseite', city: 'Ort', postal_code: 'PLZ', country: 'Land',
-  first_name: 'Vorname', last_name: 'Nachname', 'company.industry': 'Firma: Branche', 'company.size': 'Firma: Größe', 'company.lifecycle_stage': 'Firma: Phase',
+  first_name: 'Vorname', last_name: 'Nachname', 'company.industry': 'Firma: Branche', 'company.size': 'Company: size', 'company.lifecycle_stage': 'Firma: Phase',
   'company.city': 'Firma: Ort', 'company.country': 'Firma: Land', 'company.domain': 'Company: Domain', 'attribution.first_source': 'Erste Quelle',
   'attribution.last_source': 'Letzte Quelle', 'attribution.first_medium': 'Erstes Medium', 'attribution.last_medium': 'Letztes Medium',
-  'attribution.first_campaign': 'Erste Kampagne', 'attribution.last_campaign': 'Letzte Kampagne', 'attribution.touches': 'Besuche',
+  'attribution.first_campaign': 'First Conpaign', 'attribution.last_campaign': 'Last Conpaign', 'attribution.touches': 'Besuche',
 };
-const OP_LABELS: Record<string, string> = { equals: 'ist', not_equals: 'ist nicht', contains: 'enthält', has: 'enthält', not_has: 'enthält nicht', empty: 'ist leer', not_empty: 'ist nicht leer', gt: 'größer als', lt: 'kleiner als' };
+const OP_LABELS: Record<string, string> = { equals: 'ist', not_equals: 'is not', contains: 'contains', has: 'contains', not_has: 'does not contain', empty: 'is empty', not_empty: 'is not empty', gt: 'greater than', lt: 'kleiner als' };
 
 /** Readable name of a rule when it has no own label ("Quelle ist Website", "Tag „vip“"). */
 export function describeRule(r: ScoreRule, fieldLabels: Record<string, string> = {}): string {

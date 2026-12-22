@@ -182,7 +182,7 @@ export const videoStudioModule: Module = {
     };
     const cfgOrFail = async () => {
       const c = (await config());
-      if (!c) throw new HttpError(409, 'Video-Studio ist noch nicht verbunden (Agentur → Integrationen → Einrichtung)');
+      if (!c) throw new HttpError(409, 'The video studio is not connected yet (Agency → Integrations → Setup)');
       return c;
     };
     const info = async (): Promise<Info | undefined> => (await stored()).info;
@@ -218,12 +218,12 @@ export const videoStudioModule: Module = {
       if (!h.ok) throw new HttpError(502, h.status === 404 ? 'Unter dieser Adresse antwortet kein OpenShorts-Backend – die Adresse des Backends (Port 8000) angeben, nicht die des Dashboards' : `OpenShorts antwortet mit Status ${h.status}`);
       const conf = await os.osJson(f, cfg, 'GET', '/api/config', { timeoutMs: 10_000 }).catch(() => ({}) as any);
       const hosted = !!conf?.billingEnabled;
-      if (hosted && !cfg.apiKey) throw bad('Für die gehostete API (openshorts.app) wird ein API-Schlüssel (osk_…) gebraucht');
+      if (hosted && !cfg.apiKey) throw bad('The hosted API (openshorts.app) needs an API key (osk_…)');
       let plan: string | null = null;
       let minutes: number | null = null;
       if (cfg.apiKey) {
         const me = await os.osFetch(f, cfg, 'GET', '/api/me', { timeoutMs: 10_000 });
-        if (me.status === 401 || me.status === 403) throw new HttpError(502, 'OpenShorts: API-Schlüssel ungültig');
+        if (me.status === 401 || me.status === 403) throw new HttpError(502, 'OpenShorts: invalid API key');
         if (me.ok) {
           const j: any = await me.json().catch(() => ({}));
           plan = j?.plan ?? null;
@@ -331,7 +331,7 @@ export const videoStudioModule: Module = {
         return;
       }
       const osId = String(r?.job_id ?? '');
-      if (!/^[A-Za-z0-9-]{8,64}$/.test(osId)) throw new HttpError(502, 'OpenShorts hat keine Job-ID geliefert');
+      if (!/^[A-Za-z0-9-]{8,64}$/.test(osId)) throw new HttpError(502, 'OpenShorts did not return a job ID');
       await setJob(job.id, { os_job_id: osId, status: 'queued', progress: 2, stage: 'In the queue', error: null, polled_at: now() });
     };
 
@@ -342,7 +342,7 @@ export const videoStudioModule: Module = {
       const up = (await db.get('SELECT * FROM video_uploads WHERE id = ?', job.upload_id));
       const path = up ? join(dir, up.file) : '';
       if (!up || !existsSync(path)) {
-        await setJob(jobId, { status: 'failed', error: 'Die hochgeladene Datei ist nicht mehr da – bitte erneut hochladen', stage: 'Fehlgeschlagen' });
+        await setJob(jobId, { status: 'failed', error: 'The uploaded file is no longer there; please upload it again', stage: 'Fehlgeschlagen' });
         return;
       }
       await setJob(jobId, { attempts: Number(job.attempts) + 1, stage: 'Video is being uploaded to OpenShorts' });
@@ -362,7 +362,7 @@ export const videoStudioModule: Module = {
           rmSync(path, { force: true });
           await db.run(`UPDATE video_uploads SET status = 'sent', updated_at = ? WHERE id = ?`, now(), up.id);
         } else {
-          if (!isPublicBase((await app.baseUrl()))) throw bad('Diese OpenShorts-Version nimmt keine Dateien an und HyperLevel ist nicht öffentlich per https erreichbar – bitte einen Link verwenden');
+          if (!isPublicBase((await app.baseUrl()))) throw bad('This OpenShorts version does not accept files and HyperLevel is not publicly reachable over https; please use a link');
           await submit((await getJob(jobId)), { url: sourceUrl(up) });
         }
       } catch (e) {
@@ -386,23 +386,23 @@ export const videoStudioModule: Module = {
       const options = os.cleanOptions(input.options);
       if ((await activeCount(loc)) >= (await maxActive())) throw new HttpError(429, `Höchstens ${(await maxActive())} laufende Jobs je Sub-Account – bitte warten, bis einer fertig ist`);
       const contactId = input.contact_id ? String(input.contact_id) : null;
-      if (contactId && !(await db.get('SELECT id FROM contacts WHERE id = ? AND location_id = ?', contactId, loc))) throw bad('Kontakt nicht gefunden');
+      if (contactId && !(await db.get('SELECT id FROM contacts WHERE id = ? AND location_id = ?', contactId, loc))) throw bad('Contact not found');
       let up: any = null;
       let url = '';
       if (input.upload_id) {
         up = (await db.get('SELECT * FROM video_uploads WHERE id = ? AND location_id = ?', String(input.upload_id), loc));
-        if (!up) throw notFound('Upload nicht gefunden');
-        if (up.status !== 'complete') throw bad(up.status === 'open' ? 'Der Upload ist noch nicht vollständig' : 'Dieser Upload wurde schon verwendet');
+        if (!up) throw notFound('Upload not found');
+        if (up.status !== 'complete') throw bad(up.status === 'open' ? 'The upload is not complete yet' : 'Dieser Upload wurde schon verwendet');
       } else {
         url = str(input.url, 'Video-Link', { required: true, max: 2000 });
         let u: URL;
         try {
           u = new URL(url);
         } catch {
-          throw bad('Video-Link ungültig');
+          throw bad('Invalid video link');
         }
-        if (u.protocol !== 'https:' && u.protocol !== 'http:') throw bad('Video-Link mit https:// angeben');
-        if ((await info())?.youtube_urls === false && os.isYouTube(url)) throw bad('Diese OpenShorts-Instanz nimmt keine YouTube-Links an – bitte die Datei hochladen');
+        if (u.protocol !== 'https:' && u.protocol !== 'http:') throw bad('Give the video link with https://');
+        if ((await info())?.youtube_urls === false && os.isYouTube(url)) throw bad('This OpenShorts instance does not accept YouTube links; please upload the file');
       }
       const hookToken = isPublicBase((await app.baseUrl())) ? token(24) : null;
       const job = {
@@ -539,15 +539,15 @@ export const videoStudioModule: Module = {
       let r: any;
       if (op.op === 'subtitles') r = await os.osJson(fetchImpl(), cfg, 'POST', '/api/subtitle', { json: { ...base, preset: op.preset, input_filename }, timeoutMs: 20 * 60_000 });
       else if (op.op === 'dub') {
-        if (!cfg.elevenlabsKey) throw bad('Für die Vertonung fehlt der ElevenLabs-Schlüssel (Agentur → Integrationen)');
+        if (!cfg.elevenlabsKey) throw bad('The ElevenLabs key for voice-over is missing (Agency → Integrations)');
         r = await os.osJson(fetchImpl(), cfg, 'POST', '/api/translate', { json: { ...base, target_language: op.language, input_filename }, elevenlabs: true, timeoutMs: 40 * 60_000 });
       } else {
-        if (clip.start_s === null || clip.end_s === null) throw bad('Für diesen Clip fehlen Start und Ende');
+        if (clip.start_s === null || clip.end_s === null) throw bad('Start and end are missing for this clip');
         const opts = os.cleanOptions(JSON.parse(clip.job_options || '{}'));
         r = await os.osJson(fetchImpl(), cfg, 'POST', '/api/clip/rerender', { json: { ...base, segments: [{ start: clip.start_s, end: clip.end_s }], framing: op.framing, reapply_captions: opts.subtitles !== 'off' && !opts.dub_language }, timeoutMs: 40 * 60_000 });
       }
       const path = os.mediaPath(r?.new_video_url);
-      if (!path) throw new HttpError(502, 'OpenShorts hat keine neue Datei geliefert');
+      if (!path) throw new HttpError(502, 'OpenShorts did not return a new file');
       return path;
     };
 
@@ -662,11 +662,11 @@ export const videoStudioModule: Module = {
       const r = await os.osFetch(fetchImpl(), cfg, 'GET', safe.split('/').map(encodeURIComponent).join('/'), { headers: typeof range === 'string' && /^bytes=\d*-\d*$/.test(range) ? { range } : {}, stream: true, timeoutMs: 20_000 });
       if (r.status === 404) {
         await r.body?.cancel().catch(() => {});
-        throw notFound('Die Datei ist in OpenShorts nicht mehr vorhanden (abgelaufen) – Job neu starten oder Aufbewahrung in OpenShorts verlängern');
+        throw notFound('The file no longer exists in OpenShorts (expired); restart the job or extend retention in OpenShorts');
       }
       if (!r.ok || !r.body) {
         await r.body?.cancel().catch(() => {});
-        throw r.status === 416 ? new HttpError(416, 'Bereich ungültig') : os.osError(r.status, null);
+        throw r.status === 416 ? new HttpError(416, 'Invalid range') : os.osError(r.status, null);
       }
       const type = r.headers.get('content-type') ?? '';
       const headers: Record<string, string> = {
@@ -691,9 +691,9 @@ export const videoStudioModule: Module = {
       const b = ctx.body ?? {};
       if (b.url !== undefined) next.url = os.cleanBaseUrl(b.url);
       for (const [field, sealedKey, hintKey, label] of [
-        ['api_key', 'key_sealed', 'key_hint', 'API-Schlüssel'],
-        ['elevenlabs_key', 'eleven_sealed', 'eleven_hint', 'ElevenLabs-Schlüssel'],
-        ['fal_key', 'fal_sealed', 'fal_hint', 'fal.ai-Schlüssel'],
+        ['api_key', 'key_sealed', 'key_hint', 'API key'],
+        ['elevenlabs_key', 'eleven_sealed', 'eleven_hint', 'ElevenLabs-Key'],
+        ['fal_key', 'fal_sealed', 'fal_hint', 'fal.ai-Key'],
       ] as const) {
         if (b[field] === null || b[`clear_${field}`]) {
           delete next[sealedKey];
@@ -730,7 +730,7 @@ export const videoStudioModule: Module = {
     router.post('/api/agency/video-studio/test', 'admin', async (ctx) => {
       const saved = (await config());
       const url = ctx.body?.url ? os.cleanBaseUrl(ctx.body.url) : saved?.url;
-      if (!url) throw bad('Adresse fehlt');
+      if (!url) throw bad('Address is missing');
       const cfg: os.OsConfig = { ...(saved ?? {}), url, apiKey: ctx.body?.api_key ? String(ctx.body.api_key).trim() : saved?.apiKey };
       // A test of other values (address/key typed but not saved) never overwrites the saved state.
       const adhoc = !!(ctx.body?.url || ctx.body?.api_key);
@@ -794,20 +794,20 @@ export const videoStudioModule: Module = {
     );
     router.get('/api/video-studio/jobs/:id', 'location', async (ctx) => {
       const j = (await getJob(ctx.params.id, ctx.locationId));
-      if (!j) throw notFound('Job nicht gefunden');
+      if (!j) throw notFound('Job not found');
       return jobOut(j, true);
     });
     router.post('/api/video-studio/jobs/:id/refresh', 'location', async (ctx) => {
-      if (!(await getJob(ctx.params.id, ctx.locationId))) throw notFound('Job nicht gefunden');
+      if (!(await getJob(ctx.params.id, ctx.locationId))) throw notFound('Job not found');
       await refreshJob(ctx.params.id);
       return jobOut((await getJob(ctx.params.id)), true);
     });
     router.post('/api/video-studio/jobs/:id/confirm', 'location', async (ctx) => {
       const j = (await getJob(ctx.params.id, ctx.locationId));
-      if (!j) throw notFound('Job nicht gefunden');
-      if (j.status !== 'confirm') throw bad('Keine Rückfrage offen');
+      if (!j) throw notFound('Job not found');
+      if (j.status !== 'confirm') throw bad('No open query');
       const source = j.source_type === 'url' ? { url: j.source_url } : null;
-      if (!source) throw bad('Nur Link-Jobs fragen nach');
+      if (!source) throw bad('Only link jobs ask back');
       await setJob(j.id, { status: 'submitting', stage: 'Will be launched' });
       try {
         await submit((await getJob(j.id)), source, true);
@@ -819,7 +819,7 @@ export const videoStudioModule: Module = {
     });
     router.delete('/api/video-studio/jobs/:id', 'location', async (ctx) => {
       const j = (await getJob(ctx.params.id, ctx.locationId));
-      if (!j) throw notFound('Job nicht gefunden');
+      if (!j) throw notFound('Job not found');
       const up = j.upload_id && (await db.get('SELECT * FROM video_uploads WHERE id = ?', j.upload_id));
       if (up) {
         rmSync(join(dir, up.file), { force: true });
@@ -839,13 +839,13 @@ export const videoStudioModule: Module = {
       const name = str(ctx.body.name, 'Dateiname', { required: true, max: 200 });
       const size = Math.round(Number(ctx.body.size));
       if (!VIDEO_EXT.includes(ext(name))) throw bad(`Nur Videodateien (${VIDEO_EXT.join(', ')})`);
-      if (!(size > 0)) throw bad('Dateigröße fehlt');
+      if (!(size > 0)) throw bad('File size is missing');
       if (size > (await maxUploadMb()) * 1024 * 1024) throw bad(`Datei größer als ${(await maxUploadMb())} MB`);
-      if (Number((await db.get(`SELECT COUNT(*) n FROM video_uploads WHERE location_id = ? AND status = 'open'`, ctx.locationId))?.n ?? 0) >= 3) throw new HttpError(429, 'Es laufen schon 3 Uploads – bitte warten');
+      if (Number((await db.get(`SELECT COUNT(*) n FROM video_uploads WHERE location_id = ? AND status = 'open'`, ctx.locationId))?.n ?? 0) >= 3) throw new HttpError(429, '3 uploads are already running; please wait');
       mkdirSync(dir, { recursive: true });
       try {
         const fs = statfsSync(dir);
-        if (fs.bavail * fs.bsize < size * 1.1 + 512 * 1024 * 1024) throw new HttpError(507, 'Nicht genug freier Speicher auf dem Server für diese Datei');
+        if (fs.bavail * fs.bsize < size * 1.1 + 512 * 1024 * 1024) throw new HttpError(507, 'Not enough free storage on the server for this file');
       } catch (e) {
         if (e instanceof HttpError) throw e;
       }
@@ -856,21 +856,21 @@ export const videoStudioModule: Module = {
     });
     router.put('/api/video-studio/uploads/:id', 'location', async (ctx) => {
       const up = (await db.get('SELECT * FROM video_uploads WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!up) throw notFound('Upload nicht gefunden');
+      if (!up) throw notFound('Upload not found');
       if (up.status !== 'open') return { id: up.id, received: up.received, complete: up.status !== 'open' };
       const buf = ctx.rawBuffer;
-      if (!buf?.length) throw bad('Daten fehlen (Teil der Datei als Rohdaten im Body)');
+      if (!buf?.length) throw bad('Data is missing (part of the file as raw data in the body)');
       if (buf.length > CHUNK) throw bad(`Höchstens ${CHUNK / 1024 / 1024} MB pro Teil`);
       const offset = Number(ctx.query.get('offset') ?? up.received);
       if (offset !== up.received) {
         if (offset + buf.length === up.received) return { id: up.id, received: up.received, complete: false };
         throw new HttpError(409, `Erwartet wird der Teil ab Byte ${up.received}`);
       }
-      if (offset + buf.length > up.size) throw bad('Mehr Daten als angekündigt');
+      if (offset + buf.length > up.size) throw bad('More data than announced');
       if (offset === 0 && !looksLikeVideo(buf)) {
         rmSync(join(dir, up.file), { force: true });
         await db.run('DELETE FROM video_uploads WHERE id = ?', up.id);
-        throw bad('Das ist keine Videodatei (MP4, MOV, WebM, MKV, AVI)');
+        throw bad('That is not a video file (MP4, MOV, WebM, MKV, AVI)');
       }
       appendFileSync(join(dir, up.file), buf);
       const received = offset + buf.length;
@@ -880,8 +880,8 @@ export const videoStudioModule: Module = {
     });
     router.delete('/api/video-studio/uploads/:id', 'location', async (ctx) => {
       const up = (await db.get('SELECT * FROM video_uploads WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!up) throw notFound('Upload nicht gefunden');
-      if (up.status === 'used') throw bad('Der Upload gehört zu einem Job');
+      if (!up) throw notFound('Upload not found');
+      if (up.status === 'used') throw bad('The upload belongs to a job');
       rmSync(join(dir, up.file), { force: true });
       await db.run('DELETE FROM video_uploads WHERE id = ?', up.id);
       return { ok: true };
@@ -890,7 +890,7 @@ export const videoStudioModule: Module = {
     // --- clips ----------------------------------------------------------------------------------
     const clipOf = async (ctx: Ctx) => {
       const c = (await db.get(`SELECT * FROM video_clips WHERE id = ? AND location_id = ? AND status = 'ready'`, ctx.params.id, ctx.locationId));
-      if (!c) throw notFound('Clip nicht gefunden');
+      if (!c) throw notFound('Clip not found');
       return c;
     };
     router.get('/api/video-studio/clips/:id/video', 'location', async (ctx) => {
@@ -905,7 +905,7 @@ export const videoStudioModule: Module = {
       if (ctx.body.hashtags !== undefined) {
         const raw = Array.isArray(ctx.body.hashtags) ? ctx.body.hashtags.join(' ') : String(ctx.body.hashtags ?? '');
         patch.hashtags = [...new Set(raw.split(/[\s,]+/).map((t: string) => t.trim().replace(/^#*/, '')).filter(Boolean).map((t: string) => `#${t.toLowerCase()}`))].slice(0, 30);
-        if ((patch.hashtags as string[]).some((t) => !/^#[\p{L}\p{N}_]{1,60}$/u.test(t))) throw bad('Hashtags: nur Buchstaben, Ziffern und _');
+        if ((patch.hashtags as string[]).some((t) => !/^#[\p{L}\p{N}_]{1,60}$/u.test(t))) throw bad('Hashtags: only letters, digits and _');
       }
       await db.update('video_clips', c.id, patch);
       return clipOut((await db.get('SELECT * FROM video_clips WHERE id = ?', c.id)));
@@ -918,25 +918,25 @@ export const videoStudioModule: Module = {
     router.post('/api/video-studio/clips/:id/edit', 'location', async (ctx) => {
       const c = (await clipOf(ctx));
       const job = (await getJob(c.job_id));
-      if (!job || job.kind !== 'clips' || job.status !== 'completed') throw bad('Nur fertige Clips aus Videos lassen sich nachbearbeiten');
-      if (c.ops !== '[]') throw new HttpError(409, 'Dieser Clip wird gerade bearbeitet');
+      if (!job || job.kind !== 'clips' || job.status !== 'completed') throw bad('Only finished clips from videos can be post-processed');
+      if (c.ops !== '[]') throw new HttpError(409, 'This clip is being edited right now');
       const cfg = (await cfgOrFail());
       const b = ctx.body ?? {};
       let op: os.ClipOp;
       if (b.op === 'subtitles') {
         if (!(b.preset in os.SUBTITLE_STYLES) || b.preset === 'off') throw bad(`Untertitel-Stil: ${Object.keys(os.SUBTITLE_STYLES).filter((k) => k !== 'off').join(', ')}`);
-        if (!(await features()).subtitles) throw bad('Diese OpenShorts-Version kann Untertitel nicht neu setzen');
+        if (!(await features()).subtitles) throw bad('This OpenShorts version cannot reset subtitles');
         op = { op: 'subtitles', preset: b.preset };
       } else if (b.op === 'dub') {
         const lang = String(b.language ?? '').toLowerCase();
-        if (!/^[a-z]{2,3}(-[a-z]{2,4})?$/.test(lang)) throw bad('Sprache fehlt');
-        if (!cfg.elevenlabsKey || !(await features()).translate) throw bad('Vertonung braucht den ElevenLabs-Schlüssel (Agentur → Integrationen)');
+        if (!/^[a-z]{2,3}(-[a-z]{2,4})?$/.test(lang)) throw bad('Language is missing');
+        if (!cfg.elevenlabsKey || !(await features()).translate) throw bad('Voice-over needs the ElevenLabs key (Agency → Integrations)');
         op = { op: 'dub', language: lang };
       } else if (b.op === 'framing') {
-        if (!['full', 'track', 'auto'].includes(b.framing)) throw bad('Bildausschnitt: full, track oder auto');
-        if (!(await features()).rerender) throw bad('Diese OpenShorts-Version kann den Bildausschnitt nicht ändern');
+        if (!['full', 'track', 'auto'].includes(b.framing)) throw bad('Crop: full, track or auto');
+        if (!(await features()).rerender) throw bad('This OpenShorts version cannot change the crop');
         op = { op: 'framing', framing: b.framing };
-      } else throw bad('Aktion: subtitles, dub oder framing');
+      } else throw bad('Action: subtitles, dub or framing');
       const ops: os.ClipOp[] = [op];
       // Dubbing replaces the audio: put the captions back on in the new language.
       if (op.op === 'dub' && b.subtitles && b.subtitles in os.SUBTITLE_STYLES && b.subtitles !== 'off') ops.push({ op: 'subtitles', preset: b.subtitles });
@@ -954,14 +954,14 @@ export const videoStudioModule: Module = {
     /** Puts a clip into the Social Planner (also used by the autopilot): video by signed link, bookkeeping for reports. */
     const scheduleClip = async (loc: string, clipId: string, input: { integration_ids?: unknown; type?: unknown; date?: unknown; caption?: unknown; title?: unknown; userId?: string | null; source?: string }) => {
       const c = (await db.get(`SELECT * FROM video_clips WHERE id = ? AND location_id = ? AND status = 'ready'`, clipId, loc));
-      if (!c) throw notFound('Clip nicht gefunden');
-      if (!app.services.socialPost) throw new HttpError(409, 'Der Social Planner ist nicht installiert');
-      if (!isPublicBase((await app.baseUrl()))) throw bad('HyperLevel muss öffentlich per https erreichbar sein, damit Postiz den Clip abholen kann');
-      if (c.ops !== '[]') throw new HttpError(409, 'Der Clip wird gerade nachbearbeitet – bitte kurz warten');
+      if (!c) throw notFound('Clip not found');
+      if (!app.services.socialPost) throw new HttpError(409, 'The Social Planner is not installed');
+      if (!isPublicBase((await app.baseUrl()))) throw bad('HyperLevel must be publicly reachable over https so Postiz can fetch the clip');
+      if (c.ops !== '[]') throw new HttpError(409, 'The clip is being post-processed; please wait a moment');
       const ids = Array.isArray(input.integration_ids) ? input.integration_ids.map(String) : [];
       const type = ['now', 'schedule', 'draft'].includes(String(input.type)) ? String(input.type) : 'schedule';
       const content = captionOf(c, input.caption);
-      if (content.length > 63_000) throw bad('Text ist zu lang');
+      if (content.length > 63_000) throw bad('The text is too long');
       const post = await app.services.socialPost(loc, {
         integrationIds: ids,
         content,
@@ -984,8 +984,8 @@ export const videoStudioModule: Module = {
     });
     router.post('/api/video-studio/clips/:id/doc', 'location', async (ctx) => {
       const c = (await clipOf(ctx));
-      if (!app.services.saveDocs) throw new HttpError(409, 'Das Dokumente-Modul ist nicht installiert');
-      if (!(await app.baseUrl()).startsWith('https://')) throw bad('Dokumente brauchen eine https-Adresse von HyperLevel (PGHL_BASE_URL)');
+      if (!app.services.saveDocs) throw new HttpError(409, 'The documents module is not installed');
+      if (!(await app.baseUrl()).startsWith('https://')) throw bad('Documents need an https address for HyperLevel (PGHL_BASE_URL)');
       const tags: string[] = JSON.parse(c.hashtags || '[]');
       const summary = [c.description, tags.join(' '), c.score !== null ? `Viral potential: ${c.score}/100${c.reason ? ` – ${c.reason}` : ''}` : '', c.duration ? `Length: ${Math.round(c.duration)}s` : ''].filter(Boolean).join('\n').slice(0, 2000);
       const url = `${app.baseUrl()}/app/video-studio/${c.job_id}?clip=${c.id}`;
@@ -1001,7 +1001,7 @@ export const videoStudioModule: Module = {
       const job = (await getJob((await db.get('SELECT id FROM video_jobs WHERE hook_hash = ?', sha256(tok)))?.id ?? ''));
       if (!job) throw notFound();
       const h = hookOf(job);
-      if (!h || !os.verifySignature(h.secret, ctx.rawBody, ctx.req.headers['x-openshorts-signature'])) throw new HttpError(401, 'Signatur ungültig');
+      if (!h || !os.verifySignature(h.secret, ctx.rawBody, ctx.req.headers['x-openshorts-signature'])) throw new HttpError(401, 'Signatur invalid');
       const body = ctx.body ?? {};
       if (body.job_id && job.os_job_id && String(body.job_id) !== job.os_job_id) throw bad('Falscher Job');
       await setJob(job.id, { webhook_at: now() });
@@ -1047,7 +1047,7 @@ export const videoStudioModule: Module = {
       ...(app.services.workflowActions ?? {}),
       shorts_create: async (run: any, step: any, vars: Record<string, any>) => {
         const url = render(String(step.url ?? ''), vars).trim();
-        if (!url) throw new Error('Video-Link fehlt (z. B. {{contact.custom.video_url}})');
+        if (!url) throw new Error('Video link is missing (e.g. {{contact.custom.video_url}})');
         const job = await createJob(run.location_id, {
           url,
           title: render(String(step.title ?? ''), vars).trim().slice(0, 200),
@@ -1096,7 +1096,7 @@ const LOC = { location_id: { type: 'string', description: 'Sub-account/project I
 const TOOLS: Tool[] = [
   {
     name: 'ghl_create_shorts',
-    title: 'Shorts aus Video erstellen',
+    title: 'Create shorts from video',
     description:
       'Start a job in the video studio: OpenShorts extracts AI-selected 9:16 clips from a long video (YouTube link or direct video file URL), complete with subtitles, title, description and hashtags. Takes minutes – check status and clips with ghl_list_shorts_jobs; schedule with ghl_schedule_clip. Only videos for which the customer holds the rights.',
     inputSchema: {
@@ -1165,11 +1165,11 @@ const REPORT_SOURCES: ReportSource[] = [
     countLabel: 'Anzahl Jobs',
     joins: jobContact.joins,
     fields: [
-      { key: 'created_at', label: 'Erstellt am', type: 'date', sql: 'j.created_at' },
+      { key: 'created_at', label: 'Created on', type: 'date', sql: 'j.created_at' },
       { key: 'completed_at', label: 'Fertig am', type: 'date', sql: 'j.completed_at' },
       { key: 'status', label: 'Status', type: 'enum', sql: 'j.status', options: JOB_STATUS },
       { key: 'source_type', label: 'Quelle', type: 'enum', sql: 'j.source_type', options: { url: 'Link', upload: 'Datei', ugc: 'KI-Short' } },
-      { key: 'origin', label: 'Gestartet über', type: 'string', sql: 'j.origin' },
+      { key: 'origin', label: 'Started via', type: 'string', sql: 'j.origin' },
       { key: 'clips', label: 'Clips', type: 'number', sql: `(SELECT COUNT(*) FROM video_clips c WHERE c.job_id = j.id AND c.status = 'ready')`, format: 'number' },
       { key: 'minutes', label: 'Dauer bis fertig', type: 'number', sql: '((julianday(j.completed_at) - julianday(j.created_at)) * 1440)', format: 'minutes' },
       ...jobContact.fields,
@@ -1187,11 +1187,11 @@ const REPORT_SOURCES: ReportSource[] = [
     requires: ['video_clips'],
     countLabel: 'Anzahl Clips',
     fields: [
-      { key: 'created_at', label: 'Erstellt am', type: 'date', sql: 'c.created_at' },
-      { key: 'score', label: 'Viralität (0–100)', type: 'number', sql: 'c.score', format: 'number' },
-      { key: 'duration', label: 'Länge (Sekunden)', type: 'number', sql: 'c.duration', format: 'number' },
+      { key: 'created_at', label: 'Created on', type: 'date', sql: 'c.created_at' },
+      { key: 'score', label: 'Virality (0–100)', type: 'number', sql: 'c.score', format: 'number' },
+      { key: 'duration', label: 'Length (seconds)', type: 'number', sql: 'c.duration', format: 'number' },
       { key: 'planned', label: 'Eingeplant', type: 'boolean', sql: '(CASE WHEN c.planned > 0 THEN 1 ELSE 0 END)', options: yesNo },
-      { key: 'planned_at', label: 'Veröffentlichung', type: 'date', sql: 'c.planned_at' },
+      { key: 'planned_at', label: 'Publication', type: 'date', sql: 'c.planned_at' },
       { key: 'edited', label: 'Text bearbeitet', type: 'boolean', sql: '(CASE WHEN c.edited > 0 THEN 1 ELSE 0 END)', options: yesNo },
       { key: 'doc_saved', label: 'Als Dokument gespeichert', type: 'boolean', sql: '(CASE WHEN c.doc_saved > 0 THEN 1 ELSE 0 END)', options: yesNo },
       { key: 'title', label: 'Titel', type: 'string', sql: 'c.title', noGroup: true },
@@ -1200,7 +1200,7 @@ const REPORT_SOURCES: ReportSource[] = [
   },
   {
     key: 'video_posts',
-    label: 'Video-Studio: Veröffentlichte Clips',
+    label: 'Video studio: published clips',
     area: 'social',
     from: 'video_posts p',
     location: 'p.location_id',
@@ -1208,11 +1208,11 @@ const REPORT_SOURCES: ReportSource[] = [
     requires: ['video_posts'],
     countLabel: 'Anzahl Posts',
     fields: [
-      { key: 'publish_at', label: 'Veröffentlichung', type: 'date', sql: 'p.publish_at' },
+      { key: 'publish_at', label: 'Publication', type: 'date', sql: 'p.publish_at' },
       { key: 'created_at', label: 'Eingeplant am', type: 'date', sql: 'p.created_at' },
-      { key: 'type', label: 'Art', type: 'enum', sql: 'p.type', options: { schedule: 'Geplant', now: 'Sofort', draft: 'Entwurf' } },
-      { key: 'channels', label: 'Kanäle', type: 'number', sql: 'p.channels', format: 'number' },
-      { key: 'score', label: 'Viralität des Clips', type: 'number', sql: '(SELECT c.score FROM video_clips c WHERE c.id = p.clip_id)', format: 'number' },
+      { key: 'type', label: 'Art', type: 'enum', sql: 'p.type', options: { schedule: 'Geplant', now: 'Sofort', draft: 'Draft' } },
+      { key: 'channels', label: 'Channels', type: 'number', sql: 'p.channels', format: 'number' },
+      { key: 'score', label: 'Virality of the clip', type: 'number', sql: '(SELECT c.score FROM video_clips c WHERE c.id = p.clip_id)', format: 'number' },
     ],
   },
 ];

@@ -12,7 +12,7 @@ import { fillLead, placeholder } from './ai-booking.js';
  * A2UI in HyperLevel (docs/a2ui.md): interfaces an agent describes as A2UI 1.0 messages, drawn by our own renderer
  * (web/public/a2ui-renderer.js). The pilot is the appointment picker:
  * - website chat: when the bot looked up free times, its answer carries a picker (free times as chips, name and e-mail if missing,
- *   "Termin buchen"); a click books directly through the AI booking rules (modules/ai-booking.ts), the renderer asks before
+ *   "Book an appointment"); a click books directly through the AI booking rules (modules/ai-booking.ts), the renderer asks before
  *   whether the chosen time is still free (callAgentFunction checkSlot);
  * - assistant: the result of ghl_booking_slots shows the same picker; the choice goes back to the agent as a message.
  * Surfaces are stored per chat message, so a reload shows the current state (booked or not).
@@ -137,7 +137,7 @@ export const a2uiModule: Module = {
       const visitor = (await db.get<{ contact_id: string; location_id: string }>('SELECT * FROM chat_visitors WHERE token = ? AND location_id = ?', String(ctx.body?.visitor ?? ''), ctx.params.loc));
       if (!visitor) throw notFound();
       const m = clientMessage(ctx.body?.message);
-      if (!m) throw bad('Keine gültige A2UI-1.0-Nachricht (action oder callAgentFunction)');
+      if (!m) throw bad('Invalid A2UI 1.0 message (action or callAgentFunction)');
       const surfaceId = m.kind === 'action' ? String(m.action.surfaceId) : String(m.call.surfaceId);
       const s = (await db.get<SurfaceRow>('SELECT * FROM a2ui_surfaces WHERE id = ? AND location_id = ? AND contact_id = ?', surfaceId, ctx.params.loc, visitor.contact_id));
       if (!s) throw notFound();
@@ -158,31 +158,31 @@ export const a2uiModule: Module = {
         }
         return {
           message: agentFunctionResponse(m.call.functionCallId, {
-            value: { available: free, message: free ? `${slotLabel(slot.date, slot.time)} ist frei.` : 'Diese Zeit ist gerade nicht mehr frei – bitte eine andere wählen.' },
+            value: { available: free, message: free ? `${slotLabel(slot.date, slot.time)} is free.` : 'This time slot is currently unavailable – please choose another one.' },
           }),
         };
       }
 
       const say = (text: string) => ({ messages: [updateDataModel(s.id, '/status', text)] });
-      if (m.action.name !== 'book_slot') return say('Diese Aktion gibt es nicht.');
-      if (s.status === 'done') return say('Dieser Termin ist schon gebucht.');
-      if (!cal) return say('Termine lassen sich hier gerade nicht buchen.');
+      if (m.action.name !== 'book_slot') return say('This promotion is not available.');
+      if (s.status === 'done') return say('This appointment has already been booked.');
+      if (!cal) return say('It is not currently possible to book appointments here.');
       const c = m.action.context ?? {};
       const slot = parseSlot(c.slot);
-      if (!slot) return say('Bitte zuerst eine Zeit wählen.');
+      if (!slot) return say('Please select a time first.');
       let contact = (await getContact(app, loc, visitor.contact_id));
       if (!contact) throw notFound();
       // Name and e-mail are taken over only when everything needed is there (a half-filled form changes nothing).
       const full = String(c.name ?? '').trim().replace(/\s+/g, ' ');
       const [first, ...rest] = full.split(' ');
       const email = String(c.email ?? '').trim();
-      if (placeholder(contact) && !NAME.test(first ?? '')) return say('Bitte deinen Namen angeben.');
-      if (!contact.email && !contact.phone && !EMAIL.test(email)) return say('Bitte eine gültige E-Mail-Adresse angeben.');
+      if (placeholder(contact) && !NAME.test(first ?? '')) return say('Please state your name.');
+      if (!contact.email && !contact.phone && !EMAIL.test(email)) return say('Please enter a valid email address.');
       contact = (await fillLead(app, loc, contact, { first_name: first ?? '', last_name: rest.join(' '), email }));
-      if (placeholder(contact) || (!contact.email && !contact.phone)) return say('Diese E-Mail-Adresse gehört schon zu einem anderen Kontakt – bitte schreib uns kurz im Chat.');
-      const out = (await bookSlot(app, loc, { calendarId: cal.id, date: slot.date, time: slot.time, contact: { id: contact.id }, notes: 'Im Website-Chat über die Termin-Auswahl gebucht.', source: 'KI-Assistent' }));
+      if (placeholder(contact) || (!contact.email && !contact.phone)) return say('This email address is already associated with another contact – please send us a quick message via chat.');
+      const out = (await bookSlot(app, loc, { calendarId: cal.id, date: slot.date, time: slot.time, contact: { id: contact.id }, notes: 'Booked via the website chat using the appointment selector.', source: 'KI-Assistent' }));
       if (!out.ok) return say(out.error);
-      await logActivity(app, loc, contact.id, 'ai.booked', `Termin über die Termin-Auswahl im Website-Chat gebucht: ${calLabel(cal)}`);
+      await logActivity(app, loc, contact.id, 'ai.booked', `Appointment booked via the appointment selector in the website chat: ${calLabel(cal)}`);
       // The choice and the confirmation land in the conversation, so the team sees what happened (no new bot turn).
       await db.insert('messages', {
         id: id(),
@@ -192,14 +192,14 @@ export const a2uiModule: Module = {
         channel: 'chat',
         direction: 'in',
         subject: '',
-        body: `Termin gewählt: ${cal.name}, ${slotLabel(slot.date, slot.time)}`,
+        body: `Date selected: ${cal.name}, ${slotLabel(slot.date, slot.time)}`,
         status: 'received',
         error: '',
         source: 'Live-Chat',
         created_at: now(),
       });
       await sendToContact(app, loc, { contactId: contact.id, channel: 'chat', body: `🤖 ${out.confirmation}`, source: 'KI-Assistent' }).catch(() => undefined);
-      const done = bookedView(s.id, `Gebucht: ${cal.name}, ${slotLabel(slot.date, slot.time)}. Die Bestätigung mit den Links zum Verschieben und Absagen steht im Chat.`);
+      const done = bookedView(s.id, `Booked: ${cal.name}, ${slotLabel(slot.date, slot.time)}. The confirmation, including the links to reschedule and cancel, is in the chat.`);
       await db.run(`UPDATE a2ui_surfaces SET status = 'done', spec = ?, updated_at = ? WHERE id = ?`, JSON.stringify([...(JSON.parse(s.spec) as A2uiMessage[]), ...done]), now(), s.id);
       return { messages: done, appointment_id: out.appointment.id };
     });

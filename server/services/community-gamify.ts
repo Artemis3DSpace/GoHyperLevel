@@ -62,7 +62,7 @@ export function cleanBadge(input: any, cur: Partial<Badge> = {}) {
   if (b.emoji !== undefined) out.emoji = [...String(b.emoji ?? '').trim()].slice(0, 2).join('');
   if (b.color !== undefined) {
     const c = String(b.color ?? '').trim();
-    if (c && !COLORS.test(c)) throw bad('Farbe: bitte als #rrggbb angeben');
+    if (c && !COLORS.test(c)) throw bad('Colour: please give it as #rrggbb');
     out.color = c;
   }
   if (b.points !== undefined) {
@@ -74,7 +74,7 @@ export function cleanBadge(input: any, cur: Partial<Badge> = {}) {
     const type = String(b.rule?.type ?? 'manual') as RuleType;
     if (!(type in RULE_LABELS)) throw bad(`Regel: ${Object.keys(RULE_LABELS).join(', ')}`);
     const value = Math.round(Number(b.rule?.value ?? 0));
-    if (type !== 'manual' && (!Number.isFinite(value) || value < 1 || value > 1_000_000)) throw bad('Regel: der Wert muss mindestens 1 sein');
+    if (type !== 'manual' && (!Number.isFinite(value) || value < 1 || value > 1_000_000)) throw bad('Rule: the value must be at least 1');
     out.rule = { type, value: type === 'manual' ? 0 : value };
   }
   return out;
@@ -150,7 +150,7 @@ export async function earnedBy(app: App, groupIds: string[], contactId: string):
 
 /** Gives a badge once. Notifies the member, logs it, pays the bonus points and starts workflows. */
 export async function awardBadge(app: App, g: any, contactId: string, badge: Badge, by = '', reason = ''): Promise<boolean> {
-  if (!(await app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contactId))) throw new HttpError(409, 'Diese Person ist kein Mitglied der Gruppe');
+  if (!(await app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contactId))) throw new HttpError(409, 'This person is not a member of the group');
   const r = (await app.db.run('INSERT OR IGNORE INTO community_badge_awards (badge_id, contact_id, location_id, group_id, awarded_at, awarded_by, reason) VALUES (?, ?, ?, ?, ?, ?, ?)', badge.id, contactId, g.location_id, g.id, now(), by, reason.slice(0, 300)));
   if (!r.changes) return false;
   await logActivity(app, g.location_id, contactId, 'community.badge', `Abzeichen „${badge.name}“ erhalten (${g.name})`);
@@ -222,20 +222,20 @@ export function cleanPerk(input: any, levels: Level[], cur: Partial<Perk> = {}) 
   if (b.body !== undefined || !cur.id) {
     const body = String(b.body ?? '').trim();
     if (kind === 'coupon') {
-      if (!body) throw bad('Bitte den Gutscheincode eintragen');
-      if (body.length > 80 || /\s/.test(body)) throw bad('Gutscheincode: höchstens 80 Zeichen, ohne Leerzeichen');
+      if (!body) throw bad('Please enter the voucher code');
+      if (body.length > 80 || /\s/.test(body)) throw bad('Voucher code: at most 80 characters, without spaces');
     } else if (kind === 'link') {
       let u: URL;
       try {
         u = new URL(body);
       } catch {
-        throw bad('Link: bitte eine https://-Adresse');
+        throw bad('Link: please use an https:// address');
       }
-      if (u.protocol !== 'https:' || u.username || u.password) throw bad('Link: bitte eine https://-Adresse');
+      if (u.protocol !== 'https:' || u.username || u.password) throw bad('Link: please use an https:// address');
       out.body = u.href.slice(0, 600);
     } else if (kind === 'text') {
-      if (!body) throw bad('Bitte den Text eintragen');
-      if (body.length > 3000) throw bad('Text: höchstens 3000 Zeichen');
+      if (!body) throw bad('Please enter the text');
+      if (body.length > 3000) throw bad('Text: at most 3000 characters');
     }
     if (kind !== 'link') out.body = kind === 'file' ? '' : body;
   }
@@ -274,8 +274,8 @@ export function savePerkFile(app: App, perk: Perk, name: unknown, data: unknown)
   if (!filename || !FILE_TYPES[ext]) throw bad(`Dateityp nicht erlaubt (erlaubt: ${Object.keys(FILE_TYPES).join(', ')})`);
   const m = /^data:[^;,]*;base64,(.*)$/s.exec(String(data ?? ''));
   const buf = Buffer.from(m ? m[1] : String(data ?? ''), 'base64');
-  if (!buf.length) throw bad('Die Datei ist leer');
-  if (buf.length > PERK_FILE_MAX) throw bad('Die Datei ist größer als 8 MB');
+  if (!buf.length) throw bad('The file is empty');
+  if (buf.length > PERK_FILE_MAX) throw bad('The file is larger than 8 MB');
   mkdirSync(perkDir(app), { recursive: true });
   const file = `${perk.id}.${ext}`;
   writeFileSync(join(perkDir(app), file), buf);
@@ -327,7 +327,7 @@ export async function cleanRule(app: App, g: { id: string; location_id: string }
   const tiers: string[] = Array.isArray(input?.tier_ids) ? [...new Set<string>(input.tier_ids.map(String))] : [];
   if (tiers.length) {
     const ok = new Set((await app.db.all<{ id: string }>('SELECT id FROM community_tiers WHERE group_id = ?', g.id)).map((r) => r.id));
-    for (const t of tiers) if (!ok.has(t)) throw bad('Eine der Stufen gehört nicht zu dieser Gruppe');
+    for (const t of tiers) if (!ok.has(t)) throw bad('One of the levels does not belong to this group');
   }
   return { min_level: lvl, tier_ids: tiers };
 }

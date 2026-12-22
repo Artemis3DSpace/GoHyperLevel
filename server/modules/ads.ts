@@ -274,7 +274,7 @@ export const adsModule: Module = {
       const ok = (s: string | null) => (s && /^\d{4}-\d\d-\d\d$/.test(s) ? s : '');
       const to = ok(ctx.query.get('to')) || (await ymd(ctx.locationId, 0));
       const from = ok(ctx.query.get('from')) || (await ymd(ctx.locationId, 29));
-      if (from > to) throw bad('„Von“ liegt nach „Bis“');
+      if (from > to) throw bad('‘From’ comes after ‘To’');
       return (await buildReport(ctx.locationId, from, to, ctx.query.get('model') === 'last' ? 'last' : 'first'));
     });
 
@@ -304,7 +304,7 @@ export const adsModule: Module = {
       // Hashed e-mail, phone and name go to Meta only with the contact's marketing consent (ledger channel "Tracking", purpose
       // "Marketing" – the cookie banner writes it), like the Google Ads offline conversions; no consent module = no consent.
       if (!(await marketingConsent(locationId, contactId))) {
-        await db.insert('ads_capi_log', { id: id(), location_id: locationId, event_name: ev.name, event_id: ev.eventId, contact_id: contactId, status: 'blocked', error: 'Keine Einwilligung (Marketing) – nicht gesendet', created_at: now() });
+        await db.insert('ads_capi_log', { id: id(), location_id: locationId, event_name: ev.name, event_id: ev.eventId, contact_id: contactId, status: 'blocked', error: 'No consent (marketing) – not sent', created_at: now() });
         return;
       }
       const logId = id();

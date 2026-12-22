@@ -48,7 +48,7 @@ export const PAGE_TARGETS: Record<string, { label: string; access: string }> = {
 // --- numbers and charts ---------------------------------------------------------------------------------------------
 
 const rangeField = (): ConfigField => ({ key: 'range', label: 'Zeitraum', type: 'select', options: RANGES, default: '' });
-const compareField = (): ConfigField => ({ key: 'compare', label: 'Vergleich mit Vorperiode', type: 'select', options: opts(['', 'Wie vorgegeben'], ['yes', 'Mit Vorperiode'], ['no', 'Ohne']), default: '' });
+const compareField = (): ConfigField => ({ key: 'compare', label: 'Vergleich mit Vorperiode', type: 'select', options: opts(['', 'Wie vorgegeben'], ['yes', 'With previous period'], ['no', 'Ohne']), default: '' });
 
 /** The report query a kpi/chart config stands for: saved report, free query or preset, with range and comparison applied. */
 async function reportQueryFor(w: WidgetCtx, config: Record<string, unknown>, kind: 'kpi' | 'chart'): Promise<{ query: ReportQuery; viz: string; title: string } | View> {
@@ -170,7 +170,7 @@ async function tasksList(w: WidgetCtx, c: Record<string, any>): Promise<View> {
       title: t.title,
       subtitle: [pname.get(t.project_id), t.contact_name].filter(Boolean).join(' · '),
       meta: day ? (day === today ? 'Heute' : new Date(`${day}T12:00:00Z`).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', timeZone: 'UTC' })) : '',
-      badge: late ? { text: 'Überfällig', tone: 'red' as Tone } : t.priority >= 2 ? { text: String(t.priority_label), tone: 'yellow' as Tone } : undefined,
+      badge: late ? { text: 'Overdue', tone: 'red' as Tone } : t.priority >= 2 ? { text: String(t.priority_label), tone: 'yellow' as Tone } : undefined,
       check: { task_id: t.id, done: !!t.done },
       url: `pm/task/${t.id}`,
     };
@@ -336,7 +336,7 @@ async function pluginView(w: WidgetCtx, c: Record<string, any>): Promise<View> {
 // --- definitions --------------------------------------------------------------------------------------------------------------
 
 const pick = (o: Record<string, { label: string }>): [string, string][] => Object.entries(o).map(([k, v]) => [k, v.label]);
-const SORTS = opts(['', 'Wie vorgegeben'], ['value', 'Größter Wert zuerst'], ['recent', 'Zuletzt geändert'], ['oldest', 'Am längsten unberührt'], ['name', 'Name'], ['activity', 'Letzte Aktivität'], ['priority', 'Priorität']);
+const SORTS = opts(['', 'Wie vorgegeben'], ['value', 'Größter Wert zuerst'], ['recent', 'Last changed'], ['oldest', 'Am längsten unberührt'], ['name', 'Name'], ['activity', 'Last activity'], ['priority', 'Priority']);
 
 export const CORE_WIDGETS: WidgetDef[] = [
   {
@@ -372,7 +372,7 @@ export const CORE_WIDGETS: WidgetDef[] = [
     fields: [
       { key: 'preset', label: 'Diagramm', type: 'select', options: pick(CHART_PRESETS), default: 'revenue_by_month', hint: 'Oder unten einen gespeicherten Bericht wählen.' },
       { key: 'report_id', label: 'Gespeicherter Bericht', type: 'select', optionsFrom: 'reports', local: true, default: '', hint: 'Ersetzt das Diagramm oben.' },
-      { key: 'viz', label: 'Darstellung', type: 'select', options: opts(['', 'Wie vorgegeben'], ['line', 'Linie'], ['area', 'Fläche'], ['bar', 'Säulen'], ['hbar', 'Balken'], ['pie', 'Kreis'], ['donut', 'Ring'], ['funnel', 'Trichter']), default: '', cosmetic: true },
+      { key: 'viz', label: 'Darstellung', type: 'select', options: opts(['', 'Wie vorgegeben'], ['line', 'Linie'], ['area', 'Surface'], ['bar', 'Columns'], ['hbar', 'Balken'], ['pie', 'Kreis'], ['donut', 'Ring'], ['funnel', 'Trichter']), default: '', cosmetic: true },
       rangeField(),
       compareField(),
       { key: 'query', label: 'Eigene Abfrage', type: 'json', hidden: true, default: null, maxLength: 3000 },
@@ -402,10 +402,10 @@ export const CORE_WIDGETS: WidgetDef[] = [
       { key: 'tag', label: 'Tag', type: 'text', maxLength: 60, default: '', showIf: { key: 'entity', in: ['contacts'] } },
       { key: 'q', label: 'Suchtext', type: 'text', maxLength: 80, default: '', showIf: { key: 'entity', in: ['contacts'] } },
       { key: 'smart_list_id', label: 'Gespeicherte Liste', type: 'select', optionsFrom: 'smart_lists', local: true, default: '', showIf: { key: 'entity', in: ['contacts'] } },
-      { key: 'due', label: 'Fällig', type: 'select', options: opts(['today_overdue', 'Heute & überfällig'], ['today', 'Heute'], ['overdue', 'Überfällig'], ['week', 'Nächste 7 Tage'], ['any', 'Alle offenen']), default: 'today_overdue', showIf: { key: 'entity', in: ['tasks'] } },
+      { key: 'due', label: 'Due', type: 'select', options: opts(['today_overdue', 'Heute & überfällig'], ['today', 'Heute'], ['overdue', 'Overdue'], ['week', 'Next 7 days'], ['any', 'Alle offenen']), default: 'today_overdue', showIf: { key: 'entity', in: ['tasks'] } },
       { key: 'project_id', label: 'Projekt', type: 'select', optionsFrom: 'projects', local: true, default: '', showIf: { key: 'entity', in: ['tasks'] } },
-      { key: 'ticket_state', label: 'Status', type: 'select', options: opts(['open', 'Offen'], ['resolved', 'Gelöst'], ['done', 'Gelöst oder geschlossen'], ['all', 'Alle']), default: 'open', showIf: { key: 'entity', in: ['tickets'] } },
-      { key: 'ticket_priority', label: 'Priorität', type: 'select', options: opts(['', 'Alle'], ['dringend', 'Dringend'], ['hoch', 'Hoch'], ['normal', 'Normal'], ['niedrig', 'Niedrig']), default: '', showIf: { key: 'entity', in: ['tickets'] } },
+      { key: 'ticket_state', label: 'Status', type: 'select', options: opts(['open', 'Offen'], ['resolved', 'Resolved'], ['done', 'Gelöst oder geschlossen'], ['all', 'Alle']), default: 'open', showIf: { key: 'entity', in: ['tickets'] } },
+      { key: 'ticket_priority', label: 'Priority', type: 'select', options: opts(['', 'Alle'], ['dringend', 'Dringend'], ['hoch', 'Hoch'], ['normal', 'Normal'], ['niedrig', 'Niedrig']), default: '', showIf: { key: 'entity', in: ['tickets'] } },
       { key: 'mine', label: 'Nur meine', type: 'bool', default: false, showIf: { key: 'entity', in: ['deals', 'tasks', 'tickets'] } },
     ],
     async data(w, c) {
@@ -434,7 +434,7 @@ export const CORE_WIDGETS: WidgetDef[] = [
       { key: 'pipeline_id', label: 'Pipeline', type: 'select', optionsFrom: 'pipelines', local: true, default: '', hint: 'Leer = die erste Pipeline.' },
       { key: 'status', label: 'Status', type: 'select', options: opts(['open', 'Offen'], ['won', 'Gewonnen'], ['lost', 'Verloren']), default: 'open' },
       { key: 'cards', label: 'Deals je Phase', type: 'number', min: 1, max: 6, default: 3, cosmetic: true },
-      { key: 'sort', label: 'Sortierung', type: 'select', options: opts(['value', 'Größter Wert zuerst'], ['recent', 'Zuletzt geändert']), default: 'value' },
+      { key: 'sort', label: 'Sortierung', type: 'select', options: opts(['value', 'Größter Wert zuerst'], ['recent', 'Last changed']), default: 'value' },
     ],
     data: pipelineView,
   },
@@ -465,9 +465,9 @@ export const CORE_WIDGETS: WidgetDef[] = [
     accessLabel: 'Konversationen',
     size: { w: 4, h: 4, minW: 3, minH: 3 },
     fields: [
-      { key: 'limit', label: 'Gespräche', type: 'number', min: 3, max: 15, default: 6, cosmetic: true },
+      { key: 'limit', label: 'Calls', type: 'number', min: 3, max: 15, default: 6, cosmetic: true },
       { key: 'only_unread', label: 'Nur ungelesene', type: 'bool', default: false },
-      { key: 'channel', label: 'Kanal', type: 'select', options: opts(['', 'Alle'], ['email', 'E-Mail'], ['sms', 'SMS'], ['chat', 'Website-Chat'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger'], ['instagram', 'Instagram']), default: '' },
+      { key: 'channel', label: 'Kanal', type: 'select', options: opts(['', 'Alle'], ['email', 'E-Mail'], ['sms', 'SMS'], ['chat', 'Website chat'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger'], ['instagram', 'Instagram']), default: '' },
     ],
     data: inboxView,
   },
@@ -477,12 +477,12 @@ export const CORE_WIDGETS: WidgetDef[] = [
     description: 'Aufgaben aus der Projektplanung – „meine Aufgaben für heute“, überfällige oder die der nächsten Woche, direkt abhakbar.',
     icon: 'tasks',
     category: 'planung',
-    keywords: ['aufgaben', 'to-do', 'todo', 'heute', 'überfällig', 'planer', 'projekte', 'abhaken'],
+    keywords: ['aufgaben', 'to-do', 'todo', 'heute', 'overdue', 'planer', 'projekte', 'abhaken'],
     access: '/api/pm/tasks',
     accessLabel: 'Kontakte & Aufgaben',
     size: { w: 4, h: 4, minW: 3, minH: 3 },
     fields: [
-      { key: 'due', label: 'Fällig', type: 'select', options: opts(['today_overdue', 'Heute & überfällig'], ['today', 'Heute'], ['overdue', 'Überfällig'], ['week', 'Nächste 7 Tage'], ['any', 'Alle offenen']), default: 'today_overdue' },
+      { key: 'due', label: 'Due', type: 'select', options: opts(['today_overdue', 'Heute & überfällig'], ['today', 'Heute'], ['overdue', 'Overdue'], ['week', 'Next 7 days'], ['any', 'Alle offenen']), default: 'today_overdue' },
       { key: 'mine', label: 'Nur meine Aufgaben', type: 'bool', default: true },
       { key: 'project_id', label: 'Projekt', type: 'select', optionsFrom: 'projects', local: true, default: '', hint: 'Leer = alle Projekte.' },
       { key: 'limit', label: 'Aufgaben', type: 'number', min: 3, max: 30, default: 8, cosmetic: true },
@@ -553,7 +553,7 @@ export const CORE_WIDGETS: WidgetDef[] = [
         default: [],
         item: [
           { key: 'label', label: 'Beschriftung', type: 'text', maxLength: 40, default: '' },
-          { key: 'kind', label: 'Aktion', type: 'select', options: opts(['task', 'Aufgabe anlegen'], ['contact', 'Kontakt anlegen'], ['workflow', 'Automation starten'], ['form', 'Formular öffnen'], ['page', 'Seite öffnen']), default: 'task' },
+          { key: 'kind', label: 'Aktion', type: 'select', options: opts(['task', 'Create task'], ['contact', 'Add contact'], ['workflow', 'Automation starten'], ['form', 'Formular öffnen'], ['page', 'Open page']), default: 'task' },
           { key: 'workflow_id', label: 'Automation', type: 'select', optionsFrom: 'workflows', local: true, default: '', showIf: { key: 'kind', in: ['workflow'] } },
           { key: 'form_id', label: 'Formular', type: 'select', optionsFrom: 'forms', local: true, default: '', showIf: { key: 'kind', in: ['form'] } },
           { key: 'page', label: 'Seite', type: 'select', options: pick(PAGE_TARGETS), default: 'contacts', showIf: { key: 'kind', in: ['page'] } },

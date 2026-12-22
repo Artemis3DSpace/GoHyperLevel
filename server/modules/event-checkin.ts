@@ -24,8 +24,8 @@ export const CHECKIN_TOOLS: Tool[] = [
   {
     name: 'ghl_appointment_checkin',
     title: 'Teilnehmer einchecken',
-    description: 'Checkt einen Termin bzw. Klassen-/Event-Platz per Ticket-Code (vom QR-Code oder dem Ticket des Teilnehmers) ein: Status „erschienen“. Ein zweiter Check-in meldet, wann schon eingecheckt wurde.',
-    inputSchema: { type: 'object', properties: { ...LOC, code: { type: 'string', description: 'Ticket-Code (10 Zeichen) oder Ticket-Link' } }, required: ['location_id', 'code'], additionalProperties: false },
+    description: 'Check in for an appointment or a place on a class or event using a ticket code (from the QR code or the participant’s ticket): status ‘attended’. A second check-in indicates when the participant has already checked in.',
+    inputSchema: { type: 'object', properties: { ...LOC, code: { type: 'string', description: 'Ticket code (10 characters) or ticket link' } }, required: ['location_id', 'code'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     run: (call, a) => call.api('POST', '/api/appointment-checkin', { location: a.location_id, body: { code: a.code } }),
   },
@@ -59,7 +59,7 @@ export const eventCheckinModule: Module = {
 
     router.get('/book/ticket/:token', 'public', async (ctx) => {
       const a = (await apptByToken(ctx.params.token));
-      if (!a || a.status === 'blocked') return html(messagePage('Nicht gefunden', 'Dieses Ticket gibt es nicht.'), 404);
+      if (!a || a.status === 'blocked') return html(messagePage('Not found', 'This ticket does not exist.'), 404);
       const loc = (await app.location(a.location_id))!;
       const svg = String(await renderQr(`${app.baseUrl()}/book/ticket/${encodeURIComponent(a.manage_token)}`, { format: 'svg', size: 260, margin: 2, ec: 'M', fg: '#111827', bg: '#ffffff' }));
       const who = [a.first_name, a.last_name].filter(Boolean).join(' ') || a.email || '';
@@ -69,13 +69,13 @@ export const eventCheckinModule: Module = {
   <h1 style="margin:6px 0 4px">${escapeHtml(a.calendar_name)}</h1>
   <p style="margin:0 0 12px"><strong>${escapeHtml(formatInTz(a.start_at, a.timezone || loc.timezone))} Uhr</strong></p>
   ${who ? `<p style="margin:0 0 12px">${escapeHtml(who)}</p>` : ''}
-  <div style="display:inline-block;background:#fff;padding:8px;border-radius:12px" role="img" aria-label="QR-Code des Tickets">${svg}</div>
+  <div style="display:inline-block;background:#fff;padding:8px;border-radius:12px" role="img" aria-label="QR code for the ticket">${svg}</div>
   <p style="font-family:ui-monospace,monospace;font-size:20px;letter-spacing:2px;margin:10px 0 4px">${escapeHtml(codeOf(a.manage_token))}</p>
   <p class="muted" style="font-size:13px;margin:0">Zeig diesen Code beim Einlass.</p>
   ${state}
   <p style="margin-top:16px"><a href="/book/manage/${encodeURIComponent(a.manage_token)}">Termin verwalten</a></p>
   ${a.status === 'cancelled' ? '' : `<details style="margin-top:14px;text-align:left"><summary class="muted" style="cursor:pointer;font-size:13px">Für das Team: einchecken</summary><p class="muted" style="font-size:13px">Angemeldet mit dem Team-Konto (im selben Browser) checkst du hier ein.</p><button type="button" id="ci">Einchecken</button><p id="ci-msg" role="status"></p></details>
-  <script>(function(){var b=document.getElementById('ci');if(!b)return;b.onclick=function(){var m=document.getElementById('ci-msg');m.textContent='';fetch('/api/appointment-checkin',{method:'POST',headers:{'content-type':'application/json','x-pghl':'1','x-location-id':${jsonForScript(a.location_id)}},body:JSON.stringify({code:${jsonForScript(a.manage_token)}})}).then(function(r){return r.json().then(function(j){if(r.status===401)throw new Error('Bitte zuerst in HyperLevel anmelden.');if(!r.ok)throw new Error(j.error||'Fehler');m.textContent=j.status==='already'?'Schon eingecheckt.':'Eingecheckt ✓ '+(j.name||'')})}).catch(function(e){m.textContent=e.message})}})();</script>`}
+  <script>(function(){var b=document.getElementById('ci');if(!b)return;b.onclick=function(){var m=document.getElementById('ci-msg');m.textContent='';fetch('/api/appointment-checkin',{method:'POST',headers:{'content-type':'application/json','x-pghl':'1','x-location-id':${jsonForScript(a.location_id)}},body:JSON.stringify({code:${jsonForScript(a.manage_token)}})}).then(function(r){return r.json().then(function(j){if(r.status===401)throw new Error('Please log in to HyperLevel first.');if(!r.ok)throw new Error(j.error||'Fehler');m.textContent=j.status==='already'?'Schon eingecheckt.':'Eingecheckt ✓ '+(j.name||'')})}).catch(function(e){m.textContent=e.message})}})();</script>`}
 </div></div>`;
       return html(publicPage({ title: `Ticket: ${a.calendar_name}`, body, color: loc.settings?.branding?.color || undefined, head: '<meta name="robots" content="noindex">' }));
     });
@@ -88,7 +88,7 @@ export const eventCheckinModule: Module = {
       if (code.length < 10) throw bad('Ticket-Code: mindestens 10 Zeichen');
       const rows = (await db.all<any>(`SELECT id, manage_token, status FROM appointments WHERE location_id = ? AND upper(substr(manage_token, 1, 10)) = ? LIMIT 2`, ctx.locationId, code.slice(0, 10).toUpperCase()));
       const hit = rows.length === 1 ? rows[0] : rows.find((r) => r.manage_token === code);
-      if (!hit) throw notFound('Kein Ticket mit diesem Code');
+      if (!hit) throw notFound('No ticket with this code');
       const a = (await apptByToken(hit.manage_token));
       const who = [a.first_name, a.last_name].filter(Boolean).join(' ') || a.email || '';
       const out = { appointment_id: a.id, name: who, calendar: a.calendar_name, start_at: a.start_at };
@@ -102,7 +102,7 @@ export const eventCheckinModule: Module = {
     router.get('/api/appointment-checkin/summary', 'location', async (ctx) => {
       const cal = String(ctx.query.get('calendar_id') ?? '');
       const day = String(ctx.query.get('date') ?? new Date().toISOString().slice(0, 10));
-      if (!/^\d{4}-\d\d-\d\d$/.test(day)) throw bad('Datum als JJJJ-MM-TT');
+      if (!/^\d{4}-\d\d-\d\d$/.test(day)) throw bad('Date in YYYY-MM-DD format');
       const rows = (await db.all<any>(
         `SELECT a.id, a.start_at, a.status, k.first_name, k.last_name, k.email, ci.checked_in_at FROM appointments a LEFT JOIN contacts k ON k.id = a.contact_id LEFT JOIN appointment_checkins ci ON ci.appointment_id = a.id
          WHERE a.location_id = ? AND a.status != 'blocked' AND a.status != 'cancelled' AND substr(a.start_at, 1, 10) = ? ${cal ? 'AND a.calendar_id = ?' : ''} ORDER BY a.start_at LIMIT 1000`,

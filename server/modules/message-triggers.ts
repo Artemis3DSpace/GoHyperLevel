@@ -32,16 +32,16 @@ export function senderOf(m: { user_id?: string | null; source?: string | null })
 }
 
 const SENDERS: [string, string][] = [
-  ['', 'Alle außer Workflows'],
+  ['', 'All except workflows'],
   ['user', 'Teammitglied'],
   ['workflow', 'Workflow'],
-  ['campaign', 'Kampagne'],
+  ['campaign', 'Campaign'],
   ['ai', 'KI'],
-  ['system', 'System (Termine, Rechnungen …)'],
-  ['any', 'Alle, auch Workflows'],
+  ['system', 'System (appointments, invoices, etc.)'],
+  ['any', 'All of them, including workflows'],
 ];
-const CHANNEL = { key: 'channel', label: 'Kanal', type: 'select' as const, options: [['', 'Jeder'], ['email', 'E-Mail'], ['sms', 'SMS'], ['chat', 'Website-Chat'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger'], ['instagram', 'Instagram'], ['telegram', 'Telegram']] as [string, string][] };
-const sample = { message: { id: 'm1', channel: 'email', subject: 'Ihr Angebot', body: 'Hallo Erika, anbei das Angebot …', status: 'sent', source: 'manuell', user_id: 'u1' }, sender: 'user', userId: 'u1', userName: 'Anna' };
+const CHANNEL = { key: 'channel', label: 'Kanal', type: 'select' as const, options: [['', 'Jeder'], ['email', 'Email'], ['sms', 'SMS'], ['chat', 'Website chat'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger'], ['instagram', 'Instagram'], ['telegram', 'Telegram']] as [string, string][] };
+const sample = { message: { id: 'm1', channel: 'email', subject: 'Your quote', body: 'Hello Erika, please find the quote attached …', status: 'sent', source: 'manuell', user_id: 'u1' }, sender: 'user', userId: 'u1', userName: 'Anna' };
 
 export const MESSAGE_TRIGGERS: TriggerMeta[] = [
   {
@@ -52,7 +52,7 @@ export const MESSAGE_TRIGGERS: TriggerMeta[] = [
     doc: '{{event.message.body}}, {{event.message.subject}}, {{event.message.channel}}, {{event.sender}} (user, workflow, campaign, ai, system) and {{event.userName}} are available. Messages from workflows are only counted if the ‘Sender’ is ‘Workflow’ or ‘Everyone, including workflows’ – this ensures that workflows do not trigger one another. Calls have their own trigger.',
     fields: [CHANNEL, { key: 'sender', label: 'Sender', type: 'select', options: SENDERS }],
     sample,
-    keywords: 'ausgehend gesendet outbound sent nachricht email sms verschickt',
+    keywords: 'outbound sent message email SMS sent',
   },
   {
     type: 'message.team_reply',

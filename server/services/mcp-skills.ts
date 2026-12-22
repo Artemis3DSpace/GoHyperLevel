@@ -135,7 +135,7 @@ If you only see \`ghl_search\` and \`ghl_execute\`:
     'Managing the sales pipeline in HyperLevel: deals/opportunities, stages, follow-ups, forecast. Use when the user asks about leads, deals, the pipeline, what to follow up on or expected revenue.',
     `# Deals and pipelines
 
-1. \`ghl_list_pipelines\` shows the pipelines and their stages. Stages can be given by **name** (e.g. "Angebot") – no need to look up ids.
+1. \`ghl_list_pipelines\` shows the pipelines and their stages. Stages can be given by **name** (e.g. "Offer") – no need to look up ids.
 2. \`ghl_list_opportunities\` lists deals (filter by pipeline, stage, status, contact).
 3. \`ghl_create_opportunity\` / \`ghl_update_opportunity\` create or move a deal (value in cents, \`status\` open/won/lost; a lost deal needs a reason from the pipeline's list).
 4. Follow-ups: \`ghl_follow_ups\` lists who is due; plan the next step with \`ghl_create_task\` (due date, assignee) and log calls/meetings with \`ghl_add_note\`.

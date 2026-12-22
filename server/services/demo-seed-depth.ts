@@ -41,7 +41,7 @@ async function seedCourse(k: Kit, cp: CoursePlan, index: number) {
       course_id: course.id,
       lesson_id: lessons[Math.min(2, lessons.length - 1)].id,
       title: cp.quiz.title,
-      intro: 'Kurzer Check – du darfst es so oft versuchen, wie du moechtest.',
+      intro: 'Quick check – you can have as many goes as you like.',
       pass_percent: 70,
       questions: cp.quiz.questions.map((q) => ({ kind: q.options.filter((o) => o[1]).length > 1 ? 'multiple' : 'single', text: q.text, points: 1, explanation: '', options: q.options.map(([text, correct]) => ({ text, correct })) })),
     });
@@ -101,7 +101,7 @@ export async function seedCourses(k: Kit) {
     if (c) made.push(c);
   }
   if (made.length < 2) return;
-  const path = await k.call('POST', '/api/courses/paths', { title: `${k.plan.name}: complete programme`, description: 'All courses in a sensible order – the next one opens when you finish the previous.', items: made.map((m) => m.id) });
+  const path = await k.call('POST', '/api/courses/paths', { title: `${k.plan.name}: full programme`, description: 'All courses in a sensible order – the next one opens when you finish the previous.', items: made.map((m) => m.id) });
   if (!path?.id) return;
   await k.call('PATCH', `/api/courses/paths/${path.id}`, { status: 'published' });
   for (let i = 0; i < 14; i++) await k.call('POST', `/api/courses/paths/${path.id}/members`, { contact_id: k.contact(i * 3).id });
@@ -360,7 +360,7 @@ thanks for your message! I have looked into it and will take care of it – you 
 
 Best regards
 ${k.plan.name}`, status: 'in_bearbeitung' });
-      await k.call('POST', `/api/tickets/${t.id}/reply`, { body: 'So, erledigt: Alles ist umgesetzt. Melde dich gern, falls noch etwas hakt.', status: i % 4 === 0 ? 'geschlossen' : 'geloest' });
+      await k.call('POST', `/api/tickets/${t.id}/reply`, { body: 'Right, that’s sorted: everything’s been sorted out. Please do get in touch if there are still any issues.', status: i % 4 === 0 ? 'geschlossen' : 'geloest' });
     }
     await k.step('ticket dates', () => dateTicket(k, t.id, back, open ? 'open' : 'done', i % 4 === 0));
   }
@@ -378,7 +378,7 @@ const WIKI: [title: string, body: string][] = [
 ];
 const CHAT: [channel: string, topic: string, messages: string[]][] = [
   ['general', 'Everything for the whole team', ['Good morning everyone! ☕', 'Team round this afternoon at 3 pm.', 'New review received – 5 stars 🎉', 'Please remember time tracking before the weekend.', 'Thanks to everyone for a strong month!']],
-  ['sales', 'Enquiries, quotes, deals', ['The quote for the new lead is out – follow up on Thursday.', 'Two appointments for tomorrow are confirmed.', 'The big project is won! 🚀', 'Who can take the on-site appointment next week?']],
+  ['sales', 'Enquiries, quotes, offers', ['The quote for the new lead is out – follow up on Thursday.', 'Two appointments for tomorrow are confirmed.', 'The big project is won! 🚀', 'Who can take the on-site appointment next week?']],
   ['support', 'Questions from customers', ['The morning ticket is resolved, the customer said thanks.', 'We often get the question about invoices – I will write a help article.', 'The template for the standard reply is in the wiki.']],
 ];
 
@@ -428,13 +428,13 @@ export async function seedCommunity(k: Kit) {
   if (!['saas', 'agency', 'shop'].includes(k.plan.key)) return;
   const posts: Record<string, [string, string][]> = {
     saas: [['Welcome to the Taktwerk community', 'Customers exchange ideas here: tips on shift planning, feature requests and answers from the team.'], ['Tip: shift templates for public holidays', 'We create a separate template for every public holiday – saves an hour every year.'], ['Roadmap: what is coming next quarter', 'Shift groups, an export for more payroll systems and an app for the swap board.'], ['Question: how do you plan holidays?', 'We collect requests via an application and then plan staffing. How do you do it?']],
-    agency: [['Welcome to the customer club', 'The meeting point for all Nordlicht Digital customers: tips, news and questions.'], ['New: join our SEO check', 'Every month we review a customer website live – get in touch for the next slot.'], ['Example: newsletter with a 52 % open rate', 'What is behind a simple subject line – and how to test it yourself.']],
+    agency: [['Welcome to the customer club', 'The meeting point for all Nordlicht Digital customers: tips, news and questions.'], ['New: join our SEO check', 'Every month we review a customer’s website live – get in touch to book your next slot.'], ['Example: newsletter with a 52 % open rate', 'What is behind a simple subject line – and how to test it yourself.']],
     shop: [['Welcome to the bean friends', 'Brewing tips, roasting calendar and tastings for all regulars.'], ['Roast day on Thursday', 'Freshly roasted: the new espresso from Brazil with notes of chocolate and hazelnut.'], ['Which grinder do you use?', 'Hand grinder or electric? We are collecting your experiences for the next newsletter.']],
   };
   const group = await k.call('POST', '/api/community/groups', { name: k.plan.key === 'saas' ? 'Taktwerk Community' : k.plan.key === 'agency' ? 'Customer Club' : 'Bean Friends', description: 'Exchange, questions and news.' });
   if (!group?.id) return;
   for (const [i, [title, body]] of (posts[k.plan.key] ?? []).entries()) {
     const p = await k.call('POST', `/api/community/groups/${group.id}/posts`, { title, body, pinned: i === 0 });
-    if (p?.id && i > 0) await k.call('POST', `/api/community/posts/${p.id}/comments`, { body: pickOf(k, ['Danke fuers Teilen – das hilft uns direkt weiter!', 'Machen wir genauso, funktioniert gut.', 'Spannend, mehr davon bitte 👍']) });
+    if (p?.id && i > 0) await k.call('POST', `/api/community/posts/${p.id}/comments`, { body: pickOf(k, ['Thanks for sharing – that really helps us out!', 'Machen wir genauso, funktioniert gut.', 'Fascinating – more of the same, please 👍']) });
   }
 }

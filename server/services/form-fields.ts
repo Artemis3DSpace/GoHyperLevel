@@ -159,7 +159,7 @@ export function cleanFields(input: unknown, ctx: CleanContext = {}): FormField[]
     }
     if (type === 'payment') {
       out.product_id = str(f?.product_id, 'Produkt', { max: 60 });
-      if (out.product_id && ctx.productOk && !ctx.productOk(out.product_id)) throw bad('Produkt nicht gefunden');
+      if (out.product_id && ctx.productOk && !ctx.productOk(out.product_id)) throw bad('Product not found');
     }
     if (type === 'calculator') {
       out.formula = str(f?.formula, 'Formel', { max: 300 });
@@ -182,7 +182,7 @@ export function checkLogic(fields: FormField[], mode: FormMode): void {
     if (ids.has(f.id)) throw bad(`Zwei Felder haben dieselbe ID „${f.id}“`);
     ids.add(f.id);
   }
-  if (fields.filter((f) => f.type === 'payment').length > 1) throw bad('Ein Formular kann nur ein Zahlungsfeld haben');
+  if (fields.filter((f) => f.type === 'payment').length > 1) throw bad('A form can only have one payment field');
   const screens = buildScreens(fields, mode);
   const screenOf = (id: string) => screens.findIndex((s) => s.fields.some((f) => f.id === id));
   for (const f of fields) {
@@ -234,7 +234,7 @@ export function cleanFormSettings(input: Record<string, any>, fields: FormField[
     const seen = new Set<string>();
     out.variables = input.variables.slice(0, 20).map((v: any) => {
       const name = String(v?.name ?? '').trim();
-      if (!/^[A-Za-z_][A-Za-z0-9_]{0,30}$/.test(name)) throw bad('Variablen-Namen: Buchstaben, Ziffern und „_“, nicht mit einer Ziffer beginnen');
+      if (!/^[A-Za-z_][A-Za-z0-9_]{0,30}$/.test(name)) throw bad('Variable names: letters, digits and “_”, not starting with a digit');
       if (seen.has(name)) throw bad(`Die Variable „${name}“ gibt es doppelt`);
       seen.add(name);
       checkFormula(String(v?.formula ?? ''), new Set([...known, ...seen]), `Variable „${name}“`);
@@ -246,14 +246,14 @@ export function cleanFormSettings(input: Record<string, any>, fields: FormField[
     if (!Array.isArray(input.endings)) throw bad('Ergebnisse: Liste erwartet');
     const names = new Set<string>([...known, ...((out.variables ?? input.variables ?? []) as Variable[]).map((v) => v.name)]);
     out.endings = input.endings.slice(0, 20).map((e: any): Ending => {
-      const bound = (v: unknown) => (v === '' || v === null || v === undefined ? null : Number.isFinite(Number(v)) ? Number(v) : (() => { throw bad('Ergebnisse: Grenzen müssen Zahlen sein'); })());
+      const bound = (v: unknown) => (v === '' || v === null || v === undefined ? null : Number.isFinite(Number(v)) ? Number(v) : (() => { throw bad('Results: boundaries must be numbers'); })());
       const variable = String(e?.var || 'score').trim();
       if (!names.has(variable) && !names.has(varName(variable))) throw bad(`Ergebnisse: die Variable „${variable}“ gibt es nicht`);
       const min = bound(e?.min);
       const max = bound(e?.max);
-      if (min !== null && max !== null && min > max) throw bad('Ergebnisse: „von“ ist größer als „bis“');
+      if (min !== null && max !== null && min > max) throw bad('Results: “from” is greater than “to”');
       const redirect = String(e?.redirect_url ?? '').trim();
-      if (redirect && !/^https?:\/\/[^\s]+$/i.test(redirect)) throw bad('Ergebnisse: Weiterleitung muss mit https:// beginnen');
+      if (redirect && !/^https?:\/\/[^\s]+$/i.test(redirect)) throw bad('Results: forwarding must start with https://');
       return { var: variable, min, max, title: str(e?.title, 'Titel', { max: 160 }), text: str(e?.text, 'Text', { max: 2000 }), redirect_url: redirect, tag: str(e?.tag, 'Tag', { max: 80 }) };
     });
   }

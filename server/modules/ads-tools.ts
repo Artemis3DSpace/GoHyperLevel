@@ -27,7 +27,7 @@ const TOOLS = [
     name: 'ghl_ads_accounts',
     title: 'Werbekonten (Meta & Google)',
     description:
-      'Verbundene Werbekonten eines Sub-Accounts (Meta Ads, Google Ads): Konto, Währung, Facebook-Seite, Pixel, ob verwaltet werden darf – dazu Tageslimit, eigene Zielgruppen (aus Smart Lists), Sofortformulare und offene Freigaben. Keine Zugangsdaten. Die Ausgabe zeigt, welche IDs ghl_ads_create_campaign braucht.',
+      'Connected ad accounts of a sub-account (Meta Ads, Google Ads): account, currency, Facebook page, pixel, whether management is allowed – plus daily limit, custom audiences (from Smart Lists), instant forms and pending approvals. No credentials. The output shows which IDs ghl_ads_create_campaign needs.',
     inputSchema: obj({ ...LOC }, ['location_id']),
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (call: Caller, a: any) => {
@@ -52,43 +52,43 @@ const TOOLS = [
     name: 'ghl_ads_create_campaign',
     title: 'Anzeigenkampagne anlegen (pausiert)',
     description:
-      'Legt eine Anzeigenkampagne für Meta (Facebook/Instagram) oder Google Ads als ENTWURF an und liefert die Prüfung (Einstellungen, Warnungen, Fehler). Alles wird PAUSIERT angelegt – es wird kein Geld ausgegeben. Mit publish_paused=true wird die geprüfte Kampagne zusätzlich pausiert bei der Plattform angelegt; aktiviert wird sie nur von einer Person (ghl_ads_update_status erzeugt nur eine Freigabe). Beträge in der Währung des Kontos (z. B. 20 = 20 €). Meta: goal leads mit kind lead_form braucht lead_form_id, website-Anzeigen ein Bild (media_upload_ids aus der Mediathek). Google: kind search (keywords, headlines ≥3 à ≤30 Zeichen, descriptions ≥2 à ≤90) oder pmax.',
+      'Creates an ad campaign for Meta (Facebook/Instagram) or Google Ads as a DRAFT and returns the check (settings, warnings, errors). Everything is created PAUSED – no money is spent. With publish_paused=true the checked campaign is also created paused on the platform; it is only activated by a person (ghl_ads_update_status only creates an approval). Amounts in the account currency (e.g. 20 = 20 €). Meta: goal leads with kind lead_form needs lead_form_id, website ads an image (media_upload_ids from the library). Google: kind search (keywords, headlines ≥3 à ≤30 characters, descriptions ≥2 à ≤90) or pmax.',
     inputSchema: obj(
       {
         ...LOC,
         platform: { type: 'string', enum: ['meta', 'google'] },
         name: { type: 'string' },
-        goal: { type: 'string', enum: [...GOALS], description: 'leads, traffic, conversions oder reach (reach nur Meta)' },
+        goal: { type: 'string', enum: [...GOALS], description: 'leads, traffic, conversions or reach (reach: Meta only)' },
         kind: { type: 'string', enum: [...KINDS], description: 'Meta: website | lead_form · Google: search | pmax' },
-        daily_budget: { type: 'number', description: 'Tagesbudget in Kontowährung' },
+        daily_budget: { type: 'number', description: 'Daily budget in account currency' },
         lifetime_budget: { type: 'number', description: 'Gesamtbudget (braucht end_date)' },
         start_date: { type: 'string', description: 'YYYY-MM-DD, leer = ab Aktivierung' },
         end_date: { type: 'string' },
-        countries: { type: 'array', items: { type: 'string' }, description: 'Meta: Ländercodes, z. B. ["DE","AT"]' },
-        locations: { type: 'array', items: { type: 'object' }, description: 'Orte [{type: country|region|city|zip|geo, key, name, country?, radius?}] – Schlüssel aus der Zielgruppen-Suche der Oberfläche; Google: type geo + Geo-Target-ID' },
+        countries: { type: 'array', items: { type: 'string' }, description: 'Meta: country codes, e.g. ["DE","AT"]' },
+        locations: { type: 'array', items: { type: 'object' }, description: 'Locations [{type: country|region|city|postcode|geo, key, name, country?, radius?}] – Key from the interface’s audience search; Google: type geo + Geo-Target ID' },
         age_min: { type: 'integer' },
         age_max: { type: 'integer' },
         genders: { type: 'array', items: { type: 'string', enum: ['male', 'female'] } },
-        interests: { type: 'array', items: { type: 'object' }, description: 'Meta-Interessen [{id, name}]' },
+        interests: { type: 'array', items: { type: 'object' }, description: 'Meta-interests [{id, name}]' },
         audience_ids: { type: 'array', items: { type: 'string' }, description: 'IDs eigener Zielgruppen (ghl_ads_accounts → audiences)' },
         keywords: { type: 'array', items: { type: 'object' }, description: 'Google: [{text, match: BROAD|PHRASE|EXACT}]' },
         negative_keywords: { type: 'array', items: { type: 'string' } },
         languages: { type: 'array', items: { type: 'string' }, description: 'Google: z. B. ["de"]' },
         primary_text: { type: 'string', description: 'Meta: Haupttext' },
-        headline: { type: 'string', description: 'Meta: Überschrift' },
+        headline: { type: 'string', description: 'Meta: Headline' },
         description: { type: 'string' },
         cta: { type: 'string', enum: Object.keys(CTA_LABEL) },
-        funnel_id: { type: 'string', description: 'Zielseite: Funnel (UTM-Parameter werden automatisch ergänzt)' },
-        page_id: { type: 'string', description: 'Seite des Funnels (leer = erste)' },
-        url: { type: 'string', description: 'oder eine Zieladresse (https)' },
-        media_upload_ids: { type: 'array', items: { type: 'string' }, description: 'Bilder/Videos aus der Mediathek (GET /api/uploads)' },
+        funnel_id: { type: 'string', description: 'Landing page: Funnel (UTM parameters are added automatically)' },
+        page_id: { type: 'string', description: 'Page in the funnel (blank = first)' },
+        url: { type: 'string', description: 'or a destination address (https)' },
+        media_upload_ids: { type: 'array', items: { type: 'string' }, description: 'Images/videos from the media library (GET /api/uploads)' },
         headlines: { type: 'array', items: { type: 'string' } },
         long_headlines: { type: 'array', items: { type: 'string' } },
         descriptions: { type: 'array', items: { type: 'string' } },
         business_name: { type: 'string' },
         lead_form_id: { type: 'string', description: 'Sofortformular (ghl_ads_accounts → lead_forms)' },
         conversion_event: { type: 'string', description: 'Meta: PURCHASE, LEAD …' },
-        publish_paused: { type: 'boolean', description: 'true = zusätzlich pausiert bei der Plattform anlegen' },
+        publish_paused: { type: 'boolean', description: 'true = pauses additionally when docking at the platform' },
       },
       ['location_id', 'platform', 'name', 'goal'],
     ),
@@ -96,7 +96,7 @@ const TOOLS = [
     run: async (call: Caller, a: any) => {
       const daily = cents(a.daily_budget);
       const life = cents(a.lifetime_budget);
-      if (!daily && !life) throw new HttpError(400, 'daily_budget oder lifetime_budget angeben');
+      if (!daily && !life) throw new HttpError(400, 'Specify either ‘daily_budget’ or ‘lifetime_budget’');
       const spec = {
         platform: a.platform,
         name: a.name,
@@ -126,12 +126,12 @@ const TOOLS = [
       if (a.publish_paused === true) {
         if (!rv.ready) {
           result.published = false;
-          result.message = 'Nicht angelegt: erst die Fehler beheben (Entwurf bleibt gespeichert, mit der Oberfläche oder erneutem Aufruf korrigieren).';
+          result.message = 'Not created: correct the errors first (the draft will be saved; correct it using the interface or by opening it again).';
         } else {
           const done = await call.api('POST', `/api/ads/campaigns/${draft.id}/publish`, { location: a.location_id, body: { review_hash: rv.hash } });
           Object.assign(result, { status: done.status, published: true, remote_id: done.remote_id, message: done.message });
         }
-      } else result.message = 'Entwurf gespeichert. Prüfen und pausiert anlegen in der Oberfläche unter Anzeigen – oder erneut mit publish_paused=true.';
+      } else result.message = 'Draft saved. Review it and create a paused version in the interface under Ads – or again with publish_paused=true.';
       return result;
     },
   },
@@ -139,39 +139,39 @@ const TOOLS = [
     name: 'ghl_ads_update_status',
     title: 'Kampagne pausieren / aktivieren',
     description:
-      'Pausiert eine Kampagne (sofort, spart Geld) oder beantragt das Aktivieren. Aktivieren gibt Geld aus und läuft NIE direkt: es entsteht eine Freigabe, die eine Person in der Oberfläche (Anzeigen → Freigaben) bestätigen muss. campaign_id = ID aus ghl_ads_insights (id oder campaign_ref).',
-    inputSchema: obj({ ...LOC, campaign_id: { type: 'string', description: 'HyperLevel-ID oder campaign_ref wie "meta:12345"' }, status: { type: 'string', enum: ['paused', 'active'] } }, ['location_id', 'campaign_id', 'status']),
+      'Pause a campaign (immediately, saves money) or request that it be activated. Activating a campaign incurs a cost and NEVER runs automatically: a request for approval is generated, which must be confirmed by a user in the interface (Ads → Approvals). campaign_id = ID from ghl_ads_insights (id or campaign_ref).',
+    inputSchema: obj({ ...LOC, campaign_id: { type: 'string', description: 'HyperLevel ID or campaign_ref such as "meta:12345"' }, status: { type: 'string', enum: ['paused', 'active'] } }, ['location_id', 'campaign_id', 'status']),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     run: (call: Caller, a: any) => call.api('POST', `/api/ads/campaigns/${encodeURIComponent(a.campaign_id)}/status`, { location: a.location_id, body: { status: a.status } }),
   },
   {
     name: 'ghl_ads_update_budget',
-    title: 'Budget ändern (Freigabe nötig)',
+    title: 'Change budget (approval required)',
     description:
-      'Beantragt eine Budgetänderung einer Kampagne (Betrag in Kontowährung, z. B. 35 = 35 €). Läuft NIE direkt: es entsteht eine Freigabe, die eine Person in der Oberfläche (Anzeigen → Freigaben) bestätigen muss. Das Tageslimit des Sub-Accounts gilt.',
+      'Requests a budget change for a campaign (amount in account currency, e.g. 35 = €35). This is NEVER processed automatically: an approval request is generated, which must be confirmed by a user in the interface (Ads → Approvals). The sub-account’s daily limit applies.',
     inputSchema: obj({ ...LOC, campaign_id: { type: 'string' }, daily_budget: { type: 'number' }, lifetime_budget: { type: 'number' } }, ['location_id', 'campaign_id']),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     run: (call: Caller, a: any) => {
       const daily = cents(a.daily_budget);
       const life = cents(a.lifetime_budget);
-      if (!daily && !life) throw new HttpError(400, 'daily_budget oder lifetime_budget angeben');
+      if (!daily && !life) throw new HttpError(400, 'Specify either ‘daily_budget’ or ‘lifetime_budget’');
       return call.api('POST', `/api/ads/campaigns/${encodeURIComponent(a.campaign_id)}/budget`, { location: a.location_id, body: { amount_cents: daily ?? life, type: daily ? 'daily' : 'lifetime' } });
     },
   },
   {
     name: 'ghl_ads_insights',
     title: 'Anzeigen-Kennzahlen',
-    description: 'Kennzahlen aller Kampagnen im Zeitraum (YYYY-MM-DD, Standard 30 Tage): Status, Budget, Ausgaben, Klicks, CTR, Leads laut Plattform und im CRM, Kosten pro Lead, Umsatz, ROAS – mit den IDs für ghl_ads_update_status/-budget.',
-    inputSchema: obj({ ...LOC, from: { type: 'string' }, to: { type: 'string' }, platform: { type: 'string', enum: ['meta', 'google'] }, model: { type: 'string', enum: ['first', 'last'], description: 'Leads zählen nach erstem/letztem Kontakt' } }, ['location_id']),
+    description: 'Key metrics for all campaigns during the period (YYYY-MM-DD, default 30 days): status, budget, spend, clicks, CTR, leads by platform and in the CRM, cost per lead, revenue, ROAS – including the IDs for ghl_ads_update_status/-budget.',
+    inputSchema: obj({ ...LOC, from: { type: 'string' }, to: { type: 'string' }, platform: { type: 'string', enum: ['meta', 'google'] }, model: { type: 'string', enum: ['first', 'last'], description: 'Leads are counted based on the first or last contact' } }, ['location_id']),
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call: Caller, a: any) => call.api('GET', `/api/ads/insights${q({ from: a.from, to: a.to, platform: a.platform, model: a.model })}`, { location: a.location_id }),
   },
 ];
 
 const COPY_SYSTEM = [
-  'Du schreibst deutsche Anzeigentexte für bezahlte Werbung (Meta und Google).',
-  'Regeln: konkret und ehrlich, keine übertriebenen Versprechen, keine Heilversprechen, keine Anspielung auf persönliche Eigenschaften der Leser (Gesundheit, Finanzen, Herkunft), keine Großbuchstaben-Schreierei, höchstens ein Ausrufezeichen.',
-  'Halte die Zeichenlimits strikt ein. Jede Variante setzt einen anderen Schwerpunkt (Nutzen, Problem, Beweis, Angebot, Dringlichkeit).',
+  'You write German ad copy for paid advertising (Meta and Google).',
+  'Rules: be specific and honest; no exaggerated claims; no promises of a cure; no references to readers’ personal circumstances (health, finances, background); no all-caps text; no more than one exclamation mark.',
+  'Adhere strictly to the character limits. Each version emphasises a different aspect (benefit, problem, evidence, offer, urgency).',
 ].join(' ');
 
 export const adsToolsModule: Module = {
@@ -186,7 +186,7 @@ export const adsToolsModule: Module = {
       if (!f) return '';
       const p = pageId ? (await app.db.get('SELECT * FROM funnel_pages WHERE id = ? AND funnel_id = ?', pageId, f.id)) : (await app.db.get('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 1', f.id));
       const blocks: any[] = p ? parseJson({ ...p }, ['blocks']).blocks : [];
-      const parts: string[] = [`Funnel: ${f.name}`, p ? `Seite: ${p.name}` : ''];
+      const parts: string[] = [`Funnel: ${f.name}`, p ? `Page: ${p.name}` : ''];
       for (const b of Array.isArray(blocks) ? blocks : []) {
         for (const k of ['title', 'headline', 'subtitle', 'text', 'body', 'cta', 'label']) if (typeof b?.[k] === 'string' && b[k].trim()) parts.push(String(b[k]).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300));
         if (Array.isArray(b?.items)) for (const it of b.items.slice(0, 6)) if (typeof it?.title === 'string') parts.push(it.title.slice(0, 120));
@@ -208,28 +208,28 @@ export const adsToolsModule: Module = {
     };
 
     router.post('/api/ads/suggest', 'location', async (ctx) => {
-      if (!app.services.aiRun) throw new HttpError(409, 'Der KI-Assistent ist nicht verfügbar');
+      if (!app.services.aiRun) throw new HttpError(409, 'The AI assistant is not available');
       const b = ctx.body ?? {};
       const platform = b.platform === 'google' ? 'google' : 'meta';
       const goal = (GOALS as readonly string[]).includes(b.goal) ? b.goal : 'leads';
-      const brief = str(b.brief, 'Beschreibung', { max: 1500 });
+      const brief = str(b.brief, 'Description', { max: 1500 });
       const page = b.funnel_id ? (await pageText(ctx.locationId, String(b.funnel_id), String(b.page_id ?? ''))) : '';
-      if (!brief && !page) throw bad('Bitte kurz beschreiben, was beworben wird – oder eine Funnel-Seite wählen');
+      if (!brief && !page) throw bad('Please briefly describe what you are promoting – or select a funnel page');
       const count = Math.min(Math.max(Math.round(Number(b.count ?? 5)) || 5, 1), 8);
       const meta = platform === 'meta';
       const schema = meta
         ? { type: 'object', properties: { primary_texts: { type: 'array', items: { type: 'string' } }, headlines: { type: 'array', items: { type: 'string' } }, descriptions: { type: 'array', items: { type: 'string' } } }, required: ['primary_texts', 'headlines', 'descriptions'], additionalProperties: false }
         : { type: 'object', properties: { headlines: { type: 'array', items: { type: 'string' } }, long_headlines: { type: 'array', items: { type: 'string' } }, descriptions: { type: 'array', items: { type: 'string' } }, keywords: { type: 'array', items: { type: 'string' } }, negative_keywords: { type: 'array', items: { type: 'string' } } }, required: ['headlines', 'descriptions', 'keywords'], additionalProperties: false };
       const limits = meta
-        ? `Meta (Facebook/Instagram), Ziel ${goal}. Liefere ${count} Haupttexte (höchstens 125 Zeichen), ${count} Überschriften (höchstens 40 Zeichen) und ${count} Beschreibungen (höchstens 30 Zeichen).`
-        : `Google Ads Suchnetzwerk, Ziel ${goal}. Liefere 10 Überschriften (höchstens 30 Zeichen), 3 lange Überschriften (höchstens 90 Zeichen), 4 Beschreibungen (höchstens 90 Zeichen), 12 passende Suchbegriffe (Keywords, ohne Anführungszeichen) und 8 ausschließende Suchbegriffe.`;
+        ? `Meta (Facebook/Instagram), Target ${goal}. Provide ${count} main texts (maximum 125 characters), ${count} headings (maximum 40 characters) and ${count} descriptions (maximum 30 characters).`
+        : `Google Ads Search Network, Target ${goal}. Provide 10 headlines (maximum 30 characters), 3 long headlines (maximum 90 characters), 4 descriptions (maximum 90 characters), 12 relevant search terms (keywords, without quotation marks) and 8 negative keywords.`;
       const user = [COPY_SYSTEM, limits, brief ? `Was beworben wird:\n${brief}` : '', page ? `Inhalt der Zielseite:\n${page}` : ''].filter(Boolean).join('\n\n');
       const r = await app.services.aiRun({ locationId: ctx.locationId, purpose: 'ads_copy', user, schema, maxTokens: 1800, userId: ctx.user?.id ?? null, timeoutMs: 90_000 });
       let j: any = {};
       try {
         j = JSON.parse(r.text);
       } catch {
-        throw new HttpError(502, 'Die KI hat keine verwertbaren Vorschläge geliefert – bitte noch einmal versuchen');
+        throw new HttpError(502, 'The AI has not provided any useful suggestions – please try again');
       }
       return meta
         ? { primary_texts: fit(j.primary_texts, 125, count), headlines: fit(j.headlines, 40, count), descriptions: fit(j.descriptions, 30, count) }

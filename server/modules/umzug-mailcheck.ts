@@ -8,7 +8,7 @@ import { MAIL_PROVIDER_KEYS, PROVIDER_LABELS, checkDomain, cleanDomain, isMailPr
 
 /**
  * E-Mail-Zustellung prüfen (Einstellungen → E-Mail-Zustellung): the sending domains of a sub-account, their DNS
- * check (services/umzug-mailcheck.ts), German fix steps and "Erneut prüfen". The campaign send dialog asks
+ * check (services/umzug-mailcheck.ts), German fix steps and "Check again". The campaign send dialog asks
  * GET /api/mail-domains/status and warns when the sender's domain fails. Provider accounts that are already
  * connected (Resend, Brevo, Mailgun, Amazon SES) tell us the exact records their domain needs.
  * Test hooks: app.services.mailDns (resolver), app.services.mailCheckFetch (provider APIs).
@@ -240,7 +240,7 @@ export const mailcheckModule: Module = {
       if (!(await db.run('DELETE FROM mail_domains WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound();
       return { ok: true };
     });
-    /** Adds the domain if needed and checks it – the one call the MCP tool and the "Jetzt prüfen" button of the send dialog use. Without a domain: the sender's. */
+    /** Adds the domain if needed and checks it – the one call the MCP tool and the "Check now" button of the send dialog use. Without a domain: the sender's. */
     router.post('/api/mail-domains/check', 'location', async (ctx) => {
       const d = ctx.body?.domain ? cleanDomain(ctx.body.domain) : (await sender(ctx.locationId)).domain;
       if (!d) throw bad(ctx.body?.domain ? 'That is not a valid domain name' : 'No sender address has been set yet (Settings → Email & SMS)');

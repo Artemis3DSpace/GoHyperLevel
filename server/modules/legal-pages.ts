@@ -39,7 +39,7 @@ import { cleanCmp } from '../services/cmp.js';
 /**
  * Legal pages: Impressum, Datenschutzerklärung (lists the services the sub-account actually uses – Stripe, mail sender,
  * analytics found in the page code, video embeds, chat, booking …), AVV and VVT drafts from the company data, with a clear
- * "keine Rechtsberatung" notice; website funnels get their legal pages filled in instead of "Hier einfügen".
+ * "This is not legal advice" notice; website funnels get their legal pages filled in instead of "Insert here".
  * `app.services.legalTexts` is the small API other modules (the cloud sign-up) can reuse: `profile`, `facts`, `generate`,
  * `render`, and `register` for further document kinds. An external text provider (eRecht24) is only a configurable
  * placeholder: nothing is called unless a module registers a provider function (`legalTexts.providers`).
@@ -171,7 +171,7 @@ export const legalPagesModule: Module = {
       widerruf: async (loc, o) => widerruf((await profileOf(loc)).profile, (['digital', 'service', 'physical'] as const).includes(o.type) ? (o.type as SaleKind) : 'digital'),
       avv: async (loc, o) => {
         const party = (n: string) => ({ name: str(o[`${n}_name`] ?? o[n]?.name, 'Name', { max: 200 }), address: str(o[`${n}_address`] ?? o[n]?.address, 'Anschrift', { max: 400 }), representative: str(o[`${n}_representative`] ?? o[n]?.representative, 'Vertretung', { max: 200 }) });
-        const input: Partial<AvvInput> = { controller: party('controller'), service: str(o.service, 'Leistung', { max: 600 }) || undefined };
+        const input: Partial<AvvInput> = { controller: party('controller'), service: str(o.service, 'Performance', { max: 600 }) || undefined };
         if (o.processor_name || o.processor?.name) input.processor = party('processor');
         return avv((await profileOf(loc)).profile, input, (await factsOf(loc)));
       },
@@ -196,7 +196,7 @@ export const legalPagesModule: Module = {
         case 'pdf':
           return { body: docPdf(doc, { notice: o.notice !== false }), type: 'application/pdf', ext: 'pdf' };
         default:
-          throw bad('Format: pdf, html, md oder txt');
+          throw bad('Format: pdf, html, md or txt');
       }
     };
 
@@ -223,7 +223,7 @@ export const legalPagesModule: Module = {
 
     async function applyToFunnel(locationId: string, funnelId: string, kinds: string[], overwrite: boolean) {
       const f = parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', funnelId, locationId)), ['settings']);
-      if (!f) throw notFound('Funnel nicht gefunden');
+      if (!f) throw notFound('Funnel not found');
       const profile = (await profileOf(locationId)).profile;
       // Without any company data the placeholder stays – a generated text full of gaps on a live page would be worse.
       if (!ready(profile)) return [];
@@ -262,7 +262,7 @@ export const legalPagesModule: Module = {
 
     // --- API -------------------------------------------------------------------------------------------------------------------
     const writable = (ctx: Ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
 
     router.get('/api/legal/profile', 'location', async (ctx) => {
@@ -284,18 +284,18 @@ export const legalPagesModule: Module = {
       const kind = str(ctx.body?.kind, 'Dokument', { required: true });
       const doc = await generate(ctx.locationId, kind, ctx.body ?? {});
       // External source (eRecht24 …): only when the owner switched it on and a module registered a provider – by default nothing is called.
-      let external: { used: boolean; reason: string } = { used: false, reason: 'Keine externe Quelle eingerichtet' };
+      let external: { used: boolean; reason: string } = { used: false, reason: 'No external source has been set up' };
       const profile = (await profileOf(ctx.locationId)).profile;
       const ext = profile.external;
       if (ext.enabled && (kind === 'impressum' || kind === 'datenschutz')) {
         const provider = Object.hasOwn(providers, ext.provider) ? providers[ext.provider] : undefined;
-        if (!provider) external = { used: false, reason: 'Schnittstelle ist nur ein Platzhalter – es wurde nichts abgerufen, die Vorlage von HyperLevel wird verwendet' };
+        if (!provider) external = { used: false, reason: '‘Interface’ is just a placeholder – nothing has been retrieved; the HyperLevel template is being used' };
         else {
           try {
             const r = await provider(kind, { ...profile });
-            if (r?.sections?.length) (doc.sections = r.sections), (external = { used: true, reason: 'Text von der externen Quelle' });
+            if (r?.sections?.length) (doc.sections = r.sections), (external = { used: true, reason: 'Text from an external source' });
           } catch (e) {
-            external = { used: false, reason: `Externe Quelle nicht erreichbar: ${(e as Error).message}` };
+            external = { used: false, reason: `External source not accessible: ${(e as Error).message}` };
           }
         }
       }
@@ -312,8 +312,8 @@ export const legalPagesModule: Module = {
     router.post('/api/legal/funnels/:id/apply', 'location', async (ctx) => {
       writable(ctx);
       const kinds = Array.isArray(ctx.body?.kinds) && ctx.body.kinds.length ? ctx.body.kinds.map(String) : ['impressum', 'datenschutz'];
-      if (!(await db.get('SELECT 1 FROM funnels WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId))) throw notFound('Funnel nicht gefunden');
-      if (!ready((await profileOf(ctx.locationId)).profile)) throw bad('First enter the company details (name, address or email) under “Consent & legal”');
+      if (!(await db.get('SELECT 1 FROM funnels WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId))) throw notFound('Funnel not found');
+      if (!ready((await profileOf(ctx.locationId)).profile)) throw bad('First, enter the company details (name, address or email) under ‘Consent & legal’');
       return { pages: await applyToFunnel(ctx.locationId, ctx.params.id, kinds, ctx.body?.overwrite === true) };
     });
 
@@ -321,10 +321,10 @@ export const legalPagesModule: Module = {
     router.get('/legal/:loc/:kind', 'public', async (ctx) => {
       const kind = ctx.params.kind;
       const loc = (await app.location(ctx.params.loc));
-      if (!loc || !['impressum', 'datenschutz', 'widerruf'].includes(kind)) return html(publicPage({ title: 'Nicht gefunden', body: '<div class="wrap"><div class="card"><h1>Nicht gefunden</h1></div></div>' }), 404);
+      if (!loc || !['impressum', 'datenschutz', 'widerruf'].includes(kind)) return html(publicPage({ title: 'Not found', body: '<div class="wrap"><div class="card"><h1>Nicht gefunden</h1></div></div>' }), 404);
       const profile = (await profileOf(loc.id)).profile;
       // Nothing is published before the owner entered at least the name and one way to reach them.
-      if (!ready(profile)) return html(publicPage({ title: 'Noch nicht eingerichtet', body: '<div class="wrap"><div class="card"><h1>Noch nicht eingerichtet</h1><p class="muted">Diese Seite wird vom Betreiber noch vorbereitet.</p></div></div>' }), 404);
+      if (!ready(profile)) return html(publicPage({ title: 'Not yet set up', body: '<div class="wrap"><div class="card"><h1>Noch nicht eingerichtet</h1><p class="muted">Diese Seite wird vom Betreiber noch vorbereitet.</p></div></div>' }), 404);
       // Anybody can ask for this page, and generating it looks at the sub-account's data: keep the result for half a minute.
       const doc = (await db.memo(`legal-page:${loc.id}:${kind}`, 30_000, async () => {
         const d = await generate(loc.id, kind, {});

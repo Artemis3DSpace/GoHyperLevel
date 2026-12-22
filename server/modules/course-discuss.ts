@@ -12,7 +12,7 @@ import { registerTriggers } from '../services/wfx-kit.js';
 import { PUSH_KINDS } from './push.js';
 
 /**
- * Discussion under every lesson ("Fragen & Diskussion": threaded, a badge for the course team, notifications) and ratings & reviews of a
+ * Discussion under every lesson ("Questions & Discussion": threaded, a badge for the course team, notifications) and ratings & reviews of a
  * course (stars and text, optionally moderated, a reply from the team). Members write in the portal; the team answers and moderates in
  * Kurse → Diskussion / Bewertungen. Docs: docs/courses.md.
  */
@@ -35,7 +35,7 @@ const CSS = `<style>
 const nameOf = (c: { first_name?: string; last_name?: string; email?: string }) => {
   const first = String(c.first_name ?? '').trim();
   const last = String(c.last_name ?? '').trim();
-  return first ? `${first}${last ? ` ${last[0].toUpperCase()}.` : ''}` : 'Mitglied';
+  return first ? `${first}${last ? ` ${last[0].toUpperCase()}.` : ''}` : 'Member';
 };
 
 const REVIEW_STATUS = ['pending', 'published', 'rejected'];
@@ -78,7 +78,7 @@ export const courseDiscussModule: Module = {
         doc: '{{event.lesson.title}} is the lesson, {{event.course.title}} is the course. Team replies do not start anything.',
         fields: [{ key: 'course_id', label: 'Only for course', type: 'text' }],
         sample: { contactId: 'c1', courseId: 'k1', lessonId: 'l1', commentId: 'm1', parentId: null, staff: false, course: { id: 'k1', title: 'Online course' }, lesson: { id: 'l1', title: 'Introduction' } },
-        keywords: 'kurs kommentar frage diskussion lektion',
+        keywords: 'course, commentary, question, discussion, lesson',
       },
       {
         type: 'course.review_posted',
@@ -159,7 +159,7 @@ export const courseDiscussModule: Module = {
         if (!p) throw notFound('Comment not found');
         parent = replyTarget((await db.all('SELECT id, parent_id FROM course_comments WHERE lesson_id = ?', lesson.id)), p.id);
       }
-      const body = cleanText(ctx.body?.body, 'Antwort', { min: COMMENT_MIN, max: COMMENT_MAX });
+      const body = cleanText(ctx.body?.body, 'Answer', { min: COMMENT_MIN, max: COMMENT_MAX });
       const row = { id: id(), location_id: ctx.locationId, course_id: c.id, lesson_id: lesson.id, parent_id: parent, contact_id: null, author_name: ctx.user?.name || 'Instructor', staff: 1, user_id: ctx.user?.id ?? null, body, status: 'visible', created_at: now(), edited_at: null };
       await db.insert('course_comments', row);
       app.events.emit(ctx.locationId, 'course.comment_posted', { courseId: c.id, lessonId: lesson.id, commentId: row.id, parentId: parent, staff: true });
@@ -174,12 +174,12 @@ export const courseDiscussModule: Module = {
       if (!k) throw notFound('Comment not found');
       const patch: Record<string, any> = {};
       if (ctx.body?.status !== undefined) {
-        if (!['visible', 'hidden'].includes(ctx.body.status)) throw bad('Unknown status');
+        if (!['visible', 'hidden'].includes(ctx.body.status)) throw bad('Status unknown');
         patch.status = ctx.body.status;
       }
       if (ctx.body?.body !== undefined) {
         if (!k.staff) throw bad('Only the team’s own replies can be edited');
-        patch.body = cleanText(ctx.body.body, 'Antwort', { min: COMMENT_MIN, max: COMMENT_MAX });
+        patch.body = cleanText(ctx.body.body, 'Answer', { min: COMMENT_MIN, max: COMMENT_MAX });
         patch.edited_at = now();
       }
       if (Object.keys(patch).length) await db.update('course_comments', k.id, patch);
@@ -295,11 +295,11 @@ ${tree.map(item).join('') || '<p class="muted">No comments yet – ask the first
       if (!r) throw notFound('Review not found');
       const patch: Record<string, any> = { updated_at: now() };
       if (ctx.body?.status !== undefined) {
-        if (!REVIEW_STATUS.includes(ctx.body.status)) throw bad('Unknown status');
+        if (!REVIEW_STATUS.includes(ctx.body.status)) throw bad('Status unknown');
         patch.status = ctx.body.status;
       }
       if (ctx.body?.reply !== undefined) {
-        patch.reply = cleanText(ctx.body.reply, 'Antwort', { max: 1000 });
+        patch.reply = cleanText(ctx.body.reply, 'Answer', { max: 1000 });
         patch.replied_at = patch.reply ? now() : null;
       }
       await db.update('course_reviews', r.id, patch);

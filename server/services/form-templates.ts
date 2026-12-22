@@ -65,7 +65,7 @@ const THANKS = 'Thank you! We will get back to you shortly.';
 
 const defs: (Omit<Template, 'fields'> & { drafts: Draft[] })[] = [
   {
-    id: 'kontakt',
+    id: 'contact',
     name: 'Contact form',
     category: 'General',
     description: 'Name, email, phone and message – the classic for every website.',
@@ -306,7 +306,7 @@ const defs: (Omit<Template, 'fields'> & { drafts: Draft[] })[] = [
     drafts: [
       t('rating', 'How much do you like the product?', { name: 'sterne', key: 'sterne', required: true, max: 5 }),
       t('ranking', 'Which features matter most to you?', { name: 'funktionen', key: 'fk', required: true, options: ['Ease of use', 'Speed', 'Reporting', 'Integrations', 'Support'] }),
-      t('textarea', 'What is still missing for you?', { name: 'fehlt', key: 'fehlt' }),
+      t('textarea', 'What is still missing for you?', { name: 'missing', key: 'missing' }),
       t('email', 'Your email (only if we may follow up)', { name: 'email', key: 'email' }),
     ],
   },
@@ -442,7 +442,7 @@ const defs: (Omit<Template, 'fields'> & { drafts: Draft[] })[] = [
     settings: { title: 'Plan your move', thank_you: 'Thank you! You will get a firm quote by email.', theme: { preset: 'ozean' }, auto_advance: true, tags: ['anfrage:umzug'] },
     drafts: [
       text('Which postcode are you moving from?', { name: 'plz_von', key: 'von', required: true }),
-      text('And to which postcode?', { name: 'plz_nach', key: 'nach', required: true }),
+      text('And to which postcode?', { name: 'plz_nach', key: 'after', required: true }),
       t('date', 'When should the move take place?', { name: 'datum', key: 'datum' }),
       t('number', 'How many square metres of living space do you have?', { name: 'flaeche', key: 'flaeche', required: true, min: 10, max: 500 }),
       choice('radio', 'Which floor do you live on (no lift)?', ['Ground floor', '1st to 2nd floor', '3rd floor or higher'], { name: 'etage', key: 'etage', required: true, points: pts(['Ground floor', '1st to 2nd floor', '3rd floor or higher'], [0, 3, 6]) }),

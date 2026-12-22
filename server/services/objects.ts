@@ -11,7 +11,7 @@ export const PROPERTY_TYPES = {
   text: 'Text',
   textarea: 'Mehrzeiliger Text',
   number: 'Zahl',
-  currency: 'Währung (€)',
+  currency: 'Currency (€)',
   date: 'Datum',
   datetime: 'Date & Time',
   select: 'Auswahl',
@@ -425,8 +425,8 @@ export const LIFECYCLE_STAGES: [string, string][] = [
   ['mql', 'Marketing-qualifiziert (MQL)'],
   ['sql', 'Vertriebs-qualifiziert (SQL)'],
   ['opportunity', 'Opportunity'],
-  ['customer', 'Kunde'],
-  ['evangelist', 'Fürsprecher'],
+  ['customer', 'Customer'],
+  ['evangelist', 'Evangelist'],
   ['other', 'Sonstiges'],
 ];
 
@@ -442,7 +442,7 @@ export interface ObjectInfo {
 }
 
 export const BUILTIN_OBJECTS: ObjectInfo[] = [
-  { key: 'contact', label: 'Kontakt', plural: 'Kontakte', icon: 'contact', builtin: true },
+  { key: 'contact', label: 'Contact', plural: 'Kontakte', icon: 'contact', builtin: true },
   { key: 'company', label: 'Firma', plural: 'Firmen', icon: 'company', builtin: true },
   { key: 'opportunity', label: 'Deal', plural: 'Deals', icon: 'deal', builtin: true },
 ];
@@ -475,7 +475,7 @@ export const STANDARD_PROPS: Record<string, Std[]> = {
     { key: 'postal_code', label: 'PLZ', type: 'text' },
     { key: 'city', label: 'Ort', type: 'text' },
     { key: 'country', label: 'Land', type: 'text' },
-    { key: 'owner_id', label: 'Zuständig', type: 'user' },
+    { key: 'owner_id', label: 'Owner', type: 'user' },
     { key: 'lifecycle_stage', label: 'Lebenszyklusphase', type: 'select', options: LIFECYCLE_STAGES.map(([k]) => k) },
     { key: 'description', label: 'Beschreibung', type: 'textarea' },
   ],

@@ -62,9 +62,9 @@ export const connectorsModule: Module = {
     app.services.connectorConfig = config;
     app.services.connectorStatus = async (loc: string, key: string) => {
       const r = (await row(loc, key));
-      if (!(await config(loc, key))) return { status: 'missing', detail: r ? 'Unvollständig' : 'Nicht eingerichtet' };
+      if (!(await config(loc, key))) return { status: 'missing', detail: r ? 'Incomplete' : 'Not set up' };
       if (r?.last_ok === 0) return { status: 'partial', detail: `Test fehlgeschlagen: ${String(r.last_result).slice(0, 80)}` };
-      return { status: 'ok', detail: r?.last_ok === 1 ? String(r.last_result || 'Verbunden').slice(0, 100) : 'Gespeichert' };
+      return { status: 'ok', detail: r?.last_ok === 1 ? String(r.last_result || 'Verbunden').slice(0, 100) : 'Saved' };
     };
 
     const view = async (loc: string) =>
@@ -104,8 +104,8 @@ export const connectorsModule: Module = {
           continue;
         }
         const s = String(v).trim();
-        if (s.length > (f.max ?? 500)) throw bad(`${f.label} ist zu lang`);
-        if (f.pattern && !f.pattern.test(s)) throw bad(f.patternHint ?? `${f.label} sieht nicht richtig aus`);
+        if (s.length > (f.max ?? 500)) throw bad(`${f.label} is too long`);
+        if (f.pattern && !f.pattern.test(s)) throw bad(f.patternHint ?? `${f.label} doesn’t look right`);
         data[f.key] = f.secret ? sealSecret(app, s) : s;
       }
       const missing = d.fields.filter((f) => f.required && !data[f.key]).map((f) => f.label);
@@ -128,8 +128,8 @@ export const connectorsModule: Module = {
     router.post('/api/connectors/:key/test', 'location', async (ctx) => {
       const d = defOf(ctx.params.key);
       const cfg = (await config(ctx.locationId, d.key));
-      if (!cfg) throw new HttpError(409, 'Erst die Zugangsdaten speichern.');
-      if (!d.test) return { ok: true, detail: 'Gespeichert' };
+      if (!cfg) throw new HttpError(409, 'Save your login details first.');
+      if (!d.test) return { ok: true, detail: 'Saved' };
       let ok = true;
       let detail: string;
       try {

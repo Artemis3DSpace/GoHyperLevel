@@ -173,14 +173,14 @@ export async function listWishes(app: App, ctx: Ctx, q: URLSearchParams) {
 
 async function mustWish(app: App, ctx: Ctx, ref: string): Promise<FeedbackRow> {
   const f = (await getItem(app, ref));
-  if (!f || f.kind !== 'wish' || (f.hidden && !isAdmin(ctx))) throw notFound('Wunsch nicht gefunden');
+  if (!f || f.kind !== 'wish' || (f.hidden && !isAdmin(ctx))) throw notFound('Request not found');
   return f;
 }
 
 /** Own report (or any for the agency). */
 async function mustReport(app: App, ctx: Ctx, ref: string): Promise<FeedbackRow> {
   const f = (await getItem(app, ref));
-  if (!f || (!isAdmin(ctx) && !(await isLinked(app, f.id, ctx.user!.id)))) throw notFound('Meldung nicht gefunden');
+  if (!f || (!isAdmin(ctx) && !(await isLinked(app, f.id, ctx.user!.id)))) throw notFound('Message not found');
   return f;
 }
 
@@ -190,7 +190,7 @@ async function markRead(app: App, userId: string, feedbackId: string) {
 
 /** Requests per user: 15 reports in 10 minutes, 50 a day. */
 function limitReports(ctx: Ctx) {
-  if (!reportLimit.take(ctx.user!.id) || !dailyLimit.take(ctx.user!.id)) throw new HttpError(429, 'Du hast gerade sehr viele Meldungen geschickt – bitte kurz warten');
+  if (!reportLimit.take(ctx.user!.id) || !dailyLimit.take(ctx.user!.id)) throw new HttpError(429, 'You’ve just sent a lot of messages – please wait a moment');
 }
 
 /** New report or wish from the web app or the Android app. */
@@ -331,7 +331,7 @@ export const feedbackModule: Module = {
           u.id,
         ))!.n,
         severities: SEVERITIES.map(([k, l]) => [k, l]),
-        categories: [['bug', 'Fehler'], ['wish', 'Verbesserungswunsch'], ['question', 'Frage']],
+        categories: [['bug', 'Fehler'], ['wish', 'Verbesserungswunsch'], ['question', 'Question']],
         areas: AREAS,
         board: WISH_BOARD,
         screenshot_max: SCREENSHOT_MAX,
@@ -387,17 +387,17 @@ export const feedbackModule: Module = {
     router.get('/api/feedback/reports/:id', 'user', async (ctx) => reportDetail(ctx, (await mustReport(app, ctx, ctx.params.id))));
     router.post('/api/feedback/reports/:id/messages', 'user', async (ctx) => {
       const f = (await mustReport(app, ctx, ctx.params.id));
-      if (f.kind === 'auto' || f.duplicate_of) throw bad('Hier kannst du nicht antworten');
-      if (!commentLimit.take(ctx.user!.id)) throw new HttpError(429, 'Bitte kurz warten');
+      if (f.kind === 'auto' || f.duplicate_of) throw bad('You cannot reply here');
+      if (!commentLimit.take(ctx.user!.id)) throw new HttpError(429, 'Please wait a moment');
       await addUserMessage(app, f, ctx.user!, ctx.body?.body, ctx.body?.screenshot || undefined);
       return reportDetail(ctx, f);
     });
     router.post('/api/feedback/reports/:id/reopen', 'user', async (ctx) => {
       const f = (await mustReport(app, ctx, ctx.params.id));
       const d = (await reportDetail(ctx, f));
-      if (!d.can_reopen) throw bad('Diese Meldung kann nicht wieder geöffnet werden');
+      if (!d.can_reopen) throw bad('This message cannot be reopened');
       const reason = str(ctx.body?.reason, 'Grund', { max: 5000 });
-      await addUserMessage(app, f, ctx.user!, reason ? `Wieder geöffnet: ${reason}` : 'Wieder geöffnet – das Problem besteht noch.');
+      await addUserMessage(app, f, ctx.user!, reason ? `Reopened: ${reason}` : 'Reopened – the problem still persists.');
       excludeOnce(f.ticket_id, ctx.user!.id);
       await setStatus(app, f, 'neu', { userId: ctx.user!.id, via: 'feedback' });
       return (await reportDetail(ctx, (await getItem(app, f.id))!));
@@ -409,7 +409,7 @@ export const feedbackModule: Module = {
       const f = file && (await getItem(app, file.feedback_id));
       const allowed = f && (isAdmin(ctx) || (await isLinked(app, f.id, ctx.user!.id)) || (f.kind === 'wish' && !f.hidden));
       const buf = allowed ? readFile(app, file) : null;
-      if (!buf || !file) throw notFound('Datei nicht gefunden');
+      if (!buf || !file) throw notFound('File not found');
       return { __raw: true, status: 200, headers: { 'content-type': file.mime, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" }, body: buf };
     });
 
@@ -433,8 +433,8 @@ export const feedbackModule: Module = {
     router.get('/api/feedback/wishes/:id', 'user', async (ctx) => wishDetail(ctx, (await mustWish(app, ctx, ctx.params.id))));
     const setVote = async (ctx: Ctx, on: boolean) => {
       const f = (await mustWish(app, ctx, ctx.params.id));
-      if (f.duplicate_of) throw bad('Dieser Wunsch wurde zusammengeführt – bitte beim Ziel abstimmen');
-      if (!voteLimit.take(ctx.user!.id)) throw new HttpError(429, 'Bitte kurz warten');
+      if (f.duplicate_of) throw bad('This request has been consolidated – please vote on the target');
+      if (!voteLimit.take(ctx.user!.id)) throw new HttpError(429, 'Please wait a moment');
       await vote(app, f.id, ctx.user!.id, on);
       const fresh = (await getItem(app, f.id))!;
       return { id: f.id, votes: fresh.votes, my_vote: on };
@@ -443,8 +443,8 @@ export const feedbackModule: Module = {
     router.delete('/api/feedback/wishes/:id/vote', 'user', (ctx) => setVote(ctx, false));
     router.post('/api/feedback/wishes/:id/comments', 'user', async (ctx) => {
       const f = (await mustWish(app, ctx, ctx.params.id));
-      if (f.duplicate_of) throw bad('Dieser Wunsch wurde zusammengeführt');
-      if (!commentLimit.take(ctx.user!.id)) throw new HttpError(429, 'Bitte kurz warten');
+      if (f.duplicate_of) throw bad('This request has been consolidated');
+      if (!commentLimit.take(ctx.user!.id)) throw new HttpError(429, 'Please wait a moment');
       await addUserMessage(app, f, ctx.user!, ctx.body?.body);
       // The author hears about comments from others (in the app and by push, no email).
       if (f.user_id && f.user_id !== ctx.user!.id) await notifyUsers(app, f, [f.user_id], { kind: 'comment', title: `Neuer Kommentar zu deinem Wunsch „${f.title}“`, body: str(ctx.body?.body, 'Kommentar', { max: 300 }), url: urlOf(f) });
@@ -469,8 +469,8 @@ export const feedbackModule: Module = {
     router.get('/api/mobile/bug-reports/:id', 'user', async (ctx) => reportDetail(ctx, (await mustReport(app, ctx, ctx.params.id))));
     router.post('/api/mobile/bug-reports/:id/messages', 'user', async (ctx) => {
       const f = (await mustReport(app, ctx, ctx.params.id));
-      if (f.kind === 'auto' || f.duplicate_of) throw bad('Hier kannst du nicht antworten');
-      if (!commentLimit.take(ctx.user!.id)) throw new HttpError(429, 'Bitte kurz warten');
+      if (f.kind === 'auto' || f.duplicate_of) throw bad('You cannot reply here');
+      if (!commentLimit.take(ctx.user!.id)) throw new HttpError(429, 'Please wait a moment');
       await addUserMessage(app, f, ctx.user!, ctx.body?.body, ctx.body?.screenshot || undefined);
       return reportDetail(ctx, f);
     });

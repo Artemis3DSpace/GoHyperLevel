@@ -37,7 +37,7 @@ export async function costSettings(app: App, loc: string): Promise<{ default_cos
 }
 
 export async function saveCostSettings(app: App, loc: string, b: any) {
-  const v = cents(b.default_cost_cents ?? 0, 'Standard-Kostensatz', { max: 10_000_000 });
+  const v = cents(b.default_cost_cents ?? 0, 'Default cost rate', { max: 10_000_000 });
   await app.db.run('INSERT INTO pm_cost_settings (location_id, default_cost_cents, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET default_cost_cents = excluded.default_cost_cents, updated_at = excluded.updated_at', loc, v, now());
   return costSettings(app, loc);
 }
@@ -50,7 +50,7 @@ export async function listCostRates(app: App, loc: string) {
 
 export async function setCostRate(app: App, loc: string, b: any) {
   const userId = str(b.user_id, 'Person', { required: true, max: 64 });
-  if (!(await isTeamMember(app, loc, userId))) throw bad('Nutzer nicht gefunden oder ohne Zugriff');
+  if (!(await isTeamMember(app, loc, userId))) throw bad('User not found or without access');
   if (b.cost_cents === null || b.cost_cents === '') {
     await app.db.run('DELETE FROM pm_cost_rates WHERE location_id = ? AND user_id = ?', loc, userId);
     return { ok: true, removed: true };
@@ -114,19 +114,19 @@ export interface CostRow {
 
 const costRow = async (app: App, loc: string, cid: string): Promise<CostRow> => {
   const r = (await app.db.get<CostRow>('SELECT * FROM pm_costs WHERE id = ? AND location_id = ?', String(cid ?? ''), loc));
-  if (!r) throw notFound('Kosten nicht gefunden');
+  if (!r) throw notFound('Cost not found');
   return r;
 };
 
 /** A receipt of the bookkeeping (acc_receipts) of this sub-account, if the module is there. */
 async function receiptOf(app: App, loc: string, rid: string) {
-  if (!(await tableExists(app, 'acc_receipts'))) throw bad('Die Buchhaltung ist nicht eingerichtet');
+  if (!(await tableExists(app, 'acc_receipts'))) throw bad('Accounting is not set up');
   const r = (await app.db.get<{ id: string; supplier: string; invoice_no: string; invoice_date: string | null; net_cents: number | null; gross_cents: number | null; status: string }>(
     'SELECT id, supplier, invoice_no, invoice_date, net_cents, gross_cents, status FROM acc_receipts WHERE id = ? AND location_id = ?',
     rid,
     loc,
   ));
-  if (!r) throw bad('Beleg nicht gefunden');
+  if (!r) throw bad('Document not found');
   return r;
 }
 
@@ -149,11 +149,11 @@ export async function addCost(app: App, loc: string, b: any, actor: Actor) {
   let receipt: Awaited<ReturnType<typeof receiptOf>> | undefined;
   if (b.receipt_id) {
     receipt = (await receiptOf(app, loc, String(b.receipt_id)));
-    if ((await app.db.get('SELECT 1 AS x FROM pm_costs WHERE location_id = ? AND receipt_id = ?', loc, receipt.id))) throw bad('Dieser Beleg hängt schon an einem Projekt');
+    if ((await app.db.get('SELECT 1 AS x FROM pm_costs WHERE location_id = ? AND receipt_id = ?', loc, receipt.id))) throw bad('This document is already attached to a project');
   }
   const amount = b.amount_cents !== undefined && b.amount_cents !== '' ? cents(b.amount_cents, 'Betrag') : receipt ? (receipt.net_cents ?? receipt.gross_cents ?? 0) : cents(b.amount_cents, 'Betrag');
   const description = str(b.description, 'Beschreibung', { max: 300 }) || (receipt ? [receipt.supplier, receipt.invoice_no].filter(Boolean).join(' ') : '');
-  if (!description) throw bad('Beschreibung fehlt');
+  if (!description) throw bad('Description is missing');
   const row: CostRow = {
     id: newId(),
     location_id: loc,
@@ -173,7 +173,7 @@ export async function addCost(app: App, loc: string, b: any, actor: Actor) {
 
 export async function updateCost(app: App, loc: string, cid: string, b: any, who: { id: string | null; manager: boolean }) {
   const r = (await costRow(app, loc, cid));
-  if (!who.manager && r.created_by !== who.id) throw bad('Nur eigene Kosten bearbeiten – oder als Leitung');
+  if (!who.manager && r.created_by !== who.id) throw bad('Only edit your own costs, or as management');
   const patch: Record<string, any> = {};
   if (b.description !== undefined) patch.description = str(b.description, 'Beschreibung', { required: true, max: 300 });
   if (b.category !== undefined) patch.category = str(b.category, 'Kategorie', { max: 80 });
@@ -187,7 +187,7 @@ export async function updateCost(app: App, loc: string, cid: string, b: any, who
 
 export async function deleteCost(app: App, loc: string, cid: string, who: { id: string | null; manager: boolean }) {
   const r = (await costRow(app, loc, cid));
-  if (!who.manager && r.created_by !== who.id) throw bad('Nur eigene Kosten löschen – oder als Leitung');
+  if (!who.manager && r.created_by !== who.id) throw bad('Only delete your own costs, or as management');
   await app.db.run('DELETE FROM pm_costs WHERE id = ? AND location_id = ?', r.id, loc);
   return { ok: true, project_id: r.project_id };
 }
@@ -230,9 +230,9 @@ export async function saveBudget(app: App, loc: string, projectId: string, b: an
   const project = (await getProject(app, loc, projectId));
   const cur = (await budgetRowOf(app, loc, project.id));
   const hours = b.hours === undefined ? (cur?.hours ?? null) : b.hours === null || b.hours === '' ? null : Number(b.hours);
-  if (hours !== null && (!Number.isFinite(hours) || hours <= 0 || hours > 1_000_000)) throw bad('Stunden-Budget: Zahl über 0');
+  if (hours !== null && (!Number.isFinite(hours) || hours <= 0 || hours > 1_000_000)) throw bad('Hours budget: a number above 0');
   const amount = b.amount_cents === undefined ? (cur?.amount_cents ?? null) : b.amount_cents === null || b.amount_cents === '' ? null : cents(b.amount_cents, 'Budget', { min: 1 });
-  if (hours === null && amount === null) throw bad('Stunden- oder Geld-Budget angeben (oder das Budget entfernen)');
+  if (hours === null && amount === null) throw bad('Give an hours or money budget (or remove the budget)');
   let thresholds: number[];
   try {
     thresholds = b.thresholds === undefined ? json<number[]>(cur?.thresholds, DEFAULT_THRESHOLDS) : cleanThresholds(b.thresholds);
@@ -241,9 +241,9 @@ export async function saveBudget(app: App, loc: string, projectId: string, b: an
   }
   let notify: string[] = json<string[]>(cur?.notify, []);
   if (b.notify !== undefined) {
-    if (!Array.isArray(b.notify)) throw bad('Benachrichtigen: Liste von Nutzer-IDs');
+    if (!Array.isArray(b.notify)) throw bad('Notify: a list of user IDs');
     notify = [...new Set(b.notify.map(String))].slice(0, 20) as string[];
-    for (const u of notify) if (!(await isTeamMember(app, loc, u))) throw bad('Benachrichtigen: Nutzer nicht gefunden oder ohne Zugriff');
+    for (const u of notify) if (!(await isTeamMember(app, loc, u))) throw bad('Notify: user not found or without access');
   }
   const includeCosts = b.include_costs === undefined ? (cur?.include_costs ?? 1) : b.include_costs ? 1 : 0;
   const t = now();
@@ -474,7 +474,7 @@ export async function profitability(app: App, loc: string, f: ProfitFilter, reta
   const nameOfContact = async (cid: string) => {
     if (!contactNames.has(cid)) {
       const c = (await app.db.get<any>('SELECT first_name, last_name, email FROM contacts WHERE id = ? AND location_id = ?', cid, loc));
-      contactNames.set(cid, c ? [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Kunde' : 'Kunde');
+      contactNames.set(cid, c ? [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Customer' : 'Customer');
     }
     return contactNames.get(cid)!;
   };

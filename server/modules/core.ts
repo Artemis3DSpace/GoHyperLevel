@@ -53,7 +53,7 @@ export async function startSession(ctx: Ctx, app: App, userId: string, opts: { b
   // A Better Auth identity whose e-mail is not verified never receives a session through any login method.
   // Migrated/legacy accounts without a Better Auth row keep working unchanged.
   const baIdentity = await app.db.get<{ email_verified: boolean }>('SELECT email_verified FROM "user" WHERE id = ?', userId);
-  if (baIdentity && !baIdentity.email_verified) throw new HttpError(403, 'E-Mail-Adresse ist noch nicht bestätigt');
+  if (baIdentity && !baIdentity.email_verified) throw new HttpError(403, 'Your email address has not yet been confirmed');
   const ba = betterAuthOf(app);
   const baCookieHeader = String(ctx.req.headers.cookie ?? '');
   // A different sign-in method in the same browser replaces any Better Auth session cookie.
@@ -94,15 +94,15 @@ export async function keyUserFor(app: App, ctx: Ctx, raw: unknown): Promise<stri
   const userId = typeof raw === 'string' ? raw.trim() : '';
   if (!userId) return null;
   const me = ctx.user;
-  if (!me || ctx.viaApiKey) throw new HttpError(403, 'Schlüssel nur mit Anmeldung an Nutzer binden');
+  if (!me || ctx.viaApiKey) throw new HttpError(403, 'Link keys to users only upon registration');
   const u = (await app.db.get('SELECT id, role, locations, permissions FROM users WHERE id = ?', userId));
-  if (!u) throw bad('Nutzer nicht gefunden');
+  if (!u) throw bad('User not found');
   const locs: string[] = JSON.parse(u.locations || '[]');
-  if (u.role !== 'admin' && !locs.includes(ctx.locationId!)) throw bad('Dieser Nutzer hat keinen Zugriff auf den Sub-Account');
+  if (u.role !== 'admin' && !locs.includes(ctx.locationId!)) throw bad('This user does not have access to the sub-account');
   if (me.role !== 'admin' && u.id !== me.id) {
-    if (u.role === 'admin') throw new HttpError(403, 'Nur Agentur-Admins binden Schlüssel an Admins');
+    if (u.role === 'admin') throw new HttpError(403, 'Only agency admins can link keys to admins');
     const theirs: string[] | null = u.permissions ? JSON.parse(u.permissions) : null;
-    if (me.permissions && (!theirs || theirs.some((p) => !me.permissions!.includes(p)))) throw new HttpError(403, 'Dieser Nutzer hat Bereiche, die du selbst nicht hast');
+    if (me.permissions && (!theirs || theirs.some((p) => !me.permissions!.includes(p)))) throw new HttpError(403, 'This user has sections that you don’t have yourself');
   }
   return u.id;
 }
@@ -123,7 +123,7 @@ export async function createLocation(db: any, name: string, timezone = 'Europe/B
   // Every sub-account starts with the default sales pipeline (English for Artemis Fusion).
   const pipeName = fe('Vertrieb', 'Sales');
   const stageNames = fe(
-    ['Neuer Lead', 'Kontaktiert', 'Termin gebucht', 'Angebot', 'Gewonnen'],
+    ['Neuer Lead', 'Kontaktiert', 'Appointment booked', 'Offer', 'Gewonnen'],
     ['New lead', 'Contacted', 'Appointment booked', 'Proposal', 'Won'],
   );
   await db.insert('pipelines', {
@@ -196,11 +196,11 @@ export const coreModule: Module = {
 
     router.post('/api/auth/setup', 'public', async (ctx) => {
       if ((await db.get('SELECT id FROM users LIMIT 1'))) throw new HttpError(409, 'Schon eingerichtet');
-      const email = str(ctx.body.email, 'E-Mail', { required: true }).toLowerCase();
+      const email = str(ctx.body.email, 'Email', { required: true }).toLowerCase();
       const password = checkPassword(ctx.body.password, 'Passwort');
       const user = { id: id(), email, name: str(ctx.body.name, 'Name') || email, password_hash: hashPassword(password), role: 'admin', locations: [], created_at: now() };
       await db.insert('users', user);
-      await createLocation(db, str(ctx.body.locationName, 'Firma') || 'Meine Firma', str(ctx.body.timezone, 'Zeitzone') || 'Europe/Berlin');
+      await createLocation(db, str(ctx.body.locationName, 'Company') || 'My company', str(ctx.body.timezone, 'Zeitzone') || 'Europe/Berlin');
       const ba = betterAuthOf(app);
       if (ba) {
         await ba.syncLegacyUser(user);
@@ -211,14 +211,14 @@ export const coreModule: Module = {
     });
 
     router.post('/api/auth/login', 'public', async (ctx) => {
-      if (loginIpBlocked(ctx.ip)) throw new HttpError(429, 'Zu viele Versuche, bitte kurz warten');
-      const email = str(ctx.body.email, 'E-Mail', { required: true, max: 320 }).toLowerCase();
+      if (loginIpBlocked(ctx.ip)) throw new HttpError(429, 'Too many attempts – please wait a moment');
+      const email = str(ctx.body.email, 'Email', { required: true, max: 320 }).toLowerCase();
       // Login policy (login-policy module): password sign-in off here, or SSO enforced for the domain.
       const refused = (await app.services.passwordRefused?.(ctx, email));
       if (refused) throw new HttpError(403, refused);
       if (accountLocked(email)) {
         await app.services.audit?.({ ctx, action: 'login.locked', summary: email });
-        throw new HttpError(429, 'Zu viele Fehlversuche für dieses Konto – bitte in 15 Minuten wieder');
+        throw new HttpError(429, 'Too many failed attempts for this account – please try again in 15 minutes');
       }
       const failed = async (what: string, userId?: string) => {
         recordLoginFailure(ctx.ip, email);
@@ -229,13 +229,13 @@ export const coreModule: Module = {
       const password = String(ctx.body.password ?? '').slice(0, 1024);
       if (!(await verifyPasswordAsync(password, u?.password_hash)) || !u) {
         await failed('login.failed', u?.id);
-        throw new HttpError(401, 'E-Mail oder Passwort falsch');
+        throw new HttpError(401, 'Incorrect email address or password');
       }
       // A Better Auth account that has not verified its e-mail must not enter through the legacy route either.
       const baIdentity = await db.get<{ email_verified: boolean }>('SELECT email_verified FROM "user" WHERE id = ?', u.id);
       if (baIdentity && !baIdentity.email_verified) {
         await app.services.audit?.({ ctx, action: 'login.unverified', summary: email, userId: u.id });
-        throw new HttpError(403, 'E-Mail-Adresse ist noch nicht bestätigt');
+        throw new HttpError(403, 'Your email address has not yet been confirmed');
       }
       // Optional second factor (twofactor module): ask for the code before starting a session.
       const second = (await app.services.secondFactor?.(u, ctx.body.code, ctx)) ?? 'ok';
@@ -268,7 +268,7 @@ export const coreModule: Module = {
           if (result.response?.user?.id && String(result.response.user.id) !== String(u.id)) {
             if (result.sessionId) await db.run('DELETE FROM "session" WHERE id = ?', result.sessionId);
             await failed('login.failed', u.id);
-            throw new HttpError(403, 'Anmeldung nicht erlaubt');
+            throw new HttpError(403, 'Registration not permitted');
           }
           baSessionCookie = ba.sessionCookieFromHeaders(result.headers);
           baSessionId = result.sessionId ?? null;
@@ -276,10 +276,10 @@ export const coreModule: Module = {
           const err = e as { status?: string; statusCode?: number };
           if (err?.status === 'UNAUTHORIZED' || err?.statusCode === 401) {
             await failed('login.failed', u.id);
-            throw new HttpError(401, 'E-Mail oder Passwort falsch');
+            throw new HttpError(401, 'Incorrect email address or password');
           }
-          if (err?.status === 'FORBIDDEN' || err?.statusCode === 403) throw new HttpError(403, 'E-Mail-Adresse ist noch nicht bestätigt');
-          if (err?.status === 'TOO_MANY_REQUESTS' || err?.statusCode === 429) throw new HttpError(429, 'Zu viele Versuche, bitte kurz warten');
+          if (err?.status === 'FORBIDDEN' || err?.statusCode === 403) throw new HttpError(403, 'Your email address has not yet been confirmed');
+          if (err?.status === 'TOO_MANY_REQUESTS' || err?.statusCode === 429) throw new HttpError(429, 'Too many attempts – please wait a moment');
           throw e;
         }
       }
@@ -319,7 +319,7 @@ export const coreModule: Module = {
       const u = (await db.get('SELECT * FROM users WHERE id = ?', ctx.user!.id))!;
       // A stolen session must not be able to guess the current password at full speed.
       const lockKey = `pw:${u.id}`;
-      if (accountLocked(lockKey)) throw new HttpError(429, 'Zu viele Fehlversuche – bitte in 15 Minuten wieder');
+      if (accountLocked(lockKey)) throw new HttpError(429, 'Too many failed attempts – please try again in 15 minutes');
       if (!(await verifyPasswordAsync(String(ctx.body.current ?? '').slice(0, 1024), u.password_hash))) {
         recordAccountFailure(lockKey);
         throw bad('Aktuelles Passwort falsch');
@@ -339,8 +339,8 @@ export const coreModule: Module = {
     // --- users (agency level) ----------------------------------------------
     router.get('/api/users', 'admin', async () => (await db.all('SELECT * FROM users ORDER BY created_at')).map(userOut));
     router.post('/api/users', 'admin', async (ctx) => {
-      const email = str(ctx.body.email, 'E-Mail', { required: true }).toLowerCase();
-      if ((await db.get('SELECT id FROM users WHERE email = ?', email))) throw bad('E-Mail schon vergeben');
+      const email = str(ctx.body.email, 'Email', { required: true }).toLowerCase();
+      if ((await db.get('SELECT id FROM users WHERE email = ?', email))) throw bad('Email address already in use');
       const password = checkPassword(ctx.body.password, 'Passwort');
       const u = {
         id: id(),
@@ -364,7 +364,7 @@ export const coreModule: Module = {
       // null (or omitted list) = access to every area.
       if (ctx.body.permissions !== undefined) patch.permissions = cleanPermissions(ctx.body.permissions);
       if (ctx.body.password) patch.password_hash = await hashPasswordAsync(checkPassword(ctx.body.password, 'Passwort'));
-      if (ctx.params.id === ctx.user!.id && patch.role === 'member') throw bad('Du kannst dir die Admin-Rolle nicht selbst nehmen');
+      if (ctx.params.id === ctx.user!.id && patch.role === 'member') throw bad('You cannot remove the admin role from yourself');
       if (patch.permissions === null) {
         await db.run('UPDATE users SET permissions = NULL WHERE id = ?', ctx.params.id);
         delete patch.permissions;
@@ -390,7 +390,7 @@ export const coreModule: Module = {
       return userOut(updated);
     });
     router.delete('/api/users/:id', 'admin', async (ctx) => {
-      if (ctx.params.id === ctx.user!.id) throw bad('Du kannst dich nicht selbst löschen');
+      if (ctx.params.id === ctx.user!.id) throw bad('You cannot delete yourself');
       // The login and what is private to it (AI chats, own credentials, private views …); the team's records keep the name.
       await db.tx(async () => {
         if ((await db.run('DELETE FROM users WHERE id = ?', ctx.params.id)).changes) await forgetUser(app, ctx.params.id);
@@ -411,7 +411,7 @@ export const coreModule: Module = {
       return createLocation(db, str(ctx.body.name, 'Name', { required: true, max: 120 }), tz, ctx.body);
     });
     router.delete('/api/locations/:id', 'admin', async (ctx) => {
-      if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM locations'))!.n <= 1) throw bad('Der letzte Sub-Account kann nicht gelöscht werden');
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM locations'))!.n <= 1) throw bad('The last sub-account cannot be deleted');
       if (!/^[A-Za-z0-9_-]+$/.test(ctx.params.id)) throw notFound();
       // Everything of the sub-account goes – also rows without a foreign key (web hook payloads, tracked links …) and the people's
       // files (form uploads, HR documents, certificates, imports, recordings …). The media library stays (pages of other
@@ -451,7 +451,7 @@ export const coreModule: Module = {
       )),
     );
     router.post('/api/api-keys', 'location', async (ctx) => {
-      if (ctx.viaApiKey) throw new HttpError(403, 'API-Schlüssel können keine Schlüssel anlegen');
+      if (ctx.viaApiKey) throw new HttpError(403, 'API keys cannot create keys');
       const userId = await keyUserFor(app, ctx, ctx.body.user_id);
       const key = `pghl_${token(24)}`;
       const row = { id: id(), location_id: ctx.locationId, name: str(ctx.body.name, 'Name') || 'API', key_hash: sha256(key), prefix: key.slice(0, 10), user_id: userId, scope: ctx.body.scope === 'read' ? 'read' : 'write', created_at: now() };
@@ -468,7 +468,7 @@ export const coreModule: Module = {
     router.get('/api/webhooks', 'location', async (ctx) => parseRows((await db.all('SELECT * FROM webhooks WHERE location_id = ?', ctx.locationId)), ['events']).map((h) => ({ ...h, secret: openIfSealed(app, h.secret) })));
     router.post('/api/webhooks', 'location', async (ctx) => {
       const url = str(ctx.body.url, 'URL', { required: true, max: 2000 });
-      if (!/^https?:\/\//.test(url)) throw bad('URL muss mit http(s):// beginnen');
+      if (!/^https?:\/\//.test(url)) throw bad('The URL must begin with http(s)://');
       const secret = token(18);
       const row = { id: id(), location_id: ctx.locationId, url, events: Array.isArray(ctx.body.events) && ctx.body.events.length ? ctx.body.events.map(String).slice(0, 100) : ['*'], secret: sealSecret(app, secret), active: 1, created_at: now() };
       await db.insert('webhooks', row);
@@ -503,14 +503,14 @@ export const coreModule: Module = {
     router.post('/api/uploads', 'location', async (ctx) => {
       const name = str(ctx.body.name, 'Dateiname', { required: true, max: 200 });
       const m = String(ctx.body.data ?? '').match(/^data:([\w/+.-]+);base64,(.+)$/);
-      if (!m) throw bad('Erwarte eine data:-URL');
+      if (!m) throw bad('Expect a data:-URL');
       const mime = m[1];
       // No SVG: served from our own origin it could carry script.
-      if (!/^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(mime)) throw bad('Nur PNG, JPG, GIF, WebP oder PDF');
+      if (!/^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(mime)) throw bad('PNG, JPG, GIF, WebP or PDF only');
       const buf = Buffer.from(m[2], 'base64');
-      if (buf.length > 8 * 1024 * 1024) throw bad('Datei größer als 8 MB');
+      if (buf.length > 8 * 1024 * 1024) throw bad('File larger than 8 MB');
       // The bytes must match the claimed type (no HTML or scripts disguised as images).
-      if (!contentMatches(mime, buf)) throw bad('Dateiinhalt passt nicht zum Dateityp');
+      if (!contentMatches(mime, buf)) throw bad('The file contents do not match the file type');
       mkdirSync(uploadDir, { recursive: true });
       // The stored name's extension comes from the checked type, never from the client's file name.
       const file = `${id(20)}${extFor(mime)}`;

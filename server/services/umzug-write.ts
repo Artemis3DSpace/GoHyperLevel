@@ -440,7 +440,7 @@ export class Writer {
 
   private async pipeline(rec: RPipeline) {
     const name = clip(rec.name, 100).trim() || 'Pipeline';
-    const stages = rec.stages.map((s) => ({ id: stageKey(s.ext), name: clip(s.name, 80) || 'Stufe', ...(s.probability !== undefined ? { probability: Math.max(0, Math.min(100, Math.round(s.probability))) } : {}) }));
+    const stages = rec.stages.map((s) => ({ id: stageKey(s.ext), name: clip(s.name, 80) || 'Stage', ...(s.probability !== undefined ? { probability: Math.max(0, Math.min(100, Math.round(s.probability))) } : {}) }));
     if (!stages.length) stages.push({ id: stageKey('start'), name: 'Neu' });
     const known = (await this.getId('pipeline', rec.ext));
     const row = known && !known.local.startsWith('dry:') ? parseJson((await this.db.get('SELECT * FROM pipelines WHERE id = ? AND location_id = ?', known.local, this.loc)), ['stages']) : undefined;

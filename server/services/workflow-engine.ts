@@ -369,7 +369,7 @@ export const MAX_RUN_STEPS = 5000;
 /** What a step may hand back instead of a plain text: structured output, variables and where to go on. */
 export interface ActionOutcome {
   result: string;
-  /** Shown as "Ausgabe" of the step in the run log. */
+  /** Shown as "Output" of the step in the run log. */
   output?: unknown;
   /** Run variables to set ({{var.name}}); `null` removes one. */
   vars?: Record<string, unknown>;
@@ -733,7 +733,7 @@ export async function execute(app: App, run: RunState, wf: any, opts: ExecOption
     } catch (e) {
       const ignored = step.continue_on_error === true;
       log.push({ at: now(), step: step.id, type: step.type, error: (e as Error).message, ...(ignored ? { ignored: true } : {}), ...(input ? { input: clipLog(input) } : {}), ms: Date.now() - started, ...(dry ? { dry: true } : {}) });
-      // "Fehler ignorieren und weiter" on the step: logged, never reported, and the run goes on even when the workflow stops on errors.
+      // "Ignore errors and go on" on the step: logged, never reported, and the run goes on even when the workflow stops on errors.
       if (!ignored) {
         if (!dry) reportStepError(app, run, wf, step, (e as Error).message);
         if (wf.settings?.stop_on_error) return done('failed');

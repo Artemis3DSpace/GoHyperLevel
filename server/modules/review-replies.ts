@@ -7,9 +7,9 @@ import { GOOGLE_REVIEW_TRIGGER } from './google-reviews.js';
 import type { Tool } from './mcp.js';
 
 /**
- * "KI-Antwort vorschlagen" for Google reviews: the KI-Assistent (app.services.aiRun – counts on the monthly limit and is logged)
+ * "Suggest AI reply" for Google reviews: the KI-Assistent (app.services.aiRun – counts on the monthly limit and is logged)
  * writes a public reply in the chosen tone and the company's brand voice (the assistant's persona and facts). The suggestion is
- * only ever a DRAFT on the review (`reply_draft`): a person edits it and presses "Öffentlich antworten" – nothing here posts to
+ * only ever a DRAFT on the review (`reply_draft`): a person edits it and presses "Reply publicly" – nothing here posts to
  * Google, also not the optional auto-draft for new reviews.
  */
 

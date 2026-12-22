@@ -118,7 +118,7 @@ export const dunningInvoicesModule: Module = {
           flat_fee: money(n.flat_fee_cents, n.currency),
           total: money(n.total_cents, n.currency),
           deadline: deDate(n.deadline_at, tz),
-          pdf_url: `${app.baseUrl()}/mahnung/${n.token}/pdf`,
+          pdf_url: `${app.baseUrl()}/reminder/${n.token}/pdf`,
         },
       };
       return { subject: render(level.subject, vars as any), body: render(level.body, vars as any) };
@@ -244,7 +244,7 @@ export const dunningInvoicesModule: Module = {
         flat_fee_cents: sent.flat_fee_cents,
         total_cents: sent.total_cents,
         deadline_at: sent.deadline_at,
-        pdf_url: `${app.baseUrl()}/mahnung/${sent.token}/pdf`,
+        pdf_url: `${app.baseUrl()}/reminder/${sent.token}/pdf`,
       });
       return sent;
     }
@@ -345,11 +345,11 @@ export const dunningInvoicesModule: Module = {
       if (cn?.kind !== 'credit_note' || !cn.ref_id) return;
       const inv = (await invoiceOf(e.locationId, cn.ref_id));
       if (inv && !unpaid(inv) && inv.status !== 'paid') await withdraw(e.locationId, inv, 'Invoice is credited');
-      else if (inv && unpaid(inv) && openCents(inv) <= 0) await withdraw(e.locationId, inv, 'nichts mehr offen');
+      else if (inv && unpaid(inv) && openCents(inv) <= 0) await withdraw(e.locationId, inv, 'nothing left to sort out');
     });
 
     // --- API ------------------------------------------------------------------------------------------------------------------------
-    const noticeOut = (n: any) => ({ ...n, channels: JSON.parse(n.channels || '[]'), edited: !!n.edited, pdf_url: `${app.baseUrl()}/mahnung/${n.token}/pdf`, token: undefined });
+    const noticeOut = (n: any) => ({ ...n, channels: JSON.parse(n.channels || '[]'), edited: !!n.edited, pdf_url: `${app.baseUrl()}/reminder/${n.token}/pdf`, token: undefined });
     router.get('/api/dunning/notices', 'location', async (ctx) => {
       const where = ['n.location_id = ?'];
       const args: any[] = [ctx.locationId];
@@ -464,7 +464,7 @@ export const dunningInvoicesModule: Module = {
     });
 
     // --- public PDF (unguessable link from the e-mail) ---------------------------------------------------------------------------------
-    router.get('/mahnung/:token/pdf', 'public', async (ctx): Promise<RawResult> => {
+    router.get('/reminder/:token/pdf', 'public', async (ctx): Promise<RawResult> => {
       if (PDF_LIMIT(ctx.ip)) throw notFound();
       const n = /^[A-Za-z0-9_-]{20,40}$/.test(ctx.params.token) ? (await db.get<Notice>(`SELECT * FROM dunning_notices WHERE token = ? AND status = 'sent'`, ctx.params.token)) : undefined;
       if (!n) throw notFound();
@@ -478,7 +478,7 @@ export const dunningInvoicesModule: Module = {
         label: 'Collections notice for invoice sent',
         category: 'payments',
         summary: 'A payment reminder or notice of overdue payment for an unpaid invoice has been sent.',
-        doc: 'Filter: stage name. {{event.label}}, {{event.level}}, {{event.total_cents}} (claim including fees and interest), {{event.deadline_at}} and {{event.invoice.number}} are available – e.g. for a “Call” task after the second reminder.',
+        doc: 'Filter: stage name. {{event.label}}, {{event.level}}, {{event.total_cents}} (claim including fees and interest), {{event.deadline_at}} and {{event.invoice.number}} are available – e.g. for a ‘Call’ task following the second reminder.',
         fields: [{ key: 'level_key', label: 'Stage key only (e.g. dunning2)', type: 'text' }],
         sample: { invoice: { id: 'i1', number: 'RE-1001', total_cents: 11900, currency: 'EUR' }, level: 2, level_key: 'dunning1', label: '1st dunning notice', prior_fee_cents: 0, fee_cents: 500, interest_cents: 0, total_cents: 12400 },
         keywords: 'collections payment reminder invoice overdue stage late fee',

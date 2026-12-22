@@ -27,7 +27,7 @@ export async function writeAudit(app: App, a: AuditInput) {
     id: id(),
     at: now(),
     user_id: a.userId ?? ctx?.user?.id ?? null,
-    actor: (a.actor ?? ctx?.user?.name ?? (ctx?.viaApiKey ? 'API-Schlüssel' : '')).slice(0, 200),
+    actor: (a.actor ?? ctx?.user?.name ?? (ctx?.viaApiKey ? 'API key' : '')).slice(0, 200),
     via: ctx?.via ?? (ctx ? 'public' : 'system'),
     ip: ctx?.ip ?? '',
     action: a.action.slice(0, 120),
@@ -158,7 +158,7 @@ export const securityModule: Module = {
       return resolved.status === 'valid' && resolved.id === ctx.user!.id ? resolved.sessionId : null;
     };
     router.get('/api/me/sessions', 'user', async (ctx) => {
-      if (ctx.via !== 'session') throw new HttpError(403, 'Nur mit Anmeldung');
+      if (ctx.via !== 'session') throw new HttpError(403, 'By registration only');
       const userId = ctx.user!.id;
       const curHash = sha256(ctx.cookies[SESSION_COOKIE] ?? '');
       const ba = betterAuthOf(app);
@@ -211,7 +211,7 @@ export const securityModule: Module = {
       return items;
     });
     router.delete('/api/me/sessions/:id', 'user', async (ctx) => {
-      if (ctx.via !== 'session') throw new HttpError(403, 'Nur mit Anmeldung');
+      if (ctx.via !== 'session') throw new HttpError(403, 'By registration only');
       const userId = ctx.user!.id;
       const target = String(ctx.params.id ?? '');
       const curHash = sha256(ctx.cookies[SESSION_COOKIE] ?? '');
@@ -255,7 +255,7 @@ export const securityModule: Module = {
       return { ok: true };
     });
     router.post('/api/me/sessions/revoke-others', 'user', async (ctx) => {
-      if (ctx.via !== 'session') throw new HttpError(403, 'Nur mit Anmeldung');
+      if (ctx.via !== 'session') throw new HttpError(403, 'By registration only');
       const userId = ctx.user!.id;
       const curHash = sha256(ctx.cookies[SESSION_COOKIE] ?? '');
       const ba = betterAuthOf(app);

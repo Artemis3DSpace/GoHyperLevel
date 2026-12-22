@@ -186,7 +186,7 @@ export const ROOM_SCRIPT = String.raw`(function () {
       var err = el('div', 'err'); form.appendChild(err);
       form.addEventListener('submit', function (e) {
         e.preventDefault();
-        if (!picked.length) { err.textContent = 'Bitte eine Antwort wählen.'; return; }
+        if (!picked.length) { err.textContent = 'Please choose an answer.'; return; }
         if (preview) { toast('Vorschau: Antworten werden nicht gespeichert.'); return closePoll(); }
         post(C.urls.vote, { t: C.token, poll_id: p.id, choice: picked }).then(function (r) { p.mine = r.mine; if (p.show_results) results(r.counts); else { form.textContent = ''; form.appendChild(el('p', 'muted', 'Danke für deine Antwort!')); } setTimeout(closePoll, 6000); }).catch(function (e2) { err.textContent = e2.message; });
       });
@@ -199,7 +199,7 @@ export const ROOM_SCRIPT = String.raw`(function () {
   function showOffer() {
     offerOpen = true;
     var o = C.offer, box = $('offer'); box.textContent = '';
-    var head = el('div', 'bar'); head.appendChild(el('b', '', o.title || 'Angebot')); var x = el('button', 'x', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Angebot schließen'); x.addEventListener('click', function () { box.hidden = true; }); head.appendChild(x);
+    var head = el('div', 'bar'); head.appendChild(el('b', '', o.title || 'Offer')); var x = el('button', 'x', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Angebot schließen'); x.addEventListener('click', function () { box.hidden = true; }); head.appendChild(x);
     box.appendChild(head);
     if (o.text) box.appendChild(el('p', '', o.text));
     var a = el('a', 'btn', o.button_text); a.id = 'offer-btn'; a.target = '_blank'; a.rel = 'noopener';

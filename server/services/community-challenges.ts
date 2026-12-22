@@ -68,7 +68,7 @@ export async function cleanChallenge(app: App, g: { id: string; location_id: str
   const start = out.starts_on ?? cur.starts_on;
   const end = out.ends_on ?? cur.ends_on;
   if (start && end) {
-    if (end < start) throw bad('Das Ende liegt vor dem Start');
+    if (end < start) throw bad('The end is before the start');
     if (daysBetween(start, end) + 1 > MAX_DAYS) throw bad(`Eine Challenge dauert höchstens ${MAX_DAYS} Tage`);
   }
   const days = start && end ? daysBetween(start, end) + 1 : 1;
@@ -78,7 +78,7 @@ export async function cleanChallenge(app: App, g: { id: string; location_id: str
     out.goal_days = Math.min(raw, days);
   }
   if (b.status !== undefined) {
-    if (!['draft', 'active', 'archived'].includes(b.status)) throw bad('Status: draft, active oder archived');
+    if (!['draft', 'active', 'archived'].includes(b.status)) throw bad('Status: draft, active or archived');
     out.status = b.status;
   }
   for (const k of ['points_checkin', 'points_complete'] as const) {
@@ -94,7 +94,7 @@ export async function cleanChallenge(app: App, g: { id: string; location_id: str
   if (b.badge_id !== undefined) {
     if (b.badge_id) {
       const badge = (await badgeById(app, g.location_id, String(b.badge_id)));
-      if (!badge || badge.group_id !== g.id) throw bad('Dieses Abzeichen gibt es in der Gruppe nicht');
+      if (!badge || badge.group_id !== g.id) throw bad('This badge does not exist in the group');
       out.badge_id = badge.id;
     } else out.badge_id = null;
   }
@@ -111,7 +111,7 @@ export async function cleanChallenge(app: App, g: { id: string; location_id: str
 }
 
 export function cleanTasks(input: unknown, days: number): { day: number; title: string; body: string }[] {
-  if (!Array.isArray(input)) throw bad('Aufgaben: bitte eine Liste');
+  if (!Array.isArray(input)) throw bad('Tasks: please give a list');
   const seen = new Set<number>();
   const out: { day: number; title: string; body: string }[] = [];
   for (const t of input.slice(0, MAX_DAYS)) {
@@ -119,7 +119,7 @@ export function cleanTasks(input: unknown, days: number): { day: number; title: 
     if (!Number.isFinite(day) || day < 1 || day > days) throw bad(`Aufgabe: Tag 1 bis ${days}`);
     if (seen.has(day)) throw bad(`Für Tag ${day} gibt es zwei Aufgaben`);
     seen.add(day);
-    const title = str(t?.title, 'Aufgabe', { required: true, max: 160 });
+    const title = str(t?.title, 'Task', { required: true, max: 160 });
     out.push({ day, title, body: str(t?.body, 'Beschreibung', { max: 2000 }) });
   }
   return out.sort((a, b) => a.day - b.day);
@@ -148,8 +148,8 @@ export interface Participant {
 export const participantOf = async (app: App, cid: string, contactId: string) => (await app.db.get<Participant>('SELECT * FROM community_challenge_members WHERE challenge_id = ? AND contact_id = ?', cid, contactId));
 
 export async function joinChallenge(app: App, g: any, c: Challenge, contactId: string): Promise<Participant> {
-  if (c.status !== 'active') throw new HttpError(409, 'Diese Challenge ist nicht geöffnet.');
-  if ((await phaseOf(app, c)) === 'over') throw new HttpError(409, 'Diese Challenge ist schon vorbei.');
+  if (c.status !== 'active') throw new HttpError(409, 'This challenge is not open.');
+  if ((await phaseOf(app, c)) === 'over') throw new HttpError(409, 'This challenge is already over.');
   const cur = (await participantOf(app, c.id, contactId));
   if (cur) return cur;
   await app.db.run('INSERT OR IGNORE INTO community_challenge_members (challenge_id, contact_id, location_id, joined_at, checkins, streak, best_streak, last_day) VALUES (?, ?, ?, ?, 0, 0, 0, \'\')', c.id, contactId, c.location_id, now());
@@ -167,13 +167,13 @@ export interface CheckinResult {
 
 /** A check-in for today. Joins on the first one. One per day; the goal triggers the bonus, the badge and the event. */
 export async function checkIn(app: App, g: any, c: Challenge, contactId: string, note: unknown, at = new Date()): Promise<CheckinResult> {
-  if (c.status !== 'active') throw new HttpError(409, 'Diese Challenge ist nicht geöffnet.');
+  if (c.status !== 'active') throw new HttpError(409, 'This challenge is not open.');
   const today = (await todayOf(app, c.location_id, at));
   const phase = (await phaseOf(app, c, today));
-  if (phase === 'upcoming') throw new HttpError(409, 'Die Challenge hat noch nicht begonnen.');
-  if (phase === 'over') throw new HttpError(409, 'Die Challenge ist vorbei.');
+  if (phase === 'upcoming') throw new HttpError(409, 'The challenge has not started yet.');
+  if (phase === 'over') throw new HttpError(409, 'The challenge is over.');
   const text = String(note ?? '').replace(/\r\n?/g, '\n').trim().slice(0, 600);
-  if (c.require_note && text.length < 2) throw bad('Bitte schreib kurz dazu, was du heute gemacht hast.');
+  if (c.require_note && text.length < 2) throw bad('Please write briefly what you did today.');
   await joinChallenge(app, g, c, contactId);
   const rowId = id();
   const ins = (await app.db.run('INSERT OR IGNORE INTO community_challenge_checkins (id, location_id, challenge_id, contact_id, day, note, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)', rowId, c.location_id, c.id, contactId, today, text, at.toISOString()));

@@ -26,7 +26,7 @@ import { openSecret, sealSecret } from './mail-sync.js';
  */
 
 const RETURN_TO = '/app/settings/messaging';
-const FIELD_LABEL: Record<string, string> = { address: 'Adresse', domain: 'Domain', subject: 'Betreff', any: 'Irgendwo' };
+const FIELD_LABEL: Record<string, string> = { address: 'Address', domain: 'Domain', subject: 'Betreff', any: 'Irgendwo' };
 
 export const mailboxesModule: Module = {
   name: 'mailboxes',
@@ -149,13 +149,13 @@ export const mailboxesModule: Module = {
     const audit = async (ctx: Ctx | undefined, action: string, summary: string, mb: Pick<MailboxRow, 'id' | 'location_id'>) => (await app.services.audit?.({ ctx, action, summary: summary.slice(0, 300), locationId: mb.location_id ?? ctx?.locationId ?? null, entityId: mb.id }));
 
     const session = (ctx: Ctx) => {
-      if (ctx.via !== 'session' || !ctx.user) throw new HttpError(403, 'Das geht nur angemeldet im Browser');
+      if (ctx.via !== 'session' || !ctx.user) throw new HttpError(403, 'This only works if you’re logged in via your browser');
     };
     /** The mailbox for a management call (settings, disconnect…): visible to the caller, and manageable. */
     const manageOf = async (ctx: Ctx): Promise<MailboxRow> => {
       session(ctx);
       const mb = (await getMailbox(app, ctx.params.id));
-      if (!mb || !mailboxManageable(ctx, mb)) throw notFound('Postfach nicht gefunden');
+      if (!mb || !mailboxManageable(ctx, mb)) throw notFound('P.O. box not found');
       return mb;
     };
 
@@ -170,15 +170,15 @@ export const mailboxesModule: Module = {
       const access = String(ctx.body.access ?? 'full') as MailAccess;
       if (!MAIL_ACCESS.includes(access)) throw bad('Unbekannte Zugriffsstufe');
       const shared = str(ctx.body.shared_address, 'Gemeinsames Postfach', { max: 200 }).toLowerCase();
-      if (shared && (provider !== 'microsoft' || !EMAIL.test(shared))) throw bad(provider === 'microsoft' ? 'Adresse des gemeinsamen Postfachs ungültig' : 'Gemeinsame Postfächer gibt es nur bei Microsoft');
-      if (scope === 'location' && !canManageLocation(ctx.user, ctx.locationId)) throw new HttpError(403, 'Kein Zugriff auf die Einstellungen dieses Sub-Accounts');
+      if (shared && (provider !== 'microsoft' || !EMAIL.test(shared))) throw bad(provider === 'microsoft' ? 'Invalid address for the shared postbox' : 'Shared mailboxes are only available from Microsoft');
+      if (scope === 'location' && !canManageLocation(ctx.user, ctx.locationId)) throw new HttpError(403, 'No access to the settings for this sub-account');
       let reconnect: MailboxRow | undefined;
       if (ctx.body.mailbox_id) {
         reconnect = (await getMailbox(app, String(ctx.body.mailbox_id)));
-        if (!reconnect || !mailboxManageable(ctx, reconnect)) throw notFound('Postfach nicht gefunden');
+        if (!reconnect || !mailboxManageable(ctx, reconnect)) throw notFound('P.O. box not found');
       }
       const cfg = (await clientConfig(app, provider));
-      if (!cfg) throw new HttpError(409, `Die Agentur hat noch keine ${PROVIDER_LABEL[provider]}-App hinterlegt (Agentur → Integrationen)`);
+      if (!cfg) throw new HttpError(409, `The agency has not yet added a ${PROVIDER_LABEL[provider]} app (Agency → Integrations)`);
       const sid = ctx.cookies[SESSION_COOKIE];
       if (!sid) throw new HttpError(403, 'Verbinden geht nur angemeldet im Browser');
       // Come back on the address the person is signed in on (main address or agency domain).
@@ -205,37 +205,37 @@ export const mailboxesModule: Module = {
       const { ctx, provider, pending, back } = a;
       const mp = (await db.get<any>('SELECT * FROM mailbox_pending WHERE nonce = ?', pending.nonce));
       await db.run('DELETE FROM mailbox_pending WHERE nonce = ?', pending.nonce);
-      if (!mp || mp.user_id !== a.user.id || Date.parse(mp.expires_at) < Date.now()) return back({ oauth: 'error', msg: 'Die Anmeldung ist abgelaufen oder wurde schon benutzt – bitte noch einmal verbinden' });
+      if (!mp || mp.user_id !== a.user.id || Date.parse(mp.expires_at) < Date.now()) return back({ oauth: 'error', msg: 'The login has expired or has already been used – please log in again' });
       if (ctx.query.get('error')) {
         const denied = ctx.query.get('error') === 'access_denied';
-        return back({ oauth: 'error', msg: denied ? 'Zugriff wurde nicht erlaubt' : `${PROVIDER_LABEL[provider]}: ${String(ctx.query.get('error_description') || ctx.query.get('error')).slice(0, 200)}` });
+        return back({ oauth: 'error', msg: denied ? 'Access was not granted' : `${PROVIDER_LABEL[provider]}: ${String(ctx.query.get('error_description') || ctx.query.get('error')).slice(0, 200)}` });
       }
       const code = String(ctx.query.get('code') ?? '');
-      if (!code) return back({ oauth: 'error', msg: 'Kein Code erhalten' });
+      if (!code) return back({ oauth: 'error', msg: 'Did not receive a code' });
       const cfg = (await clientConfig(app, provider));
-      if (!cfg) return back({ oauth: 'error', msg: `Die ${PROVIDER_LABEL[provider]}-App der Agentur fehlt` });
+      if (!cfg) return back({ oauth: 'error', msg: `The agency’s ${PROVIDER_LABEL[provider]} app is missing` });
       const user: User = { id: a.user.id, email: a.user.email, name: a.user.name, role: a.user.role, locations: JSON.parse(a.user.locations || '[]'), permissions: a.user.permissions ? JSON.parse(a.user.permissions) : null };
       try {
-        if (mp.scope === 'location' && (!mp.location_id || !(await app.location(mp.location_id)) || !canManageLocation(user, mp.location_id))) throw new Error('Kein Zugriff auf diesen Sub-Account');
+        if (mp.scope === 'location' && (!mp.location_id || !(await app.location(mp.location_id)) || !canManageLocation(user, mp.location_id))) throw new Error('No access to this sub-account');
         const t = await exchangeCode(fetcher(), provider, cfg, { code, verifier: pending.verifier, redirectUri: pending.redirect_uri, scopes: JSON.parse(mp.scopes) });
         const missing = t.scope ? missingMailScopes(provider, mp.access, !!mp.shared_address, t.scope) : [];
         if (missing.length) {
           await revokeToken(fetcher(), provider, cfg, t.refresh_token ?? t.access_token);
           return back({ oauth: 'error', msg: `Bitte beim Verbinden alle Berechtigungen für E-Mails erlauben (${mp.access === 'full' ? 'lesen, senden und verwalten' : mp.access === 'readonly' ? 'lesen' : 'senden'})` });
         }
-        if (!t.refresh_token) return back({ oauth: 'error', msg: `${PROVIDER_LABEL[provider]} hat keinen dauerhaften Zugriff erteilt – bitte noch einmal verbinden` });
+        if (!t.refresh_token) return back({ oauth: 'error', msg: `${PROVIDER_LABEL[provider]} has not granted permanent access – please reconnect` });
         const claims = idTokenClaims(t.id_token);
         // The mailbox's own address: the shared mailbox that was asked for, else the account that signed in.
         const probe = provider === 'google' ? gmailApi(fetcher(), async () => t.access_token) : graphApi(fetcher(), async () => t.access_token, mp.shared_address);
         let address = mp.shared_address || claims.email.toLowerCase();
         if (!address && canRead(mp.access)) address = (await probe.profile()).address;
-        if (!address) throw new Error('Die E-Mail-Adresse des Postfachs konnte nicht ermittelt werden');
+        if (!address) throw new Error('The email address for the mailbox could not be found');
         // A shared mailbox must really be reachable with this login.
         if (mp.shared_address && canRead(mp.access)) {
           try {
             await probe.folders();
           } catch (e) {
-            if (e instanceof MailError && (e.status === 403 || e.status === 404)) throw new Error(`Kein Zugriff auf das gemeinsame Postfach ${mp.shared_address} – Vollzugriff bzw. „Senden als“ im Exchange-Admin-Center erteilen`);
+            if (e instanceof MailError && (e.status === 403 || e.status === 404)) throw new Error(`No access to the shared mailbox ${mp.shared_address} – Grant full access or ‘Send as’ in the Exchange Admin Centre`);
             throw e;
           }
         }
@@ -272,7 +272,7 @@ export const mailboxesModule: Module = {
         }
         const mb = (await getMailbox(app, mailboxId))!;
         await audit(ctx, existing ? 'mailbox.reconnect' : 'mailbox.connect', `${PROVIDER_LABEL[provider]}: ${mb.shared_address || mb.address} (${mp.access})`, mb);
-        // First import and push run in the background; the page shows "wird importiert".
+        // First import and push run in the background; the page shows "is being imported".
         setImmediate(async () => {
           void (await (async () => {
             await app.services.mailboxPush?.register(mailboxId).catch(() => undefined);
@@ -304,7 +304,7 @@ export const mailboxesModule: Module = {
       return (await asyncMap(v.slice(0, 200), async (r: any) => {
         if (!Object.keys(FIELD_LABEL).includes(r?.field)) throw bad('Regel: Feld unbekannt');
         const loc = String(r.location_id ?? '');
-        if (!(await app.location(loc)) || !(await ownerMayUse(app, mb.owner_user_id, loc))) throw bad('Regel: Sub-Account nicht gefunden oder kein Zugriff');
+        if (!(await app.location(loc)) || !(await ownerMayUse(app, mb.owner_user_id, loc))) throw bad('Rule: Sub-account not found or no access');
         return { field: r.field, value: str(r.value, 'Regel-Wert', { required: true, max: 200 }), location_id: loc };
       }));
     };
@@ -322,23 +322,23 @@ export const mailboxesModule: Module = {
         patch.window_days = days;
       }
       if (b.folders !== undefined) {
-        if (!Array.isArray(b.folders) || b.folders.length > 100) throw bad('Ordner als Liste (höchstens 100)');
+        if (!Array.isArray(b.folders) || b.folders.length > 100) throw bad('Folders as a list (maximum 100)');
         const list = [...new Set(b.folders.map((f: unknown) => String(f).slice(0, 300)).filter(Boolean))];
         if (JSON.stringify(list) !== JSON.stringify(mb.folders)) reimport = true;
         patch.folders = JSON.stringify(list);
       }
       if (b.rules !== undefined) {
-        if (mb.scope !== 'user') throw bad('Regeln gibt es nur bei persönlichen Postfächern – ein Sub-Account-Postfach gehört immer seinem Sub-Account');
+        if (mb.scope !== 'user') throw bad('Rules only apply to personal mailboxes – a sub-account mailbox always belongs to its sub-account');
         patch.rules = JSON.stringify((await cleanRules(mb, b.rules)));
       }
       if (b.default_location_id !== undefined) {
-        if (mb.scope !== 'user') throw bad('Ein Standard-Sub-Account gibt es nur bei persönlichen Postfächern');
+        if (mb.scope !== 'user') throw bad('A standard sub-account is only available for personal mailboxes');
         const loc = b.default_location_id ? String(b.default_location_id) : '';
-        if (loc && (!(await app.location(loc)) || !(await ownerMayUse(app, mb.owner_user_id, loc)))) throw bad('Sub-Account nicht gefunden oder kein Zugriff');
+        if (loc && (!(await app.location(loc)) || !(await ownerMayUse(app, mb.owner_user_id, loc)))) throw bad('Sub-account not found or no access');
         patch.default_location_id = loc || null;
       }
       if (b.contact_policy !== undefined) {
-        if (b.contact_policy !== 'all' && b.contact_policy !== 'known') throw bad('Kontakt-Regel: all oder known');
+        if (b.contact_policy !== 'all' && b.contact_policy !== 'known') throw bad('Contact rule: all or known');
         patch.contact_policy = b.contact_policy;
       }
       if (b.skip_promotions !== undefined) patch.skip_promotions = b.skip_promotions ? 1 : 0;
@@ -381,7 +381,7 @@ export const mailboxesModule: Module = {
     router.post('/api/mailboxes/:id/sync', 'location', async (ctx) => {
       const mb = (await getMailbox(app, ctx.params.id));
       // Whoever may use the mailbox may ask for a sync (a send-only mailbox has nothing to read, but clears its status).
-      if (!mb || !(mayUseMailbox(ctx, mb, 'read') || mayUseMailbox(ctx, mb, 'send'))) throw notFound('Postfach nicht gefunden');
+      if (!mb || !(mayUseMailbox(ctx, mb, 'read') || mayUseMailbox(ctx, mb, 'send'))) throw notFound('P.O. box not found');
       if (ctx.body?.full) session(ctx);
       try {
         const result = await syncMailbox(app, mb.id, { maxMessages: 500, deadlineMs: 25_000, full: !!ctx.body?.full });
@@ -403,7 +403,7 @@ export const mailboxesModule: Module = {
         const labels = canModify(mb.access) ? await api.labels().catch(() => []) : [];
         return { folders, labels, selected: mb.folders };
       } catch (e) {
-        if (e instanceof OAuthError) throw new HttpError(409, e.needsReconnect ? 'Zugriff abgelaufen oder entzogen – bitte neu verbinden' : e.message);
+        if (e instanceof OAuthError) throw new HttpError(409, e.needsReconnect ? 'Access has expired or been revoked – please reconnect' : e.message);
         throw new HttpError(502, `Postfach: ${(e as Error).message}`);
       }
     });

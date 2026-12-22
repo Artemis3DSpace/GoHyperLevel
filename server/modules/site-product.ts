@@ -7,7 +7,7 @@ import { miniMarkdown } from '../services/site-blocks.js';
  * Product / checkout block for pages: shows a product of the sub-account (name, text, price including VAT, billing interval, a note on
  * VAT or § 19 UStG) with a button that leads to its buy page `/buy/<product>` – Stripe Checkout, order bump, discount codes, and the
  * checkout-law boxes (waiver, terms, the legally worded order button) all live there (modules/stripe.ts, buy-offers.ts, checkout-law.ts).
- * The block only links: the click itself is no order, so its text is "Zur Bestellung"; under the button it names the order button the
+ * The block only links: the click itself is no order, so its text is "Order now"; under the button it names the order button the
  * buyer will see on the next page. Links to the withdrawal information and the terms come from the legal pages of the sub-account.
  * The page the click came from travels as `fp` through the buy page into the Stripe metadata, so purchases count for their funnel step
  * (modules/site-analytics.ts).

@@ -62,7 +62,7 @@ export interface Proof {
 export async function buildProof(app: App, locationId: string, contactId: string): Promise<Proof> {
   const contact = (await getContact(app, locationId, contactId));
   const loc = (await app.location(locationId));
-  if (!contact || !loc) throw notFound('Kontakt nicht gefunden');
+  if (!contact || !loc) throw notFound('Contact not found');
   const tz = loc.timezone || 'Europe/Berlin';
   const rows = (await eventsOf(app, contactId));
   const texts = new Map<string, string>();
@@ -195,7 +195,7 @@ export function proofPdf(p: Proof): Buffer {
     room(60);
     y += 8;
     para('Versendete Nachrichten (Zweck / Grundlage)', 13, { bold: true, gap: 4 });
-    const basis: Record<string, string> = { confirmed: 'bestätigte Einwilligung', legacy: 'Altbestand ohne Nachweis', exempt: 'Service/Vertrag (keine Einwilligung nötig)', override: 'bewusst überschrieben (Test/Hand)', blocked: 'blockiert', '': '–' };
+    const basis: Record<string, string> = { confirmed: 'bestätigte Einwilligung', legacy: 'Altbestond without Toweis', exempt: 'Service/Vertrag (keine Einwilligung nötig)', override: 'bewusst überschrieben (Test/Hand)', blocked: 'blockiert', '': '–' };
     for (const m of p.messages) para(`${m.purpose === 'marketing' ? 'Werbung' : m.purpose === 'transactional' ? 'Service/Vertrag' : 'Gespräch'}: ${m.count} × ${basis[m.basis] ?? m.basis}`, 10);
   }
   room(50);

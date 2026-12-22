@@ -174,7 +174,7 @@ export interface Verdict {
 export interface VerdictInput {
   phone: string;
   dnd: boolean;
-  /** Per-channel "Nicht stören" for the phone (workflow step): the reason or ''. */
+  /** Per-channel "Do not disturb" for the phone (workflow step): the reason or ''. */
   channelDnd: string;
   /** The consent ledger's verdict for the phone channel; null when the consent module is not there. */
   consent: { allow: boolean; reason: string; confirmed: boolean } | null;
@@ -188,7 +188,7 @@ export interface VerdictInput {
 }
 
 /**
- * The compliance gate, in the order a person would check it: a phone number, "Nicht stören", the consent, the calling
+ * The compliance gate, in the order a person would check it: a phone number, "Do not disturb", the consent, the calling
  * window, the number of attempts and the pause between attempts. The first reason that applies is returned in German.
  */
 export function dialVerdict(i: VerdictInput): Verdict {

@@ -78,10 +78,10 @@ import { autoScheduleProject, clearBaseline, ganttOf, myTasks, setBaseline, work
 import { viewerOf } from '../services/pm-time.js';
 
 /**
- * Project planning (areas "Kontakte & Aufgaben"): projects per sub-account with custom statuses, sections, custom
+ * Project planning (areas "Contacts & Tasks"): projects per sub-account with custom statuses, sections, custom
  * fields; tasks with subtasks, checklists, assignees, watchers, tags, dates, estimates, dependencies, comments,
  * attachments and recurrence – all on the existing `tasks` table. Views: list, board, calendar, Gantt, workload,
- * "Meine Aufgaben", saved views. Time tracking is in pm-time.ts, automations/templates in pm-automation.ts,
+ * "My responsibilities", saved views. Time tracking is in pm-time.ts, automations/templates in pm-automation.ts,
  * the customer portal in pm-portal.ts, MCP tools/mobile API in pm-tools.ts / pm-mobile.ts. Contract: docs/projects.md.
  */
 
@@ -134,7 +134,7 @@ export const pmModule: Module = {
       );
     }
 
-    // The plain task list and every other writer of `tasks` keep working; "Meine Aufgaben" links go to the planner.
+    // The plain task list and every other writer of `tasks` keep working; "My responsibilities" links go to the planner.
     app.services.pm = { getTask: (loc: string, id: string) => getTask(app, loc, id) };
 
     // The contact's tasks (and their subtasks) go with it – the files attached to them are deleted with it (erase or plain delete).
@@ -152,13 +152,13 @@ export const pmModule: Module = {
           .map((a) => storedPath(app, a.file)),
     ];
 
-    // Tasks are also a type for associations ("verknüpfen"): open them in the planner and search them by title.
+    // Tasks are also a type for associations ("link"): open them in the planner and search them by title.
     const assoc = app.services.associations;
     if (assoc) {
       assoc.registerType({
         type: 'task',
-        label: 'Aufgabe',
-        plural: 'Aufgaben',
+        label: 'Task',
+        plural: 'Tasks',
         icon: 'tasks',
         table: 'tasks',
         get: async (loc: string, rid: string) => {
@@ -203,11 +203,11 @@ export const pmModule: Module = {
     router.get('/api/pm/team', 'location', (ctx) => team(app, ctx.locationId));
     router.get('/api/pm/settings', 'location', (ctx) => getSettings(app, ctx.locationId));
     router.put('/api/pm/settings', 'location', (ctx) => {
-      if (!viewerOf(ctx).manager) throw bad('Einstellungen ändert nur die Leitung');
+      if (!viewerOf(ctx).manager) throw bad('Changing the settings only affects the line');
       // Rates, rounding and tax end up on invoices: only people with the invoices area may change them.
       const u = ctx.user;
       const money = u && u.role !== 'admin' && u.permissions && !u.permissions.includes('payments');
-      if (money && ['default_rate_cents', 'round_up_minutes', 'tax_rate'].some((k) => ctx.body?.[k] !== undefined)) throw new HttpError(403, 'Abrechnungs-Einstellungen ändert nur, wer Zugriff auf „Rechnungen & Produkte“ hat');
+      if (money && ['default_rate_cents', 'round_up_minutes', 'tax_rate'].some((k) => ctx.body?.[k] !== undefined)) throw new HttpError(403, 'Only users with access to ‘Invoices & Products’ can change the billing settings');
       return saveSettings(app, ctx.locationId, ctx.body ?? {});
     });
 
@@ -303,7 +303,7 @@ export const pmModule: Module = {
           app,
           ctx.locationId,
           {
-            title: top ? str(ctx.body?.title, 'Titel', { max: 300 }) || `${s.title} (Kopie)` : s.title,
+            title: top ? str(ctx.body?.title, 'Title', { max: 300 }) || `${s.title} (Kopie)` : s.title,
             description: s.description,
             project_id: s.project_id,
             parent_id: parent ?? s.parent_id ?? undefined,
@@ -332,7 +332,7 @@ export const pmModule: Module = {
       const t = (await task(ctx));
       const uid = ctx.body?.user_id ? String(ctx.body.user_id) : who(ctx).id;
       if (!uid) throw bad('Nutzer angeben');
-      if (!(await team(app, ctx.locationId)).some((p) => p.id === uid)) throw bad('Nutzer nicht gefunden');
+      if (!(await team(app, ctx.locationId)).some((p) => p.id === uid)) throw bad('User not found');
       await db.run('INSERT OR IGNORE INTO pm_watchers (task_id, user_id, created_at) VALUES (?, ?, ?)', t.id, uid, now());
       return getTask(app, ctx.locationId, t.id);
     });
@@ -389,7 +389,7 @@ export const pmModule: Module = {
     });
     router.patch('/api/pm/dependencies/:id', 'location', (ctx) => updateDependency(app, ctx.locationId, ctx.params.id, ctx.body ?? {}));
     router.delete('/api/pm/dependencies/:id', 'location', async (ctx) => {
-      if (!(await db.run('DELETE FROM pm_dependencies WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Abhängigkeit nicht gefunden');
+      if (!(await db.run('DELETE FROM pm_dependencies WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Dependency not found');
       return { ok: true };
     });
     router.get('/api/pm/tasks/:id/activity', 'location', async (ctx) => {
@@ -408,7 +408,7 @@ export const pmModule: Module = {
       const wanted = ctx.query.get('user_id');
       const viewer = viewerOf(ctx);
       const me = wanted && (viewer.manager || wanted === viewer.id) && (await team(app, ctx.locationId)).some((p) => p.id === wanted) ? wanted : who(ctx).id;
-      if (!me) throw bad('„Meine Aufgaben“ gibt es nur mit persönlicher Anmeldung (oder user_id angeben)');
+      if (!me) throw bad('‘My Tasks’ is only available if you log in (or enter your user_id)');
       await ensureDefaultProject(app, ctx.locationId);
       return (await myTasks(app, ctx.locationId, me, { include_watching: ctx.query.get('watching') === '1' }));
     });
@@ -426,7 +426,7 @@ export const pmModule: Module = {
       const b = ctx.body ?? {};
       const kind = VIEW_KINDS.includes(b.kind) ? b.kind : 'list';
       const config = b.config && typeof b.config === 'object' && !Array.isArray(b.config) ? b.config : {};
-      if (JSON.stringify(config).length > 8000) throw bad('Ansicht ist zu groß');
+      if (JSON.stringify(config).length > 8000) throw bad('The view is too large');
       const projectId = b.project_id ? (await getProject(app, ctx.locationId, String(b.project_id))).id : null;
       const me = who(ctx).id;
       const row = { id: newId(), location_id: ctx.locationId, project_id: projectId, user_id: me, name: str(b.name, 'Name', { required: true, max: 80 }), kind, config, shared: b.shared && viewerOf(ctx).manager ? 1 : 0, position: 0, created_at: now(), updated_at: now() };
@@ -435,9 +435,9 @@ export const pmModule: Module = {
     });
     router.patch('/api/pm/views/:id', 'location', async (ctx) => {
       const v = (await db.get<any>('SELECT * FROM pm_views WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!v) throw notFound('Ansicht nicht gefunden');
+      if (!v) throw notFound('View not found');
       const viewer = viewerOf(ctx);
-      if (v.user_id !== viewer.id && !viewer.manager) throw bad('Nur eigene Ansichten ändern');
+      if (v.user_id !== viewer.id && !viewer.manager) throw bad('Change only your own views');
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { updated_at: now() };
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true, max: 80 });
@@ -448,9 +448,9 @@ export const pmModule: Module = {
     });
     router.delete('/api/pm/views/:id', 'location', async (ctx) => {
       const v = (await db.get<any>('SELECT * FROM pm_views WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!v) throw notFound('Ansicht nicht gefunden');
+      if (!v) throw notFound('View not found');
       const viewer = viewerOf(ctx);
-      if (v.user_id !== viewer.id && !viewer.manager) throw bad('Nur eigene Ansichten löschen');
+      if (v.user_id !== viewer.id && !viewer.manager) throw bad('Delete only your own views');
       await db.run('DELETE FROM pm_views WHERE id = ?', v.id);
       return { ok: true };
     });

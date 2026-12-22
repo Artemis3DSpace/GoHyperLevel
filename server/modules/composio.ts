@@ -454,7 +454,7 @@ export const composioModule: Module = {
       const info = (await requireKey(loc));
       const c = client(info);
       const tk = await cached(info, `toolkit:${toolkit}`, 3600_000, () => c.getToolkit(toolkit));
-      if (tk.no_auth) throw bad(`${tk.name} braucht keine Verbindung – die Aktionen gehen sofort.`);
+      if (tk.no_auth) throw bad(`${tk.name} doesn’t require a connection – the actions take effect straight away.`);
       const configs = await call(() => c.listAuthConfigs({ toolkit }));
       const usable = configs.items.filter((x) => x.enabled && x.toolkit === toolkit);
       let authConfigId = (usable.find((x) => x.managed) ?? usable[0])?.id;
@@ -462,7 +462,7 @@ export const composioModule: Module = {
         try {
           authConfigId = await c.createManagedAuthConfig(toolkit);
         } catch (e) {
-          if (e instanceof ComposioError && e.status === 400) throw bad(`Composio has no ready-made sign-in for ${tk.name}. Create one in the Composio dashboard under “Auth Configs” (e.g. with your own OAuth app) and try again.`);
+          if (e instanceof ComposioError && e.status === 400) throw bad(`Composio does not have a ready-made sign-in option for ${tk.name}. Create one in the Composio dashboard under “Auth Configs” (e.g. using your own OAuth app) and try again.`);
           throw e instanceof ComposioError ? new HttpError(e.status, e.message) : e;
         }
       }
@@ -593,7 +593,7 @@ export const composioModule: Module = {
       let vars: Record<string, unknown> | undefined;
       if (contactId) {
         const c = (await getContact(app, ctx.locationId, contactId));
-        if (!c) throw notFound('Kontakt nicht gefunden');
+        if (!c) throw notFound('Contact not found');
         vars = { contact: contactVars(c), location: (await app.location(ctx.locationId)) };
       }
       const r = await execute(ctx.locationId, tool, ctx.body.arguments ?? {}, { vars, enforceAllow: machine(ctx), source: ctx.via === 'mcp' ? 'mcp' : machine(ctx) ? 'api' : 'ui' });

@@ -31,7 +31,7 @@ import { grants } from '../core/permissions.js';
  * Job costing (docs/projects.md#job-costing-and-retainers): project budgets with alert thresholds (notification, audit line and the
  * workflow trigger `project.budget_threshold`), internal cost rates per person, external costs per project (optionally a receipt of
  * the bookkeeping) and the profitability report with CSV export and burn-down. Everything sits under /api/pm/billing (area
- * "Rechnungen & Produkte"); cost rates, margins and budget changes are for the Leitung.
+ * "Invoices & Products"); cost rates, margins and budget changes are for the Leitung.
  */
 
 const MIGRATION = `
@@ -71,7 +71,7 @@ export const pmCostingModule: Module = {
   register(app) {
     const { router } = app;
     const leitung = (ctx: Ctx, what: string) => {
-      if (!viewerOf(ctx).manager) throw new HttpError(403, `${what} nur die Leitung`);
+      if (!viewerOf(ctx).manager) throw new HttpError(403, `${what} just the line`);
     };
     const ymd = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
 
@@ -92,7 +92,7 @@ export const pmCostingModule: Module = {
     router.get('/api/pm/billing/costs', 'location', async (ctx) => ({ costs: (await listCosts(app, ctx.locationId, { project_id: ctx.query.get('project_id') ?? undefined, from: ymd(ctx.query.get('from')), to: ymd(ctx.query.get('to')), limit: Number(ctx.query.get('limit')) || undefined })) }));
     router.post('/api/pm/billing/costs', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      if (b.receipt_id && !hasArea(ctx, 'accounting')) throw new HttpError(403, 'Belege verknüpfen nur Personen mit Zugriff auf die Buchhaltung');
+      if (b.receipt_id && !hasArea(ctx, 'accounting')) throw new HttpError(403, 'Link documents only for people with access to the accounts');
       const row = (await addCost(app, ctx.locationId, b, actorOf(ctx)));
       await checkBudget(app, ctx.locationId, row.project_id);
       return row;
@@ -108,7 +108,7 @@ export const pmCostingModule: Module = {
       return { ok: true };
     });
     router.get('/api/pm/billing/receipts', 'location', async (ctx) => {
-      if (!hasArea(ctx, 'accounting')) throw new HttpError(403, 'Belege sehen nur Personen mit Zugriff auf die Buchhaltung');
+      if (!hasArea(ctx, 'accounting')) throw new HttpError(403, 'Only people with access to the accounts can view documents');
       return { receipts: (await linkableReceipts(app, ctx.locationId, ctx.query.get('q') ?? '')) };
     });
 
@@ -167,8 +167,8 @@ export const pmCostingModule: Module = {
           { key: 'kind', label: 'Budget', type: 'select', options: [['', 'Hours or money'], ['hours', 'Stunden'], ['amount', 'Geld']] },
           { key: 'threshold', label: 'Only at the threshold (%)', type: 'number', placeholder: 'z. B. 100' },
         ],
-        sample: { contactId: 'c1', projectId: 'p1', project: { id: 'p1', name: 'Website-Relaunch' }, kind: 'hours', threshold: 80, percent: 82.5, used: 33, budget: 40, unit: 'hours' },
-        keywords: 'budget project hours quota threshold exceeded warning costs',
+        sample: { contactId: 'c1', projectId: 'p1', project: { id: 'p1', name: 'Website relaunch' }, kind: 'hours', threshold: 80, percent: 82.5, used: 33, budget: 40, unit: 'hours' },
+        keywords: 'budget, project hours, quota, threshold exceeded, warning, costs',
       },
     ]);
     app.services.workflowTriggerFilters = {

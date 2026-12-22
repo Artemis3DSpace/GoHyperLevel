@@ -34,7 +34,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_sequence_list',
     title: 'Vertriebs-Sequenzen',
-    description: 'Lists the sequences of a sub-account (name, status, mode, steps) with numbers: recorded, active, replies, appointments. Read-only.',
+    description: 'Lists the sequences for a sub-account (name, status, mode, steps) with the following figures: recorded, active, replies, appointments. Read-only.',
     inputSchema: { type: 'object', properties: { ...LOC }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', '/api/sequences', { location: a.location_id }),
@@ -59,7 +59,7 @@ const TOOLS: Tool[] = [
 
 const TRIGGERS: TriggerMeta[] = [
   { type: 'sequence.replied', label: 'Response to a sequence', category: 'sales', summary: 'A contact replies to an email or message as part of a sales sequence (the sequence then usually ends automatically).', doc: '{{event.sequenceId}} and {{event.enrollmentId}} refer to the sequence. A typical example would be assigning a ‘Read reply’ task to the person responsible or moving the deal forward.', fields: [], sample: { sequenceId: 's1', enrollmentId: 'e1' }, keywords: 'sequenz antwort reply vertrieb outreach' },
-  { type: 'sequence.finished', label: 'Sequenz durchlaufen', category: 'sales', summary: 'A contact has gone through all the steps in a sales sequence without replying.', doc: '{{event.sequenceId}} refers to the sequence. Typical examples include moving a contact into a follow-up workflow or marking the deal as ‘no response’.', fields: [], sample: { sequenceId: 's1', enrollmentId: 'e1' }, keywords: 'sequenz durchlaufen fertig keine antwort vertrieb' },
+  { type: 'sequence.finished', label: 'Sequenz durchlaufen', category: 'sales', summary: 'A contact has gone through all the steps in a sales sequence without replying.', doc: '{{event.sequenceId}} refers to the sequence. Typical examples include moving a contact into a follow-up workflow or marking the deal as ‘no response’.', fields: [], sample: { sequenceId: 's1', enrollmentId: 'e1' }, keywords: 'run through sequence finished no reply sales' },
   { type: 'sequence.stopped', label: 'Sequenz beendet', category: 'sales', summary: 'An entry in a sequence ends prematurely (reply, appointment, deal changed, cancellation, error, etc.).', doc: '{{event.reason}} specifies the reason: reply, meeting, stage_change, deal_closed, unsubscribed, consent, manual, send_failed, contact_removed or paused_user.', fields: [], sample: { sequenceId: 's1', enrollmentId: 'e1', reason: 'reply' }, keywords: 'sequenz beendet gestoppt grund vertrieb' },
 ];
 
@@ -369,7 +369,7 @@ export const sequencesModule: Module = {
           category: 'sales',
           icon: 'workflows',
           summary: 'Enrols the contact in a sales sequence (emails from the inbox of the assigned owner).',
-          doc: 'Sequence by name or ID. The sender is the person set under “Sender”, otherwise the contact owner, otherwise the sequence creator – they must have a connected mailbox. Contacts without an email address, with “Do not disturb” enabled, or without marketing consent (in marketing mode) are skipped.',
+          doc: 'Sequence by name or ID. The sender is the person specified under ‘Sender’, otherwise the contact owner, otherwise the sequence creator – they must have a connected mailbox. Contacts without an email address, with ‘Do not disturb’ enabled, or without marketing consent (in marketing mode) are skipped.',
           keywords: 'sequenz sequence sales outreach cadence',
           fields: [
             { key: 'sequence', label: 'Sequence (name or ID)', type: 'text', required: true },

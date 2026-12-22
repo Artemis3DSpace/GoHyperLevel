@@ -115,7 +115,7 @@ function cleanHours(v: unknown, current: BusinessHours): BusinessHours {
     if (!Object.keys(h).length) continue;
     const from = String(h.from ?? current[d].from);
     const to = String(h.to ?? current[d].to);
-    if (!HM.test(from) || !HM.test(to)) throw bad('Geschäftszeiten: Uhrzeiten als HH:MM angeben');
+    if (!HM.test(from) || !HM.test(to)) throw bad('Business hours: give the times as HH:MM');
     out[d] = { open: h.open === true || h.open === 'true', from, to };
   }
   return out;
@@ -178,7 +178,7 @@ export function cleanRule(v: unknown): AssignRule {
   const t = obj(r.target);
   const type = ['user', 'team', 'pool'].includes(t.type) ? (t.type as AssignTarget['type']) : 'pool';
   const target = { type, id: type === 'pool' ? '' : String(t.id ?? '').slice(0, 64) };
-  if (type !== 'pool' && !target.id) throw bad('Regel: Ziel (Person oder Team) fehlt');
+  if (type !== 'pool' && !target.id) throw bad('Rule: target (person or team) is missing');
   return {
     id: /^[A-Za-z0-9_-]{4,40}$/.test(String(r.id ?? '')) ? String(r.id) : newId(10),
     name: String(r.name ?? '').trim().slice(0, 80) || 'Regel',
@@ -212,7 +212,7 @@ export function cleanSettings(body: unknown, current: InboxSettings): InboxSetti
     for (const k of ['respect_availability', 'prefer_contact_owner', 'reassign_when_away', 'assign_on_reply'] as const) if (a[k] !== undefined) out.assignment[k] = a[k] === true || a[k] === 'true';
     if (a.rules !== undefined) {
       if (!Array.isArray(a.rules)) throw bad('Regeln als Liste');
-      if (a.rules.length > 50) throw bad('Höchstens 50 Regeln');
+      if (a.rules.length > 50) throw bad('At most 50 rules');
       out.assignment.rules = a.rules.map(cleanRule);
     }
   }

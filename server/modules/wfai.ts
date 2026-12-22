@@ -27,7 +27,7 @@ import type { Tool } from './mcp.js';
  * falling back to the quick-text connection and then the KI-Assistent's own key) gets the live workflow catalogue and the ids that
  * exist in the sub-account, answers with JSON, and the answer is checked against that catalogue (services/wfai.ts). A failed check
  * goes back to the AI with the error list, up to three attempts. The person sees a preview with a diff and applies it as a DRAFT:
- * a new workflow is created with status "draft", a change lands in the workflow's draft ("Als Entwurf speichern") – nothing here
+ * a new workflow is created with status "draft", a change lands in the workflow's draft ("Save as draft") – nothing here
  * publishes or activates. Also MCP `ghl_workflow_generate`. Docs: docs/workflow-ai.md.
  */
 

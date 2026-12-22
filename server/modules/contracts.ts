@@ -128,7 +128,7 @@ export const isSignatureImage = (sig: unknown): sig is string => typeof sig === 
 /**
  * A contract that is signed at the moment it is made – the customer signs an offer on its own page (modules/quotes.ts). The record is
  * the one /s/:token signs: the frozen text with its SHA-256, signer, IP address, device and the drawn signature, so it shows in
- * "Verträge" and its page keeps the proof. The caller has checked the signature (isSignatureImage) and tells the team itself.
+ * "Contracts" and its page keeps the proof. The caller has checked the signature (isSignatureImage) and tells the team itself.
  */
 export async function createSignedContract(
   app: App,
@@ -206,7 +206,7 @@ export const contractsModule: Module = {
       const tpl = ctx.body.template_id ? (await get(app, ctx.locationId, String(ctx.body.template_id))) : undefined;
       if (ctx.body.template_id && !tpl) throw notFound('Template not found');
       const contactId = ctx.body.contact_id ? String(ctx.body.contact_id) : null;
-      if (contactId && !(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
+      if (contactId && !(await getContact(app, ctx.locationId, contactId))) throw notFound('Contact not found');
       const row = {
         id: id(),
         location_id: ctx.locationId,
@@ -234,7 +234,7 @@ export const contractsModule: Module = {
         if (ctx.body.title !== undefined) patch.title = str(ctx.body.title, 'Title', { required: true, max: 200 });
         if (ctx.body.content !== undefined) patch.content = str(ctx.body.content, 'Text', { max: 200_000 });
         if (ctx.body.contact_id !== undefined) {
-          if (ctx.body.contact_id && !(await getContact(app, ctx.locationId, String(ctx.body.contact_id)))) throw notFound('Kontakt nicht gefunden');
+          if (ctx.body.contact_id && !(await getContact(app, ctx.locationId, String(ctx.body.contact_id)))) throw notFound('Contact not found');
           patch.contact_id = ctx.body.contact_id || null;
         }
       }

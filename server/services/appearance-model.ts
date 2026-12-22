@@ -91,14 +91,14 @@ import type { TileOrder } from './tile-order.js';
 
 // --- modules (what a person may hide) -------------------------------------------------------------------
 
-/** Menu entries that can be hidden, by section. "Dashboard", "Einstellungen" and "Agentur" always stay. */
+/** Menu entries that can be hidden, by section. "Dashboard", "Settings" and "Agentur" always stay. */
 export const MODULE_SECTIONS: { id: string; label: string; modules: [route: string, label: string][] }[] = [
   {
     id: 'start',
     label: 'Start & CRM',
     modules: [
       ['boards', 'Boards'],
-      ['workspace', 'Arbeitsfläche'],
+      ['workspace', 'Workspace'],
       ['reports', 'Berichte'],
       ['project', 'Projekt'],
       ['conversations', 'Konversationen'],
@@ -160,7 +160,7 @@ export const MODULE_SECTIONS: { id: string; label: string; modules: [route: stri
     label: 'Umsatz',
     modules: [
       ['invoices', 'Rechnungen & Angebote'],
-      ['contracts', 'Verträge'],
+      ['contracts', 'Contracts'],
       ['products', 'Produkte'],
       ['payment-plans', 'Ratenzahlung'],
       ['collections', 'Collections'],
@@ -169,7 +169,7 @@ export const MODULE_SECTIONS: { id: string; label: string; modules: [route: stri
       ['gift-cards', 'Gift cards'],
       ['affiliates', 'Affiliates'],
       ['calc', 'Profit calculator'],
-      ['profit', 'Rentabilität'],
+      ['profit', 'Profitability'],
       ['reviews', 'Bewertungen'],
     ],
   },
@@ -430,7 +430,7 @@ export function cleanPrefs(input: unknown): Partial<{ [K in keyof Prefs]: Prefs[
         out.density = oneOf(DENSITIES, v, 'Dichte');
         break;
       case 'font':
-        out.font = oneOf(FONT_SIZES, v, 'Schriftgröße');
+        out.font = oneOf(FONT_SIZES, v, 'Font size');
         break;
       case 'spatial':
         out.spatial = oneOf(SPATIAL_MODES, v, 'Raum-Modus');
@@ -451,10 +451,10 @@ export function cleanPrefs(input: unknown): Partial<{ [K in keyof Prefs]: Prefs[
         out.typeface = oneOf(TYPEFACES, v, 'Schriftart');
         break;
       case 'side_style':
-        out.side_style = oneOf(SIDE_STYLES, v, 'Stil der Seitenleiste');
+        out.side_style = oneOf(SIDE_STYLES, v, 'Sidebar style');
         break;
       case 'header':
-        out.header = oneOf(HEADER_STYLES, v, 'Kopfzeile');
+        out.header = oneOf(HEADER_STYLES, v, 'Header');
         break;
       case 'backdrop':
         out.backdrop = oneOf(BACKDROPS, v, 'Hintergrund');

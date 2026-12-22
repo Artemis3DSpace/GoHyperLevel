@@ -70,7 +70,7 @@ export async function captureError(app: App, input: CaptureInput, newTickets: Ra
     const t = (await ticketOf(app, f));
     if (t && MILESTONES.includes(n)) {
       const users = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feedback_links WHERE feedback_id = ?', f.id))!.n;
-      await addTicketEvent(app, t, 'note', { body: `Dieser Fehler ist jetzt ${n}× aufgetreten (${Object.keys(d.locations ?? {}).length} Sub-Accounts, ${users} Nutzer mit Fehlerberichten).`, data: { via: 'system', occurrences: n } });
+      await addTicketEvent(app, t, 'note', { body: `This error has now occurred ${n}× (${Object.keys(d.locations ?? {}).length} sub-accounts, ${users} users with error reports).`, data: { via: 'system', occurrences: n } });
     }
     // Fixed, but it happens again: back to work (the people affected only hear about the next fix).
     const st = await statusOf(app, f, t);
@@ -165,7 +165,7 @@ export const feedbackCaptureModule: Module = {
           results.push({ skipped: 'ignored' });
           continue;
         }
-        if (!perUser.take(user.id)) throw new HttpError(429, 'Zu viele Fehlerberichte – bitte kurz warten');
+        if (!perUser.take(user.id)) throw new HttpError(429, 'Too many error reports – please wait a moment');
         const r = (await captureError(app, { source, message: e.message, stack: e.stack || (e.source ? `at ${e.source}:${e.line}:${e.col}` : ''), route: diagnostics.route || diagnostics.url, user, locationId, diagnostics: { ...diagnostics, errors: undefined, api_errors: diagnostics.api_errors?.slice(-5) } }, newTickets));
         results.push(r ? { id: r.id, created: r.created, dropped: r.dropped || undefined } : { skipped: 'error' });
       }

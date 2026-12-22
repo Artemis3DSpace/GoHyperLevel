@@ -113,7 +113,7 @@ async function saveAgency(app: App, patch: Record<string, string | null>) {
 const fetcherOf = (app: App): typeof fetch => app.services.bankSyncFetch ?? fetch;
 const clientOf = async (app: App) => {
   const c = (await bankSyncCreds(app));
-  if (!c) throw new HttpError(409, 'Die Agentur hat Enable Banking noch nicht eingerichtet (Buchhaltung → Bank → Bank verbinden → Agentur)');
+  if (!c) throw new HttpError(409, 'The agency has not yet set up Enable Banking (Accounting → Bank → Connect bank → Agency)');
   return ebClient(fetcherOf(app), c);
 };
 
@@ -156,13 +156,13 @@ export interface SyncResult {
 export async function syncConnection(app: App, connId: string, o: { psu?: Record<string, string>; who?: { id: string | null; name: string } } = {}): Promise<SyncResult> {
   const { db } = app;
   const conn = (await db.get<ConnRow>('SELECT * FROM bank_connections WHERE id = ?', connId));
-  if (!conn) throw notFound('Bankverbindung nicht gefunden');
-  if (running.has(connId)) throw new HttpError(409, 'Der Abruf läuft gerade schon');
+  if (!conn) throw notFound('Bank details not found');
+  if (running.has(connId)) throw new HttpError(409, 'The retrieval is already underway');
   const loc = conn.location_id;
   const later = (ms: number) => new Date(Date.now() + ms).toISOString();
   if (Date.parse(conn.valid_until) <= Date.now()) {
-    await db.run(`UPDATE bank_connections SET status = 'expired', last_error = ?, updated_at = ? WHERE id = ?`, 'Die Freigabe bei der Bank ist abgelaufen – bitte die Bank neu verbinden', now(), connId);
-    throw bad('Die Freigabe bei der Bank ist abgelaufen – bitte die Bank neu verbinden');
+    await db.run(`UPDATE bank_connections SET status = 'expired', last_error = ?, updated_at = ? WHERE id = ?`, 'The bank’s authorisation has expired – please reconnect the bank', now(), connId);
+    throw bad('The bank’s authorisation has expired – please reconnect the bank');
   }
   running.add(connId);
   let added = 0;
@@ -215,7 +215,7 @@ export async function syncConnection(app: App, connId: string, o: { psu?: Record
   }
   const matched = added ? (await rematchBank(app, loc)) : 0;
   // The append-only accounting log gets a line when something arrived, not for every empty background run.
-  if (added) await trail(app, loc, o.who ?? { id: null, name: 'Bank-Sync' }, 'bank.sync', null, `${conn.aspsp_name}: ${added} neue Umsätze, ${matched} zugeordnet`);
+  if (added) await trail(app, loc, o.who ?? { id: null, name: 'Bank-Sync' }, 'bank.sync', null, `${conn.aspsp_name}: ${added} new sales, ${matched} allocated`);
   return { added, matched, accounts: accounts.length };
 }
 
@@ -253,14 +253,14 @@ export const bankSyncModule: Module = {
     const { db, router } = app;
 
     const person = (ctx: Ctx) => {
-      if (!isHuman(ctx)) throw new HttpError(403, 'Das geht nur angemeldet in der Oberfläche – nicht mit API-Schlüssel, MCP oder Agent');
+      if (!isHuman(ctx)) throw new HttpError(403, 'This can only be done whilst logged in to the interface – not using an API key, MCP or agent');
     };
     const manager = (ctx: Ctx) => {
-      if (!canManageLocation(ctx.user, ctx.locationId)) throw new HttpError(403, 'Eine Bank verbinden oder trennen dürfen nur Admins und Personen mit dem Recht „Einstellungen“');
+      if (!canManageLocation(ctx.user, ctx.locationId)) throw new HttpError(403, 'Only administrators and users with the ‘Settings’ permission may link or unlink a bank.');
     };
     const getConn = async (ctx: Ctx) => {
       const c = (await db.get<ConnRow>('SELECT * FROM bank_connections WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!c) throw notFound('Bankverbindung nicht gefunden');
+      if (!c) throw notFound('Bank details not found');
       return c;
     };
     const audit = async (ctx: Ctx | undefined, action: string, summary: string, locationId: string | null, extra: { userId?: string; actor?: string } = {}) =>
@@ -321,7 +321,7 @@ export const bankSyncModule: Module = {
       const country = String(b.country || 'DE').toUpperCase();
       const name = String(b.bank ?? '').trim();
       const psuType = b.psu_type === 'personal' ? 'personal' : 'business';
-      if (!name) throw bad('Bitte eine Bank wählen');
+      if (!name) throw bad('Please select a bank');
       let aspsp: EbAspsp | undefined;
       try {
         aspsp = (await banksOf(app, country)).find((a) => a.name === name);
@@ -329,8 +329,8 @@ export const bankSyncModule: Module = {
         if (e instanceof BankSyncError) throw new HttpError(502, e.message);
         throw e;
       }
-      if (!aspsp) throw bad('Diese Bank kennt Enable Banking nicht – bitte aus der Liste wählen');
-      if (aspsp.psu_types?.length && !aspsp.psu_types.includes(psuType)) throw bad(psuType === 'business' ? 'Diese Bank bietet die Anbindung nur für Privatkonten an' : 'Diese Bank bietet die Anbindung nur für Geschäftskonten an');
+      if (!aspsp) throw bad('This bank does not support Enable Banking – please select one from the list');
+      if (aspsp.psu_types?.length && !aspsp.psu_types.includes(psuType)) throw bad(psuType === 'business' ? 'This bank only offers this service for personal accounts' : 'This bank offers this service only for business accounts');
       const days = Math.max(1, Math.min(MAX_CONSENT_DAYS, aspsp.maximum_consent_validity ? Math.floor(aspsp.maximum_consent_validity / 86400) : 90));
       const redirectUri = bankRedirectUri((await originFor(ctx)));
       const nonce = token(18);
@@ -352,7 +352,7 @@ export const bankSyncModule: Module = {
         if (e instanceof BankSyncError) throw new HttpError(502, e.message);
         throw e;
       }
-      if (!/^https:\/\//.test(String(url ?? ''))) throw new HttpError(502, 'Enable Banking hat keine Anmeldeadresse geliefert');
+      if (!/^https:\/\//.test(String(url ?? ''))) throw new HttpError(502, 'Enable Banking has not provided a registration address');
       await db.insert('bank_sync_pending', { nonce, user_id: ctx.user!.id, location_id: ctx.locationId, aspsp_name: aspsp.name, aspsp_country: aspsp.country, psu_type: psuType, redirect_uri: redirectUri, expires_at: new Date(Date.now() + STATE_TTL_MS).toISOString() });
       return { url };
     });
@@ -363,29 +363,29 @@ export const bankSyncModule: Module = {
     router.get('/oauth/bank/enablebanking/callback', 'public', async (ctx: Ctx) => {
       const sid = ctx.cookies[SESSION_COOKIE];
       const user = sid ? (await db.get(`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`, sha256(sid), now())) : undefined;
-      if (!user) return html(messagePage('Nicht angemeldet', 'Bitte zuerst anmelden und die Bank dann noch einmal verbinden.'), 401);
+      if (!user) return html(messagePage('Not logged in', 'Please log in first and then reconnect to your bank.'), 401);
       let payload: StatePayload;
       try {
         payload = verifyState(app.config.secret, String(ctx.query.get('state') ?? ''), { sessionHash: sha256(sid!) });
-        if ((payload.p as string) !== 'enablebanking' || payload.u !== user.id) throw new Error('Ungültige Anfrage (state passt nicht)');
+        if ((payload.p as string) !== 'enablebanking' || payload.u !== user.id) throw new Error('Invalid request (state does not match)');
       } catch (e) {
         return html(messagePage('Verbinden fehlgeschlagen', (e as Error).message), 400);
       }
       const pending = (await db.get('SELECT * FROM bank_sync_pending WHERE nonce = ?', payload.n));
       await db.run('DELETE FROM bank_sync_pending WHERE nonce = ?', payload.n);
-      if (!pending || pending.user_id !== user.id || Date.parse(pending.expires_at) < Date.now()) return back({ bank: 'error', msg: 'Die Anmeldung ist abgelaufen oder wurde schon benutzt – bitte noch einmal verbinden' });
+      if (!pending || pending.user_id !== user.id || Date.parse(pending.expires_at) < Date.now()) return back({ bank: 'error', msg: 'The login has expired or has already been used – please log in again' });
       const locationId: string = pending.location_id;
-      if (!canManageLocation(fullUser(user), locationId)) return back({ bank: 'error', msg: 'Kein Zugriff auf die Einstellungen dieses Sub-Accounts' });
+      if (!canManageLocation(fullUser(user), locationId)) return back({ bank: 'error', msg: 'No access to the settings for this sub-account' });
       if (ctx.query.get('error')) {
         const denied = /denied|cancel/i.test(String(ctx.query.get('error')));
-        return back({ bank: 'error', msg: denied ? 'Die Freigabe bei der Bank wurde abgebrochen' : `Bank: ${String(ctx.query.get('error_description') || ctx.query.get('error')).slice(0, 200)}` });
+        return back({ bank: 'error', msg: denied ? 'The authorisation process with the bank has been cancelled' : `Bank: ${String(ctx.query.get('error_description') || ctx.query.get('error')).slice(0, 200)}` });
       }
       const code = String(ctx.query.get('code') ?? '');
-      if (!code) return back({ bank: 'error', msg: 'Kein Code von der Bank erhalten' });
+      if (!code) return back({ bank: 'error', msg: 'Did not receive a code from the bank' });
       let connId: string;
       try {
         const s = await (await clientOf(app)).createSession(code);
-        if (!s.session_id || !Array.isArray(s.accounts)) throw new Error('Enable Banking hat keine Sitzung geliefert');
+        if (!s.session_id || !Array.isArray(s.accounts)) throw new Error('Enable Banking has not provided a session');
         connId = id();
         const today = isoDay(new Date());
         await db.tx(async () => {
@@ -446,8 +446,8 @@ export const bankSyncModule: Module = {
       manager(ctx);
       const c = (await getConn(ctx));
       const a = (await db.get<AccRow>('SELECT * FROM bank_connection_accounts WHERE id = ? AND connection_id = ?', ctx.params.acc, c.id));
-      if (!a) throw notFound('Konto nicht gefunden');
-      if (typeof ctx.body?.enabled !== 'boolean') throw bad('enabled: true oder false');
+      if (!a) throw notFound('Account not found');
+      if (typeof ctx.body?.enabled !== 'boolean') throw bad('enabled: true or false');
       await db.run('UPDATE bank_connection_accounts SET enabled = ? WHERE id = ?', ctx.body.enabled ? 1 : 0, a.id);
       return out(c);
     });
@@ -487,13 +487,13 @@ export const bankSyncModule: Module = {
       const patch: Record<string, string | null> = {};
       if (b.app_id !== undefined) {
         const v = String(b.app_id ?? '').trim();
-        if (v && !isAppId(v)) throw bad('App-ID von Enable Banking: eine UUID (z. B. 1a2b3c4d-…)');
+        if (v && !isAppId(v)) throw bad('Enable Banking app ID: a UUID (e.g. 1a2b3c4d-…)');
         patch.app_id = v || null;
       }
       if (b.private_key === null) patch.private_key = null;
       else if (typeof b.private_key === 'string' && b.private_key.trim() && b.private_key !== MASK) {
         const pem = b.private_key.trim();
-        if (pem.length > 10_000) throw bad('Der Schlüssel ist zu lang');
+        if (pem.length > 10_000) throw bad('The key is too long');
         const err = checkPrivateKey(pem);
         if (err) throw bad(err);
         patch.private_key = pem;

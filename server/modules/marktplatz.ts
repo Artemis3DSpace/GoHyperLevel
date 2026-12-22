@@ -286,7 +286,7 @@ export const marktplatzModule: Module = {
     const aiRunner = () => app.services.aiRun as ((i: Record<string, unknown>) => Promise<RunResult>) | undefined;
     const aiProblem = async (locationId: string, what: string) => {
       const problem = ((await app.services.aiReady?.(locationId)) as string | null | undefined) ?? (aiRunner() ? null : 'The AI has not been set up.');
-      if (problem) throw new HttpError(409, `${what} braucht die KI: ${problem}`);
+      if (problem) throw new HttpError(409, `${what} requires AI: ${problem}`);
       const over = (await budgetProblem(app, (await loadPolicy(app)), locationId, 0));
       if (over) throw new HttpError(409, over);
     };

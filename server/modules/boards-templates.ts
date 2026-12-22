@@ -127,7 +127,7 @@ export const boardsTemplatesModule: Module = {
       const b = ctx.body ?? {};
       const { board } = (await B().load(ctx, String(b.board_id ?? ''), 'edit')) as { board: BoardRow };
       const name = cleanLine(str(b.name, 'Name', { max: 200 }), LIMITS.name) || board.name;
-      const description = cleanText(str(b.description, 'Beschreibung', { max: 2000 }), 600);
+      const description = cleanText(str(b.description, 'Description', { max: 2000 }), 600);
       const scope = b.scope === 'marketplace' ? 'marketplace' : 'location';
       const t = templateFromState(stateOf(board), reg());
       const review = reviewOf(ctx.locationId, t.widgets);
@@ -220,14 +220,14 @@ export const boardsTemplatesModule: Module = {
     // --- take back, delete -------------------------------------------------------------------------------------------------------------------
     router.post('/api/board-templates/:id/unpublish', 'location', async (ctx) => {
       const r = (await mustSee(ctx, ctx.params.id));
-      if (!canManage(ctx, r)) throw new HttpError(403, 'Das darf nur die Autorin bzw. der Autor oder ein Admin.');
+      if (!canManage(ctx, r)) throw new HttpError(403, 'Only the author or an admin may do this.');
       if (r.scope !== 'marketplace') return out(ctx, r);
       await db.run("UPDATE board_templates SET scope = 'location', published_at = NULL, published_by = NULL, updated_at = ? WHERE id = ?", now(), r.id);
       return out(ctx, { ...r, scope: 'location', published_at: null });
     });
     router.delete('/api/board-templates/:id', 'location', async (ctx) => {
       const r = (await mustSee(ctx, ctx.params.id));
-      if (!canManage(ctx, r)) throw new HttpError(403, 'Das darf nur die Autorin bzw. der Autor oder ein Admin.');
+      if (!canManage(ctx, r)) throw new HttpError(403, 'Only the author or an admin may do this.');
       await db.run('DELETE FROM board_templates WHERE id = ?', r.id);
       return { ok: true };
     });

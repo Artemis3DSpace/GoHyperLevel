@@ -49,7 +49,7 @@ export interface Tool {
   klassFor?: (args: Json) => 'read' | 'write' | 'sensitive';
   /** The result is third-party text (messages, notes, search hits): the agent treats it as untrusted data (agent-tools.ts). */
   untrusted?: boolean;
-  /** Part of the agent's safety level "Termin buchen": free slots and booking them run without confirmation there (modules/ai-booking.ts). */
+  /** Part of the agent's safety level "Book an appointment": free slots and booking them run without confirmation there (modules/ai-booking.ts). */
   booking?: boolean;
   /**
    * Long-running: for a client that declares the Tasks extension, tools/call returns a task handle at once and this runs in the
@@ -100,7 +100,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_list_projects',
     title: 'Projekte auflisten',
-    description: 'Alle Projekte/Sub-Accounts mit Steckbrief (Status, Website, Uptime) und Kennzahlen (Kontakte, offene Deals, Aufgaben, ungelesene Nachrichten, Entwürfe).',
+    description: 'All projects/sub-accounts with an overview (status, website, uptime) and key metrics (contacts, open deals, tasks, unread messages, drafts).',
     inputSchema: obj({}),
     annotations: RO,
     run: async (call) => {
@@ -112,7 +112,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_get_project',
     title: 'Projekt-Steckbrief',
-    description: 'Steckbrief eines Projekts (Beschreibung, Ziele, Links, Repos, Server, KPIs, Notizen) plus Kennzahlen und Pipelines.',
+    description: 'Project profile (description, objectives, links, repositories, servers, KPIs, notes) plus key figures and pipelines.',
     inputSchema: obj({ ...LOC }, ['location_id']),
     annotations: RO,
     run: async (call, a) => ({ project: await call.api('GET', '/api/project', { location: a.location_id }), pipelines: await call.api('GET', '/api/pipelines', { location: a.location_id }) }),
@@ -120,12 +120,12 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_create_project',
     title: 'Projekt anlegen',
-    description: 'Legt ein neues Projekt als Sub-Account an (optional gleich mit Steckbrief). Gibt die neue location_id zurück.',
+    description: 'Creates a new project as a sub-account (with a profile included, if desired). Returns the new location_id.',
     inputSchema: obj(
       {
         name: { type: 'string', description: 'Projektname, z. B. „Musterprojekt.de“' },
         timezone: { type: 'string', description: 'IANA-Zeitzone, Standard Europe/Berlin' },
-        profile: { type: 'object', description: 'Felder wie bei ghl_update_project' },
+        profile: { type: 'object', description: 'Fields as with ghl_update_project' },
       },
       ['name'],
     ),
@@ -139,8 +139,8 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_update_project',
-    title: 'Projekt-Steckbrief ändern',
-    description: 'Ändert den Steckbrief. Nur übergebene Felder werden geändert. status: idee|entwicklung|beta|live|pausiert|archiviert. links: [{label,url}], repos: [string], servers: [{name,detail}], kpis: [{label,value,target}], claude_sessions: [{label,url}] (claude.ai-Links oder session_…-IDs, öffnen die Claude-Sitzung zum Projekt mit einem Klick), codex_sessions: [{label,url}] (chatgpt.com/codex-Links, z. B. https://chatgpt.com/codex/tasks/task_e_…, oder task_…-IDs – öffnen die Codex-Aufgabe zum Projekt).',
+    title: 'Edit project profile',
+    description: 'Updates the profile. Only fields that have been provided will be updated. status: idea|development|beta|live|paused|archived. links: [{label,url}], repos: [string], servers: [{name,detail}], kpis: [{label,value,target}], claude_sessions: [{label,url}] (claude.ai links or session_… IDs, open the Claude session for the project with a single click), codex_sessions: [{label,url}] (chatgpt.com/codex-Links, e.g. https://chatgpt.com/codex/tasks/task_e_…, or task_… IDs – open the Codex task for the project).',
     inputSchema: obj(
       {
         ...LOC,
@@ -156,9 +156,9 @@ export const TOOLS: Tool[] = [
         repos: { type: 'array', items: { type: 'string' } },
         servers: { type: 'array', items: { type: 'object' } },
         kpis: { type: 'array', items: { type: 'object' } },
-        claude_sessions: { type: 'array', items: { type: 'object' }, description: '[{label, url}] – Claude-Sitzungen zum Projekt' },
-        codex_sessions: { type: 'array', items: { type: 'object' }, description: '[{label, url}] – Codex-Aufgaben/-Umgebungen zum Projekt (chatgpt.com/codex/…)' },
-        monitor: { type: 'boolean', description: 'Website alle 10 Minuten prüfen' },
+        claude_sessions: { type: 'array', items: { type: 'object' }, description: '[{label, url}] – Claude sessions on the project' },
+        codex_sessions: { type: 'array', items: { type: 'object' }, description: '[{label, url}] – Codex tasks/environments relating to the project (chatgpt.com/codex/…)' },
+        monitor: { type: 'boolean', description: 'Check the website every 10 minutes' },
       },
       ['location_id'],
     ),
@@ -170,8 +170,8 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_search_contacts',
-    title: 'Kontakte suchen',
-    description: 'Sucht Kontakte eines Projekts nach Text (Name, E-Mail, Telefon, Firma) und/oder Tag.',
+    title: 'Search for contacts',
+    description: 'Searches for contacts in a project by text (name, email, telephone number, company) and/or tag.',
     inputSchema: obj({ ...LOC, query: { type: 'string' }, tag: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 200 } }, ['location_id']),
     annotations: RO,
     run: async (call, a) => {
@@ -182,7 +182,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_get_contact',
     title: 'Kontakt abrufen',
-    description: 'Ein Kontakt mit allen Feldern, Notizen und letzten Aktivitäten.',
+    description: 'A single view of all fields, notes and recent activity.',
     inputSchema: obj({ ...LOC, contact_id: { type: 'string' } }, ['location_id', 'contact_id']),
     annotations: RO,
     run: (call, a) => call.api('GET', `/api/contacts/${encodeURIComponent(a.contact_id)}`, { location: a.location_id }),
@@ -190,13 +190,13 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_upsert_contact',
     title: 'Kontakt anlegen/aktualisieren',
-    description: 'Legt einen Kontakt an oder aktualisiert ihn (Abgleich über E-Mail/Telefon). tags werden ergänzt.',
+    description: 'Creates or updates a contact (synchronised via email/phone). Tags are added.',
     inputSchema: obj(
       {
         ...LOC,
         first_name: { type: 'string' },
         last_name: { type: 'string' },
-        name: { type: 'string', description: 'Voller Name (alternativ zu first/last)' },
+        name: { type: 'string', description: 'Full name (alternative to first/last)' },
         email: { type: 'string' },
         phone: { type: 'string' },
         company: { type: 'string' },
@@ -216,8 +216,8 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_add_note',
-    title: 'Notiz zum Kontakt',
-    description: 'Hängt eine Notiz an einen Kontakt.',
+    title: 'Note regarding the contact',
+    description: 'Attach a note to a contact.',
     inputSchema: obj({ ...LOC, contact_id: { type: 'string' }, body: { type: 'string' } }, ['location_id', 'contact_id', 'body']),
     annotations: W,
     run: (call, a) => call.api('POST', `/api/contacts/${encodeURIComponent(a.contact_id)}/notes`, { location: a.location_id, body: { body: a.body } }),
@@ -225,7 +225,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_list_pipelines',
     title: 'Pipelines',
-    description: 'Pipelines eines Projekts mit ihren Stufen (id + Name).',
+    description: 'A project’s pipelines and their stages (ID + name).',
     inputSchema: obj({ ...LOC }, ['location_id']),
     annotations: RO,
     run: (call, a) => call.api('GET', '/api/pipelines', { location: a.location_id }),
@@ -233,7 +233,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_create_pipeline',
     title: 'Pipeline anlegen',
-    description: 'Neue Pipeline mit Stufen in Reihenfolge, z. B. ["Recherche","Entwurf","Kontaktiert","Gespräch","Gewonnen"].',
+    description: 'New pipeline with stages in order, e.g. ["Research","Draft","Contacted","Call","Won"].',
     inputSchema: obj({ ...LOC, name: { type: 'string' }, stages: { type: 'array', items: { type: 'string' }, minItems: 1 } }, ['location_id', 'name', 'stages']),
     annotations: W,
     run: (call, a) => call.api('POST', '/api/pipelines', { location: a.location_id, body: { name: a.name, stages: a.stages } }),
@@ -241,7 +241,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_list_opportunities',
     title: 'Deals/Opportunities',
-    description: 'Opportunities eines Projekts, optional nach Pipeline und Status (open|won|lost|abandoned).',
+    description: 'Project opportunities, optionally filtered by pipeline and status (open|won|lost|abandoned).',
     inputSchema: obj({ ...LOC, pipeline_id: { type: 'string' }, status: { type: 'string', enum: ['open', 'won', 'lost', 'abandoned'] } }, ['location_id']),
     annotations: RO,
     run: async (call, a) => {
@@ -253,15 +253,15 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_create_opportunity',
     title: 'Deal anlegen',
-    description: 'Neue Opportunity in einer Pipeline. stage = Stufenname oder -ID. Kontakt per contact_id oder contact {email, first_name, last_name, company} (wird angelegt/gefunden). Optional: erwarteter Abschluss (JJJJ-MM-TT) und Währung.',
+    description: 'New opportunity in a pipeline. stage = stage name or ID. Contact via contact_id or contact {email, first_name, last_name, company} (created/found). Optional: expected close date (YYYY-MM-DD) and currency.',
     inputSchema: obj(
       {
         ...LOC,
         pipeline_id: { type: 'string' },
         stage: { type: 'string' },
         name: { type: 'string' },
-        value: { type: 'number', description: 'Wert (ganze Einheiten der Währung, Standard Euro)' },
-        currency: { type: 'string', description: 'Währung als ISO-Code, z. B. EUR, USD, CHF (Standard EUR)' },
+        value: { type: 'number', description: 'Value (whole units of the currency, default: euro)' },
+        currency: { type: 'string', description: 'Currency as an ISO code, e.g. EUR, USD, CHF (default: EUR)' },
         expected_close_date: { type: 'string', description: 'Erwartetes Abschlussdatum JJJJ-MM-TT' },
         contact_id: { type: 'string' },
         contact: { type: 'object' },
@@ -271,25 +271,25 @@ export const TOOLS: Tool[] = [
     ),
     annotations: W,
     run: async (call, a) => {
-      if (!a.contact_id && !a.contact) throw new HttpError(400, 'contact_id oder contact angeben');
+      if (!a.contact_id && !a.contact) throw new HttpError(400, 'Enter contact_id or contact');
       const stage_id = await stageId(call, a.location_id, a.pipeline_id, a.stage);
       return call.api('POST', '/api/opportunities', { location: a.location_id, body: { pipeline_id: a.pipeline_id, stage_id, name: a.name, value: a.value, currency: a.currency, expected_close_date: a.expected_close_date, contact_id: a.contact_id, contact: a.contact, source: a.source } });
     },
   },
   {
     name: 'ghl_update_opportunity',
-    title: 'Deal ändern',
-    description: 'Verschiebt eine Opportunity (stage = Name oder ID) oder ändert Status (open|won|lost|abandoned), Wert, Währung, erwarteten Abschluss (JJJJ-MM-TT, leer = löschen) oder Namen. Beim Status lost ist lost_reason Pflicht (Kurztext, z. B. „Preis zu hoch“).',
+    title: 'Change deal',
+    description: 'Moves an opportunity (stage = name or ID) or changes its status (open|won|lost|abandoned), value, currency, expected close date (YYYY-MM-DD, blank = delete) or name. If the status is ‘lost’, ‘lost_reason’ is mandatory (short text, e.g. ‘Price too high’).',
     inputSchema: obj(
       {
         ...LOC,
         opportunity_id: { type: 'string' },
         stage: { type: 'string' },
         status: { type: 'string', enum: ['open', 'won', 'lost', 'abandoned'] },
-        lost_reason: { type: 'string', description: 'Pflicht bei status=lost: Grund des Verlusts' },
+        lost_reason: { type: 'string', description: 'Required for status=lost: reason for loss' },
         value: { type: 'number' },
         currency: { type: 'string', description: 'ISO-Code, z. B. EUR, USD, CHF' },
-        expected_close_date: { type: 'string', description: 'JJJJ-MM-TT; leerer Text löscht das Datum' },
+        expected_close_date: { type: 'string', description: 'YYYY-MM-DD; leaving this field blank will delete the date' },
         name: { type: 'string' },
       },
       ['location_id', 'opportunity_id'],
@@ -300,7 +300,7 @@ export const TOOLS: Tool[] = [
       if (a.stage) {
         const all = await call.api('GET', '/api/opportunities', { location: a.location_id });
         const opp = (Array.isArray(all) ? all : (all.opportunities ?? [])).find((o: any) => o.id === a.opportunity_id);
-        if (!opp) throw new HttpError(404, 'Opportunity nicht gefunden');
+        if (!opp) throw new HttpError(404, 'Opportunity not found');
         body.stage_id = await stageId(call, a.location_id, opp.pipeline_id, a.stage);
       }
       for (const k of ['status', 'value', 'name', 'lost_reason', 'currency', 'expected_close_date']) if (a[k] !== undefined) body[k] = a[k];
@@ -309,16 +309,16 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_list_tasks',
-    title: 'Aufgaben',
-    description: 'Aufgaben eines Projekts (status open|done).',
+    title: 'Tasks',
+    description: 'Tasks within a project (status: open|done).',
     inputSchema: obj({ ...LOC, status: { type: 'string', enum: ['open', 'done'] } }, ['location_id']),
     annotations: RO,
     run: (call, a) => call.api('GET', `/api/tasks${q({ status: a.status ?? 'open' })}`, { location: a.location_id }),
   },
   {
     name: 'ghl_list_all_tasks',
-    title: 'Alle Aufgaben (alle Projekte)',
-    description: 'Offene Aufgaben aller Projekte in einer Liste (Fälligkeit zuerst), mit Projektname und location_id.',
+    title: 'All tasks (all projects)',
+    description: 'A list of all outstanding tasks across all projects (sorted by due date first), showing the project name and location_id.',
     inputSchema: obj({ status: { type: 'string', enum: ['open', 'done'] } }),
     annotations: RO,
     agencyOnly: true,
@@ -326,16 +326,16 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_create_task',
-    title: 'Aufgabe anlegen',
-    description: 'Neue Aufgabe, optional mit Fälligkeit (ISO-Datum) und Kontakt.',
+    title: 'Create a task',
+    description: 'New task, optionally with a due date (ISO date) and a contact.',
     inputSchema: obj({ ...LOC, title: { type: 'string' }, description: { type: 'string' }, due_at: { type: 'string', description: 'ISO 8601, z. B. 2026-10-10T09:00:00Z' }, contact_id: { type: 'string' } }, ['location_id', 'title']),
     annotations: W,
     run: (call, a) => call.api('POST', '/api/tasks', { location: a.location_id, body: { title: a.title, description: a.description, due_at: a.due_at, contact_id: a.contact_id } }),
   },
   {
     name: 'ghl_complete_task',
-    title: 'Aufgabe erledigt',
-    description: 'Markiert eine Aufgabe als erledigt (done=false öffnet sie wieder).',
+    title: 'Task completed',
+    description: 'Marks a task as done (done=false reopens it).',
     inputSchema: obj({ ...LOC, task_id: { type: 'string' }, done: { type: 'boolean' } }, ['location_id', 'task_id']),
     annotations: { ...W, idempotentHint: true },
     run: (call, a) => call.api('PATCH', `/api/tasks/${encodeURIComponent(a.task_id)}`, { location: a.location_id, body: { done: a.done ?? true } }),
@@ -343,7 +343,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_list_conversations',
     title: 'Konversationen',
-    description: 'Posteingang eines Projekts (filter all|unread|starred, query = Suchtext).',
+    description: 'A project’s inbox (filter: all|unread|starred, query = search text).',
     inputSchema: obj({ ...LOC, filter: { type: 'string', enum: ['all', 'unread', 'starred'] }, query: { type: 'string' }, limit: { type: 'integer' } }, ['location_id']),
     annotations: RO,
     run: async (call, a) => {
@@ -354,7 +354,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_get_conversation',
     title: 'Konversation lesen',
-    description: 'Alle Nachrichten einer Konversation (inkl. Entwürfe).',
+    description: 'All messages in a conversation (including drafts).',
     inputSchema: obj({ ...LOC, conversation_id: { type: 'string' } }, ['location_id', 'conversation_id']),
     annotations: RO,
     run: async (call, a) => {
@@ -364,8 +364,8 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_list_drafts',
-    title: 'E-Mail-Entwürfe',
-    description: 'Alle unversendeten Entwürfe eines Projekts.',
+    title: 'Email drafts',
+    description: 'All unsent drafts for a project.',
     inputSchema: obj({ ...LOC }, ['location_id']),
     annotations: RO,
     run: (call, a) => call.api('GET', '/api/conversations/drafts', { location: a.location_id }),
@@ -374,8 +374,8 @@ export const TOOLS: Tool[] = [
     name: 'ghl_import_emails',
     title: 'E-Mails importieren',
     description:
-      'Importiert E-Mails (z. B. aus Gmail) in die Konversationen eines Projekts. messages: [{external_id (z. B. Gmail-Message-ID, für Dubletten), direction in|out, status? "draft", from, to: [..], subject, body, date (ISO), contact?: {email,name,company}}]. Höchstens 500 je Aufruf.',
-    inputSchema: obj({ ...LOC, messages: { type: 'array', items: { type: 'object' } }, source: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, own_address: { type: 'string', description: 'Eigene Adresse, um ausgehende Mails zu erkennen' } }, ['location_id', 'messages']),
+      'Imports emails (e.g. from Gmail) into a project\'s conversations. messages: [{external_id (e.g. Gmail message id, for duplicates), direction in|out, status? "draft", from, to: [..], subject, body, date (ISO), contact?: {email,name,company}}]. At most 500 per call.',
+    inputSchema: obj({ ...LOC, messages: { type: 'array', items: { type: 'object' } }, source: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, own_address: { type: 'string', description: 'Your own email address, to identify outgoing emails' } }, ['location_id', 'messages']),
     annotations: { ...W, idempotentHint: true },
     run: async (call, a) => {
       const { location_id, ...body } = a;
@@ -384,8 +384,8 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_send_message',
-    title: 'Nachricht senden',
-    description: 'Sendet eine E-Mail oder SMS an einen Kontakt (echter Versand über den eingerichteten Anbieter). whatsapp/messenger/instagram: freier Text nur innerhalb von 24 h nach der letzten Nachricht des Kontakts (WhatsApp-Vorlagen: ghl_send_whatsapp). telegram/discord: nur an Kontakte, die dort schon geschrieben haben; push: Browser-Benachrichtigung (subject = Titel).',
+    title: 'Send a message',
+    description: 'Sends an email or text message to a contact (actually sent via the configured provider). WhatsApp/Messenger/Instagram: free-form text only within 24 hours of the contact’s last message (WhatsApp templates: ghl_send_whatsapp). Telegram/Discord: only to contacts who have already messaged you there; push: browser notification (subject = title).',
     inputSchema: obj({ ...LOC, contact_id: { type: 'string' }, channel: { type: 'string', enum: ['email', 'sms', 'whatsapp', 'messenger', 'instagram'] }, subject: { type: 'string' }, body: { type: 'string' } }, ['location_id', 'contact_id', 'channel', 'body']),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     run: (call, a) => call.api('POST', '/api/messages', { location: a.location_id, body: { contact_id: a.contact_id, channel: a.channel, subject: a.subject, body: a.body } }),
@@ -393,7 +393,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_dashboard',
     title: 'Dashboard-Zahlen',
-    description: 'Kennzahlen eines Projekts (Leads, Pipeline, Termine, Umsatz, Quellen).',
+    description: 'Key project metrics (leads, pipeline, deadlines, turnover, sources).',
     inputSchema: obj({ ...LOC, days: { type: 'integer', description: 'Zeitraum in Tagen, Standard 30' } }, ['location_id']),
     annotations: RO,
     run: (call, a) => call.api('GET', `/api/dashboard${q({ days: a.days })}`, { location: a.location_id }),
@@ -401,7 +401,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_list_social_posts',
     title: 'Social-Posts',
-    description: 'Geplante und veröffentlichte Social-Media-Posts (über Postiz) im Zeitraum (ISO from/to, Standard −7 bis +35 Tage).',
+    description: 'Scheduled and published social media posts (via Postiz) within the period (ISO from/to, standard −7 to +35 days).',
     inputSchema: obj({ ...LOC, from: { type: 'string' }, to: { type: 'string' } }, ['location_id']),
     annotations: RO,
     run: (call, a) => call.api('GET', `/api/social/posts${q({ from: a.from, to: a.to })}`, { location: a.location_id }),
@@ -409,15 +409,15 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_create_social_post',
     title: 'Social-Post anlegen',
-    description: 'Legt einen Social-Media-Post an. Standard ist ein Entwurf (type "draft"); "schedule" braucht date (ISO), "now" veröffentlicht sofort. Kanal-IDs aus GET /api/social (ghl_get_project zeigt sie nicht; nutze ghl_list_social_channels).',
+    description: 'Creates a social media post. The default is a draft (type "draft"); "schedule" needs date (ISO), "now" publishes immediately. Channel ids from GET /api/social (ghl_get_project does not show them; use ghl_list_social_channels).',
     inputSchema: obj({ ...LOC, integration_ids: { type: 'array', items: { type: 'string' } }, content: { type: 'string' }, type: { type: 'string', enum: ['draft', 'schedule', 'now'] }, date: { type: 'string' } }, ['location_id', 'integration_ids', 'content']),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     run: (call, a) => call.api('POST', '/api/social/posts', { location: a.location_id, body: { integration_ids: a.integration_ids, content: a.content, type: a.type ?? 'draft', date: a.date } }),
   },
   {
     name: 'ghl_list_social_channels',
-    title: 'Social-Kanäle',
-    description: 'Die Social-Media-Kanäle eines Projekts (IDs für ghl_create_social_post).',
+    title: 'Social media channels',
+    description: 'The social media channels of a project (ids for ghl_create_social_post).',
     inputSchema: obj({ ...LOC }, ['location_id']),
     annotations: RO,
     run: async (call, a) => (await call.api('GET', '/api/social', { location: a.location_id })).channels,
@@ -425,7 +425,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'ghl_audit_log',
     title: 'Protokoll',
-    description: 'Wer hat wann was geändert (inkl. Änderungen über API und MCP).',
+    description: 'Who changed what and when (including changes made via the API and MCP).',
     inputSchema: obj({ location_id: { type: 'string' }, limit: { type: 'integer', maximum: 500 }, query: { type: 'string' } }),
     annotations: RO,
     agencyOnly: true,
@@ -439,26 +439,26 @@ const describe = (t: Tool) => ({ name: t.name, title: t.title, description: t.de
 export const COMPACT_TOOLS = [
   {
     name: 'ghl_search',
-    title: 'Werkzeug suchen',
+    title: 'Search for a tool',
     description:
-      'Sucht unter allen HyperLevel-Werkzeugen (CRM, Deals, Aufgaben, Inbox, Rechnungen, Social, Kurse, Buchhaltung …) nach Stichworten, deutsch oder englisch, und liefert die besten Treffer mit Name, Beschreibung und inputSchema. Danach mit ghl_execute ausführen. Für Routen ohne eigenes Werkzeug: ghl_api_routes und ghl_api.',
+      'Searches all HyperLevel tools (CRM, Deals, Tasks, Inbox, Invoices, Social, Courses, Accounting …) for keywords, in German or English, and returns the best matches with name, description and inputSchema. Then execute using ghl_execute. For routes without their own tool: ghl_api_routes and ghl_api.',
     inputSchema: obj({ query: { type: 'string', description: 'Stichworte, z. B. "kontakt anlegen", "invoice", "deal stage"' }, limit: { type: 'integer', minimum: 1, maximum: 20, description: 'Anzahl Treffer (Standard 8)' } }, ['query']),
-    annotations: { title: 'Werkzeug suchen', ...RO },
+    annotations: { title: 'Search for a tool', ...RO },
   },
   {
     name: 'ghl_execute',
-    title: 'Werkzeug ausführen',
-    description: 'Führt ein Werkzeug aus, das ghl_search gefunden hat: tool = Name (z. B. "ghl_upsert_contact"), arguments = Objekt nach dessen inputSchema. Rechte, Prüfungen und Protokoll gelten wie beim direkten Aufruf.',
-    inputSchema: obj({ tool: { type: 'string', description: 'Name des Werkzeugs aus ghl_search' }, arguments: { type: 'object', description: 'Argumente nach dem inputSchema des Werkzeugs' } }, ['tool']),
-    annotations: { title: 'Werkzeug ausführen', readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    title: 'Run tool',
+    description: 'Runs a tool that ghl_search found: tool = name (e.g. "ghl_upsert_contact"), arguments = object matching its inputSchema. Permissions, checks and logging apply as with a direct call.',
+    inputSchema: obj({ tool: { type: 'string', description: 'Name of the tool from ghl_search' }, arguments: { type: 'object', description: 'Arguments according to the tool’s input schema' } }, ['tool']),
+    annotations: { title: 'Run tool', readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   },
 ];
 
 const SYNONYMS: Record<string, string[]> = {
-  contact: ['kontakt', 'kunde', 'lead', 'person'], kontakt: ['contact'], kunde: ['contact'], deal: ['opportunit', 'pipeline'], opportunity: ['deal'],
+  contact: ['contact', 'kunde', 'lead', 'person'], kontakt: ['contact'], kunde: ['contact'], deal: ['opportunit', 'pipeline'], opportunity: ['deal'],
   invoice: ['rechnung'], rechnung: ['invoice'], task: ['aufgabe', 'todo'], aufgabe: ['task'], message: ['nachricht', 'mail', 'sms'], nachricht: ['message', 'send'],
   appointment: ['termin', 'calendar', 'booking'], termin: ['appointment', 'calendar'], create: ['anlegen', 'erstellen', 'upsert'], anlegen: ['create', 'upsert'],
-  erstellen: ['create'], list: ['liste', 'alle'], liste: ['list'], delete: ['löschen', 'entfernen'], löschen: ['delete'], update: ['ändern', 'bearbeiten'],
+  erstellen: ['create'], list: ['liste', 'alle'], liste: ['list'], delete: ['delete', 'entfernen'], löschen: ['delete'], update: ['change', 'bearbeiten'],
   ändern: ['update'], send: ['senden', 'schicken'], senden: ['send'], schicken: ['send'], post: ['beitrag', 'social'], beitrag: ['post'], project: ['projekt', 'location'],
   projekt: ['project'], company: ['firma', 'unternehmen'], firma: ['company'], note: ['notiz'], notiz: ['note'], workflow: ['automation'], automation: ['workflow'],
 };
@@ -498,7 +498,7 @@ function checkArgs(tool: Tool, args: Json) {
   if (missing.length) throw new RpcError(-32602, `Fehlende Parameter für ${tool.name}: ${missing.join(', ')}`);
 }
 
-const TYPE_WORD: Record<string, string> = { string: 'Text', integer: 'eine ganze Zahl', number: 'eine Zahl', boolean: 'true oder false', array: 'eine Liste', object: 'ein Objekt' };
+const TYPE_WORD: Record<string, string> = { string: 'Text', integer: 'an integer', number: 'a number', boolean: 'true or false', array: 'a list', object: 'an object' };
 const INVALID = Symbol('invalid');
 const isPlain = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
 const fits = (v: unknown, type: string) =>
@@ -534,7 +534,7 @@ function coerce(v: unknown, types: string[]): unknown {
  */
 export function normalizeArgs(tool: Pick<Tool, 'name' | 'inputSchema'>, input: unknown): Json {
   if (input === undefined || input === null) return {};
-  if (!isPlain(input)) throw new HttpError(400, `Die Argumente für ${tool.name} müssen ein Objekt sein`);
+  if (!isPlain(input)) throw new HttpError(400, `The arguments for ${tool.name} must be an object`);
   const props: Json = tool.inputSchema?.properties ?? {};
   const out: Json = { ...(input as Json) };
   for (const [k, v] of Object.entries(out)) {
@@ -628,8 +628,8 @@ export const mcpModule: Module = {
     app.bearerAuth.push(async (ctx: Ctx, tokenValue: string, auth) => {
       if (!tokenValue.startsWith('pghla_')) return false;
       const k = (await db.get('SELECT * FROM agency_api_keys WHERE key_hash = ?', sha256(tokenValue)));
-      if (!k) throw new HttpError(401, 'Ungültiger Agentur-Schlüssel');
-      if (k.scope === 'read' && ctx.method !== 'GET' && !isReadOnlyToolRelay(ctx)) throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (!k) throw new HttpError(401, 'Invalid agency key');
+      if (k.scope === 'read' && ctx.method !== 'GET' && !isReadOnlyToolRelay(ctx)) throw new HttpError(403, 'This key is read-only');
       await db.run('UPDATE agency_api_keys SET last_used_at = ? WHERE id = ?', now(), k.id);
       ctx.user = (await keyUser(app, k));
       ctx.viaApiKey = true;
@@ -637,8 +637,8 @@ export const mcpModule: Module = {
       ctx.via = isRelay(ctx) ? 'mcp' : 'agency_key';
       if (auth === 'location') {
         const loc = String(ctx.req.headers['x-location-id'] ?? ctx.query.get('locationId') ?? '');
-        if (!loc) throw new HttpError(400, 'Kein Sub-Account gewählt (x-location-id)');
-        if (!(await app.location(loc))) throw new HttpError(404, 'Sub-Account nicht gefunden');
+        if (!loc) throw new HttpError(400, 'No sub-account selected (x-location-id)');
+        if (!(await app.location(loc))) throw new HttpError(404, 'Sub-account not found');
         ctx.locationId = loc;
       }
       return true;
@@ -648,16 +648,16 @@ export const mcpModule: Module = {
     // (a leaked key must not be able to download password hashes and 2FA secrets).
     const KEY_BLOCKED = /^\/api\/(users|me|agency\/api-keys|auth|admin\/backups?|oauth|push|mobile\/(pair|devices|logout))(\/|$)/;
     app.guards.push((ctx) => {
-      if ((ctx.via === 'agency_key' || ctx.via === 'mcp') && KEY_BLOCKED.test(ctx.path)) throw new HttpError(403, 'Mit einem Agentur-Schlüssel nicht erlaubt');
+      if ((ctx.via === 'agency_key' || ctx.via === 'mcp') && KEY_BLOCKED.test(ctx.path)) throw new HttpError(403, 'Not permitted with an agency key');
     });
     // Read-only sub-account keys (api_keys.scope = 'read'): reading only – read-only MCP tools may still ask with a POST.
     app.guards.push((ctx) => {
-      if (ctx.scope === 'read' && ctx.viaApiKey && !['GET', 'HEAD'].includes(ctx.method) && !isReadOnlyToolRelay(ctx)) throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read' && ctx.viaApiKey && !['GET', 'HEAD'].includes(ctx.method) && !isReadOnlyToolRelay(ctx)) throw new HttpError(403, 'This key is read-only');
     });
 
     router.get('/api/agency/api-keys', 'admin', async () => (await db.all('SELECT id, name, prefix, scope, created_at, last_used_at FROM agency_api_keys ORDER BY created_at DESC')));
     router.post('/api/agency/api-keys', 'admin', async (ctx) => {
-      if (ctx.viaApiKey) throw new HttpError(403, 'Schlüssel nur mit Anmeldung anlegen');
+      if (ctx.viaApiKey) throw new HttpError(403, 'Create keys only after logging in');
       const key = `pghla_${token(32)}`;
       const row = { id: id(), name: str(ctx.body.name, 'Name', { required: true, max: 100 }), prefix: key.slice(0, 12), key_hash: sha256(key), scope: ctx.body.scope === 'read' ? 'read' : 'write', created_by: ctx.user?.id ?? null, created_at: now() };
       await db.insert('agency_api_keys', row);
@@ -740,7 +740,7 @@ export const mcpModule: Module = {
     const TASK_TTL_MS = 24 * 3600_000;
     const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
     // A restart ends what ran in this process: such tasks fail instead of staying "working" forever.
-    await db.run(`UPDATE mcp_tasks SET status = 'failed', error = ?, status_message = 'Abgebrochen', updated_at = ? WHERE status = 'working'`, JSON.stringify({ code: -32603, message: 'Der Server wurde neu gestartet – bitte erneut ausführen.' }), now());
+    await db.run(`UPDATE mcp_tasks SET status = 'failed', error = ?, status_message = 'Abgebrochen', updated_at = ? WHERE status = 'working'`, JSON.stringify({ code: -32603, message: 'The server has been restarted – please run the command again.' }), now());
     const taskView = (r: any) => ({
       taskId: r.id,
       status: r.status,
@@ -754,7 +754,7 @@ export const mcpModule: Module = {
     });
     const startTask = async (c: Caller, t: Tool, work: () => Promise<any>) => {
       await db.run('DELETE FROM mcp_tasks WHERE expires_at < ?', now());
-      const row = { id: `task_${token(16)}`, principal: c.principal ?? '', tool: t.name, status: 'working', status_message: `${t.title} läuft`, created_at: now(), updated_at: now(), expires_at: new Date(Date.now() + TASK_TTL_MS).toISOString() };
+      const row = { id: `task_${token(16)}`, principal: c.principal ?? '', tool: t.name, status: 'working', status_message: `${t.title} is running`, created_at: now(), updated_at: now(), expires_at: new Date(Date.now() + TASK_TTL_MS).toISOString() };
       await db.insert('mcp_tasks', row);
       void (async () => {
         let res: any;
@@ -763,7 +763,7 @@ export const mcpModule: Module = {
         } catch (e) {
           res = { content: [{ type: 'text', text: `Fehler: ${(e as Error).message}` }], isError: true };
         }
-        await db.run(`UPDATE mcp_tasks SET status = 'completed', result = ?, status_message = ?, updated_at = ? WHERE id = ? AND status = 'working'`, JSON.stringify(complete(res)), res?.isError ? 'Mit Fehler beendet' : 'Fertig', now(), row.id);
+        await db.run(`UPDATE mcp_tasks SET status = 'completed', result = ?, status_message = ?, updated_at = ? WHERE id = ? AND status = 'working'`, JSON.stringify(complete(res)), res?.isError ? 'Terminated with an error' : 'Done', now(), row.id);
       })();
       return { resultType: 'task', ...taskView(row) };
     };
@@ -790,15 +790,15 @@ export const mcpModule: Module = {
       const c = (await resolveCaller(bearer));
       const f = (await db.get<any>('SELECT f.token, f.size, f.data IS NOT NULL AS has, u.principal, u.expires_at, u.used FROM mcp_upload_files f JOIN mcp_uploads u ON u.id = f.upload_id WHERE f.token = ?', ctx.params.token));
       const no = (status: number, error: string) => ({ __raw: true as const, status, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ error }) });
-      if (!c || !f || f.principal !== c.principal || f.expires_at < now() || f.used) return no(404, 'Upload nicht gefunden oder abgelaufen');
-      if (f.has) return no(409, 'Diese Datei ist schon angekommen');
+      if (!c || !f || f.principal !== c.principal || f.expires_at < now() || f.used) return no(404, 'Upload not found or has expired');
+      if (f.has) return no(409, 'This file has already arrived');
       const buf = ctx.rawBuffer ?? Buffer.alloc(0);
-      if (buf.length !== f.size) return no(400, `Größe passt nicht (${buf.length} statt ${f.size} Bytes)`);
+      if (buf.length !== f.size) return no(400, `The size is incorrect (${buf.length} instead of ${f.size} bytes)`);
       await db.run('UPDATE mcp_upload_files SET data = ?, received_at = ? WHERE token = ? AND data IS NULL', buf, now(), f.token);
       return { __raw: true as const, status: 201, headers: {}, body: '' };
     });
 
-    router.get('/mcp', 'public', () => ({ __raw: true, status: 405, headers: { allow: 'POST', 'content-type': 'application/json' }, body: JSON.stringify({ error: 'MCP: bitte POST (Streamable HTTP, JSON)' }) }));
+    router.get('/mcp', 'public', () => ({ __raw: true, status: 405, headers: { allow: 'POST', 'content-type': 'application/json' }, body: JSON.stringify({ error: 'MCP: please use POST (Streamable HTTP, JSON)' }) }));
     router.delete('/mcp', 'public', () => ({ __raw: true, status: 405, headers: { allow: 'POST' }, body: '' }));
     router.post('/mcp', 'public', async (ctx) => {
       const auth = String(ctx.req.headers.authorization ?? '');
@@ -807,13 +807,13 @@ export const mcpModule: Module = {
       if (!caller) {
         // The challenge points MCP clients to the OAuth metadata (when the OAuth module is there).
         const challenge: string = (await app.services.mcpChallenge?.(ctx, bearer ? 'invalid_token' : undefined)) ?? 'Bearer realm="gohigh"';
-        return { __raw: true, status: 401, headers: { 'content-type': 'application/json', 'www-authenticate': challenge }, body: JSON.stringify({ error: bearer ? 'Schlüssel oder Token ungültig oder abgelaufen' : 'Authorization: Bearer <Schlüssel oder OAuth-Token> fehlt' }) };
+        return { __raw: true, status: 401, headers: { 'content-type': 'application/json', 'www-authenticate': challenge }, body: JSON.stringify({ error: bearer ? 'Key or token is invalid or has expired' : 'Authorisation: Bearer <key or OAuth token> is missing' }) };
       }
       const c = caller;
       const principal = c.principal ?? '';
       const relay = async (method: string, path: string, opts: { body?: unknown; location?: string } = {}, readToken = '') => {
         const location = c.agency ? opts.location : c.locationId;
-        if (!c.agency && opts.location && opts.location !== c.locationId) throw new HttpError(403, 'Dieser Schlüssel gilt nur für einen Sub-Account');
+        if (!c.agency && opts.location && opts.location !== c.locationId) throw new HttpError(403, 'This key is valid for one sub-account only');
         const r = await fetch(app.selfUrl + path, {
           method,
           headers: {
@@ -827,7 +827,7 @@ export const mcpModule: Module = {
         });
         const data = await r.json().catch(() => null);
         // An agency connection reaches every sub-account: a tool without location_id cannot know which one is meant.
-        if (!r.ok && c.agency && !location && r.status === 400 && /^Kein Sub-Account gewählt/.test(String(data?.error ?? ''))) throw new HttpError(400, 'location_id fehlt – mit einem Agentur-Zugang bitte location_id angeben (aus ghl_list_projects)');
+        if (!r.ok && c.agency && !location && r.status === 400 && /^Kein Sub-Account gewählt/.test(String(data?.error ?? ''))) throw new HttpError(400, 'location_id is missing – if you have agency access, please specify the location_id (from ghl_list_projects)');
         if (!r.ok) throw new HttpError(r.status, data?.error ?? `HTTP ${r.status}`);
         return data;
       };
@@ -839,7 +839,7 @@ export const mcpModule: Module = {
       const visibleTools = async () => [...tools(), ...(await callerTools(c))].filter((t) => c.agency || !t.agencyOnly);
       const toResult = (out: unknown) => {
         const textOut = JSON.stringify(out ?? { ok: true });
-        const res: any = { content: [{ type: 'text', text: textOut.length > 60_000 ? `${textOut.slice(0, 60_000)}… (gekürzt – Filter/limit nutzen)` : textOut }], isError: false };
+        const res: any = { content: [{ type: 'text', text: textOut.length > 60_000 ? `${textOut.slice(0, 60_000)}… (abridged – use filter/limit)` : textOut }], isError: false };
         if (out && typeof out === 'object' && !Array.isArray(out)) res.structuredContent = out;
         return res;
       };
@@ -861,7 +861,7 @@ export const mcpModule: Module = {
         checkArgs(t, args);
         // A connection for one sub-account cannot be pointed at another one (also by tools that leave location_id to the key).
         if (!c.agency && args.location_id !== undefined && args.location_id !== null && args.location_id !== '' && String(args.location_id) !== c.locationId)
-          return errorResult(new HttpError(403, 'Dieser Schlüssel gilt nur für einen Sub-Account'));
+          return errorResult(new HttpError(403, 'This key is valid for one sub-account only'));
         const rm = requestMeta(params);
         const can = clientCan(rm);
 
@@ -871,8 +871,8 @@ export const mcpModule: Module = {
           const pending = files.filter((x) => Number(x.f.size) > 0 && x.f.data === undefined);
           if (pending.length) {
             if (!can.upload)
-              throw new RpcError(ERR.missingCapability, 'Diese App kann diesem Konnektor keine Dateien senden – das Werkzeug wurde nicht ausgeführt (oder die Datei als data in Base64 mitgeben).', { requiredCapabilities: { extensions: { [EXT.files]: { upload: {} } } } }, 400, true);
-            for (const x of pending) if (Number(x.f.size) > maxFile(t, x.arg)) return { ...errorResult(new HttpError(413, `„${String(x.f.name ?? x.f.id).slice(0, 80)}“ ist zu groß (höchstens ${Math.round(maxFile(t, x.arg) / 1024 / 1024)} MB)`)) };
+              throw new RpcError(ERR.missingCapability, 'This app cannot send files to this connector – the tool has not been run (or the file has not been provided as Base64-encoded data).', { requiredCapabilities: { extensions: { [EXT.files]: { upload: {} } } } }, 400, true);
+            for (const x of pending) if (Number(x.f.size) > maxFile(t, x.arg)) return { ...errorResult(new HttpError(413, `“${String(x.f.name ?? x.f.id).slice(0, 80)}” is too large (maximum ${Math.round(maxFile(t, x.arg) / 1024 / 1024)} MB)`)) };
             if (new Set(files.map((x) => String(x.f.id))).size !== files.length) return errorResult(new HttpError(400, 'Zwei Dateien haben dieselbe id'));
             const digest = argsDigest(t.name, args);
             if (params.requestState === undefined) {
@@ -888,15 +888,15 @@ export const mcpModule: Module = {
               return { resultType: 'upload_required', content: [], uploads, requestState: up.id };
             }
             const up = typeof params.requestState === 'string' ? (await db.get<any>('SELECT * FROM mcp_uploads WHERE id = ?', params.requestState)) : null;
-            if (!up || up.principal !== principal || up.expires_at < now() || up.used) throw new RpcError(-32602, 'requestState ungültig, abgelaufen oder schon benutzt');
-            if (up.tool !== t.name || up.digest !== digest) throw new RpcError(-32602, 'Die Argumente passen nicht zum Upload');
+            if (!up || up.principal !== principal || up.expires_at < now() || up.used) throw new RpcError(-32602, 'requestState is invalid, has expired or has already been used');
+            if (up.tool !== t.name || up.digest !== digest) throw new RpcError(-32602, 'The arguments do not match the upload');
             const staged = (await db.all<any>('SELECT file_id, size, data FROM mcp_upload_files WHERE upload_id = ?', up.id));
             for (const x of pending) {
               const s = staged.find((r) => r.file_id === String(x.f.id));
               const buf: Buffer | null = s?.data ? Buffer.from(s.data) : null;
-              if (!buf || buf.length !== Number(x.f.size)) return errorResult(new HttpError(400, `Die Datei „${String(x.f.name ?? x.f.id).slice(0, 80)}“ ist nicht (vollständig) angekommen`));
+              if (!buf || buf.length !== Number(x.f.size)) return errorResult(new HttpError(400, `The file “${String(x.f.name ?? x.f.id).slice(0, 80)}” has not been received (in full)`));
               const want = isPlain(x.f.digest) ? String(x.f.digest.value ?? '') : '';
-              if (want && createHash('sha256').update(buf).digest('base64url') !== want.replace(/=+$/, '')) return errorResult(new HttpError(400, `Prüfsumme von „${String(x.f.name ?? x.f.id).slice(0, 80)}“ stimmt nicht`));
+              if (want && createHash('sha256').update(buf).digest('base64url') !== want.replace(/=+$/, '')) return errorResult(new HttpError(400, `The checksum for “${String(x.f.name ?? x.f.id).slice(0, 80)}” is incorrect`));
               args[x.arg] = { ...x.f, data: buf.toString('base64') };
             }
             if (!(await db.run('UPDATE mcp_uploads SET used = 1 WHERE id = ? AND used = 0', up.id)).changes) throw new RpcError(-32602, 'requestState schon benutzt');
@@ -918,7 +918,7 @@ export const mcpModule: Module = {
           const st = openState(app.config.secret, params.requestState);
           const valid = !!st && st.k === 'confirm' && st.p === principal && st.t === t.name && st.d === digest;
           const ans = valid ? confirmAnswer(t.name, params.inputResponses) : 'missing';
-          if (ans === 'no') return { content: [{ type: 'text', text: 'Nicht ausgeführt: Der Nutzer hat abgelehnt oder nicht bestätigt.' }], isError: true };
+          if (ans === 'no') return { content: [{ type: 'text', text: 'Not completed: The user has declined or has not confirmed.' }], isError: true };
           if (ans !== 'yes') return { resultType: 'input_required', inputRequests: { confirm: confirmRequest(t, args) }, requestState: sealState(app.config.secret, { p: principal, t: t.name, d: digest, k: 'confirm' }) };
         }
 
@@ -944,7 +944,7 @@ export const mcpModule: Module = {
           capabilities: { tools: { listChanged: false }, resources: {}, extensions: { [EXT.skills]: {}, [EXT.tasks]: {}, [EXT.files]: { upload: {} } } },
           _meta: { [META.serverInfo]: { name: 'gohigh', title: (await app.services.brandName?.()) ?? 'HyperLevel', version: APP_VERSION } },
           instructions:
-            'HyperLevel-CRM: Jedes Projekt ist ein Sub-Account (location_id) – starte mit ghl_list_projects. Die Skills (hyperlevel-basics u. a.) erklären die Abläufe. Schreibende Tools wirken sofort und landen im Protokoll; vor Senden, Löschen und Bezahlen fragt der Server nach.',
+            'HyperLevel-CRM: Each project is a sub-account (location_id) – start with ghl_list_projects. The skills (hyperlevel-basics, etc.) explain the processes. Writing tools take effect immediately and are logged; the server prompts you before sending, deleting or paying.',
           ttlMs: 3_600_000,
           cacheScope: 'public',
         });
@@ -953,7 +953,7 @@ export const mcpModule: Module = {
         const isNotification = msg && msg.id === undefined;
         const rm = requestMeta(msg?.params);
         try {
-          if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') throw new RpcError(-32600, 'Ungültige JSON-RPC-Anfrage');
+          if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') throw new RpcError(-32600, 'Invalid JSON-RPC request');
           // Modern request (version in _meta): the version must be one we speak and the routing headers must match the body.
           if (rm.version) {
             if (!MODERN_VERSIONS.includes(rm.version)) throw new RpcError(ERR.unsupportedVersion, 'Unsupported protocol version', { supported: SUPPORTED_VERSIONS, requested: rm.version }, 400);
@@ -972,10 +972,10 @@ export const mcpModule: Module = {
                 capabilities: { tools: { listChanged: false }, resources: {}, extensions: { [EXT.skills]: {} } },
                 serverInfo: { name: 'gohigh', title: (await app.services.brandName?.()) ?? 'HyperLevel', version: APP_VERSION },
                 instructions:
-                  (compact ? 'Kompaktmodus: Finde das passende Werkzeug mit ghl_search (Stichworte, z. B. „Kontakt anlegen“) und führe es mit ghl_execute {tool, arguments} aus. ' : '') +
+                  (compact ? 'Compact mode: Find the right tool using ghl_search (keywords, e.g. ‘Create contact’) and run it using ghl_execute {tool, arguments}. ' : '') +
                   (c.agency
-                    ? 'Agentur-CRM: Jedes Projekt ist ein Sub-Account (location_id). Starte mit ghl_list_projects. Schreibende Tools wirken sofort und landen im Protokoll. Social-Posts standardmäßig als Entwurf anlegen; ghl_send_message verschickt echt.'
-                    : `CRM eines einzelnen Sub-Accounts (location_id ${c.locationId}) – andere Sub-Accounts sind mit dieser Verbindung nicht erreichbar. Starte mit ghl_list_projects. Schreibende Tools wirken sofort und landen im Protokoll. Social-Posts standardmäßig als Entwurf anlegen; ghl_send_message verschickt echt.`),
+                    ? 'Agency CRM: Each project is a sub-account (location_id). Start with ghl_list_projects. Editing tools take effect immediately and are logged. Social media posts are created as draughts by default; ghl_send_message sends them as live posts.'
+                    : `CRM for a single sub-account (location_id ${c.locationId}) – other sub-accounts cannot be accessed via this connection. Start with ghl_list_projects. Write operations take effect immediately and are logged. Social posts are created as drafts by default; ghl_send_message sends them as live posts.`),
               };
               break;
             }
@@ -987,7 +987,7 @@ export const mcpModule: Module = {
               break;
             case 'tools/call': {
               const name = msg.params?.name;
-              if (typeof name !== 'string' || !name) throw new RpcError(-32602, 'Tool-Name fehlt (params.name)');
+              if (typeof name !== 'string' || !name) throw new RpcError(-32602, 'Tool name missing (params.name)');
               if (name === 'ghl_search') {
                 let a: Json;
                 try {
@@ -1001,14 +1001,14 @@ export const mcpModule: Module = {
               }
               if (name === 'ghl_execute') {
                 const a = msg.params?.arguments;
-                if (!isPlain(a) || typeof a.tool !== 'string' || !a.tool) throw new RpcError(-32602, 'Parameter „tool“ fehlt (Name aus ghl_search)');
-                if (a.tool === 'ghl_execute' || a.tool === 'ghl_search') throw new RpcError(-32602, 'ghl_execute ruft nur Fach-Tools auf');
+                if (!isPlain(a) || typeof a.tool !== 'string' || !a.tool) throw new RpcError(-32602, 'The ‘tool’ parameter is missing (name from ghl_search)');
+                if (a.tool === 'ghl_execute' || a.tool === 'ghl_search') throw new RpcError(-32602, 'ghl_execute only calls specialist tools');
                 let inner: unknown = a.arguments ?? {};
                 if (typeof inner === 'string') {
                   try {
                     inner = JSON.parse(inner);
                   } catch {
-                    throw new RpcError(-32602, 'Parameter „arguments“ muss ein Objekt sein');
+                    throw new RpcError(-32602, 'The ‘arguments’ parameter must be an object');
                   }
                 }
                 result = await callTool(a.tool, inner, msg.params);
@@ -1060,7 +1060,7 @@ export const mcpModule: Module = {
             }
             default:
               if (msg.method.startsWith('notifications/')) return null;
-              throw new RpcError(-32601, `Methode nicht unterstützt: ${msg.method}`, undefined, rm.version ? 404 : undefined);
+              throw new RpcError(-32601, `Method not supported: ${msg.method}`, undefined, rm.version ? 404 : undefined);
           }
           if (isNotification) return null;
           // Modern results always carry resultType (task, input_required and upload_required set their own).

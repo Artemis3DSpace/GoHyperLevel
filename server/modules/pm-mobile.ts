@@ -4,7 +4,7 @@ import { dayOf, json, statusesOf, todayIn, tzOf } from '../services/pm-core.js';
 import { bodyLocation, callRoute, clampInt, marks, ownLocation, scope } from '../services/mobile.js';
 
 /**
- * Planner on the phone (Android app, /api/mobile/pm/*): "Meine Aufgaben" across sub-accounts, status changes,
+ * Planner on the phone (Android app, /api/mobile/pm/*): "My responsibilities" across sub-accounts, status changes,
  * the timer (start/stop/status) and the notification list. Writes relay onto the regular /api/pm routes, so
  * rights, validation, events and the audit log are the same as in the web app.
  */
@@ -18,7 +18,7 @@ export const pmMobileModule: Module = {
     };
 
     const taskOut = async (t: any, names: Map<string, string>) => {
-      const st = t.status_id ? (await db.get<any>('SELECT name, category, color FROM pm_statuses WHERE id = ?', t.status_id)) : undefined;
+      const st = t.status_id ? (await db.get<any>('SELECT name, category, colour FROM pm_statuses WHERE id = ?', t.status_id)) : undefined;
       return {
         id: t.id,
         title: t.title,
@@ -69,16 +69,16 @@ export const pmMobileModule: Module = {
     });
 
     router.get('/api/mobile/pm/tasks/:id', 'user', async (ctx) => {
-      const loc = (await ownLocation(app, ctx, 'tasks', ctx.params.id, 'Aufgabe nicht gefunden'));
+      const loc = (await ownLocation(app, ctx, 'tasks', ctx.params.id, 'Task not found'));
       const r = await callRoute(app, ctx, 'GET', `/api/pm/tasks/${encodeURIComponent(ctx.params.id)}`, { locationId: loc.id });
       return { task: (await taskOut({ ...r.task, project_name: r.project.name, tags: JSON.stringify(r.task.tags) }, new Map([[loc.id, loc.name]]))), statuses: r.statuses.map((s: any) => ({ id: s.id, name: s.name, category: s.category, color: s.color })), subtasks: r.subtasks.map((s: any) => ({ id: s.id, title: s.title, done: s.done })), comments: r.comments.slice(-20).map((c: any) => ({ id: c.id, by: c.author_name, at: c.created_at, text: c.body })) };
     });
 
     router.post('/api/mobile/pm/tasks/:id/status', 'user', async (ctx) => {
       relay(ctx);
-      const loc = (await ownLocation(app, ctx, 'tasks', ctx.params.id, 'Aufgabe nicht gefunden'));
+      const loc = (await ownLocation(app, ctx, 'tasks', ctx.params.id, 'Task not found'));
       const b = ctx.body ?? {};
-      if (!b.status_id && !b.status && !b.category) throw bad('Status fehlt');
+      if (!b.status_id && !b.status && !b.category) throw bad('Status missing');
       const t = await callRoute(app, ctx, 'POST', `/api/pm/tasks/${encodeURIComponent(ctx.params.id)}/move`, { locationId: loc.id, body: { status_id: b.status_id, status: b.status, category: b.category } });
       const st = t.status ?? (await statusesOf(app, t.project_id)).find((s) => s.id === t.status_id);
       return { id: t.id, done: t.done, status: st?.name ?? null };
@@ -86,7 +86,7 @@ export const pmMobileModule: Module = {
 
     router.post('/api/mobile/pm/tasks/:id/comments', 'user', async (ctx) => {
       relay(ctx);
-      const loc = (await ownLocation(app, ctx, 'tasks', ctx.params.id, 'Aufgabe nicht gefunden'));
+      const loc = (await ownLocation(app, ctx, 'tasks', ctx.params.id, 'Task not found'));
       const body = str(ctx.body?.body, 'Kommentar', { required: true, max: 10_000 });
       const c = await callRoute(app, ctx, 'POST', `/api/pm/tasks/${encodeURIComponent(ctx.params.id)}/comments`, { locationId: loc.id, body: { body } });
       return { id: c.id, at: c.created_at };
@@ -111,7 +111,7 @@ export const pmMobileModule: Module = {
     router.post('/api/mobile/pm/timer/stop', 'user', async (ctx) => {
       relay(ctx);
       const r = (await db.get<any>('SELECT location_id FROM pm_time_entries WHERE user_id = ? AND ended_at IS NULL', ctx.user!.id));
-      if (!r) throw bad('Es läuft kein Timer');
+      if (!r) throw bad('There is no timer running');
       const loc = (await bodyLocation(app, ctx, r.location_id));
       const out = await callRoute(app, ctx, 'POST', '/api/pm/timer/stop', { locationId: loc.id, body: { note: ctx.body?.note } });
       return { seconds: out.entry?.seconds ?? 0, discarded: !!out.discarded, task_title: out.entry?.task_title ?? '' };

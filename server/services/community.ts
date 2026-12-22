@@ -165,14 +165,14 @@ export function sniffImage(buf: Buffer): (typeof IMAGE_TYPES)[number] | null {
 /** A `data:image/…;base64,…` upload → bytes, checked for size and real type. Throws a German message. */
 export function decodeImage(dataUrl: string, maxBytes = MAX_IMAGE_BYTES): { mime: string; buf: Buffer; ext: string } {
   const m = String(dataUrl ?? '').match(/^data:([\w/+.-]+);base64,([A-Za-z0-9+/=\s]+)$/);
-  if (!m) throw new Error('Bild konnte nicht gelesen werden');
-  if (!(IMAGE_TYPES as readonly string[]).includes(m[1])) throw new Error('Nur Bilder als PNG, JPG, GIF oder WebP');
+  if (!m) throw new Error('Image konnte not read will be');
+  if (!(IMAGE_TYPES as readonly string[]).includes(m[1])) throw new Error('Only images as PNG, JPG, GIF or WebP');
   // Rough size check before decoding (base64 is 4/3 of the bytes).
   if (m[2].length * 0.74 > maxBytes + 1024) throw new Error(`Image larger than ${Math.round(maxBytes / 1024 / 1024)} MB`);
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > maxBytes) throw new Error(`Image larger than ${Math.round(maxBytes / 1024 / 1024)} MB`);
   const real = sniffImage(buf);
-  if (!real || real !== m[1]) throw new Error('Dateiinhalt passt nicht zum Bildtyp');
+  if (!real || real !== m[1]) throw new Error('The file content does not match the image type');
   return { mime: real, buf, ext: { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' }[real] };
 }
 

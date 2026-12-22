@@ -64,7 +64,7 @@ function recurErr<T>(fn: () => T): T {
 
 export async function getSeries(app: App, locationId: string, seriesId: string): Promise<SeriesRow> {
   const s = (await app.db.get<SeriesRow>('SELECT * FROM appointment_series WHERE id = ? AND location_id = ?', seriesId, locationId));
-  if (!s) throw notFound('Serie nicht gefunden');
+  if (!s) throw notFound('Series not found');
   return s;
 }
 
@@ -75,7 +75,7 @@ export function seriesOut(s: SeriesRow) {
 
 const calOf = async (app: App, locationId: string, calendarId: string) => {
   const cal = parseJson((await app.db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ? AND location_id = ?', calendarId, locationId)), ['availability', 'settings']);
-  if (!cal) throw bad('Kalender fehlt');
+  if (!cal) throw bad('Calendar is missing');
   return cal;
 };
 
@@ -110,7 +110,7 @@ export async function generate(app: App, s: SeriesRow, o: { until?: string; incl
       end_at: endOf(s, d).toISOString(),
       status: s.blocked ? 'blocked' : 'confirmed',
       notes: s.notes,
-      source: 'Serie',
+      source: 'Series',
       manage_token: token(18),
       reminder_sent: 0,
       created_at: now(),
@@ -161,14 +161,14 @@ export interface SeriesInput {
 export async function previewSeries(app: App, locationId: string, b: SeriesInput) {
   const cal = (await calOf(app, locationId, String(b.calendar_id ?? '')));
   const start = new Date(String(b.start ?? ''));
-  if (Number.isNaN(start.getTime())) throw bad('Ungültige Startzeit');
+  if (Number.isNaN(start.getTime())) throw bad('Invalid start time');
   const rule0 = recurErr(() => cleanApptRecurrence(b.recurrence));
-  if (!rule0) throw bad('Wiederholung fehlt');
+  if (!rule0) throw bad('Recurrence is missing');
   const first = ymdInTz(start, cal.timezone);
   const rule = recurErr(() => anchorRule(rule0, first));
   const shape = { start_time: hmInTz(start, cal.timezone), timezone: cal.timezone, duration: duration(b.duration, cal.duration) };
   const dates = seriesDates(rule, first, horizonEnd(cal.timezone), MAX_BATCH);
-  if (!dates.length) throw bad('Diese Wiederholung ergibt keinen Termin');
+  if (!dates.length) throw bad('This recurrence produces no appointment');
   const occurrences = dates.map((d) => ({ date: d, start_at: startOf(shape, d).toISOString(), end_at: endOf(shape, d).toISOString() }));
   // Blocked times only clash with appointments; the bookable hours and limits do not apply to them.
   const conflicts = (await asyncMap(occurrences, async (o) => ({ ...o, issues: (await checkTime(app, cal, o.start_at, o.end_at)).filter((i) => !b.blocked || ['appointment', 'blocked', 'person'].includes(i.kind)) })))
@@ -180,7 +180,7 @@ export async function previewSeries(app: App, locationId: string, b: SeriesInput
 export async function createSeries(app: App, locationId: string, b: SeriesInput, by: { userId?: string | null } = {}) {
   const p = (await previewSeries(app, locationId, b));
   if (p.conflicts.length && b.force !== true) {
-    throw new HttpError(409, p.conflicts.length === 1 ? 'Ein Termin der Serie überschneidet sich' : `${p.conflicts.length} Termine der Serie überschneiden sich`, {
+    throw new HttpError(409, p.conflicts.length === 1 ? 'An appointment in the series overlaps' : `${p.conflicts.length} Termine der Serie überschneiden sich`, {
       conflicts: p.conflicts.slice(0, 50),
     });
   }
@@ -190,10 +190,10 @@ export async function createSeries(app: App, locationId: string, b: SeriesInput,
   if (!blocked) {
     if (b.contact_id) {
       const c = (await getContact(app, locationId, String(b.contact_id)));
-      if (!c) throw bad('Kontakt nicht gefunden');
+      if (!c) throw bad('Contact not found');
       contact = { id: c.id };
     } else if (b.contact && typeof b.contact === 'object' && !Array.isArray(b.contact)) contact = b.contact as Record<string, any>;
-    else throw bad('Kontakt fehlt');
+    else throw bad('Contact is missing');
   }
   const seriesId = id();
   const rrule = toRrule(rule);
@@ -241,7 +241,7 @@ export async function createSeries(app: App, locationId: string, b: SeriesInput,
         end_at: endOf(row, firstDay).toISOString(),
         status: 'blocked',
         notes: row.notes,
-        source: 'Serie',
+        source: 'Series',
         manage_token: token(18),
         created_at: at,
         series_id: seriesId,
@@ -255,7 +255,7 @@ export async function createSeries(app: App, locationId: string, b: SeriesInput,
         start: start.toISOString(),
         contact: contact!,
         notes: row.notes,
-        source: 'Serie',
+        source: 'Series',
         skipCheck: true,
         extra: { series_id: seriesId, recurrence: rrule, occurrence_date: firstDay },
       }));
@@ -319,12 +319,12 @@ async function notifySeries(app: App, s: SeriesRow, cal: CalendarRow, what: 'boo
       ? `${hello}deine Terminserie „${cal.name}“ ist${fromDay ? ` ab dem ${formatInTz(zonedToUtc(fromDay, '12:00', cal.timezone), cal.timezone, { hour: undefined, minute: undefined })}` : ''} abgesagt.\n\nEinen neuen Termin findest du hier: ${app.baseUrl()}/book/${cal.slug}\n\n${loc.name}`
       : `${hello}${what === 'booked' ? 'deine Terminserie ist gebucht' : 'deine Terminserie wurde geändert'}: „${cal.name}“, ${rule} um ${s.start_time} Uhr (${cal.timezone}).${list ? `\n\nDie nächsten Termine:\n${list}` : ''}\n\nJeden Termin kannst du einzeln verwalten oder absagen – der Link steht in der Erinnerung vor dem Termin.${next[0] ? `\nNächster Termin: ${app.baseUrl()}/book/manage/${next[0].manage_token}` : ''}\n\n${loc.name}`;
   const subject = what === 'cancelled' ? `Terminserie abgesagt: ${cal.name}` : what === 'booked' ? `Terminserie bestätigt: ${cal.name}` : `Terminserie geändert: ${cal.name}`;
-  await sendToContact(app, s.location_id, { contactId: c.id, channel: 'email', subject, body, source: 'Terminbestätigung', ignoreDnd: true });
+  await sendToContact(app, s.location_id, { contactId: c.id, channel: 'email', subject, body, source: 'Appointment confirmation', ignoreDnd: true });
 }
 
 const occurrenceOf = async (app: App, s: SeriesRow, appointmentId: unknown) => {
   const a = (await app.db.get<any>('SELECT * FROM appointments WHERE id = ? AND series_id = ? AND location_id = ?', String(appointmentId ?? ''), s.id, s.location_id));
-  if (!a) throw bad('Termin gehört nicht zu dieser Serie');
+  if (!a) throw bad('The appointment does not belong to this series');
   return a;
 };
 
@@ -382,7 +382,7 @@ export interface SeriesPatch {
 /** Changes a series: "single" (one appointment, it becomes an exception), "following" (splits the series) or "all". */
 export async function updateSeries(app: App, locationId: string, seriesId: string, b: SeriesPatch) {
   const s = (await getSeries(app, locationId, seriesId));
-  if (s.status === 'cancelled') throw new HttpError(409, 'Diese Serie ist abgesagt');
+  if (s.status === 'cancelled') throw new HttpError(409, 'This series is cancelled');
   const scope = (SCOPES.includes(b.scope as Scope) ? b.scope : 'all') as Scope;
   if (b.start_time !== undefined && !HM.test(String(b.start_time))) throw bad('Uhrzeit als HH:MM angeben');
   const dur = b.duration !== undefined ? duration(b.duration, s.duration) : s.duration;
@@ -410,7 +410,7 @@ export async function updateSeries(app: App, locationId: string, seriesId: strin
   let rule = ruleOf(s);
   if (b.recurrence !== undefined) {
     const r = recurErr(() => cleanApptRecurrence(b.recurrence));
-    if (!r) throw bad('Wiederholung fehlt – zum Beenden die Serie absagen');
+    if (!r) throw bad('Recurrence is missing; to end it, cancel the series');
     rule = r;
   }
   const prev = { start_time: s.start_time, timezone: s.timezone, duration: s.duration };

@@ -13,18 +13,18 @@ import { createTask, decorate, getTask, updateTask, resolveStatus, type TaskOut,
  */
 
 export const TRIGGERS: Record<string, string> = {
-  'task.status_changed': 'Status geändert',
-  'task.completed': 'Aufgabe erledigt',
-  'task.overdue': 'Aufgabe überfällig',
-  'task.created': 'Aufgabe angelegt',
-  'task.assigned': 'Aufgabe zugewiesen',
+  'task.status_changed': 'Status changed',
+  'task.completed': 'Task completed',
+  'task.overdue': 'Task overdue',
+  'task.created': 'Task created',
+  'task.assigned': 'Task assigned',
 };
 export const ACTIONS: Record<string, string> = {
-  create_task: 'Aufgabe anlegen (aus Vorlage)',
+  create_task: 'Create task (from template)',
   move_status: 'Status setzen',
   assign: 'Zuweisen',
-  set_priority: 'Priorität setzen',
-  add_tag: 'Tag hinzufügen',
+  set_priority: 'Set priority',
+  add_tag: 'Add tag',
   notify: 'Benachrichtigen',
 };
 export const MAX_DEPTH = 3;
@@ -87,7 +87,7 @@ export async function saveTaskTemplate(app: App, locationId: string, b: any, act
 }
 
 export async function deleteTemplate(app: App, locationId: string, templateId: string) {
-  if (!(await app.db.run('DELETE FROM pm_templates WHERE id = ? AND location_id = ?', templateId, locationId)).changes) throw notFound('Vorlage nicht gefunden');
+  if (!(await app.db.run('DELETE FROM pm_templates WHERE id = ? AND location_id = ?', templateId, locationId)).changes) throw notFound('Template not found');
   return { ok: true };
 }
 
@@ -122,8 +122,8 @@ const cleanConditions = (b: any): Record<string, any> => {
 };
 
 async function cleanActions(app: App, locationId: string, input: unknown): Promise<Record<string, any>[]> {
-  if (!Array.isArray(input) || !input.length) throw bad('Mindestens eine Aktion');
-  if (input.length > 10) throw bad('Höchstens 10 Aktionen je Regel');
+  if (!Array.isArray(input) || !input.length) throw bad('At least one action');
+  if (input.length > 10) throw bad('At most 10 actions per rule');
   return (await asyncMap(input, async (a: any, i) => {
     const type = String(a?.type ?? '');
     if (!(type in ACTIONS)) throw bad(`Aktion ${i + 1}: unbekannter Typ`);
@@ -169,7 +169,7 @@ async function cleanRule(app: App, locationId: string, b: any, cur?: AutomationR
   const out: Record<string, any> = {};
   if (b.name !== undefined || !cur) out.name = str(b.name, 'Name', { required: true, max: 120 });
   if (b.trigger !== undefined || !cur) {
-    if (!(String(b.trigger) in TRIGGERS)) throw bad('Auslöser: Status geändert, erledigt, überfällig, angelegt oder zugewiesen');
+    if (!(String(b.trigger) in TRIGGERS)) throw bad('Trigger: status changed, done, overdue, created or assigned');
     out.trigger = String(b.trigger);
   }
   if (b.project_id !== undefined) out.project_id = b.project_id ? (await getProject(app, locationId, String(b.project_id))).id : null;
@@ -192,14 +192,14 @@ export async function createAutomation(app: App, locationId: string, b: any, act
 
 export async function updateAutomation(app: App, locationId: string, id: string, b: any): Promise<AutomationRow> {
   const cur = (await app.db.get<any>('SELECT * FROM pm_automations WHERE id = ? AND location_id = ?', id, locationId));
-  if (!cur) throw notFound('Automation nicht gefunden');
+  if (!cur) throw notFound('Automation not found');
   const f = await cleanRule(app, locationId, b, outRow(cur));
   if (Object.keys(f).length) await app.db.update('pm_automations', cur.id, { ...f, updated_at: now() });
   return outRow((await app.db.get('SELECT * FROM pm_automations WHERE id = ?', cur.id)));
 }
 
 export async function deleteAutomation(app: App, locationId: string, id: string) {
-  if (!(await app.db.run('DELETE FROM pm_automations WHERE id = ? AND location_id = ?', id, locationId)).changes) throw notFound('Automation nicht gefunden');
+  if (!(await app.db.run('DELETE FROM pm_automations WHERE id = ? AND location_id = ?', id, locationId)).changes) throw notFound('Automation not found');
   return { ok: true };
 }
 
@@ -224,11 +224,11 @@ async function runActions(app: App, locationId: string, rule: AutomationRow, tas
   for (const a of rule.actions) {
     switch (a.type) {
       case 'create_task': {
-        let data: TaskTemplateData = { title: String(a.title ?? 'Aufgabe'), description: a.description, priority: a.priority, tags: a.tags, estimate_minutes: a.estimate_minutes, due_in_days: a.due_in_days, checklist: a.checklist, subtasks: a.subtasks };
+        let data: TaskTemplateData = { title: String(a.title ?? 'Task'), description: a.description, priority: a.priority, tags: a.tags, estimate_minutes: a.estimate_minutes, due_in_days: a.due_in_days, checklist: a.checklist, subtasks: a.subtasks };
         if (a.template_id) {
           const row = (await app.db.get<any>(`SELECT data FROM pm_templates WHERE id = ? AND location_id = ? AND kind = 'task'`, a.template_id, locationId));
-          if (!row) throw new Error('Aufgabenvorlage nicht mehr vorhanden');
-          data = { ...json<TaskTemplateData>(row.data, { title: 'Aufgabe' }), ...(a.due_in_days !== undefined ? { due_in_days: a.due_in_days } : {}) };
+          if (!row) throw new Error('Task template no longer exists');
+          data = { ...json<TaskTemplateData>(row.data, { title: 'Task' }), ...(a.due_in_days !== undefined ? { due_in_days: a.due_in_days } : {}) };
         }
         // "{{title}}" in the text refers to the task that triggered the rule.
         const fill = (s?: string) => (s ? s.replace(/\{\{\s*title\s*\}\}/g, task.title) : s);
@@ -246,7 +246,7 @@ async function runActions(app: App, locationId: string, rule: AutomationRow, tas
       }
       case 'assign': {
         const u = a.user_id === 'creator' ? current.created_by : a.user_id;
-        if (!u || !(await team(app, locationId)).some((p) => p.id === u)) throw new Error('Person nicht gefunden');
+        if (!u || !(await team(app, locationId)).some((p) => p.id === u)) throw new Error('Person not found');
         current = (await updateTask(app, locationId, current.id, a.mode === 'set' ? { assignees: [u] } : { add_assignees: [u] }, actor, opts));
         break;
       }

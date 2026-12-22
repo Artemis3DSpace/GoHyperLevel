@@ -433,7 +433,7 @@ export const HQ_TEMPLATE: BuiltinTemplate = {
   id: 'saas-hq',
   name: 'Software- & SaaS-Firma (HQ)',
   description:
-    'Für eine kleine Software-Firma, die sich selbst mit der App führt: Kunden-Pipeline (Warteliste → Testphase → Kunde → Gekündigt), Agentur-Partner und Presse, Formulare mit Double-Opt-in, Onboarding- und Rückgewinnungs-Workflows, Support mit SLA und Hilfe-Center, Community, CEO-Cockpit und wiederkehrende Routinen.',
+    'For a small software company that runs itself on the app: customer pipeline (Waitlist → Trial → Customer → Churned), agency partners and press, forms with double opt-in, onboarding and win-back workflows, support with SLA and help centre, community, CEO cockpit and recurring routines.',
   snapshot: { version: 1, custom_fields, tags, pipelines, calendars: [], forms, funnels: [], workflows, templates, products, community_groups },
   extras: { helpdesk, kb, dashboards, routines },
 };

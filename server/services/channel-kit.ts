@@ -432,7 +432,7 @@ export async function serveMedia(fetcher: FetchLike, url: string, opts: { allowH
     try {
       u = new URL(target);
     } catch {
-      throw new HttpError(400, 'Ungültige Medien-Adresse');
+      throw new HttpError(400, 'Invalid media address');
     }
     if (u.protocol !== 'https:' || !opts.allowHost(u.hostname.toLowerCase())) throw new HttpError(400, 'Unerwartete Medien-Adresse');
     try {
@@ -445,11 +445,11 @@ export async function serveMedia(fetcher: FetchLike, url: string, opts: { allowH
     target = new URL(next, target).toString();
     r = undefined;
   }
-  if (!r) throw new HttpError(502, 'Datei nicht abrufbar (zu viele Weiterleitungen)');
-  if (!r.ok) throw new HttpError(r.status === 404 ? 404 : 502, r.status === 404 ? 'Datei nicht mehr verfügbar' : `Datei nicht abrufbar (${r.status})`);
-  if (Number(r.headers.get('content-length') || 0) > MEDIA_MAX) throw new HttpError(413, 'Datei zu groß für die Vorschau');
+  if (!r) throw new HttpError(502, 'File not retrievable (too many redirects)');
+  if (!r.ok) throw new HttpError(r.status === 404 ? 404 : 502, r.status === 404 ? 'File not more available' : `Datei nicht abrufbar (${r.status})`);
+  if (Number(r.headers.get('content-length') || 0) > MEDIA_MAX) throw new HttpError(413, 'File too large for the preview');
   const buf = Buffer.from(await r.arrayBuffer());
-  if (buf.length > MEDIA_MAX) throw new HttpError(413, 'Datei zu groß für die Vorschau');
+  if (buf.length > MEDIA_MAX) throw new HttpError(413, 'File too large for the preview');
   const type = (opts.mime || r.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim().toLowerCase();
   const inline = inlineMime(type);
   const filename = String(opts.filename || 'datei').replace(/[^\w.\- ]+/g, '_').slice(0, 100);

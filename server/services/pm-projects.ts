@@ -130,20 +130,20 @@ async function cleanProject(app: App, locationId: string, b: any, cur?: ProjectR
   if (b.description !== undefined) out.description = str(b.description, 'Beschreibung', { max: 20_000 });
   if (b.color !== undefined) out.color = cleanColor(b.color, cur?.color ?? '#2563eb');
   if (b.status !== undefined) {
-    if (!PROJECT_STATES.includes(b.status)) throw bad('Status: aktiv, pausiert, abgeschlossen oder archiviert');
-    if (cur?.is_default && b.status === 'archived') throw bad('Das Projekt „Allgemein“ lässt sich nicht archivieren');
+    if (!PROJECT_STATES.includes(b.status)) throw bad('Status: aktiv, pausiert, abgeschlossen or archiviert');
+    if (cur?.is_default && b.status === 'archived') throw bad('The “General” project cannot be archived');
     out.status = b.status;
   }
   Object.assign(out, await cleanLinks(app, locationId, b, cur));
   if (b.owner_id !== undefined) {
     out.owner_id = b.owner_id ? String(b.owner_id) : null;
-    if (out.owner_id && !isTeamMember(app, locationId, out.owner_id)) throw bad('Verantwortliche Person nicht gefunden');
+    if (out.owner_id && !isTeamMember(app, locationId, out.owner_id)) throw bad('Person responsible not found');
   }
   if (b.start_at !== undefined) out.start_at = normDate(b.start_at, 'Start');
   if (b.due_at !== undefined) out.due_at = normDate(b.due_at, 'Ende');
   const s = out.start_at !== undefined ? out.start_at : cur?.start_at;
   const e = out.due_at !== undefined ? out.due_at : cur?.due_at;
-  if (s && e && s > e) throw bad('Der Start liegt nach dem Ende');
+  if (s && e && s > e) throw bad('The start is after the end');
   if (b.portal_visible !== undefined) out.portal_visible = b.portal_visible ? 1 : 0;
   if (b.billable !== undefined) out.billable = b.billable ? 1 : 0;
   if (b.skip_weekends !== undefined) out.skip_weekends = b.skip_weekends ? 1 : 0;
@@ -151,7 +151,7 @@ async function cleanProject(app: App, locationId: string, b: any, cur?: ProjectR
     if (b.hourly_rate_cents === null || b.hourly_rate_cents === '') out.hourly_rate_cents = null;
     else {
       const n = Math.round(Number(b.hourly_rate_cents));
-      if (!Number.isFinite(n) || n < 0 || n > 10_000_000) throw bad('Stundensatz: Cent zwischen 0 und 10.000.000');
+      if (!Number.isFinite(n) || n < 0 || n > 10_000_000) throw bad('Hourly rate: cents between 0 and 10,000,000');
       out.hourly_rate_cents = n;
     }
   }
@@ -170,7 +170,7 @@ export async function templateOf(app: App, locationId: string, key: string): Pro
   const built = builtinTemplate(key);
   if (built) return { data: built.data, key: built.key };
   const row = (await app.db.get<any>(`SELECT * FROM pm_templates WHERE id = ? AND location_id = ? AND kind = 'project'`, key, locationId));
-  if (!row) throw notFound('Vorlage nicht gefunden');
+  if (!row) throw notFound('Template not found');
   return { data: cleanTemplateData(json(row.data, {})), key: row.id };
 }
 
@@ -218,7 +218,7 @@ export async function updateProject(app: App, locationId: string, projectId: str
 export async function deleteProject(app: App, locationId: string, projectId: string, tasks: 'move' | 'delete', actor: Actor) {
   const { db } = app;
   const p = (await getProject(app, locationId, projectId));
-  if (p.is_default) throw bad('Das Projekt „Allgemein“ lässt sich nicht löschen');
+  if (p.is_default) throw bad('The “General” project cannot be deleted');
   const home = await ensureDefaultProject(app, locationId);
   if (tasks === 'delete') {
     const files = (await db.all<{ file: string | null }>(`SELECT a.file FROM pm_attachments a JOIN tasks t ON t.id = a.task_id WHERE t.project_id = ? AND a.file IS NOT NULL`, p.id));
@@ -261,12 +261,12 @@ export async function saveProjectTemplate(app: App, locationId: string, projectI
 const MAX_STATUSES = 20;
 
 function assertCategories(list: Pick<StatusRow, 'category'>[]) {
-  if (!list.some((s) => s.category === 'todo')) throw bad('Ein Projekt braucht mindestens einen Status „Zu erledigen“');
-  if (!list.some((s) => s.category === 'done')) throw bad('Ein Projekt braucht mindestens einen Status „Erledigt“');
+  if (!list.some((s) => s.category === 'todo')) throw bad('A project needs at least one “To do” status');
+  if (!list.some((s) => s.category === 'done')) throw bad('A project needs at least one “Done” status');
 }
 
 const cleanCategory = (v: unknown): StatusCategory => {
-  if (!STATUS_CATEGORIES.includes(v as StatusCategory)) throw bad('Kategorie: todo, active oder done');
+  if (!STATUS_CATEGORIES.includes(v as StatusCategory)) throw bad('Category: todo, active or done');
   return v as StatusCategory;
 };
 
@@ -275,7 +275,7 @@ export async function addStatus(app: App, locationId: string, projectId: string,
   const list = (await statusesOf(app, p.id));
   if (list.length >= MAX_STATUSES) throw bad(`Höchstens ${MAX_STATUSES} Status je Projekt`);
   const name = str(b.name, 'Name', { required: true, max: 60 });
-  if (list.some((s) => s.name.toLowerCase() === name.toLowerCase())) throw bad('Diesen Status gibt es schon');
+  if (list.some((s) => s.name.toLowerCase() === name.toLowerCase())) throw bad('This status already exists');
   const category = cleanCategory(b.category ?? 'active');
   // New statuses go in front of the first "done" one so "Erledigt" stays last.
   const doneAt = list.findIndex((s) => s.category === 'done');
@@ -290,12 +290,12 @@ export async function addStatus(app: App, locationId: string, projectId: string,
 
 export async function updateStatus(app: App, locationId: string, statusId: string, b: any): Promise<StatusRow> {
   const s = (await app.db.get<StatusRow>('SELECT * FROM pm_statuses WHERE id = ? AND location_id = ?', statusId, locationId));
-  if (!s) throw notFound('Status nicht gefunden');
+  if (!s) throw notFound('Status not found');
   const list = (await statusesOf(app, s.project_id));
   const patch: Record<string, any> = {};
   if (b.name !== undefined) {
     patch.name = str(b.name, 'Name', { required: true, max: 60 });
-    if (list.some((x) => x.id !== s.id && x.name.toLowerCase() === patch.name.toLowerCase())) throw bad('Diesen Status gibt es schon');
+    if (list.some((x) => x.id !== s.id && x.name.toLowerCase() === patch.name.toLowerCase())) throw bad('This status already exists');
   }
   if (b.color !== undefined) patch.color = cleanColor(b.color, s.color);
   if (b.category !== undefined) patch.category = cleanCategory(b.category);
@@ -314,7 +314,7 @@ export async function updateStatus(app: App, locationId: string, statusId: strin
 /** Removes a status; its tasks go to `moveTo` (required when there are any, and it must be in the same project). */
 export async function deleteStatus(app: App, locationId: string, statusId: string, moveTo?: string) {
   const s = (await app.db.get<StatusRow>('SELECT * FROM pm_statuses WHERE id = ? AND location_id = ?', statusId, locationId));
-  if (!s) throw notFound('Status nicht gefunden');
+  if (!s) throw notFound('Status not found');
   const list = (await statusesOf(app, s.project_id));
   assertCategories(list.filter((x) => x.id !== s.id));
   const used = Number((await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tasks WHERE status_id = ?', s.id))?.n);
@@ -352,7 +352,7 @@ export async function sectionsOf(app: App, projectId: string) {
 export async function addSection(app: App, locationId: string, projectId: string, b: any) {
   const p = (await getProject(app, locationId, projectId));
   const list = (await sectionsOf(app, p.id));
-  if (list.length >= 100) throw bad('Höchstens 100 Abschnitte je Projekt');
+  if (list.length >= 100) throw bad('At most 100 sections per project');
   const row = { id: newId(), location_id: locationId, project_id: p.id, name: str(b.name, 'Name', { required: true, max: 120 }), position: list.length, created_at: now() };
   await app.db.insert('pm_sections', row);
   return { id: row.id, project_id: p.id, name: row.name, position: row.position };
@@ -360,7 +360,7 @@ export async function addSection(app: App, locationId: string, projectId: string
 
 export async function updateSection(app: App, locationId: string, sectionId: string, b: any) {
   const s = (await app.db.get<any>('SELECT * FROM pm_sections WHERE id = ? AND location_id = ?', sectionId, locationId));
-  if (!s) throw notFound('Abschnitt nicht gefunden');
+  if (!s) throw notFound('Section not found');
   const patch: Record<string, any> = {};
   if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true, max: 120 });
   if (b.position !== undefined && Number.isFinite(Number(b.position))) patch.position = Math.round(Number(b.position));
@@ -370,7 +370,7 @@ export async function updateSection(app: App, locationId: string, sectionId: str
 
 export async function deleteSection(app: App, locationId: string, sectionId: string) {
   const s = (await app.db.get<any>('SELECT * FROM pm_sections WHERE id = ? AND location_id = ?', sectionId, locationId));
-  if (!s) throw notFound('Abschnitt nicht gefunden');
+  if (!s) throw notFound('Section not found');
   await app.db.tx(async () => {
     await app.db.run('UPDATE tasks SET section_id = NULL WHERE section_id = ?', s.id);
     await app.db.run('DELETE FROM pm_sections WHERE id = ?', s.id);
@@ -392,14 +392,14 @@ export async function reorderSections(app: App, locationId: string, projectId: s
 
 export async function addField(app: App, locationId: string, b: any): Promise<FieldRow> {
   const label = str(b.label, 'Bezeichnung', { required: true, max: 80 });
-  const key = (str(b.key, 'Schlüssel', { max: 40 }) || label.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')).slice(0, 40);
-  if (!/^[a-z0-9_]+$/.test(key)) throw bad('Schlüssel nur a-z, 0-9 und _');
+  const key = (str(b.key, 'Key', { max: 40 }) || label.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')).slice(0, 40);
+  if (!/^[a-z0-9_]+$/.test(key)) throw bad('Key only a-z, 0-9 and _');
   const projectId = b.project_id ? (await getProject(app, locationId, String(b.project_id))).id : null;
-  if ((await app.db.get('SELECT 1 AS x FROM pm_custom_fields WHERE location_id = ? AND key = ? AND (project_id IS NULL OR project_id IS ?)', locationId, key, projectId))) throw bad('Dieses Feld gibt es schon');
-  if (projectId === null && (await app.db.get('SELECT 1 AS x FROM pm_custom_fields WHERE location_id = ? AND key = ?', locationId, key))) throw bad('Dieses Feld gibt es schon');
+  if ((await app.db.get('SELECT 1 AS x FROM pm_custom_fields WHERE location_id = ? AND key = ? AND (project_id IS NULL OR project_id IS ?)', locationId, key, projectId))) throw bad('This field already exists');
+  if (projectId === null && (await app.db.get('SELECT 1 AS x FROM pm_custom_fields WHERE location_id = ? AND key = ?', locationId, key))) throw bad('This field already exists');
   const type = FIELD_TYPES.includes(b.type) ? b.type : 'text';
   const options = type === 'select' ? (Array.isArray(b.options) ? b.options.map((o: unknown) => String(o).trim().slice(0, 80)).filter(Boolean).slice(0, 50) : []) : [];
-  if (type === 'select' && !options.length) throw bad('Auswahlfeld: mindestens eine Option');
+  if (type === 'select' && !options.length) throw bad('Choice field: at least one option');
   const row = { id: newId(), location_id: locationId, project_id: projectId, key, label, type, options, position: Number((await app.db.get<{ m: number | null }>('SELECT MAX(position) AS m FROM pm_custom_fields WHERE location_id = ?', locationId))?.m ?? 0) + 1, created_at: now() };
   await app.db.insert('pm_custom_fields', row);
   return row as FieldRow;
@@ -407,12 +407,12 @@ export async function addField(app: App, locationId: string, b: any): Promise<Fi
 
 export async function updateField(app: App, locationId: string, fieldId: string, b: any): Promise<FieldRow> {
   const f = (await app.db.get<any>('SELECT * FROM pm_custom_fields WHERE id = ? AND location_id = ?', fieldId, locationId));
-  if (!f) throw notFound('Feld nicht gefunden');
+  if (!f) throw notFound('Field not found');
   const patch: Record<string, any> = {};
   if (b.label !== undefined) patch.label = str(b.label, 'Bezeichnung', { required: true, max: 80 });
   if (b.options !== undefined && f.type === 'select') {
     patch.options = (Array.isArray(b.options) ? b.options : []).map((o: unknown) => String(o).trim().slice(0, 80)).filter(Boolean).slice(0, 50);
-    if (!patch.options.length) throw bad('Auswahlfeld: mindestens eine Option');
+    if (!patch.options.length) throw bad('Choice field: at least one option');
   }
   if (b.position !== undefined && Number.isFinite(Number(b.position))) patch.position = Math.round(Number(b.position));
   await app.db.update('pm_custom_fields', f.id, patch);
@@ -422,7 +422,7 @@ export async function updateField(app: App, locationId: string, fieldId: string,
 
 export async function deleteField(app: App, locationId: string, fieldId: string) {
   const f = (await app.db.get<any>('SELECT * FROM pm_custom_fields WHERE id = ? AND location_id = ?', fieldId, locationId));
-  if (!f) throw notFound('Feld nicht gefunden');
+  if (!f) throw notFound('Field not found');
   await app.db.tx(async () => {
     // The values stay in the tasks' JSON but are no longer shown; clean them so a new field with the same key starts empty.
     await app.db.run(`UPDATE tasks SET custom = json_remove(custom, ?) WHERE location_id = ? AND json_extract(custom, ?) IS NOT NULL`, `$.${f.key}`, locationId, `$.${f.key}`);

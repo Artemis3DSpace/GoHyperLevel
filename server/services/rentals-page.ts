@@ -40,7 +40,7 @@ export async function rentalBookingPage(app: App, cal: CalendarRow, r: RentalRow
     <div><label for="rg-to">${r.unit === 'night' ? 'Abreise' : 'Letzter Tag'}</label><input id="rg-to" type="date"></div>
     ${r.quantity > 1 ? `<div><label for="rg-qty">Anzahl</label><select id="rg-qty"></select></div>` : ''}
   </div>
-  <div class="rg-head"><button type="button" class="btn secondary rg-nav" id="rg-prev" aria-label="Vorheriger Monat">←</button><h2 id="rg-month" aria-live="polite"></h2><button type="button" class="btn secondary rg-nav" id="rg-next" aria-label="Nächster Monat">→</button></div>
+  <div class="rg-head"><button type="button" class="btn secondary rg-nav" id="rg-prev" aria-label="Vorheriger Monat">←</button><h2 id="rg-month" aria-live="polite"></h2><button type="button" class="btn secondary rg-nav" id="rg-next" aria-label="Next month">→</button></div>
   <div class="rg-grid" id="rg-grid" role="grid" aria-label="Freie Tage"></div>
   <p class="muted" style="font-size:13px;margin:6px 0 0">${r.unit === 'night' ? 'Anreise und Abreise antippen. Die Zahl zeigt, wie viele für diese Nacht frei sind.' : 'Ersten und letzten Tag antippen. Die Zahl zeigt, wie viele an dem Tag frei sind.'}</p>
   <div class="rg-sum" id="rg-sum" aria-live="polite">Bitte einen Zeitraum wählen.</div>
@@ -102,7 +102,7 @@ export async function rentalBookingPage(app: App, cal: CalendarRow, r: RentalRow
   return publicPage({ title: `${cal.name} – ${loc.name}`, body, color: cal.color, embed });
 }
 
-const statusText: Record<BookingRow['status'], string> = { pending: 'wartet auf die Zahlung', confirmed: 'bestätigt', expired: 'Reservierung abgelaufen', refunded: 'erstattet', cancelled: 'abgesagt' };
+const statusText: Record<BookingRow['status'], string> = { pending: 'wartet auf die Zahlung', confirmed: 'confirmed', expired: 'Reservierung abgelaufen', refunded: 'erstattet', cancelled: 'abgesagt' };
 
 /** After the pay page: paid → booked; still open → the reservation's time; lapsed → book again. */
 export async function rentalPaidPage(app: App, cal: CalendarRow, r: RentalRow, b: BookingRow, cancelled: boolean) {
@@ -126,7 +126,7 @@ export function rentalManagePage(app: App, a: any, cal: CalendarRow, r: RentalRo
   <h1>${escapeHtml(cal.name)}${b && b.qty > 1 ? ` ×${b.qty}` : ''}</h1>
   <p>${what}</p>
   ${b?.total_cents ? `<p class="muted">${b.paid_at ? 'Bezahlt' : 'Betrag'}: ${escapeHtml(centsToMoney(b.total_cents, b.currency))}${b.deposit_cents ? ` (davon Kaution ${escapeHtml(centsToMoney(b.deposit_cents, b.currency))})` : ''}</p>` : ''}
-  <p>Status: <strong>${cancelled ? 'abgesagt' : 'bestätigt'}</strong></p>
+  <p>Status: <strong>${cancelled ? 'abgesagt' : 'confirmed'}</strong></p>
   ${cancelled ? `<a class="btn" href="/book/rent/${escapeHtml(cal.slug)}">Neu buchen</a>` : `${noscriptNotice('die Buchung abzusagen')}<div class="row"><a class="btn secondary" href="/book/ics/${escapeHtml(a.manage_token)}">In den Kalender</a>${started ? '' : '<button id="cancel" class="btn" type="button">Buchung absagen</button>'}</div>${b?.paid_at && !started ? '<p class="muted" style="font-size:13px">Bei einer Absage meldet sich das Team wegen der Erstattung.</p>' : ''}`}
   <p id="msg" class="muted" role="status"></p></div></div>
   <script>var b=document.getElementById('cancel');if(b)b.onclick=function(){if(!confirm('Buchung wirklich absagen?'))return;fetch('/api/public/appointments/${escapeHtml(a.manage_token)}/cancel',{method:'POST'}).then(function(r){if(r.ok)location.reload();else r.json().then(function(j){document.getElementById('msg').textContent=j.error||'Absagen ging nicht.'})})};</script>`;

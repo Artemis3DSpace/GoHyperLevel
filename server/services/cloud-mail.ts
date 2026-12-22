@@ -62,7 +62,7 @@ const SPECS: Record<MailKind, (m: MailVars) => Spec> = {
       ...((m.checklist as string[] | undefined) ?? []).map((x) => `• ${x}`),
       m.support ? `Fragen? Schreib uns: ${v(m.support)}` : '',
     ].filter(Boolean),
-    button: 'Konto öffnen',
+    button: 'Open My Cabinet',
   }),
   invite: (m) => ({
     subject: `${v(m.inviter) || 'Dein Team'} hat dich zu ${v(m.company)} eingeladen`,
@@ -92,7 +92,7 @@ const SPECS: Record<MailKind, (m: MailVars) => Spec> = {
   read_only: (m) => ({
     subject: 'Dein Konto ist jetzt schreibgeschützt',
     lines: [`Hallo ${v(m.name) || ''}`.trim() + ',', `${v(m.reason) || 'Dein Konto ist schreibgeschützt.'} Alles bleibt lesbar, du kannst deine Daten exportieren. Mit der offenen Zahlung bzw. einem neuen Abo ist sofort wieder alles freigeschaltet.`],
-    button: 'Konto öffnen',
+    button: 'Open My Cabinet',
   }),
   deletion_scheduled: (m) => ({
     subject: `Dein Konto wird am ${v(m.delete_at)} gelöscht`,
@@ -111,7 +111,7 @@ const SPECS: Record<MailKind, (m: MailVars) => Spec> = {
   subscribed: (m) => ({
     subject: `Danke – dein Abo ${v(m.plan)} läuft`,
     lines: [`Hallo ${v(m.name) || ''}`.trim() + ',', `dein Abo „${v(m.plan)}“ ist aktiv. Rechnungen findest du jederzeit unter Einstellungen → Cloud-Konto.`],
-    button: 'Konto öffnen',
+    button: 'Open My Cabinet',
   }),
   cancel_scheduled: (m) => ({
     subject: 'Deine Kündigung ist eingegangen',
@@ -121,7 +121,7 @@ const SPECS: Record<MailKind, (m: MailVars) => Spec> = {
   canceled: (m) => ({
     subject: 'Dein Abo ist beendet',
     lines: [`Hallo ${v(m.name) || ''}`.trim() + ',', `dein Abo ist beendet. Das Konto ist schreibgeschützt; deine Daten kannst du noch exportieren. Du kannst jederzeit ein neues Abo abschließen.`],
-    button: 'Konto öffnen',
+    button: 'Open My Cabinet',
   }),
   notice: (m) => ({
     subject: v(m.subject),

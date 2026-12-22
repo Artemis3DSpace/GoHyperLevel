@@ -39,8 +39,8 @@ export function zugferdXml(doc: DocSnapshot, profile: FxProfile): { xml: string;
 }
 
 export async function zugferdOf(app: App, inv: Inv, profile: FxProfile = 'en16931'): Promise<ZugferdOut> {
-  if (inv.kind === 'estimate') throw new HttpError(409, 'Für Angebote gibt es keine E-Rechnung');
-  if (!inv.finalised_at) throw new HttpError(409, 'Die ZUGFeRD-Rechnung gibt es erst, wenn die Rechnung festgeschrieben ist – vorher kann sich noch etwas ändern');
+  if (inv.kind === 'estimate') throw new HttpError(409, 'There is no e-invoice for quotes');
+  if (!inv.finalised_at) throw new HttpError(409, 'The ZUGFeRD invoice is only available once the invoice is finalised; until then something can still change');
   const base = (await invoicePdfOf(app, inv));
   const doc = base.doc;
   const { xml, validation } = zugferdXml(doc, profile);
@@ -60,6 +60,6 @@ export async function zugferdOf(app: App, inv: Inv, profile: FxProfile = 'en1693
   });
   // what leaves must read back as written
   const back = readEmbeddedFiles(pdf).find((f) => f.name === fx.filename);
-  if (!back || !back.af || back.data.toString('utf8') !== xml) throw new Error('Interner Fehler: der ZUGFeRD-Anhang ist nicht lesbar');
+  if (!back || !back.af || back.data.toString('utf8') !== xml) throw new Error('Internal error: the ZUGFeRD attachment cannot be read');
   return { pdf, xml, embedded: fx.filename, filename: zugferdFilename(doc, profile), profile, validation, doc };
 }

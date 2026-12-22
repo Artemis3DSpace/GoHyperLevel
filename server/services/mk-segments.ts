@@ -44,7 +44,7 @@ const str = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max);
 const days = (v: unknown, def: number | null): number | null => {
   if (v === undefined || v === null || v === '') return def;
   const n = Math.round(Number(v));
-  if (!Number.isFinite(n) || n < 1) throw bad('Tage: eine ganze Zahl ab 1 angeben');
+  if (!Number.isFinite(n) || n < 1) throw bad('Days: give a whole number from 1');
   return Math.min(MAX_DAYS, n);
 };
 
@@ -53,7 +53,7 @@ export function cleanDefinition(input: unknown): Group {
   let count = 0;
   const walk = (raw: any, depth: number): Node => {
     if (++count > MAX_NODES) throw bad(`Höchstens ${MAX_NODES} Bedingungen je Segment`);
-    if (!raw || typeof raw !== 'object') throw bad('Segment: ungültige Bedingung');
+    if (!raw || typeof raw !== 'object') throw bad('Segment: invalid condition');
     if (raw.type === 'group' || Array.isArray(raw.items)) {
       if (depth >= MAX_DEPTH) throw bad(`Segment: höchstens ${MAX_DEPTH} Ebenen verschachteln`);
       const items = (Array.isArray(raw.items) ? raw.items : []).map((x: any) => walk(x, depth + 1));
@@ -66,7 +66,7 @@ export function cleanDefinition(input: unknown): Group {
     switch (type) {
       case 'tag':
         out.tag = str(raw.tag, 120);
-        if (!out.tag) throw bad('Segment: Tag fehlt');
+        if (!out.tag) throw bad('Segment: tag is missing');
         out.has = raw.has !== false;
         break;
       case 'field': {
@@ -90,7 +90,7 @@ export function cleanDefinition(input: unknown): Group {
       }
       case 'page': {
         out.url_contains = str(raw.url_contains, 300);
-        if (!out.url_contains) throw bad('Segment: der Teil der Seitenadresse fehlt');
+        if (!out.url_contains) throw bad('Segment: the part of the page address is missing');
         const d = days(raw.days, null);
         if (d !== null) out.days = d;
         break;
@@ -134,14 +134,14 @@ export function cleanDefinition(input: unknown): Group {
         break;
       case 'segment':
         out.segment_id = str(raw.segment_id, 64);
-        if (!out.segment_id) throw bad('Segment: das verknüpfte Segment fehlt');
+        if (!out.segment_id) throw bad('Segment: the linked segment is missing');
         break;
     }
     return out;
   };
   // A bare condition or list becomes the root group.
   const raw: any = Array.isArray(input) ? { type: 'group', op: 'and', items: input } : input && typeof input === 'object' && (input as any).type && (input as any).type !== 'group' ? { type: 'group', op: 'and', items: [input] } : input;
-  if (!raw || typeof raw !== 'object') throw bad('Segment: Definition fehlt');
+  if (!raw || typeof raw !== 'object') throw bad('Segment: definition is missing');
   return walk({ ...raw, type: 'group' }, 0) as Group;
 }
 
@@ -277,9 +277,9 @@ async function leaf(c: Condition, ctx: Ctx): Promise<Frag> {
     case 'dnd':
       return { sql: c.value === false ? 'c.dnd = 0' : 'c.dnd = 1', params: [] };
     case 'segment': {
-      if (ctx.depth >= 3 || ctx.seen.includes(c.segment_id)) throw bad('Segment: verschachtelte Segmente verweisen im Kreis oder sind zu tief');
+      if (ctx.depth >= 3 || ctx.seen.includes(c.segment_id)) throw bad('Segment: nested segments refer to each other in a loop or are too deep');
       const row = (await ctx.app.db.get<{ definition: string }>('SELECT definition FROM mk_segments WHERE id = ? AND location_id = ?', c.segment_id, ctx.locationId));
-      if (!row) throw bad('Segment: das verknüpfte Segment gibt es nicht mehr');
+      if (!row) throw bad('Segment: the linked segment no longer exists');
       return (await node(cleanDefinition(JSON.parse(row.definition)), { ...ctx, depth: ctx.depth + 1, seen: [...ctx.seen, c.segment_id] }));
     }
   }
@@ -349,8 +349,8 @@ export async function segmentMemberIds(app: App, locationId: string, segmentId: 
 
 // --- reading a definition aloud ----------------------------------------------------------------------------------
 
-const FIELD_LABEL: Record<string, string> = { first_name: 'Vorname', last_name: 'Nachname', email: 'E-Mail', phone: 'Telefon', company: 'Firma', address: 'Adresse', city: 'Ort', postal_code: 'PLZ', country: 'Land', website: 'Website', source: 'Quelle', assigned_to: 'Zuständig', date_of_birth: 'Geburtstag' };
-const OP_LABEL: Record<string, string> = { eq: 'ist', neq: 'ist nicht', contains: 'enthält', not_contains: 'enthält nicht', starts: 'beginnt mit', empty: 'ist leer', not_empty: 'ist nicht leer', gt: '>', lt: '<', gte: '≥', lte: '≤', before: 'vor', after: 'nach' };
+const FIELD_LABEL: Record<string, string> = { first_name: 'Vorname', last_name: 'Nachname', email: 'E-Mail', phone: 'Telefon', company: 'Firma', address: 'Adresse', city: 'Ort', postal_code: 'PLZ', country: 'Land', website: 'Website', source: 'Quelle', assigned_to: 'Owner', date_of_birth: 'Geburtstag' };
+const OP_LABEL: Record<string, string> = { eq: 'ist', neq: 'is not', contains: 'contains', not_contains: 'does not contain', starts: 'starts with', empty: 'is empty', not_empty: 'is not empty', gt: '>', lt: '<', gte: '≥', lte: '≤', before: 'vor', after: 'after' };
 
 /** A German one-liner for a definition ("hat Tag „lead“ UND hat Kampagne „Herbst“ nicht geöffnet"). Names come from `names`. */
 export function describe(n: Node, names: { campaign?: (id: string) => string; form?: (id: string) => string; product?: (id: string) => string; segment?: (id: string) => string } = {}): string {

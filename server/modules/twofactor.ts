@@ -66,7 +66,7 @@ export const twofactorModule: Module = {
     });
     router.post('/api/me/2fa/setup', 'user', async (ctx) => {
       const u = (await userRow(ctx.user!.id));
-      if (u.totp_enabled) throw bad('2FA ist schon aktiv');
+      if (u.totp_enabled) throw bad('2FA is already active');
       const secret = newSecret();
       await db.run('UPDATE users SET totp_secret = ? WHERE id = ?', sealSecret(app, secret), u.id);
       const uri = otpauthUri(secret, u.email, (await getBranding(app)).name);
@@ -76,13 +76,13 @@ export const twofactorModule: Module = {
       const u = (await userRow(ctx.user!.id));
       if (!u.totp_secret) throw bad('Erst einrichten');
       const counter = verifyTotp(openIfSealed(app, u.totp_secret), String(ctx.body.code ?? ''));
-      if (counter === null) throw bad('Code stimmt nicht – Uhrzeit am Handy prüfen und neuen Code eingeben');
+      if (counter === null) throw bad('The code is wrong; check the time on your phone and enter a new code');
       await db.run('UPDATE users SET totp_enabled = 1, totp_last = ? WHERE id = ?', counter, u.id);
       return { enabled: true, backup_codes: (await newBackup(u.id)) };
     });
     router.post('/api/me/2fa/backup-codes', 'user', async (ctx) => {
       const u = (await userRow(ctx.user!.id));
-      if (!u.totp_enabled) throw bad('2FA ist nicht aktiv');
+      if (!u.totp_enabled) throw bad('2FA is not active');
       if ((await checkSecondFactor(app, u, ctx.body.code)) !== 'ok') throw new HttpError(401, 'Code falsch');
       return { backup_codes: (await newBackup(u.id)) };
     });

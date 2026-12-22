@@ -22,14 +22,14 @@ import { grants } from '../core/permissions.js';
  */
 
 const ISSUE_TEXT: Record<Issue['kind'], string> = {
-  appointment: 'überschneidet sich mit einem anderen Termin',
-  blocked: 'liegt in einer blockierten Zeit',
-  buffer: 'verletzt den Puffer zu einem anderen Termin',
-  person: 'die Person hat zu der Zeit einen anderen Termin',
-  busy: 'ist im verbundenen Kalender (Google/Outlook/iCal) belegt',
-  hours: 'liegt außerhalb der Buchungszeiten',
-  limit: 'das Tages- oder Wochenlimit ist erreicht',
-  absence: 'die Person ist abwesend',
+  appointment: 'clashes with another appointment',
+  blocked: 'is in a blocked time slot',
+  buffer: 'conflicts with the buffer at a different time',
+  person: 'that person has another appointment at that time',
+  busy: 'is already booked in the linked calendar (Google/Outlook/iCal)',
+  hours: 'is outside the booking times',
+  limit: 'The daily or weekly limit has been reached',
+  absence: 'The person is absent',
 };
 export const issueMessage = (issues: Issue[]) => `Die Zeit ${[...new Set(issues.map((i) => ISSUE_TEXT[i.kind]))].join(', ')}`;
 
@@ -38,7 +38,7 @@ const mayArea = (ctx: Ctx, area: string) => (ctx.user ? ctx.user.role === 'admin
 
 const isoOf = (v: unknown, what: string): Date => {
   const d = new Date(String(v ?? ''));
-  if (Number.isNaN(d.getTime())) throw bad(`${what}: ungültige Zeit`);
+  if (Number.isNaN(d.getTime())) throw bad(`${what}: invalid time`);
   return d;
 };
 const parseList = <T>(v: unknown, fallback: T): T => {
@@ -59,7 +59,7 @@ const list = (v: string | null, max = 100) =>
 
 async function calOf(app: App, locationId: string, calendarId: unknown): Promise<CalendarRow> {
   const cal = parseJson((await app.db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ? AND location_id = ?', String(calendarId ?? ''), locationId)), ['availability', 'settings']);
-  if (!cal) throw bad('Kalender fehlt');
+  if (!cal) throw bad('Calendar missing');
   return cal;
 }
 
@@ -69,9 +69,9 @@ async function tellMoved(app: App, a: any, cal: CalendarRow) {
   const r = await sendToContact(app, a.location_id, {
     contactId: a.contact_id,
     channel: 'email',
-    subject: `Termin verschoben: ${cal.name}`,
+    subject: `Event postponed: ${cal.name}`,
     body: `Hallo,\n\ndein Termin findet jetzt am ${formatInTz(a.start_at, cal.timezone)} (${cal.timezone}) statt.${a.meeting_url ? `\nLink: ${a.meeting_url}` : ''}\n\nTermin verwalten: ${app.baseUrl()}/book/manage/${a.manage_token}`,
-    source: 'Terminbestätigung',
+    source: 'Appointment confirmation',
     ignoreDnd: true,
   }).catch(() => null);
   return !!r && r.status !== 'failed';
@@ -101,7 +101,7 @@ export const calendarViewModule: Module = {
 
     const apptOf = async (ctx: Ctx) => {
       const a = (await db.get<any>('SELECT * FROM appointments WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!a) throw notFound('Termin nicht gefunden');
+      if (!a) throw notFound('Appointment not found');
       return a;
     };
 
@@ -109,7 +109,7 @@ export const calendarViewModule: Module = {
       const q = ctx.query;
       const from = isoOf(q.get('from') || new Date(Date.now() - 7 * 864e5).toISOString(), 'Von');
       const to = isoOf(q.get('to') || new Date(Date.now() + 7 * 864e5).toISOString(), 'Bis');
-      if (to <= from) throw bad('„Bis“ muss nach „Von“ liegen');
+      if (to <= from) throw bad('‘Until’ must come after ‘From’');
       const statuses = list(q.get('status'), 10)?.filter((s) => ['confirmed', 'showed', 'noshow', 'cancelled', 'blocked'].includes(s));
       // Overlays: busy times of connected calendars and absences by default; `layers=` (empty) switches both off.
       const layers = new Set(q.has('layers') ? (list(q.get('layers'), 10) ?? []) : ['busy', 'absences']);
@@ -122,12 +122,12 @@ export const calendarViewModule: Module = {
       const cal = (await calOf(app, ctx.locationId, b.calendar_id));
       const start = isoOf(b.start, 'Beginn');
       const end = b.end ? isoOf(b.end, 'Ende') : new Date(start.getTime() + cal.duration * 60_000);
-      if (end <= start) throw bad('Das Ende muss nach dem Beginn liegen');
+      if (end <= start) throw bad('The end must come after the beginning');
       let people: string[] = [];
       let except: string | undefined;
       if (b.appointment_id) {
         const a = (await db.get<any>('SELECT * FROM appointments WHERE id = ? AND location_id = ?', String(b.appointment_id), ctx.locationId));
-        if (!a) throw notFound('Termin nicht gefunden');
+        if (!a) throw notFound('Appointment not found');
         except = a.id;
         people = peopleOfAppt(a, (await membersByCalendar(app, ctx.locationId)));
       } else people = peopleOfAppt({ calendar_id: cal.id }, (await membersByCalendar(app, ctx.locationId)));
@@ -141,8 +141,8 @@ export const calendarViewModule: Module = {
       const cal = (await calOf(app, ctx.locationId, b.calendar_id));
       const start = isoOf(b.start, 'Beginn');
       const end = b.end ? isoOf(b.end, 'Ende') : new Date(start.getTime() + cal.duration * 60_000);
-      if (end <= start) throw bad('Das Ende muss nach dem Beginn liegen');
-      if (end.getTime() - start.getTime() > 24 * 3600_000) throw bad('Höchstens 24 Stunden am Stück');
+      if (end <= start) throw bad('The end must come after the beginning');
+      if (end.getTime() - start.getTime() > 24 * 3600_000) throw bad('No more than 24 hours at a time');
       const blocked = b.blocked === true;
       const people = peopleOfAppt({ calendar_id: cal.id }, (await membersByCalendar(app, ctx.locationId)));
       const issues = (await checkTime(app, cal, start.toISOString(), end.toISOString(), { people })).filter((i) => !blocked || ['appointment', 'blocked', 'person'].includes(i.kind));
@@ -150,8 +150,8 @@ export const calendarViewModule: Module = {
       // The regular routes do the writing (guards, audit log, undo, events) – this route only adds the check.
       ctx.skipAfterWrite = true;
       if (blocked)
-        return callRoute(app, ctx, 'POST', '/api/appointments', { calendar_id: cal.id, blocked: true, title: str(b.title, 'Titel', { max: 300 }), start: start.toISOString(), end: end.toISOString() });
-      if (!b.contact_id && !(b.contact && typeof b.contact === 'object')) throw bad('Kontakt fehlt');
+        return callRoute(app, ctx, 'POST', '/api/appointments', { calendar_id: cal.id, blocked: true, title: str(b.title, 'Title', { max: 300 }), start: start.toISOString(), end: end.toISOString() });
+      if (!b.contact_id && !(b.contact && typeof b.contact === 'object')) throw bad('Contact details missing');
       const appt = await callRoute(app, ctx, 'POST', '/api/appointments', {
         calendar_id: cal.id,
         start: start.toISOString(),
@@ -173,13 +173,13 @@ export const calendarViewModule: Module = {
     router.post('/api/calendar-view/appointments/:id/move', 'location', async (ctx) => {
       const a = (await apptOf(ctx));
       const b = ctx.body ?? {};
-      if (a.status === 'cancelled') throw new HttpError(409, 'Abgesagte Termine lassen sich nicht verschieben');
+      if (a.status === 'cancelled') throw new HttpError(409, 'Cancelled appointments cannot be rescheduled');
       const cal = (await calOf(app, ctx.locationId, a.calendar_id));
       const start = b.start ? isoOf(b.start, 'Beginn') : new Date(a.start_at);
       const length = Date.parse(a.end_at) - Date.parse(a.start_at);
       const end = b.end ? isoOf(b.end, 'Ende') : new Date(start.getTime() + length);
-      if (end <= start) throw bad('Das Ende muss nach dem Beginn liegen');
-      if (end.getTime() - start.getTime() > 24 * 3600_000) throw bad('Höchstens 24 Stunden am Stück');
+      if (end <= start) throw bad('The end must come after the beginning');
+      if (end.getTime() - start.getTime() > 24 * 3600_000) throw bad('No more than 24 hours at a time');
       if (start.toISOString() === a.start_at && end.toISOString() === a.end_at) return { appointment: a, via: 'unchanged', notified: false, issues: [] };
       const notify = b.notify !== false;
       const force = b.force === true;
@@ -244,13 +244,13 @@ export const calendarViewModule: Module = {
       };
     });
 
-    /** "Rechnung anlegen": an invoice draft for the appointment's contact, linked to it (price from a paid team calendar, else 0 to fill in). */
+    /** "Create an invoice": an invoice draft for the appointment's contact, linked to it (price from a paid team calendar, else 0 to fill in). */
     router.post('/api/calendar-view/appointments/:id/invoice', 'location', async (ctx) => {
-      if (!mayArea(ctx, 'payments')) throw new HttpError(403, 'Kein Zugriff auf Rechnungen');
+      if (!mayArea(ctx, 'payments')) throw new HttpError(403, 'No access to invoices');
       const a = (await apptOf(ctx));
-      if (!a.contact_id) throw bad('Termin ohne Kontakt – keine Rechnung möglich');
+      if (!a.contact_id) throw bad('Appointment without contact – no invoice can be issued');
       const have = (await db.get<{ invoice_id: string }>('SELECT invoice_id FROM appointment_invoices WHERE appointment_id = ?', a.id));
-      if (have && (await db.get('SELECT id FROM invoices WHERE id = ?', have.invoice_id))) throw new HttpError(409, 'Für diesen Termin gibt es schon eine Rechnung', { invoice_id: have.invoice_id });
+      if (have && (await db.get('SELECT id FROM invoices WHERE id = ?', have.invoice_id))) throw new HttpError(409, 'An invoice has already been issued for this appointment', { invoice_id: have.invoice_id });
       const cal = (await calOf(app, ctx.locationId, a.calendar_id));
       let price = 0;
       try {
@@ -263,7 +263,7 @@ export const calendarViewModule: Module = {
       const inv = await callRoute(app, ctx, 'POST', '/api/invoices', {
         contact_id: a.contact_id,
         title: cal.name,
-        items: [{ name: cal.name, description: `Termin am ${formatInTz(a.start_at, cal.timezone)}`, qty: 1, price_cents: price }],
+        items: [{ name: cal.name, description: `Appointment on ${formatInTz(a.start_at, cal.timezone)}`, qty: 1, price_cents: price }],
       });
       await db.run('INSERT INTO appointment_invoices (appointment_id, location_id, invoice_id, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (appointment_id) DO UPDATE SET location_id = EXCLUDED.location_id, invoice_id = EXCLUDED.invoice_id, created_at = EXCLUDED.created_at', a.id, ctx.locationId, inv.id, now());
       return { invoice_id: inv.id, number: inv.number, status: inv.status, link: `/app/invoices/${inv.id}` };

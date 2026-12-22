@@ -65,12 +65,12 @@ export const publicUploadQuotaModule: Module = {
     /** Tells the sub-account once per level; a level that is no longer reached is armed again. */
     const alert = async (locationId: string, m: Meter, level: number) => {
       if (!(await db.run('INSERT OR IGNORE INTO public_upload_alerts (location_id, scope, level, at) VALUES (?, ?, ?, ?)', locationId, m.scope, level, now())).changes) return;
-      const what = m.scope === 'plan' ? 'Der Medien-Speicher deines Tarifs' : 'Der Speicher für Datei-Uploads aus öffentlichen Formularen';
-      const title = level >= 100 ? `${what} ist voll` : `${what} ist zu ${level} % belegt`;
+      const what = m.scope === 'plan' ? 'The media storage included in your tariff' : 'The storage for file uploads from public forms';
+      const title = level >= 100 ? `${what} is full` : `${what} is ${level} % occupied`;
       const body =
         level >= 100
           ? `${what} ist voll (${fmt(m.used)} von ${fmt(m.limit)}). Formulare mit Datei-Upload werden abgelehnt, bis du alte Einsendungen mit Dateien löschst${m.scope === 'plan' ? ' oder mehr Speicher bekommst' : ' oder der Betreiber das Limit (PGHL_PUBLIC_UPLOADS_MB) erhöht'}.`
-          : `${what} ist zu ${level} % belegt (${fmt(m.used)} von ${fmt(m.limit)}). Ist er voll, werden Formulare mit Datei-Upload abgelehnt. Lösche alte Einsendungen mit Dateien, um Platz zu schaffen.`;
+          : `${what} is ${level} % full (${fmt(m.used)} out of ${fmt(m.limit)}). Once it is full, forms with file uploads will be rejected. Delete old submissions containing files to free up space.`;
       void notifyTeam(app, locationId, title, `${body}\n\n${app.baseUrl()}/app/forms`).catch(() => undefined);
       void Promise.resolve((await app.services.pushNotify?.({ locationId, kind: 'storage', title, body, url: '/app/forms', tag: `upload-quota-${m.scope}`, urgency: level >= 100 ? 'high' : 'normal' }))).catch(() => undefined);
     };
@@ -87,7 +87,7 @@ export const publicUploadQuotaModule: Module = {
         await rearm(locationId, m);
         if (after > m.limit) {
           await alert(locationId, m, 100);
-          throw new HttpError(413, 'Die Datei kann gerade nicht angenommen werden: der Speicherplatz für Uploads ist voll. Bitte sende das Formular ohne Datei oder melde dich direkt beim Anbieter.');
+          throw new HttpError(413, 'We are unable to accept the file at the moment: the upload storage space is full. Please submit the form without the file or contact the provider directly.');
         }
         if (after >= m.limit * 0.9) await alert(locationId, m, 90);
       }

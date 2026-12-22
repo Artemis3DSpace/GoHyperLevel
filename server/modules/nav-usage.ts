@@ -4,7 +4,7 @@ import { ALWAYS_VISIBLE, MODULE_IDS } from '../services/appearance-model.js';
 import { PROMOTE_DAYS } from '../services/areas-model.js';
 
 /**
- * Einfach-Modus: how often each person opens which menu area, so areas under "Mehr" that someone really uses move into
+ * Einfach-Modus: how often each person opens which menu area, so areas under "More" that someone really uses move into
  * their menu at the next session start (web/src/areas/adaptive.ts, server/services/areas-model.ts → promotedFrom).
  * Per person (not per sub-account), one row per area and day, kept for 60 days. It follows the person across devices.
  *

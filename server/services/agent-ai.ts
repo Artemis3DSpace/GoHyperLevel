@@ -2,7 +2,7 @@ import { MODEL_RE } from './ai-presets.js';
 import { MODES, type Mode } from './agent-safety.js';
 
 /**
- * "KI-Agent mit KI erstellen" (pure), like HighLevel's Agent Studio "Build with AI": a description in plain words becomes the
+ * "Build an AI agent with AI" (pure), like HighLevel's Agent Studio "Build with AI": a description in plain words becomes the
  * config of a custom agent – checked against the custom-agent schema (modules/agent-custom.ts) and the agent's real tool
  * catalogue. The module (modules/agent-ai.ts) asks the AI with the same ask-check-retry loop as the Funnel & Website AI.
  */

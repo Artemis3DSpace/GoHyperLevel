@@ -26,8 +26,8 @@ interface Usage {
 const TOOLS: Tool[] = [
   {
     name: 'ghl_custom_fields_usage',
-    title: 'Eigene Kontaktfelder mit Nutzung',
-    description: 'Alle eigenen Kontaktfelder mit Nutzung: Anzahl Kontakte mit Wert, Formulare, die das Feld füllen, und Workflows, die es nennen. unused=true heißt: nirgends verwendet.',
+    title: 'Custom contact fields with usage details',
+    description: 'All custom contact fields with usage: number of contacts with a value, forms that populate the field, and workflows that reference it. ‘unused=true’ means: not used anywhere.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, unused_only: { type: 'boolean' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (call, a) => {
@@ -37,8 +37,8 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_custom_fields_delete',
-    title: 'Eigene Kontaktfelder löschen (mehrere)',
-    description: 'Löscht mehrere eigene Kontaktfelder (ids aus ghl_custom_fields_usage). Felder, die noch Werte, Formulare oder Workflows haben, bleiben ohne force=true stehen (skipped). Die Werte an den Kontakten bleiben immer erhalten; rückgängig machbar.',
+    title: 'Delete your own contact fields (multiple)',
+    description: 'Deletes several custom contact fields (ids from ghl_custom_fields_usage). Fields that are still used by values, forms or workflows are left in place without force=true (skipped). The values on the contacts are always preserved; can be undone.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, ids: { type: 'array', items: { type: 'string' } }, force: { type: 'boolean' } }, required: ['ids'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     klassFor: (a) => (a.force ? 'sensitive' : 'write'),
@@ -80,7 +80,7 @@ export const fieldCleanupModule: Module = {
 
     router.post('/api/custom-fields/bulk-delete', 'location', async (ctx) => {
       const ids = bodyIds(ctx.body);
-      if (!ids.length) throw bad('ids: die gewählten Felder angeben');
+      if (!ids.length) throw bad('ids: specify the selected fields');
       const force = ctx.body?.force === true;
       const all = new Map((await usage(ctx.locationId)).map((f) => [f.id, f]));
       const unknown = ids.filter((x) => !all.has(x));
@@ -102,7 +102,7 @@ export const fieldCleanupModule: Module = {
           table: 'custom_fields',
           title: (r) => String(r.label),
           contactCol: null,
-          fields: { label: { label: 'Bezeichnung' }, key: { label: 'Schlüssel' }, type: { label: 'Typ' } },
+          fields: { label: { label: 'Bezeichnung' }, key: { label: 'Key' }, type: { label: 'Typ' } },
         })),
       );
       undo.track({

@@ -34,12 +34,12 @@ export const siteSeoModule: Module = {
 
     const funnelOr404 = async (ctx: Ctx, fid: string) => {
       const f = parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId)), ['settings']);
-      if (!f) throw notFound('Website nicht gefunden');
+      if (!f) throw notFound('Website not found');
       return f;
     };
     const pageOr404 = async (ctx: Ctx) => {
       const p = parseJson((await db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)), ['blocks', 'seo', 'layout']);
-      if (!p) throw notFound('Seite nicht gefunden');
+      if (!p) throw notFound('Page not found');
       return p;
     };
     const isFirst = async (p: any) => (await db.get<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 1', p.funnel_id))?.id === p.id;
@@ -72,7 +72,7 @@ export const siteSeoModule: Module = {
     /** SEO audit of any page on the web (a prospect's site, an old website): fetched safely, checked like our own pages. */
     router.post('/api/seo-audit', 'location', async (ctx) => {
       let url = String(ctx.body?.url ?? '').trim();
-      if (!url) throw bad('Adresse fehlt');
+      if (!url) throw bad('Address is missing');
       if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
       const started = Date.now();
       let res;
@@ -87,7 +87,7 @@ export const siteSeoModule: Module = {
       try {
         host = new URL(url).hostname;
       } catch {
-        throw bad('Ungültige Adresse');
+        throw bad('Invalid address');
       }
       const { facts, issues } = checkSeo(html, { host });
       const all = [...externalSeoIssues(html, { url, status: res.status, ms, bytes: Buffer.byteLength(html) }), ...issues];
@@ -111,7 +111,7 @@ export const siteSeoModule: Module = {
       return { saved: !!row, type: row?.type ?? '', data: row?.data ?? {}, suggestion: row ? undefined : await suggestion(ctx, p), json: await jsonFor(f, p, first, row), faq: faqOf(p.blocks).length, types: SCHEMA_TYPES };
     });
     router.put('/api/funnel-pages/:id/schema', 'location', async (ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
       const p = (await pageOr404(ctx));
       const f = (await funnelOr404(ctx, p.funnel_id));
       const type = String(ctx.body?.type ?? '');
@@ -123,7 +123,7 @@ export const siteSeoModule: Module = {
       const data: Record<string, string> = {};
       for (const fd of SCHEMA_TYPES[type].fields) if (ctx.body?.data?.[fd.key] !== undefined) data[fd.key] = String(ctx.body.data[fd.key]).slice(0, 1000);
       const json = buildSchema(type, data, { url: pageUrl(app, f, p, (await isFirst(p))), blocks: p.blocks, title: p.seo?.title || p.name, description: p.seo?.description });
-      if (!json) throw bad(type === 'FAQPage' ? 'Die Seite hat noch keinen FAQ-Block mit Fragen und Antworten' : 'Pflichtfelder fehlen');
+      if (!json) throw bad(type === 'FAQPage' ? 'The page does not have an FAQ block with questions and answers yet' : 'Pflichtfelder fehlen');
       await db.run(
         `INSERT INTO site_schema (page_id, location_id, funnel_id, type, data, updated_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(page_id) DO UPDATE SET type = excluded.type, data = excluded.data, updated_at = excluded.updated_at`,
@@ -149,15 +149,15 @@ export const siteSeoModule: Module = {
       {
         name: 'ghl_site_seo_check',
         title: 'SEO-Check einer Website',
-        description: 'Prüft die Seiten einer Website/eines Funnels auf SEO: Seitentitel, Meta-Beschreibung, H1, Alternativtexte, Textmenge, interne Links, Vorschaubild, strukturierte Daten, doppelte Titel. Liefert je Seite Befunde mit Hinweis und eine Punktzahl (0–100).',
-        inputSchema: { type: 'object', properties: { ...loc, funnel_id: { type: 'string', description: 'Website/Funnel-ID (aus GET /api/funnels)' }, page_id: { type: 'string', description: 'nur eine Seite' } }, required: ['location_id', 'funnel_id'], additionalProperties: false },
+        description: 'Checks the pages of a website/funnel for SEO: page title, meta description, H1, alt texts, amount of text, internal links, preview image, structured data, duplicate titles. Returns findings with a note and a score (0–100) per page.',
+        inputSchema: { type: 'object', properties: { ...loc, funnel_id: { type: 'string', description: 'Website/Funnel-ID (aus GET /api/funnels)' }, page_id: { type: 'string', description: 'only one page' } }, required: ['location_id', 'funnel_id'], additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
         run: (call, a) => call.api('GET', `/api/funnels/${encodeURIComponent(a.funnel_id)}/seo${a.page_id ? `?page=${encodeURIComponent(a.page_id)}` : ''}`, { location: a.location_id }),
       },
       {
         name: 'ghl_seo_audit_url',
         title: 'SEO-Audit einer beliebigen Website',
-        description: 'Lädt eine öffentliche Webseite (z. B. die eines Interessenten) und prüft sie auf SEO: HTTPS, Handy-Ansicht, Titel, Beschreibung, H1, Alternativtexte, Textmenge, Links, Ladezeit, strukturierte Daten. Liefert Befunde mit Hinweis und eine Punktzahl (0–100) – gut als Aufhänger für ein Angebot.',
+        description: 'Loads a public website (e.g. that of a prospect) and checks it for SEO: HTTPS, mobile view, title, description, H1, alt texts, amount of text, links, load time, structured data. Returns findings with a note and a score (0–100) – a good hook for a quote.',
         inputSchema: { type: 'object', properties: { ...loc, url: { type: 'string', description: 'https://…' } }, required: ['location_id', 'url'], additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: true },
         klassFor: () => 'read',
@@ -166,7 +166,7 @@ export const siteSeoModule: Module = {
       {
         name: 'ghl_site_schema_set',
         title: 'Strukturierte Daten einer Seite setzen',
-        description: `Setzt die schema.org-Auszeichnung (JSON-LD) einer Seite. type: ${Object.keys(SCHEMA_TYPES).join(', ')} – leer entfernt sie. FAQPage liest die FAQ-Blöcke der Seite. Felder je Typ: GET /api/funnel-pages/<id>/schema → types.`,
+        description: `Sets the schema.org markup (JSON-LD) of a page. type: ${Object.keys(SCHEMA_TYPES).join(', ')} – empty removes it. FAQPage reads the page's FAQ blocks. Fields per type: GET /api/funnel-pages/<id>/schema → types.`,
         inputSchema: { type: 'object', properties: { ...loc, page_id: { type: 'string' }, type: { type: 'string' }, data: { type: 'object', additionalProperties: { type: 'string' } } }, required: ['location_id', 'page_id', 'type'], additionalProperties: false },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         run: (call, a) => call.api('PUT', `/api/funnel-pages/${encodeURIComponent(a.page_id)}/schema`, { location: a.location_id, body: { type: a.type, data: a.data ?? {} } }),

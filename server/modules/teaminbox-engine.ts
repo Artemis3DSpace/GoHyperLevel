@@ -240,13 +240,13 @@ export const teamInboxEngineModule: Module = {
 
     router.get('/api/inbox/stream', 'location', async (ctx: Ctx): Promise<RawResult> => {
       const u = ctx.user;
-      if (!u || ctx.viaApiKey) throw new HttpError(403, 'Der Live-Stream geht nur mit persönlicher Anmeldung');
+      if (!u || ctx.viaApiKey) throw new HttpError(403, 'The live stream only works with a personal sign-in');
       const clientId = String(ctx.query.get('clientId') ?? '');
-      if (!/^[A-Za-z0-9_-]{6,64}$/.test(clientId)) throw bad('clientId fehlt');
+      if (!/^[A-Za-z0-9_-]{6,64}$/.test(clientId)) throw bad('clientId is missing');
       const mine = new Set((await agentsOf(app, ctx.locationId)).map((a) => a.id));
       const stream = hub.subscribe({ clientId, userId: u.id, locationId: ctx.locationId, admin: u.role === 'admin', alive: loginOf(app, ctx), onlineIds: (ids) => ids.filter((x) => mine.has(x)) });
       // not a 200 stream that ends at once: the browser's EventSource gives up instead of retrying every few seconds
-      if (!stream) throw new HttpError(503, 'Zu viele Live-Verbindungen – bitte später noch einmal');
+      if (!stream) throw new HttpError(503, 'Too many live connections; please try again later');
       return { __raw: true, status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' }, body: stream };
     });
 
@@ -254,7 +254,7 @@ export const teamInboxEngineModule: Module = {
     router.post('/api/inbox/conversations/:id/presence', 'location', async (ctx) => {
       ctx.skipAfterWrite = true;
       const u = ctx.user;
-      if (!u || ctx.viaApiKey) throw new HttpError(403, 'Das geht nur mit persönlicher Anmeldung');
+      if (!u || ctx.viaApiKey) throw new HttpError(403, 'This only works with a personal sign-in');
       const conv = (await getConv(app, ctx.locationId, ctx.params.id));
       const map = viewing.get(conv.id) ?? new Map();
       viewing.set(conv.id, map);

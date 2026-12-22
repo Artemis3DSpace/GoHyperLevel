@@ -310,7 +310,7 @@ export async function permits(app: App, r: Resolved | null, e: Entity, recordId:
 export const permitsContact = (app: App, r: Resolved | null, contactId: string) => permits(app, r, 'contacts', contactId);
 
 /** Throws 404 – the same answer as for a record that does not exist – when the person may not open it. */
-export function denyUnless(ok: boolean, what = 'Nicht gefunden'): void {
+export function denyUnless(ok: boolean, what = 'Not found'): void {
   if (!ok) throw new HttpError(404, what);
 }
 
@@ -400,9 +400,9 @@ export async function assertContactUpsertAllowed(app: App, r: Resolved | null, i
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
   const phone = typeof input.phone === 'string' ? input.phone.trim() : '';
   const byEmail = email ? (await app.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', r.locationId, email)) : undefined;
-  if (byEmail && !(await permits(app, r, 'contacts', byEmail.id))) throw new HttpError(409, 'Zu dieser E-Mail-Adresse gibt es schon einen Kontakt, der dir nicht zugeordnet ist – bitte beim Team nachfragen');
+  if (byEmail && !(await permits(app, r, 'contacts', byEmail.id))) throw new HttpError(409, 'There is already a contact with this email address that is not assigned to you; please ask the team');
   const byPhone = !byEmail && phone ? (await app.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', r.locationId, phone)) : undefined;
-  if (byPhone && !(await permits(app, r, 'contacts', byPhone.id))) throw new HttpError(409, 'Zu dieser Telefonnummer gibt es schon einen Kontakt, der dir nicht zugeordnet ist – bitte beim Team nachfragen');
+  if (byPhone && !(await permits(app, r, 'contacts', byPhone.id))) throw new HttpError(409, 'There is already a contact with this phone number that is not assigned to you; please ask the team');
 }
 
 /**
@@ -418,6 +418,6 @@ export async function canConfigure(app: App, ctx: Ctx): Promise<boolean> {
 }
 
 export async function mustConfigure(app: App, ctx: Ctx): Promise<void> {
-  if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
-  if (!(await canConfigure(app, ctx))) throw new HttpError(403, 'Nur Admins (und Mitglieder ohne eingeschränkten Zugriff mit dem Bereich „Einstellungen“) dürfen das ändern');
+  if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
+  if (!(await canConfigure(app, ctx))) throw new HttpError(403, 'Only admins (and members without restricted access who have the “Settings” area) may change this');
 }

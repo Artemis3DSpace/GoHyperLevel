@@ -136,7 +136,7 @@ export const quizCertificatesModule: Module = {
     };
     const mustTemplate = async (ctx: Ctx) => {
       const t = (await templateOf(ctx.locationId, ctx.params.id));
-      if (!t) throw notFound('Vorlage nicht gefunden');
+      if (!t) throw notFound('Template not found');
       return t;
     };
     const templateOut = async (t: Template) => ({
@@ -154,18 +154,18 @@ export const quizCertificatesModule: Module = {
       let courseId = cur?.course_id ?? null;
       if (b.course_id !== undefined) {
         courseId = b.course_id ? String(b.course_id) : null;
-        if (courseId && !(await getCourse(app, ctx.locationId, courseId))) throw notFound('Kurs nicht gefunden');
+        if (courseId && !(await getCourse(app, ctx.locationId, courseId))) throw notFound('Course not found');
       }
       const issueOn = b.issue_on ?? cur?.issue_on ?? 'completion';
-      if (!['completion', 'quiz', 'manual'].includes(issueOn)) throw bad('Ausstellen bei: completion, quiz oder manual');
+      if (!['completion', 'quiz', 'manual'].includes(issueOn)) throw bad('Display for: completion, quiz or manual');
       let quizId = cur?.quiz_id ?? null;
       if (b.quiz_id !== undefined) {
         quizId = b.quiz_id ? String(b.quiz_id) : null;
-        if (quizId && !(await db.get('SELECT 1 FROM quizzes WHERE id = ? AND location_id = ?', quizId, ctx.locationId))) throw notFound('Quiz nicht gefunden');
+        if (quizId && !(await db.get('SELECT 1 FROM quizzes WHERE id = ? AND location_id = ?', quizId, ctx.locationId))) throw notFound('Quiz not found');
       }
-      if (issueOn === 'quiz' && !quizId) throw bad('Bitte das Quiz wählen, das zum Zertifikat führt');
+      if (issueOn === 'quiz' && !quizId) throw bad('Please select the quiz that leads to the certificate');
       const config = cleanCertConfig(b.config, cur?.config ?? { ...DEFAULT_CERT, issuer: (await brand(ctx.locationId)).name, color: /^#[0-9a-f]{6}$/i.test((await brand(ctx.locationId)).color) ? (await brand(ctx.locationId)).color : DEFAULT_CERT.color });
-      for (const k of ['logo_upload_id', 'signature_upload_id'] as const) if (config[k] && !(await db.get('SELECT 1 FROM uploads WHERE id = ? AND location_id = ?', config[k], ctx.locationId))) throw bad(k === 'logo_upload_id' ? 'Logo nicht gefunden' : 'Unterschrift nicht gefunden');
+      for (const k of ['logo_upload_id', 'signature_upload_id'] as const) if (config[k] && !(await db.get('SELECT 1 FROM uploads WHERE id = ? AND location_id = ?', config[k], ctx.locationId))) throw bad(k === 'logo_upload_id' ? 'Logo not found' : 'Signature not found');
       return { course_id: courseId, issue_on: issueOn, quiz_id: issueOn === 'quiz' ? quizId : null, config };
     };
 
@@ -223,7 +223,7 @@ export const quizCertificatesModule: Module = {
       const r = (await db.get<any>('SELECT * FROM certificates WHERE id = ? AND location_id = ?', cid, loc));
       return r ? { ...r, config: cleanCertConfig(json(r.config, {})) } : undefined;
     };
-    const urls = (c: Pick<Certificate, 'id'>) => ({ url: `${app.baseUrl()}/zertifikat/${c.id}`, pdf_url: `${app.baseUrl()}/zertifikat/${c.id}/pdf` });
+    const urls = (c: Pick<Certificate, 'id'>) => ({ url: `${app.baseUrl()}/zertifikat/${c.id}`, pdf_url: `${app.baseUrl()}/certificate/${c.id}/pdf` });
     const certOut = (c: Certificate) => ({ ...c, config: undefined, revoked: !!c.revoked_at, ...urls(c) });
     const nextNumber = async (loc: string, prefix: string) => {
       const year = new Date().getUTCFullYear();
@@ -240,14 +240,14 @@ export const quizCertificatesModule: Module = {
     async function issue(loc: string, o: { courseId: string; contactId: string; templateId?: string; score?: number | null; source: string; by?: string; ctx?: Ctx; fallback?: boolean }) {
       const course = (await getCourse(app, loc, o.courseId));
       const contact = (await getContact(app, loc, o.contactId));
-      if (!course) throw notFound('Kurs nicht gefunden');
-      if (!contact) throw notFound('Kontakt nicht gefunden');
+      if (!course) throw notFound('Course not found');
+      if (!contact) throw notFound('Contact not found');
       const existing = (await db.get<any>('SELECT * FROM certificates WHERE course_id = ? AND contact_id = ? AND revoked_at IS NULL', course.id, contact.id));
       if (existing) return { certificate: (await certOf(loc, existing.id))!, created: false };
       let template: Template | undefined;
       if (o.templateId) {
         template = (await templateOf(loc, o.templateId));
-        if (!template) throw notFound('Vorlage nicht gefunden');
+        if (!template) throw notFound('Template not found');
       } else {
         const t = (await db.get<any>(`SELECT * FROM certificate_templates WHERE location_id = ? AND enabled = 1 AND course_id = ? ORDER BY created_at LIMIT 1`, loc, course.id)) ?? (await db.get<any>(`SELECT * FROM certificate_templates WHERE location_id = ? AND enabled = 1 AND course_id IS NULL ORDER BY created_at LIMIT 1`, loc));
         template = t ? { ...t, config: cleanCertConfig(json(t.config, {})) } : undefined;
@@ -308,10 +308,10 @@ export const quizCertificatesModule: Module = {
     router.post('/api/certificates/issue', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       let contactId = clip(b.contact_id, 40);
-      if (contactId && !(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
+      if (contactId && !(await getContact(app, ctx.locationId, contactId))) throw notFound('Contact not found');
       if (!contactId) {
         const email = String(b.email ?? '').trim().toLowerCase();
-        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Kontakt oder gültige E-Mail angeben');
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Please provide your contact details or a valid email address');
         contactId = (await upsertContact(app, ctx.locationId, { email, name: clip(b.name, 120) }, { source: 'Zertifikate' })).contact.id;
       }
       const r = await issue(ctx.locationId, { courseId: clip(b.course_id, 40), contactId, templateId: clip(b.template_id, 40) || undefined, source: 'manual', ctx, fallback: true });
@@ -319,20 +319,20 @@ export const quizCertificatesModule: Module = {
     });
     router.get('/api/certificates/:id/pdf', 'location', async (ctx): Promise<RawResult> => {
       const c = (await certOf(ctx.locationId, ctx.params.id));
-      if (!c) throw notFound('Zertifikat nicht gefunden');
+      if (!c) throw notFound('Certificate not found');
       return pdfResult(c);
     });
     router.post('/api/certificates/:id/revoke', 'location', async (ctx) => {
       const c = (await certOf(ctx.locationId, ctx.params.id));
-      if (!c) throw notFound('Zertifikat nicht gefunden');
-      if (c.revoked_at) throw bad('Dieses Zertifikat ist schon widerrufen');
+      if (!c) throw notFound('Certificate not found');
+      if (c.revoked_at) throw bad('This certificate has already been revoked');
       await db.run('UPDATE certificates SET revoked_at = ?, revoked_reason = ? WHERE id = ?', now(), clip(ctx.body?.reason, 300), c.id);
       await logActivity(app, c.location_id, c.contact_id, 'certificate.revoked', `Zertifikat ${c.number} widerrufen`);
       return certOut((await certOf(ctx.locationId, c.id))!);
     });
     router.post('/api/certificates/:id/resend', 'location', async (ctx) => {
       const c = (await certOf(ctx.locationId, ctx.params.id));
-      if (!c || c.revoked_at) throw notFound('Zertifikat nicht gefunden');
+      if (!c || c.revoked_at) throw notFound('Certificate not found');
       const m = await sendToContact(app, c.location_id, { contactId: c.contact_id, channel: 'email', subject: `Your certificate for ‘${c.course_title}’`, body: `Hallo,\n\nhier noch einmal dein Zertifikat für „${c.course_title}“:\nPDF: ${urls(c).pdf_url}\nPrüfseite: ${urls(c).url}\n\n${(await app.location(c.location_id))?.name ?? ''}`, source: 'Kurse', ignoreDnd: true, userId: ctx.user?.id });
       if (m.status === 'failed') throw bad(String(m.error));
       return { ok: true };
@@ -353,7 +353,7 @@ export const quizCertificatesModule: Module = {
     router.get('/zertifikat/:id', 'public', async (ctx) => {
       if (VERIFY_LIMIT(ctx.ip)) return page('Zu viele Anfragen', '<h1>Too many enquiries</h1><p class="muted">Please try again in a few minutes.</p>', 429);
       const c = (await publicCert(ctx.params.id));
-      if (!c) return page('Zertifikat nicht gefunden', '<h1>No certificate found</h1><p class="muted">There is no certificate for this address. Please check the link or the number.</p>', 404);
+      if (!c) return page('Certificate not found', '<h1>No certificate found</h1><p class="muted">There is no certificate for this address. Please check the link or the number.</p>', 404);
       const loc = (await app.location(c.location_id));
       const issuer = c.config.issuer || loc?.settings?.branding?.name || loc?.name || '';
       const date = deDate(c.issued_at, loc?.timezone);
@@ -372,15 +372,15 @@ export const quizCertificatesModule: Module = {
 <tr><td class="muted">Ausgestellt von</td><td>${escapeHtml(issuer)}</td></tr>
 <tr><td class="muted">Zertifikat-Nr.</td><td>${escapeHtml(c.number)}</td></tr>
 ${c.config.show_score && c.score_percent !== null ? `<tr><td class="muted">Ergebnis</td><td>${c.score_percent} %</td></tr>` : ''}</tbody></table>
-<p style="margin-top:20px"><a class="btn" href="/zertifikat/${escapeHtml(c.id)}/pdf">Zertifikat als PDF</a></p>`,
+<p style="margin-top:20px"><a class="btn" href="/certificate/${escapeHtml(c.id)}/pdf">Zertifikat als PDF</a></p>`,
         200,
         color,
       );
     });
-    router.get('/zertifikat/:id/pdf', 'public', async (ctx): Promise<RawResult> => {
+    router.get('/certificate/:id/pdf', 'public', async (ctx): Promise<RawResult> => {
       if (VERIFY_LIMIT(ctx.ip)) throw notFound();
       const c = (await publicCert(ctx.params.id));
-      if (!c || c.revoked_at) throw notFound('Zertifikat nicht gefunden');
+      if (!c || c.revoked_at) throw notFound('Certificate not found');
       return pdfResult(c);
     });
 

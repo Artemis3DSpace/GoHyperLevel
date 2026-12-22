@@ -8,7 +8,7 @@ import { processRun, startWorkflow } from '../services/workflow-engine.js';
 
 /**
  * Workflow error handling (services/workflow-errors.ts): the listener behind a failed step – bell (push) and e-mail to the team with the
- * failing step, and "Bei Fehler: anderen Workflow starten" – and the routes to repeat a stopped run from the failed step.
+ * failing step, and "On error: start another workflow" – and the routes to repeat a stopped run from the failed step.
  * Outgoing webhooks and REST hooks also receive the event `workflow.step_failed`. Docs: docs/workflow-actions.md → Fehlerbehandlung.
  */
 
@@ -20,7 +20,7 @@ export const workflowErrorsModule: Module = {
   register(app) {
     const { db, router } = app;
     Object.assign(PUSH_KINDS, { workflows: { label: 'Workflow error: a step has failed', perm: 'workflows' } });
-    // Steps may carry "Fehler ignorieren und weiter" (continue_on_error): kept as a plain boolean, dropped otherwise.
+    // Steps may carry "Ignore errors and go on" (continue_on_error): kept as a plain boolean, dropped otherwise.
     const cleaners = app.services.workflowStepCleaners ?? {};
     app.services.workflowStepCleaners = {
       ...cleaners,

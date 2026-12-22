@@ -42,7 +42,7 @@ export const wikiExtrasModule: Module = {
 
     // --- help center ---------------------------------------------------------------------------------------
     const kbReady = () => {
-      if (!app.router.match('POST', '/api/kb/articles')) throw bad('Das Help Center ist auf diesem Server nicht eingerichtet');
+      if (!app.router.match('POST', '/api/kb/articles')) throw bad('The help centre is not set up on this server');
     };
     const info = async (ctx: Ctx, page: PageRow) => {
       if (!page.kb_article_id) return { published: false };
@@ -93,7 +93,7 @@ export const wikiExtrasModule: Module = {
 
     // --- AI ------------------------------------------------------------------------------------------------------
     const ai = async (ctx: Ctx, o: { system: string; user: string; schema?: Record<string, unknown>; maxTokens?: number }) => {
-      if (!app.services.aiRun) throw new HttpError(409, 'Der KI-Assistent ist auf diesem Server nicht verfügbar');
+      if (!app.services.aiRun) throw new HttpError(409, 'The AI assistant is not available on this server');
       const why: string | null = (await app.services.aiReady?.(ctx.locationId)) ?? null;
       if (why) throw new HttpError(409, `${why} (Einstellungen → KI-Assistent)`);
       const r = await app.services.aiRun({ locationId: ctx.locationId, purpose: 'wiki', userId: ctx.user?.id ?? null, system: [{ text: o.system }], user: o.user, schema: o.schema, maxTokens: o.maxTokens ?? 3000, timeoutMs: 90_000 });
@@ -140,7 +140,7 @@ export const wikiExtrasModule: Module = {
         const h = /^#{1,3}\s+(.+)$/m.exec(raw);
         title = h?.[1] ?? '';
       }
-      const page = await createPage(app, ctx, { spaceId: space.id, parentId: b.parent_id ? String(b.parent_id) : null, title: title.trim() || prompt.slice(0, 60), body: unfence(body), icon: '✨', via: 'ai', note: 'KI-Entwurf' });
+      const page = await createPage(app, ctx, { spaceId: space.id, parentId: b.parent_id ? String(b.parent_id) : null, title: title.trim() || prompt.slice(0, 60), body: unfence(body), icon: '✨', via: 'ai', note: 'AI draft' });
       return (app.services.wikiPageOut as (...a: unknown[]) => unknown)(ctx, page, space, spaceAccess(ctx, space) as SpaceAccess);
     });
   },

@@ -31,7 +31,7 @@ const TOOLS: Tool[] = [
     name: 'ghl_ig_comment_rules',
     title: 'Comment to DM rules',
     description:
-      'Manages rules for Instagram/Facebook comments and story replies: action list (default), create, update, delete, events (recent matches) or test (checks a sample text without sending). A rule: name, kind comment|story_reply, platform instagram|facebook|both, scope all|post (+ media_id), keywords [..], match_mode contains|exact|any, public_replies [..] (rotate), dm_text, link_url, link_label, buttons [{type: url|reply, title, value}], tags [..], workflow_id, max_per_hour, enabled. Meta allows one private reply per comment.',
+      'Manages rules for Instagram/Facebook comments and story replies: action list (default), create, update, delete, events (recent matches) or test (checks a sample text without sending). A rule: name, type comment|story_reply, platform instagram|facebook|both, scope all|post (+ media_id), keywords [..], match_mode contains|exact|any, public_replies [..] (rotate), dm_text, link_url, link_label, buttons [{type: url|reply, title, value}], tags [..], workflow_id, max_per_hour, enabled. Meta allows one private reply per comment.',
     inputSchema: obj(
       {
         ...LOC,
@@ -63,7 +63,7 @@ const TOOLS: Tool[] = [
         case 'test':
           return call.api('POST', '/api/ig-comments/test', { body: { text: a.text, platform: a.platform, media_id: a.media_id }, location: L });
         default:
-          throw new Error('action: list, create, update, delete, events oder test');
+          throw new Error('action: list, create, update, delete, events or test');
       }
     },
   },
@@ -150,7 +150,7 @@ export const igCommentsModule: Module = {
         summary: 'A comment or story reply matches a Comment to DM rule.',
         doc: 'The contact is the commenter (created or recognised again). {{event.text}} is the comment, {{event.keyword}} the matched keyword, {{event.dm_sent}} whether the private message went out, {{event.platform}} instagram or facebook. The rule starts the chosen workflow template itself – this trigger is for extra flows.',
         fields: [{ key: 'rule_id', label: 'Only rule (ID)', type: 'text' }, { key: 'platform', label: 'Only platform', type: 'select', options: [['instagram', 'Instagram'], ['facebook', 'Facebook']] }],
-        sample: { ruleId: 'r1', rule: { id: 'r1', name: 'Keyword “guide”' }, kind: 'comment', platform: 'instagram', commentId: '178…', mediaId: '179…', text: 'Guide bitte 🙏', keyword: 'guide', dm_sent: true, public_reply_sent: true },
+        sample: { ruleId: 'r1', rule: { id: 'r1', name: 'Keyword “guide”' }, kind: 'comment', platform: 'instagram', commentId: '178…', mediaId: '179…', text: 'Guide, please 🙏', keyword: 'guide', dm_sent: true, public_reply_sent: true },
         keywords: 'instagram facebook kommentar manychat stichwort keyword dm lead magnet story',
       },
     ]);
@@ -488,7 +488,7 @@ export const igCommentsModule: Module = {
           } catch (e) {
             throw new Error((e as Error).message);
           }
-          if (!buttons.length) throw new Error('Mindestens ein Button');
+          if (!buttons.length) throw new Error('At least one button');
           const style = ['buttons', 'quick'].includes(step.style) ? step.style : 'auto';
           // validate the shape for the channel before anything is stored
           if (channel === 'whatsapp') whatsappInteractive('0', text, buttons);

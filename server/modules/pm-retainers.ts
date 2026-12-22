@@ -7,7 +7,7 @@ import { viewerOf } from '../services/pm-time.js';
 
 /**
  * Retainers (docs/projects.md#retainers): monthly hour contingents per client or project, closed month by month into invoice drafts
- * (fee + overage) with carry-over. Routes under /api/pm/billing/retainers (area "Rechnungen & Produkte"); setting up and changing a
+ * (fee + overage) with carry-over. Routes under /api/pm/billing/retainers (area "Invoices & Products"); setting up and changing a
  * retainer is for the Leitung, closing a month for everyone who may make invoices from time.
  */
 
@@ -40,7 +40,7 @@ export const pmRetainersModule: Module = {
   register(app) {
     const { router } = app;
     const leitung = (ctx: Ctx) => {
-      if (!viewerOf(ctx).manager) throw new HttpError(403, 'Retainer richtet nur die Leitung ein');
+      if (!viewerOf(ctx).manager) throw new HttpError(403, 'Retainer only sets up the line');
     };
 
     router.get('/api/pm/billing/retainers', 'location', async (ctx) => ({ retainers: (await listRetainers(app, ctx.locationId, { project_id: ctx.query.get('project_id') ?? undefined, contact_id: ctx.query.get('contact_id') ?? undefined, status: ctx.query.get('status') ?? undefined })) }));

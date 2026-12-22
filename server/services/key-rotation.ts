@@ -36,7 +36,7 @@ export interface RotateResult {
 
 export async function rotateDataKey(o: RotateOptions): Promise<RotateResult> {
   const newKey = (o.newKey ?? randomBytes(32).toString('hex')).trim();
-  if (!/^[0-9a-f]{64}$/i.test(newKey)) throw new Error('Neuer Schlüssel: 64 Hex-Zeichen erwartet');
+  if (!/^[0-9a-f]{64}$/i.test(newKey)) throw new Error('New key: 64 hex characters expected');
   const oldCfg = { secret: o.secret, dataKey: o.dataKey, previousDataKeys: o.previousDataKeys ?? [] };
   const newCfg = { secret: o.secret, dataKey: newKey, previousDataKeys: [] };
   const db = await Db.connect({ connectionString: o.databaseUrl, schema: o.postgresSchema, skipMigrations: true });

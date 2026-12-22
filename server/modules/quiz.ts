@@ -86,7 +86,7 @@ const TOOLS: Tool[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     run: (call, a) => {
       if (a.submission_id) return call.api('POST', `/api/assignments/submissions/${encodeURIComponent(a.submission_id)}/review`, { body: { status: a.status, feedback: a.feedback }, location: a.location_id });
-      if (!a.attempt_id) throw new Error('attempt_id oder submission_id angeben');
+      if (!a.attempt_id) throw new Error('Give attempt_id or submission_id');
       return call.api('POST', `/api/quizzes/attempts/${encodeURIComponent(a.attempt_id)}/review`, { body: { answers: a.answers, comment: a.comment }, location: a.location_id });
     },
   },
@@ -166,7 +166,7 @@ export const quizModule: Module = {
     const attemptOut = (a: any): AttemptRow => ({ ...a, answers: json(a.answers, {}), reviews: json(a.reviews, {}) });
     const mustQuiz = async (ctx: Ctx) => {
       const q = (await quizOf(ctx.locationId, ctx.params.id));
-      if (!q) throw notFound('Quiz nicht gefunden');
+      if (!q) throw notFound('Quiz not found');
       return q;
     };
 
@@ -220,7 +220,7 @@ export const quizModule: Module = {
       const attempts = b.max_attempts === undefined ? (cur?.max_attempts ?? 0) : Math.round(Number(b.max_attempts));
       if (!Number.isFinite(attempts) || attempts < 0 || attempts > 50) throw bad('Versuche: 0 (unbegrenzt) bis 50');
       const show = b.show_answers ?? cur?.show_answers ?? 'after_pass';
-      if (!['after_pass', 'always', 'never'].includes(show)) throw bad('Lösungen anzeigen: after_pass, always oder never');
+      if (!['after_pass', 'always', 'never'].includes(show)) throw bad('Show solutions: after_pass, always or never');
       return { pass_percent: pass, max_attempts: attempts, gate: b.gate === undefined ? (cur?.gate ?? 1) : b.gate ? 1 : 0, shuffle: b.shuffle === undefined ? (cur?.shuffle ?? 0) : b.shuffle ? 1 : 0, show_answers: show };
     };
 
@@ -261,12 +261,12 @@ export const quizModule: Module = {
     router.post('/api/quizzes', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const course = (await getCourse(app, ctx.locationId, String(b.course_id ?? '')));
-      if (!course) throw notFound('Kurs nicht gefunden');
+      if (!course) throw notFound('Course not found');
       const lesson = (await db.get<any>('SELECT * FROM course_lessons WHERE id = ? AND course_id = ? AND location_id = ?', String(b.lesson_id ?? ''), course.id, ctx.locationId));
-      if (!lesson) throw notFound('Lektion nicht gefunden');
-      if ((await db.get('SELECT 1 FROM quizzes WHERE lesson_id = ?', lesson.id))) throw bad('Diese Lektion hat schon ein Quiz');
-      if ((await db.get('SELECT 1 FROM assignments WHERE lesson_id = ?', lesson.id))) throw bad('Diese Lektion hat schon eine Aufgabe – ein Quiz bitte an einer anderen Lektion anlegen');
-      const row = { id: id(), location_id: ctx.locationId, course_id: course.id, lesson_id: lesson.id, title: str(b.title, 'Titel', { max: 160 }) || lesson.title, intro: str(b.intro, 'Einleitung', { max: 3000 }), ...settingsFrom(b), questions: cleanQuestions(b.questions), created_at: now(), updated_at: now() };
+      if (!lesson) throw notFound('Lesson not found');
+      if ((await db.get('SELECT 1 FROM quizzes WHERE lesson_id = ?', lesson.id))) throw bad('This lesson already has a quiz');
+      if ((await db.get('SELECT 1 FROM assignments WHERE lesson_id = ?', lesson.id))) throw bad('This lesson already has an exercise – please create a quiz for a different lesson');
+      const row = { id: id(), location_id: ctx.locationId, course_id: course.id, lesson_id: lesson.id, title: str(b.title, 'Title', { max: 160 }) || lesson.title, intro: str(b.intro, 'Einleitung', { max: 3000 }), ...settingsFrom(b), questions: cleanQuestions(b.questions), created_at: now(), updated_at: now() };
       await db.insert('quizzes', row);
       return quizOut((await quizOf(ctx.locationId, row.id))!);
     });
@@ -279,21 +279,21 @@ export const quizModule: Module = {
     router.post('/api/quizzes/:id/reset', 'location', async (ctx) => {
       const q = (await mustQuiz(ctx));
       const contactId = clip(ctx.body?.contact_id, 40);
-      if (!contactId || !(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
+      if (!contactId || !(await getContact(app, ctx.locationId, contactId))) throw notFound('Contact not found');
       const n = (await db.run('DELETE FROM quiz_attempts WHERE quiz_id = ? AND contact_id = ?', q.id, contactId)).changes;
       await auditLog(app, ctx, ctx.locationId, 'quiz.reset', `Attempts reset (${q.title}, ${n})`, q.id);
       return { ok: true, removed: n };
     });
     router.post('/api/quizzes/attempts/:id/review', 'location', async (ctx) => {
       const a = (await db.get<any>('SELECT * FROM quiz_attempts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!a) throw notFound('Versuch nicht gefunden');
-      if (a.status !== 'pending') throw bad('Dieser Versuch ist schon bewertet');
+      if (!a) throw notFound('Experiment not found');
+      if (a.status !== 'pending') throw bad('This experiment has already been marked');
       const q = (await quizOf(ctx.locationId, a.quiz_id))!;
       const given = ctx.body?.answers && typeof ctx.body.answers === 'object' ? ctx.body.answers : {};
       const reviews: Record<string, { correct: boolean; comment?: string }> = {};
       for (const question of q.questions.filter((x) => x.kind === 'short' && x.review === 'manual')) {
         const g = given[question.id];
-        if (g === undefined || typeof g.correct !== 'boolean') throw bad(`Bitte „${question.text.slice(0, 60)}“ als richtig oder falsch bewerten`);
+        if (g === undefined || typeof g.correct !== 'boolean') throw bad(`Please mark ‘${question.text.slice(0, 60)}’ as correct or incorrect`);
         reviews[question.id] = { correct: g.correct, ...(g.comment ? { comment: clip(g.comment, 500) } : {}) };
       }
       return kit.finishReview(a.id, reviews, ctx.user?.name ?? 'API', clip(ctx.body?.comment, 1000), ctx);
@@ -303,7 +303,7 @@ export const quizModule: Module = {
       const q = (await mustQuiz(ctx));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { ...settingsFrom(b, q), updated_at: now() };
-      if (b.title !== undefined) patch.title = str(b.title, 'Titel', { required: true, max: 160 });
+      if (b.title !== undefined) patch.title = str(b.title, 'Title', { required: true, max: 160 });
       if (b.intro !== undefined) patch.intro = str(b.intro, 'Einleitung', { max: 3000 });
       if (b.questions !== undefined) patch.questions = cleanQuestions(b.questions);
       await db.update('quizzes', q.id, patch, ctx.locationId);
@@ -355,7 +355,7 @@ export const quizModule: Module = {
     async function submit(quiz: QuizRow, enrollmentId: string, contactId: string, answers: Answers): Promise<{ attempt: AttemptRow; result: ReturnType<typeof gradeAttempt> }> {
       const st = (await standing(quiz, contactId));
       if (st.passed) throw bad('Du hast dieses Quiz schon bestanden.');
-      if (st.pending) throw bad('Dein letzter Versuch wird noch von der Kursleitung geprüft.');
+      if (st.pending) throw bad('Your latest attempt is still being marked by the course tutors.');
       if (!st.canTry) throw bad('All attempts have been used. Please contact your instructor.');
       const result = gradeAttempt(quiz.questions, answers);
       const passed = !result.pending && isPassed(result.percent, quiz.pass_percent);

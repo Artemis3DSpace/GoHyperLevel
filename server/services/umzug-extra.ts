@@ -407,7 +407,7 @@ export class ExtraWriter {
     const body = clip(rec.markdown ?? htmlToMarkdown(rec.html ?? ''), 200_000);
     const cat = rec.category ? (await this.host.getId('kb_category', rec.category)) : undefined;
     const categoryId = cat?.local && !cat.local.startsWith('dry:') && (await this.db.get('SELECT 1 FROM kb_categories WHERE id = ? AND location_id = ?', cat.local, this.loc)) ? cat.local : null;
-    const title = clip(rec.title, 200) || 'Artikel';
+    const title = clip(rec.title, 200) || 'Items';
     const row = { title, body, excerpt: clip(stripHtml(rec.html ?? body).replace(/\s+/g, ' '), 200), category_id: categoryId, tags: [...new Set((rec.tags ?? []).map((t) => clip(t, 40)).filter(Boolean))].slice(0, 20), updated_at: now() };
     if (known && (await this.db.get('SELECT 1 FROM kb_articles WHERE id = ? AND location_id = ?', known.local, this.loc))) {
       await this.db.update('kb_articles', known.local, row, this.loc);

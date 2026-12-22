@@ -66,7 +66,7 @@ export const PURPOSES: Record<string, string> = {
   mcp: 'MCP',
   test: 'Verbindungstest',
   voice_agent: 'KI-Telefonagent',
-  video_recycle: 'Video-Recycling',
+  video_recycle: 'Video recycling',
   mobile_capture: 'App-Diktat',
   canvas: 'Canvas',
   review_reply: 'Bewertungsantwort',
@@ -570,7 +570,7 @@ export const aiAssistantModule: Module = {
 
     const captureLead = async (locId: string, contact: Contact, lead: BotLead) => {
       const patch: Record<string, string> = {};
-      const placeholder = !contact.first_name || contact.first_name === 'Website-Besucher';
+      const placeholder = !contact.first_name || contact.first_name === 'Website visitors';
       if (lead.first_name && placeholder) patch.first_name = lead.first_name;
       if (lead.last_name && !contact.last_name && (placeholder || lead.first_name.toLowerCase() === contact.first_name.toLowerCase())) patch.last_name = lead.last_name;
       if (lead.email && !contact.email) {
@@ -581,7 +581,7 @@ export const aiAssistantModule: Module = {
       if (lead.phone && !contact.phone) patch.phone = lead.phone;
       if (!Object.keys(patch).length) return contact;
       const { contact: updated } = (await upsertContact(app, locId, { id: contact.id, ...patch }, { source: 'Live-Chat', publicInput: true }));
-      const labels: Record<string, string> = { first_name: 'Vorname', last_name: 'Nachname', email: 'E-Mail', phone: 'Telefon' };
+      const labels: Record<string, string> = { first_name: 'Vorname', last_name: 'Nachname', email: 'Email', phone: 'Telephone' };
       await logActivity(app, locId, contact.id, 'ai.lead', `AI assistant has added contact details: ${Object.keys(patch).map((k) => labels[k]).join(', ')}`);
       return updated;
     };
@@ -589,7 +589,7 @@ export const aiAssistantModule: Module = {
     const buyingIntent = async (locId: string, conv: any, contact: Contact, out: BotOutput, s: AiSettings) => {
       const st = (await stateOf(locId, conv.id));
       if (st.opportunity_id || st.task_id) return;
-      const what = out.intent_summary || 'Kaufinteresse im Website-Chat';
+      const what = out.intent_summary || 'Interest in purchasing via the website chat';
       let oppId: string | null = null;
       let taskId: string | null = null;
       if (s.create_opportunity && s.pipeline_id) {
@@ -605,7 +605,7 @@ export const aiAssistantModule: Module = {
       }
       if (s.create_task) {
         taskId = id();
-        await db.insert('tasks', { id: taskId, location_id: locId, contact_id: contact.id, title: `Chat-Lead nachfassen: ${what}`.slice(0, 200), description: 'Detected by the AI assistant: interest in purchasing via the website chat.', due_at: now(), assigned_to: null, done: 0, created_at: now() });
+        await db.insert('tasks', { id: taskId, location_id: locId, contact_id: contact.id, title: `Chat-Lead nachfassen: ${what}`.slice(0, 200), description: 'Detected by the AI assistant: interest in making a purchase via the website chat.', due_at: now(), assigned_to: null, done: 0, created_at: now() });
       }
       if (!oppId && !taskId) return;
       await db.run('UPDATE ai_conversations SET opportunity_id = ?, task_id = ?, updated_at = ? WHERE conversation_id = ?', oppId, taskId, now(), conv.id);
@@ -640,7 +640,7 @@ export const aiAssistantModule: Module = {
         const contactId = contact.id;
         const ask = (user: string, schema: Record<string, unknown>) => runAi({ locationId: locId, purpose: 'chat_bot', user, schema, contactId, conversationId: convId });
         const prompt = `${(await visitorContext(locId, contact, messages, settings))}\n\n${botTask(settings, missingLead(contact))}`;
-        // "Termin buchen" (modules/ai-booking.ts): with calendars released for the AI the bot may look up free times and book one.
+        // "Book an appointment" (modules/ai-booking.ts): with calendars released for the AI the bot may look up free times and book one.
         const turn = app.services.chatBotTurn as
           | undefined
           | ((o: { locationId: string; contact: Contact; conversationId: string; prompt: string; schema: typeof BOT_SCHEMA; ask: typeof ask }) => Promise<{ text: string; pick?: { calendar_id: string; date: string } }>);
@@ -722,7 +722,7 @@ export const aiAssistantModule: Module = {
       ai_text: async (run: any, step: any, vars: Record<string, any>) => {
         const locId = run.location_id;
         const prompt = render(String(step.prompt ?? ''), vars).trim();
-        if (!prompt) throw new Error('Prompt fehlt');
+        if (!prompt) throw new Error('Prompt is missing');
         const contact = (await getContact(app, locId, run.contact_id));
         if (!contact) throw new Error('Contact not found');
         const conv = (await db.get('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locId, contact.id));

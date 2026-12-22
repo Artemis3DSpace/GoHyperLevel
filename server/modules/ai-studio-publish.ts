@@ -71,7 +71,7 @@ export const aiStudioPublishModule: Module = {
     router.post('/api/ai-studio/projects/:id/publish', 'location', async (ctx) => {
       const p = (await project(ctx));
       const cur = (await db.get<any>('SELECT * FROM studio_sites WHERE project_id = ?', p.id));
-      let slug = ctx.body?.slug !== undefined && ctx.body.slug !== '' ? str(ctx.body.slug, 'Adresse', { max: 48 }).toLowerCase() : (cur?.slug ?? '');
+      let slug = ctx.body?.slug !== undefined && ctx.body.slug !== '' ? str(ctx.body.slug, 'Address', { max: 48 }).toLowerCase() : (cur?.slug ?? '');
       if (!slug) {
         const base = slugOf(p.name).padEnd(3, '0');
         slug = (await db.get('SELECT 1 AS x FROM studio_sites WHERE slug = ?', base)) ? `${base.slice(0, 40)}-${p.id.slice(-5).toLowerCase().replace(/[^a-z0-9]/g, '0')}` : base;
@@ -108,7 +108,7 @@ export const aiStudioPublishModule: Module = {
       if (!cur) return { published: false };
       await db.run('DELETE FROM studio_sites WHERE project_id = ?', p.id);
       rmSync(siteDir(cur), { recursive: true, force: true });
-      await audit(ctx, 'ai_studio.unpublish', `AI-Studio-App „${p.name}“ offline genommen (${publicUrl(cur)})`, p.id);
+      await audit(ctx, 'ai_studio.unpublish', `AI Studio app “${p.name}” taken offline (${publicUrl(cur)})`, p.id);
       return { published: false };
     });
 

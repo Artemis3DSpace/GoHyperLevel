@@ -43,7 +43,7 @@ export interface Stage {
   id: string;
   name: string;
   kind: StageKind;
-  /** The resolution timer stands still in this stage (e.g. "Wartet auf Kunde"). */
+  /** The resolution timer stands still in this stage (e.g. "Waiting for customer"). */
   pause_sla?: boolean;
 }
 
@@ -51,8 +51,8 @@ export const defaultStages = (): Stage[] => [
   // ids stay stable (API / stored tickets); labels follow Fusion English lock.
   { id: 'neu', name: fe('Neu', 'New'), kind: 'new' },
   { id: 'in_bearbeitung', name: fe('In Bearbeitung', 'In progress'), kind: 'open' },
-  { id: 'wartet', name: fe('Wartet auf Kunde', 'Waiting on customer'), kind: 'waiting', pause_sla: true },
-  { id: 'geloest', name: fe('Gelöst', 'Resolved'), kind: 'resolved' },
+  { id: 'wartet', name: fe('Waiting for customer', 'Waiting on customer'), kind: 'waiting', pause_sla: true },
+  { id: 'geloest', name: fe('Resolved', 'Resolved'), kind: 'resolved' },
   { id: 'geschlossen', name: fe('Geschlossen', 'Closed'), kind: 'closed' },
 ];
 
@@ -74,7 +74,7 @@ export function cleanStages(input: unknown): Stage[] {
   return out;
 }
 
-/** A stage by id, name or kind ("neu", "Gelöst", "resolved"). */
+/** A stage by id, name or kind ("neu", "Resolved", "resolved"). */
 const STAGE_KIND_ALIAS: Record<string, StageKind> = { neu: 'new', 'in bearbeitung': 'open', 'wartet auf kunde': 'waiting', gelöst: 'resolved', geloest: 'resolved', geschlossen: 'closed' };
 export function findStage(stages: Stage[], v: unknown): Stage | undefined {
   const s = String(v ?? '').trim();
@@ -337,7 +337,7 @@ export function nextRoundRobin(members: string[], last: string | null | undefine
 
 // --- knowledge-base search -------------------------------------------------------------------
 
-const STOP = new Set(['der', 'die', 'das', 'und', 'oder', 'ein', 'eine', 'einen', 'ist', 'wie', 'was', 'ich', 'mit', 'für', 'von', 'zu', 'im', 'in', 'an', 'auf', 'den', 'dem', 'des', 'bei', 'kann', 'man', 'mein', 'meine', 'nicht', 'the', 'and', 'how', 'to', 'is', 'es', 'wo', 'wann']);
+const STOP = new Set(['der', 'die', 'das', 'und', 'or', 'ein', 'eine', 'einen', 'ist', 'wie', 'was', 'ich', 'mit', 'für', 'von', 'zu', 'im', 'in', 'an', 'auf', 'den', 'dem', 'des', 'bei', 'kann', 'man', 'mein', 'meine', 'not', 'the', 'and', 'how', 'to', 'is', 'es', 'wo', 'wann']);
 export function searchTerms(q: string): string[] {
   return [
     ...new Set(

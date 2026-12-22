@@ -268,14 +268,14 @@ export async function seedAgencyObjects(k: Kit) {
     plural: 'Projekte',
     description: 'Kundenprojekte der Agentur',
     properties: [
-      { label: 'Status', type: 'select', options: ['Angebot', 'Laeuft', 'Fertig'] },
+      { label: 'Status', type: 'select', options: ['Offer', 'Laeuft', 'Fertig'] },
       { label: 'Budget', type: 'number' },
     ],
   });
   if (projects?.key)
     for (const [i, [name, status, budget]] of ([
       ['Relaunch Baeckerei Morgenrot', 'Laeuft', 6800],
-      ['Shop Holzwerk Brandt', 'Angebot', 12500],
+      ['Shop Holzwerk Brandt', 'Offer', 12500],
       ['SEO Kanzlei Seidel', 'Fertig', 4200],
     ] as const).entries())
       await k.call('POST', `/api/objects/${projects.key}/records`, { properties: { name, status, budget }, associations: [{ type: 'contact', id: k.contact(i).id }] });

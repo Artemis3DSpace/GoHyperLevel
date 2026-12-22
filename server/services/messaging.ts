@@ -167,7 +167,7 @@ export function unsubscribeHeaders(unsubUrl: string): Record<string, string> {
 export async function sendToContact(app: App, locationId: string, input: SendInput) {
   const loc = (await app.location(locationId))!;
   const contact = (await getContact(app, locationId, input.contactId));
-  if (!contact) throw new Error('Kontakt nicht gefunden');
+  if (!contact) throw new Error('Contact not found');
   const conversationId = (await getOrCreateConversation(app, locationId, contact.id));
   const msg = {
     id: id(),
@@ -192,8 +192,8 @@ export async function sendToContact(app: App, locationId: string, input: SendInp
     return { ...msg, status: 'failed', error };
   };
 
-  if (contact.dnd && !input.ignoreDnd && input.channel !== 'chat') return fail('Kontakt hat „Nicht stören“ aktiv');
-  // Do-not-disturb for single channels (workflow step "DND je Kanal", app.services.channelDnd → reason or undefined).
+  if (contact.dnd && !input.ignoreDnd && input.channel !== 'chat') return fail('The contact has “Do not disturb” on');
+  // Do-not-disturb for single channels (workflow step "DND per channel", app.services.channelDnd → reason or undefined).
   const blocked: string | undefined = !input.ignoreDnd && input.channel !== 'chat' ? (await app.services.channelDnd?.(locationId, contact.id, input.channel)) : undefined;
   if (blocked) return fail(blocked);
   const bulk = input.bulk ?? BULK_SOURCE.test(input.source ?? '');
@@ -205,7 +205,7 @@ export async function sendToContact(app: App, locationId: string, input: SendInp
   try {
     let res: { status: string; providerId?: string };
     if (input.channel === 'email') {
-      if (!contact.email) return fail('Kontakt hat keine E-Mail-Adresse');
+      if (!contact.email) return fail('The contact has no email address');
       const unsub = `${app.baseUrl()}/u/${contact.id}/${unsubscribeToken(app, contact.id)}`;
       const prefs: string = bulk ? ((await app.services.consent?.footerPrefsUrl?.(locationId, contact.id)) ?? '') : '';
       // Service mails (invoice, appointment, SEPA, the double opt-in mail …) are no advertising: no "Abmelden" in the footer.
@@ -222,7 +222,7 @@ export async function sendToContact(app: App, locationId: string, input: SendInp
       // Live chat: the visitor's widget picks the reply up from the conversation.
       res = { status: 'sent' };
     } else {
-      if (!contact.phone) return fail('Kontakt hat keine Telefonnummer');
+      if (!contact.phone) return fail('The contact has no phone number');
       const gated: string | undefined = (await app.services.usageGate?.(locationId, 'sms'));
       if (gated) return fail(gated);
       res = await deliverSms(loc, contact.phone, body);

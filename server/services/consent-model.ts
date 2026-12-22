@@ -11,7 +11,7 @@ import { safeEqual } from '../core/util.js';
  *   unknown   – nothing recorded (or reset / expired / declined), see `legacy`
  *   pending   – consent given but the Double-Opt-in confirmation is outstanding (and not expired)
  *   confirmed – consent given (and confirmed, where Double-Opt-in was required)
- *   revoked   – withdrawn, or the contact has "Nicht stören" (DND = revoked for every communication channel)
+ *   revoked   – withdrawn, or the contact has "Do not disturb" (DND = revoked for every communication channel)
  */
 
 export const CHANNELS = ['email', 'sms', 'whatsapp', 'phone', 'tracking'] as const;
@@ -96,7 +96,7 @@ export interface PurposeState {
   status: Status;
   /** unknown with no history of its own: contacts from before the ledger, imports without proof. */
   legacy: boolean;
-  /** Why (German, short): "Bestätigung abgelaufen", "Nicht stören aktiv", … */
+  /** Why (German, short): "Concomponytion expired", "Nicht stören aktiv", … */
   reason: string;
   since: string | null;
   event_id: string | null;
@@ -153,7 +153,7 @@ export interface ChannelState extends PurposeState {
 }
 
 export interface DeriveOptions {
-  /** The contact's "Nicht stören": revoked for every communication channel. */
+  /** The contact's "Do not disturb": revoked for every communication channel. */
   dnd?: boolean;
   nowMs?: number;
 }
@@ -197,7 +197,7 @@ export function gateDecision(state: Pick<PurposeState, 'status' | 'legacy' | 're
     default:
       if (state.legacy && policy === 'legacy') return { allow: true, basis: 'legacy', reason: '' };
       if (state.legacy) return { allow: false, basis: '', reason: 'No proven consent (confirmed contacts only)' };
-      return { allow: false, basis: '', reason: state.reason === 'Confirmation expired' || state.reason === 'Bestätigung abgelaufen' ? 'Consent confirmation expired' : 'No valid consent' };
+      return { allow: false, basis: '', reason: state.reason === 'Confirmation expired' || state.reason === 'Concomponytion expired' ? 'Consent confirmation expired' : 'No valid consent' };
   }
 }
 

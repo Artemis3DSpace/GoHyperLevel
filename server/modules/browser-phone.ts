@@ -119,7 +119,7 @@ export const browserPhoneModule: Module = {
         missing: c.missing,
         modes: PHONE_MODES,
         edges: EDGES,
-        webhooks: { voice: hook('phone-out', locId), status: hook('voice-status', locId) },
+        webhooks: { voice: hook('phone-out', locId), status: hook('voice status', locId) },
       };
     };
 
@@ -131,16 +131,16 @@ export const browserPhoneModule: Module = {
       if (b.enabled !== undefined) s.enabled = b.enabled === true;
       if (b.api_key_sid !== undefined) {
         const v = str(b.api_key_sid, 'API Key SID', { max: 64 });
-        if (v && !API_KEY_SID.test(v)) throw bad('API Key SID: beginnt mit SK und hat 34 Zeichen');
+        if (v && !API_KEY_SID.test(v)) throw bad('API Key SID: begins with SK and is 34 characters long');
         s.api_key_sid = v;
       }
       if (b.twiml_app_sid !== undefined) {
         const v = str(b.twiml_app_sid, 'TwiML App SID', { max: 64 });
-        if (v && !APP_SID.test(v)) throw bad('TwiML App SID: beginnt mit AP und hat 34 Zeichen');
+        if (v && !APP_SID.test(v)) throw bad('TwiML App SID: begins with AP and is 34 characters long');
         s.twiml_app_sid = v;
       }
       if (b.incoming !== undefined) {
-        if (!PHONE_MODES.includes(b.incoming)) throw bad('Eingehende Anrufe: unbekannte Einstellung');
+        if (!PHONE_MODES.includes(b.incoming)) throw bad('Incoming calls: unknown setting');
         s.incoming = b.incoming;
       }
       if (b.edge !== undefined) {
@@ -151,7 +151,7 @@ export const browserPhoneModule: Module = {
       if (b.api_secret === null) secret = null;
       else if (typeof b.api_secret === 'string' && b.api_secret && b.api_secret !== MASK) {
         const v = b.api_secret.trim();
-        if (!/^[A-Za-z0-9]{16,128}$/.test(v)) throw bad('API Key Secret ungültig');
+        if (!/^[A-Za-z0-9]{16,128}$/.test(v)) throw bad('API key secret is invalid');
         secret = v;
       }
       await saveSettings(ctx.locationId, s, secret);
@@ -162,25 +162,25 @@ export const browserPhoneModule: Module = {
     router.post('/api/phone/setup', 'location', async (ctx) => {
       const c = (await config(ctx.locationId));
       const loc = (await app.location(ctx.locationId))!;
-      if (!c.tel.accountSid || !c.tel.token) throw bad('Erst Account SID und Auth Token der Telefonie eintragen');
+      if (!c.tel.accountSid || !c.tel.token) throw bad('First, enter the account SID and authentication token for the telephony service');
       const s = { ...c.s };
       let secret: string | undefined;
       if (!s.api_key_sid || !c.secret) {
-        const k = await twilioRequest(app, c.tel, 'POST', '/Keys.json', [['FriendlyName', `HyperLevel Browser-Telefon (${loc.name})`.slice(0, 64)]]);
-        if (!API_KEY_SID.test(k.sid ?? '') || !k.secret) throw new HttpError(502, 'Twilio hat keinen API-Schlüssel geliefert');
+        const k = await twilioRequest(app, c.tel, 'POST', '/Keys.json', [['FriendlyName', `HyperLevel Browser Phone (${loc.name})`.slice(0, 64)]]);
+        if (!API_KEY_SID.test(k.sid ?? '') || !k.secret) throw new HttpError(502, 'Twilio has not provided an API key');
         s.api_key_sid = k.sid;
         secret = k.secret;
       }
       const appParams: [string, string][] = [
         ['VoiceUrl', hook('phone-out', loc.id)],
         ['VoiceMethod', 'POST'],
-        ['StatusCallback', hook('voice-status', loc.id)],
+        ['StatusCallback', hook('voice status', loc.id)],
         ['StatusCallbackMethod', 'POST'],
       ];
       if (s.twiml_app_sid) await twilioRequest(app, c.tel, 'POST', `/Applications/${s.twiml_app_sid}.json`, appParams);
       else {
         const a = await twilioRequest(app, c.tel, 'POST', '/Applications.json', [['FriendlyName', `HyperLevel – ${loc.name}`.slice(0, 64)], ...appParams]);
-        if (!APP_SID.test(a.sid ?? '')) throw new HttpError(502, 'Twilio hat keine TwiML-App angelegt');
+        if (!APP_SID.test(a.sid ?? '')) throw new HttpError(502, 'Twilio has not created a TwiML app');
         s.twiml_app_sid = a.sid;
       }
       await saveSettings(loc.id, s, secret);
@@ -189,7 +189,7 @@ export const browserPhoneModule: Module = {
 
     // --- per user: status, token, presence ---------------------------------------------------
     const requireUser = (ctx: Ctx) => {
-      if (!ctx.user) throw new HttpError(403, 'Das Browser-Telefon gibt es nur für angemeldete Nutzer');
+      if (!ctx.user) throw new HttpError(403, 'The browser-based phone is only available to registered users');
       return ctx.user;
     };
     const presenceOf = async (locId: string, userId: string) => (await db.get('SELECT available, seen_at FROM phone_presence WHERE location_id = ? AND user_id = ?', locId, userId));
@@ -201,7 +201,7 @@ export const browserPhoneModule: Module = {
     router.get('/api/phone/token', 'location', async (ctx) => {
       const user = requireUser(ctx);
       const c = (await config(ctx.locationId));
-      if (!c.ready) throw bad(c.s.enabled ? `Browser-Telefon ist nicht fertig eingerichtet – es fehlt: ${c.missing.join(', ')}` : 'Das Browser-Telefon ist aus');
+      if (!c.ready) throw bad(c.s.enabled ? `Browser-Telefon ist nicht fertig eingerichtet – es fehlt: ${c.missing.join(', ')}` : 'The browser phone is off');
       const identity = identityFor(user.id, ctx.locationId);
       const token = voiceAccessToken({ accountSid: c.tel.accountSid, apiKeySid: c.s.api_key_sid, apiSecret: c.secret, identity, appSid: c.s.twiml_app_sid, incoming: c.s.incoming !== 'off', ttl: TOKEN_TTL });
       return { token, identity, edge: c.s.edge, ttl: TOKEN_TTL, incoming: c.s.incoming !== 'off', number: c.tel.numbers[0] ?? '' };
@@ -273,26 +273,26 @@ export const browserPhoneModule: Module = {
     /** TwiML app voice URL: a browser places a call (or resumes one it put on hold). */
     route('phone-out', async (loc, p) => {
       const c = (await config(loc.id));
-      if (!c.s.enabled) return hangup('Das Browser-Telefon ist ausgeschaltet.');
-      if (p.AccountSid && p.AccountSid !== c.tel.accountSid) return hangup('Falsches Twilio-Konto.');
+      if (!c.s.enabled) return hangup('The browser phone is switched off.');
+      if (p.AccountSid && p.AccountSid !== c.tel.accountSid) return hangup('Incorrect Twilio account.');
       if (p.ApplicationSid && c.s.twiml_app_sid && p.ApplicationSid !== c.s.twiml_app_sid) return hangup('Falsche TwiML-App.');
       const who = parseIdentity(p.From ?? p.Caller);
       const user = who && who.locationId === loc.id ? (await db.get('SELECT * FROM users WHERE id = ?', who.userId)) : undefined;
-      if (!user || !mayTakeCalls(user, loc.id)) return hangup('Dieser Browser darf hier nicht telefonieren.');
+      if (!user || !mayTakeCalls(user, loc.id)) return hangup('This browser is not allowed to make phone calls here.');
       if (!p.CallSid) return hangup();
 
       if (p.resume) {
         const pc = (await phoneCall(loc.id, p.resume));
         const call = pc ? (await getCall(pc.call_id)) : undefined;
-        if (!pc || !call || call.ended_at || !pc.hold || pc.user_id !== user.id) return hangup('Dieser Anruf wird nicht mehr gehalten.');
+        if (!pc || !call || call.ended_at || !pc.hold || pc.user_id !== user.id) return hangup('This call is no longer on hold.');
         await db.run('UPDATE phone_calls SET hold = 0, agent_sid = ?, updated_at = ? WHERE call_id = ?', p.CallSid, now(), pc.call_id);
         return resumeTwiml(holdRoom(pc.call_id), `${hook('phone-dial', loc.id)}?call=${pc.call_id}`);
       }
 
       const to = normalizePhone(String(p.To ?? ''));
-      if (!E164.test(to)) return hangup('Diese Nummer ist ungültig.');
+      if (!E164.test(to)) return hangup('This number is invalid.');
       const tel = c.tel;
-      if (tel.numbers.includes(to)) return hangup('Das ist eine eigene Nummer.');
+      if (tel.numbers.includes(to)) return hangup('That’s a different story altogether.');
       let contactId: string | null = null;
       if (p.contactId) contactId = (await getContact(app, loc.id, p.contactId))?.id ?? null;
       if (!contactId) contactId = (await db.get('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', loc.id, to))?.id ?? (await upsertContact(app, loc.id, { phone: to }, { source: 'Anruf' })).contact.id;
@@ -301,7 +301,7 @@ export const browserPhoneModule: Module = {
       let listFrom = '';
       if (p.dialerItem) {
         const v: { ok: boolean; reason?: string; itemId?: string; from?: string } | undefined = (await app.services.dialer?.authorize(loc.id, p.dialerItem, user.id));
-        if (!v?.ok) return hangup(v?.reason || 'Dieser Kontakt darf gerade nicht angerufen werden.');
+        if (!v?.ok) return hangup(v?.reason || 'This contact must not be phoned at the moment.');
         dialerItem = v.itemId ?? null;
         listFrom = v.from ?? '';
       }
@@ -375,8 +375,8 @@ export const browserPhoneModule: Module = {
     const myCall = async (ctx: Ctx) => {
       const user = requireUser(ctx);
       const pc = (await phoneCall(ctx.locationId, (await resolveCallId(ctx.locationId, ctx.params.id))));
-      if (!pc) throw notFound('Anruf nicht gefunden');
-      if (pc.user_id !== user.id && user.role !== 'admin') throw new HttpError(403, 'Das ist nicht dein Anruf');
+      if (!pc) throw notFound('Call not found');
+      if (pc.user_id !== user.id && user.role !== 'admin') throw new HttpError(403, 'That’s not your call');
       const call = (await getCall(pc.call_id))!;
       return { user, pc, call };
     };
@@ -384,7 +384,7 @@ export const browserPhoneModule: Module = {
       const callId = (await resolveCallId(locId, key));
       const pc = (await phoneCall(locId, callId));
       const call = (await getCall(callId));
-      if (!call || call.location_id !== locId) throw notFound('Anruf nicht gefunden');
+      if (!call || call.location_id !== locId) throw notFound('Call not found');
       const contact = call.contact_id ? (await getContact(app, locId, call.contact_id)) : undefined;
       return {
         call_id: call.id,
@@ -404,8 +404,8 @@ export const browserPhoneModule: Module = {
     router.post('/api/phone/accepted', 'location', async (ctx) => {
       const user = requireUser(ctx);
       const call = (await db.get('SELECT * FROM calls WHERE id = ? AND location_id = ?', str(ctx.body?.call_id, 'Anruf', { required: true }), ctx.locationId));
-      if (!call) throw notFound('Anruf nicht gefunden');
-      if (call.direction !== 'in' || call.ended_at) throw bad('Dieser Anruf läuft nicht mehr');
+      if (!call) throw notFound('Call not found');
+      if (call.direction !== 'in' || call.ended_at) throw bad('This call has ended');
       const agentSid = str(ctx.body?.agent_sid, 'Verbindung', { max: 64 });
       const t = now();
       await db.run(
@@ -421,7 +421,7 @@ export const browserPhoneModule: Module = {
       );
       await db.run('UPDATE calls SET user_id = ?, answered = 1, answered_at = COALESCE(answered_at, ?), updated_at = ? WHERE id = ?', user.id, t, t, call.id);
       await syncMessage(app, (await getCall(call.id))!);
-      if (call.contact_id) await logActivity(app, ctx.locationId, call.contact_id, 'call.answered', `Anruf im Browser angenommen von ${user.name}`);
+      if (call.contact_id) await logActivity(app, ctx.locationId, call.contact_id, 'call.answered', `Call answered in the browser from ${user.name}`);
       return callState(ctx.locationId, call.id);
     });
     router.get('/api/phone/calls/:id', 'location', (ctx) => callState(ctx.locationId, ctx.params.id));
@@ -429,7 +429,7 @@ export const browserPhoneModule: Module = {
     /** Hold: the other party goes into a conference room with hold music, the browser leg ends. Resume = connect with {resume}. */
     router.post('/api/phone/calls/:id/hold', 'location', async (ctx) => {
       const { pc, call } = (await myCall(ctx));
-      if (call.ended_at) throw bad('Der Anruf ist schon beendet');
+      if (call.ended_at) throw bad('The call has already ended');
       if (pc.hold) return (await callState(ctx.locationId, call.id));
       const c = (await config(ctx.locationId));
       let remote: string | null = pc.remote_sid;
@@ -437,7 +437,7 @@ export const browserPhoneModule: Module = {
         const j = await twilioRequest(app, c.tel, 'GET', `/Calls.json?ParentCallSid=${encodeURIComponent(pc.agent_sid)}&Status=in-progress&PageSize=5`);
         remote = j.calls?.[0]?.sid ?? null;
       }
-      if (!remote) throw bad('Die Gegenstelle ist (noch) nicht verbunden');
+      if (!remote) throw bad('The remote end is not (yet) connected');
       const prevSid = call.sid;
       await db.run('UPDATE phone_calls SET hold = 1, hold_at = ?, remote_sid = ?, updated_at = ? WHERE call_id = ?', now(), remote, now(), call.id);
       // From now on the call is tracked by the held party's leg (the browser leg ends).

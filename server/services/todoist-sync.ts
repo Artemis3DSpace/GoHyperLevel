@@ -249,7 +249,7 @@ export function runSync(app: App, mode: RunMode = 'sync'): Promise<{ ok: true; m
 
 async function doRun(app: App, mode: RunMode) {
   const cfg = (await getConfig(app));
-  if (!cfg.enabled || !cfg.token_sealed) throw bad('Todoist ist nicht eingerichtet oder ausgeschaltet');
+  if (!cfg.enabled || !cfg.token_sealed) throw bad('Todoist is not set up or switched off');
   const client = todoistClient(app, openSecret(app, cfg.token_sealed));
   const state = (await getState(app));
   const counts: RunCounts = { pulled: 0, imported: 0, pushed: 0, created: 0, deleted: 0, closed_here: 0, conflicts: 0, errors: 0 };
@@ -349,7 +349,7 @@ async function applyPull(app: App, cfg: TodoistConfig, state: TodoistState, res:
           continue;
         }
         const taskId = id();
-        await db.insert('tasks', { id: taskId, location_id: t.location_id, contact_id: null, title: f.title || 'Aufgabe', description: f.description, due_at: f.due, assigned_to: cfg.owner_user_id ?? null, done: 0, created_at: now() });
+        await db.insert('tasks', { id: taskId, location_id: t.location_id, contact_id: null, title: f.title || 'Task', description: f.description, due_at: f.due, assigned_to: cfg.owner_user_id ?? null, done: 0, created_at: now() });
         const lf = localFields((await db.get('SELECT * FROM tasks WHERE id = ?', taskId))!);
         await db.insert('todoist_links', { task_id: taskId, todoist_id: item.id, location_id: t.location_id, project_id: item.project_id, section_id: item.section_id ?? null, status: 'active', local_hash: hashFields(lf), remote_hash: hashFields(f), synced_done: 0, remote_updated_at: item.updated_at ?? null, synced_at: now(), created_at: now() });
         counts.imported++;
@@ -635,7 +635,7 @@ async function push(app: App, client: TodoistClient, cfg: TodoistConfig, state: 
     const doneChanged = !!r.done !== !!r.synced_done;
     const mine: Command[] = [];
     if (doneChanged && !r.done) mine.push(command('item_uncomplete', { id: r.todoist_id }));
-    if (fieldsChanged) mine.push(command('item_update', { id: r.todoist_id, content: f.title || 'Aufgabe', description: withFooter(f.description, taskUrl(app, r)), due: toTodoistDue(f.due, tz(r.location_id)) }));
+    if (fieldsChanged) mine.push(command('item_update', { id: r.todoist_id, content: f.title || 'Task', description: withFooter(f.description, taskUrl(app, r)), due: toTodoistDue(f.due, tz(r.location_id)) }));
     if (doneChanged && r.done) mine.push(command('item_close', { id: r.todoist_id }));
     cmds.push(...mine);
     after.push(async (st) => {
@@ -658,7 +658,7 @@ async function push(app: App, client: TodoistClient, cfg: TodoistConfig, state: 
     uuid,
     temp_id: tempId,
     args: {
-      content: localFields(t).title || 'Aufgabe',
+      content: localFields(t).title || 'Task',
       description: withFooter(localFields(t).description, taskUrl(app, t)),
       project_id: projectId,
       ...(sectionId ? { section_id: sectionId } : {}),

@@ -105,11 +105,11 @@ export const statusPageModule: Module = {
     // --- operator: incidents ---------------------------------------------------------------------------------------
     const clean = (b: any, cur?: IncidentRow) => {
       const title = b.title !== undefined ? str(b.title, 'Titel', { required: true, max: 160 }) : cur?.title ?? '';
-      if (!title) throw bad('Titel fehlt');
+      if (!title) throw bad('Title is missing');
       const impact = b.impact !== undefined ? String(b.impact) : cur?.impact ?? 'minor';
-      if (!IMPACTS.includes(impact)) throw bad('Auswirkung: minor, major oder maintenance');
+      if (!IMPACTS.includes(impact)) throw bad('Impact: minor, major or maintenance');
       const status = b.status !== undefined ? String(b.status) : cur?.status ?? 'investigating';
-      if (!STATUSES.includes(status)) throw bad('Status: investigating, identified, monitoring oder resolved');
+      if (!STATUSES.includes(status)) throw bad('Status: investigating, identified, monitoring or resolved');
       const components = b.components !== undefined ? (Array.isArray(b.components) ? b.components.map(String) : []) : JSON.parse(cur?.components ?? '[]');
       if (components.some((k: string) => !KEYS.includes(k))) throw bad(`Unbekannte Komponente (erlaubt: ${KEYS.join(', ')})`);
       const message = b.message !== undefined ? str(b.message, 'Text', { max: 4000 }) : '';
@@ -117,7 +117,7 @@ export const statusPageModule: Module = {
     };
     const one = async (iid: string) => {
       const r = (await incidents('id = ?', iid))[0];
-      if (!r) throw notFound('Vorfall nicht gefunden');
+      if (!r) throw notFound('Incident not found');
       return r;
     };
 
@@ -128,7 +128,7 @@ export const statusPageModule: Module = {
     }));
     router.post('/api/admin/status-page/incidents', 'admin', async (ctx) => {
       const v = clean(ctx.body);
-      if (!v.message) throw bad('Bitte beschreiben, was los ist (wird öffentlich angezeigt)');
+      if (!v.message) throw bad('Please describe what is going on (shown publicly)');
       const at = ctx.body.started_at ? new Date(String(ctx.body.started_at)).toISOString() : now();
       const iid = id();
       await db.tx(async () => {
@@ -139,7 +139,7 @@ export const statusPageModule: Module = {
     });
     router.patch('/api/admin/status-page/incidents/:id', 'admin', async (ctx) => {
       const cur = (await db.get<IncidentRow>('SELECT * FROM status_incidents WHERE id = ?', ctx.params.id));
-      if (!cur) throw notFound('Vorfall nicht gefunden');
+      if (!cur) throw notFound('Incident not found');
       const v = clean(ctx.body, cur);
       await db.tx(async () => {
         await db.run('UPDATE status_incidents SET title = ?, impact = ?, components = ?, status = ?, resolved_at = ?, updated_at = ? WHERE id = ?', v.title, v.impact, v.components, v.status, v.status === 'resolved' ? (cur.resolved_at ?? now()) : null, now(), cur.id);
@@ -148,7 +148,7 @@ export const statusPageModule: Module = {
       return one(cur.id);
     });
     router.delete('/api/admin/status-page/incidents/:id', 'admin', async (ctx) => {
-      if (!(await db.run('DELETE FROM status_incidents WHERE id = ?', ctx.params.id)).changes) throw notFound('Vorfall nicht gefunden');
+      if (!(await db.run('DELETE FROM status_incidents WHERE id = ?', ctx.params.id)).changes) throw notFound('Incident not found');
       return { ok: true };
     });
   },

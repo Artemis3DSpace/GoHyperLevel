@@ -10,7 +10,7 @@ import { cleanProofUrl, dispatchDoi, grantConsent, metaOf, settingsOf, type Gran
  * registration, community sign-up, CSV import, API) – each records the yes with its source, text version and proof data and
  * starts the Double-Opt-in where the sub-account (or the form) wants it. They are registered on `app.services.consent`, the
  * callers use them with `?.` so the modules stay independent. A form only counts as consent when its owner says so
- * (form settings → `consent`): the old "ich stimme der Verarbeitung zu" box is not an opt-in for advertising.
+ * (form settings → `consent`): the old "I consent to the processing of my data" box is not an opt-in for advertising.
  */
 
 const truthy = (v: unknown): boolean => v === true || v === 1 || (typeof v === 'string' && /^(ja|yes|true|on|1|x)$/i.test(v.trim())) || (Array.isArray(v) && v.length > 0 && truthy(v[0]));
@@ -96,7 +96,7 @@ export const consentCaptureModule: Module = {
         const text = String(field.label);
         const page = (await pageOnly(raw._page));
         const funnel = page ? (await funnelOf(form.location_id, page)) : undefined;
-        const source: SourceInfo = funnel ? { kind: 'funnel', id: funnel.id, label: `${funnel.name} (Formular „${form.name}“)` } : { kind: 'form', id: form.id, label: form.name };
+        const source: SourceInfo = funnel ? { kind: 'funnel', id: funnel.id, label: `${funnel.name} (Form ‘${form.name}’)` } : { kind: 'form', id: form.id, label: form.name };
         const proofUrl = cleanProofUrl(page) || `${app.baseUrl()}/f/${form.id}`;
         const contact = (await getContact(app, form.location_id, res.contactId));
         if (!contact) return;

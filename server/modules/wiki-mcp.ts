@@ -37,7 +37,7 @@ const TOOLS: Tool[] = [
     run: async (call, a) => {
       let pid = a.page_id ? String(a.page_id) : '';
       if (!pid) {
-        if (!a.title) throw new Error('page_id oder title angeben');
+        if (!a.title) throw new Error('Give page_id or title');
         const hits: any[] = await call.api('GET', `/api/wiki/search?${new URLSearchParams({ q: String(a.title), titles: '1', limit: '20', ...(a.space ? { space_id: String(a.space) } : {}) })}`, { location: a.location_id });
         const exact = hits.filter((h) => h.title.toLowerCase() === String(a.title).toLowerCase());
         const pick = exact[0] ?? hits[0];

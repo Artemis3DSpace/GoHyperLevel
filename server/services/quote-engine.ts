@@ -17,7 +17,7 @@ import { LineError, NO_DEPOSIT, cleanDeposit, depositLines, type DepositSpec, ty
 
 /**
  * Quotes at work: building one from a deal, sending it, the customer opening, choosing and signing it on its own page, what follows
- * (a signed record in "Verträge", the accepted estimate with its number, a deposit or full invoice with the Stripe pay button) and
+ * (a signed record in "Contracts", the accepted estimate with its number, a deposit or full invoice with the Stripe pay button) and
  * the numbers. The pure rules are in quote-model.ts and sales-lines.ts; the pages in quote-page.ts; the routes in modules/quotes.ts.
  */
 

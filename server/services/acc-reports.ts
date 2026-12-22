@@ -20,7 +20,7 @@ export const cleanRange = (from: unknown, to: unknown, fallbackYear = new Date()
   const f = String(from ?? '') || `${fallbackYear}-01-01`;
   const t = String(to ?? '') || `${fallbackYear}-12-31`;
   for (const d of [f, t]) if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw bad('Zeitraum: Datum als JJJJ-MM-TT angeben');
-  if (f > t) throw bad('Der Zeitraum beginnt nach seinem Ende');
+  if (f > t) throw bad('The period starts after its end');
   return { from: f, to: t };
 };
 

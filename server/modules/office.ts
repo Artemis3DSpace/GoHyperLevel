@@ -163,7 +163,7 @@ export const officeModule: Module = {
       );
       CREATE INDEX office_versions_location ON office_versions(location_id);
       -- A version is never changed: a save, a restore or an agent edit always adds a new one.
-      CREATE TRIGGER office_versions_immutable BEFORE UPDATE ON office_versions BEGIN SELECT RAISE(ABORT, 'Versionen sind unveränderlich – jede Änderung ist eine neue Version'); END;
+      CREATE TRIGGER office_versions_immutable BEFORE UPDATE ON office_versions BEGIN SELECT RAISE(ABORT, 'Versions are immutable – every change results in a new version'); END;
       CREATE TABLE office_locks (
         file_id TEXT PRIMARY KEY REFERENCES office_files(id) ON DELETE CASCADE,
         location_id TEXT NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
@@ -222,7 +222,7 @@ export const officeModule: Module = {
       const args: unknown[] = [ctx.locationId];
       const kind = ctx.query.get('kind');
       if (kind) {
-        if (!isKind(kind)) throw bad('Unbekannte Art (docx, xlsx, pptx, pdf)');
+        if (!isKind(kind)) throw bad('Unknown type (docx, xlsx, pptx, pdf)');
         where.push('f.kind = ?');
         args.push(kind);
       }
@@ -256,15 +256,15 @@ export const officeModule: Module = {
       const name = param(ctx, 'name');
       const linked = (await links(app, ctx, (k) => param(ctx, k)));
       if (name !== undefined && typeof name !== 'string') throw bad('name must be a string');
-      if (typeof name === 'string' && name.length > 400) throw bad('Name is too long');
+      if (typeof name === 'string' && name.length > 400) throw bad('The name is too long');
       if (buf) {
         const claimed = param(ctx, 'kind');
         const kind = isKind(claimed) ? claimed : kindOf(param(ctx, 'mime'), name);
-        if (!kind) throw bad('Only Word (.docx), Excel (.xlsx), PowerPoint (.pptx) or PDF files');
+        if (!kind) throw bad('Word (.docx), Excel (.xlsx), PowerPoint (.pptx) or PDF files only');
         return fileOut(app, (await createFile(app, ctx, { kind, name, bytes: buf, links: linked, message: 'Uploaded' })) as FileRow & Record<string, unknown>);
       }
       const kind = param(ctx, 'kind');
-      if (!isKind(kind)) throw bad('Type missing: docx, xlsx, pptx or pdf');
+      if (!isKind(kind)) throw bad('File type missing: docx, xlsx, pptx or pdf');
       const text = ctx.body?.text;
       if (text !== undefined && (typeof text !== 'string' || text.length > 200_000)) throw bad('text must be a string (max 200,000 characters)');
       const rows = ctx.body?.rows;
@@ -302,7 +302,7 @@ export const officeModule: Module = {
       const patch: Record<string, unknown> = { ...(await links(app, ctx, (k) => b[k])) };
       if (b.name !== undefined) {
         if (typeof b.name !== 'string' || !b.name.trim()) throw bad('Name is missing');
-        if (b.name.length > 400) throw bad('Name is too long');
+        if (b.name.length > 400) throw bad('The name is too long');
         patch.name = cleanName(b.name, f.kind);
       }
       if (!Object.keys(patch).length) return fileOut(app, f as FileRow & Record<string, unknown>);

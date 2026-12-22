@@ -572,7 +572,7 @@ export async function runHubSpotImport(app: App, locationId: string, client: Hub
           const done = String(pr.hs_task_status ?? '').toUpperCase() === 'COMPLETED';
           const row = {
             contact_id: (await contactOf(firstAssoc(o, 'contacts'))) ?? null,
-            title: String(pr.hs_task_subject || 'Aufgabe').slice(0, 300),
+            title: String(pr.hs_task_subject || 'Task').slice(0, 300),
             description: stripHtml(pr.hs_task_body).slice(0, 5000),
             due_at: toIso(pr.hs_timestamp) ?? null,
             done: done ? 1 : 0,

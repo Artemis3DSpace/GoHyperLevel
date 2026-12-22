@@ -149,7 +149,7 @@ export async function ensureCloudPlans(app: App) {
     ));
   const before = new Map((await app.db.all<{ id: string; price_month_cents: number; price_year_cents: number }>(`SELECT id, price_month_cents, price_year_cents FROM saas_plans WHERE id LIKE 'cloud-%'`)).map((r) => [r.id, r]));
   (await asyncForEach(PLAN_KEYS, (k, i) => upsert(planIdOf(k), PLAN_INFO[k].name, PLAN_INFO[k].tagline, s.prices[k], yearlyCents(s.prices[k], s.yearly_discount_percent), PLAN_INFO[k].users, s.fair_use[k], 900 + i)));
-  await upsert(CLIENT_PLAN_ID, 'Cloud Agentur – Kunden-Account', 'Inklusive in deinem Agentur-Tarif.', 0, 0, null, s.fair_use.agency, 990);
+  await upsert(CLIENT_PLAN_ID, 'Cloud Agency – Client Account', 'Included in your agency package.', 0, 0, null, s.fair_use.agency, 990);
   // A changed price needs a new Stripe price (the old one is archived by the SaaS sync).
   for (const k of PLAN_KEYS) {
     const old = before.get(planIdOf(k));
@@ -170,10 +170,10 @@ export const tenantOfUser = async (app: App, userId: string): Promise<{ tenant: 
 /** The tenant of the signed-in customer (owner only for changes). */
 export async function requireTenant(app: App, ctx: Ctx, mustOwn = true): Promise<Tenant> {
   const m = ctx.user ? (await tenantOfUser(app, ctx.user.id)) : undefined;
-  if (!m) throw new HttpError(403, 'Dieses Konto gehört zu keinem Cloud-Tarif');
+  if (!m) throw new HttpError(403, 'This account is not linked to any cloud subscription');
   // A login for one client account of an Agentur sees nothing of the tenant around it.
-  if (m.role !== 'owner' && !m.all_locations) throw new HttpError(403, 'Dieser Login gehört zu einem einzelnen Kunden-Account – die Verwaltung liegt bei deiner Agentur.');
-  if (mustOwn && m.role !== 'owner') throw new HttpError(403, 'Das darf nur die Inhaberin bzw. der Inhaber des Kontos');
+  if (m.role !== 'owner' && !m.all_locations) throw new HttpError(403, 'This login is linked to a single customer account – your agency is responsible for managing it.');
+  if (mustOwn && m.role !== 'owner') throw new HttpError(403, 'Only the account holder may do this');
   return m.tenant;
 }
 
@@ -181,9 +181,9 @@ export async function requireTenant(app: App, ctx: Ctx, mustOwn = true): Promise
 export async function starterContent(app: App, locationId: string) {
   const t = now();
   for (const [name, subject, body] of [
-    ['Willkommen', 'Willkommen bei {{company}}', 'Hallo {{first_name}},\n\nschön, dass du da bist. Melde dich einfach, wenn du Fragen hast.\n\nViele Grüße'],
-    ['Terminbestätigung', 'Dein Termin bei {{company}}', 'Hallo {{first_name}},\n\ndein Termin ist bestätigt. Bis bald!\n\nViele Grüße'],
-    ['Nachfassen', 'Kurze Rückfrage', 'Hallo {{first_name}},\n\nich wollte kurz nachfragen, ob du noch Fragen zu unserem Angebot hast.\n\nViele Grüße'],
+    ['Welcome', 'Welcome to {{company}}', 'Hallo {{first_name}},\n\nschön, dass du da bist. Melde dich einfach, wenn du Fragen hast.\n\nViele Grüße'],
+    ['Appointment confirmation', 'Your appointment at {{company}}', 'Hallo {{first_name}},\n\ndein Termin ist bestätigt. Bis bald!\n\nViele Grüße'],
+    ['Nachfassen', 'A quick query', 'Hallo {{first_name}},\n\nich wollte kurz nachfragen, ob du noch Fragen zu unserem Angebot hast.\n\nViele Grüße'],
   ]) await app.db.insert('templates', { id: id(), location_id: locationId, name, channel: 'email', subject, body, is_html: 0, created_at: t, updated_at: t });
 }
 
@@ -248,7 +248,7 @@ export function phaseOf(t: Tenant, sub: Subscription | undefined): Phase {
   }
 }
 
-export const PHASE_LABEL: Record<Phase, string> = { trial: 'Testphase', active: 'aktiv', comped: 'geschenkt', past_due: 'Zahlung offen', read_only: 'schreibgeschützt', canceled: 'gekündigt', deletion_scheduled: 'Löschung geplant' };
+export const PHASE_LABEL: Record<Phase, string> = { trial: 'Testphase', active: 'aktiv', comped: 'geschenkt', past_due: 'Zahlung offen', read_only: 'read-only', canceled: 'terminated', deletion_scheduled: 'Deletion planned' };
 
 // --- links and mails ------------------------------------------------------------------------------------------------
 
@@ -278,7 +278,7 @@ export async function sendCloudMail(app: App, kind: MailKind, to: string, vars: 
   const sender = (await mailSender(app));
   if (!sender) {
     await undo();
-    await logCloudEvent(app, o.tenantId ?? null, 'mail_failed', `${kind}: kein Absender-Sub-Account`);
+    await logCloudEvent(app, o.tenantId ?? null, 'mail_failed', `${kind}: no sender sub-account`);
     return 'no_sender';
   }
   const m = composeMail(kind, { brand: (await cloudBrand(app)), support: (await cloudSupport(app)), ...vars });
@@ -325,7 +325,7 @@ export async function legalText(app: App, row: LegalRow, o: { company?: string; 
   return fillLegal(row.body, {
     operator: s.operator,
     service: (await cloudBrand(app)),
-    company: o.company ?? '[Name deiner Firma]',
+    company: o.company ?? '[Name of your company]',
     email: o.email,
     trial_days: s.trial_days,
     grace_days: s.grace_days,
@@ -612,7 +612,7 @@ export const cloudModule: Module = {
       return { used: (await storageUsedBytes(app, locationId)), limit: limit === null ? null : limit * MB };
     };
     const AGENCY_CONTENT = /^\/api\/agency\/(contacts|opportunities|tasks|docs|invoices|privacy\/export|privacy\/erase)$/;
-    const noConsent = () => new HttpError(403, 'Dieses Kunden-Konto ist nicht für den Support freigegeben. Der Kunde schaltet den Zugriff unter Einstellungen → Cloud-Konto frei.');
+    const noConsent = () => new HttpError(403, 'This customer account is not authorised for support. The customer can enable access under Settings → Cloud Account.');
     app.guards.push(async (ctx: Ctx, auth: Auth) => {
       const u = ctx.user;
       if (!u) return;
@@ -634,7 +634,7 @@ export const cloudModule: Module = {
         }
         if (auth === 'admin' && AGENCY_CONTENT.test(ctx.path)) {
           const lid = String(ctx.query.get('location_id') ?? ctx.body?.location_id ?? '');
-          if (!lid) throw new HttpError(403, 'Im Cloud-Modus zeigt diese Liste nur einen Sub-Account: bitte einen auswählen (Kundendaten sind getrennt).');
+          if (!lid) throw new HttpError(403, 'In cloud mode, this list shows only one sub-account: please select one (customer data is stored separately).');
           const t = (await tenantOfLocation(app, lid));
           if (t && !supportActive(t)) throw noConsent();
         }

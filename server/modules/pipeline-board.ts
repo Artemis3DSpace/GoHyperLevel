@@ -13,7 +13,7 @@ export const pipelineBoardModule: Module = {
     const { db, router } = app;
     router.post('/api/pipelines/order', 'location', async (ctx) => {
       const ids = Array.isArray(ctx.body?.ids) ? [...new Set(ctx.body.ids.map(String))].slice(0, 500) : null;
-      if (!ids?.length) throw bad('ids: Liste der Pipelines in der neuen Reihenfolge angeben');
+      if (!ids?.length) throw bad('ids: Specify the list of pipelines in the new order');
       const own = new Set((await db.all<{ id: string }>('SELECT id FROM pipelines WHERE location_id = ?', ctx.locationId)).map((r) => r.id));
       const unknown = ids.filter((x) => !own.has(x as string));
       if (unknown.length) throw bad('Unbekannte Pipeline');

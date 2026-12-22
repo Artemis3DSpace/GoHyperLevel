@@ -17,7 +17,7 @@ import { DEFAULT_SETTINGS, STOP_LABEL, cleanSettings, dueAt, footerText, inWindo
  * of call and LinkedIn steps, ending an enrolment when the person answers, books a meeting, a deal moves or they unsubscribe –
  * and the numbers (docs/sales.md). The tick calls `runDue`; the module's event listeners call `stopContact`.
  *
- * Every mail passes the same gates as any other message: "Nicht stören", the channel DND, and – for a sequence in the "marketing"
+ * Every mail passes the same gates as any other message: "Do not disturb", the channel DND, and – for a sequence in the "marketing"
  * mode – the consent gate. "Einzelkorrespondenz" (individual) marks the sequence as personal 1:1 correspondence, which the gate
  * treats like a conversation; the person who sets it confirms their responsibility (legal note in docs/sales.md).
  */
@@ -233,7 +233,7 @@ export async function meetingBooked(app: App, loc: string, contactId: string, at
   for (const raw of rows) {
     const { seq_settings, ...rest } = raw as any;
     const e = enrollment(rest);
-    if (!(await app.db.get(`SELECT 1 AS x FROM sequence_events WHERE enrollment_id = ? AND kind = 'meeting'`, e.id))) await event(app, e, 'meeting', { detail: 'Termin gebucht', ...(await lastSent(app, e)), at });
+    if (!(await app.db.get(`SELECT 1 AS x FROM sequence_events WHERE enrollment_id = ? AND kind = 'meeting'`, e.id))) await event(app, e, 'meeting', { detail: 'Appointment booked', ...(await lastSent(app, e)), at });
     if (cleanSettings(JSON.parse(seq_settings || '{}'), isValidTz, DEFAULT_SETTINGS).stop_on.meeting) await stopEnrollment(app, e, 'meeting', '', at);
   }
 }

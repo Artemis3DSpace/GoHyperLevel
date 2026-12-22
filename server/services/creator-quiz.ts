@@ -36,7 +36,7 @@ export interface Question {
 const clip = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 
 export function cleanQuestions(input: unknown): Question[] {
-  if (!Array.isArray(input) || !input.length) throw bad('Mindestens eine Frage');
+  if (!Array.isArray(input) || !input.length) throw bad('At least one question');
   if (input.length > MAX_QUESTIONS) throw bad(`Höchstens ${MAX_QUESTIONS} Fragen`);
   const seen = new Set<string>();
   return input.map((raw: any, i) => {

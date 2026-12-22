@@ -109,17 +109,17 @@ export const mailboxPushModule: Module = {
       const s = (await read());
       if (b.gmail_topic !== undefined) {
         const t = str(b.gmail_topic, 'Pub/Sub-Thema', { max: 300 });
-        if (t && !TOPIC.test(t)) throw bad('Pub/Sub-Thema ungültig (projects/<projekt>/topics/<name>)');
+        if (t && !TOPIC.test(t)) throw bad('Invalid Pub/Sub topic (projects/<project>/topics/<name>)');
         s.gmail_topic = t;
       }
       if (b.audience !== undefined) {
         const a = str(b.audience, 'Zielgruppe (audience)', { max: 300 });
-        if (a && !/^[\x21-\x7e]+$/.test(a)) throw bad('Zielgruppe ungültig');
+        if (a && !/^[\x21-\x7e]+$/.test(a)) throw bad('Target audience invalid');
         s.audience = a;
       }
       if (b.service_account !== undefined) {
         const e = str(b.service_account, 'Dienstkonto', { max: 200 }).toLowerCase();
-        if (e && !EMAIL.test(e)) throw bad('Dienstkonto ist keine E-Mail-Adresse (…@<projekt>.iam.gserviceaccount.com)');
+        if (e && !EMAIL.test(e)) throw bad('A service account is not an email address (…@<project>.iam.gserviceaccount.com)');
         s.service_account = e;
       }
       if (b.rotate_secret) s.secret = sealSecret(app, token(24));
@@ -142,10 +142,10 @@ export const mailboxPushModule: Module = {
       await savePush(mailboxId, {});
     }
 
-    /** Starts push for one mailbox. Failure is recorded on the mailbox ("nur Abruf alle 3 Minuten"), never thrown. */
+    /** Starts push for one mailbox. Failure is recorded on the mailbox ("Retrieval only every 3 minutes"), never thrown. */
     async function register(mailboxId: string): Promise<{ ok: boolean; error?: string }> {
       const mb = (await getMailbox(app, mailboxId));
-      if (!mb || !mb.enabled || !canRead(mb.access)) return { ok: false, error: 'Postfach nicht bereit' };
+      if (!mb || !mb.enabled || !canRead(mb.access)) return { ok: false, error: 'Mailbox not ready' };
       const fail = async (error: string) => {
         await savePush(mailboxId, { kind: mb.provider === 'google' ? 'gmail_watch' : 'graph_subscription', error, tried_at: new Date().toISOString() });
         return { ok: false, error };
@@ -153,12 +153,12 @@ export const mailboxPushModule: Module = {
       try {
         if (mb.provider === 'google') {
           const c = (await config());
-          if (!c.gmail_topic) return fail('Kein Pub/Sub-Thema eingetragen (Agentur → Integrationen)');
+          if (!c.gmail_topic) return fail('No Pub/Sub topic entered (Agency → Integrations)');
           const r = await gmailWatch(fetcher(), tokenFn(mb), c.gmail_topic, mb.folders);
           await savePush(mailboxId, { kind: 'gmail_watch', id: 'watch', expires_at: r.expiresAt, registered_at: new Date().toISOString() });
           return { ok: true };
         }
-        if (!(await graphReady())) return fail('Push braucht eine öffentliche https-Adresse');
+        if (!(await graphReady())) return fail('Push requires a public https address');
         if (mb.push?.id && mb.push.kind === 'graph_subscription') await graphUnsubscribe(fetcher(), tokenFn(mb), String(mb.push.id)).catch(() => undefined);
         const clientState = token(24);
         const r = await graphSubscribe(fetcher(), tokenFn(mb), { shared: mb.shared_address, notificationUrl: `${app.baseUrl()}/hooks/mailbox/graph`, lifecycleUrl: `${app.baseUrl()}/hooks/mailbox/graph/lifecycle`, clientState });
@@ -206,13 +206,13 @@ export const mailboxPushModule: Module = {
 
     router.post('/api/mailboxes/:id/push', 'location', async (ctx) => {
       const mb = (await getMailbox(app, ctx.params.id));
-      if (!mb || !mailboxManageable(ctx, mb)) throw notFound('Postfach nicht gefunden');
+      if (!mb || !mailboxManageable(ctx, mb)) throw notFound('P.O. box not found');
       if (ctx.body?.enable === false) {
         await stop(mb.id);
         return { ok: true, push: { active: false } };
       }
       const r = await register(mb.id);
-      if (!r.ok) throw new HttpError(409, r.error ?? 'Push konnte nicht eingerichtet werden');
+      if (!r.ok) throw new HttpError(409, r.error ?? 'Push could not be set up');
       const next = (await getMailbox(app, mb.id))!;
       return { ok: true, push: { active: true, kind: next.push.kind, expires_at: next.push.expires_at } };
     });
@@ -240,7 +240,7 @@ export const mailboxPushModule: Module = {
       // Fallback: a long random secret in the push URL (compared in constant time).
       const key = ctx.query.get('key');
       if (!authed && key && c.secret && safeEqual(key, c.secret)) authed = true;
-      if (!authed) throw new HttpError(401, 'Nicht berechtigt');
+      if (!authed) throw new HttpError(401, 'Not authorised');
       const notice = parsePubSub(ctx.body);
       // Acknowledged either way: Pub/Sub would redeliver a message we cannot use forever.
       if (!notice) return { ok: true, ignored: true };
@@ -279,7 +279,7 @@ export const mailboxPushModule: Module = {
           void register(full.id);
         } else kickSync(app, full.id); // a change, or "missed" (notifications were lost): read now
       }
-      if (notices.length && !accepted && rejected) throw new HttpError(401, 'clientState stimmt nicht');
+      if (notices.length && !accepted && rejected) throw new HttpError(401, 'clientState is incorrect');
       return { __raw: true, status: 202, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ok: true, accepted }) };
     };
     router.post('/hooks/mailbox/graph', 'public', graphHook);

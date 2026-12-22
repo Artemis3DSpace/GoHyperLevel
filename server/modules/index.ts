@@ -542,7 +542,7 @@ export const MODULES: Module[] = [
   canvasMcpModule,
   // GDPR: export / erase one contact across every module (reads all tables, so it comes late).
   privacyModule,
-  // "Konto anlegen" links for every provider (optional partner links, /go/ redirect, Agentur → Partner-Links).
+  // "Create an account" links for every provider (optional partner links, /go/ redirect, Agentur → Partner-Links).
   referralsModule,
   // KI-Anbieter (BYOK registry for every text/media provider) and the HyperLevel Agent.
   aiConnectionsModule,
@@ -552,9 +552,9 @@ export const MODULES: Module[] = [
   agentCustomModule,
   agentConnectModule,
   agentBridgeModule,
-  // "KI-Agent mit KI erstellen": a description → a checked custom-agent config, saved as a draft agent (docs/agent.md#build-with-ai).
+  // "Create an AI agent using AI": a description → a checked custom-agent config, saved as a draft agent (docs/agent.md#build-with-ai).
   agentAiModule,
-  // Abo-Anmeldung: "Mit ChatGPT anmelden" as a personal connection (Claude: bridge or API key, see the module's header).
+  // Abo-Anmeldung: "Log in with ChatGPT" as a personal connection (Claude: bridge or API key, see the module's header).
   aiSubscriptionsModule,
   // KI-Studio: images, video, music, speech and transcription with the sub-account's own provider keys (BYOK).
   genmediaModule,
@@ -726,7 +726,7 @@ export const MODULES: Module[] = [
   reviewRepliesModule,
   // Booking polish: several reminders by e-mail and SMS, follow-up and no-show messages (limits and date-specific hours are in calendars.ts).
   bookingExtrasModule,
-  // Workflow error handling: error notices (bell, e-mail), "Bei Fehler: anderen Workflow starten", repeat a stopped run from the failed step.
+  // Workflow error handling: error notices (bell, e-mail), "If an error occurs: start a different workflow", repeat a stopped run from the failed step.
   workflowErrorsModule,
   // Workflow builder: pause single steps (the engine skips them with a log line), validation of required step settings,
   // copy and paste of steps between workflows, the visual canvas's layout (docs/workflow-actions.md).
@@ -824,7 +824,7 @@ export const MODULES: Module[] = [
   ...parityBookingModules,
   // Files in the customer portal: share a contact's documents, customer uploads back (after the portal and contact documents) – docs/sales.md.
   portalFilesModule,
-  // Built-in templates ("Software- & SaaS-Firma (HQ)") and the landing page's waitlist hook – docs/company-playbook.md.
+  // Built-in templates ("Software & SaaS company (HQ)") and the landing page's waitlist hook – docs/company-playbook.md.
   // After forms, consent, tickets, knowledge base, reports and projects, whose routes they call.
   hqTemplateModule,
   landingWaitlistModule,

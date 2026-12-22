@@ -159,7 +159,7 @@ export const csatModule: Module = {
     app.onTick(async () => {
       const due = (await db.all(`SELECT id, location_id FROM tickets WHERE csat_due_at <= ? AND csat_sent_at IS NULL AND status_kind IN ('resolved','closed') LIMIT ?`, now(), PER_TICK));
       for (const t of due) {
-        // One that may not go out (no address, "Nicht stören", no consent) is not tried again on every tick.
+        // One that may not go out (no address, "Do not disturb", no consent) is not tried again on every tick.
         if ((await sendCsat(t.location_id, t.id)).status === 'skipped') await db.run('UPDATE tickets SET csat_due_at = NULL WHERE id = ? AND csat_sent_at IS NULL', t.id);
       }
       // A ticket that was reopened before the delay ran out doesn't get asked.

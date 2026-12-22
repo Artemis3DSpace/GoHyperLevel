@@ -62,7 +62,7 @@ document.getElementById('vt').addEventListener('submit', async (e) => {
   const f = e.target, file = f.video.files[0], out = document.getElementById('vt-msg'), btn = f.querySelector('button');
   if (!file) { out.textContent = 'Bitte ein Video aufnehmen oder auswählen.'; return; }
   if (file.size > ${maxMb} * 1048576) { out.textContent = 'Das Video ist zu groß (max. ${maxMb} MB).'; return; }
-  btn.disabled = true; out.textContent = 'Wird hochgeladen …';
+  btn.disabled = true; out.textContent = 'Uploading …';
   try {
     const s = await fetch('/testimonials/${slug}/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: f.name.value, email: f.email.value, text: f.text.value, consent: f.consent.checked, size: file.size }) });
     const j = await s.json(); if (!s.ok) throw new Error(j.error || 'Fehler');
@@ -127,13 +127,13 @@ export const videoTestimonialsModule: Module = {
     });
     router.patch('/api/video-testimonials/:id', 'location', async (ctx) => {
       const status = String(ctx.body?.status ?? '');
-      if (!['pending', 'approved', 'rejected'].includes(status)) throw bad('Status: pending, approved oder rejected');
-      if (!(await db.run("UPDATE video_testimonials SET status = ?, updated_at = ? WHERE id = ? AND location_id = ? AND status != 'uploading'", status, now(), ctx.params.id, ctx.locationId)).changes) throw notFound('Video nicht gefunden');
+      if (!['pending', 'approved', 'rejected'].includes(status)) throw bad('Status: pending, approved or rejected');
+      if (!(await db.run("UPDATE video_testimonials SET status = ?, updated_at = ? WHERE id = ? AND location_id = ? AND status != 'uploading'", status, now(), ctx.params.id, ctx.locationId)).changes) throw notFound('Video not found');
       return out((await db.get('SELECT * FROM video_testimonials WHERE id = ?', ctx.params.id)));
     });
     router.delete('/api/video-testimonials/:id', 'location', async (ctx) => {
       const v = (await db.get<any>('SELECT * FROM video_testimonials WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!v) throw notFound('Video nicht gefunden');
+      if (!v) throw notFound('Video not found');
       await db.run('DELETE FROM video_testimonials WHERE id = ?', v.id);
       try {
         if (v.file) unlinkSync(pathOf(v));
@@ -144,12 +144,12 @@ export const videoTestimonialsModule: Module = {
     });
     router.get('/api/video-testimonials/:id/video', 'location', async (ctx) => {
       const v = (await db.get<any>('SELECT * FROM video_testimonials WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!v?.file || !existsSync(pathOf(v))) throw notFound('Video nicht gefunden');
+      if (!v?.file || !existsSync(pathOf(v))) throw notFound('Video not found');
       return stream(pathOf(v), ctx, v.mime, 'private, no-cache');
     });
 
     // --- customer ------------------------------------------------------------------------------------------------------------------
-    const closed = () => html(publicPage({ title: 'Nicht verfügbar', body: '<div class="wrap"><div class="card"><h1>Not available</h1><p class="muted"></p>This page does not currently support videos.</div></div>' }), 404);
+    const closed = () => html(publicPage({ title: 'Not available', body: '<div class="wrap"><div class="card"><h1>Not available</h1><p class="muted"></p>This page does not currently support videos.</div></div>' }), 404);
     router.get('/testimonials/:slug', 'public', async (ctx) => {
       const p = (await bySlug(ctx.params.slug));
       if (!p || !p.active) return closed();
@@ -180,18 +180,18 @@ export const videoTestimonialsModule: Module = {
     };
     router.post('/testimonials/:slug/start', 'public', async (ctx) => {
       const p = (await bySlug(ctx.params.slug));
-      if (!p || !p.active) return json({ error: 'Diese Seite nimmt gerade keine Videos an' }, 404);
+      if (!p || !p.active) return json({ error: 'This page is not accepting videos right now' }, 404);
       const name = String(ctx.body?.name ?? '').trim().slice(0, 80);
-      if (!name) return json({ error: 'Bitte deinen Namen angeben' }, 400);
-      if (ctx.body?.consent !== true) return json({ error: 'Bitte die Einwilligung bestätigen' }, 400);
+      if (!name) return json({ error: 'Please give your name' }, 400);
+      if (ctx.body?.consent !== true) return json({ error: 'Please confirm your consent' }, 400);
       const size = Math.round(Number(ctx.body?.size));
       if (!(size > 0) || size > MAX) return json({ error: `Das Video ist zu groß (max. ${Math.round(MAX / 1048576)} MB)` }, 400);
-      if (ipLimited(ctx.ip)) return json({ error: 'Zu viele Videos von dieser Verbindung – bitte in einer Stunde noch einmal' }, 429);
-      if (locationLimited(p.location_id)) return json({ error: 'Zu viele Videos auf einmal – bitte später noch einmal' }, 429);
+      if (ipLimited(ctx.ip)) return json({ error: 'Too many videos from this connection; please try again in an hour' }, 429);
+      if (locationLimited(p.location_id)) return json({ error: 'Too many videos at once; please try again later' }, 429);
       // Unfinished uploads of this page go away after an hour (and free the space they reserved).
       await db.run("DELETE FROM video_testimonials WHERE location_id = ? AND status = 'uploading' AND created_at < ?", p.location_id, new Date(Date.now() - OPEN_FOR_MS).toISOString());
-      if ((await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM video_testimonials WHERE location_id = ? AND status = 'uploading'", p.location_id))!.n > 50) return json({ error: 'Gerade sind zu viele Uploads offen – bitte später noch einmal' }, 429);
-      if (!(await fits(p.location_id, size))) return json({ error: 'Gerade können keine Videos angenommen werden: der Speicherplatz ist voll. Bitte melde dich direkt beim Unternehmen.' }, 413);
+      if ((await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM video_testimonials WHERE location_id = ? AND status = 'uploading'", p.location_id))!.n > 50) return json({ error: 'Too many uploads are open right now; please try again later' }, 429);
+      if (!(await fits(p.location_id, size))) return json({ error: 'Videos cannot be accepted right now: the storage is full. Please contact the business directly.' }, 413);
       const raw = token(24);
       // `size` reserves the announced bytes until the video arrives (then it is the real size).
       const row = { id: id(), location_id: p.location_id, name, email: normalizeEmail(ctx.body?.email ?? '') || '', text: String(ctx.body?.text ?? '').trim().slice(0, 500), size, status: 'uploading', token_hash: sha256(raw), consent_at: now(), created_at: now(), updated_at: now() };
@@ -229,17 +229,17 @@ export const videoTestimonialsModule: Module = {
     };
     router.put('/testimonials/:slug/upload/:id', 'public', async (ctx) => {
       const o = (await openUpload(ctx.params.slug, ctx.params.id, ctx.query.get('t') ?? ''));
-      if (!o) return json({ error: 'Upload nicht gefunden – bitte Seite neu laden' }, 404);
+      if (!o) return json({ error: 'Upload not found; please reload the page' }, 404);
       const { p, v } = o;
       if (claims.get(ctx.req) !== v.id) {
-        return inflight.has(v.id) ? json({ error: 'Dieses Video wird gerade schon hochgeladen' }, 409) : json({ error: 'Gerade werden sehr viele Videos hochgeladen – bitte gleich noch einmal' }, 503);
+        return inflight.has(v.id) ? json({ error: 'This video is already being uploaded' }, 409) : json({ error: 'A lot of videos are being uploaded right now; please try again in a moment' }, 503);
       }
       const buf = ctx.rawBuffer ?? Buffer.alloc(0);
       const kind = videoType(buf);
       if (!kind) {
         // The token is used up (a new try starts again, as the page does): one body per start.
         await db.run("DELETE FROM video_testimonials WHERE id = ? AND status = 'uploading'", v.id);
-        return json({ error: 'Bitte ein Video (MP4, MOV oder WebM) senden' }, 400);
+        return json({ error: 'Please send a video (MP4, MOV or WebM)' }, 400);
       }
       mkdirSync(dir, { recursive: true });
       const file = `${id(20)}.${TYPES[kind].ext}`;
@@ -263,7 +263,7 @@ export const videoTestimonialsModule: Module = {
     router.get('/testimonials/:slug/v/:id', 'public', async (ctx) => {
       const p = (await bySlug(ctx.params.slug));
       const v = p && (await db.get<any>("SELECT * FROM video_testimonials WHERE id = ? AND location_id = ? AND status = 'approved'", ctx.params.id, p.location_id));
-      if (!v?.file || !existsSync(pathOf(v))) return json({ error: 'Nicht gefunden' }, 404);
+      if (!v?.file || !existsSync(pathOf(v))) return json({ error: 'Not found' }, 404);
       return stream(pathOf(v), ctx, v.mime, 'public, max-age=3600');
     });
 

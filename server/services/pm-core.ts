@@ -15,7 +15,7 @@ import { grants, hiddenUser } from '../core/permissions.js';
  * `tasks` table, extended by the `pm` module's migration).
  */
 
-export const PRIORITY_LABELS = ['Keine', 'Niedrig', 'Normal', 'Hoch', 'Dringend'];
+export const PRIORITY_LABELS = ['None', 'Niedrig', 'Normal', 'Hoch', 'Dringend'];
 const PRIORITY_NAMES: Record<string, number> = { none: 0, keine: 0, low: 1, niedrig: 1, normal: 2, medium: 2, high: 3, hoch: 3, urgent: 4, dringend: 4 };
 export const STATUS_CATEGORIES = ['todo', 'active', 'done'] as const;
 export type StatusCategory = (typeof STATUS_CATEGORIES)[number];
@@ -24,7 +24,7 @@ export const PROJECT_STATES = ['active', 'paused', 'done', 'archived'] as const;
 export const DEFAULT_STATUSES: { name: string; category: StatusCategory; color: string }[] = [
   { name: 'Offen', category: 'todo', color: '#94a3b8' },
   { name: 'In Arbeit', category: 'active', color: '#3b82f6' },
-  { name: 'In Prüfung', category: 'active', color: '#f59e0b' },
+  { name: 'In review', category: 'active', color: '#f59e0b' },
   { name: 'Erledigt', category: 'done', color: '#10b981' },
 ];
 export const DEFAULT_PROJECT_NAME = 'Allgemein';
@@ -48,7 +48,7 @@ export interface Actor {
 /** Who is acting: the signed-in user, or an API key / the system (no user id). */
 export function actorOf(ctx: Pick<Ctx, 'user' | 'via' | 'viaApiKey'>): Actor {
   const real = ctx.user && !String(ctx.user.id).startsWith('key:') ? ctx.user : undefined;
-  return { id: real?.id ?? null, name: ctx.user?.name ?? (ctx.viaApiKey ? 'API-Schlüssel' : 'System'), via: ctx.via };
+  return { id: real?.id ?? null, name: ctx.user?.name ?? (ctx.viaApiKey ? 'API key' : 'System'), via: ctx.via };
 }
 export const SYSTEM: Actor = { id: null, name: 'Automation', via: 'automation' };
 
@@ -91,7 +91,7 @@ export function cleanPriority(v: unknown): number {
   if (v === undefined || v === null || v === '') return 0;
   if (typeof v === 'string' && v.trim().toLowerCase() in PRIORITY_NAMES) return PRIORITY_NAMES[v.trim().toLowerCase()];
   const n = Math.round(Number(v));
-  if (!Number.isFinite(n) || n < 0 || n > 4) throw bad('Priorität: keine, niedrig, normal, hoch oder dringend');
+  if (!Number.isFinite(n) || n < 0 || n > 4) throw bad('Priority: none, low, normal, high or urgent');
   return n;
 }
 
@@ -103,7 +103,7 @@ export function cleanTags(v: unknown): string[] {
     const s = String(t ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
     if (s && !out.some((x) => x.toLowerCase() === s.toLowerCase())) out.push(s);
   }
-  if (out.length > 20) throw bad('Höchstens 20 Tags je Aufgabe');
+  if (out.length > 20) throw bad('At most 20 tags per task');
   return out;
 }
 
@@ -177,15 +177,15 @@ export async function saveSettings(app: App, locationId: string, body: any): Pro
     if (!Number.isFinite(n) || n < min || n > max) throw bad(`${label}: Zahl zwischen ${min} und ${max}`);
     return n;
   };
-  if (body.capacity_hours !== undefined) next.capacity_hours = int(body.capacity_hours, 'Wochenkapazität', 1, 168);
+  if (body.capacity_hours !== undefined) next.capacity_hours = int(body.capacity_hours, 'Weekly capacity', 1, 168);
   if (body.approval_required !== undefined) next.approval_required = !!body.approval_required;
   if (body.allow_overlap !== undefined) next.allow_overlap = !!body.allow_overlap;
   if (body.round_up_minutes !== undefined) {
     const n = int(body.round_up_minutes, 'Aufrunden', 0, 240);
     next.round_up_minutes = n;
   }
-  if (body.default_rate_cents !== undefined) next.default_rate_cents = int(body.default_rate_cents, 'Standard-Stundensatz', 0, 10_000_000);
-  if (body.max_timer_hours !== undefined) next.max_timer_hours = int(body.max_timer_hours, 'Timer-Höchstdauer', 1, 72);
+  if (body.default_rate_cents !== undefined) next.default_rate_cents = int(body.default_rate_cents, 'Default hourly rate', 0, 10_000_000);
+  if (body.max_timer_hours !== undefined) next.max_timer_hours = int(body.max_timer_hours, 'Timer maximum', 1, 72);
   if (body.tax_rate !== undefined) next.tax_rate = body.tax_rate === null || body.tax_rate === '' ? null : Math.max(0, Math.min(100, Number(body.tax_rate) || 0));
   await app.db.run('INSERT INTO pm_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', locationId, JSON.stringify(next), now());
   return next;
@@ -265,7 +265,7 @@ export async function ensureDefaultProject(app: App, locationId: string): Promis
 
 export async function getProject(app: App, locationId: string, projectId: string): Promise<ProjectRow> {
   const p = (await app.db.get<ProjectRow>('SELECT * FROM pm_projects WHERE id = ? AND location_id = ?', String(projectId ?? ''), locationId));
-  if (!p) throw notFound('Projekt nicht gefunden');
+  if (!p) throw notFound('Project not found');
   return p;
 }
 
@@ -283,15 +283,15 @@ export async function cleanLinks(app: App, locationId: string, b: any, cur: Part
   const out: { contact_id: string | null; company_id: string | null; opportunity_id: string | null } = { contact_id: cur.contact_id ?? null, company_id: cur.company_id ?? null, opportunity_id: cur.opportunity_id ?? null };
   if (b.contact_id !== undefined) {
     out.contact_id = b.contact_id ? String(b.contact_id) : null;
-    if (out.contact_id && !(await app.db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', out.contact_id, locationId))) throw bad('Kontakt nicht gefunden');
+    if (out.contact_id && !(await app.db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', out.contact_id, locationId))) throw bad('Contact not found');
   }
   if (b.company_id !== undefined) {
     out.company_id = b.company_id ? String(b.company_id) : null;
-    if (out.company_id && (!(await tableExists(app, 'companies')) || !(await app.db.get('SELECT 1 AS x FROM companies WHERE id = ? AND location_id = ?', out.company_id, locationId)))) throw bad('Firma nicht gefunden');
+    if (out.company_id && (!(await tableExists(app, 'companies')) || !(await app.db.get('SELECT 1 AS x FROM companies WHERE id = ? AND location_id = ?', out.company_id, locationId)))) throw bad('Company not found');
   }
   if (b.opportunity_id !== undefined) {
     out.opportunity_id = b.opportunity_id ? String(b.opportunity_id) : null;
-    if (out.opportunity_id && !(await app.db.get('SELECT 1 AS x FROM opportunities WHERE id = ? AND location_id = ?', out.opportunity_id, locationId))) throw bad('Deal nicht gefunden');
+    if (out.opportunity_id && !(await app.db.get('SELECT 1 AS x FROM opportunities WHERE id = ? AND location_id = ?', out.opportunity_id, locationId))) throw bad('Deal not found');
   }
   return out;
 }
@@ -333,7 +333,7 @@ export async function fieldsFor(app: App, locationId: string, projectId: string 
 /** Validates custom field values against the field definitions; `null` clears a value. Unknown keys are refused. */
 export async function cleanCustom(app: App, locationId: string, projectId: string | null, input: unknown, cur: Record<string, any> = {}): Promise<Record<string, any>> {
   if (input === undefined) return cur;
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw bad('Eigene Felder: Objekt {schlüssel: wert} erwartet');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw bad('Custom fields: an object {key: value} expected');
   const defs = new Map((await fieldsFor(app, locationId, projectId)).map((f) => [f.key, f]));
   const out = { ...cur };
   for (const [k, v] of Object.entries(input as Record<string, unknown>)) {

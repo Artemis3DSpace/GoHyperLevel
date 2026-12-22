@@ -212,7 +212,7 @@ export const telephonyNumbersModule: Module = {
     // --- buy, search, release (Twilio) -----------------------------------------------------------------------------
     const needTwilio = async (locationId: string) => {
       const cfg = (await telephonyConfig(app, locationId));
-      if (!cfg.accountSid || !cfg.token) throw bad('Erst Account SID und Auth Token der Telefonie eintragen (Einstellungen → Telefonie)');
+      if (!cfg.accountSid || !cfg.token) throw bad('Enter the telephony account SID and auth token first (Settings → Telephony)');
       return cfg;
     };
     const asType = (v: string | null): NumberType => {
@@ -335,7 +335,7 @@ export const telephonyNumbersModule: Module = {
         pool_id: poolId,
         source: str(b.source, 'Quelle', { max: 100 }).toLowerCase(),
         medium: str(b.medium, 'Medium', { max: 100 }).toLowerCase(),
-        campaign: str(b.campaign, 'Kampagne', { max: 100 }).toLowerCase(),
+        campaign: str(b.campaign, 'Campaign', { max: 100 }).toLowerCase(),
         status: 'active',
         address_sid: addressSid,
         bundle_sid: bundleSid,

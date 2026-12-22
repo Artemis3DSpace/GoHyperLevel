@@ -16,14 +16,14 @@ import type { Tool } from './mcp.js';
  */
 
 const LOC = { location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects); omit if using a sub-account key' } };
-const WHEN = { period: { type: 'string', enum: [...PERIODS] }, start: { type: 'string', description: 'Erster Tag der Periode (JJJJ-MM-TT), Standard: laufende' }, metric: { type: 'string', enum: [...METRICS] } };
+const WHEN = { period: { type: 'string', enum: [...PERIODS] }, start: { type: 'string', description: 'First day of the period (YYYY-MM-DD), default: current' }, metric: { type: 'string', enum: [...METRICS] } };
 const qs = (a: Record<string, unknown>) => new URLSearchParams(Object.fromEntries(Object.entries(a).filter(([k, v]) => ['period', 'start', 'metric', 'scope'].includes(k) && v !== undefined && v !== '') as [string, string][])).toString();
 
 const TOOLS: Tool[] = [
   {
     name: 'ghl_quota_list',
-    title: 'Quoten und Zielerreichung',
-    description: 'Quote, Erreichtes (gewonnener Umsatz oder gewonnene Deals), Erreichung in %, Zeitfortschritt, Pipeline und Rückstand je Person und Team für Monat oder Quartal. Nur lesen.',
+    title: 'Targets and achievement of targets',
+    description: 'Quota, achievements (revenue generated or deals won), percentage of target achieved, progress to date, pipeline and backlog per person and team for the month or quarter. Read-only.',
     inputSchema: { type: 'object', properties: { ...LOC, ...WHEN }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/quotas?${qs(a)}`, { location: a.location_id }),
@@ -31,7 +31,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_quota_set',
     title: 'Quote festlegen',
-    description: 'Setzt Quoten für eine Periode: quotas = [{scope: user|team, subject_id: Nutzer- oder Team-ID, target: Zahl}]; target 0 oder leer entfernt die Quote. Admin-Recht nötig.',
+    description: 'Sets quotas for a period: quotas = [{scope: user|team, subject_id: user or team ID, target: number}]; a target of 0 or an empty target removes the quota. Admin rights required.',
     inputSchema: {
       type: 'object',
       properties: { ...LOC, ...WHEN, quotas: { type: 'array', items: { type: 'object', properties: { scope: { type: 'string', enum: ['user', 'team'] }, subject_id: { type: 'string' }, target: { type: 'number' } }, required: ['scope', 'subject_id'] } } },
@@ -44,7 +44,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_leaderboard',
     title: 'Vertriebs-Rangliste',
-    description: 'Rangliste der Personen (scope=user) oder Teams (scope=team) nach gewonnenem Umsatz bzw. gewonnenen Deals in einer Periode, mit Quote und Erreichung. Nur lesen.',
+    description: 'Ranking of individuals (scope=user) or teams (scope=team) by revenue won or deals closed in a given period, including quota and achievement rate. Read-only.',
     inputSchema: { type: 'object', properties: { ...LOC, ...WHEN, scope: { type: 'string', enum: ['user', 'team'] } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/leaderboard?${qs(a)}`, { location: a.location_id }),
@@ -104,7 +104,7 @@ export const quotasModule: Module = {
       const raw = String(get('start') ?? '');
       let start: string;
       if (/^\d{4}-\d{2}-\d{2}$/.test(raw) && !Number.isNaN(Date.parse(`${raw}T00:00:00Z`)) && new Date(`${raw}T00:00:00Z`).toISOString().slice(0, 10) === raw) start = periodStart(kind, raw);
-      else if (raw) throw bad('Start: Datum als JJJJ-MM-TT angeben');
+      else if (raw) throw bad('Start: Enter the date in the format YYYY-MM-DD');
       else start = currentPeriod(kind, new Date(), (await tzOf(loc))).start;
       return { kind, metric, start };
     };
@@ -147,19 +147,19 @@ export const quotasModule: Module = {
       const loc = ctx.locationId;
       const when = (await parseWhen(loc, ctx.body ?? {}));
       const list = ctx.body?.quotas;
-      if (!Array.isArray(list) || !list.length) throw bad('quotas: Liste von {scope, subject_id, target} erwartet');
-      if (list.length > 500) throw bad('Höchstens 500 Quoten auf einmal');
+      if (!Array.isArray(list) || !list.length) throw bad('quotas: List of {scope, subject_id, target} expected');
+      if (list.length > 500) throw bad('A maximum of 500 quotas at any one time');
       const peopleIds = new Set((await people(loc)).map((p) => p.id));
       const teamIds = new Set((await teamsOf(loc)).map((t) => t.id));
       const currency = (await settingsOf(loc)).currency;
       await db.tx(async () => {
         for (const q of list) {
           const scope = q?.scope === 'team' ? 'team' : q?.scope === 'user' ? 'user' : null;
-          if (!scope) throw bad('scope: user oder team');
+          if (!scope) throw bad('scope: user or team');
           const subject = String(q.subject_id ?? '');
-          if (!(scope === 'user' ? peopleIds : teamIds).has(subject)) throw bad(scope === 'user' ? 'Die Person gehört nicht zu diesem Sub-Account' : 'Das Team gibt es nicht');
+          if (!(scope === 'user' ? peopleIds : teamIds).has(subject)) throw bad(scope === 'user' ? 'This person is not associated with this sub-account' : 'There is no such team');
           const target = q.target === null || q.target === '' || q.target === undefined ? 0 : num(q.target, NaN);
-          if (!Number.isFinite(target) || target < 0 || target > 1e12) throw bad('Ziel: Zahl von 0 bis 1.000.000.000.000');
+          if (!Number.isFinite(target) || target < 0 || target > 1e12) throw bad('Target: a number between 0 and 1,000,000,000,000');
           if (!target) {
             await db.run('DELETE FROM sales_quotas WHERE location_id = ? AND scope = ? AND subject_id = ? AND period = ? AND period_start = ? AND metric = ?', loc, scope, subject, when.kind, when.start, when.metric);
             continue;
@@ -182,7 +182,7 @@ export const quotasModule: Module = {
           );
         }
       });
-      await app.services.audit?.({ action: 'quota.set', summary: `Quoten ${periodRange(when.kind, when.start, (await tzOf(loc))).label}: ${list.length} Eintrag/Einträge`, locationId: loc, userId: ctx.user?.id });
+      await app.services.audit?.({ action: 'quota.set', summary: `Ratios ${periodRange(when.kind, when.start, (await tzOf(loc))).label}: ${list.length} entry/entries`, locationId: loc, userId: ctx.user?.id });
       const b = (await build(loc, when));
       return { ok: true, rows: b.rows };
     });
@@ -194,7 +194,7 @@ export const quotasModule: Module = {
       const to = (await parseWhen(loc, ctx.body ?? {}));
       const from = shiftPeriod(to.kind, to.start, -1);
       const rows = (await db.all<{ scope: string; subject_id: string; target: number; currency: string }>('SELECT scope, subject_id, target, currency FROM sales_quotas WHERE location_id = ? AND period = ? AND period_start = ? AND metric = ?', loc, to.kind, from, to.metric));
-      if (!rows.length) throw new HttpError(409, 'In der vorigen Periode gibt es keine Quoten zum Kopieren');
+      if (!rows.length) throw new HttpError(409, 'There are no quotas to copy from the previous period');
       let n = 0;
       for (const r of rows) {
         n += (await db.run(
@@ -219,7 +219,7 @@ export const quotasModule: Module = {
     // --- leaderboard ------------------------------------------------------------------------------------------------------------------------
     const board = async (ctx: Ctx | WidgetCtx['ctx'], when: { kind: PeriodKind; start: string; metric: Metric }, scope: 'user' | 'team') => {
       const mode = (await visibility(ctx));
-      if (mode === 'off') throw new HttpError(403, 'Die Rangliste ist in diesem Sub-Account ausgeschaltet');
+      if (mode === 'off') throw new HttpError(403, 'The leaderboard is disabled in this sub-account');
       const b = (await build(ctx.locationId, when));
       const prev = (await standings(app, ctx.locationId, { ...when, start: shiftPeriod(when.kind, when.start, -1), currency: (await settingsOf(ctx.locationId)).currency, tz: (await tzOf(ctx.locationId)), people: (await people(ctx.locationId)), teams: (await teamsOf(ctx.locationId)) }));
       const before = new Map(prev.rows.filter((r) => r.scope === scope).map((r) => [r.subject_id, r.achieved]));
@@ -248,7 +248,7 @@ export const quotasModule: Module = {
       if (b.leaderboard !== undefined) {
         if (b.leaderboard === null || b.leaderboard === '') leaderboard = null;
         else if (b.leaderboard === 'all' || b.leaderboard === 'own' || b.leaderboard === 'off') leaderboard = b.leaderboard;
-        else throw bad('Rangliste: all, own oder off');
+        else throw bad('Ranking: all, own or off');
       }
       let currency = cur.currency;
       if (b.currency !== undefined) {

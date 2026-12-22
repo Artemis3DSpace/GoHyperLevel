@@ -26,10 +26,10 @@ export function resolveStatus(want: string, publishAt: string | null, at = new D
   const t = publishAt ? Date.parse(publishAt) : NaN;
   const iso = Number.isNaN(t) ? null : new Date(t).toISOString();
   if (want === 'draft') return { status: 'draft', publish_at: iso, published_at: null };
-  if (want === 'scheduled' && !iso) throw bad('Für „Geplant“ fehlt das Veröffentlichungsdatum');
+  if (want === 'scheduled' && !iso) throw bad('The publication date is missing for ‘Planned’');
   if (iso && t > at.getTime()) return { status: 'scheduled', publish_at: iso, published_at: null };
   if (want === 'published' || want === 'scheduled') return { status: 'published', publish_at: iso, published_at: iso ?? at.toISOString() };
-  throw bad('Unbekannter Status');
+  throw bad('Status unknown');
 }
 
 const PROSE_CSS = `
@@ -97,11 +97,11 @@ ${PROSE_CSS}`;
 const TOOLS: Tool[] = [
   {
     name: 'ghl_list_blog_posts',
-    title: 'Blog-Beiträge',
-    description: 'Blog-Beiträge der Websites eines Projekts (ohne funnel_id: alle Websites) mit Status (draft, scheduled, published), Datum, Tags und öffentlicher Adresse.',
+    title: 'Blog posts',
+    description: 'Blog posts from a project’s websites (excluding those with a ‘funnel_id’: all websites) showing their status (draft, scheduled, published), date, tags and public URL.',
     inputSchema: {
       type: 'object',
-      properties: { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID' }, funnel_id: { type: 'string', description: 'Website-ID (aus GET /api/funnels)' }, status: { type: 'string', enum: POST_STATUS } },
+      properties: { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID' }, funnel_id: { type: 'string', description: 'Website ID (from GET /api/funnels)' }, status: { type: 'string', enum: POST_STATUS } },
       required: ['location_id'],
       additionalProperties: false,
     },
@@ -119,18 +119,18 @@ const TOOLS: Tool[] = [
     name: 'ghl_create_blog_post',
     title: 'Blog-Beitrag anlegen',
     description:
-      'Legt einen Blog-Beitrag auf einer Website an – standardmäßig als Entwurf. content ist Markdown (# Überschrift, **fett**, Listen, [Link](https://…), ![Bild](https://…), eine Zeile mit YouTube-Link = Video). status "scheduled" braucht publish_at (ISO), "published" veröffentlicht sofort.',
+      'Creates a blog post on a website – as a draft by default. content is Markdown (# heading, **bold**, lists, [link](https://…), ![image](https://…), a line with a YouTube link = video). status "scheduled" needs publish_at (ISO), "published" publishes immediately.',
     inputSchema: {
       type: 'object',
       properties: {
         location_id: { type: 'string' },
-        funnel_id: { type: 'string', description: 'Website-ID (aus GET /api/funnels bzw. ghl_list_blog_posts)' },
+        funnel_id: { type: 'string', description: 'Website ID (from GET /api/funnels or ghl_list_blog_posts)' },
         title: { type: 'string' },
         content: { type: 'string', description: 'Markdown' },
         excerpt: { type: 'string' },
         author: { type: 'string' },
         tags: { type: 'array', items: { type: 'string' } },
-        cover_image: { type: 'string', description: 'https://… (z. B. aus den Uploads)' },
+        cover_image: { type: 'string', description: 'https://… (e.g. from the uploads)' },
         status: { type: 'string', enum: POST_STATUS },
         publish_at: { type: 'string', description: 'ISO 8601' },
         seo_title: { type: 'string' },
@@ -160,7 +160,7 @@ const TOOLS: Tool[] = [
 
 const cleanUrl = (v: unknown, field: string) => {
   const s = str(v, field, { max: 1000 });
-  if (s && !/^(https?:\/\/|\/)[^\s]*$/i.test(s)) throw bad(`${field}: bitte eine https://-Adresse`);
+  if (s && !/^(https?:\/\/|\/)[^\s]*$/i.test(s)) throw bad(`${field}: please send an ehttps://-Adresse`);
   return s;
 };
 const cleanTags = (v: unknown) => {
@@ -171,8 +171,8 @@ const cleanTags = (v: unknown) => {
 const cleanSeo = (v: any, cur: Record<string, any> = {}) => {
   const s = { ...cur };
   if (!v || typeof v !== 'object') return s;
-  if (v.title !== undefined) s.title = str(v.title, 'SEO-Titel', { max: 200 });
-  if (v.description !== undefined) s.description = str(v.description, 'SEO-Beschreibung', { max: 400 });
+  if (v.title !== undefined) s.title = str(v.title, 'SEO title', { max: 200 });
+  if (v.description !== undefined) s.description = str(v.description, 'SEO description', { max: 400 });
   if (v.og_image !== undefined) s.og_image = cleanUrl(v.og_image, 'Social-Bild');
   if (v.noindex !== undefined) s.noindex = !!v.noindex;
   return s;
@@ -205,7 +205,7 @@ export const blogModule: Module = {
     const getFunnel = async (loc: string, fid: string) => parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, loc)), ['settings']);
     const mustFunnel = async (loc: string, fid: string) => {
       const f = (await getFunnel(loc, fid));
-      if (!f) throw notFound('Website nicht gefunden');
+      if (!f) throw notFound('Website not found');
       return f;
     };
     const getPost = async (fid: string, pid: string) => parseJson((await db.get('SELECT * FROM blog_posts WHERE id = ? AND funnel_id = ?', pid, fid)), ['tags', 'seo']);
@@ -226,7 +226,7 @@ export const blogModule: Module = {
 
     const fields = (b: any, cur: any = {}) => {
       const patch: Record<string, any> = {};
-      if (b.title !== undefined) patch.title = str(b.title, 'Titel', { required: true, max: 200 });
+      if (b.title !== undefined) patch.title = str(b.title, 'Title', { required: true, max: 200 });
       if (b.excerpt !== undefined) patch.excerpt = str(b.excerpt, 'Kurzbeschreibung', { max: 600 });
       if (b.content !== undefined) patch.content = String(b.content ?? '').slice(0, 200_000);
       if (b.author !== undefined) patch.author = str(b.author, 'Autor', { max: 120 });
@@ -258,7 +258,7 @@ export const blogModule: Module = {
       const f = (await mustFunnel(ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
       const base = fields(b);
-      if (!base.title) throw bad('Titel fehlt');
+      if (!base.title) throw bad('Title missing');
       const st = resolveStatus(String(b.status ?? 'draft'), b.publish_at ? String(b.publish_at) : null);
       const p: Record<string, any> = {
         id: id(),
@@ -283,18 +283,18 @@ export const blogModule: Module = {
     router.get('/api/funnels/:id/posts/:pid', 'location', async (ctx) => {
       const f = (await mustFunnel(ctx.locationId, ctx.params.id));
       const p = (await getPost(f.id, ctx.params.pid));
-      if (!p) throw notFound('Beitrag nicht gefunden');
+      if (!p) throw notFound('Post not found');
       return { ...out(f, p), content: p.content };
     });
     router.patch('/api/funnels/:id/posts/:pid', 'location', async (ctx) => {
       const f = (await mustFunnel(ctx.locationId, ctx.params.id));
       const cur = (await getPost(f.id, ctx.params.pid));
-      if (!cur) throw notFound('Beitrag nicht gefunden');
+      if (!cur) throw notFound('Post not found');
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { ...fields(b, cur), updated_at: now() };
       if (b.slug !== undefined) {
         const slug = slugify(String(b.slug || patch.title || cur.title));
-        if ((await db.get('SELECT id FROM blog_posts WHERE funnel_id = ? AND slug = ? AND id != ?', f.id, slug, cur.id))) throw bad('Diese Adresse hat schon ein anderer Beitrag');
+        if ((await db.get('SELECT id FROM blog_posts WHERE funnel_id = ? AND slug = ? AND id != ?', f.id, slug, cur.id))) throw bad('This address has already been used in another post');
         patch.slug = slug;
       }
       if (b.status !== undefined || b.publish_at !== undefined) {
@@ -312,7 +312,7 @@ export const blogModule: Module = {
     });
     router.delete('/api/funnels/:id/posts/:pid', 'location', async (ctx) => {
       const f = (await mustFunnel(ctx.locationId, ctx.params.id));
-      if (!(await db.run('DELETE FROM blog_posts WHERE id = ? AND funnel_id = ?', ctx.params.pid, f.id)).changes) throw notFound('Beitrag nicht gefunden');
+      if (!(await db.run('DELETE FROM blog_posts WHERE id = ? AND funnel_id = ?', ctx.params.pid, f.id)).changes) throw notFound('Post not found');
       return { ok: true };
     });
     /** Live preview of an unsaved post in the site's look. */
@@ -322,7 +322,7 @@ export const blogModule: Module = {
       const p = {
         id: String(b.id || 'preview'),
         slug: slugify(String(b.slug || b.title || 'vorschau')),
-        title: String(b.title || 'Ohne Titel').slice(0, 200),
+        title: String(b.title || 'Untitled').slice(0, 200),
         excerpt: String(b.excerpt ?? '').slice(0, 600),
         content: String(b.content ?? '').slice(0, 200_000),
         author: String(b.author ?? '').slice(0, 120),
@@ -506,7 +506,7 @@ ${items}
 
     const hasBlog = async (fid: string) => !!(await db.get('SELECT id FROM blog_posts WHERE funnel_id = ? LIMIT 1', fid));
     const missing = (f: any) =>
-      shell(f, { title: 'Beitrag nicht gefunden', head: '<meta name="robots" content="noindex">', status: 404, body: `<main class="bi"><div class="empty"><h1 style="color:var(--text)">Beitrag nicht gefunden</h1><p>Diesen Beitrag gibt es nicht (mehr).</p><a class="btn" href="${escapeHtml(blogUrl(f))}">Zum Blog</a></div></main>` });
+      shell(f, { title: 'Post not found', head: '<meta name="robots" content="noindex">', status: 404, body: `<main class="bi"><div class="empty"><h1 style="color:var(--text)">Beitrag nicht gefunden</h1><p>Diesen Beitrag gibt es nicht (mehr).</p><a class="btn" href="${escapeHtml(blogUrl(f))}">Zum Blog</a></div></main>` });
 
     // /blog on the website (funnels.ts hands paths it doesn't know to us).
     app.services.sitePaths = [...(app.services.sitePaths ?? []), async (f: any, path: string, q: URLSearchParams) => (path === 'blog' && (await hasBlog(f.id)) ? blogIndex(f, q) : undefined)];
@@ -528,7 +528,7 @@ ${items}
 
     router.get('/p/:funnel/blog/:slug', 'public', async (ctx) => {
       const f = parseJson((await db.get('SELECT * FROM funnels WHERE slug = ?', ctx.params.funnel)), ['settings']);
-      if (!f) return html('<p>Nicht gefunden</p>', 404);
+      if (!f) return html('<p>Not found</p>', 404);
       // Redirect rules of the site apply to the blog's paths too (modules/site-routing.ts).
       const moved = (await app.services.siteRedirect?.(ctx, f, ['blog', ctx.params.slug]));
       if (moved) return moved;
@@ -541,7 +541,7 @@ ${items}
         .filter((x) => x.id !== p.id)
         .sort((a, b) => (b.tags ?? []).filter((t: string) => (p.tags ?? []).includes(t)).length - (a.tags ?? []).filter((t: string) => (p.tags ?? []).includes(t)).length)
         .slice(0, 3);
-      const r = html((await renderPost(f, preview ? { ...p, published_at: p.published_at || p.publish_at || p.updated_at } : p, { preview, related, flag: preview ? 'Vorschau – dieser Beitrag ist noch nicht öffentlich' : '' })));
+      const r = html((await renderPost(f, preview ? { ...p, published_at: p.published_at || p.publish_at || p.updated_at } : p, { preview, related, flag: preview ? 'Preview – this post is not yet public' : '' })));
       r.headers['content-security-policy'] = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation allow-modals';
       return r;
     });

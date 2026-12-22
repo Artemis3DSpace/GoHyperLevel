@@ -7,7 +7,7 @@ import { BUILTIN_ACTION_META } from './wfx-catalog.js';
 /**
  * Error handling of workflows: what happens when a step fails.
  *
- * - Per step `continue_on_error`: "Fehler ignorieren und weiter" – the error is logged (marked ignored), the run goes on even when the
+ * - Per step `continue_on_error`: "Ignore errors and go on" – the error is logged (marked ignored), the run goes on even when the
  *   workflow stops on errors, and nothing is reported.
  * - Per workflow (`settings`): `on_error_workflow_id` starts another workflow for the same contact, `error_bell` sends a push notification
  *   ("Glocke") and `error_email` an e-mail to the team – each with the failing step and its message. Once per run and failing moment.

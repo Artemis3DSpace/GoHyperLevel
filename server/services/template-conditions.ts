@@ -6,7 +6,7 @@ import { lookup } from '../core/template.js';
  *   {{#if contact.tags has "VIP"}}Ihr VIP-Rabatt: 20 %{{else}}Jetzt 10 % sichern{{/if}}
  *   {{#if contact.city == "Köln"}}…{{/if}}   {{#if contact.custom.budget >= 5000}}…{{/if}}   {{#unless contact.phone}}…{{/unless}}
  *
- * Operators: `==`, `!=`, `contains` / `enthält`, `has` / `hat` (list contains, e.g. tags), `>`, `>=`, `<`, `<=`; without one the
+ * Operators: `==`, `!=`, `contains` / `contains`, `has` / `hat` (list contains, e.g. tags), `>`, `>=`, `<`, `<=`; without one the
  * field only has to be filled. Comparisons ignore case; quotes may be "…", '…' or the HTML-escaped forms the e-mail designer
  * writes. Blocks nest. A malformed block is left as it is (never a broken mail).
  *
@@ -65,7 +65,7 @@ export function testCondition(expr: string, data: Record<string, unknown>): bool
       r = norm(v) !== norm(want);
       break;
     case 'contains':
-    case 'enthält': {
+    case 'contains': {
       const l = asList(v);
       r = l ? l.some((x) => norm(x).includes(norm(want))) : norm(v).includes(norm(want));
       break;

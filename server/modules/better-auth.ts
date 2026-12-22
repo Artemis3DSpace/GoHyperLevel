@@ -317,10 +317,10 @@ export const betterAuthModule: Module = {
           const metadata = JSON.stringify({ locationId: loc.id, timezone: loc.timezone ?? '' });
           const existing = await db.get<{ id: string }>('SELECT id FROM organization WHERE id = ?', loc.id);
           if (existing) {
-            await db.run('UPDATE organization SET name = ?, slug = ?, metadata = ? WHERE id = ?', loc.name, slug, metadata, loc.id);
+            await db.run('UPDATE organisation SET name = ?, slug = ?, metadata = ? WHERE id = ?', loc.name, slug, metadata, loc.id);
           } else {
             await db.run(
-              'INSERT INTO organization (id, name, slug, created_at, metadata) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, slug = excluded.slug, metadata = excluded.metadata',
+              'INSERT INTO organisation (id, name, slug, created_at, metadata) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, slug = excluded.slug, metadata = excluded.metadata',
               loc.id,
               loc.name,
               slug,
@@ -648,25 +648,25 @@ export const betterAuthModule: Module = {
       }
       if (origin) {
         const allowed = await trustedOriginSet();
-        if (!allowed.has(origin)) return jsonResponse(403, { error: 'Ungültiger Origin' });
+        if (!allowed.has(origin)) return jsonResponse(403, { error: 'Invalid Origin' });
         return null;
       }
       if (req.headers.get('x-pghl') === '1') return null;
-      return jsonResponse(403, { error: 'Origin fehlt' });
+      return jsonResponse(403, { error: 'Origin is missing' });
     }
 
     async function handleNativeSignIn(req: Request, body: any, ip: string): Promise<Response> {
-      if (rateLimited(`ba:signin:${ip}`, 60, 60_000)) return jsonResponse(429, { error: 'Zu viele Versuche, bitte kurz warten' });
-      if (loginIpBlocked(ip)) return jsonResponse(429, { error: 'Zu viele Versuche, bitte kurz warten' });
+      if (rateLimited(`ba:signin:${ip}`, 60, 60_000)) return jsonResponse(429, { error: 'Too many attempts – please wait a moment' });
+      if (loginIpBlocked(ip)) return jsonResponse(429, { error: 'Too many attempts – please wait a moment' });
       const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
       const password = typeof body?.password === 'string' ? body.password : '';
       if (typeof body?.callbackURL === 'string' && body.callbackURL && !isSafeLocalRedirect(body.callbackURL, await trustedOriginSet())) {
-        return jsonResponse(400, { error: 'Ungültige Weiterleitung' });
+        return jsonResponse(400, { error: 'Invalid redirection' });
       }
       if (!email || !password || password.length > 1024) {
         recordLoginFailure(ip, email || 'unknown');
         await app.services.audit?.({ action: 'login.failed', summary: email });
-        return jsonResponse(401, { error: 'E-Mail oder Passwort falsch' });
+        return jsonResponse(401, { error: 'Incorrect email address or password' });
       }
       const refused = await app.services.passwordRefused?.(nativeCtx(req, ip), email);
       if (refused) {
@@ -675,7 +675,7 @@ export const betterAuthModule: Module = {
       }
       if (accountLocked(email)) {
         await app.services.audit?.({ action: 'login.locked', summary: email });
-        return jsonResponse(429, { error: 'Zu viele Fehlversuche für dieses Konto – bitte in 15 Minuten wieder' });
+        return jsonResponse(429, { error: 'Too many failed attempts for this account – please try again in 15 minutes' });
       }
       const legacy = await db.get<LegacyUser>('SELECT * FROM users WHERE email = ?', email);
       const lp = app.services.loginPolicy as
@@ -686,7 +686,7 @@ export const betterAuthModule: Module = {
         await verifyPasswordAsync(password, undefined);
         recordLoginFailure(ip, email);
         await app.services.audit?.({ action: 'login.failed', summary: email });
-        return jsonResponse(401, { error: 'E-Mail oder Passwort falsch' });
+        return jsonResponse(401, { error: 'Incorrect email address or password' });
       }
       const adminGate = !!(await lp?.adminNeeds2fa?.(legacy));
       const hasPasskey = !!(await app.services.passkeys?.count?.(legacy.id));
@@ -698,11 +698,11 @@ export const betterAuthModule: Module = {
         if (!valid) {
           recordLoginFailure(ip, email);
           await app.services.audit?.({ action: 'login.failed', summary: email, userId: legacy.id });
-          return jsonResponse(401, { error: 'E-Mail oder Passwort falsch' });
+          return jsonResponse(401, { error: 'Incorrect email address or password' });
         }
         await app.services.audit?.({ action: 'login.refused', summary: `${email}: MFA erforderlich (Better Auth)`, userId: legacy.id, actor: legacy.name });
         return jsonResponse(403, {
-          error: 'Für dieses Konto ist die Zwei-Faktor-Anmeldung erforderlich – bitte über /api/auth/login anmelden',
+          error: 'Two-factor authentication is required for this account – please log in via /api/auth/login',
         });
       }
       await syncLegacyUser(legacy);
@@ -716,8 +716,8 @@ export const betterAuthModule: Module = {
         const result = await signInEmail({ email, password, headers });
         if (result.response?.user?.id && String(result.response.user.id) !== String(legacy.id)) {
           if (result.sessionId) await db.run('DELETE FROM "session" WHERE id = ?', result.sessionId);
-          await app.services.audit?.({ ctx: nativeCtx(req, ip), action: 'login.failed', summary: `${email}: Identität stimmt nicht überein`, userId: legacy.id });
-          return jsonResponse(403, { error: 'Anmeldung nicht erlaubt' });
+          await app.services.audit?.({ ctx: nativeCtx(req, ip), action: 'login.failed', summary: `${email}: Identity does not match`, userId: legacy.id });
+          return jsonResponse(403, { error: 'Registration not permitted' });
         }
         const cookie = sessionCookieFromSetCookieHeaders(result.headers);
         const raw = rawTokenFromSignedCookie(cookie?.value ?? '');
@@ -743,33 +743,33 @@ export const betterAuthModule: Module = {
         if (status === 'UNAUTHORIZED' || err?.statusCode === 401) {
           recordLoginFailure(ip, email);
           await app.services.audit?.({ action: 'login.failed', summary: email, userId: legacy.id });
-          return jsonResponse(401, { error: 'E-Mail oder Passwort falsch' });
+          return jsonResponse(401, { error: 'Incorrect email address or password' });
         }
         if ((status === 'FORBIDDEN' || err?.statusCode === 403) && (code.includes('EMAIL_NOT_VERIFIED') || /verify/i.test(String(err?.body?.message ?? err?.message ?? '')))) {
-          return jsonResponse(403, { error: 'E-Mail-Adresse ist noch nicht bestätigt' });
+          return jsonResponse(403, { error: 'Your email address has not yet been confirmed' });
         }
-        if (status === 'TOO_MANY_REQUESTS' || err?.statusCode === 429) return jsonResponse(429, { error: 'Zu viele Versuche, bitte kurz warten' });
-        if (status === 'FORBIDDEN' || err?.statusCode === 403) return jsonResponse(403, { error: String(err?.body?.message ?? 'Anmeldung nicht erlaubt') });
+        if (status === 'TOO_MANY_REQUESTS' || err?.statusCode === 429) return jsonResponse(429, { error: 'Too many attempts – please wait a moment' });
+        if (status === 'FORBIDDEN' || err?.statusCode === 403) return jsonResponse(403, { error: String(err?.body?.message ?? 'Registration not permitted') });
         return jsonResponse(400, { error: String(err?.body?.message ?? 'Anmeldung fehlgeschlagen') });
       }
     }
 
     async function handleNativeSignUp(req: Request, body: any, ip: string): Promise<Response> {
-      if (rateLimited(`ba:signup:${ip}`, 20, 60 * 60_000)) return jsonResponse(429, { error: 'Zu viele Anfragen – bitte kurz warten' });
+      if (rateLimited(`ba:signup:${ip}`, 20, 60 * 60_000)) return jsonResponse(429, { error: 'Too many enquiries – please wait a moment' });
       const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
       const password = typeof body?.password === 'string' ? body.password : '';
-      if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return jsonResponse(400, { error: 'E-Mail ungültig' });
+      if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return jsonResponse(400, { error: 'Invalid email address' });
       if (password.length < 8) return jsonResponse(400, { error: 'Passwort braucht mindestens 8 Zeichen' });
-      if (password.length > 1024) return jsonResponse(400, { error: 'Passwort ist zu lang' });
+      if (password.length > 1024) return jsonResponse(400, { error: 'The password is too long' });
       if (typeof body?.callbackURL === 'string' && body.callbackURL && !isSafeLocalRedirect(body.callbackURL, await trustedOriginSet())) {
-        return jsonResponse(400, { error: 'Ungültige Weiterleitung' });
+        return jsonResponse(400, { error: 'Invalid redirection' });
       }
       const lp = app.services.loginPolicy;
-      if (!lp) return jsonResponse(403, { error: 'Registrierung ist nicht verfügbar' });
+      if (!lp) return jsonResponse(403, { error: 'Registration is not available' });
       const policy = await lp.get();
       const host = await lp.hostInfo(nativeCtx(req, ip));
       if (!hostMethods(policy, host.locationId).password) {
-        return jsonResponse(403, { error: 'Anmelden mit Passwort ist hier ausgeschaltet' });
+        return jsonResponse(403, { error: 'Logging in with a password is disabled here' });
       }
       const refused = await app.services.passwordRefused?.(nativeCtx(req, ip), email);
       if (refused) {
@@ -779,7 +779,7 @@ export const betterAuthModule: Module = {
       const invite = await lp.inviteOf(email);
       if (!signupAllowed(policy, email, !!invite)) {
         await app.services.audit?.({ action: 'user.signup_refused', summary: email });
-        return jsonResponse(403, { error: 'Registrierung ist für diese Adresse nicht erlaubt' });
+        return jsonResponse(403, { error: 'Registration is not permitted for this address' });
       }
       const legacyExisting = await db.get<LegacyUser>('SELECT * FROM users WHERE email = ?', email);
       if (legacyExisting) {
@@ -813,23 +813,23 @@ export const betterAuthModule: Module = {
     }
 
     async function handleResetRequest(req: Request, body: any, ip: string): Promise<Response> {
-      if (rateLimited(`ba:reset:${ip}`, 10, 15 * 60_000)) return jsonResponse(429, { error: 'Zu viele Anfragen – bitte kurz warten' });
+      if (rateLimited(`ba:reset:${ip}`, 10, 15 * 60_000)) return jsonResponse(429, { error: 'Too many enquiries – please wait a moment' });
       const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
-      if (!email) return jsonResponse(400, { error: 'E-Mail ungültig' });
+      if (!email) return jsonResponse(400, { error: 'Invalid email address' });
       if (typeof body?.redirectTo === 'string' && body.redirectTo && !isSafeLocalRedirect(body.redirectTo, await trustedOriginSet())) {
-        return jsonResponse(400, { error: 'Ungültige Weiterleitung' });
+        return jsonResponse(400, { error: 'Invalid redirection' });
       }
       const refused = await app.services.passwordRefused?.(nativeCtx(req, ip), email);
       if (refused) return jsonResponse(403, { error: refused });
-      if (rateLimited(`ba:reset-email:${email}`, 5, 15 * 60_000)) return jsonResponse(429, { error: 'Zu viele Anfragen – bitte kurz warten' });
+      if (rateLimited(`ba:reset-email:${email}`, 5, 15 * 60_000)) return jsonResponse(429, { error: 'Too many enquiries – please wait a moment' });
       return auth.handler(req);
     }
 
     async function handleResetSubmit(req: Request, body: any, ip: string): Promise<Response> {
-      if (rateLimited(`ba:reset-submit:${ip}`, 20, 15 * 60_000)) return jsonResponse(429, { error: 'Zu viele Anfragen – bitte kurz warten' });
+      if (rateLimited(`ba:reset-submit:${ip}`, 20, 15 * 60_000)) return jsonResponse(429, { error: 'Too many enquiries – please wait a moment' });
       const pw = typeof body?.newPassword === 'string' ? body.newPassword : '';
       if (pw.length < 8) return jsonResponse(400, { error: 'Passwort braucht mindestens 8 Zeichen' });
-      if (pw.length > 1024) return jsonResponse(400, { error: 'Passwort ist zu lang' });
+      if (pw.length > 1024) return jsonResponse(400, { error: 'The password is too long' });
       const token = String(body?.token ?? new URL(req.url).searchParams.get('token') ?? '');
       if (token) {
         const verification = await db.get<{ value: string }>('SELECT value FROM verification WHERE identifier = ? AND expires_at > ?', `reset-password:${token}`, new Date().toISOString());
@@ -838,7 +838,7 @@ export const betterAuthModule: Module = {
           if (legacy?.email) {
             const refused = await app.services.passwordRefused?.(nativeCtx(req, ip), legacy.email.toLowerCase());
             if (refused) return jsonResponse(403, { error: refused });
-            if (accountLocked(legacy.email.toLowerCase())) return jsonResponse(429, { error: 'Zu viele Fehlversuche für dieses Konto – bitte in 15 Minuten wieder' });
+            if (accountLocked(legacy.email.toLowerCase())) return jsonResponse(429, { error: 'Too many failed attempts for this account – please try again in 15 minutes' });
           }
         }
       }
@@ -846,7 +846,7 @@ export const betterAuthModule: Module = {
       if (policy) {
         const host = await app.services.loginPolicy.hostInfo(nativeCtx(req, ip));
         const m = hostMethods(policy, host.locationId);
-        if (!m.password) return jsonResponse(403, { error: 'Anmelden mit Passwort ist hier ausgeschaltet' });
+        if (!m.password) return jsonResponse(403, { error: 'Logging in with a password is disabled here' });
       }
       return auth.handler(req);
     }
@@ -854,15 +854,15 @@ export const betterAuthModule: Module = {
     async function handleResetCallback(req: Request): Promise<Response> {
       const url = new URL(req.url);
       const cb = url.searchParams.get('callbackURL') ?? '';
-      if (!isSafeLocalRedirect(cb, await trustedOriginSet())) return jsonResponse(400, { error: 'Ungültige Weiterleitung' });
+      if (!isSafeLocalRedirect(cb, await trustedOriginSet())) return jsonResponse(400, { error: 'Invalid redirection' });
       return auth.handler(req);
     }
 
     async function handleVerifyEmail(req: Request, ip: string): Promise<Response> {
-      if (rateLimited(`ba:verify:${ip}`, 60, 60_000)) return jsonResponse(429, { error: 'Zu viele Anfragen – bitte kurz warten' });
+      if (rateLimited(`ba:verify:${ip}`, 60, 60_000)) return jsonResponse(429, { error: 'Too many enquiries – please wait a moment' });
       const url = new URL(req.url);
       const cb = url.searchParams.get('callbackURL') ?? '';
-      if (!isSafeLocalRedirect(cb, await trustedOriginSet())) return jsonResponse(400, { error: 'Ungültige Weiterleitung' });
+      if (!isSafeLocalRedirect(cb, await trustedOriginSet())) return jsonResponse(400, { error: 'Invalid redirection' });
       const token = url.searchParams.get('token') ?? '';
       const response = await auth.handler(req);
       // Error redirects are 3xx as well: confirm verification in the database before granting anything.
@@ -900,8 +900,8 @@ export const betterAuthModule: Module = {
     async function handleGetSession(req: Request): Promise<Response> {
       const cookieHeader = req.headers.get('cookie') ?? '';
       const resolved = await resolveSession(cookieHeader);
-      if (resolved.status === 'invalid') return jsonResponse(401, { error: 'Nicht angemeldet' });
-      if (resolved.status === 'unverified') return jsonResponse(403, { error: 'E-Mail-Adresse ist noch nicht bestätigt' });
+      if (resolved.status === 'invalid') return jsonResponse(401, { error: 'Not logged in' });
+      if (resolved.status === 'unverified') return jsonResponse(403, { error: 'Your email address has not yet been confirmed' });
       const response = await auth.handler(req);
       if (resolved.status !== 'valid') return response;
       const headers = new Headers(response.headers);
@@ -915,7 +915,7 @@ export const betterAuthModule: Module = {
               String(data.user.id) !== resolved.id ||
               String(data.user.email).toLowerCase() !== resolved.email.toLowerCase())
           ) {
-            return jsonResponse(401, { error: 'Nicht angemeldet' });
+            return jsonResponse(401, { error: 'Not logged in' });
           }
         } catch {
           /* non-JSON response: pass through */
@@ -926,8 +926,8 @@ export const betterAuthModule: Module = {
 
     async function handleOrganizationList(req: Request): Promise<Response> {
       const resolved = await resolveSession(req.headers.get('cookie') ?? '');
-      if (resolved.status === 'unverified') return jsonResponse(403, { error: 'E-Mail-Adresse ist noch nicht bestätigt' });
-      if (resolved.status !== 'valid') return jsonResponse(401, { error: 'Nicht angemeldet' });
+      if (resolved.status === 'unverified') return jsonResponse(403, { error: 'Your email address has not yet been confirmed' });
+      if (resolved.status !== 'valid') return jsonResponse(401, { error: 'Not logged in' });
       return auth.handler(req);
     }
 
@@ -936,9 +936,9 @@ export const betterAuthModule: Module = {
       const suffix = url.pathname.slice(BETTER_AUTH_BASE_PATH.length) || '/';
       const method = req.method.toUpperCase();
       const ip = requestIp(req);
-      if (rateLimited(`ba:global:${ip}`, 900, 60_000)) return jsonResponse(429, { error: 'Zu viele Anfragen – bitte kurz warten' });
+      if (rateLimited(`ba:global:${ip}`, 900, 60_000)) return jsonResponse(429, { error: 'Too many enquiries – please wait a moment' });
       const parsed = await readJsonClone(req);
-      if (!parsed.ok) return jsonResponse(400, { error: 'Ungültiger JSON-Body' });
+      if (!parsed.ok) return jsonResponse(400, { error: 'Invalid JSON body' });
       const body = parsed.body;
       const originBlock = await originRefusal(req);
       if (originBlock) return originBlock;
@@ -955,7 +955,7 @@ export const betterAuthModule: Module = {
       if (route === 'GET /organization/list') return handleOrganizationList(req);
 
       if (suffix.startsWith('/organization')) {
-        return jsonResponse(403, { error: 'Organisationen werden ausschließlich über GoHyperLevel-Sub-Accounts verwaltet' });
+        return jsonResponse(403, { error: 'Organisations are managed exclusively via GoHyperLevel sub-accounts' });
       }
       const knownNative = new Set([
         '/change-password',
@@ -982,9 +982,9 @@ export const betterAuthModule: Module = {
       ]);
       const baseSuffix = suffix.split('/').slice(0, 2).join('/');
       if (knownNative.has(suffix) || knownNative.has(baseSuffix)) {
-        return jsonResponse(403, { error: 'Dieser Better-Auth-Endpunkt ist in GoHyperLevel nicht freigegeben' });
+        return jsonResponse(403, { error: 'This Better-Auth endpoint is not enabled in GoHyperLevel' });
       }
-      return jsonResponse(404, { error: 'Nicht gefunden' });
+      return jsonResponse(404, { error: 'Not found' });
     }
 
     const service: BetterAuthService = {

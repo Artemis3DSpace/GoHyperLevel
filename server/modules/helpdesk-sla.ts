@@ -7,8 +7,8 @@ import { PRIORITIES, PRIORITY_LABELS, raisePriority, validTz } from '../services
 import { SLA_BREACHED_SQL, SLA_WARNING_SQL, addTicketEvent, agentsOf, getTicketRow, loadHelpdeskSettings, ticketBrief, ticketPipelines, updateTicket } from '../services/tickets.js';
 
 /**
- * SLA timers of the helpdesk: every scheduler tick checks running timers, writes "läuft bald ab" /
- * "überschritten" to the timeline, fires sla.warning / sla.breached (workflow triggers) and runs the
+ * SLA timers of the helpdesk: every scheduler tick checks running timers, writes "expires soon" /
+ * "exceeded" to the timeline, fires sla.warning / sla.breached (workflow triggers) and runs the
  * built-in escalation (notify the owner, raise the priority, hand to a team). Also the helpdesk
  * dashboard (open tickets, SLA compliance, response times, backlog trend, CSAT/NPS) and workload view.
  */

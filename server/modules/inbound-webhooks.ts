@@ -71,7 +71,7 @@ export const inboundWebhooksModule: Module = {
 
     const ensure = async (loc: string, wid: string) => {
       const w = (await workflow(loc, wid));
-      if (!w) throw notFound('Workflow nicht gefunden');
+      if (!w) throw notFound('Workflow not found');
       let row = (await db.get('SELECT * FROM inbound_webhooks WHERE workflow_id = ?', w.id));
       if (!row) {
         await db.insert('inbound_webhooks', { workflow_id: w.id, location_id: loc, token: token(24), created_at: now(), updated_at: now() });
@@ -153,7 +153,7 @@ export const inboundWebhooksModule: Module = {
         const c = ctx.body?.capture_id
           ? (await db.get('SELECT payload FROM inbound_webhook_captures WHERE id = ? AND workflow_id = ?', ctx.body.capture_id, w.id))
           : (await db.get('SELECT payload FROM inbound_webhook_captures WHERE workflow_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', w.id));
-        if (!c) throw bad('Noch keine Test-Daten empfangen');
+        if (!c) throw bad('No test data has been received yet');
         payload = JSON.parse(c.payload);
       }
       let mapping;
@@ -169,7 +169,7 @@ export const inboundWebhooksModule: Module = {
     // --- the public URL --------------------------------------------------------------------
     router.get('/hooks/in/:token', 'public', async (ctx) => {
       if (!(await db.get('SELECT workflow_id FROM inbound_webhooks WHERE token = ?', ctx.params.token))) throw notFound();
-      return { ok: true, hint: 'POST mit JSON-Body senden' };
+      return { ok: true, hint: 'Send a POST request with a JSON body' };
     });
     router.post('/hooks/in/:token', 'public', async (ctx: Ctx) => {
       const row = (await db.get('SELECT * FROM inbound_webhooks WHERE token = ?', ctx.params.token));
@@ -177,7 +177,7 @@ export const inboundWebhooksModule: Module = {
       const stamp = async (status: string) => (await db.run('UPDATE inbound_webhooks SET hits = hits + 1, last_at = ?, last_status = ? WHERE workflow_id = ?', now(), status.slice(0, 200), row.workflow_id));
       if (!limiter.allow(row.token, row.rate_limit)) {
         await stamp('429 zu viele Anfragen');
-        throw new HttpError(429, 'Zu viele Anfragen – bitte kurz warten');
+        throw new HttpError(429, 'Too many enquiries – please wait a moment');
       }
       let signed = false;
       if (row.secret_sealed) {
@@ -189,14 +189,14 @@ export const inboundWebhooksModule: Module = {
           /* unreadable secret = refuse */
         }
         if (!secret || !verifyHmac(secret, ctx.rawBody, header)) {
-          await stamp('401 Signatur ungültig');
-          throw new HttpError(401, 'Signatur fehlt oder ist ungültig');
+          await stamp('401 Invalid signature');
+          throw new HttpError(401, 'Signature is missing or invalid');
         }
         signed = true;
       }
       const payload = ctx.body;
       if (!payload || typeof payload !== 'object' || (Object.keys(payload).length === 1 && 'raw' in payload)) {
-        await stamp('400 kein JSON');
+        await stamp('400 Not JSON');
         throw bad('JSON-Body erwartet');
       }
       const body = JSON.stringify(payload);
@@ -208,18 +208,18 @@ export const inboundWebhooksModule: Module = {
         KEEP_CAPTURES,
       );
       if (row.capture) {
-        await stamp('200 als Test-Daten gespeichert');
+        await stamp('200 saved as test data');
         return { ok: true, captured: true };
       }
       const w = parseJson((await db.get('SELECT * FROM workflows WHERE id = ?', row.workflow_id)), ['trigger', 'steps', 'settings']);
       if (!w || w.status !== 'active' || w.trigger?.type !== INBOUND_TRIGGER) {
-        await stamp('409 Workflow nicht aktiv');
-        throw new HttpError(409, 'Workflow ist nicht aktiv');
+        await stamp('409 Workflow not active');
+        throw new HttpError(409, 'The workflow is not active');
       }
       const { input, tags } = applyMapping(payload, JSON.parse(row.mapping), JSON.parse(row.tags));
       if (!hasIdentity(input)) {
-        await stamp('400 keine Kontaktdaten');
-        throw bad('Keine Kontaktdaten gefunden (E-Mail, Telefon oder Name) – Feldzuordnung prüfen');
+        await stamp('400 No contact details');
+        throw bad('No contact details found (email, telephone number or name) – check field mapping');
       }
       // A sender that retries keeps its delivery id (webhook-id, Idempotency-Key …): the same delivery starts the workflow once.
       if (!(await firstSeen(app, w.location_id, `webhook:${w.id}`, deliveryIdOf(ctx.req.headers)))) {

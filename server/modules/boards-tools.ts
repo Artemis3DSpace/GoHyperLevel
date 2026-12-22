@@ -35,7 +35,7 @@ export const BOARD_TOOLS: Tool[] = [
   {
     name: 'ghl_board_list',
     title: 'Living Boards: Liste',
-    description: 'Die Boards (Arbeitsbereiche aus Widgets), die die Person im Sub-Account sehen darf: eigene persönliche und geteilte. Mit Name, Symbol, Zugriff (owner/edit/view), Version, Anzahl Widgets und dem Board, das als Startseite gesetzt ist.',
+    description: 'The boards (workspaces made up of widgets) that the user is permitted to view in the sub-account: their own personal boards and shared boards. These are displayed with the name, icon, access rights (owner/edit/view), version, number of widgets and the board set as the home page.',
     inputSchema: obj({ ...LOC }, ['location_id']),
     annotations: RO,
     run: async (call, a) => {
@@ -49,8 +49,8 @@ export const BOARD_TOOLS: Tool[] = [
   {
     name: 'ghl_board_get',
     title: 'Living Boards: Board lesen',
-    description: 'Ein Board mit allen Widgets: id, Typ, Titel, Einstellungen (config) und Platz im 12-Spalten-Raster (layout.lg: x, y, w, h), Version und Zugriff. Mit with_data: true auch, was die Widgets gerade für die Person zeigen (Zahlen, Listen …) – so lässt sich ein Board zusammenfassen oder erklären.',
-    inputSchema: obj({ ...LOC, board_id: { type: 'string' }, with_data: { type: 'boolean', description: 'Auch die aktuellen Daten der Widgets liefern (Standard false)' } }, ['location_id', 'board_id']),
+    description: 'A board with all its widgets: id, type, title, settings (config) and position in the 12-column grid (layout.lg: x, y, w, h), version and access. With with_data: true it also returns what the widgets are currently showing for the person (figures, lists …) – so a board can be summarised or explained.',
+    inputSchema: obj({ ...LOC, board_id: { type: 'string' }, with_data: { type: 'boolean', description: 'Also return the current data from the widgets (default: false)' } }, ['location_id', 'board_id']),
     annotations: RO,
     run: async (call, a) => {
       const id = encodeURIComponent(a.board_id);
@@ -74,17 +74,17 @@ export const BOARD_TOOLS: Tool[] = [
   },
   {
     name: 'ghl_board_apply_patch',
-    title: 'Living Boards: Board ändern',
-    description: `Ändert ein Board mit einem validierten Patch: Widgets hinzufügen, entfernen, verschieben, vergrößern, konfigurieren, Board umbenennen, Akzentfarbe setzen. Jede Änderung wird eine Version (die Person kann sie in der Oberfläche sofort rückgängig machen) und erscheint live bei allen, die das Board offen haben. Ungültiges wird mit Gründen abgelehnt, nichts wird halb angewendet. Lies vorher ghl_board_widgets (Typen und Felder) und ghl_board_get (ids, Version); prüfe bei Unsicherheit mit dry_run. Fügst du eine Einbettung (embed) oder Schnellaktions-Knöpfe (actions) hinzu oder änderst sie, frage die Person erst und setze danach confirm_external: true. ${OPS_DOC}`,
+    title: 'Living Boards: Change board',
+    description: `Changes a board with a validated patch: add, remove, move, resize and configure widgets, rename the board, set the accent colour. Every change becomes a version (the person can undo it immediately in the interface) and appears live for everyone who has the board open. Invalid changes are rejected with reasons; nothing is applied half-way. First read ghl_board_widgets (types and fields) and ghl_board_get (ids, version); when unsure, check with dry_run. If you add or change an embed or quick-action buttons (actions), ask the person first and then set confirm_external: true. ${OPS_DOC}`,
     inputSchema: obj(
       {
         ...LOC,
         board_id: { type: 'string' },
-        ops: { type: 'array', items: { type: 'object', properties: { op: { type: 'string', enum: OP_NAMES } }, required: ['op'] }, description: 'Die Änderungen (siehe Beschreibung)' },
-        dry_run: { type: 'boolean', description: 'Nur prüfen und Vorschau liefern' },
-        expected_version: { type: 'integer', description: 'Version aus ghl_board_get: schlägt mit 409 fehl, wenn das Board sich inzwischen geändert hat' },
-        summary: { type: 'string', description: 'Kurzer Satz für den Versionsverlauf (sonst automatisch)' },
-        confirm_external: { type: 'boolean', description: 'Die Person hat bestätigt, dass Adressen eingebettet bzw. Knöpfe angelegt werden dürfen' },
+        ops: { type: 'array', items: { type: 'object', properties: { op: { type: 'string', enum: OP_NAMES } }, required: ['op'] }, description: 'The changes (see description)' },
+        dry_run: { type: 'boolean', description: 'Just check and provide a preview' },
+        expected_version: { type: 'integer', description: 'Version from ghl_board_get: returns a 409 error if the board has changed in the meantime' },
+        summary: { type: 'string', description: 'A short sentence for the version history (otherwise it is generated automatically)' },
+        confirm_external: { type: 'boolean', description: 'The person has confirmed that addresses may be embedded and buttons created' },
       },
       ['location_id', 'board_id', 'ops'],
     ),
@@ -100,23 +100,23 @@ export const BOARD_TOOLS: Tool[] = [
   {
     name: 'ghl_board_widgets',
     title: 'Living Boards: Widget-Katalog',
-    description: 'Alle Widget-Typen, die ein Board enthalten kann – mit Beschreibung, Standardgröße, den Einstellungsfeldern (key, Beschriftung, Art, erlaubte Werte) und dem Bereich, dessen Rechte für die Daten gelten. Module können weitere Typen ergänzen. Grundlage für ghl_board_apply_patch.',
-    inputSchema: obj({ location_id: { type: 'string', description: 'Sub-Account-ID (bei Agentur-Schlüsseln nötig)' } }),
+    description: 'All widget types a board can contain – with description, default size, the settings fields (key, label, kind, allowed values) and the area whose permissions apply to the data. Modules can add further types. The basis for ghl_board_apply_patch.',
+    inputSchema: obj({ location_id: { type: 'string', description: 'Sub-account ID (required for agency keys)' } }),
     annotations: RO,
     run: async (call, a) => {
       const r = await call.api('GET', '/api/boards/widgets', { location: a.location_id });
       return {
         widgets: (r.widgets as any[]).map((w) => ({ type: w.type, label: w.label, description: w.description, category: w.category_label, size: w.size, risk: w.risk, access: w.access_label || undefined, fields: (w.fields as any[]).filter((f) => !f.hidden || f.type === 'json').map((f) => ({ key: f.key, label: f.label, type: f.type, options: f.options?.map(([v, l]: [string, string]) => `${v || '(leer)'}=${l}`), from: f.optionsFrom, min: f.min, max: f.max, default: f.default, only_if: f.showIf ? `${f.showIf.key} in ${f.showIf.in.join('|')}` : undefined, item: f.item?.map((i: any) => i.key) })) })),
         limits: r.limits,
-        hint: 'ids für Felder wie pipeline_id, report_id, workflow_id liefern die Werkzeuge der jeweiligen Bereiche (ghl_list_pipelines, ghl_list_dashboards …); ohne Angabe gelten Standardwerte.',
+        hint: 'IDs for fields such as pipeline_id, report_id and workflow_id are provided by the tools for the respective areas (ghl_list_pipelines, ghl_list_dashboards, etc.); if not specified, default values apply.',
       };
     },
   },
   {
     name: 'ghl_board_create',
     title: 'Living Boards: Board anlegen',
-    description: 'Legt ein neues Board an – leer oder aus einer Vorlage (solo-cockpit, vertrieb, agentur, service, projekte oder die ID einer eigenen Vorlage des Sub-Accounts). scope personal (nur die Person) oder shared (Team, Standard nur lesen). Danach mit ghl_board_apply_patch anpassen.',
-    inputSchema: obj({ ...LOC, name: { type: 'string' }, template: { type: 'string', description: 'Vorlage: solo-cockpit, vertrieb, agentur, service, projekte oder Vorlagen-ID' }, scope: { type: 'string', enum: ['personal', 'shared'] }, team_access: { type: 'string', enum: ['view', 'edit'] } }, ['location_id']),
+    description: 'Creates a new board – empty or from a template (solo-cockpit, vertrieb, agentur, service, projekte or the id of the sub-account\'s own template). scope personal (just the person) or shared (team, read-only by default). Then customise it with ghl_board_apply_patch.',
+    inputSchema: obj({ ...LOC, name: { type: 'string' }, template: { type: 'string', description: 'Template: solo-cockpit, sales, agency, service, projects or Template ID' }, scope: { type: 'string', enum: ['personal', 'shared'] }, team_access: { type: 'string', enum: ['view', 'edit'] } }, ['location_id']),
     annotations: W,
     run: async (call, a) => {
       const b = await call.api('POST', '/api/boards', { location: a.location_id, body: { name: a.name, template: a.template, scope: a.scope ?? (call.agency ? 'shared' : 'personal'), team_access: a.team_access } });

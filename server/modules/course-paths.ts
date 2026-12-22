@@ -81,14 +81,14 @@ export const courseCohortModule: Module = {
         doc: '{{event.path.title}} is the learning path. Useful for a certificate, congratulations email or a follow-up offer.',
         fields: [{ key: 'path_id', label: 'Only for learning path (ID)', type: 'text' }],
         sample: { contactId: 'c1', pathId: 'p1', path: { id: 'p1', title: 'Grundlagen bis Praxis' } },
-        keywords: 'lernpfad abgeschlossen fertig programm zertifikat',
+        keywords: 'learning pathway completed finished programme certificate',
       },
       {
         type: 'course.cohort_joined',
         label: 'Joined cohort',
         category: 'content',
         summary: 'Someone is assigned to a course cohort (manually or automatically).',
-        doc: '{{event.cohort.name}} is the cohort, {{event.cohort.starts_at}} is the start day (YYYY-MM-DD).',
+        doc: '{{event.cohort.name}} is the cohort, {{event.cohort.starts_at}} is the start date (YYYY-MM-DD).',
         fields: [{ key: 'course_id', label: 'Only for course', type: 'text' }],
         sample: { contactId: 'c1', courseId: 'k1', cohortId: 'h1', cohort: { id: 'h1', name: 'Herbst 2026', starts_at: '2026-10-12' } },
         keywords: 'cohort gruppe kursstart startdatum',
@@ -180,7 +180,7 @@ export const courseCohortModule: Module = {
         location_id: ctx.locationId,
         title,
         slug,
-        description: str(ctx.body?.description, 'Beschreibung', { max: 3000 }),
+        description: str(ctx.body?.description, 'Description', { max: 3000 }),
         status: 'draft',
         sequential: ctx.body?.sequential === false ? 0 : 1,
         unlock_percent: cleanUnlock(ctx.body?.unlock_percent),
@@ -203,9 +203,9 @@ export const courseCohortModule: Module = {
       const patch: Record<string, any> = { updated_at: now() };
       if (b.title !== undefined) patch.title = str(b.title, 'Title', { required: true, max: NAME_MAX });
       if (b.slug !== undefined) patch.slug = (await uniqueSlug(ctx.locationId, String(b.slug || p.title), p.id));
-      if (b.description !== undefined) patch.description = str(b.description, 'Beschreibung', { max: 3000 });
+      if (b.description !== undefined) patch.description = str(b.description, 'Description', { max: 3000 });
       if (b.status !== undefined) {
-        if (!PATH_STATUS.includes(b.status)) throw bad('Unknown status');
+        if (!PATH_STATUS.includes(b.status)) throw bad('Status unknown');
         patch.status = b.status;
       }
       if (b.sequential !== undefined) patch.sequential = b.sequential ? 1 : 0;
@@ -408,7 +408,7 @@ export const courseCohortModule: Module = {
       const c = (await mustCourse(ctx.locationId, ctx.params.id));
       const starts = dateOf(ctx.body?.starts_at, 'Startdatum');
       const ends = dateOf(ctx.body?.ends_at, 'Enddatum', false);
-      if (ends && ends < starts) throw bad('Das Ende liegt vor dem Start');
+      if (ends && ends < starts) throw bad('The end comes before the start');
       const link = await communityLink(ctx.locationId, ctx.body?.group_id, ctx.body?.channel_id);
       const row = { id: id(), location_id: ctx.locationId, course_id: c.id, name: str(ctx.body?.name, 'Name', { required: true, max: 120 }), starts_at: starts, ends_at: ends || null, capacity: Math.min(Math.max(Math.round(num(ctx.body?.capacity)), 0), 100000), ...link, created_at: now(), updated_at: now() };
       await db.insert('course_cohorts', row);
@@ -422,7 +422,7 @@ export const courseCohortModule: Module = {
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true, max: 120 });
       if (b.starts_at !== undefined) patch.starts_at = dateOf(b.starts_at, 'Startdatum');
       if (b.ends_at !== undefined) patch.ends_at = dateOf(b.ends_at, 'Enddatum', false) || null;
-      if ((patch.ends_at ?? k.ends_at) && (patch.ends_at ?? k.ends_at) < (patch.starts_at ?? k.starts_at)) throw bad('Das Ende liegt vor dem Start');
+      if ((patch.ends_at ?? k.ends_at) && (patch.ends_at ?? k.ends_at) < (patch.starts_at ?? k.starts_at)) throw bad('The end comes before the start');
       if (b.capacity !== undefined) patch.capacity = Math.min(Math.max(Math.round(num(b.capacity)), 0), 100000);
       if (b.group_id !== undefined || b.channel_id !== undefined) Object.assign(patch, communityLink(ctx.locationId, b.group_id ?? k.group_id, b.group_id === undefined ? b.channel_id ?? k.channel_id : b.channel_id));
       await db.update('course_cohorts', k.id, patch);
@@ -477,7 +477,7 @@ export const courseCohortModule: Module = {
       app.events.emit(e.locationId, 'course.cohort_joined', { contactId, courseId, cohortId: pick, cohort: { id: pick, name: k.name, starts_at: k.starts_at } });
     });
 
-    // Cohort banner on the course page: name, start (or "läuft seit"), a link into the community channel.
+    // Cohort banner on the course page: name, start (or "has been running since"), a link into the community channel.
     app.services.courseExtras = [
       ...((app.services.courseExtras as unknown[] | undefined) ?? []),
       async (p: any, _m: any, s: any): Promise<{ top: string } | undefined> => {

@@ -39,7 +39,7 @@ export const dealListModule: Module = {
     /** The ids of the body that are deals of this sub-account the person may see (record access). */
     const ownDeals = async (ctx: Ctx): Promise<{ id: string; pipeline_id: string; stage_id: string }[]> => {
       const ids = Array.isArray(ctx.body?.ids) ? [...new Set<string>(ctx.body.ids.map(String))].filter(Boolean).slice(0, 1000) : [];
-      if (!ids.length) throw bad('ids: die gewählten Deals angeben');
+      if (!ids.length) throw bad('ids: specify the selected deals');
       const scope = scopeClause((await resolve(app, ctx)), 'deals', 'o');
       return (await db.all(
         `SELECT o.id, o.pipeline_id, o.stage_id FROM opportunities o WHERE o.location_id = ? AND o.id IN (${ids.map(() => '?').join(',')})${scope ? ` AND ${scope.sql}` : ''}`,
@@ -57,9 +57,9 @@ export const dealListModule: Module = {
       if (action === 'stage') {
         const stageId = String(ctx.body.stage_id ?? '');
         const target = ctx.body.pipeline_id ? (await getPipeline(app, ctx.locationId, String(ctx.body.pipeline_id))) : null;
-        if (ctx.body.pipeline_id && !target) throw bad('Pipeline nicht gefunden');
-        if (target && !target.stages.some((s: any) => s.id === stageId)) throw bad('Stufe gehört nicht zur Pipeline');
-        if (!stageId) throw bad('stage_id fehlt');
+        if (ctx.body.pipeline_id && !target) throw bad('Pipeline not found');
+        if (target && !target.stages.some((s: any) => s.id === stageId)) throw bad('This stage is not part of the pipeline');
+        if (!stageId) throw bad('stage_id is missing');
         await db.tx(async () => {
           for (const d of deals) {
             const p = target ?? (await getPipeline(app, ctx.locationId, d.pipeline_id));
@@ -118,7 +118,7 @@ export const dealListModule: Module = {
       const pipes = new Map(parseRows((await db.all('SELECT id, name, stages FROM pipelines WHERE location_id = ?', ctx.locationId)), ['stages']).map((p) => [p.id, p]));
       const users = new Map((await db.all<{ id: string; name: string }>('SELECT id, name FROM users')).map((u) => [u.id, u.name]));
       const props = await dealProps(app, ctx.locationId);
-      const header = ['Name', 'Kontakt', 'E-Mail', 'Telefon', 'Firma', 'Pipeline', 'Stufe', 'Status', 'Wert', 'Währung', 'Zuständig', 'Erwarteter Abschluss', 'Quelle', 'Verlustgrund', 'Tags', 'Angelegt', 'Geändert', ...props.map((p) => p.label)];
+      const header = ['Name', 'Contact', 'Email', 'Telephone', 'Company', 'Pipeline', 'Level', 'Status', 'Wert', 'Currency', 'Responsible', 'Erwarteter Abschluss', 'Quelle', 'Verlustgrund', 'Tags', 'Created', 'Amended', ...props.map((p) => p.label)];
       const lines = rows.map((r) => {
         const p = pipes.get(r.pipeline_id);
         const cell = (v: unknown) => (v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -160,7 +160,7 @@ export const dealListModule: Module = {
         action: (_b: unknown, a: unknown) => (!a ? 'delete' : 'bulk'),
         groupLabel: (ctx: Ctx, rows: unknown[]) => {
           const n = rows.length;
-          const what = ctx.body?.action === 'delete' ? 'gelöscht' : ctx.body?.action === 'owner' ? 'neu zugewiesen' : 'in andere Stufe verschoben';
+          const what = ctx.body?.action === 'delete' ? 'deleted' : ctx.body?.action === 'owner' ? 'neu zugewiesen' : 'moved to a different level';
           return `${n} ${n === 1 ? 'Deal' : 'Deals'} ${what}`;
         },
       });

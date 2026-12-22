@@ -31,7 +31,7 @@ export interface LawSettings {
   products: Record<string, ContentType>;
   /** Address of the Widerrufsbelehrung; empty = the generated one hosted by the app (when the company data exists). */
   withdrawal_url: string;
-  /** The "Bestellbestätigung" mail with the Widerrufsbelehrung after a purchase through the buy page. */
+  /** The "Order Confirmation" mail with the Widerrufsbelehrung after a purchase through the buy page. */
   confirmation_mail: boolean;
 }
 
@@ -129,8 +129,8 @@ export const checkoutLawModule: Module = {
           l.privacy ? `<a href="${escapeHtml(l.privacy)}" target="_blank" rel="noopener">Datenschutz</a>` : '',
           l.imprint ? `<a href="${escapeHtml(l.imprint)}" target="_blank" rel="noopener">Impressum</a>` : '',
         ].filter(Boolean);
-        const vat = small ? 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.' : 'Alle Preise inklusive der gesetzlichen Umsatzsteuer.';
-        const ship = type === 'physical' ? ' Zuzüglich etwaiger Versandkosten.' : type === 'digital' || type === 'service' ? ' Keine Versandkosten.' : '';
+        const vat = small ? 'In accordance with Section 19 of the German Value Added Tax Act (UStG), no value added tax is charged.' : 'All prices include VAT.';
+        const ship = type === 'physical' ? ' Plus any delivery charges.' : type === 'digital' || type === 'service' ? ' No delivery charges.' : '';
         return `<div class="pghl-law" style="margin:14px 0;font-size:14px">${rows.join('')}<p class="muted" style="font-size:12px;margin:10px 0 0">${escapeHtml(vat)}${escapeHtml(ship)}${info.length ? ` ${info.join(' · ')}` : ''}</p></div>`;
       },
     ];
@@ -145,9 +145,9 @@ export const checkoutLawModule: Module = {
         const loc = (await app.location(o.product.location_id));
         const type = typeOf(s, o.product.id);
         const body = ctx.body ?? {};
-        if (s.terms_url && !ticked(body.law_terms)) throw new Error('Bitte bestätige, dass du die AGB gelesen hast und akzeptierst.');
+        if (s.terms_url && !ticked(body.law_terms)) throw new Error('Please confirm that you have read and accept the Terms and Conditions.');
         const waiver = type === 'digital' || type === 'service' ? type : '';
-        if (waiver && !ticked(body.law_waiver)) throw new Error(waiver === 'digital' ? 'Bitte stimme der sofortigen Bereitstellung der digitalen Inhalte und dem Erlöschen des Widerrufsrechts zu.' : 'Bitte bestätige den Beginn der Dienstleistung vor Ablauf der Widerrufsfrist.');
+        if (waiver && !ticked(body.law_waiver)) throw new Error(waiver === 'digital' ? 'Please confirm that you agree to the immediate provision of the digital content and to the expiry of your right of withdrawal.' : 'Please confirm the start of the service before the end of the withdrawal period.');
         if (!s.terms_url && !waiver) return;
         const loc2 = o.product.location_id as string;
         const terms = s.terms_url ? (await ensureText(app, loc2, 'checkout:terms', termsPlain)) : null;
@@ -193,23 +193,23 @@ export const checkoutLawModule: Module = {
       const loc = (await app.location(e.locationId));
       const l = await links(e.locationId, s);
       const lines = [
-        `Hallo {{contact.first_name|}},`,
+        `Hello {{contact.first_name|}},`,
         '',
         `vielen Dank für deine Bestellung von „${String(d.product?.name ?? 'deinem Produkt')}“ bei ${loc?.name ?? ''}. Hier die Bestätigung zu deinem Vertrag:`,
         '',
-        ...(row.terms_url ? [`- AGB: ${row.terms_url} (bei der Bestellung akzeptiert)`] : []),
-        ...(l.withdrawal ? [`- Widerrufsbelehrung und Muster-Widerrufsformular: ${l.withdrawal}`] : []),
-        ...(row.waiver_kind ? [`- ${waiverText(row.waiver_kind, loc?.name ?? '')}`, '  (bei der Bestellung ausdrücklich bestätigt)'] : []),
+        ...(row.terms_url ? [`- Terms and Conditions: ${row.terms_url} (accepted when placing the order)`] : []),
+        ...(l.withdrawal ? [`- Cancellation policy and model cancellation form: ${l.withdrawal}`] : []),
+        ...(row.waiver_kind ? [`- ${waiverText(row.waiver_kind, loc?.name ?? '')}`, '  (as expressly confirmed at the time of ordering)'] : []),
         '',
-        'Bitte bewahre diese E-Mail auf.',
+        'Please keep this email.',
         '',
-        'Viele Grüße',
+        'Best regards',
         `${loc?.name ?? ''}`,
       ];
       try {
-        await sendToContact(app, e.locationId, { contactId: d.contactId, channel: 'email', subject: `Bestätigung deiner Bestellung bei ${loc?.name ?? ''}`.slice(0, 200), body: lines.join('\n').replace('{{contact.first_name|}}', ''), source: 'Bestellbestätigung', ignoreDnd: true, purpose: 'transactional' });
+        await sendToContact(app, e.locationId, { contactId: d.contactId, channel: 'email', subject: `Bestätigung deiner Bestellung bei ${loc?.name ?? ''}`.slice(0, 200), body: lines.join('\n').replace('{{contact.first_name|}}', ''), source: 'Order Confirmation', ignoreDnd: true, purpose: 'transactional' });
       } catch (err) {
-        console.error('[checkout-law] Bestätigung:', (err as Error).message);
+        console.error('[checkout-law] Confirmation:', (err as Error).message);
       }
     });
 
@@ -221,7 +221,7 @@ export const checkoutLawModule: Module = {
 
     // --- API -----------------------------------------------------------------------------------------------------------------
     const writable = (ctx: Ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
     router.get('/api/checkout-law/settings', 'location', async (ctx) => {
       const s = (await lawOf(ctx.locationId));
@@ -230,9 +230,9 @@ export const checkoutLawModule: Module = {
     router.put('/api/checkout-law/settings', 'location', async (ctx) => {
       writable(ctx);
       const b = ctx.body ?? {};
-      if (b.button_text !== undefined && String(b.button_text).trim() && !buttonOk(String(b.button_text))) throw bad('Der Button muss die Zahlungspflicht eindeutig nennen, z. B. „zahlungspflichtig bestellen“ (§ 312j BGB)');
-      if (b.terms_url !== undefined && String(b.terms_url).trim() && !url(b.terms_url)) throw bad('Adresse der AGB: eine vollständige https-Adresse');
-      if (b.withdrawal_url !== undefined && String(b.withdrawal_url).trim() && !url(b.withdrawal_url)) throw bad('Adresse der Widerrufsbelehrung: eine vollständige https-Adresse');
+      if (b.button_text !== undefined && String(b.button_text).trim() && !buttonOk(String(b.button_text))) throw bad('The button must clearly state the obligation to pay, e.g. ‘Place an order subject to payment’ (Section 312j of the German Civil Code (BGB))');
+      if (b.terms_url !== undefined && String(b.terms_url).trim() && !url(b.terms_url)) throw bad('Address of the Terms and Conditions: a full https address');
+      if (b.withdrawal_url !== undefined && String(b.withdrawal_url).trim() && !url(b.withdrawal_url)) throw bad('Address of the cancellation policy: a full https address');
       const loc = (await app.location(ctx.locationId))!;
       const next = cleanLaw({ ...(await lawOf(ctx.locationId)), ...b, products: b.products !== undefined ? b.products : (await lawOf(ctx.locationId)).products });
       await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, checkout_law: next }).value), ctx.locationId);

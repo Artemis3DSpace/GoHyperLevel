@@ -9,13 +9,13 @@ import { grants, type Permission, PERMISSIONS } from '../core/permissions.js';
 
 /** Countable things a plan can limit. Stock = how many exist now; usage = how many per month. */
 export const LIMITS = {
-  contacts: 'Kontakte',
-  users: 'Nutzer',
+  contacts: 'Contacts',
+  users: 'Users',
   funnels: 'Funnels & Websites',
-  courses: 'Kurse',
-  emails: 'E-Mails pro Monat',
-  sms: 'SMS pro Monat',
-  ai: 'KI-Aufrufe pro Monat',
+  courses: 'Courses',
+  emails: 'Emails per month',
+  sms: 'SMS per month',
+  ai: 'AI calls per month',
 } as const;
 export type LimitKey = keyof typeof LIMITS;
 export const USAGE_KEYS = ['emails', 'sms', 'ai'] as const;
@@ -24,9 +24,9 @@ export const STOCK_KEYS = ['contacts', 'users', 'funnels', 'courses'] as const;
 export type StockKey = (typeof STOCK_KEYS)[number];
 
 /** Short unit names for messages ("500 E-Mails", "3 Nutzer"). */
-const UNIT: Record<LimitKey, string> = { contacts: 'Kontakte', users: 'Nutzer', funnels: 'Funnels/Websites', courses: 'Kurse', emails: 'E-Mails', sms: 'SMS', ai: 'KI-Aufrufe' };
+const UNIT: Record<LimitKey, string> = { contacts: 'Contacts', users: 'Users', funnels: 'Funnels/Websites', courses: 'Courses', emails: 'Emails', sms: 'SMS', ai: 'AI calls' };
 
-/** Areas that are always on: the customer must always reach "Abo & Rechnung". */
+/** Areas that are always on: the customer must always reach "Subscription & billing". */
 export const ALWAYS_ON: Permission[] = ['settings'];
 
 export type Interval = 'month' | 'year';
@@ -101,12 +101,12 @@ const count = (v: unknown, field: string): number | null => {
  */
 export function cleanPlan(b: any, cur?: Partial<Plan>): Omit<Plan, 'id' | 'stripe_product_id' | 'stripe_price_month' | 'stripe_price_year' | 'sync_error'> {
   const name = String(b.name ?? cur?.name ?? '').trim();
-  if (!name) throw new Error('Name des Tarifs fehlt');
-  if (name.length > 80) throw new Error('Name ist zu lang');
+  if (!name) throw new Error('Plan name is missing');
+  if (name.length > 80) throw new Error('The name is too long');
   const pick = (k: 'month' | 'year') => {
     if (b[`price_${k}_cents`] !== undefined) {
       const n = Number(b[`price_${k}_cents`]);
-      if (!Number.isInteger(n) || n < 0 || n > 100_000_00) throw new Error('Preis ungültig');
+      if (!Number.isInteger(n) || n < 0 || n > 100_000_00) throw new Error('Invalid price');
       return n;
     }
     if (b[`price_${k}`] !== undefined) return money(b[`price_${k}`], k === 'month' ? 'Preis pro Monat' : 'Preis pro Jahr');
@@ -145,7 +145,7 @@ export function cleanPlan(b: any, cur?: Partial<Plan>): Omit<Plan, 'id' | 'strip
     if (markup !== null && (!Number.isFinite(markup) || markup < 0 || markup > 1000)) throw new Error('Aufschlag: 0 bis 1000 %');
   }
   const currency = String(b.currency ?? cur?.currency ?? 'EUR').toUpperCase();
-  if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Währung als ISO-Code, z. B. EUR');
+  if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Currency as an ISO code, e.g. GBP');
   const price_month_cents = pick('month');
   const price_year_cents = pick('year');
   return {

@@ -101,7 +101,7 @@ export const contactPushModule: Module = {
       const b = ctx.body ?? {};
       const config: Record<string, string> = {};
       if (b.button !== undefined) config.button = str(b.button, 'Button-Text', { max: 40 });
-      if (b.title !== undefined) config.title = str(b.title, 'Überschrift', { max: 80 });
+      if (b.title !== undefined) config.title = str(b.title, 'Headline', { max: 80 });
       if (b.text !== undefined) config.text = str(b.text, 'Text', { max: 400 });
       await saveAccount(app, ctx.locationId, CH, { config, enabled: b.enabled === undefined ? undefined : !!b.enabled });
       return (await out(ctx.locationId));
@@ -149,7 +149,7 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
       const auth = str(s.keys?.auth, 'auth', { required: true, max: 100 });
       if (!isPushEndpoint(endpoint)) throw bad('Unbekannter Push-Dienst');
       const pk = fromB64u(p256dh);
-      if (pk.length !== 65 || pk[0] !== 4 || fromB64u(auth).length < 16) throw bad('Ungültige Schlüssel');
+      if (pk.length !== 65 || pk[0] !== 4 || fromB64u(auth).length < 16) throw bad('Invalid keys');
       const vid = verifyVisitor(app.config.secret, ctx.body?.attr);
       let contactId: string | null = null;
       if (vid) {
@@ -288,7 +288,7 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
         location: async (_ctx: Ctx, loc: string) => {
           if (!on((await getAccount(app, loc, CH)))) return { status: 'info', detail: 'Aus' };
           const n = (await db.get<{ all: number; linked: number }>('SELECT COUNT(*) AS "all", COUNT(contact_id) AS linked FROM contact_push_subs WHERE location_id = ?', loc))!;
-          return { status: 'ok', detail: `${n.all} Anmeldungen, ${n.linked} mit Kontakt` };
+          return { status: 'ok', detail: `${n.all} Registrations, ${n.linked} with contact details` };
         },
       },
     ];

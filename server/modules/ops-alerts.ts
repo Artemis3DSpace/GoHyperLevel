@@ -58,7 +58,7 @@ export const opsAlertsModule: Module = {
     /** Request totals once a minute, to know how many requests the error window saw. */
     const totals: { at: number; total: number }[] = [];
 
-    Object.assign(PUSH_KINDS, { ops: { label: 'Betrieb: Störungen, Backups und Missbrauch (nur Admins)', perm: '' } });
+    Object.assign(PUSH_KINDS, { ops: { label: 'System: Faults, Backups and Misuse (admins only)', perm: '' } });
 
     // The scheduler's heartbeat: this job runs once per round.
     app.onTick(() => {
@@ -105,7 +105,7 @@ export const opsAlertsModule: Module = {
             // A sub-account without a mail provider only writes the mail to the log.
             if (res?.status === 'logged' && !app.services.alertMailer) logged = true;
           }
-          result.email = logged ? `${to.length} (logged only – no e-mail sending set up in the sender sub-account)` : `${to.length}`;
+          result.email = logged ? `${to.length} (logged only – no email sending set up in the sender sub-account)` : `${to.length}`;
         } catch (e) {
           result.email = `Error: ${(e as Error).message.slice(0, 120)}`;
         }
@@ -242,7 +242,7 @@ export const opsAlertsModule: Module = {
       try {
         hookHost = hook ? new URL(hook).host : '';
       } catch {
-        hookHost = 'ungültige Adresse';
+        hookHost = 'invalid address';
       }
       const adminIds = (await admins()).map((a) => a.id);
       const pushDevices = adminIds.length ? Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id IN (${adminIds.map(() => '?').join(',')})`, ...adminIds))?.n ?? 0) : 0;

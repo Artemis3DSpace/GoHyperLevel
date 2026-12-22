@@ -192,7 +192,7 @@ export const offsiteBackupModule: Module = {
     };
     const need = () => {
       const c = cfg();
-      if (!c.config) throw new HttpError(400, c.error ?? 'Off-site-Backup ist nicht eingerichtet (PGHL_BACKUP_S3_* und PGHL_BACKUP_KEY, siehe docs/backups.md)');
+      if (!c.config) throw new HttpError(400, c.error ?? 'Off-site backup has not been set up (PGHL_BACKUP_S3_* and PGHL_BACKUP_KEY, see docs/backups.md)');
       return c.config;
     };
 
@@ -250,13 +250,13 @@ export const offsiteBackupModule: Module = {
     });
     router.post('/api/admin/offsite-backup/run', 'admin', () => {
       need();
-      if (busy) throw new HttpError(409, 'Es läuft gerade schon eine Sicherung oder ein Restore-Test');
+      if (busy) throw new HttpError(409, 'A backup or restore test is already in progress');
       void service.run();
       return { started: true };
     });
     router.post('/api/admin/offsite-backup/restore-test', 'admin', () => {
       need();
-      if (busy) throw new HttpError(409, 'Es läuft gerade schon eine Sicherung oder ein Restore-Test');
+      if (busy) throw new HttpError(409, 'A backup or restore test is already in progress');
       void service.restoreTest();
       return { started: true };
     });

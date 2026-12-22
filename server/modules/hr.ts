@@ -405,7 +405,7 @@ export const hrModule: Module = {
     const cleanEmployee = async (loc: string, b: any, cur?: EmployeeRow) => {
       const out: Record<string, any> = {};
       if (b.first_name !== undefined) out.first_name = str(b.first_name, 'First name', { max: 80 });
-      if (b.last_name !== undefined || !cur) out.last_name = str(b.last_name, 'Last name', { required: true, max: 80 });
+      if (b.last_name !== undefined || !cur) out.last_name = str(b.last_name, 'Surname', { required: true, max: 80 });
       for (const [k, max] of [['email', 200], ['phone', 50], ['position', 120], ['department', 120], ['notice_period', 80], ['notes', 3000]] as const) if (b[k] !== undefined) out[k] = str(b[k], k, { max });
       if (out.email && !/^[^\s@]+@[^\s@]+$/.test(out.email)) throw bad('Invalid email address');
       if (b.employment_type !== undefined) {
@@ -572,7 +572,7 @@ export const hrModule: Module = {
       const m = String(b.data ?? '').match(/^data:([\w/+.-]+);base64,(.+)$/s);
       if (!m) throw bad('Expected a data: URL (Base64)');
       const mime = m[1].toLowerCase();
-      if (!DOC_MIMES.test(mime)) throw bad('Only PDF, images (PNG, JPG, WebP), text files and Office documents are allowed');
+      if (!DOC_MIMES.test(mime)) throw bad('Only PDFs, images (PNG, JPG, WebP), text files and Office documents are permitted');
       const buf = Buffer.from(m[2], 'base64');
       if (!buf.length) throw bad('The file is empty');
       if (buf.length > 8 * 1024 * 1024) throw bad('File larger than 8 MB');
@@ -1072,7 +1072,7 @@ export const hrModule: Module = {
 
     router.get('/api/hr/checklist-templates', 'location', async (ctx) => {
       await seedTemplates(ctx.locationId);
-      return { assignees: ASSIGNEES, templates: (await db.all<any>('SELECT * FROM hr_checklist_templates WHERE location_id = ? ORDER BY kind, name', ctx.locationId)).map(templateOut) };
+      return { assignees: ASSIGNEES, templates: (await db.all<any>('SELECT * FROM hr_checklist_templates WHERE location_id = ? ORDER BY type, name', ctx.locationId)).map(templateOut) };
     });
     router.post('/api/hr/checklist-templates', 'location', async (ctx) => {
       const b = ctx.body ?? {};

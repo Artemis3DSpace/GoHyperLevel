@@ -44,7 +44,7 @@ export interface Actor {
   name: string;
 }
 export const SYSTEM: Actor = { id: null, name: 'System' };
-export const actorOf = (ctx: { user?: { id: string; name: string } | undefined; via?: string }): Actor => (ctx.user ? { id: ctx.user.id, name: ctx.user.name } : { id: null, name: ctx.via === 'agency_key' || ctx.via === 'api_key' ? 'API-Schlüssel' : 'System' });
+export const actorOf = (ctx: { user?: { id: string; name: string } | undefined; via?: string }): Actor => (ctx.user ? { id: ctx.user.id, name: ctx.user.name } : { id: null, name: ctx.via === 'agency_key' || ctx.via === 'api_key' ? 'API key' : 'System' });
 
 export type Inv = Record<string, any> & {
   id: string;
@@ -226,7 +226,7 @@ async function safeDeductions(app: App, loc: string, inv: Inv): Promise<Deductio
 
 /** Cleans the lines of a document. Tax modes other than the regular one force 0 % (the mode carries the legal text). */
 export function cleanItems(input: unknown, defaultTax: number, mode: TaxMode = 'standard'): LineItem[] {
-  if (!Array.isArray(input) || !input.length) throw bad('Mindestens eine Position');
+  if (!Array.isArray(input) || !input.length) throw bad('At least one line item');
   return input.slice(0, 200).map((it: any) => {
     // A negative quantity ("Rabatt, −1 × 10 €") is a deduction: the sign moves to the price (it used to become 0 and the
     // discount vanished from the total without a word). Credit notes are entered positive and negated by their own code.
@@ -270,7 +270,7 @@ export async function allocateNumber(app: App, loc: string, range: RangeKey, iss
     const number = formatNumber(cfg, row!.last, year);
     if (!(await app.db.get('SELECT 1 AS x FROM invoices WHERE location_id = ? AND number = ?', loc, number))) return number;
   }
-  throw new HttpError(409, 'Keine freie Nummer gefunden – bitte den Nummernkreis prüfen (Einstellungen → Rechnungen)');
+  throw new HttpError(409, 'No free number found; please check the number range (Settings → Invoices)');
 }
 
 export const rangeOf = (inv: Pick<Inv, 'kind' | 'credit_type'>): RangeKey => (inv.kind === 'estimate' ? 'estimate' : inv.kind === 'credit_note' ? (inv.credit_type === 'storno' ? 'storno' : 'credit') : 'invoice');
@@ -318,15 +318,15 @@ export async function finaliseInvoice(app: App, loc: string, invoiceId: string, 
   const warnings: string[] = [...(o.warnings ?? [])];
   const fin = (await app.db.tx(async () => {
     const inv = (await mustInvoice(app, loc, invoiceId));
-    if (inv.kind === 'estimate') throw bad('Angebote werden nicht festgeschrieben – wandle sie in eine Rechnung um');
-    if (inv.finalised_at) throw new HttpError(409, 'Die Rechnung ist schon festgeschrieben');
-    if (inv.status === 'void' && !(o.adopt && !isDraftNumber(inv.number))) throw new HttpError(409, 'Ein verworfener Entwurf lässt sich nicht festschreiben');
+    if (inv.kind === 'estimate') throw bad('Quotes are not finalised; convert them into an invoice');
+    if (inv.finalised_at) throw new HttpError(409, 'The invoice is already finalised');
+    if (inv.status === 'void' && !(o.adopt && !isDraftNumber(inv.number))) throw new HttpError(409, 'A discarded draft cannot be finalised');
     const cfg = (await billingSettings(app, loc));
     const tz = (await tzOf(app, loc));
     const mode: TaxMode = isTaxMode(inv.tax_mode) ? inv.tax_mode : 'standard';
     const terms = Math.max(0, Number(cfg.payment_terms_days ?? 14));
     const issued_at = o.issued_at ? new Date(o.issued_at).toISOString() : inv.issued_auto && !o.adopt ? now() : inv.issued_at;
-    if (Number.isNaN(new Date(issued_at).getTime())) throw bad('Ungültiges Rechnungsdatum');
+    if (Number.isNaN(new Date(issued_at).getTime())) throw bad('Invalid invoice date');
     let due_at: string | null = inv.due_at;
     if (inv.kind === 'credit_note') due_at = null;
     else if (inv.issued_auto && !o.adopt && inv.due_at === new Date(new Date(inv.issued_at).getTime() + terms * 864e5).toISOString()) due_at = new Date(new Date(issued_at).getTime() + terms * 864e5).toISOString();
@@ -341,14 +341,14 @@ export async function finaliseInvoice(app: App, loc: string, invoiceId: string, 
     if (inv.inv_type === 'final') deductions = (await loadDeductions(app, loc, inv));
     else if (inv.kind === 'credit_note' && inv.credit_type === 'storno') deductions = (await refDeductions(app, loc, inv.ref_id));
     const deducted = deductions.reduce((n, d) => n + d.total_cents, 0);
-    if (inv.inv_type === 'final' && deducted > totals.total_cents) throw bad('Die abgezogenen Abschlagsrechnungen sind höher als die Schlussrechnung');
+    if (inv.inv_type === 'final' && deducted > totals.total_cents) throw bad('The deducted interim invoices are higher than the final invoice');
 
     // credit notes may not credit more than the invoice
     if (inv.kind === 'credit_note' && inv.ref_id) {
       const orig = (await loadInvoice(app, loc, inv.ref_id));
-      if (!orig || !orig.finalised_at) throw new HttpError(409, 'Die Gutschrift gehört zu einer Rechnung, die nicht (mehr) festgeschrieben ist');
+      if (!orig || !orig.finalised_at) throw new HttpError(409, 'The credit note belongs to an invoice that is no longer finalised');
       if (inv.credit_type === 'credit') {
-        if (orig.status === 'void') throw new HttpError(409, creditClosed(orig) ? 'Die Rechnung ist schon vollständig gutgeschrieben – es ist nichts mehr offen' : 'Die Rechnung ist storniert – eine Gutschrift dazu ist nicht mehr möglich');
+        if (orig.status === 'void') throw new HttpError(409, creditClosed(orig) ? 'The invoice has already been fully credited; nothing is open any more' : 'The invoice is cancelled; a credit note for it is no longer possible');
         if ((orig.credited_cents ?? 0) + Math.abs(totals.total_cents) > orig.total_cents) throw new HttpError(409, `Die Gutschriften würden die Rechnung ${orig.number} übersteigen (Rechnung ${centsToMoney(orig.total_cents, orig.currency)}, schon gutgeschrieben ${centsToMoney(orig.credited_cents ?? 0, orig.currency)})`);
       }
     }
@@ -405,7 +405,7 @@ export async function finaliseInvoice(app: App, loc: string, invoiceId: string, 
       invoiceId,
       loc,
     ));
-    if (!r.changes) throw new HttpError(409, 'Die Rechnung wurde gerade anderweitig festgeschrieben');
+    if (!r.changes) throw new HttpError(409, 'The invoice has just been finalised elsewhere');
     let closed: Inv | undefined;
     if (inv.kind === 'credit_note' && inv.ref_id && inv.credit_type === 'credit') {
       await app.db.run('UPDATE invoices SET credited_cents = credited_cents + ?, updated_at = ? WHERE id = ?', Math.abs(totals.total_cents), at, inv.ref_id);
@@ -525,10 +525,10 @@ export async function stornoInvoice(app: App, loc: string, invoiceId: string, o:
   const reason = clip(o.reason, 300);
   const res = (await app.db.tx(async () => {
     let orig = (await mustInvoice(app, loc, invoiceId));
-    if (orig.kind === 'credit_note') throw new HttpError(409, 'Stornorechnungen und Gutschriften lassen sich nicht stornieren – schreibe bei Bedarf eine neue Rechnung');
-    if (orig.kind === 'estimate') throw new HttpError(409, 'Angebote werden verworfen, nicht storniert');
-    if (orig.status === 'void') throw new HttpError(409, creditClosed(orig) ? 'Die Rechnung ist schon vollständig gutgeschrieben – es ist nichts mehr offen' : 'Die Rechnung ist schon storniert');
-    if (orig.status === 'draft') throw new HttpError(409, 'Entwürfe werden gelöscht, nicht storniert');
+    if (orig.kind === 'credit_note') throw new HttpError(409, 'Cancellation invoices and credit notes cannot be cancelled; write a new invoice if needed');
+    if (orig.kind === 'estimate') throw new HttpError(409, 'Quotes are discarded, not cancelled');
+    if (orig.status === 'void') throw new HttpError(409, creditClosed(orig) ? 'The invoice has already been fully credited; nothing is open any more' : 'The invoice is already cancelled');
+    if (orig.status === 'draft') throw new HttpError(409, 'Drafts are deleted, not cancelled');
     const credited = Number(orig.credited_cents ?? 0);
     if (credited > 0) {
       const money = (c: number) => centsToMoney(c, orig.currency);
@@ -653,9 +653,9 @@ export async function createCreditNote(app: App, loc: string, invoiceId: string,
 /** Turns a quote into a draft invoice that keeps the reference (`ref_id`) – the quote itself stays as it is. */
 export async function convertEstimate(app: App, loc: string, estimateId: string, actor: Actor = SYSTEM, opts: { inv_type?: InvType } = {}): Promise<Inv> {
   const est = (await mustInvoice(app, loc, estimateId));
-  if (est.kind !== 'estimate') throw new HttpError(409, 'Nur Angebote lassen sich in eine Rechnung umwandeln');
-  if (est.status === 'void') throw new HttpError(409, 'Das Angebot ist verworfen');
-  if (est.status === 'draft') throw new HttpError(409, 'Das Angebot ist noch ein Entwurf – erst senden oder als angenommen markieren');
+  if (est.kind !== 'estimate') throw new HttpError(409, 'Only quotes can be turned into an invoice');
+  if (est.status === 'void') throw new HttpError(409, 'The quote is discarded');
+  if (est.status === 'draft') throw new HttpError(409, 'The quote is still a draft; send it or mark it as accepted first');
   const cfg = (await billingSettings(app, loc));
   const t = now();
   const terms = Math.max(0, Number(cfg.payment_terms_days ?? 14));
@@ -717,27 +717,27 @@ export async function recordPayment(app: App, loc: string, invoiceId: string, in
   const source = opts.source ?? 'manual';
   const res = (await app.db.tx(async () => {
     const inv0 = (await mustInvoice(app, loc, invoiceId));
-    if (inv0.kind !== 'invoice') throw new HttpError(409, 'Zahlungen gibt es nur bei Rechnungen');
-    if (inv0.status === 'void') throw new HttpError(409, creditClosed(inv0) ? 'Die Rechnung ist schon vollständig gutgeschrieben – es ist nichts mehr offen' : 'Die Rechnung ist storniert');
+    if (inv0.kind !== 'invoice') throw new HttpError(409, 'Payments only exist for invoices');
+    if (inv0.status === 'void') throw new HttpError(409, creditClosed(inv0) ? 'The invoice has already been fully credited; nothing is open any more' : 'The invoice is cancelled');
     const inv = inv0.finalised_at ? inv0 : (await ensureFinal(app, loc, inv0.id, { actor, adopt: inv0.status !== 'draft' }));
-    if (inv.status === 'paid') throw new HttpError(409, 'Die Rechnung ist schon bezahlt');
+    if (inv.status === 'paid') throw new HttpError(409, 'The invoice is already paid');
     const open = openCents(inv);
     // a plain date (bank import, API) means that day wherever the sub-account is: noon UTC, not midnight UTC (the evening before in America)
     const paidAtRaw = input.paid_at ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(input.paid_at)) ? `${input.paid_at}T12:00:00.000Z` : String(input.paid_at)) : new Date();
-    if (Number.isNaN(paidAtRaw.getTime())) throw bad('Ungültiges Zahlungsdatum');
+    if (Number.isNaN(paidAtRaw.getTime())) throw bad('Invalid payment date');
     const paid_at = paidAtRaw.toISOString();
     let amount = input.amount_cents === undefined || input.amount_cents === '' || input.amount_cents === null ? open : Math.round(Number(input.amount_cents));
-    if (!Number.isInteger(amount) || amount <= 0) throw bad('Der Betrag muss größer als 0 sein');
+    if (!Number.isInteger(amount) || amount <= 0) throw bad('The amount must be greater than 0');
     let skonto = 0;
     if (input.skonto) {
-      if (!inv.skonto_percent || !inv.skonto_days) throw bad('Diese Rechnung hat kein Skonto');
+      if (!inv.skonto_percent || !inv.skonto_days) throw bad('This invoice has no early payment discount');
       const base = inv.total_cents - (inv.deducted_cents ?? 0);
       const allowed = skontoCents(base, Number(inv.skonto_percent));
       const until = skontoDeadline(ymd(inv.issued_at, (await tzOf(app, loc))), Number(inv.skonto_days));
-      if (ymd(paid_at, (await tzOf(app, loc))) > until) throw bad(`Die Skonto-Frist ist am ${until.split('-').reverse().join('.')} abgelaufen`);
+      if (ymd(paid_at, (await tzOf(app, loc))) > until) throw bad(`The discount period expired on ${until.split('-').reverse().join('.')}`);
       skonto = Math.max(0, open - amount);
-      if (skonto > allowed) throw bad('Der Abzug ist höher als das vereinbarte Skonto');
-      if (skonto === 0) throw bad('Es wurde nichts abgezogen – ohne Skonto einfach den vollen Betrag erfassen');
+      if (skonto > allowed) throw bad('The deduction is higher than the agreed early payment discount');
+      if (skonto === 0) throw bad('Nothing was deducted; without a discount just record the full amount');
     } else if (amount > open) throw bad(`Der Betrag übersteigt den offenen Betrag (${centsToMoney(open, inv.currency)})`);
     const method = clip(input.method, 60);
     const note = clip(input.note, 300);
@@ -767,15 +767,15 @@ export async function revertPayment(app: App, loc: string, invoiceId: string, pa
   return (await app.db.tx(async () => {
     const inv = (await mustInvoice(app, loc, invoiceId));
     const p = (await app.db.get<any>(`SELECT * FROM invoice_payments WHERE id = ? AND invoice_id = ? AND location_id = ?`, paymentId, invoiceId, loc));
-    if (!p || p.kind === 'reversal') throw notFound('Zahlung nicht gefunden');
-    if ((await app.db.get('SELECT 1 AS x FROM invoice_payments WHERE reverses_id = ?', paymentId))) throw new HttpError(409, 'Diese Zahlung wurde schon zurückgenommen');
-    if (inv.status === 'void') throw new HttpError(409, 'Die Rechnung ist storniert');
+    if (!p || p.kind === 'reversal') throw notFound('Payment not found');
+    if ((await app.db.get('SELECT 1 AS x FROM invoice_payments WHERE reverses_id = ?', paymentId))) throw new HttpError(409, 'This payment has already been reversed');
+    if (inv.status === 'void') throw new HttpError(409, 'The invoice is cancelled');
     const t = now();
     // a Skonto row belongs to its payment: both go back together
     const rows = p.kind === 'payment' ? (await app.db.all<any>(`SELECT * FROM invoice_payments WHERE invoice_id = ? AND kind = 'skonto' AND paid_at = ? AND reverses_id IS NULL AND NOT EXISTS (SELECT 1 FROM invoice_payments r WHERE r.reverses_id = invoice_payments.id)`, invoiceId, p.paid_at)) : [];
     let back = 0;
     for (const x of [p, ...rows]) {
-      await app.db.insert('invoice_payments', { id: id(), location_id: loc, invoice_id: invoiceId, amount_cents: -x.amount_cents, paid_at: t, method: x.method, note: clip(reason, 300) || 'Zahlung zurückgenommen', kind: 'reversal', reverses_id: x.id, source: 'manual', created_by: actor.id ?? null, created_at: t });
+      await app.db.insert('invoice_payments', { id: id(), location_id: loc, invoice_id: invoiceId, amount_cents: -x.amount_cents, paid_at: t, method: x.method, note: clip(reason, 300) || 'Payment withdrawn', kind: 'reversal', reverses_id: x.id, source: 'manual', created_by: actor.id ?? null, created_at: t });
       back += x.amount_cents;
     }
     await app.db.run(`UPDATE invoices SET paid_cents = MAX(0, paid_cents - ?), status = CASE WHEN status = 'paid' THEN 'sent' ELSE status END, paid_at = NULL, updated_at = ? WHERE id = ?`, back, t, invoiceId);
@@ -796,7 +796,7 @@ export interface VerifyReport {
 /** Recomputes the SHA-256 of the frozen snapshot and compares the columns the database holds with it. */
 export async function verifyInvoice(app: App, loc: string, invoiceId: string): Promise<VerifyReport> {
   const inv = (await mustInvoice(app, loc, invoiceId));
-  if (!inv.finalised_at) return { ok: true, final: false, hash: null, checks: [{ name: 'Entwurf', ok: true, detail: 'Noch nicht festgeschrieben – es gibt nichts zu prüfen' }] };
+  if (!inv.finalised_at) return { ok: true, final: false, hash: null, checks: [{ name: 'Draft', ok: true, detail: 'Noch nicht festgeschrieben – es gibt nichts zu prüfen' }] };
   const s = inv.snapshot;
   const checks: VerifyReport['checks'] = [];
   const add = (name: string, ok: boolean, detail = '') => checks.push({ name, ok, ...(detail ? { detail } : {}) });
@@ -810,7 +810,7 @@ export async function verifyInvoice(app: App, loc: string, invoiceId: string): P
   add('Positionen', JSON.stringify(s.items) === JSON.stringify(inv.items));
   add('Beträge', s.totals.total_cents === inv.total_cents && s.totals.tax_cents === inv.tax_cents && s.totals.subtotal_cents === inv.subtotal_cents, `${centsToMoney(inv.total_cents, inv.currency)}`);
   add('Rechnungsdatum', s.issued_at === inv.issued_at);
-  add('Währung', s.currency === inv.currency);
+  add('Currency', s.currency === inv.currency);
   add('Steuerbehandlung', s.tax_mode === inv.tax_mode && s.tax_note === inv.tax_note);
   return { ok: checks.every((c) => c.ok), final: true, hash: inv.doc_hash, checks };
 }

@@ -40,7 +40,7 @@ export interface Profile {
   last_digest_at: string | null;
 }
 
-const defaultName = (c: Contact) => [c.first_name, c.last_name].filter(Boolean).join(' ').trim() || 'Mitglied';
+const defaultName = (c: Contact) => [c.first_name, c.last_name].filter(Boolean).join(' ').trim() || 'Member';
 
 export async function profileOf(app: App, locationId: string, contactId: string): Promise<Profile | undefined> {
   return (await app.db.get<Profile>('SELECT * FROM community_profiles WHERE location_id = ? AND contact_id = ?', locationId, contactId));
@@ -51,7 +51,7 @@ export async function ensureProfile(app: App, locationId: string, contact: Conta
   const cur = (await profileOf(app, locationId, contact.id));
   if (cur) return cur;
   const name = defaultName(contact);
-  const root = slugify(name === 'Mitglied' ? `mitglied-${contact.id.slice(0, 4)}` : name).slice(0, 30) || 'mitglied';
+  const root = slugify(name === 'Member' ? `mitglied-${contact.id.slice(0, 4)}` : name).slice(0, 30) || 'mitglied';
   let handle = root;
   for (let i = 2; (await app.db.get('SELECT 1 FROM community_profiles WHERE location_id = ? AND handle = ?', locationId, handle)); i++) handle = `${root}-${i}`;
   await app.db.run(
@@ -72,13 +72,13 @@ export async function updateProfile(app: App, locationId: string, contact: Conta
   if (input.display_name !== undefined) {
     const n = String(input.display_name ?? '').replace(/\s+/g, ' ').trim();
     if (n.length < 2) throw bad('Anzeigename: mindestens 2 Zeichen');
-    if (n.length > 60) throw bad('Anzeigename ist zu lang');
-    if (/[<>@]/.test(n)) throw bad('Anzeigename: bitte ohne < > @');
+    if (n.length > 60) throw bad('The display name is too long');
+    if (/[<>@]/.test(n)) throw bad('Display name: please without < > @');
     patch.display_name = n;
   }
   if (input.bio !== undefined) {
     const b = String(input.bio ?? '').trim();
-    if (b.length > 500) throw bad('Über mich: höchstens 500 Zeichen');
+    if (b.length > 500) throw bad('About me: at most 500 characters');
     patch.bio = b;
   }
   if (input.digest !== undefined) patch.digest = input.digest ? 1 : 0;
@@ -232,7 +232,7 @@ function cleanText(g: any, text: string, field: string, max: number, required: b
   if (!filter) return s;
   const st = groupSettings(g);
   const r = applyWordFilter(s, st.word_filter, st.filter_mode);
-  if (r.blocked) throw bad('Dein Text enthält Wörter, die in dieser Gruppe nicht erlaubt sind.');
+  if (r.blocked) throw bad('Your text contains words that are not allowed in this group.');
   return r.text;
 }
 
@@ -243,7 +243,7 @@ export async function getPost(app: App, groupId: string, postId: string) {
 export async function createPost(app: App, g: any, channel: any, author: Author, input: { title?: unknown; body?: unknown; images?: string[] }, opts: { pinned?: boolean; notifyAll?: boolean; bypassLock?: boolean } = {}) {
   const member = author.kind === 'member';
   if (member) {
-    if (channel.admin_only && !opts.bypassLock) throw new HttpError(403, 'In diesem Kanal schreibt nur das Team.');
+    if (channel.admin_only && !opts.bypassLock) throw new HttpError(403, 'Only the team writes in this channel.');
     await checkRate(app, g, author.contact.id, 'post');
   }
   const title = cleanText(g, String(input.title ?? ''), 'Titel', TITLE_MAX, true, member);
@@ -307,14 +307,14 @@ export async function editPost(app: App, g: any, post: any, input: { title?: unk
 
 export async function addComment(app: App, g: any, post: any, author: Author, input: { body?: unknown; parent_id?: unknown }) {
   const member = author.kind === 'member';
-  if (post.status !== 'visible') throw bad('Dieser Beitrag ist ausgeblendet.');
+  if (post.status !== 'visible') throw bad('This post is hidden.');
   if (member) await checkRate(app, g, author.contact.id, 'comment');
   const body = cleanText(g, String(input.body ?? ''), 'Kommentar', COMMENT_MAX, true, member);
   // One level of threads: a reply to a reply goes under the same top-level comment.
   const direct = input.parent_id ? (await app.db.get('SELECT * FROM community_comments WHERE id = ? AND post_id = ?', String(input.parent_id), post.id)) : undefined;
-  if (input.parent_id && !direct) throw bad('Kommentar nicht gefunden');
+  if (input.parent_id && !direct) throw bad('Comment not found');
   const parent = direct?.parent_id ? (await app.db.get('SELECT * FROM community_comments WHERE id = ?', direct.parent_id)) : direct;
-  if (parent && parent.status !== 'visible') throw bad('Auf diesen Kommentar kann man nicht mehr antworten.');
+  if (parent && parent.status !== 'visible') throw bad('You can no longer reply to this comment.');
   const name = (await authorName(app, g.location_id, author));
   const c = {
     id: id(),
@@ -353,7 +353,7 @@ export async function addComment(app: App, g: any, post: any, author: Author, in
 
 /** Like / unlike a post or comment; the author gets (or loses) the like points. */
 export async function toggleLike(app: App, g: any, kind: 'post' | 'comment', target: any, contact: Contact): Promise<{ liked: boolean; count: number }> {
-  if (target.contact_id === contact.id) throw bad('Eigene Beiträge kann man nicht liken.');
+  if (target.contact_id === contact.id) throw bad('You cannot like your own posts.');
   if (target.status !== 'visible') throw bad('Ausgeblendet.');
   const table = kind === 'post' ? 'community_posts' : 'community_comments';
   const had = (await app.db.get('SELECT 1 FROM community_likes WHERE target_id = ? AND contact_id = ?', target.id, contact.id));
@@ -423,7 +423,7 @@ export async function deleteComment(app: App, comment: any) {
 
 /** A member reports a post or comment; enough reports hide it until the team looks at it. */
 export async function report(app: App, g: any, kind: 'post' | 'comment', target: any, contactId: string, reason: unknown): Promise<{ created: boolean; hidden: boolean }> {
-  if (target.contact_id === contactId) throw bad('Eigene Beiträge kann man nicht melden.');
+  if (target.contact_id === contactId) throw bad('You cannot report your own posts.');
   const r = (await app.db.run(
     'INSERT OR IGNORE INTO community_reports (id, location_id, group_id, kind, target_id, contact_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     id(),

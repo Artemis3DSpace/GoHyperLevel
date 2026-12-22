@@ -134,7 +134,7 @@ export interface TextRow {
 /** The version of a consent text: the same wording gives back the version it already has, new wording a new version. */
 export async function ensureText(app: App, locationId: string, key: string, text: string): Promise<TextRow> {
   const body = String(text ?? '').trim().slice(0, 4000);
-  if (!body) throw bad('Text der Einwilligung fehlt');
+  if (!body) throw bad('Consent text is missing');
   const k = clip(key, 120);
   const digest = textDigest(body);
   const last = (await app.db.get<TextRow>('SELECT * FROM consent_texts WHERE location_id = ? AND key = ? ORDER BY version DESC LIMIT 1', locationId, k));
@@ -197,14 +197,14 @@ export const eventsOf = async (app: App, contactId: string, channel?: string): P
 /** Status of every channel of one contact (the contact must belong to the sub-account). */
 export async function statusOf(app: App, locationId: string, contactId: string): Promise<Record<ConsentChannel, ChannelState>> {
   const c = (await getContact(app, locationId, contactId));
-  if (!c) throw notFound('Kontakt nicht gefunden');
+  if (!c) throw notFound('Contact not found');
   return deriveAll((await eventsOf(app, contactId)), { dnd: !!c.dnd });
 }
 
 const labelOf = (kind: string, label?: string) => (label ? `${SOURCE_LABEL[kind] ?? kind} „${label}“` : (SOURCE_LABEL[kind] ?? kind));
 const purposesText = (purposes: string[]) => (purposes.length ? purposes.map((p) => PURPOSE_LABEL[p as keyof typeof PURPOSE_LABEL] ?? p).join(', ') : 'alle Zwecke');
 
-/** Sources where the person acted themselves: their yes (after a "Nicht stören") lifts the DND, the team's note does not. */
+/** Sources where the person acted themselves: their yes (after a "Do not disturb") lifts the DND, the team's note does not. */
 const PERSON_SOURCES = new Set(['form', 'funnel', 'webinar', 'community', 'preferences', 'doi', 'checkout', 'api']);
 
 // --- double opt-in rows ----------------------------------------------------------------------------------------------
@@ -236,7 +236,7 @@ export interface GrantInput {
   actor?: string;
   /** Double-Opt-in required: the consent stays "pending" until the person confirms. */
   doi?: boolean;
-  /** Lift "Nicht stören" when the consent is confirmed right away (default: when the person acted themselves). */
+  /** Lift "Do not disturb" when the consent is confirmed right away (default: when the person acted themselves). */
   clearDnd?: boolean;
 }
 
@@ -256,12 +256,12 @@ const validPurposes = (channel: ConsentChannel, purposes: string[]) => [...new S
  */
 export async function grantConsent(app: App, i: GrantInput): Promise<GrantResult> {
   const contact = (await getContact(app, i.locationId, i.contactId));
-  if (!contact) throw notFound('Kontakt nicht gefunden');
+  if (!contact) throw notFound('Contact not found');
   if (!(CHANNELS as readonly string[]).includes(i.channel)) throw bad('Unbekannter Kanal');
   const purposes = validPurposes(i.channel, i.purposes);
-  if (!purposes.length) throw bad('Unbekannter Zweck für diesen Kanal');
-  if (i.doi && i.channel !== 'email') throw bad('Double-Opt-in gibt es nur für E-Mail');
-  if (i.doi && !contact.email) throw bad('Für Double-Opt-in braucht der Kontakt eine E-Mail-Adresse');
+  if (!purposes.length) throw bad('Unknown purpose for this channel');
+  if (i.doi && i.channel !== 'email') throw bad('Double opt-in only exists for email');
+  if (i.doi && !contact.email) throw bad('For double opt-in the contact needs an email address');
   const text = i.text?.text?.trim() ? (await ensureText(app, i.locationId, i.text.key, i.text.text)) : null;
   const base = { locationId: i.locationId, contactId: i.contactId, channel: i.channel, source: i.source, text, proofUrl: i.proofUrl, note: i.note, actor: i.actor ?? '', meta: i.meta ?? NO_META };
 
@@ -339,7 +339,7 @@ export interface RevokeInput {
 /** Records "no": events, pending confirmations of that channel are cancelled, timeline entry, `consent.revoked`. */
 export async function revokeConsent(app: App, i: RevokeInput): Promise<EventRow[]> {
   const contact = (await getContact(app, i.locationId, i.contactId));
-  if (!contact) throw notFound('Kontakt nicht gefunden');
+  if (!contact) throw notFound('Contact not found');
   const channels: ConsentChannel[] = i.channel === 'all' ? ['email', 'sms', 'whatsapp', 'phone'] : [i.channel];
   const events: EventRow[] = [];
   await app.db.tx(async () => {
@@ -360,10 +360,10 @@ export async function revokeConsent(app: App, i: RevokeInput): Promise<EventRow[
   return events;
 }
 
-/** "Nicht stören" was lifted by hand: the revocations before it no longer count (status back to unknown, without proof). */
+/** "Do not disturb" was lifted by hand: the revocations before it no longer count (status back to unknown, without proof). */
 export async function resetConsent(app: App, locationId: string, contactId: string, source: SourceInfo, o: { actor?: string; note?: string } = {}) {
   const contact = (await getContact(app, locationId, contactId));
-  if (!contact) throw notFound('Kontakt nicht gefunden');
+  if (!contact) throw notFound('Contact not found');
   const channels: ConsentChannel[] = ['email', 'sms', 'whatsapp', 'phone'];
   const events: EventRow[] = [];
   await app.db.tx(async () => {

@@ -45,7 +45,7 @@ import { callRoute } from './route-call.js';
  * Everything goes through the app's own routes (in-process via callRoute, as the demo admin), so the data always matches
  * what the real screens create; only what needs a payment or an outside service (store orders, WhatsApp) is written
  * directly. Names are invented, e-mail addresses use example.com/.org/.net, phone numbers +49 30 1234 xxx. E-mail and SMS
- * stay on the "nur speichern" provider – nothing is sent, no outside API is called. The content is deterministic (seeded
+ * stay on the "Save only" provider – nothing is sent, no outside API is called. The content is deterministic (seeded
  * PRNG, dates relative to `now`); a database that already holds the demo is left as it is.
  *
  * Used by demo mode (PGHL_DEMO_MODE=1, also for the nightly reset) and by `npm run demo:seed`.
@@ -190,7 +190,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
     for (const [i, f] of plan.fields.entries()) if (!haveFields.has(f.key)) await call('POST', '/api/custom-fields', { key: f.key, label: f.label, type: f.type, options: f.options ?? [], position: i });
     for (const [name, value] of plan.values) await call('POST', '/api/custom-values', { name, value, folder: 'Allgemein' });
 
-    // --- contacts (companies come from the "Firma" field) ---------------------------------
+    // --- contacts (companies come from the "Company" field) ---------------------------------
     const tagNames = plan.tags.map(([n]) => n);
     for (let i = 0; i < plan.contacts; i++) {
       const first = FIRST[(i * 7 + pi * 5) % FIRST.length];
@@ -224,7 +224,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
 
     // notes with titles, colours and pinning
     for (const [i, [title, body, color, pinned]] of ([
-      ['Wichtig', 'Moechte im Fruehjahr starten, Budget ist freigegeben. Ruft am liebsten vormittags an.', 'yellow', true],
+      ['Wichtig', 'I’d like to start in the spring; the budget has been approved. Please ring in the morning if possible.', 'yellow', true],
       ['Referral', 'Found us through a referral from customer Hoffmann.', 'green', false],
       ['Quote requested', 'Would like a written quote by Friday.', 'blue', true],
       ['First consultation', 'Was very well prepared for the first consultation – documents are in the folder.', '', false],
@@ -356,7 +356,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
       ['Quote question', 'email', 'Hello, quick question: does the package include everything we discussed? Best regards'],
       ['Reschedule appointment', 'sms', 'Hi, can I move Thursday’s appointment to 3pm?'],
       ['Thanks!', 'email', 'Thank you for the quick help yesterday – everything works again.'],
-      ['Invoice', 'email', 'Hello, could you send me the invoice as a PDF once more?'],
+      ['Invoice', 'email', 'Hello, could you please send me the invoice as a PDF again?'],
       ['Callback', 'sms', 'Please um Callback, bin ab 14 Uhr erreichbar.'],
       ['New idea', 'email', 'We are considering extending the quote. Do you have a suggestion?'],
       ['Parking?', 'sms', 'Do you have parking spaces outside the door?'],
@@ -410,7 +410,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
       ['Login not working', 'Since this morning I can no longer get into the customer area.', 'hoch'],
       ['Received invoice twice', 'I received last month’s invoice twice.', 'normal'],
       ['Cancellation notice period', 'How much longer does my contract run?', 'niedrig'],
-      ['Website loads slowly', 'The homepage has been taking very long since yesterday.', 'dringend'],
+      ['The website loads slowly', 'The homepage has been taking very long since yesterday.', 'dringend'],
     ];
     for (const [i, [subject, description, priority]] of ticketSpecs.slice(0, plan.tickets).entries()) await call('POST', '/api/tickets', { subject, description, contact_id: contact(i + 6).id, priority });
     await seedSupportHistory(k);
@@ -418,7 +418,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
       const kb = await call('POST', '/api/kb/categories', { name: 'Getting started', description: 'Answers to the most common questions.' });
       for (const [title, body] of [
         ['How to book an appointment', '## Book an appointment\n\n1. Open the booking page.\n2. Pick a free slot.\n3. Enter your name and email – done.'],
-        ['Download invoice', 'Every invoice has a link to print it or save it as a PDF.'],
+        ['Download invoice', 'Every invoice includes a link to print it or save it as a PDF.'],
         ['Cancel or reschedule appointment', 'In the confirmation email you will find a link to cancel.'],
       ] as const)
         await call('POST', '/api/kb/articles', { title, body, category_id: kb?.id, status: 'published', tags: ['Hilfe'] });

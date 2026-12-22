@@ -112,10 +112,10 @@ export const aiEffortModule: Module = {
 
     router.get('/api/ai-effort', 'location', (ctx) => view(ctx.locationId));
     router.put('/api/ai-effort', 'location', async (ctx) => {
-      if (!ctx.user) throw new HttpError(403, 'Nur mit Anmeldung');
+      if (!ctx.user) throw new HttpError(403, 'By registration only');
       const b = ctx.body ?? {};
       const agency = b.scope === 'agency';
-      if (agency && ctx.user.role !== 'admin') throw new HttpError(403, 'Die Denkstufe der Agentur ändert nur ein Admin.');
+      if (agency && ctx.user.role !== 'admin') throw new HttpError(403, 'It only takes one admin to change the agency’s way of thinking.');
       const scope = agency ? AGENCY : ctx.locationId;
       const cur = (await load(scope));
       const next: EffortSettings = { ...(cur.default ? { default: cur.default } : {}), caps: { ...(cur.caps ?? {}) } };
@@ -130,7 +130,7 @@ export const aiEffortModule: Module = {
         else delete next.default;
       }
       if (b.caps !== undefined) {
-        if (!b.caps || typeof b.caps !== 'object' || Array.isArray(b.caps)) throw bad('Denkstufen je Bereich als Objekt angeben.');
+        if (!b.caps || typeof b.caps !== 'object' || Array.isArray(b.caps)) throw bad('Give the reasoning levels per area as an object.');
         for (const [k, v] of Object.entries(b.caps)) {
           if (!isEffortCap(k)) throw bad(`Unbekannter Bereich: ${k} (erlaubt: ${EFFORT_CAP_IDS.join(', ')}).`);
           const e = level(v, EFFORT_CAPS.find((c) => c.id === k)!.label);

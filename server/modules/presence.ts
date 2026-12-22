@@ -11,7 +11,7 @@ import { loginOf, sweepOnLoginChange } from '../services/stream-login.js';
 
 /**
  * Live-Zusammenarbeit überall (docs/collaboration.md): who of the team is on which page of the app right now, who is
- * typing there, "Anna hat hier gerade gespeichert", and – for those who switch it on – live cursors.
+ * typing there, "Anna has just saved her work here", and – for those who switch it on – live cursors.
  *
  *   GET  /api/presence/stream?clientId=   SSE per tab and sub-account (personal logins only)
  *   POST /api/presence                    heartbeat {clientId, page, title?, editing?, saved?, leaving?, x?, y? | pts?}
@@ -75,13 +75,13 @@ export const presenceModule: Module = {
      */
     const person = (ctx: Ctx): User => {
       const u = ctx.user;
-      if (!u || ctx.viaApiKey || (ctx.via !== 'session' && ctx.via !== 'app')) throw new HttpError(403, 'Live-Zusammenarbeit geht nur mit persönlicher Anmeldung');
+      if (!u || ctx.viaApiKey || (ctx.via !== 'session' && ctx.via !== 'app')) throw new HttpError(403, 'Live collaboration is only possible if you register in person');
       return u;
     };
     const viewerOf = (u: Pick<User, 'id' | 'role' | 'permissions'>) => ({ id: u.id, role: u.role, permissions: u.permissions });
     const clientIdOf = (v: unknown) => {
       const id = String(v ?? '');
-      if (!CLIENT_ID_RE.test(id)) throw bad('clientId fehlt');
+      if (!CLIENT_ID_RE.test(id)) throw bad('clientId is missing');
       return id;
     };
 
@@ -114,10 +114,10 @@ export const presenceModule: Module = {
       const u = person(ctx);
       const clientId = clientIdOf(ctx.query.get('clientId'));
       const taken = hub.sub(clientId) ?? hub.client(clientId);
-      if (taken && taken.userId !== u.id) throw new HttpError(409, 'Diese Tab-Kennung gehört zu einer anderen Anmeldung');
+      if (taken && taken.userId !== u.id) throw new HttpError(409, 'This tab ID belongs to a different login');
       const stream = hub.subscribe({ clientId, userId: u.id, locationId: ctx.locationId, viewer: viewerOf(u), prefs: (await prefsOf(u.id)), alive: loginOf(app, ctx) }, helloFor);
       // not a 200 stream: the browser's EventSource gives up instead of retrying every few seconds
-      if (!stream) throw new HttpError(503, 'Zu viele Live-Verbindungen – bitte später noch einmal');
+      if (!stream) throw new HttpError(503, 'Too many live connections – please try again later');
       return { __raw: true, status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' }, body: stream };
     });
 
@@ -129,16 +129,16 @@ export const presenceModule: Module = {
       const b = ctx.body && typeof ctx.body === 'object' && !Array.isArray(ctx.body) ? ctx.body : {};
       const clientId = clientIdOf(b.clientId);
       // every heartbeat can reach every stream of the sub-account: one person may not flood them
-      if (!hub.allow(u.id)) throw new HttpError(429, 'Zu viele Live-Meldungen – bitte kurz warten');
+      if (!hub.allow(u.id)) throw new HttpError(429, 'Too many live updates – please wait a moment');
       if (!(await enabled(ctx.locationId))) return { ok: true, enabled: false };
       const prev = hub.client(clientId);
-      if (prev && prev.userId !== u.id) throw new HttpError(409, 'Diese Tab-Kennung gehört zu einer anderen Anmeldung');
+      if (prev && prev.userId !== u.id) throw new HttpError(409, 'This tab ID belongs to a different login');
       if (b.leaving === true) {
         if (prev) hub.remove(clientId);
         return { ok: true, enabled: true };
       }
       const page = cleanPage(b.page);
-      if (!page) throw bad('Ungültige Seite');
+      if (!page) throw bad('Invalid page');
       const prefs = (await prefsOf(u.id));
       const same = prev?.page === page;
       // `title` from older browsers is ignored: no free text from one person's browser goes out to the others
@@ -153,7 +153,7 @@ export const presenceModule: Module = {
         silent: prefs.invisible || (await hiddenUser(app, u, ctx.locationId)),
         prefs,
       });
-      if (!c) throw new HttpError(409, 'Diese Tab-Kennung gehört zu einer anderen Anmeldung');
+      if (!c) throw new HttpError(409, 'This tab ID belongs to a different login');
       if (b.saved === true) hub.saved(c);
       const pts = cleanCursor(b);
       if (pts.length) hub.cursor(c, pts);
@@ -207,9 +207,9 @@ export const presenceModule: Module = {
     router.get('/api/presence/settings', 'location', async (ctx) => ({ enabled: (await enabled(ctx.locationId)) }));
     router.put('/api/presence/settings', 'location', async (ctx) => {
       const on = ctx.body?.enabled;
-      if (typeof on !== 'boolean') throw bad('enabled muss wahr oder falsch sein');
+      if (typeof on !== 'boolean') throw bad('enabled must be true or false');
       const loc = (await app.location(ctx.locationId));
-      if (!loc) throw bad('Sub-Account nicht gefunden');
+      if (!loc) throw bad('Sub-account not found');
       const was = loc.settings?.presence?.enabled !== false;
       await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, presence: { ...(loc.settings.presence ?? {}), enabled: on } }).value), loc.id);
       enabledAt.set(ctx.locationId, { on, at: Date.now() });

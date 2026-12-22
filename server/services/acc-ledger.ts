@@ -240,10 +240,10 @@ export function normalizePosting(p: PostingIn, chart: Map<string, AccountRow>, m
   if (!cAcc) throw bad(`Haben-Konto „${credit}“ gibt es nicht im Kontenrahmen`);
   if (!dAcc.active) throw bad(`Konto ${debit} ist deaktiviert`);
   if (!cAcc.active) throw bad(`Konto ${credit} ist deaktiviert`);
-  if (debit === credit) throw bad('Soll- und Haben-Konto müssen verschieden sein');
+  if (debit === credit) throw bad('Debit and credit accounts must be different');
   const amount = Number(p.amount_cents);
-  if (!Number.isInteger(amount) || amount <= 0) throw bad('Der Betrag muss größer als 0 sein (in Cent, ganze Zahl)');
-  if (amount > 99_999_999_999) throw bad('Betrag zu groß');
+  if (!Number.isInteger(amount) || amount <= 0) throw bad('The amount must be greater than 0 (in cents, whole number)');
+  if (amount > 99_999_999_999) throw bad('Amount too large');
   let code: TaxCode;
   try {
     code = cleanTaxCode(p.tax_code, 'none');
@@ -252,9 +252,9 @@ export function normalizePosting(p: PostingIn, chart: Map<string, AccountRow>, m
   }
   const def = TAX_CODES[code];
   const known = p.net_cents !== undefined && p.tax_cents !== undefined ? { net: Math.round(Number(p.net_cents)), tax: Math.round(Number(p.tax_cents)) } : {};
-  if ((known as any).net !== undefined && (!Number.isInteger((known as any).net) || !Number.isInteger((known as any).tax) || (known as any).net < 0 || (known as any).tax < 0)) throw bad('Netto/Steuer ungültig');
+  if ((known as any).net !== undefined && (!Number.isInteger((known as any).net) || !Number.isInteger((known as any).tax) || (known as any).net < 0 || (known as any).tax < 0)) throw bad('Invalid net/tax');
   const split = splitAmount(code, amount, known);
-  if (known && (known as any).net !== undefined && def.kind !== 'rc_in' && split.gross !== amount) throw bad('Netto + Steuer ergeben nicht den Betrag');
+  if (known && (known as any).net !== undefined && def.kind !== 'rc_in' && split.gross !== amount) throw bad('Net + tax do not add up to the amount');
   // The account that carries the tax: revenue for output codes, expense/asset for input codes.
   // Expense beats (plain) asset; bank, receivables and tax accounts never carry a tax code.
   const spend = (a: AccountRow) => (a.type === 'expense' ? 2 : a.type === 'asset' && !a.kind ? 1 : 0);
@@ -415,7 +415,7 @@ export async function entryBySourceKey(app: App, locationId: string, key: string
 
 export async function requireEnabled(app: App, locationId: string): Promise<AccSettings> {
   const s = (await getSettings(app, locationId));
-  if (!s.enabled) throw new HttpError(409, 'Die Buchhaltung ist noch nicht eingerichtet – bitte zuerst den Kontenrahmen wählen (Buchhaltung → Einstellungen).');
+  if (!s.enabled) throw new HttpError(409, 'Accounting has not been set up yet; please choose the chart of accounts first (Accounting → Settings).');
   return s;
 }
 
@@ -428,19 +428,19 @@ export async function postEntry(app: App, locationId: string, input: EntryInput)
   }
   const date = cleanDate(input.date, 'Buchungsdatum');
   const docDate = input.doc_date ? cleanDate(input.doc_date, 'Belegdatum') : date;
-  const dueDate = input.due_date ? cleanDate(input.due_date, 'Fälligkeit') : null;
+  const dueDate = input.due_date ? cleanDate(input.due_date, 'Due date') : null;
   const text = String(input.text ?? '').trim().slice(0, 200);
-  if (!text) throw bad('Buchungstext fehlt');
-  if (!Array.isArray(input.postings) || !input.postings.length) throw bad('Mindestens eine Buchung');
-  if (input.postings.length > 200) throw bad('Zu viele Buchungszeilen (höchstens 200)');
-  if (date < '2000-01-01' || date > '2100-12-31') throw bad('Buchungsdatum außerhalb des erlaubten Bereichs');
+  if (!text) throw bad('Booking text is missing');
+  if (!Array.isArray(input.postings) || !input.postings.length) throw bad('At least one booking');
+  if (input.postings.length > 200) throw bad('Too many booking lines (at most 200)');
+  if (date < '2000-01-01' || date > '2100-12-31') throw bad('Booking date outside the allowed range');
   if ((await lockedPeriod(app, locationId, date))) throw new HttpError(409, `Der Zeitraum ${periodOf(date)} ist festgeschrieben – gebucht werden kann nur in offenen Monaten (Korrekturen per Storno).`);
   const chart = (await chartMap(app, locationId));
   const postings = input.postings.map((p) => normalizePosting(p, chart, settings.mapping));
   const lines = postings.flatMap((p) => expandPosting(p, settings.mapping));
   for (const l of lines) if (!chart.get(l.account)) throw bad(`Konto ${l.account} fehlt im Kontenrahmen`);
   const bal = balance(lines);
-  if (!bal.balanced) throw bad('Die Buchung ist nicht ausgeglichen (Soll ≠ Haben)');
+  if (!bal.balanced) throw bad('The booking is not balanced (debit ≠ credit)');
   const user = { id: input.user_id ?? null, name: input.actor ?? 'System' };
   return (await txn(app, async () => {
     const last = (await app.db.get<{ seq: number; hash: string }>('SELECT seq, hash FROM acc_entries WHERE location_id = ? ORDER BY seq DESC LIMIT 1', locationId));
@@ -486,9 +486,9 @@ export async function postEntry(app: App, locationId: string, input: EntryInput)
 /** Cancels an entry by a counter-entry on `date` (default: today, or the first open day). The original stays untouched. */
 export async function stornoEntry(app: App, locationId: string, entryId: string, opts: { date?: string; reason?: string; user?: { id: string | null; name: string } } = {}): Promise<EntryRow> {
   const orig = (await getEntry(app, locationId, entryId));
-  if (!orig) throw notFound('Buchung nicht gefunden');
+  if (!orig) throw notFound('Booking not found');
   if (orig.reversed_by) throw bad('Diese Buchung wurde schon storniert');
-  if (orig.reverses_id) throw bad('Eine Storno-Buchung lässt sich nicht erneut stornieren – bitte neu buchen');
+  if (orig.reverses_id) throw bad('A reversal cannot be reversed again; please make a new booking');
   const date = opts.date ? cleanDate(opts.date, 'Stornodatum') : (await bookingDate(app, locationId, (await todayYmd(app, locationId))));
   const reason = String(opts.reason ?? '').trim().slice(0, 120);
   const postings: PostingIn[] = orig.postings.map((p) => ({

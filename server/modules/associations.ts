@@ -8,7 +8,7 @@ import { contactName } from '../services/contacts.js';
 /**
  * Associations like HubSpot's: links between any two records – contacts, companies, deals, tasks,
  * custom object records and types other modules register (e.g. "ticket" from a helpdesk) – with
- * optional labels ("Entscheider", "Rechnungsempfänger") and a primary flag (a contact's primary
+ * optional labels ("Decision-makers", "Invoice recipient") and a primary flag (a contact's primary
  * company). Other modules use `app.services.associations` (see AssociationsService).
  */
 
@@ -99,7 +99,7 @@ export const associationsModule: Module = {
     const listeners: ((c: AssocChange) => Promise<void> | void)[] = [];
 
     const cascade = (table: string, type?: string) => {
-      if (!/^[a-z_]+$/.test(table) || (type && !TYPE_RE.test(type))) throw new Error('associations.cascade: ungültiger Name');
+      if (!/^[a-z_]+$/.test(table) || (type && !TYPE_RE.test(type))) throw new Error('associations.cascade: invalid name');
       // PostgreSQL cleanup triggers for association targets are managed in Drizzle migrations (0004_cleanup_triggers.sql).
     };
 
@@ -131,7 +131,7 @@ export const associationsModule: Module = {
           input.map((l) => {
             const s = String(l).trim();
             const hit = avail.find((x) => x.id === s || x.name.toLowerCase() === s.toLowerCase());
-            if (!hit) throw bad(`Unbekanntes Label „${s.slice(0, 60)}“ für ${a.type} ↔ ${b.type}`);
+            if (!hit) throw bad(`Unknown label “${s.slice(0, 60)}” for ${a.type} ↔ ${b.type}`);
             return hit.id;
           }),
         ),
@@ -141,7 +141,7 @@ export const associationsModule: Module = {
 
     const setPrimary = async (loc: string, from: Ref, to: Ref) => {
       const row = (await rowFor(loc, from, to));
-      if (!row) throw bad('Nicht verknüpft');
+      if (!row) throw bad('Not linked');
       // No transaction here: callers may already be inside one (imports, merges, snapshots).
       await db.run(
         `UPDATE associations SET primary_of = '' WHERE location_id = ? AND primary_of = ? AND ((a_id = ? AND b_type = ?) OR (b_id = ? AND a_type = ?))`,
@@ -158,7 +158,7 @@ export const associationsModule: Module = {
 
     const service: AssociationsService = {
       registerType(def) {
-        if (!TYPE_RE.test(def.type) || def.type.startsWith('p_')) throw new Error(`associations: Typ „${def.type}“ ungültig (p_ ist eigenen Objekten vorbehalten)`);
+        if (!TYPE_RE.test(def.type) || def.type.startsWith('p_')) throw new Error(`associations: Type ‘${def.type}’ is invalid (p_ is reserved for its own objects)`);
         fixed.set(def.type, def);
         if (def.table) cascade(def.table, def.type);
       },
@@ -167,11 +167,11 @@ export const associationsModule: Module = {
       type,
       exists,
       async link(loc, a, b, opts = {}) {
-        if (a.type === b.type && a.id === b.id) throw bad('Ein Datensatz kann nicht mit sich selbst verknüpft werden');
+        if (a.type === b.type && a.id === b.id) throw bad('A record cannot be linked to itself');
         for (const r of [a, b]) {
           const t = await type(loc, r.type);
           if (!t) throw bad(`Unbekannter Objekttyp: ${r.type}`);
-          if (!(await t.get(loc, r.id))) throw notFound(`${t.label} nicht gefunden`);
+          if (!(await t.get(loc, r.id))) throw notFound(`${t.label} not found`);
         }
         const labels = opts.labels ? (await resolveLabels(loc, a, b, opts.labels)) : undefined;
         const cur = (await rowFor(loc, a, b));
@@ -289,8 +289,8 @@ export const associationsModule: Module = {
     // --- built-in record types ----------------------------------------------------------------
     service.registerType({
       type: 'contact',
-      label: 'Kontakt',
-      plural: 'Kontakte',
+      label: 'Contact',
+      plural: 'Contacts',
       icon: 'contact',
       table: 'contacts',
       get: async (loc, rid) => {
@@ -317,13 +317,13 @@ export const associationsModule: Module = {
     });
     service.registerType({
       type: 'task',
-      label: 'Aufgabe',
-      plural: 'Aufgaben',
+      label: 'Task',
+      plural: 'Tasks',
       icon: 'tasks',
       table: 'tasks',
       get: async (loc, rid) => {
         const t = (await db.get('SELECT id, title, due_at, done FROM tasks WHERE id = ? AND location_id = ?', rid, loc));
-        return t ? { id: t.id, name: t.title, sub: t.done ? 'erledigt' : t.due_at ? `fällig ${t.due_at.slice(0, 10)}` : 'offen', link: 'tasks' } : undefined;
+        return t ? { id: t.id, name: t.title, sub: t.done ? 'erledigt' : t.due_at ? `due ${t.due_at.slice(0, 10)}` : 'offen', link: 'tasks' } : undefined;
       },
     });
 
@@ -356,7 +356,7 @@ export const associationsModule: Module = {
     });
     const byId = async (loc: string, aid: string) => {
       const r = parseJson((await db.get('SELECT * FROM associations WHERE id = ? AND location_id = ?', aid, loc)), ['labels']);
-      if (!r) throw notFound('Verknüpfung nicht gefunden');
+      if (!r) throw notFound('Link not found');
       return r;
     };
     router.patch('/api/associations/:id', 'location', async (ctx) => {
@@ -374,7 +374,7 @@ export const associationsModule: Module = {
           await notify({ kind: 'updated', locationId: ctx.locationId, a, b, primaryOf: '' });
         } else if (pf === a.id) await setPrimary(ctx.locationId, a, b);
         else if (pf === b.id) await setPrimary(ctx.locationId, b, a);
-        else throw bad('primary_for muss eine der beiden IDs sein');
+        else throw bad('primary_for must be one of the two IDs');
       }
       return byId(ctx.locationId, r.id);
     });

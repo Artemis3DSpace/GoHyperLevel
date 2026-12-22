@@ -31,7 +31,7 @@ export const MAIL_PROVIDERS: Record<MailProvider, MailProviderInfo> = {
   resend: {
     label: 'Resend',
     secrets: [
-      { key: 'api_key', label: 'API-Schlüssel', pattern: /^re_[\w]{8,100}$/, hint: 're_…' },
+      { key: 'api_key', label: 'API key', pattern: /^re_[\w]{8,100}$/, hint: 're_…' },
       { key: 'webhook_secret', label: 'Webhook-Signing-Secret', pattern: /^whsec_[A-Za-z0-9+/=]{16,200}$/, hint: 'whsec_… (Webhooks → Signing Secret)', optional: true },
     ],
     config: [],
@@ -61,7 +61,7 @@ export const MAIL_PROVIDERS: Record<MailProvider, MailProviderInfo> = {
   },
   brevo: {
     label: 'Brevo',
-    secrets: [{ key: 'api_key', label: 'API-Schlüssel', pattern: /^xkeysib-[\w-]{20,200}$/, hint: 'xkeysib-…' }],
+    secrets: [{ key: 'api_key', label: 'API key', pattern: /^xkeysib-[\w-]{20,200}$/, hint: 'xkeysib-…' }],
     config: [],
     signed: 'Geheimer Schlüssel in der Webhook-Adresse',
     inbound: true,
@@ -69,7 +69,7 @@ export const MAIL_PROVIDERS: Record<MailProvider, MailProviderInfo> = {
   mailgun: {
     label: 'Mailgun',
     secrets: [
-      { key: 'api_key', label: 'API-Schlüssel', pattern: /^[\w-]{20,100}$/ },
+      { key: 'api_key', label: 'API key', pattern: /^[\w-]{20,100}$/ },
       { key: 'webhook_signing_key', label: 'HTTP Webhook Signing Key', pattern: /^[\w-]{20,100}$/, optional: true },
     ],
     config: [
@@ -217,7 +217,7 @@ export async function testMail(p: MailProvider, c: MailCreds, fetcher: FetchLike
     case 'resend': {
       const j = await readJson(await fetcher('https://api.resend.com/domains', { headers: { authorization: `Bearer ${c.secrets.api_key}` }, signal: T() }), 'Resend');
       const list: any[] = Array.isArray(j.data) ? j.data : [];
-      return list.length ? `Domains: ${list.slice(0, 5).map((d) => `${d.name} (${d.status === 'verified' ? 'bestätigt' : d.status})`).join(', ')}` : 'Verbunden – noch keine Domain bestätigt';
+      return list.length ? `Domains: ${list.slice(0, 5).map((d) => `${d.name} (${d.status === 'verified' ? 'confirmed' : d.status})`).join(', ')}` : 'Verbunden – noch keine Domain bestätigt';
     }
     case 'postmark': {
       const j = await readJson(await fetcher('https://api.postmarkapp.com/server', { headers: { accept: 'application/json', 'x-postmark-server-token': c.secrets.server_token }, signal: T() }), 'Postmark', (x) => x?.Message);

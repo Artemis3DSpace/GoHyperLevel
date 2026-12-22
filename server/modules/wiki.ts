@@ -182,7 +182,7 @@ export const wikiModule: Module = {
     };
     const cleanAccess = (v: unknown, fallback: SpaceRow['team_access'] = 'edit') => {
       if (v === undefined) return fallback;
-      if (!['edit', 'view', 'none'].includes(String(v))) throw bad('team_access: edit, view oder none');
+      if (!['edit', 'view', 'none'].includes(String(v))) throw bad('team_access: edit, view or none');
       return v as SpaceRow['team_access'];
     };
 
@@ -190,7 +190,7 @@ export const wikiModule: Module = {
     registerCardKind(app, 'wiki', async (a, ctx, pid) => {
       const p = (await a.db.get<PageRow>('SELECT * FROM wiki_pages WHERE id = ? AND location_id = ? AND trashed_at IS NULL', pid, ctx.locationId));
       const s = p && (await a.db.get<SpaceRow>('SELECT * FROM wiki_spaces WHERE id = ?', p.space_id));
-      if (!p || !s || !spaceAccess(ctx, s) || !(await areaAllowed(a, ctx, '/api/wiki'))) return { ok: false, kind: 'wiki', error: 'Seite nicht gefunden (gelöscht oder kein Zugriff)' };
+      if (!p || !s || !spaceAccess(ctx, s) || !(await areaAllowed(a, ctx, '/api/wiki'))) return { ok: false, kind: 'wiki', error: 'Page not found (deleted or no access)' };
       return {
         ok: true,
         kind: 'wiki',
@@ -198,7 +198,7 @@ export const wikiModule: Module = {
         subtitle: p.text.replace(/\s+/g, ' ').slice(0, 140),
         badge: { text: s.name, tone: 'blue' },
         fields: [
-          ['Zuletzt geändert', new Date(p.updated_at).toLocaleString('de-DE', { timeZone: (await a.location(ctx.locationId))?.timezone || 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })],
+          ['Last changed', new Date(p.updated_at).toLocaleString('de-DE', { timeZone: (await a.location(ctx.locationId))?.timezone || 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })],
           ['Von', p.updated_by_name || '–'],
         ],
         url: `/app/wiki/${p.id}`,
@@ -224,7 +224,7 @@ export const wikiModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      if (Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM wiki_spaces WHERE location_id = ?', ctx.locationId))?.n) >= 50) throw bad('Höchstens 50 Bereiche je Sub-Account');
+      if (Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM wiki_spaces WHERE location_id = ?', ctx.locationId))?.n) >= 50) throw bad('At most 50 areas per sub-account');
       await db.insert('wiki_spaces', s);
       return spaceOut(s, spaceAccess(ctx, s) as SpaceAccess);
     });
@@ -285,13 +285,13 @@ export const wikiModule: Module = {
       const loc = ctx.locationId;
       const probe: Record<string, string> = { contact: '/api/contacts', company: '/api/companies', deal: '/api/opportunities', task: '/api/tasks', ticket: '/api/tickets', pipeline: '/api/opportunities', canvas: '/api/canvas', doc: '/api/docs', wiki: '/api/wiki' };
       if (!probe[kind]) return [];
-      if (!(await areaAllowed(app, ctx, probe[kind]))) throw new HttpError(403, 'Kein Zugriff auf diesen Bereich');
+      if (!(await areaAllowed(app, ctx, probe[kind]))) throw new HttpError(403, 'No access to this area');
       const eurFmt = (v: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(v || 0);
       switch (kind) {
         case 'contact':
           return (await db
             .all<any>(`SELECT id, first_name, last_name, email, company FROM contacts WHERE location_id = ? AND (? = '' OR (first_name || ' ' || last_name) LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR company LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT 20`, loc, q, like, like, like))
-            .map((c) => ({ id: c.id, label: [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Kontakt', sub: [c.company, c.email].filter(Boolean).join(' · ') }));
+            .map((c) => ({ id: c.id, label: [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Contact', sub: [c.company, c.email].filter(Boolean).join(' · ') }));
         case 'company':
           return (await db.all<any>(`SELECT id, name, domain FROM companies WHERE location_id = ? AND (? = '' OR name LIKE ? ESCAPE '\\' OR domain LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT 20`, loc, q, like, like)).map((c) => ({ id: c.id, label: c.name, sub: c.domain || '' }));
         case 'deal':
@@ -321,14 +321,14 @@ export const wikiModule: Module = {
       if (ctx.scope === 'read') throw new HttpError(403, 'Diese Verbindung darf nur lesen');
       const name = str(ctx.body?.name, 'Dateiname', { required: true, max: 200 });
       const m = String(ctx.body?.data ?? '').match(/^data:([\w/+.-]+);base64,(.+)$/);
-      if (!m) throw bad('Erwarte eine data:-URL');
+      if (!m) throw bad('A data: URL is expected');
       const mime = m[1];
       // No SVG or HTML: served from our own origin they could carry script.
-      if (!UPLOAD_TYPES.test(mime)) throw bad('Erlaubt: Bilder (PNG, JPG, GIF, WebP), PDF, Text/CSV, Office-Dokumente und ZIP');
+      if (!UPLOAD_TYPES.test(mime)) throw bad('Allowed: images (PNG, JPG, GIF, WebP), PDF, text/CSV, Office documents and ZIP');
       const buf = Buffer.from(m[2], 'base64');
-      if (!buf.length) throw bad('Die Datei ist leer');
-      if (buf.length > 8 * 1024 * 1024) throw bad('Datei größer als 8 MB');
-      if (!contentMatches(mime, buf)) throw bad('Dateiinhalt passt nicht zum Dateityp');
+      if (!buf.length) throw bad('The file is empty');
+      if (buf.length > 8 * 1024 * 1024) throw bad('File larger than 8 MB');
+      if (!contentMatches(mime, buf)) throw bad('The file content does not match the file type');
       mkdirSync(uploadDir, { recursive: true });
       const file = `${id(20)}${extFor(mime)}`;
       writeFileSync(join(uploadDir, file), buf);
@@ -385,7 +385,7 @@ export const wikiModule: Module = {
       const b = ctx.body ?? {};
       const { space } = (await loadSpace(app, ctx, str(b.space_id, 'Bereich', { required: true, max: 40 }), 'edit'));
       const files: { name: string; content: string }[] = Array.isArray(b.files) ? b.files : typeof b.markdown === 'string' ? [{ name: String(b.title ?? 'Import'), content: b.markdown }] : [];
-      if (!files.length) throw bad('Keine Dateien übergeben');
+      if (!files.length) throw bad('No files given');
       if (files.length > IMPORT_LIMITS.files) throw bad(`Höchstens ${IMPORT_LIMITS.files} Dateien auf einmal`);
       const parent = b.parent_id ? String(b.parent_id) : null;
       const out: Awaited<ReturnType<typeof pageOut>>[] = [];
@@ -443,7 +443,7 @@ export const wikiModule: Module = {
     router.delete('/api/wiki/pages/:id', 'location', async (ctx) => {
       const { page } = (await loadPage(app, ctx, ctx.params.id, 'edit', { trashed: true }));
       if (ctx.query.get('purge') === '1') {
-        if (!page.trashed_at) throw bad('Nur Seiten aus dem Papierkorb können endgültig gelöscht werden');
+        if (!page.trashed_at) throw bad('Only pages in the bin can be deleted permanently');
         const ids = (await subtreeIds(app, page.id));
         await purgeIds(app, ids);
         return { ok: true, id: page.id, title: page.title, purged: ids.length };
@@ -454,7 +454,7 @@ export const wikiModule: Module = {
     });
     router.post('/api/wiki/pages/:id/restore', 'location', async (ctx) => {
       const { page, space, access } = (await loadPage(app, ctx, ctx.params.id, 'edit', { trashed: true }));
-      if (!page.trashed_at) throw bad('Die Seite liegt nicht im Papierkorb');
+      if (!page.trashed_at) throw bad('The page is not in the bin');
       return pageOut(ctx, (await restorePage(app, page)), space, access, false);
     });
 
@@ -483,9 +483,9 @@ export const wikiModule: Module = {
     router.post('/api/wiki/pages/:id/toggle', 'location', async (ctx) => {
       const { page, space, access } = (await loadPage(app, ctx, ctx.params.id, 'edit'));
       const b = ctx.body ?? {};
-      if (Number(b.base_version) !== page.version) throw new HttpError(409, 'Die Seite wurde inzwischen geändert – bitte neu laden.');
+      if (Number(b.base_version) !== page.version) throw new HttpError(409, 'The page has been changed in the meantime; please reload.');
       const body = toggleTask(page.body, Number(b.line), b.checked === true);
-      if (body === null) throw bad('Dort steht keine Checkliste');
+      if (body === null) throw bad('There is no checklist there');
       const fresh = (await updatePage(app, ctx, page, space, { body }, { via: 'toggle' }));
       quiet(ctx);
       return pageOut(ctx, fresh, space, access);
@@ -499,7 +499,7 @@ export const wikiModule: Module = {
     router.get('/api/wiki/pages/:id/versions/:vid', 'location', async (ctx) => {
       const { page, access } = (await loadPage(app, ctx, ctx.params.id));
       const v = (await db.get<any>('SELECT * FROM wiki_versions WHERE id = ? AND page_id = ?', ctx.params.vid, page.id));
-      if (!v) throw notFound('Version nicht gefunden');
+      if (!v) throw notFound('Version not found');
       const r = renderMarkdown(v.body, { baseLevel: 2 });
       return {
         id: v.id,
@@ -536,7 +536,7 @@ export const wikiModule: Module = {
       let parent: any;
       if (b.parent_id) {
         parent = (await db.get('SELECT * FROM wiki_comments WHERE id = ? AND page_id = ?', String(b.parent_id), page.id));
-        if (!parent) throw notFound('Kommentar nicht gefunden');
+        if (!parent) throw notFound('Comment not found');
       }
       // mentions: "[@Name](user:ID)" from the picker, or a plain "@Name" (API, agents)
       const team = (await teamUsers(app, ctx.locationId, 'wiki')).filter((u) => spaceAccess(asUser(ctx, u), space));
@@ -559,7 +559,7 @@ export const wikiModule: Module = {
     router.patch('/api/wiki/pages/:id/comments/:cid', 'location', async (ctx) => {
       const { page, access } = (await loadPage(app, ctx, ctx.params.id));
       const c = (await db.get<any>('SELECT * FROM wiki_comments WHERE id = ? AND page_id = ?', ctx.params.cid, page.id));
-      if (!c) throw notFound('Kommentar nicht gefunden');
+      if (!c) throw notFound('Comment not found');
       const actor = (await actorOf(app, ctx));
       const mine = !!actor.id && c.author_id === actor.id;
       const patch: Record<string, unknown> = { updated_at: now() };
@@ -577,9 +577,9 @@ export const wikiModule: Module = {
     router.delete('/api/wiki/pages/:id/comments/:cid', 'location', async (ctx) => {
       const { page, access } = (await loadPage(app, ctx, ctx.params.id));
       const c = (await db.get<any>('SELECT * FROM wiki_comments WHERE id = ? AND page_id = ?', ctx.params.cid, page.id));
-      if (!c) throw notFound('Kommentar nicht gefunden');
+      if (!c) throw notFound('Comment not found');
       const actor = (await actorOf(app, ctx));
-      if (!(actor.id && c.author_id === actor.id) && access !== 'owner') throw new HttpError(403, 'Nur eigene Kommentare löschen');
+      if (!(actor.id && c.author_id === actor.id) && access !== 'owner') throw new HttpError(403, 'You can only delete your own comments');
       await db.run('DELETE FROM wiki_comments WHERE (id = ? OR parent_id = ?) AND page_id = ?', c.id, c.id, page.id);
       return { ok: true };
     });
@@ -587,7 +587,7 @@ export const wikiModule: Module = {
     // --- favourites ----------------------------------------------------------------------------------------------------------
     router.post('/api/wiki/pages/:id/favorite', 'location', async (ctx) => {
       const { page } = (await loadPage(app, ctx, ctx.params.id));
-      if (!ctx.user || isBot(ctx)) throw bad('Favoriten gibt es nur mit Anmeldung');
+      if (!ctx.user || isBot(ctx)) throw bad('Favourites only exist with a sign-in');
       await db.run('INSERT OR IGNORE INTO wiki_favorites (user_id, page_id, location_id, created_at) VALUES (?, ?, ?, ?)', ctx.user.id, page.id, ctx.locationId, now());
       return { ok: true, favorite: true };
     });
@@ -605,7 +605,7 @@ export const wikiModule: Module = {
     });
     router.post('/api/wiki/pages/:id/shares', 'location', async (ctx) => {
       const { page } = (await loadPage(app, ctx, ctx.params.id, 'edit'));
-      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM wiki_shares WHERE page_id = ? AND revoked_at IS NULL', page.id))!.n >= 10) throw bad('Höchstens 10 aktive Links je Seite');
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM wiki_shares WHERE page_id = ? AND revoked_at IS NULL', page.id))!.n >= 10) throw bad('At most 10 active links per page');
       const tok = token(24);
       const row = { id: id(), page_id: page.id, location_id: ctx.locationId, token_hash: sha256(tok), token_sealed: sealSecret(app, tok), label: str(ctx.body?.label, 'Bezeichnung', { max: 120 }), created_by: (await actorOf(app, ctx)).name.slice(0, 200), created_at: now(), revoked_at: null, last_used_at: null, views: 0 };
       await db.insert('wiki_shares', row);
@@ -613,7 +613,7 @@ export const wikiModule: Module = {
     });
     router.delete('/api/wiki/pages/:id/shares/:sid', 'location', async (ctx) => {
       const { page } = (await loadPage(app, ctx, ctx.params.id, 'edit'));
-      if (!(await db.run('UPDATE wiki_shares SET revoked_at = ? WHERE id = ? AND page_id = ? AND revoked_at IS NULL', now(), ctx.params.sid, page.id)).changes) throw notFound('Link nicht gefunden');
+      if (!(await db.run('UPDATE wiki_shares SET revoked_at = ? WHERE id = ? AND page_id = ? AND revoked_at IS NULL', now(), ctx.params.sid, page.id)).changes) throw notFound('Link not found');
       return { ok: true, id: ctx.params.sid, title: page.title };
     });
 
@@ -629,13 +629,13 @@ export const wikiModule: Module = {
         page = l.page;
         space = l.space;
       } else {
-        if (!title) throw bad('title oder page_id fehlt');
+        if (!title) throw bad('title or page_id is missing');
         const wanted = String(b.space_id ?? b.space ?? '').trim();
         const visible = (await accessibleSpaces(app, ctx));
         const found = wanted ? visible.find((x) => x.space.id === wanted || x.space.name.toLowerCase() === wanted.toLowerCase()) : visible.find((x) => x.access !== 'view');
         if (found) space = (await loadSpace(app, ctx, found.space.id, 'edit')).space;
         else {
-          if (b.create_space === false) throw notFound('Bereich nicht gefunden');
+          if (b.create_space === false) throw notFound('Area not found');
           const actor = (await actorOf(app, ctx));
           const s: SpaceRow = { id: id(), location_id: ctx.locationId, name: cleanName(wanted || 'Team-Wiki'), icon: '', description: '', team_access: 'edit', owner_id: actor.id, owner_name: actor.name, position: (await nextSpacePosition(ctx.locationId)), created_at: now(), updated_at: now() };
           await db.insert('wiki_spaces', s);
@@ -681,11 +681,11 @@ export const wikiModule: Module = {
       }
       if (format === 'pdf') {
         const make = app.services.wikiPdf as ((a: unknown, p: PageRow[], opts: { space: string; baseUrl: string; author: string }) => Promise<Uint8Array>) | undefined;
-        if (!make) throw new HttpError(501, 'PDF-Export ist nicht verfügbar');
+        if (!make) throw new HttpError(501, 'PDF export is not available');
         const bytes = await make(app, pages, { space: space.name, baseUrl: base, author: page.updated_by_name });
         return { __raw: true, status: 200, headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${fname}.pdf"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }, body: Buffer.from(bytes) };
       }
-      throw bad('format: md oder pdf');
+      throw bad('format: md or pdf');
     });
 
     // --- housekeeping ---------------------------------------------------------------------------------------------------------------------------

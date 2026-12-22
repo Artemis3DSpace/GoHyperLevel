@@ -55,8 +55,8 @@ function cleanBrand(b: any): Record<string, string> {
   for (const k of BRAND_TEXT) {
     if (b[k] === undefined) continue;
     const v = str(b[k], k, { max: 1000 });
-    if (k.endsWith('_url') && v && !/^(https?:\/\/|\/uploads\/)/i.test(v)) throw bad('Bild-Adresse muss mit https:// beginnen');
-    if (k === 'support_email' && v && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v)) throw bad('Support-E-Mail ist ungültig');
+    if (k.endsWith('_url') && v && !/^(https?:\/\/|\/uploads\/)/i.test(v)) throw bad('The image URL must begin with https://');
+    if (k === 'support_email' && v && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v)) throw bad('The support email address is invalid');
     if (v) out[k] = v;
   }
   if (b.color !== undefined && b.color !== '') {
@@ -112,7 +112,7 @@ export const cloudAccountModule: Module = {
     const plan = async (t: Tenant): Promise<PlanKey> => (await tenantPlanKey(app, t));
     const readOnly = async (t: Tenant) => {
       const st = (await tenantSub(app, t))?.status;
-      if (st === 'paused' || st === 'canceled') throw new HttpError(403, 'Das Konto ist schreibgeschützt – bitte zuerst die Zahlung erledigen oder ein Abo abschließen.');
+      if (st === 'paused' || st === 'canceled') throw new HttpError(403, 'The account is read-only – please make the payment or take out a subscription first.');
     };
 
     // --- team ---------------------------------------------------------------------------------------------------------------
@@ -128,15 +128,15 @@ export const cloudAccountModule: Module = {
       const ent = entitlements((await plan(t)), (await cloudSettings(app)));
       const b = ctx.body ?? {};
       const email = normalizeEmail(b.email);
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) throw bad('Bitte eine gültige E-Mail-Adresse angeben');
-      if (ent.users !== null && (await memberRows(t)).length >= ent.users) throw new HttpError(403, `${PLAN_INFO[(await plan(t))].name} ist für ${ent.users} Nutzer. Für mehr Nutzer wechsle auf Cloud Team & Company – ohne Gebühr pro Nutzer.`);
-      if ((await db.get('SELECT id FROM users WHERE email = ?', email))) throw bad('Diese E-Mail-Adresse hat schon ein Konto');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) throw bad('Please enter a valid email address');
+      if (ent.users !== null && (await memberRows(t)).length >= ent.users) throw new HttpError(403, `${PLAN_INFO[(await plan(t))].name} is for ${ent.users} users. For more users, switch to Cloud Team & Company – with no per-user fee.`);
+      if ((await db.get('SELECT id FROM users WHERE email = ?', email))) throw bad('This email address is already associated with an account');
       const all = (await tenantLocationIds(app, t.id));
       let locs = all;
       let allLocations = 1;
       if (Array.isArray(b.locations) && b.locations.length) {
         locs = b.locations.map(String).filter((l: string) => all.includes(l));
-        if (!locs.length) throw bad('Bitte mindestens einen Sub-Account auswählen');
+        if (!locs.length) throw bad('Please select at least one sub-account');
         allLocations = locs.length === all.length ? 1 : 0;
       }
       // Everything except HR unless the owner says so; a login for a single client account gets the usual client areas.
@@ -156,7 +156,7 @@ export const cloudAccountModule: Module = {
     router.post('/api/cloud/team/:id/invite', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
       const m = (await memberRows(t)).find((x) => x.id === ctx.params.id);
-      if (!m) throw notFound('Nutzer nicht gefunden');
+      if (!m) throw notFound('User not found');
       if (!m.invited) throw bad('Diese Person hat sich schon angemeldet');
       const link = await createInvite(app, m.id, m.locations[0] ?? t.location_id);
       const mail = await sendCloudMail(app, 'invite', m.email, { name: m.name, inviter: ctx.user!.name || ctx.user!.email, company: t.name, link });
@@ -166,15 +166,15 @@ export const cloudAccountModule: Module = {
     router.patch('/api/cloud/team/:id', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
       const m = (await memberRows(t)).find((x) => x.id === ctx.params.id);
-      if (!m) throw notFound('Nutzer nicht gefunden');
-      if (m.role === 'owner') throw bad('Die Inhaberin bzw. der Inhaber behält immer Zugriff');
+      if (!m) throw notFound('User not found');
+      if (m.role === 'owner') throw bad('The owner always retains access');
       const all = (await tenantLocationIds(app, t.id));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = {};
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { max: 120 }) || m.email;
       if (Array.isArray(b.locations)) {
         const locs = b.locations.map(String).filter((l: string) => all.includes(l));
-        if (!locs.length) throw bad('Bitte mindestens einen Sub-Account auswählen');
+        if (!locs.length) throw bad('Please select at least one sub-account');
         patch.locations = locs;
         await db.run('UPDATE cloud_members SET all_locations = ? WHERE user_id = ?', locs.length === all.length ? 1 : 0, m.id);
       }
@@ -191,8 +191,8 @@ export const cloudAccountModule: Module = {
     router.delete('/api/cloud/team/:id', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
       const m = (await memberRows(t)).find((x) => x.id === ctx.params.id);
-      if (!m) throw notFound('Nutzer nicht gefunden');
-      if (m.role === 'owner') throw bad('Die Inhaberin bzw. der Inhaber kann nicht entfernt werden');
+      if (!m) throw notFound('User not found');
+      if (m.role === 'owner') throw bad('The owner cannot be removed');
       await db.tx(async () => {
         await db.run('DELETE FROM users WHERE id = ?', m.id);
         await forgetUser(app, m.id);
@@ -206,7 +206,7 @@ export const cloudAccountModule: Module = {
     // --- client sub-accounts and white-label (Agentur) ------------------------------------------------------------------------
     /** White-label, custom domains and client sub-accounts are the Agentur plan's own entitlements (every plan has every area). */
     const needAgency = async (t: Tenant, what: 'client_accounts' | 'white_label' | 'custom_domain' = 'client_accounts') => {
-      if (!entitlements((await plan(t)), (await cloudSettings(app)))[what]) throw new HttpError(403, 'White-Label, eigene Domains und Kunden-Accounts gibt es im Tarif Cloud Agentur.');
+      if (!entitlements((await plan(t)), (await cloudSettings(app)))[what]) throw new HttpError(403, 'White-label services, your own domains and client accounts are included in the Cloud Agency plan.');
     };
     const clientRow = async (t: Tenant, lid: string) => {
       const l = (await app.location(lid))!;
@@ -236,7 +236,7 @@ export const cloudAccountModule: Module = {
       await readOnly(t);
       const s = (await cloudSettings(app));
       const ids = (await tenantLocationIds(app, t.id));
-      if (s.agency_max_clients && ids.length - 1 >= s.agency_max_clients) throw new HttpError(403, `Fair Use: bis ${s.agency_max_clients} Kunden-Accounts sind inklusive – melde dich für mehr beim Support.`);
+      if (s.agency_max_clients && ids.length - 1 >= s.agency_max_clients) throw new HttpError(403, `Fair Use: up to ${s.agency_max_clients} customer accounts are included – contact Support if you need more.`);
       const b = ctx.body ?? {};
       const name = str(b.name, 'Name', { required: true, max: 120 });
       const tz = str(b.timezone, 'Zeitzone') || 'Europe/Berlin';
@@ -244,7 +244,7 @@ export const cloudAccountModule: Module = {
       const brand = (await app.location(t.location_id))?.settings?.branding ?? {};
       const { app_domain: _d, ...look } = brand;
       const loc = (await db.tx(async () => {
-        const l = await createLocation(db, name, tz, { email: str(b.email, 'E-Mail', { max: 200 }), settings: { email: { provider: 'log' }, sms: { provider: 'log' }, ...(Object.keys(look).length ? { branding: look } : {}) } });
+        const l = await createLocation(db, name, tz, { email: str(b.email, 'Email', { max: 200 }), settings: { email: { provider: 'log' }, sms: { provider: 'log' }, ...(Object.keys(look).length ? { branding: look } : {}) } });
         await db.insert('cloud_locations', { location_id: l.id, tenant_id: t.id, role: 'client', created_at: now() });
         if (t.owner_user_id) await grantOwnerHr(app, l.id, t.owner_user_id);
         // Everybody who works in all sub-accounts gets the new one.
@@ -260,7 +260,7 @@ export const cloudAccountModule: Module = {
     router.patch('/api/cloud/clients/:id', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
       await needAgency(t);
-      if (!(await tenantLocationIds(app, t.id)).includes(ctx.params.id)) throw notFound('Kunden-Account nicht gefunden');
+      if (!(await tenantLocationIds(app, t.id)).includes(ctx.params.id)) throw notFound('Customer account not found');
       const name = str(ctx.body?.name, 'Name', { required: true, max: 120 });
       await db.update('locations', ctx.params.id, { name });
       return clientRow(t, ctx.params.id);
@@ -270,10 +270,10 @@ export const cloudAccountModule: Module = {
     const removeClient = async (ctx: Ctx) => {
       const t = (await requireTenant(app, ctx));
       await needAgency(t);
-      if (ctx.params.id === t.location_id) throw bad('Das Haupt-Konto lässt sich nur mit dem ganzen Cloud-Konto löschen');
-      if (!(await tenantLocationIds(app, t.id)).includes(ctx.params.id)) throw notFound('Kunden-Account nicht gefunden');
+      if (ctx.params.id === t.location_id) throw bad('The main account can only be deleted along with the entire cloud account');
+      if (!(await tenantLocationIds(app, t.id)).includes(ctx.params.id)) throw notFound('Customer account not found');
       const loc = (await app.location(ctx.params.id))!;
-      if (str(ctx.body?.confirm, 'Bestätigung') !== loc.name) throw bad('Zur Bestätigung den Namen des Kunden-Accounts eintippen');
+      if (str(ctx.body?.confirm, 'Confirmation') !== loc.name) throw bad('Please enter the name of the customer account to confirm');
       const out = (await eraseLocations(app, [ctx.params.id]));
       for (const m of (await memberRows(t))) {
         const rest = m.locations.filter((l) => l !== ctx.params.id);
@@ -305,7 +305,7 @@ export const cloudAccountModule: Module = {
       await readOnly(t);
       await applyBranding(app, t, cleanBrand(ctx.body ?? {}));
       await logCloudEvent(app, t.id, 'branding_changed', '');
-      await app.services.audit?.({ ctx, action: 'cloud.branding', summary: 'White-Label geändert', locationId: t.location_id });
+      await app.services.audit?.({ ctx, action: 'cloud.branding', summary: 'White label changed', locationId: t.location_id });
       const { app_domain: _d, ...mine } = (await app.location(t.location_id))?.settings?.branding ?? {};
       return mine;
     });
@@ -316,7 +316,7 @@ export const cloudAccountModule: Module = {
       await needAgency(t, 'custom_domain');
       await readOnly(t);
       const lid = String(ctx.body?.location_id ?? t.location_id);
-      if (!(await tenantLocationIds(app, t.id)).includes(lid)) throw notFound('Sub-Account nicht gefunden');
+      if (!(await tenantLocationIds(app, t.id)).includes(lid)) throw notFound('Sub-account not found');
       const domain = normalizeDomain(ctx.body?.domain ?? '');
       const s = (await cloudSettings(app));
       if (domain) {
@@ -325,7 +325,7 @@ export const cloudAccountModule: Module = {
           (s.cloud_domain && (domain === s.cloud_domain || domain.endsWith(`.${s.cloud_domain}`))) ||
           (await db.get('SELECT id FROM funnels WHERE domain = ?', domain)) ||
           (await db.get(`SELECT id FROM locations WHERE id != ? AND json_extract(settings, '$.branding.app_domain') = ?`, lid, domain));
-        if (taken) throw bad('Diese Domain ist schon vergeben');
+        if (taken) throw bad('This domain is already taken');
       }
       const loc = (await app.location(lid))!;
       const cur = { ...(loc.settings?.branding ?? {}) };
@@ -349,7 +349,7 @@ export const cloudAccountModule: Module = {
     router.post('/api/cloud/delete', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
       const b = ctx.body ?? {};
-      if (str(b.confirm, 'Bestätigung') !== t.name) throw bad('Zur Bestätigung den Namen deiner Firma genau eintippen');
+      if (str(b.confirm, 'Confirmation') !== t.name) throw bad('To confirm, please type in your company name exactly as it appears');
       const u = (await db.get('SELECT * FROM users WHERE id = ?', ctx.user!.id))!;
       // A password sign-in has to prove itself again; Google-only owners confirm with the name alone.
       if (u.password_set && !(await verifyPasswordAsync(String(b.password ?? '').slice(0, 1024), u.password_hash))) throw bad('Passwort falsch');
@@ -365,8 +365,8 @@ export const cloudAccountModule: Module = {
       }
       const at = new Date(Date.now() + s.self_delete_days * 864e5).toISOString();
       await db.run(`UPDATE cloud_tenants SET deletion_at = ?, deletion_reason = 'self', read_only_since = COALESCE(read_only_since, ?), updated_at = ? WHERE id = ?`, at, now(), now(), t.id);
-      await logCloudEvent(app, t.id, 'deletion_scheduled', `Löschung auf Wunsch des Kunden am ${at.slice(0, 10)}`);
-      await app.services.audit?.({ ctx, action: 'cloud.delete.request', summary: `Löschung am ${at.slice(0, 10)}`, locationId: t.location_id });
+      await logCloudEvent(app, t.id, 'deletion_scheduled', `Deletion at the customer’s request on ${at.slice(0, 10)}`);
+      await app.services.audit?.({ ctx, action: 'cloud.delete.request', summary: `Deletion on ${at.slice(0, 10)}`, locationId: t.location_id });
       await sendCloudMail(app, 'self_delete', t.email, { name: ctx.user!.name, company: t.name, delete_at: new Date(at).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' }), link: appLink(app, '/app/settings/cloud') });
       await syncChildren(app, t);
       const fresh = (await db.get<Tenant>('SELECT * FROM cloud_tenants WHERE id = ?', t.id))!;
@@ -375,7 +375,7 @@ export const cloudAccountModule: Module = {
 
     router.post('/api/cloud/delete/undo', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
-      if (t.deletion_reason !== 'self') throw bad('Es ist keine Löschung auf deinen Wunsch geplant');
+      if (t.deletion_reason !== 'self') throw bad('There are no plans to delete it at your request');
       await db.run(`UPDATE cloud_tenants SET deletion_at = NULL, deletion_reason = '', updated_at = ? WHERE id = ?`, now(), t.id);
       await logCloudEvent(app, t.id, 'deletion_undone', '');
       await app.services.audit?.({ ctx, action: 'cloud.delete.undo', summary: '', locationId: t.location_id });
@@ -386,11 +386,11 @@ export const cloudAccountModule: Module = {
     router.put('/api/cloud/support', 'user', async (ctx) => {
       const t = (await requireTenant(app, ctx));
       const hours = Number(ctx.body?.hours ?? 0);
-      if (![0, 1, 24, 168, 720].includes(hours)) throw bad('Dauer: 0 (aus), 1, 24, 168 oder 720 Stunden');
+      if (![0, 1, 24, 168, 720].includes(hours)) throw bad('Duration: 0 (off), 1, 24, 168 or 720 hours');
       const until = hours ? new Date(Date.now() + hours * 3600_000).toISOString() : null;
       await db.run('UPDATE cloud_tenants SET support_until = ?, updated_at = ? WHERE id = ?', until, now(), t.id);
       await logCloudEvent(app, t.id, 'support_consent', hours ? `${hours} Stunden` : 'widerrufen');
-      await app.services.audit?.({ ctx, action: hours ? 'cloud.support.allow' : 'cloud.support.revoke', summary: hours ? `Support-Zugriff für ${hours} Stunden freigegeben` : 'Support-Zugriff widerrufen', locationId: t.location_id });
+      await app.services.audit?.({ ctx, action: hours ? 'cloud.support.allow' : 'cloud.support.revoke', summary: hours ? `Support access granted for ${hours} hours` : 'Support-Zugriff widerrufen', locationId: t.location_id });
       return tenantSummary(app, (await db.get<Tenant>('SELECT * FROM cloud_tenants WHERE id = ?', t.id))!);
     });
 
@@ -402,7 +402,7 @@ export const cloudAccountModule: Module = {
       const text = (await legalText(app, row, { company: t.name, email: t.email }));
       if (String(ctx.query.get('format')) === 'html') return { __raw: true, status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-disposition': 'attachment; filename="avv.html"' }, body: `<!doctype html><meta charset="utf-8"><title>AVV</title><body style="font-family:sans-serif;max-width:760px;margin:30px auto">${renderMarkdown(text)}</body>` };
       const at = now();
-      const page: PageRow = { id: 'avv', location_id: t.location_id, space_id: '', parent_id: null, position: 0, title: `AVV – ${(await cloudBrand(app))} und ${t.name}`, icon: '', body: text, text: '', version: row.version, trashed_at: null, kb_article_id: null, kb_version: null, created_by: null, created_by_name: '', updated_by: null, updated_by_name: '', created_at: at, updated_at: at };
+      const page: PageRow = { id: 'avv', location_id: t.location_id, space_id: '', parent_id: null, position: 0, title: `AVV – ${(await cloudBrand(app))} and ${t.name}`, icon: '', body: text, text: '', version: row.version, trashed_at: null, kb_article_id: null, kb_version: null, created_by: null, created_by_name: '', updated_by: null, updated_by_name: '', created_at: at, updated_at: at };
       const pdf = (await buildWikiPdf(app, [page], { space: (await cloudBrand(app)), baseUrl: (await app.baseUrl()), author: '' }));
       return { __raw: true, status: 200, headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="avv-v${row.version}.pdf"`, 'cache-control': 'no-store' }, body: Buffer.from(pdf) };
     });
@@ -427,16 +427,16 @@ export const cloudAccountModule: Module = {
       const sub = (await tenantSub(app, t));
       const brand = loc.settings?.branding ?? {};
       const items: { key: string; label: string; hint: string; to: string; done: boolean }[] = [
-        { key: 'company', label: 'Firmendaten ergänzen', hint: 'Adresse und Telefon erscheinen auf Rechnungen und in E-Mails.', to: 'settings/company', done: !!(loc.address || loc.phone) },
-        { key: 'email', label: 'E-Mail-Versand einrichten', hint: 'Damit Nachrichten mit deiner Adresse rausgehen.', to: 'settings/messaging', done: !!loc.settings?.email?.provider && loc.settings.email.provider !== 'log' },
-        { key: 'contacts', label: 'Erste Kontakte anlegen oder importieren', hint: 'Von Hand, per CSV oder aus einem anderen System (Umzug).', to: 'contacts', done: (await stockCount(app, t.location_id, 'contacts')) > 0 },
+        { key: 'company', label: 'Add company details', hint: 'The address and telephone number appear on invoices and in emails.', to: 'settings/company', done: !!(loc.address || loc.phone) },
+        { key: 'email', label: 'Set up email delivery', hint: 'So that messages are sent out with your address on them.', to: 'settings/messaging', done: !!loc.settings?.email?.provider && loc.settings.email.provider !== 'log' },
+        { key: 'contacts', label: 'Create or import your first contacts', hint: 'Manually, via CSV or from another system (migration).', to: 'contacts', done: (await stockCount(app, t.location_id, 'contacts')) > 0 },
       ];
-      if (entitlements(key, (await cloudSettings(app))).users !== 1) items.push({ key: 'team', label: 'Team einladen', hint: 'Unbegrenzt Nutzer – ohne Aufpreis.', to: 'settings/cloud', done: (await memberRows(t)).length > 1 });
+      if (entitlements(key, (await cloudSettings(app))).users !== 1) items.push({ key: 'team', label: 'Team einladen', hint: 'Unlimited users – at no extra cost.', to: 'settings/cloud', done: (await memberRows(t)).length > 1 });
       if (key === 'agency') {
-        items.push({ key: 'branding', label: 'Eigenes Branding festlegen', hint: 'Logo, Farbe und Name für dich und deine Kunden.', to: 'settings/cloud', done: !!(brand.logo_url || brand.color || brand.name) });
-        items.push({ key: 'client', label: 'Ersten Kunden-Account anlegen', hint: 'Jeder Kunde bekommt ein eigenes, getrenntes Konto.', to: 'settings/cloud', done: (await tenantLocationIds(app, t.id)).length > 1 });
+        items.push({ key: 'branding', label: 'Eigenes Branding festlegen', hint: 'A logo, colour scheme and name for you and your customers.', to: 'settings/cloud', done: !!(brand.logo_url || brand.color || brand.name) });
+        items.push({ key: 'client', label: 'Ersten Kunden-Account anlegen', hint: 'Every customer is given their own separate account.', to: 'settings/cloud', done: (await tenantLocationIds(app, t.id)).length > 1 });
       }
-      if (sub?.billing === 'manual' && sub.status === 'trialing') items.push({ key: 'payment', label: 'Tarif und Zahlung wählen', hint: 'Damit nach der Testphase alles weiterläuft.', to: 'settings/cloud', done: false });
+      if (sub?.billing === 'manual' && sub.status === 'trialing') items.push({ key: 'payment', label: 'Select a tariff and payment method', hint: 'To ensure that everything continues to run smoothly after the trial period.', to: 'settings/cloud', done: false });
       return { items, done: items.filter((i) => i.done).length, total: items.length };
     });
 

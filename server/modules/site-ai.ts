@@ -52,7 +52,7 @@ import { siteAiDraftsModule } from './site-ai-drafts.js';
  * (landing page, funnel with steps, multi-page site) – becomes a page plan, then block JSON for every page. Both answers are
  * checked against the site block registry and the account (services/site-ai*.ts) with up to three attempts, shown with a
  * preview and a diff, and applied as a DRAFT only: a new site is created unpublished (modules/site-ai-drafts.ts keeps it off
- * the public web until "Veröffentlichen"), a page or section change lands in the editor as unsaved changes after a restore
+ * the public web until "Publish"), a page or section change lands in the editor as unsaved changes after a restore
  * point was taken. It reuses the gallery's design tokens, the form/calendar/product wiring and the legal page generator.
  * BYOK use "Funnel & Website AI" (`sites`), cost estimate before every request, the KI-Assistent's monthly limit applies.
  * MCP `ghl_site_generate`; the HyperLevel Agent gets it like every MCP tool plus a hint. Docs: docs/site-ai.md.
@@ -64,10 +64,10 @@ const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-I
 const obj = (props: Record<string, any>, required: string[] = []) => ({ type: 'object', properties: props, required, additionalProperties: false });
 
 export const EXAMPLES = [
-  'Landingpage für meinen Malerbetrieb in Köln: kostenloses Angebot für Innenanstrich anfordern.',
-  'Funnel für einen Online-Kurs „Social Media für Handwerker“: Opt-in für ein Gratis-Video, dann Verkaufsseite und Danke-Seite.',
-  'Website für eine Physiotherapie-Praxis mit Leistungen, Team, Kontakt und Online-Terminbuchung.',
-  'Landingpage für ein kostenloses Webinar über Steuern sparen für Selbstständige.',
+  'Landing page for my painting and decorating business in Cologne: request a free quote for interior painting.',
+  'Funnel for an online course entitled ‘Social Media for Tradespeople’: opt-in for a free video, followed by a sales page and a thank-you page.',
+  'Website for a physiotherapy practice, featuring services, the team, contact details and online appointment booking.',
+  'Landing page for a free webinar on saving on tax for the self-employed.',
 ];
 
 interface RunRow {
@@ -96,22 +96,22 @@ interface RunRow {
 const TOOLS: Tool[] = [
   {
     name: 'ghl_site_generate',
-    title: 'Funnel oder Website mit KI entwerfen',
+    title: 'Design a funnel or website using AI',
     description:
-      'Baut aus einer Beschreibung eine Landingpage, einen Funnel (mehrere Schritte) oder eine Website (mehrere Seiten): erst einen Seitenplan, dann die Blöcke jeder Seite – geprüft gegen die Blöcke des Website-Baukastens und die Formulare/Kalender/Produkte des Sub-Accounts (bis zu drei Versuche). Ergebnis: Plan, Seiten mit Abschnitten, Hinweise und Kosten. Mit apply=true wird daraus ein ENTWURF angelegt (nicht öffentlich, bis jemand im Editor „Veröffentlichen“ klickt) – inklusive Design, Formular, Impressum und Datenschutz aus den Firmendaten. Kostet KI-Tokens (Monatslimit des KI-Assistenten; Anbieter unter KI-Anbieter, Verwendung „Funnel & Website AI“).',
+      'Builds a landing page, a funnel (several steps) or a website (several pages) from a description: first a page plan, then the blocks of each page – checked against the blocks of the website builder and the sub-account\'s forms/calendars/products (up to three attempts). Result: plan, pages with sections, notes and cost. With apply=true a DRAFT is created from it (not public until someone clicks "Publish" in the editor) – including design, form, legal notice and privacy policy from the company details. Costs AI tokens (monthly limit of the AI assistant; provider under AI providers, usage "Funnel & Website AI").',
     inputSchema: obj(
       {
         ...LOC,
-        prompt: { type: 'string', description: 'Was gebaut werden soll, z. B. „Landingpage für meinen Malerbetrieb in Köln, Ziel: Angebotsanfragen“' },
-        page_type: { type: 'string', enum: [...PAGE_TYPES], description: 'landing (eine Seite), funnel (Schritte), website (mehrere Seiten); Standard landing' },
-        goal: { type: 'string', enum: [...GOALS], description: 'leads (Formular), booking (Termin), sale (Produkt), info' },
-        business: { type: 'string', description: 'Unternehmen, Branche, Ort' },
-        offer: { type: 'string', description: 'Angebot' },
+        prompt: { type: 'string', description: 'What is to be created, e.g. ‘A landing page for my painting and decorating business in Cologne; aim: to generate enquiries for quotes’' },
+        page_type: { type: 'string', enum: [...PAGE_TYPES], description: 'landing page (one page), funnel (steps), website (several pages); standard landing page' },
+        goal: { type: 'string', enum: [...GOALS], description: 'leads (form), booking (appointment), sale (product), info' },
+        business: { type: 'string', description: 'Company, sector, location' },
+        offer: { type: 'string', description: 'Offer' },
         audience: { type: 'string', description: 'Zielgruppe' },
         tone: { type: 'string', enum: [...TONES] },
         address: { type: 'string', enum: ['du', 'sie'] },
         language: { type: 'string', enum: [...LANGS] },
-        pages: { type: 'string', description: 'Gewünschte Seiten/Schritte, durch Komma getrennt (optional)' },
+        pages: { type: 'string', description: 'Desired pages/steps, separated by commas (optional)' },
         apply: { type: 'boolean', description: 'true: als Entwurf anlegen (Standard: nur Vorschau)' },
       },
       ['location_id', 'prompt'],
@@ -132,7 +132,7 @@ const TOOLS: Tool[] = [
         attempts: r.attempts,
         cost_usd: r.cost_usd,
         applied,
-        hint: applied ? 'Als Entwurf angelegt – nicht öffentlich. Im Editor prüfen und „Veröffentlichen“ klicken.' : 'Nur eine Vorschau. Mit apply=true (oder in der Oberfläche) als Entwurf anlegen.',
+        hint: applied ? 'Saved as a draft – not public. Check it in the editor and click ‘Publish’.' : 'Nur eine Vorschau. Mit apply=true (oder in der Oberfläche) als Entwurf anlegen.',
       };
     },
   },
@@ -158,10 +158,10 @@ export const siteAiModule: Module = {
   register(app) {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
-    Object.assign(PURPOSES, { site_builder: 'Funnel & Website AI', site_writer: 'KI-Texter (Blog, E-Mail)' });
+    Object.assign(PURPOSES, { site_builder: 'Funnel & Website AI', site_writer: 'AI copywriter (blog, email)' });
     const tooMany = limiter(30, HOUR);
     const writable = (ctx: Ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
     const registry = () => new Set(siteBlocks(app).keys());
 
@@ -183,13 +183,13 @@ export const siteAiModule: Module = {
     const system = (rules: string, refs: AccountRefs): SystemBlock[] => [{ text: `${rules}${catalogFor(registry())}`, cache: true }, { text: `KONTO (nur diese IDs gibt es)\n${refsText(refs)}` }];
     const funnelOf = async (ctx: Ctx, fid: string) => {
       const f = parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId)), ['settings']);
-      if (!f) throw notFound('Website/Funnel nicht gefunden');
+      if (!f) throw notFound('Website/funnel not found');
       return f;
     };
     const pagesOf = async (fid: string) => parseRows((await db.all('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', fid)), ['blocks', 'seo', 'layout']);
     const pageOf = async (ctx: Ctx, pid: string) => {
       const p = parseJson((await db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', pid, ctx.locationId)), ['blocks', 'seo', 'layout']);
-      if (!p) throw notFound('Seite nicht gefunden');
+      if (!p) throw notFound('Page not found');
       return p;
     };
     /** Links between pages: the editor stores `page:<id>`, the AI reads and writes `page:<path>`. */
@@ -217,8 +217,8 @@ export const siteAiModule: Module = {
       return rid;
     }
     const gate = async (ctx: Ctx, est: Awaited<ReturnType<typeof estimate>>) => {
-      if (tooMany(ctx.locationId)) throw new HttpError(429, 'Zu viele KI-Entwürfe in kurzer Zeit – bitte in einigen Minuten erneut versuchen.');
-      const ready: string | null = (await app.services.aiReady?.(ctx.locationId)) ?? (app.services.aiRun ? null : 'Der KI-Assistent ist nicht verfügbar.');
+      if (tooMany(ctx.locationId)) throw new HttpError(429, 'Too many AI suggestions in a short space of time – please try again in a few minutes.');
+      const ready: string | null = (await app.services.aiReady?.(ctx.locationId)) ?? (app.services.aiRun ? null : 'The AI assistant is not available.');
       if (ready) throw new HttpError(409, ready);
       if (est.problem) throw new HttpError(409, est.problem);
     };
@@ -230,7 +230,7 @@ export const siteAiModule: Module = {
     const pageEstimate = async (ctx: Ctx, mode: 'page' | 'section', chars: number) => (await estimate(app, ctx.locationId, PURPOSE, ctx.user?.id, estimateTokens({ mode, systemChars: (mode === 'page' ? RULES_BLOCKS : RULES_SECTION).length + catalogFor(registry()).length, userChars: chars })));
 
     router.get('/api/site-ai/status', 'location', async (ctx) => {
-      const reason: string | null = (await app.services.aiReady?.(ctx.locationId)) ?? (app.services.aiRun ? null : 'Der KI-Assistent ist nicht verfügbar.');
+      const reason: string | null = (await app.services.aiReady?.(ctx.locationId)) ?? (app.services.aiRun ? null : 'The AI assistant is not available.');
       const m = (await modelInfo(app, ctx.locationId, PURPOSE, ctx.user?.id));
       return {
         ready: !reason,
@@ -330,11 +330,11 @@ export const siteAiModule: Module = {
       const used = new Set<string>();
       for (const p of pages) JSON.stringify(p.blocks).replace(/"type":"(form|calendar|product)"/g, (_m, t) => (used.add(t), ''));
       const out: string[] = [];
-      if (used.has('form') && !refs.form.length) out.push('Ein Formular (Name, E-Mail, Einwilligung) wird beim Anlegen erstellt – Felder unter „Formulare“ anpassen.');
-      if (used.has('calendar') && !refs.calendar.length) out.push('Es gibt noch keinen Kalender: unter „Kalender“ anlegen und im Block „Kalender“ wählen.');
-      if (used.has('product')) out.push(refs.product.length ? 'Prüfe im Block „Produkt“, ob das richtige Produkt gewählt ist (Stripe muss verbunden sein).' : 'Lege unter „Rechnungen → Produkte“ das Produkt an und wähle es im Block „Produkt“.');
-      if (brief.language === 'en') out.push('Rechtstexte erzeugt HyperLevel auf Deutsch – für eine englische Seite bitte prüfen.');
-      out.push('Texte in [eckigen Klammern] sind Platzhalter: durch echte Angaben ersetzen, keine erfundenen Kundenstimmen veröffentlichen.');
+      if (used.has('form') && !refs.form.length) out.push('A form (name, email, consent) is created when the record is created – customise the fields under ‘Forms’.');
+      if (used.has('calendar') && !refs.calendar.length) out.push('There is no calendar yet: create one under ‘Calendar’ and select ‘Calendar’ in the block.');
+      if (used.has('product')) out.push(refs.product.length ? 'In the ‘Product’ section, check that the correct product has been selected (Stripe must be connected).' : 'Create the product under ‘Invoices → Products’ and select it in the ‘Product’ section.');
+      if (brief.language === 'en') out.push('HyperLevel generates legal texts in German – please check them if they are for an English website.');
+      out.push('Text in [square brackets] is a placeholder: replace it with genuine details; do not publish made-up customer testimonials.');
       return out;
     }
 
@@ -347,7 +347,7 @@ export const siteAiModule: Module = {
       const toId = new Map(siblings.map((p) => [String(p.slug), String(p.id)]));
       const brief = (await briefFor(ctx, ctx.body?.brief, page));
       const prompt = String(ctx.body?.prompt ?? '').trim().slice(0, 2000);
-      if (prompt.length < 6 && briefProblem(brief)) throw bad('Bitte beschreibe kurz, was auf der Seite stehen soll.');
+      if (prompt.length < 6 && briefProblem(brief)) throw bad('Please briefly describe what you would like to appear on the page.');
       const before = currentBlocks(ctx.body?.current_blocks, page.blocks);
       const outline = before.length ? sectionOutline(before) : '';
       const user = `BRIEFING\n${briefText(brief)}\n\nSEITE: ${page.slug} „${page.name}“ der ${f.kind === 'website' ? 'Website' : 'Funnel'} „${f.name}“. Andere Seiten (für page:-Links): ${siblings.map((p) => p.slug).join(', ')}\n${outline ? `BISHERIGE GLIEDERUNG\n${outline}\n` : ''}\nAUFTRAG: ${prompt || 'Schreibe diese Seite passend zum Briefing.'}\n\nAntworte mit {"sections": [...], "summary": "ein Satz"}.`;
@@ -386,10 +386,10 @@ export const siteAiModule: Module = {
       const sectionId = String(ctx.body?.section_id ?? '');
       const preset = SECTION_COMMANDS.find((c) => c.id === ctx.body?.command);
       const command = (preset?.prompt ?? String(ctx.body?.prompt ?? '')).trim().slice(0, 600);
-      if (command.length < 4) throw bad('Was soll mit dem Abschnitt passieren? (z. B. „kürzer“, „FAQ hinzufügen“, „in Du-Form“)');
+      if (command.length < 4) throw bad('What should be done with this section? (e.g. ‘shorten’, ‘add an FAQ’, ‘rewrite in the informal style’)');
       const before = currentBlocks(ctx.body?.current_blocks, page.blocks);
       const sc = sectionContext(before, sectionId);
-      if (!sc) throw bad('Bitte einen Abschnitt der Seite wählen (Seiten ohne Abschnitte: erst „In Abschnitte umwandeln“).');
+      if (!sc) throw bad('Please select a section of the page (for pages without sections: first ‘Convert to sections’).');
       const brief = (await briefFor(ctx, ctx.body?.brief, page));
       const user = `BRIEFING\n${briefText(brief)}\n\nSEITE (Gliederung, >> = gewählter Abschnitt)\n${sc.outline}\nAndere Seiten (für page:-Links): ${siblings.map((p) => p.slug).join(', ')}\n\nGEWÄHLTER ABSCHNITT\n${JSON.stringify(relink(sc.section, toSlug))}\n\nAUFTRAG: ${command}`;
       const est = (await pageEstimate(ctx, 'section', user.length));
@@ -408,7 +408,7 @@ export const siteAiModule: Module = {
           if (c.sections && !c.errors.length) {
             // the H1 rule over the whole page after the change
             const next = applySectionAnswer(before, sectionId, c.sections, mergeSection);
-            if (h1Count(next) > 1) return { errors: ['Die Seite hätte danach mehr als eine H1 – neue Überschriften mit level 2 oder 3, kein zweiter Hero'], warnings: c.warnings };
+            if (h1Count(next) > 1) return { errors: ['The page would then have more than one H1 – new headings at level 2 or 3, no second hero'], warnings: c.warnings };
           }
           return { value: c.sections ? { sections: c.sections, summary: c.summary } : undefined, errors: c.errors, warnings: c.warnings };
         },
@@ -424,7 +424,7 @@ export const siteAiModule: Module = {
     // --- runs, preview -----------------------------------------------------------------------------------------------------
     const runOf = async (ctx: Ctx, rid: string) => {
       const r = (await db.get<RunRow>('SELECT * FROM site_ai_runs WHERE id = ? AND location_id = ?', rid, ctx.locationId));
-      if (!r) throw notFound('KI-Entwurf nicht gefunden');
+      if (!r) throw notFound('AI draft not found');
       return r;
     };
     router.get('/api/site-ai/runs', 'location', async (ctx) => {
@@ -448,7 +448,7 @@ export const siteAiModule: Module = {
       if (r.mode === 'site') {
         const pages: DraftPage[] = res.pages ?? [];
         const page = pages.find((p) => p.slug === ctx.query.get('page')) ?? pages[0];
-        if (!page) throw notFound('Seite nicht gefunden');
+        if (!page) throw notFound('Page not found');
         const t = styleOf(res.plan?.style) ?? styleOf('agentur')!;
         const w: Wiring = { firma: res.plan?.site_name ?? '', form_id: '', calendar_slug: '', product_id: '', collections: new Map(), pages: new Map(pages.map((p) => [p.slug, p.slug])), now: new Date() };
         const kind = json<any>(r.brief, {}).page_type === 'website' ? 'website' : 'funnel';
@@ -457,7 +457,7 @@ export const siteAiModule: Module = {
         out = (await renderPage(app, funnel, { id: page.slug, name: page.name, slug: page.slug, seo: page.seo, layout: {}, blocks: cleanBlocks(wireBlocks(withRefSlots(page.blocks), w)) }, page.slug === pages[0].slug, { preview: true, pages: list }));
       } else {
         const page = r.page_id ? parseJson((await db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', r.page_id, ctx.locationId)), ['blocks', 'seo', 'layout']) : null;
-        if (!page) throw notFound('Seite nicht gefunden');
+        if (!page) throw notFound('Page not found');
         const f = await funnelOf(ctx, page.funnel_id);
         // a section command shows the sections it changes or adds – the rest of the page is as before
         const changed = new Set<string>((res.diff?.sections ?? []).filter((d: any) => d.change === 'new' || d.change === 'changed').map((d: any) => String(d.id)));
@@ -480,7 +480,7 @@ export const siteAiModule: Module = {
     router.post('/api/site-ai/runs/:id/apply', 'location', async (ctx) => {
       writable(ctx);
       const r = (await runOf(ctx, ctx.params.id));
-      if (r.mode === 'site' && r.status === 'applied') throw new HttpError(409, 'Dieser KI-Entwurf wurde schon angelegt.');
+      if (r.mode === 'site' && r.status === 'applied') throw new HttpError(409, 'This AI draft has already been created.');
       return r.mode === 'site' ? createSite(ctx, r) : applyToPage(ctx, r);
     });
 
@@ -489,7 +489,7 @@ export const siteAiModule: Module = {
       const brief = cleanBrief(json(r.brief, {}));
       const plan: Plan = res.plan;
       const pages: DraftPage[] = res.pages ?? [];
-      if (!plan || !pages.length) throw new HttpError(409, 'Kein Entwurf gespeichert.');
+      if (!plan || !pages.length) throw new HttpError(409, 'No draft has been saved.');
       const loc = ctx.locationId;
       const t = styleOf(plan.style) ?? styleOf('agentur')!;
       const kind = brief.page_type === 'website' ? 'website' : 'funnel';
@@ -523,7 +523,7 @@ export const siteAiModule: Module = {
             wiring.form_id = form.id;
             createdForm = true;
           } catch (e) {
-            notes.push(`Das Formular konnte nicht angelegt werden (${(e as Error).message}): wähle in den Formular-Blöcken ein Formular aus.`);
+            notes.push(`The form could not be created (${(e as Error).message}): select a form from the form blocks.`);
           }
         }
         await db.update('funnels', fid, { settings: siteSettings(t, wiring, pages, kind) });
@@ -547,8 +547,8 @@ export const siteAiModule: Module = {
         } catch (e) {
           notes.push((e as Error).message);
         }
-        if (!legal.applied) notes.push('Impressum und Datenschutz enthalten noch Platzhalter: trage unter „Einwilligung & Recht“ die Firmendaten ein und erzeuge die Texte dort mit einem Klick.');
-        if (needs.calendar && !wiring.calendar_slug) notes.push('Lege unter „Kalender“ einen Kalender an und wähle ihn im Block „Kalender“.');
+        if (!legal.applied) notes.push('The legal notice and privacy policy still contain placeholders: enter your company details under ‘Consent & Legal’ and generate the text there with a single click.');
+        if (needs.calendar && !wiring.calendar_slug) notes.push('Create a calendar under ‘Calendar’ and select it in the ‘Calendar’ block.');
         await db.run(`UPDATE site_ai_runs SET status = 'applied', applied_funnel_id = ?, applied_at = ? WHERE id = ?`, fid, now(), r.id);
         await auditLog(app, ctx, loc, 'site_ai.apply', `KI-Entwurf „${plan.site_name}“ als unveröffentlichte ${kind === 'website' ? 'Website' : 'Funnel'} angelegt`, fid);
         const out = (await db.get('SELECT * FROM funnels WHERE id = ?', fid))!;
@@ -561,7 +561,7 @@ export const siteAiModule: Module = {
           wiring: { form_id: wiring.form_id, form_created: createdForm, calendar_slug: wiring.calendar_slug },
           legal,
           notes: [...(res.notes ?? []), ...notes],
-          message: 'Als Entwurf angelegt – nicht öffentlich, bis du im Editor „Veröffentlichen“ klickst.',
+          message: 'Saved as a draft – not public until you click ‘Publish’ in the editor.',
         };
       } catch (e) {
         await db.run('DELETE FROM funnels WHERE id = ?', fid);
@@ -573,17 +573,17 @@ export const siteAiModule: Module = {
     async function applyToPage(ctx: Ctx, r: RunRow) {
       const res = json<any>(r.result, {});
       const page = r.page_id ? (await pageOf(ctx, r.page_id)) : null;
-      if (!page) throw new HttpError(409, 'Die Seite gibt es nicht mehr.');
+      if (!page) throw new HttpError(409, 'That page no longer exists.');
       const current = currentBlocks(ctx.body?.current_blocks, page.blocks);
       let blocks: Block[] = res.blocks ?? [];
       if (r.mode === 'section') {
-        if (!current.some((b) => b.id === r.section_id)) throw new HttpError(409, 'Den Abschnitt gibt es auf der Seite nicht mehr – bitte den Befehl noch einmal ausführen.');
+        if (!current.some((b) => b.id === r.section_id)) throw new HttpError(409, 'That section is no longer on the page – please run the command again.');
         blocks = applySectionAnswer(current, String(r.section_id), res.sections ?? [], mergeSection);
       }
       blocks = cleanBlocks(blocks);
       const point = (await app.services.siteAiDrafts?.restorePoint(ctx, { page, blocks: current, runId: r.id, label: r.mode === 'section' ? `Vor KI: ${r.prompt.slice(0, 60)}` : 'Vor KI-Seitenentwurf' }));
       await db.run(`UPDATE site_ai_runs SET status = 'applied', applied_at = ? WHERE id = ?`, now(), r.id);
-      return { ok: true, mode: r.mode, page_id: page.id, blocks, restore_point_id: point?.id ?? null, diff: diffPage(current, blocks), message: 'Im Editor übernommen – noch nicht gespeichert. „Speichern“ macht die Änderung live, der Wiederherstellungspunkt holt den alten Stand zurück.' };
+      return { ok: true, mode: r.mode, page_id: page.id, blocks, restore_point_id: point?.id ?? null, diff: diffPage(current, blocks), message: 'Changes have been applied in the editor – but not yet saved. Clicking ‘Save’ makes the changes live; the restore point reverts to the previous state.' };
     }
 
     // --- the HyperLevel Agent ---------------------------------------------------------------------------------------------------
@@ -593,7 +593,7 @@ export const siteAiModule: Module = {
         i.automatic
           ? ''
           : [
-              '# Funnels & Websites mit KI',
+              '# Funnels & Websites with AI',
               'Soll eine Landingpage, ein Funnel oder eine Website entstehen („bau mir eine Landingpage für …“): ghl_site_generate mit prompt (und page_type, goal, language, falls bekannt). Zeig der Person Plan, Seiten, Hinweise und Kosten; erst nach ihrem Okay mit apply=true – das legt einen unveröffentlichten Entwurf an, den sie im Editor prüft und selbst veröffentlicht. Erfinde keine Fakten, Preise oder Kundenstimmen.',
             ].join('\n'),
     ];

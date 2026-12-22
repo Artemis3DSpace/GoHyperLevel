@@ -260,9 +260,9 @@ export function cleanSettings(b: any, cur: CloudSettings): CloudSettings {
   }
   if (b.grace_days !== undefined) s.grace_days = int(b.grace_days, 'Kulanzzeit (Tage)', 0, 60);
   if (b.retention_days !== undefined) s.retention_days = int(b.retention_days, 'Aufbewahrung im Nur-Lesen-Modus (Tage)', 1, 365);
-  if (b.deletion_notice_days !== undefined) s.deletion_notice_days = int(b.deletion_notice_days, 'Frist bis zur Löschung (Tage)', 1, 90);
-  if (b.self_delete_days !== undefined) s.self_delete_days = int(b.self_delete_days, 'Frist bei eigener Löschung (Tage)', 0, 60);
-  if (b.signups_per_ip_hour !== undefined) s.signups_per_ip_hour = int(b.signups_per_ip_hour, 'Anmeldungen pro Stunde und Adresse', 1, 100);
+  if (b.deletion_notice_days !== undefined) s.deletion_notice_days = int(b.deletion_notice_days, 'Time until deletion (days)', 1, 90);
+  if (b.self_delete_days !== undefined) s.self_delete_days = int(b.self_delete_days, 'Time for self-deletion (days)', 0, 60);
+  if (b.signups_per_ip_hour !== undefined) s.signups_per_ip_hour = int(b.signups_per_ip_hour, 'Sign-ups per hour and address', 1, 100);
   if (b.agency_max_clients !== undefined) s.agency_max_clients = int(b.agency_max_clients, 'Kunden-Accounts (0 = unbegrenzt)', 0, 100_000);
   if (b.extra_blocked_domains !== undefined) {
     const list = (Array.isArray(b.extra_blocked_domains) ? b.extra_blocked_domains : String(b.extra_blocked_domains).split(/[\s,;]+/)).map((x: unknown) => String(x).trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
@@ -272,15 +272,15 @@ export function cleanSettings(b: any, cur: CloudSettings): CloudSettings {
   if (b.cloud_domain !== undefined) {
     const raw = String(b.cloud_domain ?? '').trim();
     s.cloud_domain = normalizeDomainLoose(raw);
-    if (raw && !s.cloud_domain) throw new Error('Cloud-Domain: bitte nur den Domain-Namen angeben, z. B. cloud.example.com');
+    if (raw && !s.cloud_domain) throw new Error('Cloud domain: please give the domain name only, e.g. cloud.example.com');
   }
   if (b.mail_location_id !== undefined) s.mail_location_id = text(b.mail_location_id, 'Absender-Sub-Account', 60);
   if (b.default_snapshot_id !== undefined) s.default_snapshot_id = text(b.default_snapshot_id, 'Snapshot', 60);
   if (b.status_url !== undefined) s.status_url = url(b.status_url, 'Status-Seite');
-  if (b.docs_url !== undefined) s.docs_url = url(b.docs_url, 'Link zur Selbst-Hosting-Anleitung');
+  if (b.docs_url !== undefined) s.docs_url = url(b.docs_url, 'Link to the self-hosting guide');
   if (b.support_email !== undefined) {
     s.support_email = text(b.support_email, 'Support-E-Mail', 200);
-    if (s.support_email && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(s.support_email)) throw new Error('Support-E-Mail ist ungültig');
+    if (s.support_email && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(s.support_email)) throw new Error('The support email is not valid');
   }
   if (b.price_note !== undefined) s.price_note = b.price_note === 'gross' ? 'gross' : b.price_note === 'none' ? 'none' : 'net';
   if (b.operator && typeof b.operator === 'object') {
@@ -397,6 +397,6 @@ export const CANCEL_REASONS: Record<string, string> = {
   features: 'Es fehlt eine Funktion',
   switched: 'Zu einem anderen Anbieter gewechselt',
   selfhost: 'Ich hoste selbst',
-  not_needed: 'Brauche ich nicht mehr',
+  not_needed: 'Bralsoe me not more',
   other: 'Anderer Grund',
 };

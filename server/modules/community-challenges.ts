@@ -49,7 +49,7 @@ const CSS = `<style>
 </style>`;
 
 export const communityChallengesModule: Module = {
-  name: 'community-challenges',
+  name: 'community challenges',
   migrations: [
     [
       '001-init',
@@ -95,12 +95,12 @@ export const communityChallengesModule: Module = {
     ui.head.push(() => CSS);
     const mustGroup = async (loc: string, gid: string) => {
       const g = (await getGroup(app, loc, gid));
-      if (!g) throw notFound('Gruppe nicht gefunden');
+      if (!g) throw notFound('Group not found');
       return g as unknown as { id: string; location_id: string; name: string; [k: string]: any };
     };
     const mustChallenge = async (loc: string, cid: string) => {
       const c = (await challengeById(app, loc, cid));
-      if (!c) throw notFound('Challenge nicht gefunden');
+      if (!c) throw notFound('Challenge not found');
       return c;
     };
 
@@ -120,7 +120,7 @@ export const communityChallengesModule: Module = {
       ...(await challengeCounts(app, c.id)),
       ...(withTasks ? { tasks: (await tasksOf(app, c.id)), board: (await asyncMap((await challengeBoard(app, c.id, 20)), async (r) => ({ ...r, name: (await nameOf(c.location_id, r.contact_id)) }))) } : {}),
     });
-    const nameOf = async (loc: string, cid: string) => (await db.get<{ display_name: string }>('SELECT display_name FROM community_profiles WHERE location_id = ? AND contact_id = ?', loc, cid))?.display_name ?? 'Mitglied';
+    const nameOf = async (loc: string, cid: string) => (await db.get<{ display_name: string }>('SELECT display_name FROM community_profiles WHERE location_id = ? AND contact_id = ?', loc, cid))?.display_name ?? 'Member';
     const saveTasks = async (c: Challenge, input: unknown) => {
       const tasks = cleanTasks(input, totalDays(c));
       await db.tx(async () => {
@@ -223,7 +223,7 @@ export const communityChallengesModule: Module = {
         `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'challenges')}<div class="crumb"><a href="${kit.gHref(p, g)}/challenges">Alle Challenges</a></div>
 <div class="cm-grid"><section>
 ${flash.ok ? `<div class="cm-ok" role="status">${escapeHtml(flash.ok)}</div>` : ''}${flash.error ? `<div class="cm-err" role="alert">${escapeHtml(flash.error)}</div>` : ''}
-<div class="cm-box"><h1 style="margin:0 0 4px">${escapeHtml(c.emoji || '🔥')} ${escapeHtml(c.title)}</h1><div class="muted small">${escapeHtml(range(c))} · ${totalDays(c)} Tage · Ziel: ${c.goal_days} Check-ins${dayNo ? ` · heute ist Tag ${dayNo}` : ''}</div>
+<div class="cm-box"><h1 style="margin:0 0 4px">${escapeHtml(c.emoji || '🔥')} ${escapeHtml(c.title)}</h1><div class="muted small">${escapeHtml(range(c))} · ${totalDays(c)} Tage · Ziel: ${c.goal_days} Check-ins${dayNo ? ` · Today is day ${dayNo}` : ''}</div>
 ${c.description ? `<div class="prose" style="margin-top:10px">${await kit.renderText(p, c.description, false)}</div>` : ''}</div>
 <div class="cm-box">${me ? `<div class="cm-pr"><div><b>${me.checkins}</b><span class="muted small">von ${c.goal_days} Tagen</span></div><div><b>${me.streak}</b><span class="muted small">in Folge</span></div>${rank ? `<div><b>#${rank}</b><span class="muted small">Platz</span></div>` : ''}</div>` : ''}
 <div class="cm-days" role="img" aria-label="Deine Tage">${(await dayStates(app, c, m.contact.id, today)).map((d) => `<span class="cm-day ${d.state}" title="Tag ${d.n}: ${escapeHtml(tasks.get(d.n)?.title ?? '')}">${d.n}</span>`).join('')}</div>
@@ -238,14 +238,14 @@ ${notes.length ? `<div class="cm-box"><h3>Aus der Gruppe</h3>${(await asyncMap(n
     const withChallenge = (ctx: any, fn: (p: PortalCtx, m: PortalMember, g: any, c: Challenge) => any) =>
       kitOf(app).withGroup(ctx, async (p, m, g) => {
         const c = (await challengeById(app, p.locationId, ctx.params.cid));
-        if (!c || c.group_id !== g.id || (c.status === 'draft' && !CAN.moderate(kitOf(app).roleOf(g, m.contact.id)))) return kitOf(app).errorPage(p, m, 'Diese Challenge gibt es nicht.', 404);
+        if (!c || c.group_id !== g.id || (c.status === 'draft' && !CAN.moderate(kitOf(app).roleOf(g, m.contact.id)))) return kitOf(app).errorPage(p, m, 'This challenge doesn’t exist.', 404);
         return fn(p, m, g, c);
       });
 
     router.get('/portal/:p/community/g/:group/challenges/:cid', 'public', (ctx) =>
       withChallenge(ctx, (p, m, g, c) => {
         const ok = ctx.query.get('ok');
-        return detail(p, m, g, c, { ok: ok === 'checkin' ? 'Check-in gespeichert – stark!' : ok === 'done' ? 'Geschafft! Du hast die Challenge abgeschlossen. 🎉' : ok === 'join' ? 'Du bist dabei!' : undefined });
+        return detail(p, m, g, c, { ok: ok === 'checkin' ? 'Check-in saved – brilliant!' : ok === 'done' ? 'Well done! You’ve completed the challenge. 🎉' : ok === 'join' ? 'Du bist dabei!' : undefined });
       }),
     );
     router.post('/portal/:p/community/g/:group/challenges/:cid/join', 'public', (ctx) =>

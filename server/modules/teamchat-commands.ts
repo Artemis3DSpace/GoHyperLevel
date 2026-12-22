@@ -147,8 +147,8 @@ export const teamchatCommandsModule: Module = {
       if (!rows.length) throw notFound(`No contact found matching “${q}”`);
       const exact = rows.filter((c) => name(c).toLowerCase() === q.toLowerCase());
       const pick = rows.length === 1 ? rows[0] : exact.length === 1 ? exact[0] : null;
-      if (!pick) return { command: 'kontakt', choices: rows.map((c) => ({ id: c.id, label: name(c), sub: [c.company, c.email].filter(Boolean).join(' · ') })) };
-      return { command: 'kontakt', message: (await post(ctx, ch, `👤 Contact: [${label(name(pick))}](card:contact:${pick.id})`, threadId, { command: 'kontakt', contact_id: pick.id })) };
+      if (!pick) return { command: 'contact', choices: rows.map((c) => ({ id: c.id, label: name(c), sub: [c.company, c.email].filter(Boolean).join(' · ') })) };
+      return { command: 'contact', message: (await post(ctx, ch, `👤 Contact: [${label(name(pick))}](card:contact:${pick.id})`, threadId, { command: 'contact', contact_id: pick.id })) };
     };
 
     // --- /agent ------------------------------------------------------------------------------------------------
@@ -262,7 +262,7 @@ export const teamchatCommandsModule: Module = {
         const cmd = m[1].toLowerCase();
         if (ctx.scope === 'read') throw new HttpError(403, 'This connection is read-only');
         if (cmd === 'task' || cmd === 'aufgabe') return (await aufgabe(ctx, ch, m[2], threadId));
-        if (cmd === 'contact' || cmd === 'kontakt') return kontakt(ctx, ch, m[2], threadId);
+        if (cmd === 'contact' || cmd === 'contact') return kontakt(ctx, ch, m[2], threadId);
         return agent(ctx, ch, m[2], threadId);
       },
     };

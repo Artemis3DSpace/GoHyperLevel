@@ -8,7 +8,7 @@
  * - SAVE: remembers every Blob the page turns into an object URL and catches the click on the hidden download link the editor
  *   creates when it saves; a file of the editor's own kind goes to HyperLevel (postMessage) instead of the download folder, anything
  *   else (a PDF export of a document …) is downloaded as usual and announced to HyperLevel, which offers to keep it.
- * - "Speichern" in HyperLevel presses Ctrl/Cmd+S in the editor (Ctrl/Cmd+Shift+S – Save As – for the spreadsheet editor, which saves a
+ * - "Save" in HyperLevel presses Ctrl/Cmd+S in the editor (Ctrl/Cmd+Shift+S – Save As – for the spreadsheet editor, which saves a
  *   dropped file only that way) – the editor's own save, caught as above. The presentation editor saves its native format
  *   (.deckcraft); HyperLevel converts it to .pptx with the engine.
  *

@@ -5,7 +5,7 @@ import { formatInTz } from '../core/time.js';
 import type { Member, Portal } from './portal.js';
 
 /**
- * "Meine Termine" in the customer portal (HighLevel parity, docs/booking.md#appointments-in-the-customer-portal): the customer sees
+ * "My appointments" in the customer portal (HighLevel parity, docs/booking.md#appointments-in-the-customer-portal): the customer sees
  * their upcoming and recent appointments with time, place or video link and the appointment's own page to reschedule or cancel
  * (the calendar's rules and cutoffs apply there), and books a new one – the active booking calendars and service menus of the
  * sub-account. A contact with an appointment may log in to the portal. Read-only here; every change goes through /book/manage.
@@ -29,7 +29,7 @@ const HEAD = `<style>
 .ap-tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;text-decoration:none;color:inherit;display:block}.ap-tile:hover{border-color:var(--brand)}
 @media (max-width:600px){.ap-link span{display:none}}
 </style>`;
-const STATUS: Record<string, string> = { confirmed: 'Bestätigt', showed: 'Wahrgenommen', noshow: 'Nicht erschienen', cancelled: 'Abgesagt' };
+const STATUS: Record<string, string> = { confirmed: 'Confirmed', showed: 'Wahrgenommen', noshow: 'Not published', cancelled: 'Abgesagt' };
 
 export const portalAppointmentsModule: Module = {
   name: 'portal-appointments',
@@ -107,7 +107,7 @@ export const portalAppointmentsModule: Module = {
 ${upcoming.length ? upcoming.map((a) => card(a, false)).join('') : '<div class="panel empty"><p class="muted">Gerade steht kein Termin an.</p></div>'}
 ${book ? `<h2 class="ap-h" style="margin-top:28px">${ICON} Neuen Termin buchen</h2><div class="ap-grid">${book}</div>` : ''}
 ${past.length ? `<h2 style="margin-top:28px">Vergangene Termine</h2>${past.map((a) => card(a, true)).join('')}` : ''}`;
-      return k.page(p, { title: 'Meine Termine', body, member: m });
+      return k.page(p, { title: 'My appointments', body, member: m });
     });
   },
 };

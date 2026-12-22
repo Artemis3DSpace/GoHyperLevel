@@ -28,7 +28,7 @@ const TRIGGERS: TriggerMeta[] = [
     summary: 'A contact now meets the criteria for a segment (e.g. they clicked on the email but did not make a purchase).',
     doc: 'Applies to segments with ‘Monitor joins and exits’. Membership is recalculated every few minutes; anyone joining triggers the workflow. When the workflow is activated, existing members are merely noted – they do not trigger anything. Empty segment ID = any monitored segment. {{event.segmentName}} refers to the segment.',
     fields: [{ key: 'segment_id', label: 'Segment-ID', type: 'text', help: 'From campaigns → segments; blank = every observed segment' }],
-    sample: { segmentId: 's1', segmentName: 'Interessenten ohne Kauf' },
+    sample: { segmentId: 's1', segmentName: 'Prospective buyers who do not intend to purchase' },
     keywords: 'segment beitritt eintritt zielgruppe verhalten',
   },
   {
@@ -38,7 +38,7 @@ const TRIGGERS: TriggerMeta[] = [
     summary: 'A contact no longer meets the criteria for a segment (e.g. has made a purchase).',
     doc: 'The counterpart to ‘join a segment’ for segments with ‘monitor joins and exits’. Typically: to exit a queue as soon as someone is no longer part of the target group.',
     fields: [{ key: 'segment_id', label: 'Segment-ID', type: 'text', help: 'Blank = every observed segment' }],
-    sample: { segmentId: 's1', segmentName: 'Interessenten ohne Kauf' },
+    sample: { segmentId: 's1', segmentName: 'Prospective buyers who do not intend to purchase' },
     keywords: 'segment austritt verlassen zielgruppe',
   },
 ];
@@ -55,7 +55,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_list_segments',
     title: 'Segmente',
-    description: 'Gespeicherte Verhaltens-Segmente eines Projekts mit Mitgliederzahl und einer Beschreibung in Klartext. Segmente lassen sich als Zielgruppe von Kampagnen (filter.segment_id) und als Auslöser von Workflows (Segment-Beitritt) verwenden.',
+    description: 'Saved behavioural segments for a project, including the number of members and a plain-text description. Segments can be used as target audiences for campaigns (filter.segment_id) and as triggers for workflows (segment join).',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (call, a) => {
@@ -65,8 +65,8 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_segment_count',
-    title: 'Segment zählen',
-    description: `Zählt live, wie viele Kontakte ein Segment (segment_id) oder eine noch nicht gespeicherte Definition treffen, mit Beispielkontakten. ${DEFINITION_HELP}`,
+    title: 'Count segments',
+    description: `Counts in real time how many contacts match a segment (segment_id) or a definition that has not yet been saved, using example contacts. ${DEFINITION_HELP}`,
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, segment_id: { type: 'string' }, definition: { type: 'object' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (call, a) => {
@@ -74,15 +74,15 @@ const TOOLS: Tool[] = [
         const s = await call.api('GET', `/api/segments/${encodeURIComponent(a.segment_id)}/contacts?limit=10`, { location: a.location_id });
         return { count: s.total, summary: s.summary, sample: s.contacts };
       }
-      if (!a.definition) throw new Error('segment_id oder definition angeben');
+      if (!a.definition) throw new Error('Specify the segment_id or definition');
       return call.api('POST', '/api/segments/count', { location: a.location_id, body: { definition: a.definition } });
     },
   },
   {
     name: 'ghl_save_segment',
-    title: 'Segment speichern',
-    description: `Legt ein Segment an (ohne id) oder ändert es. watch:true startet Workflows mit dem Auslöser „Segment-Beitritt“ bzw. „-Austritt“. ${DEFINITION_HELP}`,
-    inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, id: { type: 'string', description: 'Segment ändern statt neu anlegen' }, name: { type: 'string' }, description: { type: 'string' }, definition: { type: 'object' }, watch: { type: 'boolean' } }, additionalProperties: false },
+    title: 'Save segment',
+    description: `Creates a segment (without id) or changes it. watch:true starts workflows with the trigger "segment join" or "segment leave". ${DEFINITION_HELP}`,
+    inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, id: { type: 'string', description: 'Change a segment rather than create a new one' }, name: { type: 'string' }, description: { type: 'string' }, definition: { type: 'object' }, watch: { type: 'boolean' } }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     run: async (call, a) => {
       const body: Record<string, unknown> = {};
@@ -167,8 +167,8 @@ export const mkSegmentsModule: Module = {
     router.post('/api/segments', 'location', async (ctx) => {
       const name = str(ctx.body?.name, 'Name', { required: true, max: 120 });
       const def = cleanDefinition(ctx.body?.definition);
-      if (((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM mk_segments WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= 200) throw bad('Höchstens 200 Segmente');
-      const row = { id: id(), location_id: ctx.locationId, name, description: str(ctx.body?.description, 'Beschreibung', { max: 500 }), definition: def, watch: ctx.body?.watch ? 1 : 0, count: (await countMembers(app, ctx.locationId, def)), counted_at: now(), created_at: now(), updated_at: now() };
+      if (((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM mk_segments WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= 200) throw bad('A maximum of 200 segments');
+      const row = { id: id(), location_id: ctx.locationId, name, description: str(ctx.body?.description, 'Description', { max: 500 }), definition: def, watch: ctx.body?.watch ? 1 : 0, count: (await countMembers(app, ctx.locationId, def)), counted_at: now(), created_at: now(), updated_at: now() };
       await db.insert('mk_segments', row);
       return (await out((await getSegment(app, ctx.locationId, row.id))!));
     });
@@ -182,12 +182,12 @@ export const mkSegmentsModule: Module = {
       if (!s) throw notFound();
       const patch: Record<string, any> = { updated_at: now() };
       if (ctx.body?.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 120 });
-      if (ctx.body?.description !== undefined) patch.description = str(ctx.body.description, 'Beschreibung', { max: 500 });
+      if (ctx.body?.description !== undefined) patch.description = str(ctx.body.description, 'Description', { max: 500 });
       if (ctx.body?.definition !== undefined) {
         const def = cleanDefinition(ctx.body.definition);
         // A segment must not point at itself, directly or through others (checked when it is compiled).
         const text = JSON.stringify(def);
-        if (text.includes(`"segment_id":"${s.id}"`)) throw bad('Ein Segment kann sich nicht selbst enthalten');
+        if (text.includes(`"segment_id":"${s.id}"`)) throw bad('A segment cannot contain itself');
         patch.definition = def;
         patch.count = await countMembers(app, ctx.locationId, def, new Date(), [s.id]);
         patch.counted_at = now();
@@ -209,11 +209,11 @@ export const mkSegmentsModule: Module = {
       const s = (await getSegment(app, ctx.locationId, ctx.params.id));
       if (!s) return { ok: true };
       const used = (await db.get<{ name: string }>(`SELECT name FROM campaigns WHERE location_id = ? AND status IN ('draft', 'scheduled', 'sending') AND json_extract(filter, '$.segment_id') = ? LIMIT 1`, ctx.locationId, s.id));
-      if (used) throw bad(`Das Segment wird von der Kampagne „${used.name}“ verwendet`);
+      if (used) throw bad(`This segment is used by the “${used.name}” campaign`);
       const wf = (await db.get<{ name: string }>(`SELECT name FROM workflows WHERE location_id = ? AND status = 'active' AND json_extract(trigger, '$.config.segment_id') = ? LIMIT 1`, ctx.locationId, s.id));
-      if (wf) throw bad(`Das Segment startet den Workflow „${wf.name}“`);
+      if (wf) throw bad(`The segment starts the ‘${wf.name}’ workflow`);
       const inOther = (await db.get<{ name: string }>(`SELECT name FROM mk_segments WHERE location_id = ? AND id != ? AND definition LIKE ? LIMIT 1`, ctx.locationId, s.id, `%"segment_id":"${s.id}"%`));
-      if (inOther) throw bad(`Das Segment ist Teil von „${inOther.name}“`);
+      if (inOther) throw bad(`The segment is part of “${inOther.name}”`);
       await db.run('DELETE FROM mk_segments WHERE id = ? AND location_id = ?', s.id, ctx.locationId);
       return { ok: true };
     });
@@ -259,7 +259,7 @@ export const mkSegmentsModule: Module = {
       for (const cid of left) if ((await db.get('SELECT 1 FROM contacts WHERE id = ? AND location_id = ?', cid, s.location_id))) app.events.emit(s.location_id, 'segment.left', { contactId: cid, segmentId: s.id, segmentName: s.name });
       return { entered: entered.length, left: left.length };
     };
-    /** For tests and the "jetzt prüfen" case: runs the watcher over the watched segments at once. */
+    /** For tests and the "Check now" case: runs the watcher over the watched segments at once. */
     /** The watched segments, the one looked at longest ago first – with a fixed order the same 40 would be checked forever and the rest never. */
     const watched = async (locationId?: string) =>
       parseRows((await db.all(`SELECT * FROM mk_segments WHERE watch = 1${locationId ? ' AND location_id = ?' : ''} ORDER BY COALESCE(counted_at, ''), updated_at LIMIT ${WATCH_PER_RUN}`, ...(locationId ? [locationId] : []))), ['definition']) as SegmentRow[];

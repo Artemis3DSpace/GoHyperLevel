@@ -7,7 +7,7 @@ import { checkStatic, validateEmail, type Check } from './mk-validate.js';
 import type { DnsResolver } from './umzug-mailcheck.js';
 
 /**
- * List hygiene: addresses that keep failing softly (full mailbox, server trouble) are put on "Nicht stören" after a few
+ * List hygiene: addresses that keep failing softly (full mailbox, server trouble) are put on "Do not disturb" after a few
  * tries; contacts who got mail for months without ever opening it form the sunset segment; addresses are checked in the
  * background (syntax, domain, disposable, role) and the verdict is stored per contact for the campaigns to read.
  */
@@ -24,7 +24,7 @@ export interface Suspect {
 
 /**
  * Contacts with `limit` or more soft bounces (activity "email.failed" – the provider could not deliver and will not try again)
- * within 90 days and no mail that arrived or was opened after the last one. Contacts already on "Nicht stören" are left out.
+ * within 90 days and no mail that arrived or was opened after the last one. Contacts already on "Do not disturb" are left out.
  */
 export async function softBounceSuspects(app: App, locationId: string, limit: number): Promise<Suspect[]> {
   const since = new Date(Date.now() - SOFT_WINDOW_DAYS * 864e5).toISOString();
@@ -50,7 +50,7 @@ export async function softBounceSuspects(app: App, locationId: string, limit: nu
   return out;
 }
 
-/** Puts contacts on "Nicht stören" with a note in their activity log. Returns how many were changed. */
+/** Puts contacts on "Do not disturb" with a note in their activity log. Returns how many were changed. */
 export async function suppress(app: App, locationId: string, contactIds: string[], why: string): Promise<number> {
   let n = 0;
   for (const cid of contactIds) {

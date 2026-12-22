@@ -186,7 +186,7 @@ async function tregRequest(
     if (res.status === 402) throw new HttpError(402, `Treg: spend ceiling refused the provider call (402)${suffix}`);
     if (res.status === 404) throw new HttpError(502, `Treg: endpoint or method not available (404)${suffix}`);
     if (res.status === 429) throw new HttpError(429, `Treg: too many requests – try again later${suffix}`);
-    throw new HttpError(502, `Treg answered ${res.status}${suffix}`);
+    throw new HttpError(502, `Treg replied ${res.status}${suffix}`);
   }
   return { data, headers: (res.headers ?? {}) as Record<string, any>, status: res.status };
 }
@@ -212,7 +212,7 @@ function normalizePerson(rawRow: unknown, index: number, provider: string): Json
   const email = textOf(raw, ['email', 'work_email', 'email_address', 'contact_email'], 300);
   const companyDomain =
     cleanDomain(firstValue(raw, ['company_domain', 'organization_domain', 'organization.primary_domain', 'organization.domain', 'org_domain'])) ||
-    domainFromUrl(firstValue(raw, ['organization.website_url', 'organization.website', 'company_website', 'website']));
+    domainFromUrl(firstValue(raw, ['organization.website_url', 'organisation.website', 'company_website', 'website']));
   const sourceId = textOf(raw, ['id', 'person_id', 'profile_id', 'linkedin_uid'], 160);
   return {
     key: hashKey('people', provider, [sourceId || linkedin || email || name || `row-${index}`, companyDomain]),
@@ -221,7 +221,7 @@ function normalizePerson(rawRow: unknown, index: number, provider: string): Json
     first_name: first,
     last_name: last,
     title: textOf(raw, ['title', 'headline', 'job_title', 'position', 'current_title'], 240),
-    company: textOf(raw, ['company', 'company_name', 'organization_name', 'organization.name', 'employer', 'current_company'], 240),
+    company: textOf(raw, ['company', 'company_name', 'organization_name', 'organisation.name', 'employer', 'current_company'], 240),
     company_domain: companyDomain,
     location: textOf(raw, ['location', 'city', 'region', 'state', 'country'], 240),
     country: textOf(raw, ['country', 'country_code', 'organization.country'], 100),
@@ -236,7 +236,7 @@ function normalizePerson(rawRow: unknown, index: number, provider: string): Json
 
 function normalizeCompany(rawRow: unknown, index: number, provider: string): Json {
   const raw = isObject(rawRow) ? rawRow : {};
-  let name = textOf(raw, ['name', 'company_name', 'organization_name', 'organization.name', 'legal_name'], 240);
+  let name = textOf(raw, ['name', 'company_name', 'organization_name', 'organisation.name', 'legal_name'], 240);
   let domain =
     cleanDomain(firstValue(raw, ['domain', 'primary_domain', 'company_domain', 'root_domain', 'organization.primary_domain', 'organization.domain'])) ||
     domainFromUrl(firstValue(raw, ['website_url', 'website', 'url', 'homepage_url', 'organization.website_url']));
@@ -382,7 +382,7 @@ function buildEnrichBody(kind: Kind, record: Json): Json {
     if (linkedin && isValidHttpUrl(linkedin)) return { linkedin_url: linkedin };
     const email = clean(record.email, 300);
     if (email.includes('@')) return { email };
-    throw bad('Enter a company domain, website, name, LinkedIn URL or work email to enrich.');
+    throw bad('Enter a company domain, website, name, LinkedIn URL or work email address to enrich the data.');
   }
   const email = clean(record.email, 300);
   if (email.includes('@')) return { email };
@@ -395,7 +395,7 @@ function buildEnrichBody(kind: Kind, record: Json): Json {
   const last = clean(record.last_name, 120);
   if (first && last && domain) return { first_name: first, last_name: last, domain };
   if (fullName && domain) return { full_name: fullName, domain };
-  throw bad('Enter an email, LinkedIn URL or full name with a company domain to enrich.');
+  throw bad('Enter an email address, LinkedIn URL or full name with a company domain to enrich.');
 }
 
 function normalizeSearchResponse(kind: Kind, data: any, attribution: Json): Json[] {
@@ -491,7 +491,7 @@ function companyCrmInput(record: Json, attr: Json): Json {
     const digits = rawSize.replace(/[^0-9]/g, '');
     if (digits) input.size = digits.slice(0, 12);
   }
-  if (!input.name && !input.domain && !input.website) throw bad('The company needs a name or domain before it can be saved to CRM.');
+  if (!input.name && !input.domain && !input.website) throw bad('The company needs a name or domain before it can be saved in the CRM.');
   input.source = crmSource(attr);
   return input;
 }
@@ -513,7 +513,7 @@ function personCrmInput(record: Json, attr: Json): Json {
     if (v) input[k] = v;
   }
   if (!record.website && record.company_domain) input.website = `https://${clean(record.company_domain, 300)}`;
-  if (!input.first_name && !input.last_name && !input.email && !input.phone) throw bad('The person needs a name, email or phone before it can be saved to CRM.');
+  if (!input.first_name && !input.last_name && !input.email && !input.phone) throw bad('The person needs a name, email address or telephone number before they can be saved to the CRM.');
   input.source = crmSource(attr);
   return input;
 }

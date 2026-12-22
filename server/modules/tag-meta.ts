@@ -48,12 +48,12 @@ export const tagMetaModule: Module = {
     }));
     router.patch('/api/tags/:id', 'location', async (ctx) => {
       const t = (await db.get('SELECT * FROM tags WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!t) throw notFound('Tag nicht gefunden');
+      if (!t) throw notFound('Tag not found');
       const patch: Record<string, unknown> = {};
       if (ctx.body.color !== undefined) patch.color = asHttp(() => cleanColor(ctx.body.color));
       if (ctx.body.category_id !== undefined) {
         const cid = ctx.body.category_id ? String(ctx.body.category_id) : null;
-        if (cid && !(await category(ctx.locationId, cid))) throw bad('Kategorie nicht gefunden');
+        if (cid && !(await category(ctx.locationId, cid))) throw bad('Category not found');
         patch.category_id = cid;
       }
       if (Object.keys(patch).length) await db.update('tags', t.id, patch, ctx.locationId);
@@ -68,8 +68,8 @@ export const tagMetaModule: Module = {
     );
     router.post('/api/tag-categories', 'location', async (ctx) => {
       const name = str(ctx.body.name, 'Name', { required: true, max: 60 });
-      if ((await db.get('SELECT 1 AS x FROM tag_categories WHERE location_id = ? AND name = ?', ctx.locationId, name))) throw bad('Eine Kategorie mit diesem Namen gibt es schon');
-      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tag_categories WHERE location_id = ?', ctx.locationId))!.n >= 200) throw bad('Höchstens 200 Kategorien');
+      if ((await db.get('SELECT 1 AS x FROM tag_categories WHERE location_id = ? AND name = ?', ctx.locationId, name))) throw bad('A category with this name already exists');
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tag_categories WHERE location_id = ?', ctx.locationId))!.n >= 200) throw bad('At most 200 categories');
       const pos = (await db.get<{ p: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM tag_categories WHERE location_id = ?', ctx.locationId))!.p;
       const row = { id: id(), location_id: ctx.locationId, name, color: asHttp(() => cleanColor(ctx.body.color)), position: pos, created_at: now() };
       await db.insert('tag_categories', row);
@@ -77,11 +77,11 @@ export const tagMetaModule: Module = {
     });
     router.patch('/api/tag-categories/:id', 'location', async (ctx) => {
       const c = (await category(ctx.locationId, ctx.params.id));
-      if (!c) throw notFound('Kategorie nicht gefunden');
+      if (!c) throw notFound('Category not found');
       const patch: Record<string, unknown> = {};
       if (ctx.body.name !== undefined) {
         patch.name = str(ctx.body.name, 'Name', { required: true, max: 60 });
-        if ((await db.get('SELECT 1 AS x FROM tag_categories WHERE location_id = ? AND name = ? AND id != ?', ctx.locationId, patch.name as string, c.id))) throw bad('Eine Kategorie mit diesem Namen gibt es schon');
+        if ((await db.get('SELECT 1 AS x FROM tag_categories WHERE location_id = ? AND name = ? AND id != ?', ctx.locationId, patch.name as string, c.id))) throw bad('A category with this name already exists');
       }
       if (ctx.body.color !== undefined) patch.color = asHttp(() => cleanColor(ctx.body.color));
       if (ctx.body.position !== undefined) patch.position = Math.max(0, Math.min(10_000, Math.round(Number(ctx.body.position) || 0)));
@@ -90,7 +90,7 @@ export const tagMetaModule: Module = {
     });
     // The tags stay; they only lose the category (ON DELETE SET NULL – the undo entry puts them back in).
     router.delete('/api/tag-categories/:id', 'location', async (ctx) => {
-      if (!(await db.run('DELETE FROM tag_categories WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Kategorie nicht gefunden');
+      if (!(await db.run('DELETE FROM tag_categories WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Category not found');
       return { ok: true };
     });
 

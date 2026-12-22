@@ -105,7 +105,7 @@ export const communityDmModule: Module = {
         }));
         const blocks = await asyncMap(await db.all<{ blocked_id: string; created_at: string }>('SELECT blocked_id, created_at FROM community_blocks WHERE location_id = ? AND blocker_id = ?', loc, c.id), async (b) => ({ blockiert: await nameOf(app, loc, b.blocked_id), at: b.created_at }));
         const reports = (await db.all('SELECT reason, status, action, created_at, resolved_at FROM community_dm_reports WHERE location_id = ? AND reporter_id = ?', loc, c.id));
-        return { ...(threads.length ? { 'Community-Direktnachrichten': threads } : {}), ...(blocks.length ? { 'Community-Blockierungen': blocks } : {}), ...(reports.length ? { 'Community-Meldungen (Nachrichten)': reports } : {}) };
+        return { ...(threads.length ? { 'Community direct messages': threads } : {}), ...(blocks.length ? { 'Community blocks': blocks } : {}), ...(reports.length ? { 'Community updates (news)': reports } : {}) };
       },
     ];
     app.services.privacyErase = [
@@ -178,7 +178,7 @@ export const communityDmModule: Module = {
       const kit = kitOf(app);
       const team = other === TEAM;
       const pr = team ? undefined : await kit.profile(p, other);
-      if (!team && !pr) return kit.errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
+      if (!team && !pr) return kit.errorPage(p, m, 'This member does not exist.', 404);
       const name = team ? 'Team' : pr!.display_name;
       const handle = team ? TEAM : pr!.handle;
       const th = (await threadOf(app, p.locationId, m.contact.id, other));
@@ -199,14 +199,14 @@ export const communityDmModule: Module = {
       const base = `${kit.cbase(p)}/messages/${encodeURIComponent(handle)}`;
       const menu = team
         ? ''
-        : `<details class="dm-menu"><summary aria-label="Mehr">⋯</summary><div class="pop">
+        : `<details class="dm-menu"><summary aria-label="More">⋯</summary><div class="pop">
 <form method="post" action="${base}/${blocked ? 'unblock' : 'block'}">${kit.tokenInput(m)}<button>${blocked ? 'Blockierung aufheben' : 'Blockieren'}</button></form>
 ${msgs.filter((x) => x.sender_id === other).slice(-1).map((x) => `<form method="post" action="${base}/report" data-confirm="Die letzte Nachricht von ${escapeHtml(name)} ans Team melden?">${kit.tokenInput(m)}<input type="hidden" name="message_id" value="${escapeHtml(x.id)}"><button>Letzte Nachricht melden</button></form>`).join('')}
 <a class="cm-link" style="display:block;padding:10px 12px" href="${kit.cbase(p)}/u/${encodeURIComponent(handle)}">Profil ansehen</a></div></details>`;
       return kit.frame(
         p,
         m,
-        `Nachricht an ${name}`,
+        `Message to ${name}`,
         `<div class="crumb"><a href="${kit.cbase(p)}/messages">Nachrichten</a></div>
 <div class="dm-head">${team ? `<span class="av" style="background:var(--brand)" aria-hidden="true">★</span>` : kit.avatar(p, name, pr)}<div><h1>${escapeHtml(name)}</h1>${online ? '<div class="muted small"><span class="dot on"></span> online</div>' : ''}</div>${menu}</div>
 ${opts.error ? `<div class="cm-err" role="alert">${escapeHtml(opts.error)}</div>` : ''}
@@ -218,9 +218,9 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
     router.get('/portal/:p/community/messages/:handle', 'public', (ctx) =>
       kitOf(app).withMember(ctx, async (p, m) => {
         const other = (await byHandle(p.locationId, ctx.params.handle));
-        if (!other) return kitOf(app).errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
+        if (!other) return kitOf(app).errorPage(p, m, 'This member does not exist.', 404);
         // Somebody I can't see (no shared group) is not a conversation either – except an old one.
-        if (other !== TEAM && !(await threadOf(app, p.locationId, m.contact.id, other)) && !(await sharedGroups(app, p.locationId, m.contact.id, other)).length) return kitOf(app).errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
+        if (other !== TEAM && !(await threadOf(app, p.locationId, m.contact.id, other)) && !(await sharedGroups(app, p.locationId, m.contact.id, other)).length) return kitOf(app).errorPage(p, m, 'This member does not exist.', 404);
         return thread(p, m, other);
       }),
     );
@@ -242,7 +242,7 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
       kitOf(app).withMember(ctx, async (p, m) => {
         const kit = kitOf(app);
         const other = (await byHandle(p.locationId, ctx.params.handle));
-        if (!other) return kit.errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
+        if (!other) return kit.errorPage(p, m, 'This member does not exist.', 404);
         try {
           await sendDm(app, p.locationId, m.contact.id, other, ctx.body?.body);
         } catch (e) {
@@ -256,7 +256,7 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
       router.post(`/portal/:p/community/messages/:handle/${action}`, 'public', (ctx) =>
         kitOf(app).withMember(ctx, async (p, m) => {
           const other = (await byHandle(p.locationId, ctx.params.handle));
-          if (!other || other === TEAM || other === m.contact.id) return kitOf(app).errorPage(p, m, 'Das geht hier nicht.', 400);
+          if (!other || other === TEAM || other === m.contact.id) return kitOf(app).errorPage(p, m, 'That won’t work here.', 400);
           await setBlocked(app, p.locationId, m.contact.id, other, action === 'block');
           return redirect(`${kitOf(app).cbase(p)}/messages/${encodeURIComponent(ctx.params.handle)}`, 303);
         }),
@@ -304,7 +304,7 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
     });
     /** The team writes to one member (shown as the sender "Team" or the name given). */
     router.post('/api/community/messages/:contactId', 'location', async (ctx) => {
-      if (!(await getContact(app, ctx.locationId, ctx.params.contactId))) throw notFound('Kontakt nicht gefunden');
+      if (!(await getContact(app, ctx.locationId, ctx.params.contactId))) throw notFound('Contact not found');
       const name = str(ctx.body?.from_name, 'Absender', { max: 60 }) || 'Team';
       const sent = (await sendDm(app, ctx.locationId, TEAM, ctx.params.contactId, ctx.body?.body, { fromName: name, skipLimits: true }));
       return { id: sent.message.id, thread_id: sent.thread.id };
@@ -332,15 +332,15 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
     });
     router.patch('/api/community/dm-reports/:id', 'location', async (ctx) => {
       const r = (await db.get<any>('SELECT * FROM community_dm_reports WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!r) throw notFound('Meldung nicht gefunden');
+      if (!r) throw notFound('Message not found');
       const action = String(ctx.body?.action ?? '');
-      if (!['dismiss', 'remove', 'ban'].includes(action)) throw bad('Aktion: dismiss, remove oder ban');
+      if (!['dismiss', 'remove', 'ban'].includes(action)) throw bad('Action: dismiss, remove or ban');
       const msg = (await db.get<Message>('SELECT * FROM community_dm_messages WHERE id = ?', r.message_id));
       if (action !== 'dismiss' && msg) await db.run(`UPDATE community_dm_messages SET status = 'removed' WHERE id = ?`, msg.id);
       if (action === 'ban' && msg && msg.sender_id !== TEAM) {
         const g = (await sharedGroups(app, ctx.locationId, msg.sender_id, r.reporter_id))[0];
-        if (g) await setBan(app, g, msg.sender_id, true, { reason: 'Nachricht gemeldet', by: ctx.user?.name ?? '' });
-        await logActivity(app, ctx.locationId, msg.sender_id, 'community.dm_banned', 'Wegen einer gemeldeten Nachricht gesperrt');
+        if (g) await setBan(app, g, msg.sender_id, true, { reason: 'Message reported', by: ctx.user?.name ?? '' });
+        await logActivity(app, ctx.locationId, msg.sender_id, 'community.dm_banned', 'Blocked due to a reported message');
       }
       await db.run(`UPDATE community_dm_reports SET status = ?, action = ?, resolved_at = ?, resolved_by = ? WHERE message_id = ? AND status = 'open'`, action === 'dismiss' ? 'dismissed' : 'resolved', action, now(), ctx.user?.name ?? '', r.message_id);
       return { ok: true };

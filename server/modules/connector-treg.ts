@@ -168,8 +168,8 @@ export const connectorTregModule: Module = {
         name: 'treg_capabilities',
         title: 'Treg data capabilities',
         description:
-          'List the Treg data capabilities available: B2B prospecting, email discovery/verification, company intelligence and buying signals, SEO/AEO, website research, social intelligence and advertising intelligence. Data only — no AI image/video/voice generation.',
-        inputSchema: { type: 'object', properties: { area: { type: 'string', description: 'Optional filter: prospecting|email|company|seo|web|social|ads' } }, additionalProperties: false },
+          'List the Treg data capabilities available: B2B prospecting, email discovery/verification, company intelligence and buying signals, SEO/AEO, website research, social intelligence and advertising intelligence. Data only — no AI-generated images, videos or voice recordings.',
+        inputSchema: { type: 'object', properties: { area: { type: 'string', description: 'Optional filters: prospecting|email|company|SEO|web|social|ads' } }, additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: true },
         run: (call, a) => call.api('GET', `/api/treg/capabilities${a.area ? `?area=${encodeURIComponent(String(a.area))}` : ''}`),
       },

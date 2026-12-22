@@ -34,8 +34,8 @@ export const notesPlusModule: Module = {
     const out = (n: any) => ({ ...n, pinned: !!n.pinned, html: renderMarkdown(String(n.body ?? ''), { profile: 'chat' }).html });
     const fields = (b: any, partial: boolean) => {
       const f: Record<string, unknown> = {};
-      if (!partial || b.body !== undefined) f.body = str(b.body, 'Notiz', { required: true, max: 20000 });
-      if (b.title !== undefined) f.title = str(b.title, 'Titel', { max: 200 });
+      if (!partial || b.body !== undefined) f.body = str(b.body, 'Note', { required: true, max: 20000 });
+      if (b.title !== undefined) f.title = str(b.title, 'Title', { max: 200 });
       if (b.color !== undefined) {
         const c = cleanColor(b.color);
         if (c === null) throw bad(`Farbe: ${NOTE_COLORS.filter(Boolean).join(', ')} oder leer`);
@@ -69,15 +69,15 @@ export const notesPlusModule: Module = {
     });
     router.post('/api/notes', 'location', async (ctx) => {
       const contactId = str(ctx.body?.contact_id, 'contact_id', { required: true, max: 64 });
-      if (!(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
+      if (!(await getContact(app, ctx.locationId, contactId))) throw notFound('Contact not found');
       const note = { id: id(), location_id: ctx.locationId, contact_id: contactId, title: '', color: '', pinned: 0, ...fields(ctx.body ?? {}, false), user_id: ctx.user?.id ?? null, created_at: now(), updated_at: now() };
       await db.insert('notes', note);
-      await logActivity(app, ctx.locationId, contactId, 'note.added', 'Notiz hinzugefügt');
+      await logActivity(app, ctx.locationId, contactId, 'note.added', 'Note added');
       return out(note);
     });
     router.patch('/api/notes/:id', 'location', async (ctx: Ctx) => {
       const cur = (await db.get('SELECT * FROM notes WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!cur) throw notFound('Notiz nicht gefunden');
+      if (!cur) throw notFound('Note not found');
       await db.update('notes', cur.id, { ...fields(ctx.body ?? {}, true), updated_at: now() }, ctx.locationId);
       return out((await db.get('SELECT * FROM notes WHERE id = ?', cur.id)));
     });

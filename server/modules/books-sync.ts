@@ -399,7 +399,7 @@ export const booksSyncModule: Module = {
       const b = ctx.body ?? {};
       const cur = (await settings(ctx.locationId));
       const provider = b.provider === undefined ? (cur?.provider ?? '') : String(b.provider ?? '');
-      if (provider && !isProvider(provider)) throw bad('Unbekanntes Programm – lexware oder sevdesk');
+      if (provider && !isProvider(provider)) throw bad('Unknown programme – lexware or sevdesk');
       if (!provider) throw bad('Please choose Lexware Office or sevDesk');
       let options: SyncOptions;
       try {
@@ -479,7 +479,7 @@ export const booksSyncModule: Module = {
 
     router.post('/api/books-sync/jobs/:id/retry', 'location', async (ctx) => {
       const job = (await db.get('SELECT * FROM books_sync_jobs WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
-      if (!job) throw notFound('Auftrag nicht gefunden');
+      if (!job) throw notFound('Order not found');
       if (job.status === 'done') throw new HttpError(409, 'Already transferred');
       if (job.status === 'running') throw new HttpError(409, 'Already running');
       await db.run(`UPDATE books_sync_jobs SET status = 'pending', attempts = 0, next_at = ?, last_error = '', updated_at = ? WHERE id = ?`, now(), now(), job.id);
@@ -489,7 +489,7 @@ export const booksSyncModule: Module = {
 
     router.post('/api/books-sync/invoices/:id/push', 'location', async (ctx) => {
       const s = (await settings(ctx.locationId));
-      if (!active(s)) throw new HttpError(409, 'Lexware Office / sevDesk ist nicht verbunden');
+      if (!active(s)) throw new HttpError(409, 'Lexware Office / sevDesk is not connected');
       const inv = (await loadInvoice(app, ctx.locationId, ctx.params.id));
       if (!inv) throw notFound('Invoice not found');
       if (inv.kind === 'estimate' || !inv.finalised_at) throw new HttpError(409, 'Only finalised invoices and credit notes can be transferred');
@@ -500,9 +500,9 @@ export const booksSyncModule: Module = {
 
     router.post('/api/books-sync/backfill', 'location', async (ctx) => {
       const s = (await settings(ctx.locationId));
-      if (!active(s)) throw new HttpError(409, 'Lexware Office / sevDesk ist nicht verbunden');
+      if (!active(s)) throw new HttpError(409, 'Lexware Office / sevDesk is not connected');
       const since = String(ctx.body?.since ?? '');
-      if (!/^\d{4}-\d\d-\d\d$/.test(since)) throw bad('Ab wann? Datum als JJJJ-MM-TT');
+      if (!/^\d{4}-\d\d-\d\d$/.test(since)) throw bad('From when? Date in YYYY-MM-DD format');
       const kinds = s.options.push_credit_notes ? `('invoice', 'credit_note')` : `('invoice')`;
       const rows = (await db.all<{ id: string }>(
         `SELECT i.id FROM invoices i WHERE i.location_id = ? AND i.kind IN ${kinds} AND i.finalised_at IS NOT NULL AND i.issued_at >= ?
@@ -521,8 +521,8 @@ export const booksSyncModule: Module = {
 
     router.post('/api/books-sync/pull', 'location', async (ctx: Ctx) => {
       const s = (await settings(ctx.locationId));
-      if (!active(s)) throw new HttpError(409, 'Lexware Office / sevDesk ist nicht verbunden');
-      if (!s.options.pull_payments) throw new HttpError(409, 'Zahlungsabgleich ist in den Einstellungen aus');
+      if (!active(s)) throw new HttpError(409, 'Lexware Office / sevDesk is not connected');
+      if (!s.options.pull_payments) throw new HttpError(409, 'Payment reconciliation is disabled in the settings');
       return pullPayments(ctx.locationId, 100);
     });
 

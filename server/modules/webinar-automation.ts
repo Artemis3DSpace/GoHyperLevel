@@ -6,7 +6,7 @@ import { attributePurchase } from '../services/webinar-track.js';
 import { getWebinar, linksOf, whenText, webinarTz } from '../services/webinar-store.js';
 
 /**
- * Webinars in the automations: six triggers, the action "Kontakt für Webinar anmelden", forms that register their senders,
+ * Webinars in the automations: six triggers, the action "Register contact for webinar", forms that register their senders,
  * the link between a purchase and the webinar that led to it, and the background job (reminders, end-of-session booking).
  * The events themselves are emitted where things happen (services/webinar-register.ts, webinar-track.ts) with the data
  * `contactId`, `webinarId`, `webinar {id, title, slug}`, `registrationId`, `session {start, end, kind}`, `join_url`,
@@ -17,7 +17,7 @@ const WEBINAR: FieldDef = { key: 'webinar_id', label: 'Webinar', type: 'webinar'
 
 const sample = {
   webinarId: 'w1',
-  webinar: { id: 'w1', title: 'Mehr Kunden mit automatisierten Webinaren', slug: 'mehr-kunden' },
+  webinar: { id: 'w1', title: 'Monre Customers with automatisierten Webinarsn', slug: 'mehr-kunden' },
   registrationId: 'r1',
   session: { start: '2026-11-05T18:00:00.000Z', end: '2026-11-05T19:00:00.000Z', kind: 'fixed' },
   join_url: 'https://example.com/w/mehr-kunden/watch?t=r1.signatur',
@@ -71,9 +71,9 @@ export const webinarAutomationModule: Module = {
       },
       run: async (run, step) => {
         const id = String(step.webinar_id ?? '').trim();
-        if (!id) throw new Error('Bitte ein Webinar wählen');
+        if (!id) throw new Error('Please choose a webinar');
         const w = (await getWebinar(app, { id }, run.location_id));
-        if (!w) throw new Error('Das Webinar gibt es in diesem Sub-Account nicht');
+        if (!w) throw new Error('The webinar does not exist in this sub-account');
         try {
           const r = (await registerContact(app, w, { contact_id: run.contact_id, session: step.session === 'ondemand' ? 'ondemand' : '', source: 'workflow', silent: step.silent === true || step.silent === 'true' }));
           await app.services.audit?.({ action: 'webinars.registrations.create', actor: 'Workflow', locationId: run.location_id, entityId: r.registration.id, summary: `${w.title}: ${r.contact.email}` });

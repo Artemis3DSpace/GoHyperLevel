@@ -19,7 +19,7 @@ import type { Tool } from './mcp.js';
  * und quote-model.ts, die Seite in quote-page.ts.
  */
 
-const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects); mit einem Sub-Account-Schlüssel weglassen' } };
+const LOC = { location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects); omit if using a sub-account key' } };
 const ITEM = {
   type: 'object',
   properties: {
@@ -31,7 +31,7 @@ const ITEM = {
     discount_type: { type: 'string', enum: ['none', 'percent', 'amount'] },
     discount_value: { type: 'number' },
     tax_rate: { type: 'number' },
-    optional: { type: 'boolean', description: 'Der Kunde entscheidet, ob die Position dazukommt' },
+    optional: { type: 'boolean', description: 'The customer decides whether to add the item' },
     selected: { type: 'boolean', description: 'Optional: vorangekreuzt' },
   },
 };
@@ -39,28 +39,28 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_quote_list',
     title: 'Angebote auflisten',
-    description: 'Angebote (Nummer, Titel, Status, Summe, Deal, Kontakt, gültig bis) mit Kennzahlen. Filter: status (draft|sent|viewed|accepted|declined|expired|void), deal_id. Nur lesen.',
+    description: 'Quotations (number, title, status, total, deal, contact, valid until) with key figures. Filters: status (draft|sent|viewed|accepted|declined|expired|void), deal_id. Read-only.',
     inputSchema: { type: 'object', properties: { ...LOC, status: { type: 'string', enum: [...QUOTE_STATUSES] }, deal_id: { type: 'string' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/quotes?${new URLSearchParams({ ...(a.status ? { status: a.status } : {}), ...(a.deal_id ? { deal_id: a.deal_id } : {}) })}`, { location: a.location_id }),
   },
   {
     name: 'ghl_quote_create',
-    title: 'Angebot aus einem Deal anlegen',
+    title: 'Create a quote from a deal',
     description:
-      'Legt ein Angebot als Entwurf an. Ohne items startet es mit den Positionen des Deals. items: gemeinsame Positionen; options: Varianten zur Auswahl ([{name, description, recommended, items}]); optional=true macht eine Position zur Auswahl des Kunden. Danach ghl_quote_send.',
+      'Create a quote as a draft. If no ‘items’ are specified, it will start with the items from the deal. ‘items’: shared items; ‘options’: variants to choose from ([{name, description, recommended, items}]); ‘optional=true’ makes an item a customer choice. Then call ghl_quote_send.',
     inputSchema: {
       type: 'object',
       properties: {
         ...LOC,
         deal_id: { type: 'string' },
         title: { type: 'string' },
-        valid_days: { type: 'number', description: 'Gültig für so viele Tage (Standard 30)' },
+        valid_days: { type: 'number', description: 'Valid for this number of days (default 30)' },
         intro: { type: 'string' },
         terms: { type: 'string' },
         items: { type: 'array', items: ITEM },
         options: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' }, recommended: { type: 'boolean' }, items: { type: 'array', items: ITEM } }, required: ['name', 'items'] } },
-        payment: { type: 'object', properties: { mode: { type: 'string', enum: ['none', 'deposit', 'full'] }, type: { type: 'string', enum: ['percent', 'amount'] }, value: { type: 'number' } }, description: 'Was bei Annahme fällig wird: Anzahlung (Prozent oder Netto-Betrag in Cent) oder der volle Betrag' },
+        payment: { type: 'object', properties: { mode: { type: 'string', enum: ['none', 'deposit', 'full'] }, type: { type: 'string', enum: ['percent', 'amount'] }, value: { type: 'number' } }, description: 'Amount payable upon acceptance: a deposit (as a percentage or a net amount in cents) or the full amount' },
       },
       required: ['deal_id'],
       additionalProperties: false,
@@ -74,8 +74,8 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_quote_send',
-    title: 'Angebot senden',
-    description: 'Vergibt die Angebotsnummer und schickt dem Kontakt den Link zur Angebotsseite per E-Mail (deliver=false: nur freigeben und den Link zurückgeben, z. B. zum Teilen im Chat). Der Kunde wählt, nimmt an und unterschreibt dort selbst.',
+    title: 'Send a quote',
+    description: 'Assigns the quote number and emails the contact the link to the quote page (deliver=false: simply share and return the link, e.g. for sharing in a chat). The customer selects, accepts and signs the quote themselves on that page.',
     inputSchema: { type: 'object', properties: { ...LOC, quote_id: { type: 'string' }, deliver: { type: 'boolean' }, subject: { type: 'string' }, body: { type: 'string' } }, required: ['quote_id'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     run: (call, a) => call.api('POST', `/api/quotes/${encodeURIComponent(a.quote_id)}/send`, { location: a.location_id, body: { deliver: a.deliver, subject: a.subject, body: a.body } }),
@@ -164,7 +164,7 @@ export const quotesModule: Module = {
     /** The quote of a request, if the person may see its deal (record-access rules: a quote follows its deal). */
     const must = async (ctx: Ctx): Promise<QuoteRow> => {
       const q = (await getQuote(app, ctx.locationId, ctx.params.id));
-      if (!q) throw notFound('Angebot nicht gefunden');
+      if (!q) throw notFound('Offer not found');
       denyUnless((await permits(app, (await resolve(app, ctx)), 'deals', q.deal_id)));
       return q;
     };
@@ -220,7 +220,7 @@ export const quotesModule: Module = {
 
     router.delete('/api/quotes/:id', 'location', async (ctx) => {
       const q = (await must(ctx));
-      if (q.status !== 'draft') throw new HttpError(409, 'Nur Entwürfe lassen sich löschen – ein gesendetes Angebot zurückziehen');
+      if (q.status !== 'draft') throw new HttpError(409, 'Only drafts can be deleted – withdrawing a sent quote');
       await db.run('DELETE FROM deal_quotes WHERE id = ? AND location_id = ?', q.id, ctx.locationId);
       return { ok: true };
     });
@@ -250,9 +250,9 @@ export const quotesModule: Module = {
      */
     router.post('/api/quotes/:id/invoice', 'location', async (ctx) => {
       const q = (await must(ctx));
-      if (q.status !== 'accepted' || !q.estimate_id) throw new HttpError(409, 'Nur ein angenommenes Angebot lässt sich in eine Rechnung umwandeln');
-      if (q.final_invoice_id) throw new HttpError(409, 'Aus diesem Angebot gibt es schon eine Rechnung');
-      if (q.invoice_kind === 'standard') throw new HttpError(409, 'Die Rechnung zu diesem Angebot wurde schon bei der Annahme erstellt');
+      if (q.status !== 'accepted' || !q.estimate_id) throw new HttpError(409, 'Only an accepted quote can be converted into an invoice');
+      if (q.final_invoice_id) throw new HttpError(409, 'An invoice has already been issued for this quote');
+      if (q.invoice_kind === 'standard') throw new HttpError(409, 'The invoice for this quote was issued as soon as it was accepted');
       const partial = q.invoice_kind === 'partial' && q.invoice_id;
       const actor = ctx.user ? { id: ctx.user.id, name: ctx.user.name } : SYSTEM;
       const inv = (await convertEstimate(app, ctx.locationId, q.estimate_id, actor, { inv_type: partial ? 'final' : 'standard' }));
@@ -293,7 +293,7 @@ export const quotesModule: Module = {
     });
 
     router.post('/api/public/quotes/:token/accept', 'public', async (ctx) => {
-      if (throttled(`${ctx.ip}|${ctx.params.token}`, 20)) throw new HttpError(429, 'Zu viele Versuche – bitte kurz warten');
+      if (throttled(`${ctx.ip}|${ctx.params.token}`, 20)) throw new HttpError(429, 'Too many attempts – please wait a moment');
       const b = ctx.body ?? {};
       const r = await acceptQuote(app, ctx.params.token, {
         option_id: b.option_id,
@@ -308,7 +308,7 @@ export const quotesModule: Module = {
     });
 
     router.post('/api/public/quotes/:token/decline', 'public', async (ctx) => {
-      if (throttled(`${ctx.ip}|${ctx.params.token}`, 20)) throw new HttpError(429, 'Zu viele Versuche – bitte kurz warten');
+      if (throttled(`${ctx.ip}|${ctx.params.token}`, 20)) throw new HttpError(429, 'Too many attempts – please wait a moment');
       await declineQuote(app, (await open(ctx.params.token)), str(ctx.body?.reason, 'Grund', { max: 1000 }));
       return { ok: true };
     });

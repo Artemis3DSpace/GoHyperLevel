@@ -35,7 +35,7 @@ export async function cleanSegment(app: App, g: { id: string; location_id: strin
   if (Array.isArray(s.tier_ids) && s.tier_ids.length) {
     const ok = new Set((await tiersOf(app, g.id)).map((t) => t.id));
     out.tier_ids = [...new Set<string>(s.tier_ids.map(String))];
-    if (out.tier_ids.some((t) => !ok.has(t))) throw bad('Eine der Stufen gehört nicht zu dieser Gruppe');
+    if (out.tier_ids.some((t) => !ok.has(t))) throw bad('One of the levels does not belong to this group');
   }
   const n = (v: unknown, what: string, max: number) => {
     if (v === undefined || v === null || v === '') return undefined;
@@ -143,7 +143,7 @@ export async function analytics(app: App, g: { id: string; location_id: string; 
       const pr = (await db.get<{ display_name: string; handle: string }>('SELECT display_name, handle FROM community_profiles WHERE location_id = ? AND contact_id = ?', g.location_id, r.contact_id));
       return {
         contact_id: r.contact_id,
-        name: pr?.display_name ?? 'Mitglied',
+        name: pr?.display_name ?? 'Member',
         handle: pr?.handle ?? '',
         points: r.pts,
         posts: (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM community_posts WHERE group_id = ? AND contact_id = ? AND created_at >= ? AND status = 'visible'`, g.id, r.contact_id, fromIso))!.n,
@@ -300,7 +300,7 @@ export async function markChecklist(app: App, g: { id: string }, contactId: stri
 
 // --- broadcasts --------------------------------------------------------------------------------------------------------------------
 
-export const BROADCAST_CHANNELS = { email: 'E-Mail', push: 'Push aufs Gerät', bell: 'Glocke in der Community' } as const;
+export const BROADCAST_CHANNELS = { email: 'E-Mail', push: 'Push aufs Gerät', bell: 'Glocke in the Community' } as const;
 export type BroadcastChannel = keyof typeof BROADCAST_CHANNELS;
 
 export async function cleanBroadcast(app: App, g: { id: string; location_id: string }, input: any) {
@@ -312,7 +312,7 @@ export async function cleanBroadcast(app: App, g: { id: string; location_id: str
   let scheduled_at: string | null = null;
   if (b.scheduled_at) {
     const t = Date.parse(String(b.scheduled_at));
-    if (Number.isNaN(t)) throw bad('Zeitpunkt: ungültig');
+    if (Number.isNaN(t)) throw bad('Time: invalid');
     if (t > Date.now() + 60_000) scheduled_at = new Date(t).toISOString();
   }
   return { channels, subject, body, segment: await cleanSegment(app, g, b.segment), scheduled_at };
@@ -344,7 +344,7 @@ export async function sendBroadcast(app: App, g: any, input: Awaited<ReturnType<
   const bid = id();
   const url = `${app.baseUrl()}/portal/${encodeURIComponent(g.location_id)}/community/g/${encodeURIComponent(g.slug)}`;
   const res: BroadcastResult = { id: bid, recipients: ids.length, email: null, push: null, bell: 0, scheduled: !!input.scheduled_at };
-  if (!ids.length) throw bad('Dieses Segment enthält niemanden');
+  if (!ids.length) throw bad('This segment contains nobody');
   let campaignId = '';
   if (input.channels.includes('email')) {
     campaignId = id();
