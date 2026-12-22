@@ -38,7 +38,7 @@ export const FOCUS_TOOLS: Tool[] = [
       'Beantwortet eine Frage in Alltagssprache („Offene Deals“, „Umsatz diesen Monat“, „Was ist überfällig?“, „Termine heute“) mit einer fertigen Ansicht: say (ein Satz zum Vorlesen, mit Zahlen nur aus den gelesenen Daten) und tiles – Living-Boards-Widgets mit ihren aktuellen Daten (data: Kennzahl, Liste, Termine …) und ihrer Quelle (Bereich, Zeitraum, Link). Gelesen mit den Rechten der Verbindung im genannten Sub-Account, nur lesend – Aktionen führt das Werkzeug nie aus (action nennt sie nur). Mit KI-Assistent wählt die KI die Widgets, sonst feste Regeln (rules_only erzwingt sie). Gut als Einstieg, bevor man einzelne Listen-Werkzeuge bemüht.',
     inputSchema: obj(
       {
-        location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' },
+        location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects)' },
         question: { type: 'string', description: 'Die Frage, z. B. „Offene Deals über 5.000 €“ oder „Was ist heute überfällig?“' },
         history: { type: 'array', items: { type: 'string' }, description: 'Frühere Fragen (älteste zuerst) für Rückfragen wie „und nur meine?“' },
         lang: { type: 'string', enum: ['de', 'en'], description: 'Sprache von say und den Titeln (Standard de)' },

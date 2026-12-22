@@ -5,8 +5,10 @@ import { Icon } from '../icons';
 import { Link, toastError } from '../ui';
 import { PatchCard } from './PatchCard';
 import type { BoardFull, Catalogue, ComposeResult } from './types';
+import { overlayEn } from '../i18n/overlayEn';
 
-const EXAMPLES = ['Zeig mir the offenen Angebote and the heutigen Aufgaben', 'Mach the Umsatz-Diagramm größer and setz es after oben', 'Füge einen Kalender neben the Pipeline hinzu', 'Entferne the Notizen and nenne the Board „Montag“', 'Färbe the Board violett'];
+// Attribute values and template literals are not localised by the JSX runtime, so the examples go through overlayEn.
+const EXAMPLES = [overlayEn('Zeig mir the offenen Angebote and the heutigen Aufgaben'), overlayEn('Mach the Umsatz-Diagramm größer and setz es after oben'), overlayEn('Füge einen Kalender neben the Pipeline hinzu'), overlayEn('Entferne the Notizen and nenne the Board „Montag“'), overlayEn('Färbe the Board violett')];
 
 /**
  * "Sag dem Board, was du sehen willst": text or push-to-talk (the same speech recognition as the HyperLevel Agent) → a checked
@@ -192,7 +194,7 @@ export function PromptBar({ board, catalogue, call, onUndo, canEdit, wish }: { b
           ref={input}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={rec === 'recording' ? `Ich höre zu … ${Math.floor(recMs / 1000)} s` : rec === 'working' ? 'Transcribing …' : (typeof matchMedia !== 'undefined' && matchMedia('(max-width: 720px)').matches ? 'Sag dem Board, was du willst …' : `Sag dem Board, was du sehen willst – z. B. „${EXAMPLES[ex % EXAMPLES.length]}“`)}
+          placeholder={rec === 'recording' ? `${overlayEn('Ich höre zu …')} ${Math.floor(recMs / 1000)} s` : rec === 'working' ? 'Transcribing …' : (typeof matchMedia !== 'undefined' && matchMedia('(max-width: 720px)').matches ? overlayEn('Sag dem Board, was du willst …') : `${overlayEn('Sag dem Board, was du sehen willst – z. B. „')}${EXAMPLES[ex % EXAMPLES.length]}“`)}
           aria-label="Wunsch an das Board"
           maxLength={1000}
           disabled={busy || rec !== 'idle'}

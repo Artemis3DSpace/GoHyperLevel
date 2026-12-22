@@ -158,10 +158,10 @@ export const saasSignupModule: Module = {
       if (!sender) return;
       const link = r.isNew ? (await createInvite(r.user.id, r.loc.id)) : `${app.baseUrl()}/app`;
       const text = r.isNew
-        ? `Hallo ${r.user.name || ''},\n\ndein Konto „${r.loc.name}“ bei ${b.name} ist bereit (Tarif „${r.plan.name}“).\n\nLege hier dein Passwort fest – der Link ist ${INVITE_DAYS} Tage gültig:\n${link}\n\nDanach meldest du dich unter ${app.baseUrl()}/app mit ${r.user.email} an.\n${b.support_email ? `\nFragen? ${b.support_email}\n` : ''}\nViele Grüße\n${b.name}`
-        : `Hallo ${r.user.name || ''},\n\ndein neues Konto „${r.loc.name}“ bei ${b.name} ist bereit (Tarif „${r.plan.name}“). Du findest es nach dem Login unter ${link}.\n\nViele Grüße\n${b.name}`;
+        ? `Hello ${r.user.name || ''},\n\nYour account “${r.loc.name}” with ${b.name} is now ready (plan “${r.plan.name}”).\n\nSet your password here – the link is valid for ${INVITE_DAYS} days:\n${link}\n\nAfter that, log in at ${app.baseUrl()}/app using ${r.user.email}.\n${b.support_email ? `\nAny questions? ${b.support_email}\n` : ''}\nKind regards,\n${b.name}`
+        : `Hello ${r.user.name || ''},\n\nYour new account “${r.loc.name}” with ${b.name} is ready (plan “${r.plan.name}”). You can find it under ${link} once you have logged in.\n\nKind regards,\n${b.name}`;
       // The agency's own wording, if set (modules/system-mails.ts).
-      const builtIn = { subject: r.isNew ? `Willkommen bei ${b.name} – lege dein Passwort fest` : `Dein neues Konto bei ${b.name}`, text };
+      const builtIn = { subject: r.isNew ? `Welcome to ${b.name} – set your password` : `Your new account with ${b.name}`, text };
       const m = (await app.services.systemMail?.(r.isNew ? 'saas_welcome' : 'saas_new_account', builtIn, { brand: b, link, user: r.user, location: r.loc, plan: r.plan, days: INVITE_DAYS, app_url: `${app.baseUrl()}/app` })) ?? builtIn;
       const htmlBody = `<!doctype html><html><body style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1f2937">${escapeHtml(m.text)
         .replace(/\n/g, '<br>')

@@ -187,7 +187,7 @@ export async function planMembers(app: App, g: any, input: MemberInput): Promise
   if (rows.length < 2) throw bad('Die Datei braucht eine Kopfzeile und mindestens eine Zeile mit einem Mitglied');
   const header = rows[0].map((x) => x.trim());
   const cols = detectColumns(header, input.mapping ?? {});
-  if (cols.email === undefined) throw bad('In der Datei fehlt eine E-Mail-Spalte (z. B. „Email“). Die Kopfzeile lautet: ' + header.join(', '));
+  if (cols.email === undefined) throw bad(`In der Datei fehlt eine E-Mail-Spalte (z. B. „Email“). Die Kopfzeile lautet: ${header.join(', ')}`);
   const order = input.date_order === 'dmy' || input.date_order === 'mdy' ? input.date_order : 'auto';
   const tiers = (await tiersOf(app, g.id));
   const byName = new Map(tiers.map((t) => [norm(t.name), t]));

@@ -156,7 +156,7 @@ export async function seedSandbox(app: App, locationId: string): Promise<number>
     await call('POST', '/api/courses', { title: 'Kundenschulung (Übung)' });
     await call('POST', '/api/community/groups', { name: 'Übungs-Community', description: 'Zum Ausprobieren – hier schreibt niemand Echtes.' });
     await call('POST', '/api/contracts', { kind: 'template', title: 'Dienstleistungsvertrag (Übung)', content: '# Dienstleistungsvertrag\n\nZwischen {{location.name}} und {{contact.first_name}} {{contact.last_name}}.\n\n## Leistung\nBeratung wie besprochen.\n\nOrt, Datum: ________________' });
-    await call('POST', '/api/campaigns', { name: 'Newsletter Herbst (Übung)', channel: 'email', subject: 'Neuigkeiten aus der Übungs-Firma', body: 'Hallo {{contact.first_name|du}},\n\nhier sind unsere Neuigkeiten …', filter: { tags: ['Newsletter'] } });
+    await call('POST', '/api/campaigns', { name: 'Autumn newsletter (practice)', channel: 'email', subject: 'News from the practice company', body: 'Hello {{contact.first_name}},\n\nhere is our news …', filter: { tags: ['Newsletter'] } });
     await call('POST', '/api/workflows', { name: 'Willkommens-Strecke (Übung)', trigger: { type: 'contact.tag_added', config: { tag: 'Neukunde' } }, steps: [] });
     if (david) await call('POST', '/api/messages', { contact_id: david.id, channel: 'email', subject: 'Willkommen!', body: 'Hallo David, schön, dass du da bist. (Übungsnachricht – wird nicht verschickt.)' });
 

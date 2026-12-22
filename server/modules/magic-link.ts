@@ -73,9 +73,9 @@ export const magicLinkModule: Module = {
       async sendInvite(email: string, origin: string, days: number) {
         const b = (await getBranding(app));
         const link = (await create(email, { userId: null, kind: 'invite', origin, next: '/app', ttlMs: days * 864e5, ip: '' }));
-        const text = `Hallo,\n\ndu bist zu ${b.name} eingeladen. Mit diesem Link meldest du dich an (${days} Tage gültig, einmal nutzbar):\n${link}\n\nViele Grüße\n${b.name}`;
+        const text = `Hello,\n\nYou have been invited to ${b.name}. Use this link to register (valid for ${days} days, can be used once):\n${link}\n\nBest regards,\n${b.name}`;
         // The agency's own wording, if set (modules/system-mails.ts).
-        const m = (await app.services.systemMail?.('invite', { subject: `Einladung zu ${b.name}`, text }, { brand: b, link, days })) ?? { subject: `Einladung zu ${b.name}`, text };
+        const m = (await app.services.systemMail?.('invite', { subject: `Invitation to ${b.name}`, text }, { brand: b, link, days })) ?? { subject: `Invitation to ${b.name}`, text };
         return (await send(email, null, undefined, m.subject, m.text, link));
       },
     };
@@ -106,8 +106,8 @@ export const magicLinkModule: Module = {
       if (!user && !signupAllowed(await lp().get(), email, !!(await lp().inviteOf(email)))) return answer;
       const b = (await getBranding(app));
       const link = (await create(email, { userId: user?.id ?? null, kind: 'login', origin: h.origin, next: String(ctx.body.next ?? '/app'), ttlMs: LOGIN_TTL, ip: ctx.ip }));
-      const text = `Hallo${user?.name ? ` ${user.name}` : ''},\n\nhier ist dein Anmelde-Link für ${b.name}. Er gilt 15 Minuten und nur einmal:\n${link}\n\nDu hast keinen Link angefordert? Dann ignoriere diese E-Mail einfach.\n\n${b.name}`;
-      const m = (await app.services.systemMail?.('magic_login', { subject: `Dein Anmelde-Link für ${b.name}`, text }, { brand: b, link, user: { name: user?.name ?? '' } })) ?? { subject: `Dein Anmelde-Link für ${b.name}`, text };
+      const text = `Hello${user?.name ? ` ${user.name}` : ''},\n\nHere is your registration link for ${b.name}. It is valid for 15 minutes and can only be used once:\n${link}\n\nDidn’t request a link? Then simply ignore this email.\n\n${b.name}`;
+      const m = (await app.services.systemMail?.('magic_login', { subject: `Your registration link for ${b.name}`, text }, { brand: b, link, user: { name: user?.name ?? '' } })) ?? { subject: `Your registration link for ${b.name}`, text };
       const status = await send(email, user, h.locationId, m.subject, m.text, link);
       await app.services.audit?.({ ctx, action: 'login.magic_link', summary: `${email} (${status})`, userId: user?.id });
       return answer;

@@ -15,7 +15,7 @@ import type { Tool } from './mcp.js';
  * services/quotas.ts.
  */
 
-const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects); mit einem Sub-Account-Schlüssel weglassen' } };
+const LOC = { location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects); omit if using a sub-account key' } };
 const WHEN = { period: { type: 'string', enum: [...PERIODS] }, start: { type: 'string', description: 'Erster Tag der Periode (JJJJ-MM-TT), Standard: laufende' }, metric: { type: 'string', enum: [...METRICS] } };
 const qs = (a: Record<string, unknown>) => new URLSearchParams(Object.fromEntries(Object.entries(a).filter(([k, v]) => ['period', 'start', 'metric', 'scope'].includes(k) && v !== undefined && v !== '') as [string, string][])).toString();
 

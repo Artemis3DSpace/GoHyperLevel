@@ -189,17 +189,17 @@ export async function seedCampaigns(k: Kit) {
   const db = k.app.db;
   const tags = k.plan.tags.map(([n]) => n);
   const specs: { name: string; subject: string; back: number; filter: Record<string, any>; open: number; click: number }[] = [
-    { name: 'Newsletter Herbst', subject: `Neuigkeiten von ${k.plan.name}`, back: 6, filter: { tags: [tags.includes('Newsletter') ? 'Newsletter' : tags[2]] }, open: 0.46, click: 0.12 },
-    { name: 'Aktion zum Saisonstart', subject: 'Zum Start: unser Angebot fuer dich', back: 29, filter: { tags: [tags[0]] }, open: 0.41, click: 0.09 },
-    { name: 'Neukunden-Willkommen', subject: 'Schoen, dass du da bist', back: 63, filter: { tags: [tags[1]] }, open: 0.58, click: 0.17 },
-    { name: 'Sommer-Update', subject: 'Das war los im Sommer', back: 125, filter: { tags: [tags[tags.length - 1]] }, open: 0.39, click: 0.08 },
+    { name: 'Autumn newsletter', subject: `News from ${k.plan.name}`, back: 6, filter: { tags: [tags.includes('Newsletter') ? 'Newsletter' : tags[2]] }, open: 0.46, click: 0.12 },
+    { name: 'Season kick-off campaign', subject: 'To start: our offer for you', back: 29, filter: { tags: [tags[0]] }, open: 0.41, click: 0.09 },
+    { name: 'New customer welcome', subject: 'Great to have you with us', back: 63, filter: { tags: [tags[1]] }, open: 0.58, click: 0.17 },
+    { name: 'Summer update', subject: 'What happened over the summer', back: 125, filter: { tags: [tags[tags.length - 1]] }, open: 0.39, click: 0.08 },
   ];
   for (const sp of specs) {
     const c = await k.call('POST', '/api/campaigns', {
       name: sp.name,
       channel: 'email',
       subject: sp.subject,
-      body: `Hello {{contact.first_name|du}},\n\nhier sind die Neuigkeiten von ${k.plan.name}: ein kurzer Ueberblick, was sich getan hat – und ein kleines Dankeschoen fuer dich.\n\nBis bald!`,
+      body: `Hello {{contact.first_name}},\n\nhere is the news from ${k.plan.name}: a short overview of what has happened – and a small thank you for you.\n\nSee you soon!`,
       filter: sp.filter,
     });
     if (!c?.id) continue;
@@ -219,7 +219,7 @@ export async function seedCampaigns(k: Kit) {
       })),
     );
   }
-  const scheduled = await k.call('POST', '/api/campaigns', { name: 'Adventsaktion', channel: 'email', subject: 'Unser Advents-Angebot', body: 'Hello {{contact.first_name|du}},\n\nnur bis Weihnachten: unser Advents-Angebot …', filter: { tags: [tags[0]] } });
+  const scheduled = await k.call('POST', '/api/campaigns', { name: 'Advent campaign', channel: 'email', subject: 'Our Advent offer', body: 'Hello {{contact.first_name}},\n\nonly until Christmas: our Advent offer …', filter: { tags: [tags[0]] } });
   if (scheduled?.id) await k.call('POST', `/api/campaigns/${scheduled.id}/send`, { scheduled_at: k.inDays(6, 9) });
 }
 
@@ -341,7 +341,7 @@ export async function seedSupportHistory(k: Kit) {
   // the few tickets the main seed made are the newest ones: answered and in progress, or just arrived
   for (const [i, t] of (await k.app.db.all<{ id: string }>('SELECT id FROM tickets WHERE location_id = ? ORDER BY created_at', k.L)).entries()) {
     const answered = i % 2 === 0;
-    if (answered) await k.call('POST', `/api/tickets/${t.id}/reply`, { body: 'Danke fuer deine Message – ich kuemmere mich darum und melde mich today noch mit dem Ergebnis.', status: 'in_bearbeitung' });
+    if (answered) await k.call('POST', `/api/tickets/${t.id}/reply`, { body: 'Thanks for your message – I will look into it and get back to you today with the result.', status: 'in_bearbeitung' });
     await k.step('ticket dates', () => dateTicket(k, t.id, answered ? 1 + (i % 3) : 0, answered ? 'answered' : 'open', false));
   }
   const pool = k.plan.key === 'saas' ? SAAS_TICKETS : TICKETS;
@@ -356,7 +356,7 @@ export async function seedSupportHistory(k: Kit) {
     if (!open) {
       await k.call('POST', `/api/tickets/${t.id}/reply`, { body: `Hello ${c.first_name},
 
-danke fuer deine Message! Ich habe mir das angesehen und kuemmere mich darum – du bekommst gleich eine Rueckmeldung.
+thanks for your message! I have looked into it and will take care of it – you will get a reply shortly.
 
 Best regards
 ${k.plan.name}`, status: 'in_bearbeitung' });
@@ -377,9 +377,9 @@ const WIKI: [title: string, body: string][] = [
   ['Privacy day to day', '## Rules\n\n- Do not send personal data via messenger.\n- Lock your screen when leaving your desk.\n- Pass subject-access requests to leadership immediately.'],
 ];
 const CHAT: [channel: string, topic: string, messages: string[]][] = [
-  ['allgemein', 'Alles fuers ganze Team', ['Guten Morgen zusammen! ☕', 'Heute Nachmittag ist Teamrunde um 15 Uhr.', 'Neue Bewertung eingegangen – 5 Sterne 🎉', 'Please denkt an die Zeiterfassung vor dem Wochenende.', 'Danke an alle fuer den starken Monat!']],
-  ['vertrieb', 'Anfragen, Angebote, Abschluesse', ['Angebot fuer den neuen Leaden ist raus – Nachfassen am Donnerstag.', 'Zwei Termine fuer tomorrow sind bestaetigt.', 'Das grosse Projekt ist gewonnen! 🚀', 'Wer kann naechste Woche den On-site appointment uebernehmen?']],
-  ['support', 'Fragen von Kundinnen und Kunden', ['Ticket vom Vormittag ist geloest, Kundin hat sich bedankt.', 'Wir bekommen oefter die Frage zur Rechnung – ich schreibe einen Hilfe-Artikel.', 'Vorlage fuer die Standard-Antwort liegt im Wiki.']],
+  ['general', 'Everything for the whole team', ['Good morning everyone! ☕', 'Team round this afternoon at 3 pm.', 'New review received – 5 stars 🎉', 'Please remember time tracking before the weekend.', 'Thanks to everyone for a strong month!']],
+  ['sales', 'Enquiries, quotes, deals', ['The quote for the new lead is out – follow up on Thursday.', 'Two appointments for tomorrow are confirmed.', 'The big project is won! 🚀', 'Who can take the on-site appointment next week?']],
+  ['support', 'Questions from customers', ['The morning ticket is resolved, the customer said thanks.', 'We often get the question about invoices – I will write a help article.', 'The template for the standard reply is in the wiki.']],
 ];
 
 /** A team wiki with pages, team chat channels with a conversation each. */
@@ -427,11 +427,11 @@ export async function seedKnowledge(k: Kit) {
 export async function seedCommunity(k: Kit) {
   if (!['saas', 'agency', 'shop'].includes(k.plan.key)) return;
   const posts: Record<string, [string, string][]> = {
-    saas: [['Willkommen in der Taktwerk-Community', 'Hier tauschen sich Kundinnen und Kunden aus: Tipps zur shift planning, Feature-Wuensche und Antworten vom Team.'], ['Tipp: Schichtvorlagen fuer Feiertage', 'Wir legen fuer jeden Feiertag eine eigene Vorlage an – spart jedes Jahr eine Stunde.'], ['Roadmap: Das kommt im naechsten Quartal', 'Schichtgruppen, ein Export fuer weitere Lohnprogramme und eine App fuer die Tauschboerse.'], ['Frage: Wie plant ihr Urlaub?', 'Wir sammeln Wuensche per Antrag und planen danach die Besetzung. Wie macht ihr das?']],
-    agency: [['Willkommen im Kunden-Club', 'Der Treffpunkt fuer alle Kundinnen und Kunden von Nordlicht Digital: Tipps, Neuigkeiten und Fragen.'], ['Neu: SEO-Check zum Mitmachen', 'Jeden Monat pruefen wir live eine Kunden-Website – meldet euch gern fuer den naechsten Termin.'], ['Beispiel: Newsletter mit 52 % Oeffnungsrate', 'Was hinter einem einfachen Betreff steckt – und wie ihr ihn selbst testet.']],
-    shop: [['Willkommen bei den Bohnenfreunden', 'Hier gibt es Brueh-Tipps, Roestkalender und Verkostungen fuer alle Stammkundinnen und Regularn.'], ['Roesttag am Donnerstag', 'Frisch geroestet: der neue Espresso aus Brasilien mit Noten von Schokolade und Haselnuss.'], ['Welche Muehle nutzt ihr?', 'Handmuehle oder elektrisch? Wir sammeln eure Erfahrungen fuer den naechsten Newsletter.']],
+    saas: [['Welcome to the Taktwerk community', 'Customers exchange ideas here: tips on shift planning, feature requests and answers from the team.'], ['Tip: shift templates for public holidays', 'We create a separate template for every public holiday – saves an hour every year.'], ['Roadmap: what is coming next quarter', 'Shift groups, an export for more payroll systems and an app for the swap board.'], ['Question: how do you plan holidays?', 'We collect requests via an application and then plan staffing. How do you do it?']],
+    agency: [['Welcome to the customer club', 'The meeting point for all Nordlicht Digital customers: tips, news and questions.'], ['New: join our SEO check', 'Every month we review a customer website live – get in touch for the next slot.'], ['Example: newsletter with a 52 % open rate', 'What is behind a simple subject line – and how to test it yourself.']],
+    shop: [['Welcome to the bean friends', 'Brewing tips, roasting calendar and tastings for all regulars.'], ['Roast day on Thursday', 'Freshly roasted: the new espresso from Brazil with notes of chocolate and hazelnut.'], ['Which grinder do you use?', 'Hand grinder or electric? We are collecting your experiences for the next newsletter.']],
   };
-  const group = await k.call('POST', '/api/community/groups', { name: k.plan.key === 'saas' ? 'Taktwerk-Community' : k.plan.key === 'agency' ? 'Kunden-Club' : 'Bohnenfreunde', description: 'Austausch, Fragen und Neuigkeiten.' });
+  const group = await k.call('POST', '/api/community/groups', { name: k.plan.key === 'saas' ? 'Taktwerk Community' : k.plan.key === 'agency' ? 'Customer Club' : 'Bean Friends', description: 'Exchange, questions and news.' });
   if (!group?.id) return;
   for (const [i, [title, body]] of (posts[k.plan.key] ?? []).entries()) {
     const p = await k.call('POST', `/api/community/groups/${group.id}/posts`, { title, body, pinned: i === 0 });

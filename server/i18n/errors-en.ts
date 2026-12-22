@@ -4778,6 +4778,21 @@ export const ERRORS_EN: Record<string, string> = {
   // Batch 1 nested cancellation remainder patterns
   "Schreibe stattdessen den Rest per Gutschrift gut: „Restbetrag gutschreiben“ ({v0}).": "Credit the remainder with a credit note instead: “Credit remaining balance” ({v0}).",
   "Es ist nichts mehr gutzuschreiben.": "There is nothing left to credit.",
+  // Community import (added by localisation audit)
+  "In der Datei fehlt eine E-Mail-Spalte (z. B. „Email“). Die Kopfzeile lautet: {v0}": "The file is missing an email column (e.g. ‘Email’). The header reads: {v0}",
+  // Enable Banking, A2UI and inventory notices (added by localisation audit)
+  "Bankverbindung nicht gefunden": "Bank details not found",
+  "Die Freigabe bei der Bank ist abgelaufen – bitte die Bank neu verbinden": "The bank’s authorisation has expired – please reconnect the bank",
+  "Bitte eine Bank wählen": "Please select a bank",
+  "Diese Bank kennt Enable Banking nicht – bitte aus der Liste wählen": "This bank does not support Enable Banking – please select one from the list",
+  "Der Schlüssel ist zu lang": "The key is too long",
+  "Keine gültige A2UI-1.0-Nachricht (action oder callAgentFunction)": "Invalid A2UI 1.0 message (action or callAgentFunction)",
+  // Added by the localisation content pass
+  "enabled: true oder false": "enabled: true or false",
+  "App-ID von Enable Banking: eine UUID (z. B. 1a2b3c4d-…)": "Enable Banking app ID: a UUID (e.g. 1a2b3c4d-…)",
+  "VAT timing: use soll or ist": "VAT timing: use ‘soll’ or ‘ist’",
+  "TXT-Eintrag fehlt: ${TXT_PREFIX}.${domain} → \"${want}\"": "TXT entry missing: {v0}.{v1} → \"{v2}\"",
+  "Unbekanntes Label „${s.slice(0, 60)}“ für ${a.type} ↔ ${b.type}": "Unknown label ‘{v0}’ for {v1} ↔ {v2}",
 };
 
 /** The English text of a German error message; unknown messages stay as they are. */

@@ -15383,5 +15383,12 @@
   "Stammkunde": "Regular customer",
   "Alles auf einen Blick": "Everything at a glance",
   "{n} Bewertung": "{n} review",
-  "Ich zeige dir in fünf Minuten, wie {brand} aufgebaut ist. Mit ✕ oder Esc kannst du jederzeit pausieren – dein Fortschritt bleibt gespeichert.": "I’ll show you in five minutes how {brand} is put together. With ✕ or Esc you can pause at any time – your progress stays saved."
+  "Ich zeige dir in fünf Minuten, wie {brand} aufgebaut ist. Mit ✕ oder Esc kannst du jederzeit pausieren – dein Fortschritt bleibt gespeichert.": "I’ll show you in five minutes how {brand} is put together. With ✕ or Esc you can pause at any time – your progress stays saved.",
+  "Zeig mir the offenen Angebote and the heutigen Aufgaben": "Show me the current quotes and today’s tasks",
+  "Mach the Umsatz-Diagramm größer and setz es after oben": "Enlarge the turnover chart and place it at the top",
+  "Füge einen Kalender neben the Pipeline hinzu": "Add a calendar next to the pipeline",
+  "Entferne the Notizen and nenne the Board „Montag“": "Delete the notes and rename the board ‘Monday’",
+  "Färbe the Board violett": "Colour the board purple",
+  "Sag dem Board, was du sehen willst – z. B. „": "Tell the board what you want to see – e.g. “",
+  "Sag dem Board, was du willst …": "Tell the board what you want …"
 }
