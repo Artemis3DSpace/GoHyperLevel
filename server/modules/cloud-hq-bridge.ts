@@ -42,7 +42,7 @@ const RULES: Record<string, Rule> = {
   trial_converted: { remove: [ENDING], label: 'Testphase → Abo' },
   subscribed: { remove: [ENDING], label: 'Abo abgeschlossen' },
   plan_changed: { label: 'Tarif gewechselt' },
-  payment_failed: { add: [PAY], label: 'Zahlung fehlgeschlagen (Mahnlauf)' },
+  payment_failed: { add: [PAY], label: 'Payment failed (dunning run)' },
   read_only: { add: [PAY], label: 'Account read-only (unpaid)' },
   payment_recovered: { remove: [PAY], label: 'Zahlung eingegangen' },
   reactivated: { remove: [PAY], label: 'Account reactivated' },

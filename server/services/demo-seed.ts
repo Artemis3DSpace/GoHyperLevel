@@ -84,7 +84,7 @@ function rng(seed: number) {
 }
 
 const DOMAINS = ['example.com', 'example.org', 'example.net'];
-const ascii = (s: string) => s.toLowerCase().replace(/ae/g, 'ae').replace(/oe/g, 'oe').replace(/ue/g, 'ue').replace(/ss/g, 'ss').replace(/[^a-z0-9]+/g, '');
+const ascii = (s: string) => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '');
 
 /** The demo admin and its sub-accounts; route failures are collected, never thrown. */
 export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<DemoSeedResult> {

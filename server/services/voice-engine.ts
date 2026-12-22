@@ -399,8 +399,8 @@ export async function phonePlan(app: App, locationId: string): Promise<PhonePlan
   const problems: string[] = [];
   const tts = await peekConnection(app, locationId, 'audio_tts', vs.phone.tts_connection_id || vs.tts.connection_id || null);
   const stt = await peekConnection(app, locationId, 'stt', vs.phone.stt_connection_id || vs.stt.connection_id || null);
-  if (!tts) problems.push('Für die Telefon-Stimme fehlt ein Anbieter mit Sprachausgabe (Einstellungen → KI-Anbieter).');
-  if (!stt) problems.push('Für die Spracherkennung am Telefon fehlt ein Anbieter mit Transkription (Einstellungen → KI-Anbieter).');
+  if (!tts) problems.push('The phone voice needs a provider with speech output (Settings → AI providers).');
+  if (!stt) problems.push('Speech recognition on the phone needs a provider with transcription (Settings → AI providers).');
   const stream = tts ? ttsStreamMode(tts) : null;
   const pub = publicHttps((await app.baseUrl()));
   let transport: 'stream' | 'turns' = vs.phone.transport === 'turns' ? 'turns' : vs.phone.transport === 'stream' ? 'stream' : stream && pub ? 'stream' : 'turns';

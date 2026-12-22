@@ -202,7 +202,7 @@ ${(await anyMap(m, p.locationId)) ? box('show_on_map', e.show_on_map, 'Show me o
           `Presenter · ${g.name}`,
           `<div class="crumb"><a href="${kit.gHref(p, g)}">${escapeHtml(g.name)}</a></div><h1>Moderation</h1><p class="muted">Du bist ${role === 'admin' ? 'Admin' : 'Moderator'} in dieser Gruppe.</p>
 <h2>Meldungen (${reports.length})</h2>${repHtml || '<div class="cm-box cm-empty">Keine offenen Meldungen. 🎉</div>'}
-${CAN.admin(role) ? `<h2>Beitrittsanfragen (${joins.length})</h2>${joinHtml || '<div class="cm-box cm-empty">Keine offenen Anfragen.</div>'}` : ''}`,
+${CAN.admin(role) ? `<h2>Beitrittsanfragen (${joins.length})</h2>${joinHtml || '<div class="cm-box cm-empty">No open requests.</div>'}` : ''}`,
         );
       });
     router.get('/portal/:p/community/g/:group/mod', 'public', modPage);

@@ -63,11 +63,11 @@ export const eventCheckinModule: Module = {
       const loc = (await app.location(a.location_id))!;
       const svg = String(await renderQr(`${app.baseUrl()}/book/ticket/${encodeURIComponent(a.manage_token)}`, { format: 'svg', size: 260, margin: 2, ec: 'M', fg: '#111827', bg: '#ffffff' }));
       const who = [a.first_name, a.last_name].filter(Boolean).join(' ') || a.email || '';
-      const state = a.status === 'cancelled' ? '<p class="error">Dieser Termin wurde abgesagt.</p>' : a.checked_in_at ? `<p class="muted">Eingecheckt am ${escapeHtml(formatInTz(a.checked_in_at, a.timezone || loc.timezone))} Uhr</p>` : '';
+      const state = a.status === 'cancelled' ? '<p class="error">Dieser Termin wurde abgesagt.</p>' : a.checked_in_at ? `<p class="muted">Checked in at ${escapeHtml(formatInTz(a.checked_in_at, a.timezone || loc.timezone))}</p>` : '';
       const body = `<div class="wrap" style="max-width:420px"><div class="card" style="text-align:center">
   <p class="muted" style="margin:0">${escapeHtml(loc.name)}</p>
   <h1 style="margin:6px 0 4px">${escapeHtml(a.calendar_name)}</h1>
-  <p style="margin:0 0 12px"><strong>${escapeHtml(formatInTz(a.start_at, a.timezone || loc.timezone))} Uhr</strong></p>
+  <p style="margin:0 0 12px"><strong>${escapeHtml(formatInTz(a.start_at, a.timezone || loc.timezone))}</strong></p>
   ${who ? `<p style="margin:0 0 12px">${escapeHtml(who)}</p>` : ''}
   <div style="display:inline-block;background:#fff;padding:8px;border-radius:12px" role="img" aria-label="QR code for the ticket">${svg}</div>
   <p style="font-family:ui-monospace,monospace;font-size:20px;letter-spacing:2px;margin:10px 0 4px">${escapeHtml(codeOf(a.manage_token))}</p>

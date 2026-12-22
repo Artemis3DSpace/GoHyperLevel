@@ -436,7 +436,7 @@ export const communityPortalModule: Module = {
       const evs = (await db.all('SELECT * FROM community_events WHERE group_id = ? AND ends_at >= ? ORDER BY starts_at LIMIT ?', g.id, new Date().toISOString(), limit));
       if (!evs.length) return '';
       return `<div class="cm-box"><h3>Nächste Termine</h3>${evs
-        .map((e) => `<a class="cm-mev" href="${gHref(p, g)}/events#e-${escapeHtml(e.id)}"><span class="d">${escapeHtml(formatInTz(e.starts_at, tz(p), { weekday: undefined, day: '2-digit', month: undefined, year: undefined, hour: undefined, minute: undefined }))}<small>${escapeHtml(formatInTz(e.starts_at, tz(p), { weekday: undefined, day: undefined, month: 'short', year: undefined, hour: undefined, minute: undefined }))}</small></span><span><strong>${escapeHtml(e.title)}</strong><br><span class="muted small">${escapeHtml(formatInTz(e.starts_at, tz(p), { weekday: 'short', day: undefined, month: undefined, year: undefined }))} Uhr</span></span></a>`)
+        .map((e) => `<a class="cm-mev" href="${gHref(p, g)}/events#e-${escapeHtml(e.id)}"><span class="d">${escapeHtml(formatInTz(e.starts_at, tz(p), { weekday: undefined, day: '2-digit', month: undefined, year: undefined, hour: undefined, minute: undefined }))}<small>${escapeHtml(formatInTz(e.starts_at, tz(p), { weekday: undefined, day: undefined, month: 'short', year: undefined, hour: undefined, minute: undefined }))}</small></span><span><strong>${escapeHtml(e.title)}</strong><br><span class="muted small">${escapeHtml(formatInTz(e.starts_at, tz(p), { weekday: 'short', day: undefined, month: undefined, year: undefined }))}</span></span></a>`)
         .join('')}</div>`;
     };
 
@@ -789,7 +789,7 @@ ${error ? `<div class="cm-err" role="alert">${escapeHtml(error)}</div>` : ''}
           const live = e.starts_at <= nowIso && e.ends_at >= nowIso;
           const day = formatInTz(e.starts_at, tz(p), { weekday: undefined, day: 'numeric', month: undefined, year: undefined, hour: undefined, minute: undefined });
           const mon = formatInTz(e.starts_at, tz(p), { weekday: undefined, day: undefined, month: 'short', year: undefined, hour: undefined, minute: undefined });
-          const range = `${formatInTz(e.starts_at, tz(p), { weekday: 'long', year: undefined })} – ${formatInTz(e.ends_at, tz(p), { weekday: undefined, day: undefined, month: undefined, year: undefined })} Uhr`;
+          const range = `${formatInTz(e.starts_at, tz(p), { weekday: 'long', year: undefined })} – ${formatInTz(e.ends_at, tz(p), { weekday: undefined, day: undefined, month: undefined, year: undefined })}`;
           return `<div class="cm-ev" id="e-${escapeHtml(e.id)}"><div class="d"><b>${escapeHtml(day)}</b><small>${escapeHtml(mon)}</small></div><div class="bd"><h3>${escapeHtml(e.title)} ${live ? '<span class="cm-tag new">Läuft gerade</span>' : ''}</h3><div class="muted small">${escapeHtml(range)}</div>${e.description ? `<div class="prose small" style="margin-top:6px">${renderMarkdown(e.description)}</div>` : ''}<div class="cm-acts">${e.link && e.ends_at >= nowIso ? `<a class="btn" href="${escapeHtml(e.link)}" target="_blank" rel="noopener noreferrer">Teilnehmen</a>` : ''}<a class="cm-btn" href="${gHref(p, g)}/events/${encodeURIComponent(e.id)}/ics">${I.cal} In meinen Kalender</a></div></div></div>`;
         };
         return frame(

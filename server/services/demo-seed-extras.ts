@@ -266,7 +266,7 @@ export async function seedAgencyObjects(k: Kit) {
   const projects = await k.call('POST', '/api/object-types', {
     singular: 'Projekt',
     plural: 'Projekte',
-    description: 'Kundenprojekte der Agentur',
+    description: 'Agency client projects',
     properties: [
       { label: 'Status', type: 'select', options: ['Offer', 'Laeuft', 'Fertig'] },
       { label: 'Budget', type: 'number' },

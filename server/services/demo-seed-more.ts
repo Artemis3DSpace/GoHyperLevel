@@ -199,46 +199,46 @@ export async function seedThreads(k: Kit) {
 
 const GOOGLE: Record<string, [rating: number, text: string, reply: string][]> = {
   agency: [
-    [5, 'Unsere neue Website ist schneller und bringt spuerbar mehr Anfragen. Termine wurden immer eingehalten.', 'Danke fuer das tolle Feedback – es hat Spass gemacht, mit euch zu arbeiten!'],
-    [5, 'Endlich eine Agentur, die erklaert statt Fachchinesisch zu reden. Klare Referral!', 'Thank you! Genau so wollen wir arbeiten.'],
-    [4, 'Gute Arbeit beim Relaunch, die Abstimmung haette manchmal schneller gehen koennen.', 'Danke fuer die ehrliche Rueckmeldung – wir haben unsere Abstimmungswege inzwischen verkuerzt.'],
-    [5, 'Google Ads management top: mehr Anfragen bei gleichem Budget.', ''],
-    [5, 'Sehr kreatives Team, unser neues Logo kommt bei allen super an.', 'Das freut uns riesig – danke!'],
+    [5, 'Our new website is faster and brings noticeably more enquiries. Appointments were always kept.', 'Thank you for the great feedback – it was a pleasure working with you!'],
+    [5, 'Finally an agency that explains things instead of talking jargon. Clear referral!', 'Thank you! That is exactly how we want to work.'],
+    [4, 'Good work on the relaunch; the back-and-forth could sometimes have been quicker.', 'Thank you for the honest feedback – we have since shortened our approval paths.'],
+    [5, 'Top Google Ads management: more enquiries for the same budget.', ''],
+    [5, 'Very creative team; everyone loves our new logo.', 'That makes us very happy – thank you!'],
   ],
   physio: [
-    [5, 'Nach sechs Terminen sind meine Rueckenschmerzen deutlich besser. Sehr einfuehlsames Team!', 'Das freut uns sehr – bleiben Sie in Bewegung! Ihr Team der Praxis Sonnenweg'],
-    [5, 'Online-Termin in zwei Minuten gebucht, puenktlich drangekommen. So muss das sein.', 'Thanks! Genau dafuer haben wir die Online-Buchung eingefuehrt.'],
-    [4, 'Kompetente Behandlung, nur Parkplaetze sind in der Gegend knapp.', 'Danke fuer den Hinweis! Tipp: Im Parkhaus am Markt parken Sie mit unserem Stempel zwei Stunden kostenlos.'],
-    [5, 'Der Rueckenkurs am Mittwoch ist super – macht sogar Spass.', ''],
-    [3, 'Behandlung gut, aber ich musste 20 Minuten warten.', 'Das tut uns leid – an dem Tag ist eine Kollegin krank ausgefallen. Wir arbeiten daran, dass das die Ausnahme bleibt.'],
-    [5, 'Sehr saubere Praxis und tolle Beratung zu Uebungen fuer zu Hause.', 'Thank you fuer die netten Worte!'],
+    [5, 'After six sessions my back pain is much better. A very empathetic team!', 'We are very glad – keep moving! Your team at Praxis Sonnenweg'],
+    [5, 'Booked an online appointment in two minutes and was seen on time. That is how it should be.', 'Thanks! That is exactly why we introduced online booking.'],
+    [4, 'Competent treatment; only the parking spaces nearby are scarce.', 'Thank you for the note! Tip: with our stamp you can park free for two hours in the Markt car park.'],
+    [5, 'The back course on Wednesday is great – it is even fun.', ''],
+    [3, 'Treatment good, but I had to wait 20 minutes.', 'We are sorry – a colleague was off sick that day. We are working to make sure that stays the exception.'],
+    [5, 'Very clean practice and great advice on exercises for home.', 'Thank you for the kind words!'],
   ],
   craft: [
-    [5, 'PV system in zwei Tagen montiert, alles sauber hinterlassen. Anmeldung beim grid operator lief reibungslos.', 'Thank you! Wir wuenschen viele Sonnenstunden.'],
-    [5, 'Notdienst am Sonntag kam innerhalb einer Stunde. Fairer Preis.', 'Danke – dafuer sind wir da!'],
-    [4, 'Gute Arbeit, das Angebot hat allerdings eine Woche gedauert.', 'Danke fuer die Rueckmeldung – in der Hochsaison wird es manchmal knapp, wir arbeiten daran.'],
-    [5, 'Wallbox installiert, alles erklaert, sehr freundlich.', ''],
-    [5, 'Zuverlaessiger Partner fuer unsere Wohnanlagen – seit Jahren.', 'Danke fuer das Vertrauen!'],
+    [5, 'PV system installed in two days, everything left tidy. Registration with the grid operator went smoothly.', 'Thank you! We wish you many hours of sunshine.'],
+    [5, 'The Sunday call-out arrived within an hour. Fair price.', 'Thank you – that is what we are here for!'],
+    [4, 'Good work, though the quote took a week.', 'Thank you for the feedback – in peak season it sometimes gets tight; we are working on it.'],
+    [5, 'Wallbox installed, everything explained, very friendly.', ''],
+    [5, 'A reliable partner for our apartment blocks – for years.', 'Thank you for your trust!'],
   ],
   coach: [
-    [5, 'In 30 Tagen fitter als in zwei Jahren Fitnessstudio. Die Community ist Gold wert.', 'Wie schoen! Danke, dass du dabei bist 💪'],
-    [5, 'Das 1:1-Coaching hat mein Training komplett veraendert – endlich ein Plan, der zu meinem Schichtdienst passt.', 'Danke dir – so soll es sein!'],
-    [4, 'Gute Videos, ich haette mir noch mehr Rezepte gewuenscht.', 'Thanks! Im neuen Ernaehrungskurs gibt es jetzt 20 weitere Rezepte.'],
-    [5, 'Super motivierend und trotzdem realistisch.', ''],
+    [5, 'Fitter in 30 days than in two years at the gym. The community is worth its weight in gold.', 'How lovely! Thanks for being part of it 💪'],
+    [5, 'The 1:1 coaching completely changed my training – finally a plan that fits my shift work.', 'Thank you – that is how it should be!'],
+    [4, 'Good videos; I would have liked a few more recipes.', 'Thanks! The new nutrition course now has 20 more recipes.'],
+    [5, 'Super motivating and still realistic.', ''],
   ],
   saas: [
-    [5, 'Taktwerk hat unsere shift planning von Excel befreit. Der Support antwortet blitzschnell.', 'Thanks! Das hoeren wir gern.'],
-    [4, 'Sehr einfache Bedienung, die Lohn-Schnittstelle fehlt uns noch.', 'Danke fuer das Feedback – die Schnittstelle kommt im ersten Quartal.'],
-    [5, 'Die Tauschboerse spart unserer Leitung jede Woche Stunden.', ''],
-    [5, 'Onboarding in einem Nachmittag, das Team war sofort dabei.', 'Danke, das freut uns sehr!'],
+    [5, 'Taktwerk has freed our shift planning from Excel. Support replies lightning fast.', 'Thanks! That is good to hear.'],
+    [4, 'Very easy to use; we are still missing the payroll interface.', 'Thank you for the feedback – the interface arrives in the first quarter.'],
+    [5, 'The shift swap board saves our management hours every week.', ''],
+    [5, 'Onboarding in one afternoon; the team was on board straight away.', 'Thank you, that makes us very happy!'],
   ],
   shop: [
-    [5, 'Der beste Espresso in Kiel! Und der Barista course war richtig gut.', 'Moin und danke! Bis zum naechsten Kurs ☕'],
-    [5, 'Frisch geroestet, schnell geliefert, super freundlich.', 'Danke dir – schoen, dass es geschmeckt hat!'],
-    [4, 'Toller Kaffee, die Versandkosten koennten guenstiger sein.', 'Thanks! Ab 40 € liefern wir versandkostenfrei – vielleicht hilft das.'],
-    [5, 'Gemuetlicher Laden mit Blick aufs Wasser, tolle Beratung.', ''],
-    [5, 'Unsere Corporate gifts kamen super an – alles puenktlich.', 'Das freut uns – danke fuer die Bestellung!'],
-    [5, 'Foerdeblick Filterkaffee ist mein neuer Liebling.', ''],
+    [5, 'The best espresso in Kiel! And the barista course was really good.', 'Hello and thank you! See you at the next course ☕'],
+    [5, 'Freshly roasted, delivered quickly, super friendly.', 'Thank you – lovely to hear you enjoyed it!'],
+    [4, 'Great coffee; the shipping costs could be lower.', 'Thanks! From €40 we deliver free of charge – that might help.'],
+    [5, 'Cosy shop with a view of the water, great advice.', ''],
+    [5, 'Our corporate gifts went down very well – all on time.', 'We are glad – thank you for the order!'],
+    [5, 'Foerdeblick filter coffee is my new favourite.', ''],
   ],
 };
 
@@ -340,7 +340,7 @@ export async function seedTeam(k: Kit) {
   const people: string[] = [];
   for (const [i, [first, last, position, department, type, hours]] of team.entries()) {
     const e = await k.call('POST', '/api/hr/employees', {
-      first_name: first, last_name: last, email: `${first.toLowerCase().replace(/ı/g, 'i').replace(/oe/g, 'oe').replace(/ue/g, 'ue').replace(/ss/g, 'ss')}@${domain}`, position, department,
+      first_name: first, last_name: last, email: `${first.toLowerCase().replace(/ı/g, 'i').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')}@${domain}`, position, department,
       employment_type: type, weekly_hours: hours, start_date: k.ymd(-(1900 - i * 330)), ...(type === 'intern' ? { probation_end: k.ymd(-(1900 - i * 330) + 120) } : {}),
     });
     if (e?.id) people.push(e.id);
@@ -605,7 +605,7 @@ export async function seedBookkeeping(k: Kit) {
       const d = new Date(month.getFullYear(), month.getMonth(), Math.min(day, 28), 12);
       return d.getTime() <= k.nowMs - DAY ? d.toISOString().slice(0, 10) : null;
     };
-    const label = month.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+    const label = month.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
     for (const [account, text, euros, tax, every, day] of spec.fixed) {
       if ((11 - m) % every) continue;
       const date = at(day);

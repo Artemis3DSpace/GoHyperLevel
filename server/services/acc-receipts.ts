@@ -218,7 +218,7 @@ export interface AiOutcome {
 export async function extractWithAi(app: App, locationId: string, file: { mime: string; data: Buffer; name: string }, accounts: AccountRow[]): Promise<AiOutcome> {
   const svc = app.services.aiConnections;
   const conn = await svc?.resolve?.(locationId, 'vision');
-  if (!conn) return { unavailable: 'Keine KI-Verbindung mit Bildverständnis eingerichtet (Einstellungen → KI-Anbieter) – bitte die Felder von Hand ausfüllen.' };
+  if (!conn) return { unavailable: 'No AI connection with image understanding is set up (Settings → AI providers) – please fill in the fields by hand.' };
   if (conn.wire !== 'anthropic' && conn.wire !== 'openai') return { unavailable: `„${conn.label}“ kann keine Bilder lesen.` };
   const isPdf = file.mime === 'application/pdf';
   if (isPdf && conn.wire === 'openai' && conn.provider !== 'openai' && conn.provider !== 'azure') return { unavailable: `„${conn.label}“ kann keine PDFs lesen – bitte ein Foto hochladen oder von Hand eintragen.` };

@@ -56,7 +56,7 @@ const SPECS: Record<MailKind, (m: MailVars) => Spec> = {
   welcome: (m) => ({
     subject: `Willkommen bei ${m.brand} – dein Konto ist bereit`,
     lines: [
-      `Hallo ${v(m.name) || ''}`.trim() + ',',
+      `Hello ${v(m.name) || ''}`.trim() + ',',
       `dein Konto „${v(m.company)}“ ist startklar (Tarif ${v(m.plan)}${m.trial_end ? `, Testphase bis ${v(m.trial_end)}` : ''}).`,
       'So kommst du am schnellsten ans Ziel:',
       ...((m.checklist as string[] | undefined) ?? []).map((x) => `• ${x}`),
@@ -120,7 +120,7 @@ const SPECS: Record<MailKind, (m: MailVars) => Spec> = {
   }),
   canceled: (m) => ({
     subject: 'Dein Abo ist beendet',
-    lines: [`Hallo ${v(m.name) || ''}`.trim() + ',', `dein Abo ist beendet. Das Konto ist schreibgeschützt; deine Daten kannst du noch exportieren. Du kannst jederzeit ein neues Abo abschließen.`],
+    lines: [`Hallo ${v(m.name) || ''}`.trim() + ',', `your subscription has ended. The account is read-only; you can still export your data. You can start a new subscription at any time.`],
     button: 'Open My Cabinet',
   }),
   notice: (m) => ({

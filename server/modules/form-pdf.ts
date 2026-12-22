@@ -55,7 +55,7 @@ export async function submissionPdf(app: App, sub: Row): Promise<Buffer> {
   page.text(L, y, latin(form?.name ?? 'Form'), 19, { bold: true, color: '#1e3a8a' });
   y += 30;
   const who = contact ? [contact.first_name, contact.last_name].filter(Boolean).join(' ') || contact.email : '';
-  const head = [`Eingegangen am ${formatInTz(sub.created_at, loc.timezone, { weekday: undefined })} Uhr`, who ? `Kontakt: ${who}${contact?.email && who !== contact.email ? ` (${contact.email})` : ''}` : '', `Einsendung ${sub.id}`].filter(Boolean).join('\n');
+  const head = [`Received on ${formatInTz(sub.created_at, loc.timezone, { weekday: undefined })}`, who ? `Kontakt: ${who}${contact?.email && who !== contact.email ? ` (${contact.email})` : ''}` : '', `Einsendung ${sub.id}`].filter(Boolean).join('\n');
   y += page.para(L, y, latin(head), W, 10, { color: '#64748b' }) + 14;
   for (const [k, v] of Object.entries(data)) block(k, answerText(v));
   const extra: [string, unknown][] = [

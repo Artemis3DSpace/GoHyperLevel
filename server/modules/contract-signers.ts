@@ -355,7 +355,7 @@ export const contractSignersModule: Module = {
       const loc = (await app.location(c.location_id))!;
       const list = (await signersOf(c.id));
       const run = (await runOf(c.id));
-      const when = (v: string | null) => (v ? `${formatInTz(v, loc.timezone, { weekday: undefined })} Uhr` : '');
+      const when = (v: string | null) => (v ? `${formatInTz(v, loc.timezone, { weekday: undefined })}` : '');
       const state = (s: Signer) =>
         s.status === 'signed' ? `Unterschrieben am ${when(s.signed_at)}` : s.status === 'declined' ? 'Abgelehnt' : ACTIVE.has(s.status) ? 'Ist dran' : run?.mode === 'parallel' ? 'Offen' : 'Wartet';
       const rows = list

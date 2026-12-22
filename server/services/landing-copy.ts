@@ -162,7 +162,7 @@ const de: Copy = {
     h2: 'Alles, wofür du sonst fünf Abos bezahlst',
     lead: 'Eine Node-App, eine SQLite-Datei, unbegrenzt Sub-Accounts.',
     items: (n) => [
-      ['CRM & Smart Lists', 'Kontakte, Firmen, Deals, eigene Objekte, Lead-Scoring und gespeicherte Listen mit eigenen Spalten – privat oder geteilt.'],
+      ['CRM & Smart Lists', 'Contacts, companies, deals, custom objects, lead scoring and saved lists with your own columns – private or shared.'],
       ['Gemeinsames Postfach', 'E-Mail, SMS, WhatsApp, Messenger, Instagram, Live-Chat und Telefon in einer Liste – mit Zuweisung im Team und KI-Entwürfen.'],
       ['Funnels & Websites', 'Baukasten mit Vorlagen, Blog, A/B-Tests, SEO- und BFSG-Prüfung – oder die Seite beschreiben und die KI entwerfen lassen.'],
       ['Automationen', `${n.triggers} Auslöser und ${n.actions} Aktionen, KI-Schritte, ein visueller Editor, Testläufe und Versionen – oder beschreiben und den KI-Entwurf prüfen.`],

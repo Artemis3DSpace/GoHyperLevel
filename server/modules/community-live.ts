@@ -186,7 +186,7 @@ export const communityLiveModule: Module = {
         .find((x) => phaseOf(x) === 'on');
       if (!e) return '';
       const live = e.starts_at <= now();
-      return `<div class="cm-box cm-ch"><span class="cm-pulse"></span><div class="grow"><strong>${live ? 'Live jetzt' : 'Gleich live'}: ${escapeHtml(e.title)}</strong><div class="muted small">${live ? 'Der Call läuft – komm dazu.' : `Startet um ${escapeHtml(formatInTz(e.starts_at, kit.tz(p), { weekday: undefined, day: undefined, month: undefined, year: undefined }))} Uhr`}</div></div><a class="btn" href="${kit.gHref(p, g)}/live/${encodeURIComponent(e.id)}">${live ? 'Beitreten' : 'Zum Call'}</a></div>`;
+      return `<div class="cm-box cm-ch"><span class="cm-pulse"></span><div class="grow"><strong>${live ? 'Live jetzt' : 'Gleich live'}: ${escapeHtml(e.title)}</strong><div class="muted small">${live ? 'Der Call läuft – komm dazu.' : `Starts at ${escapeHtml(formatInTz(e.starts_at, kit.tz(p), { weekday: undefined, day: undefined, month: undefined, year: undefined }))}`}</div></div><a class="btn" href="${kit.gHref(p, g)}/live/${encodeURIComponent(e.id)}">${live ? 'Beitreten' : 'Zum Call'}</a></div>`;
     });
   },
 };

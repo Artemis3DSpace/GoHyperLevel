@@ -45,7 +45,7 @@ function invitation(loc: LocationRow, r: Due) {
   } catch {
     /* plain */
   }
-  const when = `${formatInTz(r.start_at, r.timezone || loc.timezone)} Uhr`;
+  const when = `${formatInTz(r.start_at, r.timezone || loc.timezone)}`;
   const text = `Hallo,\n\ndu bist zu einem Termin bei ${loc.name} eingeladen:\n\n${r.calendar_name}\n${when}${place ? `\nOrt/Link: ${place}` : ''}\n\nDie Kalenderdatei zum Eintragen hängt an. Wenn du diesen Termin nicht erwartest, kannst du diese E-Mail einfach ignorieren.\n\nViele Grüße\n${loc.name}`;
   const ics = icsFeed(r.calendar_name, [{ id: r.id, start_at: r.start_at, end_at: r.end_at, title: `${r.calendar_name} (${loc.name})`, description: place ? `Location/Link: ${place}` : undefined }]);
   return { to: r.email, subject: `Einladung: ${r.calendar_name} am ${when}`, text, html: textToHtml(text), attachments: [{ filename: 'appointment.ics', content: ics, contentType: 'text/calendar; charset=utf-8' }] };

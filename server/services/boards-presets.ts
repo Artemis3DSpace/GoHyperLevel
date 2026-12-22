@@ -50,7 +50,7 @@ export const KPI_PRESETS: Record<string, KpiPreset> = {
   paid_revenue: { label: 'Bezahlter Umsatz', hint: 'Bezahlte Rechnungen im Zeitraum (brutto)', query: { source: 'invoices', measures: ['calc:paid_amount'], date_field: 'paid_at', range: 'this_month', compare: true } },
   open_invoices: { label: 'Offene Rechnungen', hint: 'Versendete, noch nicht bezahlte Rechnungen', fixedRange: true, query: { source: 'invoices', measures: ['calc:open_amount'], range: 'all' } },
   overdue_invoices: { label: 'Overdue invoices', hint: 'Offene Rechnungen nach Fälligkeit', fixedRange: true, query: { source: 'invoices', measures: ['calc:overdue_amount'], range: 'all' } },
-  mrr: { label: 'MRR', hint: 'Monatlich wiederkehrender Umsatz aktiver Abos', fixedRange: true, query: { source: 'subscriptions', measures: ['calc:mrr'], range: 'all' } },
+  mrr: { label: 'MRR', hint: 'Monthly recurring revenue of active subscriptions', fixedRange: true, query: { source: 'subscriptions', measures: ['calc:mrr'], range: 'all' } },
   form_submissions: { label: 'Formular-Einsendungen', hint: 'Eingegangene Formulare im Zeitraum', query: { source: 'form_submissions', measures: ['count'], range: 'last_30_days', compare: true } },
   calls: { label: 'Anrufe', hint: 'Telefonate im Zeitraum', query: { source: 'calls', measures: ['count'], range: 'last_30_days', compare: true } },
   messages_out: { label: 'Ausgehende Nachrichten', hint: 'Gesendete Nachrichten im Zeitraum', query: { source: 'messages', measures: ['calc:outbound'], range: 'last_30_days', compare: true } },
