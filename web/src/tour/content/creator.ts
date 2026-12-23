@@ -77,11 +77,11 @@ export const CREATOR_TOURS: Tour[] = [
     steps: [
       { title: 'Quizzes & certificates', route: 'quizzes', target: 'nav-quizzes', text: 'here machst du from deinen Kursen **Lernpfade with check**: Quiz and Aufgaben as Lektionstyp, a Liste to check and Zertifikate to Abschluss.' },
       { title: 'Quizze', target: 'quiz-list', text: 'a Quiz gehört to a Lektion. Es wertet selbst from, zählt the Versuche and sperrt on Wunsch the nächste Lektion until to Bestehen.' },
-      { title: 'Ein neues Quiz', target: 'quiz-new', optional: true, text: 'Wähle Kurs and Lektion, lege Bestehensgrenze and Versuche fest and schreibe the Fragen: a or mehrere richtige Antworten, wahr/falsch or a Kurzantwort.' },
+      { title: 'A new quiz', target: 'quiz-new', optional: true, text: 'Choose the course and lesson, set the pass mark and attempts and write the questions: one or more correct answers, true/false or a short answer.' },
       { title: 'Tasks', target: 'tab-assignments', kind: 'click', do: 'Klicke auf **Aufgaben**.', text: 'Aufgaben sind Lektionen mit Abgabe.' },
       { title: 'Abgaben einsammeln', target: 'assignment-list', optional: true, text: 'Teilnehmende geben Text or a file ab. Du siehst je Aufgabe, wie viele bestanden haben and wie viele on dich warten. Dateien are privat and nur for dich abrufbar.' },
-      { title: 'Check', target: 'tab-reviews', kind: 'click', do: 'Klicke on **check**.', text: 'Alles, was auf dich wartet, an einem Ort.' },
-      { title: 'Deine Prüfliste', target: 'reviews', optional: true, text: 'Kurzantworten bewertest du with „richtig“ or „falsch“; Abgaben with „bestanden“, „please überarbeiten“ or „not bestanden“ and a Rückmeldung. the Person bekommt Bescheid, the Kurs geht weiter.' },
+      { title: 'Check', target: 'tab-reviews', kind: 'click', do: 'Click **Check**.', text: 'Everything waiting for you, in one place.' },
+      { title: 'Your review list', target: 'reviews', optional: true, text: 'You grade short answers with “correct” or “wrong”; submissions with “passed”, “please revise” or “not passed” and a comment. The person is notified, the course continues.' },
       { title: 'Zertifikate', target: 'tab-certificates', kind: 'click', do: 'Klicke auf **Zertifikate**.', text: 'Gestaltung and Ausstellung.' },
       { title: 'Templates', target: 'cert-templates', optional: true, text: 'a Vorlage legt Aussehen and Zeitpunkt fest: for Kursabschluss, after einem bestimmten Quiz or nur von Hand. without Vorlage stellt a Kurs kein Zertifikat from.' },
       { title: 'Ausgestellte Zertifikate', target: 'cert-issued', optional: true, text: 'Jedes Zertifikat has a Nummer, a PDF and a öffentliche Prüfseite, on the jeder the Echtheit sehen can. Du kannst es erneut senden or widerrufen.' },
@@ -126,7 +126,7 @@ export const CREATOR_TOURS: Tour[] = [
     steps: [
       { title: 'Automations', route: 'workflows', target: 'nav-workflows', text: 'Neben dem Baukasten gibt es die **KI**: Du beschreibst, was passieren soll – sie baut den Ablauf aus den echten Bausteinen von HyperLevel.' },
       { title: 'Create with AI', target: 'wfai-open', kind: 'click', do: 'Klicke auf **Mit KI erstellen**.', text: 'Öffnet the Fenster for deinen Auftrag.' },
-      { title: 'Dein Auftrag', target: 'wfai-prompt', text: 'Schreib a until zwei Sätze: when es startet and what then geschehen soll. Je genauer, desto besser – to Beispiel with Wartezeiten and Bedingungen.' },
+      { title: 'Your brief', target: 'wfai-prompt', text: 'Write one or two sentences: when it starts and what should then happen. The more precise, the better – for example with waiting times and conditions.' },
       { title: 'Examples', target: 'wfai-examples', optional: true, text: 'a click on a Beispiel füllt the Feld. Du kannst es danach beliebig umschreiben.' },
       { title: 'Create draft', target: 'wfai-generate', optional: true, text: 'the KI nutzt nur Auslöser and Schritte, the es gibt, and nur Pipelines, Formulare and Kurse deines Sub-Accounts. Passt ihr Entwurf not, korrigiert sie sich until to twice selbst. Es are no Kontaktdaten gesendet.' },
       { title: 'Der Vorschlag', target: 'wfai-preview', optional: true, missing: 'Der Vorschlag erscheint nach „Entwurf erstellen“. Probiere es einfach aus – es kann nichts kaputtgehen.', text: 'Oben steht, was die KI gebaut hat, dazu Hinweise, was du vorher einrichten musst.' },
