@@ -317,10 +317,10 @@ export const betterAuthModule: Module = {
           const metadata = JSON.stringify({ locationId: loc.id, timezone: loc.timezone ?? '' });
           const existing = await db.get<{ id: string }>('SELECT id FROM organization WHERE id = ?', loc.id);
           if (existing) {
-            await db.run('UPDATE organisation SET name = ?, slug = ?, metadata = ? WHERE id = ?', loc.name, slug, metadata, loc.id);
+            await db.run('UPDATE organization SET name = ?, slug = ?, metadata = ? WHERE id = ?', loc.name, slug, metadata, loc.id);
           } else {
             await db.run(
-              'INSERT INTO organisation (id, name, slug, created_at, metadata) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, slug = excluded.slug, metadata = excluded.metadata',
+              'INSERT INTO organization (id, name, slug, created_at, metadata) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, slug = excluded.slug, metadata = excluded.metadata',
               loc.id,
               loc.name,
               slug,
