@@ -32,10 +32,10 @@ export function tregHeaders(cfg: ConnectorConfig): Record<string, string> {
   return h;
 }
 
-/** Hard per-call ceiling (connector `max_cost_usd`, default 1.00, capped at 100). */
-export function tregMaxCost(cfg: ConnectorConfig): number {
-  const n = Number(cfg.max_cost_usd || process.env.TREG_ROUTE_MAX_COST_USD || '1.00');
-  if (!Number.isFinite(n) || n <= 0) return 1;
+/** Hard per-call ceiling (connector `max_cost_usd`, default 0.50, capped at 100). */
+export function tregMaxCost(cfg: ConnectorConfig | null): number {
+  const n = Number(cfg?.max_cost_usd || process.env.TREG_ROUTE_MAX_COST_USD);
+  if (!Number.isFinite(n) || n <= 0) return 0.5;
   return Math.min(n, 100);
 }
 

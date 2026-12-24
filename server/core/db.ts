@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import postgres from 'postgres';
@@ -17,6 +17,41 @@ export interface DbConnectOptions {
   ssl?: string | boolean;
   skipMigrations?: boolean;
   migrationsDir?: string;
+}
+
+// Keep the packaged baseline independent of directory contents and the partial Drizzle journal.
+const REQUIRED_MIGRATIONS = [
+  '0000_magical_kid_colt.sql',
+  '0001_literal_defaults.sql',
+  '0002_converted_indexes.sql',
+  '0003_guard_triggers.sql',
+  '0004_cleanup_triggers.sql',
+  '0005_postgres_compat_functions.sql',
+  '0006_identity_columns.sql',
+  '0007_pg_compat_fixes.sql',
+  '0008_pg_sum_boolean.sql',
+  '0009_pg_json_group_array.sql',
+  '0010_module_triggers.sql',
+  '0011_pm_triggers.sql',
+  '0012_messages_fts.sql',
+  '0013_pg_perf_indexes.sql',
+  '0014_pg_task_indexes.sql',
+  '0015_better_auth.sql',
+  '0016_better_auth_hardening.sql',
+  '0017_treg_usage.sql',
+  '0018_treg_ledger.sql',
+  '0019_treg_ledger_fixes.sql',
+];
+
+function migrationFiles(dir: string, packaged: boolean): string[] {
+  const files = existsSync(dir) ? readdirSync(dir).filter((f) => /^\d+_.+\.sql$/.test(f)).sort() : [];
+  if (!packaged) return files; // Custom migration sets can intentionally be partial or empty.
+  const missing = REQUIRED_MIGRATIONS.filter((file) => {
+    const path = resolve(dir, file);
+    return !files.includes(file) || !statSync(path).isFile() || !readFileSync(path, 'utf8').trim();
+  });
+  if (missing.length) throw new Error(`Missing or empty required PostgreSQL migrations in ${dir}: ${missing.join(', ')}`);
+  return files;
 }
 
 /** PGHL_RESULT_CACHE=0 turns the result cache (db.memo) off – the benchmarks use it to show the uncached cost. */
@@ -78,6 +113,9 @@ export class Db {
       throw new Error('maxConnections must be a positive integer');
     }
 
+    const migrationsDir = options.migrationsDir ?? resolve('./drizzle');
+    const files = options.skipMigrations ? [] : migrationFiles(migrationsDir, options.migrationsDir === undefined);
+
     const sql = postgres(connectionString, {
       prepare: false,
       max,
@@ -101,8 +139,8 @@ export class Db {
     const db = new Db(sql, schema);
     try {
       await sql.unsafe('SELECT 1');
-      if (!options.skipMigrations) {
-        await db.runBaselineMigrations(options.migrationsDir ?? resolve('./drizzle'));
+      if (files.length) {
+        await db.runBaselineMigrations(migrationsDir, files);
       }
       return db;
     } catch (error) {
@@ -140,13 +178,7 @@ export class Db {
     }
   }
 
-  private async runBaselineMigrations(dir: string): Promise<void> {
-    if (!existsSync(dir)) return;
-    const files = readdirSync(dir)
-      .filter((f) => /^\d+_.+\.sql$/.test(f))
-      .sort();
-    if (!files.length) return;
-
+  private async runBaselineMigrations(dir: string, files: string[]): Promise<void> {
     const qSchema = quoteIdent(this.schema);
     const conn = await this.sql.reserve();
     let locked = false;

@@ -6,7 +6,7 @@ import { now } from '../core/util.js';
 import { connectorFetch, type ConnectorConfig } from '../services/connectors.js';
 import { callRoute } from '../services/route-call.js';
 import { tregBase, tregHeaders } from './connector-treg.js';
-import { executeTregCall } from '../services/treg-execution.js';
+import { executeTregCall, tregMaxCost } from '../services/treg-execution.js';
 import { tregCapability } from '../services/treg-capabilities.js';
 
 /**
@@ -107,18 +107,11 @@ export function providerExecutionEnabled(): boolean {
   return /^(1|true|yes)$/i.test(String(process.env.ALLOW_PAID_PROVIDER_CALLS ?? '').trim());
 }
 
-function maxCostUsd(cfg: ConnectorConfig | null): number {
-  const raw = cfg?.max_cost_usd || process.env.TREG_ROUTE_MAX_COST_USD || '0.50';
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return 0.5;
-  return Math.min(n, 100);
-}
-
 function executionState(cfg: ConnectorConfig | null) {
   const enabled = providerExecutionEnabled();
   return {
     enabled,
-    max_cost_usd: maxCostUsd(cfg),
+    max_cost_usd: tregMaxCost(cfg),
     reason: enabled ? '' : 'Provider execution is disabled. Set ALLOW_PAID_PROVIDER_CALLS=true after approving provider spend.',
   };
 }

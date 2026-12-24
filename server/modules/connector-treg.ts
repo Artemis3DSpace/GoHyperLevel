@@ -88,8 +88,8 @@ export const connectorTregModule: Module = {
           key: 'max_cost_usd',
           label: 'Safety ceiling per provider call (USD)',
           required: false,
-          placeholder: '1.00',
-          help: 'Sent to Treg as X-Treg-Route-Max-Cost. A safety cap, not a throttle — set high enough not to block legitimate calls. Defaults to 1.00 USD.',
+          placeholder: '0.50',
+          help: 'Sent to Treg as X-Treg-Route-Max-Cost. A safety cap, not a throttle — set high enough not to block legitimate calls. Defaults to 0.50 USD.',
           max: 20,
         },
         {
