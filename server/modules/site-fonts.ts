@@ -57,36 +57,36 @@ export const siteFontsModule: Module = {
   register(app: App) {
     const { db, router } = app;
     const dir = join(app.config.dataDir, 'site-fonts');
-    const fontsOf = (loc: string) => db.all<any>('SELECT * FROM site_fonts WHERE location_id = ? ORDER BY family, weight, style', loc);
+    const fontsOf = async (loc: string) => (await db.all<any>('SELECT * FROM site_fonts WHERE location_id = ? ORDER BY family, weight, style', loc));
     const out = (f: any) => ({ ...f, url: `${app.baseUrl()}/site-fonts/${f.file}` });
-    const families = (loc: string) => [...new Set(fontsOf(loc).map((f) => f.family))];
+    const families = async (loc: string) => [...new Set((await fontsOf(loc)).map((f) => f.family))];
 
-    router.get('/api/site-fonts', 'location', (ctx) => ({ fonts: fontsOf(ctx.locationId).map(out), families: families(ctx.locationId) }));
+    router.get('/api/site-fonts', 'location', async (ctx) => ({ fonts: (await fontsOf(ctx.locationId)).map(out), families: (await families(ctx.locationId)) }));
     /** Upload: `{ family, weight?, style?, data: 'data:…;base64,…' }`. */
-    router.post('/api/site-fonts', 'location', (ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+    router.post('/api/site-fonts', 'location', async (ctx) => {
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
       const family = cleanFamily(ctx.body?.family);
-      if (!family) throw bad('Name der Schrift fehlt');
+      if (!family) throw bad('Font name is missing');
       const m = String(ctx.body?.data ?? '').match(/^data:[\w/+.-]*;base64,(.+)$/);
-      if (!m) throw bad('Erwarte eine data:-URL');
+      if (!m) throw bad('A data: URL is expected');
       const buf = Buffer.from(m[1], 'base64');
-      if (buf.length > MAX) throw bad('Schriftdatei größer als 3 MB');
+      if (buf.length > MAX) throw bad('Font file larger than 3 MB');
       const format = fontFormat(buf);
-      if (!format) throw bad('Nur WOFF2, WOFF, TTF oder OTF');
-      if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_fonts WHERE location_id = ?', ctx.locationId)!.n >= 40) throw bad('Höchstens 40 Schriftdateien je Sub-Account');
+      if (!format) throw bad('Only WOFF2, WOFF, TTF or OTF');
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_fonts WHERE location_id = ?', ctx.locationId))!.n >= 40) throw bad('At most 40 font files per sub-account');
       const weight = Math.min(900, Math.max(100, Math.round(Number(ctx.body?.weight ?? 400) / 100) * 100 || 400));
       const style = ctx.body?.style === 'italic' ? 'italic' : 'normal';
       mkdirSync(dir, { recursive: true });
       const file = `${id(20)}.${format}`;
       writeFileSync(join(dir, file), buf);
       const row = { id: id(), location_id: ctx.locationId, family, weight, style, file, format, size: buf.length, created_at: now() };
-      db.insert('site_fonts', row);
+      await db.insert('site_fonts', row);
       return out(row);
     });
-    router.delete('/api/site-fonts/:id', 'location', (ctx) => {
-      const f = db.get<any>('SELECT * FROM site_fonts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-      if (!f) throw notFound('Schrift nicht gefunden');
-      db.run('DELETE FROM site_fonts WHERE id = ?', f.id);
+    router.delete('/api/site-fonts/:id', 'location', async (ctx) => {
+      const f = (await db.get<any>('SELECT * FROM site_fonts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
+      if (!f) throw notFound('Font not found');
+      await db.run('DELETE FROM site_fonts WHERE id = ?', f.id);
       try {
         unlinkSync(join(dir, f.file));
       } catch {
@@ -95,14 +95,14 @@ export const siteFontsModule: Module = {
       return { ok: true };
     });
     /** Which custom family a site uses for body and headings ('' = the design's system font). */
-    router.get('/api/site-fonts/use/:funnel', 'location', (ctx) => {
-      if (!db.get('SELECT id FROM funnels WHERE id = ? AND location_id = ?', ctx.params.funnel, ctx.locationId)) throw notFound('Website nicht gefunden');
-      const u = db.get<any>('SELECT body, heading FROM site_font_use WHERE funnel_id = ?', ctx.params.funnel);
-      return { body: u?.body ?? '', heading: u?.heading ?? '', families: families(ctx.locationId) };
+    router.get('/api/site-fonts/use/:funnel', 'location', async (ctx) => {
+      if (!(await db.get('SELECT id FROM funnels WHERE id = ? AND location_id = ?', ctx.params.funnel, ctx.locationId))) throw notFound('Website not found');
+      const u = (await db.get<any>('SELECT body, heading FROM site_font_use WHERE funnel_id = ?', ctx.params.funnel));
+      return { body: u?.body ?? '', heading: u?.heading ?? '', families: (await families(ctx.locationId)) };
     });
-    router.put('/api/site-fonts/use/:funnel', 'location', (ctx) => {
-      if (!db.get('SELECT id FROM funnels WHERE id = ? AND location_id = ?', ctx.params.funnel, ctx.locationId)) throw notFound('Website nicht gefunden');
-      const fam = families(ctx.locationId);
+    router.put('/api/site-fonts/use/:funnel', 'location', async (ctx) => {
+      if (!(await db.get('SELECT id FROM funnels WHERE id = ? AND location_id = ?', ctx.params.funnel, ctx.locationId))) throw notFound('Website not found');
+      const fam = (await families(ctx.locationId));
       const pick = (v: unknown) => {
         const s = str(v, 'Schrift', { max: 60 });
         if (s && !fam.includes(s)) throw bad(`Schrift „${s}“ ist nicht hochgeladen`);
@@ -110,7 +110,7 @@ export const siteFontsModule: Module = {
       };
       const body = pick(ctx.body?.body);
       const heading = pick(ctx.body?.heading);
-      db.run(
+      await db.run(
         `INSERT INTO site_font_use (funnel_id, location_id, body, heading, updated_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(funnel_id) DO UPDATE SET body = excluded.body, heading = excluded.heading, updated_at = excluded.updated_at`,
         ctx.params.funnel, ctx.locationId, body, heading, now(),
@@ -119,26 +119,26 @@ export const siteFontsModule: Module = {
     });
 
     /** The files: long cache, CORS for pages on connected domains. */
-    router.get('/site-fonts/:file', 'public', (ctx) => {
-      const row = db.get<any>('SELECT file, format FROM site_fonts WHERE file = ?', ctx.params.file);
+    router.get('/site-fonts/:file', 'public', async (ctx) => {
+      const row = (await db.get<any>('SELECT file, format FROM site_fonts WHERE file = ?', ctx.params.file));
       const path = row && join(dir, row.file);
       if (!row || !path || !existsSync(path)) throw notFound();
       return { __raw: true, status: 200, headers: { 'content-type': FORMATS[row.format]?.mime ?? 'application/octet-stream', 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*' }, body: readFileSync(path) };
     });
 
-    const css = (f: any) => {
-      const u = db.get<any>('SELECT body, heading FROM site_font_use WHERE funnel_id = ?', f.id);
+    const css = async (f: any) => {
+      const u = (await db.get<any>('SELECT body, heading FROM site_font_use WHERE funnel_id = ?', f.id));
       if (!u || (!u.body && !u.heading)) return '';
-      const used = db.all<any>('SELECT family, file, format, weight, style FROM site_fonts WHERE location_id = ? AND family IN (?, ?)', f.location_id, u.body, u.heading);
+      const used = (await db.all<any>('SELECT family, file, format, weight, style FROM site_fonts WHERE location_id = ? AND family IN (?, ?)', f.location_id, u.body, u.heading));
       if (!used.length) return '';
       const tokens = f.settings?.tokens?.fonts ?? {};
       const stack = (k: string) => (FONT_STACKS[k] ?? FONT_STACKS.system).css;
-      return fontCss(app.baseUrl(), used, { body: used.some((x) => x.family === u.body) ? u.body : '', heading: used.some((x) => x.family === u.heading) ? u.heading : '' }, { body: stack(tokens.body), heading: stack(tokens.heading) });
+      return fontCss((await app.baseUrl()), used, { body: used.some((x) => x.family === u.body) ? u.body : '', heading: used.some((x) => x.family === u.heading) ? u.heading : '' }, { body: stack(tokens.body), heading: stack(tokens.heading) });
     };
     app.services.pageServe = [
       ...(app.services.pageServe ?? []),
-      (_ctx: Ctx, f: any) => {
-        const c = css(f);
+      async (_ctx: Ctx, f: any) => {
+        const c = (await css(f));
         return c ? { transform: (h: string) => h.replace('</head>', `<style>${c}</style></head>`) } : undefined;
       },
     ];

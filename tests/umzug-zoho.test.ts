@@ -16,7 +16,7 @@ beforeAll(async () => {
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('Zoho');
 });
-afterAll(() => h.t.close());
+afterAll(async () => (await h.t.close()));
 
 describe('Zoho CRM: region', () => {
   it('knows the eight regions and nothing else', () => {
@@ -41,7 +41,7 @@ describe('Zoho CRM: connect', () => {
     expect(JSON.stringify(r.data)).not.toContain(ZOHO_REFRESH);
     expect(fake.codeUsed).toBe(1);
     // what is stored: the refresh token, not the code
-    const sealed = h.t.app.db.get<any>('SELECT secret_sealed FROM umzug_connections WHERE source = ?', 'zoho').secret_sealed as string;
+    const sealed = (await h.t.app.db.get<any>('SELECT secret_sealed FROM umzug_connections WHERE source = ?', 'zoho')).secret_sealed as string;
     expect(sealed).not.toContain('refresh');
     const { openSecret } = await import('../server/core/secrets.js');
     const kept = JSON.parse(openSecret(h.t.app, sealed));
@@ -74,51 +74,51 @@ describe('Zoho CRM: preview and import', () => {
   it('imports accounts, contacts and leads (converted skipped), pipelines with their stages, deals, tasks and notes', async () => {
     const dry = await h.run({ source: 'zoho', parts: ALL }, 'dry-run');
     expect(dry.status, dry.error).toBe('done');
-    expect(h.count('contacts')).toBe(0);
+    expect((await h.count('contacts'))).toBe(0);
     imported = await h.run({ source: 'zoho', parts: ALL });
     expect(imported.status, imported.error).toBe('done');
-    const anna = h.email('anna@example.com');
+    const anna = (await h.email('anna@example.com'));
     expect(anna).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', city: 'Berlin', postal_code: '10115', date_of_birth: '1985-05-05', source: 'Web', dnd: 0 });
     expect(JSON.parse(anna.custom)).toMatchObject({ kundennummer: 'K-1', interesse: 'SEO' });
-    expect(h.email('konrad@example.com')).toBeUndefined();
-    expect(h.count('contacts')).toBe(4);
-    expect(h.email('lea@example.com')).toMatchObject({ company: 'Lead GmbH', city: 'Köln', postal_code: '50667' });
-    expect(h.tags('lea@example.com').sort()).toEqual(['Lead-Status: Contacted', 'Zoho: Lead']);
-    expect(h.count('companies')).toBe(2);
+    expect((await h.email('konrad@example.com'))).toBeUndefined();
+    expect((await h.count('contacts'))).toBe(4);
+    expect((await h.email('lea@example.com'))).toMatchObject({ company: 'Lead GmbH', city: 'Köln', postal_code: '50667' });
+    expect((await h.tags('lea@example.com')).sort()).toEqual(['Lead-Status: Contacted', 'Zoho: Lead']);
+    expect((await h.count('companies'))).toBe(2);
   });
-  it('turns Zoho pipelines into pipelines with their stages in order; won/lost from the stage kind', () => {
-    const std = h.one("SELECT stages FROM pipelines WHERE location_id = ? AND name = 'Standard'");
+  it('turns Zoho pipelines into pipelines with their stages in order; won/lost from the stage kind', async () => {
+    const std = (await h.one("SELECT stages FROM pipelines WHERE location_id = ? AND name = 'Standard'"));
     expect(JSON.parse(std.stages).map((s: any) => s.name)).toEqual(['Qualification', 'Negotiation/Review', 'Closed Won', 'Closed Lost']);
-    const abos = h.one("SELECT stages FROM pipelines WHERE location_id = ? AND name = 'Abos'");
+    const abos = (await h.one("SELECT stages FROM pipelines WHERE location_id = ? AND name = 'Abos'"));
     expect(JSON.parse(abos.stages).map((s: any) => s.name)).toEqual(['Demo']); // only deals mention it
-    const deals = h.q('SELECT name, value, status, contact_id FROM opportunities WHERE location_id = ? ORDER BY name');
+    const deals = (await h.q('SELECT name, value, status, contact_id FROM opportunities WHERE location_id = ? ORDER BY name'));
     expect(deals).toEqual([
-      { name: 'Abo-Upsell', value: 900, status: 'open', contact_id: h.email('anna@example.com').id },
-      { name: 'Gewonnen', value: 12000, status: 'won', contact_id: h.email('cleo@example.com').id },
-      { name: 'Website', value: 4500, status: 'open', contact_id: h.email('anna@example.com').id },
+      { name: 'Abo-Upsell', value: 900, status: 'open', contact_id: (await h.email('anna@example.com')).id },
+      { name: 'Gewonnen', value: 12000, status: 'won', contact_id: (await h.email('cleo@example.com')).id },
+      { name: 'Website', value: 4500, status: 'open', contact_id: (await h.email('anna@example.com')).id },
     ]);
   });
-  it('imports tasks and notes (account notes stay at Zoho)', () => {
-    expect(h.q('SELECT title, done FROM tasks WHERE location_id = ? ORDER BY title')).toEqual([{ title: 'Angebot nachfassen', done: 0 }, { title: 'Erledigt', done: 1 }]);
-    const notes = h.q('SELECT body, contact_id FROM notes WHERE location_id = ? ORDER BY body');
+  it('imports tasks and notes (account notes stay at Zoho)', async () => {
+    expect((await h.q('SELECT title, done FROM tasks WHERE location_id = ? ORDER BY title'))).toEqual([{ title: 'Angebot nachfassen', done: 0 }, { title: 'Erledigt', done: 1 }]);
+    const notes = (await h.q('SELECT body, contact_id FROM notes WHERE location_id = ? ORDER BY body'));
     expect(notes.map((n) => n.body)).toEqual(['Erstgespräch\n\nSehr interessiert', 'Rabatt möglich']);
     expect(imported.report.find((l: any) => l.key === 'notes')).toMatchObject({ created: 2 });
   });
-  it('records no advertising consent', () => {
-    expect(h.email('ben@example.com').dnd).toBe(1);
-    expect(h.ledger('ben@example.com')).toMatchObject([{ action: 'revoked' }]);
-    expect(h.ledger('anna@example.com')).toMatchObject([{ action: 'declined', source_label: 'Moving from Zoho CRM' }]);
+  it('records no advertising consent', async () => {
+    expect((await h.email('ben@example.com')).dnd).toBe(1);
+    expect((await h.ledger('ben@example.com'))).toMatchObject([{ action: 'revoked' }]);
+    expect((await h.ledger('anna@example.com'))).toMatchObject([{ action: 'declined', source_label: 'Moving from Zoho CRM' }]);
   });
   it('a re-run changes nothing; undo removes it all', async () => {
-    const before = { c: h.count('contacts'), o: h.count('opportunities'), n: h.count('notes'), e: h.count('consent_events') };
+    const before = { c: (await h.count('contacts')), o: (await h.count('opportunities')), n: (await h.count('notes')), e: (await h.count('consent_events')) };
     const again = await h.run({ source: 'zoho', parts: ALL });
     expect(again.status, again.error).toBe('done');
-    expect({ c: h.count('contacts'), o: h.count('opportunities'), n: h.count('notes'), e: h.count('consent_events') }).toEqual(before);
+    expect({ c: (await h.count('contacts')), o: (await h.count('opportunities')), n: (await h.count('notes')), e: (await h.count('consent_events')) }).toEqual(before);
     const done = await h.undo(imported.id);
     expect(done.status).toBe('undone');
-    expect(h.count('contacts')).toBe(0);
-    expect(h.count('opportunities')).toBe(0);
-    expect(h.count('consent_events')).toBe(0);
+    expect((await h.count('contacts'))).toBe(0);
+    expect((await h.count('opportunities'))).toBe(0);
+    expect((await h.count('consent_events'))).toBe(0);
   });
 });
 

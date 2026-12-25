@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LocationRow, Module } from '../core/app.js';
@@ -206,9 +207,9 @@ export const portalModule: Module = {
     const mailer = (loc: LocationRow, mail: OutMail): Promise<{ status: string }> => (app.services.memberMailer ?? deliverEmail)(loc, mail);
 
     // --- portal lookup & branding ----------------------------------------------------
-    const resolve = (key: string): Portal | undefined => {
-      const row = parseJson(db.get('SELECT * FROM course_portals WHERE slug = ? OR location_id = ?', key, key), ['settings']);
-      const loc = app.location(row?.location_id ?? key);
+    const resolve = async (key: string): Promise<Portal | undefined> => {
+      const row = parseJson((await db.get('SELECT * FROM course_portals WHERE slug = ? OR location_id = ?', key, key)), ['settings']);
+      const loc = (await app.location(row?.location_id ?? key));
       if (!loc) return undefined;
       const s = row?.settings ?? {};
       const brand = loc.settings?.branding ?? {};
@@ -235,18 +236,19 @@ export const portalModule: Module = {
       return (s.startsWith(`${p.base}/c/`) || s.startsWith(`${p.base}/community`) || extra) && /^[\w\-/%.]+$/.test(s) && !s.includes('..') && !s.includes('//') ? s : '';
     };
 
-    const page = (p: Portal, opts: { title: string; body: string; member?: Member; status?: number; preview?: boolean; head?: string; scripts?: string[] }): RawResult => {
-      const links = opts.member ? (app.services.portalHeader ?? []).map((fn: (p: Portal, m: Member) => string) => fn(p, opts.member!)).join('') : '';
+    const page = async (p: Portal, opts: { title: string; body: string; member?: Member; status?: number; preview?: boolean; head?: string; scripts?: string[] }): Promise<RawResult> => {
+      const links = opts.member ? (await asyncMap((app.services.portalHeader ?? []) as ((p: Portal, m: Member) => string | Promise<string>)[], (fn) => fn(p, opts.member!))).join('') : '';
       const who = opts.member
         ? `<div class="who">${links}<span class="name">${escapeHtml(opts.member.contact.first_name || opts.member.contact.email)}</span><form method="post" action="${p.base}/logout"><button class="linkbtn">Abmelden</button></form></div>`
         : '';
       const brand = p.logo ? `<img src="${escapeHtml(p.logo)}" alt="${escapeHtml(p.name)}">` : `<span class="mark">${escapeHtml(p.name.slice(0, 1).toUpperCase())}</span><span>${escapeHtml(p.name)}</span>`;
+      const headLinks = (await asyncMap((app.services.portalHead ?? []) as ((p: Portal) => string | Promise<string>)[], (fn) => fn(p))).join('');
       const doc = `<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(opts.title === p.title ? p.title : `${opts.title} · ${p.title}`)}</title>
 <meta name="robots" content="noindex, nofollow"><meta name="referrer" content="same-origin"><meta name="theme-color" content="${p.color}">
 ${p.favicon ? `<link rel="icon" href="${escapeHtml(p.favicon)}">` : ''}
-<style>:root{--brand:${p.color};--soft:${p.color}1f}@media (prefers-color-scheme: dark){:root{--soft:${p.color}33}}${CSS}</style>${(app.services.portalHead ?? []).map((fn: (p: Portal) => string) => fn(p)).join('')}${opts.head ?? ''}${(opts.scripts ?? []).map((src) => `<script src="${escapeHtml(src)}" defer></script>`).join('')}</head>
+<style>:root{--brand:${p.color};--soft:${p.color}1f}@media (prefers-color-scheme: dark){:root{--soft:${p.color}33}}${CSS}</style>${headLinks}${opts.head ?? ''}${(opts.scripts ?? []).map((src) => `<script src="${escapeHtml(src)}" defer></script>`).join('')}</head>
 <body>${opts.preview ? '<div class="preview-flag">Preview – this is how members see this lesson</div>' : ''}
 <header class="top"><div class="in"><a class="brand" href="${opts.preview ? '#' : p.base}">${brand}</a>${who}</div></header>
 <main>${opts.body}</main></body></html>`;
@@ -266,15 +268,15 @@ ${p.favicon ? `<link rel="icon" href="${escapeHtml(p.favicon)}">` : ''}
     const unknownPortal = () => html('<!doctype html><meta charset="utf-8"><title>Not found</title><p style="font-family:system-ui;padding:40px;text-align:center">This members’ area does not exist.</p>', 404);
 
     // --- sessions ----------------------------------------------------------------------
-    const memberOf = (ctx: Ctx, p: Portal): Member | undefined => {
+    const memberOf = async (ctx: Ctx, p: Portal): Promise<Member | undefined> => {
       const raw = ctx.cookies[cookieName(p)];
       if (!raw) return undefined;
       const hash = sha256(raw);
-      const s = db.get('SELECT * FROM member_sessions WHERE token_hash = ? AND location_id = ? AND expires_at > ?', hash, p.locationId, now());
+      const s = (await db.get('SELECT * FROM member_sessions WHERE token_hash = ? AND location_id = ? AND expires_at > ?', hash, p.locationId, now()));
       if (!s) return undefined;
-      const contact = getContact(app, p.locationId, s.contact_id);
+      const contact = (await getContact(app, p.locationId, s.contact_id));
       if (!contact) return undefined;
-      if (!s.last_seen_at || Date.now() - Date.parse(s.last_seen_at) > 5 * 60_000) db.run('UPDATE member_sessions SET last_seen_at = ? WHERE token_hash = ?', now(), hash);
+      if (!s.last_seen_at || Date.now() - Date.parse(s.last_seen_at) > 5 * 60_000) await db.run('UPDATE member_sessions SET last_seen_at = ? WHERE token_hash = ?', now(), hash);
       return { contact, sessionHash: hash };
     };
     // Browsers send Origin on form posts (or at least Sec-Fetch-Site); a foreign origin is refused.
@@ -291,12 +293,12 @@ ${p.favicon ? `<link rel="icon" href="${escapeHtml(p.favicon)}">` : ''}
 
     /** Creates a single-use login link (30 minutes) and mails it. */
     const sendLoginLink = async (locationId: string, contactId: string, ip = '', next = ''): Promise<{ status: string; link: string }> => {
-      const p = resolve(locationId)!;
-      const contact = getContact(app, locationId, contactId);
+      const p = (await resolve(locationId))!;
+      const contact = (await getContact(app, locationId, contactId));
       if (!contact?.email) throw new Error('Contact has no email address');
       const raw = token(32);
-      db.insert('member_login_tokens', { token_hash: sha256(raw), location_id: locationId, contact_id: contactId, email: contact.email, created_at: now(), expires_at: new Date(Date.now() + LINK_TTL_MS).toISOString(), ip, next });
-      const link = `${portalUrl(app, locationId)}/auth?token=${encodeURIComponent(raw)}`;
+      await db.insert('member_login_tokens', { token_hash: sha256(raw), location_id: locationId, contact_id: contactId, email: contact.email, created_at: now(), expires_at: new Date(Date.now() + LINK_TTL_MS).toISOString(), ip, next });
+      const link = `${(await portalUrl(app, locationId))}/auth?token=${encodeURIComponent(raw)}`;
       const hello = contact.first_name ? `Hello ${contact.first_name}` : 'Hello';
       const text = `${hello},\n\nhere is your login link for “${p.title}”:\n${link}\n\nThe link is valid for 30 minutes and works only once. If you did not request it, you can ignore this email.\n\n${p.name}`;
       const htmlMail = `<!doctype html><html><body style="margin:0;background:#f6f7fb;font-family:Arial,sans-serif;color:#0f172a">
@@ -307,57 +309,57 @@ ${p.favicon ? `<link rel="icon" href="${escapeHtml(p.favicon)}">` : ''}
 <p style="margin:0;font-size:13px;color:#64748b;line-height:1.5">The link is valid for 30 minutes and works only once. If you did not request it, simply ignore this email.</p>
 </div><p style="font-size:12px;color:#94a3b8;text-align:center">${escapeHtml(p.name)}</p></div></body></html>`;
       const r = await mailer(p.loc, { to: contact.email, subject: `Your login link for ${p.title}`, text, html: htmlMail });
-      logActivity(app, locationId, contactId, 'portal.login_link', 'Login link for the members’ area sent');
+      await logActivity(app, locationId, contactId, 'portal.login_link', 'Login link for the members’ area sent');
       return { status: r.status, link };
     };
     app.services.sendMemberLoginLink = (locationId: string, contactId: string) => sendLoginLink(locationId, contactId);
 
     // --- member data -----------------------------------------------------------------
     type Seat = { enrollment: any; course: any; outline: OutlineModule[]; lessons: (OutlineLesson & { module: OutlineModule })[]; done: Set<string>; progress: ReturnType<typeof computeProgress>; /** What the drip counts from: the enrollment date, or the start of the member's cohort. */ origin: string };
-    const seatFor = (enrollment: any, course: any): Seat => {
-      const outline = courseOutline(app, course.id, { publishedOnly: true });
+    const seatFor = async (enrollment: any, course: any): Promise<Seat> => {
+      const outline = (await courseOutline(app, course.id, { publishedOnly: true }));
       const lessons = flatLessons(outline);
-      const done = completedLessonIds(app, enrollment.id);
-      return { enrollment, course, outline, lessons, done, progress: computeProgress(lessons.map((l) => l.id), done), origin: dripOrigin(app, enrollment) };
+      const done = (await completedLessonIds(app, enrollment.id));
+      return { enrollment, course, outline, lessons, done, progress: computeProgress(lessons.map((l) => l.id), done), origin: (await dripOrigin(app, enrollment)) };
     };
-    const seats = (p: Portal, contactId: string): Seat[] =>
-      db
+    const seats = async (p: Portal, contactId: string): Promise<Seat[]> =>
+      (await asyncMap((await db
         .all(
           `SELECT e.*, c.id AS cid FROM course_enrollments e JOIN courses c ON c.id = e.course_id
            WHERE e.location_id = ? AND e.contact_id = ? AND e.status = 'active' AND c.status = 'published' ORDER BY c.position, c.created_at`,
           p.locationId,
           contactId,
-        )
-        .map((e) => seatFor(e, parseJson(db.get('SELECT * FROM courses WHERE id = ?', e.cid), ['access', 'settings'])));
-    const seat = (p: Portal, contactId: string, courseSlug: string): Seat | undefined => seats(p, contactId).find((s) => s.course.slug === courseSlug);
+        )), async (e) => seatFor(e, parseJson((await db.get('SELECT * FROM courses WHERE id = ?', e.cid)), ['access', 'settings']))));
+    const seat = async (p: Portal, contactId: string, courseSlug: string): Promise<Seat | undefined> => (await seats(p, contactId)).find((s) => s.course.slug === courseSlug);
     // Other modules may lock lessons (quiz/assignment gates): app.services.lessonGates = [(seat, lesson) => reason | undefined].
-    const gateOf = (s: Seat, l: { id?: string }): string => {
-      for (const fn of (app.services.lessonGates ?? []) as ((s: Seat, l: { id?: string }) => string | undefined)[]) {
-        const why = fn(s, l);
+    const gateOf = async (s: Seat, l: { id?: string }): Promise<string> => {
+      for (const fn of (app.services.lessonGates ?? []) as ((s: Seat, l: { id?: string }) => string | undefined | Promise<string | undefined>)[]) {
+        const why = await fn(s, l);
         if (why) return why;
       }
       return '';
     };
-    const open = (s: Seat, l: { id?: string; module: OutlineModule; drip_days: number }) => isUnlocked(s.origin, l.module.drip_days, l.drip_days) && !gateOf(s, l);
+    const open = async (s: Seat, l: { id?: string; module: OutlineModule; drip_days: number }) => isUnlocked(s.origin, l.module.drip_days, l.drip_days) && !(await gateOf(s, l));
     /** Where "continue" goes: the last opened lesson if unfinished, else the first open unfinished one. */
-    const resumeLesson = (s: Seat) => {
+    const resumeLesson = async (s: Seat) => {
       const last = s.lessons.find((l) => l.id === s.enrollment.last_lesson_id);
-      if (last && !s.done.has(last.id) && open(s, last)) return last;
-      return s.lessons.find((l) => !s.done.has(l.id) && open(s, l)) ?? last ?? s.lessons[0];
+      if (last && !s.done.has(last.id) && (await open(s, last))) return last;
+      for (const l of s.lessons) if (!s.done.has(l.id) && (await open(s, l))) return l;
+      return last ?? s.lessons[0];
     };
     /** Head markup and script files other modules add to the member's course pages (app.services.courseHead / courseScripts). */
-    const courseAssets = (p: Portal) => ({ head: ((app.services.courseHead ?? []) as ((p: Portal) => string)[]).map((fn) => fn(p)).join(''), scripts: [...((app.services.courseScripts ?? []) as string[])] });
+    const courseAssets = async (p: Portal) => ({ head: (await asyncMap((app.services.courseHead ?? []) as ((p: Portal) => string | Promise<string>)[], (fn) => fn(p))).join(''), scripts: [...((app.services.courseScripts ?? []) as string[])] });
     const courseHref = (p: Portal, c: any) => `${p.base}/c/${encodeURIComponent(c.slug)}`;
     const lessonHref = (p: Portal, c: any, l: { id: string }) => `${courseHref(p, c)}/${encodeURIComponent(l.id)}`;
     const cover = (c: any, cls = 'cover') => `<div class="${cls}"${c.cover_image ? ` style="background-image:url('${cssUrl(c.cover_image)}')"` : ''}>${c.cover_image ? '' : escapeHtml(String(c.title).slice(0, 1).toUpperCase())}</div>`;
     const bar = (pct: number) => `<div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>`;
 
-    const lessonRow = (p: Portal, s: Seat, l: OutlineLesson & { module: OutlineModule }, current = '') => {
-      const unlocked = open(s, l);
+    const lessonRow = async (p: Portal, s: Seat, l: OutlineLesson & { module: OutlineModule }, current = '') => {
+      const unlocked = await open(s, l);
       const done = s.done.has(l.id);
       const cls = ['li', done ? 'done' : '', unlocked ? '' : 'locked', l.id === current ? 'current' : ''].filter(Boolean).join(' ');
       const st = done ? ICON.check : unlocked ? (l.id === current ? ICON.play : ICON.dot) : ICON.lock;
-      const right = unlocked ? duration(l.duration_min) : gateOf(s, l) ? 'locked' : `ab ${fmtDate(unlockAt(s.origin, l.module.drip_days, l.drip_days), p.loc.timezone)}`;
+      const right = unlocked ? duration(l.duration_min) : (await gateOf(s, l)) ? 'locked' : `ab ${fmtDate(unlockAt(s.origin, l.module.drip_days, l.drip_days), p.loc.timezone)}`;
       return `<a class="${cls}" href="${lessonHref(p, s.course, l)}"><span class="st">${st}</span><span class="t">${escapeHtml(l.title)}</span><span class="d">${escapeHtml(right)}</span></a>`;
     };
 
@@ -381,27 +383,25 @@ ${p.favicon ? `<link rel="icon" href="${escapeHtml(p.favicon)}">` : ''}
 </div></div>`,
       });
 
-    const dashboard = (p: Portal, m: Member) => {
-      const list = seats(p, m.contact.id);
-      const cards = list
-        .map((s) => {
-          const started = !!(s.progress.done || s.enrollment.started_at);
-          const label = s.progress.percent >= 100 ? 'View' : started ? 'Continue' : 'Start';
-          // Started courses open right where the member left off.
-          const resume = started && s.progress.percent < 100 ? resumeLesson(s) : undefined;
-          return `<a class="ccard" href="${resume ? lessonHref(p, s.course, resume) : courseHref(p, s.course)}">${cover(s.course)}<div class="body">
+    const dashboard = async (p: Portal, m: Member) => {
+      const list = (await seats(p, m.contact.id));
+      const cards = (await asyncMap(list, async (s) => {
+        const started = !!(s.progress.done || s.enrollment.started_at);
+        const label = s.progress.percent >= 100 ? 'View' : started ? 'Continue' : 'Start';
+        // Started courses open right where the member left off.
+        const resume = started && s.progress.percent < 100 ? await resumeLesson(s) : undefined;
+        return `<a class="ccard" href="${resume ? lessonHref(p, s.course, resume) : courseHref(p, s.course)}">${cover(s.course)}<div class="body">
   <h2>${escapeHtml(s.course.title)}</h2>
   ${s.course.description ? `<p class="muted small" style="margin:0">${escapeHtml(excerptOf(stripMarkdown(s.course.description), 140))}</p>` : ''}
   ${bar(s.progress.percent)}
   <div class="meta"><span>${s.progress.done} of ${s.progress.total} lessons</span>${s.progress.percent >= 100 ? `<span class="pill ok">${ICON.check} Completed</span>` : `<span>${s.progress.percent} %</span>`}</div>
   <span class="go">${label} ${ICON.right}</span>
 </div></a>`;
-        })
-        .join('');
+      })).join('');
       const first = m.contact.first_name ? `, ${escapeHtml(m.contact.first_name)}` : '';
-      const extras = (app.services.portalDashboard ?? []).map((fn: (p: Portal, m: Member) => string) => fn(p, m)).join('');
+      const extras = (await asyncMap((app.services.portalDashboard ?? []) as ((p: Portal, m: Member) => string | Promise<string>)[], (fn) => fn(p, m))).join('');
       return page(p, {
-        ...courseAssets(p),
+        ...(await courseAssets(p)),
         title: p.title,
         member: m,
         body: `<div class="hello"><h1>Hello${first} 👋</h1>${p.welcome ? `<p class="muted">${escapeHtml(p.welcome)}</p>` : '<p class="muted">Here you will find all your courses.</p>'}</div>
@@ -409,22 +409,22 @@ ${list.length ? `<div class="grid">${cards}</div>` : extras ? '' : `<div class="
       });
     };
 
-    const coursePage = (p: Portal, m: Member, s: Seat, notice = '', query = new URLSearchParams()) => {
-      const next = resumeLesson(s);
+    const coursePage = async (p: Portal, m: Member, s: Seat, notice = '', query = new URLSearchParams()) => {
+      const next = await resumeLesson(s);
       const totalMin = s.lessons.reduce((n, l) => n + (Number(l.duration_min) || 0), 0);
-      const modules = s.outline
-        .filter((mod) => mod.lessons.length)
-        .map((mod) => {
+      const modules = (await asyncMap(
+        s.outline.filter((mod) => mod.lessons.length),
+        async (mod) => {
           const doneHere = mod.lessons.filter((l) => s.done.has(l.id)).length;
-          return `<section class="panel mod"><h2>${escapeHtml(mod.title)} <small>${doneHere}/${mod.lessons.length}</small></h2>${mod.lessons.map((l) => lessonRow(p, s, { ...l, module: mod })).join('')}</section>`;
-        })
-        .join('');
-      const more = ((app.services.courseExtras ?? []) as ((p: Portal, m: Member, s: Seat, q: URLSearchParams) => { top?: string; bottom?: string } | undefined)[]).map((fn) => fn(p, m, s, query)).filter(Boolean) as { top?: string; bottom?: string }[];
+          return `<section class="panel mod"><h2>${escapeHtml(mod.title)} <small>${doneHere}/${mod.lessons.length}</small></h2>${(await asyncMap(mod.lessons, (l) => lessonRow(p, s, { ...l, module: mod }))).join('')}</section>`;
+        },
+      )).join('');
+      const more = (await asyncMap((app.services.courseExtras ?? []) as ((p: Portal, m: Member, s: Seat, q: URLSearchParams) => ({ top?: string; bottom?: string } | undefined) | Promise<{ top?: string; bottom?: string } | undefined>)[], (fn) => fn(p, m, s, query))).filter(Boolean) as { top?: string; bottom?: string }[];
       const cta = next
         ? `<a class="btn" href="${lessonHref(p, s.course, next)}">${s.progress.percent >= 100 ? 'Watch again' : s.progress.done || s.enrollment.started_at ? 'Continue learning' : 'Start course'} ${ICON.right}</a>`
         : '';
       return page(p, {
-        ...courseAssets(p),
+        ...(await courseAssets(p)),
         title: s.course.title,
         member: m,
         body: `${notice ? `<div class="notice">${escapeHtml(notice)}</div>` : ''}
@@ -449,21 +449,21 @@ ${modules || '<div class="panel empty"><p class="muted">This course has no lesso
       return `${video}<div class="prose">${renderMarkdown(l.body ?? '', { embeds: true })}</div>${files}`;
     };
 
-    const lessonPage = (p: Portal, m: Member, s: Seat, l: OutlineLesson & { module: OutlineModule }, query = new URLSearchParams()) => {
+    const lessonPage = async (p: Portal, m: Member, s: Seat, l: OutlineLesson & { module: OutlineModule }, query = new URLSearchParams()) => {
       const idx = s.lessons.findIndex((x) => x.id === l.id);
       const prev = s.lessons[idx - 1];
       const next = s.lessons[idx + 1];
-      const toc = s.outline
-        .filter((mod) => mod.lessons.length)
-        .map((mod) => `<div class="mt">${escapeHtml(mod.title)}</div>${mod.lessons.map((x) => lessonRow(p, s, { ...x, module: mod }, l.id)).join('')}`)
-        .join('');
+      const toc = (await asyncMap(
+        s.outline.filter((mod) => mod.lessons.length),
+        async (mod) => `<div class="mt">${escapeHtml(mod.title)}</div>${(await asyncMap(mod.lessons, (x) => lessonRow(p, s, { ...x, module: mod }, l.id))).join('')}`,
+      )).join('');
       const side = `<details class="panel toc" open><summary><span>Course content</span><span class="muted small">${s.progress.percent} %</span></summary>${toc}</details>`;
       const head = `<div class="crumb"><a href="${p.base}">My courses</a> / <a href="${courseHref(p, s.course)}">${escapeHtml(s.course.title)}</a> / ${escapeHtml(l.module.title)}</div><h1>${escapeHtml(l.title)}</h1>${l.duration_min ? `<div class="muted small">${duration(l.duration_min)}</div>` : ''}`;
-      if (!open(s, l)) {
+      if (!(await open(s, l))) {
         const at = fmtDate(unlockAt(s.origin, l.module.drip_days, l.drip_days), p.loc.timezone);
-        const gate = gateOf(s, l);
+        const gate = await gateOf(s, l);
         return page(p, {
-          ...courseAssets(p),
+          ...(await courseAssets(p)),
           title: l.title,
           member: m,
           body: `<div class="lesson">${side}<article>${head}<div class="panel locked-box" style="margin-top:18px">${ICON.lock}<h2>Not unlocked yet</h2><p class="muted">${gate && isUnlocked(s.origin, l.module.drip_days, l.drip_days) ? escapeHtml(gate) : `This lesson will be available from <strong>${at}</strong>.`}</p></div></article></div>`,
@@ -471,81 +471,87 @@ ${modules || '<div class="panel empty"><p class="muted">This course has no lesso
       }
       const done = s.done.has(l.id);
       // Other modules add to a lesson (quiz, assignment): app.services.lessonExtras = [(p, member, seat, lesson) => { html, hideMark? } | undefined].
-      const extras = ((app.services.lessonExtras ?? []) as ((p: Portal, m: Member, s: Seat, l: unknown, q: URLSearchParams) => { html: string; hideMark?: boolean } | undefined)[]).map((fn) => fn(p, m, s, l, query)).filter(Boolean) as { html: string; hideMark?: boolean }[];
+      const extras = (await asyncMap((app.services.lessonExtras ?? []) as ((p: Portal, m: Member, s: Seat, l: unknown, q: URLSearchParams) => ({ html: string; hideMark?: boolean } | undefined) | Promise<{ html: string; hideMark?: boolean } | undefined>)[], (fn) => fn(p, m, s, l, query))).filter(Boolean) as { html: string; hideMark?: boolean }[];
       const extraHtml = extras.map((x) => x.html).join('');
       const markForm = extras.some((x) => x.hideMark) ? '<span></span>' : `<form method="post" action="${lessonHref(p, s.course, l)}/complete"><input type="hidden" name="done" value="${done ? '0' : '1'}"><button class="btn ${done ? 'ghost' : 'ok'}">${done ? `${ICON.check} Done – reset` : `${ICON.check} Mark as done`}</button></form>`;
       const nav = `<div class="nav">${prev ? `<a class="btn ghost" href="${lessonHref(p, s.course, prev)}">${ICON.left} Back</a>` : '<span></span>'}${markForm}${next ? `<a class="btn ghost" href="${lessonHref(p, s.course, next)}">Next ${ICON.right}</a>` : '<span></span>'}</div>`;
       const fileHref = (d: any) => `${p.base}/files/${encodeURIComponent(l.id)}/${encodeURIComponent(d.upload_id)}`;
       // A hosted video (modules/course-video.ts) brings its own player: app.services.lessonVideo = [(p, member, seat, lesson) => html | undefined].
-      const hosted = ((app.services.lessonVideo ?? []) as ((p: Portal, m: Member, s: Seat, l: unknown) => string | undefined)[]).map((fn) => fn(p, m, s, l)).find(Boolean) ?? '';
-      return page(p, { ...courseAssets(p), title: l.title, member: m, body: `<div class="lesson">${side}<article>${head}${lessonBody(p, l, fileHref, hosted)}${extraHtml}${nav}</article></div>` });
+      const hosted = (await asyncMap((app.services.lessonVideo ?? []) as ((p: Portal, m: Member, s: Seat, l: unknown) => (string | undefined) | Promise<string | undefined>)[], (fn) => fn(p, m, s, l))).find(Boolean) ?? '';
+      return page(p, { ...(await courseAssets(p)), title: l.title, member: m, body: `<div class="lesson">${side}<article>${head}${lessonBody(p, l, fileHref, hosted)}${extraHtml}${nav}</article></div>` });
     };
 
-    app.services.renderLessonPreview = (locationId: string, course: any, lesson: any): string => {
-      const p = resolve(locationId)!;
+    app.services.renderLessonPreview = async (locationId: string, course: any, lesson: any): Promise<string> => {
+      const p = (await resolve(locationId))!;
       const head = `<div class="crumb">${escapeHtml(course.title)}</div><h1>${escapeHtml(lesson.title)}</h1>${lesson.duration_min ? `<div class="muted small">${duration(Number(lesson.duration_min))}</div>` : ''}`;
-      return String(page(p, { title: lesson.title, preview: true, body: `<article style="max-width:860px;margin:0 auto">${head}${lessonBody(p, lesson, () => '#')}</article>` }).body);
+      return String((await page(p, { title: lesson.title, preview: true, body: `<article style="max-width:860px;margin:0 auto">${head}${lessonBody(p, lesson, () => '#')}</article>` })).body);
     };
 
     // --- progress ---------------------------------------------------------------------
-    const markViewed = (s: Seat, lessonId: string) => {
+    const markViewed = async (s: Seat, lessonId: string) => {
       const e = s.enrollment;
-      db.run('INSERT INTO course_progress (enrollment_id, lesson_id, last_viewed_at) VALUES (?, ?, ?) ON CONFLICT(enrollment_id, lesson_id) DO UPDATE SET last_viewed_at = excluded.last_viewed_at', e.id, lessonId, now());
-      db.run('UPDATE course_enrollments SET last_lesson_id = ?, last_seen_at = ? WHERE id = ?', lessonId, now(), e.id);
-      if (!e.started_at && db.run('UPDATE course_enrollments SET started_at = ? WHERE id = ? AND started_at IS NULL', now(), e.id).changes) {
-        logActivity(app, e.location_id, e.contact_id, 'course.started', `Started course “${s.course.title}”`);
+      await db.run('INSERT INTO course_progress (enrollment_id, lesson_id, last_viewed_at) VALUES (?, ?, ?) ON CONFLICT(enrollment_id, lesson_id) DO UPDATE SET last_viewed_at = excluded.last_viewed_at', e.id, lessonId, now());
+      await db.run('UPDATE course_enrollments SET last_lesson_id = ?, last_seen_at = ? WHERE id = ?', lessonId, now(), e.id);
+      if (!e.started_at && (await db.run('UPDATE course_enrollments SET started_at = ? WHERE id = ? AND started_at IS NULL', now(), e.id)).changes) {
+        await logActivity(app, e.location_id, e.contact_id, 'course.started', `Started course “${s.course.title}”`);
         app.events.emit(e.location_id, 'course.started', { contactId: e.contact_id, courseId: s.course.id, course: { id: s.course.id, title: s.course.title } });
       }
     };
-    const setDone = (s: Seat, l: OutlineLesson, done: boolean) => {
+    const setDone = async (s: Seat, l: OutlineLesson, done: boolean) => {
       const e = s.enrollment;
       if (!done) {
-        db.run('UPDATE course_progress SET completed_at = NULL WHERE enrollment_id = ? AND lesson_id = ?', e.id, l.id);
+        await db.run('UPDATE course_progress SET completed_at = NULL WHERE enrollment_id = ? AND lesson_id = ?', e.id, l.id);
         return;
       }
-      const changed = db.run(
-        'INSERT INTO course_progress (enrollment_id, lesson_id, completed_at, last_viewed_at) VALUES (?, ?, ?, ?) ON CONFLICT(enrollment_id, lesson_id) DO UPDATE SET completed_at = excluded.completed_at WHERE completed_at IS NULL',
+      const changed = (await db.run(
+        'INSERT INTO course_progress (enrollment_id, lesson_id, completed_at, last_viewed_at) VALUES (?, ?, ?, ?) ON CONFLICT(enrollment_id, lesson_id) DO UPDATE SET completed_at = excluded.completed_at WHERE course_progress.completed_at IS NULL',
         e.id,
         l.id,
         now(),
         now(),
-      ).changes;
+      )).changes;
       if (!changed) return;
-      const progress = computeProgress(s.lessons.map((x) => x.id), completedLessonIds(app, e.id));
+      const progress = computeProgress(s.lessons.map((x) => x.id), (await completedLessonIds(app, e.id)));
       const course = { id: s.course.id, title: s.course.title };
-      logActivity(app, e.location_id, e.contact_id, 'lesson.completed', `Completed lesson “${l.title}” (${s.course.title}, ${progress.percent}%)`);
+      await logActivity(app, e.location_id, e.contact_id, 'lesson.completed', `Completed lesson “${l.title}” (${s.course.title}, ${progress.percent}%)`);
       app.events.emit(e.location_id, 'lesson.completed', { contactId: e.contact_id, courseId: course.id, lessonId: l.id, course, lesson: { id: l.id, title: l.title }, progress });
-      if (progress.total && progress.done >= progress.total && db.run('UPDATE course_enrollments SET completed_at = ? WHERE id = ? AND completed_at IS NULL', now(), e.id).changes) {
-        logActivity(app, e.location_id, e.contact_id, 'course.completed', `Completed course “${s.course.title}”`);
+      if (progress.total && progress.done >= progress.total && (await db.run('UPDATE course_enrollments SET completed_at = ? WHERE id = ? AND completed_at IS NULL', now(), e.id)).changes) {
+        await logActivity(app, e.location_id, e.contact_id, 'course.completed', `Completed course “${s.course.title}”`);
         app.events.emit(e.location_id, 'course.completed', { contactId: e.contact_id, courseId: course.id, course });
       }
     };
 
     // --- routes -------------------------------------------------------------------------
-    router.get('/portal/:p', 'public', (ctx) => {
-      const p = resolve(ctx.params.p);
+    router.get('/portal/:p', 'public', async (ctx) => {
+      const p = (await resolve(ctx.params.p));
       if (!p) return unknownPortal();
-      const m = memberOf(ctx, p);
+      const m = (await memberOf(ctx, p));
       return m ? dashboard(p, m) : loginPage(p);
     });
 
     router.post('/portal/:p/login', 'public', async (ctx) => {
-      const p = resolve(ctx.params.p);
+      const p = (await resolve(ctx.params.p));
       if (!p) return unknownPortal();
       if (!sameOrigin(ctx)) return loginPage(p, { error: 'Please reload the page and try again.', status: 403 });
-      if (ipLimited(ctx.ip)) return loginPage(p, { error: 'Zu viele Versuche – bitte in ein paar Minuten noch einmal.', status: 429 });
+      if (ipLimited(ctx.ip)) return loginPage(p, { error: 'Too many attempts – please try again in a few minutes.', status: 429 });
       const email = normalizeEmail(ctx.body?.email);
       if (!EMAIL_RE.test(email) || email.length > 200) return loginPage(p, { error: 'Please enter a valid email address.', email: String(ctx.body?.email ?? '').slice(0, 200), status: 400, next: safeNext(p, ctx.body?.next) });
       // Same answer whether or not the address is known (no account guessing).
-      const known = db.get(
+      const known = (await db.get(
         `SELECT k.id, EXISTS (SELECT 1 FROM course_enrollments e WHERE e.contact_id = k.id AND e.status = 'active') AS enrolled
          FROM contacts k WHERE k.location_id = ? AND k.email = ?`,
         p.locationId,
         email,
-      );
+      ));
       // Course members, plus whoever another module lets in (e.g. community groups by tag).
-      const contact = known && (known.enrolled || (app.services.portalMemberCheck ?? []).some((fn: (loc: string, cid: string) => boolean) => fn(p.locationId, known.id))) ? known : undefined;
-      const recent = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM member_login_tokens WHERE location_id = ? AND email = ? AND created_at > ?', p.locationId, email, new Date(Date.now() - WINDOW_MS).toISOString())!.n;
+      let memberOk = !!(known && known.enrolled);
+      if (known && !memberOk) {
+        for (const fn of (app.services.portalMemberCheck ?? []) as ((loc: string, cid: string) => boolean | Promise<boolean>)[]) {
+          if (await fn(p.locationId, known.id)) { memberOk = true; break; }
+        }
+      }
+      const contact = memberOk ? known : undefined;
+      const recent = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM member_login_tokens WHERE location_id = ? AND email = ? AND created_at > ?', p.locationId, email, new Date(Date.now() - WINDOW_MS).toISOString()))!.n;
       if (contact && recent < LINKS_PER_EMAIL) {
         try {
           await sendLoginLink(p.locationId, contact.id, ctx.ip, safeNext(p, ctx.body?.next));
@@ -561,8 +567,8 @@ ${modules || '<div class="panel empty"><p class="muted">This course has no lesso
       });
     });
 
-    const tokenRow = (p: Portal, raw: string) =>
-      raw ? db.get('SELECT * FROM member_login_tokens WHERE token_hash = ? AND location_id = ? AND used_at IS NULL AND expires_at > ?', sha256(raw), p.locationId, now()) : undefined;
+    const tokenRow = async (p: Portal, raw: string) =>
+      raw ? (await db.get('SELECT * FROM member_login_tokens WHERE token_hash = ? AND location_id = ? AND used_at IS NULL AND expires_at > ?', sha256(raw), p.locationId, now())) : undefined;
     const badLink = (p: Portal) =>
       page(p, {
         title: 'Invalid link',
@@ -570,11 +576,11 @@ ${modules || '<div class="panel empty"><p class="muted">This course has no lesso
         body: `<div class="auth"><div class="panel"><h1>Link expired</h1><p class="muted">This login link has expired or has already been used. Simply request a new one.</p><a class="btn wide" href="${p.base}">Request a new link</a></div></div>`,
       });
     // Opening the link only shows a button: mail scanners that follow links can't use it up.
-    router.get('/portal/:p/auth', 'public', (ctx) => {
-      const p = resolve(ctx.params.p);
+    router.get('/portal/:p/auth', 'public', async (ctx) => {
+      const p = (await resolve(ctx.params.p));
       if (!p) return unknownPortal();
       const raw = String(ctx.query.get('token') ?? '');
-      const row = tokenRow(p, raw);
+      const row = (await tokenRow(p, raw));
       if (!row) return badLink(p);
       return page(p, {
         title: 'Sign in',
@@ -582,82 +588,87 @@ ${modules || '<div class="panel empty"><p class="muted">This course has no lesso
 <form method="post" action="${p.base}/auth"><input type="hidden" name="token" value="${escapeHtml(raw)}"><button class="btn wide">Sign in now ${ICON.right}</button></form></div></div>`,
       });
     });
-    router.post('/portal/:p/auth', 'public', (ctx) => {
-      const p = resolve(ctx.params.p);
+    router.post('/portal/:p/auth', 'public', async (ctx) => {
+      const p = (await resolve(ctx.params.p));
       if (!p) return unknownPortal();
       if (!sameOrigin(ctx)) return badLink(p);
       const raw = String(ctx.body?.token ?? '');
-      const row = tokenRow(p, raw);
+      const row = (await tokenRow(p, raw));
       // Single use: only the request that flips used_at gets a session.
-      if (!row || !db.run('UPDATE member_login_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?', now(), row.token_hash, now()).changes) return badLink(p);
-      if (!getContact(app, p.locationId, row.contact_id)) return badLink(p);
+      if (!row || !(await db.run('UPDATE member_login_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?', now(), row.token_hash, now())).changes) return badLink(p);
+      if (!(await getContact(app, p.locationId, row.contact_id))) return badLink(p);
       const sid = token(32);
-      db.insert('member_sessions', { token_hash: sha256(sid), location_id: p.locationId, contact_id: row.contact_id, created_at: now(), expires_at: new Date(Date.now() + SESSION_DAYS * 864e5).toISOString(), last_seen_at: now() });
+      await db.insert('member_sessions', { token_hash: sha256(sid), location_id: p.locationId, contact_id: row.contact_id, created_at: now(), expires_at: new Date(Date.now() + SESSION_DAYS * 864e5).toISOString(), last_seen_at: now() });
       ctx.setCookie(cookieName(p), sid, { maxAge: SESSION_DAYS * 86400 });
-      logActivity(app, p.locationId, row.contact_id, 'portal.login', 'Signed in to the members’ area');
+      await logActivity(app, p.locationId, row.contact_id, 'portal.login', 'Signed in to the members’ area');
       return redirect(safeNext(p, row.next) || p.base, 303);
     });
-    router.post('/portal/:p/logout', 'public', (ctx) => {
-      const p = resolve(ctx.params.p);
+    router.post('/portal/:p/logout', 'public', async (ctx) => {
+      const p = (await resolve(ctx.params.p));
       if (!p) return unknownPortal();
-      const m = memberOf(ctx, p);
-      if (m) db.run('DELETE FROM member_sessions WHERE token_hash = ?', m.sessionHash);
+      const m = (await memberOf(ctx, p));
+      if (m) await db.run('DELETE FROM member_sessions WHERE token_hash = ?', m.sessionHash);
       ctx.setCookie(cookieName(p), '', { maxAge: 0 });
       return redirect(p.base, 303);
     });
 
-    const withMember = (ctx: Ctx, fn: (p: Portal, m: Member) => RawResult | Promise<RawResult>) => {
-      const p = resolve(ctx.params.p);
+    const withMember = async (ctx: Ctx, fn: (p: Portal, m: Member) => RawResult | Promise<RawResult>) => {
+      const p = (await resolve(ctx.params.p));
       if (!p) return unknownPortal();
-      const m = memberOf(ctx, p);
+      const m = (await memberOf(ctx, p));
       if (!m) return ctx.method === 'GET' ? loginPage(p, { status: 401, next: safeNext(p, ctx.path) }) : redirect(p.base, 303);
       return fn(p, m);
     };
     router.get('/portal/:p/c/:course', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
-        const s = seat(p, m.contact.id, ctx.params.course);
+      withMember(ctx, async (p, m) => {
+        const s = (await seat(p, m.contact.id, ctx.params.course));
         if (!s) return notFoundPage(p, m);
         return coursePage(p, m, s, ctx.query.get('done') === '1' && s.progress.percent >= 100 ? '🎉 Congratulations – you have completed the course!' : '', ctx.query);
       }),
     );
     router.get('/portal/:p/c/:course/:lesson', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
-        const s = seat(p, m.contact.id, ctx.params.course);
+      withMember(ctx, async (p, m) => {
+        const s = (await seat(p, m.contact.id, ctx.params.course));
         const l = s?.lessons.find((x) => x.id === ctx.params.lesson);
         if (!s || !l) return notFoundPage(p, m);
-        if (open(s, l)) markViewed(s, l.id);
+        if (await open(s, l)) await markViewed(s, l.id);
         return lessonPage(p, m, s, l, ctx.query);
       }),
     );
     router.post('/portal/:p/c/:course/:lesson/complete', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
+      withMember(ctx, async (p, m) => {
         if (!sameOrigin(ctx)) return notFoundPage(p, m);
-        const s = seat(p, m.contact.id, ctx.params.course);
+        const s = (await seat(p, m.contact.id, ctx.params.course));
         const l = s?.lessons.find((x) => x.id === ctx.params.lesson);
-        if (!s || !l || !open(s, l)) return notFoundPage(p, m);
+        if (!s || !l || !(await open(s, l))) return notFoundPage(p, m);
         // A lesson that a quiz or assignment decides about cannot be ticked off by hand (app.services.lessonCompleteBlock = [(seat, lesson) => boolean]).
-        if (((app.services.lessonCompleteBlock ?? []) as ((s: Seat, l: unknown) => boolean)[]).some((fn) => fn(s, l))) return redirect(lessonHref(p, s.course, l), 303);
+        let blocked = false;
+        for (const fn of (app.services.lessonCompleteBlock ?? []) as ((s: Seat, l: unknown) => boolean | Promise<boolean>)[]) {
+          if (await fn(s, l)) { blocked = true; break; }
+        }
+        if (blocked) return redirect(lessonHref(p, s.course, l), 303);
         const done = String(ctx.body?.done ?? '1') !== '0';
-        setDone(s, l, done);
+        await setDone(s, l, done);
         if (!done) return redirect(lessonHref(p, s.course, l), 303);
-        const after = seatFor(s.enrollment, s.course);
+        const after = (await seatFor(s.enrollment, s.course));
         if (after.progress.total && after.progress.done >= after.progress.total) return redirect(`${courseHref(p, s.course)}?done=1`, 303);
         const idx = s.lessons.findIndex((x) => x.id === l.id);
-        const next = s.lessons.slice(idx + 1).find((x) => open(s, x));
+        let next: (typeof s.lessons)[number] | undefined;
+        for (const x of s.lessons.slice(idx + 1)) if (await open(s, x)) { next = x; break; }
         return redirect(next ? lessonHref(p, s.course, next) : courseHref(p, s.course), 303);
       }),
     );
     /** Lesson downloads only for members with access to that (unlocked) lesson. */
     router.get('/portal/:p/files/:lesson/:upload', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
-        const lesson = parseJson(db.get('SELECT * FROM course_lessons WHERE id = ? AND location_id = ? AND published = 1', ctx.params.lesson, p.locationId), ['downloads']);
-        const course = lesson && db.get('SELECT slug FROM courses WHERE id = ?', lesson.course_id);
-        const s = course && seat(p, m.contact.id, course.slug);
+      withMember(ctx, async (p, m) => {
+        const lesson = parseJson((await db.get('SELECT * FROM course_lessons WHERE id = ? AND location_id = ? AND published = 1', ctx.params.lesson, p.locationId)), ['downloads']);
+        const course = lesson && (await db.get('SELECT slug FROM courses WHERE id = ?', lesson.course_id));
+        const s = course && (await seat(p, m.contact.id, course.slug));
         const l = s?.lessons.find((x) => x.id === ctx.params.lesson);
         const d = l?.downloads.find((x) => x.upload_id === ctx.params.upload);
-        const up = d && db.get('SELECT * FROM uploads WHERE id = ? AND location_id = ?', d.upload_id, p.locationId);
+        const up = d && (await db.get('SELECT * FROM uploads WHERE id = ? AND location_id = ?', d.upload_id, p.locationId));
         const file = up && join(uploadDir, up.file);
-        if (!s || !l || !open(s, l) || !up || !file || !existsSync(file)) return notFoundPage(p, m);
+        if (!s || !l || !(await open(s, l)) || !up || !file || !existsSync(file)) return notFoundPage(p, m);
         const name = String(d.name || up.name).replace(/[^\w.\- ()äöüÄÖÜß]/g, '_');
         return {
           __raw: true,
@@ -679,9 +690,9 @@ ${modules || '<div class="panel empty"><p class="muted">This course has no lesso
     app.services.courseKit = { seat, seatFor, open, setDone, lessonHref, courseHref, gateOf };
 
     // Expired links and sessions are cleaned up in the background.
-    app.onTick(() => {
-      db.run('DELETE FROM member_login_tokens WHERE expires_at < ?', new Date(Date.now() - 864e5).toISOString());
-      db.run('DELETE FROM member_sessions WHERE expires_at < ?', now());
+    app.onTick(async () => {
+      await db.run('DELETE FROM member_login_tokens WHERE expires_at < ?', new Date(Date.now() - 864e5).toISOString());
+      await db.run('DELETE FROM member_sessions WHERE expires_at < ?', now());
     });
 
   },

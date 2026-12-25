@@ -70,8 +70,8 @@ interface Row {
 }
 
 /** The receiving form of the forms path (PGHL_LANDING_LOCATION), with what the page needs to know about it. */
-function formsTarget(app: App) {
-  const cfg = landingConfig(app);
+async function formsTarget(app: App) {
+  const cfg = (await landingConfig(app));
   if (!cfg) return null;
   const fields: { name: string; type: string; label: string; required?: boolean; options?: string[] }[] = Array.isArray(cfg.form.fields) ? cfg.form.fields : [];
   const consentField = String(cfg.form.settings?.consent?.field ?? '') || fields.find((f) => f.type === 'consent')?.name || '';
@@ -104,8 +104,8 @@ export const cloudWaitlistModule: Module = {
   register(app) {
     if (!cloudEnabled(app) && !landingEnabled()) return;
     const { db, router } = app;
-    const enabled = () => cloudWaitlist(app);
-    const brand = () => getBranding(app).name || 'HyperLevel';
+    const enabled = async () => (await cloudWaitlist(app));
+    const brand = async () => (await getBranding(app)).name || 'HyperLevel';
 
     // --- time token and throttles ----------------------------------------------------------------------------------------
     const mac = (ts: string) => createHmac('sha256', app.config.secret).update(`${MAC_LABEL}:${ts}`).digest('hex').slice(0, 32);
@@ -142,11 +142,11 @@ export const cloudWaitlistModule: Module = {
       return cloudEnabled(app) ? '/cloud/legal/datenschutz' : '';
     };
 
-    const view = (o: { lang?: WlLang; back: string; plan?: unknown; state?: unknown; utm?: unknown }): WaitlistView => {
-      const f = formsTarget(app);
+    const view = async (o: { lang?: WlLang; back: string; plan?: unknown; state?: unknown; utm?: unknown }): Promise<WaitlistView> => {
+      const f = (await formsTarget(app));
       return {
         lang: o.lang ?? 'de',
-        brand: brand(),
+        brand: (await brand()),
         back: safeBack(o.back),
         token: token(),
         plan: wlPlan(o.plan),
@@ -160,31 +160,31 @@ export const cloudWaitlistModule: Module = {
     };
 
     // --- storing ----------------------------------------------------------------------------------------------------------
-    const admins = () => db.all<{ id: string }>(`SELECT id FROM users WHERE role = 'admin'`).map((r) => r.id);
-    function notify(entry: WaitlistEntry) {
-      const total = Number(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM cloud_waitlist')?.n ?? 0);
-      const ids = admins();
+    const admins = async () => (await db.all<{ id: string }>(`SELECT id FROM users WHERE role = 'admin'`)).map((r) => r.id);
+    async function notify(entry: WaitlistEntry) {
+      const total = Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM cloud_waitlist'))?.n ?? 0);
+      const ids = (await admins());
       if (!ids.length || !app.services.pushNotify) return;
       // No address in the notification: it travels through push services; the list in the console has it.
       void Promise.resolve(
-        app.services.pushNotify({
+        (await app.services.pushNotify({
           userIds: ids,
           kind: 'cloud_waitlist',
-          title: 'Neu auf der Cloud-Warteliste',
+          title: 'New on the cloud waiting list',
           body: `${entry.plan ? `Tarif: ${WL_TEXT.de.plans[entry.plan]} · ` : ''}${total} ${total === 1 ? 'Eintrag' : 'Einträge'} insgesamt`,
           url: '/app/agency/cloud?tab=waitlist',
           tag: 'cloud-waitlist',
           urgency: 'low',
-        }),
+        })),
       ).catch((e: Error) => console.error('[cloud-waitlist] push', e.message));
     }
 
     /** The built-in list: one row per address (a second sign-up updates plan, language and consent; nobody learns whether it existed). */
-    function store(entry: WaitlistEntry, ctx: Ctx) {
-      const t = wlText(entry.lang, brand());
+    async function store(entry: WaitlistEntry, ctx: Ctx) {
+      const t = wlText(entry.lang, (await brand()));
       const at = now();
       const row = { email: entry.email, name: entry.name, plan: entry.plan, lang: entry.lang, source: entry.utm || WAITLIST_SOURCE, consent_text: consentText(t, privacyUrl()), consent_at: at, ip_hash: ipHash(ctx.ip), updated_at: at };
-      const fresh = db.run(
+      const fresh = (await db.run(
         `INSERT INTO cloud_waitlist (id, email, name, plan, lang, source, consent_text, consent_at, ip_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(email) DO NOTHING`,
         id(),
@@ -198,9 +198,9 @@ export const cloudWaitlistModule: Module = {
         row.ip_hash,
         at,
         at,
-      ).changes;
-      if (fresh) return notify(entry);
-      db.run(
+      )).changes;
+      if (fresh) return (await notify(entry));
+      await db.run(
         `UPDATE cloud_waitlist SET name = CASE WHEN ? = '' THEN name ELSE ? END, plan = CASE WHEN ? = '' THEN plan ELSE ? END, lang = ?, consent_text = ?, consent_at = ?, ip_hash = ?, updated_at = ? WHERE email = ?`,
         row.name,
         row.name,
@@ -216,7 +216,7 @@ export const cloudWaitlistModule: Module = {
     }
 
     /** The forms path: the HQ form (or PGHL_LANDING_FORM) through the landing waitlist hook – its own Double-Opt-in and consent proof. */
-    async function forward(entry: WaitlistEntry, ctx: Ctx, f: NonNullable<ReturnType<typeof formsTarget>>, page: string) {
+    async function forward(entry: WaitlistEntry, ctx: Ctx, f: NonNullable<Awaited<ReturnType<typeof formsTarget>>>, page: string) {
       const plan = entry.plan ? (f.planOptions.includes(FORM_PLAN[entry.plan]) ? FORM_PLAN[entry.plan] : WL_TEXT.de.plans[entry.plan]) : undefined;
       await app.services.landingWaitlist.submit(ctx, {
         email: entry.email,
@@ -230,11 +230,11 @@ export const cloudWaitlistModule: Module = {
     }
 
     // --- the public endpoint ------------------------------------------------------------------------------------------------
-    router.get('/api/public/cloud-waitlist', 'public', (ctx) => {
-      if (!enabled()) return { enabled: false };
+    router.get('/api/public/cloud-waitlist', 'public', async (ctx) => {
+      if (!(await enabled())) return { enabled: false };
       const lang = wlLang(ctx.query.get('lang'));
-      const v = view({ lang, back: '/' });
-      const f = formsTarget(app);
+      const v = (await view({ lang, back: '/' }));
+      const f = (await formsTarget(app));
       const t = wlText(lang, v.brand);
       return { enabled: true, via: f ? 'forms' : 'builtin', token: v.token, plans: Object.entries(t.plans).map(([key, name]) => ({ key, name })), consent: v.consentLabel || t.consent, privacy_url: v.privacyUrl, need_name: v.needName, doi: v.doi };
     });
@@ -244,18 +244,18 @@ export const cloudWaitlistModule: Module = {
       const json = /json/i.test(String(ctx.req.headers['content-type'] ?? ''));
       const lang = wlLang(b.lang);
       const back = safeBack(b.back);
-      const answer = (state: WlState, detail?: string): unknown => {
+      const answer = async (state: WlState, detail?: string): Promise<unknown> => {
         if (!json) return redirect(backUrl(back, state, lang), 303);
-        const t = wlText(lang, brand());
+        const t = wlText(lang, (await brand()));
         if (state === 'ok' || state === 'doi') return { ok: true, state, message: state === 'doi' ? `${t.ok} ${t.doi}` : t.ok };
         throw new HttpError(WL_STATUS[state], detail || t.errors[state], { state });
       };
-      if (!enabled()) return answer('closed');
+      if (!(await enabled())) return answer('closed');
       // Bots fill the hidden field: answer like a success, keep nothing.
       if (isBot(b)) return answer('ok');
       if (!tokenOk(String(b.wt ?? ''))) return answer('stale');
       if (throttled(`ip:${ctx.ip}`, PER_IP_HOUR)) return answer('rate');
-      const f = formsTarget(app);
+      const f = (await formsTarget(app));
       const parsed = parseWaitlist(b, { needName: !!f?.needName });
       if (!parsed.ok) return answer(parsed.error);
       if (throttled(`mail:${parsed.entry.email}`, PER_EMAIL_HOUR)) return answer('rate');
@@ -269,24 +269,24 @@ export const cloudWaitlistModule: Module = {
         }
         return answer(f.doi ? 'doi' : 'ok');
       }
-      store(parsed.entry, ctx);
+      await store(parsed.entry, ctx);
       return answer('ok');
     });
 
     app.services.cloudWaitlist = {
       enabled,
-      reason: () => cloudWaitlistReason(app),
+      reason: async () => (await cloudWaitlistReason(app)),
       view,
-      via: () => (formsTarget(app) ? 'forms' : 'builtin'),
+      via: async () => ((await formsTarget(app)) ? 'forms' : 'builtin'),
       resetLimits: () => hits.clear(),
     };
 
     // --- the gate: no signup, no account, no payment session while the waitlist is on -----------------------------------------
-    const refuse = (ctx: Ctx): RawResult => {
+    const refuse = async (ctx: Ctx): Promise<RawResult> => {
       const lang: WlLang = wlLang(ctx.query.get('lang'));
-      const t = wlText(lang, brand());
+      const t = wlText(lang, (await brand()));
       if (/json/i.test(String(ctx.req.headers['content-type'] ?? '')) || /json/i.test(String(ctx.req.headers.accept ?? ''))) throw new HttpError(403, t.refused, { waitlist: true, waitlist_url: '/start' });
-      return servePage(waitlistPage(pageCtx(app), { view: view({ lang, back: '/start', plan: ctx.body?.plan }), notice: t.refused }), 403);
+      return servePage(waitlistPage((await pageCtx(app)), { view: (await view({ lang, back: '/start', plan: ctx.body?.plan })), notice: t.refused }), 403);
     };
     /** The routes a new customer signs up or pays through (methods + patterns). */
     const SIGNUP: [string, string][] = [
@@ -310,18 +310,18 @@ export const cloudWaitlistModule: Module = {
     const isSaasAdmin = (m: string, p: string) => SAAS_ADMIN.some(([a, b]) => a === m && b === p);
     router.wrappers.push((route, next) =>
       isSaasAdmin(route.method, route.pattern)
-        ? (ctx) => {
+        ? async (ctx) => {
             // An existing customer's sub-account keeps its plan changes; a new cloud subscription anywhere else waits for the cloud.
-            if (enabled() && isCloudPlanId(ctx.body?.plan_id) && !app.services.cloud?.tenantOfLocation?.(ctx.params.id))
-              throw new HttpError(409, 'Wartelisten-Modus: Cloud-Tarife gibt es nur für bestehende Cloud-Kunden – neue Cloud-Konten und -Zahlungen sind gesperrt.', { waitlist: true });
+            if ((await enabled()) && isCloudPlanId(ctx.body?.plan_id) && !(await app.services.cloud?.tenantOfLocation?.(ctx.params.id)))
+              throw new HttpError(409, 'Waiting list mode: Cloud plans are only available to existing cloud customers – new cloud accounts and payments are suspended.', { waitlist: true });
             return next(ctx);
           }
         : next,
     );
     router.wrappers.push((route, next) =>
       isSignup(route.method, route.pattern) || isSaas(route.method, route.pattern)
-        ? (ctx) => {
-            if (!enabled() || (isSaas(route.method, route.pattern) && !cloudEnabled(app))) return next(ctx);
+        ? async (ctx) => {
+            if (!(await enabled()) || (isSaas(route.method, route.pattern) && !cloudEnabled(app))) return next(ctx);
             if (route.method === 'GET' && route.pattern === '/signup') return redirect('/start', 302);
             return refuse(ctx);
           }
@@ -329,25 +329,25 @@ export const cloudWaitlistModule: Module = {
     );
 
     // --- the operator's list ----------------------------------------------------------------------------------------------------
-    const target = () => {
-      const f = formsTarget(app);
+    const target = async () => {
+      const f = (await formsTarget(app));
       if (!f) return null;
-      return { location_id: f.locationId, location_name: app.location(f.locationId)?.name ?? '', form_id: f.formId, doi: f.doi };
+      return { location_id: f.locationId, location_name: (await app.location(f.locationId))?.name ?? '', form_id: f.formId, doi: f.doi };
     };
-    router.get('/api/cloud/waitlist', 'admin', (ctx) => {
+    router.get('/api/cloud/waitlist', 'admin', async (ctx) => {
       const q = String(ctx.query.get('q') ?? '').trim().toLowerCase().slice(0, 100);
       const where = q ? `WHERE email LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\'` : '';
       const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-      const items = db.all<Row>(`SELECT id, email, name, plan, lang, source, consent_text, consent_at, created_at, updated_at FROM cloud_waitlist ${where} ORDER BY created_at DESC LIMIT 2000`, ...(q ? [like, like] : []));
-      const total = Number(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM cloud_waitlist')?.n ?? 0);
-      const byPlan = Object.fromEntries(db.all<{ plan: string; n: number }>('SELECT plan, COUNT(*) AS n FROM cloud_waitlist GROUP BY plan').map((r) => [r.plan || 'none', r.n]));
-      return { enabled: enabled(), reason: cloudWaitlistReason(app), cloud: cloudEnabled(app), via: target() ? 'forms' : 'builtin', forms: target(), privacy_url: privacyUrl(), total, by_plan: byPlan, items };
+      const items = (await db.all<Row>(`SELECT id, email, name, plan, lang, source, consent_text, consent_at, created_at, updated_at FROM cloud_waitlist ${where} ORDER BY created_at DESC LIMIT 2000`, ...(q ? [like, like] : [])));
+      const total = Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM cloud_waitlist'))?.n ?? 0);
+      const byPlan = Object.fromEntries((await db.all<{ plan: string; n: number }>('SELECT plan, COUNT(*) AS n FROM cloud_waitlist GROUP BY plan')).map((r) => [r.plan || 'none', r.n]));
+      return { enabled: (await enabled()), reason: (await cloudWaitlistReason(app)), cloud: cloudEnabled(app), via: (await target()) ? 'forms' : 'builtin', forms: (await target()), privacy_url: privacyUrl(), total, by_plan: byPlan, items };
     });
     // Export and delete land in the audit log by themselves (modules/security.ts logs every write and every .csv read).
-    router.get('/api/cloud/waitlist.csv', 'admin', () => {
-      const rows = db.all<Row>('SELECT * FROM cloud_waitlist ORDER BY created_at');
+    router.get('/api/cloud/waitlist.csv', 'admin', async () => {
+      const rows = (await db.all<Row>('SELECT * FROM cloud_waitlist ORDER BY created_at'));
       const csv = toCsv([
-        ['E-Mail', 'Name', 'Tarif', 'Sprache', 'Quelle', 'Einwilligung am', 'Einwilligungstext', 'Eingetragen am'],
+        ['Email', 'Name', 'Tarif', 'Sprache', 'Quelle', 'Einwilligung am', 'Einwilligungstext', 'Eingetragen am'],
         ...rows.map((r) => [r.email, r.name, r.plan ? WL_TEXT.de.plans[r.plan as WlPlan] ?? r.plan : '', r.lang, r.source, r.consent_at, r.consent_text, r.created_at]),
       ]);
       const r = text(`﻿${csv}`, 'text/csv; charset=utf-8');
@@ -355,8 +355,8 @@ export const cloudWaitlistModule: Module = {
       r.headers['cache-control'] = 'no-store';
       return r;
     });
-    router.delete('/api/cloud/waitlist/:id', 'admin', (ctx) => {
-      if (!db.run('DELETE FROM cloud_waitlist WHERE id = ?', ctx.params.id).changes) throw notFound('Eintrag nicht gefunden');
+    router.delete('/api/cloud/waitlist/:id', 'admin', async (ctx) => {
+      if (!(await db.run('DELETE FROM cloud_waitlist WHERE id = ?', ctx.params.id)).changes) throw notFound('Entry not found');
       return { ok: true };
     });
   },

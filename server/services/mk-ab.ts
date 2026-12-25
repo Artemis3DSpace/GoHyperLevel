@@ -15,7 +15,7 @@ import { designFields } from './email-design.js';
 export const AB_KEYS = ['A', 'B', 'C', 'D'] as const;
 export const METRICS = ['opens', 'clicks', 'revenue'] as const;
 export type AbMetric = (typeof METRICS)[number];
-export const METRIC_LABEL: Record<AbMetric, string> = { opens: 'Öffnungen', clicks: 'Klicks', revenue: 'Umsatz' };
+export const METRIC_LABEL: Record<AbMetric, string> = { opens: 'Opens', clicks: 'Klicks', revenue: 'Umsatz' };
 
 export const MIN_TEST_PERCENT = 5;
 export const MAX_TEST_PERCENT = 50;
@@ -80,12 +80,12 @@ export const cleanSender = (v: unknown) => String(v ?? '').replace(/["\\<>\r\n\u
  */
 export function cleanAbConfig(input: unknown, campaign: { channel: string; subject?: string }): AbConfig | null {
   if (input === null || input === undefined || input === false) return null;
-  if (typeof input !== 'object') throw bad('A/B-Test: ungültige Angaben');
+  if (typeof input !== 'object') throw bad('A/B test: invalid details');
   const o = input as Record<string, any>;
   if (o.enabled === false) return null;
-  if (campaign.channel !== 'email') throw bad('A/B-Tests gibt es nur für E-Mail-Kampagnen');
+  if (campaign.channel !== 'email') throw bad('A/B tests only exist for email campaigns');
   const list = Array.isArray(o.variants) ? o.variants.slice(0, AB_KEYS.length) : [];
-  if (list.length < 2) throw bad('A/B-Test: mindestens zwei Varianten (A und B)');
+  if (list.length < 2) throw bad('A/B test: at least two variants (A and B)');
   const metric: AbMetric = METRICS.includes(o.metric) ? o.metric : 'opens';
   const variants: AbVariant[] = list.map((raw: any, i: number) => {
     const key = AB_KEYS[i];
@@ -184,28 +184,28 @@ export function pickWinner(stats: VariantStats[], metric: AbMetric): Pick {
 // --- the numbers -----------------------------------------------------------------------------------------
 
 /** Per variant: mails sent, opened and clicked by people, buyers and revenue within the window after the mail. */
-export function abStats(app: App, campaignId: string, locationId: string): VariantStats[] {
+export async function abStats(app: App, campaignId: string, locationId: string): Promise<VariantStats[]> {
   const { db } = app;
   const out = new Map<string, VariantStats>();
   const at = (key: string) => {
     if (!out.has(key)) out.set(key, { key, sent: 0, opened: 0, clicked: 0, buyers: 0, revenue_cents: 0 });
     return out.get(key)!;
   };
-  for (const r of db.all(
+  for (const r of (await db.all(
     `SELECT r.variant AS k, COUNT(*) AS sent, SUM(CASE WHEN m.opened_at IS NOT NULL THEN 1 ELSE 0 END) AS opened, SUM(CASE WHEN m.clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS clicked
      FROM campaign_recipients r JOIN messages m ON m.id = r.message_id JOIN campaigns k ON k.id = r.campaign_id
      WHERE r.campaign_id = ? AND k.location_id = ? AND r.variant != '' AND r.status = 'sent' GROUP BY r.variant`,
     campaignId,
     locationId,
-  )) Object.assign(at(String(r.k)), { sent: Number(r.sent), opened: Number(r.opened), clicked: Number(r.clicked) });
-  for (const r of db.all(
+  ))) Object.assign(at(String(r.k)), { sent: Number(r.sent), opened: Number(r.opened), clicked: Number(r.clicked) });
+  for (const r of (await db.all(
     `SELECT r.variant AS k, COUNT(DISTINCT r.contact_id) AS buyers, SUM(${paidRevenueSql('i.')}) AS revenue
      FROM campaign_recipients r JOIN campaigns k ON k.id = r.campaign_id
      JOIN invoices i ON i.contact_id = r.contact_id AND i.location_id = k.location_id AND i.kind = 'invoice' AND i.status = 'paid' AND i.paid_at >= r.sent_at AND i.paid_at <= strftime('%Y-%m-%dT%H:%M:%fZ', r.sent_at, '+${REVENUE_DAYS} days')
      WHERE r.campaign_id = ? AND k.location_id = ? AND r.variant != '' AND r.status = 'sent' GROUP BY r.variant`,
     campaignId,
     locationId,
-  )) Object.assign(at(String(r.k)), { buyers: Number(r.buyers), revenue_cents: Number(r.revenue) || 0 });
+  ))) Object.assign(at(String(r.k)), { buyers: Number(r.buyers), revenue_cents: Number(r.revenue) || 0 });
   return [...out.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
@@ -247,14 +247,14 @@ export interface AbResults {
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : 0);
 
 /** The results view: numbers, rates, significance against variant A, and where the test stands. */
-export function abResults(app: App, campaign: { id: string; location_id: string; subject: string; ab?: AbConfig | null }): AbResults | null {
+export async function abResults(app: App, campaign: { id: string; location_id: string; subject: string; ab?: AbConfig | null }): Promise<AbResults | null> {
   const cfg = campaign.ab;
   if (!cfg?.enabled) return null;
-  const live = abStats(app, campaign.id, campaign.location_id);
+  const live = (await abStats(app, campaign.id, campaign.location_id));
   const stats: VariantStats[] = cfg.variants.map((v) => live.find((s) => s.key === v.key) ?? { key: v.key, sent: 0, opened: 0, clicked: 0, buyers: 0, revenue_cents: 0 });
   const counts = stats.map((s) => ({ id: s.key, key: s.key, is_control: s.key === 'A', visitors: s.sent, conversions: cfg.metric === 'opens' ? s.opened : cfg.metric === 'clicks' ? s.clicked : s.buyers }));
   const sum = summarize(counts);
-  const held = Number(app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM campaign_recipients WHERE campaign_id = ? AND status = 'held'`, campaign.id)?.n ?? 0);
+  const held = Number((await app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM campaign_recipients WHERE campaign_id = ? AND status = 'held'`, campaign.id))?.n ?? 0);
   const bestNow = stats.some((s) => s.sent > 0) ? pickWinner(stats, cfg.metric) : null;
   const variants: AbResultVariant[] = cfg.variants.map((v, i) => {
     const s = stats[i];
@@ -277,7 +277,7 @@ export function abResults(app: App, campaign: { id: string; location_id: string;
     cfg.phase === 'winner'
       ? `Gewinner: Variante ${cfg.winner}${cfg.decided_by === 'manual' ? ' (von dir gewählt)' : cfg.decided_by === 'fallback' ? ' (keine Daten – die Originalversion geht raus)' : ''}.`
       : cfg.phase === 'waiting'
-        ? `Testversand abgeschlossen – die Entscheidung fällt ${cfg.decide_at ? `am ${new Date(cfg.decide_at).toLocaleString('de-DE', { timeZone: app.location(campaign.location_id)?.timezone ?? 'Europe/Berlin' })}` : 'nach der Wartezeit'}.`
+        ? `Testversand abgeschlossen – die Entscheidung fällt ${cfg.decide_at ? `am ${new Date(cfg.decide_at).toLocaleString('de-DE', { timeZone: (await app.location(campaign.location_id))?.timezone ?? 'Europe/Berlin' })}` : 'nach der Wartezeit'}.`
         : cfg.skipped
           ? cfg.skipped
           : 'Der Test startet mit dem Versand.';

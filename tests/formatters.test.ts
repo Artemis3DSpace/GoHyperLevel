@@ -55,7 +55,7 @@ describe('text formatting', () => {
     expect(() => textOp('regex_replace', 'aaaa', '(a+)+$', 'x')).toThrow();
     expect(() => textOp('extract', 'aaaa', '(a*)*b')).toThrow();
     expect(() => textOp('regex_replace', 'x', '(', 'y')).toThrow();
-    expect(() => textOp('repeat', 'abcdefghij', 50_000)).toThrow(/zu lang/);
+    expect(() => textOp('repeat', 'abcdefghij', 50_000)).toThrow(/too long/);
     expect(textOp('repeat', 'ab', 3)).toBe('ababab');
     expect(() => textOp('gibtsnicht', 'x')).toThrow(/Unbekannte Text-Aktion/);
   });
@@ -108,7 +108,7 @@ describe('number formatting', () => {
     expect(numberOp('fixed', '3.14159', { digits: 3 })).toBe('3.142');
     expect(numberOp('ordinal_de', '3.7')).toBe('3.');
     expect(numberOp('to_number', '1.234,5')).toBe(1234.5);
-    expect(() => numberOp('round', 'viel')).toThrow(/keine Zahl/);
+    expect(() => numberOp('round', 'viel')).toThrow(/is not a number/);
     expect(() => numberOp('gibtsnicht', 1)).toThrow(/Unbekannte Zahl-Aktion/);
   });
 });
@@ -146,7 +146,7 @@ describe('dates: parsing and formatting', () => {
     expect(dateOp('convert_tz', '2026-07-01T12:00:00Z', { to_tz: 'Kein/Ort' })).toBe('2026-07-01T14:00:00+02:00'); // unknown zone → default zone
     expect(dateOp('weekday', '2026-10-05', { tz: BER, lang: 'en' })).toBe('Monday');
     expect(dateOp('weekday', '2026-10-04', { tz: BER, pattern: 'number' })).toBe(7);
-    expect(() => dateOp('format', 'nope')).toThrow(/kein Datum/);
+    expect(() => dateOp('format', 'nope')).toThrow(/not a valid date/);
   });
 });
 
@@ -186,7 +186,7 @@ describe('dates: arithmetic across daylight saving time', () => {
     // a summer time, a month later in winter: the wall clock stays
     expect(iso(addToDate(parseDate('2026-09-30 12:00', BER)!, 1, 'months', BER))).toBe('2026-10-30T11:00:00.000Z');
     expect(() => addToDate(new Date(), 1, 'fortnights', BER)).toThrow(/Unbekannte Einheit/);
-    expect(() => addToDate(new Date(), 1_000_000, 'days', BER)).toThrow(/zu groß/);
+    expect(() => addToDate(new Date(), 1_000_000, 'days', BER)).toThrow(/too large/);
   });
 
   it('start and end of a day follow the real length of the day', () => {
@@ -281,7 +281,7 @@ describe('time windows (business hours)', () => {
   });
 
   it('refuses nonsense windows and reports a window that can never open', () => {
-    expect(() => nextInWindow(new Date(), { from: '17:00', to: '09:00' }, BER)).toThrow(/vor „bis“/);
+    expect(() => nextInWindow(new Date(), { from: '17:00', to: '09:00' }, BER)).toThrow(/before “to”/);
     expect(nextInWindow(new Date('2026-10-07T10:00:00Z'), { days: ['nope'] }, BER)).toBeNull();
     expect(iso(nextInWindow(new Date('2026-10-07T21:00:00Z'), { from: '00:00', to: '24:00', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] }, BER))).toBe('2026-10-07T21:00:00.000Z');
   });

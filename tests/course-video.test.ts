@@ -18,8 +18,8 @@ let ben = '';
 let annaId = '';
 let benId = '';
 
-const settle = () => t.app.events.flush();
-const jobs = () => t.app.services.courseVideoJobs.flush();
+const settle = async () => (await t.app.events.flush());
+const jobs = async () => (await t.app.services.courseVideoJobs.flush());
 const putChunk = (id: string, offset: number, buf: Buffer) =>
   t.api.raw(`/api/courses/videos/${id}/upload?offset=${offset}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream', 'x-pghl': '1', cookie: t.api.cookie, 'x-location-id': loc }, body: buf });
 const lessonUrl = (l = lesson) => `/portal/${loc}/c/${course.slug}/${l.id}`;
@@ -46,7 +46,7 @@ beforeAll(async () => {
   anna = await memberLogin(t, annaId);
   ben = await memberLogin(t, benId);
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('upload', () => {
   it('reports what the server can do', async () => {
@@ -93,7 +93,7 @@ describe('upload', () => {
     const fake = await t.api.post('/api/courses/videos', { name: 'fake.mp4', size: 40 });
     const r = await putChunk(fake.data.id, 0, Buffer.from('<html><script>alert(1)</script></html>'));
     expect(r.status).toBe(400);
-    expect((await r.json()).error).toMatch(/keine Videodatei/);
+    expect((await r.json()).error).toMatch(/not a video file/i);
     expect((await t.api.get(`/api/courses/videos/${fake.data.id}`)).status).toBe(404);
     process.env.PGHL_COURSE_VIDEO_MB = '1';
     try {
@@ -215,10 +215,10 @@ describe('resume, speed and completion at X % watched', () => {
   it('does not let the lesson be ticked off by hand while "complete at 90 %" is on', async () => {
     const before = await memberPost(t, `${lessonUrl()}/complete`, { done: '1' }, anna);
     expect(before.status).toBe(303);
-    expect(t.app.db.get('SELECT cp.completed_at FROM course_progress cp JOIN course_enrollments e ON e.id = cp.enrollment_id WHERE e.contact_id = ? AND cp.lesson_id = ?', annaId, lesson.id)?.completed_at ?? null).toBeNull();
+    expect((await t.app.db.get('SELECT cp.completed_at FROM course_progress cp JOIN course_enrollments e ON e.id = cp.enrollment_id WHERE e.contact_id = ? AND cp.lesson_id = ?', annaId, lesson.id))?.completed_at ?? null).toBeNull();
     const html = (await page(anna)).html;
-    expect(html).not.toContain('Als erledigt markieren');
-    expect(html).toMatch(/Gesehen: \d+ % von 90 %/);
+    expect(html).not.toContain('Mark as done');
+    expect(html).toMatch(/Watched: \d+% of 90%/);
   });
 
   it('completes the lesson at 90 % – and not by a report that claims it all in a second', async () => {
@@ -227,17 +227,17 @@ describe('resume, speed and completion at X % watched', () => {
     expect(quick.completed).toBe(false);
     expect(quick.watched_percent).toBeLessThan(5);
     // later, an honest player has really played it: allowed by the clock
-    t.app.db.run(`UPDATE course_playback SET updated_at = ? WHERE lesson_id = ?`, new Date(Date.now() - 3 * 3600_000).toISOString(), lesson.id);
+    await t.app.db.run(`UPDATE course_playback SET updated_at = ? WHERE lesson_id = ?`, new Date(Date.now() - 3 * 3600_000).toISOString(), lesson.id);
     const half = await (await report(anna, { position: 400, duration: 754, furthest: 400, watched: 400 })).json();
     expect(half.completed).toBe(false);
     expect(half.watched_percent).toBe(53);
-    t.app.db.run(`UPDATE course_playback SET updated_at = ? WHERE lesson_id = ?`, new Date(Date.now() - 3 * 3600_000).toISOString(), lesson.id);
+    await t.app.db.run(`UPDATE course_playback SET updated_at = ? WHERE lesson_id = ?`, new Date(Date.now() - 3 * 3600_000).toISOString(), lesson.id);
     const done = await (await report(anna, { position: 750, duration: 754, furthest: 750, watched: 700 })).json();
     expect(done).toMatchObject({ ok: true, completed: true, watched_percent: 93 });
     await settle();
     expect(events.some((e) => e.type === 'lesson.completed' && e.data.lessonId === lesson.id && e.data.contactId === annaId)).toBe(true);
     const html = (await page(anna)).html;
-    expect(html).toContain('✓ Erledigt');
+    expect(html).toContain('✓ Done');
     // the finished video starts from the beginning next time
     expect(html).toContain('&quot;resume&quot;:0');
   });
@@ -275,7 +275,7 @@ describe('captions', () => {
   it('writes AI captions through the speech-to-text connection when there is one – and says what is missing when there is not', async () => {
     const none = await t.api.post(`/api/courses/videos/${video.id}/captions/ai`, { language: 'de' });
     expect(none.status).toBe(409);
-    expect(none.data.error).toMatch(/KI-Anbieter/);
+    expect(none.data.error).toMatch(/No AI provider/i);
     t.app.services.genmediaFetch = async (url: string) => {
       if (url.endsWith('/audio/transcriptions')) return new Response(JSON.stringify({ text: 'Das ist der erste Teil. Und das der zweite.' }), { status: 200, headers: { 'content-type': 'application/json' } });
       return new Response('{}', { status: 404 });

@@ -12,13 +12,13 @@ const COUNTED = ['locations', 'contacts', 'opportunities', 'messages', 'tasks', 
 const countCache = new WeakMap<App, { at: number; rows: Record<string, number> }>();
 
 /** Row counts, refreshed at most once a minute (COUNT(*) on a big table is not free). */
-function rowCounts(app: App) {
+async function rowCounts(app: App) {
   const cached = countCache.get(app);
   if (cached && Date.now() - cached.at < 60_000) return cached.rows;
   const out: Record<string, number> = {};
   for (const t of COUNTED) {
     try {
-      out[t] = Number(app.db.get(`SELECT COUNT(*) AS n FROM ${t}`)?.n ?? 0);
+      out[t] = Number((await app.db.get(`SELECT COUNT(*) AS n FROM ${t}`))?.n ?? 0);
     } catch {
       /* table of a module that is not installed */
     }
@@ -40,21 +40,21 @@ export const systemHealthModule: Module = {
   register(app) {
     // The query planner's statistics follow the data: refreshed every few hours (bounded sampling, a few ms).
     let optimizedAt = Date.now();
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - optimizedAt < 6 * 3600_000) return;
       optimizedAt = Date.now();
-      app.db.optimize();
+      await app.db.optimize();
     });
 
-    app.router.get('/api/admin/metrics', 'admin', () => {
+    app.router.get('/api/admin/metrics', 'admin', async () => {
       const file = app.config.dbFile;
       return {
         ...app.perf.snapshot(),
         database: {
-          file_mb: file === ':memory:' ? 0 : fileMb(file),
-          wal_mb: file === ':memory:' ? 0 : fileMb(`${file}-wal`),
-          pragmas: app.db.pragmas(),
-          rows: rowCounts(app),
+          file_mb: !file || file === ':memory:' ? 0 : fileMb(file),
+          wal_mb: !file || file === ':memory:' ? 0 : fileMb(`${file}-wal`),
+          pragmas: (await app.db.pragmas()),
+          rows: (await rowCounts(app)),
         },
       };
     });

@@ -17,7 +17,7 @@ export const isLegalDoc = (v: unknown): v is LegalDoc => LEGAL_DOCS.includes(v a
 export const LEGAL_TITLE: Record<LegalDoc, string> = {
   agb: 'Allgemeine Geschäftsbedingungen (AGB)',
   avv: 'Auftragsverarbeitungsvertrag (AVV)',
-  datenschutz: 'Datenschutzerklärung',
+  datenschutz: 'Privacyerklärung',
   impressum: 'Impressum',
 };
 /** Which documents a signup must accept (the Impressum is information only). */

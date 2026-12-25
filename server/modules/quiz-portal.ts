@@ -39,21 +39,24 @@ export const quizPortalModule: Module = {
     const submitLimit = limiter(30, 60 * 60_000);
 
     /** The member's seat in a course, the lesson, and whether it is open (drip and gates). */
-    function lessonContext(portal: { locationId: string }, contactId: string, slug: string, lessonId: string) {
-      const row = db.get<any>(
+    async function lessonContext(portal: { locationId: string }, contactId: string, slug: string, lessonId: string) {
+      const row = (await db.get<any>(
         `SELECT e.*, c.id AS cid FROM course_enrollments e JOIN courses c ON c.id = e.course_id WHERE e.location_id = ? AND e.contact_id = ? AND e.status = 'active' AND c.status = 'published' AND c.slug = ?`,
         portal.locationId,
         contactId,
         slug,
-      );
+      ));
       if (!row) return undefined;
-      const course = getCourse(app, portal.locationId, row.cid);
+      const course = (await getCourse(app, portal.locationId, row.cid));
       if (!course) return undefined;
-      const lessons = flatLessons(courseOutline(app, course.id, { publishedOnly: true }));
+      const lessons = flatLessons((await courseOutline(app, course.id, { publishedOnly: true })));
       const lesson = lessons.find((l) => l.id === lessonId);
       if (!lesson) return undefined;
-      const seat = { enrollment: row, course, lessons, done: completedLessonIds(app, row.id) };
-      const gated = ((app.services.lessonGates ?? []) as ((s: unknown, l: unknown) => string | undefined)[]).some((fn) => fn(seat, lesson));
+      const seat = { enrollment: row, course, lessons, done: await completedLessonIds(app, row.id) };
+      let gated = false;
+      for (const fn of (app.services.lessonGates ?? []) as ((s: unknown, l: unknown) => (string | undefined) | Promise<string | undefined>)[]) {
+        if (await fn(seat, lesson)) { gated = true; break; }
+      }
       return { seat, lesson, open: isUnlocked(row.enrolled_at, lesson.module.drip_days, lesson.drip_days) && !gated };
     }
     const lessonUrl = (p: { base: string }, slug: string, lessonId: string) => `${p.base}/c/${encodeURIComponent(slug)}/${encodeURIComponent(lessonId)}`;
@@ -61,11 +64,11 @@ export const quizPortalModule: Module = {
     // --- the lesson page: quiz or assignment below the lesson text --------------------------------------------------------
     app.services.lessonExtras = [
       ...(app.services.lessonExtras ?? []),
-      (p: any, m: any, s: any, l: any) => {
-        const quiz = quizzes()?.quizOf(p.locationId, db.get<any>('SELECT id FROM quizzes WHERE lesson_id = ?', l.id)?.id ?? '') as QuizRow | undefined;
-        if (quiz) return { html: quizBlock(p, m, s, l, quiz), hideMark: true };
-        const a = db.get<AssignmentRow>('SELECT * FROM assignments WHERE lesson_id = ? AND location_id = ?', l.id, p.locationId);
-        if (a) return { html: assignmentBlock(p, m, s, l, a), hideMark: !!a.pass_required };
+      async (p: any, m: any, s: any, l: any) => {
+        const quiz = (await quizzes()?.quizOf(p.locationId, (await db.get<any>('SELECT id FROM quizzes WHERE lesson_id = ?', l.id))?.id ?? '')) as QuizRow | undefined;
+        if (quiz) return { html: await quizBlock(p, m, s, l, quiz), hideMark: true };
+        const a = (await db.get<AssignmentRow>('SELECT * FROM assignments WHERE lesson_id = ? AND location_id = ?', l.id, p.locationId));
+        if (a) return { html: await assignmentBlock(p, m, s, l, a), hideMark: !!a.pass_required };
         return undefined;
       },
     ];
@@ -78,7 +81,7 @@ export const quizPortalModule: Module = {
       if (reveal && g.correct !== true) {
         sol =
           q.kind === 'short'
-            ? q.accepted.length ? `Richtig wäre z. B.: ${escapeHtml(q.accepted[0])}` : ''
+            ? q.accepted.length ? `The correct form would be, for example: ${escapeHtml(q.accepted[0])}` : ''
             : `Richtig: ${q.options.filter((o) => o.correct).map((o) => escapeHtml(o.text)).join(', ')}`;
         if (q.explanation) sol += `${sol ? ' – ' : ''}${escapeHtml(q.explanation)}`;
       }
@@ -87,8 +90,8 @@ export const quizPortalModule: Module = {
       return `<li style="margin:0 0 8px"><b>${i + 1}. ${escapeHtml(q.text)}</b> ${mark}<div class="sol">Deine Antwort: ${escapeHtml(text || '–')}</div>${sol ? `<div class="sol">${sol}</div>` : ''}${note}</li>`;
     }
 
-    function quizBlock(p: any, m: any, s: any, l: any, quiz: QuizRow): string {
-      const st = quizzes().standing(quiz, m.contact.id);
+    async function quizBlock(p: any, m: any, s: any, l: any, quiz: QuizRow): Promise<string> {
+      const st = await quizzes().standing(quiz, m.contact.id);
       const last = st.last as AttemptRow | undefined;
       const parts: string[] = [`<section class="qz" id="quiz"><h2>${escapeHtml(quiz.title || 'Quiz')}</h2>`];
       if (quiz.intro) parts.push(`<div class="prose muted" style="margin:0 0 12px">${renderMarkdown(quiz.intro)}</div>`);
@@ -118,15 +121,15 @@ export const quizPortalModule: Module = {
       return CSS + parts.join('');
     }
 
-    function assignmentBlock(p: any, m: any, s: any, l: any, a: AssignmentRow): string {
-      const st = assignments().standing(a, m.contact.id) as { last?: SubmissionRow; passed: boolean; waiting: boolean; canSubmit: boolean };
+    async function assignmentBlock(p: any, m: any, s: any, l: any, a: AssignmentRow): Promise<string> {
+      const st = (await assignments().standing(a, m.contact.id)) as { last?: SubmissionRow; passed: boolean; waiting: boolean; canSubmit: boolean };
       const tz = p.loc.timezone;
       const parts: string[] = [`<section class="qz" id="aufgabe"><h2>${escapeHtml(a.title || 'Assignment')}</h2>`];
       if (a.instructions) parts.push(`<div class="prose" style="margin:0 0 12px">${renderMarkdown(a.instructions)}</div>`);
       const last = st.last;
       if (last) {
         const label = last.status === 'passed' ? 'Passed' : last.status === 'failed' ? 'Not passed' : last.status === 'revision' ? 'Please revise' : 'Submitted – under review';
-        parts.push(`<div class="box ${last.status === 'passed' ? 'pass' : last.status === 'submitted' ? '' : 'fail'}"><b>${label}</b> <span class="muted small">(Submission ${last.attempt_no} on ${escapeHtml(deDate(last.submitted_at, tz))})</span>${last.feedback ? `<div class="fb small" style="margin-top:8px"><b>Feedback:</b>\n${escapeHtml(last.feedback)}</div>` : ''}${last.file_name ? `<div class="small" style="margin-top:8px"><a href="${lessonUrl(p, s.course.slug, l.id)}/aufgabe/datei/${encodeURIComponent(last.id)}">${escapeHtml(last.file_name)}</a></div>` : ''}</div>`);
+        parts.push(`<div class="box ${last.status === 'passed' ? 'pass' : last.status === 'submitted' ? '' : 'fail'}"><b>${label}</b> <span class="muted small">(Submission ${last.attempt_no} on ${escapeHtml(deDate(last.submitted_at, tz))})</span>${last.feedback ? `<div class="fb small" style="margin-top:8px"><b>Feedback:</b>\n${escapeHtml(last.feedback)}</div>` : ''}${last.file_name ? `<div class="small" style="margin-top:8px"><a href="${lessonUrl(p, s.course.slug, l.id)}/task/file/${encodeURIComponent(last.id)}">${escapeHtml(last.file_name)}</a></div>` : ''}</div>`);
       }
       if (st.passed) parts.push('<p class="ok">✓ This assignment is complete.</p>');
       else if (st.canSubmit) parts.push(`<p><a class="btn ok" href="${lessonUrl(p, s.course.slug, l.id)}/aufgabe">${last ? 'Resubmit' : 'Work on and submit assignment'}</a></p>`);
@@ -135,15 +138,15 @@ export const quizPortalModule: Module = {
     }
 
     // --- taking the quiz --------------------------------------------------------------------------------------------------------
-    router.post('/portal/:p/c/:course/:lesson/quiz', 'public', (ctx): RawResult => {
+    router.post('/portal/:p/c/:course/:lesson/quiz', 'public', async (ctx): Promise<RawResult> => {
       const k = kit();
-      const p = k?.resolve(ctx.params.p);
+      const p = await k?.resolve(ctx.params.p);
       if (!k || !p) return k?.unknownPortal() ?? redirect('/', 303);
-      const m = k.memberOf(ctx, p);
+      const m = await k.memberOf(ctx, p);
       if (!m) return redirect(p.base, 303);
       if (!k.sameOrigin(ctx)) return k.notFoundPage(p, m);
-      const c = lessonContext(p, m.contact.id, ctx.params.course, ctx.params.lesson);
-      const quiz = c && (quizzes().quizOf(p.locationId, db.get<any>('SELECT id FROM quizzes WHERE lesson_id = ?', c.lesson.id)?.id ?? '') as QuizRow | undefined);
+      const c = (await lessonContext(p, m.contact.id, ctx.params.course, ctx.params.lesson));
+      const quiz = c && ((await quizzes().quizOf(p.locationId, (await db.get<any>('SELECT id FROM quizzes WHERE lesson_id = ?', c.lesson.id))?.id ?? '')) as QuizRow | undefined);
       if (!c || !c.open || !quiz) return k.notFoundPage(p, m);
       if (submitLimit(m.contact.id)) return notice(k, p, m, 'Too many attempts – please wait a moment.', lessonUrl(p, ctx.params.course, ctx.params.lesson));
       const body = ctx.body ?? {};
@@ -153,7 +156,7 @@ export const quizPortalModule: Module = {
         else answers[q.id] = clip(body[`q_${q.id}`], 300);
       }
       try {
-        quizzes().submit(quiz, c.seat.enrollment.id, m.contact.id, answers);
+        await quizzes().submit(quiz, c.seat.enrollment.id, m.contact.id, answers);
       } catch (e) {
         return notice(k, p, m, (e as Error).message, lessonUrl(p, ctx.params.course, ctx.params.lesson));
       }
@@ -164,14 +167,14 @@ export const quizPortalModule: Module = {
       k.page(p, { title: 'Notice', member: m, status: 400, body: `<div class="panel empty"><h2>${escapeHtml(message)}</h2><p><a class="btn" href="${escapeHtml(back)}">Back to lesson</a></p></div>` }) as RawResult;
 
     // --- assignments --------------------------------------------------------------------------------------------------------------
-    const withAssignment = (ctx: Ctx, fn: (k: any, p: any, m: any, c: NonNullable<ReturnType<typeof lessonContext>>, a: AssignmentRow) => RawResult): RawResult => {
+    const withAssignment = async (ctx: Ctx, fn: (k: any, p: any, m: any, c: NonNullable<Awaited<ReturnType<typeof lessonContext>>>, a: AssignmentRow) => Promise<RawResult> | RawResult): Promise<RawResult> => {
       const k = kit();
-      const p = k?.resolve(ctx.params.p);
+      const p = await k?.resolve(ctx.params.p);
       if (!k || !p) return k?.unknownPortal() ?? redirect('/', 303);
-      const m = k.memberOf(ctx, p);
+      const m = await k.memberOf(ctx, p);
       if (!m) return redirect(p.base, 303);
-      const c = lessonContext(p, m.contact.id, ctx.params.course, ctx.params.lesson);
-      const a = c && db.get<AssignmentRow>('SELECT * FROM assignments WHERE lesson_id = ? AND location_id = ?', c.lesson.id, p.locationId);
+      const c = (await lessonContext(p, m.contact.id, ctx.params.course, ctx.params.lesson));
+      const a = c && (await db.get<AssignmentRow>('SELECT * FROM assignments WHERE lesson_id = ? AND location_id = ?', c.lesson.id, p.locationId));
       if (!c || !c.open || !a) return k.notFoundPage(p, m);
       return fn(k, p, m, c, a);
     };
@@ -184,44 +187,44 @@ export const quizPortalModule: Module = {
       r.headers['cache-control'] = 'public, max-age=3600';
       return r;
     });
-    router.get('/portal/:p/c/:course/:lesson/aufgabe', 'public', (ctx) =>
-      withAssignment(ctx, (k, p, m, c, a) => {
-        const st = assignments().standing(a, m.contact.id) as { passed: boolean; canSubmit: boolean };
+    router.get('/portal/:p/c/:course/:lesson/exercise', 'public', (ctx) =>
+      withAssignment(ctx, async (k, p, m, c, a) => {
+        const st = (await assignments().standing(a, m.contact.id)) as { passed: boolean; canSubmit: boolean };
         const back = lessonUrl(p, ctx.params.course, ctx.params.lesson);
-        if (!st.canSubmit || st.passed) return redirect(`${back}#aufgabe`, 303);
+        if (!st.canSubmit || st.passed) return redirect(`${back}#task`, 303);
         const err = String(ctx.query.get('fehler') ?? '');
         const text = a.kind === 'file' ? '' : `<label for="a-text" style="display:block;font-weight:600;margin:0 0 6px">Dein Text</label><textarea id="a-text" name="text" maxlength="20000"></textarea>`;
         const file = a.kind === 'text' ? '' : `<label for="a-file" style="display:block;font-weight:600;margin:14px 0 6px">Datei (optional, bis 5 MB: PDF, Bild, Word, Excel, ZIP, Text)</label><input id="a-file" type="file" data-assign accept=".pdf,.png,.jpg,.jpeg,.zip,.txt,.csv,.docx,.xlsx,.pptx"><input type="hidden" id="a-data" name="data"><input type="hidden" id="a-name" name="file_name"><div id="a-msg" class="muted small" role="status"></div>`;
         return withScript(
-          k.page(p, {
+          await k.page(p, {
             title: a.title,
             member: m,
             head: `${CSS}<script src="/portal-assignments.js" defer></script>`,
-            body: `<div class="qz"><div class="crumb"><a href="${escapeHtml(back)}">← Zur Lektion</a></div><h1>${escapeHtml(a.title)}</h1>${a.instructions ? `<div class="prose" style="margin:0 0 16px">${renderMarkdown(a.instructions)}</div>` : ''}${err ? `<div class="box fail">${escapeHtml(MSG[err] ?? 'Das hat nicht geklappt.')}</div>` : ''}<form method="post" action="${escapeHtml(back)}/aufgabe">${text}${file}<p style="margin-top:18px"><button class="btn ok">Abgeben</button></p></form></div>`,
+            body: `<div class="qz"><div class="crumb"><a href="${escapeHtml(back)}">← Zur Lektion</a></div><h1>${escapeHtml(a.title)}</h1>${a.instructions ? `<div class="prose" style="margin:0 0 16px">${renderMarkdown(a.instructions)}</div>` : ''}${err ? `<div class="box fail">${escapeHtml(MSG[err] ?? 'That didn’t work out.')}</div>` : ''}<form method="post" action="${escapeHtml(back)}/aufgabe">${text}${file}<p style="margin-top:18px"><button class="btn ok">Abgeben</button></p></form></div>`,
           }),
         );
       }),
     );
-    const MSG: Record<string, string> = { leer: 'Bitte einen Text eingeben oder eine Datei auswählen.', datei: 'Die Datei konnte nicht angenommen werden (PDF, Bild, Word, Excel, ZIP oder Text, bis 5 MB).', viel: 'Zu viele Abgaben – bitte warte etwas.', status: 'Diese Aufgabe lässt sich gerade nicht abgeben.' };
-    router.post('/portal/:p/c/:course/:lesson/aufgabe', 'public', (ctx) =>
-      withAssignment(ctx, (k, p, m, c, a) => {
+    const MSG: Record<string, string> = { leer: 'Please enter some text or select a file.', datei: 'The file could not be accepted (PDF, image, Word, Excel, ZIP or text, up to 5 MB).', viel: 'Too many payments – please wait a moment.', status: 'This task simply cannot be delegated at the moment.' };
+    router.post('/portal/:p/c/:course/:lesson/exercise', 'public', (ctx) =>
+      withAssignment(ctx, async (k, p, m, c, a) => {
         if (!k.sameOrigin(ctx)) return k.notFoundPage(p, m);
         const back = lessonUrl(p, ctx.params.course, ctx.params.lesson);
-        if (submitLimit(m.contact.id)) return redirect(`${back}/aufgabe?fehler=viel`, 303);
+        if (submitLimit(m.contact.id)) return redirect(`${back}/task?error=many`, 303);
         try {
-          assignments().submit(a, c.seat.enrollment.id, m.contact.id, { text: String(ctx.body?.text ?? ''), data: ctx.body?.data, fileName: ctx.body?.file_name });
+          await assignments().submit(a, c.seat.enrollment.id, m.contact.id, { text: String(ctx.body?.text ?? ''), data: ctx.body?.data, fileName: ctx.body?.file_name });
         } catch (e) {
           const msg = (e as Error).message;
           return redirect(`${back}/aufgabe?fehler=${/^Bitte/.test(msg) ? 'leer' : /bestanden|geprüft/.test(msg) ? 'status' : 'datei'}`, 303);
         }
-        return redirect(`${back}#aufgabe`, 303);
+        return redirect(`${back}#task`, 303);
       }),
     );
-    router.get('/portal/:p/c/:course/:lesson/aufgabe/datei/:sid', 'public', (ctx) =>
-      withAssignment(ctx, (k, p, m, _c, a) => {
-        const s = db.get<SubmissionRow>('SELECT * FROM assignment_submissions WHERE id = ? AND assignment_id = ? AND contact_id = ? AND location_id = ?', ctx.params.sid, a.id, m.contact.id, p.locationId);
+    router.get('/portal/:p/c/:course/:lesson/assignment/file/:sid', 'public', async (ctx) =>
+      (await withAssignment(ctx, async (k, p, m, _c, a) => {
+        const s = (await db.get<SubmissionRow>('SELECT * FROM assignment_submissions WHERE id = ? AND assignment_id = ? AND contact_id = ? AND location_id = ?', ctx.params.sid, a.id, m.contact.id, p.locationId));
         return s?.file_path ? assignments().fileResult(s) : k.notFoundPage(p, m);
-      }),
+      })),
     );
   },
 };

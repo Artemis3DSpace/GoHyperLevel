@@ -1,3 +1,4 @@
+import { asyncMap } from '../server/core/async.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { token, sha256 } from '../server/core/util.js';
 import { day, setupPm, settle, type Pm } from './pm-helpers.js';
@@ -26,12 +27,12 @@ beforeAll(async () => {
   p = await setupPm();
   t = p.t;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('customer portal', () => {
-  const memberCookie = (contactId: string) => {
+  const memberCookie = async (contactId: string) => {
     const raw = token(32);
-    t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(raw), p.A, contactId, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
+    await t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(raw), p.A, contactId, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
     return `pm_${p.A}=${raw}`;
   };
   const get = async (path: string, cookie = '') => {
@@ -61,14 +62,14 @@ describe('customer portal', () => {
     const archived = await project({ name: 'Altes Projekt', contact_id: hanna, portal_visible: true });
     await api().patch(`/api/pm/projects/${archived.id}`, { status: 'archived' });
 
-    const cookie = memberCookie(hanna);
+    const cookie = (await memberCookie(hanna));
     const list = await get(`/portal/${p.A}/projects`, cookie);
     expect(list.status).toBe(200);
     expect(list.html).toContain('Meine Projekte');
     expect(list.html).toContain('Website Hell');
     expect(list.html).toContain('Marke Hell AG');
     for (const hidden of ['Nicht geteilt', 'Für Otto', 'Altes Projekt', 'Allgemein']) expect(list.html).not.toContain(hidden);
-    expect(list.html).toContain('1 von 5 Aufgaben erledigt');
+    expect(list.html).toContain('1 of 5 tasks completed');
 
     const board = await get(`/portal/${p.A}/projects/${shared.id}`, cookie);
     expect(board.status).toBe(200);
@@ -76,7 +77,7 @@ describe('customer portal', () => {
     expect(board.html).toContain('◆ Go-live');
     expect(board.html).toContain('Meilensteine');
     expect(board.html).toContain('Euer neuer Auftritt');
-    expect(board.html).toContain('0/1 Unteraufgaben');
+    expect(board.html).toContain('0/1 subtasks');
     expect(board.html).toContain('In Arbeit');
     expect(board.html).toContain('Anna'); // first name of an assignee
     // the title is escaped, nothing internal shows
@@ -92,10 +93,10 @@ describe('customer portal', () => {
     for (const name of ['Nicht geteilt', 'Für Otto', 'Altes Projekt', 'Allgemein']) expect((await get(`/portal/${p.A}/projects/${other.find((x: any) => x.name === name).id}`, cookie)).status).toBe(404);
     expect((await get(`/portal/${p.A}/projects/unbekannt`, cookie)).status).toBe(404);
     // Otto sees his own only
-    const ottos = await get(`/portal/${p.A}/projects`, memberCookie(otto));
+    const ottos = await get(`/portal/${p.A}/projects`, (await memberCookie(otto)));
     expect(ottos.html).toContain('Für Otto');
     expect(ottos.html).not.toContain('Website Hell');
-    expect((await get(`/portal/${p.A}/projects/${shared.id}`, memberCookie(otto))).status).toBe(404);
+    expect((await get(`/portal/${p.A}/projects/${shared.id}`, (await memberCookie(otto)))).status).toBe(404);
     // logged out: back to the login, which remembers the page
     const anon = await get(`/portal/${p.A}/projects`);
     expect(anon.status).toBe(401);
@@ -105,7 +106,7 @@ describe('customer portal', () => {
     expect(home.html).toContain('Meine Projekte');
     expect(home.html).toContain('Projekte ansehen');
     const nobody = (await api().post('/api/contacts', { first_name: 'Nina', email: 'nina@kunde.de' })).data.id;
-    expect((await get(`/portal/${p.A}`, memberCookie(nobody))).html).not.toContain('Projekte ansehen');
+    expect((await get(`/portal/${p.A}`, (await memberCookie(nobody)))).html).not.toContain('Projekte ansehen');
     // switching sharing off hides it at once; a customer with a shared project may log in
     expect(t.app.services.portalMemberCheck.some((fn: any) => fn(p.A, hanna))).toBe(true);
     await api().patch(`/api/pm/projects/${shared.id}`, { portal_visible: false });
@@ -167,12 +168,12 @@ describe('rights and sub-account isolation', () => {
     const aTask = await task({ title: 'A Aufgabe', project_id: aProject.id });
     // everything B owns, serialised: nothing an attempt from A does may change it
     const byLocation = ['pm_projects', 'tasks', 'pm_time_entries', 'pm_automations', 'pm_views', 'pm_templates', 'pm_statuses', 'pm_sections', 'pm_custom_fields', 'pm_dependencies', 'pm_comments', 'pm_attachments'];
-    const snapshot = () =>
+    const snapshot = async () =>
       JSON.stringify([
-        ...byLocation.map((tbl) => t.app.db.all(`SELECT * FROM ${tbl} WHERE location_id = ? ORDER BY id`, p.B)),
-        t.app.db.all('SELECT a.* FROM pm_assignees a JOIN tasks x ON x.id = a.task_id WHERE x.location_id = ? ORDER BY a.task_id, a.user_id', p.B),
+        ...(await asyncMap(byLocation, async (tbl) => (await t.app.db.all(`SELECT * FROM ${tbl} WHERE location_id = ? ORDER BY id`, p.B)))),
+        (await t.app.db.all('SELECT a.* FROM pm_assignees a JOIN tasks x ON x.id = a.task_id WHERE x.location_id = ? ORDER BY a.task_id, a.user_id', p.B)),
       ]);
-    const before = snapshot();
+    const before = (await snapshot());
 
     // every route that takes an id answers "not found" and changes nothing
     const attempts: [string, string, any?][] = [
@@ -244,7 +245,7 @@ describe('rights and sub-account isolation', () => {
       expect([400, 404], `${method} ${path} → ${r.status} ${JSON.stringify(r.data).slice(0, 120)}`).toContain(r.status);
       expect(JSON.stringify(r.data)).not.toContain(MARK);
     }
-    expect(snapshot()).toBe(before);
+    expect((await snapshot())).toBe(before);
 
     // lists never contain B's rows – with the marker anywhere in the answer
     for (const path of ['/api/pm/projects?status=all', '/api/pm/tasks', '/api/pm/my-tasks', '/api/pm/workload', '/api/pm/time', '/api/pm/time/report?group=project', '/api/pm/notifications', '/api/pm/views', '/api/pm/automations', '/api/pm/templates', '/api/pm/custom-fields', '/api/pm/billing/unbilled', '/api/pm/team', '/api/pm/meta', `/api/pm/tasks?ids=${bTask.id}`, `/api/pm/tasks?project_id=${bProject.id}`, `/api/pm/tasks?contact_id=${bContact}`, `/api/pm/projects?contact_id=${bContact}`, `/api/pm/time?project_id=${bProject.id}`]) {
@@ -341,7 +342,7 @@ describe('MCP tools', () => {
     expect(dep.waits_for[0]).toMatchObject({ task: 'Bilder', type: 'FS' });
     const cycle = await rpc(agency, 'ghl_pm_add_dependency', { location_id: p.A, task_id: byTitle('Bilder').id, depends_on: byTitle('Freigabe').id });
     expect(cycle.isError).toBe(true);
-    expect(cycle.content[0].text).toContain('Zirkelbezug');
+    expect(cycle.content[0].text).toContain('Circular dependency');
     const gantt = await ok('ghl_pm_gantt', { location_id: p.A, project_id: proj.id });
     expect(gantt.dependencies).toEqual([expect.objectContaining({ task: 'Freigabe', waits_for: 'Bilder', type: 'FS' })]);
 
@@ -380,14 +381,14 @@ describe('MCP tools', () => {
     expect(overlap.hours).toBe(1);
     const clash = await rpc(locKey, 'ghl_pm_log_time', { location_id: p.A, task_id: x.id, start_at: `${day(-9)}T08:30:00Z`, end_at: `${day(-9)}T09:30:00Z`, user_id: 'Anna Beispiel' });
     expect(clash.isError).toBe(true);
-    expect(clash.content[0].text).toContain('Überschneidung');
+    expect(clash.content[0].text).toContain('Overlap');
 
     const timer = await ok('ghl_pm_timer', { location_id: p.A, action: 'start', task_id: x.id, user_id: 'Anna Beispiel' }, locKey);
     expect(timer.running.task).toBe('Beratung');
     expect((await ok('ghl_pm_timer', { location_id: p.A, action: 'status', user_id: 'Anna Beispiel' }, locKey)).running.task_title).toBe('Beratung');
     const stopped = await ok('ghl_pm_timer', { location_id: p.A, action: 'stop', user_id: 'Anna Beispiel' }, locKey);
     expect(stopped).toHaveProperty('discarded');
-    t.app.db.run('DELETE FROM pm_time_entries WHERE ended_at IS NULL');
+    await t.app.db.run('DELETE FROM pm_time_entries WHERE ended_at IS NULL');
 
     const summary = await ok('ghl_pm_timesheet_summary', { location_id: p.A, from: day(-10), to: day(-7), group: 'user', project_id: proj.id });
     expect(summary).toMatchObject({ group: 'user', total_hours: 3.5, billable_hours: 2.5 });
@@ -411,7 +412,7 @@ describe('MCP tools', () => {
     expect(cross.isError).toBe(true);
     expect(cross.content[0].text).toContain('gilt nur für einen Sub-Account');
     // writes are in the audit log with the way they came in
-    expect(t.app.db.get(`SELECT via FROM audit_log WHERE action = 'pm.tasks.create' AND via = 'mcp' LIMIT 1`)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT via FROM audit_log WHERE action = 'pm.tasks.create' AND via = 'mcp' LIMIT 1`))).toBeTruthy();
     await settle(t);
   });
 });
@@ -455,7 +456,7 @@ describe('mobile API', () => {
     expect(started.status, JSON.stringify(started.data)).toBe(200);
     expect(started.data).toMatchObject({ task_title: 'Kunden anrufen', already_running: false });
     expect((await app('GET', '/api/mobile/pm/timer', tokenA)).data.running).toMatchObject({ task_id: mine.id, location_name: 'Testfirma' });
-    t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE ended_at IS NULL', new Date(Date.now() - 20 * 60_000).toISOString());
+    await t.app.db.run('UPDATE pm_time_entries SET started_at = ? WHERE ended_at IS NULL', new Date(Date.now() - 20 * 60_000).toISOString());
     const stopped = await app('POST', '/api/mobile/pm/timer/stop', tokenA, {});
     expect(stopped.data.seconds).toBeGreaterThanOrEqual(20 * 60 - 2);
     expect((await app('POST', '/api/mobile/pm/timer/stop', tokenA, {})).status).toBe(400);
@@ -467,7 +468,7 @@ describe('mobile API', () => {
     expect((await app('GET', '/api/mobile/pm/tasks?filter=done', tokenA)).data.some((x: any) => x.id === mine.id)).toBe(true);
     expect((await app('POST', `/api/mobile/pm/tasks/${mine.id}/status`, tokenA, {})).status).toBe(400);
     // the audit log records it as coming from the app
-    expect(t.app.db.get(`SELECT 1 AS x FROM audit_log WHERE via = 'app' AND action = 'pm.tasks.move.create'`)).toBeTruthy();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM audit_log WHERE via = 'app' AND action = 'pm.tasks.move.create'`))).toBeTruthy();
 
     // notifications
     await task({ title: 'Neu für Anna', project_id: proj.id, assignees: [p.anna.id] });

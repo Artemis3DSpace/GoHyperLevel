@@ -14,7 +14,7 @@ import { BOT_TOKEN, CHANNEL_ID, SIGNING_SECRET, fromSlack, isSlackWebhook, slack
  */
 
 const CH = 'slack';
-const LABELS: Record<string, string> = { email: 'E-Mail', sms: 'SMS', chat: 'Website-Chat', whatsapp: 'WhatsApp', messenger: 'Messenger', instagram: 'Instagram', telegram: 'Telegram', discord: 'Discord' };
+const LABELS: Record<string, string> = { email: 'E-Mail', sms: 'SMS', chat: 'Website chat', whatsapp: 'WhatsApp', messenger: 'Messenger', instagram: 'Instagram', telegram: 'Telegram', discord: 'Discord' };
 const label = (ch: string) => LABELS[ch] ?? ch;
 
 export const slackBridgeModule: Module = {
@@ -61,22 +61,22 @@ export const slackBridgeModule: Module = {
 
     // --- customer message → Slack ---------------------------------------------------------------
     const forward = async (loc: string, data: Record<string, any>) => {
-      const a = getAccount(app, loc, CH);
+      const a = (await getAccount(app, loc, CH));
       const m = data.message;
       if (!ready(a) || !m?.conversation_id || m.direction !== 'in' || m.channel === 'call') return;
       const filter: string[] = a.config.channels ?? [];
       if (filter.length && !filter.includes(m.channel)) return;
-      const c = data.contact ?? getContact(app, loc, m.contact_id);
+      const c = data.contact ?? (await getContact(app, loc, m.contact_id));
       const who = slackEscape(contactName(c));
       const url = `${app.baseUrl()}/app/conversations/${m.conversation_id}`;
-      const body = String(m.body ?? '').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').trim() || (m.subject ? '' : '(ohne Text)');
+      const body = String(m.body ?? '').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').trim() || (m.subject ? '' : '(without Text)');
       const quote = slackQuote(`${m.subject ? `${m.subject}\n` : ''}${body}`);
       try {
         if (mode(a) === 'webhook') {
           await postWebhook(a, `:speech_balloon: *${who}* über *${label(m.channel)}*\n${quote}\n<${url}|Im CRM öffnen>`);
           return;
         }
-        const thread = db.get('SELECT * FROM slack_threads WHERE location_id = ? AND conversation_id = ?', loc, m.conversation_id);
+        const thread = (await db.get('SELECT * FROM slack_threads WHERE location_id = ? AND conversation_id = ?', loc, m.conversation_id));
         if (thread && thread.slack_channel === a.config.channel) {
           await api(a, 'chat.postMessage', { channel: thread.slack_channel, thread_ts: thread.thread_ts, text: `*${who}* (${label(m.channel)}):\n${quote}`, unfurl_links: false });
           return;
@@ -84,39 +84,39 @@ export const slackBridgeModule: Module = {
         const hint = a.secrets.signing_secret ? ` · _Im Thread antworten = an ${who} senden (// am Anfang bleibt intern)_` : '';
         const r = await api(a, 'chat.postMessage', { channel: a.config.channel, text: `:speech_balloon: *${who}* über *${label(m.channel)}*\n${quote}\n<${url}|Im CRM öffnen>${hint}`, unfurl_links: false });
         if (r?.ts) {
-          db.run(
+          await db.run(
             `INSERT INTO slack_threads (location_id, conversation_id, slack_channel, thread_ts, created_at) VALUES (?, ?, ?, ?, ?)
              ON CONFLICT(location_id, conversation_id) DO UPDATE SET slack_channel = excluded.slack_channel, thread_ts = excluded.thread_ts, created_at = excluded.created_at`,
             loc, m.conversation_id, String(r.channel ?? a.config.channel), String(r.ts), now(),
           );
         }
       } catch (e) {
-        noteError(app, loc, CH, `Weiterleitung an Slack fehlgeschlagen: ${(e as Error).message}`);
+        await noteError(app, loc, CH, `Weiterleitung an Slack fehlgeschlagen: ${(e as Error).message}`);
       }
     };
-    app.events.on('message.inbound', (e) => forward(e.locationId, e.data));
+    app.events.on('message.inbound', async (e) => (await forward(e.locationId, e.data)));
 
     // --- Slack thread reply → customer -----------------------------------------------------------
     /** Which channel a reply goes out on: the one the customer last wrote on (calls do not count). */
-    const replyChannel = (conversationId: string): string => {
-      const lastIn = db.get(`SELECT channel FROM messages WHERE conversation_id = ? AND direction = 'in' AND channel NOT IN ('call', 'push') ORDER BY created_at DESC LIMIT 1`, conversationId);
-      const last = db.get(`SELECT channel FROM messages WHERE conversation_id = ? AND channel NOT IN ('call', 'push') ORDER BY created_at DESC LIMIT 1`, conversationId);
+    const replyChannel = async (conversationId: string): Promise<string> => {
+      const lastIn = (await db.get(`SELECT channel FROM messages WHERE conversation_id = ? AND direction = 'in' AND channel NOT IN ('call', 'push') ORDER BY created_at DESC LIMIT 1`, conversationId));
+      const last = (await db.get(`SELECT channel FROM messages WHERE conversation_id = ? AND channel NOT IN ('call', 'push') ORDER BY created_at DESC LIMIT 1`, conversationId));
       return String(lastIn?.channel ?? last?.channel ?? 'email');
     };
 
     const handleReply = async (a: ChannelAccount, ev: any) => {
       const loc = a.location_id;
-      const thread = db.get('SELECT * FROM slack_threads WHERE location_id = ? AND slack_channel = ? AND thread_ts = ?', loc, String(ev.channel), String(ev.thread_ts));
+      const thread = (await db.get('SELECT * FROM slack_threads WHERE location_id = ? AND slack_channel = ? AND thread_ts = ?', loc, String(ev.channel), String(ev.thread_ts)));
       if (!thread) return;
       const text = fromSlack(String(ev.text ?? ''));
       if (!text || text.startsWith('//')) return;
-      const conv = db.get('SELECT * FROM conversations WHERE id = ? AND location_id = ?', thread.conversation_id, loc);
+      const conv = (await db.get('SELECT * FROM conversations WHERE id = ? AND location_id = ?', thread.conversation_id, loc));
       if (!conv) return;
-      const channel = replyChannel(conv.id);
+      const channel = (await replyChannel(conv.id));
       let subject: string | undefined;
       if (channel === 'email') {
-        const prev = db.get(`SELECT subject FROM messages WHERE conversation_id = ? AND channel = 'email' AND direction = 'in' AND subject != '' ORDER BY created_at DESC LIMIT 1`, conv.id)?.subject;
-        subject = prev ? (/^(re|aw):/i.test(prev) ? prev : `Re: ${prev}`) : `Nachricht von ${app.location(loc)?.name ?? ''}`.trim();
+        const prev = (await db.get(`SELECT subject FROM messages WHERE conversation_id = ? AND channel = 'email' AND direction = 'in' AND subject != '' ORDER BY created_at DESC LIMIT 1`, conv.id))?.subject;
+        subject = prev ? (/^(re|aw):/i.test(prev) ? prev : `Re: ${prev}`) : `Nachricht von ${(await app.location(loc))?.name ?? ''}`.trim();
       }
       let result: any;
       try {
@@ -128,38 +128,38 @@ export const slackBridgeModule: Module = {
         if (result?.status === 'failed') await api(a, 'chat.postMessage', { channel: thread.slack_channel, thread_ts: thread.thread_ts, text: `:warning: Nicht gesendet (${label(channel)}): ${slackEscape(String(result.error ?? 'unbekannter Fehler'))}` });
         else await api(a, 'reactions.add', { channel: thread.slack_channel, timestamp: String(ev.ts), name: 'white_check_mark' });
       } catch (e) {
-        noteError(app, loc, CH, `Slack-Rückmeldung fehlgeschlagen: ${(e as Error).message}`);
+        await noteError(app, loc, CH, `Slack-Rückmeldung fehlgeschlagen: ${(e as Error).message}`);
       }
     };
 
     router.post('/hooks/slack/:loc', 'public', async (ctx) => {
-      const a = getAccount(app, ctx.params.loc, CH);
+      const a = (await getAccount(app, ctx.params.loc, CH));
       if (!a?.secrets.signing_secret) throw notFound();
-      if (!verifySlack(ctx.rawBody, header(ctx.req.headers, 'x-slack-request-timestamp'), header(ctx.req.headers, 'x-slack-signature'), a.secrets.signing_secret)) throw new HttpError(401, 'Signatur ungültig');
+      if (!verifySlack(ctx.rawBody, header(ctx.req.headers, 'x-slack-request-timestamp'), header(ctx.req.headers, 'x-slack-signature'), a.secrets.signing_secret)) throw new HttpError(401, 'Signatur invalid');
       const b = ctx.body ?? {};
       // Slack checks the address once when it is entered under Event Subscriptions.
       if (b.type === 'url_verification') return { challenge: String(b.challenge ?? '').slice(0, 200) };
-      noteWebhook(app, a.location_id, CH);
+      await noteWebhook(app, a.location_id, CH);
       if (b.type !== 'event_callback' || !a.enabled || mode(a) !== 'bot') return { ok: true };
       const ev = b.event ?? {};
       const isReply = ev.type === 'message' && !ev.subtype && !ev.bot_id && !ev.app_id && ev.thread_ts && ev.thread_ts !== ev.ts && ev.channel === a.config.channel;
       if (!isReply) return { ok: true };
-      if (!firstSeen(app, a.location_id, CH, String(b.event_id || `${ev.channel}:${ev.ts}`))) return { ok: true, duplicate: true };
+      if (!(await firstSeen(app, a.location_id, CH, String(b.event_id || `${ev.channel}:${ev.ts}`)))) return { ok: true, duplicate: true };
       try {
         await handleReply(a, ev);
       } catch (e) {
         console.error('[slack] reply failed', e);
-        noteError(app, a.location_id, CH, `Antwort aus Slack fehlgeschlagen: ${(e as Error).message}`);
+        await noteError(app, a.location_id, CH, `Antwort aus Slack fehlgeschlagen: ${(e as Error).message}`);
       }
       return { ok: true };
     });
 
     // --- settings ----------------------------------------------------------------------------
-    router.get('/api/settings/channels/slack', 'location', (ctx) => out(ctx.locationId, getAccount(app, ctx.locationId, CH)));
+    router.get('/api/settings/channels/slack', 'location', async (ctx) => out(ctx.locationId, (await getAccount(app, ctx.locationId, CH))));
 
     router.put('/api/settings/channels/slack', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const cur = getAccount(app, ctx.locationId, CH);
+      const cur = (await getAccount(app, ctx.locationId, CH));
       const config: Record<string, any> = {};
       if (b.mode !== undefined) config.mode = b.mode === 'webhook' ? 'webhook' : 'bot';
       if (b.channel !== undefined) {
@@ -195,25 +195,25 @@ export const slackBridgeModule: Module = {
         }
         secrets.bot_token = t;
       }
-      return out(ctx.locationId, saveAccount(app, ctx.locationId, CH, { config, secrets, info, enabled: b.enabled === undefined ? undefined : !!b.enabled }));
+      return out(ctx.locationId, (await saveAccount(app, ctx.locationId, CH, { config, secrets, info, enabled: b.enabled === undefined ? undefined : !!b.enabled })));
     });
 
-    router.delete('/api/settings/channels/slack', 'location', (ctx) => {
-      deleteAccount(app, ctx.locationId, CH);
+    router.delete('/api/settings/channels/slack', 'location', async (ctx) => {
+      await deleteAccount(app, ctx.locationId, CH);
       return { ok: true };
     });
 
     router.post('/api/settings/channels/slack/test', 'location', async (ctx) => {
-      const a = getAccount(app, ctx.locationId, CH);
-      if (!ready(a)) throw bad('Slack ist noch nicht vollständig eingerichtet');
-      const text = `:white_check_mark: Test von ${slackEscape(app.location(ctx.locationId)?.name ?? 'HyperLevel')}: Neue Nachrichten aus dem Posteingang erscheinen hier.`;
+      const a = (await getAccount(app, ctx.locationId, CH));
+      if (!ready(a)) throw bad('Slack is not fully set up yet');
+      const text = `:white_check_mark: Test von ${slackEscape((await app.location(ctx.locationId))?.name ?? 'HyperLevel')}: Neue Nachrichten aus dem Posteingang erscheinen hier.`;
       try {
         if (mode(a) === 'webhook') await postWebhook(a, text);
         else await api(a, 'chat.postMessage', { channel: a.config.channel, text });
       } catch (e) {
         throw new HttpError(502, (e as Error).message);
       }
-      noteError(app, ctx.locationId, CH, null);
+      await noteError(app, ctx.locationId, CH, null);
       return { ok: true, info: mode(a) === 'webhook' ? 'Testnachricht gesendet' : `Testnachricht in ${a.config.channel}${a.info.team ? ` (${a.info.team})` : ''} gesendet` };
     });
 
@@ -221,9 +221,9 @@ export const slackBridgeModule: Module = {
       ...(app.services.catalogExtra ?? []),
       {
         entry: { key: 'slack', name: 'Slack (Team)', category: 'Communication', icon: 'slack', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'New customer messages as a thread in a Slack channel; replies in the thread go back to the customer.', credentials: 'Bot token (xoxb-…), channel ID and signing secret – or only an incoming webhook URL – under Settings → More channels.', docs: 'docs/channels.md#slack' },
-        location: (_ctx: Ctx, loc: string) => {
-          const a = getAccount(app, loc, CH);
-          if (!ready(a)) return { status: 'missing', detail: 'Nicht eingerichtet' };
+        location: async (_ctx: Ctx, loc: string) => {
+          const a = (await getAccount(app, loc, CH));
+          if (!ready(a)) return { status: 'missing', detail: 'Not set' };
           if (a.last_error) return { status: 'partial', detail: `Fehler: ${a.last_error.slice(0, 80)}` };
           if (mode(a) === 'webhook') return { status: 'ok', detail: 'Notifications via webhook' };
           return a.secrets.signing_secret ? { status: 'ok', detail: `${a.info.team || 'Slack'} · Antworten aus Slack an` } : { status: 'partial', detail: 'Notifications only – signing secret missing for replies' };

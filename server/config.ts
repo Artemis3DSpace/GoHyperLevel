@@ -22,16 +22,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(env.PGHL_DATA_KEY_PREVIOUS ?? '').split(','),
     ...(existsSync(prevFile) ? readFileSync(prevFile, 'utf8').split(/\s+/) : []),
     // Left behind by an interrupted rotation (written before the database commit).
-    ...(existsSync(join(dataDir, 'data.key.next')) ? readFileSync(join(dataDir, 'data.key.next'), 'utf8').split(/\s+/) : []),
+    ...(existsSync(join(dataDir, 'data.key.next')) ? readFileSync(join(dataDir, 'data.key.next')) .toString('utf8').split(/\s+/) : []),
   ]
     .map((k) => k.trim())
     .filter(Boolean);
   const behindProxy = env.PGHL_BEHIND_PROXY === '1';
+  const databaseUrl = (env.DATABASE_URL ?? env.PGHL_POSTGRES_URL ?? '').trim();
+  const postgresSchema = (env.PGHL_POSTGRES_SCHEMA ?? 'public').trim() || 'public';
+  const postgresMaxConnections = Math.max(1, Number(env.PGHL_POSTGRES_MAX_CONNECTIONS ?? 10) || 10);
+  const postgresSsl = env.PGHL_POSTGRES_SSL?.trim() || undefined;
   return {
     port,
     host: env.PGHL_HOST ?? (behindProxy ? '0.0.0.0' : '127.0.0.1'),
     dataDir,
-    dbFile: join(dataDir, 'pghl.db'),
+    databaseUrl,
+    postgresSchema,
+    postgresMaxConnections,
+    postgresSsl,
     baseUrl: (env.PGHL_BASE_URL ?? `http://localhost:${port}`).replace(/\/$/, ''),
     webDir: resolve(env.PGHL_WEB_DIR ?? './dist-web'),
     behindProxy,
@@ -42,6 +49,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     cloudMode: env.PGHL_CLOUD_MODE === '1',
     /** Local Artemis Fusion evaluation only. Never set on Railway. Requires loopback bind + baseUrl. */
     localGuestAccess: env.PGHL_LOCAL_GUEST_ACCESS === '1',
+    localGuestEmails: (env.PGHL_LOCAL_GUEST_EMAILS ?? '')
+      .split(',')
+      .map((e) => e.trim())
+      .filter(Boolean),
     dataKey,
     previousDataKeys,
   };

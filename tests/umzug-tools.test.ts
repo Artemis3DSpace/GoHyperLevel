@@ -40,7 +40,7 @@ beforeAll(async () => {
   t.app.services.umzugPauseMs = 0;
   expect((await t.api.put('/api/umzug/connections/mailchimp', { api_key: MC_KEY })).status).toBe(200);
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('MCP tools', () => {
   it('are listed with German descriptions, grouped for the agent, and classified by what they do', () => {
@@ -85,7 +85,7 @@ describe('MCP tools', () => {
     const dry = await mcp('ghl_umzug_start', { source: 'mailchimp', parts: ['contacts'], dry_run: true }, keyA);
     expect(dry.data.started.kind).toBe('Dry run');
     await t.app.services.umzug.idle();
-    expect(t.app.db.get<any>('SELECT COUNT(*) n FROM contacts WHERE location_id = ?', loc)!.n).toBe(0);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) n FROM contacts WHERE location_id = ?', loc))!.n).toBe(0);
 
     const run = await mcp('ghl_umzug_start', { source: 'mailchimp', parts: ['contacts', 'templates'], options: { tag: 'Aus Mailchimp' } }, keyA);
     expect(run.isError, run.text).toBe(false);
@@ -96,10 +96,10 @@ describe('MCP tools', () => {
     expect(st.data.steps.every((s: string) => s.startsWith('✓'))).toBe(true);
     const latest = await mcp('ghl_umzug_status', {}, keyA);
     expect(latest.data.id).toBe(run.data.started.id);
-    const tagged = t.app.db.get<any>('SELECT tags FROM contacts WHERE location_id = ? AND email = ?', loc, 'ben@example.com')!.tags;
+    const tagged = (await t.app.db.get<any>('SELECT tags FROM contacts WHERE location_id = ? AND email = ?', loc, 'ben@example.com'))!.tags;
     expect(JSON.parse(tagged)).toContain('Aus Mailchimp');
     // writes by tools are in the audit log
-    const log = t.app.db.all<any>(`SELECT action FROM audit_log WHERE action LIKE 'umzug.%' ORDER BY at`).map((r) => r.action);
+    const log = (await t.app.db.all<any>(`SELECT action FROM audit_log WHERE action LIKE 'umzug.%' ORDER BY at`)).map((r) => r.action);
     expect(log).toEqual(expect.arrayContaining(['umzug.dryrun.start', 'umzug.dryrun.done', 'umzug.import.start', 'umzug.import.done']));
   });
 

@@ -21,8 +21,8 @@ afterAll(async () => {
 
 const product = async (body: any) => (await t.api.post('/api/products', body)).data;
 const lastSession = () => [...stripe.calls].reverse().find((c) => c.path === '/v1/checkout/sessions' && c.method === 'POST')!;
-const planSub = (sub: string) => t.app.db.get<any>('SELECT * FROM plan_subscriptions WHERE stripe_subscription = ?', sub)!;
-const contactTags = (email: string) => JSON.parse(t.app.db.get<any>('SELECT tags FROM contacts WHERE email = ?', email)!.tags) as string[];
+const planSub = async (sub: string) => (await t.app.db.get<any>('SELECT * FROM plan_subscriptions WHERE stripe_subscription = ?', sub))!;
+const contactTags = async (email: string) => JSON.parse((await t.app.db.get<any>('SELECT tags FROM contacts WHERE email = ?', email))!.tags) as string[];
 
 /** Buys a plan through the public buy page and lets Stripe confirm the Checkout. */
 async function buy(productId: string, planId: string, email: string, sub: string, paid = true) {
@@ -188,14 +188,14 @@ describe('a plan from first payment to the last', () => {
     expect(first.data).toMatchObject({ handled: 'plan_payment', paid: 1, of: 3 });
     const done = await sendEvent(t, 'checkout.session.completed', session);
     expect(done.data.handled).toBe('product_purchased');
-    expect(contactTags('kim@kunde.de')).toContain('kauf:kurs-3-raten');
+    expect((await contactTags('kim@kunde.de'))).toContain('kauf:kurs-3-raten');
     // the first invoice shows instalment 1
-    const inv1 = t.app.db.get<any>('SELECT * FROM invoices WHERE title = ?', 'Kurs 3 Raten');
+    const inv1 = (await t.app.db.get<any>('SELECT * FROM invoices WHERE title = ?', 'Kurs 3 Raten'));
     expect(inv1.status).toBe('paid');
     expect(JSON.parse(inv1.items)[0].name).toBe('Kurs 3 Raten – Rate 1/3');
     expect(inv1.total_cents).toBe(9900);
 
-    let ps = planSub(sub);
+    let ps = (await planSub(sub));
     expect(ps).toMatchObject({ status: 'active', access: 'active', paid_count: 1, paid_cents: 9900, installments: 3, plan_id: plan.id });
     expect(ps.contact_id).toBeTruthy();
     expect(ps.checkout_id).toBe(session.id);
@@ -205,25 +205,25 @@ describe('a plan from first payment to the last', () => {
     const upd = stripe.last('/v1/subscriptions/sub_plan1')!;
     expect(upd.params.get('cancel_at')).toBe(String(cancelAtFor(plan, stripe.state.start)));
     expect(upd.params.get('proration_behavior')).toBe('none');
-    expect(planSub(sub).cancel_at).toBeTruthy();
+    expect((await planSub(sub)).cancel_at).toBeTruthy();
 
     // the same invoice again changes nothing
     expect((await sendEvent(t, 'invoice.paid', stripeInvoice({ id: 'in_1', sub, amount: 9900, reason: 'subscription_create', metadata: meta }), 'evt_again')).data.handled).toBe('duplicate');
-    expect(planSub(sub).paid_count).toBe(1);
+    expect((await planSub(sub)).paid_count).toBe(1);
 
     // second instalment: our own invoice "Rate 2/3"
     const second = await sendEvent(t, 'invoice.paid', stripeInvoice({ id: 'in_2', sub, amount: 9900, metadata: meta }));
     expect(second.data).toMatchObject({ handled: 'plan_payment', paid: 2 });
-    await t.app.services.creatorPlans.reconcile(planSub(sub).id);
-    const inv2 = t.app.db.get<any>(`SELECT * FROM invoices WHERE title LIKE '%Rate 2/3'`);
+    await t.app.services.creatorPlans.reconcile((await planSub(sub)).id);
+    const inv2 = (await t.app.db.get<any>(`SELECT * FROM invoices WHERE title LIKE '%Rate 2/3'`));
     expect(inv2).toMatchObject({ status: 'paid', total_cents: 9900 });
     expect(JSON.parse(inv2.items)[0]).toMatchObject({ name: 'Rate 2 von 3', price_cents: 8319, tax_rate: 19 });
-    expect(planSub(sub).status).toBe('active');
+    expect((await planSub(sub)).status).toBe('active');
     expect(events.filter((e) => e.type === 'payment_plan.completed')).toHaveLength(0);
 
     // third: the plan is complete, Stripe is told to end the subscription right after this period
     await sendEvent(t, 'invoice.paid', stripeInvoice({ id: 'in_3', sub, amount: 9900, metadata: meta }));
-    ps = planSub(sub);
+    ps = (await planSub(sub));
     expect(ps).toMatchObject({ status: 'completed', paid_count: 3, paid_cents: 29700, access: 'active' });
     const done3 = events.filter((e) => e.type === 'payment_plan.completed');
     expect(done3).toHaveLength(1);
@@ -234,7 +234,7 @@ describe('a plan from first payment to the last', () => {
     // when Stripe then ends it, the buyer keeps the access they paid for
     const ended = await sendEvent(t, 'customer.subscription.deleted', { id: sub, metadata: meta, status: 'canceled', cancellation_details: { reason: 'cancellation_requested' } });
     expect(ended.data.handled).toBe('plan_subscription_ended');
-    expect(contactTags('kim@kunde.de')).toContain('kauf:kurs-3-raten');
+    expect((await contactTags('kim@kunde.de'))).toContain('kauf:kurs-3-raten');
     expect(events.filter((e) => e.type === 'payment_plan.defaulted')).toHaveLength(0);
   });
 
@@ -249,19 +249,19 @@ describe('a plan from first payment to the last', () => {
   });
 
   it('an instalment is capped by what the plan still asks for: one beyond the last is no "Rate 4 von 3", it is flagged and the subscription ends', async () => {
-    const ps = planSub(sub);
-    const invoices = () => t.app.db.get<any>(`SELECT COUNT(*) AS n FROM invoices WHERE title LIKE 'Kurs 3 Raten%'`)!.n as number;
-    const before = invoices();
-    const jobs = () => t.app.db.get<any>(`SELECT COUNT(*) AS n FROM plan_jobs WHERE plan_subscription_id = ? AND kind = 'end_after_period'`, ps.id)!.n as number;
-    const jobsBefore = jobs();
+    const ps = (await planSub(sub));
+    const invoices = async () => (await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM invoices WHERE title LIKE 'Kurs 3 Raten%'`))!.n as number;
+    const before = (await invoices());
+    const jobs = async () => (await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM plan_jobs WHERE plan_subscription_id = ? AND kind = 'end_after_period'`, ps.id))!.n as number;
+    const jobsBefore = (await jobs());
     const extra = await sendEvent(t, 'invoice.paid', stripeInvoice({ id: 'in_4', sub, amount: 9900 }));
     expect(extra.data).toMatchObject({ handled: 'plan_overpaid', surplus_cents: 9900 });
-    expect(planSub(sub)).toMatchObject({ status: 'completed', paid_count: 3, paid_cents: 29700 });
+    expect((await planSub(sub))).toMatchObject({ status: 'completed', paid_count: 3, paid_cents: 29700 });
     await t.app.services.creatorPlans.reconcile(ps.id);
-    expect(invoices()).toBe(before);
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM invoices WHERE title LIKE '%Rate 4/3'`)!.n).toBe(0);
-    expect(jobs()).toBe(jobsBefore + 1);
-    const activity = t.app.db.all<any>('SELECT summary FROM activities WHERE contact_id = ? AND type = ?', ps.contact_id, 'payment_plan.overpaid').map((a) => a.summary.replace(/ /g, ' '));
+    expect((await invoices())).toBe(before);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM invoices WHERE title LIKE '%Rate 4/3'`))!.n).toBe(0);
+    expect((await jobs())).toBe(jobsBefore + 1);
+    const activity = (await t.app.db.all<any>('SELECT summary FROM activities WHERE contact_id = ? AND type = ?', ps.contact_id, 'payment_plan.overpaid')).map((a) => a.summary.replace(/ /g, ' '));
     expect(activity).toHaveLength(1);
     expect(activity[0]).toContain('99,00 € nicht als Rate gebucht');
     // reported again: nothing more
@@ -284,45 +284,45 @@ describe('a plan that is not paid to the end', () => {
 
   it('pauses the access when Stripe gives up, and brings it back with the next payment', async () => {
     await start('pause@kunde.de', sub, 'pause');
-    expect(contactTags('pause@kunde.de')).toContain('kauf:kurs-pause');
+    expect((await contactTags('pause@kunde.de'))).toContain('kauf:kurs-pause');
     await sendEvent(t, 'invoice.payment_failed', stripeInvoice({ id: 'in_f1', sub, amount: 9900, metadata: meta, email: 'pause@kunde.de', status: 'open', next: Math.floor(Date.now() / 1000) + 86400 }));
-    expect(planSub(sub)).toMatchObject({ status: 'active', failed_count: 1 });
+    expect((await planSub(sub))).toMatchObject({ status: 'active', failed_count: 1 });
     // Stripe stops: the subscription becomes unpaid
     const r = await sendEvent(t, 'customer.subscription.updated', { id: sub, status: 'unpaid', metadata: meta });
     expect(r.status).toBe(200);
-    const ps = planSub(sub);
+    const ps = (await planSub(sub));
     expect(ps).toMatchObject({ status: 'defaulted', access: 'paused', default_reason: 'unpaid' });
-    expect(contactTags('pause@kunde.de')).not.toContain('kauf:kurs-pause');
+    expect((await contactTags('pause@kunde.de'))).not.toContain('kauf:kurs-pause');
     const ev = events.filter((e) => e.type === 'payment_plan.defaulted').at(-1)!;
     expect(ev.data).toMatchObject({ planSubscriptionId: ps.id, reason: 'unpaid', access: 'paused', paid_count: 1, open_cents: 19800 });
     // the buyer pays after all
     await sendEvent(t, 'invoice.paid', stripeInvoice({ id: 'in_f2', sub, amount: 9900, metadata: meta, email: 'pause@kunde.de' }));
-    expect(planSub(sub)).toMatchObject({ status: 'active', access: 'active', paid_count: 2 });
-    expect(contactTags('pause@kunde.de')).toContain('kauf:kurs-pause');
+    expect((await planSub(sub))).toMatchObject({ status: 'active', access: 'active', paid_count: 2 });
+    expect((await contactTags('pause@kunde.de'))).toContain('kauf:kurs-pause');
   });
 
   it('revokes the access for good when the plan says so, and keeps it when it says so', async () => {
     await start('revoke@kunde.de', 'sub_plan3', 'revoke');
     await sendEvent(t, 'customer.subscription.deleted', { id: 'sub_plan3', metadata: meta, status: 'canceled', cancellation_details: { reason: 'payment_failed' } });
-    expect(planSub('sub_plan3')).toMatchObject({ status: 'defaulted', access: 'revoked', default_reason: 'payment_failed' });
-    expect(contactTags('revoke@kunde.de')).not.toContain('kauf:kurs-revoke');
+    expect((await planSub('sub_plan3'))).toMatchObject({ status: 'defaulted', access: 'revoked', default_reason: 'payment_failed' });
+    expect((await contactTags('revoke@kunde.de'))).not.toContain('kauf:kurs-revoke');
     // a late payment does not revive a revoked plan
     await sendEvent(t, 'invoice.paid', stripeInvoice({ id: 'in_r2', sub: 'sub_plan3', amount: 9900, metadata: meta, email: 'revoke@kunde.de' }));
-    expect(planSub('sub_plan3')).toMatchObject({ status: 'defaulted', access: 'revoked' });
+    expect((await planSub('sub_plan3'))).toMatchObject({ status: 'defaulted', access: 'revoked' });
 
     await start('keep@kunde.de', 'sub_plan4', 'keep');
     await sendEvent(t, 'customer.subscription.deleted', { id: 'sub_plan4', metadata: meta, status: 'canceled', cancellation_details: { reason: 'payment_failed' } });
-    expect(planSub('sub_plan4')).toMatchObject({ status: 'defaulted', access: 'active' });
-    expect(contactTags('keep@kunde.de')).toContain('kauf:kurs-keep');
+    expect((await planSub('sub_plan4'))).toMatchObject({ status: 'defaulted', access: 'active' });
+    expect((await contactTags('keep@kunde.de'))).toContain('kauf:kurs-keep');
   });
 
   it('lets the team cancel a plan and pause or resume the access by hand', async () => {
     await start('hand@kunde.de', 'sub_plan5', 'pause');
-    const id = planSub('sub_plan5').id;
+    const id = (await planSub('sub_plan5')).id;
     expect((await t.api.post(`/api/payment-plans/subscriptions/${id}/access`, { on: false })).data.access).toBe('paused');
-    expect(contactTags('hand@kunde.de')).not.toContain('kauf:kurs-pause');
+    expect((await contactTags('hand@kunde.de'))).not.toContain('kauf:kurs-pause');
     expect((await t.api.post(`/api/payment-plans/subscriptions/${id}/access`, { on: true })).data.access).toBe('active');
-    expect(contactTags('hand@kunde.de')).toContain('kauf:kurs-pause');
+    expect((await contactTags('hand@kunde.de'))).toContain('kauf:kurs-pause');
     const c = await t.api.post(`/api/payment-plans/subscriptions/${id}/cancel`);
     expect(c.data).toMatchObject({ status: 'canceled', default_reason: 'by_admin' });
     expect(stripe.subs.get('sub_plan5').status).toBe('canceled');
@@ -335,12 +335,12 @@ describe('a plan that is not paid to the end', () => {
 
   it('retries Stripe jobs with backoff and gives up with a log line', async () => {
     await start('retry@kunde.de', 'sub_plan6', 'pause');
-    const s = planSub('sub_plan6');
+    const s = (await planSub('sub_plan6'));
     const orig = stripe.handler;
     setStripeFetch((async () => new Response(JSON.stringify({ error: { message: 'Stripe is down' } }), { status: 503, headers: { 'content-type': 'application/json' } })) as any);
-    t.app.db.run(`UPDATE plan_jobs SET next_at = ?, status = 'open' WHERE plan_subscription_id = ?`, new Date(0).toISOString(), s.id);
+    await t.app.db.run(`UPDATE plan_jobs SET next_at = ?, status = 'open' WHERE plan_subscription_id = ?`, new Date(0).toISOString(), s.id);
     await t.app.services.creatorPlans.runJobs();
-    const job = t.app.db.get<any>('SELECT * FROM plan_jobs WHERE plan_subscription_id = ?', s.id)!;
+    const job = (await t.app.db.get<any>('SELECT * FROM plan_jobs WHERE plan_subscription_id = ?', s.id))!;
     expect(job).toMatchObject({ status: 'open', attempts: 1 });
     expect(job.error).toContain('Stripe');
     expect(new Date(job.next_at).getTime()).toBeGreaterThan(Date.now());
@@ -355,10 +355,10 @@ describe('isolation', () => {
     t.api.setLocation(other);
     expect((await t.api.get('/api/payment-plans')).data).toEqual([]);
     expect((await t.api.get('/api/payment-plans/subscriptions')).data).toEqual([]);
-    const ps = t.app.db.get<any>('SELECT id FROM plan_subscriptions LIMIT 1')!;
+    const ps = (await t.app.db.get<any>('SELECT id FROM plan_subscriptions LIMIT 1'))!;
     expect((await t.api.get(`/api/payment-plans/subscriptions/${ps.id}`)).status).toBe(404);
     expect((await t.api.post(`/api/payment-plans/subscriptions/${ps.id}/cancel`)).status).toBe(404);
-    const planRow = t.app.db.get<any>('SELECT id, product_id FROM payment_plans LIMIT 1')!;
+    const planRow = (await t.app.db.get<any>('SELECT id, product_id FROM payment_plans LIMIT 1'))!;
     expect((await t.api.patch(`/api/payment-plans/${planRow.id}`, { amount_cents: 100 })).status).toBe(404);
     expect((await t.api.post('/api/payment-plans', { product_id: planRow.product_id, installments: 3, amount_cents: 9900 })).status).toBe(404);
     t.api.setLocation(own);

@@ -4,7 +4,7 @@ import { NOTION_TOKEN, NOTION_VERSION, connectorFetch, notionBlocks, notionPageI
 
 /**
  * Native connector Notion: an internal integration token (secret_…/ntn_…) and a default page.
- * Workflow action "Notion-Seite ergänzen" (`notion_append`) appends a heading and paragraphs
+ * Workflow action "Add to Notion page" (`notion_append`) appends a heading and paragraphs
  * (merge fields allowed) to that page or another one shared with the integration.
  */
 

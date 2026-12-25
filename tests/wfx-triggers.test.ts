@@ -1,3 +1,4 @@
+import { asyncForEach } from '../server/core/async.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cronFires, cronMatches, diffContact, fieldChangeMatches, fromWallMinute, monthDaysForToday, parseCron, wallMinute } from '../server/services/wfx-triggers.js';
 import { setStripeFetch, signStripePayload } from '../server/services/stripe.js';
@@ -105,7 +106,7 @@ describe('triggers end to end', () => {
     loc = t.api.location;
     for (const type of ['field.changed', 'contact.owner_changed', 'appointment.noshow', 'appointment.cancelled', 'appointment.rescheduled', 'payment.failed', 'event.custom', 'page.visited']) t.app.events.on(type, (e) => void events.push({ type, data: e.data }));
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
   afterEach(() => {
     delete t.app.services.wfxNow;
   });
@@ -120,7 +121,7 @@ describe('triggers end to end', () => {
     await t.api.patch(`/api/workflows/${r.data.id}`, { status: 'active' });
     return r.data as any;
   };
-  const runs = (wfId: string) => t.app.db.all('SELECT * FROM workflow_runs WHERE workflow_id = ? ORDER BY created_at', wfId).map((r: any) => ({ ...r, vars: JSON.parse(r.vars), event: JSON.parse(r.event), log: JSON.parse(r.log) }));
+  const runs = async (wfId: string) => (await t.app.db.all('SELECT * FROM workflow_runs WHERE workflow_id = ? ORDER BY created_at', wfId)).map((r: any) => ({ ...r, vars: JSON.parse(r.vars), event: JSON.parse(r.event), log: JSON.parse(r.log) }));
   const contact = async (c: Record<string, unknown> = {}) => (await t.api.post('/api/contacts', { first_name: 'Erika', email: `e${Math.random().toString(36).slice(2, 9)}@example.com`, ...c })).data;
 
   it('offers every new trigger in the editor list with a label and sample', async () => {
@@ -139,11 +140,11 @@ describe('triggers end to end', () => {
     const c = await contact({ custom: { status: 'offen' } });
     await t.api.patch(`/api/contacts/${c.id}`, { custom: { status: 'in Prüfung' } });
     await t.app.events.flush();
-    expect(runs(wf.id)).toHaveLength(0); // other value: filtered
+    expect((await runs(wf.id))).toHaveLength(0); // other value: filtered
     await t.api.patch(`/api/contacts/${c.id}`, { custom: { status: 'bezahlt' }, city: 'Köln' });
     await t.app.events.flush();
-    expect(runs(wf.id)).toHaveLength(1);
-    expect(t.app.db.get('SELECT body FROM notes WHERE contact_id = ?', c.id)!.body).toBe('custom.status: in Prüfung → bezahlt');
+    expect((await runs(wf.id))).toHaveLength(1);
+    expect((await t.app.db.get('SELECT body FROM notes WHERE contact_id = ?', c.id))!.body).toBe('custom.status: in Prüfung → bezahlt');
     // the same value again is no change
     await t.api.patch(`/api/contacts/${c.id}`, { custom: { status: 'bezahlt' } });
     await t.app.events.flush();
@@ -152,7 +153,7 @@ describe('triggers end to end', () => {
     await t.api.post('/api/contacts', { email: c.email, custom: { status: 'offen' } });
     await t.api.post('/api/contacts', { email: c.email, custom: { status: 'bezahlt' } });
     await t.app.events.flush();
-    expect(runs(wf.id)).toHaveLength(2);
+    expect((await runs(wf.id))).toHaveLength(2);
   });
 
   it('a workflow that changes a field does not trigger itself, but can trigger another one (depth-limited)', async () => {
@@ -160,16 +161,16 @@ describe('triggers end to end', () => {
     const c = await contact();
     await t.api.patch(`/api/contacts/${c.id}`, { custom: { zaehler: '1' } });
     await t.app.events.flush();
-    const mine = runs(self.id).filter((r: any) => r.contact_id === c.id);
+    const mine = (await runs(self.id)).filter((r: any) => r.contact_id === c.id);
     expect(mine).toHaveLength(1); // started by the edit, its own change did not start it again
-    expect(JSON.parse(t.app.db.get('SELECT custom FROM contacts WHERE id = ?', c.id)!.custom).zaehler).toBe('2');
+    expect(JSON.parse((await t.app.db.get('SELECT custom FROM contacts WHERE id = ?', c.id))!.custom).zaehler).toBe('2');
     // A and B change each other's field: stops at the depth limit instead of looping for ever
     const a = await mk({ type: 'field.changed', config: { field: 'custom.a' } }, [{ type: 'math', operation: 'add', a: '{{contact.custom.b}}', b: '1', save_to: 'custom.b' }], { allow_reentry: true });
     const b = await mk({ type: 'field.changed', config: { field: 'custom.b' } }, [{ type: 'math', operation: 'add', a: '{{contact.custom.a}}', b: '1', save_to: 'custom.a' }], { allow_reentry: true });
     const d = await contact();
     await t.api.patch(`/api/contacts/${d.id}`, { custom: { a: '1' } });
     for (let i = 0; i < 8; i++) await t.app.events.flush();
-    const total = runs(a.id).length + runs(b.id).length;
+    const total = (await runs(a.id)).length + (await runs(b.id)).length;
     expect(total).toBeGreaterThanOrEqual(2);
     expect(total).toBeLessThanOrEqual(8);
   });
@@ -180,7 +181,7 @@ describe('triggers end to end', () => {
     const me = (await t.api.get('/api/me')).data.user.id;
     await t.api.patch(`/api/contacts/${c.id}`, { assigned_to: me });
     await t.app.events.flush();
-    expect(runs(wf.id).filter((r: any) => r.contact_id === c.id)).toHaveLength(1);
+    expect((await runs(wf.id)).filter((r: any) => r.contact_id === c.id)).toHaveLength(1);
   });
 
   it('starts on custom events from the API, with the name filter and from a workflow step', async () => {
@@ -190,13 +191,13 @@ describe('triggers end to end', () => {
     const r = await t.api.post('/api/custom-events', { name: 'Bestellung Versendet', contact_id: c.id, data: { bestellnummer: 'B-1' } });
     expect(r.data).toMatchObject({ ok: true, name: 'bestellung_versendet', contactId: c.id });
     await t.app.events.flush();
-    expect(runs(any.id)[0].vars.nr).toBe('B-1');
-    expect(runs(only.id)).toHaveLength(1);
+    expect((await runs(any.id))[0].vars.nr).toBe('B-1');
+    expect((await runs(only.id))).toHaveLength(1);
     const other = await contact();
     await t.api.post('/api/custom-events', { name: 'etwas_anderes', email: other.email });
     await t.app.events.flush();
-    expect(runs(only.id).filter((x: any) => x.contact_id === other.id)).toHaveLength(0);
-    expect(runs(any.id).filter((x: any) => x.contact_id === other.id)).toHaveLength(1);
+    expect((await runs(only.id)).filter((x: any) => x.contact_id === other.id)).toHaveLength(0);
+    expect((await runs(any.id)).filter((x: any) => x.contact_id === other.id)).toHaveLength(1);
     // by e-mail, creating the contact on request; errors
     expect((await t.api.post('/api/custom-events', { name: 'x', email: 'neu-event@example.com' })).status).toBe(404);
     expect((await t.api.post('/api/custom-events', { name: 'x', email: 'neu-event@example.com', create: true })).status).toBe(200);
@@ -209,7 +210,7 @@ describe('triggers end to end', () => {
     const e = await contact();
     await t.api.post(`/api/workflows/${emitter.id}/enroll`, { contact_ids: [e.id] });
     await t.app.events.flush();
-    expect(runs(chained.id)[0].vars.n).toBe(5);
+    expect((await runs(chained.id))[0].vars.n).toBe(5);
   });
 
   it('uses the generic filters on any trigger (fields, event data, expression)', async () => {
@@ -218,19 +219,19 @@ describe('triggers end to end', () => {
     const yes = await contact({ city: 'Köln', tags: ['vip'] });
     const no = await contact({ city: 'Bonn', tags: ['vip'] });
     await t.app.events.flush();
-    expect(runs(wf.id).map((r: any) => r.contact_id)).toEqual([yes.id]);
+    expect((await runs(wf.id)).map((r: any) => r.contact_id)).toEqual([yes.id]);
     void no;
     const big = await contact({ email: 'k1@firma.de' });
     const small = await contact({ email: 'k2@firma.de' });
     const wrong = await contact({ email: 'k3@gmail.com' });
     for (const [c, summe] of [[big, 250], [small, 20], [wrong, 500]] as const) await t.api.post('/api/custom-events', { name: 'kauf', contact_id: c.id, data: { summe } });
     await t.app.events.flush();
-    expect(runs(expr.id).map((r: any) => r.contact_id)).toEqual([big.id]);
+    expect((await runs(expr.id)).map((r: any) => r.contact_id)).toEqual([big.id]);
     // a broken expression never starts anything
     const broken = await mk({ type: 'event.custom', config: { name: 'kaputt', filter_expression: '1 +' } });
     await t.api.post('/api/custom-events', { name: 'kaputt', contact_id: big.id });
     await t.app.events.flush();
-    expect(runs(broken.id)).toHaveLength(0);
+    expect((await runs(broken.id))).toHaveLength(0);
   });
 
   it('filters review triggers by minimum and maximum stars', () => {
@@ -254,23 +255,23 @@ describe('triggers end to end', () => {
     expect(appt.id).toBeTruthy();
     await t.api.patch(`/api/appointments/${appt.id}`, { start: new Date(Date.parse(start) + 864e5).toISOString() });
     await t.app.events.flush();
-    expect(runs(moved.id)).toHaveLength(1);
-    expect(runs(moved.id)[0].vars.alt).toBe(start);
+    expect((await runs(moved.id))).toHaveLength(1);
+    expect((await runs(moved.id))[0].vars.alt).toBe(start);
     await t.api.patch(`/api/appointments/${appt.id}`, { status: 'noshow' });
     await t.app.events.flush();
-    expect(runs(noshow.id)).toHaveLength(1);
-    expect(runs(cancelled.id)).toHaveLength(0);
+    expect((await runs(noshow.id))).toHaveLength(1);
+    expect((await runs(cancelled.id))).toHaveLength(0);
     const second = (await t.api.post('/api/appointments', { calendar_id: cal.id, contact_id: (await contact()).id, start, force: true })).data;
     await t.api.patch(`/api/appointments/${second.id}`, { status: 'cancelled' });
     await t.app.events.flush();
-    expect(runs(cancelled.id)).toHaveLength(1);
-    expect(runs(noshow.id)).toHaveLength(1);
+    expect((await runs(cancelled.id))).toHaveLength(1);
+    expect((await runs(noshow.id))).toHaveLength(1);
     // a wrong calendar does not match
     const other = (await t.api.post('/api/calendars', { name: 'Anderer' })).data;
     const third = (await t.api.post('/api/appointments', { calendar_id: other.id, contact_id: (await contact()).id, start: new Date(Date.parse(start) + 3600e3).toISOString(), force: true })).data;
     await t.api.patch(`/api/appointments/${third.id}`, { status: 'noshow' });
     await t.app.events.flush();
-    expect(runs(noshow.id)).toHaveLength(1);
+    expect((await runs(noshow.id))).toHaveLength(1);
   });
 
   it('starts "Termin beginnt bald" once per appointment', async () => {
@@ -278,13 +279,13 @@ describe('triggers end to end', () => {
     const cal = (await t.api.post('/api/calendars', { name: 'Bald' })).data;
     const c = await contact();
     const wf = await mk({ type: 'appointment.starts_soon', config: { minutes_before: 60, calendar_id: cal.id } }, [{ type: 'set_variable', rows: [{ name: 'min', value: '{{event.minutesToStart}}' }] }]);
-    t.app.db.insert('appointments', { id: 'ap-soon', location_id: loc, calendar_id: cal.id, contact_id: c.id, title: 'Test', start_at: '2026-11-02T08:50:00.000Z', end_at: '2026-11-02T09:20:00.000Z', status: 'confirmed', notes: '', source: 'x', manage_token: 'tok-soon', reminder_sent: 0, created_at: new Date().toISOString() });
-    t.app.db.insert('appointments', { id: 'ap-late', location_id: loc, calendar_id: cal.id, contact_id: c.id, title: 'Später', start_at: '2026-11-02T12:00:00.000Z', end_at: '2026-11-02T12:30:00.000Z', status: 'confirmed', notes: '', source: 'x', manage_token: 'tok-late', reminder_sent: 0, created_at: new Date().toISOString() });
+    await t.app.db.insert('appointments', { id: 'ap-soon', location_id: loc, calendar_id: cal.id, contact_id: c.id, title: 'Test', start_at: '2026-11-02T08:50:00.000Z', end_at: '2026-11-02T09:20:00.000Z', status: 'confirmed', notes: '', source: 'x', manage_token: 'tok-soon', reminder_sent: 0, created_at: new Date().toISOString() });
+    await t.app.db.insert('appointments', { id: 'ap-late', location_id: loc, calendar_id: cal.id, contact_id: c.id, title: 'Später', start_at: '2026-11-02T12:00:00.000Z', end_at: '2026-11-02T12:30:00.000Z', status: 'confirmed', notes: '', source: 'x', manage_token: 'tok-late', reminder_sent: 0, created_at: new Date().toISOString() });
     await scans();
-    expect(runs(wf.id)).toHaveLength(1);
-    expect(runs(wf.id)[0].vars.min).toBe(50);
+    expect((await runs(wf.id))).toHaveLength(1);
+    expect((await runs(wf.id))[0].vars.min).toBe(50);
     await scans();
-    expect(runs(wf.id)).toHaveLength(1);
+    expect((await runs(wf.id))).toHaveLength(1);
   });
 
   it('starts "Aufgabe überfällig" (announced by the planner) once per task, only for tasks with a contact that are still open', async () => {
@@ -296,13 +297,13 @@ describe('triggers end to end', () => {
     const done = (await t.api.post('/api/tasks', { contact_id: c.id, title: 'Schon erledigt', due_at: '2026-11-02T09:00:00.000Z' })).data;
     await t.api.patch(`/api/tasks/${done.id}`, { done: true });
     const at10 = new Date('2026-11-02T10:00:00Z');
-    t.app.services.pmScan.overdue(at10);
+    await t.app.services.pmScan.overdue(at10);
     await t.app.events.flush();
-    expect(t.app.db.all('SELECT body FROM notes WHERE contact_id = ?', c.id).map((n: any) => n.body)).toEqual(['Überfällig: Angebot nachfassen']);
-    t.app.services.pmScan.overdue(at10);
+    expect((await t.app.db.all('SELECT body FROM notes WHERE contact_id = ?', c.id)).map((n: any) => n.body)).toEqual(['Überfällig: Angebot nachfassen']);
+    await t.app.services.pmScan.overdue(at10);
     await t.app.events.flush();
-    expect(t.app.db.all('SELECT body FROM notes WHERE contact_id = ?', c.id)).toHaveLength(1);
-    expect(runs(wf.id)).toHaveLength(1);
+    expect((await t.app.db.all('SELECT body FROM notes WHERE contact_id = ?', c.id))).toHaveLength(1);
+    expect((await runs(wf.id))).toHaveLength(1);
   });
 
   it('starts "Nachricht unbeantwortet" only when the last message is the contact\'s and old enough', async () => {
@@ -311,34 +312,34 @@ describe('triggers end to end', () => {
     const answered = await contact();
     const fresh = await contact();
     const wf = await mk({ type: 'conversation.unanswered', config: { minutes: 60 } }, [{ type: 'set_variable', rows: [{ name: 'min', value: '{{event.minutes}}' }, { name: 'text', value: '{{event.message.body}}' }] }]);
-    const mkConv = (c: any, msgs: [string, string, string][]) => {
+    const mkConv = async (c: any, msgs: [string, string, string][]) => {
       const cid = `cv-${c.id}`;
-      t.app.db.insert('conversations', { id: cid, location_id: loc, contact_id: c.id, unread: 1, last_message_at: msgs[msgs.length - 1][2], created_at: msgs[0][2] });
-      msgs.forEach(([dir, body, when], i) => t.app.db.insert('messages', { id: `m-${c.id}-${i}`, location_id: loc, conversation_id: cid, contact_id: c.id, channel: 'email', direction: dir, subject: '', body, status: dir === 'in' ? 'received' : 'sent', error: '', source: 'x', created_at: when }));
+      await t.app.db.insert('conversations', { id: cid, location_id: loc, contact_id: c.id, unread: 1, last_message_at: msgs[msgs.length - 1][2], created_at: msgs[0][2] });
+      (await asyncForEach(msgs, async ([dir, body, when], i) => (await t.app.db.insert('messages', { id: `m-${c.id}-${i}`, location_id: loc, conversation_id: cid, contact_id: c.id, channel: 'email', direction: dir, subject: '', body, status: dir === 'in' ? 'received' : 'sent', error: '', source: 'x', created_at: when }))));
     };
-    mkConv(waiting, [['in', 'Haben Sie Zeit?', '2026-11-02T08:30:00.000Z']]);
-    mkConv(answered, [['in', 'Frage', '2026-11-02T08:00:00.000Z'], ['out', 'Antwort', '2026-11-02T08:20:00.000Z']]);
-    mkConv(fresh, [['in', 'Neu', '2026-11-02T09:50:00.000Z']]);
+    await mkConv(waiting, [['in', 'Haben Sie Zeit?', '2026-11-02T08:30:00.000Z']]);
+    await mkConv(answered, [['in', 'Frage', '2026-11-02T08:00:00.000Z'], ['out', 'Antwort', '2026-11-02T08:20:00.000Z']]);
+    await mkConv(fresh, [['in', 'Neu', '2026-11-02T09:50:00.000Z']]);
     await scans();
-    expect(runs(wf.id).map((r: any) => r.contact_id)).toEqual([waiting.id]);
-    expect(runs(wf.id)[0].vars).toMatchObject({ min: 90, text: 'Haben Sie Zeit?' });
+    expect((await runs(wf.id)).map((r: any) => r.contact_id)).toEqual([waiting.id]);
+    expect((await runs(wf.id))[0].vars).toMatchObject({ min: 90, text: 'Haben Sie Zeit?' });
     at('2026-11-02T11:00:00Z');
     await scans();
-    expect(runs(wf.id).map((r: any) => r.contact_id).sort()).toEqual([waiting.id, fresh.id].sort());
+    expect((await runs(wf.id)).map((r: any) => r.contact_id).sort()).toEqual([waiting.id, fresh.id].sort());
     await scans();
-    expect(runs(wf.id)).toHaveLength(2);
+    expect((await runs(wf.id))).toHaveLength(2);
   });
 
   it('starts "Rechnung überfällig" for sent, unpaid invoices past their due date', async () => {
     at('2026-11-10T10:00:00Z');
     const c = await contact();
     const wf = await mk({ type: 'invoice.overdue', config: { days_overdue: 3 } }, [{ type: 'set_variable', rows: [{ name: 'nr', value: '{{event.invoice.number}}' }, { name: 'tage', value: '{{event.daysOverdue}}' }] }]);
-    const inv = (n: string, status: string, due: string) => t.app.db.insert('invoices', { id: `inv-${n}`, location_id: loc, kind: 'invoice', number: n, contact_id: c.id, title: '', items: '[]', currency: 'EUR', subtotal_cents: 100, tax_cents: 0, total_cents: 100, status, notes: '', public_token: `tok-${n}`, issued_at: due, due_at: due, created_at: due, updated_at: due });
-    inv('X-1', 'sent', '2026-11-05T00:00:00.000Z');
-    inv('X-2', 'sent', '2026-11-09T00:00:00.000Z');
-    inv('X-3', 'paid', '2026-11-01T00:00:00.000Z');
+    const inv = async (n: string, status: string, due: string) => (await t.app.db.insert('invoices', { id: `inv-${n}`, location_id: loc, kind: 'invoice', number: n, contact_id: c.id, title: '', items: '[]', currency: 'EUR', subtotal_cents: 100, tax_cents: 0, total_cents: 100, status, notes: '', public_token: `tok-${n}`, issued_at: due, due_at: due, created_at: due, updated_at: due }));
+    await inv('X-1', 'sent', '2026-11-05T00:00:00.000Z');
+    await inv('X-2', 'sent', '2026-11-09T00:00:00.000Z');
+    await inv('X-3', 'paid', '2026-11-01T00:00:00.000Z');
     await scans();
-    const r = runs(wf.id);
+    const r = (await runs(wf.id));
     expect(r).toHaveLength(1);
     expect(r[0].vars).toMatchObject({ nr: 'X-1', tage: 5 });
   });
@@ -353,33 +354,33 @@ describe('triggers end to end', () => {
     // 08:30 Berlin (07:30Z): not yet
     at('2026-11-02T07:30:00Z');
     await scans();
-    expect(runs(wf.id)).toHaveLength(0);
+    expect((await runs(wf.id))).toHaveLength(0);
     // 09:05 Berlin
     at('2026-11-02T08:05:00Z');
     await scans();
-    expect(runs(wf.id).map((r: any) => [r.contact_id, r.vars.age]).sort()).toEqual([[day.id, 36], [german.id, 41]].sort());
-    expect(runs(wf3.id).map((r: any) => r.contact_id)).toEqual([before.id]); // three days before the 5th
+    expect((await runs(wf.id)).map((r: any) => [r.contact_id, r.vars.age]).sort()).toEqual([[day.id, 36], [german.id, 41]].sort());
+    expect((await runs(wf3.id)).map((r: any) => r.contact_id)).toEqual([before.id]); // three days before the 5th
     await scans();
-    expect(runs(wf.id)).toHaveLength(2);
+    expect((await runs(wf.id))).toHaveLength(2);
     // 29 February is celebrated on the 28th in 2026 (no leap year)
     at('2026-02-28T09:30:00Z');
     await scans();
-    expect(runs(wf.id).map((r: any) => r.contact_id)).toContain(leap.id);
+    expect((await runs(wf.id)).map((r: any) => r.contact_id)).toContain(leap.id);
     // next year the same contact runs through again
     at('2027-11-02T09:30:00Z');
     await scans();
-    expect(runs(wf.id).filter((r: any) => r.contact_id === day.id)).toHaveLength(2);
+    expect((await runs(wf.id)).filter((r: any) => r.contact_id === day.id)).toHaveLength(2);
   });
 
   it('starts anniversaries ("Kunde seit") from the creation date, at least N years', async () => {
     const old = await contact();
     const fresh = await contact();
-    t.app.db.run('UPDATE contacts SET created_at = ? WHERE id = ?', '2023-11-02T08:00:00.000Z', old.id);
-    t.app.db.run('UPDATE contacts SET created_at = ? WHERE id = ?', '2026-11-02T08:00:00.000Z', fresh.id);
+    await t.app.db.run('UPDATE contacts SET created_at = ? WHERE id = ?', '2023-11-02T08:00:00.000Z', old.id);
+    await t.app.db.run('UPDATE contacts SET created_at = ? WHERE id = ?', '2026-11-02T08:00:00.000Z', fresh.id);
     const wf = await mk({ type: 'contact.anniversary', config: { time: '09:00' } }, [{ type: 'set_variable', rows: [{ name: 'jahre', value: '{{event.years}}' }] }]);
     at('2026-11-02T10:00:00Z');
     await scans();
-    const r = runs(wf.id).filter((x: any) => x.contact_id === old.id || x.contact_id === fresh.id);
+    const r = (await runs(wf.id)).filter((x: any) => x.contact_id === old.id || x.contact_id === fresh.id);
     expect(r.map((x: any) => [x.contact_id, x.vars.jahre])).toEqual([[old.id, 3]]);
   });
 
@@ -391,38 +392,38 @@ describe('triggers end to end', () => {
     // first look at the schedule only notes the time: nothing runs retroactively
     at('2026-11-02T07:59:30Z'); // 08:59:30 Berlin, Monday
     await scans();
-    expect(runs(wf.id)).toHaveLength(0);
+    expect((await runs(wf.id))).toHaveLength(0);
     at('2026-11-02T08:00:10Z'); // 09:00:10
     await scans();
-    const done = runs(wf.id).filter((r: any) => [a.id, b.id, x.id].includes(r.contact_id));
+    const done = (await runs(wf.id)).filter((r: any) => [a.id, b.id, x.id].includes(r.contact_id));
     expect(done.map((r: any) => r.contact_id).sort()).toEqual([a.id, b.id].sort());
     expect(done[0].vars.k).toBe('2026-11-02T09:00');
     expect(done[0].event.scheduled_for).toBe('2026-11-02T08:00:00.000Z');
     await scans();
-    expect(runs(wf.id).filter((r: any) => r.contact_id === a.id)).toHaveLength(1);
+    expect((await runs(wf.id)).filter((r: any) => r.contact_id === a.id)).toHaveLength(1);
     // Saturday 09:00 does not match
     at('2026-11-07T08:00:10Z');
     await scans();
-    expect(runs(wf.id).filter((r: any) => r.contact_id === a.id)).toHaveLength(1);
+    expect((await runs(wf.id)).filter((r: any) => r.contact_id === a.id)).toHaveLength(1);
     // with re-entry and a cap
     const again = await mk({ type: 'schedule.cron', config: { cron: '*/10 * * * *', tags: ['news'], max: 1 } }, [{ type: 'set_variable', rows: [{ name: 'k', value: '1' }] }], { allow_reentry: true });
     at('2026-11-09T10:00:05Z');
     await scans();
     at('2026-11-09T10:10:05Z');
     await scans();
-    expect(runs(again.id)).toHaveLength(1);
-    expect(runs(again.id)[0].contact_id).toBeTruthy();
+    expect((await runs(again.id))).toHaveLength(1);
+    expect((await runs(again.id))[0].contact_id).toBeTruthy();
     // a catch-up of only ten minutes: a long pause does not replay old minutes
     at('2026-11-10T10:00:05Z');
     await scans();
-    expect(runs(again.id).length).toBeLessThanOrEqual(2);
+    expect((await runs(again.id)).length).toBeLessThanOrEqual(2);
   });
 
   it('handles an invalid schedule quietly and refuses it only when it is used', async () => {
     const wf = await mk({ type: 'schedule.cron', config: { cron: 'kaputt' } });
     at('2026-11-02T08:00:10Z');
     await scans();
-    expect(runs(wf.id)).toHaveLength(0);
+    expect((await runs(wf.id))).toHaveLength(0);
   });
 
   it('abandoned forms: stored only while a workflow listens, never for submitted forms, contact found or created quietly', async () => {
@@ -430,7 +431,7 @@ describe('triggers end to end', () => {
     const beacon = (body: Record<string, unknown>) => t.api.raw(`/api/public/forms/${form.id}/partial`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
     // nobody listens yet
     expect(await beacon({ email: 'vorab@example.com' })).toEqual({ ok: true, tracked: false });
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM wfx_form_partials')!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM wfx_form_partials'))!.n).toBe(0);
     const created: string[] = [];
     t.app.events.on('contact.created', (e) => void created.push(e.data.contactId));
     const wf = await mk({ type: 'form.abandoned', config: { form_id: form.id, minutes: 30 } }, [{ type: 'set_variable', rows: [{ name: 'mail', value: '{{event.partial.email}}' }, { name: 'form', value: '{{event.form.name}}' }] }]);
@@ -438,7 +439,7 @@ describe('triggers end to end', () => {
     expect(await beacon({ email: 'Abbruch@Example.com', first_name: 'Anna', zusatz: 'ignoriert' })).toEqual({ ok: true, tracked: true });
     expect(await beacon({ email: 'kaputt' })).toEqual({ ok: true, tracked: false });
     expect(await beacon({ email: 'fertig@example.com' })).toMatchObject({ tracked: true });
-    const stored = t.app.db.all('SELECT data FROM wfx_form_partials').map((r: any) => JSON.parse(r.data));
+    const stored = (await t.app.db.all('SELECT data FROM wfx_form_partials')).map((r: any) => JSON.parse(r.data));
     expect(stored.find((d: any) => d.email === 'abbruch@example.com')).toEqual({ email: 'abbruch@example.com', first_name: 'Anna' });
     // someone submits properly
     await t.api.raw(`/api/public/forms/${form.id}/submit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'fertig@example.com' }) });
@@ -448,19 +449,19 @@ describe('triggers end to end', () => {
     await beacon({ email: 'bekannt@example.com', first_name: 'Anders' });
     const before = created.length;
     await scans(); // 0 minutes later: not yet
-    expect(runs(wf.id)).toHaveLength(0);
+    expect((await runs(wf.id))).toHaveLength(0);
     at('2026-11-02T10:31:00Z');
-    t.app.db.run('UPDATE wfx_form_partials SET last_at = ?', '2026-11-02T10:00:00.000Z');
+    await t.app.db.run('UPDATE wfx_form_partials SET last_at = ?', '2026-11-02T10:00:00.000Z');
     await scans();
-    const r = runs(wf.id);
+    const r = (await runs(wf.id));
     expect(r).toHaveLength(2); // Anna (new) and Bernd (known); the one who submitted is excluded
-    const anna = t.app.db.get(`SELECT * FROM contacts WHERE email = 'abbruch@example.com'`)!;
+    const anna = (await t.app.db.get(`SELECT * FROM contacts WHERE email = 'abbruch@example.com'`))!;
     expect(JSON.parse(anna.tags)).toContain('formular-abgebrochen');
     expect(created.length).toBe(before); // no "Kontakt angelegt" workflow for the quiet create
-    expect(t.app.db.get('SELECT first_name FROM contacts WHERE id = ?', known.id)!.first_name).toBe('Bernd');
+    expect((await t.app.db.get('SELECT first_name FROM contacts WHERE id = ?', known.id))!.first_name).toBe('Bernd');
     expect(r.find((x: any) => x.contact_id === anna.id)!.vars).toMatchObject({ mail: 'abbruch@example.com', form: 'Kontakt' });
     await scans();
-    expect(runs(wf.id)).toHaveLength(2);
+    expect((await runs(wf.id))).toHaveLength(2);
     // the form page carries the beacon script
     const page = await (await t.api.raw(`/f/${form.id}`)).text();
     expect(page).toContain('/partial');
@@ -470,17 +471,17 @@ describe('triggers end to end', () => {
     const c = await contact();
     const hook = [...t.app.services.pageVisit].pop();
     const vid = 'visitorid00000001';
-    t.app.db.run(`INSERT INTO attribution_visitors (location_id, visitor_id, contact_id, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)`, loc, vid, c.id, new Date().toISOString(), new Date().toISOString());
+    await t.app.db.run(`INSERT INTO attribution_visitors (location_id, visitor_id, contact_id, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)`, loc, vid, c.id, new Date().toISOString(), new Date().toISOString());
     const wf = await mk({ type: 'page.visited', config: { path_contains: '/preise' } }, [{ type: 'set_variable', rows: [{ name: 'seite', value: '{{event.page.name}}' }] }]);
     const ctx = (path: string, cookie?: string) => ({ cookies: cookie ? { [VISITOR_COOKIE]: cookie } : {}, url: new URL(`http://x${path}`) });
     const funnel = { id: 'fn1', name: 'Mein Funnel', location_id: loc };
-    hook(ctx('/p/mein-funnel/preise', signVisitor(t.app.config.secret, vid)), funnel, { id: 'pg1', name: 'Preise', path: '/preise' }, '<html></html>');
-    hook(ctx('/p/mein-funnel/start', signVisitor(t.app.config.secret, vid)), funnel, { id: 'pg2', name: 'Start', path: '/start' }, '<html></html>');
-    hook(ctx('/p/mein-funnel/preise'), funnel, { id: 'pg1', name: 'Preise', path: '/preise' }, '<html></html>'); // unknown visitor
-    hook(ctx('/p/mein-funnel/preise', signVisitor(t.app.config.secret, vid)), funnel, { id: 'pg1', name: 'Preise', path: '/preise' }, '<html></html>'); // within 30 minutes
+    await hook(ctx('/p/mein-funnel/preise', signVisitor(t.app.config.secret, vid)), funnel, { id: 'pg1', name: 'Preise', path: '/preise' }, '<html></html>');
+    await hook(ctx('/p/mein-funnel/start', signVisitor(t.app.config.secret, vid)), funnel, { id: 'pg2', name: 'Start', path: '/start' }, '<html></html>');
+    await hook(ctx('/p/mein-funnel/preise'), funnel, { id: 'pg1', name: 'Preise', path: '/preise' }, '<html></html>'); // unknown visitor
+    await hook(ctx('/p/mein-funnel/preise', signVisitor(t.app.config.secret, vid)), funnel, { id: 'pg1', name: 'Preise', path: '/preise' }, '<html></html>'); // within 30 minutes
     await t.app.events.flush();
-    expect(runs(wf.id)).toHaveLength(1);
-    expect(runs(wf.id)[0].vars.seite).toBe('Preise');
+    expect((await runs(wf.id))).toHaveLength(1);
+    expect((await runs(wf.id))[0].vars.seite).toBe('Preise');
     expect(events.filter((e) => e.type === 'page.visited' && e.data.contactId === c.id)).toHaveLength(2);
   });
 });
@@ -518,7 +519,7 @@ describe('Stripe: payment failed, refunded, subscription ended', () => {
   it('fires payment.failed for a failed invoice payment and for a failed subscription renewal', async () => {
     const c = (await t.api.post('/api/contacts', { first_name: 'Zora', email: 'zora@example.com' })).data;
     const prod = (await t.api.post('/api/products', { name: 'Abo', price_cents: 1000, tax_rate: 0, recurring: 'month' })).data;
-    t.app.db.run(`INSERT INTO stripe_checkouts (id, location_id, kind, product_id, contact_id, mode, amount_cents, currency, status, email, subscription, created_at) VALUES ('cs_x', ?, 'product', ?, ?, 'subscription', 1000, 'EUR', 'paid', 'zora@example.com', 'sub_9', ?)`, loc, prod.id, c.id, new Date().toISOString());
+    await t.app.db.run(`INSERT INTO stripe_checkouts (id, location_id, kind, product_id, contact_id, mode, amount_cents, currency, status, email, subscription, created_at) VALUES ('cs_x', ?, 'product', ?, ?, 'subscription', 1000, 'EUR', 'paid', 'zora@example.com', 'sub_9', ?)`, loc, prod.id, c.id, new Date().toISOString());
     const meta = { location_id: loc, product_id: prod.id };
     const r = await hook({ id: 'evt_f1', type: 'invoice.payment_failed', data: { object: { id: 'in_f1', amount_due: 1000, currency: 'eur', attempt_count: 2, parent: { subscription_details: { subscription: 'sub_9', metadata: meta } } } } });
     expect(r.handled).toBe('payment_failed');
@@ -530,7 +531,7 @@ describe('Stripe: payment failed, refunded, subscription ended', () => {
     expect(wf.status).toBe(200);
     await t.api.patch(`/api/workflows/${wf.data.id}`, { status: 'active' });
     await hook({ id: 'evt_f3', type: 'invoice.payment_failed', data: { object: { id: 'in_f3', amount_due: 1000, currency: 'eur', parent: { subscription_details: { subscription: 'sub_9', metadata: meta } } } } });
-    expect(t.app.db.all('SELECT body FROM notes WHERE contact_id = ?', c.id).map((n: any) => n.body)).toEqual(['Zahlung fehlgeschlagen: 1000']);
+    expect((await t.app.db.all('SELECT body FROM notes WHERE contact_id = ?', c.id)).map((n: any) => n.body)).toEqual(['Zahlung fehlgeschlagen: 1000']);
   });
 
   it('fires payment.failed for a failed async invoice payment', async () => {

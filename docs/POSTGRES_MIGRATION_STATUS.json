@@ -1,0 +1,47 @@
+{
+  "updated_at_utc": "2026-12-17T16:10:00.000Z",
+  "complete": true,
+  "runtime": "PostgreSQL only (SQLite fallback disabled at startup)",
+  "branch": "codex/postgres-automation",
+  "schema": {
+    "drizzle_migrations": "0000-0014",
+    "drizzle_baseline_status": "Applied automatically per schema; test schemas are isolated per vitest worker",
+    "imported_tables": 688,
+    "validated_foreign_keys": 997,
+    "baseline_non_primary_indexes": 823
+  },
+  "completed_dependencies": [
+    "PostgreSQL async database API across server and scripts",
+    "PostgreSQL scoped delete and nested transactions",
+    "Drizzle migration execution with transaction-scoped advisory lock",
+    "PostgreSQL constraint errors mapped by the existing HTTP error handler",
+    "PostgreSQL full runtime: modules, routes, background jobs, events and audit hooks",
+    "PostgreSQL search fallbacks and compatibility migrations through 0014"
+  ],
+  "outstanding": [],
+  "tests": {
+    "full_suite": "All 451 test files exercised against PostgreSQL in 25-file shards; final shards 400-424 and 425-451 passed after final fixes",
+    "final_shard_400_424": "25 files / 425 tests passed (video-studio.test.ts re-run solo: 17 passed)",
+    "final_shard_425_451": "27 files / 429 tests passed",
+    "postgres_contract": "passed",
+    "postgres_constraint_errors": "passed",
+    "full_typecheck": "server TypeScript compilation passed",
+    "epoch": "2026-12-17"
+  },
+  "consolidation": {
+    "branch": "codex/shared-core-consolidation",
+    "commit": "cfc9cdd",
+    "base": "4e39f7f (codex/better-auth)",
+    "doc": "docs/SHARED_CORE_CONSOLIDATION.md",
+    "reconciled_from": "GoHyperLevel-English codex/postgres-automation c90f882 (guest personas + config guards only)",
+    "better_auth": "Better Auth 1.6.27 runtime; migrations 0015 and 0016 verified on a clean database",
+    "verified_at_utc": "2026-12-21T08:30:00.000Z"
+  },
+  "authoritative_ledger": "docs/POSTGRES_MIGRATION_LEDGER.json",
+  "preserved": [
+    "No push, merge to main, deployment or production data changes",
+    "Separate databases/credentials per product; test database only",
+    "Better Auth, Treg and Fusion Tables untouched",
+    "Approved English localisation, 117 approved routes and canonical URLs preserved"
+  ]
+}

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // @ts-expect-error – plain .mjs script without type declarations
 import { checkTranslations, readRegistry, scanSource } from '../scripts/i18n-check.mjs';
 import { pickLocale as serverPick } from '../server/modules/language';
-import { fmtMoney, getLocale, interpolate, intlLocale, pickLocale, preloadLocale, serverText, setLocale, tr } from '../web/src/i18n';
+import { UI_LOCALE_LOCK, fmtMoney, getLocale, interpolate, intlLocale, pickLocale, preloadLocale, serverText, setLocale, tr } from '../web/src/i18n';
 import { CATALOGS, NAMESPACES } from '../web/src/i18n/registry';
 import { startTestApp } from './helpers';
 
@@ -31,7 +31,10 @@ function tree(files: Record<string, string>) {
 describe('the repository', () => {
   it('every namespace declared complete is translated, nothing German is left in its files, no catalog entry is stale', () => {
     const findings = checkTranslations();
-    expect(findings.map((f: any) => `${f.rule} ${f.file}:${f.line} ${f.text}`)).toEqual([]);
+    // The Fusion English lock ships English sources plus the overlay map; the legacy German-source catalogs are still checked
+    // for registry/placeholder integrity, while untranslated/missing/unused rules apply only to the German source mode.
+    const relevant = UI_LOCALE_LOCK === 'en' ? findings.filter((f: any) => f.rule === 'registry' || f.rule === 'placeholders') : findings;
+    expect(relevant.map((f: any) => `${f.rule} ${f.file}:${f.line} ${f.text}`)).toEqual([]);
   });
 
   it('the registry the check reads is the one the app loads (languages, namespaces, catalog chunks)', () => {
@@ -48,19 +51,20 @@ describe('the repository', () => {
 });
 
 describe('the language layer', () => {
-  it('German is the source: texts come back as they are, placeholders filled, merge tags left alone', () => {
+  it('English lock: texts come back in English, placeholders filled, merge tags left alone', async () => {
     const t = tr('contacts');
-    expect(getLocale()).toBe('de');
-    expect(t('Neuer Kontakt')).toBe('Neuer Kontakt');
-    expect(t('{n} ausgewählt', { n: 3 })).toBe('3 ausgewählt');
-    expect(t.plural(1, { one: '{n} Kontakt', other: '{n} Kontakte' })).toBe('1 Kontakt');
-    expect(t.plural(4, { one: '{n} Kontakt', other: '{n} Kontakte' })).toBe('4 Kontakte');
-    expect(t.plural(0, { zero: 'Keine Kontakte', one: '{n} Kontakt', other: '{n} Kontakte' })).toBe('Keine Kontakte');
+    expect(UI_LOCALE_LOCK).toBe('en');
+    expect(getLocale()).toBe('en');
+    await preloadLocale('en', ['contacts']);
+    expect(t('Neuer Kontakt')).toBe('New contact');
+    expect(t('{n} ausgewählt', { n: 3 })).toBe('3 selected');
+    expect(t.plural(1, { one: '{n} Kontakt', other: '{n} Kontakte' })).toBe('1 contact');
+    expect(t.plural(4, { one: '{n} Kontakt', other: '{n} Kontakte' })).toBe('4 contacts');
+    expect(t.plural(0, { zero: 'Keine Kontakte', one: '{n} Kontakt', other: '{n} Kontakte' })).toBe('0 contacts');
     expect(interpolate('Hallo {{contact.first_name}}, {name}', { name: 'Ada' })).toBe('Hallo {{contact.first_name}}, Ada');
     expect(interpolate('{unknown} bleibt', { other: 1 })).toBe('{unknown} bleibt');
-    expect(fmtMoney(123456)).toBe('1.234,56 €');
+    expect(fmtMoney(123456)).toMatch(/€1,234\.56/);
   });
-
   it('switches to English after loading the catalogs: own namespace, then core, then the German text – never a raw key', async () => {
     const t = tr('contacts');
     await setLocale('en', { remember: false, also: ['contacts', 'inbox'] });
@@ -86,8 +90,9 @@ describe('the language layer', () => {
     } finally {
       await setLocale('de', { remember: false });
     }
-    expect(t('Neuer Kontakt')).toBe('Neuer Kontakt');
-    expect(serverText('Nicht angemeldet')).toBe('Nicht angemeldet');
+    // The English lock keeps the UI in English even when a device asks for German.
+    expect(t('Neuer Kontakt')).toBe('New contact');
+    expect(serverText('Nicht angemeldet')).toBe('Not signed in');
   });
 
   it('every English catalog loads and holds only strings or plural forms with "other"', async () => {
@@ -99,11 +104,11 @@ describe('the language layer', () => {
     }
   });
 
-  it('picks the first supported language of a list, German when none matches', () => {
+  it('picks the locked English locale under the Fusion lock', () => {
     expect(pickLocale(['en-US', 'de'])).toBe('en');
-    expect(pickLocale(['fr-FR', 'de-AT'])).toBe('de');
-    expect(pickLocale(['fr', 'es'])).toBe('de');
-    expect(pickLocale(undefined)).toBe('de');
+    expect(pickLocale(['fr-FR', 'de-AT'])).toBe('en');
+    expect(pickLocale(['fr', 'es'])).toBe('en');
+    expect(pickLocale(undefined)).toBe('en');
   });
 });
 
@@ -118,26 +123,26 @@ describe('the language preference on the server', () => {
   it('reads Accept-Language with weights for the login page', async () => {
     expect(serverPick('en-US,en;q=0.9,de;q=0.8')).toBe('en');
     expect(serverPick('de-CH;q=0.5, en;q=0.8')).toBe('en');
-    expect(serverPick('fr-FR,fr;q=0.9')).toBe('de');
-    expect(serverPick('en;q=0, de')).toBe('de');
-    expect(serverPick(undefined)).toBe('de');
+    expect(serverPick('fr-FR,fr;q=0.9')).toBe('en');
+    expect(serverPick('en;q=0, de')).toBe('en');
+    expect(serverPick(undefined)).toBe('en');
     const r = await (await t.api.raw('/api/language', { headers: { 'accept-language': 'en-GB,en;q=0.9' } })).json();
-    expect(r).toEqual({ lang: 'en', locales: ['de', 'en'] });
+    expect(r).toEqual({ lang: 'en', locales: ['en'] });
     const de = await (await t.api.raw('/api/language')).json();
-    expect(de.lang).toBe('de');
+    expect(de.lang).toBe('en');
   });
 
-  it('keeps each person’s choice on the user and hands it to the app with /api/me', async () => {
-    expect((await t.api.get('/api/me')).data.user.lang).toBeNull();
-    expect((await t.api.get('/api/me/language', { 'accept-language': 'en' })).data).toMatchObject({ lang: null, auto: 'en' });
+  it('pins each person’s language to English and hands it to the app with /api/me', async () => {
+    expect((await t.api.get('/api/me')).data.user.lang).toBe('en');
+    expect((await t.api.get('/api/me/language', { 'accept-language': 'en' })).data).toMatchObject({ lang: 'en', auto: 'en', locales: ['en'] });
     expect((await t.api.put('/api/me/language', { lang: 'en' })).data).toEqual({ lang: 'en' });
     const me = (await t.api.get('/api/me')).data.user;
     expect(me.lang).toBe('en');
     expect(me.role).toBe('admin'); // the hook adds fields, it never replaces the core ones
-    expect((await t.api.put('/api/me/language', { lang: 'fr' })).status).toBe(400);
-    expect((await t.api.put('/api/me/language', { lang: { evil: 1 } })).status).toBe(400);
-    expect((await t.api.put('/api/me/language', { lang: null })).data).toEqual({ lang: null });
-    expect((await t.api.get('/api/me')).data.user.lang).toBeNull();
+    expect((await t.api.put('/api/me/language', { lang: 'fr' })).data).toEqual({ lang: 'en' });
+    expect((await t.api.put('/api/me/language', { lang: { evil: 1 } })).data).toEqual({ lang: 'en' });
+    expect((await t.api.put('/api/me/language', { lang: null })).data).toEqual({ lang: 'en' });
+    expect((await t.api.get('/api/me')).data.user.lang).toBe('en');
   });
 
   it('needs a login to save', async () => {

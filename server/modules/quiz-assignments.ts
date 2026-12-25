@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Module } from '../core/app.js';
@@ -82,32 +83,32 @@ export const quizAssignmentsModule: Module = {
     // The submissions go with the contact (foreign key) – their uploaded files are deleted with it (erase or plain delete).
     app.services.contactFiles = [
       ...(app.services.contactFiles ?? []),
-      (_a: unknown, loc: string, cid: string) =>
-        db.all<{ file_path: string }>(`SELECT file_path FROM assignment_submissions WHERE location_id = ? AND contact_id = ? AND file_path != ''`, loc, cid).map((s) => join(dir, s.file_path.replace(/[^\w.-]/g, ''))),
+      async (_a: unknown, loc: string, cid: string) =>
+        (await db.all<{ file_path: string }>(`SELECT file_path FROM assignment_submissions WHERE location_id = ? AND contact_id = ? AND file_path != ''`, loc, cid)).map((s) => join(dir, s.file_path.replace(/[^\w.-]/g, ''))),
     ];
     // Files arrive base64 in a form post: 5 MB become about 7 MB.
     app.services.bodyLimits = [...(app.services.bodyLimits ?? []), { match: (m: string, p: string) => m === 'POST' && /^\/portal\/[^/]+\/c\/[^/]+\/[^/]+\/aufgabe$/.test(p), bytes: 9 * 1024 * 1024 }];
 
-    const assignmentOf = (loc: string, aid: string) => db.get<AssignmentRow>('SELECT * FROM assignments WHERE id = ? AND location_id = ?', aid, loc);
-    const mustAssignment = (ctx: Ctx) => {
-      const a = assignmentOf(ctx.locationId, ctx.params.id);
-      if (!a) throw notFound('Aufgabe nicht gefunden');
+    const assignmentOf = async (loc: string, aid: string) => (await db.get<AssignmentRow>('SELECT * FROM assignments WHERE id = ? AND location_id = ?', aid, loc));
+    const mustAssignment = async (ctx: Ctx) => {
+      const a = (await assignmentOf(ctx.locationId, ctx.params.id));
+      if (!a) throw notFound('Task not found');
       return a;
     };
-    const out = (a: AssignmentRow) => {
-      const stats = db.get<any>(`SELECT COUNT(*) AS submissions, SUM(status = 'submitted') AS waiting, SUM(status = 'passed') AS passed FROM assignment_submissions WHERE assignment_id = ?`, a.id)!;
+    const out = async (a: AssignmentRow) => {
+      const stats = (await db.get<any>(`SELECT COUNT(*) AS submissions, SUM(status = 'submitted') AS waiting, SUM(status = 'passed') AS passed FROM assignment_submissions WHERE assignment_id = ?`, a.id))!;
       return {
         ...a,
         pass_required: !!a.pass_required,
         gate: !!a.gate,
-        lesson_title: db.get<any>('SELECT title FROM course_lessons WHERE id = ?', a.lesson_id)?.title ?? '',
-        course_title: db.get<any>('SELECT title FROM courses WHERE id = ?', a.course_id)?.title ?? '',
+        lesson_title: (await db.get<any>('SELECT title FROM course_lessons WHERE id = ?', a.lesson_id))?.title ?? '',
+        course_title: (await db.get<any>('SELECT title FROM courses WHERE id = ?', a.course_id))?.title ?? '',
         stats: { submissions: Number(stats.submissions) || 0, waiting: Number(stats.waiting) || 0, passed: Number(stats.passed) || 0 },
       };
     };
     const fields = (b: any, cur?: AssignmentRow) => {
       const kind = b.kind ?? cur?.kind ?? 'both';
-      if (!['text', 'file', 'both'].includes(kind)) throw bad('Abgabe: text, file oder both');
+      if (!['text', 'file', 'both'].includes(kind)) throw bad('Submission: text, file or both');
       return { kind, pass_required: b.pass_required === undefined ? (cur?.pass_required ?? 1) : b.pass_required ? 1 : 0, gate: b.gate === undefined ? (cur?.gate ?? 1) : b.gate ? 1 : 0 };
     };
 
@@ -127,8 +128,8 @@ export const quizAssignmentsModule: Module = {
         label: 'Assignment marked',
         category: 'content',
         summary: 'The course tutor has marked an assignment (pass, fail, please revise).',
-        doc: '{{event.status}} is ‘passed’, ‘failed’ or ‘revision’; {{event.feedback}} is the feedback.',
-        fields: [{ key: 'course_id', label: 'For course purposes only', type: 'text' }, { key: 'status', label: 'Result only', type: 'select', options: [['passed', 'bestanden'], ['failed', 'nicht bestanden'], ['revision', 'revise']] }],
+        doc: '{{event.status}} is ‘passed’, ‘failed’ or ‘retake’; {{event.feedback}} is the feedback.',
+        fields: [{ key: 'course_id', label: 'For course purposes only', type: 'text' }, { key: 'status', label: 'Result only', type: 'select', options: [['passed', 'bestanden'], ['failed', 'failed'], ['revision', 'revise']] }],
         sample: { assignmentId: 'a1', courseId: 'k1', assignment: { id: 'a1', title: 'Konzept abgeben' }, course: { id: 'k1', title: 'Online-Kurs' }, status: 'passed', feedback: 'Very good!' },
         keywords: 'assignment checked feedback passed revise',
       },
@@ -140,61 +141,61 @@ export const quizAssignmentsModule: Module = {
     };
 
     // --- admin API ---------------------------------------------------------------------------------------------
-    router.get('/api/assignments', 'location', (ctx) => {
+    router.get('/api/assignments', 'location', async (ctx) => {
       const cid = ctx.query.get('course_id');
-      return db.all<AssignmentRow>(`SELECT * FROM assignments WHERE location_id = ? ${cid ? 'AND course_id = ?' : ''} ORDER BY created_at DESC`, ctx.locationId, ...(cid ? [cid] : [])).map(out);
+      return (await asyncMap((await db.all<AssignmentRow>(`SELECT * FROM assignments WHERE location_id = ? ${cid ? 'AND course_id = ?' : ''} ORDER BY created_at DESC`, ctx.locationId, ...(cid ? [cid] : []))), out));
     });
-    router.post('/api/assignments', 'location', (ctx) => {
+    router.post('/api/assignments', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const course = getCourse(app, ctx.locationId, String(b.course_id ?? ''));
-      if (!course) throw notFound('Kurs nicht gefunden');
-      const lesson = db.get<any>('SELECT * FROM course_lessons WHERE id = ? AND course_id = ? AND location_id = ?', String(b.lesson_id ?? ''), course.id, ctx.locationId);
-      if (!lesson) throw notFound('Lektion nicht gefunden');
-      if (db.get('SELECT 1 FROM assignments WHERE lesson_id = ?', lesson.id)) throw bad('Diese Lektion hat schon eine Aufgabe');
-      if (db.get('SELECT 1 FROM quizzes WHERE lesson_id = ?', lesson.id)) throw bad('Diese Lektion hat schon ein Quiz – eine Aufgabe bitte an einer anderen Lektion anlegen');
-      const row = { id: id(), location_id: ctx.locationId, course_id: course.id, lesson_id: lesson.id, title: str(b.title, 'Titel', { max: 160 }) || lesson.title, instructions: str(b.instructions, 'Anleitung', { max: 10_000 }), ...fields(b), created_at: now(), updated_at: now() };
-      db.insert('assignments', row);
-      return out(assignmentOf(ctx.locationId, row.id)!);
+      const course = (await getCourse(app, ctx.locationId, String(b.course_id ?? '')));
+      if (!course) throw notFound('Course not found');
+      const lesson = (await db.get<any>('SELECT * FROM course_lessons WHERE id = ? AND course_id = ? AND location_id = ?', String(b.lesson_id ?? ''), course.id, ctx.locationId));
+      if (!lesson) throw notFound('Lesson not found');
+      if ((await db.get('SELECT 1 FROM assignments WHERE lesson_id = ?', lesson.id))) throw bad('This lesson already has an exercise');
+      if ((await db.get('SELECT 1 FROM quizzes WHERE lesson_id = ?', lesson.id))) throw bad('This lesson already has a quiz – please create a new exercise for a different lesson');
+      const row = { id: id(), location_id: ctx.locationId, course_id: course.id, lesson_id: lesson.id, title: str(b.title, 'Title', { max: 160 }) || lesson.title, instructions: str(b.instructions, 'Instructions', { max: 10_000 }), ...fields(b), created_at: now(), updated_at: now() };
+      await db.insert('assignments', row);
+      return (await out((await assignmentOf(ctx.locationId, row.id))!));
     });
     router.post('/api/assignments/submissions/:id/review', 'location', async (ctx) => {
-      const s = db.get<SubmissionRow>('SELECT * FROM assignment_submissions WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-      if (!s) throw notFound('Abgabe nicht gefunden');
+      const s = (await db.get<SubmissionRow>('SELECT * FROM assignment_submissions WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
+      if (!s) throw notFound('Tax not found');
       const status = String(ctx.body?.status ?? '');
-      if (!['passed', 'failed', 'revision'].includes(status)) throw bad('Ergebnis: passed, failed oder revision');
-      if (s.status !== 'submitted') throw bad('Diese Abgabe ist schon bewertet');
-      return review(s, status as 'passed' | 'failed' | 'revision', str(ctx.body?.feedback, 'Rückmeldung', { max: 5000 }), ctx.user?.name ?? 'API', ctx);
+      if (!['passed', 'failed', 'revision'].includes(status)) throw bad('Result: passed, failed or revision');
+      if (s.status !== 'submitted') throw bad('This submission has already been assessed');
+      return (await review(s, status as 'passed' | 'failed' | 'revision', str(ctx.body?.feedback, 'Feedback', { max: 5000 }), ctx.user?.name ?? 'API', ctx));
     });
-    router.get('/api/assignments/submissions/:id/file', 'location', (ctx): RawResult => {
-      const s = db.get<SubmissionRow>('SELECT * FROM assignment_submissions WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-      if (!s?.file_path) throw notFound('Keine Datei');
+    router.get('/api/assignments/submissions/:id/file', 'location', async (ctx): Promise<RawResult> => {
+      const s = (await db.get<SubmissionRow>('SELECT * FROM assignment_submissions WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
+      if (!s?.file_path) throw notFound('No file');
       return fileResult(s);
     });
-    router.get('/api/assignments/:id/submissions', 'location', (ctx) => {
-      const a = mustAssignment(ctx);
-      return db
-        .all<any>(`SELECT s.*, c.first_name, c.last_name, c.email FROM assignment_submissions s LEFT JOIN contacts c ON c.id = s.contact_id WHERE s.assignment_id = ? ORDER BY s.submitted_at DESC LIMIT 300`, a.id)
+    router.get('/api/assignments/:id/submissions', 'location', async (ctx) => {
+      const a = (await mustAssignment(ctx));
+      return (await db
+        .all<any>(`SELECT s.*, c.first_name, c.last_name, c.email FROM assignment_submissions s LEFT JOIN contacts c ON c.id = s.contact_id WHERE s.assignment_id = ? ORDER BY s.submitted_at DESC LIMIT 300`, a.id))
         .map((s) => ({ ...s, file_path: undefined, has_file: !!s.file_path, contact: { id: s.contact_id, name: [s.first_name, s.last_name].filter(Boolean).join(' ') || s.email || '' }, first_name: undefined, last_name: undefined, email: undefined }));
     });
-    router.get('/api/assignments/:id', 'location', (ctx) => out(mustAssignment(ctx)));
-    router.put('/api/assignments/:id', 'location', (ctx) => {
-      const a = mustAssignment(ctx);
+    router.get('/api/assignments/:id', 'location', async (ctx) => (await out((await mustAssignment(ctx)))));
+    router.put('/api/assignments/:id', 'location', async (ctx) => {
+      const a = (await mustAssignment(ctx));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { ...fields(b, a), updated_at: now() };
-      if (b.title !== undefined) patch.title = str(b.title, 'Titel', { required: true, max: 160 });
-      if (b.instructions !== undefined) patch.instructions = str(b.instructions, 'Anleitung', { max: 10_000 });
-      db.update('assignments', a.id, patch, ctx.locationId);
-      return out(assignmentOf(ctx.locationId, a.id)!);
+      if (b.title !== undefined) patch.title = str(b.title, 'Title', { required: true, max: 160 });
+      if (b.instructions !== undefined) patch.instructions = str(b.instructions, 'Instructions', { max: 10_000 });
+      await db.update('assignments', a.id, patch, ctx.locationId);
+      return (await out((await assignmentOf(ctx.locationId, a.id))!));
     });
-    router.delete('/api/assignments/:id', 'location', (ctx) => {
-      const a = mustAssignment(ctx);
-      db.run('DELETE FROM assignments WHERE id = ?', a.id);
+    router.delete('/api/assignments/:id', 'location', async (ctx) => {
+      const a = (await mustAssignment(ctx));
+      await db.run('DELETE FROM assignments WHERE id = ?', a.id);
       return { ok: true };
     });
 
     // --- files ---------------------------------------------------------------------------------------------------
     function fileResult(s: SubmissionRow): RawResult {
       const path = join(dir, s.file_path);
-      if (!/^[A-Za-z0-9]{10,40}\.[a-z0-9]{2,5}$/.test(s.file_path) || !existsSync(path)) throw notFound('Datei nicht mehr vorhanden');
+      if (!/^[A-Za-z0-9]{10,40}\.[a-z0-9]{2,5}$/.test(s.file_path) || !existsSync(path)) throw notFound('File no longer available');
       const name = (s.file_name || 'abgabe').replace(/[^\w.\- ()äöüÄÖÜß]/g, '_');
       return { __raw: true, status: 200, headers: { 'content-type': s.file_mime, 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" }, body: readFileSync(path) };
     }
@@ -202,12 +203,12 @@ export const quizAssignmentsModule: Module = {
     /** A data: URL from the browser → a checked file on disk. */
     function storeFile(data: unknown, name: unknown): { file: string; mime: string; name: string } {
       const m = String(data ?? '').match(/^data:([\w/+.-]+);base64,([A-Za-z0-9+/=]+)$/);
-      if (!m) throw bad('Datei konnte nicht gelesen werden');
+      if (!m) throw bad('The file could not be read');
       const mime = m[1];
-      if (!FILE_TYPES.includes(mime)) throw bad('Erlaubt: PDF, PNG, JPG, ZIP, Word, Excel, PowerPoint, Text');
+      if (!FILE_TYPES.includes(mime)) throw bad('Accepted formats: PDF, PNG, JPG, ZIP, Word, Excel, PowerPoint, Text');
       const buf = Buffer.from(m[2], 'base64');
-      if (buf.length > FILE_MAX) throw bad('Die Datei ist größer als 5 MB');
-      if (!buf.length || !contentMatches(mime, buf)) throw bad('Der Dateiinhalt passt nicht zum Dateityp');
+      if (buf.length > FILE_MAX) throw bad('The file is larger than 5 MB');
+      if (!buf.length || !contentMatches(mime, buf)) throw bad('The file contents do not match the file type');
       mkdirSync(dir, { recursive: true });
       const file = `${id(20)}${extFor(mime)}`;
       writeFileSync(join(dir, file), buf);
@@ -215,63 +216,63 @@ export const quizAssignmentsModule: Module = {
     }
 
     // --- handing in and reviewing ---------------------------------------------------------------------------------------
-    const submissionsOf = (assignmentId: string, contactId: string) => db.all<SubmissionRow>('SELECT * FROM assignment_submissions WHERE assignment_id = ? AND contact_id = ? ORDER BY attempt_no', assignmentId, contactId);
-    function standing(a: AssignmentRow, contactId: string) {
-      const list = submissionsOf(a.id, contactId);
+    const submissionsOf = async (assignmentId: string, contactId: string) => (await db.all<SubmissionRow>('SELECT * FROM assignment_submissions WHERE assignment_id = ? AND contact_id = ? ORDER BY attempt_no', assignmentId, contactId));
+    async function standing(a: AssignmentRow, contactId: string) {
+      const list = (await submissionsOf(a.id, contactId));
       const last = list.at(-1);
       const passed = list.some((s) => s.status === 'passed');
       return { list, last, passed, waiting: last?.status === 'submitted', canSubmit: !passed && last?.status !== 'submitted' };
     }
 
-    function submit(a: AssignmentRow, enrollmentId: string, contactId: string, input: { text: string; data?: unknown; fileName?: unknown }): SubmissionRow {
-      const st = standing(a, contactId);
-      if (st.passed) throw bad('Diese Aufgabe ist schon bestanden.');
-      if (st.waiting) throw bad('Deine Abgabe wird noch geprüft.');
+    async function submit(a: AssignmentRow, enrollmentId: string, contactId: string, input: { text: string; data?: unknown; fileName?: unknown }): Promise<SubmissionRow> {
+      const st = (await standing(a, contactId));
+      if (st.passed) throw bad('This task has already been completed.');
+      if (st.waiting) throw bad('Your submission is still being reviewed.');
       const text = String(input.text ?? '').trim().slice(0, 20_000);
       const hasFile = !!String(input.data ?? '');
-      if (a.kind === 'text' && !text) throw bad('Bitte einen Text eingeben.');
-      if (a.kind === 'file' && !hasFile) throw bad('Bitte eine Datei auswählen.');
-      if (a.kind === 'both' && !text && !hasFile) throw bad('Bitte einen Text eingeben oder eine Datei auswählen.');
+      if (a.kind === 'text' && !text) throw bad('Please enter some text.');
+      if (a.kind === 'file' && !hasFile) throw bad('Please select a file.');
+      if (a.kind === 'both' && !text && !hasFile) throw bad('Please enter some text or select a file.');
       const f = hasFile && a.kind !== 'text' ? storeFile(input.data, input.fileName) : undefined;
       const row = { id: id(), location_id: a.location_id, assignment_id: a.id, enrollment_id: enrollmentId, contact_id: contactId, attempt_no: st.list.length + 1, text: a.kind === 'file' ? '' : text, file_name: f?.name ?? '', file_mime: f?.mime ?? '', file_path: f?.file ?? '', status: 'submitted', feedback: '', reviewer: '', submitted_at: now(), reviewed_at: null };
-      db.insert('assignment_submissions', row);
-      const course = getCourse(app, a.location_id, a.course_id);
-      logActivity(app, a.location_id, contactId, 'assignment.submitted', `Task ‘${a.title}’ submitted (${course?.title ?? ''}, submission ${row.attempt_no})`);
+      await db.insert('assignment_submissions', row);
+      const course = (await getCourse(app, a.location_id, a.course_id));
+      await logActivity(app, a.location_id, contactId, 'assignment.submitted', `Task ‘${a.title}’ submitted (${course?.title ?? ''}, submission ${row.attempt_no})`);
       app.events.emit(a.location_id, 'assignment.submitted', { contactId, assignmentId: a.id, courseId: a.course_id, assignment: { id: a.id, title: a.title }, course: { id: a.course_id, title: course?.title ?? '' }, attempt: row.attempt_no, submissionId: row.id });
-      void Promise.resolve(app.services.pushNotify?.({ locationId: a.location_id, kind: 'courses', title: 'Task awaiting review', body: a.title, url: '/app/quizzes/reviews', tag: `assignment-${row.id}` })).catch(() => undefined);
+      void Promise.resolve((await app.services.pushNotify?.({ locationId: a.location_id, kind: 'courses', title: 'Task awaiting review', body: a.title, url: '/app/quizzes/reviews', tag: `assignment-${row.id}` }))).catch(() => undefined);
       return row as SubmissionRow;
     }
 
     async function review(s: SubmissionRow, status: 'passed' | 'failed' | 'revision', feedback: string, by: string, ctx?: Ctx) {
-      const a = assignmentOf(s.location_id, s.assignment_id)!;
-      db.run('UPDATE assignment_submissions SET status = ?, feedback = ?, reviewer = ?, reviewed_at = ? WHERE id = ?', status, feedback, by, now(), s.id);
-      const course = getCourse(app, a.location_id, a.course_id);
-      if (status === 'passed') completeLesson(app, s.enrollment_id, a.lesson_id);
-      logActivity(app, a.location_id, s.contact_id, 'assignment.reviewed', `Task ‘${a.title}’: ${status === 'passed' ? 'bestanden' : status === 'failed' ? 'nicht bestanden' : 'Please revise'}`);
+      const a = (await assignmentOf(s.location_id, s.assignment_id))!;
+      await db.run('UPDATE assignment_submissions SET status = ?, feedback = ?, reviewer = ?, reviewed_at = ? WHERE id = ?', status, feedback, by, now(), s.id);
+      const course = (await getCourse(app, a.location_id, a.course_id));
+      if (status === 'passed') await completeLesson(app, s.enrollment_id, a.lesson_id);
+      await logActivity(app, a.location_id, s.contact_id, 'assignment.reviewed', `Task ‘${a.title}’: ${status === 'passed' ? 'bestanden' : status === 'failed' ? 'nicht bestanden' : 'Please revise'}`);
       app.events.emit(a.location_id, 'assignment.reviewed', { contactId: s.contact_id, assignmentId: a.id, courseId: a.course_id, assignment: { id: a.id, title: a.title }, course: { id: a.course_id, title: course?.title ?? '' }, status, feedback, attempt: s.attempt_no, submissionId: s.id });
-      auditLog(app, ctx, a.location_id, 'assignment.review', `Task ‘${a.title}’ assessed: ${status}`, s.id, ctx ? undefined : by);
+      await auditLog(app, ctx, a.location_id, 'assignment.review', `Task ‘${a.title}’ assessed: ${status}`, s.id, ctx ? undefined : by);
       void sendToContact(app, a.location_id, {
         contactId: s.contact_id,
         channel: 'email',
         subject: `Feedback on your task ‘${a.title}’`,
-        body: `Hallo ${getContact(app, a.location_id, s.contact_id)?.first_name || ''},\n\ndeine Abgabe zu „${a.title}“ wurde geprüft: ${status === 'passed' ? 'Passed – congratulations!' : status === 'failed' ? 'Unfortunately, it failed.' : 'Please revise them once more.'}${feedback ? `\n\nRückmeldung:\n${feedback}` : ''}\n\nZur Lektion: ${portalUrl(app, a.location_id)}/c/${encodeURIComponent(course?.slug ?? '')}/${encodeURIComponent(a.lesson_id)}\n\n${app.location(a.location_id)?.name ?? ''}`,
+        body: `Hallo ${(await getContact(app, a.location_id, s.contact_id))?.first_name || ''},\n\ndeine Abgabe zu „${a.title}“ wurde geprüft: ${status === 'passed' ? 'Passed – congratulations!' : status === 'failed' ? 'Unfortunately, it failed.' : 'Please revise them once more.'}${feedback ? `\n\nRückmeldung:\n${feedback}` : ''}\n\nZur Lektion: ${(await portalUrl(app, a.location_id))}/c/${encodeURIComponent(course?.slug ?? '')}/${encodeURIComponent(a.lesson_id)}\n\n${(await app.location(a.location_id))?.name ?? ''}`,
         source: 'Kurse',
         ignoreDnd: true,
       }).catch(() => undefined);
-      return db.get('SELECT * FROM assignment_submissions WHERE id = ?', s.id);
+      return (await db.get('SELECT * FROM assignment_submissions WHERE id = ?', s.id));
     }
 
-    app.services.assignmentReviews = (loc: string) =>
-      db
+    app.services.assignmentReviews = async (loc: string) =>
+      (await db
         .all<any>(
           `SELECT s.id, s.attempt_no, s.text, s.file_name, s.submitted_at, s.contact_id, a.id AS assignment_id, a.title, co.title AS course_title, c.first_name, c.last_name, c.email
            FROM assignment_submissions s JOIN assignments a ON a.id = s.assignment_id JOIN courses co ON co.id = a.course_id LEFT JOIN contacts c ON c.id = s.contact_id
            WHERE s.location_id = ? AND s.status = 'submitted' ORDER BY s.submitted_at LIMIT 200`,
           loc,
-        )
+        ))
         .map((s) => ({ id: s.id, assignment_id: s.assignment_id, assignment_title: s.title, course_title: s.course_title, attempt_no: s.attempt_no, text: String(s.text).slice(0, 2000), file_name: s.file_name, submitted_at: s.submitted_at, contact: { id: s.contact_id, name: [s.first_name, s.last_name].filter(Boolean).join(' ') || s.email || '' } }));
-    app.services.assignmentGates = (courseId: string) => db.all<{ lesson_id: string }>('SELECT lesson_id FROM assignments WHERE course_id = ? AND gate = 1', courseId).map((r) => r.lesson_id);
-    app.services.lessonCompleteBlock = [...(app.services.lessonCompleteBlock ?? []), (_s: any, l: { id: string }) => !!db.get('SELECT 1 FROM assignments WHERE lesson_id = ? AND pass_required = 1', l.id)];
+    app.services.assignmentGates = async (courseId: string) => (await db.all<{ lesson_id: string }>('SELECT lesson_id FROM assignments WHERE course_id = ? AND gate = 1', courseId)).map((r) => r.lesson_id);
+    app.services.lessonCompleteBlock = [...(app.services.lessonCompleteBlock ?? []), async (_s: any, l: { id: string }) => !!(await db.get('SELECT 1 FROM assignments WHERE lesson_id = ? AND pass_required = 1', l.id))];
 
     app.services.assignmentKit = { assignmentOf, standing, submit, review, fileResult };
   },

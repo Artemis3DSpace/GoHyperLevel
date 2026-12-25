@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './styles.css';
 import './theme/theme.css';
 import { api, currentLocation, name, setLocation } from './api';
+import { ScopedQueryProvider } from './query-foundation';
 import { BASE, ConfirmHost, Toasts, navigate, useFocusLayer, useRoute } from './ui';
 // UI language (docs/translating.md): German texts are the message ids; the English catalogs are chunks of their own.
 import { useLocale, useT, type TFn } from './i18n';
@@ -129,6 +130,8 @@ const { PluginPage } = lazyPages(() => import('./werkstatt/PluginFrame'), 'Plugi
 const { BuildLayer } = lazyPages(() => import('./werkstatt/Build'), 'BuildLayer');
 const { MarktplatzPage } = lazyPages(() => import('./werkstatt/Marktplatz'), 'MarktplatzPage');
 const { WerkstattPage } = lazyPages(() => import('./werkstatt/Werkstatt'), 'WerkstattPage');
+import { GTM_NAV } from './gtm/nav';
+import { GTM_ROUTE_PAGES, IntelligencePage, TregSurfacePage, FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage, DataEnrichment, GtmLists } from './gtm/routes';
 
 // The Canvas (editor + renderer, its own CSS) is a chunk of its own, loaded only when someone opens it.
 const { CanvasPage } = lazyPages(() => import('./canvas/CanvasPage').then((m) => ({ CanvasPage: m.default })), 'CanvasPage');
@@ -137,6 +140,7 @@ const { CanvasPage } = lazyPages(() => import('./canvas/CanvasPage').then((m) =>
 type NavItem = [string, IconName, string, string];
 const NAV: (['group', string] | NavItem)[] = [
   ['dashboard', 'dashboard', 'Dashboard', 'dashboard'],
+  ...GTM_NAV,
   ['boards', 'boards', 'Boards', 'dashboard'],
   ['workspace', 'workspace', 'Workspace', 'dashboard'],
   ['reports', 'reports', 'Reports', 'dashboard'],
@@ -222,6 +226,7 @@ const ROUTE_PAGES: Record<string, unknown[]> = {
   community: [Community], invoices: [Invoices], contracts: [Contracts], products: [Products], affiliates: [Affiliates], calc: [Calc], webinars: [Webinars], reviews: [Reviews], 'payment-plans': [PaymentPlans], collections: [Collections], dunning: [Collections], sepa: [Sepa], shop: [Shop], 'gift-cards': [GiftCards], quizzes: [Quizzes], 'comment-dm': [CommentDm],
   accounting: [Accounting], inventory: [Inventory], personal: [Hr], focus: [FocusPage],
   agents: [AgentsPage], trash: [Trash], canvas: [CanvasPage], workshop: [WerkstattPage], werkstatt: [WerkstattPage], marketplace: [MarktplatzPage], marktplatz: [MarktplatzPage], wiki: [Wiki], office: [Office], 'team-chat': [TeamChat], apps: [AppsHub], 'switch-over': [UmzugAssistent], umzug: [UmzugAssistent], academy: [Academy], settings: [Settings], feedback: [FeedbackPage], wishes: [WishesPage], properties: [Properties],
+  ...GTM_ROUTE_PAGES,
 };
 const preloadRoute = (route: string) => preload(...(ROUTE_PAGES[route] ?? []));
 
@@ -405,6 +410,20 @@ function Page({ route, session }: { route: string[]; session: Session }) {
       return <TeamChat id={id} />;
     case 'apps':
       return <AppsHub tab={id} />;
+    case 'find-people':
+      return id ? <PersonProfilePage id={id} /> : <FindPeople />;
+    case 'find-companies':
+      return id ? <CompanyProfilePage id={id} /> : <FindCompanies />;
+    case 'lists':
+      return <GtmLists />;
+    case 'data-enrichment':
+      return <DataEnrichment />;
+    case 'intelligence':
+      return <IntelligencePage />;
+    case 'enrich-arena':
+    case 'web-arena':
+    case 'data-providers':
+      return <TregSurfacePage kind={page as 'enrich-arena' | 'web-arena' | 'data-providers'} />;
     case 'switch-over':
     case 'umzug':
       return <UmzugAssistent />;
@@ -593,18 +612,18 @@ function App() {
   };
   if (consent)
     return (
-      <SessionCtx.Provider value={session}>
+      <ScopedQueryProvider key={JSON.stringify([session.user.id, session.locationId])}><SessionCtx.Provider value={session}>
         <PageSuspense>
           <OAuthConsent />
         </PageSuspense>
-      </SessionCtx.Provider>
+      </SessionCtx.Provider></ScopedQueryProvider>
     );
   return (
-    <SessionCtx.Provider value={session}>
+    <ScopedQueryProvider key={JSON.stringify([session.user.id, session.locationId])}><SessionCtx.Provider value={session}>
       <Shell session={session}>
         <Page route={route} session={session} />
       </Shell>
-    </SessionCtx.Provider>
+    </SessionCtx.Provider></ScopedQueryProvider>
   );
 }
 

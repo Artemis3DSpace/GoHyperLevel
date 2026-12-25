@@ -18,7 +18,7 @@ const safeLink = (v: unknown) => {
 const isoOrNull = (v: unknown, field: string) => {
   if (v === undefined || v === null || v === '') return null;
   const d = new Date(String(v));
-  if (Number.isNaN(d.getTime())) throw bad(`${field} ungültig`);
+  if (Number.isNaN(d.getTime())) throw bad(`${field} invalid`);
   return d.toISOString();
 };
 
@@ -40,14 +40,14 @@ export const agencyBannersModule: Module = {
   ],
   register(app: App) {
     const { db, router } = app;
-    const all = () => parseRows(db.all<any>('SELECT * FROM agency_banners ORDER BY created_at DESC'), ['location_ids']).map((b: any) => ({ ...b, active: !!b.active, dismissible: !!b.dismissible }) as Record<string, any>);
+    const all = async () => parseRows((await db.all<any>('SELECT * FROM agency_banners ORDER BY created_at DESC')), ['location_ids']).map((b: any) => ({ ...b, active: !!b.active, dismissible: !!b.dismissible }) as Record<string, any>);
     const clean = (body: any, base: any = {}) => {
       const b: Record<string, any> = {};
-      if (body.title !== undefined || !base.id) b.title = str(body.title, 'Titel', { required: true, max: 120 });
+      if (body.title !== undefined || !base.id) b.title = str(body.title, 'Title', { required: true, max: 120 });
       if (body.message !== undefined) b.message = str(body.message, 'Text', { max: 600 });
       if (body.link_url !== undefined) {
         b.link_url = safeLink(body.link_url);
-        if (body.link_url && !b.link_url) throw bad('Link muss mit https:// oder / beginnen');
+        if (body.link_url && !b.link_url) throw bad('The link must begin with https:// or /');
       }
       if (body.link_label !== undefined) b.link_label = str(body.link_label, 'Link-Text', { max: 40 });
       if (body.tone !== undefined) b.tone = TONES.includes(body.tone) ? body.tone : 'info';
@@ -59,37 +59,37 @@ export const agencyBannersModule: Module = {
       if (body.active !== undefined) b.active = body.active ? 1 : 0;
       const s = b.starts_at ?? base.starts_at;
       const e = b.ends_at ?? base.ends_at;
-      if (s && e && e <= s) throw bad('Das Ende liegt vor dem Beginn');
+      if (s && e && e <= s) throw bad('The end comes before the beginning');
       return b;
     };
 
-    router.get('/api/agency/banners', 'admin', () => all());
-    router.post('/api/agency/banners', 'admin', (ctx) => {
+    router.get('/api/agency/banners', 'admin', async () => (await all()));
+    router.post('/api/agency/banners', 'admin', async (ctx) => {
       const row = { id: id(), tone: 'info', active: 1, dismissible: 1, ...clean(ctx.body ?? {}), created_by: ctx.user?.id ?? null, created_at: now(), updated_at: now() };
-      db.insert('agency_banners', row);
-      return all().find((b) => b.id === row.id);
+      await db.insert('agency_banners', row);
+      return (await all()).find((b) => b.id === row.id);
     });
-    router.patch('/api/agency/banners/:id', 'admin', (ctx) => {
-      const cur = db.get<any>('SELECT * FROM agency_banners WHERE id = ?', ctx.params.id);
-      if (!cur) throw notFound('Ankündigung nicht gefunden');
-      db.update('agency_banners', cur.id, { ...clean(ctx.body ?? {}, cur), updated_at: now() });
-      return all().find((b) => b.id === cur.id);
+    router.patch('/api/agency/banners/:id', 'admin', async (ctx) => {
+      const cur = (await db.get<any>('SELECT * FROM agency_banners WHERE id = ?', ctx.params.id));
+      if (!cur) throw notFound('Announcement not found');
+      await db.update('agency_banners', cur.id, { ...clean(ctx.body ?? {}, cur), updated_at: now() });
+      return (await all()).find((b) => b.id === cur.id);
     });
-    router.delete('/api/agency/banners/:id', 'admin', (ctx) => {
-      if (!db.run('DELETE FROM agency_banners WHERE id = ?', ctx.params.id).changes) throw notFound('Ankündigung nicht gefunden');
+    router.delete('/api/agency/banners/:id', 'admin', async (ctx) => {
+      if (!(await db.run('DELETE FROM agency_banners WHERE id = ?', ctx.params.id)).changes) throw notFound('Announcement not found');
       return { ok: true };
     });
 
     /** What the current person sees in the current sub-account. */
-    const activeFor = (locationId: string, userId?: string) => {
+    const activeFor = async (locationId: string, userId?: string) => {
       const t = now();
       return parseRows(
-        db.all(
+        (await db.all(
           `SELECT b.* FROM agency_banners b WHERE b.active = 1 AND (b.starts_at IS NULL OR b.starts_at <= ?) AND (b.ends_at IS NULL OR b.ends_at > ?)
            AND NOT EXISTS (SELECT 1 FROM agency_banner_dismissals d WHERE d.banner_id = b.id AND d.user_id = ? AND b.dismissible = 1)
            ORDER BY b.created_at DESC LIMIT 20`,
           t, t, userId ?? '',
-        ),
+        )),
         ['location_ids'],
       )
         .filter((b) => !b.location_ids || (b.location_ids as string[]).includes(locationId))
@@ -97,10 +97,10 @@ export const agencyBannersModule: Module = {
         .map((b) => ({ id: b.id, title: b.title, message: b.message, link_url: b.link_url, link_label: b.link_label, tone: b.tone, dismissible: !!b.dismissible }));
     };
     router.get('/api/agency-banners/active', 'location', (ctx: Ctx) => activeFor(ctx.locationId, ctx.user?.id));
-    router.post('/api/agency-banners/:id/dismiss', 'location', (ctx) => {
-      if (!ctx.user) throw bad('Nur für angemeldete Personen');
-      if (!db.get('SELECT id FROM agency_banners WHERE id = ? AND dismissible = 1', ctx.params.id)) throw notFound('Ankündigung nicht gefunden');
-      db.run('INSERT OR IGNORE INTO agency_banner_dismissals (banner_id, user_id, at) VALUES (?, ?, ?)', ctx.params.id, ctx.user.id, now());
+    router.post('/api/agency-banners/:id/dismiss', 'location', async (ctx) => {
+      if (!ctx.user) throw bad('For registered users only');
+      if (!(await db.get('SELECT id FROM agency_banners WHERE id = ? AND dismissible = 1', ctx.params.id))) throw notFound('Announcement not found');
+      await db.run('INSERT OR IGNORE INTO agency_banner_dismissals (banner_id, user_id, at) VALUES (?, ?, ?)', ctx.params.id, ctx.user.id, now());
       return { ok: true };
     });
 
@@ -108,8 +108,8 @@ export const agencyBannersModule: Module = {
     const TOOLS: Tool[] = [
       {
         name: 'ghl_agency_banners',
-        title: 'Agentur-Ankündigungen anzeigen',
-        description: 'Listet die Ankündigungs-Banner der Agentur für Sub-Accounts (Titel, Text, Zeitraum, Ziel-Sub-Accounts, aktiv).',
+        title: 'View agency announcements',
+        description: 'Lists the agency’s announcement banners for sub-accounts (title, text, time period, target sub-accounts, active).',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
         agencyOnly: true,
@@ -117,8 +117,8 @@ export const agencyBannersModule: Module = {
       },
       {
         name: 'ghl_agency_banner_create',
-        title: 'Agentur-Ankündigung anlegen',
-        description: 'Legt ein Ankündigungs-Banner an, das oben in der App der Sub-Accounts erscheint (alle oder location_ids). tone: info, success, warning. Optional Link (https://), Beginn/Ende (ISO).',
+        title: 'Create an agency announcement',
+        description: 'Creates an announcement banner that appears at the top of the app for sub-accounts (all or location_ids). Tone: info, success, warning. Optional link (https://), start/end (ISO).',
         inputSchema: {
           type: 'object',
           properties: { title: { type: 'string' }, message: { type: 'string' }, link_url: { type: 'string' }, link_label: { type: 'string' }, tone: { type: 'string', enum: [...TONES] }, location_ids: { type: 'array', items: { type: 'string' } }, starts_at: { type: 'string' }, ends_at: { type: 'string' } },

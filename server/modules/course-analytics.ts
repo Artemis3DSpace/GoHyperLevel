@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { notFound, text } from '../core/http.js';
 import { ratingSummary } from '../services/course-community.js';
@@ -28,30 +29,30 @@ export const courseAnalyticsModule: Module = {
   register(app) {
     const { db, router } = app;
 
-    function analytics(locationId: string, courseId: string, cohortId = '') {
-      const course = getCourse(app, locationId, courseId);
+    async function analytics(locationId: string, courseId: string, cohortId = '') {
+      const course = (await getCourse(app, locationId, courseId));
       if (!course) throw notFound('Course not found');
-      const outline = courseOutline(app, course.id, { publishedOnly: true });
+      const outline = (await courseOutline(app, course.id, { publishedOnly: true }));
       const lessons = flatLessons(outline);
       const scope = `e.course_id = ? AND e.status = 'active'${cohortId ? ' AND e.cohort_id = ?' : ''}`;
       const args = cohortId ? [course.id, cohortId] : [course.id];
-      const enrollments = db.all<any>(`SELECT e.id, e.started_at, e.completed_at, e.enrolled_at FROM course_enrollments e WHERE ${scope}`, ...args);
+      const enrollments = (await db.all<any>(`SELECT e.id, e.started_at, e.completed_at, e.enrolled_at FROM course_enrollments e WHERE ${scope}`, ...args));
       const total = lessons.length;
       const lessonIds = new Set(lessons.map((l) => l.id));
 
       const progress = new Map(
-        db
+        (await db
           .all<{ lesson_id: string; viewed: number; completed: number }>(
             `SELECT cp.lesson_id, SUM(CASE WHEN cp.last_viewed_at IS NOT NULL OR cp.completed_at IS NOT NULL THEN 1 ELSE 0 END) AS viewed, SUM(CASE WHEN cp.completed_at IS NOT NULL THEN 1 ELSE 0 END) AS completed
              FROM course_progress cp JOIN course_enrollments e ON e.id = cp.enrollment_id WHERE ${scope} GROUP BY cp.lesson_id`,
             ...args,
-          )
+          ))
           .map((r) => [r.lesson_id, r]),
       );
-      const playback = db.all<{ lesson_id: string; duration_sec: number; furthest_sec: number; watched_sec: number }>(
+      const playback = (await db.all<{ lesson_id: string; duration_sec: number; furthest_sec: number; watched_sec: number }>(
         `SELECT pb.lesson_id, pb.duration_sec, pb.furthest_sec, pb.watched_sec FROM course_playback pb JOIN course_enrollments e ON e.id = pb.enrollment_id WHERE ${scope}`,
         ...args,
-      );
+      ));
       const pbBy = new Map<string, typeof playback>();
       for (const r of playback) pbBy.set(r.lesson_id, [...(pbBy.get(r.lesson_id) ?? []), r]);
 
@@ -91,24 +92,24 @@ export const courseAnalyticsModule: Module = {
 
       // Per member: finished lessons of the course.
       const doneBy = new Map(
-        db
+        (await db
           .all<{ enrollment_id: string; n: number }>(
             `SELECT cp.enrollment_id, COUNT(*) AS n FROM course_progress cp JOIN course_enrollments e ON e.id = cp.enrollment_id WHERE ${scope} AND cp.completed_at IS NOT NULL GROUP BY cp.enrollment_id`,
             ...args,
-          )
+          ))
           .map((r) => [r.enrollment_id, r.n]),
       );
       const avgProgress = enrollments.length && total ? Math.round(enrollments.reduce((n, e) => n + Math.min((doneBy.get(e.id) ?? 0) / total, 1), 0) / enrollments.length * 100) : 0;
       const watchedSec = playback.reduce((n, r) => n + r.watched_sec, 0);
       const completed = enrollments.filter((e) => e.completed_at).length;
 
-      const quizzes = db.all<any>('SELECT id, lesson_id, title, pass_percent FROM quizzes WHERE course_id = ?', course.id).filter((q) => lessonIds.has(q.lesson_id));
-      const quizRows = quizzes.map((q) => {
-        const att = db.all<{ contact_id: string; percent: number; passed: number }>(
+      const quizzes = (await db.all<any>('SELECT id, lesson_id, title, pass_percent FROM quizzes WHERE course_id = ?', course.id)).filter((q) => lessonIds.has(q.lesson_id));
+      const quizRows = (await asyncMap(quizzes, async (q) => {
+        const att = (await db.all<{ contact_id: string; percent: number; passed: number }>(
           `SELECT a.contact_id, a.percent, a.passed FROM quiz_attempts a JOIN course_enrollments e ON e.id = a.enrollment_id WHERE a.quiz_id = ? AND a.status = 'graded' AND ${scope}`,
           q.id,
           ...args,
-        );
+        ));
         const best = new Map<string, { percent: number; passed: number }>();
         for (const a of att) if (!best.has(a.contact_id) || a.percent > best.get(a.contact_id)!.percent) best.set(a.contact_id, { percent: a.percent, passed: a.passed });
         const takers = best.size;
@@ -123,14 +124,14 @@ export const courseAnalyticsModule: Module = {
           avg_best_percent: takers ? Math.round([...best.values()].reduce((n, a) => n + a.percent, 0) / takers) : 0,
           pass_rate: takers ? pct([...best.values()].filter((a) => a.passed).length, takers) : 0,
         };
-      });
+      }));
 
-      const published = db.all<{ rating: number }>(`SELECT rating FROM course_reviews WHERE course_id = ? AND status = 'published'`, course.id).map((r) => r.rating);
-      const comments = db.get<{ total: number; open: number }>(
+      const published = (await db.all<{ rating: number }>(`SELECT rating FROM course_reviews WHERE course_id = ? AND status = 'published'`, course.id)).map((r) => r.rating);
+      const comments = (await db.get<{ total: number; open: number }>(
         `SELECT COUNT(*) AS total, SUM(CASE WHEN k.staff = 0 AND k.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM course_comments r WHERE r.parent_id = k.id AND r.staff = 1 AND r.status = 'visible') THEN 1 ELSE 0 END) AS open
          FROM course_comments k WHERE k.course_id = ? AND k.status = 'visible'`,
         course.id,
-      )!;
+      ))!;
 
       // The last twelve weeks: new members and finishers.
       const start = monday(new Date());
@@ -160,22 +161,22 @@ export const courseAnalyticsModule: Module = {
         biggest_drop: worst ? { lesson_id: worst.id, title: worst.title, percent: worst.drop_off_percent } : null,
         lessons: rows,
         quizzes: quizRows,
-        reviews: { ...ratingSummary(published), pending: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM course_reviews WHERE course_id = ? AND status = 'pending'`, course.id)!.n },
+        reviews: { ...ratingSummary(published), pending: (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM course_reviews WHERE course_id = ? AND status = 'pending'`, course.id))!.n },
         comments: { total: comments.total, unanswered: comments.open ?? 0 },
         weekly,
       };
     }
 
-    const cohortArg = (ctx: { query: URLSearchParams; locationId: string }, courseId: string) => {
+    const cohortArg = async (ctx: { query: URLSearchParams; locationId: string }, courseId: string) => {
       const c = ctx.query.get('cohort') ?? '';
-      if (c && !db.get('SELECT id FROM course_cohorts WHERE id = ? AND course_id = ? AND location_id = ?', c, courseId, ctx.locationId)) throw notFound('Cohort not found');
+      if (c && !(await db.get('SELECT id FROM course_cohorts WHERE id = ? AND course_id = ? AND location_id = ?', c, courseId, ctx.locationId))) throw notFound('Cohort not found');
       return c;
     };
-    router.get('/api/courses/:id/analytics', 'location', (ctx) => analytics(ctx.locationId, ctx.params.id, cohortArg(ctx, ctx.params.id)));
-    router.get('/api/courses/:id/analytics.csv', 'location', (ctx) => {
-      const a = analytics(ctx.locationId, ctx.params.id, cohortArg(ctx, ctx.params.id));
+    router.get('/api/courses/:id/analytics', 'location', async (ctx) => (await analytics(ctx.locationId, ctx.params.id, (await cohortArg(ctx, ctx.params.id)))));
+    router.get('/api/courses/:id/analytics.csv', 'location', async (ctx) => {
+      const a = (await analytics(ctx.locationId, ctx.params.id, (await cohortArg(ctx, ctx.params.id))));
       const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"`;
-      const head = ['No.', 'Lesson', 'Module', 'Opened', 'Completed', 'Opened %', 'Completed %', 'Drop-off vs previous %', 'Video watched % (avg)', 'Video viewers'];
+      const head = ['No.', 'Lesson', 'Module', 'Opened', 'Completed', 'Opened %', 'Completed %', 'Drop-off vs previous %', 'Percentage of video watched (average)', 'Video viewers'];
       const lines = a.lessons.map((l) => [l.position, q(l.title), q(l.module), l.viewed, l.completed, l.viewed_percent, l.completion_percent, l.drop_off_percent, l.video?.avg_watched_percent ?? '', l.video?.viewers ?? ''].join(';'));
       const r = text(`﻿${head.join(';')}\n${lines.join('\n')}\n`, 'text/csv; charset=utf-8');
       r.headers['content-disposition'] = `attachment; filename="course-analytics.csv"`;

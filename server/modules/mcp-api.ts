@@ -43,17 +43,17 @@ export const MCP_API_DENY: RegExp[] = [
  * router does), query kept. Throws a 400 for anything that is not a plain /api/ path or that hits MCP_API_DENY.
  */
 export function apiPath(raw: unknown): string {
-  if (typeof raw !== 'string' || !raw.trim()) throw new HttpError(400, 'path fehlt');
+  if (typeof raw !== 'string' || !raw.trim()) throw new HttpError(400, 'path is missing');
   const s = raw.trim();
   // eslint-disable-next-line no-control-regex
-  if (!s.startsWith('/api/') || s.startsWith('//') || /[\\\x00-\x1f\x7f]/.test(s) || s.length > 2000) throw new HttpError(400, 'path muss mit /api/ beginnen (z. B. /api/contacts)');
+  if (!s.startsWith('/api/') || s.startsWith('//') || /[\\\x00-\x1f\x7f]/.test(s) || s.length > 2000) throw new HttpError(400, 'The path must begin with /api/ (e.g. /api/contacts)');
   const u = new URL(s, 'http://relay.invalid');
-  if (u.origin !== 'http://relay.invalid') throw new HttpError(400, 'path muss mit /api/ beginnen (z. B. /api/contacts)');
+  if (u.origin !== 'http://relay.invalid') throw new HttpError(400, 'The path must begin with /api/ (e.g. /api/contacts)');
   const path = `/${u.pathname.split('/').filter(Boolean).join('/')}`;
   const decoded = `/${safeDecode(u.pathname).split('/').filter(Boolean).join('/')}`;
-  if (!path.startsWith('/api/')) throw new HttpError(400, 'path muss mit /api/ beginnen (z. B. /api/contacts)');
+  if (!path.startsWith('/api/')) throw new HttpError(400, 'The path must begin with /api/ (e.g. /api/contacts)');
   for (const p of [path, decoded, path.toLowerCase(), decoded.toLowerCase()]) {
-    if (MCP_API_DENY.some((r) => r.test(p)) || agentForbidden(p)) throw new HttpError(403, 'Diese Route ist über ghl_api gesperrt (Anmeldung, Personen, Schlüssel, Tokens, Sitzungen, OAuth, Backups)');
+    if (MCP_API_DENY.some((r) => r.test(p)) || agentForbidden(p)) throw new HttpError(403, 'This route is restricted via ghl_api (authentication, users, keys, tokens, sessions, OAuth, backups)');
   }
   return path + u.search;
 }
@@ -62,14 +62,14 @@ export const API_TOOL: Tool = {
   name: 'ghl_api',
   title: 'Beliebige API-Route',
   description:
-    'Ruft eine REST-Route der App auf (alles, wofür es kein eigenes Tool gibt; passende Routen findet ghl_api_routes). method GET|POST|PUT|PATCH|DELETE, path wie „/api/contacts?limit=5“, body als Objekt. Mit einem Agentur-Zugang bei Routen eines Sub-Accounts location_id angeben. Es gelten die Rechte der Verbindung (nur-lesen bleibt nur-lesen, ein Sub-Account-Schlüssel bleibt in seinem Sub-Account). Gesperrt: Anmeldung, Personen, Schlüssel, Tokens, Passwörter, 2FA, Passkeys, Sitzungen, OAuth-Freigaben und Datenbank-Backups. Schreibende Aufrufe wirken sofort und landen im Protokoll.',
+    'Calls a REST route of the app (anything without its own tool; ghl_api_routes finds suitable routes). method GET|POST|PUT|PATCH|DELETE, path such as "/api/contacts?limit=5", body as an object. With an agency access, specify location_id for routes of a sub-account. The permissions of the connection apply (read-only stays read-only, a sub-account key stays within its sub-account). Blocked: sign-in, people, keys, tokens, passwords, 2FA, passkeys, sessions, OAuth grants and database backups. Write calls take effect immediately and are recorded in the log.',
   inputSchema: {
     type: 'object',
     properties: {
       method: { type: 'string', enum: [...API_METHODS] },
-      path: { type: 'string', description: 'Beginnt mit /api/, Query-Parameter erlaubt' },
-      location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects); mit einem Sub-Account-Zugang weglassen' },
-      body: { type: 'object', description: 'JSON-Body für POST/PUT/PATCH' },
+      path: { type: 'string', description: 'Starts with /api/, query parameters allowed' },
+      location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects); omit this if using a sub-account login' },
+      body: { type: 'object', description: 'JSON body for POST/PUT/PATCH' },
     },
     required: ['method', 'path'],
   },
@@ -144,11 +144,11 @@ export function apiRoutesTool(app: App): Tool {
     name: 'ghl_api_routes',
     title: 'API-Routen finden',
     description:
-      'Findet REST-Routen der App für ghl_api (alles ohne eigenes Tool): query = Stichworte („rechnung storno“, „formular einsendungen“, „workflow pause“), optional method und module. Liefert „METHODE /pfad – Beschreibung [Bereich]“; GET liest, alles andere ändert (im KI-Agenten mit Bestätigung).',
+      'Finds the app’s REST routes for ghl_api (all without a dedicated tool): query = keywords (“invoice reversal”, “form submissions”, “workflow pause”), optional method and module. Returns “METHOD /path – description [scope]”; GET reads, all others update (in the AI agent with confirmation).',
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Stichworte, Pfadteile oder Modulname' },
+        query: { type: 'string', description: 'Keywords, path segments or module names' },
         method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
         module: { type: 'string', description: 'Nur Routen dieses Moduls (z. B. forms, calendars, campaigns)' },
         limit: { type: 'integer', minimum: 1, maximum: 100 },
@@ -179,7 +179,7 @@ export function apiRoutesTool(app: App): Tool {
         const area = requiredPermission(r.method, r.pattern);
         return `${r.method} ${r.pattern}${summary ? ` – ${summary}` : ''}${area ? ` [${area}]` : ''}${r.auth === 'admin' ? ' [nur Agentur]' : ''}`;
       });
-      return { total: hits.length, routes, hint: hits.length > limit ? 'Mehr Treffer – Stichworte genauer fassen oder module angeben.' : undefined };
+      return { total: hits.length, routes, hint: hits.length > limit ? 'More results – refine your search terms or specify modules.' : undefined };
     },
   };
 }

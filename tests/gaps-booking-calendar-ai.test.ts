@@ -41,7 +41,7 @@ describe('calendar AI', () => {
   });
 
   it('explains notice, closed days, the grid, other appointments and buffers – and a free time', async () => {
-    const ex = (start: string) => t.api.get(`/api/calendar-ai/explain?calendar_id=${calId}&start=${encodeURIComponent(start)}`);
+    const ex = async (start: string) => (await t.api.get(`/api/calendar-ai/explain?calendar_id=${calId}&start=${encodeURIComponent(start)}`));
     // Tomorrow 09:00 Berlin is within the 24 h notice.
     const soon = (await ex('2026-11-02T13:00:00Z')).data; // today 14:00 Berlin: within the 24 h notice
     expect(soon.bookable).toBe(false);

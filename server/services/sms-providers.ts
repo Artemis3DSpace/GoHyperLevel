@@ -22,7 +22,7 @@ export const SMS_PROVIDERS: Record<SmsProvider, SmsProviderInfo> = {
   seven: {
     label: 'seven.io',
     secrets: [
-      { key: 'api_key', label: 'API-Schlüssel', pattern: /^[A-Za-z0-9]{20,100}$/ },
+      { key: 'api_key', label: 'API key', pattern: /^[A-Za-z0-9]{20,100}$/ },
       { key: 'signing_secret', label: 'Signatur-Geheimnis (Webhooks)', pattern: /^[\w-]{8,200}$/, optional: true },
     ],
     config: [{ ...SENDER, optional: true }],
@@ -75,7 +75,7 @@ const basic = (u: string, p: string) => `Basic ${Buffer.from(`${u}:${p}`).toStri
 
 export async function sendSms(p: SmsProvider, c: SmsCreds, to: string, text: string, fetcher: FetchLike, statusUrl?: string): Promise<{ providerId: string }> {
   const json = { 'content-type': 'application/json', accept: 'application/json' };
-  if (digits(to).length < 6) throw new Error('Telefonnummer ungültig');
+  if (digits(to).length < 6) throw new Error('Invalid phone number');
   switch (p) {
     case 'seven': {
       const r = await fetcher('https://gateway.seven.io/api/sms', {

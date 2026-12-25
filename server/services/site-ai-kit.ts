@@ -23,16 +23,16 @@ export interface ModelInfo {
 type AltProvider = { label: string; model: string; connectionId?: string; cost: (model: string, u: Usage) => number };
 
 /** The model this sub-account's site AI runs on (the same resolution `aiRun` does). */
-export function modelInfo(app: App, locationId: string, purpose: string, userId?: string | null): ModelInfo {
-  const alt = app.services.aiProvider?.(locationId, purpose, userId ?? null) as AltProvider | null | undefined;
+export async function modelInfo(app: App, locationId: string, purpose: string, userId?: string | null): Promise<ModelInfo> {
+  const alt = (await app.services.aiProvider?.(locationId, purpose, userId ?? null)) as AltProvider | null | undefined;
   if (alt) return { label: alt.label, model: alt.model, byok: !!alt.connectionId, price: (u) => alt.cost(alt.model, u) };
-  const s = aiSettings(app, locationId);
+  const s = (await aiSettings(app, locationId));
   return { label: 'Claude', model: s.model, byok: false, price: (u) => costMicros(s.model, u, s.model) };
 }
 
-function aiSettings(app: App, locationId: string) {
+async function aiSettings(app: App, locationId: string) {
   try {
-    const row = app.db.get<{ data: string }>('SELECT data FROM ai_settings WHERE location_id = ?', locationId);
+    const row = (await app.db.get<{ data: string }>('SELECT data FROM ai_settings WHERE location_id = ?', locationId));
     return withDefaults(row ? JSON.parse(row.data) : null);
   } catch {
     return withDefaults(null);
@@ -40,16 +40,16 @@ function aiSettings(app: App, locationId: string) {
 }
 
 /** This month's AI spend of the sub-account against the KI-Assistent's limit (µ$ and tokens). */
-export function budget(app: App, locationId: string): { used_usd: number; limit_usd: number; remaining_usd: number; tokens: number; token_limit: number; problem: string | null } {
-  const s = aiSettings(app, locationId);
+export async function budget(app: App, locationId: string): Promise<{ used_usd: number; limit_usd: number; remaining_usd: number; tokens: number; token_limit: number; problem: string | null }> {
+  const s = (await aiSettings(app, locationId));
   let used = { cost: 0, tokens: 0 };
   try {
-    const since = monthStart(app.location(locationId)?.timezone || 'Europe/Berlin');
-    used = app.db.get<{ cost: number; tokens: number }>(
+    const since = monthStart((await app.location(locationId))?.timezone || 'Europe/Berlin');
+    used = (await app.db.get<{ cost: number; tokens: number }>(
       `SELECT COALESCE(SUM(cost_micros), 0) AS cost, COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens), 0) AS tokens FROM ai_calls WHERE location_id = ? AND created_at >= ? AND status <> 'blocked'`,
       locationId,
       since,
-    ) ?? used;
+    )) ?? used;
   } catch {
     /* the KI-Assistent is not built in */
   }
@@ -58,10 +58,10 @@ export function budget(app: App, locationId: string): { used_usd: number; limit_
 }
 
 /** An estimate in US dollars for tokens on this model, and whether the month's limit still has room for it. */
-export function estimate(app: App, locationId: string, purpose: string, userId: string | null | undefined, t: { input: number; output: number; calls: number }) {
-  const info = modelInfo(app, locationId, purpose, userId);
+export async function estimate(app: App, locationId: string, purpose: string, userId: string | null | undefined, t: { input: number; output: number; calls: number }) {
+  const info = (await modelInfo(app, locationId, purpose, userId));
   const micros = info.price({ input_tokens: t.input, output_tokens: t.output, cache_read_tokens: 0, cache_write_tokens: 0 });
-  const b = budget(app, locationId);
+  const b = (await budget(app, locationId));
   const usd = Math.round(micros) / 1e6;
   return {
     usd,
@@ -93,8 +93,8 @@ export async function askChecked<T>(
   o: { purpose: string; system: SystemBlock[]; user: string; maxTokens: number; timeoutMs: number; check: (raw: any) => { value?: T; errors: string[]; warnings: string[] }; what: string },
 ): Promise<Asked<T>> {
   const run = app.services.aiRun as ((i: any) => Promise<{ text: string; model: string; usage?: Usage; costMicros?: number }>) | undefined;
-  if (!run) throw new HttpError(409, 'Der KI-Assistent ist nicht verfügbar.');
-  const info = modelInfo(app, ctx.locationId, o.purpose, ctx.user?.id);
+  if (!run) throw new HttpError(409, 'The AI assistant is not available.');
+  const info = (await modelInfo(app, ctx.locationId, o.purpose, ctx.user?.id));
   let user = o.user;
   let errors: string[] = [];
   let tokens = 0;

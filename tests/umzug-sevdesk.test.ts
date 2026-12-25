@@ -9,7 +9,7 @@ let imported: any;
 const ALL = ['contacts', 'documents'];
 const creds = { token: SEVDESK_TOKEN };
 const nb = (s: string) => s.replace(/ /g, ' ');
-const docs = (email: string) => h.t.app.db.all("SELECT summary, data FROM activities WHERE contact_id = ? AND type = 'document.imported' ORDER BY rowid", h.email(email)?.id ?? '').map((a: any) => ({ summary: nb(a.summary), data: JSON.parse(a.data) }));
+const docs = async (email: string) => (await h.t.app.db.all("SELECT summary, data FROM activities WHERE contact_id = ? AND type = 'document.imported' ORDER BY rowid", (await h.email(email))?.id ?? '')).map((a: any) => ({ summary: nb(a.summary), data: JSON.parse(a.data) }));
 const KIND = { inv: SEVDESK_KINDS[0] };
 
 beforeAll(async () => {
@@ -17,7 +17,7 @@ beforeAll(async () => {
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('sevDesk');
 });
-afterAll(() => h.t.close());
+afterAll(async () => (await h.t.close()));
 
 describe('sevDesk: pure parts', () => {
   it('skips suppliers, makes an organisation a company and a contact', () => {
@@ -70,33 +70,33 @@ describe('sevDesk: import', () => {
   it('a dry run writes nothing', async () => {
     const job = await h.run({ source: 'sevdesk', parts: ALL }, 'dry-run');
     expect(job.status, job.error).toBe('done');
-    expect(h.count('contacts')).toBe(0);
+    expect((await h.count('contacts'))).toBe(0);
   });
 
   it('imports customers and prospects (no suppliers): organisations first, persons linked to them', async () => {
     imported = await h.run({ source: 'sevdesk', parts: ALL });
     expect(imported.status, imported.error).toBe('done');
-    expect(h.email('anna@muster.example.com')).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', phone: '+491701234567' });
-    expect(h.email('info@muster.example.com')).toMatchObject({ last_name: 'Muster GmbH', company: 'Muster GmbH', phone: '+49301234567', city: 'Berlin' });
-    expect(h.email('ben@example.com')).toBeTruthy();
-    expect(h.tags('ben@example.com')).toEqual(['Prospect']);
+    expect((await h.email('anna@muster.example.com'))).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', phone: '+491701234567' });
+    expect((await h.email('info@muster.example.com'))).toMatchObject({ last_name: 'Muster GmbH', company: 'Muster GmbH', phone: '+49301234567', city: 'Berlin' });
+    expect((await h.email('ben@example.com'))).toBeTruthy();
+    expect((await h.tags('ben@example.com'))).toEqual(['Prospect']);
     // the main address is taken, not the first one
-    expect(h.count('contacts')).toBe(3);
-    expect(h.q('SELECT name FROM companies WHERE location_id = ?').map((c: any) => c.name)).toEqual(['Muster GmbH']);
-    expect(JSON.parse(h.email('info@muster.example.com').custom)).toMatchObject({ customer_number: 'K-100', vat_id: 'DE123456789' });
-    expect(h.ledger('ben@example.com')).toMatchObject([{ action: 'declined', source_label: 'Moving from sevDesk' }]);
+    expect((await h.count('contacts'))).toBe(3);
+    expect((await h.q('SELECT name FROM companies WHERE location_id = ?')).map((c: any) => c.name)).toEqual(['Muster GmbH']);
+    expect(JSON.parse((await h.email('info@muster.example.com')).custom)).toMatchObject({ customer_number: 'K-100', vat_id: 'DE123456789' });
+    expect((await h.ledger('ben@example.com'))).toMatchObject([{ action: 'declined', source_label: 'Moving from sevDesk' }]);
   });
 
-  it('files the documents in the history of their contact, not as invoices', () => {
-    expect(docs('info@muster.example.com').map((d: any) => d.summary)).toEqual([
+  it('files the documents in the history of their contact, not as invoices', async () => {
+    expect((await docs('info@muster.example.com')).map((d: any) => d.summary)).toEqual([
       'Invoice RE-1 · 1.190,00 € · paid · from sevDesk',
       'Credit note GU-1 · 100,00 € · open · from sevDesk',
       'Quote AN-1 · 500,00 € · accepted · from sevDesk',
       'Delivery note LI-1 · 0,00 € · sent · from sevDesk',
     ]);
-    expect(docs('anna@muster.example.com').map((d: any) => d.summary)).toEqual(['Invoice RE-3 · 59,50 € · open · from sevDesk']);
-    expect(docs('ben@example.com').map((d: any) => d.summary)).toEqual(['Cancellation invoice RE-4 · 1.190,00 € · partially paid · from sevDesk']);
-    expect(h.count('invoices')).toBe(0);
+    expect((await docs('anna@muster.example.com')).map((d: any) => d.summary)).toEqual(['Invoice RE-3 · 59,50 € · open · from sevDesk']);
+    expect((await docs('ben@example.com')).map((d: any) => d.summary)).toEqual(['Cancellation invoice RE-4 · 1.190,00 € · partially paid · from sevDesk']);
+    expect((await h.count('invoices'))).toBe(0);
     // the draft and the invoice of an unknown contact are not written
     expect(h.lines(imported).activities).toMatchObject({ created: 6, skipped: 1 });
   });
@@ -106,11 +106,11 @@ describe('sevDesk: import', () => {
     expect(again.status, again.error).toBe('done');
     expect(h.lines(again).contacts.created).toBe(0);
     expect(h.lines(again).activities).toMatchObject({ created: 0, updated: 6 });
-    expect(h.count('contacts')).toBe(3);
+    expect((await h.count('contacts'))).toBe(3);
   });
 
-  it('never wrote the token anywhere', () => {
-    expect(JSON.stringify(h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs'))).not.toContain(SEVDESK_TOKEN);
+  it('never wrote the token anywhere', async () => {
+    expect(JSON.stringify((await h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs')))).not.toContain(SEVDESK_TOKEN);
   });
 });
 
@@ -118,7 +118,7 @@ describe('sevDesk: undo', () => {
   it('removes contacts, the company and the history entries', async () => {
     const job = await h.undo(imported.id);
     expect(job.undo.deleted).toMatchObject({ contacts: 3, activities: 6 });
-    expect(h.count('contacts')).toBe(0);
-    expect(h.t.app.db.all("SELECT 1 FROM activities WHERE type = 'document.imported'")).toHaveLength(0);
+    expect((await h.count('contacts'))).toBe(0);
+    expect((await h.t.app.db.all("SELECT 1 FROM activities WHERE type = 'document.imported'"))).toHaveLength(0);
   });
 });

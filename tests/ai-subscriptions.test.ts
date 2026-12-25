@@ -31,10 +31,10 @@ async function connect(email = 'anna@example.com') {
   const pasted = ai.consent(start.data.authorize_url);
   return { start, pasted, done: await t.api.post('/api/ai-subscriptions/chatgpt/complete', { callback: pasted }) };
 }
-const rowOf = (userId: string) => t.app.db.get<any>('SELECT * FROM ai_subscriptions WHERE user_id = ?', userId);
-const auditRows = () => t.app.db.all<any>(`SELECT action, summary, user_id, via, actor FROM audit_log WHERE action LIKE 'ai.subscription.%' ORDER BY at`);
+const rowOf = async (userId: string) => (await t.app.db.get<any>('SELECT * FROM ai_subscriptions WHERE user_id = ?', userId));
+const auditRows = async () => (await t.app.db.all<any>(`SELECT action, summary, user_id, via, actor FROM audit_log WHERE action LIKE 'ai.subscription.%' ORDER BY at`));
 const refreshCalls = () => ai.calls.filter((c) => c.form?.grant_type === 'refresh_token').length;
-const everything = () => JSON.stringify([t.app.db.all('SELECT * FROM audit_log'), t.app.db.all('SELECT * FROM ai_subscriptions'), t.app.db.all('SELECT * FROM ai_subscription_pending')]);
+const everything = async () => JSON.stringify([(await t.app.db.all('SELECT * FROM audit_log')), (await t.app.db.all('SELECT * FROM ai_subscriptions')), (await t.app.db.all('SELECT * FROM ai_subscription_pending'))]);
 
 async function streamChat(cookie: string, body: Record<string, unknown>) {
   const r = await fetch(`${t.base}/api/agent/chat`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-pghl': '1', cookie, 'x-location-id': locA }, body: JSON.stringify(body) });
@@ -61,23 +61,23 @@ beforeAll(async () => {
   await t.api.post('/api/users', { email: 'anna@example.com', name: 'Anna', password: 'geheim123', role: 'member', locations: [locA], permissions: ['conversations', 'contacts'] });
   await t.api.post('/api/users', { email: 'bernd@example.com', name: 'Bernd', password: 'geheim123', role: 'member', locations: [locA], permissions: ['conversations', 'contacts'] });
   await t.api.post('/api/contacts', { first_name: 'Lena', email: 'lena@lead.example' });
-  annaId = t.app.db.get<any>('SELECT id FROM users WHERE email = ?', 'anna@example.com').id;
-  berndId = t.app.db.get<any>('SELECT id FROM users WHERE email = ?', 'bernd@example.com').id;
+  annaId = (await t.app.db.get<any>('SELECT id FROM users WHERE email = ?', 'anna@example.com')).id;
+  berndId = (await t.app.db.get<any>('SELECT id FROM users WHERE email = ?', 'bernd@example.com')).id;
   // The KI-Assistent with a Claude key: quick texts that are not the person's own action must fall back to it.
   await t.api.put('/api/ai/settings', { api_key: 'sk-ant-api03-TESTKEYNOTREAL0123456789', enabled: true });
 });
-afterAll(() => t.close());
-beforeEach(() => {
+afterAll(async () => (await t.close()));
+beforeEach(async () => {
   resetDiscovery();
   resetJwks();
   ai = fakeOpenAI();
   t.app.services.aiSubscriptionsFetch = ai.fetch;
   for (const k of ['PGHL_HOSTED', 'PGHL_CHATGPT_SIGNIN_APPROVED', 'PGHL_SUBSCRIPTION_SIGNIN']) delete process.env[k];
   // every test starts without any sign-in (the agency switch is back on, too)
-  t.app.db.run('DELETE FROM ai_subscriptions');
-  t.app.db.run('DELETE FROM ai_subscription_pending');
-  t.app.db.run(`DELETE FROM audit_log WHERE action LIKE 'ai.subscription.%'`);
-  t.app.db.run(`DELETE FROM agency_settings WHERE key = 'ai_subscriptions'`);
+  await t.app.db.run('DELETE FROM ai_subscriptions');
+  await t.app.db.run('DELETE FROM ai_subscription_pending');
+  await t.app.db.run(`DELETE FROM audit_log WHERE action LIKE 'ai.subscription.%'`);
+  await t.app.db.run(`DELETE FROM agency_settings WHERE key = 'ai_subscriptions'`);
 });
 
 describe('sign-in state machine', () => {
@@ -86,7 +86,7 @@ describe('sign-in state machine', () => {
     for (let i = 0; i < 12; i++) expect((await t.api.post('/api/ai-subscriptions/chatgpt/start')).status).toBe(200);
     expect((await t.api.post('/api/ai-subscriptions/chatgpt/start')).status).toBe(429);
     // five wrong pastes burn the attempt
-    t.app.db.run(`DELETE FROM audit_log WHERE action LIKE 'ai.subscription.%'`);
+    await t.app.db.run(`DELETE FROM audit_log WHERE action LIKE 'ai.subscription.%'`);
     await t.api.post('/api/ai-subscriptions/chatgpt/start');
     for (let i = 0; i < 5; i++) expect((await t.api.post('/api/ai-subscriptions/chatgpt/complete', { callback: 'http://127.0.0.1:1455/auth/callback?code=x&state=wrong' })).status).toBe(400);
     expect((await t.api.post('/api/ai-subscriptions/chatgpt/complete', { callback: 'http://127.0.0.1:1455/auth/callback?code=x&state=wrong' })).status).toBe(429);
@@ -101,19 +101,19 @@ describe('sign-in state machine', () => {
     expect(u.searchParams.get('agent_name_hint')).toBe('HyperLevel');
     expect(u.searchParams.get('ext_agent_host_id')).toMatch(/^urn:uuid:/);
     expect(start.data.redirect_uri).toBe('http://127.0.0.1:1455/auth/callback');
-    const pending = t.app.db.get<any>('SELECT * FROM ai_subscription_pending WHERE user_id = ?', annaId);
+    const pending = (await t.app.db.get<any>('SELECT * FROM ai_subscription_pending WHERE user_id = ?', annaId));
     expect(pending.secret).toMatch(/^v[12]:/);
     expect(JSON.stringify(start.data)).not.toContain('verifier');
     // a second start replaces the first attempt and the host id stays
     const host = u.searchParams.get('ext_agent_host_id');
     const again = await t.api.post('/api/ai-subscriptions/chatgpt/start');
     expect(new URL(again.data.authorize_url).searchParams.get('ext_agent_host_id')).toBe(host);
-    expect(t.app.db.all('SELECT * FROM ai_subscription_pending WHERE user_id = ?', annaId)).toHaveLength(1);
+    expect((await t.app.db.all('SELECT * FROM ai_subscription_pending WHERE user_id = ?', annaId))).toHaveLength(1);
     // the first attempt's address no longer fits
     const stale = await t.api.post('/api/ai-subscriptions/chatgpt/complete', { callback: ai.consent(start.data.authorize_url) });
     expect(stale.status).toBe(400);
     expect(stale.data.error).toContain('state');
-    expect(rowOf(annaId)?.status ?? 'none').not.toBe('connected');
+    expect((await rowOf(annaId))?.status ?? 'none').not.toBe('connected');
   });
 
   it('refuses a foreign address, an empty paste and an expired attempt – and connects with the right one', async () => {
@@ -124,8 +124,8 @@ describe('sign-in state machine', () => {
     const denied = await t.api.post('/api/ai-subscriptions/chatgpt/complete', { callback: `http://127.0.0.1:1455/auth/callback?error=access_denied&state=${new URL(start.data.authorize_url).searchParams.get('state')}` });
     expect(denied.status).toBe(400);
     expect(denied.data.error).toContain('abgelehnt');
-    expect(rowOf(annaId)).toBeUndefined();
-    t.app.db.run('UPDATE ai_subscription_pending SET expires_at = ?', '2000-01-01T00:00:00.000Z');
+    expect((await rowOf(annaId))).toBeUndefined();
+    await t.app.db.run('UPDATE ai_subscription_pending SET expires_at = ?', '2000-01-01T00:00:00.000Z');
     const late = await t.api.post('/api/ai-subscriptions/chatgpt/complete', { callback: ai.consent(start.data.authorize_url) });
     expect(late.status).toBe(409);
   });
@@ -140,10 +140,10 @@ describe('sign-in state machine', () => {
     const exchange = ai.calls.find((c) => c.form?.grant_type === 'authorization_code')!;
     expect(exchange.form).toMatchObject({ client_id: 'oaiapp_test1', redirect_uri: 'http://127.0.0.1:1455/auth/callback', resource: 'https://api.openai.com/v1' });
     // sealed at rest: no plaintext token anywhere in the database
-    const row = rowOf(annaId);
+    const row = (await rowOf(annaId));
     expect(row.creds).toMatch(/^v[12]:/);
-    expect(everything()).not.toMatch(/at-secret|rt-secret/);
-    expect(everything()).not.toContain(new URL(pasted).searchParams.get('code'));
+    expect((await everything())).not.toMatch(/at-secret|rt-secret/);
+    expect((await everything())).not.toContain(new URL(pasted).searchParams.get('code'));
     // every read of the module hides tokens and the registration id
     for (const path of ['/api/ai-subscriptions', '/api/ai-subscriptions/overview', '/api/ai-subscriptions/chatgpt/models']) {
       const r = await t.api.get(path);
@@ -151,21 +151,21 @@ describe('sign-in state machine', () => {
       const text = JSON.stringify(r.data);
       expect(text, path).not.toMatch(/at-secret|rt-secret|oaiapp_|v[12]:[A-Za-z0-9+/=]{8}/);
     }
-    expect(auditRows().map((a) => a.action)).toEqual(expect.arrayContaining(['ai.subscription.start', 'ai.subscription.connect']));
-    const connectRow = auditRows().find((a) => a.action === 'ai.subscription.connect')!;
+    expect((await auditRows()).map((a) => a.action)).toEqual(expect.arrayContaining(['ai.subscription.start', 'ai.subscription.connect']));
+    const connectRow = (await auditRows()).find((a) => a.action === 'ai.subscription.connect')!;
     expect(connectRow).toMatchObject({ user_id: annaId, via: 'session', summary: 'ChatGPT-Abo verbunden (Plan: ChatGPT Plus)' });
-    expect(everything()).not.toMatch(/code-\d|at-secret|rt-secret|id_token|eyJ/);
+    expect((await everything())).not.toMatch(/code-\d|at-secret|rt-secret|id_token|eyJ/);
   });
 
   it('refreshes before the access token expires and stores the rotated token (a used refresh token is dead at OpenAI)', async () => {
     ai.expiresIn = 60; // inside the two-minute window: every use refreshes
     await connect();
-    const before = rowOf(annaId).creds;
+    const before = (await rowOf(annaId)).creds;
     expect(refreshCalls()).toBe(0);
     expect((await t.api.get('/api/ai-subscriptions/chatgpt/models?refresh=1')).status).toBe(200);
     expect(refreshCalls()).toBe(1);
-    expect(rowOf(annaId).creds).not.toBe(before);
-    expect(rowOf(annaId).last_refreshed_at).toBeTruthy();
+    expect((await rowOf(annaId)).creds).not.toBe(before);
+    expect((await rowOf(annaId)).last_refreshed_at).toBeTruthy();
     // the second refresh only works with the rotated token
     expect((await t.api.get('/api/ai-subscriptions/chatgpt/models?refresh=1')).status).toBe(200);
     expect(refreshCalls()).toBe(2);
@@ -173,7 +173,7 @@ describe('sign-in state machine', () => {
     ai.expiresIn = 3600;
     await t.api.get('/api/ai-subscriptions/chatgpt/models?refresh=1');
     expect(refreshCalls()).toBe(3);
-    expect(new Date(rowOf(annaId).access_expires_at).getTime()).toBeGreaterThan(Date.now() + 3_000_000);
+    expect(new Date((await rowOf(annaId)).access_expires_at).getTime()).toBeGreaterThan(Date.now() + 3_000_000);
     await t.api.get('/api/ai-subscriptions/chatgpt/models?refresh=1');
     expect(refreshCalls()).toBe(3);
   });
@@ -181,7 +181,7 @@ describe('sign-in state machine', () => {
   it('serializes refreshes: requests at the same moment share one refresh (rotation would kill the second)', async () => {
     ai.expiresIn = 60;
     await connect();
-    const target = sub().resolveFor({ user: { id: annaId } as any, locationId: locA, usage: 'assistant' })!;
+    const target = (await sub().resolveFor({ user: { id: annaId } as any, locationId: locA, usage: 'assistant' }))!;
     ai.expiresIn = 3600;
     const f = sub().fetchFor(target);
     const res = await Promise.all([1, 2, 3, 4, 5].map(() => f('https://api.openai.com/v1/models')));
@@ -198,10 +198,10 @@ describe('sign-in state machine', () => {
     const r = await t.api.get('/api/ai-subscriptions/chatgpt/models?refresh=1');
     expect(r.status).toBe(409);
     expect(r.data.error).toContain('neu an');
-    expect(rowOf(annaId)).toMatchObject({ status: 'expired', creds: null });
+    expect((await rowOf(annaId))).toMatchObject({ status: 'expired', creds: null });
     expect((await t.api.get('/api/ai-subscriptions')).data.chatgpt).toMatchObject({ connected: false, status: 'expired' });
-    expect(auditRows().some((a) => a.action === 'ai.subscription.expired')).toBe(true);
-    expect(sub().resolveFor({ user: { id: annaId } as any, locationId: locA, usage: 'assistant' })).toBeNull();
+    expect((await auditRows()).some((a) => a.action === 'ai.subscription.expired')).toBe(true);
+    expect(await sub().resolveFor({ user: { id: annaId } as any, locationId: locA, usage: 'assistant' })).toBeNull();
     // sign in again: same client id, no name hint, the account hint
     ai.failRefresh = '';
     ai.expiresIn = 3600;
@@ -212,7 +212,7 @@ describe('sign-in state machine', () => {
     expect(q.get('login_hint')).toBe('paula@example.com');
     const ok = await t.api.post('/api/ai-subscriptions/chatgpt/complete', { callback: ai.consent(again.data.authorize_url) });
     expect(ok.status, JSON.stringify(ok.data)).toBe(200);
-    expect(rowOf(annaId).status).toBe('connected');
+    expect((await rowOf(annaId)).status).toBe('connected');
   });
 
   it('keeps the sign-in when OpenAI is only temporarily unreachable', async () => {
@@ -221,8 +221,8 @@ describe('sign-in state machine', () => {
     ai.failRefresh = 'server';
     const r = await t.api.get('/api/ai-subscriptions/chatgpt/models?refresh=1');
     expect(r.status).toBe(503);
-    expect(rowOf(annaId)).toMatchObject({ status: 'connected' });
-    expect(rowOf(annaId).creds).toBeTruthy();
+    expect((await rowOf(annaId))).toMatchObject({ status: 'connected' });
+    expect((await rowOf(annaId)).creds).toBeTruthy();
   });
 
   it('keeps the tokens out when the person did not allow plan usage, and asks for consent the next time', async () => {
@@ -230,7 +230,7 @@ describe('sign-in state machine', () => {
     const { done } = await connect();
     expect(done.status).toBe(400);
     expect(done.data.error).toContain('nicht erlaubt');
-    expect(rowOf(annaId)).toMatchObject({ status: 'plan_disabled', creds: null });
+    expect((await rowOf(annaId))).toMatchObject({ status: 'plan_disabled', creds: null });
     expect(ai.revoked.length).toBe(1);
     ai.grantPlan = true;
     const again = await t.api.post('/api/ai-subscriptions/chatgpt/start');
@@ -246,11 +246,11 @@ describe('sign-in state machine', () => {
     expect(del.data).toMatchObject({ ok: true, revoked: true });
     expect(ai.revoked).toHaveLength(1);
     expect(ai.revoked[0]).toContain(refresh as string);
-    expect(rowOf(annaId)).toMatchObject({ status: 'disconnected', creds: null, model: '', client_id: 'oaiapp_test1' });
-    expect(auditRows().find((a) => a.action === 'ai.subscription.disconnect')!.summary).toBe('ChatGPT-Abo getrennt (Widerruf bei OpenAI bestätigt)');
+    expect((await rowOf(annaId))).toMatchObject({ status: 'disconnected', creds: null, model: '', client_id: 'oaiapp_test1' });
+    expect((await auditRows()).find((a) => a.action === 'ai.subscription.disconnect')!.summary).toBe('ChatGPT-Abo getrennt (Widerruf bei OpenAI bestätigt)');
     expect((await t.api.get('/api/ai-subscriptions/chatgpt/models')).status).toBe(409);
     expect((await t.api.del('/api/ai-subscriptions/chatgpt')).status).toBe(200);
-    expect(sub().chatModelsFor({ id: annaId } as any, locA)).toEqual([]);
+    expect(await sub().chatModelsFor({ id: annaId } as any, locA)).toEqual([]);
   });
 });
 
@@ -270,9 +270,9 @@ describe('personal by construction', () => {
     expect(chat.events.some((e) => e.type === 'text')).toBe(false);
     expect(ai.calls.filter((c) => c.url.endsWith('/v1/responses'))).toHaveLength(0);
     // the same through the service API
-    for (const uid of [berndId, t.app.db.get<any>('SELECT id FROM users WHERE email = ?', 'chef@example.com').id]) {
-      expect(sub().resolveFor({ user: { id: uid } as any, locationId: locA, usage: 'agent', via: 'session' })).toBeNull();
-      expect(sub().providerFor({ locationId: locA, purpose: 'suggest', userId: uid })).toBeNull();
+    for (const uid of [berndId, (await t.app.db.get<any>('SELECT id FROM users WHERE email = ?', 'chef@example.com')).id]) {
+      expect(await sub().resolveFor({ user: { id: uid } as any, locationId: locA, usage: 'agent', via: 'session' })).toBeNull();
+      expect(await sub().providerFor({ locationId: locA, purpose: 'suggest', userId: uid })).toBeNull();
     }
     // the agency admin sees only a number, never who
     await login('chef@example.com');
@@ -281,7 +281,7 @@ describe('personal by construction', () => {
     expect(JSON.stringify(admin)).not.toMatch(/anna|paula|@/i);
     // …and Bernd's own sign-in is his own row
     await connect('bernd@example.com');
-    expect(rowOf(berndId).id).not.toBe(rowOf(annaId).id);
+    expect((await rowOf(berndId)).id).not.toBe((await rowOf(annaId)).id);
   });
 
   it('answers 403 to API keys and agency keys', async () => {
@@ -302,20 +302,20 @@ describe('personal by construction', () => {
   it('is limited to the owner’s own browser chat – not automatic runs, API keys, MCP, app tokens', async () => {
     await connect('anna@example.com');
     const u = { id: annaId } as any;
-    const ok = sub().resolveFor({ user: u, locationId: locA, usage: 'agent', via: 'session' });
+    const ok = await sub().resolveFor({ user: u, locationId: locA, usage: 'agent', via: 'session' });
     expect(ok).toMatchObject({ provider: 'chatgpt_plan', wire: 'responses', model: 'gpt-6.1-sol', label: 'Mein ChatGPT-Abo', apiKey: '', headers: {} });
     expect(JSON.stringify(ok)).not.toMatch(/at-secret|rt-secret/);
-    for (const via of [undefined, 'api_key', 'agency_key', 'mcp', 'app']) expect(sub().resolveFor({ user: u, locationId: locA, usage: 'agent', via }), String(via)).toBeNull();
-    expect(sub().resolveFor({ user: u, locationId: locA, usage: 'agent', via: 'session', automatic: true })).toBeNull();
-    expect(sub().resolveFor({ user: undefined, locationId: locA, usage: 'agent', via: 'session' })).toBeNull();
+    for (const via of [undefined, 'api_key', 'agency_key', 'mcp', 'app']) expect(await sub().resolveFor({ user: u, locationId: locA, usage: 'agent', via }), String(via)).toBeNull();
+    expect(await sub().resolveFor({ user: u, locationId: locA, usage: 'agent', via: 'session', automatic: true })).toBeNull();
+    expect(await sub().resolveFor({ user: undefined, locationId: locA, usage: 'agent', via: 'session' })).toBeNull();
   });
 
   it('serves only the person’s own assistant and Werkstatt actions – never anything unattended', async () => {
     await connect('anna@example.com');
-    for (const purpose of ['workflow', 'chat_bot', 'email_draft', 'voice_agent', 'video_recycle', 'mobile_capture', 'mcp', 'agent_auto', 'test', 'unknown']) expect(sub().providerFor({ locationId: locA, purpose, userId: annaId }), purpose).toBeNull();
-    expect(sub().providerFor({ locationId: locA, purpose: 'suggest', userId: null })).toBeNull();
-    expect(sub().providerFor({ locationId: locA, purpose: 'suggest', userId: 'nobody' })).toBeNull();
-    const p: any = sub().providerFor({ locationId: locA, purpose: 'suggest', userId: annaId });
+    for (const purpose of ['workflow', 'chat_bot', 'email_draft', 'voice_agent', 'video_recycle', 'mobile_capture', 'mcp', 'agent_auto', 'test', 'unknown']) expect(await sub().providerFor({ locationId: locA, purpose, userId: annaId }), purpose).toBeNull();
+    expect(await sub().providerFor({ locationId: locA, purpose: 'suggest', userId: null })).toBeNull();
+    expect(await sub().providerFor({ locationId: locA, purpose: 'suggest', userId: 'nobody' })).toBeNull();
+    const p: any = await sub().providerFor({ locationId: locA, purpose: 'suggest', userId: annaId });
     expect(p).toMatchObject({ provider: 'chatgpt_plan', model: 'gpt-6.1-sol', label: 'Mein ChatGPT-Abo' });
     // the token is never sent anywhere but api.openai.com/v1
     await expect(sub().fetchFor({ connectionId: p.connectionId })('https://evil.example/v1/responses', { method: 'POST' })).rejects.toThrow(/api\.openai\.com/);
@@ -324,33 +324,33 @@ describe('personal by construction', () => {
 
   it('applies the Werkstatt model gate to the personal model', async () => {
     await connect('anna@example.com');
-    const p = (purpose = 'werkstatt_build') => sub().providerFor({ locationId: locA, purpose, userId: annaId });
+    const p = async (purpose = 'werkstatt_build') => await sub().providerFor({ locationId: locA, purpose, userId: annaId });
     // a top model passes (GPT-6 Sol) …
-    expect(p()).toMatchObject({ model: 'gpt-6.1-sol' });
-    expect(gateProblem(t.app, locA, 'werkstatt_build', { role: 'member', id: annaId })).toBeNull();
+    expect(await p()).toMatchObject({ model: 'gpt-6.1-sol' });
+    expect((await gateProblem(t.app, locA, 'werkstatt_build', { role: 'member', id: annaId }))).toBeNull();
     // … another person without such a connection is still stopped by the gate
-    expect(gateProblem(t.app, locA, 'werkstatt_build', { role: 'member', id: berndId })).toContain('Spitzenmodell');
+    expect((await gateProblem(t.app, locA, 'werkstatt_build', { role: 'member', id: berndId }))).toContain('top-of-the-range model');
     // an everyday model does not: the call falls back to the sub-account's routing (and its gate)
     await t.api.patch('/api/ai-subscriptions/chatgpt', { model: 'gpt-5.6-luna' });
-    expect(p()).toBeNull();
-    expect(gateProblem(t.app, locA, 'werkstatt_build', { role: 'member', id: annaId })).toContain('Spitzenmodell');
+    expect(await p()).toBeNull();
+    expect((await gateProblem(t.app, locA, 'werkstatt_build', { role: 'member', id: annaId }))).toContain('top-of-the-range model');
     // a separate Werkstatt model fixes it for builds, the assistant keeps the everyday one
     await t.api.patch('/api/ai-subscriptions/chatgpt', { werkstatt_model: 'gpt-6.1-sol' });
-    expect(p()).toMatchObject({ model: 'gpt-6.1-sol' });
-    expect(sub().providerFor({ locationId: locA, purpose: 'suggest', userId: annaId })).toMatchObject({ model: 'gpt-5.6-luna' });
-    expect(gateProblem(t.app, locA, 'werkstatt_build', { role: 'member', id: annaId })).toBeNull();
+    expect(await p()).toMatchObject({ model: 'gpt-6.1-sol' });
+    expect(await sub().providerFor({ locationId: locA, purpose: 'suggest', userId: annaId })).toMatchObject({ model: 'gpt-5.6-luna' });
+    expect((await gateProblem(t.app, locA, 'werkstatt_build', { role: 'member', id: annaId }))).toBeNull();
   });
 
   it('follows the switches per use', async () => {
     await connect('anna@example.com');
     const u = { id: annaId } as any;
     expect((await t.api.patch('/api/ai-subscriptions/chatgpt', { uses: { agent: false } })).data.uses).toEqual({ agent: false, assistant: true, werkstatt: true });
-    expect(sub().resolveFor({ user: u, locationId: locA, usage: 'agent', via: 'session' })).toBeNull();
-    expect(sub().chatModelsFor(u, locA)).toEqual([]);
-    expect(sub().providerFor({ locationId: locA, purpose: 'suggest', userId: annaId })).not.toBeNull();
+    expect(await sub().resolveFor({ user: u, locationId: locA, usage: 'agent', via: 'session' })).toBeNull();
+    expect(await sub().chatModelsFor(u, locA)).toEqual([]);
+    expect(await sub().providerFor({ locationId: locA, purpose: 'suggest', userId: annaId })).not.toBeNull();
     await t.api.patch('/api/ai-subscriptions/chatgpt', { uses: { assistant: false, werkstatt: false } });
-    expect(sub().providerFor({ locationId: locA, purpose: 'suggest', userId: annaId })).toBeNull();
-    expect(sub().providerFor({ locationId: locA, purpose: 'werkstatt_build', userId: annaId })).toBeNull();
+    expect(await sub().providerFor({ locationId: locA, purpose: 'suggest', userId: annaId })).toBeNull();
+    expect(await sub().providerFor({ locationId: locA, purpose: 'werkstatt_build', userId: annaId })).toBeNull();
     expect((await t.api.patch('/api/ai-subscriptions/chatgpt', { model: 'bad model!' })).status).toBe(400);
   });
 });
@@ -386,9 +386,9 @@ describe('use in the agent chat and the assistant', () => {
       { type: 'function_call', call_id: 'call_1', name: 'ghl_search_contacts', namespace: 'gohigh', arguments: '{"query":"Lena"}' },
       { type: 'function_call_output', call_id: 'call_1', output: expect.stringContaining('Lena') },
     ]);
-    const usage = t.app.db.get<any>('SELECT SUM(calls) AS calls, SUM(input_tokens) AS i, SUM(cost_micros) AS cost FROM ai_connection_usage WHERE connection_id = ?', `sub:chatgpt:${rowOf(annaId).id}`);
+    const usage = (await t.app.db.get<any>('SELECT SUM(calls) AS calls, SUM(input_tokens) AS i, SUM(cost_micros) AS cost FROM ai_connection_usage WHERE connection_id = ?', `sub:chatgpt:${(await rowOf(annaId)).id}`));
     expect(usage).toMatchObject({ calls: 2, i: 1000, cost: 0 });
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM ai_calls WHERE user_id = ? AND purpose = 'agent'`, annaId).n).toBeGreaterThan(0);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM ai_calls WHERE user_id = ? AND purpose = 'agent'`, annaId)).n).toBeGreaterThan(0);
     expect((await t.api.get('/api/ai-subscriptions')).data.chatgpt.last30).toMatchObject({ calls: 2, input_tokens: 1000 });
   });
 
@@ -400,11 +400,11 @@ describe('use in the agent chat and the assistant', () => {
 
   it('serves the person’s own assistant action; workflows and other people keep their own provider', async () => {
     await connect('anna@example.com');
-    const run = (purpose: string, userId: string | null) => t.app.services.aiRun({ locationId: locA, purpose, user: 'Schreibe Hallo.', userId });
+    const run = async (purpose: string, userId: string | null) => (await t.app.services.aiRun({ locationId: locA, purpose, user: 'Schreibe Hallo.', userId }));
     const r = await run('suggest', annaId);
     expect(r.text).toBe('Hallo Welt');
     expect(ai.calls.filter((c) => c.url.endsWith('/v1/responses'))).toHaveLength(1);
-    expect(t.app.db.get<any>(`SELECT user_id, status FROM ai_calls WHERE purpose = 'suggest' ORDER BY created_at DESC LIMIT 1`)).toMatchObject({ user_id: annaId, status: 'ok' });
+    expect((await t.app.db.get<any>(`SELECT user_id, status FROM ai_calls WHERE purpose = 'suggest' ORDER BY created_at DESC LIMIT 1`))).toMatchObject({ user_id: annaId, status: 'ok' });
     // unattended or someone else's: the Claude key of the KI-Assistent is used (a failing fake proves the subscription was not)
     let claudeCalls = 0;
     t.app.services.aiFetch = async () => {
@@ -439,34 +439,34 @@ describe('admin switch and hosted installations', () => {
     const off = await t.api.put('/api/ai-subscriptions/admin', { chatgpt: false });
     expect(off.status).toBe(200);
     expect(off.data.features.chatgpt).toMatchObject({ available: false, state: 'off_admin' });
-    expect(auditRows().find((a) => a.action === 'ai.subscription.admin')!.summary).toContain('ausgeschaltet');
+    expect((await auditRows()).find((a) => a.action === 'ai.subscription.admin')!.summary).toContain('ausgeschaltet');
     await login('anna@example.com');
     const ov = (await t.api.get('/api/ai-subscriptions')).data;
     expect(ov.features.chatgpt).toMatchObject({ available: false, state: 'off_admin' });
     expect((await t.api.post('/api/ai-subscriptions/chatgpt/start')).status).toBe(403);
-    expect(sub().resolveFor({ user: { id: annaId } as any, locationId: locA, usage: 'agent', via: 'session' })).toBeNull();
-    expect(sub().providerFor({ locationId: locA, purpose: 'suggest', userId: annaId })).toBeNull();
-    expect(sub().chatModelsFor({ id: annaId } as any, locA)).toEqual([]);
+    expect(await sub().resolveFor({ user: { id: annaId } as any, locationId: locA, usage: 'agent', via: 'session' })).toBeNull();
+    expect(await sub().providerFor({ locationId: locA, purpose: 'suggest', userId: annaId })).toBeNull();
+    expect(await sub().chatModelsFor({ id: annaId } as any, locA)).toEqual([]);
     const denied = await streamChat(t.api.cookie, { message: 'Hallo', connection: 'sub:chatgpt' });
     expect(JSON.stringify(denied.events.find((e) => e.type === 'error') ?? denied.json)).toContain('ChatGPT-Abo');
     expect(ai.calls.filter((c) => c.url.endsWith('/v1/responses'))).toHaveLength(0);
     // switched on again: the saved sign-in works without logging in again
     await login('chef@example.com');
     await t.api.put('/api/ai-subscriptions/admin', { chatgpt: true });
-    expect(sub().providerFor({ locationId: locA, purpose: 'suggest', userId: annaId })).not.toBeNull();
+    expect(await sub().providerFor({ locationId: locA, purpose: 'suggest', userId: annaId })).not.toBeNull();
   });
 
   it('is off on an installation run as a hosted service until the operator has OpenAI’s approval', async () => {
     process.env.PGHL_HOSTED = '1';
-    expect(sub().availability()).toMatchObject({ available: false, state: 'hosted' });
+    expect(await sub().availability()).toMatchObject({ available: false, state: 'hosted' });
     await login('anna@example.com');
     const start = await t.api.post('/api/ai-subscriptions/chatgpt/start');
     expect(start.status).toBe(403);
     expect(start.data.error).toContain('OpenAI');
     process.env.PGHL_CHATGPT_SIGNIN_APPROVED = '1';
-    expect(sub().availability()).toMatchObject({ available: true, state: 'on' });
+    expect(await sub().availability()).toMatchObject({ available: true, state: 'on' });
     process.env.PGHL_SUBSCRIPTION_SIGNIN = 'off';
-    expect(sub().availability()).toMatchObject({ available: false, state: 'off_env' });
+    expect(await sub().availability()).toMatchObject({ available: false, state: 'off_env' });
   });
 });
 
@@ -483,7 +483,7 @@ describe('MCP tool ghl_ai_providers', () => {
     };
     const eu = await call({ filter: 'eu' });
     expect(eu.data.providers.map((p: any) => p.id).sort()).toEqual(['ionos', 'mistral_eu', 'ovh', 'scaleway', 'stackit']);
-    expect(eu.data.providers.find((p: any) => p.id === 'ionos')).toMatchObject({ base_url: 'https://openai.inference.de-txl.ionos.com/v1', eu_hosting: { region: 'Deutschland' } });
+    expect(eu.data.providers.find((p: any) => p.id === 'ionos')).toMatchObject({ base_url: 'https://openai.inference.de-txl.ionos.com/v1', eu_hosting: { region: 'Germany' } });
     expect(eu.data.connections).toContainEqual(expect.objectContaining({ provider: 'scaleway', key_set: true }));
     expect(eu.data.subscription_sign_in.chatgpt).toMatchObject({ available: true });
     expect(eu.data.subscription_sign_in.claude).toMatchObject({ available: false, oauth: false, paths: ['bridge', 'api_key'] });

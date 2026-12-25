@@ -24,8 +24,8 @@ const zipComment = (buf: Buffer) => {
   const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   return buf.subarray(eocd + 22).toString('utf8');
 };
-const current = (fileId: string) => {
-  const v = t.app.db.get<{ blob: string }>('SELECT v.blob FROM office_versions v JOIN office_files f ON f.id = v.file_id AND f.version = v.version WHERE f.id = ?', fileId)!;
+const current = async (fileId: string) => {
+  const v = (await t.app.db.get<{ blob: string }>('SELECT v.blob FROM office_versions v JOIN office_files f ON f.id = v.file_id AND f.version = v.version WHERE f.id = ?', fileId))!;
   return readFileSync(blobPath(t.app, v.blob));
 };
 async function mcp(name: string, args: Record<string, unknown>) {
@@ -92,12 +92,12 @@ describe('with the (fake) engines', () => {
 
   it('the agent edits a copy and the result is stored as a new version authored by the agent', async () => {
     const f = (await admin('POST', '/api/office/files', { kind: 'docx', name: 'Angebot' })).data;
-    const me = t.app.services.agent.userFromRow(t.app.db.get('SELECT * FROM users WHERE email = ?', 'chef@example.com'));
+    const me = t.app.services.agent.userFromRow((await t.app.db.get('SELECT * FROM users WHERE email = ?', 'chef@example.com')));
     const out: any = await t.app.services.agent.runTool({ user: me, locationId: A, name: 'ghl_office_edit', args: { file_id: f.id, commands: [{ command: 'select.text', params: { text: 'Angebot' } }, { command: 'format.bold' }], message: 'Titel fett' }, allow: 'write' });
     expect(out).toMatchObject({ saved: true, version: 2 });
     const v = (await admin('GET', `/api/office/files/${f.id}/versions`)).data[0];
     expect(v).toMatchObject({ version: 2, author_kind: 'agent', author_name: 'AI agent (on behalf of Chef)', message: 'Titel fett' });
-    expect(zipComment(current(f.id))).toBe('fake-edit select.text,format.bold');
+    expect(zipComment((await current(f.id)))).toBe('fake-edit select.text,format.bold');
     const call = fakes.calls().filter((c) => c.name === 'wordcraft-cli' && c.args[0] === 'run').at(-1)!;
     expect(call.args).toEqual(['run', '--file', `${call.cwd}/in.docx`, '--cmd', 'select.text={"text":"Angebot"}', '--cmd', 'format.bold={}', '--save', `${call.cwd}/out.docx`]);
     // a fresh temp folder per call, removed afterwards; no secrets of the server's environment
@@ -110,7 +110,7 @@ describe('with the (fake) engines', () => {
     const x = (await admin('POST', '/api/office/files', { kind: 'xlsx', name: 'Kalkulation', contact_id: c.id ?? c.contact?.id })).data;
     const e = await admin('POST', `/api/office/files/${x.id}/edit`, { writes: [{ range: 'A1:B2', values: [['Monat', 'Umsatz'], ['Jan', 100]] }], commands: [{ command: 'insert.chart', params: { range: 'A1:B2', type: 'column' } }] });
     expect(e.status, e.text).toBe(200);
-    expect(zipComment(current(x.id))).toBe('fake-edit range.setValues,insert.chart');
+    expect(zipComment((await current(x.id)))).toBe('fake-edit range.setValues,insert.chart');
     expect(e.data.version).toBe(2);
     const pdf = await admin('POST', `/api/office/files/${x.id}/export-pdf`, {});
     expect(pdf.data).toMatchObject({ kind: 'pdf', name: 'Kalkulation.pdf', contact_id: c.id ?? c.contact?.id, version: 1 });
@@ -126,7 +126,7 @@ describe('with the (fake) engines', () => {
     const p = (await admin('POST', '/api/office/files', { kind: 'pdf', name: 'Formular' })).data;
     const e = await admin('POST', `/api/office/files/${p.id}/edit`, { commands: [{ command: 'page_rotate', params: { pages: [1], degrees: 90 } }] });
     expect(e.status, e.text).toBe(200);
-    expect(current(p.id).toString('latin1')).toContain('% fake-edit');
+    expect((await current(p.id)).toString('latin1')).toContain('% fake-edit');
     const call = fakes.calls().filter((c) => c.name === 'pdfcraft-cli' && c.args[0] === 'run').at(-1)!;
     expect(call.args).toEqual(['run', '--script', `${call.cwd}/steps.json`, '--root', call.cwd]);
     expect((await admin('POST', `/api/office/files/${p.id}/edit`, { commands: [{ command: 'doc_open', params: {} }] })).status).toBe(400);
@@ -176,7 +176,7 @@ describe('with the (fake) engines', () => {
     const r = await fetch(`${t.base}/api/office/files/${p.id}/versions/convert?from=deckcraft&base_version=1`, { method: 'POST', headers: { cookie: t.api.cookie, 'x-pghl': '1', 'x-location-id': A, 'content-type': 'application/octet-stream' }, body: native });
     expect(r.status).toBe(200);
     expect((await r.json()).saved_version).toBe(2);
-    expect(zipComment(current(p.id))).toBe('fake-edit convert');
+    expect(zipComment((await current(p.id)))).toBe('fake-edit convert');
     const call = fakes.calls().filter((c) => c.name === 'deckcraft-cli' && c.args[0] === 'convert').at(-1)!;
     expect(call.args).toEqual(['convert', `${call.cwd}/in.deckcraft`, `${call.cwd}/out.pptx`]);
     const doc = (await admin('POST', '/api/office/files', { kind: 'docx', name: 'Kein Foliensatz' })).data;
@@ -202,7 +202,7 @@ describe('with the (fake) engines', () => {
     const versions = (await admin('GET', `/api/office/files/${created.data.id}/versions`)).data;
     expect(versions.map((v: any) => v.author_kind)).toEqual(['bot', 'bot', 'bot']);
     expect(versions[0].author_name).toBe('API: Agent-Test');
-    expect(t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM audit_log WHERE via = 'mcp' AND route LIKE '% /api/office/%'`)!.n).toBeGreaterThanOrEqual(4);
+    expect((await t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM audit_log WHERE via = 'mcp' AND route LIKE '% /api/office/%'`))!.n).toBeGreaterThanOrEqual(4);
     const B = (await t.api.post('/api/locations', { name: 'Andere' })).data.id;
     const foreign = await mcp('ghl_office_read', { location_id: B, file_id: created.data.id });
     expect(foreign.ok).toBe(false);

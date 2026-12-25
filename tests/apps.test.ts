@@ -146,9 +146,9 @@ describe('push relay', () => {
     const r = await bearer(inst, 'POST', '/api/mobile/push-token', ghm, { provider: 'fcm', token: 'fcm-token-aaaaaaaaaaaaaaaaaaaaaaaa', app_id: 'com.hyperdesk.app' });
     expect(r.status).toBe(200);
     expect(r.data).toEqual({ ok: true, mode: 'relay' });
-    const row = inst.app.db.get('SELECT * FROM app_push_tokens');
+    const row = (await inst.app.db.get('SELECT * FROM app_push_tokens'));
     expect(row.ref).toMatch(/^rh_/);
-    expect(JSON.stringify(inst.app.db.all('SELECT * FROM app_push_tokens'))).not.toContain('fcm-token-aaaa');
+    expect(JSON.stringify((await inst.app.db.all('SELECT * FROM app_push_tokens')))).not.toContain('fcm-token-aaaa');
     const status = (await inst.api.get('/api/agency/app-push')).data;
     expect(status).toMatchObject({ mode: 'relay', relay_registered: true, devices: 1 });
     const instances = (await relay.api.get('/api/push-relay/admin/instances')).data;
@@ -165,7 +165,7 @@ describe('push relay', () => {
     expect(sent[0].target).toEqual({ provider: 'fcm', token: 'fcm-token-aaaaaaaaaaaaaaaaaaaaaaaa' });
     expect(sent[0].msg).toMatchObject({ title: 'Neue Nachricht', body: '', kind: 'messages', url: '/app/conversations' });
     expect(JSON.stringify(sent)).not.toMatch(/Max|Geheim|conv123/);
-    expect(inst.app.db.get('SELECT last_ok_at FROM app_push_tokens').last_ok_at).toBeTruthy();
+    expect((await inst.app.db.get('SELECT last_ok_at FROM app_push_tokens')).last_ok_at).toBeTruthy();
   });
 
   it('adds a preview only when the admin chose it', async () => {
@@ -181,7 +181,7 @@ describe('push relay', () => {
     const a = (await relay.api.raw('/api/push-relay/instances', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'https://a.example', name: 'A' }) }).then((r) => r.json())) as any;
     const b = (await relay.api.raw('/api/push-relay/instances', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'https://b.example', name: 'B' }) }).then((r) => r.json())) as any;
     expect(a.token).toMatch(/^ghr_/);
-    expect(relay.app.db.get('SELECT token_hash FROM push_relay_instances WHERE id = ?', a.instance_id).token_hash).not.toBe(a.token);
+    expect((await relay.app.db.get('SELECT token_hash FROM push_relay_instances WHERE id = ?', a.instance_id)).token_hash).not.toBe(a.token);
     const h1 = (await bearer(relay, 'POST', '/api/push-relay/devices', a.token, { provider: 'apns', token: 'apns-token-bbbbbbbbbbbbbbbbbbbbbb' })).data.handle;
     const again = (await bearer(relay, 'POST', '/api/push-relay/devices', a.token, { provider: 'apns', token: 'apns-token-bbbbbbbbbbbbbbbbbbbbbb' })).data.handle;
     expect(again).toBe(h1);
@@ -195,9 +195,9 @@ describe('push relay', () => {
     const r = await bearer(relay, 'POST', '/api/push-relay/send', a.token, { handles: [h1, dead], kind: 'messages', title: 'Max schreibt: Geheim', body: 'Inhalt', url: '/app/conversations/x1', badge: 4 });
     expect(r.data.results).toEqual([{ handle: h1, ok: true }, { handle: dead, ok: false, gone: true, error: 'FCM 404' }]);
     expect(sent[0]).toEqual({ target: { provider: 'apns', token: 'apns-token-bbbbbbbbbbbbbbbbbbbbbb' }, msg: { kind: 'messages', title: 'Neue Nachricht', body: '', url: '/app/conversations', badge: 4 } });
-    expect(relay.app.db.get('SELECT handle FROM push_relay_devices WHERE handle = ?', dead)).toBeUndefined();
+    expect((await relay.app.db.get('SELECT handle FROM push_relay_devices WHERE handle = ?', dead))).toBeUndefined();
     // raw device tokens are stored sealed
-    expect(JSON.stringify(relay.app.db.all('SELECT * FROM push_relay_devices'))).not.toContain('apns-token-bbbb');
+    expect(JSON.stringify((await relay.app.db.all('SELECT * FROM push_relay_devices')))).not.toContain('apns-token-bbbb');
     expect((await bearer(relay, 'POST', '/api/push-relay/send', 'ghr_wrong', { handles: [h1] })).status).toBe(401);
   });
 
@@ -205,7 +205,7 @@ describe('push relay', () => {
     const a = (await relay.api.raw('/api/push-relay/instances', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'https://c.example' }) }).then((r) => r.json())) as any;
     const h = (await bearer(relay, 'POST', '/api/push-relay/devices', a.token, { provider: 'fcm', token: 'fcm-token-dddddddddddddddddddddddd' })).data.handle;
     expect((await relay.api.patch(`/api/push-relay/admin/instances/${a.instance_id}`, { rate_per_min: 2 })).data.rate_per_min).toBe(2);
-    const send = () => bearer(relay, 'POST', '/api/push-relay/send', a.token, { handles: [h], kind: 'tasks' });
+    const send = async () => (await bearer(relay, 'POST', '/api/push-relay/send', a.token, { handles: [h], kind: 'tasks' }));
     expect((await send()).status).toBe(200);
     expect((await send()).status).toBe(200);
     const limited = await send();
@@ -222,7 +222,7 @@ describe('push relay', () => {
     // an instance can withdraw itself; its handles die with it
     expect((await bearer(relay, 'DELETE', '/api/push-relay/instances/me', a.token)).status).toBe(200);
     expect((await bearer(relay, 'GET', '/api/push-relay/status', a.token)).status).toBe(403);
-    expect(relay.app.db.get('SELECT COUNT(*) n FROM push_relay_devices WHERE instance_id = ?', a.instance_id).n).toBe(0);
+    expect((await relay.app.db.get('SELECT COUNT(*) n FROM push_relay_devices WHERE instance_id = ?', a.instance_id)).n).toBe(0);
     // only the operator manages instances
     expect((await relay.api.raw('/api/push-relay/admin/instances')).status).toBe(401);
   });
@@ -253,7 +253,7 @@ describe('own keys (PGHL_PUSH_MODE=own)', () => {
       expect((await inst.api.raw('/.well-known/gohyperlevel-app.json').then((r) => r.json()) as any).push.mode).toBe('own');
       const r = await bearer(inst, 'POST', '/api/mobile/push-token', ghm, { provider: 'apns', token: 'apns-own-ffffffffffffffffffffffff' });
       expect(r.data).toEqual({ ok: true, mode: 'own' });
-      expect(JSON.stringify(inst.app.db.all('SELECT ref FROM app_push_tokens'))).not.toContain('apns-own-ffff');
+      expect(JSON.stringify((await inst.app.db.all('SELECT ref FROM app_push_tokens')))).not.toContain('apns-own-ffff');
       sent.length = 0;
       await inst.app.services.pushNotify({ userIds: [adminId], kind: 'tasks', title: 'Neue Aufgabe für dich: Vertrag', url: '/app/tasks' });
       expect(sent).toHaveLength(1);
@@ -271,7 +271,7 @@ describe('share from the phone', () => {
     const r = await bearer(inst, 'POST', '/api/mobile/share', ghm, { location_id: inst.api.location, url: 'https://example.com/angebot', text: 'Bitte ansehen', file: { name: 'foto.png', mime: 'image/png', data: png } });
     expect(r.status).toBe(200);
     expect(r.data.file_url).toMatch(/\/uploads\/\w+\.png$/);
-    const task = inst.app.db.get('SELECT * FROM tasks WHERE id = ?', r.data.task_id);
+    const task = (await inst.app.db.get('SELECT * FROM tasks WHERE id = ?', r.data.task_id));
     expect(task.title).toBe('Geteilt: foto.png');
     expect(task.description).toContain('https://example.com/angebot');
     expect((await bearer(inst, 'POST', '/api/mobile/share', ghm, { location_id: inst.api.location })).status).toBe(400);

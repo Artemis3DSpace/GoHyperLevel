@@ -52,7 +52,7 @@ async function main() {
     const dbFile = join(dir, 'pghl.db');
     rmSync(dbFile, { force: true });
     await decryptFile(target, dbFile, backupKeys());
-    const v = verifyDb(dbFile);
+    const v = await verifyDb(dbFile);
     report({ dir, dbFile, integrity: v.integrity, rows: v.rows, problems: v.integrity === 'ok' ? [] : [`integrity_check: ${v.integrity}`] });
     return;
   }

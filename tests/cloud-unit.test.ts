@@ -150,7 +150,7 @@ describe('cloud mode is off by default', () => {
     t = await startTestApp();
     await t.setup();
   });
-  afterAll(async () => t.close());
+  afterAll(async () => (await t.close()));
 
   it('registers no route, guard or hook for self-hosters', async () => {
     const routes = (t.app.router as any).routes as { pattern: string }[];
@@ -159,6 +159,6 @@ describe('cloud mode is off by default', () => {
     expect((await t.api.get('/api/cloud/me')).status).toBe(404);
     expect((await t.api.get('/api/public/cloud/pricing')).status).toBe(404);
     expect((await t.api.get('/api/version')).data.cloud).toBeNull();
-    expect(t.app.db.get(`SELECT 1 AS x FROM saas_plans WHERE id LIKE 'cloud-%'`)).toBeUndefined();
+    expect((await t.app.db.get(`SELECT 1 AS x FROM saas_plans WHERE id LIKE 'cloud-%'`))).toBeUndefined();
   });
 });

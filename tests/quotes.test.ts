@@ -46,7 +46,7 @@ async function deal(extra: Record<string, unknown> = {}) {
   expect(r.status, JSON.stringify(r.data)).toBe(200);
   return r.data;
 }
-const valueOf = (id: string) => (t.app.db.get('SELECT value FROM opportunities WHERE id = ?', id) as any).value as number;
+const valueOf = async (id: string) => ((await t.app.db.get('SELECT value FROM opportunities WHERE id = ?', id)) as any).value as number;
 
 /** A quote with two options, an optional position and (by default) a 30 % deposit; ready to send. */
 async function quote(dealId: string, extra: Record<string, unknown> = {}) {
@@ -71,10 +71,10 @@ const send = async (q: any, extra: Record<string, unknown> = {}) => {
   expect(r.status, JSON.stringify(r.data)).toBe(200);
   return r.data;
 };
-const token = (id: string) => (t.app.db.get('SELECT public_token FROM deal_quotes WHERE id = ?', id) as any).public_token as string;
-const page = async (id: string) => t.api.raw(`/q/${token(id)}`).then(async (r) => ({ status: r.status, html: await r.text() }));
-const pub = (id: string, path: string, body: unknown) => t.api.raw(`/api/public/quotes/${token(id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, data: (await r.json()) as any }));
-const accept = (q: any, o: Record<string, unknown> = {}) => pub(q.id, 'accept', { option_id: q.doc.options[1].id, optional_ids: [], name: 'Erika Kundin', agree: true, signature: SIG, ...o });
+const token = async (id: string) => ((await t.app.db.get('SELECT public_token FROM deal_quotes WHERE id = ?', id)) as any).public_token as string;
+const page = async (id: string) => t.api.raw(`/q/${(await token(id))}`).then(async (r) => ({ status: r.status, html: await r.text() }));
+const pub = async (id: string, path: string, body: unknown) => t.api.raw(`/api/public/quotes/${(await token(id))}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, data: (await r.json()) as any }));
+const accept = async (q: any, o: Record<string, unknown> = {}) => (await pub(q.id, 'accept', { option_id: q.doc.options[1].id, optional_ids: [], name: 'Erika Kundin', agree: true, signature: SIG, ...o }));
 const opt = (q: any, i: number) => q.doc.options[i].id as string;
 
 beforeAll(async () => {
@@ -107,7 +107,7 @@ describe('deal line items', () => {
     expect(r.data.totals.tax_cents).toBe(6986 + 1025);
     expect(r.data).toMatchObject({ amount: 1077, locked: true, currency: 'EUR' });
     expect(r.data.lines.map((l: any) => [l.name, l.net_cents, l.product_id ?? null])).toEqual([['Wartungspaket', 99800, product.id], ['Beratung', 5397, null], ['Anfahrt', 2500, null]]);
-    expect(valueOf(d.id)).toBe(1077);
+    expect((await valueOf(d.id))).toBe(1077);
     expect((await t.api.get(`/api/opportunities/${d.id}/lines`)).data.lines).toHaveLength(3);
     // the amount shows in the pipeline list
     expect((await t.api.get(`/api/opportunities?pipeline_id=${pipe.id}`)).data.find((x: any) => x.id === d.id).value).toBe(1077);
@@ -116,17 +116,17 @@ describe('deal line items', () => {
   it('a deal with positions refuses a hand-set amount; other fields stay editable; a workflow cannot overwrite it', async () => {
     const d = await deal();
     await t.api.put(`/api/opportunities/${d.id}/lines`, { lines: [{ name: 'Paket', qty: 1, price_cents: 250000 }] });
-    expect(valueOf(d.id)).toBe(2500);
+    expect((await valueOf(d.id))).toBe(2500);
     const refused = await t.api.patch(`/api/opportunities/${d.id}`, { value: 9999 });
     expect(refused.status).toBe(409);
     expect(refused.data.error).toMatch(/Positionen/);
     expect((await t.api.patch(`/api/opportunities/${d.id}`, { value: 2500, name: 'Umbenannt' })).status).toBe(200);
-    updateOpportunity(t.app, loc, d.id, { value: 1 });
-    expect(valueOf(d.id)).toBe(2500);
+    await updateOpportunity(t.app, loc, d.id, { value: 1 });
+    expect((await valueOf(d.id))).toBe(2500);
     // without positions the amount is free again, and stays where it was
     await t.api.put(`/api/opportunities/${d.id}/lines`, { lines: [] });
     expect((await t.api.patch(`/api/opportunities/${d.id}`, { value: 3100 })).status).toBe(200);
-    expect(valueOf(d.id)).toBe(3100);
+    expect((await valueOf(d.id))).toBe(3100);
     expect((await t.api.get(`/api/opportunities/${d.id}/lines`)).data).toMatchObject({ locked: false, lines: [], amount: 3100 });
   });
 
@@ -137,7 +137,7 @@ describe('deal line items', () => {
     }
     expect((await t.api.put('/api/opportunities/gibtsnicht/lines', { lines: [] })).status).toBe(404);
     expect((await t.api.get('/api/opportunities/gibtsnicht/lines')).status).toBe(404);
-    expect(valueOf(d.id)).toBe(0);
+    expect((await valueOf(d.id))).toBe(0);
   });
 });
 
@@ -185,7 +185,7 @@ describe('sending and the customer’s page', () => {
     const mail = mails[before];
     expect(mail.to).toBe('kundin@kunde.example');
     expect(mail.subject).toContain(sent.number);
-    expect(JSON.stringify(mail)).toContain(`/q/${token(q.id)}`);
+    expect(JSON.stringify(mail)).toContain(`/q/${(await token(q.id))}`);
 
     const html = (await page(q.id)).html;
     expect(html).toContain('Plattform');
@@ -197,10 +197,10 @@ describe('sending and the customer’s page', () => {
     expect(html).toContain('<strong>Gespräch</strong>');
     expect(html).toContain('Due on acceptance: Deposit 30%');
     expect(html).toContain('Bindingly accept and sign');
-    expect(getQuote(t.app, loc, q.id)!.status).toBe('viewed');
+    expect((await getQuote(t.app, loc, q.id))!.status).toBe('viewed');
     const log = (await t.api.get(`/api/contacts/${contactId}`)).data;
     expect(JSON.stringify(log)).toBeTruthy();
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM activities WHERE contact_id = ? AND type = 'quote.viewed'`, contactId)!.n).toBeGreaterThanOrEqual(1);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM activities WHERE contact_id = ? AND type = 'quote.viewed'`, contactId))!.n).toBeGreaterThanOrEqual(1);
 
     // sent quotes do not change; only the validity can be moved
     expect((await t.api.patch(`/api/quotes/${q.id}`, { title: 'Neu' })).status).toBe(409);
@@ -229,10 +229,10 @@ describe('sending and the customer’s page', () => {
     expect(v2).toMatchObject({ status: 'draft', revision: 2, parent_id: v1.id, number: '' });
     expect(v2.public_token).toBeUndefined();
     await send(v2);
-    expect(getQuote(t.app, loc, v1.id)).toMatchObject({ status: 'void', note: 'Replaced by version 2' });
+    expect((await getQuote(t.app, loc, v1.id))).toMatchObject({ status: 'void', note: 'Replaced by version 2' });
     expect((await page(v1.id)).html).toContain('Quote withdrawn');
     expect((await accept(v1)).status).toBe(409);
-    const numbers = new Set([v1.number, getQuote(t.app, loc, v2.id)!.number]);
+    const numbers = new Set([v1.number, (await getQuote(t.app, loc, v2.id))!.number]);
     expect(numbers.size).toBe(2);
   });
 });
@@ -250,7 +250,7 @@ describe('accepting', () => {
     expect(noOption.data.error).toMatch(/option/i);
     expect((await accept(q, { option_id: 'gibtsnicht' })).status).toBe(400);
     expect((await accept(q, { optional_ids: ['gibtsnicht'] })).status).toBe(400);
-    expect(getQuote(t.app, loc, q.id)!.status).not.toBe('accepted');
+    expect((await getQuote(t.app, loc, q.id))!.status).not.toBe('accepted');
   });
 
   it('signature, estimate, deposit invoice with a pay button, the deal follows the choice', async () => {
@@ -271,7 +271,7 @@ describe('accepting', () => {
     expect(out.selection).toEqual({ option_id: opt(q, 1), optional_ids: [q.doc.items[2].id] });
 
     // the signed record: a contract with hash, signer, IP – readable on its own page
-    const contract = t.app.db.get('SELECT * FROM contracts WHERE id = ?', out.contract_id) as any;
+    const contract = (await t.app.db.get('SELECT * FROM contracts WHERE id = ?', out.contract_id)) as any;
     expect(contract).toMatchObject({ status: 'signed', signer_name: 'Erika Kundin', contact_id: contactId, kind: 'contract' });
     expect(contract.content_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(contract.content).toContain('Lizenz Plus');
@@ -305,18 +305,18 @@ describe('accepting', () => {
     expect(checkouts.at(-1)).toMatchObject({ amount: 92460, invoice: inv.id });
 
     // the deal took over the positions and the net amount, and is won
-    expect(valueOf(d.id)).toBe(2600);
+    expect((await valueOf(d.id))).toBe(2600);
     expect((await t.api.get(`/api/opportunities/${d.id}/lines`)).data.lines.map((l: any) => l.name)).toEqual(['Einrichtung', 'Handbuch', 'Schulung', 'Lizenz Plus']);
-    expect(t.app.db.get('SELECT status FROM opportunities WHERE id = ?', d.id)).toMatchObject({ status: 'won' });
+    expect((await t.app.db.get('SELECT status FROM opportunities WHERE id = ?', d.id))).toMatchObject({ status: 'won' });
 
     // answering twice does nothing more
     expect((await accept(q)).status).toBe(409);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM contracts WHERE title LIKE ?', `Quote ${q.number}%`)).toEqual({ n: 1 });
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM contracts WHERE title LIKE ?', `Quote ${q.number}%`))).toEqual({ n: 1 });
 
     // paying the deposit marks the quote
-    expect(markInvoicePaid(t.app, loc, inv.id, 'Stripe')).toBe(true);
+    expect((await markInvoicePaid(t.app, loc, inv.id, 'Stripe'))).toBe(true);
     await t.app.events.flush();
-    expect(getQuote(t.app, loc, q.id)!.paid_at).toBeTruthy();
+    expect((await getQuote(t.app, loc, q.id))!.paid_at).toBeTruthy();
     expect((await page(q.id)).html).toContain('Deposit invoice paid');
   });
 
@@ -365,7 +365,7 @@ describe('declining, expiry, withdrawing', () => {
     const q = await send(await quote((await deal()).id));
     const r = await pub(q.id, 'decline', { reason: 'Zu teuer' });
     expect(r.status).toBe(200);
-    expect(getQuote(t.app, loc, q.id)).toMatchObject({ status: 'declined', decline_reason: 'Zu teuer' });
+    expect((await getQuote(t.app, loc, q.id))).toMatchObject({ status: 'declined', decline_reason: 'Zu teuer' });
     expect((await page(q.id)).html).toContain('Quote declined');
     expect((await pub(q.id, 'decline', {})).status).toBe(409);
     expect((await accept(q)).status).toBe(409);
@@ -373,18 +373,18 @@ describe('declining, expiry, withdrawing', () => {
 
   it('an expired quote cannot be accepted; the tick marks it; extending the validity opens it again', async () => {
     const q = await send(await quote((await deal()).id));
-    t.app.db.run('UPDATE deal_quotes SET valid_until = ? WHERE id = ?', '2020-01-01', q.id);
+    await t.app.db.run('UPDATE deal_quotes SET valid_until = ? WHERE id = ?', '2020-01-01', q.id);
     expect((await page(q.id)).html).toContain('Quote expired');
     const r = await accept(q);
     expect(r.status).toBe(409);
     expect(r.data.error).toMatch(/expired/i);
-    expect(getQuote(t.app, loc, q.id)!.status).toBe('expired');
+    expect((await getQuote(t.app, loc, q.id))!.status).toBe('expired');
     // the tick finds quotes nobody opened
     const other = await send(await quote((await deal()).id));
-    t.app.db.run('UPDATE deal_quotes SET valid_until = ? WHERE id = ?', '2020-01-01', other.id);
-    expect(expireQuotes(t.app)).toBe(1);
-    expect(getQuote(t.app, loc, other.id)!.status).toBe('expired');
-    expect(expireQuotes(t.app)).toBe(0);
+    await t.app.db.run('UPDATE deal_quotes SET valid_until = ? WHERE id = ?', '2020-01-01', other.id);
+    expect((await expireQuotes(t.app))).toBe(1);
+    expect((await getQuote(t.app, loc, other.id))!.status).toBe('expired');
+    expect((await expireQuotes(t.app))).toBe(0);
     const reopened = (await t.api.patch(`/api/quotes/${other.id}`, { valid_until: '2099-01-01' })).data;
     expect(reopened).toMatchObject({ status: 'sent', valid_until: '2099-01-01', expired: false });
     expect((await accept(other)).status).toBe(200);
@@ -462,6 +462,6 @@ describe('lists, numbers and who may see what', () => {
     const names = (t.app.services.mcpTools as { name: string }[]).map((x) => x.name);
     expect(names).toEqual(expect.arrayContaining(['ghl_deal_lines', 'ghl_deal_set_lines', 'ghl_quote_list', 'ghl_quote_create', 'ghl_quote_send']));
     expect(t.app.services.workflowTriggers).toEqual(expect.arrayContaining(['quote.sent', 'quote.accepted', 'quote.expired']));
-    expect(t.app.services.workflowTriggerMeta['quote.accepted']).toMatchObject({ category: 'sales', label: 'Angebot angenommen und unterschrieben' });
+    expect(t.app.services.workflowTriggerMeta['quote.accepted']).toMatchObject({ category: 'sales', label: 'Quote accepted and signed' });
   });
 });

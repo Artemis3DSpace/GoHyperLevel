@@ -79,4 +79,4 @@ export async function rig(): Promise<Rig> {
 /** Narrows every record type to the person's own (and puts the settings on). */
 export const OWN = Object.fromEntries(['contacts', 'companies', 'deals', 'tasks', 'conversations'].map((e) => [e, 'own']));
 export const setAccess = (r: Rig, body: Record<string, unknown>) => r.admin('PUT', '/api/sales/access', body);
-export const rows = (r: Rig, sql: string, ...p: any[]) => (r.t.app as App).db.all(sql, ...p);
+export const rows = async (r: Rig, sql: string, ...p: any[]) => (await (r.t.app as App).db.all(sql, ...p));

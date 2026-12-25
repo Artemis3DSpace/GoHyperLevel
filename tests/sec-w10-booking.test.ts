@@ -13,12 +13,12 @@ let cal: any;
 let slots: string[] = [];
 let n = 0;
 
-const book = (guests: string[], extra: Record<string, unknown> = {}) =>
-  t.api.post(`/api/public/team-calendars/${cal.slug}/book`, { start: slots[n++], first_name: 'Ute', email: `ute${n}@example.com`, consent: true, guests, ...extra });
-const tokenOf = (apptId: string) => t.app.db.get<{ manage_token: string }>('SELECT manage_token FROM appointments WHERE id = ?', apptId)!.manage_token;
+const book = async (guests: string[], extra: Record<string, unknown> = {}) =>
+  (await t.api.post(`/api/public/team-calendars/${cal.slug}/book`, { start: slots[n++], first_name: 'Ute', email: `ute${n}@example.com`, consent: true, guests, ...extra }));
+const tokenOf = async (apptId: string) => (await t.app.db.get<{ manage_token: string }>('SELECT manage_token FROM appointments WHERE id = ?', apptId))!.manage_token;
 /** Lets the invitation delay pass for the given guest rows and runs the background jobs. */
 const due = async (where = '1 = 1') => {
-  t.app.db.run(`UPDATE appointment_guests SET created_at = ? WHERE ${where}`, new Date(Date.now() - 3600_000).toISOString());
+  await t.app.db.run(`UPDATE appointment_guests SET created_at = ? WHERE ${where}`, new Date(Date.now() - 3600_000).toISOString());
   await t.app.tick();
 };
 
@@ -50,7 +50,7 @@ describe('guest invitations', () => {
     const all = JSON.stringify(m);
     expect(all).not.toContain('spam.example');
     expect(all).not.toContain('JETZT');
-    expect(all).not.toContain(tokenOf(r.data.id));
+    expect(all).not.toContain((await tokenOf(r.data.id)));
     expect(m.text).toContain('Paarberatung');
     expect(m.text).toContain('Praxis Süd');
     // The calendar file travels with the mail instead of a link that carries the manage token.
@@ -74,7 +74,7 @@ describe('guest invitations', () => {
     const r = await book(['gast3@example.com']);
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     await t.app.events.flush();
-    expect((await t.api.post(`/api/public/team-calendars/manage/${tokenOf(r.data.id)}/cancel`, {})).status).toBe(200);
+    expect((await t.api.post(`/api/public/team-calendars/manage/${(await tokenOf(r.data.id))}/cancel`, {})).status).toBe(200);
     await t.app.events.flush();
     await due(`email = 'gast3@example.com'`);
     expect(mails.filter((x) => x.to === 'gast3@example.com')).toHaveLength(0);
@@ -86,21 +86,21 @@ describe('guest invitations', () => {
     for (let i = 0; i < 6 && !statuses.includes(429); i++) statuses.push((await book([`ip${i}a@example.com`, `ip${i}b@example.com`])).status);
     expect(statuses).toContain(429);
     expect(statuses[0]).toBe(200);
-    const added = t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM appointment_guests')!.n;
+    const added = (await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM appointment_guests'))!.n;
     expect(added).toBeLessThanOrEqual(10);
     // Without guests the visitor can still book.
     expect((await book([])).status).toBe(200);
   });
 
   it('are limited per sub-account and hour; the rest wait', async () => {
-    const appt = t.app.db.get<{ id: string }>(`SELECT a.id FROM appointments a JOIN appointment_guests g ON g.appointment_id = a.id WHERE g.email = 'gast2@example.com'`)!;
-    for (let i = 0; i < 60; i++) t.app.db.run('INSERT INTO appointment_guests (id, location_id, appointment_id, email, created_at) VALUES (?, ?, ?, ?, ?)', `bulk${i}`, t.api.location, appt.id, `bulk${i}@example.com`, new Date().toISOString());
+    const appt = (await t.app.db.get<{ id: string }>(`SELECT a.id FROM appointments a JOIN appointment_guests g ON g.appointment_id = a.id WHERE g.email = 'gast2@example.com'`))!;
+    for (let i = 0; i < 60; i++) await t.app.db.run('INSERT INTO appointment_guests (id, location_id, appointment_id, email, created_at) VALUES (?, ?, ?, ?, ?)', `bulk${i}`, t.api.location, appt.id, `bulk${i}@example.com`, new Date().toISOString());
     await due(`email LIKE 'bulk%'`);
     const hourAgo = new Date(Date.now() - 3600_000).toISOString();
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM appointment_guests WHERE location_id = ? AND invited_at > ?', t.api.location, hourAgo)!.n).toBe(50);
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM appointment_guests WHERE location_id = ? AND invited_at > ?', t.api.location, hourAgo))!.n).toBe(50);
     await t.app.tick();
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM appointment_guests WHERE location_id = ? AND invited_at > ?', t.api.location, hourAgo)!.n).toBe(50);
-    expect(t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM appointment_guests WHERE email LIKE 'bulk%' AND invited_at IS NULL`)!.n).toBeGreaterThan(0);
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM appointment_guests WHERE location_id = ? AND invited_at > ?', t.api.location, hourAgo))!.n).toBe(50);
+    expect((await t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM appointment_guests WHERE email LIKE 'bulk%' AND invited_at IS NULL`))!.n).toBeGreaterThan(0);
   });
 });
 
@@ -188,7 +188,7 @@ describe('save progress on forms', () => {
   it('never stores consent (or other sensitive fields) in an e-mail draft', async () => {
     const r = await pub('POST', `/api/public/forms/${formId}/draft`, { email: 'ina@example.com', data: { first_name: 'Ina', datenschutz: 'ja' } });
     expect(r.status, await r.clone().text()).toBe(200);
-    const row = t.app.db.get<any>(`SELECT data FROM form_drafts WHERE email = 'ina@example.com'`);
+    const row = (await t.app.db.get<any>(`SELECT data FROM form_drafts WHERE email = 'ina@example.com'`));
     expect(JSON.parse(row.data)).toEqual({ first_name: 'Ina' });
   });
 });

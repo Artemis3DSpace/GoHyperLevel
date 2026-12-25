@@ -1,3 +1,4 @@
+import { asyncForEach } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { HttpError, bad, clampLimit, html, notFound, type Ctx } from '../core/http.js';
@@ -51,7 +52,7 @@ import { siteAiDraftsModule } from './site-ai-drafts.js';
  * (landing page, funnel with steps, multi-page site) – becomes a page plan, then block JSON for every page. Both answers are
  * checked against the site block registry and the account (services/site-ai*.ts) with up to three attempts, shown with a
  * preview and a diff, and applied as a DRAFT only: a new site is created unpublished (modules/site-ai-drafts.ts keeps it off
- * the public web until "Veröffentlichen"), a page or section change lands in the editor as unsaved changes after a restore
+ * the public web until "Publish"), a page or section change lands in the editor as unsaved changes after a restore
  * point was taken. It reuses the gallery's design tokens, the form/calendar/product wiring and the legal page generator.
  * BYOK use "Funnel & Website AI" (`sites`), cost estimate before every request, the KI-Assistent's monthly limit applies.
  * MCP `ghl_site_generate`; the HyperLevel Agent gets it like every MCP tool plus a hint. Docs: docs/site-ai.md.
@@ -63,10 +64,10 @@ const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-I
 const obj = (props: Record<string, any>, required: string[] = []) => ({ type: 'object', properties: props, required, additionalProperties: false });
 
 export const EXAMPLES = [
-  'Landingpage für meinen Malerbetrieb in Köln: kostenloses Angebot für Innenanstrich anfordern.',
-  'Funnel für einen Online-Kurs „Social Media für Handwerker“: Opt-in für ein Gratis-Video, dann Verkaufsseite und Danke-Seite.',
-  'Website für eine Physiotherapie-Praxis mit Leistungen, Team, Kontakt und Online-Terminbuchung.',
-  'Landingpage für ein kostenloses Webinar über Steuern sparen für Selbstständige.',
+  'Landing page for my painting and decorating business in Cologne: request a free quote for interior painting.',
+  'Funnel for an online course entitled ‘Social Media for Tradespeople’: opt-in for a free video, followed by a sales page and a thank-you page.',
+  'Website for a physiotherapy practice, featuring services, the team, contact details and online appointment booking.',
+  'Landing page for a free webinar on saving on tax for the self-employed.',
 ];
 
 interface RunRow {
@@ -95,22 +96,22 @@ interface RunRow {
 const TOOLS: Tool[] = [
   {
     name: 'ghl_site_generate',
-    title: 'Funnel oder Website mit KI entwerfen',
+    title: 'Design a funnel or website using AI',
     description:
-      'Baut aus einer Beschreibung eine Landingpage, einen Funnel (mehrere Schritte) oder eine Website (mehrere Seiten): erst einen Seitenplan, dann die Blöcke jeder Seite – geprüft gegen die Blöcke des Website-Baukastens und die Formulare/Kalender/Produkte des Sub-Accounts (bis zu drei Versuche). Ergebnis: Plan, Seiten mit Abschnitten, Hinweise und Kosten. Mit apply=true wird daraus ein ENTWURF angelegt (nicht öffentlich, bis jemand im Editor „Veröffentlichen“ klickt) – inklusive Design, Formular, Impressum und Datenschutz aus den Firmendaten. Kostet KI-Tokens (Monatslimit des KI-Assistenten; Anbieter unter KI-Anbieter, Verwendung „Funnel & Website AI“).',
+      'Builds a landing page, a funnel (several steps) or a website (several pages) from a description: first a page plan, then the blocks of each page – checked against the blocks of the website builder and the sub-account\'s forms/calendars/products (up to three attempts). Result: plan, pages with sections, notes and cost. With apply=true a DRAFT is created from it (not public until someone clicks "Publish" in the editor) – including design, form, legal notice and privacy policy from the company details. Costs AI tokens (monthly limit of the AI assistant; provider under AI providers, usage "Funnel & Website AI").',
     inputSchema: obj(
       {
         ...LOC,
-        prompt: { type: 'string', description: 'Was gebaut werden soll, z. B. „Landingpage für meinen Malerbetrieb in Köln, Ziel: Angebotsanfragen“' },
-        page_type: { type: 'string', enum: [...PAGE_TYPES], description: 'landing (eine Seite), funnel (Schritte), website (mehrere Seiten); Standard landing' },
-        goal: { type: 'string', enum: [...GOALS], description: 'leads (Formular), booking (Termin), sale (Produkt), info' },
-        business: { type: 'string', description: 'Unternehmen, Branche, Ort' },
-        offer: { type: 'string', description: 'Angebot' },
+        prompt: { type: 'string', description: 'What is to be created, e.g. ‘A landing page for my painting and decorating business in Cologne; aim: to generate enquiries for quotes’' },
+        page_type: { type: 'string', enum: [...PAGE_TYPES], description: 'landing page (one page), funnel (steps), website (several pages); standard landing page' },
+        goal: { type: 'string', enum: [...GOALS], description: 'leads (form), booking (appointment), sale (product), info' },
+        business: { type: 'string', description: 'Company, sector, location' },
+        offer: { type: 'string', description: 'Offer' },
         audience: { type: 'string', description: 'Zielgruppe' },
         tone: { type: 'string', enum: [...TONES] },
         address: { type: 'string', enum: ['du', 'sie'] },
         language: { type: 'string', enum: [...LANGS] },
-        pages: { type: 'string', description: 'Gewünschte Seiten/Schritte, durch Komma getrennt (optional)' },
+        pages: { type: 'string', description: 'Desired pages/steps, separated by commas (optional)' },
         apply: { type: 'boolean', description: 'true: als Entwurf anlegen (Standard: nur Vorschau)' },
       },
       ['location_id', 'prompt'],
@@ -131,7 +132,7 @@ const TOOLS: Tool[] = [
         attempts: r.attempts,
         cost_usd: r.cost_usd,
         applied,
-        hint: applied ? 'Als Entwurf angelegt – nicht öffentlich. Im Editor prüfen und „Veröffentlichen“ klicken.' : 'Nur eine Vorschau. Mit apply=true (oder in der Oberfläche) als Entwurf anlegen.',
+        hint: applied ? 'Saved as a draft – not public. Check it in the editor and click ‘Publish’.' : 'Nur eine Vorschau. Mit apply=true (oder in der Oberfläche) als Entwurf anlegen.',
       };
     },
   },
@@ -157,38 +158,38 @@ export const siteAiModule: Module = {
   register(app) {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
-    Object.assign(PURPOSES, { site_builder: 'Funnel & Website AI', site_writer: 'KI-Texter (Blog, E-Mail)' });
+    Object.assign(PURPOSES, { site_builder: 'Funnel & Website AI', site_writer: 'AI copywriter (blog, email)' });
     const tooMany = limiter(30, HOUR);
     const writable = (ctx: Ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
     const registry = () => new Set(siteBlocks(app).keys());
 
     // --- context ---------------------------------------------------------------------------------------------------------
-    const refsOf = (loc: string): AccountRefs => {
-      const safe = <T>(fn: () => T, d: T) => {
+    const refsOf = async (loc: string): Promise<AccountRefs> => {
+      const safe = async <T>(fn: () => Promise<T>, d: T): Promise<T> => {
         try {
-          return fn();
+          return await fn();
         } catch {
           return d;
         }
       };
       return {
-        form: safe(() => db.all<{ id: string; name: string }>('SELECT id, name FROM forms WHERE location_id = ? ORDER BY updated_at DESC LIMIT 30', loc), []),
-        calendar: safe(() => db.all<{ slug: string; name: string }>('SELECT slug, name FROM calendars WHERE location_id = ? ORDER BY created_at LIMIT 30', loc), []),
-        product: safe(() => db.all<{ id: string; name: string; price_cents: number; currency: string }>('SELECT id, name, price_cents, currency FROM products WHERE location_id = ? ORDER BY name LIMIT 30', loc).map((p) => ({ id: p.id, name: p.name, price: `${(Number(p.price_cents) / 100).toFixed(2).replace('.', ',')} ${p.currency || 'EUR'}` })), []),
+        form: (await safe(async () => (await db.all<{ id: string; name: string }>('SELECT id, name FROM forms WHERE location_id = ? ORDER BY updated_at DESC LIMIT 30', loc)), [])),
+        calendar: (await safe(async () => (await db.all<{ slug: string; name: string }>('SELECT slug, name FROM calendars WHERE location_id = ? ORDER BY created_at LIMIT 30', loc)), [])),
+        product: (await safe(async () => (await db.all<{ id: string; name: string; price_cents: number; currency: string }>('SELECT id, name, price_cents, currency FROM products WHERE location_id = ? ORDER BY name LIMIT 30', loc)).map((p) => ({ id: p.id, name: p.name, price: `${(Number(p.price_cents) / 100).toFixed(2).replace('.', ',')} ${p.currency || 'EUR'}` })), [])),
       };
     };
     const system = (rules: string, refs: AccountRefs): SystemBlock[] => [{ text: `${rules}${catalogFor(registry())}`, cache: true }, { text: `KONTO (nur diese IDs gibt es)\n${refsText(refs)}` }];
-    const funnelOf = (ctx: Ctx, fid: string) => {
-      const f = parseJson(db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId), ['settings']);
-      if (!f) throw notFound('Website/Funnel nicht gefunden');
+    const funnelOf = async (ctx: Ctx, fid: string) => {
+      const f = parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId)), ['settings']);
+      if (!f) throw notFound('Website/funnel not found');
       return f;
     };
-    const pagesOf = (fid: string) => parseRows(db.all('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', fid), ['blocks', 'seo', 'layout']);
-    const pageOf = (ctx: Ctx, pid: string) => {
-      const p = parseJson(db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', pid, ctx.locationId), ['blocks', 'seo', 'layout']);
-      if (!p) throw notFound('Seite nicht gefunden');
+    const pagesOf = async (fid: string) => parseRows((await db.all('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', fid)), ['blocks', 'seo', 'layout']);
+    const pageOf = async (ctx: Ctx, pid: string) => {
+      const p = parseJson((await db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', pid, ctx.locationId)), ['blocks', 'seo', 'layout']);
+      if (!p) throw notFound('Page not found');
       return p;
     };
     /** Links between pages: the editor stores `page:<id>`, the AI reads and writes `page:<path>`. */
@@ -196,10 +197,10 @@ export const siteAiModule: Module = {
       const walk = (x: any): any => (typeof x === 'string' ? x.replace(/^page:(.+)$/, (m, k: string) => (map.has(k) ? `page:${map.get(k)}` : m)) : Array.isArray(x) ? x.map(walk) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)])) : x);
       return walk(v);
     };
-    const briefFor = (ctx: Ctx, b: any, page?: any): Brief => {
+    const briefFor = async (ctx: Ctx, b: any, page?: any): Promise<Brief> => {
       const brief = cleanBrief(b ?? {});
       if (!b?.language && page?.layout?.lang === 'en') brief.language = 'en';
-      if (!brief.business) brief.business = app.location(ctx.locationId)?.name ?? '';
+      if (!brief.business) brief.business = (await app.location(ctx.locationId))?.name ?? '';
       return brief;
     };
     const currentBlocks = (raw: unknown, fallback: Block[]): Block[] => (Array.isArray(raw) ? cleanBlocks(raw) : fallback);
@@ -210,32 +211,32 @@ export const siteAiModule: Module = {
       return walk(blocks);
     };
 
-    function saveRun(ctx: Ctx, r: Omit<RunRow, 'id' | 'location_id' | 'user_id' | 'user_name' | 'status' | 'applied_funnel_id' | 'applied_at' | 'created_at'>) {
+    async function saveRun(ctx: Ctx, r: Omit<RunRow, 'id' | 'location_id' | 'user_id' | 'user_name' | 'status' | 'applied_funnel_id' | 'applied_at' | 'created_at'>) {
       const rid = id();
-      db.insert('site_ai_runs', { id: rid, location_id: ctx.locationId, user_id: ctx.user?.id ?? null, user_name: ctx.user?.name ?? '', status: 'ok', applied_funnel_id: null, applied_at: null, created_at: now(), ...r });
+      await db.insert('site_ai_runs', { id: rid, location_id: ctx.locationId, user_id: ctx.user?.id ?? null, user_name: ctx.user?.name ?? '', status: 'ok', applied_funnel_id: null, applied_at: null, created_at: now(), ...r });
       return rid;
     }
-    const gate = (ctx: Ctx, est: ReturnType<typeof estimate>) => {
-      if (tooMany(ctx.locationId)) throw new HttpError(429, 'Zu viele KI-Entwürfe in kurzer Zeit – bitte in einigen Minuten erneut versuchen.');
-      const ready: string | null = app.services.aiReady?.(ctx.locationId) ?? (app.services.aiRun ? null : 'Der KI-Assistent ist nicht verfügbar.');
+    const gate = async (ctx: Ctx, est: Awaited<ReturnType<typeof estimate>>) => {
+      if (tooMany(ctx.locationId)) throw new HttpError(429, 'Too many AI suggestions in a short space of time – please try again in a few minutes.');
+      const ready: string | null = (await app.services.aiReady?.(ctx.locationId)) ?? (app.services.aiRun ? null : 'The AI assistant is not available.');
       if (ready) throw new HttpError(409, ready);
       if (est.problem) throw new HttpError(409, est.problem);
     };
     const usd = (micros: number) => Math.round(micros) / 1e6;
 
     // --- estimates -------------------------------------------------------------------------------------------------------
-    const siteEstimate = (ctx: Ctx, brief: Brief) =>
-      estimate(app, ctx.locationId, PURPOSE, ctx.user?.id, estimateTokens({ mode: 'site', pages: expectedPages(brief), systemChars: RULES_BLOCKS.length + catalogFor(registry()).length + RULES_PLAN.length + stylesText().length, userChars: briefText(brief).length }));
-    const pageEstimate = (ctx: Ctx, mode: 'page' | 'section', chars: number) => estimate(app, ctx.locationId, PURPOSE, ctx.user?.id, estimateTokens({ mode, systemChars: (mode === 'page' ? RULES_BLOCKS : RULES_SECTION).length + catalogFor(registry()).length, userChars: chars }));
+    const siteEstimate = async (ctx: Ctx, brief: Brief) =>
+      (await estimate(app, ctx.locationId, PURPOSE, ctx.user?.id, estimateTokens({ mode: 'site', pages: expectedPages(brief), systemChars: RULES_BLOCKS.length + catalogFor(registry()).length + RULES_PLAN.length + stylesText().length, userChars: briefText(brief).length })));
+    const pageEstimate = async (ctx: Ctx, mode: 'page' | 'section', chars: number) => (await estimate(app, ctx.locationId, PURPOSE, ctx.user?.id, estimateTokens({ mode, systemChars: (mode === 'page' ? RULES_BLOCKS : RULES_SECTION).length + catalogFor(registry()).length, userChars: chars })));
 
-    router.get('/api/site-ai/status', 'location', (ctx) => {
-      const reason: string | null = app.services.aiReady?.(ctx.locationId) ?? (app.services.aiRun ? null : 'Der KI-Assistent ist nicht verfügbar.');
-      const m = modelInfo(app, ctx.locationId, PURPOSE, ctx.user?.id);
+    router.get('/api/site-ai/status', 'location', async (ctx) => {
+      const reason: string | null = (await app.services.aiReady?.(ctx.locationId)) ?? (app.services.aiRun ? null : 'The AI assistant is not available.');
+      const m = (await modelInfo(app, ctx.locationId, PURPOSE, ctx.user?.id));
       return {
         ready: !reason,
         reason,
         provider: { label: m.label, model: m.model, byok: m.byok },
-        budget: budget(app, ctx.locationId),
+        budget: (await budget(app, ctx.locationId)),
         examples: EXAMPLES,
         options: { page_types: PAGE_TYPES, goals: GOALS, tones: TONES, languages: LANGS, styles: STYLE_CHOICES },
         commands: SECTION_COMMANDS.map((c) => ({ id: c.id, label: c.label })),
@@ -244,10 +245,10 @@ export const siteAiModule: Module = {
       };
     });
 
-    router.post('/api/site-ai/estimate', 'location', (ctx) => {
+    router.post('/api/site-ai/estimate', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       if (b.mode === 'page' || b.mode === 'section') return pageEstimate(ctx, b.mode, String(b.prompt ?? '').length + 4000);
-      return siteEstimate(ctx, cleanBrief(b.brief ?? {}));
+      return (await siteEstimate(ctx, cleanBrief(b.brief ?? {})));
     });
 
     // --- stage 1 + 2: a whole site ---------------------------------------------------------------------------------------
@@ -268,21 +269,21 @@ export const siteAiModule: Module = {
 
     router.post('/api/site-ai/plan', 'location', async (ctx) => {
       writable(ctx);
-      const brief = briefFor(ctx, ctx.body?.brief);
+      const brief = (await briefFor(ctx, ctx.body?.brief));
       const problem = briefProblem(brief);
       if (problem) throw bad(problem);
-      gate(ctx, siteEstimate(ctx, brief));
+      await gate(ctx, (await siteEstimate(ctx, brief)));
       const r = await planFor(ctx, brief);
       return { plan: r.value, warnings: r.warnings, attempts: r.attempts, model: r.model, cost_usd: usd(r.cost_micros) };
     });
 
     router.post('/api/site-ai/generate', 'location', async (ctx) => {
       writable(ctx);
-      const brief = briefFor(ctx, ctx.body?.brief);
+      const brief = (await briefFor(ctx, ctx.body?.brief));
       const problem = briefProblem(brief);
       if (problem) throw bad(problem);
-      const est = siteEstimate(ctx, brief);
-      gate(ctx, est);
+      const est = (await siteEstimate(ctx, brief));
+      await gate(ctx, est);
       // a plan the person reviewed (and maybe edited) skips stage 1
       let plan: Plan | undefined;
       let warnings: string[] = [];
@@ -301,7 +302,7 @@ export const siteAiModule: Module = {
         cost += p.cost_micros;
         tokens += p.tokens;
       }
-      const refs = refsOf(ctx.locationId);
+      const refs = (await refsOf(ctx.locationId));
       const r = await askChecked<{ pages: DraftPage[]; notes: string[] }>(app, ctx, {
         purpose: PURPOSE,
         what: 'Seiteninhalt',
@@ -320,7 +321,7 @@ export const siteAiModule: Module = {
       warnings = [...warnings, ...r.warnings];
       const notes = [...r.value.notes, ...siteNotes(r.value.pages, refs, brief)];
       const result = { plan, pages: r.value.pages, notes, warnings };
-      const rid = saveRun(ctx, { mode: 'site', funnel_id: null, page_id: null, section_id: null, prompt: brief.extra || `${brief.business} – ${brief.offer}`.slice(0, 2000), brief: JSON.stringify(brief), attempts, model: r.model, tokens, cost_micros: cost, estimate_micros: Math.round(est.usd * 1e6), result: JSON.stringify(result) });
+      const rid = await saveRun(ctx, { mode: 'site', funnel_id: null, page_id: null, section_id: null, prompt: brief.extra || `${brief.business} – ${brief.offer}`.slice(0, 2000), brief: JSON.stringify(brief), attempts, model: r.model, tokens, cost_micros: cost, estimate_micros: Math.round(est.usd * 1e6), result: JSON.stringify(result) });
       return { run_id: rid, mode: 'site', plan, pages: r.value.pages.map((p) => ({ ...p, sections: p.blocks.map((b) => String(b.name || b.type)) })), notes, warnings, attempts, model: r.model, cost_usd: usd(cost), estimate_usd: est.usd };
     });
 
@@ -329,30 +330,30 @@ export const siteAiModule: Module = {
       const used = new Set<string>();
       for (const p of pages) JSON.stringify(p.blocks).replace(/"type":"(form|calendar|product)"/g, (_m, t) => (used.add(t), ''));
       const out: string[] = [];
-      if (used.has('form') && !refs.form.length) out.push('Ein Formular (Name, E-Mail, Einwilligung) wird beim Anlegen erstellt – Felder unter „Formulare“ anpassen.');
-      if (used.has('calendar') && !refs.calendar.length) out.push('Es gibt noch keinen Kalender: unter „Kalender“ anlegen und im Block „Kalender“ wählen.');
-      if (used.has('product')) out.push(refs.product.length ? 'Prüfe im Block „Produkt“, ob das richtige Produkt gewählt ist (Stripe muss verbunden sein).' : 'Lege unter „Rechnungen → Produkte“ das Produkt an und wähle es im Block „Produkt“.');
-      if (brief.language === 'en') out.push('Rechtstexte erzeugt HyperLevel auf Deutsch – für eine englische Seite bitte prüfen.');
-      out.push('Texte in [eckigen Klammern] sind Platzhalter: durch echte Angaben ersetzen, keine erfundenen Kundenstimmen veröffentlichen.');
+      if (used.has('form') && !refs.form.length) out.push('A form (name, email, consent) is created when the record is created – customise the fields under ‘Forms’.');
+      if (used.has('calendar') && !refs.calendar.length) out.push('There is no calendar yet: create one under ‘Calendar’ and select ‘Calendar’ in the block.');
+      if (used.has('product')) out.push(refs.product.length ? 'In the ‘Product’ section, check that the correct product has been selected (Stripe must be connected).' : 'Create the product under ‘Invoices → Products’ and select it in the ‘Product’ section.');
+      if (brief.language === 'en') out.push('HyperLevel generates legal texts in German – please check them if they are for an English website.');
+      out.push('Text in [square brackets] is a placeholder: replace it with genuine details; do not publish made-up customer testimonials.');
       return out;
     }
 
     // --- a page of an existing site (rewrite or fill), and section commands ---------------------------------------------
     router.post('/api/site-ai/page', 'location', async (ctx) => {
       writable(ctx);
-      const page = pageOf(ctx, String(ctx.body?.page_id ?? ''));
-      const f = funnelOf(ctx, page.funnel_id);
-      const siblings = pagesOf(f.id);
+      const page = (await pageOf(ctx, String(ctx.body?.page_id ?? '')));
+      const f = (await funnelOf(ctx, page.funnel_id));
+      const siblings = (await pagesOf(f.id));
       const toId = new Map(siblings.map((p) => [String(p.slug), String(p.id)]));
-      const brief = briefFor(ctx, ctx.body?.brief, page);
+      const brief = (await briefFor(ctx, ctx.body?.brief, page));
       const prompt = String(ctx.body?.prompt ?? '').trim().slice(0, 2000);
-      if (prompt.length < 6 && briefProblem(brief)) throw bad('Bitte beschreibe kurz, was auf der Seite stehen soll.');
+      if (prompt.length < 6 && briefProblem(brief)) throw bad('Please briefly describe what you would like to appear on the page.');
       const before = currentBlocks(ctx.body?.current_blocks, page.blocks);
       const outline = before.length ? sectionOutline(before) : '';
       const user = `BRIEFING\n${briefText(brief)}\n\nSEITE: ${page.slug} „${page.name}“ der ${f.kind === 'website' ? 'Website' : 'Funnel'} „${f.name}“. Andere Seiten (für page:-Links): ${siblings.map((p) => p.slug).join(', ')}\n${outline ? `BISHERIGE GLIEDERUNG\n${outline}\n` : ''}\nAUFTRAG: ${prompt || 'Schreibe diese Seite passend zum Briefing.'}\n\nAntworte mit {"sections": [...], "summary": "ein Satz"}.`;
-      const est = pageEstimate(ctx, 'page', user.length);
-      gate(ctx, est);
-      const refs = refsOf(ctx.locationId);
+      const est = (await pageEstimate(ctx, 'page', user.length));
+      await gate(ctx, est);
+      const refs = (await refsOf(ctx.locationId));
       const env = { registry: registry(), refs, pages: new Set(siblings.map((p) => String(p.slug))) };
       const r = await askChecked<{ blocks: Block[]; summary: string }>(app, ctx, {
         purpose: PURPOSE,
@@ -369,7 +370,7 @@ export const siteAiModule: Module = {
       const blocks = relink(r.value.blocks, toId);
       const diff = diffPage(before, blocks);
       const result = { blocks, summary: r.value.summary, warnings: r.warnings, diff };
-      const rid = saveRun(ctx, { mode: 'page', funnel_id: f.id, page_id: page.id, section_id: null, prompt: prompt || briefText(brief).slice(0, 2000), brief: JSON.stringify(brief), attempts: r.attempts, model: r.model, tokens: r.tokens, cost_micros: r.cost_micros, estimate_micros: Math.round(est.usd * 1e6), result: JSON.stringify(result) });
+      const rid = await saveRun(ctx, { mode: 'page', funnel_id: f.id, page_id: page.id, section_id: null, prompt: prompt || briefText(brief).slice(0, 2000), brief: JSON.stringify(brief), attempts: r.attempts, model: r.model, tokens: r.tokens, cost_micros: r.cost_micros, estimate_micros: Math.round(est.usd * 1e6), result: JSON.stringify(result) });
       return { run_id: rid, mode: 'page', ...result, attempts: r.attempts, model: r.model, cost_usd: usd(r.cost_micros), estimate_usd: est.usd };
     });
 
@@ -377,23 +378,23 @@ export const siteAiModule: Module = {
 
     router.post('/api/site-ai/section', 'location', async (ctx) => {
       writable(ctx);
-      const page = pageOf(ctx, String(ctx.body?.page_id ?? ''));
-      const f = funnelOf(ctx, page.funnel_id);
-      const siblings = pagesOf(f.id);
+      const page = (await pageOf(ctx, String(ctx.body?.page_id ?? '')));
+      const f = (await funnelOf(ctx, page.funnel_id));
+      const siblings = (await pagesOf(f.id));
       const toSlug = new Map(siblings.map((p) => [String(p.id), String(p.slug)]));
       const toId = new Map(siblings.map((p) => [String(p.slug), String(p.id)]));
       const sectionId = String(ctx.body?.section_id ?? '');
       const preset = SECTION_COMMANDS.find((c) => c.id === ctx.body?.command);
       const command = (preset?.prompt ?? String(ctx.body?.prompt ?? '')).trim().slice(0, 600);
-      if (command.length < 4) throw bad('Was soll mit dem Abschnitt passieren? (z. B. „kürzer“, „FAQ hinzufügen“, „in Du-Form“)');
+      if (command.length < 4) throw bad('What should be done with this section? (e.g. ‘shorten’, ‘add an FAQ’, ‘rewrite in the informal style’)');
       const before = currentBlocks(ctx.body?.current_blocks, page.blocks);
       const sc = sectionContext(before, sectionId);
-      if (!sc) throw bad('Bitte einen Abschnitt der Seite wählen (Seiten ohne Abschnitte: erst „In Abschnitte umwandeln“).');
-      const brief = briefFor(ctx, ctx.body?.brief, page);
+      if (!sc) throw bad('Please select a section of the page (for pages without sections: first ‘Convert to sections’).');
+      const brief = (await briefFor(ctx, ctx.body?.brief, page));
       const user = `BRIEFING\n${briefText(brief)}\n\nSEITE (Gliederung, >> = gewählter Abschnitt)\n${sc.outline}\nAndere Seiten (für page:-Links): ${siblings.map((p) => p.slug).join(', ')}\n\nGEWÄHLTER ABSCHNITT\n${JSON.stringify(relink(sc.section, toSlug))}\n\nAUFTRAG: ${command}`;
-      const est = pageEstimate(ctx, 'section', user.length);
-      gate(ctx, est);
-      const refs = refsOf(ctx.locationId);
+      const est = (await pageEstimate(ctx, 'section', user.length));
+      await gate(ctx, est);
+      const refs = (await refsOf(ctx.locationId));
       const env = { registry: registry(), refs, pages: new Set(siblings.map((p) => String(p.slug))) };
       const r = await askChecked(app, ctx, {
         purpose: PURPOSE,
@@ -407,7 +408,7 @@ export const siteAiModule: Module = {
           if (c.sections && !c.errors.length) {
             // the H1 rule over the whole page after the change
             const next = applySectionAnswer(before, sectionId, c.sections, mergeSection);
-            if (h1Count(next) > 1) return { errors: ['Die Seite hätte danach mehr als eine H1 – neue Überschriften mit level 2 oder 3, kein zweiter Hero'], warnings: c.warnings };
+            if (h1Count(next) > 1) return { errors: ['The page would then have more than one H1 – new headings at level 2 or 3, no second hero'], warnings: c.warnings };
           }
           return { value: c.sections ? { sections: c.sections, summary: c.summary } : undefined, errors: c.errors, warnings: c.warnings };
         },
@@ -416,52 +417,52 @@ export const siteAiModule: Module = {
       const blocks = applySectionAnswer(before, sectionId, sections, mergeSection);
       const diff = diffPage(before, blocks);
       const result = { sections, blocks, summary: r.value.summary, warnings: r.warnings, diff, command: preset?.id ?? '' };
-      const rid = saveRun(ctx, { mode: 'section', funnel_id: f.id, page_id: page.id, section_id: sectionId, prompt: command, brief: JSON.stringify(brief), attempts: r.attempts, model: r.model, tokens: r.tokens, cost_micros: r.cost_micros, estimate_micros: Math.round(est.usd * 1e6), result: JSON.stringify(result) });
+      const rid = await saveRun(ctx, { mode: 'section', funnel_id: f.id, page_id: page.id, section_id: sectionId, prompt: command, brief: JSON.stringify(brief), attempts: r.attempts, model: r.model, tokens: r.tokens, cost_micros: r.cost_micros, estimate_micros: Math.round(est.usd * 1e6), result: JSON.stringify(result) });
       return { run_id: rid, mode: 'section', blocks, summary: result.summary, warnings: r.warnings, diff, attempts: r.attempts, model: r.model, cost_usd: usd(r.cost_micros), estimate_usd: est.usd };
     });
 
     // --- runs, preview -----------------------------------------------------------------------------------------------------
-    const runOf = (ctx: Ctx, rid: string) => {
-      const r = db.get<RunRow>('SELECT * FROM site_ai_runs WHERE id = ? AND location_id = ?', rid, ctx.locationId);
-      if (!r) throw notFound('KI-Entwurf nicht gefunden');
+    const runOf = async (ctx: Ctx, rid: string) => {
+      const r = (await db.get<RunRow>('SELECT * FROM site_ai_runs WHERE id = ? AND location_id = ?', rid, ctx.locationId));
+      if (!r) throw notFound('AI draft not found');
       return r;
     };
-    router.get('/api/site-ai/runs', 'location', (ctx) => {
+    router.get('/api/site-ai/runs', 'location', async (ctx) => {
       const pid = ctx.query.get('page_id');
-      const rows = db.all<RunRow>(`SELECT * FROM site_ai_runs WHERE location_id = ? ${pid ? 'AND page_id = ?' : ''} ORDER BY created_at DESC LIMIT ?`, ctx.locationId, ...(pid ? [pid] : []), clampLimit(ctx.query.get('limit'), 20, 100));
+      const rows = (await db.all<RunRow>(`SELECT * FROM site_ai_runs WHERE location_id = ? ${pid ? 'AND page_id = ?' : ''} ORDER BY created_at DESC LIMIT ?`, ctx.locationId, ...(pid ? [pid] : []), clampLimit(ctx.query.get('limit'), 20, 100)));
       return rows.map((r) => {
         const res = json<any>(r.result, {});
         return { id: r.id, mode: r.mode, funnel_id: r.funnel_id, page_id: r.page_id, prompt: r.prompt, status: r.status, attempts: r.attempts, model: r.model, cost_usd: usd(r.cost_micros), name: res.plan?.site_name ?? '', summary: res.summary ?? res.plan?.summary ?? '', applied_funnel_id: r.applied_funnel_id, applied_at: r.applied_at, user_name: r.user_name, created_at: r.created_at };
       });
     });
-    router.get('/api/site-ai/runs/:id', 'location', (ctx) => {
-      const r = runOf(ctx, ctx.params.id);
+    router.get('/api/site-ai/runs/:id', 'location', async (ctx) => {
+      const r = (await runOf(ctx, ctx.params.id));
       return { id: r.id, mode: r.mode, status: r.status, prompt: r.prompt, brief: json(r.brief, {}), attempts: r.attempts, model: r.model, cost_usd: usd(r.cost_micros), estimate_usd: usd(r.estimate_micros), applied_funnel_id: r.applied_funnel_id, ...json<any>(r.result, {}) };
     });
 
     /** The proposal as a visitor would see it (nothing is created): a page of a new site in its design, or the changed page. */
-    router.get('/api/site-ai/runs/:id/preview', 'location', (ctx) => {
-      const r = runOf(ctx, ctx.params.id);
+    router.get('/api/site-ai/runs/:id/preview', 'location', async (ctx) => {
+      const r = (await runOf(ctx, ctx.params.id));
       const res = json<any>(r.result, {});
       let out: string;
       if (r.mode === 'site') {
         const pages: DraftPage[] = res.pages ?? [];
         const page = pages.find((p) => p.slug === ctx.query.get('page')) ?? pages[0];
-        if (!page) throw notFound('Seite nicht gefunden');
+        if (!page) throw notFound('Page not found');
         const t = styleOf(res.plan?.style) ?? styleOf('agentur')!;
         const w: Wiring = { firma: res.plan?.site_name ?? '', form_id: '', calendar_slug: '', product_id: '', collections: new Map(), pages: new Map(pages.map((p) => [p.slug, p.slug])), now: new Date() };
         const kind = json<any>(r.brief, {}).page_type === 'website' ? 'website' : 'funnel';
         const funnel = { id: '', location_id: ctx.locationId, slug: 'vorschau', domain: null, kind, name: w.firma, settings: siteSettings(t, w, pages, kind) };
         const list = pages.map((p, i) => ({ id: p.slug, name: p.name, slug: p.slug, position: i, seo: p.seo, layout: {} }));
-        out = renderPage(app, funnel, { id: page.slug, name: page.name, slug: page.slug, seo: page.seo, layout: {}, blocks: cleanBlocks(wireBlocks(withRefSlots(page.blocks), w)) }, page.slug === pages[0].slug, { preview: true, pages: list });
+        out = (await renderPage(app, funnel, { id: page.slug, name: page.name, slug: page.slug, seo: page.seo, layout: {}, blocks: cleanBlocks(wireBlocks(withRefSlots(page.blocks), w)) }, page.slug === pages[0].slug, { preview: true, pages: list }));
       } else {
-        const page = r.page_id ? parseJson(db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', r.page_id, ctx.locationId), ['blocks', 'seo', 'layout']) : null;
-        if (!page) throw notFound('Seite nicht gefunden');
-        const f = funnelOf(ctx, page.funnel_id);
+        const page = r.page_id ? parseJson((await db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', r.page_id, ctx.locationId)), ['blocks', 'seo', 'layout']) : null;
+        if (!page) throw notFound('Page not found');
+        const f = await funnelOf(ctx, page.funnel_id);
         // a section command shows the sections it changes or adds – the rest of the page is as before
         const changed = new Set<string>((res.diff?.sections ?? []).filter((d: any) => d.change === 'new' || d.change === 'changed').map((d: any) => String(d.id)));
         const shown = r.mode === 'section' && changed.size ? (res.blocks ?? []).filter((b: any) => changed.has(String(b.id))) : (res.blocks ?? []);
-        out = renderPage(app, f, { ...page, blocks: cleanBlocks(shown) }, false, { preview: true, bare: r.mode === 'section' && changed.size > 0 });
+        out = (await renderPage(app, f, { ...page, blocks: cleanBlocks(shown) }, false, { preview: true, bare: r.mode === 'section' && changed.size > 0 }));
       }
       const h = html(out.replace(/href="http:\/\/[^"]*\/p\/vorschau[^"]*"/g, 'href="#"'));
       h.headers['content-security-policy'] = "sandbox allow-scripts; default-src 'none'; img-src https: data: http:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src 'none'";
@@ -478,8 +479,8 @@ export const siteAiModule: Module = {
 
     router.post('/api/site-ai/runs/:id/apply', 'location', async (ctx) => {
       writable(ctx);
-      const r = runOf(ctx, ctx.params.id);
-      if (r.mode === 'site' && r.status === 'applied') throw new HttpError(409, 'Dieser KI-Entwurf wurde schon angelegt.');
+      const r = (await runOf(ctx, ctx.params.id));
+      if (r.mode === 'site' && r.status === 'applied') throw new HttpError(409, 'This AI draft has already been created.');
       return r.mode === 'site' ? createSite(ctx, r) : applyToPage(ctx, r);
     });
 
@@ -488,7 +489,7 @@ export const siteAiModule: Module = {
       const brief = cleanBrief(json(r.brief, {}));
       const plan: Plan = res.plan;
       const pages: DraftPage[] = res.pages ?? [];
-      if (!plan || !pages.length) throw new HttpError(409, 'Kein Entwurf gespeichert.');
+      if (!plan || !pages.length) throw new HttpError(409, 'No draft has been saved.');
       const loc = ctx.locationId;
       const t = styleOf(plan.style) ?? styleOf('agentur')!;
       const kind = brief.page_type === 'website' ? 'website' : 'funnel';
@@ -496,22 +497,23 @@ export const siteAiModule: Module = {
       const wiring: Wiring = { firma: plan.site_name, form_id: '', calendar_slug: '', product_id: '', collections: new Map(), pages: new Map(), now: new Date() };
       const json1 = JSON.stringify(pages);
       const needs = { form: /"type":"form"/.test(json1), calendar: /"type":"calendar"/.test(json1), product: /"type":"product"/.test(json1) };
-      if (needs.calendar) wiring.calendar_slug = db.get<{ slug: string }>('SELECT slug FROM calendars WHERE location_id = ? ORDER BY created_at LIMIT 1', loc)?.slug ?? '';
-      const legalKinds = ['impressum', 'datenschutz', ...(brief.goal === 'sale' || needs.product ? ['widerruf'] : [])];
+      if (needs.calendar) wiring.calendar_slug = (await db.get<{ slug: string }>('SELECT slug FROM calendars WHERE location_id = ? ORDER BY created_at LIMIT 1', loc))?.slug ?? '';
+      const legalKinds = ['imprint', 'privacy', ...(brief.goal === 'sale' || needs.product ? ['cancellation'] : [])];
       const LEGAL_PLACEHOLDER: Record<string, { name: string; blocks: Block[] }> = {
-        impressum: { name: 'Impressum', blocks: [{ id: id(8), type: 'heading', text: 'Impressum', level: 1 }, { id: id(8), type: 'text', text: 'Angaben gemäß § 5 DDG\n\nName\nStraße\nPLZ Ort' }] },
-        datenschutz: { name: 'Datenschutz', blocks: [{ id: id(8), type: 'heading', text: 'Datenschutzerklärung', level: 1 }, { id: id(8), type: 'text', text: 'Hier deine Datenschutzerklärung einfügen.' }] },
-        widerruf: { name: 'Widerruf', blocks: [{ id: id(8), type: 'heading', text: 'Widerrufsbelehrung', level: 1 }, { id: id(8), type: 'text', text: 'Hier deine Widerrufsbelehrung einfügen.' }] },
+        imprint: { name: 'Imprint', blocks: [{ id: id(8), type: 'heading', text: 'Imprint', level: 1 }, { id: id(8), type: 'text', text: 'Legal notice\n\nName\nStreet\nPostcode City' }] },
+        privacy: { name: 'Privacy', blocks: [{ id: id(8), type: 'heading', text: 'Privacy notice', level: 1 }, { id: id(8), type: 'text', text: 'Insert your privacy notice here.' }] },
+        cancellation: { name: 'Cancellation', blocks: [{ id: id(8), type: 'heading', text: 'Cancellation policy', level: 1 }, { id: id(8), type: 'text', text: 'Insert your cancellation / withdrawal policy here.' }] },
       };
       const fid = id();
       const root = slugify(plan.site_name) || 'website';
       let slug = root;
-      for (let i = 2; db.get('SELECT id FROM funnels WHERE slug = ?', slug); i++) slug = `${root}-${i}`;
-      const pageIds = pages.map((p) => ({ ...p, pid: id() }));
+      for (let i = 2; (await db.get('SELECT id FROM funnels WHERE slug = ?', slug)); i++) slug = `${root}-${i}`;
+      const SLUG_ALIASES: Record<string, string> = { danke: 'thank-you', impressum: 'imprint', datenschutz: 'privacy', widerruf: 'cancellation' };
+      const pageIds = pages.map((p) => ({ ...p, slug: SLUG_ALIASES[p.slug] ?? p.slug, pid: id() }));
       for (const p of pageIds) wiring.pages.set(p.slug, p.pid);
-      db.insert('funnels', { id: fid, location_id: loc, name: plan.site_name, slug, kind, settings: {}, created_at: now(), updated_at: now() });
+      await db.insert('funnels', { id: fid, location_id: loc, name: plan.site_name, slug, kind, settings: {}, created_at: now(), updated_at: now() });
       // the draft mark first: the site never shows publicly before someone publishes it
-      app.services.siteAiDrafts?.mark(loc, fid, r.id);
+      await app.services.siteAiDrafts?.mark(loc, fid, r.id);
       let createdForm = false;
       try {
         if (needs.form) {
@@ -521,21 +523,21 @@ export const siteAiModule: Module = {
             wiring.form_id = form.id;
             createdForm = true;
           } catch (e) {
-            notes.push(`Das Formular konnte nicht angelegt werden (${(e as Error).message}): wähle in den Formular-Blöcken ein Formular aus.`);
+            notes.push(`The form could not be created (${(e as Error).message}): select a form from the form blocks.`);
           }
         }
-        db.update('funnels', fid, { settings: siteSettings(t, wiring, pages, kind) });
-        db.tx(() => {
-          pageIds.forEach((p, i) => db.insert('funnel_pages', { id: p.pid, location_id: loc, funnel_id: fid, name: p.name, slug: p.slug, position: i, blocks: cleanBlocks(wireBlocks(withRefSlots(p.blocks), wiring)), seo: { title: p.seo?.title || p.name, ...(p.seo?.description ? { description: p.seo.description } : {}) }, layout: {}, created_at: now(), updated_at: now() }));
-          legalKinds.forEach((k, i) => {
+        await db.update('funnels', fid, { settings: siteSettings(t, wiring, pages, kind) });
+        await db.tx(async () => {
+          (await asyncForEach(pageIds, async (p, i) => (await db.insert('funnel_pages', { id: p.pid, location_id: loc, funnel_id: fid, name: p.name, slug: p.slug, position: i, blocks: cleanBlocks(wireBlocks(withRefSlots(p.blocks), wiring)), seo: { title: p.seo?.title || p.name, ...(p.seo?.description ? { description: p.seo.description } : {}) }, layout: {}, created_at: now(), updated_at: now() }))));
+          (await asyncForEach(legalKinds, async (k, i) => {
             if (wiring.pages.has(k)) return;
-            db.insert('funnel_pages', { id: id(), location_id: loc, funnel_id: fid, name: LEGAL_PLACEHOLDER[k].name, slug: k, position: pageIds.length + i, blocks: LEGAL_PLACEHOLDER[k].blocks, seo: { title: LEGAL_PLACEHOLDER[k].name, noindex: false }, layout: {}, created_at: now(), updated_at: now() });
-          });
+            await db.insert('funnel_pages', { id: id(), location_id: loc, funnel_id: fid, name: LEGAL_PLACEHOLDER[k].name, slug: k, position: pageIds.length + i, blocks: LEGAL_PLACEHOLDER[k].blocks, seo: { title: LEGAL_PLACEHOLDER[k].name, noindex: false }, layout: {}, created_at: now(), updated_at: now() });
+          }));
         });
         // after the form: to the thank-you page (only a form created here – a form the owner brought keeps its settings)
         const thanks = pageIds.find((p) => /^(danke|thanks|thank-you|bestaetigung)$/.test(p.slug));
         if (createdForm && thanks) {
-          const f = db.get('SELECT * FROM funnels WHERE id = ?', fid)!;
+          const f = (await db.get('SELECT * FROM funnels WHERE id = ?', fid))!;
           await callRoute(app, ctx, 'PATCH', `/api/forms/${wiring.form_id}`, { settings: { redirect_url: pageUrl(app, { ...f, settings: {} }, thanks) } });
         }
         let legal = { applied: false, kinds: [] as string[] };
@@ -545,43 +547,43 @@ export const siteAiModule: Module = {
         } catch (e) {
           notes.push((e as Error).message);
         }
-        if (!legal.applied) notes.push('Impressum und Datenschutz enthalten noch Platzhalter: trage unter „Einwilligung & Recht“ die Firmendaten ein und erzeuge die Texte dort mit einem Klick.');
-        if (needs.calendar && !wiring.calendar_slug) notes.push('Lege unter „Kalender“ einen Kalender an und wähle ihn im Block „Kalender“.');
-        db.run(`UPDATE site_ai_runs SET status = 'applied', applied_funnel_id = ?, applied_at = ? WHERE id = ?`, fid, now(), r.id);
-        auditLog(app, ctx, loc, 'site_ai.apply', `KI-Entwurf „${plan.site_name}“ als unveröffentlichte ${kind === 'website' ? 'Website' : 'Funnel'} angelegt`, fid);
-        const out = db.get('SELECT * FROM funnels WHERE id = ?', fid)!;
+        if (!legal.applied) notes.push('The legal notice and privacy policy still contain placeholders: enter your company details under ‘Consent & Legal’ and generate the text there with a single click.');
+        if (needs.calendar && !wiring.calendar_slug) notes.push('Create a calendar under ‘Calendar’ and select it in the ‘Calendar’ block.');
+        await db.run(`UPDATE site_ai_runs SET status = 'applied', applied_funnel_id = ?, applied_at = ? WHERE id = ?`, fid, now(), r.id);
+        await auditLog(app, ctx, loc, 'site_ai.apply', `KI-Entwurf „${plan.site_name}“ als unveröffentlichte ${kind === 'website' ? 'Website' : 'Funnel'} angelegt`, fid);
+        const out = (await db.get('SELECT * FROM funnels WHERE id = ?', fid))!;
         return {
           ok: true,
           funnel_id: fid,
           draft: true,
           url: pageUrl(app, { ...out, settings: JSON.parse(out.settings || '{}') }),
-          pages: db.all('SELECT id, name, slug, position FROM funnel_pages WHERE funnel_id = ? ORDER BY position', fid),
+          pages: (await db.all('SELECT id, name, slug, position FROM funnel_pages WHERE funnel_id = ? ORDER BY position', fid)),
           wiring: { form_id: wiring.form_id, form_created: createdForm, calendar_slug: wiring.calendar_slug },
           legal,
           notes: [...(res.notes ?? []), ...notes],
-          message: 'Als Entwurf angelegt – nicht öffentlich, bis du im Editor „Veröffentlichen“ klickst.',
+          message: 'Saved as a draft – not public until you click ‘Publish’ in the editor.',
         };
       } catch (e) {
-        db.run('DELETE FROM funnels WHERE id = ?', fid);
+        await db.run('DELETE FROM funnels WHERE id = ?', fid);
         throw e;
       }
     }
 
     /** A page or section run: a restore point of what the editor shows now, then the new blocks for the editor (unsaved). */
-    function applyToPage(ctx: Ctx, r: RunRow) {
+    async function applyToPage(ctx: Ctx, r: RunRow) {
       const res = json<any>(r.result, {});
-      const page = r.page_id ? pageOf(ctx, r.page_id) : null;
-      if (!page) throw new HttpError(409, 'Die Seite gibt es nicht mehr.');
+      const page = r.page_id ? (await pageOf(ctx, r.page_id)) : null;
+      if (!page) throw new HttpError(409, 'That page no longer exists.');
       const current = currentBlocks(ctx.body?.current_blocks, page.blocks);
       let blocks: Block[] = res.blocks ?? [];
       if (r.mode === 'section') {
-        if (!current.some((b) => b.id === r.section_id)) throw new HttpError(409, 'Den Abschnitt gibt es auf der Seite nicht mehr – bitte den Befehl noch einmal ausführen.');
+        if (!current.some((b) => b.id === r.section_id)) throw new HttpError(409, 'That section is no longer on the page – please run the command again.');
         blocks = applySectionAnswer(current, String(r.section_id), res.sections ?? [], mergeSection);
       }
       blocks = cleanBlocks(blocks);
-      const point = app.services.siteAiDrafts?.restorePoint(ctx, { page, blocks: current, runId: r.id, label: r.mode === 'section' ? `Vor KI: ${r.prompt.slice(0, 60)}` : 'Vor KI-Seitenentwurf' });
-      db.run(`UPDATE site_ai_runs SET status = 'applied', applied_at = ? WHERE id = ?`, now(), r.id);
-      return { ok: true, mode: r.mode, page_id: page.id, blocks, restore_point_id: point?.id ?? null, diff: diffPage(current, blocks), message: 'Im Editor übernommen – noch nicht gespeichert. „Speichern“ macht die Änderung live, der Wiederherstellungspunkt holt den alten Stand zurück.' };
+      const point = (await app.services.siteAiDrafts?.restorePoint(ctx, { page, blocks: current, runId: r.id, label: r.mode === 'section' ? `Vor KI: ${r.prompt.slice(0, 60)}` : 'Vor KI-Seitenentwurf' }));
+      await db.run(`UPDATE site_ai_runs SET status = 'applied', applied_at = ? WHERE id = ?`, now(), r.id);
+      return { ok: true, mode: r.mode, page_id: page.id, blocks, restore_point_id: point?.id ?? null, diff: diffPage(current, blocks), message: 'Changes have been applied in the editor – but not yet saved. Clicking ‘Save’ makes the changes live; the restore point reverts to the previous state.' };
     }
 
     // --- the HyperLevel Agent ---------------------------------------------------------------------------------------------------
@@ -591,13 +593,13 @@ export const siteAiModule: Module = {
         i.automatic
           ? ''
           : [
-              '# Funnels & Websites mit KI',
+              '# Funnels & Websites with AI',
               'Soll eine Landingpage, ein Funnel oder eine Website entstehen („bau mir eine Landingpage für …“): ghl_site_generate mit prompt (und page_type, goal, language, falls bekannt). Zeig der Person Plan, Seiten, Hinweise und Kosten; erst nach ihrem Okay mit apply=true – das legt einen unveröffentlichten Entwurf an, den sie im Editor prüft und selbst veröffentlicht. Erfinde keine Fakten, Preise oder Kundenstimmen.',
             ].join('\n'),
     ];
-    app.onTick(() => {
-      db.run(`DELETE FROM site_ai_runs WHERE created_at < ? AND status = 'ok'`, new Date(Date.now() - 30 * 864e5).toISOString());
-      db.run(`DELETE FROM site_ai_runs WHERE created_at < ?`, new Date(Date.now() - 180 * 864e5).toISOString());
+    app.onTick(async () => {
+      await db.run(`DELETE FROM site_ai_runs WHERE created_at < ? AND status = 'ok'`, new Date(Date.now() - 30 * 864e5).toISOString());
+      await db.run(`DELETE FROM site_ai_runs WHERE created_at < ?`, new Date(Date.now() - 180 * 864e5).toISOString());
     });
   },
 };

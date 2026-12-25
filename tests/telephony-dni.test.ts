@@ -153,7 +153,7 @@ describe('visits get a number from the pool', () => {
     const b = await visit({ url: 'https://shop.example/?utm_source=newsletter&utm_medium=email' });
     expect(b.number).not.toBe(a.number);
     sids.push(a.sid, b.sid);
-    const row = t.app.db.get('SELECT * FROM dni_sessions WHERE id = ?', a.sid)!;
+    const row = (await t.app.db.get('SELECT * FROM dni_sessions WHERE id = ?', a.sid))!;
     expect(row).toMatchObject({ source: 'google', medium: 'cpc', campaign: 'herbst-aktion', channel: 'campaign', gclid: 'abc', landing_page: 'https://shop.example/preise' });
   });
 
@@ -163,11 +163,11 @@ describe('visits get a number from the pool', () => {
     const d = await visit({ url: ADS });
     expect(d).toMatchObject({ number: MAIN, pool_empty: true });
     // "Nein" at the cookie banner, Global Privacy Control and bots: no session at all (the page keeps its number).
-    const before = t.app.db.get('SELECT COUNT(*) n FROM dni_sessions')!.n;
+    const before = (await t.app.db.get('SELECT COUNT(*) n FROM dni_sessions'))!.n;
     expect((await visit({ url: ADS, consent: 'denied' })).number).toBe(MAIN);
     expect((await visit({ url: ADS }, { 'sec-gpc': '1' })).number).toBe(MAIN);
     expect((await visit({ url: ADS }, { 'user-agent': 'Googlebot/2.1' })).number).toBe('');
-    expect(t.app.db.get('SELECT COUNT(*) n FROM dni_sessions')!.n).toBe(before);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM dni_sessions'))!.n).toBe(before);
     sids.push(c.sid);
   });
 
@@ -193,15 +193,15 @@ describe('inbound calls on tracking numbers', () => {
   it('attributes a call on a pool number to the visit – on the call and on the contact', async () => {
     const visitor = await visit({ url: ADS });
     // (the pool is used up by the earlier visits: free a number first)
-    t.app.db.run('UPDATE dni_sessions SET expires_at = ? WHERE number = ?', new Date(Date.now() - 3 * 3600_000).toISOString(), POOL[0]);
+    await t.app.db.run('UPDATE dni_sessions SET expires_at = ? WHERE number = ?', new Date(Date.now() - 3 * 3600_000).toISOString(), POOL[0]);
     const mine = visitor.number === MAIN ? await visit({ url: ADS }) : visitor;
     expect(POOL).toContain(mine.number);
     const r = await hook('voice', { CallSid: callSid(41), From: '+4917051111', To: mine.number });
     expect(r.status).toBe(200);
-    const call = t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(41))!;
+    const call = (await t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(41)))!;
     expect(call).toMatchObject({ attr_source: 'google', attr_medium: 'cpc', attr_campaign: 'herbst-aktion' });
     expect(call.tracking_number_id).toBeTruthy();
-    expect(t.app.db.get('SELECT calls FROM dni_sessions WHERE id = ?', mine.sid)!.calls).toBe(1);
+    expect((await t.app.db.get('SELECT calls FROM dni_sessions WHERE id = ?', mine.sid))!.calls).toBe(1);
     // The contact has the call as a touch with the campaign: reports by source include it.
     const attr = (await t.api.get(`/api/contacts/${call.contact_id}/attribution`)).data;
     expect(attr.summary).toMatchObject({ first_source: 'google', first_medium: 'cpc', first_campaign: 'herbst-aktion' });
@@ -210,16 +210,16 @@ describe('inbound calls on tracking numbers', () => {
 
   it('a call long after the visit (past the attribution window) is not attributed', async () => {
     const visitor = await visit({ url: 'https://shop.example/?utm_source=facebook&utm_medium=social&utm_campaign=x' });
-    t.app.db.run('UPDATE dni_sessions SET expires_at = ?, last_seen_at = ? WHERE id = ?', new Date(Date.now() - 4 * 3600_000).toISOString(), new Date(Date.now() - 5 * 3600_000).toISOString(), visitor.sid);
+    await t.app.db.run('UPDATE dni_sessions SET expires_at = ?, last_seen_at = ? WHERE id = ?', new Date(Date.now() - 4 * 3600_000).toISOString(), new Date(Date.now() - 5 * 3600_000).toISOString(), visitor.sid);
     await hook('voice', { CallSid: callSid(42), From: '+4917052222', To: visitor.number });
-    expect(t.app.db.get('SELECT attr_source, tracking_number_id FROM calls WHERE sid = ?', callSid(42))).toMatchObject({ attr_source: '' });
+    expect((await t.app.db.get('SELECT attr_source, tracking_number_id FROM calls WHERE sid = ?', callSid(42)))).toMatchObject({ attr_source: '' });
   });
 
   it('a static tracking number belongs to one campaign', async () => {
     const r = await t.api.post('/api/telephony/numbers/buy', { phone_number: '+4930555009', confirm: true, kind: 'tracking', label: 'Flyer Herbst', source: 'Flyer', medium: 'Print', campaign: 'Herbstmesse', address_sid: `AD${'c'.repeat(32)}` });
     expect(r.data).toMatchObject({ kind: 'tracking', source: 'flyer', medium: 'print', campaign: 'herbstmesse' });
     await hook('voice', { CallSid: callSid(43), From: '+4917053333', To: '+4930555009' });
-    const call = t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(43))!;
+    const call = (await t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(43)))!;
     expect(call).toMatchObject({ attr_source: 'flyer', attr_medium: 'print', attr_campaign: 'herbstmesse', tracking_number_id: r.data.id });
     const attr = (await t.api.get(`/api/contacts/${call.contact_id}/attribution`)).data;
     expect(attr.summary).toMatchObject({ first_source: 'flyer', first_medium: 'print', first_campaign: 'herbstmesse' });
@@ -242,9 +242,9 @@ describe('inbound calls on tracking numbers', () => {
 
   it('deleting a pool keeps its numbers as plain tracking numbers', async () => {
     expect((await t.api.del(`/api/telephony/dni/pools/${poolId}`)).data.ok).toBe(true);
-    const rows = t.app.db.all('SELECT kind, pool_id FROM phone_numbers WHERE number IN (?, ?, ?)', ...POOL);
+    const rows = (await t.app.db.all('SELECT kind, pool_id FROM phone_numbers WHERE number IN (?, ?, ?)', ...POOL));
     expect(rows.every((r: any) => r.kind === 'tracking' && r.pool_id === null)).toBe(true);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM dni_sessions WHERE pool_id = ?', poolId)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM dni_sessions WHERE pool_id = ?', poolId))!.n).toBe(0);
   });
 });
 

@@ -115,7 +115,7 @@ afterAll(async () => {
 });
 
 const setJob = (osId: string, patch: Partial<{ status: string; logs: string[]; result: any }>) => Object.assign(fakeOs.jobs.get(osId)!, patch);
-const dueAll = () => t.app.db.run('UPDATE video_jobs SET polled_at = NULL');
+const dueAll = async () => (await t.app.db.run('UPDATE video_jobs SET polled_at = NULL'));
 const raw = (path: string, init: RequestInit & { headers?: Record<string, string> } = {}) =>
   t.api.raw(path, { ...init, headers: { cookie: t.api.cookie, 'x-pghl': '1', 'x-location-id': loc, ...(init.headers ?? {}) } });
 
@@ -205,21 +205,21 @@ describe('video studio (OpenShorts)', () => {
     expect(body).toMatchObject({ url: 'https://www.youtube.com/watch?v=abc123', acknowledged: true, layouts: ['split'], target_clips: 3, captions: true, auto_hook: true });
     expect(body.webhook_url).toBeUndefined();
     const job = r.data;
-    const osId = t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job.id)!.os_job_id;
+    const osId = (await t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job.id))!.os_job_id;
 
     setJob(osId, { status: 'processing', logs: ['Job started by worker.', '🎙️  Transcribing video...'] });
     let j = (await t.api.post(`/api/video-studio/jobs/${job.id}/refresh`)).data;
     expect(j).toMatchObject({ status: 'processing', progress: 20, stage: 'Transkription' });
 
     setJob(osId, { logs: ['🔥 Found 2 clips!', '✅ Clip 1 ready: a'], result: { clips: [clipMeta(osId, 1, 61)] } });
-    dueAll();
+    await dueAll();
     await t.app.tick();
     await vs().idle();
     j = (await t.api.get(`/api/video-studio/jobs/${job.id}`)).data;
     expect(j).toMatchObject({ status: 'processing', progress: 70, clips_count: 1 });
 
     setJob(osId, { status: 'completed', result: { clips: [clipMeta(osId, 1, 61), clipMeta(osId, 2, 93)] } });
-    dueAll();
+    await dueAll();
     await t.app.tick();
     await vs().idle();
     await t.app.events.flush();
@@ -241,7 +241,7 @@ describe('video studio (OpenShorts)', () => {
     expect(low.stage).toMatch(/360p/);
     expect((await t.api.post(`/api/video-studio/jobs/${low.id}/confirm`)).data.status).toBe('queued');
     expect(fakeOs.last('/api/process')!.body.force_low_quality).toBe(true);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM video_jobs')!.n).toBe(2);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM video_jobs'))!.n).toBe(2);
 
     // Per sub-account limit for running jobs.
     await t.api.patch('/api/agency/video-studio', { max_active: 1 });
@@ -260,7 +260,7 @@ describe('video studio (OpenShorts)', () => {
       expect(body.webhook_url).toMatch(/^https:\/\/gh\.example\.com\/hooks\/openshorts\/[\w-]{20,}$/);
       expect(body.webhook_secret).toMatch(/^[\w-]{40,}$/);
       const hookPath = new URL(body.webhook_url).pathname;
-      const osId = t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job.id)!.os_job_id;
+      const osId = (await t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job.id))!.os_job_id;
       const payload = JSON.stringify({ event: 'job.completed', job_id: osId, status: 'completed', clips: [{ index: 0, title: 'x', video_url: 'https://x/videos/a.mp4' }] });
       const post = (p: string, b: string, sig?: string) => t.api.raw(p, { method: 'POST', headers: { 'content-type': 'application/json', ...(sig ? { 'x-openshorts-signature': sig } : {}) }, body: b });
 
@@ -274,12 +274,12 @@ describe('video studio (OpenShorts)', () => {
       expect((await post(hookPath, payload, os.signBody(body.webhook_secret, payload))).status).toBe(200);
       let j = (await t.api.get(`/api/video-studio/jobs/${job.id}`)).data;
       expect(j).toMatchObject({ status: 'completed', clips_count: 1 });
-      expect(t.app.db.get('SELECT webhook_at FROM video_jobs WHERE id = ?', job.id)!.webhook_at).toBeTruthy();
+      expect((await t.app.db.get('SELECT webhook_at FROM video_jobs WHERE id = ?', job.id))!.webhook_at).toBeTruthy();
 
       // A failed job: the error comes from OpenShorts' log.
       const job2 = (await t.api.post('/api/video-studio/jobs', { url: 'https://youtu.be/webhook2' })).data;
       const b2 = fakeOs.last('/api/process')!.body;
-      const os2 = t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job2.id)!.os_job_id;
+      const os2 = (await t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job2.id))!.os_job_id;
       setJob(os2, { status: 'failed', logs: ['Job started', '❌ Gemini Error: 429 RESOURCE_EXHAUSTED', 'Process failed with exit code 1'] });
       const p2 = JSON.stringify({ event: 'job.failed', job_id: os2, status: 'failed', clips: [], error: 'Gemini Error' });
       expect((await post(new URL(b2.webhook_url).pathname, p2, os.signBody(b2.webhook_secret, p2))).status).toBe(200);
@@ -293,14 +293,14 @@ describe('video studio (OpenShorts)', () => {
 
   it('polls as fallback and fails jobs OpenShorts no longer knows', async () => {
     const job = (await t.api.post('/api/video-studio/jobs', { url: 'https://youtu.be/lost' })).data;
-    const osId = t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job.id)!.os_job_id;
+    const osId = (await t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job.id))!.os_job_id;
     // Not due yet: polled a moment ago.
     await t.app.tick();
     await vs().idle();
     const polls = fakeOs.calls.filter((c) => c.path === `/api/status/${osId}`).length;
     expect(polls).toBe(0);
     fakeOs.jobs.delete(osId);
-    dueAll();
+    await dueAll();
     await t.app.tick();
     await vs().idle();
     const j = (await t.api.get(`/api/video-studio/jobs/${job.id}`)).data;
@@ -373,7 +373,7 @@ describe('video studio (OpenShorts)', () => {
 
   it('streams clips with ranges, edits texts and runs follow-up steps', async () => {
     const job = (await t.api.post('/api/video-studio/jobs', { url: 'https://youtu.be/ops', options: { subtitles: 'hormozi', dub_language: 'en' } })).data;
-    const osId = t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job.id)!.os_job_id;
+    const osId = (await t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job.id))!.os_job_id;
     expect(fakeOs.last('/api/process')!.body.captions).toBe(false); // dubbing first, captions afterwards
     setJob(osId, { status: 'completed', result: { clips: [clipMeta(osId, 1, 50)] } });
     let j = (await t.api.post(`/api/video-studio/jobs/${job.id}/refresh`)).data;
@@ -383,7 +383,7 @@ describe('video studio (OpenShorts)', () => {
     j = (await t.api.get(`/api/video-studio/jobs/${job.id}`)).data;
     expect(j.status).toBe('completed');
     const clip = j.clips[0];
-    expect(t.app.db.get('SELECT video_path, ops, op_status FROM video_clips WHERE id = ?', clip.id)).toEqual({ video_path: `/videos/${osId}/subtitled_1_translated_en_talk_clip_1.mp4`, ops: '[]', op_status: '' });
+    expect((await t.app.db.get('SELECT video_path, ops, op_status FROM video_clips WHERE id = ?', clip.id))).toEqual({ video_path: `/videos/${osId}/subtitled_1_translated_en_talk_clip_1.mp4`, ops: '[]', op_status: '' });
     expect(fakeOs.last('/api/translate')!.headers['x-elevenlabs-key']).toBe('el_secret_123');
     expect(fakeOs.last('/api/subtitle')!.body).toEqual({ job_id: osId, clip_index: 0, preset: 'hormozi', input_filename: 'translated_en_talk_clip_1.mp4' });
 
@@ -402,9 +402,9 @@ describe('video studio (OpenShorts)', () => {
     expect(e.data).toMatchObject({ title: 'Mein Titel', description: 'Neu', hashtags: ['#handwerk', '#malerei'], edited: 1 });
     expect((await t.api.patch(`/api/video-studio/clips/${clip.id}`, { hashtags: '#a-b' })).status).toBe(400);
 
-    t.app.db.run(`UPDATE video_clips SET ops = '[{"op":"subtitles","preset":"clean"}]' WHERE id = ?`, clip.id);
+    await t.app.db.run(`UPDATE video_clips SET ops = '[{"op":"subtitles","preset":"clean"}]' WHERE id = ?`, clip.id);
     expect((await t.api.post(`/api/video-studio/clips/${clip.id}/edit`, { op: 'subtitles', preset: 'clean' })).status).toBe(409);
-    t.app.db.run(`UPDATE video_clips SET ops = '[]' WHERE id = ?`, clip.id);
+    await t.app.db.run(`UPDATE video_clips SET ops = '[]' WHERE id = ?`, clip.id);
     const r = await t.api.post(`/api/video-studio/clips/${clip.id}/edit`, { op: 'framing', framing: 'full' });
     expect(r.data).toMatchObject({ pending: 1 });
     expect(['pending', 'running']).toContain(r.data.op_status);
@@ -414,7 +414,7 @@ describe('video studio (OpenShorts)', () => {
     expect((await t.api.post(`/api/video-studio/clips/${clip.id}/edit`, { op: 'subtitles', preset: 'off' })).status).toBe(400);
 
     // A clip OpenShorts has already deleted (retention) says so.
-    t.app.db.run(`UPDATE video_clips SET video_path = '/videos/gone/x_clip_1.mp4' WHERE id = ?`, clip.id);
+    await t.app.db.run(`UPDATE video_clips SET video_path = '/videos/gone/x_clip_1.mp4' WHERE id = ?`, clip.id);
     const gone = await raw(`/api/video-studio/clips/${clip.id}/video`);
     expect(gone.status).toBe(404);
     expect((await gone.json()).error).toMatch(/nicht mehr vorhanden/);
@@ -425,7 +425,7 @@ describe('video studio (OpenShorts)', () => {
 
   it('plans a clip in the social planner (video via signed link) and saves it as document', async () => {
     const job = (await t.api.post('/api/video-studio/jobs', { url: 'https://youtu.be/plan' })).data;
-    const osId = t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job.id)!.os_job_id;
+    const osId = (await t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', job.id))!.os_job_id;
     setJob(osId, { status: 'completed', result: { clips: [clipMeta(osId, 1, 81)] } });
     const clip = (await t.api.post(`/api/video-studio/jobs/${job.id}/refresh`)).data.clips[0];
 
@@ -454,7 +454,7 @@ describe('video studio (OpenShorts)', () => {
       expect(got.status).toBe(200);
       expect(await got.text()).toBe('VIDEO-BYTES-0123456789');
       expect((await t.api.raw(new URL(media).pathname.replace(clip.id, 'AAAAAAAAAAAAAAAA'))).status).toBe(404);
-      expect(t.app.db.get('SELECT * FROM video_posts WHERE clip_id = ?', clip.id)).toMatchObject({ social_post_id: 'sp-1', channels: 2, type: 'schedule', publish_at: date });
+      expect((await t.app.db.get('SELECT * FROM video_posts WHERE clip_id = ?', clip.id))).toMatchObject({ social_post_id: 'sp-1', channels: 2, type: 'schedule', publish_at: date });
       await t.api.post(`/api/video-studio/clips/${clip.id}/schedule`, { integration_ids: ['int-x'], type: 'draft', caption: 'Eigener Text' });
       expect(seen[1].input.content).toBe('Eigener Text');
 
@@ -488,7 +488,7 @@ describe('video studio (OpenShorts)', () => {
     const before = t.app.config.baseUrl;
     t.app.config.baseUrl = 'https://gh.example.com';
     try {
-      const clip = t.app.db.get(`SELECT id FROM video_clips WHERE status = 'ready' AND location_id = ? LIMIT 1`, loc)!;
+      const clip = (await t.app.db.get(`SELECT id FROM video_clips WHERE status = 'ready' AND location_id = ? LIMIT 1`, loc))!;
       // A plain text post to YouTube stays refused …
       expect((await t.api.post('/api/social/posts', { content: 'Hallo', integration_ids: ['int-yt'], type: 'now' })).status).toBe(400);
       // … a clip goes through with the YouTube title.
@@ -505,7 +505,7 @@ describe('video studio (OpenShorts)', () => {
 
   it('keeps sub-accounts apart and respects rights and SaaS plans', async () => {
     const other = (await t.api.post('/api/locations', { name: 'Zweitfirma' })).data.id;
-    const job = t.app.db.get('SELECT id FROM video_jobs WHERE location_id = ? LIMIT 1', loc)!;
+    const job = (await t.app.db.get('SELECT id FROM video_jobs WHERE location_id = ? LIMIT 1', loc))!;
     t.api.setLocation(other);
     expect((await t.api.get(`/api/video-studio/jobs/${job.id}`)).status).toBe(404);
     expect((await t.api.get('/api/video-studio/jobs')).data).toEqual([]);
@@ -537,10 +537,10 @@ describe('video studio (OpenShorts)', () => {
       await t.api.post('/api/auth/login', { email: c === memberCookie ? 'social@example.com' : 'chef@example.com', password: 'geheim123' });
     };
     void adminCookie;
-    await asAdmin(() => t.api.put(`/api/saas/locations/${loc}`, { plan_id: mini.id, status: 'active' }));
+    await asAdmin(async () => (await t.api.put(`/api/saas/locations/${loc}`, { plan_id: mini.id, status: 'active' })));
     const blocked = await t.api.get('/api/video-studio/jobs');
     expect(blocked.status).toBe(403);
-    await asAdmin(() => t.api.put(`/api/saas/locations/${loc}`, { plan_id: plan.id, status: 'active' }));
+    await asAdmin(async () => (await t.api.put(`/api/saas/locations/${loc}`, { plan_id: plan.id, status: 'active' })));
     expect((await t.api.get('/api/video-studio/jobs')).status).toBe(200);
 
     t.api.clearCookie();
@@ -561,7 +561,7 @@ describe('video studio (OpenShorts)', () => {
       { contact: { first_name: 'Vera', custom: { video: 'https://youtu.be/vera' } } },
     );
     expect(result).toMatch(/Video von Vera/);
-    const job = t.app.db.get(`SELECT * FROM video_jobs WHERE title = 'Video von Vera'`)!;
+    const job = (await t.app.db.get(`SELECT * FROM video_jobs WHERE title = 'Video von Vera'`))!;
     expect(job).toMatchObject({ contact_id: contact.id, origin: 'Workflow', status: 'queued' });
     expect(fakeOs.last('/api/process')!.body).toMatchObject({ url: 'https://youtu.be/vera', target_clips: 2, layouts: ['none'] });
     setJob(job.os_job_id, { status: 'completed', result: { clips: [clipMeta(job.os_job_id, 1, 70)] } });
@@ -587,7 +587,7 @@ describe('video studio (OpenShorts)', () => {
     const created = await tool('ghl_create_shorts', { location_id: loc, url: 'https://youtu.be/mcp', clips: 5, subtitles: 'pill' });
     expect(created.error).toBe(false);
     expect(created.data).toMatchObject({ status: 'queued', origin: 'MCP' });
-    const osId = t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', created.data.id)!.os_job_id;
+    const osId = (await t.app.db.get('SELECT os_job_id FROM video_jobs WHERE id = ?', created.data.id))!.os_job_id;
     setJob(osId, { status: 'completed', result: { clips: [clipMeta(osId, 1, 64)] } });
     await t.app.services.videoStudio.refreshJob(created.data.id);
     await vs().runOps();

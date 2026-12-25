@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,8 +39,8 @@ export interface HrSettings {
 
 export const defaultHrSettings = (): HrSettings => ({ default_state: 'BE', default_vacation_days: 30, carryover_expiry: '03-31', carryover_max_days: null, sick_auto_approve: true, sensitive_user_ids: [], templates_seeded: false });
 
-export function getHrSettings(app: App, locationId: string): HrSettings {
-  const row = app.db.get<{ data: string }>('SELECT data FROM hr_settings WHERE location_id = ?', locationId);
+export async function getHrSettings(app: App, locationId: string): Promise<HrSettings> {
+  const row = (await app.db.get<{ data: string }>('SELECT data FROM hr_settings WHERE location_id = ?', locationId));
   let saved: any = {};
   try {
     saved = row ? JSON.parse(row.data) : {};
@@ -69,11 +70,11 @@ export function isHr(ctx: Ctx): boolean {
 }
 
 /** The second gate: admins and the people HR lists, only in a browser session. */
-export function canSeeSensitive(app: App, ctx: Ctx): boolean {
+export async function canSeeSensitive(app: App, ctx: Ctx): Promise<boolean> {
   const u = ctx.user;
   if (!u || ctx.via !== 'session') return false;
   if (u.role === 'admin') return true;
-  return isHr(ctx) && !!ctx.locationId && getHrSettings(app, ctx.locationId).sensitive_user_ids.includes(u.id);
+  return isHr(ctx) && !!ctx.locationId && (await getHrSettings(app, ctx.locationId)).sensitive_user_ids.includes(u.id);
 }
 
 export const SENSITIVE_KEYS = ['salary_cents', 'salary_period', 'iban', 'tax_id', 'social_security_no', 'tax_class', 'health_insurance', 'birth_date'] as const;
@@ -216,19 +217,19 @@ export function employeeOut(e: EmployeeRow, settings?: HrSettings) {
   return { ...rest, name: fullName(e), work_days: workDaysOf(e), state: e.state || settings?.default_state || '', has_sensitive: !!sensitive };
 }
 
-export const getEmployee = (app: App, locationId: string, employeeId: string): EmployeeRow => {
-  const e = app.db.get<EmployeeRow>('SELECT * FROM hr_employees WHERE id = ? AND location_id = ?', employeeId, locationId);
+export const getEmployee = async (app: App, locationId: string, employeeId: string): Promise<EmployeeRow> => {
+  const e = (await app.db.get<EmployeeRow>('SELECT * FROM hr_employees WHERE id = ? AND location_id = ?', employeeId, locationId));
   if (!e) throw notFound('Employee not found');
   return e;
 };
 
-export const selfEmployee = (app: App, ctx: Ctx): EmployeeRow | undefined => (ctx.user ? app.db.get<EmployeeRow>(`SELECT * FROM hr_employees WHERE location_id = ? AND user_id = ? AND status != 'inactive'`, ctx.locationId, ctx.user.id) : undefined);
+export const selfEmployee = async (app: App, ctx: Ctx): Promise<EmployeeRow | undefined> => (ctx.user ? (await app.db.get<EmployeeRow>(`SELECT * FROM hr_employees WHERE location_id = ? AND user_id = ? AND status != 'inactive'`, ctx.locationId, ctx.user.id)) : undefined);
 
 /** The CRM contact a workflow should address for this employee: the linked one, else one with the same e-mail. */
-export function contactOfEmployee(app: App, e: EmployeeRow): string | undefined {
-  if (e.contact_id && app.db.get('SELECT 1 FROM contacts WHERE id = ? AND location_id = ?', e.contact_id, e.location_id)) return e.contact_id;
+export async function contactOfEmployee(app: App, e: EmployeeRow): Promise<string | undefined> {
+  if (e.contact_id && (await app.db.get('SELECT 1 FROM contacts WHERE id = ? AND location_id = ?', e.contact_id, e.location_id))) return e.contact_id;
   if (!e.email) return undefined;
-  return app.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND lower(email) = lower(?) LIMIT 1', e.location_id, e.email)?.id;
+  return (await app.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND lower(email) = lower(?) LIMIT 1', e.location_id, e.email))?.id;
 }
 
 const DOC_MIMES = /^(application\/pdf|image\/(png|jpeg|webp)|text\/plain|application\/vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet)|application\/vnd\.oasis\.opendocument\.(text|spreadsheet))$/;
@@ -320,25 +321,25 @@ export const hrModule: Module = {
 
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (_a: App, loc: string, contact: { id: string }) => {
-        db.run('UPDATE hr_employees SET contact_id = NULL WHERE location_id = ? AND contact_id = ?', loc, contact.id);
+      async (_a: App, loc: string, contact: { id: string }) => {
+        await db.run('UPDATE hr_employees SET contact_id = NULL WHERE location_id = ? AND contact_id = ?', loc, contact.id);
       },
     ];
 
     const userId = (ctx: Ctx) => (ctx.user && ctx.via !== 'agency_key' && ctx.via !== 'mcp' ? ctx.user.id : null);
-    const audit = (ctx: Ctx, action: string, entityId: string, summary: string) => app.services.audit?.({ ctx, action, route: `${ctx.method} ${ctx.path.replace(/\/[A-Za-z0-9]{16,}/g, '/:id')}`, entityId, summary });
+    const audit = async (ctx: Ctx, action: string, entityId: string, summary: string) => (await app.services.audit?.({ ctx, action, route: `${ctx.method} ${ctx.path.replace(/\/[A-Za-z0-9]{16,}/g, '/:id')}`, entityId, summary }));
 
     // --- access info -----------------------------------------------------------------------------------------------
-    router.get('/api/hr/access', 'location', (ctx) => ({ hr: isHr(ctx), sensitive: canSeeSensitive(app, ctx), states: STATES }));
+    router.get('/api/hr/access', 'location', async (ctx) => ({ hr: isHr(ctx), sensitive: (await canSeeSensitive(app, ctx)), states: STATES }));
 
     // --- settings ---------------------------------------------------------------------------------------------------
-    const settingsOut = (ctx: Ctx) => {
-      const s = getHrSettings(app, ctx.locationId);
-      return { ...s, sensitive_user_ids: canSeeSensitive(app, ctx) ? s.sensitive_user_ids : [], can_edit_sensitive_users: canSeeSensitive(app, ctx), states: STATES };
+    const settingsOut = async (ctx: Ctx) => {
+      const s = (await getHrSettings(app, ctx.locationId));
+      return { ...s, sensitive_user_ids: (await canSeeSensitive(app, ctx)) ? s.sensitive_user_ids : [], can_edit_sensitive_users: (await canSeeSensitive(app, ctx)), states: STATES };
     };
     router.get('/api/hr/settings', 'location', (ctx) => settingsOut(ctx));
-    router.put('/api/hr/settings', 'location', (ctx) => {
-      const cur = getHrSettings(app, ctx.locationId);
+    router.put('/api/hr/settings', 'location', async (ctx) => {
+      const cur = (await getHrSettings(app, ctx.locationId));
       const b = ctx.body ?? {};
       const next = { ...cur };
       if (b.default_state !== undefined) {
@@ -362,49 +363,49 @@ export const hrModule: Module = {
       if (b.sick_auto_approve !== undefined) next.sick_auto_approve = !!b.sick_auto_approve;
       if (b.sensitive_user_ids !== undefined) {
         // Who sees salaries is decided by those who see them already.
-        if (!canSeeSensitive(app, ctx)) throw new HttpError(403, 'The list of people with access to sensitive data may only be changed by administrators and users who already have access');
+        if (!(await canSeeSensitive(app, ctx))) throw new HttpError(403, 'The list of people with access to sensitive data may only be changed by administrators and users who already have access');
         if (!Array.isArray(b.sensitive_user_ids)) throw bad('Users must be a list');
         const ids = [...new Set<string>(b.sensitive_user_ids.map(String))];
-        for (const uid of ids) if (!usersOf(ctx.locationId).some((u) => u.id === uid)) throw bad('One of the selected users does not have access to this sub-account');
+        for (const uid of ids) if (!(await usersOf(ctx.locationId)).some((u) => u.id === uid)) throw bad('One of the selected users does not have access to this sub-account');
         next.sensitive_user_ids = ids;
       }
-      db.run(`INSERT INTO hr_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`, ctx.locationId, JSON.stringify(next), now());
-      if (b.sensitive_user_ids !== undefined) audit(ctx, 'hr.sensitive.access.update', ctx.locationId, `Access to sensitive data: ${next.sensitive_user_ids.length} person(s)`);
+      await db.run(`INSERT INTO hr_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`, ctx.locationId, JSON.stringify(next), now());
+      if (b.sensitive_user_ids !== undefined) await audit(ctx, 'hr.sensitive.access.update', ctx.locationId, `Access to sensitive data: ${next.sensitive_user_ids.length} person(s)`);
       return settingsOut(ctx);
     });
 
     /** Logins that belong to this sub-account (for linking employees and choosing approvers). */
-    const usersOf = (loc: string) =>
-      db
-        .all<{ id: string; name: string; email: string; role: string; locations: string }>('SELECT id, name, email, role, locations FROM users ORDER BY name')
-        .filter((u) => u.role === 'admin' || (JSON.parse(u.locations || '[]') as string[]).includes(loc))
-        .filter((u) => !hiddenUser(app, u, loc))
-        .map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role }));
+    const usersOf = async (loc: string) => {
+      const rows = (await db
+        .all<{ id: string; name: string; email: string; role: string; locations: string }>('SELECT id, name, email, role, locations FROM users ORDER BY name'))
+        .filter((u) => u.role === 'admin' || (JSON.parse(u.locations || '[]') as string[]).includes(loc));
+      return (await asyncFilter(rows, async (u) => !(await hiddenUser(app, u, loc)))).map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role }));
+    };
     router.get('/api/hr/users', 'location', (ctx) => usersOf(ctx.locationId));
 
     // --- employees -------------------------------------------------------------------------------------------------------
     /** The calendar year in the sub-account's zone (on 1 January at 00:30 in Berlin the UTC year is still the old one). */
-    const thisYear = (loc: string) => Number(today(app, loc).slice(0, 4));
-    const nextNumber = (loc: string) => {
-      const max = db.all<{ number: string }>('SELECT number FROM hr_employees WHERE location_id = ?', loc).reduce((m, r) => Math.max(m, Number(/(\d+)$/.exec(r.number)?.[1] ?? 0)), 0);
+    const thisYear = async (loc: string) => Number((await today(app, loc)).slice(0, 4));
+    const nextNumber = async (loc: string) => {
+      const max = (await db.all<{ number: string }>('SELECT number FROM hr_employees WHERE location_id = ?', loc)).reduce((m, r) => Math.max(m, Number(/(\d+)$/.exec(r.number)?.[1] ?? 0)), 0);
       return `P-${String(max + 1).padStart(3, '0')}`;
     };
-    const checkUser = (loc: string, uid: unknown, selfId?: string): string | null => {
+    const checkUser = async (loc: string, uid: unknown, selfId?: string): Promise<string | null> => {
       if (!uid) return null;
-      if (!usersOf(loc).some((u) => u.id === String(uid))) throw bad('This login does not have access to the sub-account');
-      if (db.get('SELECT 1 FROM hr_employees WHERE location_id = ? AND user_id = ? AND id != ?', loc, String(uid), selfId ?? '')) throw bad('This login already belongs to another employee');
+      if (!(await usersOf(loc)).some((u) => u.id === String(uid))) throw bad('This login does not have access to the sub-account');
+      if ((await db.get('SELECT 1 FROM hr_employees WHERE location_id = ? AND user_id = ? AND id != ?', loc, String(uid), selfId ?? ''))) throw bad('This login already belongs to another employee');
       return String(uid);
     };
-    const checkContact = (loc: string, cid: unknown): string | null => {
+    const checkContact = async (loc: string, cid: unknown): Promise<string | null> => {
       if (!cid) return null;
-      if (!db.get('SELECT 1 FROM contacts WHERE id = ? AND location_id = ?', String(cid), loc)) throw bad('Contact not found');
+      if (!(await db.get('SELECT 1 FROM contacts WHERE id = ? AND location_id = ?', String(cid), loc))) throw bad('Contact not found');
       return String(cid);
     };
 
-    const cleanEmployee = (loc: string, b: any, cur?: EmployeeRow) => {
+    const cleanEmployee = async (loc: string, b: any, cur?: EmployeeRow) => {
       const out: Record<string, any> = {};
       if (b.first_name !== undefined) out.first_name = str(b.first_name, 'First name', { max: 80 });
-      if (b.last_name !== undefined || !cur) out.last_name = str(b.last_name, 'Last name', { required: true, max: 80 });
+      if (b.last_name !== undefined || !cur) out.last_name = str(b.last_name, 'Surname', { required: true, max: 80 });
       for (const [k, max] of [['email', 200], ['phone', 50], ['position', 120], ['department', 120], ['notice_period', 80], ['notes', 3000]] as const) if (b[k] !== undefined) out[k] = str(b[k], k, { max });
       if (out.email && !/^[^\s@]+@[^\s@]+$/.test(out.email)) throw bad('Invalid email address');
       if (b.employment_type !== undefined) {
@@ -441,21 +442,21 @@ export const hrModule: Module = {
         if (!['active', 'inactive'].includes(b.status)) throw bad('Status: active or inactive');
         out.status = b.status;
       }
-      if (b.user_id !== undefined) out.user_id = checkUser(loc, b.user_id, cur?.id);
-      if (b.contact_id !== undefined) out.contact_id = checkContact(loc, b.contact_id);
+      if (b.user_id !== undefined) out.user_id = await checkUser(loc, b.user_id, cur?.id);
+      if (b.contact_id !== undefined) out.contact_id = await checkContact(loc, b.contact_id);
       if (b.manager_user_id !== undefined) {
-        if (b.manager_user_id && !usersOf(loc).some((u) => u.id === String(b.manager_user_id))) throw bad('Manager does not have access to the sub-account');
+        if (b.manager_user_id && !(await usersOf(loc)).some((u) => u.id === String(b.manager_user_id))) throw bad('Manager does not have access to the sub-account');
         out.manager_user_id = b.manager_user_id ? String(b.manager_user_id) : null;
       }
       return out;
     };
 
     const SENSITIVE_DENIED = 'Sensitive data (salary, bank details, tax ID, social security number, date of birth) may only be viewed and edited by administrators and people granted access in HR Settings – in the UI only';
-    const saveSensitive = (e: EmployeeRow, patch: Sensitive, replace = false) => {
+    const saveSensitive = async (e: EmployeeRow, patch: Sensitive, replace = false) => {
       const cur = readSensitive(e);
       const next: Sensitive = replace ? patch : { ...cur, ...patch };
       for (const k of Object.keys(next) as SensitiveKey[]) if (next[k] === '' || next[k] === undefined) delete next[k];
-      db.run('UPDATE hr_employees SET sensitive = ?, updated_at = ? WHERE id = ?', Object.keys(next).length ? sealSecret(app, JSON.stringify(next)) : null, now(), e.id);
+      await db.run('UPDATE hr_employees SET sensitive = ?, updated_at = ? WHERE id = ?', Object.keys(next).length ? sealSecret(app, JSON.stringify(next)) : null, now(), e.id);
       return next;
     };
     const readSensitive = (e: EmployeeRow): Sensitive => {
@@ -467,8 +468,8 @@ export const hrModule: Module = {
       }
     };
 
-    router.get('/api/hr/employees', 'location', (ctx) => {
-      const settings = getHrSettings(app, ctx.locationId);
+    router.get('/api/hr/employees', 'location', async (ctx) => {
+      const settings = (await getHrSettings(app, ctx.locationId));
       const where = ['location_id = ?'];
       const params: any[] = [ctx.locationId];
       const status = ctx.query.get('status');
@@ -477,24 +478,24 @@ export const hrModule: Module = {
       } else (where.push('status = ?'), params.push(status === 'inactive' ? 'inactive' : 'active'));
       const q = (ctx.query.get('q') ?? '').trim();
       if (q) (where.push('(first_name LIKE ? OR last_name LIKE ? OR email LIKE ? OR position LIKE ? OR department LIKE ? OR number LIKE ?)'), params.push(...Array(6).fill(`%${q}%`)));
-      const rows = db.all<EmployeeRow>(`SELECT * FROM hr_employees WHERE ${where.join(' AND ')} ORDER BY last_name, first_name LIMIT 1000`, ...params);
-      const year = Number(ctx.query.get('year')) || thisYear(ctx.locationId);
-      const vac = balancesFor(ctx.locationId, rows, year);
+      const rows = (await db.all<EmployeeRow>(`SELECT * FROM hr_employees WHERE ${where.join(' AND ')} ORDER BY last_name, first_name LIMIT 1000`, ...params));
+      const year = Number(ctx.query.get('year')) || (await thisYear(ctx.locationId));
+      const vac = (await balancesFor(ctx.locationId, rows, year));
       return rows.map((e) => ({ ...employeeOut(e, settings), vacation: vac.get(e.id) }));
     });
-    router.post('/api/hr/employees', 'location', (ctx) => {
+    router.post('/api/hr/employees', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const settings = getHrSettings(app, ctx.locationId);
+      const settings = (await getHrSettings(app, ctx.locationId));
       // A first-time record can be created without the second gate; sensitive values in the same request need it.
       const sens = b.sensitive && typeof b.sensitive === 'object' ? cleanSensitive(b.sensitive) : undefined;
-      if (sens && Object.keys(sens).length && !canSeeSensitive(app, ctx)) throw new HttpError(403, SENSITIVE_DENIED);
-      const f = cleanEmployee(ctx.locationId, b);
+      if (sens && Object.keys(sens).length && !(await canSeeSensitive(app, ctx))) throw new HttpError(403, SENSITIVE_DENIED);
+      const f = await cleanEmployee(ctx.locationId, b);
       const row: EmployeeRow = {
         id: id(),
         location_id: ctx.locationId,
         user_id: null,
         contact_id: null,
-        number: str(b.number, 'Personalnummer', { max: 20 }) || nextNumber(ctx.locationId),
+        number: str(b.number, 'Personalnummer', { max: 20 }) || (await nextNumber(ctx.locationId)),
         first_name: '',
         last_name: '',
         email: '',
@@ -518,70 +519,70 @@ export const hrModule: Module = {
         updated_at: now(),
         ...f,
       } as EmployeeRow;
-      db.tx(() => {
-        db.insert('hr_employees', row);
-        if (sens && Object.keys(sens).length) saveSensitive(row, sens, true);
+      await db.tx(async () => {
+        await db.insert('hr_employees', row);
+        if (sens && Object.keys(sens).length) await saveSensitive(row, sens, true);
       });
-      if (sens && Object.keys(sens).length) audit(ctx, 'hr.sensitive.update', row.id, `${fullName(row)}: ${Object.keys(sens).join(', ')}`);
-      return employeeOut(getEmployee(app, ctx.locationId, row.id), settings);
+      if (sens && Object.keys(sens).length) await audit(ctx, 'hr.sensitive.update', row.id, `${fullName(row)}: ${Object.keys(sens).join(', ')}`);
+      return employeeOut((await getEmployee(app, ctx.locationId, row.id)), settings);
     });
-    router.get('/api/hr/employees/:id', 'location', (ctx) => {
-      const e = getEmployee(app, ctx.locationId, ctx.params.id);
-      return { ...employeeOut(e, getHrSettings(app, ctx.locationId)), user_name: e.user_id ? usersOf(ctx.locationId).find((u) => u.id === e.user_id)?.name ?? '' : '' };
+    router.get('/api/hr/employees/:id', 'location', async (ctx) => {
+      const e = (await getEmployee(app, ctx.locationId, ctx.params.id));
+      return { ...employeeOut(e, (await getHrSettings(app, ctx.locationId))), user_name: e.user_id ? (await usersOf(ctx.locationId)).find((u) => u.id === e.user_id)?.name ?? '' : '' };
     });
-    router.patch('/api/hr/employees/:id', 'location', (ctx) => {
-      const e = getEmployee(app, ctx.locationId, ctx.params.id);
+    router.patch('/api/hr/employees/:id', 'location', async (ctx) => {
+      const e = (await getEmployee(app, ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
       if (b.sensitive !== undefined) throw bad('Please edit sensitive fields via PUT /api/hr/employees/:id/sensitive');
-      const f = cleanEmployee(ctx.locationId, b, e);
-      db.update('hr_employees', e.id, { ...f, updated_at: now() }, ctx.locationId);
-      return employeeOut(getEmployee(app, ctx.locationId, e.id), getHrSettings(app, ctx.locationId));
+      const f = await cleanEmployee(ctx.locationId, b, e);
+      await db.update('hr_employees', e.id, { ...f, updated_at: now() }, ctx.locationId);
+      return employeeOut((await getEmployee(app, ctx.locationId, e.id)), (await getHrSettings(app, ctx.locationId)));
     });
 
     // --- the sensitive block -------------------------------------------------------------------------------------------------
-    router.get('/api/hr/employees/:id/sensitive', 'location', (ctx) => {
-      const e = getEmployee(app, ctx.locationId, ctx.params.id);
-      if (!canSeeSensitive(app, ctx)) throw new HttpError(403, SENSITIVE_DENIED);
+    router.get('/api/hr/employees/:id/sensitive', 'location', async (ctx) => {
+      const e = (await getEmployee(app, ctx.locationId, ctx.params.id));
+      if (!(await canSeeSensitive(app, ctx))) throw new HttpError(403, SENSITIVE_DENIED);
       // Every look at personal data of this kind is logged: who, which person – never the values.
-      audit(ctx, 'hr.sensitive.read', e.id, `Sensitive data viewed for ${fullName(e)}`);
+      await audit(ctx, 'hr.sensitive.read', e.id, `Sensitive data viewed for ${fullName(e)}`);
       return { employee_id: e.id, ...readSensitive(e) };
     });
-    router.put('/api/hr/employees/:id/sensitive', 'location', (ctx) => {
-      const e = getEmployee(app, ctx.locationId, ctx.params.id);
-      if (!canSeeSensitive(app, ctx)) throw new HttpError(403, SENSITIVE_DENIED);
+    router.put('/api/hr/employees/:id/sensitive', 'location', async (ctx) => {
+      const e = (await getEmployee(app, ctx.locationId, ctx.params.id));
+      if (!(await canSeeSensitive(app, ctx))) throw new HttpError(403, SENSITIVE_DENIED);
       const patch = cleanSensitive(ctx.body ?? {});
       const cleared = Object.entries(ctx.body ?? {}).filter(([k, v]) => (SENSITIVE_KEYS as readonly string[]).includes(k) && (v === '' || v === null)).map(([k]) => k);
-      const next = saveSensitive(e, patch);
+      const next = (await saveSensitive(e, patch));
       for (const k of cleared) delete (next as any)[k];
-      if (cleared.length) saveSensitive(e, next, true);
-      audit(ctx, 'hr.sensitive.update', e.id, `${fullName(e)}: ${[...Object.keys(patch), ...cleared].join(', ')}`);
+      if (cleared.length) await saveSensitive(e, next, true);
+      await audit(ctx, 'hr.sensitive.update', e.id, `${fullName(e)}: ${[...Object.keys(patch), ...cleared].join(', ')}`);
       return { ok: true, fields: Object.keys(next) };
     });
 
     // --- documents ------------------------------------------------------------------------------------------------------------------
     const docOut = (d: any) => ({ id: d.id, employee_id: d.employee_id, name: d.name, mime: d.mime, size: d.size, sha256: d.sha256, category: d.category, visibility: d.visibility, created_at: d.created_at });
-    router.get('/api/hr/employees/:id/documents', 'location', (ctx) => {
-      const e = getEmployee(app, ctx.locationId, ctx.params.id);
-      const gate = canSeeSensitive(app, ctx);
-      return db.all<any>('SELECT * FROM hr_documents WHERE employee_id = ? AND location_id = ? ORDER BY created_at DESC', e.id, ctx.locationId).filter((d) => gate || d.visibility !== 'sensitive').map(docOut);
+    router.get('/api/hr/employees/:id/documents', 'location', async (ctx) => {
+      const e = (await getEmployee(app, ctx.locationId, ctx.params.id));
+      const gate = (await canSeeSensitive(app, ctx));
+      return (await db.all<any>('SELECT * FROM hr_documents WHERE employee_id = ? AND location_id = ? ORDER BY created_at DESC', e.id, ctx.locationId)).filter((d) => gate || d.visibility !== 'sensitive').map(docOut);
     });
-    router.post('/api/hr/employees/:id/documents', 'location', (ctx) => {
-      const e = getEmployee(app, ctx.locationId, ctx.params.id);
+    router.post('/api/hr/employees/:id/documents', 'location', async (ctx) => {
+      const e = (await getEmployee(app, ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
       const m = String(b.data ?? '').match(/^data:([\w/+.-]+);base64,(.+)$/s);
       if (!m) throw bad('Expected a data: URL (Base64)');
       const mime = m[1].toLowerCase();
-      if (!DOC_MIMES.test(mime)) throw bad('Only PDF, images (PNG, JPG, WebP), text files and Office documents are allowed');
+      if (!DOC_MIMES.test(mime)) throw bad('Only PDFs, images (PNG, JPG, WebP), text files and Office documents are permitted');
       const buf = Buffer.from(m[2], 'base64');
       if (!buf.length) throw bad('The file is empty');
       if (buf.length > 8 * 1024 * 1024) throw bad('File larger than 8 MB');
       if (!contentMatches(mime, buf)) throw bad('File content does not match the file type');
       const visibility = ['hr', 'sensitive', 'employee'].includes(b.visibility) ? b.visibility : 'hr';
-      if (visibility === 'sensitive' && !canSeeSensitive(app, ctx)) throw new HttpError(403, SENSITIVE_DENIED);
+      if (visibility === 'sensitive' && !(await canSeeSensitive(app, ctx))) throw new HttpError(403, SENSITIVE_DENIED);
       const row = { id: id(20), location_id: ctx.locationId, employee_id: e.id, name: str(b.name, 'File name', { required: true, max: 150 }).replace(/[\\/\r\n"<>:|?*]/g, '_'), mime, size: buf.length, sha256: createHash('sha256').update(buf).digest('hex'), category: CATEGORIES.includes(b.category) ? b.category : 'sonstiges', visibility, uploaded_by: userId(ctx), created_at: now() };
       mkdirSync(docDir(app), { recursive: true });
       writeFileSync(hrDocPath(app, row), buf);
-      db.insert('hr_documents', row);
+      await db.insert('hr_documents', row);
       return docOut(row);
     });
     const fileOf = (d: any) => {
@@ -601,52 +602,52 @@ export const hrModule: Module = {
         body: readFileSync(path),
       };
     };
-    router.get('/api/hr/documents/:id', 'location', (ctx) => {
-      const d = db.get<any>('SELECT * FROM hr_documents WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.get('/api/hr/documents/:id', 'location', async (ctx) => {
+      const d = (await db.get<any>('SELECT * FROM hr_documents WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!d) throw notFound('Document not found');
-      if (d.visibility === 'sensitive' && !canSeeSensitive(app, ctx)) throw new HttpError(403, SENSITIVE_DENIED);
-      audit(ctx, 'hr.document.read', d.employee_id, `${d.name} (${d.category}) opened`);
+      if (d.visibility === 'sensitive' && !(await canSeeSensitive(app, ctx))) throw new HttpError(403, SENSITIVE_DENIED);
+      await audit(ctx, 'hr.document.read', d.employee_id, `${d.name} (${d.category}) opened`);
       return fileOf(d);
     });
-    router.delete('/api/hr/documents/:id', 'location', (ctx) => {
-      const d = db.get<any>('SELECT * FROM hr_documents WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/hr/documents/:id', 'location', async (ctx) => {
+      const d = (await db.get<any>('SELECT * FROM hr_documents WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!d) throw notFound('Document not found');
-      if (d.visibility === 'sensitive' && !canSeeSensitive(app, ctx)) throw new HttpError(403, SENSITIVE_DENIED);
-      db.run('DELETE FROM hr_documents WHERE id = ?', d.id);
+      if (d.visibility === 'sensitive' && !(await canSeeSensitive(app, ctx))) throw new HttpError(403, SENSITIVE_DENIED);
+      await db.run('DELETE FROM hr_documents WHERE id = ?', d.id);
       return { ok: true, name: d.name };
     });
 
     // --- self-service: only the own record -------------------------------------------------------------------------------------------
-    app.services.hr = { isHr, canSeeSensitive: (ctx: Ctx) => canSeeSensitive(app, ctx), selfEmployee: (ctx: Ctx) => selfEmployee(app, ctx), usersOf };
-    router.get('/api/me/hr/documents', 'location', (ctx) => {
-      const e = selfEmployee(app, ctx);
+    app.services.hr = { isHr, canSeeSensitive: async (ctx: Ctx) => (await canSeeSensitive(app, ctx)), selfEmployee: (ctx: Ctx) => selfEmployee(app, ctx), usersOf };
+    router.get('/api/me/hr/documents', 'location', async (ctx) => {
+      const e = (await selfEmployee(app, ctx));
       if (!e) return [];
-      return db.all<any>(`SELECT * FROM hr_documents WHERE employee_id = ? AND location_id = ? AND visibility = 'employee' ORDER BY created_at DESC`, e.id, ctx.locationId).map(docOut);
+      return (await db.all<any>(`SELECT * FROM hr_documents WHERE employee_id = ? AND location_id = ? AND visibility = 'employee' ORDER BY created_at DESC`, e.id, ctx.locationId)).map(docOut);
     });
-    router.get('/api/me/hr/documents/:id', 'location', (ctx) => {
-      const e = selfEmployee(app, ctx);
-      const d = e && db.get<any>(`SELECT * FROM hr_documents WHERE id = ? AND employee_id = ? AND location_id = ? AND visibility = 'employee'`, ctx.params.id, e.id, ctx.locationId);
+    router.get('/api/me/hr/documents/:id', 'location', async (ctx) => {
+      const e = (await selfEmployee(app, ctx));
+      const d = e && (await db.get<any>(`SELECT * FROM hr_documents WHERE id = ? AND employee_id = ? AND location_id = ? AND visibility = 'employee'`, ctx.params.id, e.id, ctx.locationId));
       if (!d) throw notFound('Document not found');
-      audit(ctx, 'hr.document.read', d.employee_id, `${d.name} opened (own documents)`);
+      await audit(ctx, 'hr.document.read', d.employee_id, `${d.name} opened (own documents)`);
       return fileOf(d);
     });
-    router.get('/api/me/hr/holidays', 'location', (ctx) => {
-      const e = selfEmployee(app, ctx);
-      const state = e?.state || getHrSettings(app, ctx.locationId).default_state;
-      return { state, holidays: app.services.hrHolidays?.(Number(ctx.query.get('year')) || thisYear(ctx.locationId), state) ?? [] };
+    router.get('/api/me/hr/holidays', 'location', async (ctx) => {
+      const e = (await selfEmployee(app, ctx));
+      const state = e?.state || (await getHrSettings(app, ctx.locationId)).default_state;
+      return { state, holidays: app.services.hrHolidays?.(Number(ctx.query.get('year')) || (await thisYear(ctx.locationId)), state) ?? [] };
     });
     // --- vacation balance ------------------------------------------------------------------------------------------------------------
     const profileOf = (e: EmployeeRow, s: HrSettings) => ({ work_days: workDaysOf(e), state: e.state || s.default_state });
 
     /** Balance of the given employees in one year (one query for absences and leave years, however many people). */
-    function balancesFor(loc: string, employees: EmployeeRow[], year: number, opts: { asOf?: string; excludeId?: string } = {}): Map<string, Balance> {
+    async function balancesFor(loc: string, employees: EmployeeRow[], year: number, opts: { asOf?: string; excludeId?: string } = {}): Promise<Map<string, Balance>> {
       const out = new Map<string, Balance>();
       if (!employees.length) return out;
-      const settings = getHrSettings(app, loc);
-      const abs = db.all<AbsenceRow>(`SELECT * FROM hr_absences WHERE location_id = ? AND status IN ('requested', 'approved') AND end_date >= ? AND start_date <= ?`, loc, `${year}-01-01`, `${year}-12-31`).filter((a) => a.id !== opts.excludeId);
+      const settings = (await getHrSettings(app, loc));
+      const abs = (await db.all<AbsenceRow>(`SELECT * FROM hr_absences WHERE location_id = ? AND status IN ('requested', 'approved') AND end_date >= ? AND start_date <= ?`, loc, `${year}-01-01`, `${year}-12-31`)).filter((a) => a.id !== opts.excludeId);
       const byEmp = new Map<string, AbsenceRow[]>();
       for (const a of abs) byEmp.set(a.employee_id, [...(byEmp.get(a.employee_id) ?? []), a]);
-      const years = new Map(db.all<{ employee_id: string; carryover_days: number; adjustment_days: number }>('SELECT employee_id, carryover_days, adjustment_days FROM hr_leave_years WHERE location_id = ? AND year = ?', loc, year).map((r) => [r.employee_id, r]));
+      const years = new Map((await db.all<{ employee_id: string; carryover_days: number; adjustment_days: number }>('SELECT employee_id, carryover_days, adjustment_days FROM hr_leave_years WHERE location_id = ? AND year = ?', loc, year)).map((r) => [r.employee_id, r]));
       for (const e of employees) {
         const ly = years.get(e.id);
         out.set(
@@ -661,20 +662,20 @@ export const hrModule: Module = {
             profile: profileOf(e, settings),
             absences: (byEmp.get(e.id) ?? []).map((a) => ({ type: a.type, status: a.status, start_date: a.start_date, end_date: a.end_date, half_start: a.half_start, half_end: a.half_end })),
             year,
-            asOf: opts.asOf ?? today(app, loc),
+            asOf: opts.asOf ?? (await today(app, loc)),
           }),
         );
       }
       return out;
     }
-    const balanceOf = (e: EmployeeRow, year: number, opts: { asOf?: string; excludeId?: string } = {}) => balancesFor(e.location_id, [e], year, opts).get(e.id)!;
-    app.services.hrBalance = (loc: string, employeeId: string, year: number) => balanceOf(getEmployee(app, loc, employeeId), year);
+    const balanceOf = async (e: EmployeeRow, year: number, opts: { asOf?: string; excludeId?: string } = {}) => (await balancesFor(e.location_id, [e], year, opts)).get(e.id)!;
+    app.services.hrBalance = async (loc: string, employeeId: string, year: number) => balanceOf((await getEmployee(app, loc, employeeId)), year);
 
     /** What the previous year leaves over (capped by the setting); null when the person started this year or later. */
-    const suggestedCarryover = (e: EmployeeRow, year: number): number | null => {
+    const suggestedCarryover = async (e: EmployeeRow, year: number): Promise<number | null> => {
       if (e.start_date && Number(e.start_date.slice(0, 4)) >= year) return null;
-      const prev = balanceOf(e, year - 1, { asOf: `${year - 1}-12-31` });
-      const max = getHrSettings(app, e.location_id).carryover_max_days;
+      const prev = (await balanceOf(e, year - 1, { asOf: `${year - 1}-12-31` }));
+      const max = (await getHrSettings(app, e.location_id)).carryover_max_days;
       const left = Math.max(0, prev.remaining);
       return q3(max === null ? left : Math.min(left, max));
     };
@@ -683,8 +684,8 @@ export const hrModule: Module = {
 
     // --- absences ---------------------------------------------------------------------------------------------------------------------------
     const absenceOut = (a: AbsenceRow, e?: EmployeeRow) => ({ ...a, half_start: !!a.half_start, half_end: !!a.half_end, certificate: !!a.certificate, ...(e ? { employee_name: fullName(e) } : {}) });
-    const getAbsence = (loc: string, absenceId: string): AbsenceRow => {
-      const a = db.get<AbsenceRow>('SELECT * FROM hr_absences WHERE id = ? AND location_id = ?', absenceId, loc);
+    const getAbsence = async (loc: string, absenceId: string): Promise<AbsenceRow> => {
+      const a = (await db.get<AbsenceRow>('SELECT * FROM hr_absences WHERE id = ? AND location_id = ?', absenceId, loc));
       if (!a) throw notFound('Request not found');
       return a;
     };
@@ -713,8 +714,8 @@ export const hrModule: Module = {
     }
 
     /** Checks an absence against the employment, the calendar, other absences and (vacation) the balance, and counts its days. */
-    function planAbsence(e: EmployeeRow, b: any, o: { hr: boolean; force?: boolean; excludeId?: string }): Plan {
-      const settings = getHrSettings(app, e.location_id);
+    async function planAbsence(e: EmployeeRow, b: any, o: { hr: boolean; force?: boolean; excludeId?: string }): Promise<Plan> {
+      const settings = (await getHrSettings(app, e.location_id));
       const type = String(b.type ?? '');
       if (!(type in ABSENCE_TYPES)) throw bad(`Absence type: ${Object.keys(ABSENCE_TYPES).join(', ')}`);
       const start = b.start_date;
@@ -725,7 +726,7 @@ export const hrModule: Module = {
       if (e.status !== 'active') throw bad('The employee is not active');
       if (e.start_date && start < e.start_date) throw bad(`Period starts before the start date (${e.start_date})`);
       if (e.end_date && end > e.end_date) throw bad(`Period ends after the end date (${e.end_date})`);
-      if (!o.hr && type === 'vacation' && start < today(app, e.location_id)) throw bad('Only HR can enter leave in the past');
+      if (!o.hr && type === 'vacation' && start < (await today(app, e.location_id))) throw bad('Only HR can enter leave in the past');
       const half_start = b.half_start ? 1 : 0;
       const half_end = b.half_end ? 1 : 0;
       const profile = profileOf(e, settings);
@@ -735,7 +736,7 @@ export const hrModule: Module = {
 
       // Every day can be used once: a morning of vacation and an afternoon of other leave fit, two full days do not.
       const used = new Map<string, number>();
-      for (const other of db.all<AbsenceRow>(`SELECT * FROM hr_absences WHERE employee_id = ? AND status IN ('requested', 'approved') AND id != ? AND end_date >= ? AND start_date <= ?`, e.id, o.excludeId ?? '', start, end))
+      for (const other of (await db.all<AbsenceRow>(`SELECT * FROM hr_absences WHERE employee_id = ? AND status IN ('requested', 'approved') AND id != ? AND end_date >= ? AND start_date <= ?`, e.id, o.excludeId ?? '', start, end)))
         for (const d of absenceDays(other, profile)) used.set(d.date, (used.get(d.date) ?? 0) + d.value);
       for (const d of list) if ((used.get(d.date) ?? 0) + d.value > 1) throw bad(`An absence is already booked on ${d.date.split('-').reverse().join('/')}`);
 
@@ -743,7 +744,7 @@ export const hrModule: Module = {
         const perYear = new Map<number, number>();
         for (const d of list) perYear.set(Number(d.date.slice(0, 4)), (perYear.get(Number(d.date.slice(0, 4))) ?? 0) + d.value);
         for (const [year, n] of perYear) {
-          const bal = balanceOf(e, year, { excludeId: o.excludeId });
+          const bal = (await balanceOf(e, year, { excludeId: o.excludeId }));
           if (n > bal.available + 1e-9) throw bad(`Not enough leave for ${year}: ${q3(bal.available)} days remaining, ${q3(n)} requested`);
         }
       }
@@ -762,64 +763,64 @@ export const hrModule: Module = {
       };
     }
 
-    const absenceEvent = (name: 'absence.requested' | 'absence.approved' | 'absence.rejected', e: EmployeeRow, a: AbsenceRow) =>
-      app.events.emit(e.location_id, name, { contactId: contactOfEmployee(app, e), absenceId: a.id, employeeId: e.id, name: fullName(e), type: a.type, label: a.label, start_date: a.start_date, end_date: a.end_date, days: a.days, status: a.status });
+    const absenceEvent = async (name: 'absence.requested' | 'absence.approved' | 'absence.rejected', e: EmployeeRow, a: AbsenceRow) =>
+      app.events.emit(e.location_id, name, { contactId: await contactOfEmployee(app, e), absenceId: a.id, employeeId: e.id, name: fullName(e), type: a.type, label: a.label, start_date: a.start_date, end_date: a.end_date, days: a.days, status: a.status });
 
-    const push = (userIds: string[], title: string, body: string, tag: string) => {
+    const push = async (userIds: string[], title: string, body: string, tag: string) => {
       if (!userIds.length) return;
       try {
-        void Promise.resolve(app.services.pushNotify?.({ userIds, kind: 'absence', title, body, url: '/app/personal', tag })).catch(() => undefined);
+        void Promise.resolve((await app.services.pushNotify?.({ userIds, kind: 'absence', title, body, url: '/app/personal', tag }))).catch(() => undefined);
       } catch (err) {
         console.error('[hr] notify', (err as Error).message);
       }
     };
-    const notifyApprovers = (e: EmployeeRow, a: AbsenceRow, actorId: string | null) => {
-      const ids = new Set(usersWithArea(app, e.location_id, 'personal', { explicit: true }));
+    const notifyApprovers = async (e: EmployeeRow, a: AbsenceRow, actorId: string | null) => {
+      const ids = new Set((await usersWithArea(app, e.location_id, 'personal', { explicit: true })));
       if (e.manager_user_id) ids.add(e.manager_user_id);
       for (const skip of [actorId, e.user_id]) if (skip) ids.delete(skip);
-      push([...ids], `${ABSENCE_TYPES[a.type]} requested: ${fullName(e)}`, `${range(a)} (${a.days} ${a.days === 1 ? 'day' : 'days'})`, `absence-${a.id}`);
+      await push([...ids], `${ABSENCE_TYPES[a.type]} requested: ${fullName(e)}`, `${range(a)} (${a.days} ${a.days === 1 ? 'day' : 'days'})`, `absence-${a.id}`);
     };
 
     /** Files an absence for `e`; sick notes are approved at once when the setting says so, HR may enter one already approved. */
-    function createAbsence(ctx: Ctx, e: EmployeeRow, b: any, o: { hr: boolean }) {
-      const plan = planAbsence(e, b, { hr: o.hr, force: o.hr && b.force === true });
-      const settings = getHrSettings(app, e.location_id);
+    async function createAbsence(ctx: Ctx, e: EmployeeRow, b: any, o: { hr: boolean }) {
+      const plan = (await planAbsence(e, b, { hr: o.hr, force: o.hr && b.force === true }));
+      const settings = (await getHrSettings(app, e.location_id));
       const actor = userId(ctx);
       const approvedNow = (plan.type === 'sick' && settings.sick_auto_approve) || (o.hr && b.approved === true && canDecide(ctx, e));
       const row: AbsenceRow = { id: id(), location_id: e.location_id, employee_id: e.id, ...plan, status: approvedNow ? 'approved' : 'requested', requested_by: actor, decided_by: approvedNow && !(plan.type === 'sick' && settings.sick_auto_approve) ? actor : null, decided_at: approvedNow ? now() : null, decision_note: approvedNow && plan.type === 'sick' && settings.sick_auto_approve ? 'automatically confirmed' : '', created_at: now(), updated_at: now() };
-      db.insert('hr_absences', row);
-      absenceEvent('absence.requested', e, row);
-      if (row.status === 'approved') absenceEvent('absence.approved', e, row);
+      await db.insert('hr_absences', row);
+      await absenceEvent('absence.requested', e, row);
+      if (row.status === 'approved') await absenceEvent('absence.approved', e, row);
       // A request by the employee is announced to the approvers; HR entering something for someone else is not news to HR.
-      if (row.status === 'requested') notifyApprovers(e, row, actor);
-      else if (e.user_id && e.user_id !== actor) push([e.user_id], `${ABSENCE_TYPES[row.type]} recorded`, range(row), `absence-${row.id}`);
+      if (row.status === 'requested') await notifyApprovers(e, row, actor);
+      else if (e.user_id && e.user_id !== actor) await push([e.user_id], `${ABSENCE_TYPES[row.type]} recorded`, range(row), `absence-${row.id}`);
       return row;
     }
 
-    function decide(ctx: Ctx, a: AbsenceRow, decision: 'approved' | 'rejected', note: unknown, force = false) {
-      const e = getEmployee(app, ctx.locationId, a.employee_id);
+    async function decide(ctx: Ctx, a: AbsenceRow, decision: 'approved' | 'rejected', note: unknown, force = false) {
+      const e = (await getEmployee(app, ctx.locationId, a.employee_id));
       if (a.status !== 'requested') throw bad('This request has already been decided');
       if (!canDecide(ctx, e)) throw new HttpError(403, e.user_id && e.user_id === ctx.user?.id ? 'You cannot approve your own requests' : 'Only HR and line managers can decide requests');
-      if (decision === 'approved') planAbsence(e, a, { hr: true, force, excludeId: a.id });
+      if (decision === 'approved') await planAbsence(e, a, { hr: true, force, excludeId: a.id });
       const patch = { status: decision, decided_by: userId(ctx), decided_at: now(), decision_note: str(note, 'Note', { max: 500 }), updated_at: now() };
-      db.update('hr_absences', a.id, patch, ctx.locationId);
-      const fresh = getAbsence(ctx.locationId, a.id);
-      absenceEvent(decision === 'approved' ? 'absence.approved' : 'absence.rejected', e, fresh);
-      if (e.user_id && e.user_id !== ctx.user?.id) push([e.user_id], `${ABSENCE_TYPES[a.type]} ${decision === 'approved' ? 'approved' : 'rejected'}`, `${range(a)}${patch.decision_note ? ` – ${patch.decision_note}` : ''}`, `absence-${a.id}`);
+      await db.update('hr_absences', a.id, patch, ctx.locationId);
+      const fresh = (await getAbsence(ctx.locationId, a.id));
+      await absenceEvent(decision === 'approved' ? 'absence.approved' : 'absence.rejected', e, fresh);
+      if (e.user_id && e.user_id !== ctx.user?.id) await push([e.user_id], `${ABSENCE_TYPES[a.type]} ${decision === 'approved' ? 'approved' : 'rejected'}`, `${range(a)}${patch.decision_note ? ` – ${patch.decision_note}` : ''}`, `absence-${a.id}`);
       return fresh;
     }
 
-    function cancel(ctx: Ctx, a: AbsenceRow, hr: boolean) {
-      const e = getEmployee(app, ctx.locationId, a.employee_id);
+    async function cancel(ctx: Ctx, a: AbsenceRow, hr: boolean) {
+      const e = (await getEmployee(app, ctx.locationId, a.employee_id));
       if (!['requested', 'approved'].includes(a.status)) throw bad('This request is no longer active');
       const own = !!ctx.user && e.user_id === ctx.user.id;
       if (!hr && !own) throw new HttpError(403, 'You can only withdraw your own requests');
-      if (!hr && a.status === 'approved' && a.start_date <= today(app, ctx.locationId)) throw bad('Only HR can change absences that have already started or are in the past');
-      db.update('hr_absences', a.id, { status: 'cancelled', updated_at: now(), decided_by: a.decided_by, decision_note: a.decision_note }, ctx.locationId);
+      if (!hr && a.status === 'approved' && a.start_date <= (await today(app, ctx.locationId))) throw bad('Only HR can change absences that have already started or are in the past');
+      await db.update('hr_absences', a.id, { status: 'cancelled', updated_at: now(), decided_by: a.decided_by, decision_note: a.decision_note }, ctx.locationId);
       return getAbsence(ctx.locationId, a.id);
     }
 
-    router.get('/api/hr/absences', 'location', (ctx) => {
+    router.get('/api/hr/absences', 'location', async (ctx) => {
       const where = ['a.location_id = ?'];
       const params: any[] = [ctx.locationId];
       const status = ctx.query.get('status');
@@ -832,53 +833,53 @@ export const hrModule: Module = {
       const to = ctx.query.get('to');
       if (from && isYmd(from)) (where.push('a.end_date >= ?'), params.push(from));
       if (to && isYmd(to)) (where.push('a.start_date <= ?'), params.push(to));
-      const emps = new Map(db.all<EmployeeRow>('SELECT * FROM hr_employees WHERE location_id = ?', ctx.locationId).map((e) => [e.id, e]));
-      return db
-        .all<AbsenceRow>(`SELECT a.* FROM hr_absences a WHERE ${where.join(' AND ')} ORDER BY a.start_date DESC, a.created_at DESC LIMIT 1000`, ...params)
+      const emps = new Map((await db.all<EmployeeRow>('SELECT * FROM hr_employees WHERE location_id = ?', ctx.locationId)).map((e) => [e.id, e]));
+      return (await db
+        .all<AbsenceRow>(`SELECT a.* FROM hr_absences a WHERE ${where.join(' AND ')} ORDER BY a.start_date DESC, a.created_at DESC LIMIT 1000`, ...params))
         .map((a) => ({ ...absenceOut(a, emps.get(a.employee_id)), can_decide: a.status === 'requested' && !!emps.get(a.employee_id) && canDecide(ctx, emps.get(a.employee_id)!) }));
     });
-    router.post('/api/hr/absences', 'location', (ctx) => {
-      const e = getEmployee(app, ctx.locationId, String(ctx.body?.employee_id ?? ''));
-      const row = createAbsence(ctx, e, ctx.body ?? {}, { hr: true });
+    router.post('/api/hr/absences', 'location', async (ctx) => {
+      const e = (await getEmployee(app, ctx.locationId, String(ctx.body?.employee_id ?? '')));
+      const row = (await createAbsence(ctx, e, ctx.body ?? {}, { hr: true }));
       return absenceOut(row, e);
     });
-    router.patch('/api/hr/absences/:id', 'location', (ctx) => {
-      const a = getAbsence(ctx.locationId, ctx.params.id);
+    router.patch('/api/hr/absences/:id', 'location', async (ctx) => {
+      const a = (await getAbsence(ctx.locationId, ctx.params.id));
       if (!['requested', 'approved'].includes(a.status)) throw bad('Only open or approved requests can be changed');
-      const e = getEmployee(app, ctx.locationId, a.employee_id);
+      const e = (await getEmployee(app, ctx.locationId, a.employee_id));
       if (a.status === 'approved' && !canDecide(ctx, e)) throw new HttpError(403, 'You cannot edit your own approved absences');
       const b = ctx.body ?? {};
-      const plan = planAbsence(e, { ...a, ...b }, { hr: true, force: b.force === true, excludeId: a.id });
-      db.update('hr_absences', a.id, { ...plan, updated_at: now() }, ctx.locationId);
-      return absenceOut(getAbsence(ctx.locationId, a.id), e);
+      const plan = await planAbsence(e, { ...a, ...b }, { hr: true, force: b.force === true, excludeId: a.id });
+      await db.update('hr_absences', a.id, { ...plan, updated_at: now() }, ctx.locationId);
+      return absenceOut((await getAbsence(ctx.locationId, a.id)), e);
     });
-    router.post('/api/hr/absences/:id/approve', 'location', (ctx) => absenceOut(decide(ctx, getAbsence(ctx.locationId, ctx.params.id), 'approved', ctx.body?.note, ctx.body?.force === true)));
-    router.post('/api/hr/absences/:id/reject', 'location', (ctx) => absenceOut(decide(ctx, getAbsence(ctx.locationId, ctx.params.id), 'rejected', ctx.body?.note)));
-    router.post('/api/hr/absences/:id/cancel', 'location', (ctx) => absenceOut(cancel(ctx, getAbsence(ctx.locationId, ctx.params.id), true)));
+    router.post('/api/hr/absences/:id/approve', 'location', async (ctx) => absenceOut((await decide(ctx, (await getAbsence(ctx.locationId, ctx.params.id)), 'approved', ctx.body?.note, ctx.body?.force === true))));
+    router.post('/api/hr/absences/:id/reject', 'location', async (ctx) => absenceOut((await decide(ctx, (await getAbsence(ctx.locationId, ctx.params.id)), 'rejected', ctx.body?.note))));
+    router.post('/api/hr/absences/:id/cancel', 'location', async (ctx) => absenceOut((await cancel(ctx, (await getAbsence(ctx.locationId, ctx.params.id)), true))));
 
     // --- balances ---------------------------------------------------------------------------------------------------------------------------------------
-    const yearOf = (ctx: Ctx) => {
-      const y = Number(ctx.query.get('year')) || thisYear(ctx.locationId);
+    const yearOf = async (ctx: Ctx) => {
+      const y = Number(ctx.query.get('year')) || (await thisYear(ctx.locationId));
       if (!Number.isInteger(y) || y < 2000 || y > 2100) throw bad('Invalid year');
       return y;
     };
-    router.get('/api/hr/employees/:id/balance', 'location', (ctx) => {
-      const e = getEmployee(app, ctx.locationId, ctx.params.id);
-      const year = yearOf(ctx);
-      const ly = db.get<{ carryover_days: number; adjustment_days: number; note: string }>('SELECT carryover_days, adjustment_days, note FROM hr_leave_years WHERE employee_id = ? AND year = ?', e.id, year);
-      return { employee_id: e.id, year, balance: balanceOf(e, year), leave_year: ly ?? { carryover_days: 0, adjustment_days: 0, note: '' }, suggested_carryover: suggestedCarryover(e, year), entitlement_full_year: entitlement(e.vacation_days, year) };
+    router.get('/api/hr/employees/:id/balance', 'location', async (ctx) => {
+      const e = (await getEmployee(app, ctx.locationId, ctx.params.id));
+      const year = (await yearOf(ctx));
+      const ly = (await db.get<{ carryover_days: number; adjustment_days: number; note: string }>('SELECT carryover_days, adjustment_days, note FROM hr_leave_years WHERE employee_id = ? AND year = ?', e.id, year));
+      return { employee_id: e.id, year, balance: (await balanceOf(e, year)), leave_year: ly ?? { carryover_days: 0, adjustment_days: 0, note: '' }, suggested_carryover: (await suggestedCarryover(e, year)), entitlement_full_year: entitlement(e.vacation_days, year) };
     });
-    router.put('/api/hr/employees/:id/leave-years/:year', 'location', (ctx) => {
-      const e = getEmployee(app, ctx.locationId, ctx.params.id);
+    router.put('/api/hr/employees/:id/leave-years/:year', 'location', async (ctx) => {
+      const e = (await getEmployee(app, ctx.locationId, ctx.params.id));
       const year = Number(ctx.params.year);
       if (!Number.isInteger(year) || year < 2000 || year > 2100) throw bad('Invalid year');
       const b = ctx.body ?? {};
-      const cur = db.get<{ carryover_days: number; adjustment_days: number; note: string }>('SELECT * FROM hr_leave_years WHERE employee_id = ? AND year = ?', e.id, year) ?? { carryover_days: 0, adjustment_days: 0, note: '' };
+      const cur = (await db.get<{ carryover_days: number; adjustment_days: number; note: string }>('SELECT * FROM hr_leave_years WHERE employee_id = ? AND year = ?', e.id, year)) ?? { carryover_days: 0, adjustment_days: 0, note: '' };
       const carry = b.carryover_days === undefined ? cur.carryover_days : num(b.carryover_days, NaN);
       const adj = b.adjustment_days === undefined ? cur.adjustment_days : num(b.adjustment_days, NaN);
       if (!Number.isFinite(carry) || carry < 0 || carry > 120) throw bad('Carryover leave: 0 to 120 days');
       if (!Number.isFinite(adj) || adj < -120 || adj > 120) throw bad('Adjustment: -120 to 120 days');
-      db.run(
+      await db.run(
         `INSERT INTO hr_leave_years (employee_id, location_id, year, carryover_days, adjustment_days, note) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(employee_id, year) DO UPDATE SET carryover_days = excluded.carryover_days, adjustment_days = excluded.adjustment_days, note = excluded.note`,
         e.id,
@@ -888,18 +889,18 @@ export const hrModule: Module = {
         q3(adj),
         b.note === undefined ? cur.note : str(b.note, 'Note', { max: 300 }),
       );
-      return { year, balance: balanceOf(e, year) };
+      return { year, balance: (await balanceOf(e, year)) };
     });
 
     // --- calendar, holidays, overview --------------------------------------------------------------------------------------------------------------------
-    router.get('/api/hr/holidays', 'location', (ctx) => {
-      const state = ctx.query.get('state') || getHrSettings(app, ctx.locationId).default_state;
+    router.get('/api/hr/holidays', 'location', async (ctx) => {
+      const state = ctx.query.get('state') || (await getHrSettings(app, ctx.locationId)).default_state;
       if (!isState(state)) throw bad('Invalid state');
-      return { state, year: yearOf(ctx), holidays: holidays(yearOf(ctx), state) };
+      return { state, year: (await yearOf(ctx)), holidays: holidays((await yearOf(ctx)), state) };
     });
 
-    const rangeOf = (ctx: Ctx) => {
-      const from = ctx.query.get('from') || today(app, ctx.locationId).slice(0, 8) + '01';
+    const rangeOf = async (ctx: Ctx) => {
+      const from = ctx.query.get('from') || (await today(app, ctx.locationId)).slice(0, 8) + '01';
       const to = ctx.query.get('to') || addDays(from, 41);
       if (!isYmd(from) || !isYmd(to) || to < from) throw bad('Invalid period (from/to must be YYYY-MM-DD)');
       if (addDays(from, 366) < to) throw bad('At most one year at a time');
@@ -907,11 +908,11 @@ export const hrModule: Module = {
     };
 
     /** Team calendar. HR sees every type and status; everybody else sees approved absences as "Urlaub" or just "abwesend" – never sick leave as such. */
-    const calendarFor = (loc: string, from: string, to: string, hr: boolean, selfId?: string) => {
-      const settings = getHrSettings(app, loc);
-      const emps = new Map(db.all<EmployeeRow>(`SELECT * FROM hr_employees WHERE location_id = ? AND status = 'active'`, loc).map((e) => [e.id, e]));
-      const items = db
-        .all<AbsenceRow>(`SELECT * FROM hr_absences WHERE location_id = ? AND status IN ('requested', 'approved') AND end_date >= ? AND start_date <= ? ORDER BY start_date`, loc, from, to)
+    const calendarFor = async (loc: string, from: string, to: string, hr: boolean, selfId?: string) => {
+      const settings = (await getHrSettings(app, loc));
+      const emps = new Map((await db.all<EmployeeRow>(`SELECT * FROM hr_employees WHERE location_id = ? AND status = 'active'`, loc)).map((e) => [e.id, e]));
+      const items = (await db
+        .all<AbsenceRow>(`SELECT * FROM hr_absences WHERE location_id = ? AND status IN ('requested', 'approved') AND end_date >= ? AND start_date <= ? ORDER BY start_date`, loc, from, to))
         .filter((a) => emps.has(a.employee_id) && (hr || a.status === 'approved' || a.employee_id === selfId))
         .map((a) => {
           const e = emps.get(a.employee_id)!;
@@ -921,33 +922,33 @@ export const hrModule: Module = {
       const states = [...new Set([settings.default_state, ...[...emps.values()].map((e) => e.state).filter(Boolean)])];
       return { from, to, state: settings.default_state, holidays: [...holidayMap(from, to, settings.default_state)].map(([date, name]) => ({ date, name })), other_states: states.filter((s) => s !== settings.default_state), items };
     };
-    router.get('/api/hr/calendar', 'location', (ctx) => {
-      const { from, to } = rangeOf(ctx);
+    router.get('/api/hr/calendar', 'location', async (ctx) => {
+      const { from, to } = (await rangeOf(ctx));
       return calendarFor(ctx.locationId, from, to, true);
     });
 
-    router.get('/api/hr/status', 'location', (ctx) => {
+    router.get('/api/hr/status', 'location', async (ctx) => {
       const loc = ctx.locationId;
-      const one = (sql: string, ...p: any[]) => db.get<{ n: number }>(sql, ...p)?.n ?? 0;
-      const day = today(app, loc);
-      const away = db.all<{ type: string; n: number }>(`SELECT type, COUNT(DISTINCT employee_id) AS n FROM hr_absences WHERE location_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ? GROUP BY type`, loc, day, day);
+      const one = async (sql: string, ...p: any[]) => (await db.get<{ n: number }>(sql, ...p))?.n ?? 0;
+      const day = (await today(app, loc));
+      const away = (await db.all<{ type: string; n: number }>(`SELECT type, COUNT(DISTINCT employee_id) AS n FROM hr_absences WHERE location_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ? GROUP BY type`, loc, day, day));
       return {
-        employees: one(`SELECT COUNT(*) AS n FROM hr_employees WHERE location_id = ? AND status = 'active'`, loc),
-        pending_requests: one(`SELECT COUNT(*) AS n FROM hr_absences WHERE location_id = ? AND status = 'requested'`, loc),
+        employees: (await one(`SELECT COUNT(*) AS n FROM hr_employees WHERE location_id = ? AND status = 'active'`, loc)),
+        pending_requests: (await one(`SELECT COUNT(*) AS n FROM hr_absences WHERE location_id = ? AND status = 'requested'`, loc)),
         away_today: Object.fromEntries(away.map((r) => [r.type, r.n])),
-        open_checklists: one(`SELECT COUNT(*) AS n FROM hr_checklists WHERE location_id = ? AND status = 'open'`, loc),
-        settings: getHrSettings(app, loc),
-        sensitive_access: canSeeSensitive(app, ctx),
+        open_checklists: (await one(`SELECT COUNT(*) AS n FROM hr_checklists WHERE location_id = ? AND status = 'open'`, loc)),
+        settings: (await getHrSettings(app, loc)),
+        sensitive_access: (await canSeeSensitive(app, ctx)),
       };
     });
 
     // --- working-time overview (hook for the time tracking of feat/pm) -------------------------------------------------------------------------------------
     /** Approved absences of one employee in a period as one entry per day (holidays included as their own type). */
-    const daysOff = (e: EmployeeRow, from: string, to: string) => {
-      const settings = getHrSettings(app, e.location_id);
+    const daysOff = async (e: EmployeeRow, from: string, to: string) => {
+      const settings = (await getHrSettings(app, e.location_id));
       const profile = profileOf(e, settings);
       const out: { date: string; type: string; value: number; name?: string }[] = [];
-      for (const a of db.all<AbsenceRow>(`SELECT * FROM hr_absences WHERE employee_id = ? AND status = 'approved' AND end_date >= ? AND start_date <= ?`, e.id, from, to))
+      for (const a of (await db.all<AbsenceRow>(`SELECT * FROM hr_absences WHERE employee_id = ? AND status = 'approved' AND end_date >= ? AND start_date <= ?`, e.id, from, to)))
         for (const d of absenceDays(a, profile)) if (d.date >= from && d.date <= to) out.push({ date: d.date, type: a.type, value: d.value });
       // A public holiday only matters on a day the person would work.
       const works = new Set(profile.work_days);
@@ -955,8 +956,8 @@ export const hrModule: Module = {
       return out.sort((x, y) => x.date.localeCompare(y.date));
     };
     /** Contract hours for a period: weekly hours spread over the work days, without public holidays, approved absences and days outside the employment. */
-    const targetHours = (e: EmployeeRow, from: string, to: string): number => {
-      const settings = getHrSettings(app, e.location_id);
+    const targetHours = async (e: EmployeeRow, from: string, to: string): Promise<number> => {
+      const settings = (await getHrSettings(app, e.location_id));
       const profile = profileOf(e, settings);
       const lo = e.start_date && e.start_date > from ? e.start_date : from;
       const hi = e.end_date && e.end_date < to ? e.end_date : to;
@@ -965,7 +966,7 @@ export const hrModule: Module = {
       const wd = new Set(profile.work_days);
       let n = 0;
       for (let d = lo, i = 0; d <= hi && i < 400; d = addDays(d, 1), i++) if (wd.has(isoWeekday(d)) && !hol.has(d)) n++;
-      const off = sumDays(daysOff(e, lo, hi).filter((x) => x.type !== 'holiday'));
+      const off = sumDays((await daysOff(e, lo, hi)).filter((x) => x.type !== 'holiday'));
       return q3(Math.max(0, n - off) * (e.weekly_hours / Math.max(1, profile.work_days.length)));
     };
 
@@ -974,18 +975,18 @@ export const hrModule: Module = {
      * by login; `app.services.workingTimeProvider.hoursByUser(locationId, from, to)` is the one thing HR asks of a time-tracking module.
      */
     app.services.absences = {
-      forUser: (loc: string, uid: string, from: string, to: string) => {
-        const e = db.get<EmployeeRow>('SELECT * FROM hr_employees WHERE location_id = ? AND user_id = ?', loc, uid);
+      forUser: async (loc: string, uid: string, from: string, to: string) => {
+        const e = (await db.get<EmployeeRow>('SELECT * FROM hr_employees WHERE location_id = ? AND user_id = ?', loc, uid));
         return e && isYmd(from) && isYmd(to) ? daysOff(e, from, to) : [];
       },
-      targetHours: (loc: string, uid: string, from: string, to: string) => {
-        const e = db.get<EmployeeRow>('SELECT * FROM hr_employees WHERE location_id = ? AND user_id = ?', loc, uid);
+      targetHours: async (loc: string, uid: string, from: string, to: string) => {
+        const e = (await db.get<EmployeeRow>('SELECT * FROM hr_employees WHERE location_id = ? AND user_id = ?', loc, uid));
         return e && isYmd(from) && isYmd(to) ? targetHours(e, from, to) : null;
       },
     };
     router.get('/api/hr/working-time', 'location', async (ctx) => {
-      const { from, to } = rangeOf(ctx);
-      const emps = db.all<EmployeeRow>(`SELECT * FROM hr_employees WHERE location_id = ? AND status = 'active' ORDER BY last_name, first_name`, ctx.locationId);
+      const { from, to } = (await rangeOf(ctx));
+      const emps = (await db.all<EmployeeRow>(`SELECT * FROM hr_employees WHERE location_id = ? AND status = 'active' ORDER BY last_name, first_name`, ctx.locationId));
       let tracked: Record<string, number> | null = null;
       try {
         tracked = (await app.services.workingTimeProvider?.hoursByUser?.(ctx.locationId, from, to)) ?? null;
@@ -996,9 +997,9 @@ export const hrModule: Module = {
         from,
         to,
         tracking_connected: !!app.services.workingTimeProvider?.hoursByUser,
-        employees: emps.map((e) => {
-          const off = daysOff(e, from, to);
-          const target = targetHours(e, from, to);
+        employees: (await asyncMap(emps, async (e) => {
+          const off = (await daysOff(e, from, to));
+          const target = (await targetHours(e, from, to));
           const hours = tracked && e.user_id && e.user_id in tracked ? q3(tracked[e.user_id]) : null;
           return {
             employee_id: e.id,
@@ -1013,7 +1014,7 @@ export const hrModule: Module = {
             other_days: sumDays(off.filter((x) => x.type === 'other')),
             holidays: off.filter((x) => x.type === 'holiday').length,
           };
-        }),
+        })),
       };
     });
 
@@ -1048,12 +1049,12 @@ export const hrModule: Module = {
         ],
       },
     ];
-    const seedTemplates = (loc: string) => {
-      const s = getHrSettings(app, loc);
+    const seedTemplates = async (loc: string) => {
+      const s = (await getHrSettings(app, loc));
       if (s.templates_seeded) return;
-      db.tx(() => {
-        for (const t of SEED) db.insert('hr_checklist_templates', { id: id(), location_id: loc, kind: t.kind, name: t.name, items: JSON.stringify(t.items), created_at: now(), updated_at: now() });
-        db.run(`INSERT INTO hr_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`, loc, JSON.stringify({ ...s, templates_seeded: true }), now());
+      await db.tx(async () => {
+        for (const t of SEED) await db.insert('hr_checklist_templates', { id: id(), location_id: loc, kind: t.kind, name: t.name, items: JSON.stringify(t.items), created_at: now(), updated_at: now() });
+        await db.run(`INSERT INTO hr_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`, loc, JSON.stringify({ ...s, templates_seeded: true }), now());
       });
     };
     const cleanItems = (v: unknown): TemplateItem[] => {
@@ -1069,26 +1070,26 @@ export const hrModule: Module = {
     const templateOut = (t: any) => ({ id: t.id, kind: t.kind, name: t.name, items: JSON.parse(t.items), updated_at: t.updated_at });
     const KINDS = ['onboarding', 'offboarding'];
 
-    router.get('/api/hr/checklist-templates', 'location', (ctx) => {
-      seedTemplates(ctx.locationId);
-      return { assignees: ASSIGNEES, templates: db.all<any>('SELECT * FROM hr_checklist_templates WHERE location_id = ? ORDER BY kind, name', ctx.locationId).map(templateOut) };
+    router.get('/api/hr/checklist-templates', 'location', async (ctx) => {
+      await seedTemplates(ctx.locationId);
+      return { assignees: ASSIGNEES, templates: (await db.all<any>('SELECT * FROM hr_checklist_templates WHERE location_id = ? ORDER BY type, name', ctx.locationId)).map(templateOut) };
     });
-    router.post('/api/hr/checklist-templates', 'location', (ctx) => {
+    router.post('/api/hr/checklist-templates', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       if (!KINDS.includes(b.kind)) throw bad('Kind: onboarding or offboarding');
       const row = { id: id(), location_id: ctx.locationId, kind: b.kind, name: str(b.name, 'Name', { required: true, max: 120 }), items: JSON.stringify(cleanItems(b.items)), created_at: now(), updated_at: now() };
-      db.insert('hr_checklist_templates', row);
+      await db.insert('hr_checklist_templates', row);
       return templateOut(row);
     });
-    router.patch('/api/hr/checklist-templates/:id', 'location', (ctx) => {
-      const t = db.get<any>('SELECT * FROM hr_checklist_templates WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.patch('/api/hr/checklist-templates/:id', 'location', async (ctx) => {
+      const t = (await db.get<any>('SELECT * FROM hr_checklist_templates WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!t) throw notFound('Template not found');
       const b = ctx.body ?? {};
-      db.update('hr_checklist_templates', t.id, { name: b.name === undefined ? undefined : str(b.name, 'Name', { required: true, max: 120 }), items: b.items === undefined ? undefined : JSON.stringify(cleanItems(b.items)), updated_at: now() }, ctx.locationId);
-      return templateOut(db.get('SELECT * FROM hr_checklist_templates WHERE id = ?', t.id));
+      await db.update('hr_checklist_templates', t.id, { name: b.name === undefined ? undefined : str(b.name, 'Name', { required: true, max: 120 }), items: b.items === undefined ? undefined : JSON.stringify(cleanItems(b.items)), updated_at: now() }, ctx.locationId);
+      return templateOut((await db.get('SELECT * FROM hr_checklist_templates WHERE id = ?', t.id)));
     });
-    router.delete('/api/hr/checklist-templates/:id', 'location', (ctx) => {
-      const n = db.run('DELETE FROM hr_checklist_templates WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes;
+    router.delete('/api/hr/checklist-templates/:id', 'location', async (ctx) => {
+      const n = (await db.run('DELETE FROM hr_checklist_templates WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes;
       if (!n) throw notFound('Template not found');
       return { ok: true };
     });
@@ -1103,29 +1104,29 @@ export const hrModule: Module = {
       done_by: string;
     }
     const checklistOut = (c: any, e?: EmployeeRow) => ({ id: c.id, employee_id: c.employee_id, ...(e ? { employee_name: fullName(e) } : {}), template_id: c.template_id, kind: c.kind, name: c.name, status: c.status, items: JSON.parse(c.items) as ChecklistItem[], created_at: c.created_at, completed_at: c.completed_at });
-    router.get('/api/hr/checklists', 'location', (ctx) => {
+    router.get('/api/hr/checklists', 'location', async (ctx) => {
       const where = ['location_id = ?'];
       const params: any[] = [ctx.locationId];
       for (const [q, col] of [['employee_id', 'employee_id'], ['status', 'status'], ['kind', 'kind']] as const) {
         const v = ctx.query.get(q);
         if (v) (where.push(`${col} = ?`), params.push(v));
       }
-      const emps = new Map(db.all<EmployeeRow>('SELECT * FROM hr_employees WHERE location_id = ?', ctx.locationId).map((e) => [e.id, e]));
-      return db.all<any>(`SELECT * FROM hr_checklists WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 500`, ...params).map((c) => checklistOut(c, emps.get(c.employee_id)));
+      const emps = new Map((await db.all<EmployeeRow>('SELECT * FROM hr_employees WHERE location_id = ?', ctx.locationId)).map((e) => [e.id, e]));
+      return (await db.all<any>(`SELECT * FROM hr_checklists WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 500`, ...params)).map((c) => checklistOut(c, emps.get(c.employee_id)));
     });
-    router.post('/api/hr/checklists', 'location', (ctx) => {
+    router.post('/api/hr/checklists', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const e = getEmployee(app, ctx.locationId, String(b.employee_id ?? ''));
-      seedTemplates(ctx.locationId);
-      const t = db.get<any>('SELECT * FROM hr_checklist_templates WHERE id = ? AND location_id = ?', String(b.template_id ?? ''), ctx.locationId);
+      const e = (await getEmployee(app, ctx.locationId, String(b.employee_id ?? '')));
+      await seedTemplates(ctx.locationId);
+      const t = (await db.get<any>('SELECT * FROM hr_checklist_templates WHERE id = ? AND location_id = ?', String(b.template_id ?? ''), ctx.locationId));
       if (!t) throw bad('Please choose a template');
-      const base = (t.kind === 'offboarding' ? e.end_date : e.start_date) ?? today(app, ctx.locationId);
+      const base = (t.kind === 'offboarding' ? e.end_date : e.start_date) ?? (await today(app, ctx.locationId));
       const items: ChecklistItem[] = (JSON.parse(t.items) as TemplateItem[]).map((it) => ({ id: id(8), title: it.title, assignee: it.assignee, due: addDays(base, it.due_days), done: false, done_at: null, done_by: '' }));
       const row = { id: id(), location_id: ctx.locationId, employee_id: e.id, template_id: t.id, kind: t.kind, name: `${t.name}: ${fullName(e)}`.slice(0, 160), items: JSON.stringify(items), status: 'open', created_at: now(), completed_at: null };
-      db.insert('hr_checklists', row);
+      await db.insert('hr_checklists', row);
       return checklistOut(row, e);
     });
-    const tick = (ctx: Ctx, c: any, itemId: string, done: boolean, who: string) => {
+    const tick = async (ctx: Ctx, c: any, itemId: string, done: boolean, who: string) => {
       const items = JSON.parse(c.items) as ChecklistItem[];
       const it = items.find((x) => x.id === itemId);
       if (!it) throw notFound('Item not found');
@@ -1133,25 +1134,25 @@ export const hrModule: Module = {
       it.done_at = done ? now() : null;
       it.done_by = done ? who : '';
       const complete = items.every((x) => x.done);
-      db.update('hr_checklists', c.id, { items: JSON.stringify(items), status: complete ? 'done' : 'open', completed_at: complete ? c.completed_at ?? now() : null }, ctx.locationId);
-      return checklistOut(db.get('SELECT * FROM hr_checklists WHERE id = ?', c.id));
+      await db.update('hr_checklists', c.id, { items: JSON.stringify(items), status: complete ? 'done' : 'open', completed_at: complete ? c.completed_at ?? now() : null }, ctx.locationId);
+      return checklistOut((await db.get('SELECT * FROM hr_checklists WHERE id = ?', c.id)));
     };
-    router.post('/api/hr/checklists/:id/items/:itemId', 'location', (ctx) => {
-      const c = db.get<any>('SELECT * FROM hr_checklists WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.post('/api/hr/checklists/:id/items/:itemId', 'location', async (ctx) => {
+      const c = (await db.get<any>('SELECT * FROM hr_checklists WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!c) throw notFound('Checklist not found');
       return tick(ctx, c, ctx.params.itemId, ctx.body?.done !== false, ctx.user?.name ?? 'API');
     });
-    router.delete('/api/hr/checklists/:id', 'location', (ctx) => {
-      if (!db.run('DELETE FROM hr_checklists WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound('Checklist not found');
+    router.delete('/api/hr/checklists/:id', 'location', async (ctx) => {
+      if (!(await db.run('DELETE FROM hr_checklists WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Checklist not found');
       return { ok: true };
     });
 
-    router.delete('/api/hr/employees/:id', 'location', (ctx) => {
-      const e = getEmployee(app, ctx.locationId, ctx.params.id);
-      if (!canSeeSensitive(app, ctx)) throw new HttpError(403, 'Employee records can only be deleted by administrators and users granted access to sensitive data');
+    router.delete('/api/hr/employees/:id', 'location', async (ctx) => {
+      const e = (await getEmployee(app, ctx.locationId, ctx.params.id));
+      if (!(await canSeeSensitive(app, ctx))) throw new HttpError(403, 'Employee records can only be deleted by administrators and users granted access to sensitive data');
       if (e.status !== 'inactive') throw bad('Please mark the employee as “Left” first – observe statutory retention periods (payroll records: 6 to 10 years)');
-      const docs = db.all<any>('SELECT * FROM hr_documents WHERE employee_id = ?', e.id);
-      db.run('DELETE FROM hr_employees WHERE id = ?', e.id);
+      const docs = (await db.all<any>('SELECT * FROM hr_documents WHERE employee_id = ?', e.id));
+      await db.run('DELETE FROM hr_employees WHERE id = ?', e.id);
       for (const d of docs) {
         try {
           rmSync(hrDocPath(app, d), { force: true });
@@ -1159,95 +1160,95 @@ export const hrModule: Module = {
           /* already gone */
         }
       }
-      audit(ctx, 'hr.employee.delete', e.id, `${fullName(e)} deleted (${docs.length} document(s))`);
+      await audit(ctx, 'hr.employee.delete', e.id, `${fullName(e)} deleted (${docs.length} document(s))`);
       return { ok: true };
     });
 
     // --- self-service: everybody sees their own record, nothing else ------------------------------------------------------------------------------------------
     /** What an employee may see of their own record: contract data, no internal notes, no sensitive block. */
-    const selfOut = (e: EmployeeRow) => {
-      const o = employeeOut(e, getHrSettings(app, e.location_id));
-      const manager = e.manager_user_id ? usersOf(e.location_id).find((u) => u.id === e.manager_user_id)?.name ?? '' : '';
+    const selfOut = async (e: EmployeeRow) => {
+      const o = employeeOut(e, (await getHrSettings(app, e.location_id)));
+      const manager = e.manager_user_id ? (await usersOf(e.location_id)).find((u) => u.id === e.manager_user_id)?.name ?? '' : '';
       const { notes, contact_id, user_id, has_sensitive, manager_user_id, ...rest } = o;
       void notes, contact_id, user_id, has_sensitive, manager_user_id;
       return { ...rest, manager };
     };
-    const reportsOf = (loc: string, uid: string) => db.all<EmployeeRow>(`SELECT * FROM hr_employees WHERE location_id = ? AND manager_user_id = ? AND status = 'active'`, loc, uid);
+    const reportsOf = async (loc: string, uid: string) => (await db.all<EmployeeRow>(`SELECT * FROM hr_employees WHERE location_id = ? AND manager_user_id = ? AND status = 'active'`, loc, uid));
 
-    router.get('/api/me/hr', 'location', (ctx) => {
-      const e = selfEmployee(app, ctx);
-      const year = thisYear(ctx.locationId);
-      const settings = getHrSettings(app, ctx.locationId);
+    router.get('/api/me/hr', 'location', async (ctx) => {
+      const e = (await selfEmployee(app, ctx));
+      const year = (await thisYear(ctx.locationId));
+      const settings = (await getHrSettings(app, ctx.locationId));
       return {
         is_hr: isHr(ctx),
-        can_sensitive: canSeeSensitive(app, ctx),
-        is_manager: !!ctx.user && reportsOf(ctx.locationId, ctx.user.id).length > 0,
-        employee: e ? selfOut(e) : null,
-        balance: e ? balanceOf(e, year) : null,
+        can_sensitive: (await canSeeSensitive(app, ctx)),
+        is_manager: !!ctx.user && (await reportsOf(ctx.locationId, ctx.user.id)).length > 0,
+        employee: e ? await selfOut(e) : null,
+        balance: e ? await balanceOf(e, year) : null,
         default_state: settings.default_state,
         states: STATES,
       };
     });
-    router.get('/api/me/hr/balance', 'location', (ctx) => {
-      const e = selfEmployee(app, ctx);
+    router.get('/api/me/hr/balance', 'location', async (ctx) => {
+      const e = (await selfEmployee(app, ctx));
       if (!e) throw notFound('Your login is not yet linked to an employee');
-      const year = yearOf(ctx);
-      return { year, balance: balanceOf(e, year) };
+      const year = (await yearOf(ctx));
+      return { year, balance: (await balanceOf(e, year)) };
     });
-    router.get('/api/me/hr/absences', 'location', (ctx) => {
-      const e = selfEmployee(app, ctx);
+    router.get('/api/me/hr/absences', 'location', async (ctx) => {
+      const e = (await selfEmployee(app, ctx));
       if (!e) return [];
-      const year = ctx.query.get('year') ? yearOf(ctx) : null;
-      const rows = db.all<AbsenceRow>(`SELECT * FROM hr_absences WHERE employee_id = ? ${year ? 'AND end_date >= ? AND start_date <= ?' : ''} ORDER BY start_date DESC LIMIT 500`, e.id, ...(year ? [`${year}-01-01`, `${year}-12-31`] : []));
+      const year = ctx.query.get('year') ? (await yearOf(ctx)) : null;
+      const rows = (await db.all<AbsenceRow>(`SELECT * FROM hr_absences WHERE employee_id = ? ${year ? 'AND end_date >= ? AND start_date <= ?' : ''} ORDER BY start_date DESC LIMIT 500`, e.id, ...(year ? [`${year}-01-01`, `${year}-12-31`] : [])));
       return rows.map((a) => absenceOut(a));
     });
-    router.post('/api/me/hr/absences', 'location', (ctx) => {
-      const e = selfEmployee(app, ctx);
+    router.post('/api/me/hr/absences', 'location', async (ctx) => {
+      const e = (await selfEmployee(app, ctx));
       if (!e) throw new HttpError(404, 'Your login is not yet linked to an employee – please contact HR');
       // Whatever the body says, an employee only files for themselves, never pre-approved and never past the balance.
       const { employee_id, approved, force, ...b } = ctx.body ?? {};
       void employee_id, approved, force;
-      return absenceOut(createAbsence(ctx, e, b, { hr: false }));
+      return absenceOut((await createAbsence(ctx, e, b, { hr: false })));
     });
-    router.post('/api/me/hr/absences/:id/cancel', 'location', (ctx) => {
-      const a = getAbsence(ctx.locationId, ctx.params.id);
-      const own = selfEmployee(app, ctx);
+    router.post('/api/me/hr/absences/:id/cancel', 'location', async (ctx) => {
+      const a = (await getAbsence(ctx.locationId, ctx.params.id));
+      const own = (await selfEmployee(app, ctx));
       if (!own || own.id !== a.employee_id) throw notFound('Request not found');
-      return absenceOut(cancel(ctx, a, false));
+      return absenceOut((await cancel(ctx, a, false)));
     });
-    router.get('/api/me/hr/approvals', 'location', (ctx) => {
+    router.get('/api/me/hr/approvals', 'location', async (ctx) => {
       if (!ctx.user) return [];
-      const reports = new Map(reportsOf(ctx.locationId, ctx.user.id).map((e) => [e.id, e]));
+      const reports = new Map((await reportsOf(ctx.locationId, ctx.user.id)).map((e) => [e.id, e]));
       if (!reports.size) return [];
-      return db
-        .all<AbsenceRow>(`SELECT * FROM hr_absences WHERE location_id = ? AND status = 'requested' ORDER BY start_date`, ctx.locationId)
-        .filter((a) => reports.has(a.employee_id))
-        .map((a) => ({ ...absenceOut(a, reports.get(a.employee_id)), balance: a.type === 'vacation' ? balanceOf(reports.get(a.employee_id)!, Number(a.start_date.slice(0, 4))) : null }));
+      const pending = (await db
+        .all<AbsenceRow>(`SELECT * FROM hr_absences WHERE location_id = ? AND status = 'requested' ORDER BY start_date`, ctx.locationId))
+        .filter((a) => reports.has(a.employee_id));
+      return await Promise.all(pending.map(async (a) => ({ ...absenceOut(a, reports.get(a.employee_id)), balance: a.type === 'vacation' ? await balanceOf(reports.get(a.employee_id)!, Number(a.start_date.slice(0, 4))) : null })));
     });
-    router.post('/api/me/hr/absences/:id/decide', 'location', (ctx) => {
-      const a = getAbsence(ctx.locationId, ctx.params.id);
-      const e = getEmployee(app, ctx.locationId, a.employee_id);
+    router.post('/api/me/hr/absences/:id/decide', 'location', async (ctx) => {
+      const a = (await getAbsence(ctx.locationId, ctx.params.id));
+      const e = (await getEmployee(app, ctx.locationId, a.employee_id));
       // Through this door only the manager of the employee may decide – HR uses /api/hr/absences/:id/approve.
       if (!ctx.user || e.manager_user_id !== ctx.user.id) throw notFound('Request not found');
       const decision = ctx.body?.decision;
       if (decision !== 'approved' && decision !== 'rejected') throw bad('decision: approved or rejected');
-      return absenceOut(decide(ctx, a, decision, ctx.body?.note));
+      return absenceOut((await decide(ctx, a, decision, ctx.body?.note)));
     });
-    router.get('/api/me/hr/calendar', 'location', (ctx) => {
-      const e = selfEmployee(app, ctx);
-      const manager = !!ctx.user && reportsOf(ctx.locationId, ctx.user.id).length > 0;
-      const { from, to } = rangeOf(ctx);
+    router.get('/api/me/hr/calendar', 'location', async (ctx) => {
+      const e = (await selfEmployee(app, ctx));
+      const manager = !!ctx.user && (await reportsOf(ctx.locationId, ctx.user.id)).length > 0;
+      const { from, to } = (await rangeOf(ctx));
       // The team calendar shows colleagues' names – only for people who are employees (or manage some) themselves.
       if (!e && !manager && !isHr(ctx)) return { from, to, state: '', holidays: [], other_states: [], items: [] };
       return calendarFor(ctx.locationId, from, to, isHr(ctx), e?.id);
     });
-    router.get('/api/me/hr/checklists', 'location', (ctx) => {
-      const e = selfEmployee(app, ctx);
-      return e ? db.all<any>(`SELECT * FROM hr_checklists WHERE employee_id = ? AND location_id = ? ORDER BY created_at DESC`, e.id, ctx.locationId).map((c) => checklistOut(c)) : [];
+    router.get('/api/me/hr/checklists', 'location', async (ctx) => {
+      const e = (await selfEmployee(app, ctx));
+      return e ? (await db.all<any>(`SELECT * FROM hr_checklists WHERE employee_id = ? AND location_id = ? ORDER BY created_at DESC`, e.id, ctx.locationId)).map((c) => checklistOut(c)) : [];
     });
-    router.post('/api/me/hr/checklists/:id/items/:itemId', 'location', (ctx) => {
-      const e = selfEmployee(app, ctx);
-      const c = e && db.get<any>('SELECT * FROM hr_checklists WHERE id = ? AND employee_id = ? AND location_id = ?', ctx.params.id, e.id, ctx.locationId);
+    router.post('/api/me/hr/checklists/:id/items/:itemId', 'location', async (ctx) => {
+      const e = (await selfEmployee(app, ctx));
+      const c = e && (await db.get<any>('SELECT * FROM hr_checklists WHERE id = ? AND employee_id = ? AND location_id = ?', ctx.params.id, e.id, ctx.locationId));
       if (!c) throw notFound('Checklist not found');
       const it = (JSON.parse(c.items) as ChecklistItem[]).find((x) => x.id === ctx.params.itemId);
       if (!it) throw notFound('Item not found');

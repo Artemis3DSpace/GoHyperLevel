@@ -171,14 +171,14 @@ export async function seedThreads(k: Kit) {
   const db = k.app.db;
   for (const [ti, t] of (THREADS[k.plan.key] ?? []).entries()) {
     const c = k.contact(ti * 6 + 20);
-    await k.step('thread', () =>
-      db.tx(() => {
-        const conv = getOrCreateConversation(k.app, k.L, c.id);
+    await k.step('thread', async () =>
+      (await db.tx(async () => {
+        const conv = (await getOrCreateConversation(k.app, k.L, c.id));
         let at = todayMs(k) - (ti * 2 + int(k, 0, 2)) * DAY - int(k, 60, 300) * 60e3;
         let last = '';
         for (const [dir, text] of t.lines) {
           const when = iso(Math.min(at, k.nowMs - 60_000));
-          db.insert('messages', {
+          await db.insert('messages', {
             id: id(), location_id: k.L, conversation_id: conv, contact_id: c.id, channel: t.channel, direction: dir,
             subject: t.channel === 'email' ? (dir === 'in' ? t.subject : `Re: ${t.subject}`) : '', body: fill(text, c),
             status: dir === 'in' ? 'received' : 'logged', error: '', source: dir === 'in' ? (t.channel === 'chat' ? 'Live-Chat' : 'eingehend') : 'Demo', created_at: when,
@@ -187,10 +187,10 @@ export async function seedThreads(k: Kit) {
           at += (t.channel === 'chat' ? int(k, 1, 4) : int(k, 12, 150)) * 60e3;
         }
         const end = t.lines[t.lines.length - 1];
-        const prev = db.get<{ last_message_at: string | null }>('SELECT last_message_at FROM conversations WHERE id = ?', conv)?.last_message_at;
-        if (!prev || prev < last) db.run('UPDATE conversations SET last_message_at = ?, last_message = ?, unread = ? WHERE id = ?', last, fill(end[1], c).slice(0, 120), end[0] === 'in' ? 1 : 0, conv);
-        if (t.channel === 'chat') db.insert('chat_visitors', { token: token(16), location_id: k.L, contact_id: c.id, page: `${k.plan.website}/`, created_at: iso(todayMs(k) - (ti * 2 + 1) * DAY) });
-      }),
+        const prev = (await db.get<{ last_message_at: string | null }>('SELECT last_message_at FROM conversations WHERE id = ?', conv))?.last_message_at;
+        if (!prev || prev < last) await db.run('UPDATE conversations SET last_message_at = ?, last_message = ?, unread = ? WHERE id = ?', last, fill(end[1], c).slice(0, 120), end[0] === 'in' ? 1 : 0, conv);
+        if (t.channel === 'chat') await db.insert('chat_visitors', { token: token(16), location_id: k.L, contact_id: c.id, page: `${k.plan.website}/`, created_at: iso(todayMs(k) - (ti * 2 + 1) * DAY) });
+      })),
     );
   }
 }
@@ -199,46 +199,46 @@ export async function seedThreads(k: Kit) {
 
 const GOOGLE: Record<string, [rating: number, text: string, reply: string][]> = {
   agency: [
-    [5, 'Unsere neue Website ist schneller und bringt spuerbar mehr Anfragen. Termine wurden immer eingehalten.', 'Danke fuer das tolle Feedback – es hat Spass gemacht, mit euch zu arbeiten!'],
-    [5, 'Endlich eine Agentur, die erklaert statt Fachchinesisch zu reden. Klare Referral!', 'Thank you! Genau so wollen wir arbeiten.'],
-    [4, 'Gute Arbeit beim Relaunch, die Abstimmung haette manchmal schneller gehen koennen.', 'Danke fuer die ehrliche Rueckmeldung – wir haben unsere Abstimmungswege inzwischen verkuerzt.'],
-    [5, 'Google Ads management top: mehr Anfragen bei gleichem Budget.', ''],
-    [5, 'Sehr kreatives Team, unser neues Logo kommt bei allen super an.', 'Das freut uns riesig – danke!'],
+    [5, 'Our new website is faster and brings noticeably more enquiries. Appointments were always kept.', 'Thank you for the great feedback – it was a pleasure working with you!'],
+    [5, 'Finally an agency that explains things instead of talking jargon. Clear referral!', 'Thank you! That is exactly how we want to work.'],
+    [4, 'Good work on the relaunch; the back-and-forth could sometimes have been quicker.', 'Thank you for the honest feedback – we have since shortened our approval paths.'],
+    [5, 'Top Google Ads management: more enquiries for the same budget.', ''],
+    [5, 'Very creative team; everyone loves our new logo.', 'That makes us very happy – thank you!'],
   ],
   physio: [
-    [5, 'Nach sechs Terminen sind meine Rueckenschmerzen deutlich besser. Sehr einfuehlsames Team!', 'Das freut uns sehr – bleiben Sie in Bewegung! Ihr Team der Praxis Sonnenweg'],
-    [5, 'Online-Termin in zwei Minuten gebucht, puenktlich drangekommen. So muss das sein.', 'Thanks! Genau dafuer haben wir die Online-Buchung eingefuehrt.'],
-    [4, 'Kompetente Behandlung, nur Parkplaetze sind in der Gegend knapp.', 'Danke fuer den Hinweis! Tipp: Im Parkhaus am Markt parken Sie mit unserem Stempel zwei Stunden kostenlos.'],
-    [5, 'Der Rueckenkurs am Mittwoch ist super – macht sogar Spass.', ''],
-    [3, 'Behandlung gut, aber ich musste 20 Minuten warten.', 'Das tut uns leid – an dem Tag ist eine Kollegin krank ausgefallen. Wir arbeiten daran, dass das die Ausnahme bleibt.'],
-    [5, 'Sehr saubere Praxis und tolle Beratung zu Uebungen fuer zu Hause.', 'Thank you fuer die netten Worte!'],
+    [5, 'After six sessions my back pain is much better. A very empathetic team!', 'We are very glad – keep moving! Your team at Praxis Sonnenweg'],
+    [5, 'Booked an online appointment in two minutes and was seen on time. That is how it should be.', 'Thanks! That is exactly why we introduced online booking.'],
+    [4, 'Competent treatment; only the parking spaces nearby are scarce.', 'Thank you for the note! Tip: with our stamp you can park free for two hours in the Markt car park.'],
+    [5, 'The back course on Wednesday is great – it is even fun.', ''],
+    [3, 'Treatment good, but I had to wait 20 minutes.', 'We are sorry – a colleague was off sick that day. We are working to make sure that stays the exception.'],
+    [5, 'Very clean practice and great advice on exercises for home.', 'Thank you for the kind words!'],
   ],
   craft: [
-    [5, 'PV system in zwei Tagen montiert, alles sauber hinterlassen. Anmeldung beim grid operator lief reibungslos.', 'Thank you! Wir wuenschen viele Sonnenstunden.'],
-    [5, 'Notdienst am Sonntag kam innerhalb einer Stunde. Fairer Preis.', 'Danke – dafuer sind wir da!'],
-    [4, 'Gute Arbeit, das Angebot hat allerdings eine Woche gedauert.', 'Danke fuer die Rueckmeldung – in der Hochsaison wird es manchmal knapp, wir arbeiten daran.'],
-    [5, 'Wallbox installiert, alles erklaert, sehr freundlich.', ''],
-    [5, 'Zuverlaessiger Partner fuer unsere Wohnanlagen – seit Jahren.', 'Danke fuer das Vertrauen!'],
+    [5, 'PV system installed in two days, everything left tidy. Registration with the grid operator went smoothly.', 'Thank you! We wish you many hours of sunshine.'],
+    [5, 'The Sunday call-out arrived within an hour. Fair price.', 'Thank you – that is what we are here for!'],
+    [4, 'Good work, though the quote took a week.', 'Thank you for the feedback – in peak season it sometimes gets tight; we are working on it.'],
+    [5, 'Wallbox installed, everything explained, very friendly.', ''],
+    [5, 'A reliable partner for our apartment blocks – for years.', 'Thank you for your trust!'],
   ],
   coach: [
-    [5, 'In 30 Tagen fitter als in zwei Jahren Fitnessstudio. Die Community ist Gold wert.', 'Wie schoen! Danke, dass du dabei bist 💪'],
-    [5, 'Das 1:1-Coaching hat mein Training komplett veraendert – endlich ein Plan, der zu meinem Schichtdienst passt.', 'Danke dir – so soll es sein!'],
-    [4, 'Gute Videos, ich haette mir noch mehr Rezepte gewuenscht.', 'Thanks! Im neuen Ernaehrungskurs gibt es jetzt 20 weitere Rezepte.'],
-    [5, 'Super motivierend und trotzdem realistisch.', ''],
+    [5, 'Fitter in 30 days than in two years at the gym. The community is worth its weight in gold.', 'How lovely! Thanks for being part of it 💪'],
+    [5, 'The 1:1 coaching completely changed my training – finally a plan that fits my shift work.', 'Thank you – that is how it should be!'],
+    [4, 'Good videos; I would have liked a few more recipes.', 'Thanks! The new nutrition course now has 20 more recipes.'],
+    [5, 'Super motivating and still realistic.', ''],
   ],
   saas: [
-    [5, 'Taktwerk hat unsere shift planning von Excel befreit. Der Support antwortet blitzschnell.', 'Thanks! Das hoeren wir gern.'],
-    [4, 'Sehr einfache Bedienung, die Lohn-Schnittstelle fehlt uns noch.', 'Danke fuer das Feedback – die Schnittstelle kommt im ersten Quartal.'],
-    [5, 'Die Tauschboerse spart unserer Leitung jede Woche Stunden.', ''],
-    [5, 'Onboarding in einem Nachmittag, das Team war sofort dabei.', 'Danke, das freut uns sehr!'],
+    [5, 'Taktwerk has freed our shift planning from Excel. Support replies lightning fast.', 'Thanks! That is good to hear.'],
+    [4, 'Very easy to use; we are still missing the payroll interface.', 'Thank you for the feedback – the interface arrives in the first quarter.'],
+    [5, 'The shift swap board saves our management hours every week.', ''],
+    [5, 'Onboarding in one afternoon; the team was on board straight away.', 'Thank you, that makes us very happy!'],
   ],
   shop: [
-    [5, 'Der beste Espresso in Kiel! Und der Barista course war richtig gut.', 'Moin und danke! Bis zum naechsten Kurs ☕'],
-    [5, 'Frisch geroestet, schnell geliefert, super freundlich.', 'Danke dir – schoen, dass es geschmeckt hat!'],
-    [4, 'Toller Kaffee, die Versandkosten koennten guenstiger sein.', 'Thanks! Ab 40 € liefern wir versandkostenfrei – vielleicht hilft das.'],
-    [5, 'Gemuetlicher Laden mit Blick aufs Wasser, tolle Beratung.', ''],
-    [5, 'Unsere Corporate gifts kamen super an – alles puenktlich.', 'Das freut uns – danke fuer die Bestellung!'],
-    [5, 'Foerdeblick Filterkaffee ist mein neuer Liebling.', ''],
+    [5, 'The best espresso in Kiel! And the barista course was really good.', 'Hello and thank you! See you at the next course ☕'],
+    [5, 'Freshly roasted, delivered quickly, super friendly.', 'Thank you – lovely to hear you enjoyed it!'],
+    [4, 'Great coffee; the shipping costs could be lower.', 'Thanks! From €40 we deliver free of charge – that might help.'],
+    [5, 'Cosy shop with a view of the water, great advice.', ''],
+    [5, 'Our corporate gifts went down very well – all on time.', 'We are glad – thank you for the order!'],
+    [5, 'Foerdeblick filter coffee is my new favourite.', ''],
   ],
 };
 
@@ -246,13 +246,13 @@ export async function seedGoogleReviews(k: Kit) {
   const list = GOOGLE[k.plan.key];
   if (!list) return;
   const db = k.app.db;
-  await k.step('google reviews', () =>
-    db.tx(() => {
+  await k.step('google reviews', async () =>
+    (await db.tx(async () => {
       const place = `demo-place-${k.plan.key}`;
       const today = todayMs(k);
       // more than the shown reviews: the profile has a history (rating and count over 120 days)
       const total = 38 + list.length * 7;
-      db.run(
+      await db.run(
         `INSERT INTO google_places (location_id, api_key, place_id, place_name, place_address, maps_url, rating, total, connected_at, last_sync_at, last_error, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
          ON CONFLICT(location_id) DO NOTHING`,
         k.L, sealSecret(k.app, 'demo-ohne-verbindung'), place, k.plan.name, k.plan.address, `https://maps.example.org/?q=${encodeURIComponent(k.plan.name)}`, 4.8, total, iso(today - 300 * DAY), iso(k.nowMs), iso(k.nowMs),
@@ -260,18 +260,18 @@ export async function seedGoogleReviews(k: Kit) {
       for (let d = 119; d >= 0; d--) {
         const day = k.ymd(-d);
         const n = total - Math.floor((d * list.length * 7) / 120);
-        db.run('INSERT OR IGNORE INTO google_review_stats (location_id, day, rating, total) VALUES (?, ?, ?, ?)', k.L, day, Math.round((4.6 + (0.2 * (119 - d)) / 119) * 10) / 10, n);
+        await db.run('INSERT OR IGNORE INTO google_review_stats (location_id, day, rating, total) VALUES (?, ?, ?, ?)', k.L, day, Math.round((4.6 + (0.2 * (119 - d)) / 119) * 10) / 10, n);
       }
       for (const [i, [rating, text, reply]] of list.entries()) {
         const c = k.contact(i * 5 + 11);
         const published = today - (2 + i * 9 + int(k, 0, 4)) * DAY;
-        db.insert('google_reviews', {
+        await db.insert('google_reviews', {
           id: id(), location_id: k.L, place_id: place, review_key: `demo-${k.plan.key}-${i}`, author: `${c.first_name} ${String(c.last_name).slice(0, 1)}.`, author_url: '', author_photo: '',
           rating, text, language: 'de', published_at: iso(published), relative_time: '', link: '', contact_id: c.id, notified: 1,
           first_seen_at: iso(published + 3600e3), updated_at: iso(published + 3600e3), reply_text: reply, reply_at: reply ? iso(Math.min(published + int(k, 3, 30) * 3600e3, today)) : null,
         });
       }
-    }),
+    })),
   );
 }
 
@@ -315,10 +315,10 @@ export async function seedSocial(k: Kit) {
   const link = await k.call('POST', '/api/social-approvals', { title: 'Posts fuer die naechsten zwei Wochen', posts: s.approval.map((content, i) => ({ content, date: k.inDays(3 + i * 4, 10) })) });
   // the client already looked at the link: one approved, one with a change request, one still open
   const ids: string[] = (link?.approvals ?? []).map((a: any) => a.id);
-  await k.step('social approvals', () => {
+  await k.step('social approvals', async () => {
     const [a, b] = ids;
-    if (a) k.app.db.run(`UPDATE social_approvals SET status = 'approved', reviewer = 'Kunde', updated_at = ? WHERE id = ?`, now(), a);
-    if (b) k.app.db.run(`UPDATE social_approvals SET status = 'changes', reviewer = 'Kunde', note = 'Please ein Foto vom Team statt Grafik.', updated_at = ? WHERE id = ?`, now(), b);
+    if (a) await k.app.db.run(`UPDATE social_approvals SET status = 'approved', reviewer = 'Kunde', updated_at = ? WHERE id = ?`, now(), a);
+    if (b) await k.app.db.run(`UPDATE social_approvals SET status = 'changes', reviewer = 'Kunde', note = 'Please ein Foto vom Team statt Grafik.', updated_at = ? WHERE id = ?`, now(), b);
   });
 }
 
@@ -340,7 +340,7 @@ export async function seedTeam(k: Kit) {
   const people: string[] = [];
   for (const [i, [first, last, position, department, type, hours]] of team.entries()) {
     const e = await k.call('POST', '/api/hr/employees', {
-      first_name: first, last_name: last, email: `${first.toLowerCase().replace(/ı/g, 'i').replace(/oe/g, 'oe').replace(/ue/g, 'ue').replace(/ss/g, 'ss')}@${domain}`, position, department,
+      first_name: first, last_name: last, email: `${first.toLowerCase().replace(/ı/g, 'i').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')}@${domain}`, position, department,
       employment_type: type, weekly_hours: hours, start_date: k.ymd(-(1900 - i * 330)), ...(type === 'intern' ? { probation_end: k.ymd(-(1900 - i * 330) + 120) } : {}),
     });
     if (e?.id) people.push(e.id);
@@ -362,7 +362,7 @@ export async function seedTeam(k: Kit) {
 // --- NPS survey with answers ---------------------------------------------------------------------------------------------------------
 
 const NPS_COMMENTS: Record<string, string[]> = {
-  promoter: ['Immer freundlich und schnell – gerne wieder!', 'Top Beratung, ich habe euch schon zweimal weiterempfohlen.', 'Alles hat perfekt geklappt.', '', 'Sehr zuverlaessig.', ''],
+  promoter: ['Always friendly and fast – happy to come back!', 'Top Beratung, ich habe euch schon zweimal weiterempfohlen.', 'Alles hat perfekt geklappt.', '', 'Sehr zuverlaessig.', ''],
   passive: ['Gut, aber die Terminfindung dauert manchmal.', 'Passt, die Preise sind etwas hoch.', ''],
   detractor: ['Callback kam erst nach drei Tagen.', 'Die Rechnung war zuerst falsch.'],
 };
@@ -371,24 +371,24 @@ export async function seedNps(k: Kit) {
   const c = await k.call('POST', '/api/surveys/nps', { name: `Kundenzufriedenheit ${new Date(k.nowMs).getFullYear()}`, question: `Wie wahrscheinlich ist es, dass du ${k.plan.name} Freunden oder Kollegen empfiehlst?` });
   if (!c?.id) return;
   const db = k.app.db;
-  await k.step('nps answers', () =>
-    db.tx(() => {
+  await k.step('nps answers', async () =>
+    (await db.tx(async () => {
       const sentAt = todayMs(k) - 24 * DAY;
-      db.run(`UPDATE nps_campaigns SET status = 'sent', sent_at = ?, created_at = ?, updated_at = ? WHERE id = ?`, iso(sentAt), iso(sentAt - 2 * DAY), iso(sentAt), c.id);
+      await db.run(`UPDATE nps_campaigns SET status = 'sent', sent_at = ?, created_at = ?, updated_at = ? WHERE id = ?`, iso(sentAt), iso(sentAt - 2 * DAY), iso(sentAt), c.id);
       const seen = new Set<string>();
       for (let i = 0; i < 34; i++) {
         const ct = k.contact(i * 2 + 3);
         if (seen.has(ct.id)) continue;
         seen.add(ct.id);
-        db.run('INSERT OR IGNORE INTO nps_sends (campaign_id, contact_id, status, error, sent_at) VALUES (?, ?, ?, ?, ?)', c.id, ct.id, 'sent', '', iso(sentAt + i * 60e3));
+        await db.run('INSERT OR IGNORE INTO nps_sends (campaign_id, contact_id, status, error, sent_at) VALUES (?, ?, ?, ?, ?)', c.id, ct.id, 'sent', '', iso(sentAt + i * 60e3));
         if (i % 4 === 3) continue; // not everyone answers
         const roll = k.aux();
         const score = roll < 0.66 ? int(k, 9, 10) : roll < 0.88 ? int(k, 7, 8) : int(k, 3, 6);
         const pool = score >= 9 ? NPS_COMMENTS.promoter : score >= 7 ? NPS_COMMENTS.passive : NPS_COMMENTS.detractor;
         const at = iso(sentAt + int(k, 1, 120) * 3600e3);
-        db.insert('nps_responses', { id: id(), location_id: k.L, campaign_id: c.id, contact_id: ct.id, score, comment: pool[i % pool.length], created_at: at, updated_at: at });
+        await db.insert('nps_responses', { id: id(), location_id: k.L, campaign_id: c.id, contact_id: ct.id, score, comment: pool[i % pool.length], created_at: at, updated_at: at });
       }
-    }),
+    })),
   );
 }
 
@@ -440,9 +440,9 @@ export async function seedLoyalty(k: Kit) {
     const c = k.contact(i * 3 + 1);
     for (let j = 0; j < 1 + (i % 4); j++) await k.call('POST', `/api/loyalty/contacts/${c.id}/adjust`, { points: [40, 85, 120, 25, 160, 60][(i + j) % 6] * (i % 5 === 0 ? 3 : 1), reason: reasons[(i + j) % reasons.length] });
   }
-  await k.step('loyalty dates', () => {
-    for (const [i, row] of k.app.db.all<{ id: string }>('SELECT id FROM loyalty_ledger WHERE location_id = ? ORDER BY rowid', k.L).entries())
-      k.app.db.run('UPDATE loyalty_ledger SET created_at = ? WHERE id = ?', iso(todayMs(k) - ((i * 37) % 170) * DAY - int(k, 0, 600) * 60e3), row.id);
+  await k.step('loyalty dates', async () => {
+    for (const [i, row] of (await k.app.db.all<{ id: string }>('SELECT id FROM loyalty_ledger WHERE location_id = ? ORDER BY rowid', k.L)).entries())
+      await k.app.db.run('UPDATE loyalty_ledger SET created_at = ? WHERE id = ?', iso(todayMs(k) - ((i * 37) % 170) * DAY - int(k, 0, 600) * 60e3), row.id);
   });
 }
 
@@ -496,10 +496,10 @@ export async function seedInventory(k: Kit, products: any[]) {
   const placed = await k.call('POST', '/api/inventory/orders', { supplier_name: spec.supplier, expected_at: k.ymd(2), notes: 'Monatsbestellung', lines: articles.slice(-2).map((a) => ({ article_id: a.id, qty: a.min * 2, unit_cost_cents: a.cost })) });
   if (placed?.id) await k.call('POST', `/api/inventory/orders/${placed.id}/place`, {});
   void draft;
-  await k.step('inventory dates', () => {
+  await k.step('inventory dates', async () => {
     const db = k.app.db;
-    for (const [i, m] of db.all<{ id: string }>('SELECT id FROM inv_movements WHERE location_id = ? ORDER BY rowid', k.L).entries())
-      db.run('UPDATE inv_movements SET created_at = ? WHERE id = ?', iso(todayMs(k) - Math.max(0, 40 - i * 2) * DAY - int(k, 0, 480) * 60e3), m.id);
+    for (const [i, m] of (await db.all<{ id: string }>('SELECT id FROM inv_movements WHERE location_id = ? ORDER BY rowid', k.L)).entries())
+      await db.run('UPDATE inv_movements SET created_at = ? WHERE id = ?', iso(todayMs(k) - Math.max(0, 40 - i * 2) * DAY - int(k, 0, 480) * 60e3), m.id);
   });
 }
 
@@ -533,21 +533,21 @@ export async function seedCanvas(k: Kit) {
 export async function seedAffiliateDepth(k: Kit) {
   if (k.plan.key !== 'coach') return;
   const db = k.app.db;
-  const affs = db.all<{ id: string; program_id: string }>('SELECT id, program_id FROM affiliates WHERE location_id = ? ORDER BY rowid', k.L);
+  const affs = (await db.all<{ id: string; program_id: string }>('SELECT id, program_id FROM affiliates WHERE location_id = ? ORDER BY rowid', k.L));
   if (!affs.length) return;
-  await k.step('affiliate history', () =>
-    db.tx(() => {
+  await k.step('affiliate history', async () =>
+    (await db.tx(async () => {
       for (const [ai, a] of affs.entries()) {
-        for (let d = 0; d < 60; d++) for (let n = 0; n < (ai === 0 ? 4 : 2) + (d % 3); n++) db.insert('affiliate_clicks', { id: id(), location_id: k.L, affiliate_id: a.id, visitor_id: token(8), ip_hash: '', landing: '/masterclass', referrer: ai === 0 ? 'instagram.com' : 'podcast', counted: 1, reason: '', created_at: iso(todayMs(k) - d * DAY - int(k, 0, 600) * 60e3) });
+        for (let d = 0; d < 60; d++) for (let n = 0; n < (ai === 0 ? 4 : 2) + (d % 3); n++) await db.insert('affiliate_clicks', { id: id(), location_id: k.L, affiliate_id: a.id, visitor_id: token(8), ip_hash: '', landing: '/masterclass', referrer: ai === 0 ? 'instagram.com' : 'podcast', counted: 1, reason: '', created_at: iso(todayMs(k) - d * DAY - int(k, 0, 600) * 60e3) });
         for (let r = 0; r < (ai === 0 ? 9 : 5); r++) {
           const c = k.contact(30 + ai * 10 + r);
           const at = todayMs(k) - (3 + r * 9) * DAY;
-          db.run('INSERT OR IGNORE INTO affiliate_referrals (location_id, contact_id, affiliate_id, program_id, touch_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', k.L, c.id, a.id, a.program_id, iso(at), iso(at));
+          await db.run('INSERT OR IGNORE INTO affiliate_referrals (location_id, contact_id, affiliate_id, program_id, touch_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', k.L, c.id, a.id, a.program_id, iso(at), iso(at));
           const paid = r >= 4;
-          db.insert('affiliate_commissions', { id: id(), location_id: k.L, program_id: a.program_id, affiliate_id: a.id, contact_id: c.id, invoice_id: `demo-${a.id}-${r}`, kind: 'sale', base_cents: 14900, amount_cents: 3725, currency: 'EUR', status: paid ? 'paid' : r < 2 ? 'pending' : 'approved', note: 'Fit in 30 Tagen', created_at: iso(at), approved_at: r < 2 ? null : iso(at + 14 * DAY), paid_at: paid ? iso(at + 30 * DAY) : null });
+          await db.insert('affiliate_commissions', { id: id(), location_id: k.L, program_id: a.program_id, affiliate_id: a.id, contact_id: c.id, invoice_id: `demo-${a.id}-${r}`, kind: 'sale', base_cents: 14900, amount_cents: 3725, currency: 'EUR', status: paid ? 'paid' : r < 2 ? 'pending' : 'approved', note: 'Fit in 30 Tagen', created_at: iso(at), approved_at: r < 2 ? null : iso(at + 14 * DAY), paid_at: paid ? iso(at + 30 * DAY) : null });
         }
       }
-    }),
+    })),
   );
 }
 
@@ -567,7 +567,7 @@ const COSTS: Record<string, { ratio: number; fixed: Cost[]; variable: [account: 
 /** A few credit notes on paid invoices (goodwill, a returned item) – before the bookkeeping, so they are booked too. */
 export async function seedCreditNotes(k: Kit) {
   const db = k.app.db;
-  const paid = db.all<any>(`SELECT id, items FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'paid' ORDER BY issued_at DESC LIMIT 12`, k.L);
+  const paid = (await db.all<any>(`SELECT id, items FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'paid' ORDER BY issued_at DESC LIMIT 12`, k.L));
   const reasons = ['Goodwill gesture – appointment rescheduled', 'Retroactive discount granted', 'Return'];
   for (const [i, inv] of paid.filter((_, j) => j % 5 === 2).slice(0, 2).entries()) {
     const items = JSON.parse(inv.items || '[]');
@@ -584,15 +584,15 @@ export async function seedBookkeeping(k: Kit) {
   const db = k.app.db;
   const setup = await k.call('POST', '/api/accounting/setup', { standard: 'skr03', vat_mode: 'regular' });
   if (!setup?.ok) return;
-  await k.step('autopost', () => {
+  await k.step('autopost', async () => {
     for (let round = 0; round < 40; round++) {
-      const r = syncInvoices(k.app, k.L, { limit: 500 });
+      const r = (await syncInvoices(k.app, k.L, { limit: 500 }));
       if (r.errors.length) throw new Error(r.errors[0]);
       if (!r.posted && !r.payments && !r.cancelled) break;
     }
   });
   // a year of running costs: about `ratio` of what came in, fixed costs at most 45 % of it, the rest variable
-  const revenue = Number(db.get<{ n: number }>(`SELECT COALESCE(SUM(total_cents), 0) n FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'paid' AND paid_at >= ?`, k.L, iso(k.nowMs - 365 * DAY))?.n ?? 0);
+  const revenue = Number((await db.get<{ n: number }>(`SELECT COALESCE(SUM(total_cents), 0) n FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'paid' AND paid_at >= ?`, k.L, iso(k.nowMs - 365 * DAY)))?.n ?? 0);
   const target = revenue * spec.ratio;
   const fixedYear = spec.fixed.reduce((n, [, , euros, , every]) => n + euros * 100 * (12 / every), 0);
   const f = fixedYear ? Math.min(1, (0.45 * target) / fixedYear) : 1;
@@ -605,7 +605,7 @@ export async function seedBookkeeping(k: Kit) {
       const d = new Date(month.getFullYear(), month.getMonth(), Math.min(day, 28), 12);
       return d.getTime() <= k.nowMs - DAY ? d.toISOString().slice(0, 10) : null;
     };
-    const label = month.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+    const label = month.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
     for (const [account, text, euros, tax, every, day] of spec.fixed) {
       if ((11 - m) % every) continue;
       const date = at(day);
@@ -619,13 +619,13 @@ export async function seedBookkeeping(k: Kit) {
     }
   }
   entries.sort((a, b) => a.date.localeCompare(b.date));
-  await k.step('running costs', () =>
-    db.tx(() => {
+  await k.step('running costs', async () =>
+    (await db.tx(async () => {
       for (const [i, e] of entries.entries())
-        postEntry(k.app, k.L, {
+        await postEntry(k.app, k.L, {
           date: e.date, doc_date: e.date, due_date: null, text: e.text, doc_ref: `ER-${e.date.slice(0, 7).replace('-', '')}-${String(i + 1).padStart(3, '0')}`, source: 'manual',
           postings: [{ debit: e.account, credit: '1200', amount_cents: e.cents, tax_code: e.tax as any, text: e.text }], party_name: '', contact_id: null, user_id: k.me.id, actor: k.me.name,
         });
-    }),
+    })),
   );
 }

@@ -29,9 +29,9 @@ let callA: Call;
 let ids: Record<string, Record<string, string>> = {};
 
 const routes = () => ((t.app.router as any).routes as Route[]).filter((r) => r.auth === 'location' || r.auth === 'user');
-const count = (loc: string) => {
+const count = async (loc: string) => {
   const out: Record<string, number> = {};
-  for (const [tbl, cols] of tableColumns(t.app)) if (cols.includes('location_id') && !tbl.startsWith('cloud_') && tbl !== 'audit_log') out[tbl] = Number(t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM "${tbl}" WHERE location_id = ?`, loc)?.n ?? 0);
+  for (const [tbl, cols] of (await tableColumns(t.app))) if (cols.includes('location_id') && !tbl.startsWith('cloud_') && tbl !== 'audit_log') out[tbl] = Number((await t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM "${tbl}" WHERE location_id = ?`, loc))?.n ?? 0);
   return out;
 };
 
@@ -78,8 +78,8 @@ beforeAll(async () => {
     const r = await seedLocation(call, loc, tag);
     expect(r.failed, `${key}: ${r.failed.join('\n')}`).toEqual([]);
     ids[key] = r.ids;
-    seedCreatorRows(t.app, loc, r.ids, tag);
-    seedTelephonyRows(t.app, loc, r.ids, tag);
+    await seedCreatorRows(t.app, loc, r.ids, tag);
+    await seedTelephonyRows(t.app, loc, r.ids, tag);
   }
 }, 600_000);
 
@@ -152,14 +152,14 @@ describe('cloud customers are isolated', () => {
     expect((await asCall(C.b)('PUT', '/api/cloud/domain', { location_id: B.loc, domain: 'evil.example.org' })).status).toBe(404);
     expect((await asCall(C.b)('DELETE', `/api/cloud/clients/${B.loc}`, { confirm: `${MARK} Team` })).status).toBe(404);
     expect((await callA('POST', '/api/cloud/subscribe/confirm', { session_id: B.sid })).data.tenant ?? 'ok').toBeDefined();
-    expect(t.app.db.get('SELECT name FROM users WHERE id = ?', bTeam).name).not.toBe('Hacked');
+    expect((await t.app.db.get('SELECT name FROM users WHERE id = ?', bTeam)).name).not.toBe('Hacked');
     // Nobody can pay, cancel or delete somebody else's account through a body parameter.
     for (const path of ['/api/cloud/cancel', '/api/cloud/plan', '/api/cloud/delete', '/api/cloud/support']) {
       const r = await callA('POST', path, { tenant_id: B.tenantId, location_id: B.loc, plan: 'team', confirm: `${MARK} Team`, hours: 24 });
       expect(r.text.toUpperCase()).not.toContain(MARK);
     }
-    expect(t.app.db.get('SELECT support_until, deletion_at FROM cloud_tenants WHERE id = ?', B.tenantId)).toEqual({ support_until: null, deletion_at: null });
-    expect(t.app.db.get('SELECT cancel_at_period_end FROM saas_subscriptions WHERE location_id = ?', B.loc).cancel_at_period_end).toBe(0);
+    expect((await t.app.db.get('SELECT support_until, deletion_at FROM cloud_tenants WHERE id = ?', B.tenantId))).toEqual({ support_until: null, deletion_at: null });
+    expect((await t.app.db.get('SELECT cancel_at_period_end FROM saas_subscriptions WHERE location_id = ?', B.loc)).cancel_at_period_end).toBe(0);
   });
 
   it('keeps the operator out of customer accounts without consent (REST, agency key, lists)', async () => {
@@ -183,33 +183,33 @@ describe('a deleted customer leaves nothing behind', () => {
   it('removes every row, file and login of B and touches nobody else', async () => {
     const files = await t.api.raw(`/api/cloud/export`, { headers: { cookie: `pghl_session=${B.b.cookie('pghl_session')}` } });
     expect(files.status).toBe(200);
-    const before = { A: count(A.loc), op: count(opLoc), k1: count(k1) };
-    const foreign = foreignIds(t.app, B.loc, B.userId);
+    const before = { A: (await count(A.loc)), op: (await count(opLoc)), k1: (await count(k1)) };
+    const foreign = (await foreignIds(t.app, B.loc, B.userId));
     expect(foreign.length).toBeGreaterThan(60);
     const needles = [B.loc, B.userId, ...foreign.filter((f) => f.kind === 'id' && f.id.length >= 12).map((f) => f.id)];
-    expect([...foreignSnapshot(t.app, needles)].some(([, rows]) => rows.size > 0)).toBe(true);
+    expect([...(await foreignSnapshot(t.app, needles))].some(([, rows]) => rows.size > 0)).toBe(true);
     const del = await t.api.post(`/api/cloud/console/tenants/${B.tenantId}/delete`, { confirm: `${MARK} Team` });
     expect(del.status, JSON.stringify(del.data)).toBe(200);
     expect(del.data.rows).toBeGreaterThan(100);
     // No table (except the tombstone and the log of the cloud module) still mentions B's sub-account, user or any of its records.
     const left: string[] = [];
-    for (const [tbl, rows] of foreignSnapshot(t.app, needles)) if (rows.size && !tbl.startsWith('cloud_')) left.push(`${tbl}: ${[...rows][0].slice(0, 160)}`);
+    for (const [tbl, rows] of (await foreignSnapshot(t.app, needles))) if (rows.size && !tbl.startsWith('cloud_')) left.push(`${tbl}: ${[...rows][0].slice(0, 160)}`);
     expect(left).toEqual([]);
-    expect(t.app.db.all('SELECT id FROM audit_log WHERE location_id = ?', B.loc)).toEqual([]);
-    expect(JSON.stringify(t.app.db.all('SELECT * FROM audit_log'))).not.toMatch(/leakmark\.de|LEAKMARKB Team/i);
-    expect(JSON.stringify(t.app.db.all('SELECT * FROM cloud_tenants WHERE id = ?', B.tenantId))).not.toMatch(/leakmark/i);
-    expect(JSON.stringify(t.app.db.all('SELECT * FROM cloud_events'))).not.toMatch(/leakmark/i);
-    expect(t.app.db.all(`SELECT * FROM cloud_signups WHERE email = 'b@leakmark.de'`)).toEqual([]);
+    expect((await t.app.db.all('SELECT id FROM audit_log WHERE location_id = ?', B.loc))).toEqual([]);
+    expect(JSON.stringify((await t.app.db.all('SELECT * FROM audit_log')))).not.toMatch(/leakmark\.de|LEAKMARKB Team/i);
+    expect(JSON.stringify((await t.app.db.all('SELECT * FROM cloud_tenants WHERE id = ?', B.tenantId)))).not.toMatch(/leakmark/i);
+    expect(JSON.stringify((await t.app.db.all('SELECT * FROM cloud_events')))).not.toMatch(/leakmark/i);
+    expect((await t.app.db.all(`SELECT * FROM cloud_signups WHERE email = 'b@leakmark.de'`))).toEqual([]);
     expect((await B.b.api('GET', '/api/me')).status).toBe(401);
     expect(stripe.store.subs.get(B.sub.id).status).toBe('canceled');
     // The others did not lose a row.
-    expect({ A: count(A.loc), op: count(opLoc), k1: count(k1) }).toEqual(before);
+    expect({ A: (await count(A.loc)), op: (await count(opLoc)), k1: (await count(k1)) }).toEqual(before);
     expect((await callA('GET', '/api/contacts', undefined, A.h)).status).toBe(200);
     // Deleting a client of the Agentur removes just that client (and its data) – the other client and the agency stay.
-    const beforeC = { agency: count(C.loc), k1: count(k1) };
+    const beforeC = { agency: (await count(C.loc)), k1: (await count(k1)) };
     expect((await asCall(C.b)('DELETE', `/api/cloud/clients/${k2}`, { confirm: `${MARK} Gamma Kunde 2` })).status).toBe(200);
-    expect(t.app.db.get('SELECT 1 AS x FROM contacts WHERE location_id = ?', k2)).toBeUndefined();
-    expect({ agency: count(C.loc), k1: count(k1) }).toEqual(beforeC);
+    expect((await t.app.db.get('SELECT 1 AS x FROM contacts WHERE location_id = ?', k2))).toBeUndefined();
+    expect({ agency: (await count(C.loc)), k1: (await count(k1)) }).toEqual(beforeC);
     expect((await clientLogin.api('GET', '/api/contacts', undefined, { 'x-location-id': k1 })).status).toBe(200);
   }, 300_000);
 });

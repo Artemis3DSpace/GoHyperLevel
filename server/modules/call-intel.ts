@@ -1,3 +1,4 @@
+import { asyncForEach, asyncMap } from '../core/async.js';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { App, Module } from '../core/app.js';
@@ -198,8 +199,8 @@ export const callIntelModule: Module = {
     app.services.workflowTriggerFilters = { ...(app.services.workflowTriggerFilters ?? {}), 'call.analyzed': (c: any, d: any) => !c.sentiment || c.sentiment === d.sentiment };
 
     // --- settings -------------------------------------------------------------------------------------------------------
-    const settingsOf = (locationId: string): IntelSettings => ({ ...DEFAULT_INTEL, ...(parseJson(db.get<any>('SELECT data FROM call_intel_settings WHERE location_id = ?', locationId), ['data'])?.data ?? {}) });
-    const cleanSettings = (b: any, cur: IntelSettings, locationId: string): IntelSettings => {
+    const settingsOf = async (locationId: string): Promise<IntelSettings> => ({ ...DEFAULT_INTEL, ...(parseJson((await db.get<any>('SELECT data FROM call_intel_settings WHERE location_id = ?', locationId)), ['data'])?.data ?? {}) });
+    const cleanSettings = async (b: any, cur: IntelSettings, locationId: string): Promise<IntelSettings> => {
       const s: IntelSettings = { ...cur };
       for (const k of ['auto_calls', 'auto_tasks', 'ai', 'timeline', 'channel_swap'] as const) if (b[k] !== undefined) s[k] = !!b[k];
       if (b.min_seconds !== undefined) s.min_seconds = Math.min(Math.max(Math.round(num(b.min_seconds, 30)), 5), 3600);
@@ -217,28 +218,28 @@ export const callIntelModule: Module = {
       }
       if (b.default_scorecard_id !== undefined) {
         const sid = str(b.default_scorecard_id, 'Scorecard', { max: 64 });
-        if (sid && !db.get('SELECT 1 FROM call_scorecards WHERE id = ? AND location_id = ?', sid, locationId)) throw bad('Scorecard not found');
+        if (sid && !(await db.get('SELECT 1 FROM call_scorecards WHERE id = ? AND location_id = ?', sid, locationId))) throw bad('Scorecard not found');
         s.default_scorecard_id = sid;
       }
       return s;
     };
-    const aiProblem = (locationId: string): string | null => (app.services.aiReady ? (app.services.aiReady(locationId) as string | null) : 'Das Modul KI-Assistent fehlt.');
-    router.get('/api/call-intel/settings', 'location', (ctx) => {
-      const s = settingsOf(ctx.locationId);
-      const stt = app.services.aiConnections?.list?.(ctx.locationId, 'stt');
-      return { settings: s, ai_problem: aiProblem(ctx.locationId), stt_ready: Array.isArray(stt) ? stt.length > 0 : false, stt_connections: Array.isArray(stt) ? stt.map((c: any) => ({ id: c.id, label: c.label, provider: c.provider })) : [], scorecards: db.all('SELECT id, name FROM call_scorecards WHERE location_id = ? ORDER BY name', ctx.locationId), fillers: FILLERS };
+    const aiProblem = async (locationId: string): Promise<string | null> => (app.services.aiReady ? ((await app.services.aiReady(locationId)) as string | null) : 'The AI Assistant module is missing.');
+    router.get('/api/call-intel/settings', 'location', async (ctx) => {
+      const s = (await settingsOf(ctx.locationId));
+      const stt = (await app.services.aiConnections?.list?.(ctx.locationId, 'stt'));
+      return { settings: s, ai_problem: (await aiProblem(ctx.locationId)), stt_ready: Array.isArray(stt) ? stt.length > 0 : false, stt_connections: Array.isArray(stt) ? stt.map((c: any) => ({ id: c.id, label: c.label, provider: c.provider })) : [], scorecards: (await db.all('SELECT id, name FROM call_scorecards WHERE location_id = ? ORDER BY name', ctx.locationId)), fillers: FILLERS };
     });
-    router.put('/api/call-intel/settings', 'location', (ctx) => {
-      const next = cleanSettings(ctx.body ?? {}, settingsOf(ctx.locationId), ctx.locationId);
-      db.run('INSERT INTO call_intel_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(next), now());
+    router.put('/api/call-intel/settings', 'location', async (ctx) => {
+      const next = await cleanSettings(ctx.body ?? {}, (await settingsOf(ctx.locationId)), ctx.locationId);
+      await db.run('INSERT INTO call_intel_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(next), now());
       return { settings: next };
     });
 
     // --- rows -------------------------------------------------------------------------------------------------------------
-    const row = (locationId: string, key: string): IntelRow | undefined => parseJson(db.get<any>('SELECT * FROM call_intel WHERE id = ? AND location_id = ?', key, locationId), JSON_COLS);
-    const userName = (uid: string | null) => (uid ? (db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', uid)?.name ?? '') : '');
-    const out = (r: IntelRow, full = false) => {
-      const c = r.contact_id ? getContact(app, r.location_id, r.contact_id) : undefined;
+    const row = async (locationId: string, key: string): Promise<IntelRow | undefined> => parseJson((await db.get<any>('SELECT * FROM call_intel WHERE id = ? AND location_id = ?', key, locationId)), JSON_COLS);
+    const userName = async (uid: string | null) => (uid ? ((await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', uid))?.name ?? '') : '');
+    const out = async (r: IntelRow, full = false) => {
+      const c = r.contact_id ? (await getContact(app, r.location_id, r.contact_id)) : undefined;
       const base = {
         id: r.id,
         source: r.source,
@@ -246,7 +247,7 @@ export const callIntelModule: Module = {
         contact_id: r.contact_id,
         contact_name: c ? contactName(c) : '',
         user_id: r.user_id,
-        user_name: userName(r.user_id),
+        user_name: (await userName(r.user_id)),
         title: r.title,
         status: r.status,
         error: r.error,
@@ -273,12 +274,12 @@ export const callIntelModule: Module = {
     const listeners: ((s: Record<string, unknown>) => void)[] = [];
     const summaryOf = (r: IntelRow) => ({ id: r.id, source: r.source, call_id: r.call_id, contact_id: r.contact_id, user_id: r.user_id, title: r.title, summary: r.summary, next_step: r.next_step, sentiment: r.sentiment?.overall ?? '', sentiment_score: r.sentiment?.score ?? 0, topics: r.topics, action_items: r.action_items, created_at: r.created_at, analyzed_at: r.analyzed_at });
     app.services.callSummaries = {
-      list: (locationId: string, o: { contactId?: string; limit?: number } = {}) =>
-        db
-          .all<any>(`SELECT * FROM call_intel WHERE location_id = ? AND status = 'done' AND summary <> '' ${o.contactId ? 'AND contact_id = ?' : ''} ORDER BY created_at DESC LIMIT ?`, locationId, ...(o.contactId ? [o.contactId] : []), Math.min(o.limit ?? 20, 200))
+      list: async (locationId: string, o: { contactId?: string; limit?: number } = {}) =>
+        (await db
+          .all<any>(`SELECT * FROM call_intel WHERE location_id = ? AND status = 'done' AND summary <> '' ${o.contactId ? 'AND contact_id = ?' : ''} ORDER BY created_at DESC LIMIT ?`, locationId, ...(o.contactId ? [o.contactId] : []), Math.min(o.limit ?? 20, 200)))
           .map((r) => summaryOf(parseJson(r, JSON_COLS))),
-      get: (locationId: string, intelId: string) => {
-        const r = row(locationId, intelId);
+      get: async (locationId: string, intelId: string) => {
+        const r = (await row(locationId, intelId));
         return r && r.status === 'done' ? summaryOf(r) : undefined;
       },
       /** `fn(summary)` runs after every finished analysis (the deal timeline of the sales module can attach it). */
@@ -293,7 +294,7 @@ export const callIntelModule: Module = {
         .finally(() => running.delete(p));
       running.add(p);
     };
-    const setRow = (intelId: string, patch: Record<string, unknown>) => void db.update('call_intel', intelId, patch);
+    const setRow = async (intelId: string, patch: Record<string, unknown>) => void (await db.update('call_intel', intelId, patch));
 
     const channelRoles = (direction: string, swap: boolean): ['agent' | 'customer', 'agent' | 'customer'] => {
       // Twilio's first channel is the leg that placed the Dial (the caller of an inbound call, the agent's own phone/browser of an outbound one).
@@ -303,7 +304,7 @@ export const callIntelModule: Module = {
     };
 
     async function recordingOf(locationId: string, call: Record<string, any>): Promise<Buffer> {
-      const cfg = telephonyConfig(app, locationId);
+      const cfg = (await telephonyConfig(app, locationId));
       if (!call.recording_sid || !cfg.accountSid || !cfg.token) throw new HttpError(409, 'This call has no downloadable recording');
       const fetcher: typeof fetch = app.services.twilioFetch ?? fetch;
       const stereo = Number(call.recording_channels) >= 2;
@@ -398,10 +399,10 @@ export const callIntelModule: Module = {
     /** Summary, action items, topics and sentiment from the AI assistant; on failure the counted metrics and the word-list sentiment stay. */
     async function analyse(r: IntelRow, s: IntelSettings, transcript: string, separated: boolean): Promise<{ analysis: Analysis | null; error: string }> {
       if (!s.ai) return { analysis: null, error: '' };
-      const problem = aiProblem(r.location_id);
-      if (problem || !app.services.aiRun) return { analysis: null, error: problem || 'KI-Assistent fehlt' };
-      const loc = app.location(r.location_id)!;
-      const contact = r.contact_id ? getContact(app, r.location_id, r.contact_id) : undefined;
+      const problem = (await aiProblem(r.location_id));
+      if (problem || !app.services.aiRun) return { analysis: null, error: problem || 'AI assistant missing' };
+      const loc = (await app.location(r.location_id))!;
+      const contact = r.contact_id ? (await getContact(app, r.location_id, r.contact_id)) : undefined;
       try {
         const res = await app.services.aiRun({
           locationId: r.location_id,
@@ -412,27 +413,27 @@ export const callIntelModule: Module = {
           contactId: r.contact_id,
         });
         const parsed = parseAnalysis(res.text);
-        return parsed.ok ? { analysis: parsed.value, error: '' } : { analysis: null, error: `Ungültige KI-Antwort: ${parsed.error}` };
+        return parsed.ok ? { analysis: parsed.value, error: '' } : { analysis: null, error: `Invalid AI response: ${parsed.error}` };
       } catch (e) {
         return { analysis: null, error: (e as Error).message };
       }
     }
 
     /** After the analysis: timeline, tasks, trigger, the call log and the listeners. */
-    function effects(r: IntelRow, s: IntelSettings) {
-      const fresh = row(r.location_id, r.id)!;
-      const loc = app.location(r.location_id)!;
-      if (fresh.contact_id && s.timeline && fresh.summary) logActivity(app, r.location_id, fresh.contact_id, 'call.summary', `Call analysis: ${fresh.title || 'Conversation'} – ${fresh.summary.slice(0, 220)}`, { intelId: fresh.id, callId: fresh.call_id, sentiment: fresh.sentiment?.overall ?? '' });
-      if (s.auto_tasks) fresh.action_items.forEach((a, i) => a.owner === 'agent' && makeTask(fresh, i, loc.timezone));
+    async function effects(r: IntelRow, s: IntelSettings) {
+      const fresh = (await row(r.location_id, r.id))!;
+      const loc = (await app.location(r.location_id))!;
+      if (fresh.contact_id && s.timeline && fresh.summary) await logActivity(app, r.location_id, fresh.contact_id, 'call.summary', `Call analysis: ${fresh.title || 'Conversation'} – ${fresh.summary.slice(0, 220)}`, { intelId: fresh.id, callId: fresh.call_id, sentiment: fresh.sentiment?.overall ?? '' });
+      if (s.auto_tasks) (await asyncForEach(fresh.action_items, async (a, i) => a.owner === 'agent' && (await makeTask(fresh, i, loc.timezone))));
       // The call log and the conversation show the summary where nothing else was transcribed.
       if (fresh.call_id && fresh.summary) {
-        const call = db.get<any>('SELECT * FROM calls WHERE id = ?', fresh.call_id);
+        const call = (await db.get<any>('SELECT * FROM calls WHERE id = ?', fresh.call_id));
         if (call && !call.transcription && call.status !== 'voicemail') {
-          db.run('UPDATE calls SET transcription = ?, updated_at = ? WHERE id = ?', `Zusammenfassung: ${fresh.summary}`.slice(0, 1000), now(), call.id);
-          syncMessage(app, db.get('SELECT * FROM calls WHERE id = ?', call.id)!);
+          await db.run('UPDATE calls SET transcription = ?, updated_at = ? WHERE id = ?', `Zusammenfassung: ${fresh.summary}`.slice(0, 1000), now(), call.id);
+          await syncMessage(app, (await db.get('SELECT * FROM calls WHERE id = ?', call.id))!);
         }
       }
-      const last = row(r.location_id, r.id)!;
+      const last = (await row(r.location_id, r.id))!;
       app.events.emit(r.location_id, 'call.analyzed', { contactId: last.contact_id ?? undefined, callId: last.call_id, intelId: last.id, source: last.source, title: last.title, summary: last.summary, next_step: last.next_step, sentiment: last.sentiment?.overall ?? '', topics: last.topics, action_items: last.action_items });
       for (const fn of listeners) {
         try {
@@ -441,14 +442,14 @@ export const callIntelModule: Module = {
           console.error('[call-intel] listener', (e as Error).message);
         }
       }
-      if (s.default_scorecard_id && s.ai && !aiProblem(r.location_id)) void app.services.callScorecards?.score(r.location_id, r.id, s.default_scorecard_id).catch(() => undefined);
+      if (s.default_scorecard_id && s.ai && !(await aiProblem(r.location_id))) void app.services.callScorecards?.score(r.location_id, r.id, s.default_scorecard_id).catch(() => undefined);
     }
 
-    const makeTask = (r: IntelRow, index: number, tz: string): string | null => {
+    const makeTask = async (r: IntelRow, index: number, tz: string): Promise<string | null> => {
       const item = r.action_items[index];
       if (!item || item.task_id) return item?.task_id ?? null;
       const taskId = id();
-      db.insert('tasks', {
+      await db.insert('tasks', {
         id: taskId,
         location_id: r.location_id,
         contact_id: r.contact_id,
@@ -460,27 +461,27 @@ export const callIntelModule: Module = {
         created_at: now(),
       });
       const items = r.action_items.map((a, i) => (i === index ? { ...a, task_id: taskId } : a));
-      setRow(r.id, { action_items: items });
+      await setRow(r.id, { action_items: items });
       r.action_items = items;
       return taskId;
     };
 
     async function processRow(intelId: string): Promise<void> {
-      const r0 = db.get<any>('SELECT * FROM call_intel WHERE id = ?', intelId);
+      const r0 = (await db.get<any>('SELECT * FROM call_intel WHERE id = ?', intelId));
       if (!r0) return;
       const r = parseJson(r0, JSON_COLS) as IntelRow;
-      const s = settingsOf(r.location_id);
+      const s = (await settingsOf(r.location_id));
       try {
         let text = r.transcript;
         let utterances = r.utterances;
         let separated = !!r.separated;
         let heard: Heard | null = null;
         if (r.source !== 'text') {
-          setRow(r.id, { status: 'transcribing', error: '' });
+          await setRow(r.id, { status: 'transcribing', error: '' });
           let audio: Buffer;
           let direction = 'in';
           if (r.source === 'call') {
-            const call = db.get<any>('SELECT * FROM calls WHERE id = ?', r.call_id ?? '');
+            const call = (await db.get<any>('SELECT * FROM calls WHERE id = ?', r.call_id ?? ''));
             if (!call) throw new HttpError(404, 'The call no longer exists');
             direction = call.direction;
             audio = await recordingOf(r.location_id, call);
@@ -494,15 +495,15 @@ export const callIntelModule: Module = {
           text = heard.text;
           utterances = heard.utterances;
           separated = heard.separated;
-          setRow(r.id, { transcript: text, utterances, separated: separated ? 1 : 0, provider: heard.provider, duration_s: r.duration_s || heard.seconds, audio_bytes: audio.length });
+          await setRow(r.id, { transcript: text, utterances, separated: separated ? 1 : 0, provider: heard.provider, duration_s: r.duration_s || heard.seconds, audio_bytes: audio.length });
         }
-        setRow(r.id, { status: 'analyzing' });
+        await setRow(r.id, { status: 'analyzing' });
         const language = r.language || s.language;
         const metrics = measure(text, utterances, heard, s, language);
         const { analysis, error } = await analyse(r, s, text, separated);
         const customerText = utterances.filter((u) => u.speaker === 'customer').map((u) => u.text).join(' ');
         const local = sentimentOf(separated && customerText ? customerText : text);
-        setRow(r.id, {
+        await setRow(r.id, {
           status: 'done',
           title: r.title || analysis?.title || (r.source === 'call' ? 'Phone call' : 'Conversation'),
           summary: analysis?.summary ?? '',
@@ -519,40 +520,40 @@ export const callIntelModule: Module = {
         // The audio is not kept: it was only needed for the transcript.
         if (r.source === 'upload' && r.audio_file) {
           rmSync(join(callIntelDir(app), r.audio_file), { force: true });
-          setRow(r.id, { audio_file: '' });
+          await setRow(r.id, { audio_file: '' });
         }
-        effects(r, s);
+        await effects(r, s);
       } catch (e) {
         const he = e instanceof HttpError ? e : asHttp(e);
-        setRow(r.id, { status: 'failed', error: he.message.slice(0, 400) });
+        await setRow(r.id, { status: 'failed', error: he.message.slice(0, 400) });
       }
     }
 
-    const enqueue = (r: Partial<IntelRow> & { location_id: string; source: IntelRow['source'] }): string => {
+    const enqueue = async (r: Partial<IntelRow> & { location_id: string; source: IntelRow['source'] }): Promise<string> => {
       const rid = id();
-      db.insert('call_intel', { id: rid, status: 'queued', language: settingsOf(r.location_id).language, created_at: now(), title: '', ...r, utterances: r.utterances ?? [], action_items: [], topics: [], objections: [], metrics: {} });
+      await db.insert('call_intel', { id: rid, status: 'queued', language: (await settingsOf(r.location_id)).language, created_at: now(), title: '', ...r, utterances: r.utterances ?? [], action_items: [], topics: [], objections: [], metrics: {} });
       kick(rid);
       return rid;
     };
 
     /** A recorded conversation: analysed automatically when the sub-account switched that on. Returns the row's id. */
-    const enqueueCall = (locationId: string, callId: string, o: { force?: boolean; userId?: string | null } = {}): string | null => {
-      const call = db.get<any>('SELECT * FROM calls WHERE id = ? AND location_id = ?', callId, locationId);
+    const enqueueCall = async (locationId: string, callId: string, o: { force?: boolean; userId?: string | null } = {}): Promise<string | null> => {
+      const call = (await db.get<any>('SELECT * FROM calls WHERE id = ? AND location_id = ?', callId, locationId));
       if (!call?.recording_sid) return null;
-      const exists = db.get<{ id: string }>('SELECT id FROM call_intel WHERE call_id = ?', callId);
+      const exists = (await db.get<{ id: string }>('SELECT id FROM call_intel WHERE call_id = ?', callId));
       if (exists) return exists.id;
-      const s = settingsOf(locationId);
+      const s = (await settingsOf(locationId));
       if (!o.force && (!s.auto_calls || (call.recording_duration ?? 0) < s.min_seconds)) return null;
       return enqueue({ location_id: locationId, source: 'call', call_id: callId, contact_id: call.contact_id ?? null, user_id: call.user_id ?? o.userId ?? null, duration_s: call.recording_duration ?? 0 });
     };
-    app.events.on('call.recorded', (e) => {
+    app.events.on('call.recorded', async (e) => {
       if (e.data.voicemail || !e.data.callId) return;
-      enqueueCall(e.locationId, e.data.callId);
+      await enqueueCall(e.locationId, e.data.callId);
     });
     app.services.callIntel = { enqueueCall, idle: async () => { while (running.size) await Promise.allSettled([...running]); } };
 
     // --- API: analyses ------------------------------------------------------------------------------------------------------
-    router.get('/api/call-intel', 'location', (ctx) => {
+    router.get('/api/call-intel', 'location', async (ctx) => {
       const where = ['i.location_id = ?'];
       const params: any[] = [ctx.locationId];
       for (const [k, col] of [['contact_id', 'i.contact_id'], ['status', 'i.status'], ['source', 'i.source'], ['user_id', 'i.user_id']] as const) {
@@ -568,21 +569,21 @@ export const callIntelModule: Module = {
       if (from && /^\d{4}-\d\d-\d\d/.test(from)) (where.push('i.created_at >= ?'), params.push(from));
       if (to && /^\d{4}-\d\d-\d\d/.test(to)) (where.push('i.created_at < ?'), params.push(`${to}T23:59:59.999Z`));
       const limit = Math.min(Math.max(1, num(ctx.query.get('limit'), 50)), 200);
-      const rows = db.all<any>(`SELECT i.* FROM call_intel i WHERE ${where.join(' AND ')} ORDER BY i.created_at DESC LIMIT ?`, ...params, limit);
-      return { items: rows.map((r) => out(parseJson(r, JSON_COLS))), open: db.get<{ n: number }>(`SELECT COUNT(*) n FROM call_intel WHERE location_id = ? AND status IN ('queued', 'transcribing', 'analyzing')`, ctx.locationId)!.n };
+      const rows = (await db.all<any>(`SELECT i.* FROM call_intel i WHERE ${where.join(' AND ')} ORDER BY i.created_at DESC LIMIT ?`, ...params, limit));
+      return { items: (await asyncMap(rows, (r) => out(parseJson(r, JSON_COLS)))), open: (await db.get<{ n: number }>(`SELECT COUNT(*) n FROM call_intel WHERE location_id = ? AND status IN ('queued', 'transcribing', 'analyzing')`, ctx.locationId))!.n };
     });
 
-    router.get('/api/call-intel/stats', 'location', (ctx) => {
+    router.get('/api/call-intel/stats', 'location', async (ctx) => {
       const days = Math.min(Math.max(1, num(ctx.query.get('days'), 30)), 365);
       const since = new Date(Date.now() - days * 864e5).toISOString();
-      const rows = db.all<any>(`SELECT * FROM call_intel WHERE location_id = ? AND status = 'done' AND created_at >= ? ORDER BY created_at DESC LIMIT 5000`, ctx.locationId, since).map((r) => parseJson(r, JSON_COLS) as IntelRow);
+      const rows = (await db.all<any>(`SELECT * FROM call_intel WHERE location_id = ? AND status = 'done' AND created_at >= ? ORDER BY created_at DESC LIMIT 5000`, ctx.locationId, since)).map((r) => parseJson(r, JSON_COLS) as IntelRow);
       const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null);
       const sent: Record<string, number> = {};
       const topics = new Map<string, number>();
       const agents = new Map<string, { n: number; talk: number[]; fillers: number[]; score: number[]; sentiment: number[] }>();
       const talk: number[] = [];
       const fillers: number[] = [];
-      const scores = db.all<{ intel_id: string; final_total: number | null }>(`SELECT s.intel_id, s.final_total FROM call_scores s JOIN call_intel i ON i.id = s.intel_id WHERE i.location_id = ? AND i.created_at >= ?`, ctx.locationId, since);
+      const scores = (await db.all<{ intel_id: string; final_total: number | null }>(`SELECT s.intel_id, s.final_total FROM call_scores s JOIN call_intel i ON i.id = s.intel_id WHERE i.location_id = ? AND i.created_at >= ?`, ctx.locationId, since));
       const scoreOf = new Map<string, number[]>();
       for (const s of scores) if (s.final_total !== null) scoreOf.set(s.intel_id, [...(scoreOf.get(s.intel_id) ?? []), s.final_total]);
       for (const r of rows) {
@@ -600,23 +601,23 @@ export const callIntelModule: Module = {
       return {
         days,
         analysed: rows.length,
-        open: db.get<{ n: number }>(`SELECT COUNT(*) n FROM call_intel WHERE location_id = ? AND status IN ('queued', 'transcribing', 'analyzing')`, ctx.locationId)!.n,
-        failed: db.get<{ n: number }>(`SELECT COUNT(*) n FROM call_intel WHERE location_id = ? AND status = 'failed' AND created_at >= ?`, ctx.locationId, since)!.n,
+        open: (await db.get<{ n: number }>(`SELECT COUNT(*) n FROM call_intel WHERE location_id = ? AND status IN ('queued', 'transcribing', 'analyzing')`, ctx.locationId))!.n,
+        failed: (await db.get<{ n: number }>(`SELECT COUNT(*) n FROM call_intel WHERE location_id = ? AND status = 'failed' AND created_at >= ?`, ctx.locationId, since))!.n,
         avg_duration_s: avg(rows.map((r) => r.duration_s).filter(Boolean)),
         avg_agent_talk_pct: avg(talk),
         avg_fillers_per_100: avg(fillers),
         avg_sentiment: avg(rows.map((r) => r.sentiment?.score ?? 0)),
         sentiment: sent,
         topics: [...topics].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([topic, n]) => ({ topic, n })),
-        agents: [...agents].map(([uid, a]) => ({ user_id: uid || null, name: uid ? userName(uid) : '(unbekannt)', calls: a.n, avg_agent_talk_pct: avg(a.talk), avg_fillers_per_100: avg(a.fillers), avg_score: avg(a.score), avg_sentiment: avg(a.sentiment) })).sort((a, b) => b.calls - a.calls),
+        agents: (await asyncMap([...agents], async ([uid, a]) => ({ user_id: uid || null, name: uid ? await userName(uid) : '(unbekannt)', calls: a.n, avg_agent_talk_pct: avg(a.talk), avg_fillers_per_100: avg(a.fillers), avg_score: avg(a.score), avg_sentiment: avg(a.sentiment) }))).sort((a, b) => b.calls - a.calls),
       };
     });
 
     /** For the picker next to a conversation: the active scorecards (everybody who may open the analyses may pre-score). */
-    router.get('/api/call-intel/scorecards', 'location', (ctx) => db.all('SELECT id, name, description FROM call_scorecards WHERE location_id = ? AND active = 1 ORDER BY name', ctx.locationId));
+    router.get('/api/call-intel/scorecards', 'location', async (ctx) => (await db.all('SELECT id, name, description FROM call_scorecards WHERE location_id = ? AND active = 1 ORDER BY name', ctx.locationId)));
 
-    router.get('/api/call-intel/by-call/:callId', 'location', (ctx) => {
-      const r = parseJson(db.get<any>('SELECT * FROM call_intel WHERE call_id = ? AND location_id = ?', ctx.params.callId, ctx.locationId), JSON_COLS) as IntelRow | undefined;
+    router.get('/api/call-intel/by-call/:callId', 'location', async (ctx) => {
+      const r = parseJson((await db.get<any>('SELECT * FROM call_intel WHERE call_id = ? AND location_id = ?', ctx.params.callId, ctx.locationId)), JSON_COLS) as IntelRow | undefined;
       return r ? out(r) : { id: null };
     });
 
@@ -634,16 +635,16 @@ export const callIntelModule: Module = {
       list.push(t0);
       hits.set(key, list);
     };
-    const contactOf = (ctx: Ctx, key: unknown) => {
+    const contactOf = async (ctx: Ctx, key: unknown) => {
       const cid = String(key ?? '').trim();
       if (!cid) return null;
-      if (!getContact(app, ctx.locationId, cid)) throw bad('Contact not found');
+      if (!(await getContact(app, ctx.locationId, cid))) throw bad('Contact not found');
       return cid;
     };
     const consentGiven = (v: unknown) => v === true || v === '1' || v === 'true';
 
     /** A meeting recording: raw audio in the body (`?title=&contact_id=&language=&consent=1`). All participants must have agreed. */
-    router.post('/api/call-intel/upload', 'location', (ctx) => {
+    router.post('/api/call-intel/upload', 'location', async (ctx) => {
       throttle(ctx);
       const audio = ctx.rawBuffer;
       if (!audio?.length) throw bad('Recording missing');
@@ -656,106 +657,106 @@ export const callIntelModule: Module = {
       const file = `${id(24)}.${ext}`;
       writeFileSync(join(callIntelDir(app), file), audio);
       const language = (ctx.query.get('language') ?? '').trim().toLowerCase();
-      const rid = enqueue({
+      const rid = (await enqueue({
         location_id: ctx.locationId,
         source: 'upload',
-        title: str(ctx.query.get('title'), 'Titel', { max: 120 }),
-        contact_id: contactOf(ctx, ctx.query.get('contact_id')),
+        title: str(ctx.query.get('title'), 'Title', { max: 120 }),
+        contact_id: (await contactOf(ctx, ctx.query.get('contact_id'))),
         user_id: ctx.user?.id ?? null,
         audio_file: file,
         audio_bytes: audio.length,
-        language: /^[a-z]{2}(-[a-z]{2})?$/.test(language) ? language : settingsOf(ctx.locationId).language,
+        language: /^[a-z]{2}(-[a-z]{2})?$/.test(language) ? language : (await settingsOf(ctx.locationId)).language,
         consent_note: `Zustimmung aller Beteiligten bestätigt von ${ctx.user?.name ?? 'API'} am ${now()}`,
-      });
-      return out(row(ctx.locationId, rid)!);
+      }));
+      return (await out((await row(ctx.locationId, rid))!));
     });
 
     /** A transcript that exists already (Teams, Zoom, Meet): analysed like a recording, without audio. */
-    router.post('/api/call-intel/text', 'location', (ctx) => {
+    router.post('/api/call-intel/text', 'location', async (ctx) => {
       throttle(ctx);
       const b = ctx.body ?? {};
       const transcript = str(b.transcript, 'Transkript', { required: true, max: 200_000 });
       if (wordCount(transcript) < 20) throw bad('The transcript is too short for analysis (at least 20 words)');
-      const rid = enqueue({ location_id: ctx.locationId, source: 'text', title: str(b.title, 'Titel', { max: 120 }), contact_id: contactOf(ctx, b.contact_id), user_id: ctx.user?.id ?? null, transcript, language: String(b.language ?? '').toLowerCase().slice(0, 5) || settingsOf(ctx.locationId).language });
-      return out(row(ctx.locationId, rid)!);
+      const rid = (await enqueue({ location_id: ctx.locationId, source: 'text', title: str(b.title, 'Title', { max: 120 }), contact_id: (await contactOf(ctx, b.contact_id)), user_id: ctx.user?.id ?? null, transcript, language: String(b.language ?? '').toLowerCase().slice(0, 5) || (await settingsOf(ctx.locationId)).language }));
+      return (await out((await row(ctx.locationId, rid))!));
     });
 
     /** Analyse a recorded call on demand (also when the automatic analysis is off). */
-    router.post('/api/call-intel/calls/:callId/analyze', 'location', (ctx) => {
-      const call = db.get<any>('SELECT * FROM calls WHERE id = ? AND location_id = ?', ctx.params.callId, ctx.locationId);
+    router.post('/api/call-intel/calls/:callId/analyze', 'location', async (ctx) => {
+      const call = (await db.get<any>('SELECT * FROM calls WHERE id = ? AND location_id = ?', ctx.params.callId, ctx.locationId));
       if (!call) throw notFound('Call not found');
       if (!call.recording_sid) throw bad('This call has no recording');
-      const existing = db.get<{ id: string; status: string }>('SELECT id, status FROM call_intel WHERE call_id = ?', call.id);
-      if (existing && existing.status !== 'failed') return out(row(ctx.locationId, existing.id)!);
-      if (existing) db.run('DELETE FROM call_intel WHERE id = ?', existing.id);
-      const rid = enqueueCall(ctx.locationId, call.id, { force: true, userId: ctx.user?.id ?? null });
-      return out(row(ctx.locationId, rid!)!);
+      const existing = (await db.get<{ id: string; status: string }>('SELECT id, status FROM call_intel WHERE call_id = ?', call.id));
+      if (existing && existing.status !== 'failed') return (await out((await row(ctx.locationId, existing.id))!));
+      if (existing) await db.run('DELETE FROM call_intel WHERE id = ?', existing.id);
+      const rid = (await enqueueCall(ctx.locationId, call.id, { force: true, userId: ctx.user?.id ?? null }));
+      return (await out((await row(ctx.locationId, rid!))!));
     });
 
-    router.get('/api/call-intel/:id', 'location', (ctx) => {
-      const r = row(ctx.locationId, ctx.params.id);
+    router.get('/api/call-intel/:id', 'location', async (ctx) => {
+      const r = (await row(ctx.locationId, ctx.params.id));
       if (!r) throw notFound('Analysis not found');
       return out(r, true);
     });
-    router.patch('/api/call-intel/:id', 'location', (ctx) => {
-      const r = row(ctx.locationId, ctx.params.id);
+    router.patch('/api/call-intel/:id', 'location', async (ctx) => {
+      const r = (await row(ctx.locationId, ctx.params.id));
       if (!r) throw notFound('Analysis not found');
       const patch: Record<string, unknown> = {};
-      if (ctx.body?.title !== undefined) patch.title = str(ctx.body.title, 'Titel', { max: 120 });
-      if (ctx.body?.contact_id !== undefined) patch.contact_id = contactOf(ctx, ctx.body.contact_id);
-      db.update('call_intel', r.id, patch);
-      return out(row(ctx.locationId, r.id)!, true);
+      if (ctx.body?.title !== undefined) patch.title = str(ctx.body.title, 'Title', { max: 120 });
+      if (ctx.body?.contact_id !== undefined) patch.contact_id = await contactOf(ctx, ctx.body.contact_id);
+      await db.update('call_intel', r.id, patch);
+      return (await out((await row(ctx.locationId, r.id))!, true));
     });
     /** Runs the analysis again: after a failed run, with another provider or after the AI assistant was set up. */
-    router.post('/api/call-intel/:id/retry', 'location', (ctx) => {
-      const r = row(ctx.locationId, ctx.params.id);
+    router.post('/api/call-intel/:id/retry', 'location', async (ctx) => {
+      const r = (await row(ctx.locationId, ctx.params.id));
       if (!r) throw notFound('Analysis not found');
       if (['queued', 'transcribing', 'analyzing'].includes(r.status)) throw bad('Analysis is still running');
       if (r.source === 'upload' && !r.audio_file && !r.transcript) throw bad('The recording was deleted after analysis – please upload again');
       // With a transcript at hand only the analysis is repeated.
-      setRow(r.id, { status: 'queued', error: '', ai_error: '', ...(r.transcript && r.source !== 'call' ? {} : { transcript: '', utterances: [] }) });
+      await setRow(r.id, { status: 'queued', error: '', ai_error: '', ...(r.transcript && r.source !== 'call' ? {} : { transcript: '', utterances: [] }) });
       kick(r.id);
-      return out(row(ctx.locationId, r.id)!);
+      return (await out((await row(ctx.locationId, r.id))!));
     });
-    router.delete('/api/call-intel/:id', 'location', (ctx) => {
-      const r = row(ctx.locationId, ctx.params.id);
+    router.delete('/api/call-intel/:id', 'location', async (ctx) => {
+      const r = (await row(ctx.locationId, ctx.params.id));
       if (!r) throw notFound('Analysis not found');
       if (r.audio_file) rmSync(join(callIntelDir(app), r.audio_file), { force: true });
-      db.run('DELETE FROM call_intel WHERE id = ?', r.id);
+      await db.run('DELETE FROM call_intel WHERE id = ?', r.id);
       return { ok: true };
     });
 
-    router.post('/api/call-intel/:id/action-items/:n/task', 'location', (ctx) => {
-      const r = row(ctx.locationId, ctx.params.id);
+    router.post('/api/call-intel/:id/action-items/:n/task', 'location', async (ctx) => {
+      const r = (await row(ctx.locationId, ctx.params.id));
       if (!r) throw notFound('Analysis not found');
       const i = Math.round(num(ctx.params.n, -1));
       if (!r.action_items[i]) throw notFound('Task not found');
-      const taskId = makeTask(r, i, app.location(ctx.locationId)!.timezone);
-      return { ok: true, task_id: taskId, items: row(ctx.locationId, r.id)!.action_items };
+      const taskId = await makeTask(r, i, (await app.location(ctx.locationId))!.timezone);
+      return { ok: true, task_id: taskId, items: (await row(ctx.locationId, r.id))!.action_items };
     });
-    router.patch('/api/call-intel/:id/action-items/:n', 'location', (ctx) => {
-      const r = row(ctx.locationId, ctx.params.id);
+    router.patch('/api/call-intel/:id/action-items/:n', 'location', async (ctx) => {
+      const r = (await row(ctx.locationId, ctx.params.id));
       if (!r) throw notFound('Analysis not found');
       const i = Math.round(num(ctx.params.n, -1));
       if (!r.action_items[i]) throw notFound('Task not found');
-      setRow(r.id, { action_items: r.action_items.map((a, k) => (k === i ? { ...a, done: !!ctx.body?.done } : a)) });
-      return { items: row(ctx.locationId, r.id)!.action_items };
+      await setRow(r.id, { action_items: r.action_items.map((a, k) => (k === i ? { ...a, done: !!ctx.body?.done } : a)) });
+      return { items: (await row(ctx.locationId, r.id))!.action_items };
     });
 
     // --- housekeeping -------------------------------------------------------------------------------------------------------
     // Analyses that were interrupted by a restart start again; the retention period of each sub-account is applied once an hour.
     let last = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - last < 3600_000) return;
       last = Date.now();
-      for (const r of db.all<{ id: string }>(`SELECT id FROM call_intel WHERE status IN ('queued', 'transcribing', 'analyzing') AND created_at < ? LIMIT 20`, new Date(Date.now() - 10 * 60_000).toISOString())) kick(r.id);
-      for (const { location_id } of db.all<{ location_id: string }>('SELECT DISTINCT location_id FROM call_intel')) {
-        const days = settingsOf(location_id).retention_days;
+      for (const r of (await db.all<{ id: string }>(`SELECT id FROM call_intel WHERE status IN ('queued', 'transcribing', 'analyzing') AND created_at < ? LIMIT 20`, new Date(Date.now() - 10 * 60_000).toISOString()))) kick(r.id);
+      for (const { location_id } of (await db.all<{ location_id: string }>('SELECT DISTINCT location_id FROM call_intel'))) {
+        const days = (await settingsOf(location_id)).retention_days;
         if (!days) continue;
         const before = new Date(Date.now() - days * 864e5).toISOString();
-        for (const r of db.all<{ id: string; audio_file: string }>('SELECT id, audio_file FROM call_intel WHERE location_id = ? AND created_at < ? LIMIT 500', location_id, before)) {
+        for (const r of (await db.all<{ id: string; audio_file: string }>('SELECT id, audio_file FROM call_intel WHERE location_id = ? AND created_at < ? LIMIT 500', location_id, before))) {
           if (r.audio_file) rmSync(join(callIntelDir(app), r.audio_file), { force: true });
-          db.run('DELETE FROM call_intel WHERE id = ?', r.id);
+          await db.run('DELETE FROM call_intel WHERE id = ?', r.id);
         }
       }
     });
@@ -763,7 +764,7 @@ export const callIntelModule: Module = {
     // A deleted or erased contact takes the stored audio of its uploads with it (the rows go with the contact).
     app.services.contactFiles = [
       ...(app.services.contactFiles ?? []),
-      (_a: App, loc: string, cid: string) => db.all<{ audio_file: string }>(`SELECT audio_file FROM call_intel WHERE location_id = ? AND contact_id = ? AND audio_file <> ''`, loc, cid).map((r) => join(callIntelDir(app), r.audio_file.replace(/[^\w.-]/g, ''))),
+      async (_a: App, loc: string, cid: string) => (await db.all<{ audio_file: string }>(`SELECT audio_file FROM call_intel WHERE location_id = ? AND contact_id = ? AND audio_file <> ''`, loc, cid)).map((r) => join(callIntelDir(app), r.audio_file.replace(/[^\w.-]/g, ''))),
     ];
   },
 };

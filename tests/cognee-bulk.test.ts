@@ -12,8 +12,8 @@ vi.mock('../server/services/cognee/sync.js', async (orig) => {
   const m = await orig<typeof import('../server/services/cognee/sync.js')>();
   return {
     ...m,
-    reconcileAll: (...a: Parameters<typeof m.reconcileAll>) => (passes.reconcile++, m.reconcileAll(...a)),
-    syncCycle: (...a: Parameters<typeof m.syncCycle>) => (passes.cycles++, m.syncCycle(...a)),
+    reconcileAll: async (...a: Parameters<typeof m.reconcileAll>) => (passes.reconcile++, (await m.reconcileAll(...a))),
+    syncCycle: async (...a: Parameters<typeof m.syncCycle>) => (passes.cycles++, (await m.syncCycle(...a))),
   };
 });
 vi.setConfig({ testTimeout: 120_000 });
@@ -36,11 +36,11 @@ describe('bulk-deleting contacts with the knowledge memory on', () => {
     const db = c.t.app.db;
     const ids: string[] = [];
     const t0 = new Date().toISOString();
-    db.tx(() => {
+    await db.tx(async () => {
       for (let i = 0; i < 9999; i++) {
         const cid = id();
         ids.push(cid);
-        db.run('INSERT INTO contacts (id, location_id, first_name, email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', cid, c.A, `Massen ${i}`, `m${i}@example.com`, t0, t0);
+        await db.run('INSERT INTO contacts (id, location_id, first_name, email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', cid, c.A, `Massen ${i}`, `m${i}@example.com`, t0, t0);
       }
     });
     ids.push(gone.id);
@@ -79,6 +79,6 @@ describe('bulk-deleting contacts with the knowledge memory on', () => {
     await c.t.app.events.flush();
     await c.idle();
     expect(passes.reconcile).toBe(1);
-    expect(c.t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM cognee_items WHERE location_id = ?', c.A)!.n).toBe(0);
+    expect((await c.t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM cognee_items WHERE location_id = ?', c.A))!.n).toBe(0);
   });
 });

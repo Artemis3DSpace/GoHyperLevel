@@ -8,18 +8,18 @@ const fake = new FakeNotion();
 let imported: any;
 const ALL = ['projects', 'objects', 'docs', 'comments'];
 const creds = { token: NOTION_TOKEN };
-const project = (name: string) => h.one('SELECT * FROM pm_projects WHERE location_id = ? AND name = ?', name);
-const objectType = (plural: string) => h.one('SELECT * FROM object_types WHERE location_id = ? AND plural = ?', plural);
-const records = (key: string) => h.q('SELECT r.* FROM object_records r JOIN object_types t ON t.id = r.type_id WHERE r.location_id = ? AND t.key = ? ORDER BY r.created_at', key).map((r: any) => ({ ...r, properties: JSON.parse(r.properties) }));
+const project = async (name: string) => (await h.one('SELECT * FROM pm_projects WHERE location_id = ? AND name = ?', name));
+const objectType = async (plural: string) => (await h.one('SELECT * FROM object_types WHERE location_id = ? AND plural = ?', plural));
+const records = async (key: string) => (await h.q('SELECT r.* FROM object_records r JOIN object_types t ON t.id = r.type_id WHERE r.location_id = ? AND t.key = ? ORDER BY r.created_at', key)).map((r: any) => ({ ...r, properties: JSON.parse(r.properties) }));
 
 beforeAll(async () => {
   h = await umzugHarness();
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('Notion');
-  const me = h.raw<{ email: string }>('SELECT email FROM users ORDER BY created_at LIMIT 1')!;
+  const me = (await h.raw<{ email: string }>('SELECT email FROM users ORDER BY created_at LIMIT 1'))!;
   for (const row of fake.rows.db1) for (const p of Object.values(row.properties) as any[]) if (p.type === 'people') for (const u of p.people) if (u.name === 'Anna Alt') u.person.email = me.email;
 });
-afterAll(() => h.t.close());
+afterAll(async () => (await h.t.close()));
 
 describe('Notion: pure parts', () => {
   it('classifies databases: a status property makes a project', () => {
@@ -106,9 +106,9 @@ describe('Notion: import', () => {
   it('a dry run writes nothing', async () => {
     const job = await h.run({ source: 'notion', parts: ALL }, 'dry-run');
     expect(job.status, job.error).toBe('done');
-    expect(project('Aufgaben')).toBeUndefined();
-    expect(objectType('Kunden')).toBeUndefined();
-    expect(h.count('wiki_pages')).toBe(0);
+    expect((await project('Aufgaben'))).toBeUndefined();
+    expect((await objectType('Kunden'))).toBeUndefined();
+    expect((await h.count('wiki_pages'))).toBe(0);
     expect(h.lines(job).project_tasks.created).toBe(3);
     expect(h.lines(job).object_records.created).toBe(5);
   });
@@ -116,9 +116,9 @@ describe('Notion: import', () => {
   it('imports the database with a status as a project, its rows as tasks with the page content as description', async () => {
     imported = await h.run({ source: 'notion', parts: ALL });
     expect(imported.status, imported.error).toBe('done');
-    const p = project('Aufgaben')!;
-    expect(h.q('SELECT name, category FROM pm_statuses WHERE location_id = ? AND project_id = ? ORDER BY position', p.id).map((s: any) => [s.name, s.category])).toEqual([['Nicht begonnen', 'todo'], ['In Arbeit', 'active'], ['Fertig', 'done']]);
-    const list = h.q('SELECT t.*, s.name AS status_name FROM tasks t LEFT JOIN pm_statuses s ON s.id = t.status_id WHERE t.location_id = ? AND t.project_id = ? ORDER BY t.created_at', p.id);
+    const p = (await project('Aufgaben'))!;
+    expect((await h.q('SELECT name, category FROM pm_statuses WHERE location_id = ? AND project_id = ? ORDER BY position', p.id)).map((s: any) => [s.name, s.category])).toEqual([['Nicht begonnen', 'todo'], ['In Arbeit', 'active'], ['Fertig', 'done']]);
+    const list = (await h.q('SELECT t.*, s.name AS status_name FROM tasks t LEFT JOIN pm_statuses s ON s.id = t.status_id WHERE t.location_id = ? AND t.project_id = ? ORDER BY t.created_at', p.id));
     expect(list.map((t: any) => [t.title, t.status_name, t.done])).toEqual([['Website bauen', 'In Arbeit', 0], ['Texte schreiben', 'Fertig', 1], ['Backlog-Idee', 'Nicht begonnen', 0]]);
     const t1 = list[0];
     expect(t1.description).toContain('## Ziel');
@@ -127,45 +127,45 @@ describe('Notion: import', () => {
     expect(t1.due_at.slice(0, 10)).toBe('2024-06-30');
     expect(t1.priority).toBe(3);
     expect(JSON.parse(t1.tags)).toEqual(['a', 'b']);
-    expect(h.t.app.db.all('SELECT user_id FROM pm_assignees WHERE task_id = ?', t1.id)).toHaveLength(1);
+    expect((await h.t.app.db.all('SELECT user_id FROM pm_assignees WHERE task_id = ?', t1.id))).toHaveLength(1);
     expect(imported.warnings.join(' ')).toContain('Notion');
   });
 
-  it('imports comments of the tasks', () => {
-    const t1 = h.one('SELECT id FROM tasks WHERE location_id = ? AND title = ?', 'Website bauen');
-    expect(h.q('SELECT author_name, body FROM pm_comments WHERE location_id = ? AND task_id = ? ORDER BY created_at', t1.id).map((c: any) => [c.author_name, c.body])).toEqual([['Anna Alt', 'Sieht gut aus'], ['Ben Fremd', 'Danke']]);
+  it('imports comments of the tasks', async () => {
+    const t1 = (await h.one('SELECT id FROM tasks WHERE location_id = ? AND title = ?', 'Website bauen'));
+    expect((await h.q('SELECT author_name, body FROM pm_comments WHERE location_id = ? AND task_id = ? ORDER BY created_at', t1.id)).map((c: any) => [c.author_name, c.body])).toEqual([['Anna Alt', 'Sieht gut aus'], ['Ben Fremd', 'Danke']]);
   });
 
-  it('imports the other databases as custom objects with typed properties and records', () => {
-    const t = objectType('Kunden')!;
+  it('imports the other databases as custom objects with typed properties and records', async () => {
+    const t = (await objectType('Kunden'))!;
     expect(t).toMatchObject({ singular: 'Kunden', primary_property: 'name' });
-    const defs = h.q('SELECT key, label, type, options FROM object_properties WHERE location_id = ? AND object_key = ? ORDER BY position', t.key);
+    const defs = (await h.q('SELECT key, label, type, options FROM object_properties WHERE location_id = ? AND object_key = ? ORDER BY position', t.key));
     expect(defs.map((d: any) => [d.key, d.type])).toEqual([['name', 'text'], ['e_mail', 'email'], ['telefon', 'phone'], ['branche', 'select'], ['umsatz', 'number'], ['seit', 'date'], ['aktiv', 'checkbox'], ['website', 'url'], ['tags', 'multiselect'], ['notizen', 'textarea'], ['betreuer', 'text'], ['formel', 'text'], ['content', 'textarea']]);
     expect(defs.find((d: any) => d.key === 'name').label).toBe('Name');
-    const recs = records(t.key);
+    const recs = (await records(t.key));
     expect(recs).toHaveLength(3);
     expect(recs[0].properties).toMatchObject({ name: 'Muster GmbH', e_mail: 'info@muster.example.com', telefon: '+49301234567', branche: 'IT', umsatz: 12000.5, seit: '2020-03-01', aktiv: true, website: 'https://muster.example.com', tags: ['vip', 'neu'], betreuer: 'Anna Alt', formel: 'berechnet' });
     expect(recs[0].created_at).toBe('2024-02-01T09:00:00.000Z');
     expect(recs[0].display).toBe('Muster GmbH');
     expect(recs[2].properties.notizen).toBe('Ohne Namen');
-    expect(objectType('Projekte')).toBeTruthy();
+    expect((await objectType('Projekte'))).toBeTruthy();
   });
 
-  it('turns relations into links between records, once, and ignores relations to databases that are not imported', () => {
-    const kunden = objectType('Kunden')!.key;
-    const projekte = objectType('Projekte')!.key;
-    const k1 = records(kunden)[0];
-    const links = h.t.app.services.associations.list(h.loc(), { type: kunden, id: k1.id }, { type: projekte });
+  it('turns relations into links between records, once, and ignores relations to databases that are not imported', async () => {
+    const kunden = (await objectType('Kunden'))!.key;
+    const projekte = (await objectType('Projekte'))!.key;
+    const k1 = (await records(kunden))[0];
+    const links = await h.t.app.services.associations.list(h.loc(), { type: kunden, id: k1.id }, { type: projekte });
     expect(links.map((l: any) => l.name).sort()).toEqual(['Kampagne', 'Relaunch']);
-    expect(h.count('associations')).toBe(3);
+    expect((await h.count('associations'))).toBe(3);
     expect(h.lines(imported).object_links).toMatchObject({ created: 3, updated: 3 });
   });
 
-  it('imports pages as a wiki tree', () => {
-    const space = h.one('SELECT id FROM wiki_spaces WHERE location_id = ? AND name = ?', 'Notion');
-    const a = h.one('SELECT * FROM wiki_pages WHERE location_id = ? AND title = ?', 'Handbuch');
-    const b = h.one('SELECT * FROM wiki_pages WHERE location_id = ? AND title = ?', 'Onboarding');
-    const c = h.one('SELECT * FROM wiki_pages WHERE location_id = ? AND title = ?', 'Ideen');
+  it('imports pages as a wiki tree', async () => {
+    const space = (await h.one('SELECT id FROM wiki_spaces WHERE location_id = ? AND name = ?', 'Notion'));
+    const a = (await h.one('SELECT * FROM wiki_pages WHERE location_id = ? AND title = ?', 'Handbuch'));
+    const b = (await h.one('SELECT * FROM wiki_pages WHERE location_id = ? AND title = ?', 'Onboarding'));
+    const c = (await h.one('SELECT * FROM wiki_pages WHERE location_id = ? AND title = ?', 'Ideen'));
     expect([a.space_id, b.space_id]).toEqual([space.id, space.id]);
     expect(b.parent_id).toBe(a.id);
     expect(c.parent_id).toBeNull();
@@ -186,18 +186,18 @@ describe('Notion: import', () => {
     expect(l.object_records).toMatchObject({ created: 0, updated: 5 });
     expect(l.object_links).toMatchObject({ created: 0, updated: 6 });
     expect(l.docs).toMatchObject({ created: 0, updated: 3 });
-    expect(h.count('associations')).toBe(3);
-    expect(h.count('object_records')).toBe(5);
+    expect((await h.count('associations'))).toBe(3);
+    expect((await h.count('object_records'))).toBe(5);
   });
 
   it('a record somebody has changed since stays as they left it', async () => {
-    const kunden = objectType('Kunden')!.key;
-    const k1 = records(kunden)[0];
-    h.t.app.services.customObjects.update(h.loc(), kunden, k1.id, { properties: { umsatz: 1 } }, { quiet: true });
-    h.t.app.db.update('object_records', k1.id, { updated_at: new Date(Date.now() + 5000).toISOString() });
+    const kunden = (await objectType('Kunden'))!.key;
+    const k1 = (await records(kunden))[0];
+    await h.t.app.services.customObjects.update(h.loc(), kunden, k1.id, { properties: { umsatz: 1 } }, { quiet: true });
+    await h.t.app.db.update('object_records', k1.id, { updated_at: new Date(Date.now() + 5000).toISOString() });
     const again = await h.run({ source: 'notion', parts: ['objects'] });
     expect(h.lines(again).object_records.skipped).toBe(1);
-    expect(records(kunden)[0].properties.umsatz).toBe(1);
+    expect((await records(kunden))[0].properties.umsatz).toBe(1);
   });
 
   it('skips a database with several data sources and goes on', async () => {
@@ -224,7 +224,7 @@ describe('Notion: import', () => {
     h.t.app.services.umzugSleep = async () => undefined;
     expect(job.status, job.error).toBe('done');
     expect(sleeps.filter((s) => s === 2000)).toHaveLength(2);
-    expect(JSON.stringify(h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs'))).not.toContain(NOTION_TOKEN);
+    expect(JSON.stringify((await h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs')))).not.toContain(NOTION_TOKEN);
   });
 });
 
@@ -233,11 +233,11 @@ describe('Notion: undo', () => {
     const job = await h.undo(imported.id);
     expect(job.undo.deleted).toMatchObject({ project_tasks: 3, projects: 1, object_types: 2, docs: 3, wiki_spaces: 1 });
     expect(job.undo.deleted.object_records).toBe(5);
-    expect(project('Aufgaben')).toBeUndefined();
-    expect(objectType('Kunden')).toBeUndefined();
-    expect(h.count('object_records')).toBe(0);
-    expect(h.count('associations')).toBe(0);
-    expect(h.count('wiki_pages')).toBe(0);
-    expect(h.count('object_properties')).toBe(0);
+    expect((await project('Aufgaben'))).toBeUndefined();
+    expect((await objectType('Kunden'))).toBeUndefined();
+    expect((await h.count('object_records'))).toBe(0);
+    expect((await h.count('associations'))).toBe(0);
+    expect((await h.count('wiki_pages'))).toBe(0);
+    expect((await h.count('object_properties'))).toBe(0);
   });
 });

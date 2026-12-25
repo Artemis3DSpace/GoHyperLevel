@@ -119,19 +119,19 @@ describe('importing members', () => {
     await t.app.events.flush();
     expect(events).toEqual([]); // no "member joined", no new-contact workflows
     expect(mails).toHaveLength(0);
-    const anna = t.app.db.get<any>(`SELECT * FROM contacts WHERE email = 'anna@example.de'`);
+    const anna = (await t.app.db.get<any>(`SELECT * FROM contacts WHERE email = 'anna@example.de'`));
     expect(anna).toMatchObject({ first_name: 'Anna', last_name: 'Muster', source: 'Import (Community)' });
     expect(JSON.parse(anna.tags)).toEqual(expect.arrayContaining(['community', 'community:umzugsclub', 'import']));
-    const m = t.app.db.get<any>('SELECT * FROM community_memberships WHERE contact_id = ?', anna.id);
+    const m = (await t.app.db.get<any>('SELECT * FROM community_memberships WHERE contact_id = ?', anna.id));
     expect(m).toMatchObject({ status: 'active', source: 'import', billing: 'free', tier_id: free.id, joined_at: '2023-03-14T12:00:00.000Z' });
-    expect(t.app.db.get<any>('SELECT * FROM community_members WHERE contact_id = ?', anna.id)).toMatchObject({ joined_at: '2023-03-14T12:00:00.000Z', level: 2 });
-    const cara = t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'cara@example.de'`);
-    expect(t.app.db.get<any>('SELECT tier_id FROM community_memberships WHERE contact_id = ?', cara.id)!.tier_id).toBe(pro.id);
-    const ben = t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'ben@example.de'`);
-    expect(t.app.db.get<{ n: number }>(`SELECT COALESCE(SUM(points), 0) AS n FROM community_points WHERE contact_id = ?`, ben.id)!.n).toBe(150);
-    expect(t.app.db.get<{ level: number }>('SELECT level FROM community_members WHERE contact_id = ?', ben.id)!.level).toBeGreaterThanOrEqual(4);
+    expect((await t.app.db.get<any>('SELECT * FROM community_members WHERE contact_id = ?', anna.id))).toMatchObject({ joined_at: '2023-03-14T12:00:00.000Z', level: 2 });
+    const cara = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'cara@example.de'`));
+    expect((await t.app.db.get<any>('SELECT tier_id FROM community_memberships WHERE contact_id = ?', cara.id))!.tier_id).toBe(pro.id);
+    const ben = (await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'ben@example.de'`));
+    expect((await t.app.db.get<{ n: number }>(`SELECT COALESCE(SUM(points), 0) AS n FROM community_points WHERE contact_id = ?`, ben.id))!.n).toBe(150);
+    expect((await t.app.db.get<{ level: number }>('SELECT level FROM community_members WHERE contact_id = ?', ben.id))!.level).toBeGreaterThanOrEqual(4);
     // They can use the community right away, with their original "member since".
-    expect(t.app.db.get('SELECT 1 FROM community_profiles WHERE contact_id = ?', anna.id)).toBeTruthy();
+    expect((await t.app.db.get('SELECT 1 FROM community_profiles WHERE contact_id = ?', anna.id))).toBeTruthy();
     expect((await t.api.get(`/api/community/groups/${g.id}/memberships`)).data.length).toBe(4);
   });
 
@@ -139,13 +139,13 @@ describe('importing members', () => {
     const pre = await t.api.post(`/api/community/groups/${g.id}/import/members/preview`, { csv: CSV });
     expect(pre.data.counts).toMatchObject({ new: 0, member_exists: 4, invalid: 1, duplicate: 1 });
     expect((await t.api.post(`/api/community/groups/${g.id}/import/members`, { csv: CSV, confirm_rights: true })).status).toBe(400);
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_members WHERE group_id = ?', g.id)!.n).toBe(4);
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_members WHERE group_id = ?', g.id))!.n).toBe(4);
   });
 
   it('takes people who are known contacts, keeps banned ones out, mails and triggers workflows only on request', async () => {
     const known = (await t.api.post('/api/contacts', { email: 'gerd@example.de', first_name: 'Gerd', tags: ['kunde'] })).data;
     const banned = (await t.api.post('/api/contacts', { email: 'bert@example.de', first_name: 'Bert' })).data;
-    t.app.db.run('INSERT INTO community_members (group_id, contact_id, location_id, joined_at, banned_at, level) VALUES (?, ?, ?, ?, ?, 1)', g.id, banned.id, loc, new Date().toISOString(), new Date().toISOString());
+    await t.app.db.run('INSERT INTO community_members (group_id, contact_id, location_id, joined_at, banned_at, level) VALUES (?, ?, ?, ?, ?, 1)', g.id, banned.id, loc, new Date().toISOString(), new Date().toISOString());
     const csv = 'Name,Email,Joined\nGerd Alt,gerd@example.de,2020-02-02\nBert Böse,bert@example.de,2020-02-02\nHanna Neu,hanna@example.de,2020-03-03\n';
     const pre = (await t.api.post(`/api/community/groups/${g.id}/import/members/preview`, { csv })).data;
     expect(pre.counts).toMatchObject({ contact_exists: 1, member_exists: 1, new: 1 });
@@ -157,9 +157,9 @@ describe('importing members', () => {
     expect(events).toContain('contact.created');
     expect(mails.map((m) => m.to).sort()).toEqual(['gerd@example.de', 'hanna@example.de']);
     expect(mails[0].subject).toContain('Umzugsclub');
-    expect(JSON.parse(t.app.db.get<any>('SELECT tags FROM contacts WHERE id = ?', known.id)!.tags)).toEqual(expect.arrayContaining(['kunde', 'community']));
-    expect(t.app.db.get<any>('SELECT joined_at FROM community_members WHERE contact_id = ?', known.id)!.joined_at).toBe('2020-02-02T12:00:00.000Z');
-    expect(t.app.db.get<any>('SELECT banned_at FROM community_members WHERE contact_id = ?', banned.id)!.banned_at).toBeTruthy();
+    expect(JSON.parse((await t.app.db.get<any>('SELECT tags FROM contacts WHERE id = ?', known.id))!.tags)).toEqual(expect.arrayContaining(['kunde', 'community']));
+    expect((await t.app.db.get<any>('SELECT joined_at FROM community_members WHERE contact_id = ?', known.id))!.joined_at).toBe('2020-02-02T12:00:00.000Z');
+    expect((await t.app.db.get<any>('SELECT banned_at FROM community_members WHERE contact_id = ?', banned.id))!.banned_at).toBeTruthy();
   });
 
   it('moves people who asked not to be disturbed over without mailing them', async () => {
@@ -169,7 +169,7 @@ describe('importing members', () => {
     const r = await t.api.post(`/api/community/groups/${g.id}/import/members`, { csv, confirm_rights: true, send_mail: true });
     expect(r.data).toMatchObject({ created: 1, updated: 1, mails: 1 });
     expect(mails.map((m) => m.to)).toEqual(['laut@example.de']);
-    expect(t.app.db.get('SELECT 1 FROM community_members m JOIN contacts k ON k.id = m.contact_id WHERE k.email = ? AND m.group_id = ?', 'ruhe@example.de', g.id)).toBeTruthy();
+    expect((await t.app.db.get('SELECT 1 FROM community_members m JOIN contacts k ON k.id = m.contact_id WHERE k.email = ? AND m.group_id = ?', 'ruhe@example.de', g.id))).toBeTruthy();
   });
 
   it('adds the access tag when the group opens by tags', async () => {
@@ -178,7 +178,7 @@ describe('importing members', () => {
     expect(pre.warnings.join(' ')).toContain('Tags');
     const r = await t.api.post(`/api/community/groups/${tg.id}/import/members`, { csv: 'Email,Name\nina@example.de,Ina Tag', confirm_rights: true });
     expect(r.data.created).toBe(1);
-    expect(JSON.parse(t.app.db.get<any>(`SELECT tags FROM contacts WHERE email = 'ina@example.de'`)!.tags)).toContain('club');
+    expect(JSON.parse((await t.app.db.get<any>(`SELECT tags FROM contacts WHERE email = 'ina@example.de'`))!.tags)).toContain('club');
   });
 });
 
@@ -209,21 +209,21 @@ describe('importing posts', () => {
   });
 
   it('creates posts with the original dates, the right author, no notifications and no points – once', async () => {
-    const before = t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_notifications')!.n;
+    const before = (await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_notifications'))!.n;
     const r = await t.api.post(`/api/community/groups/${g.id}/import/posts`, { files });
     expect(r.data).toEqual({ created: 3, skipped: 2 });
-    const p = t.app.db.get<any>(`SELECT * FROM community_posts WHERE title = 'Willkommen im Club'`);
+    const p = (await t.app.db.get<any>(`SELECT * FROM community_posts WHERE title = 'Willkommen im Club'`));
     expect(p).toMatchObject({ created_at: '2023-05-01T12:00:00.000Z', pinned: 1, status: 'visible' });
-    expect(p.contact_id).toBe(t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'anna@example.de'`)!.id);
-    expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_notifications')!.n).toBe(before);
-    expect(t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM community_points WHERE reason = 'post'`)!.n).toBe(0);
+    expect(p.contact_id).toBe((await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'anna@example.de'`))!.id);
+    expect((await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_notifications'))!.n).toBe(before);
+    expect((await t.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM community_points WHERE reason = 'post'`))!.n).toBe(0);
     expect((await t.api.post(`/api/community/groups/${g.id}/import/posts`, { files })).data).toEqual({ created: 0, skipped: 5 });
   });
 });
 
 describe('exporting', () => {
   it('exports members as CSV that opens safely in a spreadsheet, and posts as JSON', async () => {
-    await t.api.patch(`/api/contacts/${t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'anna@example.de'`)!.id}`, { first_name: '=HYPERLINK("http://evil.example")' });
+    await t.api.patch(`/api/contacts/${(await t.app.db.get<any>(`SELECT id FROM contacts WHERE email = 'anna@example.de'`))!.id}`, { first_name: '=HYPERLINK("http://evil.example")' });
     const r = await t.api.raw(`/api/community/groups/${g.id}/export/members.csv`, { headers: { cookie: t.api.cookie, 'x-location-id': loc, 'x-pghl': '1' } });
     expect(r.status).toBe(200);
     expect(r.headers.get('content-disposition')).toContain('umzugsclub-mitglieder.csv');

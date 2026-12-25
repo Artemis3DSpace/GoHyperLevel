@@ -8,17 +8,17 @@ const fake = new FakeClickUp();
 let imported: any;
 const ALL = ['projects', 'comments', 'docs'];
 const creds = { token: CLICKUP_TOKEN };
-const tasks = (project: string) => h.q('SELECT t.*, s.name AS status_name FROM tasks t LEFT JOIN pm_statuses s ON s.id = t.status_id WHERE t.location_id = ? AND t.project_id = ? ORDER BY t.position', project);
-const project = (name: string) => h.one('SELECT * FROM pm_projects WHERE location_id = ? AND name = ?', name);
+const tasks = async (project: string) => (await h.q('SELECT t.*, s.name AS status_name FROM tasks t LEFT JOIN pm_statuses s ON s.id = t.status_id WHERE t.location_id = ? AND t.project_id = ? ORDER BY t.position', project));
+const project = async (name: string) => (await h.one('SELECT * FROM pm_projects WHERE location_id = ? AND name = ?', name));
 
 beforeAll(async () => {
   h = await umzugHarness();
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('ClickUp');
-  const me = h.raw<{ email: string }>('SELECT email FROM users ORDER BY created_at LIMIT 1')!;
+  const me = (await h.raw<{ email: string }>('SELECT email FROM users ORDER BY created_at LIMIT 1'))!;
   for (const t of fake.tasks.l1) for (const a of t.assignees) if (a.username === 'Anna Alt') a.email = me.email;
 });
-afterAll(() => h.t.close());
+afterAll(async () => (await h.t.close()));
 
 describe('ClickUp: pure parts', () => {
   it('maps the custom fields that have a counterpart', () => {
@@ -71,7 +71,7 @@ describe('ClickUp: import', () => {
   it('a dry run writes nothing and reads only some comments', async () => {
     const job = await h.run({ source: 'clickup', parts: ALL }, 'dry-run');
     expect(job.status, job.error).toBe('done');
-    expect(project('Marketing › Backlog')).toBeUndefined();
+    expect((await project('Marketing › Backlog'))).toBeUndefined();
     expect(h.lines(job).projects.created).toBe(3);
     expect(h.lines(job).project_tasks.created).toBe(4);
   });
@@ -79,20 +79,20 @@ describe('ClickUp: import', () => {
   it('imports lists as projects with the list\'s statuses and custom fields', async () => {
     imported = await h.run({ source: 'clickup', parts: ALL });
     expect(imported.status, imported.error).toBe('done');
-    const p = project('Marketing › Backlog')!;
+    const p = (await project('Marketing › Backlog'))!;
     expect(p.description).toContain('Alles Offene');
     expect(p.description).toContain('From ClickUp: Space “Marketing”');
-    const st = h.q('SELECT name, category, color FROM pm_statuses WHERE location_id = ? AND project_id = ? ORDER BY position', p.id);
+    const st = (await h.q('SELECT name, category, color FROM pm_statuses WHERE location_id = ? AND project_id = ? ORDER BY position', p.id));
     expect(st.map((s: any) => [s.name, s.category])).toEqual([['to do', 'todo'], ['in progress', 'active'], ['review', 'active'], ['complete', 'done'], ['closed', 'done']]);
-    expect(h.q('SELECT label, type FROM pm_custom_fields WHERE location_id = ? AND project_id = ? ORDER BY position', p.id).map((f: any) => [f.label, f.type])).toHaveLength(6);
+    expect((await h.q('SELECT label, type FROM pm_custom_fields WHERE location_id = ? AND project_id = ? ORDER BY position', p.id)).map((f: any) => [f.label, f.type])).toHaveLength(6);
     // lists in folders carry the folder in their name; the third list too has the space (two spaces)
-    expect(project('Marketing › Q3 › Kampagnen')).toBeTruthy();
-    expect(project('Technik › Releases')).toBeTruthy();
+    expect((await project('Marketing › Q3 › Kampagnen'))).toBeTruthy();
+    expect((await project('Technik › Releases'))).toBeTruthy();
   });
 
   it('imports tasks (the subtask first in the API) with parent, fields, checklist, estimate and assignee', async () => {
-    const p = project('Marketing › Backlog')!;
-    const list = tasks(p.id);
+    const p = (await project('Marketing › Backlog'))!;
+    const list = (await tasks(p.id));
     expect(list.map((t: any) => t.title)).toEqual(['Kampagne planen', 'Entwurf schreiben', 'Altlast']);
     const t1 = list[0];
     expect(t1).toMatchObject({ status_name: 'in progress', priority: 3, estimate_minutes: 120, created_at: '2024-03-01T09:00:00.000Z' });
@@ -103,7 +103,7 @@ describe('ClickUp: import', () => {
     expect(t1.description).toContain('**Ziel**: Reichweite');
     expect(t1.description).toContain('https://app.clickup.com/t/t1');
     expect(t1.description).toContain('Person in charge there: Ben Fremd');
-    expect(h.t.app.db.all('SELECT user_id FROM pm_assignees WHERE task_id = ?', t1.id)).toHaveLength(1);
+    expect((await h.t.app.db.all('SELECT user_id FROM pm_assignees WHERE task_id = ?', t1.id))).toHaveLength(1);
     const sub = list[1];
     expect(sub).toMatchObject({ parent_id: t1.id, done: 1, status_name: 'complete' });
     expect(sub.completed_at).toBe('2024-03-05T09:00:00.000Z');
@@ -111,8 +111,8 @@ describe('ClickUp: import', () => {
   });
 
   it('reads all comments (several pages) and writes them oldest first', async () => {
-    const t1 = h.one('SELECT id FROM tasks WHERE location_id = ? AND title = ?', 'Kampagne planen');
-    const c = h.q('SELECT author_name, body, created_at FROM pm_comments WHERE location_id = ? AND task_id = ? ORDER BY created_at', t1.id);
+    const t1 = (await h.one('SELECT id FROM tasks WHERE location_id = ? AND title = ?', 'Kampagne planen'));
+    const c = (await h.q('SELECT author_name, body, created_at FROM pm_comments WHERE location_id = ? AND task_id = ? ORDER BY created_at', t1.id));
     expect(c).toHaveLength(27);
     expect(c[0]).toMatchObject({ body: 'Kommentar 1', author_name: 'Ben Fremd', created_at: '2024-03-10T09:00:00.000Z' });
     expect(c[26].body).toBe('Kommentar 27');
@@ -121,16 +121,16 @@ describe('ClickUp: import', () => {
   });
 
   it('imports docs: one page becomes one wiki page, several become a parent with children', async () => {
-    const space = h.one('SELECT id FROM wiki_spaces WHERE location_id = ? AND name = ?', 'ClickUp');
+    const space = (await h.one('SELECT id FROM wiki_spaces WHERE location_id = ? AND name = ?', 'ClickUp'));
     expect(space).toBeTruthy();
-    const root = h.one('SELECT * FROM wiki_pages WHERE location_id = ? AND title = ?', 'Handbuch');
-    const start = h.one('SELECT * FROM wiki_pages WHERE location_id = ? AND title = ?', 'Start');
-    const sub = h.one('SELECT * FROM wiki_pages WHERE location_id = ? AND title = ?', 'Unterseite');
+    const root = (await h.one('SELECT * FROM wiki_pages WHERE location_id = ? AND title = ?', 'Handbuch'));
+    const start = (await h.one('SELECT * FROM wiki_pages WHERE location_id = ? AND title = ?', 'Start'));
+    const sub = (await h.one('SELECT * FROM wiki_pages WHERE location_id = ? AND title = ?', 'Unterseite'));
     expect(start.parent_id).toBe(root.id);
     expect(sub.parent_id).toBe(start.id);
     expect(start.body).toContain('Hallo **Welt**');
-    expect(h.one('SELECT body FROM wiki_pages WHERE location_id = ? AND title = ?', 'Einzelseite').body).toBe('Nur eine Seite');
-    expect(h.one('SELECT id FROM wiki_pages WHERE location_id = ? AND title = ?', 'Archiv')).toBeUndefined();
+    expect((await h.one('SELECT body FROM wiki_pages WHERE location_id = ? AND title = ?', 'Einzelseite')).body).toBe('Nur eine Seite');
+    expect((await h.one('SELECT id FROM wiki_pages WHERE location_id = ? AND title = ?', 'Archiv'))).toBeUndefined();
     expect(h.lines(imported).docs.created).toBe(5);
   });
 
@@ -142,8 +142,8 @@ describe('ClickUp: import', () => {
     expect(l.project_tasks).toMatchObject({ created: 0, updated: 4 });
     expect(l.project_comments.created).toBe(0);
     expect(l.docs).toMatchObject({ created: 0, updated: 5 });
-    expect(h.q('SELECT id FROM tasks WHERE location_id = ? AND title = ?', 'Altlast')).toHaveLength(1);
-    expect(h.count('pm_comments')).toBe(28);
+    expect((await h.q('SELECT id FROM tasks WHERE location_id = ? AND title = ?', 'Altlast'))).toHaveLength(1);
+    expect((await h.count('pm_comments'))).toBe(28);
   });
 
   it('without the comments part no comment is read', async () => {
@@ -161,7 +161,7 @@ describe('ClickUp: import', () => {
     h.t.app.services.umzugSleep = async () => undefined;
     expect(job.status, job.error).toBe('done');
     expect(sleeps.filter((s) => s >= 3000 && s <= 6000).length).toBeGreaterThanOrEqual(2);
-    expect(JSON.stringify(h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs'))).not.toContain(CLICKUP_TOKEN);
+    expect(JSON.stringify((await h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs')))).not.toContain(CLICKUP_TOKEN);
   });
 
   it('a workspace id limits what is read', async () => {
@@ -176,8 +176,8 @@ describe('ClickUp: undo', () => {
   it('removes projects, tasks (subtasks first), comments and wiki pages', async () => {
     const job = await h.undo(imported.id);
     expect(job.undo.deleted).toMatchObject({ project_tasks: 4, projects: 3, docs: 5, wiki_spaces: 1 });
-    expect(project('Marketing › Backlog')).toBeUndefined();
-    expect(h.count('pm_comments')).toBe(0);
-    expect(h.count('wiki_pages')).toBe(0);
+    expect((await project('Marketing › Backlog'))).toBeUndefined();
+    expect((await h.count('pm_comments'))).toBe(0);
+    expect((await h.count('wiki_pages'))).toBe(0);
   });
 });

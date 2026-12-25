@@ -51,7 +51,7 @@ beforeAll(async () => {
   loc = t.api.location;
   t.app.events.on('tickets.ordered', (e) => void ordered.push(e.data));
 });
-afterAll(async () => t?.close());
+afterAll(async () => (await t?.close()));
 
 describe('rules (ticket-events-model)', () => {
   it('cleans types and knows the sale state', () => {
@@ -109,7 +109,7 @@ describe('free tickets: quota, QR per ticket, check-in, report', () => {
     expect(vipAgain.data.error).toMatch(/Sold out/);
     expect((await pub('/book/event/sommerfest')).data).toContain('Sold out');
     // the contact exists
-    expect(t.app.db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', loc, buyer.email)).toBeTruthy();
+    expect((await t.app.db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', loc, buyer.email))).toBeTruthy();
 
     // check-in shows the type; a second scan says "already"
     const code = r.data.tickets[2].code;
@@ -143,7 +143,7 @@ describe('free tickets: quota, QR per ticket, check-in, report', () => {
     const results = await Promise.all(Array.from({ length: 20 }, (_, i) => pub('/api/public/ticket-events/lesung/order', { name: `Gast ${i}`, email: `gast${i}@example.com`, items: [{ type_id: tid, qty: 1 }] })));
     expect(results.filter((r) => r.status === 200)).toHaveLength(5);
     expect(results.filter((r) => r.status === 409)).toHaveLength(15);
-    expect(Number(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM tix_tickets WHERE type_id = ? AND status = 'valid'`, tid).n)).toBe(5);
+    expect(Number((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM tix_tickets WHERE type_id = ? AND status = 'valid'`, tid)).n)).toBe(5);
   });
 
   it('respects the sale window and the per-order maximum', async () => {
@@ -179,7 +179,7 @@ describe('paid tickets through the payment registry', () => {
     const none = await pub('/api/public/ticket-events/ohne-zahlung/order', { ...buyer, items: [{ type_id: free.types[0].id, qty: 1 }] });
     expect(none.status).toBe(409);
     expect(none.data.error).toMatch(/not yet set up/);
-    expect(Number(t.app.db.get<any>('SELECT COUNT(*) AS n FROM tix_tickets WHERE event_id = ?', free.id).n)).toBe(0);
+    expect(Number((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM tix_tickets WHERE event_id = ?', free.id)).n)).toBe(0);
 
     expect((await t.api.put('/api/pay/providers/mollie', { api_key: MOLLIE_KEY })).status).toBe(200);
     const ev = await mkEvent('Konzert', [{ name: 'Parkett', price_cents: 2500, quota: 2 }, { name: 'Gratis', quota: 10 }], { tax_rate: 7 });
@@ -203,10 +203,10 @@ describe('paid tickets through the payment registry', () => {
     payments.get(pid).status = 'paid';
     await t.api.raw(`/hooks/mollie/${loc}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `id=${pid}` });
     await t.app.events.flush();
-    const o = t.app.db.get<any>('SELECT * FROM tix_orders WHERE token = ?', r.data.order_token);
+    const o = (await t.app.db.get<any>('SELECT * FROM tix_orders WHERE token = ?', r.data.order_token));
     expect(o.status).toBe('paid');
     expect(o.invoice_id).toBeTruthy();
-    const inv = t.app.db.get<any>('SELECT status, total_cents FROM invoices WHERE id = ?', o.invoice_id);
+    const inv = (await t.app.db.get<any>('SELECT status, total_cents FROM invoices WHERE id = ?', o.invoice_id));
     expect(inv).toMatchObject({ status: 'paid', total_cents: 5000 });
     expect((await pub(new URL(r.data.tickets[0].url).pathname)).status).toBe(200);
     expect((await t.api.post('/api/ticket-events/checkin', { code: r.data.tickets[1].code })).data).toMatchObject({ status: 'checked_in', type: 'Parkett' });
@@ -221,9 +221,9 @@ describe('paid tickets through the payment registry', () => {
     const held = await pub('/api/public/ticket-events/kino/order', { ...buyer, items: [{ type_id: ev2.types[0].id, qty: 1 }] });
     expect(held.data.status).toBe('pending');
     expect((await pub('/api/public/ticket-events/kino/order', { ...buyer, items: [{ type_id: ev2.types[0].id, qty: 1 }] })).status).toBe(409);
-    t.app.db.run(`UPDATE tix_orders SET expires_at = ? WHERE token = ?`, new Date(Date.now() - 1000).toISOString(), held.data.order_token);
-    expect(expireOrders(t.app)).toBe(1);
-    expect(t.app.db.get<any>('SELECT status FROM tix_orders WHERE token = ?', held.data.order_token).status).toBe('expired');
+    await t.app.db.run(`UPDATE tix_orders SET expires_at = ? WHERE token = ?`, new Date(Date.now() - 1000).toISOString(), held.data.order_token);
+    expect((await expireOrders(t.app))).toBe(1);
+    expect((await t.app.db.get<any>('SELECT status FROM tix_orders WHERE token = ?', held.data.order_token)).status).toBe('expired');
     expect((await pub('/api/public/ticket-events/kino/order', { ...buyer, items: [{ type_id: ev2.types[0].id, qty: 1 }] })).data.status).toBe('pending');
   });
 });

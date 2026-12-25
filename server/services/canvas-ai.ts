@@ -172,7 +172,7 @@ export function wireframeElements(screens: any[], newId: () => string, origin: {
           break;
         case 'hero': {
           const h = mobile ? 300 : 380;
-          el({ type: 'text', x: x + pad, y, w: mobile ? inner : inner * 0.5, h: 120, text: t || 'Überschrift', fontSize: mobile ? 30 : 44, bold: true, color: '#212529' });
+          el({ type: 'text', x: x + pad, y, w: mobile ? inner : inner * 0.5, h: 120, text: t || 'Heading', fontSize: mobile ? 30 : 44, bold: true, color: '#212529' });
           if (items[0]) el({ type: 'text', x: x + pad, y: y + (mobile ? 130 : 150), w: mobile ? inner : inner * 0.48, h: 60, text: items[0], fontSize: 18, color: ink });
           el({ type: 'rect', x: x + pad, y: y + (mobile ? 210 : 240), w: 220, h: 54, radius: 27, fill: '#1971c2', stroke: 'transparent', strokeWidth: 0, text: items[1] || 'Jetzt starten', color: '#ffffff', bold: true, fontSize: 17 });
           if (!mobile) {

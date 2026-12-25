@@ -66,21 +66,21 @@ export interface AppResult extends ExecuteResult {
 
 /** What the other Composio modules use (app.services.composio). */
 export interface ComposioApi {
-  keyInfo(loc: string): KeyInfo | null;
-  requireKey(loc: string): KeyInfo;
+  keyInfo(loc: string): Promise<KeyInfo | null>;
+  requireKey(loc: string): Promise<KeyInfo>;
   client(info: KeyInfo): ComposioClient;
-  scopeKey(loc: string, info: KeyInfo): string;
+  scopeKey(loc: string, info: KeyInfo): Promise<string> | string;
   call<T>(fn: () => Promise<T>): Promise<T>;
-  activeConnection(loc: string, toolkit: string, scope: KeyScope): Connection | undefined;
-  connectionByAccount(connectedAccountId: string): Connection | undefined;
+  activeConnection(loc: string, toolkit: string, scope: KeyScope): Promise<Connection | undefined>;
+  connectionByAccount(connectedAccountId: string): Promise<Connection | undefined>;
   getTool(info: KeyInfo, slug: string): Promise<ToolInfo>;
-  allowOf(loc: string): string[];
+  allowOf(loc: string): Promise<string[]>;
   searchAllowed(loc: string, query: string, toolkit?: string, limit?: number): Promise<(ToolInfo & { allowed: boolean })[]>;
   execute(loc: string, tool: string, args: unknown, opts: ExecuteOptions): Promise<AppResult>;
   ensureWebhook(loc: string): Promise<{ url: string; egress?: string }>;
-  webhookSecret(scopeKey: string): string | null;
+  webhookSecret(scopeKey: string): Promise<string | null>;
   refreshWebhookSecret(scopeKey: string): Promise<boolean>;
-  setStatus(connectedAccountId: string, status: string, reason?: string): void;
+  setStatus(connectedAccountId: string, status: string, reason?: string): Promise<unknown> | void;
 }
 
 /** Composio's account status → ours. */
@@ -135,20 +135,20 @@ export const composioModule: Module = {
     const { db, router } = app;
 
     // --- keys & settings ------------------------------------------------------------------
-    const agency = (): { api_key?: string; key_hint?: string; webhook?: WebhookState } => {
-      const row = db.get('SELECT value FROM agency_settings WHERE key = ?', 'composio');
+    const agency = async (): Promise<{ api_key?: string; key_hint?: string; webhook?: WebhookState }> => {
+      const row = (await db.get('SELECT value FROM agency_settings WHERE key = ?', 'composio'));
       return row ? JSON.parse(row.value) : {};
     };
-    const saveAgency = (v: Record<string, unknown>) =>
-      db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'composio', JSON.stringify(v));
-    const settings = (loc: string) => {
-      const row = db.get('SELECT * FROM composio_settings WHERE location_id = ?', loc);
+    const saveAgency = async (v: Record<string, unknown>) =>
+      (await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'composio', JSON.stringify(v)));
+    const settings = async (loc: string) => {
+      const row = (await db.get('SELECT * FROM composio_settings WHERE location_id = ?', loc));
       return { api_key: (row?.api_key as string | null) ?? null, key_hint: String(row?.key_hint ?? ''), webhook: JSON.parse(row?.webhook || '{}') as WebhookState, allow: JSON.parse(row?.allow || '[]') as string[] };
     };
-    const saveSettings = (loc: string, patch: Record<string, unknown>) => {
-      if (!db.get('SELECT location_id FROM composio_settings WHERE location_id = ?', loc)) db.insert('composio_settings', { location_id: loc, updated_at: now() });
+    const saveSettings = async (loc: string, patch: Record<string, unknown>) => {
+      if (!(await db.get('SELECT location_id FROM composio_settings WHERE location_id = ?', loc))) await db.insert('composio_settings', { location_id: loc, updated_at: now() });
       const keys = Object.keys(patch);
-      db.run(`UPDATE composio_settings SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE location_id = ?`, ...keys.map((k) => (typeof patch[k] === 'object' && patch[k] !== null ? JSON.stringify(patch[k]) : (patch[k] as string | null))), now(), loc);
+      await db.run(`UPDATE composio_settings SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE location_id = ?`, ...keys.map((k) => (typeof patch[k] === 'object' && patch[k] !== null ? JSON.stringify(patch[k]) : (patch[k] as string | null))), now(), loc);
     };
     const open = (sealed: string | null | undefined) => {
       if (!sealed) return '';
@@ -159,21 +159,21 @@ export const composioModule: Module = {
       }
     };
     const envKey = () => (process.env.PGHL_COMPOSIO_API_KEY ?? '').trim();
-    const agencyKey = (): KeyInfo | null => {
-      const a = agency();
+    const agencyKey = async (): Promise<KeyInfo | null> => {
+      const a = (await agency());
       const k = open(a.api_key);
       if (k) return { key: k, scope: 'agency', source: 'agency', hint: a.key_hint ?? '' };
       const e = envKey();
       return e ? { key: e, scope: 'agency', source: 'env', hint: `…${e.slice(-4)}` } : null;
     };
-    const keyInfo = (loc: string): KeyInfo | null => {
-      const s = settings(loc);
+    const keyInfo = async (loc: string): Promise<KeyInfo | null> => {
+      const s = (await settings(loc));
       const k = open(s.api_key);
       if (k) return { key: k, scope: 'location', source: 'location', hint: s.key_hint };
-      return agencyKey();
+      return (await agencyKey());
     };
-    const requireKey = (loc: string) => {
-      const k = keyInfo(loc);
+    const requireKey = async (loc: string) => {
+      const k = (await keyInfo(loc));
       if (!k) throw new HttpError(409, NOT_SET);
       return k;
     };
@@ -219,23 +219,23 @@ export const composioModule: Module = {
       created_at: r.created_at,
       updated_at: r.updated_at,
     });
-    const connections = (loc: string) => db.all(`SELECT * FROM composio_connections WHERE location_id = ? AND status <> 'removed' ORDER BY toolkit, created_at DESC`, loc);
-    const activeConnection = (loc: string, toolkit: string, scope: KeyScope) =>
-      db.get(`SELECT * FROM composio_connections WHERE location_id = ? AND toolkit = ? AND scope = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1`, loc, toolkit.toLowerCase(), scope) as Connection | undefined;
-    const connectionByAccount = (ca: string) => db.get('SELECT * FROM composio_connections WHERE connected_account_id = ?', ca) as Connection | undefined;
-    const setStatus = (ca: string, status: string, reason = '') => db.run('UPDATE composio_connections SET status = ?, status_reason = ?, updated_at = ? WHERE connected_account_id = ?', status, reason.slice(0, 300), now(), ca);
+    const connections = async (loc: string) => (await db.all(`SELECT * FROM composio_connections WHERE location_id = ? AND status <> 'removed' ORDER BY toolkit, created_at DESC`, loc));
+    const activeConnection = async (loc: string, toolkit: string, scope: KeyScope) =>
+      (await db.get(`SELECT * FROM composio_connections WHERE location_id = ? AND toolkit = ? AND scope = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1`, loc, toolkit.toLowerCase(), scope)) as Connection | undefined;
+    const connectionByAccount = async (ca: string) => (await db.get('SELECT * FROM composio_connections WHERE connected_account_id = ?', ca)) as Connection | undefined;
+    const setStatus = async (ca: string, status: string, reason = '') => (await db.run('UPDATE composio_connections SET status = ?, status_reason = ?, updated_at = ? WHERE connected_account_id = ?', status, reason.slice(0, 300), now(), ca));
 
     // --- tools ---------------------------------------------------------------------------------
     const getTool = (info: KeyInfo, slug: string) => {
       if (!TOOL_RE.test(slug)) throw bad('Unbekannte Aktion');
       return cached(info, `tool:${slug.toUpperCase()}`, 30 * 60_000, () => client(info).getTool(slug.toUpperCase()));
     };
-    const allowOf = (loc: string) => settings(loc).allow;
+    const allowOf = async (loc: string) => (await settings(loc)).allow;
 
     /** Tools an AI/MCP caller may see: explicit allow-list slugs plus searches inside whole allowed apps. */
     const searchAllowed = async (loc: string, query: string, toolkit?: string, limit = 25) => {
-      const info = requireKey(loc);
-      const allow = allowOf(loc);
+      const info = (await requireKey(loc));
+      const allow = (await allowOf(loc));
       const q = query.trim().toLowerCase();
       const out = new Map<string, ToolInfo & { allowed: boolean }>();
       const apps = allow.filter((a) => a.endsWith(':*')).map((a) => a.slice(0, -2)).filter((k) => !toolkit || k === toolkit.toLowerCase());
@@ -255,12 +255,12 @@ export const composioModule: Module = {
       return [...out.values()].slice(0, limit);
     };
 
-    const logCall = (loc: string, r: { tool: string; toolkit: string; source: string; ok: boolean; error?: string; log_id?: string; ms: number }) =>
-      db.insert('composio_calls', { id: id(), location_id: loc, tool: r.tool, toolkit: r.toolkit, source: r.source, ok: r.ok ? 1 : 0, error: (r.error ?? '').slice(0, 500), log_id: r.log_id ?? '', ms: r.ms, created_at: now() });
+    const logCall = async (loc: string, r: { tool: string; toolkit: string; source: string; ok: boolean; error?: string; log_id?: string; ms: number }) =>
+      (await db.insert('composio_calls', { id: id(), location_id: loc, tool: r.tool, toolkit: r.toolkit, source: r.source, ok: r.ok ? 1 : 0, error: (r.error ?? '').slice(0, 500), log_id: r.log_id ?? '', ms: r.ms, created_at: now() }));
 
     /** One app action: allow-list, connection, merge fields, schema check, call with retries, log row. */
     const execute = async (loc: string, slug: string, rawArgs: unknown, opts: ExecuteOptions): Promise<AppResult> => {
-      const info = requireKey(loc);
+      const info = (await requireKey(loc));
       let tool: ToolInfo;
       try {
         tool = await getTool(info, slug);
@@ -268,8 +268,8 @@ export const composioModule: Module = {
         if (e instanceof HttpError && e.status === 404) throw bad(`Unbekannte Aktion: ${slug}`);
         throw e;
       }
-      if (opts.enforceAllow && !isAllowed(allowOf(loc), tool.slug, tool.toolkit.slug)) throw new HttpError(403, `Action ${tool.slug} is not granted for AI & MCP (Apps → Composio → AI & MCP).`);
-      const conn = tool.no_auth ? undefined : activeConnection(loc, tool.toolkit.slug, info.scope);
+      if (opts.enforceAllow && !isAllowed((await allowOf(loc)), tool.slug, tool.toolkit.slug)) throw new HttpError(403, `Action ${tool.slug} is not granted for AI & MCP (Apps → Composio → AI & MCP).`);
+      const conn = tool.no_auth ? undefined : (await activeConnection(loc, tool.toolkit.slug, info.scope));
       if (!tool.no_auth && !conn) throw new HttpError(409, `${tool.toolkit.name || tool.toolkit.slug} is not connected in this sub-account (Apps → Composio → Connect).`);
       const rendered = opts.vars ? renderArgs(rawArgs ?? {}, opts.vars) : (rawArgs ?? {});
       const { args, errors } = coerceArgs(tool.input_parameters, rendered);
@@ -278,12 +278,12 @@ export const composioModule: Module = {
       try {
         const r = await client(info).executeTool(tool.slug, { userId: userIdFor(loc), connectedAccountId: conn?.connected_account_id, arguments: args });
         const ms = Date.now() - started;
-        logCall(loc, { tool: tool.slug, toolkit: tool.toolkit.slug, source: opts.source, ok: r.successful, error: r.error ?? '', log_id: r.log_id, ms });
+        await logCall(loc, { tool: tool.slug, toolkit: tool.toolkit.slug, source: opts.source, ok: r.successful, error: r.error ?? '', log_id: r.log_id, ms });
         return { ...r, tool: tool.slug, toolkit: tool.toolkit.slug, ms };
       } catch (e) {
-        logCall(loc, { tool: tool.slug, toolkit: tool.toolkit.slug, source: opts.source, ok: false, error: (e as Error).message, ms: Date.now() - started });
+        await logCall(loc, { tool: tool.slug, toolkit: tool.toolkit.slug, source: opts.source, ok: false, error: (e as Error).message, ms: Date.now() - started });
         if (e instanceof ComposioError) {
-          if (conn && e.upstream === 422) setStatus(conn.connected_account_id, 'error', e.message);
+          if (conn && e.upstream === 422) await setStatus(conn.connected_account_id, 'error', e.message);
           throw new HttpError(e.status, e.message);
         }
         throw e;
@@ -291,19 +291,19 @@ export const composioModule: Module = {
     };
 
     // --- webhook subscription (one per Composio project = per key) --------------------------------
-    const webhookStore = (sk: string): WebhookState => (sk === 'agency' ? (agency().webhook ?? {}) : settings(sk).webhook);
-    const saveWebhook = (sk: string, w: WebhookState) => (sk === 'agency' ? saveAgency({ ...agency(), webhook: w }) : saveSettings(sk, { webhook: w }));
+    const webhookStore = async (sk: string): Promise<WebhookState> => (sk === 'agency' ? ((await agency()).webhook ?? {}) : (await settings(sk)).webhook);
+    const saveWebhook = async (sk: string, w: WebhookState) => (sk === 'agency' ? saveAgency({ ...(await agency()), webhook: w }) : saveSettings(sk, { webhook: w }));
     const hookUrl = (sk: string) => `${app.baseUrl()}/hooks/composio/${sk}`;
-    const keyForScope = (sk: string): KeyInfo | null => {
-      if (sk === 'agency') return agencyKey();
-      const k = open(settings(sk).api_key);
+    const keyForScope = async (sk: string): Promise<KeyInfo | null> => {
+      if (sk === 'agency') return (await agencyKey());
+      const k = open((await settings(sk)).api_key);
       return k ? { key: k, scope: 'location', source: 'location', hint: '' } : null;
     };
     const ensureWebhook = async (loc: string) => {
-      const info = requireKey(loc);
+      const info = (await requireKey(loc));
       const sk = scopeKey(loc, info);
       const url = hookUrl(sk);
-      const cur = webhookStore(sk);
+      const cur = (await webhookStore(sk));
       if (cur.secret && cur.checked_at && Date.now() - Date.parse(cur.checked_at) < 6 * 3600_000) return { url, ...(cur.ours ? {} : { egress: url }) };
       const c = client(info);
       const subs = await call(() => c.listWebhookSubscriptions());
@@ -312,21 +312,21 @@ export const composioModule: Module = {
       else if (!sub.enabled_events.includes('composio.trigger.message')) sub = await call(() => c.updateWebhookSubscription(sub!.id, { enabled_events: [...new Set([...sub!.enabled_events, ...WEBHOOK_EVENTS])] }));
       if (!sub.secret) throw new HttpError(502, 'Composio did not provide a webhook secret.');
       const ours = sub.webhook_url === url;
-      saveWebhook(sk, { id: sub.id, url: sub.webhook_url, secret: sealSecret(app, sub.secret), ours, checked_at: now(), refreshed_at: now() });
+      await saveWebhook(sk, { id: sub.id, url: sub.webhook_url, secret: sealSecret(app, sub.secret), ours, checked_at: now(), refreshed_at: now() });
       return { url, ...(ours ? {} : { egress: url }) };
     };
-    const webhookSecret = (sk: string) => open(webhookStore(sk).secret) || null;
+    const webhookSecret = async (sk: string) => open((await webhookStore(sk)).secret) || null;
     /** After a failed signature: the secret may have been rotated in Composio – fetch it again (at most every 5 minutes). */
     const refreshWebhookSecret = async (sk: string) => {
-      const cur = webhookStore(sk);
+      const cur = (await webhookStore(sk));
       if (cur.refreshed_at && Date.now() - Date.parse(cur.refreshed_at) < 5 * 60_000) return false;
-      const info = keyForScope(sk);
+      const info = (await keyForScope(sk));
       if (!info) return false;
-      saveWebhook(sk, { ...cur, refreshed_at: now() });
+      await saveWebhook(sk, { ...cur, refreshed_at: now() });
       try {
         const sub = (await client(info).listWebhookSubscriptions())[0];
         if (!sub?.secret) return false;
-        saveWebhook(sk, { ...cur, id: sub.id, url: sub.webhook_url, secret: sealSecret(app, sub.secret), ours: sub.webhook_url === hookUrl(sk), refreshed_at: now(), checked_at: now() });
+        await saveWebhook(sk, { ...cur, id: sub.id, url: sub.webhook_url, secret: sealSecret(app, sub.secret), ours: sub.webhook_url === hookUrl(sk), refreshed_at: now(), checked_at: now() });
         return true;
       } catch {
         return false;
@@ -337,11 +337,11 @@ export const composioModule: Module = {
     app.services.composio = api;
 
     // --- status & settings (sub-account) ------------------------------------------------------
-    const view = (ctx: Ctx) => {
+    const view = async (ctx: Ctx) => {
       const loc = ctx.locationId;
-      const s = settings(loc);
-      const info = keyInfo(loc);
-      const a = agencyKey();
+      const s = (await settings(loc));
+      const info = (await keyInfo(loc));
+      const a = (await agencyKey());
       return {
         configured: !!info,
         source: info?.source ?? null,
@@ -353,16 +353,16 @@ export const composioModule: Module = {
         user_id: userIdFor(loc),
         webhook_url: hookUrl(info ? scopeKey(loc, info) : 'agency'),
         allow: s.allow,
-        connections: connections(loc).map(connOut),
+        connections: (await connections(loc)).map(connOut),
         is_admin: ctx.user?.role === 'admin',
       };
     };
     router.get('/api/composio', 'location', (ctx) => view(ctx));
-    router.put('/api/composio/settings', 'location', (ctx) => {
-      if (ctx.body.api_key === null || ctx.body.api_key === '') saveSettings(ctx.locationId, { api_key: null, key_hint: '', webhook: {} });
+    router.put('/api/composio/settings', 'location', async (ctx) => {
+      if (ctx.body.api_key === null || ctx.body.api_key === '') await saveSettings(ctx.locationId, { api_key: null, key_hint: '', webhook: {} });
       else if (ctx.body.api_key !== undefined) {
         const k = cleanKey(ctx.body.api_key);
-        saveSettings(ctx.locationId, { api_key: sealSecret(app, k), key_hint: hintOf(k), webhook: {} });
+        await saveSettings(ctx.locationId, { api_key: sealSecret(app, k), key_hint: hintOf(k), webhook: {} });
       }
       return view(ctx);
     });
@@ -379,68 +379,68 @@ export const composioModule: Module = {
       return { ok: true, source: info.source, key_hint: info.hint, auth_configs: configs.total, webhook };
     };
     router.post('/api/composio/test', 'location', async (ctx) => {
-      const info = requireKey(ctx.locationId);
+      const info = (await requireKey(ctx.locationId));
       return test(info, scopeKey(ctx.locationId, info));
     });
-    router.put('/api/composio/allow', 'location', (ctx) => {
+    router.put('/api/composio/allow', 'location', async (ctx) => {
       let allow: string[];
       try {
         allow = cleanAllow(ctx.body.allow);
       } catch (e) {
         throw bad((e as Error).message);
       }
-      saveSettings(ctx.locationId, { allow });
+      await saveSettings(ctx.locationId, { allow });
       return { allow };
     });
-    router.get('/api/composio/calls', 'location', (ctx) =>
-      db.all('SELECT id, tool, toolkit, source, ok, error, log_id, ms, created_at FROM composio_calls WHERE location_id = ? ORDER BY created_at DESC LIMIT 100', ctx.locationId).map((r) => ({ ...r, ok: !!r.ok })),
+    router.get('/api/composio/calls', 'location', async (ctx) =>
+      (await db.all('SELECT id, tool, toolkit, source, ok, error, log_id, ms, created_at FROM composio_calls WHERE location_id = ? ORDER BY created_at DESC LIMIT 100', ctx.locationId)).map((r) => ({ ...r, ok: !!r.ok })),
     );
 
     // --- agency settings ----------------------------------------------------------------------
-    const agencyView = () => {
-      const a = agency();
-      const info = agencyKey();
-      const n = (sql: string) => Number(db.get(sql)?.n ?? 0);
+    const agencyView = async () => {
+      const a = (await agency());
+      const info = (await agencyKey());
+      const n = async (sql: string) => Number((await db.get(sql))?.n ?? 0);
       return {
         key_set: !!info,
         source: info?.source ?? null,
         key_hint: info?.hint ?? '',
         webhook_url: hookUrl('agency'),
         webhook: a.webhook?.id ? { id: a.webhook.id, url: a.webhook.url ?? '', ours: !!a.webhook.ours, checked_at: a.webhook.checked_at ?? null } : null,
-        overrides: n(`SELECT COUNT(*) AS n FROM composio_settings WHERE api_key IS NOT NULL`),
-        connections: n(`SELECT COUNT(*) AS n FROM composio_connections WHERE status = 'active'`),
-        locations: n(`SELECT COUNT(DISTINCT location_id) AS n FROM composio_connections WHERE status = 'active'`),
+        overrides: (await n(`SELECT COUNT(*) AS n FROM composio_settings WHERE api_key IS NOT NULL`)),
+        connections: (await n(`SELECT COUNT(*) AS n FROM composio_connections WHERE status = 'active'`)),
+        locations: (await n(`SELECT COUNT(DISTINCT location_id) AS n FROM composio_connections WHERE status = 'active'`)),
       };
     };
     router.get('/api/agency/composio', 'admin', () => agencyView());
-    router.put('/api/agency/composio', 'admin', (ctx) => {
+    router.put('/api/agency/composio', 'admin', async (ctx) => {
       const k = cleanKey(ctx.body.api_key);
-      saveAgency({ api_key: sealSecret(app, k), key_hint: hintOf(k), webhook: {} });
+      await saveAgency({ api_key: sealSecret(app, k), key_hint: hintOf(k), webhook: {} });
       return agencyView();
     });
-    router.delete('/api/agency/composio', 'admin', () => {
-      saveAgency({});
+    router.delete('/api/agency/composio', 'admin', async () => {
+      await saveAgency({});
       return agencyView();
     });
     router.post('/api/agency/composio/test', 'admin', async () => {
-      const info = agencyKey();
+      const info = (await agencyKey());
       if (!info) throw new HttpError(409, 'No Composio API key entered yet.');
       return test(info, 'agency');
     });
 
     // --- catalogue ------------------------------------------------------------------------------
     router.get('/api/composio/toolkits', 'location', async (ctx) => {
-      const info = requireKey(ctx.locationId);
+      const info = (await requireKey(ctx.locationId));
       const search = str(ctx.query.get('search'), 'Search', { max: 100 });
       const category = str(ctx.query.get('category'), 'Category', { max: 100 });
       const cursor = str(ctx.query.get('cursor'), 'Page', { max: 500 });
       const r = await cached(info, `tk:${search.toLowerCase()}:${category}:${cursor}`, 10 * 60_000, () => client(info).listToolkits({ search: search || undefined, category: category || undefined, cursor: cursor || undefined }));
       const state = new Map<string, string>();
-      for (const c of connections(ctx.locationId)) if (c.scope === info.scope && (!state.has(c.toolkit) || c.status === 'active')) state.set(c.toolkit, c.status);
+      for (const c of (await connections(ctx.locationId))) if (c.scope === info.scope && (!state.has(c.toolkit) || c.status === 'active')) state.set(c.toolkit, c.status);
       return { ...r, items: r.items.map((t) => ({ ...t, connection: state.get(t.slug) ?? null })) };
     });
     router.get('/api/composio/categories', 'location', async (ctx) => {
-      const info = requireKey(ctx.locationId);
+      const info = (await requireKey(ctx.locationId));
       return cached(info, 'categories', 6 * 3600_000, () => client(info).categories());
     });
 
@@ -451,10 +451,10 @@ export const composioModule: Module = {
       const toolkit = str(ctx.body.toolkit, 'App', { required: true, max: 80 }).toLowerCase();
       if (!TOOLKIT_RE.test(toolkit)) throw bad('Unbekannte App');
       const loc = ctx.locationId;
-      const info = requireKey(loc);
+      const info = (await requireKey(loc));
       const c = client(info);
       const tk = await cached(info, `toolkit:${toolkit}`, 3600_000, () => c.getToolkit(toolkit));
-      if (tk.no_auth) throw bad(`${tk.name} braucht keine Verbindung – die Aktionen gehen sofort.`);
+      if (tk.no_auth) throw bad(`${tk.name} doesn’t require a connection – the actions take effect straight away.`);
       const configs = await call(() => c.listAuthConfigs({ toolkit }));
       const usable = configs.items.filter((x) => x.enabled && x.toolkit === toolkit);
       let authConfigId = (usable.find((x) => x.managed) ?? usable[0])?.id;
@@ -462,14 +462,14 @@ export const composioModule: Module = {
         try {
           authConfigId = await c.createManagedAuthConfig(toolkit);
         } catch (e) {
-          if (e instanceof ComposioError && e.status === 400) throw bad(`Composio has no ready-made sign-in for ${tk.name}. Create one in the Composio dashboard under “Auth Configs” (e.g. with your own OAuth app) and try again.`);
+          if (e instanceof ComposioError && e.status === 400) throw bad(`Composio does not have a ready-made sign-in option for ${tk.name}. Create one in the Composio dashboard under “Auth Configs” (e.g. using your own OAuth app) and try again.`);
           throw e instanceof ComposioError ? new HttpError(e.status, e.message) : e;
         }
       }
       const nonce = token(18);
       const state = signLinkState(app.config.secret, { n: nonce, l: loc, u: ctx.user!.id, s: sha256(sid), e: Date.now() + LINK_TTL_MS });
       const link = await call(() => c.createLink({ authConfigId: authConfigId!, userId: userIdFor(loc), callbackUrl: `${app.baseUrl()}/composio/callback?state=${encodeURIComponent(state)}` }));
-      db.run(`DELETE FROM composio_connections WHERE location_id = ? AND status = 'pending' AND created_at < ?`, loc, new Date(Date.now() - 24 * 3600_000).toISOString());
+      await db.run(`DELETE FROM composio_connections WHERE location_id = ? AND status = 'pending' AND created_at < ?`, loc, new Date(Date.now() - 24 * 3600_000).toISOString());
       const row = {
         id: id(),
         location_id: loc,
@@ -486,15 +486,15 @@ export const composioModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('composio_connections', row);
-      app.services.audit?.({ ctx, action: 'composio.connect', summary: `Connect app: ${tk.name}`, locationId: loc, entityId: row.id });
+      await db.insert('composio_connections', row);
+      await app.services.audit?.({ ctx, action: 'composio.connect', summary: `Connect app: ${tk.name}`, locationId: loc, entityId: row.id });
       return { url: link.redirect_url, id: row.id };
     });
 
     const back = (params: Record<string, string>) => redirect(`/app/apps/composio?${new URLSearchParams(params)}`);
     router.get('/composio/callback', 'public', async (ctx) => {
       const sid = ctx.cookies[SESSION_COOKIE];
-      const user = sid ? db.get(`SELECT u.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`, sha256(sid), now()) : undefined;
+      const user = sid ? (await db.get(`SELECT u.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`, sha256(sid), now())) : undefined;
       if (!user) return html(messagePage('Not signed in', 'Please sign in first and then connect the app again.'), 401);
       let st;
       try {
@@ -503,11 +503,11 @@ export const composioModule: Module = {
       } catch (e) {
         return html(messagePage('Connection failed', (e as Error).message), 400);
       }
-      const row = db.get('SELECT * FROM composio_connections WHERE nonce = ?', st.n);
+      const row = (await db.get('SELECT * FROM composio_connections WHERE nonce = ?', st.n));
       if (!row || row.location_id !== st.l || row.user_id !== user.id || row.status !== 'pending') return back({ composio: 'error', msg: 'This sign-in link has expired or was already used – please connect again.' });
-      db.run('UPDATE composio_connections SET nonce = NULL, updated_at = ? WHERE id = ?', now(), row.id);
-      const fail = (msg: string) => {
-        db.run(`UPDATE composio_connections SET status = 'failed', status_reason = ?, updated_at = ? WHERE id = ?`, msg.slice(0, 300), now(), row.id);
+      await db.run('UPDATE composio_connections SET nonce = NULL, updated_at = ? WHERE id = ?', now(), row.id);
+      const fail = async (msg: string) => {
+        await db.run(`UPDATE composio_connections SET status = 'failed', status_reason = ?, updated_at = ? WHERE id = ?`, msg.slice(0, 300), now(), row.id);
         return back({ composio: 'error', app: row.toolkit, msg });
       };
       if (ctx.query.get('status') === 'failed') return fail('Sign-in with the app was cancelled or declined.');
@@ -516,7 +516,7 @@ export const composioModule: Module = {
       const placeholder = String(row.connected_account_id).startsWith('pending:');
       const expected = placeholder ? returned : row.connected_account_id;
       if (!expected || (returned && returned !== expected)) return fail('Composio’s reply does not match this connection attempt.');
-      const info = keyInfo(row.location_id);
+      const info = (await keyInfo(row.location_id));
       if (!info || info.scope !== row.scope) return fail('The Composio key has since been changed – please connect again.');
       try {
         // Without an id from the link call, the account must at least belong to this sub-account's Composio user.
@@ -527,9 +527,9 @@ export const composioModule: Module = {
         if (acc.toolkit && acc.toolkit !== row.toolkit) return fail('Composio reports a different app than expected.');
         if (acc.user_id && acc.user_id !== userIdFor(row.location_id)) return fail('Composio reports a different sub-account than expected.');
         const status = mapStatus(acc.status);
-        db.run('UPDATE composio_connections SET connected_account_id = ?, status = ?, status_reason = ?, updated_at = ? WHERE id = ?', acc.id || expected, status, acc.status_reason.slice(0, 300), now(), row.id);
+        await db.run('UPDATE composio_connections SET connected_account_id = ?, status = ?, status_reason = ?, updated_at = ? WHERE id = ?', acc.id || expected, status, acc.status_reason.slice(0, 300), now(), row.id);
         if (status === 'failed' || status === 'expired' || status === 'revoked') return back({ composio: 'error', app: row.toolkit, msg: acc.status_reason || 'The connection is not active.' });
-        app.services.audit?.({ ctx, action: 'composio.connected', summary: `App connected: ${row.toolkit_name || row.toolkit}`, userId: user.id, locationId: row.location_id, entityId: row.id });
+        await app.services.audit?.({ ctx, action: 'composio.connected', summary: `App connected: ${row.toolkit_name || row.toolkit}`, userId: user.id, locationId: row.location_id, entityId: row.id });
         return back({ composio: status === 'active' ? 'ok' : 'pending', app: row.toolkit });
       } catch (e) {
         return fail((e as Error).message);
@@ -539,22 +539,22 @@ export const composioModule: Module = {
     router.get('/api/composio/connections', 'location', async (ctx) => {
       const loc = ctx.locationId;
       if (ctx.query.get('refresh') === '1') {
-        const info = requireKey(loc);
+        const info = (await requireKey(loc));
         const remote = await call(() => client(info).listConnectedAccounts({ userId: userIdFor(loc) }));
         const byId = new Map(remote.map((a) => [a.id, a] as const));
-        for (const r of connections(loc)) {
+        for (const r of (await connections(loc))) {
           if (r.scope !== info.scope) continue;
           const a = byId.get(r.connected_account_id);
-          if (a) db.run('UPDATE composio_connections SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?', mapStatus(a.status), a.status_reason.slice(0, 300), now(), r.id);
-          else if (r.status === 'active' || Date.parse(r.created_at) < Date.now() - 3600_000) db.run(`UPDATE composio_connections SET status = 'removed', updated_at = ? WHERE id = ?`, now(), r.id);
+          if (a) await db.run('UPDATE composio_connections SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?', mapStatus(a.status), a.status_reason.slice(0, 300), now(), r.id);
+          else if (r.status === 'active' || Date.parse(r.created_at) < Date.now() - 3600_000) await db.run(`UPDATE composio_connections SET status = 'removed', updated_at = ? WHERE id = ?`, now(), r.id);
         }
       }
-      return connections(loc).map(connOut);
+      return (await connections(loc)).map(connOut);
     });
     router.delete('/api/composio/connections/:id', 'location', async (ctx) => {
-      const row = db.get('SELECT * FROM composio_connections WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+      const row = (await db.get('SELECT * FROM composio_connections WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!row) throw notFound();
-      const info = keyInfo(ctx.locationId);
+      const info = (await keyInfo(ctx.locationId));
       if (info && info.scope === row.scope && !String(row.connected_account_id).startsWith('pending:')) {
         try {
           await client(info).deleteConnectedAccount(row.connected_account_id);
@@ -562,9 +562,9 @@ export const composioModule: Module = {
           if (!(e instanceof ComposioError && e.status === 404)) throw new HttpError(e instanceof ComposioError ? e.status : 502, (e as Error).message);
         }
       }
-      db.run('DELETE FROM composio_connections WHERE id = ?', row.id);
-      app.services.composioTriggers?.onDisconnect?.(ctx.locationId, row.connected_account_id);
-      app.services.audit?.({ ctx, action: 'composio.disconnect', summary: `App getrennt: ${row.toolkit_name || row.toolkit}`, locationId: ctx.locationId, entityId: row.id });
+      await db.run('DELETE FROM composio_connections WHERE id = ?', row.id);
+      await app.services.composioTriggers?.onDisconnect?.(ctx.locationId, row.connected_account_id);
+      await app.services.audit?.({ ctx, action: 'composio.disconnect', summary: `App getrennt: ${row.toolkit_name || row.toolkit}`, locationId: ctx.locationId, entityId: row.id });
       return { ok: true };
     });
 
@@ -574,27 +574,27 @@ export const composioModule: Module = {
       const toolkit = str(ctx.query.get('toolkit'), 'App', { max: 80 }).toLowerCase();
       if (toolkit && !TOOLKIT_RE.test(toolkit)) throw bad('Unbekannte App');
       const search = str(ctx.query.get('search') ?? ctx.query.get('q'), 'Suche', { max: 200 });
-      const allow = allowOf(ctx.locationId);
+      const allow = (await allowOf(ctx.locationId));
       if (machine(ctx)) return { items: await searchAllowed(ctx.locationId, search, toolkit || undefined, 30) };
-      const info = requireKey(ctx.locationId);
+      const info = (await requireKey(ctx.locationId));
       const r = await cached(info, `tools:${toolkit}:${search.toLowerCase()}`, 10 * 60_000, () => client(info).listTools({ toolkit: toolkit || undefined, query: search || undefined, limit: 60 }));
       return { items: r.items.map((t) => ({ ...t, allowed: isAllowed(allow, t.slug, t.toolkit.slug) })), total: r.total };
     });
     router.get('/api/composio/tools/:slug', 'location', async (ctx) => {
-      const info = requireKey(ctx.locationId);
+      const info = (await requireKey(ctx.locationId));
       const t = await getTool(info, ctx.params.slug);
-      const allowed = isAllowed(allowOf(ctx.locationId), t.slug, t.toolkit.slug);
+      const allowed = isAllowed((await allowOf(ctx.locationId)), t.slug, t.toolkit.slug);
       if (machine(ctx) && !allowed) throw new HttpError(403, `Action ${t.slug} is not granted for AI & MCP.`);
-      return { ...t, allowed, connected: t.no_auth || !!activeConnection(ctx.locationId, t.toolkit.slug, info.scope) };
+      return { ...t, allowed, connected: t.no_auth || !!(await activeConnection(ctx.locationId, t.toolkit.slug, info.scope)) };
     });
     router.post('/api/composio/execute', 'location', async (ctx) => {
       const tool = str(ctx.body.tool, 'Action', { required: true, max: 150 });
       const contactId = str(ctx.body.contact_id, 'Contact', { max: 64 });
       let vars: Record<string, unknown> | undefined;
       if (contactId) {
-        const c = getContact(app, ctx.locationId, contactId);
-        if (!c) throw notFound('Kontakt nicht gefunden');
-        vars = { contact: contactVars(c), location: app.location(ctx.locationId) };
+        const c = (await getContact(app, ctx.locationId, contactId));
+        if (!c) throw notFound('Contact not found');
+        vars = { contact: contactVars(c), location: (await app.location(ctx.locationId)) };
       }
       const r = await execute(ctx.locationId, tool, ctx.body.arguments ?? {}, { vars, enforceAllow: machine(ctx), source: ctx.via === 'mcp' ? 'mcp' : machine(ctx) ? 'api' : 'ui' });
       return { successful: r.successful, data: r.data, error: r.error, log_id: r.log_id, tool: r.tool, toolkit: r.toolkit, ms: r.ms };
@@ -619,22 +619,22 @@ export const composioModule: Module = {
           'In workflows use the action “Run app action (Composio)” or the trigger “App event (Composio)”.',
         ],
       },
-      location: (_ctx, loc) => {
-        const info = keyInfo(loc);
+      location: async (_ctx, loc) => {
+        const info = (await keyInfo(loc));
         if (!info) return { status: 'missing', detail: 'No Composio key' };
-        const on = db.all(`SELECT DISTINCT toolkit_name, toolkit FROM composio_connections WHERE location_id = ? AND status = 'active' AND scope = ?`, loc, info.scope);
+        const on = (await db.all(`SELECT DISTINCT toolkit_name, toolkit FROM composio_connections WHERE location_id = ? AND status = 'active' AND scope = ?`, loc, info.scope));
         if (!on.length) return { status: 'info', detail: 'Ready – no app connected yet' };
         const names = on.map((r) => r.toolkit_name || r.toolkit);
         return { status: 'ok', detail: `${names.length} ${names.length === 1 ? 'App' : 'Apps'}: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ' …' : ''}` };
       },
-      agency: () => {
-        const info = agencyKey();
+      agency: async () => {
+        const info = (await agencyKey());
         return info ? { status: 'ok', detail: `Agency key ${info.hint}${info.source === 'env' ? ' (env)' : ''}` } : { status: 'missing', detail: 'No Composio key' };
       },
     };
     app.services.catalogExtra = [...(app.services.catalogExtra ?? []), catalog];
 
-    app.onTick(() => void db.run('DELETE FROM composio_calls WHERE created_at < ?', new Date(Date.now() - 30 * 864e5).toISOString()));
+    app.onTick(async () => void (await db.run('DELETE FROM composio_calls WHERE created_at < ?', new Date(Date.now() - 30 * 864e5).toISOString())));
   },
 };
 

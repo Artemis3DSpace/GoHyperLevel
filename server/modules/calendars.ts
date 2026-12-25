@@ -95,19 +95,19 @@ function cleanAvailability(input: any): Availability {
   return out;
 }
 
-export function getCalendarBySlug(app: App, slug: string): CalendarRow | undefined {
-  return parseJson(app.db.get<CalendarRow>('SELECT * FROM calendars WHERE slug = ? AND active = 1', slug), ['availability', 'settings']);
+export async function getCalendarBySlug(app: App, slug: string): Promise<CalendarRow | undefined> {
+  return parseJson((await app.db.get<CalendarRow>('SELECT * FROM calendars WHERE slug = ? AND active = 1', slug)), ['availability', 'settings']);
 }
 
 /** Taken times around a day: the calendar's appointments (and shared ones) plus outside calendars. */
-export function busyFor(app: App, cal: CalendarRow, ymd: string, except?: string) {
+export async function busyFor(app: App, cal: CalendarRow, ymd: string, except?: string) {
   // A day window wide enough for any zone, with a margin for buffers.
   const from = new Date(zonedToUtc(ymd, '00:00', cal.timezone).getTime() - 864e5).toISOString();
   const to = new Date(zonedToUtc(ymd, '23:59', cal.timezone).getTime() + 864e5).toISOString();
   // Busy across the whole team's calendars that share the same owner? GHL "round robin" aside, we block per calendar
   // and also for calendars that opted into shared availability (settings.shared_group).
   const group = cal.settings.shared_group;
-  const own = app.db.all(
+  const own = (await app.db.all(
     `SELECT start_at, end_at FROM appointments
      WHERE status NOT IN ('cancelled') AND end_at > ? AND start_at < ?
      AND (calendar_id = ? ${group ? `OR calendar_id IN (SELECT id FROM calendars WHERE location_id = ? AND json_extract(settings, '$.shared_group') = ?)` : ''})`,
@@ -115,24 +115,24 @@ export function busyFor(app: App, cal: CalendarRow, ymd: string, except?: string
     to,
     cal.id,
     ...(group ? [cal.location_id, group] : []),
-  ) as { start_at: string; end_at: string }[];
+  )) as { start_at: string; end_at: string }[];
   // Busy times from connected outside calendars (Google, Outlook via iCal), if that module is on.
-  const external: { start_at: string; end_at: string }[] = app.services.externalBusy?.(cal, from, to) ?? [];
+  const external: { start_at: string; end_at: string }[] = (await app.services.externalBusy?.(cal, from, to)) ?? [];
   // A reached limit per day or week takes the whole day off the offer (`except` = an appointment that is being moved).
-  return [...own, ...external, ...limitBlocks(app, cal, ymd, except)];
+  return [...own, ...external, ...(await limitBlocks(app, cal, ymd, except))];
 }
 
-export function apptVars(app: App, appt: any, cal: CalendarRow) {
-  const loc = app.location(cal.location_id)!;
+export async function apptVars(app: App, appt: any, cal: CalendarRow) {
+  const loc = (await app.location(cal.location_id))!;
   return {
     appointment: {
       ...appt,
       start_text: formatInTz(appt.start_at, cal.timezone) + ` (${cal.timezone})`,
       manage_url: `${app.baseUrl()}/book/manage/${appt.manage_token}`,
       // Team calendars (modules/teamcal*.ts): who hosts, and the video link made for this appointment.
-      ...(app.services.teamcalVars?.(appt) ?? {}),
+      ...((await app.services.teamcalVars?.(appt)) ?? {}),
     },
-    calendar: { ...cal, meeting_location: appt.meeting_url ? `Ort/Link: ${appt.meeting_url}` : cal.settings.meeting_location ? `Ort/Link: ${cal.settings.meeting_location}` : '' },
+    calendar: { ...cal, meeting_location: appt.meeting_url ? `Location/Link: ${appt.meeting_url}` : cal.settings.meeting_location ? `Location/Link: ${cal.settings.meeting_location}` : '' },
     location: loc,
   };
 }
@@ -153,16 +153,16 @@ export interface BookInput {
 }
 
 /** Writes the appointment (slot check, contact, tags, opportunity); `finish()` sends the confirmation and fires appointment.booked. */
-export function beginBooking(app: App, cal: CalendarRow, input: BookInput) {
+export async function beginBooking(app: App, cal: CalendarRow, input: BookInput) {
   const start = new Date(input.start);
-  if (Number.isNaN(start.getTime())) throw bad('Ungültige Startzeit');
+  if (Number.isNaN(start.getTime())) throw bad('Invalid start time');
   const ymd = ymdInTz(start, cal.timezone);
   // --- team calendars (modules/teamcal*.ts): hosts, capacity, payment and question rules; they check the slot themselves
-  const prep = app.services.teamcalPrepare?.(cal, input, start) as { extra: Record<string, any>; checked: boolean } | undefined;
-  if (!prep?.checked && !input.skipCheck && !computeSlots(cal, ymd, busyFor(app, cal, ymd)).includes(start.toISOString())) {
-    throw new HttpError(409, 'Dieser Termin ist leider nicht mehr frei');
+  const prep = (await app.services.teamcalPrepare?.(cal, input, start)) as { extra: Record<string, any>; checked: boolean } | undefined;
+  if (!prep?.checked && !input.skipCheck && !computeSlots(cal, ymd, (await busyFor(app, cal, ymd))).includes(start.toISOString())) {
+    throw new HttpError(409, 'Unfortunately, this slot is no longer available');
   }
-  const { contact } = upsertContact(app, cal.location_id, input.contact, { source: `Kalender: ${cal.name}`, publicInput: input.publicInput });
+  const { contact } = (await upsertContact(app, cal.location_id, input.contact, { source: `Calendar: ${cal.name}`, publicInput: input.publicInput }));
   const appt = {
     id: id(),
     location_id: cal.location_id,
@@ -172,51 +172,51 @@ export function beginBooking(app: App, cal: CalendarRow, input: BookInput) {
     start_at: start.toISOString(),
     end_at: new Date(start.getTime() + cal.duration * 60_000).toISOString(),
     status: 'confirmed',
-    notes: str(input.notes, 'Notizen', { max: 5000 }),
-    source: input.source ?? 'Buchungsseite',
+    notes: str(input.notes, 'Notes', { max: 5000 }),
+    source: input.source ?? 'Booking page',
     manage_token: token(18),
     reminder_sent: 0,
     created_at: now(),
     ...(prep?.extra ?? {}),
     ...(input.extra ?? {}),
   };
-  app.db.insert('appointments', appt);
-  logActivity(app, cal.location_id, contact.id, 'appointment.booked', `Termin gebucht: ${formatInTz(appt.start_at, cal.timezone)}`);
-  if (cal.settings.tags?.length) addTags(app, cal.location_id, contact.id, cal.settings.tags);
+  await app.db.insert('appointments', appt);
+  await logActivity(app, cal.location_id, contact.id, 'appointment.booked', `Appointment booked: ${formatInTz(appt.start_at, cal.timezone)}`);
+  if (cal.settings.tags?.length) await addTags(app, cal.location_id, contact.id, cal.settings.tags);
   if (cal.settings.pipeline_id) {
     try {
-      createOpportunity(app, cal.location_id, { pipeline_id: cal.settings.pipeline_id, stage_id: cal.settings.stage_id, contact_id: contact.id, source: `Kalender: ${cal.name}` });
+      await createOpportunity(app, cal.location_id, { pipeline_id: cal.settings.pipeline_id, stage_id: cal.settings.stage_id, contact_id: contact.id, source: `Calendar: ${cal.name}` });
     } catch (e) {
       console.warn('[calendars] opportunity:', (e as Error).message);
     }
   }
-  const finish = () => {
+  const finish = async () => {
     // Read again: a team calendar may have added the video link since the row was written.
-    const row = app.db.get('SELECT * FROM appointments WHERE id = ?', appt.id) ?? appt;
-    const vars = { contact: contactVars(getContact(app, cal.location_id, contact.id)), ...apptVars(app, row, cal) };
+    const row = (await app.db.get('SELECT * FROM appointments WHERE id = ?', appt.id)) ?? appt;
+    const vars = { contact: contactVars((await getContact(app, cal.location_id, contact.id))), ...(await apptVars(app, row, cal)) };
     if (cal.settings.confirmation_email) {
-      void sendToContact(app, cal.location_id, {
+      void (await sendToContact(app, cal.location_id, {
         contactId: contact.id,
         channel: 'email',
         subject: render(cal.settings.confirmation_subject, vars),
         body: render(cal.settings.confirmation_body, vars),
-        source: 'Terminbestätigung',
+        source: 'Appointment confirmation',
         ignoreDnd: true,
-      });
+      }));
     }
     if (cal.settings.notify_team) {
-      void notifyTeam(app, cal.location_id, `Neuer Termin: ${appt.title}`, `${appt.title}\n${vars.appointment.start_text}\nE-Mail: ${contact.email}\nTelefon: ${contact.phone}\nNotizen: ${appt.notes}`);
+      void (await notifyTeam(app, cal.location_id, `New date: ${appt.title}`, `${appt.title}\n${vars.appointment.start_text}\nE-Mail: ${contact.email}\nTelefon: ${contact.phone}\nNotizen: ${appt.notes}`));
     }
     // meta: attribution passed through from the booking page (e.g. the A/B test visitor `ab`).
-    app.events.emit(cal.location_id, 'appointment.booked', { contactId: contact.id, appointment: { ...row, ...(app.services.teamcalPayload?.(row) ?? {}) }, calendarId: cal.id, meta: input.meta ?? {} });
+    app.events.emit(cal.location_id, 'appointment.booked', { contactId: contact.id, appointment: { ...row, ...((await app.services.teamcalPayload?.(row)) ?? {}) }, calendarId: cal.id, meta: input.meta ?? {} });
     return row;
   };
   return { appt, finish };
 }
 
-export function bookAppointment(app: App, cal: CalendarRow, input: BookInput) {
-  const b = beginBooking(app, cal, input);
-  b.finish();
+export async function bookAppointment(app: App, cal: CalendarRow, input: BookInput) {
+  const b = (await beginBooking(app, cal, input));
+  await b.finish();
   return b.appt;
 }
 
@@ -229,7 +229,7 @@ function icsFor(appt: any, cal: CalendarRow, locName: string) {
     'PRODID:-//HyperLevel//DE',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
-    // The UID suffix is the project's first name; kept stable so calendars that imported it don't duplicate events.
+    // The UID suffix is the project's first name; kept consistent so that calendars which have imported it do not't duplicate events.
     `UID:${appt.id}@private-ghl`,
     `DTSTAMP:${fmt(new Date().toISOString())}`,
     `DTSTART:${fmt(appt.start_at)}`,
@@ -244,8 +244,8 @@ function icsFor(appt: any, cal: CalendarRow, locName: string) {
     .join('\r\n');
 }
 
-function bookingPage(app: App, cal: CalendarRow, embed: boolean) {
-  const loc = app.location(cal.location_id)!;
+async function bookingPage(app: App, cal: CalendarRow, embed: boolean) {
+  const loc = (await app.location(cal.location_id))!;
   const s = cal.settings;
   const body = `
 <div class="wrap">
@@ -254,7 +254,7 @@ function bookingPage(app: App, cal: CalendarRow, embed: boolean) {
     <h1>${escapeHtml(cal.name)}</h1>
     <p class="muted">⏱ ${cal.duration} Minuten${s.meeting_location ? ` · 📍 ${escapeHtml(s.meeting_location)}` : ''}</p>
     ${cal.description ? `<p>${escapeHtml(cal.description).replace(/\n/g, '<br>')}</p>` : ''}
-    ${noscriptNotice('einen Termin zu buchen')}
+    ${noscriptNotice('to book an appointment')}
     <div id="step1">
       <div class="days" id="days"></div>
       <div class="slots" id="slots" aria-live="polite"><p class="muted">Lade freie Termine…</p></div>
@@ -263,7 +263,7 @@ function bookingPage(app: App, cal: CalendarRow, embed: boolean) {
     </div>
     <form id="step2" hidden>
       <p><strong id="chosen"></strong> <a href="#" id="back">ändern</a></p>
-      <div class="row"><div><label for="bk-first">Vorname *</label><input id="bk-first" name="first_name" required autocomplete="given-name"></div><div><label for="bk-last">Nachname</label><input id="bk-last" name="last_name" autocomplete="family-name"></div></div>
+      <div class="row"><div><label for="bk-first">Vorname *</label><input id="bk-first" name="first_name" required autocomplete="first name"></div><div><label for="bk-last">Nachname</label><input id="bk-last" name="last_name" autocomplete="surname"></div></div>
       <label for="bk-email">E-Mail *</label><input id="bk-email" name="email" type="email" required autocomplete="email">
       ${s.ask_phone ? '<label for="bk-phone">Telefon</label><input id="bk-phone" name="phone" type="tel" autocomplete="tel">' : ''}
       ${s.ask_notes ? '<label for="bk-notes">Worum geht es?</label><textarea id="bk-notes" name="notes"></textarea>' : ''}
@@ -304,7 +304,7 @@ function draw() {
     const dt = new Date(d.date + 'T12:00:00');
     b.innerHTML = dt.toLocaleDateString('de-DE', { weekday: 'short' }) + '<br>' + dt.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
     b.setAttribute('aria-pressed', String(d === sel));
-    b.setAttribute('aria-label', dt.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) + (d.slots.length ? '' : ' – keine freien Zeiten'));
+    b.setAttribute('aria-label', dt.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) + (d.slots.length ? '' : ' – no free slots'));
     b.onclick = () => { sel = d; draw(); }; $('days').appendChild(b);
   }
   $('slots').innerHTML = sel && sel.slots.length ? '' : '<p class="muted">Keine freien Zeiten an diesem Tag.</p>';
@@ -329,7 +329,7 @@ $('step2').onsubmit = async (e) => {
   if (!r.ok) { $('err').textContent = j.error || 'Fehler'; if (r.status === 409) { $('step2').hidden = true; $('step1').hidden = false; load(); } return; }
   if (CFG.redirect) { location.href = CFG.redirect; return; }
   $('step2').hidden = true; $('done').hidden = false;
-  $('done').innerHTML = '<strong>Termin gebucht! ✅</strong><br>' + $('chosen').textContent + '<br>Eine Bestätigung kommt per E-Mail. <a href="' + j.icsUrl + '">In Kalender eintragen</a>';
+  $('done').innerHTML = '<strong>Appointment booked! ✅</strong><br>' + $('chosen').textContent + '<br>Eine Bestätigung kommt per E-Mail. <a href="' + j.icsUrl + '">In Kalender eintragen</a>';
 };
 load();
 </script>`;
@@ -367,29 +367,29 @@ export const calendarsModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
-    const getCal = (locationId: string, cid: string) =>
-      parseJson(db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ? AND location_id = ?', cid, locationId), ['availability', 'settings']);
+    const getCal = async (locationId: string, cid: string) =>
+      parseJson((await db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ? AND location_id = ?', cid, locationId)), ['availability', 'settings']);
 
-    const uniqueSlug = (base: string, except?: string) => {
+    const uniqueSlug = async (base: string, except?: string) => {
       let slug = slugify(base);
-      for (let i = 2; db.get('SELECT id FROM calendars WHERE slug = ? AND id != ?', slug, except ?? ''); i++) slug = `${slugify(base)}-${i}`;
+      for (let i = 2; (await db.get('SELECT id FROM calendars WHERE slug = ? AND id != ?', slug, except ?? '')); i++) slug = `${slugify(base)}-${i}`;
       return slug;
     };
 
-    router.get('/api/calendars', 'location', (ctx) =>
-      parseRows(db.all('SELECT * FROM calendars WHERE location_id = ? ORDER BY name', ctx.locationId), ['availability', 'settings']).map((c) => ({ ...c, url: `${app.baseUrl()}/book/${c.slug}` })),
+    router.get('/api/calendars', 'location', async (ctx) =>
+      parseRows((await db.all('SELECT * FROM calendars WHERE location_id = ? ORDER BY name', ctx.locationId)), ['availability', 'settings']).map((c) => ({ ...c, url: `${app.baseUrl()}/book/${c.slug}` })),
     );
-    router.post('/api/calendars', 'location', (ctx) => {
+    router.post('/api/calendars', 'location', async (ctx) => {
       const b = ctx.body;
       const name = str(b.name, 'Name', { required: true, max: 120 });
-      const tz = b.timezone || app.location(ctx.locationId)!.timezone;
+      const tz = b.timezone || (await app.location(ctx.locationId))!.timezone;
       if (!isValidTz(tz)) throw bad('Unbekannte Zeitzone');
       const row = {
         id: id(),
         location_id: ctx.locationId,
         name,
-        slug: uniqueSlug(b.slug || name),
-        description: str(b.description, 'Beschreibung', { max: 5000 }),
+        slug: await uniqueSlug(b.slug || name),
+        description: str(b.description, 'Description', { max: 5000 }),
         duration: Math.max(5, num(b.duration, 30)),
         interval: Math.max(5, num(b.interval, num(b.duration, 30))),
         buffer: Math.max(0, num(b.buffer, 0)),
@@ -402,17 +402,17 @@ export const calendarsModule: Module = {
         settings: normalizeBookingSettings({ ...DEFAULT_SETTINGS, ...(b.settings ?? {}) }, {}, todayOf({ timezone: tz })),
         created_at: now(),
       };
-      db.insert('calendars', row);
+      await db.insert('calendars', row);
       return { ...row, url: `${app.baseUrl()}/book/${row.slug}` };
     });
-    router.patch('/api/calendars/:id', 'location', (ctx) => {
-      const cal = getCal(ctx.locationId, ctx.params.id);
+    router.patch('/api/calendars/:id', 'location', async (ctx) => {
+      const cal = (await getCal(ctx.locationId, ctx.params.id));
       if (!cal) throw notFound();
       const b = ctx.body;
       const patch: Record<string, any> = {};
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true });
-      if (b.slug !== undefined) patch.slug = uniqueSlug(b.slug, cal.id);
-      if (b.description !== undefined) patch.description = str(b.description, 'Beschreibung', { max: 5000 });
+      if (b.slug !== undefined) patch.slug = await uniqueSlug(b.slug, cal.id);
+      if (b.description !== undefined) patch.description = str(b.description, 'Description', { max: 5000 });
       for (const k of ['duration', 'interval', 'buffer', 'min_notice', 'max_days'] as const) if (b[k] !== undefined) patch[k] = Math.max(k === 'buffer' || k === 'min_notice' ? 0 : 1, num(b[k]));
       if (b.availability !== undefined) patch.availability = cleanAvailability(b.availability);
       if (b.timezone !== undefined) {
@@ -422,16 +422,16 @@ export const calendarsModule: Module = {
       if (b.color !== undefined && /^#[0-9a-f]{6}$/i.test(b.color)) patch.color = b.color;
       if (b.active !== undefined) patch.active = b.active ? 1 : 0;
       if (b.settings) patch.settings = normalizeBookingSettings({ ...cal.settings, ...b.settings }, cal.settings, todayOf({ timezone: patch.timezone ?? cal.timezone }));
-      db.update('calendars', cal.id, patch);
-      const out = getCal(ctx.locationId, cal.id)!;
+      await db.update('calendars', cal.id, patch);
+      const out = (await getCal(ctx.locationId, cal.id))!;
       return { ...out, url: `${app.baseUrl()}/book/${out.slug}` };
     });
-    router.delete('/api/calendars/:id', 'location', (ctx) => {
-      db.run('DELETE FROM calendars WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/calendars/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM calendars WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
 
-    router.get('/api/appointments', 'location', (ctx) => {
+    router.get('/api/appointments', 'location', async (ctx) => {
       const from = ctx.query.get('from') || new Date(Date.now() - 7 * 864e5).toISOString();
       const to = ctx.query.get('to') || new Date(Date.now() + 60 * 864e5).toISOString();
       const where = ['a.location_id = ?', 'a.start_at < ?', 'a.end_at > ?'];
@@ -444,29 +444,29 @@ export const calendarsModule: Module = {
         where.push('a.contact_id = ?');
         params.push(ctx.query.get('contact_id'));
       }
-      const rows = db.all(
+      const rows = (await db.all(
         `SELECT a.*, c.first_name, c.last_name, c.email, c.phone, k.name AS calendar_name, k.color AS calendar_color
          FROM appointments a LEFT JOIN contacts c ON c.id = a.contact_id JOIN calendars k ON k.id = a.calendar_id
          WHERE ${where.join(' AND ')} ORDER BY a.start_at`,
         ...params,
-      );
+      ));
       // Team calendars add the host's name, the video link and the payment state (modules/teamcal.ts).
-      return app.services.appointmentRows ? app.services.appointmentRows(rows) : rows;
+      return app.services.appointmentRows ? (await app.services.appointmentRows(rows)) : rows;
     });
     // Times come as `start`/`end` (the app) or under the record's own names `start_at`/`end_at` (what GET returns and the
     // OpenAPI description documents) – both work, on create and on change.
     const startOf = (b: any) => b.start || b.start_at;
     const endOf = (b: any) => b.end || b.end_at;
-    router.post('/api/appointments', 'location', (ctx) => {
-      const cal = getCal(ctx.locationId, String(ctx.body.calendar_id ?? ''));
-      if (!cal) throw bad('Kalender fehlt');
+    router.post('/api/appointments', 'location', async (ctx) => {
+      const cal = (await getCal(ctx.locationId, String(ctx.body.calendar_id ?? '')));
+      if (!cal) throw bad('Calendar missing');
       if (ctx.body.blocked) {
         const row = {
           id: id(),
           location_id: ctx.locationId,
           calendar_id: cal.id,
           contact_id: null,
-          title: str(ctx.body.title, 'Titel') || 'Blockiert',
+          title: str(ctx.body.title, 'Title') || 'Blockiert',
           start_at: new Date(startOf(ctx.body)).toISOString(),
           end_at: new Date(endOf(ctx.body)).toISOString(),
           status: 'blocked',
@@ -475,19 +475,19 @@ export const calendarsModule: Module = {
           manage_token: token(18),
           created_at: now(),
         };
-        db.insert('appointments', row);
+        await db.insert('appointments', row);
         return row;
       }
-      const contact = ctx.body.contact_id ? getContact(app, ctx.locationId, ctx.body.contact_id) : ctx.body.contact;
-      if (!contact) throw bad('Kontakt fehlt');
+      const contact = ctx.body.contact_id ? (await getContact(app, ctx.locationId, ctx.body.contact_id)) : ctx.body.contact;
+      if (!contact) throw bad('Contact details missing');
       return bookAppointment(app, cal, { start: startOf(ctx.body), contact: ctx.body.contact_id ? { id: ctx.body.contact_id } : contact, notes: ctx.body.notes, source: 'manuell', skipCheck: !!ctx.body.force });
     });
-    router.patch('/api/appointments/:id', 'location', (ctx) => {
-      const a = db.get('SELECT * FROM appointments WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.patch('/api/appointments/:id', 'location', async (ctx) => {
+      const a = (await db.get('SELECT * FROM appointments WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!a) throw notFound();
       const patch: Record<string, any> = {};
       if (ctx.body.status !== undefined) {
-        if (!['confirmed', 'cancelled', 'showed', 'noshow', 'blocked'].includes(ctx.body.status)) throw bad('Unbekannter Status');
+        if (!['confirmed', 'cancelled', 'showed', 'noshow', 'blocked'].includes(ctx.body.status)) throw bad('Status unknown');
         patch.status = ctx.body.status;
       }
       const startIn = startOf(ctx.body);
@@ -496,41 +496,41 @@ export const calendarsModule: Module = {
         // A new start keeps the length unless an end comes along; an end alone changes only the end.
         const start = new Date(startIn || a.start_at);
         const end = endIn ? new Date(endIn) : new Date(start.getTime() + (new Date(a.end_at).getTime() - new Date(a.start_at).getTime()));
-        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw bad('Ungültige Zeit');
-        if (end <= start) throw bad('Das Ende muss nach dem Beginn liegen');
+        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw bad('Invalid time');
+        if (end <= start) throw bad('The end must come after the beginning');
         patch.start_at = start.toISOString();
         patch.end_at = end.toISOString();
         if (startIn) patch.reminder_sent = 0;
       }
-      if (ctx.body.notes !== undefined) patch.notes = str(ctx.body.notes, 'Notizen', { max: 5000 });
-      if (ctx.body.title !== undefined) patch.title = str(ctx.body.title, 'Titel', { max: 300 });
-      db.update('appointments', a.id, patch);
-      const next = db.get('SELECT * FROM appointments WHERE id = ?', a.id)!;
+      if (ctx.body.notes !== undefined) patch.notes = str(ctx.body.notes, 'Notes', { max: 5000 });
+      if (ctx.body.title !== undefined) patch.title = str(ctx.body.title, 'Title', { max: 300 });
+      await db.update('appointments', a.id, patch);
+      const next = (await db.get('SELECT * FROM appointments WHERE id = ?', a.id))!;
       if (patch.status && patch.status !== a.status) {
-        if (a.contact_id) logActivity(app, ctx.locationId, a.contact_id, 'appointment.status_changed', `Termin: ${patch.status}`);
+        if (a.contact_id) await logActivity(app, ctx.locationId, a.contact_id, 'appointment.status_changed', `Date: ${patch.status}`);
         app.events.emit(ctx.locationId, 'appointment.status_changed', { contactId: a.contact_id, appointment: next, status: patch.status, calendarId: a.calendar_id });
       }
       if (patch.start_at && patch.start_at !== a.start_at && a.contact_id) {
-        if (a.contact_id) logActivity(app, ctx.locationId, a.contact_id, 'appointment.rescheduled', 'Termin verschoben');
+        if (a.contact_id) await logActivity(app, ctx.locationId, a.contact_id, 'appointment.rescheduled', 'Event postponed');
         app.events.emit(ctx.locationId, 'appointment.rescheduled', { contactId: a.contact_id, appointment: next, previousStart: a.start_at, calendarId: a.calendar_id });
       }
       return next;
     });
-    router.delete('/api/appointments/:id', 'location', (ctx) => {
-      db.run('DELETE FROM appointments WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/appointments/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM appointments WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
 
     // --- public booking -----------------------------------------------------
-    router.get('/book/:slug', 'public', (ctx) => {
-      const cal = getCalendarBySlug(app, ctx.params.slug);
-      if (!cal) return html(messagePage('Nicht gefunden', 'Diesen Kalender gibt es nicht (mehr).'), 404);
+    router.get('/book/:slug', 'public', async (ctx) => {
+      const cal = (await getCalendarBySlug(app, ctx.params.slug));
+      if (!cal) return html(messagePage('Not found', 'This calendar is no longer available.'), 404);
       // Team calendars (questions, payment, several hosts …) render their own server-side page.
-      const team = app.services.teamcalPage?.(cal, ctx.query.get('embed') === '1', ctx) as string | undefined;
-      return html(team ?? bookingPage(app, cal, ctx.query.get('embed') === '1'));
+      const team = (await app.services.teamcalPage?.(cal, ctx.query.get('embed') === '1', ctx)) as string | undefined;
+      return html(team ?? (await bookingPage(app, cal, ctx.query.get('embed') === '1')));
     });
-    router.get('/api/public/calendars/:slug/slots', 'public', (ctx) => {
-      const cal = getCalendarBySlug(app, ctx.params.slug);
+    router.get('/api/public/calendars/:slug/slots', 'public', async (ctx) => {
+      const cal = (await getCalendarBySlug(app, ctx.params.slug));
       if (!cal) throw notFound();
       const today = ymdInTz(new Date(), cal.timezone);
       let from = /^\d{4}-\d\d-\d\d$/.test(ctx.query.get('from') ?? '') ? ctx.query.get('from')! : today;
@@ -540,69 +540,69 @@ export const calendarsModule: Module = {
       for (let i = 0; i < days; i++) {
         const d = addDaysYmd(from, i);
         // Team calendars know their members' times (round robin: any member free, collective: all, group: seats left).
-        out.push({ date: d, slots: (app.services.teamcalSlots?.(cal, d) as string[] | undefined) ?? computeSlots(cal, d, busyFor(app, cal, d)) });
+        out.push({ date: d, slots: ((await app.services.teamcalSlots?.(cal, d)) as string[] | undefined) ?? computeSlots(cal, d, (await busyFor(app, cal, d))) });
       }
       return { timezone: cal.timezone, duration: cal.duration, days: out };
     });
-    router.post('/api/public/calendars/:slug/book', 'public', (ctx) => {
-      const cal = getCalendarBySlug(app, ctx.params.slug);
+    router.post('/api/public/calendars/:slug/book', 'public', async (ctx) => {
+      const cal = (await getCalendarBySlug(app, ctx.params.slug));
       if (!cal) throw notFound();
       const b = ctx.body;
-      if (!b.email) throw bad('E-Mail fehlt');
-      const appt = bookAppointment(app, cal, {
+      if (!b.email) throw bad('Email address missing');
+      const appt = (await bookAppointment(app, cal, {
         start: b.start,
         // `name` (one field, as the OpenAPI description offers it) is split like on every contact create.
         contact: { first_name: b.first_name, last_name: b.last_name, name: b.name, email: b.email, phone: b.phone },
         publicInput: true,
         notes: b.notes,
         meta: typeof b._ab === 'string' && /^[A-Za-z0-9]{8,40}$/.test(b._ab) ? { ab: b._ab } : undefined,
-      });
-      app.services.attribution?.capture(ctx, cal.location_id, appt.contact_id, 'booking', { attr: b._attr, page: b._page, params: b });
+      }));
+      await app.services.attribution?.capture(ctx, cal.location_id, appt.contact_id, 'booking', { attr: b._attr, page: b._page, params: b });
       return { id: appt.id, start_at: appt.start_at, manageUrl: `${app.baseUrl()}/book/manage/${appt.manage_token}`, icsUrl: `/book/ics/${appt.manage_token}` };
     });
-    router.get('/book/ics/:token', 'public', (ctx) => {
-      const a = db.get('SELECT * FROM appointments WHERE manage_token = ?', ctx.params.token);
+    router.get('/book/ics/:token', 'public', async (ctx) => {
+      const a = (await db.get('SELECT * FROM appointments WHERE manage_token = ?', ctx.params.token));
       if (!a) throw notFound();
-      const cal = parseJson(db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ?', a.calendar_id)!, ['availability', 'settings']);
-      const r = text(icsFor(a, cal, app.location(a.location_id)!.name), 'text/calendar; charset=utf-8');
+      const cal = parseJson((await db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ?', a.calendar_id))!, ['availability', 'settings']);
+      const r = text(icsFor(a, cal, (await app.location(a.location_id))!.name), 'text/calendar; charset=utf-8');
       r.headers['content-disposition'] = 'attachment; filename="termin.ics"';
       return r;
     });
-    router.get('/book/manage/:token', 'public', (ctx) => {
-      const a = db.get('SELECT * FROM appointments WHERE manage_token = ?', ctx.params.token);
-      if (!a) return html(messagePage('Nicht gefunden', 'Diesen Termin gibt es nicht.'), 404);
-      const cal = parseJson(db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ?', a.calendar_id)!, ['availability', 'settings']);
+    router.get('/book/manage/:token', 'public', async (ctx) => {
+      const a = (await db.get('SELECT * FROM appointments WHERE manage_token = ?', ctx.params.token));
+      if (!a) return html(messagePage('Not found', 'That date does not exist.'), 404);
+      const cal = parseJson((await db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ?', a.calendar_id))!, ['availability', 'settings']);
       // Cancel and reschedule with the calendar's rules (modules/teamcal-public.ts).
-      const manage = app.services.teamcalManagePage?.(a, cal, ctx) as string | undefined;
+      const manage = (await app.services.teamcalManagePage?.(a, cal, ctx)) as string | undefined;
       if (manage) return html(manage);
       const cancelled = a.status === 'cancelled';
       const body = `<div class="wrap"><div class="card">
         <h1>${escapeHtml(cal.name)}</h1>
         <p>${escapeHtml(formatInTz(a.start_at, cal.timezone))} (${escapeHtml(cal.timezone)})</p>
-        <p>Status: <strong>${cancelled ? 'abgesagt' : 'bestätigt'}</strong></p>
+        <p>Status: <strong>${cancelled ? 'abgesagt' : 'confirmed'}</strong></p>
         ${cancelled ? `<a class="btn" href="/book/${escapeHtml(cal.slug)}">Neuen Termin buchen</a>` : `${noscriptNotice('den Termin abzusagen')}<div class="row"><a class="btn secondary" href="/book/ics/${escapeHtml(a.manage_token)}">In Kalender eintragen</a><button id="cancel" class="btn">Termin absagen</button></div>`}
         <p id="msg" class="muted"></p></div></div>
-        <script>const b=document.getElementById('cancel'); if (b) b.onclick=async()=>{ if(!confirm('Termin wirklich absagen?'))return; const r=await fetch('/api/public/appointments/${escapeHtml(a.manage_token)}/cancel',{method:'POST'}); if(r.ok) location.reload(); else document.getElementById('msg').textContent='Absagen ging nicht.'; };</script>`;
-      return html(publicPage({ title: 'Termin verwalten', body, color: cal.color }));
+        <script>const b=document.getElementById('cancel'); if (b) b.onclick=async()=>{ if(!confirm('Do I really want to cancel the appointment?'))return; const r=await fetch('/api/public/appointments/${escapeHtml(a.manage_token)}/cancel',{method:'POST'}); if(r.ok) location.reload(); else document.getElementById('msg').textContent='There was no way to cancel.'; };</script>`;
+      return html(publicPage({ title: 'Manage appointments', body, color: cal.color }));
     });
-    router.post('/api/public/appointments/:token/cancel', 'public', (ctx) => {
-      const a = db.get('SELECT * FROM appointments WHERE manage_token = ?', ctx.params.token);
+    router.post('/api/public/appointments/:token/cancel', 'public', async (ctx) => {
+      const a = (await db.get('SELECT * FROM appointments WHERE manage_token = ?', ctx.params.token));
       if (!a) throw notFound();
       // Cancel rules, refund and notices of the team calendars (they also take the plain cancel link).
-      const handled = app.services.teamcalCancel?.(a, ctx);
+      const handled = (await app.services.teamcalCancel?.(a, ctx));
       if (handled) return handled;
       if (a.status !== 'cancelled') {
-        db.run(`UPDATE appointments SET status = 'cancelled' WHERE id = ?`, a.id);
-        if (a.contact_id) logActivity(app, a.location_id, a.contact_id, 'appointment.status_changed', 'Termin vom Kontakt abgesagt');
+        await db.run(`UPDATE appointments SET status = 'cancelled' WHERE id = ?`, a.id);
+        if (a.contact_id) await logActivity(app, a.location_id, a.contact_id, 'appointment.status_changed', 'Appointment cancelled by the contact');
         app.events.emit(a.location_id, 'appointment.status_changed', { contactId: a.contact_id, appointment: { ...a, status: 'cancelled' }, status: 'cancelled', calendarId: a.calendar_id });
-        void notifyTeam(app, a.location_id, `Termin abgesagt: ${a.title}`, `${a.title} wurde vom Kontakt abgesagt.`);
+        void notifyTeam(app, a.location_id, `Event cancelled: ${a.title}`, `${a.title} was cancelled by the contact.`);
       }
       return { ok: true };
     });
 
     // --- reminders ------------------------------------------------------------
     app.onTick(async () => {
-      const due = db.all(
+      const due = (await db.all(
         `SELECT a.* FROM appointments a JOIN calendars k ON k.id = a.calendar_id
          WHERE a.status = 'confirmed' AND a.reminder_sent = 0 AND a.contact_id IS NOT NULL AND a.start_at > ?
          AND COALESCE(json_extract(k.settings, '$.reminder_hours'), 0) > 0
@@ -610,13 +610,13 @@ export const calendarsModule: Module = {
          AND a.start_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || json_extract(k.settings, '$.reminder_hours') || ' hours')
          AND a.created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-10 minutes')`,
         new Date().toISOString(),
-      );
+      ));
       for (const row of due) {
         // Claimed as it is now: sending the reminders before it took a while – an appointment cancelled or moved meanwhile gets none.
-        if (!db.run(`UPDATE appointments SET reminder_sent = 1 WHERE id = ? AND status = 'confirmed' AND reminder_sent = 0 AND start_at = ?`, row.id, row.start_at).changes) continue;
-        const a = db.get<any>('SELECT * FROM appointments WHERE id = ?', row.id)!;
-        const cal = parseJson(db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ?', a.calendar_id)!, ['availability', 'settings']);
-        const vars = { contact: contactVars(getContact(app, a.location_id, a.contact_id)), ...apptVars(app, a, cal) };
+        if (!(await db.run(`UPDATE appointments SET reminder_sent = 1 WHERE id = ? AND status = 'confirmed' AND reminder_sent = 0 AND start_at = ?`, row.id, row.start_at)).changes) continue;
+        const a = (await db.get<any>('SELECT * FROM appointments WHERE id = ?', row.id))!;
+        const cal = parseJson((await db.get<CalendarRow>('SELECT * FROM calendars WHERE id = ?', a.calendar_id))!, ['availability', 'settings']);
+        const vars = { contact: contactVars((await getContact(app, a.location_id, a.contact_id))), ...(await apptVars(app, a, cal)) };
         await sendToContact(app, a.location_id, {
           contactId: a.contact_id,
           channel: 'email',

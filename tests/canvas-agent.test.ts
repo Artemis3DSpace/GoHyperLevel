@@ -30,7 +30,7 @@ beforeAll(async () => {
   board = (await t.api.post('/api/canvas', { name: 'Agenten-Board' })).data.id;
   await t.api.post('/api/users', { email: 'nur-kontakte@example.com', name: 'Nora Nur-Kontakte', password: 'geheim123', role: 'member', locations: [loc], permissions: ['contacts'] });
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('HyperLevel Agent on the canvas', () => {
   it('offers the canvas tools in their own group', () => {
@@ -62,9 +62,9 @@ describe('HyperLevel Agent on the canvas', () => {
     expect(els.elements.filter((e: any) => e.type !== 'arrow').map((e: any) => e.text)).toEqual(expect.arrayContaining(['Start', 'Prüfen']));
     expect(els.elements.find((e: any) => e.type === 'arrow')).toMatchObject({ text: 'dann' });
     // everyone watching sees a labelled agent cursor, named like the audit actor
-    expect(els.viewers).toContainEqual(expect.objectContaining({ kind: 'agent', name: 'KI-Agent (im Auftrag von Chef)' }));
+    expect(els.viewers).toContainEqual(expect.objectContaining({ kind: 'agent', name: 'AI agent (on behalf of Chef)' }));
     const audit = (await t.api.get('/api/audit?limit=20')).data.find((a: any) => String(a.route).includes('/canvas/'));
-    expect(audit).toMatchObject({ via: 'agent', actor: 'KI-Agent (im Auftrag von Chef)' });
+    expect(audit).toMatchObject({ via: 'agent', actor: 'AI agent (on behalf of Chef)' });
     // the tool card offers a link to the board
     const card = r.events.find((e) => e.type === 'tool_result' && e.id === 'tu_1');
     expect(JSON.stringify(card)).toContain(`canvas/${board}`);

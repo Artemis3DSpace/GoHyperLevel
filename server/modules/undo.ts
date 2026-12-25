@@ -70,7 +70,7 @@ export const undoModule: Module = {
 
     // Every tracked write: the "before" snapshot just ahead of the handler, the entry once it succeeded.
     app.guards.push((ctx, auth) => {
-      if (auth === 'location') journal.before(ctx);
+      if (auth === 'location') return journal.before(ctx);
     });
     app.afterWrite.push((ctx, route) => journal.after(ctx, route));
 
@@ -91,25 +91,25 @@ export const undoModule: Module = {
     router.get('/api/undo/trash', 'location', (ctx) => journal.trash(ctx, ctx.query));
 
     const mayConfigure = (ctx: Ctx) => ctx.user?.role === 'admin' || (!!ctx.user && (!ctx.user.permissions || ctx.user.permissions.includes('settings')));
-    router.get('/api/undo/settings', 'location', (ctx) => ({ retention_days: journal.retentionDays(ctx.locationId), default_days: DEFAULT_RETENTION_DAYS, can_edit: mayConfigure(ctx) }));
-    router.put('/api/undo/settings', 'location', (ctx) => {
+    router.get('/api/undo/settings', 'location', async (ctx) => ({ retention_days: (await journal.retentionDays(ctx.locationId)), default_days: DEFAULT_RETENTION_DAYS, can_edit: mayConfigure(ctx) }));
+    router.put('/api/undo/settings', 'location', async (ctx) => {
       if (!mayConfigure(ctx)) throw new HttpError(403, 'Admins and users with Settings permission only');
       const days = Math.round(num(ctx.body?.retention_days, NaN));
       if (!Number.isFinite(days) || days < 1 || days > 365) throw bad('Retention: 1 to 365 days');
-      db.run('INSERT INTO undo_settings (location_id, retention_days, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET retention_days = excluded.retention_days, updated_at = excluded.updated_at', ctx.locationId, days, now());
+      await db.run('INSERT INTO undo_settings (location_id, retention_days, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET retention_days = excluded.retention_days, updated_at = excluded.updated_at', ctx.locationId, days, now());
       return { retention_days: days, default_days: DEFAULT_RETENTION_DAYS, can_edit: true };
     });
 
     // The done list one click away: tasks (core and planner share the table) ticked off today, in the sub-account's day.
-    router.get('/api/undo/done-today', 'location', (ctx) => {
-      const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
+    router.get('/api/undo/done-today', 'location', async (ctx) => {
+      const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
       const since = zonedToUtc(ymdInTz(new Date(), tz), '00:00', tz).toISOString();
-      return db.all(
+      return (await db.all(
         `SELECT t.*, c.first_name, c.last_name, c.email FROM tasks t LEFT JOIN contacts c ON c.id = t.contact_id
          WHERE t.location_id = ? AND t.done = 1 AND t.completed_at >= ? ORDER BY t.completed_at DESC LIMIT 500`,
         ctx.locationId,
         since,
-      );
+      ));
     });
 
     router.get('/api/undo/:id/preview', 'location', (ctx) => journal.preview(ctx, ctx.params.id, ctx.query.get('single') === '1'));

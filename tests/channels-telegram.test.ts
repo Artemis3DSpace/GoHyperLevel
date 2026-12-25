@@ -50,7 +50,7 @@ beforeAll(async () => {
   await t.setup();
   loc = t.api.location;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('Telegram: pure helpers', () => {
   it('parses text, media, /start payloads and shared contacts', () => {
@@ -91,10 +91,10 @@ describe('Telegram: settings, webhook, inbox, workflows', () => {
     expect(r.status).toBe(200);
     expect(r.data).toMatchObject({ configured: true, token_set: true, bot: { username: 'malerei_bot' }, link: 'https://t.me/malerei_bot', start_tags: ['telegram-lead', 'neu'] });
     expect(JSON.stringify(r.data)).not.toContain(TOKEN);
-    const row = t.app.db.get(`SELECT secrets FROM channel_accounts WHERE location_id = ? AND channel = 'telegram'`, loc);
+    const row = (await t.app.db.get(`SELECT secrets FROM channel_accounts WHERE location_id = ? AND channel = 'telegram'`, loc));
     expect(row.secrets).toMatch(/^v1:/);
     expect(row.secrets).not.toContain('AAHdq');
-    secret = (await import('../server/services/channel-kit.js')).getAccount(t.app, loc, 'telegram')!.secrets.webhook_secret;
+    secret = (await (await import('../server/services/channel-kit.js')).getAccount(t.app, loc, 'telegram'))!.secrets.webhook_secret;
     expect(secret).toMatch(/^[\w-]{20,}$/);
     // http base URL: Telegram needs https
     r = await t.api.post('/api/settings/channels/telegram/webhook');
@@ -117,17 +117,17 @@ describe('Telegram: settings, webhook, inbox, workflows', () => {
     const r = await hook(update({ text: '/start herbst24' }));
     expect(r.status).toBe(200);
     await t.app.events.flush();
-    const c = t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND first_name = 'Tina'`, loc);
+    const c = (await t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND first_name = 'Tina'`, loc));
     expect(c).toBeTruthy();
     expect(c.source).toBe('Telegram');
     expect(JSON.parse(c.tags)).toEqual(expect.arrayContaining(['telegram', 'telegram-lead', 'neu']));
     expect(JSON.parse(c.custom).telegram).toBe('@tina_t');
     expect(fired).toMatchObject({ contactId: c.id, campaign: 'herbst24', created: true });
-    const touch = t.app.db.get('SELECT * FROM attribution_contacts WHERE contact_id = ?', c.id);
+    const touch = (await t.app.db.get('SELECT * FROM attribution_contacts WHERE contact_id = ?', c.id));
     expect(touch).toMatchObject({ first_source: 'telegram', first_medium: 'bot', first_campaign: 'herbst24' });
     const welcome = calls.find((x) => x.url.endsWith('/sendMessage'));
     expect(welcome?.body).toMatchObject({ chat_id: '555001', text: 'Hallo Tina, schön dass du da bist!' });
-    const msgs = t.app.db.all('SELECT * FROM messages WHERE contact_id = ? ORDER BY created_at', c.id);
+    const msgs = (await t.app.db.all('SELECT * FROM messages WHERE contact_id = ? ORDER BY created_at', c.id));
     expect(msgs.map((m) => [m.channel, m.direction, m.status])).toEqual([
       ['telegram', 'in', 'received'],
       ['telegram', 'out', 'sent'],
@@ -143,22 +143,22 @@ describe('Telegram: settings, webhook, inbox, workflows', () => {
     await hook(update({ photo: [{ file_id: 'AgACAgIAAxkBAAIBc2' }], caption: 'So sieht es aus' }));
     await t.app.events.flush();
     expect(inbound).toBe(2);
-    const c = t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND first_name = 'Tina'`, loc);
+    const c = (await t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND first_name = 'Tina'`, loc));
     const conv = await t.api.get(`/api/conversations?channel=telegram`);
     expect(conv.data[0]).toMatchObject({ contact_id: c.id, last_channel: 'telegram', last_message: 'So sieht es aus' });
-    const photo = t.app.db.get(`SELECT * FROM messages WHERE contact_id = ? AND channel_media IS NOT NULL AND direction = 'in'`, c.id);
+    const photo = (await t.app.db.get(`SELECT * FROM messages WHERE contact_id = ? AND channel_media IS NOT NULL AND direction = 'in'`, c.id));
     const media = await t.api.raw(`/api/messages/channels/media/${photo.id}?locationId=${loc}`, { headers: { cookie: t.api.cookie } });
     expect(media.status).toBe(200);
     expect(media.headers.get('content-type')).toBe('image/jpeg');
     expect(Buffer.from(await media.arrayBuffer()).toString()).toBe('JPEG');
     // groups stay out
-    const before = t.app.db.get('SELECT COUNT(*) n FROM messages').n;
+    const before = (await t.app.db.get('SELECT COUNT(*) n FROM messages')).n;
     await hook({ update_id: updateId++, message: { message_id: 1, date: 1, chat: { id: -100, type: 'group' }, from: { id: 9, first_name: 'G' }, text: 'hi' } });
-    expect(t.app.db.get('SELECT COUNT(*) n FROM messages').n).toBe(before);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM messages')).n).toBe(before);
   });
 
   it('replies from the inbox (text and file link), via MCP channel list and workflows', async () => {
-    const c = t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND first_name = 'Tina'`, loc);
+    const c = (await t.app.db.get(`SELECT * FROM contacts WHERE location_id = ? AND first_name = 'Tina'`, loc));
     const st = await t.api.get(`/api/messages/channels/status?contact_id=${c.id}`);
     expect(st.data.channels.telegram).toMatchObject({ configured: true, reachable: true, handle: '@tina_t' });
     let r = await t.api.post('/api/messages', { contact_id: c.id, channel: 'telegram', body: 'Ab 290 € pro Zimmer.' });

@@ -8,7 +8,7 @@ import { now } from '../core/util.js';
 
 export interface MkSettings {
   hygiene: {
-    /** This many soft bounces in a row put the address on "Nicht stören". */
+    /** This many soft bounces in a row put the address on "Do not disturb". */
     soft_bounce_limit: number;
     /** Do it automatically (hourly) – off means the dashboard only lists them. */
     auto_suppress: boolean;
@@ -58,8 +58,8 @@ export function cleanSettings(input: unknown, base: MkSettings = DEFAULTS): MkSe
   };
 }
 
-export function getSettings(app: App, locationId: string): MkSettings {
-  const row = app.db.get<{ data: string }>('SELECT data FROM mk_settings WHERE location_id = ?', locationId);
+export async function getSettings(app: App, locationId: string): Promise<MkSettings> {
+  const row = (await app.db.get<{ data: string }>('SELECT data FROM mk_settings WHERE location_id = ?', locationId));
   if (!row) return DEFAULTS;
   try {
     return cleanSettings(JSON.parse(row.data));
@@ -68,9 +68,9 @@ export function getSettings(app: App, locationId: string): MkSettings {
   }
 }
 
-export function saveSettings(app: App, locationId: string, patch: unknown): MkSettings {
-  const next = cleanSettings(patch, getSettings(app, locationId));
-  app.db.run(
+export async function saveSettings(app: App, locationId: string, patch: unknown): Promise<MkSettings> {
+  const next = cleanSettings(patch, (await getSettings(app, locationId)));
+  await app.db.run(
     `INSERT INTO mk_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
     locationId,
     JSON.stringify(next),

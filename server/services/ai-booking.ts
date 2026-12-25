@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad } from '../core/http.js';
@@ -15,7 +16,7 @@ import { slotLines } from './voice-ai.js';
  */
 
 export interface AiBookingSettings {
-  /** The website chat bot of the KI-Assistent may check free times and book ("Termin buchen"). */
+  /** The website chat bot of the KI-Assistent may check free times and book ("Book appointments"). */
   chat_bot: boolean;
   /** Calendars the AI may book (empty = every active calendar that needs no payment and has no required questions). */
   calendars: string[];
@@ -32,8 +33,8 @@ const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const validDay = (s: string) => YMD.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
-export function loadSettings(app: App, locationId: string): AiBookingSettings {
-  const row = app.db.get<{ data: string }>('SELECT data FROM ai_booking_settings WHERE location_id = ?', locationId);
+export async function loadSettings(app: App, locationId: string): Promise<AiBookingSettings> {
+  const row = (await app.db.get<{ data: string }>('SELECT data FROM ai_booking_settings WHERE location_id = ?', locationId));
   let data: Partial<AiBookingSettings> = {};
   try {
     data = row ? JSON.parse(row.data) : {};
@@ -43,29 +44,29 @@ export function loadSettings(app: App, locationId: string): AiBookingSettings {
   return { ...DEFAULT_AI_BOOKING, ...data, calendars: Array.isArray(data.calendars) ? data.calendars.filter((x) => typeof x === 'string') : [] };
 }
 
-export function cleanSettings(app: App, locationId: string, b: Record<string, unknown>, cur: AiBookingSettings): AiBookingSettings {
+export async function cleanSettings(app: App, locationId: string, b: Record<string, unknown>, cur: AiBookingSettings): Promise<AiBookingSettings> {
   const out = { ...cur };
   if (b.chat_bot !== undefined) out.chat_bot = b.chat_bot === true;
   if (b.calendars !== undefined) {
-    if (!Array.isArray(b.calendars)) throw bad('Kalender: Liste von IDs erwartet');
-    const own = new Set(app.db.all<{ id: string }>('SELECT id FROM calendars WHERE location_id = ?', locationId).map((r) => r.id));
+    if (!Array.isArray(b.calendars)) throw bad('Calendars: a list of IDs expected');
+    const own = new Set((await app.db.all<{ id: string }>('SELECT id FROM calendars WHERE location_id = ?', locationId)).map((r) => r.id));
     const ids = [...new Set(b.calendars.map(String))];
     const unknown = ids.find((x) => !own.has(x));
-    if (unknown) throw bad('Kalender nicht gefunden');
+    if (unknown) throw bad('Calendar not found');
     out.calendars = ids.slice(0, 50);
   }
   if (b.per_contact_day !== undefined) {
     const n = Math.round(Number(b.per_contact_day));
-    if (!Number.isFinite(n) || n < 1 || n > 10) throw bad('Buchungen je Kontakt und Tag: 1 bis 10');
+    if (!Number.isFinite(n) || n < 1 || n > 10) throw bad('Bookings per contact and day: 1 to 10');
     out.per_contact_day = n;
   }
   return out;
 }
 
 /** Does a calendar need the booking page (payment first, required questions)? Team-Kalender config only. */
-function needsBookingPage(app: App, calId: string): boolean {
+async function needsBookingPage(app: App, calId: string): Promise<boolean> {
   try {
-    const row = app.db.get<{ data: string }>('SELECT data FROM teamcal_config WHERE calendar_id = ?', calId);
+    const row = (await app.db.get<{ data: string }>('SELECT data FROM teamcal_config WHERE calendar_id = ?', calId));
     if (!row) return false;
     const cfg = JSON.parse(row.data);
     return (cfg.payment?.mode && cfg.payment.mode !== 'none') || (Array.isArray(cfg.questions) && cfg.questions.some((q: any) => q?.required));
@@ -75,24 +76,27 @@ function needsBookingPage(app: App, calId: string): boolean {
 }
 
 /** The calendars the AI may book in this sub-account. */
-export function bookableCalendars(app: App, locationId: string, s: AiBookingSettings = loadSettings(app, locationId)): CalendarRow[] {
-  const all = app.db.all<CalendarRow>('SELECT * FROM calendars WHERE location_id = ? AND active = 1 ORDER BY name', locationId).map((c) => parseJson(c, ['availability', 'settings']));
-  return all.filter((c) => (!s.calendars.length || s.calendars.includes(c.id)) && !needsBookingPage(app, c.id));
+export async function bookableCalendars(app: App, locationId: string, s?: AiBookingSettings): Promise<CalendarRow[]> {
+  if (s === undefined) s = (await loadSettings(app, locationId));
+  const all = (await app.db.all<CalendarRow>('SELECT * FROM calendars WHERE location_id = ? AND active = 1 ORDER BY name', locationId)).map((c) => parseJson(c, ['availability', 'settings']));
+  const out: CalendarRow[] = [];
+  for (const c of all) if ((!s.calendars.length || s.calendars.includes(c.id)) && !(await needsBookingPage(app, c.id))) out.push(c);
+  return out;
 }
 
 const spread = <T>(xs: T[], n: number): T[] => (xs.length <= n ? xs : Array.from({ length: n }, (_, i) => xs[Math.round((i * (xs.length - 1)) / (n - 1))]));
 
 /** Free start times of a day: Team-Kalender rules (round robin, collective, seats) when it is a team calendar, else the calendar's own. */
-export function slotsOfDay(app: App, cal: CalendarRow, ymd: string): string[] {
-  return (app.services.teamcalSlots?.(cal, ymd) as string[] | undefined) ?? computeSlots(cal, ymd, busyFor(app, cal, ymd));
+export async function slotsOfDay(app: App, cal: CalendarRow, ymd: string): Promise<string[]> {
+  return ((await app.services.teamcalSlots?.(cal, ymd)) as string[] | undefined) ?? computeSlots(cal, ymd, (await busyFor(app, cal, ymd)));
 }
 
 /** Days with free times from `from` on: at most `maxDays` days with up to `perDay` times each (spread over the day). */
-export function freeDays(app: App, cal: CalendarRow, from: string, days: number, perDay: number, maxDays: number): { date: string; times: string[] }[] {
+export async function freeDays(app: App, cal: CalendarRow, from: string, days: number, perDay: number, maxDays: number): Promise<{ date: string; times: string[] }[]> {
   const out: { date: string; times: string[] }[] = [];
   for (let i = 0; i < days && out.length < maxDays; i++) {
     const ymd = addDaysYmd(from, i);
-    const slots = slotsOfDay(app, cal, ymd);
+    const slots = (await slotsOfDay(app, cal, ymd));
     if (slots.length) out.push({ date: ymd, times: spread(slots, perDay).map((iso) => hmInTz(new Date(iso), cal.timezone)) });
   }
   return out;
@@ -101,11 +105,11 @@ export function freeDays(app: App, cal: CalendarRow, from: string, days: number,
 export const calLabel = (c: CalendarRow) => `Kalender „${c.name}“ (calendar_id: ${c.id}, ${c.duration} Minuten, Zeitzone ${c.timezone})`;
 
 /** The free times of the next two weeks per calendar, for a prompt. */
-export function slotsBlock(app: App, cals: CalendarRow[]): string {
-  const parts = cals.map((c) => {
-    const lines = slotLines(freeDays(app, c, ymdInTz(new Date(), c.timezone), 14, 4, 5));
+export async function slotsBlock(app: App, cals: CalendarRow[]): Promise<string> {
+  const parts = (await asyncMap(cals, async (c) => {
+    const lines = slotLines((await freeDays(app, c, ymdInTz(new Date(), c.timezone), 14, 4, 5)));
     return `${calLabel(c)}:\n${lines || 'in den nächsten 14 Tagen nichts frei'}`;
-  });
+  }));
   return `<freie_termine>\n${parts.join('\n\n')}\nWeitere Zeiten eines Tages liefert check_slots.\n</freie_termine>`;
 }
 
@@ -117,10 +121,10 @@ export function pickCalendar(cals: CalendarRow[], calendarId: unknown): Calendar
 }
 
 /** Free times of one day – or, when nothing is free, the next days that have some (text for the model plus the data). */
-export function checkSlots(app: App, cal: CalendarRow, date: string) {
+export async function checkSlots(app: App, cal: CalendarRow, date: string) {
   if (!validDay(date)) throw bad('Datum als JJJJ-MM-TT angeben');
-  const day = freeDays(app, cal, date, 1, 16, 1)[0];
-  const next = day ? [] : freeDays(app, cal, addDaysYmd(date, 1), 14, 4, 3);
+  const day = (await freeDays(app, cal, date, 1, 16, 1))[0];
+  const next = day ? [] : (await freeDays(app, cal, addDaysYmd(date, 1), 14, 4, 3));
   const text = day
     ? `Freie Zeiten in ${calLabel(cal)}:\n${slotLines([day])}`
     : `Am ${date} ist in ${calLabel(cal)} nichts frei.${next.length ? ` Nächste freie Tage:\n${slotLines(next)}` : ' In den 14 Tagen danach auch nicht.'}`;
@@ -155,15 +159,15 @@ export type BookOutcome =
   | { ok: false; error: string; text: string };
 
 /** How often AI booked for this contact in the last 24 hours, and in this sub-account in the last hour. */
-function usage(app: App, locationId: string, contactId: string | null) {
+async function usage(app: App, locationId: string, contactId: string | null) {
   const marks = AI_SOURCES.map(() => '?').join(', ');
   const day = new Date(Date.now() - 864e5).toISOString();
   const hour = new Date(Date.now() - 3600_000).toISOString();
   const perContact = contactId
-    ? app.db.get<{ n: number }>(`SELECT COUNT(*) n FROM appointments WHERE location_id = ? AND contact_id = ? AND source IN (${marks}) AND created_at > ?`, locationId, contactId, ...AI_SOURCES, day)!
+    ? (await app.db.get<{ n: number }>(`SELECT COUNT(*) n FROM appointments WHERE location_id = ? AND contact_id = ? AND source IN (${marks}) AND created_at > ?`, locationId, contactId, ...AI_SOURCES, day))!
         .n
     : 0;
-  const perLocation = app.db.get<{ n: number }>(`SELECT COUNT(*) n FROM appointments WHERE location_id = ? AND source IN (${marks}) AND created_at > ?`, locationId, ...AI_SOURCES, hour)!.n;
+  const perLocation = (await app.db.get<{ n: number }>(`SELECT COUNT(*) n FROM appointments WHERE location_id = ? AND source IN (${marks}) AND created_at > ?`, locationId, ...AI_SOURCES, hour))!.n;
   return { perContact, perLocation };
 }
 
@@ -171,8 +175,9 @@ function usage(app: App, locationId: string, contactId: string | null) {
  * Books a free slot for the AI (chat bot, agent, MCP). Failures come back as text for the model – with free alternatives – rather
  * than as an exception, so the conversation can go on.
  */
-export function bookSlot(app: App, locationId: string, r: BookRequest, s: AiBookingSettings = loadSettings(app, locationId)): BookOutcome {
-  const cals = bookableCalendars(app, locationId, s);
+export async function bookSlot(app: App, locationId: string, r: BookRequest, s?: AiBookingSettings): Promise<BookOutcome> {
+  if (s === undefined) s = (await loadSettings(app, locationId));
+  const cals = (await bookableCalendars(app, locationId, s));
   const fail = (error: string, extra = ''): BookOutcome => ({ ok: false, error, text: `Buchung nicht möglich: ${error}${extra}` });
   if (!cals.length) return fail('Für die KI ist kein Kalender freigegeben.');
   const cal = pickCalendar(cals, r.calendarId);
@@ -181,33 +186,33 @@ export function bookSlot(app: App, locationId: string, r: BookRequest, s: AiBook
   const time = String(r.time ?? '');
   if (!validDay(date)) return fail('Datum als JJJJ-MM-TT angeben.');
   if (!HM.test(time)) return fail('Uhrzeit als HH:MM angeben.');
-  const known = 'id' in r.contact && typeof r.contact.id === 'string' ? getContact(app, locationId, r.contact.id) : undefined;
+  const known = 'id' in r.contact && typeof r.contact.id === 'string' ? (await getContact(app, locationId, r.contact.id)) : undefined;
   if ('id' in r.contact && r.contact.id && !known) return fail('Kontakt nicht gefunden.');
-  const u = usage(app, locationId, known?.id ?? null);
+  const u = (await usage(app, locationId, known?.id ?? null));
   if (u.perContact >= s.per_contact_day) return fail(`Für diesen Kontakt wurden heute schon ${u.perContact} Termine von der KI gebucht – weitere Wünsche bitte an das Team übergeben.`);
   if (u.perLocation >= PER_LOCATION_HOUR) return fail('Zu viele Buchungen durch die KI in dieser Stunde – bitte an das Team übergeben.');
   const start = zonedToUtc(date, time, cal.timezone);
   try {
-    const appt = bookAppointment(app, cal, {
+    const appt = (await bookAppointment(app, cal, {
       start: start.toISOString(),
       contact: known ? { id: known.id } : r.contact,
       notes: String(r.notes ?? '').slice(0, 3000),
       source: r.source,
       publicInput: true,
-    });
+    }));
     return { ok: true, appointment: appt, calendar: cal, confirmation: confirmationText(app, appt, cal), ...links(app, appt) };
   } catch (e) {
     const msg = e instanceof HttpError && e.status === 409 ? 'Diese Zeit ist leider nicht (mehr) frei.' : (e as Error).message;
-    const alt = freeDays(app, cal, date, 7, 6, 2);
+    const alt = (await freeDays(app, cal, date, 7, 6, 2));
     return fail(msg, alt.length ? ` Freie Zeiten in ${calLabel(cal)}:\n${slotLines(alt)}` : '');
   }
 }
 
 /** The channel to confirm in: the one the contact last wrote on (falls back to e-mail, then SMS). */
-export function replyChannel(app: App, locationId: string, contact: Contact, wanted?: unknown): string | null {
+export async function replyChannel(app: App, locationId: string, contact: Contact, wanted?: unknown): Promise<string | null> {
   const ok = (c: string) => c === 'chat' || (c === 'email' ? !!contact.email : c === 'sms' ? !!contact.phone : !!(app.services.messageChannels ?? {})[c]);
   if (typeof wanted === 'string' && wanted && ok(wanted)) return wanted;
-  const last = app.db.get<{ channel: string }>(`SELECT channel FROM messages WHERE location_id = ? AND contact_id = ? AND direction = 'in' ORDER BY created_at DESC LIMIT 1`, locationId, contact.id);
+  const last = (await app.db.get<{ channel: string }>(`SELECT channel FROM messages WHERE location_id = ? AND contact_id = ? AND direction = 'in' ORDER BY created_at DESC LIMIT 1`, locationId, contact.id));
   if (last && ok(last.channel)) return last.channel;
   if (contact.email) return 'email';
   if (contact.phone) return 'sms';

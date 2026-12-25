@@ -1,3 +1,4 @@
+import { asyncFilter } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseRows } from '../core/db.js';
 import { HttpError, bad, notFound, str, type Ctx } from '../core/http.js';
@@ -13,11 +14,11 @@ import type { Tool } from './mcp.js';
  */
 
 export const ROLE_PRESETS: { key: string; name: string; description: string; permissions: Permission[]; readonly: Permission[] }[] = [
-  { key: 'sales', name: 'Sales', description: 'Contacts, deals, calendar and conversations – without settings.', permissions: ['dashboard', 'contacts', 'tasks', 'opportunities', 'calendars', 'conversations', 'payments'], readonly: ['payments'] },
+  { key: 'sales', name: 'Sales', description: 'Contacts, deals, calendar and conversations – no settings required.', permissions: ['dashboard', 'contacts', 'tasks', 'opportunities', 'calendars', 'conversations', 'payments'], readonly: ['payments'] },
   { key: 'marketing', name: 'Marketing', description: 'Campaigns, websites, forms, social media, reviews.', permissions: ['dashboard', 'campaigns', 'funnels', 'forms', 'social', 'reviews', 'contacts'], readonly: ['contacts'] },
   { key: 'support', name: 'Customer support', description: 'Inbox, tickets and contacts.', permissions: ['dashboard', 'conversations', 'helpdesk', 'contacts', 'tasks', 'calendars'], readonly: [] },
   { key: 'accounting', name: 'Accounting', description: 'Invoices and accounting, read-only contacts.', permissions: ['dashboard', 'payments', 'accounting', 'contacts'], readonly: ['contacts'] },
-  { key: 'assistant', name: 'Assistant (read-only)', description: 'Views contacts, calendars and deals, makes no changes.', permissions: ['dashboard', 'contacts', 'tasks', 'calendars', 'opportunities'], readonly: ['contacts', 'tasks', 'calendars', 'opportunities'] },
+  { key: 'assistant', name: 'Assistant (read-only)', description: 'Views contacts, calendars and deals, but makes no changes.', permissions: ['dashboard', 'contacts', 'tasks', 'calendars', 'opportunities'], readonly: ['contacts', 'tasks', 'calendars', 'opportunities'] },
 ];
 
 const sameSet = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -39,118 +40,118 @@ export const roleTemplatesModule: Module = {
     ],
     // Tasks & projects became their own area (core 004): a role with contacts keeps them, read-only where contacts were.
     ['002-tasks-area', `UPDATE role_templates SET permissions = json_insert(permissions, '$[#]', 'tasks')
-       WHERE permissions IS NOT NULL AND json_valid(permissions)
+       WHERE permissions IS NOT NULL AND json_valid(permissions) = 1
          AND EXISTS (SELECT 1 FROM json_each(role_templates.permissions) WHERE value = 'contacts')
          AND NOT EXISTS (SELECT 1 FROM json_each(role_templates.permissions) WHERE value = 'tasks');
       UPDATE role_templates SET readonly = json_insert(readonly, '$[#]', 'tasks')
-       WHERE json_valid(readonly) AND EXISTS (SELECT 1 FROM json_each(role_templates.readonly) WHERE value = 'contacts')
+       WHERE json_valid(readonly) = 1 AND EXISTS (SELECT 1 FROM json_each(role_templates.readonly) WHERE value = 'contacts')
          AND NOT EXISTS (SELECT 1 FROM json_each(role_templates.readonly) WHERE value = 'tasks');`],
   ],
   register(app: App) {
     const { db, router } = app;
-    const list = (): any[] =>
-      parseRows(db.all<any>('SELECT t.*, (SELECT COUNT(*) FROM user_role_templates u WHERE u.template_id = t.id) AS users FROM role_templates t ORDER BY t.name'), ['permissions', 'readonly']);
-    const one = (tid: string) => list().find((t) => t.id === tid);
+    const list = async (): Promise<any[]> =>
+      parseRows((await db.all<any>('SELECT t.*, (SELECT COUNT(*) FROM user_role_templates u WHERE u.template_id = t.id) AS users FROM role_templates t ORDER BY t.name')), ['permissions', 'readonly']);
+    const one = async (tid: string) => (await list()).find((t) => t.id === tid);
     const clean = (body: any, base: any = {}) => {
       const permissions = body.permissions !== undefined ? cleanPermissions(body.permissions) ?? [] : base.permissions ?? [];
-      if (!permissions.length) throw bad('Mindestens einen Bereich wählen');
+      if (!permissions.length) throw bad('Select at least one category');
       const readonly = (body.readonly !== undefined ? cleanPermissions(body.readonly) ?? [] : base.readonly ?? []).filter((p: Permission) => permissions.includes(p));
       return {
         name: body.name !== undefined || !base.id ? str(body.name, 'Name', { required: true, max: 60 }) : base.name,
-        description: body.description !== undefined ? str(body.description, 'Beschreibung', { max: 300 }) : (base.description ?? ''),
+        description: body.description !== undefined ? str(body.description, 'Description', { max: 300 }) : (base.description ?? ''),
         permissions,
         readonly,
       };
     };
     /** Sets the areas of every member who has the role (admins are skipped – they always have everything). */
-    const applyTo = (tpl: { id: string; permissions: string[] }, userIds?: string[]) => {
-      const ids = userIds ?? db.all<{ user_id: string }>('SELECT user_id FROM user_role_templates WHERE template_id = ?', tpl.id).map((r) => r.user_id);
-      for (const uid of ids) db.run("UPDATE users SET permissions = ? WHERE id = ? AND role = 'member'", JSON.stringify(tpl.permissions), uid);
+    const applyTo = async (tpl: { id: string; permissions: string[] }, userIds?: string[]) => {
+      const ids = userIds ?? (await db.all<{ user_id: string }>('SELECT user_id FROM user_role_templates WHERE template_id = ?', tpl.id)).map((r) => r.user_id);
+      for (const uid of ids) await db.run("UPDATE users SET permissions = ? WHERE id = ? AND role = 'member'", JSON.stringify(tpl.permissions), uid);
     };
 
     /** Keys manage data, not people (mcp.ts KEY_BLOCKED): a role sets members' areas, so only a logged-in admin changes roles. */
     const noKey = (ctx: Ctx) => {
-      if (ctx.viaApiKey) throw new HttpError(403, 'Rollen nur mit Anmeldung ändern – nicht mit einem Schlüssel');
+      if (ctx.viaApiKey) throw new HttpError(403, 'Change roles only by logging in – not with a key');
     };
 
-    router.get('/api/role-templates', 'admin', () => ({
-      templates: list(),
+    router.get('/api/role-templates', 'admin', async () => ({
+      templates: (await list()),
       presets: ROLE_PRESETS,
       permissions: PERMISSIONS,
-      assignments: Object.fromEntries(db.all<{ user_id: string; template_id: string }>('SELECT user_id, template_id FROM user_role_templates').map((r) => [r.user_id, r.template_id])),
+      assignments: Object.fromEntries((await db.all<{ user_id: string; template_id: string }>('SELECT user_id, template_id FROM user_role_templates')).map((r) => [r.user_id, r.template_id])),
     }));
-    router.post('/api/role-templates', 'admin', (ctx) => {
+    router.post('/api/role-templates', 'admin', async (ctx) => {
       noKey(ctx);
       const preset = ROLE_PRESETS.find((p) => p.key === ctx.body?.preset);
       const data = clean(preset ? { ...preset, ...ctx.body, permissions: ctx.body?.permissions ?? preset.permissions, readonly: ctx.body?.readonly ?? preset.readonly } : (ctx.body ?? {}));
-      if (db.get('SELECT id FROM role_templates WHERE name = ?', data.name)) throw bad('Eine Rolle mit diesem Namen gibt es schon');
+      if ((await db.get('SELECT id FROM role_templates WHERE name = ?', data.name))) throw bad('There’s already a role with that name');
       const row = { id: id(), ...data, created_at: now(), updated_at: now() };
-      db.insert('role_templates', row);
+      await db.insert('role_templates', row);
       return one(row.id);
     });
-    router.patch('/api/role-templates/:id', 'admin', (ctx) => {
+    router.patch('/api/role-templates/:id', 'admin', async (ctx) => {
       noKey(ctx);
-      const cur = one(ctx.params.id);
-      if (!cur) throw notFound('Rolle nicht gefunden');
+      const cur = (await one(ctx.params.id));
+      if (!cur) throw notFound('Role not found');
       const data = clean(ctx.body ?? {}, cur);
-      if (db.get('SELECT id FROM role_templates WHERE name = ? AND id != ?', data.name, cur.id)) throw bad('Eine Rolle mit diesem Namen gibt es schon');
-      db.tx(() => {
-        db.update('role_templates', cur.id, { ...data, updated_at: now() });
-        applyTo({ id: cur.id, permissions: data.permissions });
+      if ((await db.get('SELECT id FROM role_templates WHERE name = ? AND id != ?', data.name, cur.id))) throw bad('There’s already a role with that name');
+      await db.tx(async () => {
+        await db.update('role_templates', cur.id, { ...data, updated_at: now() });
+        await applyTo({ id: cur.id, permissions: data.permissions });
       });
       return one(cur.id);
     });
     /** Deleting a role keeps everyone's current areas – only the link (and the read-only limits) go. */
-    router.delete('/api/role-templates/:id', 'admin', (ctx) => {
+    router.delete('/api/role-templates/:id', 'admin', async (ctx) => {
       noKey(ctx);
-      if (!db.run('DELETE FROM role_templates WHERE id = ?', ctx.params.id).changes) throw notFound('Rolle nicht gefunden');
+      if (!(await db.run('DELETE FROM role_templates WHERE id = ?', ctx.params.id)).changes) throw notFound('Role not found');
       return { ok: true };
     });
-    router.post('/api/role-templates/:id/assign', 'admin', (ctx) => {
+    router.post('/api/role-templates/:id/assign', 'admin', async (ctx) => {
       noKey(ctx);
-      const tpl = one(ctx.params.id);
-      if (!tpl) throw notFound('Rolle nicht gefunden');
+      const tpl = (await one(ctx.params.id));
+      if (!tpl) throw notFound('Role not found');
       const ids: string[] = Array.isArray(ctx.body?.user_ids) ? ctx.body.user_ids.map(String) : [];
-      const members = ids.filter((u) => db.get("SELECT id FROM users WHERE id = ? AND role = 'member'", u));
-      if (!members.length) throw bad('Keine Mitglieder gewählt (Admins haben immer alle Rechte)');
-      db.tx(() => {
-        for (const u of members) db.run('INSERT INTO user_role_templates (user_id, template_id, assigned_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET template_id = excluded.template_id, assigned_at = excluded.assigned_at', u, tpl.id, now());
-        applyTo(tpl, members);
+      const members = (await asyncFilter(ids, async (u) => (await db.get("SELECT id FROM users WHERE id = ? AND role = 'member'", u))));
+      if (!members.length) throw bad('No members have been elected (admins always have full rights)');
+      await db.tx(async () => {
+        for (const u of members) await db.run('INSERT INTO user_role_templates (user_id, template_id, assigned_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET template_id = excluded.template_id, assigned_at = excluded.assigned_at', u, tpl.id, now());
+        await applyTo(tpl, members);
       });
-      return { ok: true, assigned: members.length, template: one(tpl.id) };
+      return { ok: true, assigned: members.length, template: (await one(tpl.id)) };
     });
-    router.post('/api/role-templates/unassign', 'admin', (ctx) => {
+    router.post('/api/role-templates/unassign', 'admin', async (ctx) => {
       noKey(ctx);
-      db.run('DELETE FROM user_role_templates WHERE user_id = ?', String(ctx.body?.user_id ?? ''));
+      await db.run('DELETE FROM user_role_templates WHERE user_id = ?', String(ctx.body?.user_id ?? ''));
       return { ok: true };
     });
 
     // Read-only areas: a member with a role may open them, but every write there is refused.
-    app.guards.push((ctx) => {
+    app.guards.push(async (ctx) => {
       const u = ctx.user;
       if (!u || u.role === 'admin' || ctx.method === 'GET' || ctx.method === 'HEAD' || ctx.method === 'OPTIONS') return;
       const need = requiredPermission(ctx.method, ctx.path);
       if (!need) return;
-      const row = db.get<{ readonly: string }>('SELECT t.readonly FROM user_role_templates u JOIN role_templates t ON t.id = u.template_id WHERE u.user_id = ?', u.id);
+      const row = (await db.get<{ readonly: string }>('SELECT t.readonly FROM user_role_templates u JOIN role_templates t ON t.id = u.template_id WHERE u.user_id = ?', u.id));
       if (!row) return;
       const ro = JSON.parse(row.readonly || '[]') as string[];
       if (ro.includes(need)) throw new HttpError(403, `Nur Lesezugriff auf „${PERMISSIONS[need]}“`);
     });
     // A member's areas changed by hand (Team → Bearbeiten) no longer follow the role.
-    app.afterWrite.push((ctx, route) => {
+    app.afterWrite.push(async (ctx, route) => {
       if (route.pattern !== '/api/users/:id' || ctx.method !== 'PATCH' || ctx.body?.permissions === undefined) return;
-      const link = db.get<{ permissions: string }>('SELECT t.permissions FROM user_role_templates u JOIN role_templates t ON t.id = u.template_id WHERE u.user_id = ?', ctx.params.id);
+      const link = (await db.get<{ permissions: string }>('SELECT t.permissions FROM user_role_templates u JOIN role_templates t ON t.id = u.template_id WHERE u.user_id = ?', ctx.params.id));
       if (!link) return;
       const mine = cleanPermissions(ctx.body.permissions);
-      if (!mine || !sameSet(mine, JSON.parse(link.permissions))) db.run('DELETE FROM user_role_templates WHERE user_id = ?', ctx.params.id);
+      if (!mine || !sameSet(mine, JSON.parse(link.permissions))) await db.run('DELETE FROM user_role_templates WHERE user_id = ?', ctx.params.id);
     });
 
     // --- MCP (agency only) -----------------------------------------------------------------------------------------------------------
     const TOOLS: Tool[] = [
       {
         name: 'ghl_role_templates',
-        title: 'Rollen und Rechte anzeigen',
-        description: 'Listet die eigenen Rollen (Bereiche, Nur-Lese-Bereiche, Anzahl Personen), die Vorlagen und welche Person welche Rolle hat.',
+        title: 'View roles and permissions',
+        description: 'Lists your own roles (areas, read-only areas, number of people), the templates, and which person holds which role.',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
         agencyOnly: true,

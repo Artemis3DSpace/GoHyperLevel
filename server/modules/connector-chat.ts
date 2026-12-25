@@ -67,7 +67,7 @@ export const connectorChatModule: Module = {
         const title = step.title ? render(String(step.title), vars) : undefined;
         let url = String(step.webhook_url ?? '').trim();
         if (!url) {
-          const cfg: ConnectorConfig | null = app.services.connectorConfig?.(run.location_id, service) ?? null;
+          const cfg: ConnectorConfig | null = (await app.services.connectorConfig?.(run.location_id, service)) ?? null;
           if (!cfg) throw new Error(`${LABEL[service]} is not set up in this sub-account (Apps → Direct connections).`);
           url = cfg.webhook_url;
         }

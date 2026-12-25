@@ -8,10 +8,10 @@ import type { Tool } from './mcp.js';
  */
 
 const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' } };
-const ID = { invoice_id: { type: 'string', description: 'ID der Rechnung (aus ghl_list_invoices)' } };
+const ID = { invoice_id: { type: 'string', description: 'Invoice ID (from ghl_list_invoices)' } };
 const ITEM = {
   type: 'object',
-  properties: { name: { type: 'string' }, description: { type: 'string' }, qty: { type: 'number' }, price_cents: { type: 'integer', description: 'Netto je Einheit in Cent' }, tax_rate: { type: 'number', description: 'USt in Prozent (bei Kleinunternehmer/Reverse Charge 0)' } },
+  properties: { name: { type: 'string' }, description: { type: 'string' }, qty: { type: 'number' }, price_cents: { type: 'integer', description: 'Netto je Einheit in Cent' }, tax_rate: { type: 'number', description: 'VAT as a percentage (0% for small businesses/reverse charge)' } },
   required: ['name', 'price_cents'],
   additionalProperties: false,
 };
@@ -20,19 +20,19 @@ const path = (id: string, tail = '') => `/api/invoices/${encodeURIComponent(id)}
 const TOOLS: Tool[] = [
   {
     name: 'ghl_invoice_finalise',
-    title: 'Rechnung festschreiben',
+    title: 'Set the invoice',
     description:
-      'Schreibt einen Rechnungsentwurf fest (GoBD): vergibt die nächste fortlaufende Nummer ohne Lücken, friert Positionen, Beträge und Kundendaten ein und speichert Momentaufnahme + SHA-256. Danach sind nur noch Hinweistext und Fälligkeit änderbar; eine Korrektur geht nur per Stornorechnung (ghl_invoice_cancel). Prüft Pflichtangaben (z. B. Reverse Charge braucht beide USt-IdNr. und den Hinweistext). Optional invoice_date (ISO).',
+      'Locks an invoice draft (GoBD): assigns the next sequential number without gaps, locks items, amounts and customer data, and saves a snapshot + SHA-256. Afterwards, only the reference text and due date can be changed; corrections can only be made via a cancellation invoice (ghl_invoice_cancel). Checks mandatory details (e.g. reverse charge requires both VAT numbers and the reference text). Optional invoice_date (ISO).',
     inputSchema: { type: 'object', properties: { ...LOC, ...ID, invoice_date: { type: 'string', description: 'Rechnungsdatum (ISO); Standard: heute' } }, required: ['invoice_id'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     run: (call, a) => call.api('POST', path(a.invoice_id, '/finalise'), { location: a.location_id, body: a.invoice_date ? { issued_at: a.invoice_date } : {} }),
   },
   {
     name: 'ghl_invoice_cancel',
-    title: 'Rechnung stornieren (Stornorechnung)',
+    title: 'Cancel an invoice (cancellation invoice)',
     description:
-      'Storniert eine festgeschriebene Rechnung: erzeugt eine Stornorechnung mit eigener Nummer, Verweis auf die Rechnung und negativen Beträgen; die Rechnung gilt als storniert, die Buchhaltung wird gegengebucht. Unwiderruflich – eine Rechnung wird nie „zurückgesetzt“. Entwürfe werden stattdessen gelöscht. Gibt es schon Gutschriften zur Rechnung, wird die Stornierung abgelehnt (sie würde mehr erstatten, als die Rechnung wert ist) – dann ghl_invoice_credit_note mit remainder=true. Optional reason (Grund, steht auf dem Beleg).',
-    inputSchema: { type: 'object', properties: { ...LOC, ...ID, reason: { type: 'string', description: 'Grund der Stornierung (max. 300 Zeichen)' } }, required: ['invoice_id'], additionalProperties: false },
+      'Cancels a finalised invoice: creates a credit note with its own number, a reference to the invoice and negative amounts; the invoice counts as cancelled and the books are reversed. Irreversible – an invoice is never "reset". Drafts are deleted instead. If credit notes already exist for the invoice, the cancellation is rejected (it would refund more than the invoice is worth) – then use ghl_invoice_credit_note with remainder=true. Optional reason (shown on the document).',
+    inputSchema: { type: 'object', properties: { ...LOC, ...ID, reason: { type: 'string', description: 'Reason for cancellation (max. 300 characters)' } }, required: ['invoice_id'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     run: (call, a) => call.api('POST', path(a.invoice_id, '/storno'), { location: a.location_id, body: { reason: a.reason } }),
   },
@@ -40,14 +40,14 @@ const TOOLS: Tool[] = [
     name: 'ghl_invoice_credit_note',
     title: 'Gutschrift / Rechnungskorrektur erstellen',
     description:
-      'Erstellt eine Teil-Gutschrift (Rechnungskorrektur) zu einer festgeschriebenen Rechnung. items positiv angeben (Menge × Preis netto, gutzuschreibender Betrag) – gespeichert wird negativ, mit Verweis auf die Rechnung. Standard: Entwurf; mit finalise=true gleich festschreiben (Nummer, Buchung). Die Summe aller Gutschriften darf die Rechnung nicht übersteigen. remainder=true statt items: „Restbetrag gutschreiben“ – je Steuersatz das, was noch nicht gutgeschrieben ist (so wird der Rest einer Rechnung mit Gutschriften aufgehoben; eine Stornorechnung ist dann nicht mehr möglich).',
+      'Creates a partial credit note (invoice correction) for a finalised invoice. Enter items as positive values (quantity × net price, the amount to credit) – stored as negative, with a reference to the invoice. Default: draft; with finalise=true it is finalised immediately (number, posting). The total of all credit notes must not exceed the invoice. remainder=true instead of items: "credit the remaining amount" – per tax rate, whatever has not yet been credited (this settles the remainder of an invoice with credit notes; a cancellation is then no longer possible).',
     inputSchema: {
       type: 'object',
       properties: {
         ...LOC,
         ...ID,
         items: { type: 'array', items: ITEM, minItems: 1 },
-        remainder: { type: 'boolean', description: 'Den ganzen noch nicht gutgeschriebenen Rest gutschreiben (statt items)' },
+        remainder: { type: 'boolean', description: 'Credit the entire remaining amount that has not yet been credited (instead of items)' },
         reason: { type: 'string' },
         finalise: { type: 'boolean', description: 'Gleich festschreiben (Standard: nein, Entwurf)' },
       },
@@ -63,9 +63,9 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_invoice_record_payment',
-    title: 'Zahlung (auch Teilzahlung) erfassen',
-    description: 'Erfasst einen Zahlungseingang auf einer festgeschriebenen Rechnung. Ohne amount_cents wird der offene Betrag bezahlt. Teilzahlungen lassen die Rechnung „teilweise bezahlt“; bei 0 offen ist sie bezahlt (invoice.paid). skonto=true: der Kunde hat Skonto abgezogen – der Rest bis zum offenen Betrag gilt als Skonto (nur innerhalb der Frist und bis zum vereinbarten Prozentsatz).',
-    inputSchema: { type: 'object', properties: { ...LOC, ...ID, amount_cents: { type: 'integer' }, paid_at: { type: 'string', description: 'ISO-Datum der Zahlung' }, method: { type: 'string' }, note: { type: 'string' }, skonto: { type: 'boolean' } }, required: ['invoice_id'], additionalProperties: false },
+    title: 'Record a payment (including partial payments)',
+    description: 'Records a payment received on a finalised invoice. Without amount_cents, the open amount is paid. Partial payments leave the invoice "partially paid"; at 0 open it is paid (invoice.paid). skonto=true: the customer deducted a discount – the rest up to the open amount counts as the discount (only within the period and up to the agreed percentage).',
+    inputSchema: { type: 'object', properties: { ...LOC, ...ID, amount_cents: { type: 'integer' }, paid_at: { type: 'string', description: 'ISO payment date' }, method: { type: 'string' }, note: { type: 'string' }, skonto: { type: 'boolean' } }, required: ['invoice_id'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     run: (call, a) => {
       const { location_id, invoice_id, ...body } = a;
@@ -74,17 +74,17 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_invoice_xrechnung',
-    title: 'XRechnung (E-Rechnung) erzeugen',
+    title: 'Generate an XRechnung (e-invoice)',
     description:
-      'Erzeugt die XRechnung 3.0 (EN 16931) einer festgeschriebenen Rechnung oder Gutschrift als XML – syntax cii (UN/CEFACT, Standard) oder ubl (UBL 2.1) – prüft sie gegen die eigenen EN-16931-Regeln und archiviert sie unveränderlich (SHA-256, Aufbewahrung 8 Jahre). Fehlen Angaben (z. B. Telefonnummer des Absenders, IBAN, Kunden-Anschrift/E-Mail), kommt eine verständliche Fehlermeldung. Kein Ersatz für den offiziellen KoSIT-Validator vor dem ersten produktiven Versand.',
+      'Generates the XRechnung 3.0 (EN 16931) version of a standardised invoice or credit note in XML – using the cii syntax (UN/CEFACT, standard) or UBL (UBL 2.1) – checks it against its own EN 16931 rules and archives it in an unalterable format (SHA-256, retention period 8 years). If any details are missing (e.g. sender’s telephone number, IBAN, customer’s address/email), a clear error message is displayed. This is no substitute for the official KoSIT validator prior to the first production dispatch.',
     inputSchema: { type: 'object', properties: { ...LOC, ...ID, syntax: { type: 'string', enum: ['cii', 'ubl'] } }, required: ['invoice_id'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `${path(a.invoice_id, '/xrechnung')}?format=json&syntax=${a.syntax === 'ubl' ? 'ubl' : 'cii'}`, { location: a.location_id }),
   },
   {
     name: 'ghl_quote_to_invoice',
-    title: 'Angebot in Rechnung umwandeln',
-    description: 'Macht aus einem versendeten oder angenommenen Angebot einen Rechnungsentwurf mit Verweis auf das Angebot (Positionen, Kunde, Hinweise werden übernommen). inv_type: standard, partial (Abschlagsrechnung) oder final (Schlussrechnung). Der Entwurf hat noch keine Nummer – ghl_invoice_finalise schreibt ihn fest.',
+    title: 'Convert quote to invoice',
+    description: 'Converts a sent or accepted quotation into a draft invoice with a reference to the quotation (items, customer and notes are carried over). inv_type: standard, partial (partial invoice) or final (final invoice). The draft does not yet have a number – ghl_invoice_finalise assigns one to it.',
     inputSchema: { type: 'object', properties: { ...LOC, quote_id: { type: 'string' }, inv_type: { type: 'string', enum: ['standard', 'partial', 'final'] } }, required: ['quote_id'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     run: (call, a) => call.api('POST', path(a.quote_id, '/convert'), { location: a.location_id, body: { inv_type: a.inv_type } }),

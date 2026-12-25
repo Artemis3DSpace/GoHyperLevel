@@ -145,13 +145,13 @@ let aiCalls: any[] = [];
 let aiOn = false;
 
 const day = (offset: number) => new Date(Date.now() + offset * 864e5).toISOString();
-const crmCount = () => t.app.db.get<{ n: number }>('SELECT (SELECT COUNT(*) FROM opportunities) + (SELECT COUNT(*) FROM contacts) + (SELECT COUNT(*) FROM tasks) + (SELECT COUNT(*) FROM messages) + (SELECT COUNT(*) FROM invoices) + (SELECT COUNT(*) FROM audit_log) AS n')!.n;
+const crmCount = async () => (await t.app.db.get<{ n: number }>('SELECT (SELECT COUNT(*) FROM opportunities) + (SELECT COUNT(*) FROM contacts) + (SELECT COUNT(*) FROM tasks) + (SELECT COUNT(*) FROM messages) + (SELECT COUNT(*) FROM invoices) + (SELECT COUNT(*) FROM audit_log) AS n'))!.n;
 
 beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
   A = t.api.location;
-  me = t.app.db.get<{ id: string }>("SELECT id FROM users WHERE email = 'chef@example.com'")!.id;
+  me = (await t.app.db.get<{ id: string }>("SELECT id FROM users WHERE email = 'chef@example.com'"))!.id;
   B = (await t.api.post('/api/locations', { name: 'Zweite Firma' })).data.id;
   t.app.services.pushNotify = async (p: any) => {
     pushes.push(p);
@@ -161,7 +161,7 @@ beforeAll(async () => {
   t.app.services.aiReady = (loc: string) => (aiOn ? null : realReady(loc));
   t.app.services.aiRun = async (input: any) => {
     aiCalls.push(input);
-    t.app.db.insert('ai_calls', { id: `c${Math.random()}`, location_id: input.locationId, purpose: input.purpose, model: 'm', status: 'ok', input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_micros: 0, ms: 1, user_id: input.userId, error: '', created_at: new Date().toISOString() });
+    await t.app.db.insert('ai_calls', { id: `c${Math.random()}`, location_id: input.locationId, purpose: input.purpose, model: 'm', status: 'ok', input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_micros: 0, ms: 1, user_id: input.userId, error: '', created_at: new Date().toISOString() });
     const next = answers.shift();
     if (next === undefined) throw new Error('keine Antwort vorbereitet');
     return { text: typeof next === 'string' ? next : JSON.stringify(next), model: 'fake', stopReason: 'end', usage: {}, ms: 1, costMicros: 0 };
@@ -171,15 +171,15 @@ beforeAll(async () => {
   const task = await t.api.post('/api/tasks', { title: 'Angebot nachfassen', due_at: day(-3), contact_id: contact.id });
   expect(task.status, JSON.stringify(task.data)).toBe(200);
   const inv = (await t.api.post('/api/invoices', { contact_id: contact.id, items: [{ name: 'Beratung', qty: 1, price_cents: 120000, tax_rate: 0 }] })).data;
-  t.app.db.run("UPDATE invoices SET status = 'sent', number = 'RE-1001', due_at = ? WHERE id = ?", day(-12).slice(0, 10), inv.id);
-  t.app.db.insert('conversations', { id: 'conv-a', location_id: A, contact_id: contact.id, unread: 2, last_message: 'Wann kommt das Angebot?', last_message_at: day(-1.5), created_at: day(-2) });
+  await t.app.db.run("UPDATE invoices SET status = 'sent', number = 'RE-1001', due_at = ? WHERE id = ?", day(-12).slice(0, 10), inv.id);
+  await t.app.db.insert('conversations', { id: 'conv-a', location_id: A, contact_id: contact.id, unread: 2, last_message: 'Wann kommt das Angebot?', last_message_at: day(-1.5), created_at: day(-2) });
   const pipe = (await t.api.post('/api/pipelines', { name: 'Vertrieb', stages: [{ name: 'Neu' }] })).data;
   const deal = (await t.api.post('/api/opportunities', { pipeline_id: pipe.id, name: 'Website-Relaunch', value: 8000, contact_id: contact.id })).data;
-  t.app.db.run('UPDATE opportunities SET updated_at = ?, stage_changed_at = ? WHERE id = ?', day(-30), day(-30), deal.id);
+  await t.app.db.run('UPDATE opportunities SET updated_at = ?, stage_changed_at = ? WHERE id = ?', day(-30), day(-30), deal.id);
   // B: only a deal
   const pipeB = (await t.api.post('/api/pipelines', { name: 'B', stages: [{ name: 'Neu' }] }, { 'x-location-id': B })).data;
   const dealB = (await t.api.post('/api/opportunities', { pipeline_id: pipeB.id, name: 'Beta-Geheim-Deal', value: 5000, contact: { email: 'b@example.com', first_name: 'Bert' } }, { 'x-location-id': B })).data;
-  t.app.db.run('UPDATE opportunities SET updated_at = ?, stage_changed_at = ? WHERE id = ?', day(-30), day(-30), dealB.id);
+  await t.app.db.run('UPDATE opportunities SET updated_at = ?, stage_changed_at = ? WHERE id = ?', day(-30), day(-30), dealB.id);
   await t.api.post('/api/users', { email: 'nur-a@example.com', name: 'Mia Member', password: 'passwort-12345', role: 'member', locations: [A], permissions: null });
   member = client(t.base, { 'x-pghl': '1' });
   await member('POST', '/api/auth/login', { email: 'nur-a@example.com', password: 'passwort-12345' });
@@ -187,7 +187,7 @@ beforeAll(async () => {
   noMoney = client(t.base, { 'x-pghl': '1' });
   await noMoney('POST', '/api/auth/login', { email: 'ohne-geld@example.com', password: 'passwort-12345' });
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(() => {
   pushes = [];
   answers = [];
@@ -236,29 +236,29 @@ describe('settings per person and sub-account', () => {
     // the agent panel's built-in agent goes by the same name and avatar
     expect((await t.api.get('/api/agent/bootstrap')).data.default_agent).toMatchObject({ name: 'Jarvis', emoji: '🤖' });
     // the tone reaches the agent's prompt in the chat as well, the focus role only in focus mode
-    const extras = (source: string) => (t.app.services.agentPromptExtras as ((i: any) => string)[]).map((f) => f({ user: { id: me, name: 'Chef', role: 'admin', locations: [] }, locationId: A, automatic: false, source })).join('\n');
-    expect(extras('chat')).toContain('siezt');
-    expect(extras('chat')).not.toContain('Fokus-Modus mit Companion');
-    expect(extras('focus')).toContain('„Jarvis“');
+    const extras = async (source: string) => (await Promise.all((t.app.services.agentPromptExtras as ((i: any) => string | Promise<string>)[]).map((f) => f({ user: { id: me, name: 'Chef', role: 'admin', locations: [] }, locationId: A, automatic: false, source })))).join('\n');
+    expect(await extras('chat')).toContain('siezt');
+    expect(await extras('chat')).not.toContain('Fokus-Modus mit Companion');
+    expect(await extras('focus')).toContain('„Jarvis“');
     await t.api.put('/api/companion/prefs', { name: '', avatar: '', tone: 'neutral' });
     await t.api.put('/api/companion/defaults', { name: '', avatar: '' });
     await t.api.put('/api/companion/agency-defaults', { name: '' });
     expect((await t.api.get('/api/companion/prefs')).data.name).toBe('Assistent');
   });
 
-  it('teaches the agent its companion role only in focus-mode runs', () => {
-    const extras = (t.app.services.agentPromptExtras as ((i: any) => string)[]).map((f) => f({ user: { id: me, name: 'Chef', role: 'admin', locations: [] }, locationId: A, automatic: false, source: 'focus' })).join('\n');
+  it('teaches the agent its companion role only in focus-mode runs', async () => {
+    const extras = (await Promise.all((t.app.services.agentPromptExtras as ((i: any) => string | Promise<string>)[]).map((f) => f({ user: { id: me, name: 'Chef', role: 'admin', locations: [] }, locationId: A, automatic: false, source: 'focus' })))).join('\n');
     expect(extras).toContain('Fokus-Modus mit Companion');
     expect(extras).toContain('„Assistent“');
     expect(extras).toContain('keine Bestätigung');
-    const chat = (t.app.services.agentPromptExtras as ((i: any) => string)[]).map((f) => f({ user: { id: me, name: 'Chef', role: 'admin', locations: [] }, locationId: A, automatic: false, source: 'chat' })).join('\n');
+    const chat = (await Promise.all((t.app.services.agentPromptExtras as ((i: any) => string | Promise<string>)[]).map((f) => f({ user: { id: me, name: 'Chef', role: 'admin', locations: [] }, locationId: A, automatic: false, source: 'chat' })))).join('\n');
     expect(chat).not.toContain('Fokus-Modus mit Companion');
   });
 });
 
 describe('GET /api/companion/briefing ("Was brennt?")', () => {
   it('ranks what burns from the viewer’s own data, with steps for the agent and live tiles – without AI', async () => {
-    const before = crmCount();
+    const before = (await crmCount());
     const r = await t.api.get('/api/companion/briefing');
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data.source).toBe('rules');
@@ -280,7 +280,7 @@ describe('GET /api/companion/briefing ("Was brennt?")', () => {
     expect(r.data.tiles.length).toBeGreaterThan(0);
     for (const x of r.data.tiles) expect(x.data.view.kind, x.type).toBeTruthy();
     expect(JSON.stringify(r.data)).not.toContain('Beta-Geheim-Deal');
-    expect(crmCount()).toBe(before);
+    expect((await crmCount())).toBe(before);
     expect(aiCalls).toHaveLength(0);
   });
 
@@ -313,24 +313,24 @@ describe('GET /api/companion/briefing ("Was brennt?")', () => {
     // rules only on request, and over the daily cap
     await t.api.get('/api/companion/briefing?rules=1');
     expect(aiCalls).toHaveLength(2);
-    for (let i = 0; i < 24; i++) t.app.db.insert('ai_calls', { id: `cap${i}`, location_id: A, purpose: 'companion', model: 'm', status: 'ok', input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_micros: 0, ms: 1, user_id: me, error: '', created_at: new Date().toISOString() });
+    for (let i = 0; i < 24; i++) await t.app.db.insert('ai_calls', { id: `cap${i}`, location_id: A, purpose: 'companion', model: 'm', status: 'ok', input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_micros: 0, ms: 1, user_id: me, error: '', created_at: new Date().toISOString() });
     expect((await t.api.get('/api/companion/briefing')).data.source).toBe('rules');
     expect(aiCalls).toHaveLength(2);
-    t.app.db.run("DELETE FROM ai_calls WHERE purpose = 'companion'");
+    await t.app.db.run("DELETE FROM ai_calls WHERE purpose = 'companion'");
   });
 });
 
 describe('proactive check-ins', () => {
   const runDue = (iso: string) => t.app.services.companion.runDue(new Date(iso)) as Promise<number>;
-  const checkins = () => t.app.db.all<any>('SELECT * FROM companion_checkins WHERE user_id = ? ORDER BY created_at', me);
+  const checkins = async () => (await t.app.db.all<any>('SELECT * FROM companion_checkins WHERE user_id = ? ORDER BY created_at', me));
 
   it('sends one when due, waits out the interval, skips an unchanged one and respects the quiet hours', async () => {
-    t.app.db.run('DELETE FROM companion_checkins');
+    await t.app.db.run('DELETE FROM companion_checkins');
     await t.api.put('/api/companion/prefs', { tz: 'Europe/Berlin', checkin: { mode: 'interval', minutes: 60, only_changed: true } });
-    const before = crmCount();
+    const before = (await crmCount());
     // 10:00 Berlin
     expect(await runDue('2026-07-14T08:00:00Z')).toBe(1);
-    expect(checkins()).toHaveLength(1);
+    expect((await checkins())).toHaveLength(1);
     expect(pushes).toHaveLength(1);
     expect(pushes[0]).toMatchObject({ kind: 'checkin', userIds: [me], locationId: A });
     expect(pushes[0].url).toMatch(/^\/app\/focus\?checkin=/);
@@ -345,17 +345,17 @@ describe('proactive check-ins', () => {
     expect(await runDue('2026-07-14T10:02:00Z')).toBe(1);
     // 23:00 Berlin: quiet hours
     const contact = (await t.api.post('/api/contacts', { first_name: 'Nacht', email: 'nacht@example.com' })).data;
-    t.app.db.insert('conversations', { id: 'conv-night', location_id: A, contact_id: contact.id, unread: 1, last_message: 'Hallo?', last_message_at: day(-3), created_at: day(-3) });
+    await t.app.db.insert('conversations', { id: 'conv-night', location_id: A, contact_id: contact.id, unread: 1, last_message: 'Hallo?', last_message_at: day(-3), created_at: day(-3) });
     expect(await runDue('2026-07-14T21:00:00Z')).toBe(0);
-    expect(checkins()).toHaveLength(2);
+    expect((await checkins())).toHaveLength(2);
     // no CRM data was written by any of it: only the test's own task and contact (each with its audit entry)
-    expect(crmCount()).toBe(before + 4);
-    t.app.db.run("DELETE FROM conversations WHERE id = 'conv-night'");
+    expect((await crmCount())).toBe(before + 4);
+    await t.app.db.run("DELETE FROM conversations WHERE id = 'conv-night'");
   });
 
   it('fixed times: once per slot in the person’s time zone; weekdays only', async () => {
-    t.app.db.run('DELETE FROM companion_checkins');
-    t.app.db.run('UPDATE companion_prefs SET last_eval_at = NULL, last_sig = ? WHERE user_id = ?', '', me);
+    await t.app.db.run('DELETE FROM companion_checkins');
+    await t.app.db.run('UPDATE companion_prefs SET last_eval_at = NULL, last_sig = ? WHERE user_id = ?', '', me);
     await t.api.put('/api/companion/prefs', { tz: 'America/New_York', checkin: { mode: 'daily', times: ['08:30'], weekdays_only: true, only_changed: false } });
     // 08:30 Berlin is 02:30 in New York: nothing
     expect(await runDue('2026-07-14T06:31:00Z')).toBe(0);
@@ -364,7 +364,7 @@ describe('proactive check-ins', () => {
     expect(await runDue('2026-07-14T12:45:00Z')).toBe(0);
     // Saturday 08:31 New York
     expect(await runDue('2026-07-18T12:31:00Z')).toBe(0);
-    expect(checkins()).toHaveLength(1);
+    expect((await checkins())).toHaveLength(1);
   });
 
   it('lists, opens (tiles read again) and marks check-ins; "Jetzt ausprobieren" stores one at once; others cannot see them', async () => {
@@ -412,7 +412,7 @@ describe('MCP tool ghl_briefing', () => {
   });
 
   it('returns the hotspots and next steps of the key’s sub-account – and nothing of another', async () => {
-    const before = crmCount();
+    const before = (await crmCount());
     const r = await mcp('ghl_briefing', { location_id: A }, keyA);
     expect(r.isError, r.text).toBe(false);
     expect(r.data).toMatchObject({ source: 'rules', link: '/app/focus' });
@@ -420,7 +420,7 @@ describe('MCP tool ghl_briefing', () => {
     expect(r.data.hotspots[0].link).toMatch(/^\/app\//);
     const other = await mcp('ghl_briefing', { location_id: B }, keyA);
     expect(other.isError).toBe(true);
-    expect(crmCount()).toBe(before);
+    expect((await crmCount())).toBe(before);
   });
 });
 
@@ -430,27 +430,27 @@ describe('the agent in focus mode', () => {
     retry.ms = 1;
     t.app.services.agentFetch = model.fetch;
     expect((await t.api.post('/api/ai-connections', { provider: 'anthropic', api_key: 'sk-ant-api03-companiontest-abcdefghijklmnopqrstuvwxyz', models: { text: 'claude-sonnet-5-5' } })).status).toBe(200);
-    const anna = t.app.db.get<{ id: string }>("SELECT id FROM contacts WHERE email = 'anna@example.com'")!.id;
-    const sent = () => t.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM messages WHERE contact_id = ? AND direction = 'out'", anna)!.n;
+    const anna = (await t.app.db.get<{ id: string }>("SELECT id FROM contacts WHERE email = 'anna@example.com'"))!.id;
+    const sent = async () => (await t.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM messages WHERE contact_id = ? AND direction = 'out'", anna))!.n;
     model.reply(sse(anthropicSse([{ type: 'text', text: 'Ich schreibe Anna.' }, { type: 'tool_use', id: 'tu_s', name: 'ghl_send_message', input: { contact_id: anna, channel: 'email', subject: 'Angebot', body: 'Kommt morgen.' } }])));
     const r = await t.api.post('/api/agent/chat', { message: 'Schreib Anna, dass das Angebot morgen kommt', source: 'focus' });
     const ev = events(r.data);
     const card = ev.find((e) => e.type === 'confirm');
     expect(card).toMatchObject({ tool: 'ghl_send_message', klass: 'sensitive' });
     expect(ev.find((e) => e.type === 'done')).toMatchObject({ status: 'awaiting' });
-    expect(sent()).toBe(0);
-    const conv = t.app.db.get<any>('SELECT * FROM agent_conversations WHERE id = ?', card.conversation_id ?? ev.find((e) => e.type === 'start').conversation_id);
+    expect((await sent())).toBe(0);
+    const conv = (await t.app.db.get<any>('SELECT * FROM agent_conversations WHERE id = ?', card.conversation_id ?? ev.find((e) => e.type === 'start').conversation_id));
     expect(conv.source).toBe('focus');
     expect(JSON.stringify(model.calls[0].body.system)).toContain('Fokus-Modus mit Companion');
     // whatever the person says next is a new message – it rejects the waiting action, it never runs it
     model.reply(sse(anthropicSse([{ type: 'text', text: 'Okay, ich schicke nichts.' }])));
     await t.api.post('/api/agent/chat', { conversation_id: conv.id, message: 'ja', source: 'focus' });
-    expect(sent()).toBe(0);
-    expect(t.app.db.get<any>('SELECT status FROM agent_pending WHERE id = ?', card.pending_id).status).toBe('expired');
+    expect((await sent())).toBe(0);
+    expect((await t.app.db.get<any>('SELECT status FROM agent_pending WHERE id = ?', card.pending_id)).status).toBe('expired');
     // an unknown source is an ordinary chat
     model.reply(sse(anthropicSse([{ type: 'text', text: 'Hallo.' }])));
     const other = events((await t.api.post('/api/agent/chat', { message: 'Hallo', source: 'hacker' })).data);
-    expect(t.app.db.get<any>('SELECT source FROM agent_conversations WHERE id = ?', other.find((e) => e.type === 'start').conversation_id).source).toBe('chat');
+    expect((await t.app.db.get<any>('SELECT source FROM agent_conversations WHERE id = ?', other.find((e) => e.type === 'start').conversation_id)).source).toBe('chat');
     expect(JSON.stringify(model.calls.at(-1)!.body.system)).not.toContain('Fokus-Modus mit Companion');
   });
 });

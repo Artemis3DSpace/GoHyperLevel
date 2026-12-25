@@ -41,7 +41,7 @@ let B = '';
 let googleA = '';
 let openaiA = '';
 let googleB = '';
-const speak = (body: Record<string, unknown>) => t.api.post('/api/voice/speak?format=json', { text: 'Guten Abend, alles ruhig.', ...body });
+const speak = async (body: Record<string, unknown>) => (await t.api.post('/api/voice/speak?format=json', { text: 'Guten Abend, alles ruhig.', ...body }));
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -57,7 +57,7 @@ beforeAll(async () => {
   // the sub-account's own voice is OpenAI "onyx"
   expect((await t.api.put('/api/voice/settings', { tts: { connection_id: openaiA, voice: 'onyx' } })).status).toBe(200);
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(() => {
   seen.length = 0;
   t.api.setLocation(A);
@@ -109,7 +109,7 @@ describe('POST /api/voice/speak with the companion’s voice', () => {
     // a provider without a connection here: 409 with what to do (the browser then speaks)
     const none = await speak({ provider: 'elevenlabs' });
     expect(none.status).toBe(409);
-    expect(none.data.error).toMatch(/KI-Anbieter/);
+    expect(none.data.error).toMatch(/KI-Anbieter|AI providers/);
     expect(seen).toHaveLength(0);
     // the other sub-account uses its own Google connection
     t.api.setLocation(B);
@@ -118,10 +118,10 @@ describe('POST /api/voice/speak with the companion’s voice', () => {
   });
 
   it('counts the usage like every spoken reply', async () => {
-    const calls = () => t.app.db.get<{ n: number }>("SELECT COALESCE(SUM(calls), 0) AS n FROM voice_usage WHERE location_id = ? AND kind = 'tts'", A)!.n;
-    const before = calls();
+    const calls = async () => (await t.app.db.get<{ n: number }>("SELECT COALESCE(SUM(calls), 0) AS n FROM voice_usage WHERE location_id = ? AND kind = 'tts'", A))!.n;
+    const before = (await calls());
     await speak({ provider: 'google_speech', voice: 'en-GB-Neural2-B' });
-    expect(calls()).toBe(before + 1);
+    expect((await calls())).toBe(before + 1);
   });
 
   it('tells the browser which connections can speak (for the companion’s picker, no settings right needed)', async () => {

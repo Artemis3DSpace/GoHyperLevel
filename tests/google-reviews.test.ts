@@ -65,7 +65,7 @@ describe('Google reviews', () => {
     expect(r.status).toBe(200);
     expect(r.data).toMatchObject({ api_key: '••••••', api_key_set: true, place_id: PLACE, sync: { rating: 4.5, total: 12, created: 2, new: 0 } });
     expect(JSON.stringify((await t.api.get('/api/google-reviews/settings')).data)).not.toContain(KEY);
-    expect(t.app.db.get('SELECT api_key FROM google_places WHERE location_id = ?', loc)!.api_key).toMatch(/^v1:/);
+    expect((await t.app.db.get('SELECT api_key FROM google_places WHERE location_id = ?', loc))!.api_key).toMatch(/^v1:/);
     expect(requests[0].url).toBe(`https://places.googleapis.com/v1/places/${PLACE}?languageCode=de`);
     expect(requests[0].headers['X-Goog-Api-Key']).toBe(KEY);
     expect(requests[0].headers['X-Goog-FieldMask']).toMatch(/rating.*userRatingCount.*reviews/);
@@ -87,7 +87,7 @@ describe('Google reviews', () => {
     expect(got.map((e) => e.data.rating).sort()).toEqual([2, 5]);
     const low = got.find((e) => e.data.rating === 2)!;
     expect(low.data).toMatchObject({ contactId: contact.id, author: 'Karl Kritisch', low: true, link: 'https://www.google.com/maps/reviews/data=R3' });
-    expect(t.app.db.all('SELECT review_key, notified FROM google_reviews WHERE location_id = ? ORDER BY review_key', loc).map((x) => [x.review_key.split('/').pop(), x.notified])).toEqual([
+    expect((await t.app.db.all('SELECT review_key, notified FROM google_reviews WHERE location_id = ? ORDER BY review_key', loc)).map((x) => [x.review_key.split('/').pop(), x.notified])).toEqual([
       ['R1', 0],
       ['R2', 0],
       ['R3', 1],
@@ -106,7 +106,7 @@ describe('Google reviews', () => {
   it('starts workflows with the trigger "Neue Google-Bewertung" filtered by stars', async () => {
     const wf = (await t.api.post('/api/workflows', { name: 'Kritik', trigger: { type: 'google_review.received', config: { max_rating: 3 } }, steps: [{ type: 'add_tag', tags: ['google-kritik'] }] })).data;
     await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' });
-    const contact = t.app.db.get(`SELECT id FROM contacts WHERE first_name = 'Karl'`)!;
+    const contact = (await t.app.db.get(`SELECT id FROM contacts WHERE first_name = 'Karl'`))!;
     t.app.events.emit(loc, 'google_review.received', { contactId: contact.id, rating: 5 });
     await t.app.events.flush();
     expect((await t.api.get(`/api/contacts/${contact.id}`)).data.tags).not.toContain('google-kritik');
@@ -119,7 +119,7 @@ describe('Google reviews', () => {
     requests.length = 0;
     await t.app.tick();
     expect(requests).toHaveLength(0); // synced a moment ago
-    t.app.db.run('UPDATE google_places SET last_sync_at = ? WHERE location_id = ?', new Date(Date.now() - 25 * 3600_000).toISOString(), loc);
+    await t.app.db.run('UPDATE google_places SET last_sync_at = ? WHERE location_id = ?', new Date(Date.now() - 25 * 3600_000).toISOString(), loc);
     await t.app.tick();
     expect(requests).toHaveLength(1);
     await t.app.tick();

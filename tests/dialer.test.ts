@@ -1,3 +1,4 @@
+import { asyncForEach } from '../server/core/async.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pinClock, startTestApp, unpinClock } from './helpers.js';
 import type { AppEvent } from '../server/core/events.js';
@@ -31,13 +32,13 @@ describe('calling window (pure)', () => {
   it('is open on working days within the hours, in the sub-account timezone', () => {
     expect(callingWindow(s, TZ, new Date(MONDAY_10)).open).toBe(true);
     expect(callingWindow(s, TZ, new Date('2026-10-05T16:59:00Z')).open).toBe(true); // 18:59
-    expect(callingWindow(s, TZ, new Date('2026-10-05T17:00:00Z'))).toMatchObject({ open: false, reason: 'Anrufzeit endete um 19:00 Uhr' }); // 19:00
-    expect(callingWindow(s, TZ, new Date('2026-10-05T06:30:00Z'))).toMatchObject({ open: false, reason: 'Anrufzeit beginnt um 09:00 Uhr', next: '2026-10-05T07:00:00.000Z' });
+    expect(callingWindow(s, TZ, new Date('2026-10-05T17:00:00Z'))).toMatchObject({ open: false, reason: 'Calling hours ended at 19:00' }); // 19:00
+    expect(callingWindow(s, TZ, new Date('2026-10-05T06:30:00Z'))).toMatchObject({ open: false, reason: 'Calling hours start at 09:00', next: '2026-10-05T07:00:00.000Z' });
   });
   it('skips weekends and public holidays and says when it opens next', () => {
     const sat = callingWindow(s, TZ, new Date('2026-10-10T09:00:00Z'));
     expect(sat.open).toBe(false);
-    expect(sat.reason).toContain('Wochentag');
+    expect(sat.reason).toContain('weekday');
     expect(sat.next).toBe('2026-10-12T07:00:00.000Z'); // Monday 09:00
     const holiday = callingWindow(s, TZ, new Date('2026-12-25T09:00:00Z'));
     expect(holiday).toMatchObject({ open: false });
@@ -65,7 +66,7 @@ describe('may this contact be called (pure)', () => {
     expect(dialVerdict({ ...base, notBefore: new Date(Date.now() + 60_000).toISOString() })).toMatchObject({ code: 'recent' });
   });
   it('the strict rule needs a confirmed consent (and the module)', () => {
-    expect(dialVerdict({ ...base, consentPolicy: 'strict', consent: { allow: true, reason: '', confirmed: false } })).toMatchObject({ code: 'consent', reason: expect.stringContaining('bestätigte') });
+    expect(dialVerdict({ ...base, consentPolicy: 'strict', consent: { allow: true, reason: '', confirmed: false } })).toMatchObject({ code: 'consent', reason: expect.stringContaining('confirmed') });
     expect(dialVerdict({ ...base, consentPolicy: 'strict' }).ok).toBe(true);
     expect(dialVerdict({ ...base, consentPolicy: 'strict', consent: null })).toMatchObject({ code: 'consent' });
     expect(dialVerdict({ ...base, consent: null }).ok).toBe(true);
@@ -107,12 +108,12 @@ describe('the queue (pure)', () => {
   it('validates the settings', () => {
     const cur = DEFAULT_DIALER;
     expect(cleanDialerSettings({ days: ['mon', 'sat', 'x'], from: '08:00', to: '20:00', max_attempts: 5 }, cur)).toMatchObject({ days: ['mon', 'sat'], from: '08:00', to: '20:00', max_attempts: 5 });
-    expect(() => cleanDialerSettings({ days: [] }, cur)).toThrow(/Wochentag/);
-    expect(() => cleanDialerSettings({ from: '20:00', to: '09:00' }, cur)).toThrow(/Ende der Anrufzeit/);
-    expect(() => cleanDialerSettings({ holiday_state: 'XX' }, cur)).toThrow(/Bundesland/);
+    expect(() => cleanDialerSettings({ days: [] }, cur)).toThrow(/weekday/);
+    expect(() => cleanDialerSettings({ from: '20:00', to: '09:00' }, cur)).toThrow(/end after they start/);
+    expect(() => cleanDialerSettings({ holiday_state: 'XX' }, cur)).toThrow(/federal state/);
     expect(() => cleanDialerSettings({ consent_policy: 'egal' }, cur)).toThrow(/Consent rule/);
-    expect(() => cleanDialerSettings({ dispositions: [{ key: 'ok', label: 'OK', kind: 'final' }] }, cur)).toThrow(/nicht mehr anrufen/);
-    expect(() => cleanDialerSettings({ dispositions: [{ key: 'A b', label: 'x', kind: 'final', dnd: true }] }, cur)).toThrow(/Schlüssel/);
+    expect(() => cleanDialerSettings({ dispositions: [{ key: 'ok', label: 'OK', kind: 'final' }] }, cur)).toThrow(/do not call again/);
+    expect(() => cleanDialerSettings({ dispositions: [{ key: 'A b', label: 'x', kind: 'final', dnd: true }] }, cur)).toThrow(/invalid/);
     expect(cleanDialerSettings({ dispositions: [{ key: 'stop', label: 'Stop', kind: 'final', dnd: true }, { key: 'hot', label: 'Heiß', kind: 'final', positive: true, tag: 'heiss' }] }, cur).dispositions).toHaveLength(2);
   });
 });
@@ -163,7 +164,7 @@ describe('power dialer', () => {
     itemOf = Object.fromEntries((await items()).map((i: any) => [i.name, i.id]));
     expect(Object.keys(itemOf).sort()).toEqual(['Anna Alt', 'Ben', 'Chris', 'Dana', 'Rita']);
     // A list is worked in the order of its source (newest contact first); the tests below need a fixed one.
-    ['Anna Alt', 'Ben', 'Dana', 'Rita', 'Chris'].forEach((n, i) => t.app.db.run('UPDATE dialer_items SET position = ? WHERE id = ?', i + 1, itemOf[n]));
+    (await asyncForEach(['Anna Alt', 'Ben', 'Dana', 'Rita', 'Chris'], async (n, i) => (await t.app.db.run('UPDATE dialer_items SET position = ? WHERE id = ?', i + 1, itemOf[n]))));
     // A new matching contact joins on "aktualisieren"; the others stay as they are.
     const late = (await t.api.post('/api/contacts', { first_name: 'Spät', phone: '0170 7777777', tags: ['lead'] })).data.id;
     ids.late = late;
@@ -189,8 +190,8 @@ describe('power dialer', () => {
     // Dana ("Nicht stören") and Rita (consent withdrawn) are marked on the way; Chris is next.
     expect((await next()).item.contact.name).toBe('Chris');
     const after = await items();
-    expect(after.find((i) => i.name === 'Dana')).toMatchObject({ status: 'blocked', blocked_reason: expect.stringContaining('Nicht stören') });
-    expect(after.find((i) => i.name === 'Rita')).toMatchObject({ status: 'blocked', blocked_reason: expect.stringContaining('widerrufen') });
+    expect(after.find((i) => i.name === 'Dana')).toMatchObject({ status: 'blocked', blocked_reason: expect.stringContaining('Do not disturb') });
+    expect(after.find((i) => i.name === 'Rita')).toMatchObject({ status: 'blocked', blocked_reason: expect.stringContaining('Consent withdrawn') });
     // Another person is not offered the entry Chris is locked to.
     const other = await t.api.post(`/api/dialer/lists/${listId}/next`, {}, {});
     expect(other.data.item.contact.name).toBe('Chris'); // (the same login here – the lock is per person)
@@ -210,12 +211,12 @@ describe('power dialer', () => {
   it('refuses the call itself on the server – click-to-call included – when the rules say no', async () => {
     // Dana: "Nicht stören".
     const danaItem = itemOf['Dana'];
-    expect((await t.api.post(`/api/dialer/items/${danaItem}/dial`)).data.error).toContain('Nicht stören');
+    expect((await t.api.post(`/api/dialer/items/${danaItem}/dial`)).data.error).toContain('Do not disturb');
     const blocked = await t.api.post('/api/calls', { contact_id: ids.dnd, dialer_item_id: danaItem });
     expect(blocked.status).toBe(400);
-    expect(blocked.data.error).toContain('Nicht stören');
-    expect(t.app.db.get('SELECT COUNT(*) n FROM calls WHERE contact_id = ?', ids.dnd)!.n).toBe(0);
-    expect((await t.api.post('/api/calls', { contact_id: ids.anna, dialer_item_id: 'gibtsnicht' })).data.error).toContain('nicht gefunden');
+    expect(blocked.data.error).toContain('Do not disturb');
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM calls WHERE contact_id = ?', ids.dnd))!.n).toBe(0);
+    expect((await t.api.post('/api/calls', { contact_id: ids.anna, dialer_item_id: 'gibtsnicht' })).data.error).toContain('not found');
   });
 
   it('places the call for an allowed entry and ties it to the list entry', async () => {
@@ -225,7 +226,7 @@ describe('power dialer', () => {
     requests.length = 0;
     const r = await t.api.post('/api/calls', { contact_id: ids.anna, dialer_item_id: annaItem });
     expect(r.status).toBe(200);
-    expect(t.app.db.get('SELECT dialer_item_id FROM calls WHERE id = ?', r.data.id)!.dialer_item_id).toBe(annaItem);
+    expect((await t.app.db.get('SELECT dialer_item_id FROM calls WHERE id = ?', r.data.id))!.dialer_item_id).toBe(annaItem);
     ids.annaCall = r.data.id;
   });
 
@@ -235,8 +236,8 @@ describe('power dialer', () => {
     expect(r.data.item).toMatchObject({ status: 'pending', attempts: 1, disposition: 'no_answer' });
     // The clock keeps running after it was set: two hours after "now".
     expect(Math.abs(Date.parse(r.data.item.next_at) - Date.parse('2026-10-05T10:00:00Z'))).toBeLessThan(10_000);
-    expect(t.app.db.get('SELECT disposition FROM calls WHERE id = ?', ids.annaCall)!.disposition).toBe('no_answer');
-    expect(t.app.db.get('SELECT body FROM notes WHERE contact_id = ?', ids.anna)!.body).toContain('Mailbox ohne Ansage');
+    expect((await t.app.db.get('SELECT disposition FROM calls WHERE id = ?', ids.annaCall))!.disposition).toBe('no_answer');
+    expect((await t.app.db.get('SELECT body FROM notes WHERE contact_id = ?', ids.anna))!.body).toContain('Mailbox ohne Ansage');
     await t.app.events.flush();
     expect(events.find((e) => e.type === 'dialer.disposition')!.data).toMatchObject({ contactId: ids.anna, disposition: 'no_answer', label: 'No answer', attempts: 1 });
     expect((await t.api.post(`/api/dialer/items/${annaItem}/disposition`, { code: 'gibtsnicht' })).status).toBe(400);
@@ -259,7 +260,7 @@ describe('power dialer', () => {
     const me = (await t.api.get('/api/me')).data.user.id;
     const r = await t.api.post(`/api/dialer/items/${ben}/disposition`, { code: 'callback', callback_at: '2026-10-06T07:00:00Z', callback_user: me, note: 'Nach dem Urlaub' });
     expect(r.data.item).toMatchObject({ status: 'callback', next_at: '2026-10-06T07:00:00.000Z' });
-    const task = t.app.db.get('SELECT * FROM tasks WHERE contact_id = ? AND title LIKE ?', ids.ben, 'Rückruf:%')!;
+    const task = (await t.app.db.get('SELECT * FROM tasks WHERE contact_id = ? AND title LIKE ?', ids.ben, 'Rückruf:%'))!;
     expect(task).toMatchObject({ assigned_to: me, due_at: '2026-10-06T07:00:00.000Z', done: 0 });
     expect(task.description).toContain('Nach dem Urlaub');
     expect((await t.api.get('/api/dialer/callbacks')).data).toEqual([expect.objectContaining({ name: 'Ben', due: false, user_id: me })]);
@@ -270,8 +271,8 @@ describe('power dialer', () => {
     expect((await t.api.get('/api/dialer/callbacks?mine=1')).data[0]).toMatchObject({ due: true });
     // Another outcome replaces the open task.
     await t.api.post(`/api/dialer/items/${ben}/disposition`, { code: 'booked', note: 'Termin Donnerstag' });
-    expect(t.app.db.get('SELECT COUNT(*) n FROM tasks WHERE contact_id = ? AND title LIKE ?', ids.ben, 'Rückruf:%')!.n).toBe(0);
-    expect(t.app.db.get('SELECT tags FROM contacts WHERE id = ?', ids.ben)!.tags).toContain('termin-vereinbart');
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM tasks WHERE contact_id = ? AND title LIKE ?', ids.ben, 'Rückruf:%'))!.n).toBe(0);
+    expect((await t.app.db.get('SELECT tags FROM contacts WHERE id = ?', ids.ben))!.tags).toContain('appointment-booked');
     pinClock(MONDAY_10);
   });
 
@@ -281,7 +282,7 @@ describe('power dialer', () => {
     await t.api.post(`/api/dialer/items/${chris}/disposition`, { code: 'do_not_call', note: 'Bitte nie wieder' });
     const state = (await t.api.get(`/api/contacts/${ids.chris}/consent`)).data;
     expect(JSON.stringify(state)).toContain('revoked');
-    const secondItem = t.app.db.get('SELECT * FROM dialer_items WHERE list_id = ?', other)!;
+    const secondItem = (await t.app.db.get('SELECT * FROM dialer_items WHERE list_id = ?', other))!;
     expect(secondItem).toMatchObject({ status: 'blocked', blocked_reason: 'Will nicht mehr angerufen werden' });
     expect((await t.api.post(`/api/calls`, { contact_id: ids.chris, dialer_item_id: secondItem.id })).status).toBe(400);
     // Re-checking the list does not bring the contact back while the withdrawal stands.
@@ -293,9 +294,9 @@ describe('power dialer', () => {
     pinClock('2026-10-05T17:30:00Z'); // 19:30, after the hours
     const late = await next();
     expect(late).toMatchObject({ item: null, waiting: true });
-    expect(late.reason).toContain('Anrufzeit endete um 19:00 Uhr');
+    expect(late.reason).toContain('Calling hours ended at 19:00');
     pinClock('2026-10-10T09:00:00Z'); // Saturday
-    expect((await next()).reason).toContain('Wochentag');
+    expect((await next()).reason).toContain('weekday');
     await t.api.put('/api/dialer/settings', { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'] });
     expect((await next()).waiting).not.toBe(true);
     await t.api.put('/api/dialer/settings', { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] });
@@ -303,9 +304,9 @@ describe('power dialer', () => {
     // A call placed outside the hours is refused on the server as well.
     pinClock('2026-10-05T17:30:00Z');
     await t.api.put('/api/dialer/settings', { days: ['mon', 'tue', 'wed', 'thu', 'fri'], skip_holidays: true });
-    const late2 = t.app.db.get('SELECT * FROM dialer_items WHERE list_id = ? AND contact_id = ?', listId, ids.late)!;
+    const late2 = (await t.app.db.get('SELECT * FROM dialer_items WHERE list_id = ? AND contact_id = ?', listId, ids.late))!;
     const refused = await t.api.post('/api/calls', { contact_id: late2.contact_id, dialer_item_id: late2.id });
-    expect(refused.data.error).toContain('Außerhalb der Anrufzeiten');
+    expect(refused.data.error).toContain('Outside calling hours');
     pinClock(MONDAY_10);
   });
 
@@ -315,7 +316,7 @@ describe('power dialer', () => {
     expect(sync.status).toBe(200);
     const r = await next();
     expect(r.item).toBeNull();
-    expect(await items()).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Spät', status: 'blocked', blocked_reason: expect.stringContaining('bestätigte') })]));
+    expect(await items()).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Spät', status: 'blocked', blocked_reason: expect.stringContaining('confirmed') })]));
     // A confirmed consent (the person said yes) and a refresh bring the contact back.
     await t.api.post(`/api/contacts/${ids.late}/consent`, { action: 'granted', channel: 'phone', purposes: ['marketing'], note: 'Am Telefon zugestimmt' });
     expect((await t.api.post(`/api/dialer/lists/${listId}/sync`)).data.released).toBe(1);
@@ -345,7 +346,7 @@ describe('power dialer', () => {
     expect(up.status, JSON.stringify(drop)).toBe(200);
     expect(drop).toMatchObject({ kind: 'drop', mime: 'audio/wav' });
     // A call to Spät is running (click-to-call: his phone answered, the child leg is the contact).
-    const spaet = t.app.db.get('SELECT * FROM dialer_items WHERE contact_id = ?', ids.late)!;
+    const spaet = (await t.app.db.get('SELECT * FROM dialer_items WHERE contact_id = ?', ids.late))!;
     const call = (await t.api.post('/api/calls', { contact_id: ids.late, dialer_item_id: spaet.id })).data;
     requests.length = 0;
     const r = await t.api.post(`/api/dialer/calls/${call.id}/drop`, { drop_id: drop.id });
@@ -356,8 +357,8 @@ describe('power dialer', () => {
     expect(upd.method).toBe('POST');
     expect(upd.body.get('Twiml')).toBe(`<?xml version="1.0" encoding="UTF-8"?><Response><Play>${drop.url}</Play><Hangup/></Response>`);
     expect(r.data.item).toMatchObject({ disposition: 'voicemail_drop', attempts: 1, status: 'pending' });
-    expect(t.app.db.get('SELECT disposition FROM calls WHERE id = ?', call.id)!.disposition).toBe('voicemail_drop');
-    expect(t.app.db.get('SELECT summary FROM activities WHERE contact_id = ? AND type = ?', ids.late, 'call.voicemail_drop')!.summary).toContain('Nachricht Herbst');
+    expect((await t.app.db.get('SELECT disposition FROM calls WHERE id = ?', call.id))!.disposition).toBe('voicemail_drop');
+    expect((await t.app.db.get('SELECT summary FROM activities WHERE contact_id = ? AND type = ?', ids.late, 'call.voicemail_drop'))!.summary).toContain('Nachricht Herbst');
     // The audio file cannot be removed while a list uses it, and only drops are accepted as messages.
     const l2 = await t.api.patch(`/api/dialer/lists/${listId}`, { drop_id: drop.id });
     expect(l2.data.drop_id).toBe(drop.id);
@@ -373,6 +374,6 @@ describe('power dialer', () => {
     expect((await t.api.post('/api/dialer/items/gibtsnicht/disposition', { code: 'busy' })).status).toBe(404);
     expect((await t.api.get('/api/dialer/lists/gibtsnicht')).status).toBe(404);
     expect((await t.api.del(`/api/dialer/lists/${listId}`)).data.ok).toBe(true);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM dialer_items WHERE list_id = ?', listId)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM dialer_items WHERE list_id = ?', listId))!.n).toBe(0);
   });
 });

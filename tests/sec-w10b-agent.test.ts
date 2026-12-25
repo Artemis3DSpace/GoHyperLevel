@@ -39,7 +39,7 @@ beforeAll(async () => {
   convId = (await t.api.get('/api/conversations')).data[0].id;
   contactId = (await t.api.post('/api/contacts', { first_name: 'Kim', last_name: 'Kunde', email: 'kim@kunde.example' })).data.id;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(() => model.reset());
 
 describe('inbound content taints the run however it is read', () => {
@@ -134,7 +134,7 @@ describe('draft and change tools only pass on what their schema names', () => {
     );
     const r = await chat({ message: 'Entwirf eine Rechnung für Kim' });
     expect(statusOf(r.events, 'ghl_create_invoice')).toEqual(['running']);
-    const inv = t.app.db.get('SELECT * FROM invoices WHERE contact_id = ? ORDER BY created_at DESC LIMIT 1', contactId);
+    const inv = (await t.app.db.get('SELECT * FROM invoices WHERE contact_id = ? ORDER BY created_at DESC LIMIT 1', contactId));
     expect(inv).toBeTruthy();
     expect(inv.status).toBe('draft');
     expect(inv.recurring ?? null).toBeNull();

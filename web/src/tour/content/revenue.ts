@@ -81,7 +81,7 @@ export const REVENUE_TOURS: Tour[] = [
     learned: ['Wo the Stripe-Schlüssel eingetragen is (and dass er never wieder angezeigt is)', 'Warum der Webhook wichtig ist', 'Testmodus vs. Live', 'Order-Bump, Upsell and Rabattcodes am Kauf-Link'],
     docs: { label: 'Stripe einrichten', file: 'stripe.de' },
     steps: [
-      { title: 'Stripe', route: 'settings/stripe', target: 'stripe-settings', text: 'Every Sub-Account can sein eigenes Stripe-Konto haben. then gibt es „Jetzt bezahlen“ on invoices and Kauf-Links for Produkte.' },
+      { title: 'Stripe', route: 'settings/stripe', target: 'stripe-settings', text: 'Every sub-account can have its own Stripe account. Then “Pay now” appears on invoices and buy links for products.' },
       { title: 'Secret key', target: 'stripe-key', text: 'from the Stripe-Dashboard → Entwickler → API-Schlüssel. to Ausprobieren only einen Testschlüssel (sk_test_…). Gespeicherte Schlüssel are **never wieder angezeigt** – nur the letzten Zeichen.' },
       { title: 'Webhook', target: 'stripe-webhook', text: 'without Webhook erfährt {brand} not, dass bezahlt wurde. the Schritte darunter erklären, wo du the Endpunkt-URL einträgst and the Signing Secret (whsec_…) holst.' },
       { title: 'Testmodus', target: 'stripe-settings', text: 'a gelbes „Testmodus“ heißt: Es fließt kein echtes Geld. with Stripe-Testkarten (4242 4242 4242 4242) kannst du alles durchspielen.' },
@@ -130,8 +130,8 @@ export const REVENUE_TOURS: Tour[] = [
       { title: 'Anfrage senden', target: 'reviews-request', text: 'Wähle Kontakt and Kanal (E-Mail/SMS). the geht also direkt am Kontakt or automatisch per Workflow after einem Termin.' },
       { title: 'Google', target: 'google-panel', optional: true, text: 'with verbundenem Google-Profil siehst du here Sterne, Verlauf and new Rezensionen – and kannst direkt antworten.' },
       { title: 'KI-Antwort', target: 'review-suggest', optional: true, text: 'under jeder Google-Rezension schreibt „KI-Antwort vorschlagen“ einen Entwurf in your Ton. Du prüfst ihn, änderst ihn and sendest selbst – the KI veröffentlicht never von allein.', missing: 'Sobald Google-Rezensionen da are and the KI-Assistent läuft, erscheint here the Vorschlag-Knopf.' },
-      { title: 'Widget', target: 'reviews-widget', text: 'Diesen Code in the Website einfügen – zeigt Bewertungen ab 4★, deren Verfasser zugestimmt haben.' },
-      { title: 'Alle Antworten', target: 'reviews-list', optional: true, text: 'Every Bewertung with Sternen, Text and Kontakt.' },
+      { title: 'Widget', target: 'reviews-widget', text: 'Insert this code in the website – shows reviews from 4★ whose authors have consented.' },
+      { title: 'All responses', target: 'reviews-list', optional: true, text: 'Every review with stars, text and contact.' },
     ],
   },
   {
@@ -147,7 +147,7 @@ export const REVENUE_TOURS: Tour[] = [
     learned: ['Das Google-Unternehmensprofil per OAuth verbinden', 'the Alternative over the Places API', 'Antworten and Google-Beiträge from the CRM'],
     docs: { label: 'Google-Bewertungen', file: 'self-hosting.de', anchor: 'google-bewertungen' },
     steps: [
-      { title: 'Bewertungs-Einstellungen', route: 'settings/reviews', target: 'review-settings', text: 'the Link to your öffentlichen Bewertungsprofil and ab wie vielen Sternen Kunden dorthin geschickt are.' },
+      { title: 'Review settings', route: 'settings/reviews', target: 'review-settings', text: 'The link to your public review profile and from how many stars customers are sent there.' },
       { title: 'Unternehmensprofil verbinden', target: 'google-business', text: 'with „with Google verbinden“ meldest du dich with the Google-Konto to, the the Profil verwaltet, and wählst the Standort. then: alle Rezensionen, antworten, Beiträge.' },
       { title: 'Ohne OAuth: Places API', target: 'google-places', text: 'Alternativ holt a Places-API-Schlüssel täglich Sterne, Anzahl and the neuesten Rezensionen – without Antworten. the Schlüssel is verschlüsselt gespeichert.' },
       { title: 'Neue Bewertungen melden', target: 'google-places', text: 'new Bewertungen with until to 3★ gehen as E-Mail ans Team and können the Workflow-Auslöser „new Google-Bewertung“ starten.' },

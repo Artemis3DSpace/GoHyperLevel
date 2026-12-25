@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad, notFound, str } from '../core/http.js';
 import { centsToMoney, id as newId, now } from '../core/util.js';
@@ -26,7 +27,7 @@ import { hiddenUser } from '../core/permissions.js';
 
 /**
  * Time tracking: one running timer per person (across sub-accounts, enforced by a unique index), manual entries
- * with overlap checks, weekly timesheets with optional approval, rates, reports and "In Rechnung stellen"
+ * with overlap checks, weekly timesheets with optional approval, rates, reports and "Invoice"
  * (billable entries → an invoice draft of the invoices module).
  */
 
@@ -72,23 +73,23 @@ export interface TimeOut extends Omit<TimeRow, 'has_clock' | 'billable' | 'auto_
 }
 
 /** The person doing the work: the signed-in user, or – with a key – the person named in `user_id`. */
-export function timeUser(app: App, locationId: string, actor: Actor, userId: unknown, manager: boolean): string {
+export async function timeUser(app: App, locationId: string, actor: Actor, userId: unknown, manager: boolean): Promise<string> {
   const wanted = userId ? String(userId) : actor.id;
   if (!wanted) throw bad('Please specify user_id for this connection (whose time?)');
   if (wanted !== actor.id && !manager) throw bad('Only managers can record or stop time for other people');
-  if (!isTeamMember(app, locationId, wanted)) throw bad('User not found or without access');
+  if (!(await isTeamMember(app, locationId, wanted))) throw bad('User not found or without access');
   return wanted;
 }
 
 const liveSeconds = (r: Pick<TimeRow, 'started_at' | 'ended_at' | 'seconds'>, at = Date.now()) => (r.ended_at ? r.seconds : Math.max(0, Math.floor((at - Date.parse(r.started_at)) / 1000)));
 
-export function timeOut(app: App, locationId: string, rows: TimeRow[]): TimeOut[] {
+export async function timeOut(app: App, locationId: string, rows: TimeRow[]): Promise<TimeOut[]> {
   if (!rows.length) return [];
-  const tz = tzOf(app, locationId);
-  const people = new Map(team(app, locationId).map((p) => [p.id, p.name]));
-  const projects = new Map(app.db.all<any>('SELECT id, name, color FROM pm_projects WHERE location_id = ?', locationId).map((p) => [p.id, p]));
+  const tz = (await tzOf(app, locationId));
+  const people = new Map((await team(app, locationId)).map((p) => [p.id, p.name]));
+  const projects = new Map((await app.db.all<any>('SELECT id, name, color FROM pm_projects WHERE location_id = ?', locationId)).map((p) => [p.id, p]));
   const invoiceIds = [...new Set(rows.map((r) => r.invoice_id).filter(Boolean) as string[])];
-  const numbers = new Map(invoiceIds.length ? app.db.all<any>(`SELECT id, number FROM invoices WHERE location_id = ? AND id IN (${invoiceIds.map(() => '?').join(',')})`, locationId, ...invoiceIds).map((i) => [i.id, invoiceLabel(i.number)]) : []);
+  const numbers = new Map(invoiceIds.length ? (await app.db.all<any>(`SELECT id, number FROM invoices WHERE location_id = ? AND id IN (${invoiceIds.map(() => '?').join(',')})`, locationId, ...invoiceIds)).map((i) => [i.id, invoiceLabel(i.number)]) : []);
   const t = Date.now();
   return rows.map((r) => ({
     ...r,
@@ -105,8 +106,8 @@ export function timeOut(app: App, locationId: string, rows: TimeRow[]): TimeOut[
   }));
 }
 
-const entryRow = (app: App, locationId: string, id: string): TimeRow => {
-  const r = app.db.get<TimeRow>('SELECT * FROM pm_time_entries WHERE id = ? AND location_id = ?', String(id ?? ''), locationId);
+const entryRow = async (app: App, locationId: string, id: string): Promise<TimeRow> => {
+  const r = (await app.db.get<TimeRow>('SELECT * FROM pm_time_entries WHERE id = ? AND location_id = ?', String(id ?? ''), locationId));
   if (!r) throw notFound('Time entry not found');
   return r;
 };
@@ -126,38 +127,38 @@ export function viewerOf(ctx: { user?: { id: string; role: string; permissions: 
 // --- overlaps ---------------------------------------------------------------------------------------
 
 /** Clock entries (and the running timer, up to now) of a person that intersect [from, to). */
-export function overlapping(app: App, userId: string, from: Date, to: Date, exceptId?: string): TimeRow[] {
-  const rows = app.db.all<TimeRow>(`SELECT * FROM pm_time_entries WHERE user_id = ? AND has_clock = 1 AND started_at < ? AND (ended_at IS NULL OR ended_at > ?)${exceptId ? ' AND id != ?' : ''}`, userId, to.toISOString(), from.toISOString(), ...(exceptId ? [exceptId] : []));
+export async function overlapping(app: App, userId: string, from: Date, to: Date, exceptId?: string): Promise<TimeRow[]> {
+  const rows = (await app.db.all<TimeRow>(`SELECT * FROM pm_time_entries WHERE user_id = ? AND has_clock = 1 AND started_at < ? AND (ended_at IS NULL OR ended_at > ?)${exceptId ? ' AND id != ?' : ''}`, userId, to.toISOString(), from.toISOString(), ...(exceptId ? [exceptId] : [])));
   // A running timer occupies the time from its start until now, not forever.
   return rows.filter((r) => r.ended_at || Date.now() > from.getTime());
 }
 
-function assertFree(app: App, locationId: string, userId: string, from: Date, to: Date, exceptId?: string) {
-  if (getSettings(app, locationId).allow_overlap) return;
-  const clash = overlapping(app, userId, from, to, exceptId)[0];
+async function assertFree(app: App, locationId: string, userId: string, from: Date, to: Date, exceptId?: string) {
+  if ((await getSettings(app, locationId)).allow_overlap) return;
+  const clash = (await overlapping(app, userId, from, to, exceptId))[0];
   if (!clash) return;
-  const tz = tzOf(app, clash.location_id);
+  const tz = (await tzOf(app, clash.location_id));
   const hm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz });
   throw bad(`Overlap with another time entry (${hm(clash.started_at)}–${clash.ended_at ? hm(clash.ended_at) : 'running'}${clash.task_title ? `, ${clash.task_title}` : ''})`);
 }
 
 // --- locked weeks -------------------------------------------------------------------------------------
 
-export function weekStatus(app: App, locationId: string, userId: string, week: string): { status: string; note: string; decided_by: string | null; decided_at: string | null; submitted_at: string | null } {
-  const r = app.db.get<any>('SELECT * FROM pm_timesheets WHERE location_id = ? AND user_id = ? AND week = ?', locationId, userId, week);
+export async function weekStatus(app: App, locationId: string, userId: string, week: string): Promise<{ status: string; note: string; decided_by: string | null; decided_at: string | null; submitted_at: string | null }> {
+  const r = (await app.db.get<any>('SELECT * FROM pm_timesheets WHERE location_id = ? AND user_id = ? AND week = ?', locationId, userId, week));
   return { status: r?.status ?? 'open', note: r?.note ?? '', decided_by: r?.decided_by ?? null, decided_at: r?.decided_at ?? null, submitted_at: r?.submitted_at ?? null };
 }
 
-function assertEditableWeek(app: App, locationId: string, userId: string, startedAt: string, manager: boolean) {
-  const week = mondayOf(dayOf(startedAt, tzOf(app, locationId)) ?? startedAt.slice(0, 10));
-  const s = weekStatus(app, locationId, userId, week).status;
+async function assertEditableWeek(app: App, locationId: string, userId: string, startedAt: string, manager: boolean) {
+  const week = mondayOf(dayOf(startedAt, (await tzOf(app, locationId))) ?? startedAt.slice(0, 10));
+  const s = (await weekStatus(app, locationId, userId, week)).status;
   if ((s === 'approved' || s === 'submitted') && !manager) throw bad(s === 'approved' ? 'This week is approved – changes can only be made by managers' : 'This week has been submitted – please withdraw it first');
 }
 
 // --- timer ----------------------------------------------------------------------------------------------
 
-export function runningEntry(app: App, userId: string): TimeRow | undefined {
-  return app.db.get<TimeRow>('SELECT * FROM pm_time_entries WHERE user_id = ? AND ended_at IS NULL', userId);
+export async function runningEntry(app: App, userId: string): Promise<TimeRow | undefined> {
+  return (await app.db.get<TimeRow>('SELECT * FROM pm_time_entries WHERE user_id = ? AND ended_at IS NULL', userId));
 }
 
 interface Target {
@@ -167,18 +168,18 @@ interface Target {
   project: ProjectRow;
 }
 
-function targetOf(app: App, locationId: string, b: any): Target {
+async function targetOf(app: App, locationId: string, b: any): Promise<Target> {
   let taskId: string | null = null;
   let taskTitle = '';
   let projectId: string | null = b.project_id ? String(b.project_id) : null;
   if (b.task_id) {
-    const t = taskRow(app, locationId, String(b.task_id));
+    const t = (await taskRow(app, locationId, String(b.task_id)));
     taskId = t.id;
     taskTitle = t.title;
     if (projectId && projectId !== t.project_id) throw bad('The task does not belong to this project');
     projectId = t.project_id;
   }
-  const project = getProject(app, locationId, projectId ?? ensureDefaultProject(app, locationId));
+  const project = (await getProject(app, locationId, projectId ?? (await ensureDefaultProject(app, locationId))));
   if (project.status === 'archived') throw bad('The project is archived');
   return { taskId, taskTitle, projectId: project.id, project };
 }
@@ -191,13 +192,13 @@ export interface StartResult {
 }
 
 /** Starts the person's timer; one that is already running is stopped first (same moment), so there is never more than one. */
-export function startTimer(app: App, locationId: string, userId: string, b: any, actor: Actor): StartResult {
+export async function startTimer(app: App, locationId: string, userId: string, b: any, actor: Actor): Promise<StartResult> {
   const { db } = app;
-  const target = targetOf(app, locationId, b);
-  const running = runningEntry(app, userId);
-  if (running && running.location_id === locationId && running.task_id === target.taskId && running.project_id === target.projectId) return { entry: timeOut(app, locationId, [running])[0], already_running: true };
+  const target = (await targetOf(app, locationId, b));
+  const running = (await runningEntry(app, userId));
+  if (running && running.location_id === locationId && running.task_id === target.taskId && running.project_id === target.projectId) return { entry: (await timeOut(app, locationId, [running]))[0], already_running: true };
   const at = new Date();
-  if (!running) assertFree(app, locationId, userId, at, new Date(at.getTime() + 1000));
+  if (!running) await assertFree(app, locationId, userId, at, new Date(at.getTime() + 1000));
   let stopped: TimeRow | undefined;
   const row: TimeRow = {
     id: newId(),
@@ -223,25 +224,25 @@ export function startTimer(app: App, locationId: string, userId: string, b: any,
     created_at: at.toISOString(),
     updated_at: at.toISOString(),
   };
-  db.tx(() => {
-    if (running) stopped = closeEntry(app, running, at);
-    db.insert('pm_time_entries', row);
+  await db.tx(async () => {
+    if (running) stopped = (await closeEntry(app, running, at));
+    await db.insert('pm_time_entries', row);
   });
-  const out = timeOut(app, locationId, [row])[0];
+  const out = (await timeOut(app, locationId, [row]))[0];
   app.events.emit(locationId, 'timer.started', { entry: out });
-  return { entry: out, stopped: stopped ? timeOut(app, stopped.location_id, [stopped])[0] : undefined };
+  return { entry: out, stopped: stopped ? (await timeOut(app, stopped.location_id, [stopped]))[0] : undefined };
 }
 
 /** Writes the end of a running entry (never longer than a day); an entry of under a second is dropped. */
-function closeEntry(app: App, r: TimeRow, end: Date, extra: Partial<TimeRow> = {}): TimeRow | undefined {
+async function closeEntry(app: App, r: TimeRow, end: Date, extra: Partial<TimeRow> = {}): Promise<TimeRow | undefined> {
   const seconds = Math.min(MAX_ENTRY_SECONDS, Math.max(0, Math.floor((end.getTime() - Date.parse(r.started_at)) / 1000)));
   if (seconds < 1) {
-    app.db.run('DELETE FROM pm_time_entries WHERE id = ?', r.id);
+    await app.db.run('DELETE FROM pm_time_entries WHERE id = ?', r.id);
     return undefined;
   }
   const endedAt = new Date(Date.parse(r.started_at) + seconds * 1000).toISOString();
-  app.db.update('pm_time_entries', r.id, { ended_at: endedAt, seconds, updated_at: now(), ...extra });
-  return app.db.get<TimeRow>('SELECT * FROM pm_time_entries WHERE id = ?', r.id);
+  await app.db.update('pm_time_entries', r.id, { ended_at: endedAt, seconds, updated_at: now(), ...extra });
+  return (await app.db.get<TimeRow>('SELECT * FROM pm_time_entries WHERE id = ?', r.id));
 }
 
 export interface StopResult {
@@ -250,13 +251,13 @@ export interface StopResult {
 }
 
 /** Stops the person's running timer (wherever it runs). `at` lets someone who forgot it set the real end. */
-export function stopTimer(app: App, userId: string, b: any = {}): StopResult {
-  const running = runningEntry(app, userId);
+export async function stopTimer(app: App, userId: string, b: any = {}): Promise<StopResult> {
+  const running = (await runningEntry(app, userId));
   if (!running) throw new HttpError(409, 'No timer is running');
-  return finishTimer(app, running, b);
+  return (await finishTimer(app, running, b));
 }
 
-function finishTimer(app: App, running: TimeRow, b: any): StopResult {
+async function finishTimer(app: App, running: TimeRow, b: any): Promise<StopResult> {
   let end = new Date();
   if (b.at) {
     const iso = normDate(b.at, 'End');
@@ -268,12 +269,12 @@ function finishTimer(app: App, running: TimeRow, b: any): StopResult {
     throw bad('The timer has been running for over 24 hours – please enter the actual end time');
   }
   const note = b.note !== undefined ? str(b.note, 'Note', { max: 500 }) : undefined;
-  const done = closeEntry(app, running, end, note !== undefined ? { note } : {});
+  const done = (await closeEntry(app, running, end, note !== undefined ? { note } : {}));
   if (!done) return { entry: null, discarded: true };
-  const out = timeOut(app, done.location_id, [done])[0];
+  const out = (await timeOut(app, done.location_id, [done]))[0];
   app.events.emit(done.location_id, 'timer.stopped', { entry: out });
   app.events.emit(done.location_id, 'time.logged', { entry: out });
-  if (done.task_id) app.db.run('UPDATE tasks SET updated_at = ? WHERE id = ?', now(), done.task_id);
+  if (done.task_id) await app.db.run('UPDATE tasks SET updated_at = ? WHERE id = ?', now(), done.task_id);
   return { entry: out };
 }
 
@@ -286,10 +287,10 @@ function secondsOf(b: any): number | undefined {
   return Math.round(raw);
 }
 
-export function addEntry(app: App, locationId: string, userId: string, b: any, actor: Actor, viewer: Viewer): TimeOut {
+export async function addEntry(app: App, locationId: string, userId: string, b: any, actor: Actor, viewer: Viewer): Promise<TimeOut> {
   const { db } = app;
-  const target = targetOf(app, locationId, b);
-  const tz = tzOf(app, locationId);
+  const target = (await targetOf(app, locationId, b));
+  const tz = (await tzOf(app, locationId));
   let seconds = secondsOf(b);
   let startedAt: string;
   let endedAt: string;
@@ -319,8 +320,8 @@ export function addEntry(app: App, locationId: string, userId: string, b: any, a
   if (seconds! < MIN_MANUAL_SECONDS) throw bad('Minimum one minute');
   if (seconds! > MAX_ENTRY_SECONDS) throw bad('An entry can be at most 24 hours long');
   if (userId !== viewer.id && !viewer.manager) throw bad('Only managers can log time for other people');
-  assertEditableWeek(app, locationId, userId, startedAt, viewer.manager);
-  if (clock) assertFree(app, locationId, userId, new Date(startedAt), new Date(endedAt));
+  await assertEditableWeek(app, locationId, userId, startedAt, viewer.manager);
+  if (clock) await assertFree(app, locationId, userId, new Date(startedAt), new Date(endedAt));
   const row: TimeRow = {
     id: newId(),
     location_id: locationId,
@@ -345,9 +346,9 @@ export function addEntry(app: App, locationId: string, userId: string, b: any, a
     created_at: now(),
     updated_at: now(),
   };
-  db.insert('pm_time_entries', row);
-  if (row.task_id) db.run('UPDATE tasks SET updated_at = ? WHERE id = ?', now(), row.task_id);
-  const out = timeOut(app, locationId, [row])[0];
+  await db.insert('pm_time_entries', row);
+  if (row.task_id) await db.run('UPDATE tasks SET updated_at = ? WHERE id = ?', now(), row.task_id);
+  const out = (await timeOut(app, locationId, [row]))[0];
   app.events.emit(locationId, 'time.logged', { entry: out });
   return out;
 }
@@ -359,12 +360,12 @@ function cleanRate(v: unknown): number | null {
   return n;
 }
 
-export function updateEntry(app: App, locationId: string, entryId: string, b: any, viewer: Viewer): TimeOut {
-  const r = entryRow(app, locationId, entryId);
+export async function updateEntry(app: App, locationId: string, entryId: string, b: any, viewer: Viewer): Promise<TimeOut> {
+  const r = (await entryRow(app, locationId, entryId));
   if (r.user_id !== viewer.id && !viewer.manager) throw bad('You can only edit your own time entries');
   if (r.invoice_id) throw bad('This entry has already been billed');
   if (!r.ended_at) throw bad('The timer is still running – stop it first');
-  assertEditableWeek(app, locationId, r.user_id, r.started_at, viewer.manager);
+  await assertEditableWeek(app, locationId, r.user_id, r.started_at, viewer.manager);
   const patch: Record<string, any> = {};
   if (b.note !== undefined) patch.note = str(b.note, 'Note', { max: 500 });
   if (b.billable !== undefined) patch.billable = b.billable ? 1 : 0;
@@ -373,10 +374,10 @@ export function updateEntry(app: App, locationId: string, entryId: string, b: an
     patch.rate_cents = cleanRate(b.rate_cents);
   }
   if (b.task_id !== undefined || b.project_id !== undefined) {
-    const t = targetOf(app, locationId, { task_id: b.task_id, project_id: b.project_id ?? (b.task_id ? undefined : r.project_id) });
+    const t = (await targetOf(app, locationId, { task_id: b.task_id, project_id: b.project_id ?? (b.task_id ? undefined : r.project_id) }));
     Object.assign(patch, { task_id: t.taskId, task_title: t.taskTitle, project_id: t.projectId });
   }
-  const tz = tzOf(app, locationId);
+  const tz = (await tzOf(app, locationId));
   let startedAt = r.started_at;
   let endedAt = r.ended_at;
   let seconds = r.seconds;
@@ -389,7 +390,7 @@ export function updateEntry(app: App, locationId: string, entryId: string, b: an
     seconds = Math.round((e - s) / 1000);
     if (seconds < MIN_MANUAL_SECONDS) throw bad('Minimum one minute');
     if (seconds > MAX_ENTRY_SECONDS) throw bad('An entry can be at most 24 hours long');
-    assertFree(app, locationId, r.user_id, new Date(s), new Date(e), r.id);
+    await assertFree(app, locationId, r.user_id, new Date(s), new Date(e), r.id);
     startedAt = new Date(s).toISOString();
     endedAt = new Date(e).toISOString();
     Object.assign(patch, { started_at: startedAt, ended_at: endedAt, seconds });
@@ -403,20 +404,20 @@ export function updateEntry(app: App, locationId: string, entryId: string, b: an
       if (day > todayIn(tz)) throw bad('Time cannot be logged for the future');
       patch.started_at = withDay(null, day, tz);
       patch.ended_at = patch.started_at;
-      assertEditableWeek(app, locationId, r.user_id, patch.started_at, viewer.manager);
+      await assertEditableWeek(app, locationId, r.user_id, patch.started_at, viewer.manager);
     }
   }
-  if (!Object.keys(patch).length) return timeOut(app, locationId, [r])[0];
-  app.db.update('pm_time_entries', r.id, { ...patch, updated_at: now() }, locationId);
-  return timeOut(app, locationId, [entryRow(app, locationId, r.id)])[0];
+  if (!Object.keys(patch).length) return (await timeOut(app, locationId, [r]))[0];
+  await app.db.update('pm_time_entries', r.id, { ...patch, updated_at: now() }, locationId);
+  return (await timeOut(app, locationId, [(await entryRow(app, locationId, r.id))]))[0];
 }
 
-export function deleteEntry(app: App, locationId: string, entryId: string, viewer: Viewer) {
-  const r = entryRow(app, locationId, entryId);
+export async function deleteEntry(app: App, locationId: string, entryId: string, viewer: Viewer) {
+  const r = (await entryRow(app, locationId, entryId));
   if (r.user_id !== viewer.id && !viewer.manager) throw bad('You can only delete your own time entries');
   if (r.invoice_id) throw bad('This entry has already been billed');
-  if (r.ended_at) assertEditableWeek(app, locationId, r.user_id, r.started_at, viewer.manager);
-  app.db.run('DELETE FROM pm_time_entries WHERE id = ?', r.id);
+  if (r.ended_at) await assertEditableWeek(app, locationId, r.user_id, r.started_at, viewer.manager);
+  await app.db.run('DELETE FROM pm_time_entries WHERE id = ?', r.id);
   return { ok: true };
 }
 
@@ -434,8 +435,8 @@ export interface TimeFilter {
   limit?: number;
 }
 
-export function listEntries(app: App, locationId: string, f: TimeFilter, viewer: Viewer): TimeOut[] {
-  const tz = tzOf(app, locationId);
+export async function listEntries(app: App, locationId: string, f: TimeFilter, viewer: Viewer): Promise<TimeOut[]> {
+  const tz = (await tzOf(app, locationId));
   const where = ['location_id = ?'];
   const params: any[] = [locationId];
   // Members see their own time; the leadership sees everybody's.
@@ -449,19 +450,19 @@ export function listEntries(app: App, locationId: string, f: TimeFilter, viewer:
   if (f.billed === '1') where.push('invoice_id IS NOT NULL');
   else if (f.billed === '0') where.push('invoice_id IS NULL');
   if (f.approval) (where.push('approval = ?'), params.push(f.approval));
-  const rows = app.db.all<TimeRow>(`SELECT * FROM pm_time_entries WHERE ${where.join(' AND ')} ORDER BY started_at DESC LIMIT ?`, ...params, Math.min(Math.max(Math.floor(Number(f.limit) || 500), 1), 5000));
-  return timeOut(app, locationId, rows.filter((r) => {
+  const rows = (await app.db.all<TimeRow>(`SELECT * FROM pm_time_entries WHERE ${where.join(' AND ')} ORDER BY started_at DESC LIMIT ?`, ...params, Math.min(Math.max(Math.floor(Number(f.limit) || 500), 1), 5000)));
+  return (await timeOut(app, locationId, rows.filter((r) => {
     const d = dayOf(r.started_at, tz)!;
     return (!f.from || d >= f.from) && (!f.to || d <= f.to);
-  }));
+  })));
 }
 
 /** One week of one person: rows per task/project, seconds per day, totals and the approval state. */
-export function timesheetOf(app: App, locationId: string, userId: string, anyDay: string) {
-  const tz = tzOf(app, locationId);
+export async function timesheetOf(app: App, locationId: string, userId: string, anyDay: string) {
+  const tz = (await tzOf(app, locationId));
   const week = mondayOf(/^\d{4}-\d{2}-\d{2}$/.test(anyDay) ? anyDay : todayIn(tz));
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
-  const entries = listEntries(app, locationId, { user_id: userId, from: days[0], to: days[6], limit: 5000 }, { id: userId, manager: true });
+  const entries = (await listEntries(app, locationId, { user_id: userId, from: days[0], to: days[6], limit: 5000 }, { id: userId, manager: true }));
   const rows = new Map<string, { key: string; task_id: string | null; project_id: string | null; title: string; project_name: string; days: Record<string, number>; billable_days: Record<string, number>; total: number }>();
   for (const e of entries) {
     const key = e.task_id ?? `p:${e.project_id ?? ''}`;
@@ -473,7 +474,7 @@ export function timesheetOf(app: App, locationId: string, userId: string, anyDay
   }
   const totals: Record<string, number> = {};
   for (const e of entries) totals[e.day] = (totals[e.day] ?? 0) + e.seconds;
-  const status = weekStatus(app, locationId, userId, week);
+  const status = (await weekStatus(app, locationId, userId, week));
   return {
     week,
     days,
@@ -485,103 +486,102 @@ export function timesheetOf(app: App, locationId: string, userId: string, anyDay
     entries,
     ...status,
     locked: status.status === 'approved' || status.status === 'submitted',
-    approval_required: getSettings(app, locationId).approval_required,
+    approval_required: (await getSettings(app, locationId)).approval_required,
   };
 }
 
-export function submitWeek(app: App, locationId: string, userId: string, anyDay: string, actor: Actor) {
-  const tz = tzOf(app, locationId);
+export async function submitWeek(app: App, locationId: string, userId: string, anyDay: string, actor: Actor) {
+  const tz = (await tzOf(app, locationId));
   const week = mondayOf(/^\d{4}-\d{2}-\d{2}$/.test(anyDay) ? anyDay : todayIn(tz));
-  const cur = weekStatus(app, locationId, userId, week).status;
+  const cur = (await weekStatus(app, locationId, userId, week)).status;
   if (cur === 'approved') throw bad('This week has already been approved');
-  if (runningEntry(app, userId)) {
-    const r = runningEntry(app, userId)!;
+  if ((await runningEntry(app, userId))) {
+    const r = (await runningEntry(app, userId))!;
     const d = dayOf(r.started_at, tz)!;
     if (d >= week && d <= addDays(week, 6)) throw bad('A timer is still running – please stop it first');
   }
-  const entries = listEntries(app, locationId, { user_id: userId, from: week, to: addDays(week, 6), limit: 5000 }, { id: userId, manager: true });
+  const entries = (await listEntries(app, locationId, { user_id: userId, from: week, to: addDays(week, 6), limit: 5000 }, { id: userId, manager: true }));
   if (!entries.length) throw bad('No time has been logged in this week');
-  app.db.tx(() => {
-    app.db.run(`UPDATE pm_time_entries SET approval = 'submitted', updated_at = ? WHERE id IN (${entries.map(() => '?').join(',')})`, now(), ...entries.map((e) => e.id));
-    app.db.run(`INSERT INTO pm_timesheets (location_id, user_id, week, status, submitted_at, note) VALUES (?, ?, ?, 'submitted', ?, '') ON CONFLICT(location_id, user_id, week) DO UPDATE SET status = 'submitted', submitted_at = excluded.submitted_at, decided_by = NULL, decided_at = NULL, note = ''`, locationId, userId, week, now());
+  await app.db.tx(async () => {
+    await app.db.run(`UPDATE pm_time_entries SET approval = 'submitted', updated_at = ? WHERE id IN (${entries.map(() => '?').join(',')})`, now(), ...entries.map((e) => e.id));
+    await app.db.run(`INSERT INTO pm_timesheets (location_id, user_id, week, status, submitted_at, note) VALUES (?, ?, ?, 'submitted', ?, '') ON CONFLICT(location_id, user_id, week) DO UPDATE SET status = 'submitted', submitted_at = excluded.submitted_at, decided_by = NULL, decided_at = NULL, note = ''`, locationId, userId, week, now());
   });
-  const who = team(app, locationId).find((p) => p.id === userId)?.name ?? actor.name;
-  for (const m of managersOf(app, locationId)) if (m !== userId) notifyUser(app, { locationId, userId: m, kind: 'timesheet', title: `Timesheet awaiting approval: ${who}`, body: `Week from ${week.split('-').reverse().join('/')}`, ref: `timesheet:${userId}:${week}:${now().slice(0, 16)}` });
+  const who = (await team(app, locationId)).find((p) => p.id === userId)?.name ?? actor.name;
+  for (const m of (await managersOf(app, locationId))) if (m !== userId) await notifyUser(app, { locationId, userId: m, kind: 'timesheet', title: `Timesheet awaiting approval: ${who}`, body: `Week from ${week.split('-').reverse().join('/')}`, ref: `timesheet:${userId}:${week}:${now().slice(0, 16)}` });
   app.events.emit(locationId, 'timesheet.submitted', { userId, week });
   return timesheetOf(app, locationId, userId, week);
 }
 
 /** People who approve time: agency admins and members with the settings area. */
-function managersOf(app: App, locationId: string): string[] {
-  return app.db
-    .all<any>('SELECT id, role, locations, permissions FROM users')
-    .filter((u) => u.role === 'admin' || (JSON.parse(u.locations || '[]').includes(locationId) && (!u.permissions || JSON.parse(u.permissions).includes('settings'))))
-    .filter((u) => !hiddenUser(app, u, locationId))
-    .map((u) => u.id as string);
+async function managersOf(app: App, locationId: string): Promise<string[]> {
+  const rows = (await app.db
+    .all<any>('SELECT id, role, locations, permissions FROM users'))
+    .filter((u) => u.role === 'admin' || (JSON.parse(u.locations || '[]').includes(locationId) && (!u.permissions || JSON.parse(u.permissions).includes('settings'))));
+  return (await asyncFilter(rows, async (u) => !(await hiddenUser(app, u, locationId)))).map((u) => u.id as string);
 }
 
-export function decideWeek(app: App, locationId: string, userId: string, anyDay: string, decision: string, note: string, actor: Actor, viewer: Viewer) {
+export async function decideWeek(app: App, locationId: string, userId: string, anyDay: string, decision: string, note: string, actor: Actor, viewer: Viewer) {
   if (!viewer.manager) throw bad('Only managers can approve time');
   if (!['approve', 'reject', 'reopen'].includes(decision)) throw bad('Decision: approve, reject or reopen');
-  const week = mondayOf(/^\d{4}-\d{2}-\d{2}$/.test(anyDay) ? anyDay : todayIn(tzOf(app, locationId)));
-  const cur = weekStatus(app, locationId, userId, week);
+  const week = mondayOf(/^\d{4}-\d{2}-\d{2}$/.test(anyDay) ? anyDay : todayIn((await tzOf(app, locationId))));
+  const cur = (await weekStatus(app, locationId, userId, week));
   if (cur.status === 'open' && decision !== 'reopen') throw bad('This week has not been submitted yet');
   const next = decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'open';
-  const inWeek = listEntries(app, locationId, { user_id: userId, from: week, to: addDays(week, 6), limit: 5000 }, { id: userId, manager: true }).filter((e) => !e.running);
-  app.db.tx(() => {
-    if (inWeek.length) app.db.run(`UPDATE pm_time_entries SET approval = ?, updated_at = ? WHERE id IN (${inWeek.map(() => '?').join(',')})`, next === 'open' ? 'open' : next, now(), ...inWeek.map((e) => e.id));
-    app.db.run(`INSERT INTO pm_timesheets (location_id, user_id, week, status, decided_by, decided_at, note) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(location_id, user_id, week) DO UPDATE SET status = excluded.status, decided_by = excluded.decided_by, decided_at = excluded.decided_at, note = excluded.note`, locationId, userId, week, next, actor.id, now(), str(note, 'Note', { max: 500 }));
+  const inWeek = (await listEntries(app, locationId, { user_id: userId, from: week, to: addDays(week, 6), limit: 5000 }, { id: userId, manager: true })).filter((e) => !e.running);
+  await app.db.tx(async () => {
+    if (inWeek.length) await app.db.run(`UPDATE pm_time_entries SET approval = ?, updated_at = ? WHERE id IN (${inWeek.map(() => '?').join(',')})`, next === 'open' ? 'open' : next, now(), ...inWeek.map((e) => e.id));
+    await app.db.run(`INSERT INTO pm_timesheets (location_id, user_id, week, status, decided_by, decided_at, note) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(location_id, user_id, week) DO UPDATE SET status = excluded.status, decided_by = excluded.decided_by, decided_at = excluded.decided_at, note = excluded.note`, locationId, userId, week, next, actor.id, now(), str(note, 'Note', { max: 500 }));
   });
-  if (next !== 'open') notifyUser(app, { locationId, userId, kind: 'timesheet', title: next === 'approved' ? 'Your timesheet was approved' : 'Your timesheet was rejected', body: `Week from ${week.split('-').reverse().join('/')}${note ? ` – ${note}` : ''}`, ref: `timesheet-decision:${userId}:${week}:${next}:${now().slice(0, 16)}` });
+  if (next !== 'open') await notifyUser(app, { locationId, userId, kind: 'timesheet', title: next === 'approved' ? 'Your timesheet was approved' : 'Your timesheet was rejected', body: `Week from ${week.split('-').reverse().join('/')}${note ? ` – ${note}` : ''}`, ref: `timesheet-decision:${userId}:${week}:${next}:${now().slice(0, 16)}` });
   app.events.emit(locationId, 'timesheet.decided', { userId, week, status: next });
   return timesheetOf(app, locationId, userId, week);
 }
 
 /** Weeks waiting for a decision (for the leadership's inbox). */
-export function pendingWeeks(app: App, locationId: string) {
-  const people = new Map(team(app, locationId).map((p) => [p.id, p.name]));
-  return app.db.all<any>(`SELECT user_id, week, submitted_at FROM pm_timesheets WHERE location_id = ? AND status = 'submitted' ORDER BY submitted_at`, locationId).map((r) => ({ ...r, user_name: people.get(r.user_id) ?? '' }));
+export async function pendingWeeks(app: App, locationId: string) {
+  const people = new Map((await team(app, locationId)).map((p) => [p.id, p.name]));
+  return (await app.db.all<any>(`SELECT user_id, week, submitted_at FROM pm_timesheets WHERE location_id = ? AND status = 'submitted' ORDER BY submitted_at`, locationId)).map((r) => ({ ...r, user_name: people.get(r.user_id) ?? '' }));
 }
 
 // --- rates ----------------------------------------------------------------------------------------------
 
 /** Cents per hour: the entry's own rate, the person on the project, the project, the person, the sub-account default. */
-export function rateFor(app: App, locationId: string, userId: string, projectId: string | null, entryRate?: number | null): number {
+export async function rateFor(app: App, locationId: string, userId: string, projectId: string | null, entryRate?: number | null): Promise<number> {
   if (entryRate !== null && entryRate !== undefined) return entryRate;
   const { db } = app;
   if (projectId) {
-    const a = db.get<{ rate_cents: number }>('SELECT rate_cents FROM pm_rates WHERE location_id = ? AND project_id = ? AND user_id = ?', locationId, projectId, userId);
+    const a = (await db.get<{ rate_cents: number }>('SELECT rate_cents FROM pm_rates WHERE location_id = ? AND project_id = ? AND user_id = ?', locationId, projectId, userId));
     if (a) return a.rate_cents;
-    const p = db.get<{ hourly_rate_cents: number | null }>('SELECT hourly_rate_cents FROM pm_projects WHERE id = ? AND location_id = ?', projectId, locationId);
+    const p = (await db.get<{ hourly_rate_cents: number | null }>('SELECT hourly_rate_cents FROM pm_projects WHERE id = ? AND location_id = ?', projectId, locationId));
     if (p?.hourly_rate_cents !== null && p?.hourly_rate_cents !== undefined) return p.hourly_rate_cents;
   }
-  const u = db.get<{ rate_cents: number }>('SELECT rate_cents FROM pm_rates WHERE location_id = ? AND project_id IS NULL AND user_id = ?', locationId, userId);
+  const u = (await db.get<{ rate_cents: number }>('SELECT rate_cents FROM pm_rates WHERE location_id = ? AND project_id IS NULL AND user_id = ?', locationId, userId));
   if (u) return u.rate_cents;
-  return getSettings(app, locationId).default_rate_cents;
+  return (await getSettings(app, locationId)).default_rate_cents;
 }
 
-export function listRates(app: App, locationId: string) {
-  const people = new Map(team(app, locationId).map((p) => [p.id, p.name]));
-  const projects = new Map(app.db.all<any>('SELECT id, name FROM pm_projects WHERE location_id = ?', locationId).map((p) => [p.id, p.name]));
-  return app.db.all<any>('SELECT * FROM pm_rates WHERE location_id = ? ORDER BY created_at', locationId).map((r) => ({ ...r, user_name: r.user_id ? (people.get(r.user_id) ?? '') : '', project_name: r.project_id ? (projects.get(r.project_id) ?? '') : '' }));
+export async function listRates(app: App, locationId: string) {
+  const people = new Map((await team(app, locationId)).map((p) => [p.id, p.name]));
+  const projects = new Map((await app.db.all<any>('SELECT id, name FROM pm_projects WHERE location_id = ?', locationId)).map((p) => [p.id, p.name]));
+  return (await app.db.all<any>('SELECT * FROM pm_rates WHERE location_id = ? ORDER BY created_at', locationId)).map((r) => ({ ...r, user_name: r.user_id ? (people.get(r.user_id) ?? '') : '', project_name: r.project_id ? (projects.get(r.project_id) ?? '') : '' }));
 }
 
 /** Sets (or, with rate_cents null, removes) the rate of a person on a project, or of a person for all projects. */
-export function setRate(app: App, locationId: string, b: any) {
-  const projectId = b.project_id ? getProject(app, locationId, String(b.project_id)).id : null;
+export async function setRate(app: App, locationId: string, b: any) {
+  const projectId = b.project_id ? (await getProject(app, locationId, String(b.project_id))).id : null;
   const userId = b.user_id ? String(b.user_id) : null;
   if (!userId) throw bad('Specify a person (the project rate is set on the project itself)');
-  if (!isTeamMember(app, locationId, userId)) throw bad('User not found or without access');
+  if (!(await isTeamMember(app, locationId, userId))) throw bad('User not found or without access');
   const where = 'location_id = ? AND project_id IS ? AND user_id = ?';
   if (b.rate_cents === null || b.rate_cents === '') {
-    app.db.run(`DELETE FROM pm_rates WHERE ${where}`, locationId, projectId, userId);
+    await app.db.run(`DELETE FROM pm_rates WHERE ${where}`, locationId, projectId, userId);
     return { ok: true, removed: true };
   }
   const rate = cleanRate(b.rate_cents);
   if (rate === null) throw bad('Hourly rate is missing');
-  const cur = app.db.get<{ id: string }>(`SELECT id FROM pm_rates WHERE ${where}`, locationId, projectId, userId);
-  if (cur) app.db.run('UPDATE pm_rates SET rate_cents = ?, updated_at = ? WHERE id = ?', rate, now(), cur.id);
-  else app.db.insert('pm_rates', { id: newId(), location_id: locationId, project_id: projectId, user_id: userId, rate_cents: rate, created_at: now(), updated_at: now() });
+  const cur = (await app.db.get<{ id: string }>(`SELECT id FROM pm_rates WHERE ${where}`, locationId, projectId, userId));
+  if (cur) await app.db.run('UPDATE pm_rates SET rate_cents = ?, updated_at = ? WHERE id = ?', rate, now(), cur.id);
+  else await app.db.insert('pm_rates', { id: newId(), location_id: locationId, project_id: projectId, user_id: userId, rate_cents: rate, created_at: now(), updated_at: now() });
   return { ok: true, rate_cents: rate };
 }
 
@@ -590,23 +590,23 @@ export function setRate(app: App, locationId: string, b: any) {
 export const REPORT_GROUPS = ['project', 'user', 'client', 'task', 'day', 'week'] as const;
 
 /** Hours by project, person, client (the project's customer), task, day or week. */
-export function reportOf(app: App, locationId: string, f: TimeFilter & { group?: string }, viewer: Viewer) {
+export async function reportOf(app: App, locationId: string, f: TimeFilter & { group?: string }, viewer: Viewer) {
   const group = (REPORT_GROUPS as readonly string[]).includes(f.group ?? '') ? f.group! : 'project';
-  const entries = listEntries(app, locationId, { ...f, limit: 20000 }, viewer);
-  const projects = new Map(app.db.all<ProjectRow>('SELECT * FROM pm_projects WHERE location_id = ?', locationId).map((p) => [p.id, p]));
+  const entries = (await listEntries(app, locationId, { ...f, limit: 20000 }, viewer));
+  const projects = new Map((await app.db.all<ProjectRow>('SELECT * FROM pm_projects WHERE location_id = ?', locationId)).map((p) => [p.id, p]));
   const contactNames = new Map<string, string>();
-  const clientOf = (projectId: string | null): { key: string; label: string } => {
+  const clientOf = async (projectId: string | null): Promise<{ key: string; label: string }> => {
     const p = projectId ? projects.get(projectId) : undefined;
-    const cid = p ? projectContact(app, locationId, p) : null;
+    const cid = p ? (await projectContact(app, locationId, p)) : null;
     if (cid) {
       if (!contactNames.has(cid)) {
-        const c = app.db.get<any>('SELECT first_name, last_name, email, company FROM contacts WHERE id = ? AND location_id = ?', cid, locationId);
+        const c = (await app.db.get<any>('SELECT first_name, last_name, email, company FROM contacts WHERE id = ? AND location_id = ?', cid, locationId));
         contactNames.set(cid, c ? ([c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || '') : '');
       }
       return { key: `c:${cid}`, label: contactNames.get(cid) || 'Client' };
     }
     if (p?.company_id) {
-      const name = app.db.get<any>('SELECT name FROM companies WHERE id = ? AND location_id = ?', p.company_id, locationId)?.name;
+      const name = (await app.db.get<any>('SELECT name FROM companies WHERE id = ? AND location_id = ?', p.company_id, locationId))?.name;
       if (name) return { key: `co:${p.company_id}`, label: name };
     }
     return { key: '-', label: 'No client' };
@@ -621,7 +621,7 @@ export function reportOf(app: App, locationId: string, f: TimeFilter & { group?:
         [key, label] = [e.user_id, e.user_name || 'Unknown'];
         break;
       case 'client': {
-        const c = clientOf(e.project_id);
+        const c = (await clientOf(e.project_id));
         [key, label] = [c.key, c.label];
         break;
       }
@@ -669,16 +669,16 @@ export interface BillingInput {
 }
 
 /** Billable, finished, not yet invoiced entries that match the request. */
-export function billableEntries(app: App, locationId: string, f: BillingInput): TimeRow[] {
-  const settings = getSettings(app, locationId);
+export async function billableEntries(app: App, locationId: string, f: BillingInput): Promise<TimeRow[]> {
+  const settings = (await getSettings(app, locationId));
   const where = ['location_id = ?', 'billable = 1', 'invoice_id IS NULL', 'ended_at IS NOT NULL'];
   const params: any[] = [locationId];
   if (f.project_id) (where.push('project_id = ?'), params.push(f.project_id));
   if (f.user_id) (where.push('user_id = ?'), params.push(f.user_id));
   if (settings.approval_required && !f.include_unapproved) where.push(`approval = 'approved'`);
   if (f.entry_ids?.length) (where.push(`id IN (${f.entry_ids.map(() => '?').join(',')})`), params.push(...f.entry_ids));
-  let rows = app.db.all<TimeRow>(`SELECT * FROM pm_time_entries WHERE ${where.join(' AND ')} ORDER BY started_at LIMIT 5000`, ...params);
-  const tz = tzOf(app, locationId);
+  let rows = (await app.db.all<TimeRow>(`SELECT * FROM pm_time_entries WHERE ${where.join(' AND ')} ORDER BY started_at LIMIT 5000`, ...params));
+  const tz = (await tzOf(app, locationId));
   rows = rows.filter((r) => {
     const d = dayOf(r.started_at, tz)!;
     return (!f.from || d >= f.from) && (!f.to || d <= f.to);
@@ -686,17 +686,17 @@ export function billableEntries(app: App, locationId: string, f: BillingInput): 
   return rows;
 }
 
-export function unbilledSummary(app: App, locationId: string, f: BillingInput) {
-  const settings = getSettings(app, locationId);
-  const rows = billableEntries(app, locationId, f);
-  const projects = new Map(app.db.all<ProjectRow>('SELECT * FROM pm_projects WHERE location_id = ?', locationId).map((p) => [p.id, p]));
+export async function unbilledSummary(app: App, locationId: string, f: BillingInput) {
+  const settings = (await getSettings(app, locationId));
+  const rows = (await billableEntries(app, locationId, f));
+  const projects = new Map((await app.db.all<ProjectRow>('SELECT * FROM pm_projects WHERE location_id = ?', locationId)).map((p) => [p.id, p]));
   const byProject = new Map<string, { project_id: string; name: string; entries: number; seconds: number; billed_seconds: number; amount_cents: number; contact_id: string | null; no_rate: boolean }>();
   for (const r of rows) {
     const key = r.project_id ?? '-';
     const p = r.project_id ? projects.get(r.project_id) : undefined;
-    const rate = rateFor(app, locationId, r.user_id, r.project_id, r.rate_cents);
+    const rate = (await rateFor(app, locationId, r.user_id, r.project_id, r.rate_cents));
     const bs = billedSeconds(r.seconds, settings.round_up_minutes);
-    const row = byProject.get(key) ?? { project_id: key, name: p?.name ?? 'No project', entries: 0, seconds: 0, billed_seconds: 0, amount_cents: 0, contact_id: p ? projectContact(app, locationId, p) : null, no_rate: false };
+    const row = byProject.get(key) ?? { project_id: key, name: p?.name ?? 'No project', entries: 0, seconds: 0, billed_seconds: 0, amount_cents: 0, contact_id: p ? (await projectContact(app, locationId, p)) : null, no_rate: false };
     row.entries++;
     row.seconds += r.seconds;
     row.billed_seconds += bs;
@@ -717,33 +717,33 @@ export interface InvoiceResult {
 }
 
 /**
- * "In Rechnung stellen": turns the matching billable entries into an invoice draft (invoices module) and marks them as
+ * "Invoice": turns the matching billable entries into an invoice draft (invoices module) and marks them as
  * billed with the rate and rounded time that went on it. Lines are grouped by task, person, project or one per entry –
  * and always by rate, so a line has one price.
  */
-export function invoiceFromTime(app: App, locationId: string, b: BillingInput, actor: Actor): InvoiceResult {
-  const settings = getSettings(app, locationId);
-  const project = b.project_id ? getProject(app, locationId, String(b.project_id)) : undefined;
+export async function invoiceFromTime(app: App, locationId: string, b: BillingInput, actor: Actor): Promise<InvoiceResult> {
+  const settings = (await getSettings(app, locationId));
+  const project = b.project_id ? (await getProject(app, locationId, String(b.project_id))) : undefined;
   if (!project && !b.entry_ids?.length) throw bad('Specify project or time entries');
-  const rows = billableEntries(app, locationId, { ...b, project_id: project?.id });
+  const rows = (await billableEntries(app, locationId, { ...b, project_id: project?.id }));
   if (!rows.length) throw bad(settings.approval_required && !b.include_unapproved ? 'No approved, billable time entries found' : 'No billable time entries found');
   if (rows.length > 2000) throw bad('Too many entries – please narrow the date range');
-  const projects = new Map(app.db.all<ProjectRow>('SELECT * FROM pm_projects WHERE location_id = ?', locationId).map((p) => [p.id, p]));
+  const projects = new Map((await app.db.all<ProjectRow>('SELECT * FROM pm_projects WHERE location_id = ?', locationId)).map((p) => [p.id, p]));
   // One customer per invoice: a request for several projects with different customers is refused.
-  const customers = new Set(rows.map((r) => (r.project_id && projects.get(r.project_id) ? projectContact(app, locationId, projects.get(r.project_id)!) : null) ?? ''));
+  const customers = new Set((await asyncMap(rows, (r) => (r.project_id && projects.get(r.project_id) ? projectContact(app, locationId, projects.get(r.project_id)!) : null) ?? '')));
   let contactId: string | null = b.contact_id ? String(b.contact_id) : null;
-  if (contactId && !app.db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', contactId, locationId)) throw bad('Contact not found');
+  if (contactId && !(await app.db.get('SELECT 1 AS x FROM contacts WHERE id = ? AND location_id = ?', contactId, locationId))) throw bad('Contact not found');
   if (!contactId) {
     if (customers.size > 1) throw bad('The entries belong to different customers – please bill per project');
     contactId = [...customers][0] || null;
   }
-  const tz = tzOf(app, locationId);
-  const people = new Map(team(app, locationId).map((p) => [p.id, p.name]));
+  const tz = (await tzOf(app, locationId));
+  const people = new Map((await team(app, locationId)).map((p) => [p.id, p.name]));
   const group = ['task', 'user', 'project', 'entry'].includes(b.group_by ?? '') ? b.group_by! : 'task';
   const lines = new Map<string, { name: string; description: string; seconds: number; rate: number; ids: string[]; days: Set<string> }>();
   const stamp = (d: string) => d.split('-').reverse().join('.');
-  const prepared = rows.map((r) => {
-    const rate = rateFor(app, locationId, r.user_id, r.project_id, r.rate_cents);
+  const prepared = await asyncMap(rows, async (r) => {
+    const rate = await rateFor(app, locationId, r.user_id, r.project_id, r.rate_cents);
     return { r, rate, bs: billedSeconds(r.seconds, settings.round_up_minutes), day: dayOf(r.started_at, tz)! };
   });
   for (const { r, rate, bs, day } of prepared) {
@@ -789,19 +789,19 @@ export function invoiceFromTime(app: App, locationId: string, b: BillingInput, a
   if (!items.some((i) => i.price_cents > 0)) throw bad('No hourly rate configured (project, person or default) – please set a rate first');
   const range = [b.from, b.to].filter(Boolean).map((d) => stamp(String(d)));
   const title = str(b.title, 'Title', { max: 300 }) || `${project?.name ?? 'Services'}${range.length ? ` (${range.join(' – ')})` : ''}`;
-  const invoice = createInvoice(app, locationId, { contact_id: contactId, title, items, notes: str(b.notes, 'Hinweise', { max: 5000 }), currency: 'EUR' });
+  const invoice = (await createInvoice(app, locationId, { contact_id: contactId, title, items, notes: str(b.notes, 'Hinweise', { max: 5000 }), currency: 'EUR' }));
   const t = now();
   try {
-    app.db.tx(() => {
-      for (const { r, rate, bs } of prepared) app.db.run('UPDATE pm_time_entries SET invoice_id = ?, billed_rate_cents = ?, billed_seconds = ?, billed_at = ?, updated_at = ? WHERE id = ? AND invoice_id IS NULL', invoice.id, rate, bs, t, t, r.id);
+    await app.db.tx(async () => {
+      for (const { r, rate, bs } of prepared) await app.db.run('UPDATE pm_time_entries SET invoice_id = ?, billed_rate_cents = ?, billed_seconds = ?, billed_at = ?, updated_at = ? WHERE id = ? AND invoice_id IS NULL', invoice.id, rate, bs, t, t, r.id);
     });
   } catch (e) {
-    app.db.run('DELETE FROM invoices WHERE id = ?', invoice.id);
+    await app.db.run('DELETE FROM invoices WHERE id = ?', invoice.id);
     throw e;
   }
   for (const tid of new Set(rows.map((r) => r.task_id).filter(Boolean) as string[])) {
-    const task = app.db.get<any>('SELECT id, location_id, project_id FROM tasks WHERE id = ?', tid);
-    if (task) logTask(app, task, actor, 'billed', { invoice: invoice.number });
+    const task = (await app.db.get<any>('SELECT id, location_id, project_id FROM tasks WHERE id = ?', tid));
+    if (task) await logTask(app, task, actor, 'billed', { invoice: invoice.number });
   }
   const seconds = prepared.reduce((s, x) => s + x.bs, 0);
   return { invoice: { id: invoice.id, number: invoice.number, total_cents: invoice.total_cents, currency: invoice.currency, status: invoice.status, contact_id: invoice.contact_id }, entries: rows.length, seconds, hours: hours2(seconds), amount_cents: invoice.subtotal_cents };
@@ -810,27 +810,27 @@ export function invoiceFromTime(app: App, locationId: string, b: BillingInput, a
 // --- background -------------------------------------------------------------------------------------------
 
 /** Timers left running (forgotten overnight) are stopped after the sub-account's limit; the person is told. */
-export function autoStopTimers(app: App, at = new Date()): number {
+export async function autoStopTimers(app: App, at = new Date()): Promise<number> {
   let n = 0;
-  for (const r of app.db.all<TimeRow>('SELECT * FROM pm_time_entries WHERE ended_at IS NULL')) {
-    const limit = getSettings(app, r.location_id).max_timer_hours * 3600;
+  for (const r of (await app.db.all<TimeRow>('SELECT * FROM pm_time_entries WHERE ended_at IS NULL'))) {
+    const limit = (await getSettings(app, r.location_id)).max_timer_hours * 3600;
     if ((at.getTime() - Date.parse(r.started_at)) / 1000 < limit) continue;
     const end = new Date(Date.parse(r.started_at) + limit * 1000);
-    const done = closeEntry(app, r, end, { auto_stopped: 1 });
+    const done = (await closeEntry(app, r, end, { auto_stopped: 1 }));
     n++;
-    if (done) app.services.audit?.({ action: 'pm.time.auto_stop', actor: 'System', locationId: r.location_id, entityId: r.id, summary: `Timer stopped after ${Math.round(limit / 3600)} hours`, userId: r.user_id });
-    if (done) notifyUser(app, { locationId: r.location_id, userId: r.user_id, kind: 'timer', title: 'Your timer was stopped automatically', body: `${r.task_title || 'Time tracking'} ran for more than ${Math.round(limit / 3600)} hours – please check your time entry.`, taskId: r.task_id, projectId: r.project_id, ref: `timer-auto:${r.id}` });
+    if (done) await app.services.audit?.({ action: 'pm.time.auto_stop', actor: 'System', locationId: r.location_id, entityId: r.id, summary: `Timer stopped after ${Math.round(limit / 3600)} hours`, userId: r.user_id });
+    if (done) await notifyUser(app, { locationId: r.location_id, userId: r.user_id, kind: 'timer', title: 'Your timer was stopped automatically', body: `${r.task_title || 'Time tracking'} ran for more than ${Math.round(limit / 3600)} hours – please check your time entry.`, taskId: r.task_id, projectId: r.project_id, ref: `timer-auto:${r.id}` });
   }
   return n;
 }
 
-export function myTimerState(app: App, userId: string, locationId: string | null) {
-  const r = runningEntry(app, userId);
+export async function myTimerState(app: App, userId: string, locationId: string | null) {
+  const r = (await runningEntry(app, userId));
   if (!r) return null;
   const mine = locationId === r.location_id;
-  const out = timeOut(app, r.location_id, [r])[0];
-  const loc = app.location(r.location_id);
+  const out = (await timeOut(app, r.location_id, [r]))[0];
+  const loc = (await app.location(r.location_id));
   // From another sub-account the person may no longer have access: show only that a timer runs.
-  const mayAccess = isTeamMember(app, r.location_id, userId);
+  const mayAccess = (await isTeamMember(app, r.location_id, userId));
   return { ...(mayAccess ? out : { ...out, task_title: '', note: '', project_name: '' }), location_id: r.location_id, location_name: loc?.name ?? '', other_location: !mine };
 }

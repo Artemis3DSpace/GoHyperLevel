@@ -8,9 +8,9 @@ import type { LiveStt, LiveSttHandlers, PhoneReply, TurnMetrics } from '../serve
 const SID = 'MZ0123456789abcdef0123456789abcdef';
 const CALL = 'CA0123456789abcdef0123456789abcdef';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (fn: () => boolean, ms = 2000) => {
+const until = async (fn: () => boolean | Promise<boolean>, ms = 2000) => {
   const t = Date.now();
-  while (!fn()) {
+  while (!(await fn())) {
     if (Date.now() - t > ms) throw new Error('Zeitüberschreitung im Test');
     await sleep(5);
   }

@@ -24,7 +24,7 @@ const JUMP_KEYS = ['target', 'timeout_target'] as const;
 
 interface ImportKit {
   reId: (steps: Step[], map: Map<string, string>) => Step[];
-  warningsFor: (loc: string, steps: Step[], trigger: unknown) => string[];
+  warningsFor: (loc: string, steps: Step[], trigger: unknown) => Promise<string[]>;
   stripSecrets: (steps: Step[]) => Step[];
   refsOf: (steps: Step[], trigger: unknown) => string[];
 }
@@ -37,8 +37,8 @@ export const workflowClipboardModule: Module = {
       if (!k) throw bad('Copy and paste requires the workflow import module');
       return k;
     };
-    const workflowOf = (loc: string, id: string) => {
-      const w = app.db.get<{ id: string; name: string; steps: string }>('SELECT id, name, steps FROM workflows WHERE id = ? AND location_id = ?', id, loc);
+    const workflowOf = async (loc: string, id: string) => {
+      const w = (await app.db.get<{ id: string; name: string; steps: string }>('SELECT id, name, steps FROM workflows WHERE id = ? AND location_id = ?', id, loc));
       if (!w) throw notFound();
       return w;
     };
@@ -49,14 +49,14 @@ export const workflowClipboardModule: Module = {
       return steps;
     };
 
-    app.router.post('/api/workflows/:id/copy', 'location', (ctx) => {
-      const w = workflowOf(ctx.locationId, ctx.params.id);
+    app.router.post('/api/workflows/:id/copy', 'location', async (ctx) => {
+      const w = (await workflowOf(ctx.locationId, ctx.params.id));
       const steps = kit().stripSecrets(checked(ctx.body?.steps));
       return { format: STEPS_FORMAT, version: 1, copied_at: now(), source: { workflow_id: w.id, workflow: w.name, location_id: ctx.locationId }, steps, references: kit().refsOf(steps, undefined) };
     });
 
-    app.router.post('/api/workflows/:id/paste', 'location', (ctx) => {
-      const w = workflowOf(ctx.locationId, ctx.params.id);
+    app.router.post('/api/workflows/:id/paste', 'location', async (ctx) => {
+      const w = (await workflowOf(ctx.locationId, ctx.params.id));
       let data = ctx.body?.data;
       if (typeof data === 'string') {
         try {
@@ -81,7 +81,7 @@ export const workflowClipboardModule: Module = {
           }
         }
       });
-      return { steps, warnings: [...warnings, ...kit().warningsFor(ctx.locationId, steps, undefined)].slice(0, 40), count: fresh.size };
+      return { steps, warnings: [...warnings, ...(await kit().warningsFor(ctx.locationId, steps, undefined))].slice(0, 40), count: fresh.size };
     });
   },
 };

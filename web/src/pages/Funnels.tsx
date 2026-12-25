@@ -47,7 +47,7 @@ export function FunnelEditor({ id }: { id: string }) {
     const q = new URLSearchParams(location.search).get('tab') ?? '';
     return ['blog', 'design', 'cms', 'redirects', 'stats', 'seo', 'settings'].includes(q) ? q : 'pages';
   });
-  const [focusBlock, setFocusBlock] = useState('');
+  const [focusBlock] = useState('');
   const [newPage, setNewPage] = useState('');
   const [pageTab, setPageTab] = useState('content');
   const testing = useRunningTests(id);

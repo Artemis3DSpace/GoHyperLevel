@@ -26,10 +26,10 @@ export interface TagMetaItem {
 }
 
 /** What a snapshot carries: every category, and every tag that has a colour or a category. */
-export function exportTagMeta(app: App, locationId: string): TagMetaItem[] {
-  const cats = app.db.all<{ id: string; name: string; color: string; position: number }>('SELECT id, name, color, position FROM tag_categories WHERE location_id = ? ORDER BY position, name', locationId);
+export async function exportTagMeta(app: App, locationId: string): Promise<TagMetaItem[]> {
+  const cats = (await app.db.all<{ id: string; name: string; color: string; position: number }>('SELECT id, name, color, position FROM tag_categories WHERE location_id = ? ORDER BY position, name', locationId));
   const byId = new Map(cats.map((c) => [c.id, c.name]));
-  const tags = app.db.all<{ name: string; color: string; category_id: string | null }>(`SELECT name, color, category_id FROM tags WHERE location_id = ? AND (color != '' OR category_id IS NOT NULL) ORDER BY name`, locationId);
+  const tags = (await app.db.all<{ name: string; color: string; category_id: string | null }>(`SELECT name, color, category_id FROM tags WHERE location_id = ? AND (color != '' OR category_id IS NOT NULL) ORDER BY name`, locationId));
   return [
     ...cats.map((c) => ({ type: 'category' as const, name: c.name, color: c.color, position: c.position })),
     ...tags.map((t) => ({ type: 'tag' as const, name: t.name, color: t.color, ...(t.category_id && byId.has(t.category_id) ? { category: byId.get(t.category_id) } : {}) })),
@@ -37,7 +37,7 @@ export function exportTagMeta(app: App, locationId: string): TagMetaItem[] {
 }
 
 /** Applies a snapshot's tag meta: categories by name (existing ones keep their id), then the tags' colour and category. */
-export function applyTagMeta(app: App, locationId: string, items: unknown[]): number {
+export async function applyTagMeta(app: App, locationId: string, items: unknown[]): Promise<number> {
   const { db } = app;
   const safe = (v: unknown) => {
     try {
@@ -50,15 +50,15 @@ export function applyTagMeta(app: App, locationId: string, items: unknown[]): nu
   const list = items.filter((x): x is TagMetaItem => !!x && typeof x === 'object' && typeof (x as TagMetaItem).name === 'string' && !!(x as TagMetaItem).name.trim()).slice(0, 2000);
   for (const c of list.filter((x) => x.type === 'category').slice(0, 200)) {
     const name = c.name.trim().slice(0, 60);
-    db.run('INSERT OR IGNORE INTO tag_categories (id, location_id, name, color, position, created_at) VALUES (?, ?, ?, ?, ?, ?)', id(), locationId, name, safe(c.color), Number(c.position) || 0, now());
-    db.run('UPDATE tag_categories SET color = ? WHERE location_id = ? AND name = ?', safe(c.color), locationId, name);
+    await db.run('INSERT OR IGNORE INTO tag_categories (id, location_id, name, color, position, created_at) VALUES (?, ?, ?, ?, ?, ?)', id(), locationId, name, safe(c.color), Number(c.position) || 0, now());
+    await db.run('UPDATE tag_categories SET color = ? WHERE location_id = ? AND name = ?', safe(c.color), locationId, name);
     n++;
   }
-  const cats = new Map(db.all<{ id: string; name: string }>('SELECT id, name FROM tag_categories WHERE location_id = ?', locationId).map((c) => [c.name, c.id]));
+  const cats = new Map((await db.all<{ id: string; name: string }>('SELECT id, name FROM tag_categories WHERE location_id = ?', locationId)).map((c) => [c.name, c.id]));
   const tags = list.filter((x) => x.type === 'tag');
-  ensureTags(app, locationId, tags.map((t) => t.name.trim().slice(0, 80)));
+  await ensureTags(app, locationId, tags.map((t) => t.name.trim().slice(0, 80)));
   for (const t of tags) {
-    db.run('UPDATE tags SET color = ?, category_id = ? WHERE location_id = ? AND name = ?', safe(t.color), (t.category && cats.get(String(t.category).trim())) || null, locationId, t.name.trim().slice(0, 80));
+    await db.run('UPDATE tags SET color = ?, category_id = ? WHERE location_id = ? AND name = ?', safe(t.color), (t.category && cats.get(String(t.category).trim())) || null, locationId, t.name.trim().slice(0, 80));
     n++;
   }
   return n;

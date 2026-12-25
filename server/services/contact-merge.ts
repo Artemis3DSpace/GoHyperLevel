@@ -11,7 +11,7 @@ import type { PartSpec } from './undo-table.js';
  * messages, appointments, invoices, quotes, consent proof, activities … – found by looking at the schema, so a table another module
  * adds later moves along without anyone listing it. What cannot move: rows keyed by the contact itself (memberships, lead scores …,
  * dropped with the second contact and counted in the preview) and finalised invoices (frozen by law: they lose the link, which
- * the person has to confirm). The two conversations become one. The journal (undo) gets every moved row, so "Rückgängig" puts
+ * the person has to confirm). The two conversations become one. The journal (undo) gets every moved row, so "Undo" puts
  * everything back (see contact-duplicates.ts, which registers the entity).
  */
 
@@ -28,7 +28,7 @@ export const MERGE_FIELDS: { key: string; label: string }[] = [
   { key: 'website', label: 'Website' },
   { key: 'source', label: 'Quelle' },
   { key: 'date_of_birth', label: 'Geburtstag' },
-  { key: 'assigned_to', label: 'Zuständig' },
+  { key: 'assigned_to', label: 'Owner' },
 ];
 
 /** What the person reads in the preview for the tables that matter to them; everything else is counted as "weitere Verknüpfungen". */
@@ -37,10 +37,10 @@ export const TABLE_LABEL: Record<string, string> = {
   tasks: 'Aufgaben',
   notes: 'Notizen',
   messages: 'Nachrichten',
-  activities: 'Aktivitäten',
+  activities: 'Activities',
   appointments: 'Termine',
   invoices: 'Rechnungen',
-  contracts: 'Verträge',
+  contracts: 'Contracts',
   tickets: 'Tickets',
   deal_quotes: 'Angebote',
   calls: 'Anrufe',
@@ -71,17 +71,17 @@ const touchesContactId = (sql: string): boolean => {
 };
 
 /** The tables that point at a contact: those that move with a merge, and those that are dropped with the second contact. */
-export function linkTables(app: App): { move: LinkTable[]; lost: string[] } {
+export async function linkTables(app: App): Promise<{ move: LinkTable[]; lost: string[] }> {
   const hit = cache.get(app.db);
   if (hit) return hit;
   const { db } = app;
   const move: LinkTable[] = [];
   const lost: string[] = [];
   const guards = new Map<string, boolean>();
-  for (const t of db.all<{ tbl_name: string; sql: string }>(`SELECT tbl_name, sql FROM sqlite_master WHERE type = 'trigger'`)) if (touchesContactId(t.sql)) guards.set(t.tbl_name, true);
-  for (const { name } of db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)) {
+  for (const t of (await db.all<{ tbl_name: string; sql: string }>(`SELECT tbl_name, sql FROM sqlite_master WHERE type = 'trigger'`))) if (touchesContactId(t.sql)) guards.set(t.tbl_name, true);
+  for (const { name } of (await db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`))) {
     if (EXCLUDE.has(name)) continue;
-    const m = tableMeta(db, name);
+    const m = (await tableMeta(db, name));
     if (!m.cols.includes('contact_id')) continue;
     if (m.pk.includes('contact_id')) {
       lost.push(name);
@@ -97,22 +97,22 @@ export function linkTables(app: App): { move: LinkTable[]; lost: string[] } {
 const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
 export const CONV_SUMMARY = ['unread', 'starred', 'last_message', 'last_message_at', 'last_in_at', 'last_out_at', 'awaiting_since'];
-const convSummaryCols = (app: App): string[] => {
-  const cols = tableMeta(app.db, 'conversations').cols;
+const convSummaryCols = async (app: App): Promise<string[]> => {
+  const cols = (await tableMeta(app.db, 'conversations')).cols;
   return CONV_SUMMARY.filter((c) => cols.includes(c));
 };
 
 /** What the journal keeps with a merged contact so that undo can put the moved rows back (see contact-duplicates.ts). */
-export function mergeParts(app: App, row: Row, heavy: boolean): PartSpec[] {
+export async function mergeParts(app: App, row: Row, heavy: boolean): Promise<PartSpec[]> {
   const { db } = app;
   const parts: PartSpec[] = [];
-  if (db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'associations'`)) {
+  if ((await db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'associations'`))) {
     parts.push({ name: 'associations', table: 'associations', pk: ['id'], mode: 'replace', where: { sql: `location_id = ? AND ((a_type = 'contact' AND a_id = ?) OR (b_type = 'contact' AND b_id = ?))`, params: [row.location_id, row.id, row.id] } });
   }
-  const summary = convSummaryCols(app);
+  const summary = (await convSummaryCols(app));
   if (summary.length) parts.push({ name: 'conversation', table: 'conversations', pk: ['id'], cols: summary, mode: 'patch', fp: false, where: { sql: 'location_id = ? AND contact_id = ?', params: [row.location_id, row.id] } });
   if (heavy) {
-    for (const t of linkTables(app).move) {
+    for (const t of (await linkTables(app)).move) {
       if (!t.pk.length) continue;
       parts.push({ name: t.table, table: t.table, pk: t.pk, cols: t.patch, mode: 'patch', fp: false, where: { sql: `${q('contact_id')} = ?`, params: [row.id] } });
     }
@@ -122,7 +122,7 @@ export function mergeParts(app: App, row: Row, heavy: boolean): PartSpec[] {
 
 /** Tables the journal must not walk when it follows foreign keys of a merged contact: their rows are moved, the parts bring them back. */
 /** (The conversation is the exception: the second contact's one is deleted by the merge, so the journal has to bring it back itself.) */
-export const skipKidsOf = (app: App): string[] => linkTables(app).move.map((t) => t.table).filter((t) => t !== 'conversations');
+export const skipKidsOf = async (app: App): Promise<string[]> => (await linkTables(app)).move.map((t) => t.table).filter((t) => t !== 'conversations');
 
 // --- looking before merging --------------------------------------------------------------------------------------------------------
 
@@ -149,24 +149,24 @@ export function compareFields(keep: Contact, from: Contact): { fields: FieldRow[
   return { fields, custom, tags: { keep: keep.tags, from: from.tags, merged: [...new Set([...keep.tags, ...from.tags])] } };
 }
 
-export function countsFor(app: App, contactId: string) {
-  const { move, lost } = linkTables(app);
+export async function countsFor(app: App, contactId: string) {
+  const { move, lost } = (await linkTables(app));
   const labelled: Record<string, number> = {};
   let other = 0;
   for (const t of move) {
-    const n = Number(app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${q(t.table)} WHERE contact_id = ?`, contactId)?.n ?? 0);
+    const n = Number((await app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${q(t.table)} WHERE contact_id = ?`, contactId))?.n ?? 0);
     if (!n) continue;
     if (TABLE_LABEL[t.table]) labelled[TABLE_LABEL[t.table]] = (labelled[TABLE_LABEL[t.table]] ?? 0) + n;
     else other += n;
   }
   let dropped = 0;
-  for (const t of lost) dropped += Number(app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${q(t)} WHERE contact_id = ?`, contactId)?.n ?? 0);
+  for (const t of lost) dropped += Number((await app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${q(t)} WHERE contact_id = ?`, contactId))?.n ?? 0);
   return { labelled, other, dropped };
 }
 
 /** Finalised invoices cannot change their customer. */
-export const frozenInvoices = (app: App, contactId: string): number =>
-  tableMeta(app.db, 'invoices').cols.includes('finalised_at') ? Number(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM invoices WHERE contact_id = ? AND finalised_at IS NOT NULL', contactId)?.n ?? 0) : 0;
+export const frozenInvoices = async (app: App, contactId: string): Promise<number> =>
+  (await tableMeta(app.db, 'invoices')).cols.includes('finalised_at') ? Number((await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM invoices WHERE contact_id = ? AND finalised_at IS NOT NULL', contactId))?.n ?? 0) : 0;
 
 // --- merging -----------------------------------------------------------------------------------------------------------------------
 
@@ -188,82 +188,86 @@ export interface MergeResult {
   detached: number;
 }
 
-function moveRows(app: App, t: LinkTable, keepId: string, fromId: string): number {
+async function moveRows(app: App, t: LinkTable, keepId: string, fromId: string): Promise<number> {
   const { db } = app;
-  if (!t.guarded) return db.run(`UPDATE OR IGNORE ${q(t.table)} SET contact_id = ? WHERE contact_id = ?`, keepId, fromId).changes;
-  // A trigger may refuse a row (a finalised invoice): one by one, a refused row stays where it is.
   let n = 0;
-  const ids = db.all<Row>(`SELECT ${t.pk.length ? t.pk.map(q).join(', ') : 'rowid AS rid'} FROM ${q(t.table)} WHERE contact_id = ?`, fromId);
+  const ids = await db.all<Row>(`SELECT ${t.pk.length ? t.pk.map(q).join(', ') : 'ctid::text AS rid'} FROM ${q(t.table)} WHERE contact_id = ?`, fromId);
   for (const r of ids) {
-    const where = t.pk.length ? t.pk.map((c) => `${q(c)} = ?`).join(' AND ') : 'rowid = ?';
+    const where = t.pk.length ? t.pk.map((c) => `${q(c)} = ?`).join(' AND ') : 'ctid = ?::tid';
     const vals = t.pk.length ? t.pk.map((c) => r[c]) : [r.rid];
     try {
-      n += db.tx(() => db.run(`UPDATE OR IGNORE ${q(t.table)} SET contact_id = ? WHERE ${where}`, keepId, ...vals).changes);
+      n += await db.tx(async () => db.run(`UPDATE ${q(t.table)} SET contact_id = ? WHERE ${where}`, keepId, ...vals).then((res) => res.changes));
     } catch {
-      /* stays with the second contact */
+      /* duplicate or trigger refusal: stays with the second contact */
     }
   }
   return n;
 }
 
 /** Puts the second contact's messages into the kept contact's conversation and deletes the empty one. */
-function mergeConversations(app: App, loc: string, keepId: string, fromId: string): void {
+async function mergeConversations(app: App, loc: string, keepId: string, fromId: string): Promise<void> {
   const { db } = app;
-  const fromConv = db.get<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', loc, fromId);
+  const fromConv = await db.get<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', loc, fromId);
   if (!fromConv) return;
-  const keepConv = db.get<Row>('SELECT * FROM conversations WHERE location_id = ? AND contact_id = ?', loc, keepId);
+  const keepConv = await db.get<Row>('SELECT * FROM conversations WHERE location_id = ? AND contact_id = ?', loc, keepId);
   if (!keepConv) {
-    db.run('UPDATE conversations SET contact_id = ? WHERE id = ?', keepId, fromConv.id);
+    await db.run('UPDATE conversations SET contact_id = ? WHERE id = ?', keepId, fromConv.id);
     return;
   }
-  db.run('UPDATE messages SET conversation_id = ?, contact_id = ? WHERE conversation_id = ?', keepConv.id, keepId, fromConv.id);
+  await db.run('UPDATE messages SET conversation_id = ?, contact_id = ? WHERE conversation_id = ?', keepConv.id, keepId, fromConv.id);
   // everything else that hangs on the conversation (the team inbox's timeline, response log …)
-  for (const { name } of db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)) {
+  for (const { name } of await db.all<{ name: string }>(`SELECT tablename AS name FROM pg_tables WHERE schemaname = ?`, db.schema)) {
     if (name === 'conversations' || name === 'messages' || name === 'undo_entries') continue;
-    if (tableMeta(db, name).cols.includes('conversation_id')) db.run(`UPDATE OR IGNORE ${q(name)} SET conversation_id = ? WHERE conversation_id = ?`, keepConv.id, fromConv.id);
+    if ((await tableMeta(db, name)).cols.includes('conversation_id')) {
+      try {
+        await db.tx(async () => (await db.run(`UPDATE ${q(name)} SET conversation_id = ? WHERE conversation_id = ?`, keepConv.id, fromConv.id)));
+      } catch {
+        /* conflict on unique constraint */
+      }
+    }
   }
-  const cols = tableMeta(db, 'conversations').cols;
-  const last = db.get<{ body: string; created_at: string }>('SELECT body, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1', keepConv.id);
+  const cols = (await tableMeta(db, 'conversations')).cols;
+  const last = (await db.get<{ body: string; created_at: string }>('SELECT body, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1', keepConv.id));
   const patch: Record<string, unknown> = {
-    unread: Number(keepConv.unread ?? 0) + Number(db.get<{ unread: number }>('SELECT unread FROM conversations WHERE id = ?', fromConv.id)?.unread ?? 0),
-    starred: Number(keepConv.starred) || Number(db.get<{ starred: number }>('SELECT starred FROM conversations WHERE id = ?', fromConv.id)?.starred) ? 1 : 0,
+    unread: Number(keepConv.unread ?? 0) + Number((await db.get<{ unread: number }>('SELECT unread FROM conversations WHERE id = ?', fromConv.id))?.unread ?? 0),
+    starred: Number(keepConv.starred) || Number((await db.get<{ starred: number }>('SELECT starred FROM conversations WHERE id = ?', fromConv.id))?.starred) ? 1 : 0,
   };
   if (last) {
     patch.last_message_at = last.created_at;
     patch.last_message = String(last.body).replace(/\s+/g, ' ').slice(0, 140);
   }
-  if (cols.includes('last_in_at')) patch.last_in_at = db.get<{ m: string | null }>(`SELECT MAX(created_at) AS m FROM messages WHERE conversation_id = ? AND direction = 'in' AND channel != 'call'`, keepConv.id)?.m ?? null;
+  if (cols.includes('last_in_at')) patch.last_in_at = (await db.get<{ m: string | null }>(`SELECT MAX(created_at) AS m FROM messages WHERE conversation_id = ? AND direction = 'in' AND channel != 'call'`, keepConv.id))?.m ?? null;
   const sets = Object.keys(patch);
-  db.run(`UPDATE conversations SET ${sets.map((k) => `${q(k)} = ?`).join(', ')} WHERE id = ?`, ...(sets.map((k) => patch[k]) as any[]), keepConv.id);
-  db.run('DELETE FROM conversations WHERE id = ?', fromConv.id);
+  await db.run(`UPDATE conversations SET ${sets.map((k) => `${q(k)} = ?`).join(', ')} WHERE id = ?`, ...(sets.map((k) => patch[k]) as any[]), keepConv.id);
+  await db.run('DELETE FROM conversations WHERE id = ?', fromConv.id);
 }
 
 /** The links of the second contact (company, deals …) become links of the kept one. */
-function mergeAssociations(app: App, loc: string, keepId: string, fromId: string): void {
+async function mergeAssociations(app: App, loc: string, keepId: string, fromId: string): Promise<void> {
   const svc = app.services.associations as { link(loc: string, a: any, b: any, o?: any): unknown } | undefined;
   const { db } = app;
-  if (!svc || !db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'associations'`)) return;
-  for (const r of db.all<Row>(`SELECT * FROM associations WHERE location_id = ? AND ((a_type = 'contact' AND a_id = ?) OR (b_type = 'contact' AND b_id = ?))`, loc, fromId, fromId)) {
+  if (!svc || !(await db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'associations'`))) return;
+  for (const r of (await db.all<Row>(`SELECT * FROM associations WHERE location_id = ? AND ((a_type = 'contact' AND a_id = ?) OR (b_type = 'contact' AND b_id = ?))`, loc, fromId, fromId))) {
     const side = r.a_type === 'contact' && r.a_id === fromId ? { type: r.b_type, id: r.b_id } : { type: r.a_type, id: r.a_id };
     if (side.type === 'contact' && side.id === keepId) continue;
     const aIsFrom = r.a_type === 'contact' && r.a_id === fromId;
     try {
       // keep the direction of the original link
-      svc.link(loc, aIsFrom ? { type: 'contact', id: keepId } : side, aIsFrom ? side : { type: 'contact', id: keepId }, { labels: JSON.parse(r.labels || '[]'), addLabels: true });
+      await svc.link(loc, aIsFrom ? { type: 'contact', id: keepId } : side, aIsFrom ? side : { type: 'contact', id: keepId }, { labels: JSON.parse(r.labels || '[]'), addLabels: true });
     } catch {
       /* a link the schema refuses is dropped with the contact */
     }
-    if (r.primary_of && r.primary_of === fromId) db.run(`UPDATE associations SET primary_of = ? WHERE location_id = ? AND primary_of = ? AND id != ?`, keepId, loc, fromId, r.id);
+    if (r.primary_of && r.primary_of === fromId) await db.run(`UPDATE associations SET primary_of = ? WHERE location_id = ? AND primary_of = ? AND id != ?`, keepId, loc, fromId, r.id);
   }
 }
 
-export function mergeContacts(app: App, loc: string, o: MergeInput): MergeResult {
+export async function mergeContacts(app: App, loc: string, o: MergeInput): Promise<MergeResult> {
   const { db } = app;
-  if (o.keepId === o.fromId) throw bad('Zweimal derselbe Kontakt');
-  const keep = getContact(app, loc, o.keepId);
-  const from = getContact(app, loc, o.fromId);
-  if (!keep || !from) throw notFound('Kontakt nicht gefunden');
-  const frozen = frozenInvoices(app, from.id);
+  if (o.keepId === o.fromId) throw bad('The same contact twice');
+  const keep = (await getContact(app, loc, o.keepId));
+  const from = (await getContact(app, loc, o.fromId));
+  if (!keep || !from) throw notFound('Contact not found');
+  const frozen = (await frozenInvoices(app, from.id));
   if (frozen && !o.confirmDetach) {
     throw new HttpError(409, `Der zweite Kontakt hat ${frozen} festgeschriebene ${frozen === 1 ? 'Rechnung' : 'Rechnungen'}. Festgeschriebene Rechnungen lassen sich nicht auf einen anderen Kontakt umstellen – sie würden beim Zusammenführen die Verknüpfung zum Kontakt verlieren. Behalte lieber den Kontakt mit den Rechnungen (Rollen tauschen) oder bestätige das Lösen der Verknüpfung.`, { code: 'frozen_invoices', count: frozen });
   }
@@ -288,36 +292,36 @@ export function mergeContacts(app: App, loc: string, o: MergeInput): MergeResult
   }
   if (JSON.stringify(custom) !== JSON.stringify(customOf(keep))) patch.custom = custom;
   if (cmp.tags.merged.length !== keep.tags.length) patch.tags = cmp.tags.merged;
-  // "Nicht stören" of either contact holds for the merged one.
+  // "Do not disturb" of either contact holds for the merged one.
   if (from.dnd && !keep.dnd) patch.dnd = 1;
 
   const moved: Record<string, number> = {};
   let other = 0;
   let detached = 0;
-  const counts = countsFor(app, from.id);
-  db.tx(() => {
-    for (const t of linkTables(app).move) {
-      const before = Number(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${q(t.table)} WHERE contact_id = ?`, from.id)?.n ?? 0);
+  const counts = (await countsFor(app, from.id));
+  await db.tx(async () => {
+    for (const t of (await linkTables(app)).move) {
+      const before = Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${q(t.table)} WHERE contact_id = ?`, from.id))?.n ?? 0);
       if (!before) continue;
-      const n = moveRows(app, t, keep.id, from.id);
+      const n = (await moveRows(app, t, keep.id, from.id));
       if (TABLE_LABEL[t.table]) moved[TABLE_LABEL[t.table]] = (moved[TABLE_LABEL[t.table]] ?? 0) + n;
       else other += n;
       if (t.table === 'invoices') detached += before - n;
     }
-    mergeConversations(app, loc, keep.id, from.id);
-    mergeAssociations(app, loc, keep.id, from.id);
+    await mergeConversations(app, loc, keep.id, from.id);
+    await mergeAssociations(app, loc, keep.id, from.id);
     // The second contact goes (rows keyed by it are dropped with it), then the kept one takes the chosen values – the e-mail or
     // number of the one that left may be exactly what the person picked.
-    db.run('DELETE FROM contacts WHERE id = ? AND location_id = ?', from.id, loc);
-    db.update('contacts', keep.id, { ...patch, updated_at: now() }, loc);
-    logActivity(app, loc, keep.id, 'contact.merged', `„${contactName(from)}“ zusammengeführt`, {
+    await db.run('DELETE FROM contacts WHERE id = ? AND location_id = ?', from.id, loc);
+    await db.update('contacts', keep.id, { ...patch, updated_at: now() }, loc);
+    await logActivity(app, loc, keep.id, 'contact.merged', `„${contactName(from)}“ zusammengeführt`, {
       from: { id: from.id, first_name: from.first_name, last_name: from.last_name, email: from.email, phone: from.phone, company: from.company, address: from.address, city: from.city, postal_code: from.postal_code, tags: from.tags, custom: from.custom, assigned_to: from.assigned_to, created_at: from.created_at },
       moved,
       user_id: o.userId ?? null,
     });
   });
-  const contact = getContact(app, loc, keep.id)!;
-  // "Nicht stören" is not announced as a change: the consent ledger of the second contact came along with its proof, a second
+  const contact = (await getContact(app, loc, keep.id))!;
+  // "Do not disturb" is not announced as a change: the consent ledger of the second contact came along with its proof, a second
   // "revoked" entry would only clutter it (and an undo could not take it back) – but running sequences must stop.
   if (patch.dnd) (app.services.sequences as { stopContact?: (l: string, c: string, r: string, o?: unknown) => void } | undefined)?.stopContact?.(loc, keep.id, 'unsubscribed', { detail: 'Nicht stören (zusammengeführt)' });
   app.events.emit(loc, 'contact.updated', { contactId: keep.id, contact, previous: keep, changed: ['merged', ...Object.keys(patch).filter((k) => k !== 'dnd')] });

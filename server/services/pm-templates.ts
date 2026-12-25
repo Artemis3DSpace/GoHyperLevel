@@ -1,3 +1,4 @@
+import { asyncForEach } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { bad } from '../core/http.js';
 import { id as newId, now } from '../core/util.js';
@@ -101,7 +102,7 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
       settings: { skip_weekends: true, billable: true },
       duration: 42,
       tasks: [
-        { ref: 'anforderungen', title: 'Anforderungen und Ziele klären', section: 'Konzept', offset: 0, duration: 3, priority: 3, estimate_minutes: 240, subtasks: [{ title: 'Target audience and competitors' }, { title: 'Features and page structure' }] },
+        { ref: 'anforderungen', title: 'Clarify requirements and goals', section: 'Konzept', offset: 0, duration: 3, priority: 3, estimate_minutes: 240, subtasks: [{ title: 'Target audience and competitors' }, { title: 'Features and page structure' }] },
         { ref: 'sitemap', title: 'Sitemap and wireframes', section: 'Konzept', offset: 3, duration: 4, estimate_minutes: 480, depends_on: [{ ref: 'anforderungen' }] },
         { ref: 'konzept-ok', title: 'Concept approval by the client', section: 'Konzept', offset: 7, duration: 1, milestone: true, status: 'Client approval', depends_on: [{ ref: 'sitemap' }] },
         { ref: 'design', title: 'Home page design and templates', section: 'Design', offset: 8, duration: 6, priority: 3, estimate_minutes: 960, depends_on: [{ ref: 'konzept-ok' }], tags: ['Design'] },
@@ -127,8 +128,8 @@ export function cleanTemplateData(input: unknown): TemplateData {
   const d: any = input && typeof input === 'object' ? input : {};
   const count = { n: 0 };
   const task = (t: any, depth: number): TemplateTask => {
-    if (!t || typeof t !== 'object' || typeof t.title !== 'string' || !t.title.trim()) throw bad('Vorlage: jede Aufgabe braucht einen Titel');
-    if (++count.n > 300) throw bad('Vorlage: höchstens 300 Aufgaben');
+    if (!t || typeof t !== 'object' || typeof t.title !== 'string' || !t.title.trim()) throw bad('Template: every task needs a title');
+    if (++count.n > 300) throw bad('Template: at most 300 tasks');
     if (depth > 4) throw bad('Vorlage: Unteraufgaben zu tief verschachtelt');
     const out: TemplateTask = { title: t.title.trim().slice(0, 300) };
     if (t.ref) out.ref = String(t.ref).slice(0, 40);
@@ -150,7 +151,7 @@ export function cleanTemplateData(input: unknown): TemplateData {
   const out: TemplateData = { tasks: (Array.isArray(d.tasks) ? d.tasks : []).map((t: unknown) => task(t, 0)) };
   if (Array.isArray(d.statuses) && d.statuses.length) {
     const statuses = d.statuses.slice(0, 20).map((s: any) => ({ name: String(s?.name ?? '').trim().slice(0, 60), category: (['todo', 'active', 'done'].includes(s?.category) ? s.category : 'active') as StatusCategory, color: cleanColor(s?.color, '#94a3b8') })).filter((s: { name: string }) => s.name) as NonNullable<TemplateData['statuses']>;
-    if (!statuses.some((s) => s.category === 'todo') || !statuses.some((s) => s.category === 'done')) throw bad('Vorlage: braucht mindestens einen Status „zu erledigen“ und einen „erledigt“');
+    if (!statuses.some((s) => s.category === 'todo') || !statuses.some((s) => s.category === 'done')) throw bad('Template: needs at least one “to do” status and one “done” status');
     out.statuses = statuses;
   }
   if (Array.isArray(d.sections)) out.sections = [...new Set(d.sections.map((s: unknown) => String(s).trim().slice(0, 120)).filter(Boolean))].slice(0, 50) as string[];
@@ -175,10 +176,10 @@ export interface InstantiateInput {
  * Fills an (empty) project from a template: statuses, sections, fields, tasks with their dates counted from
  * `start`, dependencies and automations. Everything happens in one transaction; events are announced after.
  */
-export function applyTemplate(app: App, project: ProjectRow, data: TemplateData, actor: Actor, input: InstantiateInput = {}): { tasks: number } {
+export async function applyTemplate(app: App, project: ProjectRow, data: TemplateData, actor: Actor, input: InstantiateInput = {}): Promise<{ tasks: number }> {
   const { db } = app;
   const locationId = project.location_id;
-  const tz = tzOf(app, locationId);
+  const tz = (await tzOf(app, locationId));
   const cal = project.skip_weekends ? CALENDAR_WORKDAYS : CALENDAR_DAYS;
   const start = input.start && /^\d{4}-\d{2}-\d{2}$/.test(input.start) ? input.start : todayIn(tz);
   const created: string[] = [];
@@ -186,30 +187,30 @@ export function applyTemplate(app: App, project: ProjectRow, data: TemplateData,
   const links: { task: string; on: string; type: DepType; lag: number }[] = [];
   const nested = { n: 0, created: [] as string[] };
 
-  const run = (fn: () => void) => (input.inTx ? fn() : db.tx(fn));
-  run(() => {
+  const run = async (fn: () => void) => (input.inTx ? fn() : (await db.tx(fn)));
+  await run(async () => {
     if (data.statuses?.length) {
       // Replace the project's default statuses (no tasks use them yet).
-      db.run('DELETE FROM pm_statuses WHERE project_id = ?', project.id);
-      data.statuses.forEach((s, i) => db.insert('pm_statuses', { id: newId(), location_id: locationId, project_id: project.id, name: s.name, category: s.category, color: s.color ?? '#94a3b8', position: i }));
+      await db.run('DELETE FROM pm_statuses WHERE project_id = ?', project.id);
+      (await asyncForEach(data.statuses, async (s, i) => (await db.insert('pm_statuses', { id: newId(), location_id: locationId, project_id: project.id, name: s.name, category: s.category, color: s.color ?? '#94a3b8', position: i }))));
     }
     const sectionIds = new Map<string, string>();
-    (data.sections ?? []).forEach((name, i) => {
+    (await asyncForEach((data.sections ?? []), async (name, i) => {
       const id = newId();
       sectionIds.set(name, id);
-      db.insert('pm_sections', { id, location_id: locationId, project_id: project.id, name, position: i, created_at: now() });
-    });
+      await db.insert('pm_sections', { id, location_id: locationId, project_id: project.id, name, position: i, created_at: now() });
+    }));
     for (const f of data.fields ?? []) {
-      if (!db.get('SELECT 1 AS x FROM pm_custom_fields WHERE location_id = ? AND project_id = ? AND key = ?', locationId, project.id, f.key)) db.insert('pm_custom_fields', { id: newId(), location_id: locationId, project_id: project.id, key: f.key, label: f.label, type: f.type, options: f.options ?? [], position: 0, created_at: now() });
+      if (!(await db.get('SELECT 1 AS x FROM pm_custom_fields WHERE location_id = ? AND project_id = ? AND key = ?', locationId, project.id, f.key))) await db.insert('pm_custom_fields', { id: newId(), location_id: locationId, project_id: project.id, key: f.key, label: f.label, type: f.type, options: f.options ?? [], position: 0, created_at: now() });
     }
-    const make = (t: TemplateTask, parent: string | null, inherited?: string, span?: { start: string; due: string; milestone: boolean }) => {
+    const make = async (t: TemplateTask, parent: string | null, inherited?: string, span?: { start: string; due: string; milestone: boolean }) => {
       const sectionName = t.section ?? inherited;
       let dates: { start: string; due: string; milestone: boolean } | undefined;
       if (t.offset !== undefined || t.duration !== undefined || t.milestone) {
         const s = stepDays(start, t.offset ?? 0, cal);
         dates = { start: s, due: endFromDuration(s, t.milestone ? 1 : Math.max(1, t.duration ?? 1), cal), milestone: !!t.milestone };
       } else if (!t.nodate && span) dates = span;
-      const row = createTask(
+      const row = (await createTask(
         app,
         locationId,
         {
@@ -231,41 +232,41 @@ export function applyTemplate(app: App, project: ProjectRow, data: TemplateData,
         },
         actor,
         { quiet: true, nested },
-      );
+      ));
       created.push(row.id);
       if (t.ref) refs.set(t.ref, row.id);
       for (const d of t.depends_on ?? []) links.push({ task: row.id, on: d.ref, type: d.type ?? 'FS', lag: d.lag ?? 0 });
-      for (const sub of t.subtasks ?? []) make(sub, row.id, sectionName, dates);
+      for (const sub of t.subtasks ?? []) await make(sub, row.id, sectionName, dates);
     };
-    for (const t of data.tasks) make(t, null);
+    for (const t of data.tasks) await make(t, null);
     for (const l of links) {
       const on = refs.get(l.on);
       if (!on) continue;
-      db.run('INSERT OR IGNORE INTO pm_dependencies (id, location_id, project_id, task_id, depends_on, type, lag, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId(), locationId, project.id, l.task, on, l.type, l.lag, now());
+      await db.run('INSERT OR IGNORE INTO pm_dependencies (id, location_id, project_id, task_id, depends_on, type, lag, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId(), locationId, project.id, l.task, on, l.type, l.lag, now());
     }
     for (const a of data.automations ?? []) {
-      db.insert('pm_automations', { id: newId(), location_id: locationId, project_id: project.id, name: a.name, enabled: 1, trigger: a.trigger, conditions: a.conditions ?? {}, actions: a.actions, runs: 0, created_by: actor.id, created_at: now(), updated_at: now() });
+      await db.insert('pm_automations', { id: newId(), location_id: locationId, project_id: project.id, name: a.name, enabled: 1, trigger: a.trigger, conditions: a.conditions ?? {}, actions: a.actions, runs: 0, created_by: actor.id, created_at: now(), updated_at: now() });
     }
     // Project dates: from the start to the template's length (or its last task).
-    const last = db.get<{ d: string | null }>('SELECT MAX(due_at) AS d FROM tasks WHERE project_id = ?', project.id)?.d;
+    const last = (await db.get<{ d: string | null }>('SELECT MAX(due_at) AS d FROM tasks WHERE project_id = ?', project.id))?.d;
     const end = data.duration ? stepDays(start, data.duration - 1, cal) : (dayOf(last, tz) ?? null);
-    db.run('UPDATE pm_projects SET start_at = COALESCE(start_at, ?), due_at = COALESCE(due_at, ?), updated_at = ? WHERE id = ?', `${start}T00:00:00.000Z`, end ? `${end}T00:00:00.000Z` : null, now(), project.id);
+    await db.run('UPDATE pm_projects SET start_at = COALESCE(start_at, ?), due_at = COALESCE(due_at, ?), updated_at = ? WHERE id = ?', `${start}T00:00:00.000Z`, end ? `${end}T00:00:00.000Z` : null, now(), project.id);
   });
   // Events and notifications once, for every task of the new project.
-  for (const tid of nested.created) announceCreated(app, getTask(app, locationId, tid), actor);
+  for (const tid of nested.created) await announceCreated(app, (await getTask(app, locationId, tid)), actor);
   return { tasks: created.length };
 }
 
 // --- save a project as a template ------------------------------------------------------------------
 
 /** Turns a project's structure into a template (dates become offsets from the project's first start). */
-export function extractTemplate(app: App, project: ProjectRow): TemplateData {
+export async function extractTemplate(app: App, project: ProjectRow): Promise<TemplateData> {
   const { db } = app;
-  const tz = tzOf(app, project.location_id);
-  const statuses = statusesOf(app, project.id);
-  const sections = db.all<{ id: string; name: string }>('SELECT id, name FROM pm_sections WHERE project_id = ? ORDER BY position', project.id);
-  const rows = db.all<any>('SELECT * FROM tasks WHERE project_id = ? ORDER BY position, created_at', project.id);
-  const deps = db.all<any>('SELECT task_id, depends_on, type, lag FROM pm_dependencies WHERE project_id = ?', project.id);
+  const tz = (await tzOf(app, project.location_id));
+  const statuses = (await statusesOf(app, project.id));
+  const sections = (await db.all<{ id: string; name: string }>('SELECT id, name FROM pm_sections WHERE project_id = ? ORDER BY position', project.id));
+  const rows = (await db.all<any>('SELECT * FROM tasks WHERE project_id = ? ORDER BY position, created_at', project.id));
+  const deps = (await db.all<any>('SELECT task_id, depends_on, type, lag FROM pm_dependencies WHERE project_id = ?', project.id));
   const firstStart = rows.map((r) => dayOf(r.start_at ?? r.due_at, tz)).filter(Boolean).sort()[0] ?? dayOf(project.start_at, tz) ?? todayIn(tz);
   const refOf = new Map(rows.map((r, i) => [r.id as string, `t${i + 1}`]));
   const statusName = new Map(statuses.map((s) => [s.id, s.name]));
@@ -301,11 +302,11 @@ export function extractTemplate(app: App, project: ProjectRow): TemplateData {
   const data: TemplateData = {
     statuses: statuses.map((s) => ({ name: s.name, category: s.category, color: s.color })),
     sections: sections.map((s) => s.name),
-    fields: fieldsFor(app, project.location_id, project.id)
+    fields: (await fieldsFor(app, project.location_id, project.id))
       .filter((f) => f.project_id === project.id)
       .map((f) => ({ key: f.key, label: f.label, type: f.type, options: f.options })),
     tasks: rows.filter((r) => !r.parent_id).map(convert),
-    automations: db.all<any>('SELECT name, trigger, conditions, actions FROM pm_automations WHERE project_id = ?', project.id).map((a) => ({ name: a.name, trigger: a.trigger, conditions: json(a.conditions, {}), actions: json(a.actions, []) })),
+    automations: (await db.all<any>('SELECT name, trigger, conditions, actions FROM pm_automations WHERE project_id = ?', project.id)).map((a) => ({ name: a.name, trigger: a.trigger, conditions: json(a.conditions, {}), actions: json(a.actions, []) })),
     settings: { skip_weekends: !!project.skip_weekends, billable: !!project.billable },
   };
   return cleanTemplateData(data);

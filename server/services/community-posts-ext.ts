@@ -29,17 +29,17 @@ export function cleanPoll(input: { question?: unknown; options?: unknown; multi?
   const question = String(input.question ?? '').replace(/\s+/g, ' ').trim();
   const options = [...new Set((Array.isArray(input.options) ? input.options : []).map((o) => String(o ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)).filter(Boolean))];
   if (!question && !options.length) return null;
-  if (question.length < 3) throw bad('Umfrage: bitte eine Frage stellen');
-  if (question.length > 200) throw bad('Umfrage: die Frage ist zu lang');
+  if (question.length < 3) throw bad('Poll: please ask a question');
+  if (question.length > 200) throw bad('Poll: the question is too long');
   if (options.length < 2) throw bad('Umfrage: mindestens zwei Antworten');
   if (options.length > POLL_OPTIONS_MAX) throw bad(`Umfrage: höchstens ${POLL_OPTIONS_MAX} Antworten`);
   const days = Math.min(Math.max(Math.round(Number(input.days) || 0), 0), 30);
   return { question, options, multi: input.multi === true || input.multi === '1' || input.multi === 'on' || input.multi === 'true', days };
 }
 
-export function createPoll(app: App, post: { id: string; location_id: string; group_id: string }, p: PollInput) {
+export async function createPoll(app: App, post: { id: string; location_id: string; group_id: string }, p: PollInput) {
   const options = p.options.map((text, i) => ({ id: `o${i + 1}`, text }));
-  app.db.insert('community_polls', {
+  await app.db.insert('community_polls', {
     id: id(),
     post_id: post.id,
     location_id: post.location_id,
@@ -63,13 +63,13 @@ export interface PollView {
   voted: boolean;
 }
 
-export function pollOf(app: App, postId: string, contactId?: string | null): PollView | undefined {
-  const row = app.db.get<any>('SELECT * FROM community_polls WHERE post_id = ?', postId);
+export async function pollOf(app: App, postId: string, contactId?: string | null): Promise<PollView | undefined> {
+  const row = (await app.db.get<any>('SELECT * FROM community_polls WHERE post_id = ?', postId));
   if (!row) return undefined;
   const opts: { id: string; text: string }[] = JSON.parse(row.options);
-  const counts = new Map(app.db.all<{ option_id: string; n: number }>('SELECT option_id, COUNT(*) AS n FROM community_poll_votes WHERE poll_id = ? GROUP BY option_id', row.id).map((r) => [r.option_id, r.n]));
-  const mine = new Set(contactId ? app.db.all<{ option_id: string }>('SELECT option_id FROM community_poll_votes WHERE poll_id = ? AND contact_id = ?', row.id, contactId).map((r) => r.option_id) : []);
-  const voters = app.db.get<{ n: number }>('SELECT COUNT(DISTINCT contact_id) AS n FROM community_poll_votes WHERE poll_id = ?', row.id)!.n;
+  const counts = new Map((await app.db.all<{ option_id: string; n: number }>('SELECT option_id, COUNT(*) AS n FROM community_poll_votes WHERE poll_id = ? GROUP BY option_id', row.id)).map((r) => [r.option_id, r.n]));
+  const mine = new Set(contactId ? (await app.db.all<{ option_id: string }>('SELECT option_id FROM community_poll_votes WHERE poll_id = ? AND contact_id = ?', row.id, contactId)).map((r) => r.option_id) : []);
+  const voters = (await app.db.get<{ n: number }>('SELECT COUNT(DISTINCT contact_id) AS n FROM community_poll_votes WHERE poll_id = ?', row.id))!.n;
   return {
     id: row.id,
     question: row.question,
@@ -83,17 +83,17 @@ export function pollOf(app: App, postId: string, contactId?: string | null): Pol
 }
 
 /** Records (or replaces) a member's vote; a closed poll takes none. */
-export function castVote(app: App, pollId: string, contactId: string, optionIds: string[]): void {
-  const row = app.db.get<any>('SELECT * FROM community_polls WHERE id = ?', pollId);
-  if (!row) throw new HttpError(404, 'Umfrage nicht gefunden');
-  if (row.closes_at && row.closes_at <= now()) throw bad('Diese Umfrage ist beendet.');
+export async function castVote(app: App, pollId: string, contactId: string, optionIds: string[]): Promise<void> {
+  const row = (await app.db.get<any>('SELECT * FROM community_polls WHERE id = ?', pollId));
+  if (!row) throw new HttpError(404, 'Poll not found');
+  if (row.closes_at && row.closes_at <= now()) throw bad('This poll has ended.');
   const valid = new Set((JSON.parse(row.options) as { id: string }[]).map((o) => o.id));
   const picked = [...new Set(optionIds.filter((o) => valid.has(o)))];
-  if (!picked.length) throw bad('Bitte eine Antwort wählen.');
-  if (picked.length > 1 && !row.multi) throw bad('Bei dieser Umfrage ist nur eine Antwort möglich.');
-  app.db.tx(() => {
-    app.db.run('DELETE FROM community_poll_votes WHERE poll_id = ? AND contact_id = ?', pollId, contactId);
-    for (const o of picked) app.db.run('INSERT INTO community_poll_votes (poll_id, contact_id, option_id, created_at) VALUES (?, ?, ?, ?)', pollId, contactId, o, now());
+  if (!picked.length) throw bad('Please choose an answer.');
+  if (picked.length > 1 && !row.multi) throw bad('Only one answer is possible in this poll.');
+  await app.db.tx(async () => {
+    await app.db.run('DELETE FROM community_poll_votes WHERE poll_id = ? AND contact_id = ?', pollId, contactId);
+    for (const o of picked) await app.db.run('INSERT INTO community_poll_votes (poll_id, contact_id, option_id, created_at) VALUES (?, ?, ?, ?)', pollId, contactId, o, now());
   });
 }
 
@@ -106,15 +106,15 @@ const GIF_EXT = /\.(gif|webp|png|jpe?g|avif)$/i;
 export function cleanGifUrl(v: unknown, opts: { extraHosts?: string[]; ownHost?: string } = {}): string {
   let s = String(v ?? '').trim();
   if (!s) return '';
-  if (s.length > 500) throw bad('GIF: der Link ist zu lang');
+  if (s.length > 500) throw bad('GIF: the link is too long');
   let u: URL;
   try {
     u = new URL(s);
   } catch {
-    throw bad('GIF: bitte den Link zu einem GIF angeben (https://…)');
+    throw bad('GIF: please give the link to a GIF (https://…)');
   }
-  if (u.protocol !== 'https:') throw bad('GIF: nur https://-Links sind erlaubt');
-  if (u.username || u.password) throw bad('GIF: Links ohne Zugangsdaten bitte');
+  if (u.protocol !== 'https:') throw bad('GIF: only https:// links are allowed');
+  if (u.username || u.password) throw bad('GIF: please use links without credentials');
   // A Giphy page link becomes the image behind it.
   const page = /^(?:www\.)?giphy\.com$/.test(u.hostname) ? /\/(?:gifs|stickers|embed)\/(?:[\w-]*-)?([A-Za-z0-9]{8,24})\/?$/.exec(u.pathname) : null;
   if (page) {
@@ -122,8 +122,8 @@ export function cleanGifUrl(v: unknown, opts: { extraHosts?: string[]; ownHost?:
     u = new URL(s);
   }
   const allowed = [...GIF_HOSTS, ...(opts.extraHosts ?? []).map((h) => h.toLowerCase()), ...(opts.ownHost ? [opts.ownHost.toLowerCase()] : [])];
-  if (!allowed.includes(u.hostname.toLowerCase())) throw bad(`GIF: dieser Anbieter ist nicht freigegeben (erlaubt: Giphy, Tenor, Imgur – oder ein Link zu einem GIF auf dieser Website)`);
-  if (!GIF_EXT.test(u.pathname)) throw bad('GIF: der Link muss direkt auf eine Bilddatei zeigen (.gif, .webp …)');
+  if (!allowed.includes(u.hostname.toLowerCase())) throw bad(`GIF: this provider is not allowed (allowed: Giphy, Tenor, Imgur, or a link to a GIF on this website)`);
+  if (!GIF_EXT.test(u.pathname)) throw bad('GIF: the link must point directly to an image file (.gif, .webp …)');
   return u.href;
 }
 
@@ -134,8 +134,8 @@ export type PostVideo = { kind: 'link'; url: string } | { kind: 'upload'; upload
 export function cleanVideoLink(v: unknown): PostVideo | null {
   const s = String(v ?? '').trim();
   if (!s) return null;
-  if (!/^https:\/\//i.test(s) || s.length > 500) throw bad('Video: bitte einen Link mit https:// angeben (YouTube, Vimeo, Loom oder eine MP4-Datei)');
-  if (!videoEmbed(s)) throw bad('Video: YouTube, Vimeo, Loom oder eine direkte MP4-/WebM-Datei – anderen Links fehlt ein Player');
+  if (!/^https:\/\//i.test(s) || s.length > 500) throw bad('Video: please give a link with https:// (YouTube, Vimeo, Loom or an MP4 file)');
+  if (!videoEmbed(s)) throw bad('Video: YouTube, Vimeo, Loom or a direct MP4/WebM file; other links have no player');
   return { kind: 'link', url: s };
 }
 
@@ -156,30 +156,30 @@ export interface VideoUpload {
   created_at: string;
 }
 
-export function startVideoUpload(app: App, g: { id: string; location_id: string }, contactId: string | null, name: string, size: number): VideoUpload {
+export async function startVideoUpload(app: App, g: { id: string; location_id: string }, contactId: string | null, name: string, size: number): Promise<VideoUpload> {
   const n = String(name ?? '').trim().slice(0, 200);
   if (!VIDEO_EXT.includes(extOf(n))) throw bad(`Nur Videodateien (${VIDEO_EXT.join(', ')})`);
-  if (!(size > 0)) throw bad('Dateigröße fehlt');
+  if (!(size > 0)) throw bad('File size is missing');
   if (size > maxVideoMb() * 1024 * 1024) throw bad(`Video größer als ${maxVideoMb()} MB (Grenze einstellbar mit PGHL_COMMUNITY_VIDEO_MB)`);
   // A few unfinished uploads per person, never more.
-  const open = app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM community_videos WHERE group_id = ? AND status = 'open' AND COALESCE(contact_id, '') = ?`, g.id, contactId ?? '')!.n;
-  if (open >= 2) throw new HttpError(429, 'Es laufen schon zwei Uploads – bitte warten.');
+  const open = (await app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM community_videos WHERE group_id = ? AND status = 'open' AND COALESCE(contact_id, '') = ?`, g.id, contactId ?? ''))!.n;
+  if (open >= 2) throw new HttpError(429, 'Two uploads are already running; please wait.');
   // A member (anybody who joined) may not fill the disk with videos nobody attaches to a post: three videos' worth per day, the team is not limited.
   if (contactId) {
     const today = new Date(Date.now() - 864e5).toISOString();
-    const used = Number(app.db.get<{ n: number }>(`SELECT COALESCE(SUM(size), 0) AS n FROM community_videos WHERE group_id = ? AND contact_id = ? AND created_at >= ?`, g.id, contactId, today)?.n ?? 0);
-    if (used + size > 3 * maxVideoMb() * 1024 * 1024) throw new HttpError(429, 'Du hast heute schon viele Videos hochgeladen – bitte morgen noch einmal.');
+    const used = Number((await app.db.get<{ n: number }>(`SELECT COALESCE(SUM(size), 0) AS n FROM community_videos WHERE group_id = ? AND contact_id = ? AND created_at >= ?`, g.id, contactId, today))?.n ?? 0);
+    if (used + size > 3 * maxVideoMb() * 1024 * 1024) throw new HttpError(429, 'You have already uploaded a lot of videos today; please try again tomorrow.');
   }
-  app.services.storageGate?.(g.location_id, size);
+  await app.services.storageGate?.(g.location_id, size);
   mkdirSync(videoDir(app), { recursive: true });
   const row: VideoUpload = { id: id(24), location_id: g.location_id, group_id: g.id, contact_id: contactId, name: n, file: `${id(20)}${extOf(n)}`, size, received: 0, status: 'open', created_at: now() };
   writeFileSync(join(videoDir(app), row.file), '');
-  app.db.insert('community_videos', row);
+  await app.db.insert('community_videos', row);
   return row;
 }
 
 /** Appends one part; returns the new state. The first part must look like a video container. */
-export function appendVideoChunk(app: App, up: VideoUpload, offset: number, buf: Buffer): { id: string; received: number; complete: boolean } {
+export async function appendVideoChunk(app: App, up: VideoUpload, offset: number, buf: Buffer): Promise<{ id: string; received: number; complete: boolean }> {
   if (up.status !== 'open') return { id: up.id, received: up.received, complete: true };
   if (!buf?.length) throw bad('Daten fehlen');
   if (buf.length > CHUNK) throw bad(`Höchstens ${CHUNK / 1024 / 1024} MB pro Teil`);
@@ -187,24 +187,24 @@ export function appendVideoChunk(app: App, up: VideoUpload, offset: number, buf:
     if (offset + buf.length === up.received) return { id: up.id, received: up.received, complete: false };
     throw new HttpError(409, `Erwartet wird der Teil ab Byte ${up.received}`);
   }
-  if (offset + buf.length > up.size) throw bad('Mehr Daten als angekündigt');
+  if (offset + buf.length > up.size) throw bad('More data than announced');
   if (offset === 0 && !looksLikeVideo(buf)) {
     rmSync(join(videoDir(app), up.file), { force: true });
-    app.db.run('DELETE FROM community_videos WHERE id = ?', up.id);
-    throw bad('Das ist keine Videodatei (MP4, MOV, WebM, MKV, Ogg)');
+    await app.db.run('DELETE FROM community_videos WHERE id = ?', up.id);
+    throw bad('That is not a video file (MP4, MOV, WebM, MKV, Ogg)');
   }
   appendFileSync(join(videoDir(app), up.file), buf);
   const received = offset + buf.length;
   const complete = received === up.size;
-  app.db.run('UPDATE community_videos SET received = ?, status = ? WHERE id = ?', received, complete ? 'complete' : 'open', up.id);
+  await app.db.run('UPDATE community_videos SET received = ?, status = ? WHERE id = ?', received, complete ? 'complete' : 'open', up.id);
   return { id: up.id, received, complete };
 }
 
-export function removeVideo(app: App, uploadId: string) {
-  const up = app.db.get<VideoUpload>('SELECT * FROM community_videos WHERE id = ?', uploadId);
+export async function removeVideo(app: App, uploadId: string) {
+  const up = (await app.db.get<VideoUpload>('SELECT * FROM community_videos WHERE id = ?', uploadId));
   if (!up) return;
   rmSync(join(videoDir(app), up.file), { force: true });
-  app.db.run('DELETE FROM community_videos WHERE id = ?', up.id);
+  await app.db.run('DELETE FROM community_videos WHERE id = ?', up.id);
 }
 
 export const videoPath = (app: App, up: Pick<VideoUpload, 'file'>) => join(videoDir(app), up.file);

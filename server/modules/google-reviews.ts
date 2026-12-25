@@ -11,7 +11,7 @@ import type { Tool } from './mcp.js';
 /**
  * Google reviews in Reputation: once a day the place's rating, review count and newest reviews are
  * read and stored (deduplicated). New low ratings notify the team and every new review fires the
- * workflow trigger "Neue Google-Bewertung". Source: the Business Profile API when the sub-account has
+ * workflow trigger "New Google review". Source: the Business Profile API when the sub-account has
  * connected its Google account (google-business module: all reviews, replies, posts), otherwise the
  * Places API (New) with an API key (5 newest reviews, no replying – the UI links to Google instead).
  */
@@ -49,9 +49,9 @@ async function google(app: App, url: string, key: string, init: { method?: strin
 }
 
 /** One reviewer name that matches exactly one contact links the review to that contact. */
-function matchContact(app: App, locationId: string, author: string): string | null {
+async function matchContact(app: App, locationId: string, author: string): Promise<string | null> {
   if (!author.trim()) return null;
-  const rows = app.db.all(`SELECT id FROM contacts WHERE location_id = ? AND lower(trim(first_name || ' ' || last_name)) = lower(trim(?)) LIMIT 2`, locationId, author);
+  const rows = (await app.db.all(`SELECT id FROM contacts WHERE location_id = ? AND lower(trim(first_name || ' ' || last_name)) = lower(trim(?)) LIMIT 2`, locationId, author));
   return rows.length === 1 ? rows[0].id : null;
 }
 
@@ -86,26 +86,26 @@ export interface ReviewMeta {
 }
 
 /** Stores reviews (new ones announced), the place's rating/count and the day's snapshot. */
-export function storeGoogleReviews(app: App, locationId: string, list: ReviewInput[], meta: ReviewMeta) {
+export async function storeGoogleReviews(app: App, locationId: string, list: ReviewInput[], meta: ReviewMeta) {
   const { db } = app;
-  const place = db.get('SELECT * FROM google_places WHERE location_id = ?', locationId);
-  const loc = app.location(locationId)!;
-  const firstSync = !db.get('SELECT 1 FROM google_reviews WHERE location_id = ? LIMIT 1', locationId);
+  const place = (await db.get('SELECT * FROM google_places WHERE location_id = ?', locationId));
+  const loc = (await app.location(locationId))!;
+  const firstSync = !(await db.get('SELECT 1 FROM google_reviews WHERE location_id = ? LIMIT 1', locationId));
   const connectedAt = meta.connected_at ?? place?.connected_at ?? now();
   const fresh: any[] = [];
   let created = 0;
   for (const r of list) {
-    let cur = db.get('SELECT id, rating, text FROM google_reviews WHERE location_id = ? AND review_key = ?', locationId, r.key);
+    let cur = (await db.get('SELECT id, rating, text FROM google_reviews WHERE location_id = ? AND review_key = ?', locationId, r.key));
     if (!cur && r.reply_text !== undefined) {
       // Switching from the Places API to the Business Profile API: adopt the same review instead of a duplicate.
-      cur = db.get(`SELECT id, rating, text FROM google_reviews WHERE location_id = ? AND review_key LIKE 'places/%' AND author = ? AND text = ? LIMIT 1`, locationId, r.author, r.text);
-      if (cur) db.run('UPDATE google_reviews SET review_key = ? WHERE id = ?', r.key, cur.id);
+      cur = (await db.get(`SELECT id, rating, text FROM google_reviews WHERE location_id = ? AND review_key LIKE 'places/%' AND author = ? AND text = ? LIMIT 1`, locationId, r.author, r.text));
+      if (cur) await db.run('UPDATE google_reviews SET review_key = ? WHERE id = ?', r.key, cur.id);
     }
     const reply = r.reply_text !== undefined ? { reply_text: r.reply_text, reply_at: r.reply_at ?? null } : {};
     if (cur) {
       // Reviewers can edit their review – keep the latest version, but don't announce it again.
-      db.run('UPDATE google_reviews SET rating = ?, text = ?, relative_time = ?, link = ?, author_photo = ?, updated_at = ? WHERE id = ?', r.rating, r.text, r.relative_time, r.link, r.author_photo, now(), cur.id);
-      if (r.reply_text !== undefined) db.run('UPDATE google_reviews SET reply_text = ?, reply_at = ? WHERE id = ?', r.reply_text, r.reply_at ?? null, cur.id);
+      await db.run('UPDATE google_reviews SET rating = ?, text = ?, relative_time = ?, link = ?, author_photo = ?, updated_at = ? WHERE id = ?', r.rating, r.text, r.relative_time, r.link, r.author_photo, now(), cur.id);
+      if (r.reply_text !== undefined) await db.run('UPDATE google_reviews SET reply_text = ?, reply_at = ? WHERE id = ?', r.reply_text, r.reply_at ?? null, cur.id);
       continue;
     }
     const row = {
@@ -122,13 +122,13 @@ export function storeGoogleReviews(app: App, locationId: string, list: ReviewInp
       published_at: r.published_at,
       relative_time: r.relative_time,
       link: r.link,
-      contact_id: matchContact(app, locationId, r.author),
+      contact_id: (await matchContact(app, locationId, r.author)),
       notified: 0,
       first_seen_at: now(),
       updated_at: now(),
       ...reply,
     };
-    db.insert('google_reviews', row);
+    await db.insert('google_reviews', row);
     created++;
     // Reviews that existed before the place was connected are history, not news.
     const old = meta.quiet_before && (!r.published_at || r.published_at < meta.quiet_before);
@@ -136,7 +136,7 @@ export function storeGoogleReviews(app: App, locationId: string, list: ReviewInp
   }
   const rating = meta.rating ?? place?.rating ?? null;
   const total = meta.total ?? place?.total ?? null;
-  db.run(
+  await db.run(
     'UPDATE google_places SET rating = ?, total = ?, place_name = ?, place_address = ?, maps_url = ?, last_sync_at = ?, last_error = NULL, updated_at = ? WHERE location_id = ?',
     rating,
     total,
@@ -148,7 +148,7 @@ export function storeGoogleReviews(app: App, locationId: string, list: ReviewInp
     locationId,
   );
   if (rating != null && total != null) {
-    db.run(
+    await db.run(
       'INSERT INTO google_review_stats (location_id, day, rating, total) VALUES (?, ?, ?, ?) ON CONFLICT(location_id, day) DO UPDATE SET rating = excluded.rating, total = excluded.total',
       locationId,
       ymdInTz(new Date(), loc.timezone),
@@ -157,9 +157,9 @@ export function storeGoogleReviews(app: App, locationId: string, list: ReviewInp
     );
   }
   for (const r of fresh) {
-    if (r.contact_id) logActivity(app, locationId, r.contact_id, 'google_review.received', `Google review: ${stars(r.rating)}${r.text ? ` – ${r.text.slice(0, 80)}` : ''}`);
+    if (r.contact_id) await logActivity(app, locationId, r.contact_id, 'google_review.received', `Google review: ${stars(r.rating)}${r.text ? ` – ${r.text.slice(0, 80)}` : ''}`);
     if (r.rating <= LOW_RATING) {
-      db.run('UPDATE google_reviews SET notified = 1 WHERE id = ?', r.id);
+      await db.run('UPDATE google_reviews SET notified = 1 WHERE id = ?', r.id);
       void notifyTeam(app, locationId, `New Google review: ${r.rating}★ from ${r.author}`, `${r.author} gave ${r.rating} out of 5 stars:\n\n${r.text || '(no text)'}\n\nReply on Google: ${r.link}\nAll reviews: ${app.baseUrl()}/app/reviews`);
     }
     app.events.emit(locationId, GOOGLE_REVIEW_TRIGGER, { contactId: r.contact_id ?? undefined, reviewId: r.id, rating: r.rating, author: r.author, text: r.text, link: r.link, low: r.rating <= LOW_RATING, source: 'google' });
@@ -170,17 +170,17 @@ export function storeGoogleReviews(app: App, locationId: string, list: ReviewInp
 /** Reads rating, count and reviews (Business Profile API if connected, else Places API) and stores what is new. */
 export async function syncGoogleReviews(app: App, locationId: string) {
   const { db } = app;
-  const place = db.get('SELECT * FROM google_places WHERE location_id = ?', locationId);
-  const business = !!app.services.googleBusinessReady?.(locationId);
+  const place = (await db.get('SELECT * FROM google_places WHERE location_id = ?', locationId));
+  const business = !!(await app.services.googleBusinessReady?.(locationId));
   if (!business && (!place?.api_key || !place.place_id)) throw bad('Google reviews are not configured (connect a Google account or enter API key and Place ID)');
   let data: { reviews: ReviewInput[]; meta: ReviewMeta };
   try {
     data = business ? await app.services.googleBusinessFetch(locationId) : await fetchPlaces(app, place);
   } catch (e) {
-    db.run('UPDATE google_places SET last_sync_at = ?, last_error = ? WHERE location_id = ?', now(), String((e as Error).message).slice(0, 500), locationId);
+    await db.run('UPDATE google_places SET last_sync_at = ?, last_error = ? WHERE location_id = ?', now(), String((e as Error).message).slice(0, 500), locationId);
     throw e;
   }
-  return storeGoogleReviews(app, locationId, data.reviews, data.meta);
+  return (await storeGoogleReviews(app, locationId, data.reviews, data.meta));
 }
 
 /** Places API (New): rating, count and at most 5 reviews. */
@@ -271,9 +271,9 @@ export const googleReviewsModule: Module = {
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
     app.services.workflowTriggers = [...(app.services.workflowTriggers ?? []), GOOGLE_REVIEW_TRIGGER];
 
-    const getPlace = (loc: string) => db.get('SELECT * FROM google_places WHERE location_id = ?', loc);
-    const settingsOut = (loc: string) => {
-      const p = getPlace(loc);
+    const getPlace = async (loc: string) => (await db.get('SELECT * FROM google_places WHERE location_id = ?', loc));
+    const settingsOut = async (loc: string) => {
+      const p = (await getPlace(loc));
       return {
         api_key: p?.api_key ? MASK : '',
         api_key_set: !!p?.api_key,
@@ -287,14 +287,14 @@ export const googleReviewsModule: Module = {
       };
     };
 
-    router.get('/api/google-reviews', 'location', (ctx) => {
-      const p = getPlace(ctx.locationId);
-      const business = app.services.googleBusinessStatus?.(ctx.locationId) ?? null;
+    router.get('/api/google-reviews', 'location', async (ctx) => {
+      const p = (await getPlace(ctx.locationId));
+      const business = (await app.services.googleBusinessStatus?.(ctx.locationId)) ?? null;
       const configured = !!(p?.api_key && p.place_id) || !!business?.ready;
-      const reviews = db.all('SELECT * FROM google_reviews WHERE location_id = ? ORDER BY COALESCE(published_at, first_seen_at) DESC LIMIT 200', ctx.locationId);
-      const trend = db.all('SELECT day, rating, total FROM google_review_stats WHERE location_id = ? ORDER BY day DESC LIMIT 120', ctx.locationId).reverse();
+      const reviews = (await db.all('SELECT * FROM google_reviews WHERE location_id = ? ORDER BY COALESCE(published_at, first_seen_at) DESC LIMIT 200', ctx.locationId));
+      const trend = (await db.all('SELECT day, rating, total FROM google_review_stats WHERE location_id = ? ORDER BY day DESC LIMIT 120', ctx.locationId)).reverse();
       // Change over the last 30 days (or since the first snapshot, if younger).
-      const loc = app.location(ctx.locationId)!;
+      const loc = (await app.location(ctx.locationId))!;
       const ref = trend.filter((t) => t.day <= addDaysYmd(ymdInTz(new Date(), loc.timezone), -30)).pop() ?? trend[0];
       const last = trend[trend.length - 1];
       return {
@@ -311,19 +311,19 @@ export const googleReviewsModule: Module = {
         reviews,
       };
     });
-    router.post('/api/google-reviews/sync', 'location', (ctx) => syncGoogleReviews(app, ctx.locationId));
+    router.post('/api/google-reviews/sync', 'location', async (ctx) => (await syncGoogleReviews(app, ctx.locationId)));
 
     router.get('/api/google-reviews/settings', 'location', (ctx) => settingsOut(ctx.locationId));
     router.put('/api/google-reviews/settings', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const cur = getPlace(ctx.locationId);
-      if (!cur) db.insert('google_places', { location_id: ctx.locationId, updated_at: now() });
+      const cur = (await getPlace(ctx.locationId));
+      if (!cur) await db.insert('google_places', { location_id: ctx.locationId, updated_at: now() });
       let changedKey = false;
-      if (b.api_key === null) db.run('UPDATE google_places SET api_key = NULL WHERE location_id = ?', ctx.locationId);
+      if (b.api_key === null) await db.run('UPDATE google_places SET api_key = NULL WHERE location_id = ?', ctx.locationId);
       else if (typeof b.api_key === 'string' && b.api_key.trim() && b.api_key !== MASK) {
         const key = b.api_key.trim();
         if (!/^[A-Za-z0-9_-]{20,200}$/.test(key)) throw bad('Invalid API key (usually starts with “AIza”)');
-        db.run('UPDATE google_places SET api_key = ? WHERE location_id = ?', sealSecret(app, key), ctx.locationId);
+        await db.run('UPDATE google_places SET api_key = ? WHERE location_id = ?', sealSecret(app, key), ctx.locationId);
         changedKey = true;
       }
       let changedPlace = false;
@@ -333,9 +333,9 @@ export const googleReviewsModule: Module = {
         if (pid !== (cur?.place_id ?? '')) {
           changedPlace = true;
           // A different place: its reviews and history start fresh.
-          db.run('DELETE FROM google_reviews WHERE location_id = ?', ctx.locationId);
-          db.run('DELETE FROM google_review_stats WHERE location_id = ?', ctx.locationId);
-          db.run(
+          await db.run('DELETE FROM google_reviews WHERE location_id = ?', ctx.locationId);
+          await db.run('DELETE FROM google_review_stats WHERE location_id = ?', ctx.locationId);
+          await db.run(
             `UPDATE google_places SET place_id = ?, place_name = ?, place_address = ?, maps_url = NULL, rating = NULL, total = NULL, connected_at = ?, last_sync_at = NULL, last_error = NULL WHERE location_id = ?`,
             pid,
             str(b.place_name, 'Name', { max: 300 }),
@@ -345,24 +345,24 @@ export const googleReviewsModule: Module = {
           );
         }
       }
-      db.run('UPDATE google_places SET updated_at = ? WHERE location_id = ?', now(), ctx.locationId);
+      await db.run('UPDATE google_places SET updated_at = ? WHERE location_id = ?', now(), ctx.locationId);
       // Fetch right away so rating and reviews show up without waiting a day.
-      const p = getPlace(ctx.locationId);
+      const p = (await getPlace(ctx.locationId));
       let sync: unknown = null;
       if (p?.api_key && p.place_id && (changedPlace || changedKey || !p.last_sync_at || p.last_error)) sync = await syncGoogleReviews(app, ctx.locationId).catch((e) => ({ error: (e as Error).message }));
-      return { ...settingsOut(ctx.locationId), sync };
+      return { ...(await settingsOut(ctx.locationId)), sync };
     });
-    router.delete('/api/google-reviews/settings', 'location', (ctx) => {
-      db.run('DELETE FROM google_reviews WHERE location_id = ?', ctx.locationId);
-      db.run('DELETE FROM google_review_stats WHERE location_id = ?', ctx.locationId);
-      db.run('DELETE FROM google_places WHERE location_id = ?', ctx.locationId);
+    router.delete('/api/google-reviews/settings', 'location', async (ctx) => {
+      await db.run('DELETE FROM google_reviews WHERE location_id = ?', ctx.locationId);
+      await db.run('DELETE FROM google_review_stats WHERE location_id = ?', ctx.locationId);
+      await db.run('DELETE FROM google_places WHERE location_id = ?', ctx.locationId);
       return { ok: true };
     });
     /** "Place ID finden": Places Text Search with the stored (or just typed) key. */
     router.post('/api/google-reviews/settings/find-place', 'location', async (ctx) => {
       const query = str(ctx.body.query, 'Search term', { required: true, max: 200 });
       const typed = typeof ctx.body.api_key === 'string' && ctx.body.api_key !== MASK ? ctx.body.api_key.trim() : '';
-      const stored = getPlace(ctx.locationId)?.api_key;
+      const stored = (await getPlace(ctx.locationId))?.api_key;
       const key = typed || (stored ? openSecret(app, stored) : '');
       if (!key) throw bad('Enter the API key first');
       const j = await google(app, `${PLACES}/places:searchText`, key, { method: 'POST', mask: SEARCH_MASK, body: { textQuery: query, languageCode: 'de', pageSize: 5 } });
@@ -377,8 +377,8 @@ export const googleReviewsModule: Module = {
     });
 
     /** Rating badge and the best Google reviews for the review widget (reputation module). */
-    app.services.reviewWidgetGoogle = (locationId: string): { header: string; cards: string[] } | undefined => {
-      const p = getPlace(locationId);
+    app.services.reviewWidgetGoogle = async (locationId: string): Promise<{ header: string; cards: string[] } | undefined> => {
+      const p = (await getPlace(locationId));
       if (!p?.place_id || p.rating == null) return undefined;
       const links = placeLinks(p.place_id);
       const header = `<div class="card" style="padding:16px 18px;margin-bottom:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -386,8 +386,8 @@ export const googleReviewsModule: Module = {
         <span style="color:#f59e0b;font-size:20px" aria-label="${escapeHtml(String(p.rating))} out of 5 stars">${stars(p.rating)}</span>
         <span class="muted">${Number(p.total ?? 0)} reviews on Google</span>
         <a href="${escapeHtml(links.reviews_url)}" target="_blank" rel="noopener" style="margin-left:auto">View all on Google</a></div>`;
-      const cards = db
-        .all(`SELECT * FROM google_reviews WHERE location_id = ? AND rating >= 4 AND text != '' ORDER BY COALESCE(published_at, first_seen_at) DESC LIMIT 6`, locationId)
+      const cards = (await db
+        .all(`SELECT * FROM google_reviews WHERE location_id = ? AND rating >= 4 AND text != '' ORDER BY COALESCE(published_at, first_seen_at) DESC LIMIT 6`, locationId))
         .map(
           (r) => `<div class="card" style="padding:18px"><div style="color:#f59e0b">${'★'.repeat(r.rating)}</div><p>${escapeHtml(r.text.length > 400 ? `${r.text.slice(0, 400)}…` : r.text)}</p>
           <p class="muted" style="font-size:13px">${r.author_url ? `<a href="${escapeHtml(r.author_url)}" target="_blank" rel="noopener">${escapeHtml(r.author)}</a>` : escapeHtml(r.author)} · <a href="${escapeHtml(r.link)}" target="_blank" rel="noopener">on Google</a></p></div>`,
@@ -401,9 +401,9 @@ export const googleReviewsModule: Module = {
       if (running) return;
       running = true;
       try {
-        const rows = db.all(`SELECT location_id, api_key, place_id, last_sync_at, last_error FROM google_places`);
+        const rows = (await db.all(`SELECT location_id, api_key, place_id, last_sync_at, last_error FROM google_places`));
         for (const r of rows) {
-          if (!(r.api_key && r.place_id) && !app.services.googleBusinessReady?.(r.location_id)) continue;
+          if (!(r.api_key && r.place_id) && !(await app.services.googleBusinessReady?.(r.location_id))) continue;
           const age = r.last_sync_at ? Date.now() - Date.parse(r.last_sync_at) : Infinity;
           if (age < (r.last_error ? 3600_000 : 24 * 3600_000)) continue;
           await syncGoogleReviews(app, r.location_id).catch(() => undefined);

@@ -25,8 +25,8 @@ export const TEAMCAL_TOOLS: Tool[] = [
   {
     name: 'ghl_calendar_types',
     title: 'Buchungskalender und freie Zeiten',
-    description: `Die Buchungskalender („Termintypen“) eines Sub-Accounts mit Typ, Dauer, Team (Personen und Gewichte), Fragen der Buchungsseite (Anzahl), Preis (full oder deposit, Cent), Video-Setting (none, meet, zoom, teams, static) und Buchungslink. Mit calendar_id und from (YYYY-MM-DD) kommen auch die freien Zeiten der nächsten Tage – bei Round Robin mit den Personen, die dann frei wären, bei Gruppen mit den freien Plätzen. ${NOTE}`,
-    inputSchema: obj({ ...LOC, calendar_id: { type: 'string', description: 'Nur dieser Kalender – mit freien Zeiten' }, from: { type: 'string', description: 'Erster Tag der freien Zeiten, YYYY-MM-DD (Standard heute)' }, days: { type: 'integer', minimum: 1, maximum: 14, description: 'Anzahl Tage, Standard 7' } }, ['location_id']),
+    description: `The booking calendars ("appointment types") of a sub-account with type, duration, team (people and weights), questions on the booking page (count), price (full or deposit, cents), video setting (none, meet, zoom, teams, static) and booking link. With calendar_id and from (YYYY-MM-DD) you also get the free times for the coming days – with round robin, the people who would then be free; with groups, the free slots. ${NOTE}`,
+    inputSchema: obj({ ...LOC, calendar_id: { type: 'string', description: 'This calendar only – with free times' }, from: { type: 'string', description: 'First day of the free times, YYYY-MM-DD (default today)' }, days: { type: 'integer', minimum: 1, maximum: 14, description: 'Anzahl Tage, Standard 7' } }, ['location_id']),
     annotations: RO,
     run: async (call, a) => {
       if (a.calendar_id) {
@@ -40,22 +40,22 @@ export const TEAMCAL_TOOLS: Tool[] = [
   },
   {
     name: 'ghl_book_slot',
-    title: 'Termin buchen',
-    description: `Bucht einen freien Termin auf einem Buchungskalender für einen Kontakt (E-Mail und Vorname nötig; der Kontakt wird angelegt oder zusammengeführt). start ist ein Zeitpunkt aus ghl_calendar_types. Bei Round Robin wählt das System die Person nach den Regeln des Kalenders (host_id nur, wenn der Nutzer eine bestimmte Person will), bei Kollektiv sind alle dabei. Fragen der Buchungsseite beantwortest du mit answers ({frage_id: antwort}). Der Kontakt bekommt die Bestätigung per E-Mail – frage vorher, ob das gewollt ist. Kostenpflichtige Kalender: Es entsteht eine Zahlungsseite (status payment_required, checkout_url an den Kontakt geben); der Termin gilt erst nach der Zahlung. payment=waive bucht ohne Zahlung – nur auf ausdrücklichen Wunsch. Ist eine Gruppe ausgebucht, setzt waitlist=true auf die Warteliste. ${NOTE}`,
+    title: 'Book appointments',
+    description: `Books a free appointment on a booking calendar for a contact (email and first name required; the contact is created or merged). start is a time from ghl_calendar_types. With round robin the system picks the person according to the calendar's rules (host_id only if the user wants a particular person); with collective, everyone takes part. Answer booking-page questions with answers ({frage_id: answer}). The contact receives the confirmation by email – ask first whether that is wanted. Paid calendars: a payment page is created (status payment_required, give checkout_url to the contact); the appointment only counts after payment. payment=waive books without payment – only on explicit request. If a group is fully booked, waitlist=true puts them on the waiting list. ${NOTE}`,
     inputSchema: obj(
       {
         ...LOC,
         calendar_id: { type: 'string', description: 'Kalender-ID (aus ghl_calendar_types)' },
-        start: { type: 'string', description: 'ISO-Startzeit eines freien Termins' },
+        start: { type: 'string', description: 'ISO start time of a free appointment' },
         email: { type: 'string' },
         first_name: { type: 'string' },
         last_name: { type: 'string' },
         phone: { type: 'string' },
-        notes: { type: 'string', description: 'Anliegen / Notiz zum Termin' },
-        answers: { type: 'object', description: 'Antworten auf die Fragen der Buchungsseite: {frage_id: text | true/false | [auswahl]}' },
+        notes: { type: 'string', description: 'Subject / note for the appointment' },
+        answers: { type: 'object', description: 'Answers to the booking-page questions: {frage_id: text | true/false | [choice]}' },
         host_id: { type: 'string', description: 'Bestimmte Person als Gastgeber (Round Robin), nur auf Wunsch' },
-        payment: { type: 'string', enum: ['require', 'waive'], description: 'require (Standard): bei kostenpflichtigen Terminen Zahlungsseite; waive: ohne Zahlung buchen' },
-        waitlist: { type: 'boolean', description: 'Auf die Warteliste einer ausgebuchten Gruppe setzen' },
+        payment: { type: 'string', enum: ['require', 'waive'], description: 'require (default): payment page for paid appointments; waive: book without payment' },
+        waitlist: { type: 'boolean', description: 'Put on the waiting list of a fully booked group' },
       },
       ['location_id', 'calendar_id', 'start', 'email', 'first_name'],
     ),
@@ -68,7 +68,7 @@ export const TEAMCAL_TOOLS: Tool[] = [
       }
       if (r.status === 'payment_required') return { status: 'payment_required', checkout_url: r.checkout_url, expires_at: r.expires_at, due_cents: r.due_cents, currency: r.currency, hint: 'Den Link an den Kontakt geben – der Termin gilt nach der Zahlung. Bis dahin ist die Zeit reserviert.' };
       if (r.status === 'waitlisted') return { status: 'waitlisted', hint: 'Wird ein Platz frei, bekommt der Kontakt eine E-Mail mit einem Link zum Buchen.' };
-      throw new HttpError(500, 'Unerwartete Antwort');
+      throw new HttpError(500, 'Unexpected answer');
     },
   },
 ];

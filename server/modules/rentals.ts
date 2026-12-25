@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, html, notFound, num, str, type Ctx } from '../core/http.js';
 import { messagePage } from '../core/page.js';
@@ -29,21 +30,21 @@ const q = (params: Record<string, unknown>) => {
   return s.toString() ? `?${s}` : '';
 };
 const NOTE =
-  'Daten sind JJJJ-MM-TT. unit=night (Übernachtung): from = Anreise, to = Abreise – Abreise und nächste Anreise am selben Tag gehen. unit=day (Tagesmiete): from = erster Tag, to = letzter Tag (einschließlich). Statt to geht days (Anzahl Tage/Nächte). Beträge in Cent.';
+  'Dates are YYYY-MM-DD. unit=night (overnight stay): from = arrival, to = departure – departure and the next arrival may be on the same day. unit=day (daily hire): from = first day, to = last day (inclusive). Instead of ‘to’, use ‘days’ (number of days/nights). Amounts in cents.';
 
 export const RENTAL_TOOLS: Tool[] = [
   {
     name: 'ghl_rental_availability',
-    title: 'Vermietung: Angebote und freie Zeiträume',
-    description: `Die Mietangebote eines Sub-Accounts (z. B. E-Bikes, Ferienwohnungen) mit Anzahl, Preis pro Tag/Nacht, Kaution, Mindest-/Höchstdauer und Buchungslink. Mit rental_id und from: die freien Stück je Tag (days, Standard 14) und – mit to oder days – das Angebot für genau diesen Zeitraum (ok, free, Preis, problem). ${NOTE}`,
+    title: 'Rentals: Offers and available dates',
+    description: `The rental offers of a sub-account (e.g. e-bikes, holiday apartments) with quantity, price per day/night, deposit, minimum/maximum duration and booking link. With rental_id and from: the free units per day (days, default 14) and – with to or days – the offer for exactly that period (ok, free, price, problem). ${NOTE}`,
     inputSchema: obj(
       {
         ...LOC,
-        rental_id: { type: 'string', description: 'Nur dieses Angebot – mit freien Tagen' },
+        rental_id: { type: 'string', description: 'Only this offer – with days off' },
         from: { type: 'string', description: 'Erster Tag / Anreise, JJJJ-MM-TT' },
-        to: { type: 'string', description: 'Abreise (Nacht) bzw. letzter Tag (Tag) – für ein Preisangebot' },
-        days: { type: 'integer', minimum: 1, maximum: 62, description: 'Anzahl Tage/Nächte des Zeitraums (statt to)' },
-        qty: { type: 'integer', minimum: 1, description: 'Wie viele Stück (Standard 1)' },
+        to: { type: 'string', description: 'Departure (evening) or final day (day) – for a quote' },
+        days: { type: 'integer', minimum: 1, maximum: 62, description: 'Number of days/nights in the period (instead of ‘to’)' },
+        qty: { type: 'integer', minimum: 1, description: 'How many items (default 1)' },
       },
       ['location_id'],
     ),
@@ -58,8 +59,8 @@ export const RENTAL_TOOLS: Tool[] = [
   },
   {
     name: 'ghl_rental_book',
-    title: 'Vermietung buchen',
-    description: `Bucht ein Mietangebot für einen Zeitraum für einen Kontakt (contact_id, oder E-Mail und Vorname – der Kontakt wird angelegt oder zusammengeführt). Prüfe vorher mit ghl_rental_availability, ob genug frei ist. Der Kontakt bekommt die Bestätigung per E-Mail – frage vorher, ob das gewollt ist. Kostenpflichtige Angebote: Es entsteht eine Zahlungsseite (status payment_required, checkout_url an den Kontakt geben); die Buchung gilt erst nach der Zahlung, bis dahin ist der Zeitraum reserviert. payment=waive bucht ohne Online-Zahlung – nur auf ausdrücklichen Wunsch. ${NOTE}`,
+    title: 'Book a rental',
+    description: `Books a rental offer for a period for a contact (contact_id, or email and first name – the contact is created or merged). First check with ghl_rental_availability whether enough is free. The contact receives the confirmation by email – ask first whether that is wanted. Paid offers: a payment page is created (status payment_required, give checkout_url to the contact); the booking only counts after payment, until then the period is reserved. payment=waive books without online payment – only on explicit request. ${NOTE}`,
     inputSchema: obj(
       {
         ...LOC,
@@ -68,13 +69,13 @@ export const RENTAL_TOOLS: Tool[] = [
         to: { type: 'string' },
         days: { type: 'integer', minimum: 1 },
         qty: { type: 'integer', minimum: 1 },
-        contact_id: { type: 'string', description: 'Vorhandener Kontakt (statt E-Mail/Name)' },
+        contact_id: { type: 'string', description: 'Existing contact (instead of email/name)' },
         email: { type: 'string' },
         first_name: { type: 'string' },
         last_name: { type: 'string' },
         phone: { type: 'string' },
         notes: { type: 'string' },
-        payment: { type: 'string', enum: ['require', 'waive'], description: 'require (Standard): Zahlungsseite bei Preis > 0; waive: ohne Zahlung buchen' },
+        payment: { type: 'string', enum: ['require', 'waive'], description: 'require (default): payment page if price > 0; waive: book without payment' },
       },
       ['location_id', 'rental_id', 'from'],
     ),
@@ -83,14 +84,14 @@ export const RENTAL_TOOLS: Tool[] = [
     run: async (call, a) => {
       const { location_id, rental_id, ...body } = a;
       const r = await call.api('POST', `/api/rentals/${encodeURIComponent(rental_id)}/book`, { location: location_id, body });
-      if (r.status === 'payment_required') return { ...r, hint: 'Den Link an den Kontakt geben – die Buchung gilt nach der Zahlung. Bis dahin ist der Zeitraum reserviert.', link: '/app/calendars' };
+      if (r.status === 'payment_required') return { ...r, hint: 'Send the link to the contact – the booking is confirmed once payment has been made. Until then, the slot is reserved.', link: '/app/calendars' };
       return { status: r.status, booking: r.booking, appointment_id: r.appointment?.id, manage_url: r.manage_url, link: '/app/calendars' };
     },
   },
   {
     name: 'ghl_rental_save',
-    title: 'Mietangebot anlegen oder ändern',
-    description: `Legt ein Mietangebot an (ohne rental_id) oder ändert es: Name, Beschreibung, Anzahl (quantity), unit (day = pro Tag, night = pro Nacht), price_cents pro Tag/Nacht, deposit_cents (Kaution je Stück, optional), min_units/max_units (Mindest-/Höchstdauer), checkin_time/checkout_time (HH:MM), active. Jedes Angebot hat einen eigenen Buchungslink.`,
+    title: 'Create or amend a tenancy offer',
+    description: `Creates a rental listing (without a rental_id) or updates it: name, description, quantity, unit (day = per day, night = per night), price_cents per day/night, deposit_cents (deposit per unit, optional), min_units/max_units (minimum/maximum duration), checkin_time/checkout_time (HH:MM), active. Each listing has its own booking link.`,
     inputSchema: obj(
       {
         ...LOC,
@@ -130,10 +131,10 @@ function throttled(ip: string, max = 15, windowMs = 10 * 60_000): boolean {
 
 /** Confirmation and reminder texts of a new item (editable in the calendar's settings). */
 const RENTAL_SETTINGS = {
-  confirmation_subject: 'Buchung bestätigt: {{calendar.name}}',
+  confirmation_subject: 'Booking confirmed: {{calendar.name}}',
   confirmation_body:
     'Hallo {{contact.first_name|du}},\n\ndeine Buchung „{{calendar.name}}“ ist bestätigt:\n{{appointment.rental_text}}\nAbholung / Anreise: {{appointment.start_text}}\n{{appointment.rental_price}}\n{{calendar.meeting_location}}\n\nBuchung ansehen oder absagen: {{appointment.manage_url}}\n\nBis bald!\n{{location.name}}',
-  reminder_subject: 'Erinnerung: {{calendar.name}} ab {{appointment.start_text}}',
+  reminder_subject: 'Reminder: {{calendar.name}} from {{appointment.start_text}}',
   reminder_body: 'Hallo {{contact.first_name|du}},\n\nkurze Erinnerung an deine Buchung „{{calendar.name}}“:\n{{appointment.rental_text}}\nAbholung / Anreise: {{appointment.start_text}}\n{{calendar.meeting_location}}\n\nBuchung ansehen oder absagen: {{appointment.manage_url}}',
 };
 
@@ -173,18 +174,18 @@ export const rentalsModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...RENTAL_TOOLS];
 
-    const load = (locationId: string, rid: string) => db.get<RentalRow>('SELECT * FROM rentals WHERE id = ? AND location_id = ?', rid, locationId);
-    const loaded = (ctx: Ctx) => {
-      const r = load(ctx.locationId, ctx.params.id);
-      const cal = r && calOfRental(app, r);
-      if (!r || !cal) throw notFound('Mietangebot nicht gefunden');
+    const load = async (locationId: string, rid: string) => (await db.get<RentalRow>('SELECT * FROM rentals WHERE id = ? AND location_id = ?', rid, locationId));
+    const loaded = async (ctx: Ctx) => {
+      const r = (await load(ctx.locationId, ctx.params.id));
+      const cal = r && (await calOfRental(app, r));
+      if (!r || !cal) throw notFound('No rental listings found');
       return { r, cal };
     };
-    const out = (r: RentalRow, cal: CalendarRow) => {
-      const upcoming = db.get<{ n: number }>(
+    const out = async (r: RentalRow, cal: CalendarRow) => {
+      const upcoming = (await db.get<{ n: number }>(
         `SELECT COUNT(*) AS n FROM rental_bookings b JOIN appointments a ON a.id = b.appointment_id WHERE b.rental_id = ? AND b.status = 'confirmed' AND a.status != 'cancelled' AND a.end_at > ?`,
         r.id, now(),
-      )!.n;
+      ))!.n;
       return {
         id: r.id,
         calendar_id: cal.id,
@@ -209,10 +210,10 @@ export const rentalsModule: Module = {
         url: `${app.baseUrl()}/book/rent/${cal.slug}`,
       };
     };
-    const uniqueSlug = (base: string, except = '') => {
+    const uniqueSlug = async (base: string, except = '') => {
       const root = slugify(base) || 'mieten';
       let slug = root;
-      for (let i = 2; db.get('SELECT id FROM calendars WHERE slug = ? AND id != ?', slug, except); i++) slug = `${root}-${i}`;
+      for (let i = 2; (await db.get('SELECT id FROM calendars WHERE slug = ? AND id != ?', slug, except)); i++) slug = `${root}-${i}`;
       return slug;
     };
 
@@ -221,19 +222,19 @@ export const rentalsModule: Module = {
       const p: Partial<RentalRow> = {};
       const int = (v: unknown, label: string, lo: number, hi: number) => {
         const n = Number(v);
-        if (!Number.isInteger(n) || n < lo || n > hi) throw bad(`${label}: ganze Zahl von ${lo} bis ${hi}`);
+        if (!Number.isInteger(n) || n < lo || n > hi) throw bad(`${label}: an integer from ${lo} to ${hi}`);
         return n;
       };
       if (b.quantity !== undefined) p.quantity = int(b.quantity, 'Anzahl', 1, MAX_QUANTITY);
       if (b.unit !== undefined) {
-        if (!UNITS.includes(b.unit)) throw bad('Abrechnung: day (pro Tag) oder night (pro Nacht)');
+        if (!UNITS.includes(b.unit)) throw bad('Billing: day (per day) or night (per night)');
         p.unit = b.unit as Unit;
       }
       if (b.price_cents !== undefined) p.price_cents = int(b.price_cents, 'Preis', 0, 100_000_000);
       if (b.deposit_cents !== undefined) p.deposit_cents = int(b.deposit_cents ?? 0, 'Kaution', 0, 100_000_000);
       if (b.min_units !== undefined) p.min_units = int(b.min_units, 'Mindestdauer', 1, MAX_UNITS);
-      if (b.max_units !== undefined) p.max_units = int(b.max_units ?? 0, 'Höchstdauer', 0, MAX_UNITS);
-      if (b.hold_minutes !== undefined) p.hold_minutes = int(b.hold_minutes, 'Reservierung bis zur Zahlung (Minuten)', 10, 1440);
+      if (b.max_units !== undefined) p.max_units = int(b.max_units ?? 0, 'Maximum duration', 0, MAX_UNITS);
+      if (b.hold_minutes !== undefined) p.hold_minutes = int(b.hold_minutes, 'Reservation until payment (minutes)', 10, 1440);
       for (const k of ['checkin_time', 'checkout_time'] as const) {
         if (b[k] === undefined) continue;
         const v = String(b[k] ?? '').trim();
@@ -242,29 +243,28 @@ export const rentalsModule: Module = {
       }
       if (b.currency !== undefined) {
         const c = String(b.currency).toUpperCase();
-        if (!/^[A-Z]{3}$/.test(c)) throw bad('Ungültige Währung');
+        if (!/^[A-Z]{3}$/.test(c)) throw bad('Invalid currency');
         p.currency = c;
       }
       const min = p.min_units ?? prev?.min_units ?? 1;
       const max = p.max_units ?? prev?.max_units ?? 0;
-      if (max && max < min) throw bad('Die Höchstdauer ist kürzer als die Mindestdauer');
+      if (max && max < min) throw bad('The maximum duration is shorter than the minimum duration');
       return p;
     }
 
     // --- the team's routes (area calendars) -----------------------------------------------------------------------------------
-    router.get('/api/rentals', 'location', (ctx) =>
-      db
-        .all<RentalRow>('SELECT r.* FROM rentals r JOIN calendars c ON c.id = r.calendar_id WHERE r.location_id = ? ORDER BY c.name', ctx.locationId)
-        .map((r) => out(r, calOfRental(app, r)!)),
+    router.get('/api/rentals', 'location', async (ctx) =>
+      (await asyncMap((await db
+        .all<RentalRow>('SELECT r.* FROM rentals r JOIN calendars c ON c.id = r.calendar_id WHERE r.location_id = ? ORDER BY c.name', ctx.locationId)), async (r) => out(r, (await calOfRental(app, r))!))),
     );
-    router.get('/api/rentals/:id', 'location', (ctx) => {
-      const { r, cal } = loaded(ctx);
+    router.get('/api/rentals/:id', 'location', async (ctx) => {
+      const { r, cal } = (await loaded(ctx));
       return out(r, cal);
     });
-    router.post('/api/rentals', 'location', (ctx) => {
+    router.post('/api/rentals', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const name = str(b.name, 'Name', { required: true, max: 120 });
-      const tz = b.timezone || app.location(ctx.locationId)!.timezone;
+      const tz = b.timezone || (await app.location(ctx.locationId))!.timezone;
       if (!isValidTz(tz)) throw bad('Unbekannte Zeitzone');
       const fields = cleanRental({ unit: 'day', quantity: 1, price_cents: 0, ...b });
       const t = now();
@@ -272,8 +272,8 @@ export const rentalsModule: Module = {
         id: id(),
         location_id: ctx.locationId,
         name,
-        slug: uniqueSlug(b.slug || name),
-        description: str(b.description, 'Beschreibung', { max: 5000 }),
+        slug: (await uniqueSlug(b.slug || name)),
+        description: str(b.description, 'Description', { max: 5000 }),
         duration: 1440,
         interval: 1440,
         buffer: 0,
@@ -288,140 +288,140 @@ export const rentalsModule: Module = {
         created_at: t,
       };
       const row = { id: id(), location_id: ctx.locationId, calendar_id: cal.id, quantity: 1, unit: 'day' as Unit, price_cents: 0, deposit_cents: 0, currency: 'EUR', min_units: 1, max_units: 0, checkin_time: '', checkout_time: '', hold_minutes: 30, ...fields, created_at: t, updated_at: t };
-      db.tx(() => {
-        db.insert('calendars', cal);
-        db.insert('rentals', row);
+      await db.tx(async () => {
+        await db.insert('calendars', cal);
+        await db.insert('rentals', row);
       });
-      return out(row as RentalRow, calOfRental(app, row)!);
+      return out(row as RentalRow, (await calOfRental(app, row))!);
     });
-    router.patch('/api/rentals/:id', 'location', (ctx) => {
-      const { r, cal } = loaded(ctx);
+    router.patch('/api/rentals/:id', 'location', async (ctx) => {
+      const { r, cal } = (await loaded(ctx));
       const b = ctx.body ?? {};
       const fields = cleanRental(b, r);
       const calPatch: Record<string, unknown> = {};
       if (b.name !== undefined) calPatch.name = str(b.name, 'Name', { required: true, max: 120 });
-      if (b.description !== undefined) calPatch.description = str(b.description, 'Beschreibung', { max: 5000 });
+      if (b.description !== undefined) calPatch.description = str(b.description, 'Description', { max: 5000 });
       if (b.slug !== undefined && b.slug !== cal.slug) calPatch.slug = uniqueSlug(String(b.slug), cal.id);
       if (b.active !== undefined) calPatch.active = b.active ? 1 : 0;
       if (b.max_days !== undefined) calPatch.max_days = Math.min(Math.max(1, num(b.max_days, 365)), 730);
       if (b.color !== undefined && /^#[0-9a-f]{6}$/i.test(b.color)) calPatch.color = b.color;
-      db.tx(() => {
-        if (Object.keys(fields).length) db.update('rentals', r.id, { ...fields, updated_at: now() });
-        if (Object.keys(calPatch).length) db.update('calendars', cal.id, calPatch);
+      await db.tx(async () => {
+        if (Object.keys(fields).length) await db.update('rentals', r.id, { ...fields, updated_at: now() });
+        if (Object.keys(calPatch).length) await db.update('calendars', cal.id, calPatch);
       });
-      const next = load(ctx.locationId, r.id)!;
-      return out(next, calOfRental(app, next)!);
+      const next = (await load(ctx.locationId, r.id))!;
+      return out(next, (await calOfRental(app, next))!);
     });
-    router.delete('/api/rentals/:id', 'location', (ctx) => {
-      const { r, cal } = loaded(ctx);
-      const upcoming = out(r, cal).upcoming;
+    router.delete('/api/rentals/:id', 'location', async (ctx) => {
+      const { r, cal } = (await loaded(ctx));
+      const upcoming = (await out(r, cal)).upcoming;
       // Deleting the item deletes its calendar and appointments: not while bookings are ahead, unless asked for explicitly.
-      if (upcoming && ctx.query.get('force') !== '1') throw new HttpError(409, `Es gibt noch ${upcoming} anstehende Buchung(en) – erst absagen oder „Trotzdem löschen“`);
-      db.run('DELETE FROM calendars WHERE id = ? AND location_id = ?', cal.id, ctx.locationId);
+      if (upcoming && ctx.query.get('force') !== '1') throw new HttpError(409, `There are still ${upcoming} pending bookings – cancel them first or select ‘Delete anyway’`);
+      await db.run('DELETE FROM calendars WHERE id = ? AND location_id = ?', cal.id, ctx.locationId);
       return { ok: true };
     });
-    router.get('/api/rentals/:id/availability', 'location', (ctx) => {
-      const { r, cal } = loaded(ctx);
+    router.get('/api/rentals/:id/availability', 'location', async (ctx) => {
+      const { r, cal } = (await loaded(ctx));
       const from = ctx.query.get('from') ?? '';
       return availability(app, r, cal, validYmd(from) ? from : todayOf(cal), Math.min(Math.max(num(ctx.query.get('days'), 14), 1), 62));
     });
-    router.get('/api/rentals/:id/quote', 'location', (ctx) => {
-      const { r, cal } = loaded(ctx);
+    router.get('/api/rentals/:id/quote', 'location', async (ctx) => {
+      const { r, cal } = (await loaded(ctx));
       return quote(app, r, cal, { from: ctx.query.get('from'), to: ctx.query.get('to') ?? undefined, days: ctx.query.get('days') ?? undefined, qty: ctx.query.get('qty') ?? undefined });
     });
-    router.get('/api/rentals/:id/bookings', 'location', (ctx) => {
-      const { r } = loaded(ctx);
+    router.get('/api/rentals/:id/bookings', 'location', async (ctx) => {
+      const { r } = (await loaded(ctx));
       const all = ctx.query.get('all') === '1';
-      const rows = db.all<BookingRow & { appt_status: string | null; first_name: string | null; last_name: string | null; email: string | null }>(
+      const rows = (await db.all<BookingRow & { appt_status: string | null; first_name: string | null; last_name: string | null; email: string | null }>(
         `SELECT b.*, a.status AS appt_status, c.first_name, c.last_name, c.email FROM rental_bookings b
          LEFT JOIN appointments a ON a.id = b.appointment_id LEFT JOIN contacts c ON c.id = b.contact_id
          WHERE b.rental_id = ? ${all ? '' : `AND b.to_date >= ? AND b.status IN ('pending', 'confirmed')`} ORDER BY b.from_date LIMIT 500`,
-        r.id, ...(all ? [] : [todayOf(calOfRental(app, r)!)]),
-      );
+        r.id, ...(all ? [] : [todayOf((await calOfRental(app, r))!)]),
+      ));
       return rows.map((b) => {
         const pending = b.status === 'pending' && !!b.expires_at && b.expires_at <= now();
         const c = b.contact_id ? { first_name: b.first_name, last_name: b.last_name, email: b.email } : JSON.parse(b.contact || '{}');
         return { ...bookingOut(b, r), status: pending ? 'expired' : b.status === 'confirmed' && b.appt_status === 'cancelled' ? 'cancelled' : b.status, contact: { first_name: c.first_name ?? '', last_name: c.last_name ?? '', email: c.email ?? '' } };
       });
     });
-    router.post('/api/rentals/:id/book', 'location', (ctx) => {
-      const { r, cal } = loaded(ctx);
+    router.post('/api/rentals/:id/book', 'location', async (ctx) => {
+      const { r, cal } = (await loaded(ctx));
       const b = ctx.body ?? {};
-      const res = bookRental(app, r, cal, b, { staff: true, payment: b.payment === 'waive' ? 'waive' : 'require', source: ctx.via === 'mcp' ? 'KI-Agent' : 'manuell' });
+      const res = (await bookRental(app, r, cal, b, { staff: true, payment: b.payment === 'waive' ? 'waive' : 'require', source: ctx.via === 'mcp' ? 'KI-Agent' : 'manuell' }));
       return res;
     });
 
     // --- public ---------------------------------------------------------------------------------------------------------------
-    const publicOf = (slug: string) => {
-      const row = db.get<any>('SELECT c.id FROM calendars c JOIN rentals r ON r.calendar_id = c.id WHERE c.slug = ? AND c.active = 1', slug);
-      const r = row && rentalOfCalendar(app, row.id);
-      const cal = r && calOfRental(app, r);
-      if (!r || !cal) throw notFound('Dieses Angebot gibt es nicht (mehr)');
+    const publicOf = async (slug: string) => {
+      const row = (await db.get<any>('SELECT c.id FROM calendars c JOIN rentals r ON r.calendar_id = c.id WHERE c.slug = ? AND c.active = 1', slug));
+      const r = row && (await rentalOfCalendar(app, row.id));
+      const cal = r && (await calOfRental(app, r));
+      if (!r || !cal) throw notFound('This offer is no longer available');
       return { r, cal };
     };
-    router.get('/api/public/rentals/:slug', 'public', (ctx) => {
-      const { r, cal } = publicOf(ctx.params.slug);
-      const o = out(r, cal);
+    router.get('/api/public/rentals/:slug', 'public', async (ctx) => {
+      const { r, cal } = (await publicOf(ctx.params.slug));
+      const o = await out(r, cal);
       const { upcoming: _u, hold_minutes: _h, calendar_id: _c, ...rest } = o;
-      return { ...rest, company: app.location(cal.location_id)!.name, today: todayOf(cal) };
+      return { ...rest, company: (await app.location(cal.location_id))!.name, today: todayOf(cal) };
     });
-    router.get('/api/public/rentals/:slug/availability', 'public', (ctx) => {
-      const { r, cal } = publicOf(ctx.params.slug);
+    router.get('/api/public/rentals/:slug/availability', 'public', async (ctx) => {
+      const { r, cal } = (await publicOf(ctx.params.slug));
       const from = ctx.query.get('from') ?? '';
       return availability(app, r, cal, validYmd(from) ? from : todayOf(cal), Math.min(Math.max(num(ctx.query.get('days'), 14), 1), 62));
     });
-    router.get('/api/public/rentals/:slug/quote', 'public', (ctx) => {
-      const { r, cal } = publicOf(ctx.params.slug);
+    router.get('/api/public/rentals/:slug/quote', 'public', async (ctx) => {
+      const { r, cal } = (await publicOf(ctx.params.slug));
       return quote(app, r, cal, { from: ctx.query.get('from'), to: ctx.query.get('to') ?? undefined, days: ctx.query.get('days') ?? undefined, qty: ctx.query.get('qty') ?? undefined });
     });
-    router.post('/api/public/rentals/:slug/book', 'public', (ctx) => {
-      const { r, cal } = publicOf(ctx.params.slug);
+    router.post('/api/public/rentals/:slug/book', 'public', async (ctx) => {
+      const { r, cal } = (await publicOf(ctx.params.slug));
       const b = ctx.body ?? {};
-      if (String(b.website ?? '').trim()) throw bad('Das hat nicht geklappt – bitte noch einmal versuchen');
-      if (throttled(ctx.ip)) throw new HttpError(429, 'Zu viele Buchungsversuche – bitte in ein paar Minuten noch einmal');
-      const res = bookRental(app, r, cal, { from: b.from, to: b.to, days: b.days, qty: b.qty, first_name: b.first_name, last_name: b.last_name, email: b.email, phone: b.phone, notes: b.notes, consent: b.consent === true });
-      if (res.status === 'confirmed') app.services.attribution?.capture(ctx, cal.location_id, res.appointment.contact_id, 'booking', { attr: b._attr, page: b._page, params: b });
+      if (String(b.website ?? '').trim()) throw bad('That didn’t work – please try again');
+      if (throttled(ctx.ip)) throw new HttpError(429, 'Too many booking attempts – please try again in a few minutes');
+      const res = (await bookRental(app, r, cal, { from: b.from, to: b.to, days: b.days, qty: b.qty, first_name: b.first_name, last_name: b.last_name, email: b.email, phone: b.phone, notes: b.notes, consent: b.consent === true }));
+      if (res.status === 'confirmed') await app.services.attribution?.capture(ctx, cal.location_id, res.appointment.contact_id, 'booking', { attr: b._attr, page: b._page, params: b });
       return res.status === 'confirmed' ? { status: res.status, booking: res.booking, manage_url: res.manage_url, ics_url: res.ics_url } : { status: res.status, booking: res.booking, checkout_url: res.checkout_url, expires_at: res.expires_at, due_cents: res.due_cents, currency: res.currency };
     });
-    router.get('/book/rent/:slug', 'public', (ctx) => {
+    router.get('/book/rent/:slug', 'public', async (ctx) => {
       try {
-        const { r, cal } = publicOf(ctx.params.slug);
-        return html(rentalBookingPage(app, cal, r, ctx.query.get('embed') === '1'));
+        const { r, cal } = (await publicOf(ctx.params.slug));
+        return html((await rentalBookingPage(app, cal, r, ctx.query.get('embed') === '1')));
       } catch {
-        return html(messagePage('Nicht gefunden', 'Dieses Angebot gibt es nicht (mehr).'), 404);
+        return html(messagePage('Not found', 'This offer is no longer available.'), 404);
       }
     });
-    router.get('/book/rent/paid/:token', 'public', (ctx) => {
-      const b = db.get<BookingRow>('SELECT * FROM rental_bookings WHERE token = ?', ctx.params.token);
-      const r = b && db.get<RentalRow>('SELECT * FROM rentals WHERE id = ?', b.rental_id);
-      const cal = r && calOfRental(app, r);
-      if (!b || !r || !cal) return html(messagePage('Nicht gefunden', 'Diese Buchung gibt es nicht.'), 404);
-      const res = html(rentalPaidPage(app, cal, r, b, ctx.query.get('cancelled') === '1'));
+    router.get('/book/rent/paid/:token', 'public', async (ctx) => {
+      const b = (await db.get<BookingRow>('SELECT * FROM rental_bookings WHERE token = ?', ctx.params.token));
+      const r = b && (await db.get<RentalRow>('SELECT * FROM rentals WHERE id = ?', b.rental_id));
+      const cal = r && (await calOfRental(app, r));
+      if (!b || !r || !cal) return html(messagePage('Not found', 'This booking does not exist.'), 404);
+      const res = html((await rentalPaidPage(app, cal, r, b, ctx.query.get('cancelled') === '1')));
       res.headers['cache-control'] = 'no-store';
       return res;
     });
 
     // --- the calendar's own pages and texts for items ----------------------------------------------------------------------------
     const prevPage = app.services.teamcalPage;
-    app.services.teamcalPage = (cal: CalendarRow, embed: boolean, ctx: Ctx) => {
-      const r = rentalOfCalendar(app, cal.id);
-      return r ? rentalBookingPage(app, cal, r, embed) : prevPage?.(cal, embed, ctx);
+    app.services.teamcalPage = async (cal: CalendarRow, embed: boolean, ctx: Ctx) => {
+      const r = (await rentalOfCalendar(app, cal.id));
+      return r ? (await rentalBookingPage(app, cal, r, embed)) : prevPage?.(cal, embed, ctx);
     };
     const prevManage = app.services.teamcalManagePage;
-    app.services.teamcalManagePage = (a: any, cal: CalendarRow, ctx: Ctx) => {
-      const r = rentalOfCalendar(app, cal.id);
-      return r ? rentalManagePage(app, a, cal, r, bookingOfAppointment(app, a.id)) : prevManage?.(a, cal, ctx);
+    app.services.teamcalManagePage = async (a: any, cal: CalendarRow, ctx: Ctx) => {
+      const r = (await rentalOfCalendar(app, cal.id));
+      return r ? rentalManagePage(app, a, cal, r, (await bookingOfAppointment(app, a.id))) : prevManage?.(a, cal, ctx);
     };
     /** The customer cancels through the booking's link: until the start; a paid booking is refunded by the team (it hears about it). */
     const prevCancel = app.services.teamcalCancel;
-    app.services.teamcalCancel = (a: any, ctx: Ctx) => {
-      const r = rentalOfCalendar(app, a.calendar_id);
+    app.services.teamcalCancel = async (a: any, ctx: Ctx) => {
+      const r = (await rentalOfCalendar(app, a.calendar_id));
       if (!r) return prevCancel?.(a, ctx);
       if (a.status === 'cancelled') return { ok: true };
-      if (Date.parse(a.start_at) <= Date.now()) throw new HttpError(409, 'Die Mietzeit hat schon begonnen – bitte direkt melden');
-      db.run(`UPDATE appointments SET status = 'cancelled' WHERE id = ?`, a.id);
-      const b = bookingOfAppointment(app, a.id);
-      if (a.contact_id) logActivity(app, a.location_id, a.contact_id, 'appointment.status_changed', 'Buchung vom Kontakt abgesagt');
+      if (Date.parse(a.start_at) <= Date.now()) throw new HttpError(409, 'The tenancy has already begun – please get in touch straight away');
+      await db.run(`UPDATE appointments SET status = 'cancelled' WHERE id = ?`, a.id);
+      const b = (await bookingOfAppointment(app, a.id));
+      if (a.contact_id) await logActivity(app, a.location_id, a.contact_id, 'appointment.status_changed', 'Booking cancelled by the contact');
       app.events.emit(a.location_id, 'appointment.status_changed', { contactId: a.contact_id, appointment: { ...a, status: 'cancelled' }, status: 'cancelled', calendarId: a.calendar_id });
       const paid = b?.paid_at ? `\nBezahlt: ${centsToMoney(b.total_cents, b.currency)} – bitte die Erstattung veranlassen.` : '';
       void notifyTeam(app, a.location_id, `Buchung abgesagt: ${a.title}`, `${a.title} wurde vom Kontakt abgesagt.${b ? `\n${rangeText(r.unit, { from: b.from_date, to: b.to_date, units: b.units })}` : ''}${paid}`);
@@ -429,10 +429,10 @@ export const rentalsModule: Module = {
     };
     /** {{appointment.rental_text}}, {{appointment.rental_qty}}, {{appointment.rental_price}} in the calendar's texts. */
     const prevVars = app.services.teamcalVars;
-    app.services.teamcalVars = (a: any) => {
+    app.services.teamcalVars = async (a: any) => {
       const base = prevVars?.(a) ?? {};
-      const b = a?.id ? bookingOfAppointment(app, a.id) : undefined;
-      const r = b && db.get<RentalRow>('SELECT unit FROM rentals WHERE id = ?', b.rental_id);
+      const b = a?.id ? (await bookingOfAppointment(app, a.id)) : undefined;
+      const r = b && (await db.get<RentalRow>('SELECT unit FROM rentals WHERE id = ?', b.rental_id));
       if (!b || !r) return base;
       const range = rangeText(r.unit, { from: b.from_date, to: b.to_date, units: b.units });
       const price = b.total_cents ? `Betrag: ${centsToMoney(b.total_cents, b.currency)}${b.deposit_cents ? ` (davon Kaution ${centsToMoney(b.deposit_cents, b.currency)})` : ''}${b.paid_at ? ' – bezahlt' : ''}` : '';
@@ -442,22 +442,22 @@ export const rentalsModule: Module = {
     // --- payment, holds, privacy ------------------------------------------------------------------------------------------------
     registerPayPurpose(app, 'rental', {
       settle: (_a, s) => settleRental(app, s.ref_id),
-      lapse: (_a, s) => void db.run(`UPDATE rental_bookings SET status = 'expired' WHERE id = ? AND status = 'pending'`, s.ref_id),
+      lapse: async (_a, s) => void (await db.run(`UPDATE rental_bookings SET status = 'expired' WHERE id = ? AND status = 'pending'`, s.ref_id)),
     });
     app.onTick(() => {
       expireHolds(app);
     });
-    const byContact = (l: string, c: { id?: string; email?: string }) => {
+    const byContact = async (l: string, c: { id?: string; email?: string }) => {
       const email = String(c.email ?? '').toLowerCase();
-      return db.all('SELECT * FROM rental_bookings WHERE location_id = ? AND (contact_id = ? OR (? != \'\' AND lower(json_extract(contact, \'$.email\')) = ?))', l, c.id ?? '', email, email);
+      return (await db.all('SELECT * FROM rental_bookings WHERE location_id = ? AND (contact_id = ? OR (? != \'\' AND lower(json_extract(contact, \'$.email\')) = ?))', l, c.id ?? '', email, email));
     };
     app.services.privacyExport = [...(app.services.privacyExport ?? []), (_a: App, l: string, c: any) => ({ rental_bookings: byContact(l, c) })];
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (_a: App, l: string, c: { id?: string; email?: string }) => {
+      async (_a: App, l: string, c: { id?: string; email?: string }) => {
         const email = String(c.email ?? '').toLowerCase();
         // The booking stays for the item's capacity and the books, the person's details go.
-        db.run(`UPDATE rental_bookings SET contact = '{}', notes = '', contact_id = NULL WHERE location_id = ? AND (contact_id = ? OR (? != '' AND lower(json_extract(contact, '$.email')) = ?))`, l, c.id ?? '', email, email);
+        await db.run(`UPDATE rental_bookings SET contact = '{}', notes = '', contact_id = NULL WHERE location_id = ? AND (contact_id = ? OR (? != '' AND lower(json_extract(contact, '$.email')) = ?))`, l, c.id ?? '', email, email);
       },
     ];
   },

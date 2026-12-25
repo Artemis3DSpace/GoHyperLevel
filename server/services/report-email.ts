@@ -5,7 +5,7 @@ import { deltaPercent, formatValue, lowerIsBetter, type Format, type ReportResul
 /** Scheduled report e-mails: when they run next and the HTML/text they send (tables, no images). */
 
 export type Frequency = 'daily' | 'weekly' | 'monthly';
-export const FREQUENCIES: Record<Frequency, string> = { daily: 'Täglich', weekly: 'Wöchentlich', monthly: 'Monatlich' };
+export const FREQUENCIES: Record<Frequency, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monatlich' };
 /** The period a schedule reports on by default. */
 export const DEFAULT_SCHEDULE_RANGE: Record<Frequency, string> = { daily: 'yesterday', weekly: 'last_week', monthly: 'last_month' };
 

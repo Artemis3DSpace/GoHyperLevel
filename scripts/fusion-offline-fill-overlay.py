@@ -3,8 +3,31 @@
 
 Does not call external APIs. Longest-phrase replacements first, then word lexicon.
 Safe for Fusion English lock: only writes DE→EN overlay entries; never mutates SOURCE_LOCALE.
+
+QUARANTINED (2026-12-22). Kept for audit/history only — DO NOT RUN.
+
+Its phrase-then-word replacement produced word-by-word Denglish in the DE→EN overlay
+and in the tour source (e.g. "Where möchtest there üben?", "Votes ond Comments zählen
+there.", and "In die" => "I spent my whole childhood in the orphanage."). See
+ARTEMIS_FUSION_PAGE_PARITY_AUDIT.md §18. A whole sentence must be translated as a
+unit; never substitute individual words. The guard below refuses to run unless
+PGHL_ALLOW_CORRUPT_OVERLAY_FILL=1 is explicitly set.
 """
 from __future__ import annotations
+
+# --- QUARANTINE GUARD (see the module docstring) -------------------------------
+import os as _os
+import sys as _sys
+
+if _os.environ.get("PGHL_ALLOW_CORRUPT_OVERLAY_FILL") != "1":
+    _sys.stderr.write(
+        "fusion-offline-fill-overlay.py is QUARANTINED: its word-by-word replacement\n"
+        "corrupted the DE->EN overlay (see ARTEMIS_FUSION_PAGE_PARITY_AUDIT.md §18).\n"
+        "It will not run. Set PGHL_ALLOW_CORRUPT_OVERLAY_FILL=1 only to reproduce the\n"
+        "historical defect for audit purposes.\n"
+    )
+    raise SystemExit(2)
+# ------------------------------------------------------------------------------
 
 import json
 import re

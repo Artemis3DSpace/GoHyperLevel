@@ -106,11 +106,11 @@ export function cleanVoiceSettings(b: any, cur: VoiceSettings): VoiceSettings {
   if (s.language !== undefined) out.stt.language = lang(s.language, 'Sprache der Spracherkennung');
   const p = obj(b.phone);
   if (p.engine !== undefined) {
-    if (!PHONE_ENGINES.includes(p.engine)) throw bad('Telefon: Twilio oder eigener Anbieter');
+    if (!PHONE_ENGINES.includes(p.engine)) throw bad('Phone: Twilio or your own provider');
     out.phone.engine = p.engine;
   }
   if (p.transport !== undefined) {
-    if (!PHONE_TRANSPORTS.includes(p.transport)) throw bad('Übertragung: automatisch, Live-Stream oder Aufnahme-Runden');
+    if (!PHONE_TRANSPORTS.includes(p.transport)) throw bad('Delivery: automatic, live stream or recording rounds');
     out.phone.transport = p.transport;
   }
   if (p.tts_connection_id !== undefined) out.phone.tts_connection_id = id(p.tts_connection_id, 'Verbindung Telefon-Stimme');
@@ -121,7 +121,7 @@ export function cleanVoiceSettings(b: any, cur: VoiceSettings): VoiceSettings {
   for (const k of ['tts_ws', 'barge_in', 'filler'] as const) if (p[k] !== undefined) out.phone[k] = bool(p[k]);
   if (p.endpoint_ms !== undefined) {
     const v = Math.round(num(p.endpoint_ms, NaN));
-    if (!Number.isFinite(v) || v < 300 || v > 2500) throw bad('Pause bis zur Antwort: 300 bis 2500 ms');
+    if (!Number.isFinite(v) || v < 300 || v > 2500) throw bad('Pause until the reply: 300 to 2500 ms');
     out.phone.endpoint_ms = v;
   }
   const a = obj(b.agent);

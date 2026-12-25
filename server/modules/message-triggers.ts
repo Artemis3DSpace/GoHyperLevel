@@ -32,16 +32,16 @@ export function senderOf(m: { user_id?: string | null; source?: string | null })
 }
 
 const SENDERS: [string, string][] = [
-  ['', 'Alle außer Workflows'],
+  ['', 'All except workflows'],
   ['user', 'Teammitglied'],
   ['workflow', 'Workflow'],
-  ['campaign', 'Kampagne'],
+  ['campaign', 'Campaign'],
   ['ai', 'KI'],
-  ['system', 'System (Termine, Rechnungen …)'],
-  ['any', 'Alle, auch Workflows'],
+  ['system', 'System (appointments, invoices, etc.)'],
+  ['any', 'All of them, including workflows'],
 ];
-const CHANNEL = { key: 'channel', label: 'Kanal', type: 'select' as const, options: [['', 'Jeder'], ['email', 'E-Mail'], ['sms', 'SMS'], ['chat', 'Website-Chat'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger'], ['instagram', 'Instagram'], ['telegram', 'Telegram']] as [string, string][] };
-const sample = { message: { id: 'm1', channel: 'email', subject: 'Ihr Angebot', body: 'Hallo Erika, anbei das Angebot …', status: 'sent', source: 'manuell', user_id: 'u1' }, sender: 'user', userId: 'u1', userName: 'Anna' };
+const CHANNEL = { key: 'channel', label: 'Kanal', type: 'select' as const, options: [['', 'Jeder'], ['email', 'Email'], ['sms', 'SMS'], ['chat', 'Website chat'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger'], ['instagram', 'Instagram'], ['telegram', 'Telegram']] as [string, string][] };
+const sample = { message: { id: 'm1', channel: 'email', subject: 'Your quote', body: 'Hello Erika, please find the quote attached …', status: 'sent', source: 'manuell', user_id: 'u1' }, sender: 'user', userId: 'u1', userName: 'Anna' };
 
 export const MESSAGE_TRIGGERS: TriggerMeta[] = [
   {
@@ -52,7 +52,7 @@ export const MESSAGE_TRIGGERS: TriggerMeta[] = [
     doc: '{{event.message.body}}, {{event.message.subject}}, {{event.message.channel}}, {{event.sender}} (user, workflow, campaign, ai, system) and {{event.userName}} are available. Messages from workflows are only counted if the ‘Sender’ is ‘Workflow’ or ‘Everyone, including workflows’ – this ensures that workflows do not trigger one another. Calls have their own trigger.',
     fields: [CHANNEL, { key: 'sender', label: 'Sender', type: 'select', options: SENDERS }],
     sample,
-    keywords: 'ausgehend gesendet outbound sent nachricht email sms verschickt',
+    keywords: 'outbound sent message email SMS sent',
   },
   {
     type: 'message.team_reply',
@@ -96,25 +96,25 @@ export const messageTriggersModule: Module = {
       'message.team_reply': (c: Record<string, any>, d: Record<string, any>) => (!c.channel || c.channel === d.message?.channel) && (!c.user_id || c.user_id === d.userId),
     };
 
-    const userName = (id: string | null | undefined) => (id ? (db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', id)?.name ?? '') : '');
+    const userName = async (id: string | null | undefined) => (id ? ((await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', id))?.name ?? '') : '');
 
     /** Empties the queue: one event per message (plus the team-reply event for people). */
     let draining = false;
-    function drain() {
-      if (draining || !db.get('SELECT 1 AS x FROM message_outbound_queue LIMIT 1')) return;
+    async function drain() {
+      if (draining || !(await db.get('SELECT 1 AS x FROM message_outbound_queue LIMIT 1'))) return;
       draining = true;
       try {
         for (let round = 0; round < 10; round++) {
-          const batch = db.all<{ message_id: string; location_id: string }>('SELECT message_id, location_id FROM message_outbound_queue ORDER BY queued_at LIMIT 200');
+          const batch = (await db.all<{ message_id: string; location_id: string }>('SELECT message_id, location_id FROM message_outbound_queue ORDER BY queued_at LIMIT 200'));
           if (!batch.length) break;
-          db.run(`DELETE FROM message_outbound_queue WHERE message_id IN (${batch.map(() => '?').join(',')})`, ...batch.map((b) => b.message_id));
+          await db.run(`DELETE FROM message_outbound_queue WHERE message_id IN (${batch.map(() => '?').join(',')})`, ...batch.map((b) => b.message_id));
           for (const b of batch) {
-            const m = db.get<any>('SELECT id, conversation_id, contact_id, channel, direction, subject, body, status, source, user_id, created_at FROM messages WHERE id = ?', b.message_id);
+            const m = (await db.get<any>('SELECT id, conversation_id, contact_id, channel, direction, subject, body, status, source, user_id, created_at FROM messages WHERE id = ?', b.message_id));
             if (!m) continue;
-            const contact = getContact(app, b.location_id, m.contact_id);
+            const contact = (await getContact(app, b.location_id, m.contact_id));
             if (!contact) continue;
             const sender = senderOf(m);
-            const data = { contactId: m.contact_id, contact, message: m, sender, userId: m.user_id ?? null, userName: userName(m.user_id), ...(sender === 'workflow' ? { wfDepth: 3 } : {}) };
+            const data = { contactId: m.contact_id, contact, message: m, sender, userId: m.user_id ?? null, userName: (await userName(m.user_id)), ...(sender === 'workflow' ? { wfDepth: 3 } : {}) };
             app.events.emit(b.location_id, 'message.outbound', data);
             if (sender === 'user') app.events.emit(b.location_id, 'message.team_reply', data);
           }
@@ -125,8 +125,8 @@ export const messageTriggersModule: Module = {
         draining = false;
       }
     }
-    app.afterWrite.push(() => drain());
-    app.onTick(() => drain());
+    app.afterWrite.push(async () => (await drain()));
+    app.onTick(async () => (await drain()));
     app.services.drainOutboundMessages = drain;
   },
 };

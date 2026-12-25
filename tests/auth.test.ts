@@ -130,7 +130,7 @@ describe('generic OIDC (Keycloak-like) with JIT, groups and enforced SSO', () =>
     expect(r.status).toBe(200);
     providerId = r.data.id;
   });
-  afterAll(() => w.t.close());
+  afterAll(async () => (await w.t.close()));
 
   it('stores the provider with a sealed secret and tests discovery + keys', async () => {
     const list = await w.t.api.get('/api/agency/sso');
@@ -161,17 +161,17 @@ describe('generic OIDC (Keycloak-like) with JIT, groups and enforced SSO', () =>
     const me = await b.get('/api/me');
     expect(me.data.user).toMatchObject({ email: 'anna@acme.test', locations: [w.locId], permissions: ['contacts'] });
     // the session remembers how it was made
-    const sess = w.t.app.db.get('SELECT auth_method, auth_mfa FROM sessions WHERE user_id = ?', me.data.user.id);
+    const sess = await w.t.app.db.get('SELECT auth_method, auth_mfa FROM sessions WHERE user_id = ?', me.data.user.id);
     expect(sess).toMatchObject({ auth_method: `sso:oidc:${providerId}`, auth_mfa: 1 });
-    expect(w.t.app.db.get('SELECT password_set FROM users WHERE email = ?', 'anna@acme.test')?.password_set).toBe(0);
+    expect((await w.t.app.db.get('SELECT password_set FROM users WHERE email = ?', 'anna@acme.test'))?.password_set).toBe(0);
   });
 
   it('syncs roles from groups on the next login and keeps one account per subject', async () => {
     const b = w.browser();
     const r = await sso(b, `oidc:${providerId}`, w.kc, { sub: 'kc-anna', email: 'anna@acme.test', email_verified: true, groups: ['crm-admins'] });
     expect(r.poll.data.user.role).toBe('admin');
-    expect(w.t.app.db.all('SELECT id FROM users WHERE email = ?', 'anna@acme.test')).toHaveLength(1);
-    expect(w.t.app.db.all('SELECT id FROM auth_identities WHERE subject = ?', 'kc-anna')).toHaveLength(1);
+    expect(await w.t.app.db.all('SELECT id FROM users WHERE email = ?', 'anna@acme.test')).toHaveLength(1);
+    expect(await w.t.app.db.all('SELECT id FROM auth_identities WHERE subject = ?', 'kc-anna')).toHaveLength(1);
   });
 
   it('rejects bad signatures, expired tokens, wrong audience and a replayed nonce', async () => {
@@ -257,7 +257,7 @@ describe('generic OIDC (Keycloak-like) with JIT, groups and enforced SSO', () =>
     // new people only ever become members of that client
     r = await sso(w.browser(), `oidc:${p.data.id}`, kc2, { sub: 'b-2', email: 'kim@kunde-b.test', email_verified: true, groups: ['x'] });
     expect(r.poll.data.user).toMatchObject({ role: 'member' });
-    expect(w.t.app.db.get('SELECT locations FROM users WHERE email = ?', 'kim@kunde-b.test')?.locations).toBe(JSON.stringify([other.id]));
+    expect((await w.t.app.db.get('SELECT locations FROM users WHERE email = ?', 'kim@kunde-b.test'))?.locations).toBe(JSON.stringify([other.id]));
     w.t.app.services.ssoFetch = prev;
   });
 });
@@ -279,7 +279,7 @@ describe('social login, linking and the Android app', () => {
     expect(JSON.stringify(r.data)).not.toContain('gh-secret');
     await w.t.api.post('/api/users', { email: 'mia@gmail.com', name: 'Mia', password: 'geheim123', role: 'member', locations: [w.locId] });
   });
-  afterAll(() => w.t.close());
+  afterAll(async () => (await w.t.close()));
 
   it('Google: links an existing member by verified e-mail and signs in', async () => {
     const methods = await w.browser().get('/api/auth/methods');
@@ -298,7 +298,7 @@ describe('social login, linking and the Android app', () => {
     await w.t.api.put('/api/agency/login', { signup: { mode: 'domains', domains: ['firma.test'], locations: [w.locId], permissions: ['contacts', 'calendars'] } });
     const r = await sso(w.browser(), 'google', w.google, { sub: 'g-y', email: 'olga@firma.test', email_verified: true, name: 'Olga' });
     expect(r.poll.data.user).toMatchObject({ email: 'olga@firma.test', role: 'member' });
-    expect(w.t.app.db.get('SELECT locations, permissions, password_set FROM users WHERE email = ?', 'olga@firma.test')).toMatchObject({ locations: JSON.stringify([w.locId]), permissions: JSON.stringify(['contacts', 'calendars']), password_set: 0 });
+    expect(await w.t.app.db.get('SELECT locations, permissions, password_set FROM users WHERE email = ?', 'olga@firma.test')).toMatchObject({ locations: JSON.stringify([w.locId]), permissions: JSON.stringify(['contacts', 'calendars']), password_set: 0 });
     await w.t.api.put('/api/agency/login', { signup: { mode: 'closed' } });
   });
 
@@ -339,7 +339,7 @@ describe('social login, linking and the Android app', () => {
     expect(r.url.searchParams.get('code_challenge')).toBeNull();
     expect(r.callback.status).toBe(303);
     expect(r.poll.data.user.email).toBe('mia@gmail.com');
-    expect(w.t.app.db.get(`SELECT name FROM auth_identities WHERE provider = 'apple'`)?.name).toBe('Mia Apfel');
+    expect((await w.t.app.db.get(`SELECT name FROM auth_identities WHERE provider = 'apple'`))?.name).toBe('Mia Apfel');
   });
 
   it('links and unlinks providers under „Mein Konto“, keeping at least one way in', async () => {
@@ -413,7 +413,7 @@ describe('magic links', () => {
     await w.t.api.put('/api/agency/login', { magic_link: true });
     await w.t.api.post('/api/users', { email: 'mo@example.com', name: 'Mo', password: 'geheim123', role: 'member', locations: [w.locId] });
   });
-  afterAll(() => w.t.close());
+  afterAll(async () => (await w.t.close()));
   const tokenOf = (text: string) => text.match(/\?magic=([\w-]+)/)![1];
 
   it('sends a single-use link that signs in once', async () => {
@@ -437,12 +437,12 @@ describe('magic links', () => {
     expect(unknown.data).toEqual(known.data);
     expect(w.mails.length).toBe(before + 1);
     const tk = tokenOf(w.mails.at(-1)!.text);
-    w.t.app.db.run('UPDATE magic_links SET expires_at = ? WHERE email = ?', new Date(Date.now() - 1000).toISOString(), 'mo@example.com');
+    await w.t.app.db.run('UPDATE magic_links SET expires_at = ? WHERE email = ?', new Date(Date.now() - 1000).toISOString(), 'mo@example.com');
     expect((await w.browser().post('/api/auth/magic-link/consume', { token: tk })).status).toBe(410);
   });
 
   it('is rate limited per address', async () => {
-    w.t.app.db.run('DELETE FROM magic_links');
+    await w.t.app.db.run('DELETE FROM magic_links');
     const before = w.mails.length;
     for (let i = 0; i < 5; i++) expect((await w.browser().post('/api/auth/magic-link', { email: 'mo@example.com' })).status).toBe(200);
     expect(w.mails.length - before).toBe(3);
@@ -453,7 +453,7 @@ describe('magic links', () => {
     expect((await b.post('/api/auth/login', { email: 'mo@example.com', password: 'geheim123' })).status).toBe(200);
     const setup = (await b.post('/api/me/2fa/setup')).data;
     await enable2fa(b, setup.secret);
-    w.t.app.db.run('DELETE FROM magic_links');
+    await w.t.app.db.run('DELETE FROM magic_links');
     await w.browser().post('/api/auth/magic-link', { email: 'mo@example.com' });
     const c2 = w.browser();
     const r = await c2.post('/api/auth/magic-link/consume', { token: tokenOf(w.mails.at(-1)!.text) });
@@ -462,7 +462,7 @@ describe('magic links', () => {
     expect((await c2.post('/api/auth/second-factor', { token: r.data.second_factor.token, code: '000000' })).status).toBe(401);
     const ok = await c2.post('/api/auth/second-factor', { token: r.data.second_factor.token, code: totp(setup.secret) });
     expect(ok.data.done).toBe(true);
-    expect(w.t.app.db.get('SELECT auth_method, auth_mfa FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = ?) ORDER BY created_at DESC LIMIT 1', 'mo@example.com')).toMatchObject({ auth_method: 'magic', auth_mfa: 1 });
+    expect(await w.t.app.db.get('SELECT auth_method, auth_mfa FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = ?) ORDER BY created_at DESC LIMIT 1', 'mo@example.com')).toMatchObject({ auth_method: 'magic', auth_mfa: 1 });
   });
 
   it('invites create the account on first use (sign-up „invite“)', async () => {
@@ -474,8 +474,8 @@ describe('magic links', () => {
     const b = w.browser();
     const r = await b.post('/api/auth/magic-link/consume', { token: tokenOf(w.mails.at(-1)!.text) });
     expect(r.data.user).toMatchObject({ email: 'neu@example.com', role: 'member' });
-    expect(w.t.app.db.get('SELECT permissions FROM users WHERE email = ?', 'neu@example.com')?.permissions).toBe(JSON.stringify(['contacts']));
-    expect(w.t.app.db.get('SELECT email FROM login_invites WHERE email = ?', 'neu@example.com')).toBeUndefined();
+    expect((await w.t.app.db.get('SELECT permissions FROM users WHERE email = ?', 'neu@example.com'))?.permissions).toBe(JSON.stringify(['contacts']));
+    expect(await w.t.app.db.get('SELECT email FROM login_invites WHERE email = ?', 'neu@example.com')).toBeUndefined();
   });
 });
 
@@ -485,7 +485,7 @@ describe('passkeys and policies', () => {
   beforeAll(async () => {
     w = await world();
   });
-  afterAll(() => w.t.close());
+  afterAll(async () => (await w.t.close()));
 
   async function register(b: Browser, auth: ReturnType<typeof createAuthenticator>, name = 'Laptop') {
     const o = await b.post('/api/me/passkeys/options');

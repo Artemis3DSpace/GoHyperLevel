@@ -56,30 +56,30 @@ export const reportCustomFieldsModule: Module = {
   register(app: App) {
     let base: ReportField[] | null = null;
     let signature = '';
-    const sync = (force = false) => {
+    const sync = async (force = false) => {
       const sources = (app.services.reportSources ?? []) as ReportSource[];
       const i = sources.findIndex((s) => s.key === 'contacts');
       if (i < 0) return;
-      const sig = JSON.stringify(app.db.get("SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), '') || ':' || COALESCE(SUM(LENGTH(label) + LENGTH(type) + LENGTH(options)), 0) AS s FROM custom_fields"));
+      const sig = JSON.stringify((await app.db.get("SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), '') || ':' || COALESCE(SUM(LENGTH(label) + LENGTH(type) + LENGTH(options)), 0) AS s FROM custom_fields")));
       if (!force && sig === signature && base) return;
       signature = sig;
       base ??= sources[i].fields.filter((f) => !String(f.key).startsWith('cf_'));
-      const defs = app.db.all<any>('SELECT location_id, key, label, type, options FROM custom_fields ORDER BY position, created_at');
+      const defs = (await app.db.all<any>('SELECT location_id, key, label, type, options FROM custom_fields ORDER BY position, created_at'));
       const next = [...sources];
       next[i] = { ...sources[i], fields: [...base, ...customFieldReportFields(defs)] };
       app.services.reportSources = next;
     };
     // After every module registered (the reports module puts the built-in sources in), and after changes to custom fields.
-    setImmediate(() => {
+    setImmediate(async () => {
       try {
-        sync(true);
+        await sync(true);
       } catch {
         /* app closed right after start (CLI, tests) */
       }
     });
-    app.afterWrite.push((ctx) => {
-      if (ctx.path.startsWith('/api/custom-fields') || ctx.path.startsWith('/api/snapshots')) sync();
+    app.afterWrite.push(async (ctx) => {
+      if (ctx.path.startsWith('/api/custom-fields') || ctx.path.startsWith('/api/snapshots')) await sync();
     });
-    app.services.reportCustomFields = { sync: () => sync(true) };
+    app.services.reportCustomFields = { sync: async () => (await sync(true)) };
   },
 };

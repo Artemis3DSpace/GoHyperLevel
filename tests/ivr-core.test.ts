@@ -44,27 +44,27 @@ describe('telephone menu: flow definition', () => {
   it('refuses dangling targets, unknown keys, unknown people, groups and files', () => {
     const f = flow();
     f.nodes[1].options['3'] = 'nirgendwo';
-    expect(() => cleanFlow(f, refs)).toThrow(/Das Ziel „nirgendwo“ gibt es nicht/);
+    expect(() => cleanFlow(f, refs)).toThrow(/Target “nirgendwo” does not exist/);
     const k = flow();
     k.nodes[1].options['x'] = 'sales';
-    expect(() => cleanFlow(k, refs)).toThrow(/Taste „x“/);
+    expect(() => cleanFlow(k, refs)).toThrow(/Key “x” does not exist/);
     const u = flow();
     u.nodes[2].users = ['fremd'];
     expect(() => cleanFlow(u, refs)).toThrow(/Person gibt es in diesem Sub-Account nicht/);
     const g = flow();
     g.nodes[3].group_id = 'gx';
-    expect(() => cleanFlow(g, refs)).toThrow(/Ruf-Gruppe oder Warteschlange wählen/);
+    expect(() => cleanFlow(g, refs)).toThrow(/ring group or queue/);
     const a = flow();
     a.nodes[1].audio_id = 'weg';
-    expect(() => cleanFlow(a, refs)).toThrow(/Audiodatei/);
+    expect(() => cleanFlow(a, refs)).toThrow(/audio file/);
     const n = flow();
     n.nodes[2].numbers = ['123'];
-    expect(() => cleanFlow(n, refs)).toThrow(/keine gültige Nummer/);
+    expect(() => cleanFlow(n, refs)).toThrow(/not a valid number/);
     const dup = flow();
     dup.nodes[5].id = 'vm';
-    expect(() => cleanFlow(dup, refs)).toThrow(/doppelt/);
+    expect(() => cleanFlow(dup, refs)).toThrow(/duplicated/);
     expect(() => cleanFlow({ start: 'weg', nodes: flow().nodes }, refs)).toThrow(/Startschritt/);
-    expect(() => cleanFlow({ start: 'a', nodes: Array.from({ length: 61 }, (_, i) => ({ id: `n${i}`, type: 'hangup' })) }, refs)).toThrow(/Höchstens 60/);
+    expect(() => cleanFlow({ start: 'a', nodes: Array.from({ length: 61 }, (_, i) => ({ id: `n${i}`, type: 'hangup' })) }, refs)).toThrow(/At most 60/);
   });
 
   it('points out unreachable steps and endless announcement loops without refusing them', () => {
@@ -72,7 +72,7 @@ describe('telephone menu: flow definition', () => {
     f.nodes.extra = { id: 'extra', type: 'hangup', label: 'Verwaist', say: '' };
     expect(flowIssues(f).join(' ')).toContain('„Verwaist“ ist von keinem Schritt aus erreichbar');
     const loop = cleanFlow({ start: 'a', nodes: [{ id: 'a', type: 'say', label: 'A', say: 'x', next: 'b' }, { id: 'b', type: 'say', label: 'B', say: 'y', next: 'a' }] }, refs);
-    expect(flowIssues(loop).join(' ')).toContain('im Kreis');
+    expect(flowIssues(loop).join(' ')).toContain('loops without anyone being able to press a key');
   });
 });
 
@@ -106,7 +106,7 @@ describe('schedules and holidays', () => {
   it('is open during the weekly hours in the sub-account timezone', () => {
     const s = week();
     expect(scheduleState(s, tz, at('2026-10-05T08:00:00Z')).state).toBe('open'); // Mo 10:00
-    expect(scheduleState(s, tz, at('2026-10-05T16:30:00Z'))).toMatchObject({ state: 'closed', reason: 'außerhalb der Öffnungszeiten' });
+    expect(scheduleState(s, tz, at('2026-10-05T16:30:00Z'))).toMatchObject({ state: 'closed', reason: 'outside opening hours' });
     expect(scheduleState(s, tz, at('2026-10-10T09:00:00Z')).state).toBe('closed'); // Sa
   });
 
@@ -123,8 +123,8 @@ describe('schedules and holidays', () => {
   it('closes on the nationwide holidays and on the ones of the chosen state only', () => {
     const s = week();
     const neujahr = scheduleState(s, tz, at('2027-01-01T10:00:00Z')); // Fr
-    expect(neujahr).toMatchObject({ state: 'holiday', reason: 'Feiertag: Neujahr' });
-    expect(scheduleState(s, tz, at('2026-10-03T10:00:00Z'))).toMatchObject({ state: 'holiday', reason: 'Feiertag: Tag der Deutschen Einheit' });
+    expect(neujahr).toMatchObject({ state: 'holiday', reason: 'Holiday: Neujahr' });
+    expect(scheduleState(s, tz, at('2026-10-03T10:00:00Z'))).toMatchObject({ state: 'holiday', reason: 'Holiday: Tag der Deutschen Einheit' });
     // Fronleichnam 2026-06-04 (Thursday) is a holiday in Bayern, not in Berlin.
     expect(scheduleState({ ...s, german_holidays: { enabled: true, state: 'BY' } }, tz, at('2026-06-04T09:00:00Z')).state).toBe('holiday');
     expect(scheduleState({ ...s, german_holidays: { enabled: true, state: 'BE' } }, tz, at('2026-06-04T09:00:00Z')).state).toBe('open');
@@ -142,11 +142,11 @@ describe('schedules and holidays', () => {
       },
       week(),
     );
-    expect(scheduleState(s, tz, at('2026-10-05T08:00:00Z'))).toMatchObject({ state: 'holiday', reason: 'Feiertag: Betriebsausflug' });
+    expect(scheduleState(s, tz, at('2026-10-05T08:00:00Z'))).toMatchObject({ state: 'holiday', reason: 'Holiday: Betriebsausflug' });
     expect(scheduleState(s, tz, at('2026-12-24T09:00:00Z'))).toMatchObject({ state: 'open' }); // 10:00, special hours
     expect(scheduleState(s, tz, at('2026-12-24T12:00:00Z')).state).toBe('closed'); // 13:00, after the special hours
     expect(scheduleState(s, tz, at('2027-12-24T09:00:00Z')).state).toBe('open'); // every year
-    expect(() => cleanSchedule({ holidays: [{ date: '24.12.', name: 'x' }] }, week())).toThrow(/Datum/);
+    expect(() => cleanSchedule({ holidays: [{ date: '24.12.', name: 'x' }] }, week())).toThrow(/Holiday: date/);
     expect(() => cleanSchedule({ hours: { mon: [{ from: '9', to: '17' }] } }, week())).toThrow(/HH:MM/);
     expect(() => cleanSchedule({ german_holidays: { state: 'XX' } }, week())).toThrow(/Bundesland/);
   });

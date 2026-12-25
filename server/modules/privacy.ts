@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { existsSync, rmSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { App, Module } from '../core/app.js';
@@ -63,10 +64,23 @@ interface Contact {
   [k: string]: unknown;
 }
 
-function tables(app: App): { name: string; cols: string[] }[] {
-  return app.db
-    .all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_fts%' AND name != '_migrations'`)
-    .map((t) => ({ name: t.name, cols: app.db.all<{ name: string }>(`PRAGMA table_info("${t.name}")`).map((c) => c.name) }));
+async function tables(app: App): Promise<{ name: string; cols: string[] }[]> {
+  const rows = await app.db.all<{ name: string; col: string }>(
+    `SELECT c.relname AS name, a.attname AS col
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     JOIN pg_attribute a ON a.attrelid = c.oid
+     WHERE n.nspname = ? AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped
+       AND c.relname NOT LIKE '%\\_fts%' AND c.relname NOT IN ('_migrations', '_pghl_pg_migrations')
+     ORDER BY c.relname, a.attnum`,
+    app.db.schema,
+  );
+  const out: { name: string; cols: string[] }[] = [];
+  for (const r of rows) {
+    let t = out[out.length - 1];
+    if (!t || t.name !== r.name) out.push((t = { name: r.name, cols: [] }));
+    t.cols.push(r.col);
+  }
+  return out;
 }
 
 /** How free text (audit log, timelines of other records) names the person: e-mail, full name, phone number. */
@@ -86,7 +100,7 @@ function safeJson(v: string): unknown {
 }
 
 /**
- * Who asks for an export made in the app: a member (not an admin, not a key) does not get rows another person marked "Nur für mich"
+ * Who asks for an export made in the app: a member (not an admin, not a key) does not get rows another person marked "Just for me"
  * (a `private` flag with `created_by` – the contact's documents), the same rule as the list they come from. Absent = everything
  * (the agency export, the service other modules call).
  */
@@ -96,60 +110,62 @@ export interface ExportViewer {
 }
 
 /** Everything stored about one contact in one sub-account. */
-export function exportContact(app: App, locationId: string, contactId: string, viewer?: ExportViewer) {
-  const contact = app.db.get<Contact>('SELECT * FROM contacts WHERE id = ? AND location_id = ?', contactId, locationId);
-  if (!contact) throw notFound('Kontakt nicht gefunden');
+export async function exportContact(app: App, locationId: string, contactId: string, viewer?: ExportViewer) {
+  const contact = (await app.db.get<Contact>('SELECT * FROM contacts WHERE id = ? AND location_id = ?', contactId, locationId));
+  if (!contact) throw notFound('Contact not found');
+  const all = (await tables(app));
+  const has = (name: string) => all.some((x) => x.name === name);
   const data: Record<string, unknown[]> = {};
-  for (const t of tables(app)) {
+  for (const t of all) {
     if (t.name === 'contacts' || !t.cols.includes('contact_id')) continue;
     const scoped = t.cols.includes('location_id');
     const ownOnly = viewer && !viewer.admin && t.cols.includes('private') && t.cols.includes('created_by');
-    const rows = app.db.all(
+    const rows = (await app.db.all(
       `SELECT * FROM "${t.name}" WHERE contact_id = ?${scoped ? ' AND location_id = ?' : ''}${ownOnly ? ' AND (COALESCE(private, 0) = 0 OR created_by = ?)' : ''}`,
       contactId,
       ...(scoped ? [locationId] : []),
       ...(ownOnly ? [viewer.userId ?? ''] : []),
-    );
+    ));
     if (rows.length) data[t.name] = rows.map(clean);
   }
   for (const t of ['record_notes', 'record_activities', 'record_props']) {
-    if (!tables(app).some((x) => x.name === t)) continue;
-    const rows = app.db.all(`SELECT * FROM "${t}" WHERE object_key = 'contact' AND record_id = ? AND location_id = ?`, contactId, locationId);
+    if (!has(t)) continue;
+    const rows = (await app.db.all(`SELECT * FROM "${t}" WHERE object_key = 'contact' AND record_id = ? AND location_id = ?`, contactId, locationId));
     if (rows.length) data[t] = rows.map(clean);
   }
   // Rows that hang on the person's records rather than on the contact: the files of its form submissions (as a list), the
   // history of its tickets, its answers to webinar polls.
   for (const [child, fk, parent] of CHILDREN) {
-    if (!tables(app).some((x) => x.name === child)) continue;
-    const rows = app.db.all(`SELECT * FROM "${child}" WHERE "${fk}" IN (SELECT id FROM "${parent}" WHERE contact_id = ? AND location_id = ?) ORDER BY created_at`, contactId, locationId);
+    if (!has(child)) continue;
+    const rows = (await app.db.all(`SELECT * FROM "${child}" WHERE "${fk}" IN (SELECT id FROM "${parent}" WHERE contact_id = ? AND location_id = ?) ORDER BY created_at`, contactId, locationId));
     if (rows.length) data[child] = rows.map(clean);
   }
   // Partner records and sign-ups that carry the same e-mail (no contact link).
   const email = normalizeEmail(contact.email);
   if (email) {
     for (const [table, col] of [['affiliates', 'email'], ['saas_signups', 'email'], ['buy_upsells', 'email']] as const) {
-      const t = tables(app).find((x) => x.name === table);
+      const t = all.find((x) => x.name === table);
       if (!t || !t.cols.includes(col)) continue;
-      const rows = app.db.all(`SELECT * FROM "${table}" WHERE lower(${col}) = ?${t.cols.includes('location_id') ? ' AND location_id = ?' : ''}`, email, ...(t.cols.includes('location_id') ? [locationId] : []));
-      if (rows.length) data[`${table} (E-Mail)`] = rows.map(clean);
+      const rows = (await app.db.all(`SELECT * FROM "${table}" WHERE lower(${col}) = ?${t.cols.includes('location_id') ? ' AND location_id = ?' : ''}`, email, ...(t.cols.includes('location_id') ? [locationId] : [])));
+      if (rows.length) data[`${table} (email)`] = rows.map(clean);
     }
   }
-  for (const fn of app.services.privacyExport ?? []) Object.assign(data, fn(app, locationId, contact) ?? {});
+  for (const fn of app.services.privacyExport ?? []) Object.assign(data, (await fn(app, locationId, contact)) ?? {});
   return {
     generated_at: now(),
-    location: { id: locationId, name: app.location(locationId)?.name ?? '' },
+    location: { id: locationId, name: (await app.location(locationId))?.name ?? '' },
     contact: clean(contact),
     data,
-    note: 'Auskunft nach Art. 15 DSGVO: alle gespeicherten Daten zu dieser Person in diesem Sub-Account. Dateien sind als Liste enthalten.',
+    note: 'Information pursuant to Article 15 of the GDPR: all data stored relating to this person in this sub-account. Files are included as a list.',
   };
 }
 
 /** Erases one contact everywhere in a sub-account. Returns what happened per table (counts only). */
-export function eraseContact(app: App, locationId: string, contactId: string) {
+export async function eraseContact(app: App, locationId: string, contactId: string) {
   const { db } = app;
-  const contact = db.get<Contact>('SELECT * FROM contacts WHERE id = ? AND location_id = ?', contactId, locationId);
-  if (!contact) throw notFound('Kontakt nicht gefunden');
-  const all = tables(app);
+  const contact = (await db.get<Contact>('SELECT * FROM contacts WHERE id = ? AND location_id = ?', contactId, locationId));
+  if (!contact) throw notFound('Contact not found');
+  const all = (await tables(app));
   const has = (name: string) => all.some((t) => t.name === name);
   const report: Record<string, number> = {};
   const count = (k: string, n: number) => {
@@ -157,69 +173,69 @@ export function eraseContact(app: App, locationId: string, contactId: string) {
   };
   const email = normalizeEmail(contact.email);
   // Read before the rows that know them go (community videos, course hand-ins, recordings, certificates, task attachments …).
-  const files: string[] = contactFiles(app, locationId, contactId);
+  const files: string[] = await contactFiles(app, locationId, contactId);
 
-  db.tx(() => {
+  await db.tx(async () => {
     // Files on disk first (their rows go below).
     if (has('form_files') && has('form_submissions')) {
-      for (const f of db.all(`SELECT f.* FROM form_files f JOIN form_submissions s ON s.id = f.submission_id WHERE s.contact_id = ? AND f.location_id = ?`, contactId, locationId)) {
+      for (const f of (await db.all(`SELECT f.* FROM form_files f JOIN form_submissions s ON s.id = f.submission_id WHERE s.contact_id = ? AND f.location_id = ?`, contactId, locationId))) {
         // Stored under the checked type's extension (older uploads: the one from the file name).
         files.push(join(app.config.dataDir, 'form-files', `${f.id}${extFor(String(f.mime))}`));
         files.push(join(app.config.dataDir, 'form-files', `${f.id}${extname(String(f.name)).toLowerCase().replace(/[^.a-z0-9]/g, '') || '.bin'}`));
-        count('form_files', db.run('DELETE FROM form_files WHERE id = ?', f.id).changes);
+        count('form_files', (await db.run('DELETE FROM form_files WHERE id = ?', f.id)).changes);
       }
     }
     if (has('community_files')) {
-      for (const f of db.all('SELECT * FROM community_files WHERE contact_id = ? AND location_id = ?', contactId, locationId)) {
+      for (const f of (await db.all('SELECT * FROM community_files WHERE contact_id = ? AND location_id = ?', contactId, locationId))) {
         files.push(join(app.config.dataDir, 'community', String(f.file)));
-        count('community_files', db.run('DELETE FROM community_files WHERE id = ?', f.id).changes);
+        count('community_files', (await db.run('DELETE FROM community_files WHERE id = ?', f.id)).changes);
       }
     }
     // Tickets the person opened: their texts are personal data (events and messages cascade).
-    if (has('tickets')) count('tickets', db.run('DELETE FROM tickets WHERE contact_id = ? AND location_id = ?', contactId, locationId).changes);
+    if (has('tickets')) count('tickets', (await db.run('DELETE FROM tickets WHERE contact_id = ? AND location_id = ?', contactId, locationId)).changes);
     // Contracts that never went out (drafts, cancelled ones – the ones the contract module lets you delete) are not kept for the law.
-    if (has('contracts')) count('contracts', db.run(`DELETE FROM contracts WHERE contact_id = ? AND location_id = ? AND status IN ('draft', 'void')`, contactId, locationId).changes);
+    if (has('contracts')) count('contracts', (await db.run(`DELETE FROM contracts WHERE contact_id = ? AND location_id = ? AND status IN ('draft', 'void')`, contactId, locationId)).changes);
     // Partner (affiliate) records of the same person: personal fields cleared, payouts stay for accounting.
     if (has('affiliates')) {
-      const affs = db.all(`SELECT id FROM affiliates WHERE location_id = ? AND (contact_id = ? OR (? != '' AND lower(email) = ?))`, locationId, contactId, email, email);
+      const affs = (await db.all(`SELECT id FROM affiliates WHERE location_id = ? AND (contact_id = ? OR (? != '' AND lower(email) = ?))`, locationId, contactId, email, email));
       for (const a of affs) {
-        if (has('affiliate_sessions')) db.run('DELETE FROM affiliate_sessions WHERE affiliate_id = ?', a.id);
-        if (has('affiliate_login_tokens')) db.run('DELETE FROM affiliate_login_tokens WHERE affiliate_id = ?', a.id);
-        db.run(`UPDATE affiliates SET name = 'Gelöscht (DSGVO)', email = ?, iban = '', paypal_email = '', login_ip_hash = '', contact_id = NULL, status = 'disabled' WHERE id = ?`, `deleted-${a.id}@invalid`, a.id);
+        if (has('affiliate_sessions')) await db.run('DELETE FROM affiliate_sessions WHERE affiliate_id = ?', a.id);
+        if (has('affiliate_login_tokens')) await db.run('DELETE FROM affiliate_login_tokens WHERE affiliate_id = ?', a.id);
+        await db.run(`UPDATE affiliates SET name = 'Gelöscht (DSGVO)', email = ?, iban = '', paypal_email = '', login_ip_hash = '', contact_id = NULL, status = 'disabled' WHERE id = ?`, `deleted-${a.id}@invalid`, a.id);
         count('affiliates', 1);
       }
     }
     if (email) {
-      if (has('saas_signups')) count('saas_signups', db.run(`UPDATE saas_signups SET name = '', email = ?, phone = '', ip = '' WHERE location_id = ? AND lower(email) = ?`, 'deleted@invalid', locationId, email).changes);
-      if (has('buy_upsells')) count('buy_upsells', db.run(`UPDATE buy_upsells SET email = '' WHERE location_id = ? AND lower(email) = ?`, locationId, email).changes);
-      if (has('stripe_checkouts')) db.run(`UPDATE stripe_checkouts SET email = '' WHERE location_id = ? AND contact_id = ?`, locationId, contactId);
+      if (has('saas_signups')) count('saas_signups', (await db.run(`UPDATE saas_signups SET name = '', email = ?, phone = '', ip = '' WHERE location_id = ? AND lower(email) = ?`, 'deleted@invalid', locationId, email)).changes);
+      if (has('buy_upsells')) count('buy_upsells', (await db.run(`UPDATE buy_upsells SET email = '' WHERE location_id = ? AND lower(email) = ?`, locationId, email)).changes);
+      if (has('stripe_checkouts')) await db.run(`UPDATE stripe_checkouts SET email = '' WHERE location_id = ? AND contact_id = ?`, locationId, contactId);
     }
     // The audit log keeps that something happened, not who it was about: entries about the contact itself and every summary that
-    // names the person ("Termin … – Dora Muster", "Zertifikat … für Dora Muster", the e-mail address, the phone number).
+    // names the person ("Date … – Dora Muster", "Certificate … for Dora Muster", the e-mail address, the phone number).
     const named = mentionsOf(contact);
     const anyNamed = named.map(() => ' OR instr(lower(summary), lower(?)) > 0').join('');
-    count('audit_log', db.run(`UPDATE audit_log SET summary = '[gelöscht]' WHERE location_id = ? AND summary != '[gelöscht]' AND (entity_id = ?${anyNamed})`, locationId, contactId, ...named).changes);
+    count('audit_log', (await db.run(`UPDATE audit_log SET summary = '[gelöscht]' WHERE location_id = ? AND summary != '[gelöscht]' AND (entity_id = ?${anyNamed})`, locationId, contactId, ...named)).changes);
     // Timelines of other records (the company the contact was linked to, the member a message went to) keep the event, not the name.
     for (const t of ['activities', 'record_activities']) {
       if (!has(t)) continue;
       for (const m of named) {
-        count(t, db.run(`UPDATE "${t}" SET summary = replace(summary, ?, '[gelöscht]') WHERE location_id = ? AND instr(summary, ?) > 0`, m, locationId, m).changes);
-        count(t, db.run(`UPDATE "${t}" SET summary = '[gelöscht]' WHERE location_id = ? AND instr(lower(summary), lower(?)) > 0`, locationId, m).changes);
+        count(t, (await db.run(`UPDATE "${t}" SET summary = replace(summary, ?, '[gelöscht]') WHERE location_id = ? AND instr(summary, ?) > 0`, m, locationId, m)).changes);
+        count(t, (await db.run(`UPDATE "${t}" SET summary = '[gelöscht]' WHERE location_id = ? AND instr(lower(summary), lower(?)) > 0`, locationId, m)).changes);
       }
     }
     // Notes, activity and properties the relational CRM keeps per record (object "contact").
-    for (const t of ['record_notes', 'record_activities', 'record_props']) if (has(t)) count(t, db.run(`DELETE FROM "${t}" WHERE object_key = 'contact' AND record_id = ? AND location_id = ?`, contactId, locationId).changes);
-    for (const fn of app.services.privacyErase ?? []) fn(app, locationId, contact);
+    for (const t of ['record_notes', 'record_activities', 'record_props']) if (has(t)) count(t, (await db.run(`DELETE FROM "${t}" WHERE object_key = 'contact' AND record_id = ? AND location_id = ?`, contactId, locationId)).changes);
+    for (const fn of app.services.privacyErase ?? []) await fn(app, locationId, contact);
     // Every other row that points at the contact – also tables that would only set the link to NULL.
     for (const t of all) {
       if (t.name === 'contacts' || !t.cols.includes('contact_id')) continue;
       const scoped = t.cols.includes('location_id');
       const args = [contactId, ...(scoped ? [locationId] : [])];
       const where = `contact_id = ?${scoped ? ' AND location_id = ?' : ''}`;
-      if (RETAIN.has(t.name)) db.run(`UPDATE "${t.name}" SET contact_id = NULL WHERE ${where}`, ...args);
-      else count(t.name, db.run(`DELETE FROM "${t.name}" WHERE ${where}`, ...args).changes);
+      if (RETAIN.has(t.name)) await db.run(`UPDATE "${t.name}" SET contact_id = NULL WHERE ${where}`, ...args);
+      else count(t.name, (await db.run(`DELETE FROM "${t.name}" WHERE ${where}`, ...args)).changes);
     }
-    count('contacts', db.run('DELETE FROM contacts WHERE id = ? AND location_id = ?', contactId, locationId).changes);
+    count('contacts', (await db.run('DELETE FROM contacts WHERE id = ? AND location_id = ?', contactId, locationId)).changes);
   });
   for (const f of files) if (existsSync(f)) rmSync(f, { force: true });
   app.events.emit(locationId, 'contact.deleted', { contactId, erased: true });
@@ -229,17 +245,17 @@ export function eraseContact(app: App, locationId: string, contactId: string) {
 const TOOLS: Tool[] = [
   {
     name: 'ghl_contact_privacy_export',
-    title: 'DSGVO-Auskunft für einen Kontakt',
-    description: 'Alle gespeicherten Daten zu einem Kontakt (Art. 15 DSGVO) als JSON: Kontakt, Nachrichten, Termine, Formulare, Tickets, Community, Partner, Attribution …',
+    title: 'GDPR information for a contact',
+    description: 'All data stored for a contact (Article 15 of the GDPR) as JSON: contact details, messages, appointments, forms, tickets, community, partners, attribution …',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, contact_id: { type: 'string' } }, required: ['contact_id'], additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/contacts/${encodeURIComponent(a.contact_id)}/privacy-export`, { location: a.location_id }),
   },
   {
     name: 'ghl_contact_erase',
-    title: 'Kontakt nach DSGVO löschen',
+    title: 'Delete contact details in accordance with the GDPR',
     description:
-      'Löscht einen Kontakt endgültig in allen Bereichen (Art. 17 DSGVO) – Nachrichten, Formulare, Dateien, Tickets, Community, Partnerdaten. Rechnungen/Verträge bleiben (gesetzliche Aufbewahrung). Nicht umkehrbar: confirm muss die E-Mail-Adresse des Kontakts (oder seine ID) sein.',
+      'Permanently deletes a contact from all areas (Art. 17 GDPR) – messages, forms, files, tickets, community, partner data. Invoices/contracts are retained (statutory retention requirements). This action cannot be undone: the ‘confirm’ parameter must be the contact’s email address (or their ID).',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, contact_id: { type: 'string' }, confirm: { type: 'string' } }, required: ['contact_id', 'confirm'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     run: (call, a) => call.api('POST', `/api/contacts/${encodeURIComponent(a.contact_id)}/erase`, { location: a.location_id, body: { confirm: a.confirm } }),
@@ -251,40 +267,40 @@ export const privacyModule: Module = {
   register(app) {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
-    app.services.privacy = { exportContact: (loc: string, id: string) => exportContact(app, loc, id), eraseContact: (loc: string, id: string) => eraseContact(app, loc, id) };
+    app.services.privacy = { exportContact: async (loc: string, id: string) => (await exportContact(app, loc, id)), eraseContact: async (loc: string, id: string) => (await eraseContact(app, loc, id)) };
 
     const confirmed = (ctx: Ctx, c: Contact) => {
-      const v = str(ctx.body?.confirm, 'Bestätigung', { max: 320 }).toLowerCase();
-      if (!v || (v !== String(c.id).toLowerCase() && v !== normalizeEmail(c.email))) throw bad('Zur Bestätigung die E-Mail-Adresse (oder die ID) des Kontakts eingeben');
+      const v = str(ctx.body?.confirm, 'Confirmation', { max: 320 }).toLowerCase();
+      if (!v || (v !== String(c.id).toLowerCase() && v !== normalizeEmail(c.email))) throw bad('To confirm, enter the contact’s email address (or ID)');
     };
 
     // Both exports land in the audit log through the security module's export hook (app.afterRead).
-    router.get('/api/contacts/:id/privacy-export', 'location', (ctx) => {
-      const out = exportContact(app, ctx.locationId, ctx.params.id, { userId: ctx.user?.id ?? null, admin: ctx.user?.role === 'admin' || (!ctx.user && !!ctx.viaApiKey) });
+    router.get('/api/contacts/:id/privacy-export', 'location', async (ctx) => {
+      const out = (await exportContact(app, ctx.locationId, ctx.params.id, { userId: ctx.user?.id ?? null, admin: ctx.user?.role === 'admin' || (!ctx.user && !!ctx.viaApiKey) }));
       return { __raw: true, status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="dsgvo-auskunft-${ctx.params.id.replace(/[^\w-]/g, '')}.json"`, 'cache-control': 'no-store' }, body: JSON.stringify(out, null, 2) };
     });
 
-    router.post('/api/contacts/:id/erase', 'location', (ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
-      const c = db.get<Contact>('SELECT * FROM contacts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-      if (!c) throw notFound('Kontakt nicht gefunden');
+    router.post('/api/contacts/:id/erase', 'location', async (ctx) => {
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
+      const c = (await db.get<Contact>('SELECT * FROM contacts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
+      if (!c) throw notFound('Contact not found');
       confirmed(ctx, c);
-      return eraseContact(app, ctx.locationId, c.id);
+      return (await eraseContact(app, ctx.locationId, c.id));
     });
 
     // Agency: one request of a person who may be a contact in several sub-accounts.
-    const byEmail = (email: string) => db.all<Contact>('SELECT * FROM contacts WHERE lower(email) = ? ORDER BY location_id', email);
-    router.get('/api/agency/privacy/export', 'admin', (ctx) => {
+    const byEmail = async (email: string) => (await db.all<Contact>('SELECT * FROM contacts WHERE lower(email) = ? ORDER BY location_id', email));
+    router.get('/api/agency/privacy/export', 'admin', async (ctx) => {
       const email = normalizeEmail(ctx.query.get('email'));
-      if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw bad('E-Mail-Adresse fehlt');
-      const out = byEmail(email).map((c) => exportContact(app, c.location_id, c.id));
+      if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw bad('Email address missing');
+      const out = (await asyncMap((await byEmail(email)), async (c) => (await exportContact(app, c.location_id, c.id))));
       return { __raw: true, status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'content-disposition': 'attachment; filename="dsgvo-auskunft.json"', 'cache-control': 'no-store' }, body: JSON.stringify({ email, generated_at: now(), contacts: out }, null, 2) };
     });
-    router.post('/api/agency/privacy/erase', 'admin', (ctx) => {
+    router.post('/api/agency/privacy/erase', 'admin', async (ctx) => {
       const email = normalizeEmail(ctx.body?.email);
-      if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw bad('E-Mail-Adresse fehlt');
-      if (normalizeEmail(ctx.body?.confirm) !== email) throw bad('Zur Bestätigung die E-Mail-Adresse noch einmal eingeben');
-      const results = byEmail(email).map((c) => ({ location_id: c.location_id, ...eraseContact(app, c.location_id, c.id) }));
+      if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw bad('Email address missing');
+      if (normalizeEmail(ctx.body?.confirm) !== email) throw bad('Please enter your email address again to confirm');
+      const results = (await asyncMap((await byEmail(email)), async (c) => ({ location_id: c.location_id, ...(await eraseContact(app, c.location_id, c.id)) })));
       return { ok: true, contacts: results.length, results };
     });
   },

@@ -13,6 +13,7 @@ type Listener = (e: AppEvent) => void | Promise<void>;
  * so a failing workflow or webhook never breaks the action that caused it.
  */
 export class EventBus {
+  constructor(private readonly detach: <T>(fn: () => T) => T = (fn) => fn()) {}
   private listeners = new Map<string, Listener[]>();
   private pending = new Set<Promise<void>>();
 
@@ -26,8 +27,8 @@ export class EventBus {
     const e: AppEvent = { locationId, type, data, at: new Date().toISOString() };
     const fns = [...(this.listeners.get(type) ?? []), ...(this.listeners.get('*') ?? [])];
     for (const fn of fns) {
-      const p = new Promise<void>((resolve) => setImmediate(resolve))
-        .then(() => fn(e))
+      const p = new Promise<void>((resolve) => this.detach(() => setImmediate(resolve)))
+        .then(() => this.detach(() => fn(e)))
         .catch((err) => console.error(`[events] ${type} listener failed:`, err))
         .finally(() => this.pending.delete(p));
       this.pending.add(p);

@@ -239,10 +239,10 @@ function openStream(url: string, headers: Record<string, string>, o: { allowPriv
   try {
     u = new URL(url);
   } catch {
-    throw new McpError('Ungültige URL', 'protocol', 400);
+    throw new McpError('Invalid URL', 'protocol', 400);
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new McpError('Nur http(s)-Adressen', 'protocol', 400);
-  if (!o.allowPrivate && process.env.PGHL_ALLOW_PRIVATE_FETCH !== '1' && isPrivateIp(u.hostname)) throw netError(new Error('Ziel liegt in einem internen Netz und ist gesperrt'));
+  if (!o.allowPrivate && process.env.PGHL_ALLOW_PRIVATE_FETCH !== '1' && isPrivateIp(u.hostname)) throw netError(new Error('The target is on an internal network and is blocked'));
   let size = 0;
   let buf = '';
   let ended = false;
@@ -768,17 +768,17 @@ export async function tokenRequest(as: AuthServerMeta, client: OAuthClient, para
 /** MCP server URL: http(s), no credentials or fragment, max 2000 characters. */
 export function cleanServerUrl(v: unknown): string {
   const s = String(v ?? '').trim();
-  if (!s || s.length > 2000) throw new Error('Adresse fehlt oder ist zu lang');
-  if (/[<>]/.test(s)) throw new Error('Die Adresse enthält noch Platzhalter wie <zone> – bitte ersetzen.');
+  if (!s || s.length > 2000) throw new Error('Address missing or too long');
+  if (/[<>]/.test(s)) throw new Error('The address still contains placeholders such as <zone>; please replace them.');
   let u: URL;
   try {
     u = new URL(s);
   } catch {
-    throw new Error('Adresse ungültig (z. B. https://mcp.example.com/mcp)');
+    throw new Error('Invalid address (e.g. https://mcp.example.com/mcp)');
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Nur http(s)-Adressen');
-  if (u.username || u.password) throw new Error('Zugangsdaten gehören nicht in die Adresse – als Token eintragen');
-  if (u.hash) throw new Error('Adresse ohne #');
+  if (u.username || u.password) throw new Error('Credentials do not belong in the address; enter them as a token');
+  if (u.hash) throw new Error('Address without #');
   return u.toString();
 }
 

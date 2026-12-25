@@ -26,15 +26,15 @@ describe('cleaning a schedule', () => {
 
   it('refuses nonsense with a German message', () => {
     expect(() => sched({ fixed: { enabled: true, times: ['25:00'] } })).toThrow(/HH:MM/);
-    expect(() => sched({ fixed: { enabled: true, weekdays: [], times: ['10:00'] } })).toThrow(/Wochentag/);
-    expect(() => sched({ fixed: { weekdays: ['montag'] } })).toThrow(/Wochentage/);
-    expect(() => sched({ dates: ['morgen'] })).toThrow(/Einzeltermin/);
-    expect(() => sched({ dates: ['2026-02-30T10:00'] })).toThrow(/Einzeltermin/);
-    expect(() => sched({ blackout: ['2026-12-31..2026-12-01'] })).toThrow(/Sperrtag/);
-    expect(() => sched({ tz: 'Mars/Olympus' })).toThrow(/Zeitzone/);
-    expect(() => sched({ jit: { enabled: true, every_min: 2 } })).toThrow(/Abstand/);
-    expect(() => sched({ jit: { enabled: true, from: '21:00', to: '09:00' } })).toThrow(/Zeitfenster/);
-    expect(() => sched({ horizon_days: 400 })).toThrow(/Vorschau/);
+    expect(() => sched({ fixed: { enabled: true, weekdays: [], times: ['10:00'] } })).toThrow(/at least one weekday/);
+    expect(() => sched({ fixed: { weekdays: ['montag'] } })).toThrow(/Days of the week/);
+    expect(() => sched({ dates: ['morgen'] })).toThrow(/Single appointment/);
+    expect(() => sched({ dates: ['2026-02-30T10:00'] })).toThrow(/Single appointment/);
+    expect(() => sched({ blackout: ['2026-12-31..2026-12-01'] })).toThrow(/Validation tag/);
+    expect(() => sched({ tz: 'Mars/Olympus' })).toThrow(/time zone/);
+    expect(() => sched({ jit: { enabled: true, every_min: 2 } })).toThrow(/Interval between starts/);
+    expect(() => sched({ jit: { enabled: true, from: '21:00', to: '09:00' } })).toThrow(/Time range/);
+    expect(() => sched({ horizon_days: 400 })).toThrow(/Preview/);
     expect(() => sched({ late_join_min: -1 })).toThrow(ScheduleError);
   });
 
@@ -245,7 +245,7 @@ describe('video sources', () => {
     expect(() => cleanVideo({ type: 'url', url: 'https://user:pw@cdn.example.com/a.mp4' })).toThrow(/Zugangsdaten/);
     expect(() => cleanVideo({ type: 'url', url: 'data:video/mp4;base64,AAAA' })).toThrow(/https/);
     expect(() => cleanVideo({ type: 'url', url: '' })).toThrow(/fehlt/);
-    expect(() => cleanVideo({ type: 'ftp' })).toThrow(/gibt es nicht/);
+    expect(() => cleanVideo({ type: 'ftp' })).toThrow(/does not exist/);
     expect(() => cleanVideo({ type: 'upload', upload_id: '../x' })).toThrow(/Upload/);
     expect(cleanVideo(undefined)).toEqual({ type: 'none' });
   });
@@ -318,7 +318,7 @@ describe('calendar file', () => {
     expect(ics).toContain('DTEND:20261109T190000Z');
     expect(ics).toContain('UID:AbCdEfGh12345678@gohigh-webinar');
     expect(ics).toContain('TRIGGER:-PT15M');
-    expect(ics).toContain('Automatisiertes Webinar');
+    expect(ics).toContain('Automated webinar');
     expect(ics.replace(/\r\n /g, '')).toContain('https://gh.example.com/w/mehr-kunden/watch?t=AbCdEfGh12345678.');
     expect(ics).toContain('Kunden\\; mit\\, Webinaren');
     for (const line of ics.split('\r\n')) expect(Buffer.byteLength(line), line).toBeLessThanOrEqual(75);

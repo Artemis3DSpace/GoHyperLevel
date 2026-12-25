@@ -91,14 +91,14 @@ import type { TileOrder } from './tile-order.js';
 
 // --- modules (what a person may hide) -------------------------------------------------------------------
 
-/** Menu entries that can be hidden, by section. "Dashboard", "Einstellungen" and "Agentur" always stay. */
+/** Menu entries that can be hidden, by section. "Dashboard", "Settings" and "Agentur" always stay. */
 export const MODULE_SECTIONS: { id: string; label: string; modules: [route: string, label: string][] }[] = [
   {
     id: 'start',
     label: 'Start & CRM',
     modules: [
       ['boards', 'Boards'],
-      ['workspace', 'Arbeitsfläche'],
+      ['workspace', 'Workspace'],
       ['reports', 'Berichte'],
       ['project', 'Projekt'],
       ['conversations', 'Konversationen'],
@@ -135,7 +135,7 @@ export const MODULE_SECTIONS: { id: string; label: string; modules: [route: stri
       ['workflows', 'Automationen'],
       ['social', 'Social Planner'],
       ['video-studio', 'Video-Studio'],
-      ['ki-studio', 'KI-Studio'],
+      ['media-studio', 'Media-Studio'],
       ['ai-studio', 'AI Studio'],
       ['attribution', 'Attribution'],
       ['ads', 'Anzeigen'],
@@ -160,16 +160,16 @@ export const MODULE_SECTIONS: { id: string; label: string; modules: [route: stri
     label: 'Umsatz',
     modules: [
       ['invoices', 'Rechnungen & Angebote'],
-      ['contracts', 'Verträge'],
+      ['contracts', 'Contracts'],
       ['products', 'Produkte'],
       ['payment-plans', 'Ratenzahlung'],
-      ['dunning', 'Mahnwesen'],
+      ['collections', 'Collections'],
       ['sepa', 'SEPA direct debit'],
       ['shop', 'Online-Shop'],
       ['gift-cards', 'Gift cards'],
       ['affiliates', 'Affiliates'],
       ['calc', 'Profit calculator'],
-      ['profit', 'Rentabilität'],
+      ['profit', 'Profitability'],
       ['reviews', 'Bewertungen'],
     ],
   },
@@ -187,10 +187,10 @@ export const MODULE_SECTIONS: { id: string; label: string; modules: [route: stri
     label: 'Werkzeuge',
     modules: [
       ['agents', 'KI-Agenten'],
-      ['werkstatt', NAMES.werkstatt],
-      ['marktplatz', NAMES.marktplatz],
+      ['workshop', NAMES.werkstatt],
+      ['marketplace', NAMES.marktplatz],
       ['apps', 'Apps'],
-      ['umzug', 'Umzug'],
+      ['switch-over', 'Switch over'],
       ['academy', 'Akademie'],
     ],
   },
@@ -214,31 +214,31 @@ export const PROFILES: Profile[] = [
     id: 'agency',
     label: 'Agency',
     text: 'Serve clients: inbox, pipeline, campaigns, sites, reports and invoices.',
-    visible: ['boards', 'workspace', 'reports', 'project', 'conversations', 'calls', 'calendars', 'contacts', 'companies', 'opportunities', 'sales', 'tasks', 'pm', 'time', 'canvas', 'wiki', 'team-chat', 'campaigns', 'ads', 'workflows', 'social', 'video-studio', 'ki-studio', 'ai-studio', 'attribution', 'webinars', 'comment-dm', 'funnels', 'forms', 'invoices', 'contracts', 'products', 'dunning', 'calc', 'profit', 'reviews', 'accounting', 'agents', 'werkstatt', 'marktplatz', 'apps', 'academy'],
+    visible: ['boards', 'workspace', 'reports', 'project', 'conversations', 'calls', 'calendars', 'contacts', 'companies', 'opportunities', 'sales', 'tasks', 'pm', 'time', 'canvas', 'wiki', 'team-chat', 'campaigns', 'ads', 'workflows', 'social', 'video-studio', 'ai-studio', 'attribution', 'webinars', 'comment-dm', 'funnels', 'forms', 'invoices', 'contracts', 'products', 'calc', 'profit', 'reviews', 'accounting', 'agents', 'workshop', 'marketplace', 'apps', 'academy'],
   },
   {
     id: 'coach',
     label: 'Coach & Courses',
     text: 'Sell knowledge: courses, community, appointments, funnels, email and payments.',
-    visible: ['boards', 'workspace', 'reports', 'conversations', 'calendars', 'contacts', 'opportunities', 'sales', 'tasks', 'surveys', 'campaigns', 'ads', 'workflows', 'social', 'ki-studio', 'ai-studio', 'webinars', 'comment-dm', 'funnels', 'forms', 'courses', 'quizzes', 'community', 'invoices', 'products', 'payment-plans', 'dunning', 'calc', 'reviews', 'accounting', 'agents', 'apps', 'academy'],
+    visible: ['boards', 'workspace', 'reports', 'conversations', 'calendars', 'contacts', 'opportunities', 'sales', 'tasks', 'surveys', 'campaigns', 'ads', 'workflows', 'social', 'ai-studio', 'webinars', 'comment-dm', 'funnels', 'forms', 'courses', 'quizzes', 'community', 'invoices', 'products', 'payment-plans', 'calc', 'reviews', 'accounting', 'agents', 'apps', 'academy'],
   },
   {
     id: 'local',
     label: 'Local Business / Trades',
     text: 'Enquiries, appointments, quotes and invoices, plus reviews and a simple website.',
-    visible: ['boards', 'workspace', 'conversations', 'calls', 'calendars', 'contacts', 'companies', 'opportunities', 'sales', 'tasks', 'pm', 'time', 'campaigns', 'ads', 'workflows', 'social', 'funnels', 'forms', 'invoices', 'contracts', 'products', 'dunning', 'calc', 'profit', 'reviews', 'accounting', 'inventory', 'personal', 'apps', 'academy'],
+    visible: ['boards', 'workspace', 'conversations', 'calls', 'calendars', 'contacts', 'companies', 'opportunities', 'sales', 'tasks', 'pm', 'time', 'campaigns', 'ads', 'workflows', 'social', 'funnels', 'forms', 'invoices', 'contracts', 'products', 'calc', 'profit', 'reviews', 'accounting', 'inventory', 'personal', 'apps', 'academy'],
   },
   {
     id: 'ecommerce',
     label: 'E-Commerce',
     text: 'Win and keep buyers: funnels, products, affiliates, attribution, support and reviews.',
-    visible: ['boards', 'workspace', 'reports', 'conversations', 'contacts', 'opportunities', 'sales', 'tasks', 'tickets', 'help-center', 'surveys', 'campaigns', 'ads', 'workflows', 'social', 'ki-studio', 'ai-studio', 'attribution', 'webinars', 'comment-dm', 'funnels', 'forms', 'invoices', 'products', 'payment-plans', 'dunning', 'affiliates', 'reviews', 'accounting', 'inventory', 'agents', 'apps', 'academy'],
+    visible: ['boards', 'workspace', 'reports', 'conversations', 'contacts', 'opportunities', 'sales', 'tasks', 'tickets', 'help-center', 'surveys', 'campaigns', 'ads', 'workflows', 'social', 'ai-studio', 'attribution', 'webinars', 'comment-dm', 'funnels', 'forms', 'invoices', 'products', 'payment-plans', 'affiliates', 'reviews', 'accounting', 'inventory', 'agents', 'apps', 'academy'],
   },
   {
     id: 'sales',
     label: 'Sales Team',
     text: 'Pipeline, calls, companies and objects, lead scoring, contracts and analytics.',
-    visible: ['boards', 'workspace', 'reports', 'conversations', 'calls', 'calendars', 'contacts', 'companies', 'objects', 'opportunities', 'sales', 'tasks', 'team-chat', 'campaigns', 'workflows', 'attribution', 'lead-scoring', 'invoices', 'contracts', 'products', 'dunning', 'agents', 'apps', 'academy'],
+    visible: ['boards', 'workspace', 'reports', 'conversations', 'calls', 'calendars', 'contacts', 'companies', 'objects', 'opportunities', 'sales', 'tasks', 'team-chat', 'campaigns', 'workflows', 'attribution', 'lead-scoring', 'invoices', 'contracts', 'products', 'agents', 'apps', 'academy'],
   },
   { id: 'all', label: 'All', text: 'Hide nothing — all areas stay in the menu.', visible: [...MODULE_IDS] },
 ];
@@ -430,7 +430,7 @@ export function cleanPrefs(input: unknown): Partial<{ [K in keyof Prefs]: Prefs[
         out.density = oneOf(DENSITIES, v, 'Dichte');
         break;
       case 'font':
-        out.font = oneOf(FONT_SIZES, v, 'Schriftgröße');
+        out.font = oneOf(FONT_SIZES, v, 'Font size');
         break;
       case 'spatial':
         out.spatial = oneOf(SPATIAL_MODES, v, 'Raum-Modus');
@@ -451,10 +451,10 @@ export function cleanPrefs(input: unknown): Partial<{ [K in keyof Prefs]: Prefs[
         out.typeface = oneOf(TYPEFACES, v, 'Schriftart');
         break;
       case 'side_style':
-        out.side_style = oneOf(SIDE_STYLES, v, 'Stil der Seitenleiste');
+        out.side_style = oneOf(SIDE_STYLES, v, 'Sidebar style');
         break;
       case 'header':
-        out.header = oneOf(HEADER_STYLES, v, 'Kopfzeile');
+        out.header = oneOf(HEADER_STYLES, v, 'Header');
         break;
       case 'backdrop':
         out.backdrop = oneOf(BACKDROPS, v, 'Hintergrund');

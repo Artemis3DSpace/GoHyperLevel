@@ -323,12 +323,12 @@ describe('generating through the API', () => {
     expect(created.trigger.type).toBe('form.submitted');
     expect(created.steps.map((s: any) => s.type)).toEqual(['add_tag', 'send_email', 'wait', 'if']);
     // never active, never run
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM workflow_runs WHERE workflow_id = ?', created.id).n).toBe(0);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM workflow_runs WHERE workflow_id = ?', created.id)).n).toBe(0);
     // applied once
     expect((await t.api.post(`/api/workflow-ai/runs/${r.data.run_id}/apply`, {})).status).toBe(409);
     const runs = (await t.api.get('/api/workflow-ai/runs')).data;
     expect(runs[0]).toMatchObject({ id: r.data.run_id, status: 'applied', applied_workflow_id: created.id, attempts: 1 });
-    expect(t.app.db.get<any>(`SELECT 1 AS x FROM audit_log WHERE location_id = ? AND action = 'workflow_ai.apply'`, locA)).toBeTruthy();
+    expect((await t.app.db.get<any>(`SELECT 1 AS x FROM audit_log WHERE location_id = ? AND action = 'workflow_ai.apply'`, locA))).toBeTruthy();
     expect((await t.api.get(`/api/workflow-ai/runs/${r.data.run_id}`)).data.workflow.name).toBe('Neue Anfrage nachfassen');
   });
 
@@ -353,7 +353,7 @@ describe('generating through the API', () => {
     expect(r.data.error).toContain('After 3 attempts');
     expect(r.data.error).toContain('not a single JSON object');
     expect(asked).toHaveLength(3);
-    const row = t.app.db.get<any>(`SELECT * FROM wfai_runs WHERE location_id = ? AND status = 'failed' ORDER BY created_at DESC LIMIT 1`, locA);
+    const row = (await t.app.db.get<any>(`SELECT * FROM wfai_runs WHERE location_id = ? AND status = 'failed' ORDER BY created_at DESC LIMIT 1`, locA));
     expect(row).toMatchObject({ attempts: 3, tokens: 450 });
     expect((await t.api.post(`/api/workflow-ai/runs/${row.id}/apply`, {})).status).toBe(409);
   });
@@ -400,7 +400,7 @@ describe('changing a workflow', () => {
     wid = created.id;
     ids = created.steps.map((s: any) => s.id);
     await t.api.patch(`/api/workflows/${wid}`, { status: 'active' });
-    const versionsBefore = t.app.db.get<any>('SELECT COUNT(*) AS n FROM workflow_versions WHERE workflow_id = ?', wid).n;
+    const versionsBefore = (await t.app.db.get<any>('SELECT COUNT(*) AS n FROM workflow_versions WHERE workflow_id = ?', wid)).n;
     script = () =>
       JSON.stringify(
         wf({
@@ -433,7 +433,7 @@ describe('changing a workflow', () => {
     const draft = (await t.api.get(`/api/workflows/${wid}/draft`)).data.draft;
     expect(draft.steps).toHaveLength(4);
     expect(draft.steps[1].subject).toBe('Schön, dass du da bist');
-    expect(t.app.db.get<any>('SELECT COUNT(*) AS n FROM workflow_versions WHERE workflow_id = ?', wid).n).toBe(versionsBefore);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) AS n FROM workflow_versions WHERE workflow_id = ?', wid)).n).toBe(versionsBefore);
   });
 
   it('builds on the existing draft, and says when it replaces one', async () => {
@@ -481,18 +481,18 @@ describe('MCP, permissions and isolation', () => {
   it('ghl_workflow_generate previews, and only applies as a draft when asked', async () => {
     script = () => JSON.stringify(wf({ name: 'Per MCP' }));
     const key = (await t.api.post('/api/api-keys', { name: 'WF-KI' })).data.key;
-    const count = () => t.app.db.get<any>(`SELECT COUNT(*) AS n FROM workflows WHERE location_id = ?`, locA).n;
-    const before = count();
+    const count = async () => (await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM workflows WHERE location_id = ?`, locA)).n;
+    const before = (await count());
     const prev = await mcp('ghl_workflow_generate', { location_id: locA, prompt: 'Baue einen Nachfass-Workflow für neue Anfragen.' }, key);
     expect(prev.isError, prev.text).toBe(false);
     expect(prev.data).toMatchObject({ name: 'Per MCP', applied: null, changes: { added: 5 } });
     expect(prev.data.hint).toContain('preview');
-    expect(count()).toBe(before);
+    expect((await count())).toBe(before);
     const done = await mcp('ghl_workflow_generate', { location_id: locA, prompt: 'Baue einen Nachfass-Workflow für neue Anfragen.', apply: true }, key);
     expect(done.data.applied).toMatchObject({ ok: true, status: 'draft' });
     expect(done.data.hint).toContain('not published');
-    expect(count()).toBe(before + 1);
-    expect(t.app.db.get<any>(`SELECT status FROM workflows WHERE id = ?`, done.data.applied.workflow_id).status).toBe('draft');
+    expect((await count())).toBe(before + 1);
+    expect((await t.app.db.get<any>(`SELECT status FROM workflows WHERE id = ?`, done.data.applied.workflow_id)).status).toBe('draft');
     const tools = (await t.api.raw('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) }).then((r) => r.json())) as any;
     expect(tools.result.tools.map((x: any) => x.name)).toContain('ghl_workflow_generate');
   });
@@ -517,7 +517,7 @@ describe('MCP, permissions and isolation', () => {
     expect((await t.api.get('/api/workflow-ai/runs')).data).toEqual([]);
     expect((await t.api.get(`/api/workflow-ai/runs/${runA.id}`)).status).toBe(404);
     expect((await t.api.post(`/api/workflow-ai/runs/${runA.id}/apply`, {})).status).toBe(404);
-    const wA = t.app.db.get<any>(`SELECT id FROM workflows WHERE location_id = ? LIMIT 1`, locA).id;
+    const wA = (await t.app.db.get<any>(`SELECT id FROM workflows WHERE location_id = ? LIMIT 1`, locA)).id;
     expect((await t.api.post('/api/workflow-ai/generate', { prompt: 'Ändere den Workflow der anderen Firma.', workflow_id: wA })).status).toBe(404);
     // the AI of B learns nothing about A
     script = () => JSON.stringify(wf());

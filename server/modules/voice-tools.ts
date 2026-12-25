@@ -20,7 +20,7 @@ const q = (params: Record<string, unknown>) => {
 
 const SETTINGS_SCHEMA = {
   type: 'object',
-  description: 'Nur die Felder angeben, die sich ändern. tts: {connection_id, model, voice, language, speed 0.5–2, instructions}. stt: {connection_id, model, language}. phone: {engine "twilio"|"own", transport "auto"|"stream"|"turns", tts_connection_id, tts_model, tts_voice, stt_connection_id, stt_model, tts_ws, endpoint_ms 300–2500, barge_in, filler}. agent: {read_aloud, auto_send}. voicemail_transcribe, call_summary (Booleans).',
+  description: 'Only specify the fields that change. tts: {connection_id, model, voice, language, speed 0.5–2, instructions}. stt: {connection_id, model, language}. phone: {engine "twilio"|"own", transport "auto"|"stream"|"turns", tts_connection_id, tts_model, tts_voice, stt_connection_id, stt_model, tts_ws, endpoint_ms 300–2500, barge_in, filler}. agent: {read_aloud, auto_send}. voicemail_transcribe, call_summary (booleans).',
   additionalProperties: true,
 };
 
@@ -29,7 +29,7 @@ export const VOICE_TOOLS: Tool[] = [
     name: 'ghl_voice_get_settings',
     title: 'Stimme: Einstellungen',
     description:
-      'Die Stimm-Einstellungen eines Sub-Accounts (Sprachausgabe, Spracherkennung, Telefonagent mit eigener Stimme oder Twilio-Stimme, Sprachsteuerung des Agenten) samt den verbundenen Anbietern, dem, was für den nächsten Anruf benutzt wird, Nutzung der letzten 30 Tage und Antwortzeiten.',
+      'The voice settings of a sub-account (speech output, speech recognition, phone agent with its own voice or a Twilio voice, voice control of the agent) along with the connected providers, what will be used for the next call, usage over the last 30 days and response times.',
     inputSchema: obj({ ...LOC }, ['location_id']),
     annotations: RO,
     run: (call, a) => call.api('GET', '/api/voice/settings', { location: a.location_id }),
@@ -37,7 +37,7 @@ export const VOICE_TOOLS: Tool[] = [
   {
     name: 'ghl_voice_update_settings',
     title: 'Stimme: Einstellungen ändern',
-    description: 'Ändert Stimm-Einstellungen (nur die genannten Felder). Verbindungen müssen unter Einstellungen → KI-Anbieter existieren. Gibt die neuen Einstellungen zurück.',
+    description: 'Changes voice settings (only the fields named). Connections must exist under Settings → AI providers. Returns the new settings.',
     inputSchema: obj({ ...LOC, settings: SETTINGS_SCHEMA }, ['location_id', 'settings']),
     annotations: W,
     run: (call, a) => call.api('PUT', '/api/voice/settings', { location: a.location_id, body: a.settings }),
@@ -45,16 +45,16 @@ export const VOICE_TOOLS: Tool[] = [
   {
     name: 'ghl_voice_list_voices',
     title: 'Stimme: verfügbare Stimmen',
-    description: 'Stimmen des Sprachausgabe-Anbieters (live vom Anbieter oder eingebaute Liste), optional nach Sprache gefiltert (z. B. "de"). Jede Stimmen-ID kann bei Stimme eingetragen werden; freier Text ist immer erlaubt.',
-    inputSchema: obj({ ...LOC, connection_id: { type: 'string', description: 'Verbindung (sonst die Standard-Zuordnung)' }, language: { type: 'string', description: 'Sprachkürzel, z. B. de oder de-DE' } }, ['location_id']),
+    description: 'Voices of the speech-output provider (live from the provider or a built-in list), optionally filtered by language (e.g. "de"). Any voice id can be entered for voice; free text is always allowed.',
+    inputSchema: obj({ ...LOC, connection_id: { type: 'string', description: 'Connection (otherwise the default mapping)' }, language: { type: 'string', description: 'Language code, e.g. de or de-DE' } }, ['location_id']),
     annotations: RO,
     run: (call, a) => call.api('GET', `/api/voice/voices${q({ connection_id: a.connection_id, language: a.language })}`, { location: a.location_id }),
   },
   {
     name: 'ghl_voice_test_voice',
     title: 'Stimme testen',
-    description: 'Spricht einen kurzen Text mit der gewählten Stimme (kostet beim Anbieter ein paar Zeichen) und meldet, ob es geklappt hat: Anbieter, Modell, Stimme, Dauer. Das Audio selbst wird nicht zurückgegeben.',
-    inputSchema: obj({ ...LOC, text: { type: 'string', description: 'Text (höchstens 300 Zeichen)' }, voice: { type: 'string' }, connection_id: { type: 'string' }, model: { type: 'string' }, language: { type: 'string' } }, ['location_id']),
+    description: 'Speaks a short text with the chosen voice (costs a few characters at the provider) and reports whether it worked: provider, model, voice, duration. The audio itself is not returned.',
+    inputSchema: obj({ ...LOC, text: { type: 'string', description: 'Text (at most 300 characters)' }, voice: { type: 'string' }, connection_id: { type: 'string' }, model: { type: 'string' }, language: { type: 'string' } }, ['location_id']),
     annotations: OUT,
     run: async (call, a) => {
       const { location_id, ...body } = a;
@@ -66,8 +66,8 @@ export const VOICE_TOOLS: Tool[] = [
   {
     name: 'ghl_voice_transcribe',
     title: 'Audio in Text umwandeln',
-    description: 'Transkribiert eine Audiodatei (Voicemail, Aufnahme) mit der Spracherkennung des Sub-Accounts. Entweder upload_id (Datei aus der Mediathek) oder url (öffentliche https-Adresse, höchstens 15 MB).',
-    inputSchema: obj({ ...LOC, upload_id: { type: 'string', description: 'ID einer Datei der Mediathek' }, url: { type: 'string', description: 'https-Adresse der Audiodatei' }, language: { type: 'string', description: 'Sprachkürzel, Standard: de' }, vocabulary: { type: 'string', description: 'Namen und Begriffe, die erkannt werden sollen' } }, ['location_id']),
+    description: 'Transcribes an audio file (voicemail, recording) with the sub-account\'s speech recognition. Either upload_id (file from the media library) or url (public https address, at most 15 MB).',
+    inputSchema: obj({ ...LOC, upload_id: { type: 'string', description: 'ID of a media library file' }, url: { type: 'string', description: 'https address of the audio file' }, language: { type: 'string', description: 'Language code, default: de' }, vocabulary: { type: 'string', description: 'Names and terms to be recognised' } }, ['location_id']),
     annotations: OUT,
     run: (call, a) => {
       const { location_id, ...body } = a;
@@ -77,8 +77,8 @@ export const VOICE_TOOLS: Tool[] = [
   {
     name: 'ghl_voice_phone_latency',
     title: 'Stimme: Antwortzeiten am Telefon',
-    description: 'Wie schnell der Telefonagent antwortet: Zusammenfassung (Median/95 % der Gesamtzeit, Spracherkennung, KI, Sprachausgabe, Unterbrechungen) und die letzten Gesprächsrunden.',
-    inputSchema: obj({ ...LOC, limit: { type: 'integer', description: 'Wie viele Runden (Standard 60, höchstens 200)' } }, ['location_id']),
+    description: 'How quickly the phone agent responds: summary (median/95th percentile of total time, speech recognition, AI, speech output, interruptions) and the latest conversation turns.',
+    inputSchema: obj({ ...LOC, limit: { type: 'integer', description: 'How many turns (default 60, at most 200)' } }, ['location_id']),
     annotations: RO,
     run: (call, a) => call.api('GET', `/api/voice/latency${q({ limit: a.limit })}`, { location: a.location_id }),
   },

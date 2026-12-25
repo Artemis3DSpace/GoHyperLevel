@@ -14,7 +14,7 @@ const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-I
 const RULE = {
   type: 'object',
   description:
-    'Wiederholung: {freq: daily|weekly|monthly, interval: jede n-te Einheit, weekdays: [0=So … 6=Sa] (wöchentlich), day_of_month (monatlich), end: {type: never|count|date, count, date: JJJJ-MM-TT}} – oder als RRULE-Text in rrule (FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;COUNT=10)',
+    'Repetition: {freq: daily|weekly|monthly, interval: every nth unit, weekdays: [0=Sun … 6=Sat] (weekly), day_of_month (monthly), end: {type: never|count|date, count, date: YYYY-MM-DD}} – or as RRULE text in rrule (FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;COUNT=10)',
   properties: {
     freq: { type: 'string', enum: ['daily', 'weekly', 'monthly'] },
     interval: { type: 'integer', minimum: 1 },
@@ -30,15 +30,15 @@ export const SERIES_TOOLS: Tool[] = [
     name: 'ghl_appointment_series_create',
     title: 'Terminserie anlegen',
     description:
-      'Legt eine Terminserie für einen Kontakt an (z. B. wöchentlich dienstags 10:00, 10 Termine): start = ISO-Zeit des ersten Termins, recurrence = Regel (täglich, wöchentlich an Tagen, alle N Wochen, monatlich). Die Termine werden rollierend 90 Tage im Voraus angelegt; jeder bekommt seine Erinnerungen. Überschneidungen melden einen Fehler mit den Daten – force=true legt trotzdem an. Der Kontakt bekommt eine Bestätigung für die ganze Serie.',
+      'Creates an appointment series for a contact (e.g. weekly on Tuesdays at 10:00, 10 appointments): start = ISO time of the first appointment, recurrence = rule (daily, weekly on given days, every N weeks, monthly). Appointments are created on a rolling 90 days in advance; each gets its reminders. Overlaps report an error with the dates – force=true creates them anyway. The contact gets one confirmation for the whole series.',
     inputSchema: {
       type: 'object',
       properties: {
         ...LOC,
         calendar_id: { type: 'string' },
         contact_id: { type: 'string' },
-        start: { type: 'string', description: 'ISO-Startzeit des ersten Termins' },
-        duration: { type: 'integer', minimum: 5, maximum: 1440, description: 'Minuten (Standard: Dauer des Kalenders)' },
+        start: { type: 'string', description: 'ISO start time of the first appointment' },
+        duration: { type: 'integer', minimum: 5, maximum: 1440, description: 'Minutes (default: duration of the calendar)' },
         recurrence: RULE,
         notes: { type: 'string' },
         force: { type: 'boolean' },
@@ -57,7 +57,7 @@ export const SERIES_TOOLS: Tool[] = [
     name: 'ghl_appointment_series_cancel',
     title: 'Terminserie absagen',
     description:
-      'Sagt Termine einer Serie ab: scope single (nur dieser Termin), following (dieser und alle folgenden) oder all (alle kommenden). appointment_id ist bei single und following der Termin, ab dem abgesagt wird. Der Kontakt bekommt eine E-Mail für die ganze Serie.',
+      'Cancel appointments in a series: ‘scope single’ (this appointment only), ‘following’ (this one and all subsequent ones) or ‘all’ (all upcoming ones). For ‘single’ and ‘following’, ‘appointment_id’ is the appointment from which the cancellation takes effect. The contact receives an email regarding the entire series.',
     inputSchema: {
       type: 'object',
       properties: { ...LOC, series_id: { type: 'string' }, scope: { type: 'string', enum: ['single', 'following', 'all'] }, appointment_id: { type: 'string' }, reason: { type: 'string' } },
@@ -104,7 +104,7 @@ export const appointmentSeriesModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...SERIES_TOOLS];
 
-    router.get('/api/appointment-series', 'location', (ctx) => {
+    router.get('/api/appointment-series', 'location', async (ctx) => {
       const where = ['location_id = ?'];
       const params: string[] = [ctx.locationId];
       for (const k of ['calendar_id', 'contact_id', 'status'] as const) {
@@ -114,22 +114,22 @@ export const appointmentSeriesModule: Module = {
           params.push(v);
         }
       }
-      return db.all<SeriesRow>(`SELECT * FROM appointment_series WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 500`, ...params).map(seriesOut);
+      return (await db.all<SeriesRow>(`SELECT * FROM appointment_series WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 500`, ...params)).map(seriesOut);
     });
-    router.post('/api/appointment-series/preview', 'location', (ctx) => {
-      const p = previewSeries(app, ctx.locationId, ctx.body ?? {});
+    router.post('/api/appointment-series/preview', 'location', async (ctx) => {
+      const p = (await previewSeries(app, ctx.locationId, ctx.body ?? {}));
       return { rrule: p.rrule, description: p.description, first_date: p.dates[0], occurrences: p.occurrences, conflicts: p.conflicts.slice(0, 50) };
     });
-    router.post('/api/appointment-series', 'location', (ctx) => createSeries(app, ctx.locationId, ctx.body ?? {}, { userId: ctx.user?.id ?? null }));
-    router.get('/api/appointment-series/:id', 'location', (ctx) => {
-      const s = getSeries(app, ctx.locationId, ctx.params.id);
-      const appointments = db.all('SELECT id, start_at, end_at, status, occurrence_date, series_exception, manage_token FROM appointments WHERE series_id = ? ORDER BY start_at', s.id);
+    router.post('/api/appointment-series', 'location', async (ctx) => (await createSeries(app, ctx.locationId, ctx.body ?? {}, { userId: ctx.user?.id ?? null })));
+    router.get('/api/appointment-series/:id', 'location', async (ctx) => {
+      const s = (await getSeries(app, ctx.locationId, ctx.params.id));
+      const appointments = (await db.all('SELECT id, start_at, end_at, status, occurrence_date, series_exception, manage_token FROM appointments WHERE series_id = ? ORDER BY start_at', s.id));
       return { series: seriesOut(s), appointments };
     });
     router.patch('/api/appointment-series/:id', 'location', (ctx) => updateSeries(app, ctx.locationId, ctx.params.id, ctx.body ?? {}));
     router.post('/api/appointment-series/:id/cancel', 'location', (ctx) => {
       if (!ctx.params.id) throw notFound();
-      if (ctx.body?.scope !== undefined && !['single', 'following', 'all'].includes(ctx.body.scope)) throw bad('scope: single, following oder all');
+      if (ctx.body?.scope !== undefined && !['single', 'following', 'all'].includes(ctx.body.scope)) throw bad('scope: single, following or all');
       return cancelSeries(app, ctx.locationId, ctx.params.id, ctx.body ?? {});
     });
 

@@ -128,7 +128,7 @@ describe('Nango: agency setup', () => {
     const r = await t.api.put('/api/agency/nango', { base_url: 'https://api.nango.dev/', secret_key: 'nango-secret-1234567890', webhook_key: 'whsign-123456' });
     expect(r.data).toMatchObject({ configured: true, base_url: 'https://api.nango.dev', key_hint: '…7890', webhook_key_set: true, cloud: true, webhook_url: 'http://localhost/hooks/nango' });
     expect(JSON.stringify(r.data)).not.toContain('nango-secret-1234567890');
-    const stored = JSON.parse(t.app.db.get(`SELECT value FROM agency_settings WHERE key = 'nango'`).value);
+    const stored = JSON.parse((await t.app.db.get<any>(`SELECT value FROM agency_settings WHERE key = 'nango'`)).value);
     expect(stored.secret_key).toMatch(/^v[12]:/);
     expect(stored.webhook_key).toMatch(/^v[12]:/);
     const test = await t.api.post('/api/agency/nango/test');
@@ -180,7 +180,7 @@ describe('Nango: connect, sync, proxy', () => {
     expect(nango.last('/connections')!.url.searchParams.get('endUserId')).toBe(`gohigh:${locA}`);
     t.api.setLocation(locB);
     expect((await t.api.get('/api/nango/connections?refresh=1')).data.map((c: any) => c.integration)).toEqual(['github']);
-    expect(t.app.db.get('SELECT connection_id FROM nango_connections WHERE location_id = ?', locB).connection_id).toBe('conn-b');
+    expect((await t.app.db.get<any>('SELECT connection_id FROM nango_connections WHERE location_id = ?', locB)).connection_id).toBe('conn-b');
   });
 
   it('proxies requests with the sub-account’s own connection, merge fields and a call log', async () => {
@@ -192,7 +192,7 @@ describe('Nango: connect, sync, proxy', () => {
     expect(call.headers.authorization).toBe('Bearer nango-secret-1234567890');
     expect((await t.api.post('/api/nango/request', { integration: 'github', path: '/a/../b' })).status).toBe(400);
     expect((await t.api.post('/api/nango/request', { integration: 'github', path: '/user', headers: { Authorization: 'x' } })).status).toBe(400);
-    expect((await t.api.post('/api/nango/request', { integration: 'zendesk', path: '/x' })).data.error).toMatch(/nicht verbunden/);
+    expect((await t.api.post('/api/nango/request', { integration: 'zendesk', path: '/x' })).data.error).toMatch(/not connected/);
     const calls = (await t.api.get('/api/nango/calls')).data;
     expect(calls[0]).toMatchObject({ integration: 'github', method: 'GET', path: '/user', status: 200, ok: true, source: 'ui' });
   });
@@ -217,7 +217,7 @@ describe('Nango: connect, sync, proxy', () => {
     expect(ok.result.isError).toBe(false);
     const denied = await mcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'ghl_nango_request', arguments: { location_id: locA, mode: 'request', integration: 'github', method: 'DELETE', path: '/user' } } });
     expect(denied.result.isError).toBe(true);
-    expect(denied.result.content[0].text).toMatch(/nicht freigegeben/);
+    expect(denied.result.content[0].text).toMatch(/is not granted/);
     const foreign = await mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'ghl_nango_request', arguments: { location_id: locB, mode: 'integrations' } } });
     expect(foreign.result.isError).toBe(true);
   });
@@ -239,7 +239,7 @@ describe('Nango: connect, sync, proxy', () => {
     const run = { id: 'run_n', location_id: locA, contact_id: c.id, event: {} as any };
     const step = { integration: 'github', method: 'POST', path: '/repos/{{event.repo}}/issues', body: '{"title":"Lead {{contact.first_name}}","body":"Mail: {{contact.email}}"}', map: [{ from: 'number', to: 'custom.issue_no' }] };
     const msg = await t.app.services.workflowActions.nango_request(run, step, { contact: { first_name: 'Erika', email: 'erika@example.com' }, event: { repo: 'acme/app' } });
-    expect(msg).toMatch(/github: POST \/repos\/acme\/app\/issues → 201 · übernommen: custom.issue_no/);
+    expect(msg).toMatch(/github: POST \/repos\/acme\/app\/issues → 201 · mapped: custom.issue_no/);
     expect(nango.last('/proxy/repos/acme/app/issues')!.body).toEqual({ title: 'Lead Erika', body: 'Mail: erika@example.com' });
     expect(run.event.nango_result).toMatchObject({ status: 201, data: { number: 7 } });
     expect((await t.api.get(`/api/contacts/${c.id}`)).data.custom.issue_no).toBe('7');

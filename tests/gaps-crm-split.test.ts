@@ -11,7 +11,7 @@ beforeAll(async () => {
   await t.setup();
   loc = t.api.location;
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 describe('split test auto winner', () => {
   it('decides only with enough contacts and a significant lead', () => {
@@ -31,24 +31,24 @@ describe('split test auto winner', () => {
     const c = (await t.api.post('/api/contacts', { email: 'x@example.com' })).data.id;
     expect((await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' })).status).toBe(200);
     const at = new Date().toISOString();
-    t.app.db.tx(() => {
+    await t.app.db.tx(async () => {
       for (let v = 0; v < 2; v++)
         for (let i = 0; i < 120; i++) {
           const rid = `r${v}-${i}`;
           const goal = v === 1 ? i < 48 : i < 12;
-          t.app.db.run(`INSERT INTO workflow_runs (id, workflow_id, location_id, contact_id, status, log, created_at, updated_at) VALUES (?, ?, ?, ?, 'completed', ?, ?, ?)`, rid, wf.id, loc, c, JSON.stringify(goal ? [{ type: 'goal', result: 'erreicht' }] : []), at, at);
-          t.app.db.run(`INSERT INTO wfx_split (id, workflow_id, step_id, run_id, contact_id, variant, name, created_at) VALUES (?, ?, 'sp', ?, ?, ?, ?, ?)`, `s${v}-${i}`, wf.id, rid, c, v, v ? 'B' : 'A', at);
+          await t.app.db.run(`INSERT INTO workflow_runs (id, workflow_id, location_id, contact_id, status, log, created_at, updated_at) VALUES (?, ?, ?, ?, 'completed', ?, ?, ?)`, rid, wf.id, loc, c, JSON.stringify(goal ? [{ type: 'goal', result: 'erreicht' }] : []), at, at);
+          await t.app.db.run(`INSERT INTO wfx_split (id, workflow_id, step_id, run_id, contact_id, variant, name, created_at) VALUES (?, ?, 'sp', ?, ?, ?, ?, ?)`, `s${v}-${i}`, wf.id, rid, c, v, v ? 'B' : 'A', at);
         }
     });
-    const check = t.app.services.splitWinnerCheck as () => any[];
-    expect(check()).toEqual([{ workflowId: wf.id, stepId: 'sp', winner: 'B' }]);
-    const step = JSON.parse(t.app.db.get<{ steps: string }>('SELECT steps FROM workflows WHERE id = ?', wf.id)!.steps)[0];
+    const check = t.app.services.splitWinnerCheck as () => Promise<any[]>;
+    expect(await check()).toEqual([{ workflowId: wf.id, stepId: 'sp', winner: 'B' }]);
+    const step = JSON.parse((await t.app.db.get<{ steps: string }>('SELECT steps FROM workflows WHERE id = ?', wf.id))!.steps)[0];
     expect(step.variants.map((v: any) => v.weight)).toEqual([0, 100]);
     expect(step.auto_winner_result).toMatchObject({ variant: 1, name: 'B', goal_rate: 40 });
-    expect(check()).toEqual([]);
+    expect(await check()).toEqual([]);
     // Paused workflows and steps without the option are left alone.
     const off = (await t.api.post('/api/workflows', { name: 'Ohne', trigger: { type: 'contact.created' }, steps: [{ ...steps[0], auto_winner: false }] })).data;
     await t.api.patch(`/api/workflows/${off.id}`, { status: 'active' });
-    expect(check()).toEqual([]);
+    expect(await check()).toEqual([]);
   });
 });

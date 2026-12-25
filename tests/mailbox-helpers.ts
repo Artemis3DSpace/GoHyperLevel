@@ -29,24 +29,24 @@ export async function connect(t: T, fake: MailFake, body: Record<string, any>) {
 /** The first import runs in the background after connecting: wait until it has finished. */
 export async function settle(t: T, id: string) {
   for (let i = 0; i < 200; i++) {
-    const row = t.app.db.get('SELECT last_sync_at, status FROM mailboxes WHERE id = ?', id);
+    const row = (await t.app.db.get('SELECT last_sync_at, status FROM mailboxes WHERE id = ?', id));
     if (row?.last_sync_at && row.status !== 'importing' && row.status !== 'new') return;
     await new Promise((r) => setTimeout(r, 15));
   }
   throw new Error('first sync did not finish');
 }
 
-export const syncNow = (t: T, id: string, opts?: Record<string, unknown>) => t.app.services.mailbox.sync(id, opts);
-export const box = (t: T, id: string) => t.app.services.mailbox.get(id);
+export const syncNow = async (t: T, id: string, opts?: Record<string, unknown>) => (await t.app.services.mailbox.sync(id, opts));
+export const box = async (t: T, id: string) => (await t.app.services.mailbox.get(id));
 
 export const daysAgo = (d: number) => new Date(Date.now() - d * 864e5).toISOString();
 
 /** Rows of mailbox_messages for a mailbox, newest first, with JSON columns parsed. */
-export function maps(t: T, id: string) {
-  return t.app.db.all('SELECT * FROM mailbox_messages WHERE mailbox_id = ?', id).map((r: any) => ({ ...r, labels: JSON.parse(r.labels), attachments: JSON.parse(r.attachments), addrs: JSON.parse(r.addrs) }));
+export async function maps(t: T, id: string) {
+  return (await t.app.db.all('SELECT * FROM mailbox_messages WHERE mailbox_id = ?', id)).map((r: any) => ({ ...r, labels: JSON.parse(r.labels), attachments: JSON.parse(r.attachments), addrs: JSON.parse(r.addrs) }));
 }
 
-export const msgs = (t: T, where = '1=1', ...args: any[]) => t.app.db.all(`SELECT * FROM messages WHERE ${where} ORDER BY created_at`, ...args);
+export const msgs = async (t: T, where = '1=1', ...args: any[]) => (await t.app.db.all(`SELECT * FROM messages WHERE ${where} ORDER BY created_at`, ...args));
 
 /** Logs in as another user and returns a call function with that session (and sub-account). */
 export async function login(t: T, email: string, password: string, location?: string) {
@@ -59,7 +59,7 @@ export async function login(t: T, email: string, password: string, location?: st
     const data = type.includes('json') ? await res.json() : await res.text();
     return { status: res.status, data: data as any, headers: res.headers };
   };
-  return { call, cookie, get: (p: string) => call('GET', p), post: (p: string, b?: unknown) => call('POST', p, b ?? {}), patch: (p: string, b?: unknown) => call('PATCH', p, b ?? {}), put: (p: string, b?: unknown) => call('PUT', p, b ?? {}), del: (p: string) => call('DELETE', p) };
+  return { call, cookie, get: async (p: string) => (await call('GET', p)), post: async (p: string, b?: unknown) => (await call('POST', p, b ?? {})), patch: async (p: string, b?: unknown) => (await call('PATCH', p, b ?? {})), put: async (p: string, b?: unknown) => (await call('PUT', p, b ?? {})), del: async (p: string) => (await call('DELETE', p)) };
 }
 
 /** Calls with a bearer key (location key or agency key). */
@@ -70,5 +70,5 @@ export function withKey(t: T, key: string, location?: string) {
     const data = type.includes('json') ? await res.json() : await res.text();
     return { status: res.status, data: data as any };
   };
-  return { call, get: (p: string) => call('GET', p), post: (p: string, b?: unknown) => call('POST', p, b ?? {}) };
+  return { call, get: async (p: string) => (await call('GET', p)), post: async (p: string, b?: unknown) => (await call('POST', p, b ?? {})) };
 }

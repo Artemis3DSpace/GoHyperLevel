@@ -75,7 +75,10 @@ export function localDayStart(tz: string, at: Date = new Date(), offsetDays = 0)
 }
 
 export function formatInTz(at: Date | string, tz: string, opts: Intl.DateTimeFormatOptions = {}): string {
-  return format('de-DE', {
+  // Display-only formatter (never parsed or persisted — see docs/ARTEMIS_FUSION_PAGE_PARITY_AUDIT.md §28.1).
+  // British English so generated display dates and messages read in English; the time zone name
+  // (CET/CEST) and every conversion, DST and arithmetic behaviour are unchanged.
+  return format('en-GB', {
     timeZone: tz,
     weekday: 'short',
     day: '2-digit',

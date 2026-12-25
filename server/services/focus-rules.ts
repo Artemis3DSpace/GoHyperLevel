@@ -114,13 +114,13 @@ function tilesFor(intent: Intent, m: Mods, L: (de: string, en: string) => string
         tile('kpi', L('Bezahlter Umsatz', 'Paid revenue'), { preset: 'paid_revenue', range }),
         tile('kpi', L('Gewonnener Umsatz', 'Won revenue'), { preset: 'won_revenue', range }),
         tile('kpi', L('Offene Rechnungen', 'Open invoices'), { preset: 'open_invoices' }),
-        tile('chart', L('Umsatz je Monat', 'Revenue by month'), { preset: 'revenue_by_month' }),
+        tile('chart', L('Revenue per month', 'Revenue by month'), { preset: 'revenue_by_month' }),
       ];
     }
     case 'overdue':
       return [
         tile('kpi', L('Überfällige Aufgaben', 'Overdue tasks'), { preset: 'overdue_tasks' }),
-        tile('kpi', L('Überfällige Rechnungen', 'Overdue invoices'), { preset: 'overdue_invoices' }),
+        tile('kpi', L('Overdue invoices', 'Overdue invoices'), { preset: 'overdue_invoices' }),
         tile('tasks', mine ? L('Meine überfälligen Aufgaben', 'My overdue tasks') : L('Überfällige Aufgaben', 'Overdue tasks'), { due: 'overdue', mine, limit: 10 }),
         tile('list', L('Deals seit 14 Tagen unberührt', 'Deals untouched for 14 days'), { entity: 'deals', status: 'open', stale_days: 14, sort: 'oldest', limit: 8, mine }),
       ];

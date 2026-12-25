@@ -6,7 +6,7 @@ import type { Video } from './teamcal-model.js';
 
 /**
  * Automatic video links for booked appointments:
- * - Google Meet: the host's connected Google calendar (OAuth, "Mein Konto") gets the event with a Meet room;
+ * - Google Meet: the host's connected Google calendar (OAuth, "My account") gets the event with a Meet room;
  * - Microsoft Teams: the host's connected Outlook calendar gets the event as a Teams meeting (Microsoft Graph);
  * - Zoom: the Zoom connector of the sub-account (Apps → Direkt-Verbindungen) creates the meeting;
  * - fixed place or link: the calendar's "Ort / Meeting-Link".
@@ -33,9 +33,9 @@ interface Conn {
 }
 
 /** The first host who connected a calendar of this provider (and still has working access). */
-function connectionOf(app: App, hosts: string[], provider: 'google' | 'microsoft'): Conn | undefined {
+async function connectionOf(app: App, hosts: string[], provider: 'google' | 'microsoft'): Promise<Conn | undefined> {
   for (const uid of hosts) {
-    const c = parseJson(app.db.get<any>(`SELECT * FROM oauth_connections WHERE purpose = 'calendar' AND provider = ? AND user_id = ? AND status = 'ok'`, provider, uid), ['settings']) as Conn | undefined;
+    const c = parseJson((await app.db.get<any>(`SELECT * FROM oauth_connections WHERE purpose = 'calendar' AND provider = ? AND user_id = ? AND status = 'ok'`, provider, uid)), ['settings']) as Conn | undefined;
     if (c) return c;
   }
   return undefined;
@@ -68,8 +68,8 @@ function eventInput(app: App, conn: Conn, appt: any, cal: CalendarRow, descripti
 }
 
 async function meet(app: App, appt: any, cal: CalendarRow, hosts: string[], description: string): Promise<VideoResult> {
-  const conn = connectionOf(app, hosts, 'google');
-  if (!conn) return { error: 'Kein Gastgeber hat einen Google-Kalender verbunden (Einstellungen → Mein Konto)' };
+  const conn = (await connectionOf(app, hosts, 'google'));
+  if (!conn) return { error: 'No host has connected a Google calendar (Settings → My account)' };
   const calendarId = String(conn.settings.target_calendar || 'primary');
   const input = eventInput(app, conn, appt, cal, description);
   const eventId = googleEventId(input.key);
@@ -90,20 +90,20 @@ async function meet(app: App, appt: any, cal: CalendarRow, hosts: string[], desc
 }
 
 async function teams(app: App, appt: any, cal: CalendarRow, hosts: string[], description: string): Promise<VideoResult> {
-  const conn = connectionOf(app, hosts, 'microsoft');
-  if (!conn) return { error: 'Kein Gastgeber hat einen Outlook-Kalender verbunden (Einstellungen → Mein Konto)' };
+  const conn = (await connectionOf(app, hosts, 'microsoft'));
+  if (!conn) return { error: 'No host has connected an Outlook calendar (Settings → My account)' };
   const calendarId = String(conn.settings.target_calendar || '');
   const input = eventInput(app, conn, appt, cal, description);
   const url = calendarId ? `${GRAPH}/me/calendars/${encodeURIComponent(calendarId)}/events` : `${GRAPH}/me/events`;
   const r = await call(app, conn, url, { method: 'POST', body: { ...toGraphEvent(input), isOnlineMeeting: true, onlineMeetingProvider: 'teamsForBusiness' } });
   const link = String(r.json?.onlineMeeting?.joinUrl || r.json?.onlineMeetingUrl || '');
   const ref: VideoRef = { provider: 'teams', connection_id: conn.id, calendar_id: calendarId, event_id: String(r.json?.id ?? '') };
-  return link ? { url: link, ref } : { error: 'Microsoft hat keinen Teams-Link geliefert (Konto ohne Teams-Lizenz?)' };
+  return link ? { url: link, ref } : { error: 'Microsoft did not return a Teams link (account without a Teams licence?)' };
 }
 
 async function zoom(app: App, appt: any, cal: CalendarRow): Promise<VideoResult> {
   const run = app.services.workflowActions?.zoom_create_meeting;
-  if (!run || !app.services.connectorConfig?.(cal.location_id, 'zoom')) return { error: 'Zoom ist nicht eingerichtet (Apps → Direkt-Verbindungen → Zoom)' };
+  if (!run || !(await app.services.connectorConfig?.(cal.location_id, 'zoom'))) return { error: 'Zoom is not set up (Apps → Direct connections → Zoom)' };
   const out: any = await run({ id: `teamcal-${appt.id}`, location_id: cal.location_id, contact_id: appt.contact_id ?? '' }, { topic: cal.name, when: 'at', date: appt.start_at, time: '', duration: cal.duration, waiting_room: true }, {});
   const url = String(out?.vars?.zoom_join_url ?? out?.output?.join_url ?? '');
   return url ? { url, ref: { provider: 'zoom', event_id: String(out?.vars?.zoom_meeting_id ?? '') } } : { error: 'Zoom hat keinen Beitrittslink geliefert' };
@@ -112,7 +112,7 @@ async function zoom(app: App, appt: any, cal: CalendarRow): Promise<VideoResult>
 /** Makes the video link of an appointment by the calendar's setting; `description` is the event text (contact, answers). */
 export async function createVideo(app: App, kind: Video, appt: any, cal: CalendarRow, hosts: string[], description: string): Promise<VideoResult> {
   try {
-    if (kind === 'static') return cal.settings.meeting_location ? { url: String(cal.settings.meeting_location) } : { error: 'Kein fester Ort / Link eingetragen' };
+    if (kind === 'static') return cal.settings.meeting_location ? { url: String(cal.settings.meeting_location) } : { error: 'No fixed location / link entered' };
     if (kind === 'meet') return await meet(app, appt, cal, hosts, description);
     if (kind === 'teams') return await teams(app, appt, cal, hosts, description);
     if (kind === 'zoom') return await zoom(app, appt, cal);
@@ -126,7 +126,7 @@ export async function createVideo(app: App, kind: Video, appt: any, cal: Calenda
 export async function resolvePending(app: App, appt: any): Promise<string> {
   const ref: VideoRef | undefined = typeof appt.video_ref === 'string' ? JSON.parse(appt.video_ref || 'null') : appt.video_ref;
   if (!ref || ref.provider !== 'meet' || !ref.connection_id || !ref.event_id) return '';
-  const conn = parseJson(app.db.get<any>(`SELECT * FROM oauth_connections WHERE id = ? AND status = 'ok'`, ref.connection_id), ['settings']) as Conn | undefined;
+  const conn = parseJson((await app.db.get<any>("SELECT * FROM oauth_connections WHERE id = /*pghl-bind*/? AND status = 'ok'", ref.connection_id)), ['settings']) as Conn | undefined;
   if (!conn) return '';
   const g = await call(app, conn, `${GOOGLE}/calendars/${encodeURIComponent(ref.calendar_id || 'primary')}/events/${encodeURIComponent(ref.event_id)}?conferenceDataVersion=1`, {}, [404]);
   return meetLink(g.json);
@@ -136,7 +136,7 @@ export async function resolvePending(app: App, appt: any): Promise<string> {
 export async function moveVideo(app: App, appt: any): Promise<void> {
   const ref: VideoRef | undefined = typeof appt.video_ref === 'string' ? JSON.parse(appt.video_ref || 'null') : appt.video_ref;
   if (!ref?.connection_id || !ref.event_id) return;
-  const conn = parseJson(app.db.get<any>(`SELECT * FROM oauth_connections WHERE id = ? AND status = 'ok'`, ref.connection_id), ['settings']) as Conn | undefined;
+  const conn = parseJson((await app.db.get<any>("SELECT * FROM oauth_connections WHERE id = /*pghl-bind*/? AND status = 'ok'", ref.connection_id)), ['settings']) as Conn | undefined;
   if (!conn) return;
   if (ref.provider === 'meet') await call(app, conn, `${GOOGLE}/calendars/${encodeURIComponent(ref.calendar_id || 'primary')}/events/${encodeURIComponent(ref.event_id)}?sendUpdates=none`, { method: 'PATCH', body: { start: { dateTime: appt.start_at }, end: { dateTime: appt.end_at } } }, [404, 410]);
   else if (ref.provider === 'teams') await call(app, conn, `${GRAPH}/me/events/${encodeURIComponent(ref.event_id)}`, { method: 'PATCH', body: { start: { dateTime: appt.start_at.replace(/\.\d{3}Z$/, '').replace(/Z$/, ''), timeZone: 'UTC' }, end: { dateTime: appt.end_at.replace(/\.\d{3}Z$/, '').replace(/Z$/, ''), timeZone: 'UTC' } } }, [404]);
@@ -146,7 +146,7 @@ export async function moveVideo(app: App, appt: any): Promise<void> {
 export async function removeVideo(app: App, appt: any): Promise<void> {
   const ref: VideoRef | undefined = typeof appt.video_ref === 'string' ? JSON.parse(appt.video_ref || 'null') : appt.video_ref;
   if (!ref?.connection_id || !ref.event_id) return;
-  const conn = parseJson(app.db.get<any>(`SELECT * FROM oauth_connections WHERE id = ? AND status = 'ok'`, ref.connection_id), ['settings']) as Conn | undefined;
+  const conn = parseJson((await app.db.get<any>("SELECT * FROM oauth_connections WHERE id = /*pghl-bind*/? AND status = 'ok'", ref.connection_id)), ['settings']) as Conn | undefined;
   if (!conn) return;
   if (ref.provider === 'meet') await call(app, conn, `${GOOGLE}/calendars/${encodeURIComponent(ref.calendar_id || 'primary')}/events/${encodeURIComponent(ref.event_id)}?sendUpdates=none`, { method: 'DELETE' }, [404, 410]);
   else if (ref.provider === 'teams') await call(app, conn, `${GRAPH}/me/events/${encodeURIComponent(ref.event_id)}`, { method: 'DELETE' }, [404]);

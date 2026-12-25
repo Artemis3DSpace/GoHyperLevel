@@ -238,7 +238,7 @@ export const delta = (cur: number | null, prev: number | null): number | null =>
 
 const deltaText = (cur: number, prev: number, lang: Lang) => {
   const p = delta(cur, prev);
-  if (p === null) return cur > 0 ? (lang === 'en' ? 'new' : 'neu') : lang === 'en' ? 'none yet' : 'noch keine';
+  if (p === null) return cur > 0 ? (lang === 'en' ? 'new' : 'neu') : lang === 'en' ? 'none yet' : 'none yet';
   if (p === 0) return lang === 'en' ? 'same as last week' : 'wie in der Vorwoche';
   return lang === 'en' ? `${p > 0 ? '+' : '−'}${Math.abs(p)} % vs. last week` : `${p > 0 ? '+' : '−'}${Math.abs(p)} % zur Vorwoche`;
 };

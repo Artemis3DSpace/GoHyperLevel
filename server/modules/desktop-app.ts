@@ -1,3 +1,4 @@
+import { asyncFlatMap, asyncMap } from '../core/async.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -48,68 +49,68 @@ export const desktopAppModule: Module = {
     const { db, router } = app;
     const dir = join(app.config.dataDir, 'desktop-app');
     const prevLimit = app.services.rawBodyLimit;
-    app.services.rawBodyLimit = (method: string, path: string, req: any, cookies: Record<string, string>): number | undefined =>
-      method === 'PUT' && path === '/api/desktop/app' && mayUploadRaw(app, req, cookies) ? MAX_BUNDLE : prevLimit?.(method, path, req, cookies);
+    app.services.rawBodyLimit = async (method: string, path: string, req: any, cookies: Record<string, string>): Promise<number | undefined> =>
+      method === 'PUT' && path === '/api/desktop/app' && (await mayUploadRaw(app, req, cookies)) ? MAX_BUNDLE : prevLimit?.(method, path, req, cookies);
 
-    const newest = (target: string, arch: string) =>
-      db.all('SELECT * FROM desktop_app_releases WHERE target = ? AND arch = ? AND file != \'\'', target, arch).sort((a, b) => compareVersions(b.version, a.version))[0];
+    const newest = async (target: string, arch: string) =>
+      (await db.all('SELECT * FROM desktop_app_releases WHERE target = ? AND arch = ? AND file != \'\'', target, arch)).sort((a, b) => compareVersions(b.version, a.version))[0];
     const download = (r: any) => `${app.baseUrl()}/downloads/desktop/${r.id}/${encodeURIComponent(r.name)}`;
 
-    router.put('/api/desktop/app', 'admin', (ctx: Ctx) => {
-      if (ctx.via === 'app') throw new HttpError(403, 'Hochladen nur im Browser oder mit einem Agentur-Schlüssel');
+    router.put('/api/desktop/app', 'admin', async (ctx: Ctx) => {
+      if (ctx.via === 'app') throw new HttpError(403, 'Uploading is only possible via a browser or using an agency key');
       const buf = ctx.rawBuffer;
-      if (!buf?.length) throw bad('Datei fehlt (Update-Paket als Rohdaten im Body)');
+      if (!buf?.length) throw bad('File missing (update package as raw data in the body)');
       const h = ctx.req.headers;
       const version = String(h['x-version'] ?? '').trim();
-      if (!VERSION.test(version)) throw bad('x-version fehlt (z. B. 1.2.0)');
+      if (!VERSION.test(version)) throw bad('x version is missing (e.g. 1.2.0)');
       const target = String(h['x-target'] ?? '');
       const arch = String(h['x-arch'] ?? 'x86_64');
-      if (!TARGETS.has(target)) throw bad('x-target: windows, darwin oder linux');
-      if (!ARCHS.has(arch)) throw bad('x-arch: x86_64, aarch64, i686 oder armv7');
+      if (!TARGETS.has(target)) throw bad('x-target: Windows, Darwin or Linux');
+      if (!ARCHS.has(arch)) throw bad('x-arch: x86_64, aarch64, i686 or armv7');
       // The content of the .sig file Tauri writes next to the bundle (base64 minisign signature).
       const signature = str(h['x-signature'], 'x-signature', { required: true, max: 2000 });
-      if (!/^[A-Za-z0-9+/=]{40,2000}$/.test(signature)) throw bad('x-signature: Inhalt der .sig-Datei (Base64)');
+      if (!/^[A-Za-z0-9+/=]{40,2000}$/.test(signature)) throw bad('x-signature: Contents of the .sig file (Base64)');
       const name = str(h['x-file-name'], 'x-file-name', { max: 120 }).replace(/[^\w.-]/g, '_') || `app-${version}-${target}-${arch}`;
       let notes = '';
       try {
         notes = decodeURIComponent(String(h['x-notes'] ?? '').replace(/\+/g, ' ')).trim().slice(0, 5000);
       } catch {
-        throw bad('x-notes bitte URL-kodiert senden');
+        throw bad('Please send x-notes in URL-encoded form');
       }
       mkdirSync(dir, { recursive: true });
       const file = `${id(12)}.bin`;
       writeFileSync(join(dir, file), buf);
       const row = { id: id(), version, target, arch, file, name, sha256: createHash('sha256').update(buf).digest('hex'), size: buf.length, signature, notes, created_at: now() };
-      db.tx(() => {
-        for (const old of db.all('SELECT id, file FROM desktop_app_releases WHERE target = ? AND arch = ? AND version = ?', target, arch, version)) {
+      await db.tx(async () => {
+        for (const old of (await db.all('SELECT id, file FROM desktop_app_releases WHERE target = ? AND arch = ? AND version = ?', target, arch, version))) {
           rmSync(join(dir, old.file), { force: true });
-          db.run('DELETE FROM desktop_app_releases WHERE id = ?', old.id);
+          await db.run('DELETE FROM desktop_app_releases WHERE id = ?', old.id);
         }
-        db.insert('desktop_app_releases', row);
-        const all = db.all('SELECT id, file, version FROM desktop_app_releases WHERE target = ? AND arch = ? AND file != \'\'', target, arch).sort((a, b) => compareVersions(b.version, a.version));
+        await db.insert('desktop_app_releases', row);
+        const all = (await db.all('SELECT id, file, version FROM desktop_app_releases WHERE target = ? AND arch = ? AND file != \'\'', target, arch)).sort((a, b) => compareVersions(b.version, a.version));
         for (const old of all.slice(KEEP_PER_PLATFORM)) {
           rmSync(join(dir, old.file), { force: true });
-          db.run(`UPDATE desktop_app_releases SET file = '' WHERE id = ?`, old.id);
+          await db.run(`UPDATE desktop_app_releases SET file = '' WHERE id = ?`, old.id);
         }
       });
       return { id: row.id, version, target, arch, sha256: row.sha256, size: row.size, url: download(row) };
     });
 
     // Tauri's updater: 204 = nothing newer, 200 = the update with its signature.
-    router.get('/api/desktop/update/:target/:arch/:current', 'public', (ctx) => {
+    router.get('/api/desktop/update/:target/:arch/:current', 'public', async (ctx) => {
       const { target, arch, current } = ctx.params;
       if (!TARGETS.has(target) || !ARCHS.has(arch)) throw notFound();
-      const r = newest(target, arch);
+      const r = (await newest(target, arch));
       if (!r || (VERSION.test(current) && compareVersions(r.version, current) <= 0)) return { __raw: true, status: 204, headers: { 'cache-control': 'no-cache' }, body: '' };
       return { version: r.version, notes: r.notes, pub_date: r.created_at, url: download(r), signature: r.signature };
     });
 
-    router.get('/api/desktop/app', 'public', () =>
-      [...TARGETS].flatMap((t) => [...ARCHS].map((a) => newest(t, a)).filter(Boolean)).map((r) => ({ version: r.version, target: r.target, arch: r.arch, size: Number(r.size), sha256: r.sha256, url: download(r), uploaded_at: r.created_at })),
+    router.get('/api/desktop/app', 'public', async () =>
+      (await asyncFlatMap([...TARGETS], async (t) => (await asyncMap([...ARCHS], async (a) => (await newest(t, a)))).filter(Boolean))).map((r) => ({ version: r.version, target: r.target, arch: r.arch, size: Number(r.size), sha256: r.sha256, url: download(r), uploaded_at: r.created_at })),
     );
 
-    router.get('/downloads/desktop/:id/:name', 'public', (ctx) => {
-      const r = db.get('SELECT * FROM desktop_app_releases WHERE id = ?', ctx.params.id);
+    router.get('/downloads/desktop/:id/:name', 'public', async (ctx) => {
+      const r = (await db.get('SELECT * FROM desktop_app_releases WHERE id = ?', ctx.params.id));
       const path = r?.file ? join(dir, r.file) : '';
       if (!r || !path || !existsSync(path)) throw notFound();
       return {

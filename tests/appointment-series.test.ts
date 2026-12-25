@@ -11,8 +11,8 @@ let calId = '';
 let contactId = '';
 const events: AppEvent[] = [];
 const every = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [d, [['07:00', '21:00']]]));
-const rows = (seriesId: string) => t.app.db.all<any>('SELECT * FROM appointments WHERE series_id = ? ORDER BY start_at', seriesId);
-const mails = (subject: string) => t.app.db.all<any>(`SELECT * FROM messages WHERE channel = 'email' AND subject LIKE ?`, `${subject}%`);
+const rows = async (seriesId: string) => (await t.app.db.all<any>('SELECT * FROM appointments WHERE series_id = ? ORDER BY start_at', seriesId));
+const mails = async (subject: string) => (await t.app.db.all<any>(`SELECT * FROM messages WHERE channel = 'email' AND subject LIKE ?`, `${subject}%`));
 
 beforeAll(async () => {
   pinClock('2026-10-12T06:00:00Z'); // Monday, 08:00 in Berlin
@@ -53,7 +53,7 @@ describe('appointment series', () => {
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     const s = r.data.series;
     expect(s).toMatchObject({ rrule: 'FREQ=WEEKLY;BYDAY=TU;COUNT=6', start_date: '2026-10-13', start_time: '10:00', duration: 60, contact_id: contactId, status: 'ended' });
-    const list = rows(s.id);
+    const list = (await rows(s.id));
     expect(list).toHaveLength(6);
     expect(list.every((a) => a.recurrence === s.rrule && a.contact_id === contactId && a.status === 'confirmed')).toBe(true);
     expect(list[0].source).toBe('Serie');
@@ -63,8 +63,8 @@ describe('appointment series', () => {
     await t.app.events.flush();
     expect(events.filter((e) => e.type === 'appointment.booked')).toHaveLength(1);
     await new Promise((res) => setTimeout(res, 50));
-    expect(mails('Terminserie bestätigt')).toHaveLength(1);
-    expect(mails('Termin bestätigt')).toHaveLength(0);
+    expect((await mails('Terminserie bestätigt'))).toHaveLength(1);
+    expect((await mails('Termin bestätigt'))).toHaveLength(0);
     // the appointments show up in the normal list with their series fields
     const listed = (await t.api.get(`/api/appointments?from=2026-10-01T00:00:00Z&to=2026-12-31T00:00:00Z`)).data.filter((a: any) => a.series_id === s.id);
     expect(listed).toHaveLength(6);
@@ -73,15 +73,15 @@ describe('appointment series', () => {
   it('writes an endless series ahead on a rolling basis – a tick later in time adds the next weeks, a second tick nothing', async () => {
     const s = (await t.api.post('/api/appointment-series', { calendar_id: calId, contact_id: contactId, start: '2026-10-14T13:00:00Z', recurrence: { freq: 'weekly', interval: 1 }, notify: false }))
       .data.series;
-    const first = rows(s.id);
+    const first = (await rows(s.id));
     expect(first.length).toBe(13); // Wednesdays within 90 days
     expect(first.at(-1).occurrence_date <= '2027-01-10').toBe(true);
     pinClock('2026-11-12T06:00:00Z');
-    expect(generateDue(t.app)).toBeGreaterThan(0);
-    const later = rows(s.id);
+    expect((await generateDue(t.app))).toBeGreaterThan(0);
+    const later = (await rows(s.id));
     expect(later.length).toBe(first.length + 5);
     expect(new Set(later.map((a) => a.occurrence_date)).size).toBe(later.length);
-    expect(generateDue(t.app)).toBe(0);
+    expect((await generateDue(t.app))).toBe(0);
     pinClock('2026-10-12T06:00:00Z');
     await t.api.post(`/api/appointment-series/${s.id}/cancel`, { scope: 'all', notify: false });
   });
@@ -115,10 +115,10 @@ describe('appointment series', () => {
     });
 
     it('"only this": one appointment moves on its own and becomes an exception', async () => {
-      const list = rows(s.id);
+      const list = (await rows(s.id));
       const r = await t.api.patch(`/api/appointment-series/${s.id}`, { scope: 'single', appointment_id: list[1].id, start_time: '14:00' });
       expect(r.status, JSON.stringify(r.data)).toBe(200);
-      const moved = t.app.db.get<any>('SELECT * FROM appointments WHERE id = ?', list[1].id);
+      const moved = (await t.app.db.get<any>('SELECT * FROM appointments WHERE id = ?', list[1].id));
       expect(moved).toMatchObject({ series_exception: 1, start_at: '2026-10-23T12:00:00.000Z' });
     });
 
@@ -126,7 +126,7 @@ describe('appointment series', () => {
       const r = await t.api.patch(`/api/appointment-series/${s.id}`, { scope: 'all', start_time: '11:30', duration: 45 });
       expect(r.status, JSON.stringify(r.data)).toBe(200);
       expect(r.data.series).toMatchObject({ start_time: '11:30', duration: 45 });
-      const list = rows(s.id);
+      const list = (await rows(s.id));
       expect(list).toHaveLength(8);
       expect(list[0].start_at).toBe('2026-10-16T09:30:00.000Z');
       expect(list[0].end_at).toBe('2026-10-16T10:15:00.000Z');
@@ -135,43 +135,43 @@ describe('appointment series', () => {
     });
 
     it('"this and following": splits the series, the new part follows the new rule, the count stays', async () => {
-      const list = rows(s.id);
+      const list = (await rows(s.id));
       const r = await t.api.patch(`/api/appointment-series/${s.id}`, { scope: 'following', appointment_id: list[4].id, recurrence: { freq: 'weekly', weekdays: [1] }, start_time: '09:00' });
       expect(r.status, JSON.stringify(r.data)).toBe(200);
       const split = r.data.series;
       expect(split.parent_id).toBe(s.id);
       expect(split.start_date).toBe(list[4].occurrence_date);
-      const old = rows(s.id);
+      const old = (await rows(s.id));
       expect(old).toHaveLength(4);
       expect((await t.api.get(`/api/appointment-series/${s.id}`)).data.series).toMatchObject({ status: 'ended', rrule: expect.stringContaining('UNTIL=') });
-      const next = rows(split.id);
+      const next = (await rows(split.id));
       // Mondays from the split day on (the Friday of the split was removed); the whole series had 8.
       expect(next.length).toBeGreaterThan(0);
       expect(next.every((a) => new Date(a.start_at).getUTCDay() === 1 && a.start_at.endsWith('T08:00:00.000Z'))).toBe(true);
     });
 
     it('cancels one appointment: it stays cancelled and is not written again', async () => {
-      const list = rows(s.id);
+      const list = (await rows(s.id));
       const r = await t.api.post(`/api/appointment-series/${s.id}/cancel`, { scope: 'single', appointment_id: list[0].id, notify: false });
       expect(r.status, JSON.stringify(r.data)).toBe(200);
-      expect(t.app.db.get<any>('SELECT status, series_exception FROM appointments WHERE id = ?', list[0].id)).toEqual({ status: 'cancelled', series_exception: 1 });
-      generateDue(t.app);
-      expect(rows(s.id).filter((a) => a.occurrence_date === list[0].occurrence_date)).toHaveLength(1);
+      expect((await t.app.db.get<any>('SELECT status, series_exception FROM appointments WHERE id = ?', list[0].id))).toEqual({ status: 'cancelled', series_exception: 1 });
+      await generateDue(t.app);
+      expect((await rows(s.id)).filter((a) => a.occurrence_date === list[0].occurrence_date)).toHaveLength(1);
     });
 
     it('cancels this and the following ones with one e-mail and one event', async () => {
       events.length = 0;
-      const before = mails('Terminserie abgesagt').length;
-      const split = t.app.db.get<any>('SELECT id FROM appointment_series WHERE parent_id = ?', s.id);
-      const list = rows(split.id);
+      const before = (await mails('Terminserie abgesagt')).length;
+      const split = (await t.app.db.get<any>('SELECT id FROM appointment_series WHERE parent_id = ?', s.id));
+      const list = (await rows(split.id));
       const r = await t.api.post(`/api/appointment-series/${split.id}/cancel`, { scope: 'following', appointment_id: list[1].id, reason: 'Umzug' });
       expect(r.status, JSON.stringify(r.data)).toBe(200);
       expect(r.data.cancelled).toBe(list.length - 1);
-      expect(rows(split.id).map((a) => a.status)).toEqual(['confirmed', ...Array(list.length - 1).fill('cancelled')]);
+      expect((await rows(split.id)).map((a) => a.status)).toEqual(['confirmed', ...Array(list.length - 1).fill('cancelled')]);
       await t.app.events.flush();
       expect(events.filter((e) => e.type === 'appointment.status_changed')).toHaveLength(1);
       await new Promise((res) => setTimeout(res, 50));
-      expect(mails('Terminserie abgesagt').length).toBe(before + 1);
+      expect((await mails('Terminserie abgesagt')).length).toBe(before + 1);
     });
 
     it('another sub-account sees nothing of it', async () => {
@@ -205,13 +205,13 @@ describe('appointment series', () => {
         notify: false,
       })
     ).data.series;
-    const list = rows(s.id);
+    const list = (await rows(s.id));
     expect(list).toHaveLength(3);
-    const reminded = () => t.app.db.all<any>(`SELECT * FROM messages WHERE source = 'Terminerinnerung' AND contact_id = ?`, contactId).length;
-    const before = reminded();
+    const reminded = async () => (await t.app.db.all<any>(`SELECT * FROM messages WHERE source = 'Terminerinnerung' AND contact_id = ?`, contactId)).length;
+    const before = (await reminded());
     expect(await sendReminders(t.app, new Date('2026-10-19T08:00:00Z'))).toBe(1); // 23 h before the first
     expect(await sendReminders(t.app, new Date('2026-10-20T08:00:00Z'))).toBe(1); // 23 h before the second
     expect(await sendReminders(t.app, new Date('2026-10-20T08:05:00Z'))).toBe(0);
-    expect(reminded()).toBe(before + 2);
+    expect((await reminded())).toBe(before + 2);
   });
 });

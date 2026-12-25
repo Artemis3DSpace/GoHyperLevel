@@ -49,7 +49,7 @@ beforeAll(async () => {
   const s = await t.api.put('/api/invoice-settings', { street: 'Musterstraße 1', postal_code: '10115', city: 'Berlin', vat_id: 'DE811569869', contact_name: 'Erika Muster', contact_phone: '+49301234567', contact_email: 're@example.com', iban: 'DE02120300000000202051', bic: 'BYLADEM1001' });
   expect(s.status, JSON.stringify(s.data)).toBe(200);
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('settings', () => {
   it('needs a valid creditor identifier and a lead time of at least one day', async () => {
@@ -147,7 +147,7 @@ describe('online mandate page', () => {
     const again = await t.api.raw(`/sepa/m/${tok}`, form({ ...base, agree: '1', holder: 'Jemand anders' }));
     expect(await again.text()).toContain('Mandate issued');
     expect((await t.api.get(`/api/sepa/mandates/${m.id}`)).data.holder).toBe('Olga Online');
-    const mails = t.app.db.all<{ subject: string }>(`SELECT subject FROM messages WHERE contact_id = ? ORDER BY created_at`, full.contact_id).map((x) => x.subject);
+    const mails = (await t.app.db.all<{ subject: string }>(`SELECT subject FROM messages WHERE contact_id = ? ORDER BY created_at`, full.contact_id)).map((x) => x.subject);
     expect(mails.some((s) => s.includes('Please provide a SEPA direct debit mandate'))).toBe(true);
     expect(mails.some((s) => s.includes(`Your SEPA direct debit mandate ${m.reference}`))).toBe(true);
   });
@@ -158,7 +158,7 @@ describe('online mandate page', () => {
     await t.api.post(`/api/sepa/mandates/${r.data.id}/revoke`, { reason: 'Kunde will nicht' });
     expect((await t.api.raw(`/sepa/m/${tk}`)).status).toBe(404);
     const r2 = await t.api.post('/api/sepa/mandates/request', { contact_id: await contact('Abgelaufen') });
-    t.app.db.run('UPDATE sepa_mandates SET capture_expires_at = ? WHERE id = ?', '2020-01-01T00:00:00.000Z', r2.data.id);
+    await t.app.db.run('UPDATE sepa_mandates SET capture_expires_at = ? WHERE id = ?', '2020-01-01T00:00:00.000Z', r2.data.id);
     expect((await t.api.raw(`/sepa/m/${r2.data.capture_url.split('/sepa/m/')[1]}`)).status).toBe(410);
   });
 });
@@ -196,7 +196,7 @@ describe('collection runs', () => {
     runId = run.id;
     expect(run).toMatchObject({ status: 'draft', kind: 'debit', exec_date: date, tx_count: 2, total_cents: 14280, has_xml: false });
     expect(run.items.every((x: any) => x.notify_status === 'sent' && x.status === 'draft')).toBe(true);
-    const mail = t.app.db.get<{ subject: string; body: string }>(`SELECT subject, body FROM messages WHERE contact_id = ? AND source = 'SEPA advance notice'`, cA)!;
+    const mail = (await t.app.db.get<{ subject: string; body: string }>(`SELECT subject, body FROM messages WHERE contact_id = ? AND source = 'SEPA advance notice'`, cA))!;
     expect(mail.subject).toContain('Advance notice');
     expect(mail.body).toContain(mA.reference);
     expect(mail.body).toContain(CREDITOR);
@@ -222,7 +222,7 @@ describe('collection runs', () => {
     // the invoice's audit trail says "eingereicht"; dunning holds off meanwhile
     const audit = (await t.api.get(`/api/invoices/${i1.id}/audit`)).data;
     expect(JSON.stringify(audit)).toContain('SEPA direct debit submitted');
-    expect(t.app.db.get<{ reason: string }>('SELECT reason FROM dunning_holds WHERE invoice_id = ?', i1.id)?.reason).toBe('SEPA direct debit submitted');
+    expect((await t.app.db.get<{ reason: string }>('SELECT reason FROM dunning_holds WHERE invoice_id = ?', i1.id))?.reason).toBe('SEPA direct debit submitted');
     expect((await t.api.post(`/api/sepa/runs/${runId}/submit`, {})).status).toBe(409);
   });
 
@@ -251,7 +251,7 @@ describe('collection runs', () => {
     expect(item).toMatchObject({ status: 'returned', return_code: 'AM04', return_label: 'Insufficient funds', fee_cents: 350 });
     const fee = (await t.api.get(`/api/invoices/${ret.data.fee_invoice_id}`)).data;
     expect(fee).toMatchObject({ status: 'draft', total_cents: 350, contact_id: cA, tax_mode: 'tax_free' });
-    expect(t.app.db.get('SELECT 1 AS x FROM dunning_holds WHERE invoice_id = ?', i1.id)).toBeUndefined();
+    expect((await t.app.db.get('SELECT 1 AS x FROM dunning_holds WHERE invoice_id = ?', i1.id))).toBeUndefined();
     // AM04 keeps the mandate; the invoice can be collected again (with a new pre-notification)
     expect((await t.api.get(`/api/sepa/mandates/${mA.id}`)).data.status).toBe('active');
     expect((await t.api.get('/api/sepa/candidates')).data.items.some((x: any) => x.invoice_id === i1.id)).toBe(true);
@@ -320,8 +320,8 @@ describe('collection runs', () => {
     const c = await contact('Alt');
     const m = await paper(c, { signed_at: '2020-02-01' });
     expect((await t.api.get(`/api/sepa/mandates/${m.id}`)).data.status).toBe('expired');
-    expect(expireSweep(t.app, new Date().toISOString().slice(0, 10))).toBeGreaterThanOrEqual(1);
-    expect(t.app.db.get<{ status: string }>('SELECT status FROM sepa_mandates WHERE id = ?', m.id)!.status).toBe('expired');
+    expect((await expireSweep(t.app, new Date().toISOString().slice(0, 10)))).toBeGreaterThanOrEqual(1);
+    expect((await t.app.db.get<{ status: string }>('SELECT status FROM sepa_mandates WHERE id = ?', m.id))!.status).toBe('expired');
     await invoice(c, 1000);
     expect((await t.api.get('/api/sepa/candidates')).data.items.some((x: any) => x.contact_id === c)).toBe(false);
   });
@@ -330,7 +330,7 @@ describe('collection runs', () => {
 describe('transfers (pain.001.001.09)', () => {
   it('pays open supplier invoices and a manual payout list', async () => {
     const at0 = new Date().toISOString();
-    t.app.db.run(
+    await t.app.db.run(
       `INSERT INTO acc_receipts (id, location_id, status, supplier, invoice_no, invoice_date, due_date, currency, net_cents, vat_cents, gross_cents, vat_rate, iban, payment, created_at, updated_at)
        VALUES ('rcpt1', ?, 'booked', 'Lieferant AG', 'ER-4711', '2026-09-01', '2026-10-01', 'EUR', 10000, 1900, 11900, 19, 'DE89370400440532013000', 'open', ?, ?)`,
       loc, at0, at0,

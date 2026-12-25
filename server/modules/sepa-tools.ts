@@ -14,7 +14,7 @@ const TOOLS: Tool[] = [
     name: 'ghl_sepa_mandates',
     title: 'SEPA-Mandate auflisten',
     description:
-      'SEPA-Lastschriftmandate des Sub-Accounts: Kontakt, Mandatsreferenz, Art (CORE/B2B, wiederkehrend/einmalig), Status (pending = wartet auf Online-Unterschrift, active, suspended, revoked, expired, used, final), nächster Sequenztyp (FRST/RCUR/OOFF/FNAL), IBAN maskiert, Unterschriftsdatum, letzte Nutzung und Ablauf (36 Monate ohne Einzug). Filter: status (auch "ended"), contact_id, q (Suche).',
+      'SEPA direct debit mandates of the sub-account: contact, mandate reference, type (CORE/B2B, recurring/one-off), status (pending = awaiting online signature, active, suspended, revoked, expired, used, final), next sequence type (FRST/RCUR/OOFF/FNAL), masked IBAN, signature date, last use and expiry (36 months without a collection). Filter: status (also "ended"), contact_id, q (search).',
     inputSchema: { type: 'object', properties: { ...LOC, status: { type: 'string', enum: ['pending', 'active', 'suspended', 'ended'] }, contact_id: { type: 'string' }, q: { type: 'string' } }, additionalProperties: false },
     annotations: RO,
     run: (call, a) => {
@@ -25,9 +25,9 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_sepa_runs',
-    title: 'SEPA-Läufe und offene Lastschriften',
+    title: 'SEPA runs and outstanding direct debits',
     description:
-      'Ohne run_id: Überblick (Gläubiger-ID gesetzt?, Mandate, einziehbare Rechnungen, eingereichte und zurückgegebene Lastschriften) und die letzten Läufe (Lastschrift pain.008 / Überweisung pain.001) mit Status, Fälligkeit, Anzahl und Summe. Mit run_id: ein Lauf mit allen Posten (Rechnung, Betrag, Sequenztyp, Status, Rückgabegrund).',
+      'Without run_id: Overview (Creditor ID set?, mandates, collectable invoices, submitted and returned direct debits) and the most recent runs (direct debit pain.008 / credit transfer pain.001) with status, due date, number and total. With run_id: a run containing all items (invoice, amount, sequence type, status, reason for return).',
     inputSchema: { type: 'object', properties: { ...LOC, run_id: { type: 'string' } }, additionalProperties: false },
     annotations: RO,
     run: async (call, a) => {

@@ -48,6 +48,20 @@ beforeAll(async () => {
   // The app directory and the push relay run only on the operator's cloud instance (PGHL_APP_DIRECTORY / PGHL_PUSH_RELAY); read them from the modules too.
   for (const f of ['server/modules/app-discovery.ts', 'server/modules/push-relay.ts'])
     for (const m of read(f).matchAll(/router\.(get|post|put|patch|delete)\('(\/api\/[^']+)'/g)) routes.push({ method: m[1].toUpperCase(), pattern: m[2] });
+  // Better Auth serves /api/auth/* through a Web Request mount (server/core/app.ts `mounts`), so its routes are not in the router.
+  for (const [method, pattern] of [
+    ['POST', '/api/auth/sign-in/email'],
+    ['POST', '/api/auth/sign-up/email'],
+    ['GET', '/api/auth/get-session'],
+    ['POST', '/api/auth/get-session'],
+    ['POST', '/api/auth/sign-out'],
+    ['POST', '/api/auth/request-password-reset'],
+    ['POST', '/api/auth/reset-password'],
+    ['GET', '/api/auth/reset-password/:token'],
+    ['GET', '/api/auth/verify-email'],
+    ['GET', '/api/auth/organization/list'],
+  ] as [string, string][])
+    routes.push({ method, pattern });
 }, 60_000);
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -216,7 +230,7 @@ describe('documented request fields and event payloads', () => {
     await t.setup();
     key = (await t.api.post('/api/api-keys', { name: 'Vertrag' })).data.key;
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
 
   it('appointments take start_at/end_at as the OpenAPI description says (and start/end as the app sends)', async () => {
     const cal = (await call('POST', '/api/calendars', { name: 'Beratung' })).data;

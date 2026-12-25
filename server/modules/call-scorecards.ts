@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Ctx } from '../core/http.js';
 import type { Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
@@ -8,7 +9,7 @@ import { SCORECARD_TEMPLATES, SCORE_SCHEMA, cleanCriteria, normalise, parseScore
 /**
  * Scorecards for conversations: a checklist of weighted criteria (yes/no or 1–5) per kind of conversation. The AI assistant
  * pre-scores a conversation against it with a reason and a quote for every criterion; a manager looks at it, corrects single
- * scores and adds a comment ("Prüfung"). The result of a criterion is the manager's score when there is one, else the AI's; the
+ * scores and adds a comment ("Examination"). The result of a criterion is the manager's score when there is one, else the AI's; the
  * total is the weighted share of the points in percent. The report shows the average per criterion and per person.
  */
 
@@ -65,13 +66,13 @@ export const callScorecardsModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
-    const card = (locationId: string, key: string): CardRow | undefined => parseJson(db.get<any>('SELECT * FROM call_scorecards WHERE id = ? AND location_id = ?', key, locationId), ['criteria']);
-    const scoreRow = (locationId: string, key: string): ScoreRow | undefined => parseJson(db.get<any>('SELECT * FROM call_scores WHERE id = ? AND location_id = ?', key, locationId), ['ai_scores', 'review']);
-    const cardOut = (c: CardRow) => ({ id: c.id, name: c.name, description: c.description, criteria: c.criteria, active: !!c.active, scored: db.get<{ n: number }>('SELECT COUNT(*) n FROM call_scores WHERE scorecard_id = ?', c.id)!.n, created_at: c.created_at });
+    const card = async (locationId: string, key: string): Promise<CardRow | undefined> => parseJson((await db.get<any>('SELECT * FROM call_scorecards WHERE id = ? AND location_id = ?', key, locationId)), ['criteria']);
+    const scoreRow = async (locationId: string, key: string): Promise<ScoreRow | undefined> => parseJson((await db.get<any>('SELECT * FROM call_scores WHERE id = ? AND location_id = ?', key, locationId)), ['ai_scores', 'review']);
+    const cardOut = async (c: CardRow) => ({ id: c.id, name: c.name, description: c.description, criteria: c.criteria, active: !!c.active, scored: (await db.get<{ n: number }>('SELECT COUNT(*) n FROM call_scores WHERE scorecard_id = ?', c.id))!.n, created_at: c.created_at });
 
     /** What counts per criterion: the manager's score, else the AI's. */
     const finals = (c: Criterion[], s: Pick<ScoreRow, 'ai_scores' | 'review'>) => Object.fromEntries(c.map((k) => [k.id, s.review[k.id] && 'score' in s.review[k.id] ? s.review[k.id].score : (s.ai_scores[k.id]?.score ?? null)]));
-    const scoreOut = (s: ScoreRow, c: CardRow) => {
+    const scoreOut = async (s: ScoreRow, c: CardRow) => {
       const final = finals(c.criteria, s);
       return {
         id: s.id,
@@ -83,7 +84,7 @@ export const callScorecardsModule: Module = {
         final_total: s.final_total,
         comment: s.comment,
         reviewer_id: s.reviewer_id,
-        reviewer_name: s.reviewer_id ? (db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', s.reviewer_id)?.name ?? '') : '',
+        reviewer_name: s.reviewer_id ? ((await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', s.reviewer_id))?.name ?? '') : '',
         reviewed_at: s.reviewed_at,
         ai_error: s.ai_error,
         criteria: c.criteria.map((k) => ({ ...k, ai: s.ai_scores[k.id] ?? null, review: s.review[k.id] ?? null, final: final[k.id] ?? null })),
@@ -93,15 +94,15 @@ export const callScorecardsModule: Module = {
 
     // --- cards ------------------------------------------------------------------------------------------------------------
     router.get('/api/call-scorecards/templates', 'location', () => SCORECARD_TEMPLATES);
-    router.get('/api/call-scorecards', 'location', (ctx) => db.all<any>('SELECT * FROM call_scorecards WHERE location_id = ? ORDER BY name', ctx.locationId).map((r) => cardOut(parseJson(r, ['criteria']))));
-    router.post('/api/call-scorecards', 'location', (ctx) => {
+    router.get('/api/call-scorecards', 'location', async (ctx) => (await asyncMap((await db.all<any>('SELECT * FROM call_scorecards WHERE location_id = ? ORDER BY name', ctx.locationId)), (r) => cardOut(parseJson(r, ['criteria'])))));
+    router.post('/api/call-scorecards', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const row = { id: id(), location_id: ctx.locationId, name: str(b.name, 'Name', { required: true, max: 80 }), description: str(b.description, 'Description', { max: 400 }), criteria: cleanCriteria(b.criteria), active: 1, created_at: now(), updated_at: now() };
-      db.insert('call_scorecards', row);
-      return cardOut(card(ctx.locationId, row.id)!);
+      await db.insert('call_scorecards', row);
+      return cardOut((await card(ctx.locationId, row.id))!);
     });
-    router.put('/api/call-scorecards/:id', 'location', (ctx) => {
-      const c = card(ctx.locationId, ctx.params.id);
+    router.put('/api/call-scorecards/:id', 'location', async (ctx) => {
+      const c = (await card(ctx.locationId, ctx.params.id));
       if (!c) throw notFound('Scorecard not found');
       const b = ctx.body ?? {};
       const patch: Record<string, unknown> = { updated_at: now() };
@@ -112,69 +113,68 @@ export const callScorecardsModule: Module = {
         const next = cleanCriteria(b.criteria);
         patch.criteria = next;
         // Scored conversations keep their results; criteria that no longer exist drop out of the totals.
-        for (const s of db.all<any>('SELECT * FROM call_scores WHERE scorecard_id = ?', c.id).map((r) => parseJson(r, ['ai_scores', 'review']) as ScoreRow)) {
-          db.run('UPDATE call_scores SET ai_total = ?, final_total = ?, updated_at = ? WHERE id = ?', scoreTotal(next, Object.fromEntries(next.map((k) => [k.id, s.ai_scores[k.id]?.score ?? null]))), scoreTotal(next, finals(next, s)), now(), s.id);
+        for (const s of (await db.all<any>('SELECT * FROM call_scores WHERE scorecard_id = ?', c.id)).map((r) => parseJson(r, ['ai_scores', 'review']) as ScoreRow)) {
+          await db.run('UPDATE call_scores SET ai_total = ?, final_total = ?, updated_at = ? WHERE id = ?', scoreTotal(next, Object.fromEntries(next.map((k) => [k.id, s.ai_scores[k.id]?.score ?? null]))), scoreTotal(next, finals(next, s)), now(), s.id);
         }
       }
-      db.update('call_scorecards', c.id, patch, ctx.locationId);
-      return cardOut(card(ctx.locationId, c.id)!);
+      await db.update('call_scorecards', c.id, patch, ctx.locationId);
+      return cardOut((await card(ctx.locationId, c.id))!);
     });
-    router.delete('/api/call-scorecards/:id', 'location', (ctx) => {
-      const c = card(ctx.locationId, ctx.params.id);
+    router.delete('/api/call-scorecards/:id', 'location', async (ctx) => {
+      const c = (await card(ctx.locationId, ctx.params.id));
       if (!c) throw notFound('Scorecard not found');
-      db.run('DELETE FROM call_scorecards WHERE id = ?', c.id);
-      db.run(`UPDATE call_intel_settings SET data = json_set(data, '$.default_scorecard_id', '') WHERE location_id = ? AND json_extract(data, '$.default_scorecard_id') = ?`, ctx.locationId, c.id);
+      await db.run('DELETE FROM call_scorecards WHERE id = ?', c.id);
+      await db.run(`UPDATE call_intel_settings SET data = json_set(data, '$.default_scorecard_id', '') WHERE location_id = ? AND json_extract(data, '$.default_scorecard_id') = ?`, ctx.locationId, c.id);
       return { ok: true };
     });
 
     // --- scoring ------------------------------------------------------------------------------------------------------------
     /** The AI scores one conversation against a card (again: the manager's review stays and only the AI part changes). */
     async function score(locationId: string, intelId: string, scorecardId: string): Promise<ScoreRow> {
-      const c = card(locationId, scorecardId);
+      const c = (await card(locationId, scorecardId));
       if (!c || !c.active) throw notFound('Scorecard not found');
-      const intel = db.get<{ id: string; transcript: string; separated: number; status: string; contact_id: string | null }>('SELECT id, transcript, separated, status, contact_id FROM call_intel WHERE id = ? AND location_id = ?', intelId, locationId);
+      const intel = (await db.get<{ id: string; transcript: string; separated: number; status: string; contact_id: string | null }>('SELECT id, transcript, separated, status, contact_id FROM call_intel WHERE id = ? AND location_id = ?', intelId, locationId));
       if (!intel) throw notFound('Analysis not found');
       if (intel.status !== 'done' || !intel.transcript) throw bad('This conversation has not been analysed yet');
-      const problem: string | null = app.services.aiReady ? app.services.aiReady(locationId) : 'The AI assistant module is missing.';
+      const problem: string | null = app.services.aiReady ? (await app.services.aiReady(locationId)) : 'The AI assistant module is missing.';
       if (problem || !app.services.aiRun) throw new HttpError(409, problem || 'The AI assistant is missing');
       const res = await app.services.aiRun({ locationId, purpose: 'call_intel', user: scorePrompt({ transcript: intel.transcript, criteria: c.criteria, name: c.name, separated: !!intel.separated }), schema: SCORE_SCHEMA, maxTokens: 2500, contactId: intel.contact_id });
       const parsed = parseScores(res.text, c.criteria);
       if (!parsed.ok) throw new HttpError(502, `The AI reply was not usable: ${parsed.error}`);
       const ai = parsed.value;
       const aiTotal = scoreTotal(c.criteria, Object.fromEntries(c.criteria.map((k) => [k.id, ai[k.id]?.score ?? null])));
-      const existing = db.get<any>('SELECT * FROM call_scores WHERE intel_id = ? AND scorecard_id = ?', intelId, scorecardId);
+      const existing = (await db.get<any>('SELECT * FROM call_scores WHERE intel_id = ? AND scorecard_id = ?', intelId, scorecardId));
       if (existing) {
         const e = parseJson(existing, ['ai_scores', 'review']) as ScoreRow;
-        db.run('UPDATE call_scores SET ai_scores = ?, ai_total = ?, final_total = ?, ai_error = \'\', updated_at = ? WHERE id = ?', JSON.stringify(ai), aiTotal, scoreTotal(c.criteria, finals(c.criteria, { ai_scores: ai, review: e.review })), now(), e.id);
-        return scoreRow(locationId, e.id)!;
+        await db.run('UPDATE call_scores SET ai_scores = ?, ai_total = ?, final_total = ?, ai_error = \'\', updated_at = ? WHERE id = ?', JSON.stringify(ai), aiTotal, scoreTotal(c.criteria, finals(c.criteria, { ai_scores: ai, review: e.review })), now(), e.id);
+        return (await scoreRow(locationId, e.id))!;
       }
       const row = { id: id(), location_id: locationId, intel_id: intelId, scorecard_id: scorecardId, status: 'ai', ai_scores: ai, review: {}, ai_total: aiTotal, final_total: aiTotal, created_at: now(), updated_at: now() };
-      db.insert('call_scores', row);
-      return scoreRow(locationId, row.id)!;
+      await db.insert('call_scores', row);
+      return (await scoreRow(locationId, row.id))!;
     }
     app.services.callScorecards = { score };
 
     router.post('/api/call-intel/:id/scores', 'location', async (ctx) => {
       const sid = str(ctx.body?.scorecard_id, 'Scorecard', { required: true, max: 64 });
       const s = await score(ctx.locationId, ctx.params.id, sid);
-      return scoreOut(s, card(ctx.locationId, sid)!);
+      return scoreOut(s, (await card(ctx.locationId, sid))!);
     });
-    router.get('/api/call-intel/:id/scores', 'location', (ctx) => {
-      if (!db.get('SELECT 1 FROM call_intel WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)) throw notFound('Analysis not found');
-      return db
-        .all<any>('SELECT * FROM call_scores WHERE intel_id = ? AND location_id = ? ORDER BY created_at', ctx.params.id, ctx.locationId)
-        .map((r) => parseJson(r, ['ai_scores', 'review']) as ScoreRow)
-        .map((s) => scoreOut(s, card(ctx.locationId, s.scorecard_id)!))
+    router.get('/api/call-intel/:id/scores', 'location', async (ctx) => {
+      if (!(await db.get('SELECT 1 FROM call_intel WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId))) throw notFound('Analysis not found');
+      return (await asyncMap((await db
+        .all<any>('SELECT * FROM call_scores WHERE intel_id = ? AND location_id = ? ORDER BY created_at', ctx.params.id, ctx.locationId))
+        .map((r) => parseJson(r, ['ai_scores', 'review']) as ScoreRow), async (s) => scoreOut(s, (await card(ctx.locationId, s.scorecard_id))!)))
         .filter(Boolean);
     });
 
     /** Managers: administrators and people with the settings area review scores. */
     const mayReview = (ctx: Ctx) => !!ctx.user && (ctx.user.role === 'admin' || ctx.user.permissions === null || ctx.user.permissions.includes('settings'));
-    router.put('/api/call-intel/:id/scores/:sid/review', 'location', (ctx) => {
+    router.put('/api/call-intel/:id/scores/:sid/review', 'location', async (ctx) => {
       if (!mayReview(ctx)) throw new HttpError(403, 'Only administrators and people with settings access may review scores');
-      const s = scoreRow(ctx.locationId, ctx.params.sid);
+      const s = (await scoreRow(ctx.locationId, ctx.params.sid));
       if (!s || s.intel_id !== ctx.params.id) throw notFound('Score not found');
-      const c = card(ctx.locationId, s.scorecard_id)!;
+      const c = (await card(ctx.locationId, s.scorecard_id))!;
       const b = ctx.body ?? {};
       const review: ScoreRow['review'] = { ...s.review };
       if (b.scores !== undefined) {
@@ -193,18 +193,18 @@ export const callScorecardsModule: Module = {
       }
       const comment = b.comment !== undefined ? str(b.comment, 'Comment', { max: 2000 }) : s.comment;
       const total = scoreTotal(c.criteria, finals(c.criteria, { ai_scores: s.ai_scores, review }));
-      db.run(`UPDATE call_scores SET review = ?, comment = ?, final_total = ?, status = 'reviewed', reviewer_id = ?, reviewed_at = ?, updated_at = ? WHERE id = ?`, JSON.stringify(review), comment, total, ctx.user!.id, now(), now(), s.id);
+      await db.run(`UPDATE call_scores SET review = ?, comment = ?, final_total = ?, status = 'reviewed', reviewer_id = ?, reviewed_at = ?, updated_at = ? WHERE id = ?`, JSON.stringify(review), comment, total, ctx.user!.id, now(), now(), s.id);
       app.events.emit(ctx.locationId, 'call.scored', { intelId: s.intel_id, scorecardId: s.scorecard_id, total, reviewer: ctx.user!.id });
-      return scoreOut(scoreRow(ctx.locationId, s.id)!, c);
+      return (await scoreOut((await scoreRow(ctx.locationId, s.id))!, c));
     });
 
     /** Average per criterion and per person over a period – who needs coaching on what. */
-    router.get('/api/call-scorecards/:id/report', 'location', (ctx) => {
-      const c = card(ctx.locationId, ctx.params.id);
+    router.get('/api/call-scorecards/:id/report', 'location', async (ctx) => {
+      const c = (await card(ctx.locationId, ctx.params.id));
       if (!c) throw notFound('Scorecard not found');
       const days = Math.min(Math.max(1, num(ctx.query.get('days'), 30)), 365);
-      const rows = db
-        .all<any>(`SELECT s.*, i.user_id, i.title FROM call_scores s JOIN call_intel i ON i.id = s.intel_id WHERE s.scorecard_id = ? AND s.location_id = ? AND s.created_at >= ?`, c.id, ctx.locationId, new Date(Date.now() - days * 864e5).toISOString())
+      const rows = (await db
+        .all<any>(`SELECT s.*, i.user_id, i.title FROM call_scores s JOIN call_intel i ON i.id = s.intel_id WHERE s.scorecard_id = ? AND s.location_id = ? AND s.created_at >= ?`, c.id, ctx.locationId, new Date(Date.now() - days * 864e5).toISOString()))
         .map((r) => ({ ...(parseJson(r, ['ai_scores', 'review']) as ScoreRow), user_id: r.user_id as string | null }));
       const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null);
       const perCriterion = c.criteria.map((k) => {
@@ -220,7 +220,7 @@ export const callScorecardsModule: Module = {
         reviewed: rows.filter((s) => s.status === 'reviewed').length,
         avg_total: avg(rows.map((s) => s.final_total).filter((x): x is number => x !== null)),
         criteria: perCriterion,
-        people: [...people].map(([uid, v]) => ({ user_id: uid || null, name: uid ? (db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', uid)?.name ?? '') : '(unbekannt)', scored: v.length, avg_total: avg(v) })).sort((a, b) => (b.avg_total ?? 0) - (a.avg_total ?? 0)),
+        people: (await asyncMap([...people], async ([uid, v]) => ({ user_id: uid || null, name: uid ? ((await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', uid))?.name ?? '') : '(unbekannt)', scored: v.length, avg_total: avg(v) }))).sort((a, b) => (b.avg_total ?? 0) - (a.avg_total ?? 0)),
       };
     });
   },

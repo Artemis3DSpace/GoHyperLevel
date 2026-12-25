@@ -145,17 +145,17 @@ let me = '';
 let member: Call;
 let noDeals: Call;
 
-const ask = (body: object, loc = A) => t.api.post('/api/focus/ask', body, { 'x-location-id': loc });
+const ask = async (body: object, loc = A) => (await t.api.post('/api/focus/ask', body, { 'x-location-id': loc }));
 const tile = (r: any, type: string, entity?: string) => (r.data.tiles as any[]).find((x) => x.type === type && (!entity || x.config.entity === entity));
-const addAiCalls = (n: number, userId = me, loc = A) => {
-  for (let i = 0; i < n; i++) t.app.db.insert('ai_calls', { id: `f${i}-${Math.random()}`, location_id: loc, purpose: 'focus', model: 'm', status: 'ok', input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_micros: 0, ms: 1, user_id: userId, error: '', created_at: new Date().toISOString() });
+const addAiCalls = async (n: number, userId = me, loc = A) => {
+  for (let i = 0; i < n; i++) await t.app.db.insert('ai_calls', { id: `f${i}-${Math.random()}`, location_id: loc, purpose: 'focus', model: 'm', status: 'ok', input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_micros: 0, ms: 1, user_id: userId, error: '', created_at: new Date().toISOString() });
 };
 
 beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
   A = t.api.location;
-  me = t.app.db.get<{ id: string }>("SELECT id FROM users WHERE email = 'chef@example.com'")!.id;
+  me = (await t.app.db.get<{ id: string }>("SELECT id FROM users WHERE email = 'chef@example.com'"))!.id;
   B = (await t.api.post('/api/locations', { name: 'Zweite Firma' })).data.id;
   const realReady = t.app.services.aiReady;
   t.app.services.aiReady = (loc: string) => (aiOn ? null : realReady(loc));
@@ -181,13 +181,13 @@ beforeAll(async () => {
   noDeals = client(t.base, { 'x-pghl': '1' });
   await noDeals('POST', '/api/auth/login', { email: 'ohne-deals@example.com', password: 'passwort-12345' });
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
-beforeEach(() => {
+beforeEach(async () => {
   calls = [];
   answers = [];
   aiOn = false;
-  t.app.db.run("DELETE FROM ai_calls WHERE purpose = 'focus'");
+  await t.app.db.run("DELETE FROM ai_calls WHERE purpose = 'focus'");
 });
 
 describe('POST /api/focus/ask without AI', () => {
@@ -223,14 +223,14 @@ describe('POST /api/focus/ask without AI', () => {
   });
 
   it('offers the agent for an action and changes nothing at all', async () => {
-    const count = () => t.app.db.get<{ n: number }>('SELECT (SELECT COUNT(*) FROM opportunities) + (SELECT COUNT(*) FROM contacts) + (SELECT COUNT(*) FROM tasks) + (SELECT COUNT(*) FROM messages) + (SELECT COUNT(*) FROM audit_log) + (SELECT COUNT(*) FROM boards) AS n')!.n;
-    const before = count();
+    const count = async () => (await t.app.db.get<{ n: number }>('SELECT (SELECT COUNT(*) FROM opportunities) + (SELECT COUNT(*) FROM contacts) + (SELECT COUNT(*) FROM tasks) + (SELECT COUNT(*) FROM messages) + (SELECT COUNT(*) FROM audit_log) + (SELECT COUNT(*) FROM boards) AS n'))!.n;
+    const before = (await count());
     const r = await ask({ text: 'Schick eine Mail an Anna Müller' });
     expect(r.data.action).toBe('Schick eine Mail an Anna Müller');
     expect(r.data.say).toContain('HyperLevel Agent');
     await ask({ text: 'Was ist überfällig?' });
     await t.api.get(`/api/focus/ask?text=${encodeURIComponent('Offene Deals')}`);
-    expect(count()).toBe(before);
+    expect((await count())).toBe(before);
   });
 
   it('keeps questions within bounds', async () => {
@@ -316,14 +316,14 @@ describe('with AI (faked model)', () => {
 describe('limits', () => {
   it('answers by the rules once the hourly AI limit is used up – per person', async () => {
     aiOn = true;
-    addAiCalls(40);
+    await addAiCalls(40);
     const r = await ask({ text: 'Offene Deals' });
     expect(r.data).toMatchObject({ source: 'rules', note: 'limit' });
     expect(calls).toHaveLength(0);
     expect((await t.api.get('/api/focus/status')).data).toMatchObject({ ai: false, used: 40 });
     // somebody else's questions do not count for me
-    t.app.db.run("DELETE FROM ai_calls WHERE purpose = 'focus'");
-    addAiCalls(40, 'jemand-anderes');
+    await t.app.db.run("DELETE FROM ai_calls WHERE purpose = 'focus'");
+    await addAiCalls(40, 'jemand-anderes');
     answers.push({ say: 'Deine Deals.', action: '', tiles: [{ type: 'kpi', title: '', config_json: '{"preset":"open_deals"}' }] });
     expect((await ask({ text: 'Offene Deals' })).data.source).toBe('ai');
   });

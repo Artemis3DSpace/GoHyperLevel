@@ -1,6 +1,9 @@
+import { asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { HttpError, type Ctx, type User } from '../core/http.js';
 import type { Param } from '../core/db.js';
+import { sql } from 'drizzle-orm';
+import type { PostgresContract } from '../core/postgres.js';
 
 /**
  * Record-level access (docs/sales.md): which contacts, companies, deals, tasks and conversations a person may see – everything,
@@ -69,8 +72,8 @@ export type Who = { locationId: string; user?: User; via?: Ctx['via'] };
 
 const cache = new WeakMap<object, Resolved | null>();
 
-export function settingsOf(app: App, locationId: string): { enabled: boolean; unassigned_visible: boolean } {
-  const r = app.db.get<{ enabled: number; unassigned: string }>('SELECT enabled, unassigned FROM record_access_settings WHERE location_id = ?', locationId);
+export async function settingsOf(app: App, locationId: string): Promise<{ enabled: boolean; unassigned_visible: boolean }> {
+  const r = (await app.db.get<{ enabled: number; unassigned: string }>('SELECT enabled, unassigned FROM record_access_settings WHERE location_id = ?', locationId));
   return { enabled: !!r?.enabled, unassigned_visible: (r?.unassigned ?? 'show') !== 'hide' };
 }
 
@@ -100,55 +103,27 @@ export const cleanRuleSet = (v: any): RuleSet => {
 };
 
 /** The ids of the person's teams (in this sub-account). */
-export function teamsOf(app: App, locationId: string, userId: string): string[] {
-  return app.db
-    .all<{ team_id: string }>('SELECT m.team_id FROM sales_team_members m JOIN sales_teams t ON t.id = m.team_id WHERE t.location_id = ? AND m.user_id = ?', locationId, userId)
+export async function teamsOf(app: App, locationId: string, userId: string): Promise<string[]> {
+  return (await app.db
+    .all<{ team_id: string }>('SELECT m.team_id FROM sales_team_members m JOIN sales_teams t ON t.id = m.team_id WHERE t.location_id = ? AND m.user_id = ?', locationId, userId))
     .map((r) => r.team_id);
 }
 
 /** Everybody who shares a team with the person (including themselves). */
-export function teammatesOf(app: App, locationId: string, userId: string): string[] {
-  const teams = teamsOf(app, locationId, userId);
+export async function teammatesOf(app: App, locationId: string, userId: string): Promise<string[]> {
+  const teams = (await teamsOf(app, locationId, userId));
   const set = new Set<string>([userId]);
-  if (teams.length) for (const r of app.db.all<{ user_id: string }>(`SELECT DISTINCT user_id FROM sales_team_members WHERE team_id IN (${teams.map(() => '?').join(',')})`, ...teams)) set.add(r.user_id);
+  if (teams.length) for (const r of (await app.db.all<{ user_id: string }>(`SELECT DISTINCT user_id FROM sales_team_members WHERE team_id IN (${teams.map(() => '?').join(',')})`, ...teams))) set.add(r.user_id);
   return [...set];
 }
 
 const rank: Record<Level, number> = { own: 0, team: 1, all: 2 };
+type RuleRow = { subject_type: string; levels: string; hidden: string };
 
-/**
- * The rules that apply to a request, or null when nothing is narrowed (rules off, an admin, a key or the MCP endpoint,
- * or a member whose rules all say "alle"). The rule of the person beats the rules of their teams (the most generous
- * one counts), which beat the default.
- */
-export function resolve(app: App, who: Who): Resolved | null {
-  const key = who as object;
-  if (cache.has(key)) return cache.get(key)!;
-  const out = resolveUncached(app, who);
-  cache.set(key, out);
-  return out;
-}
-
-function resolveUncached(app: App, who: Who): Resolved | null {
-  const u = who.user;
-  if (!u || u.role === 'admin' || !who.locationId) return null;
-  // Keys act for the sub-account, not for a person. Everything that acts for a member – the browser, the app, the HyperLevel Agent
-  // working for them, an AI app they connected – follows their rules.
-  if (who.via === 'api_key' || who.via === 'agency_key') return null;
-  const s = settingsOf(app, who.locationId);
-  if (!s.enabled) return null;
-  const teams = teamsOf(app, who.locationId, u.id);
-  const rows = app.db.all<{ subject_type: string; subject_id: string; levels: string; hidden: string }>(
-    `SELECT subject_type, subject_id, levels, hidden FROM record_access_rules
-     WHERE location_id = ? AND (subject_type = 'default' OR (subject_type = 'user' AND subject_id = ?)${teams.length ? ` OR (subject_type = 'team' AND subject_id IN (${teams.map(() => '?').join(',')}))` : ''})`,
-    who.locationId,
-    u.id,
-    ...teams,
-  );
+/** One policy-combination algorithm shared by SQLite and experimental PostgreSQL reads. */
+function combineRules(rows: RuleRow[]) {
   const sets = (type: string) => rows.filter((r) => r.subject_type === type).map((r) => cleanRuleSet({ levels: parseJson(r.levels, {}), hidden: parseJson(r.hidden, {}) }));
-  const def = sets('default')[0];
-  const own = sets('user')[0];
-  const team = sets('team');
+  const def = sets('default')[0], own = sets('user')[0], team = sets('team');
   const levels = {} as Record<Entity, Level>;
   const hidden = {} as Record<Entity, Set<string>>;
   for (const e of ENTITIES) {
@@ -156,22 +131,99 @@ function resolveUncached(app: App, who: Who): Resolved | null {
     let hide: string[] | undefined = own?.hidden[e];
     const t = team.filter((x) => x.levels[e]);
     if (!level && t.length) level = t.map((x) => x.levels[e]!).sort((a, b) => rank[b] - rank[a])[0];
-    // Of the person's teams only those that say something about this record type count (a team rule that only sets a level leaves the
-    // hidden fields of the default alone); a field stays hidden when every one of them hides it – the most generous team wins.
     const said = team.map((x) => x.hidden[e]).filter((l): l is string[] => !!l);
     if (hide === undefined && said.length) hide = said.reduce((a, b) => a.filter((k) => b.includes(k)));
     levels[e] = level ?? def?.levels[e] ?? 'all';
     hidden[e] = new Set(hide ?? def?.hidden[e] ?? []);
   }
-  const narrowed = ENTITIES.some((e) => levels[e] !== 'all' || hidden[e].size > 0);
+  return { levels, hidden, narrowed: ENTITIES.some((e) => levels[e] !== 'all' || hidden[e].size > 0) };
+}
+
+/**
+ * The rules that apply to a request, or null when nothing is narrowed (rules off, an admin, a key or the MCP endpoint,
+ * or a member whose rules all say "alle"). The rule of the person beats the rules of their teams (the most generous
+ * one counts), which beat the default.
+ */
+export async function resolve(app: App, who: Who): Promise<Resolved | null> {
+  const key = who as object;
+  if (cache.has(key)) return cache.get(key)!;
+  const out = (await resolveUncached(app, who));
+  cache.set(key, out);
+  return out;
+}
+
+async function resolveUncached(app: App, who: Who): Promise<Resolved | null> {
+  const u = who.user;
+  if (!u || u.role === 'admin' || !who.locationId) return null;
+  // Keys act for the sub-account, not for a person. Everything that acts for a member – the browser, the app, the HyperLevel Agent
+  // working for them, an AI app they connected – follows their rules.
+  if (who.via === 'api_key' || who.via === 'agency_key') return null;
+  const s = (await settingsOf(app, who.locationId));
+  if (!s.enabled) return null;
+  const teams = (await teamsOf(app, who.locationId, u.id));
+  const rows = (await app.db.all<{ subject_type: string; subject_id: string; levels: string; hidden: string }>(
+    `SELECT subject_type, subject_id, levels, hidden FROM record_access_rules
+     WHERE location_id = ? AND (subject_type = 'default' OR (subject_type = 'user' AND subject_id = ?)${teams.length ? ` OR (subject_type = 'team' AND subject_id IN (${teams.map(() => '?').join(',')}))` : ''})`,
+    who.locationId,
+    u.id,
+    ...teams,
+  ));
+  const { levels, hidden, narrowed } = combineRules(rows);
   if (!narrowed) return null;
-  const planner = !!app.db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'pm_assignees'`);
-  return { userId: u.id, locationId: who.locationId, levels, hidden, teamIds: teammatesOf(app, who.locationId, u.id), unassignedVisible: s.unassigned_visible, narrowed, planner };
+  const planner = !!(await app.db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'pm_assignees'`));
+  return { userId: u.id, locationId: who.locationId, levels, hidden, teamIds: (await teammatesOf(app, who.locationId, u.id)), unassignedVisible: s.unassigned_visible, narrowed, planner };
+}
+
+/** PostgreSQL policy read for the restricted Contacts experiment, intersected with SQLite policy. */
+export async function resolvePostgresContacts(pg: PostgresContract, schema: string, who: Who): Promise<Resolved | null> {
+  const u = who.user;
+  if (!u || u.role === 'admin' || !who.locationId || who.via === 'api_key' || who.via === 'agency_key') return null;
+  const settingsTable = sql`${sql.identifier(schema)}.${sql.identifier('record_access_settings')}`;
+  const rulesTable = sql`${sql.identifier(schema)}.${sql.identifier('record_access_rules')}`;
+  const teamsTable = sql`${sql.identifier(schema)}.${sql.identifier('sales_teams')}`;
+  const membersTable = sql`${sql.identifier(schema)}.${sql.identifier('sales_team_members')}`;
+  const settings = await pg.get(sql`SELECT enabled, unassigned FROM ${settingsTable} WHERE location_id = ${who.locationId}`);
+  if (!settings) return null;
+  if (settings.enabled !== 0 && settings.enabled !== 1 && settings.enabled !== '0' && settings.enabled !== '1') throw new HttpError(403, 'Invalid PostgreSQL access settings');
+  if (settings.unassigned !== 'show' && settings.unassigned !== 'hide') throw new HttpError(403, 'Invalid PostgreSQL access settings');
+  if (Number(settings.enabled) === 0) return null;
+  const teamRows = await pg.all(sql`SELECT m.team_id FROM ${membersTable} m JOIN ${teamsTable} t ON t.id = m.team_id WHERE t.location_id = ${who.locationId} AND m.user_id = ${u.id}`);
+  if (teamRows.some(row => typeof row.team_id !== 'string')) throw new HttpError(403, 'Invalid PostgreSQL team membership');
+  const teamIds = teamRows.map(row => String(row.team_id));
+  const teamCondition = teamIds.length ? sql` OR (subject_type = 'team' AND subject_id IN (${sql.join(teamIds.map(id => sql`${id}`), sql`, `)}))` : sql``;
+  const raw = await pg.all(sql`SELECT subject_type, levels, hidden FROM ${rulesTable} WHERE location_id = ${who.locationId} AND (subject_type = 'default' OR (subject_type = 'user' AND subject_id = ${u.id})${teamCondition})`);
+  if (raw.some(row => typeof row.subject_type !== 'string' || typeof row.levels !== 'string' || typeof row.hidden !== 'string')) throw new HttpError(403, 'Invalid PostgreSQL access rules');
+  const rows: RuleRow[] = raw.map(row => ({subject_type:String(row.subject_type), levels:String(row.levels), hidden:String(row.hidden)}));
+  for (const row of rows) for (const [kind, value] of [['levels', row.levels], ['hidden', row.hidden]] as const) {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid');
+      for (const [key, setting] of Object.entries(parsed)) {
+        const entity = ENTITIES.find(item => item === key);
+        if (!entity) throw new Error('invalid');
+        if (kind === 'levels' && (typeof setting !== 'string' || !LEVELS.some(level => level === setting))) throw new Error('invalid');
+        if (kind === 'hidden' && (!Array.isArray(setting) || !setting.every(item => typeof item === 'string' && (HIDEABLE[entity].some(field => field.key === item) || ((entity === 'contacts' || entity === 'companies') && /^custom\.[a-z0-9_]{1,60}$/.test(item)))))) throw new Error('invalid');
+      }
+    } catch { throw new HttpError(403, 'Invalid PostgreSQL access rules'); }
+  }
+  const { levels, hidden, narrowed } = combineRules(rows);
+  if (!narrowed) return null;
+  const people = teamIds.length ? await pg.all(sql`SELECT DISTINCT user_id FROM ${membersTable} WHERE team_id IN (${sql.join(teamIds.map(id => sql`${id}`), sql`, `)})`) : [];
+  if (people.some(row => typeof row.user_id !== 'string')) throw new HttpError(403, 'Invalid PostgreSQL team member');
+  return { userId:u.id, locationId:who.locationId, levels, hidden, narrowed, planner:false, teamIds:[...new Set([u.id, ...people.map(row => String(row.user_id))])], unassignedVisible:settings.unassigned !== 'hide' };
 }
 
 /** Does this person see only part of the records of this type (or fields of them hidden)? */
 export const isNarrowed = (r: Resolved | null, e: Entity): r is Resolved => !!r && (r.levels[e] !== 'all' || r.hidden[e].size > 0);
 export const limits = (r: Resolved | null, e: Entity): r is Resolved => !!r && r.levels[e] !== 'all';
+
+/** PostgreSQL equivalent of the Contacts scope; callers intersect policies from both stores. */
+export function postgresContactScope(r: Resolved | null) {
+  if (!limits(r, 'contacts')) return undefined;
+  const ids = r.levels.contacts === 'own' ? [r.userId] : r.teamIds;
+  const owner = ids.length ? sql`contacts.assigned_to IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)})` : sql`FALSE`;
+  return r.unassignedVisible ? sql`(${owner} OR contacts.assigned_to IS NULL OR contacts.assigned_to = '')` : sql`(${owner})`;
+}
 
 /** The tables and aliases the clauses are written for (`alias` is the table's alias in the query that gets the clause). */
 export const TABLE: Record<Entity, { table: string; alias: string }> = {
@@ -227,8 +279,8 @@ export function contactScopeClause(r: Resolved | null, column: string): { sql: s
 }
 
 /** Clause for a query across several sub-accounts (the mobile API): each sub-account has its own rules. */
-export function scopeClauseFor(app: App, who: Omit<Who, 'locationId'>, locationIds: string[], e: Entity, alias: string = TABLE[e].alias, locationColumn = `${alias}.location_id`): { sql: string; params: Param[] } | undefined {
-  const per = locationIds.map((id) => ({ id, clause: scopeClause(resolve(app, { ...who, locationId: id }), e, alias) }));
+export async function scopeClauseFor(app: App, who: Omit<Who, 'locationId'>, locationIds: string[], e: Entity, alias: string = TABLE[e].alias, locationColumn = `${alias}.location_id`): Promise<{ sql: string; params: Param[] } | undefined> {
+  const per = (await asyncMap(locationIds, async (id) => ({ id, clause: scopeClause((await resolve(app, { ...who, locationId: id })), e, alias) })));
   const limited = per.filter((p) => p.clause);
   if (!limited.length) return undefined;
   const free = per.filter((p) => !p.clause).map((p) => p.id);
@@ -246,19 +298,19 @@ export function scopeClauseFor(app: App, who: Omit<Who, 'locationId'>, locationI
 }
 
 /** Does the record (by id) pass? A record that does not exist passes – the route answers "not found" itself. */
-export function permits(app: App, r: Resolved | null, e: Entity, recordId: string): boolean {
+export async function permits(app: App, r: Resolved | null, e: Entity, recordId: string): Promise<boolean> {
   if (!limits(r, e)) return true;
   const { table, alias } = TABLE[e];
-  const exists = app.db.get(`SELECT 1 AS x FROM ${table} ${alias} WHERE ${alias}.id = ? AND ${alias}.location_id = ?`, recordId, r.locationId);
+  const exists = (await app.db.get(`SELECT 1 AS x FROM ${table} ${alias} WHERE ${alias}.id = ? AND ${alias}.location_id = ?`, recordId, r.locationId));
   if (!exists) return true;
   const c = scopeClause(r, e)!;
-  return !!app.db.get(`SELECT 1 AS x FROM ${table} ${alias} WHERE ${alias}.id = ? AND ${alias}.location_id = ? AND ${c.sql}`, recordId, r.locationId, ...c.params);
+  return !!(await app.db.get(`SELECT 1 AS x FROM ${table} ${alias} WHERE ${alias}.id = ? AND ${alias}.location_id = ? AND ${c.sql}`, recordId, r.locationId, ...c.params));
 }
 
 export const permitsContact = (app: App, r: Resolved | null, contactId: string) => permits(app, r, 'contacts', contactId);
 
 /** Throws 404 – the same answer as for a record that does not exist – when the person may not open it. */
-export function denyUnless(ok: boolean, what = 'Nicht gefunden'): void {
+export function denyUnless(ok: boolean, what = 'Not found'): void {
   if (!ok) throw new HttpError(404, what);
 }
 
@@ -343,29 +395,29 @@ export const defaultOwner = (r: Resolved | null, e: Entity): string | undefined 
  * A new contact (or a deal that creates one) must not merge into a contact the person may not open: the upsert by e-mail or
  * phone would hand that contact's data back. They get a 409 that says an owner exists, not who or what.
  */
-export function assertContactUpsertAllowed(app: App, r: Resolved | null, input: { email?: unknown; phone?: unknown } | undefined): void {
+export async function assertContactUpsertAllowed(app: App, r: Resolved | null, input: { email?: unknown; phone?: unknown } | undefined): Promise<void> {
   if (!limits(r, 'contacts') || !input) return;
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
   const phone = typeof input.phone === 'string' ? input.phone.trim() : '';
-  const byEmail = email ? app.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', r.locationId, email) : undefined;
-  if (byEmail && !permits(app, r, 'contacts', byEmail.id)) throw new HttpError(409, 'Zu dieser E-Mail-Adresse gibt es schon einen Kontakt, der dir nicht zugeordnet ist – bitte beim Team nachfragen');
-  const byPhone = !byEmail && phone ? app.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', r.locationId, phone) : undefined;
-  if (byPhone && !permits(app, r, 'contacts', byPhone.id)) throw new HttpError(409, 'Zu dieser Telefonnummer gibt es schon einen Kontakt, der dir nicht zugeordnet ist – bitte beim Team nachfragen');
+  const byEmail = email ? (await app.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', r.locationId, email)) : undefined;
+  if (byEmail && !(await permits(app, r, 'contacts', byEmail.id))) throw new HttpError(409, 'There is already a contact with this email address that is not assigned to you; please ask the team');
+  const byPhone = !byEmail && phone ? (await app.db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', r.locationId, phone)) : undefined;
+  if (byPhone && !(await permits(app, r, 'contacts', byPhone.id))) throw new HttpError(409, 'There is already a contact with this phone number that is not assigned to you; please ask the team');
 }
 
 /**
  * Who may change sales settings (access rules, teams, quotas, send limits): admins and keys, and members who have the settings
  * area and are not themselves narrowed (a person with a limited view cannot widen it).
  */
-export function canConfigure(app: App, ctx: Ctx): boolean {
+export async function canConfigure(app: App, ctx: Ctx): Promise<boolean> {
   const u = ctx.user;
   if (!u) return !!ctx.viaApiKey;
   if (u.role === 'admin') return true;
-  if (resolve(app, ctx)) return false;
+  if ((await resolve(app, ctx))) return false;
   return !u.permissions || u.permissions.includes('settings');
 }
 
-export function mustConfigure(app: App, ctx: Ctx): void {
-  if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
-  if (!canConfigure(app, ctx)) throw new HttpError(403, 'Nur Admins (und Mitglieder ohne eingeschränkten Zugriff mit dem Bereich „Einstellungen“) dürfen das ändern');
+export async function mustConfigure(app: App, ctx: Ctx): Promise<void> {
+  if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
+  if (!(await canConfigure(app, ctx))) throw new HttpError(403, 'Only admins (and members without restricted access who have the “Settings” area) may change this');
 }

@@ -38,8 +38,8 @@ export interface Connection {
 /** Test hook: tests replace the network for Meta and Google (the reporting uses the same one). */
 export const fetcherOf = (app: App): typeof fetch => app.services.adsFetch ?? fetch;
 
-export function loadConnection(app: App, locationId: string, platform: Platform): Connection | undefined {
-  const row = app.db.get('SELECT * FROM ads_accounts WHERE location_id = ? AND platform = ?', locationId, platform);
+export async function loadConnection(app: App, locationId: string, platform: Platform): Promise<Connection | undefined> {
+  const row = (await app.db.get('SELECT * FROM ads_accounts WHERE location_id = ? AND platform = ?', locationId, platform));
   if (!row) return undefined;
   let secrets: Record<string, string> = {};
   try {
@@ -57,24 +57,24 @@ export function loadConnection(app: App, locationId: string, platform: Platform)
 }
 
 /** Merges into the connection: `config` shallow, `secrets` per key (null removes one). */
-export function saveConnection(app: App, locationId: string, platform: Platform, patch: { config?: Record<string, any>; secrets?: Record<string, string | null> }): Connection {
-  const cur = loadConnection(app, locationId, platform);
+export async function saveConnection(app: App, locationId: string, platform: Platform, patch: { config?: Record<string, any>; secrets?: Record<string, string | null> }): Promise<Connection> {
+  const cur = (await loadConnection(app, locationId, platform));
   const config = { ...(cur?.config ?? {}), ...(patch.config ?? {}) };
   const secrets: Record<string, string> = { ...(cur?.secrets ?? {}) };
   for (const [k, v] of Object.entries(patch.secrets ?? {})) {
     if (v === null || v === '') delete secrets[k];
     else secrets[k] = v;
   }
-  app.db.run(
+  await app.db.run(
     `INSERT INTO ads_accounts (location_id, platform, config, secrets, enabled, updated_at) VALUES (?, ?, ?, ?, 1, ?)
      ON CONFLICT(location_id, platform) DO UPDATE SET config = excluded.config, secrets = excluded.secrets, updated_at = excluded.updated_at`,
     locationId, platform, JSON.stringify(config), sealSecret(app, JSON.stringify(secrets)), now(),
   );
-  return loadConnection(app, locationId, platform)!;
+  return (await loadConnection(app, locationId, platform))!;
 }
 
-export function setConnectionError(app: App, locationId: string, platform: Platform, msg: string | null) {
-  app.db.run('UPDATE ads_accounts SET last_error = ? WHERE location_id = ? AND platform = ?', msg ? msg.slice(0, 500) : null, locationId, platform);
+export async function setConnectionError(app: App, locationId: string, platform: Platform, msg: string | null) {
+  await app.db.run('UPDATE ads_accounts SET last_error = ? WHERE location_id = ? AND platform = ?', msg ? msg.slice(0, 500) : null, locationId, platform);
 }
 
 // --- agency-wide credentials ---------------------------------------------------------------------
@@ -86,8 +86,8 @@ export interface AgencyAds {
 
 const AGENCY_KEY = 'ads_agency';
 
-function savedAgency(app: App): Record<string, any> {
-  const row = app.db.get('SELECT value FROM agency_settings WHERE key = ?', AGENCY_KEY);
+async function savedAgency(app: App): Promise<Record<string, any>> {
+  const row = (await app.db.get('SELECT value FROM agency_settings WHERE key = ?', AGENCY_KEY));
   try {
     return row ? JSON.parse(row.value) : {};
   } catch {
@@ -105,8 +105,8 @@ const openOr = (app: App, sealed: unknown, fallback = '') => {
 };
 
 /** Saved settings first, then the environment (PGHL_META_APP_ID/-SECRET, PGHL_GOOGLE_ADS_DEVELOPER_TOKEN/-LOGIN_CUSTOMER_ID). */
-export function agencyAds(app: App): AgencyAds {
-  const s = savedAgency(app);
+export async function agencyAds(app: App): Promise<AgencyAds> {
+  const s = (await savedAgency(app));
   return {
     meta: {
       app_id: s.meta?.app_id || process.env.PGHL_META_APP_ID || '',
@@ -120,8 +120,8 @@ export function agencyAds(app: App): AgencyAds {
   };
 }
 
-export function saveAgencyAds(app: App, patch: { meta?: Record<string, string | null>; google?: Record<string, string | null> }) {
-  const s = savedAgency(app);
+export async function saveAgencyAds(app: App, patch: { meta?: Record<string, string | null>; google?: Record<string, string | null> }) {
+  const s = (await savedAgency(app));
   const next: Record<string, any> = { meta: { ...(s.meta ?? {}) }, google: { ...(s.google ?? {}) } };
   for (const [k, v] of Object.entries(patch.meta ?? {})) {
     if (v === null || v === '') delete next.meta[k];
@@ -131,7 +131,7 @@ export function saveAgencyAds(app: App, patch: { meta?: Record<string, string | 
     if (v === null || v === '') delete next.google[k];
     else next.google[k] = k === 'developer_token' ? sealSecret(app, v) : v;
   }
-  app.db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', AGENCY_KEY, JSON.stringify(next));
+  await app.db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', AGENCY_KEY, JSON.stringify(next));
 }
 
 // --- credentials of one connection ---------------------------------------------------------------------
@@ -169,9 +169,9 @@ export interface GoogleCreds {
 }
 
 /** Per-connection values win (manual setup), then the agency's Google OAuth app and developer token. */
-export function googleCreds(app: App, conn: Connection | undefined): GoogleCreds {
-  const agency = agencyAds(app).google;
-  const oauth = clientConfig(app, 'google');
+export async function googleCreds(app: App, conn: Connection | undefined): Promise<GoogleCreds> {
+  const agency = (await agencyAds(app)).google;
+  const oauth = (await clientConfig(app, 'google'));
   const c = conn?.config ?? {};
   const s = conn?.secrets ?? {};
   const v = String(c.api_version ?? '');
@@ -187,11 +187,11 @@ export function googleCreds(app: App, conn: Connection | undefined): GoogleCreds
 }
 
 export const metaReady = (conn: Connection | undefined) => !!(conn?.secrets.token && conn.config.ad_account_id);
-export const googleReady = (app: App, conn: Connection | undefined) => {
-  const g = googleCreds(app, conn);
+export const googleReady = async (app: App, conn: Connection | undefined) => {
+  const g = (await googleCreds(app, conn));
   return !!(g.developerToken && g.clientId && g.clientSecret && g.refreshToken && g.customerId);
 };
-export const connected = (app: App, platform: Platform, conn: Connection | undefined) => (platform === 'meta' ? metaReady(conn) : googleReady(app, conn));
+export const connected = async (app: App, platform: Platform, conn: Connection | undefined) => (platform === 'meta' ? metaReady(conn) : (await googleReady(app, conn)));
 
 /** Whether the token may change things (ads_management / the adwords scope), not just read. */
 export function canManage(platform: Platform, conn: Connection | undefined): boolean {
@@ -214,10 +214,10 @@ export interface GoogleAuth {
 
 /** Access token (cached for most of its hour) plus the headers' ingredients. */
 export async function googleAuth(app: App, conn: Connection | undefined): Promise<GoogleAuth> {
-  const g = googleCreds(app, conn);
+  const g = (await googleCreds(app, conn));
   if (!g.developerToken) throw new AdsError('Google Ads: Developer-Token fehlt (Anzeigen → Verbindungen → Agentur)');
   if (!g.clientId || !g.clientSecret) throw new AdsError('Google Ads: Die Google-App der Agentur fehlt (Agentur → Integrationen)');
-  if (!g.refreshToken) throw new AdsError('Google Ads ist noch nicht verbunden');
+  if (!g.refreshToken) throw new AdsError('Google Ads is not connected yet');
   const key = `${conn!.location_id}:${g.refreshToken.slice(-12)}`;
   let hit = accessTokens.get(key);
   if (!hit || hit.until < Date.now()) {
@@ -234,8 +234,8 @@ export async function googleAuth(app: App, conn: Connection | undefined): Promis
 /** Daily budget no campaign of this sub-account may exceed (also protects against typos and over-eager agents). */
 export const DEFAULT_MAX_DAILY_CENTS = 50_000;
 
-export function maxDailyBudget(app: App, locationId: string): number {
-  const row = app.db.get<{ max_daily_budget_cents: number }>('SELECT max_daily_budget_cents FROM ads_settings WHERE location_id = ?', locationId);
+export async function maxDailyBudget(app: App, locationId: string): Promise<number> {
+  const row = (await app.db.get<{ max_daily_budget_cents: number }>('SELECT max_daily_budget_cents FROM ads_settings WHERE location_id = ?', locationId));
   return row?.max_daily_budget_cents ?? DEFAULT_MAX_DAILY_CENTS;
 }
 
@@ -246,13 +246,13 @@ export const isHuman = (ctx: Ctx | undefined) => !!ctx && (ctx.via === 'session'
 
 // --- log ---------------------------------------------------------------------------------------------------
 
-export function audit(app: App, ctx: Ctx | undefined, action: string, summary: string, o: { locationId?: string | null; entityId?: string | null; actor?: string; userId?: string | null }) {
-  writeAudit(app, { ctx, action, summary, locationId: o.locationId, entityId: o.entityId ?? null, actor: o.actor, userId: o.userId });
+export async function audit(app: App, ctx: Ctx | undefined, action: string, summary: string, o: { locationId?: string | null; entityId?: string | null; actor?: string; userId?: string | null }) {
+  await writeAudit(app, { ctx, action, summary, locationId: o.locationId, entityId: o.entityId ?? null, actor: o.actor, userId: o.userId });
 }
 
 /** Timeline of one campaign (status changes, budget changes, rules, errors). */
-export function activity(app: App, locationId: string, o: { campaignId?: string | null; platform?: Platform; remoteId?: string | null; kind: string; summary: string; actor?: string; via?: string }) {
-  app.db.insert('ads_activity', {
+export async function activity(app: App, locationId: string, o: { campaignId?: string | null; platform?: Platform; remoteId?: string | null; kind: string; summary: string; actor?: string; via?: string }) {
+  await app.db.insert('ads_activity', {
     id: id(),
     location_id: locationId,
     campaign_id: o.campaignId ?? null,

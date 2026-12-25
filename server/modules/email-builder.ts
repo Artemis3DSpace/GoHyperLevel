@@ -25,8 +25,8 @@ const testHits = new Map<string, number[]>();
 const TOOLS: Tool[] = [
   {
     name: 'ghl_list_email_templates',
-    title: 'E-Mail-Vorlagen',
-    description: 'E-Mail- und SMS-Vorlagen eines Projekts (ohne HTML). has_design = mit dem Drag-and-drop-Builder gestaltet. Startvorlagen des Builders: starters.',
+    title: 'Email templates',
+    description: 'Email and SMS templates for a project (without HTML). has_design = designed using the drag-and-drop builder. The builder’s starter templates: starters.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID' } }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (call, a) => {
@@ -40,14 +40,14 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_save_email_template',
-    title: 'E-Mail-Vorlage speichern',
+    title: 'Save email template',
     description:
-      'Legt eine E-Mail-Vorlage an (ohne id) oder ändert sie. Entweder body (Text oder HTML mit is_html) oder design (Builder-JSON: {settings: {width, background, contentBackground, fontFamily, textColor, linkColor, fontSize, preheader}, sections: [{columns: [{blocks: [{type: heading|text|image|button|divider|spacer|social|video|html|footer, props, style}]}], widths}]}) oder starter (Schlüssel aus ghl_list_email_templates → starters) als Ausgangspunkt. Text-Blöcke: **fett**, *kursiv*, [Link](https://…), Listen mit "- ". Platzhalter wie {{contact.first_name|du}} bleiben erhalten; das HTML rendert der Server.',
+      'Creates an email template (without id) or changes one. Either body (text or HTML with is_html) or design (builder JSON: {settings: {width, background, contentBackground, fontFamily, textColor, linkColor, fontSize, preheader}, sections: [{columns: [{blocks: [{type: heading|text|image|button|divider|spacer|social|video|html|footer, props, style}]}], widths}]}) or starter (key from ghl_list_email_templates → starters) as the starting point. Text blocks: **bold**, *italic*, [link](https://…), lists with "- ". Placeholders such as {{contact.first_name|there}} are preserved; the server renders the HTML.',
     inputSchema: {
       type: 'object',
       properties: {
         location_id: { type: 'string' },
-        id: { type: 'string', description: 'Vorlage ändern statt neu anlegen' },
+        id: { type: 'string', description: 'Edit a template rather than create a new one' },
         name: { type: 'string' },
         subject: { type: 'string' },
         body: { type: 'string' },
@@ -69,7 +69,7 @@ const TOOLS: Tool[] = [
       }
       const body: Record<string, unknown> = { channel: 'email' };
       for (const [k, v] of Object.entries({ name: a.name, subject, body: a.body, is_html: a.is_html, design })) if (v !== undefined) body[k] = v;
-      if (!a.id && !body.name) throw new HttpError(400, 'name fehlt');
+      if (!a.id && !body.name) throw new HttpError(400, 'name missing');
       const saved = a.id ? await call.api('PATCH', `/api/templates/${encodeURIComponent(a.id)}`, { body, location: a.location_id }) : await call.api('POST', '/api/templates', { body, location: a.location_id });
       return { id: saved.id, name: saved.name, subject: saved.subject, has_design: !!saved.design, text: saved.body_text || undefined };
     },
@@ -103,16 +103,16 @@ export const emailBuilderModule: Module = {
     });
 
     router.post('/api/email-builder/test', 'location', async (ctx) => {
-      const loc = app.location(ctx.locationId)!;
-      const to = normalizeEmail(str(ctx.body.to, 'Empfänger', { required: true, max: 200 }));
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw bad('Ungültige E-Mail-Adresse');
+      const loc = (await app.location(ctx.locationId))!;
+      const to = normalizeEmail(str(ctx.body.to, 'Recipient', { required: true, max: 200 }));
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw bad('Invalid email address');
       const design: EmailDesign = parseDesign(ctx.body.design);
       const t = Date.now();
       const hits = (testHits.get(ctx.locationId) ?? []).filter((x) => t - x < 10 * 60_000);
-      if (hits.length >= TEST_LIMIT) throw new HttpError(429, 'Zu viele Testmails – bitte in ein paar Minuten noch einmal');
+      if (hits.length >= TEST_LIMIT) throw new HttpError(429, 'Too many test emails – please try again in a few minutes');
       testHits.set(ctx.locationId, [...hits, t]);
-      const contact = ctx.body.contact_id ? getContact(app, ctx.locationId, String(ctx.body.contact_id)) : undefined;
-      if (ctx.body.contact_id && !contact) throw notFound('Kontakt nicht gefunden');
+      const contact = ctx.body.contact_id ? (await getContact(app, ctx.locationId, String(ctx.body.contact_id))) : undefined;
+      if (ctx.body.contact_id && !contact) throw notFound('Contact not found');
       const vars = { contact: contact ? contactVars(contact) : SAMPLE_CONTACT, location: loc };
       const mail = composeEmail({
         body: render(renderEmailHtml(design), vars, { escape: true }),
@@ -132,8 +132,8 @@ export const emailBuilderModule: Module = {
 
     // --- reusable sections ---------------------------------------------------------------------
     const out = (r: any) => ({ ...r, section: typeof r.section === 'string' ? JSON.parse(r.section) : r.section });
-    router.get('/api/email-builder/sections', 'location', (ctx) => parseRows(db.all('SELECT * FROM email_sections WHERE location_id = ? ORDER BY name', ctx.locationId), ['section']));
-    router.post('/api/email-builder/sections', 'location', (ctx) => {
+    router.get('/api/email-builder/sections', 'location', async (ctx) => parseRows((await db.all('SELECT * FROM email_sections WHERE location_id = ? ORDER BY name', ctx.locationId)), ['section']));
+    router.post('/api/email-builder/sections', 'location', async (ctx) => {
       const name = str(ctx.body.name, 'Name', { required: true, max: 120 });
       let section;
       try {
@@ -141,14 +141,14 @@ export const emailBuilderModule: Module = {
       } catch (e) {
         throw bad((e as Error).message);
       }
-      if (!section) throw bad('Abschnitt fehlt');
-      if ((db.get<{ n: number }>('SELECT COUNT(*) n FROM email_sections WHERE location_id = ?', ctx.locationId)?.n ?? 0) >= 200) throw bad('Höchstens 200 gespeicherte Abschnitte');
+      if (!section) throw bad('Section missing');
+      if (((await db.get<{ n: number }>('SELECT COUNT(*) n FROM email_sections WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= 200) throw bad('A maximum of 200 saved sections');
       const row = { id: id(), location_id: ctx.locationId, name, section, created_at: now() };
-      db.insert('email_sections', row);
+      await db.insert('email_sections', row);
       return out(row);
     });
-    router.delete('/api/email-builder/sections/:id', 'location', (ctx) => {
-      if (!db.run('DELETE FROM email_sections WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound();
+    router.delete('/api/email-builder/sections/:id', 'location', async (ctx) => {
+      if (!(await db.run('DELETE FROM email_sections WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound();
       return { ok: true };
     });
   },

@@ -212,7 +212,7 @@ export class CogneeClient {
           await this.sleep(400 * 2 ** attempt);
           continue;
         }
-        const hint = /intern|EPRIVATE/i.test(msg) ? ' – für einen Server im eigenen Netz „Internes Netz erlauben“ ankreuzen.' : '';
+        const hint = /intern|EPRIVATE/i.test(msg) ? ' – for a server on your own network, tick “Allow internal network”.' : '';
         throw new CogneeError(`Cognee ist nicht erreichbar: ${clip(msg, 140)}${hint}`, 502, 0, !/intern|EPRIVATE|Ungültige URL|Nur http/i.test(msg));
       }
       const text = await res.text();

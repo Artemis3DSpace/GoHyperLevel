@@ -63,29 +63,29 @@ export const quotaBytes = (): number | null => envMb('PGHL_OFFICE_QUOTA_MB', 204
 export const officeDir = (app: App) => join(app.config.dataDir, 'office-files');
 export const blobPath = (app: App, blob: string) => join(officeDir(app), blob.replace(/[^A-Za-z0-9._-]/g, ''));
 
-export function usedBytes(app: App, locationId: string): number {
-  return Number(app.db.get<{ n: number }>('SELECT COALESCE(SUM(size), 0) AS n FROM office_versions WHERE location_id = ?', locationId)?.n ?? 0);
+export async function usedBytes(app: App, locationId: string): Promise<number> {
+  return Number((await app.db.get<{ n: number }>('SELECT COALESCE(SUM(size), 0) AS n FROM office_versions WHERE location_id = ?', locationId))?.n ?? 0);
 }
 
 /** The checks every new version passes: not empty, not too big, the bytes match the kind, the quota has room. */
-export function checkBytes(app: App, locationId: string, kind: OfficeKind, buf: Buffer) {
+export async function checkBytes(app: App, locationId: string, kind: OfficeKind, buf: Buffer) {
   if (!buf.length) throw new HttpError(400, 'The file is empty');
   const max = maxFileBytes();
   if (buf.length > max) throw new HttpError(413, `File larger than ${Math.round(max / MB)} MB`);
   if (!contentMatches(KINDS[kind].mime, buf)) throw new HttpError(400, `File content does not match the file type (${KINDS[kind].one})`);
   const quota = quotaBytes();
-  if (quota !== null && usedBytes(app, locationId) + buf.length > quota) throw new HttpError(413, `Office storage for this sub-account is full (${Math.round(quota / MB)} MB) – delete old files or increase the limit (PGHL_OFFICE_QUOTA_MB)`);
+  if (quota !== null && (await usedBytes(app, locationId)) + buf.length > quota) throw new HttpError(413, `Office storage for this sub-account is full (${Math.round(quota / MB)} MB) – delete old files or increase the limit (PGHL_OFFICE_QUOTA_MB)`);
 }
 
-export function getFile(app: App, locationId: string, fileId: string): FileRow {
-  const f = app.db.get<FileRow>('SELECT * FROM office_files WHERE id = ? AND location_id = ?', String(fileId ?? ''), locationId);
+export async function getFile(app: App, locationId: string, fileId: string): Promise<FileRow> {
+  const f = (await app.db.get<FileRow>('SELECT * FROM office_files WHERE id = ? AND location_id = ?', String(fileId ?? ''), locationId));
   if (!f) throw notFound('File not found');
   return f;
 }
 
-export function getVersion(app: App, file: FileRow, version?: number | null): VersionRow {
+export async function getVersion(app: App, file: FileRow, version?: number | null): Promise<VersionRow> {
   const n = version ?? file.version;
-  const v = app.db.get<VersionRow>('SELECT * FROM office_versions WHERE file_id = ? AND version = ?', file.id, n);
+  const v = (await app.db.get<VersionRow>('SELECT * FROM office_versions WHERE file_id = ? AND version = ?', file.id, n));
   if (!v) throw notFound(`Version ${n} not found`);
   return v;
 }
@@ -98,13 +98,13 @@ export function readVersion(app: App, v: VersionRow): Buffer {
   }
 }
 
-export function lockOf(app: App, fileId: string): LockRow | null {
-  return activeLock(app.db.get<LockRow>('SELECT * FROM office_locks WHERE file_id = ?', fileId));
+export async function lockOf(app: App, fileId: string): Promise<LockRow | null> {
+  return activeLock((await app.db.get<LockRow>('SELECT * FROM office_locks WHERE file_id = ?', fileId)));
 }
 
 /** Refuses a write while somebody else holds the edit lock (423 with who and until when). */
-export function assertWritable(app: App, file: FileRow, actor: Actor) {
-  const l = lockOf(app, file.id);
+export async function assertWritable(app: App, file: FileRow, actor: Actor) {
+  const l = (await lockOf(app, file.id));
   if (l && (!actor.id || l.user_id !== actor.id)) throw new HttpError(423, lockMessage(l), { locked_by: l.user_name, locked_until: l.expires_at });
 }
 
@@ -112,14 +112,14 @@ export function assertWritable(app: App, file: FileRow, actor: Actor) {
  * Stores bytes as the next version of a file (or the first one of a new file) and moves the file row forward. Must run inside
  * `db.tx`; the bytes are written before the row, and removed again when the transaction fails (the caller's `catch`).
  */
-export function addVersion(app: App, file: FileRow, buf: Buffer, actor: Actor, message: string, restoredFrom: number | null = null): VersionRow {
-  checkBytes(app, file.location_id, file.kind, buf);
+export async function addVersion(app: App, file: FileRow, buf: Buffer, actor: Actor, message: string, restoredFrom: number | null = null): Promise<VersionRow> {
+  await checkBytes(app, file.location_id, file.kind, buf);
   mkdirSync(officeDir(app), { recursive: true });
   const blob = `${id(24)}.${KINDS[file.kind].ext}`;
   writeFileSync(blobPath(app, blob), buf, { mode: 0o600 });
   try {
     const at = now();
-    const next = Number(app.db.get<{ n: number }>('SELECT COALESCE(MAX(version), 0) AS n FROM office_versions WHERE file_id = ?', file.id)?.n ?? 0) + 1;
+    const next = Number((await app.db.get<{ n: number }>('SELECT COALESCE(MAX(version), 0) AS n FROM office_versions WHERE file_id = ?', file.id))?.n ?? 0) + 1;
     const row: VersionRow = {
       id: id(),
       file_id: file.id,
@@ -135,8 +135,8 @@ export function addVersion(app: App, file: FileRow, buf: Buffer, actor: Actor, m
       restored_from: restoredFrom,
       created_at: at,
     };
-    app.db.insert('office_versions', row as unknown as Record<string, unknown>);
-    app.db.run('UPDATE office_files SET version = ?, size = ?, updated_at = ?, updated_by_name = ? WHERE id = ?', next, buf.length, at, actor.name, file.id);
+    await app.db.insert('office_versions', row as unknown as Record<string, unknown>);
+    await app.db.run('UPDATE office_files SET version = ?, size = ?, updated_at = ?, updated_by_name = ? WHERE id = ?', next, buf.length, at, actor.name, file.id);
     file.version = next;
     file.size = buf.length;
     file.updated_at = at;
@@ -149,12 +149,12 @@ export function addVersion(app: App, file: FileRow, buf: Buffer, actor: Actor, m
 }
 
 /** Paths of every stored version of the given files (to delete them from disk after the rows are gone). */
-export function blobsOf(app: App, fileIds: string[]): string[] {
+export async function blobsOf(app: App, fileIds: string[]): Promise<string[]> {
   if (!fileIds.length) return [];
   const out: string[] = [];
   for (let i = 0; i < fileIds.length; i += 500) {
     const part = fileIds.slice(i, i + 500);
-    out.push(...app.db.all<{ blob: string }>(`SELECT blob FROM office_versions WHERE file_id IN (${part.map(() => '?').join(',')})`, ...part).map((r) => blobPath(app, r.blob)));
+    out.push(...(await app.db.all<{ blob: string }>(`SELECT blob FROM office_versions WHERE file_id IN (${part.map(() => '?').join(',')})`, ...part)).map((r) => blobPath(app, r.blob)));
   }
   return out;
 }

@@ -103,40 +103,40 @@ export const DEFAULT_REPLAY_LABEL = 'Aufzeichnung';
 /** Fixed text on every scripted chat message – not editable. */
 export const SCRIPTED_LABEL = 'Automatic message';
 
-export const DEFAULT_CONFIRMATION_SUBJECT = 'You are logged in: {{webinar.title}}';
-export const DEFAULT_CONFIRMATION_BODY = `Hallo {{contact.first_name|du}},
+export const DEFAULT_CONFIRMATION_SUBJECT = 'You are registered: {{webinar.title}}';
+export const DEFAULT_CONFIRMATION_BODY = `Hello {{contact.first_name|there}},
 
-du bist für das Webinar „{{webinar.title}}“ angemeldet.
+you are registered for the webinar “{{webinar.title}}”.
 
-Termin: {{session.start_text}}
+Time: {{session.start_text}}
 
-Hier kommst du in den Webinar-Raum:
+Here is how to join the webinar room:
 {{join_url}}
 
-Zum Kalender hinzufügen:
+Add to calendar:
 {{ics_url}}
 
-Falls du nicht kannst, sag den Termin hier ab:
+If you cannot make it, cancel the appointment here:
 {{cancel_url}}
 
-Das ist ein automatisiertes Webinar: Das Video wird zum Termin abgespielt. Fragen, die du im Raum stellst, beantwortet dir unser Team anschließend per E-Mail.
+This is an automated webinar: the video plays at the scheduled time. Questions you post in the room are answered afterwards by our team by email.
 
 {{location.name}}`;
 
-const REMINDER_BODY = (when: string) => `Hallo {{contact.first_name|du}},
+const REMINDER_BODY = (when: string) => `Hello {{contact.first_name|there}},
 
-${when} startet das Webinar „{{webinar.title}}“ ({{session.start_text}}).
+${when} the webinar “{{webinar.title}}” ({{session.start_text}}) starts.
 
-Hier geht es zum Webinar-Raum:
+Here is how to get to the webinar room:
 {{join_url}}
 
 {{location.name}}`;
 
 export const DEFAULT_REMINDERS: ReminderDef[] = [
-  { key: '24h', offset_min: 1440, email: true, sms: false, subject: 'Tomorrow: {{webinar.title}}', body: REMINDER_BODY('Morgen'), sms_text: '{{webinar.title}} starts tomorrow, {{session.start_text}}. Venue: {{join_url}}' },
+  { key: '24h', offset_min: 1440, email: true, sms: false, subject: 'Tomorrow: {{webinar.title}}', body: REMINDER_BODY('Tomorrow'), sms_text: '{{webinar.title}} starts tomorrow, {{session.start_text}}. Venue: {{join_url}}' },
   { key: '1h', offset_min: 60, email: true, sms: false, subject: 'In one hour: {{webinar.title}}', body: REMINDER_BODY('In one hour'), sms_text: '{{webinar.title}} starts in an hour. Room: {{join_url}}' },
   { key: '15m', offset_min: 15, email: true, sms: false, subject: 'In 15 minutes: {{webinar.title}}', body: REMINDER_BODY('In 15 minutes'), sms_text: '{{webinar.title}} starts in 15 minutes. Room: {{join_url}}' },
-  { key: 'start', offset_min: 0, email: true, sms: false, subject: 'Es geht los: {{webinar.title}}', body: REMINDER_BODY('Now'), sms_text: '{{webinar.title}} Start now. Room: {{join_url}}' },
+  { key: 'start', offset_min: 0, email: true, sms: false, subject: 'Starting now: {{webinar.title}}', body: REMINDER_BODY('Now'), sms_text: '{{webinar.title}} starts now. Room: {{join_url}}' },
 ];
 
 export const DEFAULT_OFFER: OfferDef = { enabled: false, at_s: 0, title: '', text: '', button_text: 'View the offer', target: { type: 'url', url: '' }, countdown_s: 0, show_in_replay: true };
@@ -281,29 +281,29 @@ function cleanReminders(v: unknown, base: ReminderDef[]): ReminderDef[] {
 
 function cleanOffer(v: unknown, base: OfferDef, durationS: number): OfferDef {
   if (v === undefined) return base;
-  if (!isObj(v)) throw bad('Angebot: Objekt erwartet');
+  if (!isObj(v)) throw bad('Offer: an object expected');
   const out: OfferDef = JSON.parse(JSON.stringify(base));
   out.enabled = flag(v.enabled, out.enabled);
   if (v.at_s !== undefined) out.at_s = whole(v.at_s, 'Offer: Timing', 0, durationS > 0 ? durationS : 86_400, out.at_s);
-  if (v.title !== undefined) out.title = text(v.title, 'Angebot: Titel', 120);
-  if (v.text !== undefined) out.text = text(v.text, 'Angebot: Text', 600);
-  if (v.button_text !== undefined) out.button_text = text(v.button_text, 'Angebot: Buttontext', 60, 'View the offer') || 'View the offer';
+  if (v.title !== undefined) out.title = text(v.title, 'Offer: title', 120);
+  if (v.text !== undefined) out.text = text(v.text, 'Offer: text', 600);
+  if (v.button_text !== undefined) out.button_text = text(v.button_text, 'Offer: button text', 60, 'View the offer') || 'View the offer';
   if (v.countdown_s !== undefined) out.countdown_s = whole(v.countdown_s, 'Tender: Deadline (seconds)', 0, 30 * 86_400, 0);
   if (v.show_in_replay !== undefined) out.show_in_replay = flag(v.show_in_replay, true);
   if (v.target !== undefined) {
-    if (!isObj(v.target)) throw bad('Angebot: Ziel fehlt');
+    if (!isObj(v.target)) throw bad('Offer: target is missing');
     const t = v.target;
     if (t.type === 'product') out.target = { type: 'product', product_id: String(t.product_id ?? '').trim().slice(0, 100) };
     else if (t.type === 'form') out.target = { type: 'form', form_id: String(t.form_id ?? '').trim().slice(0, 100) };
     else if (t.type === 'url') out.target = { type: 'url', url: cleanUrl(t.url, 'Offer: Link') };
-    else throw bad('Angebot: Ziel muss ein Produkt, ein Formular oder ein Link sein');
+    else throw bad('Offer: the target must be a product, a form or a link');
   }
   if (out.enabled) {
     const t = out.target;
-    if (t.type === 'product' && !t.product_id) throw bad('Angebot: bitte ein Produkt wählen');
-    if (t.type === 'form' && !t.form_id) throw bad('Angebot: bitte ein Formular wählen');
-    if (t.type === 'url' && !t.url) throw bad('Angebot: bitte einen Link angeben');
-    if (!out.title && !out.text) throw bad('Angebot: Titel oder Text fehlt');
+    if (t.type === 'product' && !t.product_id) throw bad('Offer: please choose a product');
+    if (t.type === 'form' && !t.form_id) throw bad('Offer: please choose a form');
+    if (t.type === 'url' && !t.url) throw bad('Offer: please give a link');
+    if (!out.title && !out.text) throw bad('Offer: title or text is missing');
   }
   return out;
 }
@@ -311,14 +311,14 @@ function cleanOffer(v: unknown, base: OfferDef, durationS: number): OfferDef {
 /** Validates the settings object on top of `base` (what was stored before). Unknown keys are dropped. */
 export function cleanSettings(input: unknown, base: WebinarSettings, durationS: number): WebinarSettings {
   if (input === undefined || input === null) return base;
-  if (!isObj(input)) throw bad('Einstellungen: Objekt erwartet');
+  if (!isObj(input)) throw bad('Settings: an object expected');
   const out: WebinarSettings = JSON.parse(JSON.stringify(base));
   const d = defaultSettings();
   if (input.registration !== undefined) {
     const r = input.registration;
     if (!isObj(r)) throw bad('Anmeldung: Objekt erwartet');
     const o = out.registration;
-    if (r.headline !== undefined) o.headline = honestText(r.headline, 'Überschrift', 160, '');
+    if (r.headline !== undefined) o.headline = honestText(r.headline, 'Heading', 160, '');
     if (r.button_text !== undefined) o.button_text = text(r.button_text, 'Buttontext', 60, d.registration.button_text) || d.registration.button_text;
     if (r.consent_text !== undefined) o.consent_text = text(r.consent_text, 'Einwilligungstext', 800, d.registration.consent_text) || d.registration.consent_text;
     if (r.ask_phone !== undefined) o.ask_phone = flag(r.ask_phone, false);
@@ -336,7 +336,7 @@ export function cleanSettings(input: unknown, base: WebinarSettings, durationS: 
     if (!isObj(r)) throw bad('Raum: Objekt erwartet');
     const o = out.room;
     if (r.label !== undefined) o.label = honestText(r.label, 'Room name', 60, DEFAULT_LABEL);
-    if (r.replay_label !== undefined) o.replay_label = honestText(r.replay_label, 'Bezeichnung der Aufzeichnung', 60, DEFAULT_REPLAY_LABEL);
+    if (r.replay_label !== undefined) o.replay_label = honestText(r.replay_label, 'Label the Aufzemenung', 60, DEFAULT_REPLAY_LABEL);
     if (r.waiting_text !== undefined) o.waiting_text = honestText(r.waiting_text, 'Text im Warteraum', 400, d.room.waiting_text);
     if (r.ended_text !== undefined) o.ended_text = honestText(r.ended_text, 'Text after the end', 400, d.room.ended_text);
     if (r.show_counter !== undefined) o.show_counter = flag(r.show_counter, false);
@@ -350,8 +350,8 @@ export function cleanSettings(input: unknown, base: WebinarSettings, durationS: 
     const r = input.reminders;
     if (!isObj(r)) throw bad('Erinnerungen: Objekt erwartet');
     if (r.items !== undefined) out.reminders.items = cleanReminders(r.items, out.reminders.items);
-    if (r.confirmation_subject !== undefined) out.reminders.confirmation_subject = text(r.confirmation_subject, 'Betreff der Bestätigung', 200, DEFAULT_CONFIRMATION_SUBJECT) || DEFAULT_CONFIRMATION_SUBJECT;
-    if (r.confirmation_body !== undefined) out.reminders.confirmation_body = text(r.confirmation_body, 'Text der Bestätigung', 5000, DEFAULT_CONFIRMATION_BODY) || DEFAULT_CONFIRMATION_BODY;
+    if (r.confirmation_subject !== undefined) out.reminders.confirmation_subject = text(r.confirmation_subject, 'Confirmation subject', 200, DEFAULT_CONFIRMATION_SUBJECT) || DEFAULT_CONFIRMATION_SUBJECT;
+    if (r.confirmation_body !== undefined) out.reminders.confirmation_body = text(r.confirmation_body, 'Confirmation text', 5000, DEFAULT_CONFIRMATION_BODY) || DEFAULT_CONFIRMATION_BODY;
   }
   if (input.replay !== undefined) {
     const r = input.replay;
@@ -384,11 +384,11 @@ export function cleanWebinar(input: Record<string, any>, base?: WebinarInput): W
   const out: WebinarInput = JSON.parse(JSON.stringify(b));
   if (input.title !== undefined) {
     out.title = text(input.title, 'Titel', 160);
-    if (!out.title) throw bad('Titel fehlt');
+    if (!out.title) throw bad('Title is missing');
   }
-  if (!out.title) throw bad('Titel fehlt');
+  if (!out.title) throw bad('Title is missing');
   if (input.description !== undefined) out.description = text(input.description, 'Beschreibung', 4000);
-  if (input.presenter_name !== undefined) out.presenter_name = text(input.presenter_name, 'Name des Vortragenden', 100);
+  if (input.presenter_name !== undefined) out.presenter_name = text(input.presenter_name, 'Speaker name', 100);
   if (input.presenter_photo !== undefined) out.presenter_photo = cleanUrl(input.presenter_photo, 'Foto', {});
   if (input.duration_s !== undefined) out.duration_s = whole(input.duration_s, 'Duration (seconds)', 0, 12 * 3600, 0);
   if (input.duration_min !== undefined && input.duration_s === undefined) out.duration_s = whole(Number(input.duration_min) * 60, 'Dauer (Minuten)', 0, 12 * 3600, 0);
@@ -396,7 +396,7 @@ export function cleanWebinar(input: Record<string, any>, base?: WebinarInput): W
   if (input.schedule !== undefined) out.schedule = guard(() => cleanSchedule(input.schedule, out.schedule));
   if (input.settings !== undefined) out.settings = cleanSettings(input.settings, out.settings, out.duration_s);
   if (input.status !== undefined) {
-    if (input.status !== 'draft' && input.status !== 'published') throw bad('Status: draft oder published');
+    if (input.status !== 'draft' && input.status !== 'published') throw bad('Status: draft or published');
     out.status = input.status;
   }
   // Moments in the video must lie inside it, whichever field changed.

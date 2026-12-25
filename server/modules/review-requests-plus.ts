@@ -30,16 +30,16 @@ export const reviewRequestsPlusModule: Module = {
   ],
   register(app: App) {
     const { db, router } = app;
-    const settingsOf = (loc: string) => db.get<{ followup_days: number; skip_days: number }>('SELECT followup_days, skip_days FROM review_request_settings WHERE location_id = ?', loc) ?? { followup_days: 0, skip_days: 90 };
+    const settingsOf = async (loc: string) => (await db.get<{ followup_days: number; skip_days: number }>('SELECT followup_days, skip_days FROM review_request_settings WHERE location_id = ?', loc)) ?? { followup_days: 0, skip_days: 90 };
 
-    router.get('/api/reviews/request-settings', 'location', (ctx) => settingsOf(ctx.locationId));
-    router.put('/api/reviews/request-settings', 'location', (ctx) => {
+    router.get('/api/reviews/request-settings', 'location', async (ctx) => (await settingsOf(ctx.locationId)));
+    router.put('/api/reviews/request-settings', 'location', async (ctx) => {
       const f = Math.round(Number(ctx.body?.followup_days ?? 0));
       const s = Math.round(Number(ctx.body?.skip_days ?? 90));
       const followup = Number.isFinite(f) && f > 0 ? Math.min(30, Math.max(2, f)) : 0;
       const skip = Number.isFinite(s) ? Math.min(365, Math.max(0, s)) : 90;
-      db.run('INSERT INTO review_request_settings (location_id, followup_days, skip_days, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET followup_days = excluded.followup_days, skip_days = excluded.skip_days, updated_at = excluded.updated_at', ctx.locationId, followup, skip, now());
-      return settingsOf(ctx.locationId);
+      await db.run('INSERT INTO review_request_settings (location_id, followup_days, skip_days, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET followup_days = excluded.followup_days, skip_days = excluded.skip_days, updated_at = excluded.updated_at', ctx.locationId, followup, skip, now());
+      return (await settingsOf(ctx.locationId));
     });
 
     /** `{ contact_ids?: [], tag?: string, channel?: 'email'|'sms' }` → sends, with a reason for everyone skipped. */
@@ -48,15 +48,15 @@ export const reviewRequestsPlusModule: Module = {
       const channel = ctx.body?.channel === 'sms' ? 'sms' : 'email';
       const tag = String(ctx.body?.tag ?? '').trim();
       let ids: string[] = Array.isArray(ctx.body?.contact_ids) ? [...new Set(ctx.body.contact_ids.map(String))] as string[] : [];
-      if (!ids.length && tag) ids = findContacts(app, ctx.locationId, { tags: [tag], limit: MAX_BULK + 1, noTotal: true, who: ctx }).contacts.map((c: any) => String(c.id));
+      if (!ids.length && tag) ids = (await findContacts(app, ctx.locationId, { tags: [tag], limit: MAX_BULK + 1, noTotal: true, who: ctx })).contacts.map((c: any) => String(c.id));
       if (!ids.length) throw bad('No contacts selected');
       if (ids.length > MAX_BULK) throw bad(`Maximum of ${MAX_BULK} contacts at once`);
-      const { skip_days } = settingsOf(ctx.locationId);
+      const { skip_days } = (await settingsOf(ctx.locationId));
       const since = new Date(Date.now() - skip_days * 864e5).toISOString();
       const sent: string[] = [];
       const skipped: { contact_id: string; reason: string }[] = [];
       for (const cid of ids) {
-        const c = db.get<{ id: string; email: string | null; phone: string | null }>('SELECT id, email, phone FROM contacts WHERE id = ? AND location_id = ?', cid, ctx.locationId);
+        const c = (await db.get<{ id: string; email: string | null; phone: string | null }>('SELECT id, email, phone FROM contacts WHERE id = ? AND location_id = ?', cid, ctx.locationId));
         if (!c) {
           skipped.push({ contact_id: cid, reason: 'Contact not found' });
           continue;
@@ -65,7 +65,7 @@ export const reviewRequestsPlusModule: Module = {
           skipped.push({ contact_id: cid, reason: channel === 'email' ? 'No email address' : 'No phone number' });
           continue;
         }
-        if (skip_days > 0 && db.get('SELECT 1 FROM review_requests WHERE location_id = ? AND contact_id = ? AND created_at >= ?', ctx.locationId, cid, since)) {
+        if (skip_days > 0 && (await db.get('SELECT 1 FROM review_requests WHERE location_id = ? AND contact_id = ? AND created_at >= ?', ctx.locationId, cid, since))) {
           skipped.push({ contact_id: cid, reason: `Already requested in the last ${skip_days} days` });
           continue;
         }
@@ -82,7 +82,7 @@ export const reviewRequestsPlusModule: Module = {
     /** Reminders: one more request for unanswered ones after `followup_days` (not older than two extra weeks). */
     async function followups(limit = 50): Promise<number> {
       const t = Date.now();
-      const due = db.all<{ id: string; location_id: string; contact_id: string; channel: string }>(
+      const due = (await db.all<{ id: string; location_id: string; contact_id: string; channel: string }>(
         `SELECT r.id, r.location_id, r.contact_id, r.channel FROM review_requests r JOIN review_request_settings s ON s.location_id = r.location_id
          WHERE s.followup_days > 0 AND r.responded_at IS NULL AND r.contact_id IS NOT NULL
            AND r.created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', ?, '-' || s.followup_days || ' days')
@@ -91,7 +91,7 @@ export const reviewRequestsPlusModule: Module = {
            AND NOT EXISTS (SELECT 1 FROM review_requests n WHERE n.contact_id = r.contact_id AND n.location_id = r.location_id AND n.created_at > r.created_at)
          ORDER BY r.created_at LIMIT ?`,
         new Date(t).toISOString(), new Date(t).toISOString(), limit,
-      );
+      ));
       let n = 0;
       for (const r of due) {
         let followupId: string | null = null;
@@ -101,7 +101,7 @@ export const reviewRequestsPlusModule: Module = {
         } catch {
           /* not sendable (no consent, no address): remember, never retry */
         }
-        db.run('INSERT OR IGNORE INTO review_request_followups (request_id, location_id, followup_id, at) VALUES (?, ?, ?, ?)', r.id, r.location_id, followupId, now());
+        await db.run('INSERT OR IGNORE INTO review_request_followups (request_id, location_id, followup_id, at) VALUES (?, ?, ?, ?)', r.id, r.location_id, followupId, now());
       }
       return n;
     }

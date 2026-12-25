@@ -115,7 +115,7 @@ describe('Browser-Telefon', () => {
     const r = await t.api.put('/api/phone/settings', { api_key_sid: KEY_SID, api_secret: KEY_SECRET, incoming: 'parallel' });
     expect(r.data).toMatchObject({ api_secret: '••••••', api_secret_set: true, ready: false, missing: ['TwiML App SID'] });
     expect(JSON.stringify(r.data)).not.toContain(KEY_SECRET);
-    expect(t.app.db.get('SELECT api_secret FROM phone_settings WHERE location_id = ?', loc)!.api_secret).toMatch(/^v1:/);
+    expect((await t.app.db.get('SELECT api_secret FROM phone_settings WHERE location_id = ?', loc))!.api_secret).toMatch(/^v1:/);
     // Saving the mask keeps the secret.
     await t.api.put('/api/phone/settings', { api_secret: '••••••' });
     expect((await t.api.get('/api/phone/settings')).data.api_secret_set).toBe(true);
@@ -165,24 +165,24 @@ describe('Browser-Telefon', () => {
     expect((await hook('phone-out', { CallSid: callSid(1), From: from, To: 'abc', AccountSid: SID })).text).toContain('ungültig');
 
     const r = await hook('phone-out', { CallSid: callSid(2), From: from, To: '0170 1234567', AccountSid: SID, ApplicationSid: APP_SID });
-    const call = t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(2))!;
+    const call = (await t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(2)))!;
     expect(call).toMatchObject({ direction: 'out', from_number: TWILIO_NUMBER, to_number: '+491701234567', user_id: userId, status: 'initiated' });
     expect(r.text).toContain(`<Dial callerId="${TWILIO_NUMBER}" timeout="30" answerOnBridge="true" action="http://localhost/hooks/twilio/phone-dial/${loc}?call=${call.id}" method="POST">`);
     expect(r.text).toContain(`<Number statusCallback="http://localhost/hooks/twilio/phone-leg/${loc}?call=${call.id}" statusCallbackEvent="answered completed" statusCallbackMethod="POST">+491701234567</Number>`);
-    expect(t.app.db.get('SELECT phone FROM contacts WHERE id = ?', call.contact_id)!.phone).toBe('+491701234567');
+    expect((await t.app.db.get('SELECT phone FROM contacts WHERE id = ?', call.contact_id))!.phone).toBe('+491701234567');
 
     // Nobody answers: the call ends as "nicht erreicht".
     expect((await hook('phone-dial', { CallSid: callSid(2), DialCallStatus: 'no-answer' }, { query: `?call=${call.id}` })).text).toContain('<Hangup/>');
-    expect(t.app.db.get('SELECT * FROM calls WHERE id = ?', call.id)).toMatchObject({ status: 'no-answer', answered: 0 });
+    expect((await t.app.db.get('SELECT * FROM calls WHERE id = ?', call.id))).toMatchObject({ status: 'no-answer', answered: 0 });
   });
 
   it('holds and resumes an outgoing call through a conference room', async () => {
     const from = `client:${identityFor(userId, loc)}`;
     await hook('phone-out', { CallSid: callSid(3), From: from, To: '+491709999999', AccountSid: SID });
-    const call = t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(3))!;
+    const call = (await t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(3)))!;
     expect((await t.api.post(`/api/phone/calls/${call.id}/hold`)).data.error).toContain('nicht verbunden');
     await hook('phone-leg', { CallSid: callSid(4), ParentCallSid: callSid(3), CallStatus: 'in-progress' }, { query: `?call=${call.id}` });
-    expect(t.app.db.get('SELECT * FROM calls WHERE id = ?', call.id)).toMatchObject({ answered: 1, status: 'in-progress' });
+    expect((await t.app.db.get('SELECT * FROM calls WHERE id = ?', call.id))).toMatchObject({ answered: 1, status: 'in-progress' });
 
     requests.length = 0;
     const held = await t.api.post(`/api/phone/calls/${call.id}/hold`);
@@ -193,7 +193,7 @@ describe('Browser-Telefon', () => {
     // The browser leg's Dial ends because the other party left it: that is no hang-up.
     expect((await hook('phone-dial', { CallSid: callSid(3), DialCallStatus: 'completed' }, { query: `?call=${call.id}` })).text).toContain('<Hangup/>');
     await hook('voice-status', { CallSid: callSid(3), CallStatus: 'completed', CallDuration: '20' });
-    expect(t.app.db.get('SELECT * FROM calls WHERE id = ?', call.id)).toMatchObject({ ended_at: null, sid: callSid(4) });
+    expect((await t.app.db.get('SELECT * FROM calls WHERE id = ?', call.id))).toMatchObject({ ended_at: null, sid: callSid(4) });
     expect((await t.api.get(`/api/phone/calls/${call.id}`)).data).toMatchObject({ hold: true, ended: false });
 
     // Another user can't resume it; the owner joins the room again.
@@ -205,20 +205,20 @@ describe('Browser-Telefon', () => {
 
     await hook('phone-dial', { CallSid: callSid(6), DialCallStatus: 'completed' }, { query: `?call=${call.id}` });
     await t.app.events.flush();
-    expect(t.app.db.get('SELECT * FROM calls WHERE id = ?', call.id)).toMatchObject({ status: 'completed', answered: 1 });
+    expect((await t.app.db.get('SELECT * FROM calls WHERE id = ?', call.id))).toMatchObject({ status: 'completed', answered: 1 });
     expect(events.some((e) => e.type === 'call.completed' && e.data.callId === call.id && e.data.direction === 'out')).toBe(true);
   });
 
   it('finds the other leg at Twilio when its status callback has not arrived yet', async () => {
     await hook('phone-out', { CallSid: callSid(40), From: `client:${identityFor(userId, loc)}`, To: '+491708888888', AccountSid: SID });
-    const call = t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(40))!;
+    const call = (await t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(40)))!;
     childCalls = [{ sid: callSid(41) }];
     requests.length = 0;
     expect((await t.api.post(`/api/phone/calls/${call.id}/hold`)).data.hold).toBe(true);
     expect(requests.map((r) => r.path)).toEqual([`/Calls.json?ParentCallSid=${callSid(40)}&Status=in-progress&PageSize=5`, `/Calls/${callSid(41)}.json`]);
     childCalls = [];
     await t.api.post(`/api/phone/calls/${call.id}/hangup`);
-    expect(t.app.db.get('SELECT status FROM calls WHERE id = ?', call.id)!.status).toBe('completed');
+    expect((await t.app.db.get('SELECT status FROM calls WHERE id = ?', call.id))!.status).toBe('completed');
   });
 
   it('rings available browsers on inbound calls, next to or instead of the mobile', async () => {
@@ -227,7 +227,7 @@ describe('Browser-Telefon', () => {
     expect(none.text).not.toContain('<Client>');
     expect((await t.api.post('/api/phone/presence', { available: true })).data.available).toBe(true);
     const both = await hook('voice', { CallSid: callSid(21), From: '+4917011112', To: TWILIO_NUMBER });
-    const call = t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(21))!;
+    const call = (await t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(21)))!;
     expect(both.text).toContain(`<Number>${MOBILE}</Number><Client><Identity>${id}</Identity><Parameter name="callId" value="${call.id}"/><Parameter name="from" value="+4917011112"/></Client></Dial>`);
 
     await t.api.put('/api/phone/settings', { incoming: 'browser_only' });
@@ -239,7 +239,7 @@ describe('Browser-Telefon', () => {
     await t.api.post('/api/phone/presence', { available: false });
     expect((await hook('voice', { CallSid: callSid(23), From: '+4917011114', To: TWILIO_NUMBER })).text).toContain(`<Number>${MOBILE}</Number>`);
     await t.api.post('/api/phone/presence', { available: true });
-    t.app.db.run('UPDATE phone_presence SET seen_at = ?', new Date(Date.now() - 10 * 60_000).toISOString());
+    await t.app.db.run('UPDATE phone_presence SET seen_at = ?', new Date(Date.now() - 10 * 60_000).toISOString());
     const stale = await hook('voice', { CallSid: callSid(24), From: '+4917011115', To: TWILIO_NUMBER });
     expect(stale.text).toContain(`<Number>${MOBILE}</Number>`);
     expect(stale.text).not.toContain('<Client>');
@@ -249,17 +249,17 @@ describe('Browser-Telefon', () => {
 
   it('remembers who took an inbound call and can hold it', async () => {
     await hook('voice', { CallSid: callSid(30), From: '+4917011120', To: TWILIO_NUMBER });
-    const call = t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(30))!;
+    const call = (await t.app.db.get('SELECT * FROM calls WHERE sid = ?', callSid(30)))!;
     const acc = await t.api.post('/api/phone/accepted', { call_id: call.id, agent_sid: callSid(31) });
     expect(acc.data).toMatchObject({ direction: 'in', number: '+4917011120', hold: false });
-    expect(t.app.db.get('SELECT * FROM calls WHERE id = ?', call.id)).toMatchObject({ user_id: userId, answered: 1 });
+    expect((await t.app.db.get('SELECT * FROM calls WHERE id = ?', call.id))).toMatchObject({ user_id: userId, answered: 1 });
 
     requests.length = 0;
     expect((await t.api.post(`/api/phone/calls/${call.id}/hold`)).data.hold).toBe(true);
     expect(requests[0].path).toBe(`/Calls/${callSid(30)}.json`);
     // If Twilio reports the interrupted ring group, telephony must not end the call.
     await hook('voice-dial', { CallSid: callSid(30), DialCallStatus: 'completed', DialCallDuration: '12' });
-    expect(t.app.db.get('SELECT ended_at FROM calls WHERE id = ?', call.id)!.ended_at).toBeNull();
+    expect((await t.app.db.get('SELECT ended_at FROM calls WHERE id = ?', call.id))!.ended_at).toBeNull();
 
     // Hanging up a held call ends it at Twilio too.
     requests.length = 0;

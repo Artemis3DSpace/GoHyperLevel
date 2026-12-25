@@ -23,21 +23,21 @@ export type Group = Record<string, any>;
 /** What the composer (or the team API) sent in addition to title and text: poll, video, GIF … – checked before the post exists. */
 export interface PostExtrasHook {
   /** Extra inputs inside the compose form. */
-  fields?(p: PortalCtx, m: PortalMember, g: Group, draft: Record<string, any>): string;
+  fields?(p: PortalCtx, m: PortalMember, g: Group, draft: Record<string, any>): Promise<string> | string;
   /** Reads and validates the form (throws HttpError with a German message). */
   fromForm?(ctx: Ctx, g: Group, m: PortalMember): unknown;
   /** Same for the team API. */
   fromApi?(body: Record<string, any>, g: Group): unknown;
   /** Stores the extras once the post has been created. */
-  attach?(post: any, g: Group, prepared: unknown, by: 'member' | 'team'): void;
+  attach?(post: any, g: Group, prepared: unknown, by: 'member' | 'team'): Promise<void> | void;
   /** Under the excerpt in the feed. */
-  card?(p: PortalCtx, m: PortalMember, g: Group, post: any): string;
+  card?(p: PortalCtx, m: PortalMember, g: Group, post: any): Promise<string> | string;
   /** In the full post view. */
-  full?(p: PortalCtx, m: PortalMember, g: Group, post: any): string;
+  full?(p: PortalCtx, m: PortalMember, g: Group, post: any): Promise<string> | string;
   /** Extra fields in the admin API's post. */
-  api?(post: any): Record<string, any>;
+  api?(post: any): Promise<Record<string, any>> | Record<string, any>;
   /** Cleans up when a post goes. */
-  remove?(post: any): void;
+  remove?(post: any): Promise<void> | void;
 }
 
 export interface Tab {
@@ -48,36 +48,36 @@ export interface Tab {
 
 export interface CommunityUi {
   /** CSS (a <style> block) added to every community page. */
-  head: ((p: PortalCtx) => string)[];
+  head: ((p: PortalCtx) => Promise<string> | string)[];
   /** Script URLs ('self') added to every community page. */
   scripts: string[];
   postExtras: PostExtrasHook[];
   /** More tabs of the group page. */
-  tabs: ((p: PortalCtx, m: PortalMember, g: Group) => Tab[])[];
+  tabs: ((p: PortalCtx, m: PortalMember, g: Group) => Promise<Tab[]> | Tab[])[];
   /** Above the feed (start here, checklist, challenges). */
-  feedTop: ((p: PortalCtx, m: PortalMember, g: Group, q: URLSearchParams) => string)[];
+  feedTop: ((p: PortalCtx, m: PortalMember, g: Group, q: URLSearchParams) => Promise<string> | string)[];
   /** The side column of the group page. */
-  side: ((p: PortalCtx, m: PortalMember, g: Group) => string)[];
+  side: ((p: PortalCtx, m: PortalMember, g: Group) => Promise<string> | string)[];
   /** Filter chips above the feed ("Alle", "Umfragen", "Videos" …): return [key, label] pairs; `where` narrows the posts. */
-  feedFilters: ((p: PortalCtx, m: PortalMember, g: Group) => { key: string; label: string; where?: string }[])[];
+  feedFilters: ((p: PortalCtx, m: PortalMember, g: Group) => Promise<{ key: string; label: string; where?: string }[]> | { key: string; label: string; where?: string }[])[];
   /** Actions next to a post / comment for people with a role. */
-  postActions: ((p: PortalCtx, m: PortalMember, g: Group, post: any, csrf: string) => string)[];
-  commentActions: ((p: PortalCtx, m: PortalMember, g: Group, post: any, c: any, csrf: string) => string)[];
+  postActions: ((p: PortalCtx, m: PortalMember, g: Group, post: any, csrf: string) => Promise<string> | string)[];
+  commentActions: ((p: PortalCtx, m: PortalMember, g: Group, post: any, c: any, csrf: string) => Promise<string> | string)[];
   /** Sections on a member's profile page (view) and fields in the edit form. */
-  profileView: ((p: PortalCtx, m: PortalMember, g: Group[], them: Contact, profile: any) => string)[];
-  profileEdit: ((p: PortalCtx, m: PortalMember) => string)[];
-  profileSave: ((p: PortalCtx, m: PortalMember, body: Record<string, any>, forms: (name: string) => string[]) => void)[];
+  profileView: ((p: PortalCtx, m: PortalMember, g: Group[], them: Contact, profile: any) => Promise<string> | string)[];
+  profileEdit: ((p: PortalCtx, m: PortalMember) => Promise<string> | string)[];
+  profileSave: ((p: PortalCtx, m: PortalMember, body: Record<string, any>, forms: (name: string) => string[]) => Promise<void> | void)[];
   /** Where a notification of a kind leads (return undefined for "not mine"). */
-  notificationTarget: ((p: PortalCtx, n: any) => string | undefined)[];
+  notificationTarget: ((p: PortalCtx, n: any) => Promise<string | undefined> | string | undefined)[];
   /** Icons for notification kinds (inline SVG). */
-  notificationIcon: ((kind: string) => string | undefined)[];
+  notificationIcon: ((kind: string) => Promise<string | undefined> | string | undefined)[];
   /** A member opened a group page – presence and daily activity. */
-  visit: ((app: App, g: Group, contactId: string) => void)[];
+  visit: ((app: App, g: Group, contactId: string) => Promise<void> | void)[];
   /** A notification was written for these members (web push). */
   /** `quiet`: the sender pushes to the devices itself (a broadcast with the push channel), so the hooks must not push again. */
-  notified: ((g: Group, contactIds: string[], n: { kind: string; text: string; postId?: string; commentId?: string; actor?: string; quiet?: boolean }) => void)[];
+  notified: ((g: Group, contactIds: string[], n: { kind: string; text: string; postId?: string; commentId?: string; actor?: string; quiet?: boolean }) => Promise<void> | void)[];
   /** Channels this member may not open (tier, level …): channel id → the reason shown to them. */
-  closedChannels: ((g: Group, contactId: string, role: string | null) => Map<string, string>)[];
+  closedChannels: ((g: Group, contactId: string, role: string | null) => Promise<Map<string, string>> | Map<string, string>)[];
 }
 
 export function communityUi(app: App): CommunityUi {
@@ -106,7 +106,7 @@ export function communityUi(app: App): CommunityUi {
 
 /** The pieces of the member pages other modules reuse (set by community-portal.ts). */
 export interface CommunityKit {
-  portal: { resolve(key: string): any; memberOf(ctx: Ctx, p: any): PortalMember | undefined };
+  portal: { resolve(key: string): Promise<any>; memberOf(ctx: Ctx, p: any): Promise<PortalMember | undefined> };
   cbase(p: PortalCtx): string;
   gHref(p: PortalCtx, g: Group): string;
   postHref(p: PortalCtx, g: Group, postId: string): string;
@@ -115,9 +115,9 @@ export interface CommunityKit {
   when(p: PortalCtx, iso: string): string;
   fileUrl(p: PortalCtx, fileId: string): string;
   avatar(p: PortalCtx, name: string, pr?: any, size?: string, level?: number): string;
-  profile(p: PortalCtx, contactId: string): any;
-  levelOf(g: Group, contactId: string | null): number;
-  renderText(p: PortalCtx, src: string, byMember: boolean): string;
+  profile(p: PortalCtx, contactId: string): Promise<any>;
+  levelOf(g: Group, contactId: string | null): Promise<number>;
+  renderText(p: PortalCtx, src: string, byMember: boolean): Promise<string>;
   frame(p: PortalCtx, m: PortalMember, title: string, body: string, status?: number, opts?: { scripts?: string[]; head?: string; frameSrc?: string[]; permissions?: string }): RawResult;
   errorPage(p: PortalCtx, m: PortalMember, msg: string, status: number): RawResult;
   withMember(ctx: Ctx, fn: (p: PortalCtx, m: PortalMember) => RawResult | Promise<RawResult>): RawResult | Promise<RawResult>;

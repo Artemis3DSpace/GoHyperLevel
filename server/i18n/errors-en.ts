@@ -8,6 +8,8 @@ import { makeTranslator } from './translate.js';
  * the server's bad(), notFound(), HttpError and field-name calls; a message without an entry stays German.
  */
 export const ERRORS_EN: Record<string, string> = {
+  "Dein ChatGPT-Plan, Workspace oder eine Richtlinie erlaubt die Nutzung in Apps nicht. Nimm stattdessen einen API-Schlüssel (Einstellungen → KI-Anbieter).":
+    'Your ChatGPT plan, workspace or a policy does not allow use in apps. Use an API key instead (Settings → AI providers).',
   // AI readiness notices
   "Die KI wird pro Sub-Account freigeschaltet: Einstellungen → KI-Assistent einschalten und unter „KI-Anbieter“ eine Verbindung hinterlegen (Anthropic, OpenAI oder jeder OpenAI-kompatible Dienst wie OpenRouter) – oder die Agentur hinterlegt eine Verbindung für alle.": "AI is enabled per sub-account: switch on Settings → AI assistant and add a connection under “AI providers” (Anthropic, OpenAI or any OpenAI-compatible service such as OpenRouter), or the agency adds a connection for everyone.",
   "Der KI-Assistent ist aus.": "The AI assistant is off.",
@@ -4778,6 +4780,32 @@ export const ERRORS_EN: Record<string, string> = {
   // Batch 1 nested cancellation remainder patterns
   "Schreibe stattdessen den Rest per Gutschrift gut: „Restbetrag gutschreiben“ ({v0}).": "Credit the remainder with a credit note instead: “Credit remaining balance” ({v0}).",
   "Es ist nichts mehr gutzuschreiben.": "There is nothing left to credit.",
+  // Community import (added by localisation audit)
+  "In der Datei fehlt eine E-Mail-Spalte (z. B. „Email“). Die Kopfzeile lautet: {v0}": "The file is missing an email column (e.g. ‘Email’). The header reads: {v0}",
+  // Enable Banking, A2UI and inventory notices (added by localisation audit)
+  "Bankverbindung nicht gefunden": "Bank details not found",
+  "Die Freigabe bei der Bank ist abgelaufen – bitte die Bank neu verbinden": "The bank’s authorisation has expired – please reconnect the bank",
+  "Bitte eine Bank wählen": "Please select a bank",
+  "Diese Bank kennt Enable Banking nicht – bitte aus der Liste wählen": "This bank does not support Enable Banking – please select one from the list",
+  "Der Schlüssel ist zu lang": "The key is too long",
+  "Keine gültige A2UI-1.0-Nachricht (action oder callAgentFunction)": "Invalid A2UI 1.0 message (action or callAgentFunction)",
+  // Added by the localisation content pass
+  "enabled: true oder false": "enabled: true or false",
+  "App-ID von Enable Banking: eine UUID (z. B. 1a2b3c4d-…)": "Enable Banking app ID: a UUID (e.g. 1a2b3c4d-…)",
+  "VAT timing: use soll or ist": "VAT timing: use ‘soll’ or ‘ist’",
+  "TXT-Eintrag fehlt: ${TXT_PREFIX}.${domain} → \"${want}\"": "TXT entry missing: {v0}.{v1} → \"{v2}\"",
+  "Unbekanntes Label „${s.slice(0, 60)}“ für ${a.type} ↔ ${b.type}": "Unknown label ‘{v0}’ for {v1} ↔ {v2}",
+  // Added by the localisation content pass (nested templates)
+  "Unbekannte Maßnahme ({v0}": "Unknown measure ({v0}",
+  "Größe: {v0}": "Size: {v0}",
+  "Keine Spalte passt zu den Eigenschaften ({v0}": "No column matches the properties ({v0}",
+  "Unbekannter Status – erlaubt: neu, bestaetigt, in_arbeit, behoben, ausgeliefert, abgelehnt": "Unknown status – permitted: new, confirmed, in progress, resolved, delivered, rejected",
+  "Der Kontakt hat keine Telefonnummer – kein {v0}": "The contact has no telephone number – no {v0}",
+  "Einen passenden Kanal wählen ({v0}": "Select a suitable channel ({v0}",
+  "Meta erlaubt keinen Wechsel zwischen Tages- und Gesamtbudget – diese Kampagne hat ein {v0}": "Meta does not allow switching between daily and total budgets – this campaign has a {v0}",
+  "„{v0}“: „{v1}“ ist nicht erlaubt (erlaubt: {v2}": "“{v0}”: “{v1}” is not permitted (permitted: {v2}",
+  "Versandgeschwindigkeit: zwischen {v0} und {v1}": "Delivery speed: between {v0} and {v1}",
+  "Dateityp nicht erlaubt (erlaubt: {v0}": "File type not permitted (permitted: {v0}",
 };
 
 /** The English text of a German error message; unknown messages stay as they are. */

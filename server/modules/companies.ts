@@ -1,3 +1,4 @@
+import { asyncFilter, asyncForEach, asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseCsv, toCsv } from '../core/csv.js';
 import { parseJson, parseRows } from '../core/db.js';
@@ -43,7 +44,7 @@ export interface CompanySettings {
   auto_associate: boolean;
   /** Create a company from an unknown e-mail domain. */
   create_from_domain: boolean;
-  /** Create a company from the contact's "Firma" text. */
+  /** Create a company from the contact's "Company" text. */
   create_from_text: boolean;
 }
 const DEFAULT_SETTINGS: CompanySettings = { auto_associate: true, create_from_domain: false, create_from_text: true };
@@ -74,23 +75,23 @@ export function guessCompanyField(header: string): string | undefined {
 const assoc = (app: App): AssociationsService => app.services.associations;
 const schema = (app: App): ObjectSchema => app.services.objectSchema;
 
-export function companySettings(app: App, locationId: string): CompanySettings {
-  return { ...DEFAULT_SETTINGS, ...(app.location(locationId)?.settings?.companies ?? {}) };
+export async function companySettings(app: App, locationId: string): Promise<CompanySettings> {
+  return { ...DEFAULT_SETTINGS, ...((await app.location(locationId))?.settings?.companies ?? {}) };
 }
 
-export function getCompany(app: App, locationId: string, cid: string): any {
-  return parseJson(app.db.get('SELECT * FROM companies WHERE id = ? AND location_id = ?', cid, locationId), ['custom']);
+export async function getCompany(app: App, locationId: string, cid: string): Promise<any> {
+  return parseJson((await app.db.get('SELECT * FROM companies WHERE id = ? AND location_id = ?', cid, locationId)), ['custom']);
 }
-export function findCompanyByDomain(app: App, locationId: string, domain: string): any {
-  return domain ? parseJson(app.db.get('SELECT * FROM companies WHERE location_id = ? AND domain = ? ORDER BY created_at LIMIT 1', locationId, domain), ['custom']) : undefined;
+export async function findCompanyByDomain(app: App, locationId: string, domain: string): Promise<any> {
+  return domain ? parseJson((await app.db.get('SELECT * FROM companies WHERE location_id = ? AND domain = ? ORDER BY created_at LIMIT 1', locationId, domain)), ['custom']) : undefined;
 }
-export function findCompanyByName(app: App, locationId: string, name: string): any {
+export async function findCompanyByName(app: App, locationId: string, name: string): Promise<any> {
   const n = name.trim();
-  return n ? parseJson(app.db.get('SELECT * FROM companies WHERE location_id = ? AND name = ? COLLATE NOCASE ORDER BY created_at LIMIT 1', locationId, n), ['custom']) : undefined;
+  return n ? parseJson((await app.db.get('SELECT * FROM companies WHERE location_id = ? AND LOWER(name) = LOWER(?) ORDER BY created_at LIMIT 1', locationId, n)), ['custom']) : undefined;
 }
 
 /** Checks the standard fields of a company (partial for updates). */
-function cleanFields(app: App, locationId: string, input: Record<string, any>, partial: boolean) {
+async function cleanFields(app: App, locationId: string, input: Record<string, any>, partial: boolean) {
   const out: Record<string, any> = {};
   const has = (k: string) => input[k] !== undefined;
   const s = (k: string, max = 500) => (input[k] === null ? '' : String(input[k]).trim().slice(0, max));
@@ -98,7 +99,7 @@ function cleanFields(app: App, locationId: string, input: Record<string, any>, p
   if (has('domain')) {
     const raw = s('domain', 300);
     out.domain = companyDomain(raw);
-    if (raw && !out.domain) throw bad('Ungültige Domain');
+    if (raw && !out.domain) throw bad('Invalid domain');
   }
   if (has('website')) {
     const w = s('website', 1000);
@@ -130,8 +131,10 @@ function cleanFields(app: App, locationId: string, input: Record<string, any>, p
   }
   if (has('owner_id')) {
     const v = input.owner_id ? String(input.owner_id) : null;
-    if (v && !schema(app).users(locationId).some((u) => u.id === v || u.email === v.toLowerCase())) throw bad('Zuständig: Nutzer hat keinen Zugriff auf diesen Sub-Account');
-    out.owner_id = v ? schema(app).users(locationId).find((u) => u.id === v || u.email === v.toLowerCase())!.id : null;
+    const locUsers = v ? (await schema(app).users(locationId)) : [];
+    const found = v ? locUsers.find((u) => u.id === v || u.email === v.toLowerCase()) : undefined;
+    if (v && !found) throw bad('Responsibility: The user does not have access to this sub-account');
+    out.owner_id = found ? found.id : null;
   }
   return out;
 }
@@ -145,15 +148,15 @@ export interface CompanyOpts {
   quiet?: boolean;
 }
 
-export function createCompany(app: App, locationId: string, input: Record<string, any>, opts: CompanyOpts = {}): any {
-  const fields = cleanFields(app, locationId, input, false);
+export async function createCompany(app: App, locationId: string, input: Record<string, any>, opts: CompanyOpts = {}): Promise<any> {
+  const fields = await cleanFields(app, locationId, input, false);
   if (!fields.name && fields.domain) fields.name = nameFromDomain(fields.domain);
-  if (!fields.name) throw bad('Name oder Domain angeben');
+  if (!fields.name) throw bad('Enter a name or domain');
   if (fields.domain) {
-    const dup = findCompanyByDomain(app, locationId, fields.domain);
-    if (dup) throw new HttpError(409, `Domain ${fields.domain} already belongs to „${dup.name}“`);
+    const dup = (await findCompanyByDomain(app, locationId, fields.domain));
+    if (dup) throw new HttpError(409, `The domain ${fields.domain} already belongs to “${dup.name}”`);
   }
-  const custom = schema(app).validate(locationId, 'company', input.custom ?? {}, {});
+  const custom = (await schema(app).validate(locationId, 'company', input.custom ?? {}, {}));
   const row = {
     id: id(),
     location_id: locationId,
@@ -176,24 +179,24 @@ export function createCompany(app: App, locationId: string, input: Record<string
     created_at: now(),
     updated_at: now(),
   };
-  app.db.insert('companies', row);
-  const company = getCompany(app, locationId, row.id)!;
-  schema(app).log(locationId, 'company', row.id, 'company.created', `Company created (${row.source})`, {}, opts.userId);
+  await app.db.insert('companies', row);
+  const company = (await getCompany(app, locationId, row.id))!;
+  await schema(app).log(locationId, 'company', row.id, 'company.created', `Company created (${row.source})`, {}, opts.userId);
   if (!opts.quiet) app.events.emit(locationId, 'company.created', { companyId: row.id, company });
-  if (company.domain) associateDomainContacts(app, locationId, company);
+  if (company.domain) await associateDomainContacts(app, locationId, company);
   return company;
 }
 
-export function updateCompany(app: App, locationId: string, cid: string, input: Record<string, any>, opts: CompanyOpts = {}): any {
-  const cur = getCompany(app, locationId, cid);
+export async function updateCompany(app: App, locationId: string, cid: string, input: Record<string, any>, opts: CompanyOpts = {}): Promise<any> {
+  const cur = (await getCompany(app, locationId, cid));
   if (!cur) throw notFound('Company not found');
-  const fields = cleanFields(app, locationId, input, true);
-  if (fields.name !== undefined && !fields.name) throw bad('Name darf nicht leer sein');
+  const fields = await cleanFields(app, locationId, input, true);
+  if (fields.name !== undefined && !fields.name) throw bad('The name field must not be left blank');
   if (fields.domain && fields.domain !== cur.domain) {
-    const dup = findCompanyByDomain(app, locationId, fields.domain);
-    if (dup && dup.id !== cur.id) throw new HttpError(409, `Domain ${fields.domain} already belongs to “${dup.name}” – merge companies?`);
+    const dup = (await findCompanyByDomain(app, locationId, fields.domain));
+    if (dup && dup.id !== cur.id) throw new HttpError(409, `The domain ${fields.domain} already belongs to “${dup.name}” – should the companies merge?`);
   }
-  const customPatch = input.custom !== undefined ? schema(app).validate(locationId, 'company', input.custom, { partial: true, current: cur.custom, recordId: cur.id }) : {};
+  const customPatch = input.custom !== undefined ? (await schema(app).validate(locationId, 'company', input.custom, { partial: true, current: cur.custom, recordId: cur.id })) : {};
   const nextCustom = mergeProps(cur.custom, customPatch);
   const std = (src: Record<string, any>) => Object.fromEntries(COMPANY_FIELDS.map((k) => [k, src[k] ?? (k === 'owner_id' ? null : '')]));
   const prefixed = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [`custom.${k}`, v]));
@@ -201,15 +204,15 @@ export function updateCompany(app: App, locationId: string, cid: string, input: 
   const after: Record<string, unknown> = { ...std({ ...cur, ...fields }), ...prefixed(nextCustom) };
   const changed = changedKeys(before, after);
   if (!changed.length) return cur;
-  app.db.update('companies', cur.id, { ...fields, custom: nextCustom, updated_at: now() });
-  const company = getCompany(app, locationId, cur.id)!;
-  const defs = new Map(schema(app).defs(locationId, 'company').map((d) => [d.key, d]));
+  await app.db.update('companies', cur.id, { ...fields, custom: nextCustom, updated_at: now() });
+  const company = (await getCompany(app, locationId, cur.id))!;
+  const defs = new Map((await schema(app).defs(locationId, 'company')).map((d) => [d.key, d]));
   const label = (k: string) => (k.startsWith('custom.') ? (defs.get(k.slice(7))?.label ?? k.slice(7)) : (LABELS[k] ?? k));
   const show = (k: string, v: unknown) => (k.startsWith('custom.') ? displayValue(defs.get(k.slice(7)), v) : displayValue(undefined, v)) || '–';
-  schema(app).log(locationId, 'company', cur.id, 'company.updated', changed.map((k) => `${label(k)}: ${show(k, before[k])} → ${show(k, after[k])}`).join(' · ').slice(0, 480), { changed }, opts.userId);
+  await schema(app).log(locationId, 'company', cur.id, 'company.updated', changed.map((k) => `${label(k)}: ${show(k, before[k])} → ${show(k, after[k])}`).join(' · ').slice(0, 480), { changed }, opts.userId);
   if (fields.name !== undefined && fields.name !== cur.name) {
     // Contacts with this primary company carry the new name.
-    app.db.run(
+    await app.db.run(
       `UPDATE contacts SET company = ?, updated_at = ? WHERE location_id = ? AND id IN (
          SELECT CASE WHEN a_type = 'contact' THEN a_id ELSE b_id END FROM associations
          WHERE location_id = ? AND primary_of != '' AND ((a_type = 'company' AND a_id = ? AND b_type = 'contact' AND b_id = primary_of) OR (b_type = 'company' AND b_id = ? AND a_type = 'contact' AND a_id = primary_of)))`,
@@ -225,124 +228,125 @@ export function updateCompany(app: App, locationId: string, cid: string, input: 
     app.events.emit(locationId, 'company.updated', { companyId: cur.id, company, changed });
     for (const k of changed) app.events.emit(locationId, 'company.property_changed', { companyId: cur.id, company, property: k.replace(/^custom\./, ''), value: after[k] ?? null, previous: before[k] ?? null });
   }
-  if (company.domain && company.domain !== cur.domain) associateDomainContacts(app, locationId, company);
+  if (company.domain && company.domain !== cur.domain) await associateDomainContacts(app, locationId, company);
   return company;
 }
 
 /** Creates or updates (by id, then by domain – no duplicate domains). */
-export function upsertCompany(app: App, locationId: string, input: Record<string, any>, opts: CompanyOpts = {}) {
+export async function upsertCompany(app: App, locationId: string, input: Record<string, any>, opts: CompanyOpts = {}) {
   if (input.id) {
-    if (!getCompany(app, locationId, String(input.id))) throw notFound('Company not found');
+    if (!(await getCompany(app, locationId, String(input.id)))) throw notFound('Company not found');
     const { id: cid, ...rest } = input;
-    return { company: updateCompany(app, locationId, String(cid), rest, opts), created: false };
+    return { company: await updateCompany(app, locationId, String(cid), rest, opts), created: false };
   }
   const domain = companyDomain(input.domain || input.website || '');
-  const existing = findCompanyByDomain(app, locationId, domain);
+  const existing = (await findCompanyByDomain(app, locationId, domain));
   if (existing) {
     const patch: Record<string, any> = {};
     // Only fill in what's given; never overwrite with empty values on a merge.
     for (const [k, v] of Object.entries(input)) if (v !== '' && v !== null && v !== undefined && k !== 'source') patch[k] = v;
-    return { company: updateCompany(app, locationId, existing.id, patch, opts), created: false };
+    return { company: await updateCompany(app, locationId, existing.id, patch, opts), created: false };
   }
-  return { company: createCompany(app, locationId, input, opts), created: true };
+  return { company: await createCompany(app, locationId, input, opts), created: true };
 }
 
-export function deleteCompany(app: App, locationId: string, cid: string, opts: CompanyOpts = {}) {
-  const c = getCompany(app, locationId, cid);
+export async function deleteCompany(app: App, locationId: string, cid: string, opts: CompanyOpts = {}) {
+  const c = (await getCompany(app, locationId, cid));
   if (!c) throw notFound('Company not found');
-  const contacts = app.db.all(
+  const contacts = (await app.db.all(
     `SELECT primary_of AS id FROM associations WHERE location_id = ? AND primary_of NOT IN ('', ?) AND ((a_type = 'company' AND a_id = ?) OR (b_type = 'company' AND b_id = ?)) AND (a_type = 'contact' OR b_type = 'contact')`,
     locationId,
     cid,
     cid,
     cid,
-  );
-  app.db.tx(() => {
-    app.db.run('DELETE FROM companies WHERE id = ?', cid);
-    schema(app).forget('company', cid);
+  ));
+  await app.db.tx(async () => {
+    await app.db.run('DELETE FROM companies WHERE id = ?', cid);
+    await schema(app).forget('company', cid);
   });
   // Contacts whose primary company this was: the next linked company takes over, otherwise the text is cleared.
-  for (const r of contacts) promoteOrClear(app, locationId, r.id);
+  for (const r of contacts) await promoteOrClear(app, locationId, r.id);
   if (!opts.quiet) app.events.emit(locationId, 'company.deleted', { companyId: cid, company: c });
 }
 
-function writeContactCompanyText(app: App, locationId: string, contactId: string) {
-  const prim = assoc(app).primary(locationId, { type: 'contact', id: contactId }, 'company');
-  const name = prim ? (getCompany(app, locationId, prim)?.name ?? '') : '';
-  app.db.run('UPDATE contacts SET company = ?, updated_at = ? WHERE id = ? AND location_id = ? AND company != ?', name, now(), contactId, locationId, name);
+async function writeContactCompanyText(app: App, locationId: string, contactId: string) {
+  const prim = (await assoc(app).primary(locationId, { type: 'contact', id: contactId }, 'company'));
+  const name = prim ? ((await getCompany(app, locationId, prim))?.name ?? '') : '';
+  await app.db.run('UPDATE contacts SET company = ?, updated_at = ? WHERE id = ? AND location_id = ? AND company != ?', name, now(), contactId, locationId, name);
 }
 
-function promoteOrClear(app: App, locationId: string, contactId: string) {
+async function promoteOrClear(app: App, locationId: string, contactId: string) {
   const c: Ref = { type: 'contact', id: contactId };
-  if (assoc(app).primary(locationId, c, 'company')) return writeContactCompanyText(app, locationId, contactId);
-  const next = assoc(app).ids(locationId, c, 'company')[0];
-  if (next) assoc(app).setPrimary(locationId, c, { type: 'company', id: next });
-  else writeContactCompanyText(app, locationId, contactId);
+  if ((await assoc(app).primary(locationId, c, 'company'))) return writeContactCompanyText(app, locationId, contactId);
+  const next = (await assoc(app).ids(locationId, c, 'company'))[0];
+  if (next) await assoc(app).setPrimary(locationId, c, { type: 'company', id: next });
+  else await writeContactCompanyText(app, locationId, contactId);
 }
 
 /** Links contacts with the company's e-mail domain (when the setting is on). */
-export function associateDomainContacts(app: App, locationId: string, company: { id: string; domain: string }) {
-  if (!company.domain || isFreeMail(company.domain) || !companySettings(app, locationId).auto_associate) return 0;
-  const rows = app.db.all(`SELECT id FROM contacts WHERE location_id = ? AND email LIKE ? LIMIT 5000`, locationId, `%@${company.domain}`);
+export async function associateDomainContacts(app: App, locationId: string, company: { id: string; domain: string }) {
+  if (!company.domain || isFreeMail(company.domain) || !(await companySettings(app, locationId)).auto_associate) return 0;
+  const rows = (await app.db.all(`SELECT id FROM contacts WHERE location_id = ? AND email LIKE ? LIMIT 5000`, locationId, `%@${company.domain}`));
   let n = 0;
   for (const r of rows) {
     const ref: Ref = { type: 'contact', id: r.id };
-    if (assoc(app).ids(locationId, ref, 'company').includes(company.id)) continue;
-    assoc(app).link(locationId, ref, { type: 'company', id: company.id });
+    if ((await assoc(app).ids(locationId, ref, 'company')).includes(company.id)) continue;
+    await assoc(app).link(locationId, ref, { type: 'company', id: company.id });
     n++;
   }
   return n;
 }
 
 /**
- * Keeps one contact in step with companies: the "Firma" text picks (or creates) the primary
+ * Keeps one contact in step with companies: the "Company" text picks (or creates) the primary
  * company, an empty text drops the primary flag, the e-mail domain links the company with that
  * domain. Writes to contacts never emit events (no workflow loops).
  */
-export function syncContact(app: App, locationId: string, contactId: string) {
-  const c = getContact(app, locationId, contactId);
+export async function syncContact(app: App, locationId: string, contactId: string) {
+  const c = (await getContact(app, locationId, contactId));
   if (!c) return;
   const A = assoc(app);
-  const set = companySettings(app, locationId);
+  const set = (await companySettings(app, locationId));
   const ref: Ref = { type: 'contact', id: c.id };
-  const primId = A.primary(locationId, ref, 'company');
-  const prim = primId ? getCompany(app, locationId, primId) : undefined;
+  const primId = (await A.primary(locationId, ref, 'company'));
+  const prim = primId ? (await getCompany(app, locationId, primId)) : undefined;
   const textValue = String(c.company ?? '').trim();
   const dom = companyDomain(c.email);
   const workDomain = dom && !isFreeMail(dom) ? dom : '';
   if (textValue) {
     if (!prim || prim.name.toLowerCase() !== textValue.toLowerCase()) {
       // The typed name wins over the e-mail domain (a consultant may write the client's name).
-      let target = findCompanyByName(app, locationId, textValue);
-      if (!target && set.create_from_text) target = createCompany(app, locationId, { name: textValue }, { source: 'Contact' });
-      if (target) A.link(locationId, ref, { type: 'company', id: target.id }, { primary: true });
+      let target = (await findCompanyByName(app, locationId, textValue));
+      if (!target && set.create_from_text) target = await createCompany(app, locationId, { name: textValue }, { source: 'Contact' });
+      if (target) await A.link(locationId, ref, { type: 'company', id: target.id }, { primary: true });
     }
   } else if (prim) {
-    // "Firma" emptied on the contact: keep the link, drop the primary flag.
-    app.db.run(`UPDATE associations SET primary_of = '' WHERE location_id = ? AND primary_of = ? AND (a_type = 'company' OR b_type = 'company')`, locationId, c.id);
+    // "Company" emptied on the contact: keep the link, drop the primary flag.
+    await app.db.run(`UPDATE associations SET primary_of = '' WHERE location_id = ? AND primary_of = ? AND (a_type = 'company' OR b_type = 'company')`, locationId, c.id);
   }
   if (workDomain && set.auto_associate) {
-    let byDomain = findCompanyByDomain(app, locationId, workDomain);
-    if (!byDomain && set.create_from_domain && !A.primary(locationId, ref, 'company')) byDomain = createCompany(app, locationId, { domain: workDomain }, { source: 'Email domain' });
-    if (byDomain && !A.ids(locationId, ref, 'company').includes(byDomain.id)) A.link(locationId, ref, { type: 'company', id: byDomain.id }, { primary: !A.primary(locationId, ref, 'company') && !textValue });
+    let byDomain = (await findCompanyByDomain(app, locationId, workDomain));
+    if (!byDomain && set.create_from_domain && !(await A.primary(locationId, ref, 'company'))) byDomain = await createCompany(app, locationId, { domain: workDomain }, { source: 'Email domain' });
+    if (byDomain && !(await A.ids(locationId, ref, 'company')).includes(byDomain.id)) await A.link(locationId, ref, { type: 'company', id: byDomain.id }, { primary: !(await A.primary(locationId, ref, 'company')) && !textValue });
   }
 }
 
 /** Expression for a filterable/sortable company field. */
-const companyExpr =
-  (app: App, locationId: string): FieldExpr =>
-  (field) => {
+const companyExpr = async (app: App, locationId: string): Promise<FieldExpr> => {
+  const defs = new Map((await schema(app).defs(locationId, 'company')).map((d) => [d.key, d]));
+  return (field) => {
     if ((COMPANY_FIELDS as readonly string[]).includes(field)) return { sql: `c.${field}`, type: (STANDARD_PROPS.company.find((p) => p.key === field)?.type ?? 'text') as any };
     if (field === 'created_at' || field === 'updated_at') return { sql: `c.${field}`, type: 'datetime' };
     if (field === 'contacts_count' || field === 'deals_count' || field === 'deals_value') return { sql: field, type: 'number' };
     if (field.startsWith('custom.')) {
       const key = field.slice(7);
-      const def = schema(app).defs(locationId, 'company').find((d) => d.key === key);
+      const def = defs.get(key);
       if (!def) return undefined;
       return { sql: jsonPath('c.custom', key), type: def.type };
     }
     return undefined;
   };
+};
 
 const LINK = (other: string) =>
   `((a.a_type = 'company' AND a.a_id = c.id AND a.b_type = '${other}') OR (a.b_type = 'company' AND a.b_id = c.id AND a.a_type = '${other}'))`;
@@ -352,8 +356,8 @@ const COUNTS = `
   (SELECT COUNT(*) FROM associations a WHERE a.location_id = c.location_id AND ${LINK('opportunity')}) AS deals_count,
   (SELECT COALESCE(SUM(o.value), 0) FROM associations a JOIN opportunities o ON o.id = ${OTHER_ID} WHERE a.location_id = c.location_id AND ${LINK('opportunity')} AND o.status != 'lost') AS deals_value`;
 
-export function listCompanies(app: App, locationId: string, q: { q?: string; filters?: unknown; sort?: string; limit?: number; offset?: number; owner_id?: string; lifecycle_stage?: string; industry?: string; /** The person asking (record-access rules narrow the list and hide fields). */ who?: Who }) {
-  const expr = companyExpr(app, locationId);
+export async function listCompanies(app: App, locationId: string, q: { q?: string; filters?: unknown; sort?: string; limit?: number; offset?: number; owner_id?: string; lifecycle_stage?: string; industry?: string; /** The person asking (record-access rules narrow the list and hide fields). */ who?: Who }) {
+  const expr = await companyExpr(app, locationId);
   const where = ['1 = 1'];
   const params: unknown[] = [locationId];
   if (q.q) {
@@ -370,15 +374,15 @@ export function listCompanies(app: App, locationId: string, q: { q?: string; fil
   }
   where.push(...f.where);
   params.push(...f.params);
-  const access = q.who ? resolve(app, { ...q.who, locationId }) : null;
+  const access = q.who ? (await resolve(app, { ...q.who, locationId })) : null;
   const scope = scopeClause(access, 'companies', 'c');
   if (scope) (where.push(scope.sql), params.push(...scope.params));
   const order = sortSql(q.sort, expr, 'c.updated_at DESC');
   const base = `SELECT c.*, u.name AS owner_name, ${COUNTS} FROM companies c LEFT JOIN users u ON u.id = c.owner_id WHERE c.location_id = ?`;
   const sql = `SELECT * FROM (${base}) c WHERE ${where.join(' AND ')}`;
   // Counts are sub-selects: filter/sort on them works on the wrapped query.
-  const total = app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM (${sql})`, ...(params as any[]))!.n;
-  const rows = parseRows(app.db.all(`${sql} ORDER BY ${order} LIMIT ? OFFSET ?`, ...(params as any[]), q.limit ?? 50, q.offset ?? 0), ['custom']);
+  const total = (await app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM (${sql})`, ...(params as any[])))!.n;
+  const rows = parseRows((await app.db.all(`${sql} ORDER BY ${order} LIMIT ? OFFSET ?`, ...(params as any[]), q.limit ?? 50, q.offset ?? 0)), ['custom']);
   return { total, companies: access ? rows.map((r) => maskRow(access, 'companies', r)) : rows };
 }
 
@@ -420,16 +424,16 @@ export const companiesModule: Module = {
 
     A.registerType({
       type: 'company',
-      label: 'Firma',
+      label: 'Company',
       plural: 'Companies',
       icon: 'company',
       table: 'companies',
-      get: (loc, cid) => {
-        const c = db.get('SELECT id, name, domain, city FROM companies WHERE id = ? AND location_id = ?', cid, loc);
+      get: async (loc, cid) => {
+        const c = (await db.get('SELECT id, name, domain, city FROM companies WHERE id = ? AND location_id = ?', cid, loc));
         return c ? { id: c.id, name: c.name, sub: [c.domain, c.city].filter(Boolean).join(' · '), link: `companies/${c.id}` } : undefined;
       },
-      search: (loc, q, limit) =>
-        db.all(`SELECT id, name, domain, city FROM companies WHERE location_id = ? AND (name || ' ' || domain) LIKE ? ORDER BY name LIMIT ?`, loc, `%${q}%`, limit).map((c) => ({ id: c.id, name: c.name, sub: [c.domain, c.city].filter(Boolean).join(' · ') })),
+      search: async (loc, q, limit) =>
+        (await db.all(`SELECT id, name, domain, city FROM companies WHERE location_id = ? AND (name || ' ' || domain) LIKE ? ORDER BY name LIMIT ?`, loc, `%${q}%`, limit)).map((c) => ({ id: c.id, name: c.name, sub: [c.domain, c.city].filter(Boolean).join(' · ') })),
     });
 
     app.services.companies = {
@@ -439,100 +443,100 @@ export const companiesModule: Module = {
        * external_id (idempotent: the same external record always lands on the same company) and
        * existing_id; without them the domain dedupes.
        */
-      upsert: (loc: string, input: Record<string, any>, opts: CompanyOpts = {}) => {
+      upsert: async (loc: string, input: Record<string, any>, opts: CompanyOpts = {}) => {
         const { external_source, external_id, existing_id, ...rest } = input ?? {};
         const src = String(external_source ?? '').slice(0, 40);
         const ext = String(external_id ?? '').slice(0, 120);
         const known =
-          (existing_id && getCompany(app, loc, String(existing_id))) ||
-          (src && ext ? parseJson(db.get('SELECT * FROM companies WHERE location_id = ? AND external_source = ? AND external_id = ?', loc, src, ext), ['custom']) : undefined);
+          (existing_id && (await getCompany(app, loc, String(existing_id)))) ||
+          (src && ext ? parseJson((await db.get('SELECT * FROM companies WHERE location_id = ? AND external_source = ? AND external_id = ?', loc, src, ext)), ['custom']) : undefined);
         const options: CompanyOpts = src ? { quiet: true, source: `${src === 'hubspot' ? 'HubSpot' : src}-Import`, ...opts } : opts;
         let r: { company: any; created: boolean };
         if (known) {
           const patch = Object.fromEntries(Object.entries(rest).filter(([k, v]) => v !== '' && v !== null && v !== undefined && k !== 'source' && k !== 'id'));
           // Another company may already own the domain: keep the link to the external record, drop the domain.
-          if (patch.domain && findCompanyByDomain(app, loc, companyDomain(patch.domain))?.id !== known.id && findCompanyByDomain(app, loc, companyDomain(patch.domain))) delete patch.domain;
-          r = { company: updateCompany(app, loc, known.id, patch, options), created: false };
-        } else r = upsertCompany(app, loc, rest, options);
-        if (src && ext) db.run('UPDATE companies SET external_source = ?, external_id = ? WHERE id = ?', src, ext, r.company.id);
-        return { id: r.company.id, created: r.created, company: getCompany(app, loc, r.company.id) };
+          if (patch.domain && (await findCompanyByDomain(app, loc, companyDomain(patch.domain)))?.id !== known.id && (await findCompanyByDomain(app, loc, companyDomain(patch.domain)))) delete patch.domain;
+          r = { company: (await updateCompany(app, loc, known.id, patch, options)), created: false };
+        } else r = (await upsertCompany(app, loc, rest, options));
+        if (src && ext) await db.run('UPDATE companies SET external_source = ?, external_id = ? WHERE id = ?', src, ext, r.company.id);
+        return { id: r.company.id, created: r.created, company: (await getCompany(app, loc, r.company.id)) };
       },
       /** Links a contact to a company (the first company becomes the primary one). */
       linkContact: (loc: string, companyId: string, contactId: string) => A.link(loc, { type: 'contact', id: contactId }, { type: 'company', id: companyId }),
       update: (loc: string, cid: string, input: Record<string, any>, opts?: CompanyOpts) => updateCompany(app, loc, cid, input, opts),
-      list: (loc: string, q: any) => listCompanies(app, loc, q),
+      list: async (loc: string, q: any) => (await listCompanies(app, loc, q)),
       findByDomain: (loc: string, d: string) => findCompanyByDomain(app, loc, companyDomain(d)),
       syncContact: (loc: string, cid: string) => syncContact(app, loc, cid),
     };
 
     // --- keep contacts.company and the primary company in step --------------------------------
-    A.onChange((c) => {
+    A.onChange(async (c) => {
       const contact = c.a.type === 'contact' ? c.a : c.b.type === 'contact' ? c.b : undefined;
       const company = c.a.type === 'company' ? c.a : c.b.type === 'company' ? c.b : undefined;
       if (company) {
         const other = c.a === company ? c.b : c.a;
         if (c.kind !== 'updated' && other.type !== 'task') {
-          const info = A.type(c.locationId, other.type)?.get(c.locationId, other.id);
-          if (info) S.log(c.locationId, 'company', company.id, c.kind === 'linked' ? 'association.added' : 'association.removed', `${A.type(c.locationId, other.type)?.label ?? other.type} „${info.name}“ ${c.kind === 'linked' ? 'verknüpft' : 'entfernt'}`);
+          const info = (await (await A.type(c.locationId, other.type))?.get(c.locationId, other.id));
+          if (info) await S.log(c.locationId, 'company', company.id, c.kind === 'linked' ? 'association.added' : 'association.removed', `${(await A.type(c.locationId, other.type))?.label ?? other.type} „${info.name}“ ${c.kind === 'linked' ? 'verknüpft' : 'entfernt'}`);
         }
       }
       if (!contact || !company) return;
-      if (c.kind === 'linked' && !A.primary(c.locationId, contact, 'company')) return A.setPrimary(c.locationId, contact, company);
+      if (c.kind === 'linked' && !(await A.primary(c.locationId, contact, 'company'))) return A.setPrimary(c.locationId, contact, company);
       if (c.kind === 'unlinked' && c.primaryOf === contact.id) return promoteOrClear(app, c.locationId, contact.id);
-      writeContactCompanyText(app, c.locationId, contact.id);
+      await writeContactCompanyText(app, c.locationId, contact.id);
     });
-    const onContact = (e: any) => {
-      if (e.data.contactId) syncContact(app, e.locationId, e.data.contactId);
+    const onContact = async (e: any) => {
+      if (e.data.contactId) await syncContact(app, e.locationId, e.data.contactId);
     };
     app.events.on('contact.created', onContact);
     app.events.on('contact.updated', onContact);
     // A new deal belongs to its contact's primary company, like HubSpot's default.
-    app.events.on('opportunity.created', (e) => {
+    app.events.on('opportunity.created', async (e) => {
       const opp = e.data.opportunity;
       if (!opp?.id || !e.data.contactId) return;
-      const prim = A.primary(e.locationId, { type: 'contact', id: e.data.contactId }, 'company');
-      if (prim && A.exists(e.locationId, { type: 'opportunity', id: opp.id })) A.link(e.locationId, { type: 'opportunity', id: opp.id }, { type: 'company', id: prim });
+      const prim = await A.primary(e.locationId, { type: 'contact', id: e.data.contactId }, 'company');
+      if (prim && (await A.exists(e.locationId, { type: 'opportunity', id: opp.id }))) await A.link(e.locationId, { type: 'opportunity', id: opp.id }, { type: 'company', id: prim });
     });
 
     /**
      * Catch-up for contact changes without events (CSV imports, workflow "set field", the first
      * start with existing data): a cursor over contacts.updated_at, 300 contacts per tick.
      */
-    function* catchUpSteps(limit: number): Generator<void, number> {
-      const cursor = db.get('SELECT value FROM companies_sync WHERE key = ?', 'contacts')?.value ?? '';
-      const rows = db.all(`SELECT id, location_id, updated_at FROM contacts WHERE updated_at > ? AND (company != '' OR email LIKE '%@%') ORDER BY updated_at LIMIT ?`, cursor, limit);
+    async function* catchUpSteps(limit: number): AsyncGenerator<void, number> {
+      const cursor = (await db.get('SELECT value FROM companies_sync WHERE key = ?', 'contacts'))?.value ?? '';
+      const rows = (await db.all(`SELECT id, location_id, updated_at FROM contacts WHERE updated_at > ? AND (company != '' OR email LIKE '%@%') ORDER BY updated_at LIMIT ?`, cursor, limit));
       if (!rows.length) return 0;
       const hasCompanies = new Map<string, boolean>();
       for (const r of rows) {
-        const set = companySettings(app, r.location_id);
-        if (!hasCompanies.has(r.location_id)) hasCompanies.set(r.location_id, !!db.get('SELECT 1 FROM companies WHERE location_id = ? LIMIT 1', r.location_id));
+        const set = (await companySettings(app, r.location_id));
+        if (!hasCompanies.has(r.location_id)) hasCompanies.set(r.location_id, !!(await db.get('SELECT 1 FROM companies WHERE location_id = ? LIMIT 1', r.location_id)));
         // Without the text and without any company, only a domain-created company would apply.
-        const c = db.get('SELECT company FROM contacts WHERE id = ?', r.id);
+        const c = (await db.get('SELECT company FROM contacts WHERE id = ?', r.id));
         if (!c?.company && !hasCompanies.get(r.location_id) && !set.create_from_domain) {
           yield;
           continue;
         }
         try {
-          syncContact(app, r.location_id, r.id);
+          await syncContact(app, r.location_id, r.id);
           hasCompanies.set(r.location_id, true);
         } catch (e) {
           console.error('[companies] sync', (e as Error).message);
         }
         yield;
       }
-      db.run('INSERT INTO companies_sync (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'contacts', rows[rows.length - 1].updated_at);
+      await db.run('INSERT INTO companies_sync (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'contacts', rows[rows.length - 1].updated_at);
       return rows.length;
     }
     /** All at once (tests, scripts). */
-    const catchUp = (limit = 300) => {
+    const catchUp = async (limit = 300) => {
       const steps = catchUpSteps(limit);
-      for (let r = steps.next(); ; r = steps.next()) if (r.done) return r.value;
+      for (let r = await steps.next(); ; r = await steps.next()) if (r.done) return r.value;
     };
     // In the background it runs in slices of ~40 ms, so requests are answered in between.
     app.onTick(async () => {
       const steps = catchUpSteps(300);
       const pause = sliceTimer(40);
-      for (let r = steps.next(); !r.done; r = steps.next()) await pause();
+      for (let r = await steps.next(); !r.done; r = await steps.next()) await pause();
     });
     app.services.companiesCatchUp = catchUp;
 
@@ -549,50 +553,50 @@ export const companiesModule: Module = {
       offset: num(ctx.query.get('offset'), 0),
       who: ctx,
     });
-    router.get('/api/companies', 'location', (ctx) => listCompanies(app, ctx.locationId, listQuery(ctx)));
+    router.get('/api/companies', 'location', async (ctx) => (await listCompanies(app, ctx.locationId, listQuery(ctx))));
 
-    router.get('/api/companies/settings', 'location', (ctx) => companySettings(app, ctx.locationId));
-    router.put('/api/companies/settings', 'location', (ctx) => {
-      const cur = companySettings(app, ctx.locationId);
+    router.get('/api/companies/settings', 'location', async (ctx) => (await companySettings(app, ctx.locationId)));
+    router.put('/api/companies/settings', 'location', async (ctx) => {
+      const cur = (await companySettings(app, ctx.locationId));
       const next: CompanySettings = { ...cur };
       for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof CompanySettings)[]) if (ctx.body[k] !== undefined) next[k] = !!ctx.body[k];
-      const loc = app.location(ctx.locationId)!;
-      db.update('locations', ctx.locationId, { settings: sealSettings(app, { ...loc.settings, companies: next }).value });
+      const loc = (await app.location(ctx.locationId))!;
+      await db.update('locations', ctx.locationId, { settings: sealSettings(app, { ...loc.settings, companies: next }).value });
       return next;
     });
-    router.post('/api/companies/sync', 'location', (ctx) => {
+    router.post('/api/companies/sync', 'location', async (ctx) => {
       // Re-checks every contact of the sub-account (after changing the settings).
       let n = 0;
-      for (const r of db.all('SELECT id FROM contacts WHERE location_id = ?', ctx.locationId)) {
-        syncContact(app, ctx.locationId, r.id);
+      for (const r of (await db.all('SELECT id FROM contacts WHERE location_id = ?', ctx.locationId))) {
+        await syncContact(app, ctx.locationId, r.id);
         n++;
       }
-      return { contacts: n, companies: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM companies WHERE location_id = ?', ctx.locationId)!.n };
+      return { contacts: n, companies: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM companies WHERE location_id = ?', ctx.locationId))!.n };
     });
 
-    router.get('/api/companies/export.csv', 'location', (ctx) => {
-      const { companies } = listCompanies(app, ctx.locationId, { ...listQuery(ctx), limit: 100000, offset: 0 });
-      const access = resolve(app, ctx);
-      const defs = S.defs(ctx.locationId, 'company');
-      const users = new Map(S.users(ctx.locationId).map((u) => [u.id, u.email]));
+    router.get('/api/companies/export.csv', 'location', async (ctx) => {
+      const { companies } = (await listCompanies(app, ctx.locationId, { ...listQuery(ctx), limit: 100000, offset: 0 }));
+      const access = (await resolve(app, ctx));
+      const defs = await S.defs(ctx.locationId, 'company');
+      const users = new Map((await S.users(ctx.locationId)).map((u) => [u.id, u.email]));
       const header = [...COMPANY_FIELDS.map((k) => (k === 'owner_id' ? 'owner' : k)), ...defs.map((d) => d.key), 'contacts', 'deals_value', 'created_at'];
-      const rows = companies.map((c) => [
+      const rows = (await asyncMap(companies, async (c) => [
         ...COMPANY_FIELDS.map((k) => (k === 'owner_id' ? (users.get(c.owner_id) ?? '') : (c[k] ?? ''))),
         ...defs.map((d) => displayValue(d, c.custom?.[d.key])),
-        A.list(ctx.locationId, { type: 'company', id: c.id }, { type: 'contact' }).filter((x) => permits(app, access, 'contacts', x.record_id)).map((x) => x.sub || x.name).join(', '),
+        (await asyncFilter((await A.list(ctx.locationId, { type: 'company', id: c.id }, { type: 'contact' })), (x) => permits(app, access, 'contacts', x.record_id))).map((x) => x.sub || x.name).join(', '),
         c.deals_value,
         c.created_at,
-      ]);
+      ]));
       const out = text('﻿' + toCsv([header, ...rows]), 'text/csv; charset=utf-8');
       out.headers['content-disposition'] = 'attachment; filename="firmen.csv"';
       return out;
     });
 
-    router.post('/api/companies/import', 'location', (ctx) => {
+    router.post('/api/companies/import', 'location', async (ctx) => {
       const rows = parseCsv(String(ctx.body.csv ?? ''));
-      if (rows.length < 2) throw bad('CSV braucht eine Kopfzeile und mindestens eine Zeile');
-      if (rows.length > 20001) throw bad('Höchstens 20.000 Zeilen auf einmal');
-      const defs = S.defs(ctx.locationId, 'company');
+      if (rows.length < 2) throw bad('A CSV file requires a header row and at least one row');
+      if (rows.length > 20001) throw bad('A maximum of 20,000 lines at a time');
+      const defs = await S.defs(ctx.locationId, 'company');
       const mapping: Record<number, string> = {};
       rows[0].forEach((h, i) => {
         const given = ctx.body.mapping?.[h];
@@ -600,12 +604,12 @@ export const companiesModule: Module = {
         const m = given ?? guessCompanyField(h) ?? (def ? `custom.${def.key}` : undefined);
         if (m) mapping[i] = m;
       });
-      if (!Object.values(mapping).some((m) => m === 'name' || m === 'domain' || m === 'website')) throw bad('Spalte für Name, Domain oder Webseite fehlt');
+      if (!Object.values(mapping).some((m) => m === 'name' || m === 'domain' || m === 'website')) throw bad('Column for name, domain or website is missing');
       let created = 0;
       let updated = 0;
       let skipped = 0;
       const errors: { row: number; error: string }[] = [];
-      db.tx(() => rows.slice(1).forEach((row, i) => {
+      await db.tx(async () => (await asyncForEach(rows.slice(1), async (row, i) => {
         const input: Record<string, any> = { custom: {} };
         for (const [col, field] of Object.entries(mapping)) {
           const v = row[Number(col)]?.trim();
@@ -617,51 +621,50 @@ export const companiesModule: Module = {
         if (!Object.keys(input.custom).length) delete input.custom;
         try {
           // Dedupe: same domain, otherwise same name → update instead of a second company.
-          const byName = !companyDomain(input.domain || input.website || '') && input.name ? findCompanyByName(app, ctx.locationId, input.name) : undefined;
-          const r = byName ? { company: updateCompany(app, ctx.locationId, byName.id, input, { userId: uid(ctx), quiet: !ctx.body.triggerWorkflows }), created: false } : upsertCompany(app, ctx.locationId, input, { userId: uid(ctx), source: 'CSV import', quiet: !ctx.body.triggerWorkflows });
+          const byName = !companyDomain(input.domain || input.website || '') && input.name ? (await findCompanyByName(app, ctx.locationId, input.name)) : undefined;
+          const r = byName ? { company: (await updateCompany(app, ctx.locationId, byName.id, input, { userId: uid(ctx), quiet: !ctx.body.triggerWorkflows })), created: false } : (await upsertCompany(app, ctx.locationId, input, { userId: uid(ctx), source: 'CSV import', quiet: !ctx.body.triggerWorkflows }));
           r.created ? created++ : updated++;
         } catch (e) {
           if (errors.length < 50) errors.push({ row: i + 2, error: (e as Error).message });
           skipped++;
         }
-      }));
+      })));
       return { created, updated, skipped, errors, mapped: Object.values(mapping) };
     });
 
-    router.get('/api/companies/duplicates', 'location', (ctx) => {
-      const groups = db.all(
+    router.get('/api/companies/duplicates', 'location', async (ctx) => {
+      const groups = (await db.all(
         `SELECT lower(name) AS k, json_group_array(id) AS ids FROM companies WHERE location_id = ? GROUP BY lower(name) HAVING COUNT(*) > 1
          UNION ALL SELECT domain AS k, json_group_array(id) AS ids FROM companies WHERE location_id = ? AND domain != '' GROUP BY domain HAVING COUNT(*) > 1 LIMIT 100`,
         ctx.locationId,
         ctx.locationId,
-      );
-      const access = resolve(app, ctx);
-      return groups
-        .map((g) => ({ key: g.k, companies: (JSON.parse(g.ids) as string[]).filter((cid) => permits(app, access, 'companies', cid)).map((cid) => getCompany(app, ctx.locationId, cid)).filter(Boolean).map((c) => maskRow(access, 'companies', c)) }))
+      ));
+      const access = (await resolve(app, ctx));
+      return (await asyncMap(groups, async (g) => ({ key: g.k, companies: (await asyncMap((await asyncMap((await asyncFilter((JSON.parse(g.ids) as string[]), (cid) => permits(app, access, 'companies', cid))), (cid) => getCompany(app, ctx.locationId, cid))).filter(Boolean), (c) => maskRow(access, 'companies', c))) })))
         .filter((g) => !access || g.companies.length > 1);
     });
 
-    router.post('/api/companies', 'location', (ctx) => {
+    router.post('/api/companies', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const r = upsertCompany(app, ctx.locationId, b, { userId: uid(ctx), source: ctx.viaApiKey ? 'API' : 'manuell' });
-      if (Array.isArray(b.contact_ids)) for (const cid of b.contact_ids.map(String).slice(0, 500)) A.link(ctx.locationId, { type: 'contact', id: cid }, { type: 'company', id: r.company.id });
+      const r = (await upsertCompany(app, ctx.locationId, b, { userId: uid(ctx), source: ctx.viaApiKey ? 'API' : 'manuell' }));
+      if (Array.isArray(b.contact_ids)) for (const cid of b.contact_ids.map(String).slice(0, 500)) await A.link(ctx.locationId, { type: 'contact', id: cid }, { type: 'company', id: r.company.id });
       return { ...r.company, created: r.created };
     });
 
-    router.get('/api/companies/:id', 'location', (ctx) => {
-      const c = getCompany(app, ctx.locationId, ctx.params.id);
+    router.get('/api/companies/:id', 'location', async (ctx) => {
+      const c = (await getCompany(app, ctx.locationId, ctx.params.id));
       if (!c) throw notFound('Company not found');
       const loc = ctx.locationId;
       const ref: Ref = { type: 'company', id: c.id };
-      const contacts = A.list(loc, ref, { type: 'contact' });
-      const deals = A.list(loc, ref, { type: 'opportunity' }).map((d) => ({ ...d, ...(db.get('SELECT value, status, stage_id, pipeline_id FROM opportunities WHERE id = ?', d.record_id) ?? {}) }));
+      const contacts = (await A.list(loc, ref, { type: 'contact' }));
+      const deals = (await asyncMap((await A.list(loc, ref, { type: 'opportunity' })), async (d) => ({ ...d, ...((await db.get('SELECT value, status, stage_id, pipeline_id FROM opportunities WHERE id = ?', d.record_id)) ?? {}) })));
       const contactIds = contacts.map((x) => x.record_id);
       const inList = contactIds.map(() => '?').join(',');
       const contactActs = contactIds.length
-        ? parseRows(db.all(`SELECT a.*, c.first_name, c.last_name, c.email FROM activities a JOIN contacts c ON c.id = a.contact_id WHERE a.location_id = ? AND a.contact_id IN (${inList}) ORDER BY a.created_at DESC LIMIT 150`, loc, ...contactIds), ['data'])
+        ? parseRows((await db.all(`SELECT a.*, c.first_name, c.last_name, c.email FROM activities a JOIN contacts c ON c.id = a.contact_id WHERE a.location_id = ? AND a.contact_id IN (${inList}) ORDER BY a.created_at DESC LIMIT 150`, loc, ...contactIds)), ['data'])
         : [];
-      const own = S.activities(loc, 'company', c.id, 150);
-      const notes = S.notes(loc, 'company', c.id);
+      const own = await S.activities(loc, 'company', c.id, 150);
+      const notes = await S.notes(loc, 'company', c.id);
       const timeline = [
         ...own.map((a) => ({ id: a.id, at: a.created_at, kind: 'company', type: a.type, summary: a.summary, by: a.user_name ?? null })),
         ...contactActs.map((a) => ({ id: a.id, at: a.created_at, kind: 'contact', type: a.type, summary: a.summary, contact_id: a.contact_id, contact_name: contactName(a) })),
@@ -669,12 +672,12 @@ export const companiesModule: Module = {
       ]
         .sort((x, y) => (x.at < y.at ? 1 : -1))
         .slice(0, 200);
-      const taskIds = A.ids(loc, ref, 'task');
-      const tasks = taskIds.length ? db.all(`SELECT * FROM tasks WHERE id IN (${taskIds.map(() => '?').join(',')}) ORDER BY done, COALESCE(due_at, '9999')`, ...taskIds) : [];
-      const contactTasks = contactIds.length ? db.all(`SELECT t.*, c.first_name, c.last_name, c.email FROM tasks t JOIN contacts c ON c.id = t.contact_id WHERE t.done = 0 AND t.contact_id IN (${inList}) ORDER BY COALESCE(t.due_at, '9999') LIMIT 50`, ...contactIds) : [];
+      const taskIds = (await A.ids(loc, ref, 'task'));
+      const tasks = taskIds.length ? (await db.all(`SELECT * FROM tasks WHERE id IN (${taskIds.map(() => '?').join(',')}) ORDER BY done, COALESCE(due_at, '9999')`, ...taskIds)) : [];
+      const contactTasks = contactIds.length ? (await db.all(`SELECT t.*, c.first_name, c.last_name, c.email FROM tasks t JOIN contacts c ON c.id = t.contact_id WHERE t.done = 0 AND t.contact_id IN (${inList}) ORDER BY COALESCE(t.due_at, '9999') LIMIT 50`, ...contactIds)) : [];
       return {
         ...c,
-        owner_name: c.owner_id ? (db.get('SELECT name FROM users WHERE id = ?', c.owner_id)?.name ?? null) : null,
+        owner_name: c.owner_id ? ((await db.get('SELECT name FROM users WHERE id = ?', c.owner_id))?.name ?? null) : null,
         contacts,
         deals,
         deals_value: deals.filter((d: any) => d.status !== 'lost').reduce((n: number, d: any) => n + (d.value || 0), 0),
@@ -689,68 +692,68 @@ export const companiesModule: Module = {
       const { id: _drop, created_at: _c, ...patch } = ctx.body ?? {};
       return updateCompany(app, ctx.locationId, ctx.params.id, patch, { userId: uid(ctx) });
     });
-    router.delete('/api/companies/:id', 'location', (ctx) => {
-      deleteCompany(app, ctx.locationId, ctx.params.id, { userId: uid(ctx) });
+    router.delete('/api/companies/:id', 'location', async (ctx) => {
+      await deleteCompany(app, ctx.locationId, ctx.params.id, { userId: uid(ctx) });
       return { ok: true };
     });
 
-    router.post('/api/companies/:id/merge', 'location', (ctx) => {
-      const keep = getCompany(app, ctx.locationId, ctx.params.id);
-      const other = getCompany(app, ctx.locationId, str(ctx.body.from_id, 'Zweite Firma', { required: true }));
+    router.post('/api/companies/:id/merge', 'location', async (ctx) => {
+      const keep = (await getCompany(app, ctx.locationId, ctx.params.id));
+      const other = (await getCompany(app, ctx.locationId, str(ctx.body.from_id, 'Second company', { required: true })));
       if (!keep || !other) throw notFound('Company not found');
-      if (keep.id === other.id) throw bad('Zweimal dieselbe Firma');
+      if (keep.id === other.id) throw bad('The same company twice');
       const loc = ctx.locationId;
-      db.tx(() => {
+      await db.tx(async () => {
         // Empty fields of the kept company take the other's values.
         const fill: Record<string, any> = {};
         for (const k of COMPANY_FIELDS) if (!keep[k] && other[k] && k !== 'domain') fill[k] = other[k];
         const custom = { ...(other.custom ?? {}), ...(keep.custom ?? {}) };
-        db.update('companies', keep.id, { ...fill, ...(!keep.domain && other.domain ? { domain: other.domain } : {}), custom, updated_at: now() });
+        await db.update('companies', keep.id, { ...fill, ...(!keep.domain && other.domain ? { domain: other.domain } : {}), custom, updated_at: now() });
         const ref: Ref = { type: 'company', id: other.id };
-        for (const r of db.all(`SELECT * FROM associations WHERE location_id = ? AND ((a_type = 'company' AND a_id = ?) OR (b_type = 'company' AND b_id = ?))`, loc, other.id, other.id)) {
+        for (const r of (await db.all(`SELECT * FROM associations WHERE location_id = ? AND ((a_type = 'company' AND a_id = ?) OR (b_type = 'company' AND b_id = ?))`, loc, other.id, other.id))) {
           const side: Ref = r.a_type === 'company' && r.a_id === other.id ? { type: r.b_type, id: r.b_id } : { type: r.a_type, id: r.a_id };
           if (side.type === 'company' && side.id === keep.id) continue;
-          A.link(loc, side, { type: 'company', id: keep.id }, { labels: JSON.parse(r.labels || '[]'), addLabels: true });
-          if (r.primary_of === side.id) A.setPrimary(loc, side, { type: 'company', id: keep.id });
+          await A.link(loc, side, { type: 'company', id: keep.id }, { labels: JSON.parse(r.labels || '[]'), addLabels: true });
+          if (r.primary_of === side.id) await A.setPrimary(loc, side, { type: 'company', id: keep.id });
         }
-        db.run(`UPDATE record_notes SET record_id = ? WHERE object_key = 'company' AND record_id = ?`, keep.id, other.id);
-        db.run(`UPDATE record_activities SET record_id = ? WHERE object_key = 'company' AND record_id = ?`, keep.id, other.id);
-        A.removeAll(ref);
-        db.run('DELETE FROM companies WHERE id = ?', other.id);
-        S.log(loc, 'company', keep.id, 'company.merged', `„${other.name}“ zusammengeführt`, { from: other.id }, uid(ctx));
+        await db.run(`UPDATE record_notes SET record_id = ? WHERE object_key = 'company' AND record_id = ?`, keep.id, other.id);
+        await db.run(`UPDATE record_activities SET record_id = ? WHERE object_key = 'company' AND record_id = ?`, keep.id, other.id);
+        await A.removeAll(ref);
+        await db.run('DELETE FROM companies WHERE id = ?', other.id);
+        await S.log(loc, 'company', keep.id, 'company.merged', `“${other.name}” merged`, { from: other.id }, uid(ctx));
       });
-      const company = getCompany(app, loc, keep.id)!;
+      const company = (await getCompany(app, loc, keep.id))!;
       app.events.emit(loc, 'company.updated', { companyId: keep.id, company, changed: ['merged'] });
       return company;
     });
 
-    router.post('/api/companies/:id/notes', 'location', (ctx) => {
-      if (!getCompany(app, ctx.locationId, ctx.params.id)) throw notFound('Company not found');
-      return S.addNote(ctx.locationId, 'company', ctx.params.id, str(ctx.body.body, 'Notiz', { required: true, max: 20000 }), uid(ctx));
+    router.post('/api/companies/:id/notes', 'location', async (ctx) => {
+      if (!(await getCompany(app, ctx.locationId, ctx.params.id))) throw notFound('Company not found');
+      return S.addNote(ctx.locationId, 'company', ctx.params.id, str(ctx.body.body, 'Note', { required: true, max: 20000 }), uid(ctx));
     });
-    router.post('/api/companies/:id/tasks', 'location', (ctx) => {
-      const c = getCompany(app, ctx.locationId, ctx.params.id);
+    router.post('/api/companies/:id/tasks', 'location', async (ctx) => {
+      const c = (await getCompany(app, ctx.locationId, ctx.params.id));
       if (!c) throw notFound('Company not found');
       const contactId = ctx.body.contact_id ? String(ctx.body.contact_id) : null;
-      if (contactId && !getContact(app, ctx.locationId, contactId)) throw bad('Contact not found');
+      if (contactId && !(await getContact(app, ctx.locationId, contactId))) throw bad('Contact not found');
       const t = {
         id: id(),
         location_id: ctx.locationId,
         contact_id: contactId,
-        title: str(ctx.body.title, 'Titel', { required: true, max: 300 }),
-        description: str(ctx.body.description, 'Beschreibung', { max: 5000 }),
+        title: str(ctx.body.title, 'Title', { required: true, max: 300 }),
+        description: str(ctx.body.description, 'Description', { max: 5000 }),
         due_at: ctx.body.due_at || null,
         assigned_to: ctx.body.assigned_to || ctx.user?.id || null,
         done: 0,
         created_at: now(),
       };
-      db.insert('tasks', t);
-      A.link(ctx.locationId, { type: 'task', id: t.id }, { type: 'company', id: c.id });
-      S.log(ctx.locationId, 'company', c.id, 'task.created', `Task “${t.title}” created`, {}, uid(ctx));
+      await db.insert('tasks', t);
+      await A.link(ctx.locationId, { type: 'task', id: t.id }, { type: 'company', id: c.id });
+      await S.log(ctx.locationId, 'company', c.id, 'task.created', `Task “${t.title}” created`, {}, uid(ctx));
       return t;
     });
-    router.get('/api/companies/:id/activities', 'location', (ctx) => {
-      if (!getCompany(app, ctx.locationId, ctx.params.id)) throw notFound('Company not found');
+    router.get('/api/companies/:id/activities', 'location', async (ctx) => {
+      if (!(await getCompany(app, ctx.locationId, ctx.params.id))) throw notFound('Company not found');
       return S.activities(ctx.locationId, 'company', ctx.params.id, clampLimit(ctx.query.get('limit'), 100, 500));
     });
 

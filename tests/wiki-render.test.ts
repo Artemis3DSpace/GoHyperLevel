@@ -400,19 +400,19 @@ describe('text tools', () => {
 });
 
 describe('PDF export', () => {
-  it('lays out headings, lists, tables, code and long words on several pages', () => {
+  it('lays out headings, lists, tables, code and long words on several pages', async () => {
     const body = ['# Überschrift', '', 'Ein **langer** Absatz mit `code` und Umlauten äöüß € – ' + 'Wort '.repeat(4000), '', '- [x] erledigt', '- [ ] offen', '  - verschachtelt', '', '| A | B |', '|---|---:|', '| ' + 'lang '.repeat(30) + ' | 2 |', '', '```', 'x = 1', '```', '', '> [!INFO] Hinweis', '> Text', '', 'Superlongword' + 'x'.repeat(300)].join('\n');
     const pages = [{ id: 'p1', location_id: 'l', title: 'Test-Seite', body, updated_at: new Date().toISOString(), updated_by_name: 'Chef' }] as any[];
     const app: any = { config: { dataDir: '/nonexistent' }, location: () => ({ timezone: 'Europe/Berlin' }) };
-    const bytes = buildWikiPdf(app, pages, { space: 'Wiki', baseUrl: 'https://x.example', author: 'Chef' });
+    const bytes = (await buildWikiPdf(app, pages, { space: 'Wiki', baseUrl: 'https://x.example', author: 'Chef' }));
     const text = Buffer.from(bytes).toString('latin1');
     expect(text.startsWith('%PDF-1.4')).toBe(true);
     expect((text.match(/\/Type \/Page /g) ?? []).length).toBeGreaterThanOrEqual(2);
-    expect(text).toContain('Seite 1 von');
+    expect(text).toContain('Page 1 of');
     expect(text).toContain('/BaseFont /Courier');
     expect(text.trimEnd().endsWith('%%EOF')).toBe(true);
     // hostile content only ever becomes text in the PDF
-    const evil = buildWikiPdf(app, [{ ...pages[0], body: '<script>alert(1)</script> [x](javascript:alert(1)) ![i](https://x.test/a.png)' }], { space: 'W', baseUrl: 'https://x.example', author: 'A' });
+    const evil = (await buildWikiPdf(app, [{ ...pages[0], body: '<script>alert(1)</script> [x](javascript:alert(1)) ![i](https://x.test/a.png)' }], { space: 'W', baseUrl: 'https://x.example', author: 'A' }));
     const et = Buffer.from(evil).toString('latin1');
     expect(et).not.toContain('/JavaScript');
     expect(et).not.toContain('/URI');

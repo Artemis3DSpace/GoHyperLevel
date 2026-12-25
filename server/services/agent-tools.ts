@@ -45,8 +45,8 @@ export interface ToolEnv {
   /** In-process API access limited to `allow` for this tool call. */
   caller: Caller;
   emit: (ev: { type: string; [k: string]: unknown }) => void;
-  memory: { list: () => MemoryNote[]; add: (text: string) => MemoryNote; remove: (id: string) => boolean };
-  file: (id: string) => { name: string; mime: string; data: Buffer } | null;
+  memory: { list: () => Promise<MemoryNote[]>; add: (text: string) => Promise<MemoryNote>; remove: (id: string) => Promise<boolean> };
+  file: (id: string) => Promise<{ name: string; mime: string; data: Buffer } | null>;
   knowledge: { sources: string[]; text: string };
 }
 
@@ -64,7 +64,7 @@ export interface AgentTool {
   untrustedResult?: (out: unknown) => boolean;
   /** Reaches a host the model names (URL, domain – also by DNS lookup): after untrusted content it could carry data out, so it asks first. */
   outbound?: boolean;
-  /** Part of the safety level "Termin buchen" (free slots, booking a free slot) – offered and run there without confirmation. */
+  /** Part of the safety level "Book appointments" (free slots, booking a free slot) – offered and run there without confirmation. */
   booking?: boolean;
   /** Group in the agent editor's checklist. */
   group: string;
@@ -145,7 +145,7 @@ export function makeCaller(app: App, ctx: Ctx, user: User, locationId: string, a
       return agency || !user.permissions || !area || grants(user.permissions, area);
     },
     api: async (method, path, opts = {}) => {
-      if (!agency && opts.location && opts.location !== locationId) throw new HttpError(403, 'Der Agent arbeitet nur im aktuellen Sub-Account.');
+      if (!agency && opts.location && opts.location !== locationId) throw new HttpError(403, 'The agent only works in the current sub-account.');
       const problem = routeProblem(method, path, allow);
       if (problem) throw new HttpError(403, problem);
       const r = await callRoute(app, ctx, method, path, { locationId: (agency && opts.location) || locationId, body: opts.body });
@@ -271,11 +271,11 @@ async function knowledgeChunks(env: ToolEnv): Promise<{ source: string; title: s
   };
   if (src.has('agent') && env.knowledge.text.trim()) split('Agent-Wissen', 'Wissen des Agenten', redactSecrets(env.knowledge.text));
   if (src.has('ai')) {
-    const row = env.app.db.get('SELECT data FROM ai_settings WHERE location_id = ?', env.locationId);
+    const row = (await env.app.db.get('SELECT data FROM ai_settings WHERE location_id = ?', env.locationId));
     if (row) {
       const s = withDefaults(JSON.parse(row.data || '{}'));
       for (const k of s.knowledge) out.push({ source: 'KI-Assistent', title: k.q, text: `F: ${k.q}\nA: ${k.a}`, link: 'settings/ai' });
-      const loc = env.app.location(env.locationId);
+      const loc = (await env.app.location(env.locationId));
       split('KI-Assistent', 'Wissen des KI-Assistenten', knowledgeBlock({ locationName: loc?.name ?? '', settings: { ...s, knowledge: [] }, extra: [] }), 'settings/ai');
     }
   }
@@ -299,7 +299,7 @@ export function agentTools(app: App, opts: { webFetch: boolean }): AgentTool[] {
   const list: AgentTool[] = [
     {
       name: 'navigate',
-      title: 'Seite öffnen',
+      title: 'Open page',
       description: 'Öffnet eine Seite oder einen Datensatz in der Oberfläche des Nutzers, z. B. "contacts/<id>", "conversations/<id>", "opportunities", "tickets/<nummer>", "invoices/<id>", "reports/r/<id>", "settings/ai". Nur interne Pfade.',
       inputSchema: { type: 'object', properties: { to: { type: 'string', description: 'Pfad ohne /app/, z. B. contacts/abc123' }, label: { type: 'string', description: 'Kurze Beschriftung' } }, required: ['to'], additionalProperties: false },
       klass: 'internal',
@@ -307,7 +307,7 @@ export function agentTools(app: App, opts: { webFetch: boolean }): AgentTool[] {
       source: 'agent',
       run: async (env, a) => {
         const to = String(a.to ?? '').replace(/^\/?(app\/)?/, '');
-        if (!ROUTE_RE.test(to)) throw new HttpError(400, 'Nur interne Pfade wie contacts/<id> sind erlaubt.');
+        if (!ROUTE_RE.test(to)) throw new HttpError(400, 'Only internal paths such as contacts/<id> are allowed.');
         if (env.automatic) return { ok: false, note: 'Keine Oberfläche offen (automatischer Lauf).' };
         env.emit({ type: 'navigate', to, label: String(a.label ?? '').slice(0, 80) });
         return { ok: true, opened: to };
@@ -388,11 +388,11 @@ export function agentTools(app: App, opts: { webFetch: boolean }): AgentTool[] {
       group: 'Agent',
       source: 'agent',
       run: async (env, a) => {
-        if (a.action === 'list') return { notes: env.memory.list() };
-        if (a.action === 'delete') return { ok: env.memory.remove(String(a.id ?? '')) };
+        if (a.action === 'list') return { notes: (await env.memory.list()) };
+        if (a.action === 'delete') return { ok: (await env.memory.remove(String(a.id ?? ''))) };
         const text = redactSecrets(String(a.text ?? '').trim()).slice(0, 500);
-        if (!text) throw new HttpError(400, 'text fehlt');
-        return { ok: true, note: env.memory.add(text) };
+        if (!text) throw new HttpError(400, 'text is missing');
+        return { ok: true, note: (await env.memory.add(text)) };
       },
     },
     {
@@ -417,9 +417,9 @@ export function agentTools(app: App, opts: { webFetch: boolean }): AgentTool[] {
       group: 'Kontakte & Firmen',
       source: 'agent',
       run: async (env, a) => {
-        const f = env.file(String(a.file_id ?? ''));
-        if (!f) throw new HttpError(404, 'Datei nicht gefunden (nur Dateien aus diesem Chat).');
-        if (!/csv|text|excel/i.test(f.mime) && !/\.csv$/i.test(f.name)) throw new HttpError(400, 'Bitte eine CSV-Datei.');
+        const f = (await env.file(String(a.file_id ?? '')));
+        if (!f) throw new HttpError(404, 'File not found (only files from this chat).');
+        if (!/csv|text|excel/i.test(f.mime) && !/\.csv$/i.test(f.name)) throw new HttpError(400, 'Please use a CSV file.');
         const r = await env.caller.api('POST', '/api/contacts/import', { body: { csv: f.data.toString('utf8'), ...(a.mapping ? { mapping: a.mapping } : {}), ...(a.tags ? { tags: String(a.tags) } : {}) } });
         return { ...r, link: 'contacts' };
       },
@@ -552,22 +552,22 @@ export function withExternal(catalog: AgentTool[], external: AgentTool[]): Agent
 export function toolsFor(catalog: AgentTool[], allowed: string[] | null, mode?: string): AgentTool[] {
   if (!allowed) return catalog;
   const want = new Set(allowed);
-  // The level "Termin buchen" brings its two tools along, whatever the agent's own list says.
+  // The level "Book appointments" brings its two tools along, whatever the agent's own list says.
   return catalog.filter((t) => want.has(t.name) || ['navigate', 'ui_context', 'remember'].includes(t.name) || (mode === 'book' && t.booking));
 }
 
-/** Internal links for a tool card ("Kontakt öffnen"). */
+/** Internal links for a tool card ("Open Contact"). */
 export function linksFor(name: string, args: Json, out: any): { label: string; to: string }[] {
   const links: { label: string; to: string }[] = [];
   const add = (label: string, to: string | undefined) => {
     if (to && ROUTE_RE.test(to) && !links.some((l) => l.to === to)) links.push({ label, to });
   };
   const o = out && typeof out === 'object' && !Array.isArray(out) ? out : {};
-  if (typeof o.link === 'string') add('Öffnen', o.link.replace(/^\/?(app\/)?/, ''));
+  if (typeof o.link === 'string') add('Open', o.link.replace(/^\/?(app\/)?/, ''));
   const contactId = args.contact_id ?? o.contact_id ?? o.contact?.id ?? (/contact/.test(name) ? o.id : undefined);
-  if (contactId) add('Kontakt öffnen', `contacts/${contactId}`);
+  if (contactId) add('Open Contact', `contacts/${contactId}`);
   const convId = args.conversation_id ?? o.conversation_id;
-  if (convId) add('Konversation öffnen', `conversations/${convId}`);
+  if (convId) add('Open conversation', `conversations/${convId}`);
   if (/compan/.test(name) && o.id) add('Firma öffnen', `companies/${o.id}`);
   if (/ticket/.test(name) && (o.number || o.id)) add('Ticket öffnen', `tickets/${o.number ?? o.id}`);
   if (/invoice/.test(name) && o.id) add('Rechnung öffnen', `invoices/${o.id}`);
@@ -578,10 +578,10 @@ export function linksFor(name: string, args: Json, out: any): { label: string; t
 }
 
 /** Who an action goes to, for the confirmation card ("Max Mustermann <max@…>"). */
-export function describeTarget(app: App, locationId: string, args: Json): string | null {
+export async function describeTarget(app: App, locationId: string, args: Json): Promise<string | null> {
   const id = args.contact_id;
   if (!id) return null;
-  const c = app.db.get('SELECT first_name, last_name, email, phone FROM contacts WHERE id = ? AND location_id = ?', String(id), locationId);
+  const c = (await app.db.get('SELECT first_name, last_name, email, phone FROM contacts WHERE id = ? AND location_id = ?', String(id), locationId));
   if (!c) return 'Unbekannter Kontakt';
   return `${fullName(c)}${c.email ? ` <${c.email}>` : c.phone ? ` (${c.phone})` : ''}`;
 }

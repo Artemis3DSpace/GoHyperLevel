@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { bad, html, notFound, str } from '../core/http.js';
 import type { Param } from '../core/db.js';
@@ -49,49 +50,52 @@ export const statusPageModule: Module = {
     const { db, router } = app;
 
     /** One sample per 5-minute slot; within a slot the worst minute wins. */
-    const record = (r: HealthReport, at = Date.now()) => {
+    const record = async (r: HealthReport, at = Date.now()) => {
       const v = { app: r.checks.db.status === 'fail' ? 0 : 1, jobs: r.checks.tick.status === 'fail' ? 0 : 1, backup: r.checks.backup.status === 'fail' ? 0 : 1 };
-      db.run(
+      await db.run(
         `INSERT INTO status_samples (bucket, app, jobs, backup) VALUES (?, ?, ?, ?)
-         ON CONFLICT(bucket) DO UPDATE SET app = MIN(app, excluded.app), jobs = MIN(jobs, excluded.jobs), backup = MIN(backup, excluded.backup)`,
+         ON CONFLICT(bucket) DO UPDATE SET
+           app = CASE WHEN excluded.app < status_samples.app THEN excluded.app ELSE status_samples.app END,
+           jobs = CASE WHEN excluded.jobs < status_samples.jobs THEN excluded.jobs ELSE status_samples.jobs END,
+           backup = CASE WHEN excluded.backup < status_samples.backup THEN excluded.backup ELSE status_samples.backup END`,
         bucketOf(at), v.app, v.jobs, v.backup,
       );
     };
     let cleaned = 0;
     app.services.opsEveryMinute = [
       ...(app.services.opsEveryMinute ?? []),
-      (r: HealthReport) => {
-        record(r);
+      async (r: HealthReport) => {
+        await record(r);
         if (Date.now() - cleaned > 864e5) {
           cleaned = Date.now();
-          db.run('DELETE FROM status_samples WHERE bucket < ?', bucketOf(Date.now() - (DAYS + 10) * 864e5));
+          await db.run('DELETE FROM status_samples WHERE bucket < ?', bucketOf(Date.now() - (DAYS + 10) * 864e5));
         }
       },
     ];
     app.services.statusPage = { record, enabled: () => enabled(app) };
 
-    const incidents = (where: string, ...params: Param[]): Incident[] => {
-      const rows = db.all<IncidentRow>(`SELECT * FROM status_incidents WHERE ${where} ORDER BY started_at DESC LIMIT 200`, ...params);
-      const ups = rows.length ? db.all<{ incident_id: string; status: string; body: string; at: string }>(`SELECT incident_id, status, body, at FROM status_updates WHERE incident_id IN (${rows.map(() => '?').join(',')}) ORDER BY at DESC`, ...rows.map((r) => r.id)) : [];
-      return rows.map((r) => ({ ...r, components: JSON.parse(r.components || '[]'), updates: ups.filter((u) => u.incident_id === r.id) }));
+    const incidents = async (where: string, ...params: Param[]): Promise<Incident[]> => {
+      const rows = (await db.all<IncidentRow>(`SELECT * FROM status_incidents WHERE ${where} ORDER BY started_at DESC LIMIT 200`, ...params));
+      const ups = rows.length ? (await db.all<{ incident_id: string; status: string; body: string; at: string }>(`SELECT incident_id, status, body, at FROM status_updates WHERE incident_id IN (${rows.map(() => '?').join(',')}) ORDER BY at DESC`, ...rows.map((r) => r.id))) : [];
+      return (await asyncMap(rows, async (r) => ({ ...r, components: JSON.parse(r.components || '[]'), updates: (await asyncFilter(ups, (u) => u.incident_id === r.id)) })));
     };
 
-    const view = (at = Date.now()) => {
+    const view = async (at = Date.now()) => {
       const since = bucketOf(at - DAYS * 864e5);
-      const samples = db.all<Sample>('SELECT bucket, app, jobs, backup FROM status_samples WHERE bucket >= ? ORDER BY bucket', since);
-      const first = db.get<{ b: number | null }>('SELECT MIN(bucket) AS b FROM status_samples')?.b ?? undefined;
+      const samples = (await db.all<Sample>('SELECT bucket, app, jobs, backup FROM status_samples WHERE bucket >= ? ORDER BY bucket', since));
+      const first = (await db.get<{ b: number | null }>('SELECT MIN(bucket) AS b FROM status_samples'))?.b ?? undefined;
       const u = dailyUptime(samples, { now: at, first: first ?? undefined });
       const latest = samples[samples.length - 1];
-      const open = incidents(`status != 'resolved'`);
-      const past = incidents(`status = 'resolved' AND started_at >= ?`, new Date(at - DAYS * 864e5).toISOString());
+      const open = (await incidents(`status != 'resolved'`));
+      const past = await incidents(`status = 'resolved' AND started_at >= ?`, new Date(at - DAYS * 864e5).toISOString());
       const components = COMPONENTS.map((c) => ({ key: c.key, name: c.name, current: currentStatus(c.key, c.source, latest, open, at), daily: u.uptime[c.source], total: u.total[c.source] }));
       return { days: u.days, components, open, past };
     };
 
-    router.get('/status', 'public', () => {
+    router.get('/status', 'public', async () => {
       if (!enabled(app)) throw notFound();
-      const v = view();
-      const page = renderStatusPage({ brand: getBranding(app).name || 'HyperLevel', now: Date.now(), ...v, abuseUrl: app.config.cloudMode ? '/abuse' : undefined });
+      const v = (await view());
+      const page = renderStatusPage({ brand: (await getBranding(app)).name || 'HyperLevel', now: Date.now(), ...v, abuseUrl: app.config.cloudMode ? '/abuse' : undefined });
       const r = html(page);
       r.headers['cache-control'] = 'no-store';
       r.headers['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -101,50 +105,50 @@ export const statusPageModule: Module = {
     // --- operator: incidents ---------------------------------------------------------------------------------------
     const clean = (b: any, cur?: IncidentRow) => {
       const title = b.title !== undefined ? str(b.title, 'Titel', { required: true, max: 160 }) : cur?.title ?? '';
-      if (!title) throw bad('Titel fehlt');
+      if (!title) throw bad('Title is missing');
       const impact = b.impact !== undefined ? String(b.impact) : cur?.impact ?? 'minor';
-      if (!IMPACTS.includes(impact)) throw bad('Auswirkung: minor, major oder maintenance');
+      if (!IMPACTS.includes(impact)) throw bad('Impact: minor, major or maintenance');
       const status = b.status !== undefined ? String(b.status) : cur?.status ?? 'investigating';
-      if (!STATUSES.includes(status)) throw bad('Status: investigating, identified, monitoring oder resolved');
+      if (!STATUSES.includes(status)) throw bad('Status: investigating, identified, monitoring or resolved');
       const components = b.components !== undefined ? (Array.isArray(b.components) ? b.components.map(String) : []) : JSON.parse(cur?.components ?? '[]');
       if (components.some((k: string) => !KEYS.includes(k))) throw bad(`Unbekannte Komponente (erlaubt: ${KEYS.join(', ')})`);
       const message = b.message !== undefined ? str(b.message, 'Text', { max: 4000 }) : '';
       return { title, impact, status, components: JSON.stringify([...new Set(components)]), message };
     };
-    const one = (iid: string) => {
-      const r = incidents('id = ?', iid)[0];
-      if (!r) throw notFound('Vorfall nicht gefunden');
+    const one = async (iid: string) => {
+      const r = (await incidents('id = ?', iid))[0];
+      if (!r) throw notFound('Incident not found');
       return r;
     };
 
-    router.get('/api/admin/status-page', 'admin', () => ({
+    router.get('/api/admin/status-page', 'admin', async () => ({
       enabled: enabled(app),
       url: `${app.config.baseUrl}/status`,
-      ...view(),
+      ...(await view()),
     }));
-    router.post('/api/admin/status-page/incidents', 'admin', (ctx) => {
+    router.post('/api/admin/status-page/incidents', 'admin', async (ctx) => {
       const v = clean(ctx.body);
-      if (!v.message) throw bad('Bitte beschreiben, was los ist (wird öffentlich angezeigt)');
+      if (!v.message) throw bad('Please describe what is going on (shown publicly)');
       const at = ctx.body.started_at ? new Date(String(ctx.body.started_at)).toISOString() : now();
       const iid = id();
-      db.tx(() => {
-        db.insert('status_incidents', { id: iid, title: v.title, impact: v.impact, components: v.components, status: v.status, started_at: at, resolved_at: v.status === 'resolved' ? now() : null, created_at: now(), updated_at: now() });
-        db.insert('status_updates', { id: id(), incident_id: iid, status: v.status, body: v.message, at: now() });
+      await db.tx(async () => {
+        await db.insert('status_incidents', { id: iid, title: v.title, impact: v.impact, components: v.components, status: v.status, started_at: at, resolved_at: v.status === 'resolved' ? now() : null, created_at: now(), updated_at: now() });
+        await db.insert('status_updates', { id: id(), incident_id: iid, status: v.status, body: v.message, at: now() });
       });
       return one(iid);
     });
-    router.patch('/api/admin/status-page/incidents/:id', 'admin', (ctx) => {
-      const cur = db.get<IncidentRow>('SELECT * FROM status_incidents WHERE id = ?', ctx.params.id);
-      if (!cur) throw notFound('Vorfall nicht gefunden');
+    router.patch('/api/admin/status-page/incidents/:id', 'admin', async (ctx) => {
+      const cur = (await db.get<IncidentRow>('SELECT * FROM status_incidents WHERE id = ?', ctx.params.id));
+      if (!cur) throw notFound('Incident not found');
       const v = clean(ctx.body, cur);
-      db.tx(() => {
-        db.run('UPDATE status_incidents SET title = ?, impact = ?, components = ?, status = ?, resolved_at = ?, updated_at = ? WHERE id = ?', v.title, v.impact, v.components, v.status, v.status === 'resolved' ? (cur.resolved_at ?? now()) : null, now(), cur.id);
-        if (v.message) db.insert('status_updates', { id: id(), incident_id: cur.id, status: v.status, body: v.message, at: now() });
+      await db.tx(async () => {
+        await db.run('UPDATE status_incidents SET title = ?, impact = ?, components = ?, status = ?, resolved_at = ?, updated_at = ? WHERE id = ?', v.title, v.impact, v.components, v.status, v.status === 'resolved' ? (cur.resolved_at ?? now()) : null, now(), cur.id);
+        if (v.message) await db.insert('status_updates', { id: id(), incident_id: cur.id, status: v.status, body: v.message, at: now() });
       });
       return one(cur.id);
     });
-    router.delete('/api/admin/status-page/incidents/:id', 'admin', (ctx) => {
-      if (!db.run('DELETE FROM status_incidents WHERE id = ?', ctx.params.id).changes) throw notFound('Vorfall nicht gefunden');
+    router.delete('/api/admin/status-page/incidents/:id', 'admin', async (ctx) => {
+      if (!(await db.run('DELETE FROM status_incidents WHERE id = ?', ctx.params.id)).changes) throw notFound('Incident not found');
       return { ok: true };
     });
   },

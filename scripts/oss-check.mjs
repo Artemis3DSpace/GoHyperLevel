@@ -60,7 +60,7 @@ const ALLOWED_FILES = [/(^|\/)\.env\.example$/];
 /** Community files a public release must contain (--require-files). */
 export const REQUIRED_FILES = ['LICENSE', 'NOTICE', 'README.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'SECURITY.md', 'CLA.md', 'CHANGELOG.md'];
 
-const SKIP_CONTENT = /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|apk|aab|jar|zip|gz|tgz|mp4|mp3|pdf)$|(^|\/)(package-lock\.json|LICENSE|THIRD_PARTY_LICENSES\.txt)$/i;
+const SKIP_CONTENT = /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|apk|aab|jar|zip|gz|tgz|mp4|mp3|pdf)$|(^|\/)(package-lock\.json|LICENSE|THIRD_PARTY_LICENSES\.txt)$|^drizzle\/meta\/[^/]+\.json$|^docs\/POSTGRES_MIGRATION_LEDGER\.json$/i;
 const MAX_BYTES = 2 * 1024 * 1024;
 
 /** Public IPv4 addresses (not private, loopback, link-local, CGNAT, documentation or well-known resolvers). */

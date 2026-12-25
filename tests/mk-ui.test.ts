@@ -24,9 +24,9 @@ describe('marketing pages in the web app', () => {
     for (const key of ['campaigns', 'segments', 'gallery', 'templates', 'deliverability', 'links']) expect(campaigns).toContain(`['${key}', '`);
   });
 
-  it('shows the new campaign states and recipient states in German', () => {
-    expect(campaigns).toContain("testing: ['A/B-Test läuft'");
-    expect(campaigns).toContain("held: ['wartet auf Gewinner'");
+  it('shows the new campaign states and recipient states in the UI language', () => {
+    expect(campaigns).toContain("testing: ['A/B test running'");
+    expect(campaigns).toContain("held: ['waiting for the winner'");
   });
 });
 

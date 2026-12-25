@@ -14,8 +14,8 @@ export interface CaptchaKeys {
   secret: string;
 }
 
-export function captchaKeys(app: App, locationId: string): CaptchaKeys | null {
-  const row = app.db.get<{ site_key: string; secret_sealed: string }>('SELECT site_key, secret_sealed FROM form_captcha WHERE location_id = ?', locationId);
+export async function captchaKeys(app: App, locationId: string): Promise<CaptchaKeys | null> {
+  const row = (await app.db.get<{ site_key: string; secret_sealed: string }>('SELECT site_key, secret_sealed FROM form_captcha WHERE location_id = ?', locationId));
   if (!row?.site_key || !row.secret_sealed) return null;
   try {
     return { site_key: row.site_key, secret: openSecret(app, row.secret_sealed) };
@@ -32,7 +32,7 @@ export type TurnstileFetch = (url: string, init: { method: string; headers: Reco
  */
 export async function verifyTurnstile(app: App, secret: string, token: unknown, ip: string): Promise<void> {
   const t = String(token ?? '').trim();
-  if (!t || t.length > 2048) throw new HttpError(400, 'Bitte die Sicherheitsprüfung abschließen.');
+  if (!t || t.length > 2048) throw new HttpError(400, 'Please complete the security check.');
   const f: TurnstileFetch = (app.services.turnstileFetch as TurnstileFetch | undefined) ?? ((url, init) => fetch(url, init));
   let json: any;
   try {
@@ -46,12 +46,12 @@ export async function verifyTurnstile(app: App, secret: string, token: unknown, 
     json = await r.json();
   } catch (e) {
     console.error('[forms] turnstile', (e as Error).message);
-    throw new HttpError(503, 'Die Sicherheitsprüfung ist gerade nicht erreichbar. Bitte in einer Minute noch einmal versuchen.');
+    throw new HttpError(503, 'The security check is not reachable right now. Please try again in a minute.');
   }
   if (json?.success !== true) {
     const codes: string[] = Array.isArray(json?.['error-codes']) ? json['error-codes'] : [];
     // A wrong secret key is the owner's problem, not the visitor's: say so in the log.
     if (codes.some((c) => c === 'invalid-input-secret' || c === 'missing-input-secret')) console.error('[forms] turnstile: der geheime Schlüssel wurde abgelehnt');
-    throw new HttpError(400, 'Die Sicherheitsprüfung ist fehlgeschlagen. Bitte versuche es noch einmal.');
+    throw new HttpError(400, 'The security check failed. Please try again.');
   }
 }

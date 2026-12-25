@@ -412,3 +412,16 @@ referral links of the HyperLevel maintainer – always labelled “Partner link�
 (only one click counter per provider is stored). As the operator you decide: replace or turn them off under
 **Agency → Partner links**, set your own with `PGHL_REFERRALS` or turn all of them off with
 `PGHL_REFERRALS_DISABLED=1`. Details: [docs/referrals.md](referrals.md).
+
+
+### PostgreSQL and local evaluation settings
+
+| Variable | Meaning |
+| --- | --- |
+| `PGHL_POSTGRES_URL`, `DATABASE_URL` | PostgreSQL connection string (required; `DATABASE_URL` is the Railway/Render convention) |
+| `PGHL_POSTGRES_SCHEMA` | PostgreSQL schema for this installation (default `public`) |
+| `PGHL_POSTGRES_MAX_CONNECTIONS` | Maximum PostgreSQL pool size (default 10) |
+| `PGHL_POSTGRES_SSL` | TLS mode for PostgreSQL (`require`, `prefer`, `verify-full`, `disable`; optional) |
+| `PGHL_LOCAL_GUEST_ACCESS` | Local evaluation only (`1`): automatic guest session on loopback. Never enable in production. |
+| `PGHL_UI_LOCALE_LOCK` | UI locale lock (`en` default; `de` only for deliberate multilingual evaluation). |
+| `PGHL_EXPERIMENTAL_CONTACTS_POSTGRES_URL`, `PGHL_EXPERIMENTAL_CONTACTS_POSTGRES_AUTH` | Retired hybrid Contacts modes; present only so startup can reject old configurations. |

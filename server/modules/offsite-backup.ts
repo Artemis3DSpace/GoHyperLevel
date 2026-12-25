@@ -51,24 +51,24 @@ export const offsiteBackupModule: Module = {
       CREATE INDEX backup_files_gone ON backup_files(gone_at);`,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
     const tmpDir = join(app.config.dataDir, 'offsite-tmp');
     let busy: Promise<unknown> | undefined;
 
     const cfg = () => offsiteConfig();
-    const last = (kind: Run['kind'], status?: Run['status']) =>
-      db.get<Run>(`SELECT * FROM backup_runs WHERE kind = ?${status ? ' AND status = ?' : ''} ORDER BY started_at DESC LIMIT 1`, ...(status ? [kind, status] : [kind]));
-    const finish = (runId: string, patch: Partial<Run>) => {
+    const last = async (kind: Run['kind'], status?: Run['status']) =>
+      (await db.get<Run>(`SELECT * FROM backup_runs WHERE kind = ?${status ? ' AND status = ?' : ''} ORDER BY started_at DESC LIMIT 1`, ...(status ? [kind, status] : [kind])));
+    const finish = async (runId: string, patch: Partial<Run>) => {
       const p = { ...patch, finished_at: now() };
-      db.run(`UPDATE backup_runs SET ${Object.keys(p).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...Object.values(p), runId);
+      await db.run(`UPDATE backup_runs SET ${Object.keys(p).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...Object.values(p), runId);
     };
     // A run that was going when the process stopped never finishes: mark it.
-    db.run(`UPDATE backup_runs SET status = 'failed', error = 'Abgebrochen (Neustart)', finished_at = ? WHERE status = 'running'`, now());
+    await db.run(`UPDATE backup_runs SET status = 'failed', error = 'Abgebrochen (Neustart)', finished_at = ? WHERE status = 'running'`, now());
 
     /** Uploads the files that are new since the last run and returns the manifest's file list. */
     async function syncFiles(c: OffsiteConfig, s3: S3Client): Promise<{ list: Manifest['files']; uploaded: number; bytes: number }> {
-      const known = new Map(db.all<{ hash: string; gone_at: string | null }>('SELECT hash, gone_at FROM backup_files').map((r) => [r.hash, r.gone_at]));
+      const known = new Map((await db.all<{ hash: string; gone_at: string | null }>('SELECT hash, gone_at FROM backup_files')).map((r) => [r.hash, r.gone_at]));
       const seen = new Set<string>();
       const list: Manifest['files'] = [];
       const keys = objectKeys(c.prefix);
@@ -82,7 +82,7 @@ export const offsiteBackupModule: Module = {
             // Already compressed formats (images, video, audio, PDF, ZIP) gain nothing from gzip.
             const gzip = !/\.(jpe?g|png|gif|webp|avif|mp4|webm|mov|m4a|mp3|ogg|opus|wav|pdf|zip|gz|br|woff2?)$/i.test(f.rel);
             bytes += await uploadEncrypted(s3, keys.file(hash), f.abs, tmpDir, c.keys[0], gzip);
-            db.insert('backup_files', { hash, path: f.rel, size: f.size, uploaded_at: now(), gone_at: null });
+            await db.insert('backup_files', { hash, path: f.rel, size: f.size, uploaded_at: now(), gone_at: null });
             known.set(hash, null);
             uploaded++;
           } catch (e) {
@@ -94,10 +94,10 @@ export const offsiteBackupModule: Module = {
         list.push([f.rel, keys.file(hash), f.size]);
       }
       // Bookkeeping for the clean-up: when did a file version disappear locally?
-      db.tx(() => {
+      await db.tx(async () => {
         for (const [hash, gone] of known) {
-          if (!seen.has(hash) && !gone) db.run('UPDATE backup_files SET gone_at = ? WHERE hash = ?', now(), hash);
-          else if (seen.has(hash) && gone) db.run('UPDATE backup_files SET gone_at = NULL WHERE hash = ?', hash);
+          if (!seen.has(hash) && !gone) await db.run('UPDATE backup_files SET gone_at = ? WHERE hash = ?', now(), hash);
+          else if (seen.has(hash) && gone) await db.run('UPDATE backup_files SET gone_at = NULL WHERE hash = ?', hash);
         }
       });
       return { list, uploaded, bytes };
@@ -116,9 +116,9 @@ export const offsiteBackupModule: Module = {
       const oldest = p.keep.length ? timeOfStamp(p.keep[p.keep.length - 1]) : undefined;
       let filesDeleted = 0;
       if (oldest !== undefined) {
-        for (const f of db.all<{ hash: string }>('SELECT hash FROM backup_files WHERE gone_at IS NOT NULL AND gone_at < ? LIMIT 5000', new Date(oldest).toISOString())) {
+        for (const f of (await db.all<{ hash: string }>('SELECT hash FROM backup_files WHERE gone_at IS NOT NULL AND gone_at < ? LIMIT 5000', new Date(oldest).toISOString()))) {
           await s3.delete(keys.file(f.hash));
-          db.run('DELETE FROM backup_files WHERE hash = ?', f.hash);
+          await db.run('DELETE FROM backup_files WHERE hash = ?', f.hash);
           filesDeleted++;
         }
       }
@@ -129,38 +129,38 @@ export const offsiteBackupModule: Module = {
       const runId = id();
       let at = new Date();
       // Two runs in the same second would share a stamp (and overwrite each other's objects): the later one moves a second on.
-      while (db.get(`SELECT 1 AS x FROM backup_runs WHERE kind = 'backup' AND stamp = ?`, stampOf(at))) at = new Date(at.getTime() + 1000);
+      while ((await db.get(`SELECT 1 AS x FROM backup_runs WHERE kind = 'backup' AND stamp = ?`, stampOf(at)))) at = new Date(at.getTime() + 1000);
       const stamp = stampOf(at);
-      db.insert('backup_runs', { id: runId, kind: 'backup', status: 'running', started_at: at.toISOString(), stamp, detail: '{}' });
+      await db.insert('backup_runs', { id: runId, kind: 'backup', status: 'running', started_at: at.toISOString(), stamp, detail: '{}' });
       rmSync(tmpDir, { recursive: true, force: true });
       const s3 = (app.services.offsiteS3 as ((c: OffsiteConfig) => S3Client) | undefined)?.(c) ?? new S3Client(c.s3);
       try {
         const files = c.files ? await syncFiles(c, s3) : { list: [], uploaded: 0, bytes: 0 };
-        const snap = join(tmpDir, `snapshot-${stamp}.db`);
+        const snap = join(tmpDir, `snapshot-${stamp}.sql`);
         mkdirSync(tmpDir, { recursive: true });
         await snapshotInto(app, snap);
-        const { rows } = verifyDb(snap, true);
+        const { rows } = await verifyDb(snap, true, app.db);
         const keys = objectKeys(c.prefix);
         const dbBytes = await uploadEncrypted(s3, keys.db(stamp), snap, tmpDir, c.keys[0], true);
         rmSync(snap, { force: true });
         await writeManifest(s3, c, { format: 1, stamp, created_at: at.toISOString(), instance: app.config.baseUrl, db: { key: keys.db(stamp), bytes: dbBytes }, rows, files: files.list }, tmpDir);
         const pruned = await prune(c, s3);
-        finish(runId, { status: 'ok', bytes: dbBytes + files.bytes, files_uploaded: files.uploaded, detail: JSON.stringify({ rows, files: files.list.length, db_bytes: dbBytes, ...pruned }) });
+        await finish(runId, { status: 'ok', bytes: dbBytes + files.bytes, files_uploaded: files.uploaded, detail: JSON.stringify({ rows, files: files.list.length, db_bytes: dbBytes, ...pruned }) });
         await ping(c.pingUrl, true, app.services.backupPingFetch ?? fetch);
       } catch (e) {
         const msg = (e as Error).message.slice(0, 500);
         console.error('[offsite-backup]', msg);
-        finish(runId, { status: 'failed', error: msg });
+        await finish(runId, { status: 'failed', error: msg });
         await ping(c.pingUrl, false, app.services.backupPingFetch ?? fetch);
       } finally {
         rmSync(tmpDir, { recursive: true, force: true });
       }
-      return db.get<Run>('SELECT * FROM backup_runs WHERE id = ?', runId)!;
+      return (await db.get<Run>('SELECT * FROM backup_runs WHERE id = ?', runId))!;
     }
 
     async function restoreTest(c: OffsiteConfig): Promise<Run> {
       const runId = id();
-      db.insert('backup_runs', { id: runId, kind: 'restore_test', status: 'running', started_at: now(), detail: '{}' });
+      await db.insert('backup_runs', { id: runId, kind: 'restore_test', status: 'running', started_at: now(), detail: '{}' });
       const dir = join(tmpDir, `restore-test-${runId}`);
       const s3 = (app.services.offsiteS3 as ((c: OffsiteConfig) => S3Client) | undefined)?.(c) ?? new S3Client(c.s3);
       const t0 = Date.now();
@@ -168,17 +168,17 @@ export const offsiteBackupModule: Module = {
         const r = await restoreSnapshot(c, { dir, sampleFiles: SAMPLE_FILES, s3 });
         const detail = JSON.stringify({ integrity: r.integrity, rows: r.rows, expected: r.expectedRows, files: r.files, files_checked: r.filesChecked, seconds: Math.round((Date.now() - t0) / 1000), problems: r.problems });
         if (r.problems.length) {
-          finish(runId, { status: 'failed', stamp: r.stamp, error: r.problems.slice(0, 5).join(' · ').slice(0, 500), detail });
-          app.services.opsAlert?.event({ key: 'restore_test_failed', severity: 'critical', title: 'Restore-Test fehlgeschlagen', body: `Sicherung ${r.stamp}: ${r.problems.slice(0, 5).join(' · ')}` });
-        } else finish(runId, { status: 'ok', stamp: r.stamp, detail });
+          await finish(runId, { status: 'failed', stamp: r.stamp, error: r.problems.slice(0, 5).join(' · ').slice(0, 500), detail });
+          await app.services.opsAlert?.eventAsync?.({ key: 'restore_test_failed', severity: 'critical', title: 'Restore-Test fehlgeschlagen', body: `Sicherung ${r.stamp}: ${r.problems.slice(0, 5).join(' · ')}` });
+        } else await finish(runId, { status: 'ok', stamp: r.stamp, detail });
       } catch (e) {
         const msg = (e as Error).message.slice(0, 500);
-        finish(runId, { status: 'failed', error: msg });
-        app.services.opsAlert?.event({ key: 'restore_test_failed', severity: 'critical', title: 'Restore-Test fehlgeschlagen', body: msg });
+        await finish(runId, { status: 'failed', error: msg });
+        await app.services.opsAlert?.eventAsync?.({ key: 'restore_test_failed', severity: 'critical', title: 'Restore-Test fehlgeschlagen', body: msg });
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
-      return db.get<Run>('SELECT * FROM backup_runs WHERE id = ?', runId)!;
+      return (await db.get<Run>('SELECT * FROM backup_runs WHERE id = ?', runId))!;
     }
 
     /** Runs one job at a time; a second call while one runs gets the running one. */
@@ -192,7 +192,7 @@ export const offsiteBackupModule: Module = {
     };
     const need = () => {
       const c = cfg();
-      if (!c.config) throw new HttpError(400, c.error ?? 'Off-site-Backup ist nicht eingerichtet (PGHL_BACKUP_S3_* und PGHL_BACKUP_KEY, siehe docs/backups.md)');
+      if (!c.config) throw new HttpError(400, c.error ?? 'Off-site backup has not been set up (PGHL_BACKUP_S3_* and PGHL_BACKUP_KEY, see docs/backups.md)');
       return c.config;
     };
 
@@ -202,32 +202,32 @@ export const offsiteBackupModule: Module = {
       restoreTest: () => exclusive(() => restoreTest(need())),
       idle: () => busy ?? Promise.resolve(),
       /** Newest successful off-site snapshot, or undefined. */
-      lastOkAt: () => last('backup', 'ok')?.started_at,
+      lastOkAt: async () => (await last('backup', 'ok'))?.started_at,
       /** What the health check needs: the age of the newest backup that counts and how old it may be. */
-      age: (): { source: 'offsite' | 'local' | 'none'; at?: string; maxMinutes: number } => {
+      age: async (): Promise<{ source: 'offsite' | 'local' | 'none'; at?: string; maxMinutes: number }> => {
         const c = cfg().config;
-        if (c) return { source: 'offsite', at: last('backup', 'ok')?.started_at, maxMinutes: Math.max(120, c.intervalMin * 2) };
+        if (c) return { source: 'offsite', at: (await last('backup', 'ok'))?.started_at, maxMinutes: Math.max(120, c.intervalMin * 2) };
         const local = listBackups(app)[0]?.at;
         return { source: local || process.env.PGHL_BACKUPS !== '0' ? 'local' : 'none', at: local, maxMinutes: 26 * 60 };
       },
     };
     app.services.offsiteBackup = service;
 
-    app.onTick(() => {
+    app.onTick(async () => {
       const c = cfg().config;
       if (!c || busy) return;
-      const prev = last('backup');
+      const prev = (await last('backup'));
       const due = !prev || Date.now() - Date.parse(prev.started_at) >= (prev.status === 'failed' ? Math.min(RETRY_MIN, c.intervalMin) : c.intervalMin) * 60_000;
       if (due) {
         void exclusive(() => backup(c));
         return;
       }
-      const test = last('restore_test');
+      const test = (await last('restore_test'));
       const testDue = !test || Date.now() - Date.parse(test.started_at) >= (test.status === 'failed' ? 1 : RESTORE_TEST_DAYS) * 864e5;
-      if (testDue && last('backup', 'ok')) void exclusive(() => restoreTest(c));
+      if (testDue && (await last('backup', 'ok'))) void exclusive(() => restoreTest(c));
     });
 
-    router.get('/api/admin/offsite-backup', 'admin', () => {
+    router.get('/api/admin/offsite-backup', 'admin', async () => {
       const c = cfg();
       const k = c.config;
       return {
@@ -241,22 +241,22 @@ export const offsiteBackupModule: Module = {
         retention: k?.retention ?? null,
         files: k?.files ?? false,
         ping: !!k?.pingUrl,
-        last_backup: out(last('backup')),
-        last_ok: out(last('backup', 'ok')),
-        last_restore_test: out(last('restore_test')),
-        runs: db.all<Run>('SELECT * FROM backup_runs ORDER BY started_at DESC LIMIT 20').map(out),
-        files_tracked: Number(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM backup_files WHERE gone_at IS NULL')?.n ?? 0),
+        last_backup: out((await last('backup'))),
+        last_ok: out((await last('backup', 'ok'))),
+        last_restore_test: out((await last('restore_test'))),
+        runs: (await db.all<Run>('SELECT * FROM backup_runs ORDER BY started_at DESC LIMIT 20')).map(out),
+        files_tracked: Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM backup_files WHERE gone_at IS NULL'))?.n ?? 0),
       };
     });
     router.post('/api/admin/offsite-backup/run', 'admin', () => {
       need();
-      if (busy) throw new HttpError(409, 'Es läuft gerade schon eine Sicherung oder ein Restore-Test');
+      if (busy) throw new HttpError(409, 'A backup or restore test is already in progress');
       void service.run();
       return { started: true };
     });
     router.post('/api/admin/offsite-backup/restore-test', 'admin', () => {
       need();
-      if (busy) throw new HttpError(409, 'Es läuft gerade schon eine Sicherung oder ein Restore-Test');
+      if (busy) throw new HttpError(409, 'A backup or restore test is already in progress');
       void service.restoreTest();
       return { started: true };
     });

@@ -13,7 +13,7 @@ const post = async (path: string, body: unknown) => {
   const r = await t.api.raw(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return { status: r.status, data: (await r.json().catch(() => null)) as any };
 };
-const count = (table: string, where = '1=1', ...args: unknown[]) => Number(t.app.db.get<any>(`SELECT COUNT(*) n FROM ${table} WHERE ${where}`, ...args)?.n ?? 0);
+const count = async (table: string, where = '1=1', ...args: unknown[]) => Number((await t.app.db.get<any>(`SELECT COUNT(*) n FROM ${table} WHERE ${where}`, ...args))?.n ?? 0);
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -31,20 +31,20 @@ beforeAll(async () => {
   });
   expect(set.status, JSON.stringify(set.data)).toBe(200);
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('privacy: export and erase', () => {
   it('exports the registration, question and vote, then erases them with the contact', async () => {
     const email = 'dora.dsgvo@example.com';
     const reg = await post(`/api/public/webinars/${slug}/register`, { first_name: 'Dora', last_name: 'Datenschutz', email, consent: true, session: MONDAY, tz: 'Europe/Berlin' });
     expect(reg.status, JSON.stringify(reg.data)).toBe(200);
-    const row = t.app.db.get<any>('SELECT r.* FROM webinar_registrations r JOIN contacts c ON c.id = r.contact_id WHERE c.email = ?', email)!;
+    const row = (await t.app.db.get<any>('SELECT r.* FROM webinar_registrations r JOIN contacts c ON c.id = r.contact_id WHERE c.email = ?', email))!;
     const tok = joinToken('test-secret', row.id);
     expect((await post(`/api/public/webinars/${slug}/question`, { t: tok, text: 'Bekomme ich die Folien?' })).status).toBe(200);
     expect((await post(`/api/public/webinars/${slug}/vote`, { t: tok, poll_id: 'poll1abc', choice: [0] })).status).toBe(200);
-    expect(count('webinar_registrations', 'id = ?', row.id)).toBe(1);
-    expect(count('webinar_questions', 'registration_id = ?', row.id)).toBe(1);
-    expect(count('webinar_votes', 'registration_id = ?', row.id)).toBe(1);
+    expect((await count('webinar_registrations', 'id = ?', row.id))).toBe(1);
+    expect((await count('webinar_questions', 'registration_id = ?', row.id))).toBe(1);
+    expect((await count('webinar_votes', 'registration_id = ?', row.id))).toBe(1);
 
     const exported = (await t.api.get(`/api/contacts/${row.contact_id}/privacy-export`)).data;
     expect(Object.keys(exported.data)).toEqual(expect.arrayContaining(['webinar_registrations', 'webinar_questions']));
@@ -55,11 +55,11 @@ describe('privacy: export and erase', () => {
 
     const er = await t.api.post(`/api/contacts/${row.contact_id}/erase`, { confirm: email });
     expect(er.status, JSON.stringify(er.data)).toBe(200);
-    expect(count('webinar_registrations', 'id = ?', row.id)).toBe(0);
-    expect(count('webinar_questions', 'registration_id = ?', row.id)).toBe(0);
-    expect(count('webinar_votes', 'registration_id = ?', row.id)).toBe(0);
-    expect(count('webinar_reminders', 'registration_id = ?', row.id)).toBe(0);
+    expect((await count('webinar_registrations', 'id = ?', row.id))).toBe(0);
+    expect((await count('webinar_questions', 'registration_id = ?', row.id))).toBe(0);
+    expect((await count('webinar_votes', 'registration_id = ?', row.id))).toBe(0);
+    expect((await count('webinar_reminders', 'registration_id = ?', row.id))).toBe(0);
     // the webinar itself stays
-    expect(count('webinars', 'id = ?', wid)).toBe(1);
+    expect((await count('webinars', 'id = ?', wid))).toBe(1);
   });
 });

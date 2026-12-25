@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, clampLimit, notFound, str, text } from '../core/http.js';
 import { csvSafe, toCsv } from '../core/csv.js';
@@ -57,13 +58,13 @@ export const cloudConsoleModule: Module = {
     if (!cloudEnabled(app)) return;
     const { db, router } = app;
 
-    const mrrOf = (r: Row): number => {
+    const mrrOf = async (r: Row): Promise<number> => {
       if (!r.status || !(PAYING as string[]).includes(r.status) || r.comped) return 0;
-      const plan = planById(app, r.plan_id);
+      const plan = (await planById(app, r.plan_id));
       return plan && planKeyOf(plan.id) ? monthlyValue(plan, r.interval === 'year' ? 'year' : 'month') : 0;
     };
 
-    const tenantOut = (r: Row) => {
+    const tenantOut = async (r: Row) => {
       const key = planKeyOf(r.plan_id) ?? 'team';
       const phase = phaseOf(r, r.status ? ({ status: r.status } as Subscription) : undefined);
       return {
@@ -83,24 +84,24 @@ export const cloudConsoleModule: Module = {
         current_period_end: r.current_period_end,
         cancel_at_period_end: !!r.cancel_at_period_end,
         comped: !!r.comped,
-        mrr_cents: mrrOf(r),
+        mrr_cents: await mrrOf(r),
         support: supportActive(r),
         deletion_at: r.deletion_at,
         created_at: r.created_at,
       };
     };
 
-    const rows = () => db.all<Row>(JOIN);
+    const rows = async () => (await db.all<Row>(JOIN));
 
-    router.get('/api/cloud/console/overview', 'admin', () => {
-      const all = rows();
-      const s = cloudSettings(app);
+    router.get('/api/cloud/console/overview', 'admin', async () => {
+      const all = (await rows());
+      const s = (await cloudSettings(app));
       const counts: Record<string, number> = { trial: 0, active: 0, comped: 0, past_due: 0, read_only: 0, canceled: 0, deletion_scheduled: 0 };
       const byPlan = Object.fromEntries(PLAN_KEYS.map((k) => [k, { key: k, name: PLAN_INFO[k].name, count: 0, trialing: 0, mrr_cents: 0 }])) as Record<PlanKey, { key: PlanKey; name: string; count: number; trialing: number; mrr_cents: number }>;
       let mrr = 0;
       let paying = 0;
       for (const r of all) {
-        const o = tenantOut(r);
+        const o = await tenantOut(r);
         counts[o.phase] = (counts[o.phase] ?? 0) + 1;
         const bp = byPlan[o.plan as PlanKey];
         if (o.phase !== 'canceled') bp.count++;
@@ -111,10 +112,10 @@ export const cloudConsoleModule: Module = {
       }
       const d30 = new Date(Date.now() - 30 * 864e5).toISOString();
       const d90 = new Date(Date.now() - 90 * 864e5).toISOString();
-      const ev = (type: string, since: string) => Number(db.get<{ n: number }>('SELECT COUNT(DISTINCT tenant_id) AS n FROM cloud_events WHERE type = ? AND at >= ?', type, since)?.n ?? 0);
-      const lost = Number(db.get<{ n: number }>(`SELECT COUNT(DISTINCT tenant_id) AS n FROM cloud_events WHERE type IN ('canceled', 'deleted') AND at >= ?`, d30)?.n ?? 0);
-      const converted = ev('trial_converted', d90);
-      const expired = ev('trial_expired', d90);
+      const ev = async (type: string, since: string) => Number((await db.get<{ n: number }>('SELECT COUNT(DISTINCT tenant_id) AS n FROM cloud_events WHERE type = ? AND at >= ?', type, since))?.n ?? 0);
+      const lost = Number((await db.get<{ n: number }>(`SELECT COUNT(DISTINCT tenant_id) AS n FROM cloud_events WHERE type IN ('canceled', 'deleted') AND at >= ?`, d30))?.n ?? 0);
+      const converted = (await ev('trial_converted', d90));
+      const expired = (await ev('trial_expired', d90));
       return {
         currency: 'EUR',
         mrr_cents: mrr,
@@ -122,35 +123,35 @@ export const cloudConsoleModule: Module = {
         paying,
         total: all.length,
         counts,
-        new_30d: ev('provisioned', d30),
+        new_30d: await ev('provisioned', d30),
         churn: { lost_30d: lost, rate_percent: churnRate(lost, paying) },
         trial: { running: counts.trial, converted_90d: converted, expired_90d: expired, conversion_percent: converted + expired ? Math.round((converted / (converted + expired)) * 1000) / 10 : null },
         plans: Object.values(byPlan),
-        failed_signups: Number(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM cloud_signups WHERE status = 'failed'`)?.n ?? 0),
-        events: db.all(`SELECT e.id, e.type, e.detail, e.at, e.tenant_id, t.name AS tenant_name FROM cloud_events e LEFT JOIN cloud_tenants t ON t.id = e.tenant_id ORDER BY e.at DESC LIMIT 40`),
+        failed_signups: Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM cloud_signups WHERE status = 'failed'`))?.n ?? 0),
+        events: (await db.all(`SELECT e.id, e.type, e.detail, e.at, e.tenant_id, t.name AS tenant_name FROM cloud_events e LEFT JOIN cloud_tenants t ON t.id = e.tenant_id ORDER BY e.at DESC LIMIT 40`)),
         health: {
-          stripe_connected: !!stripeKeyOf(app),
-          webhook_set: !!saasSettings(app).webhook_secret,
+          stripe_connected: !!(await stripeKeyOf(app)),
+          webhook_set: !!(await saasSettings(app)).webhook_secret,
           signup_open: s.signup_open,
-          saas_signup_open: !!saasSettings(app).signup_enabled,
+          saas_signup_open: !!(await saasSettings(app)).signup_enabled,
           cloud_domain: s.cloud_domain,
           // Customer sites need an origin of their own (modules/cloud-sites.ts); off-site backups (modules/offsite-backup.ts).
           sites_domain: sitesDomain(),
           offsite_backup: !!app.services.offsiteBackup?.configured?.(),
-          legal_open: LEGAL_DOCS.filter((d) => openPlaceholders(legalText(app, legalCurrent(app, d))).length).length,
+          legal_open: (await asyncFilter(LEGAL_DOCS, async (d) => openPlaceholders((await legalText(app, (await legalCurrent(app, d))))).length)).length,
           // A sender only counts when it really sends: the default provider "log" just stores the mail (no confirmation reaches anyone).
-          mail_ready: ((p) => !!p && p !== 'log')(mailSender(app)?.settings.email?.provider),
+          mail_ready: ((p) => !!p && p !== 'log')((await mailSender(app))?.settings.email?.provider),
         },
       };
     });
 
-    router.get('/api/cloud/console/tenants', 'admin', (ctx) => {
+    router.get('/api/cloud/console/tenants', 'admin', async (ctx) => {
       const q = (ctx.query.get('q') ?? '').trim().toLowerCase();
       const phase = ctx.query.get('phase') ?? '';
       const plan = ctx.query.get('plan') ?? '';
       const limit = clampLimit(ctx.query.get('limit'), 100, 500);
       const offset = Math.max(0, Number(ctx.query.get('offset')) || 0);
-      let list = rows().map(tenantOut);
+      let list = await asyncMap((await rows()), tenantOut);
       if (q) list = list.filter((r) => `${r.name} ${r.email} ${r.slug}`.toLowerCase().includes(q));
       if (phase) list = list.filter((r) => r.phase === phase);
       if (isPlanKey(plan)) list = list.filter((r) => r.plan === plan);
@@ -158,28 +159,28 @@ export const cloudConsoleModule: Module = {
       return { total: list.length, items: list.slice(offset, offset + limit) };
     });
 
-    router.get('/api/cloud/console/tenants.csv', 'admin', () => {
-      const list = rows().map(tenantOut);
+    router.get('/api/cloud/console/tenants.csv', 'admin', async () => {
+      const list = await asyncMap((await rows()), tenantOut);
       const csv = toCsv([
-        ['Firma', 'E-Mail', 'Tarif', 'Intervall', 'Status', 'Abrechnung', 'MRR (EUR)', 'Testphase bis', 'Laufzeit bis', 'Geschenkt', 'Angelegt'],
-        ...list.map((r) => [csvSafe(r.name), csvSafe(r.email), r.plan_name, r.interval === 'year' ? 'jährlich' : 'monatlich', r.phase_label, r.stripe ? 'Stripe' : 'manuell', (r.mrr_cents / 100).toFixed(2).replace('.', ','), fmtDay(r.trial_end), fmtDay(r.current_period_end), r.comped ? 'ja' : 'nein', fmtDay(r.created_at)]),
+        ['Company', 'Email', 'Tarif', 'Intervall', 'Status', 'Abrechnung', 'MRR (EUR)', 'Testphase bis', 'Laufzeit bis', 'Geschenkt', 'Created'],
+        ...list.map((r) => [csvSafe(r.name), csvSafe(r.email), r.plan_name, r.interval === 'year' ? 'annually' : 'monatlich', r.phase_label, r.stripe ? 'Stripe' : 'manuell', (r.mrr_cents / 100).toFixed(2).replace('.', ','), fmtDay(r.trial_end), fmtDay(r.current_period_end), r.comped ? 'ja' : 'nein', fmtDay(r.created_at)]),
       ]);
       const r = text(`﻿${csv}`, 'text/csv; charset=utf-8');
       r.headers['content-disposition'] = `attachment; filename="cloud-kunden-${new Date().toISOString().slice(0, 10)}.csv"`;
       return r;
     });
 
-    const need = (tid: string): Tenant => {
-      const t = tenantById(app, tid);
-      if (!t) throw notFound('Kunde nicht gefunden');
+    const need = async (tid: string): Promise<Tenant> => {
+      const t = (await tenantById(app, tid));
+      if (!t) throw notFound('Customer not found');
       return t;
     };
 
-    router.get('/api/cloud/console/tenants/:id', 'admin', (ctx) => {
-      const t = need(ctx.params.id);
-      const locs = tenantLocationIds(app, t.id);
+    router.get('/api/cloud/console/tenants/:id', 'admin', async (ctx) => {
+      const t = (await need(ctx.params.id));
+      const locs = (await tenantLocationIds(app, t.id));
       return {
-        ...tenantSummary(app, t),
+        ...(await tenantSummary(app, t)),
         email: t.email,
         notes: t.notes,
         coupon: t.coupon,
@@ -187,53 +188,53 @@ export const cloudConsoleModule: Module = {
         cancel_comment: t.cancel_comment,
         trial_started_at: t.trial_started_at,
         converted_at: t.converted_at,
-        timeline: t.read_only_since ? deletionTimeline(t.read_only_since, cloudSettings(app)) : null,
+        timeline: t.read_only_since ? deletionTimeline(t.read_only_since, (await cloudSettings(app))) : null,
         clients: Math.max(0, locs.length - 1),
-        users: stockCount(app, t.location_id, 'users'),
-        acceptances: db.all('SELECT doc, version, at FROM cloud_acceptances WHERE tenant_id = ? ORDER BY at DESC LIMIT 30', t.id),
-        events: db.all('SELECT id, type, detail, at FROM cloud_events WHERE tenant_id = ? ORDER BY at DESC LIMIT 100', t.id),
+        users: await stockCount(app, t.location_id, 'users'),
+        acceptances: (await db.all('SELECT doc, version, at FROM cloud_acceptances WHERE tenant_id = ? ORDER BY at DESC LIMIT 30', t.id)),
+        events: (await db.all('SELECT id, type, detail, at FROM cloud_events WHERE tenant_id = ? ORDER BY at DESC LIMIT 100', t.id)),
       };
     });
 
-    router.patch('/api/cloud/console/tenants/:id', 'admin', (ctx) => {
-      const t = need(ctx.params.id);
-      db.run('UPDATE cloud_tenants SET notes = ?, updated_at = ? WHERE id = ?', str(ctx.body?.notes, 'Notiz', { max: 2000 }), now(), t.id);
+    router.patch('/api/cloud/console/tenants/:id', 'admin', async (ctx) => {
+      const t = (await need(ctx.params.id));
+      await db.run('UPDATE cloud_tenants SET notes = ?, updated_at = ? WHERE id = ?', str(ctx.body?.notes, 'Note', { max: 2000 }), now(), t.id);
       return { ok: true };
     });
 
     router.post('/api/cloud/console/tenants/:id/extend-trial', 'admin', async (ctx) => {
-      const t = need(ctx.params.id);
+      const t = (await need(ctx.params.id));
       const days = Number(ctx.body?.days);
       if (!Number.isInteger(days) || days < 1 || days > 90) throw bad('Tage: 1 bis 90');
-      const sub = tenantSub(app, t)!;
+      const sub = (await tenantSub(app, t))!;
       const base = Math.max(Date.now(), sub.trial_end ? new Date(sub.trial_end).getTime() : 0);
       const end = new Date(base + days * 864e5);
       if (sub.billing === 'stripe' && sub.stripe_subscription && sub.status !== 'canceled') {
-        if (sub.status !== 'trialing') throw bad('Das Abo läuft schon – eine Testphase lässt sich nur verlängern, solange sie läuft.');
+        if (sub.status !== 'trialing') throw bad('The subscription is already active – a trial period can only be extended whilst it is still active.');
         await saasStripe(app, 'POST', `/v1/subscriptions/${encodeURIComponent(sub.stripe_subscription)}`, { trial_end: Math.floor(end.getTime() / 1000), proration_behavior: 'none' });
-        upsertSubscription(app, { location_id: t.location_id, plan_id: sub.plan_id, trial_end: end.toISOString(), current_period_end: end.toISOString() });
+        await upsertSubscription(app, { location_id: t.location_id, plan_id: sub.plan_id, trial_end: end.toISOString(), current_period_end: end.toISOString() });
       } else {
         // A trial without payment data (also one that just ran out) starts running again.
-        upsertSubscription(app, { location_id: t.location_id, plan_id: sub.plan_id, ...transition(sub, 'trialing', new Date(), cloudSettings(app).grace_days), trial_end: end.toISOString(), current_period_end: end.toISOString(), cancel_at_period_end: 0 });
+        await upsertSubscription(app, { location_id: t.location_id, plan_id: sub.plan_id, ...transition(sub, 'trialing', new Date(), (await cloudSettings(app)).grace_days), trial_end: end.toISOString(), current_period_end: end.toISOString(), cancel_at_period_end: 0 });
       }
-      db.run(`DELETE FROM cloud_mails WHERE tenant_id = ? AND kind IN ('trial_ending', 'trial_expired')`, t.id);
-      db.run('UPDATE cloud_tenants SET read_only_since = NULL, schedule_notified_at = NULL, deletion_at = CASE WHEN deletion_reason = ? THEN deletion_at ELSE NULL END, updated_at = ? WHERE id = ?', 'self', now(), t.id);
-      syncChildren(app, t);
-      logCloudEvent(app, t.id, 'trial_extended', `+${days} Tage bis ${fmtDay(end.toISOString())}`);
-      app.services.audit?.({ ctx, action: 'cloud.trial.extend', summary: `Testphase um ${days} Tage verlängert`, entityId: t.id, locationId: t.location_id });
-      return tenantSummary(app, need(t.id));
+      await db.run(`DELETE FROM cloud_mails WHERE tenant_id = ? AND kind IN ('trial_ending', 'trial_expired')`, t.id);
+      await db.run('UPDATE cloud_tenants SET read_only_since = NULL, schedule_notified_at = NULL, deletion_at = CASE WHEN deletion_reason = ? THEN deletion_at ELSE NULL END, updated_at = ? WHERE id = ?', 'self', now(), t.id);
+      await syncChildren(app, t);
+      await logCloudEvent(app, t.id, 'trial_extended', `+${days} Tage bis ${fmtDay(end.toISOString())}`);
+      await app.services.audit?.({ ctx, action: 'cloud.trial.extend', summary: `Trial period extended by ${days} days`, entityId: t.id, locationId: t.location_id });
+      return tenantSummary(app, (await need(t.id)));
     });
 
-    router.post('/api/cloud/console/tenants/:id/comp', 'admin', (ctx) => {
-      const t = need(ctx.params.id);
+    router.post('/api/cloud/console/tenants/:id/comp', 'admin', async (ctx) => {
+      const t = (await need(ctx.params.id));
       const b = ctx.body ?? {};
-      if (!isPlanKey(b.plan)) throw bad('Bitte einen Tarif wählen');
-      const sub = tenantSub(app, t)!;
-      if (sub.billing === 'stripe' && sub.stripe_subscription && sub.status !== 'canceled') throw bad('Es läuft ein Stripe-Abo – bitte erst das Abo beenden (Kunde: Kündigen, oder im Stripe-Dashboard), dann den Tarif schenken.');
+      if (!isPlanKey(b.plan)) throw bad('Please select a tariff');
+      const sub = (await tenantSub(app, t))!;
+      if (sub.billing === 'stripe' && sub.stripe_subscription && sub.status !== 'canceled') throw bad('There is a Stripe subscription active – please cancel the subscription first (customer: cancel it, or via the Stripe dashboard), then gift the plan.');
       const months = b.months === undefined || b.months === null || b.months === '' ? 0 : Number(b.months);
       if (!Number.isInteger(months) || months < 0 || months > 60) throw bad('Monate: 0 (unbefristet) bis 60');
       const until = months ? new Date(new Date().setMonth(new Date().getMonth() + months)).toISOString() : null;
-      upsertSubscription(app, {
+      await upsertSubscription(app, {
         location_id: t.location_id,
         plan_id: planIdOf(b.plan),
         interval: 'month',
@@ -245,35 +246,35 @@ export const cloudConsoleModule: Module = {
         current_period_end: until,
         ...transition({ status: 'canceled', past_due_since: null, grace_until: null, paused_at: null, canceled_at: null }, 'active', new Date(), 0),
       });
-      db.run('UPDATE cloud_tenants SET comped = 1, comp_until = ?, read_only_since = NULL, schedule_notified_at = NULL, deletion_at = NULL, deletion_reason = ?, updated_at = ? WHERE id = ?', until, '', now(), t.id);
-      syncChildren(app, t);
-      logCloudEvent(app, t.id, 'comped', `${PLAN_INFO[b.plan as PlanKey].name}${until ? ` bis ${fmtDay(until)}` : ' unbefristet'}`);
-      app.services.audit?.({ ctx, action: 'cloud.comp', summary: `Tarif geschenkt: ${PLAN_INFO[b.plan as PlanKey].name}`, entityId: t.id, locationId: t.location_id });
-      return tenantSummary(app, need(t.id));
+      await db.run('UPDATE cloud_tenants SET comped = 1, comp_until = ?, read_only_since = NULL, schedule_notified_at = NULL, deletion_at = NULL, deletion_reason = ?, updated_at = ? WHERE id = ?', until, '', now(), t.id);
+      await syncChildren(app, t);
+      await logCloudEvent(app, t.id, 'comped', `${PLAN_INFO[b.plan as PlanKey].name}${until ? ` bis ${fmtDay(until)}` : ' unbefristet'}`);
+      await app.services.audit?.({ ctx, action: 'cloud.comp', summary: `Free tariff: ${PLAN_INFO[b.plan as PlanKey].name}`, entityId: t.id, locationId: t.location_id });
+      return tenantSummary(app, (await need(t.id)));
     });
 
     router.post('/api/cloud/console/tenants/:id/plan', 'admin', async (ctx) => {
-      const t = need(ctx.params.id);
-      if (!isPlanKey(ctx.body?.plan)) throw bad('Bitte einen Tarif wählen');
-      return changePlan(app, t, ctx.body.plan as PlanKey, ctx.body.interval === 'year' ? 'year' : ctx.body.interval === 'month' ? 'month' : undefined, { ctx, operator: true });
+      const t = (await need(ctx.params.id));
+      if (!isPlanKey(ctx.body?.plan)) throw bad('Please select a tariff');
+      return (await changePlan(app, t, ctx.body.plan as PlanKey, ctx.body.interval === 'year' ? 'year' : ctx.body.interval === 'month' ? 'month' : undefined, { ctx, operator: true }));
     });
 
-    /** "Konto öffnen": only while the customer allows it; the customer's own audit log shows each opening. */
-    router.post('/api/cloud/console/tenants/:id/open', 'admin', (ctx) => {
-      const t = need(ctx.params.id);
-      if (!supportActive(t)) throw new HttpError(403, 'Der Kunde hat den Support-Zugriff nicht freigegeben (Einstellungen → Cloud-Konto → Support-Zugriff).');
+    /** "Open an account": only while the customer allows it; the customer's own audit log shows each opening. */
+    router.post('/api/cloud/console/tenants/:id/open', 'admin', async (ctx) => {
+      const t = (await need(ctx.params.id));
+      if (!supportActive(t)) throw new HttpError(403, 'The customer has not enabled support access (Settings → Cloud account → Support access).');
       const why = str(ctx.body?.reason, 'Grund', { max: 300 });
-      logCloudEvent(app, t.id, 'support_open', why);
-      app.services.audit?.({ ctx, action: 'cloud.support.open', summary: `Support hat das Konto geöffnet${why ? `: ${why}` : ''}`, locationId: t.location_id, entityId: t.id });
+      await logCloudEvent(app, t.id, 'support_open', why);
+      await app.services.audit?.({ ctx, action: 'cloud.support.open', summary: `Support hat das Konto geöffnet${why ? `: ${why}` : ''}`, locationId: t.location_id, entityId: t.id });
       return { location_id: t.location_id, url: `${app.baseUrl()}/app?loc=${t.location_id}`, until: t.support_until };
     });
 
     router.post('/api/cloud/console/tenants/:id/delete', 'admin', async (ctx) => {
-      const t = need(ctx.params.id);
-      if (str(ctx.body?.confirm, 'Bestätigung') !== t.name) throw bad('Zur Bestätigung den Firmennamen genau eintippen');
+      const t = (await need(ctx.params.id));
+      if (str(ctx.body?.confirm, 'Confirmation') !== t.name) throw bad('Please type the company name exactly as it appears to confirm');
       // No name in the log: the entry outlives the customer.
-      app.services.audit?.({ ctx, action: 'cloud.delete.operator', summary: 'Kunden-Konto gelöscht', entityId: t.id });
-      return eraseTenant(app, t, 'Löschung durch den Betreiber');
+      await app.services.audit?.({ ctx, action: 'cloud.delete.operator', summary: 'Customer account deleted', entityId: t.id });
+      return eraseTenant(app, t, 'Deletion by the operator');
     });
 
     router.post('/api/cloud/console/reconcile', 'admin', async () => {
@@ -282,50 +283,50 @@ export const cloudConsoleModule: Module = {
     });
 
     // --- settings and legal texts -------------------------------------------------------------------------------------------------
-    const settingsOut = () => {
-      const s = cloudSettings(app);
+    const settingsOut = async () => {
+      const s = (await cloudSettings(app));
       return {
         ...s,
         derived: {
           prices: Object.fromEntries(PLAN_KEYS.map((k) => [k, { month: priceFor(s, k, 'month'), year: priceFor(s, k, 'year') }])),
-          stripe_connected: !!stripeKeyOf(app),
+          stripe_connected: !!(await stripeKeyOf(app)),
           webhook_url: `${app.baseUrl()}/hooks/stripe-agency`,
           pricing_url: `${app.baseUrl()}/cloud`,
           signup_url: `${app.baseUrl()}/start`,
           google_redirect_uri: `${app.baseUrl()}/start/google/callback`,
-          google_ready: !!app.services.cloudGoogleReady?.(),
-          snapshots: db.all('SELECT id, name FROM snapshots ORDER BY name'),
-          locations: db.all('SELECT id, name FROM locations WHERE id NOT IN (SELECT location_id FROM cloud_locations) ORDER BY name'),
+          google_ready: !!(await app.services.cloudGoogleReady?.()),
+          snapshots: (await db.all('SELECT id, name FROM snapshots ORDER BY name')),
+          locations: (await db.all('SELECT id, name FROM locations WHERE id NOT IN (SELECT location_id FROM cloud_locations) ORDER BY name')),
         },
       };
     };
     router.get('/api/cloud/console/settings', 'admin', () => settingsOut());
-    router.put('/api/cloud/console/settings', 'admin', (ctx) => {
+    router.put('/api/cloud/console/settings', 'admin', async (ctx) => {
       let next;
       try {
-        next = cleanSettings(ctx.body ?? {}, cloudSettings(app));
+        next = cleanSettings(ctx.body ?? {}, (await cloudSettings(app)));
       } catch (e) {
         throw bad((e as Error).message);
       }
-      if (next.default_snapshot_id && !db.get('SELECT id FROM snapshots WHERE id = ?', next.default_snapshot_id)) throw bad('Snapshot nicht gefunden');
-      if (next.mail_location_id && !app.location(next.mail_location_id)) throw bad('Absender-Sub-Account nicht gefunden');
-      saveCloudSettings(app, next);
-      app.services.audit?.({ ctx, action: 'cloud.settings', summary: 'Cloud-Einstellungen geändert' });
+      if (next.default_snapshot_id && !(await db.get('SELECT id FROM snapshots WHERE id = ?', next.default_snapshot_id))) throw bad('Snapshot not found');
+      if (next.mail_location_id && !(await app.location(next.mail_location_id))) throw bad('Sender sub-account not found');
+      await saveCloudSettings(app, next);
+      await app.services.audit?.({ ctx, action: 'cloud.settings', summary: 'Cloud settings changed' });
       return settingsOut();
     });
 
-    const legalOut = (doc: (typeof LEGAL_DOCS)[number]) => {
-      const row = legalCurrent(app, doc);
-      return { doc, title: LEGAL_TITLE[doc], version: row.version, body: row.body, created_at: row.created_at, open_placeholders: openPlaceholders(legalText(app, row)), accepted: Number(db.get<{ n: number }>('SELECT COUNT(DISTINCT tenant_id) AS n FROM cloud_acceptances WHERE doc = ? AND version = ?', doc, row.version)?.n ?? 0) };
+    const legalOut = async (doc: (typeof LEGAL_DOCS)[number]) => {
+      const row = (await legalCurrent(app, doc));
+      return { doc, title: LEGAL_TITLE[doc], version: row.version, body: row.body, created_at: row.created_at, open_placeholders: openPlaceholders((await legalText(app, row))), accepted: Number((await db.get<{ n: number }>('SELECT COUNT(DISTINCT tenant_id) AS n FROM cloud_acceptances WHERE doc = ? AND version = ?', doc, row.version))?.n ?? 0) };
     };
-    router.get('/api/cloud/console/legal', 'admin', () => ({ docs: LEGAL_DOCS.map(legalOut) }));
-    router.put('/api/cloud/console/legal/:doc', 'admin', (ctx) => {
+    router.get('/api/cloud/console/legal', 'admin', async () => ({ docs: (await asyncMap(LEGAL_DOCS, legalOut)) }));
+    router.put('/api/cloud/console/legal/:doc', 'admin', async (ctx) => {
       if (!isLegalDoc(ctx.params.doc)) throw notFound();
       const body = String(ctx.body?.body ?? '');
-      if (body.trim().length < 20) throw bad('Der Text ist zu kurz');
-      if (body.length > 100_000) throw bad('Der Text ist zu lang');
-      setLegal(app, ctx.params.doc, body, ctx.user?.email ?? '');
-      app.services.audit?.({ ctx, action: 'cloud.legal', summary: `${LEGAL_TITLE[ctx.params.doc]} geändert` });
+      if (body.trim().length < 20) throw bad('The text is too short');
+      if (body.length > 100_000) throw bad('The text is too long');
+      await setLegal(app, ctx.params.doc, body, ctx.user?.email ?? '');
+      await app.services.audit?.({ ctx, action: 'cloud.legal', summary: `${LEGAL_TITLE[ctx.params.doc]} amended` });
       return legalOut(ctx.params.doc);
     });
   },

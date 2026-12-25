@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { nowOf } from './webinar-register.js';
 import { pollCounts } from './webinar-track.js';
@@ -39,9 +40,9 @@ export interface WebinarStats {
 const num = (v: unknown) => Number(v ?? 0) || 0;
 const rate = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 1000 : null);
 
-export function webinarStats(app: App, w: Webinar, at = nowOf(app)): WebinarStats {
+export async function webinarStats(app: App, w: Webinar, at = nowOf(app)): Promise<WebinarStats> {
   const nowIso = at.toISOString();
-  const rows = app.db.all<Record<string, any>>(
+  const rows = (await app.db.all<Record<string, any>>(
     `SELECT CASE WHEN session_kind = 'ondemand' THEN 'ondemand' ELSE session_start END AS grp, MIN(session_kind) AS kind, MIN(session_start) AS first_start,
        COUNT(*) AS registrations, SUM(attended_at IS NOT NULL) AS attended,
        SUM(CASE WHEN session_start <= ? THEN 1 ELSE 0 END) AS started,
@@ -55,7 +56,7 @@ export function webinarStats(app: App, w: Webinar, at = nowOf(app)): WebinarStat
     nowIso,
     w.id,
     w.location_id,
-  );
+  ));
   const dur = Math.max(w.duration_s, 1);
   const sessions: SessionStats[] = rows.map((r) => {
     const attended = num(r.attended);
@@ -83,12 +84,12 @@ export function webinarStats(app: App, w: Webinar, at = nowOf(app)): WebinarStat
   const startedAttended = rows.reduce((n, r) => n + num(r.started_attended), 0);
   const watchedAll = rows.reduce((n, r) => n + num(r.watched_total), 0);
   const avgWatch = attended ? watchedAll / attended : 0;
-  const questions = num(app.db.get('SELECT COUNT(*) n FROM webinar_questions WHERE webinar_id = ? AND location_id = ?', w.id, w.location_id)?.n);
-  const cancelled = num(app.db.get(`SELECT COUNT(*) n FROM webinar_registrations WHERE webinar_id = ? AND location_id = ? AND status = 'cancelled'`, w.id, w.location_id)?.n);
+  const questions = num((await app.db.get('SELECT COUNT(*) n FROM webinar_questions WHERE webinar_id = ? AND location_id = ?', w.id, w.location_id))?.n);
+  const cancelled = num((await app.db.get(`SELECT COUNT(*) n FROM webinar_registrations WHERE webinar_id = ? AND location_id = ? AND status = 'cancelled'`, w.id, w.location_id))?.n);
   const purchases = sum((s) => s.purchases);
 
   // Drop-off: who was in the room at each point of the video (joined before it, was still there after it).
-  const spans = app.db.all<{ first_off: number; last_off: number }>(`SELECT first_off, last_off FROM webinar_registrations WHERE webinar_id = ? AND location_id = ? AND attended_at IS NOT NULL AND first_off IS NOT NULL LIMIT 20000`, w.id, w.location_id);
+  const spans = (await app.db.all<{ first_off: number; last_off: number }>(`SELECT first_off, last_off FROM webinar_registrations WHERE webinar_id = ? AND location_id = ? AND attended_at IS NOT NULL AND first_off IS NOT NULL LIMIT 20000`, w.id, w.location_id));
   const POINTS = 20;
   const dropoff = Array.from({ length: POINTS + 1 }, (_, i) => {
     const t = Math.round((w.duration_s * i) / POINTS);
@@ -96,10 +97,10 @@ export function webinarStats(app: App, w: Webinar, at = nowOf(app)): WebinarStat
     return { at_s: t, viewers, share: spans.length ? Math.round((viewers / spans.length) * 1000) / 1000 : 0 };
   });
 
-  const polls = w.settings.room.polls.map((p) => {
-    const { counts } = pollCounts(app, w, p.id);
+  const polls = (await asyncMap(w.settings.room.polls, async (p) => {
+    const { counts } = (await pollCounts(app, w, p.id));
     return { id: p.id, question: p.question, total: counts.reduce((a, b) => a + b, 0), options: p.options.map((label, i) => ({ label, count: counts[i] ?? 0 })) };
-  });
+  }));
 
   return {
     totals: {

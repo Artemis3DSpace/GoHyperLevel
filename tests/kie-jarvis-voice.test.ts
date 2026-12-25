@@ -102,7 +102,7 @@ describe('POST /api/voice/speak through kie.ai', () => {
     // a kie connection created now offers speech by default (preset), with Turbo 2.5 as its model
     kie = (await t.api.post('/api/ai-connections', { provider: 'kie', api_key: 'kie-test-key-1234567890' })).data.id;
   }, 60_000);
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
   beforeEach(() => {
     seen.length = 0;
   });

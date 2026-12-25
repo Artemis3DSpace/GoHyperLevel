@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { bad, notFound } from '../core/http.js';
@@ -48,38 +49,38 @@ export const healthScoreModule: Module = {
     const { db, router } = app;
     app.services.workflowTriggers = [...(app.services.workflowTriggers ?? []), TRIGGER];
 
-    const safe = <T>(fn: () => T, fallback: T): T => {
+    const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => {
       try {
-        return fn();
+        return await fn();
       } catch {
         return fallback;
       }
     };
 
     /** The raw facts behind the signals for one contact. */
-    const inputsOf = (loc: string, contactId: string): HealthInput | null => {
-      const c = db.get('SELECT id, last_activity_at, created_at FROM contacts WHERE id = ? AND location_id = ?', contactId, loc);
+    const inputsOf = async (loc: string, contactId: string): Promise<HealthInput | null> => {
+      const c = (await db.get('SELECT id, last_activity_at, created_at FROM contacts WHERE id = ? AND location_id = ?', contactId, loc));
       if (!c) return null;
       const at = now();
       const breached = SLA_BREACHED_SQL.replace(/@now/g, '?');
       const nBreach = (SLA_BREACHED_SQL.match(/@now/g) ?? []).length;
-      const t = db.get(
+      const t = (await db.get(
         `SELECT COUNT(*) AS open, SUM(CASE WHEN ${breached} THEN 1 ELSE 0 END) AS overdue FROM tickets t
          WHERE t.location_id = ? AND t.contact_id = ? AND t.status_kind IN ('new','open','waiting') AND t.merged_into IS NULL`,
         ...Array(nBreach).fill(at),
         loc,
         contactId,
-      );
-      const csat = db.get('SELECT csat_score FROM tickets WHERE location_id = ? AND contact_id = ? AND csat_score IS NOT NULL ORDER BY csat_at DESC LIMIT 1', loc, contactId);
-      const nps = safe(() => db.get('SELECT score FROM nps_responses WHERE location_id = ? AND contact_id = ? ORDER BY updated_at DESC LIMIT 1', loc, contactId), undefined);
+      ));
+      const csat = (await db.get('SELECT csat_score FROM tickets WHERE location_id = ? AND contact_id = ? AND csat_score IS NOT NULL ORDER BY csat_at DESC LIMIT 1', loc, contactId));
+      const nps = (await safe(async () => (await db.get('SELECT score FROM nps_responses WHERE location_id = ? AND contact_id = ? ORDER BY updated_at DESC LIMIT 1', loc, contactId)), undefined));
       const last = c.last_activity_at || c.created_at;
-      const invoices = safe(() => db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM invoices WHERE location_id = ? AND contact_id = ? AND kind = 'invoice' AND status = 'sent' AND total_cents - paid_cents - credited_cents - deducted_cents > 0 AND due_at IS NOT NULL AND due_at < ?`, loc, contactId, overdueBefore(app.location(loc)?.timezone || 'Europe/Berlin'))!.n, 0);
+      const invoices = (await safe(async () => (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM invoices WHERE location_id = ? AND contact_id = ? AND kind = 'invoice' AND status = 'sent' AND total_cents - paid_cents - credited_cents - deducted_cents > 0 AND due_at IS NOT NULL AND due_at < ?`, loc, contactId, overdueBefore((await app.location(loc))?.timezone || 'Europe/Berlin')))!.n, 0));
       const yearAgo = new Date(Date.now() - 365 * 864e5).toISOString();
-      const deals = safe(() => db.all(`SELECT status FROM opportunities WHERE location_id = ? AND contact_id = ? AND updated_at >= ?`, loc, contactId, yearAgo), [] as any[]);
+      const deals = (await safe(async () => (await db.all(`SELECT status FROM opportunities WHERE location_id = ? AND contact_id = ? AND updated_at >= ?`, loc, contactId, yearAgo)), [] as any[]));
       const dealStatus = deals.some((d) => d.status === 'won') ? 'won' : deals.some((d) => d.status === 'open') ? 'open' : deals.some((d) => d.status === 'lost' || d.status === 'abandoned') ? 'lost' : null;
       const since = new Date(Date.now() - 90 * 864e5).toISOString();
-      const mail = safe(
-        () => db.get(`SELECT COUNT(*) AS sent, SUM(CASE WHEN opened_at IS NOT NULL OR clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS engaged FROM messages WHERE location_id = ? AND contact_id = ? AND channel = 'email' AND direction = 'out' AND status IN ('sent','delivered') AND created_at >= ?`, loc, contactId, since),
+      const mail = await safe(
+        async () => (await db.get(`SELECT COUNT(*) AS sent, SUM(CASE WHEN opened_at IS NOT NULL OR clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS engaged FROM messages WHERE location_id = ? AND contact_id = ? AND channel = 'email' AND direction = 'out' AND status IN ('sent','delivered') AND created_at >= ?`, loc, contactId, since)),
         { sent: 0, engaged: 0 } as any,
       );
       return {
@@ -96,13 +97,13 @@ export const healthScoreModule: Module = {
     };
 
     /** Recomputes and stores one contact's score; fires health_score.dropped on a drop. */
-    const compute = (loc: string, contactId: string) => {
-      const cfg = loadHelpdeskSettings(app, loc).health;
-      const input = inputsOf(loc, contactId);
+    const compute = async (loc: string, contactId: string) => {
+      const cfg = (await loadHelpdeskSettings(app, loc)).health;
+      const input = (await inputsOf(loc, contactId));
       if (!input) return null;
       const r = computeHealth(input, cfg);
-      const prev = db.get<{ score: number; band: Band }>('SELECT score, band FROM health_scores WHERE contact_id = ?', contactId);
-      db.run(
+      const prev = (await db.get<{ score: number; band: Band }>('SELECT score, band FROM health_scores WHERE contact_id = ?', contactId));
+      await db.run(
         `INSERT INTO health_scores (contact_id, location_id, score, band, signals, inputs, previous_score, computed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(contact_id) DO UPDATE SET score = excluded.score, band = excluded.band, signals = excluded.signals, inputs = excluded.inputs,
            previous_score = CASE WHEN health_scores.score != excluded.score THEN health_scores.score ELSE health_scores.previous_score END, computed_at = excluded.computed_at`,
@@ -123,10 +124,10 @@ export const healthScoreModule: Module = {
     app.services.healthCompute = compute;
 
     for (const type of RECOMPUTE_ON) {
-      app.events.on(type, (e) => {
+      app.events.on(type, async (e) => {
         const cid = e.data.contactId;
-        if (!cid || !loadHelpdeskSettings(app, e.locationId).health.enabled) return;
-        compute(e.locationId, cid);
+        if (!cid || !(await loadHelpdeskSettings(app, e.locationId)).health.enabled) return;
+        await compute(e.locationId, cid);
       });
     }
 
@@ -137,41 +138,58 @@ export const healthScoreModule: Module = {
      *    sub-account that is switched on again is filled in;
      * 2. then the stalest scores (older than 12 h).
      */
-    const syncValue = (key: string) => db.get<{ value: string }>('SELECT value FROM health_sync WHERE key = ?', key)?.value;
-    const setSync = (key: string, value: string) => db.run('INSERT INTO health_sync (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
+    const syncValue = async (key: string) => (await db.get<{ value: string }>('SELECT value FROM health_sync WHERE key = ?', key))?.value;
+    const setSync = async (key: string, value: string) => (await db.run('INSERT INTO health_sync (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value));
     app.onTick(async () => {
       // Health scores are on unless a sub-account switched them off (helpdesk settings).
       const off = new Set(
-        db
-          .all('SELECT location_id FROM helpdesk_settings')
-          .map((r) => r.location_id as string)
-          .filter((l) => !loadHelpdeskSettings(app, l).health.enabled),
+        (await asyncFilter((await db
+          .all('SELECT location_id FROM helpdesk_settings'))
+          .map((r) => r.location_id as string), async (l) => !(await loadHelpdeskSettings(app, l)).health.enabled)),
       );
       const stamp = [...off].sort().join(',');
-      if (stamp !== (syncValue('disabled') ?? '')) {
-        setSync('disabled', stamp);
-        setSync('cursor', '0');
+      if (stamp !== ((await syncValue('disabled')) ?? '')) {
+        await setSync('disabled', stamp);
+        await setSync('cursor', '0');
       }
       const pause = sliceTimer(40);
       let budget = PER_TICK;
-      // 1. new contacts
-      let cursor = Number(syncValue('cursor') ?? 0);
-      // Contacts were deleted from the end of the table (their rowids get reused): start over.
-      if (cursor > Number(db.get('SELECT MAX(rowid) AS m FROM contacts')?.m ?? 0)) cursor = 0;
-      const rows = db.all('SELECT rowid AS rid, id, location_id FROM contacts WHERE rowid > ? ORDER BY rowid LIMIT ?', cursor, PER_TICK);
+      // 1. new contacts, in creation order from a stored cursor (keyset on created_at, id; no full-table scan)
+      const rawCursor = await syncValue('cursor');
+      let cursor: { at: string; id: string } | null = null;
+      if (rawCursor && rawCursor !== '0') {
+        try {
+          const parsed = JSON.parse(rawCursor);
+          if (typeof parsed?.at === 'string' && typeof parsed?.id === 'string') cursor = parsed;
+        } catch {
+          /* old cursor format: start over */
+        }
+      }
+      const lastContact = await db.get<{ at: string; id: string }>('SELECT created_at AS at, id FROM contacts ORDER BY created_at DESC, id DESC LIMIT 1');
+      // Contacts deleted from the end (or a cursor ahead of the table): start over.
+      if (cursor && (!lastContact || cursor.at > lastContact.at || (cursor.at === lastContact.at && cursor.id > lastContact.id))) cursor = null;
+      const rows = cursor
+        ? await db.all<{ id: string; location_id: string; created_at: string }>(
+            'SELECT id, location_id, created_at FROM contacts WHERE created_at > ? OR (created_at = ? AND id > ?) ORDER BY created_at, id LIMIT ?',
+            cursor.at,
+            cursor.at,
+            cursor.id,
+            PER_TICK,
+          )
+        : await db.all<{ id: string; location_id: string; created_at: string }>('SELECT id, location_id, created_at FROM contacts ORDER BY created_at, id LIMIT ?', PER_TICK);
       for (const r of rows) {
-        if (!off.has(r.location_id) && !db.get('SELECT 1 FROM health_scores WHERE contact_id = ?', r.id)) {
-          compute(r.location_id, r.id);
+        if (!off.has(r.location_id) && !(await db.get('SELECT 1 AS x FROM health_scores WHERE contact_id = ?', r.id))) {
+          await compute(r.location_id, r.id);
           budget--;
           await pause();
         }
       }
-      if (rows.length) setSync('cursor', String(rows[rows.length - 1].rid));
+      if (rows.length) await setSync('cursor', JSON.stringify({ at: rows[rows.length - 1].created_at, id: rows[rows.length - 1].id }));
       // 2. stale scores
       if (budget <= 0) return;
       const stale = new Date(Date.now() - STALE_MS).toISOString();
-      for (const r of db.all('SELECT contact_id AS id, location_id FROM health_scores WHERE computed_at < ? ORDER BY computed_at LIMIT ?', stale, budget)) {
-        if (!off.has(r.location_id)) compute(r.location_id, r.id);
+      for (const r of (await db.all('SELECT contact_id AS id, location_id FROM health_scores WHERE computed_at < ? ORDER BY computed_at LIMIT ?', stale, budget))) {
+        if (!off.has(r.location_id)) await compute(r.location_id, r.id);
         await pause();
       }
     });
@@ -188,57 +206,56 @@ export const healthScoreModule: Module = {
       },
     ];
 
-    router.get('/api/health/scores', 'location', (ctx) => {
+    router.get('/api/health/scores', 'location', async (ctx) => {
       const ids = String(ctx.query.get('ids') ?? '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 200);
       const out: Record<string, { score: number; band: string }> = {};
       if (!ids.length) return out;
-      const rows = db.all(`SELECT contact_id, score, band FROM health_scores WHERE location_id = ? AND contact_id IN (${ids.map(() => '?').join(',')})`, ctx.locationId, ...ids);
+      const rows = (await db.all(`SELECT contact_id, score, band FROM health_scores WHERE location_id = ? AND contact_id IN (${ids.map(() => '?').join(',')})`, ctx.locationId, ...ids));
       for (const r of rows) out[r.contact_id] = { score: r.score, band: r.band };
       // Not computed yet (new contacts): compute now so the column is never empty.
-      if (loadHelpdeskSettings(app, ctx.locationId).health.enabled) {
+      if ((await loadHelpdeskSettings(app, ctx.locationId)).health.enabled) {
         for (const cid of ids.filter((x) => !out[x])) {
-          const r = compute(ctx.locationId, cid);
+          const r = (await compute(ctx.locationId, cid));
           if (r) out[cid] = { score: r.score, band: r.band };
         }
       }
       return out;
     });
 
-    router.get('/api/health/contacts/:id', 'location', (ctx) => {
-      if (!getContact(app, ctx.locationId, ctx.params.id)) throw notFound('Kontakt nicht gefunden');
-      const cfg = loadHelpdeskSettings(app, ctx.locationId).health;
-      const r = compute(ctx.locationId, ctx.params.id)!;
+    router.get('/api/health/contacts/:id', 'location', async (ctx) => {
+      if (!(await getContact(app, ctx.locationId, ctx.params.id))) throw notFound('Contact not found');
+      const cfg = (await loadHelpdeskSettings(app, ctx.locationId)).health;
+      const r = (await compute(ctx.locationId, ctx.params.id))!;
       return { score: r.score, band: r.band, previous_score: r.previous?.score ?? null, enabled: cfg.enabled, signals: HEALTH_SIGNALS.map((k) => ({ key: k, label: SIGNAL_LABELS[k], score: r.signals[k], weight: cfg.weights[k] })), input: r.input };
     });
 
-    router.post('/api/health/recompute', 'location', (ctx) => {
-      if (!loadHelpdeskSettings(app, ctx.locationId).health.enabled) throw bad('Der Health-Score ist ausgeschaltet');
-      const ids = db.all('SELECT id FROM contacts WHERE location_id = ? ORDER BY last_activity_at DESC LIMIT 5000', ctx.locationId);
-      for (const r of ids) compute(ctx.locationId, r.id);
+    router.post('/api/health/recompute', 'location', async (ctx) => {
+      if (!(await loadHelpdeskSettings(app, ctx.locationId)).health.enabled) throw bad('The Health Score is disabled');
+      const ids = (await db.all('SELECT id FROM contacts WHERE location_id = ? ORDER BY last_activity_at DESC LIMIT 5000', ctx.locationId));
+      for (const r of ids) await compute(ctx.locationId, r.id);
       return { count: ids.length };
     });
 
-    router.get('/api/health/summary', 'location', (ctx) => {
-      const rows = db.all('SELECT band, COUNT(*) AS n, AVG(score) AS avg FROM health_scores WHERE location_id = ? GROUP BY band', ctx.locationId);
+    router.get('/api/health/summary', 'location', async (ctx) => {
+      const rows = (await db.all('SELECT band, COUNT(*) AS n, AVG(score) AS avg FROM health_scores WHERE location_id = ? GROUP BY band', ctx.locationId));
       const by = Object.fromEntries(['green', 'yellow', 'red'].map((b) => [b, rows.find((r) => r.band === b)?.n ?? 0]));
       const total = rows.reduce((s, r) => s + r.n, 0);
       return { ...by, total, avg: total ? Math.round(rows.reduce((s, r) => s + r.avg * r.n, 0) / total) : null };
     });
 
     /** Everything "Service" for the contact page: health, tickets, CSAT and NPS answers. */
-    router.get('/api/contacts/:id/service', 'location', (ctx) => {
-      if (!getContact(app, ctx.locationId, ctx.params.id)) throw notFound('Kontakt nicht gefunden');
-      const cfg = loadHelpdeskSettings(app, ctx.locationId).health;
-      const h = cfg.enabled ? compute(ctx.locationId, ctx.params.id) : null;
-      const tickets = db
-        .all('SELECT * FROM tickets WHERE location_id = ? AND contact_id = ? AND merged_into IS NULL ORDER BY updated_at DESC LIMIT 10', ctx.locationId, ctx.params.id)
-        .map((t) => ticketOut(app, parseJson(t, ['tags'])))
+    router.get('/api/contacts/:id/service', 'location', async (ctx) => {
+      if (!(await getContact(app, ctx.locationId, ctx.params.id))) throw notFound('Contact not found');
+      const cfg = (await loadHelpdeskSettings(app, ctx.locationId)).health;
+      const h = cfg.enabled ? (await compute(ctx.locationId, ctx.params.id)) : null;
+      const tickets = (await asyncMap((await db
+        .all('SELECT * FROM tickets WHERE location_id = ? AND contact_id = ? AND merged_into IS NULL ORDER BY updated_at DESC LIMIT 10', ctx.locationId, ctx.params.id)), (t) => ticketOut(app, parseJson(t, ['tags']))))
         .map(({ description: _d, ...t }) => t);
       return {
         health: h ? { score: h.score, band: h.band, previous_score: h.previous?.score ?? null, signals: HEALTH_SIGNALS.map((k) => ({ key: k, label: SIGNAL_LABELS[k], score: h.signals[k], weight: cfg.weights[k] })) } : null,
         tickets,
         open: tickets.filter((t) => ['new', 'open', 'waiting'].includes(t.status_kind)).length,
-        surveys: app.services.surveysOfContact?.(ctx.locationId, ctx.params.id) ?? { csat: [], nps: [] },
+        surveys: (await app.services.surveysOfContact?.(ctx.locationId, ctx.params.id)) ?? { csat: [], nps: [] },
       };
     });
   },

@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { App, Module } from '../core/app.js';
 import { html, notFound, type Ctx, type RawResult } from '../core/http.js';
@@ -17,22 +18,22 @@ import { cloudBrand, cloudEnabled, cloudSettings, cloudSupport, fmtDay, legalCur
  * waitlist page – the signup form is not rendered at all.
  */
 
-export function pageCtx(app: App): PageCtx {
-  const b = getBranding(app);
-  const s = cloudSettings(app);
+export async function pageCtx(app: App): Promise<PageCtx> {
+  const b = (await getBranding(app));
+  const s = (await cloudSettings(app));
   return {
-    brand: { name: cloudBrand(app), logo_url: b.logo_url, color: b.color },
+    brand: { name: (await cloudBrand(app)), logo_url: b.logo_url, color: b.color },
     status_url: s.status_url,
     docs_url: s.docs_url || 'https://github.com/BAISESYSTEMS/GoHyperLevel#readme',
-    support_email: cloudSupport(app),
-    legal: LEGAL_DOCS.map((doc) => ({ doc, version: legalCurrent(app, doc).version })),
+    support_email: (await cloudSupport(app)),
+    legal: (await asyncMap(LEGAL_DOCS, async (doc) => ({ doc, version: (await legalCurrent(app, doc)).version }))),
   };
 }
 
-export function pricingData(app: App): PricingData {
-  const s = cloudSettings(app);
+export async function pricingData(app: App): Promise<PricingData> {
+  const s = (await cloudSettings(app));
   return {
-    plans: (app.services.cloud.planCards() as PricingData['plans']),
+    plans: ((await app.services.cloud.planCards()) as PricingData['plans']),
     trial_days: s.trial_days,
     card_required: s.card_required,
     yearly_discount_percent: s.yearly_discount_percent,
@@ -84,47 +85,47 @@ export const cloudPagesModule: Module = {
     if (!cloudEnabled(app)) return;
     const { router } = app;
     /** The waitlist form for a page, when the waitlist mode is on. */
-    const waitlist = (ctx: Ctx, back: string, lang: WlLang = 'de'): WaitlistView | undefined =>
-      app.services.cloudWaitlist?.enabled() ? app.services.cloudWaitlist.view({ lang, back, plan: ctx.query.get('plan'), state: ctx.query.get('wl'), utm: ctx.query.get('utm_source') }) : undefined;
+    const waitlist = async (ctx: Ctx, back: string, lang: WlLang = 'de'): Promise<WaitlistView | undefined> =>
+      (await app.services.cloudWaitlist?.enabled()) ? (await app.services.cloudWaitlist.view({ lang, back, plan: ctx.query.get('plan'), state: ctx.query.get('wl'), utm: ctx.query.get('utm_source') })) : undefined;
 
-    router.get('/cloud', 'public', (ctx) => servePage(pricingPage(pageCtx(app), { ...pricingData(app), waitlist: waitlist(ctx, '/cloud') })));
+    router.get('/cloud', 'public', async (ctx) => servePage(pricingPage((await pageCtx(app)), { ...(await pricingData(app)), waitlist: (await waitlist(ctx, '/cloud')) })));
 
-    router.get('/start', 'public', (ctx) => {
-      const wl = waitlist(ctx, '/start', langOf(ctx));
-      if (wl) return servePage(waitlistPage(pageCtx(app), { view: wl }));
+    router.get('/start', 'public', async (ctx) => {
+      const wl = (await waitlist(ctx, '/start', langOf(ctx)));
+      if (wl) return servePage(waitlistPage((await pageCtx(app)), { view: wl }));
       const q = (k: string) => String(ctx.query.get(k) ?? '').slice(0, 120);
       const d: SignupData = {
-        ...pricingData(app),
+        ...(await pricingData(app)),
         values: { plan: PLAN_KEYS.includes(q('plan') as any) ? q('plan') : 'team', interval: q('interval') === 'year' ? 'year' : 'month', company: '', name: '', email: '', coupon: q('coupon') },
         token: formToken(app),
-        google: !!app.services.cloudGoogleReady?.(),
-        closed: !cloudSettings(app).signup_open,
+        google: !!(await app.services.cloudGoogleReady?.()),
+        closed: !(await cloudSettings(app)).signup_open,
         canceled: q('canceled') === '1',
       };
-      return servePage(signupPage(pageCtx(app), d));
+      return servePage(signupPage((await pageCtx(app)), d));
     });
 
-    router.get('/cloud/legal/:doc', 'public', (ctx) => {
+    router.get('/cloud/legal/:doc', 'public', async (ctx) => {
       if (!isLegalDoc(ctx.params.doc)) throw notFound();
-      const row = legalCurrent(app, ctx.params.doc);
-      return servePage(legalPage(pageCtx(app), { doc: row.doc, html: renderMarkdown(legalText(app, row)), version: row.version, date: fmtDay(row.created_at) }));
+      const row = (await legalCurrent(app, ctx.params.doc));
+      return servePage(legalPage((await pageCtx(app)), { doc: row.doc, html: renderMarkdown((await legalText(app, row))), version: row.version, date: fmtDay(row.created_at) }));
     });
 
-    router.get('/api/public/cloud/pricing', 'public', () => {
-      const s = cloudSettings(app);
+    router.get('/api/public/cloud/pricing', 'public', async () => {
+      const s = (await cloudSettings(app));
       return {
         currency: 'EUR',
         // Waitlist mode: nothing can be ordered yet – the prices are planned, signup_url shows the waitlist form.
-        waitlist: !!app.services.cloudWaitlist?.enabled(),
+        waitlist: !!(await app.services.cloudWaitlist?.enabled()),
         trial_days: s.trial_days,
         card_required: s.card_required,
         yearly_discount_percent: s.yearly_discount_percent,
         price_note: s.price_note,
         signup_url: `${app.baseUrl()}/start`,
-        plans: PLAN_KEYS.map((k) => {
-          const c = (app.services.cloud.planCards() as PricingData['plans']).find((p) => p.key === k)!;
+        plans: (await asyncMap(PLAN_KEYS, async (k) => {
+          const c = ((await app.services.cloud.planCards()) as PricingData['plans']).find((p) => p.key === k)!;
           return { key: k, name: c.name, tagline: c.tagline, price_month_cents: priceFor(s, k, 'month'), price_year_cents: priceFor(s, k, 'year'), entitlements: entitlements(k, s), fair_use: c.fair_use, highlights: c.highlights };
-        }),
+        })),
       };
     });
   },

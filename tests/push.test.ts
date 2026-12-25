@@ -39,8 +39,8 @@ const fakePush = async (url: string, init: { headers: Record<string, string>; bo
   sent.push({ url, headers: init.headers, body: Buffer.from(init.body) });
   return { status: answer, text: async () => (answer >= 400 ? 'gone' : '') };
 };
-const until = async (fn: () => boolean) => {
-  for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 10));
+const until = async (fn: () => boolean | Promise<boolean>) => {
+  for (let i = 0; i < 100 && !(await fn()); i++) await new Promise((r) => setTimeout(r, 10));
 };
 
 describe('Web Push crypto', () => {
@@ -107,8 +107,8 @@ describe('push notifications', () => {
   it('hands out the VAPID key and stores subscriptions per user', async () => {
     const k = (await t.api.get('/api/push/public-key')).data.key;
     expect(fromB64u(k)).toHaveLength(65);
-    expect(t.app.db.get('SELECT public_key FROM push_keys').public_key).toBe(k);
-    expect(t.app.db.get('SELECT private_key FROM push_keys').private_key).toMatch(/^v1:/); // sealed
+    expect((await t.app.db.get('SELECT public_key FROM push_keys')).public_key).toBe(k);
+    expect((await t.app.db.get('SELECT private_key FROM push_keys')).private_key).toMatch(/^v1:/); // sealed
     expect((await t.api.post('/api/push/subscribe', { subscription: { ...mine.sub, endpoint: 'https://evil.example.com/x' } })).status).toBe(400);
     expect((await t.api.post('/api/push/subscribe', { subscription: { ...mine.sub, keys: { p256dh: 'AAAA', auth: 'BBBB' } } })).status).toBe(400);
     expect((await t.api.post('/api/push/test')).status).toBe(400); // nothing subscribed yet
@@ -169,7 +169,7 @@ describe('push notifications', () => {
   it('pushes tasks assigned to someone else and the ones due today', async () => {
     const member = (await t.api.post('/api/users', { email: 'mia@example.com', password: 'geheim123', name: 'Mia', role: 'member', locations: [loc] })).data;
     const phone = device('https://updates.push.services.mozilla.com/wpush/v2/mia');
-    t.app.db.run('INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?)', 'sub-mia', member.id, phone.sub.endpoint, phone.sub.keys.p256dh, phone.sub.keys.auth, new Date().toISOString());
+    await t.app.db.run('INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?)', 'sub-mia', member.id, phone.sub.endpoint, phone.sub.keys.p256dh, phone.sub.keys.auth, new Date().toISOString());
 
     const n = sent.length;
     await t.api.post('/api/tasks', { title: 'Selbst erledigen' }); // assigned to me by default: no push
@@ -183,12 +183,12 @@ describe('push notifications', () => {
     expect(sent.length).toBe(n + 1);
 
     // Created by a workflow (no request): found by the scheduler.
-    t.app.db.run('INSERT INTO tasks (id, location_id, title, description, due_at, assigned_to, done, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)', 'wf-task', loc, 'Rückruf', '', null, member.id, new Date().toISOString());
+    await t.app.db.run('INSERT INTO tasks (id, location_id, title, description, due_at, assigned_to, done, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)', 'wf-task', loc, 'Rückruf', '', null, member.id, new Date().toISOString());
     // Due today (10:00 in Berlin), one summary per person and day.
     const at = new Date('2026-10-05T08:00:00.000Z');
-    t.app.db.run('INSERT INTO tasks (id, location_id, title, description, due_at, assigned_to, done, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)', 'due-1', loc, 'Rechnung schreiben', '', '2026-10-05T00:00:00.000Z', member.id, '2026-10-01T08:00:00.000Z');
-    t.app.db.run('INSERT INTO tasks (id, location_id, title, description, due_at, assigned_to, done, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)', 'due-2', loc, 'Website prüfen', '', '2026-10-05T15:00:00.000Z', member.id, '2026-10-01T08:00:00.000Z');
-    t.app.db.run('INSERT INTO tasks (id, location_id, title, description, due_at, assigned_to, done, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)', 'due-3', loc, 'Morgen', '', '2026-10-06T09:00:00.000Z', member.id, '2026-10-01T08:00:00.000Z');
+    await t.app.db.run('INSERT INTO tasks (id, location_id, title, description, due_at, assigned_to, done, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)', 'due-1', loc, 'Rechnung schreiben', '', '2026-10-05T00:00:00.000Z', member.id, '2026-10-01T08:00:00.000Z');
+    await t.app.db.run('INSERT INTO tasks (id, location_id, title, description, due_at, assigned_to, done, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)', 'due-2', loc, 'Website prüfen', '', '2026-10-05T15:00:00.000Z', member.id, '2026-10-01T08:00:00.000Z');
+    await t.app.db.run('INSERT INTO tasks (id, location_id, title, description, due_at, assigned_to, done, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)', 'due-3', loc, 'Morgen', '', '2026-10-06T09:00:00.000Z', member.id, '2026-10-01T08:00:00.000Z');
     await t.app.services.scanTaskPushes(new Date('2026-10-05T05:00:00.000Z')); // fixed instant before the 08:00 summary, so the real date never matters
     await until(() => sent.length > n + 1);
     expect(payloadOf(last(), phone).title).toBe('Neue Aufgabe für dich');

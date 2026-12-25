@@ -8,7 +8,7 @@ export { parseAnswer } from './wfai.js';
 /**
  * Funnel & Website AI (pure): the brief ("Briefing"), the two stages the AI answers in – a page plan, then the blocks of every
  * page – the prompts, the checks of both answers against the site block registry and the account (services/site-ai-schema.ts),
- * section commands ("kürzer", "FAQ hinzufügen", "in Du-Form"), the diff for the review step and the cost estimate. The module
+ * section commands ("kürzer", "Add FAQ", "in Du-Form"), the diff for the review step and the cost estimate. The module
  * (modules/site-ai.ts) calls the AI, retries with the errors, stores runs and applies them as drafts.
  */
 

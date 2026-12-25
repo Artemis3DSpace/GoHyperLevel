@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Ctx, type RawResult } from '../core/http.js';
 import { now } from '../core/util.js';
@@ -71,7 +72,7 @@ export const boardsModule: Module = {
       `,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
     const hub = new BoardsHub();
     app.services.boardsHub = hub;
@@ -84,54 +85,54 @@ export const boardsModule: Module = {
 
     // --- addresses the embed widget may show: the built-in list plus the agency's own ------------------------------------------
     const HOSTS_KEY = 'boards_embed_hosts';
-    const customHosts = (): string[] => {
+    const customHosts = async (): Promise<string[]> => {
       try {
-        const v = JSON.parse(db.get<{ value: string }>('SELECT value FROM agency_settings WHERE key = ?', HOSTS_KEY)?.value ?? '[]');
+        const v = JSON.parse((await db.get<{ value: string }>('SELECT value FROM agency_settings WHERE key = ?', HOSTS_KEY))?.value ?? '[]');
         return Array.isArray(v) ? v.map(cleanHost).filter((h): h is string => !!h) : [];
       } catch {
         return [];
       }
     };
-    const allowedHosts = () => [...new Set([...DEFAULT_EMBED_HOSTS, ...customHosts()])];
-    app.services.boardsEmbedHosts = allowedHosts;
+    let allowedCache = [...new Set([...DEFAULT_EMBED_HOSTS, ...(await customHosts())])];
+    app.services.boardsEmbedHosts = () => allowedCache;
 
     const env = (locationId: string) => ({ reg, env: { app, locationId } });
 
     // --- helpers ---------------------------------------------------------------------------------------------------------
     const person = (ctx: Ctx) => {
-      if (!ctx.user || ctx.via === 'agency_key' || ctx.via === 'api_key') throw new HttpError(403, 'Das geht nur mit persönlicher Anmeldung');
+      if (!ctx.user || ctx.via === 'agency_key' || ctx.via === 'api_key') throw new HttpError(403, 'This is only possible if you register in person');
       return ctx.user;
     };
-    const userRow = (id: string | null) => {
+    const userRow = async (id: string | null) => {
       if (!id) return undefined;
-      const r = db.get<{ id: string; email: string; name: string; role: 'admin' | 'member'; locations: string; permissions: string | null }>('SELECT id, email, name, role, locations, permissions FROM users WHERE id = ?', id);
+      const r = (await db.get<{ id: string; email: string; name: string; role: 'admin' | 'member'; locations: string; permissions: string | null }>('SELECT id, email, name, role, locations, permissions FROM users WHERE id = ?', id));
       return r && { id: r.id, email: r.email, name: r.name, role: r.role, locations: JSON.parse(r.locations || '[]') as string[], permissions: r.permissions ? (JSON.parse(r.permissions) as string[]) : null };
     };
     /** May this person still look at the board (right to the area, sub-account, board access)? */
-    const mayWatch = (s: BoardSub): boolean => {
-      const u = userRow(s.userId);
+    const mayWatch = async (s: BoardSub): Promise<boolean> => {
+      const u = (await userRow(s.userId));
       if (!u) return false;
       if (u.role !== 'admin' && (!u.locations.includes(s.locationId) || (u.permissions && !u.permissions.includes('dashboard')))) return false;
-      const b = db.get<BoardRow>('SELECT * FROM boards WHERE id = ? AND location_id = ?', s.boardId, s.locationId);
+      const b = (await db.get<BoardRow>('SELECT * FROM boards WHERE id = ? AND location_id = ?', s.boardId, s.locationId));
       if (!b) return false;
       return !!(u.role === 'admin' || b.owner_id === u.id || b.scope === 'shared');
     };
     hub.revalidate = mayWatch;
 
-    const kindOf = (ctx: Ctx): VersionKind => {
-      const via = actorOf(app, ctx).via;
+    const kindOf = async (ctx: Ctx): Promise<VersionKind> => {
+      const via = (await actorOf(app, ctx)).via;
       return via === 'session' || via === 'app' ? 'edit' : via === 'agent' ? 'agent' : 'api';
     };
-    const homeId = (ctx: Ctx): string | null => {
+    const homeId = async (ctx: Ctx): Promise<string | null> => {
       if (!ctx.user) return null;
-      const p = db.get<{ home_board_id: string | null; home_location_id: string | null }>('SELECT home_board_id, home_location_id FROM board_prefs WHERE user_id = ?', ctx.user.id);
+      const p = (await db.get<{ home_board_id: string | null; home_location_id: string | null }>('SELECT home_board_id, home_location_id FROM board_prefs WHERE user_id = ?', ctx.user.id));
       return p && p.home_location_id === ctx.locationId ? p.home_board_id : null;
     };
 
     /** Tells everybody looking: the board now shows this version. */
-    const publish = (board: BoardRow, ctx: Ctx, kind: string, summary: string, clientId = '') => {
-      const actor = actorOf(app, ctx);
-      hub.publish(board.id, 'board', {
+    const publish = async (board: BoardRow, ctx: Ctx, kind: string, summary: string, clientId = '') => {
+      const actor = (await actorOf(app, ctx));
+      await hub.publish(board.id, 'board', {
         board_id: board.id,
         version: board.head,
         kind,
@@ -141,28 +142,28 @@ export const boardsModule: Module = {
         client_id: clientId,
         updated_at: board.updated_at,
         state: stateOf(board),
-        can_undo: canUndo(app, board),
+        can_undo: (await canUndo(app, board)),
         can_redo: canRedo(board),
       });
     };
-    const audit = (ctx: Ctx, action: string, board: BoardRow, summary: string) => {
+    const audit = async (ctx: Ctx, action: string, board: BoardRow, summary: string) => {
       ctx.skipAfterWrite = true;
-      app.services.audit?.({ ctx, actor: actorOf(app, ctx).name, action, route: `${ctx.method} ${ctx.path.replace(board.id, ':id')}`, entityId: board.id, summary: `${board.name}: ${summary}` });
+      await app.services.audit?.({ ctx, actor: (await actorOf(app, ctx)).name, action, route: `${ctx.method} ${ctx.path.replace(board.id, ':id')}`, entityId: board.id, summary: `${board.name}: ${summary}` });
     };
-    const full = (ctx: Ctx, b: BoardRow, access: Access) => boardOut(app, ctx, b, access, { full: true, home: homeId(ctx) === b.id, viewers: hub.viewers(b.id) });
+    const full = async (ctx: Ctx, b: BoardRow, access: Access) => await boardOut(app, ctx, b, access, { full: true, home: (await homeId(ctx)) === b.id, viewers: hub.viewers(b.id) });
 
     // --- the service other modules use ------------------------------------------------------------------------------------
     /** Applies a patch to a board for a caller and saves it as a version (or just checks it with dryRun). */
-    const apply = (ctx: Ctx, board: BoardRow, ops: unknown, o: { dryRun?: boolean; expectedVersion?: number; strict?: boolean; summary?: string; prompt?: string; clientId?: string; kind?: VersionKind } = {}) => {
-      if (o.expectedVersion !== undefined && o.expectedVersion !== board.head) throw new HttpError(409, `Das Board hat sich inzwischen geändert (jetzt Version ${board.head}) – bitte lade es neu und versuche es noch einmal.`);
-      const strict = o.strict ?? actorOf(app, ctx).via !== 'session';
+    const apply = async (ctx: Ctx, board: BoardRow, ops: unknown, o: { dryRun?: boolean; expectedVersion?: number; strict?: boolean; summary?: string; prompt?: string; clientId?: string; kind?: VersionKind } = {}) => {
+      if (o.expectedVersion !== undefined && o.expectedVersion !== board.head) throw new HttpError(409, `The board has since been updated (now version ${board.head}) – please reload it and try again.`);
+      const strict = o.strict ?? (await actorOf(app, ctx)).via !== 'session';
       const r: PatchResult = applyPatch(stateOf(board), ops, { ...env(board.location_id), strict });
-      if (o.dryRun || !r.ok) return { result: r, saved: null as null | ReturnType<typeof saveState> };
+      if (o.dryRun || !r.ok) return { result: r, saved: null as null | Awaited<ReturnType<typeof saveState>> };
       const before = JSON.stringify(stateOf(board));
       if (JSON.stringify(r.state) === before) return { result: r, saved: null };
-      const saved = saveState(app, ctx, board, r.state, { kind: o.kind ?? kindOf(ctx), summary: o.summary ?? r.summary, ops: r.ops, prompt: o.prompt });
-      publish(saved.board, ctx, saved.version.kind, saved.version.summary, o.clientId);
-      audit(ctx, 'boards.patch', saved.board, saved.version.summary);
+      const saved = (await saveState(app, ctx, board, r.state, { kind: o.kind ?? (await kindOf(ctx)), summary: o.summary ?? r.summary, ops: r.ops, prompt: o.prompt }));
+      await publish(saved.board, ctx, saved.version.kind, saved.version.summary, o.clientId);
+      await audit(ctx, 'boards.patch', saved.board, saved.version.summary);
       return { result: r, saved };
     };
     app.services.boards = {
@@ -208,7 +209,7 @@ export const boardsModule: Module = {
           return { options: list(r?.reports ?? r, (x) => x.id, (x) => x.name, (x) => String(x.config?.viz ?? '')) };
         }
         case 'workflows':
-          return { options: list(await call('/api/workflows'), (r) => r.id, (r) => r.name, (r) => (r.status === 'active' ? 'aktiv' : 'Entwurf')) };
+          return { options: list(await call('/api/workflows'), (r) => r.id, (r) => r.name, (r) => (r.status === 'active' ? 'aktiv' : 'Draft')) };
         case 'forms':
           return { options: list(await call('/api/forms'), (r) => r.id, (r) => r.name) };
         case 'smart_lists':
@@ -223,16 +224,16 @@ export const boardsModule: Module = {
           return { options: list(await call('/api/calc/scenarios'), (r) => r.id, (r) => r.name) };
         case 'wiki_pages': {
           // Only pages of spaces the viewer may open; the guard of the wiki area applies first.
-          const why = denial(app, ctx, '/api/wiki');
+          const why = await denial(app, ctx, '/api/wiki');
           if (why) throw new HttpError(403, why);
-          const spaces = accessibleSpaces(app, ctx).map((s) => s.space);
+          const spaces = (await accessibleSpaces(app, ctx)).map((s) => s.space);
           if (!spaces.length) return { options: [] };
-          const rows = db.all<{ id: string; title: string; space_id: string }>(
+          const rows = (await db.all<{ id: string; title: string; space_id: string }>(
             `SELECT id, title, space_id FROM wiki_pages WHERE location_id = ? AND trashed_at IS NULL AND space_id IN (${spaces.map(() => '?').join(',')}) ${q ? 'AND lower(title) LIKE ?' : ''} ORDER BY updated_at DESC LIMIT 60`,
             ctx.locationId,
             ...spaces.map((s) => s.id),
             ...(q ? [`%${q}%`] : []),
-          );
+          ));
           const names = new Map(spaces.map((s) => [s.id, s.name]));
           return { options: rows.map((r) => ({ value: r.id, label: r.title, hint: names.get(r.space_id) ?? '' })) };
         }
@@ -240,7 +241,7 @@ export const boardsModule: Module = {
         case 'plugin_widgets': {
           const svc = app.services.plugins;
           if (!svc || !ctx.user) return { options: [] };
-          const options = (svc.activeFor(ctx.user, ctx.locationId) as any[]).flatMap((a) => (a.manifest.entries.widgets ?? []).map((wd: any) => ({ value: `${a.plugin.slug}:${wd.id}`, label: `${a.plugin.name}: ${wd.title}`, hint: a.plugin.name })));
+          const options = ((await svc.activeFor(ctx.user, ctx.locationId)) as any[]).flatMap((a) => (a.manifest.entries.widgets ?? []).map((wd: any) => ({ value: `${a.plugin.slug}:${wd.id}`, label: `${a.plugin.name}: ${wd.title}`, hint: a.plugin.name })));
           return { options: options.filter((o) => !q || o.label.toLowerCase().includes(q)) };
         }
         default:
@@ -248,39 +249,40 @@ export const boardsModule: Module = {
       }
     });
 
-    router.get('/api/boards/embed-hosts', 'location', (ctx) => ({ defaults: DEFAULT_EMBED_HOSTS, custom: customHosts(), can_edit: ctx.user?.role === 'admin' }));
-    router.put('/api/boards/embed-hosts', 'admin', (ctx) => {
+    router.get('/api/boards/embed-hosts', 'location', async (ctx) => ({ defaults: DEFAULT_EMBED_HOSTS, custom: (await customHosts()), can_edit: ctx.user?.role === 'admin' }));
+    router.put('/api/boards/embed-hosts', 'admin', async (ctx) => {
       const raw = ctx.body?.hosts;
       if (!Array.isArray(raw)) throw bad('hosts als Liste angeben');
       const hosts: string[] = [];
       for (const h of raw.slice(0, 40)) {
         const c = cleanHost(h);
-        if (!c) throw bad(`„${String(h).slice(0, 60)}“ ist kein gültiger Host-Name (z. B. berichte.example.org)`);
+        if (!c) throw bad(`“${String(h).slice(0, 60)}” is not a valid host name (e.g. reports.example.org)`);
         if (!DEFAULT_EMBED_HOSTS.includes(c) && !hosts.includes(c)) hosts.push(c);
       }
-      db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', HOSTS_KEY, JSON.stringify(hosts));
+      await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', HOSTS_KEY, JSON.stringify(hosts));
+      allowedCache = [...new Set([...DEFAULT_EMBED_HOSTS, ...(await customHosts())])];
       return { defaults: DEFAULT_EMBED_HOSTS, custom: hosts, can_edit: true };
     });
 
     // The start page and the person's own settings.
-    const prefsOf = (ctx: Ctx) => db.get<{ home_location_id: string | null; home_board_id: string | null; auto_apply: string }>('SELECT home_location_id, home_board_id, auto_apply FROM board_prefs WHERE user_id = ?', person(ctx).id);
+    const prefsOf = async (ctx: Ctx) => (await db.get<{ home_location_id: string | null; home_board_id: string | null; auto_apply: string }>('SELECT home_location_id, home_board_id, auto_apply FROM board_prefs WHERE user_id = ?', person(ctx).id));
     /** The home board if the person may still open it (it can have been deleted or made personal since). */
-    const homeOut = (ctx: Ctx) => {
-      const p = prefsOf(ctx);
+    const homeOut = async (ctx: Ctx) => {
+      const p = (await prefsOf(ctx));
       if (!p?.home_board_id || !p.home_location_id) return null;
       const u = ctx.user!;
       if (u.role !== 'admin' && !u.locations.includes(p.home_location_id)) return null;
       const there: Ctx = { ...ctx, locationId: p.home_location_id };
-      if (denial(app, there, '/api/boards')) return null;
-      const b = db.get<BoardRow>('SELECT * FROM boards WHERE id = ? AND location_id = ?', p.home_board_id, p.home_location_id);
+      if (await denial(app, there, '/api/boards')) return null;
+      const b = (await db.get<BoardRow>('SELECT * FROM boards WHERE id = ? AND location_id = ?', p.home_board_id, p.home_location_id));
       if (!b || !(b.owner_id === u.id || u.role === 'admin' || b.scope === 'shared')) return null;
       return { board_id: b.id, location_id: b.location_id, name: b.name, icon: b.icon };
     };
-    const savePrefs = (ctx: Ctx, patch: { home_location_id?: string | null; home_board_id?: string | null; auto_apply?: string }) => {
+    const savePrefs = async (ctx: Ctx, patch: { home_location_id?: string | null; home_board_id?: string | null; auto_apply?: string }) => {
       const u = person(ctx);
-      const cur = prefsOf(ctx);
+      const cur = (await prefsOf(ctx));
       const next = { home_location_id: cur?.home_location_id ?? null, home_board_id: cur?.home_board_id ?? null, auto_apply: cur?.auto_apply ?? 'layout', ...patch };
-      db.run(
+      await db.run(
         'INSERT INTO board_prefs (user_id, home_location_id, home_board_id, auto_apply, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET home_location_id = excluded.home_location_id, home_board_id = excluded.home_board_id, auto_apply = excluded.auto_apply, updated_at = excluded.updated_at',
         u.id,
         next.home_location_id,
@@ -289,186 +291,186 @@ export const boardsModule: Module = {
         now(),
       );
     };
-    router.get('/api/boards/home', 'location', (ctx) => ({ home: homeOut(ctx), auto_apply: prefsOf(ctx)?.auto_apply ?? 'layout' }));
-    router.put('/api/boards/home', 'location', (ctx) => {
+    router.get('/api/boards/home', 'location', async (ctx) => ({ home: (await homeOut(ctx)), auto_apply: (await prefsOf(ctx))?.auto_apply ?? 'layout' }));
+    router.put('/api/boards/home', 'location', async (ctx) => {
       person(ctx);
       if (ctx.body?.board_id === null || ctx.body?.board_id === '') {
-        savePrefs(ctx, { home_location_id: null, home_board_id: null });
+        await savePrefs(ctx, { home_location_id: null, home_board_id: null });
         return { home: null };
       }
-      const { board } = loadBoard(app, ctx, String(ctx.body?.board_id ?? ''));
-      savePrefs(ctx, { home_location_id: board.location_id, home_board_id: board.id });
-      return { home: homeOut(ctx) };
+      const { board } = (await loadBoard(app, ctx, String(ctx.body?.board_id ?? '')));
+      await savePrefs(ctx, { home_location_id: board.location_id, home_board_id: board.id });
+      return { home: (await homeOut(ctx)) };
     });
-    router.get('/api/boards/prefs', 'location', (ctx) => {
+    router.get('/api/boards/prefs', 'location', async (ctx) => {
       person(ctx);
-      return { auto_apply: prefsOf(ctx)?.auto_apply ?? 'layout', home: homeOut(ctx) };
+      return { auto_apply: (await prefsOf(ctx))?.auto_apply ?? 'layout', home: (await homeOut(ctx)) };
     });
-    router.put('/api/boards/prefs', 'location', (ctx) => {
+    router.put('/api/boards/prefs', 'location', async (ctx) => {
       person(ctx);
       const v = String(ctx.body?.auto_apply ?? '');
-      if (!['off', 'layout'].includes(v)) throw bad('auto_apply: off oder layout');
-      savePrefs(ctx, { auto_apply: v });
+      if (!['off', 'layout'].includes(v)) throw bad('auto_apply: off or layout');
+      await savePrefs(ctx, { auto_apply: v });
       return { auto_apply: v };
     });
 
     // --- boards --------------------------------------------------------------------------------------------------------------
-    router.get('/api/boards', 'location', (ctx) => {
+    router.get('/api/boards', 'location', async (ctx) => {
       const all = ctx.query.get('all') === '1' && ctx.user?.role === 'admin';
-      const home = homeId(ctx);
-      const boards = visibleBoards(app, ctx, { all }).map(({ board, access }) => boardOut(app, ctx, board, access, { home: home === board.id, viewers: hub.viewers(board.id) }));
-      return { boards, home: ctx.user ? homeOut(ctx) : null, auto_apply: ctx.user ? (prefsOf(ctx)?.auto_apply ?? 'layout') : 'off', limits: { boards: LIMITS.boardsPerLocation, personal: LIMITS.personalPerUser } };
+      const home = (await homeId(ctx));
+      const boards = await asyncMap(await visibleBoards(app, ctx, { all }), async ({ board, access }) => await boardOut(app, ctx, board, access, { home: home === board.id, viewers: hub.viewers(board.id) }));
+      return { boards, home: ctx.user ? await homeOut(ctx) : null, auto_apply: ctx.user ? ((await prefsOf(ctx))?.auto_apply ?? 'layout') : 'off', limits: { boards: LIMITS.boardsPerLocation, personal: LIMITS.personalPerUser } };
     });
 
     /** What a new board starts from: nothing, a starter, a saved template of the sub-account / the Marktplatz, or a copy of a board. */
-    const startFor = (ctx: Ctx, b: Record<string, any>, name: string): { state: BoardState; template: string; summary: string } => {
+    const startFor = async (ctx: Ctx, b: Record<string, any>, name: string): Promise<{ state: BoardState; template: string; summary: string }> => {
       const blank: BoardState = { name, icon: cleanIcon(b.icon), accent: cleanAccent(b.accent) ?? '', spec: emptySpec() };
       if (b.copy_of) {
-        const { board } = loadBoard(app, ctx, String(b.copy_of));
+        const { board } = (await loadBoard(app, ctx, String(b.copy_of)));
         const st = stateOf(board);
         const r = stateFromTemplate({ name, icon: st.icon, accent: st.accent, widgets: st.spec.widgets.map((w) => ({ type: w.type, title: w.title, config: w.config, x: w.layout.lg.x, y: w.layout.lg.y, w: w.layout.lg.w, h: w.layout.lg.h })) }, { ...env(ctx.locationId), strict: false });
         if (r.errors.length) throw bad(r.errors[0]);
-        return { state: r.state, template: '', summary: `Kopie von „${board.name}“` };
+        return { state: r.state, template: '', summary: `Copy of “${board.name}”` };
       }
       const key = String(b.template ?? '');
-      if (!key) return { state: blank, template: '', summary: 'Board angelegt' };
+      if (!key) return { state: blank, template: '', summary: 'Board created' };
       const starter = starterByKey(key);
-      const saved = starter ? undefined : db.get<{ id: string; name: string; icon: string; accent: string; widgets: string; scope: string; location_id: string }>('SELECT id, name, icon, accent, widgets, scope, location_id FROM board_templates WHERE id = ?', key);
+      const saved = starter ? undefined : (await db.get<{ id: string; name: string; icon: string; accent: string; widgets: string; scope: string; location_id: string }>('SELECT id, name, icon, accent, widgets, scope, location_id FROM board_templates WHERE id = ?', key));
       if (!starter && !saved) throw notFound('Template not found');
       // A saved template belongs to its sub-account; only marketplace templates travel (and those need the consent route).
       if (saved && saved.location_id !== ctx.locationId) throw notFound('Template not found');
       const src = starter ?? { name: saved!.name, icon: saved!.icon, accent: saved!.accent, widgets: JSON.parse(saved!.widgets) };
       const r = stateFromTemplate({ name, icon: src.icon, accent: src.accent, widgets: src.widgets }, { ...env(ctx.locationId), strict: false });
       if (r.errors.length) throw bad(`The template cannot be created here: ${r.errors[0]}`);
-      return { state: r.state, template: key, summary: `Created from template “${src.name}”` };
+      return { state: r.state, template: key, summary: `Created from the “${src.name}” template` };
     };
     app.services.boardsStart = startFor;
 
-    router.post('/api/boards', 'location', (ctx) => {
+    router.post('/api/boards', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const scope = b.scope === 'shared' ? 'shared' : 'personal';
-      if (ctx.viaApiKey && !ctx.user && scope === 'personal') throw bad('Mit einem Schlüssel lassen sich nur geteilte Boards anlegen (scope: shared)');
+      if (ctx.viaApiKey && !ctx.user && scope === 'personal') throw bad('A key can only be used to create shared boards (scope: shared)');
       const starter = b.template ? starterByKey(String(b.template)) : undefined;
       const name = cleanLine(str(b.name, 'Name', { max: LIMITS.name * 2 }), LIMITS.name) || starter?.name || 'Neues Board';
-      const total = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM boards WHERE location_id = ?', ctx.locationId)!.n;
-      if (total >= LIMITS.boardsPerLocation) throw bad(`Ein Sub-Account hat höchstens ${LIMITS.boardsPerLocation} Boards`);
+      const total = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM boards WHERE location_id = ?', ctx.locationId))!.n;
+      if (total >= LIMITS.boardsPerLocation) throw bad(`A sub-account can have a maximum of ${LIMITS.boardsPerLocation} boards`);
       if (ctx.user) {
-        const mine = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM boards WHERE location_id = ? AND owner_id = ? AND scope = 'personal'", ctx.locationId, ctx.user.id)!.n;
-        if (scope === 'personal' && mine >= LIMITS.personalPerUser) throw bad(`Du kannst höchstens ${LIMITS.personalPerUser} persönliche Boards haben`);
+        const mine = (await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM boards WHERE location_id = ? AND owner_id = ? AND scope = 'personal'", ctx.locationId, ctx.user.id))!.n;
+        if (scope === 'personal' && mine >= LIMITS.personalPerUser) throw bad(`You can have a maximum of ${LIMITS.personalPerUser} personal boards`);
       }
-      const start = startFor(ctx, b, name);
-      const { board } = createBoard(app, ctx, { name, scope, team_access: b.team_access === 'edit' ? 'edit' : 'view', state: { ...start.state, name }, template_key: start.template, kind: start.template ? 'template' : 'create', summary: start.summary });
+      const start = (await startFor(ctx, b, name));
+      const { board } = (await createBoard(app, ctx, { name, scope, team_access: b.team_access === 'edit' ? 'edit' : 'view', state: { ...start.state, name }, template_key: start.template, kind: start.template ? 'template' : 'create', summary: start.summary }));
       return full(ctx, board, 'owner');
     });
 
-    router.get('/api/boards/:id', 'location', (ctx) => {
-      const { board, access } = loadBoard(app, ctx, ctx.params.id);
+    router.get('/api/boards/:id', 'location', async (ctx) => {
+      const { board, access } = (await loadBoard(app, ctx, ctx.params.id));
       return full(ctx, board, access);
     });
 
-    router.patch('/api/boards/:id', 'location', (ctx) => {
+    router.patch('/api/boards/:id', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const { board, access } = loadBoard(app, ctx, ctx.params.id, 'edit');
+      const { board, access } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       let cur = board;
       // Name, symbol and accent are part of the board's state (a version with undo) …
       const ops: Record<string, unknown>[] = [];
       if (b.name !== undefined || b.icon !== undefined) ops.push({ op: 'rename', ...(b.name !== undefined ? { name: b.name } : {}), ...(b.icon !== undefined ? { icon: b.icon } : {}) });
       if (b.accent !== undefined) ops.push({ op: 'theme', accent: b.accent });
       if (ops.length) {
-        const r = apply(ctx, cur, ops, { strict: true, clientId: String(b.client_id ?? '') });
+        const r = (await apply(ctx, cur, ops, { strict: true, clientId: String(b.client_id ?? '') }));
         if (!r.result.ok) throw bad(r.result.errors.join(' · '));
         if (r.saved) cur = r.saved.board;
       }
       // … who may see and change it is not.
       if (b.scope !== undefined || b.team_access !== undefined) {
-        if (access !== 'owner') throw new HttpError(403, 'Nur die Besitzerin bzw. der Besitzer des Boards (oder die Agentur) darf das');
-        if (b.scope !== undefined && !['personal', 'shared'].includes(b.scope)) throw bad('scope: personal oder shared');
-        if (b.team_access !== undefined && !['view', 'edit'].includes(b.team_access)) throw bad('team_access: view oder edit');
+        if (access !== 'owner') throw new HttpError(403, 'Only the owner of the board (or the agency) may');
+        if (b.scope !== undefined && !['personal', 'shared'].includes(b.scope)) throw bad('scope: personal or shared');
+        if (b.team_access !== undefined && !['view', 'edit'].includes(b.team_access)) throw bad('team_access: view or edit');
         const scope = b.scope ?? cur.scope;
         const teamAccess = b.team_access ?? cur.team_access;
-        db.run('UPDATE boards SET scope = ?, team_access = ?, updated_at = ? WHERE id = ? AND location_id = ?', scope, teamAccess, now(), cur.id, cur.location_id);
+        await db.run('UPDATE boards SET scope = ?, team_access = ?, updated_at = ? WHERE id = ? AND location_id = ?', scope, teamAccess, now(), cur.id, cur.location_id);
         cur = { ...cur, scope, team_access: teamAccess };
         // People who may no longer see it are cut off; the others learn the new rules.
-        if (scope === 'personal') hub.publish(cur.id, 'access', { board_id: cur.id }, (s) => s.userId !== cur.owner_id && userRow(s.userId)?.role !== 'admin');
-        hub.sweep();
-        hub.publish(cur.id, 'access', { board_id: cur.id });
+        if (scope === 'personal') await hub.publish(cur.id, 'access', { board_id: cur.id }, async (s) => s.userId !== cur.owner_id && (await userRow(s.userId))?.role !== 'admin');
+        await hub.sweep();
+        await hub.publish(cur.id, 'access', { board_id: cur.id });
       }
       return full(ctx, cur, access);
     });
 
-    router.delete('/api/boards/:id', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'owner');
-      db.run('UPDATE board_prefs SET home_board_id = NULL, home_location_id = NULL WHERE home_board_id = ?', board.id);
-      deleteBoard(app, board);
-      hub.closeBoard(board.id);
+    router.delete('/api/boards/:id', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'owner'));
+      await db.run('UPDATE board_prefs SET home_board_id = NULL, home_location_id = NULL WHERE home_board_id = ?', board.id);
+      await deleteBoard(app, board);
+      await hub.closeBoard(board.id);
       return { ok: true };
     });
 
-    router.post('/api/boards/:id/duplicate', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
-      const name = cleanLine(str(ctx.body?.name, 'Name', { max: 200 }), LIMITS.name) || `${board.name} (Kopie)`.slice(0, LIMITS.name);
-      const total = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM boards WHERE location_id = ?', ctx.locationId)!.n;
-      if (total >= LIMITS.boardsPerLocation) throw bad(`Ein Sub-Account hat höchstens ${LIMITS.boardsPerLocation} Boards`);
+    router.post('/api/boards/:id/duplicate', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
+      const name = cleanLine(str(ctx.body?.name, 'Name', { max: 200 }), LIMITS.name) || `${board.name} (copy)`.slice(0, LIMITS.name);
+      const total = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM boards WHERE location_id = ?', ctx.locationId))!.n;
+      if (total >= LIMITS.boardsPerLocation) throw bad(`A sub-account can have a maximum of ${LIMITS.boardsPerLocation} boards`);
       const scope = ctx.body?.scope === 'shared' ? 'shared' : 'personal';
-      if (!ctx.user && scope === 'personal') throw bad('Mit einem Schlüssel lassen sich nur geteilte Boards anlegen (scope: shared)');
-      const start = startFor(ctx, { copy_of: board.id }, name);
-      const made = createBoard(app, ctx, { name, scope, team_access: 'view', state: { ...start.state, name }, kind: 'create', summary: start.summary });
+      if (!ctx.user && scope === 'personal') throw bad('A key can only be used to create shared boards (scope: shared)');
+      const start = (await startFor(ctx, { copy_of: board.id }, name));
+      const made = (await createBoard(app, ctx, { name, scope, team_access: 'view', state: { ...start.state, name }, kind: 'create', summary: start.summary }));
       return full(ctx, made.board, 'owner');
     });
 
     // --- changing a board: one patch format for the editor, the agent, MCP and the API --------------------------------------------
-    router.post('/api/boards/:id/patch', 'location', (ctx) => {
+    router.post('/api/boards/:id/patch', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const { board, access } = loadBoard(app, ctx, ctx.params.id, b.dry_run ? 'view' : 'edit');
+      const { board, access } = (await loadBoard(app, ctx, ctx.params.id, b.dry_run ? 'view' : 'edit'));
       const expected = b.expected_version === undefined || b.expected_version === null ? undefined : Number(b.expected_version);
-      if (expected !== undefined && !Number.isInteger(expected)) throw bad('expected_version muss eine ganze Zahl sein');
+      if (expected !== undefined && !Number.isInteger(expected)) throw bad('expected_version must be a whole number');
       // Whatever touches the outside (an embedded address, buttons that start things) is never changed by an agent, MCP or key
       // on its own: the caller has to say the person has confirmed it (confirm_external) – a second line behind the agent's cards.
-      const veto = !b.dry_run && actorOf(app, ctx).via !== 'session' && b.confirm_external !== true;
-      const r = apply(ctx, board, b.ops, { dryRun: !!b.dry_run || veto, expectedVersion: expected, strict: typeof b.strict === 'boolean' ? b.strict : undefined, summary: b.summary ? cleanLine(b.summary, 300) : undefined, clientId: String(b.client_id ?? '') });
+      const veto = !b.dry_run && (await actorOf(app, ctx)).via !== 'session' && b.confirm_external !== true;
+      const r = (await apply(ctx, board, b.ops, { dryRun: !!b.dry_run || veto, expectedVersion: expected, strict: typeof b.strict === 'boolean' ? b.strict : undefined, summary: b.summary ? cleanLine(b.summary, 300) : undefined, clientId: String(b.client_id ?? '') }));
       const res = r.result;
-      if (veto && res.ok && res.risk === 'high') throw new HttpError(409, 'Dieses Update bettet eine Adresse ein oder legt Schnellaktions-Knöpfe an. Bitte frage die Person und bestätige das mit confirm_external: true.');
+      if (veto && res.ok && res.risk === 'high') throw new HttpError(409, 'This update embeds an address or creates quick action buttons. Please ask the person and confirm with confirm_external: true.');
       if (veto && res.ok) {
         // not risky after all: apply for real
-        const again = apply(ctx, board, b.ops, { expectedVersion: expected, strict: typeof b.strict === 'boolean' ? b.strict : undefined, summary: b.summary ? cleanLine(b.summary, 300) : undefined, clientId: String(b.client_id ?? '') });
+        const again = (await apply(ctx, board, b.ops, { expectedVersion: expected, strict: typeof b.strict === 'boolean' ? b.strict : undefined, summary: b.summary ? cleanLine(b.summary, 300) : undefined, clientId: String(b.client_id ?? '') }));
         const current = again.saved?.board ?? board;
-        return { ok: true, unchanged: !again.saved, version: current.head, changes: again.result.changes, summary: again.result.summary, risk: again.result.risk, created: again.result.created, board: full(ctx, current, access) };
+        return { ok: true, unchanged: !again.saved, version: current.head, changes: again.result.changes, summary: again.result.summary, risk: again.result.risk, created: again.result.created, board: (await full(ctx, current, access)) };
       }
       if (b.dry_run) return { ok: res.ok, errors: res.errors, changes: res.changes, summary: res.summary, risk: res.risk, version: board.head };
       if (!res.ok) throw bad(res.errors.join(' · '));
       const current = r.saved?.board ?? board;
-      return { ok: true, unchanged: !r.saved, version: current.head, changes: res.changes, summary: res.summary, risk: res.risk, created: res.created, board: full(ctx, current, access) };
+      return { ok: true, unchanged: !r.saved, version: current.head, changes: res.changes, summary: res.summary, risk: res.risk, created: res.created, board: (await full(ctx, current, access)) };
     });
 
     /** The same check without saving – a pure read, so the agent may run it without a confirmation. */
-    router.post('/api/boards/:id/preview', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
+    router.post('/api/boards/:id/preview', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
       ctx.skipAfterWrite = true;
-      const r = apply(ctx, board, ctx.body?.ops, { dryRun: true, strict: typeof ctx.body?.strict === 'boolean' ? ctx.body.strict : undefined });
+      const r = (await apply(ctx, board, ctx.body?.ops, { dryRun: true, strict: typeof ctx.body?.strict === 'boolean' ? ctx.body.strict : undefined }));
       const res = r.result;
       return { ok: res.ok, errors: res.errors, changes: res.changes, summary: res.summary, risk: res.risk, version: board.head };
     });
 
-    router.post('/api/boards/:id/undo', 'location', (ctx) => {
-      const { board, access } = loadBoard(app, ctx, ctx.params.id, 'edit');
-      const r = undoBoard(app, ctx, board);
-      publish(r.board, ctx, 'undo', `Rückgängig: ${r.from.summary}`, String(ctx.body?.client_id ?? ''));
-      audit(ctx, 'boards.undo', r.board, `Rückgängig: ${r.from.summary}`);
+    router.post('/api/boards/:id/undo', 'location', async (ctx) => {
+      const { board, access } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
+      const r = (await undoBoard(app, ctx, board));
+      await publish(r.board, ctx, 'undo', `Undo: ${r.from.summary}`, String(ctx.body?.client_id ?? ''));
+      await audit(ctx, 'boards.undo', r.board, `Undo: ${r.from.summary}`);
       return full(ctx, r.board, access);
     });
-    router.post('/api/boards/:id/redo', 'location', (ctx) => {
-      const { board, access } = loadBoard(app, ctx, ctx.params.id, 'edit');
-      const r = redoBoard(app, ctx, board);
-      publish(r.board, ctx, 'redo', `Wiederhergestellt: ${r.to.summary}`, String(ctx.body?.client_id ?? ''));
-      audit(ctx, 'boards.redo', r.board, `Wiederhergestellt: ${r.to.summary}`);
+    router.post('/api/boards/:id/redo', 'location', async (ctx) => {
+      const { board, access } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
+      const r = (await redoBoard(app, ctx, board));
+      await publish(r.board, ctx, 'redo', `Wiederhergestellt: ${r.to.summary}`, String(ctx.body?.client_id ?? ''));
+      await audit(ctx, 'boards.redo', r.board, `Wiederhergestellt: ${r.to.summary}`);
       return full(ctx, r.board, access);
     });
 
     /** Tablet or phone back to the arrangement derived from the desktop one (they were arranged by hand until now). */
-    router.post('/api/boards/:id/reset-layout', 'location', (ctx) => {
-      const { board, access } = loadBoard(app, ctx, ctx.params.id, 'edit');
+    router.post('/api/boards/:id/reset-layout', 'location', async (ctx) => {
+      const { board, access } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const want = ctx.body?.bp;
-      if (want !== 'md' && want !== 'sm') throw bad('bp: md oder sm');
+      if (want !== 'md' && want !== 'sm') throw bad('bp: md or sm');
       const bp: 'md' | 'sm' = want;
       const st = stateOf(board);
       if (!st.spec.custom?.[bp]) return full(ctx, board, access);
@@ -481,48 +483,48 @@ export const boardsModule: Module = {
       });
       const spec = normalizeSpec({ ...st.spec, widgets, ...(Object.keys(custom).length ? { custom } : { custom: undefined }) }, (t) => reg.limits(t));
       const summary = `Anordnung für ${bp === 'md' ? 'Tablet' : 'Handy'} zurückgesetzt`;
-      const saved = saveState(app, ctx, board, { ...st, spec }, { kind: kindOf(ctx), summary, ops: [] });
-      publish(saved.board, ctx, saved.version.kind, summary, String(ctx.body?.client_id ?? ''));
-      audit(ctx, 'boards.patch', saved.board, summary);
+      const saved = (await saveState(app, ctx, board, { ...st, spec }, { kind: (await kindOf(ctx)), summary, ops: [] }));
+      await publish(saved.board, ctx, saved.version.kind, summary, String(ctx.body?.client_id ?? ''));
+      await audit(ctx, 'boards.patch', saved.board, summary);
       return full(ctx, saved.board, access);
     });
 
-    router.get('/api/boards/:id/versions', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
-      return { versions: listVersions(app, board, Number(ctx.query.get('limit')) || 100), head: board.head, can_undo: canUndo(app, board), can_redo: canRedo(board) };
+    router.get('/api/boards/:id/versions', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
+      return { versions: (await listVersions(app, board, Number(ctx.query.get('limit')) || 100)), head: board.head, can_undo: (await canUndo(app, board)), can_redo: canRedo(board) };
     });
-    router.get('/api/boards/:id/versions/:n', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
-      const v = versionRow(app, board.id, Number(ctx.params.n));
-      if (!v) throw notFound('Version nicht gefunden');
+    router.get('/api/boards/:id/versions/:n', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
+      const v = (await versionRow(app, board.id, Number(ctx.params.n)));
+      if (!v) throw notFound('Version not found');
       const st = JSON.parse(v.state) as BoardState;
       return { version: versionOut(v, board.head), state: { name: st.name, icon: st.icon, accent: st.accent, spec: parseSpec(st.spec) }, ops: JSON.parse(v.ops || '[]') };
     });
-    router.post('/api/boards/:id/versions/:n/restore', 'location', (ctx) => {
-      const { board, access } = loadBoard(app, ctx, ctx.params.id, 'edit');
-      const saved = restoreVersion(app, ctx, board, Number(ctx.params.n));
-      publish(saved.board, ctx, 'restore', saved.version.summary, String(ctx.body?.client_id ?? ''));
-      audit(ctx, 'boards.restore', saved.board, saved.version.summary);
+    router.post('/api/boards/:id/versions/:n/restore', 'location', async (ctx) => {
+      const { board, access } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
+      const saved = (await restoreVersion(app, ctx, board, Number(ctx.params.n)));
+      await publish(saved.board, ctx, 'restore', saved.version.summary, String(ctx.body?.client_id ?? ''));
+      await audit(ctx, 'boards.restore', saved.board, saved.version.summary);
       return full(ctx, saved.board, access);
     });
 
     // --- what the widgets show, for the person asking ---------------------------------------------------------------------------
     router.get('/api/boards/:id/data', 'location', async (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
       const ids = String(ctx.query.get('ids') ?? '').split(',').filter(Boolean).slice(0, LIMITS.widgets);
       ctx.skipAfterWrite = true;
       return { data: await boardData(app, ctx, parseSpec(board.spec), reg, ids.length ? ids : undefined), version: board.head, at: now() };
     });
 
     // --- live: Server-Sent Events, like the Team-Chat ------------------------------------------------------------------------------
-    router.get('/api/boards/:id/stream', 'location', (ctx): RawResult => {
+    router.get('/api/boards/:id/stream', 'location', async (ctx): Promise<RawResult> => {
       const u = person(ctx);
-      const { board } = loadBoard(app, ctx, ctx.params.id);
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
       const clientId = String(ctx.query.get('clientId') ?? '');
-      if (!/^[A-Za-z0-9_-]{6,64}$/.test(clientId)) throw bad('clientId fehlt');
+      if (!/^[A-Za-z0-9_-]{6,64}$/.test(clientId)) throw bad('clientId is missing');
       const stream = hub.subscribe({ clientId, boardId: board.id, locationId: ctx.locationId, userId: u.id, name: u.name, alive: loginOf(app, ctx) });
       // not a 200 stream that ends at once: the browser's EventSource gives up instead of retrying every few seconds
-      if (!stream) throw new HttpError(503, 'Zu viele Live-Verbindungen – bitte später noch einmal');
+      if (!stream) throw new HttpError(503, 'Too many live connections – please try again later');
       return { __raw: true, status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' }, body: stream };
     });
 

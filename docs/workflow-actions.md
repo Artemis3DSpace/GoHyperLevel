@@ -711,6 +711,12 @@ that has no `sample` is run with empty settings, so give it one. What a step act
 | KI-Agent mit Apps (Composio) | `composio_ai` |  |
 | MCP-Werkzeug ausführen | `mcp_tool` |  |
 
+### Apps (direct)
+
+| Action (name in the UI) | Type | Sets |
+| --- | --- | --- |
+| Treg: search catalogue | `treg_catalog_search` |  |
+
 ## All triggers
 
 ### Kontakt

@@ -14,29 +14,29 @@ import type { Tool } from './mcp.js';
 
 const profileOf = (v: string | null): FxProfile => {
   if (!v) return 'en16931';
-  if (!isFxProfile(v)) throw bad('Profil: en16931 oder xrechnung');
+  if (!isFxProfile(v)) throw bad('Profile: en16931 or xrechnung');
   return v;
 };
 
 /** Writes the file into the invoice archive (identical bytes once) and notes it in the invoice trail. */
-function archive(app: App, inv: Inv, out: ZugferdOut, actor: Actor) {
-  const doc = archiveFile(app, inv, 'zugferd', { name: out.filename, mime: 'application/pdf', data: out.pdf }, actor);
-  if (!doc.duplicate) invAudit(app, inv.location_id, inv.id, 'zugferd.generated', `ZUGFeRD 2.3 / Factur-X ${FX_PROFILES[out.profile].conformance} · SHA-256 ${doc.sha256.slice(0, 16)}… · Aufbewahrung bis ${doc.retention_until}`, actor);
+async function archive(app: App, inv: Inv, out: ZugferdOut, actor: Actor) {
+  const doc = (await archiveFile(app, inv, 'zugferd', { name: out.filename, mime: 'application/pdf', data: out.pdf }, actor));
+  if (!doc.duplicate) await invAudit(app, inv.location_id, inv.id, 'zugferd.generated', `ZUGFeRD 2.3 / Factur-X ${FX_PROFILES[out.profile].conformance} · SHA-256 ${doc.sha256.slice(0, 16)}… · Aufbewahrung bis ${doc.retention_until}`, actor);
   return doc;
 }
 
 const TOOL: Tool = {
   name: 'ghl_invoice_zugferd',
-  title: 'ZUGFeRD-Rechnung (PDF mit XML) erzeugen',
+  title: 'Generate a ZUGFeRD invoice (PDF with XML)',
   description:
-    'Erzeugt die ZUGFeRD 2.3 / Factur-X 1.07 einer festgeschriebenen Rechnung oder Gutschrift: das Rechnungs-PDF mit eingebetteter CII-XML (factur-x.xml, Profil EN 16931; profile xrechnung bettet die XRechnung als xrechnung.xml ein), prüft die XML gegen die eigenen EN-16931-Regeln und archiviert die Datei unveränderlich (SHA-256, 8 Jahre). Antwort: Dateiname, Prüfsumme, die eingebettete XML und der Download-Pfad; include_pdf=true liefert das PDF zusätzlich als Base64. Fehlen Angaben (z. B. Telefonnummer des Absenders, IBAN), kommt eine verständliche Fehlermeldung.',
+    'Creates the ZUGFeRD 2.3 / Factur-X 1.07 for a finalised invoice or credit note: the invoice PDF with embedded CII XML (factur-x.xml, profile EN 16931; profile xrechnung embeds the XRechnung as xrechnung.xml), validates the XML against its own EN 16931 rules and archives the file immutably (SHA-256, 8 years). Response: file name, checksum, the embedded XML and the download path; include_pdf=true also returns the PDF as Base64. If details are missing (e.g. the sender\'s phone number, IBAN), you get a clear error message.',
   inputSchema: {
     type: 'object',
     properties: {
       location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' },
-      invoice_id: { type: 'string', description: 'ID der Rechnung (aus ghl_list_invoices)' },
+      invoice_id: { type: 'string', description: 'Invoice ID (from ghl_list_invoices)' },
       profile: { type: 'string', enum: ['en16931', 'xrechnung'], description: 'Standard: en16931' },
-      include_pdf: { type: 'boolean', description: 'PDF als Base64 mitliefern (Standard: nein)' },
+      include_pdf: { type: 'boolean', description: 'Include PDF as Base64 (default: no)' },
     },
     required: ['invoice_id'],
     additionalProperties: false,
@@ -48,11 +48,11 @@ const TOOL: Tool = {
 export const invoiceZugferdModule: Module = {
   name: 'invoice-zugferd',
   register(app) {
-    app.router.get('/api/invoices/:id/zugferd', 'location', (ctx) => {
-      const inv = mustInvoice(app, ctx.locationId, ctx.params.id);
+    app.router.get('/api/invoices/:id/zugferd', 'location', async (ctx) => {
+      const inv = (await mustInvoice(app, ctx.locationId, ctx.params.id));
       const profile = profileOf(ctx.query.get('profile'));
-      const out = zugferdOf(app, inv, profile);
-      const doc = archive(app, inv, out, actorOf(ctx));
+      const out = (await zugferdOf(app, inv, profile));
+      const doc = (await archive(app, inv, out, actorOf(ctx)));
       if (ctx.query.get('format') === 'json') {
         return {
           filename: out.filename,
@@ -79,16 +79,16 @@ export const invoiceZugferdModule: Module = {
 
     // The invoice mail: the hybrid PDF instead of the plain one when the setting (or the send request) asks for it.
     // A configured default falls back to the plain PDF when the e-invoice cannot be made; an explicit request refuses.
-    app.services.invoiceMailPdf = (inv: Inv, o: { actor: Actor; wanted?: boolean }): { pdf: Buffer; filename: string } | null => {
-      const cfg = app.location(inv.location_id)?.settings.invoices ?? {};
+    app.services.invoiceMailPdf = async (inv: Inv, o: { actor: Actor; wanted?: boolean }): Promise<{ pdf: Buffer; filename: string } | null> => {
+      const cfg = (await app.location(inv.location_id))?.settings.invoices ?? {};
       if (!(o.wanted ?? !!cfg.attach_zugferd) || inv.kind === 'estimate' || !inv.finalised_at) return null;
       try {
-        const out = zugferdOf(app, inv, 'en16931');
-        archive(app, inv, out, o.actor);
+        const out = (await zugferdOf(app, inv, 'en16931'));
+        await archive(app, inv, out, o.actor);
         return { pdf: out.pdf, filename: out.filename };
       } catch (e) {
         if (o.wanted) throw e;
-        invAudit(app, inv.location_id, inv.id, 'zugferd.attach_skipped', (e as Error).message.slice(0, 300), o.actor);
+        await invAudit(app, inv.location_id, inv.id, 'zugferd.attach_skipped', (e as Error).message.slice(0, 300), o.actor);
         return null;
       }
     };

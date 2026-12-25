@@ -120,7 +120,7 @@ const invoices: Collector = async ({ get, L, lang }) => {
     count: late.length,
     score: 52 + Math.min(late.length, 10) * 3 + (sum >= 1000 ? 10 : 0) + Math.min(Number(top.days_overdue), 30) / 3,
     url: 'invoices',
-    tile: { type: 'kpi', title: L('Überfällige Rechnungen', 'Overdue invoices'), config: { preset: 'overdue_invoices' } },
+    tile: { type: 'kpi', title: L('Overdue invoices', 'Overdue invoices'), config: { preset: 'overdue_invoices' } },
     step: { key: `invoice:${top.id}`, label: L(`Erinnerung an ${clip(who, 30)} senden`, `Send ${clip(who, 30)} a reminder`), prompt: L(`Schick dem Kunden der ausgewählten Rechnung ${num} (${amount}, ${top.days_overdue} Tage überfällig) eine freundliche Zahlungserinnerung.`, `Send the customer of the selected invoice ${num} (${amount}, ${top.days_overdue} days overdue) a friendly payment reminder.`), entity: { type: 'invoice', id: String(top.id), label: String(num) } },
     sig: `i:${late.length}:${late.slice(0, 5).map((i) => i.id).join(',')}`,
   };
@@ -149,7 +149,7 @@ const inbox: Collector = async ({ get, L, lang, now }) => {
   if (!list.length) return null;
   const oldest = [...list].sort((a, b) => String(a.last_message_at).localeCompare(String(b.last_message_at)))[0];
   const wait = Math.max(0, now.getTime() - new Date(oldest.last_message_at || now).getTime());
-  const who = clip(nameOf(oldest) || L('Kontakt', 'contact'), 60);
+  const who = clip(nameOf(oldest) || L('Contact', 'contact'), 60);
   return {
     key: 'inbox',
     title: L(`${list.length}${list.length >= 50 ? '+' : ''} ungelesene ${plural(list.length, 'Konversation', 'Konversationen')}`, `${list.length}${list.length >= 50 ? '+' : ''} unread ${plural(list.length, 'conversation', 'conversations')}`),
@@ -195,7 +195,7 @@ const appointments: Collector = async ({ get, L, now, tz }) => {
   const a = next[0];
   const mins = Math.round((new Date(a.start_at).getTime() - now.getTime()) / 60_000);
   const time = hmInTz(new Date(a.start_at), tz);
-  const title = clip(a.title || nameOf(a) || L('Termin', 'appointment'), 60);
+  const title = clip(a.title || nameOf(a) || L('Appointment', 'appointment'), 60);
   return {
     key: 'appointments',
     title: L(`${next.length} ${plural(next.length, 'Termin', 'Termine')} heute noch`, `${next.length} more ${plural(next.length, 'appointment', 'appointments')} today`),
@@ -234,14 +234,14 @@ const tickets: Collector = async ({ get, L }) => {
 
 const workflowErrors: Collector = async ({ app, ctx, L, now }) => {
   // the automations area decides; the count itself is one small query (there is no list of failed runs across workflows)
-  if (denial(app, ctx, '/api/workflows')) return null;
+  if (await denial(app, ctx, '/api/workflows')) return null;
   const since = new Date(now.getTime() - 24 * 3600_000).toISOString();
-  const rows = app.db.all<{ name: string; n: number; id: string }>(
+  const rows = (await app.db.all<{ name: string; n: number; id: string }>(
     `SELECT w.id, w.name, COUNT(*) AS n FROM workflow_runs r JOIN workflows w ON w.id = r.workflow_id
      WHERE w.location_id = ? AND r.status = 'failed' AND r.updated_at >= ? GROUP BY w.id ORDER BY n DESC LIMIT 5`,
     ctx.locationId,
     since,
-  );
+  ));
   const n = rows.reduce((s, r) => s + Number(r.n), 0);
   if (!n) return null;
   const top = rows[0];
@@ -361,7 +361,7 @@ export function rulesSay(hotspots: Hotspot[], next: NextStep[], o: { lang: Lang;
 /** All signals for one viewer (each read with their rights; a refused or failing one adds nothing), ranked. */
 export async function collectBriefing(app: App, ctx: Ctx, o: { lang: Lang; now?: Date; name?: string }): Promise<BriefingCore> {
   const now = o.now ?? new Date();
-  const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
+  const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
   const L = (de: string, en: string) => (o.lang === 'en' ? en : de);
   const env: Env = { app, ctx, lang: o.lang, tz, now, L, get: (path) => callRoute(app, ctx, 'GET', path, {}, { quiet: true }) };
   const found = await Promise.all(

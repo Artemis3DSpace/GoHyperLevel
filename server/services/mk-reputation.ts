@@ -120,7 +120,7 @@ const weekKey = (iso: string) => {
 /** How long after a mail an unsubscribe still counts for that mail. */
 const UNSUB_WINDOW_MS = 7 * 864e5;
 
-export function buildReport(app: App, locationId: string, opts: { days?: number } = {}): Report {
+export async function buildReport(app: App, locationId: string, opts: { days?: number } = {}): Promise<Report> {
   const { db } = app;
   const days = Math.min(365, Math.max(7, Math.floor(opts.days ?? 90)));
   const since = new Date(Date.now() - days * 864e5).toISOString();
@@ -130,23 +130,23 @@ export function buildReport(app: App, locationId: string, opts: { days?: number 
   const counts = (r: any): Counts => ({ sent: sum(r.sent), bounced: sum(r.bounced), complained: sum(r.complained), unsubscribed: 0, opened: sum(r.opened), clicked: sum(r.clicked) });
 
   const campaigns = new Map<string, { name: string; sent_at: string | null; c: Counts }>();
-  for (const r of db.all(`SELECT r.campaign_id id, k.name name, k.sent_at sent_at, ${cols} ${base} GROUP BY r.campaign_id`, locationId, since)) campaigns.set(r.id, { name: r.name, sent_at: r.sent_at, c: counts(r) });
+  for (const r of (await db.all(`SELECT r.campaign_id id, k.name name, k.sent_at sent_at, ${cols} ${base} GROUP BY r.campaign_id, k.name, k.sent_at`, locationId, since))) campaigns.set(r.id, { name: r.name, sent_at: r.sent_at, c: counts(r) });
   const domains = new Map<string, Counts>();
-  for (const r of db.all(`SELECT lower(substr(c.email, instr(c.email, '@') + 1)) d, ${cols} ${base} GROUP BY d`, locationId, since)) domains.set(String(r.d || '(none)'), counts(r));
+  for (const r of (await db.all(`SELECT lower(substr(c.email, instr(c.email, '@') + 1)) d, ${cols} ${base} GROUP BY d`, locationId, since))) domains.set(String(r.d || '(none)'), counts(r));
   const weeks = new Map<string, { from: string; c: Counts }>();
-  for (const r of db.all(`SELECT strftime('%Y-%W', m.created_at) w, MIN(substr(m.created_at, 1, 10)) f, ${cols} ${base} GROUP BY w`, locationId, since)) weeks.set(String(r.w), { from: String(r.f), c: counts(r) });
+  for (const r of (await db.all(`SELECT strftime('%Y-%W', m.created_at) w, MIN(substr(m.created_at, 1, 10)) f, ${cols} ${base} GROUP BY w`, locationId, since))) weeks.set(String(r.w), { from: String(r.f), c: counts(r) });
 
   // Unsubscribes (the link carries no message): each one counts for the last campaign mail the contact got in the 7 days before.
-  const unsubs = db.all<{ contact_id: string; created_at: string }>(`SELECT contact_id, created_at FROM activities WHERE location_id = ? AND type = 'contact.unsubscribed' AND contact_id IS NOT NULL AND created_at >= ?`, locationId, since);
+  const unsubs = (await db.all<{ contact_id: string; created_at: string }>(`SELECT contact_id, created_at FROM activities WHERE location_id = ? AND type = 'contact.unsubscribed' AND contact_id IS NOT NULL AND created_at >= ?`, locationId, since));
   for (const u of unsubs) {
-    const m = db.get<{ campaign_id: string; created_at: string; email: string }>(
+    const m = (await db.get<{ campaign_id: string; created_at: string; email: string }>(
       `SELECT r.campaign_id, m.created_at, c.email FROM campaign_recipients r JOIN campaigns k ON k.id = r.campaign_id JOIN messages m ON m.id = r.message_id JOIN contacts c ON c.id = m.contact_id
        WHERE k.location_id = ? AND m.contact_id = ? AND m.channel = 'email' AND m.created_at <= ? AND m.created_at >= ? ORDER BY m.created_at DESC LIMIT 1`,
       locationId,
       u.contact_id,
       u.created_at,
       new Date(Date.parse(u.created_at) - UNSUB_WINDOW_MS).toISOString(),
-    );
+    ));
     if (!m) continue;
     const camp = campaigns.get(m.campaign_id);
     if (camp) camp.c.unsubscribed++;
@@ -176,14 +176,14 @@ export function buildReport(app: App, locationId: string, opts: { days?: number 
   for (const d of by_domain.filter((x) => x.sent >= MIN_SAMPLE)) add(`Recipients at ${d.label}`, d);
   warnings.sort((a, b) => (a.level === b.level ? 0 : a.level === 'critical' ? -1 : 1));
 
-  const from = String(app.location(locationId)?.settings?.email?.fromEmail ?? app.location(locationId)?.settings?.email?.user ?? '');
+  const from = String((await app.location(locationId))?.settings?.email?.fromEmail ?? (await app.location(locationId))?.settings?.email?.user ?? '');
   return { days, since, sending_domain: from.includes('@') ? from.split('@')[1].toLowerCase() : '', totals: totalsRow, by_campaign, by_domain, by_week, warnings: warnings.slice(0, 8) };
 }
 
 /** The short verdict for banners (last 7 days of campaign mail). Cheap enough to ask on every campaign page. */
-export function summary(app: App, locationId: string): { level: Level; text: string; issues: Issue[] } {
-  return app.db.memo(`mk-rep:${locationId}`, 60_000, () => {
-    const r = buildReport(app, locationId, { days: 7 });
+export async function summary(app: App, locationId: string): Promise<{ level: Level; text: string; issues: Issue[] }> {
+  return (await app.db.memo(`mk-rep:${locationId}`, 60_000, async () => {
+    const r = (await buildReport(app, locationId, { days: 7 }));
     return { level: r.totals.level, text: r.warnings[0]?.text ?? '', issues: r.totals.issues };
-  });
+  }));
 }

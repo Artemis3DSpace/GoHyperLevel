@@ -5,7 +5,7 @@ import type { FetchLike } from './ai-presets.js';
 import { RESOURCE, USAGE_URL } from './chatgpt-oauth.js';
 
 /**
- * Chat with tool use over OpenAI's Responses API for the personal "Mit ChatGPT anmelden" connection. The rules of this
+ * Chat with tool use over OpenAI's Responses API for the personal "Sign in with ChatGPT" connection. The rules of this
  * route are OpenAI's (https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations):
  *
  *   POST https://api.openai.com/v1/responses, `store: false` and `stream: true` on every request, the whole history in

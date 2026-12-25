@@ -30,7 +30,7 @@ const fakeGoogle = (async (input: any, init: any = {}) => {
 
 let t: Awaited<ReturnType<typeof startTestApp>>;
 let loc = '';
-const queue = (orderId: string) => t.app.db.get('SELECT * FROM ads_gconv_queue WHERE order_id = ?', orderId);
+const queue = async (orderId: string) => (await t.app.db.get('SELECT * FROM ads_gconv_queue WHERE order_id = ?', orderId));
 
 let phones = 0;
 async function contact(email: string, opts: { consent?: boolean; gclid?: string; clickId?: string; clickAgoDays?: number; phone?: string } = {}) {
@@ -42,7 +42,7 @@ async function contact(email: string, opts: { consent?: boolean; gclid?: string;
   }
   if (opts.gclid) {
     const at = new Date(Date.now() - (opts.clickAgoDays ?? 1) * 864e5).toISOString();
-    t.app.db.insert('attribution_touches', { id: `t${Math.random().toString(36).slice(2, 12)}`, location_id: loc, contact_id: c.id, kind: 'form', channel: 'campaign', source: 'google', medium: 'cpc', gclid: opts.gclid, click_id: opts.clickId ?? '', created_at: at });
+    await t.app.db.insert('attribution_touches', { id: `t${Math.random().toString(36).slice(2, 12)}`, location_id: loc, contact_id: c.id, kind: 'form', channel: 'campaign', source: 'google', medium: 'cpc', gclid: opts.gclid, click_id: opts.clickId ?? '', created_at: at });
   }
   return c;
 }
@@ -61,7 +61,7 @@ beforeAll(async () => {
   t.app.services.adsFetch = fakeGoogle;
   if (!(await t.api.get('/api/pipelines')).data.length) await t.api.post('/api/pipelines', { name: 'Vertrieb', stages: [{ name: 'Neu' }, { name: 'Angebot' }] });
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(() => {
   uploads = [];
   answer = (body) => ({ status: 200, body: { results: body.conversions.map((c: any) => ({ gclid: c.gclid, conversionAction: c.conversionAction })) } });
@@ -119,8 +119,8 @@ describe('normalisation, hashing and payload (pure)', () => {
   it('reads conversion actions and splits a partial-failure answer per row', () => {
     expect(actionName('customers/123-456-7890/conversionActions/55', '')).toBe('customers/1234567890/conversionActions/55');
     expect(actionName('987654', '1234567890')).toBe('customers/1234567890/conversionActions/987654');
-    expect(() => actionName('987654', '')).toThrow(/Conversion-Aktion/);
-    expect(() => cleanConfig({ events: { deal_won: { enabled: true } } })).toThrow(/Conversion-Aktion fehlt/);
+    expect(() => actionName('987654', '')).toThrow(/Conversion action/);
+    expect(() => cleanConfig({ events: { deal_won: { enabled: true } } })).toThrow(/conversion action missing/);
     const resp = {
       partialFailureError: {
         code: 3,
@@ -145,7 +145,7 @@ describe('normalisation, hashing and payload (pure)', () => {
       [true, 'CLICK_CONVERSION_ALREADY_EXISTS', false, true],
       [false, 'EXPIRED_CLICK', false, false],
     ]);
-    expect(r[3].message).toMatch(/Conversion-Fenster/);
+    expect(r[3].message).toMatch(/conversion window/);
   });
 });
 
@@ -163,14 +163,14 @@ describe('Google Ads offline conversions', () => {
   it('blocks every upload without marketing consent', async () => {
     const c = await contact('ohne@kunde.example', { gclid: 'Cj0noConsent' });
     const opp = await winDeal(c.id);
-    expect(queue(`deal_${opp.id}`)).toMatchObject({ status: 'blocked', error: expect.stringMatching(/Keine Einwilligung/) });
+    expect((await queue(`deal_${opp.id}`))).toMatchObject({ status: 'blocked', error: expect.stringMatching(/No consent/) });
     await t.app.tick();
     expect(uploads).toEqual([]);
     // a later retry checks again – still no consent, still nothing sent
-    await t.api.post(`/api/ads/conversions/${queue(`deal_${opp.id}`).id}/retry`);
+    await t.api.post(`/api/ads/conversions/${(await queue(`deal_${opp.id}`)).id}/retry`);
     await t.api.post('/api/ads/conversions/run');
     expect(uploads).toEqual([]);
-    expect(queue(`deal_${opp.id}`).status).toBe('blocked');
+    expect((await queue(`deal_${opp.id}`)).status).toBe('blocked');
   });
 
   it('uploads a won deal with gclid, value, hashed identifiers and the API headers – once', async () => {
@@ -197,14 +197,14 @@ describe('Google Ads offline conversions', () => {
       },
     ]);
     expect(JSON.stringify(u.body)).not.toMatch(/gmail\.com|Anna/i);
-    expect(queue(`deal_${opp.id}`)).toMatchObject({ status: 'sent', click_kind: 'gclid', attempts: 1 });
+    expect((await queue(`deal_${opp.id}`))).toMatchObject({ status: 'sent', click_kind: 'gclid', attempts: 1 });
     // won → open → won again: same order id, nothing new
     await t.api.patch(`/api/opportunities/${opp.id}`, { status: 'open' });
     await t.api.patch(`/api/opportunities/${opp.id}`, { status: 'won' });
     await t.app.events.flush();
     await t.app.tick();
     expect(uploads).toHaveLength(1);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM ads_gconv_queue WHERE order_id = ?', `deal_${opp.id}`).n).toBe(1);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM ads_gconv_queue WHERE order_id = ?', `deal_${opp.id}`)).n).toBe(1);
   });
 
   it('handles partial failures per row and retries whole-request failures with backoff', async () => {
@@ -214,18 +214,18 @@ describe('Google Ads offline conversions', () => {
     const b = await contact('b@kunde.example', { consent: true, gclid: 'GBrowB', clickId: 'gbraid:GBrowB' });
     const oa = await winDeal(a.id);
     const ob = await winDeal(b.id);
-    for (const o of [oa, ob]) expect(queue(`deal_${o.id}`)).toMatchObject({ status: 'retry', attempts: 1, error: expect.stringMatching(/unavailable/i) });
-    expect(Date.parse(queue(`deal_${oa.id}`).next_at) - Date.now()).toBeGreaterThan(200_000);
+    for (const o of [oa, ob]) expect((await queue(`deal_${o.id}`))).toMatchObject({ status: 'retry', attempts: 1, error: expect.stringMatching(/unavailable/i) });
+    expect(Date.parse((await queue(`deal_${oa.id}`)).next_at) - Date.now()).toBeGreaterThan(200_000);
     // back up: row 0 ok, row 1 "click not found yet" → retry later
     answer = () => ({ status: 200, body: { partialFailureError: { code: 3, message: 'x', details: [{ errors: [{ errorCode: { conversionUploadError: 'CLICK_NOT_FOUND' }, message: 'no click', location: { fieldPathElements: [{ fieldName: 'conversions', index: 1 }] } }] }] }, results: [{ gclid: 'Cj0rowA' }, {}] } });
-    t.app.db.run(`UPDATE ads_gconv_queue SET next_at = ? WHERE status = 'retry'`, new Date(Date.now() - 1000).toISOString());
+    await t.app.db.run(`UPDATE ads_gconv_queue SET next_at = ? WHERE status = 'retry'`, new Date(Date.now() - 1000).toISOString());
     uploads = [];
     const r = await t.api.post('/api/ads/conversions/run');
     expect(r.data).toMatchObject({ sent: 1, retry: 1 });
     expect(uploads[0].body.conversions.map((c: any) => c.gclid ?? c.gbraid)).toEqual(['Cj0rowA', 'GBrowB']);
     expect('userIdentifiers' in uploads[0].body.conversions[1]).toBe(false);
-    expect(queue(`deal_${oa.id}`)).toMatchObject({ status: 'sent', attempts: 2 });
-    expect(queue(`deal_${ob.id}`)).toMatchObject({ status: 'retry', attempts: 2, click_kind: 'gbraid', error: expect.stringMatching(/^CLICK_NOT_FOUND: Google kennt den Klick/) });
+    expect((await queue(`deal_${oa.id}`))).toMatchObject({ status: 'sent', attempts: 2 });
+    expect((await queue(`deal_${ob.id}`))).toMatchObject({ status: 'retry', attempts: 2, click_kind: 'gbraid', error: expect.stringMatching(/^CLICK_NOT_FOUND: Google does not recognise the click/) });
     const log = (await t.api.get('/api/ads/conversions/log')).data;
     expect(log.find((l: any) => l.order_id === `deal_${ob.id}`)).toMatchObject({ status: 'retry', contact_name: 'Lea Lead' });
   });
@@ -234,35 +234,35 @@ describe('Google Ads offline conversions', () => {
     const c = await contact('widerruf@kunde.example', { consent: true, gclid: 'Cj0revoke' });
     answer = () => ({ status: 503, body: { error: { message: 'busy' } } });
     const opp = await winDeal(c.id);
-    expect(queue(`deal_${opp.id}`).status).toBe('retry');
+    expect((await queue(`deal_${opp.id}`)).status).toBe('retry');
     await t.api.post(`/api/contacts/${c.id}/consent`, { action: 'revoked', channel: 'tracking', purposes: ['marketing'], note: 'Widerruf per E-Mail' });
     answer = (body) => ({ status: 200, body: { results: body.conversions.map(() => ({ ok: 1 })) } });
-    t.app.db.run(`UPDATE ads_gconv_queue SET next_at = ? WHERE order_id = ?`, new Date(Date.now() - 1000).toISOString(), `deal_${opp.id}`);
+    await t.app.db.run(`UPDATE ads_gconv_queue SET next_at = ? WHERE order_id = ?`, new Date(Date.now() - 1000).toISOString(), `deal_${opp.id}`);
     uploads = [];
     await t.app.tick();
     expect(uploads.flatMap((u) => u.body.conversions).some((x: any) => x.orderId === `deal_${opp.id}`)).toBe(false);
-    expect(queue(`deal_${opp.id}`)).toMatchObject({ status: 'blocked' });
+    expect((await queue(`deal_${opp.id}`))).toMatchObject({ status: 'blocked' });
   });
 
   it('dry run sends validate_only and changes nothing; without a queue it validates a sample', async () => {
-    t.app.db.run(`UPDATE ads_gconv_queue SET status = 'sent' WHERE status IN ('pending', 'retry', 'failed')`);
+    await t.app.db.run(`UPDATE ads_gconv_queue SET status = 'sent' WHERE status IN ('pending', 'retry', 'failed')`);
     answer = () => ({ status: 200, body: { partialFailureError: { message: 'x', details: [{ errors: [{ errorCode: { conversionUploadError: 'CONVERSION_ACTION_NOT_ELIGIBLE_FOR_ENHANCED_CONVERSIONS' }, message: 'not eligible', location: { fieldPathElements: [{ fieldName: 'conversions', index: 0 }] } }] }] }, results: [{}] } });
     const r = await t.api.post('/api/ads/conversions/validate');
     expect(r.status, JSON.stringify(r.data)).toBe(200);
-    expect(r.data).toMatchObject({ ok: false, sample: true, results: [{ ok: false, code: 'CONVERSION_ACTION_NOT_ELIGIBLE_FOR_ENHANCED_CONVERSIONS', message: expect.stringMatching(/erweiterte Conversions/) }] });
+    expect(r.data).toMatchObject({ ok: false, sample: true, results: [{ ok: false, code: 'CONVERSION_ACTION_NOT_ELIGIBLE_FOR_ENHANCED_CONVERSIONS', message: expect.stringMatching(/enhanced conversions/) }] });
     expect(uploads[0].body).toMatchObject({ validateOnly: true, partialFailure: true });
     expect(uploads[0].body.conversions[0].userIdentifiers[0].hashedEmail).toBe(sha('test@example.com'));
     // queued rows are validated as they are, and stay queued
     const c = await contact('pruef@kunde.example', { consent: true, gclid: 'Cj0dry' });
     answer = () => ({ status: 503, body: { error: { message: 'busy' } } });
     const opp = await winDeal(c.id);
-    const before = queue(`deal_${opp.id}`);
+    const before = (await queue(`deal_${opp.id}`));
     answer = (body) => ({ status: 200, body: { results: body.conversions.map(() => ({ x: 1 })) } });
     uploads = [];
     const v = await t.api.post('/api/ads/conversions/validate');
     expect(v.data).toMatchObject({ ok: true, sample: false, results: [{ order_id: `deal_${opp.id}`, ok: true }] });
     expect(uploads[0].body.validateOnly).toBe(true);
-    expect(queue(`deal_${opp.id}`)).toEqual(before);
+    expect((await queue(`deal_${opp.id}`))).toEqual(before);
   });
 
   it('uploads leads without a click as enhanced conversions, and skips them when that is off', async () => {
@@ -275,13 +275,13 @@ describe('Google Ads offline conversions', () => {
     expect('gclid' in conv).toBe(false);
     await t.api.put('/api/ads/conversions', { config: { enhanced_leads: false } });
     await t.app.services.adsGoogleConversions.enqueue(loc, 'form_submitted', { orderId: 'form_s2', contactId: c.id });
-    expect(queue('form_s2')).toMatchObject({ status: 'skipped', error: expect.stringMatching(/Keine Google-Klick-ID/) });
+    expect((await queue('form_s2'))).toMatchObject({ status: 'skipped', error: expect.stringMatching(/Keine Google-Klick-ID/) });
   });
 
   it('keeps sub-accounts apart', async () => {
     const mine = t.api.location;
     const other = (await t.api.post('/api/locations', { name: 'Fremd GmbH' })).data.id;
-    const someRow = t.app.db.get('SELECT id FROM ads_gconv_queue WHERE location_id = ? LIMIT 1', mine);
+    const someRow = (await t.app.db.get('SELECT id FROM ads_gconv_queue WHERE location_id = ? LIMIT 1', mine));
     t.api.setLocation(other);
     try {
       expect((await t.api.get('/api/ads/conversions/log')).data).toEqual([]);

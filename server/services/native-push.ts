@@ -39,7 +39,7 @@ export interface NativeTransport {
 export const GENERIC_TITLES: Record<string, string> = {
   messages: 'Neue Nachricht',
   chat: 'Neue Nachricht',
-  tasks: 'Neue Aufgabe',
+  tasks: 'New task',
   uptime: 'Website-Status geändert',
   payments: 'Neue Zahlung',
   feedback: 'Neue Antwort',

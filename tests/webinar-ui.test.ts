@@ -84,7 +84,7 @@ describe('the page is part of the app', () => {
 
   it('has a lazy page, a menu entry under Marketing with the Funnels area, and every theme registry entry', () => {
     expect(main).toContain("lazyPages(() => import('./pages/Webinars'), 'Webinars')");
-    expect(main).toMatch(/\['group', 'Marketing'\][\s\S]*\['webinars', 'webinar', 'Webinare', 'funnels'\][\s\S]*\['group', 'Seiten'\]/);
+    expect(main).toMatch(/\['group', 'Marketing'\][\s\S]*\['webinars', 'webinar', 'Webinars', 'funnels'\][\s\S]*\['group', 'Pages'\]/);
     expect(main).toContain("case 'webinars':");
     expect(MODULE_IDS).toContain('webinars');
     expect(DEPT_OF_ROUTE.webinars).toBe('marketing');
@@ -94,7 +94,7 @@ describe('the page is part of the app', () => {
 
   it('has the six tabs the brief asks for, in order, with German names', () => {
     const tabs = [...editor.matchAll(/\[\s*'(basics|schedule|registration|room|reminders|stats)',\s*'([^']+)'\s*\]/g)].map((m) => `${m[1]}=${m[2]}`);
-    expect(tabs).toEqual(['basics=Grunddaten', 'schedule=Termine', 'registration=Anmeldung', 'room=Raum & Angebot', 'reminders=Erinnerungen', 'stats=Auswertung']);
+    expect(tabs).toEqual(['basics=Basics', 'schedule=Schedule', 'registration=Registration', 'room=Room & Offer', 'reminders=Reminders', 'stats=Analytics']);
   });
 
   it('has an academy tour for the area with a docs page', () => {

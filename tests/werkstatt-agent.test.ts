@@ -66,7 +66,7 @@ beforeAll(async () => {
     return { text: JSON.stringify(body), model: 'claude-opus-5-5', stopReason: 'end_turn', usage, ms: 5, effort: { requested: 'xhigh', applied: 'high', sent: true, note: 'xhigh → high, vom Modell nicht unterstützt' } };
   };
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 let planId = '';
 let pluginId = '';
@@ -187,7 +187,7 @@ describe('conversational change → version 2 with a diff summary', () => {
     const first = await chat(member, 'Mach die Farben der Ampel dunkler.');
     const card = first.events.find((e) => e.type === 'confirm');
     expect(card).toMatchObject({ tool: 'ghl_change_plugin', klass: 'sensitive' });
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM werkstatt_builds WHERE kind = 'change'`)!.n).toBe(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM werkstatt_builds WHERE kind = 'change'`))!.n).toBe(0);
     const evs = await confirmCard(member, card, 'Version 2 ist aktiv: dunklere Karten und ein Hinweistext.');
     const { status, data } = resultOf(evs, card.call_id);
     expect(status).toBe('ok');
@@ -265,7 +265,7 @@ describe('admin lifecycle in the chat', () => {
     const card = a.events.find((e) => e.type === 'confirm');
     expect((await member('GET', `/api/werkstatt/builds/${id}`)).data.status).toBe('awaiting_approval');
     const evs = await confirmCard(admin, card, 'Freigegeben.');
-    expect(resultOf(evs, 'tu_ap').data).toMatchObject({ build_id: id, status: 'Wird gebaut' });
+    expect(resultOf(evs, 'tu_ap').data).toMatchObject({ build_id: id, status: 'Building' });
     await idle();
     expect((await member('GET', `/api/werkstatt/builds/${id}`)).data).toMatchObject({ status: 'done', approval: { note: 'passt' } });
     await admin('PUT', '/api/werkstatt/policy', { approval: false });
@@ -292,7 +292,7 @@ describe('admin lifecycle in the chat', () => {
     model.reply(sse(anthropicSse([tool('tu_pub', 'ghl_plugin_admin', { action: 'publish', plugin_id: pluginId, review_id: review.review_id, approve: true, accept_warnings: true })])));
     const p1 = await chat(admin, 'Ja, veröffentliche sie.');
     const ev1 = await confirmCard(admin, p1.events.find((e) => e.type === 'confirm'), 'Die Ampel ist im Marktplatz.');
-    expect(resultOf(ev1, 'tu_pub').data).toMatchObject({ published: true, plugin_id: pluginId, link: `marktplatz/${pluginId}` });
+    expect(resultOf(ev1, 'tu_pub').data).toMatchObject({ published: true, plugin_id: pluginId, link: `marketplace/${pluginId}` });
     expect((await admin('GET', `/api/plugins/${pluginId}`)).data.scope).toBe('marketplace');
   });
 });

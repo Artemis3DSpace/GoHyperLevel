@@ -19,7 +19,7 @@ beforeAll(async () => {
   B = (await t.api.post('/api/locations', { name: 'Andere Firma' })).data.id;
   t.app.services.aiStudioChat = stubChat; // no real AI calls
 }, 60_000);
-afterAll(async () => t?.close());
+afterAll(async () => (await t?.close()));
 
 describe('workspace (pure)', () => {
   it('refuses paths outside the workspace, hidden files and reserved folders', () => {
@@ -36,7 +36,7 @@ describe('workspace (pure)', () => {
     const chunk = 'x'.repeat(500 * 1024);
     expect(() => {
       for (let i = 0; i < Math.ceil(QUOTA_BYTES / chunk.length) + 1; i++) a.write(`f${i}.txt`, chunk);
-    }).toThrow(/Speicher/);
+    }).toThrow(/storage/);
     expect(a.usage().bytes).toBeLessThanOrEqual(QUOTA_BYTES);
   });
 });
@@ -76,7 +76,7 @@ describe('projects, agent loop and preview', () => {
     expect(page.status).toBe(200);
     expect(page.headers.get('content-security-policy')).toMatch(/^sandbox allow-scripts allow-forms; default-src 'none'/);
     expect(await page.text()).toContain('Bäckerei Sonne');
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM ai_calls WHERE purpose = 'ai_studio' AND location_id = ?`, A)!.n).toBe(4);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM ai_calls WHERE purpose = 'ai_studio' AND location_id = ?`, A))!.n).toBe(4);
   });
 
   it('restores a version (as a new snapshot) and exports a ZIP', async () => {
@@ -119,7 +119,7 @@ describe.runIf(!!buildEngine())('sandboxed React build', () => {
     await t.api.put(`/api/ai-studio/projects/${p.id}/file`, { path: 'src/App.jsx', content: "import x from '../../../../../../etc/passwd';\nimport y from 'lodash';\nexport default () => x + y;\n" });
     const b = (await t.api.post(`/api/ai-studio/projects/${p.id}/build`)).data;
     expect(b.ok).toBe(false);
-    expect(b.errors.join('\n')).toMatch(/nicht gefunden|nicht verfügbar/);
+    expect(b.errors.join('\n')).toMatch(/File not found|not available/);
   }, 60_000);
 });
 
@@ -143,7 +143,7 @@ describe('production toolchain (npm prune --omit=dev keeps it)', () => {
     ws.write('src/App.jsx', "import x from '../../../../../../etc/passwd';\nimport y from 'lodash';\nexport default () => x + y;\n");
     const bad = await buildProject(ws, 'react', 60_000, 'wasm');
     expect(bad.ok).toBe(false);
-    expect(bad.errors.join('\n')).toMatch(/nicht gefunden|nicht verfügbar/);
+    expect(bad.errors.join('\n')).toMatch(/File not found|not available/);
   }, 60_000);
 });
 
@@ -163,7 +163,7 @@ describe('empty state without an AI key', () => {
 describe('publish under /apps/<slug>/', () => {
   let pid = '';
   const slug = 'studio-pub-test';
-  const audit = (action: string) => t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM audit_log WHERE action = ? AND entity_id = ?', action, pid)!.n;
+  const audit = async (action: string) => (await t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM audit_log WHERE action = ? AND entity_id = ?', action, pid))!.n;
   beforeAll(async () => {
     pid = (await t.api.post('/api/ai-studio/projects', { name: 'Pub', stack: 'html' })).data.id;
     await t.api.put(`/api/ai-studio/projects/${pid}/file`, { path: 'index.html', content: '<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body>Version eins</body></html>' });
@@ -173,7 +173,7 @@ describe('publish under /apps/<slug>/', () => {
     const r = await t.api.post(`/api/ai-studio/projects/${pid}/publish`, { slug });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data).toMatchObject({ published: true, slug, url: expect.stringMatching(new RegExp(`/apps/${slug}/$`)) });
-    expect(audit('ai_studio.publish')).toBe(1);
+    expect((await audit('ai_studio.publish'))).toBe(1);
     const page = await t.api.raw(`/apps/${slug}/`, { headers: { cookie: 'pghl_session=abc' } });
     expect(page.status).toBe(200);
     expect(await page.text()).toContain('Version eins');
@@ -196,7 +196,7 @@ describe('publish under /apps/<slug>/', () => {
     expect(await (await t.api.raw(`/apps/${slug}/`)).text()).toContain('Version eins');
     expect((await t.api.post(`/api/ai-studio/projects/${pid}/publish`, {})).data.slug).toBe(slug);
     expect(await (await t.api.raw(`/apps/${slug}/`)).text()).toContain('Version zwei');
-    expect(audit('ai_studio.republish')).toBe(1);
+    expect((await audit('ai_studio.republish'))).toBe(1);
   });
 
   it('keeps sub-accounts apart: no access to the project, no stealing the address', async () => {
@@ -216,16 +216,16 @@ describe('publish under /apps/<slug>/', () => {
 
   it('a custom domain is rewritten to the app, listed for TLS and reserved against other claims', async () => {
     expect((await t.api.post(`/api/ai-studio/projects/${pid}/publish`, { domain: 'app.studio-test.example' })).data.url).toBe('https://app.studio-test.example/');
-    expect(t.app.rewrites.map((rw) => rw('app.studio-test.example', '/assets/app.js')).find(Boolean)).toBe(`/apps/${slug}/assets/app.js`);
-    expect(t.app.services.wantedDomains().some((d: any) => d.domain === 'app.studio-test.example' && d.kind === 'studio')).toBe(true);
-    expect(t.app.services.domainTaken('app.studio-test.example')).toBe(true);
+    expect((await Promise.all(t.app.rewrites.map((rw) => rw('app.studio-test.example', '/assets/app.js')))).find(Boolean)).toBe(`/apps/${slug}/assets/app.js`);
+    expect((await t.app.services.wantedDomains()).some((d: any) => d.domain === 'app.studio-test.example' && d.kind === 'studio')).toBe(true);
+    expect((await t.app.services.domainTaken('app.studio-test.example'))).toBe(true);
     expect((await t.api.post(`/api/ai-studio/projects/${pid}/publish`, { domain: '' })).data.domain).toBe('');
   });
 
   it('unpublish answers 404 afterwards; deleting the project takes the site down too', async () => {
     expect((await t.api.del(`/api/ai-studio/projects/${pid}/publish`)).data).toEqual({ published: false });
     expect((await t.api.raw(`/apps/${slug}/`)).status).toBe(404);
-    expect(audit('ai_studio.unpublish')).toBe(1);
+    expect((await audit('ai_studio.unpublish'))).toBe(1);
     expect((await t.api.post(`/api/ai-studio/projects/${pid}/publish`, { slug })).status).toBe(200);
     await t.api.del(`/api/ai-studio/projects/${pid}`);
     expect((await t.api.raw(`/apps/${slug}/`)).status).toBe(404);

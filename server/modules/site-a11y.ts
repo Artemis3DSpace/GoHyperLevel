@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { notFound, type Ctx } from '../core/http.js';
@@ -29,28 +30,31 @@ export const siteA11yModule: Module = {
   register(app: App) {
     const { db, router } = app;
 
-    const funnelOr404 = (ctx: Ctx, fid = ctx.params.id) => {
-      const f = parseJson(db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId), ['settings']);
+    const funnelOr404 = async (ctx: Ctx, fid = ctx.params.id) => {
+      const f = parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId)), ['settings']);
       if (!f) throw notFound('Website not found');
       return f;
     };
 
     /** All findings for one page (draft or saved): document rules, per-block element rules, colours. */
-    function checkPage(f: any, page: any, isFirst: boolean): A11yIssue[] {
-      const full = renderPage(app, f, page, isFirst, { preview: true });
+    async function checkPage(f: any, page: any, isFirst: boolean): Promise<A11yIssue[]> {
+      const full = (await renderPage(app, f, page, isFirst, { preview: true }));
       const issues = checkDocument(full);
-      const env = makeEnv(app, f, page, { preview: true });
+      const env = await makeEnv(app, f, page, { preview: true });
       const blocks = Array.isArray(page.blocks) ? page.blocks : [];
+      const items: { b: any; parent: any }[] = [];
       walkBlocks(blocks, (b, parent) => {
-        if (b.type === 'section') return;
+        if (b.type !== 'section') items.push({ b, parent });
+      });
+      for (const { b, parent } of items) {
         let html = '';
         try {
-          html = env.render([b], { bare: !!parent });
+          html = (await env.render([b], { bare: !!parent }));
         } catch {
-          return;
+          continue;
         }
         issues.push(...checkFragment({ html, block_id: b.id, block_type: b.type }));
-      });
+      }
       issues.push(...blockContrast(blocks, tokensOf(f.settings)));
       return issues;
     }
@@ -60,13 +64,13 @@ export const siteA11yModule: Module = {
       return tokenContrast(tokensOf(f.settings));
     }
 
-    function report(ctx: Ctx, f: any, only?: string) {
-      const rows = parseRows(db.all('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 80', f.id), ['blocks', 'seo', 'layout']);
+    async function report(ctx: Ctx, f: any, only?: string) {
+      const rows = parseRows((await db.all('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 80', f.id)), ['blocks', 'seo', 'layout']);
       const list = only ? rows.filter((p) => p.id === only) : rows;
-      const pages = list.map((p) => {
-        const all = checkPage(f, p, rows[0]?.id === p.id);
+      const pages = (await asyncMap(list, async (p) => {
+        const all = (await checkPage(f, p, rows[0]?.id === p.id));
         return { id: p.id, name: p.name, slug: p.slug, url: pageUrl(app, f, p, rows[0]?.id === p.id), summary: summarize(all), issues: group(all) };
-      });
+      }));
       const site = siteIssues(f, rows);
       const flat = [...site, ...pages.flatMap((p) => p.issues)];
       return {
@@ -79,18 +83,18 @@ export const siteA11yModule: Module = {
       };
     }
 
-    router.get('/api/funnels/:id/a11y', 'location', (ctx) => report(ctx, funnelOr404(ctx), ctx.query.get('page') || undefined));
+    router.get('/api/funnels/:id/a11y', 'location', async (ctx) => report(ctx, (await funnelOr404(ctx)), ctx.query.get('page') || undefined));
 
     /** The editor's check of a draft: blocks, page layout and site settings that are not saved yet. */
-    router.post('/api/funnel-pages/:id/a11y', 'location', (ctx) => {
-      const p = parseJson(db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId), ['blocks', 'seo', 'layout']);
+    router.post('/api/funnel-pages/:id/a11y', 'location', async (ctx) => {
+      const p = parseJson((await db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)), ['blocks', 'seo', 'layout']);
       if (!p) throw notFound('Page not found');
-      const f = funnelOr404(ctx, p.funnel_id);
+      const f = (await funnelOr404(ctx, p.funnel_id));
       const draft = ctx.body?.settings && typeof ctx.body.settings === 'object' ? { ...f, settings: { ...f.settings, ...cleanSiteSettings(ctx.body.settings, f.settings) } } : f;
       const layout = ctx.body?.layout && typeof ctx.body.layout === 'object' ? cleanPageLayout(ctx.body.layout, p.layout) : p.layout;
-      const first = db.get<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 1', f.id)?.id === p.id;
+      const first = (await db.get<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 1', f.id))?.id === p.id;
       const page = { ...p, layout, seo: { ...p.seo, ...(ctx.body?.seo ?? {}) }, blocks: ctx.body?.blocks ? cleanBlocks(ctx.body.blocks) : p.blocks };
-      const issues = checkPage(draft, page, first);
+      const issues = (await checkPage(draft, page, first));
       return { checked_at: now(), summary: summarize(issues), issues: group(issues) };
     });
 

@@ -34,52 +34,52 @@ const DELETION = 'loeschung:geplant';
 const ENDING = 'testphase:endet-bald';
 
 const RULES: Record<string, Rule> = {
-  provisioned: { label: 'Cloud-Konto angelegt' },
+  provisioned: { label: 'Cloud account created' },
   trial_started: { label: 'Testphase gestartet' },
-  trial_extended: { remove: [ENDING], label: 'Testphase verlängert' },
+  trial_extended: { remove: [ENDING], label: 'Trial period extended' },
   trial_ending: { add: [ENDING], label: 'Testphase endet in wenigen Tagen' },
-  trial_expired: { remove: [ENDING], label: 'Testphase ohne Abo abgelaufen' },
+  trial_expired: { remove: [ENDING], label: 'The free trial period has expired' },
   trial_converted: { remove: [ENDING], label: 'Testphase → Abo' },
   subscribed: { remove: [ENDING], label: 'Abo abgeschlossen' },
   plan_changed: { label: 'Tarif gewechselt' },
-  payment_failed: { add: [PAY], label: 'Zahlung fehlgeschlagen (Mahnlauf)' },
-  read_only: { add: [PAY], label: 'Konto schreibgeschützt (unbezahlt)' },
+  payment_failed: { add: [PAY], label: 'Payment failed (dunning run)' },
+  read_only: { add: [PAY], label: 'Account read-only (unpaid)' },
   payment_recovered: { remove: [PAY], label: 'Zahlung eingegangen' },
-  reactivated: { remove: [PAY], label: 'Konto wieder aktiv' },
-  cancel_scheduled: { add: [CANCEL], label: 'Kündigung zum Laufzeitende vorgemerkt' },
-  cancel_undone: { remove: [CANCEL], label: 'Kündigung zurückgenommen' },
+  reactivated: { remove: [PAY], label: 'Account reactivated' },
+  cancel_scheduled: { add: [CANCEL], label: 'Termination scheduled for the end of the term' },
+  cancel_undone: { remove: [CANCEL], label: 'Notice of termination withdrawn' },
   canceled: { remove: [CANCEL], label: 'Abo beendet' },
-  deletion_scheduled: { add: [DELETION], label: 'Löschung des Kontos geplant' },
-  deletion_undone: { remove: [DELETION], label: 'Löschung zurückgenommen' },
+  deletion_scheduled: { add: [DELETION], label: 'Account deletion scheduled' },
+  deletion_undone: { remove: [DELETION], label: 'Deletion cancelled' },
 };
 
 const PLAN_FIELD: Record<string, string> = { solo: 'Solo', team: 'Team & Company', agency: 'Agency' };
 
 /** The operator's HQ sub-account, or null (bridge off). Never a customer's sub-account. */
-export function hqLocation(app: App): string | null {
+export async function hqLocation(app: App): Promise<string | null> {
   const loc = (process.env.PGHL_HQ_LOCATION ?? '').trim();
-  if (!loc || !cloudEnabled(app) || !app.location(loc)) return null;
-  if (app.db.get('SELECT 1 AS x FROM cloud_locations WHERE location_id = ?', loc)) return null;
+  if (!loc || !cloudEnabled(app) || !(await app.location(loc))) return null;
+  if ((await app.db.get('SELECT 1 AS x FROM cloud_locations WHERE location_id = ?', loc))) return null;
   return loc;
 }
 
-function lifecycle(app: App, loc: string) {
-  const p = parseJson(app.db.get('SELECT * FROM pipelines WHERE location_id = ? AND name = ? ORDER BY created_at LIMIT 1', loc, LIFECYCLE_PIPELINE), ['stages']);
+async function lifecycle(app: App, loc: string) {
+  const p = parseJson((await app.db.get('SELECT * FROM pipelines WHERE location_id = ? AND name = ? ORDER BY created_at LIMIT 1', loc, LIFECYCLE_PIPELINE)), ['stages']);
   if (!p) return null;
   const stages = p.stages as { id: string; name: string }[];
   const find = (sid: string, name: string) => stages.find((s) => s.id === sid)?.id ?? stages.find((s) => s.name.startsWith(name))?.id ?? stages[0]?.id;
-  return { id: p.id as string, trial: find(STAGE.trial, 'Testphase'), customer: find(STAGE.customer, 'Kunde'), churn: find(STAGE.churn, 'Gekündigt') };
+  return { id: p.id as string, trial: find(STAGE.trial, 'Testphase'), customer: find(STAGE.customer, 'Customer'), churn: find(STAGE.churn, 'Terminated') };
 }
 
-function link(app: App, tid: string) {
-  return app.db.get<{ contact_id: string; opportunity_id: string | null }>('SELECT contact_id, opportunity_id FROM cloud_hq_links WHERE tenant_id = ?', tid);
+async function link(app: App, tid: string) {
+  return (await app.db.get<{ contact_id: string; opportunity_id: string | null }>('SELECT contact_id, opportunity_id FROM cloud_hq_links WHERE tenant_id = ?', tid));
 }
 
 /** What the HQ record should say about a tenant right now. */
-function stateOf(app: App, t: Tenant) {
-  const sub = tenantSub(app, t);
-  const key = tenantPlanKey(app, t);
-  const plan = sub ? planById(app, sub.plan_id) : undefined;
+async function stateOf(app: App, t: Tenant) {
+  const sub = (await tenantSub(app, t));
+  const key = (await tenantPlanKey(app, t));
+  const plan = sub ? (await planById(app, sub.plan_id)) : undefined;
   const interval = sub?.interval ?? 'month';
   const monthly = plan ? Math.round(((interval === 'year' ? plan.price_year_cents / 12 : plan.price_month_cents) || 0) / 100) : 0;
   const status = sub?.status ?? 'canceled';
@@ -89,38 +89,38 @@ function stateOf(app: App, t: Tenant) {
 
 const STATUS_TAG = { trial: TAG.trial, customer: TAG.customer, churn: TAG.churn } as const;
 
-export function syncTenant(app: App, tid: string, type: string, detail = '') {
-  const loc = hqLocation(app);
+export async function syncTenant(app: App, tid: string, type: string, detail = '') {
+  const loc = (await hqLocation(app));
   if (!loc) return;
   if (type === 'deleted') return anonymise(app, loc, tid);
   const rule = RULES[type];
   if (!rule) return;
-  const t = app.db.get<Tenant>('SELECT * FROM cloud_tenants WHERE id = ?', tid);
+  const t = (await app.db.get<Tenant>('SELECT * FROM cloud_tenants WHERE id = ?', tid));
   if (!t || t.deleted_at || t.location_id === loc) return;
-  const s = stateOf(app, t);
-  const owner = t.owner_user_id ? app.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', t.owner_user_id) : undefined;
+  const s = (await stateOf(app, t));
+  const owner = t.owner_user_id ? (await app.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', t.owner_user_id)) : undefined;
   const [first = '', ...rest] = String(owner?.name ?? '').trim().split(/\s+/);
-  const custom: Record<string, any> = { plan: PLAN_FIELD[s.key] ?? s.planName, mrr: s.paying ? s.monthly : 0, intervall: s.interval === 'year' ? 'Jährlich' : 'Monatlich', cloud_konto: t.id };
+  const custom: Record<string, any> = { plan: PLAN_FIELD[s.key] ?? s.planName, mrr: s.paying ? s.monthly : 0, intervall: s.interval === 'year' ? 'Annually' : 'Monatlich', cloud_konto: t.id };
   if (s.trialEnd) custom.testphase_ende = s.trialEnd.slice(0, 10);
   if (type === 'canceled' && t.cancel_reason) custom.kuendigungsgrund = t.cancel_reason;
-  const known = link(app, tid);
-  const existing = known ? getContact(app, loc, known.contact_id) : undefined;
+  const known = (await link(app, tid));
+  const existing = known ? (await getContact(app, loc, known.contact_id)) : undefined;
   // Only fields the HQ needs; the e-mail matches a waitlist contact from the landing page (its source stays).
-  const { contact, created } = upsertContact(app, loc, { ...(existing ? { id: existing.id } : {}), email: t.email, company: t.name, ...(first && !existing?.first_name ? { first_name: first, last_name: rest.join(' ') } : {}), custom }, { source: 'Cloud-Anmeldung', quiet: true });
-  if (created || !contact.custom?.quelle) app.db.update('contacts', contact.id, { custom: { ...contact.custom, quelle: contact.source === 'Landingpage' ? 'Landingpage' : 'Cloud-Anmeldung' } });
+  const { contact, created } = (await upsertContact(app, loc, { ...(existing ? { id: existing.id } : {}), email: t.email, company: t.name, ...(first && !existing?.first_name ? { first_name: first, last_name: rest.join(' ') } : {}), custom }, { source: 'Cloud-Anmeldung', quiet: true }));
+  if (created || !contact.custom?.quelle) await app.db.update('contacts', contact.id, { custom: { ...contact.custom, quelle: contact.source === 'Landingpage' ? 'Landingpage' : 'Cloud-Anmeldung' } });
   const statusTag = STATUS_TAG[s.phase];
-  removeTags(app, loc, contact.id, [...Object.values(STATUS_TAG).filter((x) => x !== statusTag), TAG.wait, ...(rule.remove ?? [])]);
-  addTags(app, loc, contact.id, [statusTag, ...(rule.add ?? [])]);
-  const p = lifecycle(app, loc);
+  await removeTags(app, loc, contact.id, [...Object.values(STATUS_TAG).filter((x) => x !== statusTag), TAG.wait, ...(rule.remove ?? [])]);
+  await addTags(app, loc, contact.id, [statusTag, ...(rule.add ?? [])]);
+  const p = (await lifecycle(app, loc));
   let oppId = known?.opportunity_id ?? null;
   if (p) {
     const stage = p[s.phase];
-    const cur = oppId ? app.db.get<{ id: string }>('SELECT id FROM opportunities WHERE id = ? AND location_id = ?', oppId, loc) : undefined;
-    if (cur) updateOpportunity(app, loc, cur.id, { pipeline_id: p.id, stage_id: stage, value: s.monthly, name: `${t.name} · ${s.planName}` });
-    else oppId = createOpportunity(app, loc, { pipeline_id: p.id, stage_id: stage, contact_id: contact.id, name: `${t.name} · ${s.planName}`, value: s.monthly, source: 'Cloud' }).id;
+    const cur = oppId ? (await app.db.get<{ id: string }>('SELECT id FROM opportunities WHERE id = ? AND location_id = ?', oppId, loc)) : undefined;
+    if (cur) await updateOpportunity(app, loc, cur.id, { pipeline_id: p.id, stage_id: stage, value: s.monthly, name: `${t.name} · ${s.planName}` });
+    else oppId = (await createOpportunity(app, loc, { pipeline_id: p.id, stage_id: stage, contact_id: contact.id, name: `${t.name} · ${s.planName}`, value: s.monthly, source: 'Cloud' })).id;
   }
-  logActivity(app, loc, contact.id, 'cloud.lifecycle', `Cloud: ${rule.label} – ${s.planName}, ${s.interval === 'year' ? 'jährlich' : 'monatlich'}${detail && type === 'plan_changed' ? ` (${detail})` : ''}`, { tenant: t.id, event: type });
-  app.db.run(
+  await logActivity(app, loc, contact.id, 'cloud.lifecycle', `Cloud: ${rule.label} – ${s.planName}, ${s.interval === 'year' ? 'jährlich' : 'monatlich'}${detail && type === 'plan_changed' ? ` (${detail})` : ''}`, { tenant: t.id, event: type });
+  await app.db.run(
     `INSERT INTO cloud_hq_links (tenant_id, location_id, contact_id, opportunity_id, updated_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(tenant_id) DO UPDATE SET location_id = excluded.location_id, contact_id = excluded.contact_id, opportunity_id = excluded.opportunity_id, updated_at = excluded.updated_at`,
     t.id,
@@ -134,22 +134,22 @@ export function syncTenant(app: App, tid: string, type: string, detail = '') {
 const PERSONAL_TABLES = ['notes', 'tasks', 'messages', 'conversations', 'activities', 'form_submissions'];
 
 /** The cloud account was erased: the HQ record keeps the numbers, not the person. */
-function anonymise(app: App, loc: string, tid: string) {
-  const l = link(app, tid);
+async function anonymise(app: App, loc: string, tid: string) {
+  const l = (await link(app, tid));
   if (!l) return;
-  const c = getContact(app, loc, l.contact_id);
+  const c = (await getContact(app, loc, l.contact_id));
   if (c) {
-    const label = `Gelöschtes Cloud-Konto ${tid.slice(0, 8)}`;
+    const label = `Deleted cloud account ${tid.slice(0, 8)}`;
     const keep = ['plan', 'mrr', 'intervall', 'quelle', 'testphase_ende', 'cloud_konto', 'kuendigungsgrund'];
     const custom = Object.fromEntries(Object.entries(c.custom ?? {}).filter(([k]) => keep.includes(k)));
-    app.db.update('contacts', c.id, { first_name: label, last_name: '', email: '', phone: '', company: '', address: '', city: '', postal_code: '', country: '', website: '', date_of_birth: null, custom, dnd: 1, updated_at: now() });
+    await app.db.update('contacts', c.id, { first_name: label, last_name: '', email: '', phone: '', company: '', address: '', city: '', postal_code: '', country: '', website: '', date_of_birth: null, custom, dnd: 1, updated_at: now() });
     for (const tbl of PERSONAL_TABLES) {
-      const cols = app.db.all<{ name: string }>(`SELECT name FROM pragma_table_info(?)`, tbl).map((r) => r.name);
-      if (cols.includes('contact_id') && cols.includes('location_id')) app.db.run(`DELETE FROM "${tbl}" WHERE contact_id = ? AND location_id = ?`, c.id, loc);
+      const cols = await app.db.tableColumns(tbl);
+      if (cols.includes('contact_id') && cols.includes('location_id')) await app.db.run(`DELETE FROM "${tbl}" WHERE contact_id = ? AND location_id = ?`, c.id, loc);
     }
-    if (l.opportunity_id) app.db.run('UPDATE opportunities SET name = ? WHERE id = ? AND location_id = ?', label, l.opportunity_id, loc);
+    if (l.opportunity_id) await app.db.run('UPDATE opportunities SET name = ? WHERE id = ? AND location_id = ?', label, l.opportunity_id, loc);
   }
-  app.db.run('UPDATE cloud_hq_links SET updated_at = ? WHERE tenant_id = ?', now(), tid);
+  await app.db.run('UPDATE cloud_hq_links SET updated_at = ? WHERE tenant_id = ?', now(), tid);
 }
 
 export const cloudHqBridgeModule: Module = {
@@ -164,6 +164,6 @@ export const cloudHqBridgeModule: Module = {
     ],
   ],
   register(app) {
-    app.services.cloudEventTaps = [...(app.services.cloudEventTaps ?? []), (a: App, tid: string, type: string, detail: string) => syncTenant(a, tid, type, detail)];
+    app.services.cloudEventTaps = [...(app.services.cloudEventTaps ?? []), async (a: App, tid: string, type: string, detail: string) => (await syncTenant(a, tid, type, detail))];
   },
 };

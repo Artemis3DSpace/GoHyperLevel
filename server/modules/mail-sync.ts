@@ -88,18 +88,18 @@ async function toItem(raw: Buffer, own: string) {
 }
 
 export async function syncMailbox(app: App, accountId: string, factory: ImapFactory = defaultFactory) {
-  const acc = parseJson(app.db.get('SELECT * FROM mail_accounts WHERE id = ?', accountId), ['rules', 'state']);
+  const acc = parseJson((await app.db.get('SELECT * FROM mail_accounts WHERE id = ?', accountId)), ['rules', 'state']);
   if (!acc) throw notFound();
   const own = String(acc.own_address || acc.username).toLowerCase();
   const rules: MailRule[] = acc.rules ?? [];
   const state: Record<string, { uidValidity: string; lastUid: number }> = acc.state ?? {};
-  const source = `Postfach ${acc.name}`.slice(0, 60);
+  const source = `PO Box ${acc.name}`.slice(0, 60);
   const batches = new Map<string, any[]>();
   const currentDrafts = new Set<string>();
   let fetched = 0;
   if (!process.env.PGHL_ALLOW_PRIVATE_FETCH) {
     const ips = await lookup(acc.host, { all: true }).catch(() => []);
-    if (ips.some((x) => isPrivateIp(x.address))) throw new HttpError(400, 'IMAP-Server liegt in einem internen Netz');
+    if (ips.some((x) => isPrivateIp(x.address))) throw new HttpError(400, 'The IMAP server is located on an internal network');
   }
   const client = factory({ host: acc.host, port: acc.port, secure: !!acc.secure, auth: { user: acc.username, pass: openSecret(app, acc.password) } });
   await client.connect();
@@ -145,7 +145,7 @@ export async function syncMailbox(app: App, accountId: string, factory: ImapFact
           if (kind !== 'drafts') lastUid = Math.max(lastUid, msg.uid);
           const direction = kind === 'inbox' ? item.direction : 'out';
           const loc = routeMail(rules, acc.default_location_id, { ...item, direction });
-          if (!loc || !app.location(loc)) continue;
+          if (!loc || !(await app.location(loc))) continue;
           const list = batches.get(loc) ?? [];
           list.push({
             external_id: `imap:${acc.id}:${kind === 'drafts' ? 'draft' : 'mail'}:${item.messageId}`,
@@ -171,12 +171,12 @@ export async function syncMailbox(app: App, accountId: string, factory: ImapFact
     await client.logout().catch(() => undefined);
   }
   let created = 0;
-  for (const [loc, list] of batches) created += importMessages(app, loc, list, { ownAddress: own, source }).created;
+  for (const [loc, list] of batches) created += (await importMessages(app, loc, list, { ownAddress: own, source })).created;
   // Drafts that were sent or deleted in the mailbox disappear here as well.
-  const old = app.db.all(`SELECT id, external_id FROM messages WHERE status = 'draft' AND external_id LIKE ?`, `imap:${acc.id}:draft:%`);
+  const old = (await app.db.all(`SELECT id, external_id FROM messages WHERE status = 'draft' AND external_id LIKE ?`, `imap:${acc.id}:draft:%`));
   let removed = 0;
-  for (const m of old) if (!currentDrafts.has(m.external_id)) removed += app.db.run('DELETE FROM messages WHERE id = ?', m.id).changes;
-  app.db.run('UPDATE mail_accounts SET state = ?, last_sync_at = ?, last_error = NULL, last_result = ? WHERE id = ?', JSON.stringify(state), now(), JSON.stringify({ fetched, created, removed }), acc.id);
+  for (const m of old) if (!currentDrafts.has(m.external_id)) removed += (await app.db.run('DELETE FROM messages WHERE id = ?', m.id)).changes;
+  await app.db.run('UPDATE mail_accounts SET state = ?, last_sync_at = ?, last_error = NULL, last_result = ? WHERE id = ?', JSON.stringify(state), now(), JSON.stringify({ fetched, created, removed }), acc.id);
   return { fetched, created, removed };
 }
 
@@ -202,51 +202,53 @@ export const mailSyncModule: Module = {
       const { password: _p, state: _s, ...rest } = r;
       return { ...rest, last_result: a.last_result ? JSON.parse(a.last_result) : null, password_set: !!a.password };
     };
-    const clean = (b: any, cur: any = {}) => {
+    const clean = async (b: any, cur: any = {}) => {
       const row: Record<string, any> = {};
       if (b.name !== undefined || !cur.id) row.name = str(b.name ?? cur.name, 'Name', { required: true, max: 100 });
       if (b.host !== undefined || !cur.id) {
         const host = str(b.host ?? 'imap.gmail.com', 'Server', { required: true, max: 200 }).toLowerCase();
-        if (!/^[a-z0-9.-]+$/.test(host)) throw bad('Server ungültig');
+        if (!/^[a-z0-9.-]+$/.test(host)) throw bad('Server invalid');
         row.host = host;
       }
       if (b.port !== undefined) row.port = Math.max(1, Math.min(65535, num(b.port, 993)));
       if (b.secure !== undefined) row.secure = b.secure ? 1 : 0;
       if (b.username !== undefined || !cur.id) row.username = str(b.username ?? cur.username, 'Benutzer', { required: true, max: 200 });
       if (b.password) row.password = sealSecret(app, str(b.password, 'Passwort', { max: 300 }));
-      else if (!cur.id) throw bad('Passwort fehlt (bei Gmail: App-Passwort)');
-      if (b.own_address !== undefined) row.own_address = str(b.own_address, 'Eigene Adresse', { max: 200 }).toLowerCase();
+      else if (!cur.id) throw bad('Password missing (for Gmail: app password)');
+      if (b.own_address !== undefined) row.own_address = str(b.own_address, 'Your own address', { max: 200 }).toLowerCase();
       if (b.default_location_id !== undefined) {
-        if (b.default_location_id && !app.location(String(b.default_location_id))) throw notFound('Projekt nicht gefunden');
+        if (b.default_location_id && !(await app.location(String(b.default_location_id)))) throw notFound('Project not found');
         row.default_location_id = b.default_location_id || null;
       }
       if (b.rules !== undefined) {
         if (!Array.isArray(b.rules)) throw bad('Regeln als Liste');
-        row.rules = b.rules.slice(0, 200).map((r: any) => {
-          if (!RULE_FIELDS.includes(r?.field)) throw bad('Regel: Feld unbekannt');
-          if (!app.location(String(r.location_id ?? ''))) throw bad('Regel: Projekt nicht gefunden');
-          return { field: r.field, value: str(r.value, 'Regel-Wert', { required: true, max: 200 }), location_id: String(r.location_id) };
-        });
+        row.rules = await Promise.all(
+          b.rules.slice(0, 200).map(async (r: any) => {
+            if (!RULE_FIELDS.includes(r?.field)) throw bad('Regel: Feld unbekannt');
+            if (!(await app.location(String(r.location_id ?? '')))) throw bad('Rule: Project not found');
+            return { field: r.field, value: str(r.value, 'Regel-Wert', { required: true, max: 200 }), location_id: String(r.location_id) };
+          }),
+        );
       }
       if (b.enabled !== undefined) row.enabled = b.enabled ? 1 : 0;
       return row;
     };
 
-    router.get('/api/agency/mail-accounts', 'admin', () => db.all('SELECT * FROM mail_accounts ORDER BY created_at').map(out));
-    router.post('/api/agency/mail-accounts', 'admin', (ctx) => {
-      const row: Record<string, any> = { id: id(), port: 993, secure: 1, own_address: '', rules: [], state: {}, enabled: 1, created_at: now(), ...clean(ctx.body ?? {}) };
+    router.get('/api/agency/mail-accounts', 'admin', async () => (await db.all('SELECT * FROM mail_accounts ORDER BY created_at')).map(out));
+    router.post('/api/agency/mail-accounts', 'admin', async (ctx) => {
+      const row: Record<string, any> = { id: id(), port: 993, secure: 1, own_address: '', rules: [], state: {}, enabled: 1, created_at: now(), ...(await clean(ctx.body ?? {})) };
       if (!row.own_address) row.own_address = String(row.username).toLowerCase();
-      db.insert('mail_accounts', row);
-      return out(db.get('SELECT * FROM mail_accounts WHERE id = ?', row.id));
+      await db.insert('mail_accounts', row);
+      return out((await db.get('SELECT * FROM mail_accounts WHERE id = ?', row.id)));
     });
-    router.patch('/api/agency/mail-accounts/:id', 'admin', (ctx) => {
-      const cur = db.get('SELECT * FROM mail_accounts WHERE id = ?', ctx.params.id);
+    router.patch('/api/agency/mail-accounts/:id', 'admin', async (ctx) => {
+      const cur = (await db.get('SELECT * FROM mail_accounts WHERE id = ?', ctx.params.id));
       if (!cur) throw notFound();
-      db.update('mail_accounts', cur.id, clean(ctx.body ?? {}, cur));
-      return out(db.get('SELECT * FROM mail_accounts WHERE id = ?', cur.id));
+      await db.update('mail_accounts', cur.id, (await clean(ctx.body ?? {}, cur)));
+      return out((await db.get('SELECT * FROM mail_accounts WHERE id = ?', cur.id)));
     });
-    router.delete('/api/agency/mail-accounts/:id', 'admin', (ctx) => {
-      if (!db.run('DELETE FROM mail_accounts WHERE id = ?', ctx.params.id).changes) throw notFound();
+    router.delete('/api/agency/mail-accounts/:id', 'admin', async (ctx) => {
+      if (!(await db.run('DELETE FROM mail_accounts WHERE id = ?', ctx.params.id)).changes) throw notFound();
       return { ok: true };
     });
     router.post('/api/agency/mail-accounts/:id/sync', 'admin', async (ctx) => {
@@ -255,7 +257,7 @@ export const mailSyncModule: Module = {
       } catch (e) {
         if (e instanceof HttpError && e.status === 404) throw e;
         const msg = (e as Error).message || 'Fehler';
-        db.run('UPDATE mail_accounts SET last_error = ?, last_sync_at = ? WHERE id = ?', msg.slice(0, 500), now(), ctx.params.id);
+        await db.run('UPDATE mail_accounts SET last_error = ?, last_sync_at = ? WHERE id = ?', msg.slice(0, 500), now(), ctx.params.id);
         throw new HttpError(502, `Postfach: ${msg}`);
       }
     });
@@ -267,11 +269,11 @@ export const mailSyncModule: Module = {
       last = Date.now();
       running = true;
       try {
-        for (const a of db.all('SELECT id FROM mail_accounts WHERE enabled = 1')) {
+        for (const a of (await db.all('SELECT id FROM mail_accounts WHERE enabled = 1'))) {
           try {
             await syncMailbox(app, a.id, app.services.imapFactory);
           } catch (e) {
-            db.run('UPDATE mail_accounts SET last_error = ?, last_sync_at = ? WHERE id = ?', String((e as Error).message).slice(0, 500), now(), a.id);
+            await db.run('UPDATE mail_accounts SET last_error = ?, last_sync_at = ? WHERE id = ?', String((e as Error).message).slice(0, 500), now(), a.id);
           }
         }
       } finally {

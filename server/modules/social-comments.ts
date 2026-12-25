@@ -165,22 +165,22 @@ export const socialCommentsModule: Module = {
     app.services.workflowTriggerFilters = { ...(app.services.workflowTriggerFilters ?? {}), [TRIGGER]: (c: any, d: any) => !c.platform || c.platform === d.platform };
 
     const kit = () => app.services.metaKit as
-      | { accountFor(hook: string, secret: string, ch: MetaChannel, accountId: string): string | undefined; ids(loc: string): any; graph(loc: string, ch: MetaChannel, method: string, path: string, body?: unknown, accountId?: string): Promise<any> }
+      | { accountFor(hook: string, secret: string, ch: MetaChannel, accountId: string): Promise<string | undefined>; ids(loc: string): Promise<any>; graph(loc: string, ch: MetaChannel, method: string, path: string, body?: unknown, accountId?: string): Promise<any> }
       | undefined;
     const metaChannel = (p: CommentPlatform): MetaChannel => (p === 'instagram' ? 'instagram' : 'messenger');
 
     // --- settings ---------------------------------------------------------------------------------------------------
-    const settingsOf = (loc: string): Settings => {
+    const settingsOf = async (loc: string): Promise<Settings> => {
       let d: any = {};
       try {
-        d = JSON.parse(db.get<{ data: string }>('SELECT data FROM social_comment_settings WHERE location_id = ?', loc)?.data ?? '{}');
+        d = JSON.parse((await db.get<{ data: string }>('SELECT data FROM social_comment_settings WHERE location_id = ?', loc))?.data ?? '{}');
       } catch {
         d = {};
       }
       return { meta: d.meta !== false, youtube: !!d.youtube, linkedin: !!d.linkedin, linkedin_org: String(d.linkedin_org ?? ''), youtube_since: d.youtube_since ?? null, linkedin_since: d.linkedin_since ?? null, last_poll_at: d.last_poll_at ?? null, last_error: d.last_error ?? null };
     };
-    const saveSettings = (loc: string, s: Settings) =>
-      db.run('INSERT INTO social_comment_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', loc, JSON.stringify(s), now());
+    const saveSettings = async (loc: string, s: Settings) =>
+      (await db.run('INSERT INTO social_comment_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', loc, JSON.stringify(s), now()));
     /** The sub-account's active Nango connection for a provider (YouTube, LinkedIn). */
     const nangoConn = (loc: string, provider: 'youtube' | 'linkedin'): { integration: string } | undefined => {
       try {
@@ -189,9 +189,9 @@ export const socialCommentsModule: Module = {
         return undefined;
       }
     };
-    const settingsOut = (loc: string) => {
-      const s = settingsOf(loc);
-      const ids = kit()?.ids(loc);
+    const settingsOut = async (loc: string) => {
+      const s = (await settingsOf(loc));
+      const ids = await kit()?.ids(loc);
       return {
         ...s,
         sources: {
@@ -206,50 +206,50 @@ export const socialCommentsModule: Module = {
 
     // --- contacts ---------------------------------------------------------------------------------------------------
     /** The commenter's contact: Facebook/Instagram share the identities of the Meta inbox (and Kommentar-zu-DM), the others their own map. */
-    const contactFor = (loc: string, c: CommentIn): string => {
+    const contactFor = async (loc: string, c: CommentIn): Promise<string> => {
       const meta = c.platform === 'facebook' || c.platform === 'instagram';
       const ch = metaChannel(c.platform);
       const known = meta
-        ? db.get<{ contact_id: string }>('SELECT contact_id FROM meta_identities WHERE location_id = ? AND channel = ? AND external_id = ?', loc, ch, c.authorId)
-        : db.get<{ contact_id: string }>('SELECT contact_id FROM social_comment_authors WHERE location_id = ? AND platform = ? AND author_id = ?', loc, c.platform, c.authorId);
-      if (known && getContact(app, loc, known.contact_id)) return known.contact_id;
+        ? (await db.get<{ contact_id: string }>('SELECT contact_id FROM meta_identities WHERE location_id = ? AND channel = ? AND external_id = ?', loc, ch, c.authorId))
+        : (await db.get<{ contact_id: string }>('SELECT contact_id FROM social_comment_authors WHERE location_id = ? AND platform = ? AND author_id = ?', loc, c.platform, c.authorId));
+      if (known && (await getContact(app, loc, known.contact_id))) return known.contact_id;
       const username = c.platform === 'instagram' ? c.authorName.replace(/^@/, '') : '';
       const name = username ? `@${username}` : c.authorName || `${PLATFORM_LABEL[c.platform]} contact`;
-      const contact = upsertContact(app, loc, { name, ...(username ? { custom: { instagram: `@${username}` } } : {}) }, { source: `${PLATFORM_LABEL[c.platform]} comment`, tags: [`${c.platform}-comment`] }).contact;
+      const contact = (await upsertContact(app, loc, { name, ...(username ? { custom: { instagram: `@${username}` } } : {}) }, { source: `${PLATFORM_LABEL[c.platform]} comment`, tags: [`${c.platform}-comment`] })).contact;
       if (!c.authorId) return contact.id;
-      if (meta) db.run('INSERT OR IGNORE INTO meta_identities (location_id, channel, external_id, contact_id, name, created_at, account_id) VALUES (?, ?, ?, ?, ?, ?, ?)', loc, ch, c.authorId, contact.id, name.slice(0, 120), now(), c.accountId);
-      else db.run('INSERT OR IGNORE INTO social_comment_authors (location_id, platform, author_id, contact_id, created_at) VALUES (?, ?, ?, ?, ?)', loc, c.platform, c.authorId, contact.id, now());
+      if (meta) await db.run('INSERT OR IGNORE INTO meta_identities (location_id, channel, external_id, contact_id, name, created_at, account_id) VALUES (?, ?, ?, ?, ?, ?, ?)', loc, ch, c.authorId, contact.id, name.slice(0, 120), now(), c.accountId);
+      else await db.run('INSERT OR IGNORE INTO social_comment_authors (location_id, platform, author_id, contact_id, created_at) VALUES (?, ?, ?, ?, ?)', loc, c.platform, c.authorId, contact.id, now());
       return contact.id;
     };
 
     // --- one comment into the inbox ---------------------------------------------------------------------------------------
     const preview = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 140);
-    const ingest = (loc: string, c: CommentIn): boolean => {
+    const ingest = async (loc: string, c: CommentIn): Promise<boolean> => {
       if (!c.commentId || (c.authorId && c.authorId === c.accountId)) return false;
-      if (db.get('SELECT 1 FROM social_comments WHERE location_id = ? AND platform = ? AND comment_id = ?', loc, c.platform, c.commentId)) return false;
-      const contactId = contactFor(loc, c);
-      const conversationId = getOrCreateConversation(app, loc, contactId);
+      if ((await db.get('SELECT 1 FROM social_comments WHERE location_id = ? AND platform = ? AND comment_id = ?', loc, c.platform, c.commentId))) return false;
+      const contactId = (await contactFor(loc, c));
+      const conversationId = (await getOrCreateConversation(app, loc, contactId));
       // Live comments keep our clock (sorting next to replies); late ones (polling) keep the platform's time.
       const at = c.at && Date.now() - Date.parse(c.at) > 120_000 ? c.at : now();
       const label = `${PLATFORM_LABEL[c.platform]} comment`;
       const row = { id: id(), location_id: loc, platform: c.platform, account_id: c.accountId, post_id: c.postId, comment_id: c.commentId, thread_id: c.threadId ?? '', author_id: c.authorId, author_name: c.authorName.slice(0, 120), text: c.text, permalink: c.permalink, contact_id: contactId, created_at: at, updated_at: now() };
       try {
-        db.insert('social_comments', row);
+        await db.insert('social_comments', row);
       } catch (e) {
         if (/UNIQUE/i.test((e as Error).message)) return false;
         throw e;
       }
       const msg = { id: id(), location_id: loc, conversation_id: conversationId, contact_id: contactId, channel: CHANNEL, direction: 'in', subject: '', body: c.text || '(no text)', status: 'received', error: '', source: label, external_id: `cm:${c.platform}:${c.commentId}`.slice(0, 300), created_at: at };
-      db.insert('messages', msg);
-      db.run('UPDATE social_comments SET message_id = ? WHERE id = ?', msg.id, row.id);
-      const newer = db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND created_at > ? AND id != ? LIMIT 1', conversationId, at, msg.id);
-      if (newer) db.run('UPDATE conversations SET unread = unread + 1 WHERE id = ?', conversationId);
-      else db.run('UPDATE conversations SET unread = unread + 1, last_message = ?, last_message_at = ? WHERE id = ?', preview(msg.body), at, conversationId);
+      await db.insert('messages', msg);
+      await db.run('UPDATE social_comments SET message_id = ? WHERE id = ?', msg.id, row.id);
+      const newer = (await db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND created_at > ? AND id != ? LIMIT 1', conversationId, at, msg.id));
+      if (newer) await db.run('UPDATE conversations SET unread = unread + 1 WHERE id = ?', conversationId);
+      else await db.run('UPDATE conversations SET unread = unread + 1, last_message = ?, last_message_at = ? WHERE id = ?', preview(msg.body), at, conversationId);
       // Blocked senders (inbox-spam): archived silently, no event.
-      const claim = inboundGate(app, { locationId: loc, contactId, channel: CHANNEL });
-      if (claim) return (claim.archive(conversationId, msg.id), true);
-      logActivity(app, loc, contactId, 'comment.received', `${label}: ${preview(c.text) || '(no text)'}`);
-      app.events.emit(loc, 'message.inbound', { contactId, contact: getContact(app, loc, contactId), message: msg });
+      const claim = await inboundGate(app, { locationId: loc, contactId, channel: CHANNEL });
+      if (claim) return (await claim.archive(conversationId, msg.id), true);
+      await logActivity(app, loc, contactId, 'comment.received', `${label}: ${preview(c.text) || '(no text)'}`);
+      app.events.emit(loc, 'message.inbound', { contactId, contact: (await getContact(app, loc, contactId)), message: msg });
       app.events.emit(loc, TRIGGER, { contactId, commentId: row.id, platform: c.platform, text: c.text, postId: c.postId, permalink: c.permalink });
       return true;
     };
@@ -260,9 +260,9 @@ export const socialCommentsModule: Module = {
       ...(app.services.metaWebhookHooks ?? []),
       async ({ payload, secret, locationId }: { payload: any; secret: string; locationId: string }) => {
         for (const ev of parseComments(payload)) {
-          const loc = kit()?.accountFor(locationId, secret, metaChannel(ev.platform), ev.accountId);
-          if (!loc || !settingsOf(loc).meta) continue;
-          ingest(loc, {
+          const loc = await kit()?.accountFor(locationId, secret, metaChannel(ev.platform), ev.accountId);
+          if (!loc || !(await settingsOf(loc)).meta) continue;
+          await ingest(loc, {
             platform: ev.platform,
             accountId: ev.accountId,
             commentId: ev.commentId,
@@ -297,7 +297,7 @@ export const socialCommentsModule: Module = {
         const videoId = String(v?.contentDetails?.videoId ?? '');
         if (!videoId) continue;
         const threads = await nango(loc, 'youtube', 'GET', '/youtube/v3/commentThreads', { part: 'snippet', videoId, maxResults: '20', order: 'time', textFormat: 'plainText' });
-        for (const c of parseYouTubeThreads(threads, String(channel.id ?? ''))) if (!since || (c.at ?? '') >= since) n += ingest(loc, c) ? 1 : 0;
+        for (const c of parseYouTubeThreads(threads, String(channel.id ?? ''))) if (!since || (c.at ?? '') >= since) n += (await ingest(loc, c)) ? 1 : 0;
       }
       return n;
     };
@@ -308,17 +308,17 @@ export const socialCommentsModule: Module = {
         const urn = String(p?.id ?? '');
         if (!urn) continue;
         const comments = await nango(loc, 'linkedin', 'GET', `/rest/socialActions/${encodeURIComponent(urn)}/comments`, { count: '20' });
-        for (const c of parseLinkedInComments(comments, org, urn)) if (!since || (c.at ?? '') >= since) n += ingest(loc, c) ? 1 : 0;
+        for (const c of parseLinkedInComments(comments, org, urn)) if (!since || (c.at ?? '') >= since) n += (await ingest(loc, c)) ? 1 : 0;
       }
       return n;
     };
     const poll = async (loc: string) => {
-      const s = settingsOf(loc);
+      const s = (await settingsOf(loc));
       const errors: string[] = [];
       let n = 0;
       if (s.youtube && nangoConn(loc, 'youtube')) n += await pollYouTube(loc, s.youtube_since).catch((e) => (errors.push((e as Error).message), 0));
       if (s.linkedin && s.linkedin_org && nangoConn(loc, 'linkedin')) n += await pollLinkedIn(loc, s.linkedin_org, s.linkedin_since).catch((e) => (errors.push((e as Error).message), 0));
-      saveSettings(loc, { ...settingsOf(loc), last_poll_at: now(), last_error: errors.length ? errors.join(' · ').slice(0, 500) : null });
+      await saveSettings(loc, { ...(await settingsOf(loc)), last_poll_at: now(), last_error: errors.length ? errors.join(' · ').slice(0, 500) : null });
       return { new: n, errors };
     };
     let polling = false;
@@ -326,8 +326,8 @@ export const socialCommentsModule: Module = {
       if (polling) return;
       polling = true;
       try {
-        for (const r of db.all<{ location_id: string }>(`SELECT location_id FROM social_comment_settings WHERE json_extract(data, '$.youtube') = 1 OR json_extract(data, '$.linkedin') = 1 LIMIT 200`)) {
-          const s = settingsOf(r.location_id);
+        for (const r of (await db.all<{ location_id: string }>(`SELECT location_id FROM social_comment_settings WHERE json_extract(data, '$.youtube') = 1 OR json_extract(data, '$.linkedin') = 1 LIMIT 200`))) {
+          const s = (await settingsOf(r.location_id));
           if (s.last_poll_at && Date.now() - Date.parse(s.last_poll_at) < POLL_MS) continue;
           await poll(r.location_id).catch(() => undefined);
         }
@@ -337,8 +337,8 @@ export const socialCommentsModule: Module = {
     });
 
     // --- API -------------------------------------------------------------------------------------------------------
-    const commentOf = (loc: string, key: string) => {
-      const c = db.get<CommentRow>('SELECT * FROM social_comments WHERE location_id = ? AND (id = ? OR message_id = ?)', loc, key, key);
+    const commentOf = async (loc: string, key: string) => {
+      const c = (await db.get<CommentRow>('SELECT * FROM social_comments WHERE location_id = ? AND (id = ? OR message_id = ?)', loc, key, key));
       if (!c) throw notFound('Comment not found');
       return c;
     };
@@ -360,21 +360,21 @@ export const socialCommentsModule: Module = {
       created_at: c.created_at,
     });
 
-    router.get('/api/social-comments', 'location', (ctx) => {
+    router.get('/api/social-comments', 'location', async (ctx) => {
       const where = ['location_id = ?'];
       const args: any[] = [ctx.locationId];
       const platform = ctx.query.get('platform');
       if (platform && (COMMENT_PLATFORMS as readonly string[]).includes(platform)) (where.push('platform = ?'), args.push(platform));
       if (ctx.query.get('status') === 'open') where.push(`reply_text = '' AND hidden = 0`);
       if (ctx.query.get('contact_id')) (where.push('contact_id = ?'), args.push(ctx.query.get('contact_id')));
-      const rows = db.all<CommentRow>(`SELECT * FROM social_comments WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ?`, ...args, clampLimit(ctx.query.get('limit'), 50, 200));
+      const rows = (await db.all<CommentRow>(`SELECT * FROM social_comments WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ?`, ...args, clampLimit(ctx.query.get('limit'), 50, 200)));
       return { comments: rows.map(commentOut) };
     });
 
-    router.get('/api/social-comments/settings', 'location', (ctx) => settingsOut(ctx.locationId));
-    router.put('/api/social-comments/settings', 'location', (ctx) => {
+    router.get('/api/social-comments/settings', 'location', async (ctx) => (await settingsOut(ctx.locationId)));
+    router.put('/api/social-comments/settings', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const s = settingsOf(ctx.locationId);
+      const s = (await settingsOf(ctx.locationId));
       if (b.meta !== undefined) s.meta = !!b.meta;
       // Switching a polled platform on starts with what comes next – older comments do not flood the inbox.
       if (b.youtube !== undefined) {
@@ -392,14 +392,14 @@ export const socialCommentsModule: Module = {
         if (b.linkedin && !s.linkedin) s.linkedin_since = now();
         s.linkedin = !!b.linkedin;
       }
-      saveSettings(ctx.locationId, s);
-      return settingsOut(ctx.locationId);
+      await saveSettings(ctx.locationId, s);
+      return (await settingsOut(ctx.locationId));
     });
     router.post('/api/social-comments/poll', 'location', (ctx) => poll(ctx.locationId));
 
     /** Public reply under the comment, written to the conversation like any outgoing message. */
     router.post('/api/social-comments/:id/reply', 'location', async (ctx) => {
-      const c = commentOf(ctx.locationId, ctx.params.id);
+      const c = (await commentOf(ctx.locationId, ctx.params.id));
       const text = str(ctx.body?.text, 'Reply', { required: true, max: REPLY_LIMIT[c.platform] }).trim();
       if (!text) throw bad('Reply missing');
       let replyId = '';
@@ -416,20 +416,20 @@ export const socialCommentsModule: Module = {
       }
       const contactId = c.contact_id;
       let messageId: string | null = null;
-      if (contactId && getContact(app, ctx.locationId, contactId)) {
-        const conversationId = getOrCreateConversation(app, ctx.locationId, contactId);
+      if (contactId && (await getContact(app, ctx.locationId, contactId))) {
+        const conversationId = (await getOrCreateConversation(app, ctx.locationId, contactId));
         const msg = { id: id(), location_id: ctx.locationId, conversation_id: conversationId, contact_id: contactId, channel: CHANNEL, direction: 'out', subject: '', body: text, status: 'sent', error: '', source: `Reply to ${PLATFORM_LABEL[c.platform]} comment`, user_id: ctx.user?.id ?? null, created_at: now() };
-        db.insert('messages', msg);
-        db.run('UPDATE conversations SET last_message = ?, last_message_at = ? WHERE id = ?', preview(text), msg.created_at, conversationId);
-        logActivity(app, ctx.locationId, contactId, 'comment.replied', `Replied publicly on ${PLATFORM_LABEL[c.platform]}`);
+        await db.insert('messages', msg);
+        await db.run('UPDATE conversations SET last_message = ?, last_message_at = ? WHERE id = ?', preview(text), msg.created_at, conversationId);
+        await logActivity(app, ctx.locationId, contactId, 'comment.replied', `Replied publicly on ${PLATFORM_LABEL[c.platform]}`);
         messageId = msg.id;
       }
-      db.run(`UPDATE social_comments SET reply_text = ?, reply_id = ?, reply_message_id = ?, replied_at = ?, replied_by = ?, suggestion = '', updated_at = ? WHERE id = ?`, text, replyId.slice(0, 300), messageId, now(), ctx.user?.id ?? null, now(), c.id);
-      return commentOut(db.get<CommentRow>('SELECT * FROM social_comments WHERE id = ?', c.id)!);
+      await db.run(`UPDATE social_comments SET reply_text = ?, reply_id = ?, reply_message_id = ?, replied_at = ?, replied_by = ?, suggestion = '', updated_at = ? WHERE id = ?`, text, replyId.slice(0, 300), messageId, now(), ctx.user?.id ?? null, now(), c.id);
+      return commentOut((await db.get<CommentRow>('SELECT * FROM social_comments WHERE id = ?', c.id))!);
     });
 
     router.post('/api/social-comments/:id/hide', 'location', async (ctx) => {
-      const c = commentOf(ctx.locationId, ctx.params.id);
+      const c = (await commentOf(ctx.locationId, ctx.params.id));
       const hidden = ctx.body?.hidden !== false;
       if (!CAN_HIDE[c.platform]) throw bad(`${PLATFORM_LABEL[c.platform]} does not allow hiding via the API – please delete on the platform`);
       if (c.platform === 'facebook' || c.platform === 'instagram') {
@@ -438,20 +438,20 @@ export const socialCommentsModule: Module = {
       } else {
         await nango(ctx.locationId, 'youtube', 'POST', '/youtube/v3/comments/setModerationStatus', { id: c.comment_id, moderationStatus: hidden ? 'heldForReview' : 'published' });
       }
-      db.run('UPDATE social_comments SET hidden = ?, updated_at = ? WHERE id = ?', hidden ? 1 : 0, now(), c.id);
-      return commentOut(db.get<CommentRow>('SELECT * FROM social_comments WHERE id = ?', c.id)!);
+      await db.run('UPDATE social_comments SET hidden = ?, updated_at = ? WHERE id = ?', hidden ? 1 : 0, now(), c.id);
+      return commentOut((await db.get<CommentRow>('SELECT * FROM social_comments WHERE id = ?', c.id))!);
     });
 
     /** An AI suggestion (KI-Assistent, monthly limit) – stored on the comment, never posted. */
     router.post('/api/social-comments/:id/suggest', 'location', async (ctx) => {
-      const c = commentOf(ctx.locationId, ctx.params.id);
-      const problem: string | null = (app.services.aiReady?.(ctx.locationId) as string | null | undefined) ?? (app.services.aiRun ? null : 'The AI assistant is not available.');
+      const c = (await commentOf(ctx.locationId, ctx.params.id));
+      const problem: string | null = ((await app.services.aiReady?.(ctx.locationId)) as string | null | undefined) ?? (app.services.aiRun ? null : 'The AI assistant is not available.');
       if (problem || !app.services.aiRun) throw new HttpError(409, problem ?? 'The AI assistant is not available');
-      const used = db.get<{ n: number }>(`SELECT COUNT(*) n FROM ai_calls WHERE location_id = ? AND purpose = 'social_comment_reply' AND created_at >= ?`, ctx.locationId, new Date(Date.now() - 3600_000).toISOString())!.n;
+      const used = (await db.get<{ n: number }>(`SELECT COUNT(*) n FROM ai_calls WHERE location_id = ? AND purpose = 'social_comment_reply' AND created_at >= ?`, ctx.locationId, new Date(Date.now() - 3600_000).toISOString()))!.n;
       if (used >= SUGGEST_CAP) throw new HttpError(429, 'Too many suggestions in a short time – please try again in an hour');
       let voice = '';
       try {
-        const row = db.get<{ data: string }>('SELECT data FROM ai_settings WHERE location_id = ?', ctx.locationId);
+        const row = (await db.get<{ data: string }>('SELECT data FROM ai_settings WHERE location_id = ?', ctx.locationId));
         const s = aiDefaults(row ? JSON.parse(row.data || '{}') : null);
         voice = brandVoice({ persona: s.persona, facts: s.facts });
       } catch {
@@ -459,14 +459,14 @@ export const socialCommentsModule: Module = {
       }
       let formality: 'sie' | 'du' = 'sie';
       try {
-        formality = db.get<{ formality: string }>('SELECT formality FROM review_reply_settings WHERE location_id = ?', ctx.locationId)?.formality === 'du' ? 'du' : 'sie';
+        formality = (await db.get<{ formality: string }>('SELECT formality FROM review_reply_settings WHERE location_id = ?', ctx.locationId))?.formality === 'du' ? 'du' : 'sie';
       } catch {
         /* review replies not loaded */
       }
       const r = await app.services.aiRun({
         locationId: ctx.locationId,
         purpose: 'social_comment_reply',
-        system: commentReplySystem({ locationName: app.location(ctx.locationId)!.name, platform: c.platform, voice, formality }),
+        system: commentReplySystem({ locationName: (await app.location(ctx.locationId))!.name, platform: c.platform, voice, formality }),
         user: commentReplyUser({ author: c.author_name, text: c.text, platform: c.platform }, str(ctx.body?.instruction, 'Note', { max: 500 })),
         maxTokens: 400,
         timeoutMs: 45_000,
@@ -475,16 +475,16 @@ export const socialCommentsModule: Module = {
       });
       const text = finishCommentReply(r.text, c.platform);
       if (!text) throw new HttpError(502, 'The AI did not return any text – please try again');
-      db.run('UPDATE social_comments SET suggestion = ?, updated_at = ? WHERE id = ?', text, now(), c.id);
-      return { text, comment: commentOut(db.get<CommentRow>('SELECT * FROM social_comments WHERE id = ?', c.id)!) };
+      await db.run('UPDATE social_comments SET suggestion = ?, updated_at = ? WHERE id = ?', text, now(), c.id);
+      return { text, comment: commentOut((await db.get<CommentRow>('SELECT * FROM social_comments WHERE id = ?', c.id))!) };
     });
 
     // The inbox shows reply / hide / suggestion on each comment (web/src/pages/SocialComments.tsx via the slot "inbox.message").
     app.services.messageRows = [
       ...(app.services.messageRows ?? []),
-      (_ctx: unknown, conversationId: string, rows: any[]) => {
+      async (_ctx: unknown, conversationId: string, rows: any[]) => {
         if (!rows.some((m) => m.channel === CHANNEL && m.direction === 'in')) return rows;
-        const byMsg = new Map(db.all<CommentRow>(`SELECT s.* FROM social_comments s JOIN messages m ON m.id = s.message_id WHERE m.conversation_id = ?`, conversationId).map((c) => [c.message_id, c]));
+        const byMsg = new Map((await db.all<CommentRow>(`SELECT s.* FROM social_comments s JOIN messages m ON m.id = s.message_id WHERE m.conversation_id = ?`, conversationId)).map((c) => [c.message_id, c]));
         return rows.map((m) => (byMsg.has(m.id) ? { ...m, comment: commentOut(byMsg.get(m.id)!) } : m));
       },
     ];

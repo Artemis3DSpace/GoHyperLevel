@@ -17,7 +17,7 @@ describe('agent event feed', () => {
     grokKey = (await t.api.post('/api/api-keys', { name: 'GrokBot', user_id: grokId })).data.key;
     fullKey = (await t.api.post('/api/api-keys', { name: 'Claude' })).data.key;
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
 
   it('starts at "latest" and then only returns what is new, with a moving cursor', async () => {
     const start = await t.api.get('/api/events?since=latest', as(fullKey));

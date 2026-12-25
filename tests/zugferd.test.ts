@@ -155,8 +155,8 @@ describe('hybrid PDF (ZUGFeRD 2.3 / Factur-X 1.07)', () => {
     expect(xml).toContain('<ram:TypeCode>381</ram:TypeCode>');
     expect(xml).toContain('<ram:IssuerAssignedID>RE-2026-0001</ram:IssuerAssignedID>');
     expect(xmpOf(c.pdf)).toContain('<fx:DocumentType>INVOICE</fx:DocumentType>');
-    expect(zugferdFilename(credit, 'en16931')).toBe('Gutschrift-Rechnungskorrektur-GS-2026-0001-zugferd.pdf');
-    expect(zugferdFilename(doc(), 'xrechnung')).toBe('Rechnung-RE-2026-0001-zugferd-xrechnung.pdf');
+    expect(zugferdFilename(credit, 'en16931')).toBe('Credit-note-GS-2026-0001-zugferd.pdf');
+    expect(zugferdFilename(doc(), 'xrechnung')).toBe('Invoice-RE-2026-0001-zugferd-xrechnung.pdf');
     expect(FX_PROFILES.en16931.guideline).toBe('urn:cen.eu:en16931:2017');
   });
 
@@ -198,7 +198,7 @@ beforeAll(async () => {
   t.app.services.emailTransports = { capture: async (_l: any, mail: any) => (mails.push(mail), { status: 'sent', providerId: `m${mails.length}` }) };
   await t.api.patch('/api/location', { settings: { email: { provider: 'capture' } } });
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 describe('ZUGFeRD download', () => {
   it('serves the hybrid PDF of a finalised invoice; the attached XML equals the CII it reports, XRECHNUNG equals the XRechnung download', async () => {
@@ -206,10 +206,10 @@ describe('ZUGFeRD download', () => {
     const res = await raw(`/api/invoices/${inv.id}/zugferd?download=1`);
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('application/pdf');
-    expect(res.headers.get('content-disposition')).toBe(`attachment; filename="Rechnung-${inv.number}-zugferd.pdf"`);
+    expect(res.headers.get('content-disposition')).toBe(`attachment; filename="Invoice-${inv.number}-zugferd.pdf"`);
     const pdf = Buffer.from(await res.arrayBuffer());
     const json = (await t.api.get(`/api/invoices/${inv.id}/zugferd?format=json`)).data;
-    expect(json).toMatchObject({ profile: 'en16931', conformance: 'EN 16931', embedded: 'factur-x.xml', filename: `Rechnung-${inv.number}-zugferd.pdf`, size: pdf.length, validation: { valid: true } });
+    expect(json).toMatchObject({ profile: 'en16931', conformance: 'EN 16931', embedded: 'factur-x.xml', filename: `Invoice-${inv.number}-zugferd.pdf`, size: pdf.length, validation: { valid: true } });
     expect(json.pdf_base64).toBeUndefined();
     expect(readEmbeddedFiles(pdf)[0].data.toString('utf8')).toBe(json.xml);
     expect(json.sha256).toBe(createHash('sha256').update(pdf).digest('hex'));
@@ -237,7 +237,7 @@ describe('ZUGFeRD download', () => {
     const json = (await t.api.get(`/api/invoices/${cn.id}/zugferd?format=json`)).data;
     expect(json.xml).toContain('<ram:TypeCode>381</ram:TypeCode>');
     expect(json.xml).toContain(`<ram:IssuerAssignedID>${inv.number}</ram:IssuerAssignedID>`);
-    expect(json.filename).toMatch(/^Gutschrift-Rechnungskorrektur-.+-zugferd\.pdf$/);
+    expect(json.filename).toMatch(/^Credit-note-.+-zugferd\.pdf$/);
     // a Storno of another invoice (one with a credit note cannot be cancelled any more – its rest is credited instead)
     const storno = (await t.api.post(`/api/invoices/${(await issued(20000)).id}/storno`, { reason: 'Irrtum' })).data.storno;
     const st = (await t.api.get(`/api/invoices/${storno.id}/zugferd?format=json`)).data;
@@ -276,7 +276,7 @@ describe('ZUGFeRD download', () => {
     expect(asOther.status).toBe(404);
     const forced = await t.api.raw(`/api/invoices/${inv.id}/zugferd`, { headers: { authorization: `Bearer ${otherKey}`, 'x-location-id': loc } });
     expect([401, 403, 404]).toContain(forced.status);
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM invoice_documents WHERE invoice_id = ? AND kind = 'zugferd'`, inv.id).n).toBe(0);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM invoice_documents WHERE invoice_id = ? AND kind = 'zugferd'`, inv.id)).n).toBe(0);
   });
 });
 
@@ -285,7 +285,7 @@ describe('ZUGFeRD in the invoice mail', () => {
     mails.length = 0;
     const plain = (await t.api.post('/api/invoices', { contact_id: contactId, items: [item(7000)] })).data;
     const sent = (await t.api.post(`/api/invoices/${plain.id}/send`, {})).data;
-    expect(mails[0].attachments.map((a: any) => a.filename)).toEqual([`Rechnung-${sent.number}.pdf`]);
+    expect(mails[0].attachments.map((a: any) => a.filename)).toEqual([`Invoice-${sent.number}.pdf`]);
     expect(readEmbeddedFiles(Buffer.from(mails[0].attachments[0].content, 'base64'))).toEqual([]);
 
     expect((await t.api.put('/api/invoice-settings', { attach_zugferd: true })).data.settings.attach_zugferd).toBe(true);
@@ -295,7 +295,7 @@ describe('ZUGFeRD in the invoice mail', () => {
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(mails[0].attachments).toHaveLength(1);
     const a = mails[0].attachments[0];
-    expect(a).toMatchObject({ filename: `Rechnung-${r.data.number}-zugferd.pdf`, contentType: 'application/pdf', encoding: 'base64' });
+    expect(a).toMatchObject({ filename: `Invoice-${r.data.number}-zugferd.pdf`, contentType: 'application/pdf', encoding: 'base64' });
     const pdf = Buffer.from(a.content, 'base64');
     const xml = readEmbeddedFiles(pdf)[0].data.toString('utf8');
     expect(xml).toContain(`<ram:ID>${r.data.number}</ram:ID>`);
@@ -310,7 +310,7 @@ describe('ZUGFeRD in the invoice mail', () => {
     const d2 = (await t.api.post('/api/invoices', { contact_id: contactId, items: [item(8000)] })).data;
     const quiet = await t.api.post(`/api/invoices/${d2.id}/send`, {});
     expect(quiet.status).toBe(200);
-    expect(mails[0].attachments.map((x: any) => x.filename)).toEqual([`Rechnung-${quiet.data.number}.pdf`]);
+    expect(mails[0].attachments.map((x: any) => x.filename)).toEqual([`Invoice-${quiet.data.number}.pdf`]);
     expect((await t.api.get(`/api/invoices/${d2.id}/audit`)).data.map((x: any) => x.action)).toContain('zugferd.attach_skipped');
     const d3 = await issued();
     const loud = await t.api.post(`/api/invoices/${d3.id}/send`, { attach_zugferd: true });
@@ -320,6 +320,6 @@ describe('ZUGFeRD in the invoice mail', () => {
     mails.length = 0;
     const d4 = (await t.api.post('/api/invoices', { contact_id: contactId, items: [item(8000)] })).data;
     const one = await t.api.post(`/api/invoices/${d4.id}/send`, { attach_zugferd: true });
-    expect(mails[0].attachments[0].filename).toBe(`Rechnung-${one.data.number}-zugferd.pdf`);
+    expect(mails[0].attachments[0].filename).toBe(`Invoice-${one.data.number}-zugferd.pdf`);
   });
 });

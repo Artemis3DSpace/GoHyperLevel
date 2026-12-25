@@ -52,42 +52,42 @@ export const aiStudioPublishModule: Module = {
     const appsOrigin = () => (process.env.PGHL_APPS_ORIGIN ?? '').trim().replace(/\/+$/, '');
     const publicUrl = (s: { slug: string; domain: string }) => (s.domain ? `https://${s.domain}/` : `${appsOrigin() || app.baseUrl()}/apps/${s.slug}/`);
     const view = (s: any) => (s ? { published: true, slug: s.slug, domain: s.domain, url: publicUrl(s), files: s.files, bytes: s.bytes, published_at: s.published_at } : { published: false });
-    const project = (ctx: Ctx) => {
-      const p = db.get<any>('SELECT * FROM studio_projects WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    const project = async (ctx: Ctx) => {
+      const p = (await db.get<any>('SELECT * FROM studio_projects WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!p) throw notFound('Project not found');
       return p;
     };
-    const audit = (ctx: Ctx, action: string, summary: string, entityId: string) => {
+    const audit = async (ctx: Ctx, action: string, summary: string, entityId: string) => {
       try {
-        app.services.audit?.({ ctx, action, summary: summary.slice(0, 480), entityId });
+        await app.services.audit?.({ ctx, action, summary: summary.slice(0, 480), entityId });
       } catch (e) {
         console.error('[ai-studio] audit', (e as Error).message);
       }
     };
-    const studioHas = (d: string, except = '') => !!db.get(`SELECT 1 AS x FROM studio_sites WHERE domain IN (?, ?) AND domain != '' AND project_id != ?`, d, domainAlias(d) ?? d, except);
+    const studioHas = async (d: string, except = '') => !!(await db.get(`SELECT 1 AS x FROM studio_sites WHERE domain IN (?, ?) AND domain != '' AND project_id != ?`, d, domainAlias(d) ?? d, except));
 
-    router.get('/api/ai-studio/projects/:id/publish', 'location', (ctx) => view(db.get('SELECT * FROM studio_sites WHERE project_id = ?', project(ctx).id)));
+    router.get('/api/ai-studio/projects/:id/publish', 'location', async (ctx) => view((await db.get('SELECT * FROM studio_sites WHERE project_id = ?', (await project(ctx)).id))));
 
     router.post('/api/ai-studio/projects/:id/publish', 'location', async (ctx) => {
-      const p = project(ctx);
-      const cur = db.get<any>('SELECT * FROM studio_sites WHERE project_id = ?', p.id);
-      let slug = ctx.body?.slug !== undefined && ctx.body.slug !== '' ? str(ctx.body.slug, 'Adresse', { max: 48 }).toLowerCase() : (cur?.slug ?? '');
+      const p = (await project(ctx));
+      const cur = (await db.get<any>('SELECT * FROM studio_sites WHERE project_id = ?', p.id));
+      let slug = ctx.body?.slug !== undefined && ctx.body.slug !== '' ? str(ctx.body.slug, 'Address', { max: 48 }).toLowerCase() : (cur?.slug ?? '');
       if (!slug) {
         const base = slugOf(p.name).padEnd(3, '0');
-        slug = db.get('SELECT 1 AS x FROM studio_sites WHERE slug = ?', base) ? `${base.slice(0, 40)}-${p.id.slice(-5).toLowerCase().replace(/[^a-z0-9]/g, '0')}` : base;
+        slug = (await db.get('SELECT 1 AS x FROM studio_sites WHERE slug = ?', base)) ? `${base.slice(0, 40)}-${p.id.slice(-5).toLowerCase().replace(/[^a-z0-9]/g, '0')}` : base;
       }
       if (!SLUG.test(slug)) throw bad('Address: 3–48 characters, only a–z, 0–9 and hyphens, not at the start or end.');
-      if (db.get('SELECT 1 AS x FROM studio_sites WHERE slug = ? AND project_id != ?', slug, p.id)) throw new HttpError(409, 'This address is already taken.');
+      if ((await db.get('SELECT 1 AS x FROM studio_sites WHERE slug = ? AND project_id != ?', slug, p.id))) throw new HttpError(409, 'This address is already taken.');
       let domain = cur?.domain ?? '';
       if (ctx.body?.domain !== undefined) {
         domain = normalizeDomain(ctx.body.domain);
         if (domain && domain !== cur?.domain) {
           if (app.services.cloud?.enabled) throw bad('Custom domains for AI Studio apps are not available in the cloud yet – use the /apps/ address.');
-          if (studioHas(domain, p.id) || (app.services.domainTaken as ((d: string, e?: object, c?: unknown) => boolean) | undefined)?.(domain, {}, { user: ctx.user, studioProject: p.id })) throw new HttpError(409, 'This domain is already taken.');
+          if ((await studioHas(domain, p.id)) || (await app.services.domainTaken?.(domain, {}, { user: ctx.user, studioProject: p.id }))) throw new HttpError(409, 'This domain is already taken.');
         }
       }
       const b = await buildProject(new Workspace(app.config.dataDir, p.location_id, p.id), p.stack as Stack);
-      db.run('UPDATE studio_projects SET build_status = ?, build_log = ?, built_at = ?, updated_at = ? WHERE id = ?', b.ok ? 'ok' : 'error', [...b.errors, ...b.log].join('\n').slice(0, 8000), now(), now(), p.id);
+      await db.run('UPDATE studio_projects SET build_status = ?, build_log = ?, built_at = ?, updated_at = ? WHERE id = ?', b.ok ? 'ok' : 'error', [...b.errors, ...b.log].join('\n').slice(0, 8000), now(), now(), p.id);
       if (!b.ok) throw bad(`Build failed – nothing published: ${b.errors.slice(0, 3).join(' · ')}`);
       const dir = siteDir({ location_id: p.location_id, project_id: p.id });
       const dist = join(new Workspace(app.config.dataDir, p.location_id, p.id).root, 'dist');
@@ -96,25 +96,25 @@ export const aiStudioPublishModule: Module = {
       rmSync(dir, { recursive: true, force: true });
       renameSync(`${dir}.tmp`, dir);
       const row = { project_id: p.id, location_id: p.location_id, slug, domain, files: countFiles(dir), bytes: b.bytes, published_by: ctx.user?.id ?? null, published_at: now() };
-      db.run('DELETE FROM studio_sites WHERE project_id = ?', p.id);
-      db.insert('studio_sites', row);
-      audit(ctx, cur ? 'ai_studio.republish' : 'ai_studio.publish', `AI Studio app “${p.name}” published: ${publicUrl(row)}`, p.id);
+      await db.run('DELETE FROM studio_sites WHERE project_id = ?', p.id);
+      await db.insert('studio_sites', row);
+      await audit(ctx, cur ? 'ai_studio.republish' : 'ai_studio.publish', `AI Studio app “${p.name}” published: ${publicUrl(row)}`, p.id);
       return view(row);
     });
 
-    router.delete('/api/ai-studio/projects/:id/publish', 'location', (ctx) => {
-      const p = project(ctx);
-      const cur = db.get<any>('SELECT * FROM studio_sites WHERE project_id = ?', p.id);
+    router.delete('/api/ai-studio/projects/:id/publish', 'location', async (ctx) => {
+      const p = (await project(ctx));
+      const cur = (await db.get<any>('SELECT * FROM studio_sites WHERE project_id = ?', p.id));
       if (!cur) return { published: false };
-      db.run('DELETE FROM studio_sites WHERE project_id = ?', p.id);
+      await db.run('DELETE FROM studio_sites WHERE project_id = ?', p.id);
       rmSync(siteDir(cur), { recursive: true, force: true });
-      audit(ctx, 'ai_studio.unpublish', `AI-Studio-App „${p.name}“ offline genommen (${publicUrl(cur)})`, p.id);
+      await audit(ctx, 'ai_studio.unpublish', `AI Studio app “${p.name}” taken offline (${publicUrl(cur)})`, p.id);
       return { published: false };
     });
 
     // --- the public, static side ------------------------------------------------------------------------------------
-    const serve = (ctx: Ctx): RawResult => {
-      const s = db.get<any>('SELECT * FROM studio_sites WHERE slug = ?', String(ctx.params.slug));
+    const serve = async (ctx: Ctx): Promise<RawResult> => {
+      const s = (await db.get<any>('SELECT * FROM studio_sites WHERE slug = ?', String(ctx.params.slug)));
       if (!s) throw notFound('This app is not (or no longer) published.');
       const segs = DEPTH.map((k) => ctx.params[k]).filter((x): x is string => x !== undefined);
       if (segs.some((x) => !SEG.test(x))) throw notFound();
@@ -139,10 +139,10 @@ export const aiStudioPublishModule: Module = {
     for (let n = 1; n <= DEPTH.length; n++) router.get(`/apps/:slug/${DEPTH.slice(0, n).map((k) => `:${k}`).join('/')}`, 'public', serve);
 
     // A host of its own for the apps (PGHL_APPS_ORIGIN) and custom app domains: only the app's files answer there.
-    app.rewrites.push((host, path) => {
+    app.rewrites.push(async (host, path) => {
       const origin = appsOrigin();
       if (origin && host === new URL(origin).hostname) return path.startsWith('/apps/') ? path : '/apps/-/';
-      const s = db.get<{ slug: string }>(`SELECT slug FROM studio_sites WHERE domain != '' AND domain IN (?, ?)`, host, domainAlias(host) ?? host);
+      const s = (await db.get<{ slug: string }>(`SELECT slug FROM studio_sites WHERE domain != '' AND domain IN (?, ?)`, host, domainAlias(host) ?? host));
       if (!s) return undefined;
       return path.split('/').filter(Boolean).length > DEPTH.length ? '/apps/-/' : `/apps/${s.slug}${path === '/' ? '/' : path}`;
     });
@@ -151,12 +151,12 @@ export const aiStudioPublishModule: Module = {
 };
 
 /** The TLS "ask" endpoint lists custom app domains; funnels, help centers and logins cannot claim one (agency.ts domainTaken). */
-function chainDomains(app: App, studioHas: (d: string, except?: string) => boolean) {
-  const prevWanted = app.services.wantedDomains as (() => object[]) | undefined;
-  app.services.wantedDomains = () => [
-    ...(prevWanted?.() ?? []),
-    ...app.db.all<{ domain: string; location_id: string; slug: string }>(`SELECT domain, location_id, slug FROM studio_sites WHERE domain != ''`).map((s) => ({ domain: s.domain, kind: 'studio', alias: domainAlias(s.domain), location_id: s.location_id, name: `AI Studio: ${s.slug}` })),
+function chainDomains(app: App, studioHas: (d: string, except?: string) => Promise<boolean> | boolean) {
+  const prevWanted = app.services.wantedDomains as (() => Promise<object[]> | object[]) | undefined;
+  app.services.wantedDomains = async () => [
+    ...((await prevWanted?.()) ?? []),
+    ...(await app.db.all<{ domain: string; location_id: string; slug: string }>(`SELECT domain, location_id, slug FROM studio_sites WHERE domain != ''`)).map((s) => ({ domain: s.domain, kind: 'studio', alias: domainAlias(s.domain), location_id: s.location_id, name: `AI Studio: ${s.slug}` })),
   ];
-  const prevReserved = app.services.domainReserved as ((d: string, ctx?: any) => boolean) | undefined;
-  app.services.domainReserved = (d: string, ctx?: any) => studioHas(d, ctx?.studioProject ?? '') || !!prevReserved?.(d, ctx);
+  const prevReserved = app.services.domainReserved as ((d: string, ctx?: any) => Promise<boolean> | boolean) | undefined;
+  app.services.domainReserved = async (d: string, ctx?: any) => (await studioHas(d, ctx?.studioProject ?? '')) || !!(await prevReserved?.(d, ctx));
 }

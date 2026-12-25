@@ -4,7 +4,7 @@ import { GhlClient, importFromGhl, IMPORT_PARTS } from '../server/services/ghl-i
 import { processRun } from '../server/services/workflow-engine.js';
 
 let t: Awaited<ReturnType<typeof startTestApp>>;
-const flush = () => t.app.events.flush();
+const flush = async () => (await t.app.events.flush());
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -143,17 +143,17 @@ describe('forms → workflow automation', () => {
     const lea = (await t.api.get(`/api/contacts/${sub.data.contactId}`)).data;
     expect(lea.tags).toEqual(expect.arrayContaining(['website', 'lead']));
     const msgs = (await t.api.get(`/api/contacts/${lea.id}/messages`)).data;
-    expect(msgs.some((m: any) => m.subject.includes('Danke für deine Anfrage, Lea'))).toBe(true);
+    expect(msgs.some((m: any) => m.subject.includes('Thanks for your enquiry, Lea'))).toBe(true);
 
     const runs = (await t.api.get(`/api/workflows/${wf.id}/runs`)).data;
     expect(runs.runs[0].status).toBe('waiting');
     // Pretend two days passed: the run continues with the goal check and the follow-up.
-    t.app.db.run(`UPDATE workflow_runs SET next_run_at = ? WHERE id = ?`, new Date(Date.now() - 1000).toISOString(), runs.runs[0].id);
+    await t.app.db.run(`UPDATE workflow_runs SET next_run_at = ? WHERE id = ?`, new Date(Date.now() - 1000).toISOString(), runs.runs[0].id);
     await t.app.tick();
     const after = (await t.api.get(`/api/workflows/${wf.id}/runs`)).data.runs[0];
     expect(after.status).toBe('completed');
     const msgs2 = (await t.api.get(`/api/contacts/${lea.id}/messages`)).data;
-    expect(msgs2.some((m: any) => m.subject === 'Kurze Rückfrage')).toBe(true);
+    expect(msgs2.some((m: any) => m.subject === 'Quick follow-up')).toBe(true);
     const subs = (await t.api.get(`/api/forms/${form.id}/submissions`)).data;
     expect(subs[0].meta.utm_source).toBe('google');
   });
@@ -313,19 +313,19 @@ describe('funnels', () => {
     expect(page.data).toContain('<title>Gratis Leitfaden</title>');
     expect(page.headers.get('content-security-policy')).toContain('sandbox');
     expect(page.data).toContain(`pf_${form.id}`);
-    expect((await t.api.get(`/p/${f.slug}/danke`)).data).toContain('Danke!');
+    expect((await t.api.get(`/p/${f.slug}/thank-you`)).data).toContain('Thank you!');
     await t.api.patch(`/api/funnels/${f.id}`, { domain: 'https://www.meine-seite.de/' });
     // fetch() can't set Host, so ask with plain http.
     const { request } = await import('node:http');
     const body = await new Promise<string>((resolve, reject) => {
       const u = new URL(t.base);
-      request({ host: u.hostname, port: u.port, path: '/danke', headers: { host: 'www.meine-seite.de' } }, (res) => {
+      request({ host: u.hostname, port: u.port, path: '/thank-you', headers: { host: 'www.meine-seite.de' } }, (res) => {
         let s = '';
         res.on('data', (c) => (s += c));
         res.on('end', () => resolve(s));
       }).on('error', reject).end();
     });
-    expect(body).toContain('Danke!');
+    expect(body).toContain('Thank you!');
     const list = (await t.api.get('/api/funnels')).data;
     expect(list.find((x: any) => x.id === f.id).views).toBe(3);
   });
@@ -371,7 +371,7 @@ describe('API keys & access', () => {
     expect(l.settings.email.pass).toBe('••••••');
     // Saving the masked value back keeps the real one.
     await t.api.patch('/api/location', { settings: { email: { pass: '••••••', host: 'smtp.y.de' } } });
-    expect(t.app.location(t.api.location)!.settings.email).toMatchObject({ pass: 'supergeheim', host: 'smtp.y.de' });
+    expect((await t.app.location(t.api.location))!.settings.email).toMatchObject({ pass: 'supergeheim', host: 'smtp.y.de' });
     await t.api.patch('/api/location', { settings: { email: { provider: 'log' } } });
   });
 });

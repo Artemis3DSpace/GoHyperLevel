@@ -19,20 +19,20 @@ export interface Badges {
   effort_note: string;
 }
 
-export function reviewsOf(app: App, versionId: string): { kind: string; verdict: 'pass' | 'warn' | 'fail'; model: string; created_at: string }[] {
+export async function reviewsOf(app: App, versionId: string): Promise<{ kind: string; verdict: 'pass' | 'warn' | 'fail'; model: string; created_at: string }[]> {
   try {
-    return app.db.all<any>('SELECT kind, verdict, model, created_at FROM plugin_security_reviews WHERE version_id = ? ORDER BY created_at DESC', versionId);
+    return (await app.db.all<any>('SELECT kind, verdict, model, created_at FROM plugin_security_reviews WHERE version_id = ? ORDER BY created_at DESC', versionId));
   } catch {
     return []; // no Marktplatz module
   }
 }
 
-export function versionBadges(app: App, v: VersionRow): Badges {
+export async function versionBadges(app: App, v: VersionRow): Promise<Badges> {
   const c: any = v.checks ?? {};
   const st = c.selftest;
   const handlers: any[] = st?.handlers ?? [];
   const ran = !!st && (!!st.ui?.ran || handlers.length > 0);
-  const rs = reviewsOf(app, v.id);
+  const rs = (await reviewsOf(app, v.id));
   const first = rs.find((r) => r.kind === 'review' || !r.kind);
   const second = rs.find((r) => r.kind === 'second_opinion');
   const entries: any[] = st?.entries ?? [];

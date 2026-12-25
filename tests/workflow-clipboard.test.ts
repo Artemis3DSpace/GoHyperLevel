@@ -13,7 +13,7 @@ beforeAll(async () => {
   source = await mk('Quelle');
   target = await mk('Ziel');
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const steps = () => [
   { id: 's1', type: 'add_tag', tags: ['kopie'] },

@@ -171,7 +171,7 @@ export class Resampler {
     readonly from: number,
     readonly to: number,
   ) {
-    if (!(from > 0 && to > 0)) throw new Error('Abtastraten müssen positiv sein');
+    if (!(from > 0 && to > 0)) throw new Error('Sample rates must be positive');
     const k = kernel(from, to);
     this.table = k.table;
     this.hw = k.hw;
@@ -364,7 +364,7 @@ export const ulawToWav = (ulaw: Uint8Array, rate = 8000) => wavFromPcm(ulawToPcm
 /** Whatever a TTS API returned → µ-law at 8 kHz, if it is a format we can read (WAV). Throws for MP3 etc. */
 export function wavToUlaw8k(wavFile: Buffer): Buffer {
   const w = parseWav(wavFile);
-  if (!w) throw new Error('Das Audioformat kann nicht live abgespielt werden – bitte WAV/PCM liefern oder die Aufnahme-Runden nutzen');
+  if (!w) throw new Error('The audio format cannot be played live; please deliver WAV/PCM or use the recording rounds');
   if (w.format === 7 && w.rate === 8000 && w.channels === 1) return Buffer.from(w.data);
   return pcmToUlaw(resample(wavToPcm(w), w.rate, 8000));
 }
@@ -372,7 +372,7 @@ export function wavToUlaw8k(wavFile: Buffer): Buffer {
 /** Any WAV → 8 kHz PCM16 WAV (what Twilio's <Play> handles without surprises). */
 export function wavTo8k(wavFile: Buffer): Buffer {
   const w = parseWav(wavFile);
-  if (!w) throw new Error('Keine WAV-Datei');
+  if (!w) throw new Error('Not a WAV file');
   return wavFromPcm(resample(wavToPcm(w), w.rate, 8000), 8000);
 }
 

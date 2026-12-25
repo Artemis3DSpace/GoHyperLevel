@@ -4,7 +4,7 @@ import { ALWAYS_VISIBLE, MODULE_IDS } from '../services/appearance-model.js';
 import { PROMOTE_DAYS } from '../services/areas-model.js';
 
 /**
- * Einfach-Modus: how often each person opens which menu area, so areas under "Mehr" that someone really uses move into
+ * Einfach-Modus: how often each person opens which menu area, so areas under "More" that someone really uses move into
  * their menu at the next session start (web/src/areas/adaptive.ts, server/services/areas-model.ts → promotedFrom).
  * Per person (not per sub-account), one row per area and day, kept for 60 days. It follows the person across devices.
  *
@@ -31,13 +31,13 @@ export const navUsageModule: Module = {
   register(app) {
     const { router, db } = app;
 
-    router.get('/api/nav/usage', 'user', (ctx) => {
+    router.get('/api/nav/usage', 'user', async (ctx) => {
       const since = day(new Date(Date.now() - (PROMOTE_DAYS - 1) * 864e5));
-      const rows = db.all<{ route: string; n: number }>('SELECT route, SUM(n) AS n FROM nav_usage WHERE user_id = ? AND day >= ? GROUP BY route', ctx.user!.id, since);
+      const rows = (await db.all<{ route: string; n: number }>('SELECT route, SUM(n) AS n FROM nav_usage WHERE user_id = ? AND day >= ? GROUP BY route', ctx.user!.id, since));
       return { usage: Object.fromEntries(rows.map((r) => [r.route, Number(r.n)])), days: PROMOTE_DAYS };
     });
 
-    router.post('/api/nav/usage', 'user', (ctx) => {
+    router.post('/api/nav/usage', 'user', async (ctx) => {
       const visits = ctx.body?.visits;
       if (!visits || typeof visits !== 'object' || Array.isArray(visits)) throw bad('visits als Objekt { Bereich: Anzahl }');
       const today = day();
@@ -46,10 +46,10 @@ export const navUsageModule: Module = {
         const n = Math.min(50, Math.max(0, Math.floor(Number(raw) || 0)));
         // Unknown areas (a plugin page, a typo) are ignored, not an error.
         if (!n || !AREAS.has(route)) continue;
-        db.run('INSERT INTO nav_usage (user_id, route, day, n) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, route, day) DO UPDATE SET n = MIN(n + excluded.n, 500)', ctx.user!.id, route, today, n);
+        await db.run('INSERT INTO nav_usage (user_id, route, day, n) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, route, day) DO UPDATE SET n = LEAST(nav_usage.n + excluded.n, 500)', ctx.user!.id, route, today, n);
         saved++;
       }
-      db.run('DELETE FROM nav_usage WHERE user_id = ? AND day < ?', ctx.user!.id, day(new Date(Date.now() - KEEP_DAYS * 864e5)));
+      await db.run('DELETE FROM nav_usage WHERE user_id = ? AND day < ?', ctx.user!.id, day(new Date(Date.now() - KEEP_DAYS * 864e5)));
       return { ok: true, saved };
     });
   },

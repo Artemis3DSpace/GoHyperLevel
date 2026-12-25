@@ -163,17 +163,17 @@ export function flowActions(app: App): ActionDef[] {
       ],
       sample: { name: 'Subject test', variants: [{ name: 'A', weight: 50 }, { name: 'B', weight: 50 }], sticky: true },
     },
-    run: (run, step, _vars, fc) => {
+    run: async (run, step, _vars, fc) => {
       const variants: { name: string; weight: number }[] = (Array.isArray(step.variants) ? step.variants : []).slice(0, MAX_VARIANTS).map((v: any, i: number) => ({ name: String(v?.name || String.fromCharCode(65 + i)).slice(0, 40), weight: Math.max(0, Number(v?.weight) || 0) }));
       if (variants.length < 2) throw new Error('A split test needs at least two paths');
       const store = { ...(run.vars._split ?? {}) } as Record<string, number>;
       let index = store[step.id];
       if (index === undefined || index >= variants.length) {
-        const prior = !fc.dry && step.sticky !== false ? db.get<{ variant: number }>('SELECT variant FROM wfx_split WHERE workflow_id = ? AND step_id = ? AND contact_id = ? ORDER BY created_at DESC LIMIT 1', run.workflow_id, step.id, run.contact_id) : undefined;
+        const prior = !fc.dry && step.sticky !== false ? (await db.get<{ variant: number }>('SELECT variant FROM wfx_split WHERE workflow_id = ? AND step_id = ? AND contact_id = ? ORDER BY created_at DESC LIMIT 1', run.workflow_id, step.id, run.contact_id)) : undefined;
         const rnd: () => number = app.services.wfxRandom ?? Math.random;
         index = prior && prior.variant < variants.length ? prior.variant : pickVariant(variants.map((v) => v.weight), step.sticky !== false && !fc.dry ? stableRandom(`${run.workflow_id}:${step.id}:${run.contact_id}`) : rnd());
         store[step.id] = index;
-        if (!fc.dry) db.run('INSERT OR IGNORE INTO wfx_split (id, workflow_id, step_id, run_id, contact_id, variant, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId(), run.workflow_id, step.id, run.id, run.contact_id, index, variants[index].name, now());
+        if (!fc.dry) await db.run('INSERT OR IGNORE INTO wfx_split (id, workflow_id, step_id, run_id, contact_id, variant, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId(), run.workflow_id, step.id, run.id, run.contact_id, index, variants[index].name, now());
       }
       const total = variants.reduce((a, v) => a + v.weight, 0) || 1;
       const varName = /^[A-Za-z_]\w{0,40}$/.test(String(step.var_name ?? '')) ? String(step.var_name) : 'split';
@@ -245,20 +245,20 @@ export function flowActions(app: App): ActionDef[] {
       ],
       sample: { batch_size: 20, every: 1, unit: 'hours' },
     },
-    run: (run, step, _vars, fc) => {
+    run: async (run, step, _vars, fc) => {
       const batch = Math.min(100_000, Math.max(1, Math.floor(Number(step.batch_size) || 10)));
       const ms = Math.max(60_000, intervalMs(step.every ?? 1, step.unit ?? 'hours'));
       const t = nowMs();
       let slot = t;
       if (!fc.dry) {
-        db.tx(() => {
-          const last = db.get<{ slot_at: string; used: number }>('SELECT slot_at, used FROM wfx_drip WHERE workflow_id = ? AND step_id = ? ORDER BY slot_at DESC LIMIT 1', run.workflow_id, step.id);
+        await db.tx(async () => {
+          const last = (await db.get<{ slot_at: string; used: number }>('SELECT slot_at, used FROM wfx_drip WHERE workflow_id = ? AND step_id = ? ORDER BY slot_at DESC LIMIT 1', run.workflow_id, step.id));
           const d = dripSlot(last, batch, ms, t);
           slot = d.slot;
           const at = new Date(slot).toISOString();
-          if (d.fresh) db.run('INSERT OR REPLACE INTO wfx_drip (workflow_id, step_id, slot_at, used) VALUES (?, ?, ?, 1)', run.workflow_id, step.id, at);
-          else db.run('UPDATE wfx_drip SET used = used + 1 WHERE workflow_id = ? AND step_id = ? AND slot_at = ?', run.workflow_id, step.id, at);
-          db.run('DELETE FROM wfx_drip WHERE workflow_id = ? AND step_id = ? AND slot_at < ?', run.workflow_id, step.id, new Date(t - 7 * 864e5).toISOString());
+          if (d.fresh) await db.run('INSERT INTO wfx_drip (workflow_id, step_id, slot_at, used) VALUES (?, ?, ?, 1) ON CONFLICT (workflow_id, step_id, slot_at) DO UPDATE SET used = 1', run.workflow_id, step.id, at);
+          else await db.run('UPDATE wfx_drip SET used = used + 1 WHERE workflow_id = ? AND step_id = ? AND slot_at = ?', run.workflow_id, step.id, at);
+          await db.run('DELETE FROM wfx_drip WHERE workflow_id = ? AND step_id = ? AND slot_at < ?', run.workflow_id, step.id, new Date(t - 7 * 864e5).toISOString());
         });
       }
       return slot > t ? { result: `Wait until ${new Date(slot).toISOString()} (release in batches of ${batch})`, wait_until: new Date(slot).toISOString(), output: { slot: new Date(slot).toISOString() } } : { result: 'Approved immediately' };
@@ -331,8 +331,8 @@ export function flowActions(app: App): ActionDef[] {
       ],
       sample: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '09:00', to: '17:00' },
     },
-    run: (run, step) => {
-      const tz = tzOrDefault(step.tz || tzOf(app, run.location_id));
+    run: async (run, step) => {
+      const tz = tzOrDefault(step.tz || (await tzOf(app, run.location_id)));
       let at: Date | null;
       try {
         at = nextInWindow(new Date(nowMs()), { days: Array.isArray(step.days) ? step.days : undefined, from: step.from || '09:00', to: step.to || '17:00', holidays: String(step.holidays ?? '').split(/[\s,;]+/).filter(Boolean) }, tz);
@@ -367,8 +367,8 @@ export function flowActions(app: App): ActionDef[] {
       ],
       sample: { field: 'date_of_birth', direction: 'before', amount: 3, unit: 'days', time: '09:00', yearly: true },
     },
-    run: (run, step, vars) => {
-      const tz = tzOf(app, run.location_id);
+    run: async (run, step, vars) => {
+      const tz = (await tzOf(app, run.location_id));
       const raw = readPath(vars, requireText(step.field, 'Date field'));
       const base = parseDate(raw, tz);
       if (!base) {
@@ -430,7 +430,7 @@ export function flowActions(app: App): ActionDef[] {
       provides: ['var.replied'],
       sample: { timeout_amount: 2, timeout_unit: 'days' },
     },
-    run: (run, step, _vars, fc) => {
+    run: async (run, step, _vars, fc) => {
       const states = waitState(run, step.id);
       const t = nowMs();
       const since = states[step.id] ?? new Date(t).toISOString();
@@ -438,7 +438,7 @@ export function flowActions(app: App): ActionDef[] {
         const { [step.id]: _d, ...rest } = states;
         return rest;
       };
-      const hit = fc.dry ? undefined : db.get('SELECT id FROM messages WHERE contact_id = ? AND location_id = ? AND direction = ? AND created_at > ?' + (step.channel ? ' AND channel = ?' : '') + ' LIMIT 1', run.contact_id, run.location_id, 'in', since, ...(step.channel ? [String(step.channel)] : []));
+      const hit = fc.dry ? undefined : (await db.get('SELECT id FROM messages WHERE contact_id = ? AND location_id = ? AND direction = ? AND created_at > ?' + (step.channel ? ' AND channel = ?' : '') + ' LIMIT 1', run.contact_id, run.location_id, 'in', since, ...(step.channel ? [String(step.channel)] : [])));
       if (hit) return { result: 'Reply received', vars: { replied: true, _waits: clear() }, ...(step.on_reply === 'end' ? { end: true } : {}) };
       const limit = intervalMs(step.timeout_amount ?? 2, step.timeout_unit ?? 'days');
       if (limit && t - Date.parse(since) >= limit) return { result: 'No response within the time limit', vars: { replied: false, _waits: clear() } };

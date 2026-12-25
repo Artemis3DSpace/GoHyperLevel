@@ -7,7 +7,7 @@ import { BUILTIN_ACTION_META } from './wfx-catalog.js';
 /**
  * Error handling of workflows: what happens when a step fails.
  *
- * - Per step `continue_on_error`: "Fehler ignorieren und weiter" – the error is logged (marked ignored), the run goes on even when the
+ * - Per step `continue_on_error`: "Ignore errors and go on" – the error is logged (marked ignored), the run goes on even when the
  *   workflow stops on errors, and nothing is reported.
  * - Per workflow (`settings`): `on_error_workflow_id` starts another workflow for the same contact, `error_bell` sends a push notification
  *   ("Glocke") and `error_email` an e-mail to the team – each with the failing step and its message. Once per run and failing moment.
@@ -27,13 +27,13 @@ export interface ErrorSettings {
 const bool = (v: unknown) => v === true || v === 'true' || v === 1;
 
 /** Validates the error keys of a workflow's settings (only those present). `prev` = the stored settings: an unchanged, now missing handler is dropped instead of refused. */
-export function cleanErrorSettings(app: App, locationId: string, next: Record<string, any>, prev: Record<string, any> = {}, selfId?: string): Record<string, any> {
+export async function cleanErrorSettings(app: App, locationId: string, next: Record<string, any>, prev: Record<string, any> = {}, selfId?: string): Promise<Record<string, any>> {
   const out = { ...next };
   if ('on_error_workflow_id' in next) {
     const wid = String(next.on_error_workflow_id ?? '').trim();
     if (!wid) out.on_error_workflow_id = '';
     else {
-      const exists = !!app.db.get('SELECT 1 FROM workflows WHERE id = ? AND location_id = ?', wid, locationId);
+      const exists = !!(await app.db.get('SELECT 1 FROM workflows WHERE id = ? AND location_id = ?', wid, locationId));
       if (wid === selfId) throw bad('A workflow cannot be its own error workflow');
       if (!exists) {
         if (wid === prev.on_error_workflow_id) out.on_error_workflow_id = '';
@@ -80,10 +80,10 @@ export function reportStepError(app: App, run: { id: string; location_id: string
 
 /** Repeats a stopped run from the step that failed. Throws German 4xx errors when it cannot. */
 export async function retryRun(app: App, locationId: string, runId: string, processRun: (app: App, id: string) => Promise<void>): Promise<{ id: string; status: string }> {
-  const run = parseJson(app.db.get<any>('SELECT * FROM workflow_runs WHERE id = ? AND location_id = ?', runId, locationId), ['cursor', 'log', 'vars']);
+  const run = parseJson((await app.db.get<any>('SELECT * FROM workflow_runs WHERE id = ? AND location_id = ?', runId, locationId)), ['cursor', 'log', 'vars']);
   if (!run) throw new HttpError(404, 'Run not found');
   if (run.status !== 'failed') throw bad('Only halted (failed) runs can be retried');
-  const wf = app.db.get<any>('SELECT id, status, steps FROM workflows WHERE id = ? AND location_id = ?', run.workflow_id, locationId);
+  const wf = (await app.db.get<any>('SELECT id, status, steps FROM workflows WHERE id = ? AND location_id = ?', run.workflow_id, locationId));
   if (!wf) throw new HttpError(404, 'Workflow not found');
   if (wf.status !== 'active') throw bad('The workflow is not active – activate it first, then retry');
   const log: any[] = Array.isArray(run.log) ? run.log : [];
@@ -93,8 +93,8 @@ export async function retryRun(app: App, locationId: string, runId: string, proc
   vars._steps = 0;
   delete vars._err_reported;
   log.push({ at: now(), step: failed?.step ?? '', type: 'retry', result: `Retried from failed step${failed?.type ? ` (${failed.type})` : ''}` });
-  app.db.update('workflow_runs', run.id, { status: 'active', vars, log: log.slice(-200), next_run_at: null, updated_at: now() });
+  await app.db.update('workflow_runs', run.id, { status: 'active', vars, log: log.slice(-200), next_run_at: null, updated_at: now() });
   await processRun(app, run.id);
-  const after = app.db.get<{ status: string }>('SELECT status FROM workflow_runs WHERE id = ?', run.id);
+  const after = (await app.db.get<{ status: string }>('SELECT status FROM workflow_runs WHERE id = ?', run.id));
   return { id: run.id, status: after?.status ?? 'unknown' };
 }

@@ -73,7 +73,7 @@ beforeAll(async () => {
 beforeEach(() => {
   events.length = 0;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('project budgets', () => {
   it('fires each threshold once – notification, audit line, workflow – and re-arms after the use drops', async () => {
@@ -91,20 +91,20 @@ describe('project budgets', () => {
     await settle(t);
     expect(events.map((e) => [e.kind, e.threshold])).toEqual([['hours', 80]]);
     expect(events[0]).toMatchObject({ contactId, projectId: proj.id, percent: 85, used: 8.5, budget: 10 });
-    const notes = t.app.db.all<any>(`SELECT * FROM pm_notifications WHERE kind = 'budget' AND project_id = ?`, proj.id);
+    const notes = (await t.app.db.all<any>(`SELECT * FROM pm_notifications WHERE kind = 'budget' AND project_id = ?`, proj.id));
     expect(notes.length).toBeGreaterThan(0);
     expect(notes[0]).toMatchObject({ link: `/app/pm/${proj.id}` });
     expect(notes[0].title).toContain('85 % der Stunden');
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'pm.budget.threshold' AND entity_id = ?`, proj.id).n).toBe(1);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'pm.budget.threshold' AND entity_id = ?`, proj.id)).n).toBe(1);
 
     await log(proj.id, 30); // 90 %: nothing new
     await settle(t);
     expect(events).toHaveLength(1);
-    expect(t.app.services.pmCosting.checkAll()).toBe(0);
+    expect(await t.app.services.pmCosting.checkAll()).toBe(0);
     await log(proj.id, 60); // 100 %
     await settle(t);
     expect(events.map((e) => e.threshold)).toEqual([80, 100]);
-    expect(t.app.db.get<any>('SELECT tags FROM contacts WHERE id = ?', contactId).tags).toContain('budget-voll');
+    expect((await t.app.db.get<any>('SELECT tags FROM contacts WHERE id = ?', contactId)).tags).toContain('budget-voll');
     await log(proj.id, 60); // 110 %: both fired already
     await settle(t);
     expect(events).toHaveLength(2);
@@ -164,13 +164,13 @@ describe('retainers', () => {
     const c2 = await api().post(`/api/pm/billing/retainers/${ret.data.id}/close`, {});
     expect(c2.status, JSON.stringify(c2.data)).toBe(200);
     expect(c2.data.period).toMatchObject({ month: M1, carry_in_hours: 4, available_hours: 14, used_hours: 15, overage_hours: 1, carry_out_hours: 0, entries: 2 });
-    const inv = t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', c2.data.invoice.id);
+    const inv = (await t.app.db.get<any>('SELECT * FROM invoices WHERE id = ?', c2.data.invoice.id));
     expect(inv).toMatchObject({ status: 'draft', contact_id: contactId, subtotal_cents: 109000 });
     const items = JSON.parse(inv.items);
     expect(items.map((i: any) => [i.qty, i.price_cents])).toEqual([[1, 100000], [1, 9000]]);
     expect(items[0].name).toContain('Retainer „Wartung“');
     expect(items[1]).toMatchObject({ unit: 'HUR' });
-    const billed = t.app.db.all<any>('SELECT invoice_id FROM pm_time_entries WHERE project_id = ? ORDER BY started_at', proj.id).map((e) => e.invoice_id);
+    const billed = (await t.app.db.all<any>('SELECT invoice_id FROM pm_time_entries WHERE project_id = ? ORDER BY started_at', proj.id)).map((e) => e.invoice_id);
     expect(billed).toEqual([c1.data.invoice.id, c2.data.invoice.id, c2.data.invoice.id, null]);
     // the running month cannot be closed; the time is not billable by the hour twice
     expect((await api().post(`/api/pm/billing/retainers/${ret.data.id}/close`, {})).status).toBe(409);
@@ -196,10 +196,10 @@ describe('retainers', () => {
     const r = await api().post(`/api/pm/billing/retainers/${ret.id}/close`, {});
     expect(r.status).toBe(409);
     expect(r.data.error).toContain('nicht freigegeben');
-    expect(t.app.services.pmRetainers.autoClose()).toBe(0);
+    expect(await t.app.services.pmRetainers.autoClose()).toBe(0);
     await api().put('/api/pm/settings', { approval_required: false });
-    expect(t.app.services.pmRetainers.autoClose()).toBe(1);
-    expect(t.app.db.get<any>('SELECT used_hours FROM pm_retainer_periods WHERE retainer_id = ?', ret.id).used_hours).toBe(2);
+    expect(await t.app.services.pmRetainers.autoClose()).toBe(1);
+    expect((await t.app.db.get<any>('SELECT used_hours FROM pm_retainer_periods WHERE retainer_id = ?', ret.id)).used_hours).toBe(2);
   });
 });
 
@@ -259,7 +259,7 @@ describe('permissions and isolation', () => {
   it('links a receipt of the bookkeeping once, at its net amount', async () => {
     const proj = await project({ name: 'Beleg-Projekt' });
     const at = new Date().toISOString();
-    t.app.db.run(`INSERT INTO acc_receipts (id, location_id, status, supplier, invoice_no, invoice_date, net_cents, gross_cents, created_at, updated_at) VALUES ('rcpt1', ?, 'review', 'Druckerei Muster', 'R-77', ?, 12000, 14280, ?, ?)`, p.A, day(-4), at, at);
+    await t.app.db.run(`INSERT INTO acc_receipts (id, location_id, status, supplier, invoice_no, invoice_date, net_cents, gross_cents, created_at, updated_at) VALUES ('rcpt1', ?, 'review', 'Druckerei Muster', 'R-77', ?, 12000, 14280, ?, ?)`, p.A, day(-4), at, at);
     const list = (await api().get('/api/pm/billing/receipts?q=Druck')).data.receipts;
     expect(list.map((r: any) => r.id)).toContain('rcpt1');
     const c = await api().post('/api/pm/billing/costs', { project_id: proj.id, receipt_id: 'rcpt1' });

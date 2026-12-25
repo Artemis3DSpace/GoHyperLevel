@@ -14,7 +14,7 @@ let fake: MailFake;
 let locA = '';
 let mb = '';
 const me = () => fake.ms.boxes.me;
-const conv = (email: string) => t.app.db.get(`SELECT v.* FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE v.location_id = ? AND c.email = ?`, locA, email);
+const conv = async (email: string) => (await t.app.db.get(`SELECT v.* FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE v.location_id = ? AND c.email = ?`, locA, email));
 const flush = () => t.app.services.mailbox.flush(mb);
 const remote = (id: string) => me().messages.get(id);
 
@@ -45,9 +45,9 @@ describe('connecting an Outlook mailbox', () => {
     expect(back.headers.get('location')).toMatch(/oauth=ok&provider=microsoft&mailbox=/);
     mb = new URLSearchParams(back.headers.get('location')!.split('?')[1]).get('mailbox')!;
     await settle(t, mb);
-    const row = box(t, mb);
+    const row = (await box(t, mb));
     expect(row).toMatchObject({ provider: 'microsoft', address: 'inhaber@firma.example', access: 'full', scope: 'location', shared_address: '' });
-    const conn = t.app.db.get('SELECT * FROM oauth_connections WHERE id = ?', row.connection_id)!;
+    const conn = (await t.app.db.get('SELECT * FROM oauth_connections WHERE id = ?', row.connection_id))!;
     expect(openSecret(t.app, conn.refresh_token)).toBe('ms-refresh-1');
   });
 
@@ -59,7 +59,7 @@ describe('connecting an Outlook mailbox', () => {
     const bad = await connect(t, fake, { provider: 'microsoft', access: 'full', shared_address: 'fremd@firma.example' });
     expect(bad.query.get('oauth')).toBe('error');
     expect(bad.query.get('msg')).toMatch(/Kein Zugriff auf das gemeinsame Postfach fremd@firma.example/);
-    expect(t.app.db.all('SELECT id FROM mailboxes')).toHaveLength(1);
+    expect((await t.app.db.all('SELECT id FROM mailboxes'))).toHaveLength(1);
   });
 
   it('refuses when the mail permission was not granted', async () => {
@@ -67,13 +67,13 @@ describe('connecting an Outlook mailbox', () => {
     const r = await connect(t, fake, { provider: 'microsoft', access: 'readonly', name: 'x' });
     fake.ms.grantScope = undefined;
     expect(r.query.get('msg')).toMatch(/Berechtigungen für E-Mails erlauben \(lesen\)/);
-    expect(t.app.db.all('SELECT id FROM mailboxes')).toHaveLength(1);
+    expect((await t.app.db.all('SELECT id FROM mailboxes'))).toHaveLength(1);
   });
 });
 
 describe('first import with delta queries', () => {
-  it('imports inbox, archive, sent items and drafts of the window – not older mail and not sub-folders', () => {
-    const subjects = msgs(t, 'location_id = ?', locA).map((m: any) => m.subject).sort();
+  it('imports inbox, archive, sent items and drafts of the window – not older mail and not sub-folders', async () => {
+    const subjects = (await msgs(t, 'location_id = ?', locA)).map((m: any) => m.subject).sort();
     expect(subjects).toEqual(['Angebot Küche', 'Archivierte Anfrage', 'Entwurf an Emil', 'Rechnung', 'Unser Angebot']);
   });
 
@@ -89,8 +89,8 @@ describe('first import with delta queries', () => {
     expect(req.headers.prefer).toContain('outlook.body-content-type="text"');
   });
 
-  it('keeps folder, categories, flags, thread and attachments; drafts stay drafts', () => {
-    const rows = maps(t, mb);
+  it('keeps folder, categories, flags, thread and attachments; drafts stay drafts', async () => {
+    const rows = (await maps(t, mb));
     const by = (id: string) => rows.find((r) => r.remote_id === id)!;
     expect(by('o1')).toMatchObject({ folder: 'inbox', unread: 1, thread_id: 'c-anna', internet_id: 'o1@outlook.example', folder_id: 'AAinbox' });
     expect(by('o1').attachments).toEqual([expect.objectContaining({ name: 'plan.pdf', type: 'application/pdf', size: 4 })]);
@@ -98,9 +98,9 @@ describe('first import with delta queries', () => {
     expect(by('o3').folder).toBe('archive');
     expect(by('o4').folder).toBe('sent');
     expect(by('o5')).toMatchObject({ folder: 'drafts' });
-    expect(msgs(t, 'subject = ?', 'Entwurf an Emil')[0]).toMatchObject({ status: 'draft', direction: 'out' });
-    expect(msgs(t, 'subject = ?', 'Unser Angebot')[0]).toMatchObject({ status: 'sent', direction: 'out' });
-    expect(conv('anna@kunde.example')).toMatchObject({ unread: 1 });
+    expect((await msgs(t, 'subject = ?', 'Entwurf an Emil'))[0]).toMatchObject({ status: 'draft', direction: 'out' });
+    expect((await msgs(t, 'subject = ?', 'Unser Angebot'))[0]).toMatchObject({ status: 'sent', direction: 'out' });
+    expect((await conv('anna@kunde.example'))).toMatchObject({ unread: 1 });
   });
 
   it('offers the folders and categories to choose from; choosing another folder reads it', async () => {
@@ -112,11 +112,11 @@ describe('first import with delta queries', () => {
     expect(r.labels.map((l: any) => l.name)).toEqual(['Wichtig', 'Angebot']);
     const patched = await t.api.patch(`/api/mailboxes/${mb}`, { folders: ['AAinbox', 'AAsent', 'AAdrafts', 'AAarchive', 'AAkunden'] });
     expect(patched.data.folders).toHaveLength(5);
-    expect(box(t, mb).sync_due).toBe(1);
+    expect((await box(t, mb)).sync_due).toBe(1);
     await syncNow(t, mb);
-    expect(msgs(t, 'subject = ?', 'Im Unterordner')).toHaveLength(1);
+    expect((await msgs(t, 'subject = ?', 'Im Unterordner'))).toHaveLength(1);
     // Known mail is recognised, not duplicated.
-    expect(msgs(t, 'subject = ?', 'Angebot Küche')).toHaveLength(1);
+    expect((await msgs(t, 'subject = ?', 'Angebot Küche'))).toHaveLength(1);
   });
 });
 
@@ -130,9 +130,9 @@ describe('incremental sync with delta links', () => {
     fake.graph.touch(me(), o1);
     const r = await syncNow(t, mb);
     expect(r.created).toBe(1);
-    expect(msgs(t, 'subject = ?', 'Neu per Delta')).toHaveLength(1);
-    expect(maps(t, mb).find((x) => x.remote_id === 'o1')).toMatchObject({ unread: 0, starred: 1, labels: ['Angebot'] });
-    expect(conv('anna@kunde.example')).toMatchObject({ unread: 0, starred: 1 });
+    expect((await msgs(t, 'subject = ?', 'Neu per Delta'))).toHaveLength(1);
+    expect((await maps(t, mb)).find((x) => x.remote_id === 'o1')).toMatchObject({ unread: 0, starred: 1, labels: ['Angebot'] });
+    expect((await conv('anna@kunde.example'))).toMatchObject({ unread: 0, starred: 1 });
   });
 
   it('a move to another folder is not a deletion; a real deletion keeps the history; a deleted draft disappears', async () => {
@@ -141,27 +141,27 @@ describe('incremental sync with delta links', () => {
     fake.graph.remove(me(), remote('o5'));
     const r = await syncNow(t, mb);
     expect(r.deleted).toBe(2);
-    expect(maps(t, mb).find((x) => x.remote_id === 'o6')).toMatchObject({ folder: 'archive', folder_id: 'AAarchive' });
-    expect(maps(t, mb).find((x) => x.remote_id === 'o2')!.folder).toBe('deleted');
-    expect(msgs(t, 'subject = ?', 'Rechnung')).toHaveLength(1);
-    expect(msgs(t, 'subject = ?', 'Neu per Delta')).toHaveLength(1);
-    expect(msgs(t, 'subject = ?', 'Entwurf an Emil')).toHaveLength(0);
+    expect((await maps(t, mb)).find((x) => x.remote_id === 'o6')).toMatchObject({ folder: 'archive', folder_id: 'AAarchive' });
+    expect((await maps(t, mb)).find((x) => x.remote_id === 'o2')!.folder).toBe('deleted');
+    expect((await msgs(t, 'subject = ?', 'Rechnung'))).toHaveLength(1);
+    expect((await msgs(t, 'subject = ?', 'Neu per Delta'))).toHaveLength(1);
+    expect((await msgs(t, 'subject = ?', 'Entwurf an Emil'))).toHaveLength(0);
   });
 
   it('starts that folder over when the delta window expired (410), without duplicates', async () => {
-    const before = msgs(t, 'location_id = ?', locA).length;
+    const before = (await msgs(t, 'location_id = ?', locA)).length;
     fake.graph.add('me', { id: 'o7', from: 'Hans <hans@kunde.example>', subject: 'Nach 410' });
     me().expireDelta = true;
     const r = await syncNow(t, mb).finally(() => (me().expireDelta = false));
-    expect(msgs(t, 'subject = ?', 'Nach 410')).toHaveLength(1);
-    expect(msgs(t, 'location_id = ?', locA)).toHaveLength(before + 1);
+    expect((await msgs(t, 'subject = ?', 'Nach 410'))).toHaveLength(1);
+    expect((await msgs(t, 'location_id = ?', locA))).toHaveLength(before + 1);
     expect(r.more).toBe(false);
   });
 });
 
 describe('flags, archive and categories in both directions', () => {
   it('read, unread and star reach Outlook', async () => {
-    const hans = conv('hans@kunde.example')!;
+    const hans = (await conv('hans@kunde.example'))!;
     await t.api.get(`/api/conversations/${hans.id}/messages`);
     await flush();
     expect(remote('o7').isRead).toBe(true);
@@ -175,21 +175,21 @@ describe('flags, archive and categories in both directions', () => {
   });
 
   it('archive moves the message into the Archive folder (same id) and back into the inbox', async () => {
-    const hans = conv('hans@kunde.example')!;
+    const hans = (await conv('hans@kunde.example'))!;
     const r = await t.api.post(`/api/mail/conversations/${hans.id}/archive`, { archive: true });
     expect(r.data).toMatchObject({ ok: true, changed: 1, pending: 0 });
     expect(remote('o7').parentFolderId).toBe('AAarchive');
-    expect(maps(t, mb).find((x) => x.remote_id === 'o7')!.folder).toBe('archive');
+    expect((await maps(t, mb)).find((x) => x.remote_id === 'o7')!.folder).toBe('archive');
     // The next sync sees the message in the archive folder (not as deleted from the inbox).
     await syncNow(t, mb);
-    expect(maps(t, mb).find((x) => x.remote_id === 'o7')).toMatchObject({ folder: 'archive', folder_id: 'AAarchive' });
-    expect(msgs(t, 'subject = ?', 'Nach 410')).toHaveLength(1);
+    expect((await maps(t, mb)).find((x) => x.remote_id === 'o7')).toMatchObject({ folder: 'archive', folder_id: 'AAarchive' });
+    expect((await msgs(t, 'subject = ?', 'Nach 410'))).toHaveLength(1);
     await t.api.post(`/api/mail/conversations/${hans.id}/archive`, { archive: false });
     expect(remote('o7').parentFolderId).toBe('AAinbox');
   });
 
   it('categories are the labels', async () => {
-    const hans = conv('hans@kunde.example')!;
+    const hans = (await conv('hans@kunde.example'))!;
     await t.api.post(`/api/mail/conversations/${hans.id}/labels`, { add: ['Wichtig', 'Angebot'] });
     expect(remote('o7').categories.sort()).toEqual(['Angebot', 'Wichtig']);
     await t.api.post(`/api/mail/conversations/${hans.id}/labels`, { remove: ['Angebot'] });
@@ -200,23 +200,23 @@ describe('flags, archive and categories in both directions', () => {
   });
 
   it('keeps a change queued while Outlook is busy (429 with Retry-After) and delivers it later', async () => {
-    const hans = conv('hans@kunde.example')!;
+    const hans = (await conv('hans@kunde.example'))!;
     fake.ms.failures.push({ match: /PATCH me\/messages\/o7$/, status: 429, times: 1 });
     const r = await t.api.post(`/api/mail/conversations/${hans.id}/labels`, { add: ['Angebot'] });
     expect(r.data.pending).toBe(1);
-    const row = t.app.db.get('SELECT * FROM mailbox_outbox')!;
+    const row = (await t.app.db.get('SELECT * FROM mailbox_outbox'))!;
     expect(row.attempts).toBe(1);
     expect(Date.parse(row.next_attempt_at)).toBeGreaterThan(Date.now());
-    t.app.db.run('UPDATE mailbox_outbox SET next_attempt_at = NULL');
+    await t.app.db.run('UPDATE mailbox_outbox SET next_attempt_at = NULL');
     await flush();
     expect(remote('o7').categories).toContain('Angebot');
-    expect(t.app.db.all('SELECT * FROM mailbox_outbox')).toHaveLength(0);
+    expect((await t.app.db.all('SELECT * FROM mailbox_outbox'))).toHaveLength(0);
   });
 });
 
 describe('sending through Outlook', () => {
   it('answers with createReply so Outlook keeps the conversation; the sent copy is not imported twice', async () => {
-    const anna = conv('anna@kunde.example')!;
+    const anna = (await conv('anna@kunde.example'))!;
     await t.api.patch(`/api/mailboxes/${mb}`, { signature: 'Paul Muster' });
     const r = await t.api.post(`/api/mail/conversations/${anna.id}/reply`, { body: 'Gerne, anbei das Angebot.', attachments: [{ filename: 'angebot.pdf', content_base64: Buffer.from('ANGEBOT').toString('base64'), content_type: 'application/pdf' }] });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
@@ -228,14 +228,14 @@ describe('sending through Outlook', () => {
     expect(sent.body.content).toContain('Paul Muster');
     expect(sent.attachments).toEqual([{ name: 'angebot.pdf', size: 7 }]);
     expect(sent.toRecipients[0].emailAddress.address).toBe('anna@kunde.example');
-    const mine = msgs(t, 'conversation_id = ? AND direction = ?', anna.id, 'out');
+    const mine = (await msgs(t, 'conversation_id = ? AND direction = ?', anna.id, 'out'));
     expect(mine).toHaveLength(1);
-    expect(maps(t, mb).find((x) => x.message_id === mine[0].id)).toMatchObject({ folder: 'sent', thread_id: 'c-anna' });
-    const before = msgs(t, 'location_id = ?', locA).length;
+    expect((await maps(t, mb)).find((x) => x.message_id === mine[0].id)).toMatchObject({ folder: 'sent', thread_id: 'c-anna' });
+    const before = (await msgs(t, 'location_id = ?', locA)).length;
     await syncNow(t, mb);
-    expect(msgs(t, 'location_id = ?', locA)).toHaveLength(before);
-    expect(maps(t, mb).filter((x) => x.message_id === mine[0].id)).toHaveLength(1);
-    expect(maps(t, mb).find((x) => x.message_id === mine[0].id)!.folder).toBe('sent');
+    expect((await msgs(t, 'location_id = ?', locA))).toHaveLength(before);
+    expect((await maps(t, mb)).filter((x) => x.message_id === mine[0].id)).toHaveLength(1);
+    expect((await maps(t, mb)).find((x) => x.message_id === mine[0].id)!.folder).toBe('sent');
   });
 
   it('puts big attachments through an upload session without the bearer token', async () => {
@@ -254,12 +254,12 @@ describe('sending through Outlook', () => {
     const c = await connect(t, fake, { provider: 'microsoft', access: 'full', shared_address: 'shared@firma.example', name: 'Team' });
     expect(c.query.get('oauth')).toBe('ok');
     await settle(t, c.id);
-    expect(box(t, c.id)).toMatchObject({ address: 'shared@firma.example', shared_address: 'shared@firma.example', name: 'Team' });
+    expect((await box(t, c.id))).toMatchObject({ address: 'shared@firma.example', shared_address: 'shared@firma.example', name: 'Team' });
     // The login that opens it is the person's own account.
-    expect(t.app.db.get('SELECT account_email FROM oauth_connections WHERE id = ?', box(t, c.id).connection_id)!.account_email).toBe('inhaber@firma.example');
+    expect((await t.app.db.get('SELECT account_email FROM oauth_connections WHERE id = ?', (await box(t, c.id)).connection_id))!.account_email).toBe('inhaber@firma.example');
     fake.graph.add('shared@firma.example', { id: 's1', from: 'Sven <sven@kunde.example>', subject: 'An das Team' });
     await syncNow(t, c.id);
-    expect(msgs(t, 'subject = ?', 'An das Team')).toHaveLength(1);
+    expect((await msgs(t, 'subject = ?', 'An das Team'))).toHaveLength(1);
     const r = await t.api.post('/api/mail/send', { mailbox_id: c.id, to: 'sven@kunde.example', subject: 'Antwort vom Team', body: 'Hallo Sven' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(fake.ms.boxes['shared@firma.example'].sent).toHaveLength(1);
@@ -279,65 +279,65 @@ describe('sending through Outlook', () => {
 
 describe('drafts', () => {
   let id = '';
-  const draft = () => maps(t, mb).find((x) => x.message_id === id)!;
+  const draft = async () => (await maps(t, mb)).find((x) => x.message_id === id)!;
 
   it('creates, changes and sends a draft that lives in Outlook', async () => {
     const r = await t.api.post('/api/mail/drafts', { mailbox_id: mb, to: 'gerd@kunde.example', subject: 'Entwurf eins', body: 'Version 1', signature: false });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     id = r.data.message_id;
-    expect(remote(draft().remote_id)).toMatchObject({ isDraft: true, subject: 'Entwurf eins' });
+    expect(remote((await draft()).remote_id)).toMatchObject({ isDraft: true, subject: 'Entwurf eins' });
     const u = await t.api.put(`/api/mail/drafts/${id}`, { to: 'gerd@kunde.example', subject: 'Entwurf zwei', body: 'Version 2', signature: false });
     expect(u.status, JSON.stringify(u.data)).toBe(200);
-    expect(remote(draft().remote_id).subject).toBe('Entwurf zwei');
-    expect(msgs(t, 'id = ?', id)).toMatchObject([{ status: 'draft', subject: 'Entwurf zwei' }]);
+    expect(remote((await draft()).remote_id).subject).toBe('Entwurf zwei');
+    expect((await msgs(t, 'id = ?', id))).toMatchObject([{ status: 'draft', subject: 'Entwurf zwei' }]);
     const s = await t.api.post(`/api/mail/drafts/${id}/send`, {});
     expect(s.data).toMatchObject({ status: 'sent', message_id: id });
-    expect(remote(draft().remote_id)).toMatchObject({ isDraft: false, parentFolderId: 'AAsent' });
-    expect(msgs(t, 'id = ?', id)[0].status).toBe('sent');
-    const before = msgs(t, 'location_id = ?', locA).length;
+    expect(remote((await draft()).remote_id)).toMatchObject({ isDraft: false, parentFolderId: 'AAsent' });
+    expect((await msgs(t, 'id = ?', id))[0].status).toBe('sent');
+    const before = (await msgs(t, 'location_id = ?', locA)).length;
     await syncNow(t, mb);
-    expect(msgs(t, 'location_id = ?', locA)).toHaveLength(before);
-    expect(draft()).toMatchObject({ folder: 'sent' });
+    expect((await msgs(t, 'location_id = ?', locA))).toHaveLength(before);
+    expect((await draft())).toMatchObject({ folder: 'sent' });
   });
 
   it('follows edits, sending and deleting in Outlook itself', async () => {
     fake.graph.add('me', { id: 'd1', draft: true, to: 'hella@kunde.example', subject: 'Aus Outlook', text: 'v1' });
     await syncNow(t, mb);
-    const m = msgs(t, 'subject = ?', 'Aus Outlook');
+    const m = (await msgs(t, 'subject = ?', 'Aus Outlook'));
     expect(m).toMatchObject([{ status: 'draft' }]);
     remote('d1').subject = 'Aus Outlook (bearbeitet)';
     remote('d1').body.content = 'v2';
     fake.graph.touch(me(), remote('d1'));
     await syncNow(t, mb);
-    expect(msgs(t, 'id = ?', m[0].id)).toMatchObject([{ subject: 'Aus Outlook (bearbeitet)', body: expect.stringContaining('v2') }]);
+    expect((await msgs(t, 'id = ?', m[0].id))).toMatchObject([{ subject: 'Aus Outlook (bearbeitet)', body: expect.stringContaining('v2') }]);
     // Sent in Outlook: same id moves to Sent Items.
     remote('d1').isDraft = false;
     fake.graph.move(me(), remote('d1'), 'AAsent');
     await syncNow(t, mb);
-    expect(msgs(t, 'id = ?', m[0].id)).toMatchObject([{ status: 'sent' }]);
-    expect(maps(t, mb).find((x) => x.remote_id === 'd1')).toMatchObject({ folder: 'sent' });
+    expect((await msgs(t, 'id = ?', m[0].id))).toMatchObject([{ status: 'sent' }]);
+    expect((await maps(t, mb)).find((x) => x.remote_id === 'd1')).toMatchObject({ folder: 'sent' });
     // Another draft deleted in Outlook.
     fake.graph.add('me', { id: 'd2', draft: true, to: 'ina@kunde.example', subject: 'Wird gelöscht' });
     await syncNow(t, mb);
-    expect(msgs(t, 'subject = ?', 'Wird gelöscht')).toHaveLength(1);
+    expect((await msgs(t, 'subject = ?', 'Wird gelöscht'))).toHaveLength(1);
     fake.graph.remove(me(), remote('d2'));
     await syncNow(t, mb);
-    expect(msgs(t, 'subject = ?', 'Wird gelöscht')).toHaveLength(0);
+    expect((await msgs(t, 'subject = ?', 'Wird gelöscht'))).toHaveLength(0);
   });
 
   it('deletes a draft in Outlook when it is discarded here', async () => {
     const r = await t.api.post('/api/mail/drafts', { mailbox_id: mb, to: 'jule@kunde.example', subject: 'Verwerfen', body: 'x' });
-    const rid = maps(t, mb).find((x) => x.message_id === r.data.message_id)!.remote_id;
+    const rid = (await maps(t, mb)).find((x) => x.message_id === r.data.message_id)!.remote_id;
     expect(remote(rid)).toBeTruthy();
     expect((await t.api.del(`/api/mail/drafts/${r.data.message_id}`)).data).toEqual({ ok: true });
     expect(remote(rid)).toBeUndefined();
-    expect(msgs(t, 'id = ?', r.data.message_id)).toHaveLength(0);
+    expect((await msgs(t, 'id = ?', r.data.message_id))).toHaveLength(0);
   });
 });
 
 describe('tokens', () => {
   it('refreshes by itself; a revoked grant turns the mailbox into "neu verbinden" and reconnecting fixes it', async () => {
-    t.app.db.run(`UPDATE oauth_connections SET expires_at = ? WHERE id = (SELECT connection_id FROM mailboxes WHERE id = ?)`, new Date(Date.now() - 1000).toISOString(), mb);
+    await t.app.db.run(`UPDATE oauth_connections SET expires_at = ? WHERE id = (SELECT connection_id FROM mailboxes WHERE id = ?)`, new Date(Date.now() - 1000).toISOString(), mb);
     const n = fake.ms.refreshCount;
     await syncNow(t, mb);
     expect(fake.ms.refreshCount).toBe(n + 1);
@@ -346,14 +346,14 @@ describe('tokens', () => {
     expect(refresh.body.scope).toBeUndefined();
     // The user revokes access in their Microsoft account.
     fake.ms.failRefresh = true;
-    t.app.db.run(`UPDATE oauth_connections SET expires_at = ? WHERE id = (SELECT connection_id FROM mailboxes WHERE id = ?)`, new Date(Date.now() - 1000).toISOString(), mb);
+    await t.app.db.run(`UPDATE oauth_connections SET expires_at = ? WHERE id = (SELECT connection_id FROM mailboxes WHERE id = ?)`, new Date(Date.now() - 1000).toISOString(), mb);
     await expect(syncNow(t, mb)).rejects.toThrow();
     const list = (await t.api.get('/api/mailboxes')).data.mailboxes.find((m: any) => m.id === mb);
     expect(list).toMatchObject({ status: 'reconnect', needs_reconnect: true });
     expect(list.last_error).toMatch(/neu verbinden/);
     // The background pass leaves it alone.
     const calls = fake.reqs.length;
-    t.app.db.run('UPDATE mailboxes SET next_sync_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), mb);
+    await t.app.db.run('UPDATE mailboxes SET next_sync_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), mb);
     await t.app.tick();
     expect(fake.reqs.length).toBe(calls);
     fake.ms.failRefresh = false;

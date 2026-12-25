@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Ctx, type User } from '../core/http.js';
 import { monthStart, withDefaults } from '../services/ai-context.js';
@@ -157,7 +158,7 @@ export const aiConnectionsModule: Module = {
       row?: any;
       implicit?: boolean;
     }
-    const implicit = (locId: string): Raw[] => {
+    const implicit = async (locId: string): Promise<Raw[]> => {
       const out: Raw[] = [];
       const base = (id: string, provider: 'anthropic' | 'openai', label: string, key: string, model: string, loc: string | null): Raw => ({
         id,
@@ -176,17 +177,17 @@ export const aiConnectionsModule: Module = {
         implicit: true,
       });
       try {
-        const ai = db.get('SELECT data, api_key FROM ai_settings WHERE location_id = ?', locId);
+        const ai = (await db.get('SELECT data, api_key FROM ai_settings WHERE location_id = ?', locId));
         const k = open(ai?.api_key);
         if (k) out.push(base('implicit:ai-anthropic', 'anthropic', 'Anthropic (from the AI assistant)', k, withDefaults(json(ai?.data, null)).model || CLAUDE_DEFAULT, locId));
       } catch {
         /* no KI-Assistent */
       }
       try {
-        const p = db.get('SELECT openai_model, openai_key FROM ai_provider_settings WHERE location_id = ?', locId);
+        const p = (await db.get('SELECT openai_model, openai_key FROM ai_provider_settings WHERE location_id = ?', locId));
         const k = open(p?.openai_key);
         if (k) out.push(base('implicit:ai-openai', 'openai', 'OpenAI (from the AI assistant)', k, p?.openai_model || OPENAI_DEFAULT, locId));
-        const a = json<any>(db.get('SELECT value FROM agency_settings WHERE key = ?', 'ai_provider')?.value, {});
+        const a = json<any>((await db.get('SELECT value FROM agency_settings WHERE key = ?', 'ai_provider'))?.value, {});
         const ak = open(a.openai_key);
         if (ak) out.push(base('implicit:agency-openai', 'openai', 'OpenAI (agency, AI tools)', ak, a.openai_model || OPENAI_DEFAULT, null));
       } catch {
@@ -218,11 +219,11 @@ export const aiConnectionsModule: Module = {
     });
 
     /** Connections a sub-account can use: its own first, then the agency's, then implicit ones. */
-    const rawFor = (locId: string, opts: { all?: boolean } = {}): Raw[] => {
-      const rows = db.all('SELECT * FROM ai_connections WHERE location_id = ? OR location_id IS NULL ORDER BY location_id IS NULL, created_at', locId).map(fromRow);
-      return [...rows, ...implicit(locId)].filter((c) => opts.all || c.enabled);
+    const rawFor = async (locId: string, opts: { all?: boolean } = {}): Promise<Raw[]> => {
+      const rows = (await db.all('SELECT * FROM ai_connections WHERE location_id = ? OR location_id IS NULL ORDER BY location_id IS NULL, created_at', locId)).map(fromRow);
+      return [...rows, ...(await implicit(locId))].filter((c) => opts.all || c.enabled);
     };
-    const routingOf = (scope: string): Routing => json(db.get('SELECT data FROM ai_routing WHERE scope = ?', scope)?.data, {});
+    const routingOf = async (scope: string): Promise<Routing> => json((await db.get('SELECT data FROM ai_routing WHERE scope = ?', scope))?.data, {});
 
     const modelFor = (c: Raw, cap: Capability, wanted?: string) => wanted || c.models[cap] || (cap === 'vision' ? c.models.text : '') || presetById(c.provider)?.models[cap]?.[0] || presetById(c.provider)?.models.text?.[0] || '';
     const toResolved = (c: Raw, cap: Capability, model?: string): Resolved => ({
@@ -241,29 +242,29 @@ export const aiConnectionsModule: Module = {
     });
 
     /** The connection (and model) for a capability or routing key in a sub-account. */
-    const resolve = (locId: string, key: string, connectionId?: string | null): Resolved | null => {
+    const resolve = async (locId: string, key: string, connectionId?: string | null): Promise<Resolved | null> => {
       const cap = capOf(key);
       if (!cap) return null;
-      const list = rawFor(locId);
+      const list = (await rawFor(locId));
       const has = (c: Raw) => c.capabilities.includes(cap) || (cap === 'vision' && c.capabilities.includes('text') && !!presetById(c.provider)?.capabilities.includes('vision'));
       if (connectionId) {
         const c = list.find((x) => x.id === connectionId);
         return c && has(c) ? toResolved(c, cap) : null;
       }
       const usage = isUsage(key) ? key : null;
-      const routed = (scope: string) => {
-        const r = usage ? routingOf(scope)[usage] : undefined;
+      const routed = async (scope: string) => {
+        const r = usage ? (await routingOf(scope))[usage] : undefined;
         // A sub-account may route to its own or an agency connection; the agency only to agency ones.
         const c = r && list.find((x) => x.id === r.connection_id && (scope === AGENCY ? !x.location_id || x.implicit : true));
         return c && has(c) ? toResolved(c, cap, r!.model) : null;
       };
       return (
-        routed(locId) ??
+        (await routed(locId)) ??
         (() => {
           const c = list.find((x) => x.location_id === locId && !x.implicit && has(x));
           return c ? toResolved(c, cap) : null;
         })() ??
-        routed(AGENCY) ??
+        (await routed(AGENCY)) ??
         (() => {
           const c = list.find((x) => !x.location_id && !x.implicit && has(x));
           return c ? toResolved(c, cap) : null;
@@ -279,10 +280,10 @@ export const aiConnectionsModule: Module = {
      * Ersatzmodelle after `primary` for a usage: the routing's fallback models (sub-account first, then agency – only when that routing
      * points at the primary's connection), else the provider's default order, then the sub-account's other text connections.
      */
-    const fallbackTargets = (locId: string, key: string, primary: Resolved): Resolved[] => {
+    const fallbackTargets = async (locId: string, key: string, primary: Resolved): Promise<Resolved[]> => {
       const usage = isUsage(key) ? key : null;
-      const route = usage ? [routingOf(locId)[usage], routingOf(AGENCY)[usage]].find((r) => r?.connection_id === primary.connectionId) : undefined;
-      const others = rawFor(locId)
+      const route = usage ? [(await routingOf(locId))[usage], (await routingOf(AGENCY))[usage]].find((r) => r?.connection_id === primary.connectionId) : undefined;
+      const others = (await rawFor(locId))
         .filter((c) => c.capabilities.includes('text') && c.id !== primary.connectionId)
         .map((c) => toResolved(c, 'text'))
         .filter((r) => r.wire === 'openai' || r.wire === 'anthropic');
@@ -298,11 +299,11 @@ export const aiConnectionsModule: Module = {
     };
 
     // --- usage per connection --------------------------------------------------------------------------------
-    const recordUsage = (connectionId: string, locId: string, usage: Usage, costMicros: number) => {
+    const recordUsage = async (connectionId: string, locId: string, usage: Usage, costMicros: number) => {
       try {
-        db.run(
+        await db.run(
           `INSERT INTO ai_connection_usage (connection_id, location_id, day, calls, input_tokens, output_tokens, cost_micros) VALUES (?, ?, ?, 1, ?, ?, ?)
-           ON CONFLICT(connection_id, location_id, day) DO UPDATE SET calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens, cost_micros = cost_micros + excluded.cost_micros`,
+           ON CONFLICT(connection_id, location_id, day) DO UPDATE SET calls = ai_connection_usage.calls + 1, input_tokens = ai_connection_usage.input_tokens + excluded.input_tokens, output_tokens = ai_connection_usage.output_tokens + excluded.output_tokens, cost_micros = ai_connection_usage.cost_micros + excluded.cost_micros`,
           connectionId,
           locId,
           now().slice(0, 10),
@@ -325,14 +326,14 @@ export const aiConnectionsModule: Module = {
       if (purpose && purpose.startsWith('werkstatt')) return ['werkstatt', 'text'];
       return purpose === 'summary' ? ['summary', 'text'] : ['text'];
     };
-    const textProvider = (locId: string, purpose?: string) => {
+    const textProvider = async (locId: string, purpose?: string) => {
       const scopes = [locId, AGENCY];
       let r: Resolved | null = null;
       for (const scope of scopes) {
         for (const u of chainFor(purpose)) {
-          const route = routingOf(scope)[u];
+          const route = (await routingOf(scope))[u];
           if (!route) continue;
-          r = resolve(locId, 'text', route.connection_id);
+          r = (await resolve(locId, 'text', route.connection_id));
           if (r) {
             if (route.model) r = { ...r, model: route.model };
             break;
@@ -346,18 +347,18 @@ export const aiConnectionsModule: Module = {
         provider: target.provider,
         label: target.label,
         model: target.model,
-        apiKey: target.apiKey || 'ohne-schluessel',
+        apiKey: target.apiKey || 'keyless',
         keySource: 'registry' as const,
         connectionId: target.connectionId,
         call: async (input: { system: { text: string; cache?: boolean }[]; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens: number; schema?: Record<string, unknown>; timeoutMs?: number; effort?: Effort; strictEffort?: boolean }) => {
           // Ersatzmodelle: a busy or broken model hands over to the next one (services/model-fallback.ts)
-          const chain = [target, ...fallbackTargets(locId, chainFor(purpose)[0] ?? 'text', target)];
+          const chain = [target, ...(await fallbackTargets(locId, chainFor(purpose)[0] ?? 'text', target))];
           let firstErr: unknown = null;
           for (let i = 0; i < chain.length; i++) {
             const cur = chain[i];
             try {
-              const out = await completeText(cur, input, fetchFor(cur), { baseUrl: app.baseUrl(), name: 'HyperLevel' });
-              recordUsage(cur.connectionId, locId, out.usage, out.costMicros);
+              const out = await completeText(cur, input, fetchFor(cur), { baseUrl: (await app.baseUrl()), name: 'HyperLevel' });
+              await recordUsage(cur.connectionId, locId, out.usage, out.costMicros);
               if (i > 0) console.info(`[ai-connections] Ersatzmodell hat geantwortet: ${targetLabel({ ...cur, model: out.model })} (statt ${targetLabel(target)})`);
               return out;
             } catch (e) {
@@ -383,10 +384,10 @@ export const aiConnectionsModule: Module = {
       return { models, details, total: all.details.length || all.models.length };
     };
     const models = async (connectionId: string, locId?: string, opts: { refresh?: boolean; q?: string } = {}) => {
-      const raw = locId ? rawFor(locId, { all: true }).find((c) => c.id === connectionId) : (() => {
-        const row = db.get('SELECT * FROM ai_connections WHERE id = ?', connectionId);
+      const raw = locId ? (await rawFor(locId, { all: true })).find((c) => c.id === connectionId) : (await (async () => {
+        const row = (await db.get('SELECT * FROM ai_connections WHERE id = ?', connectionId));
         return row ? fromRow(row) : undefined;
-      })();
+      })());
       if (!raw) throw notFound('Connection not found');
       const preset = presetById(raw.provider);
       const suggestions = [...new Set(Object.values(preset?.models ?? {}).flat())];
@@ -442,9 +443,9 @@ export const aiConnectionsModule: Module = {
         editable: mayEdit,
       };
     };
-    const list = (locId: string, capability?: string, user?: User): ConnectionInfo[] => {
+    const list = async (locId: string, capability?: string, user?: User): Promise<ConnectionInfo[]> => {
       const cap = capability ? capOf(capability) : null;
-      return rawFor(locId)
+      return (await rawFor(locId))
         .filter((c) => !cap || c.capabilities.includes(cap))
         .map((c) => info(c, user, cap));
     };
@@ -579,8 +580,8 @@ export const aiConnectionsModule: Module = {
     };
 
     // --- routes -------------------------------------------------------------------------------------------------------------
-    const editable = (ctx: Ctx) => {
-      const row = db.get('SELECT * FROM ai_connections WHERE id = ?', ctx.params.id);
+    const editable = async (ctx: Ctx) => {
+      const row = (await db.get('SELECT * FROM ai_connections WHERE id = ?', ctx.params.id));
       if (!row || (row.location_id && row.location_id !== ctx.locationId)) throw notFound('Connection not found');
       if (!row.location_id && ctx.user?.role !== 'admin') throw new HttpError(403, 'Only an admin can manage agency connections.');
       return row;
@@ -589,13 +590,13 @@ export const aiConnectionsModule: Module = {
       if (!ctx.user) throw new HttpError(403, 'Sign in first');
       return ctx.user;
     };
-    const usageByConnection = (locId: string, isAdmin: boolean) => {
-      const since = monthStart(app.location(locId)?.timezone || 'Europe/Berlin').slice(0, 10);
-      const rows = db.all(
+    const usageByConnection = async (locId: string, isAdmin: boolean) => {
+      const since = monthStart((await app.location(locId))?.timezone || 'Europe/Berlin').slice(0, 10);
+      const rows = (await db.all(
         `SELECT connection_id, SUM(calls) AS calls, SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens, SUM(cost_micros) AS cost FROM ai_connection_usage WHERE day >= ? ${isAdmin ? '' : 'AND location_id = ?'} GROUP BY connection_id`,
         since,
         ...(isAdmin ? [] : [locId]),
-      );
+      ));
       return Object.fromEntries(rows.map((r) => [r.connection_id, { calls: r.calls, input_tokens: r.input_tokens, output_tokens: r.output_tokens, cost_usd: (r.cost ?? 0) / 1e6 }]));
     };
 
@@ -605,31 +606,31 @@ export const aiConnectionsModule: Module = {
       usages: USAGE_KEYS.map((u) => ({ id: u, label: USAGES[u].label, capability: USAGES[u].cap })),
       auth_styles: AUTH_STYLES,
     }));
-    router.get('/api/ai-connections', 'location', (ctx) => {
+    router.get('/api/ai-connections', 'location', async (ctx) => {
       const u = ctx.user;
-      const all = rawFor(ctx.locationId, { all: true }).map((c) => info(c, u));
+      const all = (await rawFor(ctx.locationId, { all: true })).map((c) => info(c, u));
       const effective = Object.fromEntries(
-        USAGE_KEYS.map((k) => {
-          const r = resolve(ctx.locationId, k);
+        (await asyncMap(USAGE_KEYS, async (k) => {
+          const r = (await resolve(ctx.locationId, k));
           return [k, r ? { connection_id: r.connectionId, label: r.label, model: r.model } : null];
-        }),
+        })),
       );
-      return { connections: all, routing: { location: routingOf(ctx.locationId), agency: routingOf(AGENCY), effective }, usage: usageByConnection(ctx.locationId, u?.role === 'admin'), can_agency: u?.role === 'admin' };
+      return { connections: all, routing: { location: (await routingOf(ctx.locationId)), agency: (await routingOf(AGENCY)), effective }, usage: (await usageByConnection(ctx.locationId, u?.role === 'admin')), can_agency: u?.role === 'admin' };
     });
-    router.post('/api/ai-connections', 'location', (ctx) => {
+    router.post('/api/ai-connections', 'location', async (ctx) => {
       const u = needUser(ctx);
       const agency = ctx.body?.scope === 'agency';
       if (agency && u.role !== 'admin') throw new HttpError(403, 'Only an admin can manage agency connections.');
       const c = clean(ctx.body ?? {}, u);
       const row = { id: rid(), location_id: agency ? null : ctx.locationId, ...c, created_by: u.id, created_at: now(), updated_at: now() };
-      db.insert('ai_connections', row);
-      return info(fromRow(db.get('SELECT * FROM ai_connections WHERE id = ?', row.id)), u);
+      await db.insert('ai_connections', row);
+      return info(fromRow((await db.get('SELECT * FROM ai_connections WHERE id = ?', row.id))), u);
     });
-    router.patch('/api/ai-connections/:id', 'location', (ctx) => {
+    router.patch('/api/ai-connections/:id', 'location', async (ctx) => {
       const u = needUser(ctx);
-      const row = editable(ctx);
+      const row = (await editable(ctx));
       const c = clean(ctx.body ?? {}, u, row);
-      db.run(
+      await db.run(
         'UPDATE ai_connections SET label = ?, base_url = ?, api_key = ?, auth_style = ?, auth_header = ?, extra_headers = ?, webhook_secret = ?, capabilities = ?, models = ?, enabled = ?, options = ?, status = ?, updated_at = ? WHERE id = ?',
         c.label,
         c.base_url,
@@ -647,14 +648,14 @@ export const aiConnectionsModule: Module = {
         row.id,
       );
       modelCache.delete(row.id);
-      return info(fromRow(db.get('SELECT * FROM ai_connections WHERE id = ?', row.id)), u);
+      return info(fromRow((await db.get('SELECT * FROM ai_connections WHERE id = ?', row.id))), u);
     });
-    router.delete('/api/ai-connections/:id', 'location', (ctx) => {
-      const row = editable(ctx);
-      db.run('DELETE FROM ai_connections WHERE id = ?', row.id);
+    router.delete('/api/ai-connections/:id', 'location', async (ctx) => {
+      const row = (await editable(ctx));
+      await db.run('DELETE FROM ai_connections WHERE id = ?', row.id);
       modelCache.delete(row.id);
       // Routing that pointed to it falls back to the next connection.
-      for (const r of db.all('SELECT scope, data FROM ai_routing')) {
+      for (const r of (await db.all('SELECT scope, data FROM ai_routing'))) {
         const data: Routing = json(r.data, {});
         let changed = false;
         for (const k of Object.keys(data) as UsageKey[])
@@ -662,20 +663,20 @@ export const aiConnectionsModule: Module = {
             delete data[k];
             changed = true;
           }
-        if (changed) db.run('UPDATE ai_routing SET data = ?, updated_at = ? WHERE scope = ?', JSON.stringify(data), now(), r.scope);
+        if (changed) await db.run('UPDATE ai_routing SET data = ?, updated_at = ? WHERE scope = ?', JSON.stringify(data), now(), r.scope);
       }
       return { ok: true, id: row.id, name: row.label || presetById(row.provider)?.label };
     });
     router.get('/api/ai-connections/:id/models', 'location', async (ctx) => models(ctx.params.id, ctx.locationId, { refresh: ctx.query.get('refresh') === '1', q: String(ctx.query.get('q') ?? '').slice(0, 80) }));
 
     /** Routing per usage (agent chat, quick texts, summaries, embeddings, images, video, TTS, transcription). */
-    router.put('/api/ai-connections/routing', 'location', (ctx) => {
+    router.put('/api/ai-connections/routing', 'location', async (ctx) => {
       const u = needUser(ctx);
       const b = ctx.body ?? {};
       const agency = b.scope === 'agency';
       if (agency && u.role !== 'admin') throw new HttpError(403, 'Only an admin can change the agency assignment.');
       const scope = agency ? AGENCY : ctx.locationId;
-      const data = routingOf(scope);
+      const data = (await routingOf(scope));
       const entries: [string, any][] = b.usage ? [[String(b.usage), { connection_id: b.connection_id, model: b.model, fallbacks: b.fallbacks }]] : Object.entries(b.routing ?? {});
       for (const [usage, v] of entries) {
         if (!isUsage(usage)) throw bad(`Unbekannte Verwendung: ${usage}`);
@@ -684,7 +685,7 @@ export const aiConnectionsModule: Module = {
           delete data[usage];
           continue;
         }
-        const c = rawFor(ctx.locationId, { all: true }).find((x) => x.id === cid && (agency ? !x.location_id : true));
+        const c = (await rawFor(ctx.locationId, { all: true })).find((x) => x.id === cid && (agency ? !x.location_id : true));
         if (!c) throw bad('Connection not found');
         if (!c.capabilities.includes(USAGES[usage].cap)) throw bad(`“${c.label || c.provider}” cannot do ${CAPABILITY_LABELS[USAGES[usage].cap]}.`);
         const model = String(v?.model ?? '').trim();
@@ -698,7 +699,7 @@ export const aiConnectionsModule: Module = {
         }
         data[usage] = { connection_id: cid, ...(model ? { model } : {}), ...(fallbacks.length ? { fallbacks } : {}) };
       }
-      db.run('INSERT INTO ai_routing (scope, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(scope) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', scope, JSON.stringify(data), now());
+      await db.run('INSERT INTO ai_routing (scope, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(scope) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', scope, JSON.stringify(data), now());
       return { scope: agency ? 'agency' : 'location', routing: data };
     });
 
@@ -710,12 +711,12 @@ export const aiConnectionsModule: Module = {
       let row: any;
       if (b.id && !String(b.id).startsWith('implicit:')) {
         ctx.params.id = String(b.id);
-        row = editable(ctx);
+        row = await editable(ctx);
         // Unsaved edits in the form are tested too (nothing is stored).
         const edited = ['api_key', 'base_url', 'models', 'model', 'auth_style', 'auth_header', 'extra_headers', 'webhook_secret', 'options', 'capabilities'].some((k) => b[k] !== undefined && b[k] !== '');
         raw = fromRow(edited ? { ...row, ...clean(b, u, row) } : row);
       } else if (b.id) {
-        const c = rawFor(ctx.locationId).find((x) => x.id === b.id);
+        const c = (await rawFor(ctx.locationId)).find((x) => x.id === b.id);
         if (!c) throw notFound('Connection not found');
         raw = c;
       } else raw = fromRow({ id: 'draft', location_id: ctx.locationId, ...clean(b, u), created_at: now() });
@@ -751,12 +752,12 @@ export const aiConnectionsModule: Module = {
               tools: [{ name: 'ping', description: 'Connection test', inputSchema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] } }],
               maxTokens: 300,
               timeoutMs: 45_000,
-              app: { baseUrl: app.baseUrl(), name: 'HyperLevel' },
+              app: { baseUrl: (await app.baseUrl()), name: 'HyperLevel' },
             },
             f,
           );
           out.tools = res.toolCalls.some((c) => c.name === 'ping');
-          if (raw.id !== 'draft') recordUsage(raw.id, ctx.locationId, res.usage, textCost({ ...r, model: res.model }, res.usage));
+          if (raw.id !== 'draft') await recordUsage(raw.id, ctx.locationId, res.usage, textCost({ ...r, model: res.model }, res.usage));
         }
         if ((!url || noList) && cap !== 'text') {
           out.ok = true;
@@ -771,11 +772,11 @@ export const aiConnectionsModule: Module = {
             : out.tools === false
               ? 'Connected – but the model did not use the test tool. For the AI agent, please choose a model with tool calling support.'
               : 'Connection works.';
-        if (row) db.run('UPDATE ai_connections SET status = ?, status_message = ?, checked_at = ? WHERE id = ?', out.model_found === false || out.tools === false ? 'warning' : 'ok', out.message, now(), row.id);
+        if (row) await db.run('UPDATE ai_connections SET status = ?, status_message = ?, checked_at = ? WHERE id = ?', out.model_found === false || out.tools === false ? 'warning' : 'ok', out.message, now(), row.id);
         return out;
       } catch (e) {
         const msg = (e as Error).message;
-        if (row) db.run('UPDATE ai_connections SET status = ?, status_message = ?, checked_at = ? WHERE id = ?', 'error', msg.slice(0, 300), now(), row.id);
+        if (row) await db.run('UPDATE ai_connections SET status = ?, status_message = ?, checked_at = ? WHERE id = ?', 'error', msg.slice(0, 300), now(), row.id);
         throw new HttpError(e instanceof AgentError ? e.status : 502, msg);
       }
     });

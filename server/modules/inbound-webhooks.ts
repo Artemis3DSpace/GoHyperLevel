@@ -49,39 +49,39 @@ export const inboundWebhooksModule: Module = {
 
     // The kept payloads are test data for the mapping: a web hook that went quiet keeps them 30 days, not for ever.
     let pruned = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - pruned < 3600_000) return;
       pruned = Date.now();
-      db.run('DELETE FROM inbound_webhook_captures WHERE created_at < ?', new Date(Date.now() - CAPTURE_DAYS * 864e5).toISOString());
+      await db.run('DELETE FROM inbound_webhook_captures WHERE created_at < ?', new Date(Date.now() - CAPTURE_DAYS * 864e5).toISOString());
     });
 
     // GDPR erasure: the kept payloads (samples for the mapping) that carry the person's e-mail address or phone number go.
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (_a: unknown, loc: string, contact: { email?: string; phone?: string }) => {
+      async (_a: unknown, loc: string, contact: { email?: string; phone?: string }) => {
         for (const needle of [String(contact.email ?? '').trim(), String(contact.phone ?? '').trim()].filter((s) => s.length >= 5)) {
-          db.run('DELETE FROM inbound_webhook_captures WHERE workflow_id IN (SELECT id FROM workflows WHERE location_id = ?) AND instr(lower(payload), lower(?)) > 0', loc, needle);
+          await db.run('DELETE FROM inbound_webhook_captures WHERE workflow_id IN (SELECT id FROM workflows WHERE location_id = ?) AND instr(lower(payload), lower(?)) > 0', loc, needle);
         }
       },
     ];
 
-    const workflow = (loc: string, wid: string) => parseJson(db.get('SELECT * FROM workflows WHERE id = ? AND location_id = ?', wid, loc), ['trigger', 'steps', 'settings']);
-    const customKeys = (loc: string) => db.all('SELECT key FROM custom_fields WHERE location_id = ?', loc).map((r) => String(r.key));
+    const workflow = async (loc: string, wid: string) => parseJson((await db.get('SELECT * FROM workflows WHERE id = ? AND location_id = ?', wid, loc)), ['trigger', 'steps', 'settings']);
+    const customKeys = async (loc: string) => (await db.all('SELECT key FROM custom_fields WHERE location_id = ?', loc)).map((r) => String(r.key));
     const urlOf = (t: string) => `${app.baseUrl()}/hooks/in/${t}`;
 
-    const ensure = (loc: string, wid: string) => {
-      const w = workflow(loc, wid);
-      if (!w) throw notFound('Workflow nicht gefunden');
-      let row = db.get('SELECT * FROM inbound_webhooks WHERE workflow_id = ?', w.id);
+    const ensure = async (loc: string, wid: string) => {
+      const w = (await workflow(loc, wid));
+      if (!w) throw notFound('Workflow not found');
+      let row = (await db.get('SELECT * FROM inbound_webhooks WHERE workflow_id = ?', w.id));
       if (!row) {
-        db.insert('inbound_webhooks', { workflow_id: w.id, location_id: loc, token: token(24), created_at: now(), updated_at: now() });
-        row = db.get('SELECT * FROM inbound_webhooks WHERE workflow_id = ?', w.id);
+        await db.insert('inbound_webhooks', { workflow_id: w.id, location_id: loc, token: token(24), created_at: now(), updated_at: now() });
+        row = (await db.get('SELECT * FROM inbound_webhooks WHERE workflow_id = ?', w.id));
       }
       return { w, row: row! };
     };
-    const view = (loc: string, wid: string) => {
-      const { w, row } = ensure(loc, wid);
-      const captures = db.all('SELECT * FROM inbound_webhook_captures WHERE workflow_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', w.id, KEEP_CAPTURES).map((c) => {
+    const view = async (loc: string, wid: string) => {
+      const { w, row } = (await ensure(loc, wid));
+      const captures = (await db.all('SELECT * FROM inbound_webhook_captures WHERE workflow_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', w.id, KEEP_CAPTURES)).map((c) => {
         const payload = JSON.parse(c.payload);
         return { id: c.id, created_at: c.created_at, signed: !!c.signed, payload, fields: flattenPaths(payload) };
       });
@@ -97,19 +97,19 @@ export const inboundWebhooksModule: Module = {
         hits: row.hits,
         last_at: row.last_at,
         last_status: row.last_status,
-        custom_fields: db.all('SELECT key, label FROM custom_fields WHERE location_id = ? ORDER BY position, label', loc),
+        custom_fields: (await db.all('SELECT key, label FROM custom_fields WHERE location_id = ? ORDER BY position, label', loc)),
         captures,
       };
     };
 
     router.get('/api/inbound-webhooks/:workflowId', 'location', (ctx) => view(ctx.locationId, ctx.params.workflowId));
-    router.put('/api/inbound-webhooks/:workflowId', 'location', (ctx) => {
-      const { w } = ensure(ctx.locationId, ctx.params.workflowId);
+    router.put('/api/inbound-webhooks/:workflowId', 'location', async (ctx) => {
+      const { w } = (await ensure(ctx.locationId, ctx.params.workflowId));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { updated_at: now() };
       if (b.mapping !== undefined) {
         try {
-          patch.mapping = cleanMapping(b.mapping, customKeys(ctx.locationId));
+          patch.mapping = cleanMapping(b.mapping, (await customKeys(ctx.locationId)));
         } catch (e) {
           throw bad((e as Error).message);
         }
@@ -117,7 +117,7 @@ export const inboundWebhooksModule: Module = {
       if (b.tags !== undefined) patch.tags = (Array.isArray(b.tags) ? b.tags : String(b.tags).split(',')).map((t: unknown) => String(t).trim()).filter(Boolean).slice(0, 50);
       if (b.capture !== undefined) patch.capture = b.capture ? 1 : 0;
       if (b.rate_limit !== undefined) patch.rate_limit = Math.min(600, Math.max(1, Math.round(num(b.rate_limit, 60))));
-      db.run(
+      await db.run(
         `UPDATE inbound_webhooks SET ${Object.keys(patch).map((k) => `${k} = ?`).join(', ')} WHERE workflow_id = ?`,
         ...Object.values(patch).map((v) => (typeof v === 'object' ? JSON.stringify(v) : v)),
         w.id,
@@ -125,40 +125,40 @@ export const inboundWebhooksModule: Module = {
       return view(ctx.locationId, w.id);
     });
     /** Turns the HMAC check on (new secret, shown once) or off. */
-    router.post('/api/inbound-webhooks/:workflowId/secret', 'location', (ctx) => {
-      const { w } = ensure(ctx.locationId, ctx.params.workflowId);
+    router.post('/api/inbound-webhooks/:workflowId/secret', 'location', async (ctx) => {
+      const { w } = (await ensure(ctx.locationId, ctx.params.workflowId));
       if (ctx.body?.enabled === false) {
-        db.run('UPDATE inbound_webhooks SET secret_sealed = NULL, secret_hint = NULL, updated_at = ? WHERE workflow_id = ?', now(), w.id);
-        return { ...view(ctx.locationId, w.id), secret: null };
+        await db.run('UPDATE inbound_webhooks SET secret_sealed = NULL, secret_hint = NULL, updated_at = ? WHERE workflow_id = ?', now(), w.id);
+        return { ...(await view(ctx.locationId, w.id)), secret: null };
       }
       const secret = `whsec_${token(24)}`;
-      db.run('UPDATE inbound_webhooks SET secret_sealed = ?, secret_hint = ?, updated_at = ? WHERE workflow_id = ?', sealSecret(app, secret), `…${secret.slice(-4)}`, now(), w.id);
-      return { ...view(ctx.locationId, w.id), secret };
+      await db.run('UPDATE inbound_webhooks SET secret_sealed = ?, secret_hint = ?, updated_at = ? WHERE workflow_id = ?', sealSecret(app, secret), `…${secret.slice(-4)}`, now(), w.id);
+      return { ...(await view(ctx.locationId, w.id)), secret };
     });
-    router.post('/api/inbound-webhooks/:workflowId/rotate', 'location', (ctx) => {
-      const { w } = ensure(ctx.locationId, ctx.params.workflowId);
-      db.run('UPDATE inbound_webhooks SET token = ?, updated_at = ? WHERE workflow_id = ?', token(24), now(), w.id);
+    router.post('/api/inbound-webhooks/:workflowId/rotate', 'location', async (ctx) => {
+      const { w } = (await ensure(ctx.locationId, ctx.params.workflowId));
+      await db.run('UPDATE inbound_webhooks SET token = ?, updated_at = ? WHERE workflow_id = ?', token(24), now(), w.id);
       return view(ctx.locationId, w.id);
     });
-    router.delete('/api/inbound-webhooks/:workflowId/captures', 'location', (ctx) => {
-      const { w } = ensure(ctx.locationId, ctx.params.workflowId);
-      db.run('DELETE FROM inbound_webhook_captures WHERE workflow_id = ?', w.id);
+    router.delete('/api/inbound-webhooks/:workflowId/captures', 'location', async (ctx) => {
+      const { w } = (await ensure(ctx.locationId, ctx.params.workflowId));
+      await db.run('DELETE FROM inbound_webhook_captures WHERE workflow_id = ?', w.id);
       return view(ctx.locationId, w.id);
     });
     /** Dry run: what a captured (or given) payload would turn into – nothing is saved. */
-    router.post('/api/inbound-webhooks/:workflowId/preview', 'location', (ctx) => {
-      const { w, row } = ensure(ctx.locationId, ctx.params.workflowId);
+    router.post('/api/inbound-webhooks/:workflowId/preview', 'location', async (ctx) => {
+      const { w, row } = (await ensure(ctx.locationId, ctx.params.workflowId));
       let payload = ctx.body?.payload;
       if (payload === undefined) {
         const c = ctx.body?.capture_id
-          ? db.get('SELECT payload FROM inbound_webhook_captures WHERE id = ? AND workflow_id = ?', ctx.body.capture_id, w.id)
-          : db.get('SELECT payload FROM inbound_webhook_captures WHERE workflow_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', w.id);
-        if (!c) throw bad('Noch keine Test-Daten empfangen');
+          ? (await db.get('SELECT payload FROM inbound_webhook_captures WHERE id = ? AND workflow_id = ?', ctx.body.capture_id, w.id))
+          : (await db.get('SELECT payload FROM inbound_webhook_captures WHERE workflow_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', w.id));
+        if (!c) throw bad('No test data has been received yet');
         payload = JSON.parse(c.payload);
       }
       let mapping;
       try {
-        mapping = ctx.body?.mapping !== undefined ? cleanMapping(ctx.body.mapping, customKeys(ctx.locationId)) : JSON.parse(row.mapping);
+        mapping = ctx.body?.mapping !== undefined ? cleanMapping(ctx.body.mapping, (await customKeys(ctx.locationId))) : JSON.parse(row.mapping);
       } catch (e) {
         throw bad((e as Error).message);
       }
@@ -167,17 +167,17 @@ export const inboundWebhooksModule: Module = {
     });
 
     // --- the public URL --------------------------------------------------------------------
-    router.get('/hooks/in/:token', 'public', (ctx) => {
-      if (!db.get('SELECT workflow_id FROM inbound_webhooks WHERE token = ?', ctx.params.token)) throw notFound();
-      return { ok: true, hint: 'POST mit JSON-Body senden' };
+    router.get('/hooks/in/:token', 'public', async (ctx) => {
+      if (!(await db.get('SELECT workflow_id FROM inbound_webhooks WHERE token = ?', ctx.params.token))) throw notFound();
+      return { ok: true, hint: 'Send a POST request with a JSON body' };
     });
     router.post('/hooks/in/:token', 'public', async (ctx: Ctx) => {
-      const row = db.get('SELECT * FROM inbound_webhooks WHERE token = ?', ctx.params.token);
+      const row = (await db.get('SELECT * FROM inbound_webhooks WHERE token = ?', ctx.params.token));
       if (!row) throw notFound();
-      const stamp = (status: string) => db.run('UPDATE inbound_webhooks SET hits = hits + 1, last_at = ?, last_status = ? WHERE workflow_id = ?', now(), status.slice(0, 200), row.workflow_id);
+      const stamp = async (status: string) => (await db.run('UPDATE inbound_webhooks SET hits = hits + 1, last_at = ?, last_status = ? WHERE workflow_id = ?', now(), status.slice(0, 200), row.workflow_id));
       if (!limiter.allow(row.token, row.rate_limit)) {
-        stamp('429 zu viele Anfragen');
-        throw new HttpError(429, 'Zu viele Anfragen – bitte kurz warten');
+        await stamp('429 zu viele Anfragen');
+        throw new HttpError(429, 'Too many enquiries – please wait a moment');
       }
       let signed = false;
       if (row.secret_sealed) {
@@ -189,47 +189,47 @@ export const inboundWebhooksModule: Module = {
           /* unreadable secret = refuse */
         }
         if (!secret || !verifyHmac(secret, ctx.rawBody, header)) {
-          stamp('401 Signatur ungültig');
-          throw new HttpError(401, 'Signatur fehlt oder ist ungültig');
+          await stamp('401 Invalid signature');
+          throw new HttpError(401, 'Signature is missing or invalid');
         }
         signed = true;
       }
       const payload = ctx.body;
       if (!payload || typeof payload !== 'object' || (Object.keys(payload).length === 1 && 'raw' in payload)) {
-        stamp('400 kein JSON');
+        await stamp('400 Not JSON');
         throw bad('JSON-Body erwartet');
       }
       const body = JSON.stringify(payload);
-      db.insert('inbound_webhook_captures', { id: id(), workflow_id: row.workflow_id, payload: body.length > MAX_CAPTURE ? JSON.stringify({ _gekuerzt: true, vorschau: body.slice(0, MAX_CAPTURE) }) : body, signed, created_at: now() });
-      db.run(
+      await db.insert('inbound_webhook_captures', { id: id(), workflow_id: row.workflow_id, payload: body.length > MAX_CAPTURE ? JSON.stringify({ _gekuerzt: true, vorschau: body.slice(0, MAX_CAPTURE) }) : body, signed, created_at: now() });
+      await db.run(
         `DELETE FROM inbound_webhook_captures WHERE workflow_id = ? AND id NOT IN (SELECT id FROM inbound_webhook_captures WHERE workflow_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`,
         row.workflow_id,
         row.workflow_id,
         KEEP_CAPTURES,
       );
       if (row.capture) {
-        stamp('200 als Test-Daten gespeichert');
+        await stamp('200 saved as test data');
         return { ok: true, captured: true };
       }
-      const w = parseJson(db.get('SELECT * FROM workflows WHERE id = ?', row.workflow_id), ['trigger', 'steps', 'settings']);
+      const w = parseJson((await db.get('SELECT * FROM workflows WHERE id = ?', row.workflow_id)), ['trigger', 'steps', 'settings']);
       if (!w || w.status !== 'active' || w.trigger?.type !== INBOUND_TRIGGER) {
-        stamp('409 Workflow nicht aktiv');
-        throw new HttpError(409, 'Workflow ist nicht aktiv');
+        await stamp('409 Workflow not active');
+        throw new HttpError(409, 'The workflow is not active');
       }
       const { input, tags } = applyMapping(payload, JSON.parse(row.mapping), JSON.parse(row.tags));
       if (!hasIdentity(input)) {
-        stamp('400 keine Kontaktdaten');
-        throw bad('Keine Kontaktdaten gefunden (E-Mail, Telefon oder Name) – Feldzuordnung prüfen');
+        await stamp('400 No contact details');
+        throw bad('No contact details found (email, telephone number or name) – check field mapping');
       }
       // A sender that retries keeps its delivery id (webhook-id, Idempotency-Key …): the same delivery starts the workflow once.
-      if (!firstSeen(app, w.location_id, `webhook:${w.id}`, deliveryIdOf(ctx.req.headers))) {
-        stamp('200 schon empfangen (gleiche Zustell-ID)');
+      if (!(await firstSeen(app, w.location_id, `webhook:${w.id}`, deliveryIdOf(ctx.req.headers)))) {
+        await stamp('200 schon empfangen (gleiche Zustell-ID)');
         return { ok: true, duplicate: true };
       }
-      const { contact, created } = upsertContact(app, w.location_id, input, { source: `Webhook: ${w.name}`, tags });
-      const rid = startWorkflow(app, w, contact.id, { webhook: payload });
+      const { contact, created } = (await upsertContact(app, w.location_id, input, { source: `Webhook: ${w.name}`, tags }));
+      const rid = (await startWorkflow(app, w, contact.id, { webhook: payload }));
       if (rid) await processRun(app, rid);
-      stamp(`200 ${created ? 'Kontakt angelegt' : 'Kontakt aktualisiert'}${rid ? ', gestartet' : ''}`);
+      await stamp(`200 ${created ? 'Kontakt angelegt' : 'Kontakt aktualisiert'}${rid ? ', gestartet' : ''}`);
       return { ok: true, contactId: contact.id, created, enrolled: !!rid };
     });
   },

@@ -56,7 +56,7 @@ const mcp = async (name: string, args: any) => {
   const r = await t.api.raw('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
   return (await r.json()) as any;
 };
-const statusOf = (id: string) => getQuote(t.app, loc, id)!.status;
+const statusOf = async (id: string) => (await getQuote(t.app, loc, id))!.status;
 
 beforeAll(async () => {
   t = await startTestApp();
@@ -78,7 +78,7 @@ beforeAll(async () => {
   lea = await login('lea@example.com');
   key = (await t.api.post('/api/api-keys', { name: 'Test' })).data.key;
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('the rule', () => {
   it('only a signed-in Leitung or admin changes it – never a key or a member without settings', async () => {
@@ -91,7 +91,7 @@ describe('the rule', () => {
     expect(r.data.rule).toMatchObject({ enabled: true, min_net_cents: 500000, max_discount_percent: 15, approver_role: 'leitung' });
     expect(r.data.approvers).toBe(2); // the admin and Lea
     expect((await vera('GET', '/api/quote-approvals/settings')).data).toMatchObject({ can_configure: false, rule: { enabled: true } });
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'quote.approval.rule'`).n).toBe(1);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'quote.approval.rule'`)).n).toBe(1);
   });
 });
 
@@ -111,10 +111,10 @@ describe('the gate', () => {
     expect((await viaKey('POST', `/api/quotes/${big.id}/send`, { deliver: true })).status).toBe(409);
     const tool = await mcp('ghl_quote_send', { quote_id: big.id, deliver: false });
     expect(JSON.stringify(tool)).toContain('approval');
-    await expect(sendQuote(t.app, loc, getQuote(t.app, loc, big.id)!, { deliver: false })).rejects.toThrow(/approval/i);
-    expect(statusOf(big.id)).toBe('draft');
+    await expect(sendQuote(t.app, loc, (await getQuote(t.app, loc, big.id))!, { deliver: false })).rejects.toThrow(/approval/i);
+    expect((await statusOf(big.id))).toBe('draft');
     expect(mails).toHaveLength(0);
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'quote.approval.blocked' AND entity_id = ?`, big.id).n).toBeGreaterThanOrEqual(4);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'quote.approval.blocked' AND entity_id = ?`, big.id)).n).toBeGreaterThanOrEqual(4);
 
     // request → only the role decides, never the requester, never a key
     const req = await vera('POST', `/api/quote-approvals/quotes/${big.id}/request`, { comment: 'Großkunde, bitte schnell' });
@@ -122,7 +122,7 @@ describe('the gate', () => {
     expect(req.data.current).toMatchObject({ status: 'pending', requested_by: veraId, request_comment: 'Großkunde, bitte schnell' });
     const aid = req.data.current.id;
     expect((await vera('POST', `/api/quote-approvals/quotes/${big.id}/request`, {})).status).toBe(409);
-    const note = t.app.db.get<any>(`SELECT * FROM pm_notifications WHERE user_id = ? AND kind = 'approval'`, leaId);
+    const note = (await t.app.db.get<any>(`SELECT * FROM pm_notifications WHERE user_id = ? AND kind = 'approval'`, leaId));
     expect(note).toMatchObject({ link: `/app/sales/quotes?quote=${big.id}` });
     expect(note.title).toContain('Approval requested');
     expect((await vera('POST', `/api/quote-approvals/${aid}/approve`, {})).status).toBe(403);
@@ -135,8 +135,8 @@ describe('the gate', () => {
     expect(ok.status, ok.text).toBe(200);
     expect(ok.data).toMatchObject({ status: 'approved', decided_by: leaId, decision_comment: 'Passt so', decided_by_name: 'Lea Leitung' });
     expect((await lea('POST', `/api/quote-approvals/${aid}/reject`, { comment: 'doch nicht' })).status).toBe(409);
-    expect(t.app.db.get<any>(`SELECT * FROM audit_log WHERE action = 'quote.approval.approved' AND entity_id = ?`, big.id)).toMatchObject({ user_id: leaId });
-    expect(t.app.db.get<any>(`SELECT * FROM pm_notifications WHERE user_id = ? AND kind = 'approval'`, veraId).title).toContain('approved');
+    expect((await t.app.db.get<any>(`SELECT * FROM audit_log WHERE action = 'quote.approval.approved' AND entity_id = ?`, big.id))).toMatchObject({ user_id: leaId });
+    expect((await t.app.db.get<any>(`SELECT * FROM pm_notifications WHERE user_id = ? AND kind = 'approval'`, veraId)).title).toContain('approved');
 
     // changed after the approval: the approval no longer covers it
     expect((await vera('PATCH', `/api/quotes/${big.id}`, { items: [item('Groß', 700000)] })).status).toBe(200);
@@ -159,7 +159,7 @@ describe('the gate', () => {
     expect(sent.status, JSON.stringify(sent.data)).toBe(200);
     expect(sent.data).toMatchObject({ status: 'sent' });
     expect(mails).toHaveLength(1);
-    const tok = t.app.db.get<any>('SELECT public_token FROM deal_quotes WHERE id = ?', big.id).public_token;
+    const tok = (await t.app.db.get<any>('SELECT public_token FROM deal_quotes WHERE id = ?', big.id)).public_token;
     expect((await t.api.raw(`/q/${tok}`)).status).toBe(200);
     // re-sending a sent quote is not gated again
     expect((await vera('POST', `/api/quotes/${big.id}/send`, { deliver: false })).status).toBe(200);

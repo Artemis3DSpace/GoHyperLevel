@@ -1,3 +1,4 @@
+import { asyncForEach } from '../../core/async.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
@@ -119,26 +120,26 @@ function cleanParams(v: unknown): Record<string, any> | undefined {
 }
 
 /** A reference file from an upload, an earlier result or an https URL. */
-function refOf(app: App, locationId: string, b: Record<string, any>, kind: 'image' | 'audio' | 'video'): Ref | undefined {
+async function refOf(app: App, locationId: string, b: Record<string, any>, kind: 'image' | 'audio' | 'video'): Promise<Ref | undefined> {
   const uploadId = b[`${kind}_upload_id`];
   const fileId = b[`${kind}_file`];
   const url = b[`${kind}_url`];
   if (uploadId) {
-    const row = app.db.get('SELECT * FROM uploads WHERE id = ? AND location_id = ?', String(uploadId), locationId);
+    const row = (await app.db.get('SELECT * FROM uploads WHERE id = ? AND location_id = ?', String(uploadId), locationId));
     if (!row) throw bad('Datei aus der Mediathek nicht gefunden');
     return { url: `${app.baseUrl()}/uploads/${row.file}`, mime: row.mime, name: row.name, local: { dir: 'uploads', file: row.file } };
   }
   if (fileId) {
-    const row = app.db.get('SELECT * FROM genmedia_files WHERE file = ? AND location_id = ?', String(fileId), locationId);
+    const row = (await app.db.get('SELECT * FROM genmedia_files WHERE file = ? AND location_id = ?', String(fileId), locationId));
     if (!row) throw bad('Datei nicht gefunden');
     return { url: fileUrl(app, row.file), mime: row.mime, name: row.name, local: { dir: 'genmedia', file: row.file } };
   }
   if (url) {
     const s = txt(url, 'Datei-Link', 2000);
     // Links to our own files are read locally (when they belong to this sub-account).
-    const own = new RegExp(`^${app.baseUrl().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/(uploads|genmedia/f)/([\\w.-]+)$`).exec(s);
+    const own = new RegExp(`^${(await app.baseUrl()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/(uploads|genmedia/f)/([\\w.-]+)$`).exec(s);
     if (own) {
-      const row = own[1] === 'uploads' ? app.db.get('SELECT * FROM uploads WHERE file = ? AND location_id = ?', own[2], locationId) : app.db.get('SELECT * FROM genmedia_files WHERE file = ? AND location_id = ?', own[2], locationId);
+      const row = own[1] === 'uploads' ? (await app.db.get('SELECT * FROM uploads WHERE file = ? AND location_id = ?', own[2], locationId)) : (await app.db.get('SELECT * FROM genmedia_files WHERE file = ? AND location_id = ?', own[2], locationId));
       if (row) return { url: s, mime: row.mime, name: row.name, local: { dir: own[1] === 'uploads' ? 'uploads' : 'genmedia', file: row.file } };
     }
     try {
@@ -172,7 +173,7 @@ export async function createJob(app: App, inp: CreateIn) {
   const { db } = app;
   const b = inp.body ?? {};
   const cap = String(b.capability ?? '') as Capability;
-  if (!CAPABILITIES.includes(cap)) throw bad(`Art fehlt oder unbekannt (${CAPABILITIES.join(', ')})`);
+  if (!CAPABILITIES.includes(cap)) throw bad(`Type missing or unknown (${CAPABILITIES.join(', ')})`);
   const connectionId = txt(b.connection_id, 'Verbindung', 120) || null;
   const conn = await resolveConnection(app, inp.locationId, cap, connectionId);
   const adapter = adapterFor(conn.provider);
@@ -213,7 +214,7 @@ export async function createJob(app: App, inp: CreateIn) {
 
   // Reference media (upload, earlier result or link); an earlier job's result works too.
   if (b.ref_job_id) {
-    const ref = db.get('SELECT results FROM genmedia_jobs WHERE id = ? AND location_id = ?', String(b.ref_job_id), inp.locationId);
+    const ref = (await db.get('SELECT results FROM genmedia_jobs WHERE id = ? AND location_id = ?', String(b.ref_job_id), inp.locationId));
     const r = ref ? (JSON.parse(ref.results || '[]') as any[])[Number(b.ref_index ?? 0)] : null;
     if (!r) throw bad('Referenz-Ergebnis nicht gefunden');
     const k = kindOf(r.mime);
@@ -222,9 +223,9 @@ export async function createJob(app: App, inp: CreateIn) {
     else if (k === 'audio') input.audio = ref2;
     else if (k === 'video') (cap === 'stt' ? (input.audio = ref2) : (input.video = ref2));
   }
-  input.image = refOf(app, inp.locationId, b, 'image') ?? input.image;
-  input.audio = refOf(app, inp.locationId, b, 'audio') ?? input.audio;
-  input.video = refOf(app, inp.locationId, b, 'video') ?? input.video;
+  input.image = (await refOf(app, inp.locationId, b, 'image')) ?? input.image;
+  input.audio = (await refOf(app, inp.locationId, b, 'audio')) ?? input.audio;
+  input.video = (await refOf(app, inp.locationId, b, 'video')) ?? input.video;
   if (cap === 'stt' && !input.audio && input.video) input.audio = input.video;
   if (cap === 'stt' && !input.audio) throw bad('Bitte eine Audio- oder Videodatei angeben');
 
@@ -240,16 +241,16 @@ export async function createJob(app: App, inp: CreateIn) {
   }
   if (adapter.id === 'custom_http' && !conn.options?.template) {
     const tid = txt(b.template_id, 'Vorlage', 60);
-    const tpl = tid ? db.get('SELECT id FROM genmedia_templates WHERE id = ? AND location_id = ?', tid, inp.locationId) : db.get('SELECT id FROM genmedia_templates WHERE location_id = ? AND capability = ? ORDER BY updated_at DESC LIMIT 1', inp.locationId, cap);
+    const tpl = tid ? (await db.get('SELECT id FROM genmedia_templates WHERE id = ? AND location_id = ?', tid, inp.locationId)) : (await db.get('SELECT id FROM genmedia_templates WHERE location_id = ? AND capability = ? ORDER BY updated_at DESC LIMIT 1', inp.locationId, cap));
     if (!tpl) throw bad('Für den eigenen Anbieter bitte zuerst eine HTTP-Vorlage anlegen (KI-Studio → Eigene Anbieter)');
     input.template_id = tpl.id;
   }
 
-  const active = Number(db.get(`SELECT COUNT(*) n FROM genmedia_jobs WHERE location_id = ? AND status IN ('queued','running')`, inp.locationId)?.n ?? 0);
+  const active = Number((await db.get(`SELECT COUNT(*) n FROM genmedia_jobs WHERE location_id = ? AND status IN ('queued','running')`, inp.locationId))?.n ?? 0);
   if (active >= MAX_ACTIVE_PER_LOCATION) throw new HttpError(429, `Höchstens ${MAX_ACTIVE_PER_LOCATION} laufende Aufträge je Sub-Account – bitte warten, bis einer fertig ist`);
 
   const source = SOURCES.includes(String(inp.source ?? b.source)) ? String(inp.source ?? b.source) : 'studio';
-  const parent = b.parent_id ? db.get('SELECT id FROM genmedia_jobs WHERE id = ? AND location_id = ?', String(b.parent_id), inp.locationId) : null;
+  const parent = b.parent_id ? (await db.get('SELECT id FROM genmedia_jobs WHERE id = ? AND location_id = ?', String(b.parent_id), inp.locationId)) : null;
   const t = now();
   const row = {
     id: id(),
@@ -276,14 +277,14 @@ export async function createJob(app: App, inp: CreateIn) {
     created_at: t,
     updated_at: t,
   };
-  db.insert('genmedia_jobs', row);
-  return getJob(app, row.id)!;
+  await db.insert('genmedia_jobs', row);
+  return (await getJob(app, row.id))!;
 }
 
 // --- rows -------------------------------------------------------------------------------------------
 
-export function getJob(app: App, jobId: string) {
-  return parseJson(app.db.get('SELECT * FROM genmedia_jobs WHERE id = ?', jobId), ['input', 'provider_state', 'results', 'cost', 'target']) as any;
+export async function getJob(app: App, jobId: string) {
+  return parseJson((await app.db.get('SELECT * FROM genmedia_jobs WHERE id = ?', jobId)), ['input', 'provider_state', 'results', 'cost', 'target']) as any;
 }
 
 /** What the API shows (no provider state, no callback hash). */
@@ -339,8 +340,8 @@ export function jobOut(app: App, j: any) {
   };
 }
 
-function setJob(app: App, jobId: string, patch: Record<string, any>) {
-  app.db.update('genmedia_jobs', jobId, { ...patch, updated_at: now() });
+async function setJob(app: App, jobId: string, patch: Record<string, any>) {
+  await app.db.update('genmedia_jobs', jobId, { ...patch, updated_at: now() });
 }
 
 // --- processing ---------------------------------------------------------------------------------------
@@ -361,11 +362,11 @@ export async function idle() {
   while (inflight.size) await Promise.all([...inflight]);
 }
 
-function templateOf(app: App, job: any, conn: AiConnection): HttpTemplate | null {
+async function templateOf(app: App, job: any, conn: AiConnection): Promise<HttpTemplate | null> {
   if (conn.options?.template && typeof conn.options.template === 'object') return conn.options.template as HttpTemplate;
   const tid = job.input?.template_id;
   if (!tid) return null;
-  const row = app.db.get('SELECT config FROM genmedia_templates WHERE id = ? AND location_id = ?', tid, job.location_id);
+  const row = (await app.db.get('SELECT config FROM genmedia_templates WHERE id = ? AND location_id = ?', tid, job.location_id));
   return row ? (JSON.parse(row.config) as HttpTemplate) : null;
 }
 
@@ -376,7 +377,7 @@ function localPath(app: App, ref: Ref): string | null {
   return join(dir, ref.local.file);
 }
 
-export function adapterCtx(app: App, job: any, conn: AiConnection, callbackUrl: string | null): AdapterCtx {
+export async function adapterCtx(app: App, job: any, conn: AiConnection, callbackUrl: string | null): Promise<AdapterCtx> {
   return {
     conn,
     model: job.model,
@@ -399,7 +400,7 @@ export function adapterCtx(app: App, job: any, conn: AiConnection, callbackUrl: 
       if (!mime) throw new ProviderError('Referenzdatei ist keine Bild-, Audio- oder Videodatei');
       return { data, mime };
     },
-    template: adapterFor(conn.provider).id === 'custom_http' ? templateOf(app, job, conn) : null,
+    template: adapterFor(conn.provider).id === 'custom_http' ? (await templateOf(app, job, conn)) : null,
   };
 }
 
@@ -408,21 +409,21 @@ type Phase = 'submit' | 'poll' | 'apply';
 /** Claims, submits or polls one job. Safe to call concurrently (lease). */
 export async function processJob(app: App, jobId: string): Promise<void> {
   const { db } = app;
-  const claimed = db.run(`UPDATE genmedia_jobs SET lease_until = ? WHERE id = ? AND status IN ('queued','running') AND (lease_until IS NULL OR lease_until < ?)`, new Date(Date.now() + 10 * 60_000).toISOString(), jobId, now()).changes;
+  const claimed = (await db.run(`UPDATE genmedia_jobs SET lease_until = ? WHERE id = ? AND status IN ('queued','running') AND (lease_until IS NULL OR lease_until < ?)`, new Date(Date.now() + 10 * 60_000).toISOString(), jobId, now())).changes;
   if (!claimed) return;
-  const job = getJob(app, jobId);
+  const job = (await getJob(app, jobId));
   let phase: Phase = job.status === 'queued' ? 'submit' : 'poll';
   try {
     if (Date.parse(job.timeout_at) < Date.now()) return void (await finishFailed(app, job, 'Zeitüberschreitung – der Anbieter hat nicht rechtzeitig geliefert'));
     const conn = await resolveConnection(app, job.location_id, job.capability, job.connection_id);
     const adapter = adapterFor(conn.provider);
     let callbackUrl: string | null = null;
-    if (job.status === 'queued' && publicBase(app.baseUrl()) && (adapter.webhook || adapter.id === 'luma')) {
+    if (job.status === 'queued' && publicBase((await app.baseUrl())) && (adapter.webhook || adapter.id === 'luma')) {
       const tok = token(24);
-      setJob(app, job.id, { callback_hash: sha256(tok) });
+      await setJob(app, job.id, { callback_hash: sha256(tok) });
       callbackUrl = `${app.baseUrl()}/hooks/genmedia/${tok}`;
     }
-    const ctx = adapterCtx(app, job, conn, callbackUrl);
+    const ctx = (await adapterCtx(app, job, conn, callbackUrl));
     let step: Step;
     if (job.provider_state?.pending_outputs) {
       // The provider already delivered; only the download/storage is left (never submit twice).
@@ -430,7 +431,7 @@ export async function processJob(app: App, jobId: string): Promise<void> {
       phase = 'apply';
       step = { status: 'done', outputs: s.pending_outputs, text: s.pending_text ?? undefined, cost: s.pending_cost ?? undefined };
     } else if (job.status === 'queued') {
-      setJob(app, job.id, { status: 'running' });
+      await setJob(app, job.id, { status: 'running' });
       step = await adapter.submit(ctx);
     } else {
       if (!adapter.poll) throw new ProviderError('Dieser Anbieter kann keinen Zwischenstand abfragen');
@@ -441,7 +442,7 @@ export async function processJob(app: App, jobId: string): Promise<void> {
   } catch (e) {
     await handleError(app, job, e, phase);
   } finally {
-    db.run('UPDATE genmedia_jobs SET lease_until = NULL WHERE id = ?', jobId);
+    await db.run('UPDATE genmedia_jobs SET lease_until = NULL WHERE id = ?', jobId);
   }
 }
 
@@ -450,10 +451,10 @@ export async function processJob(app: App, jobId: string): Promise<void> {
  * provider itself answered 429/5xx (a timeout might have created the job already – no double charges).
  */
 /** A job canceled (or finished) while a step was in flight stays as it is. */
-const stillActive = (app: App, jobId: string) => ['queued', 'running'].includes(app.db.get('SELECT status FROM genmedia_jobs WHERE id = ?', jobId)?.status);
+const stillActive = async (app: App, jobId: string) => ['queued', 'running'].includes((await app.db.get('SELECT status FROM genmedia_jobs WHERE id = ?', jobId))?.status);
 
 async function handleError(app: App, job: any, e: unknown, phase: Phase) {
-  if (!stillActive(app, job.id)) return;
+  if (!(await stillActive(app, job.id))) return;
   const err = e as Error;
   const pe = e instanceof ProviderError ? e : null;
   const attempts = Number(job.attempts ?? 0) + 1;
@@ -461,17 +462,17 @@ async function handleError(app: App, job: any, e: unknown, phase: Phase) {
   const retry = attempts < MAX_ATTEMPTS && transient && (phase !== 'submit' || (!!pe && (pe.status === 429 || pe.status >= 500)));
   if (retry) {
     const wait = Math.min(300_000, 5000 * 2 ** attempts);
-    setJob(app, job.id, { attempts, error: `Versuch ${attempts}: ${err.message}`.slice(0, 500), next_run_at: new Date(Date.now() + wait).toISOString(), ...(phase === 'submit' ? { status: 'queued' } : {}) });
+    await setJob(app, job.id, { attempts, error: `Versuch ${attempts}: ${err.message}`.slice(0, 500), next_run_at: new Date(Date.now() + wait).toISOString(), ...(phase === 'submit' ? { status: 'queued' } : {}) });
     return;
   }
   await finishFailed(app, job, err.message || 'Unbekannter Fehler');
 }
 
 async function applyStep(app: App, job: any, step: Step, conn: AiConnection) {
-  if (!stillActive(app, job.id)) return;
+  if (!(await stillActive(app, job.id))) return;
   if (step.status === 'pending') {
     const wait = Math.max(1500, Math.min(120_000, step.pollAfterMs ?? 5000));
-    setJob(app, job.id, { status: 'running', provider_state: step.state ?? {}, progress: step.progress ?? null, attempts: 0, error: '', polls: Number(job.polls ?? 0) + 1, next_run_at: new Date(Date.now() + wait).toISOString() });
+    await setJob(app, job.id, { status: 'running', provider_state: step.state ?? {}, progress: step.progress ?? null, attempts: 0, error: '', polls: Number(job.polls ?? 0) + 1, next_run_at: new Date(Date.now() + wait).toISOString() });
     return;
   }
   if (step.status === 'failed') return void (await finishFailed(app, job, step.error));
@@ -482,22 +483,22 @@ async function applyStep(app: App, job: any, step: Step, conn: AiConnection) {
     if (e instanceof ProviderError && e.retryable) {
       // Keep what the provider delivered (URLs only – bytes were written or failed for good).
       const urls = step.outputs.filter((o): o is { url: string; mime?: string; auth?: boolean } => 'url' in o);
-      setJob(app, job.id, { status: 'running', provider_state: { ...(job.provider_state ?? {}), pending_outputs: urls, pending_text: step.text ?? null, pending_cost: step.cost ?? null } });
+      await setJob(app, job.id, { status: 'running', provider_state: { ...(job.provider_state ?? {}), pending_outputs: urls, pending_text: step.text ?? null, pending_cost: step.cost ?? null } });
     }
     throw e;
   }
   if (job.capability === 'stt' ? typeof step.text !== 'string' : !results.length) throw new ProviderError(job.capability === 'stt' ? 'Kein Text erhalten' : 'Ergebnis hat ein unerwartetes Format');
-  setJob(app, job.id, { status: 'succeeded', results, result_text: step.text ?? null, cost: step.cost ?? null, error: '', progress: 100, finished_at: now(), next_run_at: null, provider_state: {} });
-  const done = getJob(app, job.id);
-  if (done.library) addToLibrary(app, done);
-  await applyTarget(app, getJob(app, job.id));
-  const out = jobOut(app, getJob(app, job.id));
+  await setJob(app, job.id, { status: 'succeeded', results, result_text: step.text ?? null, cost: step.cost ?? null, error: '', progress: 100, finished_at: now(), next_run_at: null, provider_state: {} });
+  const done = (await getJob(app, job.id));
+  if (done.library) await addToLibrary(app, done);
+  await applyTarget(app, (await getJob(app, job.id)));
+  const out = jobOut(app, (await getJob(app, job.id)));
   app.events.emit(job.location_id, 'genmedia.completed', { contactId: job.target?.contactId, jobId: job.id, capability: job.capability, model: job.model, provider: job.provider, url: out.url, urls: out.results.map((r: any) => r.library_url ?? r.url), text: out.text });
 }
 
 async function finishFailed(app: App, job: any, error: string) {
-  setJob(app, job.id, { status: 'failed', error: String(error).slice(0, 1000), finished_at: now(), next_run_at: null });
-  if (job.target?.type) setJob(app, job.id, { target_result: `Nicht ausgeführt: ${String(error).slice(0, 300)}` });
+  await setJob(app, job.id, { status: 'failed', error: String(error).slice(0, 1000), finished_at: now(), next_run_at: null });
+  if (job.target?.type) await setJob(app, job.id, { target_result: `Nicht ausgeführt: ${String(error).slice(0, 300)}` });
   app.events.emit(job.location_id, 'genmedia.failed', { contactId: job.target?.contactId, jobId: job.id, capability: job.capability, error: String(error).slice(0, 300) });
 }
 
@@ -541,7 +542,7 @@ async function storeOutputs(app: App, job: any, outputs: Output[], conn: AiConne
     const file = `${id(24)}${EXT[mime] ?? '.bin'}`;
     writeFileSync(join(dir, file), data);
     const name = `ki-${slugify(job.input?.prompt || CAPABILITY_LABEL[job.capability as Capability]).slice(0, 40)}${stored.length ? `-${stored.length + 1}` : ''}${EXT[mime] ?? ''}`;
-    app.db.insert('genmedia_files', { file, location_id: job.location_id, job_id: job.id, kind: 'output', name, mime, size: data.length, created_at: now() });
+    await app.db.insert('genmedia_files', { file, location_id: job.location_id, job_id: job.id, kind: 'output', name, mime, size: data.length, created_at: now() });
     stored.push({ file, mime, size: data.length, name });
   }
   if (!stored.length && rejected) throw new ProviderError(rejected);
@@ -549,11 +550,11 @@ async function storeOutputs(app: App, job: any, outputs: Output[], conn: AiConne
 }
 
 /** Copies results into the media library (uploads); idempotent. */
-export function addToLibrary(app: App, job: any, index?: number) {
+export async function addToLibrary(app: App, job: any, index?: number) {
   const results: any[] = job.results ?? [];
   const out: any[] = [];
   mkdirSync(uploadsDir(app), { recursive: true });
-  results.forEach((r, i) => {
+  (await asyncForEach(results, async (r, i) => {
     if (index !== undefined && i !== index) return;
     if (!r.upload_id) {
       const src = join(genDir(app), r.file);
@@ -561,13 +562,13 @@ export function addToLibrary(app: App, job: any, index?: number) {
       const file = `${id(20)}${EXT[r.mime] ?? ''}`;
       copyFileSync(src, join(uploadsDir(app), file));
       const up = { id: id(), location_id: job.location_id, name: r.name || file, file, mime: r.mime, size: r.size, created_at: now() };
-      app.db.insert('uploads', up);
+      await app.db.insert('uploads', up);
       r.upload_id = up.id;
       r.upload_file = file;
     }
     out.push({ id: r.upload_id, name: r.name, mime: r.mime, size: r.size, file: r.upload_file, url: `${app.baseUrl()}/uploads/${r.upload_file}` });
-  });
-  app.db.update('genmedia_jobs', job.id, { results, updated_at: now() });
+  }));
+  await app.db.update('genmedia_jobs', job.id, { results, updated_at: now() });
   return out;
 }
 
@@ -583,17 +584,17 @@ async function applyTarget(app: App, job: any) {
     if (t.type === 'field' && t.contactId) {
       const field = String(t.field ?? '');
       if (!field.startsWith('custom.') || field.length < 8) throw new Error('Nur eigene Felder (custom.…) können ein Ergebnis aufnehmen');
-      const c = db.get('SELECT custom FROM contacts WHERE id = ? AND location_id = ?', t.contactId, job.location_id);
+      const c = (await db.get('SELECT custom FROM contacts WHERE id = ? AND location_id = ?', t.contactId, job.location_id));
       if (!c) throw new Error('Kontakt nicht gefunden');
       const custom = c.custom ? JSON.parse(c.custom) : {};
-      db.run('UPDATE contacts SET custom = ?, updated_at = ? WHERE id = ?', JSON.stringify({ ...custom, [field.slice(7)]: value.slice(0, 5000) }), now(), t.contactId);
+      await db.run('UPDATE contacts SET custom = ?, updated_at = ? WHERE id = ?', JSON.stringify({ ...custom, [field.slice(7)]: value.slice(0, 5000) }), now(), t.contactId);
       result = `${field} = ${value.slice(0, 80)}`;
     } else if (t.type === 'note' && t.contactId) {
-      if (!db.get('SELECT id FROM contacts WHERE id = ? AND location_id = ?', t.contactId, job.location_id)) throw new Error('Kontakt nicht gefunden');
+      if (!(await db.get('SELECT id FROM contacts WHERE id = ? AND location_id = ?', t.contactId, job.location_id))) throw new Error('Kontakt nicht gefunden');
       const label = CAPABILITY_LABEL[job.capability as Capability];
       const links = out.results.map((r: any) => r.library_url ?? r.url).join('\n');
       const body = job.capability === 'stt' ? `Transkript (KI):\n${value}` : `${label} (KI, ${job.model || job.provider}): ${String(job.input?.prompt ?? '').slice(0, 200)}\n${links}`;
-      db.insert('notes', { id: id(), location_id: job.location_id, contact_id: t.contactId, body: body.slice(0, 10_000), user_id: null, created_at: now() });
+      await db.insert('notes', { id: id(), location_id: job.location_id, contact_id: t.contactId, body: body.slice(0, 10_000), user_id: null, created_at: now() });
       result = 'Notiz mit Anhang angelegt';
     } else if (t.type === 'social_draft') {
       if (!app.services.socialPost) throw new Error('Social Planner ist nicht verfügbar');
@@ -612,35 +613,35 @@ async function applyTarget(app: App, job: any) {
   } catch (e) {
     result = `Fehler: ${(e as Error).message}`.slice(0, 300);
   }
-  if (result) setJob(app, job.id, { target_result: result });
+  if (result) await setJob(app, job.id, { target_result: result });
 }
 
 /** The jobs due for a poll (or a first submit, or a retry). */
 export async function pollDue(app: App, limit = 20) {
-  const due = app.db.all(`SELECT id FROM genmedia_jobs WHERE status IN ('queued','running') AND (next_run_at IS NULL OR next_run_at <= ?) AND (lease_until IS NULL OR lease_until < ?) ORDER BY next_run_at LIMIT ?`, now(), now(), limit);
+  const due = (await app.db.all("SELECT id FROM genmedia_jobs WHERE status IN ('queued', 'running') AND (next_run_at IS NULL OR next_run_at <= /*pghl-bind*/?) AND (lease_until IS NULL OR lease_until < /*pghl-bind*/?) ORDER BY next_run_at NULLS FIRST LIMIT /*pghl-bind*/?", now(), now(), limit));
   for (const r of due) await processJob(app, r.id);
 }
 
 /** A provider called the per-job callback URL. */
 export async function handleCallback(app: App, tok: string, req: WebhookIn): Promise<{ ok: true }> {
   if (!/^[\w-]{20,64}$/.test(tok)) throw notFound();
-  const job = getJob(app, app.db.get('SELECT id FROM genmedia_jobs WHERE callback_hash = ?', sha256(tok))?.id ?? '');
+  const job = (await getJob(app, (await app.db.get('SELECT id FROM genmedia_jobs WHERE callback_hash = ?', sha256(tok)))?.id ?? ''));
   if (!job) throw notFound();
   if (TERMINAL.includes(job.status)) return { ok: true };
   let step: Step | null = null;
   try {
     const conn = await resolveConnection(app, job.location_id, job.capability, job.connection_id);
     const adapter = adapterFor(conn.provider);
-    if (adapter.webhook) step = await adapter.webhook(adapterCtx(app, job, conn, null), job.provider_state ?? {}, req);
+    if (adapter.webhook) step = await adapter.webhook((await adapterCtx(app, job, conn, null)), job.provider_state ?? {}, req);
     if (step && step.status !== 'pending') {
-      const claimed = app.db.run(`UPDATE genmedia_jobs SET lease_until = ? WHERE id = ? AND status IN ('queued','running') AND (lease_until IS NULL OR lease_until < ?)`, new Date(Date.now() + 10 * 60_000).toISOString(), job.id, now()).changes;
+      const claimed = (await app.db.run(`UPDATE genmedia_jobs SET lease_until = ? WHERE id = ? AND status IN ('queued','running') AND (lease_until IS NULL OR lease_until < ?)`, new Date(Date.now() + 10 * 60_000).toISOString(), job.id, now())).changes;
       if (claimed) {
         try {
           await applyStep(app, job, step, conn);
         } catch (e) {
           await handleError(app, job, e, 'apply');
         } finally {
-          app.db.run('UPDATE genmedia_jobs SET lease_until = NULL WHERE id = ?', job.id);
+          await app.db.run('UPDATE genmedia_jobs SET lease_until = NULL WHERE id = ?', job.id);
         }
         return { ok: true };
       }
@@ -650,18 +651,18 @@ export async function handleCallback(app: App, tok: string, req: WebhookIn): Pro
     if (e instanceof HttpError) return { ok: true };
   }
   // Not verifiable (or busy): ask the provider ourselves, right now.
-  setJob(app, job.id, { next_run_at: now(), webhook_at: now() });
+  await setJob(app, job.id, { next_run_at: now(), webhook_at: now() });
   kick(app, job.id);
   return { ok: true };
 }
 
 /** Deletes a job and its own files (copies in the media library stay). */
-export function deleteJob(app: App, job: any) {
-  for (const f of app.db.all('SELECT file FROM genmedia_files WHERE job_id = ?', job.id)) {
+export async function deleteJob(app: App, job: any) {
+  for (const f of (await app.db.all('SELECT file FROM genmedia_files WHERE job_id = ?', job.id))) {
     rmSync(join(genDir(app), f.file), { force: true });
   }
-  app.db.run('DELETE FROM genmedia_files WHERE job_id = ?', job.id);
-  app.db.run('DELETE FROM genmedia_jobs WHERE id = ?', job.id);
+  await app.db.run('DELETE FROM genmedia_files WHERE job_id = ?', job.id);
+  await app.db.run('DELETE FROM genmedia_jobs WHERE id = ?', job.id);
 }
 
 export const costText = (c: Cost | null | undefined) => (c ? [c.amount !== undefined ? `${c.estimated ? '≈ ' : ''}${c.amount} ${c.unit ?? ''}`.trim() : '', c.note ?? ''].filter(Boolean).join(' · ') : '');

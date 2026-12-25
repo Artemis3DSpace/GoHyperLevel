@@ -1,3 +1,4 @@
+import { asyncSome } from '../server/core/async.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestApp } from './helpers.js';
 import { id as newId } from '../server/core/util.js';
@@ -157,7 +158,7 @@ beforeAll(async () => {
   t.app.services.emailTransports = { capture: async (_l: any, mail: any) => (mails.push({ to: mail.to, subject: mail.subject, fromName: mail.fromName, html: mail.html }), { status: 'sent', providerId: `m${mails.length}` }) };
   await t.api.patch('/api/location', { settings: { email: { provider: 'capture', fromEmail: 'info@firma.example', fromName: 'Firma' } } });
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 let seq = 0;
 async function contacts(n: number, tag = 'ab') {
@@ -171,11 +172,11 @@ const camp = async (body: Record<string, unknown>) => {
   return r.data;
 };
 const get = async (cid: string) => (await t.api.get(`/api/campaigns/${cid}`)).data;
-const recipients = (cid: string) => t.app.db.all<{ contact_id: string; status: string; variant: string; message_id: string | null }>('SELECT contact_id, status, variant, message_id FROM campaign_recipients WHERE campaign_id = ?', cid);
-const open = (messageId: string | null) => t.app.db.run('UPDATE messages SET opened_at = ? WHERE id = ?', new Date().toISOString(), messageId);
-const later = (cid: string, patch: Record<string, unknown>) => {
-  const c = t.app.db.get<{ ab: string }>('SELECT ab FROM campaigns WHERE id = ?', cid)!;
-  t.app.db.run('UPDATE campaigns SET ab = ? WHERE id = ?', JSON.stringify({ ...JSON.parse(c.ab), ...patch }), cid);
+const recipients = async (cid: string) => (await t.app.db.all<{ contact_id: string; status: string; variant: string; message_id: string | null }>('SELECT contact_id, status, variant, message_id FROM campaign_recipients WHERE campaign_id = ?', cid));
+const open = async (messageId: string | null) => (await t.app.db.run('UPDATE messages SET opened_at = ? WHERE id = ?', new Date().toISOString(), messageId));
+const later = async (cid: string, patch: Record<string, unknown>) => {
+  const c = (await t.app.db.get<{ ab: string }>('SELECT ab FROM campaigns WHERE id = ?', cid))!;
+  await t.app.db.run('UPDATE campaigns SET ab = ? WHERE id = ?', JSON.stringify({ ...JSON.parse(c.ab), ...patch }), cid);
 };
 
 describe('A/B test in a campaign', () => {
@@ -201,7 +202,7 @@ describe('A/B test in a campaign', () => {
     expect(bMails).toHaveLength(5);
     expect(bMails.every((m) => m.fromName === 'Anna von Firma')).toBe(true);
     expect(aMails.every((m) => !m.fromName)).toBe(true);
-    const rows = recipients(c.id);
+    const rows = (await recipients(c.id));
     expect(rows.filter((r) => r.variant === 'A' && r.status === 'sent')).toHaveLength(5);
     expect(rows.filter((r) => r.variant === 'B' && r.status === 'sent')).toHaveLength(5);
     expect(rows.filter((r) => r.status === 'held' && r.variant === '')).toHaveLength(10);
@@ -215,10 +216,10 @@ describe('A/B test in a campaign', () => {
     // People open B's mail more often; a machine open (open_count without opened_at) does not count.
     const b = rows.filter((r) => r.variant === 'B');
     const a = rows.filter((r) => r.variant === 'A');
-    for (const r of b.slice(0, 4)) open(r.message_id);
-    open(a[0].message_id);
-    t.app.db.run('UPDATE messages SET machine_open_count = 3 WHERE id = ?', a[1].message_id);
-    t.app.db.run('UPDATE messages SET machine_open_count = 3 WHERE id = ?', a[2].message_id);
+    for (const r of b.slice(0, 4)) await open(r.message_id);
+    await open(a[0].message_id);
+    await t.app.db.run('UPDATE messages SET machine_open_count = 3 WHERE id = ?', a[1].message_id);
+    await t.app.db.run('UPDATE messages SET machine_open_count = 3 WHERE id = ?', a[2].message_id);
     const live = (await t.api.get(`/api/campaigns/${c.id}/ab`)).data;
     expect(live.variants.map((v: any) => [v.key, v.opened, v.open_rate])).toEqual([['A', 1, 20], ['B', 4, 80]]);
     expect(live.best_now).toBe('B');
@@ -226,10 +227,10 @@ describe('A/B test in a campaign', () => {
     // Before the time nothing happens.
     await t.app.tick();
     expect((await get(c.id)).status).toBe('testing');
-    expect(recipients(c.id).filter((r) => r.status === 'held')).toHaveLength(10);
+    expect((await recipients(c.id)).filter((r) => r.status === 'held')).toHaveLength(10);
 
     // After the time the winner is chosen and goes to the rest.
-    later(c.id, { decide_at: new Date(Date.now() - 1000).toISOString() });
+    await later(c.id, { decide_at: new Date(Date.now() - 1000).toISOString() });
     mails.length = 0;
     await t.app.tick();
     cur = await get(c.id);
@@ -238,8 +239,8 @@ describe('A/B test in a campaign', () => {
     expect(cur.ab.snapshot).toHaveLength(2);
     expect(mails).toHaveLength(10);
     expect(mails.every((m) => m.subject === 'Zweiter Betreff' && m.fromName === 'Anna von Firma')).toBe(true);
-    expect(recipients(c.id).filter((r) => r.status === 'sent')).toHaveLength(20);
-    expect(recipients(c.id).filter((r) => r.variant === 'B')).toHaveLength(15);
+    expect((await recipients(c.id)).filter((r) => r.status === 'sent')).toHaveLength(20);
+    expect((await recipients(c.id)).filter((r) => r.variant === 'B')).toHaveLength(15);
     // The held ones are not counted in the test numbers.
     expect((await t.api.get(`/api/campaigns/${c.id}/ab`)).data.variants.map((v: any) => v.sent)).toEqual([5, 15]);
   });
@@ -266,7 +267,7 @@ describe('A/B test in a campaign', () => {
     await contacts(10, 'abnodata');
     const c = await camp({ filter: { tags: ['abnodata'] }, ab: { variants: [{}, { subject: 'Andere' }], test_percent: 50, wait_hours: 1 } });
     await t.api.post(`/api/campaigns/${c.id}/send`, {});
-    later(c.id, { decide_at: new Date(Date.now() - 1000).toISOString() });
+    await later(c.id, { decide_at: new Date(Date.now() - 1000).toISOString() });
     mails.length = 0;
     await t.app.tick();
     const cur = await get(c.id);
@@ -279,15 +280,15 @@ describe('A/B test in a campaign', () => {
     await contacts(20, 'abrev');
     const c = await camp({ filter: { tags: ['abrev'] }, ab: { variants: [{}, { subject: 'Preis-Betreff' }], test_percent: 50, metric: 'revenue', wait_hours: 6 } });
     await t.api.post(`/api/campaigns/${c.id}/send`, {});
-    const rows = recipients(c.id).filter((r) => r.variant === 'A');
+    const rows = (await recipients(c.id)).filter((r) => r.variant === 'A');
     // One buyer in A (EUR 300), and plenty of opens in B (which do not matter for this measure).
     const buyer = rows[0].contact_id;
-    t.app.db.insert('invoices', { id: newId(), location_id: loc, kind: 'invoice', number: `AB-${newId(6)}`, contact_id: buyer, title: 'Kauf', items: [], currency: 'EUR', subtotal_cents: 30000, tax_cents: 0, total_cents: 30000, status: 'paid', public_token: newId(20), issued_at: new Date().toISOString(), paid_at: new Date(Date.now() + 1000).toISOString(), created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
-    for (const r of recipients(c.id).filter((x) => x.variant === 'B')) open(r.message_id);
+    await t.app.db.insert('invoices', { id: newId(), location_id: loc, kind: 'invoice', number: `AB-${newId(6)}`, contact_id: buyer, title: 'Kauf', items: [], currency: 'EUR', subtotal_cents: 30000, tax_cents: 0, total_cents: 30000, status: 'paid', public_token: newId(20), issued_at: new Date().toISOString(), paid_at: new Date(Date.now() + 1000).toISOString(), created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    for (const r of (await recipients(c.id)).filter((x) => x.variant === 'B')) await open(r.message_id);
     const res = (await t.api.get(`/api/campaigns/${c.id}/ab`)).data;
     expect(res.variants[0]).toMatchObject({ key: 'A', buyers: 1, revenue_cents: 30000, revenue_per_recipient_cents: 6000 });
     expect(res.variants[1]).toMatchObject({ key: 'B', revenue_cents: 0, opened: 5 });
-    later(c.id, { decide_at: new Date(Date.now() - 1000).toISOString() });
+    await later(c.id, { decide_at: new Date(Date.now() - 1000).toISOString() });
     await t.app.tick();
     expect((await get(c.id)).ab).toMatchObject({ winner: 'A', decided_by: 'auto' });
   });
@@ -296,10 +297,10 @@ describe('A/B test in a campaign', () => {
     await contacts(10, 'abwin');
     const c = await camp({ filter: { tags: ['abwin'] }, ab: { variants: [{}, { subject: 'Fenster' }], test_percent: 50, metric: 'revenue', wait_hours: 6 } });
     await t.api.post(`/api/campaigns/${c.id}/send`, {});
-    const [r0, r1] = recipients(c.id).filter((r) => r.variant === 'A');
-    const mk = (contact: string, paidAt: string) => t.app.db.insert('invoices', { id: newId(), location_id: loc, kind: 'invoice', number: `W-${newId(6)}`, contact_id: contact, title: 'x', items: [], currency: 'EUR', subtotal_cents: 100, tax_cents: 0, total_cents: 5000, status: 'paid', public_token: newId(20), issued_at: paidAt, paid_at: paidAt, created_at: paidAt, updated_at: paidAt });
-    mk(r0.contact_id, new Date(Date.now() - 86_400_000).toISOString());
-    mk(r1.contact_id, new Date(Date.now() + 20 * 86_400_000).toISOString());
+    const [r0, r1] = (await recipients(c.id)).filter((r) => r.variant === 'A');
+    const mk = async (contact: string, paidAt: string) => (await t.app.db.insert('invoices', { id: newId(), location_id: loc, kind: 'invoice', number: `W-${newId(6)}`, contact_id: contact, title: 'x', items: [], currency: 'EUR', subtotal_cents: 100, tax_cents: 0, total_cents: 5000, status: 'paid', public_token: newId(20), issued_at: paidAt, paid_at: paidAt, created_at: paidAt, updated_at: paidAt }));
+    await mk(r0.contact_id, new Date(Date.now() - 86_400_000).toISOString());
+    await mk(r1.contact_id, new Date(Date.now() + 20 * 86_400_000).toISOString());
     const res = (await t.api.get(`/api/campaigns/${c.id}/ab`)).data;
     expect(res.variants[0].revenue_cents).toBe(0);
   });
@@ -322,7 +323,7 @@ describe('A/B test in a campaign', () => {
     const c = await camp({ filter: { tags: ['abcancel'] }, ab: { variants: [{}, { subject: 'B' }], test_percent: 50 } });
     await t.api.post(`/api/campaigns/${c.id}/send`, {});
     await t.api.post(`/api/campaigns/${c.id}/cancel`, {});
-    const rows = recipients(c.id);
+    const rows = (await recipients(c.id));
     expect(rows.filter((r) => r.status === 'held')).toHaveLength(0);
     expect(rows.filter((r) => r.status === 'skipped')).toHaveLength(5);
     expect((await get(c.id)).status).toBe('sent');
@@ -358,10 +359,10 @@ describe('resend to non-openers', () => {
     expect(mails).toHaveLength(10);
 
     // Four people opened or clicked; a machine open and an unopened mail are non-openers.
-    const rows = recipients(c.id);
-    for (const r of rows.slice(0, 3)) open(r.message_id);
-    t.app.db.run('UPDATE messages SET clicked_at = ? WHERE id = ?', new Date().toISOString(), rows[3].message_id);
-    t.app.db.run('UPDATE messages SET machine_open_count = 5 WHERE id = ?', rows[4].message_id);
+    const rows = (await recipients(c.id));
+    for (const r of rows.slice(0, 3)) await open(r.message_id);
+    await t.app.db.run('UPDATE messages SET clicked_at = ? WHERE id = ?', new Date().toISOString(), rows[3].message_id);
+    await t.app.db.run('UPDATE messages SET machine_open_count = 5 WHERE id = ?', rows[4].message_id);
 
     const info = (await get(c.id)).resend_info;
     expect(info).toMatchObject({ status: 'waiting', preview: 6 });
@@ -369,20 +370,20 @@ describe('resend to non-openers', () => {
 
     // Not yet due.
     await t.app.tick();
-    expect(t.app.db.all('SELECT id FROM campaigns WHERE parent_id = ?', c.id)).toHaveLength(0);
+    expect((await t.app.db.all('SELECT id FROM campaigns WHERE parent_id = ?', c.id))).toHaveLength(0);
 
     // Due: the follow-up is created and sent in the same tick.
-    t.app.db.run('UPDATE campaigns SET sent_at = ? WHERE id = ?', new Date(Date.now() - 49 * 3600_000).toISOString(), c.id);
+    await t.app.db.run('UPDATE campaigns SET sent_at = ? WHERE id = ?', new Date(Date.now() - 49 * 3600_000).toISOString(), c.id);
     mails.length = 0;
     await t.app.tick();
-    const children = t.app.db.all<any>('SELECT * FROM campaigns WHERE parent_id = ?', c.id);
+    const children = (await t.app.db.all<any>('SELECT * FROM campaigns WHERE parent_id = ?', c.id));
     expect(children).toHaveLength(1);
     expect(children[0]).toMatchObject({ subject: 'Hast du das gesehen?', channel: 'email', status: 'sent', name: 'Test – Erinnerung' });
     expect(JSON.parse(children[0].filter)).toEqual({ resend_of: c.id });
     expect(mails).toHaveLength(6);
     expect(mails.every((m) => m.subject === 'Hast du das gesehen?')).toBe(true);
     const opened = new Set(rows.slice(0, 4).map((r) => r.contact_id));
-    const got = new Set(t.app.db.all<{ contact_id: string }>('SELECT contact_id FROM campaign_recipients WHERE campaign_id = ?', children[0].id).map((r) => r.contact_id));
+    const got = new Set((await t.app.db.all<{ contact_id: string }>('SELECT contact_id FROM campaign_recipients WHERE campaign_id = ?', children[0].id)).map((r) => r.contact_id));
     for (const o of opened) expect(got.has(o)).toBe(false);
     expect(got.size).toBe(6);
     expect(new Set(ids).size).toBe(10);
@@ -391,29 +392,29 @@ describe('resend to non-openers', () => {
     const done = await get(c.id);
     expect(done.resend).toMatchObject({ status: 'created', child_id: children[0].id });
     await t.app.tick();
-    expect(t.app.db.all('SELECT id FROM campaigns WHERE parent_id = ?', c.id)).toHaveLength(1);
+    expect((await t.app.db.all('SELECT id FROM campaigns WHERE parent_id = ?', c.id))).toHaveLength(1);
   });
 
   it('skips people who unsubscribed or have no consent since', async () => {
     const ids = await contacts(4, 'rsdnd');
     const c = await camp({ filter: { tags: ['rsdnd'] }, subject: 'Mail', resend: { subject: 'Nochmal', after_hours: 1 } });
     await t.api.post(`/api/campaigns/${c.id}/send`, {});
-    t.app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', ids[0]);
-    t.app.db.run('UPDATE campaigns SET sent_at = ? WHERE id = ?', new Date(Date.now() - 2 * 3600_000).toISOString(), c.id);
+    await t.app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', ids[0]);
+    await t.app.db.run('UPDATE campaigns SET sent_at = ? WHERE id = ?', new Date(Date.now() - 2 * 3600_000).toISOString(), c.id);
     mails.length = 0;
     await t.app.tick();
     expect(mails).toHaveLength(3);
-    expect(mails.some((m) => m.to.startsWith('rsdnd') && m.to === t.app.db.get<{ email: string }>('SELECT email FROM contacts WHERE id = ?', ids[0])!.email)).toBe(false);
+    expect((await asyncSome(mails, async (m) => m.to.startsWith('rsdnd') && m.to === (await t.app.db.get<{ email: string }>('SELECT email FROM contacts WHERE id = ?', ids[0]))!.email))).toBe(false);
   });
 
   it('when everybody read it there is nobody to remind', async () => {
     await contacts(3, 'rsall');
     const c = await camp({ filter: { tags: ['rsall'] }, subject: 'Mail', resend: { subject: 'Nochmal', after_hours: 1 } });
     await t.api.post(`/api/campaigns/${c.id}/send`, {});
-    for (const r of recipients(c.id)) open(r.message_id);
-    t.app.db.run('UPDATE campaigns SET sent_at = ? WHERE id = ?', new Date(Date.now() - 2 * 3600_000).toISOString(), c.id);
+    for (const r of (await recipients(c.id))) await open(r.message_id);
+    await t.app.db.run('UPDATE campaigns SET sent_at = ? WHERE id = ?', new Date(Date.now() - 2 * 3600_000).toISOString(), c.id);
     await t.app.tick();
-    expect(t.app.db.all('SELECT id FROM campaigns WHERE parent_id = ?', c.id)).toHaveLength(0);
+    expect((await t.app.db.all('SELECT id FROM campaigns WHERE parent_id = ?', c.id))).toHaveLength(0);
     expect((await get(c.id)).resend).toMatchObject({ status: 'skipped' });
   });
 

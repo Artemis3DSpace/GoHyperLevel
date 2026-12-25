@@ -12,7 +12,7 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const newSite = async (name: string) => (await t.api.post('/api/funnels', { name, kind: 'website' })).data;
 const visit = async (path: string, init: RequestInit = {}) => {
@@ -121,7 +121,7 @@ describe('unlock limit', () => {
     const f = await newSite('Parallel geraten');
     const page = f.pages[1];
     const lockId = (await t.api.put(`/api/funnels/${f.id}/locks`, { page_id: page.id, password: 'richtig-123' })).data[0].id;
-    const results = await Promise.all(Array.from({ length: 30 }, (_, i) => visit('/api/site-unlock', unlockForm(lockId, `falsch-${i}`))));
+    const results = await Promise.all(Array.from({ length: 30 }, async (_, i) => (await visit('/api/site-unlock', unlockForm(lockId, `falsch-${i}`)))));
     const wrong = results.filter((r) => r.status === 401).length;
     const blocked = results.filter((r) => r.status === 429).length;
     expect(wrong).toBeLessThanOrEqual(10);

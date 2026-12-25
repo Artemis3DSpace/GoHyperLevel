@@ -39,8 +39,8 @@ export async function paypalApi(app: App, acc: Account, method: 'GET' | 'POST', 
   });
 }
 
-const accOf = (app: App, locationId: string): Account => {
-  const a = accountOf(app, locationId, 'paypal');
+const accOf = async (app: App, locationId: string): Promise<Account> => {
+  const a = (await accountOf(app, locationId, 'paypal'));
   if (!a?.secrets.client_id || !a.secrets.client_secret) throw new PayError(409, 'PayPal ist für diesen Sub-Account nicht eingerichtet');
   return a;
 };
@@ -95,15 +95,15 @@ export async function verifyPaypalWebhook(app: App, acc: Account, headers: Recor
 export const paypalProvider: PayProvider = {
   id: 'paypal',
   label: 'PayPal',
-  methods: (app, locationId) => ['PayPal', ...(accountOf(app, locationId, 'paypal')?.options.pay_later === false ? [] : ['Später bezahlen'])],
-  ready: (app, locationId) => {
-    const a = accountOf(app, locationId, 'paypal');
+  methods: async (app, locationId) => ['PayPal', ...((await accountOf(app, locationId, 'paypal'))?.options.pay_later === false ? [] : ['Später bezahlen'])],
+  ready: async (app, locationId) => {
+    const a = (await accountOf(app, locationId, 'paypal'));
     return !!(a?.secrets.client_id && a.secrets.client_secret);
   },
   async create(app: App, s: PaySession) {
-    const acc = accOf(app, s.location_id);
+    const acc = (await accOf(app, s.location_id));
     const base = app.baseUrl();
-    const loc = app.location(s.location_id);
+    const loc = (await app.location(s.location_id));
     const order = await paypalApi(
       app,
       acc,
@@ -132,14 +132,14 @@ export const paypalProvider: PayProvider = {
     return { provider_ref: String(order?.id ?? ''), url: String(link?.href ?? '') };
   },
   async fetch(app: App, s: PaySession) {
-    const acc = accOf(app, s.location_id);
+    const acc = (await accOf(app, s.location_id));
     const o = await paypalApi(app, acc, 'GET', `/v2/checkout/orders/${encodeURIComponent(s.provider_ref)}`);
     // Approved on PayPal's page but not yet captured: the buyer is back, so the money is taken now.
     if (o?.status === 'APPROVED') return captureOrder(app, acc, s.provider_ref);
     return orderState(o);
   },
   async refund(app: App, s: PaySession, amountCents: number) {
-    const acc = accOf(app, s.location_id);
+    const acc = (await accOf(app, s.location_id));
     if (!s.capture_ref) throw new PayError(409, 'Zu dieser PayPal-Zahlung fehlt die Capture-ID – bitte bei PayPal erstatten');
     const r = await paypalApi(app, acc, 'POST', `/v2/payments/captures/${encodeURIComponent(s.capture_ref)}/refund`, { amount: { value: amountValue(amountCents), currency_code: s.currency } }, { 'paypal-request-id': `ref-${s.id}-${s.refunded_cents}-${amountCents}` });
     return { id: String(r?.id ?? '') };

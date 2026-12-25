@@ -39,7 +39,7 @@ beforeAll(async () => {
   const pipe = (await t.api.post('/api/pipelines', { name: 'Verkauf', stages: [{ name: 'Lead' }] })).data;
   void pipe;
 }, 60_000);
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 beforeEach(async () => {
   calls = [];
@@ -50,7 +50,7 @@ beforeEach(async () => {
   await t.api.put('/api/boards/prefs', { auto_apply: 'layout' });
 });
 
-const compose = (c: Call | null, body: object, id = board.id) => (c ? c('POST', `/api/boards/${id}/compose`, body, { 'x-location-id': loc }) : t.api.post(`/api/boards/${id}/compose`, body));
+const compose = async (c: Call | null, body: object, id = board.id) => (c ? c('POST', `/api/boards/${id}/compose`, body, { 'x-location-id': loc }) : (await t.api.post(`/api/boards/${id}/compose`, body)));
 
 describe('schema and parsing', () => {
   it('the answer schema is a strict structured-output schema', () => {
@@ -206,11 +206,11 @@ describe('compose: bad and impossible requests', () => {
     answers.push({ kein: 'schema' });
     answers.push({ kein: 'schema' });
     expect((await compose(null, { prompt: 'Mach was Schönes' })).status).toBe(502);
-    const me = t.app.db.get<{ id: string }>("SELECT id FROM users WHERE email = 'chef@example.com'")!.id;
-    for (let i = 0; i < 40; i++) t.app.db.insert('ai_calls', { id: `c${i}-${Date.now()}`, location_id: loc, purpose: 'boards', model: 'm', status: 'ok', input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_micros: 0, ms: 1, user_id: me, error: '', created_at: new Date().toISOString() });
+    const me = (await t.app.db.get<{ id: string }>("SELECT id FROM users WHERE email = 'chef@example.com'"))!.id;
+    for (let i = 0; i < 40; i++) await t.app.db.insert('ai_calls', { id: `c${i}-${Date.now()}`, location_id: loc, purpose: 'boards', model: 'm', status: 'ok', input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_micros: 0, ms: 1, user_id: me, error: '', created_at: new Date().toISOString() });
     const limited = await compose(null, { prompt: 'Noch ein Wunsch' });
     expect(limited.status).toBe(429);
-    t.app.db.run("DELETE FROM ai_calls WHERE purpose = 'boards'");
+    await t.app.db.run("DELETE FROM ai_calls WHERE purpose = 'boards'");
   });
 });
 
@@ -238,7 +238,7 @@ describe('compose: who may ask and who may confirm', () => {
   it('a proposal expires, and one that no longer fits the board is refused instead of half-applied', async () => {
     say('Notiz.', [op({ type: 'notes', config_json: '{"text":"x"}' })]);
     const p = (await compose(null, { prompt: 'Notiz anlegen' })).data.proposal;
-    t.app.db.run('UPDATE board_proposals SET expires_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), p.id);
+    await t.app.db.run('UPDATE board_proposals SET expires_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), p.id);
     const gone = await t.api.post(`/api/boards/${board.id}/proposals/${p.id}/apply`, {});
     expect(gone.status).toBe(409);
     expect(gone.data.error).toMatch(/abgelaufen/);

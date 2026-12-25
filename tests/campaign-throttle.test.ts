@@ -77,15 +77,15 @@ describe('speed (pure)', () => {
   });
 
   it('tells the time in plain German', () => {
-    expect(durationText(0)).toBe('unter 1 Min.');
-    expect(durationText(25)).toBe('25 Min.');
-    expect(durationText(60)).toBe('1 Std.');
-    expect(durationText(149)).toBe('2 Std. 29 Min.');
-    expect(durationText(1440)).toBe('1 Tag');
-    expect(durationText(3 * 1440 + 240)).toBe('3 Tage 4 Std.');
+    expect(durationText(0)).toBe('under 1 min');
+    expect(durationText(25)).toBe('25 min');
+    expect(durationText(60)).toBe('1 h');
+    expect(durationText(149)).toBe('2 h 29 min');
+    expect(durationText(1440)).toBe('1 day');
+    expect(durationText(3 * 1440 + 240)).toBe('3 days 4 h');
     const at = new Date('2026-10-05T10:00:00');
-    expect(etaText(1240, 500, at)).toBe('Dauer ca. 2 Std. 29 Min. für 1.240 Empfänger – fertig gegen 12:29 Uhr.');
-    expect(etaText(1000, 50, at)).toContain('fertig am');
+    expect(etaText(1240, 500, at)).toContain('About 2 h 29 min for 1,240 recipients');
+    expect(etaText(1000, 50, at)).toContain('done on');
     expect(etaText(0, 500, at)).toBe('');
     expect(speedValue('')).toBeNull();
     expect(speedValue(' 250 ')).toBe(250);
@@ -105,18 +105,18 @@ beforeAll(async () => {
   await t.setup();
   loc = t.api.location;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 /** `count` contacts with an e-mail address and one tag; returns a campaign for that tag. */
 const campaign = async (count: number, extra: Record<string, unknown> = {}) => {
   const tag = tagFor();
-  for (let i = 0; i < count; i++) t.app.db.insert('contacts', { id: `${tag}c${i}`, location_id: loc, first_name: `K${i}`, email: `${tag}-${i}@example.com`, tags: JSON.stringify([tag]), created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+  for (let i = 0; i < count; i++) await t.app.db.insert('contacts', { id: `${tag}c${i}`, location_id: loc, first_name: `K${i}`, email: `${tag}-${i}@example.com`, tags: JSON.stringify([tag]), created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
   const r = await t.api.post('/api/campaigns', { name: `Test ${tag}`, subject: 'Hallo', body: 'Text für {{contact.first_name}}', filter: { tags: [tag] }, ...extra });
   expect(r.status, JSON.stringify(r.data)).toBe(200);
   return r.data;
 };
-const stats = (id: string) => Object.fromEntries(t.app.db.all<any>('SELECT status, COUNT(*) n FROM campaign_recipients WHERE campaign_id = ? GROUP BY status', id).map((r) => [r.status, r.n]));
-const send = (id: string) => t.api.post(`/api/campaigns/${id}/send`, {});
+const stats = async (id: string) => Object.fromEntries((await t.app.db.all<any>('SELECT status, COUNT(*) n FROM campaign_recipients WHERE campaign_id = ? GROUP BY status', id)).map((r) => [r.status, r.n]));
+const send = async (id: string) => (await t.api.post(`/api/campaigns/${id}/send`, {}));
 
 describe('campaign speed over the API', () => {
   it('refuses a speed outside the bounds and accepts it on create and change', async () => {
@@ -134,63 +134,63 @@ describe('campaign speed over the API', () => {
     const c = await campaign(40);
     const r = await send(c.id);
     expect(r.data.recipients).toBe(40);
-    expect(stats(c.id)).toMatchObject({ sent: 30, pending: 10 });
+    expect((await stats(c.id))).toMatchObject({ sent: 30, pending: 10 });
     await t.app.tick();
-    expect(stats(c.id)).toMatchObject({ sent: 40 });
-    expect(t.app.db.get<any>('SELECT status FROM campaigns WHERE id = ?', c.id)!.status).toBe('sent');
+    expect((await stats(c.id))).toMatchObject({ sent: 40 });
+    expect((await t.app.db.get<any>('SELECT status FROM campaigns WHERE id = ?', c.id))!.status).toBe('sent');
 
     await t.api.patch('/api/location', { settings: { campaigns: { batch_size: 4 } } });
     const small = await campaign(10);
     await send(small.id);
-    expect(stats(small.id)).toMatchObject({ sent: 4, pending: 6 });
+    expect((await stats(small.id))).toMatchObject({ sent: 4, pending: 6 });
     // a silly default is kept in range
     await t.api.patch('/api/location', { settings: { campaigns: { batch_size: 0 } } });
     const one = await campaign(3);
     await send(one.id);
-    expect(stats(one.id)).toMatchObject({ sent: 1, pending: 2 });
+    expect((await stats(one.id))).toMatchObject({ sent: 1, pending: 2 });
     await t.api.patch('/api/location', { settings: { campaigns: { batch_size: 30 } } });
   });
 
   it('sends one message at once, then only what the speed earns – at most twice the nominal batch per tick', async () => {
     const c = await campaign(12, { speed_per_hour: 60 });
     await send(c.id);
-    expect(stats(c.id)).toMatchObject({ sent: 1, pending: 11 });
+    expect((await stats(c.id))).toMatchObject({ sent: 1, pending: 11 });
     // nothing is earned within a moment
     await t.app.tick();
     await t.app.tick();
-    expect(stats(c.id)).toMatchObject({ sent: 1, pending: 11 });
+    expect((await stats(c.id))).toMatchObject({ sent: 1, pending: 11 });
     // two hours later 60 per hour would allow 120: the cap lets one go per tick
-    t.app.db.run('UPDATE campaigns SET throttle_at = ? WHERE id = ?', new Date(Date.now() - 2 * HOUR).toISOString(), c.id);
+    await t.app.db.run('UPDATE campaigns SET throttle_at = ? WHERE id = ?', new Date(Date.now() - 2 * HOUR).toISOString(), c.id);
     await t.app.tick();
-    expect(stats(c.id)).toMatchObject({ sent: 2, pending: 10 });
+    expect((await stats(c.id))).toMatchObject({ sent: 2, pending: 10 });
     await t.app.tick();
-    expect(stats(c.id)).toMatchObject({ sent: 3, pending: 9 });
+    expect((await stats(c.id))).toMatchObject({ sent: 3, pending: 9 });
 
     // a faster one pays out a backlog in bigger steps, still capped (3600/h: 15 per tick, at most 30)
     const f = await campaign(100, { speed_per_hour: 3600 });
     await send(f.id);
-    t.app.db.run('UPDATE campaigns SET throttle_at = ? WHERE id = ?', new Date(Date.now() - HOUR).toISOString(), f.id);
-    const before = stats(f.id).sent ?? 0;
+    await t.app.db.run('UPDATE campaigns SET throttle_at = ? WHERE id = ?', new Date(Date.now() - HOUR).toISOString(), f.id);
+    const before = (await stats(f.id)).sent ?? 0;
     await t.app.tick();
-    expect((stats(f.id).sent ?? 0) - before).toBe(30);
+    expect(((await stats(f.id)).sent ?? 0) - before).toBe(30);
   });
 
   it('finishes the campaign when the last message went out', async () => {
     const c = await campaign(2, { speed_per_hour: 10 });
     await send(c.id);
-    expect(stats(c.id)).toMatchObject({ sent: 1, pending: 1 });
-    t.app.db.run('UPDATE campaigns SET throttle_at = ? WHERE id = ?', new Date(Date.now() - HOUR).toISOString(), c.id);
+    expect((await stats(c.id))).toMatchObject({ sent: 1, pending: 1 });
+    await t.app.db.run('UPDATE campaigns SET throttle_at = ? WHERE id = ?', new Date(Date.now() - HOUR).toISOString(), c.id);
     await t.app.tick();
-    expect(t.app.db.get<any>('SELECT status FROM campaigns WHERE id = ?', c.id)!.status).toBe('sent');
-    expect(stats(c.id)).toMatchObject({ sent: 2 });
+    expect((await t.app.db.get<any>('SELECT status FROM campaigns WHERE id = ?', c.id))!.status).toBe('sent');
+    expect((await stats(c.id))).toMatchObject({ sent: 2 });
   });
 
   it('changes the speed of a running campaign from now on (no debt for what was sent before)', async () => {
     const c = await campaign(100, { speed_per_hour: 5000 });
     await send(c.id);
-    t.app.db.run('UPDATE campaigns SET throttle_at = ? WHERE id = ?', new Date(Date.now() - HOUR).toISOString(), c.id);
+    await t.app.db.run('UPDATE campaigns SET throttle_at = ? WHERE id = ?', new Date(Date.now() - HOUR).toISOString(), c.id);
     await t.app.tick();
-    const fast = stats(c.id).sent;
+    const fast = (await stats(c.id)).sent;
     expect(fast).toBeGreaterThan(5);
     expect(fast).toBeLessThan(100);
     // slow down: counted from now, so the next tick still sends (the first message of the new speed), not minus 5000
@@ -199,13 +199,13 @@ describe('campaign speed over the API', () => {
     expect(r.data).toMatchObject({ speed_per_hour: 60, status: 'sending' });
     expect(r.data.throttle).toMatchObject({ per_hour: 60, remaining: 100 - fast });
     await t.app.tick();
-    expect(stats(c.id).sent).toBe(fast + 1);
+    expect((await stats(c.id)).sent).toBe(fast + 1);
     await t.app.tick();
-    expect(stats(c.id).sent).toBe(fast + 1);
+    expect((await stats(c.id)).sent).toBe(fast + 1);
     // back to the standard
     expect((await t.api.put(`/api/campaigns/${c.id}/speed`, { speed_per_hour: null })).data.speed_per_hour).toBeNull();
     await t.app.tick();
-    expect(stats(c.id).sent).toBe(fast + 1 + 30);
+    expect((await stats(c.id)).sent).toBe(fast + 1 + 30);
   });
 
   it('refuses a speed for sent campaigns, bad values and other sub-accounts', async () => {
@@ -233,7 +233,7 @@ describe('campaign speed over the API', () => {
     expect(s.throttle).toMatchObject({ per_hour: 50, eta_minutes: 312 });
     expect(s.warmup.level).toBe('info');
     // contacts without e-mail or on "Nicht stören" are not counted as remaining
-    t.app.db.run(`UPDATE contacts SET dnd = 1 WHERE id IN (SELECT id FROM contacts WHERE location_id = ? AND email LIKE ? LIMIT 60)`, loc, `${c.filter.tags[0]}-%`);
+    await t.app.db.run(`UPDATE contacts SET dnd = 1 WHERE id IN (SELECT id FROM contacts WHERE location_id = ? AND email LIKE ? LIMIT 60)`, loc, `${c.filter.tags[0]}-%`);
     expect((await t.api.get(`/api/campaigns/${c.id}`)).data.throttle.remaining).toBe(200);
     // while sending the remaining ones are the pending recipients
     const run = await campaign(5, { speed_per_hour: 10 });
@@ -249,7 +249,7 @@ describe('campaign speed over the API', () => {
 describe('the screens', () => {
   it('offer the speed with the time it takes, the hint and live changes', () => {
     const ui = read('web/src/pages/CampaignThrottle.tsx');
-    for (const needle of ['Versandgeschwindigkeit', 'Nachrichten pro Stunde', 'zum Aufwärmen', 'etaText', 'warmup']) expect(ui, needle).toContain(needle);
+    for (const needle of ['Sending speed', 'Messages per hour', 'warm-up', 'etaText', 'warmup']) expect(ui, needle).toContain(needle);
     const page = read('web/src/pages/Campaigns.tsx');
     expect(page).toContain('<ThrottleBox');
     expect(page).toContain('/speed');

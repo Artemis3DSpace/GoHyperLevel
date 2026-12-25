@@ -53,8 +53,8 @@ const MC_CLEANED = `${MC_HEAD},CLEAN_TIME\ndirk@example.com,Dirk,,,,,,1,2023-01-
 
 let t: Awaited<ReturnType<typeof startTestApp>>;
 const loc = () => t.api.location;
-const q = <T = any>(sql: string, ...p: any[]) => t.app.db.all<T>(sql, loc(), ...p);
-const email = (e: string) => t.app.db.get<any>('SELECT * FROM contacts WHERE location_id = ? AND email = ?', loc(), e);
+const q = async <T = any>(sql: string, ...p: any[]) => (await t.app.db.all<T>(sql, loc(), ...p));
+const email = async (e: string) => (await t.app.db.get<any>('SELECT * FROM contacts WHERE location_id = ? AND email = ?', loc(), e));
 const upload = async (source: string, name: string, body: Buffer | string, kind = '') => {
   const r = await t.api.raw(`/api/umzug/files?source=${source}&name=${encodeURIComponent(name)}${kind ? `&kind=${kind}` : ''}`, { method: 'POST', headers: { cookie: t.api.cookie, 'x-pghl': '1', 'x-location-id': loc(), 'content-type': 'application/octet-stream' }, body: typeof body === 'string' ? Buffer.from(body) : body });
   const text = await r.text();
@@ -72,7 +72,7 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('readers', () => {
   it('reads CSV with commas, semicolons, tabs and quoted newlines', () => {
@@ -130,7 +130,7 @@ describe('Mailchimp audience export (ZIP) – upload, preview, mapping, import, 
     await freshLocation('Dateien');
     // someone is already in the CRM: the import merges into them and fills only empty fields
     await t.api.post('/api/contacts', { email: 'anna@example.com', first_name: 'Anni', company: 'Eigene Firma', tags: ['alt'] });
-    before = q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?')[0].n;
+    before = (await q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?'))[0].n;
   });
   it('uploads the ZIP and recognises the export', async () => {
     const r = await upload('mailchimp', 'audience.zip', zip({ 'subscribed_members_export_abc.csv': MC_SUBSCRIBED, 'unsubscribed_members_export_abc.csv': MC_UNSUB, 'cleaned_members_export_abc.csv': MC_CLEANED }));
@@ -140,7 +140,7 @@ describe('Mailchimp audience export (ZIP) – upload, preview, mapping, import, 
     fileId = r.data.id;
     // the file itself is on disk, mode 600, nowhere else
     expect(JSON.stringify((await t.api.get('/api/umzug')).data).includes('anna@')).toBe(false);
-    expect(JSON.stringify(t.app.db.all('SELECT * FROM umzug_files')).includes('anna@')).toBe(false);
+    expect(JSON.stringify((await t.app.db.all('SELECT * FROM umzug_files'))).includes('anna@')).toBe(false);
   });
   it('previews with an automatic mapping that can be edited', async () => {
     const r = await t.api.post('/api/umzug/preview', { source: 'mailchimp', file_ids: [fileId] });
@@ -153,23 +153,23 @@ describe('Mailchimp audience export (ZIP) – upload, preview, mapping, import, 
     const mapping = { ...preview.mapping, Lieblingsfarbe: 'new:select:Farbe', NOTES: 'note' };
     const job = await run({ source: 'mailchimp', file_ids: [fileId], mapping, options: { tag: 'Umzug 2026' } });
     expect(job.status).toBe('done');
-    expect(q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?')[0].n).toBe(before + 3);
-    const anna = email('anna@example.com');
+    expect((await q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?'))[0].n).toBe(before + 3);
+    const anna = (await email('anna@example.com'));
     // existing values stay (fill only), empty ones are filled, tags are added
     expect(anna).toMatchObject({ first_name: 'Anni', company: 'Eigene Firma', last_name: 'Alt', address: 'Hauptstr. 1', phone: '+4930123', date_of_birth: '1980-05-17' });
     expect(JSON.parse(anna.tags)).toEqual(expect.arrayContaining(['alt', 'Kunde', 'VIP', 'Umzug 2026']));
     expect(JSON.parse(anna.custom)).toEqual({ farbe: 'Blau' });
-    expect(email('cleo@example.com').dnd).toBe(1);
-    expect(JSON.parse(email('cleo@example.com').tags)).toContain('Mailchimp: unsubscribed');
-    expect(JSON.parse(email('dirk@example.com').tags)).toContain('Mailchimp: undeliverable');
-    expect(email('ben@example.com').dnd).toBe(0);
-    expect(t.app.db.get<any>(`SELECT type FROM custom_fields WHERE location_id = ? AND key = 'farbe'`, loc())?.type).toBe('select');
-    expect(t.app.db.all<any>(`SELECT body FROM notes WHERE contact_id = ?`, email('anna@example.com').id).map((n) => n.body)).toEqual(['Notiz hier']);
+    expect((await email('cleo@example.com')).dnd).toBe(1);
+    expect(JSON.parse((await email('cleo@example.com')).tags)).toContain('Mailchimp: unsubscribed');
+    expect(JSON.parse((await email('dirk@example.com')).tags)).toContain('Mailchimp: undeliverable');
+    expect((await email('ben@example.com')).dnd).toBe(0);
+    expect((await t.app.db.get<any>(`SELECT type FROM custom_fields WHERE location_id = ? AND key = 'farbe'`, loc()))?.type).toBe('select');
+    expect((await t.app.db.all<any>(`SELECT body FROM notes WHERE contact_id = ?`, (await email('anna@example.com')).id)).map((n) => n.body)).toEqual(['Notiz hier']);
     // the uploaded file was deleted after the import (personal data)
-    expect(q('SELECT COUNT(*) n FROM umzug_files WHERE location_id = ?')[0].n).toBe(0);
+    expect((await q('SELECT COUNT(*) n FROM umzug_files WHERE location_id = ?'))[0].n).toBe(0);
     // no e-mail address in the id map or the undo list
-    expect(JSON.stringify(t.app.db.all('SELECT * FROM umzug_ids'))).not.toContain('@');
-    expect(JSON.stringify(t.app.db.all('SELECT job_id, kind, local_id, ext_id FROM umzug_items'))).not.toContain('example.com');
+    expect(JSON.stringify((await t.app.db.all('SELECT * FROM umzug_ids')))).not.toContain('@');
+    expect(JSON.stringify((await t.app.db.all('SELECT job_id, kind, local_id, ext_id FROM umzug_items')))).not.toContain('example.com');
     expect(job.warnings.join('')).not.toContain('@');
   });
   it('undo removes the new contacts and puts the merged one back as it was', async () => {
@@ -177,29 +177,29 @@ describe('Mailchimp audience export (ZIP) – upload, preview, mapping, import, 
     const r = await t.api.post(`/api/umzug/jobs/${job.id}/undo`, {});
     expect(r.status).toBe(200);
     await t.app.services.umzug.idle();
-    expect(q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?')[0].n).toBe(before);
-    const anna = email('anna@example.com');
+    expect((await q('SELECT COUNT(*) n FROM contacts WHERE location_id = ?'))[0].n).toBe(before);
+    const anna = (await email('anna@example.com'));
     expect(anna).toMatchObject({ first_name: 'Anni', company: 'Eigene Firma', last_name: '', address: '' });
     expect(JSON.parse(anna.tags)).toEqual(['alt']);
-    expect(q(`SELECT COUNT(*) n FROM custom_fields WHERE location_id = ? AND key = 'farbe'`)[0].n).toBe(0);
-    expect(q(`SELECT COUNT(*) n FROM tags WHERE location_id = ? AND name IN ('Kunde', 'VIP', 'Umzug 2026')`)[0].n).toBe(0);
+    expect((await q(`SELECT COUNT(*) n FROM custom_fields WHERE location_id = ? AND key = 'farbe'`))[0].n).toBe(0);
+    expect((await q(`SELECT COUNT(*) n FROM tags WHERE location_id = ? AND name IN ('Kunde', 'VIP', 'Umzug 2026')`))[0].n).toBe(0);
     const again = await t.api.post(`/api/umzug/jobs/${job.id}/undo`, {});
     expect(again.status).toBe(400);
   });
 });
 
 describe('Pipedrive export files: persons, deals, courses, students, templates', () => {
-  beforeAll(() => freshLocation('Pipedrive-Dateien'));
+  beforeAll(async () => (await freshLocation('Pipedrive-Dateien')));
   it('reads a persons export with combined name and prefixed headers', async () => {
     const csv = 'Person - Name,Person - Email - Work,Person - Phone - Work,Person - Organization,Person - Label,Person - Budget\nAnna Alt,anna@example.com,030 111,Muster GmbH,Kunde,2500\n"Müller, Max",max@example.com,,,Lead;VIP,\n';
     const up = await upload('pipedrive', 'persons.csv', csv);
     expect(up.data.kind).toBe('contacts');
     const job = await run({ source: 'pipedrive', file_ids: [up.data.id] });
     expect(job.status).toBe('done');
-    expect(email('anna@example.com')).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', phone: '+4930111' });
-    expect(JSON.parse(email('anna@example.com').custom)).toEqual({ person_budget: '2500' });
-    expect(email('max@example.com')).toMatchObject({ first_name: '"Müller,'.replace('"', '').replace(',', ',') });
-    expect(JSON.parse(email('max@example.com').tags)).toEqual(['Lead', 'VIP']);
+    expect((await email('anna@example.com'))).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', phone: '+4930111' });
+    expect(JSON.parse((await email('anna@example.com')).custom)).toEqual({ person_budget: '2500' });
+    expect((await email('max@example.com'))).toMatchObject({ first_name: '"Müller,'.replace('"', '').replace(',', ',') });
+    expect(JSON.parse((await email('max@example.com')).tags)).toEqual(['Lead', 'VIP']);
   });
   it('deals CSV makes pipelines from stage names and deals with persons', async () => {
     const csv = 'Deal - Title,Deal - Value,Deal - Stage,Deal - Pipeline,Deal - Status,Person - Email - Work\nWebsite,"4.500,00",Angebot,Vertrieb,won,anna@example.com\nSEO,900,Neu,Vertrieb,open,max@example.com\nFremd,10,Neu,Vertrieb,open,neu@example.com\n';
@@ -207,12 +207,12 @@ describe('Pipedrive export files: persons, deals, courses, students, templates',
     expect(up.data.kind).toBe('deals');
     const job = await run({ source: 'pipedrive', file_ids: [up.data.id] });
     expect(job.status).toBe('done');
-    expect(q('SELECT name, value, status FROM opportunities WHERE location_id = ? ORDER BY name')).toEqual([
+    expect((await q('SELECT name, value, status FROM opportunities WHERE location_id = ? ORDER BY name'))).toEqual([
       { name: 'Fremd', value: 10, status: 'open' },
       { name: 'SEO', value: 900, status: 'open' },
       { name: 'Website', value: 4500, status: 'won' },
     ]);
-    expect(email('neu@example.com')).toBeTruthy();
+    expect((await email('neu@example.com'))).toBeTruthy();
   });
   it('course outline CSV and students CSV give courses (draft) and access without mails', async () => {
     const outline = 'course,module,lesson,video_url,text\nKochkurs,Basics,Messer,https://videos.example.com/1.mp4,"<p>Schneiden <b>üben</b></p>"\nKochkurs,Basics,Pfanne,,Heiß werden\nKochkurs,Profi,Sous-vide,,\n';
@@ -222,29 +222,29 @@ describe('Pipedrive export files: persons, deals, courses, students, templates',
     expect([a.data.kind, b.data.kind]).toEqual(['courses', 'students']);
     const job = await run({ source: 'teachable', file_ids: [a.data.id, b.data.id] });
     expect(job.status).toBe('done');
-    const course = t.app.db.get<any>('SELECT * FROM courses WHERE location_id = ?', loc());
+    const course = (await t.app.db.get<any>('SELECT * FROM courses WHERE location_id = ?', loc()));
     expect(course).toMatchObject({ title: 'Kochkurs', status: 'draft' });
-    const lessons = t.app.db.all<any>('SELECT title, body, video_url FROM course_lessons WHERE course_id = ? ORDER BY title', course.id);
+    const lessons = (await t.app.db.all<any>('SELECT title, body, video_url FROM course_lessons WHERE course_id = ? ORDER BY title', course.id));
     expect(lessons.map((l) => l.title)).toEqual(['Messer', 'Pfanne', 'Sous-vide']);
     expect(lessons[0]).toMatchObject({ video_url: 'https://videos.example.com/1.mp4', body: 'Schneiden **üben**' });
-    expect(t.app.db.get<any>('SELECT COUNT(*) n FROM course_enrollments WHERE course_id = ?', course.id)!.n).toBe(2);
-    expect(email('neu2@example.com')).toMatchObject({ first_name: 'Neu', last_name: 'Zwei' });
-    expect(t.app.db.get<any>('SELECT completed_at FROM course_enrollments WHERE course_id = ? AND contact_id = ?', course.id, email('neu2@example.com').id)!.completed_at).toBe('2024-03-01T00:00:00.000Z');
-    expect(q('SELECT COUNT(*) n FROM messages WHERE location_id = ?')[0].n).toBe(0);
+    expect((await t.app.db.get<any>('SELECT COUNT(*) n FROM course_enrollments WHERE course_id = ?', course.id))!.n).toBe(2);
+    expect((await email('neu2@example.com'))).toMatchObject({ first_name: 'Neu', last_name: 'Zwei' });
+    expect((await t.app.db.get<any>('SELECT completed_at FROM course_enrollments WHERE course_id = ? AND contact_id = ?', course.id, (await email('neu2@example.com')).id))!.completed_at).toBe('2024-03-01T00:00:00.000Z');
+    expect((await q('SELECT COUNT(*) n FROM messages WHERE location_id = ?'))[0].n).toBe(0);
   });
   it('JSON course structure keeps modules and lessons', async () => {
     const up = await upload('kajabi', 'kurs.json', JSON.stringify({ courses: [{ title: 'JSON-Kurs', description: 'Beschreibung', modules: [{ title: 'M1', lessons: [{ title: 'L1', video_url: 'https://v.example.com/a', body: 'Text' }] }] }] }));
     expect(up.data.kind).toBe('courses');
     const job = await run({ source: 'kajabi', file_ids: [up.data.id] });
     expect(job.status).toBe('done');
-    expect(q(`SELECT title FROM courses WHERE location_id = ? AND title = 'JSON-Kurs'`)).toHaveLength(1);
+    expect((await q(`SELECT title FROM courses WHERE location_id = ? AND title = 'JSON-Kurs'`))).toHaveLength(1);
   });
   it('HTML templates (and a ZIP of them) become e-mail templates', async () => {
     const up = await upload('mailchimp', 'vorlagen.zip', zip({ 'Willkommen.html': '<html><head><title>Hallo *|FNAME|*</title></head><body><p>*|FNAME|*</p><img src="x" onerror="alert(1)"></body></html>', 'Zweite.html': '<p>zwei</p>' }));
     expect(up.data.kind).toBe('templates');
     const job = await run({ source: 'mailchimp', file_ids: [up.data.id] });
     expect(job.status).toBe('done');
-    const tpl = q('SELECT name, subject, body FROM templates WHERE location_id = ? ORDER BY name');
+    const tpl = (await q('SELECT name, subject, body FROM templates WHERE location_id = ? ORDER BY name'));
     expect(tpl.map((x) => x.name)).toEqual(['Willkommen', 'Zweite']);
     expect(tpl[0].subject).toBe('Hallo {{contact.first_name|}}');
     expect(tpl[0].body).not.toContain('onerror');

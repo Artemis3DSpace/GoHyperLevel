@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Ctx } from '../core/http.js';
 import { id, now, slugify } from '../core/util.js';
@@ -11,7 +12,7 @@ import { METRIC_KEYS, breakevenReport, compactRun, compare, kpisOf, type Kpis } 
  * The maths is a pure engine (services/calc-engine.ts) that also runs in the browser; this module is the
  * API around it – a stateless run/break-even endpoint and the sub-account's saved scenarios. Everything is
  * a plain JSON input (GET /api/calc/schema), so agents and scripts calculate exactly what people see.
- * Rights: the area "Rechnungen & Produkte" (permissions.ts, `/api/calc`); scenarios belong to one sub-account.
+ * Rights: the area "Invoices & Products" (permissions.ts, `/api/calc`); scenarios belong to one sub-account.
  * A calculation changes nothing, so it is not a write (no audit entry); saving, changing and deleting a scenario is.
  */
 
@@ -116,20 +117,20 @@ export const calcModule: Module = {
   register(app: App) {
     const { db, router } = app;
 
-    const scenario = (loc: string, sid: string): ScenarioRow => {
-      const r = db.get<ScenarioRow>('SELECT * FROM calc_scenarios WHERE id = ? AND location_id = ?', sid, loc);
+    const scenario = async (loc: string, sid: string): Promise<ScenarioRow> => {
+      const r = (await db.get<ScenarioRow>('SELECT * FROM calc_scenarios WHERE id = ? AND location_id = ?', sid, loc));
       if (!r) throw notFound('Scenario not found');
       return r;
     };
 
     /** The input a request calculates with: defaults, a preset or a saved scenario, then the partial `input` on top. */
-    const inputOf = (loc: string, body: any, scenarioId?: string): { input: CalcInput; row?: ScenarioRow } => {
+    const inputOf = async (loc: string, body: any, scenarioId?: string): Promise<{ input: CalcInput; row?: ScenarioRow }> => {
       const b = isObj(body) ? body : {};
       let base: CalcInput | undefined;
       let row: ScenarioRow | undefined;
       const sid = scenarioId ?? (b.scenario_id ? String(b.scenario_id) : undefined);
       if (sid) {
-        row = scenario(loc, sid);
+        row = (await scenario(loc, sid));
         base = storedInput(row);
       } else if (b.preset) {
         base = presetInput(String(b.preset)) ?? undefined;
@@ -149,8 +150,8 @@ export const calcModule: Module = {
 
     /** For the native app (calc-tools.ts): the same answers without a request of their own – no write, no audit entry. */
     app.services.calc = {
-      scenarios: (loc: string) => db.all<ScenarioRow>('SELECT * FROM calc_scenarios WHERE location_id = ? ORDER BY updated_at DESC', loc).map((r) => out(r, false)),
-      run: (loc: string, scenarioId: string, body: unknown) => answer(inputOf(loc, body, scenarioId).input, { ...(isObj(body) ? body : {}), compact: true }),
+      scenarios: async (loc: string) => (await db.all<ScenarioRow>('SELECT * FROM calc_scenarios WHERE location_id = ? ORDER BY updated_at DESC', loc)).map((r) => out(r, false)),
+      run: async (loc: string, scenarioId: string, body: unknown) => answer((await inputOf(loc, body, scenarioId)).input, { ...(isObj(body) ? body : {}), compact: true }),
     };
 
     // --- reference data ---------------------------------------------------------------------------------------------
@@ -163,15 +164,15 @@ export const calcModule: Module = {
     });
 
     // --- calculate (no state, no audit entry) -----------------------------------------------------------------------
-    router.post('/api/calc/run', 'location', (ctx) => {
+    router.post('/api/calc/run', 'location', async (ctx) => {
       ctx.skipAfterWrite = true;
-      const { input } = inputOf(ctx.locationId, ctx.body);
+      const { input } = (await inputOf(ctx.locationId, ctx.body));
       return answer(input, ctx.body);
     });
-    router.post('/api/calc/breakeven', 'location', (ctx) => {
+    router.post('/api/calc/breakeven', 'location', async (ctx) => {
       ctx.skipAfterWrite = true;
       const b = isObj(ctx.body) ? ctx.body : {};
-      const { input } = inputOf(ctx.locationId, b);
+      const { input } = (await inputOf(ctx.locationId, b));
       const o = runOptions(b);
       let target: number | undefined;
       if (b.target_net_profit_month !== undefined && b.target_net_profit_month !== null && b.target_net_profit_month !== '') {
@@ -182,14 +183,14 @@ export const calcModule: Module = {
     });
 
     // --- scenarios (per sub-account) ----------------------------------------------------------------------------------
-    router.get('/api/calc/scenarios', 'location', (ctx) => db.all<ScenarioRow>('SELECT * FROM calc_scenarios WHERE location_id = ? ORDER BY updated_at DESC', ctx.locationId).map((r) => out(r, false)));
+    router.get('/api/calc/scenarios', 'location', async (ctx) => (await db.all<ScenarioRow>('SELECT * FROM calc_scenarios WHERE location_id = ? ORDER BY updated_at DESC', ctx.locationId)).map((r) => out(r, false)));
 
-    router.post('/api/calc/scenarios', 'location', (ctx) => {
+    router.post('/api/calc/scenarios', 'location', async (ctx) => {
       const b = isObj(ctx.body) ? ctx.body : {};
       const name = str(b.name, 'Name', { required: true, max: 80 });
-      const note = str(b.note, 'Notiz', { max: 500 });
-      if ((db.get<{ n: number }>('SELECT COUNT(*) AS n FROM calc_scenarios WHERE location_id = ?', ctx.locationId)?.n ?? 0) >= MAX_SCENARIOS) throw bad(`At most ${MAX_SCENARIOS} scenarios per sub-account – please delete old ones`);
-      const { input } = inputOf(ctx.locationId, { preset: b.preset, input: b.input });
+      const note = str(b.note, 'Note', { max: 500 });
+      if (((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM calc_scenarios WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= MAX_SCENARIOS) throw bad(`At most ${MAX_SCENARIOS} scenarios per sub-account – please delete old ones`);
+      const { input } = (await inputOf(ctx.locationId, { preset: b.preset, input: b.input }));
       const preset = b.preset && presetByKey(String(b.preset)) ? String(b.preset) : null;
       const row: ScenarioRow = {
         id: id(),
@@ -203,54 +204,54 @@ export const calcModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('calc_scenarios', row as unknown as Record<string, any>);
+      await db.insert('calc_scenarios', row as unknown as Record<string, any>);
       return out(row, true);
     });
 
-    router.get('/api/calc/scenarios/:id', 'location', (ctx) => out(scenario(ctx.locationId, ctx.params.id), true));
+    router.get('/api/calc/scenarios/:id', 'location', async (ctx) => out((await scenario(ctx.locationId, ctx.params.id)), true));
 
-    router.patch('/api/calc/scenarios/:id', 'location', (ctx) => {
-      const cur = scenario(ctx.locationId, ctx.params.id);
+    router.patch('/api/calc/scenarios/:id', 'location', async (ctx) => {
+      const cur = (await scenario(ctx.locationId, ctx.params.id));
       const b = isObj(ctx.body) ? ctx.body : {};
       const name = b.name !== undefined ? str(b.name, 'Name', { required: true, max: 80 }) : cur.name;
-      const note = b.note !== undefined ? str(b.note, 'Notiz', { max: 500 }) : cur.note;
+      const note = b.note !== undefined ? str(b.note, 'Note', { max: 500 }) : cur.note;
       let input = cur.input;
       let summary = cur.summary;
       if (b.input !== undefined) {
-        const next = inputOf(ctx.locationId, { input: b.input }, cur.id).input;
+        const next = (await inputOf(ctx.locationId, { input: b.input }, cur.id)).input;
         input = JSON.stringify(next);
         summary = JSON.stringify(rounded(kpisOf(detailOf(next, next.customers.count))));
       }
-      db.run('UPDATE calc_scenarios SET name = ?, note = ?, input = ?, summary = ?, updated_at = ? WHERE id = ? AND location_id = ?', name, note, input, summary, now(), cur.id, ctx.locationId);
-      return out(scenario(ctx.locationId, cur.id), true);
+      await db.run('UPDATE calc_scenarios SET name = ?, note = ?, input = ?, summary = ?, updated_at = ? WHERE id = ? AND location_id = ?', name, note, input, summary, now(), cur.id, ctx.locationId);
+      return out((await scenario(ctx.locationId, cur.id)), true);
     });
 
-    router.delete('/api/calc/scenarios/:id', 'location', (ctx) => {
-      if (!db.run('DELETE FROM calc_scenarios WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound('Scenario not found');
+    router.delete('/api/calc/scenarios/:id', 'location', async (ctx) => {
+      if (!(await db.run('DELETE FROM calc_scenarios WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Scenario not found');
       return { ok: true };
     });
 
-    router.post('/api/calc/scenarios/:id/run', 'location', (ctx) => {
+    router.post('/api/calc/scenarios/:id/run', 'location', async (ctx) => {
       ctx.skipAfterWrite = true;
-      const { input } = inputOf(ctx.locationId, ctx.body, ctx.params.id);
+      const { input } = (await inputOf(ctx.locationId, ctx.body, ctx.params.id));
       return answer(input, ctx.body);
     });
 
-    router.post('/api/calc/compare', 'location', (ctx) => {
+    router.post('/api/calc/compare', 'location', async (ctx) => {
       ctx.skipAfterWrite = true;
       const ids = Array.isArray(ctx.body?.ids) ? [...new Set<string>(ctx.body.ids.map(String))] : [];
-      if (ids.length < 2 || ids.length > MAX_COMPARE) throw bad(`ids: zwei bis ${MAX_COMPARE} Szenarien zum Vergleichen angeben`);
+      if (ids.length < 2 || ids.length > MAX_COMPARE) throw bad(`ids: Specify between two and ${MAX_COMPARE} scenarios for comparison`);
       // Recalculated, not read from the stored key figures: the comparison always matches the current engine.
-      const items = ids.map((sid) => {
-        const row = scenario(ctx.locationId, sid);
+      const items = (await asyncMap(ids, async (sid) => {
+        const row = (await scenario(ctx.locationId, sid));
         const input = storedInput(row);
         return { id: row.id, name: row.name, kpis: rounded(kpisOf(detailOf(input, input.customers.count))) };
-      });
+      }));
       return compare(items);
     });
 
-    router.get('/api/calc/scenarios/:id/export.csv', 'location', (ctx) => {
-      const row = scenario(ctx.locationId, ctx.params.id);
+    router.get('/api/calc/scenarios/:id/export.csv', 'location', async (ctx) => {
+      const row = (await scenario(ctx.locationId, ctx.params.id));
       const csv = csvDe(exportRows(run(storedInput(row))));
       return { __raw: true, status: 200, headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="gewinnrechner-${slugify(row.name) || 'szenario'}.csv"` }, body: csv };
     });

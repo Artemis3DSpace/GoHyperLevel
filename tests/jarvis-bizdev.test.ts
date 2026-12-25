@@ -230,7 +230,7 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
   A = t.api.location;
-  me = t.app.db.get<{ id: string }>("SELECT id FROM users WHERE email = 'chef@example.com'")!.id;
+  me = (await t.app.db.get<{ id: string }>("SELECT id FROM users WHERE email = 'chef@example.com'"))!.id;
   B = (await t.api.post('/api/locations', { name: 'Zweite Firma' })).data.id;
   t.app.services.agentFetch = model.fetch;
   t.app.services.pushNotify = async (p: any) => {
@@ -242,18 +242,18 @@ beforeAll(async () => {
   const bernd = (await t.api.post('/api/contacts', { first_name: 'Bernd', last_name: 'Bauer', email: 'bernd@example.com' })).data;
   const pipe = (await t.api.post('/api/pipelines', { name: 'Vertrieb', stages: [{ name: 'Neu' }] })).data;
   const d1 = (await t.api.post('/api/opportunities', { pipeline_id: pipe.id, name: 'Website-Relaunch', value: 8000, contact_id: anna.id })).data;
-  t.app.db.run('UPDATE opportunities SET updated_at = ?, stage_changed_at = ? WHERE id = ?', iso(-30), iso(-30), d1.id);
+  await t.app.db.run('UPDATE opportunities SET updated_at = ?, stage_changed_at = ? WHERE id = ?', iso(-30), iso(-30), d1.id);
   const d2 = (await t.api.post('/api/opportunities', { pipeline_id: pipe.id, name: 'Shop', value: 5000, contact_id: bernd.id })).data;
-  t.app.db.run('UPDATE opportunities SET expected_close_date = ? WHERE id = ?', iso(-10).slice(0, 10), d2.id);
+  await t.app.db.run('UPDATE opportunities SET expected_close_date = ? WHERE id = ?', iso(-10).slice(0, 10), d2.id);
   const inv = (await t.api.post('/api/invoices', { contact_id: anna.id, items: [{ name: 'Beratung', qty: 1, price_cents: 120000, tax_rate: 0 }] })).data;
-  t.app.db.run("UPDATE invoices SET status = 'sent', number = 'RE-1001', due_at = ? WHERE id = ?", iso(-12).slice(0, 10), inv.id);
+  await t.app.db.run("UPDATE invoices SET status = 'sent', number = 'RE-1001', due_at = ? WHERE id = ?", iso(-12).slice(0, 10), inv.id);
   const old = (await t.api.post('/api/invoices', { contact_id: bernd.id, items: [{ name: 'Projekt', qty: 1, price_cents: 400000, tax_rate: 0 }] })).data;
-  t.app.db.run("UPDATE invoices SET status = 'paid', number = 'RE-0900', paid_at = ?, issued_at = ? WHERE id = ?", iso(-150), iso(-160), old.id);
-  t.app.db.run('UPDATE contacts SET last_activity_at = ? WHERE id = ?', iso(-100), bernd.id);
+  await t.app.db.run("UPDATE invoices SET status = 'paid', number = 'RE-0900', paid_at = ?, issued_at = ? WHERE id = ?", iso(-150), iso(-160), old.id);
+  await t.app.db.run('UPDATE contacts SET last_activity_at = ? WHERE id = ?', iso(-100), bernd.id);
   // the person replied to both contacts already (no "unanswered lead" item)
   for (const c of [anna, bernd]) {
-    t.app.db.insert('conversations', { id: `conv-${c.id}`, location_id: A, contact_id: c.id, unread: 0, last_message: 'Hallo', last_message_at: iso(-1), created_at: iso(-2) });
-    t.app.db.insert('messages', { id: `m-${c.id}`, location_id: A, contact_id: c.id, conversation_id: `conv-${c.id}`, direction: 'out', channel: 'email', body: 'Hallo', status: 'sent', created_at: iso(-1) });
+    await t.app.db.insert('conversations', { id: `conv-${c.id}`, location_id: A, contact_id: c.id, unread: 0, last_message: 'Hallo', last_message_at: iso(-1), created_at: iso(-2) });
+    await t.app.db.insert('messages', { id: `m-${c.id}`, location_id: A, contact_id: c.id, conversation_id: `conv-${c.id}`, direction: 'out', channel: 'email', body: 'Hallo', status: 'sent', created_at: iso(-1) });
   }
 });
 afterAll(async () => {
@@ -289,13 +289,13 @@ describe('GET /api/companion/growth and the sub-account wall', () => {
 
 describe('the scheduler: Wachstums-Briefing and Wochenbilanz', () => {
   const run = (at: Date) => t.app.services.companionGrowth.runGrowth(at) as Promise<number>;
-  const checkins = () => t.app.db.all<any>("SELECT * FROM companion_checkins WHERE user_id = ? AND kind IN ('growth', 'weekly') ORDER BY created_at", me);
+  const checkins = async () => (await t.app.db.all<any>("SELECT * FROM companion_checkins WHERE user_id = ? AND kind IN ('growth', 'weekly') ORDER BY created_at", me));
 
   it('is opt-in: nothing comes before the person switches it on', async () => {
     expect((await t.api.put('/api/companion/prefs', { tz: 'Europe/Berlin', growth: { time: '00:00' }, checkin: { quiet_from: '00:00', quiet_to: '00:00' } })).status).toBe(200);
     expect((await t.api.get('/api/companion/prefs')).data.prefs.growth.daily).toBe(false);
     expect(await run(new Date())).toBe(0);
-    expect(checkins()).toHaveLength(0);
+    expect((await checkins())).toHaveLength(0);
   });
 
   it('respects the quiet hours, comes once a day, and stays silent when nothing is new', async () => {
@@ -306,7 +306,7 @@ describe('the scheduler: Wachstums-Briefing and Wochenbilanz', () => {
     expect(await run(now)).toBe(0);
     const later = new Date(now.getTime() + 90 * 60_000);
     expect(await run(later)).toBe(1);
-    const c = checkins();
+    const c = (await checkins());
     expect(c).toHaveLength(1);
     const data = JSON.parse(c[0].data);
     expect(data.hotspots.map((h: any) => h.key)).toEqual(expect.arrayContaining(['risk_overdue_invoices', 'opp_stale_deals']));
@@ -321,17 +321,17 @@ describe('the scheduler: Wachstums-Briefing and Wochenbilanz', () => {
     expect(await run(new Date(later.getTime() + 60_000))).toBe(0);
     // the next day with the same numbers: nothing new → no briefing
     expect(await run(new Date(later.getTime() + DAY))).toBe(0);
-    expect(checkins()).toHaveLength(1);
+    expect((await checkins())).toHaveLength(1);
   });
 
   it('a declined draft is not offered again; the Wochenbilanz comes on Monday with the week’s KPIs', async () => {
-    const sugg = t.app.db.get<any>("SELECT id, key FROM companion_suggestions WHERE user_id = ? AND origin = 'growth' LIMIT 1", me);
+    const sugg = (await t.app.db.get<any>("SELECT id, key FROM companion_suggestions WHERE user_id = ? AND origin = 'growth' LIMIT 1", me));
     expect((await t.api.post(`/api/companion/suggestions/${sugg.id}`, { status: 'declined' })).status).toBe(200);
     expect((await t.api.put('/api/companion/prefs', { growth: { daily: true, weekly: true }, checkin: { quiet_from: '00:00', quiet_to: '00:00' } })).status).toBe(200);
     const monday = new Date();
     while (new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', weekday: 'short' }).format(monday) !== 'Mon') monday.setTime(monday.getTime() + DAY);
     expect(await run(monday)).toBe(1);
-    const w = checkins().at(-1);
+    const w = (await checkins()).at(-1);
     expect(w.kind).toBe('weekly');
     expect(JSON.parse(w.data).growth).toMatchObject({ kind: 'weekly', kpis: expect.any(Object), prev: expect.any(Object) });
     expect(JSON.parse(w.data).hotspots.map((h: any) => h.step.key)).not.toContain(sugg.key);
@@ -378,7 +378,7 @@ describe('the agent: role prompt, fallback models, rules when no model answers',
     expect(ev.find((e) => e.type === 'model')).toMatchObject({ model: 'claude-sonnet-5', fallback: true, tried: ['claude-sonnet-5-5'] });
     expect(ev.some((e) => e.type === 'error')).toBe(false);
     expect(ev.filter((e) => e.type === 'text').map((e) => e.delta).join('')).toContain('Antwort vom Ersatzmodell.');
-    const calls = t.app.db.all<any>("SELECT model, status FROM ai_calls WHERE purpose = 'agent' ORDER BY created_at DESC LIMIT 2");
+    const calls = (await t.app.db.all<any>("SELECT model, status FROM ai_calls WHERE purpose = 'agent' ORDER BY created_at DESC LIMIT 2"));
     expect(calls.map((c) => `${c.model}:${c.status}`).sort()).toEqual(['kie_llm:claude-sonnet-5-5:error', 'kie_llm:claude-sonnet-5:ok']);
   });
 
@@ -396,7 +396,7 @@ describe('the agent: role prompt, fallback models, rules when no model answers',
     expect((await t.api.put('/api/ai-connections/routing', { usage: 'text', connection_id: kieId })).status).toBe(200);
     t.app.services.aiConnectionsFetch = model.fetch;
     model.reply(err(500), err(500), json({ content: [{ type: 'text', text: 'Kurztext.' }], model: 'claude-sonnet-5', stop_reason: 'end_turn', usage: { input_tokens: 5, output_tokens: 2 } }));
-    const p = t.app.services.aiConnections.textProvider(A);
+    const p = await t.app.services.aiConnections.textProvider(A);
     const out = await p.call({ system: [{ text: 'Test' }], messages: [{ role: 'user', content: 'Hallo' }], maxTokens: 50 });
     expect(out).toMatchObject({ text: 'Kurztext.', model: 'claude-sonnet-5' });
     delete t.app.services.aiConnectionsFetch;
@@ -432,18 +432,18 @@ describe('the agent: role prompt, fallback models, rules when no model answers',
       model.reply(says('Gerade ist alles ruhig – ich würde die Reaktivierung vorbereiten. Sollen wir?'));
       expect((await t.api.post('/api/companion/growth/run', { kind: 'daily' })).data.review.source).toBe('ai');
       // a number the last briefing said (it came from the data) may come back – one that is in neither is still refused
-      t.app.db.run("INSERT INTO companion_growth_runs (user_id, location_id, kind, slot, sig, say, created_at) VALUES (?, ?, 'daily', 'manual:last', '', 'Seit 28 Tagen kein neuer Kontakt.', ?)", me, A, new Date(Date.now() + 60_000).toISOString());
+      await t.app.db.run("INSERT INTO companion_growth_runs (user_id, location_id, kind, slot, sig, say, created_at) VALUES (?, ?, 'daily', 'manual:last', '', 'Seit 28 Tagen kein neuer Kontakt.', ?)", me, A, new Date(Date.now() + 60_000).toISOString());
       model.reset();
       model.reply(says('Seit 28 Tagen ist es ruhig – soll ich einen Lead-Magneten vorbereiten?'));
       expect((await t.api.post('/api/companion/growth/run', { kind: 'daily' })).data.review.source).toBe('ai');
       // a fallback model that answers in plain words instead of JSON still counts (a fresh day's allowance)
-      t.app.db.run("DELETE FROM ai_calls WHERE purpose = 'companion_growth'");
+      await t.app.db.run("DELETE FROM ai_calls WHERE purpose = 'companion_growth'");
       model.reset();
       model.reply(json({ content: [{ type: 'text', text: 'Diese Woche ist ruhig – soll ich eine Reaktivierung vorbereiten?' }], model: 'claude-haiku-5-5', stop_reason: 'end_turn', usage: { input_tokens: 5, output_tokens: 5 } }));
       const plain = await t.api.post('/api/companion/growth/run', { kind: 'daily' });
       expect(plain.data.review).toMatchObject({ source: 'ai', say: 'Diese Woche ist ruhig – soll ich eine Reaktivierung vorbereiten?' });
       // a number that is not in the data → the rules' words (a fresh day's allowance, so the model is really asked)
-      t.app.db.run("DELETE FROM ai_calls WHERE purpose = 'companion_growth'");
+      await t.app.db.run("DELETE FROM ai_calls WHERE purpose = 'companion_growth'");
       model.reset();
       model.reply(says('Du hast diese Woche 99.999 € verdient!'));
       const x = await t.api.post('/api/companion/growth/run', { kind: 'weekly' });

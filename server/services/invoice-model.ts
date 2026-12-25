@@ -228,10 +228,10 @@ export function cleanRange(input: any, base: RangeCfg): RangeCfg {
   }
   if (input?.start !== undefined) {
     const n = Number(input.start);
-    if (!Number.isInteger(n) || n < 0 || n > 999_999_999) throw new Error('Startnummer: eine ganze Zahl von 0 bis 999 999 999');
+    if (!Number.isInteger(n) || n < 0 || n > 999_999_999) throw new Error('Start number: a whole number from 0 to 999,999,999');
     out.start = n;
   }
-  if (out.year_reset && !out.with_year) throw new Error('„Jedes Jahr neu beginnen“ geht nur mit Jahreszahl in der Nummer – sonst würden Nummern doppelt vergeben');
+  if (out.year_reset && !out.with_year) throw new Error('“Restart every year” only works with the year in the number; otherwise numbers would be used twice');
   return out;
 }
 
@@ -497,7 +497,7 @@ export function cleanSkonto(percent: unknown, days: unknown): Skonto | null {
   if ((percent === undefined || percent === null || percent === '') && (days === undefined || days === null || days === '')) return null;
   const p = Number(String(percent).replace(',', '.'));
   const d = Number(days);
-  if (!Number.isFinite(p) || p <= 0 || p > 30) throw new Error('Skonto: Prozentsatz zwischen 0,01 und 30');
+  if (!Number.isFinite(p) || p <= 0 || p > 30) throw new Error('Early payment discount: a percentage between 0.01 and 30');
   if (!Number.isInteger(d) || d < 1 || d > 365) throw new Error('Skonto: Frist in ganzen Tagen (1 bis 365)');
   return { percent: Math.round(p * 100) / 100, days: d };
 }

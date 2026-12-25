@@ -39,10 +39,10 @@ export const DEFAULT_COLUMNS = ['name', 'email', 'phone', 'tags'];
 const CUSTOM_RE = /^custom\.([A-Za-z0-9_]{1,60})$/;
 
 /** The custom field behind `custom.<key>`, or undefined when the key is malformed or not a field of this sub-account. */
-function customField(app: App, locationId: string, key: string): { key: string; type: string } | undefined {
+async function customField(app: App, locationId: string, key: string): Promise<{ key: string; type: string } | undefined> {
   const m = CUSTOM_RE.exec(key);
   if (!m) return undefined;
-  return app.db.get<{ key: string; type: string }>('SELECT key, type FROM custom_fields WHERE location_id = ? AND key = ?', locationId, m[1]);
+  return (await app.db.get<{ key: string; type: string }>('SELECT key, type FROM custom_fields WHERE location_id = ? AND key = ?', locationId, m[1]));
 }
 
 export const cleanDir = (v: unknown): Dir | '' => (v === 'asc' || v === 'desc' ? v : '');
@@ -51,13 +51,13 @@ export const cleanDir = (v: unknown): Dir | '' => (v === 'asc' || v === 'desc' ?
  * ORDER BY for a sort key: `{ sql, params }`, or undefined for a key this function does not know (the caller falls back to its
  * default or to the sorts other modules register in `contactSorts`). Empty values always come last; ties by newest first.
  */
-export function contactOrder(app: App, locationId: string, key: string, dir?: string): { sql: string; params: string[] } | undefined {
+export async function contactOrder(app: App, locationId: string, key: string, dir?: string): Promise<{ sql: string; params: string[] } | undefined> {
   const d = BUILTIN[key];
   if (d) {
     const way = (cleanDir(dir) || d.dir).toUpperCase();
     return { sql: `(${d.sql} IS NULL OR ${d.sql} = '') ASC, ${d.sql} ${way}, created_at DESC, id`, params: [] };
   }
-  const f = customField(app, locationId, key);
+  const f = (await customField(app, locationId, key));
   if (!f) return undefined;
   const way = (cleanDir(dir) || 'asc').toUpperCase();
   const path = `$.${f.key}`;
@@ -67,21 +67,21 @@ export function contactOrder(app: App, locationId: string, key: string, dir?: st
 }
 
 /** A sort key a list may store: built-in, a custom field of the sub-account, or a sort another module registered (e.g. `score`). */
-export function cleanSort(app: App, locationId: string, v: unknown): string {
+export async function cleanSort(app: App, locationId: string, v: unknown): Promise<string> {
   const key = String(v ?? '').trim();
   if (!key) return '';
-  if (BUILTIN[key] || app.services.contactSorts?.[key] || customField(app, locationId, key)) return key;
+  if (BUILTIN[key] || app.services.contactSorts?.[key] || (await customField(app, locationId, key))) return key;
   throw bad(`Sortierung „${key.slice(0, 60)}“ gibt es nicht`);
 }
 
 /** Columns to show: known keys and existing custom fields, in the given order, without duplicates (unknown ones dropped). */
-export function cleanColumns(app: App, locationId: string, v: unknown): string[] {
+export async function cleanColumns(app: App, locationId: string, v: unknown): Promise<string[]> {
   if (!Array.isArray(v)) return [];
   const out: string[] = [];
   for (const raw of v.slice(0, 40)) {
     const k = String(raw ?? '').trim();
     if (out.includes(k)) continue;
-    if ((LIST_COLUMNS as readonly string[]).includes(k) || customField(app, locationId, k)) out.push(k);
+    if ((LIST_COLUMNS as readonly string[]).includes(k) || (await customField(app, locationId, k))) out.push(k);
   }
   return out;
 }
@@ -89,7 +89,7 @@ export function cleanColumns(app: App, locationId: string, v: unknown): string[]
 /** The saved filter: the contact list's query values (search, tags, attribution, company, score, health …) – plain values only. */
 export function cleanFilter(v: unknown): Record<string, unknown> {
   if (v === undefined || v === null) return {};
-  if (typeof v !== 'object' || Array.isArray(v)) throw bad('Filter: ein Objekt angeben');
+  if (typeof v !== 'object' || Array.isArray(v)) throw bad('Filter: give an object');
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v as Record<string, unknown>).slice(0, 40)) {
     if (!/^[A-Za-z0-9_.-]{1,60}$/.test(k)) continue;
@@ -98,7 +98,7 @@ export function cleanFilter(v: unknown): Record<string, unknown> {
     else if (Array.isArray(x)) out[k] = x.filter((y) => typeof y === 'string').slice(0, 50).map((y) => (y as string).slice(0, 120));
     else if (x && typeof x === 'object') out[k] = cleanFilter(x);
   }
-  if (JSON.stringify(out).length > 8000) throw bad('Filter zu groß');
+  if (JSON.stringify(out).length > 8000) throw bad('Filter too large');
   return out;
 }
 
@@ -136,11 +136,11 @@ export interface SmartListRow {
  * A smart list by id, or undefined when it does not exist in the sub-account – or is another person's private list, which is
  * treated exactly like a missing one (dialer, sequences, surveys, ad audiences, campaigns … all load lists through here).
  */
-export function smartListById(app: App, locationId: string, listId: unknown, who: ListReader): SmartListRow | undefined {
+export async function smartListById(app: App, locationId: string, listId: unknown, who: ListReader): Promise<SmartListRow | undefined> {
   const sid = String(listId ?? '');
   if (!sid) return undefined;
   const s = smartListScope(locationId, who);
-  const row = app.db.get<any>(`SELECT * FROM smart_lists WHERE id = ? AND ${s.sql}`, sid, ...s.params);
+  const row = (await app.db.get<any>(`SELECT * FROM smart_lists WHERE id = ? AND ${s.sql}`, sid, ...s.params));
   if (!row) return undefined;
   const parse = (v: unknown, def: any) => {
     try {

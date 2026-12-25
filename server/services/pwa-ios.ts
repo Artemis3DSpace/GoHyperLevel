@@ -118,7 +118,7 @@ export function appManifest(brand: PwaBrand, key = '') {
       { name: fe('Konversationen', 'Conversations'), url: '/app/conversations', icons: icon(shortcutIcon) },
       { name: fe('Kontakte', 'Contacts'), url: '/app/contacts', icons: icon(shortcutIcon) },
       { name: fe('Aufgaben', 'Tasks'), url: '/app/tasks', icons: icon(shortcutIcon) },
-      { name: fe('Arbeitsfläche', 'Workspace'), url: '/app/workspace', icons: icon(shortcutIcon) },
+      { name: fe('Workspace', 'Workspace'), url: '/app/workspace', icons: icon(shortcutIcon) },
     ],
   };
 }

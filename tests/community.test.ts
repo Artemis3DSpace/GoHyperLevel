@@ -27,11 +27,11 @@ afterAll(async () => {
   await t.close();
 });
 
-const settle = () => t.app.events.flush();
+const settle = async () => (await t.app.events.flush());
 /** A member session like the one the email login creates. */
-function memberCookie(contactId: string, location = loc) {
+async function memberCookie(contactId: string, location = loc) {
   const raw = token(32);
-  t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(raw), location, contactId, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
+  await t.app.db.run('INSERT INTO member_sessions (token_hash, location_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256(raw), location, contactId, new Date().toISOString(), new Date(Date.now() + 864e5).toISOString());
   return `pm_${location}=${raw}`;
 }
 const get = (path: string, cookie = '') => t.api.raw(path, { redirect: 'manual', headers: cookie ? { cookie } : {} });
@@ -128,10 +128,10 @@ describe('community', () => {
     expect((await t.api.post(`/api/community/groups/${gAll.id}/channels/reorder`, { ids: ['fremd'] })).status).toBe(400);
     expect((await t.api.del(`/api/community/groups/${gTag.id}/channels/${gTag.channels[0].id}`)).status).toBe(400);
 
-    annaC = memberCookie(anna.id);
-    benC = memberCookie(ben.id);
-    caraC = memberCookie(cara.id);
-    doraC = memberCookie(dora.id);
+    annaC = (await memberCookie(anna.id));
+    benC = (await memberCookie(ben.id));
+    caraC = (await memberCookie(cara.id));
+    doraC = (await memberCookie(dora.id));
   });
 
   it('shows each member only the groups they have access to', async () => {
@@ -168,7 +168,7 @@ describe('community', () => {
 
     // Another sub-account's portal knows nothing about these groups.
     const other = (await t.api.post('/api/locations', { name: 'Andere Firma' })).data;
-    expect((await page(`/portal/${other.id}/community/g/mastermind`, memberCookie(anna.id, other.id))).status).toBe(401);
+    expect((await page(`/portal/${other.id}/community/g/mastermind`, (await memberCookie(anna.id, other.id)))).status).toBe(401);
   });
 
   it('lets community-only members (by tag) log in with the email link', async () => {
@@ -186,7 +186,7 @@ describe('community', () => {
     const { html } = await page(`${base()}/g/mastermind`, annaC);
     expect((await post(action, { csrf: csrfOf(html), title: 'Fremde Seite', channel_id: ch }, annaC, { origin: 'https://evil.example' })).status).toBe(403);
     expect((await post(action, { csrf: csrfOf(html), title: 'Fremde Sitzung', channel_id: ch }, benC)).status).toBe(403);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM community_posts')!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM community_posts'))!.n).toBe(0);
   });
 
   it('posts with Markdown and images, everything escaped', async () => {
@@ -233,7 +233,7 @@ describe('community', () => {
   });
 
   it('comments in threads of one level, likes, follows and notifies', async () => {
-    const annaHandle = t.app.db.get('SELECT handle FROM community_profiles WHERE contact_id = ?', anna.id)!.handle;
+    const annaHandle = (await t.app.db.get('SELECT handle FROM community_profiles WHERE contact_id = ?', anna.id))!.handle;
     expect(annaHandle).toBe('anna-muster');
     const postPath = `${base()}/g/mastermind/p/${annaPost}`;
     let r = await submit(postPath, `${postPath}/comments`, { body: 'Willkommen! Frag @anna-muster ruhig alles.' }, benC);
@@ -243,12 +243,12 @@ describe('community', () => {
     r = await submit(postPath, `${postPath}/comments`, { body: 'Danke dir!', parent_id: c1 }, annaC);
     const c2 = r.headers.get('location')!.split('#c-')[1];
     await submit(postPath, `${postPath}/comments`, { body: 'Gern!', parent_id: c2 }, benC);
-    const rows = t.app.db.all('SELECT * FROM community_comments WHERE post_id = ? ORDER BY created_at', annaPost);
+    const rows = (await t.app.db.all('SELECT * FROM community_comments WHERE post_id = ? ORDER BY created_at', annaPost));
     expect(rows.map((x) => x.parent_id)).toEqual([null, c1, c1]);
-    expect(t.app.db.get('SELECT comment_count FROM community_posts WHERE id = ?', annaPost)!.comment_count).toBe(3);
+    expect((await t.app.db.get('SELECT comment_count FROM community_posts WHERE id = ?', annaPost))!.comment_count).toBe(3);
     expect((await submit(postPath, `${postPath}/comments`, { body: '   ' }, benC)).status).toBe(400);
 
-    const notes = t.app.db.all('SELECT kind, contact_id FROM community_notifications ORDER BY created_at');
+    const notes = (await t.app.db.all('SELECT kind, contact_id FROM community_notifications ORDER BY created_at'));
     // Ben mentioned Anna (mention, not also "comment"); Anna's reply → Ben (reply); Ben's 2nd reply → Anna (reply).
     expect(notes).toEqual([
       { kind: 'mention', contact_id: anna.id },
@@ -261,19 +261,19 @@ describe('community', () => {
     r = await submit(postPath, `${postPath}/like`, { back: `${base()}/g/mastermind#post-${annaPost}` }, benC);
     expect(r.status).toBe(303);
     expect(r.headers.get('location')).toBe(`${base()}/g/mastermind#post-${annaPost}`);
-    expect(t.app.db.get('SELECT like_count FROM community_posts WHERE id = ?', annaPost)!.like_count).toBe(1);
-    const pts = () => t.app.db.get('SELECT COALESCE(SUM(points),0) AS n FROM community_points WHERE contact_id = ? AND group_id = ?', anna.id, gAll.id)!.n;
-    expect(pts()).toBe(2 + 1 + 1); // post + comment + like
+    expect((await t.app.db.get('SELECT like_count FROM community_posts WHERE id = ?', annaPost))!.like_count).toBe(1);
+    const pts = async () => (await t.app.db.get('SELECT COALESCE(SUM(points),0) AS n FROM community_points WHERE contact_id = ? AND group_id = ?', anna.id, gAll.id))!.n;
+    expect((await pts())).toBe(2 + 1 + 1); // post + comment + like
     await submit(postPath, `${postPath}/like`, { back: 'https://evil.example/' }, benC);
-    expect(pts()).toBe(3);
+    expect((await pts())).toBe(3);
     await submit(postPath, `${postPath}/like`, {}, benC);
     expect((await submit(postPath, `${base()}/g/mastermind/c/${c1}/like`, {}, annaC)).status).toBe(303);
-    expect(t.app.db.get('SELECT like_count FROM community_comments WHERE id = ?', c1)!.like_count).toBe(1);
+    expect((await t.app.db.get('SELECT like_count FROM community_comments WHERE id = ?', c1))!.like_count).toBe(1);
 
     // Dora follows the post and hears about new comments.
     await submit(postPath, `${postPath}/follow`, {}, doraC);
     await submit(postPath, `${postPath}/comments`, { body: 'Noch ein Gedanke' }, benC);
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM community_notifications WHERE contact_id = ? AND kind = 'comment'`, dora.id)!.n).toBe(1);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM community_notifications WHERE contact_id = ? AND kind = 'comment'`, dora.id))!.n).toBe(1);
 
     // Bell in the top bar, list, open = read.
     const home = await page(`/portal/${loc}`, annaC);
@@ -286,7 +286,7 @@ describe('community', () => {
     expect(open.headers.get('location')).toContain(`/p/${annaPost}#c-`);
     const read = await submit(`${base()}/notifications`, `${base()}/notifications/read`, {}, annaC);
     expect(read.status).toBe(303);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM community_notifications WHERE contact_id = ? AND read_at IS NULL', anna.id)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM community_notifications WHERE contact_id = ? AND read_at IS NULL', anna.id))!.n).toBe(0);
   });
 
   it('marks unread posts until they are opened', async () => {
@@ -308,7 +308,7 @@ describe('community', () => {
     let r = await submit(g, `${g}/posts`, { title: 'So ein Mist', body: 'Echt MIST heute', channel_id: ch }, benC);
     expect(r.status).toBe(303);
     const pid = r.headers.get('location')!.split('/p/')[1];
-    expect(t.app.db.get('SELECT title, body FROM community_posts WHERE id = ?', pid)).toEqual({ title: 'So ein M***', body: 'Echt M*** heute' });
+    expect((await t.app.db.get('SELECT title, body FROM community_posts WHERE id = ?', pid))).toEqual({ title: 'So ein M***', body: 'Echt M*** heute' });
     await submit(g, `${g}/posts`, { title: 'Zweiter', channel_id: ch }, benC);
     r = await submit(g, `${g}/posts`, { title: 'Dritter', channel_id: ch }, benC);
     expect(r.status).toBe(429);
@@ -329,9 +329,9 @@ describe('community', () => {
     let r = await submit(postPath, `${postPath}/report`, { reason: 'Spam <b>' }, benC);
     expect(r.headers.get('location')).toContain('gemeldet=1');
     await submit(postPath, `${postPath}/report`, { reason: 'nochmal' }, benC); // counts once
-    expect(t.app.db.get('SELECT status FROM community_posts WHERE id = ?', annaPost)!.status).toBe('visible');
+    expect((await t.app.db.get('SELECT status FROM community_posts WHERE id = ?', annaPost))!.status).toBe('visible');
     r = await submit(postPath, `${postPath}/report`, {}, doraC);
-    expect(t.app.db.get('SELECT status FROM community_posts WHERE id = ?', annaPost)!.status).toBe('hidden');
+    expect((await t.app.db.get('SELECT status FROM community_posts WHERE id = ?', annaPost))!.status).toBe('hidden');
     expect((await page(postPath, benC)).status).toBe(404);
 
     const reports = (await t.api.get('/api/community/reports')).data;
@@ -339,7 +339,7 @@ describe('community', () => {
     expect(reports[0]).toMatchObject({ kind: 'post', target_id: annaPost, group_name: 'Mastermind' });
     expect(reports.find((x: any) => x.contact_id === ben.id).reason).toBe('Spam <b>');
     expect((await t.api.patch(`/api/community/reports/${reports[0].id}`, { action: 'dismiss' })).status).toBe(200);
-    expect(t.app.db.get('SELECT status FROM community_posts WHERE id = ?', annaPost)!.status).toBe('visible');
+    expect((await t.app.db.get('SELECT status FROM community_posts WHERE id = ?', annaPost))!.status).toBe('visible');
     expect((await t.api.get('/api/community/reports')).data).toHaveLength(0);
 
     // Team: pin, hide, comment, delete a comment.
@@ -356,10 +356,10 @@ describe('community', () => {
     await t.api.del(`/api/community/comments/${reply.id}`);
 
     // Ban with hidden content.
-    const benPosts = () => t.app.db.get(`SELECT COUNT(*) AS n FROM community_posts WHERE contact_id = ? AND group_id = ? AND status = 'visible'`, ben.id, gAll.id)!.n;
-    expect(benPosts()).toBe(1);
+    const benPosts = async () => (await t.app.db.get(`SELECT COUNT(*) AS n FROM community_posts WHERE contact_id = ? AND group_id = ? AND status = 'visible'`, ben.id, gAll.id))!.n;
+    expect((await benPosts())).toBe(1);
     await t.api.post(`/api/community/groups/${gAll.id}/members/${ben.id}/ban`, { reason: 'Spam', hide_content: true });
-    expect(benPosts()).toBe(0);
+    expect((await benPosts())).toBe(0);
     const banned = await page(`${base()}/g/mastermind`, benC);
     expect(banned.status).toBe(403);
     expect(banned.html).toContain('ausgeschlossen');
@@ -389,7 +389,7 @@ describe('community', () => {
     ]);
     expect((await t.api.get(`/api/contacts/${anna.id}/courses`)).data.find((e: any) => e.course_id === courseB.id)).toMatchObject({ status: 'active', source: 'community', source_ref: gCourse.id });
     expect((await t.api.get(`/api/contacts/${anna.id}`)).data.tags).toContain('profi');
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM community_notifications WHERE contact_id = ? AND kind = 'level'`, anna.id)!.n).toBe(2);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM community_notifications WHERE contact_id = ? AND kind = 'level'`, anna.id))!.n).toBe(2);
 
     const lb = (await t.api.get(`/api/community/groups/${gAll.id}/leaderboard?period=week`)).data;
     expect(lb.map((x: any) => x.contact_id)).toEqual(expect.arrayContaining([anna.id, ben.id]));
@@ -398,7 +398,7 @@ describe('community', () => {
     expect(lb.find((x: any) => x.contact_id === anna.id)).toMatchObject({ points: 4, display_name: 'Anna Muster', handle: 'anna-muster' });
     expect((await t.api.get(`/api/community/groups/${gAll.id}/leaderboard?period=year`)).status).toBe(400);
     // Old points drop out of the 7-day board but stay all-time.
-    t.app.db.run('UPDATE community_points SET created_at = ? WHERE contact_id = ? AND group_id = ?', new Date(Date.now() - 10 * 864e5).toISOString(), ben.id, gAll.id);
+    await t.app.db.run('UPDATE community_points SET created_at = ? WHERE contact_id = ? AND group_id = ?', new Date(Date.now() - 10 * 864e5).toISOString(), ben.id, gAll.id);
     expect((await t.api.get(`/api/community/groups/${gAll.id}/leaderboard?period=week`)).data.find((x: any) => x.contact_id === ben.id)).toBeUndefined();
     expect((await t.api.get(`/api/community/groups/${gAll.id}/leaderboard?period=all`)).data.find((x: any) => x.contact_id === ben.id)).toBeTruthy();
     const board = await page(`${g}/leaderboard?period=all`, annaC);
@@ -407,9 +407,9 @@ describe('community', () => {
     expect(board.html).toContain('🔓 Kurs B');
 
     // Deleting a post takes its points away.
-    const before = t.app.db.get('SELECT SUM(points) AS n FROM community_points WHERE contact_id = ? AND group_id = ?', anna.id, gCourse.id)!.n;
+    const before = (await t.app.db.get('SELECT SUM(points) AS n FROM community_points WHERE contact_id = ? AND group_id = ?', anna.id, gCourse.id))!.n;
     expect((await submit(`${g}/p/${pid}`, `${g}/p/${pid}/delete`, {}, annaC)).status).toBe(303);
-    expect(t.app.db.get('SELECT COALESCE(SUM(points),0) AS n FROM community_points WHERE contact_id = ? AND group_id = ?', anna.id, gCourse.id)!.n).toBe(before - 15);
+    expect((await t.app.db.get('SELECT COALESCE(SUM(points),0) AS n FROM community_points WHERE contact_id = ? AND group_id = ?', anna.id, gCourse.id))!.n).toBe(before - 15);
   });
 
   it('runs a group calendar', async () => {
@@ -418,7 +418,7 @@ describe('community', () => {
     expect((await t.api.post(`/api/community/groups/${gAll.id}/events`, { title: 'Q&A', starts_at: start, ends_at: new Date(Date.now() + 864e5).toISOString() })).status).toBe(400);
     const e = (await t.api.post(`/api/community/groups/${gAll.id}/events`, { title: 'Live-Q&A <b>', starts_at: start, link: 'https://meet.jit.si/mastermind', description: 'Bring Fragen mit', notify: true })).data;
     expect(Date.parse(e.ends_at) - Date.parse(e.starts_at)).toBe(36e5);
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM community_notifications WHERE kind = 'event' AND group_id = ?`, gAll.id)!.n).toBeGreaterThan(0);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM community_notifications WHERE kind = 'event' AND group_id = ?`, gAll.id))!.n).toBeGreaterThan(0);
     const cal = await page(`${base()}/g/mastermind/events`, annaC);
     expect(cal.html).toContain('Live-Q&amp;A &lt;b&gt;');
     expect(cal.html).toContain('href="https://meet.jit.si/mastermind"');
@@ -435,7 +435,7 @@ describe('community', () => {
     r = await submit(`${base()}/profile`, `${base()}/profile`, [['display_name', 'Anna M.'], ['bio', 'Coach aus Köln'], ['digest', '0'], ['avatar', PNG]], annaC);
     expect(r.status).toBe(200);
     expect(await r.text()).toContain('Gespeichert');
-    const pr = t.app.db.get('SELECT * FROM community_profiles WHERE contact_id = ?', anna.id)!;
+    const pr = (await t.app.db.get('SELECT * FROM community_profiles WHERE contact_id = ?', anna.id))!;
     expect(pr).toMatchObject({ display_name: 'Anna M.', handle: 'anna-muster', digest: 0 });
     expect(pr.avatar_file_id).toBeTruthy();
     const view = await page(`${base()}/u/anna-muster`, benC);
@@ -448,7 +448,7 @@ describe('community', () => {
 
   it('mails a daily digest of unread notifications', async () => {
     const digest = t.app.services.communityDigest as (at?: Date) => Promise<number>;
-    t.app.db.run('UPDATE community_notifications SET read_at = NULL, emailed_at = NULL');
+    await t.app.db.run('UPDATE community_notifications SET read_at = NULL, emailed_at = NULL');
     mails.length = 0;
     const early = new Date();
     early.setUTCHours(3, 0, 0, 0); // 05:00 in Berlin – before 07:00
@@ -461,7 +461,7 @@ describe('community', () => {
     expect(benMail.subject).toMatch(/Neuigkeit/);
     expect(benMail.text).toContain(`/portal/${loc}/community/notifications/`);
     // Once a day.
-    t.app.db.run('UPDATE community_notifications SET emailed_at = NULL');
+    await t.app.db.run('UPDATE community_notifications SET emailed_at = NULL');
     expect(await digest(new Date(later.getTime() + 36e5))).toBe(0);
     await t.api.put('/api/community/settings', { digest_enabled: false });
     expect(await digest(new Date(later.getTime() + 864e5))).toBe(0);
@@ -478,15 +478,15 @@ describe('community', () => {
     expect(created).toMatchObject({ title: 'Neue Lektion online', by_team: true, pinned: 1, contact_id: null });
     const list = await call('ghl_list_community_posts', { location_id: loc, group_id: gAll.id, limit: 5 });
     expect(list[0]).toMatchObject({ id: created.id, group_name: 'Mastermind' });
-    expect(t.app.db.get(`SELECT COUNT(*) AS n FROM community_notifications WHERE post_id = ? AND kind IN ('announcement','mention')`, created.id)!.n).toBeGreaterThanOrEqual(3);
+    expect((await t.app.db.get(`SELECT COUNT(*) AS n FROM community_notifications WHERE post_id = ? AND kind IN ('announcement','mention')`, created.id))!.n).toBeGreaterThanOrEqual(3);
     const meta = (await t.api.get('/api/workflows/meta')).data;
     expect(meta.triggers).toEqual(expect.arrayContaining(['community.post_created', 'community.member_joined', 'community.level_reached']));
   });
 
   it('deletes a group with everything in it', async () => {
     expect((await t.api.del(`/api/community/groups/${gTag.id}`)).status).toBe(200);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM community_posts WHERE group_id = ?', gTag.id)!.n).toBe(0);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM community_channels WHERE group_id = ?', gTag.id)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM community_posts WHERE group_id = ?', gTag.id))!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM community_channels WHERE group_id = ?', gTag.id))!.n).toBe(0);
     expect((await t.api.get(`/api/community/groups/${gTag.id}`)).status).toBe(404);
   });
 });

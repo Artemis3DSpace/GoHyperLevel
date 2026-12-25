@@ -17,12 +17,12 @@ const KINDS = { new: 'New', open: 'Open', waiting: 'Waiting', resolved: 'Resolve
 const CSAT = { 1: '1 – very dissatisfied', 2: '2 – dissatisfied', 3: '3 – neutral', 4: '4 – satisfied', 5: '5 – very satisfied' };
 
 /** Ticket stages ("<pipeline>:<stage>", stage ids repeat across pipelines) in pipeline order. */
-const ticketStageLookup: Lookup = (db, keys) => {
+const ticketStageLookup: Lookup = async (db, keys) => {
   const out = new Map<string, { label: string; order: number }>();
-  const rows = db.all(
+  const rows = (await db.all(
     `SELECT p.id pid, p.name pname, json_extract(s.value, '$.id') sid, json_extract(s.value, '$.name') sname, CAST(s.key AS INTEGER) pos
      FROM ticket_pipelines p, json_each(p.stages) s ORDER BY p.position, p.created_at, p.id`,
-  );
+  ));
   const wanted = new Set(keys);
   const hit = rows.filter((r) => wanted.has(`${r.pid}:${r.sid}`));
   const pipes = [...new Set(hit.map((r) => r.pid))];
@@ -37,7 +37,7 @@ const ticketContact = contactJoin('t.contact_id');
 const TICKETS: ReportSource = {
   key: 'tickets',
   label: 'Tickets',
-  description: 'Helpdesk tickets with status, priority, assignees, response and resolution times, and SLA',
+  description: 'Helpdesk tickets showing status, priority, assignees, response and resolution times, and SLA',
   area: 'helpdesk',
   from: 'tickets t',
   location: 't.location_id',

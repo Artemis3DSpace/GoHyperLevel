@@ -30,7 +30,7 @@ beforeAll(async () => {
   };
   await t.setup();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(() => {
   out = [];
   reply = () => ({ status: 200, body: 'ok' });
@@ -80,17 +80,17 @@ describe('Slack & Discord', () => {
     const saved = await t.api.put('/api/connectors/slack', { values: { webhook_url: SLACK } });
     expect(saved.data).toMatchObject({ configured: true, values: { webhook_url: '••••••' } });
     expect(JSON.stringify((await t.api.get('/api/connectors')).data)).not.toContain('hooks.slack.com/services/T0001');
-    expect(t.app.db.get(`SELECT data FROM connector_settings WHERE key = 'slack'`)!.data).not.toContain('T0001');
+    expect((await t.app.db.get(`SELECT data FROM connector_settings WHERE key = 'slack'`))!.data).not.toContain('T0001');
     const test = await t.api.post('/api/connectors/slack/test');
     expect(test.data.ok).toBe(true);
-    expect(out[0]).toMatchObject({ url: SLACK, method: 'POST', body: { text: expect.stringContaining('verbunden') } });
+    expect(out[0]).toMatchObject({ url: SLACK, method: 'POST', body: { text: expect.stringContaining('connected') } });
     // keeping the masked value keeps the secret
     await t.api.put('/api/connectors/slack', { values: { webhook_url: '••••••' } });
     expect((await t.api.get('/api/connectors')).data.find((c: any) => c.key === 'slack').configured).toBe(true);
     reply = () => ({ status: 404, body: 'no_service' });
     const gone = await t.api.post('/api/connectors/slack/test');
     expect(gone.status).toBe(400);
-    expect(gone.data.error).toContain('gibt es nicht mehr');
+    expect(gone.data.error).toContain('no longer exists');
     const cat = (await t.api.get('/api/integrations/catalog')).data.items.find((i: any) => i.key === 'connector_slack');
     expect(cat).toMatchObject({ status: 'partial', setup: { location: 'apps/direct' } });
   });
@@ -107,18 +107,18 @@ describe('Slack & Discord', () => {
     );
     expect(out[0]).toMatchObject({ url: SLACK, body: { text: '*Neuer Lead*\nBen (ben@example.com)' } });
     expect(out[1]).toMatchObject({ url: DISCORD, body: { content: 'Lead aus Köln', allowed_mentions: { parse: [] } } });
-    expect(log.map((l) => l.result ?? l.error)).toEqual(['Slack: gesendet', 'Discord: gesendet', 'Slack-Webhook-URL ungültig']);
+    expect(log.map((l) => l.result ?? l.error)).toEqual(['Slack: sent', 'Discord: sent', 'Slack webhook URL invalid']);
   });
 });
 
 describe('Notion', () => {
   it('tests the token and appends blocks from a workflow', async () => {
     expect((await t.api.put('/api/connectors/notion', { values: { token: 'falsch', page_id: PAGE } })).status).toBe(400);
-    expect((await t.api.put('/api/connectors/notion', { values: { token: NOTION_TOKEN } })).data.error).toContain('Standard-Seite');
+    expect((await t.api.put('/api/connectors/notion', { values: { token: NOTION_TOKEN } })).data.error).toContain('Default page');
     await t.api.put('/api/connectors/notion', { values: { token: NOTION_TOKEN, page_id: PAGE } });
     reply = (o) => (o.url.endsWith('/users/me') ? { status: 200, body: { object: 'user', name: 'HyperLevel Bot' } } : { status: 200, body: { object: 'page' } });
     const test = await t.api.post('/api/connectors/notion/test');
-    expect(test.data.detail).toBe('Verbunden als HyperLevel Bot · Seite erreichbar');
+    expect(test.data.detail).toBe('Connected as HyperLevel Bot · page reachable');
     expect(out[0].headers).toMatchObject({ authorization: `Bearer ${NOTION_TOKEN}`, 'notion-version': '2022-06-28' });
     expect(out[1].url).toBe('https://api.notion.com/v1/pages/12345678-90ab-cdef-1234-567890abcdef');
     out = [];
@@ -126,7 +126,7 @@ describe('Notion', () => {
     expect(out[0]).toMatchObject({ method: 'PATCH', url: 'https://api.notion.com/v1/blocks/12345678-90ab-cdef-1234-567890abcdef/children' });
     expect(out[0].body.children.map((b: any) => b.type)).toEqual(['heading_3', 'paragraph']);
     expect(out[0].body.children[1].paragraph.rich_text[0].text.content).toBe('E-Mail: cleo@example.com');
-    expect(log[0].result).toBe('Notion: 2 Blöcke angehängt');
+    expect(log[0].result).toBe('Notion: 2 blocks appended');
     reply = () => ({ status: 401, body: { message: 'API token is invalid.' } });
     const failed = await runWorkflow([{ type: 'notion_append', text: 'x' }], { first_name: 'D', email: 'd@example.com' });
     expect(failed.log[0].error).toContain('Zugriff verweigert');
@@ -150,7 +150,7 @@ describe('Google Sheets', () => {
     expect(back.status).toBe(302);
     expect(back.headers.get('location')).toBe('/app/apps/direct?sheets=ok');
     expect((await t.api.get('/api/sheets')).data).toMatchObject({ connected: true, account_email: 'owner@example.com' });
-    expect(JSON.stringify(t.app.db.get('SELECT * FROM sheets_connections'))).not.toContain(oauth.g.refresh);
+    expect(JSON.stringify((await t.app.db.get('SELECT * FROM sheets_connections')))).not.toContain(oauth.g.refresh);
     // the state is single-use
     expect((await t.api.get(`/oauth/google/sheets/callback?code=${code}&state=${encodeURIComponent(state)}`)).headers.get('location')).toContain('sheets=error');
 

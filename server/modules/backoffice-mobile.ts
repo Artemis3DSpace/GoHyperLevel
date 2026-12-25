@@ -28,12 +28,12 @@ export const backofficeMobileModule: Module = {
      */
     async function each<T>(ctx: Ctx, fn: (loc: Loc) => Promise<T>): Promise<{ loc: Loc; data: T }[]> {
       const want = String(ctx.query.get('location') ?? '').trim() || 'all';
-      const visible = visibleLocations(app, ctx);
+      const visible = (await visibleLocations(app, ctx));
       if (want !== 'all') {
         const loc = visible.find((l) => l.id === want);
         if (!loc) {
-          if (!app.db.get('SELECT id FROM locations WHERE id = ?', want)) throw notFound('Sub-Account nicht gefunden');
-          throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
+          if (!(await app.db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-account not found');
+          throw new HttpError(403, 'No access to this sub-account');
         }
         return [{ loc, data: await fn(loc) }];
       }
@@ -55,7 +55,7 @@ export const backofficeMobileModule: Module = {
     // --- receipts ---------------------------------------------------------------------------------------------------------------------
     router.get('/api/mobile/receipts', 'user', async (ctx) => {
       const status = String(ctx.query.get('status') ?? '').trim();
-      if (status && !['inbox', 'review', 'booked', 'discarded'].includes(status)) throw bad('status: inbox, review, booked oder discarded');
+      if (status && !['inbox', 'review', 'booked', 'discarded'].includes(status)) throw bad('status: inbox, review, booked or discarded');
       const limit = clampLimit(ctx.query.get('limit'), 10, 20);
       const rows = await each(ctx, (loc) => callRoute<{ counts: Record<string, number>; receipts: any[] }>(app, ctx, 'GET', `/api/accounting/receipts/status${status ? `?status=${status}` : ''}`, { locationId: loc.id }));
       const counts = { inbox: 0, review: 0, booked: 0, discarded: 0 };
@@ -71,11 +71,11 @@ export const backofficeMobileModule: Module = {
     router.post('/api/mobile/receipts', 'user', async (ctx) => {
       relay(ctx);
       const b = ctx.body ?? {};
-      const loc = bodyLocation(app, ctx, b.location_id);
+      const loc = (await bodyLocation(app, ctx, b.location_id));
       const mime = /^data:([\w/+.-]+);base64,/.exec(String(b.data ?? ''))?.[1] ?? '';
       const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'application/pdf': 'pdf' } as Record<string, string>)[mime] ?? 'jpg';
       const name = str(b.name, 'Dateiname', { max: 200 }) || `Beleg-${new Date().toISOString().slice(0, 10)}.${ext}`;
-      const out = await callRoute(app, ctx, 'POST', '/api/accounting/receipts', { locationId: loc.id, body: { name, data: b.data, note: str(b.note, 'Notiz', { max: 500 }), source: 'mobile' } });
+      const out = await callRoute(app, ctx, 'POST', '/api/accounting/receipts', { locationId: loc.id, body: { name, data: b.data, note: str(b.note, 'Note', { max: 500 }), source: 'mobile' } });
       return { ...out, ...tag(loc) };
     });
 
@@ -98,7 +98,7 @@ export const backofficeMobileModule: Module = {
     router.post('/api/mobile/absences', 'user', async (ctx) => {
       relay(ctx);
       const b = ctx.body ?? {};
-      const loc = bodyLocation(app, ctx, b.location_id);
+      const loc = (await bodyLocation(app, ctx, b.location_id));
       const { location_id, ...rest } = b;
       void location_id;
       const a = await callRoute(app, ctx, 'POST', '/api/me/hr/absences', { locationId: loc.id, body: rest });
@@ -107,7 +107,7 @@ export const backofficeMobileModule: Module = {
 
     router.post('/api/mobile/absences/:id/cancel', 'user', async (ctx) => {
       relay(ctx);
-      const loc = ownLocation(app, ctx, 'hr_absences', ctx.params.id, 'Antrag nicht gefunden');
+      const loc = (await ownLocation(app, ctx, 'hr_absences', ctx.params.id, 'Request not found'));
       const a = await callRoute(app, ctx, 'POST', `/api/me/hr/absences/${encodeURIComponent(ctx.params.id)}/cancel`, { locationId: loc.id, body: {} });
       return { ...a, ...tag(loc) };
     });
@@ -127,7 +127,7 @@ export const backofficeMobileModule: Module = {
     /** `{decision: approved|rejected, note?}` – only the manager of the employee (HR decides in the web app). */
     router.post('/api/mobile/absences/:id/decide', 'user', async (ctx) => {
       relay(ctx);
-      const loc = ownLocation(app, ctx, 'hr_absences', ctx.params.id, 'Antrag nicht gefunden');
+      const loc = (await ownLocation(app, ctx, 'hr_absences', ctx.params.id, 'Request not found'));
       const a = await callRoute(app, ctx, 'POST', `/api/me/hr/absences/${encodeURIComponent(ctx.params.id)}/decide`, { locationId: loc.id, body: { decision: ctx.body?.decision, note: ctx.body?.note } });
       return { ...a, ...tag(loc) };
     });

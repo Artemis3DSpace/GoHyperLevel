@@ -1,3 +1,4 @@
+import { asyncEvery, asyncMap } from '../server/core/async.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { HttpError } from '../server/core/http.js';
 import { addDaysYmd, hmInTz, weekdayKey, ymdInTz, zonedToUtc } from '../server/core/time.js';
@@ -34,7 +35,7 @@ const tue = (weeks: number, hm = '10:00') => {
 const plus = (d: Date, days: number, hours = 0) => new Date(zonedToUtc(addDaysYmd(ymdInTz(d, tz), days), hmInTz(d, tz), tz).getTime() + hours * 3_600_000);
 
 const runDue = (at: Date) => t.app.services.sequences.runDue(at, 200) as Promise<{ sent: number; tasks: number; deferred: number; stopped: number; resumed: number }>;
-const flush = () => t.app.events.flush();
+const flush = async () => (await t.app.events.flush());
 const sent = () => fake.g.sentRaw;
 const mail = (extra: Record<string, unknown> = {}) => ({ type: 'email', delay_days: 0, subject: 'Hallo {{contact.first_name}}', body: 'Schön, von Ihnen zu hören, {{contact.first_name}}.', ...extra });
 
@@ -50,15 +51,15 @@ async function sequence(steps: unknown[], extra: Record<string, unknown> = {}, a
   if (activate) expect((await t.api.patch(`/api/sequences/${r.data.id}`, { status: 'active' })).status).toBe(200);
   return r.data.id as string;
 }
-const enroll = (sid: string, contactIds: string[], extra: Record<string, unknown> = {}) => t.api.post(`/api/sequences/${sid}/enroll`, { contact_ids: contactIds, ...extra });
-const enrollment = (sid: string, cid: string) => t.app.db.get(`SELECT * FROM sequence_enrollments WHERE sequence_id = ? AND contact_id = ? ORDER BY enrolled_at DESC`, sid, cid) as any;
-const events = (sid: string, kind?: string) => t.app.db.all(`SELECT * FROM sequence_events WHERE sequence_id = ?${kind ? ' AND kind = ?' : ''} ORDER BY at, rowid`, ...(kind ? [sid, kind] : [sid])) as any[];
+const enroll = async (sid: string, contactIds: string[], extra: Record<string, unknown> = {}) => (await t.api.post(`/api/sequences/${sid}/enroll`, { contact_ids: contactIds, ...extra }));
+const enrollment = async (sid: string, cid: string) => (await t.app.db.get(`SELECT * FROM sequence_enrollments WHERE sequence_id = ? AND contact_id = ? ORDER BY enrolled_at DESC`, sid, cid)) as any;
+const events = async (sid: string, kind?: string) => (await t.app.db.all(`SELECT * FROM sequence_events WHERE sequence_id = ?${kind ? ' AND kind = ?' : ''} ORDER BY at, rowid`, ...(kind ? [sid, kind] : [sid]))) as any[];
 const stats = async (sid: string) => (await t.api.get(`/api/sequences/${sid}`)).data.stats;
 
 beforeAll(async () => {
   ({ t, fake } = await boot());
   loc = t.api.location;
-  tz = t.app.location(loc)?.timezone || 'Europe/Berlin';
+  tz = (await t.app.location(loc))?.timezone || 'Europe/Berlin';
   adminId = (await t.api.get('/api/me')).data.user.id;
   // The admin's own mailbox (a personal one), filing into this sub-account; tracking on so that opens can be counted.
   const c = await connect(t, fake, { provider: 'google', scope: 'user', access: 'full', name: 'Chef privat' });
@@ -70,8 +71,8 @@ afterAll(async () => {
   await t?.close();
 });
 // Every test counts what it did itself: runs of earlier tests that are still open must not be picked up by this test's tick.
-beforeEach(() => {
-  t.app.db.run(`UPDATE sequence_enrollments SET status = 'stopped', stop_reason = 'manual', next_at = NULL WHERE status IN ('active', 'waiting')`);
+beforeEach(async () => {
+  await t.app.db.run(`UPDATE sequence_enrollments SET status = 'stopped', stop_reason = 'manual', next_at = NULL WHERE status IN ('active', 'waiting')`);
 });
 
 describe('building a sequence', () => {
@@ -98,7 +99,7 @@ describe('building a sequence', () => {
     const r = await other.post(`/api/sequences/${sid}/enroll`, { contact_ids: [cid] });
     expect(r.status).toBe(409);
     expect(r.data.error).toMatch(/Ohne Postfach.*mailbox/i);
-    expect(enrollment(sid, cid)).toBeUndefined();
+    expect((await enrollment(sid, cid))).toBeUndefined();
     // A person can only enrol for themselves; the admin can name somebody else (who has no mailbox either).
     expect((await other.post(`/api/sequences/${sid}/enroll`, { contact_ids: [cid], user_id: adminId })).status).toBe(403);
     const me = (await other.get('/api/sequence-settings')).data;
@@ -119,7 +120,7 @@ describe('sending', () => {
     const sid = await sequence([mail({ subject: 'Kennenlernen mit {{contact.first_name}}' }), mail({ delay_days: 2, reply_in_thread: true, subject: '', body: 'Kurz nachgefasst.' }), { type: 'call', title: 'Anrufen: {{contact.first_name}}', delay_days: 1, wait: false, note: 'Nummer prüfen' }]);
     const cid = await contact({ first_name: 'Greta', email: 'greta@kunde.example' });
     expect((await enroll(sid, [cid])).data.enrolled).toBe(1);
-    const e0 = enrollment(sid, cid);
+    const e0 = (await enrollment(sid, cid));
     expect(e0).toMatchObject({ status: 'active', step_index: 0, user_id: adminId, source: 'manuell' });
 
     const day1 = tue(1);
@@ -131,14 +132,14 @@ describe('sending', () => {
     expect(first.parsed.text).toContain('Schön, von Ihnen zu hören, Greta.');
     // the unsubscribe line with the contact's own link, and the mail is marked as the sequence's
     expect(first.parsed.text).toContain(`/u/${cid}/${unsubscribeToken(t.app, cid)}`);
-    const m1 = t.app.db.get(`SELECT * FROM messages WHERE contact_id = ? AND direction = 'out' ORDER BY created_at DESC`, cid) as any;
+    const m1 = (await t.app.db.get(`SELECT * FROM messages WHERE contact_id = ? AND direction = 'out' ORDER BY created_at DESC`, cid)) as any;
     // Greta has no recorded consent: the policy lets her through as legacy, and the proof says so (not "confirmed").
     expect(m1).toMatchObject({ source: 'Sequenz', purpose: 'marketing', consent_basis: 'legacy', user_id: null, channel: 'email' });
     // tracking is on for this mailbox: the HTML carries the pixel
     expect(first.parsed.html).toContain('/t/o/');
 
     // step 2 is planned two days later, inside the window: nothing is due one day later
-    const after1 = enrollment(sid, cid);
+    const after1 = (await enrollment(sid, cid));
     expect(after1).toMatchObject({ step_index: 1, last_message_id: m1.id });
     expect(Date.parse(after1.next_at)).toBeGreaterThanOrEqual(plus(day1, 2).getTime());
     expect(await runDue(plus(day1, 1))).toMatchObject({ sent: 0 });
@@ -154,11 +155,11 @@ describe('sending', () => {
     // step 3: the call becomes a task for the sender; the sequence is over (the task does not hold it)
     const day4 = plus(day3, 1);
     expect(await runDue(day4)).toMatchObject({ tasks: 1 });
-    const task = t.app.db.get(`SELECT * FROM tasks WHERE contact_id = ? AND title LIKE 'Anrufen:%'`, cid) as any;
+    const task = (await t.app.db.get(`SELECT * FROM tasks WHERE contact_id = ? AND title LIKE 'Anrufen:%'`, cid)) as any;
     expect(task).toMatchObject({ title: 'Anrufen: Anrufen: Greta', assigned_to: adminId, done: 0 });
     expect(task.description).toBe('Nummer prüfen');
-    expect(enrollment(sid, cid)).toMatchObject({ status: 'finished', finished_at: expect.any(String) });
-    expect(events(sid).map((x) => x.kind)).toEqual(['enrolled', 'sent', 'sent', 'task', 'finished']);
+    expect((await enrollment(sid, cid))).toMatchObject({ status: 'finished', finished_at: expect.any(String) });
+    expect((await events(sid)).map((x) => x.kind)).toEqual(['enrolled', 'sent', 'sent', 'task', 'finished']);
     const acts = (await t.api.get(`/api/contacts/${cid}`)).data;
     expect(JSON.stringify(acts)).toContain('Sequenz');
     // the contact page shows the run
@@ -189,7 +190,7 @@ describe('sending', () => {
     const before = sent().length;
     expect(await runDue(sat)).toMatchObject({ sent: 0, deferred: 1 });
     expect(sent()).toHaveLength(before);
-    const e = enrollment(sid, cid);
+    const e = (await enrollment(sid, cid));
     expect(e.status).toBe('active');
     expect(Date.parse(e.next_at)).toBeGreaterThan(sat.getTime());
     expect(e.note).toMatch(/send window/i);
@@ -220,15 +221,15 @@ describe('sending', () => {
     await enroll(sid, ids);
     const day = tue(4);
     expect(await runDue(day)).toMatchObject({ sent: 2, deferred: 2 });
-    expect(events(sid, 'limit')).toHaveLength(2);
-    const waiting = ids.map((c) => enrollment(sid, c)).filter((e) => e.status === 'active' && e.step_index === 0);
+    expect((await events(sid, 'limit'))).toHaveLength(2);
+    const waiting = (await asyncMap(ids, async (c) => (await enrollment(sid, c)))).filter((e) => e.status === 'active' && e.step_index === 0);
     expect(waiting).toHaveLength(2);
     for (const e of waiting) expect(Date.parse(e.next_at)).toBeGreaterThan(day.getTime() + 6 * 3_600_000);
     // same day again: still nothing
     expect(await runDue(plus(day, 0, 2))).toMatchObject({ sent: 0 });
     // next day: two more
     expect(await runDue(plus(day, 1))).toMatchObject({ sent: 2 });
-    expect(ids.every((c) => enrollment(sid, c).status === 'finished')).toBe(true);
+    expect((await asyncEvery(ids, async (c) => (await enrollment(sid, c)).status === 'finished'))).toBe(true);
     // a personal limit wins over the common one
     expect((await t.api.put('/api/sequence-settings', { daily_limit: 2, user_limits: { [adminId]: 1 } })).data.user_limits).toEqual({ [adminId]: 1 });
     const sid2 = await sequence([mail()]);
@@ -252,11 +253,11 @@ describe('sending', () => {
       };
       const day = tue(6);
       await runDue(day);
-      expect(enrollment(sid, a)).toMatchObject({ status: 'active', failures: 1 });
+      expect((await enrollment(sid, a))).toMatchObject({ status: 'active', failures: 1 });
       await runDue(plus(day, 0, 1));
       await runDue(plus(day, 0, 2));
-      expect(enrollment(sid, a)).toMatchObject({ status: 'stopped', stop_reason: 'send_failed', failures: 3 });
-      expect(events(sid, 'failed').length).toBeGreaterThanOrEqual(3);
+      expect((await enrollment(sid, a))).toMatchObject({ status: 'stopped', stop_reason: 'send_failed', failures: 3 });
+      expect((await events(sid, 'failed')).length).toBeGreaterThanOrEqual(3);
       // a hard refusal (4xx) stops at once
       const sid2 = await sequence([mail()]);
       const c = await contact();
@@ -265,7 +266,7 @@ describe('sending', () => {
         throw new HttpError(403, 'Adresse abgelehnt');
       };
       await runDue(tue(7));
-      expect(enrollment(sid2, c)).toMatchObject({ status: 'stopped', stop_reason: 'send_failed' });
+      expect((await enrollment(sid2, c))).toMatchObject({ status: 'stopped', stop_reason: 'send_failed' });
     } finally {
       delete t.app.services.sequenceSend;
     }
@@ -293,10 +294,10 @@ describe('what ends an enrolment', () => {
     await syncNow(t, mb, { full: true });
     await flush();
     expect(await runDue(tue(9, '11:00'))).toMatchObject({ stopped: 0 });
-    expect(enrollment(sid, cid).status).toBe('active');
+    expect((await enrollment(sid, cid)).status).toBe('active');
     // now she answers: the mailbox files the mail (it announces nothing – "Workflows starten" is off), the next tick sees it
-    t.app.db.run('UPDATE sequence_enrollments SET enrolled_at = ? WHERE id = ?', new Date(Date.now() - 120_000).toISOString(), enrollment(sid, cid).id);
-    t.app.db.run('UPDATE mailboxes SET trigger_workflows = 0 WHERE id = ?', mb);
+    await t.app.db.run('UPDATE sequence_enrollments SET enrolled_at = ? WHERE id = ?', new Date(Date.now() - 120_000).toISOString(), (await enrollment(sid, cid)).id);
+    await t.app.db.run('UPDATE mailboxes SET trigger_workflows = 0 WHERE id = ?', mb);
     fake.gmail.add({ id: 'rita-new', from: 'Rita <rita@antwort.example>', subject: 'Re: Frage an Rita', text: 'Ja, gerne – rufen Sie an.', threadId: 'th-rita-new' });
     await syncNow(t, mb, { full: true });
     await flush();
@@ -304,13 +305,13 @@ describe('what ends an enrolment', () => {
     // the second step is due as well – but she has answered, so nothing is written to her
     expect(await runDue(tue(10))).toMatchObject({ sent: 0, stopped: 1 });
     expect(sent()).toHaveLength(before);
-    expect(enrollment(sid, cid)).toMatchObject({ status: 'stopped', stop_reason: 'reply', next_at: null });
-    expect(events(sid, 'reply')).toHaveLength(1);
-    expect(events(sid, 'reply')[0]).toMatchObject({ step_id: expect.any(String), detail: 'Re: Frage an Rita' });
+    expect((await enrollment(sid, cid))).toMatchObject({ status: 'stopped', stop_reason: 'reply', next_at: null });
+    expect((await events(sid, 'reply'))).toHaveLength(1);
+    expect((await events(sid, 'reply'))[0]).toMatchObject({ step_id: expect.any(String), detail: 'Re: Frage an Rita' });
     expect(await runDue(tue(11))).toMatchObject({ sent: 0 });
     const s = await stats(sid);
     expect(s).toMatchObject({ enrolled: 1, stopped: 1, replied: 1, contacted: 1, reply_rate: 100, stopped_by: { reply: 1 } });
-    t.app.db.run('UPDATE mailboxes SET trigger_workflows = 1 WHERE id = ?', mb);
+    await t.app.db.run('UPDATE mailboxes SET trigger_workflows = 1 WHERE id = ?', mb);
   });
 
   it('an event ends it at once (live chat, SMS, WhatsApp …); an answer after the last step still counts for the numbers', async () => {
@@ -318,34 +319,34 @@ describe('what ends an enrolment', () => {
     const cid = await contact();
     await enroll(sid, [cid]);
     await runDue(tue(10));
-    t.app.db.run('UPDATE sequence_enrollments SET enrolled_at = ? WHERE id = ?', new Date(Date.now() - 120_000).toISOString(), enrollment(sid, cid).id);
+    await t.app.db.run('UPDATE sequence_enrollments SET enrolled_at = ? WHERE id = ?', new Date(Date.now() - 120_000).toISOString(), (await enrollment(sid, cid)).id);
     t.app.events.emit(loc, 'message.inbound', { contactId: cid, message: { id: 'sms-1', channel: 'sms', created_at: new Date().toISOString(), subject: '' } });
     await flush();
-    expect(enrollment(sid, cid)).toMatchObject({ status: 'stopped', stop_reason: 'reply' });
+    expect((await enrollment(sid, cid))).toMatchObject({ status: 'stopped', stop_reason: 'reply' });
     // phone calls are no answers
     const c2 = await contact();
     await enroll(sid, [c2]);
-    t.app.db.run('UPDATE sequence_enrollments SET enrolled_at = ? WHERE id = ?', new Date(Date.now() - 120_000).toISOString(), enrollment(sid, c2).id);
+    await t.app.db.run('UPDATE sequence_enrollments SET enrolled_at = ? WHERE id = ?', new Date(Date.now() - 120_000).toISOString(), (await enrollment(sid, c2)).id);
     t.app.events.emit(loc, 'message.inbound', { contactId: c2, message: { id: 'call-1', channel: 'call', created_at: new Date().toISOString() } });
     await flush();
-    expect(enrollment(sid, c2).status).toBe('active');
+    expect((await enrollment(sid, c2)).status).toBe('active');
     // a one-step sequence is finished after its mail; the answer two days later is still its answer
     const one = await sequence([mail()]);
     const c3 = await contact();
     await enroll(one, [c3]);
     await runDue(tue(11));
-    expect(enrollment(one, c3).status).toBe('finished');
-    t.app.db.run('UPDATE sequence_enrollments SET enrolled_at = ? WHERE id = ?', new Date(Date.now() - 120_000).toISOString(), enrollment(one, c3).id);
-    t.app.db.run('UPDATE sequence_enrollments SET finished_at = ? WHERE id = ?', new Date().toISOString(), enrollment(one, c3).id);
+    expect((await enrollment(one, c3)).status).toBe('finished');
+    await t.app.db.run('UPDATE sequence_enrollments SET enrolled_at = ? WHERE id = ?', new Date(Date.now() - 120_000).toISOString(), (await enrollment(one, c3)).id);
+    await t.app.db.run('UPDATE sequence_enrollments SET finished_at = ? WHERE id = ?', new Date().toISOString(), (await enrollment(one, c3)).id);
     t.app.events.emit(loc, 'message.inbound', { contactId: c3, message: { id: 'm-late', channel: 'email', created_at: new Date().toISOString(), subject: 'Spät' } });
     await flush();
-    expect(enrollment(one, c3).status).toBe('finished');
-    expect(events(one, 'reply')).toHaveLength(1);
+    expect((await enrollment(one, c3)).status).toBe('finished');
+    expect((await events(one, 'reply'))).toHaveLength(1);
     expect((await stats(one)).replied).toBe(1);
     // a second answer is not counted again
     t.app.events.emit(loc, 'message.inbound', { contactId: c3, message: { id: 'm-late-2', channel: 'email', created_at: new Date().toISOString(), subject: 'Noch eine' } });
     await flush();
-    expect(events(one, 'reply')).toHaveLength(1);
+    expect((await events(one, 'reply'))).toHaveLength(1);
   });
 
   it('a sequence can be told to keep going after a reply', async () => {
@@ -353,14 +354,14 @@ describe('what ends an enrolment', () => {
     const cid = await contact({ email: 'weiter@antwort.example' });
     await enroll(sid, [cid]);
     await runDue(tue(12));
-    t.app.db.run('UPDATE sequence_enrollments SET enrolled_at = ? WHERE id = ?', new Date(Date.now() - 120_000).toISOString(), enrollment(sid, cid).id);
+    await t.app.db.run('UPDATE sequence_enrollments SET enrolled_at = ? WHERE id = ?', new Date(Date.now() - 120_000).toISOString(), (await enrollment(sid, cid)).id);
     fake.gmail.add({ id: 'weiter-1', from: 'weiter@antwort.example', subject: 'Re: Hallo', text: 'Danke!', threadId: 'th-weiter' });
     await syncNow(t, mb, { full: true });
     await flush();
     // the reply is noted for the numbers, the sequence carries on with its second mail
     expect(await runDue(tue(13))).toMatchObject({ sent: 1, stopped: 0 });
-    expect(enrollment(sid, cid)).toMatchObject({ status: 'finished' });
-    expect(events(sid, 'reply')).toHaveLength(1);
+    expect((await enrollment(sid, cid))).toMatchObject({ status: 'finished' });
+    expect((await events(sid, 'reply'))).toHaveLength(1);
     expect((await stats(sid)).replied).toBe(1);
   });
 
@@ -373,8 +374,8 @@ describe('what ends an enrolment', () => {
     await runDue(tue(13));
     t.app.events.emit(loc, 'appointment.booked', { contactId: cid, appointment: { id: 'x' } });
     await flush();
-    expect(enrollment(sid, cid)).toMatchObject({ status: 'stopped', stop_reason: 'meeting' });
-    expect(enrollment(keep, cid).status).toBe('active');
+    expect((await enrollment(sid, cid))).toMatchObject({ status: 'stopped', stop_reason: 'meeting' });
+    expect((await enrollment(keep, cid)).status).toBe('active');
     expect((await stats(keep)).meetings).toBe(1);
     const s = await stats(sid);
     expect(s).toMatchObject({ meetings: 1, meeting_rate: 100 });
@@ -397,11 +398,11 @@ describe('what ends an enrolment', () => {
     expect(await runDue(tue(14))).toMatchObject({ sent: 2 });
     expect((await t.api.patch(`/api/opportunities/${deal.data.id}`, { stage_id: stages[1].id })).status).toBe(200);
     await flush();
-    expect(enrollment(watching, cid)).toMatchObject({ status: 'stopped', stop_reason: 'stage_change' });
-    expect(enrollment(plain, cid).status).toBe('active');
+    expect((await enrollment(watching, cid))).toMatchObject({ status: 'stopped', stop_reason: 'stage_change' });
+    expect((await enrollment(plain, cid)).status).toBe('active');
     expect((await t.api.patch(`/api/opportunities/${deal.data.id}`, { status: 'won' })).status).toBe(200);
     await flush();
-    expect(enrollment(plain, cid)).toMatchObject({ status: 'stopped', stop_reason: 'deal_closed' });
+    expect((await enrollment(plain, cid))).toMatchObject({ status: 'stopped', stop_reason: 'deal_closed' });
   });
 
   it('a deal of somebody else’s sequence does not end this one (a sequence bound to a deal only listens to that deal)', async () => {
@@ -414,10 +415,10 @@ describe('what ends an enrolment', () => {
     await enroll(sid, [cid], { deal_id: mine.data.id });
     await t.api.patch(`/api/opportunities/${other.data.id}`, { stage_id: stages[1].id });
     await flush();
-    expect(enrollment(sid, cid).status).toBe('active');
+    expect((await enrollment(sid, cid)).status).toBe('active');
     await t.api.patch(`/api/opportunities/${mine.data.id}`, { stage_id: stages[1].id });
     await flush();
-    expect(enrollment(sid, cid).status).toBe('stopped');
+    expect((await enrollment(sid, cid)).status).toBe('stopped');
   });
 
   it('unsubscribing (link in the mail), "Nicht stören" and a withdrawn consent end all sequences of the person at once', async () => {
@@ -430,8 +431,8 @@ describe('what ends an enrolment', () => {
     const res = await fetch(`${t.base}/u/${cid}/${unsubscribeToken(t.app, cid)}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'confirm=1' });
     expect(res.status).toBe(200);
     await flush();
-    expect(enrollment(a, cid)).toMatchObject({ status: 'stopped', stop_reason: 'unsubscribed' });
-    expect(enrollment(b, cid)).toMatchObject({ status: 'stopped', stop_reason: 'unsubscribed' });
+    expect((await enrollment(a, cid))).toMatchObject({ status: 'stopped', stop_reason: 'unsubscribed' });
+    expect((await enrollment(b, cid))).toMatchObject({ status: 'stopped', stop_reason: 'unsubscribed' });
     // and the person cannot be enrolled again
     const r = await enroll(a, [cid]);
     expect(r.data).toMatchObject({ enrolled: 0, skipped: [{ contact_id: cid, reason: expect.stringMatching(/Do Not Disturb/i) }] });
@@ -441,12 +442,12 @@ describe('what ends an enrolment', () => {
     const s2 = await sequence([mail(), mail({ delay_days: 3 })]);
     await enroll(s2, [c2]);
     await runDue(tue(16));
-    t.app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', c2);
+    await t.app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', c2);
     const before = sent().length;
     await runDue(plus(tue(16), 3));
     expect(sent()).toHaveLength(before);
-    expect(enrollment(s2, c2)).toMatchObject({ status: 'stopped', stop_reason: 'unsubscribed' });
-    expect(events(s2, 'blocked')).toHaveLength(1);
+    expect((await enrollment(s2, c2))).toMatchObject({ status: 'stopped', stop_reason: 'unsubscribed' });
+    expect((await events(s2, 'blocked'))).toHaveLength(1);
 
     // consent withdrawn
     const c3 = await contact();
@@ -454,25 +455,25 @@ describe('what ends an enrolment', () => {
     await enroll(s3, [c3]);
     expect((await t.api.post(`/api/contacts/${c3}/consent`, { action: 'revoked', channel: 'email' })).status).toBe(200);
     await flush();
-    expect(enrollment(s3, c3)).toMatchObject({ status: 'stopped', stop_reason: 'unsubscribed' });
+    expect((await enrollment(s3, c3))).toMatchObject({ status: 'stopped', stop_reason: 'unsubscribed' });
   });
 
   it('a person who leaves the sub-account ends their enrolments; a deleted contact ends it too', async () => {
     const sid = await sequence([mail(), mail({ delay_days: 3 })]);
     const cid = await contact();
     await enroll(sid, [cid]);
-    t.app.db.run('UPDATE sequence_enrollments SET user_id = ? WHERE id = ?', 'weg-und-fort', enrollment(sid, cid).id);
+    await t.app.db.run('UPDATE sequence_enrollments SET user_id = ? WHERE id = ?', 'weg-und-fort', (await enrollment(sid, cid)).id);
     await runDue(tue(17));
-    expect(enrollment(sid, cid)).toMatchObject({ status: 'stopped', stop_reason: 'paused_user' });
+    expect((await enrollment(sid, cid))).toMatchObject({ status: 'stopped', stop_reason: 'paused_user' });
   });
 
   it('can be ended by hand (once)', async () => {
     const sid = await sequence([mail(), mail({ delay_days: 3 })]);
     const cid = await contact();
     await enroll(sid, [cid]);
-    const e = enrollment(sid, cid);
+    const e = (await enrollment(sid, cid));
     expect((await t.api.post(`/api/sequence-enrollments/${e.id}/stop`, {})).status).toBe(200);
-    expect(enrollment(sid, cid)).toMatchObject({ status: 'stopped', stop_reason: 'manual' });
+    expect((await enrollment(sid, cid))).toMatchObject({ status: 'stopped', stop_reason: 'manual' });
     expect((await t.api.post(`/api/sequence-enrollments/${e.id}/stop`, {})).status).toBe(409);
     expect((await t.api.get(`/api/sequences/${sid}/enrollments?status=stopped`)).data).toMatchObject([{ contact_id: cid, stop_label: 'Stopped manually' }]);
     // enrolled again afterwards (the old run is over)
@@ -502,7 +503,7 @@ describe('consent gate and Einzelkorrespondenz', () => {
       await t.api.patch(`/api/sequences/${personal.data.id}`, { status: 'active' });
       expect((await enroll(personal.data.id, [noConsent])).data.enrolled).toBe(1);
       expect(await runDue(tue(18))).toMatchObject({ sent: 1 });
-      const m = t.app.db.get(`SELECT purpose, consent_basis, source FROM messages WHERE contact_id = ? AND direction = 'out'`, noConsent) as any;
+      const m = (await t.app.db.get(`SELECT purpose, consent_basis, source FROM messages WHERE contact_id = ? AND direction = 'out'`, noConsent)) as any;
       expect(m).toMatchObject({ purpose: 'conversation', consent_basis: '', source: 'Sequenz' });
       // switching an existing advertising sequence to individual needs the confirmation as well
       expect((await t.api.patch(`/api/sequences/${marketing}`, { mode: 'individual' })).status).toBe(400);
@@ -520,12 +521,12 @@ describe('consent gate and Einzelkorrespondenz', () => {
       await enroll(multi, [gone]);
       await runDue(tue(19));
       // the documented consent is what the mail's proof names
-      expect(t.app.db.get(`SELECT consent_basis FROM messages WHERE contact_id = ? AND direction = 'out'`, consented)).toEqual({ consent_basis: 'confirmed' });
-      t.app.db.run(`INSERT INTO consent_events (id, location_id, contact_id, channel, purpose, action, doi_required, source_kind, source_label, note, actor, created_at) VALUES ('ce-sq', ?, ?, 'email', 'newsletter', 'revoked', 0, 'manual', 'Test', '', 'team', ?)`, loc, gone, new Date().toISOString());
+      expect((await t.app.db.get(`SELECT consent_basis FROM messages WHERE contact_id = ? AND direction = 'out'`, consented))).toEqual({ consent_basis: 'confirmed' });
+      await t.app.db.run(`INSERT INTO consent_events (id, location_id, contact_id, channel, purpose, action, doi_required, source_kind, source_label, note, actor, created_at) VALUES ('ce-sq', ?, ?, 'email', 'newsletter', 'revoked', 0, 'manual', 'Test', '', 'team', ?)`, loc, gone, new Date().toISOString());
       const before = sent().length;
       await runDue(plus(tue(19), 3));
       expect(sent()).toHaveLength(before);
-      expect(enrollment(multi, gone)).toMatchObject({ status: 'stopped' });
+      expect((await enrollment(multi, gone))).toMatchObject({ status: 'stopped' });
     } finally {
       await t.api.put('/api/consent/settings', { policy: 'legacy' });
     }
@@ -541,9 +542,9 @@ describe('task, call and LinkedIn steps', () => {
     await runDue(d1);
     const d2 = plus(d1, 1);
     expect(await runDue(d2)).toMatchObject({ tasks: 1 });
-    expect(enrollment(sid, cid)).toMatchObject({ status: 'waiting', step_index: 2 });
-    const task = t.app.db.get(`SELECT * FROM tasks WHERE contact_id = ?`, cid) as any;
-    expect(enrollment(sid, cid).task_id).toBe(task.id);
+    expect((await enrollment(sid, cid))).toMatchObject({ status: 'waiting', step_index: 2 });
+    const task = (await t.app.db.get(`SELECT * FROM tasks WHERE contact_id = ?`, cid)) as any;
+    expect((await enrollment(sid, cid)).task_id).toBe(task.id);
     // a waiting sequence sends nothing
     const before = sent().length;
     expect(await runDue(plus(d2, 2))).toMatchObject({ sent: 0 });
@@ -551,12 +552,12 @@ describe('task, call and LinkedIn steps', () => {
     // the person ticks the task off: it goes on
     expect((await t.api.patch(`/api/tasks/${task.id}`, { done: true })).status).toBe(200);
     await flush();
-    expect(enrollment(sid, cid)).toMatchObject({ status: 'active', task_id: null });
-    const resumed = Date.parse(enrollment(sid, cid).next_at);
+    expect((await enrollment(sid, cid))).toMatchObject({ status: 'active', task_id: null });
+    const resumed = Date.parse((await enrollment(sid, cid)).next_at);
     expect(resumed).toBeGreaterThanOrEqual(Date.now() + 23 * 3_600_000);
     expect(await runDue(new Date(resumed))).toMatchObject({ sent: 1 });
     expect(sent().at(-1)!.parsed.subject).toBe('Nach dem Anruf');
-    expect(enrollment(sid, cid).status).toBe('finished');
+    expect((await enrollment(sid, cid)).status).toBe('finished');
   });
 
   it('a task nobody does lets the sequence go on after the longest wait', async () => {
@@ -565,13 +566,13 @@ describe('task, call and LinkedIn steps', () => {
     await enroll(sid, [cid]);
     const d1 = tue(21);
     await runDue(d1);
-    expect(enrollment(sid, cid).status).toBe('waiting');
-    expect(t.app.db.get(`SELECT title FROM tasks WHERE contact_id = ?`, cid)).toMatchObject({ title: 'LinkedIn: Vernetzen' });
+    expect((await enrollment(sid, cid)).status).toBe('waiting');
+    expect((await t.app.db.get(`SELECT title FROM tasks WHERE contact_id = ?`, cid))).toMatchObject({ title: 'LinkedIn: Vernetzen' });
     expect(await runDue(plus(d1, 2))).toMatchObject({ resumed: 0 });
     // the longest wait is over: the sequence goes on (the next step has no delay and leaves in the same tick)
     expect(await runDue(plus(d1, 6))).toMatchObject({ resumed: 1, sent: 1 });
-    expect(events(sid, 'skipped')).toHaveLength(1);
-    expect(enrollment(sid, cid).status).toBe('finished');
+    expect((await events(sid, 'skipped'))).toHaveLength(1);
+    expect((await enrollment(sid, cid)).status).toBe('finished');
   });
 
   it('a person without an e-mail address only gets the tasks; e-mail steps are skipped', async () => {
@@ -590,8 +591,8 @@ describe('enrolling', () => {
     const first = await t.api.post(`/api/sequences/${sid}/enroll`, { tag: 'messe-2026', source: 'Messe' });
     expect(first.data).toMatchObject({ enrolled: 2 });
     expect(first.data.contact_ids.sort()).toEqual([ids[0], ids[1]].sort());
-    expect(enrollment(sid, ids[0]).source).toBe('Messe');
-    expect(enrollment(sid, ids[2])).toBeUndefined();
+    expect((await enrollment(sid, ids[0])).source).toBe('Messe');
+    expect((await enrollment(sid, ids[2]))).toBeUndefined();
     const again = await t.api.post(`/api/sequences/${sid}/enroll`, { tag: 'messe-2026' });
     expect(again.data.enrolled).toBe(0);
     expect(again.data.skipped).toHaveLength(2);
@@ -606,7 +607,7 @@ describe('enrolling', () => {
     expect(JSON.stringify(cat.data)).toContain('sequence_enroll');
     const r = await runWorkflow(t, [{ type: 'sequence_enroll', sequence: 'Workflow-Folge' }]);
     expect(results(r.log)).toEqual(['Enrolled in “Workflow-Folge”']);
-    expect(enrollment(sid, r.contact.id)).toMatchObject({ source: 'Workflow', user_id: adminId, status: 'active' });
+    expect((await enrollment(sid, r.contact.id))).toMatchObject({ source: 'Workflow', user_id: adminId, status: 'active' });
     // an unknown sequence is a step error, a person already in it is named
     const bad = await runWorkflow(t, [{ type: 'sequence_enroll', sequence: 'Gibt es nicht' }]);
     expect(JSON.stringify(bad.log)).toContain('not found');
@@ -625,7 +626,7 @@ describe('enrolling', () => {
     const ok = await call({ contact_ids: [cid], user_id: adminId });
     expect(ok.status).toBe(200);
     expect(ok.data.enrolled).toBe(1);
-    expect(enrollment(sid, cid)).toMatchObject({ source: 'API', user_id: adminId });
+    expect((await enrollment(sid, cid))).toMatchObject({ source: 'API', user_id: adminId });
   });
 });
 
@@ -640,7 +641,7 @@ describe('A/B variants and the numbers', () => {
     const subjects = sent().slice(-30).map((r) => r.parsed.subject as string);
     expect(new Set(subjects)).toEqual(new Set(['Original-Betreff', 'Variante-B-Betreff']));
 
-    const rows = events(sid, 'sent');
+    const rows = (await events(sid, 'sent'));
     const stepId = rows[0].step_id as string;
     const variantB = (await t.api.get(`/api/sequences/${sid}`)).data.steps[0].variants[0].id as string;
     const byVariant = (v: string) => rows.filter((r) => (r.variant_id ?? '') === v);
@@ -651,13 +652,13 @@ describe('A/B variants and the numbers', () => {
     // two people read it (one of each variant); a mail proxy and a scanner load it as well – they do not count
     const reader = (v: string) => byVariant(v)[0].message_id as string;
     const read = async (messageId: string) => {
-      t.app.db.run('UPDATE messages SET created_at = ? WHERE id = ?', new Date(Date.now() - 3_600_000).toISOString(), messageId);
-      recordHit(t.app, { kind: 'open', messageId, method: 'GET', headers: { 'user-agent': CHROME, 'accept-language': 'de-DE' }, ip: '203.0.113.7' });
+      await t.app.db.run('UPDATE messages SET created_at = ? WHERE id = ?', new Date(Date.now() - 3_600_000).toISOString(), messageId);
+      await recordHit(t.app, { kind: 'open', messageId, method: 'GET', headers: { 'user-agent': CHROME, 'accept-language': 'de-DE' }, ip: '203.0.113.7' });
     };
     await read(reader(''));
     await read(reader(variantB));
     const fast = byVariant('')[1].message_id as string;
-    recordHit(t.app, { kind: 'open', messageId: fast, method: 'GET', headers: { 'user-agent': PROXY }, ip: '203.0.113.8' });
+    await recordHit(t.app, { kind: 'open', messageId: fast, method: 'GET', headers: { 'user-agent': PROXY }, ip: '203.0.113.8' });
     t.app.services.trackingCommit?.({ force: true });
     await flush();
 
@@ -704,7 +705,7 @@ describe('who sees what', () => {
     const cid = await contact();
     await enroll(sid, [cid]);
     expect((await t.api.del(`/api/sequences/${sid}`)).status).toBe(200);
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM sequence_enrollments WHERE sequence_id = ?', sid)).toEqual({ n: 0 });
-    expect(t.app.db.get('SELECT COUNT(*) AS n FROM sequence_events WHERE sequence_id = ?', sid)).toEqual({ n: 0 });
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM sequence_enrollments WHERE sequence_id = ?', sid))).toEqual({ n: 0 });
+    expect((await t.app.db.get('SELECT COUNT(*) AS n FROM sequence_events WHERE sequence_id = ?', sid))).toEqual({ n: 0 });
   });
 });

@@ -42,17 +42,17 @@ export interface PdfIndex {
 export function indexPdf(pdf: Buffer): PdfIndex {
   const s = pdf.toString('latin1');
   const sx = s.lastIndexOf('startxref');
-  if (sx < 0) throw new Error('PDF ohne startxref');
+  if (sx < 0) throw new Error('PDF without startxref');
   const xref = Number(/^startxref\s+(\d+)/.exec(s.slice(sx))?.[1]);
-  if (!Number.isFinite(xref) || !s.startsWith('xref', xref)) throw new Error('PDF mit Querverweis-Stream wird nicht unterstützt');
+  if (!Number.isFinite(xref) || !s.startsWith('xref', xref)) throw new Error('PDF with a cross-reference stream is not supported');
   const tp = s.indexOf('trailer', xref);
-  if (tp < 0) throw new Error('PDF ohne trailer');
+  if (tp < 0) throw new Error('PDF without trailer');
   const trailer = s.slice(tp, sx);
-  if (/\/(Prev|Encrypt)\b/.test(trailer)) throw new Error('PDF mit mehreren Revisionen oder Verschlüsselung wird nicht unterstützt');
+  if (/\/(Prev|Encrypt)\b/.test(trailer)) throw new Error('PDF with several revisions or encryption is not supported');
   const root = Number(/\/Root\s+(\d+)\s+0\s+R/.exec(trailer)?.[1]);
   const infoM = /\/Info\s+(\d+)\s+0\s+R/.exec(trailer);
   const size = Number(/\/Size\s+(\d+)/.exec(trailer)?.[1]);
-  if (!root || !size) throw new Error('PDF-Trailer unvollständig');
+  if (!root || !size) throw new Error('PDF trailer incomplete');
   const offsets: [number, number][] = [];
   const table = s.slice(xref + 4, tp);
   const lines = table.split(/\r\n|\r|\n/).map((l) => l.trim()).filter(Boolean);
@@ -235,7 +235,7 @@ export function makeHybridPdf(pdf: Buffer, o: { xml: string; profile: FxProfile;
   const catalog = objectText(pdf, idx, idx.root);
   const inner = /^<<([\s\S]*)>>$/.exec(catalog)?.[1];
   if (inner === undefined || !/\/Type\s*\/Catalog/.test(inner)) throw new Error('PDF-Katalog unlesbar');
-  if (/\/(AF|Names|Metadata|OutputIntents)\b/.test(inner)) throw new Error('PDF hat schon Anhänge oder Metadaten');
+  if (/\/(AF|Names|Metadata|OutputIntents)\b/.test(inner)) throw new Error('The PDF already has attachments or metadata');
 
   const xml = Buffer.from(o.xml, 'utf8');
   const when = dates(o.meta.date).pdf;

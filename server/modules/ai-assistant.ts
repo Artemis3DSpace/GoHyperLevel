@@ -66,7 +66,7 @@ export const PURPOSES: Record<string, string> = {
   mcp: 'MCP',
   test: 'Verbindungstest',
   voice_agent: 'KI-Telefonagent',
-  video_recycle: 'Video-Recycling',
+  video_recycle: 'Video recycling',
   mobile_capture: 'App-Diktat',
   canvas: 'Canvas',
   review_reply: 'Bewertungsantwort',
@@ -139,13 +139,13 @@ export const aiAssistantModule: Module = {
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
     // --- settings & key ---------------------------------------------------------------
-    const load = (locId: string) => {
-      const row = db.get('SELECT * FROM ai_settings WHERE location_id = ?', locId);
+    const load = async (locId: string) => {
+      const row = (await db.get('SELECT * FROM ai_settings WHERE location_id = ?', locId));
       return { settings: withDefaults(row ? JSON.parse(row.data) : null), sealed: (row?.api_key as string | null) ?? null };
     };
     const envKey = () => (process.env.PGHL_ANTHROPIC_API_KEY ?? '').trim();
-    const keyFor = (locId: string): string | null => {
-      const { sealed } = load(locId);
+    const keyFor = async (locId: string): Promise<string | null> => {
+      const { sealed } = (await load(locId));
       if (sealed) {
         try {
           return openSecret(app, sealed);
@@ -156,27 +156,27 @@ export const aiAssistantModule: Module = {
       return envKey() || null;
     };
     /** Another provider (OpenAI, modules/ai-providers.ts) chosen for this sub-account, or null = Claude. */
-    const altProvider = (locId: string, purpose?: string, userId?: string | null): AltProvider | null => app.services.aiProvider?.(locId, purpose, userId) ?? null;
+    const altProvider = async (locId: string, purpose?: string, userId?: string | null): Promise<AltProvider | null> => (await app.services.aiProvider?.(locId, purpose, userId)) ?? null;
     /** Is a key there for the provider this sub-account uses? */
-    const hasKey = (locId: string) => {
-      const alt = altProvider(locId);
-      return alt ? !!alt.apiKey : !!keyFor(locId);
+    const hasKey = async (locId: string) => {
+      const alt = (await altProvider(locId));
+      return alt ? !!alt.apiKey : !!(await keyFor(locId));
     };
-    const tzOf = (locId: string) => app.location(locId)?.timezone || 'Europe/Berlin';
+    const tzOf = async (locId: string) => (await app.location(locId))?.timezone || 'Europe/Berlin';
 
     // --- usage log & budget ---------------------------------------------------------------
-    const usageSince = (locId: string, since: string) =>
-      db.get<{ calls: number; cost: number; tokens: number }>(
+    const usageSince = async (locId: string, since: string) =>
+      (await db.get<{ calls: number; cost: number; tokens: number }>(
         `SELECT COUNT(*) AS calls, COALESCE(SUM(cost_micros), 0) AS cost,
            COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens), 0) AS tokens
          FROM ai_calls WHERE location_id = ? AND created_at >= ? AND status <> 'blocked'`,
         locId,
         since,
-      )!;
-    const logCall = (row: { locationId: string; purpose: string; model: string; status: 'ok' | 'error' | 'blocked'; usage?: Usage; ms?: number; contactId?: string | null; conversationId?: string | null; userId?: string | null; error?: string; cost?: number }) => {
+      ))!;
+    const logCall = async (row: { locationId: string; purpose: string; model: string; status: 'ok' | 'error' | 'blocked'; usage?: Usage; ms?: number; contactId?: string | null; conversationId?: string | null; userId?: string | null; error?: string; cost?: number }) => {
       const usage = row.usage ?? ZERO_USAGE;
-      const settingsModel = load(row.locationId).settings.model;
-      db.insert('ai_calls', {
+      const settingsModel = (await load(row.locationId)).settings.model;
+      await db.insert('ai_calls', {
         id: id(),
         location_id: row.locationId,
         purpose: row.purpose,
@@ -208,76 +208,76 @@ export const aiAssistantModule: Module = {
       /** Overrides the Denkstufe of the purpose (services/ai-effort.ts). */
       effort?: Effort;
     }
-    const effortOf = (input: { locationId: string; purpose: string; effort?: Effort }) => {
-      const c = app.services.aiEffort?.forPurpose(input.locationId, input.purpose) as { effort: Effort; strict: boolean } | undefined;
+    const effortOf = async (input: { locationId: string; purpose: string; effort?: Effort }) => {
+      const c = (await app.services.aiEffort?.forPurpose(input.locationId, input.purpose)) as { effort: Effort; strict: boolean } | undefined;
       return { effort: input.effort && !c?.strict ? input.effort : c?.effort, strictEffort: c?.strict };
     };
     /** One AI call: enabled + key + budget checks, the request, and a log row whatever happens. */
     const runAi = async (input: RunInput) => {
-      const { settings } = load(input.locationId);
+      const { settings } = (await load(input.locationId));
       if (!settings.enabled) throw new HttpError(409, 'The AI assistant is off (Settings → AI assistant).');
-      const alt = altProvider(input.locationId, input.purpose, input.userId);
-      const apiKey = alt ? alt.apiKey : keyFor(input.locationId);
+      const alt = (await altProvider(input.locationId, input.purpose, input.userId));
+      const apiKey = alt ? alt.apiKey : (await keyFor(input.locationId));
       if (!apiKey) throw new HttpError(409, `No ${alt ? alt.label : 'Anthropic'} API key saved (Settings → AI assistant).`);
       const model = alt ? alt.model : settings.model;
       const base = { locationId: input.locationId, purpose: input.purpose, contactId: input.contactId, conversationId: input.conversationId, userId: input.userId };
-      const used = usageSince(input.locationId, monthStart(tzOf(input.locationId)));
+      const used = (await usageSince(input.locationId, monthStart((await tzOf(input.locationId)))));
       const over = budgetProblem(settings, { cost_micros: used.cost, tokens: used.tokens });
       if (over) {
-        logCall({ ...base, model, status: 'blocked', error: over });
+        await logCall({ ...base, model, status: 'blocked', error: over });
         throw new HttpError(409, over);
       }
       // Optional plan limit (SaaS mode): counts the call or says why not.
-      const gate: string | undefined = app.services.usageGate?.(input.locationId, 'ai');
+      const gate: string | undefined = (await app.services.usageGate?.(input.locationId, 'ai'));
       if (gate) {
-        logCall({ ...base, model, status: 'blocked', error: gate });
+        await logCall({ ...base, model, status: 'blocked', error: gate });
         throw new HttpError(409, gate);
       }
       const request = {
-        system: input.system ?? buildSystem(knowledgeFor(input.locationId, settings)),
+        system: input.system ?? buildSystem((await knowledgeFor(input.locationId, settings))),
         messages: [{ role: 'user' as const, content: input.user }],
         maxTokens: input.maxTokens ?? 4000,
         schema: input.schema,
         ...(input.timeoutMs ? { timeoutMs: Math.min(300_000, input.timeoutMs) } : {}),
         // Denkstufe: the agency's / sub-account's choice for this purpose (default xhigh; the adapters lower it to what the model takes).
-        ...effortOf(input),
+        ...(await effortOf(input)),
       };
       try {
         if (alt) {
           const r = await alt.call(request);
-          logCall({ ...base, model: r.model, status: 'ok', usage: r.usage, ms: r.ms, cost: r.costMicros });
+          await logCall({ ...base, model: r.model, status: 'ok', usage: r.usage, ms: r.ms, cost: r.costMicros });
           return r;
         }
         const r = await callClaude({ apiKey, model: settings.model, ...request }, fetchAi);
-        logCall({ ...base, model: r.model, status: 'ok', usage: r.usage, ms: r.ms });
+        await logCall({ ...base, model: r.model, status: 'ok', usage: r.usage, ms: r.ms });
         return r;
       } catch (e) {
         if (e instanceof AiError) {
           // Tokens billed by another provider are priced by it (unknown model → careful default).
           const cost = alt ? alt.cost(e.model || model, e.usage) : undefined;
-          logCall({ ...base, model: e.model || model, status: 'error', usage: e.usage, error: e.message, cost });
+          await logCall({ ...base, model: e.model || model, status: 'error', usage: e.usage, error: e.message, cost });
           throw new HttpError(e.status, e.message);
         }
-        logCall({ ...base, model, status: 'error', error: (e as Error).message });
+        await logCall({ ...base, model, status: 'error', error: (e as Error).message });
         throw e;
       }
     };
     app.services.aiRun = runAi;
     /** Why no AI call would go through right now (off, no key, budget used up), or null – checked before taking a phone call. */
-    app.services.aiReady = (locId: string): string | null => {
-      const { settings } = load(locId);
+    app.services.aiReady = async (locId: string): Promise<string | null> => {
+      const { settings } = (await load(locId));
       if (!settings.enabled) return 'The AI assistant is off.';
-      if (!hasKey(locId)) return `No ${altProvider(locId)?.label ?? 'Anthropic'} API key added.`;
-      const used = usageSince(locId, monthStart(tzOf(locId)));
+      if (!(await hasKey(locId))) return `No ${(await altProvider(locId))?.label ?? 'Anthropic'} API key added.`;
+      const used = (await usageSince(locId, monthStart((await tzOf(locId)))));
       return budgetProblem(settings, { cost_micros: used.cost, tokens: used.tokens });
     };
 
     // --- context ------------------------------------------------------------------------
-    const faqBlocks = (locId: string): { q: string; a: string }[] => {
+    const faqBlocks = async (locId: string): Promise<{ q: string; a: string }[]> => {
       const out = new Map<string, { q: string; a: string }>();
       let rows: any[] = [];
       try {
-        rows = db.all('SELECT blocks FROM funnel_pages WHERE location_id = ? ORDER BY updated_at DESC LIMIT 300', locId);
+        rows = (await db.all('SELECT blocks FROM funnel_pages WHERE location_id = ? ORDER BY updated_at DESC LIMIT 300', locId));
       } catch {
         return [];
       }
@@ -299,57 +299,58 @@ export const aiAssistantModule: Module = {
       }
       return [...out.values()].slice(0, 60);
     };
-    const profileOf = (locId: string) => {
+    const profileOf = async (locId: string) => {
       try {
-        return getProfile(app, locId);
+        return (await getProfile(app, locId));
       } catch {
         return null;
       }
     };
-    const knowledgeFor = (locId: string, s: AiSettings) => {
-      const loc = app.location(locId)!;
+    const knowledgeFor = async (locId: string, s: AiSettings) => {
+      const loc = (await app.location(locId))!;
       // Other modules add knowledge via app.services.aiKnowledge = [(locationId) => "# Abschnitt\n…"].
-      const extra = (app.services.aiKnowledge ?? []).map((fn: (l: string) => string) => {
+      const extra: string[] = [];
+      for (const fn of (app.services.aiKnowledge ?? []) as ((l: string) => string | Promise<string>)[]) {
         try {
-          return fn(locId);
+          extra.push(await fn(locId));
         } catch {
-          return '';
+          extra.push('');
         }
-      });
-      return knowledgeBlock({ locationName: loc.name, website: loc.website, settings: s, profile: s.use_project_profile ? profileOf(locId) : null, faqs: s.use_faq_blocks ? faqBlocks(locId) : [], extra });
+      }
+      return knowledgeBlock({ locationName: loc.name, website: loc.website, settings: s, profile: s.use_project_profile ? (await profileOf(locId)) : null, faqs: s.use_faq_blocks ? (await faqBlocks(locId)) : [], extra });
     };
-    const openOpps = (contactId: string) =>
-      db
-        .all(`SELECT o.name, o.value, p.name AS pipeline FROM opportunities o JOIN pipelines p ON p.id = o.pipeline_id WHERE o.contact_id = ? AND o.status = 'open' ORDER BY o.updated_at DESC LIMIT 5`, contactId)
+    const openOpps = async (contactId: string) =>
+      (await db
+        .all(`SELECT o.name, o.value, p.name AS pipeline FROM opportunities o JOIN pipelines p ON p.id = o.pipeline_id WHERE o.contact_id = ? AND o.status = 'open' ORDER BY o.updated_at DESC LIMIT 5`, contactId))
         .map((o) => `${o.name} (${o.pipeline}${o.value ? `, ${o.value} €` : ''})`);
 
     /** Conversation, contact and messages for a request naming a conversation or a contact. */
-    const thread = (locId: string, b: { conversation_id?: unknown; contact_id?: unknown }) => {
+    const thread = async (locId: string, b: { conversation_id?: unknown; contact_id?: unknown }) => {
       let conv: any;
-      if (b.conversation_id) conv = db.get('SELECT * FROM conversations WHERE id = ? AND location_id = ?', String(b.conversation_id), locId);
+      if (b.conversation_id) conv = (await db.get('SELECT * FROM conversations WHERE id = ? AND location_id = ?', String(b.conversation_id), locId));
       else if (b.contact_id) {
-        conv = db.get('SELECT * FROM conversations WHERE contact_id = ? AND location_id = ?', String(b.contact_id), locId);
-        if (!conv && !getContact(app, locId, String(b.contact_id))) throw notFound('Contact not found');
+        conv = (await db.get('SELECT * FROM conversations WHERE contact_id = ? AND location_id = ?', String(b.contact_id), locId));
+        if (!conv && !(await getContact(app, locId, String(b.contact_id)))) throw notFound('Contact not found');
       } else throw bad('conversation_id or contact_id is missing');
       if (b.conversation_id && !conv) throw notFound('Conversation not found');
       const contactId = conv?.contact_id ?? String(b.contact_id);
-      const contact = getContact(app, locId, contactId);
+      const contact = (await getContact(app, locId, contactId));
       if (!contact) throw notFound('Contact not found');
-      const messages = conv ? db.all('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at', conv.id) : [];
+      const messages = conv ? (await db.all('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at', conv.id)) : [];
       return { conv, contact, messages };
     };
-    const userContext = (locId: string, contact: Contact, messages: any[], s: AiSettings, max = 20) => {
-      const tz = tzOf(locId);
-      return [contactBlock(contact, { opportunities: openOpps(contact.id) }), transcript(messages, tz, max), nowLine(tz, isOpenAt(s.business_hours, tz))].join('\n\n');
+    const userContext = async (locId: string, contact: Contact, messages: any[], s: AiSettings, max = 20) => {
+      const tz = (await tzOf(locId));
+      return [contactBlock(contact, { opportunities: (await openOpps(contact.id)) }), transcript(messages, tz, max), nowLine(tz, isOpenAt(s.business_hours, tz))].join('\n\n');
     };
     /**
      * What the website-chat bot sees. The person in the widget has not proven to be this contact – anybody can type a known address
      * (docs/security-review-2026-10.md, O-2) – so the bot gets this chat from the newest visitor's start and the name, never the
      * contact's e-mails, SMS, stored address, numbers or deals.
      */
-    const visitorContext = (locId: string, contact: Contact, messages: any[], s: AiSettings) => {
-      const tz = tzOf(locId);
-      const since = db.get<{ at: string | null }>('SELECT MAX(created_at) AS at FROM chat_visitors WHERE location_id = ? AND contact_id = ?', locId, contact.id)?.at ?? '';
+    const visitorContext = async (locId: string, contact: Contact, messages: any[], s: AiSettings) => {
+      const tz = (await tzOf(locId));
+      const since = (await db.get<{ at: string | null }>('SELECT MAX(created_at) AS at FROM chat_visitors WHERE location_id = ? AND contact_id = ?', locId, contact.id))?.at ?? '';
       const chat = messages.filter((m) => m.channel === 'chat' && m.created_at >= since);
       return [contactBlock({ first_name: contact.first_name, last_name: contact.last_name }), transcript(chat, tz, 20), nowLine(tz, isOpenAt(s.business_hours, tz))].join('\n\n');
     };
@@ -360,16 +361,16 @@ export const aiAssistantModule: Module = {
     };
 
     const suggest = async (locId: string, b: any, purpose: string, userId?: string | null) => {
-      const { contact, conv, messages } = thread(locId, b);
-      const { settings } = load(locId);
+      const { contact, conv, messages } = (await thread(locId, b));
+      const { settings } = (await load(locId));
       const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
       const channel = ['email', 'sms', 'chat'].includes(b.channel) ? b.channel : lastIn?.channel === 'chat' || lastIn?.channel === 'sms' ? lastIn.channel : contact.email ? 'email' : 'sms';
       const hint = str(b.instruction, 'Hint', { max: 500 });
-      const loc = app.location(locId)!;
+      const loc = (await app.location(locId))!;
       const r = await runAi({
         locationId: locId,
         purpose,
-        user: `${userContext(locId, contact, messages, settings)}\n\n${suggestTask(channel, loc.name, hint)}`,
+        user: `${(await userContext(locId, contact, messages, settings))}\n\n${suggestTask(channel, loc.name, hint)}`,
         contactId: contact.id,
         conversationId: conv?.id ?? null,
         userId,
@@ -379,18 +380,18 @@ export const aiAssistantModule: Module = {
     };
 
     // --- per-conversation bot state -------------------------------------------------------
-    const stateOf = (locId: string, convId: string) => {
-      let s = db.get('SELECT * FROM ai_conversations WHERE conversation_id = ?', convId);
+    const stateOf = async (locId: string, convId: string) => {
+      let s = (await db.get('SELECT * FROM ai_conversations WHERE conversation_id = ?', convId));
       if (!s) {
-        db.run('INSERT OR IGNORE INTO ai_conversations (conversation_id, location_id, updated_at) VALUES (?, ?, ?)', convId, locId, now());
-        s = db.get('SELECT * FROM ai_conversations WHERE conversation_id = ?', convId);
+        await db.run('INSERT OR IGNORE INTO ai_conversations (conversation_id, location_id, updated_at) VALUES (?, ?, ?)', convId, locId, now());
+        s = (await db.get('SELECT * FROM ai_conversations WHERE conversation_id = ?', convId));
       }
       return s!;
     };
 
     // --- routes: settings ---------------------------------------------------------------------
-    const settingsOut = (locId: string) => {
-      const { settings, sealed } = load(locId);
+    const settingsOut = async (locId: string) => {
+      const { settings, sealed } = (await load(locId));
       let hint = '';
       if (sealed) {
         try {
@@ -399,7 +400,7 @@ export const aiAssistantModule: Module = {
           hint = '(illegible – please re-enter)';
         }
       }
-      const tz = tzOf(locId);
+      const tz = (await tzOf(locId));
       return {
         settings,
         key_set: !!sealed,
@@ -408,30 +409,30 @@ export const aiAssistantModule: Module = {
         models: MODELS,
         timezone: tz,
         open_now: isOpenAt(settings.business_hours, tz),
-        bot_active_now: botActive(settings, tz) && hasKey(locId),
-        provider: altProvider(locId) ? { id: altProvider(locId)!.provider ?? 'openai', label: altProvider(locId)!.label, model: altProvider(locId)!.model } : { id: 'anthropic', label: 'Anthropic', model: settings.model },
-        sources: { profile: !!(profileOf(locId)?.description || profileOf(locId)?.tagline), faq_count: faqBlocks(locId).length },
-        usage: usageOut(locId, settings),
+        bot_active_now: botActive(settings, tz) && (await hasKey(locId)),
+        provider: (await altProvider(locId)) ? { id: (await altProvider(locId))!.provider ?? 'openai', label: (await altProvider(locId))!.label, model: (await altProvider(locId))!.model } : { id: 'anthropic', label: 'Anthropic', model: settings.model },
+        sources: { profile: !!((await profileOf(locId))?.description || (await profileOf(locId))?.tagline), faq_count: (await faqBlocks(locId)).length },
+        usage: (await usageOut(locId, settings)),
       };
     };
-    const usageOut = (locId: string, settings: AiSettings) => {
-      const since = monthStart(tzOf(locId));
-      const u = usageSince(locId, since);
+    const usageOut = async (locId: string, settings: AiSettings) => {
+      const since = monthStart((await tzOf(locId)));
+      const u = (await usageSince(locId, since));
       return { since, calls: u.calls, cost_usd: u.cost / 1e6, tokens: u.tokens, limit_usd: settings.monthly_limit_usd, token_limit: settings.monthly_token_limit };
     };
 
     /** Whether the inbox should offer AI buttons (readable for everyone with access to the sub-account). */
-    router.get('/api/ai/status', 'location', (ctx) => {
-      const { settings } = load(ctx.locationId);
-      return { enabled: settings.enabled && hasKey(ctx.locationId), bot_mode: settings.bot_mode, assistant_name: settings.assistant_name };
+    router.get('/api/ai/status', 'location', async (ctx) => {
+      const { settings } = (await load(ctx.locationId));
+      return { enabled: settings.enabled && (await hasKey(ctx.locationId)), bot_mode: settings.bot_mode, assistant_name: settings.assistant_name };
     });
     router.get('/api/ai/settings', 'location', (ctx) => settingsOut(ctx.locationId));
-    router.put('/api/ai/settings', 'location', (ctx) => {
-      const cur = load(ctx.locationId);
+    router.put('/api/ai/settings', 'location', async (ctx) => {
+      const cur = (await load(ctx.locationId));
       const b = ctx.body ?? {};
       const next = cleanSettings(b, cur.settings);
       if (next.pipeline_id) {
-        const p = getPipeline(app, ctx.locationId, next.pipeline_id);
+        const p = (await getPipeline(app, ctx.locationId, next.pipeline_id));
         if (!p) throw bad('Pipeline not found');
         if (next.stage_id && !p.stages.some((s: any) => s.id === next.stage_id)) throw bad('Stage not found');
       } else next.stage_id = '';
@@ -443,9 +444,9 @@ export const aiAssistantModule: Module = {
         if (!KEY_RE.test(k)) throw bad('That does not look like an Anthropic API key (starts with sk-ant-).');
         sealed = sealSecret(app, k);
       }
-      const alt = altProvider(ctx.locationId);
+      const alt = (await altProvider(ctx.locationId));
       if (next.enabled && (alt ? !alt.apiKey : !sealed && !envKey())) throw bad(`To turn it on, please enter a ${alt ? 'OpenAI-' : ''}API key first.`);
-      db.run(
+      await db.run(
         'INSERT INTO ai_settings (location_id, data, api_key, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, api_key = excluded.api_key, updated_at = excluded.updated_at',
         ctx.locationId,
         JSON.stringify(next),
@@ -456,39 +457,39 @@ export const aiAssistantModule: Module = {
     });
     /** Checks the key (typed or stored) against the Models API – costs no tokens. */
     router.post('/api/ai/test', 'location', async (ctx) => {
-      const { settings } = load(ctx.locationId);
+      const { settings } = (await load(ctx.locationId));
       const typed = str(ctx.body?.api_key, 'API keys', { max: 300 });
       if (typed && !KEY_RE.test(typed)) throw bad('That does not look like an Anthropic API key (starts with sk-ant-).');
-      const key = typed || keyFor(ctx.locationId);
+      const key = typed || (await keyFor(ctx.locationId));
       if (!key) throw bad('Please enter an API key first.');
       const model = MODELS.some((m) => m.id === ctx.body?.model) ? String(ctx.body.model) : settings.model;
       const t = Date.now();
       try {
         const r = await checkKey(key, model, fetchAi);
-        logCall({ locationId: ctx.locationId, purpose: 'test', model, status: 'ok', ms: Date.now() - t, userId: ctx.user?.id });
+        await logCall({ locationId: ctx.locationId, purpose: 'test', model, status: 'ok', ms: Date.now() - t, userId: ctx.user?.id });
         return { ok: true, model: r.model, name: r.name };
       } catch (e) {
         const err = e instanceof AiError ? e : new AiError((e as Error).message);
-        logCall({ locationId: ctx.locationId, purpose: 'test', model, status: 'error', error: err.message, userId: ctx.user?.id });
+        await logCall({ locationId: ctx.locationId, purpose: 'test', model, status: 'error', error: err.message, userId: ctx.user?.id });
         throw new HttpError(err.status, err.message);
       }
     });
-    router.get('/api/ai/usage', 'location', (ctx) => {
-      const { settings } = load(ctx.locationId);
-      const month = usageOut(ctx.locationId, settings);
-      const byPurpose = db.all(
+    router.get('/api/ai/usage', 'location', async (ctx) => {
+      const { settings } = (await load(ctx.locationId));
+      const month = (await usageOut(ctx.locationId, settings));
+      const byPurpose = (await db.all(
         `SELECT purpose, COUNT(*) AS calls, COALESCE(SUM(cost_micros), 0) AS cost, COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens), 0) AS tokens,
            COALESCE(SUM(cache_read_tokens), 0) AS cached
          FROM ai_calls WHERE location_id = ? AND created_at >= ? AND status <> 'blocked' GROUP BY purpose ORDER BY cost DESC`,
         ctx.locationId,
         month.since,
-      );
-      const recent = db.all(
+      ));
+      const recent = (await db.all(
         `SELECT id, purpose, model, status, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_micros, ms, contact_id, conversation_id, error, created_at
          FROM ai_calls WHERE location_id = ? ORDER BY created_at DESC LIMIT ?`,
         ctx.locationId,
         Math.min(Math.max(1, num(ctx.query.get('limit'), 100)), 500),
-      );
+      ));
       return {
         month,
         purposes: PURPOSES,
@@ -503,13 +504,13 @@ export const aiAssistantModule: Module = {
       return suggest(ctx.locationId, ctx.body ?? {}, purpose, ctx.user?.id ?? null);
     });
     router.post('/api/ai/summarize', 'location', async (ctx) => {
-      const { conv, contact, messages } = thread(ctx.locationId, { conversation_id: str(ctx.body?.conversation_id, 'Konversation', { required: true }) });
+      const { conv, contact, messages } = (await thread(ctx.locationId, { conversation_id: str(ctx.body?.conversation_id, 'Konversation', { required: true }) }));
       if (!messages.length) throw bad('No messages to summarise yet');
-      const { settings } = load(ctx.locationId);
+      const { settings } = (await load(ctx.locationId));
       const r = await runAi({
         locationId: ctx.locationId,
         purpose: 'summary',
-        user: `${userContext(ctx.locationId, contact, messages, settings, 40)}\n\n${SUMMARY_TASK}`,
+        user: `${(await userContext(ctx.locationId, contact, messages, settings, 40))}\n\n${SUMMARY_TASK}`,
         schema: SUMMARY_SCHEMA,
         contactId: contact.id,
         conversationId: conv.id,
@@ -517,17 +518,17 @@ export const aiAssistantModule: Module = {
       });
       const parsed = parseSummary(r.text);
       if (!parsed.ok) throw new HttpError(502, `The AI's summary was unusable (${parsed.error}); please try again.`);
-      stateOf(ctx.locationId, conv.id);
-      db.run('UPDATE ai_conversations SET summary = ?, next_step = ?, summary_at = ?, updated_at = ? WHERE conversation_id = ?', parsed.value.summary, parsed.value.next_step, now(), now(), conv.id);
+      await stateOf(ctx.locationId, conv.id);
+      await db.run('UPDATE ai_conversations SET summary = ?, next_step = ?, summary_at = ?, updated_at = ? WHERE conversation_id = ?', parsed.value.summary, parsed.value.next_step, now(), now(), conv.id);
       return { ...parsed.value, summary_at: now() };
     });
-    const convOut = (locId: string, convId: string) => {
-      const conv = db.get('SELECT id FROM conversations WHERE id = ? AND location_id = ?', convId, locId);
+    const convOut = async (locId: string, convId: string) => {
+      const conv = (await db.get('SELECT id FROM conversations WHERE id = ? AND location_id = ?', convId, locId));
       if (!conv) throw notFound('Conversation not found');
-      const { settings } = load(locId);
-      const s = db.get('SELECT * FROM ai_conversations WHERE conversation_id = ?', convId);
+      const { settings } = (await load(locId));
+      const s = (await db.get('SELECT * FROM ai_conversations WHERE conversation_id = ?', convId));
       return {
-        enabled: settings.enabled && hasKey(locId),
+        enabled: settings.enabled && (await hasKey(locId)),
         bot_mode: settings.bot_mode,
         bot_status: s?.bot_status ?? 'active',
         handoff_reason: s?.handoff_reason ?? '',
@@ -541,23 +542,23 @@ export const aiAssistantModule: Module = {
       };
     };
     router.get('/api/ai/conversations/:id', 'location', (ctx) => convOut(ctx.locationId, ctx.params.id));
-    router.patch('/api/ai/conversations/:id', 'location', (ctx) => {
-      convOut(ctx.locationId, ctx.params.id);
+    router.patch('/api/ai/conversations/:id', 'location', async (ctx) => {
+      await convOut(ctx.locationId, ctx.params.id);
       const status = ctx.body?.bot_status;
       if (!['active', 'paused'].includes(status)) throw bad('bot_status: active or paused');
-      stateOf(ctx.locationId, ctx.params.id);
-      if (status === 'active') db.run(`UPDATE ai_conversations SET bot_status = 'active', handoff_reason = '', handoff_at = NULL, bot_replies = 0, updated_at = ? WHERE conversation_id = ?`, now(), ctx.params.id);
-      else db.run(`UPDATE ai_conversations SET bot_status = 'paused', updated_at = ? WHERE conversation_id = ?`, now(), ctx.params.id);
+      await stateOf(ctx.locationId, ctx.params.id);
+      if (status === 'active') await db.run(`UPDATE ai_conversations SET bot_status = 'active', handoff_reason = '', handoff_at = NULL, bot_replies = 0, updated_at = ? WHERE conversation_id = ?`, now(), ctx.params.id);
+      else await db.run(`UPDATE ai_conversations SET bot_status = 'paused', updated_at = ? WHERE conversation_id = ?`, now(), ctx.params.id);
       return convOut(ctx.locationId, ctx.params.id);
     });
 
     // --- live-chat bot ------------------------------------------------------------------------
-    const botSay = (locId: string, contactId: string, body: string) => sendToContact(app, locId, { contactId, channel: 'chat', body: `🤖 ${body}`, source: BOT_SOURCE });
+    const botSay = async (locId: string, contactId: string, body: string) => (await sendToContact(app, locId, { contactId, channel: 'chat', body: `🤖 ${body}`, source: BOT_SOURCE }));
 
     const handoff = async (locId: string, conv: any, contact: Contact, reason: string, s: AiSettings, lastText: string) => {
-      db.run(`UPDATE ai_conversations SET bot_status = 'handoff', handoff_reason = ?, handoff_at = ?, updated_at = ? WHERE conversation_id = ?`, reason.slice(0, 300), now(), now(), conv.id);
+      await db.run(`UPDATE ai_conversations SET bot_status = 'handoff', handoff_reason = ?, handoff_at = ?, updated_at = ? WHERE conversation_id = ?`, reason.slice(0, 300), now(), now(), conv.id);
       await botSay(locId, contact.id, s.handoff_message);
-      logActivity(app, locId, contact.id, 'ai.handoff', `AI assistant has handed this over to the team: ${reason}`);
+      await logActivity(app, locId, contact.id, 'ai.handoff', `AI assistant has handed this over to the team: ${reason}`);
       void notifyTeam(
         app,
         locId,
@@ -567,7 +568,7 @@ export const aiAssistantModule: Module = {
       app.events.emit(locId, 'ai.handoff', { contactId: contact.id, conversationId: conv.id, reason });
     };
 
-    const captureLead = (locId: string, contact: Contact, lead: BotLead) => {
+    const captureLead = async (locId: string, contact: Contact, lead: BotLead) => {
       const patch: Record<string, string> = {};
       const placeholder = !contact.first_name || contact.first_name === 'Website-Besucher';
       if (lead.first_name && placeholder) patch.first_name = lead.first_name;
@@ -575,28 +576,28 @@ export const aiAssistantModule: Module = {
       if (lead.email && !contact.email) {
         const email = normalizeEmail(lead.email);
         // Merging two contacts is a human decision: don't take an address another contact already has.
-        if (!db.get('SELECT id FROM contacts WHERE location_id = ? AND email = ? AND id <> ?', locId, email, contact.id)) patch.email = email;
+        if (!(await db.get('SELECT id FROM contacts WHERE location_id = ? AND email = ? AND id <> ?', locId, email, contact.id))) patch.email = email;
       }
       if (lead.phone && !contact.phone) patch.phone = lead.phone;
       if (!Object.keys(patch).length) return contact;
-      const { contact: updated } = upsertContact(app, locId, { id: contact.id, ...patch }, { source: 'Live-Chat', publicInput: true });
-      const labels: Record<string, string> = { first_name: 'Vorname', last_name: 'Nachname', email: 'E-Mail', phone: 'Telefon' };
-      logActivity(app, locId, contact.id, 'ai.lead', `AI assistant has added contact details: ${Object.keys(patch).map((k) => labels[k]).join(', ')}`);
+      const { contact: updated } = (await upsertContact(app, locId, { id: contact.id, ...patch }, { source: 'Live-Chat', publicInput: true }));
+      const labels: Record<string, string> = { first_name: 'Vorname', last_name: 'Nachname', email: 'Email', phone: 'Telephone' };
+      await logActivity(app, locId, contact.id, 'ai.lead', `AI assistant has added contact details: ${Object.keys(patch).map((k) => labels[k]).join(', ')}`);
       return updated;
     };
 
     const buyingIntent = async (locId: string, conv: any, contact: Contact, out: BotOutput, s: AiSettings) => {
-      const st = stateOf(locId, conv.id);
+      const st = (await stateOf(locId, conv.id));
       if (st.opportunity_id || st.task_id) return;
-      const what = out.intent_summary || 'Kaufinteresse im Website-Chat';
+      const what = out.intent_summary || 'Interest in purchasing via the website chat';
       let oppId: string | null = null;
       let taskId: string | null = null;
       if (s.create_opportunity && s.pipeline_id) {
-        const open = db.get(`SELECT id FROM opportunities WHERE contact_id = ? AND pipeline_id = ? AND status = 'open'`, contact.id, s.pipeline_id);
+        const open = (await db.get(`SELECT id FROM opportunities WHERE contact_id = ? AND pipeline_id = ? AND status = 'open'`, contact.id, s.pipeline_id));
         if (open) oppId = open.id;
         else {
           try {
-            oppId = createOpportunity(app, locId, { pipeline_id: s.pipeline_id, stage_id: s.stage_id || undefined, contact_id: contact.id, name: `${contactName(contact)} – ${what}`.slice(0, 120), source: BOT_SOURCE }).id;
+            oppId = (await createOpportunity(app, locId, { pipeline_id: s.pipeline_id, stage_id: s.stage_id || undefined, contact_id: contact.id, name: `${contactName(contact)} – ${what}`.slice(0, 120), source: BOT_SOURCE })).id;
           } catch (e) {
             console.error('[ai] Opportunity', (e as Error).message);
           }
@@ -604,33 +605,33 @@ export const aiAssistantModule: Module = {
       }
       if (s.create_task) {
         taskId = id();
-        db.insert('tasks', { id: taskId, location_id: locId, contact_id: contact.id, title: `Chat-Lead nachfassen: ${what}`.slice(0, 200), description: 'Detected by the AI assistant: interest in purchasing via the website chat.', due_at: now(), assigned_to: null, done: 0, created_at: now() });
+        await db.insert('tasks', { id: taskId, location_id: locId, contact_id: contact.id, title: `Chat-Lead nachfassen: ${what}`.slice(0, 200), description: 'Detected by the AI assistant: interest in making a purchase via the website chat.', due_at: now(), assigned_to: null, done: 0, created_at: now() });
       }
       if (!oppId && !taskId) return;
-      db.run('UPDATE ai_conversations SET opportunity_id = ?, task_id = ?, updated_at = ? WHERE conversation_id = ?', oppId, taskId, now(), conv.id);
-      logActivity(app, locId, contact.id, 'ai.intent', `AI assistant has identified an interest in purchasing: ${what}`);
+      await db.run('UPDATE ai_conversations SET opportunity_id = ?, task_id = ?, updated_at = ? WHERE conversation_id = ?', oppId, taskId, now(), conv.id);
+      await logActivity(app, locId, contact.id, 'ai.intent', `AI assistant has identified an interest in purchasing: ${what}`);
       void notifyTeam(app, locId, `Kaufinteresse im Chat: ${contactName(contact)}`, `${what}\n\n${oppId ? 'Opportunity created. ' : ''}${taskId ? 'Task created.' : ''}\n\n${app.baseUrl()}/app/conversations/${conv.id}`).catch(() => undefined);
     };
 
     /** Answers the newest chat message of a conversation, or hands it to the team. */
     const botTurn = async (locId: string, convId: string) => {
-      const { settings } = load(locId);
-      if (!botActive(settings, tzOf(locId)) || !hasKey(locId)) return;
-      const conv = db.get('SELECT * FROM conversations WHERE id = ? AND location_id = ?', convId, locId);
+      const { settings } = (await load(locId));
+      if (!botActive(settings, (await tzOf(locId))) || !(await hasKey(locId))) return;
+      const conv = (await db.get('SELECT * FROM conversations WHERE id = ? AND location_id = ?', convId, locId));
       if (!conv) return;
-      const st = stateOf(locId, convId);
+      const st = (await stateOf(locId, convId));
       if (st.bot_status !== 'active') return;
-      const messages = db.all('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at', convId);
+      const messages = (await db.all('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at', convId));
       // Chat messages from the visitor not answered yet (several may arrive while the model writes).
       const pending = messages.filter((m) => m.direction === 'in' && m.channel === 'chat' && (!st.answered_until || m.created_at > st.answered_until));
       if (!pending.length) return;
       const lastText = pending.map((m) => m.body).join('\n');
       // Someone from the team wrote here recently: the person handles it.
       if (messages.some((m) => m.direction === 'out' && m.user_id && Date.parse(m.created_at) > Date.now() - 2 * 3600_000)) return;
-      let contact = getContact(app, locId, conv.contact_id);
+      let contact = (await getContact(app, locId, conv.contact_id));
       if (!contact) return;
-      db.run('UPDATE ai_conversations SET answered_until = ?, updated_at = ? WHERE conversation_id = ?', pending[pending.length - 1].created_at, now(), convId);
-      const recentReplies = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM messages WHERE location_id = ? AND source = ? AND created_at > ?`, locId, BOT_SOURCE, new Date(Date.now() - 3600_000).toISOString())!.n;
+      await db.run('UPDATE ai_conversations SET answered_until = ?, updated_at = ? WHERE conversation_id = ?', pending[pending.length - 1].created_at, now(), convId);
+      const recentReplies = (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM messages WHERE location_id = ? AND source = ? AND created_at > ?`, locId, BOT_SOURCE, new Date(Date.now() - 3600_000).toISOString()))!.n;
       const pre = recentReplies >= BOT_HOURLY_CAP ? 'Too many bot replies in the last hour' : handoffBefore(lastText, { keywords: settings.handoff_keywords, botReplies: st.bot_replies, maxReplies: settings.max_bot_replies });
       if (pre) return handoff(locId, conv, contact, pre, settings, lastText);
       let raw: string;
@@ -638,8 +639,8 @@ export const aiAssistantModule: Module = {
       try {
         const contactId = contact.id;
         const ask = (user: string, schema: Record<string, unknown>) => runAi({ locationId: locId, purpose: 'chat_bot', user, schema, contactId, conversationId: convId });
-        const prompt = `${visitorContext(locId, contact, messages, settings)}\n\n${botTask(settings, missingLead(contact))}`;
-        // "Termin buchen" (modules/ai-booking.ts): with calendars released for the AI the bot may look up free times and book one.
+        const prompt = `${(await visitorContext(locId, contact, messages, settings))}\n\n${botTask(settings, missingLead(contact))}`;
+        // "Book an appointment" (modules/ai-booking.ts): with calendars released for the AI the bot may look up free times and book one.
         const turn = app.services.chatBotTurn as
           | undefined
           | ((o: { locationId: string; contact: Contact; conversationId: string; prompt: string; schema: typeof BOT_SCHEMA; ask: typeof ask }) => Promise<{ text: string; pick?: { calendar_id: string; date: string } }>);
@@ -652,27 +653,27 @@ export const aiAssistantModule: Module = {
       const parsed = parseBotOutput(raw);
       if (!parsed.ok) return handoff(locId, conv, contact, `KI-Antwort unbrauchbar (${parsed.error})`, settings, lastText);
       const out = parsed.value;
-      if (settings.lead_capture) contact = captureLead(locId, contact, out.lead);
+      if (settings.lead_capture) contact = (await captureLead(locId, contact, out.lead));
       if (out.buying_intent) await buyingIntent(locId, conv, contact, out, settings);
       const post = handoffAfter(out, settings.min_confidence);
-      if (post) return handoff(locId, conv, contact, post, settings, lastText);
+      if (post) return (await handoff(locId, conv, contact, post, settings, lastText));
       const said = await botSay(locId, contact.id, out.reply);
       // The bot looked up free times: tappable times under its answer (A2UI appointment picker, modules/a2ui.ts).
       if (pick && said?.id && said.status !== 'failed') {
         try {
-          app.services.a2ui?.attachChatPicker(locId, { conversationId: convId, messageId: said.id, contact, pick });
+          await app.services.a2ui?.attachChatPicker(locId, { conversationId: convId, messageId: said.id, contact, pick });
         } catch (e) {
           console.error('[a2ui] picker', (e as Error).message);
         }
       }
-      db.run('UPDATE ai_conversations SET bot_replies = bot_replies + 1, updated_at = ? WHERE conversation_id = ?', now(), convId);
+      await db.run('UPDATE ai_conversations SET bot_replies = bot_replies + 1, updated_at = ? WHERE conversation_id = ?', now(), convId);
     };
 
     // One turn per conversation at a time; messages arriving meanwhile get one more turn afterwards.
     const running = new Map<string, Promise<void>>();
     const again = new Set<string>();
-    const queueBot = (locId: string, convId: string): Promise<void> => {
-      const busy = running.get(convId);
+    const queueBot = async (locId: string, convId: string): Promise<void> => {
+      const busy = (await running.get(convId));
       if (busy) {
         again.add(convId);
         return busy;
@@ -695,14 +696,14 @@ export const aiAssistantModule: Module = {
 
     /** Inbound mail (webhook): an AI reply draft next to it – never sent automatically. */
     const emailDraft = async (locId: string, msg: any) => {
-      const { settings } = load(locId);
-      if (!settings.enabled || !settings.email_drafts || !hasKey(locId)) return;
-      const n = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ai_calls WHERE location_id = ? AND purpose = 'email_draft' AND created_at > ?`, locId, new Date(Date.now() - 3600_000).toISOString())!.n;
+      const { settings } = (await load(locId));
+      if (!settings.enabled || !settings.email_drafts || !(await hasKey(locId))) return;
+      const n = (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ai_calls WHERE location_id = ? AND purpose = 'email_draft' AND created_at > ?`, locId, new Date(Date.now() - 3600_000).toISOString()))!.n;
       if (n >= DRAFTS_HOURLY_CAP) return;
       try {
         const r = await suggest(locId, { conversation_id: msg.conversation_id, channel: 'email' }, 'email_draft');
-        db.run(`DELETE FROM messages WHERE conversation_id = ? AND status = 'draft' AND source = ?`, msg.conversation_id, DRAFT_SOURCE);
-        db.insert('messages', { id: id(), location_id: locId, conversation_id: msg.conversation_id, contact_id: msg.contact_id, channel: 'email', direction: 'out', subject: r.subject || (msg.subject ? `Re: ${msg.subject}` : ''), body: r.text, status: 'draft', error: '', source: DRAFT_SOURCE, user_id: null, created_at: now() });
+        await db.run(`DELETE FROM messages WHERE conversation_id = ? AND status = 'draft' AND source = ?`, msg.conversation_id, DRAFT_SOURCE);
+        await db.insert('messages', { id: id(), location_id: locId, conversation_id: msg.conversation_id, contact_id: msg.contact_id, channel: 'email', direction: 'out', subject: r.subject || (msg.subject ? `Re: ${msg.subject}` : ''), body: r.text, status: 'draft', error: '', source: DRAFT_SOURCE, user_id: null, created_at: now() });
       } catch {
         /* logged in ai_calls */
       }
@@ -721,15 +722,15 @@ export const aiAssistantModule: Module = {
       ai_text: async (run: any, step: any, vars: Record<string, any>) => {
         const locId = run.location_id;
         const prompt = render(String(step.prompt ?? ''), vars).trim();
-        if (!prompt) throw new Error('Prompt fehlt');
-        const contact = getContact(app, locId, run.contact_id);
+        if (!prompt) throw new Error('Prompt is missing');
+        const contact = (await getContact(app, locId, run.contact_id));
         if (!contact) throw new Error('Contact not found');
-        const conv = db.get('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locId, contact.id);
-        const messages = conv ? db.all('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at', conv.id) : [];
-        const { settings } = load(locId);
+        const conv = (await db.get('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locId, contact.id));
+        const messages = conv ? (await db.all('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at', conv.id)) : [];
+        const { settings } = (await load(locId));
         let text: string;
         try {
-          text = (await runAi({ locationId: locId, purpose: 'workflow', user: `${userContext(locId, contact, messages, settings, 10)}\n\n${workflowTask(prompt)}`, contactId: contact.id, conversationId: conv?.id ?? null })).text.slice(0, 10_000);
+          text = (await runAi({ locationId: locId, purpose: 'workflow', user: `${(await userContext(locId, contact, messages, settings, 10))}\n\n${workflowTask(prompt)}`, contactId: contact.id, conversationId: conv?.id ?? null })).text.slice(0, 10_000);
         } catch (e) {
           throw new Error((e as Error).message);
         }
@@ -738,20 +739,20 @@ export const aiAssistantModule: Module = {
         if (target === 'field') {
           const field = String(step.field ?? '');
           if (field.startsWith('custom.') && field.length > 7) {
-            const c = getContact(app, locId, contact.id)!;
-            db.update('contacts', contact.id, { custom: { ...c.custom, [field.slice(7)]: text }, updated_at: now() });
+            const c = (await getContact(app, locId, contact.id))!;
+            await db.update('contacts', contact.id, { custom: { ...c.custom, [field.slice(7)]: text }, updated_at: now() });
           } else if ((CONTACT_FIELDS as readonly string[]).includes(field) && !['assigned_to', 'date_of_birth', 'email', 'phone'].includes(field)) {
-            db.update('contacts', contact.id, { [field]: text.slice(0, 500), updated_at: now() });
+            await db.update('contacts', contact.id, { [field]: text.slice(0, 500), updated_at: now() });
           } else throw new Error(`Field ${field || '(leer)'} does not work here`);
           return `${field} = ${short}`;
         }
         if (target === 'email_draft') {
-          const cid = conv?.id ?? getOrCreateConversation(app, locId, contact.id);
-          db.insert('messages', { id: id(), location_id: locId, conversation_id: cid, contact_id: contact.id, channel: 'email', direction: 'out', subject: render(String(step.subject ?? ''), vars).slice(0, 300), body: text, status: 'draft', error: '', source: DRAFT_SOURCE, user_id: null, created_at: now() });
+          const cid = conv?.id ?? (await getOrCreateConversation(app, locId, contact.id));
+          await db.insert('messages', { id: id(), location_id: locId, conversation_id: cid, contact_id: contact.id, channel: 'email', direction: 'out', subject: render(String(step.subject ?? ''), vars).slice(0, 300), body: text, status: 'draft', error: '', source: DRAFT_SOURCE, user_id: null, created_at: now() });
           return `Email draft created: ${short}`;
         }
         if (target === 'note') {
-          db.insert('notes', { id: id(), location_id: locId, contact_id: contact.id, body: text, user_id: null, created_at: now() });
+          await db.insert('notes', { id: id(), location_id: locId, contact_id: contact.id, body: text, user_id: null, created_at: now() });
           return `Note created: ${short}`;
         }
         throw new Error('Unknown target');

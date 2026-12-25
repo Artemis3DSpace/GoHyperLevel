@@ -7,8 +7,8 @@ let h: Harness;
 const fake = new FakeAirtable();
 let imported: any;
 const creds = { token: AIRTABLE_TOKEN };
-const objectType = (plural: string) => h.one('SELECT * FROM object_types WHERE location_id = ? AND plural = ?', plural);
-const records = (key: string) => h.q('SELECT r.* FROM object_records r JOIN object_types t ON t.id = r.type_id WHERE r.location_id = ? AND t.key = ? ORDER BY r.created_at', key).map((r: any) => ({ ...r, properties: JSON.parse(r.properties) }));
+const objectType = async (plural: string) => (await h.one('SELECT * FROM object_types WHERE location_id = ? AND plural = ?', plural));
+const records = async (key: string) => (await h.q('SELECT r.* FROM object_records r JOIN object_types t ON t.id = r.type_id WHERE r.location_id = ? AND t.key = ? ORDER BY r.created_at', key)).map((r: any) => ({ ...r, properties: JSON.parse(r.properties) }));
 const kunden = fake.tables.appBase1[0];
 
 beforeAll(async () => {
@@ -16,7 +16,7 @@ beforeAll(async () => {
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('Airtable');
 });
-afterAll(() => h.t.close());
+afterAll(async () => (await h.t.close()));
 
 describe('Airtable: pure parts', () => {
   it('maps field types', () => {
@@ -92,7 +92,7 @@ describe('Airtable: import', () => {
   it('a dry run writes nothing', async () => {
     const job = await h.run({ source: 'airtable', parts: ['objects'] }, 'dry-run');
     expect(job.status, job.error).toBe('done');
-    expect(h.count('object_types')).toBe(0);
+    expect((await h.count('object_types'))).toBe(0);
     expect(h.lines(job).object_types.created).toBe(3);
     expect(h.lines(job).object_records.created).toBe(6);
   });
@@ -100,11 +100,11 @@ describe('Airtable: import', () => {
   it('imports every table as an object (named with its base when there are several)', async () => {
     imported = await h.run({ source: 'airtable', parts: ['objects'] });
     expect(imported.status, imported.error).toBe('done');
-    const t = objectType('CRM › Kunden')!;
+    const t = (await objectType('CRM › Kunden'))!;
     expect(t).toBeTruthy();
-    expect(objectType('CRM › Projekte')).toBeTruthy();
-    expect(objectType('Projekte › Aufgaben')).toBeTruthy();
-    const defs = h.q('SELECT key, label, type, options FROM object_properties WHERE location_id = ? AND object_key = ? ORDER BY position', t.key);
+    expect((await objectType('CRM › Projekte'))).toBeTruthy();
+    expect((await objectType('Projekte › Aufgaben'))).toBeTruthy();
+    const defs = (await h.q('SELECT key, label, type, options FROM object_properties WHERE location_id = ? AND object_key = ? ORDER BY position', t.key));
     expect(defs.map((d: any) => [d.key, d.type])).toEqual([['name', 'text'], ['e_mail', 'email'], ['telefon', 'phone'], ['branche', 'select'], ['tags', 'multiselect'], ['umsatz', 'currency'], ['quote', 'number'], ['bewertung', 'number'], ['dauer', 'text'], ['aktiv', 'checkbox'], ['kunde_seit', 'date'], ['angelegt', 'datetime'], ['betreuer', 'text'], ['dateien', 'text'], ['anrede', 'text'], ['projektsumme', 'number'], ['projektnamen', 'text'], ['nr', 'number'], ['notiz', 'textarea'], ['webseite', 'url']]);
     expect(JSON.parse(defs.find((d: any) => d.key === 'branche').options)).toEqual(['IT', 'Handel']);
     expect(defs.find((d: any) => d.key === 'name').label).toBe('Name');
@@ -112,14 +112,14 @@ describe('Airtable: import', () => {
     expect(imported.warnings.join(' ')).toContain('Aktion (button)');
   });
 
-  it('imports the records with their values, creation time and display name', () => {
-    const t = objectType('CRM › Kunden')!;
-    const recs = records(t.key);
+  it('imports the records with their values, creation time and display name', async () => {
+    const t = (await objectType('CRM › Kunden'))!;
+    const recs = (await records(t.key));
     expect(recs).toHaveLength(3);
     expect(recs[0].properties).toMatchObject({ name: 'Muster GmbH', e_mail: 'info@muster.example.com', telefon: '+49301234567', branche: 'IT', umsatz: 12000.5, quote: 12.5, bewertung: 4, dauer: '1:30:00', aktiv: true, kunde_seit: '2020-03-01', betreuer: 'Anna Alt', dateien: 'vertrag.pdf', anrede: 'Sehr geehrte Frau Muster', projektsumme: 5800, projektnamen: 'Relaunch, Kampagne', nr: 1, notiz: 'Zeile 1\nZeile 2', webseite: 'https://muster.example.com' });
     // a tag Airtable does not list as a choice becomes a choice instead of being lost
     expect(recs[0].properties.tags).toEqual(['vip', 'neu', 'unbekannt']);
-    expect(JSON.parse(h.one('SELECT options FROM object_properties WHERE location_id = ? AND object_key = ? AND key = ?', t.key, 'tags').options)).toEqual(['vip', 'neu', 'unbekannt']);
+    expect(JSON.parse((await h.one('SELECT options FROM object_properties WHERE location_id = ? AND object_key = ? AND key = ?', t.key, 'tags')).options)).toEqual(['vip', 'neu', 'unbekannt']);
     expect(recs[0].created_at).toBe('2024-01-10T08:00:00.000Z');
     expect(recs[0].display).toBe('Muster GmbH');
     // an invalid e-mail is left out and noted, the record stays
@@ -128,15 +128,15 @@ describe('Airtable: import', () => {
     expect(imported.warnings.join(' ')).toContain('does not match the type');
     // a record without any value still exists
     expect(recs[2].display).toBe('');
-    expect(records(objectType('CRM › Projekte')!.key)[0].properties).toMatchObject({ name: 'Relaunch', budget: 5000, start: '2024-03-01T09:30:00.000Z' });
+    expect((await records((await objectType('CRM › Projekte'))!.key))[0].properties).toMatchObject({ name: 'Relaunch', budget: 5000, start: '2024-03-01T09:30:00.000Z' });
   });
 
-  it('turns linked records into links (each pair once, although both sides name it)', () => {
-    const k = objectType('CRM › Kunden')!.key;
-    const p = objectType('CRM › Projekte')!.key;
-    const k1 = records(k)[0];
-    expect(h.t.app.services.associations.list(h.loc(), { type: k, id: k1.id }, { type: p }).map((l: any) => l.name).sort()).toEqual(['Kampagne', 'Relaunch']);
-    expect(h.count('associations')).toBe(3);
+  it('turns linked records into links (each pair once, although both sides name it)', async () => {
+    const k = (await objectType('CRM › Kunden'))!.key;
+    const p = (await objectType('CRM › Projekte'))!.key;
+    const k1 = (await records(k))[0];
+    expect((await h.t.app.services.associations.list(h.loc(), { type: k, id: k1.id }, { type: p })).map((l: any) => l.name).sort()).toEqual(['Kampagne', 'Relaunch']);
+    expect((await h.count('associations'))).toBe(3);
     expect(h.lines(imported).object_links).toMatchObject({ created: 3, updated: 3 });
   });
 
@@ -147,18 +147,18 @@ describe('Airtable: import', () => {
     expect(l.object_types).toMatchObject({ created: 0, updated: 3 });
     expect(l.object_records).toMatchObject({ created: 0, updated: 6 });
     expect(l.object_links.created).toBe(0);
-    expect(h.count('object_records')).toBe(6);
-    expect(h.count('associations')).toBe(3);
+    expect((await h.count('object_records'))).toBe(6);
+    expect((await h.count('associations'))).toBe(3);
   });
 
   it('a record somebody has changed since stays as they left it', async () => {
-    const k = objectType('CRM › Kunden')!.key;
-    const k1 = records(k)[0];
-    h.t.app.services.customObjects.update(h.loc(), k, k1.id, { properties: { notiz: 'Meine Notiz' } }, { quiet: true });
-    h.t.app.db.update('object_records', k1.id, { updated_at: new Date(Date.now() + 5000).toISOString() });
+    const k = (await objectType('CRM › Kunden'))!.key;
+    const k1 = (await records(k))[0];
+    await h.t.app.services.customObjects.update(h.loc(), k, k1.id, { properties: { notiz: 'Meine Notiz' } }, { quiet: true });
+    await h.t.app.db.update('object_records', k1.id, { updated_at: new Date(Date.now() + 5000).toISOString() });
     const again = await h.run({ source: 'airtable', parts: ['objects'] });
     expect(h.lines(again).object_records.skipped).toBe(1);
-    expect(records(k)[0].properties.notiz).toBe('Meine Notiz');
+    expect((await records(k))[0].properties.notiz).toBe('Meine Notiz');
   });
 
   it('after a 429 the first retry waits the 30 seconds Airtable asks for; the token is never logged', async () => {
@@ -170,7 +170,7 @@ describe('Airtable: import', () => {
     expect(job.status, job.error).toBe('done');
     expect(sleeps.filter((s) => s === 30_000)).toHaveLength(1);
     expect(sleeps.filter((s) => s === 60_000)).toHaveLength(1);
-    expect(JSON.stringify(h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs'))).not.toContain(AIRTABLE_TOKEN);
+    expect(JSON.stringify((await h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs')))).not.toContain(AIRTABLE_TOKEN);
   });
 
   it('a base id limits what is read; tables imported before are updated, not doubled', async () => {
@@ -181,9 +181,9 @@ describe('Airtable: import', () => {
     const job = await h.run({ source: 'airtable', parts: ['objects'] });
     expect(job.status, job.error).toBe('done');
     expect(h.lines(job).object_types).toMatchObject({ created: 0, updated: 1 });
-    expect(h.count('object_types')).toBe(3);
+    expect((await h.count('object_types'))).toBe(3);
     // the select without choices became text
-    expect(h.one('SELECT type FROM object_properties WHERE location_id = ? AND object_key = ? AND label = ?', objectType('Projekte › Aufgaben')!.key, 'Stand').type).toBe('text');
+    expect((await h.one('SELECT type FROM object_properties WHERE location_id = ? AND object_key = ? AND label = ?', (await objectType('Projekte › Aufgaben'))!.key, 'Stand')).type).toBe('text');
   });
 });
 
@@ -191,22 +191,22 @@ describe('Airtable: undo', () => {
   it('removes records (with their links), objects and properties', async () => {
     const job = await h.undo(imported.id);
     expect(job.undo.deleted).toMatchObject({ object_types: 3, object_records: 6 });
-    expect(h.count('object_records')).toBe(0);
-    expect(h.count('associations')).toBe(0);
-    expect(h.count('object_types')).toBe(0);
-    expect(h.count('object_properties')).toBe(0);
+    expect((await h.count('object_records'))).toBe(0);
+    expect((await h.count('associations'))).toBe(0);
+    expect((await h.count('object_types'))).toBe(0);
+    expect((await h.count('object_properties'))).toBe(0);
   });
 
   it('keeps an object that has records of its own', async () => {
     expect((await h.t.api.put('/api/umzug/connections/airtable', creds)).status).toBe(200);
     const again = await h.run({ source: 'airtable', parts: ['objects'] });
     expect(again.status, again.error).toBe('done');
-    const k = objectType('CRM › Kunden')!;
-    h.t.app.services.customObjects.upsert(h.loc(), k.key, { properties: { name: 'Eigener Kunde' } }, { quiet: true });
+    const k = (await objectType('CRM › Kunden'))!;
+    await h.t.app.services.customObjects.upsert(h.loc(), k.key, { properties: { name: 'Eigener Kunde' } }, { quiet: true });
     const undone = await h.undo(again.id);
     expect(undone.undo.kept).toMatchObject({ object_types: 1 });
     expect(undone.undo.notes.join(' ')).toContain('A separate object remains');
-    expect(objectType('CRM › Kunden')).toBeTruthy();
-    expect(records(k.key)).toHaveLength(1);
+    expect((await objectType('CRM › Kunden'))).toBeTruthy();
+    expect((await records(k.key))).toHaveLength(1);
   });
 });

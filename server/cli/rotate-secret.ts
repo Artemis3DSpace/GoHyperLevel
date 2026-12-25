@@ -18,7 +18,7 @@ const keyArg = args.find((a) => a.startsWith('--key='))?.slice(6);
 const cfg = loadConfig();
 const keysFromEnv = !!process.env.PGHL_DATA_KEY;
 
-const r = rotateDataKey({ dataDir: cfg.dataDir, dbFile: cfg.dbFile, secret: cfg.secret, dataKey: cfg.dataKey, previousDataKeys: cfg.previousDataKeys, newKey: keyArg, dryRun, keysFromEnv });
+const r = await rotateDataKey({ dataDir: cfg.dataDir, databaseUrl: cfg.databaseUrl, postgresSchema: cfg.postgresSchema, secret: cfg.secret, dataKey: cfg.dataKey, previousDataKeys: cfg.previousDataKeys, newKey: keyArg, dryRun, keysFromEnv });
 console.log(`${r.values} versiegelte Werte in ${r.rows} Zeilen (${r.tables.join(', ') || '–'})`);
 if (r.failed.length) {
   console.error(`Abbruch – ${r.failed.length} Werte ließen sich mit den bekannten Schlüsseln nicht öffnen:\n  ${r.failed.slice(0, 20).join('\n  ')}`);

@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { randomBytes } from 'node:crypto';
 import type { App } from '../core/app.js';
 import type { RawResult } from '../core/http.js';
@@ -59,12 +60,12 @@ const REG_CSS = `
 `;
 
 /** The registration page: honest label, sessions in the viewer's time zone, form with consent. */
-export function registrationPage(app: App, w: Webinar, opts: { embed: boolean; attr?: string }): RawResult {
+export async function registrationPage(app: App, w: Webinar, opts: { embed: boolean; attr?: string }): Promise<RawResult> {
   const n = nonce();
-  const loc = app.location(w.location_id);
+  const loc = (await app.location(w.location_id));
   const reg = w.settings.registration;
-  const sessions = bookable(app, w);
-  const tz = webinarTz(app, w);
+  const sessions = (await bookable(app, w));
+  const tz = (await webinarTz(app, w));
   const anySms = w.settings.reminders.items.some((r) => r.sms);
   const when = (iso: string) => formatInTz(iso, tz, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
   const list = sessions.length
@@ -83,10 +84,10 @@ export function registrationPage(app: App, w: Webinar, opts: { embed: boolean; a
   ${reg.headline ? `<p class="muted" style="margin:0 0 6px"><strong>${esc(w.title)}</strong></p>` : ''}
   ${w.presenter_name || w.presenter_photo ? `<div class="presenter">${w.presenter_photo ? `<img src="${esc(w.presenter_photo)}" alt="">` : ''}${w.presenter_name ? `<div><div class="muted" style="font-size:13px">with</div><strong>${esc(w.presenter_name)}</strong></div>` : ''}</div>` : ''}
   ${w.description ? paragraphs(w.description) : ''}
-  <p class="muted" style="font-size:14px">Dauer: ca. ${minutesText(w.duration_s)} · ${esc(w.settings.room.label)}: Das Video wird zum gewählten Termin abgespielt.</p>
+  <p class="muted" style="font-size:14px">Duration: approx. ${minutesText(w.duration_s)} · ${esc(w.settings.room.label)}: The video plays at the chosen time.</p>
   ${sessions.length ? noscriptNotice('to log in') : ''}
   <form id="wf" novalidate${sessions.length ? '' : ' hidden'}>
-    <fieldset><legend>Termin wählen</legend>${list}<p class="note" id="tzn">Die Zeiten siehst du in deiner Zeitzone.</p></fieldset>
+    <fieldset><legend>Choose an appointment</legend>${list}<p class="note" id="tzn">Times are shown in your time zone.</p></fieldset>
     <div class="row"><div><label for="fn">Vorname *</label><input id="fn" name="first_name" required autocomplete="given-name"></div><div><label for="ln">Nachname</label><input id="ln" name="last_name" autocomplete="family-name"></div></div>
     <label for="em">E-Mail *</label><input id="em" name="email" type="email" required autocomplete="email">
     ${reg.ask_phone ? `<label for="ph">Telefon${reg.phone_required ? ' *' : ''}</label><input id="ph" name="phone" type="tel" autocomplete="tel"${reg.phone_required ? ' required' : ''}>` : ''}
@@ -107,9 +108,9 @@ var fmt=new Intl.DateTimeFormat('de-DE',{weekday:'long',day:'numeric',month:'lon
 if($('tzn')&&tz)$('tzn').textContent='Die Zeiten siehst du in deiner Zeitzone ('+tz.replace('_',' ')+').';
 var f=$('wf');if(!f)return;
 var ph=$('ph'),sr=$('smsrow');if(ph&&sr)ph.addEventListener('input',function(){sr.hidden=!ph.value.trim()});
-function ics(d,min){var z=function(x){return x.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'')},e=function(s){return s.replace(/([,;\\])/g,'\\$1')};return['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//HyperLevel//Webinar//DE','BEGIN:VEVENT','UID:'+z(d)+'-'+C.slug+'@webinar','DTSTAMP:'+z(new Date()),'DTSTART:'+z(d),'DTEND:'+z(new Date(d.getTime()+min*60000)),'SUMMARY:'+e(C.title),'DESCRIPTION:'+e('Automatisiertes Webinar. Deinen persönlichen Link bekommst du per E-Mail. '+C.page),'URL:'+C.page,'END:VEVENT','END:VCALENDAR'].join('\r\n')}
+function ics(d,min){var z=function(x){return x.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'')},e=function(s){return s.replace(/([,;\\])/g,'\\$1')};return['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//HyperLevel//Webinar//DE','BEGIN:VEVENT','UID:'+z(d)+'-'+C.slug+'@webinar','DTSTAMP:'+z(new Date()),'DTSTART:'+z(d),'DTEND:'+z(new Date(d.getTime()+min*60000)),'SUMMARY:'+e(C.title),'DESCRIPTION:'+e('Automated webinar. You will receive your personal link by email. '+C.page),'URL:'+C.page,'END:VEVENT','END:VCALENDAR'].join('\r\n')}
 f.addEventListener('submit',function(ev){ev.preventDefault();var er=$('er');er.textContent='';
-var s=f.querySelector('input[name=session]:checked');if(!s){er.textContent='Bitte einen Termin wählen.';return}
+var s=f.querySelector('input[name=session]:checked');if(!s){er.textContent='Please choose an appointment.';return}
 if(!f.checkValidity()){f.reportValidity();return}
 var b=$('go');b.disabled=true;var fd=new FormData(f),body={session:s.value,tz:tz,first_name:fd.get('first_name'),last_name:fd.get('last_name'),email:fd.get('email'),phone:fd.get('phone')||'',consent:!!fd.get('consent'),sms_consent:!!fd.get('sms_consent'),_hp:fd.get('_hp')||''};
 var q=new URLSearchParams(location.search);['utm_source','utm_medium','utm_campaign','utm_content','utm_term','gclid','fbclid','ref'].forEach(function(k){if(q.get(k))body['_'+k]=q.get(k)});
@@ -117,10 +118,10 @@ if(C.attr)body._a=C.attr;if(q.get('_a')&&!body._a)body._a=q.get('_a');body._page
 fetch('/api/public/webinars/'+encodeURIComponent(C.slug)+'/register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Fehler');return j})}).then(function(j){
 if(j.join_url){(window.top||window).location.href=j.join_url;return}
 if(C.redirect){(window.top||window).location.href=C.redirect;return}
-f.hidden=true;var ok=$('ok');ok.hidden=false;ok.textContent='';var h=document.createElement('h2');h.textContent='Du bist angemeldet';ok.appendChild(h);
+f.hidden=true;var ok=$('ok');ok.hidden=false;ok.textContent='';var h=document.createElement('h2');h.textContent='You are registered';ok.appendChild(h);
 var p=document.createElement('p');p.textContent=C.thanks;ok.appendChild(p);
 var d=new Date(j.session.start);if(!isNaN(d)){var p2=document.createElement('p'),st=document.createElement('strong');st.textContent=fmt.format(d);p2.appendChild(st);ok.appendChild(p2);
-var a=document.createElement('a');a.className='btn secondary';a.textContent='Zum Kalender hinzufügen';a.download='webinar.ics';a.href=URL.createObjectURL(new Blob([ics(d,C.duration_min)],{type:'text/calendar'}));ok.appendChild(a)}
+var a=document.createElement('a');a.className='btn secondary';a.textContent='Add to calendar';a.download='webinar.ics';a.href=URL.createObjectURL(new Blob([ics(d,C.duration_min)],{type:'text/calendar'}));ok.appendChild(a)}
 }).catch(function(e){er.textContent=e.message;b.disabled=false})});
 if(C.embed)new ResizeObserver(function(){parent.postMessage({pghlHeight:document.documentElement.scrollHeight},'*')}).observe(document.body);
 })();`;
@@ -142,7 +143,7 @@ if(C.embed)new ResizeObserver(function(){parent.postMessage({pghlHeight:document
 export type RoomMode = 'live' | 'replay' | 'preview';
 
 /** Everything the room's script needs, for one registration (or the team's preview). */
-export function roomConfig(app: App, w: Webinar, reg: Registration | undefined, mode: RoomMode, at: Date, opts: { token?: string; previewOffset?: number } = {}) {
+export async function roomConfig(app: App, w: Webinar, reg: Registration | undefined, mode: RoomMode, at: Date, opts: { token?: string; previewOffset?: number } = {}) {
   const token = opts.token ?? '';
   const slug = encodeURIComponent(w.slug);
   const base = `/api/public/webinars/${slug}`;
@@ -154,8 +155,8 @@ export function roomConfig(app: App, w: Webinar, reg: Registration | undefined, 
   const playback = playbackOf(w.video, { mediaUrl });
   const o = w.settings.offer;
   const deadline = reg && mode !== 'preview' ? offerDeadline(w, reg) : o.countdown_s > 0 ? startMs + (o.at_s + o.countdown_s) * 1000 : null;
-  const contactEmail = reg ? (app.db.get<{ email: string }>('SELECT email FROM contacts WHERE id = ? AND location_id = ?', reg.contact_id, w.location_id)?.email ?? '') : '';
-  const target = offerTarget(app, w, contactEmail);
+  const contactEmail = reg ? ((await app.db.get<{ email: string }>('SELECT email FROM contacts WHERE id = ? AND location_id = ?', reg.contact_id, w.location_id))?.email ?? '') : '';
+  const target = (await offerTarget(app, w, contactEmail));
   const replay = reg ? replayWindow(w, reg, at) : { available: false as boolean, reason: 'disabled' as string | undefined };
   const convo = reg && mode !== 'preview' ? conversationOf(app, w, reg) : { questions: [], answers: [] };
   const votes = (id: string) => (reg && mode !== 'preview' ? pollCounts(app, w, id, reg.id) : { counts: [] as number[], mine: [] as number[] });
@@ -176,10 +177,10 @@ export function roomConfig(app: App, w: Webinar, reg: Registration | undefined, 
     features: { counter: w.settings.room.show_counter, questions: w.settings.room.questions, scripted: w.settings.room.scripted_enabled },
     scripted_label: SCRIPTED_LABEL,
     scripted: w.settings.room.scripted_enabled ? w.settings.room.scripted : [],
-    polls: w.settings.room.polls.map((p) => {
-      const v = votes(p.id);
+    polls: (await asyncMap(w.settings.room.polls, async (p) => {
+      const v = (await votes(p.id));
       return { ...p, mine: v.mine, counts: p.show_results && v.mine.length ? v.counts : null };
-    }),
+    })),
     offer: { enabled: o.enabled && !!target, at_s: o.at_s, title: o.title, text: o.text, button_text: o.button_text, deadline_ms: deadline, replay_ok: o.show_in_replay, ...(mode === 'preview' && target ? { preview_url: target } : {}) },
     replay: { available: replay.available, reason: replay.reason, until: (replay as { until?: string }).until, url: links?.replay_url ?? '' },
     conversation: convo,
@@ -188,7 +189,7 @@ export function roomConfig(app: App, w: Webinar, reg: Registration | undefined, 
 }
 
 /** The room as a page. `hls` = whether the optional hls.js file is installed (it needs `connect-src` to the stream's host). */
-export function roomPage(app: App, w: Webinar, cfg: ReturnType<typeof roomConfig>, hls: boolean): RawResult {
+export function roomPage(app: App, w: Webinar, cfg: Awaited<ReturnType<typeof roomConfig>>, hls: boolean): RawResult {
   const n = nonce();
   const replayMode = cfg.mode === 'replay';
   const b = cfg.presenter;
@@ -197,7 +198,7 @@ export function roomPage(app: App, w: Webinar, cfg: ReturnType<typeof roomConfig
 <section>
  <div id="stage">
   <div class="badge">${esc(cfg.label)}</div>
-  <noscript><div class="view center"><h2>Bitte JavaScript einschalten</h2><p class="muted">Ohne JavaScript lässt sich das Webinar nicht abspielen.</p></div></noscript>
+  <noscript><div class="view center"><h2>Please enable JavaScript</h2><p class="muted">The webinar cannot be played without JavaScript.</p></div></noscript>
   <div id="v-waiting" class="view center" hidden>
    ${b.name || b.photo ? `<div class="presenter">${b.photo ? `<img src="${esc(b.photo)}" alt="">` : ''}${b.name ? `<div><div class="hint">with</div><strong>${esc(b.name)}</strong></div>` : ''}</div>` : ''}
    <h2>Das Webinar startet in</h2><div id="count" aria-live="off">–</div>
@@ -213,16 +214,16 @@ export function roomPage(app: App, w: Webinar, cfg: ReturnType<typeof roomConfig
    <div class="replay-ctl"><button id="pp" class="ctl" type="button">Pause</button><input id="scrub" type="range" min="0" value="0" aria-label="Position"><span id="pos"></span></div>
   </div>
   <div id="v-ended" class="view center" hidden><h2>${esc(cfg.texts.ended)}</h2>
-   <a class="btn" data-replay hidden href="#">${esc(w.settings.room.replay_label)} ansehen</a><p class="muted" id="replay-note"></p></div>
-  <div id="v-late" class="view center" hidden><h2>Der Einlass ist geschlossen</h2><p class="muted">Das Webinar läuft schon zu lange, um noch einzusteigen. Die ${esc(w.settings.room.replay_label)} steht nach dem Ende bereit.</p><a class="btn" data-replay hidden href="#">${esc(w.settings.room.replay_label)} ansehen</a><p class="muted" id="replay-note-late"></p></div>
+   <a class="btn" data-replay hidden href="#">Watch ${esc(w.settings.room.replay_label)}</a><p class="muted" id="replay-note"></p></div>
+  <div id="v-late" class="view center" hidden><h2>Admission is closed</h2><p class="muted">The webinar has been running too long to join now. The ${esc(w.settings.room.replay_label)} will be available after the end.</p><a class="btn" data-replay hidden href="#">Watch ${esc(w.settings.room.replay_label)}</a><p class="muted" id="replay-note-late"></p></div>
   <div id="offer" class="over" hidden></div>
   <div id="poll" class="over" hidden></div>
  </div>
 </section>
-<aside aria-label="Fragen und Hinweise"><h3>${w.settings.room.questions ? 'Fragen an das Team' : 'Hinweise'}</h3>
+<aside aria-label="Questions and notes"><h3>${w.settings.room.questions ? 'Ask on the Teon' : 'Hinweise'}</h3>
  <p id="chat-empty">${w.settings.room.questions ? 'Ask your question below – the team will reply after the webinar.' : 'Notes will appear here during the webinar.'}</p>
  <ul id="chat" aria-live="polite"></ul>
- ${w.settings.room.questions ? `<form id="q-form"><textarea id="q-text" maxlength="1000" placeholder="Deine Frage an das Team …" aria-label="Deine Frage"></textarea><div class="row"><span class="hint">Questions should only be directed to the team, not to other viewers.</span><button class="btn small" id="q-send" type="submit"></button></div><div class="err" id="q-err" role="alert"></div></form>` : ''}
+ ${w.settings.room.questions ? `<form id="q-form"><textarea id="q-text" maxlength="1000" placeholder="Your question for the team …" aria-label="Your question"></textarea><div class="row"><span class="hint">Questions should only be directed to the team, not to other viewers.</span><button class="btn small" id="q-send" type="submit"></button></div><div class="err" id="q-err" role="alert"></div></form>` : ''}
 </aside>
 </div>
 <div id="toast" hidden role="status"></div>

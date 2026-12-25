@@ -147,7 +147,7 @@ export function cleanSchedule(input: unknown, base: Schedule = DEFAULT_SCHEDULE)
       .slice(0, 200);
   }
   if (i.horizon_days !== undefined) out.horizon_days = int(i.horizon_days, out.horizon_days, 1, 90, 'Preview (days)');
-  if (i.max_per_session !== undefined) out.max_per_session = int(i.max_per_session, out.max_per_session, 0, 1_000_000, 'Plätze pro Termin');
+  if (i.max_per_session !== undefined) out.max_per_session = int(i.max_per_session, out.max_per_session, 0, 1_000_000, 'Spots per appointment');
   if (i.late_join_min !== undefined) out.late_join_min = int(i.late_join_min, out.late_join_min, 0, LATE_ANYTIME, 'Admission after the start (minutes)');
   return out;
 }

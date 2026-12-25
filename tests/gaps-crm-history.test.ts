@@ -11,10 +11,10 @@ beforeAll(async () => {
   await t.setup();
   loc = t.api.location;
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 const settle = () => new Promise((r) => setTimeout(r, 60));
-const timeline = (cid: string) => t.app.db.all<{ type: string; summary: string }>(`SELECT type, summary FROM activities WHERE contact_id = ? AND type IN ('field.changed', 'deal.field_changed') ORDER BY created_at`, cid);
+const timeline = async (cid: string) => (await t.app.db.all<{ type: string; summary: string }>(`SELECT type, summary FROM activities WHERE contact_id = ? AND type IN ('field.changed', 'deal.field_changed') ORDER BY created_at`, cid));
 
 describe('field history', () => {
   let c = '';
@@ -23,7 +23,7 @@ describe('field history', () => {
     c = (await t.api.post('/api/contacts', { email: 'alt@example.com', first_name: 'Erika', city: 'Berlin' })).data.id;
     await t.api.patch(`/api/contacts/${c}`, { city: 'Hamburg', first_name: 'Erika', email: 'neu@example.com', custom: { budget: '5000' } });
     await settle();
-    const tl = timeline(c).map((x) => x.summary);
+    const tl = (await timeline(c)).map((x) => x.summary);
     expect(tl).toContain('Ort geändert · Chef');
     expect(tl).toContain('E-Mail geändert · Chef');
     expect(tl).toContain('Budget geändert · Chef');
@@ -41,7 +41,7 @@ describe('field history', () => {
     await settle();
     const row = (await t.api.get(`/api/contacts/${c}/field-history`)).data.find((x: any) => x.field === 'source');
     expect(row).toMatchObject({ actor_kind: 'workflow', actor_name: 'Workflow „Quelle setzen“', new: 'Messe 2026' });
-    expect(timeline(c).map((x) => x.summary).some((x) => x.startsWith('Quelle: ') && x.endsWith('→ Messe 2026 · Workflow „Quelle setzen“'))).toBe(true);
+    expect((await timeline(c)).map((x) => x.summary).some((x) => x.startsWith('Quelle: ') && x.endsWith('→ Messe 2026 · Workflow „Quelle setzen“'))).toBe(true);
   });
 
   it('logs deal field changes (stage by name, value without amount in the timeline)', async () => {
@@ -49,7 +49,7 @@ describe('field history', () => {
     const deal = (await t.api.post('/api/opportunities', { pipeline_id: pipe.id, contact_id: c, name: 'Küche', value: 1000 })).data;
     const r = await t.api.patch(`/api/opportunities/${deal.id}`, { stage_id: pipe.stages[1].id, value: 2500, expected_close_date: '2026-12-01' });
     expect(r.status).toBe(200);
-    const tl = timeline(c).map((x) => x.summary);
+    const tl = (await timeline(c)).map((x) => x.summary);
     expect(tl).toContain('Deal „Küche“ – Stufe: Neu → Angebot · Chef');
     expect(tl).toContain('Deal „Küche“ – Wert geändert · Chef');
     expect(tl).toContain('Deal „Küche“ – Erwarteter Abschluss: – → 2026-12-01 · Chef');
@@ -66,7 +66,7 @@ describe('field history', () => {
     expect(h.find((x: any) => x.field === 'email')).toMatchObject({ old: '', new: '', hidden: true });
     expect(h.find((x: any) => x.field === 'value')).toMatchObject({ old: '', new: '', hidden: true });
     expect(h.find((x: any) => x.field === 'city')).toMatchObject({ old: 'Berlin', new: 'Hamburg' });
-    t.app.db.run('UPDATE contacts SET assigned_to = (SELECT id FROM users WHERE email = ?) WHERE id = ?', 'chef@example.com', c);
+    await t.app.db.run('UPDATE contacts SET assigned_to = (SELECT id FROM users WHERE email = ?) WHERE id = ?', 'chef@example.com', c);
     await t.api.put('/api/sales/access', { enabled: true, rules: { default: { levels: { contacts: 'own' } }, users: { [u.data.id]: null } } });
     const hidden = await mia('GET', `/api/contacts/${c}/field-history`);
     expect(hidden.status === 404 || (Array.isArray(hidden.data) && hidden.data.length === 0)).toBe(true);

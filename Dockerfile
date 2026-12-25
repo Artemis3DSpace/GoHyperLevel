@@ -38,6 +38,8 @@ RUN mkdir -p /data && chown node:node /data
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist-server ./dist-server
+# PostgreSQL startup migrations are loaded from /app/drizzle.
+COPY --from=build /app/drizzle ./drizzle
 COPY --from=build /app/dist-web ./dist-web
 # Guides for the in-app academy, plus the license files.
 COPY --from=build /app/docs ./docs

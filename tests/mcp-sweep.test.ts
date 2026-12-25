@@ -1,3 +1,4 @@
+import { asyncMap } from '../server/core/async.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startTestApp } from './helpers.js';
 import { seedDemo } from '../server/services/demo-seed.js';
@@ -35,19 +36,19 @@ const TABLE: Record<string, string> = {
   review_id: 'google_reviews', project_id: 'pm_projects', webinar_id: 'webinars', sequence_id: 'sequences', quote_id: 'deal_quotes', dashboard_id: 'report_dashboards',
   group_id: 'community_groups', page_id: 'wiki_pages', ticket: 'tickets', campaign_id: 'campaigns', company_id: 'companies', product_id: 'products',
 };
-const rowOf = (name: string, loc: string): any => {
+const rowOf = async (name: string, loc: string): Promise<any> => {
   const tb = TABLE[name];
   if (!tb) return undefined;
   try {
-    return t.app.db.get(`SELECT * FROM ${tb} WHERE location_id = ? ORDER BY rowid LIMIT 1`, loc);
+    return (await t.app.db.get(`SELECT * FROM ${tb} WHERE location_id = ? ORDER BY rowid LIMIT 1`, loc));
   } catch {
     return undefined;
   }
 };
 /** A plausible value for an argument: a real id of the demo data, the first enum value, or something of the right type. */
-const sample = (name: string, s: any, loc = A): unknown => {
+const sample = async (name: string, s: any, loc = A): Promise<unknown> => {
   if (name === 'location_id') return loc;
-  const row = rowOf(name, loc);
+  const row = (await rowOf(name, loc));
   if (row) return row.id;
   if (s?.enum) return s.enum[0];
   const type = Array.isArray(s?.type) ? s.type[0] : s?.type;
@@ -65,7 +66,7 @@ const wrong = (s: any): unknown => {
   const type = Array.isArray(s?.type) ? s.type[0] : s?.type;
   return type === 'string' ? { x: 1 } : type === 'integer' || type === 'number' ? 'abc' : type === 'boolean' ? 'vielleicht' : type === 'array' ? 'x' : type === 'object' ? 'x' : { x: 1 };
 };
-const minimal = (tool: any, loc = A) => Object.fromEntries((tool.inputSchema.required ?? []).map((k: string) => [k, sample(k, tool.inputSchema.properties?.[k], loc)]));
+const minimal = async (tool: any, loc = A) => Object.fromEntries(await asyncMap(tool.inputSchema.required ?? [], async (k: string) => [k, await sample(k, tool.inputSchema.properties?.[k], loc)] as [string, unknown]));
 
 async function rpc(key: string, method: string, params: unknown) {
   const r = await fetch(`${t.base}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
@@ -79,25 +80,35 @@ async function rpc(key: string, method: string, params: unknown) {
   const text: string = j.error ? `RPC ${j.error.code} ${j.error.message}` : (j.result?.content?.[0]?.text ?? '');
   return { status: r.status, j, text, ok: !!j.result && !j.result.isError };
 }
-const call = (name: string, args: unknown, key = agencyKey) => rpc(key, 'tools/call', { name, arguments: args });
+const call = async (name: string, args: unknown, key = agencyKey) => (await rpc(key, 'tools/call', { name, arguments: args }));
 /** What is wrong with an answer: a transport problem, an internal JSON-RPC error or a crash in the text. */
 const problem = (r: Awaited<ReturnType<typeof rpc>>) =>
   r.status !== 200 ? `HTTP ${r.status}` : r.j.error && ![-32600, -32601, -32602].includes(r.j.error.code) ? `RPC-Code ${r.j.error.code}` : CRASH.test(r.text) ? r.text.slice(0, 200) : '';
 
-/** Tables written since the last reset (temporary triggers on every table). */
-function trackChanges() {
+/** Tables written since the last reset (PostgreSQL triggers on every table in the test schema). */
+const trackedTables: string[] = [];
+async function trackChanges() {
   const db = t.app.db;
-  db.raw.exec('CREATE TEMP TABLE IF NOT EXISTS _sweep_changes (tbl TEXT)');
-  for (const { name } of db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`))
+  await db.exec('CREATE TABLE IF NOT EXISTS "_sweep_changes" (tbl TEXT)');
+  await db.exec(`CREATE OR REPLACE FUNCTION "_sweep_track"() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      INSERT INTO "_sweep_changes"(tbl) VALUES (TG_TABLE_NAME);
+      RETURN NULL;
+    END;
+  $$`);
+  for (const { name } of await db.all<{ name: string }>(`SELECT tablename AS name FROM pg_tables WHERE schemaname = current_schema() AND tablename NOT LIKE '\\_%' ESCAPE '\\'`)) {
+    if (!trackedTables.includes(name)) trackedTables.push(name);
     for (const ev of ['INSERT', 'UPDATE', 'DELETE'])
       try {
-        db.raw.exec(`CREATE TEMP TRIGGER IF NOT EXISTS "_sweep_${name}_${ev}" AFTER ${ev} ON main."${name}" BEGIN INSERT INTO _sweep_changes VALUES ('${name}'); END`);
+        await db.exec(`DROP TRIGGER IF EXISTS "_sweep_${ev}" ON "${name}"`);
+        await db.exec(`CREATE TRIGGER "_sweep_${ev}" AFTER ${ev} ON "${name}" FOR EACH ROW EXECUTE FUNCTION "_sweep_track"()`);
       } catch {
-        /* virtual tables */
+        /* views or foreign tables */
       }
+  }
   return {
-    reset: () => db.raw.exec('DELETE FROM _sweep_changes'),
-    tables: () => db.all<{ tbl: string }>('SELECT DISTINCT tbl FROM _sweep_changes').map((r) => r.tbl),
+    reset: () => db.run('DELETE FROM _sweep_changes'),
+    tables: async () => (await db.all<{ tbl: string }>('SELECT DISTINCT tbl FROM _sweep_changes')).map((r) => r.tbl),
   };
 }
 
@@ -119,6 +130,11 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => {
   vi.restoreAllMocks();
+  for (const name of trackedTables) {
+    for (const ev of ['INSERT', 'UPDATE', 'DELETE']) await t.app.db.exec(`DROP TRIGGER IF EXISTS "_sweep_${ev}" ON "${name}"`).catch(() => undefined);
+  }
+  await t.app.db.exec('DROP FUNCTION IF EXISTS "_sweep_track"()').catch(() => undefined);
+  await t.app.db.exec('DROP TABLE IF EXISTS "_sweep_changes"').catch(() => undefined);
   await t.close();
   uninstallOutboundGuard();
 });
@@ -133,22 +149,22 @@ describe('MCP sweep over every tool', () => {
   });
 
   it('answers minimal, missing, wrongly typed and non-object arguments without a crash; reads change nothing and writes are audited', async () => {
-    const changes = trackChanges();
+    const changes = (await trackChanges());
     const found: string[] = [];
     for (const tool of tools) {
       const props = tool.inputSchema.properties ?? {};
-      const args = minimal(tool);
-      changes.reset();
-      const audit0 = Number(t.app.db.get('SELECT COUNT(*) n FROM audit_log')!.n);
+      const args = await minimal(tool);
+      await changes.reset();
+      const audit0 = Number((await t.app.db.get('SELECT COUNT(*) n FROM audit_log'))!.n);
       const e0 = serverErrors.length;
       const r = await call(tool.name, args);
       if (problem(r)) found.push(`${tool.name} minimal: ${problem(r)}`);
-      const written = changes.tables().filter((x) => !READ_NOISE.has(x));
+      const written = (await changes.tables()).filter((x) => !READ_NOISE.has(x));
       if (tool.annotations.readOnlyHint) {
         const extra = written.filter((x) => !(READ_WRITES[tool.name] ?? []).includes(x));
         if (extra.length) found.push(`${tool.name} ist nur lesend, schreibt aber: ${extra.join(', ')}`);
       } else if (r.ok && written.length) {
-        const audited = Number(t.app.db.get(`SELECT COUNT(*) n FROM audit_log WHERE via = 'mcp'`)!.n) > 0 && Number(t.app.db.get('SELECT COUNT(*) n FROM audit_log')!.n) > audit0;
+        const audited = Number((await t.app.db.get(`SELECT COUNT(*) n FROM audit_log WHERE via = 'mcp'`))!.n) > 0 && Number((await t.app.db.get('SELECT COUNT(*) n FROM audit_log'))!.n) > audit0;
         if (!audited) found.push(`${tool.name} schreibt (${written.join(', ')}) ohne Protokolleintrag`);
       }
       if (serverErrors.slice(e0).some((x) => x.startsWith('[request'))) found.push(`${tool.name} minimal: Serverfehler ${serverErrors.slice(e0).join(' | ')}`);
@@ -175,10 +191,10 @@ describe('MCP sweep over every tool', () => {
       const props = tool.inputSchema.properties ?? {};
       const idProps = Object.keys(props).filter((k) => TABLE[k]);
       if (!idProps.length || !('location_id' in props)) continue;
-      const args: Record<string, unknown> = { ...minimal(tool), location_id: A };
+      const args: Record<string, unknown> = { ...(await minimal(tool)), location_id: A };
       const marks: string[] = [];
       for (const k of idProps) {
-        const row = rowOf(k, B);
+        const row = (await rowOf(k, B));
         if (!row) continue;
         args[k] = row.id;
         marks.push(row.id);
@@ -197,7 +213,7 @@ describe('MCP sweep over every tool', () => {
     const open: string[] = [];
     for (const tool of tools) {
       if (!('location_id' in (tool.inputSchema.properties ?? {}))) continue;
-      const r = await call(tool.name, { ...minimal(tool, B), location_id: B }, locKey);
+      const r = await call(tool.name, { ...(await minimal(tool, B)), location_id: B }, locKey);
       if (r.j.error?.message?.startsWith('Unbekanntes Tool')) continue; // agency-only tools are not offered
       if (r.ok || !/\(403\): Dieser Schlüssel gilt nur für einen Sub-Account/.test(r.text)) open.push(`${tool.name}: ${r.text.slice(0, 120)}`);
     }
@@ -226,20 +242,20 @@ describe('MCP regressions (second bug sweep)', () => {
   });
 
   it('a stage given as a number is looked up, not a crash', async () => {
-    const opp = rowOf('opportunity_id', A);
+    const opp = (await rowOf('opportunity_id', A));
     const r = await call('ghl_update_opportunity', { location_id: A, opportunity_id: opp.id, stage: 12345 });
     expect(r.text).toContain('Stufe „12345“ nicht gefunden');
   });
 
   it('a canvas element the scene cannot use is a 400 (it was a 500), and no half-made board is left', async () => {
-    const board = rowOf('board_id', A);
+    const board = (await rowOf('board_id', A));
     const r = await call('ghl_canvas_add_elements', { location_id: A, board_id: board.id, elements: [{}] });
     expect(r.text).toBe('Fehler (400): Unbekannter Elementtyp: (leer)');
     t.api.setLocation(A);
-    const before = Number(t.app.db.get('SELECT COUNT(*) n FROM canvas_boards WHERE location_id = ?', A)!.n);
+    const before = Number((await t.app.db.get('SELECT COUNT(*) n FROM canvas_boards WHERE location_id = ?', A))!.n);
     const created = await t.api.post('/api/canvas', { name: 'Kaputt', elements: [{ type: 'gibtsnicht' }] });
     expect(created.status).toBe(400);
-    expect(Number(t.app.db.get('SELECT COUNT(*) n FROM canvas_boards WHERE location_id = ?', A)!.n)).toBe(before);
+    expect(Number((await t.app.db.get('SELECT COUNT(*) n FROM canvas_boards WHERE location_id = ?', A))!.n)).toBe(before);
   });
 
   it('an agency connection without location_id is told what is missing', async () => {
@@ -260,48 +276,48 @@ describe('MCP regressions (second bug sweep)', () => {
   });
 
   it('reading a conversation over MCP or with a key leaves it unread for the team', async () => {
-    const conv = t.app.db.get<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? LIMIT 1', A)!;
-    t.app.db.run('UPDATE conversations SET unread = 2 WHERE id = ?', conv.id);
+    const conv = (await t.app.db.get<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? LIMIT 1', A))!;
+    await t.app.db.run('UPDATE conversations SET unread = 2 WHERE id = ?', conv.id);
     const r = await call('ghl_get_conversation', { location_id: A, conversation_id: conv.id });
     expect(r.ok).toBe(true);
     const keyRead = await t.api.raw(`/api/conversations/${conv.id}/messages`, { headers: { authorization: `Bearer ${locKey}` } });
     expect(keyRead.status).toBe(200);
-    expect(t.app.db.get('SELECT unread FROM conversations WHERE id = ?', conv.id)!.unread).toBe(2);
+    expect((await t.app.db.get('SELECT unread FROM conversations WHERE id = ?', conv.id))!.unread).toBe(2);
     t.api.setLocation(A);
     await t.api.get(`/api/conversations/${conv.id}/messages`); // a person opens it
-    expect(t.app.db.get('SELECT unread FROM conversations WHERE id = ?', conv.id)!.unread).toBe(0);
+    expect((await t.app.db.get('SELECT unread FROM conversations WHERE id = ?', conv.id))!.unread).toBe(0);
   });
 });
 
 describe('MCP sweep with every argument (contract sweep)', () => {
   /** Every property of the schema filled in (objects with their required fields), so the handlers' optional branches run too. */
-  const full = (tool: any) => {
-    const fill = (s: any, name = ''): unknown => {
+  const full = async (tool: any) => {
+    const fill = async (s: any, name = ''): Promise<unknown> => {
       const type = Array.isArray(s?.type) ? s.type[0] : s?.type;
-      if (type === 'object' && s?.properties) return Object.fromEntries(Object.entries<any>(s.properties).filter(([k]) => (s.required ?? []).includes(k)).map(([k, v]) => [k, fill(v, k)]));
+      if (type === 'object' && s?.properties) return Object.fromEntries((await asyncMap(Object.entries<any>(s.properties).filter(([k]) => (s.required ?? []).includes(k)), async ([k, v]) => [k, (await fill(v, k))])));
       if (type === 'array' && s?.items?.enum) return [s.items.enum[0]];
-      if (type === 'array' && s?.items?.type === 'object') return [fill(s.items)];
-      return sample(name, s);
+      if (type === 'array' && s?.items?.type === 'object') return [(await fill(s.items))];
+      return (await sample(name, s));
     };
-    return Object.fromEntries(Object.entries<any>(tool.inputSchema.properties ?? {}).map(([k, s]) => [k, fill(s, k)]));
+    return Object.fromEntries((await asyncMap(Object.entries<any>(tool.inputSchema.properties ?? {}), async ([k, s]) => [k, (await fill(s, k))])));
   };
 
   it('answers every schema-valid input – all properties, each enum value – without a crash, and reads stay reads', async () => {
-    const changes = trackChanges();
+    const changes = (await trackChanges());
     const found: string[] = [];
     for (const tool of tools) {
-      const args = full(tool);
+      const args = (await full(tool));
       const variants: [string, Record<string, unknown>][] = [['alle Argumente', args]];
       for (const [k, s] of Object.entries<any>(tool.inputSchema.properties ?? {})) for (const v of (s.enum ?? []).slice(1)) variants.push([`${k}=${v}`, { ...args, [k]: v }]);
       let first = '';
       for (const [label, a] of variants) {
-        changes.reset();
+        await changes.reset();
         const e0 = serverErrors.length;
         const r = await call(tool.name, a);
         if (problem(r)) found.push(`${tool.name} ${label}: ${problem(r)}`);
         if (serverErrors.slice(e0).some((x) => x.startsWith('[request'))) found.push(`${tool.name} ${label}: Serverfehler ${serverErrors.slice(e0).join(' | ')}`);
         if (tool.annotations.readOnlyHint) {
-          const extra = changes.tables().filter((x) => !READ_NOISE.has(x) && !(READ_WRITES[tool.name] ?? []).includes(x));
+          const extra = (await changes.tables()).filter((x) => !READ_NOISE.has(x) && !(READ_WRITES[tool.name] ?? []).includes(x));
           if (extra.length) found.push(`${tool.name} ${label} ist nur lesend, schreibt aber: ${extra.join(', ')}`);
         }
         // a value the schema offers that the handler then refuses as unknown is drift between schema and REST validation

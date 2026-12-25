@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Module, App } from '../core/app.js';
 import { HttpError, bad, notFound, str, type RawResult } from '../core/http.js';
@@ -77,9 +78,9 @@ ALTER TABLE invoices ADD COLUMN calc TEXT NOT NULL DEFAULT 'line';
 ALTER TABLE invoices ADD COLUMN issued_auto INTEGER NOT NULL DEFAULT 0;
 
 -- Existing documents: tax treatment recognised from what the old versions stored
-UPDATE invoices SET tax_mode = 'small_business', tax_note = 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.'
+UPDATE invoices SET tax_mode = 'small_business', tax_note = 'In accordance with Section 19 of the German Value Added Tax Act (UStG), no value added tax is charged.'
  WHERE tax_cents = 0 AND EXISTS (SELECT 1 FROM locations l WHERE l.id = invoices.location_id AND json_extract(l.settings, '$.invoices.small_business') IN (1, 'true'));
-UPDATE invoices SET tax_mode = 'reverse_charge', tax_note = 'Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge) gemäß § 13b UStG bzw. Art. 196 MwStSystRL.'
+UPDATE invoices SET tax_mode = 'reverse_charge', tax_note = 'Tax liability of the recipient of the supply (reverse charge) in accordance with Section 13b of the German Value Added Tax Act (UStG) or Article 196 of the VAT Directive.'
  WHERE tax_mode = 'standard' AND tax_cents = 0 AND total_cents > 0 AND kind != 'estimate'
    AND (lower(title || ' ' || notes) LIKE '%reverse%charge%' OR lower(title || ' ' || notes) LIKE '%13b%' OR lower(title || ' ' || notes) LIKE '%steuerschuldnerschaft%');
 -- Drafts get no number any more (a placeholder keeps the unique key), sent / paid / cancelled invoices are finalised with the number they have
@@ -124,25 +125,25 @@ SELECT i.location_id, 'invoice', '', MAX(CAST(SUBSTR(i.number, LENGTH(p.prefix) 
 -- A finalised invoice cannot change: content, amounts, parties, number and date are frozen; note, due date, payment link and status handling stay open
 CREATE TRIGGER invoices_frozen BEFORE UPDATE OF ${FROZEN.join(', ')} ON invoices
 WHEN OLD.finalised_at IS NOT NULL AND (${FROZEN.map((c) => `NEW.${c} IS NOT OLD.${c}`).join(' OR ')})
-BEGIN SELECT RAISE(ABORT, 'Festgeschriebene Rechnung: der Inhalt kann nicht mehr geändert werden'); END;
+BEGIN SELECT RAISE(ABORT, 'Locked invoice: the content can no longer be changed'); END;
 CREATE TRIGGER invoices_frozen_contact BEFORE UPDATE OF contact_id ON invoices
 WHEN OLD.finalised_at IS NOT NULL AND NEW.contact_id IS NOT NULL AND NEW.contact_id IS NOT OLD.contact_id
-BEGIN SELECT RAISE(ABORT, 'Festgeschriebene Rechnung: der Kunde kann nicht mehr gewechselt werden'); END;
+BEGIN SELECT RAISE(ABORT, 'Fixed invoice: the customer can no longer be changed'); END;
 CREATE TRIGGER invoices_frozen_snapshot BEFORE UPDATE OF snapshot, doc_hash ON invoices
 WHEN OLD.finalised_at IS NOT NULL AND OLD.doc_hash IS NOT NULL AND (NEW.snapshot IS NOT OLD.snapshot OR NEW.doc_hash IS NOT OLD.doc_hash)
-BEGIN SELECT RAISE(ABORT, 'Festgeschriebene Rechnung: Momentaufnahme und Prüfsumme sind unveränderlich'); END;
+BEGIN SELECT RAISE(ABORT, 'Fixed invoice: the snapshot and checksum are immutable'); END;
 CREATE TRIGGER invoices_no_reopen BEFORE UPDATE OF status ON invoices
 WHEN OLD.finalised_at IS NOT NULL AND (NEW.status = 'draft' OR (OLD.status = 'void' AND NEW.status != 'void'))
-BEGIN SELECT RAISE(ABORT, 'Festgeschriebene Rechnung: nicht zurück in den Entwurf, eine stornierte bleibt storniert'); END;
+BEGIN SELECT RAISE(ABORT, 'Finalised invoice: cannot be reverted to draft status; a cancelled invoice remains cancelled'); END;
 CREATE TRIGGER invoices_no_delete BEFORE DELETE ON invoices
 WHEN OLD.finalised_at IS NOT NULL AND EXISTS (SELECT 1 FROM locations WHERE id = OLD.location_id)
-BEGIN SELECT RAISE(ABORT, 'Festgeschriebene Rechnungen werden nicht gelöscht (Aufbewahrungspflicht) – stornieren statt löschen'); END;
-CREATE TRIGGER invoice_audit_no_update BEFORE UPDATE ON invoice_audit BEGIN SELECT RAISE(ABORT, 'Das Rechnungsprotokoll ist unveränderlich'); END;
-CREATE TRIGGER invoice_audit_no_delete BEFORE DELETE ON invoice_audit WHEN EXISTS (SELECT 1 FROM locations WHERE id = OLD.location_id) BEGIN SELECT RAISE(ABORT, 'Das Rechnungsprotokoll ist unveränderlich'); END;
-CREATE TRIGGER invoice_payments_no_update BEFORE UPDATE ON invoice_payments BEGIN SELECT RAISE(ABORT, 'Zahlungen sind unveränderlich – eine falsche Zahlung wird zurückgenommen'); END;
-CREATE TRIGGER invoice_payments_no_delete BEFORE DELETE ON invoice_payments WHEN EXISTS (SELECT 1 FROM locations WHERE id = OLD.location_id) AND EXISTS (SELECT 1 FROM invoices WHERE id = OLD.invoice_id) BEGIN SELECT RAISE(ABORT, 'Zahlungen sind unveränderlich'); END;
-CREATE TRIGGER invoice_documents_no_update BEFORE UPDATE ON invoice_documents BEGIN SELECT RAISE(ABORT, 'Archivierte Dokumente sind unveränderlich'); END;
-CREATE TRIGGER invoice_documents_no_delete BEFORE DELETE ON invoice_documents WHEN EXISTS (SELECT 1 FROM locations WHERE id = OLD.location_id) AND EXISTS (SELECT 1 FROM invoices WHERE id = OLD.invoice_id) BEGIN SELECT RAISE(ABORT, 'Archivierte Dokumente sind unveränderlich'); END;
+BEGIN SELECT RAISE(ABORT, 'Invoices that have been finalised are not deleted (retention obligation) – cancel rather than delete'); END;
+CREATE TRIGGER invoice_audit_no_update BEFORE UPDATE ON invoice_audit BEGIN SELECT RAISE(ABORT, 'The invoice log is immutable'); END;
+CREATE TRIGGER invoice_audit_no_delete BEFORE DELETE ON invoice_audit WHEN EXISTS (SELECT 1 FROM locations WHERE id = OLD.location_id) BEGIN SELECT RAISE(ABORT, 'The invoice log is immutable'); END;
+CREATE TRIGGER invoice_payments_no_update BEFORE UPDATE ON invoice_payments BEGIN SELECT RAISE(ABORT, 'Payments are final – an incorrect payment will be reversed'); END;
+CREATE TRIGGER invoice_payments_no_delete BEFORE DELETE ON invoice_payments WHEN EXISTS (SELECT 1 FROM locations WHERE id = OLD.location_id) AND EXISTS (SELECT 1 FROM invoices WHERE id = OLD.invoice_id) BEGIN SELECT RAISE(ABORT, 'Payments are final'); END;
+CREATE TRIGGER invoice_documents_no_update BEFORE UPDATE ON invoice_documents BEGIN SELECT RAISE(ABORT, 'Archived documents cannot be altered'); END;
+CREATE TRIGGER invoice_documents_no_delete BEFORE DELETE ON invoice_documents WHEN EXISTS (SELECT 1 FROM locations WHERE id = OLD.location_id) AND EXISTS (SELECT 1 FROM invoices WHERE id = OLD.invoice_id) BEGIN SELECT RAISE(ABORT, 'Archived documents cannot be altered'); END;
 `;
 
 const attachment = (name: string, type: string, body: Buffer | string, inline = true): RawResult => ({
@@ -155,9 +156,9 @@ const attachment = (name: string, type: string, body: Buffer | string, inline = 
 const SETTING_STRINGS = ['street', 'postal_code', 'city', 'country', 'tax_number', 'contact_name', 'contact_phone', 'bank', 'paypal', 'footer', 'tax_id'] as const;
 
 /** Validates and cleans a patch of `settings.invoices` from the settings page. */
-export function cleanInvoiceSettings(app: App, loc: string, b: Record<string, any>): Record<string, any> {
+export async function cleanInvoiceSettings(app: App, loc: string, b: Record<string, any>): Promise<Record<string, any>> {
   const out: Record<string, any> = {};
-  const cur = billingSettings(app, loc);
+  const cur = await billingSettings(app, loc);
   for (const k of SETTING_STRINGS) if (b[k] !== undefined) out[k] = str(b[k], k, { max: k === 'footer' ? 400 : 150 });
   if (b.vat_id !== undefined) {
     const v = String(b.vat_id ?? '').trim();
@@ -169,23 +170,23 @@ export function cleanInvoiceSettings(app: App, loc: string, b: Record<string, an
   }
   if (b.contact_email !== undefined) {
     const v = String(b.contact_email ?? '').trim();
-    if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) throw bad('E-Mail des Ansprechpartners: bitte eine gültige Adresse angeben');
+    if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) throw bad('Contact person’s email address: please provide a valid address');
     out.contact_email = v;
   }
   if (b.iban !== undefined) {
     const v = normalizeIban(b.iban);
-    if (v && !checkIban(v)) throw bad('Die IBAN ist ungültig – bitte prüfen');
+    if (v && !checkIban(v)) throw bad('The IBAN is invalid – please check it');
     out.iban = v;
   }
   if (b.bic !== undefined) {
     const v = String(b.bic ?? '').replace(/\s+/g, '').toUpperCase();
-    if (v && !checkBic(v)) throw bad('Die BIC ist ungültig');
+    if (v && !checkBic(v)) throw bad('The BIC is invalid');
     out.bic = v;
   }
   for (const k of ['tax_rate', 'payment_terms_days'] as const) {
     if (b[k] === undefined) continue;
     const n = Number(b[k]);
-    if (!Number.isFinite(n) || n < 0 || n > (k === 'tax_rate' ? 100 : 365)) throw bad(k === 'tax_rate' ? 'Standard-USt: 0 bis 100 %' : 'Zahlungsziel: 0 bis 365 Tage');
+    if (!Number.isFinite(n) || n < 0 || n > (k === 'tax_rate' ? 100 : 365)) throw bad(k === 'tax_rate' ? 'Default VAT: 0 to 100 %' : 'Zahlungsziel: 0 bis 365 Tage');
     out[k] = n;
   }
   for (const k of ['small_business', 'vies_check', 'finalise_strict', 'attach_pdf', 'attach_xrechnung', 'attach_zugferd'] as const) if (b[k] !== undefined) out[k] = !!b[k];
@@ -194,7 +195,7 @@ export function cleanInvoiceSettings(app: App, loc: string, b: Record<string, an
     out.default_tax_mode = b.default_tax_mode;
   }
   if (b.einvoice_syntax !== undefined) {
-    if (!['cii', 'ubl'].includes(b.einvoice_syntax)) throw bad('E-Rechnungs-Format: cii oder ubl');
+    if (!['cii', 'ubl'].includes(b.einvoice_syntax)) throw bad('E-invoice format: cii or ubl');
     out.einvoice_syntax = b.einvoice_syntax;
   }
   if (b.ranges && typeof b.ranges === 'object') {
@@ -215,15 +216,15 @@ export function cleanInvoiceSettings(app: App, loc: string, b: Record<string, an
 }
 
 /** Moves the counter of a range forward ("next number"): numbers already given out can never be given out again. */
-function setNextNumber(app: App, loc: string, key: RangeKey, next: unknown) {
+async function setNextNumber(app: App, loc: string, key: RangeKey, next: unknown) {
   const n = Number(next);
-  if (!Number.isInteger(n) || n < 0 || n > 999_999_999) throw bad('Nächste Nummer: eine ganze Zahl');
-  const cfg = rangeCfg(billingSettings(app, loc), key);
-  const year = ymdInTz(new Date(), tzOf(app, loc)).slice(0, 4);
+  if (!Number.isInteger(n) || n < 0 || n > 999_999_999) throw bad('Next number: an integer');
+  const cfg = rangeCfg((await billingSettings(app, loc)), key);
+  const year = ymdInTz(new Date(), (await tzOf(app, loc))).slice(0, 4);
   const period = rangePeriod(cfg, year);
-  const row = app.db.get<{ last: number }>('SELECT last FROM invoice_counters WHERE location_id = ? AND range = ? AND period = ?', loc, key, period);
-  if (row && n <= row.last) throw new HttpError(409, `${RANGE_LABELS[key]}: die Nummer ${n} ist schon vergeben – die nächste muss größer als ${row.last} sein (Nummern werden nie zweimal verwendet)`);
-  app.db.run(`INSERT INTO invoice_counters (location_id, range, period, last) VALUES (?, ?, ?, ?) ON CONFLICT(location_id, range, period) DO UPDATE SET last = excluded.last`, loc, key, period, n - 1);
+  const row = (await app.db.get<{ last: number }>('SELECT last FROM invoice_counters WHERE location_id = ? AND range = ? AND period = ?', loc, key, period));
+  if (row && n <= row.last) throw new HttpError(409, `${RANGE_LABELS[key]}: the number ${n} has already been taken – the next one must be greater than ${row.last} (numbers are never used twice)`);
+  await app.db.run(`INSERT INTO invoice_counters (location_id, range, period, last) VALUES (?, ?, ?, ?) ON CONFLICT(location_id, range, period) DO UPDATE SET last = excluded.last`, loc, key, period, n - 1);
 }
 
 export const invoicingModule: Module = {
@@ -236,40 +237,40 @@ export const invoicingModule: Module = {
       '002-credited-closed',
       `
       INSERT INTO invoice_audit (id, location_id, invoice_id, at, actor, action, detail)
-      SELECT lower(hex(randomblob(8))), location_id, id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'Update', 'invoice.credited', 'Vollständig gutgeschrieben – beim Update geschlossen'
+      SELECT md5(random()::text || clock_timestamp()::text), location_id, id, to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'Update', 'invoice.credited', 'Fully credited – closed during the update'
         FROM invoices WHERE kind = 'invoice' AND status = 'sent' AND finalised_at IS NOT NULL AND paid_cents = 0 AND credited_cents > 0 AND total_cents - deducted_cents - credited_cents <= 0;
       UPDATE invoices SET status = 'void', cancelled_at = COALESCE(cancelled_at, updated_at)
        WHERE kind = 'invoice' AND status = 'sent' AND finalised_at IS NOT NULL AND paid_cents = 0 AND credited_cents > 0 AND total_cents - deducted_cents - credited_cents <= 0;
       `,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
 
     // The invoices of the update get their snapshot and SHA-256; invoices flipped to "sent" by raw SQL are adopted.
     try {
-      const n = backfillSnapshots(app);
-      if (n) console.log(`[invoices] ${n} bestehende Rechnungen festgeschrieben (Momentaufnahme + SHA-256)`);
+      const n = (await backfillSnapshots(app));
+      if (n) console.log(`[invoices] ${n} existing invoices recorded (snapshot + SHA-256)`);
     } catch (e) {
       console.error('[invoices] backfill', (e as Error).message);
     }
     let last = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - last < 30_000) return;
       last = Date.now();
-      adoptStragglers(app);
-      backfillSnapshots(app, 200);
+      await adoptStragglers(app);
+      await backfillSnapshots(app, 200);
     });
     // A cancelled invoice frees the time entries that were billed on it.
-    app.events.on('invoice.cancelled', (e) => {
+    app.events.on('invoice.cancelled', async (e) => {
       const invId = e.data?.invoice?.id;
-      if (invId && db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'pm_time_entries'`)) db.run('UPDATE pm_time_entries SET invoice_id = NULL, billed_at = NULL WHERE invoice_id = ? AND location_id = ?', invId, e.locationId);
+      if (invId && (await db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'pm_time_entries'`))) await db.run('UPDATE pm_time_entries SET invoice_id = NULL, billed_at = NULL WHERE invoice_id = ? AND location_id = ?', invId, e.locationId);
     });
 
     // --- the state changes --------------------------------------------------------------------------------------------------------
     router.post('/api/invoices/:id/finalise', 'location', async (ctx) => {
-      const inv = mustInvoice(app, ctx.locationId, ctx.params.id);
-      if (inv.finalised_at) throw new HttpError(409, `Die Rechnung ${inv.number} ist schon festgeschrieben`);
+      const inv = (await mustInvoice(app, ctx.locationId, ctx.params.id));
+      if (inv.finalised_at) throw new HttpError(409, `Invoice ${inv.number} has already been finalised`);
       const fin = await finaliseChecked(app, ctx.locationId, inv.id, { actor: actorOf(ctx), issued_at: ctx.body?.issued_at, adopt: false });
       return invoiceOut(app, fin.invoice, { warnings: fin.warnings });
     });
@@ -277,7 +278,7 @@ export const invoicingModule: Module = {
     router.get('/api/invoices/:id/precheck', 'location', (ctx) => precheck(app, ctx.locationId, ctx.params.id));
 
     router.post('/api/invoices/:id/storno', 'location', async (ctx) => {
-      const r = stornoInvoice(app, ctx.locationId, ctx.params.id, { reason: str(ctx.body?.reason, 'Grund', { max: 300 }), actor: actorOf(ctx) });
+      const r = (await stornoInvoice(app, ctx.locationId, ctx.params.id, { reason: str(ctx.body?.reason, 'Grund', { max: 300 }), actor: actorOf(ctx) }));
       let send_error: string | undefined;
       let storno = r.storno;
       if (ctx.body?.send) {
@@ -287,114 +288,114 @@ export const invoicingModule: Module = {
           send_error = (e as Error).message;
         }
       }
-      return { storno: invoiceOut(app, storno), original: invoiceOut(app, r.original), ...(send_error ? { send_error } : {}) };
+      return { storno: (await invoiceOut(app, storno)), original: (await invoiceOut(app, r.original)), ...(send_error ? { send_error } : {}) };
     });
 
-    router.post('/api/invoices/:id/credit-note', 'location', (ctx) => {
-      const cn = createCreditNote(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, actorOf(ctx));
+    router.post('/api/invoices/:id/credit-note', 'location', async (ctx) => {
+      const cn = (await createCreditNote(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, actorOf(ctx)));
       return invoiceOut(app, cn);
     });
 
-    router.post('/api/invoices/:id/convert', 'location', (ctx) => {
+    router.post('/api/invoices/:id/convert', 'location', async (ctx) => {
       const t = ctx.body?.inv_type;
-      return invoiceOut(app, convertEstimate(app, ctx.locationId, ctx.params.id, actorOf(ctx), { inv_type: t === 'partial' || t === 'final' ? t : 'standard' }));
+      return invoiceOut(app, (await convertEstimate(app, ctx.locationId, ctx.params.id, actorOf(ctx), { inv_type: t === 'partial' || t === 'final' ? t : 'standard' })));
     });
 
-    router.get('/api/invoices/:id/payments', 'location', (ctx) => {
-      mustInvoice(app, ctx.locationId, ctx.params.id);
-      return db.all('SELECT * FROM invoice_payments WHERE invoice_id = ? AND location_id = ? ORDER BY created_at', ctx.params.id, ctx.locationId);
+    router.get('/api/invoices/:id/payments', 'location', async (ctx) => {
+      await mustInvoice(app, ctx.locationId, ctx.params.id);
+      return (await db.all('SELECT * FROM invoice_payments WHERE invoice_id = ? AND location_id = ? ORDER BY created_at', ctx.params.id, ctx.locationId));
     });
-    router.post('/api/invoices/:id/payments', 'location', (ctx) => {
-      const r = recordPayment(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, actorOf(ctx));
-      return { ...invoiceOut(app, r.invoice), payment_id: r.payment_id, paid: r.paid };
+    router.post('/api/invoices/:id/payments', 'location', async (ctx) => {
+      const r = (await recordPayment(app, ctx.locationId, ctx.params.id, ctx.body ?? {}, actorOf(ctx)));
+      return { ...(await invoiceOut(app, r.invoice)), payment_id: r.payment_id, paid: r.paid };
     });
-    router.post('/api/invoices/:id/payments/:pid/revert', 'location', (ctx) => invoiceOut(app, revertPayment(app, ctx.locationId, ctx.params.id, ctx.params.pid, actorOf(ctx), str(ctx.body?.reason, 'Grund', { max: 300 }))));
+    router.post('/api/invoices/:id/payments/:pid/revert', 'location', async (ctx) => invoiceOut(app, (await revertPayment(app, ctx.locationId, ctx.params.id, ctx.params.pid, actorOf(ctx), str(ctx.body?.reason, 'Grund', { max: 300 })))));
 
     // --- files ----------------------------------------------------------------------------------------------------------------------
-    router.get('/api/invoices/:id/pdf', 'location', (ctx) => {
-      const inv = mustInvoice(app, ctx.locationId, ctx.params.id);
-      const out = invoicePdfOf(app, inv);
+    router.get('/api/invoices/:id/pdf', 'location', async (ctx) => {
+      const inv = (await mustInvoice(app, ctx.locationId, ctx.params.id));
+      const out = (await invoicePdfOf(app, inv));
       return attachment(out.filename, 'application/pdf', out.pdf, ctx.query.get('download') !== '1');
     });
-    router.get('/api/invoices/:id/einvoice/check', 'location', (ctx) => {
-      const rep = einvoiceReport(app, mustInvoice(app, ctx.locationId, ctx.params.id), ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii');
+    router.get('/api/invoices/:id/einvoice/check', 'location', async (ctx) => {
+      const rep = (await einvoiceReport(app, (await mustInvoice(app, ctx.locationId, ctx.params.id)), ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii'));
       if (String(ctx.req.headers['x-pghl-lang'] ?? '') !== 'en') return rep;
       const PROBLEM_EN: Record<string, string> = {
-        'Absender: Name fehlt (Einstellungen → Sub-Account)': 'Sender: name is missing (Settings → Sub-account)',
-        'Absender: Straße fehlt – bitte unter Einstellungen → Rechnungen die Anschrift ergänzen': 'Sender: street is missing – please complete the address under Settings → Invoices',
-        'Absender: Postleitzahl fehlt (Einstellungen → Rechnungen)': 'Sender: postcode is missing (Settings → Invoices)',
-        'Absender: Ort fehlt (Einstellungen → Rechnungen)': 'Sender: city is missing (Settings → Invoices)',
-        'Absender: Steuernummer oder USt-IdNr. fehlt (Einstellungen → Rechnungen)': 'Sender: tax number or VAT ID is missing (Settings → Invoices)',
-        'Absender: Telefonnummer des Ansprechpartners fehlt (Pflicht bei XRechnung – Einstellungen → Rechnungen)': 'Sender: contact phone number is missing (mandatory for XRechnung – Settings → Invoices)',
-        'Absender: E-Mail des Ansprechpartners fehlt (Pflicht bei XRechnung – Einstellungen → Rechnungen)': 'Sender: contact email is missing (mandatory for XRechnung – Settings → Invoices)',
-        'Kunde: Name fehlt': 'Customer: name is missing',
-        'Kunde: Straße fehlt': 'Customer: street is missing',
-        'Kunde: Postleitzahl fehlt': 'Customer: postcode is missing',
-        'Kunde: Ort fehlt': 'Customer: city is missing',
-        'IBAN fehlt (Einstellungen → Rechnungen) – XRechnung braucht Zahlungsangaben': 'IBAN is missing (Settings → Invoices) – XRechnung requires payment details',
-        'Kunde: E-Mail-Adresse fehlt (elektronische Adresse des Empfängers ist Pflicht)': 'Customer: email address is missing (recipient electronic address is mandatory)',
+        'From: Name missing (Settings → Sub-account)': 'Sender: name is missing (Settings → Sub-account)',
+        'From: Street missing – please add the address under Settings → Invoices': 'Sender: street is missing – please complete the address under Settings → Invoices',
+        'From: Postcode missing (Settings → Invoices)': 'Sender: postcode is missing (Settings → Invoices)',
+        'From: Location missing (Settings → Invoices)': 'Sender: city is missing (Settings → Invoices)',
+        'From: Tax number or VAT number missing (Settings → Invoices)': 'Sender: tax number or VAT ID is missing (Settings → Invoices)',
+        'Sender: Contact person’s telephone number is missing (required for XRechnung – Settings → Invoices)': 'Sender: contact phone number is missing (mandatory for XRechnung – Settings → Invoices)',
+        'Sender: Contact person’s email address is missing (required for XRechnung – Settings → Invoices)': 'Sender: contact email is missing (mandatory for XRechnung – Settings → Invoices)',
+        'Customer: Name missing': 'Customer: name is missing',
+        'Customer: Street missing': 'Customer: street is missing',
+        'Customer: Postcode missing': 'Customer: postcode is missing',
+        'Customer: Location missing': 'Customer: city is missing',
+        'IBAN missing (Settings → Invoices) – XRechnung requires payment details': 'IBAN is missing (Settings → Invoices) – XRechnung requires payment details',
+        'Customer: Email address missing (the recipient’s email address is required)': 'Customer: email address is missing (recipient electronic address is mandatory)',
       };
       return { ...rep, problems: rep.problems.map((p: string) => PROBLEM_EN[p] ?? p) };
     });
-    router.get('/api/invoices/:id/xrechnung', 'location', (ctx) => {
-      const inv = mustInvoice(app, ctx.locationId, ctx.params.id);
-      const out = einvoiceOf(app, inv, ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii');
+    router.get('/api/invoices/:id/xrechnung', 'location', async (ctx) => {
+      const inv = (await mustInvoice(app, ctx.locationId, ctx.params.id));
+      const out = (await einvoiceOf(app, inv, ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii'));
       const actor = actorOf(ctx);
-      const doc = archiveEinvoice(app, inv, out, actor);
-      if (!doc.duplicate) invAudit(app, ctx.locationId, inv.id, 'einvoice.generated', `${out.syntax === 'ubl' ? 'UBL 2.1' : 'CII'} · SHA-256 ${doc.sha256.slice(0, 16)}… · Aufbewahrung bis ${doc.retention_until}`, actor);
+      const doc = (await archiveEinvoice(app, inv, out, actor));
+      if (!doc.duplicate) await invAudit(app, ctx.locationId, inv.id, 'einvoice.generated', `${out.syntax === 'ubl' ? 'UBL 2.1' : 'CII'} · SHA-256 ${doc.sha256.slice(0, 16)}… · Aufbewahrung bis ${doc.retention_until}`, actor);
       // format=json: the XML inside a JSON answer (MCP tools and API clients that only read JSON)
       if (ctx.query.get('format') === 'json') return { filename: out.filename, syntax: out.syntax, xml: out.xml, sha256: doc.sha256, retention_until: doc.retention_until, validation: { valid: out.validation.valid, errors: out.validation.errors, warnings: out.validation.warnings } };
       return attachment(out.filename, 'application/xml; charset=utf-8', out.xml, ctx.query.get('download') !== '1');
     });
-    router.get('/api/invoices/:id/documents', 'location', (ctx) => {
-      mustInvoice(app, ctx.locationId, ctx.params.id);
-      return db.all(
+    router.get('/api/invoices/:id/documents', 'location', async (ctx) => {
+      await mustInvoice(app, ctx.locationId, ctx.params.id);
+      return (await db.all(
         `SELECT d.id, d.kind, d.sha256, d.size, d.retention_until, d.created_at, a.name FROM invoice_documents d LEFT JOIN acc_documents a ON a.id = d.document_id WHERE d.invoice_id = ? AND d.location_id = ? ORDER BY d.created_at`,
         ctx.params.id,
         ctx.locationId,
-      );
+      ));
     });
-    router.get('/api/invoices/:id/documents/:docId/download', 'location', (ctx) => {
-      const d = db.get<any>(`SELECT d.*, a.name, a.mime FROM invoice_documents d JOIN acc_documents a ON a.id = d.document_id WHERE d.id = ? AND d.invoice_id = ? AND d.location_id = ?`, ctx.params.docId, ctx.params.id, ctx.locationId);
+    router.get('/api/invoices/:id/documents/:docId/download', 'location', async (ctx) => {
+      const d = (await db.get<any>(`SELECT d.*, a.name, a.mime FROM invoice_documents d JOIN acc_documents a ON a.id = d.document_id WHERE d.id = ? AND d.invoice_id = ? AND d.location_id = ?`, ctx.params.docId, ctx.params.id, ctx.locationId));
       if (!d) throw notFound();
       const path = archivedFile(app, { id: d.document_id, mime: d.mime });
-      if (!existsSync(path)) throw new HttpError(410, 'Die archivierte Datei fehlt auf dem Server');
+      if (!existsSync(path)) throw new HttpError(410, 'The archived file is missing from the server');
       return attachment(d.name, d.mime, readFileSync(path), false);
     });
 
     // --- trail and integrity ---------------------------------------------------------------------------------------------------------
-    router.get('/api/invoices/:id/audit', 'location', (ctx) => {
-      mustInvoice(app, ctx.locationId, ctx.params.id);
-      return db.all('SELECT id, at, actor, action, detail FROM invoice_audit WHERE invoice_id = ? AND location_id = ? ORDER BY at, rowid', ctx.params.id, ctx.locationId);
+    router.get('/api/invoices/:id/audit', 'location', async (ctx) => {
+      await mustInvoice(app, ctx.locationId, ctx.params.id);
+      return (await db.all('SELECT id, at, actor, action, detail FROM invoice_audit WHERE invoice_id = ? AND location_id = ? ORDER BY at, rowid', ctx.params.id, ctx.locationId));
     });
     router.get('/api/invoices/:id/verify', 'location', (ctx) => verifyInvoice(app, ctx.locationId, ctx.params.id));
 
     // --- VAT ID ---------------------------------------------------------------------------------------------------------------------
     router.post('/api/invoices/vat-check', 'location', async (ctx) => {
       const c = checkVatId(ctx.body?.vat_id);
-      const cfg = billingSettings(app, ctx.locationId);
+      const cfg = (await billingSettings(app, ctx.locationId));
       const out: Record<string, any> = { format_ok: c.valid, vat_id: c.normalized, country: c.country, ...(c.valid ? {} : { reason: c.reason }), vies: null, vies_enabled: !!cfg.vies_check };
       if (c.valid && cfg.vies_check) out.vies = await viesCheck(app, c.normalized);
       return out;
     });
 
     // --- settings: seller data, tax defaults and the number ranges ------------------------------------------------------------------------
-    const settingsOut = (loc: string) => ({
-      settings: billingSettings(app, loc),
-      ranges: Object.fromEntries(RANGE_KEYS.map((k) => [k, { label: RANGE_LABELS[k], ...rangeStatus(app, loc, k) }])),
+    const settingsOut = async (loc: string) => ({
+      settings: await billingSettings(app, loc),
+      ranges: Object.fromEntries(await Promise.all((await asyncMap(RANGE_KEYS, async (k) => [k, { label: RANGE_LABELS[k], ...(await rangeStatus(app, loc, k)) }])))),
       tax_modes: Object.entries(TAX_MODES).map(([key, m]) => ({ key, label: m.label, note: m.note, needs_buyer_vat: !!m.needsBuyerVat, needs_seller_vat: !!m.needsSellerVat })),
       units: Object.entries(UNITS).map(([code, label]) => ({ code, label })),
     });
     router.get('/api/invoice-settings', 'location', (ctx) => settingsOut(ctx.locationId));
-    router.put('/api/invoice-settings', 'location', (ctx) => {
+    router.put('/api/invoice-settings', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const patch = cleanInvoiceSettings(app, ctx.locationId, b);
-      db.tx(() => {
+      const patch = await cleanInvoiceSettings(app, ctx.locationId, b);
+      await db.tx(async () => {
         // counters first: a refused "next number" must not save the rest
-        if (b.ranges && typeof b.ranges === 'object') for (const key of RANGE_KEYS) if (b.ranges[key]?.next !== undefined && b.ranges[key].next !== '') setNextNumber(app, ctx.locationId, key, b.ranges[key].next);
+        if (b.ranges && typeof b.ranges === 'object') for (const key of RANGE_KEYS) if (b.ranges[key]?.next !== undefined && b.ranges[key].next !== '') await setNextNumber(app, ctx.locationId, key, b.ranges[key].next);
         if (Object.keys(patch).length) {
-          const cur = app.location(ctx.locationId)!;
-          db.update('locations', ctx.locationId, { settings: sealSettings(app, mergeSettings(cur.settings, { invoices: patch })).value });
+          const cur = (await app.location(ctx.locationId))!;
+          await db.update('locations', ctx.locationId, { settings: sealSettings(app, mergeSettings(cur.settings, { invoices: patch })).value });
         }
       });
       return settingsOut(ctx.locationId);

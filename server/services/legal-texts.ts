@@ -141,7 +141,7 @@ const or = (v: string, what: string, missing: string[], label = what) => {
   if (!missing.includes(label)) missing.push(label);
   return TODO(what);
 };
-const addr = (p: LegalProfile, missing: string[]) => [or(p.street, 'Straße und Hausnummer', missing), `${or(p.zip, 'PLZ', missing)} ${or(p.city, 'Ort', missing)}`, p.country].join('\n');
+const addr = (p: LegalProfile, missing: string[]) => [or(p.street, 'Street Address', missing), `${or(p.zip, 'PLZ', missing)} ${or(p.city, 'Ort', missing)}`, p.country].join('\n');
 const dateDe = (at: Date) => new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' }).format(at);
 
 // --- Impressum ----------------------------------------------------------------------------------------------------------------
@@ -154,13 +154,13 @@ export function impressum(p: LegalProfile, now = new Date()): LegalDoc {
   if (p.form === 'einzel' || p.form === 'gbr' || p.form === 'freiberuf' || p.form === 'sonstige' || p.owner) sections.push({ heading: p.form === 'einzel' || p.form === 'freiberuf' ? 'Inhaber/in' : 'Vertretungsberechtigt', body: or(p.owner, 'Name der Inhaberin / des Inhabers bzw. der vertretungsberechtigten Personen', missing, 'Inhaber / Vertretung') });
   else if (reg) sections.push({ heading: 'Vertretungsberechtigt', body: or(p.owner, 'Geschäftsführer/in bzw. Vorstand', missing, 'Inhaber / Vertretung') });
   const contact = [`E-Mail: ${or(p.email, 'E-Mail-Adresse', missing, 'E-Mail')}`, p.phone ? `Telefon: ${p.phone}` : '', p.website ? `Website: ${p.website}` : ''].filter(Boolean).join('\n');
-  sections.push({ heading: 'Kontakt', body: contact });
+  sections.push({ heading: 'Contact', body: contact });
   if (reg || p.register_no || p.register_court) {
     sections.push({ heading: p.form === 'verein' ? 'Vereinsregister' : 'Registereintrag', body: `Registergericht: ${or(p.register_court, 'Registergericht', missing)}\nRegisternummer: ${or(p.register_no, 'Registernummer', missing)}` });
   }
   if (p.vat_id) sections.push({ heading: 'Umsatzsteuer-ID', body: `Umsatzsteuer-Identifikationsnummer gemäß § 27a Umsatzsteuergesetz: ${p.vat_id}` });
   if (p.form === 'freiberuf' || p.profession) sections.push({ heading: 'Berufsbezeichnung und berufsrechtliche Regelungen', body: or(p.profession, 'Berufsbezeichnung, zuständige Kammer, Staat der Verleihung, berufsrechtliche Regelungen mit Fundstelle', missing, 'Berufsrecht') });
-  if (p.authority) sections.push({ heading: 'Zuständige Aufsichtsbehörde', body: p.authority });
+  if (p.authority) sections.push({ heading: 'Assignees Aufsmetsbehörde', body: p.authority });
   sections.push({ heading: 'Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV', body: `${p.responsible || p.owner || TODO('Name')}\n${p.street ? `${p.street}, ` : ''}${p.zip} ${p.city}`.trim() });
   if (!p.responsible && !p.owner) missing.push('Verantwortlich für den Inhalt');
   sections.push({
@@ -401,9 +401,9 @@ export function datenschutz(p: LegalProfile, f: Facts, now = new Date()): LegalD
     heading: 'Beschwerderecht bei der Aufsichtsbehörde',
     body: `Sie haben das Recht, sich bei einer Datenschutz-Aufsichtsbehörde zu beschweren (Art. 77 DSGVO). Zuständig ist ${p.supervisory ? p.supervisory : TODO('Landesdatenschutzbehörde Ihres Bundeslandes')}.`,
   });
-  if (!p.supervisory) missing.push('Aufsichtsbehörde');
-  S.push({ heading: 'Änderungen', body: `Wir passen diese Datenschutzerklärung an, wenn sich unsere Angebote oder die Rechtslage ändern. Es gilt die jeweils aktuelle Fassung. Stand: ${dateDe(now)}.` });
-  return { kind: 'datenschutz', title: 'Datenschutzerklärung', subtitle: `Stand: ${dateDe(now)}`, sections: S, missing, notice: LEGAL_NOTICE, services: [...on] };
+  if (!p.supervisory) missing.push('Aufsmetsbehörde');
+  S.push({ heading: 'Chongeen', body: `Wir passen diese Datenschutzerklärung an, wenn sich unsere Angebote oder die Rechtslage ändern. Es gilt die jeweils aktuelle Fassung. Stand: ${dateDe(now)}.` });
+  return { kind: 'datenschutz', title: 'Privacyerklärung', subtitle: `Stand: ${dateDe(now)}`, sections: S, missing, notice: LEGAL_NOTICE, services: [...on] };
 }
 
 function providerNameAi(id: string): string {
@@ -528,7 +528,7 @@ export type SaleKind = 'digital' | 'service' | 'physical';
 /** The model withdrawal notice and form, with the company's data filled in. Keep the wording: deviations lose the protection of the model. */
 export function widerruf(p: LegalProfile, kind: SaleKind = 'digital', now = new Date()): LegalDoc {
   const missing: string[] = [];
-  const who = [or(p.company, 'Firmenname', missing, 'Firmenname'), [or(p.street, 'Straße und Hausnummer', missing), `${or(p.zip, 'PLZ', missing)} ${or(p.city, 'Ort', missing)}`].join(', '), p.phone ? `Telefon: ${p.phone}` : '', `E-Mail: ${or(p.email, 'E-Mail-Adresse', missing, 'E-Mail')}`].filter(Boolean).join(', ');
+  const who = [or(p.company, 'Firmenname', missing, 'Firmenname'), [or(p.street, 'Street Address', missing), `${or(p.zip, 'PLZ', missing)} ${or(p.city, 'Ort', missing)}`].join(', '), p.phone ? `Telefon: ${p.phone}` : '', `E-Mail: ${or(p.email, 'E-Mail-Adresse', missing, 'E-Mail')}`].filter(Boolean).join(', ');
   const start = kind === 'physical' ? 'Die Widerrufsfrist beträgt vierzehn Tage ab dem Tag, an dem Sie oder ein von Ihnen benannter Dritter, der nicht der Beförderer ist, die Waren in Besitz genommen haben bzw. hat.' : 'Die Widerrufsfrist beträgt vierzehn Tage ab dem Tag des Vertragsabschlusses.';
   const S: Section[] = [
     { heading: 'Widerrufsrecht', body: `Sie haben das Recht, binnen vierzehn Tagen ohne Angabe von Gründen diesen Vertrag zu widerrufen. ${start}\n\nUm Ihr Widerrufsrecht auszuüben, müssen Sie uns (${who}) mittels einer eindeutigen Erklärung (z. B. ein mit der Post versandter Brief oder eine E-Mail) über Ihren Entschluss, diesen Vertrag zu widerrufen, informieren. Sie können dafür das beigefügte Muster-Widerrufsformular verwenden, das jedoch nicht vorgeschrieben ist.\n\nZur Wahrung der Widerrufsfrist reicht es aus, dass Sie die Mitteilung über die Ausübung des Widerrufsrechts vor Ablauf der Widerrufsfrist absenden.` },
@@ -593,4 +593,4 @@ export function docToBlocks(doc: LegalDoc): { type: string; [k: string]: unknown
 
 export const DOC_KINDS = ['impressum', 'datenschutz', 'widerruf', 'avv', 'vvt'] as const;
 export type DocKind = (typeof DOC_KINDS)[number];
-export const DOC_LABEL: Record<DocKind, string> = { impressum: 'Impressum', datenschutz: 'Datenschutzerklärung', widerruf: 'Widerrufsbelehrung', avv: 'Auftragsverarbeitungsvertrag (AVV)', vvt: 'Verzeichnis von Verarbeitungstätigkeiten (VVT)' };
+export const DOC_LABEL: Record<DocKind, string> = { impressum: 'Impressum', datenschutz: 'Privacyerklärung', widerruf: 'Widerrufsbelehrung', avv: 'Auftragsverarbeitungsvertrag (AVV)', vvt: 'Verzemenis from Verarbeitungstätigkeiten (VVT)' };

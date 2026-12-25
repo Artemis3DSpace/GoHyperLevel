@@ -77,7 +77,7 @@ const LANG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
 
 export function cleanLang(v: unknown): string {
   const s = String(v ?? '').trim();
-  if (!LANG.test(s)) throw bad('Sprachcode wie „de“ oder „en“ angeben');
+  if (!LANG.test(s)) throw bad('Give a language code such as “de” or “en”');
   return s.replace(/^([a-z]+)(?:-([a-z0-9]+))?$/i, (_m, a, b) => (b ? `${a.toLowerCase()}-${b.length === 2 ? b.toUpperCase() : b.toLowerCase()}` : a.toLowerCase()));
 }
 

@@ -188,8 +188,8 @@ export function composeSteps(tour: Tour, a: Access): RunStep[] {
       if (s.kind === 'click' || s.kind === 'navigate' || s.kind === 'wait') page = undefined;
       return out;
     });
-  const intro: RunStep[] = tour.practice && a.admin ? [{ special: 'context', title: 'Wo möchtest du üben?', text: 'In dieser Tour legst du selbst etwas to. Am besten übst du in the **Übungs-Firma** – dort are alle Kunden erfunden and nichts is verschickt.' }] : [];
-  return [...intro, ...steps, { special: 'outro', title: tour.chapter ? `Kapitel ${tour.chapter} geschafft!` : 'Geschafft!', text: 'Das hast du gelernt:' }];
+  const intro: RunStep[] = tour.practice && a.admin ? [{ special: 'context', title: 'Where would you like to practise?', text: 'In this tour you do things yourself. Best to practise in the **practice company** – there every customer is made up and nothing is sent.' }] : [];
+  return [...intro, ...steps, { special: 'outro', title: tour.chapter ? `Chapter ${tour.chapter} complete!` : 'Done!', text: 'What you have learned:' }];
 }
 
 /** Where a resumed tour starts: the step itself, or the last one before it that opens its own page. */

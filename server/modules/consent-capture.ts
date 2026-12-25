@@ -10,7 +10,7 @@ import { cleanProofUrl, dispatchDoi, grantConsent, metaOf, settingsOf, type Gran
  * registration, community sign-up, CSV import, API) – each records the yes with its source, text version and proof data and
  * starts the Double-Opt-in where the sub-account (or the form) wants it. They are registered on `app.services.consent`, the
  * callers use them with `?.` so the modules stay independent. A form only counts as consent when its owner says so
- * (form settings → `consent`): the old "ich stimme der Verarbeitung zu" box is not an opt-in for advertising.
+ * (form settings → `consent`): the old "I consent to the processing of my data" box is not an opt-in for advertising.
  */
 
 const truthy = (v: unknown): boolean => v === true || v === 1 || (typeof v === 'string' && /^(ja|yes|true|on|1|x)$/i.test(v.trim())) || (Array.isArray(v) && v.length > 0 && truthy(v[0]));
@@ -46,9 +46,9 @@ export const consentCaptureModule: Module = {
     const C = app.services.consent as Record<string, any> | undefined;
     if (!C) return;
 
-    const pageOnly = (v: unknown) => {
+    const pageOnly = async (v: unknown) => {
       try {
-        const u = new URL(String(v ?? ''), app.baseUrl());
+        const u = new URL(String(v ?? ''), (await app.baseUrl()));
         return /^https?:$/.test(u.protocol) ? `${u.origin}${u.pathname}` : '';
       } catch {
         return '';
@@ -56,19 +56,19 @@ export const consentCaptureModule: Module = {
     };
 
     /** The funnel a page URL belongs to (/p/<slug> on the app's host, or its own domain) – only of this sub-account. */
-    const funnelOf = (locationId: string, pageUrl: string): { id: string; name: string } | undefined => {
+    const funnelOf = async (locationId: string, pageUrl: string): Promise<{ id: string; name: string } | undefined> => {
       try {
-        const u = new URL(pageUrl, app.baseUrl());
+        const u = new URL(pageUrl, (await app.baseUrl()));
         const m = u.pathname.match(/^\/p\/([^/]+)/);
-        if (m && u.hostname === new URL(app.baseUrl()).hostname) return db.get<{ id: string; name: string }>('SELECT id, name FROM funnels WHERE slug = ? AND location_id = ?', m[1], locationId);
-        if (u.hostname !== new URL(app.baseUrl()).hostname) return db.get<{ id: string; name: string }>('SELECT id, name FROM funnels WHERE domain = ? AND location_id = ?', u.hostname.toLowerCase(), locationId);
+        if (m && u.hostname === new URL((await app.baseUrl())).hostname) return (await db.get<{ id: string; name: string }>('SELECT id, name FROM funnels WHERE slug = ? AND location_id = ?', m[1], locationId));
+        if (u.hostname !== new URL((await app.baseUrl())).hostname) return (await db.get<{ id: string; name: string }>('SELECT id, name FROM funnels WHERE domain = ? AND location_id = ?', u.hostname.toLowerCase(), locationId));
       } catch {
         /* not a URL */
       }
       return undefined;
     };
 
-    const wantsDoi = (locationId: string, source: DoiSource, own: 'inherit' | 'on' | 'off' = 'inherit') => (own === 'on' ? true : own === 'off' ? false : !!settingsOf(app, locationId).doi.sources[source]);
+    const wantsDoi = async (locationId: string, source: DoiSource, own: 'inherit' | 'on' | 'off' = 'inherit') => (own === 'on' ? true : own === 'off' ? false : !!(await settingsOf(app, locationId)).doi.sources[source]);
     const send = (r: GrantResult) => {
       if (r.doi && r.mailQueued) dispatchDoi(app, r.doi);
       return r;
@@ -85,7 +85,7 @@ export const consentCaptureModule: Module = {
 
     /** A form was submitted (forms.ts route): the consent field(s) of forms that collect an opt-in. */
     const captureForm = (ctx: Ctx, form: { id: string; name: string; location_id: string; fields: any[]; settings?: any }, res: { contactId?: string | null }) =>
-      guard(() => {
+      guard(async () => {
         const s = cleanFormConsent(form.settings?.consent);
         if (!s.marketing || !res.contactId) return;
         const consentFields = (form.fields ?? []).filter((f: any) => f?.type === 'consent');
@@ -94,31 +94,31 @@ export const consentCaptureModule: Module = {
         // Only an active yes counts: the consent field the visitor ticked – its label is the text that is stored.
         if (!field || !truthy(raw[field.name])) return;
         const text = String(field.label);
-        const page = pageOnly(raw._page);
-        const funnel = page ? funnelOf(form.location_id, page) : undefined;
-        const source: SourceInfo = funnel ? { kind: 'funnel', id: funnel.id, label: `${funnel.name} (Formular „${form.name}“)` } : { kind: 'form', id: form.id, label: form.name };
+        const page = (await pageOnly(raw._page));
+        const funnel = page ? (await funnelOf(form.location_id, page)) : undefined;
+        const source: SourceInfo = funnel ? { kind: 'funnel', id: funnel.id, label: `${funnel.name} (Form ‘${form.name}’)` } : { kind: 'form', id: form.id, label: form.name };
         const proofUrl = cleanProofUrl(page) || `${app.baseUrl()}/f/${form.id}`;
-        const contact = getContact(app, form.location_id, res.contactId);
+        const contact = (await getContact(app, form.location_id, res.contactId));
         if (!contact) return;
         const base = { locationId: form.location_id, contactId: contact.id, source, text: { key: `form:${form.id}:${field.id ?? field.name}`, text }, proofUrl, meta: metaOf(ctx), actor: 'contact' };
-        if (contact.email) send(grantConsent(app, { ...base, channel: 'email', purposes: s.purposes, doi: wantsDoi(form.location_id, funnel ? 'funnel' : 'form', s.doi) }));
-        for (const ch of s.channels) if (contact.phone) grantConsent(app, { ...base, channel: ch, purposes: ['marketing'], text: { key: `form:${form.id}:${field.id ?? field.name}:${ch}`, text } });
+        if (contact.email) send((await grantConsent(app, { ...base, channel: 'email', purposes: s.purposes, doi: (await wantsDoi(form.location_id, funnel ? 'funnel' : 'form', s.doi)) })));
+        for (const ch of s.channels) if (contact.phone) await grantConsent(app, { ...base, channel: ch, purposes: ['marketing'], text: { key: `form:${form.id}:${field.id ?? field.name}:${ch}`, text } });
       });
 
     /** Webinar registration page: consent text of the webinar, SMS reminder box. */
     const captureWebinar = (ctx: Ctx, w: { id: string; title: string; slug: string; location_id: string; settings: any }, r: { contact: Contact }, body: any) =>
-      guard(() => {
+      guard(async () => {
         const reg = w.settings?.registration ?? {};
         const base = { locationId: w.location_id, contactId: r.contact.id, source: { kind: 'webinar', id: w.id, label: w.title }, proofUrl: `${app.baseUrl()}/w/${w.slug}`, meta: metaOf(ctx), actor: 'contact' };
-        if (body?.consent === true && r.contact.email && reg.consent_text) send(grantConsent(app, { ...base, channel: 'email', purposes: ['webinar'], text: { key: `webinar:${w.id}:consent`, text: String(reg.consent_text) }, doi: wantsDoi(w.location_id, 'webinar') }));
-        if (body?.sms_consent === true && r.contact.phone && reg.sms_consent_text) grantConsent(app, { ...base, channel: 'sms', purposes: ['webinar'], text: { key: `webinar:${w.id}:sms`, text: String(reg.sms_consent_text) } });
+        if (body?.consent === true && r.contact.email && reg.consent_text) send((await grantConsent(app, { ...base, channel: 'email', purposes: ['webinar'], text: { key: `webinar:${w.id}:consent`, text: String(reg.consent_text) }, doi: (await wantsDoi(w.location_id, 'webinar')) })));
+        if (body?.sms_consent === true && r.contact.phone && reg.sms_consent_text) await grantConsent(app, { ...base, channel: 'sms', purposes: ['webinar'], text: { key: `webinar:${w.id}:sms`, text: String(reg.sms_consent_text) } });
       });
 
     /** Community join page: the consent box of the page. */
     const captureCommunity = (ctx: Ctx, g: { id: string; name: string; location_id: string }, page: { slug: string; consent_text?: string }, contact: Contact, body: any) =>
-      guard(() => {
+      guard(async () => {
         if (!truthy(body?.consent) || !page.consent_text?.trim() || !contact.email) return;
-        send(grantConsent(app, { locationId: g.location_id, contactId: contact.id, channel: 'email', purposes: ['community'], source: { kind: 'community', id: g.id, label: g.name }, text: { key: `community:${g.id}:consent`, text: page.consent_text }, proofUrl: `${app.baseUrl()}/c/${page.slug}`, meta: metaOf(ctx), actor: 'contact', doi: wantsDoi(g.location_id, 'community') }));
+        send((await grantConsent(app, { locationId: g.location_id, contactId: contact.id, channel: 'email', purposes: ['community'], source: { kind: 'community', id: g.id, label: g.name }, text: { key: `community:${g.id}:consent`, text: page.consent_text }, proofUrl: `${app.baseUrl()}/c/${page.slug}`, meta: metaOf(ctx), actor: 'contact', doi: (await wantsDoi(g.location_id, 'community')) })));
       });
 
     /**
@@ -126,23 +126,23 @@ export const consentCaptureModule: Module = {
      * with the source), confirmed (consent proven elsewhere, `note` says how) or doi (everybody gets the confirmation mail).
      */
     const importBatch = (locationId: string, contactIds: string[], o: { mode?: string; note?: string; label?: string; purposes?: string[]; actor?: string } = {}) =>
-      guard(() => {
+      guard(async () => {
         const mode = o.mode === 'confirmed' || o.mode === 'doi' ? o.mode : 'legacy';
         const label = o.label || 'CSV-Import';
         const source: SourceInfo = { kind: 'import', label };
         const purposes = (o.purposes?.length ? o.purposes : ['newsletter']).filter((p) => (CHANNEL_PURPOSES.email as string[]).includes(p));
         let n = 0;
-        db.tx(() => {
+        await db.tx(async () => {
           for (const cid of contactIds) {
-            const c = getContact(app, locationId, cid);
+            const c = (await getContact(app, locationId, cid));
             if (!c) continue;
             if (mode === 'legacy') {
               for (const ch of ['email', 'sms'] as const) {
                 if (!(ch === 'email' ? c.email : c.phone)) continue;
-                db.insert('consent_events', { id: newId(), location_id: locationId, contact_id: cid, channel: ch, purpose: '*', action: 'legacy', doi_required: 0, source_kind: 'import', source_id: '', source_label: label.slice(0, 200), text_digest: '', ip_net: '', ua_digest: '', proof_url: '', note: String(o.note || 'Import without consent proof (existing list)').slice(0, 1000), actor: o.actor ?? '', created_at: now() });
+                await db.insert('consent_events', { id: newId(), location_id: locationId, contact_id: cid, channel: ch, purpose: '*', action: 'legacy', doi_required: 0, source_kind: 'import', source_id: '', source_label: label.slice(0, 200), text_digest: '', ip_net: '', ua_digest: '', proof_url: '', note: String(o.note || 'Import without consent proof (existing list)').slice(0, 1000), actor: o.actor ?? '', created_at: now() });
               }
             } else if (c.email || mode === 'confirmed') {
-              grantConsent(app, { locationId, contactId: cid, channel: 'email', purposes, source, note: o.note || (mode === 'doi' ? 'Confirmation request via double opt-in (consent still pending)' : ''), actor: o.actor, doi: mode === 'doi' });
+              await grantConsent(app, { locationId, contactId: cid, channel: 'email', purposes, source, note: o.note || (mode === 'doi' ? 'Confirmation request via double opt-in (consent still pending)' : ''), actor: o.actor, doi: mode === 'doi' });
             }
             n++;
           }
@@ -152,17 +152,17 @@ export const consentCaptureModule: Module = {
 
     /** `consent` in the body of POST /api/contacts: `true`, or { channels, purposes, doi, text, proof_url, note }. */
     const captureApi = (ctx: Ctx, locationId: string, contactId: string, spec: unknown) =>
-      guard(() => {
+      guard(async () => {
         if (!spec) return;
         const o: any = typeof spec === 'object' ? spec : {};
         const purposes = (Array.isArray(o.purposes) && o.purposes.length ? o.purposes.map(String) : ['newsletter']).filter((p: string) => (CHANNEL_PURPOSES.email as string[]).includes(p));
         const channels: ConsentChannel[] = (Array.isArray(o.channels) && o.channels.length ? o.channels : ['email']).filter((c: unknown) => c === 'email' || c === 'sms' || c === 'whatsapp');
-        const contact = getContact(app, locationId, contactId);
+        const contact = (await getContact(app, locationId, contactId));
         if (!contact) return;
         for (const ch of channels) {
           if (!(ch === 'email' ? contact.email : contact.phone)) continue;
           send(
-            grantConsent(app, {
+            (await grantConsent(app, {
               locationId,
               contactId,
               channel: ch,
@@ -173,8 +173,8 @@ export const consentCaptureModule: Module = {
               note: String(o.note ?? 'Consent attested by the API caller').slice(0, 1000),
               meta: metaOf(ctx),
               actor: ctx.viaApiKey ? 'api' : (ctx.user?.id ?? ''),
-              doi: ch === 'email' && (typeof o.doi === 'boolean' ? o.doi : wantsDoi(locationId, 'api')),
-            }),
+              doi: ch === 'email' && (typeof o.doi === 'boolean' ? o.doi : (await wantsDoi(locationId, 'api'))),
+            })),
           );
         }
       });

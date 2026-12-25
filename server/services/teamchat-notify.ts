@@ -20,23 +20,23 @@ const preview = (m: MessageRow, fileCount: number) => {
   return (t || (fileCount ? '📎 Datei' : '')).slice(0, 160);
 };
 
-export function notifyMessage(app: App, ctx: Ctx, ch: ChannelRow, row: MessageRow, mentioned: string[], opts: { fileCount?: number } = {}) {
+export async function notifyMessage(app: App, ctx: Ctx, ch: ChannelRow, row: MessageRow, mentioned: string[], opts: { fileCount?: number } = {}) {
   const hub = hubOf(app);
-  const members = app.db.all<{ user_id: string; notify: string }>('SELECT user_id, notify FROM teamchat_members WHERE channel_id = ?', ch.id);
+  const members = (await app.db.all<{ user_id: string; notify: string }>('SELECT user_id, notify FROM teamchat_members WHERE channel_id = ?', ch.id));
   const mentions = new Set(mentioned);
   const prefs = new Map(members.map((m) => [m.user_id, m.notify]));
   const participants = new Set<string>();
   if (row.thread_id) {
-    for (const r of app.db.all<{ author_id: string | null }>('SELECT author_id FROM teamchat_messages WHERE id = ? OR thread_id = ?', row.thread_id, row.thread_id)) if (r.author_id) participants.add(r.author_id);
+    for (const r of (await app.db.all<{ author_id: string | null }>('SELECT author_id FROM teamchat_messages WHERE id = ? OR thread_id = ?', row.thread_id, row.thread_id))) if (r.author_id) participants.add(r.author_id);
   }
   const direct = ch.kind === 'dm' || ch.kind === 'group';
   const label = direct ? '' : `#${ch.name}`;
   const text = preview(row, opts.fileCount ?? 0);
   // Every mention also lands in the agents' event feed (modules/agent-events.ts) – an agent behind a key has no push.
   for (const uid of mentions) {
-    const u = uid === row.author_id ? undefined : userById(app, uid);
+    const u = uid === row.author_id ? undefined : (await userById(app, uid));
     if (u && mayChat(u, ch.location_id))
-      app.services.recordAgentEvent?.(ch.location_id, {
+      await app.services.recordAgentEvent?.(ch.location_id, {
         type: 'chat.mention',
         area: 'teamchat',
         userId: uid,
@@ -46,7 +46,7 @@ export function notifyMessage(app: App, ctx: Ctx, ch: ChannelRow, row: MessageRo
   const groups = new Map<string, { title: string; users: string[] }>();
   for (const uid of new Set([...members.map((m) => m.user_id), ...mentions])) {
     if (uid === row.author_id) continue;
-    const u = userById(app, uid);
+    const u = (await userById(app, uid));
     if (!u || !mayChat(u, ch.location_id)) continue;
     const pref = prefs.get(uid) || (direct ? 'all' : 'mentions');
     if (pref === 'none') continue;
@@ -62,8 +62,8 @@ export function notifyMessage(app: App, ctx: Ctx, ch: ChannelRow, row: MessageRo
   const url = `/app/team-chat/${ch.id}${row.thread_id ? `?thread=${row.thread_id}` : ''}`;
   const location = ch.location_id ?? ctx.locationId;
   for (const g of groups.values()) {
-    if (app.services.pushNotify) track(app, Promise.resolve(app.services.pushNotify({ userIds: g.users, kind: 'chat', title: g.title.slice(0, 120), body: text, url, tag: `chat:${ch.id}` })));
-    for (const uid of g.users) app.services.mobileFeed?.({ locationId: location, type: 'chat', area: '', userId: uid, title: g.title, body: text, link: url, ref: `chat:${row.id}:${uid}` });
+    if (app.services.pushNotify) track(app, Promise.resolve((await app.services.pushNotify({ userIds: g.users, kind: 'chat', title: g.title.slice(0, 120), body: text, url, tag: `chat:${ch.id}` }))));
+    for (const uid of g.users) await app.services.mobileFeed?.({ locationId: location, type: 'chat', area: '', userId: uid, title: g.title, body: text, link: url, ref: `chat:${row.id}:${uid}` });
   }
   if (ch.slack_mirror && ch.location_id && (ch.kind === 'public' || ch.kind === 'private')) track(app, mirrorToSlack(app, ch, row, text));
   return [...groups.values()].flatMap((g) => g.users);
@@ -72,7 +72,7 @@ export function notifyMessage(app: App, ctx: Ctx, ch: ChannelRow, row: MessageRo
 /** One-way copy to the Slack channel of the sub-account's Slack bridge (bot token or incoming webhook). */
 async function mirrorToSlack(app: App, ch: ChannelRow, row: MessageRow, text: string) {
   if (!ch.location_id || !text) return;
-  const a = getAccount(app, ch.location_id, 'slack');
+  const a = (await getAccount(app, ch.location_id, 'slack'));
   if (!a?.enabled) return;
   const f = channelFetch(app);
   const line = `*${slackEscape(row.author_name)}* in #${slackEscape(ch.name)}: ${slackEscape(text)}`;

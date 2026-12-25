@@ -1,3 +1,4 @@
+import { asyncForEach, asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Handler, type Route } from '../core/http.js';
 import { id, now, slugify } from '../core/util.js';
@@ -125,99 +126,99 @@ export const ticketEventsModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TICKET_TOOLS];
     registerPayPurpose(app, PURPOSE, {
-      settle: (_a, s, received) => settleOrder(app, s, received),
+      settle: async (_a, s, received) => (await settleOrder(app, s, received)),
       lapse: (_a, s) => cancelOrder(app, s.ref_id, 'cancelled'),
     });
     registerTriggers(app, TRIGGERS);
     app.onTick(() => void expireOrders(app));
 
     const publicUrl = (ev: TicketEventRow) => `${app.baseUrl()}/book/event/${ev.slug}`;
-    const out = (ev: TicketEventRow, withReport = false) => ({ ...ev, active: !!ev.active, url: publicUrl(ev), types: typesWithState(app, ev).map((t) => ({ ...t, active: !!t.active })), ...(withReport ? { report: report(app, ev) } : {}) });
-    const mine = (locationId: string, eventId: string) => {
-      const ev = eventOf(app, locationId, eventId);
+    const out = async (ev: TicketEventRow, withReport = false) => ({ ...ev, active: !!ev.active, url: publicUrl(ev), types: (await typesWithState(app, ev)).map((t) => ({ ...t, active: !!t.active })), ...(withReport ? { report: (await report(app, ev)) } : {}) });
+    const mine = async (locationId: string, eventId: string) => {
+      const ev = (await eventOf(app, locationId, eventId));
       if (!ev) throw notFound('Event not found');
       return ev;
     };
     const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
-    const slugFor = (raw: unknown, name: string, except = '') => {
+    const slugFor = async (raw: unknown, name: string, except = '') => {
       if (raw) {
         const s = String(raw).trim().toLowerCase();
         if (!SLUG.test(s)) throw bad('Slug: a–z, 0–9 and hyphen only (up to 60 characters)');
-        if (db.get('SELECT 1 FROM tix_events WHERE slug = ? AND id != ?', s, except)) throw new HttpError(409, 'This slug is already taken');
+        if ((await db.get('SELECT 1 FROM tix_events WHERE slug = ? AND id != ?', s, except))) throw new HttpError(409, 'This slug is already taken');
         return s;
       }
       const base = slugify(name).slice(0, 50);
       let s = base;
-      for (let i = 2; db.get('SELECT 1 FROM tix_events WHERE slug = ? AND id != ?', s, except); i++) s = `${base}-${i}`;
+      for (let i = 2; (await db.get('SELECT 1 FROM tix_events WHERE slug = ? AND id != ?', s, except)); i++) s = `${base}-${i}`;
       return s;
     };
 
     /** Sets the event's whole list of types: changes kept ones, adds new ones, removes the rest – unless they sold tickets. */
-    const saveTypes = (ev: TicketEventRow, list: unknown) => {
+    const saveTypes = async (ev: TicketEventRow, list: unknown) => {
       const types = cleanTypes(list, MIN_CENTS);
-      const existing = new Map(typesOf(app, ev.id).map((t) => [t.id, t]));
+      const existing = new Map((await typesOf(app, ev.id)).map((t) => [t.id, t]));
       const keep = new Set(types.map((t) => t.id).filter(Boolean));
       for (const old of existing.values()) {
         if (keep.has(old.id)) continue;
-        if (db.get('SELECT 1 FROM tix_tickets WHERE type_id = ? LIMIT 1', old.id)) throw new HttpError(409, `"${old.name}" already has tickets – please disable instead of deleting`);
-        db.run('DELETE FROM tix_types WHERE id = ?', old.id);
+        if ((await db.get('SELECT 1 FROM tix_tickets WHERE type_id = ? LIMIT 1', old.id))) throw new HttpError(409, `"${old.name}" already has tickets – please disable instead of deleting`);
+        await db.run('DELETE FROM tix_types WHERE id = ?', old.id);
       }
       const t0 = now();
-      types.forEach((t, position) => {
+      (await asyncForEach(types, async (t, position) => {
         const { id: tid, ...fields } = t;
         if (tid && !existing.has(tid)) throw bad('Unknown ticket type');
         // Sold tickets keep the price they were sold for (tix_tickets.price_cents); a new price applies to new orders.
-        if (tid) db.update('tix_types', tid, { ...fields, position, updated_at: t0 });
-        else db.insert('tix_types', { id: id(), event_id: ev.id, location_id: ev.location_id, ...fields, position, created_at: t0, updated_at: t0 });
-      });
+        if (tid) await db.update('tix_types', tid, { ...fields, position, updated_at: t0 });
+        else await db.insert('tix_types', { id: id(), event_id: ev.id, location_id: ev.location_id, ...fields, position, created_at: t0, updated_at: t0 });
+      }));
     };
 
-    router.get('/api/ticket-events', 'location', (ctx) => {
+    router.get('/api/ticket-events', 'location', async (ctx) => {
       const withReport = ctx.query.get('report') === '1';
-      const rows = db.all<TicketEventRow>('SELECT * FROM tix_events WHERE location_id = ? ORDER BY CASE WHEN starts_at >= ? THEN 0 ELSE 1 END, starts_at LIMIT 200', ctx.locationId, now());
-      return rows.map((ev) => out(ev, withReport));
+      const rows = (await db.all<TicketEventRow>('SELECT * FROM tix_events WHERE location_id = ? ORDER BY CASE WHEN starts_at >= ? THEN 0 ELSE 1 END, starts_at LIMIT 200', ctx.locationId, now()));
+      return (await asyncMap(rows, (ev) => out(ev, withReport)));
     });
-    router.get('/api/ticket-events/:id', 'location', (ctx) => out(mine(ctx.locationId, ctx.params.id), true));
-    router.post('/api/ticket-events', 'location', (ctx) => {
+    router.get('/api/ticket-events/:id', 'location', async (ctx) => out((await mine(ctx.locationId, ctx.params.id)), true));
+    router.post('/api/ticket-events', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const fields = cleanEvent(b);
       const t0 = now();
-      const ev = { id: id(), location_id: ctx.locationId, slug: slugFor(b.slug, fields.name!), currency: 'EUR', description: '', venue: '', ends_at: null, tax_rate: null, active: 1, ...fields, created_at: t0, updated_at: t0 } as TicketEventRow;
-      db.tx(() => {
-        db.insert('tix_events', ev);
-        if (b.types !== undefined) saveTypes(ev, b.types);
+      const ev = { id: id(), location_id: ctx.locationId, slug: (await slugFor(b.slug, fields.name!)), currency: 'EUR', description: '', venue: '', ends_at: null, tax_rate: null, active: 1, ...fields, created_at: t0, updated_at: t0 } as TicketEventRow;
+      await db.tx(async () => {
+        await db.insert('tix_events', ev);
+        if (b.types !== undefined) await saveTypes(ev, b.types);
       });
-      return out(eventOf(app, ctx.locationId, ev.id)!, true);
+      return out((await eventOf(app, ctx.locationId, ev.id))!, true);
     });
-    router.patch('/api/ticket-events/:id', 'location', (ctx) => {
-      const ev = mine(ctx.locationId, ctx.params.id);
+    router.patch('/api/ticket-events/:id', 'location', async (ctx) => {
+      const ev = (await mine(ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
       const fields = cleanEvent(b, true);
-      if (fields.currency && fields.currency !== ev.currency && db.get('SELECT 1 FROM tix_orders WHERE event_id = ? LIMIT 1', ev.id)) throw new HttpError(409, 'Currency can no longer be changed after the first orders');
+      if (fields.currency && fields.currency !== ev.currency && (await db.get('SELECT 1 FROM tix_orders WHERE event_id = ? LIMIT 1', ev.id))) throw new HttpError(409, 'Currency can no longer be changed after the first orders');
       const start = fields.starts_at ?? ev.starts_at;
       const end = fields.ends_at !== undefined ? fields.ends_at : ev.ends_at;
       if (end && Date.parse(end) < Date.parse(start)) throw bad('End date is before start date');
-      db.tx(() => {
-        db.update('tix_events', ev.id, { ...fields, ...(b.slug !== undefined ? { slug: slugFor(b.slug, fields.name ?? ev.name, ev.id) } : {}), updated_at: now() }, ctx.locationId);
-        if (b.types !== undefined) saveTypes(ev, b.types);
+      await db.tx(async () => {
+        await db.update('tix_events', ev.id, { ...fields, ...(b.slug !== undefined ? { slug: (await slugFor(b.slug, fields.name ?? ev.name, ev.id)) } : {}), updated_at: now() }, ctx.locationId);
+        if (b.types !== undefined) await saveTypes(ev, b.types);
       });
-      return out(eventOf(app, ctx.locationId, ev.id)!, true);
+      return out((await eventOf(app, ctx.locationId, ev.id))!, true);
     });
-    router.delete('/api/ticket-events/:id', 'location', (ctx) => {
-      const ev = mine(ctx.locationId, ctx.params.id);
-      if (db.get(`SELECT 1 FROM tix_tickets WHERE event_id = ? AND status IN ('held', 'valid') LIMIT 1`, ev.id)) throw new HttpError(409, 'This event already has tickets – please disable instead of deleting');
-      db.run('DELETE FROM tix_events WHERE id = ? AND location_id = ?', ev.id, ctx.locationId);
+    router.delete('/api/ticket-events/:id', 'location', async (ctx) => {
+      const ev = (await mine(ctx.locationId, ctx.params.id));
+      if ((await db.get(`SELECT 1 FROM tix_tickets WHERE event_id = ? AND status IN ('held', 'valid') LIMIT 1`, ev.id))) throw new HttpError(409, 'This event already has tickets – please disable instead of deleting');
+      await db.run('DELETE FROM tix_events WHERE id = ? AND location_id = ?', ev.id, ctx.locationId);
       return { ok: true };
     });
-    router.get('/api/ticket-events/:id/report', 'location', (ctx) => report(app, mine(ctx.locationId, ctx.params.id)));
-    router.get('/api/ticket-events/:id/tickets', 'location', (ctx) => {
-      const ev = mine(ctx.locationId, ctx.params.id);
-      const rows = db.all<any>(
+    router.get('/api/ticket-events/:id/report', 'location', async (ctx) => report(app, (await mine(ctx.locationId, ctx.params.id))));
+    router.get('/api/ticket-events/:id/tickets', 'location', async (ctx) => {
+      const ev = (await mine(ctx.locationId, ctx.params.id));
+      const rows = (await db.all<any>(
         `SELECT t.id, t.code, t.status, t.checked_in_at, t.price_cents, y.name AS type, o.name, o.email, o.created_at AS ordered_at
          FROM tix_tickets t JOIN tix_types y ON y.id = t.type_id JOIN tix_orders o ON o.id = t.order_id
          WHERE t.event_id = ? AND t.status = 'valid' ORDER BY o.name, y.position LIMIT 5000`,
         ev.id,
-      );
+      ));
       return { event_id: ev.id, tickets: rows };
     });
     router.post('/api/ticket-events/checkin', 'location', (ctx) => checkIn(app, ctx.locationId, str(ctx.body?.code, 'Code', { required: true, max: 300 }), ctx.user?.id ?? null));
@@ -244,13 +245,13 @@ export const ticketEventsModule: Module = {
     // DSGVO: orders are exported with the contact; erasing keeps the counts but removes name and e-mail.
     app.services.privacyExport = [
       ...(app.services.privacyExport ?? []),
-      (_a: App, loc: string, c: { id: string }) => ({
-        event_ticket_orders: db.all<any>('SELECT o.id, e.name AS event, o.status, o.total_cents, o.currency, o.created_at, o.paid_at FROM tix_orders o JOIN tix_events e ON e.id = o.event_id WHERE o.location_id = ? AND o.contact_id = ?', loc, c.id),
+      async (_a: App, loc: string, c: { id: string }) => ({
+        event_ticket_orders: (await db.all<any>('SELECT o.id, e.name AS event, o.status, o.total_cents, o.currency, o.created_at, o.paid_at FROM tix_orders o JOIN tix_events e ON e.id = o.event_id WHERE o.location_id = ? AND o.contact_id = ?', loc, c.id)),
       }),
     ];
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (_a: App, loc: string, c: { id: string }) => void db.run(`UPDATE tix_orders SET name = 'Gelöscht', email = '', contact_id = NULL WHERE location_id = ? AND contact_id = ?`, loc, c.id),
+      async (_a: App, loc: string, c: { id: string }) => void (await db.run(`UPDATE tix_orders SET name = 'Gelöscht', email = '', contact_id = NULL WHERE location_id = ? AND contact_id = ?`, loc, c.id)),
     ];
   },
 };

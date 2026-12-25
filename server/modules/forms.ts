@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { App, Module } from '../core/app.js';
@@ -27,7 +28,7 @@ const FILE_TYPES = /^(image\/(png|jpeg|gif|webp|heic)|application\/(pdf|zip|mswo
 
 export const DEFAULT_FIELDS: FormField[] = [
   { id: 'f1', type: 'text', label: 'First name', name: 'first_name', required: true },
-  { id: 'f2', type: 'text', label: 'Last name', name: 'last_name' },
+  { id: 'f2', type: 'text', label: 'Surname', name: 'last_name' },
   { id: 'f3', type: 'email', label: 'Email', name: 'email', required: true },
   { id: 'f4', type: 'phone', label: 'Phone', name: 'phone' },
   { id: 'f5', type: 'textarea', label: 'Message', name: 'message' },
@@ -37,30 +38,30 @@ export const DEFAULT_FIELDS: FormField[] = [
 const RESIZE_SCRIPT = `<script>new ResizeObserver(()=>parent.postMessage({pghlHeight:document.documentElement.scrollHeight},'*')).observe(document.body);</script>`;
 
 /** What the page needs beyond the form itself: the captcha's site key, the product behind a payment field, whether abandoned entries are wanted. */
-function runtimeOf(app: App, f: { id?: string; location_id: string; fields: FormField[]; settings?: any }): FormRuntime {
+async function runtimeOf(app: App, f: { id?: string; location_id: string; fields: FormField[]; settings?: any }): Promise<FormRuntime> {
   const rt: FormRuntime = {};
-  // The page reports half-typed e-mail/phone only while a workflow "Formular abgebrochen" listens (the server stores nothing otherwise).
+  // The page reports half-typed e-mail/phone only while a workflow "Form cancelled" listens (the server stores nothing otherwise).
   // (Looked up when the page is rendered, not each time a form is loaded.)
-  if (f.id) Object.defineProperty(rt, 'partial', { enumerable: true, get: () => !!app.services.formAbandonListening?.(f.location_id, f.id) });
+  if (f.id) rt.partial = !!(await app.services.formAbandonListening?.(f.location_id, f.id));
   if (f.settings?.captcha?.enabled) {
-    const keys = captchaKeys(app, f.location_id);
+    const keys = (await captchaKeys(app, f.location_id));
     if (keys) rt.captcha = { site_key: keys.site_key };
   }
   const pay = f.fields.find((x) => x.type === 'payment' && x.product_id);
-  if (pay && app.services.stripeKey?.(f.location_id)) {
-    const found = app.services.stripeBuy?.resolveProduct(pay.product_id);
+  if (pay && (await app.services.stripeKey?.(f.location_id))) {
+    const found = await app.services.stripeBuy?.resolveProduct(pay.product_id);
     if (found && found.p.location_id === f.location_id) {
-      const gross = app.services.stripeBuy.grossOf(found.p).gross as number;
+      const gross = (await app.services.stripeBuy.grossOf(found.p)).gross as number;
       rt.products = { [pay.product_id!]: { name: found.p.name, price: `${centsToMoney(gross, found.p.currency)}${found.p.recurring === 'month' ? ' / Monat' : found.p.recurring === 'year' ? ' / Jahr' : ''}` } };
     }
   }
   return rt;
 }
 
-export function getForm(app: App, formId: string) {
-  const f: any = parseJson(app.db.get('SELECT * FROM forms WHERE id = ?', formId), ['fields', 'settings']);
+export async function getForm(app: App, formId: string) {
+  const f: any = parseJson((await app.db.get('SELECT * FROM forms WHERE id = ?', formId)), ['fields', 'settings']);
   // Not part of the stored form (and not serialised): captcha key and product, for the page renderer.
-  if (f) Object.defineProperty(f, 'runtime', { value: runtimeOf(app, f), enumerable: false, writable: true, configurable: true });
+  if (f) Object.defineProperty(f, 'runtime', { value: (await runtimeOf(app, f)), enumerable: false, writable: true, configurable: true });
   return f;
 }
 
@@ -85,21 +86,21 @@ function formFileDir(app: App) {
   return join(app.config.dataDir, 'form-files');
 }
 
-function saveFormFile(app: App, form: any, submissionId: string, f: FormField, v: any, maxBytes = FILE_MAX): string {
+async function saveFormFile(app: App, form: any, submissionId: string, f: FormField, v: any, maxBytes = FILE_MAX): Promise<string> {
   // A signature arrives as a plain PNG data URL.
   if (typeof v === 'string' && v.startsWith('data:')) v = { name: 'unterschrift.png', data: v };
   const m = String(v?.data ?? '').match(/^data:([\w/+.-]+);base64,(.+)$/);
-  if (!m) throw bad(`„${f.label}“: Datei fehlt`);
-  if (!FILE_TYPES.test(m[1])) throw bad(`„${f.label}“: Dateityp nicht erlaubt (Bilder, PDF, Office, ZIP, TXT)`);
+  if (!m) throw bad(`“${f.label}”: File missing`);
+  if (!FILE_TYPES.test(m[1])) throw bad(`“${f.label}”: File type not permitted (images, PDF, Office, ZIP, TXT)`);
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > maxBytes) throw bad(`„${f.label}“: Datei größer als ${Math.round(maxBytes / 1024 / (maxBytes >= 1024 * 1024 ? 1024 : 1))} ${maxBytes >= 1024 * 1024 ? 'MB' : 'KB'}`);
   // The bytes must match the claimed type (an "image" that is really HTML is refused).
-  if (!contentMatches(m[1], buf)) throw bad(`„${f.label}“: Dateiinhalt passt nicht zum Dateityp`);
+  if (!contentMatches(m[1], buf)) throw bad(`“${f.label}”: File contents do not match the file type`);
   const name = String(v.name || 'datei').replace(/[\\/\r\n"]/g, '_').slice(0, 150);
   const row = { id: id(20), location_id: form.location_id, form_id: form.id, submission_id: submissionId, field: f.name, name, mime: m[1], size: buf.length, created_at: now() };
   mkdirSync(formFileDir(app), { recursive: true });
   writeFileSync(join(formFileDir(app), row.id + extFor(row.mime)), buf);
-  app.db.insert('form_files', row);
+  await app.db.insert('form_files', row);
   return `${app.baseUrl()}/api/form-files/${row.id}?locationId=${form.location_id}`;
 }
 
@@ -132,7 +133,7 @@ export function planSubmission(form: any, raw: Record<string, any>): Plan {
     }
     const v = raw[f.name];
     if (isEmpty(v)) {
-      if (f.required && f.type !== 'hidden') throw bad(`Bitte „${f.label}“ ausfüllen`);
+      if (f.required && f.type !== 'hidden') throw bad(`Please fill in ‘${f.label}’`);
       continue;
     }
     if (f.type === 'file' || f.type === 'signature' || f.type === 'hidden') continue;
@@ -146,7 +147,7 @@ const label = (f: FormField) => f.label || f.name;
 const asText = (v: string | string[]) => (Array.isArray(v) ? v.join(', ') : v);
 
 /** Writes a checked submission: files, contact, opportunity, the submission itself, notifications and events. */
-export function storeSubmission(app: App, plan: Plan, meta: { ip?: string } = {}) {
+export async function storeSubmission(app: App, plan: Plan, meta: { ip?: string } = {}) {
   const { form, raw, reached, cleaned, values, calculators, ending, pay } = plan;
   const s = form.settings ?? {};
   const subId = id();
@@ -160,9 +161,9 @@ export function storeSubmission(app: App, plan: Plan, meta: { ip?: string } = {}
     const list = f.type === 'file' ? (Array.isArray(v) ? v.slice(0, 5) : [v]) : [Array.isArray(v) ? v[0] : v];
     return n + list.reduce((m: number, x: any) => m + Math.floor((String(typeof x === 'string' ? x : (x?.data ?? '')).replace(/^data:[^,]*,/, '').length * 3) / 4), 0);
   }, 0);
-  if (incoming > 0) app.services.publicUploadGate?.(form.location_id, incoming);
+  if (incoming > 0) await app.services.publicUploadGate?.(form.location_id, incoming);
   // Fields mapped to a company, deal or custom object (modules/form-mapping.ts): checked now, written once the contact exists.
-  app.services.formMapping?.check(form, plan);
+  await app.services.formMapping?.check(form, plan);
   for (const f of reached) {
     if (['heading', 'page_break', 'payment'].includes(f.type)) continue;
     if (f.type === 'calculator') {
@@ -172,17 +173,17 @@ export function storeSubmission(app: App, plan: Plan, meta: { ip?: string } = {}
     const v = raw[f.name];
     if (isEmpty(v)) continue;
     if (f.type === 'file') {
-      answers[label(f)] = (Array.isArray(v) ? v.slice(0, 5) : [v]).map((x) => saveFormFile(app, form, subId, f, x)).join('\n');
+      answers[label(f)] = (await asyncMap((Array.isArray(v) ? v.slice(0, 5) : [v]), (x) => saveFormFile(app, form, subId, f, x))).join('\n');
       continue;
     }
     if (f.type === 'signature') {
-      answers[label(f)] = saveFormFile(app, form, subId, f, Array.isArray(v) ? v[0] : v, SIGNATURE_MAX);
+      answers[label(f)] = await saveFormFile(app, form, subId, f, Array.isArray(v) ? v[0] : v, SIGNATURE_MAX);
       continue;
     }
     const val = f.type === 'hidden' ? (Array.isArray(v) ? v.map(String) : String(v).slice(0, 10000)) : cleaned.get(f.id)!;
     answers[label(f)] = val;
     // Owner and lead source stay the team's (modules/form-mapping.ts): an older form that maps there skips them and says so.
-    if (isProtectedContactKey(f.name)) refused.push(`${label(f)}: Kontakt-Feld „${f.name}“ ist geschützt – nicht übernommen`);
+    if (isProtectedContactKey(f.name)) refused.push(`${label(f)}: The ‘${f.name}’ contact field is protected – not applied`);
     else if ((CONTACT_FIELDS as readonly string[]).includes(f.name) || f.name === 'name') contactInput[f.name] = asText(val);
     else if (f.name.startsWith('custom.')) contactInput.custom[f.name.slice(7)] = asText(val);
   }
@@ -198,25 +199,25 @@ export function storeSubmission(app: App, plan: Plan, meta: { ip?: string } = {}
   let payment: Record<string, any> | undefined;
   let payUrl: string | undefined;
   if (pay) {
-    const found = pay.product_id && app.services.stripeKey?.(form.location_id) ? app.services.stripeBuy?.resolveProduct(pay.product_id) : undefined;
+    const found = pay.product_id && (await app.services.stripeKey?.(form.location_id)) ? await app.services.stripeBuy?.resolveProduct(pay.product_id) : undefined;
     if (found && found.p.location_id === form.location_id) {
-      const gross = app.services.stripeBuy.grossOf(found.p).gross as number;
+      const gross = (await app.services.stripeBuy.grossOf(found.p)).gross as number;
       payment = { status: 'pending', product_id: found.p.id, product: found.p.name, amount_cents: gross, currency: found.p.currency };
-      answers[label(pay)] = `${found.p.name} – ${centsToMoney(gross, found.p.currency)} (Zahlung offen)`;
-    } else answers[label(pay)] = 'Zahlung nicht eingerichtet';
+      answers[label(pay)] = `${found.p.name} – ${centsToMoney(gross, found.p.currency)} (payment outstanding)`;
+    } else answers[label(pay)] = 'Payment not set up';
   }
   let contactId: string | null = null;
   let mapped: { dealHandled?: boolean; [k: string]: unknown } | undefined;
   const tags = [...(s.tags ?? []), ...(ending?.tag ? [ending.tag] : [])];
   if (contactInput.email || contactInput.phone || contactInput.first_name || contactInput.name) {
     // Public input: never changes a stored e-mail address or phone number (services/contacts.ts).
-    const { contact } = upsertContact(app, form.location_id, contactInput, { source: `Formular: ${form.name}`, tags, publicInput: true });
+    const { contact } = (await upsertContact(app, form.location_id, contactInput, { source: `Form: ${form.name}`, tags, publicInput: true }));
     contactId = contact.id;
-    logActivity(app, form.location_id, contact.id, 'form.submitted', `Formular „${form.name}“ ausgefüllt`, { answers });
-    mapped = app.services.formMapping?.apply(form, plan, contact.id);
+    await logActivity(app, form.location_id, contact.id, 'form.submitted', `Form ‘${form.name}’ completed`, { answers });
+    mapped = await app.services.formMapping?.apply(form, plan, contact.id);
     if (s.pipeline_id && !mapped?.dealHandled) {
       try {
-        createOpportunity(app, form.location_id, { pipeline_id: s.pipeline_id, stage_id: s.stage_id, contact_id: contact.id, source: `Formular: ${form.name}` });
+        await createOpportunity(app, form.location_id, { pipeline_id: s.pipeline_id, stage_id: s.stage_id, contact_id: contact.id, source: `Form: ${form.name}` });
       } catch (e) {
         console.warn('[forms] opportunity:', (e as Error).message);
       }
@@ -234,16 +235,16 @@ export function storeSubmission(app: App, plan: Plan, meta: { ip?: string } = {}
   }
   if (Number.isFinite(dur) && dur > 0) submissionMeta.duration_ms = Math.min(Math.round(dur), 24 * 3600_000);
   const sub = { id: subId, location_id: form.location_id, form_id: form.id, contact_id: contactId, data: answers, meta: submissionMeta, created_at: now() };
-  app.db.insert('form_submissions', sub);
+  await app.db.insert('form_submissions', sub);
   if (payment) {
-    const found = app.services.stripeBuy.resolveProduct(payment.product_id);
-    const key = app.services.stripeBuy.linkOf(payment.product_id)?.slug || payment.product_id;
+    const found = await app.services.stripeBuy.resolveProduct(payment.product_id);
+    const key = (await app.services.stripeBuy.linkOf(payment.product_id))?.slug || payment.product_id;
     const token = signToken(app, 'fs', { s: subId, l: form.location_id }, 24 * 3600_000);
     const email = contactInput.email ? `&email=${encodeURIComponent(String(contactInput.email))}` : '';
     payUrl = found ? `${app.baseUrl()}/buy/${encodeURIComponent(key)}?fs=${encodeURIComponent(token)}${email}` : undefined;
   }
   if (s.notify_team !== false) {
-    void notifyTeam(app, form.location_id, `Neue Anfrage: ${form.name}`, Object.entries(answers).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join('\n'), s.notify_email);
+    void notifyTeam(app, form.location_id, `New enquiry: ${form.name}`, Object.entries(answers).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join('\n'), s.notify_email);
   }
   app.events.emit(form.location_id, 'form.submitted', { contactId, formId: form.id, submission: sub, answers });
   if (scored) app.events.emit(form.location_id, 'form.scored', { contactId, formId: form.id, submissionId: subId, values: submissionMeta.score?.values ?? {}, ending: ending ? { title: ending.title, tag: ending.tag ?? '' } : null });
@@ -251,9 +252,9 @@ export function storeSubmission(app: App, plan: Plan, meta: { ip?: string } = {}
   return { ok: true as const, id: sub.id, contactId, ...(result ? { result } : {}), ...(payUrl ? { pay_url: payUrl } : {}) };
 }
 
-export function submitForm(app: App, form: any, raw: Record<string, any>, meta: { ip?: string } = {}) {
+export async function submitForm(app: App, form: any, raw: Record<string, any>, meta: { ip?: string } = {}) {
   if (raw._hp) return { ok: true as const, spam: true as const };
-  return storeSubmission(app, planSubmission(form, raw), meta);
+  return (await storeSubmission(app, planSubmission(form, raw), meta));
 }
 
 export const formsModule: Module = {
@@ -287,7 +288,10 @@ export const formsModule: Module = {
     // Form uploads (up to 5 MB per file) are larger than the 1 MB public default.
     app.services.bodyLimits = [...(app.services.bodyLimits ?? []), { match: (m: string, p: string) => m === 'POST' && /^\/api\/public\/forms\/[^/]+\/submit$/.test(p), bytes: 12 * 1024 * 1024 }];
     const { db, router } = app;
-    const productOk = (loc: string) => (pid: string) => !!db.get('SELECT id FROM products WHERE id = ? AND location_id = ?', pid, loc);
+    const productOk = async (loc: string) => {
+      const ids = new Set((await db.all<{ id: string }>('SELECT id FROM products WHERE location_id = ?', loc)).map((r) => r.id));
+      return (pid: string) => ids.has(pid);
+    };
     const withUrls = (f: any) => ({
       ...f,
       url: `${app.baseUrl()}/f/${f.id}`,
@@ -295,31 +299,31 @@ export const formsModule: Module = {
       theme: themeOf(f.settings),
       theme_warnings: contrastWarnings(themeOf(f.settings)),
     });
-    const mapInto = (loc: string, settings: Record<string, any>, fields: FormField[], lenient: boolean) => {
-      const m = app.services.formMapping?.clean(loc, settings.mapping, fields, { lenient, legacyPipeline: settings.pipeline_id, legacyStage: settings.stage_id });
+    const mapInto = async (loc: string, settings: Record<string, any>, fields: FormField[], lenient: boolean) => {
+      const m = (await app.services.formMapping?.clean(loc, settings.mapping, fields, { lenient, legacyPipeline: settings.pipeline_id, legacyStage: settings.stage_id }));
       if (m) settings.mapping = m;
       else delete settings.mapping;
     };
     const modeOf = (settings: any) => (settings?.mode === 'typeform' ? 'typeform' : 'classic');
 
-    router.get('/api/forms', 'location', (ctx) =>
+    router.get('/api/forms', 'location', async (ctx) =>
       parseRows(
-        db.all(`SELECT f.*, (SELECT COUNT(*) FROM form_submissions s WHERE s.form_id = f.id) AS submissions FROM forms f WHERE f.location_id = ? ORDER BY f.updated_at DESC`, ctx.locationId),
+        (await db.all(`SELECT f.*, (SELECT COUNT(*) FROM form_submissions s WHERE s.form_id = f.id) AS submissions FROM forms f WHERE f.location_id = ? ORDER BY f.updated_at DESC`, ctx.locationId)),
         ['fields', 'settings'],
       ).map(withUrls),
     );
-    router.get('/api/forms/:id', 'location', (ctx) => {
-      const f = getForm(app, ctx.params.id);
+    router.get('/api/forms/:id', 'location', async (ctx) => {
+      const f = (await getForm(app, ctx.params.id));
       if (!f || f.location_id !== ctx.locationId) throw notFound();
-      return { ...withUrls(f), capabilities: { captcha: !!captchaKeys(app, f.location_id), stripe: !!app.services.stripeKey?.(f.location_id) } };
+      return { ...withUrls(f), capabilities: { captcha: !!(await captchaKeys(app, f.location_id)), stripe: !!(await app.services.stripeKey?.(f.location_id)) } };
     });
-    router.post('/api/forms', 'location', (ctx) => {
+    router.post('/api/forms', 'location', async (ctx) => {
       const settingsIn = { submit_text: 'Submit', thank_you: 'Thank you! We will get back to you shortly.', tags: [], notify_team: true, ...(ctx.body.settings ?? {}) };
-      const fields = ctx.body.fields ? cleanFields(ctx.body.fields, { productOk: productOk(ctx.locationId), mode: modeOf(settingsIn) }) : DEFAULT_FIELDS;
+      const fields = ctx.body.fields ? cleanFields(ctx.body.fields, { productOk: await productOk(ctx.locationId), mode: modeOf(settingsIn) }) : DEFAULT_FIELDS;
       checkContactFields(fields);
       const settings = cleanFormSettings(settingsIn, fields);
       if (settings.theme !== undefined) settings.theme = cleanTheme(settings.theme);
-      if (settings.mapping !== undefined) mapInto(ctx.locationId, settings, fields, false);
+      if (settings.mapping !== undefined) await mapInto(ctx.locationId, settings, fields, false);
       const row = {
         id: id(),
         location_id: ctx.locationId,
@@ -330,18 +334,18 @@ export const formsModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('forms', row);
+      await db.insert('forms', row);
       return withUrls(row);
     });
-    router.patch('/api/forms/:id', 'location', (ctx) => {
-      const f = getForm(app, ctx.params.id);
+    router.patch('/api/forms/:id', 'location', async (ctx) => {
+      const f = (await getForm(app, ctx.params.id));
       if (!f || f.location_id !== ctx.locationId) throw notFound();
       const patch: Record<string, any> = { updated_at: now() };
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true });
       const mergedSettings = ctx.body.settings ? { ...f.settings, ...ctx.body.settings } : f.settings;
       let fields: FormField[] = f.fields;
       if (ctx.body.fields !== undefined) {
-        fields = cleanFields(ctx.body.fields, { productOk: productOk(ctx.locationId), mode: modeOf(mergedSettings) });
+        fields = cleanFields(ctx.body.fields, { productOk: await productOk(ctx.locationId), mode: modeOf(mergedSettings) });
         checkContactFields(fields);
         patch.fields = fields;
       } else if (ctx.body.settings?.mode !== undefined && modeOf(mergedSettings) !== modeOf(f.settings)) {
@@ -352,7 +356,7 @@ export const formsModule: Module = {
         const cleaned = cleanFormSettings(ctx.body.settings, fields);
         if (cleaned.theme !== undefined) cleaned.theme = cleanTheme(cleaned.theme, f.settings.theme);
         patch.settings = { ...f.settings, ...cleaned };
-        if (cleaned.captcha?.enabled && !captchaKeys(app, ctx.locationId)) throw bad('Zuerst Turnstile-Schlüssel eintragen (Formulare → Sicherheit)');
+        if (cleaned.captcha?.enabled && !(await captchaKeys(app, ctx.locationId))) throw bad('First, register turnstile keys (Forms → Security)');
       } else if (patch.fields && (f.settings.variables || f.settings.endings)) {
         cleanFormSettings({ variables: f.settings.variables, endings: f.settings.endings }, fields);
       }
@@ -360,30 +364,30 @@ export const formsModule: Module = {
       const mappingSent = !!ctx.body.settings && 'mapping' in ctx.body.settings;
       if ((patch.settings || patch.fields) && (mappingSent || f.settings.mapping)) {
         patch.settings = { ...(patch.settings ?? f.settings) };
-        mapInto(ctx.locationId, patch.settings, fields, !mappingSent);
+        await mapInto(ctx.locationId, patch.settings, fields, !mappingSent);
       }
-      db.update('forms', f.id, patch);
-      return { ...withUrls(getForm(app, f.id)), capabilities: { captcha: !!captchaKeys(app, f.location_id), stripe: !!app.services.stripeKey?.(f.location_id) } };
+      await db.update('forms', f.id, patch);
+      return { ...withUrls((await getForm(app, f.id))), capabilities: { captcha: !!(await captchaKeys(app, f.location_id)), stripe: !!(await app.services.stripeKey?.(f.location_id)) } };
     });
-    router.delete('/api/forms/:id', 'location', (ctx) => {
-      db.run('DELETE FROM forms WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/forms/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM forms WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
-    router.get('/api/forms/:id/submissions', 'location', (ctx) =>
+    router.get('/api/forms/:id/submissions', 'location', async (ctx) =>
       parseRows(
-        db.all(
+        (await db.all(
           `SELECT s.*, c.first_name, c.last_name, c.email FROM form_submissions s LEFT JOIN contacts c ON c.id = s.contact_id
            WHERE s.form_id = ? AND s.location_id = ? ORDER BY s.created_at DESC LIMIT 1000`,
           ctx.params.id,
           ctx.locationId,
-        ),
+        )),
         ['data', 'meta'],
       ),
     );
 
     // Uploaded files stay private: only team members of the sub-account can open them.
-    router.get('/api/form-files/:id', 'location', (ctx) => {
-      const row = db.get('SELECT * FROM form_files WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.get('/api/form-files/:id', 'location', async (ctx) => {
+      const row = (await db.get('SELECT * FROM form_files WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       const path = row && storedFile(app, row as any);
       if (!row || !path || !existsSync(path)) throw notFound();
       const inline = /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(row.mime);
@@ -401,9 +405,9 @@ export const formsModule: Module = {
       };
     });
 
-    router.get('/f/:id', 'public', (ctx) => {
-      const f = getForm(app, ctx.params.id);
-      if (!f) return html(messagePage('Nicht gefunden', 'Dieses Formular gibt es nicht.'), 404);
+    router.get('/f/:id', 'public', async (ctx) => {
+      const f = (await getForm(app, ctx.params.id));
+      if (!f) return html(messagePage('Not found', 'This form does not exist.'), 404);
       const embed = ctx.query.get('embed') === '1';
       const s = f.settings ?? {};
       const theme = themeOf(s);
@@ -418,7 +422,7 @@ export const formsModule: Module = {
     });
     router.post('/api/public/forms/:id/submit', 'public', async (ctx) => {
       if (rateLimited(ctx.ip)) throw new HttpError(429, 'Zu viele Anfragen');
-      const f = getForm(app, ctx.params.id);
+      const f = (await getForm(app, ctx.params.id));
       if (!f) throw notFound();
       const raw = ctx.body ?? {};
       let res;
@@ -426,14 +430,14 @@ export const formsModule: Module = {
       else {
         // Check everything first, then the captcha (its token can be used once), then write.
         const plan = planSubmission(f, raw);
-        const keys = f.settings?.captcha?.enabled ? captchaKeys(app, f.location_id) : null;
+        const keys = f.settings?.captcha?.enabled ? (await captchaKeys(app, f.location_id)) : null;
         if (keys) await verifyTurnstile(app, keys.secret, raw._ts, ctx.ip);
-        res = storeSubmission(app, plan, { ip: ctx.ip });
+        res = (await storeSubmission(app, plan, { ip: ctx.ip }));
       }
       // Where the lead came from (visit token, UTM of the page): attribution module, if present.
-      if ('contactId' in res && res.contactId) app.services.attribution?.capture(ctx, f.location_id, res.contactId, 'form', { attr: ctx.body?._attr, page: ctx.body?._page, referrer: ctx.body?._referrer, params: ctx.body });
+      if ('contactId' in res && res.contactId) await app.services.attribution?.capture(ctx, f.location_id, res.contactId, 'form', { attr: ctx.body?._attr, page: ctx.body?._page, referrer: ctx.body?._referrer, params: ctx.body });
       // Forms that collect an opt-in (settings.consent): the yes, its text version and proof data go into the consent ledger (modules/consent-capture.ts).
-      if ('contactId' in res && res.contactId) app.services.consent?.captureForm?.(ctx, f, res);
+      if ('contactId' in res && res.contactId) await app.services.consent?.captureForm?.(ctx, f, res);
       return res;
     });
   },

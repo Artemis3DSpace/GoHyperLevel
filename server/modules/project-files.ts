@@ -35,15 +35,15 @@ export function projectFilesCap(): number | null {
  * at most 500 characters. Throws a 400 with a German message otherwise.
  */
 export function cleanPath(v: unknown): string {
-  if (typeof v !== 'string' || !v.trim()) throw bad('path fehlt');
+  if (typeof v !== 'string' || !v.trim()) throw bad('path is missing');
   let p = v.normalize('NFC').trim().replace(/\\/g, '/');
   // eslint-disable-next-line no-control-regex
-  if (/[\x00-\x1f\x7f]/.test(p)) throw bad('path: Steuerzeichen sind nicht erlaubt');
-  if (/^[A-Za-z]:\//.test(p)) throw bad('path: bitte einen relativen Pfad angeben (ohne Laufwerk)');
+  if (/[\x00-\x1f\x7f]/.test(p)) throw bad('path: Control characters are not permitted');
+  if (/^[A-Za-z]:\//.test(p)) throw bad('path: please specify a relative path (without the drive letter)');
   p = p.replace(/^(\.\/|\/)+/, '').replace(/\/{2,}/g, '/');
   const parts = p.split('/');
-  if (!p || p.endsWith('/') || parts.some((s) => s === '' || s === '.' || s === '..')) throw bad(`path „${v.slice(0, 80)}“ ist ungültig (relativ, ohne „..“, nicht leer)`);
-  if (p.length > 500) throw bad('path ist zu lang (höchstens 500 Zeichen)');
+  if (!p || p.endsWith('/') || parts.some((s) => s === '' || s === '.' || s === '..')) throw bad(`The path “${v.slice(0, 80)}” is invalid (relative, without “..”, not empty)`);
+  if (p.length > 500) throw bad('The path is too long (maximum 500 characters)');
   return p;
 }
 
@@ -70,7 +70,7 @@ export function guessMime(path: string, text: boolean): string {
 const cleanMime = (v: unknown): string | null => {
   if (v === undefined || v === null || v === '') return null;
   const m = String(v).split(';')[0].trim().toLowerCase();
-  if (m.length > 100 || !/^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/.test(m)) throw bad(`mime „${String(v).slice(0, 60)}“ ist ungültig`);
+  if (m.length > 100 || !/^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/.test(m)) throw bad(`mime “${String(v).slice(0, 60)}” is invalid`);
   return m;
 };
 
@@ -104,29 +104,29 @@ interface Incoming {
 
 /** Checks a batch completely before anything is written: shape, paths, sizes, duplicates. */
 function parseBatch(list: unknown): Incoming[] {
-  if (!Array.isArray(list) || !list.length) throw bad('files: Liste mit mindestens einer Datei erwartet');
-  if (list.length > BATCH_MAX_FILES) throw new HttpError(413, `Höchstens ${BATCH_MAX_FILES} Dateien je Aufruf – bitte aufteilen`);
+  if (!Array.isArray(list) || !list.length) throw bad('files: A list containing at least one file is expected');
+  if (list.length > BATCH_MAX_FILES) throw new HttpError(413, `A maximum of ${BATCH_MAX_FILES} files per request – please split them up`);
   const seen = new Set<string>();
   let total = 0;
   return list.map((raw, i) => {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad(`files[${i}]: Objekt {path, content} oder {path, data} erwartet`);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad(`files[${i}]: Object {path, content} or {path, data} expected`);
     const f = raw as Record<string, unknown>;
     const path = cleanPath(f.path);
     if (seen.has(path)) throw bad(`files: ${path} kommt doppelt vor`);
     seen.add(path);
     const hasContent = typeof f.content === 'string';
     const hasData = typeof f.data === 'string';
-    if (hasContent === hasData) throw bad(`${path}: genau eines von content (Text) oder data (Base64) angeben`);
+    if (hasContent === hasData) throw bad(`${path}: Specify exactly one of ‘content’ (text) or ‘data’ (Base64)`);
     let buf: Buffer;
     if (hasContent) buf = Buffer.from(f.content as string, 'utf8');
     else {
       const b64 = (f.data as string).replace(/^data:[^,]*;base64,/, '').replace(/\s+/g, '');
-      if (!/^[A-Za-z0-9+/_-]*={0,2}$/.test(b64)) throw bad(`${path}: data ist kein gültiges Base64`);
+      if (!/^[A-Za-z0-9+/_-]*={0,2}$/.test(b64)) throw bad(`${path}: ‘data’ is not a valid Base64 string`);
       buf = Buffer.from(b64, 'base64');
     }
-    if (buf.length > FILE_MAX) throw new HttpError(413, `${path}: Datei größer als ${FILE_MAX / MB} MB`);
+    if (buf.length > FILE_MAX) throw new HttpError(413, `${path}: File larger than ${FILE_MAX / MB} MB`);
     total += buf.length;
-    if (total > BATCH_MAX_BYTES) throw new HttpError(413, `Mehr als ${BATCH_MAX_BYTES / MB} MB in einem Aufruf – bitte aufteilen`);
+    if (total > BATCH_MAX_BYTES) throw new HttpError(413, `More than ${BATCH_MAX_BYTES / MB} MB in a single call – please split it up`);
     const mime = cleanMime(f.mime) ?? guessMime(path, hasContent);
     return { path, mime, buf, sha256: createHash('sha256').update(buf).digest('hex') };
   });
@@ -135,36 +135,36 @@ function parseBatch(list: unknown): Incoming[] {
 const META = 'id, location_id, path, mime, size, sha256, source, created_at, updated_at';
 
 /** Stores a batch (upsert by path). Unchanged files (same bytes and type) are left alone. */
-export function saveProjectFiles(app: App, locationId: string, list: unknown, source: unknown) {
+export async function saveProjectFiles(app: App, locationId: string, list: unknown, source: unknown) {
   const { db } = app;
   const files = parseBatch(list);
   const src = str(source, 'source', { max: 60 }) || 'upload';
   const current = new Map<string, { id: string; size: number; sha256: string; mime: string }>();
   for (const f of files) {
-    const row = db.get<{ id: string; size: number; sha256: string; mime: string }>('SELECT id, size, sha256, mime FROM project_files WHERE location_id = ? AND path = ?', locationId, f.path);
+    const row = (await db.get<{ id: string; size: number; sha256: string; mime: string }>('SELECT id, size, sha256, mime FROM project_files WHERE location_id = ? AND path = ?', locationId, f.path));
     if (row) current.set(f.path, row);
   }
   // Only what grows counts against the caps.
   const growth = files.reduce((n, f) => n + f.buf.length - (current.get(f.path)?.size ?? 0), 0);
   if (growth > 0) {
     const cap = projectFilesCap();
-    const used = Number(db.get<{ n: number }>('SELECT COALESCE(SUM(size), 0) AS n FROM project_files WHERE location_id = ?', locationId)?.n ?? 0);
-    if (cap !== null && used + growth > cap) throw new HttpError(413, `Der Speicher für Projektdateien dieses Sub-Accounts ist voll (${Math.round(cap / MB)} MB) – alte Dateien löschen oder das Limit erhöhen (PGHL_PROJECT_FILES_MB)`);
-    app.services.storageGate?.(locationId, growth);
+    const used = Number((await db.get<{ n: number }>('SELECT COALESCE(SUM(size), 0) AS n FROM project_files WHERE location_id = ?', locationId))?.n ?? 0);
+    if (cap !== null && used + growth > cap) throw new HttpError(413, `The storage space for this sub-account’s project files is full (${Math.round(cap / MB)} MB) – delete old files or increase the limit (PGHL_PROJECT_FILES_MB)`);
+    await app.services.storageGate?.(locationId, growth);
   }
   const out: { id: string; path: string; size: number; sha256: string; status: 'created' | 'updated' | 'unchanged' }[] = [];
   const at = now();
-  db.tx(() => {
+  await db.tx(async () => {
     for (const f of files) {
       const cur = current.get(f.path);
       if (cur && cur.sha256 === f.sha256 && cur.mime === f.mime) {
         out.push({ id: cur.id, path: f.path, size: f.buf.length, sha256: f.sha256, status: 'unchanged' });
       } else if (cur) {
-        db.run('UPDATE project_files SET mime = ?, size = ?, sha256 = ?, source = ?, data = ?, updated_at = ? WHERE id = ?', f.mime, f.buf.length, f.sha256, src, f.buf, at, cur.id);
+        await db.run('UPDATE project_files SET mime = ?, size = ?, sha256 = ?, source = ?, data = ?, updated_at = ? WHERE id = ?', f.mime, f.buf.length, f.sha256, src, f.buf, at, cur.id);
         out.push({ id: cur.id, path: f.path, size: f.buf.length, sha256: f.sha256, status: 'updated' });
       } else {
         const fid = id();
-        db.run('INSERT INTO project_files (id, location_id, path, mime, size, sha256, source, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', fid, locationId, f.path, f.mime, f.buf.length, f.sha256, src, f.buf, at, at);
+        await db.run('INSERT INTO project_files (id, location_id, path, mime, size, sha256, source, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', fid, locationId, f.path, f.mime, f.buf.length, f.sha256, src, f.buf, at, at);
         out.push({ id: fid, path: f.path, size: f.buf.length, sha256: f.sha256, status: 'created' });
       }
     }
@@ -273,34 +273,34 @@ export const projectFilesModule: Module = {
   register(app) {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
-    app.services.saveProjectFiles = (locationId: string, files: unknown, source?: string) => saveProjectFiles(app, locationId, files, source);
+    app.services.saveProjectFiles = async (locationId: string, files: unknown, source?: string) => (await saveProjectFiles(app, locationId, files, source));
     // A full batch is 25 MB of files; as JSON with Base64 it grows by a third.
     app.services.bodyLimits = [...(app.services.bodyLimits ?? []), { match: (m: string, p: string) => m === 'POST' && p === '/api/project-files', bytes: Math.ceil(BATCH_MAX_BYTES * 1.4) + MB }];
 
-    const own = (ctx: Ctx) => {
-      const row = db.get(`SELECT ${META} FROM project_files WHERE id = ? AND location_id = ?`, ctx.params.id, ctx.locationId);
-      if (!row) throw notFound('Datei nicht gefunden');
+    const own = async (ctx: Ctx) => {
+      const row = (await db.get(`SELECT ${META} FROM project_files WHERE id = ? AND location_id = ?`, ctx.params.id, ctx.locationId));
+      if (!row) throw notFound('File not found');
       return row;
     };
 
-    router.post('/api/project-files', 'location', (ctx) => saveProjectFiles(app, ctx.locationId, ctx.body?.files, ctx.body?.source));
-    router.get('/api/project-files', 'location', (ctx) => {
+    router.post('/api/project-files', 'location', async (ctx) => (await saveProjectFiles(app, ctx.locationId, ctx.body?.files, ctx.body?.source)));
+    router.get('/api/project-files', 'location', async (ctx) => {
       const prefix = (ctx.query.get('prefix') ?? '').slice(0, 500);
       const esc = prefix.replace(/[\\%_]/g, (c) => `\\${c}`);
-      const files = db.all(`SELECT ${META} FROM project_files WHERE location_id = ? AND path LIKE ? ESCAPE '\\' ORDER BY path LIMIT 5000`, ctx.locationId, `${esc}%`);
-      const total = db.get<{ n: number; bytes: number }>('SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM project_files WHERE location_id = ?', ctx.locationId);
+      const files = (await db.all(`SELECT ${META} FROM project_files WHERE location_id = ? AND path LIKE ? ESCAPE '\\' ORDER BY path LIMIT 5000`, ctx.locationId, `${esc}%`));
+      const total = (await db.get<{ n: number; bytes: number }>('SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM project_files WHERE location_id = ?', ctx.locationId));
       return { files, total: Number(total?.n ?? 0), bytes: Number(total?.bytes ?? 0), limit_bytes: projectFilesCap() };
     });
-    router.get('/api/project-files/:id', 'location', (ctx) => {
-      const row = own(ctx);
-      const data = db.get<{ data: Uint8Array }>('SELECT data FROM project_files WHERE id = ?', row.id)!.data;
+    router.get('/api/project-files/:id', 'location', async (ctx) => {
+      const row = (await own(ctx));
+      const data = (await db.get<{ data: Uint8Array }>('SELECT data FROM project_files WHERE id = ?', row.id))!.data;
       const text = isText(row.mime, data);
       return { ...row, text, content: text && data.length <= INLINE_MAX ? Buffer.from(data).toString('utf8') : null };
     });
-    router.get('/api/project-files/:id/raw', 'location', (ctx) => {
-      const row = own(ctx);
-      const data = db.get<{ data: Uint8Array }>('SELECT data FROM project_files WHERE id = ?', row.id)!.data;
-      writeAudit(app, { ctx, action: 'export:project-files', route: 'GET /api/project-files/:id/raw', entityId: row.id, summary: String(row.path).slice(0, 200) });
+    router.get('/api/project-files/:id/raw', 'location', async (ctx) => {
+      const row = (await own(ctx));
+      const data = (await db.get<{ data: Uint8Array }>('SELECT data FROM project_files WHERE id = ?', row.id))!.data;
+      await writeAudit(app, { ctx, action: 'export:project-files', route: 'GET /api/project-files/:id/raw', entityId: row.id, summary: String(row.path).slice(0, 200) });
       return {
         __raw: true,
         status: 200,
@@ -314,9 +314,9 @@ export const projectFilesModule: Module = {
         body: Buffer.from(data),
       };
     });
-    router.delete('/api/project-files/:id', 'location', (ctx) => {
-      const row = own(ctx);
-      db.run('DELETE FROM project_files WHERE id = ? AND location_id = ?', row.id, ctx.locationId);
+    router.delete('/api/project-files/:id', 'location', async (ctx) => {
+      const row = (await own(ctx));
+      await db.run('DELETE FROM project_files WHERE id = ? AND location_id = ?', row.id, ctx.locationId);
       return { ok: true, id: row.id, name: row.path };
     });
   },

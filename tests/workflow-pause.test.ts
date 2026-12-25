@@ -8,7 +8,7 @@ let t: T;
 beforeAll(async () => {
   t = await newApp();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const tag = (name: string, extra: Record<string, unknown> = {}) => ({ type: 'add_tag', tags: [name], ...extra });
 
@@ -16,8 +16,8 @@ describe('the engine skips paused steps', () => {
   it('skips a paused action with a log entry and goes on with the next step', async () => {
     const { run, log, contact } = await runWorkflow(t, [tag('eins'), tag('zwei', { disabled: true }), tag('drei')]);
     expect(run.status).toBe('completed');
-    expect(contactOf(t, contact.id).tags).toEqual(expect.arrayContaining(['eins', 'drei']));
-    expect(contactOf(t, contact.id).tags).not.toContain('zwei');
+    expect((await contactOf(t, contact.id)).tags).toEqual(expect.arrayContaining(['eins', 'drei']));
+    expect((await contactOf(t, contact.id)).tags).not.toContain('zwei');
     const skipped = log.filter((l) => l.skipped);
     expect(skipped).toHaveLength(1);
     expect(skipped[0]).toMatchObject({ type: 'add_tag', result: PAUSED_RESULT, skipped: true });
@@ -32,7 +32,7 @@ describe('the engine skips paused steps', () => {
     ];
     const { run, log, contact } = await runWorkflow(t, steps);
     expect(run.status).toBe('completed');
-    const tags = contactOf(t, contact.id).tags;
+    const tags = (await contactOf(t, contact.id)).tags;
     expect(tags).toContain('danach');
     for (const x of ['ja', 'nein', 'schleife']) expect(tags).not.toContain(x);
     expect(log.filter((l) => l.skipped).map((l) => l.type)).toEqual(['if', 'loop']);
@@ -42,7 +42,7 @@ describe('the engine skips paused steps', () => {
     const { run, log, contact } = await runWorkflow(t, [{ type: 'wait', amount: 2, unit: 'days', disabled: true }, { type: 'end', disabled: true }, tag('weiter')]);
     expect(run.status).toBe('completed');
     expect(run.next_run_at).toBeNull();
-    expect(contactOf(t, contact.id).tags).toContain('weiter');
+    expect((await contactOf(t, contact.id)).tags).toContain('weiter');
     expect(log.filter((l) => l.skipped)).toHaveLength(2);
   });
 
@@ -55,7 +55,7 @@ describe('the engine skips paused steps', () => {
     ];
     const { run, log, contact } = await runWorkflow(t, steps);
     expect(run.status).toBe('completed');
-    const tags = contactOf(t, contact.id).tags;
+    const tags = (await contactOf(t, contact.id)).tags;
     expect(tags).toContain('nach-ziel');
     expect(tags).not.toContain('ziel');
     expect(tags).not.toContain('uebersprungen');
@@ -65,8 +65,8 @@ describe('the engine skips paused steps', () => {
   it('paused steps inside a lane are skipped while the rest of the lane runs', async () => {
     const steps = [{ type: 'if', conditions: [{ field: 'tag', op: 'not_has', value: 'nie' }], match: 'all', then: [tag('a', { disabled: true }), tag('b')], else: [] }];
     const { log, contact } = await runWorkflow(t, steps);
-    expect(contactOf(t, contact.id).tags).toEqual(expect.arrayContaining(['b']));
-    expect(contactOf(t, contact.id).tags).not.toContain('a');
+    expect((await contactOf(t, contact.id)).tags).toEqual(expect.arrayContaining(['b']));
+    expect((await contactOf(t, contact.id)).tags).not.toContain('a');
     expect(log.filter((l) => l.skipped)).toHaveLength(1);
   });
 });

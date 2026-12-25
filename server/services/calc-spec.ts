@@ -137,7 +137,7 @@ const EURM = '€/month';
 const PCT = '%';
 
 const PLAN: ObjNode = obj('Plan / tier', {
-  name: text('Standard', 'Plan name (e.g. Solo, Team, Agency Pro)', 60),
+  name: text('Default', 'Plan name (e.g. Solo, Team, Agency Pro)', 60),
   mix: num(100, 'Share of customers on this plan; all plan shares are scaled to 100 %', { unit: PCT, max: 100 }),
   base_price: num(49, 'Flat price per customer and month (band price, not per seat)', { unit: EURM, max: 1_000_000 }),
   included_units: num(0, 'Units included in the base price (locations, seats or customer accounts)', { max: 1_000_000 }),
@@ -149,7 +149,7 @@ const PLAN: ObjNode = obj('Plan / tier', {
   extra_cost: num(0, 'Extra variable cost per customer of this plan (e.g. white-label app)', { unit: EURM, max: 1_000_000 }),
   note: text('', 'Note for the plan (e.g. “2–99 users”, “up to 5 clients”)', 120),
 });
-const DEFAULT_PLAN = { name: 'Standard', mix: 100, base_price: 49, included_units: 0, unit_price: 0, cap: 0, setup_fee: 0, users: 1, avg_units: 0, extra_cost: 0, note: '' };
+const DEFAULT_PLAN = { name: 'Default', mix: 100, base_price: 49, included_units: 0, unit_price: 0, cap: 0, setup_fee: 0, users: 1, avg_units: 0, extra_cost: 0, note: '' };
 
 const costLine = (what: string, c: number, u: number, n: number): ObjNode =>
   obj(what, {

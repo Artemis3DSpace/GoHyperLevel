@@ -12,10 +12,10 @@ beforeAll(async () => {
   anna = (await t.api.post('/api/contacts', { first_name: 'Anna', last_name: 'Alt', email: 'anna@example.com' })).data;
   ben = (await t.api.post('/api/contacts', { first_name: 'Ben', email: 'ben@example.com' })).data;
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
-const until = async (fn: () => boolean) => {
-  for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 20));
+const until = async (fn: () => boolean | Promise<boolean>) => {
+  for (let i = 0; i < 100 && !(await fn()); i++) await new Promise((r) => setTimeout(r, 20));
 };
 
 describe('notes plus', () => {
@@ -56,7 +56,7 @@ describe('notes plus', () => {
     const undoId = r.headers.get('x-undo-id');
     expect(undoId).toBeTruthy();
     expect((await t.api.post(`/api/undo/${undoId}`, {})).status).toBe(200);
-    expect(t.app.db.get('SELECT body, pinned, color FROM notes WHERE id = ?', note.id)).toMatchObject({ pinned: 1, color: 'yellow' });
+    expect((await t.app.db.get('SELECT body, pinned, color FROM notes WHERE id = ?', note.id))).toMatchObject({ pinned: 1, color: 'yellow' });
     expect((await t.api.patch('/api/notes/nope', { body: 'x' })).status).toBe(404);
   });
 
@@ -65,8 +65,8 @@ describe('notes plus', () => {
     expect(wf.status, JSON.stringify(wf.data)).toBe(200);
     await t.api.patch(`/api/workflows/${wf.data.id}`, { status: 'active' });
     expect((await t.api.post(`/api/workflows/${wf.data.id}/enroll`, { contact_ids: [ben.id] })).status).toBe(200);
-    await until(() => !!t.app.db.get(`SELECT 1 FROM notes WHERE contact_id = ? AND color = 'red'`, ben.id));
-    expect(t.app.db.get(`SELECT title, color, pinned, user_id FROM notes WHERE contact_id = ? AND body LIKE 'Automatisch%'`, ben.id)).toEqual({ title: 'Von Ben', color: 'red', pinned: 1, user_id: null });
+    await until(async () => !!(await t.app.db.get(`SELECT 1 FROM notes WHERE contact_id = ? AND color = 'red'`, ben.id)));
+    expect((await t.app.db.get(`SELECT title, color, pinned, user_id FROM notes WHERE contact_id = ? AND body LIKE 'Automatisch%'`, ben.id))).toEqual({ title: 'Von Ben', color: 'red', pinned: 1, user_id: null });
   });
 
   it("never shows or changes another sub-account's notes", async () => {

@@ -257,8 +257,8 @@ export function createFake() {
     let body: any = undefined;
     if (typeof init.body === 'string') body = headers['content-type']?.includes('x-www-form-urlencoded') ? Object.fromEntries(new URLSearchParams(init.body)) : JSON.parse(init.body);
     reqs.push({ url: url.href, method, headers, body });
-    if (url.host.endsWith('googleapis.com') || url.host === 'accounts.google.com') return google(url, method, headers, body);
-    if (url.host === 'login.microsoftonline.com' || url.host === 'graph.microsoft.com') return microsoft(url, method, headers, body);
+    if (url.host.endsWith('googleapis.com') || url.host === 'accounts.google.com') return (await google(url, method, headers, body));
+    if (url.host === 'login.microsoftonline.com' || url.host === 'graph.microsoft.com') return (await microsoft(url, method, headers, body));
     throw new Error(`unexpected request to ${url.href}`);
   }) as unknown as typeof globalThis.fetch;
 

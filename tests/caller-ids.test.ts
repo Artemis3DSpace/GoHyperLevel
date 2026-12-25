@@ -45,7 +45,7 @@ beforeAll(async () => {
   await t.api.put('/api/telephony/settings', { account_sid: SID, auth_token: TOKEN, numbers: TWILIO_NUMBER, forward_to: MOBILE, hours_mode: 'always' });
   contactId = (await t.api.post('/api/contacts', { first_name: 'Kim', phone: '+4915199999999' })).data.id;
 });
-afterAll(async () => t?.close());
+afterAll(async () => (await t?.close()));
 
 describe('own number as caller ID', () => {
   let rowId = '';
@@ -70,7 +70,7 @@ describe('own number as caller ID', () => {
     const list = (await t.api.get('/api/caller-ids')).data;
     expect(list.caller_ids[0]).toMatchObject({ number: OWN, status: 'verified', validation_code: '' });
     expect(list.twilio_numbers).toEqual([TWILIO_NUMBER]);
-    expect(t.app.services.callerIds.allowed(loc)).toEqual([TWILIO_NUMBER, OWN]);
+    expect(await t.app.services.callerIds.allowed(loc)).toEqual([TWILIO_NUMBER, OWN]);
     // a second number checked through Twilio's list
     const second = (await t.api.post('/api/caller-ids', { number: '+4930999888777' })).data;
     listed = [{ sid: `PN${'b'.repeat(32)}`, phone_number: '+4930999888777' }];
@@ -90,8 +90,8 @@ describe('own number as caller ID', () => {
     await t.api.post('/api/calls', { contact_id: contactId });
     req = twilio.filter((x) => x.url.endsWith('/Calls.json')).at(-1)!;
     expect(req.params.get('From')).toBe(OWN);
-    expect(t.app.services.callerIds.pick(loc, TWILIO_NUMBER)).toBe(TWILIO_NUMBER);
-    expect(t.app.services.callerIds.pick(loc, '+4917012345678')).toBe(OWN);
+    expect(await t.app.services.callerIds.pick(loc, TWILIO_NUMBER)).toBe(TWILIO_NUMBER);
+    expect(await t.app.services.callerIds.pick(loc, '+4917012345678')).toBe(OWN);
   });
 
   it('the browser phone takes the caller ID the browser asks for (if allowed)', async () => {

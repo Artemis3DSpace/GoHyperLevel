@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Ctx } from '../core/http.js';
 import { id, now } from '../core/util.js';
@@ -29,14 +30,14 @@ const extrasSummary = (x: TemplateExtras) => ({
 });
 
 /** Resolves `pipeline:<name>` filter values to the id of the newest pipeline with that name in the sub-account. */
-function resolvePipelines(app: App, locationId: string, value: unknown): unknown {
-  if (Array.isArray(value)) return value.map((v) => resolvePipelines(app, locationId, v));
+async function resolvePipelines(app: App, locationId: string, value: unknown): Promise<unknown> {
+  if (Array.isArray(value)) return (await asyncMap(value, async (v) => (await resolvePipelines(app, locationId, v))));
   if (typeof value === 'string' && value.startsWith('pipeline:')) {
-    const row = app.db.get<{ id: string }>('SELECT id FROM pipelines WHERE location_id = ? AND name = ? ORDER BY created_at DESC LIMIT 1', locationId, value.slice(9));
+    const row = (await app.db.get<{ id: string }>('SELECT id FROM pipelines WHERE location_id = ? AND name = ? ORDER BY created_at DESC LIMIT 1', locationId, value.slice(9)));
     return row?.id ?? '';
   }
   if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolvePipelines(app, locationId, v)]));
+  return Object.fromEntries((await asyncMap(Object.entries(value), async ([k, v]) => [k, (await resolvePipelines(app, locationId, v))])));
 }
 
 const ymdIn = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
@@ -54,12 +55,12 @@ async function applyExtras(app: App, ctx: Ctx, locationId: string, x: TemplateEx
     }
   };
   if (x.helpdesk)
-    await attempt('Service-Einstellungen', async () => {
+    await attempt('Service settings', async () => {
       await call('PUT', '/api/helpdesk/settings', x.helpdesk!);
       created.helpdesk = true;
     });
   for (const cat of x.kb ?? [])
-    await attempt(`Wissensdatenbank „${cat.name}“`, async () => {
+    await attempt(`Knowledge base “${cat.name}”`, async () => {
       const c = await call('POST', '/api/kb/categories', { name: cat.name, description: cat.description });
       created.kb_categories++;
       for (const a of cat.articles) {
@@ -68,9 +69,9 @@ async function applyExtras(app: App, ctx: Ctx, locationId: string, x: TemplateEx
       }
     });
   for (const d of x.dashboards ?? [])
-    await attempt(`Dashboard „${d.name}“`, async () => {
+    await attempt(`Dashboard “${d.name}”`, async () => {
       const pos = packWidgets(d.widgets);
-      const widgets = d.widgets.map((w, i) => ({ id: id(10), title: w.title, w: w.w, h: w.h, ...pos[i], config: resolvePipelines(app, locationId, w.config) }));
+      const widgets = (await asyncMap(d.widgets, async (w, i) => ({ id: id(10), title: w.title, w: w.w, h: w.h, ...pos[i], config: (await resolvePipelines(app, locationId, w.config)) })));
       const row = await call('POST', '/api/reports/dashboards', { name: d.name, widgets, settings: { range: d.range, scope: 'location', refresh: 0 } });
       created.dashboards.push(row.id);
     });
@@ -103,16 +104,16 @@ export const hqTemplateModule: Module = {
     const { db, router } = app;
     app.services.builtinTemplates = [...templatesOf(app), HQ_TEMPLATE];
 
-    const applied = (locationId: string, templateId: string) => db.get<{ created_at: string }>('SELECT created_at FROM template_applications WHERE location_id = ? AND template_id = ? ORDER BY created_at DESC LIMIT 1', locationId, templateId)?.created_at ?? null;
+    const applied = async (locationId: string, templateId: string) => (await db.get<{ created_at: string }>('SELECT created_at FROM template_applications WHERE location_id = ? AND template_id = ? ORDER BY created_at DESC LIMIT 1', locationId, templateId))?.created_at ?? null;
     const find = (tid: string) => {
       const t = templatesOf(app).find((x) => x.id === tid);
-      if (!t) throw notFound('Vorlage nicht gefunden');
+      if (!t) throw notFound('Template not found');
       return t;
     };
 
-    router.get('/api/snapshot-templates', 'admin', (ctx) => {
+    router.get('/api/snapshot-templates', 'admin', async (ctx) => {
       const loc = ctx.query.get('location_id') || ctx.locationId;
-      return templatesOf(app).map((t) => ({
+      return await asyncMap(templatesOf(app), async (t) => ({
         id: t.id,
         name: t.name,
         description: t.description,
@@ -120,7 +121,7 @@ export const hqTemplateModule: Module = {
         pipelines: t.snapshot.pipelines.map((p) => ({ name: p.name, stages: p.stages.map((s) => s.name) })),
         forms: t.snapshot.forms.map((f) => f.name),
         workflows: t.snapshot.workflows.map((w) => w.name),
-        applied_at: loc ? applied(loc, t.id) : null,
+        applied_at: loc ? await applied(loc, t.id) : null,
       }));
     });
 
@@ -128,16 +129,16 @@ export const hqTemplateModule: Module = {
     router.post('/api/snapshot-templates/:id/apply', 'admin', async (ctx) => {
       const t = find(ctx.params.id);
       const locId = str(ctx.body?.location_id, 'Sub-Account') || ctx.locationId;
-      if (!locId || !app.location(locId)) throw notFound('Sub-Account nicht gefunden');
-      if (applied(locId, t.id) && ctx.body?.again !== true) throw new HttpError(409, 'Diese Vorlage ist in diesem Sub-Account schon geladen');
+      if (!locId || !(await app.location(locId))) throw notFound('Sub-account not found');
+      if ((await applied(locId, t.id)) && ctx.body?.again !== true) throw new HttpError(409, 'This template has already been uploaded to this sub-account');
       const data = validateSnapshot(structuredClone(t.snapshot));
       // A fresh sub-account only has the empty default pipeline: the template brings its own.
-      const opps = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM opportunities WHERE location_id = ?', locId)!.n;
-      const pipes = db.all<{ id: string }>('SELECT id FROM pipelines WHERE location_id = ?', locId);
-      if (data.pipelines.length && !opps && pipes.length === 1) db.run('DELETE FROM pipelines WHERE id = ?', pipes[0].id);
+      const opps = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM opportunities WHERE location_id = ?', locId))!.n;
+      const pipes = (await db.all<{ id: string }>('SELECT id FROM pipelines WHERE location_id = ?', locId));
+      if (data.pipelines.length && !opps && pipes.length === 1) await db.run('DELETE FROM pipelines WHERE id = ?', pipes[0].id);
       let created;
       try {
-        created = applySnapshot(app, locId, data, { activateWorkflows: ctx.body?.activate_workflows === true });
+        created = (await applySnapshot(app, locId, data, { activateWorkflows: ctx.body?.activate_workflows === true }));
       } catch (e) {
         throw bad((e as Error).message);
       }
@@ -153,7 +154,7 @@ export const hqTemplateModule: Module = {
         community_groups: (created.community_groups as unknown[] | undefined)?.length ?? 0,
         ...extras.created,
       };
-      db.insert('template_applications', { id: id(), location_id: locId, template_id: t.id, applied_by: ctx.user?.id ?? null, summary, created_at: now() });
+      await db.insert('template_applications', { id: id(), location_id: locId, template_id: t.id, applied_by: ctx.user?.id ?? null, summary, created_at: now() });
       return { location_id: locId, template: t.id, created: summary, warnings: extras.warnings };
     });
   },

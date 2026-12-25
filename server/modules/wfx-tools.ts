@@ -1,3 +1,4 @@
+import { asyncForEach } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { bad, notFound, str, type Ctx } from '../core/http.js';
@@ -16,7 +17,7 @@ import { cleanSteps } from './workflows.js';
 /**
  * Tools around workflows: the catalog of steps and triggers for the editor (categories, search, docs, form fields), test
  * runs with sample data (nothing is sent or changed), the run log with inputs/outputs of every step, split-test results,
- * versions with a draft and "Veröffentlichen", import/export as JSON, and custom events from outside (REST and MCP).
+ * versions with a draft and "Publish", import/export as JSON, and custom events from outside (REST and MCP).
  * Docs: docs/workflow-actions.md.
  */
 
@@ -174,9 +175,9 @@ export const wfxToolsModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
     const triggerTypes = (): string[] => [...TRIGGERS, ...(app.services.workflowTriggers ?? [])];
-    const getWf = (loc: string, wid: string) => parseJson(db.get('SELECT * FROM workflows WHERE id = ? AND location_id = ?', wid, loc), ['trigger', 'steps', 'settings']);
-    const must = (loc: string, wid: string) => {
-      const w = getWf(loc, wid);
+    const getWf = async (loc: string, wid: string) => parseJson((await db.get('SELECT * FROM workflows WHERE id = ? AND location_id = ?', wid, loc)), ['trigger', 'steps', 'settings']);
+    const must = async (loc: string, wid: string) => {
+      const w = (await getWf(loc, wid));
       if (!w) throw notFound();
       return w;
     };
@@ -222,15 +223,15 @@ export const wfxToolsModule: Module = {
     });
 
     // --- run log ------------------------------------------------------------------------------------
-    router.get('/api/workflow-runs/:id', 'location', (ctx) => {
+    router.get('/api/workflow-runs/:id', 'location', async (ctx) => {
       const r = parseJson(
-        db.get(
+        (await db.get(
           `SELECT r.*, c.first_name, c.last_name, c.email, w.name AS workflow_name FROM workflow_runs r
            LEFT JOIN contacts c ON c.id = r.contact_id LEFT JOIN workflows w ON w.id = r.workflow_id
            WHERE r.id = ? AND r.location_id = ?`,
           ctx.params.id,
           ctx.locationId,
-        ),
+        )),
         ['cursor', 'log', 'event', 'vars'],
       );
       if (!r) throw notFound();
@@ -239,9 +240,9 @@ export const wfxToolsModule: Module = {
     });
 
     // --- split-test results -------------------------------------------------------------------------
-    router.get('/api/workflows/:id/split-stats', 'location', (ctx) => {
-      const w = must(ctx.locationId, ctx.params.id);
-      const rows = db.all<any>(
+    router.get('/api/workflows/:id/split-stats', 'location', async (ctx) => {
+      const w = (await must(ctx.locationId, ctx.params.id));
+      const rows = (await db.all<any>(
         `SELECT s.step_id, s.variant, s.name, COUNT(*) AS assigned,
                 SUM(CASE WHEN r.status = 'completed' THEN 1 ELSE 0 END) AS completed,
                 SUM(CASE WHEN r.status IN ('active','waiting','running') THEN 1 ELSE 0 END) AS running,
@@ -249,7 +250,7 @@ export const wfxToolsModule: Module = {
          FROM wfx_split s JOIN workflow_runs r ON r.id = s.run_id
          WHERE s.workflow_id = ? GROUP BY s.step_id, s.variant, s.name ORDER BY s.step_id, s.variant`,
         w.id,
-      );
+      ));
       const steps = flat(w.steps ?? []);
       const tests = new Map<string, any>();
       for (const r of rows) {
@@ -266,7 +267,7 @@ export const wfxToolsModule: Module = {
       return { type: t.type as string, config: t.config ?? {} };
     };
     router.post('/api/workflows/:id/test-run', 'location', async (ctx) => {
-      const w = must(ctx.locationId, ctx.params.id);
+      const w = (await must(ctx.locationId, ctx.params.id));
       const o = ctx.body?.workflow ?? {};
       const steps = o.steps !== undefined ? cleanSteps(o.steps) : (w.steps as Step[]);
       const trigger = o.trigger ? checkTrigger(o.trigger) : w.trigger;
@@ -274,7 +275,7 @@ export const wfxToolsModule: Module = {
       const sample = ctx.body?.sample && typeof ctx.body.sample === 'object' ? ctx.body.sample : {};
       let contact: any;
       if (ctx.body?.contact_id) {
-        contact = getContact(app, ctx.locationId, String(ctx.body.contact_id));
+        contact = (await getContact(app, ctx.locationId, String(ctx.body.contact_id)));
         if (!contact) throw notFound('Contact not found');
       } else {
         contact = { id: 'sample', location_id: ctx.locationId, first_name: 'Erika', last_name: 'Muster', email: 'erika.muster@example.com', phone: '+4915112345678', company: 'Muster GmbH', city: 'Cologne', tags: ['lead'], custom: {}, dnd: 0, source: 'Testlauf', created_at: now(), updated_at: now(), ...(sample.contact ?? {}) };
@@ -310,46 +311,46 @@ export const wfxToolsModule: Module = {
     // --- versions, draft, publish ---------------------------------------------------------------------
     const pendingNote = new Map<string, string>();
     const versionOut = (v: any, prev?: any) => ({ id: v.id, version: v.version, name: v.name, note: v.note, user_name: v.user_name, created_at: v.created_at, hash: v.hash, steps: walk(v.steps ?? []).length, trigger: v.trigger?.type, summary: diffSummary(prev && { trigger: prev.trigger, steps: prev.steps, settings: prev.settings }, v) });
-    const snapshot = (locationId: string, w: any, ctx: Ctx | undefined, note = '') => {
+    const snapshot = async (locationId: string, w: any, ctx: Ctx | undefined, note = '') => {
       if (!w?.id || !Array.isArray(w.steps)) return;
       const hash = hashOf(w);
-      const last = db.get<any>('SELECT version, hash FROM workflow_versions WHERE workflow_id = ? ORDER BY version DESC LIMIT 1', w.id);
+      const last = (await db.get<any>('SELECT version, hash FROM workflow_versions WHERE workflow_id = ? ORDER BY version DESC LIMIT 1', w.id));
       if (last?.hash === hash) return;
       const version = (last?.version ?? 0) + 1;
-      db.insert('workflow_versions', { id: newId(), workflow_id: w.id, location_id: locationId, version, name: String(w.name ?? ''), trigger: w.trigger ?? {}, steps: w.steps, settings: w.settings ?? {}, note: note.slice(0, 300), hash, user_id: ctx?.user?.id ?? null, user_name: ctx?.user?.name ?? '', created_at: now() });
-      db.run('DELETE FROM workflow_versions WHERE workflow_id = ? AND version <= ?', w.id, version - KEEP_VERSIONS);
+      await db.insert('workflow_versions', { id: newId(), workflow_id: w.id, location_id: locationId, version, name: String(w.name ?? ''), trigger: w.trigger ?? {}, steps: w.steps, settings: w.settings ?? {}, note: note.slice(0, 300), hash, user_id: ctx?.user?.id ?? null, user_name: ctx?.user?.name ?? '', created_at: now() });
+      await db.run('DELETE FROM workflow_versions WHERE workflow_id = ? AND version <= ?', w.id, version - KEEP_VERSIONS);
     };
     // The undo journal (modules/undo.ts) points at these versions instead of copying workflows, and adds one when it restores.
     app.services.workflowVersions = { hashOf, snapshot };
     // Every saved change of a workflow (editor, API, MCP, import) becomes a version.
-    app.afterWrite.push((ctx, route, result) => {
+    app.afterWrite.push(async (ctx, route, result) => {
       const r = result as any;
-      if (route.pattern === '/api/workflows' && ctx.method === 'POST' && r?.id) snapshot(r.location_id ?? ctx.locationId, r, ctx);
+      if (route.pattern === '/api/workflows' && ctx.method === 'POST' && r?.id) await snapshot(r.location_id ?? ctx.locationId, r, ctx);
       else if (route.pattern === '/api/workflows/:id' && ctx.method === 'PATCH' && r?.id && (ctx.body?.steps !== undefined || ctx.body?.trigger !== undefined || ctx.body?.settings !== undefined || ctx.body?.name !== undefined)) {
-        snapshot(r.location_id ?? ctx.locationId, r, ctx, pendingNote.get(r.id) ?? '');
+        await snapshot(r.location_id ?? ctx.locationId, r, ctx, pendingNote.get(r.id) ?? '');
         pendingNote.delete(r.id);
       }
     });
 
-    router.get('/api/workflows/:id/versions', 'location', (ctx) => {
-      const w = must(ctx.locationId, ctx.params.id);
-      const rows = parseRows(db.all<any>('SELECT * FROM workflow_versions WHERE workflow_id = ? ORDER BY version DESC LIMIT ?', w.id, KEEP_VERSIONS), ['trigger', 'steps', 'settings']);
-      const draft = db.get('SELECT updated_at, user_name, base_version FROM workflow_drafts WHERE workflow_id = ?', w.id);
+    router.get('/api/workflows/:id/versions', 'location', async (ctx) => {
+      const w = (await must(ctx.locationId, ctx.params.id));
+      const rows = parseRows((await db.all<any>('SELECT * FROM workflow_versions WHERE workflow_id = ? ORDER BY version DESC LIMIT ?', w.id, KEEP_VERSIONS)), ['trigger', 'steps', 'settings']);
+      const draft = (await db.get('SELECT updated_at, user_name, base_version FROM workflow_drafts WHERE workflow_id = ?', w.id));
       return { current_hash: hashOf(w as any), versions: rows.map((v, i) => versionOut(v, rows[i + 1])), draft: draft ?? null };
     });
-    router.get('/api/workflows/:id/versions/:version', 'location', (ctx) => {
-      const w = must(ctx.locationId, ctx.params.id);
-      const v = parseJson(db.get<any>('SELECT * FROM workflow_versions WHERE workflow_id = ? AND version = ?', w.id, Number(ctx.params.version)), ['trigger', 'steps', 'settings']);
+    router.get('/api/workflows/:id/versions/:version', 'location', async (ctx) => {
+      const w = (await must(ctx.locationId, ctx.params.id));
+      const v = parseJson((await db.get<any>('SELECT * FROM workflow_versions WHERE workflow_id = ? AND version = ?', w.id, Number(ctx.params.version))), ['trigger', 'steps', 'settings']);
       if (!v) throw notFound('Version not found');
       return { ...versionOut(v), workflow: { name: v.name, trigger: v.trigger, steps: v.steps, settings: v.settings } };
     });
-    router.get('/api/workflows/:id/draft', 'location', (ctx) => {
-      const w = must(ctx.locationId, ctx.params.id);
-      const d = parseJson(db.get<any>('SELECT * FROM workflow_drafts WHERE workflow_id = ?', w.id), ['trigger', 'steps', 'settings']);
+    router.get('/api/workflows/:id/draft', 'location', async (ctx) => {
+      const w = (await must(ctx.locationId, ctx.params.id));
+      const d = parseJson((await db.get<any>('SELECT * FROM workflow_drafts WHERE workflow_id = ?', w.id)), ['trigger', 'steps', 'settings']);
       return d ? { draft: { name: d.name, trigger: d.trigger, steps: d.steps, settings: d.settings, base_version: d.base_version, user_name: d.user_name, updated_at: d.updated_at } } : { draft: null };
     });
-    router.put('/api/workflows/:id/draft', 'location', (ctx) => {
-      const w = must(ctx.locationId, ctx.params.id);
+    router.put('/api/workflows/:id/draft', 'location', async (ctx) => {
+      const w = (await must(ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
       const row = {
         workflow_id: w.id,
@@ -358,23 +359,23 @@ export const wfxToolsModule: Module = {
         trigger: b.trigger ? checkTrigger(b.trigger) : w.trigger,
         steps: b.steps !== undefined ? cleanSteps(b.steps) : w.steps,
         settings: { ...(w.settings ?? {}), ...(b.settings ?? {}) },
-        base_version: db.get<any>('SELECT MAX(version) AS v FROM workflow_versions WHERE workflow_id = ?', w.id)?.v ?? null,
+        base_version: (await db.get<any>('SELECT MAX(version) AS v FROM workflow_versions WHERE workflow_id = ?', w.id))?.v ?? null,
         user_id: ctx.user?.id ?? null,
         user_name: ctx.user?.name ?? '',
         updated_at: now(),
       };
-      db.run('DELETE FROM workflow_drafts WHERE workflow_id = ?', w.id);
-      db.insert('workflow_drafts', row);
+      await db.run('DELETE FROM workflow_drafts WHERE workflow_id = ?', w.id);
+      await db.insert('workflow_drafts', row);
       return { ok: true, updated_at: row.updated_at };
     });
-    router.delete('/api/workflows/:id/draft', 'location', (ctx) => {
-      const w = must(ctx.locationId, ctx.params.id);
-      db.run('DELETE FROM workflow_drafts WHERE workflow_id = ?', w.id);
+    router.delete('/api/workflows/:id/draft', 'location', async (ctx) => {
+      const w = (await must(ctx.locationId, ctx.params.id));
+      await db.run('DELETE FROM workflow_drafts WHERE workflow_id = ?', w.id);
       return { ok: true };
     });
     router.post('/api/workflows/:id/publish', 'location', async (ctx) => {
-      const w = must(ctx.locationId, ctx.params.id);
-      const d = parseJson(db.get<any>('SELECT * FROM workflow_drafts WHERE workflow_id = ?', w.id), ['trigger', 'steps', 'settings']);
+      const w = (await must(ctx.locationId, ctx.params.id));
+      const d = parseJson((await db.get<any>('SELECT * FROM workflow_drafts WHERE workflow_id = ?', w.id)), ['trigger', 'steps', 'settings']);
       if (!d) throw bad('No draft available; first “Save as draft”');
       const note = str(ctx.body?.note, 'Note', { max: 300 });
       pendingNote.set(w.id, note);
@@ -384,16 +385,16 @@ export const wfxToolsModule: Module = {
       } finally {
         pendingNote.delete(w.id);
       }
-      db.run('DELETE FROM workflow_drafts WHERE workflow_id = ?', w.id);
-      const v = db.get<any>('SELECT version FROM workflow_versions WHERE workflow_id = ? ORDER BY version DESC LIMIT 1', w.id);
+      await db.run('DELETE FROM workflow_drafts WHERE workflow_id = ?', w.id);
+      const v = (await db.get<any>('SELECT version FROM workflow_versions WHERE workflow_id = ? ORDER BY version DESC LIMIT 1', w.id));
       return { ...saved, version: v?.version ?? null };
     });
-    router.post('/api/workflows/:id/versions/:version/restore', 'location', (ctx) => {
-      const w = must(ctx.locationId, ctx.params.id);
-      const v = parseJson(db.get<any>('SELECT * FROM workflow_versions WHERE workflow_id = ? AND version = ?', w.id, Number(ctx.params.version)), ['trigger', 'steps', 'settings']);
+    router.post('/api/workflows/:id/versions/:version/restore', 'location', async (ctx) => {
+      const w = (await must(ctx.locationId, ctx.params.id));
+      const v = parseJson((await db.get<any>('SELECT * FROM workflow_versions WHERE workflow_id = ? AND version = ?', w.id, Number(ctx.params.version))), ['trigger', 'steps', 'settings']);
       if (!v) throw notFound('Version not found');
-      db.run('DELETE FROM workflow_drafts WHERE workflow_id = ?', w.id);
-      db.insert('workflow_drafts', { workflow_id: w.id, location_id: ctx.locationId, name: v.name, trigger: v.trigger, steps: v.steps, settings: v.settings, base_version: v.version, user_id: ctx.user?.id ?? null, user_name: ctx.user?.name ?? '', updated_at: now() });
+      await db.run('DELETE FROM workflow_drafts WHERE workflow_id = ?', w.id);
+      await db.insert('workflow_drafts', { workflow_id: w.id, location_id: ctx.locationId, name: v.name, trigger: v.trigger, steps: v.steps, settings: v.settings, base_version: v.version, user_id: ctx.user?.id ?? null, user_name: ctx.user?.name ?? '', updated_at: now() });
       return { ok: true, message: `Version ${v.version} is now saved as a draft – review and publish.` };
     });
 
@@ -426,13 +427,13 @@ export const wfxToolsModule: Module = {
       workflow: { name: w.name, trigger: w.trigger, steps: stripSecrets(w.steps), settings: w.settings ?? {} },
       references: refsOf(w.steps ?? [], w.trigger),
     });
-    router.get('/api/workflows/:id/export', 'location', (ctx) => exportOne(must(ctx.locationId, ctx.params.id)));
-    router.get('/api/workflow-export', 'location', (ctx) => ({
+    router.get('/api/workflows/:id/export', 'location', async (ctx) => exportOne((await must(ctx.locationId, ctx.params.id))));
+    router.get('/api/workflow-export', 'location', async (ctx) => ({
       format: BUNDLE_FORMAT,
       version: 1,
       exported_at: now(),
       app_version: APP_VERSION,
-      workflows: parseRows(db.all<any>('SELECT * FROM workflows WHERE location_id = ? ORDER BY name', ctx.locationId), ['trigger', 'steps', 'settings']).map((w) => exportOne(w).workflow),
+      workflows: parseRows((await db.all<any>('SELECT * FROM workflows WHERE location_id = ? ORDER BY name', ctx.locationId)), ['trigger', 'steps', 'settings']).map((w) => exportOne(w).workflow),
     }));
 
     /** New ids for every step, `goto`-style references rewritten. */
@@ -447,28 +448,28 @@ export const wfxToolsModule: Module = {
         });
       return redo(steps);
     };
-    const warningsFor = (loc: string, steps: Step[], trigger: any): string[] => {
+    const warningsFor = async (loc: string, steps: Step[], trigger: any): Promise<string[]> => {
       const out: string[] = [];
-      const exists = (table: string, v: unknown) => !!db.get(`SELECT 1 FROM ${table} WHERE id = ? AND location_id = ?`, String(v), loc);
+      const exists = async (table: string, v: unknown) => !!(await db.get(`SELECT 1 FROM ${table} WHERE id = ? AND location_id = ?`, String(v), loc));
       const tables: Record<string, [string, string]> = { pipeline_id: ['pipelines', 'Pipeline'], form_id: ['forms', 'Form'], calendar_id: ['calendars', 'Calendar'], workflow_id: ['workflows', 'Workflow'], product_id: ['products', 'Product'], group_id: ['community_groups', 'Community group'], course_id: ['courses', 'Course'], link_id: ['trigger_links', 'Trigger link'] };
-      const check = (o: any, where: string) => {
+      const check = async (o: any, where: string) => {
         for (const [k, [table, label]] of Object.entries(tables)) {
           try {
-            if (o?.[k] && !exists(table, o[k])) out.push(`${where}: ${label} “${o[k]}” does not exist in this sub-account – please choose again`);
+            if (o?.[k] && !(await exists(table, o[k]))) out.push(`${where}: ${label} “${o[k]}” does not exist in this sub-account – please choose again`);
           } catch {
             /* table of a module that is not installed */
           }
         }
         if (o?.template_id) {
           try {
-            if (!db.get('SELECT 1 FROM contracts WHERE id = ? AND location_id = ?', String(o.template_id), loc) && !db.get('SELECT 1 FROM templates WHERE id = ? AND location_id = ?', String(o.template_id), loc)) out.push(`${where}: template “${o.template_id}” not found`);
+            if (!(await db.get('SELECT 1 FROM contracts WHERE id = ? AND location_id = ?', String(o.template_id), loc)) && !(await db.get('SELECT 1 FROM templates WHERE id = ? AND location_id = ?', String(o.template_id), loc))) out.push(`${where}: template “${o.template_id}” not found`);
           } catch {
             /* ignore */
           }
         }
       };
-      check(trigger?.config, 'Trigger');
-      walk(steps).forEach((f, i) => check(f.step, `Step ${i + 1} (${f.step.type})`));
+      await check(trigger?.config, 'Trigger');
+      (await asyncForEach(walk(steps), (f, i) => check(f.step, `Step ${i + 1} (${f.step.type})`)));
       return [...new Set(out)].slice(0, 40);
     };
     // Copy and paste of steps between workflows (modules/workflow-clipboard.ts) re-ids and checks like the import does.
@@ -480,7 +481,7 @@ export const wfxToolsModule: Module = {
       const steps = reId(cleanSteps(wf.steps), new Map());
       const name = str(nameOverride ?? wf.name, 'Name', { max: 200 }) || 'Imported workflow';
       const created = await callRoute(app, ctx, 'POST', '/api/workflows', { name, trigger, steps, settings: wf.settings && typeof wf.settings === 'object' ? { ...wf.settings, on_error_workflow_id: '' } : {} });
-      return { id: created.id, name: created.name, steps: walk(steps).length, warnings: warningsFor(ctx.locationId, steps, trigger) };
+      return { id: created.id, name: created.name, steps: walk(steps).length, warnings: (await warningsFor(ctx.locationId, steps, trigger)) };
     };
     router.post('/api/workflow-import', 'location', async (ctx) => {
       let data = ctx.body?.data ?? ctx.body;
@@ -504,7 +505,7 @@ export const wfxToolsModule: Module = {
     });
 
     // --- custom events from outside -----------------------------------------------------------------
-    router.post('/api/custom-events', 'location', (ctx) => {
+    router.post('/api/custom-events', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const name = String(b.name ?? '').trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, '_').slice(0, 60);
       if (!name) throw bad('Event name is missing');
@@ -512,13 +513,13 @@ export const wfxToolsModule: Module = {
       if (JSON.stringify(data).length > 50_000) throw bad('The data is too large (over 50 KB)');
       let contactId: string | undefined;
       if (b.contact_id) {
-        if (!getContact(app, ctx.locationId, String(b.contact_id))) throw notFound('Contact not found');
+        if (!(await getContact(app, ctx.locationId, String(b.contact_id)))) throw notFound('Contact not found');
         contactId = String(b.contact_id);
       } else if (b.email || b.phone) {
         const email = String(b.email ?? '').trim().toLowerCase();
-        const found = email ? db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', ctx.locationId, email) : db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', ctx.locationId, String(b.phone));
+        const found = email ? (await db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', ctx.locationId, email)) : (await db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', ctx.locationId, String(b.phone)));
         if (found) contactId = found.id;
-        else if (b.create) contactId = upsertContact(app, ctx.locationId, { email: b.email, phone: b.phone, first_name: b.first_name, last_name: b.last_name }, { source: `Ereignis: ${name}` }).contact.id;
+        else if (b.create) contactId = (await upsertContact(app, ctx.locationId, { email: b.email, phone: b.phone, first_name: b.first_name, last_name: b.last_name }, { source: `Ereignis: ${name}` })).contact.id;
         else throw notFound('Contact not found (create=true creates it)');
       } else throw bad('Give contact_id, email or phone');
       app.events.emit(ctx.locationId, 'event.custom', { ...data, name, data, contactId, source: 'api' });

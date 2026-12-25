@@ -80,7 +80,7 @@ describe('connectors: Zapier app', () => {
       const key = (await t.api.post('/api/api-keys', { name: 'Zapier' })).data.key;
       bundle = { authData: { base_url: 'https://crm.example.com/', api_key: key }, inputData: {}, targetUrl: 'https://hooks.zapier.com/hooks/standard/1/2/' };
     });
-    afterAll(async () => t.close());
+    afterAll(async () => (await t.close()));
 
     it('tests the connection, subscribes, lists samples, runs actions and unsubscribes', async () => {
       const z = liveZ(t.base, bundle);
@@ -97,7 +97,7 @@ describe('connectors: Zapier app', () => {
       const found = await Zapier.searches.find_contact.operation.perform(z, { ...bundle, inputData: { email: 'zap@example.com' } });
       expect(found[0].id).toBe(contact.id);
       const pipes = await Zapier.triggers.stage_list.operation.perform(z, bundle);
-      expect(pipes[0].name).toBe('Vertrieb → Neuer Lead');
+      expect(pipes[0].name).toBe('Sales → New lead');
       const inv = await Zapier.creates.create_invoice_draft.operation.perform(z, { ...bundle, inputData: { email: 'zap@example.com', items: [{ name: 'Setup', qty: 1, price: 99 }] } });
       expect(inv.status).toBe('draft');
       await op.performUnsubscribe(z, { ...bundle, subscribeData: { id: sub.id } });

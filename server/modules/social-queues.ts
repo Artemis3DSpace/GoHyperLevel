@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { HttpError, bad, notFound, str, type Ctx } from '../core/http.js';
@@ -77,24 +78,24 @@ export const socialQueuesModule: Module = {
   ],
   register(app: App) {
     const { db, router } = app;
-    const tzOf = (loc: string) => app.location(loc)?.timezone || 'Europe/Berlin';
-    const queueOr404 = (ctx: Ctx) => {
-      const q = parseJson(db.get('SELECT * FROM social_queues WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId), ['integration_ids', 'slots']);
+    const tzOf = async (loc: string) => (await app.location(loc))?.timezone || 'Europe/Berlin';
+    const queueOr404 = async (ctx: Ctx) => {
+      const q = parseJson((await db.get('SELECT * FROM social_queues WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)), ['integration_ids', 'slots']);
       if (!q) throw notFound('Category not found');
       return q;
     };
-    const itemsOf = (qid: string) => parseRows(db.all('SELECT * FROM social_queue_items WHERE queue_id = ? ORDER BY used_count, created_at', qid), ['upload_ids']);
-    const full = (q: any) => ({
+    const itemsOf = async (qid: string) => parseRows((await db.all('SELECT * FROM social_queue_items WHERE queue_id = ? ORDER BY used_count, created_at', qid)), ['upload_ids']);
+    const full = async (q: any) => ({
       ...q,
       active: !!q.active,
       recycle: !!q.recycle,
-      items: itemsOf(q.id),
-      runs: db.all('SELECT * FROM social_queue_runs WHERE queue_id = ? ORDER BY at DESC LIMIT 10', q.id),
+      items: (await itemsOf(q.id)),
+      runs: (await db.all('SELECT * FROM social_queue_runs WHERE queue_id = ? ORDER BY at DESC LIMIT 10', q.id)),
     });
-    const plan = (q: any, after = new Date()) => (q.active ? nextSlot(cleanSlots(q.slots), after, tzOf(q.location_id))?.toISOString() ?? null : null);
+    const plan = async (q: any, after = new Date()) => (q.active ? nextSlot(cleanSlots(q.slots), after, (await tzOf(q.location_id)))?.toISOString() ?? null : null);
 
-    router.get('/api/social-queues', 'location', (ctx) => parseRows(db.all('SELECT * FROM social_queues WHERE location_id = ? ORDER BY name', ctx.locationId), ['integration_ids', 'slots']).map(full));
-    router.post('/api/social-queues', 'location', (ctx) => {
+    router.get('/api/social-queues', 'location', async (ctx) => (await asyncMap(parseRows((await db.all('SELECT * FROM social_queues WHERE location_id = ? ORDER BY name', ctx.locationId)), ['integration_ids', 'slots']), full)));
+    router.post('/api/social-queues', 'location', async (ctx) => {
       const q = {
         id: id(),
         location_id: ctx.locationId,
@@ -106,11 +107,11 @@ export const socialQueuesModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('social_queues', q);
-      return full(parseJson(db.get('SELECT * FROM social_queues WHERE id = ?', q.id), ['integration_ids', 'slots']));
+      await db.insert('social_queues', q);
+      return full(parseJson((await db.get('SELECT * FROM social_queues WHERE id = ?', q.id)), ['integration_ids', 'slots']));
     });
-    router.patch('/api/social-queues/:id', 'location', (ctx) => {
-      const q = queueOr404(ctx);
+    router.patch('/api/social-queues/:id', 'location', async (ctx) => {
+      const q = (await queueOr404(ctx));
       const patch: Record<string, any> = { updated_at: now() };
       if (ctx.body?.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 80 });
       if (Array.isArray(ctx.body?.integration_ids)) patch.integration_ids = ctx.body.integration_ids.map(String).slice(0, 20);
@@ -120,45 +121,45 @@ export const socialQueuesModule: Module = {
       const next = { ...q, ...patch };
       if (patch.active && !(next.integration_ids as string[]).length) throw bad('Choose channels first');
       if (patch.active && !cleanSlots(next.slots).length) throw bad('Set weekly schedule times first');
-      if (patch.active && !itemsOf(q.id).length) throw bad('Add posts to the category first');
-      patch.next_at = plan(next);
+      if (patch.active && !(await itemsOf(q.id)).length) throw bad('Add posts to the category first');
+      patch.next_at = (await plan(next));
       if (patch.active) patch.last_error = '';
-      db.update('social_queues', q.id, patch);
-      return full(parseJson(db.get('SELECT * FROM social_queues WHERE id = ?', q.id), ['integration_ids', 'slots']));
+      await db.update('social_queues', q.id, patch);
+      return full(parseJson((await db.get('SELECT * FROM social_queues WHERE id = ?', q.id)), ['integration_ids', 'slots']));
     });
-    router.delete('/api/social-queues/:id', 'location', (ctx) => {
-      db.run('DELETE FROM social_queues WHERE id = ? AND location_id = ?', queueOr404(ctx).id, ctx.locationId);
+    router.delete('/api/social-queues/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM social_queues WHERE id = ? AND location_id = ?', (await queueOr404(ctx)).id, ctx.locationId);
       return { ok: true };
     });
-    router.post('/api/social-queues/:id/items', 'location', (ctx) => {
+    router.post('/api/social-queues/:id/items', 'location', async (ctx) => {
       if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
-      const q = queueOr404(ctx);
+      const q = (await queueOr404(ctx));
       const list: any[] = Array.isArray(ctx.body?.items) ? ctx.body.items : [ctx.body ?? {}];
-      if (itemsOf(q.id).length + list.length > 500) throw bad('At most 500 posts per category');
-      for (const it of list) db.insert('social_queue_items', { id: id(), queue_id: q.id, location_id: ctx.locationId, content: str(it?.content, 'Text', { required: true, max: 63_000 }), upload_ids: Array.isArray(it?.upload_ids) ? it.upload_ids.map(String).slice(0, 4) : [], created_at: now() });
+      if ((await itemsOf(q.id)).length + list.length > 500) throw bad('At most 500 posts per category');
+      for (const it of list) await db.insert('social_queue_items', { id: id(), queue_id: q.id, location_id: ctx.locationId, content: str(it?.content, 'Text', { required: true, max: 63_000 }), upload_ids: Array.isArray(it?.upload_ids) ? it.upload_ids.map(String).slice(0, 4) : [], created_at: now() });
       return full(q);
     });
-    router.patch('/api/social-queues/:id/items/:item', 'location', (ctx) => {
-      const q = queueOr404(ctx);
+    router.patch('/api/social-queues/:id/items/:item', 'location', async (ctx) => {
+      const q = (await queueOr404(ctx));
       const content = str(ctx.body?.content, 'Text', { required: true, max: 63_000 });
-      if (!db.run('UPDATE social_queue_items SET content = ? WHERE id = ? AND queue_id = ?', content, ctx.params.item, q.id).changes) throw notFound('Post not found');
+      if (!(await db.run('UPDATE social_queue_items SET content = ? WHERE id = ? AND queue_id = ?', content, ctx.params.item, q.id)).changes) throw notFound('Post not found');
       return full(q);
     });
-    router.delete('/api/social-queues/:id/items/:item', 'location', (ctx) => {
-      const q = queueOr404(ctx);
-      db.run('DELETE FROM social_queue_items WHERE id = ? AND queue_id = ?', ctx.params.item, q.id);
+    router.delete('/api/social-queues/:id/items/:item', 'location', async (ctx) => {
+      const q = (await queueOr404(ctx));
+      await db.run('DELETE FROM social_queue_items WHERE id = ? AND queue_id = ?', ctx.params.item, q.id);
       return full(q);
     });
     /** The next slots with the post each would use – what the team sees before switching a queue on. */
-    router.get('/api/social-queues/:id/preview', 'location', (ctx) => {
-      const q = queueOr404(ctx);
-      const items = itemsOf(q.id);
+    router.get('/api/social-queues/:id/preview', 'location', async (ctx) => {
+      const q = (await queueOr404(ctx));
+      const items = (await itemsOf(q.id));
       const slots = cleanSlots(q.slots);
       const out: { at: string; item_id: string | null; content: string }[] = [];
       let at = new Date();
       const used = new Map(items.map((i) => [i.id, i.used_count as number]));
       for (let n = 0; n < 8; n++) {
-        const next = nextSlot(slots, at, tzOf(q.location_id));
+        const next = nextSlot(slots, at, (await tzOf(q.location_id)));
         if (!next) break;
         const pool = [...items].sort((a, b) => (used.get(a.id)! - used.get(b.id)!) || String(a.created_at).localeCompare(String(b.created_at)));
         const pick = q.recycle || (pool[0] && used.get(pool[0].id) === 0) ? pool[0] : undefined;
@@ -171,12 +172,12 @@ export const socialQueuesModule: Module = {
 
     /** Posts the next item of a queue now (the scheduler at a slot, or "Jetzt posten"). */
     async function runQueue(q: any, manual = false): Promise<{ ok: boolean; message: string; item_id?: string }> {
-      const items = itemsOf(q.id);
+      const items = (await itemsOf(q.id));
       const pick = items.find((i) => q.recycle || i.used_count === 0);
       const at = new Date();
       if (!pick) {
-        db.run("UPDATE social_queues SET active = 0, next_at = NULL, last_error = ?, updated_at = ? WHERE id = ?", 'All posts used – category paused', now(), q.id);
-        db.insert('social_queue_runs', { id: id(), queue_id: q.id, item_id: null, ok: 0, message: 'No unused posts remaining', at: now() });
+        await db.run("UPDATE social_queues SET active = 0, next_at = NULL, last_error = ?, updated_at = ? WHERE id = ?", 'All posts used – category paused', now(), q.id);
+        await db.insert('social_queue_runs', { id: id(), queue_id: q.id, item_id: null, ok: 0, message: 'No unused posts remaining', at: now() });
         return { ok: false, message: 'No unused posts remaining' };
       }
       let ok = true;
@@ -184,23 +185,23 @@ export const socialQueuesModule: Module = {
       try {
         if (!app.services.socialPost) throw new Error('Social Planner unavailable');
         await app.services.socialPost(q.location_id, { integrationIds: q.integration_ids, content: pick.content, type: 'now', uploadIds: pick.upload_ids, source: `Evergreen: ${q.name}` });
-        db.run('UPDATE social_queue_items SET used_count = used_count + 1, last_used_at = ? WHERE id = ?', now(), pick.id);
+        await db.run('UPDATE social_queue_items SET used_count = used_count + 1, last_used_at = ? WHERE id = ?', now(), pick.id);
       } catch (e) {
         ok = false;
         message = String((e as Error).message).slice(0, 300);
       }
-      db.insert('social_queue_runs', { id: id(), queue_id: q.id, item_id: pick.id, ok: ok ? 1 : 0, message, at: now() });
-      db.run('DELETE FROM social_queue_runs WHERE queue_id = ? AND id NOT IN (SELECT id FROM social_queue_runs WHERE queue_id = ? ORDER BY at DESC LIMIT 50)', q.id, q.id);
-      if (!manual) db.run('UPDATE social_queues SET next_at = ?, last_error = ?, updated_at = ? WHERE id = ?', plan(q, at), ok ? '' : message, now(), q.id);
-      else db.run('UPDATE social_queues SET last_error = ?, updated_at = ? WHERE id = ?', ok ? '' : message, now(), q.id);
+      await db.insert('social_queue_runs', { id: id(), queue_id: q.id, item_id: pick.id, ok: ok ? 1 : 0, message, at: now() });
+      await db.run('DELETE FROM social_queue_runs WHERE queue_id = ? AND id NOT IN (SELECT id FROM social_queue_runs WHERE queue_id = ? ORDER BY at DESC LIMIT 50)', q.id, q.id);
+      if (!manual) await db.run('UPDATE social_queues SET next_at = ?, last_error = ?, updated_at = ? WHERE id = ?', (await plan(q, at)), ok ? '' : message, now(), q.id);
+      else await db.run('UPDATE social_queues SET last_error = ?, updated_at = ? WHERE id = ?', ok ? '' : message, now(), q.id);
       return { ok, message, item_id: pick.id };
     }
     router.post('/api/social-queues/:id/run', 'location', async (ctx) => {
-      const q = queueOr404(ctx);
-      if (!itemsOf(q.id).length) throw bad('The category has no posts');
+      const q = (await queueOr404(ctx));
+      if (!(await itemsOf(q.id)).length) throw bad('The category has no posts');
       if (!(q.integration_ids as string[]).length) throw bad('Choose channels first');
       const r = await runQueue(q, true);
-      return { ...r, queue: full(parseJson(db.get('SELECT * FROM social_queues WHERE id = ?', q.id), ['integration_ids', 'slots'])) };
+      return { ...r, queue: (await full(parseJson((await db.get('SELECT * FROM social_queues WHERE id = ?', q.id)), ['integration_ids', 'slots']))) };
     });
 
     // The scheduler: due queues, a few per tick.
@@ -209,14 +210,14 @@ export const socialQueuesModule: Module = {
       if (busy) return;
       busy = true;
       try {
-        const due = parseRows(db.all('SELECT * FROM social_queues WHERE active = 1 AND next_at IS NOT NULL AND next_at <= ? ORDER BY next_at LIMIT 10', now()), ['integration_ids', 'slots']);
+        const due = parseRows((await db.all('SELECT * FROM social_queues WHERE active = 1 AND next_at IS NOT NULL AND next_at <= ? ORDER BY next_at LIMIT 10', now())), ['integration_ids', 'slots']);
         for (const q of due) await runQueue(q);
       } finally {
         busy = false;
       }
     });
-    app.services.socialQueues = { run: (queueId: string) => {
-      const q = parseJson(db.get('SELECT * FROM social_queues WHERE id = ?', queueId), ['integration_ids', 'slots']);
+    app.services.socialQueues = { run: async (queueId: string) => {
+      const q = parseJson((await db.get('SELECT * FROM social_queues WHERE id = ?', queueId)), ['integration_ids', 'slots']);
       return q ? runQueue(q) : undefined;
     } };
 

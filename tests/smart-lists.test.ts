@@ -25,7 +25,7 @@ const firstNames = (res: any) => (res.data.contacts as any[]).map((c) => (c.firs
 
 describe('smart lists – saving views', () => {
   it('keeps lists from before 2.0 working (shared, default columns) and saves columns, sort and visibility', async () => {
-    r.t.app.db.run(`INSERT INTO smart_lists (id, location_id, name, filter, created_at) VALUES ('legacy1', ?, 'Alt', '{"tags":["vertrieb"]}', ?)`, r.loc, new Date().toISOString());
+    await r.t.app.db.run(`INSERT INTO smart_lists (id, location_id, name, filter, created_at) VALUES ('legacy1', ?, 'Alt', '{"tags":["vertrieb"]}', ?)`, r.loc, new Date().toISOString());
     const legacy = (await r.alice('GET', '/api/smart-lists')).data.find((l: any) => l.id === 'legacy1');
     expect(legacy).toMatchObject({ visibility: 'shared', columns: ['name', 'email', 'phone', 'tags'], mine: false, can_edit: true, filter: { tags: ['vertrieb'] } });
 
@@ -126,14 +126,14 @@ describe('smart lists – sorting', () => {
     const res = await r.admin('GET', `/api/smart-lists/${l.id}/contacts?sort=${encodeURIComponent('custom.umsatz; DROP TABLE contacts')}`);
     expect(res.status).toBe(400);
     expect((await r.admin('GET', `/api/smart-lists/${l.id}/contacts`)).data.total).toBe(0);
-    expect(r.t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM contacts')!.n).toBe(8);
+    expect((await r.t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM contacts'))!.n).toBe(8);
     // The ORDER BY itself: fixed SQL, the custom field's path as a bound parameter.
-    const o = contactOrder(r.t.app, r.loc, 'custom.umsatz', 'desc; DROP')!;
+    const o = (await contactOrder(r.t.app, r.loc, 'custom.umsatz', 'desc; DROP'))!;
     expect(o.sql).not.toContain('umsatz');
     expect(o.sql).toContain('ASC, CAST(json_extract(custom, ?) AS REAL) ASC');
     expect(o.params).toEqual(['$.umsatz', '$.umsatz', '$.umsatz']);
-    expect(contactOrder(r.t.app, r.loc, 'custom.umsatz', 'desc')!.sql).toContain('REAL) DESC');
-    expect(contactOrder(r.t.app, r.loc, "custom.a'b", 'asc')).toBeUndefined();
+    expect((await contactOrder(r.t.app, r.loc, 'custom.umsatz', 'desc'))!.sql).toContain('REAL) DESC');
+    expect((await contactOrder(r.t.app, r.loc, "custom.a'b", 'asc'))).toBeUndefined();
   });
 });
 
@@ -155,8 +155,8 @@ describe('smart lists – record access and agents', () => {
   it('agent tools list smart lists and fetch contacts as the person (private lists and rules respected)', async () => {
     const priv = (await r.alice('POST', '/api/smart-lists', { name: 'Alice privat (Agent)', filter: { tags: ['vertrieb'] }, visibility: 'private', sort: 'name' })).data;
     const agent = r.t.app.services.agent;
-    const alice = agent.userFromRow(r.t.app.db.get('SELECT * FROM users WHERE id = ?', r.ids.alice));
-    const bob = agent.userFromRow(r.t.app.db.get('SELECT * FROM users WHERE id = ?', r.ids.bob));
+    const alice = agent.userFromRow((await r.t.app.db.get('SELECT * FROM users WHERE id = ?', r.ids.alice)));
+    const bob = agent.userFromRow((await r.t.app.db.get('SELECT * FROM users WHERE id = ?', r.ids.bob)));
     const run = (user: any, name: string, args: Record<string, unknown>) => agent.runTool({ user, locationId: r.loc, name, args, allow: 'read' });
 
     const aliceLists: any[] = await run(alice, 'ghl_smart_lists', {});
@@ -237,9 +237,9 @@ describe('smart lists – another person\'s private list is "not found" everywhe
     expect(seq.id, JSON.stringify(seq)).toBeTruthy();
     const enr = await r.bob('POST', `/api/sequences/${seq.id}/enroll`, { smart_list_id: priv });
     expect(enr.status).toBe(404);
-    expect(JSON.stringify(enr.data)).toContain('Die Liste gibt es nicht');
+    expect(JSON.stringify(enr.data)).toContain('There is no such list');
     // The shared list gets past the list check (the draft sequence itself may still refuse to start).
-    expect(JSON.stringify((await r.bob('POST', `/api/sequences/${seq.id}/enroll`, { smart_list_id: shared })).data)).not.toContain('Die Liste gibt es nicht');
+    expect(JSON.stringify((await r.bob('POST', `/api/sequences/${seq.id}/enroll`, { smart_list_id: shared })).data)).not.toContain('There is no such list');
     expect((await r.bob('POST', '/api/surveys/nps', { name: 'NPS', smart_list_id: priv })).status).toBe(400);
     expect((await r.alice('POST', '/api/surveys/nps', { name: 'NPS', smart_list_id: priv })).status).toBe(200);
     expect((await r.bob('GET', `/api/ads/audiences/preview?smart_list_id=${priv}`)).status).toBe(404);

@@ -8,14 +8,14 @@ const fake = new FakeLexoffice();
 let imported: any;
 const ALL = ['contacts', 'documents'];
 const creds = { token: LEXOFFICE_KEY };
-const docs = (email: string) => h.t.app.db.all("SELECT type, summary, data, created_at FROM activities WHERE contact_id = ? AND type = 'document.imported' ORDER BY rowid", h.email(email)?.id ?? '').map((a: any) => ({ ...a, data: JSON.parse(a.data) }));
+const docs = async (email: string) => (await h.t.app.db.all("SELECT type, summary, data, created_at FROM activities WHERE contact_id = ? AND type = 'document.imported' ORDER BY rowid", (await h.email(email))?.id ?? '')).map((a: any) => ({ ...a, data: JSON.parse(a.data) }));
 
 beforeAll(async () => {
   h = await umzugHarness();
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('Lexware');
 });
-afterAll(() => h.t.close());
+afterAll(async () => (await h.t.close()));
 
 describe('Lexware Office: pure parts', () => {
   it('makes a company with its main person as contact, more persons as more contacts', () => {
@@ -70,31 +70,31 @@ describe('Lexware Office: import', () => {
   it('a dry run writes nothing', async () => {
     const job = await h.run({ source: 'lexoffice', parts: ALL }, 'dry-run');
     expect(job.status, job.error).toBe('done');
-    expect(h.count('contacts')).toBe(0);
+    expect((await h.count('contacts'))).toBe(0);
     expect(h.lines(job).contacts.created).toBe(4);
   });
 
   it('imports customers: companies with their persons, a person, a company alone – not archived ones or vendors', async () => {
     imported = await h.run({ source: 'lexoffice', parts: ALL });
     expect(imported.status, imported.error).toBe('done');
-    expect(h.email('anna@muster.example.com')).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', phone: '+49301234567', city: 'Berlin' });
-    expect(h.email('ben@muster.example.com')).toMatchObject({ first_name: 'Ben', company: 'Muster GmbH' });
-    expect(h.email('cleo@example.com')).toMatchObject({ first_name: 'Cleo', city: 'München' });
-    expect(h.email('buero@ohne.example.com')).toMatchObject({ last_name: 'Ohne Person AG' });
-    expect(h.count('contacts')).toBe(4);
-    expect(h.q('SELECT name FROM companies WHERE location_id = ? ORDER BY name').map((c: any) => c.name)).toEqual(['Muster GmbH', 'Ohne Person AG']);
-    expect(JSON.parse(h.email('anna@muster.example.com').custom)).toMatchObject({ customer_number: '10001', tax_number: '12/345/67890', vat_id: 'DE123456789' });
-    expect(h.ledger('anna@muster.example.com')).toMatchObject([{ action: 'declined', channel: 'email', source_label: 'Moving from Lexware Office (lexoffice)' }]);
+    expect((await h.email('anna@muster.example.com'))).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', phone: '+49301234567', city: 'Berlin' });
+    expect((await h.email('ben@muster.example.com'))).toMatchObject({ first_name: 'Ben', company: 'Muster GmbH' });
+    expect((await h.email('cleo@example.com'))).toMatchObject({ first_name: 'Cleo', city: 'München' });
+    expect((await h.email('buero@ohne.example.com'))).toMatchObject({ last_name: 'Ohne Person AG' });
+    expect((await h.count('contacts'))).toBe(4);
+    expect((await h.q('SELECT name FROM companies WHERE location_id = ? ORDER BY name')).map((c: any) => c.name)).toEqual(['Muster GmbH', 'Ohne Person AG']);
+    expect(JSON.parse((await h.email('anna@muster.example.com')).custom)).toMatchObject({ customer_number: '10001', tax_number: '12/345/67890', vat_id: 'DE123456789' });
+    expect((await h.ledger('anna@muster.example.com'))).toMatchObject([{ action: 'declined', channel: 'email', source_label: 'Moving from Lexware Office (lexoffice)' }]);
   });
 
-  it('files the documents in the history of the contact – as read-only entries, not as invoices', () => {
+  it('files the documents in the history of the contact – as read-only entries, not as invoices', async () => {
     expect(h.lines(imported).activities.created).toBe(4);
-    const anna = docs('anna@muster.example.com');
+    const anna = (await docs('anna@muster.example.com'));
     expect(anna.map((a: any) => a.summary.replace(/\u00a0/g, ' '))).toEqual(['Invoice RE0001 · 1.190,00 € · open · from Lexware Office', 'Credit note GS0001 · 100,00 € · open · from Lexware Office']);
-    expect(docs('cleo@example.com').map((a: any) => a.data.number)).toEqual(['RE0002', 'AN0001']);
+    expect((await docs('cleo@example.com')).map((a: any) => a.data.number)).toEqual(['RE0002', 'AN0001']);
     // nothing of this became a HyperLevel invoice, no number was given out, nothing frozen
-    expect(h.count('invoices')).toBe(0);
-    expect(h.q('SELECT * FROM invoice_counters WHERE location_id = ?')).toHaveLength(0);
+    expect((await h.count('invoices'))).toBe(0);
+    expect((await h.q('SELECT * FROM invoice_counters WHERE location_id = ?'))).toHaveLength(0);
     // a voucher for a contact that was not imported, and one without contact, are not written
     expect(h.lines(imported).activities.skipped).toBe(1);
   });
@@ -105,8 +105,8 @@ describe('Lexware Office: import', () => {
     const l = h.lines(again);
     expect(l.contacts.created).toBe(0);
     expect(l.activities).toMatchObject({ created: 0, updated: 4 });
-    expect(h.count('contacts')).toBe(4);
-    expect(h.t.app.db.all("SELECT 1 FROM activities WHERE type = 'document.imported'")).toHaveLength(4);
+    expect((await h.count('contacts'))).toBe(4);
+    expect((await h.t.app.db.all("SELECT 1 FROM activities WHERE type = 'document.imported'"))).toHaveLength(4);
   });
 
   it('waits after a 429 and never logs the key', async () => {
@@ -117,7 +117,7 @@ describe('Lexware Office: import', () => {
     h.t.app.services.umzugSleep = async () => undefined;
     expect(job.status, job.error).toBe('done');
     expect(sleeps).toContain(2000);
-    expect(JSON.stringify(h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs'))).not.toContain(LEXOFFICE_KEY);
+    expect(JSON.stringify((await h.t.app.db.all('SELECT log, warnings, progress, result FROM umzug_jobs')))).not.toContain(LEXOFFICE_KEY);
   });
 });
 
@@ -125,7 +125,7 @@ describe('Lexware Office: undo', () => {
   it('removes contacts, companies and the history entries', async () => {
     const job = await h.undo(imported.id);
     expect(job.undo.deleted).toMatchObject({ contacts: 4, activities: 4 });
-    expect(h.count('contacts')).toBe(0);
-    expect(h.t.app.db.all("SELECT 1 FROM activities WHERE type = 'document.imported'")).toHaveLength(0);
+    expect((await h.count('contacts'))).toBe(0);
+    expect((await h.t.app.db.all("SELECT 1 FROM activities WHERE type = 'document.imported'"))).toHaveLength(0);
   });
 });

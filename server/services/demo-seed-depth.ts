@@ -41,7 +41,7 @@ async function seedCourse(k: Kit, cp: CoursePlan, index: number) {
       course_id: course.id,
       lesson_id: lessons[Math.min(2, lessons.length - 1)].id,
       title: cp.quiz.title,
-      intro: 'Kurzer Check – du darfst es so oft versuchen, wie du moechtest.',
+      intro: 'Quick check – you can have as many goes as you like.',
       pass_percent: 70,
       questions: cp.quiz.questions.map((q) => ({ kind: q.options.filter((o) => o[1]).length > 1 ? 'multiple' : 'single', text: q.text, points: 1, explanation: '', options: q.options.map(([text, correct]) => ({ text, correct })) })),
     });
@@ -55,9 +55,9 @@ async function seedCourse(k: Kit, cp: CoursePlan, index: number) {
     const e = await k.call('POST', `/api/courses/${course.id}/enrollments`, { contact_id: c.id });
     if (e?.id) members.push({ id: c.id, name: nameOf(c), enrollment: e.id, i });
   }
-  const ordered = db.all<{ id: string }>('SELECT l.id FROM course_lessons l JOIN course_modules m ON m.id = l.module_id WHERE l.course_id = ? ORDER BY m.position, l.position', course.id);
-  await k.step('course progress', () =>
-    db.tx(() => {
+  const ordered = (await db.all<{ id: string }>('SELECT l.id FROM course_lessons l JOIN course_modules m ON m.id = l.module_id WHERE l.course_id = ? ORDER BY m.position, l.position', course.id));
+  await k.step('course progress', async () =>
+    (await db.tx(async () => {
       for (const m of members) {
         const enrolled = todayMs(k) - (6 + ((m.i * 11 + index * 17) % 150)) * DAY;
         const share = PROGRESS[(m.i + index) % PROGRESS.length];
@@ -66,10 +66,10 @@ async function seedCourse(k: Kit, cp: CoursePlan, index: number) {
         let t = enrolled + DAY;
         for (const [li, l] of ordered.slice(0, done).entries()) {
           t += (0.3 + k.rand() * 2.5) * DAY;
-          db.insert('course_progress', { enrollment_id: m.enrollment, lesson_id: l.id, completed_at: iso(Math.min(t, todayMs(k))), last_viewed_at: iso(Math.min(t, todayMs(k))) });
+          await db.insert('course_progress', { enrollment_id: m.enrollment, lesson_id: l.id, completed_at: iso(Math.min(t, todayMs(k))), last_viewed_at: iso(Math.min(t, todayMs(k))) });
           if (li === done - 1) m.last = { lesson: l.id, at: Math.min(t, todayMs(k)) };
         }
-        db.run(
+        await db.run(
           'UPDATE course_enrollments SET enrolled_at = ?, created_at = ?, started_at = ?, completed_at = ?, last_lesson_id = ?, last_seen_at = ? WHERE id = ?',
           iso(enrolled),
           iso(enrolled),
@@ -85,9 +85,9 @@ async function seedCourse(k: Kit, cp: CoursePlan, index: number) {
         const m = members.filter((x) => PROGRESS[(x.i + index) % PROGRESS.length] >= 0.65)[ri];
         if (!m) continue;
         const at = iso(todayMs(k) - (4 + ri * 23) * DAY);
-        db.insert('course_reviews', { id: id(), location_id: k.L, course_id: course.id, contact_id: m.id, author_name: m.name, rating, title, body: text, status: 'published', reply: '', replied_at: null, created_at: at, updated_at: at });
+        await db.insert('course_reviews', { id: id(), location_id: k.L, course_id: course.id, contact_id: m.id, author_name: m.name, rating, title, body: text, status: 'published', reply: '', replied_at: null, created_at: at, updated_at: at });
       }
-    }),
+    })),
   );
   return { id: course.id as string, members };
 }
@@ -101,7 +101,7 @@ export async function seedCourses(k: Kit) {
     if (c) made.push(c);
   }
   if (made.length < 2) return;
-  const path = await k.call('POST', '/api/courses/paths', { title: `${k.plan.name}: complete programme`, description: 'All courses in a sensible order – the next one opens when you finish the previous.', items: made.map((m) => m.id) });
+  const path = await k.call('POST', '/api/courses/paths', { title: `${k.plan.name}: full programme`, description: 'All courses in a sensible order – the next one opens when you finish the previous.', items: made.map((m) => m.id) });
   if (!path?.id) return;
   await k.call('PATCH', `/api/courses/paths/${path.id}`, { status: 'published' });
   for (let i = 0; i < 14; i++) await k.call('POST', `/api/courses/paths/${path.id}/members`, { contact_id: k.contact(i * 3).id });
@@ -113,12 +113,12 @@ const SOURCES = ['google (Search)', 'direct', 'instagram', 'newsletter', 'referr
 const hex = (k: Kit, n: number) => Array.from({ length: n }, () => Math.floor(k.rand() * 16).toString(16)).join('');
 
 /** Visits per day for the last 60 days (growing, quieter at weekends) and conversions on the last page of the funnel. */
-function seedTraffic(k: Kit, funnelId: string, daily: number, flow: number[], conversion: 'form' | 'booking' | 'purchase') {
+async function seedTraffic(k: Kit, funnelId: string, daily: number, flow: number[], conversion: 'form' | 'booking' | 'purchase') {
   const db = k.app.db;
-  const pages = db.all<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', funnelId);
+  const pages = (await db.all<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', funnelId));
   if (!pages.length) return;
   const views = new Map<string, number>();
-  db.tx(() => {
+  await db.tx(async () => {
     for (let back = 59; back >= 0; back--) {
       const day = k.ymd(-back);
       const weekend = [0, 6].includes(new Date(k.inDays(-back, 12)).getDay());
@@ -135,35 +135,35 @@ function seedTraffic(k: Kit, funnelId: string, daily: number, flow: number[], co
           reached = p;
           const n = 1 + (k.rand() < 0.2 ? 1 : 0);
           views.set(pages[p].id, (views.get(pages[p].id) ?? 0) + n);
-          db.insert('site_hits', { funnel_id: funnelId, location_id: k.L, page_id: pages[p].id, visitor, day, views: n, seconds: int(k, 12, 220), scroll: int(k, 15, 100), device, source, first_at: first, last_at: first });
+          await db.insert('site_hits', { funnel_id: funnelId, location_id: k.L, page_id: pages[p].id, visitor, day, views: n, seconds: int(k, 12, 220), scroll: int(k, 15, 100), device, source, first_at: first, last_at: first });
         }
         const isLast = reached === pages.length - 1;
         if (isLast && k.rand() < (pages.length === 1 ? 0.14 : conversion === 'purchase' ? 0.25 : 0.55)) {
           const cents = conversion === 'purchase' ? pickOf(k, [1690, 3900, 14900, 3180]) : 0;
-          db.insert('site_conversions', { id: id(), location_id: k.L, funnel_id: funnelId, page_id: pages[reached].id, kind: conversion, ref_id: '', amount_cents: cents, currency: 'EUR', day, created_at: first });
+          await db.insert('site_conversions', { id: id(), location_id: k.L, funnel_id: funnelId, page_id: pages[reached].id, kind: conversion, ref_id: '', amount_cents: cents, currency: 'EUR', day, created_at: first });
         }
       }
     }
-    for (const [pageId, n] of views) db.run('UPDATE funnel_pages SET views = ? WHERE id = ?', n, pageId);
+    for (const [pageId, n] of views) await db.run('UPDATE funnel_pages SET views = ? WHERE id = ?', n, pageId);
   });
 }
 
 /** A landing page, a booking page and a webinar funnel besides the website and funnel the seed already made – all with visits. */
 export async function seedSites(k: Kit) {
-  const formId = k.app.db.get<{ id: string }>('SELECT id FROM forms WHERE location_id = ? ORDER BY created_at LIMIT 1', k.L)?.id ?? '';
-  const calendar = k.app.db.get<{ slug: string }>('SELECT slug FROM calendars WHERE location_id = ? ORDER BY created_at LIMIT 1', k.L)?.slug ?? '';
+  const formId = (await k.app.db.get<{ id: string }>('SELECT id FROM forms WHERE location_id = ? ORDER BY created_at LIMIT 1', k.L))?.id ?? '';
+  const calendar = (await k.app.db.get<{ slug: string }>('SELECT slug FROM calendars WHERE location_id = ? ORDER BY created_at LIMIT 1', k.L))?.slug ?? '';
   const traffic = new Map<string, { daily: number; flow: number[]; conversion: 'form' | 'booking' | 'purchase' }>();
   for (const sp of SITE_PLANS[k.plan.key] ?? []) {
     const f = await k.call('POST', '/api/funnels', { name: sp.name, template: sp.template });
     if (!f?.id) continue;
     if (sp.pages) {
-      const first = k.app.db.get<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position LIMIT 1', f.id);
+      const first = (await k.app.db.get<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position LIMIT 1', f.id));
       const [head, ...rest] = sp.pages;
       if (first) await k.call('PATCH', `/api/funnel-pages/${first.id}`, { name: head.name, slug: head.slug, blocks: head.blocks });
       for (const p of rest) await k.call('POST', `/api/funnels/${f.id}/pages`, { name: p.name, slug: p.slug, blocks: p.blocks });
     }
     // forms and calendars of the sub-account in the blocks that wait for them
-    for (const p of k.app.db.all<{ id: string; blocks: string }>('SELECT id, blocks FROM funnel_pages WHERE funnel_id = ?', f.id)) {
+    for (const p of (await k.app.db.all<{ id: string; blocks: string }>('SELECT id, blocks FROM funnel_pages WHERE funnel_id = ?', f.id))) {
       const blocks = JSON.parse(p.blocks) as any[];
       let changed = false;
       for (const b of blocks) {
@@ -175,7 +175,7 @@ export async function seedSites(k: Kit) {
     traffic.set(f.id, { daily: sp.traffic, flow: sp.flow, conversion: sp.conversion });
   }
   // the website and the funnel from the main seed get visits too
-  for (const f of k.app.db.all<{ id: string; kind: string }>('SELECT id, kind FROM funnels WHERE location_id = ?', k.L)) {
+  for (const f of (await k.app.db.all<{ id: string; kind: string }>('SELECT id, kind FROM funnels WHERE location_id = ?', k.L))) {
     if (traffic.has(f.id)) continue;
     traffic.set(f.id, f.kind === 'website' ? { daily: 26, flow: [0.3, 0.12, 0.1, 0.08], conversion: 'form' } : { daily: 9, flow: [0.35, 0.8], conversion: 'form' });
   }
@@ -189,37 +189,37 @@ export async function seedCampaigns(k: Kit) {
   const db = k.app.db;
   const tags = k.plan.tags.map(([n]) => n);
   const specs: { name: string; subject: string; back: number; filter: Record<string, any>; open: number; click: number }[] = [
-    { name: 'Newsletter Herbst', subject: `Neuigkeiten von ${k.plan.name}`, back: 6, filter: { tags: [tags.includes('Newsletter') ? 'Newsletter' : tags[2]] }, open: 0.46, click: 0.12 },
-    { name: 'Aktion zum Saisonstart', subject: 'Zum Start: unser Angebot fuer dich', back: 29, filter: { tags: [tags[0]] }, open: 0.41, click: 0.09 },
-    { name: 'Neukunden-Willkommen', subject: 'Schoen, dass du da bist', back: 63, filter: { tags: [tags[1]] }, open: 0.58, click: 0.17 },
-    { name: 'Sommer-Update', subject: 'Das war los im Sommer', back: 125, filter: { tags: [tags[tags.length - 1]] }, open: 0.39, click: 0.08 },
+    { name: 'Autumn newsletter', subject: `News from ${k.plan.name}`, back: 6, filter: { tags: [tags.includes('Newsletter') ? 'Newsletter' : tags[2]] }, open: 0.46, click: 0.12 },
+    { name: 'Season kick-off campaign', subject: 'To start: our offer for you', back: 29, filter: { tags: [tags[0]] }, open: 0.41, click: 0.09 },
+    { name: 'New customer welcome', subject: 'Great to have you with us', back: 63, filter: { tags: [tags[1]] }, open: 0.58, click: 0.17 },
+    { name: 'Summer update', subject: 'What happened over the summer', back: 125, filter: { tags: [tags[tags.length - 1]] }, open: 0.39, click: 0.08 },
   ];
   for (const sp of specs) {
     const c = await k.call('POST', '/api/campaigns', {
       name: sp.name,
       channel: 'email',
       subject: sp.subject,
-      body: `Hello {{contact.first_name|du}},\n\nhier sind die Neuigkeiten von ${k.plan.name}: ein kurzer Ueberblick, was sich getan hat – und ein kleines Dankeschoen fuer dich.\n\nBis bald!`,
+      body: `Hello {{contact.first_name}},\n\nhere is the news from ${k.plan.name}: a short overview of what has happened – and a small thank you for you.\n\nSee you soon!`,
       filter: sp.filter,
     });
     if (!c?.id) continue;
     await k.call('POST', `/api/campaigns/${c.id}/send`, {});
-    await k.step('campaign results', () =>
-      db.tx(() => {
+    await k.step('campaign results', async () =>
+      (await db.tx(async () => {
         const sentAt = k.inDays(-sp.back, 10);
-        db.run('UPDATE campaigns SET created_at = ?, started_at = ?, sent_at = ?, updated_at = ? WHERE id = ?', new Date(Date.parse(sentAt) - 2 * DAY).toISOString(), sentAt, sentAt, sentAt, c.id);
-        for (const [i, r] of db.all<{ contact_id: string; message_id: string | null }>('SELECT contact_id, message_id FROM campaign_recipients WHERE campaign_id = ?', c.id).entries()) {
+        await db.run('UPDATE campaigns SET created_at = ?, started_at = ?, sent_at = ?, updated_at = ? WHERE id = ?', new Date(Date.parse(sentAt) - 2 * DAY).toISOString(), sentAt, sentAt, sentAt, c.id);
+        for (const [i, r] of (await db.all<{ contact_id: string; message_id: string | null }>('SELECT contact_id, message_id FROM campaign_recipients WHERE campaign_id = ?', c.id)).entries()) {
           const at = new Date(Date.parse(sentAt) + i * 1500).toISOString();
-          db.run('UPDATE campaign_recipients SET sent_at = ? WHERE campaign_id = ? AND contact_id = ?', at, c.id, r.contact_id);
+          await db.run('UPDATE campaign_recipients SET sent_at = ? WHERE campaign_id = ? AND contact_id = ?', at, c.id, r.contact_id);
           if (!r.message_id) continue;
           const opened = k.rand() < sp.open;
           const clicked = opened && k.rand() < sp.click / sp.open;
-          db.run('UPDATE messages SET created_at = ?, opened_at = ?, clicked_at = ? WHERE id = ?', at, opened ? new Date(Date.parse(at) + int(k, 4, 900) * 60e3).toISOString() : null, clicked ? new Date(Date.parse(at) + int(k, 8, 1500) * 60e3).toISOString() : null, r.message_id);
+          await db.run('UPDATE messages SET created_at = ?, opened_at = ?, clicked_at = ? WHERE id = ?', at, opened ? new Date(Date.parse(at) + int(k, 4, 900) * 60e3).toISOString() : null, clicked ? new Date(Date.parse(at) + int(k, 8, 1500) * 60e3).toISOString() : null, r.message_id);
         }
-      }),
+      })),
     );
   }
-  const scheduled = await k.call('POST', '/api/campaigns', { name: 'Adventsaktion', channel: 'email', subject: 'Unser Advents-Angebot', body: 'Hello {{contact.first_name|du}},\n\nnur bis Weihnachten: unser Advents-Angebot …', filter: { tags: [tags[0]] } });
+  const scheduled = await k.call('POST', '/api/campaigns', { name: 'Advent campaign', channel: 'email', subject: 'Our Advent offer', body: 'Hello {{contact.first_name}},\n\nonly until Christmas: our Advent offer …', filter: { tags: [tags[0]] } });
   if (scheduled?.id) await k.call('POST', `/api/campaigns/${scheduled.id}/send`, { scheduled_at: k.inDays(6, 9) });
 }
 
@@ -228,9 +228,9 @@ export async function seedCampaigns(k: Kit) {
 /** Run history of the active workflows: most completed, some waiting, a few stopped. */
 export async function seedWorkflowRuns(k: Kit) {
   const db = k.app.db;
-  await k.step('workflow runs', () =>
-    db.tx(() => {
-      for (const [wi, w] of db.all<{ id: string; steps: string }>(`SELECT id, steps FROM workflows WHERE location_id = ? AND status = 'active'`, k.L).entries()) {
+  await k.step('workflow runs', async () =>
+    (await db.tx(async () => {
+      for (const [wi, w] of (await db.all<{ id: string; steps: string }>(`SELECT id, steps FROM workflows WHERE location_id = ? AND status = 'active'`, k.L)).entries()) {
         const steps = JSON.parse(w.steps || '[]') as unknown[];
         const n = 18 + ((wi * 13) % 40);
         for (let i = 0; i < n; i++) {
@@ -239,7 +239,7 @@ export async function seedWorkflowRuns(k: Kit) {
           const at = iso(todayMs(k) - back * DAY - int(k, 0, 600) * 60e3);
           const roll = k.rand();
           const status = back < 3 && roll < 0.5 ? 'waiting' : roll < 0.93 ? 'completed' : 'stopped';
-          db.insert('workflow_runs', {
+          await db.insert('workflow_runs', {
             id: id(),
             workflow_id: w.id,
             location_id: k.L,
@@ -254,7 +254,7 @@ export async function seedWorkflowRuns(k: Kit) {
           });
         }
       }
-    }),
+    })),
   );
 }
 
@@ -295,9 +295,9 @@ const CSAT_COMMENTS: Record<number, string[]> = {
  * Puts a ticket on the timeline: created `back` days ago, the first reply inside the SLA (in 7 % of the cases a little late), solved
  * or closed some time later – or still open –, and a customer rating (CSAT) for most of the solved ones. The SLA dates move with it.
  */
-function dateTicket(k: Kit, ticketId: string, back: number, mode: 'open' | 'answered' | 'done', closed: boolean) {
+async function dateTicket(k: Kit, ticketId: string, back: number, mode: 'open' | 'answered' | 'done', closed: boolean) {
   const db = k.app.db;
-  const row = db.get<any>('SELECT * FROM tickets WHERE id = ?', ticketId);
+  const row = (await db.get<any>('SELECT * FROM tickets WHERE id = ?', ticketId));
   if (!row) return;
   const created = todayMs(k) - back * DAY - int(k, 0, 480) * 60e3;
   const shift = created - Date.parse(row.created_at);
@@ -310,7 +310,7 @@ function dateTicket(k: Kit, ticketId: string, back: number, mode: 'open' | 'answ
   const resolvedAt = mode !== 'done' ? null : Math.min(Math.max(late ? dueRes + int(k, 1, 6) * 3600e3 : created + (dueRes - created) * (0.2 + k.rand() * 0.65), (firstAt ?? created) + 5 * 60e3), todayMs(k));
   const rated = mode === 'done' && k.rand() < 0.72;
   const score = rated ? pickOf(k, [5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 3]) : null;
-  db.run(
+  await db.run(
     `UPDATE tickets SET created_at = ?, updated_at = ?, first_response_due_at = ?, first_response_warn_at = ?, resolution_due_at = ?, resolution_warn_at = ?, first_response_at = ?, resolved_at = ?, closed_at = ?,
        last_agent_at = ?, last_customer_at = ?, sla_first_state = ?, sla_resolution_state = ?, csat_sent_at = ?, csat_score = ?, csat_comment = ?, csat_at = ? WHERE id = ?`,
     iso(created),
@@ -332,16 +332,16 @@ function dateTicket(k: Kit, ticketId: string, back: number, mode: 'open' | 'answ
     score && resolvedAt ? iso(Math.min(resolvedAt + int(k, 2, 40) * 3600e3, todayMs(k))) : null,
     ticketId,
   );
-  db.run('UPDATE ticket_events SET created_at = ? WHERE ticket_id = ?', iso(created + 5 * 60e3), ticketId);
+  await db.run('UPDATE ticket_events SET created_at = ? WHERE ticket_id = ?', iso(created + 5 * 60e3), ticketId);
   k.dated.add(ticketId);
 }
 
 /** Tickets of the last three months: most solved or closed, the first reply in time, a customer rating (CSAT); the freshest still open. */
 export async function seedSupportHistory(k: Kit) {
   // the few tickets the main seed made are the newest ones: answered and in progress, or just arrived
-  for (const [i, t] of k.app.db.all<{ id: string }>('SELECT id FROM tickets WHERE location_id = ? ORDER BY created_at', k.L).entries()) {
+  for (const [i, t] of (await k.app.db.all<{ id: string }>('SELECT id FROM tickets WHERE location_id = ? ORDER BY created_at', k.L)).entries()) {
     const answered = i % 2 === 0;
-    if (answered) await k.call('POST', `/api/tickets/${t.id}/reply`, { body: 'Danke fuer deine Message – ich kuemmere mich darum und melde mich today noch mit dem Ergebnis.', status: 'in_bearbeitung' });
+    if (answered) await k.call('POST', `/api/tickets/${t.id}/reply`, { body: 'Thanks for your message – I will look into it and get back to you today with the result.', status: 'in_bearbeitung' });
     await k.step('ticket dates', () => dateTicket(k, t.id, answered ? 1 + (i % 3) : 0, answered ? 'answered' : 'open', false));
   }
   const pool = k.plan.key === 'saas' ? SAAS_TICKETS : TICKETS;
@@ -356,11 +356,11 @@ export async function seedSupportHistory(k: Kit) {
     if (!open) {
       await k.call('POST', `/api/tickets/${t.id}/reply`, { body: `Hello ${c.first_name},
 
-danke fuer deine Message! Ich habe mir das angesehen und kuemmere mich darum – du bekommst gleich eine Rueckmeldung.
+thanks for your message! I have looked into it and will take care of it – you will get a reply shortly.
 
 Best regards
 ${k.plan.name}`, status: 'in_bearbeitung' });
-      await k.call('POST', `/api/tickets/${t.id}/reply`, { body: 'So, erledigt: Alles ist umgesetzt. Melde dich gern, falls noch etwas hakt.', status: i % 4 === 0 ? 'geschlossen' : 'geloest' });
+      await k.call('POST', `/api/tickets/${t.id}/reply`, { body: 'Right, that’s sorted: everything’s been sorted out. Please do get in touch if there are still any issues.', status: i % 4 === 0 ? 'geschlossen' : 'geloest' });
     }
     await k.step('ticket dates', () => dateTicket(k, t.id, back, open ? 'open' : 'done', i % 4 === 0));
   }
@@ -377,9 +377,9 @@ const WIKI: [title: string, body: string][] = [
   ['Privacy day to day', '## Rules\n\n- Do not send personal data via messenger.\n- Lock your screen when leaving your desk.\n- Pass subject-access requests to leadership immediately.'],
 ];
 const CHAT: [channel: string, topic: string, messages: string[]][] = [
-  ['allgemein', 'Alles fuers ganze Team', ['Guten Morgen zusammen! ☕', 'Heute Nachmittag ist Teamrunde um 15 Uhr.', 'Neue Bewertung eingegangen – 5 Sterne 🎉', 'Please denkt an die Zeiterfassung vor dem Wochenende.', 'Danke an alle fuer den starken Monat!']],
-  ['vertrieb', 'Anfragen, Angebote, Abschluesse', ['Angebot fuer den neuen Leaden ist raus – Nachfassen am Donnerstag.', 'Zwei Termine fuer tomorrow sind bestaetigt.', 'Das grosse Projekt ist gewonnen! 🚀', 'Wer kann naechste Woche den On-site appointment uebernehmen?']],
-  ['support', 'Fragen von Kundinnen und Kunden', ['Ticket vom Vormittag ist geloest, Kundin hat sich bedankt.', 'Wir bekommen oefter die Frage zur Rechnung – ich schreibe einen Hilfe-Artikel.', 'Vorlage fuer die Standard-Antwort liegt im Wiki.']],
+  ['general', 'Everything for the whole team', ['Good morning everyone! ☕', 'Team round this afternoon at 3 pm.', 'New review received – 5 stars 🎉', 'Please remember time tracking before the weekend.', 'Thanks to everyone for a strong month!']],
+  ['sales', 'Enquiries, quotes, offers', ['The quote for the new lead is out – follow up on Thursday.', 'Two appointments for tomorrow are confirmed.', 'The big project is won! 🚀', 'Who can take the on-site appointment next week?']],
+  ['support', 'Questions from customers', ['The morning ticket is resolved, the customer said thanks.', 'We often get the question about invoices – I will write a help article.', 'The template for the standard reply is in the wiki.']],
 ];
 
 /** A team wiki with pages, team chat channels with a conversation each. */
@@ -404,20 +404,20 @@ export async function seedKnowledge(k: Kit) {
     else services.chatRate = rate;
   }
   // the conversations took place over the last days, the wiki grew over the last weeks
-  await k.step('knowledge dates', () => {
+  await k.step('knowledge dates', async () => {
     const db = k.app.db;
-    db.tx(() => {
-      for (const [ci, ch] of db.all<{ id: string }>('SELECT id FROM teamchat_channels WHERE location_id = ? ORDER BY created_at', k.L).entries()) {
+    await db.tx(async () => {
+      for (const [ci, ch] of (await db.all<{ id: string }>('SELECT id FROM teamchat_channels WHERE location_id = ? ORDER BY created_at', k.L)).entries()) {
         let at = todayMs(k) - (5 - ci) * DAY - 2 * 3600e3;
-        for (const m of db.all<{ id: string }>('SELECT id FROM teamchat_messages WHERE channel_id = ? ORDER BY rowid', ch.id)) {
-          db.run('UPDATE teamchat_messages SET created_at = ? WHERE id = ?', iso(Math.min(at, k.nowMs)), m.id);
+        for (const m of (await db.all<{ id: string }>('SELECT id FROM teamchat_messages WHERE channel_id = ? ORDER BY rowid', ch.id))) {
+          await db.run('UPDATE teamchat_messages SET created_at = ? WHERE id = ?', iso(Math.min(at, k.nowMs)), m.id);
           at += int(k, 12, 200) * 60e3;
         }
-        db.run('UPDATE teamchat_channels SET created_at = ?, last_message_at = (SELECT MAX(created_at) FROM teamchat_messages WHERE channel_id = ?) WHERE id = ?', iso(todayMs(k) - (40 + ci * 9) * DAY), ch.id, ch.id);
+        await db.run('UPDATE teamchat_channels SET created_at = ?, last_message_at = (SELECT MAX(created_at) FROM teamchat_messages WHERE channel_id = ?) WHERE id = ?', iso(todayMs(k) - (40 + ci * 9) * DAY), ch.id, ch.id);
       }
-      for (const [pi, p] of db.all<{ id: string }>('SELECT id FROM wiki_pages WHERE location_id = ? ORDER BY rowid', k.L).entries()) {
+      for (const [pi, p] of (await db.all<{ id: string }>('SELECT id FROM wiki_pages WHERE location_id = ? ORDER BY rowid', k.L)).entries()) {
         const created = iso(todayMs(k) - (70 - pi * 9) * DAY);
-        db.run('UPDATE wiki_pages SET created_at = ?, updated_at = ? WHERE id = ?', created, iso(Date.parse(created) + int(k, 1, 20) * DAY), p.id);
+        await db.run('UPDATE wiki_pages SET created_at = ?, updated_at = ? WHERE id = ?', created, iso(Date.parse(created) + int(k, 1, 20) * DAY), p.id);
       }
     });
   });
@@ -427,14 +427,14 @@ export async function seedKnowledge(k: Kit) {
 export async function seedCommunity(k: Kit) {
   if (!['saas', 'agency', 'shop'].includes(k.plan.key)) return;
   const posts: Record<string, [string, string][]> = {
-    saas: [['Willkommen in der Taktwerk-Community', 'Hier tauschen sich Kundinnen und Kunden aus: Tipps zur shift planning, Feature-Wuensche und Antworten vom Team.'], ['Tipp: Schichtvorlagen fuer Feiertage', 'Wir legen fuer jeden Feiertag eine eigene Vorlage an – spart jedes Jahr eine Stunde.'], ['Roadmap: Das kommt im naechsten Quartal', 'Schichtgruppen, ein Export fuer weitere Lohnprogramme und eine App fuer die Tauschboerse.'], ['Frage: Wie plant ihr Urlaub?', 'Wir sammeln Wuensche per Antrag und planen danach die Besetzung. Wie macht ihr das?']],
-    agency: [['Willkommen im Kunden-Club', 'Der Treffpunkt fuer alle Kundinnen und Kunden von Nordlicht Digital: Tipps, Neuigkeiten und Fragen.'], ['Neu: SEO-Check zum Mitmachen', 'Jeden Monat pruefen wir live eine Kunden-Website – meldet euch gern fuer den naechsten Termin.'], ['Beispiel: Newsletter mit 52 % Oeffnungsrate', 'Was hinter einem einfachen Betreff steckt – und wie ihr ihn selbst testet.']],
-    shop: [['Willkommen bei den Bohnenfreunden', 'Hier gibt es Brueh-Tipps, Roestkalender und Verkostungen fuer alle Stammkundinnen und Regularn.'], ['Roesttag am Donnerstag', 'Frisch geroestet: der neue Espresso aus Brasilien mit Noten von Schokolade und Haselnuss.'], ['Welche Muehle nutzt ihr?', 'Handmuehle oder elektrisch? Wir sammeln eure Erfahrungen fuer den naechsten Newsletter.']],
+    saas: [['Welcome to the Taktwerk community', 'Customers exchange ideas here: tips on shift planning, feature requests and answers from the team.'], ['Tip: shift templates for public holidays', 'We create a separate template for every public holiday – saves an hour every year.'], ['Roadmap: what is coming next quarter', 'Shift groups, an export for more payroll systems and an app for the swap board.'], ['Question: how do you plan holidays?', 'We collect requests via an application and then plan staffing. How do you do it?']],
+    agency: [['Welcome to the customer club', 'The meeting point for all Nordlicht Digital customers: tips, news and questions.'], ['New: join our SEO check', 'Every month we review a customer’s website live – get in touch to book your next slot.'], ['Example: newsletter with a 52 % open rate', 'What is behind a simple subject line – and how to test it yourself.']],
+    shop: [['Welcome to the bean friends', 'Brewing tips, roasting calendar and tastings for all regulars.'], ['Roast day on Thursday', 'Freshly roasted: the new espresso from Brazil with notes of chocolate and hazelnut.'], ['Which grinder do you use?', 'Hand grinder or electric? We are collecting your experiences for the next newsletter.']],
   };
-  const group = await k.call('POST', '/api/community/groups', { name: k.plan.key === 'saas' ? 'Taktwerk-Community' : k.plan.key === 'agency' ? 'Kunden-Club' : 'Bohnenfreunde', description: 'Austausch, Fragen und Neuigkeiten.' });
+  const group = await k.call('POST', '/api/community/groups', { name: k.plan.key === 'saas' ? 'Taktwerk Community' : k.plan.key === 'agency' ? 'Customer Club' : 'Bean Friends', description: 'Exchange, questions and news.' });
   if (!group?.id) return;
   for (const [i, [title, body]] of (posts[k.plan.key] ?? []).entries()) {
     const p = await k.call('POST', `/api/community/groups/${group.id}/posts`, { title, body, pinned: i === 0 });
-    if (p?.id && i > 0) await k.call('POST', `/api/community/posts/${p.id}/comments`, { body: pickOf(k, ['Danke fuers Teilen – das hilft uns direkt weiter!', 'Machen wir genauso, funktioniert gut.', 'Spannend, mehr davon bitte 👍']) });
+    if (p?.id && i > 0) await k.call('POST', `/api/community/posts/${p.id}/comments`, { body: pickOf(k, ['Thanks for sharing – that really helps us out!', 'Machen wir genauso, funktioniert gut.', 'Fascinating – more of the same, please 👍']) });
   }
 }

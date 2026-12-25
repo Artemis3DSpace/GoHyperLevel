@@ -80,9 +80,9 @@ const fakeAi = (async (_url: any, init: any = {}) => {
 
 const review = (key: string, author: string, rating: number, text: string, published = new Date().toISOString()): ReviewInput => ({ key, author, author_url: '', author_photo: '', rating, text, language: 'de', published_at: published, relative_time: '', link: `https://maps.google.com/?cid=${key}` });
 const meta = { place_id: 'ChIJreviewreplies0001', connected_at: '2020-01-01T00:00:00.000Z', rating: 4.5, total: 10 };
-const reviewId = (author: string) => t.app.db.get<any>('SELECT id FROM google_reviews WHERE location_id = ? AND author = ?', loc, author)!.id;
-const row = (id: string) => t.app.db.get<any>('SELECT * FROM google_reviews WHERE id = ?', id)!;
-const setAi = (enabled: boolean) => t.api.put('/api/ai/settings', { enabled, api_key: KEY, persona: 'Wir sind der Maler mit Herz und duzen niemanden.', facts: 'Meisterbetrieb seit 1999.' });
+const reviewId = async (author: string) => (await t.app.db.get<any>('SELECT id FROM google_reviews WHERE location_id = ? AND author = ?', loc, author))!.id;
+const row = async (id: string) => (await t.app.db.get<any>('SELECT * FROM google_reviews WHERE id = ?', id))!;
+const setAi = async (enabled: boolean) => (await t.api.put('/api/ai/settings', { enabled, api_key: KEY, persona: 'Wir sind der Maler mit Herz und duzen niemanden.', facts: 'Meisterbetrieb seit 1999.' }));
 
 beforeAll(async () => {
   retry.ms = 1;
@@ -91,9 +91,9 @@ beforeAll(async () => {
   t.app.services.googleFetch = places;
   await t.setup();
   loc = t.api.location;
-  storeGoogleReviews(t.app, loc, [review('r1', 'Anna Alt', 5, 'Tolle Arbeit, sehr sauber und pünktlich!'), review('r2', 'Bernd Böse', 1, 'Schlecht gestrichen.')], { ...meta });
+  await storeGoogleReviews(t.app, loc, [review('r1', 'Anna Alt', 5, 'Tolle Arbeit, sehr sauber und pünktlich!'), review('r2', 'Bernd Böse', 1, 'Schlecht gestrichen.')], { ...meta });
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('settings', () => {
   it('starts with sensible defaults, saves and validates', async () => {
@@ -118,7 +118,7 @@ describe('settings', () => {
 
 describe('suggesting a reply', () => {
   it('says why when the assistant is off', async () => {
-    const r = await t.api.post(`/api/google-reviews/${reviewId('Anna Alt')}/suggest-reply`, {});
+    const r = await t.api.post(`/api/google-reviews/${(await reviewId('Anna Alt'))}/suggest-reply`, {});
     expect(r.status).toBe(409);
     expect(r.data.error).toMatch(/AI assistant/);
     expect(aiCalls).toHaveLength(0);
@@ -126,7 +126,7 @@ describe('suggesting a reply', () => {
 
   it('writes an editable draft in the chosen tone and the brand voice – and posts nothing', async () => {
     expect((await setAi(true)).status).toBe(200);
-    const id = reviewId('Anna Alt');
+    const id = (await reviewId('Anna Alt'));
     const r = await t.api.post(`/api/google-reviews/${id}/suggest-reply`, {});
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data.text).toBe('Hallo Anna, vielen Dank für Ihre netten Worte!\n\nHerzliche Grüße, Ihr Team von Malerei Muster');
@@ -141,16 +141,16 @@ describe('suggesting a reply', () => {
     expect(call.user).toContain('Stars: 5 out of 5');
     expect(call.user).toContain('<bewertung>\nTolle Arbeit, sehr sauber und pünktlich!\n</bewertung>');
     // a draft, not a reply
-    expect(row(id)).toMatchObject({ reply_text: '', reply_draft_source: 'ai' });
-    expect(row(id).reply_draft).toBe(r.data.text);
+    expect((await row(id))).toMatchObject({ reply_text: '', reply_draft_source: 'ai' });
+    expect((await row(id)).reply_draft).toBe(r.data.text);
     expect((await t.api.get('/api/google-reviews')).data.reviews.find((x: any) => x.id === id)).toMatchObject({ reply_draft: r.data.text, reply_text: '' });
     expect(googleCalls.filter((c) => c.method !== 'GET')).toEqual([]);
     // counted and labelled in the assistant's log
-    expect(t.app.db.get<any>(`SELECT COUNT(*) n FROM ai_calls WHERE location_id = ? AND purpose = 'review_reply' AND status = 'ok'`, loc)!.n).toBe(1);
+    expect((await t.app.db.get<any>(`SELECT COUNT(*) n FROM ai_calls WHERE location_id = ? AND purpose = 'review_reply' AND status = 'ok'`, loc))!.n).toBe(1);
   });
 
   it('takes the tone and a hint of the request', async () => {
-    const id = reviewId('Bernd Böse');
+    const id = (await reviewId('Bernd Böse'));
     const r = await t.api.post(`/api/google-reviews/${id}/suggest-reply`, { tone: 'sachlich', instruction: 'Rückruf anbieten' });
     expect(r.data.tone).toBe('sachlich');
     const call = aiCalls.at(-1)!;
@@ -162,7 +162,7 @@ describe('suggesting a reply', () => {
   });
 
   it('keeps edits as the team\'s text and lets the draft go', async () => {
-    const id = reviewId('Anna Alt');
+    const id = (await reviewId('Anna Alt'));
     expect((await t.api.put(`/api/google-reviews/${id}/reply-draft`, { text: '  ' })).status).toBe(400);
     const edited = await t.api.put(`/api/google-reviews/${id}/reply-draft`, { text: 'Hallo Anna, danke dir!' });
     expect(edited.data).toMatchObject({ reply_draft: 'Hallo Anna, danke dir!', reply_draft_source: 'edited', reply_text: '' });
@@ -172,7 +172,7 @@ describe('suggesting a reply', () => {
 
   it('never touches another sub-account\'s review', async () => {
     const other = (await t.api.post('/api/locations', { name: 'Fremdfirma' })).data.id;
-    const id = reviewId('Anna Alt');
+    const id = (await reviewId('Anna Alt'));
     const before = aiCalls.length;
     for (const [m, p] of [['POST', `/api/google-reviews/${id}/suggest-reply`], ['PUT', `/api/google-reviews/${id}/reply-draft`], ['DELETE', `/api/google-reviews/${id}/reply-draft`]] as const) {
       const r = await t.api.raw(p, { method: m, headers: { 'content-type': 'application/json', 'x-pghl': '1', cookie: t.api.cookie, 'x-location-id': other }, body: m === 'DELETE' ? undefined : JSON.stringify({ text: 'x' }) });
@@ -182,57 +182,57 @@ describe('suggesting a reply', () => {
   });
 
   it('caps suggestions per hour on top of the monthly budget', async () => {
-    const id = reviewId('Anna Alt');
-    for (let i = 0; i < 60; i++) t.app.db.run(`INSERT INTO ai_calls (id, location_id, purpose, model, status, created_at) VALUES (?, ?, 'review_reply', 'x', 'ok', ?)`, `cap${i}`, loc, new Date().toISOString());
+    const id = (await reviewId('Anna Alt'));
+    for (let i = 0; i < 60; i++) await t.app.db.run(`INSERT INTO ai_calls (id, location_id, purpose, model, status, created_at) VALUES (?, ?, 'review_reply', 'x', 'ok', ?)`, `cap${i}`, loc, new Date().toISOString());
     const r = await t.api.post(`/api/google-reviews/${id}/suggest-reply`, {});
     expect(r.status).toBe(429);
-    t.app.db.run(`DELETE FROM ai_calls WHERE id LIKE 'cap%'`);
+    await t.app.db.run(`DELETE FROM ai_calls WHERE id LIKE 'cap%'`);
   });
 });
 
 describe('auto-draft for new reviews', () => {
-  const fresh = (key: string, author: string, rating: number, text: string) => storeGoogleReviews(t.app, loc, [review(key, author, rating, text)], { ...meta });
+  const fresh = async (key: string, author: string, rating: number, text: string) => (await storeGoogleReviews(t.app, loc, [review(key, author, rating, text)], { ...meta }));
 
   it('does nothing while the switch is off', async () => {
     aiCalls.length = 0;
-    fresh('a1', 'Carla Neu', 5, 'Sehr zufrieden.');
+    await fresh('a1', 'Carla Neu', 5, 'Sehr zufrieden.');
     await t.app.events.flush();
-    expect(row(reviewId('Carla Neu')).reply_draft).toBe('');
+    expect((await row((await reviewId('Carla Neu')))).reply_draft).toBe('');
     expect(aiCalls).toHaveLength(0);
   });
 
   it('writes a draft – only a draft – when the switch is on', async () => {
     await t.api.put('/api/google-reviews/reply-settings', { auto_draft: true });
     googleCalls.length = 0;
-    fresh('a2', 'Dieter Neu', 4, 'Gut gemacht, nur die Anfahrt war lang.');
+    await fresh('a2', 'Dieter Neu', 4, 'Gut gemacht, nur die Anfahrt war lang.');
     await t.app.events.flush();
-    const r = row(reviewId('Dieter Neu'));
+    const r = (await row((await reviewId('Dieter Neu'))));
     expect(r.reply_draft).toContain('Hallo Anna');
     expect(r).toMatchObject({ reply_draft_source: 'auto', reply_text: '' });
     expect(aiCalls.at(-1)!.user).toContain('Gut gemacht, nur die Anfahrt war lang.');
     // the draft is shown as "KI-Entwurf" and nothing went out to Google
     expect(googleCalls.filter((c) => c.method !== 'GET')).toEqual([]);
-    expect(t.app.db.all(`SELECT id FROM google_reviews WHERE location_id = ? AND reply_text != ''`, loc)).toEqual([]);
+    expect((await t.app.db.all(`SELECT id FROM google_reviews WHERE location_id = ? AND reply_text != ''`, loc))).toEqual([]);
   });
 
   it('skips reviews that already have a reply or a draft, and survives an AI that is off', async () => {
     const before = aiCalls.length;
-    storeGoogleReviews(t.app, loc, [{ ...review('a3', 'Eva Neu', 5, 'Top.'), reply_text: 'Danke, Eva!', reply_at: new Date().toISOString() }], { ...meta });
+    await storeGoogleReviews(t.app, loc, [{ ...review('a3', 'Eva Neu', 5, 'Top.'), reply_text: 'Danke, Eva!', reply_at: new Date().toISOString() }], { ...meta });
     await t.app.events.flush();
     expect(aiCalls.length).toBe(before);
     await setAi(false);
-    fresh('a4', 'Fritz Neu', 5, 'Super.');
+    await fresh('a4', 'Fritz Neu', 5, 'Super.');
     await t.app.events.flush();
-    expect(row(reviewId('Fritz Neu')).reply_draft).toBe('');
+    expect((await row((await reviewId('Fritz Neu')))).reply_draft).toBe('');
     expect(aiCalls.length).toBe(before);
     await setAi(true);
   });
 
   it('survives an AI error without losing the review', async () => {
     aiAnswer = '';
-    fresh('a5', 'Gabi Neu', 5, 'Prima.');
+    await fresh('a5', 'Gabi Neu', 5, 'Prima.');
     await t.app.events.flush();
-    expect(row(reviewId('Gabi Neu'))).toMatchObject({ reply_draft: '', reply_text: '' });
+    expect((await row((await reviewId('Gabi Neu'))))).toMatchObject({ reply_draft: '', reply_text: '' });
     aiAnswer = '„Hallo Anna, vielen Dank für Ihre netten Worte!“';
   });
 });
@@ -243,8 +243,8 @@ describe('MCP', () => {
     const rpc = async (name: string, args: Record<string, unknown>) => (await (await t.api.raw('/mcp', { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { location_id: loc, ...args } } }) })).json()) as any;
     const names = ((await (await t.api.raw('/mcp', { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).json()) as any).result.tools.map((x: any) => x.name);
     expect(names).toContain('ghl_suggest_review_reply');
-    const id = reviewId('Bernd Böse');
-    t.app.db.run(`UPDATE google_reviews SET reply_draft = '', reply_draft_source = '' WHERE id = ?`, id);
+    const id = (await reviewId('Bernd Böse'));
+    await t.app.db.run(`UPDATE google_reviews SET reply_draft = '', reply_draft_source = '' WHERE id = ?`, id);
     const r = await rpc('ghl_suggest_review_reply', { review_id: id, tone: 'professionell', instruction: 'Entschuldigen' });
     expect(r.result.isError, JSON.stringify(r)).toBe(false);
     expect(r.result.structuredContent).toMatchObject({ tone: 'professionell' });
@@ -264,7 +264,7 @@ describe('posting the reply (Business Profile connected)', () => {
     await t.api.get(`/oauth/google/callback?code=${f.code}&state=${encodeURIComponent(f.state)}`);
     fake.g.reviews = [{ name: 'accounts/111/locations/222/reviews/Q1', reviewId: 'Q1', reviewer: { displayName: 'Hanna Haus' }, starRating: 'FOUR', comment: 'Alles gut.', createTime: new Date(Date.now() + 1000).toISOString() }];
     expect((await t.api.put('/api/google-reviews/business', { account: 'accounts/111', location: 'locations/222' })).status).toBe(200);
-    const id = reviewId('Hanna Haus');
+    const id = (await reviewId('Hanna Haus'));
     const sug = await t.api.post(`/api/google-reviews/${id}/suggest-reply`, {});
     expect(sug.status).toBe(200);
     expect(fake.reqs.filter((r) => /\/reply$/.test(r.url))).toHaveLength(0);

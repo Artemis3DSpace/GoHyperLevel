@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { timingSafeEqual } from 'node:crypto';
 import type { App, Module } from '../core/app.js';
 import { domainAlias, normalizeDomain } from '../core/domains.js';
@@ -46,8 +47,8 @@ const DEFAULT_BRANDING: Branding = {
   app_domain: '',
 };
 
-export function getBranding(app: App): Branding {
-  const row = app.db.get('SELECT value FROM agency_settings WHERE key = ?', 'branding');
+export async function getBranding(app: App): Promise<Branding> {
+  const row = (await app.db.get('SELECT value FROM agency_settings WHERE key = ?', 'branding'));
   const b: Branding = { ...DEFAULT_BRANDING, ...(row ? JSON.parse(row.value) : {}) };
   // Saved before the rename with the old default name: show the new one.
   if (b.name === 'GoHigh' || b.name === 'HyperLevel') b.name = DEFAULT_BRANDING.name;
@@ -59,20 +60,20 @@ const BRAND_TEXT = ['name', 'logo_url', 'logo_dark_url', 'mark_url', 'mark_dark_
 /** A text field of the branding; image addresses must be http(s) or one of our own uploads (never javascript: or data:). */
 function brandText(key: string, value: unknown): string {
   const v = str(value, key, { max: 1000 });
-  if (key.endsWith('_url') && v && !/^(https?:\/\/|\/uploads\/)/i.test(v)) throw bad('Bild-Adresse muss mit https:// beginnen');
+  if (key.endsWith('_url') && v && !/^(https?:\/\/|\/uploads\/)/i.test(v)) throw bad('The image URL must begin with https://');
   return v;
 }
 
 /** A client's own look (logo, colour, login domain); empty values fall back to the agency branding. */
-export function locationBranding(app: App, locationId: string): Partial<Branding> {
-  return app.location(locationId)?.settings?.branding ?? {};
+export async function locationBranding(app: App, locationId: string): Promise<Partial<Branding>> {
+  return (await app.location(locationId))?.settings?.branding ?? {};
 }
 
 /** What the browser gets: agency branding, overlaid by the client's when one applies. */
-export function effectiveBranding(app: App, locationId?: string) {
-  const { app_domain: _d, ...pub } = getBranding(app);
+export async function effectiveBranding(app: App, locationId?: string) {
+  const { app_domain: _d, ...pub } = (await getBranding(app));
   if (!locationId) return pub;
-  const { app_domain: _ld, ...own } = locationBranding(app, locationId);
+  const { app_domain: _ld, ...own } = (await locationBranding(app, locationId));
   const set = Object.fromEntries(Object.entries(own).filter(([, v]) => v !== '' && v !== undefined && v !== null));
   return { ...pub, ...set, location_id: locationId };
 }
@@ -95,7 +96,7 @@ export const agencyModule: Module = {
       `,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
 
     // --- module permissions for members (client logins) ----------------------
@@ -103,7 +104,7 @@ export const agencyModule: Module = {
       const u = ctx.user;
       if (!u || u.role === 'admin' || !u.permissions) return;
       const need = requiredPermission(ctx.method, ctx.path);
-      if (need && !grants(u.permissions, need)) throw new HttpError(403, `Kein Zugriff auf „${PERMISSIONS[need]}“`);
+      if (need && !grants(u.permissions, need)) throw new HttpError(403, `No access to “${PERMISSIONS[need]}”`);
     });
     // Tasks & projects without the contacts area (e.g. an AI agent without a data processing agreement): the task stays,
     // the customer behind it does not – contact names and the contact columns of /api/tasks are blanked.
@@ -125,42 +126,45 @@ export const agencyModule: Module = {
     router.get('/api/permissions', 'user', () => PERMISSIONS);
 
     // --- white-label branding --------------------------------------------------
-    const domainStatus = (d: string) => (d ? (db.get('SELECT status, message, checked_at FROM domains WHERE domain = ?', d) ?? { status: 'pending', message: '' }) : undefined);
+    const domainStatus = async (d: string) => (d ? ((await db.get('SELECT status, message, checked_at FROM domains WHERE domain = ?', d)) ?? { status: 'pending', message: '' }) : undefined);
     app.services.domainStatus = domainStatus;
-    // Links in emails use the agency domain once its certificate is live.
-    app.services.publicBaseUrl = () => {
-      const d = getBranding(app).app_domain;
-      return d && domainStatus(d)?.status === 'active' ? `https://${d}` : undefined;
+    let cachedPublicBaseUrl: string | undefined;
+    const refreshPublicBaseUrl = async () => {
+      const d = (await getBranding(app)).app_domain;
+      cachedPublicBaseUrl = d && (await domainStatus(d))?.status === 'active' ? `https://${d}` : undefined;
     };
+    await refreshPublicBaseUrl();
+    // Links in emails use the agency domain once its certificate is live.
+    app.services.publicBaseUrl = () => cachedPublicBaseUrl;
 
-    const locationByDomain = (host: string) => {
+    const locationByDomain = async (host: string) => {
       let d = '';
       try {
         d = normalizeDomain(host);
       } catch {
         return undefined;
       }
-      return d ? db.get(`SELECT id FROM locations WHERE json_extract(settings, '$.branding.app_domain') = ?`, d)?.id : undefined;
+      return d ? (await db.get(`SELECT id FROM locations WHERE json_extract(settings, '$.branding.app_domain') = ?`, d))?.id : undefined;
     };
-    // The login page on a client's own domain (crm.kunde.de) shows the client's branding.
-    router.get('/api/branding', 'public', (ctx) => effectiveBranding(app, locationByDomain(String(ctx.req.headers.host ?? ''))));
+    // The login page on a client'The client’s own domain (crm.kunde.de) shows the client's branding.
+    router.get('/api/branding', 'public', async (ctx) => (await effectiveBranding(app, (await locationByDomain(String(ctx.req.headers.host ?? ''))))));
     // After login, client users see their sub-account's branding; agency admins keep the agency's.
-    router.get('/api/branding/me', 'user', (ctx) => {
+    router.get('/api/branding/me', 'user', async (ctx) => {
       const u = ctx.user!;
-      if (u.role === 'admin') return effectiveBranding(app, locationByDomain(String(ctx.req.headers.host ?? '')));
+      if (u.role === 'admin') return (await effectiveBranding(app, (await locationByDomain(String(ctx.req.headers.host ?? '')))));
       const want = String(ctx.req.headers['x-location-id'] ?? '');
-      return effectiveBranding(app, u.locations.includes(want) ? want : u.locations[0]);
+      return (await effectiveBranding(app, u.locations.includes(want) ? want : u.locations[0]));
     });
-    router.get('/api/agency/locations/:id/branding', 'admin', (ctx) => {
-      if (!app.location(ctx.params.id)) throw notFound();
-      const b = { name: '', logo_url: '', logo_dark_url: '', mark_url: '', mark_dark_url: '', favicon_url: '', show_name: '', color: '', login_title: '', login_text: '', support_email: '', app_domain: '', ...locationBranding(app, ctx.params.id) };
-      return { ...b, app_domain_status: domainStatus(b.app_domain) };
+    router.get('/api/agency/locations/:id/branding', 'admin', async (ctx) => {
+      if (!(await app.location(ctx.params.id))) throw notFound();
+      const b = { name: '', logo_url: '', logo_dark_url: '', mark_url: '', mark_dark_url: '', favicon_url: '', show_name: '', color: '', login_title: '', login_text: '', support_email: '', app_domain: '', ...(await locationBranding(app, ctx.params.id)) };
+      return { ...b, app_domain_status: await domainStatus(b.app_domain) };
     });
-    router.patch('/api/agency/locations/:id/branding', 'admin', (ctx) => {
-      const loc = app.location(ctx.params.id);
+    router.patch('/api/agency/locations/:id/branding', 'admin', async (ctx) => {
+      const loc = (await app.location(ctx.params.id));
       if (!loc) throw notFound();
       const b = ctx.body ?? {};
-      const next: Partial<Branding> = { ...locationBranding(app, loc.id) };
+      const next: Partial<Branding> = { ...(await locationBranding(app, loc.id)) };
       for (const k of BRAND_TEXT) if (b[k] !== undefined) next[k] = brandText(k, b[k]);
       if (b.color !== undefined) {
         if (b.color && !/^#[0-9a-f]{6}$/i.test(b.color)) throw bad('Farbe als #rrggbb');
@@ -170,18 +174,21 @@ export const agencyModule: Module = {
         const d = normalizeDomain(b.app_domain);
         const taken =
           d &&
-          (d === getBranding(app).app_domain ||
-            db.get('SELECT id FROM funnels WHERE domain = ?', d) ||
-            db.get(`SELECT id FROM locations WHERE id != ? AND json_extract(settings, '$.branding.app_domain') = ?`, loc.id, d));
-        if (taken) throw bad('Diese Domain ist schon vergeben');
+          (d === (await getBranding(app)).app_domain ||
+            (await db.get('SELECT id FROM funnels WHERE domain = ?', d)) ||
+            (await db.get(`SELECT id FROM locations WHERE id != ? AND json_extract(settings, '$.branding.app_domain') = ?`, loc.id, d)));
+        if (taken) throw bad('This domain is already taken');
         next.app_domain = d;
       }
-      db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, branding: next }).value), loc.id);
-      return { ...next, app_domain_status: domainStatus(next.app_domain ?? '') };
+      await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, branding: next }).value), loc.id);
+      return { ...next, app_domain_status: await domainStatus(next.app_domain ?? '') };
     });
-    router.get('/api/agency/branding', 'admin', () => ({ ...getBranding(app), app_domain_status: domainStatus(getBranding(app).app_domain) }));
-    router.patch('/api/agency/branding', 'admin', (ctx) => {
-      const cur = getBranding(app);
+    router.get('/api/agency/branding', 'admin', async () => {
+      const b = await getBranding(app);
+      return { ...b, app_domain_status: await domainStatus(b.app_domain) };
+    });
+    router.patch('/api/agency/branding', 'admin', async (ctx) => {
+      const cur = (await getBranding(app));
       const b = ctx.body ?? {};
       const next: Branding = { ...cur };
       for (const k of BRAND_TEXT) if (b[k] !== undefined) next[k] = brandText(k, b[k]);
@@ -191,25 +198,26 @@ export const agencyModule: Module = {
       }
       if (b.app_domain !== undefined) next.app_domain = normalizeDomain(b.app_domain);
       if (!next.name) next.name = DEFAULT_BRANDING.name;
-      db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'branding', JSON.stringify(next));
-      return { ...next, app_domain_status: domainStatus(next.app_domain) };
+      await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'branding', JSON.stringify(next));
+      await refreshPublicBaseUrl();
+      return { ...next, app_domain_status: await domainStatus(next.app_domain) };
     });
 
     // --- agency overview ---------------------------------------------------------
-    router.get('/api/agency/overview', 'admin', (ctx) =>
+    router.get('/api/agency/overview', 'admin', async (ctx) =>
       // Grouped queries instead of ten per sub-account; cached until the next write (db.memo).
-      visibleLocations(app, ctx.user, db.memo('agency:overview', 20_000, () => {
+      (await visibleLocations(app, ctx.user, (await db.memo('agency:overview', 20_000, async () => {
         const since = new Date(Date.now() - 30 * 864e5).toISOString();
-        const stats = locationStats(app, undefined, since, ['contacts', 'deals', 'inbox', 'activity']);
-        const extra = overviewExtras(app, since);
+        const stats = (await locationStats(app, undefined, since, ['contacts', 'deals', 'inbox', 'activity']));
+        const extra = (await overviewExtras(app, since));
         const funnels = new Map<string, any[]>();
-        for (const f of db.all('SELECT id, name, slug, domain, kind, location_id FROM funnels ORDER BY name')) {
+        for (const f of (await db.all('SELECT id, name, slug, domain, type, location_id FROM funnels ORDER BY name'))) {
           const { location_id, ...rest } = f;
           const list = funnels.get(location_id) ?? [];
-          list.push({ ...rest, url: f.domain ? `https://${f.domain}` : `${app.baseUrl()}/p/${f.slug}`, domain_status: f.domain ? domainStatus(f.domain) : undefined });
+          list.push({ ...rest, url: f.domain ? `https://${f.domain}` : `${app.baseUrl()}/p/${f.slug}`, domain_status: f.domain ? await domainStatus(f.domain) : undefined });
           funnels.set(location_id, list);
         }
-        return db.all('SELECT id, name, timezone, created_at FROM locations ORDER BY name').map((l) => {
+        return (await db.all('SELECT id, name, timezone, created_at FROM locations ORDER BY name')).map((l) => {
           const s = stats.get(l.id);
           return {
             ...l,
@@ -225,34 +233,34 @@ export const agencyModule: Module = {
             funnels: funnels.get(l.id) ?? [],
           };
         });
-      })),
+      })))),
     );
 
     /** New client: sub-account, optionally from a snapshot, optionally with its own login. */
-    router.post('/api/agency/clients', 'admin', (ctx) => {
+    router.post('/api/agency/clients', 'admin', async (ctx) => {
       const b = ctx.body ?? {};
       const name = str(b.name, 'Firmenname', { required: true, max: 120 });
       const tz = str(b.timezone, 'Zeitzone') || 'Europe/Berlin';
       if (!isValidTz(tz)) throw bad('Unbekannte Zeitzone');
-      const snap = b.snapshot_id ? db.get('SELECT * FROM snapshots WHERE id = ?', b.snapshot_id) : undefined;
-      if (b.snapshot_id && !snap) throw bad('Snapshot nicht gefunden');
+      const snap = b.snapshot_id ? (await db.get('SELECT * FROM snapshots WHERE id = ?', b.snapshot_id)) : undefined;
+      if (b.snapshot_id && !snap) throw bad('Snapshot not found');
       const login = b.user?.email ? b.user : undefined;
       if (login) {
-        if (db.get('SELECT id FROM users WHERE email = ?', String(login.email).trim().toLowerCase())) throw bad('E-Mail für den Login ist schon vergeben');
+        if ((await db.get('SELECT id FROM users WHERE email = ?', String(login.email).trim().toLowerCase()))) throw bad('The email address you’ve entered for login has already been taken');
         if (String(login.password ?? '').length < 8) throw bad('Passwort braucht mindestens 8 Zeichen');
       }
-      const loc = createLocation(db, name, tz, { email: b.email, phone: b.phone, website: b.website, address: b.address });
+      const loc = await createLocation(db, name, tz, { email: b.email, phone: b.phone, website: b.website, address: b.address });
       let created;
       if (snap) {
         const data = validateSnapshot(JSON.parse(snap.data));
         // The snapshot brings its own pipelines; drop the empty default one.
-        if (data.pipelines.length) db.run('DELETE FROM pipelines WHERE location_id = ?', loc.id);
-        created = applySnapshot(app, loc.id, data, { activateWorkflows: !!b.activate_workflows });
+        if (data.pipelines.length) await db.run('DELETE FROM pipelines WHERE location_id = ?', loc.id);
+        created = (await applySnapshot(app, loc.id, data, { activateWorkflows: !!b.activate_workflows }));
       }
       let user;
       if (login) {
         user = { id: id(), email: String(login.email).trim().toLowerCase(), name: str(login.name, 'Name') || name, role: 'member', locations: [loc.id], permissions: cleanPermissions(login.permissions), created_at: now() };
-        db.insert('users', { ...user, password_hash: hashPassword(String(login.password)) });
+        await db.insert('users', { ...user, password_hash: hashPassword(String(login.password)) });
       }
       return { location: loc, created, user };
     });
@@ -263,28 +271,28 @@ export const agencyModule: Module = {
       const d = validateSnapshot(data);
       return { id: s.id, name: s.name, description: s.description, source_location_id: s.source_location_id, created_at: s.created_at, summary: { ...snapshotSummary(d), ...knowledgeSummary(d) } };
     };
-    router.get('/api/snapshots', 'admin', () => db.all('SELECT * FROM snapshots ORDER BY created_at DESC').map(out));
-    router.post('/api/snapshots', 'admin', (ctx) => {
+    router.get('/api/snapshots', 'admin', async () => (await db.all('SELECT * FROM snapshots ORDER BY created_at DESC')).map(out));
+    router.post('/api/snapshots', 'admin', async (ctx) => {
       const locId = str(ctx.body.location_id, 'Sub-Account', { required: true });
-      const loc = app.location(locId);
-      if (!loc) throw notFound('Sub-Account nicht gefunden');
-      const row = { id: id(), name: str(ctx.body.name, 'Name') || `${loc.name} (${new Date().toLocaleDateString('de-DE')})`, description: str(ctx.body.description, 'Beschreibung', { max: 2000 }), source_location_id: locId, data: JSON.stringify(ctx.body.include_knowledge ? exportSnapshot(app, locId) : withoutKnowledge(exportSnapshot(app, locId))), created_at: now() };
-      db.insert('snapshots', row);
+      const loc = (await app.location(locId));
+      if (!loc) throw notFound('Sub-account not found');
+      const row = { id: id(), name: str(ctx.body.name, 'Name') || `${loc.name} (${new Date().toLocaleDateString('de-DE')})`, description: str(ctx.body.description, 'Description', { max: 2000 }), source_location_id: locId, data: JSON.stringify(ctx.body.include_knowledge ? (await exportSnapshot(app, locId)) : withoutKnowledge((await exportSnapshot(app, locId)))), created_at: now() };
+      await db.insert('snapshots', row);
       return out(row);
     });
-    router.post('/api/snapshots/import', 'admin', (ctx) => {
+    router.post('/api/snapshots/import', 'admin', async (ctx) => {
       let data;
       try {
         data = validateSnapshot(typeof ctx.body.data === 'string' ? JSON.parse(ctx.body.data) : ctx.body.data);
       } catch (e) {
         throw bad((e as Error).message);
       }
-      const row = { id: id(), name: str(ctx.body.name, 'Name') || 'Importierter Snapshot', description: str(ctx.body.description, 'Beschreibung', { max: 2000 }), source_location_id: null, data: JSON.stringify(data), created_at: now() };
-      db.insert('snapshots', row);
+      const row = { id: id(), name: str(ctx.body.name, 'Name') || 'Importierter Snapshot', description: str(ctx.body.description, 'Description', { max: 2000 }), source_location_id: null, data: JSON.stringify(data), created_at: now() };
+      await db.insert('snapshots', row);
       return out(row);
     });
-    router.get('/api/snapshots/:id/download', 'admin', (ctx) => {
-      const s = db.get('SELECT * FROM snapshots WHERE id = ?', ctx.params.id);
+    router.get('/api/snapshots/:id/download', 'admin', async (ctx) => {
+      const s = (await db.get('SELECT * FROM snapshots WHERE id = ?', ctx.params.id));
       if (!s) throw notFound();
       const r = text(JSON.stringify({ name: s.name, ...JSON.parse(s.data) }, null, 2), 'application/json; charset=utf-8');
       r.headers['content-disposition'] = `attachment; filename="snapshot-${slugify(s.name)}.json"`;
@@ -293,10 +301,10 @@ export const agencyModule: Module = {
     // translate_to: the knowledge (agents, notes, wiki, help centre, learnings) is translated into that language first, with
     // the target sub-account's AI assistant; nothing is copied when the translation fails.
     router.post('/api/snapshots/:id/apply', 'admin', async (ctx) => {
-      const s = db.get('SELECT * FROM snapshots WHERE id = ?', ctx.params.id);
+      const s = (await db.get('SELECT * FROM snapshots WHERE id = ?', ctx.params.id));
       if (!s) throw notFound();
       const locId = str(ctx.body.location_id, 'Sub-Account', { required: true });
-      if (!app.location(locId)) throw notFound('Sub-Account nicht gefunden');
+      if (!(await app.location(locId))) throw notFound('Sub-account not found');
       const data = validateSnapshot(JSON.parse(s.data));
       const language = str(ctx.body.translate_to, 'Sprache', { max: 40 });
       let translated = 0;
@@ -307,33 +315,33 @@ export const agencyModule: Module = {
           throw new HttpError(409, (e as Error).message);
         }
       }
-      return { ...applySnapshot(app, locId, data, { activateWorkflows: !!ctx.body.activate_workflows }), translated };
+      return { ...(await applySnapshot(app, locId, data, { activateWorkflows: !!ctx.body.activate_workflows })), translated };
     });
-    router.delete('/api/snapshots/:id', 'admin', (ctx) => {
-      db.run('DELETE FROM snapshots WHERE id = ?', ctx.params.id);
+    router.delete('/api/snapshots/:id', 'admin', async (ctx) => {
+      await db.run('DELETE FROM snapshots WHERE id = ?', ctx.params.id);
       return { ok: true };
     });
 
     /** Copy one funnel/website (with the forms and calendars its pages use) into another sub-account. */
-    router.post('/api/funnels/:id/copy', 'location', (ctx) => {
-      const f = db.get('SELECT id FROM funnels WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.post('/api/funnels/:id/copy', 'location', async (ctx) => {
+      const f = (await db.get('SELECT id FROM funnels WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!f) throw notFound();
       const target = str(ctx.body.location_id, 'Ziel-Sub-Account') || ctx.locationId;
       const u = ctx.user;
-      if (!app.location(target)) throw notFound('Sub-Account nicht gefunden');
-      if (ctx.viaApiKey ? target !== ctx.locationId : u && u.role !== 'admin' && !u.locations.includes(target)) throw new HttpError(403, 'Kein Zugriff auf den Ziel-Sub-Account');
-      return applySnapshot(app, target, exportSnapshot(app, ctx.locationId, { funnelIds: [f.id] }));
+      if (!(await app.location(target))) throw notFound('Sub-account not found');
+      if (ctx.viaApiKey ? target !== ctx.locationId : u && u.role !== 'admin' && !u.locations.includes(target)) throw new HttpError(403, 'No access to the target sub-account');
+      return (await applySnapshot(app, target, (await exportSnapshot(app, ctx.locationId, { funnelIds: [f.id] }))));
     });
 
     // --- custom domains + the host-side domain agent ------------------------------
     /** Every domain that should be served: funnel domains (and their www pair) plus the agency app domain. */
-    const wantedDomains = () => {
+    const wantedDomains = async () => {
       const list: { domain: string; kind: 'funnel' | 'app'; alias?: string; location_id?: string; name?: string }[] = [];
-      for (const f of db.all('SELECT domain, location_id, name FROM funnels WHERE domain IS NOT NULL AND domain != ?', '')) list.push({ domain: f.domain, kind: 'funnel', alias: domainAlias(f.domain), location_id: f.location_id, name: f.name });
-      const appDomain = getBranding(app).app_domain;
+      for (const f of (await db.all('SELECT domain, location_id, name FROM funnels WHERE domain IS NOT NULL AND domain != ?', ''))) list.push({ domain: f.domain, kind: 'funnel', alias: domainAlias(f.domain), location_id: f.location_id, name: f.name });
+      const appDomain = (await getBranding(app)).app_domain;
       if (appDomain) list.push({ domain: appDomain, kind: 'app' });
-      for (const l of db.all(`SELECT id, name, json_extract(settings, '$.branding.app_domain') AS d FROM locations WHERE COALESCE(json_extract(settings, '$.branding.app_domain'), '') != ''`))
-        list.push({ domain: l.d, kind: 'app', location_id: l.id, name: `${l.name} (Kunden-Login)` });
+      for (const l of (await db.all(`SELECT id, name, json_extract(settings, '$.branding.app_domain') AS d FROM locations WHERE COALESCE(json_extract(settings, '$.branding.app_domain'), '') != ''`)))
+        list.push({ domain: l.d, kind: 'app', location_id: l.id, name: `${l.name} (Customer login)` });
       return list;
     };
     // Other modules (tls-ask: Caddy on-demand certificates) read the same list.
@@ -344,41 +352,41 @@ export const agencyModule: Module = {
      * sub-account claim a host. The host decides which pages are served, so a claimed login domain would show the claimer's page
      * instead of the login (and the client's people could not sign in any more).
      */
-    app.services.domainTaken = (domain: string, except: { funnel?: string; helpCenter?: string } = {}, ctx?: unknown): boolean => {
+    app.services.domainTaken = async (domain: string, except: { funnel?: string; helpCenter?: string } = {}, ctx?: unknown): Promise<boolean> => {
       const hosts = [domain, domainAlias(domain)].filter((h): h is string => !!h);
       const own = new URL(app.config.baseUrl).hostname;
-      const agency = getBranding(app).app_domain;
+      const agency = (await getBranding(app)).app_domain;
       for (const h of hosts) {
         if (h === own || (agency && (h === agency || domainAlias(agency) === h))) return true;
-        if (db.get(`SELECT 1 AS x FROM locations WHERE json_extract(settings, '$.branding.app_domain') = ?`, h)) return true;
-        if (db.get('SELECT 1 AS x FROM funnels WHERE domain = ? AND id != ?', h, except.funnel ?? '')) return true;
-        if (db.get(`SELECT 1 AS x FROM helpdesk_settings WHERE location_id != ? AND json_extract(data, '$.help_center.domain') = ?`, except.helpCenter ?? '', h)) return true;
+        if ((await db.get(`SELECT 1 AS x FROM locations WHERE json_extract(settings, '$.branding.app_domain') = ?`, h))) return true;
+        if ((await db.get('SELECT 1 AS x FROM funnels WHERE domain = ? AND id != ?', h, except.funnel ?? ''))) return true;
+        if ((await db.get(`SELECT 1 AS x FROM helpdesk_settings WHERE location_id != ? AND json_extract(data, '$.help_center.domain') = ?`, except.helpCenter ?? '', h))) return true;
       }
-      return !!(app.services.domainReserved as ((d: string, ctx?: unknown) => boolean) | undefined)?.(domain, ctx);
+      return !!(await (app.services.domainReserved as ((d: string, ctx?: unknown) => boolean | Promise<boolean>) | undefined)?.(domain, ctx));
     };
-    router.get('/api/agency/domains', 'admin', () => ({
+    router.get('/api/agency/domains', 'admin', async () => ({
       server_ip: process.env.PGHL_SERVER_IP ?? '',
       agent: !!process.env.PGHL_AGENT_TOKEN,
-      domains: wantedDomains().map((d) => ({ ...d, location: d.location_id ? app.location(d.location_id)?.name : undefined, ...domainStatus(d.domain) })),
+      domains: (await asyncMap((await wantedDomains()), async (d) => ({ ...d, location: d.location_id ? (await app.location(d.location_id))?.name : undefined, ...(await domainStatus(d.domain)) }))),
     }));
     router.get('/api/domain-info', 'location', () => ({ server_ip: process.env.PGHL_SERVER_IP ?? '', agent: !!process.env.PGHL_AGENT_TOKEN }));
 
     const agentAuth = (ctx: { req: { headers: Record<string, any> } }) => {
       const want = process.env.PGHL_AGENT_TOKEN;
       const got = String(ctx.req.headers['x-agent-token'] ?? '');
-      if (!want || got.length !== want.length || !timingSafeEqual(Buffer.from(got), Buffer.from(want))) throw new HttpError(404, 'Nicht gefunden');
+      if (!want || got.length !== want.length || !timingSafeEqual(Buffer.from(got), Buffer.from(want))) throw new HttpError(404, 'Not found');
     };
-    router.get('/api/agent/domains', 'public', (ctx) => {
+    router.get('/api/agent/domains', 'public', async (ctx) => {
       agentAuth(ctx);
-      return { app_port: Number(process.env.PORT ?? 4700), domains: wantedDomains().map((d) => ({ domain: d.domain, alias: d.alias, kind: d.kind, ...domainStatus(d.domain) })) };
+      return { app_port: Number(process.env.PORT ?? 4700), domains: await asyncMap((await wantedDomains()), async (d) => ({ domain: d.domain, alias: d.alias, kind: d.kind, ...(await domainStatus(d.domain)) })) };
     });
-    router.post('/api/agent/domains/report', 'public', (ctx) => {
+    router.post('/api/agent/domains/report', 'public', async (ctx) => {
       agentAuth(ctx);
       const d = normalizeDomain(ctx.body.domain);
       const status = ['active', 'pending_dns', 'error', 'removed'].includes(ctx.body.status) ? ctx.body.status : 'error';
-      if (status === 'removed') db.run('DELETE FROM domains WHERE domain = ?', d);
+      if (status === 'removed') await db.run('DELETE FROM domains WHERE domain = ?', d);
       else
-        db.run(
+        await db.run(
           `INSERT INTO domains (domain, status, message, checked_at, updated_at) VALUES (?, ?, ?, ?, ?)
            ON CONFLICT(domain) DO UPDATE SET status = excluded.status, message = excluded.message, checked_at = excluded.checked_at, updated_at = excluded.updated_at`,
           d,
@@ -387,6 +395,7 @@ export const agencyModule: Module = {
           now(),
           now(),
         );
+      await refreshPublicBaseUrl();
       return { ok: true };
     });
   },

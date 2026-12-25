@@ -23,7 +23,7 @@ beforeAll(async () => {
   expect((await t.api.post('/api/ai-connections', { provider: 'anthropic', api_key: AKEY, models: { text: 'claude-sonnet-5-5' } })).status).toBe(200);
   await t.api.put('/api/agent/settings', { default_mode: 'auto' });
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(() => model.reset());
 
 describe('agent writes', () => {
@@ -35,9 +35,9 @@ describe('agent writes', () => {
     expect(result).toMatchObject({ status: 'ok' });
     expect(result.undo).toHaveLength(1);
     expect(result.undo[0].label).toBe('Task „Vom Agenten erledigt“ completed');
-    expect(t.app.db.get<any>('SELECT done FROM tasks WHERE id = ?', task.id)!.done).toBe(1);
+    expect((await t.app.db.get<any>('SELECT done FROM tasks WHERE id = ?', task.id))!.done).toBe(1);
     // journaled as the agent, on behalf of the person
-    const entry = t.app.db.get<any>('SELECT * FROM undo_entries WHERE id = ?', result.undo[0].id)!;
+    const entry = (await t.app.db.get<any>('SELECT * FROM undo_entries WHERE id = ?', result.undo[0].id))!;
     expect(entry).toMatchObject({ actor_kind: 'agent', via: 'agent', actor: 'AI agent (on behalf of Chef)' });
     // it survives a reload of the conversation (the card shows "Rückgängig" again)
     const convs = (await t.api.get('/api/agent/conversations')).data;
@@ -48,7 +48,7 @@ describe('agent writes', () => {
     const item = (await t.api.get('/api/undo')).data.items.find((i: any) => i.id === result.undo[0].id);
     expect(item).toMatchObject({ actor_kind: 'agent', mine: true, can_undo: true });
     expect((await t.api.post(`/api/undo/${result.undo[0].id}`, {})).status).toBe(200);
-    expect(t.app.db.get<any>('SELECT done FROM tasks WHERE id = ?', task.id)!.done).toBe(0);
+    expect((await t.app.db.get<any>('SELECT done FROM tasks WHERE id = ?', task.id))!.done).toBe(0);
   });
 
   it('reads leave no card to undo; and the agent can roll back its own mistake with ghl_undo', async () => {
@@ -69,7 +69,7 @@ describe('agent writes', () => {
     expect(results[1]).toMatchObject({ status: 'ok' });
     // the undo itself is journaled (and so offered as "Wiederholen"), the task is open again
     expect(results[1].undo?.length ?? 0).toBe(0);
-    expect(t.app.db.get<any>('SELECT done FROM tasks WHERE id = ?', task.id)!.done).toBe(0);
-    expect(t.app.db.get<any>("SELECT kind, actor_kind FROM undo_entries WHERE reverts_id = ?", entryId)).toMatchObject({ kind: 'undo', actor_kind: 'agent' });
+    expect((await t.app.db.get<any>('SELECT done FROM tasks WHERE id = ?', task.id))!.done).toBe(0);
+    expect((await t.app.db.get<any>("SELECT kind, actor_kind FROM undo_entries WHERE reverts_id = ?", entryId))).toMatchObject({ kind: 'undo', actor_kind: 'agent' });
   });
 });

@@ -398,7 +398,7 @@ ${s.layout === 'center' ? 'body:has(#pghl-cmp)::before{content:"";position:fixed
 </style>`;
 };
 
-/** The banner: first level with accept / reject (equally prominent) and "Einstellungen"; the categories behind it, none pre-selected. */
+/** The banner: first level with accept / reject (equally prominent) and "Settings"; the categories behind it, none pre-selected. */
 export function bannerHtml(s: CmpSettings, choice: Choice, u: BannerUrls): string {
   const e = escapeHtml;
   const cat = (k: CmpCategory) => {

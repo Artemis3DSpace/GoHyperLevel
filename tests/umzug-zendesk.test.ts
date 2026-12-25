@@ -14,7 +14,7 @@ beforeAll(async () => {
   h.t.app.services.umzugFetch = fake.fetch;
   await h.fresh('Zendesk');
 });
-afterAll(() => h.t.close());
+afterAll(async () => (await h.t.close()));
 
 describe('Zendesk: pure parts', () => {
   it('accepts only a plain subdomain', () => {
@@ -65,9 +65,9 @@ describe('Zendesk: import', () => {
     const before = fake.seen('/api/v2/tickets/').length;
     const job = await h.run({ source: 'zendesk', parts: ALL }, 'dry-run');
     expect(job.status, job.error).toBe('done');
-    expect(h.count('tickets')).toBe(0);
-    expect(h.count('kb_articles')).toBe(0);
-    expect(h.count('contacts')).toBe(0);
+    expect((await h.count('tickets'))).toBe(0);
+    expect((await h.count('kb_articles'))).toBe(0);
+    expect((await h.count('contacts'))).toBe(0);
     expect(h.lines(job).tickets.created).toBe(4);
     expect(fake.seen('/api/v2/tickets/').length).toBeGreaterThan(before);
   });
@@ -75,41 +75,41 @@ describe('Zendesk: import', () => {
   it('imports customers (not agents) and organizations, linked', async () => {
     imported = await h.run({ source: 'zendesk', parts: ALL });
     expect(imported.status, imported.error).toBe('done');
-    expect(h.email('anna@example.com')).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', phone: '+49301234567' });
-    expect(JSON.parse(h.email('anna@example.com').custom)).toMatchObject({ kundennummer: 'K-1042', geburtstag: '1985-05-05' });
-    expect(h.tags('anna@example.com')).toEqual(['vip']);
-    expect(h.email('agnes@muster.example.com')).toBeUndefined();
-    expect(h.email(ZD_EMAIL)).toBeUndefined();
-    const co = h.one("SELECT * FROM companies WHERE location_id = ? AND name = 'Muster GmbH'");
+    expect((await h.email('anna@example.com'))).toMatchObject({ first_name: 'Anna', last_name: 'Alt', company: 'Muster GmbH', phone: '+49301234567' });
+    expect(JSON.parse((await h.email('anna@example.com')).custom)).toMatchObject({ kundennummer: 'K-1042', geburtstag: '1985-05-05' });
+    expect((await h.tags('anna@example.com'))).toEqual(['vip']);
+    expect((await h.email('agnes@muster.example.com'))).toBeUndefined();
+    expect((await h.email(ZD_EMAIL))).toBeUndefined();
+    const co = (await h.one("SELECT * FROM companies WHERE location_id = ? AND name = 'Muster GmbH'"));
     expect(co).toBeTruthy();
     // the contact who wrote once appears from the ticket
-    expect(h.email('fremd@example.com')).toBeTruthy();
-    expect(h.count('contacts')).toBe(3);
+    expect((await h.email('fremd@example.com'))).toBeTruthy();
+    expect((await h.count('contacts'))).toBe(3);
   });
 
-  it('marks support contacts as having given no advertising consent', () => {
-    expect(h.ledger('anna@example.com')).toMatchObject([{ channel: 'email', action: 'declined', source_label: 'Moving from Zendesk' }]);
-    expect(h.ledger('anna@example.com')[0].note).toContain('marketing communications');
-    const row = h.email('anna@example.com');
-    expect(h.t.app.services.consent.allowMarketing(h.loc(), { id: row.id, dnd: row.dnd }, 'email').allow).toBe(false);
+  it('marks support contacts as having given no advertising consent', async () => {
+    expect((await h.ledger('anna@example.com'))).toMatchObject([{ channel: 'email', action: 'declined', source_label: 'Moving from Zendesk' }]);
+    expect((await h.ledger('anna@example.com'))[0].note).toContain('marketing communications');
+    const row = (await h.email('anna@example.com'));
+    expect((await h.t.app.services.consent.allowMarketing(h.loc(), { id: row.id, dnd: row.dnd }, 'email')).allow).toBe(false);
     expect(row.dnd).toBe(0);
   });
 
-  it('imports tickets with status, priority, contact and tags – without SLA timers', () => {
-    const rows = h.q('SELECT number, subject, status_kind, priority, tags, contact_id, first_response_due_at, resolution_due_at, external_source FROM tickets WHERE location_id = ? ORDER BY number');
+  it('imports tickets with status, priority, contact and tags – without SLA timers', async () => {
+    const rows = (await h.q('SELECT number, subject, status_kind, priority, tags, contact_id, first_response_due_at, resolution_due_at, external_source FROM tickets WHERE location_id = ? ORDER BY number'));
     expect(rows).toHaveLength(4);
     const t500 = rows.find((r) => r.subject === 'Rechnung fehlt')!;
     expect(t500).toMatchObject({ status_kind: 'open', priority: 'hoch', first_response_due_at: null, resolution_due_at: null, external_source: 'umzug-zendesk' });
     expect(JSON.parse(t500.tags)).toEqual(['rechnung', 'vip']);
-    expect(t500.contact_id).toBe(h.email('anna@example.com').id);
+    expect(t500.contact_id).toBe((await h.email('anna@example.com')).id);
     expect(rows.find((r) => r.subject === 'Passwort vergessen')).toMatchObject({ status_kind: 'resolved', priority: 'normal' });
-    expect(rows.find((r) => r.subject === 'Frage zur Lieferung')).toMatchObject({ status_kind: 'waiting', priority: 'dringend', contact_id: h.email('fremd@example.com').id });
+    expect(rows.find((r) => r.subject === 'Frage zur Lieferung')).toMatchObject({ status_kind: 'waiting', priority: 'dringend', contact_id: (await h.email('fremd@example.com')).id });
     expect(rows.find((r) => r.subject.startsWith('Intern'))).toMatchObject({ status_kind: 'waiting', contact_id: null });
   });
 
-  it('imports every comment into the timeline: customer, agent, internal note – the description is not doubled', () => {
-    const t = h.one("SELECT id FROM tickets WHERE location_id = ? AND subject = 'Rechnung fehlt'");
-    const ev = h.t.app.db.all<any>('SELECT type, body, created_at, data FROM ticket_events WHERE ticket_id = ? ORDER BY created_at, rowid', t.id);
+  it('imports every comment into the timeline: customer, agent, internal note – the description is not doubled', async () => {
+    const t = (await h.one("SELECT id FROM tickets WHERE location_id = ? AND subject = 'Rechnung fehlt'"));
+    const ev = (await h.t.app.db.all<any>('SELECT type, body, created_at, data FROM ticket_events WHERE ticket_id = ? ORDER BY created_at, rowid', t.id));
     expect(ev.map((e) => e.type)).toEqual(['created', 'note', 'reply', 'note', 'customer_reply']);
     expect(ev.filter((e) => e.body.includes('wo ist meine Rechnung')).length).toBe(1); // description once, not as a customer_reply too
     const reply = ev.find((e) => e.type === 'reply')!;
@@ -118,16 +118,16 @@ describe('Zendesk: import', () => {
     expect(ev.filter((e) => e.type === 'note').map((e) => e.body)).toEqual(expect.arrayContaining([expect.stringContaining('Taken from Zendesk (ticket #500)'), expect.stringContaining('Agnes Agent:\n\nBuchhaltung fragen')]));
     expect(ev.find((e) => e.type === 'note')!.body).toContain('Person in charge there: Agnes Agent');
     expect(ev[ev.length - 1].body).toContain('Attachments (available on Zendesk): bestellung.pdf');
-    const html = h.t.app.db.all<any>("SELECT body FROM ticket_events WHERE type = 'reply' AND ticket_id = (SELECT id FROM tickets WHERE location_id = ? AND subject = 'Passwort vergessen')", h.loc());
+    const html = (await h.t.app.db.all<any>("SELECT body FROM ticket_events WHERE type = 'reply' AND ticket_id = (SELECT id FROM tickets WHERE location_id = ? AND subject = 'Passwort vergessen')", h.loc()));
     expect(html[0].body).toContain('Link zum Zurücksetzen ist unterwegs.');
-    const tt = h.one("SELECT last_customer_at, last_agent_at FROM tickets WHERE location_id = ? AND subject = 'Rechnung fehlt'");
+    const tt = (await h.one("SELECT last_customer_at, last_agent_at FROM tickets WHERE location_id = ? AND subject = 'Rechnung fehlt'"));
     expect(tt).toMatchObject({ last_customer_at: '2024-03-02T09:00:00.000Z', last_agent_at: '2024-03-01T10:00:00.000Z' });
   });
 
-  it('imports help-center articles as drafts in categories named after category and section', () => {
-    const cats = h.q('SELECT name FROM kb_categories WHERE location_id = ? ORDER BY name').map((c) => c.name);
+  it('imports help-center articles as drafts in categories named after category and section', async () => {
+    const cats = (await h.q('SELECT name FROM kb_categories WHERE location_id = ? ORDER BY name')).map((c) => c.name);
     expect(cats).toEqual(['Hilfe › Abrechnung', 'Hilfe › Erste Schritte', 'Produkt']);
-    const arts = h.q('SELECT a.title, a.status, a.body, a.tags, c.name AS cat FROM kb_articles a LEFT JOIN kb_categories c ON c.id = a.category_id WHERE a.location_id = ? ORDER BY a.title');
+    const arts = (await h.q('SELECT a.title, a.status, a.body, a.tags, c.name AS cat FROM kb_articles a LEFT JOIN kb_categories c ON c.id = a.category_id WHERE a.location_id = ? ORDER BY a.title'));
     expect(arts.map((a) => a.status)).toEqual(['draft', 'draft', 'draft']);
     const konto = arts.find((a) => a.title === 'Konto anlegen')!;
     expect(konto.cat).toBe('Hilfe › Erste Schritte');
@@ -150,24 +150,24 @@ describe('Zendesk: import', () => {
 
 describe('Zendesk: re-run and undo', () => {
   it('a re-run adds no ticket, comment or article twice', async () => {
-    const before = { t: h.count('tickets'), e: h.count('ticket_events'), a: h.count('kb_articles'), c: h.count('contacts') };
+    const before = { t: (await h.count('tickets')), e: (await h.count('ticket_events')), a: (await h.count('kb_articles')), c: (await h.count('contacts')) };
     const again = await h.run({ source: 'zendesk', parts: ALL });
     expect(again.status, again.error).toBe('done');
-    expect({ t: h.count('tickets'), e: h.count('ticket_events'), a: h.count('kb_articles'), c: h.count('contacts') }).toEqual(before);
+    expect({ t: (await h.count('tickets')), e: (await h.count('ticket_events')), a: (await h.count('kb_articles')), c: (await h.count('contacts')) }).toEqual(before);
     expect(h.lines(again).tickets.updated).toBe(4);
   });
   it('a reply written in HyperLevel since keeps that ticket on undo; everything else goes', async () => {
-    const t = h.one("SELECT id FROM tickets WHERE location_id = ? AND subject = 'Passwort vergessen'");
-    h.t.app.db.run("INSERT INTO ticket_events (id, location_id, ticket_id, type, body, user_id, data, created_at) VALUES ('evtest0000000000001', ?, ?, 'note', 'eigene Notiz', (SELECT id FROM users LIMIT 1), '{}', ?)", h.loc(), t.id, new Date().toISOString());
+    const t = (await h.one("SELECT id FROM tickets WHERE location_id = ? AND subject = 'Passwort vergessen'"));
+    await h.t.app.db.run("INSERT INTO ticket_events (id, location_id, ticket_id, type, body, user_id, data, created_at) VALUES ('evtest0000000000001', ?, ?, 'note', 'eigene Notiz', (SELECT id FROM users LIMIT 1), '{}', ?)", h.loc(), t.id, new Date().toISOString());
     const done = await h.undo(imported.id);
     expect(done.status).toBe('undone');
-    expect(h.count('tickets')).toBe(1);
+    expect((await h.count('tickets'))).toBe(1);
     expect(done.undo.kept.tickets).toBe(1);
-    expect(h.count('kb_articles')).toBe(0);
-    expect(h.count('kb_categories')).toBe(0);
-    expect(h.count('contacts')).toBe(0);
-    expect(h.count('companies')).toBe(0);
-    expect(h.count('consent_events')).toBe(0);
+    expect((await h.count('kb_articles'))).toBe(0);
+    expect((await h.count('kb_categories'))).toBe(0);
+    expect((await h.count('contacts'))).toBe(0);
+    expect((await h.count('companies'))).toBe(0);
+    expect((await h.count('consent_events'))).toBe(0);
   });
   it('waits on 429 with Retry-After', async () => {
     const f = new FakeZendesk();

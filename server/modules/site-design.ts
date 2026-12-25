@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { HttpError, bad, notFound, str, type Ctx } from '../core/http.js';
@@ -35,13 +36,13 @@ export const siteDesignModule: Module = {
   register(app: App) {
     const { db, router } = app;
     const writable = (ctx: Ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
-    const getComp = (loc: string, cid: string) => parseJson(db.get('SELECT * FROM site_components WHERE id = ? AND location_id = ?', cid, loc), ['blocks']);
+    const getComp = async (loc: string, cid: string) => parseJson((await db.get('SELECT * FROM site_components WHERE id = ? AND location_id = ?', cid, loc)), ['blocks']);
 
     /** Pages that place a component (the editor warns before a delete and shows "Verwendet auf …"). */
-    function usage(loc: string, cid: string): { id: string; name: string; funnel_id: string }[] {
-      const rows = db.all('SELECT id, name, funnel_id, blocks FROM funnel_pages WHERE location_id = ? AND blocks LIKE ?', loc, `%"component_id":"${cid}"%`);
+    async function usage(loc: string, cid: string): Promise<{ id: string; name: string; funnel_id: string }[]> {
+      const rows = (await db.all('SELECT id, name, funnel_id, blocks FROM funnel_pages WHERE location_id = ? AND blocks LIKE ?', loc, `%"component_id":"${cid}"%`));
       return rows.filter((r) => {
         let found = false;
         walkBlocks(JSON.parse(r.blocks || '[]'), (b) => {
@@ -54,10 +55,10 @@ export const siteDesignModule: Module = {
     /** `component` blocks: the saved blocks are rendered in place (an instance inside itself, or deeper than 3 levels, is cut off). */
     siteBlocks(app).set('component', {
       type: 'component',
-      render: (env, b, o) => {
+      render: async (env, b, o) => {
         const cid = String(b.component_id ?? '');
         if (!cid || env.trail.includes(cid) || env.trail.length >= MAX_DEPTH) return '';
-        const c = getComp(env.locationId, cid);
+        const c = (await getComp(env.locationId, cid));
         if (!c || !Array.isArray(c.blocks)) return env.preview ? '<div class="blk" style="padding:20px;text-align:center;color:#9ca3af">Komponente nicht gefunden</div>' : '';
         env.trail.push(cid);
         try {
@@ -69,9 +70,9 @@ export const siteDesignModule: Module = {
     });
 
     // --- design ----------------------------------------------------------------------------------------------------------------
-    router.get('/api/funnels/:id/design', 'location', (ctx) => {
-      const f = parseJson(db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId), ['settings']);
-      if (!f) throw notFound('Website nicht gefunden');
+    router.get('/api/funnels/:id/design', 'location', async (ctx) => {
+      const f = parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)), ['settings']);
+      if (!f) throw notFound('Website not found');
       const tokens = tokensOf(f.settings);
       return {
         tokens,
@@ -85,64 +86,64 @@ export const siteDesignModule: Module = {
         languages: f.settings.languages ?? null,
         not_found: f.settings.not_found ?? null,
         search: f.settings.search ?? { enabled: false },
-        pages: db.all('SELECT id, name, slug FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', f.id),
+        pages: (await db.all('SELECT id, name, slug FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', f.id)),
       };
     });
 
     // --- components ------------------------------------------------------------------------------------------------------------
     const out = (c: any, withBlocks = true) => ({ id: c.id, name: c.name, created_at: c.created_at, updated_at: c.updated_at, ...(withBlocks ? { blocks: c.blocks } : {}) });
 
-    router.get('/api/site-components', 'location', (ctx) => {
-      const rows = parseRows(db.all('SELECT * FROM site_components WHERE location_id = ? ORDER BY name COLLATE NOCASE', ctx.locationId), ['blocks']);
-      return rows.map((c) => ({ ...out(c, ctx.query.get('blocks') === '1'), uses: usage(ctx.locationId, c.id).length, blocks_count: Array.isArray(c.blocks) ? c.blocks.length : 0 }));
+    router.get('/api/site-components', 'location', async (ctx) => {
+      const rows = parseRows((await db.all('SELECT * FROM site_components WHERE location_id = ? ORDER BY LOWER(name)', ctx.locationId)), ['blocks']);
+      return (await asyncMap(rows, async (c) => ({ ...out(c, ctx.query.get('blocks') === '1'), uses: (await usage(ctx.locationId, c.id)).length, blocks_count: Array.isArray(c.blocks) ? c.blocks.length : 0 })));
     });
-    router.post('/api/site-components', 'location', (ctx) => {
+    router.post('/api/site-components', 'location', async (ctx) => {
       writable(ctx);
       const name = str(ctx.body?.name, 'Name', { required: true, max: 80 });
       const blocks = cleanBlocks(ctx.body?.blocks);
-      if (!blocks.length) throw bad('Eine Komponente braucht mindestens einen Block');
-      if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_components WHERE location_id = ?', ctx.locationId)!.n >= 200) throw bad('Höchstens 200 Komponenten');
+      if (!blocks.length) throw bad('A component requires at least one block');
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_components WHERE location_id = ?', ctx.locationId))!.n >= 200) throw bad('A maximum of 200 components');
       const row = { id: id(), location_id: ctx.locationId, name, blocks: refresh(blocks), created_at: now(), updated_at: now() };
-      db.insert('site_components', row);
+      await db.insert('site_components', row);
       return out(row);
     });
-    router.get('/api/site-components/:id', 'location', (ctx) => {
-      const c = getComp(ctx.locationId, ctx.params.id);
-      if (!c) throw notFound('Komponente nicht gefunden');
-      return { ...out(c), used_on: usage(ctx.locationId, c.id) };
+    router.get('/api/site-components/:id', 'location', async (ctx) => {
+      const c = (await getComp(ctx.locationId, ctx.params.id));
+      if (!c) throw notFound('Component not found');
+      return { ...out(c), used_on: (await usage(ctx.locationId, c.id)) };
     });
-    router.patch('/api/site-components/:id', 'location', (ctx) => {
+    router.patch('/api/site-components/:id', 'location', async (ctx) => {
       writable(ctx);
-      const c = getComp(ctx.locationId, ctx.params.id);
-      if (!c) throw notFound('Komponente nicht gefunden');
+      const c = (await getComp(ctx.locationId, ctx.params.id));
+      if (!c) throw notFound('Component not found');
       const patch: Record<string, any> = { updated_at: now() };
       if (ctx.body?.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 80 });
       if (ctx.body?.blocks !== undefined) {
         const blocks = cleanBlocks(ctx.body.blocks);
-        if (!blocks.length) throw bad('Eine Komponente braucht mindestens einen Block');
+        if (!blocks.length) throw bad('A component requires at least one block');
         // A component must not contain itself, directly or through another component.
-        if (reaches(ctx.locationId, blocks, c.id)) throw bad('Eine Komponente kann sich nicht selbst enthalten');
+        if (await reaches(ctx.locationId, blocks, c.id)) throw bad('A component cannot contain itself');
         patch.blocks = blocks;
       }
-      db.update('site_components', c.id, patch);
+      await db.update('site_components', c.id, patch);
       // Pages using it show the change at once; the funnels' "updated" time moves so caches and copies notice.
-      for (const u of usage(ctx.locationId, c.id)) db.run('UPDATE funnels SET updated_at = ? WHERE id = ?', now(), u.funnel_id);
-      return out(getComp(ctx.locationId, c.id));
+      for (const u of (await usage(ctx.locationId, c.id))) await db.run('UPDATE funnels SET updated_at = ? WHERE id = ?', now(), u.funnel_id);
+      return out((await getComp(ctx.locationId, c.id)));
     });
     /** Deleting a component keeps the pages as they look: every place becomes plain blocks (copies with new ids). */
-    router.delete('/api/site-components/:id', 'location', (ctx) => {
+    router.delete('/api/site-components/:id', 'location', async (ctx) => {
       writable(ctx);
-      const c = getComp(ctx.locationId, ctx.params.id);
-      if (!c) throw notFound('Komponente nicht gefunden');
+      const c = (await getComp(ctx.locationId, ctx.params.id));
+      if (!c) throw notFound('Component not found');
       let detached = 0;
-      db.tx(() => {
-        for (const u of usage(ctx.locationId, c.id)) {
-          const p = parseJson(db.get('SELECT * FROM funnel_pages WHERE id = ?', u.id), ['blocks']);
+      await db.tx(async () => {
+        for (const u of (await usage(ctx.locationId, c.id))) {
+          const p = parseJson((await db.get('SELECT * FROM funnel_pages WHERE id = ?', u.id)), ['blocks']);
           if (!p) continue;
           detached++;
-          db.update('funnel_pages', p.id, { blocks: detach(p.blocks, c), updated_at: now() });
+          await db.update('funnel_pages', p.id, { blocks: detach(p.blocks, c), updated_at: now() });
         }
-        db.run('DELETE FROM site_components WHERE id = ?', c.id);
+        await db.run('DELETE FROM site_components WHERE id = ?', c.id);
       });
       return { ok: true, detached };
     });
@@ -164,17 +165,20 @@ export const siteDesignModule: Module = {
       return walk(blocks);
     }
     /** Does a tree reach `target` through component references? (cycle check, depth-limited) */
-    function reaches(loc: string, blocks: any[], target: string, depth = 0): boolean {
+    async function reaches(loc: string, blocks: any[], target: string, depth = 0): Promise<boolean> {
       let hit = false;
+      const refs: string[] = [];
       walkBlocks(blocks, (b) => {
-        if (hit || b.type !== 'component') return;
+        if (b.type !== 'component') return;
         if (b.component_id === target) hit = true;
-        else if (depth < 6) {
-          const c = getComp(loc, String(b.component_id ?? ''));
-          if (c && reaches(loc, c.blocks, target, depth + 1)) hit = true;
-        }
+        else if (depth < 6) refs.push(String(b.component_id ?? ''));
       });
-      return hit;
+      if (hit) return true;
+      for (const ref of refs) {
+        const c = (await getComp(loc, ref));
+        if (c && (await reaches(loc, c.blocks, target, depth + 1))) return true;
+      }
+      return false;
     }
   },
 };

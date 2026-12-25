@@ -80,7 +80,7 @@ export interface ActionMeta {
   needs?: string;
   /** Another app/connector provides it (shown as a badge). */
   app?: string;
-  /** Sample settings for "Beispiel einfügen" and the docs. */
+  /** Sample settings for "Insert example" and the docs. */
   sample?: Record<string, unknown>;
   /** Branch keys the step owns (container steps). */
   container?: boolean;
@@ -212,7 +212,7 @@ export function requireText(v: unknown, label: string): string {
 }
 
 /** The sub-account's time zone. */
-export const tzOf = (app: App, locationId: string) => app.location(locationId)?.timezone || 'Europe/Berlin';
+export const tzOf = async (app: App, locationId: string) => (await app.location(locationId))?.timezone || 'Europe/Berlin';
 
 /** `def`s of one module as the registry shapes the engine and the editor use. */
 export function registerActions(app: App, defs: ActionDef[]) {

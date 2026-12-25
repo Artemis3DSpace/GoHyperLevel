@@ -42,7 +42,7 @@ beforeAll(async () => {
   await t.app.events.flush();
   convId = (await t.api.get('/api/conversations?q=anna@kunde.example')).data[0].id;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 beforeEach(() => {
   calls.length = 0;
   claudeCalls.length = 0;
@@ -83,7 +83,7 @@ describe('provider settings', () => {
     const r = await t.api.put('/api/ai/provider', { provider: 'openai', openai_key: OKEY, openai_model: 'gpt-5.1' });
     expect(r.data).toMatchObject({ provider: 'openai', effective: 'openai', openai: { key_set: true, key_hint: '…0123', key_source: 'account', model: 'gpt-5.1', effective_model: 'gpt-5.1' } });
     expect(JSON.stringify(r.data)).not.toContain(OKEY);
-    expect(JSON.stringify(t.app.db.all('SELECT * FROM ai_provider_settings'))).not.toContain(OKEY);
+    expect(JSON.stringify((await t.app.db.all('SELECT * FROM ai_provider_settings')))).not.toContain(OKEY);
     // free text models are fine; back to the default
     expect((await t.api.put('/api/ai/provider', { openai_model: 'ft:gpt-4.1-mini:acme::abc123' })).data.openai.effective_model).toBe('ft:gpt-4.1-mini:acme::abc123');
     expect((await t.api.put('/api/ai/provider', { openai_model: '' })).data.openai.effective_model).toBe('gpt-5-mini');
@@ -164,7 +164,7 @@ describe('aiRun with OpenAI', () => {
     expect(calls.filter((c) => c.url.endsWith('/responses')).length).toBeGreaterThanOrEqual(4); // one retry on 5xx
 
     await t.api.put('/api/ai/settings', { monthly_limit_usd: 0.01 });
-    t.app.db.run(`UPDATE ai_calls SET cost_micros = 50000 WHERE location_id = ? AND status = 'ok'`, t.api.location);
+    await t.app.db.run(`UPDATE ai_calls SET cost_micros = 50000 WHERE location_id = ? AND status = 'ok'`, t.api.location);
     calls.length = 0;
     const over = await t.api.post('/api/ai/suggest', { conversation_id: convId });
     expect(over.status).toBe(409);
@@ -199,8 +199,8 @@ describe('provider switch and agency default', () => {
     await t.api.put('/api/agency/ai-provider', { openai_key: null });
     const none = await t.api.post('/api/ai/suggest', { conversation_id: convId });
     expect(none.status).toBe(409);
-    expect(none.data.error).toContain('OpenAI-API-Schlüssel');
-    expect(t.app.services.aiReady(t.api.location)).toContain('OpenAI');
+    expect(none.data.error).toContain('OpenAI API key');
+    expect((await t.app.services.aiReady(t.api.location))).toContain('OpenAI');
     process.env.PGHL_OPENAI_API_KEY = 'sk-env-abcdefghijklmnopqrstuvwxyz0';
     try {
       expect((await t.api.get('/api/ai/provider')).data.openai.key_source).toBe('server');

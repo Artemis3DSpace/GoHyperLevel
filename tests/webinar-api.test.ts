@@ -22,7 +22,7 @@ let limited: Call;
 const clock = { ms: Date.parse('2026-11-06T12:00:00Z') };
 const SECRET = 'test-secret';
 
-const audit = (action: string) => t.app.db.all<any>('SELECT * FROM audit_log WHERE action = ? ORDER BY at', action);
+const audit = async (action: string) => (await t.app.db.all<any>('SELECT * FROM audit_log WHERE action = ? ORDER BY at', action));
 const asKey = (method: string, path: string, body?: unknown, key = keyA, location = loc) =>
   t.api.raw(path, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, 'x-location-id': location }, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => ({ status: r.status, data: (await r.json().catch(() => null)) as any }));
 let rpcId = 0;
@@ -76,7 +76,7 @@ describe('create, edit, publish', () => {
     expect(a.urls.embed).toContain('?embed=1');
     expect(a.problems).toHaveLength(3);
     expect(a.upcoming).toEqual([]);
-    expect(audit('webinars.create').length).toBeGreaterThanOrEqual(2);
+    expect((await audit('webinars.create')).length).toBeGreaterThanOrEqual(2);
   });
 
   it('refuses nonsense in German and publishing before it is ready', async () => {
@@ -88,15 +88,15 @@ describe('create, edit, publish', () => {
     const early = await t.api.patch(`/api/webinars/${w.id}`, { status: 'published' });
     expect(early.status).toBe(400);
     expect(early.data.error).toMatch(/Noch nicht bereit zum Veröffentlichen/);
-    expect(early.data.error).toMatch(/Videoquelle/);
-    expect(early.data.error).toMatch(/Dauer/);
-    expect(early.data.error).toMatch(/Termin/);
+    expect(early.data.error).toMatch(/video source is missing/);
+    expect(early.data.error).toMatch(/duration of the video is missing/);
+    expect(early.data.error).toMatch(/No appointment/);
     const ok = await t.api.patch(`/api/webinars/${w.id}`, { ...READY, status: 'published' });
     expect(ok.status, JSON.stringify(ok.data)).toBe(200);
     expect(ok.data.status).toBe('published');
     expect(ok.data.upcoming[0]).toMatchObject({ start: '2026-11-09T18:00:00.000Z', kind: 'fixed', taken: 0, full: false });
     // only what was written is in the audit log (the refused attempt is not)
-    expect(audit('webinars.update').length).toBeGreaterThanOrEqual(1);
+    expect((await audit('webinars.update')).length).toBeGreaterThanOrEqual(1);
   });
 
   it('changes settings section by section without losing the rest, and refuses anything that calls the webinar live', async () => {
@@ -149,9 +149,9 @@ describe('create, edit, publish', () => {
     const del = await t.api.del(`/api/webinars/${w.id}`);
     expect(del.status).toBe(200);
     expect((await t.api.get(`/api/webinars/${w.id}`)).status).toBe(404);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM webinar_registrations WHERE webinar_id = ?', w.id)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM webinar_registrations WHERE webinar_id = ?', w.id))!.n).toBe(0);
     expect((await t.api.get(`/api/public/webinars/${w.slug}`)).status).toBe(404);
-    expect(audit('webinars.delete')).toHaveLength(1);
+    expect((await audit('webinars.delete'))).toHaveLength(1);
   });
 
   it('changes the slug to a free one', async () => {
@@ -197,12 +197,12 @@ describe('registrations by the team', () => {
     // a draft cannot take registrations
     const draft = await make('Entwurf');
     expect((await t.api.post(`/api/webinars/${draft.id}/registrations`, { email: 'e@example.com', first_name: 'E' })).status).toBe(409);
-    expect(audit('webinars.registrations.create').length).toBeGreaterThanOrEqual(3);
+    expect((await audit('webinars.registrations.create')).length).toBeGreaterThanOrEqual(3);
     // silent: no confirmation for the import
     await t.app.events.flush();
-    const mails = (email: string) => t.app.db.all<any>(`SELECT m.* FROM messages m JOIN contacts c ON c.id = m.contact_id WHERE c.email = ? AND m.source = 'Webinar-Bestätigung'`, email);
-    expect(mails('neu@example.com')).toHaveLength(0);
-    expect(mails('karla@example.com')).toHaveLength(1);
+    const mails = async (email: string) => (await t.app.db.all<any>(`SELECT m.* FROM messages m JOIN contacts c ON c.id = m.contact_id WHERE c.email = ? AND m.source = 'Webinar confirmation'`, email));
+    expect((await mails('neu@example.com'))).toHaveLength(0);
+    expect((await mails('karla@example.com'))).toHaveLength(1);
   });
 
   it('lists registrations with their tracking, filters, and never exposes tokens', async () => {
@@ -220,9 +220,9 @@ describe('registrations by the team', () => {
     const reg = (await t.api.get(`/api/webinars/${w.id}/registrations?q=neu@`)).data.registrations[0];
     expect((await t.api.del(`/api/webinars/${w.id}/registrations/${reg.id}`)).status).toBe(200);
     expect((await t.api.get(`/api/webinars/${w.id}/registrations?status=cancelled`)).data.total).toBe(1);
-    expect(t.app.db.all(`SELECT * FROM activities WHERE contact_id = ? AND type = 'webinar.cancelled'`, reg.contact_id)).toHaveLength(1);
+    expect((await t.app.db.all(`SELECT * FROM activities WHERE contact_id = ? AND type = 'webinar.cancelled'`, reg.contact_id))).toHaveLength(1);
     expect((await t.api.del(`/api/webinars/${w.id}/registrations/gibt-es-nicht`)).status).toBe(404);
-    expect(audit('webinars.registrations.delete')).toHaveLength(1);
+    expect((await audit('webinars.registrations.delete'))).toHaveLength(1);
   });
 });
 
@@ -244,7 +244,7 @@ describe('the video file', () => {
     expect(start).toMatchObject({ chunk_size: 8 * 1024 * 1024, size: 5000, received: 0 });
     // something that is not a video is refused at the first part
     expect((await put(w.id, uid, Buffer.from('<html><script>alert(1)</script></html>'.padEnd(64, ' ')), 0)).status).toBe(400);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM webinar_uploads WHERE id = ?', uid)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM webinar_uploads WHERE id = ?', uid))!.n).toBe(0);
     const again = (await t.api.post(`/api/webinars/${w.id}/video/upload`, { name: 'Mein Video.mp4', size: body.length })).data;
     uid = again.id;
     expect((await put(w.id, uid, body.subarray(0, 3000), 0)).data).toMatchObject({ received: 3000, complete: false });
@@ -257,7 +257,7 @@ describe('the video file', () => {
     const detail = (await t.api.get(`/api/webinars/${w.id}`)).data;
     expect(detail.video).toEqual({ type: 'upload', upload_id: uid, name: 'Mein Video.mp4' });
     expect(detail.problems).toEqual([]);
-    const file = t.app.db.get<any>('SELECT * FROM webinar_uploads WHERE id = ?', uid)!;
+    const file = (await t.app.db.get<any>('SELECT * FROM webinar_uploads WHERE id = ?', uid))!;
     expect(existsSync(join(t.app.config.dataDir, 'webinars', file.file))).toBe(true);
     expect(file.file.endsWith('.mp4')).toBe(true);
     // not for other sub-accounts' webinars, not without login
@@ -313,11 +313,11 @@ describe('the video file', () => {
     const dir = join(t.app.config.dataDir, 'webinars');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'verwaist.mp4'), 'x');
-    expect(t.app.services.webinars.sweep()).toBe(0);
+    expect((await t.app.services.webinars.sweep())).toBe(0);
     const old = new Date(Date.now() - 2 * 86_400_000);
     const { utimesSync } = await import('node:fs');
     utimesSync(join(dir, 'verwaist.mp4'), old, old);
-    expect(t.app.services.webinars.sweep()).toBe(1);
+    expect((await t.app.services.webinars.sweep())).toBe(1);
   });
 
   it('plays a video of the Video-Studio of this sub-account (upload) and refuses one of another', async () => {
@@ -325,9 +325,9 @@ describe('the video file', () => {
     mkdirSync(dir, { recursive: true });
     const studio = mp4(3000);
     writeFileSync(join(dir, 'studio1.mp4'), studio);
-    const row = (id: string, location: string, file: string) => t.app.db.insert('video_uploads', { id, location_id: location, name: 'Studio.mp4', file, size: 3000, received: 3000, status: 'complete', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
-    row('studioup1', loc, 'studio1.mp4');
-    row('studioup2', other, 'studio1.mp4');
+    const row = async (id: string, location: string, file: string) => (await t.app.db.insert('video_uploads', { id, location_id: location, name: 'Studio.mp4', file, size: 3000, received: 3000, status: 'complete', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }));
+    await row('studioup1', loc, 'studio1.mp4');
+    await row('studioup2', other, 'studio1.mp4');
     const assets = (await t.api.get('/api/webinars/studio-assets')).data;
     expect(assets.uploads.map((u: any) => u.id)).toEqual(['studioup1']);
     expect(assets.clips).toEqual([]);
@@ -342,8 +342,8 @@ describe('the video file', () => {
     expect(Buffer.from(await r.arrayBuffer()).equals(studio.subarray(0, 16))).toBe(true);
     // a clip: only ready clips of this sub-account
     const now = new Date().toISOString();
-    t.app.db.insert('video_jobs', { id: 'job1', location_id: loc, source_type: 'url', status: 'completed', created_at: now, updated_at: now });
-    t.app.db.insert('video_clips', { id: 'clipaaaa1', job_id: 'job1', location_id: loc, os_index: 0, video_path: 'out/clip.mp4', title: 'Mein Clip', duration: 42, status: 'ready', created_at: now, updated_at: now });
+    await t.app.db.insert('video_jobs', { id: 'job1', location_id: loc, source_type: 'url', status: 'completed', created_at: now, updated_at: now });
+    await t.app.db.insert('video_clips', { id: 'clipaaaa1', job_id: 'job1', location_id: loc, os_index: 0, video_path: 'out/clip.mp4', title: 'Mein Clip', duration: 42, status: 'ready', created_at: now, updated_at: now });
     expect((await t.api.get('/api/webinars/studio-assets')).data.clips).toEqual([{ id: 'clipaaaa1', title: 'Mein Clip', duration_s: 42, created_at: now }]);
     expect((await t.api.patch(`/api/webinars/${s.id}`, { video: { type: 'studio_clip', clip_id: 'clipaaaa1' } })).status).toBe(200);
     t.api.setLocation(other);
@@ -366,9 +366,9 @@ describe('the team’s preview', () => {
     const html = await page.text();
     const cfg = JSON.parse(/<script type="application\/json" id="wb-cfg">(.*?)<\/script>/s.exec(html)![1]);
     expect(cfg).toMatchObject({ mode: 'preview', clock: { state: 'running', offset_s: 120 }, token: expect.any(String) });
-    expect(cfg.scripted_label).toBe('Automatische Nachricht');
+    expect(cfg.scripted_label).toBe('Automatic message');
     expect(cfg.scripted).toEqual([{ id: expect.any(String), at_s: 60, name: 'Team', text: 'Hallo!' }]);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM webinar_registrations WHERE webinar_id = ?', w.id)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM webinar_registrations WHERE webinar_id = ?', w.id))!.n).toBe(0);
     // another webinar's preview token, an expired one and nonsense are refused
     const other2 = await make('Andere Vorschau');
     expect((await t.api.raw(`/w/${other2.slug}/watch?p=${new URL(link.url).searchParams.get('p')}`)).status).toBe(404);
@@ -483,7 +483,7 @@ describe('MCP tools', () => {
     const tools: any[] = ((await r.json()) as any).result.tools.filter((x: any) => x.name.startsWith('ghl_webinar_'));
     expect(tools.map((x) => x.name).sort()).toEqual(['ghl_webinar_get', 'ghl_webinar_list', 'ghl_webinar_register', 'ghl_webinar_stats']);
     for (const tool of WEBINAR_TOOLS) {
-      expect(tool.description).toMatch(/nie „live“|Automatisiert/);
+      expect(tool.description).toMatch(/never refer to them as ‘live’/);
       expect(tool.annotations.readOnlyHint === true).toBe(tool.name !== 'ghl_webinar_register');
     }
     // the HyperLevel Agent asks before it registers somebody (a write that sends mail)
@@ -509,7 +509,7 @@ describe('MCP tools', () => {
     expect(stats.data.totals).toMatchObject({ registrations: 1, attended: 0 });
     expect(stats.data.dropoff).toHaveLength(21);
     // the write is in the audit log with the way it came in
-    const rows = audit('webinars.registrations.create');
+    const rows = (await audit('webinars.registrations.create'));
     expect(rows.some((r) => r.via === 'mcp')).toBe(true);
     // errors are readable
     const gone = await mcp('ghl_webinar_get', { location_id: loc, webinar_id: 'gibt-es-nicht' });
@@ -529,7 +529,7 @@ describe('MCP tools', () => {
     expect((await mcp('ghl_webinar_list', { location_id: loc })).text).not.toContain('MARKB');
     // a key of A naming B's location is refused
     expect((await mcp('ghl_webinar_list', { location_id: other })).isError).toBe(true);
-    expect(t.app.db.get('SELECT COUNT(*) n FROM webinar_registrations WHERE webinar_id = ?', theirs.id)!.n).toBe(0);
+    expect((await t.app.db.get('SELECT COUNT(*) n FROM webinar_registrations WHERE webinar_id = ?', theirs.id))!.n).toBe(0);
   });
 });
 

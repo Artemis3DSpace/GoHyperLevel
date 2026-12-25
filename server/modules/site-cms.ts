@@ -1,3 +1,4 @@
+import { asyncForEach, asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad, html, notFound, str, type Ctx, type RawResult } from '../core/http.js';
@@ -90,51 +91,65 @@ export const siteCmsModule: Module = {
   register(app: App) {
     const { db, router } = app;
     const writable = (ctx: Ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
 
-    const funnelOf = (loc: string, fid: string) => parseJson(db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, loc), ['settings']);
-    const funnelOr404 = (ctx: Ctx, fid = ctx.params.id) => {
-      const f = funnelOf(ctx.locationId, fid);
-      if (!f) throw notFound('Website nicht gefunden');
+    const funnelOf = async (loc: string, fid: string) => parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, loc)), ['settings']);
+    const funnelOr404 = async (ctx: Ctx, fid = ctx.params.id) => {
+      const f = (await funnelOf(ctx.locationId, fid));
+      if (!f) throw notFound('Website not found');
       return f;
     };
     const parseColl = (r: any): Coll | undefined => (r ? (parseJson(r, ['fields', 'settings', 'detail_blocks']) as Coll) : undefined);
-    const collOf = (loc: string, cid: string) => parseColl(db.get('SELECT * FROM site_collections WHERE id = ? AND location_id = ?', cid, loc));
-    const collOr404 = (ctx: Ctx, cid = ctx.params.id) => {
-      const c = collOf(ctx.locationId, cid);
-      if (!c) throw notFound('Sammlung nicht gefunden');
+    const collOf = async (loc: string, cid: string) => parseColl((await db.get('SELECT * FROM site_collections WHERE id = ? AND location_id = ?', cid, loc)));
+    const collOr404 = async (ctx: Ctx, cid = ctx.params.id): Promise<Coll> => {
+      const c = await collOf(ctx.locationId, cid);
+      if (!c) throw notFound('Collection not found');
       return c;
     };
     const parseItem = (r: any): Item => parseJson(r, ['data']) as Item;
-    const itemsOf = (cid: string, status?: string): Item[] => db.all(`SELECT * FROM site_items WHERE collection_id = ?${status ? ' AND status = ?' : ''} ORDER BY position, created_at`, cid, ...(status ? [status] : [])).map(parseItem);
-    const productExists = (loc: string) => (pid: string) => !!db.get('SELECT id FROM products WHERE id = ? AND location_id = ?', pid, loc);
+    const itemsOf = async (cid: string, status?: string): Promise<Item[]> => (await db.all(`SELECT * FROM site_items WHERE collection_id = ?${status ? ' AND status = ?' : ''} ORDER BY position, created_at`, cid, ...(status ? [status] : []))).map(parseItem);
+    const productExists = async (loc: string) => {
+      const ids = new Set((await db.all<{ id: string }>('SELECT id FROM products WHERE location_id = ?', loc)).map((r) => r.id));
+      return (pid: string) => ids.has(pid);
+    };
 
     const collUrl = (f: any, c: Coll) => pageUrl(app, f, { slug: c.slug });
     const itemUrl = (f: any, c: Coll, it: Item) => `${collUrl(f, c)}/${it.slug}`;
     const money = (cents: number, cur: string) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: String(cur || 'EUR').toUpperCase() }).format(cents / 100);
     /** Product field → name, price and buy link (only for products that can be bought). */
-    const productOf = (loc: string) => (pid: string) => {
+    const productOf = (loc: string) => async (pid: string) => {
       if (!pid) return undefined;
       const sb = app.services.stripeBuy;
-      const found = sb?.resolveProduct?.(pid);
+      const found = await sb?.resolveProduct?.(pid);
       if (!found || found.p.location_id !== loc) return undefined;
-      const { gross } = sb.grossOf(found.p);
+      const { gross } = await sb.grossOf(found.p);
       return { name: String(found.p.name), price: money(gross, found.p.currency), url: `${app.baseUrl()}/buy/${encodeURIComponent(found.link?.slug || found.p.id)}` };
     };
-    const viewOf = (f: any, c: Coll, it: Item): ItemView => ({ id: it.id, slug: it.slug, data: it.data, url: itemUrl(f, c, it), product: productOf(f.location_id) });
+    const viewOf = async (f: any, c: Coll, it: Item): Promise<ItemView> => {
+      const products = new Map<string, { name: string; price: string; url: string }>();
+      const resolveProduct = productOf(f.location_id);
+      for (const fd of c.fields) {
+        if (fd.type !== 'product') continue;
+        const pid = String(it.data?.[fd.key] ?? '');
+        if (!pid || products.has(pid)) continue;
+        const p = await resolveProduct(pid);
+        if (p) products.set(pid, p);
+      }
+      return { id: it.id, slug: it.slug, data: it.data, url: itemUrl(f, c, it), product: (pid: string) => products.get(pid) };
+    };
 
     const titleOf = (c: Coll, it: Item) => display(c.fields.find((x) => x.key === c.settings.title_field), it.data[c.settings.title_field]) || it.slug;
-    const uniqueSlug = (cid: string, base: string, except = '') => {
+    const uniqueSlug = async (cid: string, base: string, except = '') => {
       const root = slugify(base) || 'eintrag';
       let slug = root;
-      for (let i = 2; db.get('SELECT id FROM site_items WHERE collection_id = ? AND slug = ? AND id != ?', cid, slug, except); i++) slug = `${root}-${i}`;
+      for (let i = 2; (await db.get('SELECT id FROM site_items WHERE collection_id = ? AND slug = ? AND id != ?', cid, slug, except)); i++) slug = `${root}-${i}`;
       return slug;
     };
 
     // --- rendering ---------------------------------------------------------------------------------------------------------
     /** The list: filters, search, cards, paging. Query parameters of the visitor's request: f_<field>, q, page. */
-    function renderList(env: BlockEnv, c: Coll, o: { layout?: string; columns?: number; limit?: number; filter?: { field?: string; value?: string }; sort?: string; dir?: string; heading?: string; level?: number; filters?: boolean; paginate?: boolean; button?: string; intro?: string }, itemsOverride?: Item[]): string {
+    async function renderList(env: BlockEnv, c: Coll, o: { layout?: string; columns?: number; limit?: number; filter?: { field?: string; value?: string }; sort?: string; dir?: string; heading?: string; level?: number; filters?: boolean; paginate?: boolean; button?: string; intro?: string }, itemsOverride?: Item[]): Promise<string> {
       // Heading levels: the list's own heading (2, or 1 on the list page), the cards one level below it; without a heading the cards are H2.
       const lvl = Math.min(3, Math.max(1, o.level ?? 2));
       const cardLvl = o.heading ? lvl + 1 : 2;
@@ -144,7 +159,7 @@ export const siteCmsModule: Module = {
       const filters: Record<string, string> = {};
       if (o.filter?.field && o.filter.value) filters[o.filter.field] = o.filter.value;
       if (o.filters) for (const fd of c.fields) if (fd.filterable && q.get(`f_${fd.key}`)) filters[fd.key] = q.get(`f_${fd.key}`)!;
-      const published = itemsOverride ?? itemsOf(c.id, 'published');
+      const published = itemsOverride ?? (await itemsOf(c.id, 'published'));
       const per = o.paginate ? s.per_page : Math.min(48, Math.max(1, o.limit || s.per_page));
       const res = listItems(published, c.fields, { filters, q: o.filters ? (q.get('q') ?? '') : '', page: o.paginate ? Number(q.get('page')) || 1 : 1, per, sort: o.sort || s.sort_field, dir: (o.dir || s.sort_dir) === 'desc' ? 'desc' : 'asc' });
       const base = collUrl(f, c);
@@ -205,21 +220,21 @@ export const siteCmsModule: Module = {
     siteBlocks(app).set('collection', {
       type: 'collection',
       css: CSS,
-      render: (env, b, o) => {
+      render: async (env, b, o) => {
         // Template previews: a collection that does not exist yet shows the preset's example entries.
         const preset = env.preview && String(b.collection_id ?? '').startsWith('preset:') ? presetOf(String(b.collection_id).slice(7)) : undefined;
         if (preset) {
           const fields = cleanFields(preset.fields);
           const settings = cleanSettings(preset.settings, fields);
           const demo = { id: 'preset', location_id: env.locationId, funnel_id: '', name: preset.name, slug: preset.slug, singular: preset.singular, fields, settings, detail_blocks: [], created_at: '', updated_at: '' } as Coll;
-          const items = preset.samples.map((raw, i) => ({ id: `s${i}`, collection_id: 'preset', slug: `beispiel-${i + 1}`, data: cleanData(fields, raw), status: 'published', position: i, views: 0, published_at: now(), created_at: now(), updated_at: now() }) as Item);
-          const inner = renderList(env, demo, { layout: b.layout, columns: b.columns, limit: Number(b.limit) || undefined, filter: { field: b.filter_field, value: b.filter_value }, sort: b.sort_field, dir: b.sort_dir, heading: b.heading, filters: !!b.show_filters, paginate: !!b.paginate, button: b.button_text }, items);
+          const items = preset.samples.map((raw, i) => ({ id: `s${i}`, collection_id: 'preset', slug: `example-${i + 1}`, data: cleanData(fields, raw), status: 'published', position: i, views: 0, published_at: now(), created_at: now(), updated_at: now() }) as Item);
+          const inner = (await renderList(env, demo, { layout: b.layout, columns: b.columns, limit: Number(b.limit) || undefined, filter: { field: b.filter_field, value: b.filter_value }, sort: b.sort_field, dir: b.sort_dir, heading: b.heading, filters: !!b.show_filters, paginate: !!b.paginate, button: b.button_text }, items));
           return o.bare ? `<div class="blk blk-collection">${inner}</div>` : `<section class="blk blk-collection"><div class="in wide">${inner}</div></section>`;
         }
-        const c = collOf(env.locationId, String(b.collection_id ?? ''));
+        const c = (await collOf(env.locationId, String(b.collection_id ?? '')));
         // Only collections of this site (and so of its sub-account) are shown; its links point into this site.
         if (!c || (env.funnel.id && c.funnel_id !== env.funnel.id)) return env.preview ? `<div class="blk"><p class="muted" style="text-align:center;padding:24px">Sammlung wählen</p></div>` : '';
-        const inner = renderList(env, c, { layout: b.layout, columns: b.columns, limit: Number(b.limit) || undefined, filter: { field: b.filter_field, value: b.filter_value }, sort: b.sort_field, dir: b.sort_dir, heading: b.heading, level: Number(b.heading_level) || undefined, filters: !!b.show_filters, paginate: !!b.paginate, button: b.button_text });
+        const inner = (await renderList(env, c, { layout: b.layout, columns: b.columns, limit: Number(b.limit) || undefined, filter: { field: b.filter_field, value: b.filter_value }, sort: b.sort_field, dir: b.sort_dir, heading: b.heading, level: Number(b.heading_level) || undefined, filters: !!b.show_filters, paginate: !!b.paginate, button: b.button_text }));
         return o.bare ? `<div class="blk blk-collection">${inner}</div>` : `<section class="blk blk-collection"><div class="in wide">${inner}</div></section>`;
       },
     });
@@ -231,7 +246,7 @@ export const siteCmsModule: Module = {
       return r;
     };
 
-    function listPage(ctx: Ctx, f: any, c: Coll): RawResult {
+    async function listPage(ctx: Ctx, f: any, c: Coll): Promise<RawResult> {
       const s = c.settings;
       const page = {
         id: `coll:${c.id}`,
@@ -244,11 +259,11 @@ export const siteCmsModule: Module = {
       // The collection's own intro text goes above the list.
       if (s.intro) (page.blocks[0] as any).intro = s.intro;
       const canonical = collUrl(f, c);
-      return done(html(renderPage(app, f, page as any, false, { ctx, url: canonical })));
+      return done(html((await renderPage(app, f, page as any, false, { ctx, url: canonical }))));
     }
 
-    function detailPage(ctx: Ctx, f: any, c: Coll, it: Item, preview = false): RawResult {
-      const view = viewOf(f, c, it);
+    async function detailPage(ctx: Ctx, f: any, c: Coll, it: Item, preview = false): Promise<RawResult> {
+      const view = await viewOf(f, c, it);
       const site = String(f.settings?.site_name || f.name);
       const fill = <T,>(x: T) => fillTemplate(x, view, c.fields, c.settings, { collection: c.name, site });
       const tpl = c.detail_blocks.length ? c.detail_blocks : defaultDetail(c.fields, c.settings);
@@ -263,34 +278,34 @@ export const siteCmsModule: Module = {
         layout: {},
         blocks: fill(tpl) as Block[],
       };
-      return done(html(renderPage(app, f, page as any, false, { ctx, url: itemUrl(f, c, it), item: it.data, preview })));
+      return done(html((await renderPage(app, f, page as any, false, { ctx, url: itemUrl(f, c, it), item: it.data, preview }))));
     }
 
     /** `app.services.siteResolve`: /<collection> and /<collection>/<record>. */
     app.services.siteResolve = [
       ...(app.services.siteResolve ?? []),
-      (ctx: Ctx, f: any, segments: string[]): RawResult | undefined => {
+      async (ctx: Ctx, f: any, segments: string[]): Promise<RawResult | undefined> => {
         if (!segments.length || segments.length > 2) return undefined;
-        const c = parseColl(db.get('SELECT * FROM site_collections WHERE funnel_id = ? AND slug = ?', f.id, segments[0]));
+        const c = parseColl((await db.get('SELECT * FROM site_collections WHERE funnel_id = ? AND slug = ?', f.id, segments[0])));
         if (!c) return undefined;
         if (segments.length === 1) return c.settings.list_page ? listPage(ctx, f, c) : undefined;
         if (!c.settings.detail_pages) return undefined;
-        const row = db.get(`SELECT * FROM site_items WHERE collection_id = ? AND slug = ? AND status = 'published'`, c.id, segments[1]);
+        const row = (await db.get(`SELECT * FROM site_items WHERE collection_id = ? AND slug = ? AND status = 'published'`, c.id, segments[1]));
         if (!row) return undefined;
         const it = parseItem(row);
-        if (!isBot(String(ctx.req.headers['user-agent'] ?? ''))) db.run('UPDATE site_items SET views = views + 1 WHERE id = ?', it.id);
+        if (!isBot(String(ctx.req.headers['user-agent'] ?? ''))) await db.run('UPDATE site_items SET views = views + 1 WHERE id = ?', it.id);
         return detailPage(ctx, f, c, it);
       },
     ];
 
     app.services.siteSitemap = [
       ...(app.services.siteSitemap ?? []),
-      (f: any) => {
+      async (f: any) => {
         if (f.settings?.noindex) return [];
         const out: { loc: string; lastmod?: string }[] = [];
-        for (const c of db.all('SELECT * FROM site_collections WHERE funnel_id = ?', f.id).map((r) => parseColl(r)!)) {
+        for (const c of (await db.all('SELECT * FROM site_collections WHERE funnel_id = ?', f.id)).map((r) => parseColl(r)!)) {
           if (!c.settings.indexable) continue;
-          const items = itemsOf(c.id, 'published');
+          const items = (await itemsOf(c.id, 'published'));
           if (!items.length) continue;
           if (c.settings.list_page) out.push({ loc: collUrl(f, c), lastmod: items.reduce((m, i) => (i.updated_at > m ? i.updated_at : m), '') });
           if (c.settings.detail_pages) for (const it of items) out.push({ loc: itemUrl(f, c, it), lastmod: it.updated_at });
@@ -301,12 +316,12 @@ export const siteCmsModule: Module = {
 
     app.services.siteSearchDocs = [
       ...(app.services.siteSearchDocs ?? []),
-      (f: any) => {
+      async (f: any) => {
         if (f.settings?.noindex) return [];
         const docs: { kind: string; title: string; url: string; text: string; label: string }[] = [];
-        for (const c of db.all('SELECT * FROM site_collections WHERE funnel_id = ?', f.id).map((r) => parseColl(r)!)) {
+        for (const c of (await db.all('SELECT * FROM site_collections WHERE funnel_id = ?', f.id)).map((r) => parseColl(r)!)) {
           if (!c.settings.indexable || (!c.settings.detail_pages && !c.settings.list_page)) continue;
-          for (const it of itemsOf(c.id, 'published')) {
+          for (const it of (await itemsOf(c.id, 'published'))) {
             const text = c.fields.filter((x) => ['text', 'longtext', 'select', 'tags'].includes(x.type)).map((x) => stripMarkdown(display(x, it.data[x.key]))).join(' ');
             docs.push({ kind: 'item', title: titleOf(c, it), url: c.settings.detail_pages ? itemUrl(f, c, it) : collUrl(f, c), text, label: c.name });
           }
@@ -316,61 +331,61 @@ export const siteCmsModule: Module = {
     ];
 
     // --- API: collections -------------------------------------------------------------------------------------------------
-    const collOut = (c: Coll, f?: any) => {
-      const counts = db.get<{ n: number; p: number }>(`SELECT COUNT(*) AS n, COALESCE(SUM(status = 'published'), 0) AS p FROM site_items WHERE collection_id = ?`, c.id)!;
+    const collOut = async (c: Coll, f?: any) => {
+      const counts = (await db.get<{ n: number; p: number }>(`SELECT COUNT(*) AS n, COALESCE(SUM(status = 'published'), 0) AS p FROM site_items WHERE collection_id = ?`, c.id))!;
       return { ...c, items: Number(counts.n), published: Number(counts.p), ...(f ? { url: collUrl(f, c) } : {}) };
     };
-    const slugOk = (fid: string, slug: string, except = '') => {
+    const slugOk = async (fid: string, slug: string, except = '') => {
       if (!slug || RESERVED_SLUGS.includes(slug)) throw bad(`Der Pfad „${slug || '…'}“ ist nicht möglich`);
-      if (db.get('SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = ?', fid, slug)) throw bad(`Es gibt schon eine Seite mit dem Pfad „${slug}“`);
-      if (db.get('SELECT id FROM site_collections WHERE funnel_id = ? AND slug = ? AND id != ?', fid, slug, except)) throw bad(`Es gibt schon eine Sammlung mit dem Pfad „${slug}“`);
+      if ((await db.get('SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = ?', fid, slug))) throw bad(`There is already a page with the path “${slug}”`);
+      if ((await db.get('SELECT id FROM site_collections WHERE funnel_id = ? AND slug = ? AND id != ?', fid, slug, except))) throw bad(`There is already a collection with the path “${slug}”`);
     };
 
-    router.get('/api/funnels/:id/collection-presets', 'location', (ctx) => {
-      funnelOr404(ctx);
+    router.get('/api/funnels/:id/collection-presets', 'location', async (ctx) => {
+      await funnelOr404(ctx);
       return { presets: PRESETS.map((p) => ({ key: p.key, name: p.name, singular: p.singular, description: p.description, slug: p.slug, fields: p.fields })), field_types: FIELD_TYPES.map((t) => ({ key: t, label: FIELD_LABEL[t] })) };
     });
-    router.get('/api/funnels/:id/collections', 'location', (ctx) => {
-      const f = funnelOr404(ctx);
-      return db.all('SELECT * FROM site_collections WHERE funnel_id = ? ORDER BY created_at', f.id).map((r) => collOut(parseColl(r)!, f));
+    router.get('/api/funnels/:id/collections', 'location', async (ctx) => {
+      const f = (await funnelOr404(ctx));
+      return (await asyncMap((await db.all('SELECT * FROM site_collections WHERE funnel_id = ? ORDER BY created_at', f.id)), (r) => collOut(parseColl(r)!, f)));
     });
-    router.post('/api/funnels/:id/collections', 'location', (ctx) => {
+    router.post('/api/funnels/:id/collections', 'location', async (ctx) => {
       writable(ctx);
-      const f = funnelOr404(ctx);
+      const f = (await funnelOr404(ctx));
       const b = ctx.body ?? {};
-      if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_collections WHERE funnel_id = ?', f.id)!.n >= MAX_COLLECTIONS) throw bad(`Höchstens ${MAX_COLLECTIONS} Sammlungen je Website`);
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_collections WHERE funnel_id = ?', f.id))!.n >= MAX_COLLECTIONS) throw bad(`A maximum of ${MAX_COLLECTIONS} collections per website`);
       const preset = presetOf(b.preset);
       const name = str(b.name || preset?.name, 'Name', { required: true, max: 80 });
       const slug = slugify(String(b.slug || preset?.slug || name));
-      slugOk(f.id, slug);
+      await slugOk(f.id, slug);
       const fields = cleanFields(b.fields ?? preset?.fields);
       const settings = cleanSettings({ ...(preset?.settings ?? {}), ...(b.settings ?? {}) }, fields);
       const c: Coll = { id: id(), location_id: ctx.locationId, funnel_id: f.id, name, slug, singular: str(b.singular || preset?.singular || 'Eintrag', 'Singular', { max: 60 }), fields, settings, detail_blocks: preset ? cleanBlocks(preset.detail()) : b.detail_blocks ? cleanBlocks(b.detail_blocks) : [], created_at: now(), updated_at: now() };
-      db.tx(() => {
-        db.insert('site_collections', c);
+      await db.tx(async () => {
+        await db.insert('site_collections', c);
         if (preset && b.with_samples) {
-          preset.samples.forEach((raw, i) => {
+          (await asyncForEach(preset.samples, async (raw, i) => {
             const data = cleanData(fields, raw);
-            db.insert('site_items', { id: id(), location_id: ctx.locationId, funnel_id: f.id, collection_id: c.id, slug: uniqueSlug(c.id, String(data[settings.title_field] ?? 'eintrag')), data, status: 'published', position: i, views: 0, published_at: now(), created_at: now(), updated_at: now() });
-          });
+            await db.insert('site_items', { id: id(), location_id: ctx.locationId, funnel_id: f.id, collection_id: c.id, slug: await uniqueSlug(c.id, String(data[settings.title_field] ?? 'eintrag')), data, status: 'published', position: i, views: 0, published_at: now(), created_at: now(), updated_at: now() });
+          }));
         }
       });
       return collOut(c, f);
     });
-    router.get('/api/site-collections/:id', 'location', (ctx) => {
-      const c = collOr404(ctx);
-      return collOut(c, funnelOf(ctx.locationId, c.funnel_id));
+    router.get('/api/site-collections/:id', 'location', async (ctx) => {
+      const c = (await collOr404(ctx));
+      return (await collOut(c, (await funnelOf(ctx.locationId, c.funnel_id))));
     });
-    router.patch('/api/site-collections/:id', 'location', (ctx) => {
+    router.patch('/api/site-collections/:id', 'location', async (ctx) => {
       writable(ctx);
-      const c = collOr404(ctx);
+      const c = (await collOr404(ctx));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { updated_at: now() };
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true, max: 80 });
       if (b.singular !== undefined) patch.singular = str(b.singular, 'Singular', { max: 60 });
       if (b.slug !== undefined) {
         const slug = slugify(String(b.slug));
-        if (slug !== c.slug) slugOk(c.funnel_id, slug, c.id);
+        if (slug !== c.slug) await slugOk(c.funnel_id, slug, c.id);
         patch.slug = slug;
       }
       const fields = b.fields !== undefined ? cleanFields(b.fields) : c.fields;
@@ -378,128 +393,128 @@ export const siteCmsModule: Module = {
         // A field's type cannot change once records exist (the values would no longer fit).
         for (const old of c.fields) {
           const n = fields.find((x) => x.key === old.key);
-          if (n && n.type !== old.type && db.get('SELECT id FROM site_items WHERE collection_id = ? LIMIT 1', c.id)) throw bad(`Der Typ von „${old.label}“ lässt sich nicht ändern, solange es Einträge gibt – lege ein neues Feld an`);
+          if (n && n.type !== old.type && (await db.get('SELECT id FROM site_items WHERE collection_id = ? LIMIT 1', c.id))) throw bad(`The type of “${old.label}” cannot be changed as long as there are entries – create a new field`);
         }
         patch.fields = fields;
       }
       if (b.fields !== undefined || b.settings !== undefined) patch.settings = cleanSettings(b.settings, fields, c.settings);
       if (b.detail_blocks !== undefined) patch.detail_blocks = cleanBlocks(b.detail_blocks);
-      db.update('site_collections', c.id, patch);
-      return collOut(collOf(ctx.locationId, c.id)!, funnelOf(ctx.locationId, c.funnel_id));
+      await db.update('site_collections', c.id, patch);
+      return (await collOut((await collOf(ctx.locationId, c.id))!, (await funnelOf(ctx.locationId, c.funnel_id))));
     });
-    router.delete('/api/site-collections/:id', 'location', (ctx) => {
+    router.delete('/api/site-collections/:id', 'location', async (ctx) => {
       writable(ctx);
-      const c = collOr404(ctx);
-      db.run('DELETE FROM site_collections WHERE id = ?', c.id);
+      const c = (await collOr404(ctx));
+      await db.run('DELETE FROM site_collections WHERE id = ?', c.id);
       return { ok: true };
     });
 
     // --- API: items --------------------------------------------------------------------------------------------------------
     const itemOut = (f: any, c: Coll, it: Item) => ({ ...it, title: titleOf(c, it), url: itemUrl(f, c, it) });
-    const itemOr404 = (ctx: Ctx) => {
-      const row = db.get('SELECT * FROM site_items WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-      if (!row) throw notFound('Eintrag nicht gefunden');
+    const itemOr404 = async (ctx: Ctx) => {
+      const row = (await db.get('SELECT * FROM site_items WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
+      if (!row) throw notFound('Entry not found');
       const it = parseItem(row);
-      return { it, c: collOf(ctx.locationId, it.collection_id)! };
+      return { it, c: (await collOf(ctx.locationId, it.collection_id))! };
     };
     const statusOf = (v: unknown, cur?: Item) => (v === 'published' || v === 'draft' ? v : (cur?.status ?? 'draft'));
 
-    router.get('/api/site-collections/:id/items', 'location', (ctx) => {
-      const c = collOr404(ctx);
-      const f = funnelOf(ctx.locationId, c.funnel_id);
+    router.get('/api/site-collections/:id/items', 'location', async (ctx) => {
+      const c = (await collOr404(ctx));
+      const f = (await funnelOf(ctx.locationId, c.funnel_id));
       const st = ctx.query.get('status');
       const q = String(ctx.query.get('q') ?? '').trim();
-      let rows = itemsOf(c.id, st === 'draft' || st === 'published' ? st : undefined);
+      let rows = (await itemsOf(c.id, st === 'draft' || st === 'published' ? st : undefined));
       if (q) rows = listItems(rows, c.fields, { q, per: 48 }).rows;
       return rows.slice(0, 500).map((it) => itemOut(f, c, it));
     });
-    router.post('/api/site-collections/:id/items', 'location', (ctx) => {
+    router.post('/api/site-collections/:id/items', 'location', async (ctx) => {
       writable(ctx);
-      const c = collOr404(ctx);
-      const f = funnelOf(ctx.locationId, c.funnel_id);
-      if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_items WHERE collection_id = ?', c.id)!.n >= MAX_ITEMS) throw bad(`Höchstens ${MAX_ITEMS} Einträge je Sammlung`);
-      const data = cleanData(c.fields, ctx.body?.data, productExists(ctx.locationId));
+      const c = (await collOr404(ctx));
+      const f = (await funnelOf(ctx.locationId, c.funnel_id));
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM site_items WHERE collection_id = ?', c.id))!.n >= MAX_ITEMS) throw bad(`A maximum of ${MAX_ITEMS} entries per collection`);
+      const data = cleanData(c.fields, ctx.body?.data, await productExists(ctx.locationId));
       const status = statusOf(ctx.body?.status);
       const row = {
         id: id(),
         location_id: ctx.locationId,
         funnel_id: c.funnel_id,
         collection_id: c.id,
-        slug: uniqueSlug(c.id, String(ctx.body?.slug || data[c.settings.title_field] || c.singular)),
+        slug: (await uniqueSlug(c.id, String(ctx.body?.slug || data[c.settings.title_field] || c.singular))),
         data,
         status,
-        position: db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM site_items WHERE collection_id = ?', c.id)!.n,
+        position: (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM site_items WHERE collection_id = ?', c.id))!.n,
         views: 0,
         published_at: status === 'published' ? now() : null,
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('site_items', row);
+      await db.insert('site_items', row);
       if (status === 'published') app.events.emit(ctx.locationId, 'site.item_published', { itemId: row.id, collectionId: c.id, funnelId: c.funnel_id, title: titleOf(c, row as any), url: itemUrl(f, c, row as any) });
       return itemOut(f, c, row as any);
     });
-    router.patch('/api/site-items/:id', 'location', (ctx) => {
+    router.patch('/api/site-items/:id', 'location', async (ctx) => {
       writable(ctx);
-      const { it, c } = itemOr404(ctx);
-      const f = funnelOf(ctx.locationId, c.funnel_id);
+      const { it, c } = (await itemOr404(ctx));
+      const f = (await funnelOf(ctx.locationId, c.funnel_id));
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { updated_at: now() };
-      if (b.data !== undefined) patch.data = cleanData(c.fields, b.data, productExists(ctx.locationId), it.data);
+      if (b.data !== undefined) patch.data = cleanData(c.fields, b.data, await productExists(ctx.locationId), it.data);
       if (b.slug !== undefined) {
         const slug = slugify(String(b.slug));
-        if (!slug) throw bad('Pfad fehlt');
-        if (db.get('SELECT id FROM site_items WHERE collection_id = ? AND slug = ? AND id != ?', c.id, slug, it.id)) throw bad('Diesen Pfad hat schon ein anderer Eintrag');
+        if (!slug) throw bad('Path missing');
+        if ((await db.get('SELECT id FROM site_items WHERE collection_id = ? AND slug = ? AND id != ?', c.id, slug, it.id))) throw bad('This path has already been used in another entry');
         patch.slug = slug;
       }
       if (b.status !== undefined) {
         patch.status = statusOf(b.status, it);
         if (patch.status === 'published' && it.status !== 'published') patch.published_at = now();
       }
-      db.update('site_items', it.id, patch);
-      const now2 = parseItem(db.get('SELECT * FROM site_items WHERE id = ?', it.id));
+      await db.update('site_items', it.id, patch);
+      const now2 = parseItem((await db.get('SELECT * FROM site_items WHERE id = ?', it.id)));
       if (now2.status === 'published' && it.status !== 'published') app.events.emit(ctx.locationId, 'site.item_published', { itemId: it.id, collectionId: c.id, funnelId: c.funnel_id, title: titleOf(c, now2), url: itemUrl(f, c, now2) });
       return itemOut(f, c, now2);
     });
-    router.delete('/api/site-items/:id', 'location', (ctx) => {
+    router.delete('/api/site-items/:id', 'location', async (ctx) => {
       writable(ctx);
-      const { it } = itemOr404(ctx);
-      db.run('DELETE FROM site_items WHERE id = ?', it.id);
+      const { it } = (await itemOr404(ctx));
+      await db.run('DELETE FROM site_items WHERE id = ?', it.id);
       return { ok: true };
     });
-    router.post('/api/site-items/:id/duplicate', 'location', (ctx) => {
+    router.post('/api/site-items/:id/duplicate', 'location', async (ctx) => {
       writable(ctx);
-      const { it, c } = itemOr404(ctx);
-      const f = funnelOf(ctx.locationId, c.funnel_id);
-      const row = { ...it, id: id(), slug: uniqueSlug(c.id, `${it.slug}-kopie`), status: 'draft', published_at: null, views: 0, position: db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM site_items WHERE collection_id = ?', c.id)!.n, created_at: now(), updated_at: now() };
-      db.insert('site_items', { ...row, location_id: ctx.locationId, funnel_id: c.funnel_id });
+      const { it, c } = (await itemOr404(ctx));
+      const f = (await funnelOf(ctx.locationId, c.funnel_id));
+      const row = { ...it, id: id(), slug: (await uniqueSlug(c.id, `${it.slug}-kopie`)), status: 'draft', published_at: null, views: 0, position: (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM site_items WHERE collection_id = ?', c.id))!.n, created_at: now(), updated_at: now() };
+      await db.insert('site_items', { ...row, location_id: ctx.locationId, funnel_id: c.funnel_id });
       return itemOut(f, c, row as Item);
     });
     /** New order of the records: the ids in the order they should appear (positions of the others are untouched). */
-    router.put('/api/site-collections/:id/order', 'location', (ctx) => {
+    router.put('/api/site-collections/:id/order', 'location', async (ctx) => {
       writable(ctx);
-      const c = collOr404(ctx);
+      const c = (await collOr404(ctx));
       const ids: string[] = Array.isArray(ctx.body?.ids) ? ctx.body.ids.map(String).slice(0, MAX_ITEMS) : [];
-      db.tx(() => ids.forEach((iid, i) => db.run('UPDATE site_items SET position = ?, updated_at = ? WHERE id = ? AND collection_id = ?', i, now(), iid, c.id)));
+      await db.tx(async () => (await asyncForEach(ids, async (iid, i) => (await db.run('UPDATE site_items SET position = ?, updated_at = ? WHERE id = ? AND collection_id = ?', i, now(), iid, c.id)))));
       return { ok: true };
     });
 
     /** The detail template a collection without one of its own gets (the editor starts from it). */
-    router.get('/api/site-collections/:id/detail-default', 'location', (ctx) => {
-      const c = collOr404(ctx);
+    router.get('/api/site-collections/:id/detail-default', 'location', async (ctx) => {
+      const c = (await collOr404(ctx));
       return { blocks: defaultDetail(c.fields, c.settings) };
     });
 
     /** Editor preview of the detail template (with a record) or the list. */
-    router.post('/api/site-collections/:id/preview', 'location', (ctx) => {
-      const c = collOr404(ctx);
-      const f = funnelOf(ctx.locationId, c.funnel_id);
+    router.post('/api/site-collections/:id/preview', 'location', async (ctx) => {
+      const c = (await collOr404(ctx));
+      const f = (await funnelOf(ctx.locationId, c.funnel_id));
       const draft: Coll = { ...c, detail_blocks: ctx.body?.detail_blocks ? cleanBlocks(ctx.body.detail_blocks) : c.detail_blocks, settings: ctx.body?.settings ? cleanSettings(ctx.body.settings, c.fields, c.settings) : c.settings };
       if (ctx.body?.kind === 'list') {
-        const r = listPage(ctx, f, draft);
+        const r = await listPage(ctx, f, draft);
         return r;
       }
-      const row = ctx.body?.item_id ? db.get('SELECT * FROM site_items WHERE id = ? AND collection_id = ?', ctx.body.item_id, c.id) : db.get('SELECT * FROM site_items WHERE collection_id = ? ORDER BY position LIMIT 1', c.id);
-      if (!row) throw bad('Lege zuerst einen Eintrag an, dann gibt es etwas zu sehen');
+      const row = ctx.body?.item_id ? (await db.get('SELECT * FROM site_items WHERE id = ? AND collection_id = ?', ctx.body.item_id, c.id)) : (await db.get('SELECT * FROM site_items WHERE collection_id = ? ORDER BY position LIMIT 1', c.id));
+      if (!row) throw bad('First create an entry, then there’ll be something to see');
       return detailPage(ctx, f, draft, parseItem(row), true);
     });
   },

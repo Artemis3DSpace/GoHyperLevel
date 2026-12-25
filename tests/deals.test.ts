@@ -19,7 +19,7 @@ beforeAll(async () => {
   pipe = (await t.api.post('/api/pipelines', { name: 'Vertrieb', stages: ['Neu', 'Angebot'] })).data;
   contactId = (await t.api.post('/api/contacts', { first_name: 'Dora', email: 'dora@example.com' })).data.id;
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 const deal = async (extra: Record<string, unknown> = {}) => {
   const r = await t.api.post('/api/opportunities', { pipeline_id: pipe.id, contact_id: contactId, name: 'Paket', value: 1000, ...extra });
@@ -80,7 +80,7 @@ describe('loss reason', () => {
 
   it('deals that were lost before reasons existed stay editable', async () => {
     const o = await deal();
-    t.app.db.run(`UPDATE opportunities SET status = 'lost' WHERE id = ?`, o.id);
+    await t.app.db.run(`UPDATE opportunities SET status = 'lost' WHERE id = ?`, o.id);
     const r = await t.api.patch(`/api/opportunities/${o.id}`, { value: 1500 });
     expect(r.status).toBe(200);
     expect(r.data).toMatchObject({ status: 'lost', value: 1500, lost_reason: '' });
@@ -90,9 +90,9 @@ describe('loss reason', () => {
     const o = await deal();
     await t.api.patch(`/api/opportunities/${o.id}`, { status: 'lost', lost_reason: 'Mitbewerber gewählt' });
     await t.app.events.flush();
-    const log = t.app.db.all<any>(`SELECT summary FROM activities WHERE contact_id = ? AND type = 'opportunity.status_changed' ORDER BY created_at DESC`, contactId);
+    const log = (await t.app.db.all<any>(`SELECT summary FROM activities WHERE contact_id = ? AND type = 'opportunity.status_changed' ORDER BY created_at DESC`, contactId));
     expect(log[0].summary).toContain('Grund: Mitbewerber gewählt');
-    expect(t.app.db.get<any>('SELECT lost_reason FROM opportunities WHERE id = ?', o.id)!.lost_reason).toBe('Mitbewerber gewählt');
+    expect((await t.app.db.get<any>('SELECT lost_reason FROM opportunities WHERE id = ?', o.id))!.lost_reason).toBe('Mitbewerber gewählt');
   });
 });
 
@@ -100,7 +100,7 @@ describe('reasons per pipeline', () => {
   it('offers the default list until the pipeline brings its own', async () => {
     const list = (await t.api.get('/api/pipelines')).data.find((p: any) => p.id === pipe.id);
     expect(list.lost_reasons).toBeNull();
-    expect(list.lost_reason_options).toContain('Preis zu hoch');
+    expect(list.lost_reason_options).toContain('Price too high');
     expect(list.lost_reason_options.length).toBeGreaterThanOrEqual(5);
   });
 
@@ -113,7 +113,7 @@ describe('reasons per pipeline', () => {
     expect((await t.api.patch(`/api/pipelines/${pipe.id}`, { lost_reasons: Array.from({ length: 21 }, (_, i) => `Grund ${i}`) })).status).toBe(400);
     const reset = await t.api.patch(`/api/pipelines/${pipe.id}`, { lost_reasons: [] });
     expect(reset.data.lost_reasons).toBeNull();
-    expect(reset.data.lost_reason_options).toContain('Kein Budget');
+    expect(reset.data.lost_reason_options).toContain('No budget');
   });
 
   it('can be set when the pipeline is created', async () => {
@@ -169,12 +169,12 @@ describe('workflows, MCP and the other entry points', () => {
   it('a workflow that marks a deal as lost gives its own reason, or says it was an automation', async () => {
     const p = (await t.api.post('/api/pipelines', { name: 'Workflow', stages: ['Neu'] })).data;
     const r = await runWorkflow(t, [{ type: 'create_opportunity', pipeline_id: p.id, stage_id: p.stages[0].id, name: 'WF', value: '500', currency: 'usd', expected_close_in_days: '14' }, { type: 'set_opportunity_status', pipeline_id: p.id, status: 'lost', lost_reason: 'Kein Bedarf für {{contact.first_name}}' }]);
-    const row = t.app.db.get<any>('SELECT * FROM opportunities WHERE contact_id = ?', r.contact.id)!;
+    const row = (await t.app.db.get<any>('SELECT * FROM opportunities WHERE contact_id = ?', r.contact.id))!;
     expect(row).toMatchObject({ status: 'lost', lost_reason: 'Kein Bedarf für Erika', currency: 'USD' });
     expect(row.expected_close_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(results(r.log)[1]).toBe('lost');
     const auto = await runWorkflow(t, [{ type: 'create_opportunity', pipeline_id: p.id, stage_id: p.stages[0].id, name: 'WF2' }, { type: 'set_opportunity_status', pipeline_id: p.id, status: 'lost' }]);
-    expect(t.app.db.get<any>('SELECT lost_reason FROM opportunities WHERE contact_id = ?', auto.contact.id)!.lost_reason).toBe('Per Automation');
+    expect((await t.app.db.get<any>('SELECT lost_reason FROM opportunities WHERE contact_id = ?', auto.contact.id))!.lost_reason).toBe('Via automation');
   });
 
   it('the newer deal step takes reason, currency and expected close from variables', async () => {
@@ -185,7 +185,7 @@ describe('workflows, MCP and the other entry points', () => {
       { type: 'update_opportunity', source: 'current', pipeline_id: p.id, status: 'lost', lost_reason: '{{var.grund}}' },
     ]);
     expect(r.run.status).toBe('completed');
-    expect(t.app.db.get<any>('SELECT * FROM opportunities WHERE contact_id = ?', r.contact.id)).toMatchObject({ currency: 'GBP', expected_close_date: '2030-05-05', status: 'lost', lost_reason: 'Zeitpunkt passt nicht' });
+    expect((await t.app.db.get<any>('SELECT * FROM opportunities WHERE contact_id = ?', r.contact.id))).toMatchObject({ currency: 'GBP', expected_close_date: '2030-05-05', status: 'lost', lost_reason: 'Zeitpunkt passt nicht' });
   });
 
   it('MCP tools list, create and update with the new fields', async () => {

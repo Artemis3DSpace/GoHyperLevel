@@ -20,13 +20,13 @@ let memberB: Awaited<ReturnType<typeof login>>;
 let keyA = '';
 let agencyKey = '';
 
-const conv = (loc: string, email: string) => t.app.db.get(`SELECT v.* FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE v.location_id = ? AND c.email = ?`, loc, email);
+const conv = async (loc: string, email: string) => (await t.app.db.get(`SELECT v.* FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE v.location_id = ? AND c.email = ?`, loc, email));
 
 beforeAll(async () => {
   ({ t, fake } = await boot());
   A = t.api.location;
   B = (await t.api.post('/api/locations', { name: 'Zweitfirma' })).data.id;
-  const mk = (email: string, locations: string[], permissions: string[] | null) => t.api.post('/api/users', { email, name: email.split('@')[0], password: 'passwort-1', role: 'member', locations, permissions });
+  const mk = async (email: string, locations: string[], permissions: string[] | null) => (await t.api.post('/api/users', { email, name: email.split('@')[0], password: 'passwort-1', role: 'member', locations, permissions }));
   await mk('a@example.com', [A], null);
   await mk('chat@example.com', [A], ['conversations']);
   await mk('b@example.com', [B], null);
@@ -46,8 +46,8 @@ afterAll(async () => {
 
 describe('sub-account isolation', () => {
   it('Firma B sees nothing of A\'s mailbox, its mail or its conversations', async () => {
-    const aConv = conv(A, 'anna@kunde.example')!;
-    const aMsg = msgs(t, 'conversation_id = ?', aConv.id)[0];
+    const aConv = (await conv(A, 'anna@kunde.example'))!;
+    const aMsg = (await msgs(t, 'conversation_id = ?', aConv.id))[0];
     expect((await memberB.get('/api/mailboxes')).data.mailboxes).toEqual([]);
     expect((await memberB.get('/api/mail/mailboxes')).data).toEqual([]);
     for (const [method, path, body] of [
@@ -77,7 +77,7 @@ describe('sub-account isolation', () => {
     expect((await memberB.get(`/api/conversations?mailbox=${shared}`)).data).toEqual([]);
     expect((await memberB.get(`/api/conversations/${aConv.id}/messages`)).status).toBe(404);
     expect((await memberB.get('/api/mail/drafts')).data).toEqual([]);
-    expect(box(t, shared).name).toBe('Firma A');
+    expect((await box(t, shared)).name).toBe('Firma A');
   });
 
   it('a sub-account member of A can read and answer, and manage the mailbox only with the settings area', async () => {
@@ -89,11 +89,11 @@ describe('sub-account isolation', () => {
     expect((await chatOnlyA.post('/api/mailboxes/connect', { provider: 'google' })).status).toBe(403);
     expect((await chatOnlyA.del(`/api/mailboxes/${shared}`)).status).toBe(403);
     // Answering through the sub-account's mailbox is the Konversationen area.
-    const anna = conv(A, 'anna@kunde.example')!;
+    const anna = (await conv(A, 'anna@kunde.example'))!;
     const r = await chatOnlyA.post(`/api/mail/conversations/${anna.id}/reply`, { body: 'Antwort vom Teammitglied' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(fake.g.sentRaw.at(-1)!.parsed.text).toContain('Antwort vom Teammitglied');
-    expect(msgs(t, 'user_id = (SELECT id FROM users WHERE email = ?)', 'chat@example.com')).toHaveLength(1);
+    expect((await msgs(t, 'user_id = (SELECT id FROM users WHERE email = ?)', 'chat@example.com'))).toHaveLength(1);
   });
 
   it('API keys: a location key reaches its own sub-account\'s mailbox, never another', async () => {
@@ -107,7 +107,7 @@ describe('sub-account isolation', () => {
     expect((await own.call('DELETE', `/api/mailboxes/${shared}`)).status).toBe(403);
     expect((await own.call('PATCH', `/api/mailboxes/${shared}`, { name: 'x' })).status).toBe(403);
     expect((await own.post('/api/mailboxes/connect', { provider: 'google' })).status).toBe(403);
-    expect(box(t, shared)).toBeTruthy();
+    expect((await box(t, shared))).toBeTruthy();
   });
 });
 
@@ -123,9 +123,9 @@ describe('personal mailboxes', () => {
     fake.g.address = 'inhaber@gmail.example';
   });
 
-  it('imports nothing until rules say where mail goes – a private mailbox is not poured into the CRM', () => {
-    expect(msgs(t, 'subject IN (?, ?, ?)', 'Persönlich an A', 'Projekt Zweit', 'Private Mail')).toHaveLength(0);
-    expect(box(t, personal)).toMatchObject({ scope: 'user', location_id: null, rules: [], default_location_id: null });
+  it('imports nothing until rules say where mail goes – a private mailbox is not poured into the CRM', async () => {
+    expect((await msgs(t, 'subject IN (?, ?, ?)', 'Persönlich an A', 'Projekt Zweit', 'Private Mail'))).toHaveLength(0);
+    expect((await box(t, personal))).toMatchObject({ scope: 'user', location_id: null, rules: [], default_location_id: null });
   });
 
   it('routes mail by rules to the sub-accounts the owner may use; the first matching rule wins', async () => {
@@ -138,20 +138,20 @@ describe('personal mailboxes', () => {
     });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     await syncNow(t, personal, { full: true });
-    expect(msgs(t, 'subject = ?', 'Projekt Zweit')[0].location_id).toBe(B);
+    expect((await msgs(t, 'subject = ?', 'Projekt Zweit'))[0].location_id).toBe(B);
     // "address" is before "subject", so Paula's mail goes to A although the subject rule would say B.
-    expect(msgs(t, 'subject = ?', 'Persönlich an A')[0].location_id).toBe(A);
-    expect(msgs(t, 'subject = ?', 'Private Mail')).toHaveLength(0);
+    expect((await msgs(t, 'subject = ?', 'Persönlich an A'))[0].location_id).toBe(A);
+    expect((await msgs(t, 'subject = ?', 'Private Mail'))).toHaveLength(0);
     // Contacts and conversations are created in the target sub-account only.
-    expect(conv(B, 'quentin@zweitfirma.example')).toBeTruthy();
-    expect(conv(A, 'quentin@zweitfirma.example')).toBeUndefined();
-    expect(maps(t, personal).find((m) => m.remote_id === 'p2')!.location_id).toBe(B);
+    expect((await conv(B, 'quentin@zweitfirma.example'))).toBeTruthy();
+    expect((await conv(A, 'quentin@zweitfirma.example'))).toBeUndefined();
+    expect((await maps(t, personal)).find((m) => m.remote_id === 'p2')!.location_id).toBe(B);
   });
 
   it('a default sub-account takes everything the rules do not catch', async () => {
     await t.api.patch(`/api/mailboxes/${personal}`, { default_location_id: A });
     await syncNow(t, personal, { full: true });
-    expect(msgs(t, 'subject = ?', 'Private Mail')).toMatchObject([{ location_id: A }]);
+    expect((await msgs(t, 'subject = ?', 'Private Mail'))).toMatchObject([{ location_id: A }]);
     await t.api.patch(`/api/mailboxes/${personal}`, { default_location_id: '' });
   });
 
@@ -197,11 +197,11 @@ describe('personal mailboxes', () => {
     // The admin cannot manage a member's personal mailbox either.
     expect((await t.api.patch(`/api/mailboxes/${c}`, { name: 'x' })).status).toBe(404);
     // Rights can change later: when the owner loses A, mail for A is skipped.
-    t.app.db.run(`UPDATE users SET locations = '[]' WHERE email = ?`, 'a@example.com');
+    await t.app.db.run(`UPDATE users SET locations = '[]' WHERE email = ?`, 'a@example.com');
     fake.gmail.add({ id: 'p9', from: 'X <x@x.example>', subject: 'Nach Rechteentzug' });
     await syncNow(t, c);
-    expect(msgs(t, 'subject = ?', 'Nach Rechteentzug')).toHaveLength(0);
-    t.app.db.run(`UPDATE users SET locations = ? WHERE email = ?`, JSON.stringify([A]), 'a@example.com');
+    expect((await msgs(t, 'subject = ?', 'Nach Rechteentzug'))).toHaveLength(0);
+    await t.app.db.run(`UPDATE users SET locations = ? WHERE email = ?`, JSON.stringify([A]), 'a@example.com');
     // Read-only: no send, and archiving has nothing to change.
     const r = await memberA.post('/api/mail/send', { mailbox_id: c, to: 'x@y.de', body: 'x' });
     expect(r.status).toBe(403);
@@ -210,7 +210,7 @@ describe('personal mailboxes', () => {
   });
 
   it('mail that came through a personal mailbox is read by the sub-account, but only its owner changes it at the provider', async () => {
-    const paula = conv(A, 'paula@kunde.example')!;
+    const paula = (await conv(A, 'paula@kunde.example'))!;
     expect((await memberA.get(`/api/conversations/${paula.id}/messages`)).status).toBe(200);
     const r = await memberA.post(`/api/mail/conversations/${paula.id}/archive`, {});
     expect(r.status).toBe(409);
@@ -220,7 +220,7 @@ describe('personal mailboxes', () => {
     // Replying as a member of A: not through the owner's mailbox, but through A's own one (the sub-account's).
     const reply = await memberA.post(`/api/mail/conversations/${paula.id}/reply`, { body: 'Danke' });
     expect(reply.status, JSON.stringify(reply.data)).toBe(200);
-    expect(maps(t, shared).some((m) => m.message_id === reply.data.message_id)).toBe(true);
+    expect((await maps(t, shared)).some((m) => m.message_id === reply.data.message_id)).toBe(true);
   });
 });
 
@@ -230,27 +230,27 @@ describe('access levels', () => {
     fake.gmail.add({ id: 'r1', from: 'Rita <rita@kunde.example>', subject: 'Nur lesen' });
     const ro = await connect(t, fake, { provider: 'google', access: 'readonly', name: 'Lesend' });
     await settle(t, ro.id);
-    expect(msgs(t, 'subject = ?', 'Nur lesen')).toHaveLength(1);
-    expect(box(t, ro.id)).toMatchObject({ access: 'readonly' });
+    expect((await msgs(t, 'subject = ?', 'Nur lesen'))).toHaveLength(1);
+    expect((await box(t, ro.id))).toMatchObject({ access: 'readonly' });
     expect(fake.g.codes.size).toBe(0);
     const send = await t.api.post('/api/mail/send', { mailbox_id: ro.id, to: 'x@y.de', body: 'x' });
     expect(send.status).toBe(403);
     expect((await t.api.post('/api/mail/drafts', { mailbox_id: ro.id, to: 'x@y.de', body: 'x' })).status).toBe(403);
     expect((await t.api.post(`/api/mail/mailboxes/${ro.id}/labels`, { name: 'x' })).status).toBe(403);
-    const rita = conv(A, 'rita@kunde.example')!;
+    const rita = (await conv(A, 'rita@kunde.example'))!;
     const before = fake.reqs.length;
     expect((await t.api.post(`/api/mail/conversations/${rita.id}/archive`, {}))).toMatchObject({ status: 409 });
     await t.api.get(`/api/conversations/${rita.id}/messages`);
     await t.app.services.mailbox.flush();
     expect(fake.calls(/modify/).filter((c) => fake.reqs.indexOf(c) >= before)).toHaveLength(0);
     expect(fake.g.messages.get('r1').labels).toContain('UNREAD');
-    expect(t.app.db.all('SELECT * FROM mailbox_outbox')).toHaveLength(0);
+    expect((await t.app.db.all('SELECT * FROM mailbox_outbox'))).toHaveLength(0);
 
     fake.g.address = 'senden@gmail.example';
     const so = await connect(t, fake, { provider: 'google', access: 'send', name: 'Nur Senden' });
     await settle(t, so.id).catch(() => undefined);
     fake.g.address = 'inhaber@gmail.example';
-    expect(box(t, so.id)).toMatchObject({ access: 'send', status: 'ok' });
+    expect((await box(t, so.id))).toMatchObject({ access: 'send', status: 'ok' });
     const calls = fake.reqs.length;
     await syncNow(t, so.id);
     expect(fake.reqs.length).toBe(calls);
@@ -276,9 +276,9 @@ describe('access levels', () => {
     fake.gmail.add({ id: 'k2', from: 'Fremd <fremd@newsletter.example>', subject: 'Von Fremdem' });
     await syncNow(t, c.id);
     fake.g.address = 'inhaber@gmail.example';
-    expect(msgs(t, 'subject = ?', 'Von Bekanntem')).toHaveLength(1);
-    expect(msgs(t, 'subject = ?', 'Von Fremdem')).toHaveLength(0);
-    expect(t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'fremd@newsletter.example')).toBeUndefined();
+    expect((await msgs(t, 'subject = ?', 'Von Bekanntem'))).toHaveLength(1);
+    expect((await msgs(t, 'subject = ?', 'Von Fremdem'))).toHaveLength(0);
+    expect((await t.app.db.get('SELECT id FROM contacts WHERE email = ?', 'fremd@newsletter.example'))).toBeUndefined();
     await t.api.del(`/api/mailboxes/${c.id}`);
   });
 });
@@ -343,12 +343,12 @@ describe('mobile app', () => {
     expect(list.status, JSON.stringify(list.data)).toBe(200);
     expect(list.data.mailboxes.map((x: any) => x.id)).toEqual([shared]);
     expect(list.data.mailboxes[0]).toMatchObject({ name: 'Firma A', location_id: A, can_send: true });
-    const anna = conv(A, 'anna@kunde.example')!;
+    const anna = (await conv(A, 'anna@kunde.example'))!;
     const r = await m.post(`/api/mobile/conversations/${anna.id}/mail-reply`, { body: 'Antwort vom Handy' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(fake.g.sentRaw.at(-1)!.parsed.text).toContain('Antwort vom Handy');
     expect(fake.g.sentRaw.at(-1)!.threadId).toBe('th-a');
-    const bConv = conv(B, 'quentin@zweitfirma.example')!;
+    const bConv = (await conv(B, 'quentin@zweitfirma.example'))!;
     expect((await m.post(`/api/mobile/conversations/${bConv.id}/mail-reply`, { body: 'x' })).status).toBe(404);
     expect((await m.post(`/api/mobile/conversations/${anna.id}/mail-reply`, {})).status).toBe(400);
   });
@@ -356,20 +356,20 @@ describe('mobile app', () => {
 
 describe('audit log and privacy', () => {
   it('records connecting, sending, scheduling and disconnecting', async () => {
-    const actions = t.app.db.all(`SELECT action FROM audit_log WHERE action LIKE 'mail%'`).map((r: any) => r.action);
+    const actions = (await t.app.db.all(`SELECT action FROM audit_log WHERE action LIKE 'mail%'`)).map((r: any) => r.action);
     expect([...new Set(actions)].sort()).toEqual(expect.arrayContaining(['mail.conversations.archive.create', 'mail.conversations.reply.create', 'mail.drafts.create', 'mail.send.create', 'mailbox.connect', 'mailbox.disconnect', 'mailbox.sync', 'mailboxes.update']));
     // The MCP tools go through the same routes, so they are logged with how they came in.
-    const viaMcp = t.app.db.get(`SELECT via, actor FROM audit_log WHERE action = 'mail.drafts.create' AND via = 'mcp'`);
+    const viaMcp = (await t.app.db.get(`SELECT via, actor FROM audit_log WHERE action = 'mail.drafts.create' AND via = 'mcp'`));
     expect(viaMcp).toBeTruthy();
   });
 
   it('erasing a contact drops the mapping of its mail', async () => {
-    const paula = t.app.db.get('SELECT id FROM contacts WHERE location_id = ? AND email = ?', A, 'paula@kunde.example')!;
-    expect(maps(t, personal).some((m) => m.remote_id === 'p1')).toBe(true);
+    const paula = (await t.app.db.get('SELECT id FROM contacts WHERE location_id = ? AND email = ?', A, 'paula@kunde.example'))!;
+    expect((await maps(t, personal)).some((m) => m.remote_id === 'p1')).toBe(true);
     const r = await t.api.post(`/api/contacts/${paula.id}/erase`, { confirm: 'paula@kunde.example' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
-    expect(maps(t, personal).some((m) => m.remote_id === 'p1')).toBe(false);
-    expect(msgs(t, 'contact_id = ?', paula.id)).toHaveLength(0);
+    expect((await maps(t, personal)).some((m) => m.remote_id === 'p1')).toBe(false);
+    expect((await msgs(t, 'contact_id = ?', paula.id))).toHaveLength(0);
   });
 
   it('no mailbox endpoint returns a token, a sealed value or a push secret', async () => {
@@ -380,6 +380,6 @@ describe('audit log and privacy', () => {
       expect(JSON.stringify(r.data), u).not.toMatch(/g-refresh|g-access|ms-access|ms-refresh|v[12]:[A-Za-z0-9+/=]{12}/);
     }
     const cat = (await t.api.get('/api/integrations/catalog')).data.items.find((i: any) => i.key === 'mailbox_sync');
-    expect(cat).toMatchObject({ name: 'Postfach-Sync: Gmail & Outlook', status: 'ok' });
+    expect(cat).toMatchObject({ name: 'Mailbox sync: Gmail & Outlook', status: 'ok' });
   });
 });

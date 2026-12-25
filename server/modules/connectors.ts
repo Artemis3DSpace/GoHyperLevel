@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound } from '../core/http.js';
 import { now } from '../core/util.js';
@@ -35,13 +36,13 @@ export const connectorsModule: Module = {
       if (!d) throw notFound('Unbekannte Verbindung');
       return d;
     };
-    const row = (loc: string, key: string) => db.get('SELECT * FROM connector_settings WHERE location_id = ? AND key = ?', loc, key);
-    const stored = (loc: string, key: string): Record<string, string> => JSON.parse(row(loc, key)?.data || '{}');
+    const row = async (loc: string, key: string) => (await db.get('SELECT * FROM connector_settings WHERE location_id = ? AND key = ?', loc, key));
+    const stored = async (loc: string, key: string): Promise<Record<string, string>> => JSON.parse((await row(loc, key))?.data || '{}');
 
     /** Opened values of a connector, or null while a required field is missing. */
-    const config = (loc: string, key: string): ConnectorConfig | null => {
+    const config = async (loc: string, key: string): Promise<ConnectorConfig | null> => {
       const d = defs().find((x) => x.key === key);
-      const r = row(loc, key);
+      const r = (await row(loc, key));
       if (!d || !r) return null;
       const data = JSON.parse(r.data || '{}');
       const out: ConnectorConfig = {};
@@ -59,16 +60,16 @@ export const connectorsModule: Module = {
       return d.fields.every((f) => !f.required || out[f.key]) ? out : null;
     };
     app.services.connectorConfig = config;
-    app.services.connectorStatus = (loc: string, key: string) => {
-      const r = row(loc, key);
-      if (!config(loc, key)) return { status: 'missing', detail: r ? 'Unvollständig' : 'Nicht eingerichtet' };
+    app.services.connectorStatus = async (loc: string, key: string) => {
+      const r = (await row(loc, key));
+      if (!(await config(loc, key))) return { status: 'missing', detail: r ? 'Incomplete' : 'Not set up' };
       if (r?.last_ok === 0) return { status: 'partial', detail: `Test fehlgeschlagen: ${String(r.last_result).slice(0, 80)}` };
-      return { status: 'ok', detail: r?.last_ok === 1 ? String(r.last_result || 'Verbunden').slice(0, 100) : 'Gespeichert' };
+      return { status: 'ok', detail: r?.last_ok === 1 ? String(r.last_result || 'Verbunden').slice(0, 100) : 'Saved' };
     };
 
-    const view = (loc: string) =>
-      defs().map((d) => {
-        const r = row(loc, d.key);
+    const view = async (loc: string) =>
+      (await asyncMap(defs(), async (d) => {
+        const r = (await row(loc, d.key));
         const data = JSON.parse(r?.data || '{}');
         return {
           key: d.key,
@@ -83,18 +84,18 @@ export const connectorsModule: Module = {
           can_test: !!d.test,
           fields: d.fields.map((f) => ({ key: f.key, label: f.label, secret: !!f.secret, required: !!f.required, placeholder: f.placeholder ?? '', help: f.help ?? '' })),
           values: Object.fromEntries(d.fields.map((f) => [f.key, f.secret ? (data[f.key] ? MASK : '') : String(data[f.key] ?? '')])),
-          configured: !!config(loc, d.key),
+          configured: !!(await config(loc, d.key)),
           last_test_at: r?.last_test_at ?? null,
           last_result: r?.last_result ?? '',
           last_ok: r?.last_ok === null || r?.last_ok === undefined ? null : !!r.last_ok,
         };
-      });
+      }));
 
     router.get('/api/connectors', 'location', (ctx) => view(ctx.locationId));
-    router.put('/api/connectors/:key', 'location', (ctx) => {
+    router.put('/api/connectors/:key', 'location', async (ctx) => {
       const d = defOf(ctx.params.key);
       const input = ctx.body?.values ?? ctx.body ?? {};
-      const data = stored(ctx.locationId, d.key);
+      const data = (await stored(ctx.locationId, d.key));
       for (const f of d.fields) {
         const v = input[f.key];
         if (v === undefined || (f.secret && v === MASK)) continue;
@@ -103,13 +104,13 @@ export const connectorsModule: Module = {
           continue;
         }
         const s = String(v).trim();
-        if (s.length > (f.max ?? 500)) throw bad(`${f.label} ist zu lang`);
-        if (f.pattern && !f.pattern.test(s)) throw bad(f.patternHint ?? `${f.label} sieht nicht richtig aus`);
+        if (s.length > (f.max ?? 500)) throw bad(`${f.label} is too long`);
+        if (f.pattern && !f.pattern.test(s)) throw bad(f.patternHint ?? `${f.label} doesn’t look right`);
         data[f.key] = f.secret ? sealSecret(app, s) : s;
       }
       const missing = d.fields.filter((f) => f.required && !data[f.key]).map((f) => f.label);
       if (missing.length) throw bad(`Fehlt: ${missing.join(', ')}`);
-      db.run(
+      await db.run(
         `INSERT INTO connector_settings (location_id, key, data, updated_at) VALUES (?, ?, ?, ?)
          ON CONFLICT(location_id, key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, last_ok = NULL, last_result = ''`,
         ctx.locationId,
@@ -117,18 +118,18 @@ export const connectorsModule: Module = {
         JSON.stringify(data),
         now(),
       );
-      return view(ctx.locationId).find((x) => x.key === d.key);
+      return (await view(ctx.locationId)).find((x) => x.key === d.key);
     });
-    router.delete('/api/connectors/:key', 'location', (ctx) => {
+    router.delete('/api/connectors/:key', 'location', async (ctx) => {
       const d = defOf(ctx.params.key);
-      db.run('DELETE FROM connector_settings WHERE location_id = ? AND key = ?', ctx.locationId, d.key);
+      await db.run('DELETE FROM connector_settings WHERE location_id = ? AND key = ?', ctx.locationId, d.key);
       return { ok: true };
     });
     router.post('/api/connectors/:key/test', 'location', async (ctx) => {
       const d = defOf(ctx.params.key);
-      const cfg = config(ctx.locationId, d.key);
-      if (!cfg) throw new HttpError(409, 'Erst die Zugangsdaten speichern.');
-      if (!d.test) return { ok: true, detail: 'Gespeichert' };
+      const cfg = (await config(ctx.locationId, d.key));
+      if (!cfg) throw new HttpError(409, 'Save your login details first.');
+      if (!d.test) return { ok: true, detail: 'Saved' };
       let ok = true;
       let detail: string;
       try {
@@ -137,7 +138,7 @@ export const connectorsModule: Module = {
         ok = false;
         detail = (e as Error).message;
       }
-      db.run('UPDATE connector_settings SET last_test_at = ?, last_result = ?, last_ok = ? WHERE location_id = ? AND key = ?', now(), detail.slice(0, 300), ok ? 1 : 0, ctx.locationId, d.key);
+      await db.run('UPDATE connector_settings SET last_test_at = ?, last_result = ?, last_ok = ? WHERE location_id = ? AND key = ?', now(), detail.slice(0, 300), ok ? 1 : 0, ctx.locationId, d.key);
       if (!ok) throw new HttpError(400, detail);
       return { ok, detail };
     });

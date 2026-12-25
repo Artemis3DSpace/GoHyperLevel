@@ -31,7 +31,7 @@ export interface LawSettings {
   products: Record<string, ContentType>;
   /** Address of the Widerrufsbelehrung; empty = the generated one hosted by the app (when the company data exists). */
   withdrawal_url: string;
-  /** The "Bestellbestätigung" mail with the Widerrufsbelehrung after a purchase through the buy page. */
+  /** The "Order Confirmation" mail with the Widerrufsbelehrung after a purchase through the buy page. */
   confirmation_mail: boolean;
 }
 
@@ -96,30 +96,30 @@ export const checkoutLawModule: Module = {
   register(app: App) {
     const { db, router } = app;
 
-    const lawOf = (locationId: string): LawSettings => cleanLaw(app.location(locationId)?.settings.checkout_law);
+    const lawOf = async (locationId: string): Promise<LawSettings> => cleanLaw((await app.location(locationId))?.settings.checkout_law);
     const typeOf = (s: LawSettings, productId: string): ContentType => s.products[productId] ?? s.content_type;
-    const links = (locationId: string, s: LawSettings) => {
-      const profile = app.services.legalTexts?.profile?.(locationId);
+    const links = async (locationId: string, s: LawSettings) => {
+      const profile = (await app.services.legalTexts?.profile?.(locationId));
       const hosted = !!profile?.company && (!!profile.email || !!profile.street);
       const host = (kind: string) => (hosted ? (app.services.legalTexts.hostedUrl(locationId, kind) as string) : '');
       return { withdrawal: s.withdrawal_url || host('widerruf'), privacy: host('datenschutz'), imprint: host('impressum') };
     };
 
     // The label of the order button (stripe.ts asks): only the button text, nothing else changes without settings.
-    app.services.buyButtonLabel = (p: { location_id: string }) => {
-      const s = lawOf(p.location_id);
+    app.services.buyButtonLabel = async (p: { location_id: string }) => {
+      const s = (await lawOf(p.location_id));
       return s.enabled ? s.button_text : undefined;
     };
 
     // --- the boxes and links on the buy page ----------------------------------------------------------------------------
     app.services.buyPageHtml = [
       ...(app.services.buyPageHtml ?? []),
-      (_ctx: Ctx, p: any) => {
-        const s = lawOf(p.location_id);
+      async (_ctx: Ctx, p: any) => {
+        const s = (await lawOf(p.location_id));
         if (!s.enabled) return '';
-        const loc = app.location(p.location_id);
+        const loc = (await app.location(p.location_id));
         const type = typeOf(s, p.id);
-        const l = links(p.location_id, s);
+        const l = await links(p.location_id, s);
         const rows: string[] = [];
         if (s.terms_url) rows.push(`<label class="check"><input type="checkbox" name="law_terms" value="1" required> <span>${termsLabel(s.terms_url)}</span></label>`);
         if (type === 'digital' || type === 'service') rows.push(`<label class="check" style="margin-top:8px"><input type="checkbox" name="law_waiver" value="1" required> <span>${escapeHtml(waiverText(type, loc?.name ?? ''))}</span></label>`);
@@ -129,8 +129,8 @@ export const checkoutLawModule: Module = {
           l.privacy ? `<a href="${escapeHtml(l.privacy)}" target="_blank" rel="noopener">Datenschutz</a>` : '',
           l.imprint ? `<a href="${escapeHtml(l.imprint)}" target="_blank" rel="noopener">Impressum</a>` : '',
         ].filter(Boolean);
-        const vat = small ? 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.' : 'Alle Preise inklusive der gesetzlichen Umsatzsteuer.';
-        const ship = type === 'physical' ? ' Zuzüglich etwaiger Versandkosten.' : type === 'digital' || type === 'service' ? ' Keine Versandkosten.' : '';
+        const vat = small ? 'In accordance with Section 19 of the German Value Added Tax Act (UStG), no value added tax is charged.' : 'All prices include VAT.';
+        const ship = type === 'physical' ? ' Plus any delivery charges.' : type === 'digital' || type === 'service' ? ' No delivery charges.' : '';
         return `<div class="pghl-law" style="margin:14px 0;font-size:14px">${rows.join('')}<p class="muted" style="font-size:12px;margin:10px 0 0">${escapeHtml(vat)}${escapeHtml(ship)}${info.length ? ` ${info.join(' · ')}` : ''}</p></div>`;
       },
     ];
@@ -139,19 +139,19 @@ export const checkoutLawModule: Module = {
     const ticked = (v: unknown) => v === '1' || v === 'on' || v === 'ja' || v === true;
     app.services.buyCheckout = [
       ...(app.services.buyCheckout ?? []),
-      (ctx: Ctx, o: { product: any; params: Record<string, any>; meta: Record<string, any> }) => {
-        const s = lawOf(o.product.location_id);
+      async (ctx: Ctx, o: { product: any; params: Record<string, any>; meta: Record<string, any> }) => {
+        const s = (await lawOf(o.product.location_id));
         if (!s.enabled) return;
-        const loc = app.location(o.product.location_id);
+        const loc = (await app.location(o.product.location_id));
         const type = typeOf(s, o.product.id);
         const body = ctx.body ?? {};
-        if (s.terms_url && !ticked(body.law_terms)) throw new Error('Bitte bestätige, dass du die AGB gelesen hast und akzeptierst.');
+        if (s.terms_url && !ticked(body.law_terms)) throw new Error('Please confirm that you have read and accept the Terms and Conditions.');
         const waiver = type === 'digital' || type === 'service' ? type : '';
-        if (waiver && !ticked(body.law_waiver)) throw new Error(waiver === 'digital' ? 'Bitte stimme der sofortigen Bereitstellung der digitalen Inhalte und dem Erlöschen des Widerrufsrechts zu.' : 'Bitte bestätige den Beginn der Dienstleistung vor Ablauf der Widerrufsfrist.');
+        if (waiver && !ticked(body.law_waiver)) throw new Error(waiver === 'digital' ? 'Please confirm that you agree to the immediate provision of the digital content and to the expiry of your right of withdrawal.' : 'Please confirm the start of the service before the end of the withdrawal period.');
         if (!s.terms_url && !waiver) return;
         const loc2 = o.product.location_id as string;
-        const terms = s.terms_url ? ensureText(app, loc2, 'checkout:terms', termsPlain) : null;
-        const w = waiver ? ensureText(app, loc2, `checkout:waiver:${waiver}`, waiverText(waiver, loc?.name ?? '')) : null;
+        const terms = s.terms_url ? (await ensureText(app, loc2, 'checkout:terms', termsPlain)) : null;
+        const w = waiver ? (await ensureText(app, loc2, `checkout:waiver:${waiver}`, waiverText(waiver, loc?.name ?? ''))) : null;
         const meta = metaOf(ctx);
         const row = {
           id: id(),
@@ -164,13 +164,13 @@ export const checkoutLawModule: Module = {
           waiver_kind: waiver,
           waiver_text_id: w?.id ?? null,
           waiver_version: w?.version ?? null,
-          withdrawal_url: links(loc2, s).withdrawal,
+          withdrawal_url: (await links(loc2, s)).withdrawal,
           button_text: s.button_text,
           ip_net: meta.ip_net,
           ua_digest: meta.ua_digest,
           created_at: now(),
         };
-        db.insert('checkout_acceptances', row);
+        await db.insert('checkout_acceptances', row);
         // Into Stripe's metadata (comes back with the webhook) – flags and versions, not personal data.
         Object.assign(o.meta, { law_id: row.id, law_terms: terms ? `v${terms.version}` : '', law_waiver: w ? `${waiver}:v${w.version}` : '' });
       },
@@ -181,70 +181,70 @@ export const checkoutLawModule: Module = {
       const d = e.data ?? {};
       const lawId = String(d.metadata?.law_id ?? '');
       if (!lawId) return;
-      const row = db.get<any>('SELECT * FROM checkout_acceptances WHERE id = ? AND location_id = ?', lawId, e.locationId);
+      const row = (await db.get<any>('SELECT * FROM checkout_acceptances WHERE id = ? AND location_id = ?', lawId, e.locationId));
       if (!row) return;
-      const buyer = d.contactId ? db.get<{ email: string }>('SELECT email FROM contacts WHERE id = ? AND location_id = ?', d.contactId, e.locationId) : undefined;
-      db.run('UPDATE checkout_acceptances SET session_id = ?, invoice_id = ?, contact_id = ?, email = ? WHERE id = ?', d.sessionId ?? null, d.invoiceId ?? null, d.contactId ?? null, buyer?.email || row.email, row.id);
+      const buyer = d.contactId ? (await db.get<{ email: string }>('SELECT email FROM contacts WHERE id = ? AND location_id = ?', d.contactId, e.locationId)) : undefined;
+      await db.run('UPDATE checkout_acceptances SET session_id = ?, invoice_id = ?, contact_id = ?, email = ? WHERE id = ?', d.sessionId ?? null, d.invoiceId ?? null, d.contactId ?? null, buyer?.email || row.email, row.id);
       if (!d.contactId) return;
       const parts = [row.terms_version ? `AGB (Version ${row.terms_version})` : '', row.waiver_kind ? `${row.waiver_kind === 'digital' ? 'Zustimmung zur sofortigen Bereitstellung / Verzicht auf das Widerrufsrecht' : 'Beginn der Dienstleistung vor Ablauf der Widerrufsfrist'} (Version ${row.waiver_version})` : ''].filter(Boolean);
-      logActivity(app, e.locationId, d.contactId, 'checkout.accepted', `Bei der Bestellung bestätigt: ${parts.join(', ')}`, { acceptance_id: row.id, session_id: d.sessionId });
-      const s = lawOf(e.locationId);
+      await logActivity(app, e.locationId, d.contactId, 'checkout.accepted', `Bei der Bestellung bestätigt: ${parts.join(', ')}`, { acceptance_id: row.id, session_id: d.sessionId });
+      const s = (await lawOf(e.locationId));
       if (!s.confirmation_mail) return;
-      const loc = app.location(e.locationId);
-      const l = links(e.locationId, s);
+      const loc = (await app.location(e.locationId));
+      const l = await links(e.locationId, s);
       const lines = [
-        `Hallo {{contact.first_name|}},`,
+        `Hello {{contact.first_name|}},`,
         '',
         `vielen Dank für deine Bestellung von „${String(d.product?.name ?? 'deinem Produkt')}“ bei ${loc?.name ?? ''}. Hier die Bestätigung zu deinem Vertrag:`,
         '',
-        ...(row.terms_url ? [`- AGB: ${row.terms_url} (bei der Bestellung akzeptiert)`] : []),
-        ...(l.withdrawal ? [`- Widerrufsbelehrung und Muster-Widerrufsformular: ${l.withdrawal}`] : []),
-        ...(row.waiver_kind ? [`- ${waiverText(row.waiver_kind, loc?.name ?? '')}`, '  (bei der Bestellung ausdrücklich bestätigt)'] : []),
+        ...(row.terms_url ? [`- Terms and Conditions: ${row.terms_url} (accepted when placing the order)`] : []),
+        ...(l.withdrawal ? [`- Cancellation policy and model cancellation form: ${l.withdrawal}`] : []),
+        ...(row.waiver_kind ? [`- ${waiverText(row.waiver_kind, loc?.name ?? '')}`, '  (as expressly confirmed at the time of ordering)'] : []),
         '',
-        'Bitte bewahre diese E-Mail auf.',
+        'Please keep this email.',
         '',
-        'Viele Grüße',
+        'Best regards',
         `${loc?.name ?? ''}`,
       ];
       try {
-        await sendToContact(app, e.locationId, { contactId: d.contactId, channel: 'email', subject: `Bestätigung deiner Bestellung bei ${loc?.name ?? ''}`.slice(0, 200), body: lines.join('\n').replace('{{contact.first_name|}}', ''), source: 'Bestellbestätigung', ignoreDnd: true, purpose: 'transactional' });
+        await sendToContact(app, e.locationId, { contactId: d.contactId, channel: 'email', subject: `Bestätigung deiner Bestellung bei ${loc?.name ?? ''}`.slice(0, 200), body: lines.join('\n').replace('{{contact.first_name|}}', ''), source: 'Order Confirmation', ignoreDnd: true, purpose: 'transactional' });
       } catch (err) {
-        console.error('[checkout-law] Bestätigung:', (err as Error).message);
+        console.error('[checkout-law] Confirmation:', (err as Error).message);
       }
     });
 
     // Erasure: the proof stays with the order (accounting / defence of claims), the person's own traces go.
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (_app: App, loc: string, contact: { id: string }) => void db.run(`UPDATE checkout_acceptances SET email = '', ip_net = '', ua_digest = '' WHERE contact_id = ? AND location_id = ?`, contact.id, loc),
+      async (_app: App, loc: string, contact: { id: string }) => void (await db.run(`UPDATE checkout_acceptances SET email = '', ip_net = '', ua_digest = '' WHERE contact_id = ? AND location_id = ?`, contact.id, loc)),
     ];
 
     // --- API -----------------------------------------------------------------------------------------------------------------
     const writable = (ctx: Ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
-    router.get('/api/checkout-law/settings', 'location', (ctx) => {
-      const s = lawOf(ctx.locationId);
-      return { settings: s, defaults: DEFAULT_LAW, links: links(ctx.locationId, s), waiver: { digital: waiverText('digital', app.location(ctx.locationId)?.name ?? ''), service: waiverText('service', app.location(ctx.locationId)?.name ?? '') }, terms_text: termsPlain, products: db.all('SELECT id, name FROM products WHERE location_id = ? AND active = 1 ORDER BY name LIMIT 200', ctx.locationId) };
+    router.get('/api/checkout-law/settings', 'location', async (ctx) => {
+      const s = (await lawOf(ctx.locationId));
+      return { settings: s, defaults: DEFAULT_LAW, links: await links(ctx.locationId, s), waiver: { digital: waiverText('digital', (await app.location(ctx.locationId))?.name ?? ''), service: waiverText('service', (await app.location(ctx.locationId))?.name ?? '') }, terms_text: termsPlain, products: (await db.all('SELECT id, name FROM products WHERE location_id = ? AND active = 1 ORDER BY name LIMIT 200', ctx.locationId)) };
     });
-    router.put('/api/checkout-law/settings', 'location', (ctx) => {
+    router.put('/api/checkout-law/settings', 'location', async (ctx) => {
       writable(ctx);
       const b = ctx.body ?? {};
-      if (b.button_text !== undefined && String(b.button_text).trim() && !buttonOk(String(b.button_text))) throw bad('Der Button muss die Zahlungspflicht eindeutig nennen, z. B. „zahlungspflichtig bestellen“ (§ 312j BGB)');
-      if (b.terms_url !== undefined && String(b.terms_url).trim() && !url(b.terms_url)) throw bad('Adresse der AGB: eine vollständige https-Adresse');
-      if (b.withdrawal_url !== undefined && String(b.withdrawal_url).trim() && !url(b.withdrawal_url)) throw bad('Adresse der Widerrufsbelehrung: eine vollständige https-Adresse');
-      const loc = app.location(ctx.locationId)!;
-      const next = cleanLaw({ ...lawOf(ctx.locationId), ...b, products: b.products !== undefined ? b.products : lawOf(ctx.locationId).products });
-      db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, checkout_law: next }).value), ctx.locationId);
+      if (b.button_text !== undefined && String(b.button_text).trim() && !buttonOk(String(b.button_text))) throw bad('The button must clearly state the obligation to pay, e.g. ‘Place an order subject to payment’ (Section 312j of the German Civil Code (BGB))');
+      if (b.terms_url !== undefined && String(b.terms_url).trim() && !url(b.terms_url)) throw bad('Address of the Terms and Conditions: a full https address');
+      if (b.withdrawal_url !== undefined && String(b.withdrawal_url).trim() && !url(b.withdrawal_url)) throw bad('Address of the cancellation policy: a full https address');
+      const loc = (await app.location(ctx.locationId))!;
+      const next = cleanLaw({ ...(await lawOf(ctx.locationId)), ...b, products: b.products !== undefined ? b.products : (await lawOf(ctx.locationId)).products });
+      await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, checkout_law: next }).value), ctx.locationId);
       return { settings: next };
     });
-    router.get('/api/checkout-law/acceptances', 'location', (ctx) =>
-      db.all(
+    router.get('/api/checkout-law/acceptances', 'location', async (ctx) =>
+      (await db.all(
         `SELECT a.id, a.product_id, a.session_id, a.invoice_id, a.contact_id, a.email, a.terms_version, a.waiver_kind, a.waiver_version, a.ip_net, a.created_at, p.name AS product_name
          FROM checkout_acceptances a LEFT JOIN products p ON p.id = a.product_id WHERE a.location_id = ? ORDER BY a.created_at DESC LIMIT ?`,
         ctx.locationId,
         Math.min(Math.max(num(ctx.query.get('limit'), 100), 1), 500),
-      ),
+      )),
     );
     void str;
   },

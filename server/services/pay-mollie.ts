@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { PayError, accountOf, amountValue, centsOf, payJson, type Account, type PayLine, type PayProvider, type PaySession, type ProviderState } from './pay-registry.js';
 
@@ -29,8 +30,8 @@ export function mollieApi(app: App, acc: Account, method: 'GET' | 'POST', path: 
   });
 }
 
-const accOf = (app: App, locationId: string): Account => {
-  const a = accountOf(app, locationId, 'mollie');
+const accOf = async (app: App, locationId: string): Promise<Account> => {
+  const a = (await accountOf(app, locationId, 'mollie'));
   if (!a?.secrets.api_key) throw new PayError(409, 'Mollie ist für diesen Sub-Account nicht eingerichtet');
   return a;
 };
@@ -90,14 +91,14 @@ export function paymentState(p: any): ProviderState {
 export const mollieProvider: PayProvider = {
   id: 'mollie',
   label: 'Mollie',
-  methods: (app, locationId) => {
-    const chosen: string[] = accountOf(app, locationId, 'mollie')?.options.methods ?? [];
+  methods: async (app, locationId) => {
+    const chosen: string[] = (await accountOf(app, locationId, 'mollie'))?.options.methods ?? [];
     const list = chosen.length ? MOLLIE_METHODS.filter(([k]) => chosen.includes(k)) : MOLLIE_METHODS.slice(0, 4);
-    return list.map(([, label]) => label);
+    return (await asyncMap(list, ([, label]) => label));
   },
-  ready: (app, locationId) => !!accountOf(app, locationId, 'mollie')?.secrets.api_key,
+  ready: async (app, locationId) => !!(await accountOf(app, locationId, 'mollie'))?.secrets.api_key,
   async create(app: App, s: PaySession) {
-    const acc = accOf(app, s.location_id);
+    const acc = (await accOf(app, s.location_id));
     const base = app.baseUrl();
     const chosen: string[] = Array.isArray(acc.options.methods) ? acc.options.methods.filter((m: string) => MOLLIE_METHODS.some(([k]) => k === m)) : [];
     const lines = mollieLines(s.meta.lines, s.amount_cents, s.currency);
@@ -129,7 +130,7 @@ export const mollieProvider: PayProvider = {
     return { provider_ref: String(p?.id ?? ''), url: String(p?._links?.checkout?.href ?? '') };
   },
   async fetch(app: App, s: PaySession) {
-    const acc = accOf(app, s.location_id);
+    const acc = (await accOf(app, s.location_id));
     const p = await mollieApi(app, acc, 'GET', `/payments/${encodeURIComponent(s.provider_ref)}`);
     if (p?.metadata?.pay_session && p.metadata.pay_session !== s.id) throw new PayError(409, 'Die Mollie-Zahlung gehört zu einer anderen Zahlung');
     // Klarna: authorised – take the money now (the order or invoice is complete once it is paid).
@@ -139,7 +140,7 @@ export const mollieProvider: PayProvider = {
     return paymentState(p);
   },
   async refund(app: App, s: PaySession, amountCents: number) {
-    const acc = accOf(app, s.location_id);
+    const acc = (await accOf(app, s.location_id));
     const r = await mollieApi(app, acc, 'POST', `/payments/${encodeURIComponent(s.capture_ref || s.provider_ref)}/refunds`, { amount: { currency: s.currency, value: amountValue(amountCents) } }, `ref-${s.id}-${s.refunded_cents}-${amountCents}`);
     return { id: String(r?.id ?? '') };
   },

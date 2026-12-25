@@ -116,10 +116,10 @@ export function describeRecurrence(rule: Recurrence | null | undefined): string 
   let s: string;
   switch (rule.freq) {
     case 'daily':
-      s = n === 1 ? 'Täglich' : `Every ${n} day`;
+      s = n === 1 ? 'Daily' : `Every ${n} day`;
       break;
     case 'weekly':
-      s = n === 1 ? 'Wöchentlich' : `Every ${n} week`;
+      s = n === 1 ? 'Weekly' : `Every ${n} week`;
       if (rule.weekdays?.length) s += ` (${rule.weekdays.map((w) => WEEKDAYS[w]).join(', ')})`;
       break;
     case 'monthly':
@@ -127,7 +127,7 @@ export function describeRecurrence(rule: Recurrence | null | undefined): string 
       if (rule.day_of_month) s += ` am ${rule.day_of_month}.`;
       break;
     case 'yearly':
-      s = n === 1 ? 'Jährlich' : `Every ${n} years`;
+      s = n === 1 ? 'Yearly' : `Every ${n} years`;
       break;
   }
   if (rule.mode === 'completion') s += ', ab Erledigung';

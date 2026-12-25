@@ -82,6 +82,14 @@ a license incompatible with the AGPL-3.0 (checked in CI).
 <!-- npm:start -->
 - @pinojs/redact 0.4.0 — MIT
 - @selderee/plugin-htmlparser2 0.12.0 — MIT
+- @tanstack/query-core 5.108.7 — MIT
+- @tanstack/react-query 5.108.7 — MIT
+- @tanstack/react-store 0.11.4 — MIT
+- @tanstack/react-table 9.3.1 — MIT
+- @tanstack/react-virtual 3.15.1 — MIT
+- @tanstack/store 0.11.3 — MIT
+- @tanstack/table-core 9.3.1 — MIT
+- @tanstack/virtual-core 3.21.1 — MIT
 - @twilio/voice-errors 1.7.0 — BSD-3-Clause
 - @twilio/voice-sdk 2.18.5 — Apache-2.0
 - @types/events 3.0.3 — MIT
@@ -103,6 +111,7 @@ a license incompatible with the AGPL-3.0 (checked in CI).
 - domelementtype 2.3.0 — BSD-2-Clause
 - domhandler 5.0.3 — BSD-2-Clause
 - domutils 3.2.2 — BSD-2-Clause
+- drizzle-orm 0.45.4 — Apache-2.0
 - emoji-regex 8.0.0 — MIT
 - encoding-japanese 2.3.0 — MIT
 - encoding-japanese 2.4.0 — MIT
@@ -143,6 +152,7 @@ a license incompatible with the AGPL-3.0 (checked in CI).
 - pino-abstract-transport 3.0.0 — MIT
 - pino-std-serializers 7.1.0 — MIT
 - pngjs 5.0.0 — MIT
+- postgres 4.3.0 — Unlicense
 - process-warning 5.1.0 — MIT
 - punycode.js 2.3.1 — MIT
 - qrcode 1.5.4 — MIT
@@ -168,6 +178,7 @@ a license incompatible with the AGPL-3.0 (checked in CI).
 - tlds 1.261.0 — MIT
 - tslib 2.8.1 — 0BSD
 - uc.micro 2.1.0 — MIT
+- use-sync-external-store 1.7.0 — MIT
 - which-module 2.0.1 — ISC
 - wrap-ansi 6.2.0 — MIT
 - y18n 4.0.3 — ISC

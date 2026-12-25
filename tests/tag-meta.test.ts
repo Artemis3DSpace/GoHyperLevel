@@ -12,7 +12,7 @@ beforeAll(async () => {
   await t.setup();
   loc = t.api.location;
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 const tagId = async (name: string) => (await t.api.post('/api/tags', { name })).data.id as string;
 
@@ -59,31 +59,31 @@ describe('tag colours and categories', () => {
     expect(del.status).toBe(200);
     const undoId = del.headers.get('x-undo-id');
     expect(undoId).toBeTruthy();
-    expect(t.app.db.get(`SELECT category_id, color FROM tags WHERE location_id = ? AND name = 'vip'`, loc)).toEqual({ category_id: null, color: '#ef4444' });
+    expect((await t.app.db.get(`SELECT category_id, color FROM tags WHERE location_id = ? AND name = 'vip'`, loc))).toEqual({ category_id: null, color: '#ef4444' });
     const r = await t.api.post(`/api/undo/${undoId}`, {});
     expect(r.status, JSON.stringify(r.data)).toBe(200);
-    expect(t.app.db.get(`SELECT name FROM tag_categories WHERE id = ?`, cat.id)).toEqual({ name: 'Status' });
-    expect(t.app.db.get(`SELECT category_id FROM tags WHERE location_id = ? AND name = 'vip'`, loc)).toEqual({ category_id: cat.id });
+    expect((await t.app.db.get(`SELECT name FROM tag_categories WHERE id = ?`, cat.id))).toEqual({ name: 'Status' });
+    expect((await t.app.db.get(`SELECT category_id FROM tags WHERE location_id = ? AND name = 'vip'`, loc))).toEqual({ category_id: cat.id });
   });
 
   it("a tag's colour change can be taken back", async () => {
-    const vip = t.app.db.get<{ id: string }>(`SELECT id FROM tags WHERE location_id = ? AND name = 'vip'`, loc)!.id;
+    const vip = (await t.app.db.get<{ id: string }>(`SELECT id FROM tags WHERE location_id = ? AND name = 'vip'`, loc))!.id;
     const p = await t.api.patch(`/api/tags/${vip}`, { color: '#3b82f6' });
     const undoId = p.headers.get('x-undo-id');
     expect(undoId).toBeTruthy();
     expect((await t.api.post(`/api/undo/${undoId}`, {})).status).toBe(200);
-    expect(t.app.db.get(`SELECT color FROM tags WHERE id = ?`, vip)).toEqual({ color: '#ef4444' });
+    expect((await t.app.db.get(`SELECT color FROM tags WHERE id = ?`, vip))).toEqual({ color: '#ef4444' });
   });
 
   it('travels with a snapshot into another sub-account', async () => {
-    const data = validateSnapshot(JSON.parse(JSON.stringify(exportSnapshot(t.app, loc))));
+    const data = validateSnapshot(JSON.parse(JSON.stringify((await exportSnapshot(t.app, loc)))));
     expect(data.tag_meta).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'category', name: 'Status', color: '#22c55e' }), expect.objectContaining({ type: 'tag', name: 'vip', color: '#ef4444', category: 'Status' })]));
     const other = (await t.api.post('/api/locations', { name: 'Kopie' })).data.id as string;
-    const res = applySnapshot(t.app, other, data);
+    const res = (await applySnapshot(t.app, other, data));
     expect(res).toBeTruthy();
-    const cat = t.app.db.get<{ id: string; color: string }>(`SELECT id, color FROM tag_categories WHERE location_id = ? AND name = 'Status'`, other)!;
+    const cat = (await t.app.db.get<{ id: string; color: string }>(`SELECT id, color FROM tag_categories WHERE location_id = ? AND name = 'Status'`, other))!;
     expect(cat.color).toBe('#22c55e');
-    expect(t.app.db.get(`SELECT color, category_id FROM tags WHERE location_id = ? AND name = 'vip'`, other)).toEqual({ color: '#ef4444', category_id: cat.id });
+    expect((await t.app.db.get(`SELECT color, category_id FROM tags WHERE location_id = ? AND name = 'vip'`, other))).toEqual({ color: '#ef4444', category_id: cat.id });
   });
 
   it("never uses or changes another sub-account's tags and categories", async () => {
@@ -92,7 +92,7 @@ describe('tag colours and categories', () => {
     const foreignCat = (await t.api.post('/api/tag-categories', { name: 'Fremd' })).data.id as string;
     const foreignTag = (await t.api.post('/api/tags', { name: 'fremd' })).data.id as string;
     t.api.setLocation(loc);
-    const vip = t.app.db.get<{ id: string }>(`SELECT id FROM tags WHERE location_id = ? AND name = 'vip'`, loc)!.id;
+    const vip = (await t.app.db.get<{ id: string }>(`SELECT id FROM tags WHERE location_id = ? AND name = 'vip'`, loc))!.id;
     expect((await t.api.patch(`/api/tags/${vip}`, { category_id: foreignCat })).status).toBe(400);
     expect((await t.api.patch(`/api/tags/${foreignTag}`, { color: '#000000' })).status).toBe(404);
     expect((await t.api.patch(`/api/tag-categories/${foreignCat}`, { name: 'x' })).status).toBe(404);

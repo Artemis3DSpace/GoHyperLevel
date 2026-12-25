@@ -68,7 +68,7 @@ export interface PayoutLine {
 
 export function payoutCsv(lines: PayoutLine[]): string {
   return toCsv([
-    ['Name', 'E-Mail', 'Methode', 'IBAN', 'BIC', 'PayPal', 'Betrag', 'Währung', 'Verwendungszweck'],
+    ['Name', 'E-Mail', 'Methode', 'IBAN', 'BIC', 'PayPal', 'Betrag', 'Currency', 'Verwendungszweck'],
     ...lines.map((l) => [l.name, l.email, l.method === 'paypal' ? 'PayPal' : 'SEPA', l.iban, l.bic, l.paypal, eur(l.amount_cents).replace('.', ','), l.currency, l.reference]),
   ]);
 }

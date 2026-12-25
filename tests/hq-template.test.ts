@@ -16,7 +16,7 @@ afterAll(async () => {
 });
 
 const db = () => t.app.db;
-const count = (sql: string, ...args: any[]) => db().get<{ n: number }>(sql, ...args)!.n;
+const count = async (sql: string, ...args: any[]) => (await db().get<{ n: number }>(sql, ...args))!.n;
 
 describe('template data', () => {
   it('is a valid snapshot with English mails and consistent references', () => {
@@ -65,38 +65,38 @@ describe('loading the template into an empty sub-account', () => {
     expect(result.created.dashboards).toHaveLength(1);
 
     // the empty default pipeline made room for the template's three
-    expect(db().all('SELECT name FROM pipelines WHERE location_id = ? ORDER BY created_at', hq).map((p) => p.name)).toEqual(['Customers (Cloud)', 'Agency partners', 'Press & influencers']);
-    expect(count('SELECT COUNT(*) AS n FROM custom_fields WHERE location_id = ?', hq)).toBe(8);
-    expect(count(`SELECT COUNT(*) AS n FROM tags WHERE location_id = ? AND name = 'status:testphase'`, hq)).toBe(1);
+    expect((await db().all('SELECT name FROM pipelines WHERE location_id = ? ORDER BY created_at', hq)).map((p) => p.name)).toEqual(['Customers (Cloud)', 'Agency partners', 'Press & influencers']);
+    expect((await count('SELECT COUNT(*) AS n FROM custom_fields WHERE location_id = ?', hq))).toBe(8);
+    expect((await count(`SELECT COUNT(*) AS n FROM tags WHERE location_id = ? AND name = 'status:testphase'`, hq))).toBe(1);
     // workflows arrive as drafts and point at the copies
-    const flows = db().all('SELECT * FROM workflows WHERE location_id = ?', hq);
+    const flows = (await db().all('SELECT * FROM workflows WHERE location_id = ?', hq));
     expect(flows.every((w) => w.status === 'draft')).toBe(true);
     const feature = flows.find((w) => w.name.startsWith('Feature request'))!;
-    const featureForm = db().get(`SELECT id FROM forms WHERE location_id = ? AND name = 'Feature request'`, hq)!;
+    const featureForm = (await db().get(`SELECT id FROM forms WHERE location_id = ? AND name = 'Feature request'`, hq))!;
     expect(JSON.parse(feature.trigger).config.form_id).toBe(featureForm.id);
-    const lifecycle = db().get(`SELECT id FROM pipelines WHERE location_id = ? AND name = 'Customers (Cloud)'`, hq)!;
+    const lifecycle = (await db().get(`SELECT id FROM pipelines WHERE location_id = ? AND name = 'Customers (Cloud)'`, hq))!;
     const trial = flows.find((w) => w.name.startsWith('Trial: onboarding'))!;
     expect(JSON.parse(trial.steps).find((s: any) => s.type === 'move_opportunity').pipeline_id).toBe(lifecycle.id);
     // forms: Double-Opt-in on the waitlist, tickets from the support form
-    const waitlist = db().get(`SELECT settings FROM forms WHERE location_id = ? AND name = 'Waitlist & newsletter'`, hq)!;
+    const waitlist = (await db().get(`SELECT settings FROM forms WHERE location_id = ? AND name = 'Waitlist & newsletter'`, hq))!;
     expect(JSON.parse(waitlist.settings).consent).toMatchObject({ doi: 'on', purposes: ['newsletter'] });
-    const support = db().get(`SELECT settings FROM forms WHERE location_id = ? AND name = 'Support'`, hq)!;
+    const support = (await db().get(`SELECT settings FROM forms WHERE location_id = ? AND name = 'Support'`, hq))!;
     expect(JSON.parse(support.settings).create_ticket).toBe(true);
     // help center skeleton as drafts, helpdesk categories and auto-reply
-    expect(db().all('SELECT title, status FROM kb_articles WHERE location_id = ? ORDER BY title', hq).map((a) => a.status)).toEqual(['draft', 'draft', 'draft', 'draft']);
-    const hd = JSON.parse(db().get('SELECT data FROM helpdesk_settings WHERE location_id = ?', hq)!.data);
+    expect((await db().all('SELECT title, status FROM kb_articles WHERE location_id = ? ORDER BY title', hq)).map((a) => a.status)).toEqual(['draft', 'draft', 'draft', 'draft']);
+    const hd = JSON.parse((await db().get('SELECT data FROM helpdesk_settings WHERE location_id = ?', hq))!.data);
     expect(hd.categories).toContain('Self-Hosting');
     expect(hd.auto_reply.enabled).toBe(true);
     // community skeleton without posts
-    const g = db().get('SELECT id FROM community_groups WHERE location_id = ?', hq)!;
-    expect(count('SELECT COUNT(*) AS n FROM community_channels WHERE group_id = ?', g.id)).toBe(8);
+    const g = (await db().get('SELECT id FROM community_groups WHERE location_id = ?', hq))!;
+    expect((await count('SELECT COUNT(*) AS n FROM community_channels WHERE group_id = ?', g.id))).toBe(8);
     // routines: one project with recurring tasks
-    expect(count('SELECT COUNT(*) AS n FROM tasks WHERE location_id = ? AND recurrence IS NOT NULL', hq)).toBe(6);
+    expect((await count('SELECT COUNT(*) AS n FROM tasks WHERE location_id = ? AND recurrence IS NOT NULL', hq))).toBe(6);
   });
 
   it('builds a working CEO dashboard with the pipeline filter resolved', async () => {
     const dashId = result.created.dashboards[0];
-    const d = db().get('SELECT * FROM report_dashboards WHERE id = ?', dashId)!;
+    const d = (await db().get('SELECT * FROM report_dashboards WHERE id = ?', dashId))!;
     expect(d.location_id).toBe(hq);
     const widgets = JSON.parse(d.widgets);
     expect(widgets.map((w: any) => w.title)).toEqual(expect.arrayContaining(['MRR', 'ARR', 'Active trials', 'Lead → customer', 'Cancellations', 'Leads by source', 'Support SLA rate']));
@@ -114,13 +114,13 @@ describe('loading the template into an empty sub-account', () => {
 
   it('runs a workflow once activated: feature wish → roadmap tag', async () => {
     t.api.setLocation(hq);
-    const wf = db().get(`SELECT id FROM workflows WHERE location_id = ? AND name LIKE 'Feature request%'`, hq)!;
+    const wf = (await db().get(`SELECT id FROM workflows WHERE location_id = ? AND name LIKE 'Feature request%'`, hq))!;
     expect((await t.api.patch(`/api/workflows/${wf.id}`, { status: 'active' })).status).toBe(200);
-    const form = db().get(`SELECT id FROM forms WHERE location_id = ? AND name = 'Feature request'`, hq)!;
+    const form = (await db().get(`SELECT id FROM forms WHERE location_id = ? AND name = 'Feature request'`, hq))!;
     const r = await t.api.post(`/api/public/forms/${form.id}/submit`, { first_name: 'Mia', email: 'mia@example.com', wunsch: 'Dunkles Theme', consent: true });
     expect(r.data.ok).toBe(true);
     await new Promise((res) => setTimeout(res, 50));
-    const c = db().get(`SELECT tags FROM contacts WHERE location_id = ? AND email = 'mia@example.com'`, hq)!;
+    const c = (await db().get(`SELECT tags FROM contacts WHERE location_id = ? AND email = 'mia@example.com'`, hq))!;
     expect(JSON.parse(c.tags)).toContain('roadmap:wunsch');
   });
 
@@ -143,12 +143,12 @@ describe('loading the template into an empty sub-account', () => {
       expect(info.fields.map((f: any) => f.name)).toEqual(['first_name', 'email', 'custom.plan', 'source', 'consent']);
       const r = await t.api.raw('/api/public/landing/waitlist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ first_name: 'Lea', email: 'lea@example.com', plan: 'Solo', consent: true }) });
       expect(r.status).toBe(200);
-      const c = db().get(`SELECT * FROM contacts WHERE location_id = ? AND email = 'lea@example.com'`, hq)!;
+      const c = (await db().get(`SELECT * FROM contacts WHERE location_id = ? AND email = 'lea@example.com'`, hq))!;
       expect(c.source).toBe('Landingpage');
       expect(JSON.parse(c.custom).plan).toBe('Solo');
       expect(JSON.parse(c.tags)).toEqual(expect.arrayContaining(['status:warteliste', 'newsletter']));
       // the opt-in waits for the confirmation mail – the welcome sequence starts on consent.confirmed
-      expect(count(`SELECT COUNT(*) AS n FROM consent_doi WHERE contact_id = ?`, c.id)).toBe(1);
+      expect((await count(`SELECT COUNT(*) AS n FROM consent_doi WHERE contact_id = ?`, c.id))).toBe(1);
       // a wrong form id switches the hook off instead of posting elsewhere
       process.env.PGHL_LANDING_FORM = 'gibtsnicht';
       expect((await t.api.get('/api/public/landing/waitlist')).data.enabled).toBe(false);

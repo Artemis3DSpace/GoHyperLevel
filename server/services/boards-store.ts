@@ -61,12 +61,12 @@ export interface Actor {
   via: 'session' | 'agent' | 'mcp' | 'api_key' | 'agency_key' | 'app';
 }
 /** Who is acting: a person, the HyperLevel Agent on behalf of a person, or a key/MCP connection (named after the key). */
-export function actorOf(app: App, ctx: Ctx): Actor {
+export async function actorOf(app: App, ctx: Ctx): Promise<Actor> {
   const via = (String(ctx.via ?? 'session') as Actor['via']) || 'session';
   if (AGENT_VIA.has(via) || (!ctx.user && ctx.viaApiKey)) {
     if (ctx.user) return { id: ctx.user.id.startsWith('key:') ? null : ctx.user.id, name: ctx.user.name, via };
     const bearer = String(ctx.req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
-    const key = bearer ? app.db.get<{ name: string }>('SELECT name FROM api_keys WHERE key_hash = ?', sha256(bearer)) : undefined;
+    const key = bearer ? (await app.db.get<{ name: string }>('SELECT name FROM api_keys WHERE key_hash = ?', sha256(bearer))) : undefined;
     return { id: null, name: key ? `API: ${key.name}` : 'KI-App', via: via === 'session' ? 'api_key' : via };
   }
   return { id: ctx.user?.id ?? null, name: ctx.user?.name ?? 'Unbekannt', via };
@@ -87,18 +87,18 @@ export function accessOf(ctx: Ctx, b: BoardRow): Access | null {
 }
 
 /** The board if the caller may use it at the needed level – 404 without any access, never a hint that it exists. */
-export function loadBoard(app: App, ctx: Ctx, boardId: string, need: Access = 'view'): { board: BoardRow; access: Access } {
-  const b = app.db.get<BoardRow>('SELECT * FROM boards WHERE id = ? AND location_id = ?', String(boardId), ctx.locationId);
+export async function loadBoard(app: App, ctx: Ctx, boardId: string, need: Access = 'view'): Promise<{ board: BoardRow; access: Access }> {
+  const b = (await app.db.get<BoardRow>('SELECT * FROM boards WHERE id = ? AND location_id = ?', String(boardId), ctx.locationId));
   const access = b ? accessOf(ctx, b) : null;
-  if (!b || !access) throw notFound('Board nicht gefunden');
-  if (RANK[access] < RANK[need]) throw new HttpError(403, need === 'owner' ? 'Nur die Besitzerin bzw. der Besitzer des Boards (oder die Agentur) darf das' : 'Dieses Board ist für dich nur lesbar');
+  if (!b || !access) throw notFound('Board not found');
+  if (RANK[access] < RANK[need]) throw new HttpError(403, need === 'owner' ? 'Nur die Besitzerin bzw. der Besitzer des Boards (oder die Agentur) darf das' : 'This board is read-only for you');
   if (need !== 'view' && ctx.scope === 'read') throw new HttpError(403, 'Diese Verbindung darf nur lesen');
   return { board: b, access };
 }
 
 /** Boards the caller may open: their own personal ones and the shared ones (agency admins: `all` adds everybody's). */
-export function visibleBoards(app: App, ctx: Ctx, opts: { all?: boolean } = {}): { board: BoardRow; access: Access }[] {
-  const rows = app.db.all<BoardRow>('SELECT * FROM boards WHERE location_id = ? ORDER BY updated_at DESC LIMIT 500', ctx.locationId);
+export async function visibleBoards(app: App, ctx: Ctx, opts: { all?: boolean } = {}): Promise<{ board: BoardRow; access: Access }[]> {
+  const rows = (await app.db.all<BoardRow>('SELECT * FROM boards WHERE location_id = ? ORDER BY updated_at DESC LIMIT 500', ctx.locationId));
   const out: { board: BoardRow; access: Access }[] = [];
   for (const b of rows) {
     const access = accessOf(ctx, b);
@@ -119,11 +119,11 @@ const redoOf = (b: BoardRow): number[] => {
   }
 };
 
-export const versionRow = (app: App, boardId: string, n: number): VersionRow | undefined => app.db.get<VersionRow>('SELECT * FROM board_versions WHERE board_id = ? AND n = ?', boardId, n);
+export const versionRow = async (app: App, boardId: string, n: number): Promise<VersionRow | undefined> => (await app.db.get<VersionRow>('SELECT * FROM board_versions WHERE board_id = ? AND n = ?', boardId, n));
 
-export function canUndo(app: App, b: BoardRow): boolean {
-  const cur = versionRow(app, b.id, b.head);
-  return !!cur && cur.parent_n !== null && !!versionRow(app, b.id, cur.parent_n);
+export async function canUndo(app: App, b: BoardRow): Promise<boolean> {
+  const cur = (await versionRow(app, b.id, b.head));
+  return !!cur && cur.parent_n !== null && !!(await versionRow(app, b.id, cur.parent_n));
 }
 export const canRedo = (b: BoardRow): boolean => redoOf(b).length > 0;
 
@@ -132,8 +132,8 @@ export interface Created {
   version: VersionRow;
 }
 
-export function createBoard(app: App, ctx: Ctx, input: { name: string; scope: 'personal' | 'shared'; team_access: 'view' | 'edit'; state: BoardState; template_key?: string; kind?: VersionKind; summary?: string; ownerId?: string | null }): Created {
-  const actor = actorOf(app, ctx);
+export async function createBoard(app: App, ctx: Ctx, input: { name: string; scope: 'personal' | 'shared'; team_access: 'view' | 'edit'; state: BoardState; template_key?: string; kind?: VersionKind; summary?: string; ownerId?: string | null }): Promise<Created> {
+  const actor = (await actorOf(app, ctx));
   const t = now();
   const owner = input.ownerId !== undefined ? input.ownerId : actor.id;
   const board: BoardRow = {
@@ -145,7 +145,7 @@ export function createBoard(app: App, ctx: Ctx, input: { name: string; scope: 'p
     scope: input.scope,
     team_access: input.team_access,
     owner_id: owner,
-    owner_name: owner ? (app.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', owner)?.name ?? actor.name) : actor.name,
+    owner_name: owner ? ((await app.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', owner))?.name ?? actor.name) : actor.name,
     spec: JSON.stringify(input.state.spec),
     head: 1,
     seq: 1,
@@ -156,65 +156,65 @@ export function createBoard(app: App, ctx: Ctx, input: { name: string; scope: 'p
     updated_by: actor.name.slice(0, 200),
   };
   const version: VersionRow = { id: newId(), board_id: board.id, location_id: board.location_id, n: 1, parent_n: null, kind: input.kind ?? 'create', summary: input.summary ?? 'Board angelegt', ops: '[]', state: JSON.stringify(input.state), prompt: '', actor_id: actor.id, actor_name: actor.name.slice(0, 200), via: actor.via, created_at: t };
-  app.db.tx(() => {
-    app.db.insert('boards', board);
-    app.db.insert('board_versions', version);
+  await app.db.tx(async () => {
+    await app.db.insert('boards', board);
+    await app.db.insert('board_versions', version);
   });
   return { board, version };
 }
 
 /** Saves a new state as the next version (the board's head moves to it, the redo stack is cleared). */
-export function saveState(app: App, ctx: Ctx, board: BoardRow, next: BoardState, meta: { kind: VersionKind; summary: string; ops?: unknown; prompt?: string }): Created {
-  const actor = actorOf(app, ctx);
+export async function saveState(app: App, ctx: Ctx, board: BoardRow, next: BoardState, meta: { kind: VersionKind; summary: string; ops?: unknown; prompt?: string }): Promise<Created> {
+  const actor = (await actorOf(app, ctx));
   const t = now();
   const n = board.seq + 1;
   const version: VersionRow = { id: newId(), board_id: board.id, location_id: board.location_id, n, parent_n: board.head, kind: meta.kind, summary: meta.summary.slice(0, 500), ops: JSON.stringify(meta.ops ?? []).slice(0, 60_000), state: JSON.stringify(next), prompt: (meta.prompt ?? '').slice(0, LIMITS.prompt), actor_id: actor.id, actor_name: actor.name.slice(0, 200), via: actor.via, created_at: t };
   const updated: BoardRow = { ...board, name: next.name, icon: next.icon, accent: next.accent, spec: JSON.stringify(next.spec), head: n, seq: n, redo: '[]', updated_at: t, updated_by: actor.name.slice(0, 200) };
-  app.db.tx(() => {
-    app.db.insert('board_versions', version);
-    app.db.run('UPDATE boards SET name = ?, icon = ?, accent = ?, spec = ?, head = ?, seq = ?, redo = ?, updated_at = ?, updated_by = ? WHERE id = ? AND location_id = ?', updated.name, updated.icon, updated.accent, updated.spec, n, n, '[]', t, updated.updated_by, board.id, board.location_id);
+  await app.db.tx(async () => {
+    await app.db.insert('board_versions', version);
+    await app.db.run('UPDATE boards SET name = ?, icon = ?, accent = ?, spec = ?, head = ?, seq = ?, redo = ?, updated_at = ?, updated_by = ? WHERE id = ? AND location_id = ?', updated.name, updated.icon, updated.accent, updated.spec, n, n, '[]', t, updated.updated_by, board.id, board.location_id);
     // Old versions go, except the one the board stands on and the ones redo still needs.
     const old = n - LIMITS.versionsPerBoard;
-    if (old > 0) app.db.run('DELETE FROM board_versions WHERE board_id = ? AND n <= ? AND n <> ?', board.id, old, n);
+    if (old > 0) await app.db.run('DELETE FROM board_versions WHERE board_id = ? AND n <= ? AND n <> ?', board.id, old, n);
   });
   return { board: updated, version };
 }
 
-function moveHead(app: App, ctx: Ctx, board: BoardRow, to: VersionRow, redo: number[]): BoardRow {
-  const actor = actorOf(app, ctx);
+async function moveHead(app: App, ctx: Ctx, board: BoardRow, to: VersionRow, redo: number[]): Promise<BoardRow> {
+  const actor = (await actorOf(app, ctx));
   const state = JSON.parse(to.state) as BoardState;
   const t = now();
   const spec = JSON.stringify(parseSpec(state.spec));
-  app.db.run('UPDATE boards SET name = ?, icon = ?, accent = ?, spec = ?, head = ?, redo = ?, updated_at = ?, updated_by = ? WHERE id = ? AND location_id = ?', state.name, state.icon, state.accent, spec, to.n, JSON.stringify(redo), t, actor.name.slice(0, 200), board.id, board.location_id);
+  await app.db.run('UPDATE boards SET name = ?, icon = ?, accent = ?, spec = ?, head = ?, redo = ?, updated_at = ?, updated_by = ? WHERE id = ? AND location_id = ?', state.name, state.icon, state.accent, spec, to.n, JSON.stringify(redo), t, actor.name.slice(0, 200), board.id, board.location_id);
   return { ...board, name: state.name, icon: state.icon, accent: state.accent, spec, head: to.n, redo: JSON.stringify(redo), updated_at: t, updated_by: actor.name.slice(0, 200) };
 }
 
 /** One step back: the board shows the version it came from. */
-export function undoBoard(app: App, ctx: Ctx, board: BoardRow): { board: BoardRow; from: VersionRow; to: VersionRow } {
-  const cur = versionRow(app, board.id, board.head);
-  const parent = cur?.parent_n != null ? versionRow(app, board.id, cur.parent_n) : undefined;
-  if (!cur || !parent) throw new HttpError(409, 'Es gibt nichts mehr rückgängig zu machen');
-  const next = app.db.tx(() => moveHead(app, ctx, board, parent, [...redoOf(board), cur.n].slice(-LIMITS.versionsPerBoard)));
+export async function undoBoard(app: App, ctx: Ctx, board: BoardRow): Promise<{ board: BoardRow; from: VersionRow; to: VersionRow }> {
+  const cur = (await versionRow(app, board.id, board.head));
+  const parent = cur?.parent_n != null ? (await versionRow(app, board.id, cur.parent_n)) : undefined;
+  if (!cur || !parent) throw new HttpError(409, 'There is nothing left to undo');
+  const next = (await app.db.tx(async () => (await moveHead(app, ctx, board, parent, [...redoOf(board), cur.n].slice(-LIMITS.versionsPerBoard)))));
   return { board: next, from: cur, to: parent };
 }
 
 /** One step forward again (only until the next change). */
-export function redoBoard(app: App, ctx: Ctx, board: BoardRow): { board: BoardRow; from: VersionRow; to: VersionRow } {
+export async function redoBoard(app: App, ctx: Ctx, board: BoardRow): Promise<{ board: BoardRow; from: VersionRow; to: VersionRow }> {
   const stack = redoOf(board);
-  const cur = versionRow(app, board.id, board.head);
+  const cur = (await versionRow(app, board.id, board.head));
   const n = stack[stack.length - 1];
-  const target = n !== undefined ? versionRow(app, board.id, n) : undefined;
-  if (!cur || !target) throw new HttpError(409, 'Es gibt nichts zum Wiederherstellen');
-  const next = app.db.tx(() => moveHead(app, ctx, board, target, stack.slice(0, -1)));
+  const target = n !== undefined ? (await versionRow(app, board.id, n)) : undefined;
+  if (!cur || !target) throw new HttpError(409, 'There is nothing to restore');
+  const next = (await app.db.tx(async () => (await moveHead(app, ctx, board, target, stack.slice(0, -1)))));
   return { board: next, from: cur, to: target };
 }
 
 /** An old state saved as a new version (so the history stays and can itself be undone). */
-export function restoreVersion(app: App, ctx: Ctx, board: BoardRow, n: number): Created {
-  const v = versionRow(app, board.id, n);
-  if (!v) throw notFound('Version nicht gefunden');
+export async function restoreVersion(app: App, ctx: Ctx, board: BoardRow, n: number): Promise<Created> {
+  const v = (await versionRow(app, board.id, n));
+  if (!v) throw notFound('Version not found');
   const st = JSON.parse(v.state) as BoardState;
-  return saveState(app, ctx, board, { name: st.name, icon: st.icon, accent: st.accent, spec: parseSpec(st.spec) }, { kind: 'restore', summary: `Version ${n} wiederhergestellt` });
+  return (await saveState(app, ctx, board, { name: st.name, icon: st.icon, accent: st.accent, spec: parseSpec(st.spec) }, { kind: 'restore', summary: `Version ${n} wiederhergestellt` }));
 }
 
 export interface VersionOut {
@@ -239,8 +239,8 @@ export function versionOut(v: VersionRow, head: number): VersionOut {
   return { n: v.n, parent_n: v.parent_n, kind: v.kind, summary: v.summary, prompt: v.prompt, actor: v.actor_name, via: v.via, at: v.created_at, current: v.n === head, widgets };
 }
 
-export function listVersions(app: App, board: BoardRow, limit = 100): VersionOut[] {
-  return app.db.all<VersionRow>('SELECT * FROM board_versions WHERE board_id = ? AND location_id = ? ORDER BY n DESC LIMIT ?', board.id, board.location_id, Math.min(Math.max(1, limit), LIMITS.versionsPerBoard)).map((v) => versionOut(v, board.head));
+export async function listVersions(app: App, board: BoardRow, limit = 100): Promise<VersionOut[]> {
+  return (await app.db.all<VersionRow>('SELECT * FROM board_versions WHERE board_id = ? AND location_id = ? ORDER BY n DESC LIMIT ?', board.id, board.location_id, Math.min(Math.max(1, limit), LIMITS.versionsPerBoard))).map((v) => versionOut(v, board.head));
 }
 
 /** The compact thumbnail of a board for lists: the desktop cells with their types. */
@@ -249,7 +249,7 @@ function preview(b: BoardRow) {
   return spec.widgets.slice(0, 40).map((w) => ({ type: w.type, ...w.layout.lg }));
 }
 
-export function boardOut(app: App, ctx: Ctx, b: BoardRow, access: Access, extra: { full?: boolean; home?: boolean; viewers?: { user_id: string | null; name: string }[] } = {}) {
+export async function boardOut(app: App, ctx: Ctx, b: BoardRow, access: Access, extra: { full?: boolean; home?: boolean; viewers?: { user_id: string | null; name: string }[] } = {}) {
   const spec = extra.full ? parseSpec(b.spec) : undefined;
   const base = {
     id: b.id,
@@ -271,9 +271,9 @@ export function boardOut(app: App, ctx: Ctx, b: BoardRow, access: Access, extra:
     viewers: extra.viewers ?? [],
   };
   if (!extra.full) return { ...base, widgets: parseSpec(b.spec).widgets.length, preview: preview(b) };
-  return { ...base, widgets: spec!.widgets.length, spec, can_undo: canUndo(app, b), can_redo: canRedo(b) };
+  return { ...base, widgets: spec!.widgets.length, spec, can_undo: await canUndo(app, b), can_redo: canRedo(b) };
 }
 
-export function deleteBoard(app: App, board: BoardRow) {
-  app.db.run('DELETE FROM boards WHERE id = ? AND location_id = ?', board.id, board.location_id);
+export async function deleteBoard(app: App, board: BoardRow) {
+  await app.db.run('DELETE FROM boards WHERE id = ? AND location_id = ?', board.id, board.location_id);
 }

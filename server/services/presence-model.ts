@@ -30,7 +30,7 @@ export const CURSOR_MODES: CursorMode[] = ['boards', 'all', 'off'];
 export interface PresencePrefs {
   /** Nobody sees me: no presence, no cursor, no "saved" notice. I still see the others. */
   invisible: boolean;
-  /** Avatars of colleagues next to the menu entries ("Team im Menü zeigen"). */
+  /** Avatars of colleagues next to the menu entries ("Show the team in the menu"). */
   menu: boolean;
   /** Other people's cursors: only on Canvas and Living Boards (default), on every page, or never. Mine go only where theirs come back. */
   cursors: CursorMode;
@@ -47,7 +47,7 @@ export function cleanPresencePrefs(input: unknown): Partial<PresencePrefs> {
     out[k] = src[k] as boolean;
   }
   if ('cursors' in src) {
-    if (!CURSOR_MODES.includes(src.cursors as CursorMode)) throw new Error('cursors muss boards, all oder off sein');
+    if (!CURSOR_MODES.includes(src.cursors as CursorMode)) throw new Error('cursors must be boards, all or off');
     out.cursors = src.cursors as CursorMode;
   }
   return out;
@@ -90,9 +90,9 @@ export const PRESENCE_ROUTES: Record<string, PresenceRoute> = {
   contacts: { area: 'contacts' },
   companies: { area: 'contacts' },
   objects: { area: 'contacts' },
-  tasks: { area: 'contacts' },
-  pm: { area: 'contacts' },
-  time: { area: 'contacts' },
+  tasks: { area: 'tasks' },
+  pm: { area: 'tasks' },
+  time: { area: 'tasks' },
   'lead-scoring': { area: 'contacts' },
   properties: { area: 'settings' },
   opportunities: { area: 'opportunities' },
@@ -109,6 +109,7 @@ export const PRESENCE_ROUTES: Record<string, PresenceRoute> = {
   workflows: { area: 'workflows' },
   social: { area: 'social' },
   'video-studio': { area: 'social' },
+  'media-studio': { area: 'social' },
   'ki-studio': { area: 'social' },
   'ai-studio': { area: 'funnels' },
   'comment-dm': { area: 'social' },
@@ -123,6 +124,7 @@ export const PRESENCE_ROUTES: Record<string, PresenceRoute> = {
   products: { area: 'payments' },
   'payment-plans': { area: 'payments' },
   dunning: { area: 'payments' },
+  collections: { area: 'payments' },
   sepa: { area: 'payments' },
   shop: { area: 'payments' },
   'gift-cards': { area: 'payments' },
@@ -135,6 +137,8 @@ export const PRESENCE_ROUTES: Record<string, PresenceRoute> = {
   // The menu shows "Personal" to every employee (own record only); a colleague's whereabouts there only to HR staff.
   personal: { area: 'personal' },
   agents: { area: '*' },
+  workshop: { area: '*' },
+  marketplace: { area: '*' },
   werkstatt: { area: '*' },
   marktplatz: { area: '*' },
   academy: { area: '*' },
@@ -142,6 +146,7 @@ export const PRESENCE_ROUTES: Record<string, PresenceRoute> = {
   feedback: { area: '*' },
   wishes: { area: '*' },
   apps: { area: 'settings' },
+  'switch-over': { area: 'settings' },
   umzug: { area: 'settings' },
   settings: { area: 'settings' },
 };

@@ -28,29 +28,29 @@ export interface QrOptions {
 const intParam = (v: string | null, min: number, max: number, def: number, what: string) => {
   if (v === null || v === '') return def;
   const n = Number(v);
-  if (!Number.isInteger(n) || n < min || n > max) throw bad(`${what}: ganze Zahl von ${min} bis ${max}`);
+  if (!Number.isInteger(n) || n < min || n > max) throw bad(`${what}: an integer from ${min} to ${max}`);
   return n;
 };
 
 /** Reads and checks the options of a request. Throws German 400 errors. */
 export function qrOptions(q: URLSearchParams): QrOptions {
   const format = (q.get('format') ?? 'png').toLowerCase();
-  if (format !== 'png' && format !== 'svg') throw bad('Format: png oder svg');
+  if (format !== 'png' && format !== 'svg') throw bad('Format: png or svg');
   const ec = (q.get('ec') ?? 'M').toUpperCase();
-  if (!LEVELS.includes(ec as any)) throw bad('Fehlerkorrektur: L, M, Q oder H');
+  if (!LEVELS.includes(ec as any)) throw bad('Error correction: L, M, Q or H');
   const fg = q.get('fg') ?? '#111827';
   const bg = q.get('bg') ?? '#ffffff';
   if (!HEX.test(fg) || !HEX.test(bg)) throw bad('Farben als #rrggbb angeben');
-  return { format, size: intParam(q.get('size'), 120, 2048, 512, 'Größe'), margin: intParam(q.get('margin'), 0, 8, 2, 'Rand'), ec: ec as QrOptions['ec'], fg: fg.toLowerCase(), bg: bg.toLowerCase() };
+  return { format, size: intParam(q.get('size'), 120, 2048, 512, 'Size'), margin: intParam(q.get('margin'), 0, 8, 2, 'Rand'), ec: ec as QrOptions['ec'], fg: fg.toLowerCase(), bg: bg.toLowerCase() };
 }
 
 /** The text to encode: an http(s) link, or a path on this server. */
 export function qrTarget(raw: string | null, baseUrl: string): string {
   const v = (raw ?? '').trim();
-  if (!v) throw bad('Link fehlt');
-  if (v.length > QR_MAX_URL) throw bad(`Link ist zu lang (höchstens ${QR_MAX_URL} Zeichen)`);
+  if (!v) throw bad('Link missing');
+  if (v.length > QR_MAX_URL) throw bad(`The link is too long (maximum ${QR_MAX_URL} characters)`);
   const full = v.startsWith('/') && !v.startsWith('//') ? `${baseUrl.replace(/\/$/, '')}${v}` : v;
-  if (!/^https?:\/\/[^\s]+$/i.test(full)) throw bad('Nur Links mit http:// oder https:// werden zum QR-Code');
+  if (!/^https?:\/\/[^\s]+$/i.test(full)) throw bad('Only links containing http:// or https:// will be converted into a QR code');
   return full;
 }
 
@@ -82,14 +82,14 @@ export const qrModule: Module = {
   name: 'qr',
   register(app) {
     app.router.get('/api/qr', 'user', async (ctx): Promise<RawResult> => {
-      const text = qrTarget(ctx.query.get('url'), app.baseUrl());
+      const text = qrTarget(ctx.query.get('url'), (await app.baseUrl()));
       const o = qrOptions(ctx.query);
       let body: Buffer | string;
       try {
         body = await renderQr(text, o);
       } catch {
         // Far too much data for a QR code at this error correction level.
-        throw bad('Der Link ist für einen QR-Code zu lang – bitte kürzen oder die Fehlerkorrektur senken');
+        throw bad('The link is too long for a QR code – please shorten it or reduce the error tolerance');
       }
       const headers: Record<string, string> = {
         'content-type': o.format === 'svg' ? 'image/svg+xml; charset=utf-8' : 'image/png',

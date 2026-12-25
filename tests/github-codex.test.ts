@@ -18,7 +18,7 @@ beforeAll(async () => {
   t.app.services.githubFetch = fake;
   await t.setup();
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('GitHub for Codex', () => {
   it('stores the token sealed and checks repository access', async () => {
@@ -26,7 +26,7 @@ describe('GitHub for Codex', () => {
     expect((await t.api.put('/api/github-codex/settings', { default_repo: 'kein repo' })).status).toBe(400);
     const r = await t.api.put('/api/github-codex/settings', { token: TOKEN, default_repo: 'https://github.com/acme/website.git' });
     expect(r.data).toEqual({ token_set: true, token_hint: '…wxyz', default_repo: 'acme/website' });
-    expect(JSON.stringify(t.app.db.all('SELECT * FROM github_codex_settings'))).not.toContain(TOKEN);
+    expect(JSON.stringify((await t.app.db.all('SELECT * FROM github_codex_settings')))).not.toContain(TOKEN);
     respond = () => ({ status: 200, json: { full_name: 'acme/website', private: true, has_issues: true } });
     expect((await t.api.post('/api/github-codex/test', {})).data).toEqual({ ok: true, repo: 'acme/website', private: true });
     expect(calls.at(-1)).toMatchObject({ url: 'https://api.github.com/repos/acme/website', headers: { authorization: `Bearer ${TOKEN}` } });

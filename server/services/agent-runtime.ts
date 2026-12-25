@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { HttpError, type Ctx, type User } from '../core/http.js';
 import type { Usage } from './anthropic.js';
@@ -60,11 +61,11 @@ export interface Outcome {
 
 export interface RunHooks {
   /** Why the next model call is not allowed (monthly limit, plan), or null. */
-  budget(): string | null;
+  budget(): Promise<string | null> | string | null;
   /** Log one model call (usage, cost, errors). */
-  usage(r: { model: string; usage: Usage; ms: number; status: 'ok' | 'error'; error?: string; estimated?: boolean; conn?: Resolved }): void;
+  usage(r: { model: string; usage: Usage; ms: number; status: 'ok' | 'error'; error?: string; estimated?: boolean; conn?: Resolved }): Promise<void> | void;
   /** Store a confirmation (or, in automatic runs, a deferred approval) and return its id and one-time token. */
-  createPending(p: { call: ToolCall; tool: AgentTool; klass: Klass; deferred: boolean; summary: string; target: string | null; hash: string }): { id: string; token: string };
+  createPending(p: { call: ToolCall; tool: AgentTool; klass: Klass; deferred: boolean; summary: string; target: string | null; hash: string }): Promise<{ id: string; token: string }> | { id: string; token: string };
 }
 
 export interface RunEnv {
@@ -147,27 +148,27 @@ export function systemPrompt(i: {
 const isRealTurn = (m: Msg) => m.role === 'user' && !m.content.some((p) => p.type === 'tool_result');
 
 /** History trimmed for the request: recent turns only, old tool results shortened, images only in the newest turn. */
-export function requestMessages(history: Msg[], opts: { contextNote: string; file: ToolEnv['file']; maxMessages?: number }): Msg[] {
+export async function requestMessages(history: Msg[], opts: { contextNote: string; file: ToolEnv['file']; maxMessages?: number }): Promise<Msg[]> {
   const max = opts.maxMessages ?? 40;
   const real = history.map((m, i) => (isRealTurn(m) ? i : -1)).filter((i) => i >= 0);
   const lastReal = real[real.length - 1] ?? 0;
   const start = real.find((i) => history.length - i <= max) ?? lastReal;
-  return history.slice(start).map((m, k) => {
+  return (await asyncMap(history.slice(start), async (m, k) => {
     const i = start + k;
-    const content: Part[] = m.content.map((p) => {
+    const content: Part[] = (await asyncMap(m.content, async (p) => {
       if (p.type === 'tool_result' && i < lastReal && p.content.length > 1500) return { ...p, content: `${p.content.slice(0, 1500)}\n… (älteres Ergebnis gekürzt)` };
       if (p.type === 'image') {
         if (i !== lastReal) return { type: 'text', text: `[Bild „${p.name ?? 'Bild'}“ aus einer früheren Nachricht]` };
         if (!p.data && p.fileId) {
-          const f = opts.file(p.fileId);
+          const f = (await opts.file(p.fileId));
           return f ? { ...p, data: f.data.toString('base64') } : { type: 'text', text: `[Bild „${p.name ?? ''}“ nicht mehr verfügbar]` };
         }
       }
       return p;
-    });
+    }));
     if (i === lastReal && opts.contextNote) content.unshift({ type: 'text', text: opts.contextNote });
     return { role: m.role, content };
-  });
+  }));
 }
 
 /** A tool whose class depends on its arguments and that can read (ghl_api with GET, a preview without apply). */
@@ -242,7 +243,7 @@ async function withTimeout<T>(p: Promise<T>, ms: number, signal: AbortSignal): P
     return await Promise.race([
       p,
       new Promise<T>((_, reject) => {
-        timer = setTimeout(() => reject(new HttpError(504, 'Das Werkzeug hat zu lange gebraucht.')), ms);
+        timer = setTimeout(() => reject(new HttpError(504, 'The tool took too long.')), ms);
         onAbort = () => reject(new HttpError(499, 'Abgebrochen.'));
         signal.addEventListener('abort', onAbort, { once: true });
       }),
@@ -256,7 +257,7 @@ async function withTimeout<T>(p: Promise<T>, ms: number, signal: AbortSignal): P
 /** Runs one tool call with the API access its class allows; the result is wrapped as data. */
 export async function execTool(env: RunEnv, state: LoopState, tool: AgentTool, call: ToolCall, klass: Klass): Promise<Extract<Part, { type: 'tool_result' }>> {
   env.emit({ type: 'tool', id: call.id, name: tool.name, title: tool.title, klass, args: previewArgs(call.args), status: 'running' });
-  // The undo journal (modules/undo.ts) drops what this call changed here: the card then offers "Rückgängig".
+  // The undo journal (modules/undo.ts) drops what this call changed here: the card then offers "Undo".
   const undoSink: NonNullable<Ctx['undoSink']> = [];
   const callCtx: Ctx = { ...env.ctx, undoSink };
   const tenv: ToolEnv = {
@@ -318,7 +319,7 @@ async function processCalls(env: RunEnv, history: Msg[], state: LoopState): Prom
     const tool = env.tools.find((t) => t.name === call.name);
     if (!tool) {
       aw.results.push(errorResult(call, `Unbekanntes oder für diesen Agenten nicht freigegebenes Werkzeug: ${call.name}`, 'error'));
-      env.emit({ type: 'tool_result', id: call.id, status: 'error', error: 'Werkzeug nicht verfügbar', name: call.name });
+      env.emit({ type: 'tool_result', id: call.id, status: 'error', error: 'Tool not available', name: call.name });
       aw.index++;
       continue;
     }
@@ -340,11 +341,11 @@ async function processCalls(env: RunEnv, history: Msg[], state: LoopState): Prom
       continue;
     }
     if (decision === 'confirm') {
-      const target = describeTarget(env.app, env.locationId, call.args);
+      const target = (await describeTarget(env.app, env.locationId, call.args));
       const summary = summarize(tool, call.args, target);
       const hash = argsHash(tool.name, call.args);
       if (env.automatic) {
-        const p = env.hooks.createPending({ call, tool, klass, deferred: true, summary, target, hash });
+        const p = (await env.hooks.createPending({ call, tool, klass, deferred: true, summary, target, hash }));
         const note = `Zur Freigabe vorgelegt (Freigabe ${p.id}) – noch NICHT ausgeführt. Ein Mensch entscheidet später.`;
         env.emit({ type: 'tool', id: call.id, name: tool.name, title: tool.title, klass, args: previewArgs(call.args), status: 'deferred' });
         env.emit({ type: 'tool_result', id: call.id, status: 'deferred', error: note, pending_id: p.id });
@@ -352,7 +353,7 @@ async function processCalls(env: RunEnv, history: Msg[], state: LoopState): Prom
         aw.index++;
         continue;
       }
-      const p = env.hooks.createPending({ call, tool, klass, deferred: false, summary, target, hash });
+      const p = (await env.hooks.createPending({ call, tool, klass, deferred: false, summary, target, hash }));
       aw.pendingId = p.id;
       env.emit({ type: 'confirm', pending_id: p.id, token: p.token, call_id: call.id, tool: tool.name, title: tool.title, klass, args: previewArgs(call.args), args_hash: hash, summary, target });
       return { status: 'awaiting', text: '' };
@@ -368,7 +369,7 @@ async function processCalls(env: RunEnv, history: Msg[], state: LoopState): Prom
 /** Continues after a confirmation: runs (or skips) the waiting call, then the rest of the turn and the loop. */
 export async function resumeLoop(env: RunEnv, history: Msg[], state: LoopState, approved: boolean): Promise<Outcome> {
   const aw = state.awaiting;
-  if (!aw) throw new HttpError(409, 'Hier wartet nichts auf eine Bestätigung.');
+  if (!aw) throw new HttpError(409, 'Nothing is waiting for confirmation here.');
   const call = aw.calls[aw.index];
   const tool = env.tools.find((t) => t.name === call.name);
   if (approved && tool) aw.results.push(await execTool(env, state, tool, call, tool.klassFor?.(call.args) ?? tool.klass));
@@ -390,7 +391,7 @@ export async function runLoop(env: RunEnv, history: Msg[], state: LoopState): Pr
     if (env.signal.aborted) return { status: 'stopped', text: '' };
     if (Date.now() > env.deadline) return { status: 'limit', text: '', error: 'Zeitlimit des Agenten erreicht – bitte mit einer kleineren Aufgabe weitermachen.' };
     if (state.steps >= env.maxSteps) return { status: 'limit', text: '', error: `Schrittlimit erreicht (${env.maxSteps} Schritte) – sag „weiter“, um fortzufahren.` };
-    const blocked = env.hooks.budget();
+    const blocked = (await env.hooks.budget());
     if (blocked) return { status: 'error', text: '', error: blocked };
     state.steps++;
     let res;
@@ -400,7 +401,7 @@ export async function runLoop(env: RunEnv, history: Msg[], state: LoopState): Pr
         {
           connection: env.connection,
           system: env.system,
-          messages: requestMessages(history, { contextNote: env.contextNote, file: env.file }),
+          messages: (await requestMessages(history, { contextNote: env.contextNote, file: env.file })),
           tools: offeredTools(env),
           stream: true,
           maxTokens: 4096,
@@ -408,7 +409,7 @@ export async function runLoop(env: RunEnv, history: Msg[], state: LoopState): Pr
           effort: env.effort,
           signal: env.signal,
           onText: (delta) => env.emit({ type: 'text', delta }),
-          app: { baseUrl: env.app.baseUrl(), name: 'HyperLevel' },
+          app: { baseUrl: (await env.app.baseUrl()), name: 'HyperLevel' },
         },
         [primary, ...(env.fallbacks ?? [])],
         (r) => (r === primary ? env.fetch : (env.fetchFor?.(r) ?? env.fetch)),
@@ -438,7 +439,7 @@ export async function runLoop(env: RunEnv, history: Msg[], state: LoopState): Pr
       }
       return { status: 'error', text: '', error: err.message };
     }
-    env.hooks.usage({ model: res.model, usage: res.usage, ms: res.ms, status: 'ok', estimated: res.estimated, conn: env.connection });
+    await env.hooks.usage({ model: res.model, usage: res.usage, ms: res.ms, status: 'ok', estimated: res.estimated, conn: env.connection });
     env.emit({ type: 'usage', input_tokens: res.usage.input_tokens + res.usage.cache_read_tokens + res.usage.cache_write_tokens, output_tokens: res.usage.output_tokens });
     history.push(res.message);
     if (!res.toolCalls.length) return { status: 'done', text: res.text };

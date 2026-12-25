@@ -7,9 +7,9 @@ import { GOOGLE_REVIEW_TRIGGER } from './google-reviews.js';
 import type { Tool } from './mcp.js';
 
 /**
- * "KI-Antwort vorschlagen" for Google reviews: the KI-Assistent (app.services.aiRun – counts on the monthly limit and is logged)
+ * "Suggest AI reply" for Google reviews: the KI-Assistent (app.services.aiRun – counts on the monthly limit and is logged)
  * writes a public reply in the chosen tone and the company's brand voice (the assistant's persona and facts). The suggestion is
- * only ever a DRAFT on the review (`reply_draft`): a person edits it and presses "Öffentlich antworten" – nothing here posts to
+ * only ever a DRAFT on the review (`reply_draft`): a person edits it and presses "Reply publicly" – nothing here posts to
  * Google, also not the optional auto-draft for new reviews.
  */
 
@@ -58,16 +58,16 @@ export const reviewRepliesModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
-    const settingsOf = (loc: string): ReplySettings => withReplyDefaults(db.get('SELECT * FROM review_reply_settings WHERE location_id = ?', loc));
-    const aiProblem = (loc: string): string | null => (app.services.aiReady?.(loc) as string | null | undefined) ?? (app.services.aiRun ? null : 'The AI assistant is not available.');
-    const reviewOf = (loc: string, rid: string) => {
-      const r = db.get('SELECT * FROM google_reviews WHERE id = ? AND location_id = ?', rid, loc);
+    const settingsOf = async (loc: string): Promise<ReplySettings> => withReplyDefaults((await db.get('SELECT * FROM review_reply_settings WHERE location_id = ?', loc)));
+    const aiProblem = async (loc: string): Promise<string | null> => ((await app.services.aiReady?.(loc)) as string | null | undefined) ?? (app.services.aiRun ? null : 'The AI assistant is not available.');
+    const reviewOf = async (loc: string, rid: string) => {
+      const r = (await db.get('SELECT * FROM google_reviews WHERE id = ? AND location_id = ?', rid, loc));
       if (!r) throw notFound('Review not found');
       return r;
     };
     /** The assistant's persona and facts: the brand voice. */
-    const voiceOf = (loc: string) => {
-      const row = db.get<{ data: string }>('SELECT data FROM ai_settings WHERE location_id = ?', loc);
+    const voiceOf = async (loc: string) => {
+      const row = (await db.get<{ data: string }>('SELECT data FROM ai_settings WHERE location_id = ?', loc));
       let s;
       try {
         s = aiDefaults(row ? JSON.parse(row.data || '{}') : null);
@@ -83,15 +83,15 @@ export const reviewRepliesModule: Module = {
      */
     async function suggest(loc: string, review: { author: string; rating: number | null; text: string; language?: string; published_at?: string | null; platform?: string }, o: { tone?: unknown; instruction?: string; userId?: string | null } = {}) {
       if (!app.services.aiRun) throw new HttpError(409, 'The AI assistant is not available');
-      const used = db.get<{ n: number }>(`SELECT COUNT(*) n FROM ai_calls WHERE location_id = ? AND purpose = ? AND created_at >= ?`, loc, PURPOSE, new Date(Date.now() - 3600_000).toISOString())!.n;
+      const used = (await db.get<{ n: number }>(`SELECT COUNT(*) n FROM ai_calls WHERE location_id = ? AND purpose = ? AND created_at >= ?`, loc, PURPOSE, new Date(Date.now() - 3600_000).toISOString()))!.n;
       if (used >= HOURLY_CAP) throw new HttpError(429, 'Too many suggestions in a short time – please try again in an hour');
-      const s = settingsOf(loc);
+      const s = (await settingsOf(loc));
       const tone = pickTone(o.tone, s.tone);
-      const l = app.location(loc)!;
+      const l = (await app.location(loc))!;
       const r = await app.services.aiRun({
         locationId: loc,
         purpose: PURPOSE,
-        system: replySystem({ locationName: l.name, tone, formality: s.formality, voice: voiceOf(loc), instructions: s.instructions, contact: { phone: l.phone, email: l.email }, platform: review.platform }),
+        system: replySystem({ locationName: l.name, tone, formality: s.formality, voice: (await voiceOf(loc)), instructions: s.instructions, contact: { phone: l.phone, email: l.email }, platform: review.platform }),
         user: replyUser({ author: review.author, rating: review.rating ?? 0, text: review.text, language: review.language, published_at: review.published_at }, o.instruction ?? ''),
         maxTokens: 700,
         timeoutMs: 60_000,
@@ -102,21 +102,21 @@ export const reviewRepliesModule: Module = {
       return { text, tone, model: String(r.model ?? '') };
     }
     // Other review sources (modules/review-sources.ts) share tone, brand voice, budget and the auto-draft switch.
-    app.services.reviewReplies = { suggest, autoDraft: (loc: string) => settingsOf(loc).auto_draft && !aiProblem(loc) };
+    app.services.reviewReplies = { suggest, autoDraft: async (loc: string) => (await settingsOf(loc)).auto_draft && !(await aiProblem(loc)) };
 
     /** One suggestion for a Google review, stored as its draft. */
     async function draftFor(loc: string, review: any, o: { tone?: unknown; instruction?: string; source: 'ai' | 'auto'; userId?: string | null }) {
       const out = await suggest(loc, review, o);
-      db.run('UPDATE google_reviews SET reply_draft = ?, reply_draft_at = ?, reply_draft_source = ?, updated_at = ? WHERE id = ? AND location_id = ?', out.text, now(), o.source, now(), review.id, loc);
+      await db.run('UPDATE google_reviews SET reply_draft = ?, reply_draft_at = ?, reply_draft_source = ?, updated_at = ? WHERE id = ? AND location_id = ?', out.text, now(), o.source, now(), review.id, loc);
       return out;
     }
 
     // --- settings -----------------------------------------------------------------------------
-    const settingsOut = (loc: string) => ({ ...settingsOf(loc), tones: Object.entries(TONES).map(([id, t]) => ({ id, label: t.label, hint: t.hint })), ai_problem: aiProblem(loc) });
+    const settingsOut = async (loc: string) => ({ ...(await settingsOf(loc)), tones: Object.entries(TONES).map(([id, t]) => ({ id, label: t.label, hint: t.hint })), ai_problem: (await aiProblem(loc)) });
     router.get('/api/google-reviews/reply-settings', 'location', (ctx) => settingsOut(ctx.locationId));
-    router.put('/api/google-reviews/reply-settings', 'location', (ctx) => {
-      const next = cleanReplySettings(ctx.body ?? {}, settingsOf(ctx.locationId));
-      db.run(
+    router.put('/api/google-reviews/reply-settings', 'location', async (ctx) => {
+      const next = cleanReplySettings(ctx.body ?? {}, (await settingsOf(ctx.locationId)));
+      await db.run(
         `INSERT INTO review_reply_settings (location_id, tone, formality, instructions, signature, auto_draft, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(location_id) DO UPDATE SET tone = excluded.tone, formality = excluded.formality, instructions = excluded.instructions, signature = excluded.signature, auto_draft = excluded.auto_draft, updated_at = excluded.updated_at`,
         ctx.locationId,
@@ -132,32 +132,32 @@ export const reviewRepliesModule: Module = {
 
     // --- suggestion and draft ---------------------------------------------------------------------
     router.post('/api/google-reviews/:id/suggest-reply', 'location', async (ctx) => {
-      const review = reviewOf(ctx.locationId, ctx.params.id);
+      const review = (await reviewOf(ctx.locationId, ctx.params.id));
       const instruction = str(ctx.body?.instruction, 'Note', { max: 500 });
       const out = await draftFor(ctx.locationId, review, { tone: ctx.body?.tone, instruction, source: 'ai', userId: ctx.user?.id ?? null });
-      return { ...out, review: db.get('SELECT * FROM google_reviews WHERE id = ?', review.id) };
+      return { ...out, review: (await db.get('SELECT * FROM google_reviews WHERE id = ?', review.id)) };
     });
-    router.put('/api/google-reviews/:id/reply-draft', 'location', (ctx) => {
-      const review = reviewOf(ctx.locationId, ctx.params.id);
+    router.put('/api/google-reviews/:id/reply-draft', 'location', async (ctx) => {
+      const review = (await reviewOf(ctx.locationId, ctx.params.id));
       const text = str(ctx.body?.text, 'Draft', { max: MAX_REPLY });
       if (!text) throw bad('Draft is empty – use Delete to remove it');
       // An edited suggestion is the team's text now; "ai" stays only while nobody touched it.
-      db.run('UPDATE google_reviews SET reply_draft = ?, reply_draft_at = ?, reply_draft_source = ?, updated_at = ? WHERE id = ? AND location_id = ?', text, now(), review.reply_draft === text ? review.reply_draft_source : 'edited', now(), review.id, ctx.locationId);
-      return db.get('SELECT * FROM google_reviews WHERE id = ?', review.id);
+      await db.run('UPDATE google_reviews SET reply_draft = ?, reply_draft_at = ?, reply_draft_source = ?, updated_at = ? WHERE id = ? AND location_id = ?', text, now(), review.reply_draft === text ? review.reply_draft_source : 'edited', now(), review.id, ctx.locationId);
+      return (await db.get('SELECT * FROM google_reviews WHERE id = ?', review.id));
     });
-    router.delete('/api/google-reviews/:id/reply-draft', 'location', (ctx) => {
-      const review = reviewOf(ctx.locationId, ctx.params.id);
-      db.run(`UPDATE google_reviews SET reply_draft = '', reply_draft_at = NULL, reply_draft_source = '', updated_at = ? WHERE id = ? AND location_id = ?`, now(), review.id, ctx.locationId);
-      return db.get('SELECT * FROM google_reviews WHERE id = ?', review.id);
+    router.delete('/api/google-reviews/:id/reply-draft', 'location', async (ctx) => {
+      const review = (await reviewOf(ctx.locationId, ctx.params.id));
+      await db.run(`UPDATE google_reviews SET reply_draft = '', reply_draft_at = NULL, reply_draft_source = '', updated_at = ? WHERE id = ? AND location_id = ?`, now(), review.id, ctx.locationId);
+      return (await db.get('SELECT * FROM google_reviews WHERE id = ?', review.id));
     });
 
     // --- optional auto-draft for new reviews (a draft only – never posted) -----------------------------
     app.events.on(GOOGLE_REVIEW_TRIGGER, async (e) => {
-      if (!settingsOf(e.locationId).auto_draft) return;
+      if (!(await settingsOf(e.locationId)).auto_draft) return;
       const rid = String(e.data.reviewId ?? '');
-      const review = rid ? db.get('SELECT * FROM google_reviews WHERE id = ? AND location_id = ?', rid, e.locationId) : undefined;
+      const review = rid ? (await db.get('SELECT * FROM google_reviews WHERE id = ? AND location_id = ?', rid, e.locationId)) : undefined;
       if (!review || review.reply_text || review.reply_draft) return;
-      if (aiProblem(e.locationId)) return;
+      if ((await aiProblem(e.locationId))) return;
       try {
         await draftFor(e.locationId, review, { source: 'auto' });
       } catch (err) {

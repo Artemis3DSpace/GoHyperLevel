@@ -28,14 +28,14 @@ export interface Member {
   position: number;
 }
 
-export function getConfig(app: App, calendarId: string): TeamCalConfig {
-  const row = app.db.get<{ data: string }>('SELECT data FROM teamcal_config WHERE calendar_id = ?', calendarId);
+export async function getConfig(app: App, calendarId: string): Promise<TeamCalConfig> {
+  const row = (await app.db.get<{ data: string }>('SELECT data FROM teamcal_config WHERE calendar_id = ?', calendarId));
   return withDefaults(row ? parse(row.data, {}) : {});
 }
-export const hasConfig = (app: App, calendarId: string) => !!app.db.get('SELECT 1 FROM teamcal_config WHERE calendar_id = ?', calendarId);
+export const hasConfig = async (app: App, calendarId: string) => !!(await app.db.get('SELECT 1 FROM teamcal_config WHERE calendar_id = ?', calendarId));
 
-export function saveConfig(app: App, locationId: string, calendarId: string, cfg: TeamCalConfig) {
-  app.db.run(
+export async function saveConfig(app: App, locationId: string, calendarId: string, cfg: TeamCalConfig) {
+  await app.db.run(
     `INSERT INTO teamcal_config (calendar_id, location_id, kind, data, updated_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(calendar_id) DO UPDATE SET kind = excluded.kind, data = excluded.data, updated_at = excluded.updated_at`,
     calendarId,
@@ -46,31 +46,31 @@ export function saveConfig(app: App, locationId: string, calendarId: string, cfg
   );
 }
 
-export function membersOf(app: App, calendarId: string): Member[] {
-  const rows = app.db.all<any>(
+export async function membersOf(app: App, calendarId: string): Promise<Member[]> {
+  const rows = (await app.db.all<any>(
     `SELECT m.user_id, m.weight, m.hours, m.position, u.name, u.email FROM teamcal_members m JOIN users u ON u.id = m.user_id WHERE m.calendar_id = ? ORDER BY m.position, u.name`,
     calendarId,
-  );
+  ));
   return rows.map((r) => ({ user_id: r.user_id, name: r.name, email: r.email, weight: r.weight, hours: cleanWindows(parse(r.hours, null)), position: r.position }));
 }
 
 /** Replaces the members; only people who can use the calendars of this sub-account may be in. */
-export function setMembers(app: App, locationId: string, calendarId: string, list: unknown) {
+export async function setMembers(app: App, locationId: string, calendarId: string, list: unknown) {
   if (!Array.isArray(list)) throw bad('Mitglieder als Liste');
-  if (list.length > 50) throw bad('Höchstens 50 Mitglieder');
-  const allowed = new Set(peopleOf(app, locationId, 'calendars').map((p) => p.id));
+  if (list.length > 50) throw bad('At most 50 members');
+  const allowed = new Set((await peopleOf(app, locationId, 'calendars')).map((p) => p.id));
   const seen = new Set<string>();
   const rows = list.map((m: any, i: number) => {
     const uid = String(m?.user_id ?? '');
     if (!allowed.has(uid)) throw bad('Eine gewählte Person hat keinen Zugriff auf die Kalender dieses Sub-Accounts');
-    if (seen.has(uid)) throw bad('Eine Person ist doppelt in der Liste');
+    if (seen.has(uid)) throw bad('A person is on the list twice');
     seen.add(uid);
     const w = Math.round(Number(m?.weight ?? 1));
     return { uid, weight: Number.isFinite(w) ? Math.min(10, Math.max(1, w)) : 1, hours: m?.hours === null || m?.hours === undefined ? null : cleanWindows(m.hours), position: i };
   });
-  app.db.tx(() => {
-    app.db.run('DELETE FROM teamcal_members WHERE calendar_id = ?', calendarId);
-    for (const r of rows) app.db.run('INSERT INTO teamcal_members (calendar_id, location_id, user_id, weight, hours, position) VALUES (?, ?, ?, ?, ?, ?)', calendarId, locationId, r.uid, r.weight, r.hours ? JSON.stringify(r.hours) : null, r.position);
+  await app.db.tx(async () => {
+    await app.db.run('DELETE FROM teamcal_members WHERE calendar_id = ?', calendarId);
+    for (const r of rows) await app.db.run('INSERT INTO teamcal_members (calendar_id, location_id, user_id, weight, hours, position) VALUES (?, ?, ?, ?, ?, ?)', calendarId, locationId, r.uid, r.weight, r.hours ? JSON.stringify(r.hours) : null, r.position);
   });
 }
 
@@ -91,7 +91,7 @@ const hostIdsOf = (a: { assignee_id?: string | null; host_ids?: string | null })
 };
 
 /** Busy times and load of every member around a day (UTC ms). `except`: an appointment that is being moved. */
-export function memberLoads(app: App, cal: CalendarRow, cfg: TeamCalConfig, members: Member[], ymd: string, at: Date, except?: string): MemberLoad[] {
+export async function memberLoads(app: App, cal: CalendarRow, cfg: TeamCalConfig, members: Member[], ymd: string, at: Date, except?: string): Promise<MemberLoad[]> {
   if (!members.length) return [];
   const from = new Date(zonedToUtc(addDaysYmd(ymd, -1), '00:00', cal.timezone).getTime()).toISOString();
   const to = new Date(zonedToUtc(addDaysYmd(ymd, 2), '00:00', cal.timezone).getTime()).toISOString();
@@ -101,44 +101,44 @@ export function memberLoads(app: App, cal: CalendarRow, cfg: TeamCalConfig, memb
     for (const m of members) push(m.user_id, s, e);
   };
   // Appointments: the person's own (any calendar of the sub-account), and blocks of this calendar for everybody.
-  for (const a of app.db.all<any>(
+  for (const a of (await app.db.all<any>(
     `SELECT id, start_at, end_at, status, assignee_id, host_ids, calendar_id FROM appointments WHERE location_id = ? AND status != 'cancelled' AND end_at > ? AND start_at < ? AND (assignee_id IS NOT NULL OR host_ids IS NOT NULL OR (status = 'blocked' AND calendar_id = ?))`,
     cal.location_id,
     from,
     to,
     cal.id,
-  )) {
+  ))) {
     if (a.id === except) continue;
     if (a.status === 'blocked' && !a.assignee_id && !a.host_ids) everyone(a.start_at, a.end_at);
     else for (const h of hostIdsOf(a)) push(h, a.start_at, a.end_at);
   }
   // Slots held for a payment.
   const nowIso = at.toISOString();
-  for (const h of app.db.all<any>(`SELECT id, start_at, end_at, host_ids FROM teamcal_holds WHERE location_id = ? AND status = 'pending' AND expires_at > ? AND end_at > ? AND start_at < ?`, cal.location_id, nowIso, from, to)) {
+  for (const h of (await app.db.all<any>(`SELECT id, start_at, end_at, host_ids FROM teamcal_holds WHERE location_id = ? AND status = 'pending' AND expires_at > ? AND end_at > ? AND start_at < ?`, cal.location_id, nowIso, from, to))) {
     if (h.id === except) continue;
     for (const uid of parse<string[]>(h.host_ids, [])) push(uid, h.start_at, h.end_at);
   }
   // Absences (out of office, approved leave) and Google/Outlook busy times of the connected calendars.
   for (const m of members) {
-    const av = availabilityOf(app, cal.location_id, m.user_id, from, to);
+    const av = (await availabilityOf(app, cal.location_id, m.user_id, from, to));
     if (av.paused) byUser.get(m.user_id)!.push({ s: -Infinity, e: Infinity });
     for (const a of av.away) push(m.user_id, a.start_at, a.end_at);
-    for (const b of app.db.all<{ start_at: string; end_at: string }>(
+    for (const b of (await app.db.all<{ start_at: string; end_at: string }>(
       `SELECT b.start_at, b.end_at FROM oauth_busy b JOIN oauth_connections c ON c.id = b.connection_id WHERE c.purpose = 'calendar' AND c.user_id = ? AND b.end_at > ? AND b.start_at < ?`,
       m.user_id,
       from,
       to,
-    )) push(m.user_id, b.start_at, b.end_at);
+    ))) push(m.user_id, b.start_at, b.end_at);
   }
   // Load: bookings of this calendar from the last 30 days on (cancelled ones do not count), held slots included.
   const since = new Date(at.getTime() - 30 * 864e5).toISOString();
   const load = new Map<string, number>();
-  for (const a of app.db.all<any>(`SELECT id, assignee_id, host_ids FROM appointments WHERE calendar_id = ? AND status NOT IN ('cancelled', 'blocked') AND start_at >= ?`, cal.id, since)) {
+  for (const a of (await app.db.all<any>(`SELECT id, assignee_id, host_ids FROM appointments WHERE calendar_id = ? AND status NOT IN ('cancelled', 'blocked') AND start_at >= ?`, cal.id, since))) {
     if (a.id === except) continue;
     const h = hostIdsOf(a)[0];
     if (h) load.set(h, (load.get(h) ?? 0) + 1);
   }
-  for (const h of app.db.all<any>(`SELECT id, host_ids FROM teamcal_holds WHERE calendar_id = ? AND status = 'pending' AND expires_at > ?`, cal.id, nowIso)) {
+  for (const h of (await app.db.all<any>(`SELECT id, host_ids FROM teamcal_holds WHERE calendar_id = ? AND status = 'pending' AND expires_at > ?`, cal.id, nowIso))) {
     const first = parse<string[]>(h.host_ids, [])[0];
     if (first && h.id !== except) load.set(first, (load.get(first) ?? 0) + 1);
   }
@@ -154,38 +154,38 @@ export interface DaySlots {
 }
 
 /** Seats taken at an exact start (appointments and held slots), group classes. */
-function taken(app: App, cal: CalendarRow, startIso: string, except?: string): number {
-  const a = app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ? AND start_at = ? AND status NOT IN ('cancelled', 'blocked') AND id != ?`, cal.id, startIso, except ?? '')!.n;
-  const h = app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM teamcal_holds WHERE calendar_id = ? AND start_at = ? AND status = 'pending' AND expires_at > ? AND id != ?`, cal.id, startIso, new Date().toISOString(), except ?? '')!.n;
+async function taken(app: App, cal: CalendarRow, startIso: string, except?: string): Promise<number> {
+  const a = (await app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ? AND start_at = ? AND status NOT IN ('cancelled', 'blocked') AND id != ?`, cal.id, startIso, except ?? ''))!.n;
+  const h = (await app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM teamcal_holds WHERE calendar_id = ? AND start_at = ? AND status = 'pending' AND expires_at > ? AND id != ?`, cal.id, startIso, new Date().toISOString(), except ?? ''))!.n;
   return a + h;
 }
 
 /** The free start times of one day (YYYY-MM-DD in the calendar's zone) for a team calendar; null = not a team type. */
-export function slotsOfDay(app: App, cal: CalendarRow, cfg: TeamCalConfig, ymd: string, at = new Date(), except?: string): DaySlots | null {
+export async function slotsOfDay(app: App, cal: CalendarRow, cfg: TeamCalConfig, ymd: string, at = new Date(), except?: string): Promise<DaySlots | null> {
   if (cfg.kind === 'single') return null;
   const r = rulesOf(cal, cfg);
-  const members = membersOf(app, cal.id);
-  if (cfg.kind === 'group') return groupDay(app, cal, cfg, members, r, ymd, at, except);
-  const loads = memberLoads(app, cal, cfg, members, ymd, at, except);
+  const members = (await membersOf(app, cal.id));
+  if (cfg.kind === 'group') return (await groupDay(app, cal, cfg, members, r, ymd, at, except));
+  const loads = (await memberLoads(app, cal, cfg, members, ymd, at, except));
   return { slots: teamSlots(cfg.kind, cfg.strategy, cfg.distribution === 'weighted', r, ymd, at, loads), full: [], left: {} };
 }
 
-function groupDay(app: App, cal: CalendarRow, cfg: TeamCalConfig, members: Member[], r: SlotRules, ymd: string, at: Date, except?: string): DaySlots {
+async function groupDay(app: App, cal: CalendarRow, cfg: TeamCalConfig, members: Member[], r: SlotRules, ymd: string, at: Date, except?: string): Promise<DaySlots> {
   const out: DaySlots = { slots: [], full: [], left: {} };
-  const loads = members.length ? memberLoads(app, cal, cfg, members, ymd, at, except) : [];
+  const loads = members.length ? (await memberLoads(app, cal, cfg, members, ymd, at, except)) : [];
   // Other classes of this calendar that overlap a start block it – the same start is the same class.
   const from = new Date(zonedToUtc(addDaysYmd(ymd, -1), '00:00', cal.timezone).getTime()).toISOString();
   const to = new Date(zonedToUtc(addDaysYmd(ymd, 2), '00:00', cal.timezone).getTime()).toISOString();
-  const own = app.db.all<{ id: string; start_at: string; end_at: string; host_ids: string | null; assignee_id: string | null }>(
+  const own = (await app.db.all<{ id: string; start_at: string; end_at: string; host_ids: string | null; assignee_id: string | null }>(
     `SELECT id, start_at, end_at, host_ids, assignee_id FROM appointments WHERE calendar_id = ? AND status NOT IN ('cancelled') AND end_at > ? AND start_at < ?`,
     cal.id,
     from,
     to,
-  );
+  ));
   const others = (startMs: number, startIso: string) => own.some((a) => a.id !== except && a.start_at !== startIso && startMs - r.before * 60_000 < Date.parse(a.end_at) && startMs + (r.duration + r.after) * 60_000 > Date.parse(a.start_at));
   for (const t of gridStarts(r, ymd, at)) {
     const iso = new Date(t).toISOString();
-    const n = taken(app, cal, iso, except);
+    const n = (await taken(app, cal, iso, except));
     if (others(t, iso)) continue;
     if (n >= cfg.capacity) {
       if (cfg.waitlist) {
@@ -217,32 +217,32 @@ export interface Picked {
  * load per weight, collective everybody, a group class its existing hosts. Throws 409 when the time is gone. `skipCheck`
  * (the team books by hand) skips the availability test; `hostId` (the team picks) must be one of the members.
  */
-export function pickHosts(app: App, cal: CalendarRow, cfg: TeamCalConfig, start: Date, o: { skipCheck?: boolean; hostId?: string; except?: string } = {}): Picked {
-  const members = membersOf(app, cal.id);
+export async function pickHosts(app: App, cal: CalendarRow, cfg: TeamCalConfig, start: Date, o: { skipCheck?: boolean; hostId?: string; except?: string } = {}): Promise<Picked> {
+  const members = (await membersOf(app, cal.id));
   const ymd = ymdInTz(start, cal.timezone);
   const iso = start.toISOString();
-  const day = o.skipCheck ? null : slotsOfDay(app, cal, cfg, ymd, new Date(), o.except);
+  const day = o.skipCheck ? null : (await slotsOfDay(app, cal, cfg, ymd, new Date(), o.except));
   const slot = day?.slots.find((s) => s.start === iso);
-  if (!o.skipCheck && !slot) throw new HttpError(409, day?.full.includes(iso) ? 'Dieser Termin ist leider ausgebucht' : 'Dieser Termin ist leider nicht mehr frei');
-  if (o.hostId && !members.some((m) => m.user_id === o.hostId)) throw bad('Diese Person gehört nicht zu diesem Kalender');
+  if (!o.skipCheck && !slot) throw new HttpError(409, day?.full.includes(iso) ? 'Sorry, this appointment is fully booked' : 'Sorry, this slot is no longer available');
+  if (o.hostId && !members.some((m) => m.user_id === o.hostId)) throw bad('This person does not belong to this calendar');
   if (cfg.kind === 'collective' || cfg.kind === 'group') {
     const hosts = slot?.hosts ?? members.map((m) => m.user_id);
     return { hosts, assignee: o.hostId && hosts.includes(o.hostId) ? o.hostId : (hosts[0] ?? null) };
   }
   // round robin
   if (o.hostId && (!slot || slot.hosts.includes(o.hostId))) return { hosts: [o.hostId], assignee: o.hostId };
-  if (o.hostId) throw new HttpError(409, 'Diese Person ist zu der Zeit nicht frei');
-  const loads = memberLoads(app, cal, cfg, members, ymd, new Date(), o.except);
+  if (o.hostId) throw new HttpError(409, 'This person is not free at that time');
+  const loads = (await memberLoads(app, cal, cfg, members, ymd, new Date(), o.except));
   const pool = slot ? loads.filter((m) => slot.hosts.includes(m.id)) : loads;
   const best = chooseHost(pool, cfg.distribution === 'weighted');
-  if (!best) throw new HttpError(409, 'Dieser Termin ist leider nicht mehr frei');
+  if (!best) throw new HttpError(409, 'Sorry, this slot is no longer available');
   return { hosts: [best.id], assignee: best.id };
 }
 
 /** Display names of host ids. */
-export function hostNames(app: App, ids: string[]): { id: string; name: string }[] {
+export async function hostNames(app: App, ids: string[]): Promise<{ id: string; name: string }[]> {
   if (!ids.length) return [];
-  const rows = app.db.all<{ id: string; name: string }>(`SELECT id, name FROM users WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids);
+  const rows = (await app.db.all<{ id: string; name: string }>(`SELECT id, name FROM users WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids));
   return ids.map((i) => ({ id: i, name: rows.find((r) => r.id === i)?.name ?? '' })).filter((h) => h.name);
 }
 

@@ -9,7 +9,7 @@ beforeAll(async () => {
   t = await startTestApp();
   await t.setup();
 });
-afterAll(() => t?.close());
+afterAll(async () => (await t?.close()));
 
 const names = async () => (await t.api.get('/api/pipelines')).data.map((p: any) => p.name);
 
@@ -28,8 +28,8 @@ describe('pipeline board', () => {
 
   it('the stage colours travel with a snapshot', async () => {
     const other = (await t.api.post('/api/locations', { name: 'Kopie' })).data.id as string;
-    applySnapshot(t.app, other, JSON.parse(JSON.stringify(exportSnapshot(t.app, t.api.location))));
-    const row = t.app.db.get<{ stages: string }>(`SELECT stages FROM pipelines WHERE location_id = ? AND name = 'Farben'`, other)!;
+    await applySnapshot(t.app, other, JSON.parse(JSON.stringify((await exportSnapshot(t.app, t.api.location)))));
+    const row = (await t.app.db.get<{ stages: string }>(`SELECT stages FROM pipelines WHERE location_id = ? AND name = 'Farben'`, other))!;
     expect(JSON.parse(row.stages).map((s: any) => s.color)).toEqual(['#22c55e', '#f59e0b', '#3b82f6']);
   });
 
@@ -58,6 +58,6 @@ describe('pipeline board', () => {
     const before = await names();
     expect((await t.api.post('/api/pipelines/order', { ids: [foreign] })).status).toBe(400);
     expect(await names()).toEqual(before);
-    expect(t.app.db.get<{ position: number | null }>('SELECT position FROM pipelines WHERE id = ?', foreign)!.position).toBeNull();
+    expect((await t.app.db.get<{ position: number | null }>('SELECT position FROM pipelines WHERE id = ?', foreign))!.position).toBeNull();
   });
 });

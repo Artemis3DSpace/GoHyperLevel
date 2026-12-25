@@ -1,3 +1,4 @@
+import { asyncFilter } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { id, now } from '../core/util.js';
 import type { RPmTask, RProject, RProjectField } from './umzug-core.js';
@@ -37,15 +38,15 @@ export class PmWriter {
     this.actor = { id: null, name: `Umzug (${env.label})`, via: 'import' };
   }
 
-  private available(): boolean {
-    if (this.hasPm === undefined) this.hasPm = !!this.db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pm_projects'");
+  private async available(): Promise<boolean> {
+    if (this.hasPm === undefined) this.hasPm = !!(await this.db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pm_projects'"));
     return this.hasPm;
   }
 
   /** Team members by lower-case e-mail (the old tool's people are matched to them; everybody else is noted in the description). */
-  private match(email?: string): string | undefined {
+  private async match(email?: string): Promise<string | undefined> {
     if (!email) return undefined;
-    this.people ??= team(this.app, this.loc).map((p) => ({ id: p.id, email: p.email.toLowerCase() }));
+    this.people ??= (await team(this.app, this.loc)).map((p) => ({ id: p.id, email: p.email.toLowerCase() }));
     return this.people.find((p) => p.email === email.trim().toLowerCase())?.id;
   }
 
@@ -75,67 +76,67 @@ export class PmWriter {
     return sorted;
   }
 
-  project(rec: RProject) {
-    const known = this.host.getId('project', rec.ext);
+  async project(rec: RProject) {
+    const known = await this.host.getId('project', rec.ext);
     if (this.env.dry) {
       this.host.stat('projects', known ? 'updated' : 'created');
       if (rec.fields?.length) this.host.stat('project_fields', 'created', known ? 0 : rec.fields.length);
       this.host.virtual.add(`project:${rec.ext}`);
       return;
     }
-    if (!this.available()) {
+    if (!(await this.available())) {
       this.host.stat('projects', 'skipped');
       return void this.env.warn(`Project “${clip(rec.name, 60)}” has not been created: project management is not available in this installation`);
     }
-    const existing = known ? this.db.get<{ id: string }>('SELECT id FROM pm_projects WHERE id = ? AND location_id = ?', known.local, this.loc) : undefined;
+    const existing = known ? (await this.db.get<{ id: string }>('SELECT id FROM pm_projects WHERE id = ? AND location_id = ?', known.local, this.loc)) : undefined;
     let pid: string;
     if (existing) {
       pid = existing.id;
       // A re-run adds what is new (a status, a group, a field) and leaves everything else as people made it.
-      const have = new Set(statusesOf(this.app, pid).map((s) => s.name.toLowerCase()));
+      const have = new Set((await statusesOf(this.app, pid)).map((s) => s.name.toLowerCase()));
       for (const s of this.statuses(rec).filter((x) => !have.has(x.name.toLowerCase()))) {
         try {
-          addStatus(this.app, this.loc, pid, s);
+          await addStatus(this.app, this.loc, pid, s);
         } catch {
           /* the project is full or has that status under another spelling */
         }
       }
       this.host.stat('projects', 'updated');
     } else {
-      const p = createProject(this.app, this.loc, { name: clip(rec.name, 120) || 'Projekt', description: clip(rec.description, 20_000), color: rec.color && /^#[0-9a-f]{6}$/i.test(rec.color) ? rec.color : undefined, billable: false }, this.actor);
+      const p = (await createProject(this.app, this.loc, { name: clip(rec.name, 120) || 'Projekt', description: clip(rec.description, 20_000), color: rec.color && /^#[0-9a-f]{6}$/i.test(rec.color) ? rec.color : undefined, billable: false }, this.actor));
       pid = p.id;
       // The board's own statuses replace the default ones (a new project has no tasks yet).
-      this.db.run('DELETE FROM pm_statuses WHERE project_id = ?', pid);
-      insertStatuses(this.app, this.loc, pid, this.statuses(rec));
-      this.host.setId('project', rec.ext, pid);
-      this.host.item('pm_project', pid, rec.ext, true);
+      await this.db.run('DELETE FROM pm_statuses WHERE project_id = ?', pid);
+      await insertStatuses(this.app, this.loc, pid, this.statuses(rec));
+      await this.host.setId('project', rec.ext, pid);
+      await this.host.item('pm_project', pid, rec.ext, true);
       this.host.stat('projects', 'created');
     }
     for (const s of rec.sections ?? []) {
       const sext = `${rec.ext}:${s.ext}`;
-      const sk = this.host.getId('pm_section', sext);
-      if (sk && this.db.get('SELECT 1 FROM pm_sections WHERE id = ? AND project_id = ?', sk.local, pid)) continue;
+      const sk = await this.host.getId('pm_section', sext);
+      if (sk && (await this.db.get('SELECT 1 FROM pm_sections WHERE id = ? AND project_id = ?', sk.local, pid))) continue;
       const name = clip(s.name, 120).trim() || 'Gruppe';
-      const same = this.db.get<{ id: string }>('SELECT id FROM pm_sections WHERE project_id = ? AND lower(name) = lower(?)', pid, name);
+      const same = (await this.db.get<{ id: string }>('SELECT id FROM pm_sections WHERE project_id = ? AND lower(name) = lower(?)', pid, name));
       if (same) {
-        this.host.setId('pm_section', sext, same.id);
+        await this.host.setId('pm_section', sext, same.id);
         continue;
       }
       try {
-        const sec = addSection(this.app, this.loc, pid, { name });
-        this.host.setId('pm_section', sext, sec.id);
+        const sec = (await addSection(this.app, this.loc, pid, { name }));
+        await this.host.setId('pm_section', sext, sec.id);
       } catch (e) {
         this.env.warn(`Group ‘${name.slice(0, 40)}’ not created in ‘${clip(rec.name, 40)}’: ${(e as Error).message}`);
       }
     }
-    const haveKeys = new Set(this.db.all<{ key: string }>('SELECT key FROM pm_custom_fields WHERE location_id = ? AND project_id = ?', this.loc, pid).map((f) => f.key));
-    for (const f of (rec.fields ?? []).slice(0, 30)) this.field(pid, f, haveKeys);
+    const haveKeys = new Set((await this.db.all<{ key: string }>('SELECT key FROM pm_custom_fields WHERE location_id = ? AND project_id = ?', this.loc, pid)).map((f) => f.key));
+    for (const f of (rec.fields ?? []).slice(0, 30)) await this.field(pid, f, haveKeys);
   }
 
-  private field(pid: string, f: RProjectField, have: Set<string>) {
+  private async field(pid: string, f: RProjectField, have: Set<string>) {
     if (have.has(f.key)) return;
     try {
-      addField(this.app, this.loc, { project_id: pid, key: f.key, label: clip(f.label, 80), type: f.type, options: f.options ?? [] });
+      await addField(this.app, this.loc, { project_id: pid, key: f.key, label: clip(f.label, 80), type: f.type, options: f.options ?? [] });
       have.add(f.key);
       this.host.stat('project_fields', 'created');
     } catch (e) {
@@ -146,15 +147,15 @@ export class PmWriter {
 
   // --- tasks --------------------------------------------------------------------------------------------------------
 
-  task(rec: RPmTask) {
-    const known = this.host.getId('pm_task', rec.ext);
+  async task(rec: RPmTask) {
+    const known = await this.host.getId('pm_task', rec.ext);
     if (this.env.dry) {
       this.host.stat('project_tasks', known ? 'updated' : 'created');
       if (rec.comments?.length) this.host.stat('project_comments', known ? 'updated' : 'created', rec.comments.length);
       return void this.host.virtual.add(`pm_task:${rec.ext}`);
     }
-    const proj = this.host.getId('project', rec.project);
-    if (!proj || proj.local.startsWith('dry:') || !this.db.get('SELECT 1 FROM pm_projects WHERE id = ? AND location_id = ?', proj.local, this.loc)) {
+    const proj = await this.host.getId('project', rec.project);
+    if (!proj || proj.local.startsWith('dry:') || !(await this.db.get('SELECT 1 FROM pm_projects WHERE id = ? AND location_id = ?', proj.local, this.loc))) {
       this.host.stat('project_tasks', 'skipped');
       if (!this.missingProject.has(rec.project)) {
         this.missingProject.add(rec.project);
@@ -163,26 +164,26 @@ export class PmWriter {
       return;
     }
     const project = proj.local;
-    const parent = rec.parent ? this.host.getId('pm_task', rec.parent) : undefined;
+    const parent = rec.parent ? (await this.host.getId('pm_task', rec.parent)) : undefined;
     if (rec.parent && (!parent || parent.local.startsWith('dry:'))) {
       this.host.stat('project_tasks', 'skipped');
       return void this.env.warn(`Sub-task “${clip(rec.title, 40)}” skipped: the parent task is missing`);
     }
-    const statuses = statusesOf(this.app, project);
+    const statuses = (await statusesOf(this.app, project));
     const named = rec.status ? statuses.find((s) => s.name.toLowerCase() === rec.status!.trim().toLowerCase()) : undefined;
     const status = named ?? (rec.done ? statuses.find((s) => s.category === 'done') : undefined);
-    const section = rec.section ? this.host.getId('pm_section', `${rec.project}:${rec.section}`) : undefined;
+    const section = rec.section ? (await this.host.getId('pm_section', `${rec.project}:${rec.section}`)) : undefined;
     const matched: string[] = [];
     const unmatched: string[] = [];
     for (const a of rec.assignees ?? []) {
-      const u = this.match(a.email);
+      const u = (await this.match(a.email));
       if (u) {
         if (!matched.includes(u)) matched.push(u);
       } else if (a.name || a.email) unmatched.push(a.name || a.email!);
     }
     const description = this.describe(rec, unmatched);
     const dates = this.dates(rec);
-    const custom = this.custom(project, rec);
+    const custom = await this.custom(project, rec);
     const body = {
       project_id: project,
       title: clip(rec.title, 300).trim() || 'Task',
@@ -200,54 +201,54 @@ export class PmWriter {
       assignees: matched,
       custom,
     };
-    const have = known ? this.db.get<{ id: string; updated_at: string | null }>('SELECT id, updated_at FROM tasks WHERE id = ? AND location_id = ?', known.local, this.loc) : undefined;
+    const have = known ? (await this.db.get<{ id: string; updated_at: string | null }>('SELECT id, updated_at FROM tasks WHERE id = ? AND location_id = ?', known.local, this.loc)) : undefined;
     if (have) {
       // A task somebody has touched since the import is theirs now.
       if (known!.extra && have.updated_at !== known!.extra) {
         this.host.stat('project_tasks', 'skipped');
         return;
       }
-      this.refresh(have.id, rec, body, status?.id);
+      await this.refresh(have.id, rec, body, status?.id);
       this.host.stat('project_tasks', 'updated');
-      this.comments(have.id, rec);
+      await this.comments(have.id, rec);
       return;
     }
-    const t = createTask(this.app, this.loc, { ...body, section_id: body.section_id }, this.actor, { quiet: true });
-    this.stamp(t.id, rec);
-    this.host.setId('pm_task', rec.ext, t.id, this.db.get<{ updated_at: string }>('SELECT updated_at FROM tasks WHERE id = ?', t.id)?.updated_at ?? null);
-    this.host.item('pm_task', t.id, rec.ext, true);
+    const t = (await createTask(this.app, this.loc, { ...body, section_id: body.section_id }, this.actor, { quiet: true }));
+    await this.stamp(t.id, rec);
+    await this.host.setId('pm_task', rec.ext, t.id, (await this.db.get<{ updated_at: string }>('SELECT updated_at FROM tasks WHERE id = ?', t.id))?.updated_at ?? null);
+    await this.host.item('pm_task', t.id, rec.ext, true);
     this.host.stat('project_tasks', 'created');
-    this.comments(t.id, rec);
+    await this.comments(t.id, rec);
   }
 
   /** The original dates of creation and completion (createTask stamps "now"). */
-  private stamp(taskId: string, rec: RPmTask) {
+  private async stamp(taskId: string, rec: RPmTask) {
     const patch: Record<string, unknown> = {};
     const created = rec.created_at && !Number.isNaN(Date.parse(rec.created_at)) ? new Date(rec.created_at).toISOString() : undefined;
     if (created) patch.created_at = created;
-    const row = this.db.get<{ done: number }>('SELECT done FROM tasks WHERE id = ?', taskId);
+    const row = (await this.db.get<{ done: number }>('SELECT done FROM tasks WHERE id = ?', taskId));
     if (row?.done) {
       const at = rec.completed_at && !Number.isNaN(Date.parse(rec.completed_at)) ? new Date(rec.completed_at).toISOString() : (created ?? undefined);
       if (at) patch.completed_at = at;
     }
     patch.updated_at = now();
-    this.db.update('tasks', taskId, patch, this.loc);
+    await this.db.update('tasks', taskId, patch, this.loc);
   }
 
-  private refresh(taskId: string, rec: RPmTask, body: any, statusId?: string) {
+  private async refresh(taskId: string, rec: RPmTask, body: any, statusId?: string) {
     const patch: Record<string, unknown> = { title: body.title, description: body.description, priority: body.priority, start_at: null, due_at: null, tags: JSON.stringify(body.tags), updated_at: now() };
     if (body.start_at) patch.start_at = this.iso(body.start_at);
     if (body.due_at) patch.due_at = this.iso(body.due_at);
     if (statusId) {
       patch.status_id = statusId;
-      const cat = this.db.get<{ category: string }>('SELECT category FROM pm_statuses WHERE id = ?', statusId)?.category;
+      const cat = (await this.db.get<{ category: string }>('SELECT category FROM pm_statuses WHERE id = ?', statusId))?.category;
       patch.done = cat === 'done' ? 1 : 0;
       if (cat !== 'done') patch.completed_at = null;
       else if (rec.completed_at) patch.completed_at = rec.completed_at;
     }
     if (body.custom && Object.keys(body.custom).length) patch.custom = JSON.stringify(body.custom);
-    this.db.update('tasks', taskId, patch, this.loc);
-    this.host.setId('pm_task', rec.ext, taskId, this.db.get<{ updated_at: string }>('SELECT updated_at FROM tasks WHERE id = ?', taskId)?.updated_at ?? null);
+    await this.db.update('tasks', taskId, patch, this.loc);
+    await this.host.setId('pm_task', rec.ext, taskId, (await this.db.get<{ updated_at: string }>('SELECT updated_at FROM tasks WHERE id = ?', taskId))?.updated_at ?? null);
   }
 
   private iso(v: string): string | null {
@@ -272,13 +273,13 @@ export class PmWriter {
   }
 
   /** Values for the project's custom fields; a value the field cannot hold is left out (never the whole task). */
-  private custom(project: string, rec: RPmTask): Record<string, unknown> | undefined {
+  private async custom(project: string, rec: RPmTask): Promise<Record<string, unknown> | undefined> {
     if (!rec.custom) return undefined;
     let out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(rec.custom)) {
       if (v === undefined || v === null || v === '') continue;
       try {
-        out = cleanCustom(this.app, this.loc, project, { [k]: v }, out);
+        out = (await cleanCustom(this.app, this.loc, project, { [k]: v }, out));
       } catch {
         /* a value the field cannot take (a choice that is not in the list …) */
       }
@@ -286,19 +287,20 @@ export class PmWriter {
     return Object.keys(out).length ? out : undefined;
   }
 
-  private comments(taskId: string, rec: RPmTask) {
+  private async comments(taskId: string, rec: RPmTask) {
     for (const c of rec.comments ?? []) {
       const ext = `${rec.ext}:${c.ext}`;
       const body = clip(c.body, 10_000).trim();
       if (!body) continue;
-      if (this.host.getId('pm_comment', ext) && this.db.get('SELECT 1 FROM pm_comments WHERE id = ?', this.host.getId('pm_comment', ext)!.local)) {
+      const existingComment = await this.host.getId('pm_comment', ext);
+      if (existingComment && (await this.db.get('SELECT 1 FROM pm_comments WHERE id = ?', existingComment.local))) {
         this.host.stat('project_comments', 'updated');
         continue;
       }
       const at = c.at && !Number.isNaN(Date.parse(c.at)) ? new Date(c.at).toISOString() : now();
       const cid = id();
-      this.db.insert('pm_comments', { id: cid, location_id: this.loc, task_id: taskId, user_id: null, author_name: clip(c.author || this.env.label, 200), body, mentions: '[]', via: 'import', created_at: at, edited_at: null });
-      this.host.setId('pm_comment', ext, cid);
+      await this.db.insert('pm_comments', { id: cid, location_id: this.loc, task_id: taskId, user_id: null, author_name: clip(c.author || this.env.label, 200), body, mentions: '[]', via: 'import', created_at: at, edited_at: null });
+      await this.host.setId('pm_comment', ext, cid);
       this.host.stat('project_comments', 'created');
     }
   }
@@ -309,33 +311,33 @@ export class PmWriter {
 type Item = { kind: string; local_id: string; ext_id: string; created: number };
 
 /** Takes back the tasks and projects an import created, unless people have worked in them since. */
-export function undoPm(app: App, loc: string, items: Item[], h: UndoHelpers) {
+export async function undoPm(app: App, loc: string, items: Item[], h: UndoHelpers) {
   const db = app.db;
   const made = new Set(items.filter((i) => i.kind === 'pm_task' && i.created).map((i) => i.local_id));
   if (made.size) {
-    const row = (tid: string) => db.get<{ id: string; parent_id: string | null }>('SELECT id, parent_id FROM tasks WHERE id = ? AND location_id = ?', tid, loc);
-    const touched = (tid: string): boolean => {
+    const row = async (tid: string) => (await db.get<{ id: string; parent_id: string | null }>('SELECT id, parent_id FROM tasks WHERE id = ? AND location_id = ?', tid, loc));
+    const touched = async (tid: string): Promise<boolean> => {
       try {
-        return !!(db.get('SELECT 1 FROM pm_time_entries WHERE task_id = ? LIMIT 1', tid) || db.get('SELECT 1 FROM pm_comments WHERE task_id = ? AND user_id IS NOT NULL LIMIT 1', tid) || db.get('SELECT 1 FROM pm_attachments WHERE task_id = ? LIMIT 1', tid) || db.get('SELECT 1 FROM pm_dependencies WHERE task_id = ? OR depends_on = ? LIMIT 1', tid, tid));
+        return !!((await db.get('SELECT 1 FROM pm_time_entries WHERE task_id = ? LIMIT 1', tid)) || (await db.get('SELECT 1 FROM pm_comments WHERE task_id = ? AND user_id IS NOT NULL LIMIT 1', tid)) || (await db.get('SELECT 1 FROM pm_attachments WHERE task_id = ? LIMIT 1', tid)) || (await db.get('SELECT 1 FROM pm_dependencies WHERE task_id = ? OR depends_on = ? LIMIT 1', tid, tid)));
       } catch {
         return false;
       }
     };
     const keep = new Set<string>();
-    const alive = [...made].filter((t) => row(t));
+    const alive = (await asyncFilter([...made], (t) => row(t)));
     for (const tid of alive) {
       // Somebody's own subtask under an imported one would go with it – so the imported one stays.
-      const stranger = db.all<{ id: string }>('SELECT id FROM tasks WHERE parent_id = ?', tid).some((c) => !made.has(c.id));
-      if (touched(tid) || stranger) keep.add(tid);
+      const stranger = (await db.all<{ id: string }>('SELECT id FROM tasks WHERE parent_id = ?', tid)).some((c) => !made.has(c.id));
+      if ((await touched(tid)) || stranger) keep.add(tid);
     }
     // A task that stays keeps its parents (a subtask cannot live without one).
-    for (const tid of [...keep]) for (let cur = row(tid)?.parent_id, n = 0; cur && n < 50; cur = row(cur)?.parent_id, n++) if (made.has(cur)) keep.add(cur);
+    for (const tid of [...keep]) for (let cur = (await row(tid))?.parent_id, n = 0; cur && n < 50; cur = (await row(cur))?.parent_id, n++) if (made.has(cur)) keep.add(cur);
     let left = alive.filter((t) => !keep.has(t));
     // Leaves first, so every deleted task is counted once (a parent would take its subtasks along).
     while (left.length) {
-      const leaves = left.filter((t) => !db.get('SELECT 1 FROM tasks WHERE parent_id = ? LIMIT 1', t));
+      const leaves = (await asyncFilter(left, async (t) => !(await db.get('SELECT 1 FROM tasks WHERE parent_id = ? LIMIT 1', t))));
       if (!leaves.length) break;
-      for (const t of leaves) if (db.run('DELETE FROM tasks WHERE id = ? AND location_id = ?', t, loc).changes) (h.del('project_tasks'), h.gone.push(t));
+      for (const t of leaves) if ((await db.run('DELETE FROM tasks WHERE id = ? AND location_id = ?', t, loc)).changes) (h.del('project_tasks'), h.gone.push(t));
       left = left.filter((t) => !leaves.includes(t));
     }
     if (keep.size) {
@@ -344,12 +346,12 @@ export function undoPm(app: App, loc: string, items: Item[], h: UndoHelpers) {
     }
   }
   for (const it of items.filter((i) => i.kind === 'pm_project' && i.created)) {
-    if (db.get('SELECT 1 FROM tasks WHERE project_id = ? LIMIT 1', it.local_id)) {
+    if ((await db.get('SELECT 1 FROM tasks WHERE project_id = ? LIMIT 1', it.local_id))) {
       h.keep('projects');
       h.notes.push('A project remains open because it still contains tasks that are not related to the move.');
       continue;
     }
     // Sections, statuses and fields go with it.
-    if (db.run('DELETE FROM pm_projects WHERE id = ? AND location_id = ? AND is_default = 0', it.local_id, loc).changes) (h.del('projects'), h.gone.push(it.local_id));
+    if ((await db.run('DELETE FROM pm_projects WHERE id = ? AND location_id = ? AND is_default = 0', it.local_id, loc)).changes) (h.del('projects'), h.gone.push(it.local_id));
   }
 }

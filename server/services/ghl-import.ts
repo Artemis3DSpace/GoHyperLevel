@@ -163,7 +163,7 @@ export async function importFromGhl(
         const key = String(f.fieldKey ?? f.name).replace(/^contact\./, '').replace(/[^a-z0-9_]/gi, '_').toLowerCase() || slugify(f.name).replace(/-/g, '_');
         fieldKeyById.set(f.id, key);
         if (!want('custom_fields')) continue;
-        db.run(
+        await db.run(
           `INSERT INTO custom_fields (id, location_id, key, label, type, options, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(location_id, key) DO UPDATE SET label = excluded.label, type = excluded.type, options = excluded.options`,
           id(),
@@ -188,7 +188,7 @@ export async function importFromGhl(
     try {
       const j = await client.req(`/locations/${ghlLocationId}/tags`);
       const names = (j.tags ?? []).map((t: any) => String(t.name)).filter(Boolean);
-      ensureTags(app, locationId, names);
+      await ensureTags(app, locationId, names);
       count('tags', names.length);
       say(`Tags: ${names.length}`);
     } catch (e) {
@@ -197,16 +197,16 @@ export async function importFromGhl(
   }
 
   const contactIdByGhl = new Map<string, string>();
-  for (const r of db.all('SELECT id, external_id FROM contacts WHERE location_id = ? AND external_id IS NOT NULL', locationId)) contactIdByGhl.set(r.external_id, r.id);
+  for (const r of (await db.all('SELECT id, external_id FROM contacts WHERE location_id = ? AND external_id IS NOT NULL', locationId))) contactIdByGhl.set(r.external_id, r.id);
 
-  const importContact = (c: any) => {
+  const importContact = async (c: any) => {
     const custom: Record<string, any> = {};
     for (const cf of c.customFields ?? c.customField ?? []) {
       const key = fieldKeyById.get(cf.id);
       if (key && cf.value !== undefined && cf.value !== null && cf.value !== '') custom[key] = Array.isArray(cf.value) ? cf.value.join(', ') : cf.value;
     }
     const existing = contactIdByGhl.get(c.id);
-    const { contact } = upsertContact(
+    const { contact } = (await upsertContact(
       app,
       locationId,
       {
@@ -229,8 +229,8 @@ export async function importFromGhl(
         created_at: c.dateAdded,
       },
       { source: 'GHL-Import', quiet: true },
-    );
-    db.run('UPDATE contacts SET external_id = ? WHERE id = ?', c.id, contact.id);
+    ));
+    await db.run('UPDATE contacts SET external_id = ? WHERE id = ?', c.id, contact.id);
     contactIdByGhl.set(c.id, contact.id);
     count('contacts');
     return contact.id;
@@ -246,7 +246,9 @@ export async function importFromGhl(
         const j = await client.req('/contacts/', { query: { locationId: ghlLocationId, limit: 100, startAfterId, startAfter } });
         const list = j.contacts ?? [];
         progress.total = j.meta?.total ?? progress.total;
-        db.tx(() => list.forEach(importContact));
+        await db.tx(async () => {
+          for (const c of list) await importContact(c);
+        });
         progress.done += list.length;
         if (!list.length || !j.meta?.startAfterId || list.length < 100) break;
         startAfterId = j.meta.startAfterId;
@@ -265,10 +267,10 @@ export async function importFromGhl(
       const j = await client.req('/opportunities/pipelines', { query: { locationId: ghlLocationId } });
       for (const p of j.pipelines ?? []) {
         const stages = (p.stages ?? []).map((s: any) => ({ id: `g${String(s.id).slice(0, 20)}`, name: s.name }));
-        const existing = db.get('SELECT id FROM pipelines WHERE location_id = ? AND external_id = ?', locationId, p.id);
+        const existing = (await db.get('SELECT id FROM pipelines WHERE location_id = ? AND external_id = ?', locationId, p.id));
         const pid = existing?.id ?? id();
-        if (existing) db.run('UPDATE pipelines SET name = ?, stages = ? WHERE id = ?', p.name, JSON.stringify(stages), pid);
-        else db.insert('pipelines', { id: pid, location_id: locationId, name: p.name, stages, external_id: p.id, created_at: now() });
+        if (existing) await db.run('UPDATE pipelines SET name = ?, stages = ? WHERE id = ?', p.name, JSON.stringify(stages), pid);
+        else await db.insert('pipelines', { id: pid, location_id: locationId, name: p.name, stages, external_id: p.id, created_at: now() });
         pipelineByGhl.set(p.id, { id: pid, stages: new Map((p.stages ?? []).map((s: any) => [s.id, `g${String(s.id).slice(0, 20)}`])) });
         count('pipelines');
       }
@@ -288,19 +290,19 @@ export async function importFromGhl(
         const j = await client.req('/opportunities/search', { query: { location_id: ghlLocationId, limit: 100, startAfterId, startAfter } });
         const list = j.opportunities ?? [];
         progress.total = j.meta?.total ?? progress.total;
-        db.tx(() => {
+        await db.tx(async () => {
           for (const o of list) {
             const p = pipelineByGhl.get(o.pipelineId);
             if (!p) continue;
             const ghlContactId = o.contactId ?? o.contact?.id;
             let contactId = contactIdByGhl.get(ghlContactId);
-            if (!contactId && o.contact) contactId = importContact({ id: ghlContactId, firstName: o.contact.name, email: o.contact.email, phone: o.contact.phone, tags: o.contact.tags });
+            if (!contactId && o.contact) contactId = (await importContact({ id: ghlContactId, firstName: o.contact.name, email: o.contact.email, phone: o.contact.phone, tags: o.contact.tags }));
             if (!contactId) continue;
             const status = ['open', 'won', 'lost', 'abandoned'].includes(o.status) ? o.status : 'open';
             const row = { pipeline_id: p.id, stage_id: p.stages.get(o.pipelineStageId) ?? [...p.stages.values()][0], contact_id: contactId, name: o.name || 'Opportunity', value: Math.round(Number(o.monetaryValue) || 0), status, source: o.source ?? 'GHL', updated_at: now() };
-            const existing = db.get('SELECT id FROM opportunities WHERE location_id = ? AND external_id = ?', locationId, o.id);
-            if (existing) db.update('opportunities', existing.id, row);
-            else db.insert('opportunities', { id: id(), location_id: locationId, external_id: o.id, created_at: o.createdAt ?? now(), stage_changed_at: now(), ...row });
+            const existing = (await db.get('SELECT id FROM opportunities WHERE location_id = ? AND external_id = ?', locationId, o.id));
+            if (existing) await db.update('opportunities', existing.id, row);
+            else await db.insert('opportunities', { id: id(), location_id: locationId, external_id: o.id, created_at: o.createdAt ?? now(), stage_changed_at: now(), ...row });
             count('opportunities');
           }
         });
@@ -320,7 +322,7 @@ export async function importFromGhl(
     progress.part = 'calendars';
     try {
       const j = await client.req('/calendars/', { query: { locationId: ghlLocationId } });
-      const tz = app.location(locationId)!.timezone;
+      const tz = (await app.location(locationId))!.timezone;
       for (const c of j.calendars ?? []) {
         const availability: Record<string, [string, string][]> = {};
         for (const oh of c.openHours ?? []) {
@@ -329,15 +331,15 @@ export async function importFromGhl(
           }
         }
         const duration = Number(c.slotDuration) || 30;
-        const existing = db.get('SELECT id FROM calendars WHERE location_id = ? AND external_id = ?', locationId, c.id);
+        const existing = (await db.get('SELECT id FROM calendars WHERE location_id = ? AND external_id = ?', locationId, c.id));
         const row = { name: c.name, description: c.description ?? '', duration, interval: Number(c.slotInterval) || duration, buffer: Number(c.slotBuffer) || 0, availability: Object.keys(availability).length ? availability : undefined };
         let cid = existing?.id;
-        if (cid) db.update('calendars', cid, row);
+        if (cid) await db.update('calendars', cid, row);
         else {
           cid = id();
           let slug = slugify(c.widgetSlug || c.name);
-          for (let i = 2; db.get('SELECT id FROM calendars WHERE slug = ?', slug); i++) slug = `${slugify(c.name)}-${i}`;
-          db.insert('calendars', {
+          for (let i = 2; (await db.get('SELECT id FROM calendars WHERE slug = ?', slug)); i++) slug = `${slugify(c.name)}-${i}`;
+          await db.insert('calendars', {
             id: cid,
             location_id: locationId,
             slug,
@@ -365,13 +367,13 @@ export async function importFromGhl(
     for (const [ghlCal, cal] of calendarByGhl) {
       try {
         const j = await client.req('/calendars/events', { query: { locationId: ghlLocationId, calendarId: ghlCal, startTime, endTime } });
-        db.tx(() => {
+        await db.tx(async () => {
           for (const ev of j.events ?? []) {
             const status = ev.appointmentStatus === 'cancelled' ? 'cancelled' : ev.appointmentStatus === 'showed' ? 'showed' : ev.appointmentStatus === 'noshow' ? 'noshow' : 'confirmed';
-            const row = { calendar_id: cal.id, contact_id: contactIdByGhl.get(ev.contactId) ?? null, title: ev.title || 'Termin', start_at: new Date(ev.startTime).toISOString(), end_at: new Date(ev.endTime).toISOString(), status };
-            const existing = db.get('SELECT id FROM appointments WHERE location_id = ? AND external_id = ?', locationId, ev.id);
-            if (existing) db.update('appointments', existing.id, row);
-            else db.insert('appointments', { id: id(), location_id: locationId, external_id: ev.id, manage_token: randomToken(18), reminder_sent: 1, source: 'GHL-Import', notes: ev.notes ?? '', created_at: now(), ...row });
+            const row = { calendar_id: cal.id, contact_id: contactIdByGhl.get(ev.contactId) ?? null, title: ev.title || 'Appointment', start_at: new Date(ev.startTime).toISOString(), end_at: new Date(ev.endTime).toISOString(), status };
+            const existing = (await db.get('SELECT id FROM appointments WHERE location_id = ? AND external_id = ?', locationId, ev.id));
+            if (existing) await db.update('appointments', existing.id, row);
+            else await db.insert('appointments', { id: id(), location_id: locationId, external_id: ev.id, manage_token: randomToken(18), reminder_sent: 1, source: 'GHL-Import', notes: ev.notes ?? '', created_at: now(), ...row });
             count('appointments');
           }
         });

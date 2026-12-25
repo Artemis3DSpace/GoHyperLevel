@@ -30,7 +30,7 @@ const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** Role addresses belong to a function, not a person: nobody consents for them, they hit spam traps and complaint buttons more often. */
 const ROLES = new Set([
-  'info', 'kontakt', 'contact', 'office', 'buero', 'büro', 'mail', 'post', 'hallo', 'hello', 'hi', 'support', 'service', 'kundenservice', 'sales', 'vertrieb', 'verkauf', 'marketing', 'admin',
+  'info', 'contact', 'contact', 'office', 'buero', 'büro', 'mail', 'post', 'hallo', 'hello', 'hi', 'support', 'service', 'kundenservice', 'sales', 'vertrieb', 'verkauf', 'marketing', 'admin',
   'administrator', 'webmaster', 'postmaster', 'hostmaster', 'abuse', 'noreply', 'no-reply', 'donotreply', 'do-not-reply', 'team', 'bewerbung', 'jobs', 'karriere', 'career', 'buchhaltung',
   'rechnung', 'rechnungen', 'billing', 'accounting', 'invoice', 'newsletter', 'presse', 'press', 'datenschutz', 'privacy', 'impressum', 'security', 'root', 'mailer-daemon', 'empfang', 'zentrale', 'anfrage',
 ]);

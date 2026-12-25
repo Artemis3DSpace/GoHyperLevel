@@ -1,3 +1,4 @@
+import { asyncFlatMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { bad, notFound, str } from '../core/http.js';
@@ -7,7 +8,7 @@ import { contactName } from '../services/contacts.js';
 /**
  * Associations like HubSpot's: links between any two records – contacts, companies, deals, tasks,
  * custom object records and types other modules register (e.g. "ticket" from a helpdesk) – with
- * optional labels ("Entscheider", "Rechnungsempfänger") and a primary flag (a contact's primary
+ * optional labels ("Decision-makers", "Invoice recipient") and a primary flag (a contact's primary
  * company). Other modules use `app.services.associations` (see AssociationsService).
  */
 
@@ -29,8 +30,8 @@ export interface AssocType {
   icon?: string;
   /** Deleting a row in this table removes its associations (a trigger is created once). */
   table?: string;
-  get(locationId: string, recordId: string): RecordInfo | undefined;
-  search?(locationId: string, q: string, limit: number): RecordInfo[];
+  get(locationId: string, recordId: string): Promise<RecordInfo | undefined>;
+  search?(locationId: string, q: string, limit: number): Promise<RecordInfo[]>;
 }
 export interface Linked extends RecordInfo {
   association_id: string;
@@ -47,20 +48,20 @@ export type AssocChange = { kind: 'linked' | 'unlinked' | 'updated'; locationId:
 export interface AssociationsService {
   registerType(def: AssocType): void;
   /** Types that differ per sub-account (custom objects). */
-  registerProvider(fn: (locationId: string) => AssocType[]): void;
-  types(locationId: string): AssocType[];
-  type(locationId: string, type: string): AssocType | undefined;
-  exists(locationId: string, ref: Ref): boolean;
-  link(locationId: string, a: Ref, b: Ref, opts?: { labels?: string[]; primary?: boolean; addLabels?: boolean }): any;
-  unlink(locationId: string, a: Ref, b: Ref): boolean;
-  list(locationId: string, ref: Ref, opts?: { type?: string; label?: string }): Linked[];
-  ids(locationId: string, ref: Ref, type: string): string[];
-  primary(locationId: string, from: Ref, type: string): string | undefined;
-  setPrimary(locationId: string, from: Ref, to: Ref): void;
-  removeAll(ref: Ref): number;
-  labels(locationId: string, aType?: string, bType?: string): { id: string; name: string; a_type: string; b_type: string }[];
-  /** Synchronous listeners (e.g. companies keep contacts.company in step). */
-  onChange(fn: (c: AssocChange) => void): void;
+  registerProvider(fn: (locationId: string) => Promise<AssocType[]> | AssocType[]): void;
+  types(locationId: string): Promise<AssocType[]>;
+  type(locationId: string, type: string): Promise<AssocType | undefined>;
+  exists(locationId: string, ref: Ref): Promise<boolean>;
+  link(locationId: string, a: Ref, b: Ref, opts?: { labels?: string[]; primary?: boolean; addLabels?: boolean }): Promise<any>;
+  unlink(locationId: string, a: Ref, b: Ref): Promise<boolean>;
+  list(locationId: string, ref: Ref, opts?: { type?: string; label?: string }): Promise<Linked[]>;
+  ids(locationId: string, ref: Ref, type: string): Promise<string[]>;
+  primary(locationId: string, from: Ref, type: string): Promise<string | undefined>;
+  setPrimary(locationId: string, from: Ref, to: Ref): Promise<void>;
+  removeAll(ref: Ref): Promise<number>;
+  labels(locationId: string, aType?: string, bType?: string): Promise<{ id: string; name: string; a_type: string; b_type: string }[]>;
+  /** Listeners (e.g. companies keep contacts.company in step); awaited by the service methods. */
+  onChange(fn: (c: AssocChange) => Promise<void> | void): void;
   /** Delete trigger for a table; without `type` it matches the record id alone. */
   cascade(table: string, type?: string): void;
 }
@@ -94,45 +95,43 @@ export const associationsModule: Module = {
   register(app) {
     const { db, router } = app;
     const fixed = new Map<string, AssocType>();
-    const providers: ((loc: string) => AssocType[])[] = [];
-    const listeners: ((c: AssocChange) => void)[] = [];
+    const providers: ((loc: string) => Promise<AssocType[]> | AssocType[])[] = [];
+    const listeners: ((c: AssocChange) => Promise<void> | void)[] = [];
 
     const cascade = (table: string, type?: string) => {
-      if (!/^[a-z_]+$/.test(table) || (type && !TYPE_RE.test(type))) throw new Error('associations.cascade: ungültiger Name');
-      const name = `assoc_cascade_${table}${type ? `_${type}` : ''}`;
-      const cond = type ? `(a_type = '${type}' AND a_id = OLD.id) OR (b_type = '${type}' AND b_id = OLD.id)` : `a_id = OLD.id OR b_id = OLD.id`;
-      db.raw.exec(`CREATE TRIGGER IF NOT EXISTS ${name} AFTER DELETE ON ${table} BEGIN DELETE FROM associations WHERE ${cond}; END;`);
+      if (!/^[a-z_]+$/.test(table) || (type && !TYPE_RE.test(type))) throw new Error('associations.cascade: invalid name');
+      // PostgreSQL cleanup triggers for association targets are managed in Drizzle migrations (0004_cleanup_triggers.sql).
     };
 
-    const types = (loc: string) => [...fixed.values(), ...providers.flatMap((p) => p(loc))];
-    const type = (loc: string, t: string) => fixed.get(t) ?? providers.flatMap((p) => p(loc)).find((x) => x.type === t);
-    const exists = (loc: string, ref: Ref) => !!type(loc, ref.type)?.get(loc, ref.id);
-    const notify = (c: AssocChange) => {
+    const types = async (loc: string) => [...fixed.values(), ...(await asyncFlatMap(providers, (p) => p(loc)))];
+    const type = async (loc: string, t: string) => fixed.get(t) ?? (await asyncFlatMap(providers, (p) => p(loc))).find((x) => x.type === t);
+    const exists = async (loc: string, ref: Ref) => !!(await (await type(loc, ref.type))?.get(loc, ref.id));
+    const notify = async (c: AssocChange) => {
       for (const fn of listeners) {
         try {
-          fn(c);
+          await fn(c);
         } catch (e) {
           console.error('[associations]', e);
         }
       }
     };
-    const rowFor = (loc: string, a: Ref, b: Ref) => {
+    const rowFor = async (loc: string, a: Ref, b: Ref) => {
       const [x, y] = ord(a, b);
-      return db.get('SELECT * FROM associations WHERE location_id = ? AND a_type = ? AND a_id = ? AND b_type = ? AND b_id = ?', loc, x.type, x.id, y.type, y.id);
+      return (await db.get('SELECT * FROM associations WHERE location_id = ? AND a_type = ? AND a_id = ? AND b_type = ? AND b_id = ?', loc, x.type, x.id, y.type, y.id));
     };
-    const labelRows = (loc: string, t1: string, t2: string) => {
+    const labelRows = async (loc: string, t1: string, t2: string) => {
       const [x, y] = pairTypes(t1, t2);
-      return db.all('SELECT id, name, a_type, b_type FROM association_labels WHERE location_id = ? AND a_type = ? AND b_type = ? ORDER BY name', loc, x, y);
+      return (await db.all('SELECT id, name, a_type, b_type FROM association_labels WHERE location_id = ? AND a_type = ? AND b_type = ? ORDER BY name', loc, x, y));
     };
     /** Label ids from ids or names (case-insensitive) valid for this pair of types. */
-    const resolveLabels = (loc: string, a: Ref, b: Ref, input: string[]) => {
-      const avail = labelRows(loc, a.type, b.type);
+    const resolveLabels = async (loc: string, a: Ref, b: Ref, input: string[]) => {
+      const avail = (await labelRows(loc, a.type, b.type));
       return [
         ...new Set(
           input.map((l) => {
             const s = String(l).trim();
             const hit = avail.find((x) => x.id === s || x.name.toLowerCase() === s.toLowerCase());
-            if (!hit) throw bad(`Unbekanntes Label „${s.slice(0, 60)}“ für ${a.type} ↔ ${b.type}`);
+            if (!hit) throw bad(`Unknown label “${s.slice(0, 60)}” for ${a.type} ↔ ${b.type}`);
             return hit.id;
           }),
         ),
@@ -140,11 +139,11 @@ export const associationsModule: Module = {
     };
     const contactOf = (a: Ref, b: Ref) => (a.type === 'contact' ? a.id : b.type === 'contact' ? b.id : undefined);
 
-    const setPrimary = (loc: string, from: Ref, to: Ref) => {
-      const row = rowFor(loc, from, to);
-      if (!row) throw bad('Nicht verknüpft');
+    const setPrimary = async (loc: string, from: Ref, to: Ref) => {
+      const row = (await rowFor(loc, from, to));
+      if (!row) throw bad('Not linked');
       // No transaction here: callers may already be inside one (imports, merges, snapshots).
-      db.run(
+      await db.run(
         `UPDATE associations SET primary_of = '' WHERE location_id = ? AND primary_of = ? AND ((a_id = ? AND b_type = ?) OR (b_id = ? AND a_type = ?))`,
         loc,
         from.id,
@@ -153,13 +152,13 @@ export const associationsModule: Module = {
         from.id,
         to.type,
       );
-      db.run('UPDATE associations SET primary_of = ? WHERE id = ?', from.id, row.id);
-      notify({ kind: 'updated', locationId: loc, a: from, b: to, primaryOf: from.id });
+      await db.run('UPDATE associations SET primary_of = ? WHERE id = ?', from.id, row.id);
+      await notify({ kind: 'updated', locationId: loc, a: from, b: to, primaryOf: from.id });
     };
 
     const service: AssociationsService = {
       registerType(def) {
-        if (!TYPE_RE.test(def.type) || def.type.startsWith('p_')) throw new Error(`associations: Typ „${def.type}“ ungültig (p_ ist eigenen Objekten vorbehalten)`);
+        if (!TYPE_RE.test(def.type) || def.type.startsWith('p_')) throw new Error(`associations: Type ‘${def.type}’ is invalid (p_ is reserved for its own objects)`);
         fixed.set(def.type, def);
         if (def.table) cascade(def.table, def.type);
       },
@@ -167,41 +166,63 @@ export const associationsModule: Module = {
       types,
       type,
       exists,
-      link(loc, a, b, opts = {}) {
-        if (a.type === b.type && a.id === b.id) throw bad('Ein Datensatz kann nicht mit sich selbst verknüpft werden');
+      async link(loc, a, b, opts = {}) {
+        if (a.type === b.type && a.id === b.id) throw bad('A record cannot be linked to itself');
         for (const r of [a, b]) {
-          const t = type(loc, r.type);
+          const t = await type(loc, r.type);
           if (!t) throw bad(`Unbekannter Objekttyp: ${r.type}`);
-          if (!t.get(loc, r.id)) throw notFound(`${t.label} nicht gefunden`);
+          if (!(await t.get(loc, r.id))) throw notFound(`${t.label} not found`);
         }
-        const labels = opts.labels ? resolveLabels(loc, a, b, opts.labels) : undefined;
-        const cur = rowFor(loc, a, b);
+        const labels = opts.labels ? (await resolveLabels(loc, a, b, opts.labels)) : undefined;
+        const cur = (await rowFor(loc, a, b));
         const [x, y] = ord(a, b);
         let row = cur;
-        if (!cur) {
-          row = { id: id(), location_id: loc, a_type: x.type, a_id: x.id, b_type: y.type, b_id: y.id, labels: labels ?? [], primary_of: '', created_at: now() };
-          db.insert('associations', row);
-          row = db.get('SELECT * FROM associations WHERE id = ?', row.id);
-          notify({ kind: 'linked', locationId: loc, a, b, primaryOf: '' });
-          app.events.emit(loc, 'association.created', { contactId: contactOf(a, b), from: a, to: b, labels: labels ?? [] });
-        } else if (labels) {
-          const old: string[] = JSON.parse(cur.labels || '[]');
+        const applyLabels = async (existing: any) => {
+          if (!labels) return existing;
+          const old: string[] = JSON.parse(existing.labels || '[]');
           const next = opts.addLabels ? [...new Set([...old, ...labels])] : labels;
-          db.run('UPDATE associations SET labels = ? WHERE id = ?', JSON.stringify(next), cur.id);
+          await db.run('UPDATE associations SET labels = ? WHERE id = ?', JSON.stringify(next), existing.id);
+          return (await db.get('SELECT * FROM associations WHERE id = ?', existing.id));
+        };
+        if (!cur) {
+          const candidate = { id: id(), location_id: loc, a_type: x.type, a_id: x.id, b_type: y.type, b_id: y.id, labels: labels ?? [], primary_of: '', created_at: now() };
+          const inserted = await db.run(
+            `INSERT INTO associations (id, location_id, a_type, a_id, b_type, b_id, labels, primary_of, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (location_id, a_type, a_id, b_type, b_id) DO NOTHING`,
+            candidate.id,
+            candidate.location_id,
+            candidate.a_type,
+            candidate.a_id,
+            candidate.b_type,
+            candidate.b_id,
+            JSON.stringify(candidate.labels),
+            candidate.primary_of,
+            candidate.created_at,
+          );
+          row = (await rowFor(loc, a, b));
+          if (inserted.changes > 0) {
+            await notify({ kind: 'linked', locationId: loc, a, b, primaryOf: '' });
+            app.events.emit(loc, 'association.created', { contactId: contactOf(a, b), from: a, to: b, labels: labels ?? [] });
+          } else if (row) {
+            row = (await applyLabels(row));
+          }
+        } else if (labels) {
+          row = (await applyLabels(cur));
         }
-        if (opts.primary) setPrimary(loc, a, b);
-        return parseJson(db.get('SELECT * FROM associations WHERE id = ?', row!.id), ['labels']);
+        if (opts.primary) await setPrimary(loc, a, b);
+        return parseJson((await db.get('SELECT * FROM associations WHERE id = ?', row!.id)), ['labels']);
       },
-      unlink(loc, a, b) {
-        const row = rowFor(loc, a, b);
+      async unlink(loc, a, b) {
+        const row = (await rowFor(loc, a, b));
         if (!row) return false;
-        db.run('DELETE FROM associations WHERE id = ?', row.id);
-        notify({ kind: 'unlinked', locationId: loc, a, b, primaryOf: row.primary_of });
+        await db.run('DELETE FROM associations WHERE id = ?', row.id);
+        await notify({ kind: 'unlinked', locationId: loc, a, b, primaryOf: row.primary_of });
         app.events.emit(loc, 'association.removed', { contactId: contactOf(a, b), from: a, to: b });
         return true;
       },
-      list(loc, ref, opts = {}) {
-        const rows = db.all(
+      async list(loc, ref, opts = {}) {
+        const rows = (await db.all(
           `SELECT * FROM associations WHERE location_id = ? AND ((a_type = ? AND a_id = ?${opts.type ? ' AND b_type = ?' : ''}) OR (b_type = ? AND b_id = ?${opts.type ? ' AND a_type = ?' : ''})) ORDER BY created_at`,
           loc,
           ref.type,
@@ -210,12 +231,12 @@ export const associationsModule: Module = {
           ref.type,
           ref.id,
           ...(opts.type ? [opts.type] : []),
-        );
-        const labelNames = new Map<string, string>(db.all('SELECT id, name FROM association_labels WHERE location_id = ?', loc).map((l) => [l.id, l.name]));
+        ));
+        const labelNames = new Map<string, string>((await db.all('SELECT id, name FROM association_labels WHERE location_id = ?', loc)).map((l) => [l.id, l.name]));
         const out: Linked[] = [];
         for (const r of rows) {
           const other: Ref = r.a_type === ref.type && r.a_id === ref.id ? { type: r.b_type, id: r.b_id } : { type: r.a_type, id: r.a_id };
-          const info = type(loc, other.type)?.get(loc, other.id);
+          const info = (await (await type(loc, other.type))?.get(loc, other.id));
           if (!info) continue;
           const labels = (JSON.parse(r.labels || '[]') as string[]).filter((l) => labelNames.has(l)).map((l) => ({ id: l, name: labelNames.get(l)! }));
           if (opts.label && !labels.some((l) => l.id === opts.label || l.name.toLowerCase() === opts.label!.toLowerCase())) continue;
@@ -223,8 +244,8 @@ export const associationsModule: Module = {
         }
         return out;
       },
-      ids(loc, ref, t) {
-        return db
+      async ids(loc, ref, t) {
+        return (await db
           .all(
             `SELECT CASE WHEN a_type = ? AND a_id = ? THEN b_id ELSE a_id END AS id FROM associations
              WHERE location_id = ? AND ((a_type = ? AND a_id = ? AND b_type = ?) OR (b_type = ? AND b_id = ? AND a_type = ?))`,
@@ -237,11 +258,11 @@ export const associationsModule: Module = {
             ref.type,
             ref.id,
             t,
-          )
+          ))
           .map((r) => r.id);
       },
-      primary(loc, from, t) {
-        return db.get(
+      async primary(loc, from, t) {
+        return (await db.get(
           `SELECT CASE WHEN a_id = ? THEN b_id ELSE a_id END AS id FROM associations
            WHERE location_id = ? AND primary_of = ? AND ((a_id = ? AND a_type = ? AND b_type = ?) OR (b_id = ? AND b_type = ? AND a_type = ?))`,
           from.id,
@@ -253,13 +274,13 @@ export const associationsModule: Module = {
           from.id,
           from.type,
           t,
-        )?.id;
+        ))?.id;
       },
       setPrimary,
-      removeAll(ref) {
-        return db.run('DELETE FROM associations WHERE (a_type = ? AND a_id = ?) OR (b_type = ? AND b_id = ?)', ref.type, ref.id, ref.type, ref.id).changes;
+      async removeAll(ref) {
+        return (await db.run('DELETE FROM associations WHERE (a_type = ? AND a_id = ?) OR (b_type = ? AND b_id = ?)', ref.type, ref.id, ref.type, ref.id)).changes;
       },
-      labels: (loc, t1, t2) => (t1 && t2 ? labelRows(loc, t1, t2) : db.all('SELECT id, name, a_type, b_type FROM association_labels WHERE location_id = ? ORDER BY a_type, b_type, name', loc)) as any,
+      labels: async (loc, t1, t2) => (t1 && t2 ? (await labelRows(loc, t1, t2)) : (await db.all('SELECT id, name, a_type, b_type FROM association_labels WHERE location_id = ? ORDER BY a_type, b_type, name', loc))) as any,
       onChange: (fn) => void listeners.push(fn),
       cascade,
     };
@@ -268,17 +289,17 @@ export const associationsModule: Module = {
     // --- built-in record types ----------------------------------------------------------------
     service.registerType({
       type: 'contact',
-      label: 'Kontakt',
-      plural: 'Kontakte',
+      label: 'Contact',
+      plural: 'Contacts',
       icon: 'contact',
       table: 'contacts',
-      get: (loc, rid) => {
-        const c = db.get('SELECT id, first_name, last_name, email, phone FROM contacts WHERE id = ? AND location_id = ?', rid, loc);
+      get: async (loc, rid) => {
+        const c = (await db.get('SELECT id, first_name, last_name, email, phone FROM contacts WHERE id = ? AND location_id = ?', rid, loc));
         return c ? { id: c.id, name: contactName(c), sub: c.email || c.phone || '', link: `contacts/${c.id}` } : undefined;
       },
-      search: (loc, q, limit) =>
-        db
-          .all(`SELECT id, first_name, last_name, email, phone FROM contacts WHERE location_id = ? AND (first_name || ' ' || last_name || ' ' || email || ' ' || phone) LIKE ? ORDER BY first_name LIMIT ?`, loc, `%${q}%`, limit)
+      search: async (loc, q, limit) =>
+        (await db
+          .all(`SELECT id, first_name, last_name, email, phone FROM contacts WHERE location_id = ? AND (first_name || ' ' || last_name || ' ' || email || ' ' || phone) LIKE ? ORDER BY first_name LIMIT ?`, loc, `%${q}%`, limit))
           .map((c) => ({ id: c.id, name: contactName(c), sub: c.email || c.phone || '' })),
     });
     service.registerType({
@@ -287,22 +308,22 @@ export const associationsModule: Module = {
       plural: 'Deals',
       icon: 'deal',
       table: 'opportunities',
-      get: (loc, rid) => {
-        const o = db.get('SELECT o.id, o.name, o.value, o.status, o.pipeline_id, p.name AS pipeline FROM opportunities o JOIN pipelines p ON p.id = o.pipeline_id WHERE o.id = ? AND o.location_id = ?', rid, loc);
+      get: async (loc, rid) => {
+        const o = (await db.get('SELECT o.id, o.name, o.value, o.status, o.pipeline_id, p.name AS pipeline FROM opportunities o JOIN pipelines p ON p.id = o.pipeline_id WHERE o.id = ? AND o.location_id = ?', rid, loc));
         const status: Record<string, string> = { open: 'offen', won: 'gewonnen', lost: 'verloren', abandoned: 'aufgegeben' };
         return o ? { id: o.id, name: o.name, sub: `${o.pipeline} · ${new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(o.value || 0)} · ${status[o.status] ?? o.status}`, link: `opportunities?pipeline=${o.pipeline_id}` } : undefined;
       },
-      search: (loc, q, limit) => db.all('SELECT id, name, value FROM opportunities WHERE location_id = ? AND name LIKE ? ORDER BY updated_at DESC LIMIT ?', loc, `%${q}%`, limit).map((o) => ({ id: o.id, name: o.name, sub: `${o.value} €` })),
+      search: async (loc, q, limit) => (await db.all('SELECT id, name, value FROM opportunities WHERE location_id = ? AND name LIKE ? ORDER BY updated_at DESC LIMIT ?', loc, `%${q}%`, limit)).map((o) => ({ id: o.id, name: o.name, sub: `${o.value} €` })),
     });
     service.registerType({
       type: 'task',
-      label: 'Aufgabe',
-      plural: 'Aufgaben',
+      label: 'Task',
+      plural: 'Tasks',
       icon: 'tasks',
       table: 'tasks',
-      get: (loc, rid) => {
-        const t = db.get('SELECT id, title, due_at, done FROM tasks WHERE id = ? AND location_id = ?', rid, loc);
-        return t ? { id: t.id, name: t.title, sub: t.done ? 'erledigt' : t.due_at ? `fällig ${t.due_at.slice(0, 10)}` : 'offen', link: 'tasks' } : undefined;
+      get: async (loc, rid) => {
+        const t = (await db.get('SELECT id, title, due_at, done FROM tasks WHERE id = ? AND location_id = ?', rid, loc));
+        return t ? { id: t.id, name: t.title, sub: t.done ? 'erledigt' : t.due_at ? `due ${t.due_at.slice(0, 10)}` : 'offen', link: 'tasks' } : undefined;
       },
     });
 
@@ -314,52 +335,52 @@ export const associationsModule: Module = {
     };
     const typeOut = (t: AssocType) => ({ type: t.type, label: t.label, plural: t.plural, icon: t.icon ?? 'link', searchable: !!t.search });
 
-    router.get('/api/associations/types', 'location', (ctx) => types(ctx.locationId).map(typeOut));
-    router.get('/api/associations', 'location', (ctx) => {
+    router.get('/api/associations/types', 'location', async (ctx) => (await types(ctx.locationId)).map(typeOut));
+    router.get('/api/associations', 'location', async (ctx) => {
       const r = ref(ctx.query.get('type'), ctx.query.get('id'), 'Datensatz');
-      if (!type(ctx.locationId, r.type)) throw bad('Unbekannter Objekttyp');
+      if (!(await type(ctx.locationId, r.type))) throw bad('Unbekannter Objekttyp');
       return service.list(ctx.locationId, r, { type: ctx.query.get('to_type') || undefined, label: ctx.query.get('label') || undefined });
     });
-    router.get('/api/associations/search', 'location', (ctx) => {
-      const t = type(ctx.locationId, String(ctx.query.get('type') ?? ''));
+    router.get('/api/associations/search', 'location', async (ctx) => {
+      const t = (await type(ctx.locationId, String(ctx.query.get('type') ?? '')));
       if (!t) throw bad('Unbekannter Objekttyp');
       if (!t.search) return [];
       return t.search(ctx.locationId, String(ctx.query.get('q') ?? '').slice(0, 100), Math.min(Number(ctx.query.get('limit')) || 10, 50));
     });
-    router.post('/api/associations', 'location', (ctx) => {
+    router.post('/api/associations', 'location', async (ctx) => {
       const a = ref(ctx.body.from_type, ctx.body.from_id, 'Von');
       const b = ref(ctx.body.to_type, ctx.body.to_id, 'Zu');
       const labels = Array.isArray(ctx.body.labels) ? ctx.body.labels.map(String) : ctx.body.label ? [String(ctx.body.label)] : undefined;
-      const row = service.link(ctx.locationId, a, b, { labels, primary: !!ctx.body.primary });
+      const row = (await service.link(ctx.locationId, a, b, { labels, primary: !!ctx.body.primary }));
       return { ...row, labels: row.labels };
     });
-    const byId = (loc: string, aid: string) => {
-      const r = parseJson(db.get('SELECT * FROM associations WHERE id = ? AND location_id = ?', aid, loc), ['labels']);
-      if (!r) throw notFound('Verknüpfung nicht gefunden');
+    const byId = async (loc: string, aid: string) => {
+      const r = parseJson((await db.get('SELECT * FROM associations WHERE id = ? AND location_id = ?', aid, loc)), ['labels']);
+      if (!r) throw notFound('Link not found');
       return r;
     };
-    router.patch('/api/associations/:id', 'location', (ctx) => {
-      const r = byId(ctx.locationId, ctx.params.id);
+    router.patch('/api/associations/:id', 'location', async (ctx) => {
+      const r = (await byId(ctx.locationId, ctx.params.id));
       const a = { type: r.a_type, id: r.a_id };
       const b = { type: r.b_type, id: r.b_id };
       if (Array.isArray(ctx.body.labels)) {
-        const ids = resolveLabels(ctx.locationId, a, b, ctx.body.labels.map(String));
-        db.run('UPDATE associations SET labels = ? WHERE id = ?', JSON.stringify(ids), r.id);
+        const ids = await resolveLabels(ctx.locationId, a, b, ctx.body.labels.map(String));
+        await db.run('UPDATE associations SET labels = ? WHERE id = ?', JSON.stringify(ids), r.id);
       }
       if (ctx.body.primary_for !== undefined) {
         const pf = String(ctx.body.primary_for ?? '');
         if (!pf) {
-          db.run(`UPDATE associations SET primary_of = '' WHERE id = ?`, r.id);
-          notify({ kind: 'updated', locationId: ctx.locationId, a, b, primaryOf: '' });
-        } else if (pf === a.id) setPrimary(ctx.locationId, a, b);
-        else if (pf === b.id) setPrimary(ctx.locationId, b, a);
-        else throw bad('primary_for muss eine der beiden IDs sein');
+          await db.run(`UPDATE associations SET primary_of = '' WHERE id = ?`, r.id);
+          await notify({ kind: 'updated', locationId: ctx.locationId, a, b, primaryOf: '' });
+        } else if (pf === a.id) await setPrimary(ctx.locationId, a, b);
+        else if (pf === b.id) await setPrimary(ctx.locationId, b, a);
+        else throw bad('primary_for must be one of the two IDs');
       }
       return byId(ctx.locationId, r.id);
     });
-    router.delete('/api/associations/:id', 'location', (ctx) => {
-      const r = byId(ctx.locationId, ctx.params.id);
-      service.unlink(ctx.locationId, { type: r.a_type, id: r.a_id }, { type: r.b_type, id: r.b_id });
+    router.delete('/api/associations/:id', 'location', async (ctx) => {
+      const r = (await byId(ctx.locationId, ctx.params.id));
+      await service.unlink(ctx.locationId, { type: r.a_type, id: r.a_id }, { type: r.b_type, id: r.b_id });
       return { ok: true };
     });
 
@@ -369,31 +390,31 @@ export const associationsModule: Module = {
       const t2 = ctx.query.get('b_type');
       return service.labels(ctx.locationId, t1 || undefined, t2 || undefined);
     });
-    router.post('/api/association-labels', 'location', (ctx) => {
+    router.post('/api/association-labels', 'location', async (ctx) => {
       const t1 = str(ctx.body.a_type, 'Typ 1', { required: true, max: 60 });
       const t2 = str(ctx.body.b_type, 'Typ 2', { required: true, max: 60 });
-      if (!type(ctx.locationId, t1) || !type(ctx.locationId, t2)) throw bad('Unbekannter Objekttyp');
+      if (!(await type(ctx.locationId, t1)) || !(await type(ctx.locationId, t2))) throw bad('Unbekannter Objekttyp');
       const name = str(ctx.body.name, 'Name', { required: true, max: 60 });
       const [x, y] = pairTypes(t1, t2);
-      if (db.get('SELECT id FROM association_labels WHERE location_id = ? AND a_type = ? AND b_type = ? AND lower(name) = lower(?)', ctx.locationId, x, y, name)) throw bad('Label existiert schon');
+      if ((await db.get('SELECT id FROM association_labels WHERE location_id = ? AND a_type = ? AND b_type = ? AND lower(name) = lower(?)', ctx.locationId, x, y, name))) throw bad('Label existiert schon');
       const row = { id: id(), location_id: ctx.locationId, a_type: x, b_type: y, name, created_at: now() };
-      db.insert('association_labels', row);
+      await db.insert('association_labels', row);
       return row;
     });
-    router.patch('/api/association-labels/:id', 'location', (ctx) => {
+    router.patch('/api/association-labels/:id', 'location', async (ctx) => {
       const name = str(ctx.body.name, 'Name', { required: true, max: 60 });
-      if (!db.update('association_labels', ctx.params.id, { name }, ctx.locationId)) throw notFound();
-      return db.get('SELECT * FROM association_labels WHERE id = ?', ctx.params.id);
+      if (!(await db.update('association_labels', ctx.params.id, { name }, ctx.locationId))) throw notFound();
+      return (await db.get('SELECT * FROM association_labels WHERE id = ?', ctx.params.id));
     });
-    router.delete('/api/association-labels/:id', 'location', (ctx) => {
-      const l = db.get('SELECT * FROM association_labels WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/association-labels/:id', 'location', async (ctx) => {
+      const l = (await db.get('SELECT * FROM association_labels WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!l) throw notFound();
-      db.tx(() => {
+      await db.tx(async () => {
         // Drop the label from every association that carries it.
-        for (const r of parseRows(db.all(`SELECT id, labels FROM associations WHERE location_id = ? AND labels LIKE ?`, l.location_id, `%${l.id}%`), ['labels'])) {
-          db.run('UPDATE associations SET labels = ? WHERE id = ?', JSON.stringify((r.labels as string[]).filter((x) => x !== l.id)), r.id);
+        for (const r of parseRows((await db.all(`SELECT id, labels FROM associations WHERE location_id = ? AND labels LIKE ?`, l.location_id, `%${l.id}%`)), ['labels'])) {
+          await db.run('UPDATE associations SET labels = ? WHERE id = ?', JSON.stringify((r.labels as string[]).filter((x) => x !== l.id)), r.id);
         }
-        db.run('DELETE FROM association_labels WHERE id = ?', l.id);
+        await db.run('DELETE FROM association_labels WHERE id = ?', l.id);
       });
       return { ok: true };
     });

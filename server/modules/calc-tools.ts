@@ -28,7 +28,7 @@ matrix {customers[], columns: price|factor|plan, prices[], factors[], plan_index
 The full schema with all defaults is at GET /api/calc/schema.`;
 
 const HINT =
-  'Use this when someone asks about prices, profit, margin, break-even, customer value, costs, tax or “what is left?”. In the answer name the key figures (revenue, net profit, break-even) AND the assumptions they rest on, and note: “Estimate, not tax advice”. Ask if price or customer count is missing instead of guessing.';
+  'Use this when someone asks about prices, profit, margin, break-even, customer value, costs, tax or “what’s left?”. In your reply, state the key figures (revenue, net profit, break-even point) AND the assumptions on which they are based, and note: “This is an estimate, not tax advice”. Ask whether the price or customer numbers are missing rather than making an educated guess.';
 
 const PRESET_KEYS = PRESETS.map((p) => p.key);
 const PRESET_DOC = `Template (preset): ${PRESETS.map((p) => `${p.key} = ${p.name}`).join('; ')}.`;
@@ -93,7 +93,7 @@ export const CALC_TOOLS: Tool[] = [
   {
     name: 'ghl_calc_scenarios_list',
     title: 'Profit calculator: scenarios',
-    description: 'Saved profit-calculator scenarios (name, note, key figures such as net profit per month, break-even, LTV/CAC) and the templates (preset) that ghl_calc_run starts from.',
+    description: 'Saved profit calculator scenarios (name, note, key figures such as net profit per month, break-even, LTV/CAC) and the templates (presets) that ghl_calc_run uses as a starting point.',
     inputSchema: obj({ ...LOC }, ['location_id']),
     annotations: RO,
     run: async (call, a) => {
@@ -136,8 +136,8 @@ export const CALC_TOOLS: Tool[] = [
   {
     name: 'ghl_calc_scenario_save',
     title: 'Profit calculator: save scenario',
-    description: `Saves a scenario in the sub-account’s profit calculator (new) or updates an existing one (scenario_id: name, note and/or input = partial input over the saved state). Without preset/input, new scenarios start from the defaults. ${PRESET_DOC} ${INPUT_DOC}`,
-    inputSchema: obj({ ...LOC, scenario_id: { type: 'string', description: 'Update an existing scenario instead of creating one' }, name: { type: 'string', description: 'Name (at most 80 characters)' }, note: { type: 'string' }, preset: common.preset, input: common.input }, ['location_id']),
+    description: `Saves a scenario in the sub-account’s profit calculator (new) or updates an existing one (scenario_id: name, note and/or input = partial input over the saved state). Without a preset or input, new scenarios start with the default settings. ${PRESET_DOC} ${INPUT_DOC}`,
+    inputSchema: obj({ ...LOC, scenario_id: { type: 'string', description: 'Update an existing scenario instead of creating one' }, name: { type: 'string', description: 'Name (up to 80 characters)' }, note: { type: 'string' }, preset: common.preset, input: common.input }, ['location_id']),
     annotations: W,
     run: async (call, a) => {
       const body = { name: a.name, note: a.note, preset: a.preset, input: a.input };
@@ -158,13 +158,13 @@ export const calcToolsModule: Module = {
     // --- native app (bearer ghm_…): the same answers, read-only ------------------------------------------------------
     const loc = (ctx: any) => bodyLocation(app, ctx, ctx.query.get('location') ?? ctx.body?.location_id);
 
-    router.get('/api/mobile/calc/scenarios', 'user', (ctx) => {
-      const l = loc(ctx);
-      // Same rights as the web app: the area "Rechnungen & Produkte" and the SaaS plan.
-      checkArea(app, ctx, l.id, 'payments');
+    router.get('/api/mobile/calc/scenarios', 'user', async (ctx) => {
+      const l = (await loc(ctx));
+      // Same rights as the web app: the area "Invoices & Products" and the SaaS plan.
+      await checkArea(app, ctx, l.id, 'payments');
       return {
         location_id: l.id,
-        scenarios: (app.services.calc.scenarios(l.id) as any[]).map((s) => ({
+        scenarios: ((await app.services.calc.scenarios(l.id)) as any[]).map((s) => ({
           id: s.id,
           name: s.name,
           note: s.note,
@@ -178,12 +178,12 @@ export const calcToolsModule: Module = {
         })),
       };
     });
-    router.post('/api/mobile/calc/scenarios/:id/run', 'user', (ctx) => {
+    router.post('/api/mobile/calc/scenarios/:id/run', 'user', async (ctx) => {
       // A calculation changes nothing: no audit entry.
       ctx.skipAfterWrite = true;
-      const l = loc(ctx);
-      checkArea(app, ctx, l.id, 'payments');
-      return app.services.calc.run(l.id, ctx.params.id, { customers: ctx.body?.customers, input: ctx.body?.input, sensitivity: ctx.body?.sensitivity !== false });
+      const l = (await loc(ctx));
+      await checkArea(app, ctx, l.id, 'payments');
+      return (await app.services.calc.run(l.id, ctx.params.id, { customers: ctx.body?.customers, input: ctx.body?.input, sensitivity: ctx.body?.sensitivity !== false }));
     });
   },
 };

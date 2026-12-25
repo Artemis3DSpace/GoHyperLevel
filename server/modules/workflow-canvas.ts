@@ -16,12 +16,12 @@ export const workflowCanvasModule: Module = {
   register(app) {
     app.router.wrappers.push((route: Route, next: Handler): Handler => {
       if (!ROUTES.has(`${route.method} ${route.pattern}`)) return next;
-      return (ctx) => {
+      return async (ctx) => {
         const settings = ctx.body?.settings;
         if (settings && typeof settings === 'object' && !Array.isArray(settings) && 'layout' in settings) {
           let steps: unknown = ctx.body.steps;
           if (!Array.isArray(steps) && ctx.params.id) {
-            const row = app.db.get<{ steps: string }>('SELECT steps FROM workflows WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+            const row = (await app.db.get<{ steps: string }>('SELECT steps FROM workflows WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
             steps = row ? JSON.parse(row.steps || '[]') : undefined;
           }
           ctx.body.settings = { ...settings, layout: cleanLayout(settings.layout, Array.isArray(steps) ? layoutKeys(steps) : undefined) };

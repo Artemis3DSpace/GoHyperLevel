@@ -33,14 +33,14 @@ export function mailboxManageable(who: Who, mb: Pick<MailboxRow, 'scope' | 'loca
 const COLS = ['folders', 'rules', 'state', 'push', 'last_result'];
 
 /** Every mailbox this caller may see in the current sub-account (any access level). */
-export function visibleMailboxes(app: App, who: Who): MailboxRow[] {
-  const rows = app.db.all(`SELECT * FROM mailboxes WHERE (scope = 'location' AND location_id = ?) OR (scope = 'user' AND owner_user_id = ?) ORDER BY created_at`, who.locationId, who.user?.id ?? '');
+export async function visibleMailboxes(app: App, who: Who): Promise<MailboxRow[]> {
+  const rows = (await app.db.all(`SELECT * FROM mailboxes WHERE (scope = 'location' AND location_id = ?) OR (scope = 'user' AND owner_user_id = ?) ORDER BY created_at`, who.locationId, who.user?.id ?? ''));
   return rows.map((r) => parseJson(r, COLS) as MailboxRow).filter((mb) => (mb.scope === 'location' ? true : PERSONAL_VIA.includes(String(who.via ?? ''))));
 }
 
 /** The mailbox with this id if the caller may use it (otherwise undefined – callers answer 404). */
-export function usableMailbox(app: App, who: Who, id: unknown, need: Need = 'read'): MailboxRow | undefined {
+export async function usableMailbox(app: App, who: Who, id: unknown, need: Need = 'read'): Promise<MailboxRow | undefined> {
   if (typeof id !== 'string' || !id) return undefined;
-  const mb = getMailbox(app, id);
+  const mb = (await getMailbox(app, id));
   return mb && mayUseMailbox(who, mb, need) ? mb : undefined;
 }

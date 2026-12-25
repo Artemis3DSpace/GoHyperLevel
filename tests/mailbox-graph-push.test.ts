@@ -12,16 +12,16 @@ let t: T;
 let fake: MailFake;
 let mb = '';
 const HOOK = '/hooks/mailbox/graph';
-const until = async (fn: () => boolean, ms = 3000) => {
+const until = async (fn: () => boolean | Promise<boolean>, ms = 3000) => {
   for (let i = 0; i < ms / 15; i++) {
-    if (fn()) return true;
+    if (await fn()) return true;
     await new Promise((r) => setTimeout(r, 15));
   }
-  return fn();
+  return await fn();
 };
 const post = (path: string, body: unknown, query = '') => t.api.raw(`${path}${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-const notice = (extra: Record<string, unknown> = {}) => ({ value: [{ subscriptionId: box(t, mb).push.id, clientState: clientState(), changeType: 'created', resource: `Users/x/Messages/y`, resourceData: { id: 'y' }, subscriptionExpirationDateTime: new Date().toISOString(), tenantId: 't', ...extra }] });
-const clientState = () => openSecret(t.app, box(t, mb).push.client_state);
+const notice = async (extra: Record<string, unknown> = {}) => ({ value: [{ subscriptionId: (await box(t, mb)).push.id, clientState: (await clientState()), changeType: 'created', resource: `Users/x/Messages/y`, resourceData: { id: 'y' }, subscriptionExpirationDateTime: new Date().toISOString(), tenantId: 't', ...extra }] });
+const clientState = async () => openSecret(t.app, (await box(t, mb)).push.client_state);
 
 beforeAll(async () => {
   // Microsoft only talks to public https addresses.
@@ -37,19 +37,19 @@ afterAll(async () => {
 });
 
 describe('subscription', () => {
-  it('is registered for the whole mailbox with a secret clientState and the two URLs; Graph validated our endpoint', () => {
+  it('is registered for the whole mailbox with a secret clientState and the two URLs; Graph validated our endpoint', async () => {
     const sub = [...fake.ms.subs.values()][0];
     expect(sub).toMatchObject({ resource: 'me/messages', notificationUrl: 'https://crm.example.test/hooks/mailbox/graph', lifecycleNotificationUrl: 'https://crm.example.test/hooks/mailbox/graph/lifecycle' });
     expect(sub.clientState).toHaveLength(32);
-    expect(sub.clientState).toBe(clientState());
+    expect(sub.clientState).toBe((await clientState()));
     expect(Date.parse(sub.expirationDateTime) - Date.now()).toBeLessThanOrEqual(4230 * 60_000);
-    expect(box(t, mb).push).toMatchObject({ kind: 'graph_subscription', id: sub.id });
-    expect(box(t, mb).push.client_state).toMatch(/^v[12]:/);
+    expect((await box(t, mb)).push).toMatchObject({ kind: 'graph_subscription', id: sub.id });
+    expect((await box(t, mb)).push.client_state).toMatch(/^v[12]:/);
   });
 
   it('never shows the clientState', async () => {
     const text = JSON.stringify((await t.api.get('/api/mailboxes')).data) + JSON.stringify((await t.api.get('/api/agency/mailbox-push')).data);
-    expect(text).not.toContain(clientState());
+    expect(text).not.toContain((await clientState()));
     expect(text).not.toMatch(/v[12]:[A-Za-z0-9+/=]{10}/);
     expect((await t.api.get('/api/agency/mailbox-push')).data).toMatchObject({ graph: { ready: true }, active: { graph: 1 } });
   });
@@ -73,9 +73,9 @@ describe('validation handshake', () => {
 
 describe('notifications', () => {
   it('refuses notifications with a wrong or missing clientState, or for an unknown subscription', async () => {
-    expect((await post(HOOK, notice({ clientState: 'falsch' }))).status).toBe(401);
-    expect((await post(HOOK, notice({ clientState: '' }))).status).toBe(401);
-    expect((await post(HOOK, notice({ subscriptionId: 'unbekannt' }))).status).toBe(401);
+    expect((await post(HOOK, (await notice({ clientState: 'falsch' })))).status).toBe(401);
+    expect((await post(HOOK, (await notice({ clientState: '' })))).status).toBe(401);
+    expect((await post(HOOK, (await notice({ subscriptionId: 'unbekannt' })))).status).toBe(401);
     const calls = fake.calls(/delta/).length;
     await new Promise((r) => setTimeout(r, 60));
     expect(fake.calls(/delta/).length).toBe(calls);
@@ -83,67 +83,67 @@ describe('notifications', () => {
 
   it('answers 202 at once and reads the mailbox', async () => {
     fake.graph.add('me', { id: 'n1', from: 'Neu <neu@kunde.example>', subject: 'Per Benachrichtigung' });
-    const r = await post(HOOK, notice());
+    const r = await post(HOOK, (await notice()));
     expect(r.status).toBe(202);
     expect(await r.json()).toEqual({ ok: true, accepted: 1 });
-    expect(await until(() => msgs(t, 'subject = ?', 'Per Benachrichtigung').length === 1)).toBe(true);
+    expect(await until(async () => (await msgs(t, 'subject = ?', 'Per Benachrichtigung')).length === 1)).toBe(true);
   });
 
   it('a batch with one good and one forged notification still processes the good one', async () => {
     fake.graph.add('me', { id: 'n2', from: 'Zwei <zwei@kunde.example>', subject: 'Gemischte Meldung' });
-    const good = notice().value[0];
+    const good = (await notice()).value[0];
     const r = await post(HOOK, { value: [{ ...good, clientState: 'falsch' }, good] });
     expect(r.status).toBe(202);
-    expect(await until(() => msgs(t, 'subject = ?', 'Gemischte Meldung').length === 1)).toBe(true);
+    expect(await until(async () => (await msgs(t, 'subject = ?', 'Gemischte Meldung')).length === 1)).toBe(true);
   });
 
   it('lifecycle: "missed" reads the mailbox, "reauthorizationRequired" renews, "subscriptionRemoved" subscribes again', async () => {
     fake.graph.add('me', { id: 'n3', from: 'Drei <drei@kunde.example>', subject: 'Nach Missed' });
-    const lc = (event: string) => post(`${HOOK}/lifecycle`, { value: [{ subscriptionId: box(t, mb).push.id, clientState: clientState(), lifecycleEvent: event, resource: 'x' }] });
+    const lc = async (event: string) => post(`${HOOK}/lifecycle`, { value: [{ subscriptionId: (await box(t, mb)).push.id, clientState: (await clientState()), lifecycleEvent: event, resource: 'x' }] });
     expect((await lc('missed')).status).toBe(202);
-    expect(await until(() => msgs(t, 'subject = ?', 'Nach Missed').length === 1)).toBe(true);
+    expect(await until(async () => (await msgs(t, 'subject = ?', 'Nach Missed')).length === 1)).toBe(true);
     const patches = fake.calls(/subscriptions\//, 'PATCH').length;
     expect((await lc('reauthorizationRequired')).status).toBe(202);
     expect(await until(() => fake.calls(/subscriptions\//, 'PATCH').length === patches + 1)).toBe(true);
-    const oldId = box(t, mb).push.id;
+    const oldId = (await box(t, mb)).push.id;
     expect((await lc('subscriptionRemoved')).status).toBe(202);
-    expect(await until(() => !!box(t, mb).push.id && box(t, mb).push.id !== oldId)).toBe(true);
-    expect(fake.ms.subs.has(box(t, mb).push.id)).toBe(true);
+    expect(await until(async () => !!(await box(t, mb)).push.id && (await box(t, mb)).push.id !== oldId)).toBe(true);
+    expect(fake.ms.subs.has((await box(t, mb)).push.id)).toBe(true);
   });
 });
 
 describe('renewal and fallback', () => {
   it('renews a subscription that runs out within a day; recreates it when Graph forgot it', async () => {
-    t.app.db.run(`UPDATE mailboxes SET push = json_set(push, '$.expires_at', ?) WHERE id = ?`, new Date(Date.now() + 3600_000).toISOString(), mb);
-    const id = box(t, mb).push.id;
+    await t.app.db.run(`UPDATE mailboxes SET push = json_set(push, '$.expires_at', ?) WHERE id = ?`, new Date(Date.now() + 3600_000).toISOString(), mb);
+    const id = (await box(t, mb)).push.id;
     const before = fake.ms.subs.get(id)!.expirationDateTime;
     await t.app.services.mailboxPush.renewDue();
     expect(fake.ms.subs.get(id)!.expirationDateTime >= before).toBe(true);
-    expect(Date.parse(box(t, mb).push.expires_at)).toBeGreaterThan(Date.now() + 24 * 3600_000);
+    expect(Date.parse((await box(t, mb)).push.expires_at)).toBeGreaterThan(Date.now() + 24 * 3600_000);
     // Graph lost it.
     fake.ms.subs.delete(id);
-    t.app.db.run(`UPDATE mailboxes SET push = json_set(push, '$.expires_at', ?) WHERE id = ?`, new Date(Date.now() + 3600_000).toISOString(), mb);
+    await t.app.db.run(`UPDATE mailboxes SET push = json_set(push, '$.expires_at', ?) WHERE id = ?`, new Date(Date.now() + 3600_000).toISOString(), mb);
     await t.app.services.mailboxPush.renewDue();
-    expect(box(t, mb).push.id).not.toBe(id);
-    expect(fake.ms.subs.has(box(t, mb).push.id)).toBe(true);
+    expect((await box(t, mb)).push.id).not.toBe(id);
+    expect(fake.ms.subs.has((await box(t, mb)).push.id)).toBe(true);
   });
 
   it('falls back to polling – and says why – when Graph cannot reach the endpoint', async () => {
     fake.ms.selfUrl = 'http://127.0.0.1:1';
     const r = await t.api.post(`/api/mailboxes/${mb}/push`, {});
     expect(r.status).toBe(409);
-    expect(box(t, mb).push.error).toMatch(/Subscription validation request failed/);
+    expect((await box(t, mb)).push.error).toMatch(/Subscription validation request failed/);
     expect((await t.api.get('/api/mailboxes')).data.mailboxes[0].push).toMatchObject({ active: false, error: expect.stringContaining('validation') });
     fake.ms.selfUrl = t.base;
     fake.graph.add('me', { id: 'n4', from: 'Vier <vier@kunde.example>', subject: 'Nur Abruf' });
-    t.app.db.run('UPDATE mailboxes SET next_sync_at = ?, sync_due = 0 WHERE id = ?', new Date(Date.now() - 1000).toISOString(), mb);
+    await t.app.db.run('UPDATE mailboxes SET next_sync_at = ?, sync_due = 0 WHERE id = ?', new Date(Date.now() - 1000).toISOString(), mb);
     await t.app.tick();
-    expect(msgs(t, 'subject = ?', 'Nur Abruf')).toHaveLength(1);
+    expect((await msgs(t, 'subject = ?', 'Nur Abruf'))).toHaveLength(1);
   });
 
   it('disconnecting removes the subscription at Microsoft', async () => {
     expect((await t.api.post(`/api/mailboxes/${mb}/push`, {})).status).toBe(200);
-    const id = box(t, mb).push.id;
+    const id = (await box(t, mb)).push.id;
     expect(fake.ms.subs.has(id)).toBe(true);
     expect((await t.api.del(`/api/mailboxes/${mb}`)).data).toMatchObject({ ok: true, revoked: false });
     expect(fake.ms.subs.has(id)).toBe(false);

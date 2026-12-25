@@ -111,7 +111,7 @@ describe('localisation regression routes (P1)', () => {
 
     const inv = read('web/src/pages/InvoiceSettings.tsx');
     expect(inv).toContain('Required for reverse charge and intra-community supplies');
-    expect(inv).toContain('Finalised invoices and their XRechnung');
+    expect(inv).toContain('Finalised invoices and their e-invoice XML or PDF are archived immutably');
     expect(inv).not.toMatch(/Steuerschuldner ist der Empfänger/);
   });
 
@@ -157,8 +157,8 @@ describe('localisation regression routes (owner-approved Academy)', () => {
     expect(ho).not.toMatch(/Online-Zahlung|Google-Bewertungen|Kein Umzug aus HubSpot|Offene Punkte|Dieser Sub-Account/);
 
     const hb = read('web/src/tour/handbook.en.ts');
-    expect(hb).toContain("'Werkstatt: Wünsche bauen lassen': 'Workshop: have wishes built'");
-    expect(hb).not.toMatch(/'Werkstatt: Wünsche bauen lassen': 'Werkstatt:/);
+    expect(hb).toContain("'Workshop: Bringing your ideas to life': 'Workshop: Bringing your ideas to life'");
+    expect(hb).not.toMatch(/'Workshop: Bringing your ideas to life': 'Werkstatt:/);
 
     const ac = read('web/src/i18n/en/academy.ts');
     expect(ac).toContain("Start: 'Start'");

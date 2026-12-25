@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { bad, notFound } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -95,272 +96,275 @@ export const communityGamifyModule: Module = {
     const { db, router } = app;
     const ui = communityUi(app);
     ui.head.push(() => CSS);
-    const mustGroup = (loc: string, gid: string) => {
-      const g = getGroup(app, loc, gid);
-      if (!g) throw notFound('Gruppe nicht gefunden');
+    const mustGroup = async (loc: string, gid: string) => {
+      const g = (await getGroup(app, loc, gid));
+      if (!g) throw notFound('Group not found');
       return g as unknown as { id: string; location_id: string; name: string; [k: string]: any };
     };
-    const badgeOut = (b: any) => ({ ...b, awarded: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_badge_awards WHERE badge_id = ?', b.id)!.n });
-    const mustBadge = (loc: string, bid: string) => {
-      const b = badgeById(app, loc, bid);
-      if (!b) throw notFound('Abzeichen nicht gefunden');
+    const badgeOut = async (b: any) => ({ ...b, awarded: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_badge_awards WHERE badge_id = ?', b.id))!.n });
+    const mustBadge = async (loc: string, bid: string) => {
+      const b = (await badgeById(app, loc, bid));
+      if (!b) throw notFound('Badge not found');
       return b;
     };
 
     // --- points for finished courses --------------------------------------------------------------------------------------------
-    app.events.on('course.completed', (e) => {
+    app.events.on('course.completed', async (e) => {
       const contactId = String(e.data.contactId ?? '');
       const courseId = String(e.data.courseId ?? '');
       if (!contactId || !courseId) return;
-      for (const g of db.all<any>(`SELECT g.* FROM community_groups g JOIN community_members m ON m.group_id = g.id AND m.contact_id = ? AND m.banned_at IS NULL WHERE g.location_id = ? AND g.status = 'active'`, contactId, e.locationId)) {
-        const pts = extOf(app, g.id).points.course;
-        if (pts && !db.get(`SELECT 1 FROM community_points WHERE group_id = ? AND contact_id = ? AND reason = 'course' AND target_id = ?`, g.id, contactId, courseId)) award(app, g, contactId, pts, 'course', courseId);
-        evaluateBadges(app, g, contactId);
+      for (const g of (await db.all<any>(`SELECT g.* FROM community_groups g JOIN community_members m ON m.group_id = g.id AND m.contact_id = ? AND m.banned_at IS NULL WHERE g.location_id = ? AND g.status = 'active'`, contactId, e.locationId))) {
+        const pts = (await extOf(app, g.id)).points.course;
+        if (pts && !(await db.get(`SELECT 1 FROM community_points WHERE group_id = ? AND contact_id = ? AND reason = 'course' AND target_id = ?`, g.id, contactId, courseId))) await award(app, g, contactId, pts, 'course', courseId);
+        await evaluateBadges(app, g, contactId);
       }
     });
     // Badges by rule: when something happens that moves a counter.
-    const recheck = (e: { locationId: string; data: Record<string, any> }) => {
-      const g = e.data.groupId ? getGroup(app, e.locationId, String(e.data.groupId)) : undefined;
-      if (g && e.data.contactId) evaluateBadges(app, g, String(e.data.contactId));
+    const recheck = async (e: { locationId: string; data: Record<string, any> }) => {
+      const g = e.data.groupId ? (await getGroup(app, e.locationId, String(e.data.groupId))) : undefined;
+      if (g && e.data.contactId) await evaluateBadges(app, g, String(e.data.contactId));
     };
     for (const t of ['community.post_created', 'community.level_reached', 'community.challenge_completed', 'community.event_attended']) app.events.on(t, recheck);
 
     // A level that opens something: the member hears about it.
-    app.events.on('community.level_reached', (e) => {
-      const g = e.data.groupId ? getGroup(app, e.locationId, String(e.data.groupId)) : undefined;
+    app.events.on('community.level_reached', async (e) => {
+      const g = e.data.groupId ? (await getGroup(app, e.locationId, String(e.data.groupId))) : undefined;
       if (!g) return;
-      const u = unlocksAt(app, g, Number(e.data.level));
+      const u = (await unlocksAt(app, g, Number(e.data.level)));
       // Courses open with their own message elsewhere; channels and perks are announced here.
       const parts = [...u.channels.map((c) => `Kanal ${c}`), ...u.perks.map((p) => p.title)];
-      if (parts.length) notify(app, g, [String(e.data.contactId)], { kind: 'perk', text: `Neu freigeschaltet: ${parts.join(', ')}` });
+      if (parts.length) await notify(app, g, [String(e.data.contactId)], { kind: 'perk', text: `Neu freigeschaltet: ${parts.join(', ')}` });
     });
 
     // Hourly: the counters that no event moves (comments, likes, days, streaks) and the archive of finished months.
     let last = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - last < 3_600_000) return;
       last = Date.now();
-      archiveMonths(app);
+      await archiveMonths(app);
       const since = new Date(Date.now() - 2 * 864e5).toISOString();
-      for (const g of db.all<any>(`SELECT DISTINCT g.* FROM community_groups g JOIN community_badges b ON b.group_id = g.id WHERE g.status = 'active' AND b.rule NOT LIKE '%"manual"%'`)) {
-        for (const m of db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL AND (last_seen_at >= ? OR joined_at >= ?) LIMIT 5000', g.id, since, since)) evaluateBadges(app, g, m.contact_id);
+      for (const g of (await db.all<any>(`SELECT DISTINCT g.* FROM community_groups g JOIN community_badges b ON b.group_id = g.id WHERE g.status = 'active' AND b.rule NOT LIKE '%"manual"%'`))) {
+        for (const m of (await db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL AND (last_seen_at >= ? OR joined_at >= ?) LIMIT 5000', g.id, since, since))) await evaluateBadges(app, g, m.contact_id);
       }
     });
 
     // --- admin API: badges --------------------------------------------------------------------------------------------------------
-    router.get('/api/community/groups/:id/badges', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      return { rules: RULE_LABELS, badges: badgesOf(app, g.id).map(badgeOut) };
+    router.get('/api/community/groups/:id/badges', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
+      return { rules: RULE_LABELS, badges: (await asyncMap((await badgesOf(app, g.id)), badgeOut)) };
     });
-    router.post('/api/community/groups/:id/badges', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_badges WHERE group_id = ?', g.id)!.n >= 60) throw bad('Es sind höchstens 60 Abzeichen pro Gruppe möglich');
+    router.post('/api/community/groups/:id/badges', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_badges WHERE group_id = ?', g.id))!.n >= 60) throw bad('A maximum of 60 badges are permitted per group');
       const f = cleanBadge(ctx.body);
-      const row = { id: id(), location_id: ctx.locationId, group_id: g.id, description: '', emoji: '🏅', color: '', rule: { type: 'manual', value: 0 }, points: 0, position: db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM community_badges WHERE group_id = ?', g.id)!.n, ...f, created_at: now(), updated_at: now() };
-      db.insert('community_badges', row);
-      return badgeOut(mustBadge(ctx.locationId, row.id));
+      const row = { id: id(), location_id: ctx.locationId, group_id: g.id, description: '', emoji: '🏅', color: '', rule: { type: 'manual', value: 0 }, points: 0, position: (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM community_badges WHERE group_id = ?', g.id))!.n, ...f, created_at: now(), updated_at: now() };
+      await db.insert('community_badges', row);
+      return (await badgeOut((await mustBadge(ctx.locationId, row.id))));
     });
-    router.patch('/api/community/badges/:bid', 'location', (ctx) => {
-      const b = mustBadge(ctx.locationId, ctx.params.bid);
-      db.update('community_badges', b.id, { ...cleanBadge(ctx.body, b), updated_at: now() });
-      return badgeOut(mustBadge(ctx.locationId, b.id));
+    router.patch('/api/community/badges/:bid', 'location', async (ctx) => {
+      const b = (await mustBadge(ctx.locationId, ctx.params.bid));
+      await db.update('community_badges', b.id, { ...cleanBadge(ctx.body, b), updated_at: now() });
+      return (await badgeOut((await mustBadge(ctx.locationId, b.id))));
     });
-    router.delete('/api/community/badges/:bid', 'location', (ctx) => {
-      const b = mustBadge(ctx.locationId, ctx.params.bid);
-      db.run('UPDATE community_challenges SET badge_id = NULL WHERE badge_id = ?', b.id);
-      db.run('DELETE FROM community_badges WHERE id = ?', b.id);
+    router.delete('/api/community/badges/:bid', 'location', async (ctx) => {
+      const b = (await mustBadge(ctx.locationId, ctx.params.bid));
+      await db.run('UPDATE community_challenges SET badge_id = NULL WHERE badge_id = ?', b.id);
+      await db.run('DELETE FROM community_badges WHERE id = ?', b.id);
       return { ok: true };
     });
-    router.get('/api/community/badges/:bid/awards', 'location', (ctx) => {
-      const b = mustBadge(ctx.locationId, ctx.params.bid);
-      return db
-        .all<any>(`SELECT a.contact_id, a.awarded_at, a.awarded_by, a.reason, c.first_name, c.last_name, c.email FROM community_badge_awards a JOIN contacts c ON c.id = a.contact_id WHERE a.badge_id = ? ORDER BY a.awarded_at DESC LIMIT 500`, b.id)
+    router.get('/api/community/badges/:bid/awards', 'location', async (ctx) => {
+      const b = (await mustBadge(ctx.locationId, ctx.params.bid));
+      return (await db
+        .all<any>(`SELECT a.contact_id, a.awarded_at, a.awarded_by, a.reason, c.first_name, c.last_name, c.email FROM community_badge_awards a JOIN contacts c ON c.id = a.contact_id WHERE a.badge_id = ? ORDER BY a.awarded_at DESC LIMIT 500`, b.id))
         .map((r) => ({ contact_id: r.contact_id, name: [r.first_name, r.last_name].filter(Boolean).join(' ') || r.email, awarded_at: r.awarded_at, awarded_by: r.awarded_by, reason: r.reason }));
     });
-    router.post('/api/community/badges/:bid/award', 'location', (ctx) => {
-      const b = mustBadge(ctx.locationId, ctx.params.bid);
-      const g = mustGroup(ctx.locationId, b.group_id);
+    router.post('/api/community/badges/:bid/award', 'location', async (ctx) => {
+      const b = (await mustBadge(ctx.locationId, ctx.params.bid));
+      const g = (await mustGroup(ctx.locationId, b.group_id));
       const cid = String(ctx.body?.contact_id ?? '');
-      if (!getContact(app, ctx.locationId, cid)) throw notFound('Kontakt nicht gefunden');
-      return { awarded: awardBadge(app, g, cid, b, ctx.user?.name ?? 'Team', String(ctx.body?.reason ?? '')) };
+      if (!(await getContact(app, ctx.locationId, cid))) throw notFound('Contact not found');
+      return { awarded: (await awardBadge(app, g, cid, b, ctx.user?.name ?? 'Team', String(ctx.body?.reason ?? ''))) };
     });
-    router.delete('/api/community/badges/:bid/award/:contactId', 'location', (ctx) => {
-      const b = mustBadge(ctx.locationId, ctx.params.bid);
-      return { removed: revokeBadge(app, b, ctx.params.contactId) };
+    router.delete('/api/community/badges/:bid/award/:contactId', 'location', async (ctx) => {
+      const b = (await mustBadge(ctx.locationId, ctx.params.bid));
+      return { removed: (await revokeBadge(app, b, ctx.params.contactId)) };
     });
     /** Checks every member against the rules now (new rules apply to people who qualified earlier). */
-    router.post('/api/community/groups/:id/badges/evaluate', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
+    router.post('/api/community/groups/:id/badges/evaluate', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
       let given = 0;
-      for (const m of db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL LIMIT 20000', g.id)) given += evaluateBadges(app, g, m.contact_id).length;
+      for (const m of (await db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL LIMIT 20000', g.id))) given += (await evaluateBadges(app, g, m.contact_id)).length;
       return { awarded: given };
     });
     /** Points by hand (a bonus or a correction); shows up in the leaderboard and can raise a level. */
-    router.post('/api/community/groups/:id/points', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
+    router.post('/api/community/groups/:id/points', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
       const cid = String(ctx.body?.contact_id ?? '');
       const pts = Math.round(Number(ctx.body?.points));
-      if (!Number.isFinite(pts) || pts === 0 || Math.abs(pts) > 10_000) throw bad('Punkte: eine Zahl zwischen -10000 und 10000 (nicht 0)');
-      if (!db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, cid)) throw notFound('Diese Person ist kein Mitglied der Gruppe');
-      award(app, g, cid, pts, 'manual', String(ctx.body?.reason ?? '').slice(0, 120), ctx.user?.id ?? 'api');
-      return { points: memberPoints(app, g.id, cid) };
+      if (!Number.isFinite(pts) || pts === 0 || Math.abs(pts) > 10_000) throw bad('Points: a number between -10,000 and 10,000 (not 0)');
+      if (!(await db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, cid))) throw notFound('This person is not a member of the group');
+      await award(app, g, cid, pts, 'manual', String(ctx.body?.reason ?? '').slice(0, 120), ctx.user?.id ?? 'api');
+      return { points: (await memberPoints(app, g.id, cid)) };
     });
-    router.get('/api/community/groups/:id/badges/preview', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
+    router.get('/api/community/groups/:id/badges/preview', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
       const type = String(ctx.query.get('type') ?? '') as keyof typeof RULE_LABELS;
       const value = Number(ctx.query.get('value') ?? 0);
       if (!(type in RULE_LABELS) || type === 'manual') throw bad('Regel unbekannt');
       let n = 0;
-      for (const m of db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL LIMIT 5000', g.id)) if (statOf(app, g, m.contact_id, type) >= value) n++;
+      for (const m of (await db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL LIMIT 5000', g.id))) if ((await statOf(app, g, m.contact_id, type)) >= value) n++;
       return { qualifying: n };
     });
 
     // --- admin API: perks and what opens at a level -----------------------------------------------------------------------------
     const perkOut = (p: Perk) => ({ id: p.id, level: p.level, kind: p.kind, title: p.title, body: p.kind === 'file' ? '' : p.body, note: p.note, filename: p.filename, size: p.size, has_file: !!p.file });
-    const mustPerk = (loc: string, pid: string) => {
-      const p = db.get<Perk>('SELECT * FROM community_perks WHERE id = ? AND location_id = ?', pid, loc);
-      if (!p) throw notFound('Vorteil nicht gefunden');
+    const mustPerk = async (loc: string, pid: string) => {
+      const p = (await db.get<Perk>('SELECT * FROM community_perks WHERE id = ? AND location_id = ?', pid, loc));
+      if (!p) throw notFound('Advantage not found');
       return p;
     };
-    router.get('/api/community/groups/:id/perks', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      return { kinds: PERK_KINDS, perks: perksOf(app, g.id).map(perkOut), max_file_bytes: PERK_FILE_MAX };
+    router.get('/api/community/groups/:id/perks', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
+      return { kinds: PERK_KINDS, perks: (await perksOf(app, g.id)).map(perkOut), max_file_bytes: PERK_FILE_MAX };
     });
-    router.post('/api/community/groups/:id/perks', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      if (perksOf(app, g.id).length >= 100) throw bad('Es sind höchstens 100 Vorteile pro Gruppe möglich');
+    router.post('/api/community/groups/:id/perks', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
+      if ((await perksOf(app, g.id)).length >= 100) throw bad('A maximum of 100 benefits per group are permitted');
       const f = cleanPerk(ctx.body, groupSettings(g).levels);
       const row: Perk = { id: id(), location_id: ctx.locationId, group_id: g.id, body: '', note: '', file: '', filename: '', mime: '', size: 0, created_at: now(), ...(f as any) };
       // The file is checked before anything is stored, so a refused file leaves no half-made perk behind.
       const saved = row.kind === 'file' && ctx.body?.file?.data ? savePerkFile(app, row, ctx.body.file.name, ctx.body.file.data) : {};
-      db.insert('community_perks', { ...row, ...saved });
-      return perkOut(mustPerk(ctx.locationId, row.id));
+      await db.insert('community_perks', { ...row, ...saved });
+      return perkOut((await mustPerk(ctx.locationId, row.id)));
     });
-    router.patch('/api/community/perks/:pid', 'location', (ctx) => {
-      const p = mustPerk(ctx.locationId, ctx.params.pid);
-      const g = mustGroup(ctx.locationId, p.group_id);
+    router.patch('/api/community/perks/:pid', 'location', async (ctx) => {
+      const p = (await mustPerk(ctx.locationId, ctx.params.pid));
+      const g = await mustGroup(ctx.locationId, p.group_id);
       const f = cleanPerk(ctx.body, groupSettings(g).levels, p);
       if (f.kind !== p.kind && f.kind !== 'file') removePerkFile(app, p);
-      db.update('community_perks', p.id, f.kind !== p.kind && f.kind !== 'file' ? { ...f, file: '', filename: '', mime: '', size: 0 } : f);
-      return perkOut(mustPerk(ctx.locationId, p.id));
+      await db.update('community_perks', p.id, f.kind !== p.kind && f.kind !== 'file' ? { ...f, file: '', filename: '', mime: '', size: 0 } : f);
+      return perkOut((await mustPerk(ctx.locationId, p.id)));
     });
-    router.put('/api/community/perks/:pid/file', 'location', (ctx) => {
-      const p = mustPerk(ctx.locationId, ctx.params.pid);
-      if (p.kind !== 'file') throw bad('Dieser Vorteil ist kein Download');
+    router.put('/api/community/perks/:pid/file', 'location', async (ctx) => {
+      const p = (await mustPerk(ctx.locationId, ctx.params.pid));
+      if (p.kind !== 'file') throw bad('This benefit does not require a download');
       const saved = savePerkFile(app, p, ctx.body?.name, ctx.body?.data);
       if (p.file && p.file !== saved.file) removePerkFile(app, p);
-      db.update('community_perks', p.id, saved);
-      return perkOut(mustPerk(ctx.locationId, p.id));
+      await db.update('community_perks', p.id, saved);
+      return perkOut((await mustPerk(ctx.locationId, p.id)));
     });
-    router.delete('/api/community/perks/:pid', 'location', (ctx) => {
-      const p = mustPerk(ctx.locationId, ctx.params.pid);
-      removePerkFile(app, p);
-      db.run('DELETE FROM community_perks WHERE id = ?', p.id);
+    router.delete('/api/community/perks/:pid', 'location', async (ctx) => {
+      const p = (await mustPerk(ctx.locationId, ctx.params.pid));
+      await removePerkFile(app, p);
+      await db.run('DELETE FROM community_perks WHERE id = ?', p.id);
       return { ok: true };
     });
 
-    router.get('/api/community/groups/:id/unlocks', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
+    router.get('/api/community/groups/:id/unlocks', 'location', async (ctx) => {
+      const g = await mustGroup(ctx.locationId, ctx.params.id);
       const s = groupSettings(g);
-      return s.levels.map((l, i) => ({ level: i + 1, name: l.name, points: l.points, ...(({ courses, channels, perks }) => ({ courses, channels, perks: perks.map(perkOut) }))(unlocksAt(app, g, i + 1)) }));
+      return asyncMap(s.levels, async (l, i) => {
+        const { courses, channels, perks } = await unlocksAt(app, g, i + 1);
+        return { level: i + 1, name: l.name, points: l.points, courses, channels, perks: perks.map(perkOut) };
+      });
     });
-    router.get('/api/community/groups/:id/channel-rules', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      const rules = new Map(channelRules(app, g.id).map((r) => [r.channel_id, r]));
-      return db.all<any>('SELECT id, name, emoji, category, admin_only FROM community_channels WHERE group_id = ? ORDER BY position, created_at', g.id).map((c) => ({ channel_id: c.id, name: c.name, emoji: c.emoji, category: c.category, admin_only: !!c.admin_only, min_level: rules.get(c.id)?.min_level ?? 1, tier_ids: rules.get(c.id)?.tier_ids ?? [] }));
+    router.get('/api/community/groups/:id/channel-rules', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
+      const rules = new Map((await channelRules(app, g.id)).map((r) => [r.channel_id, r]));
+      return (await db.all<any>('SELECT id, name, emoji, category, admin_only FROM community_channels WHERE group_id = ? ORDER BY position, created_at', g.id)).map((c) => ({ channel_id: c.id, name: c.name, emoji: c.emoji, category: c.category, admin_only: !!c.admin_only, min_level: rules.get(c.id)?.min_level ?? 1, tier_ids: rules.get(c.id)?.tier_ids ?? [] }));
     });
-    router.put('/api/community/channels/:cid/rules', 'location', (ctx) => {
-      const ch = db.get<any>('SELECT * FROM community_channels WHERE id = ? AND location_id = ?', ctx.params.cid, ctx.locationId);
-      if (!ch) throw notFound('Kanal nicht gefunden');
-      const g = mustGroup(ctx.locationId, ch.group_id);
-      const r = cleanRule(app, g, ctx.body);
-      if (r.min_level <= 1 && !r.tier_ids.length) db.run('DELETE FROM community_channel_rules WHERE channel_id = ?', ch.id);
-      else db.run('INSERT INTO community_channel_rules (channel_id, group_id, min_level, tier_ids) VALUES (?, ?, ?, ?) ON CONFLICT(channel_id) DO UPDATE SET min_level = excluded.min_level, tier_ids = excluded.tier_ids', ch.id, g.id, r.min_level, JSON.stringify(r.tier_ids));
+    router.put('/api/community/channels/:cid/rules', 'location', async (ctx) => {
+      const ch = (await db.get<any>('SELECT * FROM community_channels WHERE id = ? AND location_id = ?', ctx.params.cid, ctx.locationId));
+      if (!ch) throw notFound('Channel not found');
+      const g = (await mustGroup(ctx.locationId, ch.group_id));
+      const r = (await cleanRule(app, g, ctx.body));
+      if (r.min_level <= 1 && !r.tier_ids.length) await db.run('DELETE FROM community_channel_rules WHERE channel_id = ?', ch.id);
+      else await db.run('INSERT INTO community_channel_rules (channel_id, group_id, min_level, tier_ids) VALUES (?, ?, ?, ?) ON CONFLICT(channel_id) DO UPDATE SET min_level = excluded.min_level, tier_ids = excluded.tier_ids', ch.id, g.id, r.min_level, JSON.stringify(r.tier_ids));
       return { channel_id: ch.id, ...r };
     });
-    router.get('/api/community/groups/:id/leaderboard/archive', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      return archiveOf(app, g.id).map((a: any) => ({
+    router.get('/api/community/groups/:id/leaderboard/archive', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
+      return (await asyncMap((await archiveOf(app, g.id)), async (a: any) => ({
         month: a.month,
-        rows: (a.rows as { contact_id: string; points: number }[]).map((r, i) => ({ rank: i + 1, ...r, name: db.get<{ display_name: string }>('SELECT display_name FROM community_profiles WHERE location_id = ? AND contact_id = ?', ctx.locationId, r.contact_id)?.display_name ?? '' })),
-      }));
+        rows: (await asyncMap((a.rows as { contact_id: string; points: number }[]), async (r, i) => ({ rank: i + 1, ...r, name: (await db.get<{ display_name: string }>('SELECT display_name FROM community_profiles WHERE location_id = ? AND contact_id = ?', ctx.locationId, r.contact_id))?.display_name ?? '' }))),
+      })));
     });
 
     // --- hook: channels that are still closed to this member ---------------------------------------------------------------------
-    ui.closedChannels.push((g, contactId) => closedByRules(app, g as any, contactId));
+    ui.closedChannels.push(async (g, contactId) => (await closedByRules(app, g as any, contactId)));
 
     // --- member pages -------------------------------------------------------------------------------------------------------------
-    const perkCount = (gid: string) => db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_perks WHERE group_id = ?', gid)!.n + db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_channel_rules WHERE group_id = ? AND min_level > 1', gid)!.n;
-    ui.tabs.push((p, _m, g) => (perkCount(g.id) || groupSettings(g as any).level_unlocks.length ? [{ key: 'perks', href: `${kitOf(app).gHref(p, g)}/perks`, label: '🎁 Vorteile' }] : []));
+    const perkCount = async (gid: string) => (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_perks WHERE group_id = ?', gid))!.n + (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_channel_rules WHERE group_id = ? AND min_level > 1', gid))!.n;
+    ui.tabs.push(async (p, _m, g) => ((await perkCount(g.id)) || groupSettings(g as any).level_unlocks.length ? [{ key: 'perks', href: `${kitOf(app).gHref(p, g)}/perks`, label: '🎁 Vorteile' }] : []));
 
     router.get('/portal/:p/community/g/:group/perks', 'public', (ctx) =>
-      kitOf(app).withGroup(ctx, (p, m, g) => {
+      kitOf(app).withGroup(ctx, async (p, m, g) => {
         const kit = kitOf(app);
         const s = groupSettings(g as any);
-        const mine = memberPoints(app, g.id, m.contact.id);
+        const mine = (await memberPoints(app, g.id, m.contact.id));
         const myLvl = levelFor(mine, s.levels);
         const staff = CAN.moderate(kit.roleOf(g, m.contact.id));
-        const blocks = s.levels
-          .map((l, i) => {
+        const blocks = (await asyncMap(s.levels, async (l, i) => {
             const level = i + 1;
-            const u = unlocksAt(app, g, level);
+            const u = (await unlocksAt(app, g, level));
             if (!u.courses.length && !u.channels.length && !u.perks.length) return '';
             const open = level <= myLvl || staff;
-            const rows = [
-              ...u.courses.map((c) => `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">🎓</span><div class="bd"><strong>Kurs: ${escapeHtml(c)}</strong><div class="muted small">${open ? 'Ist in deinem Kursbereich freigeschaltet.' : 'Öffnet sich automatisch.'}</div></div></div>`),
-              ...u.channels.map((c) => `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">💬</span><div class="bd"><strong>Kanal: ${escapeHtml(c)}</strong><div class="muted small">${open ? 'Du findest ihn im Feed.' : 'Öffnet sich automatisch.'}</div></div></div>`),
-              ...u.perks.map((pk) => {
+            const perkRows = await asyncMap(u.perks, async (pk) => {
                 let body = '';
                 if (open) {
                   if (pk.kind === 'coupon') body = `<div class="cm-code">${escapeHtml(pk.body)}</div>`;
                   else if (pk.kind === 'link') body = `<p style="margin:6px 0 0"><a class="btn" href="${escapeHtml(pk.body)}" target="_blank" rel="noopener noreferrer">Öffnen</a></p>`;
                   else if (pk.kind === 'file') body = pk.file ? `<p style="margin:6px 0 0"><a class="btn" href="${kit.gHref(p, g)}/perks/${encodeURIComponent(pk.id)}/download">Herunterladen${pk.filename ? ` (${escapeHtml(pk.filename)})` : ''}</a></p>` : '';
-                  else body = `<div class="prose small">${kit.renderText(p, pk.body, false)}</div>`;
+                  else body = `<div class="prose small">${await kit.renderText(p, pk.body, false)}</div>`;
                 }
                 return `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">${KIND_ICON[pk.kind] ?? '🎁'}</span><div class="bd"><strong>${escapeHtml(pk.title)}</strong>${pk.note && open ? `<div class="muted small">${escapeHtml(pk.note)}</div>` : ''}${open ? body : `<div class="muted small">🔒 Wird mit Level ${level} freigeschaltet.</div>`}</div></div>`;
-              }),
+              });
+            const rows = [
+              ...u.courses.map((c) => `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">🎓</span><div class="bd"><strong>Kurs: ${escapeHtml(c)}</strong><div class="muted small">${open ? 'Ist in deinem Kursbereich freigeschaltet.' : 'Öffnet sich automatisch.'}</div></div></div>`),
+              ...u.channels.map((c) => `<div class="cm-perk${open ? '' : ' locked'}"><span class="ic">💬</span><div class="bd"><strong>Kanal: ${escapeHtml(c)}</strong><div class="muted small">${open ? 'Du findest ihn im Feed.' : 'Öffnet sich automatisch.'}</div></div></div>`),
+              ...perkRows,
             ].join('');
             return `<section class="cm-box cm-lvl"><h3>${open ? '✅' : '🔒'} ${escapeHtml(l.name)} <small>ab ${l.points} Punkten${open ? '' : ` · noch ${Math.max(0, l.points - mine)}`}</small></h3>${rows}</section>`;
-          })
+          }))
           .join('');
-        return kit.frame(p, m, `Vorteile · ${g.name}`, `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'perks')}<div style="max-width:760px"><p class="muted">Du bist auf Level ${myLvl} mit ${mine} Punkten. Mit jedem Level öffnet sich mehr.</p>${blocks || '<div class="cm-box cm-empty"><p>Hier gibt es noch keine Vorteile.</p></div>'}</div>`);
+        return kit.frame(p, m, `Advantages · ${g.name}`, `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'perks')}<div style="max-width:760px"><p class="muted">Du bist auf Level ${myLvl} mit ${mine} Punkten. Mit jedem Level öffnet sich mehr.</p>${blocks || '<div class="cm-box cm-empty"><p>Hier gibt es noch keine Vorteile.</p></div>'}</div>`);
       }),
     );
     router.get('/portal/:p/community/g/:group/perks/:pid/download', 'public', (ctx) =>
-      kitOf(app).withGroup(ctx, (p, m, g) => {
+      kitOf(app).withGroup(ctx, async (p, m, g) => {
         const kit = kitOf(app);
-        const pk = db.get<Perk>('SELECT * FROM community_perks WHERE id = ? AND group_id = ?', ctx.params.pid, g.id);
-        const lvl = levelFor(memberPoints(app, g.id, m.contact.id), groupSettings(g as any).levels);
-        if (!pk || pk.kind !== 'file' || (lvl < pk.level && !CAN.moderate(kit.roleOf(g, m.contact.id)))) return kit.errorPage(p, m, 'Diese Datei gibt es nicht oder sie ist noch gesperrt.', 404);
-        return perkFileResponse(app, pk) ?? kit.errorPage(p, m, 'Die Datei fehlt.', 404);
+        const pk = (await db.get<Perk>('SELECT * FROM community_perks WHERE id = ? AND group_id = ?', ctx.params.pid, g.id));
+        const lvl = levelFor((await memberPoints(app, g.id, m.contact.id)), groupSettings(g as any).levels);
+        if (!pk || pk.kind !== 'file' || (lvl < pk.level && !CAN.moderate(kit.roleOf(g, m.contact.id)))) return kit.errorPage(p, m, 'This file does not exist or is still locked.', 404);
+        return perkFileResponse(app, pk) ?? kit.errorPage(p, m, 'The file is missing.', 404);
       }),
     );
 
     // Badges on the profile, and what comes next in the side column.
-    ui.profileView.push((_p, _m, groups, them) => {
-      const e = earnedBy(app, groups.map((g) => g.id), them.id);
+    ui.profileView.push(async (_p, _m, groups, them) => {
+      const e = (await earnedBy(app, groups.map((g) => g.id), them.id));
       if (!e.length) return '';
       return `<div class="cm-box" style="margin:0 0 18px"><strong>Abzeichen</strong><div class="cm-badges" style="margin-top:8px">${e.map((x) => `<span class="cm-badge" title="${escapeHtml(x.badge.description)}"><i${x.badge.color ? ` style="background:${escapeHtml(x.badge.color)}"` : ''}>${escapeHtml(x.badge.emoji || '🏅')}</i>${escapeHtml(x.badge.name)}</span>`).join('')}</div></div>`;
     });
-    ui.side.push((p, m, g) => {
+    ui.side.push(async (p, m, g) => {
       const kit = kitOf(app);
       const s = groupSettings(g as any);
-      const pts = memberPoints(app, g.id, m.contact.id);
+      const pts = (await memberPoints(app, g.id, m.contact.id));
       const lvl = levelFor(pts, s.levels);
-      const next = lvl < s.levels.length ? unlocksAt(app, g, lvl + 1) : undefined;
+      const next = lvl < s.levels.length ? (await unlocksAt(app, g, lvl + 1)) : undefined;
       const items = next ? [...next.courses.map((c) => `🎓 ${c}`), ...next.channels.map((c) => `💬 ${c}`), ...next.perks.map((x) => `${KIND_ICON[x.kind] ?? '🎁'} ${x.title}`)] : [];
-      const mine = earnedBy(app, [g.id], m.contact.id).slice(0, 6);
-      const open = badgesOf(app, g.id).length - earnedBy(app, [g.id], m.contact.id).length;
+      const mine = (await earnedBy(app, [g.id], m.contact.id)).slice(0, 6);
+      const open = (await badgesOf(app, g.id)).length - (await earnedBy(app, [g.id], m.contact.id)).length;
       if (!items.length && !mine.length) return '';
       return `${items.length ? `<div class="cm-box"><h3>Bei Level ${lvl + 1} öffnet sich</h3><ul class="small" style="margin:0;padding-left:18px">${items.slice(0, 5).map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul><p class="muted small" style="margin:8px 0 0">Noch ${Math.max(0, (s.levels[lvl]?.points ?? 0) - pts)} Punkte · <a href="${kit.gHref(p, g)}/perks">alle Vorteile</a></p></div>` : ''}${mine.length ? `<div class="cm-box"><h3>Meine Abzeichen</h3><div class="cm-badges">${mine.map((x) => `<span class="cm-badge" title="${escapeHtml(x.badge.description)}"><i${x.badge.color ? ` style="background:${escapeHtml(x.badge.color)}"` : ''}>${escapeHtml(x.badge.emoji || '🏅')}</i>${escapeHtml(x.badge.name)}</span>`).join('')}</div>${open > 0 ? `<p class="muted small" style="margin:8px 0 0">${open} weitere zu holen</p>` : ''}</div>` : ''}`;
     });
     ui.notificationIcon.push((k) => (k === 'badge' ? '🏅' : k === 'perk' ? '🎁' : undefined));
-    ui.notificationTarget.push((p, n) => {
-      const g = n.group_id ? db.get<{ slug: string }>('SELECT slug FROM community_groups WHERE id = ?', n.group_id) : undefined;
+    ui.notificationTarget.push(async (p, n) => {
+      const g = n.group_id ? (await db.get<{ slug: string }>('SELECT slug FROM community_groups WHERE id = ?', n.group_id)) : undefined;
       if (!g) return undefined;
       if (n.kind === 'perk') return `${p.base}/community/g/${encodeURIComponent(g.slug)}/perks`;
       if (n.kind === 'badge') {
-        const h = db.get<{ handle: string }>('SELECT handle FROM community_profiles WHERE location_id = ? AND contact_id = ?', p.locationId, n.contact_id)?.handle;
+        const h = (await db.get<{ handle: string }>('SELECT handle FROM community_profiles WHERE location_id = ? AND contact_id = ?', p.locationId, n.contact_id))?.handle;
         return h ? `${p.base}/community/u/${encodeURIComponent(h)}` : undefined;
       }
       return undefined;

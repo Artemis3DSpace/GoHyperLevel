@@ -11,7 +11,7 @@ import { loginOf, sweepOnLoginChange } from '../services/stream-login.js';
 
 /**
  * Live-Zusammenarbeit überall (docs/collaboration.md): who of the team is on which page of the app right now, who is
- * typing there, "Anna hat hier gerade gespeichert", and – for those who switch it on – live cursors.
+ * typing there, "Anna has just saved her work here", and – for those who switch it on – live cursors.
  *
  *   GET  /api/presence/stream?clientId=   SSE per tab and sub-account (personal logins only)
  *   POST /api/presence                    heartbeat {clientId, page, title?, editing?, saved?, leaving?, x?, y? | pts?}
@@ -43,20 +43,20 @@ export const presenceModule: Module = {
 
     // --- settings: the sub-account's switch and each person's choices -------------------------------------------------
     const enabledAt = new Map<string, { on: boolean; at: number }>();
-    const enabled = (locationId: string): boolean => {
+    const enabled = async (locationId: string): Promise<boolean> => {
       const hit = enabledAt.get(locationId);
       if (hit && Date.now() - hit.at < ENABLED_TTL) return hit.on;
-      const on = app.location(locationId)?.settings?.presence?.enabled !== false;
+      const on = (await app.location(locationId))?.settings?.presence?.enabled !== false;
       enabledAt.set(locationId, { on, at: Date.now() });
       if (enabledAt.size > 5000) enabledAt.delete(enabledAt.keys().next().value!);
       return on;
     };
 
     const prefsCache = new Map<string, PresencePrefs>();
-    const prefsOf = (userId: string): PresencePrefs => {
+    const prefsOf = async (userId: string): Promise<PresencePrefs> => {
       const hit = prefsCache.get(userId);
       if (hit) return hit;
-      const row = db.get<{ data: string }>('SELECT data FROM presence_prefs WHERE user_id = ?', userId);
+      const row = (await db.get<{ data: string }>('SELECT data FROM presence_prefs WHERE user_id = ?', userId));
       let stored: unknown = {};
       try {
         stored = row ? JSON.parse(row.data) : {};
@@ -75,72 +75,71 @@ export const presenceModule: Module = {
      */
     const person = (ctx: Ctx): User => {
       const u = ctx.user;
-      if (!u || ctx.viaApiKey || (ctx.via !== 'session' && ctx.via !== 'app')) throw new HttpError(403, 'Live-Zusammenarbeit geht nur mit persönlicher Anmeldung');
+      if (!u || ctx.viaApiKey || (ctx.via !== 'session' && ctx.via !== 'app')) throw new HttpError(403, 'Live collaboration is only possible if you register in person');
       return u;
     };
     const viewerOf = (u: Pick<User, 'id' | 'role' | 'permissions'>) => ({ id: u.id, role: u.role, permissions: u.permissions });
     const clientIdOf = (v: unknown) => {
       const id = String(v ?? '');
-      if (!CLIENT_ID_RE.test(id)) throw bad('clientId fehlt');
+      if (!CLIENT_ID_RE.test(id)) throw bad('clientId is missing');
       return id;
     };
 
     // --- keeping the state honest -------------------------------------------------------------------------------------
     // A check round (every 20 s) touches every stream and tab: each person is looked up once per round.
     const people = new Map<string, TeamUser | undefined>();
-    const fresh = (userId: string) => {
-      if (!people.has(userId)) people.set(userId, userById(app, userId));
+    const fresh = async (userId: string) => {
+      if (!people.has(userId)) people.set(userId, (await userById(app, userId)));
       return people.get(userId);
     };
     hub.beforeSweep = () => people.clear();
-    const locationExists = (id: string) => !!db.get('SELECT 1 AS x FROM locations WHERE id = ?', id);
-    const belongs = (u: TeamUser | undefined, locationId: string) => !!u && (u.role === 'admin' || u.locations.includes(locationId));
-
-    hub.revalidate = (s: PresenceSub) => {
-      const u = fresh(s.userId);
-      if (!belongs(u, s.locationId) || !locationExists(s.locationId)) return false;
+    const locationExists = async (id: string) => !!(await db.get('SELECT 1 AS x FROM locations WHERE id = ?', id));
+    const alive = (u: TeamUser | undefined, locationId: string) => !!u && (u.role === 'admin' || u.locations.includes(locationId));
+    hub.revalidate = async (s: PresenceSub) => {
+      const u = (await fresh(s.userId));
+      if (!alive(u, s.locationId) || !(await locationExists(s.locationId))) return false;
       // rights changed (area granted or taken): what this stream may see follows at once
       s.viewer = viewerOf(u!);
       return true;
     };
-    hub.keep = (c) => enabled(c.locationId) && belongs(fresh(c.userId), c.locationId);
+    hub.keep = async (c) => (await enabled(c.locationId)) && alive((await fresh(c.userId)), c.locationId);
 
-    const helloFor = (s: PresenceSub) => {
-      const on = enabled(s.locationId);
+    const helloFor = async (s: PresenceSub) => {
+      const on = (await enabled(s.locationId));
       return { client_id: s.clientId, enabled: on, prefs: s.prefs, peers: on ? hub.peersFor(s) : [] };
     };
 
     // --- realtime ---------------------------------------------------------------------------------------------------
-    router.get('/api/presence/stream', 'location', (ctx: Ctx): RawResult => {
+    router.get('/api/presence/stream', 'location', async (ctx: Ctx): Promise<RawResult> => {
       const u = person(ctx);
       const clientId = clientIdOf(ctx.query.get('clientId'));
       const taken = hub.sub(clientId) ?? hub.client(clientId);
-      if (taken && taken.userId !== u.id) throw new HttpError(409, 'Diese Tab-Kennung gehört zu einer anderen Anmeldung');
-      const stream = hub.subscribe({ clientId, userId: u.id, locationId: ctx.locationId, viewer: viewerOf(u), prefs: prefsOf(u.id), alive: loginOf(app, ctx) }, helloFor);
+      if (taken && taken.userId !== u.id) throw new HttpError(409, 'This tab ID belongs to a different login');
+      const stream = hub.subscribe({ clientId, userId: u.id, locationId: ctx.locationId, viewer: viewerOf(u), prefs: (await prefsOf(u.id)), alive: loginOf(app, ctx) }, helloFor);
       // not a 200 stream: the browser's EventSource gives up instead of retrying every few seconds
-      if (!stream) throw new HttpError(503, 'Zu viele Live-Verbindungen – bitte später noch einmal');
+      if (!stream) throw new HttpError(503, 'Too many live connections – please try again later');
       return { __raw: true, status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' }, body: stream };
     });
 
     /** The heartbeat of a tab (~15 s and on every page change), plus "editing", "saved", "leaving" and cursor samples. */
-    router.post('/api/presence', 'location', (ctx) => {
+    router.post('/api/presence', 'location', async (ctx) => {
       // live state only: no undo journal, no audit line
       ctx.skipAfterWrite = true;
       const u = person(ctx);
       const b = ctx.body && typeof ctx.body === 'object' && !Array.isArray(ctx.body) ? ctx.body : {};
       const clientId = clientIdOf(b.clientId);
       // every heartbeat can reach every stream of the sub-account: one person may not flood them
-      if (!hub.allow(u.id)) throw new HttpError(429, 'Zu viele Live-Meldungen – bitte kurz warten');
-      if (!enabled(ctx.locationId)) return { ok: true, enabled: false };
+      if (!hub.allow(u.id)) throw new HttpError(429, 'Too many live updates – please wait a moment');
+      if (!(await enabled(ctx.locationId))) return { ok: true, enabled: false };
       const prev = hub.client(clientId);
-      if (prev && prev.userId !== u.id) throw new HttpError(409, 'Diese Tab-Kennung gehört zu einer anderen Anmeldung');
+      if (prev && prev.userId !== u.id) throw new HttpError(409, 'This tab ID belongs to a different login');
       if (b.leaving === true) {
         if (prev) hub.remove(clientId);
         return { ok: true, enabled: true };
       }
       const page = cleanPage(b.page);
-      if (!page) throw bad('Ungültige Seite');
-      const prefs = prefsOf(u.id);
+      if (!page) throw bad('Invalid page');
+      const prefs = (await prefsOf(u.id));
       const same = prev?.page === page;
       // `title` from older browsers is ignored: no free text from one person's browser goes out to the others
       const c = hub.report({
@@ -151,10 +150,10 @@ export const presenceModule: Module = {
         locationId: ctx.locationId,
         page,
         editing: typeof b.editing === 'boolean' ? b.editing : same ? prev!.editing : false,
-        silent: prefs.invisible || hiddenUser(app, u, ctx.locationId),
+        silent: prefs.invisible || (await hiddenUser(app, u, ctx.locationId)),
         prefs,
       });
-      if (!c) throw new HttpError(409, 'Diese Tab-Kennung gehört zu einer anderen Anmeldung');
+      if (!c) throw new HttpError(409, 'This tab ID belongs to a different login');
       if (b.saved === true) hub.saved(c);
       const pts = cleanCursor(b);
       if (pts.length) hub.cursor(c, pts);
@@ -162,9 +161,9 @@ export const presenceModule: Module = {
     });
 
     /** Colleagues online in this sub-account – one entry per person (their most recent tab), the page only where allowed. */
-    router.get('/api/presence/team', 'location', (ctx) => {
+    router.get('/api/presence/team', 'location', async (ctx) => {
       const u = person(ctx);
-      const on = enabled(ctx.locationId);
+      const on = (await enabled(ctx.locationId));
       const me = { userId: u.id, locationId: ctx.locationId, viewer: viewerOf(u) };
       const best = new Map<string, { at: number; out: ReturnType<PresenceHub['viewFor']> }>();
       if (on)
@@ -177,12 +176,12 @@ export const presenceModule: Module = {
       const list = [...best.values()]
         .map(({ out }) => ({ user_id: out!.user_id, name: out!.name, color: out!.color, page: out!.page, title: null, editing: out!.editing, online: true }))
         .sort((a, b) => a.name.localeCompare(b.name, 'de'));
-      return { enabled: on, prefs: prefsOf(u.id), people: list };
+      return { enabled: on, prefs: (await prefsOf(u.id)), people: list };
     });
 
     // --- own choices ---------------------------------------------------------------------------------------------------
     router.get('/api/presence/prefs', 'user', (ctx) => prefsOf(person(ctx).id));
-    router.put('/api/presence/prefs', 'user', (ctx) => {
+    router.put('/api/presence/prefs', 'user', async (ctx) => {
       // a personal view setting: no audit line (who went invisible when is nobody's business)
       ctx.skipAfterWrite = true;
       const u = person(ctx);
@@ -192,9 +191,9 @@ export const presenceModule: Module = {
       } catch (e) {
         throw bad((e as Error).message);
       }
-      const before = prefsOf(u.id);
+      const before = (await prefsOf(u.id));
       const next: PresencePrefs = { ...before, ...change };
-      db.run('INSERT INTO presence_prefs (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', u.id, JSON.stringify(next), now());
+      await db.run('INSERT INTO presence_prefs (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', u.id, JSON.stringify(next), now());
       prefsCache.set(u.id, next);
       hub.setPrefs(u.id, next);
       // gone invisible: gone for the others at once (visible again: the next heartbeat – the app sends one right away –
@@ -205,20 +204,20 @@ export const presenceModule: Module = {
     });
 
     // --- the sub-account's switch (area settings, see core/permissions.ts) ----------------------------------------------
-    router.get('/api/presence/settings', 'location', (ctx) => ({ enabled: enabled(ctx.locationId) }));
-    router.put('/api/presence/settings', 'location', (ctx) => {
+    router.get('/api/presence/settings', 'location', async (ctx) => ({ enabled: (await enabled(ctx.locationId)) }));
+    router.put('/api/presence/settings', 'location', async (ctx) => {
       const on = ctx.body?.enabled;
-      if (typeof on !== 'boolean') throw bad('enabled muss wahr oder falsch sein');
-      const loc = app.location(ctx.locationId);
-      if (!loc) throw bad('Sub-Account nicht gefunden');
+      if (typeof on !== 'boolean') throw bad('enabled must be true or false');
+      const loc = (await app.location(ctx.locationId));
+      if (!loc) throw bad('Sub-account not found');
       const was = loc.settings?.presence?.enabled !== false;
-      db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, presence: { ...(loc.settings.presence ?? {}), enabled: on } }).value), loc.id);
+      await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, presence: { ...(loc.settings.presence ?? {}), enabled: on } }).value), loc.id);
       enabledAt.set(ctx.locationId, { on, at: Date.now() });
       if (!on) hub.removeWhere((c) => c.locationId === ctx.locationId);
       hub.publish('settings', { enabled: on }, (s) => s.locationId === ctx.locationId);
       // a sub-account setting like any other: one audit line, saying what changed (instead of the generic one without it)
       ctx.skipAfterWrite = true;
-      app.services.audit?.({ ctx, action: 'presence.settings.update', route: 'PUT /api/presence/settings', summary: `Live-Zusammenarbeit ${on ? 'eingeschaltet' : 'ausgeschaltet'}${was === on ? ' (unverändert)' : ''}` });
+      await app.services.audit?.({ ctx, action: 'presence.settings.update', route: 'PUT /api/presence/settings', summary: `Live-Zusammenarbeit ${on ? 'eingeschaltet' : 'ausgeschaltet'}${was === on ? ' (unverändert)' : ''}` });
       return { enabled: on };
     });
 

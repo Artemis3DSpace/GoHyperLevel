@@ -1,3 +1,4 @@
+import { asyncFlatMap } from '../server/core/async.js';
 import type { App } from '../server/core/app.js';
 import { sealWith } from '../server/core/secrets.js';
 import { blankFile } from '../server/services/office-blank.js';
@@ -398,72 +399,72 @@ export async function seedLocation(call: Call, loc: string, tag: string) {
  * comment events, AI drafts, quiz attempts, hand-ins), written straight into the tables so the harness has them to protect.
  * `ids` are the ids seedLocation returned for the same sub-account.
  */
-export function seedCreatorRows(app: App, loc: string, ids: Record<string, string>, tag: string) {
+export async function seedCreatorRows(app: App, loc: string, ids: Record<string, string>, tag: string) {
   const low = tag.toLowerCase().replace(/[^a-z0-9]/g, '') || 'x';
   const at = new Date().toISOString();
   const db = app.db;
   const c = ids.contact;
-  db.insert('plan_subscriptions', { id: `${low}plansub`, location_id: loc, plan_id: ids.plan ?? null, product_id: ids.product, contact_id: c, checkout_id: `cs_${low}`, stripe_subscription: `sub_${low}`, stripe_customer: `cus_${low}`, plan_name: `${tag} Raten`, installments: 3, amount_cents: 400, currency: 'EUR', interval: 'month', interval_count: 1, on_default: 'pause', tag: `${low}-plan`, tax_rate: 0, status: 'active', access: 'active', paid_count: 1, paid_cents: 400, failed_count: 0, started_at: at, created_at: at, updated_at: at });
-  db.insert('dunning_cases', { id: `${low}case`, location_id: loc, contact_id: c, product_id: ids.product, product_name: `${tag} Produkt`, stripe_subscription: `sub_${low}`, stripe_customer: `cus_${low}`, stripe_invoice: `in_${low}`, plan_subscription_id: `${low}plansub`, status: 'open', amount_cents: 4900, currency: 'EUR', attempts: 1, first_failed_at: at, last_failed_at: at, reason: `${tag} Karte abgelehnt`, tag: `${low}-dunning`, created_at: at, updated_at: at });
-  db.insert('igc_events', { id: `${low}igevent`, location_id: loc, rule_id: ids.igrule ?? null, platform: 'instagram', kind: 'comment', comment_id: `c_${low}`, media_id: `m_${low}`, from_id: `ig_${low}`, from_name: tag, from_username: `${low}user`, text: `${tag} guide bitte`, keyword: `${low}guide`, status: 'done', dm_status: 'sent', public_status: 'sent', contact_id: c, created_at: at, done_at: at });
-  db.insert('igc_story_pending', { location_id: loc, external_id: `ig:${low}story`, story_id: `st_${low}`, text: `${tag} Story-Antwort`, from_id: `ig_${low}`, created_at: at });
-  db.insert('wfai_runs', { id: `${low}wfai`, location_id: loc, user_id: null, user_name: tag, workflow_id: ids.workflow ?? null, mode: 'create', prompt: `${tag} baue einen Workflow`, status: 'ok', attempts: 1, error: '', model: 'test', tokens: 10, result: JSON.stringify({ workflow: { name: `${tag} KI-Workflow`, trigger: { type: 'manual', config: {} }, steps: [], settings: {} }, summary: `${tag} Zusammenfassung`, notes: [], warnings: [] }), applied_workflow_id: null, applied_at: null, created_at: at });
-  const enr = db.get<any>('SELECT id FROM course_enrollments WHERE location_id = ? LIMIT 1', loc);
-  if (enr && ids.quiz) db.insert('quiz_attempts', { id: `${low}attempt`, location_id: loc, quiz_id: ids.quiz, enrollment_id: enr.id, contact_id: c, attempt_no: 1, status: 'graded', answers: JSON.stringify({ 0: 0 }), reviews: '{}', score: 1, max_score: 1, percent: 100, passed: 1, comment: `${tag} Kommentar`, submitted_at: at, reviewed_at: at, reviewer: tag });
-  if (enr && ids.assignment) db.insert('assignment_submissions', { id: `${low}submission`, location_id: loc, assignment_id: ids.assignment, enrollment_id: enr.id, contact_id: c, attempt_no: 1, text: `${tag} Abgabe`, status: 'submitted', feedback: '', reviewer: '', submitted_at: at });
+  await db.insert('plan_subscriptions', { id: `${low}plansub`, location_id: loc, plan_id: ids.plan ?? null, product_id: ids.product, contact_id: c, checkout_id: `cs_${low}`, stripe_subscription: `sub_${low}`, stripe_customer: `cus_${low}`, plan_name: `${tag} Raten`, installments: 3, amount_cents: 400, currency: 'EUR', interval: 'month', interval_count: 1, on_default: 'pause', tag: `${low}-plan`, tax_rate: 0, status: 'active', access: 'active', paid_count: 1, paid_cents: 400, failed_count: 0, started_at: at, created_at: at, updated_at: at });
+  await db.insert('dunning_cases', { id: `${low}case`, location_id: loc, contact_id: c, product_id: ids.product, product_name: `${tag} Produkt`, stripe_subscription: `sub_${low}`, stripe_customer: `cus_${low}`, stripe_invoice: `in_${low}`, plan_subscription_id: `${low}plansub`, status: 'open', amount_cents: 4900, currency: 'EUR', attempts: 1, first_failed_at: at, last_failed_at: at, reason: `${tag} Karte abgelehnt`, tag: `${low}-dunning`, created_at: at, updated_at: at });
+  await db.insert('igc_events', { id: `${low}igevent`, location_id: loc, rule_id: ids.igrule ?? null, platform: 'instagram', kind: 'comment', comment_id: `c_${low}`, media_id: `m_${low}`, from_id: `ig_${low}`, from_name: tag, from_username: `${low}user`, text: `${tag} guide bitte`, keyword: `${low}guide`, status: 'done', dm_status: 'sent', public_status: 'sent', contact_id: c, created_at: at, done_at: at });
+  await db.insert('igc_story_pending', { location_id: loc, external_id: `ig:${low}story`, story_id: `st_${low}`, text: `${tag} Story-Antwort`, from_id: `ig_${low}`, created_at: at });
+  await db.insert('wfai_runs', { id: `${low}wfai`, location_id: loc, user_id: null, user_name: tag, workflow_id: ids.workflow ?? null, mode: 'create', prompt: `${tag} baue einen Workflow`, status: 'ok', attempts: 1, error: '', model: 'test', tokens: 10, result: JSON.stringify({ workflow: { name: `${tag} KI-Workflow`, trigger: { type: 'manual', config: {} }, steps: [], settings: {} }, summary: `${tag} Zusammenfassung`, notes: [], warnings: [] }), applied_workflow_id: null, applied_at: null, created_at: at });
+  const enr = (await db.get<any>('SELECT id FROM course_enrollments WHERE location_id = ? LIMIT 1', loc));
+  if (enr && ids.quiz) await db.insert('quiz_attempts', { id: `${low}attempt`, location_id: loc, quiz_id: ids.quiz, enrollment_id: enr.id, contact_id: c, attempt_no: 1, status: 'graded', answers: JSON.stringify({ 0: 0 }), reviews: '{}', score: 1, max_score: 1, percent: 100, passed: 1, comment: `${tag} Kommentar`, submitted_at: at, reviewed_at: at, reviewer: tag });
+  if (enr && ids.assignment) await db.insert('assignment_submissions', { id: `${low}submission`, location_id: loc, assignment_id: ids.assignment, enrollment_id: enr.id, contact_id: c, attempt_no: 1, text: `${tag} Abgabe`, status: 'submitted', feedback: '', reviewer: '', submitted_at: at });
   // A stopped workflow run with its error in the log (repeating it needs the failed step).
-  if (ids.workflow) db.insert('workflow_runs', { id: `${low}failedrun`, workflow_id: ids.workflow, location_id: loc, contact_id: c, status: 'failed', cursor: JSON.stringify([1]), event: '{}', vars: '{}', log: JSON.stringify([{ at, step: 's1', type: 'webhook', error: `${tag} Webhook-Fehler` }]), created_at: at, updated_at: at });
+  if (ids.workflow) await db.insert('workflow_runs', { id: `${low}failedrun`, workflow_id: ids.workflow, location_id: loc, contact_id: c, status: 'failed', cursor: JSON.stringify([1]), event: '{}', vars: '{}', log: JSON.stringify([{ at, step: 's1', type: 'webhook', error: `${tag} Webhook-Fehler` }]), created_at: at, updated_at: at });
   // Google review with a KI reply draft and the reply settings (a review only exists after a real Google sync): the harness must not leak them.
-  db.insert('google_reviews', { id: `${low}greview`, location_id: loc, place_id: `ChIJ${low}place`, review_key: `places/${low}/reviews/1`, author: `${tag} Gast`, rating: 2, text: `${tag} Bewertungstext`, link: `https://example.com/${low}-review`, first_seen_at: at, updated_at: at, reply_draft: `${tag} Entwurf der Antwort`, reply_draft_at: at, reply_draft_source: 'ai' });
-  db.insert('review_reply_settings', { location_id: loc, tone: 'herzlich', formality: 'sie', instructions: `${tag} Hinweise zur Antwort`, signature: `${tag} Grußformel`, auto_draft: 0, updated_at: at });
+  await db.insert('google_reviews', { id: `${low}greview`, location_id: loc, place_id: `ChIJ${low}place`, review_key: `places/${low}/reviews/1`, author: `${tag} Gast`, rating: 2, text: `${tag} Bewertungstext`, link: `https://example.com/${low}-review`, first_seen_at: at, updated_at: at, reply_draft: `${tag} Entwurf der Antwort`, reply_draft_at: at, reply_draft_source: 'ai' });
+  await db.insert('review_reply_settings', { location_id: loc, tone: 'herzlich', formality: 'sie', instructions: `${tag} Hinweise zur Antwort`, signature: `${tag} Grußformel`, auto_draft: 0, updated_at: at });
   // E-mail tracking: the seeded message was opened by a person and by a proxy, one link was clicked by a scanner; the campaign report
   // (/api/campaigns/:id/engagement) reads all of it, so a leak across sub-accounts would show the link with the marker.
   if (ids.message && ids.campaign) {
-    db.run('UPDATE messages SET opened_at = ?, open_count = 1, machine_open_count = 1, machine_click_count = 1 WHERE id = ?', at, ids.message);
-    db.insert('tracked_links', { id: `${low}tlink`, location_id: loc, message_id: ids.message, contact_id: c, url: `https://example.com/${tag}-engage`, clicks: 0, machine_clicks: 1, created_at: at });
+    await db.run('UPDATE messages SET opened_at = ?, open_count = 1, machine_open_count = 1, machine_click_count = 1 WHERE id = ?', at, ids.message);
+    await db.insert('tracked_links', { id: `${low}tlink`, location_id: loc, message_id: ids.message, contact_id: c, url: `https://example.com/${tag}-engage`, clicks: 0, machine_clicks: 1, created_at: at });
     for (const [kind, classification, reason, applied] of [['open', 'human', 'human', 1], ['open', 'proxy', 'apple-mpp', 1], ['click', 'scanner', 'head-request', 1]] as const) {
-      db.insert('email_events', { id: `${low}evt${kind}${reason}`.slice(0, 40), location_id: loc, message_id: ids.message, contact_id: c, link_id: kind === 'click' ? `${low}tlink` : null, kind, at, method: 'GET', ua_class: 'bare', ua_hash: 'abcdef012345', ip_prefix: '203.0.113.0/24', classification, reason, applied });
+      await db.insert('email_events', { id: `${low}evt${kind}${reason}`.slice(0, 40), location_id: loc, message_id: ids.message, contact_id: c, link_id: kind === 'click' ? `${low}tlink` : null, kind, at, method: 'GET', ua_class: 'bare', ua_hash: 'abcdef012345', ip_prefix: '203.0.113.0/24', classification, reason, applied });
     }
-    db.insert('campaign_recipients', { campaign_id: ids.campaign, contact_id: c, status: 'sent', message_id: ids.message, sent_at: at });
+    await db.insert('campaign_recipients', { campaign_id: ids.campaign, contact_id: c, status: 'sent', message_id: ids.message, sent_at: at });
   }
   // Creator depth (hosted course video, discussion, reviews, paths, cohorts, form analytics and the CAPTCHA keys): written straight into
   // the tables – the real routes need an upload, a logged-in member or a browser.
   if (ids.course) {
     const course = ids.course;
-    db.insert('course_videos', { id: `${low}video0123456789`, location_id: loc, name: `${tag} Video.mp4`, file: `${low}video0123456789.mp4`, size: 10, received: 10, status: 'complete', mime: 'video/mp4', duration_sec: 60, poster: '', hls: '', hls_note: '', ai_status: '', ai_note: '', created_at: at });
-    db.insert('course_captions', { id: `${low}caption0123456789`, location_id: loc, video_id: `${low}video0123456789`, lang: 'de', label: `${tag} Deutsch`, vtt: `WEBVTT\n\n00:00.000 --> 00:02.000\n${tag} Untertitel`, source: 'upload', created_at: at });
-    if (ids.lesson) db.run('UPDATE course_lessons SET video_id = ?, chapters = ? WHERE id = ?', `${low}video0123456789`, JSON.stringify([{ at: 0, title: `${tag} Kapitel` }]), ids.lesson);
-    if (enr && ids.lesson) db.insert('course_playback', { enrollment_id: enr.id, lesson_id: ids.lesson, position_sec: 12, duration_sec: 60, furthest_sec: 12, watched_sec: 12, speed: 1, updated_at: at });
-    if (ids.lesson) db.insert('course_comments', { id: `${low}comment0123456789`, location_id: loc, course_id: course, lesson_id: ids.lesson, parent_id: null, contact_id: c, author_name: `${tag} Autor`, staff: 0, user_id: null, body: `${tag} Frage zur Lektion`, status: 'visible', created_at: at, edited_at: null });
-    db.insert('course_reviews', { id: `${low}review0123456789`, location_id: loc, course_id: course, contact_id: c, author_name: `${tag} Rezensent`, rating: 4, title: `${tag} Bewertung`, body: `${tag} Rezensionstext`, status: 'published', reply: `${tag} Antwort`, replied_at: at, created_at: at, updated_at: at });
-    db.insert('course_paths', { id: `${low}path0123456789`, location_id: loc, title: `${tag} Lernpfad`, slug: `${low}-lernpfad`, description: `${tag} Pfadtext`, status: 'published', sequential: 1, unlock_percent: 100, access: JSON.stringify({ tags: [`pfad:${low}`] }), position: 0, created_at: at, updated_at: at });
-    db.insert('course_path_items', { path_id: `${low}path0123456789`, course_id: course, position: 0 });
-    db.insert('course_path_members', { path_id: `${low}path0123456789`, contact_id: c, location_id: loc, source: 'manual', source_ref: '', enrolled_at: at, completed_at: null });
-    db.insert('course_cohorts', { id: `${low}cohort0123456789`, location_id: loc, course_id: course, name: `${tag} Cohort`, starts_at: '2030-01-15', ends_at: null, capacity: 0, group_id: null, channel_id: null, created_at: at, updated_at: at });
+    await db.insert('course_videos', { id: `${low}video0123456789`, location_id: loc, name: `${tag} Video.mp4`, file: `${low}video0123456789.mp4`, size: 10, received: 10, status: 'complete', mime: 'video/mp4', duration_sec: 60, poster: '', hls: '', hls_note: '', ai_status: '', ai_note: '', created_at: at });
+    await db.insert('course_captions', { id: `${low}caption0123456789`, location_id: loc, video_id: `${low}video0123456789`, lang: 'de', label: `${tag} Deutsch`, vtt: `WEBVTT\n\n00:00.000 --> 00:02.000\n${tag} Untertitel`, source: 'upload', created_at: at });
+    if (ids.lesson) await db.run('UPDATE course_lessons SET video_id = ?, chapters = ? WHERE id = ?', `${low}video0123456789`, JSON.stringify([{ at: 0, title: `${tag} Kapitel` }]), ids.lesson);
+    if (enr && ids.lesson) await db.insert('course_playback', { enrollment_id: enr.id, lesson_id: ids.lesson, position_sec: 12, duration_sec: 60, furthest_sec: 12, watched_sec: 12, speed: 1, updated_at: at });
+    if (ids.lesson) await db.insert('course_comments', { id: `${low}comment0123456789`, location_id: loc, course_id: course, lesson_id: ids.lesson, parent_id: null, contact_id: c, author_name: `${tag} Autor`, staff: 0, user_id: null, body: `${tag} Frage zur Lektion`, status: 'visible', created_at: at, edited_at: null });
+    await db.insert('course_reviews', { id: `${low}review0123456789`, location_id: loc, course_id: course, contact_id: c, author_name: `${tag} Rezensent`, rating: 4, title: `${tag} Bewertung`, body: `${tag} Rezensionstext`, status: 'published', reply: `${tag} Antwort`, replied_at: at, created_at: at, updated_at: at });
+    await db.insert('course_paths', { id: `${low}path0123456789`, location_id: loc, title: `${tag} Lernpfad`, slug: `${low}-lernpfad`, description: `${tag} Pfadtext`, status: 'published', sequential: 1, unlock_percent: 100, access: JSON.stringify({ tags: [`pfad:${low}`] }), position: 0, created_at: at, updated_at: at });
+    await db.insert('course_path_items', { path_id: `${low}path0123456789`, course_id: course, position: 0 });
+    await db.insert('course_path_members', { path_id: `${low}path0123456789`, contact_id: c, location_id: loc, source: 'manual', source_ref: '', enrolled_at: at, completed_at: null });
+    await db.insert('course_cohorts', { id: `${low}cohort0123456789`, location_id: loc, course_id: course, name: `${tag} Cohort`, starts_at: '2030-01-15', ends_at: null, capacity: 0, group_id: null, channel_id: null, created_at: at, updated_at: at });
   }
   if (ids.form) {
-    db.insert('form_events', { location_id: loc, form_id: ids.form, session: `${low}session`, kind: 'o', field: '', ms: 0, at });
-    db.insert('form_events', { location_id: loc, form_id: ids.form, session: `${low}session`, kind: 'v', field: `${low}field`, ms: 1200, at });
+    await db.insert('form_events', { location_id: loc, form_id: ids.form, session: `${low}session`, kind: 'o', field: '', ms: 0, at });
+    await db.insert('form_events', { location_id: loc, form_id: ids.form, session: `${low}session`, kind: 'v', field: `${low}field`, ms: 1200, at });
   }
-  db.insert('form_captcha', { location_id: loc, site_key: `0x4AAA${low}sitekey`, secret_sealed: sealWith(app.config, `${tag}-turnstile-secret`), hint: '…cret', updated_at: at });
+  await db.insert('form_captcha', { location_id: loc, site_key: `0x4AAA${low}sitekey`, secret_sealed: sealWith(app.config, `${tag}-turnstile-secret`), hint: '…cret', updated_at: at });
   // Cookie banner log (a visitor's choice) and the stored acceptance of the terms and the waiver at a purchase.
-  db.insert('cmp_log', { id: `${low}cmplog`, location_id: loc, cid: `${low}visitor`, version: 1, choice: 'custom', statistics: 1, marketing: 0, external_media: 0, page: `${low}.example.com/p/${low}`, ip_net: '203.0.113.0/24', ua_digest: 'abcdef0123456789', created_at: at });
-  db.insert('checkout_acceptances', { id: `${low}accept`, location_id: loc, product_id: ids.product ?? null, session_id: `cs_${low}`, invoice_id: null, contact_id: c, email: `${low}@example.com`, terms_url: `https://example.com/${low}-agb`, terms_version: 1, waiver_kind: 'digital', waiver_version: 1, withdrawal_url: `https://example.com/${low}-widerruf`, button_text: 'zahlungspflichtig bestellen', ip_net: '203.0.113.0/24', ua_digest: 'abcdef0123456789', created_at: at });
+  await db.insert('cmp_log', { id: `${low}cmplog`, location_id: loc, cid: `${low}visitor`, version: 1, choice: 'custom', statistics: 1, marketing: 0, external_media: 0, page: `${low}.example.com/p/${low}`, ip_net: '203.0.113.0/24', ua_digest: 'abcdef0123456789', created_at: at });
+  await db.insert('checkout_acceptances', { id: `${low}accept`, location_id: loc, product_id: ids.product ?? null, session_id: `cs_${low}`, invoice_id: null, contact_id: c, email: `${low}@example.com`, terms_url: `https://example.com/${low}-agb`, terms_version: 1, waiver_kind: 'digital', waiver_version: 1, withdrawal_url: `https://example.com/${low}-widerruf`, button_text: 'zahlungspflichtig bestellen', ip_net: '203.0.113.0/24', ua_digest: 'abcdef0123456789', created_at: at });
 }
 
 /**
  * Rows of the e-mail marketing extras that need history or a worker to exist: the verdict of an address check, the members the segment
  * watcher remembers, the variant and send time of a campaign recipient and a human open the send-time hours are read from.
  */
-export function seedMarketingRows(app: App, loc: string, ids: Record<string, string>, tag: string) {
+export async function seedMarketingRows(app: App, loc: string, ids: Record<string, string>, tag: string) {
   const low = tag.toLowerCase().replace(/[^a-z0-9]/g, '') || 'x';
   const at = new Date().toISOString();
   const db = app.db;
   const c = ids.contact;
-  if (c) db.insert('mk_email_checks', { contact_id: c, location_id: loc, email: `${low}@example.com`, verdict: 'risky', issues: JSON.stringify([{ code: 'reserved', level: 'warn', text: `${tag} Hinweis zur Adresse` }]), role: 0, disposable: 0, mx: null, checked_at: at });
-  if (ids.segment && c) db.insert('mk_segment_members', { segment_id: ids.segment, contact_id: c });
-  if (ids.abcampaign && c) db.insert('campaign_recipients', { campaign_id: ids.abcampaign, contact_id: c, status: 'held', variant: 'A', send_at: at });
-  if (ids.message && c) db.insert('email_events', { id: `${low}stoopen`, location_id: loc, message_id: ids.message, contact_id: c, kind: 'open', at, method: 'GET', ua_class: 'desktop', ua_hash: 'abcdef012345', ip_prefix: '203.0.113.0/24', classification: 'human', reason: 'human', applied: 1 });
+  if (c) await db.insert('mk_email_checks', { contact_id: c, location_id: loc, email: `${low}@example.com`, verdict: 'risky', issues: JSON.stringify([{ code: 'reserved', level: 'warn', text: `${tag} Hinweis zur Adresse` }]), role: 0, disposable: 0, mx: null, checked_at: at });
+  if (ids.segment && c) await db.insert('mk_segment_members', { segment_id: ids.segment, contact_id: c });
+  if (ids.abcampaign && c) await db.insert('campaign_recipients', { campaign_id: ids.abcampaign, contact_id: c, status: 'held', variant: 'A', send_at: at });
+  if (ids.message && c) await db.insert('email_events', { id: `${low}stoopen`, location_id: loc, message_id: ids.message, contact_id: c, kind: 'open', at, method: 'GET', ua_class: 'desktop', ua_hash: 'abcdef012345', ip_prefix: '203.0.113.0/24', classification: 'human', reason: 'human', applied: 1 });
 }
 
 /**
@@ -516,23 +517,23 @@ export async function seedTelephony(call: Call, loc: string, tag: string, ids: R
  * queue entry, a tracking number and its visitor session, notes and a hand-over, an uploaded audio file, an analysed conversation with its
  * score), written straight into the tables so the harness has them to protect. `ids` are the ones seedLocation returned.
  */
-export function seedTelephonyRows(app: App, loc: string, ids: Record<string, string>, tag: string) {
+export async function seedTelephonyRows(app: App, loc: string, ids: Record<string, string>, tag: string) {
   const low = tag.toLowerCase().replace(/[^a-z0-9]/g, '') || 'x';
   const n = ([...tag].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 800) + 100;
   const at = new Date().toISOString();
   const db = app.db;
   const c = ids.contact;
   const tracking = `+4930${n}002`;
-  db.insert('phone_numbers', { id: `${low}trackingnum`, location_id: loc, number: tracking, sid: `PN${'a'.repeat(32)}`, label: `${tag} Anzeigen-Nummer`, kind: 'tracking', country: 'DE', number_type: 'local', route_kind: 'default', route_id: '', pool_id: ids.dnipool ?? null, source: 'google', medium: 'cpc', campaign: `${tag} Herbst`, status: 'active', purchased_at: at, created_at: at, updated_at: at });
-  db.insert('calls', { id: `${low}telcall`, location_id: loc, contact_id: c, sid: `CA${'1'.repeat(30)}${n % 100}`, direction: 'in', from_number: '+491701234567', to_number: tracking, status: 'completed', answered: 1, answered_at: at, ended_at: at, duration: 95, started_at: at, updated_at: at, route_kind: 'ivr', route_id: ids.ivrflow ?? '', route_node: 'n3', route_path: `${tag} Hauptmenü > ${tag} Support-Gruppe`, voicemail_box: `${tag} Box`, tracking_number_id: `${low}trackingnum`, attr_source: 'google', attr_medium: 'cpc', attr_campaign: `${tag} Herbst`, consent_announced: 1, recording_channels: 2, wait_seconds: 12 });
-  db.insert('call_notes', { id: `${low}callnote`, location_id: loc, call_id: `${low}telcall`, contact_id: c, user_id: null, note_id: null, body: `${tag} Notiz während des Gesprächs`, at_second: 40, created_at: at });
-  db.insert('call_transfers', { id: `${low}transfer`, location_id: loc, call_id: `${low}telcall`, user_id: null, mode: 'warm', target_type: 'number', target_id: `+491514${n}0003`, target_label: `${tag} Kollegin`, note: `${tag} Rückfrage`, status: 'done', error: '', created_at: at, updated_at: at });
-  if (ids.callgroup) db.insert('queue_calls', { id: `${low}queuecall`, location_id: loc, group_id: ids.callgroup, call_id: `${low}telcall`, status: 'answered', outcome: 'answered', tried: '[]', attempts: 1, attempt_member: '', chain: 0, enqueued_at: at, answered_at: at, answered_by: `${tag} Anna`, ended_at: at, wait_seconds: 12 });
-  if (ids.dnipool) db.insert('dni_sessions', { id: `${low}dnisession`, location_id: loc, pool_id: ids.dnipool, number_id: `${low}trackingnum`, number: tracking, visitor_id: `${low}visitor`, channel: 'paid', source: 'google', medium: 'cpc', campaign: `${tag} Herbst`, content: '', term: `${tag} Suchbegriff`, gclid: `${low}gclid`, fbclid: '', landing_page: `https://example.com/${low}-landing`, referrer: 'https://www.google.com/', created_at: at, last_seen_at: at, expires_at: new Date(Date.now() + 36e5).toISOString(), calls: 1 });
-  db.insert('call_audio', { id: `${low}audio`, location_id: loc, name: `${tag} Wartemusik`, kind: 'hold', mime: 'audio/wav', bytes: 1000, file: `${low}-audio.wav`, text: '', duration_s: 30, created_at: at });
-  db.insert('call_intel', { id: `${low}intel`, location_id: loc, source: 'call', call_id: `${low}telcall`, contact_id: c, user_id: null, title: `${tag} Gespräch`, status: 'done', language: 'de', provider: 'test', transcript: `${tag} Kunde: Guten Tag. ${tag} Agent: Gerne, wir schicken das Angebot.`, summary: `${tag} Zusammenfassung des Gesprächs`, next_step: `${tag} Angebot senden`, action_items: JSON.stringify([{ text: `${tag} Angebot senden`, owner: 'agent' }]), topics: JSON.stringify([`${tag} Angebot`]), objections: '[]', sentiment: 'positive', metrics: JSON.stringify({ talk: { agent_pct: 55 } }), created_at: at, analyzed_at: at });
+  await db.insert('phone_numbers', { id: `${low}trackingnum`, location_id: loc, number: tracking, sid: `PN${'a'.repeat(32)}`, label: `${tag} Anzeigen-Nummer`, kind: 'tracking', country: 'DE', number_type: 'local', route_kind: 'default', route_id: '', pool_id: ids.dnipool ?? null, source: 'google', medium: 'cpc', campaign: `${tag} Herbst`, status: 'active', purchased_at: at, created_at: at, updated_at: at });
+  await db.insert('calls', { id: `${low}telcall`, location_id: loc, contact_id: c, sid: `CA${'1'.repeat(30)}${n % 100}`, direction: 'in', from_number: '+491701234567', to_number: tracking, status: 'completed', answered: 1, answered_at: at, ended_at: at, duration: 95, started_at: at, updated_at: at, route_kind: 'ivr', route_id: ids.ivrflow ?? '', route_node: 'n3', route_path: `${tag} Hauptmenü > ${tag} Support-Gruppe`, voicemail_box: `${tag} Box`, tracking_number_id: `${low}trackingnum`, attr_source: 'google', attr_medium: 'cpc', attr_campaign: `${tag} Herbst`, consent_announced: 1, recording_channels: 2, wait_seconds: 12 });
+  await db.insert('call_notes', { id: `${low}callnote`, location_id: loc, call_id: `${low}telcall`, contact_id: c, user_id: null, note_id: null, body: `${tag} Notiz während des Gesprächs`, at_second: 40, created_at: at });
+  await db.insert('call_transfers', { id: `${low}transfer`, location_id: loc, call_id: `${low}telcall`, user_id: null, mode: 'warm', target_type: 'number', target_id: `+491514${n}0003`, target_label: `${tag} Kollegin`, note: `${tag} Rückfrage`, status: 'done', error: '', created_at: at, updated_at: at });
+  if (ids.callgroup) await db.insert('queue_calls', { id: `${low}queuecall`, location_id: loc, group_id: ids.callgroup, call_id: `${low}telcall`, status: 'answered', outcome: 'answered', tried: '[]', attempts: 1, attempt_member: '', chain: 0, enqueued_at: at, answered_at: at, answered_by: `${tag} Anna`, ended_at: at, wait_seconds: 12 });
+  if (ids.dnipool) await db.insert('dni_sessions', { id: `${low}dnisession`, location_id: loc, pool_id: ids.dnipool, number_id: `${low}trackingnum`, number: tracking, visitor_id: `${low}visitor`, channel: 'paid', source: 'google', medium: 'cpc', campaign: `${tag} Herbst`, content: '', term: `${tag} Suchbegriff`, gclid: `${low}gclid`, fbclid: '', landing_page: `https://example.com/${low}-landing`, referrer: 'https://www.google.com/', created_at: at, last_seen_at: at, expires_at: new Date(Date.now() + 36e5).toISOString(), calls: 1 });
+  await db.insert('call_audio', { id: `${low}audio`, location_id: loc, name: `${tag} Wartemusik`, kind: 'hold', mime: 'audio/wav', bytes: 1000, file: `${low}-audio.wav`, text: '', duration_s: 30, created_at: at });
+  await db.insert('call_intel', { id: `${low}intel`, location_id: loc, source: 'call', call_id: `${low}telcall`, contact_id: c, user_id: null, title: `${tag} Gespräch`, status: 'done', language: 'de', provider: 'test', transcript: `${tag} Kunde: Guten Tag. ${tag} Agent: Gerne, wir schicken das Angebot.`, summary: `${tag} Zusammenfassung des Gesprächs`, next_step: `${tag} Angebot senden`, action_items: JSON.stringify([{ text: `${tag} Angebot senden`, owner: 'agent' }]), topics: JSON.stringify([`${tag} Angebot`]), objections: '[]', sentiment: 'positive', metrics: JSON.stringify({ talk: { agent_pct: 55 } }), created_at: at, analyzed_at: at });
   if (ids.scorecard) {
-    db.insert('call_scores', { id: `${low}score`, location_id: loc, intel_id: `${low}intel`, scorecard_id: ids.scorecard, status: 'reviewed', ai_scores: JSON.stringify({ gruss: { score: 4, reason: `${tag} Grund`, quote: `${tag} Zitat` } }), review: JSON.stringify({ gruss: { score: 3, comment: `${tag} Korrektur` } }), comment: `${tag} Gesamtkommentar`, ai_total: 70, final_total: 60, created_at: at, updated_at: at });
+    await db.insert('call_scores', { id: `${low}score`, location_id: loc, intel_id: `${low}intel`, scorecard_id: ids.scorecard, status: 'reviewed', ai_scores: JSON.stringify({ gruss: { score: 4, reason: `${tag} Grund`, quote: `${tag} Zitat` } }), review: JSON.stringify({ gruss: { score: 3, comment: `${tag} Korrektur` } }), comment: `${tag} Gesamtkommentar`, ai_total: 70, final_total: 60, created_at: at, updated_at: at });
   }
 }
 
@@ -540,42 +541,50 @@ export function seedTelephonyRows(app: App, loc: string, ids: Record<string, str
  * Rows of the Wissensgedächtnis that only exist after a real sync with Cognee (dataset ids, the mapping record → data item, a
  * queued deletion, a sub-account's own Cognee login), written straight into the tables so the harness has them to protect.
  */
-export function seedCogneeRows(app: App, loc: string, ids: Record<string, string>, tag: string) {
+export async function seedCogneeRows(app: App, loc: string, ids: Record<string, string>, tag: string) {
   const low = tag.toLowerCase().replace(/[^a-z0-9]/g, '') || 'x';
   const at = new Date().toISOString();
   const uuid = (n: number) => `00000000-0000-4000-8000-${low.slice(0, 6).padEnd(6, '0')}${String(n).padStart(6, '0')}`;
   const db = app.db;
   // (a failed sync of the settings seed may already have written the state row)
-  db.run(`INSERT OR REPLACE INTO cognee_state (location_id, type, dataset_id, cursor, dirty, phase, last_sync_at, last_error, attempts, skipped, updated_at) VALUES (?, 'wiki', ?, '{}', 0, 'idle', ?, ?, 0, 0, ?)`, loc, uuid(1), at, `${tag} Fehler`, at);
-  db.insert('cognee_items', { id: `${low}cogneeitem`, location_id: loc, type: 'wiki', kind: 'page', record_id: ids.wikipage ?? `${low}page`, parent_id: null, contact_id: ids.contact ?? null, data_id: uuid(2), content_hash: `${low}hash`, source_rev: at, chars: 10, synced_at: at });
-  db.insert('cognee_deletions', { id: `${low}cogneedel`, location_id: loc, type: 'wiki', dataset_id: uuid(1), data_id: uuid(3), reason: 'record_deleted', after_cognify: 0, attempts: 1, next_attempt_at: at, last_error: `${tag} Löschung offen`, created_at: at });
-  db.insert('cognee_accounts', { location_id: loc, auth_mode: 'password', email: `${low}-cognee@example.com`, secret_sealed: sealWith(app.config, `${tag}-cognee-own`), hint: '…own', created_at: at, updated_at: at });
+  await db.run(`INSERT INTO cognee_state (location_id, type, dataset_id, cursor, dirty, phase, last_sync_at, last_error, attempts, skipped, updated_at) VALUES (?, 'wiki', ?, '{}', 0, 'idle', ?, ?, 0, 0, ?) ON CONFLICT(location_id, type) DO UPDATE SET dataset_id = excluded.dataset_id, cursor = excluded.cursor, dirty = excluded.dirty, phase = excluded.phase, last_sync_at = excluded.last_sync_at, last_error = excluded.last_error, attempts = excluded.attempts, skipped = excluded.skipped, updated_at = excluded.updated_at`, loc, uuid(1), at, `${tag} Fehler`, at);
+  await db.insert('cognee_items', { id: `${low}cogneeitem`, location_id: loc, type: 'wiki', kind: 'page', record_id: ids.wikipage ?? `${low}page`, parent_id: null, contact_id: ids.contact ?? null, data_id: uuid(2), content_hash: `${low}hash`, source_rev: at, chars: 10, synced_at: at });
+  await db.insert('cognee_deletions', { id: `${low}cogneedel`, location_id: loc, type: 'wiki', dataset_id: uuid(1), data_id: uuid(3), reason: 'record_deleted', after_cognify: 0, attempts: 1, next_attempt_at: at, last_error: `${tag} Löschung offen`, created_at: at });
+  await db.insert('cognee_accounts', { location_id: loc, auth_mode: 'password', email: `${low}-cognee@example.com`, secret_sealed: sealWith(app.config, `${tag}-cognee-own`), hint: '…own', created_at: at, updated_at: at });
 }
 
 /**
  * Lexware Office / sevDesk live sync and Google Ads offline conversions: settings (no API key, so no route reaches the outside), a
  * failed push job with its log line, a contact link, conversion settings and a queued conversion – each carries the tag.
  */
-export function seedBooksSyncRows(app: App, loc: string, ids: Record<string, string>, tag: string) {
+export async function seedBooksSyncRows(app: App, loc: string, ids: Record<string, string>, tag: string) {
   const low = tag.toLowerCase().replace(/[^a-z0-9]/g, '') || 'x';
   const at = new Date().toISOString();
   const db = app.db;
-  db.run(`INSERT OR REPLACE INTO books_sync_settings (location_id, provider, enabled, secret_sealed, hint, options, updated_at) VALUES (?, 'lexware', 1, '', '', ?, ?)`, loc, JSON.stringify({ customer_number_field: `${low}_kdnr` }), at);
-  if (ids.finalinvoice) db.insert('books_sync_jobs', { id: `${low}booksjob`, location_id: loc, invoice_id: ids.finalinvoice, provider: 'lexware', action: 'push', status: 'failed', attempts: 1, next_at: at, stage: '', remote_id: '', remote_total_cents: 0, last_error: `${tag} Lexware lehnt ab`, created_at: at, updated_at: at });
-  db.insert('books_sync_log', { id: `${low}bookslog`, location_id: loc, invoice_id: ids.finalinvoice ?? null, provider: 'lexware', level: 'error', action: 'push', message: `${tag} Fehler beim Übertragen`, created_at: at });
-  if (ids.contact) db.insert('books_sync_contacts', { location_id: loc, provider: 'lexware', contact_id: ids.contact, remote_id: `${low}-remote-contact`, updated_at: at });
-  db.run(`INSERT OR REPLACE INTO ads_gconv_settings (location_id, enabled, config, updated_at) VALUES (?, 0, ?, ?)`, loc, JSON.stringify({ events: { form_submitted: { enabled: true, action: 'customers/1234567890/conversionActions/4711', value: 0, form_ids: [`${low}form`] } } }), at);
-  if (ids.contact) db.insert('ads_gconv_queue', { id: `${low}gconv`, location_id: loc, event: 'deal_won', order_id: `deal_${low}`, contact_id: ids.contact, conversion_action: 'customers/1234567890/conversionActions/4711', value: 99, currency: 'EUR', occurred_at: at, status: 'failed', attempts: 1, next_at: at, error: `${tag} Google lehnt ab`, created_at: at });
+  await db.run(`INSERT INTO books_sync_settings (location_id, provider, enabled, secret_sealed, hint, options, updated_at) VALUES (?, 'lexware', 1, '', '', ?, ?) ON CONFLICT(location_id) DO UPDATE SET provider = excluded.provider, enabled = excluded.enabled, secret_sealed = excluded.secret_sealed, hint = excluded.hint, options = excluded.options, updated_at = excluded.updated_at`, loc, JSON.stringify({ customer_number_field: `${low}_kdnr` }), at);
+  if (ids.finalinvoice) await db.insert('books_sync_jobs', { id: `${low}booksjob`, location_id: loc, invoice_id: ids.finalinvoice, provider: 'lexware', action: 'push', status: 'failed', attempts: 1, next_at: at, stage: '', remote_id: '', remote_total_cents: 0, last_error: `${tag} Lexware lehnt ab`, created_at: at, updated_at: at });
+  await db.insert('books_sync_log', { id: `${low}bookslog`, location_id: loc, invoice_id: ids.finalinvoice ?? null, provider: 'lexware', level: 'error', action: 'push', message: `${tag} Fehler beim Übertragen`, created_at: at });
+  if (ids.contact) await db.insert('books_sync_contacts', { location_id: loc, provider: 'lexware', contact_id: ids.contact, remote_id: `${low}-remote-contact`, updated_at: at });
+  await db.run(`INSERT INTO ads_gconv_settings (location_id, enabled, config, updated_at) VALUES (?, 0, ?, ?) ON CONFLICT(location_id) DO UPDATE SET enabled = excluded.enabled, config = excluded.config, updated_at = excluded.updated_at`, loc, JSON.stringify({ events: { form_submitted: { enabled: true, action: 'customers/1234567890/conversionActions/4711', value: 0, form_ids: [`${low}form`] } } }), at);
+  if (ids.contact) await db.insert('ads_gconv_queue', { id: `${low}gconv`, location_id: loc, event: 'deal_won', order_id: `deal_${low}`, contact_id: ids.contact, conversion_action: 'customers/1234567890/conversionActions/4711', value: 99, currency: 'EUR', occurred_at: at, status: 'failed', attempts: 1, next_at: at, error: `${tag} Google lehnt ab`, created_at: at });
 }
 
 /** Columns of every table, read once. */
-export function tableColumns(app: App): Map<string, string[]> {
+export async function tableColumns(app: App): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
-  for (const t of app.db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_fts%'`)) {
-    out.set(
-      t.name,
-      app.db.all<{ name: string }>(`PRAGMA table_info("${t.name}")`).map((c) => c.name),
-    );
+  const rows = await app.db.all<{ table_name: string; column_name: string }>(
+    `SELECT c.relname AS table_name, a.attname AS column_name
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     JOIN pg_attribute a ON a.attrelid = c.oid
+     WHERE n.nspname = ? AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped
+       AND c.relname NOT LIKE '\_pghl%'
+     ORDER BY c.relname, a.attnum`,
+    app.db.schema,
+  );
+  for (const r of rows) {
+    const list = out.get(r.table_name) ?? [];
+    list.push(r.column_name);
+    out.set(r.table_name, list);
   }
   return out;
 }
@@ -584,8 +593,8 @@ export function tableColumns(app: App): Map<string, string[]> {
  * Every row that belongs to "the other side": rows of sub-account B, plus rows that point at them,
  * plus personal rows (devices, connections…) of another user. Returns ids with their table.
  */
-export function foreignIds(app: App, locB: string, otherUserId: string): { id: string; table: string; kind: 'id' | 'key' }[] {
-  const cols = tableColumns(app);
+export async function foreignIds(app: App, locB: string, otherUserId: string): Promise<{ id: string; table: string; kind: 'id' | 'key' }[]> {
+  const cols = (await tableColumns(app));
   const out = new Map<string, { table: string; kind: 'id' | 'key' }>();
   const add = (v: unknown, table: string, kind: 'id' | 'key' = 'id') => {
     // Slugs made from B's names would only echo the attacker's own path back (audit log), so they are left out.
@@ -593,7 +602,7 @@ export function foreignIds(app: App, locB: string, otherUserId: string): { id: s
   };
   for (const [t, cs] of cols) {
     if (!cs.includes('location_id')) continue;
-    for (const r of app.db.all(`SELECT * FROM "${t}" WHERE location_id = ?`, locB)) {
+    for (const r of (await app.db.all(`SELECT * FROM "${t}" WHERE location_id = ?`, locB))) {
       add(r.id, t);
       for (const k of ['key', 'token', 'slug', 'number']) if (k in r && (typeof r[k] === 'string' || typeof r[k] === 'number')) add(String(r[k]), t, 'key');
     }
@@ -605,7 +614,7 @@ export function foreignIds(app: App, locB: string, otherUserId: string): { id: s
       if (cs.includes('location_id') || !cs.includes('id')) continue;
       const refs = cs.filter((c) => c.endsWith('_id') || c === 'user_id');
       if (!refs.length) continue;
-      for (const r of app.db.all(`SELECT * FROM "${t}"`)) {
+      for (const r of (await app.db.all(`SELECT * FROM "${t}"`))) {
         if (refs.some((c) => known.has(r[c]) || (c === 'user_id' && r[c] === otherUserId))) add(r.id, t);
       }
     }
@@ -617,13 +626,13 @@ export function foreignIds(app: App, locB: string, otherUserId: string): { id: s
 const VOLATILE = new Set(['audit_log', 'sessions', 'api_keys', 'agency_api_keys', 'mobile_devices', 'mobile_feed', '_migrations', 'rate_limits', 'event_log']);
 
 /** Rows that mention B (its location id or one of its row ids), keyed by table → row JSON. */
-export function foreignSnapshot(app: App, needles: string[]): Map<string, Set<string>> {
+export async function foreignSnapshot(app: App, needles: string[]): Promise<Map<string, Set<string>>> {
   const snap = new Map<string, Set<string>>();
   const re = new RegExp(needles.filter((n) => n.length >= 6).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'));
-  for (const [t] of tableColumns(app)) {
+  for (const [t] of (await tableColumns(app))) {
     if (VOLATILE.has(t)) continue;
     const rows = new Set<string>();
-    for (const r of app.db.all(`SELECT * FROM "${t}"`)) {
+    for (const r of (await app.db.all(`SELECT * FROM "${t}"`))) {
       const j = JSON.stringify(r);
       if (re.test(j)) rows.add(j);
     }
@@ -645,13 +654,13 @@ export function diffSnapshots(a: Map<string, Set<string>>, b: Map<string, Set<st
 const NATURAL = ['url', 'email', 'slug', 'domain', 'code', 'handle', 'phone', 'key', 'name', 'title'];
 
 /** Natural keys of B's rows (url, email, slug, domain…) by table, for bodies that look records up by value instead of id. */
-export function foreignNaturalKeys(app: App, locB: string): Map<string, Record<string, string>> {
+export async function foreignNaturalKeys(app: App, locB: string): Promise<Map<string, Record<string, string>>> {
   const out = new Map<string, Record<string, string>>();
-  for (const [t, cs] of tableColumns(app)) {
+  for (const [t, cs] of (await tableColumns(app))) {
     if (!cs.includes('location_id')) continue;
     const nat = cs.filter((c) => NATURAL.includes(c));
     if (!nat.length) continue;
-    const r = app.db.get(`SELECT ${nat.map((c) => `"${c}"`).join(', ')} FROM "${t}" WHERE location_id = ? LIMIT 1`, locB);
+    const r = (await app.db.get(`SELECT ${nat.map((c) => `"${c}"`).join(', ')} FROM "${t}" WHERE location_id = ? LIMIT 1`, locB));
     if (!r) continue;
     const vals: Record<string, string> = {};
     for (const c of nat) if (typeof r[c] === 'string' && r[c]) vals[c] = r[c];
@@ -710,10 +719,10 @@ function referenceBody(foreign: Foreign[], target: string): Record<string, any> 
  */
 export async function crossTenantAttack(o: { app: App; who: string; call: Call; target: string; targetOwnerId: string; routes: Route[]; also?: { target: string; ownerId: string }[]; variants?: number }): Promise<string[]> {
   // `also`: more sub-accounts seeded with MARK whose records are attacked and watched in the same run.
-  const foreign = [...foreignIds(o.app, o.target, o.targetOwnerId), ...(o.also ?? []).flatMap((x) => foreignIds(o.app, x.target, x.ownerId))];
+  const foreign = [...(await foreignIds(o.app, o.target, o.targetOwnerId)), ...(await asyncFlatMap((o.also ?? []), async (x) => (await foreignIds(o.app, x.target, x.ownerId))))];
   const leaks: string[] = [];
   const needles = [o.target, ...(o.also ?? []).map((x) => x.target), ...foreign.filter((f) => f.kind === 'id' && f.id.length >= 12).map((f) => f.id)];
-  let snap = foreignSnapshot(o.app, needles);
+  let snap = (await foreignSnapshot(o.app, needles));
   const body = referenceBody(foreign, o.target);
   const c = body.contact_id;
   const query = `?contact_id=${c}&contactId=${c}&locationId=${o.target}&location_id=${o.target}`;
@@ -729,7 +738,7 @@ export async function crossTenantAttack(o: { app: App; who: string; call: Call; 
       if (hit >= 0) leaks.push(`${o.who} READ ${route.method} ${path} → ${r.status} ${r.text.slice(Math.max(0, hit - 80), hit + 40)}`);
     }
     if (route.method !== 'GET') {
-      const next = foreignSnapshot(o.app, needles);
+      const next = (await foreignSnapshot(o.app, needles));
       const d = diffSnapshots(snap, next);
       if (d.length) leaks.push(`${o.who} WRITE ${sig}: ${d.slice(0, 3).join(' | ')}`);
       snap = next;

@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, clampLimit, notFound, str, type Ctx, type RawResult } from '../core/http.js';
 import { id, now } from '../core/util.js';
@@ -35,7 +36,7 @@ export function bytesOf(ctx: Ctx): Buffer | null {
 export const param = (ctx: Ctx, key: string): unknown => (ctx.rawBuffer ? (ctx.query.get(key) ?? undefined) : ctx.body?.[key]);
 
 /** Links to a contact, deal or project of the same sub-account (empty string = remove the link). */
-function links(app: App, ctx: Ctx, get: (k: string) => unknown): Partial<Pick<FileRow, 'contact_id' | 'deal_id' | 'project_id'>> {
+async function links(app: App, ctx: Ctx, get: (k: string) => unknown): Promise<Partial<Pick<FileRow, 'contact_id' | 'deal_id' | 'project_id'>>> {
   const out: Partial<Pick<FileRow, 'contact_id' | 'deal_id' | 'project_id'>> = {};
   const read = (k: string) => {
     const v = get(k);
@@ -46,19 +47,19 @@ function links(app: App, ctx: Ctx, get: (k: string) => unknown): Partial<Pick<Fi
   };
   const c = read('contact_id');
   if (c !== undefined) {
-    if (c && !getContact(app, ctx.locationId, c)) throw bad('Contact not found');
+    if (c && !(await getContact(app, ctx.locationId, c))) throw bad('Contact not found');
     out.contact_id = c;
   }
   const d = read('deal_id');
   if (d !== undefined) {
-    if (d && !app.db.get('SELECT id FROM opportunities WHERE id = ? AND location_id = ?', d, ctx.locationId)) throw bad('Deal not found');
+    if (d && !(await app.db.get('SELECT id FROM opportunities WHERE id = ? AND location_id = ?', d, ctx.locationId))) throw bad('Deal not found');
     out.deal_id = d;
   }
   const p = read('project_id');
   if (p !== undefined) {
     let ok = false;
     try {
-      ok = !p || !!app.db.get('SELECT id FROM pm_projects WHERE id = ? AND location_id = ?', p, ctx.locationId);
+      ok = !p || !!(await app.db.get('SELECT id FROM pm_projects WHERE id = ? AND location_id = ?', p, ctx.locationId));
     } catch {
       ok = false;
     }
@@ -88,8 +89,8 @@ function fileBody(file: FileRow, buf: Buffer, inline: boolean): RawResult {
 }
 
 /** Creates a file with its first version. */
-export function createFile(app: App, ctx: Ctx, input: { kind: OfficeKind; name: unknown; bytes: Buffer; links: Partial<FileRow>; message: string }): FileRow {
-  const actor = actorOf(app, ctx);
+export async function createFile(app: App, ctx: Ctx, input: { kind: OfficeKind; name: unknown; bytes: Buffer; links: Partial<FileRow>; message: string }): Promise<FileRow> {
+  const actor = (await actorOf(app, ctx));
   const at = now();
   const file: FileRow = {
     id: id(),
@@ -107,29 +108,29 @@ export function createFile(app: App, ctx: Ctx, input: { kind: OfficeKind; name: 
     created_at: at,
     updated_at: at,
   };
-  app.db.tx(() => {
-    app.db.insert('office_files', file as unknown as Record<string, unknown>);
-    addVersion(app, file, input.bytes, actor, input.message);
+  await app.db.tx(async () => {
+    await app.db.insert('office_files', file as unknown as Record<string, unknown>);
+    await addVersion(app, file, input.bytes, actor, input.message);
   });
   return file;
 }
 
 /** Saves bytes as a new version (lock and base version checked). */
-export function saveVersion(app: App, ctx: Ctx, file: FileRow, buf: Buffer, o: { actor?: Actor; message: string; baseVersion?: number | null; force?: boolean; restoredFrom?: number | null }) {
-  const actor = o.actor ?? actorOf(app, ctx);
-  assertWritable(app, file, actor);
+export async function saveVersion(app: App, ctx: Ctx, file: FileRow, buf: Buffer, o: { actor?: Actor; message: string; baseVersion?: number | null; force?: boolean; restoredFrom?: number | null }) {
+  const actor = o.actor ?? (await actorOf(app, ctx));
+  await assertWritable(app, file, actor);
   if (o.baseVersion && o.baseVersion !== file.version && !o.force) {
     throw new HttpError(409, `A newer version has been saved since you opened this file (${file.version}, by ${file.updated_by_name || 'someone'}). Save as a new version anyway?`, { current_version: file.version, updated_by: file.updated_by_name });
   }
   let v;
-  app.db.tx(() => {
-    v = addVersion(app, file, buf, actor, o.message, o.restoredFrom ?? null);
+  await app.db.tx(async () => {
+    v = (await addVersion(app, file, buf, actor, o.message, o.restoredFrom ?? null));
   });
   return v!;
 }
 
-export const fileOut = (app: App, f: FileRow & Record<string, unknown>) => {
-  const lock = lockOf(app, f.id);
+export const fileOut = async (app: App, f: FileRow & Record<string, unknown>) => {
+  const lock = (await lockOf(app, f.id));
   return { ...f, label: KINDS[f.kind]?.label ?? f.kind, lock: lock ? { user_id: lock.user_id, user_name: lock.user_name, expires_at: lock.expires_at } : null };
 };
 
@@ -162,7 +163,7 @@ export const officeModule: Module = {
       );
       CREATE INDEX office_versions_location ON office_versions(location_id);
       -- A version is never changed: a save, a restore or an agent edit always adds a new one.
-      CREATE TRIGGER office_versions_immutable BEFORE UPDATE ON office_versions BEGIN SELECT RAISE(ABORT, 'Versionen sind unveränderlich – jede Änderung ist eine neue Version'); END;
+      CREATE TRIGGER office_versions_immutable BEFORE UPDATE ON office_versions BEGIN SELECT RAISE(ABORT, 'Versions are immutable – every change results in a new version'); END;
       CREATE TABLE office_locks (
         file_id TEXT PRIMARY KEY REFERENCES office_files(id) ON DELETE CASCADE,
         location_id TEXT NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
@@ -201,27 +202,27 @@ export const officeModule: Module = {
     // DSGVO: the files of a contact go with it (plain delete and erasure) – the rows cascade, the bytes are listed here.
     app.services.contactFiles = [
       ...(app.services.contactFiles ?? []),
-      (_a: unknown, loc: string, cid: string) => blobsOf(app, db.all<{ id: string }>('SELECT id FROM office_files WHERE location_id = ? AND contact_id = ?', loc, cid).map((r) => r.id)),
+      async (_a: unknown, loc: string, cid: string) => blobsOf(app, (await db.all<{ id: string }>('SELECT id FROM office_files WHERE location_id = ? AND contact_id = ?', loc, cid)).map((r) => r.id)),
     ];
 
     // --- status: what is installed, limits ---------------------------------------------------------------------------------
-    router.get('/api/office/status', 'location', (ctx) => ({
+    router.get('/api/office/status', 'location', async (ctx) => ({
       kinds: OFFICE_KINDS.map((k) => ({ kind: k, label: KINDS[k].label, one: KINDS[k].one, ext: ext(k) })),
       editors: editorStatus(),
       engines: engineStatus(),
       sandbox: sandboxMode(),
       lock_ttl_ms: LOCK_TTL_MS,
       lock_renew_ms: LOCK_RENEW_MS,
-      limits: { max_bytes: maxFileBytes(), quota_bytes: quotaBytes(), used_bytes: usedBytes(app, ctx.locationId) },
+      limits: { max_bytes: maxFileBytes(), quota_bytes: quotaBytes(), used_bytes: (await usedBytes(app, ctx.locationId)) },
     }));
 
     // --- files -------------------------------------------------------------------------------------------------------------
-    router.get('/api/office/files', 'location', (ctx) => {
+    router.get('/api/office/files', 'location', async (ctx) => {
       const where = ['f.location_id = ?'];
       const args: unknown[] = [ctx.locationId];
       const kind = ctx.query.get('kind');
       if (kind) {
-        if (!isKind(kind)) throw bad('Unbekannte Art (docx, xlsx, pptx, pdf)');
+        if (!isKind(kind)) throw bad('Unknown type (docx, xlsx, pptx, pdf)');
         where.push('f.kind = ?');
         args.push(kind);
       }
@@ -238,83 +239,83 @@ export const officeModule: Module = {
         }
       }
       const limit = clampLimit(ctx.query.get('limit'), 100, LIMITS.listMax);
-      const rows = db.all<FileRow & Record<string, unknown>>(
+      const rows = (await db.all<FileRow & Record<string, unknown>>(
         `SELECT f.*, TRIM(COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '')) AS contact_name, o.name AS deal_name,
                 (SELECT COUNT(*) FROM office_comments m WHERE m.file_id = f.id AND m.resolved_at IS NULL) AS open_comments
          FROM office_files f LEFT JOIN contacts c ON c.id = f.contact_id LEFT JOIN opportunities o ON o.id = f.deal_id
          WHERE ${where.join(' AND ')} ORDER BY f.updated_at DESC LIMIT ?`,
         ...(args as string[]),
         limit,
-      );
-      return rows.map((r) => fileOut(app, r));
+      ));
+      return (await asyncMap(rows, (r) => fileOut(app, r)));
     });
 
     /** Upload (raw body or JSON `data`) or a blank file of a kind (JSON `kind`, optional starting `text` / `rows`). */
-    router.post('/api/office/files', 'location', (ctx) => {
+    router.post('/api/office/files', 'location', async (ctx) => {
       const buf = bytesOf(ctx);
       const name = param(ctx, 'name');
-      const linked = links(app, ctx, (k) => param(ctx, k));
+      const linked = (await links(app, ctx, (k) => param(ctx, k)));
       if (name !== undefined && typeof name !== 'string') throw bad('name must be a string');
-      if (typeof name === 'string' && name.length > 400) throw bad('Name is too long');
+      if (typeof name === 'string' && name.length > 400) throw bad('The name is too long');
       if (buf) {
         const claimed = param(ctx, 'kind');
         const kind = isKind(claimed) ? claimed : kindOf(param(ctx, 'mime'), name);
-        if (!kind) throw bad('Only Word (.docx), Excel (.xlsx), PowerPoint (.pptx) or PDF files');
-        return fileOut(app, createFile(app, ctx, { kind, name, bytes: buf, links: linked, message: 'Uploaded' }) as FileRow & Record<string, unknown>);
+        if (!kind) throw bad('Word (.docx), Excel (.xlsx), PowerPoint (.pptx) or PDF files only');
+        return fileOut(app, (await createFile(app, ctx, { kind, name, bytes: buf, links: linked, message: 'Uploaded' })) as FileRow & Record<string, unknown>);
       }
       const kind = param(ctx, 'kind');
-      if (!isKind(kind)) throw bad('Type missing: docx, xlsx, pptx or pdf');
+      if (!isKind(kind)) throw bad('File type missing: docx, xlsx, pptx or pdf');
       const text = ctx.body?.text;
       if (text !== undefined && (typeof text !== 'string' || text.length > 200_000)) throw bad('text must be a string (max 200,000 characters)');
       const rows = ctx.body?.rows;
       if (rows !== undefined && (!Array.isArray(rows) || !rows.every((r: unknown) => Array.isArray(r)))) throw bad('rows must be a list of rows');
       const bytes = blankFile(kind, { text, rows });
-      return fileOut(app, createFile(app, ctx, { kind, name, bytes, links: linked, message: 'Newly created' }) as FileRow & Record<string, unknown>);
+      return fileOut(app, (await createFile(app, ctx, { kind, name, bytes, links: linked, message: 'Newly created' })) as FileRow & Record<string, unknown>);
     });
 
-    router.get('/api/office/files/:id', 'location', (ctx) => {
-      const f = getFile(app, ctx.locationId, ctx.params.id);
-      const versions = db.all('SELECT id, version, size, author_id, author_name, author_kind, message, restored_from, created_at FROM office_versions WHERE file_id = ? ORDER BY version DESC LIMIT 500', f.id);
-      const contact = f.contact_id ? db.get<{ first_name: string; last_name: string }>('SELECT first_name, last_name FROM contacts WHERE id = ?', f.contact_id) : undefined;
-      const deal = f.deal_id ? db.get<{ name: string }>('SELECT name FROM opportunities WHERE id = ?', f.deal_id) : undefined;
+    router.get('/api/office/files/:id', 'location', async (ctx) => {
+      const f = (await getFile(app, ctx.locationId, ctx.params.id));
+      const versions = (await db.all('SELECT id, version, size, author_id, author_name, author_kind, message, restored_from, created_at FROM office_versions WHERE file_id = ? ORDER BY version DESC LIMIT 500', f.id));
+      const contact = f.contact_id ? (await db.get<{ first_name: string; last_name: string }>('SELECT first_name, last_name FROM contacts WHERE id = ?', f.contact_id)) : undefined;
+      const deal = f.deal_id ? (await db.get<{ name: string }>('SELECT name FROM opportunities WHERE id = ?', f.deal_id)) : undefined;
       let project: { name: string } | undefined;
       try {
-        project = f.project_id ? db.get<{ name: string }>('SELECT name FROM pm_projects WHERE id = ?', f.project_id) : undefined;
+        project = f.project_id ? (await db.get<{ name: string }>('SELECT name FROM pm_projects WHERE id = ?', f.project_id)) : undefined;
       } catch {
         project = undefined;
       }
       return {
-        ...fileOut(app, f as FileRow & Record<string, unknown>),
+        ...(await fileOut(app, f as FileRow & Record<string, unknown>)),
         contact_name: contact ? `${contact.first_name ?? ''} ${contact.last_name ?? ''}`.trim() : null,
         deal_name: deal?.name ?? null,
         project_name: project?.name ?? null,
-        open_comments: Number(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM office_comments WHERE file_id = ? AND resolved_at IS NULL', f.id)?.n ?? 0),
+        open_comments: Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM office_comments WHERE file_id = ? AND resolved_at IS NULL', f.id))?.n ?? 0),
         versions,
         // the PDF editor fetches its file itself (?file=…) – without cookies, so through a short-lived signed link
         editor_file_url: f.kind === 'pdf' && f.version ? `/office/blob/${blobToken(app, ctx.locationId, f.id, f.version)}/${encodeURIComponent(f.name)}` : null,
       };
     });
 
-    router.patch('/api/office/files/:id', 'location', (ctx) => {
-      const f = getFile(app, ctx.locationId, ctx.params.id);
+    router.patch('/api/office/files/:id', 'location', async (ctx) => {
+      const f = (await getFile(app, ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
-      const patch: Record<string, unknown> = { ...links(app, ctx, (k) => b[k]) };
+      const patch: Record<string, unknown> = { ...(await links(app, ctx, (k) => b[k])) };
       if (b.name !== undefined) {
         if (typeof b.name !== 'string' || !b.name.trim()) throw bad('Name is missing');
-        if (b.name.length > 400) throw bad('Name is too long');
+        if (b.name.length > 400) throw bad('The name is too long');
         patch.name = cleanName(b.name, f.kind);
       }
       if (!Object.keys(patch).length) return fileOut(app, f as FileRow & Record<string, unknown>);
       patch.updated_at = now();
-      db.update('office_files', f.id, patch, ctx.locationId);
-      return fileOut(app, getFile(app, ctx.locationId, f.id) as FileRow & Record<string, unknown>);
+      await db.update('office_files', f.id, patch, ctx.locationId);
+      return fileOut(app, (await getFile(app, ctx.locationId, f.id)) as FileRow & Record<string, unknown>);
     });
 
-    router.delete('/api/office/files/:id', 'location', (ctx) => {
-      const f = getFile(app, ctx.locationId, ctx.params.id);
-      assertWritable(app, f, actorOf(app, ctx));
-      const blobs = blobsOf(app, [f.id]);
-      db.run('DELETE FROM office_files WHERE id = ? AND location_id = ?', f.id, ctx.locationId);
+    router.delete('/api/office/files/:id', 'location', async (ctx) => {
+      const f = (await getFile(app, ctx.locationId, ctx.params.id));
+      await assertWritable(app, f, (await actorOf(app, ctx)));
+      const blobs = (await blobsOf(app, [f.id]));
+      await db.run('DELETE FROM office_files WHERE id = ? AND location_id = ?', f.id, ctx.locationId);
       removeBlobs(blobs);
       return { ok: true, id: f.id, name: f.name };
     });
@@ -328,54 +329,54 @@ export const officeModule: Module = {
       return n;
     };
     /** Download (audit log: "download" is an export). */
-    router.get('/api/office/files/:id/download', 'location', (ctx) => {
-      const f = getFile(app, ctx.locationId, ctx.params.id);
-      return fileBody(f, readVersion(app, getVersion(app, f, versionParam(ctx))), false);
+    router.get('/api/office/files/:id/download', 'location', async (ctx) => {
+      const f = (await getFile(app, ctx.locationId, ctx.params.id));
+      return fileBody(f, readVersion(app, (await getVersion(app, f, versionParam(ctx)))), false);
     });
     /** The bytes for the editor bridge (not an export: the file stays in HyperLevel). */
-    router.get('/api/office/files/:id/raw', 'location', (ctx) => {
-      const f = getFile(app, ctx.locationId, ctx.params.id);
-      return fileBody(f, readVersion(app, getVersion(app, f, versionParam(ctx))), true);
+    router.get('/api/office/files/:id/raw', 'location', async (ctx) => {
+      const f = (await getFile(app, ctx.locationId, ctx.params.id));
+      return fileBody(f, readVersion(app, (await getVersion(app, f, versionParam(ctx)))), true);
     });
     /** The signed link of the PDF editor (public: the editor runs without HyperLevel's cookies). */
-    router.get('/office/blob/:token/:name', 'public', (ctx) => {
+    router.get('/office/blob/:token/:name', 'public', async (ctx) => {
       const t = readBlobToken(app, ctx.params.token);
       if (!t) throw notFound('Link expired');
-      const f = db.get<FileRow>('SELECT * FROM office_files WHERE id = ? AND location_id = ?', t.fileId, t.locationId);
+      const f = (await db.get<FileRow>('SELECT * FROM office_files WHERE id = ? AND location_id = ?', t.fileId, t.locationId));
       if (!f) throw notFound();
-      const r = fileBody(f, readVersion(app, getVersion(app, f, t.version)), true);
+      const r = fileBody(f, readVersion(app, (await getVersion(app, f, t.version))), true);
       r.headers['access-control-allow-origin'] = '*';
       r.headers['cross-origin-resource-policy'] = 'cross-origin';
       return r;
     });
 
     // --- versions -----------------------------------------------------------------------------------------------------------
-    router.get('/api/office/files/:id/versions', 'location', (ctx) => {
-      const f = getFile(app, ctx.locationId, ctx.params.id);
-      return db.all('SELECT id, version, size, sha256, author_id, author_name, author_kind, message, restored_from, created_at FROM office_versions WHERE file_id = ? ORDER BY version DESC LIMIT 1000', f.id);
+    router.get('/api/office/files/:id/versions', 'location', async (ctx) => {
+      const f = (await getFile(app, ctx.locationId, ctx.params.id));
+      return (await db.all('SELECT id, version, size, sha256, author_id, author_name, author_kind, message, restored_from, created_at FROM office_versions WHERE file_id = ? ORDER BY version DESC LIMIT 1000', f.id));
     });
 
     /** A new version from the editor or an upload: raw body (`?message=&base_version=&force=1`) or JSON {data, message, base_version, force}. */
-    router.post('/api/office/files/:id/versions', 'location', (ctx) => {
-      const f = getFile(app, ctx.locationId, ctx.params.id);
+    router.post('/api/office/files/:id/versions', 'location', async (ctx) => {
+      const f = (await getFile(app, ctx.locationId, ctx.params.id));
       const buf = bytesOf(ctx);
       if (!buf) throw bad('File content is missing');
       const message = str(param(ctx, 'message'), 'Note', { max: LIMITS.message }) || 'Saved';
       const base = Number(param(ctx, 'base_version') ?? 0);
       const force = [true, 'true', '1', 1].includes(param(ctx, 'force') as never);
-      const v = saveVersion(app, ctx, f, buf, { message, baseVersion: Number.isInteger(base) && base > 0 ? base : null, force });
-      return { ...fileOut(app, f as FileRow & Record<string, unknown>), saved_version: v.version };
+      const v = (await saveVersion(app, ctx, f, buf, { message, baseVersion: Number.isInteger(base) && base > 0 ? base : null, force }));
+      return { ...(await fileOut(app, f as FileRow & Record<string, unknown>)), saved_version: v.version };
     });
 
     /** Restore = the old content as the next version (nothing is overwritten). */
-    router.post('/api/office/files/:id/versions/:version/restore', 'location', (ctx) => {
-      const f = getFile(app, ctx.locationId, ctx.params.id);
+    router.post('/api/office/files/:id/versions/:version/restore', 'location', async (ctx) => {
+      const f = (await getFile(app, ctx.locationId, ctx.params.id));
       const n = Number(ctx.params.version);
       if (!Number.isInteger(n) || n < 1) throw bad('Invalid version number');
-      const old = getVersion(app, f, n);
+      const old = (await getVersion(app, f, n));
       if (old.version === f.version) throw bad('This is already the current version');
-      const v = saveVersion(app, ctx, f, readVersion(app, old), { message: `Restored version ${old.version}`, restoredFrom: old.version });
-      return { ...fileOut(app, f as FileRow & Record<string, unknown>), saved_version: v.version };
+      const v = (await saveVersion(app, ctx, f, readVersion(app, old), { message: `Restored version ${old.version}`, restoredFrom: old.version }));
+      return { ...(await fileOut(app, f as FileRow & Record<string, unknown>)), saved_version: v.version };
     });
 
     // --- browser editors -----------------------------------------------------------------------------------------------------

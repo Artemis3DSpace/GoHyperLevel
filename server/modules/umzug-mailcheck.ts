@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, str } from '../core/http.js';
 import { id, now } from '../core/util.js';
@@ -7,7 +8,7 @@ import { MAIL_PROVIDER_KEYS, PROVIDER_LABELS, checkDomain, cleanDomain, isMailPr
 
 /**
  * E-Mail-Zustellung prüfen (Einstellungen → E-Mail-Zustellung): the sending domains of a sub-account, their DNS
- * check (services/umzug-mailcheck.ts), German fix steps and "Erneut prüfen". The campaign send dialog asks
+ * check (services/umzug-mailcheck.ts), German fix steps and "Check again". The campaign send dialog asks
  * GET /api/mail-domains/status and warns when the sender's domain fails. Provider accounts that are already
  * connected (Resend, Brevo, Mailgun, Amazon SES) tell us the exact records their domain needs.
  * Test hooks: app.services.mailDns (resolver), app.services.mailCheckFetch (provider APIs).
@@ -43,9 +44,9 @@ export const mailcheckModule: Module = {
     const resolver = () => app.services.mailDns ?? systemResolver();
     const fetcher = (): ((url: string, init?: RequestInit) => Promise<Response>) => app.services.mailCheckFetch ?? app.services.channelFetch ?? ((u, i) => fetch(u, i));
 
-    const settingsOf = (loc: string) => app.location(loc)?.settings?.email ?? {};
-    const sender = (loc: string) => {
-      const e = settingsOf(loc);
+    const settingsOf = async (loc: string) => (await app.location(loc))?.settings?.email ?? {};
+    const sender = async (loc: string) => {
+      const e = (await settingsOf(loc));
       const from = String(e.fromEmail || e.user || '').trim();
       const p = providerOf(e.provider);
       return { from_email: from, domain: cleanDomain(from.includes('@') ? from : '') ?? null, provider: p.key, active: p.active && !!from, configured_provider: String(e.provider ?? 'log'), smtp_host: String(e.host ?? '') };
@@ -57,7 +58,7 @@ export const mailcheckModule: Module = {
       const t = (ms = 12_000) => AbortSignal.timeout(ms);
       try {
         if (provider === 'resend') {
-          const a = getAccount(app, loc, 'mail:resend');
+          const a = (await getAccount(app, loc, 'mail:resend'));
           if (!a?.secrets.api_key) return undefined;
           const h = { authorization: `Bearer ${a.secrets.api_key}`, accept: 'application/json' };
           const list: any = await (await f('https://api.resend.com/domains', { headers: h, signal: t() })).json();
@@ -72,7 +73,7 @@ export const mailcheckModule: Module = {
           };
         }
         if (provider === 'brevo') {
-          const a = getAccount(app, loc, 'mail:brevo');
+          const a = (await getAccount(app, loc, 'mail:brevo'));
           if (!a?.secrets.api_key) return undefined;
           const r = await f(`https://api.brevo.com/v3/senders/domains/${encodeURIComponent(domain)}`, { headers: { 'api-key': a.secrets.api_key, accept: 'application/json' }, signal: t() });
           if (r.status === 404) return { note: 'This domain has not yet been set up in Brevo (Brevo → Sender, Domains → ‘Add domain’).' };
@@ -86,7 +87,7 @@ export const mailcheckModule: Module = {
           };
         }
         if (provider === 'mailgun') {
-          const a = getAccount(app, loc, 'mail:mailgun');
+          const a = (await getAccount(app, loc, 'mail:mailgun'));
           if (!a?.secrets.api_key || !a.config.domain) return undefined;
           const host = a.config.region === 'us' ? 'api.mailgun.net' : 'api.eu.mailgun.net';
           const r = await f(`https://${host}/v3/domains/${encodeURIComponent(a.config.domain)}`, { headers: { authorization: `Basic ${Buffer.from(`api:${a.secrets.api_key}`).toString('base64')}` }, signal: t() });
@@ -101,7 +102,7 @@ export const mailcheckModule: Module = {
           };
         }
         if (provider === 'ses') {
-          const a = getAccount(app, loc, 'mail:ses');
+          const a = (await getAccount(app, loc, 'mail:ses'));
           if (!a?.secrets.access_key_id || !a.config.region) return undefined;
           const url = `https://email.${a.config.region}.amazonaws.com/v2/email/identities/${encodeURIComponent(domain)}`;
           const headers = sigV4({ method: 'GET', url, body: '', region: a.config.region, service: 'ses', accessKeyId: a.secrets.access_key_id, secretAccessKey: a.secrets.secret_access_key });
@@ -123,7 +124,7 @@ export const mailcheckModule: Module = {
     }
 
     // --- rows ---------------------------------------------------------------------------------------------------------------------------
-    const row = (loc: string, rid: string) => db.get<any>('SELECT * FROM mail_domains WHERE id = ? AND location_id = ?', rid, loc);
+    const row = async (loc: string, rid: string) => (await db.get<any>('SELECT * FROM mail_domains WHERE id = ? AND location_id = ?', rid, loc));
     const parse = (r: any): DomainResult | null => {
       try {
         return r?.result ? JSON.parse(r.result) : null;
@@ -148,30 +149,30 @@ export const mailcheckModule: Module = {
     async function runCheck(loc: string, r: any): Promise<DomainResult> {
       if (r.checked_at && Date.now() - new Date(r.checked_at).getTime() < 3000) throw new HttpError(429, 'Just checked – please wait a few seconds');
       throttle(loc);
-      const s = sender(loc);
+      const s = (await sender(loc));
       const provider = isMailProviderKey(r.provider) ? r.provider : s.provider;
       const res = await checkDomain(resolver(), { domain: r.domain, provider, selector: r.selector, smtpHost: provider === 'smtp' ? s.smtp_host : undefined, facts: await facts(loc, provider, r.domain) });
-      db.update('mail_domains', r.id, { status: res.status, result: res, checked_at: res.checked_at });
+      await db.update('mail_domains', r.id, { status: res.status, result: res, checked_at: res.checked_at });
       return res;
     }
 
-    function ensureDomain(loc: string, domain: string, provider = '', selector = ''): any {
-      const have = db.get<any>('SELECT * FROM mail_domains WHERE location_id = ? AND domain = ?', loc, domain);
+    async function ensureDomain(loc: string, domain: string, provider = '', selector = ''): Promise<any> {
+      const have = (await db.get<any>('SELECT * FROM mail_domains WHERE location_id = ? AND domain = ?', loc, domain));
       if (have) return have;
-      if (Number(db.get<{ n: number }>('SELECT COUNT(*) n FROM mail_domains WHERE location_id = ?', loc)?.n ?? 0) >= MAX_DOMAINS) throw bad(`A maximum of ${MAX_DOMAINS} domains per sub-account`);
+      if (Number((await db.get<{ n: number }>('SELECT COUNT(*) n FROM mail_domains WHERE location_id = ?', loc))?.n ?? 0) >= MAX_DOMAINS) throw bad(`A maximum of ${MAX_DOMAINS} domains per sub-account`);
       const rid = id();
-      db.insert('mail_domains', { id: rid, location_id: loc, domain, provider, selector, status: 'new', created_at: now() });
-      return db.get<any>('SELECT * FROM mail_domains WHERE id = ?', rid);
+      await db.insert('mail_domains', { id: rid, location_id: loc, domain, provider, selector, status: 'new', created_at: now() });
+      return (await db.get<any>('SELECT * FROM mail_domains WHERE id = ?', rid));
     }
 
     // --- routes ------------------------------------------------------------------------------------------------------------------------------
-    router.get('/api/mail-domains', 'location', (ctx) => {
-      const s = sender(ctx.locationId);
-      const rows = db.all<any>('SELECT * FROM mail_domains WHERE location_id = ? ORDER BY domain', ctx.locationId);
+    router.get('/api/mail-domains', 'location', async (ctx) => {
+      const s = (await sender(ctx.locationId));
+      const rows = (await db.all<any>('SELECT * FROM mail_domains WHERE location_id = ? ORDER BY domain', ctx.locationId));
       return {
         domains: rows.map(brief),
         sender: { from_email: s.from_email, domain: s.domain, provider: s.provider, provider_label: PROVIDER_LABELS[s.provider], active: s.active, added: !!s.domain && rows.some((r) => r.domain === s.domain), configured_provider: s.configured_provider },
-        providers: MAIL_PROVIDER_KEYS.map((k) => ({ key: k, label: PROVIDER_LABELS[k], configured: k === 'smtp' ? s.configured_provider === 'smtp' : !!getAccount(app, ctx.locationId, `mail:${k}`)?.enabled })),
+        providers: (await asyncMap(MAIL_PROVIDER_KEYS, async (k) => ({ key: k, label: PROVIDER_LABELS[k], configured: k === 'smtp' ? s.configured_provider === 'smtp' : !!(await getAccount(app, ctx.locationId, `mail:${k}`))?.enabled }))),
         smtp_hint: smtpHint(s.smtp_host)?.name ?? null,
         rules: [
           { label: 'SPF and DKIM are set up (ideally both)', key: 'auth' },
@@ -184,19 +185,19 @@ export const mailcheckModule: Module = {
 
     /** For the campaign send dialog: the verdict for the sender's domain (checks it first when nothing is known or it is old). */
     router.get('/api/mail-domains/status', 'location', async (ctx) => {
-      const s = sender(ctx.locationId);
+      const s = (await sender(ctx.locationId));
       if (!s.from_email || !s.domain) return { status: 'none', domain: null, summary: 'No sender address has been set yet (Settings → Email & SMS).' };
       if (!s.active) return { status: 'log', domain: s.domain, summary: 'Dispatch is currently in test mode – nothing is being sent out.' };
-      let r = db.get<any>('SELECT * FROM mail_domains WHERE location_id = ? AND domain = ?', ctx.locationId, s.domain);
+      let r = (await db.get<any>('SELECT * FROM mail_domains WHERE location_id = ? AND domain = ?', ctx.locationId, s.domain));
       const stale = !r?.checked_at || Date.now() - new Date(r.checked_at).getTime() > FRESH_MS;
       if (stale && ctx.query.get('refresh') === '1') {
-        r = r ?? ensureDomain(ctx.locationId, s.domain);
+        r = r ?? (await ensureDomain(ctx.locationId, s.domain));
         try {
           await runCheck(ctx.locationId, r);
         } catch (e) {
           if (!(e instanceof HttpError && e.status === 429)) throw e;
         }
-        r = row(ctx.locationId, r.id);
+        r = await row(ctx.locationId, r.id);
       }
       if (!r || !r.checked_at) return { status: 'new', domain: s.domain, summary: 'The domain has not yet been checked.' };
       const res = parse(r);
@@ -204,22 +205,22 @@ export const mailcheckModule: Module = {
       return { status: r.status, domain: s.domain, provider: s.provider, summary: res?.summary ?? '', issues, checked_at: r.checked_at, stale };
     });
 
-    router.post('/api/mail-domains', 'location', (ctx) => {
+    router.post('/api/mail-domains', 'location', async (ctx) => {
       const domain = cleanDomain(ctx.body?.domain);
       if (!domain) throw bad('That is not a valid domain – e.g. mycompany.de');
       const provider = ctx.body?.provider ? (isMailProviderKey(ctx.body.provider) ? ctx.body.provider : (() => { throw bad('Unbekannter Anbieter'); })()) : '';
       const selector = str(ctx.body?.selector, 'Selektor', { max: 80 }).toLowerCase().replace(/\._domainkey.*$/, '');
       if (selector && !/^[a-z0-9]([a-z0-9._-]{0,78}[a-z0-9])?$/.test(selector)) throw bad('The selector must only contain letters, numbers, full stops, hyphens and underscores');
-      if (db.get('SELECT 1 FROM mail_domains WHERE location_id = ? AND domain = ?', ctx.locationId, domain)) throw bad('This domain is already on the list');
-      return full(ensureDomain(ctx.locationId, domain, provider, selector));
+      if ((await db.get('SELECT 1 FROM mail_domains WHERE location_id = ? AND domain = ?', ctx.locationId, domain))) throw bad('This domain is already on the list');
+      return full((await ensureDomain(ctx.locationId, domain, provider, selector)));
     });
-    router.get('/api/mail-domains/:id', 'location', (ctx) => {
-      const r = row(ctx.locationId, ctx.params.id);
+    router.get('/api/mail-domains/:id', 'location', async (ctx) => {
+      const r = (await row(ctx.locationId, ctx.params.id));
       if (!r) throw notFound();
       return full(r);
     });
-    router.patch('/api/mail-domains/:id', 'location', (ctx) => {
-      const r = row(ctx.locationId, ctx.params.id);
+    router.patch('/api/mail-domains/:id', 'location', async (ctx) => {
+      const r = (await row(ctx.locationId, ctx.params.id));
       if (!r) throw notFound();
       const patch: Record<string, any> = {};
       if (ctx.body?.provider !== undefined) {
@@ -232,26 +233,26 @@ export const mailcheckModule: Module = {
         patch.selector = selector;
       }
       // A changed setup invalidates the last verdict.
-      if (Object.keys(patch).length) db.update('mail_domains', r.id, { ...patch, status: 'new', result: null, checked_at: null });
-      return full(row(ctx.locationId, r.id));
+      if (Object.keys(patch).length) await db.update('mail_domains', r.id, { ...patch, status: 'new', result: null, checked_at: null });
+      return full((await row(ctx.locationId, r.id)));
     });
-    router.delete('/api/mail-domains/:id', 'location', (ctx) => {
-      if (!db.run('DELETE FROM mail_domains WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound();
+    router.delete('/api/mail-domains/:id', 'location', async (ctx) => {
+      if (!(await db.run('DELETE FROM mail_domains WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound();
       return { ok: true };
     });
-    /** Adds the domain if needed and checks it – the one call the MCP tool and the "Jetzt prüfen" button of the send dialog use. Without a domain: the sender's. */
+    /** Adds the domain if needed and checks it – the one call the MCP tool and the "Check now" button of the send dialog use. Without a domain: the sender's. */
     router.post('/api/mail-domains/check', 'location', async (ctx) => {
-      const d = ctx.body?.domain ? cleanDomain(ctx.body.domain) : sender(ctx.locationId).domain;
+      const d = ctx.body?.domain ? cleanDomain(ctx.body.domain) : (await sender(ctx.locationId)).domain;
       if (!d) throw bad(ctx.body?.domain ? 'That is not a valid domain name' : 'No sender address has been set yet (Settings → Email & SMS)');
-      const r = ensureDomain(ctx.locationId, d);
+      const r = (await ensureDomain(ctx.locationId, d));
       await runCheck(ctx.locationId, r);
-      return full(row(ctx.locationId, r.id));
+      return full((await row(ctx.locationId, r.id)));
     });
     router.post('/api/mail-domains/:id/check', 'location', async (ctx) => {
-      const r = row(ctx.locationId, ctx.params.id);
+      const r = (await row(ctx.locationId, ctx.params.id));
       if (!r) throw notFound();
       await runCheck(ctx.locationId, r);
-      return full(row(ctx.locationId, r.id));
+      return full((await row(ctx.locationId, r.id)));
     });
 
   },

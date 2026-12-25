@@ -49,7 +49,7 @@ export const boardsComposeModule: Module = {
       };
     };
 
-    const prefs = (ctx: Ctx) => (ctx.user ? (db.get<{ auto_apply: string }>('SELECT auto_apply FROM board_prefs WHERE user_id = ?', ctx.user.id)?.auto_apply ?? 'layout') : 'off');
+    const prefs = async (ctx: Ctx) => (ctx.user ? ((await db.get<{ auto_apply: string }>('SELECT auto_apply FROM board_prefs WHERE user_id = ?', ctx.user.id))?.auto_apply ?? 'layout') : 'off');
 
     interface ProposalRow {
       id: string;
@@ -82,12 +82,12 @@ export const boardsComposeModule: Module = {
 
     /** Asks the model; one repair round when the patch does not validate. */
     const ask = async (ctx: Ctx, board: BoardRow, request: string) => {
-      if (!app.services.aiRun) throw new HttpError(409, 'Der KI-Assistent ist nicht verfügbar');
+      if (!app.services.aiRun) throw new HttpError(409, 'The AI assistant is not available');
       const reg = B().registry;
-      const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
+      const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
       const state = stateOf(board);
       const context = await viewerContext(ctx);
-      const system = SYSTEM.replace('{brand}', String(app.services.brandName?.() ?? 'HyperLevel'));
+      const system = SYSTEM.replace('{brand}', String((await app.services.brandName?.()) ?? 'HyperLevel'));
       const today = `${ymdInTz(new Date(), tz)}, ${week(new Date())}`;
       const base = { today, tz, person: ctx.user?.name ?? 'Unbekannt', catalogue: reg.catalogue(), context, state, version: board.head, reg, request };
       let previous: string | undefined;
@@ -98,7 +98,7 @@ export const boardsComposeModule: Module = {
         const r = await app.services.aiRun({ locationId: ctx.locationId, purpose: 'boards', user: userPrompt({ ...base, ...(previous ? { previous, errors } : {}) }), system: [{ text: system }], schema: PATCH_SCHEMA, maxTokens: 3500, timeoutMs: 90_000, userId: ctx.user?.id ?? null });
         answer = parseAnswer(String(r.text ?? ''));
         if (!answer) {
-          previous = 'Die Antwort war kein gültiges JSON nach dem Schema.';
+          previous = 'The response was not valid JSON according to the schema.';
           errors = [];
           continue;
         }
@@ -109,71 +109,71 @@ export const boardsComposeModule: Module = {
         if (!errors.length) return { answer, result, errors };
         previous = JSON.stringify({ message: answer.message, ops: answer.ops });
       }
-      return { answer, result: null as PatchResult | null, errors: errors.length ? errors : ['Die KI hat keinen gültigen Vorschlag geliefert.'] };
+      return { answer, result: null as PatchResult | null, errors: errors.length ? errors : ['The AI has not provided a valid suggestion.'] };
     };
 
-    const insertProposal = (ctx: Ctx, board: BoardRow, p: { prompt: string; message: string; ops: Op[]; risk: Risk; unsupported: unknown[]; via: string }): ProposalRow => {
+    const insertProposal = async (ctx: Ctx, board: BoardRow, p: { prompt: string; message: string; ops: Op[]; risk: Risk; unsupported: unknown[]; via: string }): Promise<ProposalRow> => {
       // old proposals of this person on this board are replaced by the new one
-      db.run("UPDATE board_proposals SET status = 'expired' WHERE board_id = ? AND user_id IS ? AND status = 'pending'", board.id, ctx.user?.id ?? null);
+      await db.run("UPDATE board_proposals SET status = 'expired' WHERE board_id = ? AND user_id IS ? AND status = 'pending'", board.id, ctx.user?.id ?? null);
       const row: ProposalRow = { id: newId(), board_id: board.id, location_id: board.location_id, user_id: ctx.user?.id ?? null, prompt: p.prompt, message: p.message, ops: JSON.stringify(p.ops), base_n: board.head, risk: p.risk, status: 'pending', unsupported: JSON.stringify(p.unsupported), via: p.via, created_at: now(), expires_at: new Date(Date.now() + LIMITS.proposalMinutes * 60_000).toISOString() };
-      db.insert('board_proposals', row);
+      await db.insert('board_proposals', row);
       return row;
     };
 
     /** Applies a stored proposal to the board as it is now. */
-    const applyProposal = (ctx: Ctx, board: BoardRow, p: ProposalRow) => {
-      const r = B().apply(ctx, board, JSON.parse(p.ops), { strict: true, kind: 'agent', prompt: p.prompt, clientId: String(ctx.body?.client_id ?? '') }) as { result: PatchResult; saved: { board: BoardRow } | null };
-      if (!r.result.ok) throw new HttpError(409, 'Das Board hat sich seit dem Vorschlag geändert und der Vorschlag passt nicht mehr – bitte formuliere den Wunsch noch einmal.');
-      db.run("UPDATE board_proposals SET status = 'applied', decided_at = ? WHERE id = ?", now(), p.id);
+    const applyProposal = async (ctx: Ctx, board: BoardRow, p: ProposalRow) => {
+      const r = (await B().apply(ctx, board, JSON.parse(p.ops), { strict: true, kind: 'agent', prompt: p.prompt, clientId: String(ctx.body?.client_id ?? '') })) as { result: PatchResult; saved: { board: BoardRow } | null };
+      if (!r.result.ok) throw new HttpError(409, 'The board has changed since the proposal was made, and the proposal is no longer appropriate – please rephrase your request.');
+      await db.run("UPDATE board_proposals SET status = 'applied', decided_at = ? WHERE id = ?", now(), p.id);
       return r;
     };
 
     router.post('/api/boards/:id/compose', 'location', async (ctx) => {
-      const { board, access } = B().load(ctx, ctx.params.id, 'edit') as { board: BoardRow; access: string };
+      const { board, access } = (await B().load(ctx, ctx.params.id, 'edit')) as { board: BoardRow; access: string };
       const request = str(ctx.body?.prompt, 'Wunsch', { required: true, max: LIMITS.prompt });
-      if (request.length < 3) throw bad('Bitte beschreibe kurz, was du sehen möchtest.');
-      const used = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM ai_calls WHERE location_id = ? AND purpose = 'boards' AND user_id IS ? AND created_at > ?", ctx.locationId, ctx.user?.id ?? null, new Date(Date.now() - 3600_000).toISOString())!.n;
-      if (used >= HOURLY) throw new HttpError(429, `Du hast in der letzten Stunde schon ${HOURLY} Board-Wünsche gestellt – bitte warte etwas.`);
+      if (request.length < 3) throw bad('Please briefly describe what you would like to see.');
+      const used = (await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM ai_calls WHERE location_id = ? AND purpose = 'boards' AND user_id IS ? AND created_at > ?", ctx.locationId, ctx.user?.id ?? null, new Date(Date.now() - 3600_000).toISOString()))!.n;
+      if (used >= HOURLY) throw new HttpError(429, `You’ve already submitted ${HOURLY} board requests in the last hour – please wait a moment.`);
       const voice = ctx.body?.voice === true;
       // The wish itself is worth a line in the log (who asked for what); the change, if it is made, has its own.
       ctx.skipAfterWrite = true;
-      app.services.audit?.({ ctx, action: 'boards.compose', route: 'POST /api/boards/:id/compose', entityId: board.id, summary: `${board.name}: Wunsch${voice ? ' (gesprochen)' : ''} „${request.slice(0, 160)}“` });
+      await app.services.audit?.({ ctx, action: 'boards.compose', route: 'POST /api/boards/:id/compose', entityId: board.id, summary: `${board.name}: Wunsch${voice ? ' (gesprochen)' : ''} „${request.slice(0, 160)}“` });
       const { answer, result, errors } = await ask(ctx, board, request);
-      if (!answer) throw new HttpError(502, 'Die KI hat keine verwertbare Antwort geliefert – bitte versuche es noch einmal.');
+      if (!answer) throw new HttpError(502, 'The AI has not provided a useful answer – please try again.');
       const unsupported = answer.unsupported;
       if (!answer.ops.length) {
         // nothing to change: a question the board cannot answer, or a wish no widget fulfils
-        return { ok: true, proposal: null, applied: false, message: answer.message || (unsupported.length ? 'Dafür gibt es noch kein Widget.' : 'Dazu muss ich nichts ändern.'), unsupported };
+        return { ok: true, proposal: null, applied: false, message: answer.message || (unsupported.length ? 'Dafür gibt es noch kein Widget.' : 'I don’t need to change anything for that.'), unsupported };
       }
-      if (!result) return { ok: false, proposal: null, applied: false, message: answer.message || 'Das konnte ich nicht in eine gültige Änderung übersetzen.', errors, unsupported };
-      const row = insertProposal(ctx, board, { prompt: request, message: answer.message, ops: result.ops, risk: result.risk, unsupported, via: voice ? 'voice' : 'text' });
+      if (!result) return { ok: false, proposal: null, applied: false, message: answer.message || 'I was unable to translate that into a valid change.', errors, unsupported };
+      const row = (await insertProposal(ctx, board, { prompt: request, message: answer.message, ops: result.ops, risk: result.risk, unsupported, via: voice ? 'voice' : 'text' }));
       // Low-risk layout changes can go straight through when the person wants that – never anything with addresses or buttons.
-      if (prefs(ctx) === 'layout' && result.risk === 'low' && access !== 'view' && ctx.body?.preview !== true) {
-        const r = applyProposal(ctx, board, row);
+      if ((await prefs(ctx)) === 'layout' && result.risk === 'low' && access !== 'view' && ctx.body?.preview !== true) {
+        const r = (await applyProposal(ctx, board, row));
         const current = r.saved?.board ?? board;
-        return { ok: true, applied: true, proposal: out({ ...row, status: 'applied' }, result), message: answer.message, unsupported, board: B().full(ctx, current, access), version: current.head };
+        return { ok: true, applied: true, proposal: out({ ...row, status: 'applied' }, result), message: answer.message, unsupported, board: await B().full(ctx, current, access), version: current.head };
       }
       return { ok: true, applied: false, proposal: out(row, result), message: answer.message, unsupported };
     });
 
-    const mine = (ctx: Ctx, board: BoardRow, pid: string): ProposalRow => {
-      const p = db.get<ProposalRow>('SELECT * FROM board_proposals WHERE id = ? AND board_id = ? AND location_id = ?', pid, board.id, ctx.locationId);
-      if (!p) throw new HttpError(404, 'Vorschlag nicht gefunden');
+    const mine = async (ctx: Ctx, board: BoardRow, pid: string): Promise<ProposalRow> => {
+      const p = (await db.get<ProposalRow>('SELECT * FROM board_proposals WHERE id = ? AND board_id = ? AND location_id = ?', pid, board.id, ctx.locationId));
+      if (!p) throw new HttpError(404, 'Suggestion not found');
       // Only the person who asked confirms – never somebody else, never a key.
-      if (!ctx.user || p.user_id !== ctx.user.id) throw new HttpError(403, 'Nur die Person, die den Wunsch gestellt hat, kann den Vorschlag bestätigen');
+      if (!ctx.user || p.user_id !== ctx.user.id) throw new HttpError(403, 'Only the person who made the request can confirm the suggestion');
       return p;
     };
-    const live = (p: ProposalRow) => {
-      if (p.status !== 'pending') throw new HttpError(409, p.status === 'applied' ? 'Der Vorschlag wurde schon übernommen.' : 'Der Vorschlag ist nicht mehr aktuell.');
+    const live = async (p: ProposalRow) => {
+      if (p.status !== 'pending') throw new HttpError(409, p.status === 'applied' ? 'The proposal has already been adopted.' : 'The proposal is no longer relevant.');
       if (p.expires_at < now()) {
-        db.run("UPDATE board_proposals SET status = 'expired' WHERE id = ?", p.id);
-        throw new HttpError(409, 'Der Vorschlag ist abgelaufen – bitte stelle den Wunsch noch einmal.');
+        await db.run("UPDATE board_proposals SET status = 'expired' WHERE id = ?", p.id);
+        throw new HttpError(409, 'The suggestion has expired – please resubmit your request.');
       }
     };
 
-    router.get('/api/boards/:id/proposals', 'location', (ctx) => {
-      const { board } = B().load(ctx, ctx.params.id, 'edit') as { board: BoardRow };
-      const rows = db.all<ProposalRow>("SELECT * FROM board_proposals WHERE board_id = ? AND location_id = ? AND user_id IS ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT 5", board.id, ctx.locationId, ctx.user?.id ?? null, now());
+    router.get('/api/boards/:id/proposals', 'location', async (ctx) => {
+      const { board } = (await B().load(ctx, ctx.params.id, 'edit')) as { board: BoardRow };
+      const rows = (await db.all<ProposalRow>("SELECT * FROM board_proposals WHERE board_id = ? AND location_id = ? AND user_id IS ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT 5", board.id, ctx.locationId, ctx.user?.id ?? null, now()));
       return {
         proposals: rows.map((p) => {
           const r = applyPatch(stateOf(board), JSON.parse(p.ops), { ...B().env(ctx.locationId), strict: true });
@@ -182,27 +182,27 @@ export const boardsComposeModule: Module = {
       };
     });
 
-    router.post('/api/boards/:id/proposals/:pid/apply', 'location', (ctx) => {
-      const { board, access } = B().load(ctx, ctx.params.id, 'edit') as { board: BoardRow; access: string };
-      const p = mine(ctx, board, ctx.params.pid);
-      live(p);
-      const r = applyProposal(ctx, board, p);
+    router.post('/api/boards/:id/proposals/:pid/apply', 'location', async (ctx) => {
+      const { board, access } = (await B().load(ctx, ctx.params.id, 'edit')) as { board: BoardRow; access: string };
+      const p = (await mine(ctx, board, ctx.params.pid));
+      await live(p);
+      const r = (await applyProposal(ctx, board, p));
       const current = r.saved?.board ?? board;
-      return { ok: true, version: current.head, unchanged: !r.saved, summary: r.result.summary, board: B().full(ctx, current, access) };
+      return { ok: true, version: current.head, unchanged: !r.saved, summary: r.result.summary, board: await B().full(ctx, current, access) };
     });
-    router.post('/api/boards/:id/proposals/:pid/reject', 'location', (ctx) => {
-      const { board } = B().load(ctx, ctx.params.id, 'edit') as { board: BoardRow };
-      const p = mine(ctx, board, ctx.params.pid);
-      if (p.status === 'pending') db.run("UPDATE board_proposals SET status = 'rejected', decided_at = ? WHERE id = ?", now(), p.id);
+    router.post('/api/boards/:id/proposals/:pid/reject', 'location', async (ctx) => {
+      const { board } = (await B().load(ctx, ctx.params.id, 'edit')) as { board: BoardRow };
+      const p = (await mine(ctx, board, ctx.params.pid));
+      if (p.status === 'pending') await db.run("UPDATE board_proposals SET status = 'rejected', decided_at = ? WHERE id = ?", now(), p.id);
       return { ok: true };
     });
 
     // Decided and old proposals are not kept forever.
     let lastPrune = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - lastPrune < 3600_000) return;
       lastPrune = Date.now();
-      db.run('DELETE FROM board_proposals WHERE created_at < ?', new Date(Date.now() - 7 * 864e5).toISOString());
+      await db.run('DELETE FROM board_proposals WHERE created_at < ?', new Date(Date.now() - 7 * 864e5).toISOString());
     });
   },
 };

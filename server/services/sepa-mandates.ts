@@ -38,13 +38,13 @@ import {
  * (pending → active with proof), revoke / suspend / reactivate, the 36-month expiry and what the API shows of a mandate.
  */
 
-export const todayOf = (app: App, loc: string) => ymdInTz(new Date(), app.location(loc)?.timezone || 'Europe/Berlin');
+export const todayOf = async (app: App, loc: string) => ymdInTz(new Date(), (await app.location(loc))?.timezone || 'Europe/Berlin');
 const clip = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 // --- settings ---------------------------------------------------------------------------------------------------------------
 
-export function settingsOf(app: App, loc: string): SepaSettings {
-  const row = app.db.get<{ data: string }>('SELECT data FROM sepa_settings WHERE location_id = ?', loc);
+export async function settingsOf(app: App, loc: string): Promise<SepaSettings> {
+  const row = (await app.db.get<{ data: string }>('SELECT data FROM sepa_settings WHERE location_id = ?', loc));
   if (!row) return { ...DEFAULT_SETTINGS };
   try {
     return cleanSettings(JSON.parse(row.data), DEFAULT_SETTINGS);
@@ -53,14 +53,14 @@ export function settingsOf(app: App, loc: string): SepaSettings {
   }
 }
 
-export function saveSettings(app: App, loc: string, patch: Record<string, any>): SepaSettings {
+export async function saveSettings(app: App, loc: string, patch: Record<string, any>): Promise<SepaSettings> {
   let next: SepaSettings;
   try {
-    next = cleanSettings(patch ?? {}, settingsOf(app, loc));
+    next = cleanSettings(patch ?? {}, (await settingsOf(app, loc)));
   } catch (e) {
     throw bad((e as Error).message);
   }
-  app.db.run('INSERT INTO sepa_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', loc, JSON.stringify(next), now());
+  await app.db.run('INSERT INTO sepa_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', loc, JSON.stringify(next), now());
   return next;
 }
 
@@ -75,8 +75,9 @@ export interface Creditor {
 }
 
 /** Who collects: the SEPA settings, falling back to sender and bank of the invoice settings. */
-export function creditorOf(app: App, loc: string, s: SepaSettings = settingsOf(app, loc)): Creditor {
-  const { seller, bank } = sellerOf(app, loc);
+export async function creditorOf(app: App, loc: string, s?: SepaSettings): Promise<Creditor> {
+  if (s === undefined) s = (await settingsOf(app, loc));
+  const { seller, bank } = (await sellerOf(app, loc));
   const iban = s.iban || bank.iban;
   const out: Creditor = {
     name: s.creditor_name || seller.name,
@@ -130,25 +131,25 @@ export interface MandateRow {
   updated_at: string;
 }
 
-export const getMandate = (app: App, loc: string, mandateId: string): MandateRow | undefined =>
-  app.db.get<MandateRow>('SELECT * FROM sepa_mandates WHERE id = ? AND location_id = ?', mandateId, loc);
+export const getMandate = async (app: App, loc: string, mandateId: string): Promise<MandateRow | undefined> =>
+  (await app.db.get<MandateRow>('SELECT * FROM sepa_mandates WHERE id = ? AND location_id = ?', mandateId, loc));
 
-export function mustMandate(app: App, loc: string, mandateId: string): MandateRow {
-  const m = getMandate(app, loc, mandateId);
-  if (!m) throw notFound('Mandat nicht gefunden');
+export async function mustMandate(app: App, loc: string, mandateId: string): Promise<MandateRow> {
+  const m = (await getMandate(app, loc, mandateId));
+  if (!m) throw notFound('Mandate not found');
   return m;
 }
 
 /** Whether a collection under this mandate went to the bank and was not returned (decides FRST vs RCUR). */
-export const mandateUsed = (app: App, mandateId: string): boolean => !!app.db.get(`SELECT 1 AS x FROM sepa_items WHERE mandate_id = ? AND status IN ('submitted', 'paid') LIMIT 1`, mandateId);
+export const mandateUsed = async (app: App, mandateId: string): Promise<boolean> => !!(await app.db.get(`SELECT 1 AS x FROM sepa_items WHERE mandate_id = ? AND status IN ('submitted', 'paid') LIMIT 1`, mandateId));
 
 export const captureUrl = (app: App, t: string) => `${app.baseUrl()}/sepa/m/${encodeURIComponent(t)}`;
 
-export function mandateOut(app: App, m: MandateRow, opts: { today?: string; full?: boolean; used?: boolean; contact?: { first_name?: string; last_name?: string; company?: string; email?: string } | null } = {}) {
-  const today = opts.today ?? todayOf(app, m.location_id);
+export async function mandateOut(app: App, m: MandateRow, opts: { today?: string; full?: boolean; used?: boolean; contact?: { first_name?: string; last_name?: string; company?: string; email?: string } | null } = {}) {
+  const today = opts.today ?? (await todayOf(app, m.location_id));
   const status = effectiveStatus(m, today);
-  const seq = nextSeq(m, opts.used ?? mandateUsed(app, m.id));
-  const c = opts.contact !== undefined ? opts.contact : m.contact_id ? getContact(app, m.location_id, m.contact_id) : null;
+  const seq = nextSeq(m, opts.used ?? (await mandateUsed(app, m.id)));
+  const c = opts.contact !== undefined ? opts.contact : m.contact_id ? (await getContact(app, m.location_id, m.contact_id)) : null;
   const live = m.status === 'pending' && !!m.capture_token && !!m.capture_expires_at && m.capture_expires_at > now();
   let proof: Record<string, unknown> = {};
   try {
@@ -159,7 +160,7 @@ export function mandateOut(app: App, m: MandateRow, opts: { today?: string; full
   return {
     id: m.id,
     contact_id: m.contact_id,
-    contact: c ? { id: m.contact_id, name: [c.first_name, c.last_name].filter(Boolean).join(' ') || c.company || c.email || 'Kontakt', company: c.company ?? '', email: c.email ?? '' } : null,
+    contact: c ? { id: m.contact_id, name: [c.first_name, c.last_name].filter(Boolean).join(' ') || c.company || c.email || 'Contact', company: c.company ?? '', email: c.email ?? '' } : null,
     reference: m.reference,
     scheme: m.scheme,
     scheme_label: SCHEME_LABELS[m.scheme] ?? m.scheme,
@@ -193,25 +194,26 @@ export function mandateOut(app: App, m: MandateRow, opts: { today?: string; full
 }
 
 /** The next free reference "M-2026-000001" (counter per sub-account, skips taken ones). */
-export function nextReference(app: App, loc: string, s: SepaSettings = settingsOf(app, loc)): string {
-  const year = todayOf(app, loc).slice(0, 4);
-  return app.db.tx(() => {
-    app.db.run(`INSERT INTO sepa_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO NOTHING`, loc, JSON.stringify(s), now());
+export async function nextReference(app: App, loc: string, s?: SepaSettings): Promise<string> {
+  if (s === undefined) s = (await settingsOf(app, loc));
+  const year = (await todayOf(app, loc)).slice(0, 4);
+  return (await app.db.tx(async () => {
+    await app.db.run(`INSERT INTO sepa_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO NOTHING`, loc, JSON.stringify(s), now());
     for (let i = 0; i < 1000; i++) {
-      app.db.run('UPDATE sepa_settings SET ref_seq = ref_seq + 1 WHERE location_id = ?', loc);
-      const seq = app.db.get<{ ref_seq: number }>('SELECT ref_seq FROM sepa_settings WHERE location_id = ?', loc)!.ref_seq;
+      await app.db.run('UPDATE sepa_settings SET ref_seq = ref_seq + 1 WHERE location_id = ?', loc);
+      const seq = (await app.db.get<{ ref_seq: number }>('SELECT ref_seq FROM sepa_settings WHERE location_id = ?', loc))!.ref_seq;
       const ref = makeRef(s.mandate_prefix, year, seq);
-      if (!app.db.get('SELECT 1 AS x FROM sepa_mandates WHERE location_id = ? AND reference = ?', loc, ref)) return ref;
+      if (!(await app.db.get('SELECT 1 AS x FROM sepa_mandates WHERE location_id = ? AND reference = ?', loc, ref))) return ref;
     }
-    throw new HttpError(409, 'Keine freie Mandatsreferenz gefunden – bitte eine eigene angeben');
-  });
+    throw new HttpError(409, 'No free mandate reference found; please give your own');
+  }));
 }
 
-function takeReference(app: App, loc: string, raw: unknown, s: SepaSettings): string {
+async function takeReference(app: App, loc: string, raw: unknown, s: SepaSettings): Promise<string> {
   if (raw === undefined || raw === null || String(raw).trim() === '') return nextReference(app, loc, s);
   const r = refCheck(raw);
   if (!r.valid) throw bad(r.reason!);
-  if (app.db.get('SELECT 1 AS x FROM sepa_mandates WHERE location_id = ? AND reference = ?', loc, r.ref)) throw new HttpError(409, `Die Mandatsreferenz ${r.ref} ist schon vergeben`);
+  if ((await app.db.get('SELECT 1 AS x FROM sepa_mandates WHERE location_id = ? AND reference = ?', loc, r.ref))) throw new HttpError(409, `Die Mandatsreferenz ${r.ref} ist schon vergeben`);
   return r.ref;
 }
 
@@ -232,37 +234,37 @@ export function cleanAccount(i: AccountInput): { holder: string; iban: string; b
   const info = ibanInfo(i.iban);
   if (!info.ok) throw bad(info.reason!);
   const bic = normalizeBic(i.bic);
-  if (bic && !checkBic(bic)) throw bad('Die BIC ist ungültig (8 oder 11 Zeichen)');
+  if (bic && !checkBic(bic)) throw bad('The BIC is invalid (8 or 11 characters)');
   if (info.bicRequired && !bic) throw bad(`Für Konten aus ${info.country} ist die BIC Pflicht`);
   const country = String(i.country ?? '').trim().toUpperCase().slice(0, 2) || (NON_EEA.includes(info.country) ? info.country : '');
   const city = clip(i.city, 35);
   if (info.bicRequired && (!city || !country)) throw bad(`Für Konten aus ${info.country} sind Ort und Land des Kontoinhabers Pflicht`);
-  if (country && !/^[A-Z]{2}$/.test(country)) throw bad('Land: zweistelliger Ländercode (z. B. DE)');
+  if (country && !/^[A-Z]{2}$/.test(country)) throw bad('Country: two-letter country code (e.g. GB)');
   return { holder, iban: info.iban, bic, street: clip(i.street, 70), postal_code: clip(i.postal_code, 16), city, country };
 }
 
-function contactOrFail(app: App, loc: string, contactId: unknown) {
-  const c = typeof contactId === 'string' && contactId ? getContact(app, loc, contactId) : undefined;
-  if (!c) throw bad('Bitte einen Kontakt wählen');
+async function contactOrFail(app: App, loc: string, contactId: unknown) {
+  const c = typeof contactId === 'string' && contactId ? (await getContact(app, loc, contactId)) : undefined;
+  if (!c) throw bad('Please choose a contact');
   return c;
 }
 
-const textFor = (app: App, loc: string, s: SepaSettings, ref: string, scheme: Scheme, kind: MandateKind) => {
-  const cr = creditorOf(app, loc, s);
+const textFor = async (app: App, loc: string, s: SepaSettings, ref: string, scheme: Scheme, kind: MandateKind) => {
+  const cr = (await creditorOf(app, loc, s));
   return mandateText({ creditor_name: cr.name, creditor_address: cr.address, creditor_id: cr.creditor_id || '(Gläubiger-ID folgt)', reference: ref, scheme, kind, prenotify_days: s.prenotify_days });
 };
 
 /** A mandate signed on paper (or imported): active at once. */
-export function createMandate(app: App, loc: string, body: Record<string, any>, userId: string | null): MandateRow {
-  const s = settingsOf(app, loc);
-  const c = contactOrFail(app, loc, body.contact_id);
-  const scheme: Scheme = body.scheme === undefined ? s.default_scheme : isScheme(body.scheme) ? body.scheme : (() => { throw bad('Lastschriftart: CORE oder B2B'); })();
-  const kind: MandateKind = body.kind === undefined ? 'RCUR' : isKind(body.kind) ? body.kind : (() => { throw bad('Mandatsart: RCUR (wiederkehrend) oder OOFF (einmalig)'); })();
+export async function createMandate(app: App, loc: string, body: Record<string, any>, userId: string | null): Promise<MandateRow> {
+  const s = (await settingsOf(app, loc));
+  const c = (await contactOrFail(app, loc, body.contact_id));
+  const scheme: Scheme = body.scheme === undefined ? s.default_scheme : isScheme(body.scheme) ? body.scheme : (() => { throw bad('Direct debit type: CORE or B2B'); })();
+  const kind: MandateKind = body.kind === undefined ? 'RCUR' : isKind(body.kind) ? body.kind : (() => { throw bad('Mandate type: RCUR (recurring) or OOFF (one-off)'); })();
   const acc = cleanAccount(body);
-  if (!isYmd(body.signed_at)) throw bad('Bitte das Datum der Unterschrift angeben (JJJJ-MM-TT)');
-  if (body.signed_at > todayOf(app, loc)) throw bad('Das Datum der Unterschrift liegt in der Zukunft');
-  const ref = takeReference(app, loc, body.reference, s);
-  const text = textFor(app, loc, s, ref, scheme, kind);
+  if (!isYmd(body.signed_at)) throw bad('Please give the date of signature (YYYY-MM-DD)');
+  if (body.signed_at > (await todayOf(app, loc))) throw bad('The date of signature is in the future');
+  const ref = (await takeReference(app, loc, body.reference, s));
+  const text = (await textFor(app, loc, s, ref, scheme, kind));
   const t = now();
   const row = {
     id: id(),
@@ -284,21 +286,21 @@ export function createMandate(app: App, loc: string, body: Record<string, any>, 
     created_at: t,
     updated_at: t,
   };
-  app.db.insert('sepa_mandates', row);
-  logActivity(app, loc, c.id, 'sepa.mandate', `SEPA-Mandat ${ref} erfasst (${SCHEME_LABELS[scheme]}, ${KIND_LABELS[kind].toLowerCase()})`);
+  await app.db.insert('sepa_mandates', row);
+  await logActivity(app, loc, c.id, 'sepa.mandate', `SEPA-Mandat ${ref} erfasst (${SCHEME_LABELS[scheme]}, ${KIND_LABELS[kind].toLowerCase()})`);
   app.events.emit(loc, 'sepa.mandate_signed', { contactId: c.id, mandate: { id: row.id, reference: ref, scheme, kind, source: row.source } });
   return mustMandate(app, loc, row.id);
 }
 
 /** An online mandate: a pending row with a link the person opens to enter the account and agree (modules/sepa-public.ts). */
-export function requestMandate(app: App, loc: string, body: Record<string, any>, userId: string | null): MandateRow {
-  const s = settingsOf(app, loc);
-  const cr = creditorOf(app, loc, s);
-  if (!cr.creditor_id) throw bad('Für ein Online-Mandat zuerst die Gläubiger-ID eintragen (SEPA → Einstellungen)');
-  const c = contactOrFail(app, loc, body.contact_id);
-  const scheme: Scheme = body.scheme === undefined ? s.default_scheme : isScheme(body.scheme) ? body.scheme : (() => { throw bad('Lastschriftart: CORE oder B2B'); })();
-  const kind: MandateKind = body.kind === undefined ? 'RCUR' : isKind(body.kind) ? body.kind : (() => { throw bad('Mandatsart: RCUR oder OOFF'); })();
-  const ref = takeReference(app, loc, body.reference, s);
+export async function requestMandate(app: App, loc: string, body: Record<string, any>, userId: string | null): Promise<MandateRow> {
+  const s = (await settingsOf(app, loc));
+  const cr = (await creditorOf(app, loc, s));
+  if (!cr.creditor_id) throw bad('For an online mandate, enter the creditor ID first (SEPA → Settings)');
+  const c = (await contactOrFail(app, loc, body.contact_id));
+  const scheme: Scheme = body.scheme === undefined ? s.default_scheme : isScheme(body.scheme) ? body.scheme : (() => { throw bad('Direct debit type: CORE or B2B'); })();
+  const kind: MandateKind = body.kind === undefined ? 'RCUR' : isKind(body.kind) ? body.kind : (() => { throw bad('Mandate type: RCUR or OOFF'); })();
+  const ref = (await takeReference(app, loc, body.reference, s));
   const t = now();
   const row = {
     id: id(),
@@ -317,17 +319,17 @@ export function requestMandate(app: App, loc: string, body: Record<string, any>,
     created_at: t,
     updated_at: t,
   };
-  app.db.insert('sepa_mandates', row);
-  logActivity(app, loc, c.id, 'sepa.mandate', `Online-SEPA-Mandat ${ref} angefordert`);
+  await app.db.insert('sepa_mandates', row);
+  await logActivity(app, loc, c.id, 'sepa.mandate', `Online-SEPA-Mandat ${ref} angefordert`);
   return mustMandate(app, loc, row.id);
 }
 
 /** A new link for a pending mandate (the old one stops working). */
-export function renewLink(app: App, loc: string, mandateId: string): MandateRow {
-  const m = mustMandate(app, loc, mandateId);
-  if (m.status !== 'pending') throw new HttpError(409, 'Nur für Mandate, die noch auf die Unterschrift warten');
-  const s = settingsOf(app, loc);
-  app.db.run('UPDATE sepa_mandates SET capture_token = ?, capture_expires_at = ?, updated_at = ? WHERE id = ?', token(24), new Date(Date.now() + s.capture_days * 864e5).toISOString(), now(), m.id);
+export async function renewLink(app: App, loc: string, mandateId: string): Promise<MandateRow> {
+  const m = (await mustMandate(app, loc, mandateId));
+  if (m.status !== 'pending') throw new HttpError(409, 'Only for mandates still waiting for a signature');
+  const s = (await settingsOf(app, loc));
+  await app.db.run('UPDATE sepa_mandates SET capture_token = ?, capture_expires_at = ?, updated_at = ? WHERE id = ?', token(24), new Date(Date.now() + s.capture_days * 864e5).toISOString(), now(), m.id);
   return mustMandate(app, loc, m.id);
 }
 
@@ -336,73 +338,73 @@ export interface SignInput extends AccountInput {
 }
 
 /** The person agreed on the public page: account, text and proof (time, IP network, browser fingerprint, SHA-256 of the text). */
-export function signOnline(app: App, m: MandateRow, input: SignInput, proof: { ip_net: string; ua_digest: string; url: string }): MandateRow {
-  if (m.status !== 'pending') throw new HttpError(409, 'Dieses Mandat wurde schon erteilt oder ist nicht mehr gültig');
+export async function signOnline(app: App, m: MandateRow, input: SignInput, proof: { ip_net: string; ua_digest: string; url: string }): Promise<MandateRow> {
+  if (m.status !== 'pending') throw new HttpError(409, 'This mandate has already been granted or is no longer valid');
   const loc = m.location_id;
-  const s = settingsOf(app, loc);
+  const s = (await settingsOf(app, loc));
   const acc = cleanAccount(input);
-  const text = textFor(app, loc, s, m.reference, m.scheme, m.kind);
+  const text = (await textFor(app, loc, s, m.reference, m.scheme, m.kind));
   const hash = textHash(text);
   const t = now();
-  const changed = app.db.run(
+  const changed = (await app.db.run(
     `UPDATE sepa_mandates SET status = 'active', holder = ?, iban = ?, bic = ?, street = ?, postal_code = ?, city = ?, country = ?, signed_at = ?, signed_place = ?,
        text = ?, text_hash = ?, proof = ?, updated_at = ? WHERE id = ? AND status = 'pending'`,
-    acc.holder, acc.iban, acc.bic, acc.street, acc.postal_code, acc.city, acc.country, todayOf(app, loc), clip(input.signed_place, 60),
+    acc.holder, acc.iban, acc.bic, acc.street, acc.postal_code, acc.city, acc.country, (await todayOf(app, loc)), clip(input.signed_place, 60),
     text, hash, JSON.stringify({ method: 'online', signed_at: t, ip_net: proof.ip_net, ua_digest: proof.ua_digest, text_hash: hash, page: proof.url }), t, m.id,
-  ).changes;
+  )).changes;
   if (!changed) throw new HttpError(409, 'Dieses Mandat wurde schon erteilt');
-  const out = mustMandate(app, loc, m.id);
-  if (out.contact_id) logActivity(app, loc, out.contact_id, 'sepa.mandate', `SEPA-Mandat ${out.reference} online erteilt (${maskIban(out.iban)})`);
+  const out = (await mustMandate(app, loc, m.id));
+  if (out.contact_id) await logActivity(app, loc, out.contact_id, 'sepa.mandate', `SEPA-Mandat ${out.reference} online erteilt (${maskIban(out.iban)})`);
   app.events.emit(loc, 'sepa.mandate_signed', { contactId: out.contact_id, mandate: { id: out.id, reference: out.reference, scheme: out.scheme, kind: out.kind, source: 'online' } });
   return out;
 }
 
 /** Changes that do not touch what was agreed: note, "next collection is the last", and – before the first use – holder/BIC. */
-export function patchMandate(app: App, loc: string, mandateId: string, body: Record<string, any>): MandateRow {
-  const m = mustMandate(app, loc, mandateId);
+export async function patchMandate(app: App, loc: string, mandateId: string, body: Record<string, any>): Promise<MandateRow> {
+  const m = (await mustMandate(app, loc, mandateId));
   const patch: Record<string, any> = { updated_at: now() };
   if (body.note !== undefined) patch.note = clip(body.note, 500);
   if (body.final_next !== undefined) {
-    if (m.kind === 'OOFF') throw bad('Ein Einmal-Mandat hat keine Folgelastschriften');
+    if (m.kind === 'OOFF') throw bad('A one-off mandate has no follow-up direct debits');
     patch.final_next = body.final_next ? 1 : 0;
   }
   if (body.holder !== undefined || body.bic !== undefined) {
-    if (mandateUsed(app, m.id)) throw new HttpError(409, 'Nach dem ersten Einzug lassen sich Kontodaten nicht mehr ändern – bitte ein neues Mandat erfassen');
-    if (m.status === 'pending') throw new HttpError(409, 'Die Kontodaten trägt der Kontoinhaber über den Link ein');
+    if ((await mandateUsed(app, m.id))) throw new HttpError(409, 'Account details cannot be changed after the first collection; please record a new mandate');
+    if (m.status === 'pending') throw new HttpError(409, 'The account holder enters the account details via the link');
     const acc = cleanAccount({ holder: body.holder ?? m.holder, iban: m.iban, bic: body.bic ?? m.bic, street: m.street, postal_code: m.postal_code, city: m.city, country: m.country });
     patch.holder = acc.holder;
     patch.bic = acc.bic;
   }
-  app.db.update('sepa_mandates', m.id, patch, loc);
+  await app.db.update('sepa_mandates', m.id, patch, loc);
   return mustMandate(app, loc, m.id);
 }
 
-export function endMandate(app: App, loc: string, mandateId: string, status: 'revoked' | 'suspended', reason: string): MandateRow {
-  const m = mustMandate(app, loc, mandateId);
+export async function endMandate(app: App, loc: string, mandateId: string, status: 'revoked' | 'suspended', reason: string): Promise<MandateRow> {
+  const m = (await mustMandate(app, loc, mandateId));
   if (status === 'suspended' && m.status !== 'active') return m;
-  if (['revoked', 'used', 'final'].includes(m.status) && status === 'revoked') throw new HttpError(409, 'Dieses Mandat ist schon beendet');
+  if (['revoked', 'used', 'final'].includes(m.status) && status === 'revoked') throw new HttpError(409, 'This mandate has already ended');
   const t = now();
-  app.db.run(`UPDATE sepa_mandates SET status = ?, ended_at = ?, end_reason = ?, capture_token = CASE WHEN ? = 'revoked' THEN NULL ELSE capture_token END, updated_at = ? WHERE id = ?`, status, t, clip(reason, 300), status, t, m.id);
-  if (m.contact_id) logActivity(app, loc, m.contact_id, 'sepa.mandate', `SEPA-Mandat ${m.reference} ${status === 'revoked' ? 'widerrufen' : 'gesperrt'}${reason ? `: ${clip(reason, 120)}` : ''}`);
+  await app.db.run(`UPDATE sepa_mandates SET status = ?, ended_at = ?, end_reason = ?, capture_token = CASE WHEN ? = 'revoked' THEN NULL ELSE capture_token END, updated_at = ? WHERE id = ?`, status, t, clip(reason, 300), status, t, m.id);
+  if (m.contact_id) await logActivity(app, loc, m.contact_id, 'sepa.mandate', `SEPA-Mandat ${m.reference} ${status === 'revoked' ? 'widerrufen' : 'gesperrt'}${reason ? `: ${clip(reason, 120)}` : ''}`);
   return mustMandate(app, loc, m.id);
 }
 
-export function reactivateMandate(app: App, loc: string, mandateId: string): MandateRow {
-  const m = mustMandate(app, loc, mandateId);
+export async function reactivateMandate(app: App, loc: string, mandateId: string): Promise<MandateRow> {
+  const m = (await mustMandate(app, loc, mandateId));
   if (m.status !== 'suspended') throw new HttpError(409, 'Nur gesperrte Mandate lassen sich wieder freigeben');
-  if (effectiveStatus({ ...m, status: 'active' }, todayOf(app, loc)) === 'expired') throw new HttpError(409, 'Das Mandat ist abgelaufen (36 Monate ohne Einzug) – bitte ein neues erfassen');
-  app.db.run(`UPDATE sepa_mandates SET status = 'active', ended_at = NULL, end_reason = '', updated_at = ? WHERE id = ?`, now(), m.id);
+  if (effectiveStatus({ ...m, status: 'active' }, (await todayOf(app, loc))) === 'expired') throw new HttpError(409, 'The mandate has expired (36 months without a collection); please record a new one');
+  await app.db.run(`UPDATE sepa_mandates SET status = 'active', ended_at = NULL, end_reason = '', updated_at = ? WHERE id = ?`, now(), m.id);
   return mustMandate(app, loc, m.id);
 }
 
 /** Marks active mandates as expired once 36 months passed without a collection (one statement for all sub-accounts). */
-export function expireSweep(app: App, todayUtc: string): number {
+export async function expireSweep(app: App, todayUtc: string): Promise<number> {
   const cutoff = (() => {
     const [y, mo, d] = todayUtc.split('-').map(Number);
     return new Date(Date.UTC(y - 3, mo - 1, d)).toISOString().slice(0, 10);
   })();
-  return app.db.run(
+  return (await app.db.run(
     `UPDATE sepa_mandates SET status = 'expired', ended_at = ?, end_reason = '36 Monate ohne Einzug', updated_at = ? WHERE status = 'active' AND substr(COALESCE(last_used_at, signed_at), 1, 10) <= ?`,
     now(), now(), cutoff,
-  ).changes;
+  )).changes;
 }

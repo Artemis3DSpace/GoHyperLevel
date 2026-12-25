@@ -181,10 +181,10 @@ export function opsFromAi(list: Record<string, unknown>[]): { ops: Op[]; errors:
       if (k === 'config_json') {
         try {
           const c = JSON.parse(String(v));
-          if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error('kein Objekt');
+          if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error('not an object');
           op.config = c;
         } catch {
-          errors.push(`Schritt ${i + 1}: config_json ist kein gültiges JSON-Objekt`);
+          errors.push(`Step ${i + 1}: config_json is not a valid JSON object`);
         }
         continue;
       }

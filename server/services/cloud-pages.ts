@@ -357,7 +357,7 @@ export function pricingPage(c: PageCtx, d: PricingData): string {
       ? 'Die gehostete Cloud ist geplant: alle Funktionen in jedem Tarif, keine Gebühr pro Nutzer. Trag dich auf die Warteliste ein – selbst hosten ist kostenlos.'
       : 'Alle Funktionen in jedem Tarif, keine Gebühr pro Nutzer. Solo, Team & Company und Agentur mit White-Label.',
     body: `<main class="pricing">
-<input type="radio" name="iv" id="iv-month" checked class="vh" aria-label="Monatlich"><input type="radio" name="iv" id="iv-year" class="vh" aria-label="Jährlich">
+<input type="radio" name="iv" id="iv-month" checked class="vh" aria-label="Monatlich"><input type="radio" name="iv" id="iv-year" class="vh" aria-label="Yearly">
 <section class="hero">${heroTop}<h1>Software, die sich an dich anpasst. Nicht andersrum.</h1>
 <p>CRM, Postfach, Funnels, Automationen, KI und Büro-Werkzeuge in einer Anwendung – zu einem fairen Preis pro Firma, nicht pro Platz.</p>
 ${heroCtas}<ul class="chips"><li>Alle Funktionen in jedem Tarif</li><li>Keine Gebühr pro Nutzer</li><li>Kein Kontakt-Limit</li><li>Datenexport jederzeit</li><li>Open Source</li></ul>
@@ -426,10 +426,10 @@ export function signupPage(c: PageCtx, d: SignupData): string {
   const submit = trial ? (d.card_required ? 'Weiter zur Zahlung' : `${d.trial_days} Tage kostenlos testen`) : 'Weiter zur Zahlung';
   const field = (name: string, label: string, type: string, extra = '', val = '') => `<label class="f" for="f-${name}">${label}</label><input class="in" id="f-${name}" name="${name}" type="${type}" value="${h(val)}" ${extra}>`;
   return shell(c, {
-    title: 'Konto anlegen',
+    title: 'Create account',
     nav: true,
     body: `<main class="pricing"><form method="post" action="/start" autocomplete="on" novalidate>
-<input type="radio" name="interval" value="month" id="iv-month"${iv === 'month' ? ' checked' : ''} class="vh" aria-label="Monatlich"><input type="radio" name="interval" value="year" id="iv-year"${iv === 'year' ? ' checked' : ''} class="vh" aria-label="Jährlich">
+<input type="radio" name="interval" value="month" id="iv-month"${iv === 'month' ? ' checked' : ''} class="vh" aria-label="Monatlich"><input type="radio" name="interval" value="year" id="iv-year"${iv === 'year' ? ' checked' : ''} class="vh" aria-label="Yearly">
 <h1>Konto anlegen</h1>
 <p class="muted" style="color:var(--muted);margin:0">${trial ? `${d.trial_days} Tage kostenlos testen – ${d.card_required ? 'abgebucht wird erst danach' : 'ohne Zahlungsmittel'}.` : 'Du startest direkt mit dem gewählten Tarif.'} Jederzeit kündbar.</p>
 ${d.canceled ? '<div class="okbox" role="status">Die Zahlung wurde abgebrochen. Du kannst es jederzeit noch einmal versuchen – dein Konto wurde nicht angelegt.</div>' : ''}
@@ -446,7 +446,7 @@ ${field('password', 'Passwort (mindestens 8 Zeichen)', 'password', 'minlength="8
 <input type="hidden" name="t" value="${h(d.token)}">
 <label class="chk"><input type="checkbox" name="agb" value="1" required><span>Ich akzeptiere die ${legalLink('agb', 'AGB')}.</span></label>
 <label class="chk"><input type="checkbox" name="avv" value="1" required><span>Ich schließe den ${legalLink('avv', 'Auftragsverarbeitungsvertrag (AVV)')} ab.</span></label>
-<label class="chk"><input type="checkbox" name="datenschutz" value="1" required><span>Ich habe die ${legalLink('datenschutz', 'Datenschutzerklärung')} gelesen.</span></label>
+<label class="chk"><input type="checkbox" name="datenschutz" value="1" required><span>Ich habe die ${legalLink('datenschutz', 'Privacyerklärung')} gelesen.</span></label>
 <button class="btn wide" type="submit" name="via" value="email">${h(submit)}</button>
 ${d.google ? '<div class="or">oder</div><button class="btn wide ghost" type="submit" name="via" value="google" formnovalidate>Mit Google fortfahren</button>' : ''}
 <p class="trialnote">Keine Cookies, kein Tracking auf dieser Seite.</p>

@@ -11,21 +11,21 @@ beforeAll(async () => {
   await t.setup();
   loc = t.api.location;
 });
-afterAll(async () => t.close());
+afterAll(async () => (await t.close()));
 
 const campaign = async (tag: string) => (await t.api.post('/api/campaigns', { name: `Kampagne ${tag}`, subject: `Betreff ${tag}`, body: 'Hallo', filter: { tags: [tag] } })).data;
 
 /** Messages of a finished campaign written straight into the tables (fast, any status): one contact per row. */
-function seedSent(campaignId: string, rows: { email: string; status: string; opened?: boolean; at?: string }[]) {
-  t.app.db.tx(() => {
+async function seedSent(campaignId: string, rows: { email: string; status: string; opened?: boolean; at?: string }[]) {
+  await t.app.db.tx(async () => {
     for (const r of rows) {
       const cid = newId();
       const mid = newId();
       const at = r.at ?? new Date().toISOString();
-      t.app.db.insert('contacts', { id: cid, location_id: loc, email: r.email, first_name: 'x', created_at: at, updated_at: at });
-      t.app.db.insert('conversations', { id: `cv-${cid}`, location_id: loc, contact_id: cid, unread: 0, last_message_at: at, created_at: at });
-      t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: `cv-${cid}`, contact_id: cid, channel: 'email', direction: 'out', subject: 's', body: 'b', status: r.status, error: '', source: 'Kampagne: seed', created_at: at, opened_at: r.opened ? at : null });
-      t.app.db.insert('campaign_recipients', { campaign_id: campaignId, contact_id: cid, status: 'sent', message_id: mid, sent_at: at, variant: '' });
+      await t.app.db.insert('contacts', { id: cid, location_id: loc, email: r.email, first_name: 'x', created_at: at, updated_at: at });
+      await t.app.db.insert('conversations', { id: `cv-${cid}`, location_id: loc, contact_id: cid, unread: 0, last_message_at: at, created_at: at });
+      await t.app.db.insert('messages', { id: mid, location_id: loc, conversation_id: `cv-${cid}`, contact_id: cid, channel: 'email', direction: 'out', subject: 's', body: 'b', status: r.status, error: '', source: 'Kampagne: seed', created_at: at, opened_at: r.opened ? at : null });
+      await t.app.db.insert('campaign_recipients', { campaign_id: campaignId, contact_id: cid, status: 'sent', message_id: mid, sent_at: at, variant: '' });
     }
   });
 }
@@ -37,22 +37,22 @@ describe('reputation dashboard', () => {
     campA = (await campaign('repA')).id;
     campB = (await campaign('repB')).id;
     // Distinct send dates, so "newest first" has one right answer (B's mails went out 10 days ago, A's 2 days ago).
-    t.app.db.run(`UPDATE campaigns SET status = 'sent', sent_at = ? WHERE id = ?`, iso(2), campA);
-    t.app.db.run(`UPDATE campaigns SET status = 'sent', sent_at = ? WHERE id = ?`, iso(10), campB);
+    await t.app.db.run(`UPDATE campaigns SET status = 'sent', sent_at = ? WHERE id = ?`, iso(2), campA);
+    await t.app.db.run(`UPDATE campaigns SET status = 'sent', sent_at = ? WHERE id = ?`, iso(10), campB);
     // Campaign A: healthy (1000 sent at gmail/gmx, 5 bounces, 1 complaint). Campaign B: trouble (300 sent, 30 bounces, 3 complaints).
-    seedSent(campA, [
+    await seedSent(campA, [
       ...Array.from({ length: 600 }, (_, i) => ({ email: `a${i}@gmail.com`, status: i < 3 ? 'bounced' : 'delivered', opened: i % 3 === 0 })),
       ...Array.from({ length: 400 }, (_, i) => ({ email: `a${i}@gmx.de`, status: i === 0 ? 'complained' : i < 3 ? 'bounced' : 'sent', opened: i % 4 === 0 })),
     ]);
-    seedSent(campB, Array.from({ length: 300 }, (_, i) => ({ email: `b${i}@web.de`, status: i < 30 ? 'bounced' : i < 33 ? 'complained' : 'sent', at: iso(10) })));
+    await seedSent(campB, Array.from({ length: 300 }, (_, i) => ({ email: `b${i}@web.de`, status: i < 30 ? 'bounced' : i < 33 ? 'complained' : 'sent', at: iso(10) })));
     // Mails that never left (failed) do not count at all.
-    seedSent(campA, [{ email: 'weg@gmail.com', status: 'failed' }]);
+    await seedSent(campA, [{ email: 'weg@gmail.com', status: 'failed' }]);
     // Unsubscribes after a mail count for the campaign of the last mail the contact got.
-    const unsub = t.app.db.all<{ contact_id: string }>(`SELECT r.contact_id FROM campaign_recipients r WHERE r.campaign_id = ? LIMIT 8`, campB);
-    for (const u of unsub) t.app.db.insert('activities', { id: newId(), location_id: loc, contact_id: u.contact_id, type: 'contact.unsubscribed', summary: 'x', data: {}, created_at: iso(9) });
+    const unsub = (await t.app.db.all<{ contact_id: string }>(`SELECT r.contact_id FROM campaign_recipients r WHERE r.campaign_id = ? LIMIT 8`, campB));
+    for (const u of unsub) await t.app.db.insert('activities', { id: newId(), location_id: loc, contact_id: u.contact_id, type: 'contact.unsubscribed', summary: 'x', data: {}, created_at: iso(9) });
     // An unsubscribe weeks after the mail belongs to no campaign.
-    const late = t.app.db.get<{ contact_id: string }>(`SELECT contact_id FROM campaign_recipients WHERE campaign_id = ? LIMIT 1 OFFSET 20`, campB)!;
-    t.app.db.insert('activities', { id: newId(), location_id: loc, contact_id: late.contact_id, type: 'contact.unsubscribed', summary: 'x', data: {}, created_at: iso(1) });
+    const late = (await t.app.db.get<{ contact_id: string }>(`SELECT contact_id FROM campaign_recipients WHERE campaign_id = ? LIMIT 1 OFFSET 20`, campB))!;
+    await t.app.db.insert('activities', { id: newId(), location_id: loc, contact_id: late.contact_id, type: 'contact.unsubscribed', summary: 'x', data: {}, created_at: iso(1) });
 
     const r = (await t.api.get('/api/deliverability/reputation?days=90')).data;
     expect(r.days).toBe(90);
@@ -110,7 +110,7 @@ describe('reputation and the warm-up plan', () => {
     await t.api.post('/api/deliverability/warmup', { plan: 'standard' });
     const camp = await campaign('trouble');
     // 200 mails with 2 % complaints in the last days – far above the limit.
-    seedSent(camp.id, Array.from({ length: 200 }, (_, i) => ({ email: `tr${i}@gmail.com`, status: i < 4 ? 'complained' : 'sent' })));
+    await seedSent(camp.id, Array.from({ length: 200 }, (_, i) => ({ email: `tr${i}@gmail.com`, status: i < 4 ? 'complained' : 'sent' })));
     const s = (await t.api.get('/api/deliverability/warmup')).data.state;
     expect(s).toMatchObject({ reduced: true, cap: 25 });
     await t.api.del('/api/deliverability/warmup');

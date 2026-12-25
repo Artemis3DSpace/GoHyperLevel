@@ -32,9 +32,9 @@ const contactOf = async () => (await t.api.post('/api/contacts', { first_name: '
 const enroll = async (wf: any, contactId: string) => {
   await t.api.post(`/api/workflows/${wf.id}/enroll`, { contact_ids: [contactId] });
   await t.app.events.flush();
-  return readRun(t, wf.id, contactId);
+  return (await readRun(t, wf.id, contactId));
 };
-const tagsOf = (id: string) => (t.app.db.get<any>('SELECT tags FROM contacts WHERE id = ?', id)!.tags ? JSON.parse(t.app.db.get<any>('SELECT tags FROM contacts WHERE id = ?', id)!.tags) : []) as string[];
+const tagsOf = async (id: string) => ((await t.app.db.get<any>('SELECT tags FROM contacts WHERE id = ?', id))!.tags ? JSON.parse((await t.app.db.get<any>('SELECT tags FROM contacts WHERE id = ?', id))!.tags) : []) as string[];
 
 beforeAll(async () => {
   t = await newApp();
@@ -45,7 +45,7 @@ beforeAll(async () => {
   await t.api.patch('/api/location', { email: 'team@example.com', settings: { email: { provider: 'capture' } } });
   t.app.events.on('*', (e) => void events.push(e));
 });
-afterAll(() => t.close());
+afterAll(async () => (await t.close()));
 
 describe('per step: Fehler ignorieren und weiter', () => {
   it('keeps going when the workflow stops on errors, marks the log and reports nothing', async () => {
@@ -54,7 +54,7 @@ describe('per step: Fehler ignorieren und weiter', () => {
     const c = await contactOf();
     const { run, log } = await enroll(wf, c.id);
     expect(run.status).toBe('completed');
-    expect(tagsOf(c.id)).toEqual(expect.arrayContaining(['vorher', 'nachher']));
+    expect((await tagsOf(c.id))).toEqual(expect.arrayContaining(['vorher', 'nachher']));
     expect(log.find((l: any) => l.error)).toMatchObject({ type: 'webhook', ignored: true });
     expect(mails).toHaveLength(0);
     expect(events.filter((e) => e.type === 'workflow.step_failed' && e.data.failure?.workflowId === wf.id)).toHaveLength(0);
@@ -71,7 +71,7 @@ describe('per step: Fehler ignorieren und weiter', () => {
     expect(go.log.filter((l) => l.error)).toHaveLength(1);
     const stop = await runWorkflow(t, [boom(), tag('nie')], { settings: { stop_on_error: true } });
     expect(stop.run.status).toBe('failed');
-    expect(tagsOf(stop.contact.id)).not.toContain('nie');
+    expect((await tagsOf(stop.contact.id))).not.toContain('nie');
   });
 });
 
@@ -102,7 +102,7 @@ describe('per workflow: notices and the error workflow', () => {
     try {
       const wf = await create('Echte Glocke', [boom()], { error_bell: true });
       await enroll(wf, (await contactOf()).id);
-      const row = t.app.db.get<any>(`SELECT kind, title, body, url FROM push_log WHERE title = ?`, 'Workflow error: “Echte Glocke”');
+      const row = (await t.app.db.get<any>(`SELECT kind, title, body, url FROM push_log WHERE title = ?`, 'Workflow error: “Echte Glocke”'));
       expect(row).toMatchObject({ kind: 'workflows', url: `/app/workflows/${wf.id}` });
       expect(row.body).toContain('Call webhook');
       const kinds = (await t.api.get('/api/push')).data.kinds;
@@ -154,18 +154,18 @@ describe('per workflow: notices and the error workflow', () => {
     const c = await contactOf();
     const { run } = await enroll(wf, c.id);
     expect(run.status).toBe('failed');
-    const h = readRun(t, handler.id, c.id);
+    const h = (await readRun(t, handler.id, c.id));
     expect(h.run.status).toBe('completed');
     expect(h.run.event.errorOf).toBe(run.id);
     expect(h.run.event.error).toMatchObject({ workflow: 'Quelle', step: 'Call webhook', run_id: run.id, stopped: true });
-    expect(tagsOf(c.id)).toContain('fehler-behandelt');
-    const note = t.app.db.get<any>('SELECT body FROM notes WHERE contact_id = ?', c.id)!;
+    expect((await tagsOf(c.id))).toContain('fehler-behandelt');
+    const note = (await t.app.db.get<any>('SELECT body FROM notes WHERE contact_id = ?', c.id))!;
     expect(note.body).toContain('Fehler in „Quelle“ bei Call webhook:');
     expect(note.body).toContain('Webhook URL missing');
     // a repeated run that fails again is announced again and starts its own handler run, even for the same contact
     await t.api.post(`/api/workflow-runs/${run.id}/retry`);
     await t.app.events.flush();
-    expect(t.app.db.all('SELECT id FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', handler.id, c.id)).toHaveLength(2);
+    expect((await t.app.db.all('SELECT id FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', handler.id, c.id))).toHaveLength(2);
   });
 
   it('does not start a handler that is paused, itself, or chains of handlers', async () => {
@@ -173,7 +173,7 @@ describe('per workflow: notices and the error workflow', () => {
     const a = await create('A', [boom()], { stop_on_error: true, on_error_workflow_id: paused.id });
     const c1 = await contactOf();
     await enroll(a, c1.id);
-    expect(readRun(t, paused.id, c1.id).run).toBeUndefined();
+    expect((await readRun(t, paused.id, c1.id)).run).toBeUndefined();
 
     // handler B fails itself and points back to A: no second handler run, no loop
     const b = await create('B', [boom()], { stop_on_error: true });
@@ -181,8 +181,8 @@ describe('per workflow: notices and the error workflow', () => {
     await t.api.patch(`/api/workflows/${b.id}`, { settings: { on_error_workflow_id: loop.id } });
     const c2 = await contactOf();
     await enroll(loop, c2.id);
-    expect(t.app.db.all('SELECT id FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', loop.id, c2.id)).toHaveLength(1);
-    expect(t.app.db.all('SELECT id FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', b.id, c2.id)).toHaveLength(1);
+    expect((await t.app.db.all('SELECT id FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', loop.id, c2.id))).toHaveLength(1);
+    expect((await t.app.db.all('SELECT id FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', b.id, c2.id))).toHaveLength(1);
   });
 
   it('announces the failure as an event for webhooks and integrations', async () => {
@@ -209,7 +209,7 @@ describe('settings checks', () => {
     const ok = await t.api.patch(`/api/workflows/${wf.id}`, { settings: { on_error_workflow_id: other.id, error_bell: 'true', error_email: 1 } });
     expect(ok.data.settings).toMatchObject({ on_error_workflow_id: other.id, error_bell: true, error_email: true });
     // a handler that was deleted later does not block other changes, it is dropped
-    t.app.db.run('DELETE FROM workflows WHERE id = ?', other.id);
+    await t.app.db.run('DELETE FROM workflows WHERE id = ?', other.id);
     const after = await t.api.patch(`/api/workflows/${wf.id}`, { settings: { allow_reentry: true } });
     expect(after.status).toBe(200);
     expect(after.data.settings.on_error_workflow_id).toBe('');
@@ -219,10 +219,10 @@ describe('settings checks', () => {
     expect(foreign.status).toBe(400);
   });
 
-  it('is pure for the helper, and a copy of a snapshot points at the copied handler', () => {
+  it('is pure for the helper, and a copy of a snapshot points at the copied handler', async () => {
     const app = t.app;
-    expect(cleanErrorSettings(app, loc, { error_bell: 'true', error_email: 0, x: 1 })).toEqual({ error_bell: true, error_email: false, x: 1 });
-    expect(cleanErrorSettings(app, loc, { on_error_workflow_id: '  ' })).toEqual({ on_error_workflow_id: '' });
+    expect((await cleanErrorSettings(app, loc, { error_bell: 'true', error_email: 0, x: 1 }))).toEqual({ error_bell: true, error_email: false, x: 1 });
+    expect((await cleanErrorSettings(app, loc, { on_error_workflow_id: '  ' }))).toEqual({ on_error_workflow_id: '' });
     const maps = { workflows: new Map([['alt-1', 'neu-1']]) } as any;
     expect(remapRefs({ stop_on_error: true, on_error_workflow_id: 'alt-1' }, maps)).toEqual({ stop_on_error: true, on_error_workflow_id: 'neu-1' });
     expect(remapRefs({ on_error_workflow_id: 'nicht-dabei' }, maps)).toEqual({ on_error_workflow_id: '' });
@@ -248,11 +248,11 @@ describe('repeat a stopped run from the failed step', () => {
     await t.api.patch(`/api/workflows/${wf.id}`, { steps: [tag('eins'), { id: 'kaputt', type: 'add_note', body: 'repariert' }, tag('drei')] });
     const done = await t.api.post(`/api/workflow-runs/${run.id}/retry`);
     expect(done.data.status).toBe('completed');
-    expect(tagsOf(c.id)).toEqual(expect.arrayContaining(['eins', 'drei']));
-    const after = readRun(t, wf.id, c.id);
+    expect((await tagsOf(c.id))).toEqual(expect.arrayContaining(['eins', 'drei']));
+    const after = (await readRun(t, wf.id, c.id));
     expect(after.log.filter((l: any) => l.type === 'retry')).toHaveLength(2);
     expect(after.log.filter((l: any) => l.type === 'add_tag' && l.result === 'eins')).toHaveLength(1);
-    expect(t.app.db.all('SELECT id FROM notes WHERE contact_id = ? AND body = ?', c.id, 'repariert')).toHaveLength(1);
+    expect((await t.app.db.all('SELECT id FROM notes WHERE contact_id = ? AND body = ?', c.id, 'repariert'))).toHaveLength(1);
     // only a stopped run can be repeated
     expect((await t.api.post(`/api/workflow-runs/${run.id}/retry`)).status).toBe(400);
   });
@@ -270,20 +270,20 @@ describe('repeat a stopped run from the failed step', () => {
     const second = (await t.api.post('/api/locations', { name: 'Zweit 2' })).data.id;
     const foreign = await t.api.raw(`/api/workflow-runs/${run.id}/retry`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-pghl': '1', cookie: t.api.cookie, 'x-location-id': second }, body: '{}' });
     expect(foreign.status).toBe(404);
-    expect(readRun(t, wf.id, c.id).run.status).toBe('failed');
+    expect((await readRun(t, wf.id, c.id)).run.status).toBe('failed');
   });
 
   it('repeats all stopped runs of a workflow at once', async () => {
     const wf = await create('Alle wiederholen', [boom({ id: 'b1' }), tag('ende')], { stop_on_error: true });
     const cs = [await contactOf(), await contactOf(), await contactOf()];
     for (const c of cs) await enroll(wf, c.id);
-    expect(t.app.db.all(`SELECT id FROM workflow_runs WHERE workflow_id = ? AND status = 'failed'`, wf.id)).toHaveLength(3);
+    expect((await t.app.db.all(`SELECT id FROM workflow_runs WHERE workflow_id = ? AND status = 'failed'`, wf.id))).toHaveLength(3);
     const still = await t.api.post(`/api/workflows/${wf.id}/retry-failed`);
     expect(still.data).toEqual({ retried: 3, failed_again: 3, remaining: 3 });
     await t.api.patch(`/api/workflows/${wf.id}`, { steps: [{ id: 'b1', type: 'add_note', body: 'ok' }, tag('ende')] });
     const fixed = await t.api.post(`/api/workflows/${wf.id}/retry-failed`);
     expect(fixed.data).toEqual({ retried: 3, failed_again: 0, remaining: 0 });
-    for (const c of cs) expect(tagsOf(c.id)).toContain('ende');
+    for (const c of cs) expect((await tagsOf(c.id))).toContain('ende');
     expect((await t.api.post('/api/workflows/gibtsnicht/retry-failed')).status).toBe(404);
   });
 

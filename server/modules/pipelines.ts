@@ -10,7 +10,14 @@ import { DEAL_FROM, dealListSql, deniedDealFields } from '../services/deal-query
 
 const asHttp = <T>(fn: () => T): T => {
   try {
-    return fn();
+    const r = fn();
+    if (r && typeof (r as any).then === 'function') {
+      return (r as any).catch((e: unknown) => {
+        if (e instanceof HttpError) throw e;
+        throw bad((e as Error).message);
+      });
+    }
+    return r;
   } catch (e) {
     if (e instanceof HttpError) throw e;
     throw bad((e as Error).message);
@@ -18,7 +25,7 @@ const asHttp = <T>(fn: () => T): T => {
 };
 
 function cleanStages(input: unknown, keep: { id: string; name: string }[] = []) {
-  if (!Array.isArray(input) || !input.length) throw bad('Mindestens eine Stufe');
+  if (!Array.isArray(input) || !input.length) throw bad('At least one step');
   return input.map((s: any) => {
     const name = str(typeof s === 'string' ? s : s?.name, 'Stufenname', { required: true, max: 80 });
     const sid = typeof s === 'object' && s?.id && keep.some((k) => k.id === s.id) ? s.id : id(8);
@@ -69,26 +76,26 @@ export const pipelinesModule: Module = {
   register(app) {
     const { db, router } = app;
 
-    router.get('/api/pipelines', 'location', (ctx) => {
+    router.get('/api/pipelines', 'location', async (ctx) => {
       // The open count follows the person's view of deals (record-access rules).
-      const scope = scopeClause(resolve(app, ctx), 'deals', 'o');
+      const scope = scopeClause((await resolve(app, ctx)), 'deals', 'o');
       return parseRows(
-        db.all(
+        (await db.all(
           `SELECT p.*, (SELECT COUNT(*) FROM opportunities o WHERE o.pipeline_id = p.id AND o.status = 'open'${scope ? ` AND ${scope.sql}` : ''}) AS open_count
            FROM pipelines p WHERE p.location_id = ? ORDER BY p.position IS NULL, p.position, p.created_at`,
           ...(scope?.params ?? []),
           ctx.locationId,
-        ),
+        )),
         ['stages', 'lost_reasons'],
       ).map((p) => ({ ...p, lost_reason_options: lostReasonsOf(p) }));
     });
-    router.post('/api/pipelines', 'location', (ctx) => {
+    router.post('/api/pipelines', 'location', async (ctx) => {
       const row = { id: id(), location_id: ctx.locationId, name: str(ctx.body.name, 'Name', { required: true, max: 100 }), stages: cleanStages(ctx.body.stages ?? ['Neu', 'In Arbeit', 'Gewonnen']), lost_reasons: asHttp(() => cleanLostReasons(ctx.body.lost_reasons)), created_at: now() };
-      db.insert('pipelines', row);
+      await db.insert('pipelines', row);
       return row;
     });
-    router.patch('/api/pipelines/:id', 'location', (ctx) => {
-      const p = getPipeline(app, ctx.locationId, ctx.params.id);
+    router.patch('/api/pipelines/:id', 'location', async (ctx) => {
+      const p = (await getPipeline(app, ctx.locationId, ctx.params.id));
       if (!p) throw notFound();
       const patch: Record<string, any> = {};
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true });
@@ -96,7 +103,7 @@ export const pipelinesModule: Module = {
         patch.stages = cleanStages(ctx.body.stages, p.stages);
         // Opportunities in a removed stage move to the first remaining one.
         const ids = patch.stages.map((s: any) => s.id);
-        db.run(
+        await db.run(
           `UPDATE opportunities SET stage_id = ? WHERE pipeline_id = ? AND stage_id NOT IN (SELECT value FROM json_each(?))`,
           ids[0],
           p.id,
@@ -105,21 +112,21 @@ export const pipelinesModule: Module = {
       }
       // Reasons offered when a deal is lost; an empty list goes back to the defaults.
       if (ctx.body.lost_reasons !== undefined) patch.lost_reasons = asHttp(() => cleanLostReasons(ctx.body.lost_reasons));
-      db.update('pipelines', p.id, patch);
-      const out = getPipeline(app, ctx.locationId, p.id);
+      await db.update('pipelines', p.id, patch);
+      const out = (await getPipeline(app, ctx.locationId, p.id));
       return { ...out, lost_reason_options: lostReasonsOf(out) };
     });
-    router.delete('/api/pipelines/:id', 'location', (ctx) => {
-      if (db.get<{ n: number }>('SELECT COUNT(*) n FROM pipelines WHERE location_id = ?', ctx.locationId)!.n <= 1) throw bad('Die letzte Pipeline bleibt');
-      db.run('DELETE FROM pipelines WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/pipelines/:id', 'location', async (ctx) => {
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM pipelines WHERE location_id = ?', ctx.locationId))!.n <= 1) throw bad('The last pipeline remains');
+      await db.run('DELETE FROM pipelines WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
 
-    router.get('/api/opportunities', 'location', (ctx) => cached(app, ctx, 10_000, () => {
+    router.get('/api/opportunities', 'location', async (ctx) => (await cached(app, ctx, 10_000, async () => {
       const where = ['o.location_id = ?'];
       const params: any[] = [ctx.locationId];
       // Record-access rules (modules/record-access.ts): a person with a limited view sees their own / their team's deals.
-      const access = resolve(app, ctx);
+      const access = (await resolve(app, ctx));
       const scope = scopeClause(access, 'deals', 'o');
       if (scope) (where.push(scope.sql), params.push(...scope.params));
       const pid = ctx.query.get('pipeline_id');
@@ -143,50 +150,50 @@ export const pipelinesModule: Module = {
         params.push(`%${q}%`);
       }
       // The list view's filters and sort (services/deal-query.ts): `filters` (JSON), `sort`, `owner`, `stage_id`, `tag`.
-      const list = asHttp(() => dealListSql(app, ctx.locationId, ctx.query, deniedDealFields(access)));
+      const list = await asHttp(() => dealListSql(app, ctx.locationId, ctx.query, deniedDealFields(access)));
       const rows = parseRows(
-        db.all(
+        (await db.all(
           `SELECT o.*, c.first_name, c.last_name, c.email, c.phone, c.company AS contact_company, c.tags AS contact_tags, rp.props AS props
            FROM ${DEAL_FROM}
            WHERE ${[...where, ...list.where].join(' AND ')} ORDER BY ${list.order} LIMIT ${clampLimit(ctx.query.get('limit'), 2000, 2000)}`,
           ...params,
           ...(list.params as any[]),
-        ),
+        )),
         ['contact_tags', 'props'],
       );
       return access ? rows.map((r) => maskContactFields(access, maskRow(access, 'deals', r))) : rows;
-    }));
+    })));
 
-    router.post('/api/opportunities', 'location', (ctx) =>
-      asHttp(() => {
-        const access = resolve(app, ctx);
+    router.post('/api/opportunities', 'location', async (ctx) =>
+      await asHttp(async () => {
+        const access = (await resolve(app, ctx));
         let contactId = ctx.body.contact_id;
         if (!contactId && ctx.body.contact) {
-          assertContactUpsertAllowed(app, access, ctx.body.contact);
-          const made = upsertContact(app, ctx.locationId, ctx.body.contact, { source: 'Opportunity' }).contact;
+          await assertContactUpsertAllowed(app, access, ctx.body.contact);
+          const made = (await upsertContact(app, ctx.locationId, ctx.body.contact, { source: 'Opportunity' })).contact;
           // A contact created by a person with a limited view belongs to them (else it would vanish from their own list).
           const owner = defaultOwner(access, 'contacts');
-          if (owner && !made.assigned_to) db.run('UPDATE contacts SET assigned_to = ? WHERE id = ?', owner, made.id);
+          if (owner && !made.assigned_to) await db.run('UPDATE contacts SET assigned_to = ? WHERE id = ?', owner, made.id);
           contactId = made.id;
         }
-        if (!contactId) throw bad('Kontakt fehlt');
+        if (!contactId) throw bad('Contact details missing');
         const mine = defaultOwner(access, 'deals');
-        const deal = createOpportunity(app, ctx.locationId, { ...ctx.body, contact_id: contactId, ...(mine && !ctx.body.assigned_to ? { assigned_to: mine } : {}) });
+        const deal = (await createOpportunity(app, ctx.locationId, { ...ctx.body, contact_id: contactId, ...(mine && !ctx.body.assigned_to ? { assigned_to: mine } : {}) }));
         return access ? maskRow(access, 'deals', deal) : deal;
       }),
     );
-    router.patch('/api/opportunities/:id', 'location', (ctx) => {
+    router.patch('/api/opportunities/:id', 'location', async (ctx) => {
       // A deal with positions (modules/deal-lines.ts) gets its amount from them: changing it by hand would be overwritten at the next edit.
-      if (ctx.body?.value !== undefined && app.services.dealValueLocked?.(ctx.locationId, ctx.params.id)) {
-        const cur = db.get<{ value: number }>('SELECT value FROM opportunities WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-        if (cur && Math.round(Number(ctx.body.value) || 0) !== cur.value) throw new HttpError(409, 'Der Dealwert ergibt sich aus den Positionen des Deals – bitte dort ändern');
+      if (ctx.body?.value !== undefined && await app.services.dealValueLocked?.(ctx.locationId, ctx.params.id)) {
+        const cur = (await db.get<{ value: number }>('SELECT value FROM opportunities WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
+        if (cur && Math.round(Number(ctx.body.value) || 0) !== cur.value) throw new HttpError(409, 'The deal value is calculated from the items in the deal – please amend it there');
       }
-      const deal = asHttp(() => updateOpportunity(app, ctx.locationId, ctx.params.id, ctx.body));
-      const access = resolve(app, ctx);
+      const deal = await asHttp(() => updateOpportunity(app, ctx.locationId, ctx.params.id, ctx.body));
+      const access = (await resolve(app, ctx));
       return access ? maskRow(access, 'deals', deal) : deal;
     });
-    router.delete('/api/opportunities/:id', 'location', (ctx) => {
-      db.run('DELETE FROM opportunities WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/opportunities/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM opportunities WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
   },

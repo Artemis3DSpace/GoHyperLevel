@@ -67,58 +67,58 @@ export const adsGoogleLeadsModule: Module = {
   ],
   register(app: App) {
     const { db, router } = app;
-    const hookOf = (loc: string) => parseJson(db.get<any>('SELECT * FROM google_lead_hooks WHERE location_id = ?', loc), ['tags']);
+    const hookOf = async (loc: string) => parseJson((await db.get<any>('SELECT * FROM google_lead_hooks WHERE location_id = ?', loc)), ['tags']);
     const urlOf = (loc: string) => `${app.baseUrl()}/hooks/ads/google-leads/${encodeURIComponent(loc)}`;
-    const status = (loc: string) => {
-      const h = hookOf(loc);
+    const status = async (loc: string) => {
+      const h = (await hookOf(loc));
       return {
         enabled: !!h?.enabled,
         url: urlOf(loc),
         tags: h?.tags?.length ? h.tags : DEFAULT_TAGS,
         last_lead_at: h?.last_lead_at ?? null,
-        recent: db.all('SELECT g.lead_id, g.contact_id, g.form_id, g.campaign_id, g.is_test, g.created_at, c.first_name, c.last_name, c.email FROM google_leads g LEFT JOIN contacts c ON c.id = g.contact_id WHERE g.location_id = ? ORDER BY g.created_at DESC LIMIT 20', loc),
+        recent: (await db.all('SELECT g.lead_id, g.contact_id, g.form_id, g.campaign_id, g.is_test, g.created_at, c.first_name, c.last_name, c.email FROM google_leads g LEFT JOIN contacts c ON c.id = g.contact_id WHERE g.location_id = ? ORDER BY g.created_at DESC LIMIT 20', loc)),
       };
     };
 
-    router.get('/api/ads/google-leads', 'location', (ctx) => status(ctx.locationId));
+    router.get('/api/ads/google-leads', 'location', async (ctx) => (await status(ctx.locationId)));
     /** Switches the source on and hands out a new key – shown once, to paste into Google Ads next to the URL. */
-    router.post('/api/ads/google-leads/enable', 'location', (ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+    router.post('/api/ads/google-leads/enable', 'location', async (ctx) => {
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
       const key = token(18);
       const tags = Array.isArray(ctx.body?.tags) ? ctx.body.tags.map((t: unknown) => String(t).trim()).filter(Boolean).slice(0, 10) : DEFAULT_TAGS;
-      db.run(
+      await db.run(
         `INSERT INTO google_lead_hooks (location_id, key_hash, tags, enabled, created_at) VALUES (?, ?, ?, 1, ?)
          ON CONFLICT(location_id) DO UPDATE SET key_hash = excluded.key_hash, tags = excluded.tags, enabled = 1`,
         ctx.locationId, sha256(key), JSON.stringify(tags), now(),
       );
-      return { ...status(ctx.locationId), key };
+      return { ...(await status(ctx.locationId)), key };
     });
-    router.post('/api/ads/google-leads/disable', 'location', (ctx) => {
-      db.run('UPDATE google_lead_hooks SET enabled = 0 WHERE location_id = ?', ctx.locationId);
-      return status(ctx.locationId);
+    router.post('/api/ads/google-leads/disable', 'location', async (ctx) => {
+      await db.run('UPDATE google_lead_hooks SET enabled = 0 WHERE location_id = ?', ctx.locationId);
+      return (await status(ctx.locationId));
     });
 
     const reply = (body: unknown, status = 200): RawResult => ({ __raw: true, status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, body: JSON.stringify(body) });
-    router.post('/hooks/ads/google-leads/:location', 'public', (ctx: Ctx) => {
+    router.post('/hooks/ads/google-leads/:location', 'public', async (ctx: Ctx) => {
       const loc = ctx.params.location;
-      const h = hookOf(loc);
+      const h = (await hookOf(loc));
       if (!h?.enabled || !safeEqual(h.key_hash, sha256(String(ctx.body?.google_key ?? '')))) return reply({ error: 'unauthorized' }, 401);
       const leadId = String(ctx.body?.lead_id ?? '').slice(0, 200);
       if (!leadId) return reply({ error: 'lead_id missing' }, 400);
-      if (db.get('SELECT 1 FROM google_leads WHERE location_id = ? AND lead_id = ?', loc, leadId)) return reply({});
+      if ((await db.get('SELECT 1 FROM google_leads WHERE location_id = ? AND lead_id = ?', loc, leadId))) return reply({});
       const test = ctx.body?.is_test === true;
       const { input, custom } = mapGoogleLead(ctx.body);
       if (!input.email && !input.phone && !input.name && !input.first_name) return reply({ error: 'no contact data' }, 400);
       const tags = [...(h.tags?.length ? h.tags : DEFAULT_TAGS), ...(test ? ['test-lead'] : [])];
-      const { contact, created } = upsertContact(app, loc, { ...input, custom }, { source: 'Google Lead-Formular', tags, publicInput: true });
-      db.run(
+      const { contact, created } = (await upsertContact(app, loc, { ...input, custom }, { source: 'Google Lead Form', tags, publicInput: true }));
+      await db.run(
         'INSERT INTO google_leads (lead_id, location_id, contact_id, form_id, campaign_id, gclid, is_test, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         leadId, loc, contact.id, String(ctx.body?.form_id ?? '').slice(0, 60), String(ctx.body?.campaign_id ?? '').slice(0, 60), String(ctx.body?.gcl_id ?? '').slice(0, 200), test ? 1 : 0, now(),
       );
-      db.run('UPDATE google_lead_hooks SET last_lead_at = ? WHERE location_id = ?', now(), loc);
-      logActivity(app, loc, contact.id, 'ads.lead', `Lead aus Google-Lead-Formular${test ? ' (Test)' : ''}`, { lead_id: leadId, form_id: ctx.body?.form_id, campaign_id: ctx.body?.campaign_id });
+      await db.run('UPDATE google_lead_hooks SET last_lead_at = ? WHERE location_id = ?', now(), loc);
+      await logActivity(app, loc, contact.id, 'ads.lead', `Lead aus Google-Lead-Formular${test ? ' (Test)' : ''}`, { lead_id: leadId, form_id: ctx.body?.form_id, campaign_id: ctx.body?.campaign_id });
       try {
-        app.services.attribution?.capture(undefined, loc, contact.id, 'lead_ad', { params: { utm_source: 'google', utm_medium: 'cpc', utm_campaign: String(ctx.body?.campaign_id ?? ''), gclid: String(ctx.body?.gcl_id ?? '') } });
+        await app.services.attribution?.capture(undefined, loc, contact.id, 'lead_ad', { params: { utm_source: 'google', utm_medium: 'cpc', utm_campaign: String(ctx.body?.campaign_id ?? ''), gclid: String(ctx.body?.gcl_id ?? '') } });
       } catch {
         /* attribution is optional */
       }
@@ -129,8 +129,8 @@ export const adsGoogleLeadsModule: Module = {
     const TOOLS: Tool[] = [
       {
         name: 'ghl_google_lead_forms',
-        title: 'Google-Lead-Formulare: Status und letzte Leads',
-        description: 'Zeigt, ob Google-Ads-Lead-Formulare als Lead-Quelle verbunden sind (Webhook-URL, Tags) und die letzten 20 importierten Leads.',
+        title: 'Google Lead Forms: Status and latest leads',
+        description: 'Shows whether Google Ads lead forms are connected as a lead source (webhook URL, tags) and the last 20 imported leads.',
         inputSchema: { type: 'object', properties: { location_id: { type: 'string' } }, required: ['location_id'], additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
         untrusted: true,

@@ -7,8 +7,8 @@ let t: Awaited<ReturnType<typeof startTestApp>>;
 let loc = '';
 const events: { type: string; data: any }[] = [];
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-const settle = () => t.app.events.flush();
-const submit = (id: string, body: Record<string, unknown>) => t.api.post(`/api/public/forms/${id}/submit`, body);
+const settle = async () => (await t.app.events.flush());
+const submit = async (id: string, body: Record<string, unknown>) => (await t.api.post(`/api/public/forms/${id}/submit`, body));
 const subs = async (id: string) => (await t.api.get(`/api/forms/${id}/submissions`)).data as any[];
 const mk = async (name: string, fields: any[], settings: Record<string, any> = {}, kind = 'form') => (await t.api.post('/api/forms', { name, fields, settings, kind })).data;
 
@@ -117,7 +117,7 @@ describe('field types and checks at save', () => {
   });
 
   it('refuses logic that cannot work when the form is saved', async () => {
-    const base = (fields: any[], settings: any = { mode: 'typeform' }) => t.api.post('/api/forms', { name: 'Logik', fields, settings });
+    const base = async (fields: any[], settings: any = { mode: 'typeform' }) => (await t.api.post('/api/forms', { name: 'Logik', fields, settings }));
     const text = (id: string, extra: any = {}) => ({ id, type: 'text', label: id, name: id, ...extra });
     expect((await base([text('a', { jumps: [{ op: 'eq', value: 'x', goto: 'gibtsnicht' }] })])).data.error).toMatch(/Sprungziel/);
     expect((await base([text('a'), text('b', { jumps: [{ op: 'filled', goto: 'a' }] })])).data.error).toMatch(/nur vorwärts/);
@@ -328,7 +328,7 @@ describe('captcha (Cloudflare Turnstile, own keys)', () => {
     expect(saved.data).toMatchObject({ configured: true, site_key: SITE, secret_hint: '…2345' });
     // the secret never comes back
     expect(JSON.stringify([saved.data, (await t.api.get('/api/forms/captcha')).data, (await t.api.get(`/api/forms/${formId}`)).data])).not.toContain(SECRET);
-    const stored = t.app.db.get<any>('SELECT secret_sealed FROM form_captcha WHERE location_id = ?', loc);
+    const stored = (await t.app.db.get<any>('SELECT secret_sealed FROM form_captcha WHERE location_id = ?', loc));
     expect(stored.secret_sealed).not.toContain(SECRET);
     // changing only the site key keeps the secret
     expect((await t.api.put('/api/forms/captcha', { site_key: SITE })).data.configured).toBe(true);
@@ -458,7 +458,7 @@ describe('payment field (existing buy flow, mocked Stripe)', () => {
     expect((await subs(formId))[0].meta.payment.status).toBe('pending');
     // Stripe confirms: the existing flow makes the invoice and product.purchased, the form follows
     const session = { ...sessions.get(sessionId), payment_status: 'paid', status: 'complete', customer_details: { email: 'paula@example.de', name: 'Paula P' } };
-    t.app.services.stripeBuy.completeProduct(loc, session);
+    await t.app.services.stripeBuy.completeProduct(loc, session);
     await settle();
     [row] = await subs(formId);
     expect(row.meta.payment).toMatchObject({ status: 'paid' });
@@ -489,9 +489,9 @@ describe('payment field (existing buy flow, mocked Stripe)', () => {
   });
 
   it('does not stop the form when payment is not set up', async () => {
-    t.app.db.run('DELETE FROM stripe_accounts WHERE location_id = ?', loc);
+    await t.app.db.run('DELETE FROM stripe_accounts WHERE location_id = ?', loc);
     const page = await (await t.api.raw(`/f/${formId}`)).text();
-    expect(page).toContain('Die Zahlung ist gerade nicht eingerichtet');
+    expect(page).toContain('Payment is not set up right now.');
     const r = await submit(formId, { first_name: 'Rolf', email: 'rolf@example.de' });
     expect(r.status).toBe(200);
     expect(r.data.pay_url).toBeUndefined();
@@ -501,7 +501,7 @@ describe('payment field (existing buy flow, mocked Stripe)', () => {
 
 describe('per-field analytics', () => {
   let formId = '';
-  const track = (session: string, e: [string, string, number][], id = formId) => t.api.post(`/api/public/forms/${id}/track`, { s: session, e });
+  const track = async (session: string, e: [string, string, number][], id = formId) => (await t.api.post(`/api/public/forms/${id}/track`, { s: session, e }));
   const field = (a: any, id: string) => a.fields.find((f: any) => f.id === id);
 
   beforeAll(async () => {
@@ -520,7 +520,7 @@ describe('per-field analytics', () => {
 
   it('counts opens, views, answers, time, submits and where visitors leave', async () => {
     // five visitors: 2 finish, 1 leaves at the e-mail, 1 leaves at the name, 1 only looks
-    const finish = (s: string, ms: number) => track(s, [['o', '', 0], ['v', 'name', 0], ['a', 'name', 4000], ['v', 'mail', 0], ['a', 'mail', ms], ['v', 'wunsch', 0], ['a', 'wunsch', 20000], ['s', '', 60000]]);
+    const finish = async (s: string, ms: number) => (await track(s, [['o', '', 0], ['v', 'name', 0], ['a', 'name', 4000], ['v', 'mail', 0], ['a', 'mail', ms], ['v', 'wunsch', 0], ['a', 'wunsch', 20000], ['s', '', 60000]]));
     expect((await finish('aaaaaaaa01', 8000)).status).toBe(200);
     expect((await finish('aaaaaaaa02', 12000)).status).toBe(200);
     await track('aaaaaaaa03', [['o', '', 0], ['v', 'name', 0], ['a', 'name', 6000], ['v', 'mail', 0], ['l', 'mail', 9000]]);
@@ -540,22 +540,22 @@ describe('per-field analytics', () => {
   });
 
   it('ignores what is not a clean report, limits size and rate, and can be switched off', async () => {
-    const count = () => t.app.db.get<any>('SELECT COUNT(*) AS n FROM form_events').n;
-    const before = count();
+    const count = async () => (await t.app.db.get<any>('SELECT COUNT(*) AS n FROM form_events')).n;
+    const before = (await count());
     await t.api.post(`/api/public/forms/${formId}/track`, { s: 'kurz', e: [['o', '', 0]] });
     await t.api.post(`/api/public/forms/${formId}/track`, { s: 'bbbbbbbb01', e: [['v', 'gibtsnicht', 0], ['x', '', 0]] });
     await t.api.post(`/api/public/forms/${formId}/track`, 'kein-objekt' as any);
-    expect(count()).toBe(before);
+    expect((await count())).toBe(before);
     expect((await track('bbbbbbbb02', Array.from({ length: 70 }, () => ['o', '', 0] as [string, string, number]))).status).toBe(200);
-    expect(count()).toBe(before + 60);
+    expect((await count())).toBe(before + 60);
     const big = await t.api.post(`/api/public/forms/${formId}/track`, { s: 'bbbbbbbb03', e: [['o', '', 0]], pad: 'x'.repeat(9000) });
     expect(big.status).toBe(413);
     expect((await track('bbbbbbbb04', [['o', '', 0]], 'gibtsnicht')).status).toBe(404);
     // the page reports nothing when the owner switched analytics off
     await t.api.patch(`/api/forms/${formId}`, { settings: { analytics: false } });
-    const n = count();
+    const n = (await count());
     await track('bbbbbbbb05', [['o', '', 0]]);
-    expect(count()).toBe(n);
+    expect((await count())).toBe(n);
     // (the analytics part of the browser script is not even sent: it holds the address it would report to)
     expect(await (await t.api.raw(`/f/${formId}`)).text()).not.toMatch(/\/track['"]/);
     await t.api.patch(`/api/forms/${formId}`, { settings: { analytics: true } });

@@ -51,7 +51,7 @@ const good = (): Zone => {
   z.mx['kunde.de'] = [{ exchange: 'mail.kunde.de', priority: 10 }];
   return z;
 };
-const run = (z: Zone, provider: any = 'brevo', extra: any = {}) => checkDomain(z, { domain: 'kunde.de', provider, ...extra });
+const run = async (z: Zone, provider: any = 'brevo', extra: any = {}) => (await checkDomain(z, { domain: 'kunde.de', provider, ...extra }));
 const by = (r: Awaited<ReturnType<typeof run>>, k: string) => r.checks.find((c) => c.key === k)!;
 
 describe('helpers', () => {
@@ -281,7 +281,7 @@ describe('API: domains, status, check, send dialog', () => {
     zone.mx['send.kunde.de'] = [{ exchange: 'feedback-smtp.eu-west-1.amazonses.com', priority: 10 }];
     t.app.services.mailDns = zone;
   });
-  afterAll(() => t.close());
+  afterAll(async () => (await t.close()));
 
   it('without a sender address there is nothing to check; in test mode nothing is sent', async () => {
     expect((await t.api.get('/api/mail-domains/status')).data.status).toBe('none');
@@ -322,7 +322,7 @@ describe('API: domains, status, check, send dialog', () => {
 
   it('the send dialog asks for the verdict: a failing domain is reported with its issues', async () => {
     const list = (await t.api.get('/api/mail-domains')).data;
-    t.app.db.run(`UPDATE mail_domains SET checked_at = ? WHERE id = ?`, new Date(Date.now() - 2 * 864e5).toISOString(), list.domains[0].id);
+    await t.app.db.run(`UPDATE mail_domains SET checked_at = ? WHERE id = ?`, new Date(Date.now() - 2 * 864e5).toISOString(), list.domains[0].id);
     zone.txt['_dmarc.kunde.de'] = [];
     zone.mx['kunde.de'] = [];
     const s = (await t.api.get('/api/mail-domains/status?refresh=1')).data;
@@ -349,7 +349,7 @@ describe('API: domains, status, check, send dialog', () => {
     const post = await fetch(t.base + url.pathname, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'List-Unsubscribe=One-Click' });
     expect(post.status).toBe(200);
     expect(await post.json()).toEqual({ ok: true });
-    expect(t.app.db.get<any>('SELECT dnd FROM contacts WHERE id = ?', c.id)!.dnd).toBe(1);
+    expect((await t.app.db.get<any>('SELECT dnd FROM contacts WHERE id = ?', c.id))!.dnd).toBe(1);
     const wrong = await fetch(t.base + `/u/${c.id}/falsch`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'List-Unsubscribe=One-Click' });
     expect(wrong.status).toBe(400);
   });

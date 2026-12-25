@@ -109,11 +109,11 @@ export function unsubscribeToken(app: App, contactId: string) {
   return sha256(`${app.config.secret}:unsub:${contactId}`).slice(0, 24);
 }
 
-export function getOrCreateConversation(app: App, locationId: string, contactId: string): string {
-  const row = app.db.get('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locationId, contactId);
+export async function getOrCreateConversation(app: App, locationId: string, contactId: string): Promise<string> {
+  const row = (await app.db.get('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locationId, contactId));
   if (row) return row.id;
   const cid = id();
-  app.db.insert('conversations', { id: cid, location_id: locationId, contact_id: contactId, unread: 0, last_message_at: now(), created_at: now() });
+  await app.db.insert('conversations', { id: cid, location_id: locationId, contact_id: contactId, unread: 0, last_message_at: now(), created_at: now() });
   return cid;
 }
 
@@ -165,10 +165,10 @@ export function unsubscribeHeaders(unsubUrl: string): Record<string, string> {
 
 /** Sends an email or SMS to a contact and records it in their conversation. */
 export async function sendToContact(app: App, locationId: string, input: SendInput) {
-  const loc = app.location(locationId)!;
-  const contact = getContact(app, locationId, input.contactId);
-  if (!contact) throw new Error('Kontakt nicht gefunden');
-  const conversationId = getOrCreateConversation(app, locationId, contact.id);
+  const loc = (await app.location(locationId))!;
+  const contact = (await getContact(app, locationId, input.contactId));
+  if (!contact) throw new Error('Contact not found');
+  const conversationId = (await getOrCreateConversation(app, locationId, contact.id));
   const msg = {
     id: id(),
     location_id: locationId,
@@ -184,51 +184,51 @@ export async function sendToContact(app: App, locationId: string, input: SendInp
     user_id: input.userId ?? null,
     created_at: now(),
   };
-  app.db.insert('messages', msg);
-  app.db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', msg.created_at, preview(msg.body), conversationId);
+  await app.db.insert('messages', msg);
+  await app.db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', msg.created_at, preview(msg.body), conversationId);
 
-  const fail = (error: string) => {
-    app.db.run(`UPDATE messages SET status = 'failed', error = ? WHERE id = ?`, error, msg.id);
+  const fail = async (error: string) => {
+    await app.db.run(`UPDATE messages SET status = 'failed', error = ? WHERE id = ?`, error, msg.id);
     return { ...msg, status: 'failed', error };
   };
 
-  if (contact.dnd && !input.ignoreDnd && input.channel !== 'chat') return fail('Kontakt hat „Nicht stören“ aktiv');
-  // Do-not-disturb for single channels (workflow step "DND je Kanal", app.services.channelDnd → reason or undefined).
-  const blocked: string | undefined = !input.ignoreDnd && input.channel !== 'chat' ? app.services.channelDnd?.(locationId, contact.id, input.channel) : undefined;
+  if (contact.dnd && !input.ignoreDnd && input.channel !== 'chat') return fail('The contact has “Do not disturb” on');
+  // Do-not-disturb for single channels (workflow step "DND per channel", app.services.channelDnd → reason or undefined).
+  const blocked: string | undefined = !input.ignoreDnd && input.channel !== 'chat' ? (await app.services.channelDnd?.(locationId, contact.id, input.channel)) : undefined;
   if (blocked) return fail(blocked);
   const bulk = input.bulk ?? BULK_SOURCE.test(input.source ?? '');
   // Consent gate (modules/consent.ts): advertising only to contacts with a valid consent; service mails pass and are marked.
-  const consent: { blocked?: string } | undefined = input.channel !== 'chat' ? app.services.consentGate?.({ locationId, contact, channel: input.channel, purpose: input.purpose, bulk, ignoreDnd: !!input.ignoreDnd, messageId: msg.id, source: input.source }) : undefined;
+  const consent: { blocked?: string } | undefined = input.channel !== 'chat' ? (await app.services.consentGate?.({ locationId, contact, channel: input.channel, purpose: input.purpose, bulk, ignoreDnd: !!input.ignoreDnd, messageId: msg.id, source: input.source })) : undefined;
   if (consent?.blocked) return fail(consent.blocked);
   // Optional hooks from the tracking module: personal trigger links, open/click tracking.
-  const body: string = app.services.personalizeLinks ? app.services.personalizeLinks(locationId, contact.id, input.body) : input.body;
+  const body: string = app.services.personalizeLinks ? (await app.services.personalizeLinks(locationId, contact.id, input.body)) : input.body;
   try {
     let res: { status: string; providerId?: string };
     if (input.channel === 'email') {
-      if (!contact.email) return fail('Kontakt hat keine E-Mail-Adresse');
+      if (!contact.email) return fail('The contact has no email address');
       const unsub = `${app.baseUrl()}/u/${contact.id}/${unsubscribeToken(app, contact.id)}`;
-      const prefs: string = bulk ? (app.services.consent?.footerPrefsUrl?.(locationId, contact.id) ?? '') : '';
+      const prefs: string = bulk ? ((await app.services.consent?.footerPrefsUrl?.(locationId, contact.id)) ?? '') : '';
       // Service mails (invoice, appointment, SEPA, the double opt-in mail …) are no advertising: no "Abmelden" in the footer.
       const purpose = messagePurpose(input, bulk);
       const composed = composeEmail({ body, isHtml: input.isHtml, text: input.text, unsubUrl: unsub, prefsUrl: prefs || undefined, company: loc.name, address: loc.address, unsubscribe: purpose !== 'transactional' });
       let html = composed.html;
       const text = composed.text;
-      if (app.services.instrumentEmail && input.track !== false) html = app.services.instrumentEmail({ locationId, messageId: msg.id, contactId: contact.id, html, purpose });
+      if (app.services.instrumentEmail && input.track !== false) html = (await app.services.instrumentEmail({ locationId, messageId: msg.id, contactId: contact.id, html, purpose }));
       // Optional plan limit (SaaS mode): counts the send or says why not.
-      const gated: string | undefined = app.services.usageGate?.(locationId, 'email');
+      const gated: string | undefined = (await app.services.usageGate?.(locationId, 'email'));
       if (gated) return fail(gated);
       res = await deliverEmail(loc, { to: contact.email, subject: input.subject || '(kein Betreff)', html, text, ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(bulk ? { headers: unsubscribeHeaders(unsub) } : {}), ...(input.fromName ? { fromName: input.fromName } : {}) });
     } else if (input.channel === 'chat') {
       // Live chat: the visitor's widget picks the reply up from the conversation.
       res = { status: 'sent' };
     } else {
-      if (!contact.phone) return fail('Kontakt hat keine Telefonnummer');
-      const gated: string | undefined = app.services.usageGate?.(locationId, 'sms');
+      if (!contact.phone) return fail('The contact has no phone number');
+      const gated: string | undefined = (await app.services.usageGate?.(locationId, 'sms'));
       if (gated) return fail(gated);
       res = await deliverSms(loc, contact.phone, body);
     }
-    app.db.run('UPDATE messages SET status = ?, provider_id = ? WHERE id = ?', res.status, res.providerId ?? null, msg.id);
-    logActivity(app, locationId, contact.id, `${input.channel}.sent`, `${input.channel === 'email' ? 'E-Mail' : input.channel === 'chat' ? 'Chat-Antwort' : 'SMS'} gesendet${input.subject ? `: ${input.subject}` : ''}`);
+    await app.db.run('UPDATE messages SET status = ?, provider_id = ? WHERE id = ?', res.status, res.providerId ?? null, msg.id);
+    await logActivity(app, locationId, contact.id, `${input.channel}.sent`, `${input.channel === 'email' ? 'E-Mail' : input.channel === 'chat' ? 'Chat-Antwort' : 'SMS'} gesendet${input.subject ? `: ${input.subject}` : ''}`);
     return { ...msg, status: res.status };
   } catch (e) {
     return fail((e as Error).message);
@@ -283,10 +283,10 @@ export function composeEmail(o: { body: string; isHtml?: boolean; text?: string;
 }
 
 /** Records an inbound message (from a webhook or IMAP bridge) and fires message.inbound. */
-export function receiveMessage(app: App, locationId: string, input: { channel: Channel; from: string; subject?: string; body: string; name?: string; to?: string }) {
+export async function receiveMessage(app: App, locationId: string, input: { channel: Channel; from: string; subject?: string; body: string; name?: string; to?: string }) {
   const isEmail = input.channel === 'email';
-  const { contact } = upsertContact(app, locationId, { [isEmail ? 'email' : 'phone']: input.from, name: input.name }, { source: isEmail ? 'E-Mail' : 'SMS' });
-  const conversationId = getOrCreateConversation(app, locationId, contact.id);
+  const { contact } = (await upsertContact(app, locationId, { [isEmail ? 'email' : 'phone']: input.from, name: input.name }, { source: isEmail ? 'E-Mail' : 'SMS' }));
+  const conversationId = (await getOrCreateConversation(app, locationId, contact.id));
   const msg = {
     id: id(),
     location_id: locationId,
@@ -301,13 +301,13 @@ export function receiveMessage(app: App, locationId: string, input: { channel: C
     source: 'eingehend',
     created_at: now(),
   };
-  app.db.insert('messages', msg);
-  app.db.run('UPDATE conversations SET last_message_at = ?, last_message = ?, unread = unread + 1 WHERE id = ?', msg.created_at, preview(msg.body), conversationId);
-  if (!isEmail && /^\s*(stop|stopp|abmelden)\s*$/i.test(input.body)) app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', contact.id);
+  await app.db.insert('messages', msg);
+  await app.db.run('UPDATE conversations SET last_message_at = ?, last_message = ?, unread = unread + 1 WHERE id = ?', msg.created_at, preview(msg.body), conversationId);
+  if (!isEmail && /^\s*(stop|stopp|abmelden)\s*$/i.test(input.body)) await app.db.run('UPDATE contacts SET dnd = 1 WHERE id = ?', contact.id);
   // Receive hook (services/inbound-gate.ts): a blocked sender's message is archived silently – no event, no workflow.
-  const claim = inboundGate(app, { locationId, contactId: contact.id, channel: input.channel });
-  if (claim) return (claim.archive(conversationId, msg.id), msg);
-  logActivity(app, locationId, contact.id, `${input.channel}.received`, `${isEmail ? 'E-Mail' : 'SMS'} empfangen`);
+  const claim = await inboundGate(app, { locationId, contactId: contact.id, channel: input.channel });
+  if (claim) return (await claim.archive(conversationId, msg.id), msg);
+  await logActivity(app, locationId, contact.id, `${input.channel}.received`, `${isEmail ? 'E-Mail' : 'SMS'} empfangen`);
   // `to`: the address the mail was sent to (helpdesk: support address → ticket).
   app.events.emit(locationId, 'message.inbound', { contactId: contact.id, contact, message: msg, ...(input.to ? { to: input.to } : {}) });
   return msg;
@@ -315,7 +315,7 @@ export function receiveMessage(app: App, locationId: string, input: { channel: C
 
 /** Sends a notification to the team (staff), e.g. "new lead" — not recorded on a contact. */
 export async function notifyTeam(app: App, locationId: string, subject: string, body: string, to?: string) {
-  const loc = app.location(locationId)!;
+  const loc = (await app.location(locationId))!;
   const target = to || loc.email;
   if (!target) return { status: 'skipped' };
   return deliverEmail(loc, { to: target, subject, text: body, html: textToHtml(body) });
