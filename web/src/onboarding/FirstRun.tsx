@@ -48,7 +48,7 @@ export function FirstRun() {
   const [open, setOpen] = useState(true);
   const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
-  const [goals, setGoals] = useState<string[]>([DEFAULT_GOAL]);
+  const [goals, setGoals] = useState<string[]>(() => (admin ? ['all'] : [DEFAULT_GOAL]));
   const [data, setData] = useState<DataChoice>('import');
   const [success, setSuccess] = useState<SuccessChoice | null>(null);
   if (!open) return null;
@@ -56,7 +56,7 @@ export function FirstRun() {
   const successes = successChoices(goals);
   // the suggestion follows the goals until a first success was picked by hand
   const picked: SuccessChoice = success && successes.some((c) => c.id === success) ? success : suggestedSuccess(goals);
-  const chosenGoals = goals.length ? goals : [DEFAULT_GOAL];
+  const chosenGoals = goals.length ? goals : [admin ? 'all' : DEFAULT_GOAL];
 
   const close = (skipped: boolean) => {
     setOpen(false);

@@ -76,9 +76,18 @@ export async function resetPostgresSchema(databaseUrl: string, schema: string): 
     if (nonEmpty.length) {
       // DELETE with FK triggers disabled avoids TRUNCATE's CASCADE lock storm (which can exhaust PG's lock table
       // when many non-empty tables reference locations/contacts and several test workers reset in parallel).
-      await sql.unsafe(`SET session_replication_role = replica`);
-      for (const table of nonEmpty) await sql.unsafe(`DELETE FROM ${table}`);
-      await sql.unsafe(`SET session_replication_role = origin`);
+      // Non-superuser roles cannot set session_replication_role, so fall back cleanly to TRUNCATE ... CASCADE.
+      try {
+        await sql.unsafe(`SET session_replication_role = replica`);
+        for (const table of nonEmpty) await sql.unsafe(`DELETE FROM ${table}`);
+        await sql.unsafe(`SET session_replication_role = origin`);
+      } catch (err: any) {
+        if (err?.code === '42501') {
+          await sql.unsafe(`TRUNCATE TABLE ${nonEmpty.join(', ')} RESTART IDENTITY CASCADE`);
+        } else {
+          throw err;
+        }
+      }
     }
 
     if (allApplied) migratedWorkerSchemas.add(`${databaseUrl}::${schema}`);

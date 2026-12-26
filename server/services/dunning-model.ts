@@ -174,6 +174,7 @@ const LEVEL_LABEL_EN: Record<string, string> = {
   Zahlungserinnerung: 'Payment reminder',
   '1. Mahnung': '1st dunning notice',
   '2. Mahnung': '2nd dunning notice',
+  'noch keine': 'None yet',
   'none yet': 'None yet',
 };
 

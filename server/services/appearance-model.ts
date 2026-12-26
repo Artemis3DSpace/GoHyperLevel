@@ -521,5 +521,8 @@ export function effectivePrefs(defaults: Partial<Prefs>, own: Partial<Prefs>, lo
     if (!admin && lock && locks[lock]) continue;
     (out as any)[key] = own[key];
   }
+  // Admin accounts default to Pro / Full sidebar mode (all areas visible, never collapsed under "More")
+  // unless they explicitly saved a different goal set in their own preferences.
+  if (admin && !own.goals?.length && out.goals.length && !out.goals.includes('all')) out.goals = ['all'];
   return out;
 }

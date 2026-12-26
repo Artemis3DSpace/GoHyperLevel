@@ -75,7 +75,7 @@ const { CommentDm } = lazyPages(() => import('./pages/CommentDm'), 'CommentDm');
 const { UndoLayer, HistoryButton } = lazyPages(() => import('./undo/Undo'), 'UndoLayer', 'HistoryButton');
 const { Trash } = lazyPages(() => import('./pages/Trash'), 'Trash');
 const { UmzugAssistent } = lazyPages(() => import('./pages/UmzugAssistent'), 'UmzugAssistent');
-import { DEFAULT_BRANDING, SessionCtx, applyBranding, can, takeLocParam, type Branding, type Session } from './session';
+import { DEFAULT_BRANDING, SessionCtx, applyBranding, can, canSeeInNav, takeLocParam, type Branding, type Session } from './session';
 import { Menu, Search as SearchIcon } from 'lucide-react';
 import { Icon, type IconName } from './icons';
 import { CommandPalette } from './nav';
@@ -231,8 +231,8 @@ const ROUTE_PAGES: Record<string, unknown[]> = {
 const preloadRoute = (route: string) => preload(...(ROUTE_PAGES[route] ?? []));
 
 /** The visible menu for this user: entries they may use, headings only above a visible entry. */
-function navFor(session: Pick<Session, 'user' | 'saas' | 'hr'>) {
-  const items = NAV.filter((n) => n[0] === 'group' || can(session, n[3]!));
+export function navFor(session: Pick<Session, 'user' | 'saas' | 'hr'>) {
+  const items = NAV.filter((n) => n[0] === 'group' || canSeeInNav(session, n[3]!));
   return items.filter((n, i) => n[0] !== 'group' || (items[i + 1] && items[i + 1][0] !== 'group'));
 }
 
@@ -522,7 +522,7 @@ function Shell({ session, children }: { session: Session; children: ReactNode })
             <Slot name="shell.banner" />
           </Deferred>
           <DemoBanner />
-          {look.offerGoals && !look.offerProfiles && <GoalBanner />}
+          {look.offerGoals && !look.offerProfiles && session.user.role !== 'admin' && <GoalBanner />}
           <Deferred>
             <PresenceLayer />
           </Deferred>
@@ -533,7 +533,7 @@ function Shell({ session, children }: { session: Session; children: ReactNode })
           <UndoLayer key={`undo-${session.locationId}`} />
         </Later>
         <CommandPalette nav={translateNav(t, NAV_ITEMS.filter((n) => modules.visible(n[0]) || n[0] === cur))} />
-        {look.offerProfiles && <FirstRun />}
+        {look.offerProfiles && session.user.role !== 'admin' && <FirstRun />}
         <Deferred>
           <TourLayer />
           <IosLayer userId={session.user.id} />

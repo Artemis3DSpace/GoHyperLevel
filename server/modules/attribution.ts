@@ -504,9 +504,9 @@ fetch(base+'/api/public/attribution/'+encodeURIComponent(loc)+'/touch',{method:'
     router.get('/api/attribution/report.csv', 'location', async (ctx) => {
       const a = await reportArgs(ctx);
       const { rows } = (await report(ctx.locationId, a));
-      const head = a.group === 'funnel' ? ['Funnel'] : ['Quelle', 'Medium', 'Campaign'];
+      const head = a.group === 'funnel' ? ['Funnel'] : ['Source', 'Medium', 'Campaign'];
       const csv = toCsv([
-        [...head, 'Leads', 'Deals won', 'Deal value (EUR)', 'Customers', 'Revenue (EUR)'],
+        [...head, 'Leads', 'Won deals', 'Deal value (EUR)', 'Customers', 'Revenue (EUR)'],
         ...rows.map((r) => [
           ...(a.group === 'funnel' ? [r.label] : [sourceLabel(r.source), a.group === 'source' ? '' : sourceLabel(r.medium), a.group === 'campaign' ? r.campaign : '']),
           r.leads,

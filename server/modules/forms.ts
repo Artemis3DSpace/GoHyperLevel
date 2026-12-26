@@ -28,7 +28,7 @@ const FILE_TYPES = /^(image\/(png|jpeg|gif|webp|heic)|application\/(pdf|zip|mswo
 
 export const DEFAULT_FIELDS: FormField[] = [
   { id: 'f1', type: 'text', label: 'First name', name: 'first_name', required: true },
-  { id: 'f2', type: 'text', label: 'Surname', name: 'last_name' },
+  { id: 'f2', type: 'text', label: 'Last name', name: 'last_name' },
   { id: 'f3', type: 'email', label: 'Email', name: 'email', required: true },
   { id: 'f4', type: 'phone', label: 'Phone', name: 'phone' },
   { id: 'f5', type: 'textarea', label: 'Message', name: 'message' },

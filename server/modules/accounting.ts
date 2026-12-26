@@ -286,7 +286,7 @@ export const accountingModule: Module = {
         next.vat_mode = b.vat_mode;
       }
       if (b.vat_method !== undefined) {
-        if (!['soll', 'ist'].includes(b.vat_method)) throw bad('VAT timing: use ‘soll’ or ‘ist’');
+        if (!['soll', 'ist'].includes(b.vat_method)) throw bad('VAT timing: use soll or ist');
         next.vat_method = b.vat_method;
       }
       if (b.fy_start_month !== undefined) {

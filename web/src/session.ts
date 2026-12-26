@@ -42,6 +42,12 @@ export function can(s: Pick<Session, 'user'> & { saas?: Session['saas']; hr?: Se
   return s.user.role === 'admin' || !s.user.permissions || s.user.permissions.includes(perm) || (perm === 'tasks' && s.user.permissions.includes('contacts'));
 }
 
+/** Sidebar navigation visibility: shows all permitted pages regardless of subscription-tier (saas.blocked) gating.
+ *  Route-level <PlanLocked /> and server-side saas-gate.ts entitlement enforcement remain intact. */
+export function canSeeInNav(s: Pick<Session, 'user'> & { saas?: Session['saas']; hr?: Session['hr'] }, perm: string): boolean {
+  return can({ ...s, saas: null }, perm);
+}
+
 export const DEFAULT_BRANDING: Branding = { name: 'HyperLevel', logo_url: '', logo_dark_url: '', mark_url: '', mark_dark_url: '', show_name: '', favicon_url: '', color: '#2563eb', login_title: '', login_text: '', support_email: '' };
 
 /** Puts the agency's name, colour and icon on the page. */
