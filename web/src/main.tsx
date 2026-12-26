@@ -131,7 +131,7 @@ const { BuildLayer } = lazyPages(() => import('./werkstatt/Build'), 'BuildLayer'
 const { MarktplatzPage } = lazyPages(() => import('./werkstatt/Marktplatz'), 'MarktplatzPage');
 const { WerkstattPage } = lazyPages(() => import('./werkstatt/Werkstatt'), 'WerkstattPage');
 import { GTM_NAV } from './gtm/nav';
-import { GTM_ROUTE_PAGES, IntelligencePage, TregSurfacePage, FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage, DataEnrichment, GtmLists, CrmDealsPage, CrmPipelinePage, CrmDealsMapPage, CrmTasksPage } from './gtm/routes';
+import { GTM_ROUTE_PAGES, IntelligencePage, TregSurfacePage, FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage, DataEnrichment, GtmLists } from './gtm/routes';
 
 // The Canvas (editor + renderer, its own CSS) is a chunk of its own, loaded only when someone opens it.
 const { CanvasPage } = lazyPages(() => import('./canvas/CanvasPage').then((m) => ({ CanvasPage: m.default })), 'CanvasPage');
@@ -414,22 +414,10 @@ function Page({ route, session }: { route: string[]; session: Session }) {
       return id ? <PersonProfilePage id={id} /> : <FindPeople />;
     case 'find-companies':
       return id ? <CompanyProfilePage id={id} /> : <FindCompanies />;
-    case 'prospecting':
-      if (id === 'companies' && route[2]) return <CompanyProfilePage id={route[2]} />;
-      if (id === 'people' && route[2]) return <PersonProfilePage id={route[2]} />;
-      return <FindCompanies />;
     case 'lists':
       return <GtmLists />;
     case 'data-enrichment':
       return <DataEnrichment />;
-    case 'crm-deals':
-      return <CrmDealsPage />;
-    case 'crm-pipeline':
-      return <CrmPipelinePage />;
-    case 'crm-deals-map':
-      return <CrmDealsMapPage />;
-    case 'crm-tasks':
-      return <CrmTasksPage />;
     case 'intelligence':
       return <IntelligencePage />;
     case 'enrich-arena':
