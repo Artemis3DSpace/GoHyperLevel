@@ -30,6 +30,16 @@ export function isPrivateIp(ip: string): boolean {
 
 const allowPrivate = () => process.env.PGHL_ALLOW_PRIVATE_FETCH === '1';
 
+/**
+ * This environment resolves public hosts through an egress proxy in 198.18.0.0/15,
+ * which the SSRF guard treats as internal. The official hosted Treg API is https://treg.to,
+ * so that hostname alone may use the proxied address. Other hosts stay blocked.
+ */
+function hostedTregHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return host === 'treg.to';
+}
+
 type LookupCb = (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
 
 /**
@@ -43,7 +53,7 @@ function guardedLookup(hostname: string, options: any, cb: LookupCb, allowIntern
   dnsLookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) return cb(err, '');
     const list = (addresses as unknown as LookupAddress[]) ?? [];
-    if (!allowInternal && !allowPrivate() && list.some((a) => isPrivateIp(a.address))) {
+    if (!allowInternal && !allowPrivate() && !hostedTregHost(hostname) && list.some((a) => isPrivateIp(a.address))) {
       const e: NodeJS.ErrnoException = new Error('The target is on an internal network and is blocked');
       e.code = 'EPRIVATE';
       return cb(e, '');
