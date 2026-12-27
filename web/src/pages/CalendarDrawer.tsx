@@ -397,8 +397,8 @@ export function BookDialog({ slot, calendars, tz, onClose, onDone }: { slot: Slo
       </MoreFields>
       {preview && (
         <p className={`small ${preview.conflicts ? 'cv-warn' : 'muted'}`}>
-          {preview.description} – {t.plural(preview.count, { one: '{n} Termin wird angelegt', other: '{n} appointments will be created' })}
-          {preview.conflicts ? ` · ${t.plural(preview.conflicts, { one: '{n} überschneidet sich', other: '{n} overlap' })}` : ''}
+          {preview.description} – {t.plural(preview.count, { one: '{n} appointment will be created', other: '{n} appointments will be created' })}
+          {preview.conflicts ? ` · ${t.plural(preview.conflicts, { one: '{n} overlaps', other: '{n} overlap' })}` : ''}
         </p>
       )}
     </Modal>

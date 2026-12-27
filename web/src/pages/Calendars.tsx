@@ -111,7 +111,7 @@ function CalendarEditor({ cal: initialCal, type, onClose, onSaved }: { cal?: any
             <Tabs tabs={tabs} value={tab} onChange={setTab} />
             {hidden > 0 && (
               <button type="button" className="btn small ghost tabs-more" data-tour-unfold onClick={() => setAllTabs(true)}>
-                {t.plural(hidden, { one: '+ {n} weiterer Bereich', other: '+ {n} more sections' })}
+                {t.plural(hidden, { one: '+ {n} more section', other: '+ {n} more sections' })}
               </button>
             )}
           </>
@@ -416,7 +416,7 @@ function TypeLine({ t: type }: { t?: any }) {
   if (type.kind === 'group') bits.push(type.waitlist ? t('{n} seats + waiting list', { n: type.capacity }) : t('{n} seats', { n: type.capacity }));
   if (type.payment) bits.push(type.payment.mode === 'deposit' ? t('Deposit {amount} in advance', { amount: money(type.payment.deposit_cents, type.payment.currency) }) : t('{amount} in advance', { amount: money(type.payment.amount_cents, type.payment.currency) }));
   if (type.video && type.video !== 'none') bits.push(({ meet: 'Google Meet', zoom: 'Zoom', teams: 'Teams', static: t('fixed location') } as Record<string, string>)[type.video as string] ?? type.video);
-  if (type.questions) bits.push(t.plural(type.questions, { one: '{n} Frage', other: '{n} questions' }));
+  if (type.questions) bits.push(t.plural(type.questions, { one: '{n} question', other: '{n} questions' }));
   return bits.length ? <div className="muted small">{bits.join(' · ')}</div> : null;
 }
 

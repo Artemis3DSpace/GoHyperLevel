@@ -424,7 +424,7 @@ describe('follow-up and no-show messages', () => {
 describe('the editor', () => {
   it('has the controls for limits, date-specific hours, reminders, follow-up and no-show', () => {
     const ui = read('web/src/pages/BookingExtras.tsx');
-    for (const needle of ['limit_day', 'limit_week', 'date_overrides', 'reminders', 'followup', 'noshow', 'Abweichende Tage', 'No-show']) expect(ui, needle).toContain(needle);
+    for (const needle of ['limit_day', 'limit_week', 'date_overrides', 'reminders', 'followup', 'noshow', 'Date-specific days', 'No-show']) expect(ui, needle).toContain(needle);
     const cal = read('web/src/pages/Calendars.tsx');
     expect(cal).toContain('<LimitsEditor');
     expect(cal).toContain('<OverridesEditor');
