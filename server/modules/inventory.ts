@@ -608,7 +608,7 @@ export const inventoryModule: Module = {
       const run = async () => {
         const settings = (await getInvSettings(app, loc));
         if (settings.auto_issue_on === 'off' && !force) return undefined;
-        const inv = (await db.get<any>(`SELECT id, number, type, status, items FROM invoices WHERE id = ? AND location_id = ?`, invoiceId, loc));
+        const inv = (await db.get<any>(`SELECT id, number, kind, status, items FROM invoices WHERE id = ? AND location_id = ?`, invoiceId, loc));
         if (!inv || inv.kind !== 'invoice') return undefined;
         const ok = force ? ['sent', 'paid'].includes(inv.status) : settings.auto_issue_on === 'paid' ? inv.status === 'paid' : ['sent', 'paid'].includes(inv.status);
         if (!ok) return undefined;
@@ -636,7 +636,7 @@ export const inventoryModule: Module = {
       if (ctx.locationId && ctx.params.id && route.pattern.startsWith('/api/invoices')) await syncInvoice(ctx.locationId, ctx.params.id);
     });
     router.post('/api/inventory/issue-from-invoice/:invoiceId', 'location', async (ctx) => {
-      const inv = (await db.get<any>('SELECT id, type, status FROM invoices WHERE id = ? AND location_id = ?', ctx.params.invoiceId, ctx.locationId));
+      const inv = (await db.get<any>('SELECT id, kind, status FROM invoices WHERE id = ? AND location_id = ?', ctx.params.invoiceId, ctx.locationId));
       if (!inv) throw notFound('Invoice not found');
       if (inv.kind !== 'invoice' || !['sent', 'paid'].includes(inv.status)) throw bad('Only invoices that have been sent or paid can be written off');
       return (await syncInvoice(ctx.locationId, inv.id, true)) ?? { issued: [], unmatched: [] };
