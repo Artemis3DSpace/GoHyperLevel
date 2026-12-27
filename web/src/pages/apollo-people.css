@@ -1,0 +1,1057 @@
+/* Scoped Apollo-ported Find People workspace — strictly contained under .ap-people-root
+ * Exact design tokens extracted from the attached Apollo.io People HTML.
+ * Zero rules bleed outside .ap-people-root into GoHyperLevel's sidebar, topbar, or other pages. */
+
+.ap-people-root {
+  --ap-sand-0: #ffffff;
+  --ap-sand-02: #fdfdfc;
+  --ap-sand-04: #fafaf8;
+  --ap-sand-08: #f4f4f2;
+  --ap-sand-10: #efefeb;
+  --ap-sand-30: #b9b9b2;
+  --ap-sand-40: #9e9e96;
+  --ap-sand-50: #83837a;
+  --ap-sand-60: #68685d;
+  --ap-sand-70: #535347;
+  --ap-sand-80: #434339;
+  --ap-sand-90: #2f2f27;
+  --ap-sand-94: #1c1c18;
+
+  --ap-alpha-1: rgba(28, 28, 24, 0.02);
+  --ap-alpha-2: rgba(28, 28, 24, 0.04);
+  --ap-alpha-3: rgba(28, 28, 24, 0.08);
+  --ap-alpha-4: rgba(28, 28, 24, 0.12);
+  --ap-alpha-5: rgba(28, 28, 24, 0.16);
+
+  --ap-ocean-10: #ecf3fe;
+  --ap-ocean-20: #dae5fc;
+  --ap-ocean-50: #447aaf;
+  --ap-ocean-60: #2b5782;
+
+  --ap-iris-10: #f5f1fd;
+  --ap-iris-20: #e4dcf9;
+  --ap-iris-30: #c3b8f4;
+  --ap-iris-40: #9d84dc;
+  --ap-iris-70: #3f2b73;
+
+  --ap-sunbeam-30: #faff5c;
+  --ap-sunbeam-50: #ebf212;
+  --ap-sunbeam-70: #d8e003;
+
+  --ap-radius-sm: 8px;
+  --ap-radius-md: 12px;
+  --ap-radius-lg: 16px;
+
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 76px);
+  background: var(--ap-sand-0);
+  color: var(--ap-sand-94);
+  border: 1px solid var(--ap-alpha-3);
+  border-radius: var(--ap-radius-md);
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.ap-people-root *,
+.ap-people-root *::before,
+.ap-people-root *::after {
+  box-sizing: border-box;
+}
+
+/* ─── Header (zp_tmBYq / zp_PAwad) ─────────────────────────────────────────── */
+.ap-people-root .ap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  min-height: 52px;
+  background: var(--ap-sand-0);
+  border-bottom: 1px solid var(--ap-alpha-3);
+}
+
+.ap-people-root .ap-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ap-people-root .ap-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.46px;
+  line-height: 1.25;
+  color: var(--ap-sand-94);
+  white-space: nowrap;
+}
+
+.ap-people-root .ap-treg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--ap-sand-04);
+  border: 1px solid var(--ap-alpha-3);
+  color: var(--ap-sand-70);
+  white-space: nowrap;
+}
+
+.ap-people-root .ap-treg-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+  flex-shrink: 0;
+}
+
+.ap-people-root .ap-treg-dot.offline {
+  background: var(--ap-sand-40);
+}
+
+.ap-people-root .ap-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ─── Buttons (Apollo secondary / tertiary / aiSecondary / sunbeam primary) ─── */
+.ap-people-root .ap-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--ap-radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  font-family: inherit;
+}
+
+.ap-people-root .ap-btn:disabled,
+.ap-people-root .ap-btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ap-people-root .ap-btn-secondary {
+  background: var(--ap-sand-02);
+  color: var(--ap-sand-94);
+  border-color: var(--ap-alpha-4);
+}
+.ap-people-root .ap-btn-secondary:hover:not(:disabled) {
+  background: var(--ap-sand-08);
+  border-color: var(--ap-alpha-5);
+}
+
+.ap-people-root .ap-btn-tertiary {
+  background: transparent;
+  color: var(--ap-sand-90);
+  border-color: transparent;
+}
+.ap-people-root .ap-btn-tertiary:hover:not(:disabled) {
+  background: var(--ap-alpha-2);
+}
+.ap-people-root .ap-btn-tertiary.active {
+  background: var(--ap-ocean-10);
+  color: var(--ap-ocean-60);
+}
+
+.ap-people-root .ap-btn-ai {
+  background: transparent;
+  color: var(--ap-iris-70);
+  border-color: var(--ap-iris-30);
+}
+.ap-people-root .ap-btn-ai:hover:not(:disabled) {
+  background: var(--ap-iris-10);
+  border-color: var(--ap-iris-40);
+}
+.ap-people-root .ap-btn-ai.active {
+  background: var(--ap-iris-10);
+  border-color: var(--ap-iris-40);
+}
+
+.ap-people-root .ap-btn-primary {
+  background: var(--ap-sunbeam-50);
+  color: var(--ap-sand-94);
+  border-color: rgba(28, 28, 24, 0.14);
+  font-weight: 600;
+}
+.ap-people-root .ap-btn-primary:hover:not(:disabled) {
+  background: var(--ap-sunbeam-30);
+}
+
+.ap-people-root .ap-btn-sm {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+/* ─── Toolbar (zp_ajno_ / finder-shell-toolbar) ────────────────────────────── */
+.ap-people-root .ap-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--ap-sand-0);
+  border-bottom: 1px solid var(--ap-alpha-3);
+  position: relative;
+  z-index: 5;
+}
+
+.ap-people-root .ap-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ap-people-root .ap-toolbar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ap-people-root .ap-search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-width: 210px;
+  max-width: 300px;
+  flex: 1 1 210px;
+  padding: 0 10px;
+  background: var(--ap-sand-0);
+  border: 1px solid var(--ap-alpha-4);
+  border-radius: var(--ap-radius-sm);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.ap-people-root .ap-search-box:focus-within {
+  border-color: var(--ap-ocean-50);
+  box-shadow: 0 0 0 2px var(--ap-ocean-10);
+}
+
+.ap-people-root .ap-search-box input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ap-sand-94);
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.ap-people-root .ap-search-box input::placeholder {
+  color: var(--ap-sand-40);
+}
+
+.ap-people-root .ap-search-clear {
+  border: none;
+  background: transparent;
+  color: var(--ap-sand-50);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 14px;
+  line-height: 1;
+}
+.ap-people-root .ap-search-clear:hover {
+  color: var(--ap-sand-94);
+}
+
+/* ─── Dropdown menu popover ────────────────────────────────────────────────── */
+.ap-people-root .ap-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.ap-people-root .ap-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 210px;
+  background: var(--ap-sand-0);
+  border: 1px solid var(--ap-alpha-4);
+  border-radius: var(--ap-radius-sm);
+  box-shadow: 0 8px 24px rgba(28, 28, 24, 0.1);
+  padding: 4px;
+  z-index: 30;
+}
+
+.ap-people-root .ap-menu.align-left {
+  left: 0;
+  right: auto;
+}
+
+.ap-people-root .ap-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ap-sand-94);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.ap-people-root .ap-menu-item:hover {
+  background: var(--ap-sand-08);
+}
+
+.ap-people-root .ap-menu-item.selected {
+  background: var(--ap-ocean-10);
+  color: var(--ap-ocean-60);
+  font-weight: 500;
+}
+
+.ap-people-root .ap-menu-section {
+  padding: 6px 10px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ap-sand-50);
+}
+
+.ap-people-root .ap-menu-divider {
+  height: 1px;
+  background: var(--ap-alpha-3);
+  margin: 4px 0;
+}
+
+/* ─── Main Split Body (zp_xihRf) ───────────────────────────────────────────── */
+.ap-people-root .ap-split {
+  display: flex;
+  flex: 1;
+  min-height: 540px;
+  background: var(--ap-sand-0);
+}
+
+/* ─── Left Filters Sidebar (zp_VqCJH, width: 300px) ────────────────────────── */
+.ap-people-root .ap-filters {
+  width: 300px;
+  flex: 0 0 300px;
+  display: flex;
+  flex-direction: column;
+  background: var(--ap-sand-0);
+  border-right: 1px solid var(--ap-alpha-3);
+}
+
+.ap-people-root .ap-filters-tabs-wrap {
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--ap-alpha-3);
+}
+
+/* Segmented Total / Net New / Saved tabs (zp_a1Qte) */
+.ap-people-root .ap-seg-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 2px;
+  background: var(--ap-sand-04);
+  border: 1px solid var(--ap-alpha-3);
+  border-radius: var(--ap-radius-sm);
+}
+
+.ap-people-root .ap-seg-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ap-sand-70);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.ap-people-root .ap-seg-tab:hover {
+  background: var(--ap-sand-08);
+  color: var(--ap-sand-94);
+}
+
+.ap-people-root .ap-seg-tab.active {
+  background: var(--ap-ocean-10);
+  color: var(--ap-ocean-60);
+  font-weight: 600;
+}
+
+.ap-people-root .ap-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 16px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ap-sand-08);
+  color: var(--ap-sand-70);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ap-people-root .ap-seg-tab.active .ap-count-pill {
+  background: var(--ap-ocean-20);
+  color: var(--ap-ocean-60);
+}
+
+/* Filter accordion list (#finder-filters) */
+.ap-people-root .ap-filters-scroll {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.ap-people-root .ap-accordion {
+  border-bottom: 1px solid var(--ap-alpha-3);
+}
+
+.ap-people-root .ap-accordion-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 13px 16px;
+  border: none;
+  background: transparent;
+  color: var(--ap-sand-94);
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.1s ease;
+}
+
+.ap-people-root .ap-accordion-header:hover {
+  background: var(--ap-sand-04);
+}
+
+.ap-people-root .ap-accordion-header.locked {
+  color: var(--ap-sand-60);
+}
+
+.ap-people-root .ap-accordion-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ap-people-root .ap-accordion-icon {
+  color: var(--ap-sand-60);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.ap-people-root .ap-accordion-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ap-sand-50);
+  flex-shrink: 0;
+}
+
+.ap-people-root .ap-active-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ap-ocean-10);
+  color: var(--ap-ocean-60);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ap-people-root .ap-accordion-body {
+  padding: 0 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ap-people-root .ap-filter-input {
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--ap-alpha-4);
+  border-radius: 6px;
+  background: var(--ap-sand-0);
+  color: var(--ap-sand-94);
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+}
+
+.ap-people-root .ap-filter-input:focus {
+  border-color: var(--ap-ocean-50);
+  box-shadow: 0 0 0 2px var(--ap-ocean-10);
+}
+
+.ap-people-root .ap-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ap-people-root .ap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ap-alpha-3);
+  background: var(--ap-sand-04);
+  color: var(--ap-sand-80);
+  font-size: 11.5px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color 0.1s ease, border-color 0.1s ease;
+}
+
+.ap-people-root .ap-chip:hover {
+  background: var(--ap-sand-08);
+}
+
+.ap-people-root .ap-chip.selected {
+  background: var(--ap-ocean-10);
+  border-color: var(--ap-ocean-20);
+  color: var(--ap-ocean-60);
+  font-weight: 500;
+}
+
+.ap-people-root .ap-locked-note {
+  font-size: 11.5px;
+  color: var(--ap-sand-60);
+  background: var(--ap-sand-04);
+  border: 1px solid var(--ap-alpha-3);
+  border-radius: 6px;
+  padding: 8px 10px;
+  line-height: 1.4;
+}
+
+/* Sticky filter footer (zp_gJBxX) */
+.ap-people-root .ap-filters-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--ap-alpha-3);
+  background: var(--ap-sand-0);
+}
+
+/* ─── Right Main Stage (zp_uFaj3) ──────────────────────────────────────────── */
+.ap-people-root .ap-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ap-sand-0);
+  overflow: hidden;
+}
+
+/* Active filter chips strip */
+.ap-people-root .ap-active-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: var(--ap-sand-04);
+  border-bottom: 1px solid var(--ap-alpha-3);
+  font-size: 12px;
+}
+
+.ap-people-root .ap-active-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ap-ocean-10);
+  color: var(--ap-ocean-60);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ap-people-root .ap-active-pill button {
+  border: none;
+  background: transparent;
+  color: var(--ap-ocean-60);
+  cursor: pointer;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+}
+
+/* Inline AI Prompt Bar (when toggled above table) */
+.ap-people-root .ap-ai-bar {
+  padding: 10px 14px;
+  background: var(--ap-iris-10);
+  border-bottom: 1px solid var(--ap-iris-20);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ap-people-root .ap-ai-bar input {
+  flex: 1;
+  min-width: 220px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--ap-iris-30);
+  border-radius: var(--ap-radius-sm);
+  background: var(--ap-sand-0);
+  color: var(--ap-sand-94);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+}
+
+/* Bulk selection bar */
+.ap-people-root .ap-bulk-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--ap-ocean-10);
+  border-bottom: 1px solid var(--ap-ocean-20);
+  color: var(--ap-ocean-60);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* ─── High-Density Apollo People Data Table ────────────────────────────────── */
+.ap-people-root .ap-table-wrap {
+  flex: 1;
+  overflow: auto;
+}
+
+.ap-people-root .ap-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.ap-people-root .ap-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ap-sand-04);
+  color: var(--ap-sand-60);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  text-align: left;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ap-alpha-3);
+  white-space: nowrap;
+}
+
+.ap-people-root .ap-table tbody tr {
+  transition: background-color 0.08s ease;
+}
+
+.ap-people-root .ap-table tbody tr:hover {
+  background: var(--ap-sand-04);
+}
+
+.ap-people-root .ap-table tbody tr.selected {
+  background: #f5f9ff;
+}
+
+.ap-people-root .ap-table tbody td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ap-alpha-3);
+  vertical-align: middle;
+  color: var(--ap-sand-90);
+  max-width: 240px;
+}
+
+.ap-people-root .ap-cell-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 170px;
+}
+
+.ap-people-root .ap-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--ap-ocean-10);
+  color: var(--ap-ocean-60);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ap-people-root .ap-person-link {
+  color: var(--ap-sand-94);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 13px;
+  font-family: inherit;
+  text-align: left;
+}
+
+.ap-people-root .ap-person-link:hover {
+  color: var(--ap-ocean-60);
+  text-decoration: underline;
+}
+
+.ap-people-root .ap-subtext {
+  font-size: 11.5px;
+  color: var(--ap-sand-50);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ap-people-root .ap-company-cell {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 140px;
+}
+
+.ap-people-root .ap-company-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--ap-sand-08);
+  border: 1px solid var(--ap-alpha-3);
+  color: var(--ap-sand-70);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ap-people-root .ap-email-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 210px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--ap-alpha-3);
+  background: var(--ap-sand-02);
+  color: var(--ap-sand-90);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ap-people-root .ap-email-btn:hover {
+  background: var(--ap-sand-08);
+  border-color: var(--ap-alpha-4);
+}
+
+.ap-people-root .ap-verified-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+  flex-shrink: 0;
+}
+
+.ap-people-root .ap-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--ap-sand-08);
+  color: var(--ap-sand-80);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ap-people-root .ap-tag-pill.industry {
+  background: var(--ap-iris-10);
+  color: var(--ap-iris-70);
+}
+
+.ap-people-root .ap-star-btn {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--ap-sand-40);
+  padding: 3px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ap-people-root .ap-star-btn:hover {
+  background: var(--ap-sand-08);
+  color: var(--ap-sand-80);
+}
+
+.ap-people-root .ap-star-btn.saved {
+  color: #ca8a04;
+}
+
+/* Pagination footer */
+.ap-people-root .ap-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 9px 14px;
+  border-top: 1px solid var(--ap-alpha-3);
+  background: var(--ap-sand-04);
+  font-size: 12px;
+  color: var(--ap-sand-60);
+}
+
+/* ─── Exact Apollo AI Prompt Empty / Discovery State (zp_xwdKx / zp_oK2Gu) ── */
+.ap-people-root .ap-empty-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 48px 36px 28px;
+  background: var(--ap-sand-0);
+}
+
+.ap-people-root .ap-empty-center {
+  width: 100%;
+  max-width: 680px;
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ap-people-root .ap-empty-heading {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ap-sand-94);
+}
+
+.ap-people-root .ap-prompt-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border: 1px solid var(--ap-alpha-4);
+  border-radius: var(--ap-radius-md);
+  background: var(--ap-sand-0);
+  box-shadow: 0 2px 10px rgba(28, 28, 24, 0.04);
+  overflow: hidden;
+}
+
+.ap-people-root .ap-prompt-input-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.ap-people-root .ap-prompt-textarea {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--ap-sand-94);
+  font-size: 15px;
+  line-height: 1.45;
+  font-family: inherit;
+  min-height: 28px;
+  max-height: 84px;
+}
+
+.ap-people-root .ap-prompt-textarea::placeholder {
+  color: var(--ap-sand-40);
+}
+
+.ap-people-root .ap-prompt-footer {
+  padding: 10px 14px 12px;
+  background: var(--ap-sand-04);
+  border-top: 1px solid var(--ap-alpha-3);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ap-people-root .ap-prompt-subtext {
+  font-size: 12px;
+  color: var(--ap-sand-60);
+}
+
+.ap-people-root .ap-badge-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ap-people-root .ap-criteria-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--ap-alpha-3);
+  background: var(--ap-sand-08);
+  color: var(--ap-sand-80);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.ap-people-root .ap-criteria-badge:hover {
+  background: var(--ap-sand-10);
+  color: var(--ap-sand-94);
+}
+
+.ap-people-root .ap-workspace-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--ap-radius-sm);
+  background: var(--ap-sand-04);
+  border: 1px solid var(--ap-alpha-3);
+  font-size: 12.5px;
+  color: var(--ap-sand-70);
+}
+
+/* Bottom unlock advanced filters banner (zp_yyiub / zp_PxsnU) */
+.ap-people-root .ap-unlock-banner {
+  width: 100%;
+  max-width: 680px;
+  margin-top: 28px;
+  padding: 12px 16px;
+  border-radius: var(--ap-radius-md);
+  background: var(--ap-sand-04);
+  border: 1px solid var(--ap-alpha-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ap-people-root .ap-unlock-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--ap-sand-70);
+}
+
+.ap-people-root .ap-unlock-items {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--ap-sand-90);
+  font-weight: 500;
+}
+
+.ap-people-root .ap-unlock-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Search settings / Treg payload popover */
+.ap-people-root .ap-settings-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 310px;
+  background: var(--ap-sand-0);
+  border: 1px solid var(--ap-alpha-4);
+  border-radius: var(--ap-radius-sm);
+  box-shadow: 0 10px 28px rgba(28, 28, 24, 0.12);
+  padding: 12px;
+  z-index: 35;
+}
+
+.ap-people-root .ap-code-preview {
+  margin: 6px 0 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--ap-sand-04);
+  border: 1px solid var(--ap-alpha-3);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--ap-sand-80);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 960px) {
+  .ap-people-root .ap-split {
+    flex-direction: column;
+  }
+  .ap-people-root .ap-filters {
+    width: 100%;
+    flex: none;
+    border-right: none;
+    border-bottom: 1px solid var(--ap-alpha-3);
+  }
+}
