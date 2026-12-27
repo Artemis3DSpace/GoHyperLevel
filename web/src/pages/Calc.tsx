@@ -311,7 +311,7 @@ export function Calc({ id }: { id?: string }) {
             )}
             <section className="card calc-agent" data-tour="calc-agent">
               <h3>Calculate with the HyperLevel Agent</h3>
-              <p className="muted small">The agent and external AI clients (Claude, ChatGPT, Codex via MCP) use this same calculator: ask questions, save scenarios, compare. One click puts the question into the agent.</p>
+              <p className="muted small">The agent and connected AI assistants use this same calculator: ask questions, save scenarios, compare. One click puts the question into the agent.</p>
               <div className="calc-agent-chips">
                 {[
                   'What remains for 300 customers on the HyperLevel location model after all costs and taxes?',

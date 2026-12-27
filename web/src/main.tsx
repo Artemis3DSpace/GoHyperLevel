@@ -513,7 +513,7 @@ function Shell({ session, children }: { session: Session; children: ReactNode })
             <FocusEnter place="top" />
           </Later>
           <Search />
-          <button className="btn secondary small jump-btn" data-tour="jump" onClick={() => window.dispatchEvent(new Event('pghl:palette'))} title={t('Project, page or Claude session (Ctrl+K)')}>
+          <button className="btn secondary small jump-btn" data-tour="jump" onClick={() => window.dispatchEvent(new Event('pghl:palette'))} title={t('Project, page or saved AI session (Ctrl+K)')}>
             <SearchIcon size={14} /> {t('Jump')} <kbd>{t(modKey(navigator.platform ?? '', navigator.userAgent))} K</kbd>
           </button>
           <Deferred>

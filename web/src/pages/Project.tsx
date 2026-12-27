@@ -130,14 +130,14 @@ export function Project() {
             )}
           </div>
           <div className="card" data-tour="project-claude">
-            <h2>Claude sessions</h2>
-            <p className="muted small" style={{ marginTop: -4 }}>Paste a link from claude.ai/code – then you can jump into the project session from anywhere with one click.</p>
-            <ListEditor items={v.claude_sessions ?? []} onChange={(claude_sessions) => set({ claude_sessions })} fields={[['label', 'e.g. Go-to-Market'], ['url', 'https://claude.ai/code/session_…']]} />
+            <h2>AI sessions</h2>
+            <p className="muted small" style={{ marginTop: -4 }}>Paste a saved AI session link – then you can jump into the project session from anywhere with one click.</p>
+            <ListEditor items={v.claude_sessions ?? []} onChange={(claude_sessions) => set({ claude_sessions })} fields={[['label', 'e.g. Go-to-Market'], ['url', 'Session URL']]} />
           </div>
           <div className="card" data-tour="project-codex">
-            <h2>Codex tasks</h2>
-            <p className="muted small" style={{ marginTop: -4 }}>Paste a link from chatgpt.com/codex (task or environment) – the Codex button opens it from anywhere, including via Ctrl+K.</p>
-            <ListEditor items={v.codex_sessions ?? []} onChange={(codex_sessions) => set({ codex_sessions })} fields={[['label', 'e.g. Checkout bug'], ['url', 'https://chatgpt.com/codex/tasks/task_e_…']]} />
+            <h2>Saved AI tasks</h2>
+            <p className="muted small" style={{ marginTop: -4 }}>Paste a saved AI task link (task or environment) – the task button opens it from anywhere, including via Ctrl+K.</p>
+            <ListEditor items={v.codex_sessions ?? []} onChange={(codex_sessions) => set({ codex_sessions })} fields={[['label', 'e.g. Checkout bug'], ['url', 'Task URL']]} />
           </div>
           <div className="card" data-tour="project-servers">
             <h2>Code & servers</h2>

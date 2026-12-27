@@ -96,8 +96,8 @@ export function StatusDot({ status }: { status: string }) {
 }
 
 const SESSION_KIND = {
-  claude: { icon: 'claude', label: 'Claude', one: 'Open Claude session', many: 'Claude sessions', cls: 'claude-btn' },
-  codex: { icon: 'codex', label: 'Codex', one: 'Open Codex task', many: 'Codex tasks', cls: 'claude-btn codex-btn' },
+  claude: { icon: 'claude', label: 'AI session', one: 'Open AI session', many: 'AI sessions', cls: 'claude-btn' },
+  codex: { icon: 'codex', label: 'AI task', one: 'Open AI task', many: 'AI tasks', cls: 'claude-btn codex-btn' },
 } as const;
 
 /** One-click jump into the project's Claude session(s). */

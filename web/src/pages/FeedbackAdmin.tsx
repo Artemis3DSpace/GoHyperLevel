@@ -486,8 +486,7 @@ export function AgencyFeedback() {
       {tab === 'wishes' && <TriageTable params="kind=wish&state=open&sort=votes" empty="No wishes yet." />}
       {tab === 'auto' && <TriageTable params="kind=auto&state=open&sort=occurrences" empty="No open automatically captured errors." />}
       <p className="muted small">
-        Claude/Codex triage via MCP: <code>ghl_list_bug_reports</code>, <code>ghl_get_bug_report</code>, <code>ghl_update_bug_report</code>, <code>ghl_list_wishes</code>,{' '}
-        <code>ghl_update_wish</code>.
+        Connected AI assistants can triage these reports and wishes through the agency's assistant integration.
       </p>
     </>
   );

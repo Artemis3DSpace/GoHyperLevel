@@ -8,10 +8,10 @@ import { Empty, Input, Select, Spinner, act, confirmAsk, useLoad } from '../ui';
 /** Reports, Claude artifacts and documents: per project and agency-wide with an inbox. */
 
 const KIND: Record<string, [IconName, string]> = {
-  artifact: ['artifact', 'Artefakt'],
+  artifact: ['artifact', 'Generated document'],
   report: ['doc', 'Report'],
   doc: ['doc', 'Document'],
-  session: ['claude', 'Claude-Sitzung'],
+  session: ['claude', 'AI session'],
   link: ['link', 'Link'],
 };
 
@@ -27,7 +27,7 @@ function DocRow({ d, actions }: { d: any; actions?: React.ReactNode }) {
   // Codex tasks are sessions too, with their own icon.
   const codex = d.source === 'Codex' || /chatgpt\.com\/codex/.test(d.url);
   const icon: IconName = codex ? 'codex' : kindIcon;
-  const label = codex && d.kind === 'session' ? 'Codex-Aufgabe' : kindLabel;
+  const label = codex && d.kind === 'session' ? 'AI task' : kindLabel;
   return (
     <div className="doc-row">
       <Icon name={icon} size={17} />
@@ -61,7 +61,7 @@ export function ProjectDocs() {
   const edit = can(session, 'settings');
   return (
     <div className="card" data-tour="project-docs">
-      <h2>Reports & artefacts</h2>
+      <h2>Reports & documents</h2>
       {!docs.data ? (
         <Spinner />
       ) : docs.data.length ? (
@@ -86,12 +86,12 @@ export function ProjectDocs() {
           ))}
         </div>
       ) : (
-        <p className="muted small">Nothing filed yet. Claude artefacts, ChatGPT Canvas and Codex tasks for this project appear here automatically.</p>
+        <p className="muted small">Nothing filed yet. Project reports, research and generated documents for this project appear here automatically.</p>
       )}
       {edit && (
         <div className="list-row" style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,1.3fr) auto', marginTop: 10 }}>
           <Input value={add.title} onChange={(title) => setAdd({ ...add, title })} placeholder="Title" />
-          <Input value={add.url} onChange={(url) => setAdd({ ...add, url })} placeholder="Link (claude.ai, chatgpt.com …)" />
+          <Input value={add.url} onChange={(url) => setAdd({ ...add, url })} placeholder="Document URL" />
           <button className="btn small secondary" disabled={!add.url} onClick={async () => (await act(() => api.post('/api/docs', { ...add, kind: kindOfUrl(add.url) }), 'Filed')) && (setAdd({ title: '', url: '' }), docs.reload())}>
             + File
           </button>
@@ -116,12 +116,12 @@ export function AgencyDocs() {
   const groups = new Map<string, any[]>();
   for (const d of filed) groups.set(d.location_id, [...(groups.get(d.location_id) ?? []), d]);
   const status = Object.fromEntries(projects.map((p) => [p.id, p.status]));
-  const assign = async (d: any, location_id: string) => (await act(() => api.patch(`/api/agency/docs/${d.id}`, { location_id }), location_id ? 'Zugeordnet' : 'In den Eingang gelegt')) && docs.reload();
+  const assign = async (d: any, location_id: string) => (await act(() => api.patch(`/api/agency/docs/${d.id}`, { location_id }), location_id ? 'Assigned' : 'Moved to inbox')) && docs.reload();
   return (
     <>
       <div className="row" style={{ marginBottom: 12 }}>
         <div className="grow" style={{ maxWidth: 420 }}>
-          <Input value={q} onChange={setQ} placeholder="Titel, Projekt…" />
+          <Input value={q} onChange={setQ} placeholder="Title, project…" />
         </div>
         <div style={{ width: 260 }}>
           <Select value={loc} onChange={setLoc} placeholder="All projects" options={options} />
@@ -130,7 +130,7 @@ export function AgencyDocs() {
       {inbox.length > 0 && !loc && (
         <div className="card">
           <h2>
-            <Icon name="inbox" size={18} /> Eingang <span className="muted small">· {inbox.length} ohne Projekt</span>
+            <Icon name="inbox" size={18} /> Inbox <span className="muted small">· {inbox.length} without a project</span>
           </h2>
           <div className="doc-list">
             {inbox.map((d) => (
@@ -139,7 +139,7 @@ export function AgencyDocs() {
                 d={d}
                 actions={
                   <div style={{ width: 220 }}>
-                    <Select value="" onChange={(v) => v && assign(d, v)} placeholder="Projekt zuordnen…" options={options} />
+                    <Select value="" onChange={(v) => v && assign(d, v)} placeholder="Assign to project…" options={options} />
                   </div>
                 }
               />

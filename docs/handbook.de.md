@@ -61,8 +61,8 @@ Projekte and Kunden, Projekt-Wechsler, Strg+K and the Claude-Sitzungen jedes Pro
 3. **Projekt-Wechsler** – Oben links wechselst du zwischen den Projekten – mit Suche. Zuletzt benutzte stehen oben.
 4. **Strg+K** – the Befehlsleiste findet Projekte, Seiten, Dokumente and Claude-Sitzungen. – *So geht's:* Klicke on **Springen** or drücke Strg+K.
 5. **Probier es** – Tippe the Namen a Projekts and drücke Enter. Esc schließt the Leiste.
-6. **Claude sessions** – for viele Projekte gibt es a Claude-Sitzung (claude.ai/code), in the am Projekt gearbeitet is. the Link steht here and in Claude-Knopf – so übernimmst du also the laufende Entwicklung.
-7. **Dokumente & Artefakte** – Berichte, Konzepte and Claude-Artefakte to Projekt. Lies sie for the Übernahme einmal durch.
+6. **AI sessions** – for viele Projekte gibt es a Claude-Sitzung (claude.ai/code), in the am Projekt gearbeitet is. the Link steht here and in Claude-Knopf – so übernimmst du also the laufende Entwicklung.
+7. **Reports & documents** – Berichte, Konzepte and Claude-Artefakte to Projekt. Lies sie for the Übernahme einmal durch.
 8. **Customers** *(Agency → Customers)* – Alle Kunden with Kontakten, Websites and Logins. here legst du also new Kunden to.
 9. **Across all projects** *(Agency → Projekte)* – Kontakte, Deals, Aufgaben and Dokumente gibt es also projektübergreifend – praktisch for the Überblick am Morgen.
 10. **Hilfe ist immer da** – Weißt du on a Seite not weiter, klick oben rechts on the **?** – dort startet the passende Tour.
@@ -124,7 +124,7 @@ Kontakt- and Firmen-Steckbriefe, eigene Objekte and Eigenschaften, Projekt-Steck
 9. **Der Projekt-Steckbrief** *(Project)* – what is the Projekt, welche Ziele, welche Links, welche Server? Halte ihn aktuell – er is the Gedächtnis the Firma.
 10. **Website monitoring** – Grün = the Website antwortet. Alle 10 Minuten is geprüft; for einem Ausfall gibt es a Meldung.
 11. **Website eintragen** – Fehlt the Adresse, is also the Überwachung from.
-12. **Dokumente & Artefakte** – Konzepte, Berichte and Claude-Artefakte. Claude legt Berichte over the MCP-Werkzeuge direkt here ab.
+12. **Reports & documents** – Konzepte, Berichte and Claude-Artefakte. Claude legt Berichte over the MCP-Werkzeuge direkt here ab.
 13. **Alle Dokumente** *(Agency → Documents)* – Alle Dokumente aller Projekte to einem Ort – also over Strg+K to finden.
 14. **Properties** *(Properties)* – Fehlt dir a Information (z. B. „Vertragsende“)? under Eigenschaften legst du eigene Felder for Kontakte, Firmen, Deals and eigene Objekte to – in Gruppen and with Hilfetext.
 
@@ -298,7 +298,7 @@ KI-Assistent in Posteingang and Chat, KI-Telefonagent and the Claude-Werkzeuge (
 4. **In the inbox** *(Conversations)* – suggestions erscheinen neben dem Verlauf. Gesendet wird nie automatisch.
 5. **AI phone agent** *(Settings → Telephony)* – Nimmt Anrufe to, bucht Termine and nimmt Nachrichten on. after jedem Anruf gibt es a Zusammenfassung am Kontakt.
 6. **Claude-Werkzeuge (MCP)** *(Agency → API & MCP)* – over MCP arbeitet Claude direkt with HyperLevel: Kontakte, Deals, Posteingang, Blog-Entwürfe, Berichte, Buchhaltung. Every Änderung steht in Protokoll.
-7. **Claude sessions** – Entwicklung and größere Aufgaben laufen in Claude-Sitzungen je Projekt (Projekt → Claude-Sitzungen). Dort steht also, woran zuletzt gearbeitet wurde.
+7. **AI sessions** – Entwicklung and größere Aufgaben laufen in Claude-Sitzungen je Projekt (Projekt → Claude-Sitzungen). Dort steht also, woran zuletzt gearbeitet wurde.
 
 **What you've learned:**
 

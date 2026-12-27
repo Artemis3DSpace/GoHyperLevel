@@ -32,11 +32,13 @@ describe('localisation regression routes (Batch 1 core)', () => {
 
     const project = read('web/src/pages/Project.tsx');
     expect(project).toContain('Open tasks');
-    expect(project).toContain('Claude sessions');
+    expect(project).toContain('AI sessions');
+    expect(project).not.toContain('Claude sessions');
     expect(project).not.toMatch(/Aufgaben offen|Claude-Sitzungen|überfällig/);
 
     const docs = read('web/src/pages/Docs.tsx');
-    expect(docs).toContain('Reports & artefacts');
+    expect(docs).toContain('Reports & documents');
+    expect(docs).not.toContain('Reports & artefacts');
     expect(docs).toContain('+ File');
     expect(docs).not.toMatch(/Berichte & Artefakte|\+ Ablegen/);
 
@@ -556,7 +558,7 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(src).toContain('<th>Last seen</th>');
     expect(src).toContain('No open reports.');
     expect(src).toContain('Automatically capture unexpected server errors');
-    expect(src).toContain('Claude/Codex triage via MCP:');
+    expect(src).toContain('Connected AI assistants can triage these reports and wishes');
     expect(status).toContain("neu: 'New'");
     expect(status).toContain("['idea', 'Idea']");
     expect(status).toContain("['planned', 'Planned']");

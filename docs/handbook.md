@@ -9,9 +9,9 @@ This handbook is the printed version of the complete guide **“Taking over the 
 **Contents**
 
 1. [Access & security](#chapter-1-access--security) – Password, two-factor sign-in, devices, who has access – and where credentials are kept (never in plain text).
-2. [Agency overview](#chapter-2-agency-overview) – Projects and clients, the project switcher, Ctrl+K and each project's Claude sessions.
+2. [Agency overview](#chapter-2-agency-overview) – Projects and clients, the project switcher, Ctrl+K and each project's saved AI sessions.
 3. [Daily routine](#chapter-3-daily-routine) – The 15-minute round every morning: inbox (including WhatsApp and calls), tasks, appointments, pipeline, tickets – and your own dashboard.
-4. [Clients & projects](#chapter-4-clients--projects) – Contact and company profiles, custom objects and properties, project profile, website monitoring, documents and Claude artefacts.
+4. [Clients & projects](#chapter-4-clients--projects) – Contact and company profiles, custom objects and properties, project profile, website monitoring, reports and documents.
 5. [Marketing](#chapter-5-marketing) – Campaigns with the e-mail designer, Social Planner, workflows, attribution, affiliates, advertising, lead scoring and marketing reports.
 6. [Websites & funnels](#chapter-6-websites--funnels) – Page builder, blog, A/B tests, forms, calendar booking and custom domains.
 7. [Courses & community](#chapter-7-courses--community) – Online courses, members' area and community groups – access, moderation, members.
@@ -54,15 +54,15 @@ More: [Features: security](../README.md#features)
 
 ## Chapter 2: Agency overview
 
-Projects and clients, the project switcher, Ctrl+K and each project's Claude sessions. *(about 15 minutes)*
+Projects and clients, the project switcher, Ctrl+K and each project's saved AI sessions. *(about 15 minutes)*
 
 1. **All projects** *(Agency → Projects)* – Each card is a project or client (sub-account) – with status, website availability, open deals, tasks and messages. One click takes you into it.
 2. **Your project** *(Project)* – Every project has a profile: what it is, how it is going, where everything is.
 3. **Project switcher** – At the top left you switch between projects – with search. Recently used ones are at the top.
-4. **Ctrl+K** – The command bar finds projects, pages, documents and Claude sessions. – *How to:* Click **Jump** or press Ctrl+K.
+4. **Ctrl+K** – The command bar finds projects, pages, documents and saved AI sessions. – *How to:* Click **Jump** or press Ctrl+K.
 5. **Try it** – Type the name of a project and press Enter. Esc closes the bar.
-6. **Claude sessions** – Many projects have a Claude session (claude.ai/code) where work on the project happens. The link is here and on the Claude button – that is how you take over ongoing development too.
-7. **Documents & artefacts** – Reports, concepts and Claude artefacts for the project. Read through them once when you take over.
+6. **AI sessions** – Many projects have a saved AI session where work on the project happens. The link is here and on the session button – that is how you take over ongoing work too.
+7. **Reports & documents** – Project reports, research and generated documents for the project. Read through them once when you take over.
 8. **Clients** *(Agency → Clients)* – All clients with contacts, websites and logins. This is also where you add new clients.
 9. **Across all projects** *(Agency → Projects)* – Contacts, deals, tasks and documents are also available across projects – handy for the morning overview.
 10. **Help is always there** – Stuck on a page? Click the **?** at the top right – the matching tour starts there.
@@ -71,7 +71,7 @@ Projects and clients, the project switcher, Ctrl+K and each project's Claude ses
 
 - Finding all projects and clients
 - Jumping quickly with the project switcher and Ctrl+K
-- Where a project's Claude sessions and documents live
+- Where a project's saved AI sessions and documents live
 - Using cross-project lists
 
 More: [As an agency](../README.md#features)
@@ -111,7 +111,7 @@ More: [Features at a glance](../README.md#features)
 
 ## Chapter 4: Clients & projects
 
-Contact and company profiles, custom objects and properties, project profile, website monitoring, documents and Claude artefacts. *(about 25 minutes)*
+Contact and company profiles, custom objects and properties, project profile, website monitoring, reports and documents. *(about 25 minutes)*
 
 1. **Finding a client** *(Contacts)* – Name, e-mail, phone or company – search finds everything. – *How to:* Search for a client, e.g. “Anna”.
 2. **Open** – Clicking the row opens the contact profile with all the details and the history. – *How to:* Click a contact.
@@ -124,7 +124,7 @@ Contact and company profiles, custom objects and properties, project profile, we
 9. **The project profile** *(Project)* – What is the project, what are its goals, which links, which servers? Keep it up to date – it is the company's memory.
 10. **Website monitoring** – Green = the website responds. It is checked every 10 minutes; if it goes down, you get an alert.
 11. **Add the website** – If the address is missing, monitoring is off too.
-12. **Documents & artefacts** – Concepts, reports and Claude artefacts. Claude files reports here directly through the MCP tools.
+12. **Reports & documents** – Project reports, research and generated documents. Connected assistants can file reports here directly.
 13. **All documents** *(Agency → Documents)* – All documents of all projects in one place – also findable with Ctrl+K.
 14. **Properties** *(Properties)* – Missing a piece of information (e.g. “Contract end”)? Under Properties you create your own fields for contacts, companies, deals and custom objects – in groups and with help text.
 
@@ -134,7 +134,7 @@ Contact and company profiles, custom objects and properties, project profile, we
 - Using tags and notes sensibly
 - Companies, custom objects and properties
 - Keeping the project profile up to date
-- Website monitoring, documents and Claude artefacts
+- Website monitoring, reports and documents
 
 More: [Features: contacts & projects](../README.md#features)
 
@@ -227,7 +227,7 @@ Invoices & quotes, Stripe, products & buy links, accounting with Norman, contrac
 5. **Stripe** *(Settings → Stripe)* – With Stripe, customers pay by card, SEPA or Apple/Google Pay. “Live” means real money, “Test mode” does not.
 6. **Check the webhook** – If it says “missing” here, payments are not booked automatically. The instructions are right below it.
 7. **Products & buy links** *(Products)* – Services with prices. With Stripe, every product has a buy link (/buy/…), optionally with an order bump, upsell and discount codes.
-8. **Accounting with Norman** – Claude transfers paid invoices to Norman (accounting) through the MCP tools – including the receipt. This is handled by the Claude session or your tax adviser; check monthly that all invoices have the Norman badge.
+8. **Accounting with Norman** – Paid invoices are transferred to Norman (accounting) by a connected AI assistant – including the receipt. This is handled by the saved AI session or your tax adviser; check monthly that all invoices have the Norman badge.
 9. **Contracts** *(Contracts)* – Contracts from templates, signed online, with a checksum and log. You can print signed contracts as a PDF at any time.
 
 **What you have learnt:**
@@ -298,7 +298,7 @@ AI assistant in the inbox and chat, AI phone agent and the Claude tools (MCP). *
 4. **In the inbox** *(Conversations)* – Suggestions appear next to the thread. Nothing is ever sent automatically.
 5. **AI phone agent** *(Settings → Telephony)* – Answers calls, books appointments and takes messages. After every call there is a summary on the contact.
 6. **Claude tools (MCP)** *(Agency → API & MCP)* – Through MCP, Claude works directly with HyperLevel: contacts, deals, inbox, blog drafts, reports, accounting. Every change is in the log.
-7. **Claude sessions** – Development and larger tasks run in Claude sessions per project (Project → Claude sessions). That is also where you see what was worked on last.
+7. **AI sessions** – Development and larger tasks run in saved AI sessions per project (Project → AI sessions). That is also where you see what was worked on last.
 
 **What you have learnt:**
 
@@ -355,9 +355,9 @@ Backups, the log, the weekly server resources routine and what to do when a webs
 4. **Weekly server routine** – Once a week (10 minutes): 1) Is the last backup from today? 2) Are all websites green? 3) In the server panel (e.g. Hostinger → VPS), look at CPU, memory and disk space – over 80 % disk means: clear out old backups/logs or upgrade the plan. 4) Are there any warnings from the domain or server provider?
 5. **Website down – step 1** *(Agency → Projects)* – A red dot means: the website is not responding. Open it yourself in the browser (also on your phone without Wi-Fi) – perhaps it was only brief.
 6. **Website down – step 2** – If it continues: check at the domain registrar that the domain is paid for and the A record points to the server. Then check in the server panel that the server is running – restart it if necessary.
-7. **Website down – step 3** – If that doesn't help: open the project's Claude session (Ctrl+K → “Claude: …”) and describe what you see. Let customers know briefly – honestly and with a time estimate.
+7. **Website down – step 3** – If that doesn't help: open the project's saved AI session (Ctrl+K → “AI session: …”) and describe what you see. Let customers know briefly – honestly and with a time estimate.
 8. **Alerts to your phone** *(Settings → My account)* – With push, you find out immediately when a website goes down – and when it is back up.
-9. **Updates** – New versions of HyperLevel are installed by a developer or by Claude (see the Claude session). Always make a backup first; database changes run automatically at start-up.
+9. **Updates** – New versions of HyperLevel are installed by a developer or by a connected AI assistant (see the saved AI session). Always make a backup first; database changes run automatically at start-up.
 
 **What you have learnt:**
 
@@ -423,7 +423,7 @@ Besides the complete guide, every area has a short tour (5–15 steps). You will
 ### Clients & daily business
 
 - **Reading the dashboard** (7 steps, about 3 min.) – Metrics, new contacts, appointments, pipeline and lead sources at a glance.
-- **Project profile & website monitoring** (11 steps, about 5 min.) – Status, website check every 10 minutes, goals, documents, Claude sessions and server notes per project.
+- **Project profile & website monitoring** (11 steps, about 5 min.) – Status, website check every 10 minutes, goals, documents, saved AI sessions and server notes per project.
 - **Inbox: every message in one place** (7 steps, about 5 min.) – Email, SMS, chat, WhatsApp, Messenger, Instagram and calls – read, filter, reply.
 - **Calls & browser phone** (7 steps, about 4 min.) – Call list, missed calls, voicemails, calling back and phoning straight from the browser.
 - **Calendars & online booking** (9 steps, about 6 min.) – See appointments, create calendars with a booking page, set availability and reminders.

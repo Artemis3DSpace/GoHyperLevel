@@ -12,7 +12,7 @@ export const AGENCY_TOURS: Tour[] = [
     minutes: 5,
     routes: ['agency/projects', 'agency/contacts', 'agency/deals', 'agency/tasks', 'agency/docs', 'agency'],
     keywords: 'agentur übersicht projekte alle kontakte deals aufgaben dokumente artefakte',
-    learned: ['Alle Projekte auf einen Blick – mit Website-Status', 'Kontakte, Deals and Aufgaben over alle Projekte hinweg', 'Dokumente and Claude-Artefakte finden', 'Mit einem Klick in ein Projekt wechseln'],
+    learned: ['Alle Projekte auf einen Blick – mit Website-Status', 'Kontakte, Deals and Aufgaben over alle Projekte hinweg', 'Find reports and documents', 'Mit einem Klick in ein Projekt wechseln'],
     docs: { label: 'Als Agentur', file: 'README', anchor: 'als-agentur' },
     steps: [
       { title: 'All projects', route: 'agency/projects', target: 'agency-projects', text: 'Jede Karte ist ein Projekt bzw. Kunde: Status, Website mit Erreichbarkeit, offene Deals, Aufgaben, Post. Ein Klick wechselt hinein.' },
@@ -20,7 +20,7 @@ export const AGENCY_TOURS: Tour[] = [
       { title: 'All contacts', target: 'tab-contacts', text: 'Suche over alle Projekte – praktisch, wenn a Kunde anruft and du not weißt, to welchem Projekt er gehört.' },
       { title: 'All deals', target: 'tab-deals', text: 'Die offenen Deals aller Pipelines, nach Projekt gruppiert.' },
       { title: 'All tasks', target: 'tab-tasks', kind: 'click', text: 'Überfällige zuerst – deine tägliche To-do-Liste over alle Projekte.', do: 'Klicke auf **Aufgaben**.' },
-      { title: 'Dokumente & Artefakte', target: 'tab-docs', text: 'Berichte, Konzepte and Claude-Artefakte aller Projekte to einem Ort – also over Strg+K auffindbar.' },
+      { title: 'Reports & documents', target: 'tab-docs', text: 'Berichte, Konzepte and Claude-Artefakte aller Projekte to einem Ort – also over Strg+K auffindbar.' },
       { title: 'Log', target: 'tab-audit', text: 'who has when what geändert – over the Oberfläche, the API or MCP. Eigene Tour under „Betrieb“.' },
     ],
   },

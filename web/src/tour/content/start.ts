@@ -19,7 +19,7 @@ export const START_TOURS: Tour[] = [
       { title: 'Project switcher', target: 'project-switcher', placement: 'right', text: 'Every customer and every project is its own **sub-account** with its own contacts, calendars and settings. Here you switch between them – with search.' },
       { title: 'Agency view', target: 'nav-agency', placement: 'right', admin: true, text: 'Under **Agency** you see all projects and customers at once – plus templates, domains, white-label, integrations and the audit log.' },
       { title: 'Quick search', target: 'search', text: 'Search finds contacts and deals in the sub-account you currently have selected. Two letters are enough.' },
-      { title: 'Jump with Ctrl+K', target: 'jump', kind: 'click', text: 'The command palette takes you to any project, page, document and Claude session.', do: 'Click **Jump** (or press Ctrl+K).' },
+      { title: 'Jump with Ctrl+K', target: 'jump', kind: 'click', text: 'The command palette takes you to any project, page, document and saved AI session.', do: 'Click **Jump** (or press Ctrl+K).' },
       { title: 'Type and press Enter', target: 'palette', optional: true, text: 'Type a project name or e.g. “invoices” and press Enter. Esc closes the palette again.', missing: 'The palette is already closed again – no problem. Ctrl+K opens it any time.' },
       { title: 'Help on every page', target: 'help', text: 'The **?** shows the tour that matches the current page. That way you learn exactly when you need it.' },
       { title: 'Academy', target: 'nav-academy', placement: 'right', text: 'Here you find all tours, the full “Take over the company” guide, your badges and the handbook to print.' },
