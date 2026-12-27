@@ -211,7 +211,7 @@ export const agencyModule: Module = {
         const stats = (await locationStats(app, undefined, since, ['contacts', 'deals', 'inbox', 'activity']));
         const extra = (await overviewExtras(app, since));
         const funnels = new Map<string, any[]>();
-        for (const f of (await db.all('SELECT id, name, slug, domain, type, location_id FROM funnels ORDER BY name'))) {
+        for (const f of (await db.all('SELECT id, name, slug, domain, kind AS type, location_id FROM funnels ORDER BY name'))) {
           const { location_id, ...rest } = f;
           const list = funnels.get(location_id) ?? [];
           list.push({ ...rest, url: f.domain ? `https://${f.domain}` : `${app.baseUrl()}/p/${f.slug}`, domain_status: f.domain ? await domainStatus(f.domain) : undefined });
