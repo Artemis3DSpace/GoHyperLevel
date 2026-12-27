@@ -9,9 +9,21 @@
 import common from '../vendor/i18n/business_rules.en.json';
 import customers from '../vendor/i18n/customers.en.json';
 import app from '../vendor/i18n/app.en.json';
+import entities from '../vendor/i18n/entities.en.json';
+import messages from '../vendor/i18n/messages.en.json';
+import attachments from '../vendor/i18n/attachments.en.json';
+import dictionaries from '../vendor/i18n/dictionaries.en.json';
+import auditLogs from '../vendor/i18n/audit_logs.en.json';
+import communicationChannels from '../vendor/i18n/communication_channels.en.json';
 
 export const omEnglishDictionary: Record<string, string> = {
   ...(common as Record<string, string>),
+  ...(entities as Record<string, string>),
+  ...(messages as Record<string, string>),
+  ...(attachments as Record<string, string>),
+  ...(dictionaries as Record<string, string>),
+  ...(auditLogs as Record<string, string>),
+  ...(communicationChannels as Record<string, string>),
   ...(customers as Record<string, string>),
   ...(app as Record<string, string>),
 };
