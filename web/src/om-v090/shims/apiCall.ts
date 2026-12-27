@@ -274,6 +274,21 @@ async function dictionary(kind: string): Promise<Response> {
     }
     return json({ items });
   }
+  if (kind === 'currency') {
+    return json({
+      id: 'currency',
+      entries: [
+        { id: 'currency-eur', value: 'EUR', label: 'EUR' },
+        { id: 'currency-usd', value: 'USD', label: 'USD' },
+        { id: 'currency-gbp', value: 'GBP', label: 'GBP' },
+      ],
+      items: [
+        { id: 'currency-eur', value: 'EUR', label: 'EUR' },
+        { id: 'currency-usd', value: 'USD', label: 'USD' },
+        { id: 'currency-gbp', value: 'GBP', label: 'GBP' },
+      ],
+    });
+  }
   if (kind === 'deal-statuses') {
     return json({
       items: [
