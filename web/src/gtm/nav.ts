@@ -9,6 +9,7 @@ export const GTM_NAV: GtmNavItem[] = [
   ['find-companies', 'company', 'Find companies', 'contacts'],
   ['lists', 'bookmark', 'Lists', 'contacts'],
   ['data-enrichment', 'layers', 'Data enrichment', 'contacts'],
+  ['crm-deals', 'deal', 'CRM Deals', 'opportunities'],
   ['group', 'Intelligence'],
   ['intelligence', 'sparkles', 'Intelligence', '*'],
   ['enrich-arena', 'sparkles', 'Enrich Arena', '*'],

@@ -7,10 +7,43 @@
     "jsx": "react-jsx",
     "strict": true,
     "skipLibCheck": true,
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "noEmit": true,
-    "noUnusedLocals": true,
-    "types": []
+    "noUnusedLocals": false,
+    "types": [],
+    "paths": {
+      "@open-mercato/ui/*": [
+        "./web/src/om-v090/vendor/packages/ui/src/*"
+      ],
+      "@open-mercato/shared/*": [
+        "./web/src/om-v090/vendor/packages/shared/src/*"
+      ],
+      "@open-mercato/core/modules/*": [
+        "./web/src/om-v090/vendor/packages/core/src/modules/*"
+      ],
+      "@open-mercato/core/*": [
+        "./web/src/om-v090/vendor/packages/core/src/*"
+      ],
+      "#generated/entities.ids.generated": [
+        "./web/src/om-v090/vendor/generated/entities.ids.generated.ts"
+      ],
+      "next/navigation": [
+        "./web/src/om-v090/shims/next-navigation.ts"
+      ],
+      "next/link": [
+        "./web/src/om-v090/shims/next-link.tsx"
+      ],
+      "next/dynamic": [
+        "./web/src/om-v090/shims/next-dynamic.tsx"
+      ]
+    }
   },
-  "include": ["web/src/**/*.ts", "web/src/**/*.tsx"]
+  "include": [
+    "web/src/**/*.ts",
+    "web/src/**/*.tsx"
+  ]
 }

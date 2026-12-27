@@ -131,7 +131,7 @@ const { BuildLayer } = lazyPages(() => import('./werkstatt/Build'), 'BuildLayer'
 const { MarktplatzPage } = lazyPages(() => import('./werkstatt/Marktplatz'), 'MarktplatzPage');
 const { WerkstattPage } = lazyPages(() => import('./werkstatt/Werkstatt'), 'WerkstattPage');
 import { GTM_NAV } from './gtm/nav';
-import { GTM_ROUTE_PAGES, IntelligencePage, TregSurfacePage, FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage, DataEnrichment, GtmLists } from './gtm/routes';
+import { GTM_ROUTE_PAGES, IntelligencePage, TregSurfacePage, FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage, DataEnrichment, GtmLists, CrmDealsVerbatimPage } from './gtm/routes';
 
 // The Canvas (editor + renderer, its own CSS) is a chunk of its own, loaded only when someone opens it.
 const { CanvasPage } = lazyPages(() => import('./canvas/CanvasPage').then((m) => ({ CanvasPage: m.default })), 'CanvasPage');
@@ -416,6 +416,8 @@ function Page({ route, session }: { route: string[]; session: Session }) {
       return id ? <CompanyProfilePage id={id} /> : <FindCompanies />;
     case 'lists':
       return <GtmLists />;
+    case 'crm-deals':
+      return <CrmDealsVerbatimPage />;
     case 'data-enrichment':
       return <DataEnrichment />;
     case 'intelligence':

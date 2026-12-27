@@ -11,11 +11,13 @@ const { FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage } = laz
 );
 const { DataEnrichment } = lazyPages(() => import('../pages/GtmEnrichment'), 'DataEnrichment');
 const { GtmLists } = lazyPages(() => import('../pages/GtmLists'), 'GtmLists');
+const { CrmDealsVerbatimPage } = lazyPages(() => import('../om-v090/CrmDealsVerbatimPage'), 'CrmDealsVerbatimPage');
 
 export const GTM_ROUTE_PAGES: Record<string, unknown[]> = {
   'find-people': [FindPeople, PersonProfilePage],
   'find-companies': [FindCompanies, CompanyProfilePage],
   lists: [GtmLists],
+  'crm-deals': [CrmDealsVerbatimPage],
   'data-enrichment': [DataEnrichment],
   intelligence: [IntelligencePage],
   'enrich-arena': [TregSurfacePage],
@@ -23,4 +25,4 @@ export const GTM_ROUTE_PAGES: Record<string, unknown[]> = {
   'data-providers': [TregSurfacePage],
 };
 
-export { IntelligencePage, TregSurfacePage, FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage, DataEnrichment, GtmLists };
+export { IntelligencePage, TregSurfacePage, FindPeople, PersonProfilePage, FindCompanies, CompanyProfilePage, DataEnrichment, GtmLists, CrmDealsVerbatimPage };
