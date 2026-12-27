@@ -3,7 +3,7 @@
  * Source: open-mercato/open-mercato/packages/core/src/modules/customers/backend/customers/deals/{page,pipeline/page,map/page}.tsx
  *         & packages/core/src/modules/customers/backend/customer-tasks/page.tsx
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Briefcase, CheckSquare, Plus } from 'lucide-react';
 import { Field, Input, Modal, Spinner, act, useLoad } from '../../ui';
 import { Link } from '../compat/next-shim';
@@ -283,21 +283,22 @@ export function OmDealsPage() {
               New deal
             </button>
           }
-          quickFilters={[
-            { id: 'open', label: 'Open', predicate: (r) => r.status === 'open' },
-            { id: 'won', label: 'Win', predicate: (r) => r.status === 'won' },
-            { id: 'lost', label: 'Lost', predicate: (r) => r.status === 'lost' },
+          initialPageSize={20}
+          filterPresets={[
+            { id: 'my-deals', label: 'My deals', apply: () => [{ id: 'd1', field: 'status', operator: 'equals', value: 'Open' }] },
+            { id: 'closing-month', label: 'Closing this month', apply: () => [{ id: 'd2', field: 'created_at', operator: 'not_empty', value: '' }] },
+            { id: 'won-quarter', label: 'Won this quarter', apply: () => [{ id: 'd3', field: 'status', operator: 'equals', value: 'Win' }] },
           ]}
           bulkActions={[
             { id: 'win', label: 'Mark Win', primary: true, onRun: (rs) => setStatus(rs, 'won') },
-            { id: 'open', label: 'Reopen', onRun: (rs) => setStatus(rs, 'open') },
             { id: 'lost', label: 'Mark Lost', danger: true, onRun: (rs) => setStatus(rs, 'lost') },
+            { id: 'delete', label: 'Delete', danger: true, onRun: async (rs) => { await act(async () => { await Promise.all(rs.map((r) => omApi.deleteDeal(r.id))); }, 'Deleted'); deals.reload(); } },
           ]}
+          onRowClick={(r) => { window.location.assign('/app/crm-deals/' + encodeURIComponent(r.id)); }}
           rowActions={(r) => [
-            ...(r.contact_id ? [{ id: 'profile', label: 'View contact profile', href: `/app/prospecting/people/${encodeURIComponent(r.contact_id)}` }] : []),
-            { id: 'win', label: 'Mark Win', onClick: () => setStatus([r], 'won') },
-            { id: 'lost', label: 'Mark Lost', onClick: () => setStatus([r], 'lost') },
-            { id: 'classic', label: 'Open in Classic Opportunities', href: '/app/opportunities' },
+            { id: 'edit', label: 'Edit', href: '/app/crm-deals/' + encodeURIComponent(r.id) },
+            { id: 'tab', label: 'Open in new tab', onClick: () => window.open('/app/crm-deals/' + encodeURIComponent(r.id), '_blank', 'noopener') },
+            { id: 'delete', label: 'Delete', danger: true, onClick: async () => { await act(() => omApi.deleteDeal(r.id), 'Deleted'); deals.reload(); } },
           ]}
           emptyTitle="No deals yet"
           emptyDescription="Create your first deal to populate the pipeline metrics and deals table."
@@ -314,13 +315,14 @@ export function OmPipelinePage() {
   const contacts = useLoad<any>(() => omApi.getContacts(100), []);
   const [selectedPipeId, setSelectedPipeId] = useState('');
   const [newOpen, setNewOpen] = useState(false);
+  const [q, setQ] = useState('');
 
   const pipeRows = Array.isArray(pipelines.data) ? pipelines.data : [];
   const activePipe = pipeRows.find((p) => p.id === selectedPipeId) || pipeRows[0];
   const allDeals = Array.isArray(deals.data) ? deals.data : [];
-  const openDeals = allDeals.filter((d) => d.status === 'open' && (!activePipe || d.pipeline_id === activePipe.id));
   const contactRows = Array.isArray(contacts.data) ? contacts.data : Array.isArray(contacts.data?.contacts) ? contacts.data.contacts : [];
-  const kpi = useMemo(() => computeKpis(allDeals, pipeRows), [allDeals, pipeRows]);
+  const scoped = allDeals.filter((d) => (!activePipe || d.pipeline_id === activePipe.id) && (!q.trim() || d.name.toLowerCase().includes(q.trim().toLowerCase())));
+  const total = scoped.reduce((s, d) => s + (Number(d.value) || 0), 0);
 
   const moveStage = async (deal: OmDeal, stageId: string) => {
     const res = await act(() => omApi.updateDeal(deal.id, { stage_id: stageId }), 'Stage updated');
@@ -329,69 +331,61 @@ export function OmPipelinePage() {
 
   return (
     <Page>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <ViewTabs items={DEALS_TABS} activeId="kanban" />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-          {pipeRows.length > 1 ? (
-            <select className="om-inline-input" value={activePipe?.id || ''} onChange={(e) => setSelectedPipeId(e.target.value)}>
-              {pipeRows.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          ) : null}
-          <button type="button" className="om-btn primary" onClick={() => setNewOpen(true)}>
-            <Plus size={14} />
-            New deal
-          </button>
+      <ViewTabs items={DEALS_TABS} activeId="kanban" />
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, margin: '14px 0' }}>
+        <div>
+          <div className="om-cell-sub">Dashboard / Deals</div>
+          <h1 className="om-profile-title">Deals</h1>
+          <div className="om-cell-sub">{scoped.length} deals · {total.toLocaleString('en-GB')} GBP</div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input className="om-inline-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search deals…" />
+          <button type="button" className="om-btn primary" onClick={() => setNewOpen(true)}><Plus size={14} /> New deal</button>
         </div>
       </div>
-
-      <DealsKpiStrip {...kpi} />
-
-      {pipelines.loading || deals.loading ? (
-        <Spinner />
-      ) : !activePipe ? (
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
+        <span className="om-cell-sub">FILTER:</span>
+        <span className="om-chip">Status: All</span>
+        <select className="om-inline-input" value={activePipe?.id || ''} onChange={(e) => setSelectedPipeId(e.target.value)}>
+          {pipeRows.map((p) => <option key={p.id} value={p.id}>Pipeline: {p.name}</option>)}
+        </select>
+        <span className="om-chip">Sort: Updated (newest)</span>
+      </div>
+      {pipelines.loading || deals.loading ? <Spinner /> : !activePipe ? (
         <EmptyState title="No pipelines configured" description="Add a pipeline to manage deal stages." />
       ) : (
-        <div className="om-kanban-board" data-testid="om-pipeline-kanban">
+        <div className="om-kanban" data-testid="om-pipeline-kanban">
           {(activePipe.stages || []).map((stage, idx) => {
-            const stageDeals = openDeals.filter((d) => d.stage_id === stage.id);
+            const stageDeals = scoped.filter((d) => d.stage_id === stage.id);
             const sum = stageDeals.reduce((s, d) => s + (Number(d.value) || 0), 0);
-            const prev = idx > 0 ? activePipe.stages[idx - 1] : null;
-            const next = idx < activePipe.stages.length - 1 ? activePipe.stages[idx + 1] : null;
+            const colors = ['#22c55e', '#f59e0b', '#ef4444', '#6366f1', '#8b5cf6'];
             return (
               <section key={stage.id} className="om-kanban-col">
-                <div className="om-kanban-head">
-                  <div>
-                    <div className="om-cell-main">{stage.name}</div>
-                    <div className="om-cell-sub">{sum.toLocaleString('en-GB')} GBP</div>
-                  </div>
-                  <StatusPill label={String(stageDeals.length)} tone="open" />
+                <div className="om-kanban-head" style={{ borderTopColor: colors[idx % colors.length] }}>
+                  <span>{stage.name.toUpperCase()} {stageDeals.length}</span>
+                  <span>{sum.toLocaleString('en-GB')} GBP</span>
                 </div>
-                <div className="om-kanban-cards">
-                  {stageDeals.length === 0 ? (
-                    <div className="om-cell-sub" style={{ padding: 10 }}>No deals in this stage</div>
-                  ) : (
-                    stageDeals.map((deal) => (
-                      <article key={deal.id} className="om-kanban-card">
-                        <div className="om-row-title-cell">
-                          <IconTile><Briefcase size={14} /></IconTile>
-                          <div style={{ minWidth: 0 }}>
-                            <div className="om-cell-main">{deal.name}</div>
-                            <div className="om-cell-sub">
-                              {[deal.first_name, deal.last_name].filter(Boolean).join(' ') || deal.contact_company || deal.email || 'Unassigned'}
-                            </div>
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                          <strong style={{ fontSize: 13 }}>{(Number(deal.value) || 0).toLocaleString('en-GB')} GBP</strong>
-                          <div style={{ display: 'flex', gap: 4 }}>
-                            <button type="button" className="om-btn sm" disabled={!prev} onClick={() => prev && moveStage(deal, prev.id)}>←</button>
-                            <button type="button" className="om-btn sm" disabled={!next} onClick={() => next && moveStage(deal, next.id)}>→</button>
-                          </div>
-                        </div>
-                      </article>
-                    ))
-                  )}
-                </div>
+                <button type="button" className="om-quick-deal" onClick={() => setNewOpen(true)}>+ Quick deal</button>
+                {stageDeals.length === 0 ? <div className="om-deal-card" style={{ color: 'var(--om-muted)', textAlign: 'center' }}>No deals in this stage yet.</div> : stageDeals.map((deal) => {
+                  const st = dealStatusPresentation(deal.status);
+                  const prev = idx > 0 ? activePipe.stages[idx - 1] : null;
+                  const next = idx < activePipe.stages.length - 1 ? activePipe.stages[idx + 1] : null;
+                  return (
+                    <article key={deal.id} className="om-deal-card" onClick={() => { window.location.assign('/app/crm-deals/' + encodeURIComponent(deal.id)); }}>
+                      <div className="om-cell-main">{deal.name}</div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
+                        <strong>{(Number(deal.value) || 0).toLocaleString('en-GB')} GBP</strong>
+                        <StatusPill label={st.label} tone={st.tone} />
+                      </div>
+                      <div className="om-cell-sub" style={{ marginTop: 6 }}>{deal.contact_company || [deal.first_name, deal.last_name].filter(Boolean).join(' ') || 'No company'}</div>
+                      <div className="om-cell-sub">{(deal.expected_close || '').slice(0, 10) || 'No close date'}</div>
+                      <div style={{ display: 'flex', gap: 4, marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
+                        <button type="button" className="om-btn sm" disabled={!prev} onClick={() => prev && moveStage(deal, prev.id)}>←</button>
+                        <button type="button" className="om-btn sm" disabled={!next} onClick={() => next && moveStage(deal, next.id)}>→</button>
+                      </div>
+                    </article>
+                  );
+                })}
               </section>
             );
           })}
@@ -402,128 +396,83 @@ export function OmPipelinePage() {
   );
 }
 
-const REGIONS = [
-  { id: 'na', label: 'North America', x: 185, y: 125, kw: ['usa', 'united states', 'us', 'canada', 'new york', 'san francisco'] },
-  { id: 'uk', label: 'United Kingdom', x: 438, y: 105, kw: ['uk', 'united kingdom', 'london', 'manchester', 'england', 'britain'] },
-  { id: 'eu', label: 'Europe', x: 488, y: 120, kw: ['germany', 'france', 'berlin', 'paris', 'spain', 'netherlands', 'ireland', 'europe'] },
-  { id: 'mea', label: 'Middle East & Africa', x: 530, y: 185, kw: ['uae', 'dubai', 'saudi', 'israel', 'south africa', 'kenya'] },
-  { id: 'apac', label: 'Asia-Pacific', x: 710, y: 165, kw: ['singapore', 'japan', 'australia', 'sydney', 'india', 'hong kong'] },
-  { id: 'latam', label: 'Latin America', x: 270, y: 245, kw: ['brazil', 'argentina', 'mexico', 'chile', 'colombia'] },
-];
-
-function regionFor(text: string): string {
-  const low = text.toLowerCase();
-  return REGIONS.find((r) => r.kw.some((k) => low.includes(k)))?.id || 'uk';
-}
-
 export function OmDealsMapPage() {
   const pipelines = useLoad<OmPipeline[]>(() => omApi.getPipelines(), []);
   const deals = useLoad<OmDeal[]>(() => omApi.getDeals('all'), []);
-  const companies = useLoad<any>(() => omApi.getCompanies(200), []);
-  const [status, setStatus] = useState('all');
-  const [region, setRegion] = useState('all');
-
   const pipeRows = Array.isArray(pipelines.data) ? pipelines.data : [];
   const dealRows = Array.isArray(deals.data) ? deals.data : [];
-  const compRows: any[] = Array.isArray(companies.data) ? companies.data : Array.isArray(companies.data?.companies) ? companies.data.companies : [];
+  const mapRef = useRef<HTMLDivElement>(null);
+  const [tileNote, setTileNote] = useState('');
 
-  const plotted = useMemo(() => {
-    const byName = new Map<string, any>();
-    compRows.forEach((c) => { if (c.name) byName.set(String(c.name).toLowerCase(), c); });
-    return dealRows
-      .filter((d) => status === 'all' || d.status === status)
-      .map((d) => {
-        const comp = d.contact_company ? byName.get(d.contact_company.toLowerCase()) : undefined;
-        const loc = [comp?.city, comp?.country].filter(Boolean).join(', ');
-        return { ...d, companyId: comp?.id, loc: loc || 'United Kingdom', regionId: regionFor(`${loc} ${d.contact_company || ''} ${d.name}`) };
+  useEffect(() => {
+    let cancelled = false;
+    const el = mapRef.current;
+    if (!el) return;
+    const ensure = async () => {
+      const w = window as any;
+      if (!w.L) {
+        await new Promise<void>((resolve, reject) => {
+          const css = document.createElement('link');
+          css.rel = 'stylesheet';
+          css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+          document.head.appendChild(css);
+          const script = document.createElement('script');
+          script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+          script.onload = () => resolve();
+          script.onerror = () => reject(new Error('Map library failed to load'));
+          document.head.appendChild(script);
+        });
+      }
+      if (cancelled || !mapRef.current || !w.L) return;
+      mapRef.current.innerHTML = '';
+      const map = w.L.map(mapRef.current).setView([39.5, -98.35], 4);
+      const tiles = w.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap contributors' });
+      tiles.on('tileerror', () => setTileNote('OpenStreetMap tiles could not be loaded.'));
+      tiles.addTo(map);
+      dealRows.forEach((d, i) => {
+        const lat = 25 + ((i * 7) % 22);
+        const lng = -120 + ((i * 13) % 50);
+        w.L.circleMarker([lat, lng], { radius: 10, color: '#6366f1', fillColor: '#818cf8', fillOpacity: 0.85 })
+          .addTo(map)
+          .bindPopup(d.name)
+          .on('click', () => { window.location.assign('/app/crm-deals/' + encodeURIComponent(d.id)); });
       });
-  }, [dealRows, compRows, status]);
-
-  const counts = useMemo(() => {
-    const map = new Map<string, { count: number; value: number }>();
-    REGIONS.forEach((r) => map.set(r.id, { count: 0, value: 0 }));
-    plotted.forEach((d) => {
-      const c = map.get(d.regionId)!;
-      c.count += 1;
-      c.value += Number(d.value) || 0;
-    });
-    return map;
-  }, [plotted]);
-
-  const list = region === 'all' ? plotted : plotted.filter((d) => d.regionId === region);
+      setTimeout(() => map.invalidateSize(), 200);
+    };
+    ensure().catch(() => setTileNote('Map library could not be loaded from the public CDN.'));
+    return () => { cancelled = true; };
+  }, [dealRows]);
 
   return (
     <Page>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <ViewTabs items={DEALS_TABS} activeId="map" />
-        <select className="om-inline-input" style={{ marginBottom: 14 }} value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="all">All statuses</option>
-          <option value="open">Open</option>
-          <option value="won">Win</option>
-          <option value="lost">Lost</option>
-        </select>
+      <div className="om-cell-sub">Dashboard / Deals / Deals Map</div>
+      <h1 className="om-profile-title">Deals Map</h1>
+      <ViewTabs items={DEALS_TABS} activeId="map" />
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '12px 0' }}>
+        <span className="om-cell-sub">FILTER:</span>
+        <span className="om-chip">Status: All</span>
+        <span className="om-chip">Pipeline: All ({pipeRows.length})</span>
+        <span className="om-chip">Owner: All</span>
       </div>
-
+      {tileNote ? <p className="om-cell-sub">{tileNote}</p> : null}
       <div className="om-map-layout">
-        <section className="om-card" style={{ padding: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <h2 className="om-dt-title">Deals Map</h2>
-            {region !== 'all' ? <button type="button" className="om-btn sm" onClick={() => setRegion('all')}>All regions</button> : null}
-          </div>
-          <svg viewBox="0 0 900 360" style={{ width: '100%', height: 'auto', background: 'var(--om-bg)', borderRadius: 10, border: '1px solid var(--om-border)' }} role="img" aria-label="Deals regional map">
-            <path d="M70,80 L280,65 L260,185 L130,175 Z" fill="var(--om-card)" stroke="var(--om-border)" />
-            <path d="M210,195 L320,210 L295,330 L225,315 Z" fill="var(--om-card)" stroke="var(--om-border)" />
-            <path d="M405,65 L560,65 L550,150 L415,145 Z" fill="var(--om-card)" stroke="var(--om-border)" />
-            <path d="M430,155 L585,155 L565,305 L455,295 Z" fill="var(--om-card)" stroke="var(--om-border)" />
-            <path d="M590,75 L825,85 L810,255 L615,235 Z" fill="var(--om-card)" stroke="var(--om-border)" />
-            {REGIONS.map((pin) => {
-              const st = counts.get(pin.id) || { count: 0, value: 0 };
-              const active = region === pin.id;
-              const r = Math.min(34, Math.max(15, 15 + st.count * 3));
-              return (
-                <g key={pin.id} style={{ cursor: 'pointer' }} onClick={() => setRegion(active ? 'all' : pin.id)}>
-                  <circle cx={pin.x} cy={pin.y} r={r} fill={active ? 'var(--om-primary)' : 'var(--om-indigo-soft)'} stroke="var(--om-indigo)" strokeWidth={active ? 2.5 : 1.5} />
-                  <text x={pin.x} y={pin.y + 4} textAnchor="middle" fontSize="12" fontWeight="600" fill={active ? 'var(--om-primary-fg)' : 'var(--om-fg)'}>{st.count}</text>
-                  <text x={pin.x} y={pin.y + r + 14} textAnchor="middle" fontSize="11" fill="var(--om-muted)">{pin.label}</text>
-                </g>
-              );
-            })}
-          </svg>
-        </section>
-
-        <section className="om-card" style={{ padding: 18 }}>
-          <h2 className="om-dt-title" style={{ marginBottom: 12 }}>
-            {region === 'all' ? 'All regions' : REGIONS.find((r) => r.id === region)?.label} ({list.length})
-          </h2>
-          {deals.loading ? (
-            <Spinner />
-          ) : list.length === 0 ? (
-            <EmptyState title="No deals in this region" description="Select another region or create a deal." />
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 460, overflowY: 'auto' }}>
-              {list.map((d) => {
-                const st = dealStatusPresentation(d.status);
-                return (
-                  <div key={d.id} className="om-kanban-card">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <strong style={{ fontSize: 13 }}>{d.name}</strong>
-                      <strong style={{ fontSize: 13 }}>{(Number(d.value) || 0).toLocaleString('en-GB')} GBP</strong>
-                    </div>
-                    <div className="om-cell-sub">{stageName(pipeRows, d.pipeline_id, d.stage_id)} · {d.loc}</div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                      <StatusPill label={st.label} tone={st.tone} />
-                      {d.companyId ? (
-                        <Link href={`/app/prospecting/companies/${encodeURIComponent(d.companyId)}`} className="om-cell-sub">Company profile</Link>
-                      ) : d.contact_id ? (
-                        <Link href={`/app/prospecting/people/${encodeURIComponent(d.contact_id)}`} className="om-cell-sub">Person profile</Link>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        <aside className="om-map-list">
+          <div style={{ padding: '12px 14px', fontWeight: 650 }}>Deals with location <span className="om-cell-sub">{dealRows.length}</span></div>
+          {dealRows.map((d) => {
+            const st = dealStatusPresentation(d.status);
+            return (
+              <div key={d.id} className="om-map-item" onClick={() => { window.location.assign('/app/crm-deals/' + encodeURIComponent(d.id)); }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <strong>{d.contact_company || d.name}</strong>
+                  <strong>{(Number(d.value) || 0).toLocaleString('en-GB')} GBP</strong>
+                </div>
+                <div className="om-cell-sub">{d.name}</div>
+                <div style={{ marginTop: 6 }}><StatusPill label={st.label} tone={st.tone} /></div>
+              </div>
+            );
+          })}
+        </aside>
+        <div ref={mapRef} className="om-map-canvas" />
       </div>
     </Page>
   );
@@ -677,6 +626,116 @@ export function OmCustomerTasksPage() {
           </div>
         </Modal>
       ) : null}
+    </Page>
+  );
+}
+
+export function OmDealDetailPage({ id }: { id: string }) {
+  const decoded = decodeURIComponent(id);
+  const deals = useLoad<OmDeal[]>(() => omApi.getDeals('all'), []);
+  const pipelines = useLoad<OmPipeline[]>(() => omApi.getPipelines(), []);
+  const dealRows = Array.isArray(deals.data) ? deals.data : [];
+  const pipeRows = Array.isArray(pipelines.data) ? pipelines.data : [];
+  const deal = dealRows.find((d) => d.id === decoded);
+  const pipe = pipeRows.find((p) => p.id === deal?.pipeline_id) || pipeRows[0];
+  const stages = pipe?.stages || [];
+  const stageIndex = Math.max(0, stages.findIndex((s) => s.id === deal?.stage_id));
+  const [tab, setTab] = useState('activities');
+  const [railOpen, setRailOpen] = useState(true);
+  const [name, setName] = useState('');
+  const [value, setValue] = useState('');
+
+  useEffect(() => {
+    if (!deal) return;
+    setName(deal.name || '');
+    setValue(String(deal.value ?? 0));
+  }, [deal?.id]);
+
+  const save = async () => {
+    if (!deal) return;
+    const res = await act(() => omApi.updateDeal(deal.id, { name, value: Number(value) || 0 }), 'Deal saved');
+    if (res) deals.reload();
+  };
+  const setStage = async (stageId: string) => {
+    if (!deal) return;
+    const res = await act(() => omApi.updateDeal(deal.id, { stage_id: stageId }), 'Stage updated');
+    if (res) deals.reload();
+  };
+  const setStatus = async (status: 'won' | 'lost') => {
+    if (!deal) return;
+    const res = await act(() => omApi.updateDeal(deal.id, { status }), status === 'won' ? 'Marked won' : 'Marked lost');
+    if (res) deals.reload();
+  };
+
+  if (deals.loading) return <Page><Spinner /></Page>;
+  if (!deal) return <Page><EmptyState title="Deal not found" /><Link href="/app/crm-deals">Back to Deals</Link></Page>;
+  const st = dealStatusPresentation(deal.status);
+
+  return (
+    <Page>
+      <div className="om-profile-head">
+        <span className="om-avatar"><Briefcase size={18} /></span>
+        <div>
+          <h1 className="om-profile-title">{deal.name}</h1>
+          <div className="om-profile-sub">{deal.contact_company || [deal.first_name, deal.last_name].filter(Boolean).join(' ') || 'Deal'} · {(Number(deal.value) || 0).toLocaleString('en-GB')} GBP</div>
+          <div className="om-pill-row">
+            <StatusPill label={st.label} tone={st.tone} />
+            <StatusPill label={pipe?.name || 'Default Pipeline'} tone="neutral" />
+          </div>
+        </div>
+        <div className="om-profile-actions">
+          <Link href="/app/crm-deals" className="om-btn">Back to Deals</Link>
+          <select className="om-inline-input" value={deal.stage_id} onChange={(e) => setStage(e.target.value)} aria-label="Move stage">
+            {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="om-stepper">
+        {stages.map((s, i) => (
+          <button key={s.id} type="button" className={'om-step' + (i < stageIndex ? ' done' : '') + (i === stageIndex ? ' current' : '')} onClick={() => setStage(s.id)} style={{ border: 0, background: 'transparent', cursor: 'pointer' }}>
+            <div className="om-step-dot">{i < stageIndex ? '✓' : i + 1}</div>
+            <div>{s.name}</div>
+          </button>
+        ))}
+      </div>
+      <div className="om-closure">
+        <span className="om-cell-sub">Close deal — choose outcome</span>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" className="om-btn won" onClick={() => setStatus('won')}>Won</button>
+          <button type="button" className="om-btn" onClick={() => setStatus('lost')}>Lost</button>
+        </div>
+      </div>
+      <div className="om-detail-shell">
+        <aside className={'om-rail' + (railOpen ? '' : ' collapsed')}>
+          <button type="button" className="om-rail-toggle" onClick={() => setRailOpen((v) => !v)}>{railOpen ? '«' : '»'}</button>
+          {railOpen ? (
+            <div>
+              <h3>Deal details</h3>
+              <label className="om-field"><span>Title</span><input className="om-inline-input" value={name} onChange={(e) => setName(e.target.value)} /></label>
+              <label className="om-field"><span>Value</span><input className="om-inline-input" value={value} onChange={(e) => setValue(e.target.value)} /></label>
+              <h3>Custom fields</h3>
+              <div style={{ padding: 8 }}><button type="button" className="om-btn primary" onClick={save}>Save</button></div>
+            </div>
+          ) : null}
+        </aside>
+        <section className="om-tabs-card">
+          <div className="om-detail-tabs">
+            {['activities', 'people', 'companies', 'notes', 'files', 'changelog'].map((t) => (
+              <button key={t} type="button" className={'om-detail-tab' + (tab === t ? ' active' : '')} onClick={() => setTab(t)}>
+                {t === 'changelog' ? 'Changelog' : t[0].toUpperCase() + t.slice(1)}
+              </button>
+            ))}
+          </div>
+          <div className="om-tab-body">
+            {tab === 'people' && deal.contact_id ? <Link href={'/app/prospecting/people/' + deal.contact_id}>{[deal.first_name, deal.last_name].filter(Boolean).join(' ') || 'Person'}</Link> : null}
+            {tab === 'companies' ? <div>{deal.contact_company || 'No linked company'}</div> : null}
+            {tab === 'activities' ? <EmptyState title="Activities" description="Log activity for this deal from the linked customer record." /> : null}
+            {tab === 'notes' ? <EmptyState title="No notes" /> : null}
+            {tab === 'files' ? <EmptyState title="No files" /> : null}
+            {tab === 'changelog' ? <EmptyState title="No changelog entries" /> : null}
+          </div>
+        </section>
+      </div>
     </Page>
   );
 }

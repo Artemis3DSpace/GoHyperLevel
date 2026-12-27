@@ -60,11 +60,17 @@ export const omApi = {
   deleteTask: (id: string) => api.del(`/api/tasks/${encodeURIComponent(id)}`),
 
   getCompanies: (limit = 200) => api.get<any>(`/api/companies?limit=${limit}`),
+  createCompany: (body: Record<string, any>) => api.post<any>('/api/companies', body),
+  updateCompany: (id: string, patch: Record<string, any>) => api.patch<any>(`/api/companies/${encodeURIComponent(id)}`, patch),
+  deleteCompany: (id: string) => api.del(`/api/companies/${encodeURIComponent(id)}`),
   getCompany: (id: string) => api.get<any>(`/api/companies/${encodeURIComponent(id)}`),
   getCompanyNotes: (id: string) => api.get<any[]>(`/api/companies/${encodeURIComponent(id)}/notes`),
   addCompanyNote: (id: string, body: string) => api.post(`/api/companies/${encodeURIComponent(id)}/notes`, { body }),
 
   getContacts: (limit = 200) => api.get<any>(`/api/contacts?limit=${limit}`),
+  createContact: (body: Record<string, any>) => api.post<any>('/api/contacts', body),
+  updateContact: (id: string, patch: Record<string, any>) => api.patch<any>(`/api/contacts/${encodeURIComponent(id)}`, patch),
+  deleteContact: (id: string) => api.del(`/api/contacts/${encodeURIComponent(id)}`),
   getContact: (id: string) => api.get<any>(`/api/contacts/${encodeURIComponent(id)}`),
   getContactNotes: (id: string) => api.get<any[]>(`/api/contacts/${encodeURIComponent(id)}/notes`),
   addContactNote: (id: string, body: string) => api.post(`/api/contacts/${encodeURIComponent(id)}/notes`, { body }),
