@@ -1,14 +1,18 @@
 /*
- * Original Open Mercato 0.9.0 People, Companies, and profile layouts (MIT License)
- * Source: open-mercato/open-mercato v0.9.0 customers people/companies pages.
- * Wired to GoHyperLevel PostgreSQL APIs. Customer-facing copy has no internal product branding.
+ * Ported Open Mercato Companies, People, Detail Profiles, Lists & Enrichment pages (MIT License)
+ * Source: open-mercato/open-mercato/packages/core/src/modules/customers/backend/customers/{companies,people}/
+ * Wired directly to GoHyperLevel's real PostgreSQL + Treg GTM APIs (table-first above the fold).
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Bookmark, Building2, Hash, Sparkles, StickyNote, UserRound, Users, BarChart3 } from 'lucide-react';
-import { Field as UiField, Input, Modal, Spinner, act, toast, toastError, useLoad } from '../../ui';
+import { useEffect, useMemo, useState } from 'react';
+import { Bookmark, Building2, Sparkles, UserRound } from 'lucide-react';
+import { Field, Input, Modal, Spinner, act, toast, toastError, useLoad } from '../../ui';
 import {
+  Attribution,
   CataloguePanel,
   GtmKind,
+  RecordProfileFields,
+  SaveToCrmButton,
+  SaveToListModal,
   attributionLabel,
   errorText,
   formatCost,
@@ -19,9 +23,9 @@ import {
 } from '../../pages/GtmKit';
 import { Link, useRouter } from '../compat/next-shim';
 import { omApi } from '../compat/api-adapter';
-import { DataTable, type OmColumnDef, type OmFilterRule } from '../ui/DataTable';
+import { DataTable, type OmColumnDef } from '../ui/DataTable';
+import { DetailLayout, type OmDetailProperty } from '../ui/DetailLayout';
 import { EmptyState, IconTile, Page, StatusPill } from '../ui/Primitives';
-
 
 function useGtmStatusPill() {
   const st = useLoad<any>(() => omApi.gtmStatus(), []);
@@ -34,605 +38,454 @@ function useGtmStatusPill() {
   );
 }
 
-function asList(data: any, key: string): any[] {
-  if (Array.isArray(data)) return data;
-  if (data && Array.isArray(data[key])) return data[key];
-  return [];
-}
-
-function personName(c: any): string {
-  return [c?.first_name, c?.last_name].filter(Boolean).join(' ').trim() || c?.name || c?.email || 'Unnamed person';
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || '•';
-}
-
-function ModalShell({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  return (
-    <div className="om-modal-backdrop" onClick={onClose}>
-      <div className="om-modal" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <h3>{title}</h3>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function ExternalDrawer({ kind, onClose, onSaved }: { kind: 'people' | 'companies'; onClose: () => void; onSaved: () => void }) {
+export function OmFindCompaniesPage() {
+  const router = useRouter();
+  const statusPill = useGtmStatusPill();
   const [query, setQuery] = useState('');
+  const [domain, setDomain] = useState('');
+  const [industry, setIndustry] = useState('');
+  const provider = '';
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<GtmRecord[]>([]);
   const [attribution, setAttribution] = useState<GtmAttribution | null>(null);
-  const [message, setMessage] = useState('');
+  const [searched, setSearched] = useState(false);
 
-  const run = async () => {
+  const runSearch = async () => {
     setLoading(true);
-    setMessage('');
+    setSearched(true);
     try {
-      const res = await omApi.gtmSearch({ kind, query, limit: 25 });
+      const res = await omApi.gtmSearch({ kind: 'companies', query, domain, industry, limit: 25, provider: provider || undefined });
       const list: GtmRecord[] = Array.isArray(res.results) ? res.results : [];
-      list.forEach((r) => storeRecord(kind, { ...r, _attribution: r._attribution || res.attribution }));
+      list.forEach((r) => storeRecord('companies', { ...r, _attribution: r._attribution || res.attribution }));
       setResults(list);
       setAttribution(res.attribution || null);
-      if (!list.length) setMessage('No external records returned.');
-    } catch (e: any) {
+    } catch (e) {
       setResults([]);
-      setMessage(e?.message || 'External search is paused.');
+      toastError(e);
     } finally {
       setLoading(false);
     }
   };
 
-  const save = async () => {
-    if (!results.length) return;
-    const out = await act(() => omApi.gtmBulkSave({ kind, records: results, attribution }), 'Saved to CRM');
-    if (out) {
-      onSaved();
-      onClose();
+  const enrichOne = async (r: GtmRecord) => {
+    try {
+      const res = await omApi.gtmEnrich({ kind: 'companies', record: r, provider: provider || undefined });
+      const merged: GtmRecord = { ...res.record, key: r.key || res.record.key, _attribution: res.attribution };
+      storeRecord('companies', merged);
+      setResults((prev) => prev.map((x) => (x.key === r.key ? merged : x)));
+      toast(`Enriched via ${attributionLabel(res.attribution)}`);
+    } catch (e) {
+      toastError(e);
     }
   };
 
-  return (
-    <aside className="om-drawer" role="dialog" aria-label={kind === 'people' ? 'Find external people' : 'Find external companies'}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <strong>{kind === 'people' ? 'Find external people' : 'Find external companies'}</strong>
-        <button type="button" className="om-btn sm" onClick={onClose}>Close</button>
-      </div>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-        <input className="om-inline-input" style={{ flex: 1 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={kind === 'people' ? 'Name, role, or domain' : 'Keyword, domain, or industry'} onKeyDown={(e) => e.key === 'Enter' && run()} />
-        <button type="button" className="om-btn primary" disabled={loading} onClick={run}>{loading ? 'Searching…' : 'Search'}</button>
-      </div>
-      {message ? <p style={{ color: 'var(--om-muted)' }}>{message}</p> : null}
-      <div style={{ display: 'grid', gap: 8 }}>
-        {results.map((r, i) => (
-          <div key={r.key || i} style={{ border: '1px solid var(--om-border)', borderRadius: 10, padding: 10 }}>
-            <div className="om-cell-main">{kind === 'people' ? (r.full_name || r.name || [r.first_name, r.last_name].filter(Boolean).join(' ')) : (r.name || r.domain)}</div>
-            <div className="om-cell-sub">{r.email || r.domain || r.company_name || ''}</div>
+  const bulkSave = async (rows: GtmRecord[]) => {
+    const out = await act(() => omApi.gtmBulkSave({ kind: 'companies', records: rows, attribution }), 'Companies saved to CRM');
+    if (out && out.failed_count > 0) toast(`Saved ${out.saved_count}, ${out.failed_count} failed`);
+  };
+
+  const columns: OmColumnDef<GtmRecord>[] = useMemo(
+    () => [
+      {
+        id: 'name',
+        header: 'Company',
+        accessor: (r) => r.name || r.domain || 'Unnamed company',
+        cell: (r) => (
+          <div className="om-row-title-cell">
+            <IconTile><Building2 size={15} /></IconTile>
+            <div>
+              <div className="om-cell-main">{r.name || r.domain || 'Unnamed company'}</div>
+              {r.domain ? <div className="om-cell-sub">{r.domain}</div> : null}
+            </div>
           </div>
-        ))}
-      </div>
-      {results.length ? (
-        <button type="button" className="om-btn primary" style={{ marginTop: 12 }} onClick={save}>Save results to CRM</button>
-      ) : null}
-    </aside>
+        ),
+      },
+      { id: 'industry', header: 'Industry', accessor: (r) => r.industry || '' },
+      { id: 'size', header: 'Employees', accessor: (r) => r.size || '' },
+      { id: 'location', header: 'Location', accessor: (r) => r.location || [r.city, r.country].filter(Boolean).join(', ') || '' },
+      {
+        id: 'status',
+        header: 'Source',
+        accessor: (r) => attributionLabel(r._attribution || attribution),
+        cell: (r) => <StatusPill label={attributionLabel(r._attribution || attribution)} tone="open" />,
+      },
+    ],
+    [attribution],
+  );
+
+  return (
+    <Page>
+      <DataTable
+        tableId="om-find-companies"
+        title="Companies"
+        titleMeta={statusPill}
+        rows={results}
+        columns={columns}
+        rowKey={(r) => r.key || r.domain || r.name || Math.random().toString(36)}
+        searchPlaceholder="Filter returned companies…"
+        exportFilename="find-companies.csv"
+        primaryAction={
+          <button type="button" className="om-btn primary" disabled={loading} onClick={runSearch} data-testid="gtm-search-companies">
+            {loading ? 'Searching…' : 'Search companies'}
+          </button>
+        }
+        toolbarExtra={
+          <>
+            <input className="om-inline-input" style={{ width: 175 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Keyword (e.g. fintech)" onKeyDown={(e) => e.key === 'Enter' && runSearch()} />
+            <input className="om-inline-input" style={{ width: 145 }} value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="Domain" onKeyDown={(e) => e.key === 'Enter' && runSearch()} />
+            <input className="om-inline-input" style={{ width: 135 }} value={industry} onChange={(e) => setIndustry(e.target.value)} placeholder="Industry" onKeyDown={(e) => e.key === 'Enter' && runSearch()} />
+          </>
+        }
+        quickFilters={[
+          { id: 'domain', label: 'Has domain', predicate: (r) => !!r.domain },
+          { id: 'industry', label: 'Has industry', predicate: (r) => !!r.industry },
+        ]}
+        bulkActions={[
+          { id: 'bulk-save', label: 'Save selected to CRM', primary: true, onRun: bulkSave },
+        ]}
+        onRowClick={(r) => {
+          storeRecord('companies', { ...r, _attribution: r._attribution || attribution || undefined });
+          router.push(`/app/prospecting/companies/${encodeURIComponent(r.key)}`);
+        }}
+        rowActions={(r) => [
+          { id: 'profile', label: 'View company profile', href: `/app/prospecting/companies/${encodeURIComponent(r.key)}` },
+          { id: 'enrich', label: 'Enrich record', onClick: () => enrichOne(r) },
+          { id: 'save', label: 'Save to CRM', onClick: () => act(() => omApi.gtmSave({ kind: 'companies', record: r, attribution: r._attribution || attribution }), 'Company saved to CRM') },
+        ]}
+        emptyTitle={searched ? 'No companies returned' : 'Find companies'}
+        emptyDescription={searched ? 'Try a broader keyword, domain, or industry filter.' : 'Enter a keyword, domain, or industry in the toolbar above and click Search companies.'}
+      />
+      {attribution ? <div style={{ marginTop: 12 }}><Attribution attr={attribution} compact /></div> : null}
+    </Page>
   );
 }
 
 export function OmFindPeoplePage() {
   const router = useRouter();
-  const list = useLoad<any>(() => omApi.getContacts(500), []);
-  const rows = asList(list.data, 'contacts');
-  const [createOpen, setCreateOpen] = useState(false);
-  const [externalOpen, setExternalOpen] = useState(false);
-  const [form, setForm] = useState({ first_name: '', last_name: '', email: '', phone: '', company: '' });
+  const statusPill = useGtmStatusPill();
+  const [query, setQuery] = useState('');
+  const [title, setTitle] = useState('');
+  const [companyDomain, setCompanyDomain] = useState('');
+  const [location, setLocation] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [results, setResults] = useState<GtmRecord[]>([]);
+  const [attribution, setAttribution] = useState<GtmAttribution | null>(null);
+  const [searched, setSearched] = useState(false);
+  const [listRecord, setListRecord] = useState<GtmRecord | null>(null);
 
-  const create = async () => {
-    const out = await act(() => omApi.createContact(form), 'Person created');
-    if (out) {
-      setCreateOpen(false);
-      setForm({ first_name: '', last_name: '', email: '', phone: '', company: '' });
-      list.reload();
-    }
-  };
-
-  const remove = async (targets: any[]) => {
-    await act(async () => { await Promise.all(targets.map((r) => omApi.deleteContact(r.id))); }, 'Deleted');
-    list.reload();
-  };
-
-  const columns: OmColumnDef<any>[] = useMemo(() => [
-    { id: 'name', header: 'Name', accessor: (r) => personName(r), cell: (r) => <span className="om-cell-main">{personName(r)}</span> },
-    { id: 'email', header: 'Email', accessor: (r) => r.email || '' },
-    {
-      id: 'status',
-      header: 'Status',
-      accessor: (r) => (r.dnd ? 'Inactive' : 'Active'),
-      cell: (r) => <StatusPill label={r.dnd ? 'Inactive' : 'Active'} tone={r.dnd ? 'neutral' : 'win'} />,
-    },
-    { id: 'lifecycle', header: 'Lifecycle stage', accessor: (r) => r.lifecycle_stage || r.custom?.lifecycle_stage || 'Customer', cell: (r) => <StatusPill label={r.lifecycle_stage || r.custom?.lifecycle_stage || 'Customer'} tone="open" /> },
-    { id: 'next', header: 'Next interaction', accessor: (r) => r.next_activity_at || r.last_activity_at || '', cell: (r) => <span>{r.next_activity_at ? String(r.next_activity_at).slice(0, 10) : 'Not set'}</span> },
-    { id: 'source', header: 'Source', accessor: (r) => r.source || '', cell: (r) => r.source ? <StatusPill label={r.source} tone="neutral" /> : <span>Not set</span> },
-    { id: 'job', header: 'Job title', accessor: (r) => r.custom?.job_title || r.job_title || '', defaultVisible: false },
-    { id: 'department', header: 'Department', accessor: (r) => r.custom?.department || '', defaultVisible: false },
-    { id: 'owner', header: 'Owner', accessor: (r) => r.assigned_to || '', defaultVisible: false },
-    { id: 'linkedin', header: 'LinkedIn', accessor: (r) => r.custom?.linkedin || r.website || '', defaultVisible: false },
-    { id: 'phone', header: 'Phone', accessor: (r) => r.phone || '', defaultVisible: false },
-    { id: 'company', header: 'Company', accessor: (r) => r.company || '', defaultVisible: false },
-  ], []);
-
-  return (
-    <Page>
-      <DataTable
-        tableId="om-people-crm-v090"
-        title="People"
-        rows={rows}
-        columns={columns}
-        rowKey={(r) => r.id}
-        searchPlaceholder="Search by name, email, phone…"
-        exportFilename="people.csv"
-        onRefresh={() => list.reload()}
-        initialPageSize={20}
-        headerExtra={<button type="button" className="om-btn" onClick={() => setExternalOpen(true)}>Find external people</button>}
-        primaryAction={<button type="button" className="om-btn primary" onClick={() => setCreateOpen(true)}>New Person</button>}
-        filterPresets={[
-          { id: 'recently-active', label: 'Recently active', apply: (): OmFilterRule[] => [{ id: 'p1', field: 'next', operator: 'not_empty', value: '' }] },
-          { id: 'my-contacts', label: 'My contacts', apply: (): OmFilterRule[] => [{ id: 'p2', field: 'owner', operator: 'not_empty', value: '' }] },
-          { id: 'hot-leads', label: 'Hot leads', apply: (): OmFilterRule[] => [{ id: 'p3', field: 'lifecycle', operator: 'contains', value: 'lead' }] },
-          { id: 'stale-30', label: 'Stale > 30 days', apply: (): OmFilterRule[] => [{ id: 'p4', field: 'next', operator: 'is_empty', value: '' }] },
-        ]}
-        bulkActions={[{ id: 'delete', label: 'Delete selected', danger: true, onRun: remove }]}
-        onRowClick={(r) => router.push('/app/prospecting/people/' + encodeURIComponent(r.id))}
-        rowActions={(r) => [
-          { id: 'view', label: 'View details', href: '/app/prospecting/people/' + encodeURIComponent(r.id) },
-          { id: 'tab', label: 'Open in new tab', onClick: () => window.open('/app/prospecting/people/' + encodeURIComponent(r.id), '_blank', 'noopener') },
-          { id: 'delete', label: 'Delete', danger: true, onClick: () => remove([r]) },
-        ]}
-        emptyTitle="No people yet"
-        emptyDescription="Create a person or find external people to populate this table."
-      />
-      {createOpen ? (
-        <ModalShell title="New Person" onClose={() => setCreateOpen(false)}>
-          <div className="om-form-grid">
-            <label>First name<input className="om-inline-input" value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} /></label>
-            <label>Last name<input className="om-inline-input" value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} /></label>
-            <label>Email<input className="om-inline-input" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
-            <label>Phone<input className="om-inline-input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></label>
-            <label>Company<input className="om-inline-input" value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} /></label>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="om-btn" onClick={() => setCreateOpen(false)}>Cancel</button>
-              <button type="button" className="om-btn primary" onClick={create}>Create</button>
-            </div>
-          </div>
-        </ModalShell>
-      ) : null}
-      {externalOpen ? <ExternalDrawer kind="people" onClose={() => setExternalOpen(false)} onSaved={() => list.reload()} /> : null}
-    </Page>
-  );
-}
-
-export function OmFindCompaniesPage() {
-  const router = useRouter();
-  const list = useLoad<any>(() => omApi.getCompanies(500), []);
-  const rows = asList(list.data, 'companies');
-  const [createOpen, setCreateOpen] = useState(false);
-  const [externalOpen, setExternalOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', domain: '', phone: '', website: '', industry: '' });
-
-  const create = async () => {
-    const out = await act(() => omApi.createCompany(form), 'Company created');
-    if (out) {
-      setCreateOpen(false);
-      setForm({ name: '', domain: '', phone: '', website: '', industry: '' });
-      list.reload();
-    }
-  };
-  const remove = async (targets: any[]) => {
-    await act(async () => { await Promise.all(targets.map((r) => omApi.deleteCompany(r.id))); }, 'Deleted');
-    list.reload();
-  };
-
-  const columns: OmColumnDef<any>[] = useMemo(() => [
-    { id: 'name', header: 'Name', accessor: (r) => r.name || '', cell: (r) => <span className="om-cell-main">{r.name}</span> },
-    { id: 'email', header: 'Email', accessor: (r) => r.email || r.custom?.email || '' },
-    { id: 'status', header: 'Status', accessor: () => 'Active', cell: () => <StatusPill label="Active" tone="win" /> },
-    { id: 'lifecycle', header: 'Lifecycle stage', accessor: (r) => r.lifecycle_stage || 'Customer', cell: (r) => <StatusPill label={r.lifecycle_stage || 'Customer'} tone="open" /> },
-    { id: 'next', header: 'Next interaction', accessor: (r) => r.updated_at || '', cell: () => <span>Not set</span> },
-    { id: 'source', header: 'Source', accessor: (r) => r.source || '', cell: (r) => r.source ? <StatusPill label={r.source} tone="neutral" /> : <span>Not set</span> },
-    { id: 'domain', header: 'Domain', accessor: (r) => r.domain || '', defaultVisible: false },
-    { id: 'website', header: 'Website', accessor: (r) => r.website || '', defaultVisible: false },
-    { id: 'industry', header: 'Industry', accessor: (r) => r.industry || '', defaultVisible: false },
-    { id: 'size', header: 'Company size', accessor: (r) => r.size || '', defaultVisible: false },
-    { id: 'revenue', header: 'Annual revenue', accessor: (r) => r.custom?.annual_revenue || '', defaultVisible: false },
-    { id: 'phone', header: 'Primary phone', accessor: (r) => r.phone || '', defaultVisible: false },
-    { id: 'owner', header: 'Owner', accessor: (r) => r.owner_name || r.owner_id || '', defaultVisible: false },
-  ], []);
-
-  return (
-    <Page>
-      <DataTable
-        tableId="om-companies-crm-v090"
-        title="Companies"
-        rows={rows}
-        columns={columns}
-        rowKey={(r) => r.id}
-        searchPlaceholder="Search by name, email, phone…"
-        exportFilename="companies.csv"
-        onRefresh={() => list.reload()}
-        initialPageSize={20}
-        headerExtra={<button type="button" className="om-btn" onClick={() => setExternalOpen(true)}>Find external companies</button>}
-        primaryAction={<button type="button" className="om-btn primary" onClick={() => setCreateOpen(true)}>New Company</button>}
-        filterPresets={[
-          { id: 'my-accounts', label: 'My accounts', apply: (): OmFilterRule[] => [{ id: 'c1', field: 'owner', operator: 'not_empty', value: '' }] },
-          { id: 'recently-created', label: 'Recently created', apply: (): OmFilterRule[] => [{ id: 'c2', field: 'name', operator: 'not_empty', value: '' }] },
-          { id: 'inactive-60', label: 'Inactive > 60 days', apply: (): OmFilterRule[] => [{ id: 'c3', field: 'next', operator: 'is_empty', value: '' }] },
-        ]}
-        bulkActions={[{ id: 'delete', label: 'Delete selected', danger: true, onRun: remove }]}
-        onRowClick={(r) => router.push('/app/prospecting/companies/' + encodeURIComponent(r.id))}
-        rowActions={(r) => [
-          { id: 'view', label: 'View details', href: '/app/prospecting/companies/' + encodeURIComponent(r.id) },
-          { id: 'tab', label: 'Open in new tab', onClick: () => window.open('/app/prospecting/companies/' + encodeURIComponent(r.id), '_blank', 'noopener') },
-          { id: 'delete', label: 'Delete', danger: true, onClick: () => remove([r]) },
-        ]}
-        emptyTitle="No companies yet"
-        emptyDescription="Create a company or find external companies to populate this table."
-      />
-      {createOpen ? (
-        <ModalShell title="New Company" onClose={() => setCreateOpen(false)}>
-          <div className="om-form-grid">
-            <label>Name<input className="om-inline-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-            <label>Domain<input className="om-inline-input" value={form.domain} onChange={(e) => setForm({ ...form, domain: e.target.value })} /></label>
-            <label>Phone<input className="om-inline-input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></label>
-            <label>Website<input className="om-inline-input" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} /></label>
-            <label>Industry<input className="om-inline-input" value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} /></label>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="om-btn" onClick={() => setCreateOpen(false)}>Cancel</button>
-              <button type="button" className="om-btn primary" onClick={create}>Create</button>
-            </div>
-          </div>
-        </ModalShell>
-      ) : null}
-      {externalOpen ? <ExternalDrawer kind="companies" onClose={() => setExternalOpen(false)} onSaved={() => list.reload()} /> : null}
-    </Page>
-  );
-}
-
-function DetailTabs({ tabs, active, onChange }: { tabs: { id: string; label: string }[]; active: string; onChange: (id: string) => void }) {
-  return (
-    <div className="om-detail-tabs" role="tablist">
-      {tabs.map((t) => (
-        <button key={t.id} type="button" role="tab" aria-selected={active === t.id} className={'om-detail-tab' + (active === t.id ? ' active' : '')} onClick={() => onChange(t.id)}>
-          {t.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  return (
-    <label className="om-field">
-      <span>{label}</span>
-      <input className="om-inline-input" value={value} onChange={(e) => onChange(e.target.value)} />
-    </label>
-  );
-}
-
-export function OmPersonProfilePage({ id }: { id: string }) {
-  const decoded = decodeURIComponent(id);
-  const [crm, setCrm] = useState<any>(null);
-  const [external, setExternal] = useState<GtmRecord | null>(() => loadRecord('people', decoded));
-  const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState('activities');
-  const [railOpen, setRailOpen] = useState(true);
-  const [section, setSection] = useState('personal');
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [note, setNote] = useState('');
-  const deals = useLoad<any[]>(() => omApi.getDeals('all'), []);
-  const companies = useLoad<any>(() => omApi.getCompanies(200), []);
-
-  const reload = () => {
+  const runSearch = async () => {
     setLoading(true);
-    omApi.getContact(decoded).then((res) => {
-      const entity = res?.contact || res;
-      setCrm(entity);
-      setDraft({
-        first_name: entity.first_name || '',
-        last_name: entity.last_name || '',
-        email: entity.email || '',
-        phone: entity.phone || '',
-        company: entity.company || '',
-        source: entity.source || '',
-        address: entity.address || '',
-        city: entity.city || '',
-        country: entity.country || '',
-        job_title: entity.custom?.job_title || '',
-      });
-    }).catch(() => setCrm(null)).finally(() => setLoading(false));
-  };
-  useEffect(() => { reload(); }, [decoded]);
-
-  const name = crm ? personName(crm) : (external?.full_name || external?.name || 'Person');
-  const notes = Array.isArray(crm?.notes) ? crm.notes : [];
-  const activities = Array.isArray(crm?.activities) ? crm.activities : [];
-  const tasks = Array.isArray(crm?.tasks) ? crm.tasks : [];
-  const relatedDeals = (Array.isArray(deals.data) ? deals.data : []).filter((d) => d.contact_id === decoded);
-  const relatedCompanies = asList(companies.data, 'companies').filter((c) => crm?.company && String(c.name).toLowerCase() === String(crm.company).toLowerCase());
-
-  const save = async () => {
-    if (!crm?.id) return;
-    const out = await act(() => omApi.updateContact(crm.id, {
-      first_name: draft.first_name,
-      last_name: draft.last_name,
-      email: draft.email,
-      phone: draft.phone,
-      company: draft.company,
-      source: draft.source,
-      address: draft.address,
-      city: draft.city,
-      country: draft.country,
-      custom: { ...(crm.custom || {}), job_title: draft.job_title },
-    }), 'Person saved');
-    if (out) reload();
-  };
-
-  const enrich = async () => {
+    setSearched(true);
     try {
-      const res = await omApi.gtmEnrich({ kind: 'people', record: crm || external || { key: decoded } });
-      if (res?.record) {
-        storeRecord('people', { ...res.record, key: decoded });
-        setExternal(res.record);
-      }
-      toast('Enrichment finished');
-      reload();
-    } catch (e) { toastError(e); }
+      const res = await omApi.gtmSearch({ kind: 'people', query, title, company_domain: companyDomain, location, limit: 25 });
+      const list: GtmRecord[] = Array.isArray(res.results) ? res.results : [];
+      list.forEach((r) => storeRecord('people', { ...r, _attribution: r._attribution || res.attribution }));
+      setResults(list);
+      setAttribution(res.attribution || null);
+    } catch (e) {
+      setResults([]);
+      toastError(e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const enrichOne = async (r: GtmRecord) => {
+    try {
+      const res = await omApi.gtmEnrich({ kind: 'people', record: r });
+      const merged: GtmRecord = { ...res.record, key: r.key || res.record.key, _attribution: res.attribution };
+      storeRecord('people', merged);
+      setResults((prev) => prev.map((x) => (x.key === r.key ? merged : x)));
+      toast(`Enriched via ${attributionLabel(res.attribution)}`);
+    } catch (e) {
+      toastError(e);
+    }
+  };
+
+  const bulkSave = async (rows: GtmRecord[]) => {
+    const out = await act(() => omApi.gtmBulkSave({ kind: 'people', records: rows, attribution }), 'People saved to CRM');
+    if (out && out.failed_count > 0) toast(`Saved ${out.saved_count}, ${out.failed_count} failed`);
+  };
+
+  const columns: OmColumnDef<GtmRecord>[] = useMemo(
+    () => [
+      {
+        id: 'name',
+        header: 'Person',
+        accessor: (r) => r.full_name || [r.first_name, r.last_name].filter(Boolean).join(' ') || r.email || 'Unnamed person',
+        cell: (r) => (
+          <div className="om-row-title-cell">
+            <IconTile><UserRound size={15} /></IconTile>
+            <div>
+              <div className="om-cell-main">{r.full_name || [r.first_name, r.last_name].filter(Boolean).join(' ') || r.email || 'Unnamed person'}</div>
+              {r.title ? <div className="om-cell-sub">{r.title}</div> : null}
+            </div>
+          </div>
+        ),
+      },
+      { id: 'company', header: 'Company', accessor: (r) => r.company_name || r.company || r.domain || '' },
+      { id: 'email', header: 'Email', accessor: (r) => r.email || '' },
+      { id: 'location', header: 'Location', accessor: (r) => r.location || [r.city, r.country].filter(Boolean).join(', ') || '' },
+      {
+        id: 'source',
+        header: 'Source',
+        accessor: (r) => attributionLabel(r._attribution || attribution),
+        cell: (r) => <StatusPill label={attributionLabel(r._attribution || attribution)} tone="open" />,
+      },
+    ],
+    [attribution],
+  );
+
+  return (
+    <Page>
+      <DataTable
+        tableId="om-find-people"
+        title="People"
+        titleMeta={statusPill}
+        rows={results}
+        columns={columns}
+        rowKey={(r) => r.key || r.email || r.full_name || Math.random().toString(36)}
+        searchPlaceholder="Filter returned people…"
+        exportFilename="find-people.csv"
+        primaryAction={
+          <button type="button" className="om-btn primary" disabled={loading} onClick={runSearch} data-testid="gtm-search-people">
+            {loading ? 'Searching…' : 'Search people'}
+          </button>
+        }
+        toolbarExtra={
+          <>
+            <input className="om-inline-input" style={{ width: 165 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Role / audience" onKeyDown={(e) => e.key === 'Enter' && runSearch()} />
+            <input className="om-inline-input" style={{ width: 140 }} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Job title" onKeyDown={(e) => e.key === 'Enter' && runSearch()} />
+            <input className="om-inline-input" style={{ width: 135 }} value={companyDomain} onChange={(e) => setCompanyDomain(e.target.value)} placeholder="Domain" onKeyDown={(e) => e.key === 'Enter' && runSearch()} />
+            <input className="om-inline-input" style={{ width: 135 }} value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Location" onKeyDown={(e) => e.key === 'Enter' && runSearch()} />
+          </>
+        }
+        quickFilters={[
+          { id: 'email', label: 'Has email', predicate: (r) => !!r.email },
+          { id: 'title', label: 'Has title', predicate: (r) => !!r.title },
+        ]}
+        bulkActions={[
+          { id: 'bulk-save', label: 'Save selected to CRM', primary: true, onRun: bulkSave },
+        ]}
+        onRowClick={(r) => {
+          storeRecord('people', { ...r, _attribution: r._attribution || attribution || undefined });
+          router.push(`/app/prospecting/people/${encodeURIComponent(r.key)}`);
+        }}
+        rowActions={(r) => [
+          { id: 'profile', label: 'View person profile', href: `/app/prospecting/people/${encodeURIComponent(r.key)}` },
+          { id: 'enrich', label: 'Enrich record', onClick: () => enrichOne(r) },
+          { id: 'save', label: 'Save to CRM', onClick: () => act(() => omApi.gtmSave({ kind: 'people', record: r, attribution: r._attribution || attribution }), 'Person saved to CRM') },
+          { id: 'list', label: 'Save to list', onClick: () => setListRecord(r) },
+        ]}
+        emptyTitle={searched ? 'No people returned' : 'Find people'}
+        emptyDescription={searched ? 'Try a broader role, title, domain, or location.' : 'Enter search criteria in the toolbar above and click Search people.'}
+      />
+      {attribution ? <div style={{ marginTop: 12 }}><Attribution attr={attribution} compact /></div> : null}
+      {listRecord ? <SaveToListModal kind="people" record={listRecord} attribution={listRecord._attribution || attribution} onClose={() => setListRecord(null)} /> : null}
+    </Page>
+  );
+}
+
+function OmRecordProfile({ kind, id }: { kind: GtmKind; id: string }) {
+  const decoded = decodeURIComponent(id);
+  const [record, setRecord] = useState<GtmRecord | null>(() => loadRecord(kind, decoded));
+  const [crm, setCrm] = useState<any>(null);
+  const [notes, setNotes] = useState<any[]>([]);
+  const [noteBody, setNoteBody] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [enriching, setEnriching] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
+
+  const deals = useLoad<any[]>(() => omApi.getDeals('all'), []);
+  const tasks = useLoad<any[]>(() => omApi.getTasks('all'), []);
+
+  useEffect(() => {
+    let active = true;
+    const cached = loadRecord(kind, decoded);
+    if (cached) setRecord(cached);
+    setLoading(true);
+    const req = kind === 'companies' ? omApi.getCompany(decoded) : omApi.getContact(decoded);
+    req
+      .then((res) => {
+        if (!active || !res) return;
+        const entity = res.company || res.contact || res;
+        setCrm(entity);
+        setRecord((prev) => ({
+          ...prev,
+          key: decoded,
+          name: entity.name || [entity.first_name, entity.last_name].filter(Boolean).join(' ') || prev?.name,
+          full_name: [entity.first_name, entity.last_name].filter(Boolean).join(' ') || prev?.full_name,
+          domain: entity.domain || entity.website || prev?.domain,
+          email: entity.email || prev?.email,
+          phone: entity.phone || prev?.phone,
+          industry: entity.industry || prev?.industry,
+          city: entity.city || prev?.city,
+          country: entity.country || prev?.country,
+          company: entity.company || prev?.company,
+        }));
+        const nReq = kind === 'companies' ? omApi.getCompanyNotes(decoded) : omApi.getContactNotes(decoded);
+        nReq.then((ns) => { if (active && Array.isArray(ns)) setNotes(ns); }).catch(() => undefined);
+      })
+      .catch(() => undefined)
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [kind, decoded]);
+
+  const relatedDeals = useMemo(() => {
+    const all = Array.isArray(deals.data) ? deals.data : [];
+    const nameKey = (record?.name || record?.company || '').toLowerCase();
+    return all.filter((d) => d.contact_id === decoded || (nameKey && (d.contact_company || '').toLowerCase() === nameKey));
+  }, [deals.data, decoded, record]);
+
+  const relatedTasks = useMemo(() => (Array.isArray(tasks.data) ? tasks.data : []).filter((t) => t.contact_id === decoded), [tasks.data, decoded]);
+
+  const doEnrich = async () => {
+    if (!record) return;
+    setEnriching(true);
+    try {
+      const res = await omApi.gtmEnrich({ kind, record });
+      const merged: GtmRecord = { ...res.record, key: record.key || res.record.key, _attribution: res.attribution };
+      storeRecord(kind, merged);
+      setRecord(merged);
+      toast(`Enriched via ${attributionLabel(res.attribution)}`);
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setEnriching(false);
+    }
   };
 
   const addNote = async () => {
-    if (!note.trim() || !crm?.id) return;
-    const out = await act(() => omApi.addContactNote(crm.id, note.trim()), 'Note added');
-    if (out) { setNote(''); reload(); }
+    if (!noteBody.trim() || !crm?.id) return;
+    const req = kind === 'companies' ? omApi.addCompanyNote(crm.id, noteBody.trim()) : omApi.addContactNote(crm.id, noteBody.trim());
+    const out = await act(() => req, 'Note added');
+    if (out) { setNoteBody(''); setNotes((p) => [out, ...p]); }
   };
 
-  if (loading && !crm) return <Page><Spinner /></Page>;
+  if (!record && loading) return <Page><Spinner /></Page>;
+  if (!record) {
+    return (
+      <Page>
+        <div className="om-card">
+          <EmptyState
+            title="Record not found"
+            description="This record is not in PostgreSQL CRM or recent search cache."
+            action={<Link href={kind === 'companies' ? '/app/find-companies' : '/app/find-people'} className="om-btn primary">Back to search</Link>}
+          />
+        </div>
+      </Page>
+    );
+  }
 
-  const tabs = [
-    { id: 'activities', label: 'Activities' },
-    { id: 'emails', label: 'Emails' },
-    { id: 'deals', label: 'Deals' + (relatedDeals.length ? ' ' + relatedDeals.length : '') },
-    { id: 'companies', label: 'Companies' + (relatedCompanies.length ? ' ' + relatedCompanies.length : '') },
-    { id: 'addresses', label: 'Addresses' },
-    { id: 'tasks', label: 'Tasks' },
-    { id: 'changelog', label: 'Change log' },
-    { id: 'files', label: 'Files' },
-  ];
+  const displayTitle =
+    kind === 'companies'
+      ? record.name || record.domain || 'Company'
+      : record.full_name || [record.first_name, record.last_name].filter(Boolean).join(' ') || record.email || 'Person';
+
+  const properties: OmDetailProperty[] =
+    kind === 'companies'
+      ? [
+          { label: 'Domain', value: record.domain || '—' },
+          { label: 'Industry', value: record.industry || '—' },
+          { label: 'Employees', value: record.size || '—' },
+          { label: 'Location', value: record.location || [record.city, record.country].filter(Boolean).join(', ') || '—' },
+          { label: 'Website', value: record.website || '—' },
+        ]
+      : [
+          { label: 'Title', value: record.title || '—' },
+          { label: 'Company', value: record.company_name || record.company || record.domain || '—' },
+          { label: 'Email', value: record.email || '—' },
+          { label: 'Phone', value: record.phone || '—' },
+          { label: 'Location', value: record.location || [record.city, record.country].filter(Boolean).join(', ') || '—' },
+        ];
 
   return (
-    <Page>
-      <div className="om-profile-head">
-        <span className="om-avatar">{initials(name)}</span>
-        <div>
-          <h1 className="om-profile-title">{name}</h1>
-          <div className="om-profile-sub">{[draft.job_title, draft.company].filter(Boolean).join(' at ') || draft.email || 'Person profile'}</div>
-          <div className="om-pill-row">
-            <StatusPill label={crm?.dnd ? 'Inactive' : 'Active'} tone="win" />
-            {draft.source ? <StatusPill label={draft.source} tone="neutral" /> : null}
-          </div>
-        </div>
-        <div className="om-profile-actions">
-          <Link href="/app/find-people" className="om-btn">Back to People</Link>
-          <button type="button" className="om-btn" onClick={save} disabled={!crm}>Save</button>
-          <button type="button" className="om-btn" onClick={enrich}>Enrich</button>
-        </div>
-      </div>
-
-      <div className="om-detail-shell">
-        <aside className={'om-rail' + (railOpen ? '' : ' collapsed')}>
-          <button type="button" className="om-rail-toggle" aria-label={railOpen ? 'Collapse form' : 'Expand form'} onClick={() => setRailOpen((v) => !v)}>{railOpen ? '«' : '»'}</button>
-          <button type="button" className={'om-rail-icon' + (section === 'personal' ? ' active' : '')} title="Personal data" onClick={() => { setSection('personal'); setRailOpen(true); }}><UserRound size={16} /></button>
-          <button type="button" className={'om-rail-icon' + (section === 'company' ? ' active' : '')} title="Company & role" onClick={() => { setSection('company'); setRailOpen(true); }}><Building2 size={16} /></button>
-          <button type="button" className={'om-rail-icon' + (section === 'custom' ? ' active' : '')} title="Custom attributes" onClick={() => { setSection('custom'); setRailOpen(true); }}><Hash size={16} /></button>
-          <button type="button" className={'om-rail-icon' + (section === 'roles' ? ' active' : '')} title="My roles" onClick={() => { setSection('roles'); setRailOpen(true); }}><Users size={16} /></button>
-          {railOpen ? (
-            <div>
-              {section === 'personal' ? (
-                <>
-                  <h3>Personal data</h3>
-                  <Field label="First name" value={draft.first_name || ''} onChange={(v) => setDraft({ ...draft, first_name: v })} />
-                  <Field label="Last name" value={draft.last_name || ''} onChange={(v) => setDraft({ ...draft, last_name: v })} />
-                  <Field label="Email" value={draft.email || ''} onChange={(v) => setDraft({ ...draft, email: v })} />
-                  <Field label="Phone" value={draft.phone || ''} onChange={(v) => setDraft({ ...draft, phone: v })} />
-                </>
-              ) : null}
-              {section === 'company' ? (
-                <>
-                  <h3>Company & role</h3>
-                  <Field label="Company" value={draft.company || ''} onChange={(v) => setDraft({ ...draft, company: v })} />
-                  <Field label="Job title" value={draft.job_title || ''} onChange={(v) => setDraft({ ...draft, job_title: v })} />
-                  <Field label="Source" value={draft.source || ''} onChange={(v) => setDraft({ ...draft, source: v })} />
-                </>
-              ) : null}
-              {section === 'custom' ? <><h3>Custom attributes</h3><p style={{ padding: '0 8px', color: 'var(--om-muted)' }}>Custom fields saved with the person record.</p></> : null}
-              {section === 'roles' ? <><h3>My roles</h3><p style={{ padding: '0 8px', color: 'var(--om-muted)' }}>No roles assigned.</p></> : null}
-              <div style={{ padding: 8 }}><button type="button" className="om-btn primary" onClick={save} disabled={!crm}>Save</button></div>
-            </div>
-          ) : null}
-        </aside>
-        <section className="om-tabs-card">
-          <DetailTabs tabs={tabs} active={tab} onChange={setTab} />
-          <div className="om-tab-body">
-            {tab === 'activities' ? (
-              activities.length ? activities.map((a: any) => <div key={a.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--om-border)' }}><strong>{a.type}</strong> {a.summary}<div className="om-cell-sub">{a.created_at}</div></div>) : <EmptyState title="No activities yet" description="Activities linked to this person appear here." />
-            ) : null}
-            {tab === 'emails' ? <EmptyState title="No email threads" description="Email threads linked to this person appear here." /> : null}
-            {tab === 'deals' ? (relatedDeals.length ? relatedDeals.map((d) => <div key={d.id} style={{ padding: '8px 0' }}><Link href={'/app/crm-deals/' + d.id}>{d.name}</Link></div>) : <EmptyState title="No deals" />) : null}
-            {tab === 'companies' ? (relatedCompanies.length ? relatedCompanies.map((c) => <div key={c.id} style={{ padding: '8px 0' }}><Link href={'/app/prospecting/companies/' + c.id}>{c.name}</Link></div>) : <EmptyState title="No linked companies" />) : null}
-            {tab === 'addresses' ? <div>{[draft.address, draft.city, draft.country].filter(Boolean).join(', ') || 'No address on file.'}</div> : null}
-            {tab === 'tasks' ? (tasks.length ? tasks.map((t: any) => <div key={t.id} style={{ padding: '8px 0' }}>{t.title}</div>) : <EmptyState title="No tasks" />) : null}
-            {tab === 'changelog' ? <EmptyState title="No change log entries" description="Record history appears here when available." /> : null}
-            {tab === 'files' ? <EmptyState title="No files" /> : null}
-            {tab === 'activities' ? (
-              <div style={{ marginTop: 16 }}>
-                <div style={{ fontWeight: 650, marginBottom: 8 }}>Notes</div>
-                {notes.map((n: any) => <div key={n.id} style={{ padding: '6px 0' }}>{n.body}</div>)}
-                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                  <input className="om-inline-input" style={{ flex: 1 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note" />
-                  <button type="button" className="om-btn" onClick={addNote}>Add note</button>
-                </div>
+    <>
+      <DetailLayout
+        backHref={kind === 'companies' ? '/app/find-companies' : '/app/find-people'}
+        backLabel={kind === 'companies' ? 'Companies' : 'People'}
+        icon={kind === 'companies' ? <Building2 size={18} /> : <UserRound size={18} />}
+        title={displayTitle}
+        subtitle={kind === 'companies' ? [record.industry, record.location].filter(Boolean).join(' · ') : [record.title, record.company_name || record.company].filter(Boolean).join(' at ')}
+        badges={<StatusPill label={crm?.id ? 'In CRM' : 'Prospect'} tone={crm?.id ? 'win' : 'open'} />}
+        actions={
+          <>
+            <button type="button" className="om-btn" disabled={enriching} onClick={doEnrich}>{enriching ? 'Enriching…' : 'Enrich'}</button>
+            {!crm?.id ? (
+              <SaveToCrmButton kind={kind} record={record} attribution={record._attribution || null} onSaved={(res) => setCrm(res.record)} />
+            ) : (
+              <Link href={kind === 'companies' ? `/app/companies/${encodeURIComponent(crm.id)}` : `/app/contacts/${encodeURIComponent(crm.id)}`} className="om-btn">
+                Open Classic CRM
+              </Link>
+            )}
+            {kind === 'people' ? <button type="button" className="om-btn" onClick={() => setListOpen(true)}>Save to list</button> : null}
+          </>
+        }
+        properties={properties}
+        sidebarFooter={record._attribution ? <Attribution attr={record._attribution} compact /> : null}
+        tabs={[
+          { id: 'overview', label: 'Overview', content: <RecordProfileFields kind={kind} record={record} /> },
+          {
+            id: 'notes',
+            label: 'Notes & Activity',
+            count: notes.length,
+            content: (
+              <div>
+                {crm?.id ? (
+                  <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                    <input className="om-inline-input" style={{ flex: 1 }} value={noteBody} onChange={(e) => setNoteBody(e.target.value)} placeholder="Write a note…" />
+                    <button type="button" className="om-btn primary" disabled={!noteBody.trim()} onClick={addNote}>Add note</button>
+                  </div>
+                ) : (
+                  <div className="om-cell-sub" style={{ marginBottom: 12 }}>Save this record to CRM first to persist notes.</div>
+                )}
+                {notes.length === 0 ? <EmptyState title="No notes yet" /> : notes.map((n, i) => (
+                  <div key={n.id || i} className="om-kanban-card" style={{ marginBottom: 8 }}>
+                    <div>{n.body}</div>
+                    <div className="om-cell-sub">{String(n.created_at || '').slice(0, 16)}</div>
+                  </div>
+                ))}
               </div>
-            ) : null}
-          </div>
-        </section>
-      </div>
-    </Page>
+            ),
+          },
+          {
+            id: 'deals',
+            label: 'Deals',
+            count: relatedDeals.length,
+            content: relatedDeals.length === 0 ? <EmptyState title="No linked deals" /> : relatedDeals.map((d) => (
+              <div key={d.id} className="om-kanban-card" style={{ marginBottom: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <strong>{d.name}</strong>
+                  <strong>{(Number(d.value) || 0).toLocaleString('en-GB')} GBP</strong>
+                </div>
+                <div className="om-cell-sub">{d.status}</div>
+              </div>
+            )),
+          },
+          {
+            id: 'tasks',
+            label: 'Tasks',
+            count: relatedTasks.length,
+            content: relatedTasks.length === 0 ? <EmptyState title="No linked tasks" /> : relatedTasks.map((t) => (
+              <div key={t.id} className="om-kanban-card" style={{ marginBottom: 8 }}>
+                <strong>{t.title}</strong>
+                <div className="om-cell-sub">{t.done ? 'Completed' : 'Open'}{t.due_at ? ` · Due ${t.due_at.slice(0, 10)}` : ''}</div>
+              </div>
+            )),
+          },
+        ]}
+      />
+      {listOpen ? <SaveToListModal kind="people" record={record} attribution={record._attribution || null} onClose={() => setListOpen(false)} /> : null}
+    </>
   );
 }
 
 export function OmCompanyProfilePage({ id }: { id: string }) {
-  const decoded = decodeURIComponent(id);
-  const [crm, setCrm] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState('people');
-  const [railOpen, setRailOpen] = useState(true);
-  const [section, setSection] = useState('identity');
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [note, setNote] = useState('');
+  return <OmRecordProfile kind="companies" id={id} />;
+}
 
-  const reload = () => {
-    setLoading(true);
-    omApi.getCompany(decoded).then((res) => {
-      const entity = res?.company || res;
-      setCrm(entity);
-      setDraft({
-        name: entity.name || '',
-        domain: entity.domain || '',
-        phone: entity.phone || '',
-        website: entity.website || '',
-        industry: entity.industry || '',
-        size: entity.size || '',
-        lifecycle_stage: entity.lifecycle_stage || '',
-        description: entity.description || '',
-        address: entity.address || '',
-        city: entity.city || '',
-        country: entity.country || '',
-        source: entity.source || '',
-      });
-    }).catch(() => setCrm(null)).finally(() => setLoading(false));
-  };
-  useEffect(() => { reload(); }, [decoded]);
-
-  const people = Array.isArray(crm?.contacts) ? crm.contacts : [];
-  const deals = Array.isArray(crm?.deals) ? crm.deals : [];
-  const notes = Array.isArray(crm?.notes) ? crm.notes : [];
-  const timeline = Array.isArray(crm?.timeline) ? crm.timeline : [];
-  const activeDeals = deals.filter((d: any) => d.status !== 'lost' && d.status !== 'won');
-  const activeValue = Number(crm?.deals_value ?? activeDeals.reduce((n: number, d: any) => n + (Number(d.value) || 0), 0));
-
-  const save = async () => {
-    if (!crm?.id) return;
-    const out = await act(() => omApi.updateCompany(crm.id, { ...draft }), 'Company saved');
-    if (out) reload();
-  };
-  const enrich = async () => {
-    try {
-      await omApi.gtmEnrich({ kind: 'companies', record: crm || { key: decoded, domain: draft.domain } });
-      toast('Enrichment finished');
-      reload();
-    } catch (e) { toastError(e); }
-  };
-  const addNote = async () => {
-    if (!note.trim() || !crm?.id) return;
-    const out = await act(() => omApi.addCompanyNote(crm.id, note.trim()), 'Note added');
-    if (out) { setNote(''); reload(); }
-  };
-
-  if (loading && !crm) return <Page><Spinner /></Page>;
-  if (!crm) return <Page><EmptyState title="Company not found" /><Link href="/app/find-companies">Back to Companies</Link></Page>;
-
-  const tabs = [
-    { id: 'people', label: 'People' + (people.length ? ' ' + people.length : '') },
-    { id: 'deals', label: 'Deals' + (deals.length ? ' ' + deals.length : '') },
-    { id: 'activity', label: 'Activity log' },
-    { id: 'changelog', label: 'Change log' },
-    { id: 'files', label: 'Files' },
-  ];
-
-  return (
-    <Page>
-      <div className="om-profile-head">
-        <span className="om-avatar"><Building2 size={20} /></span>
-        <div>
-          <h1 className="om-profile-title">{draft.name || 'Company'}</h1>
-          <div className="om-profile-sub">{[draft.industry, draft.size].filter(Boolean).join(' · ') || draft.domain}</div>
-          <div className="om-profile-sub">{[draft.phone, draft.domain, draft.website].filter(Boolean).join('  ')}</div>
-          <div className="om-pill-row">
-            <StatusPill label="Active" tone="win" />
-            {draft.lifecycle_stage ? <StatusPill label={draft.lifecycle_stage} tone="open" /> : null}
-            {draft.source ? <StatusPill label={draft.source} tone="neutral" /> : null}
-          </div>
-        </div>
-        <div className="om-profile-actions">
-          <Link href="/app/find-companies" className="om-btn">Back to Companies</Link>
-          <button type="button" className="om-btn" onClick={save}>Save</button>
-          <button type="button" className="om-btn" onClick={enrich}>Enrich</button>
-        </div>
-      </div>
-      <div className="om-kpi-bar">
-        <div className="om-kpi-mini"><div className="k">ACTIVE DEALS</div><div className="v">{activeValue ? activeValue.toLocaleString() : '$0'}</div></div>
-        <div className="om-kpi-mini"><div className="k">ACTIVITIES</div><div className="v">{timeline.length}</div></div>
-        <div className="om-kpi-mini"><div className="k">CUSTOMER VALUE (LTV)</div><div className="v">--</div></div>
-        <div className="om-kpi-mini"><div className="k">CLIENT SINCE</div><div className="v">{crm.created_at ? String(crm.created_at).slice(0, 10) : '--'}</div></div>
-      </div>
-      <div className="om-detail-shell">
-        <aside className={'om-rail' + (railOpen ? '' : ' collapsed')}>
-          <button type="button" className="om-rail-toggle" onClick={() => setRailOpen((v) => !v)}>{railOpen ? '«' : '»'}</button>
-          <button type="button" className={'om-rail-icon' + (section === 'identity' ? ' active' : '')} title="Identity" onClick={() => { setSection('identity'); setRailOpen(true); }}><Building2 size={16} /></button>
-          <button type="button" className={'om-rail-icon' + (section === 'contact' ? ' active' : '')} title="Contact" onClick={() => { setSection('contact'); setRailOpen(true); }}><Hash size={16} /></button>
-          <button type="button" className={'om-rail-icon' + (section === 'classification' ? ' active' : '')} title="Classification" onClick={() => { setSection('classification'); setRailOpen(true); }}><Users size={16} /></button>
-          <button type="button" className={'om-rail-icon' + (section === 'business' ? ' active' : '')} title="Business profile" onClick={() => { setSection('business'); setRailOpen(true); }}><BarChart3 size={16} /></button>
-          <button type="button" className={'om-rail-icon' + (section === 'notes' ? ' active' : '')} title="Notes" onClick={() => { setSection('notes'); setRailOpen(true); }}><StickyNote size={16} /></button>
-          <button type="button" className={'om-rail-icon' + (section === 'custom' ? ' active' : '')} title="Custom attributes" onClick={() => { setSection('custom'); setRailOpen(true); }}><Hash size={16} /></button>
-          {railOpen ? (
-            <div>
-              {section === 'identity' ? (<><h3>Identity</h3><Field label="Name" value={draft.name || ''} onChange={(v) => setDraft({ ...draft, name: v })} /><Field label="Domain" value={draft.domain || ''} onChange={(v) => setDraft({ ...draft, domain: v })} /></>) : null}
-              {section === 'contact' ? (<><h3>Contact</h3><Field label="Phone" value={draft.phone || ''} onChange={(v) => setDraft({ ...draft, phone: v })} /><Field label="Website" value={draft.website || ''} onChange={(v) => setDraft({ ...draft, website: v })} /><Field label="Address" value={draft.address || ''} onChange={(v) => setDraft({ ...draft, address: v })} /></>) : null}
-              {section === 'classification' ? (<><h3>Classification</h3><Field label="Lifecycle stage" value={draft.lifecycle_stage || ''} onChange={(v) => setDraft({ ...draft, lifecycle_stage: v })} /><Field label="Industry" value={draft.industry || ''} onChange={(v) => setDraft({ ...draft, industry: v })} /></>) : null}
-              {section === 'business' ? (<><h3>Business profile</h3><Field label="Company size" value={draft.size || ''} onChange={(v) => setDraft({ ...draft, size: v })} /><Field label="City" value={draft.city || ''} onChange={(v) => setDraft({ ...draft, city: v })} /><Field label="Country" value={draft.country || ''} onChange={(v) => setDraft({ ...draft, country: v })} /></>) : null}
-              {section === 'notes' ? (<><h3>Notes</h3><Field label="Description" value={draft.description || ''} onChange={(v) => setDraft({ ...draft, description: v })} /></>) : null}
-              {section === 'custom' ? <><h3>Custom attributes</h3><p style={{ padding: '0 8px', color: 'var(--om-muted)' }}>Custom fields are stored on the company record.</p></> : null}
-              <div style={{ padding: 8 }}><button type="button" className="om-btn primary" onClick={save}>Save</button></div>
-            </div>
-          ) : null}
-        </aside>
-        <section className="om-tabs-card">
-          <DetailTabs tabs={tabs} active={tab} onChange={setTab} />
-          <div className="om-tab-body">
-            {tab === 'people' ? (
-              people.length ? people.map((p: any) => (
-                <div key={p.record_id || p.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--om-border)' }}>
-                  <Link href={'/app/prospecting/people/' + encodeURIComponent(p.record_id || p.id)}>{p.label || p.name || 'Person'}</Link>
-                </div>
-              )) : <EmptyState title="No people linked" description="People linked to this company appear here." />
-            ) : null}
-            {tab === 'deals' ? (deals.length ? deals.map((d: any) => <div key={d.record_id || d.id} style={{ padding: '8px 0' }}><Link href={'/app/crm-deals/' + (d.record_id || d.id)}>{d.label || d.name || 'Deal'}</Link></div>) : <EmptyState title="No deals" />) : null}
-            {tab === 'activity' ? (timeline.length ? timeline.map((a: any) => <div key={a.id} style={{ padding: '8px 0' }}>{a.summary}<div className="om-cell-sub">{a.at}</div></div>) : <EmptyState title="No activity yet" />) : null}
-            {tab === 'changelog' ? <EmptyState title="No change log entries" /> : null}
-            {tab === 'files' ? <EmptyState title="No files" /> : null}
-            {tab === 'activity' ? (
-              <div style={{ marginTop: 12 }}>
-                {notes.map((n: any) => <div key={n.id}>{n.body}</div>)}
-                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                  <input className="om-inline-input" style={{ flex: 1 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note" />
-                  <button type="button" className="om-btn" onClick={addNote}>Add note</button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </section>
-      </div>
-    </Page>
-  );
+export function OmPersonProfilePage({ id }: { id: string }) {
+  return <OmRecordProfile kind="people" id={id} />;
 }
 
 export function OmListsPage() {
@@ -730,8 +583,8 @@ export function OmListsPage() {
       {newOpen ? (
         <Modal title="New smart list" onClose={() => setNewOpen(false)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <UiField label="List name"><Input value={name} onChange={setName} placeholder="UK Fintech Founders" /></UiField>
-            <UiField label="Tag (optional)"><Input value={tag} onChange={setTag} placeholder="List: UK Fintech Founders" /></UiField>
+            <Field label="List name"><Input value={name} onChange={setName} placeholder="UK Fintech Founders" /></Field>
+            <Field label="Tag (optional)"><Input value={tag} onChange={setTag} placeholder="List: UK Fintech Founders" /></Field>
             <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
               <button type="button" className="btn secondary" onClick={() => setNewOpen(false)}>Cancel</button>
               <button type="button" className="btn" disabled={!name.trim()} onClick={create}>Create list</button>

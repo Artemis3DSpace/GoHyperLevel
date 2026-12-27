@@ -130,9 +130,7 @@ export function DataTable<T>({
   exportFilename,
   emptyTitle = 'No records found',
   emptyDescription = 'Adjust your search or filters, or create a new record.',
-  initialPageSize = 20,
-  filterPresets,
-  headerExtra,
+  initialPageSize = 25,
 }: {
   tableId: string;
   title: string;
@@ -152,8 +150,6 @@ export function DataTable<T>({
   emptyTitle?: string;
   emptyDescription?: string;
   initialPageSize?: number;
-  filterPresets?: { id: string; label: string; apply: () => OmFilterRule[] }[];
-  headerExtra?: ReactNode;
 }) {
   const defaultCols = useMemo(() => columns.filter((c) => c.defaultVisible !== false).map((c) => c.id), [columns]);
   const [visibleIds, setVisibleIds] = useState<string[]>(() => readCols(tableId, defaultCols));
@@ -265,7 +261,6 @@ export function DataTable<T>({
               Export
             </button>
           ) : null}
-          {headerExtra}
           {primaryAction}
         </div>
       </div>
@@ -335,21 +330,7 @@ export function DataTable<T>({
             </button>
             {filterOpen ? (
               <div className="om-popover" role="dialog" aria-label="Filter overlay">
-                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 10 }}>Filters</div>
-                {filterPresets && filterPresets.length > 0 ? (
-                  <div className="om-preset-list">
-                    {filterPresets.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        className="om-preset"
-                        onClick={() => { setRules(preset.apply()); setFilterOpen(false); }}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 10 }}>Filter records</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <select className="om-inline-input" value={draftField} onChange={(e) => setDraftField(e.target.value)}>
                     {columns.filter((c) => c.filterable !== false).map((c) => (
@@ -447,6 +428,9 @@ export function DataTable<T>({
 
       {/* Dense Open Mercato Table */}
       <div className="om-table-wrap">
+        {paged.length === 0 ? (
+          <EmptyState title={emptyTitle} description={emptyDescription} />
+        ) : (
           <table className="om-table">
             <thead>
               <tr>
@@ -526,33 +510,26 @@ export function DataTable<T>({
                   </tr>
                 );
               })}
-              {paged.length === 0 ? (
-                <tr className="om-empty-row">
-                  <td colSpan={visibleCols.length + (bulkActions && bulkActions.length > 0 ? 1 : 0) + (rowActions ? 1 : 0)}>
-                    <EmptyState title={emptyTitle} description={emptyDescription} />
-                  </td>
-                </tr>
-              ) : null}
             </tbody>
           </table>
+        )}
       </div>
 
       {/* Pagination Footer */}
       <div className="om-dt-footer">
         <div>
-          Showing {sorted.length === 0 ? 0 : (safePage - 1) * pageSize + 1} to {Math.min(safePage * pageSize, sorted.length)} of {sorted.length} results
+          Showing {sorted.length === 0 ? 0 : (safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, sorted.length)} of {sorted.length}
         </div>
-        <div className="om-dt-pager">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <select className="om-inline-input" style={{ height: 28 }} value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
-            <option value={10}>10 per page</option>
-            <option value={20}>20 per page</option>
-            <option value={25}>25 per page</option>
-            <option value={50}>50 per page</option>
+            <option value={10}>10 / page</option>
+            <option value={25}>25 / page</option>
+            <option value={50}>50 / page</option>
           </select>
           <button type="button" className="om-btn sm" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
             Previous
           </button>
-          <span className="om-page-label">Page {safePage} of {totalPages}</span>
+          <span>Page {safePage} of {totalPages}</span>
           <button type="button" className="om-btn sm" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
             Next
           </button>

@@ -23,14 +23,12 @@ const {
   OmPipelinePage: CrmPipelinePage,
   OmDealsMapPage: CrmDealsMapPage,
   OmCustomerTasksPage: CrmTasksPage,
-  OmDealDetailPage: CrmDealDetailPage,
 } = lazyPages(
   () => import('../open-mercato/pages/DealsWorkspacePages'),
   'OmDealsPage',
   'OmPipelinePage',
   'OmDealsMapPage',
   'OmCustomerTasksPage',
-  'OmDealDetailPage',
 );
 
 export const GTM_ROUTE_PAGES: Record<string, unknown[]> = {
@@ -39,7 +37,7 @@ export const GTM_ROUTE_PAGES: Record<string, unknown[]> = {
   prospecting: [CompanyProfilePage, PersonProfilePage],
   lists: [GtmLists],
   'data-enrichment': [DataEnrichment],
-  'crm-deals': [CrmDealsPage, CrmDealDetailPage],
+  'crm-deals': [CrmDealsPage],
   'crm-pipeline': [CrmPipelinePage],
   'crm-deals-map': [CrmDealsMapPage],
   'crm-tasks': [CrmTasksPage],
@@ -62,5 +60,4 @@ export {
   CrmPipelinePage,
   CrmDealsMapPage,
   CrmTasksPage,
-  CrmDealDetailPage,
 };
