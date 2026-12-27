@@ -676,13 +676,12 @@ export const fusionGtmModule: Module = {
       };
     });
 
-    async function saveGtmRecord(
-      ctx: any,
-      kind: 'companies' | 'people',
-      record: Record<string, any>,
-      attr: any,
-      listId: string,
-    ) {
+    app.router.post('/api/gtm/save', 'location', async (ctx) => {
+      requireContactsArea(ctx);
+      const kind = normalizeKind(ctx.body?.kind);
+      const record = isObject(ctx.body?.record) ? ctx.body.record : {};
+      const attr = safeAttribution(ctx.body?.attribution);
+      const listId = ctx.body?.list_id ? clean(ctx.body.list_id, 80) : '';
       const note = attributionNote(kind, record, attr);
       if (kind === 'companies') {
         if (listId) throw bad('GoHyperLevel lists hold contacts. Save the company to CRM or save its people to a list.');
@@ -714,48 +713,6 @@ export const fusionGtmModule: Module = {
         list,
         attribution: { ...attr, saved_source: crmSource(attr) },
       };
-    }
-
-    app.router.post('/api/gtm/save', 'location', async (ctx) => {
-      requireContactsArea(ctx);
-      const kind = normalizeKind(ctx.body?.kind);
-      const record = isObject(ctx.body?.record) ? ctx.body.record : {};
-      const attr = safeAttribution(ctx.body?.attribution);
-      const listId = ctx.body?.list_id ? clean(ctx.body.list_id, 80) : '';
-      return await saveGtmRecord(ctx, kind, record, attr, listId);
-    });
-
-    app.router.post('/api/gtm/bulk-save', 'location', async (ctx) => {
-      requireContactsArea(ctx);
-      const kind = normalizeKind(ctx.body?.kind);
-      const rawRecords = ctx.body?.records;
-      if (!Array.isArray(rawRecords) || rawRecords.length === 0) throw bad('Provide at least one record in records[].');
-      if (rawRecords.length > 100) throw bad('Bulk save supports up to 100 records per request.');
-      const listId = ctx.body?.list_id ? clean(ctx.body.list_id, 80) : '';
-      if (kind === 'companies' && listId) throw bad('GoHyperLevel lists hold contacts. Save companies to CRM or save people to a list.');
-      const defaultAttr = safeAttribution(ctx.body?.attribution);
-      const items: Array<{ ok: boolean; key: string; crm_url?: string; id?: string; error?: string }> = [];
-      let savedCount = 0;
-      let failedCount = 0;
-      for (let i = 0; i < rawRecords.length; i++) {
-        const rec = isObject(rawRecords[i]) ? rawRecords[i] : null;
-        const key = clean(rec?.key ?? rec?.domain ?? rec?.email ?? rec?.name ?? String(i), 160);
-        if (!rec) {
-          failedCount++;
-          items.push({ ok: false, key, error: 'Record must be an object.' });
-          continue;
-        }
-        const attr = rec._attribution ? safeAttribution(rec._attribution) : defaultAttr;
-        try {
-          const out = await saveGtmRecord(ctx, kind, rec, attr, listId);
-          savedCount++;
-          items.push({ ok: true, key, id: String(out.record?.id ?? ''), crm_url: out.crm_url });
-        } catch (err) {
-          failedCount++;
-          items.push({ ok: false, key, error: err instanceof Error ? err.message : String(err) });
-        }
-      }
-      return { kind, total: rawRecords.length, saved_count: savedCount, failed_count: failedCount, items };
     });
   },
 };
