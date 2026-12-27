@@ -164,7 +164,7 @@ export async function serveStatic(req: IncomingMessage, res: ServerResponse, o: 
     // The admin app is never framed (clickjacking); public pages live on other routes.
     'x-frame-options': 'DENY',
     'x-content-type-options': 'nosniff',
-    'referrer-policy': 'same-origin',
+    'referrer-policy': 'strict-origin-when-cross-origin',
     'cross-origin-opener-policy': 'same-origin',
     ...(e.type.startsWith('text/html') ? o.htmlHeaders() : {}),
   };
