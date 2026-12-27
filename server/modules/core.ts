@@ -303,7 +303,7 @@ export const coreModule: Module = {
       return { ok: true };
     });
 
-    router.get('/api/me', 'user', async (ctx) => {
+    const meHandler = async (ctx: Ctx) => {
       const u = ctx.user!;
       const locs =
         u.role === 'admin'
@@ -313,7 +313,9 @@ export const coreModule: Module = {
       const extra: Record<string, unknown> = {};
       for (const fn of (app.services.meFields ?? []) as ((user: typeof u) => Record<string, unknown> | Promise<Record<string, unknown>>)[]) Object.assign(extra, (await fn(u)) ?? {});
       return { user: { ...extra, ...u }, locations: (await visibleLocations(app, u, locs)) };
-    });
+    };
+    router.get('/api/me', 'user', meHandler);
+    router.get('/api/auth/me', 'user', meHandler);
 
     router.post('/api/me/password', 'user', async (ctx) => {
       const u = (await db.get('SELECT * FROM users WHERE id = ?', ctx.user!.id))!;
