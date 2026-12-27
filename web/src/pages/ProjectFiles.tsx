@@ -50,7 +50,7 @@ export function ProjectFilesCard() {
           ))}
         </div>
       ) : (
-        <p className="muted small">{t('No files yet. Claude stores the instructions and knowledge files of a Claude project or files from a repository here (MCP: ghl_import_claude_project, ghl_upload_files).')}</p>
+        <p className="muted small">{t('No files yet. Project files and knowledge resources appear here, including instructions, reference files and files uploaded from a repository.')}</p>
       )}
     </div>
   );
