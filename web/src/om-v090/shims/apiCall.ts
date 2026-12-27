@@ -33,8 +33,27 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
+let locationPromise: Promise<string> | null = null;
+async function locationId(): Promise<string> {
+  try {
+    const stored = localStorage.getItem('pghl.location');
+    if (stored) return stored;
+  } catch {
+    /* storage blocked */
+  }
+  locationPromise ??= nativeFetch('/api/me', { credentials: 'same-origin' })
+    .then((r) => r.json())
+    .then((me) => String(me?.locations?.[0]?.id ?? ''))
+    .catch(() => '');
+  return locationPromise;
+}
+
 async function ghl<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await nativeFetch(path, { credentials: 'same-origin', ...init });
+  const headers = new Headers(init?.headers);
+  headers.set('x-pghl', '1');
+  const loc = await locationId();
+  if (loc) headers.set('x-location-id', loc);
+  const res = await nativeFetch(path, { credentials: 'same-origin', ...init, headers });
   if (!res.ok) throw new Error('GoHyperLevel ' + path + ' returned ' + res.status);
   return (await res.json()) as T;
 }
