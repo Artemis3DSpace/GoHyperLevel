@@ -91,7 +91,7 @@ export interface Ctx {
   /** Journal entries this request (and every route it relays) created – the agent shows them as "Rückgängig" (modules/undo.ts). */
   undoSink?: { id: string; label: string; notice?: string }[];
   ip: string;
-  setCookie(name: string, value: string, opts?: { maxAge?: number; httpOnly?: boolean }): void;
+  setCookie(name: string, value: string, opts?: { maxAge?: number; httpOnly?: boolean; secure?: boolean }): void;
   cookies: Record<string, string>;
 }
 

@@ -25,6 +25,7 @@ import { authenticateRequest, createAuthenticationStore, SESSION_COOKIE } from '
 import { errorText } from '../i18n/errors-en.js';
 import { FUSION_UI_EN } from '../i18n/fusion-en.js';
 import { ensureLocalGuestSession } from '../services/local-guest.js';
+import { ensureLocalDevAutoLogin } from '../services/local-dev-autologin.js';
 
 export interface Config {
   port: number;
@@ -516,7 +517,7 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
     ip,
     cookies,
     setCookie(name, value, opts = {}) {
-      const secure = app.config.baseUrl.startsWith('https://') ? '; Secure' : '';
+      const secure = opts.secure === true || (opts.secure !== false && app.config.baseUrl.startsWith('https://')) ? '; Secure' : '';
       const age = opts.maxAge !== undefined ? `; Max-Age=${opts.maxAge}` : '';
       const httpOnly = opts.httpOnly === false ? '' : '; HttpOnly';
       outCookies.push(`${name}=${encodeURIComponent(value)}; Path=/; SameSite=Lax${httpOnly}${secure}${age}`);
@@ -525,6 +526,7 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
 
   // Local Fusion evaluation: plant demo admin session before auth when guest flag + loopback hold.
   await ensureLocalGuestSession(app, ctx);
+  await ensureLocalDevAutoLogin(app, ctx);
 
   // Who is asking is known from the headers alone: a request without a valid login is refused before
   // its body is read (nobody can make the server buffer 12 MB without credentials).
